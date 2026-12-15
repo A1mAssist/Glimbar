@@ -325,7 +325,7 @@ public sealed partial class IslandRenderer : IDisposable
 
 	public bool UseAlbumBackground { get; set; } = true;
 
-	public string ProgressBarStyle { get; set; } = "wave";
+	public string ProgressBarStyle { get; set; } = "simple";
 
 	public MusicVolume MusicVolume { get; set; }
 

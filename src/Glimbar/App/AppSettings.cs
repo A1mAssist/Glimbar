@@ -68,7 +68,7 @@ public sealed partial record AppSettings
 	public string Motion { get; set; } = "balanced";
 	public string Visualizer { get; set; } = "pixels";
 	public string MusicBackground { get; set; } = "album";
-	public string ProgressBar { get; set; } = "wave";
+	public string ProgressBar { get; set; } = "simple";
 	public string AnimationSpeed { get; set; } = "normal";
 	public bool NetworkInBits { get; set; }
 	public bool? StatsFahrenheit { get; set; }

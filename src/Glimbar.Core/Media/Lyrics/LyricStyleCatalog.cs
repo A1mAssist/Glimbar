@@ -37,7 +37,7 @@ public static class LyricStyleCatalog
 	{
 		if (key == null || !ParticleStyles.Contains(key, StringComparer.OrdinalIgnoreCase))
 		{
-			return "wave";
+			return Simple;
 		}
 		return key.ToLowerInvariant();
 	}
