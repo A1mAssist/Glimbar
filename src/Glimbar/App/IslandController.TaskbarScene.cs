@@ -49,7 +49,7 @@ internal sealed partial class IslandController
 		CaptureBarInputs(nowSeconds, GetKeyboardSnapshot(nowSeconds), out changed);
 
 	internal BarInputs CaptureBarInputs(double nowSeconds,
-		(long Layout, bool? ChineseMode, bool IsMicrosoftPinyin) keyboard, out bool changed)
+		(long Layout, bool? ChineseMode, bool IsMicrosoftPinyin, bool ShowInputRegion) keyboard, out bool changed)
 	{
 		var media = _mediaSession.Snapshot;
 		var pins = GetBarPins();
@@ -86,7 +86,7 @@ internal sealed partial class IslandController
 		return new BarInputs(windowScreens, shell, pins, clockBucket, media.HasSession, media.IsPlaying,
 			_mediaArtworkVersion, timer, volume, power, network, allTray, keyboard.Layout, quiet,
 			keyboard.ChineseMode, _settings.TaskbarMediaControls, _settings.TaskbarClockSeconds,
-			isMicrosoftPinyin: keyboard.IsMicrosoftPinyin);
+			isMicrosoftPinyin: keyboard.IsMicrosoftPinyin, showInputRegion: keyboard.ShowInputRegion);
 	}
 
 	private bool GetFocusAssistEnabled(double nowSeconds)
@@ -99,14 +99,15 @@ internal sealed partial class IslandController
 		return _focusAssistEnabled = FocusAssistController.IsFocusAssistEnabled();
 	}
 
-	private (long Layout, bool? ChineseMode, bool IsMicrosoftPinyin) GetKeyboardSnapshot(double nowSeconds)
+	private (long Layout, bool? ChineseMode, bool IsMicrosoftPinyin, bool ShowInputRegion) GetKeyboardSnapshot(double nowSeconds)
 	{
 		if (!_settings.TaskbarInputLanguage)
 		{
 			_keyboardLayoutCheckedAt = double.NegativeInfinity;
 			_keyboardLayoutId = 0;
+			_keyboardShowInputRegion = true;
 			_keyboardInputChineseMode = null;
-			return default;
+			return (0L, null, false, true);
 		}
 		if (nowSeconds - _keyboardLayoutCheckedAt >= 0.25)
 		{
@@ -114,13 +115,15 @@ internal sealed partial class IslandController
 			nint foreground = TaskbarActivator.GetForeignForegroundWindow();
 			if (foreground == 0)
 				foreground = _primaryTaskbarOverlay?.LastPolledForegroundWindow ?? 0;
+			long[] loadedLayouts = KeyboardLayoutService.GetLoadedLayouts();
 			_keyboardLayoutId = KeyboardLayoutService.PollWindowLayout(
-				KeyboardLayoutService.GetLoadedLayoutCount(), foreground, _keyboardLayoutId);
+				loadedLayouts.Length, foreground, _keyboardLayoutId);
+			_keyboardShowInputRegion = LanguageTag.HasRegionDistinction(_keyboardLayoutId, loadedLayouts);
 		}
 
 		// Only the Windows poll is throttled. Pick up a completed IME read on the next frame.
 		(_keyboardInputChineseMode, bool isMicrosoftPinyin) = KeyboardLayoutService.GetCachedInputMode(_keyboardLayoutId);
-		return (_keyboardLayoutId, _keyboardInputChineseMode, isMicrosoftPinyin);
+		return (_keyboardLayoutId, _keyboardInputChineseMode, isMicrosoftPinyin, _keyboardShowInputRegion);
 	}
 
 	internal static bool CanReuseTaskbarApps(BarInputs? previous, BarInputs next) =>
@@ -146,6 +149,10 @@ internal sealed partial class IslandController
 		var tray = inputs.AllTray ? shell.Tray.Select(icon => icon with { Shown = true }).ToList().AsReadOnly() : shell.Tray;
 		LanguageTag.LanguageTagValue? language = inputs.InputKeyboard == 0 ? null
 			: LanguageTag.FromLanguageId(inputs.InputKeyboard, inputs.ChineseInputMode, inputs.IsMicrosoftPinyin);
+		// Without another loaded region for the same language, the subtitle distinguishes nothing.
+		// The renderer already draws a region-less tag on one centred line and sizes its slot for it.
+		if (language is { } tag && !inputs.ShowInputRegion)
+			language = tag with { Region = "" };
 		return new TaskbarScene(apps, shell.AppIcons, tray, quick, extras, DateTime.Now, shell.IsIconLoading,
 			shell.GetWindowBadge, shell.LargeIcons, shell.GetAppBadge, language, inputs.Quiet)
 		{ ShowClockSeconds = inputs.ShowClockSeconds };

@@ -157,6 +157,80 @@ public sealed class IslandTaskbarInteractionTests
 			IslandController.FormatQuickStatusTooltip(status with { Charging = true, PluggedIn = true }, 60));
 	}
 
+	[Fact]
+	public void UpdateBarInputs_TracksWhetherTheInputRegionIsInformative()
+	{
+		const long english = 0x04090409;
+		var controller = Uninitialized<IslandController>();
+		using var media = new MediaSession();
+		Set(controller, "_settings", new AppSettings { TaskbarPins = [], TaskbarInputLanguage = true });
+		Set(controller, "_mediaSession", media);
+		Set(controller, "_focusTimer", new FocusTimer());
+		Set(controller, "_audioOutputService", Uninitialized<AudioOutputService>());
+		Set(controller, "_powerStatusMonitor", Uninitialized<PowerStatusMonitor>());
+		Set(controller, "_keyboardLayoutId", english);
+		Set(controller, "_keyboardLayoutCheckedAt", 0.0);
+		var read = Method<ReadBarInputs>(controller, "UpdateBarInputs");
+
+		// Stay inside the 0.25 s poll window so the flag comes from the sampled cache.
+		Set(controller, "_keyboardShowInputRegion", false);
+		var single = read(0.05, out bool initial);
+		Assert.True(initial);
+		Assert.Equal(english, single.InputKeyboard);
+		Assert.False(single.ShowInputRegion);
+		Set(controller, "_barInputs", single);
+
+		Set(controller, "_keyboardShowInputRegion", true);
+		var multiple = read(0.10, out bool changed);
+		Assert.True(changed);
+		Assert.True(multiple.ShowInputRegion);
+		Set(controller, "_barInputs", multiple);
+
+		// An unchanged visibility flag must reuse the published snapshot.
+		Set(controller, "_keyboardShowInputRegion", true);
+		var unknown = read(0.15, out bool unknownChanged);
+		Assert.True(unknown.ShowInputRegion);
+		if (!unknownChanged) Assert.Same(multiple, unknown);
+	}
+
+	[Fact]
+	public void BuildTaskbarScene_DropsOrKeepsInputRegionWithTheLoadedLayoutCount()
+	{
+		const long english = 0x04090409;
+		var controller = Uninitialized<IslandController>();
+		using var media = new MediaSession();
+		Set(controller, "_settings", new AppSettings { TaskbarPins = [], TaskbarInputLanguage = true });
+		Set(controller, "_mediaSession", media);
+		Set(controller, "_focusTimer", new FocusTimer());
+		Set(controller, "_audioOutputService", Uninitialized<AudioOutputService>());
+		Set(controller, "_powerStatusMonitor", Uninitialized<PowerStatusMonitor>());
+		Set(controller, "_secondaryTaskbarOverlays", new List<TaskbarOverlayController>());
+		var pins = new IslandController.BarPins([], [], new Dictionary<string, string>());
+		var singleInputs = new IslandController.BarInputs("", ShellState.Empty, pins, 500, false, false, 0, null,
+			default, default, default, false, inputKeyboard: english, showInputRegion: false);
+
+		var single = controller.BuildTaskbarScene(singleInputs);
+		Assert.Equal("ENG", single.Input?.Language);
+		Assert.Equal("", single.Input?.Region);
+		Set(controller, "_barInputs", singleInputs);
+		Set(controller, "_taskbarScene", single);
+
+		var reused = controller.BuildTaskbarScene(singleInputs);
+		Assert.Equal("", reused.Input?.Region);
+
+		var multiple = controller.BuildTaskbarScene(singleInputs with { ShowInputRegion = true });
+		Assert.NotSame(single, multiple);
+		Assert.Equal("ENG", multiple.Input?.Language);
+		Assert.Equal("US", multiple.Input?.Region);
+
+		Set(controller, "_barInputs", singleInputs with { ShowInputRegion = true });
+		Set(controller, "_taskbarScene", multiple);
+		var backToSingle = controller.BuildTaskbarScene(singleInputs);
+		Assert.NotSame(multiple, backToSingle);
+		Assert.Equal("ENG", backToSingle.Input?.Language);
+		Assert.Equal("", backToSingle.Input?.Region);
+	}
+
 	private delegate void PreviewTick(double now, float delta, bool flyout, ref bool dirty);
 
 	[Theory]

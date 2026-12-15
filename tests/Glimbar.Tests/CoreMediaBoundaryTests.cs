@@ -189,4 +189,19 @@ public sealed class CoreMediaBoundaryTests
 		Assert.False(LanguageTag.IsSimplifiedChineseLayout(0x04090409));
 		Assert.False(LanguageTag.IsSimplifiedChineseLayout(0x00000404));
 	}
+
+	[Fact]
+	public void InputRegionIsOnlyShownWhenAnotherLoadedLayoutSharesTheLanguage()
+	{
+		const long chinese = 0x08040804, englishUs = 0x04090409, englishUk = 0x08090809, french = 0x040C040C;
+		// Chinese IME plus a single English layout: "US" adds nothing to "ENG".
+		Assert.False(LanguageTag.HasRegionDistinction(englishUs, [chinese, englishUs]));
+		Assert.False(LanguageTag.HasRegionDistinction(englishUs, [englishUs]));
+		// Two English regions can be told apart only by the second line.
+		Assert.True(LanguageTag.HasRegionDistinction(englishUs, [chinese, englishUs, englishUk]));
+		Assert.True(LanguageTag.HasRegionDistinction(englishUk, [englishUs, englishUk]));
+		// Compact Chinese never uses a region line; an unrelated language does not force one.
+		Assert.False(LanguageTag.HasRegionDistinction(chinese, [chinese, englishUs]));
+		Assert.False(LanguageTag.HasRegionDistinction(englishUs, [englishUs, french]));
+	}
 }

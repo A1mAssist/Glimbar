@@ -23,8 +23,9 @@ internal sealed partial class IslandController
 		public long InputKeyboard { get; init; }
 		public bool? ChineseInputMode { get; init; }
 		public bool IsMicrosoftPinyin { get; init; }
-		internal (long Layout, bool? ChineseMode, bool IsMicrosoftPinyin) Keyboard =>
-			(InputKeyboard, ChineseInputMode, IsMicrosoftPinyin);
+		public bool ShowInputRegion { get; init; }
+		internal (long Layout, bool? ChineseMode, bool IsMicrosoftPinyin, bool ShowInputRegion) Keyboard =>
+			(InputKeyboard, ChineseInputMode, IsMicrosoftPinyin, ShowInputRegion);
 		public bool ShowMediaControls { get; set; }
 		public bool ShowClockSeconds { get; set; }
 		public bool Quiet { get; set; }
@@ -33,7 +34,7 @@ internal sealed partial class IslandController
 			int artwork, string? timer, VolumeSnapshot volume, PowerSnapshot power, NetworkSnapshot network,
 			bool allTray, long inputKeyboard = 0L, bool quiet = false,
 			bool? chineseInputMode = null, bool showMediaControls = true, bool showClockSeconds = false,
-			bool isMicrosoftPinyin = false)
+			bool isMicrosoftPinyin = false, bool showInputRegion = true)
 		{
 			WindowScreens = windowScreens;
 			Shell = shell;
@@ -50,6 +51,7 @@ internal sealed partial class IslandController
 			InputKeyboard = inputKeyboard;
 			ChineseInputMode = chineseInputMode;
 			IsMicrosoftPinyin = isMicrosoftPinyin;
+			ShowInputRegion = showInputRegion;
 			ShowMediaControls = showMediaControls;
 			ShowClockSeconds = showClockSeconds;
 			Quiet = quiet;

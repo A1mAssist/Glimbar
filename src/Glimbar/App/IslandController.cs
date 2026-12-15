@@ -839,6 +839,7 @@ internal sealed partial class IslandController : IDisposable
 	private double _focusAssistCheckedAt = double.NegativeInfinity;
 
 	private long _keyboardLayoutId;
+	private bool _keyboardShowInputRegion = true;
 	private bool? _keyboardInputChineseMode;
 
 	private double _keyboardLayoutCheckedAt = double.NegativeInfinity;

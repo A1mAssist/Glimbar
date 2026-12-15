@@ -46,6 +46,21 @@ public static class LanguageTag
 	public static bool IsSimplifiedChineseLayout(long languageId) =>
 		(languageId & 0xFFFF) is 0x0804 or 0x1004;
 
+	// The region line only distinguishes layouts that share a language but name different regions.
+	public static bool HasRegionDistinction(long languageId, IReadOnlyList<long> loadedLayoutIds)
+	{
+		LanguageTagValue current = FromLanguageId(languageId);
+		if (current.Region.Length == 0)
+			return false;
+		for (int index = 0; index < loadedLayoutIds.Count; index++)
+		{
+			LanguageTagValue other = FromLanguageId(loadedLayoutIds[index]);
+			if (other.Language == current.Language && other.Region != current.Region)
+				return true;
+		}
+		return false;
+	}
+
 	public static bool IsValidLanguageId(int languageId)
 	{
 		return languageId > 1;

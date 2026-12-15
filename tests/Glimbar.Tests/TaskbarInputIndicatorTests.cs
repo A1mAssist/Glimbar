@@ -111,4 +111,45 @@ public sealed class TaskbarInputIndicatorTests
 		Assert.False(IslandController.InputClickTogglesMode(english, 15, 39));
 		Assert.False(IslandController.InputClickTogglesMode(null, 15, 39));
 	}
+
+	[Fact]
+	public void RegionlessTagDrawsOnlyThePrimaryLine()
+	{
+		var now = new DateTime(2026, 12, 15, 12, 30, 0);
+		TaskbarScene Scene(string region) => new(
+			[], new Dictionary<string, SKImage>(), [], default, TaskbarExtras.Empty, now, _ => false)
+		{
+			Input = new LanguageTag.LanguageTagValue("ENG", region)
+		};
+		(float Width, int PrimaryPixels, int SecondaryPixels) Measure(TaskbarScene scene)
+		{
+			using var renderer = new TaskbarOverlayRenderer();
+			var layout = renderer.BuildArrangement(scene);
+			var entry = Assert.Single(layout.Slots, item => item.Slot.Kind == TaskbarSlotKind.Input);
+			using var bitmap = new SKBitmap(480, 120);
+			using var canvas = new SKCanvas(bitmap);
+			renderer.DrawTaskbar(canvas, 1f, bitmap.Width, bitmap.Height, scene, layout, layout.Width, TaskbarPointer.None);
+			int left = (int)MathF.Round(TaskbarOverlayRenderer.GetSlotOriginX(bitmap.Width, layout, 1f) + entry.X);
+			int right = left + (int)MathF.Ceiling(entry.Slot.Width);
+			int top = bitmap.Height - (int)TaskbarOverlayRenderer.BarHeightDip;
+			int primary = 0, secondary = 0;
+			for (int y = top + 8; y < top + 41; y++)
+			for (int x = left + 2; x < right - 2; x++)
+			{
+				if (bitmap.GetPixel(x, y).Red <= 140) continue;
+				if (y >= top + 31) secondary++;
+				else primary++;
+			}
+			return (entry.Slot.Width, primary, secondary);
+		}
+
+		var twoLine = Measure(Scene("US"));
+		var singleLine = Measure(Scene(""));
+		// ENG already decides the slot width; hiding the shorter US line must not widen it either.
+		Assert.True(singleLine.Width <= twoLine.Width);
+		Assert.InRange(singleLine.PrimaryPixels, 20, 400);
+		Assert.Equal(0, singleLine.SecondaryPixels);
+		Assert.InRange(twoLine.PrimaryPixels, 20, 400);
+		Assert.InRange(twoLine.SecondaryPixels, 5, 400);
+	}
 }
