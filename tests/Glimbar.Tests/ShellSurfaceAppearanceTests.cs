@@ -75,6 +75,12 @@ public sealed class ShellSurfaceAppearanceTests
 				});
 				Grid checkedContent = Assert.IsType<Grid>(rows[2].Child);
 				TextBlock checkMark = checkedContent.Children.OfType<TextBlock>().Single(text => text.Text == "\uE73E");
+				TextBlock label = checkedContent.Children.OfType<TextBlock>().Single(text => text.Text == "Windows 设置");
+				System.Windows.Shapes.Rectangle accentBar = checkedContent.Children.OfType<System.Windows.Shapes.Rectangle>().Single();
+				Assert.Equal(new[] { 3.0, 6.0, 16.0, 5.0 }, checkedContent.ColumnDefinitions.Take(4).Select(column => column.Width.Value).ToArray());
+				Assert.Equal(0, Grid.GetColumn(accentBar));
+				Assert.Equal(2, Grid.GetColumn(checkMark));
+				Assert.Equal(4, Grid.GetColumn(label));
 				Assert.Equal("Segoe Fluent Icons, Segoe MDL2 Assets", checkMark.FontFamily.Source);
 				Assert.Equal(12.0, checkMark.FontSize);
 				Save(card, "tray-menu-card-dark.png");

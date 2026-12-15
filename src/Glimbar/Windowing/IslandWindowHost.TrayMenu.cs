@@ -225,11 +225,14 @@ internal static partial class IslandWindowHost
 			IsHitTestVisible = false
 		};
 		var content = new Grid();
+		content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3.0) });
+		content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6.0) });
 		content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16.0) });
+		content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5.0) });
 		content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
 		Grid.SetColumn(accentBar, 0);
-		Grid.SetColumn(checkMark, 0);
-		Grid.SetColumn(textBlock, 1);
+		Grid.SetColumn(checkMark, 2);
+		Grid.SetColumn(textBlock, 4);
 		content.Children.Add(accentBar);
 		content.Children.Add(checkMark);
 		content.Children.Add(textBlock);
