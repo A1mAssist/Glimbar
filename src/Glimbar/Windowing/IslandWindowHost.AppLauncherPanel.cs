@@ -21,7 +21,6 @@ internal static partial class IslandWindowHost
 		public enum AppLauncherView
 		{
 			Home,
-			All,
 			Folder,
 			Search
 		}
@@ -34,11 +33,14 @@ internal static partial class IslandWindowHost
 
 			public AppEntry? Item { get; set; }
 
-			public AppLauncherRow(Border row, Action open, AppEntry? item = null)
+			public int NavigationColumns { get; set; }
+
+			public AppLauncherRow(Border row, Action open, AppEntry? item = null, int navigationColumns = 1)
 			{
 				Row = row;
 				Open = open;
 				Item = item;
+				NavigationColumns = navigationColumns;
 			}
 
 			public void Deconstruct(out Border row, out Action open, out AppEntry? item)
@@ -154,9 +156,9 @@ internal static partial class IslandWindowHost
 
 		private int _rowIndex = -1;
 
-		private int _columns = 1;
-
 		private AppLauncherView _view;
+
+		private bool _showingLetterPicker;
 
 		private List<string> _pinnedFolders = new();
 
@@ -330,7 +332,7 @@ internal static partial class IslandWindowHost
 				_searchBox.Text = "";
 				return;
 			}
-			if (_view is AppLauncherView.All or AppLauncherView.Folder)
+			if (_showingLetterPicker || _view == AppLauncherView.Folder)
 			{
 				BuildHomeView();
 			}
@@ -443,28 +445,67 @@ internal static partial class IslandWindowHost
 
 		private void HandleGridKeyDown(object sender, KeyEventArgs keyEvent)
 		{
-			bool horizontal = _searchBox.Text.Length == 0 && _columns > 1;
-			bool rightToLeft = _window.FlowDirection == FlowDirection.RightToLeft;
-			int? movement = keyEvent.Key switch
+			if (_rows.Count == 0)
 			{
-				Key.Down => _columns,
-				Key.Up => -_columns,
-				Key.Right when horizontal => rightToLeft ? -1 : 1,
-				Key.Left when horizontal => rightToLeft ? 1 : -1,
-				_ => null
-			};
-			if (movement is { } offset && _rows.Count > 0)
-			{
-				if (_view == AppLauncherView.Search)
-					_searchSelectionUserMoved = true;
-				SelectRow(_rowIndex >= 0 ? _rowIndex + offset : 0);
-				keyEvent.Handled = true;
+				if (keyEvent.Key is Key.Up or Key.Down)
+					keyEvent.Handled = true;
 				return;
 			}
 			if (keyEvent.Key == Key.Return && _rowIndex >= 0 && _rowIndex < _rows.Count)
 			{
 				_rows[_rowIndex].Open();
 				keyEvent.Handled = true;
+				return;
+			}
+
+			if (keyEvent.Key is not (Key.Up or Key.Down or Key.Left or Key.Right))
+				return;
+			if (keyEvent.Key is Key.Left or Key.Right)
+			{
+				int horizontalColumns = _rowIndex >= 0 && _rowIndex < _rows.Count
+					? _rows[_rowIndex].NavigationColumns
+					: _rows[0].NavigationColumns;
+				if (_searchBox.Text.Length != 0 || horizontalColumns <= 1)
+					return;
+			}
+			if (_rowIndex < 0 || _rowIndex >= _rows.Count)
+			{
+				if (_view == AppLauncherView.Search)
+					_searchSelectionUserMoved = true;
+				SelectRow(0);
+				keyEvent.Handled = true;
+				return;
+			}
+
+			int current = _rowIndex;
+			int columns = Math.Max(1, _rows[current].NavigationColumns);
+			int groupStart = current;
+			while (groupStart > 0 && _rows[groupStart - 1].NavigationColumns == columns)
+				groupStart--;
+			int groupEnd = current;
+			while (groupEnd + 1 < _rows.Count && _rows[groupEnd + 1].NavigationColumns == columns)
+				groupEnd++;
+
+			int? target = keyEvent.Key switch
+			{
+				Key.Down => current + columns <= groupEnd ? current + columns : (groupEnd + 1 < _rows.Count ? groupEnd + 1 : null),
+				Key.Up => current - columns >= groupStart ? current - columns : (groupStart > 0 ? groupStart - 1 : null),
+				_ when columns > 1 && _searchBox.Text.Length == 0 => MoveHorizontally(current, columns, groupStart, groupEnd),
+				_ => null
+			};
+			keyEvent.Handled = true;
+			if (target is not { } next)
+				return;
+			if (_view == AppLauncherView.Search)
+				_searchSelectionUserMoved = true;
+			SelectRow(next);
+
+			int? MoveHorizontally(int index, int groupColumns, int start, int end)
+			{
+				bool rightToLeft = _window.FlowDirection == FlowDirection.RightToLeft;
+				int step = keyEvent.Key == Key.Right ? (rightToLeft ? -1 : 1) : (rightToLeft ? 1 : -1);
+				int candidate = index + step;
+				return candidate >= start && candidate <= end ? candidate : null;
 			}
 		}
 	}

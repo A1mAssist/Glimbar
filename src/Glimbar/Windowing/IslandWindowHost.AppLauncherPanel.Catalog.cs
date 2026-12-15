@@ -158,9 +158,6 @@ internal static partial class IslandWindowHost
 				case AppLauncherView.Search:
 					BuildSearchResults();
 					break;
-				case AppLauncherView.All:
-					ShowAllAppsView();
-					break;
 				case AppLauncherView.Folder:
 					OpenFolderView(_folderIndex, false);
 					break;

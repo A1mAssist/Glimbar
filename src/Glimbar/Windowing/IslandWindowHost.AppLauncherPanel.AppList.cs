@@ -18,19 +18,13 @@ internal static partial class IslandWindowHost
 		private const string NonLetterGroup = "#";
 		private const int LetterPickerColumns = 7;
 
-		private void ShowAllAppsView()
+		private FrameworkElement BuildAllAppsList(string? initial, out FrameworkElement? selectedHeading)
 		{
-			BuildAllAppsView(null);
-		}
-
-		private void BuildAllAppsView(string? initial)
-		{
-			_view = AppLauncherView.All;
-			_rows.Clear();
-			_rowIndex = -1;
-			_columns = 1;
-			StackPanel appList = new StackPanel();
-			FrameworkElement? selectedHeading = null;
+			StackPanel appList = new StackPanel
+			{
+				Margin = new Thickness(0.0, 18.0, 0.0, 0.0)
+			};
+			selectedHeading = null;
 			var sortedApps = StartMenuAppAlphabet.Sort(_apps, app => app.Name);
 			foreach (var group in sortedApps.GroupBy(app => StartMenuAppAlphabet.GetInitial(app.Name)))
 			{
@@ -91,31 +85,14 @@ internal static partial class IslandWindowHost
 					_rows.Add(new AppLauncherRow(row, open));
 				}
 			}
-			DockPanel dockPanel = new DockPanel();
-			FrameworkElement element = CreateSectionHeader(GlimbarLocalization.Translate("All apps"), GlimbarLocalization.Translate("Back"), BuildHomeView);
-			DockPanel.SetDock(element, Dock.Top);
-			dockPanel.Children.Add(element);
-			dockPanel.Children.Add((_apps.Count == 0) ? ((UIElement)CreateDescriptionText(GlimbarLocalization.Translate("Loading your apps…"))) : ((UIElement)IslandWindowHost.WrapInWheelScrollViewer((FrameworkElement)appList)));
-			_contentHost.Content = dockPanel;
-			if (selectedHeading == null)
-			{
-				return;
-			}
-			_window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, (Action)(() =>
-			{
-				if (selectedHeading.Parent is StackPanel { Parent: ScrollViewer parent })
-				{
-					GeneralTransform generalTransform = selectedHeading.TransformToAncestor(parent);
-					if (generalTransform != null)
-					{
-						parent.ScrollToVerticalOffset(parent.VerticalOffset + generalTransform.Transform(default).Y);
-					}
-				}
-			}));
+			return appList;
 		}
 
 		private void BuildAllAppsLetterPicker()
 		{
+			_showingLetterPicker = true;
+			_rows.Clear();
+			_rowIndex = -1;
 			var available = _apps.Select(app => StartMenuAppAlphabet.GetInitial(app.Name)).ToHashSet(StringComparer.Ordinal);
 			var letters = Enumerable.Range('A', 26).Select(code => ((char)code).ToString()).Prepend(NonLetterGroup);
 			UniformGrid uniformGrid = new UniformGrid
@@ -152,11 +129,28 @@ internal static partial class IslandWindowHost
 				};
 				button.Click += delegate
 				{
-					BuildAllAppsView(letter);
+					BuildHomeView(letter);
 				};
 				uniformGrid.Children.Add(button);
 			}
 			_contentHost.Content = uniformGrid;
+		}
+
+		private void ScrollToAppHeading(FrameworkElement? selectedHeading)
+		{
+			if (selectedHeading is null)
+				return;
+			_window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, (Action)(() =>
+			{
+				FrameworkElement? ancestor = selectedHeading;
+				while (ancestor?.Parent is FrameworkElement parent && parent is not ScrollViewer)
+					ancestor = parent;
+				if (ancestor?.Parent is ScrollViewer scrollViewer)
+				{
+					GeneralTransform generalTransform = selectedHeading.TransformToAncestor(scrollViewer);
+					scrollViewer.ScrollToVerticalOffset(scrollViewer.VerticalOffset + generalTransform.Transform(default).Y);
+				}
+			}));
 		}
 	}
 }

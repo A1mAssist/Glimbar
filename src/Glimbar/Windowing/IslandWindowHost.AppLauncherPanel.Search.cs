@@ -53,9 +53,9 @@ internal static partial class IslandWindowHost
 			}
 			RequestEverythingSearch(query);
 			_view = AppLauncherView.Search;
+			_showingLetterPicker = false;
 			_rows.Clear();
 			_rowIndex = -1;
-			_columns = 1;
 			var apps = AppNameMatcher.SearchByRelevance(_apps.Concat(GetFilteredStartMenuApps()), app => app.Name, query, app => app.ShellPath)
 				.Take(MaxAppResults).Select(CreateInstalledAppEntry).ToList();
 			var pages = SettingsPageIndex.FindPages(_settingsPages ?? Array.Empty<SettingsPage>(), query).Select(CreateSettingsPageEntry).ToList();

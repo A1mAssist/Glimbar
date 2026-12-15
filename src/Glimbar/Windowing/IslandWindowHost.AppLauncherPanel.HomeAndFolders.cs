@@ -21,41 +21,45 @@ internal static partial class IslandWindowHost
 		private const int QuickAccessLimit = 6;
 		private const int RecentAppLimit = 2;
 
-		private void BuildHomeView()
+		private void BuildHomeView(string? initialLetter = null)
 		{
 			_view = AppLauncherView.Home;
+			_showingLetterPicker = false;
 			_rows.Clear();
 			_rowIndex = -1;
-			_columns = TileColumns;
 			var home = new DockPanel();
-			var header = CreateSectionHeader(GlimbarLocalization.Translate("Pinned"), GlimbarLocalization.Translate("All apps"), ShowAllAppsView);
+			var header = CreateSectionHeader(GlimbarLocalization.Translate("Pinned"));
 			DockPanel.SetDock(header, Dock.Top);
 			home.Children.Add(header);
+			var body = new StackPanel();
+			if (_windowsStartPinnedApps.Count == 0)
+			{
+				string message = _windowsStartPins switch
+				{
+					null => "Loading…",
+					{ IsAvailable: false } => "Windows Start pins are unavailable. Your apps are listed below.",
+					_ => "Nothing pinned"
+				};
+				body.Children.Add(CreateDescriptionText(GlimbarLocalization.Translate(message)));
+			}
+			else
+			{
+				body.Children.Add(BuildWindowsPinnedTiles(_windowsStartPinnedApps));
+			}
+			FrameworkElement? selectedHeading = null;
+			if (_apps.Count == 0)
+				body.Children.Add(CreateDescriptionText(GlimbarLocalization.Translate("Loading your apps…")));
+			else
+				body.Children.Add(BuildAllAppsList(initialLetter, out selectedHeading));
 			var quickAccess = BuildQuickAccess();
 			if (quickAccess is not null)
 			{
 				DockPanel.SetDock(quickAccess, Dock.Bottom);
 				home.Children.Add(quickAccess);
 			}
-			if (_windowsStartPinnedApps.Count == 0)
-			{
-				string message = _windowsStartPins switch
-				{
-					null => "Loading…",
-					{ IsAvailable: false } => "Windows Start pins are unavailable. Open All apps to find an app.",
-					_ => "Nothing pinned"
-				};
-				home.Children.Add(CreateDescriptionText(GlimbarLocalization.Translate(message)));
-			}
-			else
-			{
-				var pinnedApps = WrapInWheelScrollViewer(BuildWindowsPinnedTiles(_windowsStartPinnedApps));
-				if (quickAccess is not null)
-					pinnedApps.Height = 276.0;
-				pinnedApps.VerticalAlignment = VerticalAlignment.Top;
-				home.Children.Add(pinnedApps);
-			}
+			home.Children.Add(WrapInWheelScrollViewer(body));
 			_contentHost.Content = home;
+			ScrollToAppHeading(selectedHeading);
 		}
 
 		private UniformGrid BuildWindowsPinnedTiles(IReadOnlyList<InstalledApp> apps)
@@ -73,7 +77,7 @@ internal static partial class IslandWindowHost
 				Action open = () => LaunchApp(path);
 				Border tile = CreateFolderTile(CreateAppTile(path, 34.0), name, open, () => ShowFolderItemMenu(path, name));
 				grid.Children.Add(tile);
-				_rows.Add(new AppLauncherRow(tile, open));
+				_rows.Add(new AppLauncherRow(tile, open, null, TileColumns));
 			}
 			return grid;
 		}
@@ -106,7 +110,7 @@ internal static partial class IslandWindowHost
 				}
 				tiles.Add(tile);
 				grid.Children.Add(tile);
-				_rows.Add(new AppLauncherRow(tile, open));
+				_rows.Add(new AppLauncherRow(tile, open, null, TileColumns));
 			}
 			if (parentFolderIndex < 0)
 				AttachTileGridInteractions(grid, tiles);
@@ -197,7 +201,6 @@ internal static partial class IslandWindowHost
 			_folderIndex = index;
 			_rows.Clear();
 			_rowIndex = -1;
-			_columns = TileColumns;
 			var nameBox = IslandWindowHost.CreateTextBox(folder.Name, 260.0);
 			nameBox.FontSize = 14.0;
 			nameBox.FontWeight = FontWeights.SemiBold;
@@ -227,7 +230,7 @@ internal static partial class IslandWindowHost
 			{
 				UpdatePinnedFolders(PinnedFolderLayout.UngroupFolder(_pinnedFolders, index));
 			})));
-			Button button = IslandWindowHost.CreateTextButton(GlimbarLocalization.Translate("Back"), (Action)BuildHomeView);
+			Button button = IslandWindowHost.CreateTextButton(GlimbarLocalization.Translate("Back"), () => BuildHomeView());
 			button.Margin = new Thickness(8.0, 0.0, 0.0, 0.0);
 			stackPanel.Children.Add(button);
 			Grid element = new Grid
@@ -302,7 +305,7 @@ internal static partial class IslandWindowHost
 				Action? menu = isApp ? () => ShowFolderItemMenu(path, title) : null;
 				var row = CreateInteractiveRow(dockPanel, new Thickness(10.0, 8.0, 10.0, 8.0), title, open, menu);
 				grid.Children.Add(row);
-				_rows.Add(new AppLauncherRow(row, open));
+				_rows.Add(new AppLauncherRow(row, open, null, 2));
 			}
 			var section = new DockPanel { Margin = new Thickness(0.0, 14.0, 0.0, 0.0) };
 			var header = CreateSectionHeader(GlimbarLocalization.Translate("Recommended"));
