@@ -162,7 +162,7 @@ internal sealed partial class IslandController
 
 	private void ApplyThemeToSurfaces(AppSettings settings)
 	{
-		ThemePalette palette = ThemePalette.Resolve(ResolveEffectiveSurface(settings), settings.Accent);
+		ThemePalette palette = ThemePalette.Resolve(ResolveEffectiveSurface(settings), settings.Accent, settings.AccentCustom);
 		foreach (TaskbarOverlayController item in GetTaskbarOverlays())
 		{
 			item.TaskbarRenderer.Theme = palette;

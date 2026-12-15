@@ -32,7 +32,7 @@ public sealed class ShellSurfaceAppearanceTests
 	}
 
 	[Fact]
-	public async Task TrayMenuCard_UsesGlimbarPlumSurfaceAndCompactRows()
+	public async Task TrayMenuCard_UsesANeutralSurfaceLiftedOffThePillAndCompactRows()
 	{
 		await UiDispatcher.Dispatcher.InvokeAsync(() =>
 		{
@@ -56,6 +56,12 @@ public sealed class ShellSurfaceAppearanceTests
 				card.UpdateLayout();
 
 				Assert.IsType<LinearGradientBrush>(card.Background);
+				var plate = Assert.IsType<LinearGradientBrush>(card.Background);
+				// Black is #0B0B0C (11, 11, 12); the card sits just above it and keeps no accent tint.
+				Assert.Equal(Color.FromRgb(29, 29, 30), plate.GradientStops[0].Color);
+				Assert.Equal(Color.FromRgb(20, 20, 21), plate.GradientStops[1].Color);
+				var border = Assert.IsType<SolidColorBrush>(card.BorderBrush);
+				Assert.Equal(Color.FromArgb(26, 239, 237, 232), border.Color);
 				Assert.Equal(new CornerRadius(12.0), card.CornerRadius);
 				Assert.Equal(1.0, card.BorderThickness.Left);
 				var scroll = Assert.IsType<ScrollViewer>(card.Child);

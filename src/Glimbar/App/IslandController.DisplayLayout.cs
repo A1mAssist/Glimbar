@@ -93,7 +93,7 @@ internal sealed partial class IslandController
 		window.HitLongPressed += (_, hit) => OpenControlList(MapIslandHitToControlListKind(hit.Kind));
 		window.ControlListDragged += SmoothScrollControlList;
 
-		var theme = ThemePalette.Resolve(ResolveEffectiveSurface(_settings), _settings.Accent);
+		var theme = ThemePalette.Resolve(ResolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom);
 		ApplyRendererPreferences(window.Renderer, _settings, theme);
 		window.SetAcrylicEnabled(window.Renderer.Theme.Acrylic);
 		window.Renderer.ShareSheetAvailable = _shareSheetService.IsAvailable;

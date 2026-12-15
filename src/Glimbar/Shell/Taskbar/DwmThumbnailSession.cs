@@ -57,12 +57,12 @@ internal sealed class DwmThumbnailSession : IDisposable
 	public bool IsRegistered() => _thumbnailHandle != 0;
 
 	public bool TryUpdateThumbnail(nint destinationWindow, nint sourceWindow, NativeRect destinationBounds,
-		byte opacity, bool sourceMinimized = false) =>
+		byte opacity, bool sourceMinimized = false, bool cropToFrame = true) =>
 		TryUpdateThumbnail(destinationWindow, sourceWindow, destinationBounds, opacity, sourceMinimized,
-			Environment.TickCount64 / 1000d);
+			Environment.TickCount64 / 1000d, cropToFrame);
 
 	public bool TryUpdateThumbnail(nint destinationWindow, nint sourceWindow, NativeRect destinationBounds,
-		byte opacity, bool sourceMinimized, double nowSeconds)
+		byte opacity, bool sourceMinimized, double nowSeconds, bool cropToFrame = true)
 	{
 		LastAttemptFailed = false;
 		if (IsRegistered() && (sourceWindow != _sourceWindow || destinationWindow != _destinationWindow))
@@ -89,17 +89,18 @@ internal sealed class DwmThumbnailSession : IDisposable
 			_hasSourceMinimized = false;
 		}
 
+		bool useFrameSource = cropToFrame && !sourceMinimized;
 		if (!_hasSourceMinimized || _lastSourceMinimized != sourceMinimized
 			|| nowSeconds - _sourceBoundsCheckedAt >= SourceBoundsRefreshSeconds)
 		{
-			_sourceFrameBounds = sourceMinimized ? null : GetSourceFrameBounds(sourceWindow);
+			_sourceFrameBounds = useFrameSource ? GetSourceFrameBounds(sourceWindow) : null;
 			_sourceBoundsCheckedAt = nowSeconds;
 			_lastSourceMinimized = sourceMinimized;
 			_hasSourceMinimized = true;
 		}
 
 		var state = new ThumbnailUpdateState(destinationBounds,
-			sourceMinimized ? null : _sourceFrameBounds, opacity, sourceMinimized);
+			useFrameSource ? _sourceFrameBounds : null, opacity, sourceMinimized);
 		if (!NeedsPropertyUpdate(_lastAppliedState, state))
 		{
 			return true;

@@ -92,26 +92,24 @@ internal static partial class IslandWindowHost
 		double availableHeight, Action<int, FrameworkElement> onCommand)
 	{
 		bool light = _lightSurface;
+		// The card is a neutral surface lifted one step off the pill behind it. The accent stays on
+		// the check mark and the hover bar, so a large tinted plate never fights the taskbar.
+		Color surface = GetSurfaceColor();
+		(Color Top, Color Bottom) plate = light
+			? (Color.FromRgb(252, 252, 253), Color.FromRgb(244, 244, 246))
+			: (Lift(surface, 0.08), Lift(surface, 0.04));
+		Color ink = light ? Color.FromRgb(28, 28, 30) : Color.FromRgb(239, 237, 232);
 		Color accent = (_highlightBrush as SolidColorBrush)?.Color ?? Color.FromRgb(195, 166, 255);
 		Color accentInk = light
 			? Color.FromArgb(255, (byte)(accent.R * 0.55), (byte)(accent.G * 0.48), (byte)(accent.B * 0.78))
 			: accent;
-		Color hoverColor = light
-			? Color.FromArgb(30, accent.R, accent.G, accent.B)
-			: Color.FromArgb(52, accent.R, accent.G, accent.B);
-		Color idleColor = Color.FromArgb(0, accent.R, accent.G, accent.B);
-		var menuBackground = new LinearGradientBrush(
-			light ? Color.FromRgb(251, 249, 255) : Color.FromRgb(33, 29, 46),
-			light ? Color.FromRgb(243, 239, 251) : Color.FromRgb(20, 18, 28),
-			new Point(0.0, 0.0), new Point(1.0, 1.0));
+		Color hoverColor = Color.FromArgb(light ? (byte)14 : (byte)18, ink.R, ink.G, ink.B);
+		Color idleColor = Color.FromArgb(0, ink.R, ink.G, ink.B);
+		var menuBackground = new LinearGradientBrush(plate.Top, plate.Bottom, new Point(0.0, 0.0), new Point(1.0, 1.0));
 		menuBackground.Freeze();
-		var menuBorder = new SolidColorBrush(light
-			? Color.FromArgb(40, 64, 50, 96)
-			: Color.FromArgb(64, accent.R, accent.G, accent.B));
+		var menuBorder = new SolidColorBrush(Color.FromArgb(light ? (byte)38 : (byte)26, ink.R, ink.G, ink.B));
 		menuBorder.Freeze();
-		var separatorBrush = new SolidColorBrush(light
-			? Color.FromArgb(22, 56, 44, 84)
-			: Color.FromArgb(30, accent.R, accent.G, accent.B));
+		var separatorBrush = new SolidColorBrush(Color.FromArgb(light ? (byte)24 : (byte)20, ink.R, ink.G, ink.B));
 		separatorBrush.Freeze();
 		StackPanel stackPanel = new StackPanel
 		{
@@ -151,6 +149,16 @@ internal static partial class IslandWindowHost
 			CornerRadius = new CornerRadius(12.0),
 			SnapsToDevicePixels = true
 		};
+	}
+
+	// Blend the surface toward the ink colour so the card sits just above the pill it opens from.
+	private static Color Lift(Color surface, double amount)
+	{
+		Color ink = Color.FromRgb(239, 237, 232);
+		return Color.FromRgb(
+			(byte)Math.Round(surface.R + (ink.R - surface.R) * amount),
+			(byte)Math.Round(surface.G + (ink.G - surface.G) * amount),
+			(byte)Math.Round(surface.B + (ink.B - surface.B) * amount));
 	}
 
 	private static void SetToolWindowStyles(Window window)

@@ -17,7 +17,7 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
-	internal static void ShowIconFlyout(AppSettings settings, IconFlyoutKind kind, IReadOnlyList<FlyoutIcon> icons, double scale, (int Left, int Top, int Right, int Bottom) bar, (int Left, int Top, int Right, int Bottom) opener, nint ownerHwnd, OpenTiming openTiming, Action<FlyoutPress> onPress, Action onClosed)
+	internal static void ShowIconFlyout(AppSettings settings, IconFlyoutKind kind, IReadOnlyList<FlyoutIcon> icons, double scale, (int Left, int Top, int Right, int Bottom) bar, (int Left, int Top, int Right, int Bottom) opener, nint ownerHwnd, OpenTiming openTiming, int trayProcessId, Action<FlyoutPress> onPress, Action onClosed)
 	{
 		long startedAt = Environment.TickCount64;
 		StallWatchdog watchdog = StallWatchdog.WatchOperation($"the {kind} pop-up");
@@ -54,6 +54,7 @@ internal static partial class IslandWindowHost
 			FlowDirection = (GlimbarLocalization.CurrentLanguage.RightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight),
 			FontFamily = _bodyFontFamily
 		};
+		flyout.Resources[typeof(ToolTip)] = CreateToolTipStyle();
 		double cellSize = ((kind == IconFlyoutKind.Apps) ? 46.0 : 36.0);
 		UniformGrid iconGrid = new UniformGrid
 		{
@@ -133,7 +134,8 @@ internal static partial class IslandWindowHost
 		_iconFlyoutWindow = flyout;
 		_iconFlyoutKind = kind;
 		flyout.Show();
-		TrackPopupDismiss(flyout, opener, ownerHwnd, kind == IconFlyoutKind.TrayIcons);
+		TrackPopupDismiss(flyout, opener, ownerHwnd, kind == IconFlyoutKind.TrayIcons,
+			staysOpen: kind == IconFlyoutKind.TrayIcons && trayProcessId > 0 ? () => TrayProcessHasWindow(trayProcessId) : null);
 		ShowPopupAt(flyout, container, ComputeFlyoutPlacement(flyout, bar, opener), animate, () =>
 		{
 			positioned = true;
@@ -156,6 +158,22 @@ internal static partial class IslandWindowHost
 		{
 			_iconFlyoutUpdated?.Invoke(icons);
 		}
+	}
+
+	private static bool TrayProcessHasWindow(int processId)
+	{
+		bool found = false;
+		Win32NativeApi.EnumWindows((nint window, nint _) =>
+		{
+			if (Win32NativeApi.GetWindowThreadProcessId(window, out uint owner) != 0 && owner == (uint)processId
+				&& Win32NativeApi.IsWindowVisible(window))
+			{
+				found = true;
+				return false;
+			}
+			return true;
+		}, 0);
+		return found;
 	}
 
 	private static bool SyncFlyoutCells(UniformGrid grid, Dictionary<string, (Border Cell, FlyoutIcon Icon)> cells, IReadOnlyList<FlyoutIcon> icons, Func<FlyoutIcon, Border> createCell, double cellSize)

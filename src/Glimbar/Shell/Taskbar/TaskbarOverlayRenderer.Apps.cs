@@ -14,7 +14,6 @@ public sealed partial class TaskbarOverlayRenderer
 	private const float IndicatorHeight = 3f;
 	private const float IndicatorOffset = 6.5f;
 	private static readonly SKColor FailedProgressColor = new(255, 69, 58);
-	private static readonly AppBadge ExplorerBadge = new(0, BadgeGlyph.NewMessage);
 	private static SKColor BadgeSurface => s_lightSurface ? new SKColor(249, 249, 249) : new SKColor(43, 42, 51);
 	private static SKColor BadgeForeground => s_lightSurface ? new SKColor(28, 28, 30) : SKColors.White;
 
@@ -76,10 +75,6 @@ public sealed partial class TaskbarOverlayRenderer
 		if (scene.AppBadgeOf?.Invoke(app.AppKey) is { IsEmpty: false } badge)
 		{
 			DrawAppBadge(canvas, iconBounds, badge);
-		}
-		else if (app.IsRunning && scene.ExplorerBadgeOf?.Invoke(app.AppKey) == true)
-		{
-			DrawAppBadge(canvas, iconBounds, ExplorerBadge);
 		}
 	}
 

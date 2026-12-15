@@ -329,6 +329,10 @@ public sealed partial class IslandRenderer : IDisposable
 
 	public MusicVolume MusicVolume { get; set; }
 
+	// Session-level peak of the media source, 0..1. The compact visualizer
+	// turns this into bar heights; previews keep their scripted levels.
+	public float MediaLevel { get; set; }
+
 	private int _requestedTrackDirection = 1;
 
 	private double _trackChangeRequestedAt = double.NegativeInfinity;

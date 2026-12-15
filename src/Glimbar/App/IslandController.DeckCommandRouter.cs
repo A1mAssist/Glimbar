@@ -27,7 +27,7 @@ internal sealed partial class IslandController
 			get
 			{
 				var settings = _controller._settings;
-				SKColor accent = ThemePalette.Resolve(settings.Surface, settings.Accent).Accent;
+				SKColor accent = ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom).Accent;
 				return $"#{accent.Red:X2}{accent.Green:X2}{accent.Blue:X2}";
 			}
 		}

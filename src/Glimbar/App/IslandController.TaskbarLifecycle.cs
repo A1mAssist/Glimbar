@@ -96,7 +96,7 @@ internal sealed partial class IslandController
 			_taskbarSide = IslandSide;
 			_taskbarPosition = _settings.Position;
 			overlay.InitializeOverlay(primaryMonitor, _settings.TaskbarAutoHide, _taskbarTopmost, _taskbarSide, GetSideReservedHeight(primaryMonitor, _taskbarSide));
-			overlay.TaskbarRenderer.Theme = ThemePalette.Resolve(ResolveEffectiveSurface(_settings), _settings.Accent);
+			overlay.TaskbarRenderer.Theme = ThemePalette.Resolve(ResolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom);
 			overlay.SlotClicked += (TaskbarPress press) =>
 			{
 				_lastTaskbarOverlay = overlay;
@@ -176,7 +176,7 @@ internal sealed partial class IslandController
 			try
 			{
 				overlay.InitializeOverlay(monitor, _settings.TaskbarAutoHide, _taskbarTopmost, _taskbarSide, GetSideReservedHeight(monitor, _taskbarSide));
-				overlay.TaskbarRenderer.Theme = ThemePalette.Resolve(ResolveEffectiveSurface(_settings), _settings.Accent);
+				overlay.TaskbarRenderer.Theme = ThemePalette.Resolve(ResolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom);
 				overlay.SlotClicked += (TaskbarPress press) =>
 				{
 					_lastTaskbarOverlay = overlay;

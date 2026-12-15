@@ -73,6 +73,11 @@ internal sealed class MusicSessionMonitor : IDisposable
 
 	public bool Muted { get; private set; }
 
+	// Loudest sample the matched sessions produced, 0..1. Feeds the compact
+	// visualizer; the volume slider keeps using Level, which is the session's
+	// volume setting rather than what it is playing right now.
+	public float Peak { get; private set; }
+
 	private const int IconTimeoutMs = 3000;
 
 	public SKImage? SourceIcon { get; private set; }
@@ -81,7 +86,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 
 	internal MusicSessionMonitor(Func<string, MusicSourceSnapshot> scanSessions) => _scanSessions = scanSessions;
 
-	public void UpdateSource(string sourceId, bool mediaPanelVisible, double nowSeconds)
+	public void UpdateSource(string sourceId, bool mediaPanelVisible, double nowSeconds, bool wantPeak = false)
 	{
 		if (_disposed) return;
 		bool sourceChanged = !string.Equals(sourceId, _sourceId, StringComparison.OrdinalIgnoreCase);
@@ -103,7 +108,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 			}
 			if (previous != null) ReleaseSnapshot(previous);
 		}
-		if (mediaPanelVisible && nowSeconds - _lastVolumeRead >= VolumeReadIntervalSeconds)
+		if ((mediaPanelVisible || wantPeak) && nowSeconds - _lastVolumeRead >= VolumeReadIntervalSeconds)
 		{
 			ReadSessionLevels();
 			_lastVolumeRead = nowSeconds;
@@ -396,6 +401,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 	private void ReadSessionLevels()
 	{
 		float peakVolume = 0f;
+		float loudestSample = 0f;
 		bool allMuted;
 		lock (_gate)
 		{
@@ -406,6 +412,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 				{
 					peakVolume = Math.Max(peakVolume, session.SimpleAudioVolume.Volume);
 					allMuted &= session.SimpleAudioVolume.Mute;
+					loudestSample = MathF.Max(loudestSample, session.AudioMeterInformation.MasterPeakValue);
 				}
 				catch (Exception exception) when (exception is COMException or InvalidOperationException)
 				{
@@ -415,6 +422,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 			}
 			Level = peakVolume;
 			Muted = allMuted;
+			Peak = Math.Clamp(loudestSample, 0f, 1f);
 		}
 	}
 

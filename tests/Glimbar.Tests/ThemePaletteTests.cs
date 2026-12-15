@@ -30,7 +30,7 @@ public sealed class ThemePaletteTests
 	public void AccentOptions_KeepAllNamedAccents()
 	{
 		Assert.Equal(
-			["white", "system", "blue", "purple", "pink", "orange", "green", "teal", "blush", "lilac", "peach", "sakura", "holly"],
+			["white", "system", "blue", "purple", "pink", "orange", "green", "teal", "blush", "lilac", "peach", "sakura", "holly", "custom"],
 			ThemePalette.AccentOptions.Select(option => option.Key));
 	}
 
@@ -107,6 +107,18 @@ public sealed class ThemePaletteTests
 		}
 		Assert.Equal(SKColors.White, ThemePalette.ResolveAccent("white"));
 		Assert.Equal(SKColors.White, ThemePalette.ResolveAccent("unknown"));
+	}
+
+	[Fact]
+	public void ResolveAccent_CustomColourUsesItsValueAndFallsBackToLilac()
+	{
+		Assert.Equal(new SKColor(0x12, 0xAB, 0xEF), ThemePalette.ResolveAccent("custom", "#12abef"));
+		Assert.Equal(new SKColor(195, 166, 255), ThemePalette.ResolveAccent("custom", null));
+		Assert.Equal(new SKColor(195, 166, 255), ThemePalette.ResolveAccent("custom", "red"));
+		Assert.Equal(new SKColor(195, 166, 255), ThemePalette.ResolveAccent("custom", "#12345"));
+		Assert.Equal("#12ABEF", ThemePalette.NormalizeCustomAccent(" #12abef "));
+		Assert.Equal("#C3A6FF", ThemePalette.NormalizeCustomAccent("nonsense"));
+		Assert.Equal(new SKColor(0x12, 0xAB, 0xEF), ThemePalette.Resolve("black", "custom", "#12ABEF").Accent);
 	}
 
 	[Theory]

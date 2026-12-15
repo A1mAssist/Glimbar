@@ -154,7 +154,7 @@ internal sealed partial class IslandController
 			GlimbarLocalization.SetLanguage(settings.Language);
 			RefreshLanguageFonts(settings);
 		}
-		ThemePalette theme = ThemePalette.Resolve(ResolveEffectiveSurface(settings), settings.Accent);
+		ThemePalette theme = ThemePalette.Resolve(ResolveEffectiveSurface(settings), settings.Accent, settings.AccentCustom);
 		foreach (TaskbarOverlayController bar in GetTaskbarOverlays())
 		{
 			bar.TaskbarRenderer.Theme = theme;

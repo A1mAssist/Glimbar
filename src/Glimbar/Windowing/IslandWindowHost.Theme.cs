@@ -15,7 +15,7 @@ internal static partial class IslandWindowHost
 
 	private static void ApplyThemeSettings(AppSettings settings)
 	{
-		ThemePalette palette = ThemePalette.Resolve(settings.Surface, settings.Accent);
+		ThemePalette palette = ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom);
 		ApplyThemePalette(palette.LightSurface);
 		FontCatalog.SelectFont(settings.Font);
 		RefreshFontFamily();
@@ -101,9 +101,9 @@ internal static partial class IslandWindowHost
 		CompactSlider.SetAccentColor(_themeForegroundColor);
 	}
 
-	private static Color ResolveThemeColor(string theme, string colorKey)
+	private static Color ResolveThemeColor(string theme, string colorKey, string? customAccent = null)
 	{
-		SKColor sKColor = ThemePalette.Resolve(theme, colorKey).Accent;
+		SKColor sKColor = ThemePalette.Resolve(theme, colorKey, customAccent).Accent;
 		return Color.FromRgb(sKColor.Red, sKColor.Green, sKColor.Blue);
 	}
 

@@ -72,7 +72,9 @@ internal sealed partial class IslandController
 		}
 		window.PanelController.SetForceSlim(placement.ForceSlim);
 		window.PanelController.SetCovered(placement.Covered);
-		window.SetHidden(placement.Hide);
+		bool windowDragged = WindowDragWatch.Shared.IsWindowBeingDragged(
+			(Win32NativeApi.GetAsyncKeyState(1) & 0x8000) != 0, Environment.TickCount64);
+		window.SetHidden(placement.Hide || window.UpdateSnapFlyoutOverhead(windowDragged, _uptimeStopwatch.Elapsed.TotalSeconds));
 		HandleFullscreenTaskbarHint(window, isFullscreen);
 	}
 

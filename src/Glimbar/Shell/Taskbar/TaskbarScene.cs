@@ -28,15 +28,13 @@ public sealed record TaskbarScene
 
 	public Func<string, AppBadge>? AppBadgeOf { get; set; }
 
-	public Func<string, bool>? ExplorerBadgeOf { get; set; }
-
 	public global::Glimbar.Core.Common.LanguageTag.LanguageTagValue? Input { get; set; }
 
 	public bool Quiet { get; set; }
 
 	public bool ShowClockSeconds { get; set; }
 
-	public TaskbarScene(IReadOnlyList<TaskbarApp> apps, IReadOnlyDictionary<string, SKImage> appIcons, IReadOnlyList<TrayIconState> tray, QuickStatus quick, TaskbarExtras extras, DateTime now, Func<string, bool> iconLoading, Func<nint, SKImage?>? badgeOf = null, IReadOnlyDictionary<string, SKImage>? largeIcons = null, Func<string, AppBadge>? appBadgeOf = null, Func<string, bool>? explorerBadgeOf = null, global::Glimbar.Core.Common.LanguageTag.LanguageTagValue? input = null, bool quiet = false)
+	public TaskbarScene(IReadOnlyList<TaskbarApp> apps, IReadOnlyDictionary<string, SKImage> appIcons, IReadOnlyList<TrayIconState> tray, QuickStatus quick, TaskbarExtras extras, DateTime now, Func<string, bool> iconLoading, Func<nint, SKImage?>? badgeOf = null, IReadOnlyDictionary<string, SKImage>? largeIcons = null, Func<string, AppBadge>? appBadgeOf = null, global::Glimbar.Core.Common.LanguageTag.LanguageTagValue? input = null, bool quiet = false)
 	{
 		this.Apps = apps;
 		this.AppIcons = appIcons;
@@ -48,7 +46,6 @@ public sealed record TaskbarScene
 		this.BadgeOf = badgeOf;
 		this.LargeIcons = largeIcons;
 		this.AppBadgeOf = appBadgeOf;
-		this.ExplorerBadgeOf = explorerBadgeOf;
 		this.Input = input;
 		this.Quiet = quiet;
 	}
@@ -64,7 +61,6 @@ public sealed record TaskbarScene
 		out Func<nint, SKImage?>? badgeOf,
 		out IReadOnlyDictionary<string, SKImage>? largeIcons,
 		out Func<string, AppBadge>? appBadgeOf,
-		out Func<string, bool>? explorerBadgeOf,
 		out global::Glimbar.Core.Common.LanguageTag.LanguageTagValue? input,
 		out bool quiet)
 	{
@@ -78,7 +74,6 @@ public sealed record TaskbarScene
 		badgeOf = BadgeOf;
 		largeIcons = LargeIcons;
 		appBadgeOf = AppBadgeOf;
-		explorerBadgeOf = ExplorerBadgeOf;
 		input = Input;
 		quiet = Quiet;
 	}

@@ -48,7 +48,11 @@ internal sealed partial class AltTabRingController
 						Bottom = (int)MathF.Round(selectedCard.Corners.Max(((float X, float Y) point) => point.Y))
 					};
 					bool wasActive = _liveThumbnail.IsRegistered() && _liveThumbnailActive;
-					if (_liveThumbnail.TryUpdateThumbnail(_window.Handle, selectedWindow.Handle, bounds, (byte)(255f * Math.Clamp(_opacity * selectedCard.Alpha, 0f, 1f))))
+					// The ring never crops the source itself: DWM's whole window fills the card, also for
+					// minimized windows and for windows whose frame and rendered size disagree, where a
+					// self-computed source rectangle leaves the picture in one corner of the card.
+					if (_liveThumbnail.TryUpdateThumbnail(_window.Handle, selectedWindow.Handle, bounds,
+						(byte)(255f * Math.Clamp(_opacity * selectedCard.Alpha, 0f, 1f)), cropToFrame: false))
 					{
 						_liveThumbnailActive = true;
 						Volatile.Write(ref _liveThumbnailSource, selectedWindow.Handle);

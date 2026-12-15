@@ -24,7 +24,7 @@ internal sealed partial class IslandController
 		{
 			OpenPath("ms-settings:network-status");
 		}, TogglePhoneSharing, _islandMetrics.ExpandedWidth);
-		drawer.ApplyTheme(ThemePalette.Resolve(ResolveEffectiveSurface(_settings), _settings.Accent), ComputeRevealWidth(_settings, 0.6f));
+		drawer.ApplyTheme(ThemePalette.Resolve(ResolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom), ComputeRevealWidth(_settings, 0.6f));
 		drawer.SetGlassEffect(_fpsCounterState.On, _fpsCounterState.Fps);
 		drawer.Closed += () =>
 		{
@@ -59,7 +59,7 @@ internal sealed partial class IslandController
 	private PhonePageExtras GetPhonePageExtras()
 	{
 		AppSettings settings = Volatile.Read(ref _settings);
-		SKColor sKColor = ThemePalette.Resolve(settings.Surface, settings.Accent).Accent;
+		SKColor sKColor = ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom).Accent;
 		string machineName = Environment.MachineName;
 		return new PhonePageExtras(machineName, $"#{sKColor.Red:X2}{sKColor.Green:X2}{sKColor.Blue:X2}", settings.PhoneShare && settings.PhoneShareCopiedText ? _phoneClipboardProcesses : null);
 	}

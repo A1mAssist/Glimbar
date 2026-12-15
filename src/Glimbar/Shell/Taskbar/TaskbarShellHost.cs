@@ -92,8 +92,7 @@ internal sealed partial class TaskbarShellHost : IDisposable
 	private nint _lastLoggedActiveWindow;
 	private static readonly IReadOnlyDictionary<nint, SKImage> EmptyWindowBadges = new Dictionary<nint, SKImage>();
 	private readonly StoreBadgeReader _storeBadgeReader = new StoreBadgeReader();
-	private TaskbarBadgeReader? _badgeReader;
-	private static readonly IReadOnlySet<string> EmptyExplorerBadges = new HashSet<string>();
+	private bool _loggedOverlayIcons;
 	private readonly HashSet<string> _loggedTraySizes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 	private const int MaxTraySizeLogs = 60;
 	private readonly Dictionary<string, string> _trayDiagnostics = new Dictionary<string, string>();
@@ -185,10 +184,6 @@ internal sealed partial class TaskbarShellHost : IDisposable
 				s_taskbandRelay = TaskbandCallRelay.Create();
 			}
 			s_taskbandRelay?.RefreshTaskband();
-			if (_badgeReader == null)
-			{
-				_badgeReader = new TaskbarBadgeReader(ScheduleShellRefresh);
-			}
 			s_tasks.GroupedWindows.CollectionChanged += OnTaskbarCollectionChanged;
 			UpdateSubscriptions();
 			RefreshTaskbarWindowPlacement();
@@ -268,8 +263,6 @@ internal sealed partial class TaskbarShellHost : IDisposable
 			_notificationArea.TrayIcons.CollectionChanged -= OnTaskbarCollectionChanged;
 		}
 		ClearSubscriptions();
-		_badgeReader?.Dispose();
-		_badgeReader = null;
 		_appBarManager?.Dispose();
 		if (_notificationArea != null)
 		{

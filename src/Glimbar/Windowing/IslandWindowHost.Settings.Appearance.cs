@@ -34,6 +34,12 @@ internal static partial class IslandWindowHost
 				choice => Update(current => current with { IdlePet = choice }));
 			SetElementEnabled(pet, IdleFaceCatalog.ParseFaceKind(Current.IdleShows) == IdleFaceKind.Pet);
 
+			var accentRow = BuildColorOptionRow(Labels.Accent, ThemePalette.AccentOptions, Current.Accent,
+				choice => ResolveThemeColor(Current.Surface, choice, Current.AccentCustom), choice =>
+				{
+					Update(current => current with { Accent = choice });
+					RefreshSettingsWindow();
+				});
 			panel.Children.Add(BuildSettingsSection(
 				BuildOptionRow(Labels.Shape,
 					[("Island", "Island"), ("Notch", "Notch")], Current.Shape.ToString(), choice =>
@@ -61,12 +67,23 @@ internal static partial class IslandWindowHost
 					Current.CornerRoundness, 0, 100, value => Update(current => current with { CornerRoundness = value }), "%"),
 				_surfaceRow = BuildSurfaceRow(Current.Surface, ChooseSurface),
 				blur,
-				BuildColorOptionRow(Labels.Accent, ThemePalette.AccentOptions, Current.Accent,
-					choice => ResolveThemeColor(Current.Surface, choice), choice =>
-					{
-						Update(current => current with { Accent = choice });
-						RefreshSettingsWindow();
-					})));
+				accentRow,
+				BuildCustomAccentRow(accentRow)));
+		}
+
+		// The wheel only appears for the custom swatch, and it never rebuilds the page while it is dragged.
+		private Grid BuildCustomAccentRow(Grid accentRow)
+		{
+			var picker = new ColorWheelPicker(ThemePalette.NormalizeCustomAccent(Current.AccentCustom),
+				_primaryTextBrush, _bodyFontFamily, hex =>
+				{
+					Update(current => current with { AccentCustom = hex });
+					SetColorSwatch(accentRow, ThemePalette.CustomAccentKey,
+						ResolveThemeColor(Current.Surface, ThemePalette.CustomAccentKey, hex));
+				});
+			var row = BuildSettingRow(Labels.AccentCustom, picker);
+			row.Visibility = Current.Accent == ThemePalette.CustomAccentKey ? Visibility.Visible : Visibility.Collapsed;
+			return row;
 		}
 
 		private Grid BuildRestingFaceSelector(Grid pet) => BuildComboBoxRow(Labels.RestingFace,

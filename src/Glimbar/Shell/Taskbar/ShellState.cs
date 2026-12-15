@@ -26,13 +26,11 @@ public sealed record ShellState
 
 	public IReadOnlyDictionary<string, AppBadge>? AppBadges { get; set; }
 
-	public IReadOnlySet<string>? ExplorerBadged { get; set; }
-
 	public static readonly IReadOnlySet<string> EmptyIconKeys = new HashSet<string>();
 
 	public static readonly ShellState Empty = new ShellState(Array.Empty<TaskWindow>(), Array.Empty<TrayIconState>(), new Dictionary<string, SKImage>(), new Dictionary<string, RunningApp>(), EmptyIconKeys, true);
 
-	public ShellState(IReadOnlyList<TaskWindow> windows, IReadOnlyList<TrayIconState> tray, IReadOnlyDictionary<string, SKImage> appIcons, IReadOnlyDictionary<string, RunningApp> running, IReadOnlySet<string> iconsLoading, bool allIconsLoading = false, IReadOnlyDictionary<nint, SKImage>? badges = null, IReadOnlyDictionary<string, SKImage>? largeIcons = null, IReadOnlyDictionary<string, AppBadge>? appBadges = null, IReadOnlySet<string>? explorerBadged = null)
+	public ShellState(IReadOnlyList<TaskWindow> windows, IReadOnlyList<TrayIconState> tray, IReadOnlyDictionary<string, SKImage> appIcons, IReadOnlyDictionary<string, RunningApp> running, IReadOnlySet<string> iconsLoading, bool allIconsLoading = false, IReadOnlyDictionary<nint, SKImage>? badges = null, IReadOnlyDictionary<string, SKImage>? largeIcons = null, IReadOnlyDictionary<string, AppBadge>? appBadges = null)
 	{
 		this.Windows = windows;
 		this.Tray = tray;
@@ -43,7 +41,6 @@ public sealed record ShellState
 		this.Badges = badges;
 		this.LargeIcons = largeIcons;
 		this.AppBadges = appBadges;
-		this.ExplorerBadged = explorerBadged;
 	}
 
 	public bool IsIconLoading(string iconKey)
@@ -73,15 +70,6 @@ public sealed record ShellState
 		return value;
 	}
 
-	public bool HasExplorerBadge(string appKey)
-	{
-		if (ExplorerBadged != null)
-		{
-			return ExplorerBadged.Contains(appKey);
-		}
-		return false;
-	}
-
 	public void Deconstruct(
 		out IReadOnlyList<TaskWindow> windows,
 		out IReadOnlyList<TrayIconState> tray,
@@ -91,8 +79,7 @@ public sealed record ShellState
 		out bool allIconsLoading,
 		out IReadOnlyDictionary<nint, SKImage>? badges,
 		out IReadOnlyDictionary<string, SKImage>? largeIcons,
-		out IReadOnlyDictionary<string, AppBadge>? appBadges,
-		out IReadOnlySet<string>? explorerBadged)
+		out IReadOnlyDictionary<string, AppBadge>? appBadges)
 	{
 		windows = Windows;
 		tray = Tray;
@@ -103,6 +90,5 @@ public sealed record ShellState
 		badges = Badges;
 		largeIcons = LargeIcons;
 		appBadges = AppBadges;
-		explorerBadged = ExplorerBadged;
 	}
 }

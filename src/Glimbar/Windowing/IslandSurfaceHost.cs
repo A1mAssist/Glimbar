@@ -264,7 +264,7 @@ internal sealed partial class IslandSurfaceHost : Border
 	private void ApplySettingsToRenderer(IslandRenderer renderer)
 	{
 		AppSettings settings = _settings;
-		renderer.Theme = ThemePalette.Resolve(settings.Surface, settings.Accent);
+		renderer.Theme = ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom);
 		renderer.OpenScale = settings.OpenScale;
 		renderer.UseVisualizerBars = settings.Visualizer == "bars";
 		renderer.UseAlbumBackground = LyricStyleCatalog.IsParticleStyle(settings.MusicBackground);

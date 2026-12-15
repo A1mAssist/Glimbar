@@ -22,6 +22,7 @@ public sealed partial record AppSettings
 			MuteKeyAnnounced = MuteKeyAnnounced ?? defaults.MuteKeyAnnounced,
 			Surface = Surface ?? defaults.Surface,
 			Accent = Accent ?? defaults.Accent,
+			AccentCustom = AccentCustom ?? defaults.AccentCustom,
 			Motion = Motion ?? defaults.Motion,
 			GlassBlur = VolumeBlurMapper.ClampGlassBlur(GlassBlur),
 			NotificationSeconds = ColumnCountClamp.ClampNotificationSeconds(NotificationSeconds),

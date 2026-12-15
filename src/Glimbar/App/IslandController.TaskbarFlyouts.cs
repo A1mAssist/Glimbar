@@ -29,7 +29,9 @@ internal sealed partial class IslandController
 	private void ShowTrayIconFlyout(TaskbarScene scene, TaskbarPress press)
 	{
 		if (ActiveTaskbarOverlay is not { } bar) return;
-		ShowIconFlyout(bar, press, IconFlyoutKind.TrayIcons, BuildTrayFlyoutSources(bar, scene), 16f, click =>
+		var sources = BuildTrayFlyoutSources(bar, scene);
+		int processId = press.Slot.Index >= 0 && press.Slot.Index < scene.Tray.Count ? scene.Tray[press.Slot.Index].ProcessId : 0;
+		ShowIconFlyout(bar, press, IconFlyoutKind.TrayIcons, sources, 16f, processId, click =>
 		{
 			var button = click.RightButton ? MouseButton.Right : MouseButton.Left;
 			var cell = click.Cell;
@@ -42,7 +44,7 @@ internal sealed partial class IslandController
 	{
 		if (ActiveTaskbarOverlay is not { } bar) return;
 		var owner = GetTaskbarWindowHandle();
-		ShowIconFlyout(bar, press, IconFlyoutKind.Apps, BuildAppFlyoutSources(bar, scene), 24f, click =>
+		ShowIconFlyout(bar, press, IconFlyoutKind.Apps, BuildAppFlyoutSources(bar, scene), 24f, 0, click =>
 		{
 			if (click.Down || GetTaskbarScene(bar) is not { } current) return;
 			int index = IndexOfTaskbarApp(current, click.Key);
@@ -108,7 +110,7 @@ internal sealed partial class IslandController
 	}
 
 	private void ShowIconFlyout(TaskbarOverlayController bar, TaskbarPress press, IconFlyoutKind kind,
-		List<FlyoutSource> sources, float iconScale, Action<FlyoutPress> onPress)
+		List<FlyoutSource> sources, float iconScale, int trayProcessId, Action<FlyoutPress> onPress)
 	{
 		var settings = _settings;
 		var icons = BuildFlyoutIcons(bar, kind, sources);
@@ -118,14 +120,14 @@ internal sealed partial class IslandController
 		var timing = OpenTiming.CaptureNow();
 		ResetTaskbarHover((string?)null);
 		_openIconFlyoutCount++;
-		_openIconFlyout = new OpenFlyout(bar, kind, sources);
+		_openIconFlyout = new OpenFlyout(bar, kind, sources, trayProcessId);
 		foreach (var overlay in GetTaskbarOverlays()) overlay.NeedsRedraw = true;
 
 		string label = kind == IconFlyoutKind.Apps ? "apps" : "tray icons";
 		AppLogger.Log($"Taskbar: the {label} pop-up asked for with {icons.Count} icon(s)");
 		UiDispatcher.Post(() => IslandWindowHost.ShowIconFlyout(settings, kind, icons, iconScale,
 			(strip.Left, strip.Top, strip.Right, strip.Bottom), (slot.Left, slot.Top, slot.Right, slot.Bottom),
-			owner, timing, click => PostToMainThread(() => onPress(click)), () => PostToMainThread(OnIconFlyoutClosed)));
+			owner, timing, trayProcessId, click => PostToMainThread(() => onPress(click)), () => PostToMainThread(OnIconFlyoutClosed)));
 	}
 
 	private void OnIconFlyoutClosed()

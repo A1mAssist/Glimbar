@@ -68,6 +68,7 @@ internal static partial class IslandWindowHost
 			? "Screenshots, recordings, streams and screen sharing show the glass as you see it."
 			: "Screenshots taken with PrtScn or Win+Shift+S show the glass. To see behind itself, Glass keeps the island out of recordings and screen sharing; while OBS records or streams it turns to plain glass, so the island shows in your video.");
 		public static readonly SettingText Accent = new("Accent", "Colours the visualizer, progress and level bars.");
+		public static readonly SettingText AccentCustom = new("Custom colour", "Pick any colour for the accent.");
 		public static readonly SettingText RestingFace = new("When resting, show",
 			"What the island shows while nothing plays and nothing is going on. Music, calls, downloads and timers still take it over.");
 		public static readonly SettingText Background = new("Background",

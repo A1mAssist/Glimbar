@@ -195,18 +195,22 @@ internal sealed partial class IslandController
 	private void TickMusicVolume(double nowSeconds)
 	{
 		bool mediaPanelVisible = false;
+		bool compactVisualizerVisible = false;
 		foreach (IslandWindow window in _islandWindows)
 		{
 			mediaPanelVisible |= !window.IsHidden && window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == CardPanel.Media;
+			compactVisualizerVisible |= !window.IsHidden && window.PanelController.Mode == IslandMode.Compact && !window.PanelController.ReduceMotion;
 		}
 		try
 		{
-			_musicSessionMonitor.UpdateSource(_mediaSession.Snapshot.HasSession ? _mediaSession.Snapshot.AppId : "", mediaPanelVisible, nowSeconds);
+			_musicSessionMonitor.UpdateSource(_mediaSession.Snapshot.HasSession ? _mediaSession.Snapshot.AppId : "",
+				mediaPanelVisible, nowSeconds, wantPeak: compactVisualizerVisible);
 		}
 		catch (Exception exception)
 		{
 			AppLogger.Log("Music app: " + exception.Message);
 		}
+		float musicPeak = compactVisualizerVisible ? _musicSessionMonitor.Peak : 0f;
 		MusicVolume musicVolume = new MusicVolume(_musicSessionMonitor.Available, _musicSessionMonitor.Level, _musicSessionMonitor.Muted, _musicVolumeVisibleUntil);
 		foreach (IslandWindow window in _islandWindows)
 		{
@@ -217,6 +221,11 @@ internal sealed partial class IslandController
 				{
 					window.NeedsRedraw = true;
 				}
+			}
+			if (compactVisualizerVisible && window.Renderer.MediaLevel != musicPeak)
+			{
+				window.Renderer.MediaLevel = musicPeak;
+				window.NeedsRedraw = true;
 			}
 			window.Renderer.MediaSourceIcon = (DisableSourceBadge ? null : _musicSessionMonitor.SourceIcon);
 			SKPoint? pointer = window.GetExpandedPointer();

@@ -147,7 +147,7 @@ internal sealed partial class IslandController
 		LanguageTag.LanguageTagValue? language = inputs.InputKeyboard == 0 ? null
 			: LanguageTag.FromLanguageId(inputs.InputKeyboard, inputs.ChineseInputMode, inputs.IsMicrosoftPinyin);
 		return new TaskbarScene(apps, shell.AppIcons, tray, quick, extras, DateTime.Now, shell.IsIconLoading,
-			shell.GetWindowBadge, shell.LargeIcons, shell.GetAppBadge, shell.HasExplorerBadge, language, inputs.Quiet)
+			shell.GetWindowBadge, shell.LargeIcons, shell.GetAppBadge, language, inputs.Quiet)
 		{ ShowClockSeconds = inputs.ShowClockSeconds };
 	}
 

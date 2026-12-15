@@ -60,6 +60,23 @@ internal static partial class IslandWindowHost
 		return false;
 	}
 
+	private static bool SetColorSwatch(DependencyObject root, string tag, Color color)
+	{
+		foreach (DependencyObject item in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+		{
+			if (item is ToggleButton { Tag: string toggleTag } toggleButton && toggleTag == tag)
+			{
+				toggleButton.Background = new SolidColorBrush(color);
+				return true;
+			}
+			if (SetColorSwatch(item, tag, color))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private static Grid BuildOptionRow(SettingText setting, IReadOnlyList<(string Key, string Label)> options, string selected, Action<string> onSelected, double maxWidth = 300.0)
 	{
 		return BuildSettingRow(setting, BuildOptionButtons(options, selected, onSelected, maxWidth), true);

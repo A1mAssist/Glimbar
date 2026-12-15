@@ -42,7 +42,7 @@ internal static partial class IslandWindowHost
 	}
 
 	private static string BuildStartMenuCacheKey(AppSettings settings) =>
-		string.Join('|', settings.Surface, settings.Accent, settings.Font,
+		string.Join('|', settings.Surface, settings.Accent, settings.AccentCustom, settings.Font,
 			GlimbarLocalization.CurrentLanguage.Code, _uiScale.ToString("0.###"),
 			SettingValueCoercion.CoerceBool(settings.HigherContrast, AccessibilitySettings.IsHighContrastEnabled()),
 			SettingValueCoercion.CoerceBool(settings.ReduceMotion, AccessibilitySettings.AreAnimationsDisabled()),

@@ -87,15 +87,6 @@ internal sealed partial class TaskbarShellHost
 		List<TaskWindow> windows = s_tasks == null ? new() : ReadTaskWindows(s_tasks);
 		IReadOnlyDictionary<nint, SKImage> badges = s_tasks == null ? EmptyWindowBadges : ReadWindowBadges(s_tasks);
 		IReadOnlyDictionary<string, AppBadge> appBadges = _storeBadgeReader.ReadBadges();
-		if (_badgeReader is { } badgeReader && s_tasks != null)
-		{
-			badgeReader.SetProcessIds(s_tasks.GroupedWindows.Cast<ApplicationWindow>()
-				.Select(window => window.ProcId)
-				.Where(id => id.HasValue)
-				.Select(id => (int)id.GetValueOrDefault())
-				.Distinct().ToArray());
-		}
-		IReadOnlySet<string> explorerBadged = _badgeReader?.BadgedAppKeys ?? EmptyExplorerBadges;
 		ReconcileTrayIcons();
 		s_taskbandRelay?.RefreshTaskband();
 		List<TrayIconState> tray = _notificationArea == null ? new() : ReadTrayIcons(_notificationArea);
@@ -103,14 +94,14 @@ internal sealed partial class TaskbarShellHost
 		if (!previous.Windows.SequenceEqual(windows) || !previous.Tray.SequenceEqual(tray)
 			|| _publishedIconVersion != _iconVersion || _publishedPins != _pinnedApps || previous.AllIconsLoading != !_pinsReceived
 			|| previous.IconsLoading.Count != _pendingIcons.GetEntryCount() || !HaveSameWindowBadges(previous.Badges ?? EmptyWindowBadges, badges)
-			|| !HaveSameAppBadges(previous.AppBadges, appBadges) || !(previous.ExplorerBadged ?? EmptyExplorerBadges).SetEquals(explorerBadged))
+			|| !HaveSameAppBadges(previous.AppBadges, appBadges))
 		{
 			_publishedPins = _pinnedApps;
 			_publishedIconVersion = _iconVersion;
 			Dictionary<string, SKImage> icons = CopyLoadedIcons(_icons);
 			Dictionary<string, RunningApp> running = s_tasks == null ? new() : ReadRunningApps(s_tasks);
 			IReadOnlySet<string> loading = _pendingIcons.GetEntryCount() != 0 ? _pendingIcons.Keys.ToHashSet() : ShellState.EmptyIconKeys;
-			_state = new ShellState(windows, tray, icons, running, loading, !_pinsReceived, badges, CopyLoadedIcons(_largeIcons), appBadges, explorerBadged);
+			_state = new ShellState(windows, tray, icons, running, loading, !_pinsReceived, badges, CopyLoadedIcons(_largeIcons), appBadges);
 			ShellStateChanged?.Invoke();
 		}
 		if (_pendingIcons.GetEntryCount() > 0)
@@ -215,6 +206,11 @@ internal sealed partial class TaskbarShellHost
 			{
 				(badges ??= new())[groupedWindow.Handle] = badge;
 			}
+		}
+		if (badges != null && !_loggedOverlayIcons)
+		{
+			_loggedOverlayIcons = true;
+			AppLogger.Log($"Taskbar: saw {badges.Count} windows with an overlay icon (Windows' taskbar overlay bitmaps are the badge source)");
 		}
 		return badges ?? EmptyWindowBadges;
 	}

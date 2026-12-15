@@ -10,6 +10,8 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private float _visualizerLevel;
+
 	private void DrawCompactMedia(SKCanvas canvas, SKRect bounds, CardPanelController controller, MediaSnapshot media, PanelContent content, double nowSeconds)
 	{
 		if (IsSideDocked())
@@ -35,22 +37,36 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private float GetVisualizerLevel(int column, double nowSeconds)
+	private float GetVisualizerLevel(int column, double nowSeconds, bool hasSessionMeter)
 	{
 		if (ReduceMotion) return 0.45f + 0.15f * (column % 2);
 		double phase = nowSeconds * (1.6 + column * 0.37) + column * 1.3;
-		return 0.35f + 0.65f * (float)(0.5 + 0.5 * Math.Sin(phase) * Math.Cos(phase * 0.53));
+		float swing = 0.5f + 0.5f * (float)(Math.Sin(phase) * Math.Cos(phase * 0.53));
+		if (hasSessionMeter)
+		{
+			if (_visualizerLevel <= 0f) return 0f;
+			float columnGain = 0.55f + 0.28f * column; // bass column swings widest, treble stays calmer
+			return Math.Clamp(_visualizerLevel * columnGain * (0.45f + 0.55f * swing), 0f, 1f);
+		}
+		// No per-app meter for this source (store apps, some web players):
+		// keep a gentle scripted motion instead of a dead indicator.
+		return 0.30f + 0.30f * swing;
 	}
 
 	private void DrawCompactVisualizer(SKCanvas canvas, float right, float centerY, float opacity, bool playing, double nowSeconds)
 	{
 		const int columns = 4;
+		_visualizerLevel = SmoothAudioLevel(_visualizerLevel, playing ? MediaLevel : 0f);
+		if (playing && _visualizerLevel > 0.004f)
+		{
+			RequestAnimationFrameIfMotionEnabled("DrawCompactVisualizer");
+		}
 		float stride = UseVisualizerBars ? 6f : 5.5f;
 		_fillPaint.Color = GetMediaAccentColor().WithAlpha((byte)(255f * opacity));
 		for (int column = 0; column < columns; column++)
 		{
 			float left = right - (columns - column) * stride;
-			float level = playing ? GetVisualizerLevel(column, nowSeconds) : 0f;
+			float level = playing ? GetVisualizerLevel(column, nowSeconds, MusicVolume.Available) : 0f;
 			if (UseVisualizerBars)
 			{
 				float halfHeight = MathF.Max(3f, 16f * level) / 2f;

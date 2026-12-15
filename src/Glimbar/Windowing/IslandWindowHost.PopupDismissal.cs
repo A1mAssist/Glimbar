@@ -13,7 +13,8 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
-	private static void TrackPopupDismiss(Window window, (int Left, int Top, int Right, int Bottom)? opener = null, nint ownerHwnd = 0, bool keepTopmost = false)
+	private static void TrackPopupDismiss(Window window, (int Left, int Top, int Right, int Bottom)? opener = null, nint ownerHwnd = 0, bool keepTopmost = false,
+		Func<bool>? staysOpen = null)
 	{
 		int previousButtons = ReadMouseButtonMask();
 		bool escapeWasDown = Win32NativeApi.GetAsyncKeyState(27) < 0;
@@ -40,6 +41,11 @@ internal static partial class IslandWindowHost
 			bool escapeDown = Win32NativeApi.GetAsyncKeyState(27) < 0;
 			bool escapePressed = escapeDown && !escapeWasDown;
 			escapeWasDown = escapeDown;
+			// A tray program's right-click menu is another visible window; while it is up the panel stays.
+			if (staysOpen is { } keepOpen && keepOpen())
+			{
+				return;
+			}
 
 			bool overPopup = Win32NativeApi.GetCursorPos(out var point) &&
 				(Win32NativeApi.GetAncestor(Win32NativeApi.WindowFromPoint(point), 2u) == popupHandle ||

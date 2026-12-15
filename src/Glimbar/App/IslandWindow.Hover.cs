@@ -76,12 +76,14 @@ internal sealed partial class IslandWindow
 		bool allowHover = visible || HasReleasedGameCursor() || (IsOpen && !overlay);
 		bool insideCompact = across >= compact.Left && across <= compact.Right && down >= 0 && down <= compact.Bottom;
 		bool leftDown = (Win32NativeApi.GetAsyncKeyState(1) & 0x8000) != 0;
+		// A window dragged past the island is not a file drag, so it must not open the card.
+		bool windowDragged = !_pressActive && WindowDragWatch.Shared.IsWindowBeingDragged(leftDown, Environment.TickCount64);
 		bool clickOutside = leftDown && IsOpen && mode == IslandMode.Expanded && !HitTestClient(clientX, clientY);
 		bool moved = _lastPointer is { } last &&
 			MathF.Max(MathF.Abs(point.X - last.X), MathF.Abs(point.Y - last.Y)) > _metrics.OverlayRestSlackDip;
 		_lastPointer = point;
-		return _hover.Update(now, mode, overlay, allowHover && zone.Contains(across, down), insideCompact,
-			visible, leftDown, moved, clickOutside, canDragOpen: !_pressActive && !IsSideDocked);
+		return _hover.Update(now, mode, overlay, allowHover && !windowDragged && zone.Contains(across, down), insideCompact,
+			visible, leftDown, moved, clickOutside, canDragOpen: !_pressActive && !IsSideDocked && !windowDragged);
 	}
 
 	private bool HasReleasedGameCursor()

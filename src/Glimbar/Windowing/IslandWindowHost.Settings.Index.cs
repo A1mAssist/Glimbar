@@ -70,6 +70,7 @@ internal static partial class IslandWindowHost
 		// The capability probe can start WinRT. Search only needs it if the answer changes a match.
 		Add(Labels.Surface, hasCaptureNote: true);
 		Add(Labels.Accent);
+		if (settings.Accent == ThemePalette.CustomAccentKey) Add(Labels.AccentCustom);
 		Add(Labels.Background);
 		Add(Labels.ProgressBar);
 

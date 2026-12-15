@@ -100,7 +100,7 @@ internal sealed partial class IslandController
 			_chatReader?.ConfigureChannels("", "");
 			Interlocked.Exchange(ref _message, null);
 		}
-		_chatAppearance = new ChatAppearance(ParseChatColour(settings.ChatBackground, ChatAppearance.Default.Background), (byte)Math.Round((double)Math.Clamp(settings.ChatOpacity, 0, 100) * 2.55), ParseChatColour(settings.ChatTextColor, ChatAppearance.Default.Text), Math.Clamp(settings.ChatTextSize, 10, 28), ThemePalette.Resolve(settings.Surface, settings.Accent).Accent, ComputeRevealWidth(_settings, 0.6f));
+		_chatAppearance = new ChatAppearance(ParseChatColour(settings.ChatBackground, ChatAppearance.Default.Background), (byte)Math.Round((double)Math.Clamp(settings.ChatOpacity, 0, 100) * 2.55), ParseChatColour(settings.ChatTextColor, ChatAppearance.Default.Text), Math.Clamp(settings.ChatTextSize, 10, 28), ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom).Accent, ComputeRevealWidth(_settings, 0.6f));
 		_bounds = ParseChatBounds(settings.ChatBounds);
 		ChatDrawerWidget? drawer = _chatDrawer;
 		if (drawer != null)

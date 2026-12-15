@@ -148,6 +148,33 @@ internal sealed partial class IslandWindow
 	public NativeRect GetCompactScreenBounds() => ToScreenRect(GetCompactBounds());
 	public NativeRect GetIslandScreenBounds() => ToScreenRect(Renderer.GetIslandBounds(PanelController, StageWidth));
 
+	private const double SnapFlyoutCheckIntervalSeconds = 0.05;
+	private double _nextSnapFlyoutCheckAt;
+	private bool _snapHostOverhead;
+
+	// The island steps aside when a window drag brings Windows' snap overlay over it, and stays aside until that
+	// overlay is gone. An overlay that no drag brought up (hovering a maximize button, for instance) leaves it alone.
+	public bool SnapFlyoutOverhead { get; private set; }
+
+	public bool UpdateSnapFlyoutOverhead(bool windowDragged, double now)
+	{
+		if (now >= _nextSnapFlyoutCheckAt)
+		{
+			_nextSnapFlyoutCheckAt = now + SnapFlyoutCheckIntervalSeconds;
+			_snapHostOverhead = SnapFlyoutDetector.Overlaps(GetIslandScreenBounds());
+		}
+		bool previous = SnapFlyoutOverhead;
+		SnapFlyoutOverhead = _snapHostOverhead && (previous || windowDragged);
+		if (SnapFlyoutOverhead != previous)
+		{
+			var screen = Monitor.Bounds;
+			AppLogger.Log(SnapFlyoutOverhead
+				? $"Island on the screen at ({screen.Left},{screen.Top}) steps aside: Windows' snap overlay is over it"
+				: $"Island on the screen at ({screen.Left},{screen.Top}) is back: the snap overlay is gone");
+		}
+		return SnapFlyoutOverhead;
+	}
+
 	public void Reposition(MonitorInfo monitor, AppSettings settings)
 	{
 		Monitor = monitor;

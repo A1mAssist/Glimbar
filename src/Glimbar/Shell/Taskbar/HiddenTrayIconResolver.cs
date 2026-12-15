@@ -42,7 +42,7 @@ internal static class HiddenTrayIconResolver
 		{
 			return Array.Empty<MissedIcon>();
 		}
-		nint taskbarWindow = TaskbarBadgeReader.FindExplorerTaskbarWindow();
+		nint taskbarWindow = FindExplorerTaskbarWindow();
 		if (taskbarWindow == 0)
 		{
 			return Array.Empty<MissedIcon>();
@@ -107,6 +107,23 @@ internal static class HiddenTrayIconResolver
 			process.Dispose();
 		}
 		return processIdsByName[processName] = processIds;
+	}
+
+	private static nint FindExplorerTaskbarWindow()
+	{
+		nint shellWindow = GetShellWindow();
+		if (shellWindow == 0 || Win32NativeApi.GetWindowThreadProcessId(shellWindow, out uint shellProcessId) == 0)
+		{
+			return 0;
+		}
+		for (nint trayWindow = Win32NativeApi.FindWindowEx(0, 0, "Shell_TrayWnd", null); trayWindow != 0; trayWindow = Win32NativeApi.FindWindowEx(0, trayWindow, "Shell_TrayWnd", null))
+		{
+			if (Win32NativeApi.GetWindowThreadProcessId(trayWindow, out uint ownerProcessId) != 0 && ownerProcessId == shellProcessId)
+			{
+				return trayWindow;
+			}
+		}
+		return 0;
 	}
 
 	private static Dictionary<int, List<nint>> CollectWindowsByProcess(HashSet<int> processIds)
@@ -186,4 +203,7 @@ internal static class HiddenTrayIconResolver
 
 	[DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
 	private static extern nint SendMessageTimeoutW(nint windowHandle, uint message, nint wParam, ref NotifyIconQueryResult copyData, uint flags, uint timeoutMs, out nint result);
+
+	[DllImport("user32.dll", EntryPoint = "GetShellWindow")]
+	private static extern nint GetShellWindow();
 }

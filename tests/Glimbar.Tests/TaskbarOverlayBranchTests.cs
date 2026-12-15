@@ -115,7 +115,6 @@ public sealed class TaskbarOverlayBranchTests
 		{
 			BadgeOf = handle => { lookups.Add(handle); return badge; },
 			AppBadgeOf = _ => throw new InvalidOperationException(),
-			ExplorerBadgeOf = _ => throw new InvalidOperationException()
 		};
 		using (var renderer = new TaskbarOverlayRenderer())
 		{
@@ -128,7 +127,7 @@ public sealed class TaskbarOverlayBranchTests
 	}
 
 	[Fact]
-	public void VanishedWindowBadge_FallsBackToAppThenExplorerAndKeepsFlashingMarker()
+	public void VanishedWindowBadge_LeavesNoBadgeWhenAppBadgeIsEmptyAndKeepsFlashingMarker()
 	{
 		using var badge = Image(SKColors.Blue, 16);
 		using var bitmap = new SKBitmap(128, 96);
@@ -138,16 +137,15 @@ public sealed class TaskbarOverlayBranchTests
 		{
 			BadgeOf = _ => { calls.Add("window"); return calls.Count == 1 ? badge : null; },
 			AppBadgeOf = _ => { calls.Add("app"); return AppBadge.Empty; },
-			ExplorerBadgeOf = _ => { calls.Add("explorer"); return true; }
 		};
 		Render(bitmap, renderer, scene);
-		Assert.Equal(["window", "window", "app", "explorer"], calls);
-		Assert.Equal(BadgeSurface, bitmap.GetPixel(68, 63));
+		Assert.Equal(["window", "window", "app"], calls);
+		Assert.NotEqual(BadgeSurface, bitmap.GetPixel(68, 63));
 		Assert.Equal(new SKColor(255, 159, 10), bitmap.GetPixel(64, 91));
 	}
 
 	[Fact]
-	public void ClosedPinnedApp_StillShowsAppBadgeButSkipsWindowAndExplorerLookups()
+	public void ClosedPinnedApp_StillShowsAppBadgeButSkipsWindowLookup()
 	{
 		using var bitmap = new SKBitmap(128, 96);
 		using var renderer = new TaskbarOverlayRenderer();
@@ -155,7 +153,6 @@ public sealed class TaskbarOverlayBranchTests
 		{
 			BadgeOf = _ => throw new InvalidOperationException(),
 			AppBadgeOf = _ => new AppBadge(0, BadgeGlyph.NewMessage),
-			ExplorerBadgeOf = _ => throw new InvalidOperationException()
 		};
 		Render(bitmap, renderer, scene);
 		Assert.Equal(BadgeSurface, bitmap.GetPixel(68, 63));
@@ -175,7 +172,6 @@ public sealed class TaskbarOverlayBranchTests
 			AppIcons = new Dictionary<string, SKImage> { [AppKey] = icon },
 			BadgeOf = _ => null,
 			AppBadgeOf = _ => new AppBadge(3, BadgeGlyph.None),
-			ExplorerBadgeOf = _ => false
 		};
 		Render(bitmap, renderer, scene);
 

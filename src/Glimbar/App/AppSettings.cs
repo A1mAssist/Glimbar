@@ -57,6 +57,8 @@ public sealed partial record AppSettings
 	public string Surface { get; set; } = ThemePalette.DefaultSurfaceKey;
 	public bool HasSeenReplayGlassBox { get; set; }
 	public string Accent { get; set; } = ThemePalette.DefaultAccentKey;
+	// The #RRGGBB value used when Accent is ThemePalette.CustomAccentKey.
+	public string AccentCustom { get; set; } = ThemePalette.DefaultCustomAccent;
 	public int GlassBlur { get; set; } = 50;
 	public IslandPosition Position { get; set; }
 	public IslandShape Shape { get; set; }

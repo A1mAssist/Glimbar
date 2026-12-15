@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Microsoft.Win32;
 using Glimbar.Rendering;
 using SkiaSharp;
@@ -9,6 +11,9 @@ public sealed record ThemePalette
 {
 	public const string DefaultSurfaceKey = "black";
 	public const string DefaultAccentKey = "lilac";
+	// The key of a colour the user picked themselves. The value lives in AppSettings.AccentCustom.
+	public const string CustomAccentKey = "custom";
+	public const string DefaultCustomAccent = "#C3A6FF";
 
 	private static readonly SKColor Graphite = new(28, 28, 30);
 
@@ -38,7 +43,8 @@ public sealed record ThemePalette
 		(DefaultAccentKey, "Lilac"),
 		("peach", "Peach"),
 		("sakura", "Sakura pink"),
-		("holly", "Holly red")
+		("holly", "Holly red"),
+		(CustomAccentKey, "Custom colour")
 	];
 
 	static ThemePalette()
@@ -100,6 +106,9 @@ public sealed record ThemePalette
 	public static bool UsesGlassBlur(string? surfaceKey) => surfaceKey is "glass" or "candyglass" or "christmas";
 
 	public static ThemePalette Resolve(string surfaceKey, string? accentKey)
+		=> Resolve(surfaceKey, accentKey, null);
+
+	public static ThemePalette Resolve(string surfaceKey, string? accentKey, string? customAccent)
 	{
 		if (surfaceKey == "acrylic" && !AcrylicWindowTarget.IsSupported())
 		{
@@ -123,7 +132,7 @@ public sealed record ThemePalette
 			_ => (new SKColor(11, 11, 12), false, null)
 		};
 
-		SKColor accent = ResolveAccent(accentKey);
+		SKColor accent = ResolveAccent(accentKey, customAccent);
 		if ((surfaceKey is "purewhite" or "chroma") && accent.Red > 224 && accent.Green > 224 && accent.Blue > 224)
 		{
 			accent = Graphite;
@@ -131,7 +140,7 @@ public sealed record ThemePalette
 		return new ThemePalette(surfaceKey, surface.Pill, surface.Glass, accent, surface.Edge);
 	}
 
-	public static SKColor ResolveAccent(string? accentKey) => accentKey switch
+	public static SKColor ResolveAccent(string? accentKey, string? customAccent = null) => accentKey switch
 	{
 		"system" => ReadWindowsAccent(),
 		"blue" => new SKColor(10, 132, 255),
@@ -145,8 +154,30 @@ public sealed record ThemePalette
 		"peach" => new SKColor(255, 179, 138),
 		"sakura" => new SKColor(255, 183, 197),
 		"holly" => new SKColor(229, 72, 77),
+		CustomAccentKey => ParseCustomAccent(customAccent),
 		_ => SKColors.White
 	};
+
+	// Only a plain #RRGGBB value is accepted, so a hand-edited settings file cannot smuggle in a format string.
+	public static string NormalizeCustomAccent(string? value)
+	{
+		string text = value?.Trim() ?? "";
+		if (text.Length != 7 || text[0] != '#' || text.AsSpan(1).ContainsAnyExcept("0123456789ABCDEFabcdef"))
+		{
+			return DefaultCustomAccent;
+		}
+		return text.ToUpperInvariant();
+	}
+
+	private static SKColor ParseCustomAccent(string? value)
+	{
+		string hex = NormalizeCustomAccent(value);
+		// NormalizeCustomAccent guarantees "#" followed by exactly six hexadecimal digits.
+		return new SKColor(
+			byte.Parse(hex.Substring(1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+			byte.Parse(hex.Substring(3, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+			byte.Parse(hex.Substring(5, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+	}
 
 	private static SKColor ReadWindowsAccent()
 	{
