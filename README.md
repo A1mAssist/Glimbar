@@ -32,7 +32,7 @@ dotnet build .\Glimbar.sln -c Release --artifacts-path $artifacts
 dotnet test $tests -c Release --artifacts-path $artifacts --no-build --no-restore
 ```
 
-修改代码后再跑 `dotnet test` 时去掉 `--no-build`，或先重新构建解决方案。三个项目都启用可空性检查，两个生产项目把编译警告当作错误。`.github/workflows/build.yml` 在 Windows 上执行 Release 构建、.NET 测试和离线脚本测试。
+修改代码后再跑 `dotnet test` 时去掉 `--no-build`，或先重新构建解决方案。三个项目都启用可空性检查，两个生产项目把编译警告当作错误。
 
 修改手机共享页或扩展标签页逻辑时，另用 Node.js 运行内嵌脚本。测试从源码读取脚本，模拟浏览器事件和网络响应，无需安装 npm 包或连接手机。
 
