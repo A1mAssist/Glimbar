@@ -17,8 +17,9 @@ public sealed partial class TaskbarOverlayRenderer
 	private const float TrayOverflowWidth = 24f;
 	private const float VerticalClockWidth = 44f;
 	private const float VerticalTimerWidth = 46f;
-	private const float CompactInputWidth = 68f;
-	private const float CompactInputGlyphSpacing = 32f;
+	// Windows 11's tray language indicator gives each glyph its own ~39 DIP pitch.
+	private const float CompactInputWidth = 78f;
+	private const float CompactInputGlyphSpacing = 39f;
 	private const float TextInset = 12f;
 	private const float TimerIconSize = 16f;
 	private const float TimerTextGap = 6f;

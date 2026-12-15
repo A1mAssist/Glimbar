@@ -17,6 +17,18 @@ internal sealed partial class IslandController
 		return (_taskbarScene?.Apps ?? Array.Empty<TaskbarApp>()).Concat(_taskbarScenesByOverlay.Values.SelectMany((TaskbarScene taskbarScene) => taskbarScene.Apps)).SelectMany((TaskbarApp taskbarApp) => taskbarApp.Windows);
 	}
 
+	internal static bool InputClickTogglesMode(global::Glimbar.Core.Common.LanguageTag.LanguageTagValue? input,
+		float clickX, float slotMidX)
+	{
+		if (input is not { IsCompact: true } value)
+		{
+			return false;
+		}
+		// Pinyin shows two glyphs: the mode glyph toggles Chinese/English, while the
+		// IME glyph switches keyboards. Other compact labels are a single mode glyph.
+		return value.InputMethod != "拼" || clickX < slotMidX;
+	}
+
 	private void HandleTaskbarClick(TaskbarPress press)
 	{
 		TaskbarScene? scene = ActiveTaskbarScene;
@@ -82,7 +94,7 @@ internal sealed partial class IslandController
 					ShellPanelLauncher.OpenNotificationCenter();
 					break;
 				case TaskbarSlotKind.Input:
-					CycleKeyboardLayout(scene.Input?.InputMethod == "拼" && press.Point.X < press.SlotOnScreen.MidX);
+					CycleKeyboardLayout(InputClickTogglesMode(scene.Input, press.Point.X, press.SlotOnScreen.MidX));
 					break;
 				case TaskbarSlotKind.Desktop:
 					TaskbarDesktopMinimizer.MinimizeFullscreenWindows(EnumerateTaskWindows());

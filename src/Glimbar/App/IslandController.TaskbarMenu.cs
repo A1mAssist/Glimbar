@@ -32,6 +32,36 @@ internal sealed partial class IslandController
 			ShowTaskbarAppMenu(app, new PixelPoint { X = clickPoint.X, Y = clickPoint.Y });
 			return;
 		}
+		if (slot.Kind == TaskbarSlotKind.Clock)
+		{
+			const int showSeconds = 1, dateTime = 2, taskManagerInClockMenu = 4, taskbarSettingsInClockMenu = 5;
+			ShowTaskbarPopupMenu([
+				new TrayMenuItem(showSeconds, GlimbarLocalization.Translate("Show seconds"), _settings.TaskbarClockSeconds),
+				TrayMenuItem.Separator,
+				new TrayMenuItem(dateTime, GlimbarLocalization.Translate("Adjust date and time")),
+				new TrayMenuItem(taskManagerInClockMenu, GlimbarLocalization.Translate("Task Manager")),
+				new TrayMenuItem(taskbarSettingsInClockMenu, GlimbarLocalization.Translate("Taskbar settings…"))
+			], command =>
+			{
+				if (command == showSeconds)
+				{
+					QueueSettingsEdit(settings => settings with { TaskbarClockSeconds = !settings.TaskbarClockSeconds });
+				}
+				else if (command == dateTime)
+				{
+					TaskbarShellHost.StartApp("ms-settings:dateandtime");
+				}
+				else if (command == taskManagerInClockMenu)
+				{
+					TaskbarShellHost.StartApp("taskmgr.exe");
+				}
+				else if (command == taskbarSettingsInClockMenu)
+				{
+					OpenSettingsSection("Taskbar", "Glimbar taskbar");
+				}
+			}, new PixelPoint { X = clickPoint.X, Y = clickPoint.Y });
+			return;
+		}
 
 		const int taskManager = 4, taskbarSettings = 5;
 		ShowTaskbarPopupMenu([

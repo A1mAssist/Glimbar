@@ -1,5 +1,6 @@
 using System.IO;
 using System.Reflection;
+using Glimbar.App;
 using Glimbar.Core.Common;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
@@ -23,7 +24,7 @@ public sealed class TaskbarInputIndicatorTests
 		using var renderer = new TaskbarOverlayRenderer();
 		var layout = renderer.BuildArrangement(scene);
 		var slot = Assert.Single(layout.Slots, item => item.Slot.Kind == TaskbarSlotKind.Input).Slot;
-		Assert.Equal(68f, slot.Width);
+		Assert.Equal(78f, slot.Width);
 
 		using var bitmap = new SKBitmap(480, 120);
 		using var canvas = new SKCanvas(bitmap);
@@ -67,9 +68,23 @@ public sealed class TaskbarInputIndicatorTests
 				if (bitmap.GetPixel(x, y).Red > 140) count++;
 			return count;
 		}
-		Assert.InRange(LitPixels(0, 28), 20, 180);
-		Assert.Equal(0, LitPixels(28, 40));
-		Assert.InRange(LitPixels(40, 68), 20, 180);
+		Assert.InRange(LitPixels(0, 32), 20, 180);
+		Assert.Equal(0, LitPixels(32, 46));
+		Assert.InRange(LitPixels(46, 78), 20, 180);
+		double CenterOfMass(int start, int end)
+		{
+			double total = 0, weighted = 0;
+			for (int y = top + 10; y < top + 36; y++)
+			for (int x = left + start; x < left + end; x++)
+			{
+				int brightness = bitmap.GetPixel(x, y).Red;
+				if (brightness <= 140) continue;
+				total += brightness;
+				weighted += (x - left) * brightness;
+			}
+			return weighted / total;
+		}
+		Assert.InRange(CenterOfMass(46, 78) - CenterOfMass(0, 32), 37.5, 40.5);
 		Assert.Equal(label, typeof(TaskbarOverlayRenderer)
 			.GetField("_imeGlyphText", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer));
 		if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_RENDER_DIR") is { Length: > 0 } renderDirectory)
@@ -79,5 +94,21 @@ public sealed class TaskbarInputIndicatorTests
 			string name = chineseMode ? "input-chinese-mode.png" : "input-english-mode.png";
 			File.WriteAllBytes(Path.Combine(renderDirectory, name), png.ToArray());
 		}
+	}
+
+	[Fact]
+	public void InputClickMatchesWindowsModeAndKeyboardGlyphs()
+	{
+		var pinyin = LanguageTag.FromLanguageId(0xE00E0804, true, isMicrosoftPinyin: true);
+		Assert.True(IslandController.InputClickTogglesMode(pinyin, 15, 39));
+		Assert.False(IslandController.InputClickTogglesMode(pinyin, 60, 39));
+
+		var singleGlyphChinese = LanguageTag.FromLanguageId(0x08040804, true);
+		Assert.True(IslandController.InputClickTogglesMode(singleGlyphChinese, 15, 39));
+		Assert.True(IslandController.InputClickTogglesMode(singleGlyphChinese, 60, 39));
+
+		var english = LanguageTag.FromLanguageId(0x04090409);
+		Assert.False(IslandController.InputClickTogglesMode(english, 15, 39));
+		Assert.False(IslandController.InputClickTogglesMode(null, 15, 39));
 	}
 }

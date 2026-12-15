@@ -231,12 +231,12 @@ public sealed class ChineseFontRenderingTests(Xunit.Abstractions.ITestOutputHelp
 			return entry.Slot.Width;
 		}
 
-		Assert.Equal(68f, Draw(0xE00E0804));
+		Assert.Equal(78f, Draw(0xE00E0804));
 		var first = bitmap.Bytes;
 		Assert.True(Draw(0x04090409) > 36f);
 		Assert.False(first.AsSpan().SequenceEqual(bitmap.Bytes));
 		renderer.RefreshLanguageFonts();
-		Assert.Equal(68f, Draw(0x08040804));
+		Assert.Equal(78f, Draw(0x08040804));
 		var afterRefresh = bitmap.Bytes;
 		int stride = bitmap.Width * 4;
 		for (int y = 0; y < bitmap.Height; y++)
