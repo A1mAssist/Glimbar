@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Collections.Generic;
 using Glimbar.Core.Common;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.Widgets;
@@ -212,7 +213,7 @@ public sealed partial class TaskbarOverlayRenderer
 		else
 		{
 			float left = SnapToPixel(Math.Clamp(anchorX - width / 2f, gap, MathF.Max(gap, layoutWidth - width - gap)), _renderScale);
-			float top = SnapToPixel(barTop - gap - height, _renderScale);
+			float top = SnapToPixel(barTop - gap - cardHeight, _renderScale);
 			bounds = new SKRect(left, top, SnapToPixel(left + width, _renderScale), SnapToPixel(barTop - gap, _renderScale));
 		}
 
@@ -233,37 +234,44 @@ public sealed partial class TaskbarOverlayRenderer
 	private IEnumerable<string> WrapPointerText(string paragraph, float maxWidth)
 	{
 		var starts = System.Globalization.StringInfo.ParseCombiningCharacters(paragraph);
-		if (starts.Length == 0) yield return string.Empty;
+		if (starts.Length == 0)
+		{
+			yield return string.Empty;
+			yield break;
+		}
 		int lineStart = 0;
 		int lastBreak = 0;
 		for (int index = 1; index <= starts.Length; index++)
 		{
 			bool isBreak = index == starts.Length
 				|| char.IsWhiteSpace(paragraph[starts[index - 1]])
-				|| char.IsPunctuation(paragraph[starts[index]]);
+				|| (index < starts.Length && char.IsPunctuation(paragraph[starts[index]]));
 			if (!isBreak) continue;
-			string candidate = paragraph[starts[lineStart]..starts[index]].TrimEnd();
+			int end = index < starts.Length ? starts[index] : paragraph.Length;
+			string candidate = paragraph[starts[lineStart]..end].TrimEnd();
 			if (MeasureText(candidate, _labelFont) > maxWidth && index > lineStart + 1)
 			{
 				if (lastBreak > lineStart)
 				{
-					yield return paragraph[starts[lineStart]..starts[lastBreak]].TrimEnd();
+					int lastBreakEnd = starts[lastBreak + 1] <= paragraph.Length ? starts[lastBreak + 1] : paragraph.Length;
+					yield return paragraph[starts[lineStart]..lastBreakEnd].TrimEnd();
 					lineStart = lastBreak;
 				}
 				else
 				{
 					int fit = index - 1;
 					while (fit > lineStart + 1 && MeasureText(paragraph[starts[lineStart]..starts[fit]].TrimEnd(), _labelFont) > maxWidth) fit--;
-					yield return paragraph[starts[lineStart]..starts[fit]].TrimEnd() + "…";
+					int fitEnd = fit < starts.Length ? starts[fit] : paragraph.Length;
+					yield return paragraph[starts[lineStart]..fitEnd].TrimEnd() + "…";
 					lineStart = fit;
 				}
 				lastBreak = lineStart;
 			}
 			if (index < starts.Length) lastBreak = index;
 		}
-		if (starts[lineStart] < paragraph.Length)
-		{
-			yield return paragraph[starts[lineStart]..].TrimEnd();
-		}
+			if (starts[lineStart] < paragraph.Length)
+			{
+				yield return paragraph[starts[lineStart]..].TrimEnd();
+			}
 	}
 }

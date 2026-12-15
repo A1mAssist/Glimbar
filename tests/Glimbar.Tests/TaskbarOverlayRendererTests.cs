@@ -1,4 +1,5 @@
 using System.IO;
+using System.Reflection;
 using Glimbar.Scene;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Platform.Windows;
@@ -215,6 +216,46 @@ public sealed class TaskbarOverlayRendererTests
 			using SKData png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
 			File.WriteAllBytes(Path.Combine(renderDirectory, "tray-hover.png"), png.ToArray());
 		}
+	}
+
+	[Fact]
+	public void TrayHoverTooltipWrapsAppLinesLikeWindows()
+	{
+		using SKImage trayIcon = CreateImage(16, 16, new SKColor(120, 230, 80));
+		using var renderer = new TaskbarOverlayRenderer();
+		const string tip = "QQ: 1836616105\n声音: 关闭\n消息提醒框: 关闭\n会话消息: 任务栏头像不闪动";
+		var scene = new TaskbarScene([], new Dictionary<string, SKImage>(), [new TrayIconState("qq", tip, trayIcon, true)],
+			new QuickStatus(new NetworkSnapshot(NetworkKind.Wifi, 4), 0.6f, false, false, 0, false), TaskbarExtras.Empty,
+			new DateTime(2026, 12, 15, 12, 30, 0), _ => false);
+		var layout = renderer.BuildArrangement(scene);
+		var trayEntry = Assert.Single(layout.Slots, entry => entry.Slot.Kind == TaskbarSlotKind.Tray);
+		float anchor = TaskbarOverlayRenderer.GetSlotOriginX(360f, layout, 1f) + trayEntry.X + trayEntry.Slot.Width / 2f;
+		var pointer = new TaskbarPointer(-1, -1, tip, anchor);
+		using var bitmap = new SKBitmap(400, 220);
+		using (var canvas = new SKCanvas(bitmap))
+		{
+			renderer.DrawTaskbar(canvas, 1f, 400f, 220f, scene, layout, layout.Width, pointer);
+		}
+
+		SKColor dark = new(32, 32, 36);
+		int darkRows = 0, darkColumns = 0;
+		var rows = new bool[bitmap.Height];
+		var columns = new bool[bitmap.Width];
+		for (int y = 0; y < bitmap.Height; y++)
+		for (int x = 0; x < bitmap.Width; x++)
+		{
+			SKColor pixel = bitmap.GetPixel(x, y);
+			if (Math.Abs(pixel.Red - dark.Red) > 6 || Math.Abs(pixel.Green - dark.Green) > 6 || Math.Abs(pixel.Blue - dark.Blue) > 6) continue;
+			rows[y] = true;
+			columns[x] = true;
+		}
+		for (int y = 0; y < bitmap.Height; y++) darkRows += rows[y] ? 1 : 0;
+		for (int x = 0; x < bitmap.Width; x++) darkColumns += columns[x] ? 1 : 0;
+		Assert.True(darkRows >= 60, $"Expected a multi-line card, got {darkRows} rows.");
+		Assert.InRange(darkColumns, 150, 320);
+		var labelState = typeof(TaskbarOverlayRenderer)
+			.GetField("_pointerLabel", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer)!;
+		Assert.Equal(tip, labelState.GetType().GetField("Item1")!.GetValue(labelState)!.ToString());
 	}
 
 	private static SKImage CreateImage(int width, int height, params SKColor[] pixels)
