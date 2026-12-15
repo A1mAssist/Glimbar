@@ -4,6 +4,7 @@ using System.Linq;
 using Glimbar.Windowing;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Platform.Interop;
+using Glimbar.Scene;
 
 namespace Glimbar.App;
 
@@ -77,6 +78,11 @@ internal sealed partial class IslandController
 			list.Add(new TrayMenuItem(12, GlimbarLocalization.Translate(label)));
 		}
 		list.Add(TrayMenuItem.Separator);
+		list.Add(new TrayMenuItem(16, GlimbarLocalization.Translate(_hiddenByUser ? "Show island" : "Hide island")));
+		list.Add(new TrayMenuItem(2, GlimbarLocalization.Translate("Slim strip under maximized windows"), _settings.SlimWhenCovered));
+		list.Add(new TrayMenuItem(4, GlimbarLocalization.Translate("Volume in the island"), _settings.IslandVolumeEnabled));
+		list.Add(TrayMenuItem.Separator);
+		list.Add(new TrayMenuItem(1, GlimbarLocalization.Translate("Run at startup"), StartupRegistration.ReadEnabledState()));
 		list.Add(new TrayMenuItem(8, GlimbarLocalization.Translate("Settings…")));
 		list.Add(new TrayMenuItem(9, GlimbarLocalization.Translate("Quit Glimbar")));
 		UiDispatcher.Post(() => IslandWindowHost.ShowTrayMenu(_settings, list,
@@ -104,6 +110,25 @@ internal sealed partial class IslandController
 				{
 					OpenSettingsSection("Streaming", "OBS Studio");
 				}
+				break;
+			case 16:
+				_hiddenByUser = !_hiddenByUser;
+				InvalidateIsland();
+				break;
+			case 2:
+				{
+					AppSettings slimSettings = _settings with { };
+					slimSettings.SlimWhenCovered = !_settings.SlimWhenCovered;
+					ReplaceSettings(slimSettings);
+					break;
+				}
+			case 4:
+				ReplaceSettings(_settings.WithIslandVolume(!_settings.IslandVolumeEnabled));
+				break;
+			case 1:
+				if (!StartupRegistration.SetEnabled(!StartupRegistration.ReadEnabledState()).Succeeded)
+					ShowNotification(GlimbarLocalization.Translate("Run at startup"),
+						GlimbarLocalization.Translate("Couldn't change the startup setting. Try again."), glyph: NoticeGlyph.Warning);
 				break;
 			case 8:
 				OpenSettingsWindow();

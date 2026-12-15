@@ -68,6 +68,8 @@
   "OBS: start recording": "OBS：开始录制",
   "OBS not connected": "OBS 未连接",
   "Run at startup": "开机自启动",
+  "Hide island": "隐藏灵动岛",
+  "Show island": "显示灵动岛",
   "Couldn't change the startup setting. Try again.": "未能更改开机自启动设置，请重试。",
   "Slim strip under maximized windows": "窗口最大化时收成细条",
   "Hide in fullscreen apps and games": "在全屏应用和游戏中隐藏",
