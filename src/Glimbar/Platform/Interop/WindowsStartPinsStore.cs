@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using Glimbar.App;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Windowing;
@@ -39,6 +40,37 @@ internal static class WindowsStartPinsStore
 				return;
 			WriteFile(kept);
 		}
+	}
+
+	/// <summary>
+	/// Builds the kept file during startup, off the UI thread, so the first Windows key press
+	/// draws pins at once instead of waiting for the layout export.
+	/// </summary>
+	public static void WarmUp()
+	{
+		Thread thread = new(() =>
+		{
+			try
+			{
+				if (Read() is not null)
+					return;
+				IReadOnlyList<InstalledApp> apps = InstalledAppCatalog.GetInstalledApps();
+				IReadOnlyList<StartFolderShortcut> shortcuts = RecentShortcutScanner.ScanStartMenuShortcuts();
+				WindowsStartMenuPinSnapshot layout = WindowsStartMenuLayoutReader.ReadCurrent();
+				if (layout.IsAvailable)
+					Keep(layout, WindowsStartMenuLayoutReader.ResolvePinnedApps(layout.Pins, apps, shortcuts));
+			}
+			catch (Exception exception)
+			{
+				AppLogger.Log("Start: the pinned-apps warm-up failed: " + exception.Message);
+			}
+		})
+		{
+			IsBackground = true,
+			Name = "Glimbar start pins warm-up"
+		};
+		thread.SetApartmentState(ApartmentState.STA);
+		thread.Start();
 	}
 
 	private static string FilePath => Environment.GetEnvironmentVariable(TestFileVariable) is { Length: > 0 } testPath
