@@ -203,10 +203,9 @@ internal static partial class IslandWindowHost
 		TextOptions.SetTextFormattingMode(textBlock, TextFormattingMode.Ideal);
 		TextBlock checkMark = new TextBlock
 		{
-			Text = "✓",
-			FontFamily = _bodyFontFamily,
-			FontSize = 11.0,
-			FontWeight = FontWeights.SemiBold,
+			Text = "\uE73E",
+			FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+			FontSize = 12.0,
 			Foreground = new SolidColorBrush(accent),
 			Opacity = (item.Checked ? 1.0 : 0.0),
 			HorizontalAlignment = HorizontalAlignment.Center,

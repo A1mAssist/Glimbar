@@ -73,6 +73,10 @@ public sealed class ShellSurfaceAppearanceTests
 					Assert.Equal(new CornerRadius(8.0), row.CornerRadius);
 					Assert.Equal(new Thickness(6.0, 6.5, 12.0, 6.5), row.Padding);
 				});
+				Grid checkedContent = Assert.IsType<Grid>(rows[2].Child);
+				TextBlock checkMark = checkedContent.Children.OfType<TextBlock>().Single(text => text.Text == "\uE73E");
+				Assert.Equal("Segoe Fluent Icons, Segoe MDL2 Assets", checkMark.FontFamily.Source);
+				Assert.Equal(12.0, checkMark.FontSize);
 				Save(card, "tray-menu-card-dark.png");
 			}
 			finally
