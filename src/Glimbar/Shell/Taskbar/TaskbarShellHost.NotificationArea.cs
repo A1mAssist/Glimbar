@@ -110,6 +110,8 @@ internal sealed partial class TaskbarShellHost
 			};
 			_appBarManager = new AppBarManager(new ExplorerHelper(_notificationArea));
 			_notificationArea.Initialize();
+			typeof(TrayService).GetMethod("SetIconDataCallback", BindingFlags.Instance | BindingFlags.NonPublic)
+				?.Invoke(_trayService, new object[] { (IconDataDelegate)AnswerIconLocation });
 			RecordTrayAnnouncement();
 			if (_notificationArea.IsFailed)
 			{
@@ -172,6 +174,62 @@ internal sealed partial class TaskbarShellHost
 	{
 		return _notificationArea?.TrayIcons.Select((NotifyIcon notifyIcon) => notifyIcon.HWnd).ToArray() ?? Array.Empty<nint>();
 	}
+
+	// Shell_NotifyIconGetRect asks twice: message 1 is the icon's top-left corner and
+	// message 2 is its size in pixels, which the shell adds to the corner. Answering
+	// the second request with the bottom-right corner makes apps centre their popups
+	// on a rectangle as wide as the corner's coordinates.
+	private nint AnswerIconLocation(int message, uint windowHandle, uint iconId, Guid iconGuid)
+	{
+		NotifyIcon? icon = FindTrayIconForLocation(windowHandle, iconId, iconGuid);
+		NativeMethods.Rect? placement = icon?.Placement;
+		if (placement == null && iconGuid == VolumeIconGuid)
+		{
+			// The classic volume control has no icon of its own on Windows 10 and later;
+			// apps that ask for its place get the tray itself.
+			placement = _trayPlacement is { } tray ? new NativeMethods.Rect
+			{
+				Left = tray.Rect.Left,
+				Top = tray.Rect.Top,
+				Right = tray.Rect.Right,
+				Bottom = tray.Rect.Bottom
+			} : null;
+		}
+		if (placement is not { } rect || rect.Right <= rect.Left || rect.Bottom <= rect.Top)
+		{
+			// An icon nobody has hovered or clicked yet still carries ManagedShell's
+			// placeholder placement, which is not a rectangle; answering with it would
+			// centre a popup on the screen's top-right corner.
+			return nint.Zero;
+		}
+		if (message == 1)
+		{
+			return PackPoint(rect.Left, rect.Top);
+		}
+		return message == 2
+			? PackPoint(Math.Max(0, rect.Right - rect.Left), Math.Max(0, rect.Bottom - rect.Top))
+			: nint.Zero;
+	}
+
+	private static readonly Guid VolumeIconGuid = new Guid("7820ae73-23e3-4229-82c1-e41cb67d5b9c");
+
+	private NotifyIcon? FindTrayIconForLocation(uint windowHandle, uint iconId, Guid iconGuid)
+	{
+		if (_notificationArea == null)
+		{
+			return null;
+		}
+		foreach (NotifyIcon icon in _notificationArea.TrayIcons)
+		{
+			if (iconGuid != Guid.Empty ? icon.GUID == iconGuid : icon.HWnd == (nint)windowHandle && icon.UID == iconId)
+			{
+				return icon;
+			}
+		}
+		return null;
+	}
+
+	private static nint PackPoint(int x, int y) => (nint)(((y & 0xFFFF) << 16) | (x & 0xFFFF));
 
 	private void InvokeTrayServiceCommand(string command)
 	{
