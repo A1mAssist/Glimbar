@@ -116,7 +116,7 @@ internal sealed partial class IslandSurfaceHost : Border
 	private const double VolumeHintDurationSeconds = 0.9;
 	private static readonly Song[] PreviewTracks =
 	[
-		new("Sunset Lover", "Petit Biscuit", 238),
+		new("Passionfruit", "Drake", 299),
 		new("The Ferry Home Was Running Eleven Minutes Late Again", "Wrenna Soleby", 269),
 		new("Slow Magnets", "Tove Lindqvale", 183)
 	];

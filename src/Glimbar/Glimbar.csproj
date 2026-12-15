@@ -26,11 +26,13 @@
     <None Remove="Glimbar.Localization.strings.en.json" />
     <None Remove="Glimbar.Localization.strings.zh-Hans.json" />
     <None Remove="Glimbar.Assets.logo-128.png" />
+    <None Remove="Glimbar.Assets.preview.passionfruit.jpg" />
     <None Remove="Glimbar.Assets.effects.chroma.ps" />
     <None Remove="Glimbar.Assets.effects.chromablack.ps" />
     <EmbeddedResource Include="Glimbar.Localization.strings.en.json" LogicalName="Glimbar.Localization.strings.en.json" />
     <EmbeddedResource Include="Glimbar.Localization.strings.zh-Hans.json" LogicalName="Glimbar.Localization.strings.zh-Hans.json" />
     <EmbeddedResource Include="Glimbar.Assets.logo-128.png" LogicalName="Glimbar.Assets.logo-128.png" />
+    <EmbeddedResource Include="Glimbar.Assets.preview.passionfruit.jpg" LogicalName="Glimbar.Assets.preview.passionfruit.jpg" />
     <EmbeddedResource Include="Glimbar.Assets.effects.chroma.ps" LogicalName="Glimbar.Assets.effects.chroma.ps" />
     <EmbeddedResource Include="Glimbar.Assets.effects.chromablack.ps" LogicalName="Glimbar.Assets.effects.chromablack.ps" />
   </ItemGroup>

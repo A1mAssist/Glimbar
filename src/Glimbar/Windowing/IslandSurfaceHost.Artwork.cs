@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using SkiaSharp;
 
 namespace Glimbar.Windowing;
@@ -43,8 +44,19 @@ internal sealed partial class IslandSurfaceHost
 		}
 	}
 
-	private static SKImage? CreatePreviewCover(int index)
+	internal static SKImage? CreatePreviewCover(int index)
 	{
+		if (index == 0)
+		{
+			// Passionfruit (Drake, More Life). Official Apple Music artwork, 1024x1024.
+			using Stream? stream = typeof(IslandSurfaceHost).Assembly.GetManifestResourceStream("Glimbar.Assets.preview.passionfruit.jpg");
+			if (stream == null)
+			{
+				return null;
+			}
+			using SKData data = SKData.Create(stream);
+			return SKImage.FromEncodedData(data);
+		}
 		using var surface = SKSurface.Create(new SKImageInfo(240, 240, SKColorType.Rgba8888, SKAlphaType.Premul));
 		if (surface == null)
 		{
@@ -53,9 +65,6 @@ internal sealed partial class IslandSurfaceHost
 		using var paint = new SKPaint { IsAntialias = true };
 		switch (index)
 		{
-			case 0:
-				DrawSunset(surface.Canvas, paint);
-				break;
 			case 1:
 				DrawWaves(surface.Canvas, paint);
 				break;
@@ -64,29 +73,6 @@ internal sealed partial class IslandSurfaceHost
 				break;
 		}
 		return surface.Snapshot();
-	}
-
-	private static void DrawSunset(SKCanvas canvas, SKPaint paint)
-	{
-		using var gradient = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(0, 240),
-			[new SKColor(255, 106, 61), new SKColor(212, 36, 110), new SKColor(58, 15, 92)],
-			[0f, 0.55f, 1f], SKShaderTileMode.Clamp);
-		paint.Shader = gradient;
-		canvas.DrawRect(0, 0, 240, 240, paint);
-		paint.Shader = null;
-		paint.Color = new SKColor(255, 209, 102);
-		using var builder = new SKPathBuilder();
-		builder.AddArc(new SKRect(66, 74, 174, 182), 180, 180);
-		builder.Close();
-		using var sun = builder.Detach();
-		canvas.DrawPath(sun, paint);
-		paint.Color = new SKColor(58, 15, 92);
-		for (int stripe = 0; stripe < 6; stripe++)
-		{
-			canvas.DrawRect(40, 132 + stripe * 13, 160, 5 + stripe, paint);
-		}
-		paint.Color = new SKColor(27, 7, 48);
-		canvas.DrawRect(0, 196, 240, 44, paint);
 	}
 
 	private static void DrawWaves(SKCanvas canvas, SKPaint paint)
