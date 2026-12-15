@@ -24,7 +24,7 @@ internal static partial class IslandWindowHost
 			"Extensions", "Keys", "Advanced", "About"
 		];
 
-		private readonly List<(string Name, Button Button, UIElement Indicator)> _navigation = [];
+		private readonly List<(string Name, Button Button)> _navigation = [];
 		private readonly WheelScrollViewer _content = new()
 		{
 			VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
@@ -105,7 +105,7 @@ internal static partial class IslandWindowHost
 			var template = CreateCompactButtonTemplate();
 			foreach (string name in PageOrder)
 			{
-				var (label, indicator) = CreateStatusIndicatorRow(name);
+				var label = CreateNavigationRow(name);
 				var button = new Button
 				{
 					Content = label,
@@ -123,7 +123,7 @@ internal static partial class IslandWindowHost
 				};
 				AutomationProperties.SetName(button, GlimbarLocalization.Translate(name));
 				button.Click += (_, _) => SelectPage(name);
-				_navigation.Add((name, button, indicator));
+				_navigation.Add((name, button));
 				buttons.Children.Add(button);
 			}
 
@@ -201,14 +201,13 @@ internal static partial class IslandWindowHost
 			if (showPreview && _preview == null)
 				_previewFrame.Child = _preview = new IslandSurfaceHost(Latest, SelectPreviewBackground);
 			_previewFrame.Visibility = showPreview ? Visibility.Visible : Visibility.Collapsed;
-			foreach (var (name, button, indicator) in _navigation)
+			foreach (var (name, button) in _navigation)
 			{
 				if (name != page && name != _selectedPage) continue;
 				bool selected = name == page;
 				button.Background = selected ? _rowHoverBackgroundBrush : Brushes.Transparent;
 				button.Foreground = selected ? _primaryTextBrush : _secondaryTextBrush;
 				button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
-				indicator.Visibility = selected ? Visibility.Visible : Visibility.Hidden;
 				if (selected)
 					button.BringIntoView();
 			}

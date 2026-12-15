@@ -342,7 +342,7 @@ internal static partial class IslandWindowHost
 		};
 	}
 
-	private static (UIElement Content, UIElement Pixel) CreateStatusIndicatorRow(string labelKey)
+	private static UIElement CreateNavigationRow(string labelKey)
 	{
 		Grid grid = new Grid
 		{
@@ -355,10 +355,6 @@ internal static partial class IslandWindowHost
 				new ColumnDefinition
 				{
 					Width = new GridLength(1.0, GridUnitType.Star)
-				},
-				new ColumnDefinition
-				{
-					Width = GridLength.Auto
 				}
 			}
 		};
@@ -379,17 +375,7 @@ internal static partial class IslandWindowHost
 		};
 		Grid.SetColumn(element, 1);
 		grid.Children.Add(element);
-		Rectangle rectangle = new Rectangle
-		{
-			Width = 5.0,
-			Height = 5.0,
-			Fill = _highlightBrush,
-			VerticalAlignment = VerticalAlignment.Center,
-			Visibility = Visibility.Hidden
-		};
-		Grid.SetColumn(rectangle, 2);
-		grid.Children.Add(rectangle);
-		return (Content: grid, Pixel: rectangle);
+		return grid;
 	}
 
 	private static Border CreateBadge(string text = "Not saved")
