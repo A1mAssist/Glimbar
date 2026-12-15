@@ -196,6 +196,11 @@ internal static partial class IslandWindowHost
 		{
 			LayoutKey = layoutKey;
 			_settings = settings;
+			if (WindowsStartPinsStore.Read() is { } kept)
+			{
+				_windowsStartPins = kept.Layout;
+				_windowsStartPinnedApps = kept.Apps;
+			}
 			_everythingFileSearch = everythingFileSearch ?? EverythingFileSearchProvider.Instance;
 			_window = new Window
 			{

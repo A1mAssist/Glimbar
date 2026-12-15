@@ -156,6 +156,7 @@ internal static partial class IslandWindowHost
 			IsTabStop = false
 		};
 		ConfigureDialogWindow(window, contentHost, 16.0, true, false, false);
+		window.Resources[typeof(ToolTip)] = CreateToolTipStyle();
 		ConstrainSettingsWindow(window);
 		window.SourceInitialized += (_, _) => ApplyProcessWindowIcons(window);
 		AttachSoftwareRenderingFallback(window);
