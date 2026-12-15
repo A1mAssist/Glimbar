@@ -186,34 +186,24 @@ internal sealed partial class IslandController
 
 	private void ShowWindowsTaskbarStartMenu(SKPointI clickPoint)
 	{
-		const int installedApps = 1, mobilityCentre = 2, powerOptions = 3, eventViewer = 4;
-		const int system = 5, devices = 6, network = 7, disks = 8, computer = 9;
-		const int terminal = 10, adminTerminal = 11, taskManager = 12, settings = 13;
-		const int explorer = 14, search = 15, run = 16, power = 17, desktop = 18;
+		const int installedApps = 1, terminal = 10, taskManager = 12, settings = 13;
+		const int explorer = 14, search = 15, run = 16, power = 17, desktop = 18, moreTools = 19;
 		PixelPoint anchor = new() { X = clickPoint.X, Y = clickPoint.Y };
 		SetTaskbarMenuOpen(true);
 		var items = new List<TrayMenuItem>
 		{
 			new(installedApps, GlimbarLocalization.Translate("Installed apps")),
-			new(mobilityCentre, GlimbarLocalization.Translate("Mobility Center")),
-			new(powerOptions, GlimbarLocalization.Translate("Power Options")),
-			new(eventViewer, GlimbarLocalization.Translate("Event Viewer")),
-			new(system, GlimbarLocalization.Translate("System")),
-			new(devices, GlimbarLocalization.Translate("Device Manager")),
-			new(network, GlimbarLocalization.Translate("Network Connections")),
-			new(disks, GlimbarLocalization.Translate("Disk Management")),
-			new(computer, GlimbarLocalization.Translate("Computer Management")),
-			TrayMenuItem.Separator,
 			new(terminal, GlimbarLocalization.Translate("Terminal")),
-			new(adminTerminal, GlimbarLocalization.Translate("Terminal (Admin)")),
 			new(taskManager, GlimbarLocalization.Translate("Task Manager")),
 			new(settings, GlimbarLocalization.Translate("Windows Settings")),
 			new(explorer, GlimbarLocalization.Translate("File Explorer")),
+			TrayMenuItem.Separator,
 			new(search, GlimbarLocalization.Translate("Search")),
 			new(run, GlimbarLocalization.Translate("Run")),
+			new(desktop, GlimbarLocalization.Translate("Desktop")),
 			TrayMenuItem.Separator,
-			new(power, GlimbarLocalization.Translate("Shut down or sign out")),
-			new(desktop, GlimbarLocalization.Translate("Desktop"))
+			new(moreTools, GlimbarLocalization.Translate("More tools…")),
+			new(power, GlimbarLocalization.Translate("Shut down or sign out"))
 		};
 		void ExecuteCommand(int command, PixelRect? selectedRow) => PostToMainThread(() =>
 		{
@@ -222,21 +212,17 @@ internal sealed partial class IslandController
 				ShowWindowsPowerMenu(row.Width > 0 && row.Height > 0 ? row : new PixelRect(anchor.X, anchor.Y, 1, 1));
 				return;
 			}
+			if (command == moreTools && selectedRow is { } toolsRow)
+			{
+				ShowWindowsAdminToolsMenu(toolsRow.Width > 0 && toolsRow.Height > 0 ? toolsRow : new PixelRect(anchor.X, anchor.Y, 1, 1));
+				return;
+			}
 
 			SetTaskbarMenuOpen(false);
 			switch (command)
 			{
 				case installedApps: TaskbarShellHost.StartApp("ms-settings:appsfeatures"); break;
-				case mobilityCentre: TaskbarShellHost.StartApp("mblctr.exe"); break;
-				case powerOptions: TaskbarShellHost.StartApp("powercfg.cpl"); break;
-				case eventViewer: TaskbarShellHost.StartApp("eventvwr.msc"); break;
-				case system: TaskbarShellHost.StartApp("ms-settings:system"); break;
-				case devices: TaskbarShellHost.StartApp("devmgmt.msc"); break;
-				case network: TaskbarShellHost.StartApp("ncpa.cpl"); break;
-				case disks: TaskbarShellHost.StartApp("diskmgmt.msc"); break;
-				case computer: TaskbarShellHost.StartApp("compmgmt.msc"); break;
 				case terminal: TaskbarShellHost.StartApp("wt.exe"); break;
-				case adminTerminal: TaskbarShellHost.StartAppAsAdministrator("wt.exe"); break;
 				case taskManager: TaskbarShellHost.StartApp("taskmgr.exe"); break;
 				case settings: TaskbarShellHost.StartApp("ms-settings:"); break;
 				case explorer: TaskbarShellHost.StartApp("explorer.exe"); break;
@@ -251,6 +237,42 @@ internal sealed partial class IslandController
 			command => ExecuteCommand(command, null), clearOf: clearOf, anchorPoint: anchor,
 			onCommandAtItem: (command, row) => ExecuteCommand(command, row),
 			dismissed: () => PostToMainThread(() => SetTaskbarMenuOpen(false))));
+	}
+
+	private void ShowWindowsAdminToolsMenu(PixelRect opener)
+	{
+		const int mobilityCentre = 2, powerOptions = 3, eventViewer = 4;
+		const int system = 5, devices = 6, network = 7, disks = 8, computer = 9, adminTerminal = 11;
+		SetTaskbarMenuOpen(true);
+		var items = new List<TrayMenuItem>
+		{
+			new(adminTerminal, GlimbarLocalization.Translate("Terminal (Admin)")),
+			TrayMenuItem.Separator,
+			new(mobilityCentre, GlimbarLocalization.Translate("Mobility Center")),
+			new(powerOptions, GlimbarLocalization.Translate("Power Options")),
+			new(eventViewer, GlimbarLocalization.Translate("Event Viewer")),
+			new(system, GlimbarLocalization.Translate("System")),
+			new(devices, GlimbarLocalization.Translate("Device Manager")),
+			new(network, GlimbarLocalization.Translate("Network Connections")),
+			new(disks, GlimbarLocalization.Translate("Disk Management")),
+			new(computer, GlimbarLocalization.Translate("Computer Management"))
+		};
+		UiDispatcher.Post(() => IslandWindowHost.ShowTrayMenu(_settings, items, command => PostToMainThread(() =>
+		{
+			SetTaskbarMenuOpen(false);
+			switch (command)
+			{
+				case adminTerminal: TaskbarShellHost.StartAppAsAdministrator("wt.exe"); break;
+				case mobilityCentre: TaskbarShellHost.StartApp("mblctr.exe"); break;
+				case powerOptions: TaskbarShellHost.StartApp("powercfg.cpl"); break;
+				case eventViewer: TaskbarShellHost.StartApp("eventvwr.msc"); break;
+				case system: TaskbarShellHost.StartApp("ms-settings:system"); break;
+				case devices: TaskbarShellHost.StartApp("devmgmt.msc"); break;
+				case network: TaskbarShellHost.StartApp("ncpa.cpl"); break;
+				case disks: TaskbarShellHost.StartApp("diskmgmt.msc"); break;
+				case computer: TaskbarShellHost.StartApp("compmgmt.msc"); break;
+			}
+		}), submenuOf: opener, dismissed: () => PostToMainThread(() => SetTaskbarMenuOpen(false))));
 	}
 
 	private void ShowWindowsPowerMenu(PixelRect opener)

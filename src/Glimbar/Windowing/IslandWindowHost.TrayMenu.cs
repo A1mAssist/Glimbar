@@ -5,6 +5,8 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using Glimbar.App;
 using Glimbar.Platform.Interop;
 
@@ -41,54 +43,24 @@ internal static partial class IslandWindowHost
 			cursor = default;
 		}
 		var maxContentSize = GetPopupMaxContentSize(cursor, _uiScale);
-		StackPanel stackPanel = new StackPanel
-		{
-			MinWidth = Math.Min(196.0, maxContentSize.Width),
-			MaxWidth = maxContentSize.Width,
-			Margin = new Thickness(5.0)
-		};
-		var menuContent = new ScrollViewer
-		{
-			Content = stackPanel,
-			MaxWidth = maxContentSize.Width,
-			MaxHeight = maxContentSize.Height,
-			VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-			HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-			CanContentScroll = true
-		};
+		double availableWidth = Math.Max(140.0, maxContentSize.Width - 2.0);
+		double availableHeight = Math.Max(120.0, maxContentSize.Height - 2.0);
 		bool selectionMade = false;
-		foreach (TrayMenuItem item in items)
+		Border border = CreateTrayMenuCard(items, animate, availableWidth, availableHeight, (command, row) =>
 		{
-			if (item.IsSeparator)
+			if (!selectionMade)
 			{
-				stackPanel.Children.Add(new Border
-				{
-					Height = 1.0,
-					Margin = new Thickness(10.0, 5.0, 10.0, 5.0),
-					Background = _rowSelectedBackgroundBrush
-				});
-				continue;
+				selectionMade = true;
+				var bounds = GetElementScreenBounds(row);
+				var rowRect = new Glimbar.Core.Clipboard.PixelRect(bounds.Left, bounds.Top,
+					bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
+				trayWindow.Close();
+				if (onCommandAtItem is not null)
+					onCommandAtItem(command, rowRect);
+				else
+					onCommand(command);
 			}
-			stackPanel.Children.Add(CreateTrayMenuItem(item, animate, (command, row) =>
-			{
-				if (!selectionMade)
-				{
-					selectionMade = true;
-					var bounds = GetElementScreenBounds(row);
-					var rowRect = new Glimbar.Core.Clipboard.PixelRect(bounds.Left, bounds.Top,
-						bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
-					trayWindow.Close();
-					if (onCommandAtItem is not null)
-						onCommandAtItem(command, rowRect);
-					else
-						onCommand(command);
-				}
-			}));
-		}
-		Border border = new Border
-		{
-			Child = menuContent
-		};
+		});
 		border.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
 		trayWindow.Width = Math.Ceiling(border.DesiredSize.Width);
 		trayWindow.Height = Math.Ceiling(border.DesiredSize.Height);
@@ -116,6 +88,71 @@ internal static partial class IslandWindowHost
 		ShowPopupAt(trayWindow, border, placement, animate);
 	}
 
+	internal static Border CreateTrayMenuCard(IReadOnlyList<TrayMenuItem> items, bool animate, double availableWidth,
+		double availableHeight, Action<int, FrameworkElement> onCommand)
+	{
+		bool light = _lightSurface;
+		Color accent = (_highlightBrush as SolidColorBrush)?.Color ?? Color.FromRgb(195, 166, 255);
+		Color accentInk = light
+			? Color.FromArgb(255, (byte)(accent.R * 0.55), (byte)(accent.G * 0.48), (byte)(accent.B * 0.78))
+			: accent;
+		Color hoverColor = light
+			? Color.FromArgb(30, accent.R, accent.G, accent.B)
+			: Color.FromArgb(52, accent.R, accent.G, accent.B);
+		Color idleColor = Color.FromArgb(0, accent.R, accent.G, accent.B);
+		var menuBackground = new LinearGradientBrush(
+			light ? Color.FromRgb(251, 249, 255) : Color.FromRgb(33, 29, 46),
+			light ? Color.FromRgb(243, 239, 251) : Color.FromRgb(20, 18, 28),
+			new Point(0.0, 0.0), new Point(1.0, 1.0));
+		menuBackground.Freeze();
+		var menuBorder = new SolidColorBrush(light
+			? Color.FromArgb(40, 64, 50, 96)
+			: Color.FromArgb(64, accent.R, accent.G, accent.B));
+		menuBorder.Freeze();
+		var separatorBrush = new SolidColorBrush(light
+			? Color.FromArgb(22, 56, 44, 84)
+			: Color.FromArgb(30, accent.R, accent.G, accent.B));
+		separatorBrush.Freeze();
+		StackPanel stackPanel = new StackPanel
+		{
+			MinWidth = Math.Min(204.0, availableWidth),
+			MaxWidth = availableWidth,
+			Margin = new Thickness(6.0)
+		};
+		foreach (TrayMenuItem item in items)
+		{
+			if (item.IsSeparator)
+			{
+				stackPanel.Children.Add(new Border
+				{
+					Height = 1.0,
+					Margin = new Thickness(8.0, 5.0, 8.0, 5.0),
+					Background = separatorBrush
+				});
+				continue;
+			}
+			stackPanel.Children.Add(CreateTrayMenuItem(item, animate, hoverColor, idleColor, accentInk, onCommand));
+		}
+		var menuContent = new ScrollViewer
+		{
+			Content = stackPanel,
+			MaxWidth = availableWidth,
+			MaxHeight = availableHeight,
+			VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+			HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+			CanContentScroll = true
+		};
+		return new Border
+		{
+			Child = menuContent,
+			Background = menuBackground,
+			BorderBrush = menuBorder,
+			BorderThickness = new Thickness(1.0),
+			CornerRadius = new CornerRadius(12.0),
+			SnapsToDevicePixels = true
+		};
+	}
+
 	private static void SetToolWindowStyles(Window window)
 	{
 		nint handle = new WindowInteropHelper(window).Handle;
@@ -132,10 +169,9 @@ internal static partial class IslandWindowHost
 		});
 	}
 
-	private static Border CreateTrayMenuItem(TrayMenuItem item, bool animate, Action<int, FrameworkElement> onCommand)
+	private static Border CreateTrayMenuItem(TrayMenuItem item, bool animate, Color hover, Color idle, Color accent,
+		Action<int, FrameworkElement> onCommand)
 	{
-		var hover = _rowHoverBackgroundBrush is SolidColorBrush brush ? brush.Color : Colors.Transparent;
-		var idle = Color.FromArgb(0, hover.R, hover.G, hover.B);
 		Border? row = null;
 		var menuButton = new HoverTextChip
 		{
@@ -151,17 +187,51 @@ internal static partial class IslandWindowHost
 			Text = item.Text,
 			FontFamily = _bodyFontFamily,
 			FontSize = 13.0,
-			Foreground = (item.Enabled ? _primaryTextBrush : _secondaryTextBrush),
+			Foreground = (item.Enabled ? _primaryTextBrush : _mutedTextBrush),
 			TextTrimming = TextTrimming.CharacterEllipsis,
-			RenderTransform = menuButton.TextOffset
+			RenderTransform = menuButton.TextOffset,
+			VerticalAlignment = VerticalAlignment.Center
 		};
 		TextOptions.SetTextFormattingMode(textBlock, TextFormattingMode.Ideal);
+		TextBlock checkMark = new TextBlock
+		{
+			Text = "✓",
+			FontFamily = _bodyFontFamily,
+			FontSize = 11.0,
+			FontWeight = FontWeights.SemiBold,
+			Foreground = new SolidColorBrush(accent),
+			Opacity = (item.Checked ? 1.0 : 0.0),
+			HorizontalAlignment = HorizontalAlignment.Center,
+			VerticalAlignment = VerticalAlignment.Center
+		};
+		TextOptions.SetTextFormattingMode(checkMark, TextFormattingMode.Ideal);
+		Rectangle accentBar = new Rectangle
+		{
+			Width = 2.5,
+			Height = 14.0,
+			RadiusX = 1.25,
+			RadiusY = 1.25,
+			Fill = new SolidColorBrush(accent),
+			Opacity = 0.0,
+			HorizontalAlignment = HorizontalAlignment.Left,
+			VerticalAlignment = VerticalAlignment.Center,
+			IsHitTestVisible = false
+		};
+		var content = new Grid();
+		content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16.0) });
+		content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+		Grid.SetColumn(accentBar, 0);
+		Grid.SetColumn(checkMark, 0);
+		Grid.SetColumn(textBlock, 1);
+		content.Children.Add(accentBar);
+		content.Children.Add(checkMark);
+		content.Children.Add(textBlock);
 		row = new Border
 		{
-			CornerRadius = new CornerRadius(7.0),
-			Padding = new Thickness(12.0, 7.0, 12.0, 7.0),
+			CornerRadius = new CornerRadius(8.0),
+			Padding = new Thickness(6.0, 6.5, 12.0, 6.5),
 			Background = menuButton.BackgroundBrush,
-			Child = textBlock,
+			Child = content,
 			Cursor = (item.Enabled ? Cursors.Hand : Cursors.Arrow)
 		};
 		if (!item.Enabled)
@@ -169,8 +239,21 @@ internal static partial class IslandWindowHost
 			return row;
 		}
 		menuButton.CommandId = item.Id;
-		row.MouseEnter += menuButton.OnMouseEnter;
-		row.MouseLeave += menuButton.OnMouseLeave;
+		void SetAccent(bool hovered)
+		{
+			double target = hovered ? 1.0 : 0.0;
+			if (!animate)
+			{
+				accentBar.BeginAnimation(UIElement.OpacityProperty, null);
+				accentBar.Opacity = target;
+				return;
+			}
+			Duration duration = hovered ? _hoverFadeInDuration : _hoverFadeOutDuration;
+			var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+			accentBar.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(target, duration) { EasingFunction = easing });
+		}
+		row.MouseEnter += (sender, args) => { menuButton.OnMouseEnter(sender, args); SetAccent(true); };
+		row.MouseLeave += (sender, args) => { menuButton.OnMouseLeave(sender, args); SetAccent(false); };
 		row.MouseLeftButtonUp += menuButton.OnChipClick;
 		return row;
 	}

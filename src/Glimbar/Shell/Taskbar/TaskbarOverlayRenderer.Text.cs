@@ -21,7 +21,7 @@ public sealed partial class TaskbarOverlayRenderer
 	private SKRect _pinyinInk;
 	private SKFont _primaryFont = CreateTextFont(SKFontStyleWeight.SemiBold, 12.5f);
 	private SKFont _secondaryFont = CreateTextFont(SKFontStyleWeight.Normal, 11f);
-	private SKFont _labelFont = CreateTextFont(SKFontStyleWeight.Medium, 12f);
+	private SKFont _labelFont = CreateTextFont(SKFontStyleWeight.Medium, 12.5f);
 	private readonly SKFont _timerFont = CreateTimerFont();
 	private SKFont _initialFont = CreateTextFont(SKFontStyleWeight.SemiBold, 13f);
 	private SKFont _badgeFont = CreateTextFont(SKFontStyleWeight.SemiBold, 10.5f);
@@ -38,7 +38,7 @@ public sealed partial class TaskbarOverlayRenderer
 		_badgeFont.Dispose();
 		_primaryFont = CreateTextFont(SKFontStyleWeight.SemiBold, 12.5f);
 		_secondaryFont = CreateTextFont(SKFontStyleWeight.Normal, 11f);
-		_labelFont = CreateTextFont(SKFontStyleWeight.Medium, 12f);
+		_labelFont = CreateTextFont(SKFontStyleWeight.Medium, 12.5f);
 		_initialFont = CreateTextFont(SKFontStyleWeight.SemiBold, 13f);
 		_badgeFont = CreateTextFont(SKFontStyleWeight.SemiBold, 10.5f);
 	}
@@ -87,7 +87,7 @@ public sealed partial class TaskbarOverlayRenderer
 			if (_imeFont is null)
 			{
 				var face = FontCatalog.MatchFallbackTypeface("Segoe UI", SKFontStyleWeight.Normal, label[0]);
-				_imeFont = new SKFont(face ?? SKTypeface.Default, 11.5f)
+				_imeFont = new SKFont(face ?? SKTypeface.Default, 15.5f)
 				{
 					Subpixel = true, Edging = SKFontEdging.SubpixelAntialias, Hinting = SKFontHinting.Normal
 				};
@@ -165,18 +165,27 @@ public sealed partial class TaskbarOverlayRenderer
 		DrawTwoLines(canvas, bounds, time, date);
 	}
 
-	private void DrawPointerLabel(SKCanvas canvas, string label, float anchorX, float barTop, float layoutWidth)
+	private void DrawPointerLabel(SKCanvas canvas, string label, float anchorX, float barTop, float layoutWidth, SKImage? icon = null)
 	{
 		const float gap = 8f;
-		const float radius = 14f;
 		const float horizontalLimit = 420f;
-		float limit = IsVertical ? 200f : horizontalLimit - 2f * TextInset;
+		bool rich = icon != null;
+		const float cardPadding = 11f;
+		const float cardIconSize = 28f;
+		const float cardIconGap = 10f;
+		float height = rich ? 44f : 28f;
+		float radius = rich ? 10f : 14f;
+		float textInset = rich ? cardPadding + cardIconSize + cardIconGap : TextInset;
+		float rightInset = rich ? 14f : TextInset;
+		float limit = (IsVertical ? 200f : horizontalLimit) - textInset - rightInset;
 		if (_pointerLabel.Label != label || _pointerLabel.Limit != limit)
 		{
 			string fitted = FitPointerLabel(label, limit);
-			_pointerLabel = (label, limit, fitted, MeasureText(fitted, _labelFont) + 2f * TextInset);
+			_pointerLabel = (label, limit, fitted, MeasureText(fitted, _labelFont));
 		}
-		var (_, _, text, width) = _pointerLabel;
+		var (_, _, text, textWidth) = _pointerLabel;
+		float width = textWidth + textInset + rightInset;
+		float halfHeight = height / 2f;
 		using var restore = new CanvasState(canvas);
 		SKRect bounds;
 		if (IsVertical)
@@ -184,18 +193,31 @@ public sealed partial class TaskbarOverlayRenderer
 			canvas.Translate(anchorX, barTop - gap);
 			canvas.Concat(InverseEdgeTransform);
 			bounds = Edge == IslandSide.Left
-				? new SKRect(0f, -radius, width, radius)
-				: new SKRect(-width, -radius, 0f, radius);
+				? new SKRect(0f, -halfHeight, width, halfHeight)
+				: new SKRect(-width, -halfHeight, 0f, halfHeight);
 		}
 		else
 		{
 			float left = Math.Clamp(anchorX - width / 2f, gap, MathF.Max(gap, layoutWidth - width - gap));
-			bounds = new SKRect(left, barTop - gap - 2f * radius, left + width, barTop - gap);
+			bounds = new SKRect(left, barTop - gap - height, left + width, barTop - gap);
 		}
 
-		canvas.DrawRoundRect(bounds, radius, radius, Fill(new SKColor(28, 28, 30)));
-		canvas.ClipRect(SKRect.Inflate(bounds, -10f, 0f));
-		DrawText(canvas, text, bounds.MidX, bounds.MidY + _labelFont.Size * 0.36f, _labelFont, SKColors.White.WithAlpha(238));
+		SKColor background = s_lightSurface ? new SKColor(249, 249, 249, 250) : new SKColor(32, 32, 36, 250);
+		SKColor foreground = s_lightSurface ? new SKColor(28, 28, 30, 242) : new SKColor(255, 255, 255, 242);
+		canvas.DrawRoundRect(bounds, radius, radius, Fill(background));
+		PrepareStatusStroke(s_lightSurface ? new SKColor(0, 0, 0, 22) : new SKColor(255, 255, 255, 24));
+		_strokePaint.StrokeWidth = 1f;
+		canvas.DrawRoundRect(SKRect.Inflate(bounds, -0.5f, -0.5f), radius - 0.5f, radius - 0.5f, _strokePaint);
+		canvas.ClipRect(SKRect.Inflate(bounds, -12f, 0f));
+		float textX = bounds.Left + textInset;
+		if (rich)
+		{
+			SKRect iconBounds = SKRect.Create(bounds.Left + cardPadding, bounds.MidY - cardIconSize / 2f, cardIconSize, cardIconSize);
+			int pixels = Math.Max(1, (int)MathF.Round(cardIconSize * _renderScale));
+			DrawIconImage(canvas, GetFittedTrayIcon(icon!, pixels), iconBounds);
+		}
+		DrawText(canvas, text, rich ? textX : bounds.MidX, bounds.MidY + _labelFont.Size * 0.36f, _labelFont, foreground,
+			rich ? SKTextAlign.Left : SKTextAlign.Center);
 	}
 
 	private string FitPointerLabel(string text, float maxWidth)

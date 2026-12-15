@@ -10,12 +10,13 @@ public sealed partial class TaskbarOverlayRenderer
 {
 	private const float AppIconSize = 24f;
 	private const float BadgeSize = 16f;
-	private const float BadgeOverhang = 5f;
+	private const float BadgeOverhang = 3f;
 	private const float IndicatorHeight = 3f;
 	private const float IndicatorOffset = 6.5f;
-	private static readonly SKColor BadgeColor = new(232, 17, 35);
 	private static readonly SKColor FailedProgressColor = new(255, 69, 58);
 	private static readonly AppBadge ExplorerBadge = new(0, BadgeGlyph.NewMessage);
+	private static SKColor BadgeSurface => s_lightSurface ? new SKColor(249, 249, 249) : new SKColor(43, 42, 51);
+	private static SKColor BadgeForeground => s_lightSurface ? new SKColor(28, 28, 30) : SKColors.White;
 
 	private void DrawAppSlot(SKCanvas canvas, SKRect bounds, TaskbarApp app, TaskbarScene scene, float scale)
 	{
@@ -64,7 +65,10 @@ public sealed partial class TaskbarOverlayRenderer
 			// A window badge may disappear between selecting the window and reading its image.
 			if (window is nint handle && getWindowBadge(handle) is { } badgeImage)
 			{
-				DrawIconImage(canvas, badgeImage, GetBadgeBounds(iconBounds, BadgeSize));
+				float badgeWidth = badgeImage.Height > 0
+					? BadgeSize * badgeImage.Width / badgeImage.Height
+					: BadgeSize;
+				DrawIconImage(canvas, badgeImage, GetBadgeBounds(iconBounds, badgeWidth));
 				return;
 			}
 		}
@@ -80,23 +84,36 @@ public sealed partial class TaskbarOverlayRenderer
 	}
 
 	private SKRect GetBadgeBounds(SKRect icon, float width) => SnapIconBounds(SKRect.Create(
-		icon.Right - width + BadgeOverhang, icon.Bottom - BadgeSize + BadgeOverhang, width, BadgeSize));
+		icon.Right - width + BadgeOverhang, icon.Top - BadgeOverhang, width, BadgeSize));
 
 	private void DrawAppBadge(SKCanvas canvas, SKRect icon, AppBadge badge)
 	{
-		var paint = Fill(BadgeColor);
+		SKColor surface = BadgeSurface;
+		SKColor foreground = BadgeForeground;
+		float centerX = icon.Right - BadgeSize / 2f + BadgeOverhang;
+		float centerY = icon.Top + BadgeSize / 2f - BadgeOverhang;
 		if (badge.Count <= 0)
 		{
-			const float dotSize = 9f;
-			var dot = SKRect.Create(icon.Right - dotSize + BadgeOverhang - 2f, icon.Bottom - dotSize + BadgeOverhang - 2f, dotSize, dotSize);
-			canvas.DrawOval(dot, paint);
+			const float dotSize = 8.5f;
+			var dot = SKRect.Create(centerX - dotSize / 2f, centerY - dotSize / 2f, dotSize, dotSize);
+			canvas.DrawOval(dot, Fill(surface));
+			DrawBadgeRing(canvas, dot, dotSize / 2f);
 			return;
 		}
 		string text = badge.Text;
 		float width = MathF.Max(BadgeSize, MeasureText(text, _badgeFont) + 9f);
 		SKRect bounds = GetBadgeBounds(icon, width);
-		canvas.DrawRoundRect(bounds, BadgeSize / 2f, BadgeSize / 2f, paint);
-		DrawText(canvas, text, bounds.MidX, bounds.MidY + _badgeFont.Size * 0.36f, _badgeFont, SKColors.White);
+		canvas.DrawRoundRect(bounds, BadgeSize / 2f, BadgeSize / 2f, Fill(surface));
+		DrawBadgeRing(canvas, bounds, BadgeSize / 2f);
+		DrawText(canvas, text, bounds.MidX, bounds.MidY + _badgeFont.Size * 0.36f, _badgeFont, foreground);
+	}
+
+	private void DrawBadgeRing(SKCanvas canvas, SKRect bounds, float radius)
+	{
+		SKColor ring = s_lightSurface ? new SKColor(0, 0, 0, 34) : new SKColor(255, 255, 255, 42);
+		PrepareStatusStroke(ring);
+		_strokePaint.StrokeWidth = 1f;
+		canvas.DrawRoundRect(SKRect.Inflate(bounds, -0.5f, -0.5f), MathF.Max(0f, radius - 0.5f), MathF.Max(0f, radius - 0.5f), _strokePaint);
 	}
 
 	private void DrawRunningIndicator(SKCanvas canvas, SKRect bounds, TaskbarApp app)

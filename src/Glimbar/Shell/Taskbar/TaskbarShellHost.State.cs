@@ -24,6 +24,7 @@ internal sealed partial class TaskbarShellHost
 	private const double RefreshIntervalSeconds = 1.0;
 	private const int MetadataCacheLimit = 512;
 	private const int ChangeDelayMilliseconds = 40;
+	private int _bitmapReadFailures;
 
 	private void OnTaskbarCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
 	{
@@ -310,28 +311,40 @@ internal sealed partial class TaskbarShellHost
 		{
 			return value;
 		}
-		FormatConvertedBitmap converted = new FormatConvertedBitmap(source, PixelFormats.Pbgra32, null, 0.0);
-		int pixelWidth = converted.PixelWidth;
-		int pixelHeight = converted.PixelHeight;
-		if (pixelWidth <= 0 || pixelHeight <= 0)
-		{
-			return null;
-		}
-		byte[] pixels = new byte[pixelWidth * pixelHeight * 4];
-		converted.CopyPixels(pixels, pixelWidth * 4, 0);
-		GCHandle pinnedPixels = GCHandle.Alloc(pixels, GCHandleType.Pinned);
 		try
 		{
-			SKImage image = SKImage.FromPixelCopy(new SKImageInfo(pixelWidth, pixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul), pinnedPixels.AddrOfPinnedObject(), pixelWidth * 4);
-			if (image != null)
+			FormatConvertedBitmap converted = new FormatConvertedBitmap(source, PixelFormats.Pbgra32, null, 0.0);
+			int pixelWidth = converted.PixelWidth;
+			int pixelHeight = converted.PixelHeight;
+			if (pixelWidth <= 0 || pixelHeight <= 0)
 			{
-				_bitmapCache.AddOrUpdate(imageSource, image);
+				return null;
 			}
-			return image;
+			byte[] pixels = new byte[pixelWidth * pixelHeight * 4];
+			converted.CopyPixels(pixels, pixelWidth * 4, 0);
+			GCHandle pinnedPixels = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+			try
+			{
+				SKImage image = SKImage.FromPixelCopy(new SKImageInfo(pixelWidth, pixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul), pinnedPixels.AddrOfPinnedObject(), pixelWidth * 4);
+				if (image != null)
+				{
+					_bitmapCache.AddOrUpdate(imageSource, image);
+				}
+				return image;
+			}
+			finally
+			{
+				pinnedPixels.Free();
+			}
 		}
-		finally
+		catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or NotSupportedException
+			or COMException or OverflowException or OutOfMemoryException)
 		{
-			pinnedPixels.Free();
+			if (_bitmapReadFailures++ < 3)
+			{
+				AppLogger.Log("Taskbar: an icon could not be read: " + exception.Message);
+			}
+			return null;
 		}
 	}
 

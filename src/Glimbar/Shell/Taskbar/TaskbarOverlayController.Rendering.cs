@@ -132,7 +132,7 @@ internal sealed partial class TaskbarOverlayController
 		}
 	}
 
-	public void RenderScene(TaskbarScene scene, string? label)
+	public void RenderScene(TaskbarScene scene, string? label, SKImage? labelIcon = null)
 	{
 		NeedsRedraw = false;
 		if (!IsVisibleOrRevealing())
@@ -151,7 +151,8 @@ internal sealed partial class TaskbarOverlayController
 			Dragged = _pinDrag != null ? _pressedSlotIndex : -1,
 			Moved = offsets,
 			Swell = GetDockSwell(),
-			PullsOff = _pinDrag?.PullsOff == true
+			PullsOff = _pinDrag?.PullsOff == true,
+			LabelIcon = labelIcon
 		};
 		_lastFrameHadFileDrag = IsDraggingFiles();
 		_lastFileDragPoint = _fileDropTarget?.DragPoint ?? default(NativePoint);

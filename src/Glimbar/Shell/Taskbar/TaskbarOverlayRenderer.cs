@@ -93,7 +93,7 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 		}
 		if (pointer.Label is { Length: > 0 } label)
 		{
-			DrawPointerLabel(canvas, label, pointer.LabelX, raisedBar.Top, layoutWidth);
+			DrawPointerLabel(canvas, label, pointer.LabelX, raisedBar.Top, layoutWidth, pointer.LabelIcon);
 		}
 	}
 

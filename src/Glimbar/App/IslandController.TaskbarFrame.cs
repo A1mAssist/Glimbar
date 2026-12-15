@@ -1,10 +1,12 @@
 using System;
+using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Windowing;
 using Glimbar.Platform;
 using Glimbar.Scene;
 using Glimbar.Platform.Windows;
 using Glimbar.Shell.Taskbar;
+using SkiaSharp;
 
 namespace Glimbar.App;
 
@@ -185,11 +187,16 @@ internal sealed partial class IslandController
 			return false;
 		}
 		string? label = null;
+		SKImage? labelIcon = null;
 		if (bar.IsPullingPinOffBar()) label = GlimbarLocalization.Translate("Unpin from taskbar");
 		else if (bar.IsDraggingFiles()) label = GlimbarLocalization.Translate("Pin to taskbar");
 		else if (bar.GetTooltipSlot() is { } slot && !_taskbarMenuOpen && !HasOpenIconFlyout())
+		{
 			label = GetTaskbarSlotTooltip(slot, scene);
-		bar.RenderScene(scene, label);
+			if (slot.Kind == TaskbarSlotKind.Tray && slot.Index < scene.Tray.Count)
+				labelIcon = scene.Tray[slot.Index].Icon;
+		}
+		bar.RenderScene(scene, label, labelIcon);
 		if (bar.WasLastFrameSkipped())
 		{
 			return false;

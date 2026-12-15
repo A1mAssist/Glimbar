@@ -10,7 +10,7 @@ namespace Glimbar.Shell.Taskbar;
 
 public sealed partial class TaskbarOverlayRenderer
 {
-	private const float StatusStroke = 1.6f;
+	private const float StatusStroke = 1.4f;
 	private static readonly SKColor BatteryChargeFill = new(159, 216, 159);
 	private SKRoundRect? _artworkClip;
 
@@ -53,27 +53,27 @@ public sealed partial class TaskbarOverlayRenderer
 		if (network.Kind == NetworkKind.Ethernet)
 		{
 			PrepareStatusStroke(color);
-			canvas.DrawRoundRect(SKRect.Create(centerX - 8f, centerY - 6.2f, 16f, 11.2f), 2.1f, 2.1f, _strokePaint);
-			canvas.DrawLine(centerX, centerY + 5f, centerX, centerY + 7.2f, _strokePaint);
-			canvas.DrawLine(centerX - 4.6f, centerY + 7.2f, centerX + 4.6f, centerY + 7.2f, _strokePaint);
+			canvas.DrawRoundRect(SKRect.Create(centerX - 6.7f, centerY - 5.3f, 13.4f, 9.4f), 1.8f, 1.8f, _strokePaint);
+			canvas.DrawLine(centerX, centerY + 4.1f, centerX, centerY + 6f, _strokePaint);
+			canvas.DrawLine(centerX - 3.8f, centerY + 6f, centerX + 3.8f, centerY + 6f, _strokePaint);
 			return;
 		}
 
 		// A globe is Windows' fallback for wired/other adapters and no network.
 		PrepareStatusStroke(color);
-		canvas.DrawCircle(centerX, centerY, 7.4f, _strokePaint);
-		canvas.DrawOval(SKRect.Create(centerX - 3.5f, centerY - 7.4f, 7f, 14.8f), _strokePaint);
-		canvas.DrawLine(centerX - 7.4f, centerY, centerX + 7.4f, centerY, _strokePaint);
-		canvas.DrawLine(centerX - 6.5f, centerY - 3.6f, centerX + 6.5f, centerY - 3.6f, _strokePaint);
-		canvas.DrawLine(centerX - 6.5f, centerY + 3.6f, centerX + 6.5f, centerY + 3.6f, _strokePaint);
+		canvas.DrawCircle(centerX, centerY, 6.3f, _strokePaint);
+		canvas.DrawOval(SKRect.Create(centerX - 3f, centerY - 6.3f, 6f, 12.6f), _strokePaint);
+		canvas.DrawLine(centerX - 6.3f, centerY, centerX + 6.3f, centerY, _strokePaint);
+		canvas.DrawLine(centerX - 5.4f, centerY - 3f, centerX + 5.4f, centerY - 3f, _strokePaint);
+		canvas.DrawLine(centerX - 5.4f, centerY + 3f, centerX + 5.4f, centerY + 3f, _strokePaint);
 	}
 
 	private void DrawWifiStatus(SKCanvas canvas, float centerX, float centerY, int bars, SKColor color)
 	{
-		float baseY = centerY + 5.9f;
-		canvas.DrawCircle(centerX, baseY, 1.45f, Fill(color));
+		float baseY = centerY + 4.9f;
+		canvas.DrawCircle(centerX, baseY, 1.2f, Fill(color));
 		PrepareStatusStroke(color);
-		float[] radii = [4.6f, 7.9f, 11.2f];
+		float[] radii = [3.4f, 5.8f, 8.2f];
 		int arcs = bars <= 0 ? 3 : bars == 1 ? 1 : bars == 2 ? 2 : 3;
 		for (int index = 0; index < arcs; index++)
 		{
@@ -83,7 +83,7 @@ public sealed partial class TaskbarOverlayRenderer
 		}
 		if (bars <= 0)
 		{
-			canvas.DrawLine(centerX - 7.8f, centerY - 5.3f, centerX + 7.8f, centerY + 5.3f, _strokePaint);
+			canvas.DrawLine(centerX - 6.2f, centerY - 4.7f, centerX + 6.2f, centerY + 4.7f, _strokePaint);
 		}
 	}
 
@@ -92,12 +92,12 @@ public sealed partial class TaskbarOverlayRenderer
 		PrepareStatusStroke(StatusColor);
 		using (var builder = new SKPathBuilder())
 		{
-			builder.MoveTo(centerX - 8.6f, centerY - 2.8f);
-			builder.LineTo(centerX - 5.1f, centerY - 2.8f);
-			builder.LineTo(centerX - 0.5f, centerY - 7.1f);
-			builder.LineTo(centerX - 0.5f, centerY + 7.1f);
-			builder.LineTo(centerX - 5.1f, centerY + 2.8f);
-			builder.LineTo(centerX - 8.6f, centerY + 2.8f);
+			builder.MoveTo(centerX - 7f, centerY - 2.2f);
+			builder.LineTo(centerX - 4.2f, centerY - 2.2f);
+			builder.LineTo(centerX - 0.4f, centerY - 5.7f);
+			builder.LineTo(centerX - 0.4f, centerY + 5.7f);
+			builder.LineTo(centerX - 4.2f, centerY + 2.2f);
+			builder.LineTo(centerX - 7f, centerY + 2.2f);
 			builder.Close();
 			using SKPath speaker = builder.Detach();
 			canvas.DrawPath(speaker, _strokePaint);
@@ -105,20 +105,20 @@ public sealed partial class TaskbarOverlayRenderer
 
 		if (muted)
 		{
-			canvas.DrawLine(centerX + 2.1f, centerY - 3.2f, centerX + 7.5f, centerY + 3.2f, _strokePaint);
-			canvas.DrawLine(centerX + 7.5f, centerY - 3.2f, centerX + 2.1f, centerY + 3.2f, _strokePaint);
+			canvas.DrawLine(centerX + 1.7f, centerY - 2.7f, centerX + 6.3f, centerY + 2.7f, _strokePaint);
+			canvas.DrawLine(centerX + 6.3f, centerY - 2.7f, centerX + 1.7f, centerY + 2.7f, _strokePaint);
 			return;
 		}
 		if (volume <= 0.001f)
 		{
 			return;
 		}
-		float[] radii = [5.4f, 9.1f];
+		float[] radii = [4.3f, 7.2f];
 		int waves = volume < 0.34f ? 1 : 2;
 		for (int index = 0; index < waves; index++)
 		{
 			float radius = radii[index];
-			canvas.DrawArc(SKRect.Create(centerX - radius + 0.3f, centerY - radius, 2f * radius, 2f * radius),
+			canvas.DrawArc(SKRect.Create(centerX - radius + 0.2f, centerY - radius, 2f * radius, 2f * radius),
 				-47f, 94f, false, _strokePaint);
 		}
 	}
@@ -128,14 +128,14 @@ public sealed partial class TaskbarOverlayRenderer
 		int percent = Math.Clamp(status.BatteryPercent, 0, 100);
 		bool powered = status.Charging || status.PluggedIn;
 		SKColor color = percent <= 15 && !powered ? new SKColor(255, 159, 10) : StatusColor;
-		var outer = SKRect.Create(center.X - 12f, center.Y - 6.5f, 24f, 13f);
+		var outer = SKRect.Create(center.X - 8.2f, center.Y - 4.7f, 16.4f, 9.4f);
 		var rim = SKRect.Inflate(outer, -StatusStroke / 2f, -StatusStroke / 2f);
-		var inner = SKRect.Inflate(outer, -2.4f, -2.4f);
+		var inner = SKRect.Inflate(outer, -2.3f, -2.3f);
 		float fraction = percent / 100f;
 		if (fraction > 0f)
 		{
 			var clip = new SKRoundRect();
-			clip.SetRect(inner, 1.8f, 1.8f);
+			clip.SetRect(inner, 1.3f, 1.3f);
 			int saved = canvas.Save();
 			canvas.ClipRoundRect(clip, SKClipOperation.Intersect, true);
 			canvas.DrawRect(SKRect.Create(inner.Left, inner.Top, inner.Width * fraction, inner.Height),
@@ -144,21 +144,22 @@ public sealed partial class TaskbarOverlayRenderer
 		}
 
 		PrepareStatusStroke(color);
-		canvas.DrawRoundRect(rim, 3.4f, 3.4f, _strokePaint);
+		canvas.DrawRoundRect(rim, 2.5f, 2.5f, _strokePaint);
+		canvas.DrawRoundRect(SKRect.Create(outer.Right + 1.2f, center.Y - 2.1f, 1.9f, 4.2f), 0.95f, 0.95f, Fill(color));
 		if (powered)
 		{
 			using var builder = new SKPathBuilder();
-			builder.MoveTo(center.X, center.Y - 9.6f);
-			builder.LineTo(center.X - 3.2f, center.Y - 4f);
-			builder.LineTo(center.X - 0.8f, center.Y - 4f);
-			builder.LineTo(center.X - 0.8f, center.Y + 0.8f);
-			builder.LineTo(center.X + 2.8f, center.Y - 6f);
-			builder.LineTo(center.X, center.Y - 6f);
+			builder.MoveTo(center.X + 0.6f, center.Y - 7.1f);
+			builder.LineTo(center.X - 2.6f, center.Y - 1.9f);
+			builder.LineTo(center.X - 0.3f, center.Y - 1.9f);
+			builder.LineTo(center.X - 0.9f, center.Y + 3.2f);
+			builder.LineTo(center.X + 2.8f, center.Y - 2.4f);
+			builder.LineTo(center.X + 0.4f, center.Y - 2.4f);
 			builder.Close();
 			using SKPath bolt = builder.Detach();
 			SKColor backdrop = s_lightSurface ? SKColors.White : new SKColor(Theme.Pill.Red, Theme.Pill.Green, Theme.Pill.Blue);
 			_strokePaint.Color = backdrop;
-			_strokePaint.StrokeWidth = 1.7f;
+			_strokePaint.StrokeWidth = 1.2f;
 			_strokePaint.Style = SKPaintStyle.Stroke;
 			_strokePaint.StrokeCap = SKStrokeCap.Round;
 			_strokePaint.StrokeJoin = SKStrokeJoin.Round;

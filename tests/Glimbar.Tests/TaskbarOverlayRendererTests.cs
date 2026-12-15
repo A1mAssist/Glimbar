@@ -99,15 +99,15 @@ public sealed class TaskbarOverlayRendererTests
 	{
 		var geometry = TaskbarOverlayRenderer.GetQuickSlotGeometry();
 
-		Assert.Equal(70f, geometry.GetStatusWidth(false));
-		Assert.Equal(139f, geometry.GetStatusWidth(true));
-		Assert.Equal(24f, geometry.GetGlyphWidth((int)QuickPart.Battery));
-		Assert.Equal(QuickPart.Network, geometry.HitTestPart(34f, true));
-		Assert.Equal(QuickPart.Volume, geometry.HitTestPart(36f, true));
-		Assert.Equal(QuickPart.Volume, geometry.HitTestPart(64f, true));
-		Assert.Equal(QuickPart.Battery, geometry.HitTestPart(66f, true));
-		Assert.Equal(QuickPart.Battery, geometry.HitTestPart(130f, true));
-		Assert.Equal(QuickPart.Network, geometry.HitTestPart(34f, false));
+		Assert.Equal(52f, geometry.GetStatusWidth(false));
+		Assert.Equal(113f, geometry.GetStatusWidth(true));
+		Assert.Equal(20f, geometry.GetGlyphWidth((int)QuickPart.Battery));
+		Assert.Equal(QuickPart.Network, geometry.HitTestPart(10f, true));
+		Assert.Equal(QuickPart.Volume, geometry.HitTestPart(27f, true));
+		Assert.Equal(QuickPart.Volume, geometry.HitTestPart(46f, true));
+		Assert.Equal(QuickPart.Battery, geometry.HitTestPart(52f, true));
+		Assert.Equal(QuickPart.Battery, geometry.HitTestPart(100f, true));
+		Assert.Equal(QuickPart.Network, geometry.HitTestPart(10f, false));
 		Assert.Equal(QuickPart.Volume, geometry.HitTestPart(100f, false));
 	}
 
@@ -123,11 +123,11 @@ public sealed class TaskbarOverlayRendererTests
 		var status = new QuickStatus(new NetworkSnapshot(NetworkKind.Wifi, 4), volume, muted, true, 79, powered, powered);
 		using SKBitmap pixels = RenderQuickStatus(renderer, status);
 
-		Assert.True(CountVisiblePixels(pixels, 10, 30) > 0);
-		Assert.True(CountVisiblePixels(pixels, 40, 60) > 0);
-		Assert.True(CountVisiblePixels(pixels, 70, 94) > 0);
-		Assert.True(CountVisiblePixels(pixels, 95, 129) > 0);
-		Assert.Equal(powered, CountPixels(pixels, 70, 129, pixel => pixel.Green > pixel.Red + 20) > 0);
+		Assert.True(CountVisiblePixels(pixels, 4, 24) > 0);
+		Assert.True(CountVisiblePixels(pixels, 28, 48) > 0);
+		Assert.True(CountVisiblePixels(pixels, 54, 76) > 0);
+		Assert.True(CountVisiblePixels(pixels, 77, 113) > 0);
+		Assert.Equal(powered, CountPixels(pixels, 54, 76, pixel => pixel.Green > pixel.Red + 20) > 0);
 		if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_RENDER_DIR") is { Length: > 0 } renderDirectory)
 		{
 			Directory.CreateDirectory(renderDirectory);
@@ -146,9 +146,9 @@ public sealed class TaskbarOverlayRendererTests
 		using SKBitmap low = RenderQuickStatus(renderer,
 			new QuickStatus(new NetworkSnapshot(NetworkKind.Wifi, 4), 0.6f, false, true, 14, false));
 
-		Assert.True(CountDifferentPixels(ninetyNine, low, 95, 129) > 0);
-		Assert.Equal(0, CountPixels(ninetyNine, 70, 94, pixel => pixel.Alpha > 0 && pixel.Red > 240 && pixel.Green is > 120 and < 190));
-		Assert.True(CountPixels(low, 70, 94, pixel => pixel.Alpha > 0 && pixel.Red > 240 && pixel.Green is > 120 and < 190) > 0);
+		Assert.True(CountDifferentPixels(ninetyNine, low, 77, 113) > 0);
+		Assert.Equal(0, CountPixels(ninetyNine, 54, 76, pixel => pixel.Alpha > 0 && pixel.Red > 240 && pixel.Green is > 120 and < 190));
+		Assert.True(CountPixels(low, 54, 76, pixel => pixel.Alpha > 0 && pixel.Red > 240 && pixel.Green is > 120 and < 190) > 0);
 	}
 
 	[Theory]
@@ -162,8 +162,8 @@ public sealed class TaskbarOverlayRendererTests
 		using SKBitmap pixels = RenderQuickStatus(renderer,
 			new QuickStatus(new NetworkSnapshot(NetworkKind.Wifi, 4), 0.6f, false, true, percent, true));
 
-		Assert.True(CountVisiblePixels(pixels, 98, 130) > 0);
-		Assert.Equal(0, CountVisiblePixels(pixels, 130, pixels.Width));
+		Assert.True(CountVisiblePixels(pixels, 77, 113) > 0);
+		Assert.Equal(0, CountVisiblePixels(pixels, 113, pixels.Width));
 	}
 
 	[Fact]
@@ -175,9 +175,46 @@ public sealed class TaskbarOverlayRendererTests
 		using SKBitmap discharging = RenderQuickStatus(renderer,
 			new QuickStatus(new NetworkSnapshot(NetworkKind.Wifi, 4), 0.6f, false, true, 79, false));
 
-		Assert.True(CountVisiblePixels(charging, 74, 90, 10, 15) > 0);
-		Assert.Equal(0, CountVisiblePixels(discharging, 74, 90, 10, 15));
-		Assert.Equal(0, CountVisiblePixels(discharging, 95, 97));
+		Assert.True(CountVisiblePixels(charging, 60, 70, 14, 18) > 0);
+		Assert.Equal(0, CountVisiblePixels(discharging, 60, 70, 14, 18));
+		Assert.True(CountVisiblePixels(discharging, 74, 76) > 0);
+	}
+
+	[Fact]
+	public void TrayHoverCard_ShowsTheLiveTrayIconBesideItsTitle()
+	{
+		using SKImage trayIcon = CreateImage(16, 16, new SKColor(120, 230, 80));
+		using var renderer = new TaskbarOverlayRenderer();
+		var scene = new TaskbarScene([], new Dictionary<string, SKImage>(), [new TrayIconState("qq", "QQ", trayIcon, true)],
+			new QuickStatus(new NetworkSnapshot(NetworkKind.Wifi, 4), 0.6f, false, false, 0, false), TaskbarExtras.Empty,
+			new DateTime(2026, 12, 15, 12, 30, 0), _ => false);
+		var layout = renderer.BuildArrangement(scene);
+		var trayEntry = Assert.Single(layout.Slots, entry => entry.Slot.Kind == TaskbarSlotKind.Tray);
+		float origin = TaskbarOverlayRenderer.GetSlotOriginX(360f, layout, 1f);
+		float anchor = origin + trayEntry.X + trayEntry.Slot.Width / 2f;
+		var pointer = new TaskbarPointer(-1, -1, "QQ", anchor) { LabelIcon = trayIcon };
+		using var bitmap = new SKBitmap(360, 140);
+		using (var canvas = new SKCanvas(bitmap))
+		{
+			renderer.DrawTaskbar(canvas, 1f, 360f, 140f, scene, layout, layout.Width, pointer);
+		}
+
+		int iconPixels = 0, titlePixels = 0;
+		for (int y = 30; y < 92; y++)
+		for (int x = 0; x < bitmap.Width; x++)
+		{
+			SKColor pixel = bitmap.GetPixel(x, y);
+			if (pixel.Green > 200 && pixel.Red < 160 && pixel.Blue < 140) iconPixels++;
+			if (pixel.Red > 225 && pixel.Green > 225 && pixel.Blue > 225) titlePixels++;
+		}
+		Assert.True(iconPixels > 100, $"Expected the tray icon inside the hover card, got {iconPixels} pixels.");
+		Assert.True(titlePixels > 20, $"Expected the hover title to be drawn, got {titlePixels} pixels.");
+		if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_RENDER_DIR") is { Length: > 0 } renderDirectory)
+		{
+			Directory.CreateDirectory(renderDirectory);
+			using SKData png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+			File.WriteAllBytes(Path.Combine(renderDirectory, "tray-hover.png"), png.ToArray());
+		}
 	}
 
 	private static SKImage CreateImage(int width, int height, params SKColor[] pixels)

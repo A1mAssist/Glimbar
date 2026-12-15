@@ -65,17 +65,7 @@ internal static partial class IslandWindowHost
 			Margin = new Thickness(-24.0, 0.0, -24.0, 0.0)
 		};
 		string userName = Environment.UserName;
-		Border avatar = new Border
-		{
-			Width = 28.0,
-			Height = 28.0,
-			CornerRadius = new CornerRadius(14.0),
-			Background = _rowHoverBackgroundBrush,
-			BorderBrush = _controlBorderBrush,
-			BorderThickness = new Thickness(1.0),
-			ClipToBounds = true,
-			Child = CreateAccountAvatar(userName)
-		};
+		Grid avatar = CreateAccountAvatarHost(userName);
 		StackPanel account = new StackPanel
 		{
 			Orientation = Orientation.Horizontal,
@@ -143,30 +133,58 @@ internal static partial class IslandWindowHost
 		};
 	}
 
+	internal static Grid CreateAccountAvatarHost(string userName)
+	{
+		Grid avatar = new Grid
+		{
+			Width = 28.0,
+			Height = 28.0,
+			ClipToBounds = true
+		};
+		avatar.Children.Add(CreateAccountAvatar(userName));
+		avatar.Children.Add(new Border
+		{
+			CornerRadius = new CornerRadius(14.0),
+			BorderBrush = _controlBorderBrush,
+			BorderThickness = new Thickness(1.0),
+			IsHitTestVisible = false
+		});
+		return avatar;
+	}
+
 	private static FrameworkElement CreateAccountAvatar(string userName)
 	{
 		ImageSource? accountPicture = LoadWindowsAccountPicture();
 		if (accountPicture is not null)
 		{
-			return new System.Windows.Controls.Image
+			var pictureBrush = new ImageBrush(accountPicture)
 			{
-				Width = 28.0,
-				Height = 28.0,
-				Source = accountPicture,
 				Stretch = Stretch.UniformToFill,
-				Clip = new EllipseGeometry(new Rect(0.0, 0.0, 28.0, 28.0))
+				AlignmentX = AlignmentX.Center,
+				AlignmentY = AlignmentY.Center
+			};
+			RenderOptions.SetBitmapScalingMode(pictureBrush, BitmapScalingMode.HighQuality);
+			return new Border
+			{
+				CornerRadius = new CornerRadius(14.0),
+				Background = pictureBrush
 			};
 		}
 
-		return new TextBlock
+		return new Border
 		{
-			Text = userName.Length > 0 ? userName.Substring(0, 1).ToUpperInvariant() : "?",
-			Foreground = _primaryTextBrush,
-			FontFamily = _bodyFontFamily,
-			FontSize = 13.0,
-			FontWeight = FontWeights.SemiBold,
-			HorizontalAlignment = HorizontalAlignment.Center,
-			VerticalAlignment = VerticalAlignment.Center
+			CornerRadius = new CornerRadius(14.0),
+			Background = _rowHoverBackgroundBrush,
+			Child = new TextBlock
+			{
+				Text = userName.Length > 0 ? userName.Substring(0, 1).ToUpperInvariant() : "?",
+				Foreground = _primaryTextBrush,
+				FontFamily = _bodyFontFamily,
+				FontSize = 13.0,
+				FontWeight = FontWeights.SemiBold,
+				HorizontalAlignment = HorizontalAlignment.Center,
+				VerticalAlignment = VerticalAlignment.Center
+			}
 		};
 	}
 

@@ -18,11 +18,11 @@ public sealed partial class TaskbarOverlayRenderer
 	private const float VerticalClockWidth = 44f;
 	private const float VerticalTimerWidth = 46f;
 	private const float CompactInputWidth = 68f;
-	private const float CompactInputGlyphSpacing = 42f;
+	private const float CompactInputGlyphSpacing = 32f;
 	private const float TextInset = 12f;
 	private const float TimerIconSize = 16f;
 	private const float TimerTextGap = 6f;
-	private static readonly QuickSlotGeometry QuickGeometry = new(10f, 20f, 10f);
+	private static readonly QuickSlotGeometry QuickGeometry = new(6f, 16f, 8f, 20f, 4f, 29f);
 
 	private bool IsVertical => Edge is IslandSide.Left or IslandSide.Right;
 	private SKMatrix InverseEdgeTransform => GetEdgeTransform(Edge).TryInvert(out var inverse) ? inverse : SKMatrix.Identity;

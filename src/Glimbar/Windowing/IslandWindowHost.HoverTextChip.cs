@@ -27,7 +27,7 @@ internal static partial class IslandWindowHost
 		internal void SetHovered(bool hovered)
 		{
 			System.Windows.Media.Color color = (hovered ? HoverColor : IdleColor);
-			double toValue = (hovered ? 2.0 : 0.0);
+			double toValue = (hovered ? 1.5 : 0.0);
 			if (!AnimateHover)
 			{
 				BackgroundBrush.Color = color;

@@ -35,7 +35,7 @@ public sealed class TaskbarInputIndicatorTests
 			.GetField("_imeGlyphText", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer));
 		Assert.IsType<SKTextBlob>(typeof(TaskbarOverlayRenderer)
 			.GetField("_pinyinGlyph", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer));
-		Assert.InRange(font.Size, 10f, 12f);
+		Assert.InRange(font.Size, 14f, 17f);
 		Assert.True(font.ContainsGlyph(expected[0]));
 		Assert.True(font.ContainsGlyph(expected[1]));
 	}

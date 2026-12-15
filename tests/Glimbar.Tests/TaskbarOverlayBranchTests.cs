@@ -13,7 +13,7 @@ public sealed class TaskbarOverlayBranchTests
 {
 	private const string AppKey = "mail";
 	private static readonly TaskbarSlot AppSlot = new(TaskbarSlotKind.App, 42, 0, AppKey);
-	private static readonly SKColor BadgeRed = new(232, 17, 35);
+	private static readonly SKColor BadgeSurface = new(43, 42, 51);
 
 	private static TaskbarScene Scene(params TaskWindow[] windows) => new(
 		[new TaskbarApp(AppKey, "Mail", null, windows, true)], new Dictionary<string, SKImage>(), [],
@@ -121,7 +121,7 @@ public sealed class TaskbarOverlayBranchTests
 		{
 			Render(bitmap, renderer, scene);
 			Assert.Equal([1, 1], lookups);
-			Assert.Equal(SKColors.Lime, bitmap.GetPixel(73, 80));
+			Assert.Equal(SKColors.Lime, bitmap.GetPixel(70, 64));
 			Assert.Equal(new SKColor(255, 69, 58), bitmap.GetPixel(54, 91));
 		}
 		Assert.NotEqual(IntPtr.Zero, badge.Handle);
@@ -142,7 +142,7 @@ public sealed class TaskbarOverlayBranchTests
 		};
 		Render(bitmap, renderer, scene);
 		Assert.Equal(["window", "window", "app", "explorer"], calls);
-		Assert.Equal(BadgeRed, bitmap.GetPixel(74, 81));
+		Assert.Equal(BadgeSurface, bitmap.GetPixel(68, 63));
 		Assert.Equal(new SKColor(255, 159, 10), bitmap.GetPixel(64, 91));
 	}
 
@@ -158,10 +158,38 @@ public sealed class TaskbarOverlayBranchTests
 			ExplorerBadgeOf = _ => throw new InvalidOperationException()
 		};
 		Render(bitmap, renderer, scene);
-		Assert.Equal(BadgeRed, bitmap.GetPixel(74, 81));
+		Assert.Equal(BadgeSurface, bitmap.GetPixel(68, 63));
 		Assert.Equal(renderer.Theme.Pill, bitmap.GetPixel(64, 91));
 		Render(bitmap, renderer, scene with { AppBadgeOf = null });
-		Assert.NotEqual(BadgeRed, bitmap.GetPixel(74, 81));
+		Assert.NotEqual(BadgeSurface, bitmap.GetPixel(68, 63));
+	}
+
+	[Fact]
+	public void NumericAppBadge_UsesANeutralTopRightCircleWithoutRed()
+	{
+		using var icon = Image(SKColors.Blue);
+		using var bitmap = new SKBitmap(128, 96);
+		using var renderer = new TaskbarOverlayRenderer();
+		var scene = Scene() with
+		{
+			AppIcons = new Dictionary<string, SKImage> { [AppKey] = icon },
+			BadgeOf = _ => null,
+			AppBadgeOf = _ => new AppBadge(3, BadgeGlyph.None),
+			ExplorerBadgeOf = _ => false
+		};
+		Render(bitmap, renderer, scene);
+
+		Assert.Equal(BadgeSurface, bitmap.GetPixel(66, 64));
+		int red = 0, white = 0;
+		for (int y = 56; y < 72; y++)
+		for (int x = 63; x < 79; x++)
+		{
+			SKColor pixel = bitmap.GetPixel(x, y);
+			if (pixel.Red > 200 && pixel.Green < 80 && pixel.Blue < 90) red++;
+			if (pixel.Red > 220 && pixel.Green > 220 && pixel.Blue > 220) white++;
+		}
+		Assert.Equal(0, red);
+		Assert.True(white > 4, $"Expected a light numeric glyph on the badge, got {white} pixels.");
 	}
 
 	[Theory]

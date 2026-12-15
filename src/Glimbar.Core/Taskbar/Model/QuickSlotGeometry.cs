@@ -1,7 +1,7 @@
 namespace Glimbar.Core.Taskbar.Model;
 
 public record struct QuickSlotGeometry(float Inset, float Glyph, float Gap,
-	float BatteryGlyph = 24f, float BatteryLabelGap = 4f, float BatteryTextWidth = 31f)
+	float BatteryGlyph = 20f, float BatteryLabelGap = 4f, float BatteryTextWidth = 29f)
 {
 	public float GetGlyphOffset(int index) => Inset + (float)index * (Glyph + Gap);
 

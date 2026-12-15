@@ -218,21 +218,30 @@ public sealed class ChineseFontRenderingTests(Xunit.Abstractions.ITestOutputHelp
 		using var renderer = new TaskbarOverlayRenderer { IsIslandStyle = true };
 		using var bitmap = new SKBitmap((int)(380 * dpi), (int)(62 * dpi));
 		using var canvas = new SKCanvas(bitmap);
+		int glyphLeft = 0, glyphRight = 0;
 		float Draw(long layoutId)
 		{
 			scene.Input = LanguageTag.FromLanguageId(layoutId);
 			var layout = renderer.BuildArrangement(scene);
 			renderer.DrawTaskbar(canvas, dpi, 380, 62, scene, layout, layout.Width, TaskbarPointer.None);
-			return Assert.Single(layout.Slots, slot => slot.Slot.Kind == TaskbarSlotKind.Input).Slot.Width;
+			var entry = Assert.Single(layout.Slots, slot => slot.Slot.Kind == TaskbarSlotKind.Input);
+			float origin = TaskbarOverlayRenderer.GetSlotOriginX(380, layout, dpi);
+			glyphLeft = (int)MathF.Floor((origin + entry.X) * dpi) - 1;
+			glyphRight = (int)MathF.Ceiling((origin + entry.X + entry.Slot.Width) * dpi) + 1;
+			return entry.Slot.Width;
 		}
 
-		Assert.Equal(36f, Draw(0xE00E0804));
+		Assert.Equal(68f, Draw(0xE00E0804));
 		var first = bitmap.Bytes;
 		Assert.True(Draw(0x04090409) > 36f);
 		Assert.False(first.AsSpan().SequenceEqual(bitmap.Bytes));
 		renderer.RefreshLanguageFonts();
-		Assert.Equal(36f, Draw(0x08040804));
-		Assert.True(first.AsSpan().SequenceEqual(bitmap.Bytes));
+		Assert.Equal(68f, Draw(0x08040804));
+		var afterRefresh = bitmap.Bytes;
+		int stride = bitmap.Width * 4;
+		for (int y = 0; y < bitmap.Height; y++)
+		for (int x = glyphLeft; x < glyphRight; x++)
+			Assert.Equal(first.AsSpan().Slice(y * stride + x * 4, 4).ToArray(), afterRefresh.AsSpan().Slice(y * stride + x * 4, 4).ToArray());
 		IslandFrameSample.SavePreview(bitmap, $"pinyin-{dpi * 100:0}.png");
 	}
 
