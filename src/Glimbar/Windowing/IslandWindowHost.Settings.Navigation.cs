@@ -8,8 +8,10 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Glimbar.App;
+using Glimbar.Core.Media.Lyrics;
 using Glimbar.Widgets;
 
 namespace Glimbar.Windowing;
@@ -24,7 +26,15 @@ internal static partial class IslandWindowHost
 			"Extensions", "Keys", "Advanced", "About"
 		];
 
+		private const double NavigationRowHeight = 36.0;
+		private const double NavigationRowSpacing = 2.0;
+		private const double NavigationHighlightDurationMs = 220.0;
+		private const double PageTransitionDurationMs = 190.0;
+		private const double PageTransitionOffset = 14.0;
 		private readonly List<(string Name, Button Button)> _navigation = [];
+		private readonly TranslateTransform _navigationHighlightTransform = new();
+		private Border? _navigationHighlight;
+		private int _navigationHighlightIndex = -1;
 		private readonly WheelScrollViewer _content = new()
 		{
 			VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
@@ -101,7 +111,21 @@ internal static partial class IslandWindowHost
 				}
 			};
 
-			var buttons = new StackPanel { Margin = new Thickness(12, 0, 12, 16) };
+			var buttons = new Grid { Margin = new Thickness(12, 0, 12, 16) };
+			_navigationHighlight = new Border
+			{
+				Height = NavigationRowHeight,
+				CornerRadius = new CornerRadius(9),
+				Background = _rowHoverBackgroundBrush,
+				HorizontalAlignment = HorizontalAlignment.Stretch,
+				VerticalAlignment = VerticalAlignment.Top,
+				IsHitTestVisible = false,
+				Visibility = Visibility.Collapsed,
+				RenderTransform = _navigationHighlightTransform
+			};
+			buttons.Children.Add(_navigationHighlight);
+			var rows = new StackPanel();
+			buttons.Children.Add(rows);
 			var template = CreateCompactButtonTemplate();
 			foreach (string name in PageOrder)
 			{
@@ -110,9 +134,9 @@ internal static partial class IslandWindowHost
 				{
 					Content = label,
 					HorizontalContentAlignment = HorizontalAlignment.Stretch,
-					Height = 36,
+					Height = NavigationRowHeight,
 					Padding = new Thickness(12, 0, 12, 0),
-					Margin = new Thickness(0, 0, 0, 2),
+					Margin = new Thickness(0, 0, 0, NavigationRowSpacing),
 					Background = Brushes.Transparent,
 					Foreground = _secondaryTextBrush,
 					BorderThickness = new Thickness(0),
@@ -124,7 +148,7 @@ internal static partial class IslandWindowHost
 				AutomationProperties.SetName(button, GlimbarLocalization.Translate(name));
 				button.Click += (_, _) => SelectPage(name);
 				_navigation.Add((name, button));
-				buttons.Children.Add(button);
+				rows.Children.Add(button);
 			}
 
 			var sidebar = new DockPanel();
@@ -150,6 +174,7 @@ internal static partial class IslandWindowHost
 		private void SelectPage(string name)
 		{
 			if (_settingsScrollViewer != _content) return;
+			string? previousPage = _settingsPageId;
 			CancelSettingsSearch();
 			_clearHighlight?.Invoke();
 			if (_settingsPageId is { } previous)
@@ -164,6 +189,7 @@ internal static partial class IslandWindowHost
 			UpdateSelection(name);
 			_content.Content = panel;
 			_content.ScrollToTop();
+			AnimatePageEntry(panel, GetPageTransitionDirection(previousPage, name));
 		}
 
 		private void GoToSetting(string page, FrameworkElement row)
@@ -201,17 +227,90 @@ internal static partial class IslandWindowHost
 			if (showPreview && _preview == null)
 				_previewFrame.Child = _preview = new IslandSurfaceHost(Latest, SelectPreviewBackground);
 			_previewFrame.Visibility = showPreview ? Visibility.Visible : Visibility.Collapsed;
-			foreach (var (name, button) in _navigation)
+			int selectedIndex = -1;
+			for (int index = 0; index < _navigation.Count; index++)
 			{
+				var (name, button) = _navigation[index];
 				if (name != page && name != _selectedPage) continue;
 				bool selected = name == page;
-				button.Background = selected ? _rowHoverBackgroundBrush : Brushes.Transparent;
 				button.Foreground = selected ? _primaryTextBrush : _secondaryTextBrush;
 				button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
 				if (selected)
+				{
+					selectedIndex = index;
 					button.BringIntoView();
+				}
 			}
+			UpdateNavigationHighlight(selectedIndex);
 			_selectedPage = page;
+		}
+
+		private void UpdateNavigationHighlight(int index)
+		{
+			if (_navigationHighlight is not { } highlight) return;
+			if (index < 0)
+			{
+				_navigationHighlightIndex = -1;
+				_navigationHighlightTransform.BeginAnimation(TranslateTransform.YProperty, null);
+				highlight.Visibility = Visibility.Collapsed;
+				return;
+			}
+			double target = index * (NavigationRowHeight + NavigationRowSpacing);
+			highlight.Visibility = Visibility.Visible;
+			double duration = _navigationHighlightIndex >= 0 && Math.Abs(_navigationHighlightTransform.Y - target) > 0.5
+				? GetSettingsAnimationDurationMs(NavigationHighlightDurationMs) : 0.0;
+			if (duration > 0.0)
+			{
+				double from = _navigationHighlightTransform.Y;
+				_navigationHighlightTransform.BeginAnimation(TranslateTransform.YProperty,
+					new DoubleAnimation(from, target, TimeSpan.FromMilliseconds(duration))
+					{
+						EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+					});
+			}
+			else
+			{
+				_navigationHighlightTransform.BeginAnimation(TranslateTransform.YProperty, null);
+				_navigationHighlightTransform.Y = target;
+			}
+			_navigationHighlightIndex = index;
+		}
+
+		private double GetSettingsAnimationDurationMs(double baseMilliseconds)
+		{
+			if (SettingValueCoercion.CoerceBool(Latest.ReduceMotion, AccessibilitySettings.AreAnimationsDisabled()))
+				return 0.0;
+			double speed = Math.Clamp((double)AnimationSpeed.GetMultiplier(Latest.AnimationSpeed), 0.5, 2.0);
+			return baseMilliseconds / speed;
+		}
+
+		private static int GetPageTransitionDirection(string? from, string? to)
+		{
+			if (from == null || to == null || from == to) return 0;
+			int fromIndex = Array.IndexOf(PageOrder, from);
+			int toIndex = Array.IndexOf(PageOrder, to);
+			return fromIndex < 0 || toIndex < 0 ? 0 : Math.Sign(toIndex - fromIndex);
+		}
+
+		private void AnimatePageEntry(FrameworkElement panel, int direction)
+		{
+			panel.BeginAnimation(UIElement.OpacityProperty, null);
+			if (panel.RenderTransform is TranslateTransform previous)
+			{
+				previous.BeginAnimation(TranslateTransform.YProperty, null);
+				panel.RenderTransform = Transform.Identity;
+			}
+			panel.Opacity = 1.0;
+			double duration = direction == 0 ? 0.0 : GetSettingsAnimationDurationMs(PageTransitionDurationMs);
+			if (duration <= 0.0) return;
+			double offset = direction > 0 ? PageTransitionOffset : -PageTransitionOffset;
+			var transform = new TranslateTransform(0.0, offset);
+			panel.RenderTransform = transform;
+			var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+			panel.BeginAnimation(UIElement.OpacityProperty,
+				new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(duration)) { EasingFunction = ease });
+			transform.BeginAnimation(TranslateTransform.YProperty,
+				new DoubleAnimation(offset, 0.0, TimeSpan.FromMilliseconds(duration)) { EasingFunction = ease });
 		}
 
 		// Widget and playback updates can publish a new snapshot while a query is running.

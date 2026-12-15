@@ -87,6 +87,38 @@ public sealed class SettingsPageInteractionTests
 	});
 
 	[Fact]
+	public Task SwitchingSettingsTabsAnimatesHighlightAndContentUnlessReducedMotion() => OnUi(() =>
+	{
+		var page = new Page(new AppSettings { ReduceMotion = false, AnimationSpeed = "normal" });
+		page.Layout();
+		var highlight = page.NavigationHighlight;
+		var highlightTransform = Assert.IsType<TranslateTransform>(highlight.RenderTransform);
+		Assert.False(highlightTransform.HasAnimatedProperties);
+		Assert.Equal(0, highlightTransform.Y);
+
+		page.Select("Appearance");
+		page.Layout();
+		Assert.True(highlightTransform.HasAnimatedProperties);
+		Assert.Equal(Visibility.Visible, highlight.Visibility);
+		var content = Assert.IsAssignableFrom<FrameworkElement>(page.Viewer.Content);
+		Assert.True(content.HasAnimatedProperties);
+		var contentTransform = Assert.IsType<TranslateTransform>(content.RenderTransform);
+		Assert.True(contentTransform.HasAnimatedProperties);
+		Assert.True(contentTransform.Y > 0);
+
+		var still = new Page(new AppSettings { ReduceMotion = true });
+		still.Layout();
+		still.Select("Appearance");
+		still.Layout();
+		var stillTransform = Assert.IsType<TranslateTransform>(still.NavigationHighlight.RenderTransform);
+		Assert.False(stillTransform.HasAnimatedProperties);
+		Assert.Equal(2 * 38.0, stillTransform.Y);
+		var stillContent = Assert.IsAssignableFrom<FrameworkElement>(still.Viewer.Content);
+		Assert.False(stillContent.HasAnimatedProperties);
+		Assert.Equal(1.0, stillContent.Opacity);
+	});
+
+	[Fact]
 	public Task ChangingNotifyPortUpdatesExamplesAndExistingAndNewAgentInstructions() => OnUi(() =>
 	{
 		var page = new Page(new() { CustomAgents = ["Scout"], AgentsEnabled = true });
@@ -1037,6 +1069,8 @@ public sealed class SettingsPageInteractionTests
 		public TextBox Search => Assert.Single(Find<TextBox>(_root.Children[1]));
 		public AppSettings Settings { get; private set; }
 		public int Edits { get; private set; }
+		public Border NavigationHighlight => Assert.Single(Find<Border>(_root.Children[1]), border =>
+			border is { Height: 36, IsHitTestVisible: false, RenderTransform: TranslateTransform });
 
 		public Page(AppSettings? settings = null, Action<Func<AppSettings, AppSettings>>? commit = null, SettingsContext? context = null)
 		{
