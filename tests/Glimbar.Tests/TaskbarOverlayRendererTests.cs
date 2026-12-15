@@ -253,9 +253,15 @@ public sealed class TaskbarOverlayRendererTests
 		for (int x = 0; x < bitmap.Width; x++) darkColumns += columns[x] ? 1 : 0;
 		Assert.True(darkRows >= 60, $"Expected a multi-line card, got {darkRows} rows.");
 		Assert.InRange(darkColumns, 150, 320);
+		if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_RENDER_DIR") is { Length: > 0 } renderDirectory)
+		{
+			Directory.CreateDirectory(renderDirectory);
+			using SKData png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+			File.WriteAllBytes(Path.Combine(renderDirectory, "tray-hover-multiline.png"), png.ToArray());
+		}
 		var labelState = typeof(TaskbarOverlayRenderer)
 			.GetField("_pointerLabel", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer)!;
-		Assert.Equal(tip, labelState.GetType().GetField("Item1")!.GetValue(labelState)!.ToString());
+		Assert.Equal(tip, labelState.GetType().GetField("Label")!.GetValue(labelState)!.ToString());
 	}
 
 	private static SKImage CreateImage(int width, int height, params SKColor[] pixels)
