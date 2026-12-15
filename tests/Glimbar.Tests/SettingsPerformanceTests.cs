@@ -149,7 +149,7 @@ public sealed class SettingsPerformanceTests(Xunit.Abstractions.ITestOutputHelpe
 			search.Clear();
 		}
 
-		var preview = new IslandSurfaceHost(settings, _ => { });
+		var preview = new IslandSurfaceHost(settings);
 		var renderer = (IslandRenderer)typeof(IslandSurfaceHost).GetMethod("GetRenderer", Instance)!.Invoke(preview, null)!;
 		var panels = (CardPanelController)typeof(IslandSurfaceHost).GetField("_cardPanels", Instance)!.GetValue(preview)!;
 		panels.SetOpenRequested(true);

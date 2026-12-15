@@ -151,7 +151,7 @@ public sealed class IslandPanelGeometryTests
 	}
 
 	[Fact]
-	public void RecordingWithAllTabsKeepsAlbumAndSettingsButtonsDistinct()
+	public void RecordingWithAllTabsKeepsHeaderButtonsDistinct()
 	{
 		var controller = Open(CardPanel.Media);
 		controller.AgentsEnabled = controller.ChatEnabled = true;
@@ -160,7 +160,6 @@ public sealed class IslandPanelGeometryTests
 		using var renderer = new IslandRenderer(_metrics) { ReduceMotion = true };
 		using var bitmap = Draw(renderer, controller, content, 456, 180, "media-recording.png");
 		var bounds = renderer.GetIslandBounds(controller, 456);
-		Assert.Equal(IslandHit.AlbumBackground, renderer.HitTest(bounds.Right - 26, bounds.Top + 19).Kind);
 		var header = Enumerable.Range(0, 400).Select(x => renderer.HitTest(bounds.Left + x, bounds.Top + 13)).ToArray();
 		Assert.Contains(new Hit(IslandHit.StopRecording), header);
 		Assert.Contains(new Hit(IslandHit.Settings), header);

@@ -45,13 +45,6 @@ internal static partial class IslandWindowHost
 			_commit = commit;
 		}
 
-		private void SelectPreviewBackground(string choice)
-		{
-			if (_settingsScrollViewer != _content) return;
-			if (_lyricStyleRow is not { } row || !SelectToggleByTag(row, choice))
-				Update(current => current with { MusicBackground = choice });
-		}
-
 		// User-requested operations can finish after close. Only the controller may publish their result then.
 		private void CompleteSettingsChange(Func<AppSettings, AppSettings> transform)
 		{

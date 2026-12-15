@@ -116,7 +116,7 @@ internal sealed partial class IslandSurfaceHost : Border
 	private const double VolumeHintDurationSeconds = 0.9;
 	private static readonly Song[] PreviewTracks =
 	[
-		new("Lanterns for Tuesday", "Oren Talvik", 221),
+		new("Sunset Lover", "Petit Biscuit", 238),
 		new("The Ferry Home Was Running Eleven Minutes Late Again", "Wrenna Soleby", 269),
 		new("Slow Magnets", "Tove Lindqvale", 183)
 	];
@@ -127,7 +127,6 @@ internal sealed partial class IslandSurfaceHost : Border
 		SnapsToDevicePixels = true,
 		Focusable = false
 	};
-	private readonly Action<string> _openPanelRequested;
 	private readonly IslandMetrics _metrics = IslandMetrics.Default;
 	private readonly CardPanelController _cardPanels;
 	private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -166,10 +165,9 @@ internal sealed partial class IslandSurfaceHost : Border
 
 	private double ElapsedSeconds => _clock.Elapsed.TotalSeconds;
 
-	public IslandSurfaceHost(AppSettings settings, Action<string> openPanelRequested)
+	public IslandSurfaceHost(AppSettings settings)
 	{
 		_settings = settings;
-		_openPanelRequested = openPanelRequested;
 		_cardPanels = new CardPanelController(_metrics);
 		_cardPanels.SetMediaSessionAvailable(true);
 		Height = 210;
@@ -599,9 +597,6 @@ internal sealed partial class IslandSurfaceHost : Border
 				{
 					_playbackSeconds = fraction * PreviewTracks[_trackIndex].Length;
 				}
-				break;
-			case IslandHit.AlbumBackground:
-				_openPanelRequested(LyricStyleCatalog.IsParticleStyle(_settings.MusicBackground) ? "plain" : "album");
 				break;
 			case IslandHit.MusicMute:
 				_isMuted = !_isMuted;

@@ -113,7 +113,7 @@ public sealed class WindowSurfaceTests
 	private static async Task CheckPreviewAsync()
 	{
 		var settings = new AppSettings { ReduceMotion = true, Visualizer = "bars" };
-		var preview = new IslandSurfaceHost(settings, _ => throw new InvalidOperationException());
+		var preview = new IslandSurfaceHost(settings);
 		var root = Assert.IsType<Grid>(preview.Child);
 		var image = Assert.IsType<Image>(root.Children[0]);
 		var footer = Assert.IsType<Grid>(root.Children[1]);

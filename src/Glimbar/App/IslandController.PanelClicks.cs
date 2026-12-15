@@ -31,7 +31,7 @@ internal sealed partial class IslandController
 				HandlePointerDrag(window, hit, x, y);
 				break;
 			case IslandHit.PlayPause or IslandHit.Next or IslandHit.Previous or IslandHit.Progress
-				or IslandHit.Lyrics or IslandHit.AlbumBackground or IslandHit.MusicMute or IslandHit.MusicSource:
+				or IslandHit.Lyrics or IslandHit.MusicMute or IslandHit.MusicSource:
 				HandleMediaClick(window, hit.Kind, x);
 				break;
 			case IslandHit.StripPrevious or IslandHit.StripNext:

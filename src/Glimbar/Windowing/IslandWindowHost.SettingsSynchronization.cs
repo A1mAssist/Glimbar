@@ -9,27 +9,6 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
-	public static void SelectMusicBackground(string style)
-	{
-		Dispatcher? dispatcher = _uiDispatcher;
-		if (dispatcher == null)
-			return;
-
-		dispatcher.BeginInvoke(() =>
-		{
-			if (_settingsWindow is { IsVisible: true } && _lyricStyleRow is { } row
-				&& SelectToggleByTag(row, style))
-				return;
-
-			UpdateSettingsSnapshots(settings =>
-			{
-				var updated = settings with { };
-				updated.MusicBackground = style;
-				return updated;
-			});
-		});
-	}
-
 	public static void SelectPowerPlanRow(string section)
 	{
 		Dispatcher? dispatcher = _uiDispatcher;

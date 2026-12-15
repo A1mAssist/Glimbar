@@ -58,7 +58,7 @@ public sealed class SettingsPageInteractionTests
 	public Task PreviewUsesEffectiveSideHeightAfterTaskbarMoves() => OnUi(() =>
 	{
 		var settings = new AppSettings { Position = IslandPosition.RightEdge, SidePosition = 73, CustomTaskbar = true, TaskbarPosition = "right" };
-		var host = new IslandSurfaceHost(settings, _ => { });
+		var host = new IslandSurfaceHost(settings);
 		var draw = typeof(IslandSurfaceHost).GetMethod("DrawFrame", BindingFlags.Instance | BindingFlags.NonPublic)!;
 		using var renderer = new IslandRenderer(new IslandMetrics()) { ReduceMotion = true };
 		using var bitmap = new SKBitmap(780, 315);

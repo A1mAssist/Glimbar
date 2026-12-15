@@ -29,7 +29,6 @@ public sealed partial class IslandRenderer
 		}
 		DrawMediaTimeline(canvas, bounds, media, now, opacity, pointer);
 		DrawMediaVolumeControls(canvas, bounds, media, opacity, pointer);
-		DrawAlbumBackgroundToggle(canvas, bounds, media, opacity, pointer);
 	}
 
 	private void DrawMediaSourceBadge(SKCanvas canvas, SKRect bounds, float opacity)

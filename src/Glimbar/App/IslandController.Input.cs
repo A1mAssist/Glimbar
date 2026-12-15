@@ -62,20 +62,6 @@ internal sealed partial class IslandController
 		InvalidateIsland();
 	}
 
-	private void ToggleLyricBackgroundStyle()
-	{
-		bool hasParticleBackground = LyricStyleCatalog.IsParticleStyle(_settings.MusicBackground);
-		string nextBackground = (hasParticleBackground ? "plain" : "album");
-		_pendingSettingsUpdates.Enqueue((AppSettings sourceSettings) =>
-		{
-			AppSettings settings = sourceSettings with { };
-			settings.MusicBackground = nextBackground;
-			return settings;
-		});
-		IslandWindowHost.SelectMusicBackground(nextBackground);
-		InvalidateIsland();
-	}
-
 	private void HandleIslandMouseWheel(IslandWindow window, int delta)
 	{
 		if (_settings.ReverseIslandScroll)

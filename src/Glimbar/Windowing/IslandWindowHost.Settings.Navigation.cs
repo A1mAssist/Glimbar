@@ -225,7 +225,7 @@ internal static partial class IslandWindowHost
 			if (page == _selectedPage) return;
 			bool showPreview = page is "Appearance" or "Island" or "Accessibility";
 			if (showPreview && _preview == null)
-				_previewFrame.Child = _preview = new IslandSurfaceHost(Latest, SelectPreviewBackground);
+				_previewFrame.Child = _preview = new IslandSurfaceHost(Latest);
 			_previewFrame.Visibility = showPreview ? Visibility.Visible : Visibility.Collapsed;
 			int selectedIndex = -1;
 			for (int index = 0; index < _navigation.Count; index++)

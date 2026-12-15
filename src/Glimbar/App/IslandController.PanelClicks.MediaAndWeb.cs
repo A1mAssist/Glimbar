@@ -26,9 +26,6 @@ internal sealed partial class IslandController
 			case IslandHit.Lyrics:
 				ShowLyricsDrawer();
 				break;
-			case IslandHit.AlbumBackground:
-				ToggleLyricBackgroundStyle();
-				break;
 			case IslandHit.MusicMute:
 				_musicSessionMonitor.ToggleMute();
 				ScheduleSettledRedraw();

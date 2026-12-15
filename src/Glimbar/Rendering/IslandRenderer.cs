@@ -431,14 +431,6 @@ public sealed partial class IslandRenderer : IDisposable
 		}
 	};
 
-	private static readonly (float X, float Y)[] PaletteDotCenters = new (float, float)[4]
-	{
-		(13.5f, 6.5f),
-		(17.5f, 10.5f),
-		(8.5f, 7.5f),
-		(6.5f, 12.5f)
-	};
-
 	private readonly List<EmberParticle> _embers = new List<EmberParticle>();
 
 	private float _emberSpawnProgress;

@@ -99,8 +99,8 @@ public enum IslandHit
 	AgentStop,
 	AgentNew,
 	AgentTerminal,
-	AlbumBackground,
-	MusicVolume,
+	// Keep existing hit IDs stable; 109 belonged to the removed album background toggle.
+	MusicVolume = 110,
 	MusicMute,
 	MusicSource,
 	StripPrevious,

@@ -92,50 +92,6 @@ public sealed partial class IslandRenderer
 		DrawText(canvas, text, rect.MidX, rect.Bottom - 5f, SKTextAlign.Center, _monoCaptionFont, _textPaint);
 	}
 
-	private float DrawAlbumBackgroundToggle(SKCanvas canvas, SKRect bounds, MediaSnapshot media, float opacity, SKPoint? pointer)
-	{
-		SKRect button = SKRect.Create(bounds.Right - 14f - 24f, bounds.Top + 7f, 24f, 24f);
-		bool selected = UseAlbumBackground;
-		float hover = GetHitAlpha(IslandHit.AlbumBackground, IsPointInRect(pointer, button));
-		float press = GetHitScale(IslandHit.AlbumBackground, IsPressedHit(IslandHit.AlbumBackground, pointer, button));
-		canvas.Save();
-		float scale = 1f - 0.12f * press;
-		canvas.Scale(scale, scale, button.MidX, button.MidY);
-		float radius = ScaleByPanelFactor(8f);
-		if (selected)
-		{
-			_fillPaint.Color = GetContrastColor().WithAlpha((byte)((31f + 25f * hover) * opacity));
-			DrawRoundRect(canvas, button, radius, _fillPaint);
-		}
-		else
-		{
-			if (hover > 0.003f)
-			{
-				_fillPaint.Color = GetContrastColor().WithAlpha((byte)(31f * hover * opacity));
-				DrawRoundRect(canvas, button, radius, _fillPaint);
-			}
-			_hairlineStrokePaint.StrokeWidth = 1f;
-			_hairlineStrokePaint.Color = GetContrastColor().WithAlpha((byte)(42f * opacity));
-			canvas.DrawRoundRect(SKRect.Inflate(button, -0.5f, -0.5f), ScaleByPanelFactor(7.5f), ScaleByPanelFactor(7.5f), _hairlineStrokePaint);
-		}
-		DrawPaletteIcon(canvas, button.MidX, button.MidY, 15f, selected, opacity);
-		canvas.Restore();
-		RegisterHit(IslandHit.AlbumBackground, button);
-		return button.Left;
-	}
-
-	private void DrawPaletteIcon(SKCanvas canvas, float x, float y, float size, bool selected, float opacity)
-	{
-		SKColor color = GetForegroundColor().WithAlpha((byte)((float)(selected ? 255 : 128) * opacity));
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Palette, x, y, size, color);
-		float scale = size / 24f;
-		_fillPaint.Color = (selected ? GetMediaAccentColor() : GetForegroundColor().WithAlpha(128)).WithAlpha((byte)((float)(selected ? 255 : 128) * opacity));
-		foreach (var (dotX, dotY) in PaletteDotCenters)
-		{
-			canvas.DrawCircle(x + (dotX - 12f) * scale, y + (dotY - 12f) * scale, 1.7f * scale, _fillPaint);
-		}
-	}
-
 	private void DrawLyricsIcon(SKCanvas canvas, float x, float y, float opacity)
 	{
 		SKColor color = (IsLyricsDrawerOpen ? GetAccentColor() : GetForegroundColor()).WithAlpha((byte)((IsLyricsDrawerOpen ? 255 : 192) * opacity));
