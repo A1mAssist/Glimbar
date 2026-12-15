@@ -813,7 +813,6 @@ public sealed partial class IslandRenderer : IDisposable
 	public GlassBackdrop? WidgetBackdrop { get; set; }
 	public SKImage? MediaSourceIcon { get; set; }
 	public float OverlayWidth { get; private set; }
-	public bool IsDeckActive { get; set; }
 	public bool HighContrast { get; set; }
 	public SKPoint? Pointer { get; set; }
 	public float OpenScale { get; set; } = 1f;

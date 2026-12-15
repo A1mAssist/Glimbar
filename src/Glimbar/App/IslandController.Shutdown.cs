@@ -64,7 +64,6 @@ internal sealed partial class IslandController
 		_lyricsService.Dispose();
 		_lyricsDrawer?.Dispose();
 		_systemStatsReader.Dispose();
-		_deckServer?.Dispose();
 		_notificationListenerService.Dispose();
 		CurrentHudNotification?.Icon?.Dispose();
 		_bluetoothDeviceService.Dispose();

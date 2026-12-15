@@ -6,7 +6,6 @@ namespace Glimbar.Core.Clipboard;
 
 public static class HttpResponseWriter
 {
-	public const int MaxResponseBytes = 16384;
 	public static readonly byte[] HeaderTerminator = "\r\n\r\n"u8.ToArray();
 
 	private static byte[] BuildResponse(int statusCode, string contentType, ReadOnlySpan<byte> body, string extraHeaders)
@@ -41,7 +40,6 @@ public static class HttpResponseWriter
 		_ => "Unknown"
 	};
 
-	// Deck and phone sharing call these entry points for both sides of an exchange.
 	public static HttpHead? ParseRequestHead(string requestHead) => HttpRequestParser.ParseHead(requestHead);
 
 	public static IReadOnlyDictionary<string, string> ParseQueryString(string query) =>
@@ -50,5 +48,4 @@ public static class HttpResponseWriter
 	public static byte[] EncodeResponse(int statusCode, string contentType, ReadOnlySpan<byte> body, string extraHeaders = "") =>
 		BuildResponse(statusCode, contentType, body, extraHeaders);
 
-	public static string GetStatusReasonPhrase(int statusCode) => GetReasonPhrase(statusCode);
 }

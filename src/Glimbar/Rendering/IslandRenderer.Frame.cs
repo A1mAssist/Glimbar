@@ -209,9 +209,6 @@ public sealed partial class IslandRenderer
 					case CardPanel.Agents:
 						DrawAgentsPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
-					case CardPanel.Deck:
-						DrawDeckPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
-						break;
 					case CardPanel.Phone:
 						break;
 				}

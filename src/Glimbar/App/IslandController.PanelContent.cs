@@ -128,7 +128,6 @@ internal sealed partial class IslandController
 			NoticeOpen: _selectedNotice,
 			PrivacyApps: _settings.ShowPrivacyIndicator ? _privacyConsentMonitor.FilteredSensorUses : null,
 			Idle: GetIdleShow(nowSeconds),
-			Deck: _deckPanelState,
 			ShelfSelect: _shelfSelection,
 			NoticeFronts: _noticeGroups.Positions,
 			NoticeExpanded: _noticeGroups.Expanded,

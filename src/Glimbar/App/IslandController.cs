@@ -10,7 +10,6 @@ using Glimbar.Core.Common;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Windowing;
 using Glimbar.Core.Agents;
-using Glimbar.Core.Deck;
 using Glimbar.Core.Integrations;
 using Glimbar.Core.Wallpaper;
 using Glimbar.Platform;
@@ -530,33 +529,6 @@ internal sealed partial class IslandController : IDisposable
 	private static readonly bool TrackMemoryGrowth = ProcessMemoryReader.DebugEnabled;
 
 	private long _lastProcessMemoryBytes;
-
-	private DeckHostServer? _deckServer;
-	private DeckHostServer _deckHost => _deckServer ??= CreateDeckHost();
-
-	private DeckCommandRouter? _deckCommandRouter;
-
-	private IslandWindow? _deckPanelWindow;
-
-	private DeckPanelState _deckPanelState;
-
-	private volatile IReadOnlyList<DeckApp> _deckApps = Array.Empty<DeckApp>();
-
-	private volatile Task _deckRefreshTask = Task.CompletedTask;
-
-	private volatile DeckStatus _deckStatus = DeckStatus.Empty;
-
-	private volatile byte[]? _deckArtworkJpeg;
-
-	private IReadOnlyList<(DeckAppChoice Choice, string Path)>? _installedAppChoices;
-
-	private readonly object _installedAppsLock = new object();
-
-	private int _deckArtworkVersion = -1;
-
-	private volatile DeckPhoneReading? _deckPhoneReading;
-
-	private static readonly TimeSpan DeckPhoneReadingLifetime = TimeSpan.FromMinutes(5L);
 
 	private readonly PetMotionController _petMotion = new PetMotionController(Environment.TickCount);
 

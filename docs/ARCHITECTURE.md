@@ -88,7 +88,6 @@ Program.Main                              App/Program.cs
 | 界面语言 | `Windowing/GlimbarLocalization.cs` 管理 `auto`、`en` 和 `zh-Hans`。英文原文是翻译键，资源为 `Glimbar.Localization.strings.en.json` 和 `Glimbar.Localization.strings.zh-Hans.json`。`App/IslandController.StartupSettings.cs` 处理 Windows 语言变化 |
 | 图形资源 | `Rendering/IconPaths.cs`、`Rendering/ShaderSources.cs`、`Shell/Taskbar/VideoShaderBytecode.cs` |
 | 手机传输和脚本磁贴 | `Platform/Windows/PhoneShareServer.cs`、Core 的 `UiSupport/PhonePageResources.cs`、`TilePayload.cs` 和 `TileBoard.cs` |
-| Deck | 开发版关闭入口，服务按需创建。`App/IslandController.Deck.cs` 管理状态，Core 的 `Deck/Protocol/DeckHttpServer.cs` 处理传输，`DeckHttpHandler.cs` 分派请求 |
 
 ## 保持数据格式与原生结构稳定
 

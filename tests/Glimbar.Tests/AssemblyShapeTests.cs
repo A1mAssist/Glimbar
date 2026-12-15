@@ -1,6 +1,5 @@
 using System.Reflection;
 using Glimbar.App;
-using Glimbar.Core.Deck;
 using Glimbar.Rendering;
 using Glimbar.Shell.Taskbar;
 using SkiaSharp;
@@ -61,11 +60,4 @@ public sealed class AssemblyShapeTests
 		Assert.NotNull(main.GetCustomAttribute<STAThreadAttribute>());
 	}
 
-	[Fact]
-	public void DeckLicenseState_HasExpectedStates()
-	{
-		Assert.Equal(
-			new[] { "None", "Checking", "Ok", "Offline", "SignIn", "Refused" },
-			Enum.GetNames<DeckLicenceState>());
-	}
 }

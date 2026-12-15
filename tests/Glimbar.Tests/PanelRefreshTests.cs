@@ -27,7 +27,6 @@ public sealed class PanelRefreshTests
 	{
 		var settings = new AppSettings();
 		Assert.False(settings.DesktopSnow);
-		Assert.False(settings.DeckPanel);
 		Assert.False(settings.ChatOverlay);
 		Assert.False(settings.ObsEnabled);
 		Assert.Empty(settings.SitesWatch);
@@ -103,22 +102,19 @@ public sealed class PanelRefreshTests
 	}
 
 	[Fact]
-	public void BatteryRowsReactToDisconnectsPhoneExpirationAndChangingLevels()
+	public void BatteryRowsReuseUnchangedListsAndMergeControllers()
 	{
 		var cache = new IslandController.BatteryDeviceList();
-		var now = DateTime.UnixEpoch;
-		var phone = new IslandController.DeckPhoneReading("Phone", 70, false, now);
 		BluetoothDeviceInfo[] connected = [new("bt", "Mouse", 45, false, BatteryDevice.Mouse)];
 		BluetoothDeviceInfo[] controllers = [new("usb", "Controller", 23, false)];
-		var first = cache.Resolve(connected, controllers, phone, now);
-		Assert.Equal(["bt", "usb", "deck:phone"], first.Select(d => d.Id));
-		Assert.Same(first, cache.Resolve(connected, controllers, phone, now.AddMinutes(5)));
-		phone.Percent = 12;
-		Assert.Equal(12, cache.Resolve(connected, controllers, phone, now)[2].BatteryPercent);
-		Assert.Equal(70, first[2].BatteryPercent);
-		Assert.Equal(["bt", "usb"], cache.Resolve(connected, controllers, phone, now.AddMinutes(6)).Select(d => d.Id));
-		Assert.Same(connected, cache.Resolve(connected, [], null, now));
-		Assert.Single(cache.Resolve([], controllers, null, now));
+		var first = cache.Resolve(connected, controllers);
+		Assert.Equal(["bt", "usb"], first.Select(d => d.Id));
+		Assert.Same(first, cache.Resolve(connected, controllers));
+		BluetoothDeviceInfo[] changed = [new("bt", "Mouse", 30, false, BatteryDevice.Mouse)];
+		Assert.Equal(30, cache.Resolve(changed, controllers)[0].BatteryPercent);
+		Assert.Equal(45, first[0].BatteryPercent);
+		Assert.Same(connected, cache.Resolve(connected, []));
+		Assert.Equal(["usb"], cache.Resolve([], controllers).Select(d => d.Id));
 	}
 
 	[Fact]

@@ -64,7 +64,6 @@ public record struct PanelContent(
 	NoticeEntry? NoticeOpen = null,
 	IReadOnlyList<SensorUse>? PrivacyApps = null,
 	IdleShow Idle = default,
-	DeckPanelState Deck = default,
 	ShelfSelection? ShelfSelect = null,
 	IReadOnlyDictionary<string, int>? NoticeFronts = null,
 	IReadOnlySet<string>? NoticeExpanded = null,

@@ -60,10 +60,6 @@ public sealed partial class IslandRenderer
 			{
 				DrawTabStatusDot(canvas, tabX, centerY, tabSize, opacity);
 			}
-			if (tabs[index] == CardPanel.Deck && IsDeckActive)
-			{
-				DrawTabStatusDot(canvas, tabX, centerY, tabSize, opacity);
-			}
 			RegisterHit(IslandHit.Tab, HitBounds(tabX), (int)tabs[index]);
 		}
 		float settingsX = firstX + tabCount * spacing + dividerGap;
@@ -102,7 +98,6 @@ public sealed partial class IslandRenderer
 			CardPanel.Launcher => LucideIcon.GripHorizontal,
 			CardPanel.Chat => LucideIcon.Message,
 			CardPanel.Agents => LucideIcon.Terminal,
-			CardPanel.Deck => LucideIcon.Smartphone,
 			CardPanel.Tiles => LucideIcon.Gauge,
 			_ => LucideIcon.LayoutGrid,
 		}, centerX, centerY, size * 1.25f, color);

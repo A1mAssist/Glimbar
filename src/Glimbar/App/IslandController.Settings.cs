@@ -245,7 +245,6 @@ internal sealed partial class IslandController
 		controller.PhoneShareEnabled = settings.PhoneShare;
 		controller.ControlsEnabled = settings.ControlsPanel;
 		controller.LauncherEnabled = settings.LauncherPanel;
-		controller.DeckEnabled = settings.DeckPanel;
 		controller.ChatEnabled = HasChatCredentials(settings);
 		controller.AgentsEnabled = settings.AgentsEnabled || demoAgents;
 		controller.OpenLastPanel = settings.OpenOn != "main";

@@ -135,7 +135,6 @@ internal sealed partial class IslandController
 		TickScriptTiles(nowSeconds);
 		DrainIncomingItems();
 		TickPhoneShare(nowSeconds);
-		if (_deckServer is not null) TickDeckState();
 	}
 
 	private void TickDeviceControls(double nowSeconds)

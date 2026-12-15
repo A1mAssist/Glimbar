@@ -14,6 +14,5 @@ public enum CardPanel
 	Notifications,
 	Web,
 	Chat,
-	Agents,
-	Deck
+	Agents
 }

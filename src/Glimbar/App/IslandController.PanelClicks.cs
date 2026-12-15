@@ -87,11 +87,6 @@ internal sealed partial class IslandController
 				or IslandHit.AgentReply or IslandHit.AgentStop or IslandHit.AgentNew or IslandHit.AgentTerminal:
 				HandleAgentPanelHit(window, hit);
 				break;
-			case IslandHit.DeckToggle or IslandHit.DeckAddPhone or IslandHit.DeckCancelCode or IslandHit.DeckAllow
-				or IslandHit.DeckRefuse or IslandHit.DeckRemovePhone or IslandHit.DeckNetwork:
-				HandleDeckHit(window, hit.Kind, hit.Index);
-				break;
-
 			case IslandHit.LaunchSlot:
 				SetPinnedAppSlot(hit.Index);
 				break;

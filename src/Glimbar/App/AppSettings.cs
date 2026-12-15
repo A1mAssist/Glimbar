@@ -245,8 +245,6 @@ public sealed partial record AppSettings
 	public IReadOnlyList<Reminder> Reminders { get; set; } = [];
 	public bool NotificationsPanel { get; set; } = true;
 	public bool LauncherPanel { get; set; } = true;
-	public bool DeckPanel { get; set; }
-	public IReadOnlyList<string>? DeckApps { get; set; }
 
 	// Recording, launcher and privacy
 	public bool RecordMicrophone { get; set; } = true;

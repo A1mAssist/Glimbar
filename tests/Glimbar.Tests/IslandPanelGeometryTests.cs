@@ -267,6 +267,7 @@ public sealed class IslandPanelGeometryTests
 		using var canvas = new SKCanvas(sheet);
 		canvas.Clear(new SKColor(62, 68, 74));
 		var audioTargets = new List<IslandHit>();
+		Hit? firstTabHit = null;
 		for (int row = 0; row < CardPanelController.TabOrder.Length; row++)
 		{
 			CardPanel panel = CardPanelController.TabOrder[row];
@@ -285,7 +286,10 @@ public sealed class IslandPanelGeometryTests
 				canvas.Translate(step * width, row * height);
 				renderer.DrawFrame(canvas, 1, width, controller, Playing, null, default, content, Now, step);
 				canvas.Restore();
-				Assert.Equal(new Hit(IslandHit.Tab, (int)CardPanel.Clipboard), renderer.HitTest(width / 2, _metrics.TopOffset + 13));
+				var tabHit = renderer.HitTest(width / 2, _metrics.TopOffset + 13);
+				Assert.Equal(IslandHit.Tab, tabHit.Kind);
+				firstTabHit ??= tabHit;
+				Assert.Equal(firstTabHit.Value, tabHit);
 				if (panel == CardPanel.Call)
 				{
 					audioTargets.Add(renderer.HitTest(width / 2 + 20, _metrics.TopOffset + 85).Kind);

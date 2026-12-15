@@ -58,14 +58,7 @@ public enum IslandHit
 	NoticeItem,
 	NoticeRemove,
 	NoticeClear,
-	DeckToggle,
-	DeckAddPhone,
-	DeckCancelCode,
-	DeckAllow,
-	DeckRefuse,
-	DeckRemovePhone,
-	DeckNetwork,
-	// Keep existing hit IDs stable. 63 through 67 remain unused.
+	// Keep existing hit IDs stable. 56 through 67 remain unused.
 	WebTile = 68,
 	WebUnpin,
 	WebHide,

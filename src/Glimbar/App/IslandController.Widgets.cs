@@ -164,7 +164,7 @@ internal sealed partial class IslandController
 	private readonly BatteryDeviceList _batteryDevices = new();
 
 	private IReadOnlyList<BluetoothDeviceInfo> CollectBluetoothDevices() => _batteryDevices.Resolve(
-		_bluetoothDeviceService.GetConnectedDevices(), _controllerBatteryService.GetDevices(), _deckPhoneReading, DateTime.UtcNow);
+		_bluetoothDeviceService.GetConnectedDevices(), _controllerBatteryService.GetDevices());
 
 	private readonly WidgetCityCache _widgetCities = new();
 

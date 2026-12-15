@@ -44,11 +44,7 @@ internal sealed partial class IslandController
 
 	private bool NeedsSystemStats()
 	{
-		if (!IsIdleOrStatsVisible() && !IsDesktopWidgetVisible(WidgetTiles.Stats))
-		{
-			return _deckServer?.HasRecentActivity() == true;
-		}
-		return true;
+		return IsIdleOrStatsVisible() || IsDesktopWidgetVisible(WidgetTiles.Stats);
 	}
 
 	private bool IsIdleOrStatsVisible()
