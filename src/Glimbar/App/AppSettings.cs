@@ -20,6 +20,7 @@ public sealed partial record AppSettings
 	public const int DefaultTopGap = 6;
 	public const int MinTopGap = 0;
 	public const int MaxTopGap = 60;
+	public const int CurrentSettingsSchema = 1;
 
 	// Visibility and system flyouts
 	public bool SlimWhenCovered { get; set; } = true;
@@ -69,6 +70,8 @@ public sealed partial record AppSettings
 	public string Visualizer { get; set; } = "pixels";
 	public string MusicBackground { get; set; } = "album";
 	public string ProgressBar { get; set; } = "simple";
+	// Missing in older files; a lower value runs the legacy defaults migration once.
+	public int SettingsSchema { get; set; }
 	public string AnimationSpeed { get; set; } = "normal";
 	public bool NetworkInBits { get; set; }
 	public bool? StatsFahrenheit { get; set; }

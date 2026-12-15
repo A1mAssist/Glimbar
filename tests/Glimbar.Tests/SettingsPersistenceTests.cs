@@ -61,6 +61,23 @@ public sealed class SettingsPersistenceTests : IDisposable
 	}
 
 	[Fact]
+	public void SavedProgressBarMigratesToPlainLineOnceAndLaterChoicesPersist()
+	{
+		File.WriteAllText(MainFile, """{"ProgressBar":"shape"}""");
+		var store = new SettingsStore(MainFile);
+		var migrated = store.Load();
+		Assert.Equal("simple", migrated.ProgressBar);
+		Assert.Equal(AppSettings.CurrentSettingsSchema, migrated.SettingsSchema);
+
+		store.Save(migrated with { ProgressBar = "hearts" });
+		Assert.Equal("hearts", new SettingsStore(MainFile).Load().ProgressBar);
+
+		// A fresh in-memory choice is tagged current when saved, so it is not treated as legacy.
+		store.Save(new AppSettings { ProgressBar = "comet" });
+		Assert.Equal("comet", new SettingsStore(MainFile).Load().ProgressBar);
+	}
+
+	[Fact]
 	public void Save_CreatesDirectoryAndRotatesTheExactPreviousFile()
 	{
 		string file = Path.Combine(_directory.FullName, "nested", "settings.json");

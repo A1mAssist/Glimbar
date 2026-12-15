@@ -38,6 +38,23 @@ public sealed class SettingsNormalizationTests
 		Assert.False(Read("""{ "EverythingSearch": false }""").Normalize().EverythingSearch);
 	}
 
+	[Theory]
+	[InlineData("wave")]
+	[InlineData("pixels")]
+	[InlineData("comet")]
+	[InlineData("shape")]
+	[InlineData("hearts")]
+	public void Normalize_MovesLegacyDecoratedProgressBarToThePlainLineOnce(string legacy)
+	{
+		var migrated = Read($$"""{ "ProgressBar": "{{legacy}}" }""").Normalize();
+		Assert.Equal("simple", migrated.ProgressBar);
+		Assert.Equal(AppSettings.CurrentSettingsSchema, migrated.SettingsSchema);
+
+		string json = JsonSerializer.Serialize(migrated with { ProgressBar = "hearts" }, AppJsonSerializerContext.Default.AppSettings);
+		var explicitChoice = Read(json).Normalize();
+		Assert.Equal("hearts", explicitChoice.ProgressBar);
+	}
+
 	[Fact]
 	public void Serialize_DefaultSettingsKeepsThePersistedFieldNamesAndHotkeyDefaults()
 	{

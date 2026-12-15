@@ -16,6 +16,7 @@ public sealed partial record AppSettings
 		static bool HasText(string? value) => !string.IsNullOrWhiteSpace(value);
 
 		var defaults = new AppSettings();
+		bool migrateLegacyDefaults = SettingsSchema < CurrentSettingsSchema;
 
 		return this with
 		{
@@ -33,7 +34,10 @@ public sealed partial record AppSettings
 
 			Visualizer = Visualizer ?? defaults.Visualizer,
 			MusicBackground = MusicBackground ?? defaults.MusicBackground,
-			ProgressBar = ProgressBar ?? defaults.ProgressBar,
+			// Files written before schema 1 stored the old decorative default. Move them to
+			// the plain line once; explicit choices made afterwards are preserved.
+			ProgressBar = migrateLegacyDefaults ? defaults.ProgressBar : ProgressBar ?? defaults.ProgressBar,
+			SettingsSchema = CurrentSettingsSchema,
 			MediaSourceMode = AppDisplayNameMap.NormalizeFilterMode(MediaSourceMode),
 			MediaSourceApps = FilterOrFallback(MediaSourceApps, defaults.MediaSourceApps, HasText),
 			PrivacyIgnoredApps = FilterOrFallback(PrivacyIgnoredApps, defaults.PrivacyIgnoredApps, HasText),

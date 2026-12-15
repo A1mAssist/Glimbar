@@ -213,7 +213,8 @@ internal sealed class SettingsStore(string path)
 	}
 
 	private static byte[] Serialize(AppSettings settings) =>
-		JsonSerializer.SerializeToUtf8Bytes(settings, AppJsonSerializerContext.Default.AppSettings);
+		JsonSerializer.SerializeToUtf8Bytes(settings with { SettingsSchema = AppSettings.CurrentSettingsSchema },
+			AppJsonSerializerContext.Default.AppSettings);
 
 	private bool SaveCore(byte[] json)
 	{
