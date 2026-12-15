@@ -104,6 +104,54 @@ internal sealed partial class TaskbarShellHost
 		});
 	}
 
+	public void DispatchTrayHoverEnter(string iconId, SKRectI iconBounds, int cursorX, int cursorY)
+	{
+		DispatchTrayHover(iconId, iconBounds, cursorX, cursorY, 0);
+	}
+
+	public void DispatchTrayHoverLeave(string iconId, SKRectI iconBounds, int cursorX, int cursorY)
+	{
+		DispatchTrayHover(iconId, iconBounds, cursorX, cursorY, 1);
+	}
+
+	public void DispatchTrayHoverMove(string iconId, SKRectI iconBounds, int cursorX, int cursorY)
+	{
+		DispatchTrayHover(iconId, iconBounds, cursorX, cursorY, 2);
+	}
+
+	private void DispatchTrayHover(string iconId, SKRectI iconBounds, int cursorX, int cursorY, int action)
+	{
+		PostToShellDispatcher(() =>
+		{
+			NotifyIcon? notifyIcon = FindTrayIcon(iconId);
+			if (notifyIcon == null || notifyIcon.CallbackMessage == 0)
+			{
+				return;
+			}
+			SetTrayHoverBounds(notifyIcon, iconBounds);
+			uint mouse = PackMouseCoordinates(cursorX, cursorY);
+			switch (action)
+			{
+				case 0:
+					notifyIcon.IconMouseMove(mouse);
+					notifyIcon.IconMouseEnter(mouse);
+					break;
+				case 1:
+					notifyIcon.IconMouseLeave(mouse);
+					break;
+				default:
+					notifyIcon.IconMouseMove(mouse);
+					break;
+			}
+			if (TaskbarActivator.LoopDebugEnabled && action != 2)
+			{
+				Win32NativeApi.GetWindowThreadProcessId(notifyIcon.HWnd, out uint iconProcessId);
+				AppLogger.Log($"Taskbar: tray hover {(action == 0 ? "enter" : "leave")} for \"{GetTrayIconLabel(notifyIcon)}\" "
+					+ $"(callback 0x{notifyIcon.CallbackMessage:X}, version {notifyIcon.Version}, pid {iconProcessId}) at {cursorX},{cursorY}");
+			}
+		});
+	}
+
 	public void ClickQuickSettingsIcon(QuickPart part, SKRectI iconBounds, Action openSettingsPage)
 	{
 		PostToShellDispatcher(() =>
@@ -183,6 +231,31 @@ internal sealed partial class TaskbarShellHost
 			Right = bounds.Right,
 			Bottom = bounds.Bottom
 		};
+	}
+
+	private void SetTrayHoverBounds(NotifyIcon icon, SKRectI bounds)
+	{
+		// Apps on the pre-v4 notification protocol receive no cursor position and
+		// query Shell_NotifyIconGetRect. Legacy popups mix logical X scaling with a
+		// physical Y edge, so normalise only that protocol's horizontal centre;
+		// v4 apps get the plain physical rectangle.
+		if (icon.Version >= 4)
+		{
+			SetTrayIconBounds(icon, bounds);
+			return;
+		}
+		float scale = _iconSize / 24f;
+		if (scale > 1f)
+		{
+			float centerX = (bounds.Left + bounds.Right) / (2f * scale);
+			float halfWidth = (bounds.Right - bounds.Left) / 2f;
+			bounds = new SKRectI(
+				(int)MathF.Round(centerX - halfWidth),
+				bounds.Top,
+				(int)MathF.Round(centerX + halfWidth),
+				bounds.Bottom);
+		}
+		SetTrayIconBounds(icon, bounds);
 	}
 
 	private static uint PackMouseCoordinates(int x, int y)

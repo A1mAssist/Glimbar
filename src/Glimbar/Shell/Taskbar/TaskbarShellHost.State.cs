@@ -284,7 +284,8 @@ internal sealed partial class TaskbarShellHost
 					AppLogger.Log($"Taskbar: the tray icon of {GetDisplayFileName(trayIcon.Path)} comes at {image.Width}x{image.Height} px (system scale {GetSystemScalePercent()} %)");
 				}
 			}
-			icons.Add((new TrayIconState(GetTrayIconId(trayIcon), trayIcon.Title ?? "", image, visible), key));
+			Win32NativeApi.GetWindowThreadProcessId(trayIcon.HWnd, out uint trayProcessId);
+			icons.Add((new TrayIconState(GetTrayIconId(trayIcon), TrayIconTitleResolver.Resolve(trayIcon.Title, trayIcon.Path), image, visible, (int)trayProcessId), key));
 		}
 		return TrayIconVisibilityReader.SortByWindowsOrder(icons, _trayVisibility.OrderByKey, icon => icon.Key)
 			.Select(icon => icon.State)

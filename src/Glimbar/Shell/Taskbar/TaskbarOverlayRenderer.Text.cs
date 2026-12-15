@@ -165,26 +165,20 @@ public sealed partial class TaskbarOverlayRenderer
 		DrawTwoLines(canvas, bounds, time, date);
 	}
 
-	private void DrawPointerLabel(SKCanvas canvas, string label, float anchorX, float barTop, float layoutWidth, SKImage? icon = null)
+	private void DrawPointerLabel(SKCanvas canvas, string label, float anchorX, float barTop, float layoutWidth)
 	{
 		const float gap = 8f;
+		const float height = 28f;
+		const float radius = 7f;
 		const float horizontalLimit = 420f;
-		bool rich = icon != null;
-		const float cardPadding = 11f;
-		const float cardIconSize = 28f;
-		const float cardIconGap = 10f;
-		float height = rich ? 44f : 28f;
-		float radius = rich ? 10f : 14f;
-		float textInset = rich ? cardPadding + cardIconSize + cardIconGap : TextInset;
-		float rightInset = rich ? 14f : TextInset;
-		float limit = (IsVertical ? 200f : horizontalLimit) - textInset - rightInset;
+		float limit = (IsVertical ? 200f : horizontalLimit) - 2f * TextInset;
 		if (_pointerLabel.Label != label || _pointerLabel.Limit != limit)
 		{
 			string fitted = FitPointerLabel(label, limit);
 			_pointerLabel = (label, limit, fitted, MeasureText(fitted, _labelFont));
 		}
 		var (_, _, text, textWidth) = _pointerLabel;
-		float width = textWidth + textInset + rightInset;
+		float width = textWidth + 2f * TextInset;
 		float halfHeight = height / 2f;
 		using var restore = new CanvasState(canvas);
 		SKRect bounds;
@@ -198,8 +192,9 @@ public sealed partial class TaskbarOverlayRenderer
 		}
 		else
 		{
-			float left = Math.Clamp(anchorX - width / 2f, gap, MathF.Max(gap, layoutWidth - width - gap));
-			bounds = new SKRect(left, barTop - gap - height, left + width, barTop - gap);
+			float left = SnapToPixel(Math.Clamp(anchorX - width / 2f, gap, MathF.Max(gap, layoutWidth - width - gap)), _renderScale);
+			float top = SnapToPixel(barTop - gap - height, _renderScale);
+			bounds = new SKRect(left, top, SnapToPixel(left + width, _renderScale), SnapToPixel(barTop - gap, _renderScale));
 		}
 
 		SKColor background = s_lightSurface ? new SKColor(249, 249, 249, 250) : new SKColor(32, 32, 36, 250);
@@ -209,15 +204,7 @@ public sealed partial class TaskbarOverlayRenderer
 		_strokePaint.StrokeWidth = 1f;
 		canvas.DrawRoundRect(SKRect.Inflate(bounds, -0.5f, -0.5f), radius - 0.5f, radius - 0.5f, _strokePaint);
 		canvas.ClipRect(SKRect.Inflate(bounds, -12f, 0f));
-		float textX = bounds.Left + textInset;
-		if (rich)
-		{
-			SKRect iconBounds = SKRect.Create(bounds.Left + cardPadding, bounds.MidY - cardIconSize / 2f, cardIconSize, cardIconSize);
-			int pixels = Math.Max(1, (int)MathF.Round(cardIconSize * _renderScale));
-			DrawIconImage(canvas, GetFittedTrayIcon(icon!, pixels), iconBounds);
-		}
-		DrawText(canvas, text, rich ? textX : bounds.MidX, bounds.MidY + _labelFont.Size * 0.36f, _labelFont, foreground,
-			rich ? SKTextAlign.Left : SKTextAlign.Center);
+		DrawText(canvas, text, bounds.MidX, bounds.MidY + _labelFont.Size * 0.36f, _labelFont, foreground, SKTextAlign.Center);
 	}
 
 	private string FitPointerLabel(string text, float maxWidth)

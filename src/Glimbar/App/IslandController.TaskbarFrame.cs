@@ -45,6 +45,7 @@ internal sealed partial class IslandController
 				bar.UpdateBackdropCapture(captureGlass, captureInterval, _settings.Motion, onBattery);
 				bar.SetBackdropFrozen(flyoutOnMonitor);
 				bar.ConfigureDockSwell(_settings.TaskbarDock, _settings.TaskbarDockSize);
+				RelayTrayHover(bar, menuOrFlyoutOpen || flyoutOnMonitor);
 			}
 
 			var inputs = UpdateBarInputs(nowSeconds, out bool sceneChanged);
@@ -187,16 +188,16 @@ internal sealed partial class IslandController
 			return false;
 		}
 		string? label = null;
-		SKImage? labelIcon = null;
 		if (bar.IsPullingPinOffBar()) label = GlimbarLocalization.Translate("Unpin from taskbar");
 		else if (bar.IsDraggingFiles()) label = GlimbarLocalization.Translate("Pin to taskbar");
 		else if (bar.GetTooltipSlot() is { } slot && !_taskbarMenuOpen && !HasOpenIconFlyout())
 		{
-			label = GetTaskbarSlotTooltip(slot, scene);
-			if (slot.Kind == TaskbarSlotKind.Tray && slot.Index < scene.Tray.Count)
-				labelIcon = scene.Tray[slot.Index].Icon;
+			if (slot.Kind != TaskbarSlotKind.Tray || !IsTrayPopupShown(bar))
+			{
+				label = GetTaskbarSlotTooltip(slot, scene);
+			}
 		}
-		bar.RenderScene(scene, label, labelIcon);
+		bar.RenderScene(scene, label);
 		if (bar.WasLastFrameSkipped())
 		{
 			return false;

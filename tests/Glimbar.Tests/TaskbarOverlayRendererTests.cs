@@ -181,7 +181,7 @@ public sealed class TaskbarOverlayRendererTests
 	}
 
 	[Fact]
-	public void TrayHoverCard_ShowsTheLiveTrayIconBesideItsTitle()
+	public void TrayHoverTooltip_ShowsTitleWithoutTheLegacyTrayIcon()
 	{
 		using SKImage trayIcon = CreateImage(16, 16, new SKColor(120, 230, 80));
 		using var renderer = new TaskbarOverlayRenderer();
@@ -192,7 +192,7 @@ public sealed class TaskbarOverlayRendererTests
 		var trayEntry = Assert.Single(layout.Slots, entry => entry.Slot.Kind == TaskbarSlotKind.Tray);
 		float origin = TaskbarOverlayRenderer.GetSlotOriginX(360f, layout, 1f);
 		float anchor = origin + trayEntry.X + trayEntry.Slot.Width / 2f;
-		var pointer = new TaskbarPointer(-1, -1, "QQ", anchor) { LabelIcon = trayIcon };
+		var pointer = new TaskbarPointer(-1, -1, "QQ", anchor);
 		using var bitmap = new SKBitmap(360, 140);
 		using (var canvas = new SKCanvas(bitmap))
 		{
@@ -207,8 +207,8 @@ public sealed class TaskbarOverlayRendererTests
 			if (pixel.Green > 200 && pixel.Red < 160 && pixel.Blue < 140) iconPixels++;
 			if (pixel.Red > 225 && pixel.Green > 225 && pixel.Blue > 225) titlePixels++;
 		}
-		Assert.True(iconPixels > 100, $"Expected the tray icon inside the hover card, got {iconPixels} pixels.");
-		Assert.True(titlePixels > 20, $"Expected the hover title to be drawn, got {titlePixels} pixels.");
+		Assert.Equal(0, iconPixels);
+		Assert.True(titlePixels > 20, $"Expected the tooltip title to be drawn, got {titlePixels} pixels.");
 		if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_RENDER_DIR") is { Length: > 0 } renderDirectory)
 		{
 			Directory.CreateDirectory(renderDirectory);

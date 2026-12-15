@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using Glimbar.Core.Common;
-using SkiaSharp;
 
 namespace Glimbar.Shell.Taskbar;
 
@@ -19,8 +18,6 @@ public record struct TaskbarPointer
 	public string? Label { get; set; }
 
 	public float LabelX { get; set; }
-
-	public SKImage? LabelIcon { get; set; }
 
 	public TaskbarPointer(int hover, int pressed, string? label, float labelX)
 	{

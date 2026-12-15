@@ -268,6 +268,7 @@ internal sealed partial class IslandController
 
 	private void TeardownTaskbarOverlays(bool keepShellHost = false)
 	{
+		ReleaseAllTrayHover();
 		if (!keepShellHost && _networkStatusMonitor is { } monitor)
 		{
 			monitor.NetworkChanged -= InvalidateIsland;

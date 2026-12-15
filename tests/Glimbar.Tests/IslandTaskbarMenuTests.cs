@@ -1,0 +1,75 @@
+using System.IO;
+using System.Reflection;
+using System.Text.Json;
+using Glimbar.App;
+using Glimbar.Windowing;
+
+namespace Glimbar.Tests;
+
+[Collection(nameof(SettingsWindowTests))]
+public sealed class IslandTaskbarMenuTests
+{
+	[Fact]
+	public void WindowsTaskbarStartMenu_IsOneFlatListWithAllEighteenToolsInApprovedOrder()
+	{
+		string originalLanguage = GlimbarLocalization.CurrentLanguage.Code;
+		try
+		{
+			GlimbarLocalization.SetLanguage("en");
+			var items = IslandController.BuildWindowsTaskbarStartMenuItems();
+
+			Assert.Equal(19, items.Count);
+			Assert.True(items[9].IsSeparator);
+			Assert.Single(items, item => item.IsSeparator);
+
+			(int Id, string Label)[] expected =
+			[
+				(1, "Installed apps"),
+				(2, "Mobility Center"),
+				(3, "Power Options"),
+				(4, "Event Viewer"),
+				(5, "System"),
+				(6, "Device Manager"),
+				(7, "Network Connections"),
+				(8, "Disk Management"),
+				(9, "Computer Management"),
+				(10, "Terminal"),
+				(11, "Terminal (Admin)"),
+				(12, "Task Manager"),
+				(13, "Windows Settings"),
+				(14, "File Explorer"),
+				(15, "Search"),
+				(16, "Run"),
+				(17, "Shut down or sign out"),
+				(18, "Desktop")
+			];
+			Assert.Equal(expected, items.Where(item => !item.IsSeparator).Select(item => (item.Id, item.Text)).ToArray());
+		}
+		finally
+		{
+			GlimbarLocalization.SetLanguage(originalLanguage);
+		}
+	}
+
+	[Theory]
+	[InlineData("en", "More options…")]
+	[InlineData("zh-Hans", "更多选项…")]
+	public void TaskbarMenuCatalog_DroppedMoreToolsAndKeptMoreOptions(string language, string moreOptions)
+	{
+		using Stream stream = typeof(GlimbarLocalization).Assembly
+			.GetManifestResourceStream($"Glimbar.Localization.strings.{language}.json")!;
+		using JsonDocument document = JsonDocument.Parse(stream);
+		JsonElement catalog = document.RootElement;
+
+		Assert.False(catalog.TryGetProperty("More tools…", out _));
+		Assert.Equal(moreOptions, catalog.GetProperty("More options…").GetString());
+	}
+
+	[Fact]
+	public void WindowsTaskbarStartMenu_RemovedAdminToolsSubmenuAndKeptPowerSubmenu()
+	{
+		const BindingFlags flags = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic;
+		Assert.Null(typeof(IslandController).GetMethod("ShowWindowsAdminToolsMenu", flags));
+		Assert.NotNull(typeof(IslandController).GetMethod("ShowWindowsPowerMenu", flags));
+	}
+}
