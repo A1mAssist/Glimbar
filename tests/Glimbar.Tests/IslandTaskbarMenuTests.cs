@@ -54,7 +54,7 @@ public sealed class IslandTaskbarMenuTests
 	[Theory]
 	[InlineData("en")]
 	[InlineData("zh-Hans")]
-	public void TrayMenuCatalog_DroppedMoreOptionsAndOnboardingShortcuts(string language)
+	public void TrayMenuCatalog_DroppedRemovedMenuEntries(string language)
 	{
 		using Stream stream = typeof(GlimbarLocalization).Assembly
 			.GetManifestResourceStream($"Glimbar.Localization.strings.{language}.json")!;
@@ -65,6 +65,8 @@ public sealed class IslandTaskbarMenuTests
 		Assert.False(catalog.TryGetProperty("More options…", out _));
 		Assert.False(catalog.TryGetProperty("Getting started…", out _));
 		Assert.False(catalog.TryGetProperty("Take the tour", out _));
+		Assert.False(catalog.TryGetProperty("Switch audio output", out _));
+		Assert.False(catalog.TryGetProperty("OBS: waiting for OBS…", out _));
 	}
 
 	[Fact]

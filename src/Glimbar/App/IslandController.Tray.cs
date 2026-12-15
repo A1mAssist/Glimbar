@@ -70,11 +70,10 @@ internal sealed partial class IslandController
 			timerLabel = GlimbarLocalization.Translate("Start focus timer");
 		}
 		list.Add(new TrayMenuItem(6, timerLabel));
-		list.Add(new TrayMenuItem(10, GlimbarLocalization.Translate("Switch audio output")));
-		if (_settings.ObsEnabled)
+		if (_settings.ObsEnabled && _obsClient.ObsState.Connected)
 		{
 			var obs = _obsClient.ObsState;
-			string label = !obs.Connected ? "OBS: waiting for OBS…" : obs.Recording ? "OBS: stop recording" : "OBS: start recording";
+			string label = obs.Recording ? "OBS: stop recording" : "OBS: start recording";
 			list.Add(new TrayMenuItem(12, GlimbarLocalization.Translate(label)));
 		}
 		list.Add(TrayMenuItem.Separator);
@@ -95,9 +94,6 @@ internal sealed partial class IslandController
 				break;
 			case 6:
 				ToggleFocusTimer();
-				break;
-			case 10:
-				SwitchDefaultAudioOutput();
 				break;
 			case 12:
 				if (_obsClient.ObsState.Connected)
