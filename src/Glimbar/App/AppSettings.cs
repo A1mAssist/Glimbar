@@ -109,6 +109,7 @@ public sealed partial record AppSettings
 	public string TaskbarPosition { get; set; } = "bottom";
 	public IReadOnlyList<string>? StartPins { get; set; }
 	public IReadOnlyList<string>? StartRecent { get; set; }
+	public bool EverythingSearch { get; set; } = true;
 	public bool TaskbarAllTrayIcons { get; set; }
 	public bool TaskbarInputLanguage { get; set; } = true;
 	public IReadOnlyList<string>? TaskbarWindowsPins { get; set; }

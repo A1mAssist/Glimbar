@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -20,23 +22,36 @@ internal static partial class IslandWindowHost
 	{
 		private const int MaxAppResults = 7;
 		private const int MaxFileResults = 4;
+		private const int MaxEverythingResults = 4;
+		private const int EverythingQueryLimit = 12;
+		private const int EverythingSearchDelayMs = 90;
 		private const int MinimumCommandQueryLength = 3;
 		private const double DetailsPanelWidth = 236.0;
 		private const string WebSearchPrefix = "https://www.google.com/search?q=";
 		private const char LeftToRightMark = '\u200e';
+		private bool _searchSelectionUserMoved;
 
-		private void BuildSearchResults()
+		private void BuildSearchResults(bool preserveSelection = false)
 		{
+			AppEntry? previousSelection = null;
+			if (preserveSelection && _searchSelectionUserMoved && _rowIndex >= 0 && _rowIndex < _rows.Count)
+				previousSelection = _rows[_rowIndex].Item;
 			string query = _searchBox.Text.Trim();
 			_statusText.Visibility = ((_searchBox.Text.Length != 0) ? Visibility.Collapsed : Visibility.Visible);
 			if (query.Length == 0)
 			{
+				_searchSelectionUserMoved = false;
+				CancelEverythingSearch();
+				_everythingRequestedQuery = "";
+				_everythingFilesQuery = "";
+				_everythingFiles = [];
 				if (_view == AppLauncherView.Search)
 				{
 					BuildHomeView();
 				}
 				return;
 			}
+			RequestEverythingSearch(query);
 			_view = AppLauncherView.Search;
 			_rows.Clear();
 			_rowIndex = -1;
@@ -44,11 +59,25 @@ internal static partial class IslandWindowHost
 			var apps = AppNameMatcher.SearchByRelevance(_apps.Concat(GetFilteredStartMenuApps()), app => app.Name, query, app => app.ShellPath)
 				.Take(MaxAppResults).Select(CreateInstalledAppEntry).ToList();
 			var pages = SettingsPageIndex.FindPages(_settingsPages ?? Array.Empty<SettingsPage>(), query).Select(CreateSettingsPageEntry).ToList();
-			var files = _recentFiles.Where(file => AppNameMatcher.ContainsIgnoreCase(file.Name, query)).Take(MaxFileResults).Select(CreateRecentFileEntry).ToList();
+			var recentMatches = _recentFiles.Where(file => AppNameMatcher.ContainsIgnoreCase(file.Name, query)).Take(MaxFileResults).ToList();
+			var files = recentMatches.Select(CreateRecentFileEntry).ToList();
+			var everythingFiles = new List<AppEntry>();
+			if (_settings.EverythingSearch && _everythingFilesQuery == query)
+			{
+				var recentPaths = recentMatches.Select(file => file.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+				foreach (var file in _everythingFiles)
+				{
+					if (everythingFiles.Count >= MaxEverythingResults)
+						break;
+					if (recentPaths.Contains(file.Path))
+						continue;
+					everythingFiles.Add(CreateEverythingFileEntry(file));
+				}
+			}
 			var commands = CreatePowerEntries(query);
 			AppEntry? best = G15NumberFormat.EvaluateExpression(query) is { } number
 				? CreateCopyNumberEntry(number)
-				: apps.FirstOrDefault() ?? pages.FirstOrDefault() ?? files.FirstOrDefault();
+				: apps.FirstOrDefault() ?? pages.FirstOrDefault() ?? files.FirstOrDefault() ?? everythingFiles.FirstOrDefault();
 			var results = new StackPanel();
 			if (best is not null)
 			{
@@ -58,6 +87,7 @@ internal static partial class IslandWindowHost
 			AddGroup("Apps", apps);
 			AddGroup("Settings", pages);
 			AddGroup("Files", files);
+			AddGroup("Everything results", everythingFiles);
 			AddGroup("Commands", commands);
 			AddGroup("Search", [CreateUrlEntry(query), CreateFolderEntry(query)]);
 			if (apps.Count == 0 && _apps.Count == 0)
@@ -93,14 +123,81 @@ internal static partial class IslandWindowHost
 			dockPanel.Children.Add(_detailsPanel);
 			dockPanel.Children.Add(IslandWindowHost.WrapInWheelScrollViewer(results));
 			_contentHost.Content = dockPanel;
-			int firstResult = _rows.FindIndex(row => row.Item?.Kind != GlimbarLocalization.Translate("Command"));
-			if (firstResult >= 0)
+			int targetRow = previousSelection is null
+				? -1
+				: _rows.FindIndex(row => row.Item is { } item && SameSearchItem(item, previousSelection));
+			if (targetRow < 0)
+				targetRow = _rows.FindIndex(row => row.Item?.Kind != GlimbarLocalization.Translate("Command"));
+			if (targetRow >= 0)
 			{
-				SelectRow(firstResult, bringIntoView: false);
+				SelectRow(targetRow, bringIntoView: false);
 			}
 			else
 			{
 				ShowDetailsPanel((AppEntry?)null);
+			}
+			if (!preserveSelection)
+				_searchSelectionUserMoved = false;
+		}
+
+		private static bool SameSearchItem(AppEntry left, AppEntry right) =>
+			left.Kind == right.Kind && left.Name == right.Name && left.Path == right.Path;
+
+		private void RequestEverythingSearch(string query)
+		{
+			if (!_settings.EverythingSearch)
+			{
+				CancelEverythingSearch();
+				_everythingRequestedQuery = "";
+				_everythingFilesQuery = "";
+				_everythingFiles = [];
+				return;
+			}
+			if (_everythingRequestedQuery == query)
+				return;
+			CancelEverythingSearch();
+			_everythingRequestedQuery = query;
+			_everythingFilesQuery = "";
+			_everythingFiles = [];
+			SearchEverythingAsync(query);
+		}
+
+		private void CancelEverythingSearch()
+		{
+			var cancellation = _everythingSearchCancellation;
+			_everythingSearchCancellation = null;
+			cancellation?.Cancel();
+		}
+
+		private async void SearchEverythingAsync(string query)
+		{
+			var cancellation = new CancellationTokenSource();
+			_everythingSearchCancellation = cancellation;
+			CancellationToken token = cancellation.Token;
+			try
+			{
+				await Task.Delay(EverythingSearchDelayMs, token);
+				IReadOnlyList<EverythingFileResult> files = await Task.Run(() =>
+					_everythingFileSearch.Search(query, EverythingQueryLimit, token));
+				if (token.IsCancellationRequested)
+					return;
+				_everythingFiles = files;
+				_everythingFilesQuery = query;
+				if (_view == AppLauncherView.Search && _searchBox.Text.Trim() == query)
+					BuildSearchResults(preserveSelection: true);
+			}
+			catch (OperationCanceledException)
+			{
+			}
+			catch (Exception error)
+			{
+				AppLogger.Log("Start: Everything file search failed: " + error.Message);
+			}
+			finally
+			{
+				if (ReferenceEquals(_everythingSearchCancellation, cancellation))
+					_everythingSearchCancellation = null;
+				cancellation.Dispose();
 			}
 		}
 
@@ -277,6 +374,19 @@ internal static partial class IslandWindowHost
 			void Open() => LaunchApp(file.Path, false);
 			return new AppEntry(GlimbarLocalization.Translate("File") + " · " + FormatRelativeTime(file.When),
 				file.Name, file.Path, Open, [(GlimbarLocalization.Translate("Open"), Open)]);
+		}
+
+		private AppEntry CreateEverythingFileEntry(EverythingFileResult file)
+		{
+			void Open() => LaunchApp(file.Path, false);
+			void Reveal()
+			{
+				Actions.OpenFileLocation(file.Path, file.Name);
+				HideWithoutForegroundRestore();
+			}
+			return new AppEntry(GlimbarLocalization.Translate("File"),
+				file.Name, file.Path, Open,
+				[(GlimbarLocalization.Translate("Open"), Open), (GlimbarLocalization.Translate("Open file location"), Reveal)]);
 		}
 
 		private AppEntry CreateCopyNumberEntry(double value)

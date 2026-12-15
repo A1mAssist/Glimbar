@@ -23,6 +23,11 @@ internal static partial class IslandWindowHost
 					Current.MediaInfoOnDrop, Toggle((state, enabled) => state with { MediaInfoOnDrop = enabled }))));
 			tools.Children.Add(CreateTextBlock("The colour picker is on Ctrl+Alt+C; change the shortcut under Keys.", _secondaryTextBrush, 11.5));
 
+			tools.Children.Add(CreateSectionHeading("File search"));
+			tools.Children.Add(BuildSettingsSection(
+				BuildToggleRow(Labels.EverythingSearch,
+					Current.EverythingSearch, Toggle((state, enabled) => state with { EverythingSearch = enabled }))));
+
 			tools = GetOrCreatePanel("Tools");
 			tools.Children.Add(CreateSectionHeading("Scripts and builds"));
 			static string Examples(int port) => string.Join(Environment.NewLine,

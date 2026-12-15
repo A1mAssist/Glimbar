@@ -373,6 +373,8 @@ internal static partial class IslandWindowHost
 		public static readonly SettingText NotifyEndpoint = new("Notify endpoint",
 			"Lets your scripts and builds put a line on the island, a tile in the card, or a finished file on the shelf. Only programs on this PC can reach it; browsers are refused. Examples below.");
 		public static readonly SettingText NotifyPort = new("Port");
+		public static readonly SettingText EverythingSearch = new("Everything file search",
+			"Use the Everything app's index to add matching files to Start search. Everything must be running; recently used files and Explorer search stay available.");
 
 		// About and advanced
 		public static readonly SettingText Version = new("Copy version");

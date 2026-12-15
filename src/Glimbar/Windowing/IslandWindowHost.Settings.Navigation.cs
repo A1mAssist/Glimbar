@@ -41,12 +41,15 @@ internal static partial class IslandWindowHost
 		private string? _selectedPage;
 		// Reuse the last two rendered lists for backspace and returning to a recent query.
 		// Keep them with this view so a refresh releases the controls and their event handlers.
-		private sealed record ResultPage(string Query, SearchEntry[] Rows, int Total, StackPanel Panel);
+		private sealed record ResultPage(string Query, SearchEntry[] Rows, int Total, StackPanel Panel, SearchResultRenderState Render);
 		private ResultPage? _lastResults;
 		private ResultPage? _previousResults;
 		private Action? _clearHighlight;
 		private AppSettings? _indexedSettings;
 		private SearchEntry[]? _searchIndex;
+		private readonly record struct SearchIndexCache(AppSettings Settings, SearchEntry[] Entries);
+		private Task<SearchIndexCache>? _searchIndexWarmup;
+		private AppSettings? _searchIndexWarmupSettings;
 
 		public FrameworkElement BuildNavigation()
 		{
@@ -65,7 +68,17 @@ internal static partial class IslandWindowHost
 			root.Children.Add(sidebar);
 			root.Children.Add(body);
 			RestoreNavigation();
+			StartSearchIndexWarmup();
 			return root;
+		}
+
+		private void StartSearchIndexWarmup()
+		{
+			if (_searchIndexWarmup != null) return;
+			AppSettings settings = Latest;
+			SettingsContext context = Context;
+			_searchIndexWarmupSettings = settings;
+			_searchIndexWarmup = Task.Run(() => new SearchIndexCache(settings, BuildSettingsIndex(settings, context)));
 		}
 
 		private Border CreateSidebar()
@@ -248,14 +261,22 @@ internal static partial class IslandWindowHost
 					query = _searchBox!.Text.Trim();
 					var context = Context;
 					var index = SameSearchSettings(_indexedSettings, settings) ? _searchIndex : null;
-					var result = await Task.Run(() =>
+					var warmup = _searchIndexWarmup;
+					var warmupSettings = _searchIndexWarmupSettings;
+					var result = await Task.Run(async () =>
 					{
-						var entries = index ?? BuildSettingsIndex(settings, context);
+						SearchEntry[] entries;
+						if (index != null) entries = index;
+						else if (warmup != null && SameSearchSettings(warmupSettings, settings))
+							entries = (await warmup.ConfigureAwait(false)).Entries;
+						else entries = BuildSettingsIndex(settings, context);
 						return (Index: entries, Matches: FindSettings(entries, query, request.Token));
 					});
 					if (request.IsCancellationRequested) return;
 					_indexedSettings = settings;
 					_searchIndex = result.Index;
+					_searchIndexWarmup = null;
+					_searchIndexWarmupSettings = null;
 					if (query != _searchBox.Text.Trim() || !SameSearchSettings(settings, Latest)) continue;
 					ShowResults(query, result.Matches.Rows, result.Matches.Total);
 					return;
@@ -272,13 +293,25 @@ internal static partial class IslandWindowHost
 
 		private void ShowResults(string query, SearchEntry[] rows, int total)
 		{
-			bool Matches(ResultPage? page) => page != null && page.Query == query && page.Total == total
+			bool SameData(ResultPage? page) => page != null && page.Query == query && page.Total == total
 				&& page.Rows.AsSpan().SequenceEqual(rows);
+			bool Reusable(ResultPage? page) => SameData(page) && page!.Render.Complete;
 
-			if (!Matches(_lastResults))
+			if (_lastResults is { } current && SameData(current) && _content.Content == current.Panel)
+				return;
+			ResultPage next;
+			if (Reusable(_lastResults))
+				next = _lastResults!;
+			else if (Reusable(_previousResults))
+				next = _previousResults!;
+			else
 			{
-				var next = Matches(_previousResults) ? _previousResults! :
-					new ResultPage(query, rows, total, BuildSettingsSearchResults(query, rows, total, Navigate));
+				var render = new SearchResultRenderState();
+				var panel = BuildSettingsSearchResults(query, rows, total, Navigate, render);
+				next = new ResultPage(query, rows, total, panel, render);
+			}
+			if (!ReferenceEquals(next, _lastResults))
+			{
 				_previousResults = _lastResults;
 				_lastResults = next;
 			}

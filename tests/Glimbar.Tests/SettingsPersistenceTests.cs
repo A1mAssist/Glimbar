@@ -51,6 +51,16 @@ public sealed class SettingsPersistenceTests : IDisposable
 	}
 
 	[Fact]
+	public void EverythingSearchPersistsExplicitOffAndDefaultsOnForOlderFiles()
+	{
+		File.WriteAllText(MainFile, """{"NoteText":"older"}""");
+		var store = new SettingsStore(MainFile);
+		Assert.True(store.Load().EverythingSearch);
+		store.Save(store.Load() with { EverythingSearch = false });
+		Assert.False(new SettingsStore(MainFile).Load().EverythingSearch);
+	}
+
+	[Fact]
 	public void Save_CreatesDirectoryAndRotatesTheExactPreviousFile()
 	{
 		string file = Path.Combine(_directory.FullName, "nested", "settings.json");

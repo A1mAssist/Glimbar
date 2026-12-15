@@ -32,7 +32,7 @@ public sealed class SettingsWindowCollection;
 [Collection(nameof(SettingsWindowTests))]
 public sealed class SettingsWindowTests(Xunit.Abstractions.ITestOutputHelper output)
 {
-	internal static void WaitForSearch(ScrollViewer viewer)
+	internal static void WaitForSearch(ScrollViewer viewer, bool settleResults = true)
 	{
 		object previous = viewer.Content;
 		var frame = new DispatcherFrame();
@@ -47,6 +47,8 @@ public sealed class SettingsWindowTests(Xunit.Abstractions.ITestOutputHelper out
 			content.RemoveValueChanged(viewer, Stop);
 		}
 		Assert.NotSame(previous, viewer.Content);
+		if (settleResults)
+			viewer.Dispatcher.Invoke(static () => { }, DispatcherPriority.ApplicationIdle);
 	}
 
 	[Fact]
@@ -246,6 +248,19 @@ public sealed class SettingsWindowTests(Xunit.Abstractions.ITestOutputHelper out
 				var snapshotBeforeEdit = settings;
 				for (int i = 0; i < 4; i++)
 				{
+					TaskCompletionSource<bool>? release = null;
+					TaskCompletionSource? started = null;
+					if (i is 1 or 2)
+					{
+						// Hold the index warmup started by the page build; search waits on this same worker.
+						started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+						release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+						context.HasFpsPermission = () =>
+						{
+							started.TrySetResult();
+							return release.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+						};
+					}
 					content.Content = i == 0 ? page : BuildPage(i == 3 ? snapshotBeforeEdit : settings);
 					Assert.Null(host.GetField("_settingsCloseTimer", flags)!.GetValue(null));
 					Button? save = null;
@@ -317,16 +332,9 @@ public sealed class SettingsWindowTests(Xunit.Abstractions.ITestOutputHelper out
 					}
 					if (i != 3)
 						window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
-					var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-					if (i is 1 or 2)
+					if (started != null)
 					{
 						// Hold the worker across close. The assertion must not depend on how fast it builds the index.
-						var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-						context.HasFpsPermission = () =>
-						{
-							started.TrySetResult();
-							return release.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-						};
 						var search = Find<TextBox>(content).Single(box => AutomationProperties.GetName(box) == GlimbarLocalization.Translate("Search settings"));
 						search.Text = "设置";
 						PumpUntil(() => started.Task.IsCompleted);
@@ -337,7 +345,7 @@ public sealed class SettingsWindowTests(Xunit.Abstractions.ITestOutputHelper out
 					else
 						Click(Find<Button>(content).Single(button => AutomationProperties.GetName(button) == GlimbarLocalization.Translate("Close")));
 					PumpUntil(() => !window.IsVisible);
-					release.TrySetResult(false);
+					release?.TrySetResult(false);
 					Assert.Null(content.Content);
 					if (save != null) Assert.False(Assert.IsType<DispatcherTimer>(save.Tag).IsEnabled);
 					Assert.Null(host.GetField("_pendingSettingsSearch", flags)!.GetValue(null));

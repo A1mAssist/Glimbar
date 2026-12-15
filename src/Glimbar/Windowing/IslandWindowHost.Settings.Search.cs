@@ -6,6 +6,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -22,6 +23,7 @@ internal static partial class IslandWindowHost
 	{
 		_pendingSettingsSearch?.Cancel();
 		_pendingSettingsSearch = null;
+		_settingsSearchResultGeneration++;
 	}
 
 	private static void RegisterSearchableSettingRow(SettingText setting, FrameworkElement row) =>
@@ -51,6 +53,13 @@ internal static partial class IslandWindowHost
 	}
 
 	private const int SearchResultLimit = 40;
+	private const int SearchResultBatchSize = 8;
+	private static int _settingsSearchResultGeneration;
+
+	private sealed class SearchResultRenderState
+	{
+		public bool Complete { get; set; }
+	}
 
 	internal static (SearchEntry[] Rows, int Total) FindSettings(SearchEntry[] entries, string query, CancellationToken token)
 	{
@@ -214,7 +223,8 @@ internal static partial class IslandWindowHost
 		return template;
 	}
 
-	private static StackPanel BuildSettingsSearchResults(string query, IReadOnlyList<SearchEntry> list, int total, Action<StackPanel, SearchEntry> onNavigate)
+	private static StackPanel BuildSettingsSearchResults(string query, IReadOnlyList<SearchEntry> list, int total,
+		Action<StackPanel, SearchEntry> onNavigate, SearchResultRenderState render)
 	{
 		var stackPanel = CreateSearchPanel(list.Count == 0
 			? GlimbarLocalization.TranslateFormat("Nothing matches “{0}”", query)
@@ -224,11 +234,17 @@ internal static partial class IslandWindowHost
 		if (list.Count == 0)
 		{
 			stackPanel.Children.Add(CreateTextBlock("Try another word: a feature (lyrics, clipboard), a thing it does (mute, hide), or a page's name.", _secondaryTextBrush, 12.5));
+			render.Complete = true;
 			return stackPanel;
 		}
 		StackPanel resultsPanel = new StackPanel();
 		var template = CreateNavigationTemplate();
-		foreach (var resultEntry in list)
+		resultsPanel.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((_, args) =>
+		{
+			if (args.OriginalSource is Button { Tag: SearchEntry resultEntry })
+				onNavigate(stackPanel, resultEntry);
+		}));
+		void AddResult(SearchEntry resultEntry)
 		{
 			TextBlock titleLabel = CreateTextBlock(resultEntry.Title, _primaryTextBrush, 14.0, FontWeights.SemiBold);
 			TextBlock pageLabel = new TextBlock
@@ -269,12 +285,12 @@ internal static partial class IslandWindowHost
 				Template = template
 			};
 			AutomationProperties.SetName(resultButton, $"{resultEntry.Title} · {resultEntry.PageLabel}");
+			resultButton.Tag = resultEntry;
 			if (summary.Length > 0)
 			{
 				AutomationProperties.SetHelpText(resultButton, summary);
 				resultButton.ToolTip = summary;
 			}
-			resultButton.Click += (_, _) => onNavigate(stackPanel, resultEntry);
 			resultsPanel.Children.Add(resultButton);
 			resultsPanel.Children.Add(new Border
 			{
@@ -289,6 +305,22 @@ internal static partial class IslandWindowHost
 			BorderThickness = new Thickness(0.0, 1.0, 0.0, 0.0),
 			Child = resultsPanel
 		});
+		int generation = ++_settingsSearchResultGeneration;
+		int next = 0;
+		void AppendBatch()
+		{
+			if (generation != _settingsSearchResultGeneration) return;
+			int end = Math.Min(next + SearchResultBatchSize, list.Count);
+			for (; next < end; next++)
+				AddResult(list[next]);
+			if (next == list.Count)
+			{
+				render.Complete = true;
+				return;
+			}
+			resultsPanel.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(AppendBatch));
+		}
+		AppendBatch();
 		return stackPanel;
 	}
 

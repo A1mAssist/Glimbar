@@ -71,6 +71,7 @@ Program.Main                              App/Program.cs
 | 模块 | 从哪里开始 |
 | --- | --- |
 | 设置导航、搜索、状态同步 | `Windowing/IslandWindowHost.Settings.Navigation.cs`、`.Settings.Search.cs`、`.SettingsSynchronization.cs` |
+| 开始菜单搜索与 Everything | `Windowing/IslandWindowHost.AppLauncherPanel.Search.cs` 合并应用、设置、最近文件、Everything、命令与网页/资源管理器搜索；`Platform/Interop/EverythingFileSearch.cs` 封装官方 SDK，`AppSettings.EverythingSearch` 控制开关并在「设置 → 扩展 → 工具」中显示 |
 | 聊天颜色编辑器 | `Windowing/IslandWindowHost.Settings.ChatOverlay.cs` 创建预设色板，`IslandWindowHost.ColorHexEditor.cs` 统一处理回车、点击保存、失焦和离开页面时的提交 |
 | 快捷键 | `Windowing/IslandWindowHost.Settings.Hotkeys.cs` 创建设置行，`IslandWindowHost.HotkeyBindingEditor.cs` 处理录入、取消和提交。动作列表在 `Services/Integrations/IslandActionCatalog.cs` |
 | 便签和文字组件 | `App/IslandController.WidgetEditors.cs` 将修改排入设置队列。`Windowing/IslandWindowHost.WidgetTextEditor.cs` 负责延迟保存和关闭时提交 |

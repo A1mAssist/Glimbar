@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -171,6 +172,16 @@ internal static partial class IslandWindowHost
 
 		private IReadOnlyList<RecentFile> _recentFiles = Array.Empty<RecentFile>();
 
+		private IReadOnlyList<EverythingFileResult> _everythingFiles = Array.Empty<EverythingFileResult>();
+
+		private string _everythingFilesQuery = "";
+
+		private string _everythingRequestedQuery = "";
+
+		private CancellationTokenSource? _everythingSearchCancellation;
+
+		private readonly IEverythingFileSearchProvider _everythingFileSearch;
+
 		private IReadOnlyList<StartFolderShortcut> _folderShortcuts = Array.Empty<StartFolderShortcut>();
 
 		private Action? _dismissAction;
@@ -181,10 +192,11 @@ internal static partial class IslandWindowHost
 
 		private Border? _detailsPanel;
 
-		public AppLauncherPanel(string layoutKey, AppSettings settings)
+		public AppLauncherPanel(string layoutKey, AppSettings settings, IEverythingFileSearchProvider? everythingFileSearch = null)
 		{
 			LayoutKey = layoutKey;
 			_settings = settings;
+			_everythingFileSearch = everythingFileSearch ?? EverythingFileSearchProvider.Instance;
 			_window = new Window
 			{
 				Title = GlimbarLocalization.Translate("Start"),
@@ -270,6 +282,10 @@ internal static partial class IslandWindowHost
 		private void OnWindowClosed(object? sender, EventArgs e)
 		{
 			DetachRendering();
+			CancelEverythingSearch();
+			_everythingRequestedQuery = "";
+			_everythingFilesQuery = "";
+			_everythingFiles = Array.Empty<EverythingFileResult>();
 			_autoCloseTimer.Stop();
 			_outsideClickTimer.Stop();
 			if (_launcherPanel == this)
@@ -434,6 +450,8 @@ internal static partial class IslandWindowHost
 			};
 			if (movement is { } offset && _rows.Count > 0)
 			{
+				if (_view == AppLauncherView.Search)
+					_searchSelectionUserMoved = true;
 				SelectRow(_rowIndex >= 0 ? _rowIndex + offset : 0);
 				keyEvent.Handled = true;
 				return;

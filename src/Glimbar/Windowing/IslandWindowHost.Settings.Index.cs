@@ -272,6 +272,7 @@ internal static partial class IslandWindowHost
 		Add(Labels.ExportFolders);
 		Add(Labels.NightLightWarning);
 		Add(Labels.MediaInfoOnDrop);
+		Add(Labels.EverythingSearch);
 		Add(Labels.NotifyEndpoint);
 		Add(Labels.NotifyPort);
 

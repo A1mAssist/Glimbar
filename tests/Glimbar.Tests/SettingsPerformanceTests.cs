@@ -33,35 +33,49 @@ public sealed class SettingsPerformanceTests(Xunit.Abstractions.ITestOutputHelpe
 		var start = Stopwatch.GetTimestamp();
 		search.Text = "Glass blur";
 		var input = Stopwatch.GetElapsedTime(start);
-		WaitForFirstResults(viewer);
+		long resultsStart = Stopwatch.GetTimestamp();
+		var results = WaitForFirstResults(viewer, resultsStart);
+		long layoutStart = Stopwatch.GetTimestamp();
 		Layout(root);
-		output.WriteLine($"Search from General: input {input.TotalMilliseconds:F2} ms, complete including layout {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F2} ms");
+		var layout = Stopwatch.GetElapsedTime(layoutStart);
+		output.WriteLine($"Search from General: input {input.TotalMilliseconds:F2} ms, first results {results.First:F2} ms, all results {results.Settled:F2} ms, first layout {layout.TotalMilliseconds:F2} ms, complete {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F2} ms");
 		Assert.Contains(Find<TextBlock>(viewer), label => label.Text == "Glass blur");
 	});
 
-	private void WaitForFirstResults(ScrollViewer viewer)
+	private void WaitForFirstResults(ScrollViewer viewer) => SettingsWindowTests.WaitForSearch(viewer);
+
+	private (double First, double Settled) WaitForFirstResults(ScrollViewer viewer, long start)
 	{
-		long start = 0;
+		long operationStart = 0;
 		double longest = 0;
 		void Started(object sender, DispatcherHookEventArgs args)
 		{
-			if (args.Operation.Priority == DispatcherPriority.Background) start = Stopwatch.GetTimestamp();
+			if (args.Operation.Priority == DispatcherPriority.Background) operationStart = Stopwatch.GetTimestamp();
 		}
 		void Completed(object sender, DispatcherHookEventArgs args)
 		{
-			if (args.Operation.Priority == DispatcherPriority.Background && start != 0)
-				longest = Math.Max(longest, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+			if (args.Operation.Priority == DispatcherPriority.Background && operationStart != 0)
+				longest = Math.Max(longest, Stopwatch.GetElapsedTime(operationStart).TotalMilliseconds);
 		}
 		var hooks = viewer.Dispatcher.Hooks;
 		hooks.OperationStarted += Started;
 		hooks.OperationCompleted += Completed;
-		try { SettingsWindowTests.WaitForSearch(viewer); }
+		double first;
+		double settled;
+		try
+		{
+			SettingsWindowTests.WaitForSearch(viewer, settleResults: false);
+			first = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+			viewer.Dispatcher.Invoke(static () => { }, DispatcherPriority.ApplicationIdle);
+			settled = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+		}
 		finally
 		{
 			hooks.OperationStarted -= Started;
 			hooks.OperationCompleted -= Completed;
 		}
 		output.WriteLine($"Longest background UI turn: {longest:F2} ms");
+		return (first, settled);
 	}
 
 	[Fact]

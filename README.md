@@ -15,6 +15,10 @@ Glimbar 是一个面向 Windows 11 x64 的桌面灵动岛。屏幕顶部的胶�
 - 「捕获中心」可截图、开始或停止录屏、打开保存目录。默认截图快捷键为 `Ctrl+Alt+S`，录屏为 `Ctrl+Alt+Shift+R`。
 - 「高级」提供诊断与报告导出。手机文件传输与分享剪贴板分别控制，默认不向手机展示复制的文字。
 
+## 应用启动器与 Everything 文件搜索
+
+开始菜单搜索仍会查找已安装应用、Windows 设置页、最近使用的文件、电源命令、网页搜索和资源管理器搜索。安装并运行 [Everything](https://www.voidtools.com/) 后，还会通过其官方 x64 SDK 把本机索引中匹配的文件加入「Everything results」分组，默认开启；可在「设置 → 扩展 → 工具 → 文件搜索」关闭。关闭或 Everything 未运行时，其余搜索与回退行为保持不变。
+
 ## 在 Windows x64 上构建
 
 主程序目标为 Windows 10 build 19041 及以上，开发使用 x64 .NET 10 SDK，运行需要 .NET 10 Desktop Runtime。内嵌网页功能需要 WebView2 Runtime。首次构建需要联网，`dotnet build` 会从 NuGet 恢复主程序和测试项目依赖。
@@ -100,6 +104,6 @@ dotnet publish .\src\Glimbar\Glimbar.csproj -c Release -r win-x64 --self-contain
 ## 工程结构
 
 - `src/Glimbar.Core` 包含数据模型、规则、布局计算、格式化和协议。`src/Glimbar` 包含 WPF、Skia、Direct3D、任务栏和 Windows 服务。`tests/Glimbar.Tests` 是 xUnit 测试工程。
-- 依赖版本统一放在 [Directory.Packages.props](Directory.Packages.props)，各项目通过 `PackageReference` 声明所需的包。Windows SDK 和 WinRT 由目标框架提供。SkiaSharp、HarfBuzz 和 WebView2 的原生库随包自动复制。移动或分发编译结果时保留整个输出目录及其子目录。第三方字体及其许可文件位于 `src/Glimbar/Assets/Fonts`。
+- 依赖版本统一放在 [Directory.Packages.props](Directory.Packages.props)，各项目通过 `PackageReference` 声明所需的包。Windows SDK 和 WinRT 由目标框架提供。SkiaSharp、HarfBuzz、WebView2 和 Everything SDK（`Everything64.dll`）随包自动复制。移动或分发编译结果时保留整个输出目录及其子目录。第三方字体及其许可位于 `src/Glimbar/Assets/Fonts`，Everything SDK 许可位于 `src/Glimbar/Assets/Everything/License.txt`。
 - Deck 让手机充当电脑遥控器，配对后可以控制播放、触发快捷键或截图。开发版未提供授权签发服务，因此隐藏了配对入口；手机文件传输与剪贴板分享独立运行。Deck 协议使用请求头 `X-Glimbar` 和签名前缀 `glimbar-deck-cert:`。
 - 监听 Windows 通知中心需要应用包身份和用户授权。未打包时，应用内通知和离屏预览仍可用。开发版不执行自动更新检查。

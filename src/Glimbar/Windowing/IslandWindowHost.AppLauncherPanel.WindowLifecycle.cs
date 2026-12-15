@@ -202,6 +202,8 @@ internal static partial class IslandWindowHost
 				return;
 
 			IsOpen = false;
+			CancelEverythingSearch();
+			_everythingRequestedQuery = "";
 			_contentReady = false;
 			_showId++;
 			_stallWatchdog?.Dispose();

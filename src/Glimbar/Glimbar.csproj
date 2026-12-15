@@ -66,5 +66,15 @@
   <ItemGroup>
     <None Update="Assets\Fonts\**\*"
           CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Assets\Everything\Everything64.dll">
+      <Link>Everything64.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+    <None Update="Assets\Everything\License.txt">
+      <Link>Everything-License.txt</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
   </ItemGroup>
 </Project>

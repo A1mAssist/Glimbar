@@ -32,6 +32,13 @@ public sealed class SettingsNormalizationTests
 	}
 
 	[Fact]
+	public void Normalize_EverythingSearchDefaultsOnAndKeepsExplicitOff()
+	{
+		Assert.True(Read("{}").Normalize().EverythingSearch);
+		Assert.False(Read("""{ "EverythingSearch": false }""").Normalize().EverythingSearch);
+	}
+
+	[Fact]
 	public void Serialize_DefaultSettingsKeepsThePersistedFieldNamesAndHotkeyDefaults()
 	{
 		string json = JsonSerializer.Serialize(new AppSettings(), AppJsonSerializerContext.Default.AppSettings);
