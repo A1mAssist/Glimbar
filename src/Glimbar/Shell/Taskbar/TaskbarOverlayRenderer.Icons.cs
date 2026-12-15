@@ -53,7 +53,7 @@ public sealed partial class TaskbarOverlayRenderer
 		SKRect bounds = SnapIconBounds(SKRect.Create(slot.MidX - 8f, slot.MidY - 8f, 16f, 16f));
 		if (tray.Icon is not { } icon)
 		{
-			canvas.DrawCircle(bounds.MidX, bounds.MidY, 3f, Fill(SecondaryColor));
+			// A tray icon whose bitmap could not be read leaves its slot empty.
 			return;
 		}
 		if (s_lightSurface && ShouldTintOnLightSurface(icon))
