@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Glimbar.App;
+using Glimbar.Windowing;
 
 namespace Glimbar.Platform.Interop;
 
@@ -112,7 +113,9 @@ internal sealed class MouseWheelHook : IDisposable
 				int screenX = Marshal.ReadInt32(lParam);
 				int screenY = Marshal.ReadInt32(lParam, 4);
 				int packedWheelDelta = Marshal.ReadInt32(lParam, 8) & -65536;
-				if (IsPointerOverWindow(screenX, screenY) && PostMessageW(_window, (uint)wParam, packedWheelDelta, (screenY << 16) | (screenX & 0xFFFF)))
+				// Windows' snap overlay sits inside the island's window rect; scrolling there belongs to the system.
+				if (IsPointerOverWindow(screenX, screenY) && !SnapFlyoutDetector.ContainsPoint(screenX, screenY)
+					&& PostMessageW(_window, (uint)wParam, packedWheelDelta, (screenY << 16) | (screenX & 0xFFFF)))
 				{
 					return 1;
 				}

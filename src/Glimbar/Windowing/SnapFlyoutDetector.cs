@@ -24,6 +24,22 @@ internal static class SnapFlyoutDetector
 		return false;
 	}
 
+	// The wheel hook runs before the island hides itself, so it asks this directly.
+	public static bool ContainsPoint(int x, int y)
+	{
+		for (nint window = 0; (window = Win32NativeApi.FindWindowEx(0, window, HostClass, null)) != 0;)
+		{
+			if (Win32NativeApi.IsWindowVisible(window) && !IsCloaked(window)
+				&& (Win32NativeApi.GetWindowLongPtr(window, -20) & TransparentStyle) != 0
+				&& Win32NativeApi.GetWindowRect(window, out NativeRect bounds)
+				&& bounds.ContainsPoint(x, y))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	internal static bool Overlaps(NativeRect flyout, NativeRect island)
 	{
 		if (flyout.Width <= 0 || flyout.Height <= 0 || island.Width <= 0 || island.Height <= 0)
