@@ -1,0 +1,237 @@
+using System;
+using System.Collections.Generic;
+using Glimbar.Platform.Graphics;
+using SkiaSharp;
+
+namespace Glimbar.Rendering;
+
+public sealed partial class IslandRenderer
+{
+	private SKPaint? _widgetShadowPaint, _backgroundCopyPaint;
+	private readonly record struct WidgetBackground(uint ImageId, SKPointI Origin, float Scale, float Luminance,
+		SKRect Bounds, float PixelScale, float Roundness, SKColor Tint, float BlurTint, bool Acrylic, bool CpuLens);
+	private readonly Dictionary<SKPointI, (WidgetBackground Key, SKImage? Image)> _widgetBackgrounds = new();
+
+	private void PaintWidgetBase(SKSurface surface, SKImageInfo info, SKRect bounds, float scale)
+	{
+		var canvas = surface.Canvas;
+		var source = WidgetBackdrop;
+		if (source == null || !Theme.Glass || info.BytesSize > 4 * 1024 * 1024)
+		{
+			canvas.Clear(SKColors.Transparent);
+			canvas.Scale(scale);
+			DrawWidgetBackground(canvas, bounds);
+			return;
+		}
+
+		// Each wallpaper frame is immutable. Cache only the background, never content or hits.
+		// Wait for the same frame twice so live wallpapers don't allocate a snapshot per draw.
+		var key = new WidgetBackground(source.Image.UniqueId, source.Origin, source.Scale, source.Luminance,
+			bounds, scale, _cornerRoundness, Theme.Pill, DisplayColorFilter.BlurLook.Tint, Theme.Acrylic, LiquidGlassShader.UseGlassLensRenderer);
+		bool found = _widgetBackgrounds.TryGetValue(WidgetOrigin, out var cached);
+		bool repeated = found && cached.Key == key;
+		if (repeated && cached.Image != null && cached.Image.Width == info.Width && cached.Image.Height == info.Height)
+		{
+			_backgroundCopyPaint ??= new SKPaint { BlendMode = SKBlendMode.Src };
+			canvas.DrawImage(cached.Image, 0, 0, SKSamplingOptions.Default, _backgroundCopyPaint);
+			canvas.Scale(scale);
+			return;
+		}
+
+		canvas.Clear(SKColors.Transparent);
+		canvas.Scale(scale);
+		DrawWidgetBackground(canvas, bounds);
+		if (!found && _widgetBackgrounds.Count >= WidgetSurfaceLimit)
+		{
+			foreach (var entry in _widgetBackgrounds) entry.Value.Image?.Dispose();
+			_widgetBackgrounds.Clear();
+		}
+		cached.Image?.Dispose();
+		_widgetBackgrounds[WidgetOrigin] = (key, repeated ? surface.Snapshot() : null);
+	}
+
+	private void DrawWidgetBackground(SKCanvas canvas, SKRect bounds)
+	{
+		bool drawn = Theme.Acrylic
+			? TryDrawAcrylicWidgetBackground(canvas, bounds)
+			: Theme.Glass && TryDrawGlassWidgetBackground(canvas, bounds);
+		if (drawn) return;
+		if (Theme.Chroma is { } finish && TryDrawChromaWidgetBackground(canvas, bounds, finish)) return;
+
+		_fillPaint.Color = Theme.Glass
+			? Theme.Pill.WithAlpha(Math.Max(Theme.Pill.Alpha, (byte)192))
+			: Theme.Name == "black" ? new SKColor(22, 22, 24) : Theme.Pill;
+		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(16f), _fillPaint);
+		if (Theme.Glass)
+		{
+			using var highlightPath = BuildRoundedRectPath(bounds, ScaleByPanelFactor(16f), 0f);
+			DrawGlassHighlight(canvas, highlightPath, bounds, true);
+		}
+		_fillPaint.Color = SubtleWhite;
+		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(16f), _fillPaint);
+	}
+
+	private bool TryDrawChromaWidgetBackground(SKCanvas canvas, SKRect bounds, ChromaFinish finish)
+	{
+		SKMatrix totalMatrix = canvas.TotalMatrix;
+		SKRect deviceBounds = totalMatrix.MapRect(bounds);
+		float scaleX = totalMatrix.ScaleX;
+		if (_desktopView.HasValue && !IslandClock.IsPaused() && TryDrawAnimatedChromaWidget(canvas, deviceBounds, finish, ScaleByPanelFactor(16f) * scaleX, scaleX))
+		{
+			return true;
+		}
+		SKImage? widgetImage = GetOrCreateChromaWidgetImage(finish, deviceBounds, ScaleByPanelFactor(16f) * scaleX, scaleX);
+		if (widgetImage == null)
+		{
+			return false;
+		}
+		canvas.Save();
+		canvas.ResetMatrix();
+		canvas.DrawImage(widgetImage, MathF.Floor(deviceBounds.Left), MathF.Floor(deviceBounds.Top), SKSamplingOptions.Default);
+		canvas.Restore();
+		return true;
+	}
+
+	private bool TryDrawAnimatedChromaWidget(SKCanvas canvas, SKRect bounds, ChromaFinish finish, float radius, float scale)
+	{
+		float pixelLeft = MathF.Floor(bounds.Left);
+		float pixelTop = MathF.Floor(bounds.Top);
+		int pixelWidth = (int)(MathF.Ceiling(bounds.Right) - pixelLeft);
+		int pixelHeight = (int)(MathF.Ceiling(bounds.Bottom) - pixelTop);
+		SKRect localBounds = new SKRect(bounds.Left - pixelLeft, bounds.Top - pixelTop, bounds.Right - pixelLeft, bounds.Bottom - pixelTop);
+		SKImage? rimImage = GetOrCreateChromaWidgetImage(finish, bounds, radius, scale, true);
+		if (rimImage == null)
+		{
+			return false;
+		}
+		int downsampleFactor = Math.Max(2, (int)MathF.Round(scale * 2f));
+		int flowWidth = (pixelWidth + downsampleFactor - 1) / downsampleFactor;
+		int flowHeight = (pixelHeight + downsampleFactor - 1) / downsampleFactor;
+		if (_chromaPixelBuffer.Length < flowWidth * flowHeight * 4)
+		{
+			_chromaPixelBuffer = new byte[flowWidth * flowHeight * 4];
+		}
+		if (!ChromaShader.TryRenderFlowPixels(finish, localBounds, radius, scale, downsampleFactor, _chromaPixelBuffer, flowWidth, flowHeight))
+		{
+			return false;
+		}
+		using SKImage flowImage = SKImage.FromPixelCopy(new SKImageInfo(flowWidth, flowHeight, SKColorType.Bgra8888, SKAlphaType.Premul), _chromaPixelBuffer, flowWidth * 4);
+		canvas.Save();
+		canvas.ResetMatrix();
+		canvas.Translate(pixelLeft, pixelTop);
+		using (SKRoundRect rect = new SKRoundRect(localBounds, MathF.Min(radius, MathF.Min(localBounds.Width, localBounds.Height) / 2f)))
+		{
+			using SKPaint flowPaint = new SKPaint
+			{
+				IsAntialias = true,
+				Shader = flowImage.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, new SKSamplingOptions(SKFilterMode.Linear), SKMatrix.CreateScale(downsampleFactor, downsampleFactor))
+			};
+			canvas.DrawRoundRect(rect, flowPaint);
+			flowPaint.Shader?.Dispose();
+		}
+		canvas.DrawImage(rimImage, 0f, 0f, SKSamplingOptions.Default);
+		canvas.Restore();
+		return true;
+	}
+
+	private SKImage? GetOrCreateChromaWidgetImage(ChromaFinish finish, SKRect bounds, float radius, float scale, bool edgeOnly = false)
+	{
+		(string, float, float, float, float, float, float) key = (edgeOnly ? (finish.Key + " edge") : finish.Key, bounds.Left, bounds.Top, bounds.Right, bounds.Bottom, radius, scale);
+		if (_chromaImageCache.TryGetValue(key, out SKImage? cached))
+		{
+			return cached;
+		}
+		float pixelLeft = MathF.Floor(bounds.Left);
+		float pixelTop = MathF.Floor(bounds.Top);
+		int pixelWidth = (int)MathF.Ceiling(bounds.Right) - (int)pixelLeft;
+		int pixelHeight = (int)MathF.Ceiling(bounds.Bottom) - (int)pixelTop;
+		SKRect localBounds = new SKRect(bounds.Left - pixelLeft, bounds.Top - pixelTop, bounds.Right - pixelLeft, bounds.Bottom - pixelTop);
+		byte[]? pixels = (edgeOnly ? ChromaShader.RenderRimPixels(finish, localBounds, pixelWidth, pixelHeight, radius, scale) : ChromaShader.RenderSurfacePixels(finish, localBounds, pixelWidth, pixelHeight, radius, scale));
+		if (pixels == null)
+		{
+			return null;
+		}
+		SKImage widgetImage = SKImage.FromPixelCopy(new SKImageInfo(pixelWidth, pixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul), pixels, pixelWidth * 4);
+		if (widgetImage == null)
+		{
+			return null;
+		}
+		if (_chromaImageCache.Count >= 6)
+		{
+			ClearChromaImageCache();
+		}
+		_chromaImageCache[key] = widgetImage;
+		return widgetImage;
+	}
+
+	private void ClearChromaImageCache()
+	{
+		foreach (SKImage image in _chromaImageCache.Values)
+		{
+			image.Dispose();
+		}
+		_chromaImageCache.Clear();
+	}
+
+	private bool TryDrawGlassWidgetBackground(SKCanvas canvas, SKRect bounds)
+	{
+		GlassBackdrop? backdrop = WidgetBackdrop;
+		if (backdrop is null)
+		{
+			return false;
+		}
+		SKMatrix totalMatrix = canvas.TotalMatrix;
+		SKRect deviceBounds = totalMatrix.MapRect(bounds);
+		float scaleX = totalMatrix.ScaleX;
+		canvas.Save();
+		canvas.ResetMatrix();
+		bool drawn = LiquidGlassShader.TryDrawLightlyTintedLens(canvas, deviceBounds, ScaleByPanelFactor(16f) * scaleX, scaleX, backdrop, Theme.Pill, WidgetOrigin);
+		canvas.Restore();
+		return drawn;
+	}
+
+	private bool TryDrawAcrylicWidgetBackground(SKCanvas canvas, SKRect bounds)
+	{
+		GlassBackdrop? backdrop = WidgetBackdrop;
+		if (backdrop is null)
+		{
+			return false;
+		}
+		SKMatrix totalMatrix = canvas.TotalMatrix;
+		SKRect deviceBounds = totalMatrix.MapRect(bounds);
+		float scaleX = totalMatrix.ScaleX;
+		float backdropScale = backdrop.Scale;
+		SKRect source = SKRect.Create((float)(WidgetOrigin.X - backdrop.Origin.X) * backdropScale, (float)(WidgetOrigin.Y - backdrop.Origin.Y) * backdropScale, deviceBounds.Width * backdropScale, deviceBounds.Height * backdropScale);
+		using var rect = new SKRoundRect(deviceBounds, ScaleByPanelFactor(16f) * scaleX);
+		canvas.Save();
+		canvas.ResetMatrix();
+		canvas.ClipRoundRect(rect, SKClipOperation.Intersect, antialias: true);
+		float blurSigma = 18f * scaleX;
+		using (SKImageFilter imageFilter = SKImageFilter.CreateBlur(blurSigma, blurSigma, SKShaderTileMode.Clamp))
+		{
+			using SKPaint paint = new SKPaint
+			{
+				ImageFilter = imageFilter
+			};
+			canvas.DrawImage(backdrop.Image, source, deviceBounds, new SKSamplingOptions(SKFilterMode.Linear), paint);
+		}
+		SKColor tint = Theme.Pill;
+		float brightnessBoost = Math.Clamp((backdrop.Luminance - 0.5f) / 0.5f, 0f, 1f);
+		_fillPaint.Color = tint.WithAlpha((byte)Math.Min(224, tint.Alpha + (int)(48f * brightnessBoost)));
+		canvas.DrawRoundRect(rect, _fillPaint);
+		canvas.Restore();
+		using var highlightPath = BuildRoundedRectPath(bounds, ScaleByPanelFactor(16f), 0f);
+		DrawGlassHighlight(canvas, highlightPath, bounds, true);
+		return true;
+	}
+
+	private void DrawWidgetBorder(SKCanvas canvas, SKRect bounds)
+	{
+		if (!Theme.Glass || Theme.Acrylic || WidgetBackdrop is null || Theme.Edge.HasValue)
+		{
+			_hairlineStrokePaint.StrokeWidth = 1f;
+			_hairlineStrokePaint.Color = Theme.Edge?.WithAlpha((byte)(Theme.Glass ? 102 : 76)) ?? GetContrastColor().WithAlpha((byte)(Theme.Glass ? 46 : 31));
+			DrawRoundRect(canvas, SKRect.Inflate(bounds, -0.5f, -0.5f), ScaleByPanelFactor(15.5f), _hairlineStrokePaint);
+		}
+	}
+}

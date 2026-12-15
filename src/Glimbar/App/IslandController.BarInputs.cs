@@ -1,0 +1,90 @@
+using Glimbar.Platform.Windows;
+using Glimbar.Shell.Taskbar;
+using Glimbar.Services.Integrations;
+
+namespace Glimbar.App;
+
+internal sealed partial class IslandController
+{
+	public sealed record BarInputs
+	{
+		public string WindowScreens { get; set; }
+		public ShellState Shell { get; set; }
+		public BarPins Pins { get; set; }
+		public long Minute { get; set; }
+		public bool Music { get; set; }
+		public bool Playing { get; set; }
+		public int Artwork { get; set; }
+		public string? Timer { get; set; }
+		public VolumeSnapshot Volume { get; set; }
+		public PowerSnapshot Power { get; set; }
+		public NetworkSnapshot Network { get; set; }
+		public bool AllTray { get; set; }
+		public long InputKeyboard { get; init; }
+		public bool? ChineseInputMode { get; init; }
+		public bool IsMicrosoftPinyin { get; init; }
+		internal (long Layout, bool? ChineseMode, bool IsMicrosoftPinyin) Keyboard =>
+			(InputKeyboard, ChineseInputMode, IsMicrosoftPinyin);
+		public bool ShowMediaControls { get; set; }
+		public bool ShowClockSeconds { get; set; }
+		public bool Quiet { get; set; }
+
+		public BarInputs(string windowScreens, ShellState shell, BarPins pins, long minute, bool music, bool playing,
+			int artwork, string? timer, VolumeSnapshot volume, PowerSnapshot power, NetworkSnapshot network,
+			bool allTray, long inputKeyboard = 0L, bool quiet = false,
+			bool? chineseInputMode = null, bool showMediaControls = true, bool showClockSeconds = false,
+			bool isMicrosoftPinyin = false)
+		{
+			WindowScreens = windowScreens;
+			Shell = shell;
+			Pins = pins;
+			Minute = minute;
+			Music = music;
+			Playing = playing;
+			Artwork = artwork;
+			Timer = timer;
+			Volume = volume;
+			Power = power;
+			Network = network;
+			AllTray = allTray;
+			InputKeyboard = inputKeyboard;
+			ChineseInputMode = chineseInputMode;
+			IsMicrosoftPinyin = isMicrosoftPinyin;
+			ShowMediaControls = showMediaControls;
+			ShowClockSeconds = showClockSeconds;
+			Quiet = quiet;
+		}
+
+		public void Deconstruct(
+			out string windowScreens,
+			out ShellState shell,
+			out BarPins pins,
+			out long minute,
+			out bool music,
+			out bool playing,
+			out int artwork,
+			out string? timer,
+			out VolumeSnapshot volume,
+			out PowerSnapshot power,
+			out NetworkSnapshot network,
+			out bool allTray,
+			out long inputKeyboard,
+			out bool quiet)
+		{
+			windowScreens = WindowScreens;
+			shell = Shell;
+			pins = Pins;
+			minute = Minute;
+			music = Music;
+			playing = Playing;
+			artwork = Artwork;
+			timer = Timer;
+			volume = Volume;
+			power = Power;
+			network = Network;
+			allTray = AllTray;
+			inputKeyboard = InputKeyboard;
+			quiet = Quiet;
+		}
+	}
+}

@@ -1,0 +1,114 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using Glimbar.App;
+using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Widgets;
+using Glimbar.Core.Widgets.Data;
+using Glimbar.Platform.Graphics;
+using Glimbar.Rendering;
+
+namespace Glimbar.Windowing;
+
+internal static partial class IslandWindowHost
+{
+	private sealed partial class GeneralSettingsPage
+	{
+		private StackPanel? _surfaceRow;
+
+		private void BuildAppearanceSettings()
+		{
+			var panel = GetOrCreatePanel("Appearance");
+			panel.Children.Add(CreateSectionHeading("Appearance"));
+			var blur = BuildSliderRow(Labels.GlassBlur,
+				Current.GlassBlur, 0, 100, value => Update(current => current with { GlassBlur = value }), "%");
+			blur.Visibility = ThemePalette.UsesGlassBlur(Current.Surface) ? Visibility.Visible : Visibility.Collapsed;
+
+			var gap = BuildSliderRow(Labels.DistanceFromTop,
+				Current.TopGap, AppSettings.MinTopGap, AppSettings.MaxTopGap, value => Update(current => current with { TopGap = value }), " px");
+			SetElementEnabled(gap, Current.Shape != IslandShape.Notch);
+			var pet = BuildOptionRow(Labels.Pet,
+				[("cat", "Cat"), ("dog", "Dog"), ("bunny", "Bunny")], IdleFaceCatalog.FormatPetKind(IdleFaceCatalog.ParsePetKind(Current.IdlePet)),
+				choice => Update(current => current with { IdlePet = choice }));
+			SetElementEnabled(pet, IdleFaceCatalog.ParseFaceKind(Current.IdleShows) == IdleFaceKind.Pet);
+
+			panel.Children.Add(BuildSettingsSection(
+				BuildOptionRow(Labels.Shape,
+					[("Island", "Island"), ("Notch", "Notch")], Current.Shape.ToString(), choice =>
+					{
+						var shape = Enum.Parse<IslandShape>(choice);
+						Update(current => current with { Shape = shape });
+						SetElementEnabled(gap, shape != IslandShape.Notch);
+					}),
+				gap, BuildRestingFaceSelector(pet), pet,
+				BuildSliderRow(Labels.Size, Current.Size, AppSettings.MinSize, AppSettings.MaxSize,
+					value => Update(current => current with { Size = value }), "%"),
+				BuildSliderRow(Labels.OpenSize,
+					Current.OpenSize, AppSettings.MinOpenSize, AppSettings.MaxOpenSize, value => Update(current => current with { OpenSize = value }), "%"),
+				BuildOptionRow(Labels.Motion,
+					[("fluid", "Fluid"), ("balanced", "Balanced"), ("saver", "Battery saver")], Current.Motion, choice => Update(current => current with { Motion = choice })),
+				BuildOptionRow(Labels.Visualizer,
+					[("pixels", "Pixels"), ("bars", "Bars")], Current.Visualizer, choice => Update(current => current with { Visualizer = choice })),
+				BuildOptionRow(Labels.Font,
+					FontCatalog.FontOptions.Select(font => (font.Key, font.Label)).ToArray(), Current.Font, choice =>
+					{
+						Update(current => current with { Font = choice });
+						RefreshSettingsWindow();
+					}),
+				BuildSliderRow(Labels.Corners,
+					Current.CornerRoundness, 0, 100, value => Update(current => current with { CornerRoundness = value }), "%"),
+				_surfaceRow = BuildSurfaceRow(Current.Surface, ChooseSurface),
+				blur,
+				BuildColorOptionRow(Labels.Accent, ThemePalette.AccentOptions, Current.Accent,
+					choice => ResolveThemeColor(Current.Surface, choice), choice =>
+					{
+						Update(current => current with { Accent = choice });
+						RefreshSettingsWindow();
+					})));
+		}
+
+		private Grid BuildRestingFaceSelector(Grid pet) => BuildComboBoxRow(Labels.RestingFace,
+			[
+				("empty", GlimbarLocalization.Translate("Nothing, just the island")),
+				("time", GlimbarLocalization.Translate("Time")),
+				("date", GlimbarLocalization.Translate("Date")),
+				("weather", GlimbarLocalization.Translate("Weather")),
+				("timeweather", GlimbarLocalization.Translate("Time and weather")),
+				("battery", GlimbarLocalization.Translate("Battery")),
+				("computer", GlimbarLocalization.Translate("CPU and temperature")),
+				("event", GlimbarLocalization.Translate("Next event")),
+				("pet", GlimbarLocalization.Translate("A pet"))
+			], IdleFaceCatalog.FormatFaceKind(IdleFaceCatalog.ParseFaceKind(Current.IdleShows)), choice =>
+			{
+				Update(current => current with { IdleShows = choice });
+				SetElementEnabled(pet, IdleFaceCatalog.ParseFaceKind(choice) == IdleFaceKind.Pet);
+			});
+
+		private void ChooseSurface(string choice)
+		{
+			bool needsConfirmation = SurfaceRollout.IsKnownSurface(choice) && !SurfaceRollout.IsKnownSurface(Latest.Surface);
+			if (!needsConfirmation || ShowBlockingMessageDialog("See-through surface",
+				"See-through surfaces read the screen behind the island and use more graphics memory. On a PC with limited resources this can make Glimbar close. Use it anyway?", "Use it", "Cancel"))
+			{
+				SurfaceSafetyGuard.RecordFailure(choice);
+				Update(current => current with { Surface = choice, Accent = ThemePalette.GetMatchingAccentKey(choice) ?? current.Accent });
+			}
+			RefreshSettingsWindow();
+		}
+
+		private void BuildMusicCardSettings()
+		{
+			var panel = GetOrCreatePanel("Appearance");
+			panel.Children.Add(CreateSectionHeading("Music card"));
+			_lyricStyleRow = BuildOptionRow(Labels.Background,
+				[("album", "Album colours"), ("plain", "Plain")], LyricStyleCatalog.IsParticleStyle(Current.MusicBackground) ? "album" : "plain",
+				choice => Update(current => current with { MusicBackground = choice }));
+			panel.Children.Add(BuildSettingsSection(_lyricStyleRow,
+				BuildOptionRow(Labels.ProgressBar,
+					[("wave", "Wave"), ("pixels", "Pixels"), ("comet", "Comet"), ("shape", "Song shape"), ("simple", "Simple"), ("hearts", "Hearts")],
+					LyricStyleCatalog.NormalizeStyle(Current.ProgressBar), choice => Update(current => current with { ProgressBar = choice }), 420)));
+		}
+	}
+}

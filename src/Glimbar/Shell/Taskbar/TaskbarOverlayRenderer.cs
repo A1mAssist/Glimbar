@@ -1,0 +1,123 @@
+using System;
+using Glimbar.Core.Common;
+using Glimbar.Core.Taskbar.Model;
+using Glimbar.Platform.Graphics;
+using Glimbar.Rendering;
+using Glimbar.Scene;
+using SkiaSharp;
+
+namespace Glimbar.Shell.Taskbar;
+
+public sealed partial class TaskbarOverlayRenderer : IDisposable
+{
+	public const float GarlandHoverExtensionDip = 16f;
+	public const float BarHeightDip = BarHeight;
+	public const float HorizontalOverlayExtraDepthDip = 56f;
+	public const float CornerRadiusDip = CornerRadius;
+	public const float FlareRadiusDip = FlareRadius;
+	public const float IslandInsetDip = IslandInset;
+	public const float VerticalOverlayExtraDepthDip = 240f;
+	public const float TrayOverflowWidthDip = TrayOverflowWidth;
+
+	public bool IsIslandStyle { get; set; }
+	public ThemePalette Theme { get; set; } = ThemePalette.Resolve("black", "white");
+	public SKPointI ScreenOrigin { get; set; }
+	public IslandSide Edge { get; set; } = IslandSide.Bottom;
+	public float BarLength { get; set; }
+	public GlassBackdrop? Backdrop { get; set; }
+
+	private float _renderScale = 1f;
+	private readonly SKPaint _iconPaint = new() { IsAntialias = false };
+	private readonly SKPaint _fillPaint = new() { IsAntialias = true };
+	private readonly SKPaint _strokePaint = new() { IsAntialias = true, Style = SKPaintStyle.Stroke };
+	[ThreadStatic] private static bool s_lightSurface;
+	[ThreadStatic] private static bool s_hasChroma;
+
+	private static readonly SKColor AttentionColor = new(255, 159, 10);
+	private static SKColor ContrastColor => s_lightSurface ? SKColors.Black : SKColors.White;
+	private static SKColor PrimaryColor => s_lightSurface ? new SKColor(28, 28, 30) : SKColors.White.WithAlpha(242);
+	private static SKColor SecondaryColor => s_lightSurface
+		? new SKColor(28, 28, 30, (byte)(s_hasChroma ? 216 : 160))
+		: SKColors.White.WithAlpha((byte)(s_hasChroma ? 216 : 180));
+
+	public bool CanUseDisplayPixelGeometry() => Theme.Pill.Alpha == byte.MaxValue || (Theme.Glass && Backdrop is not null);
+
+	private readonly ref struct CanvasState(SKCanvas canvas)
+	{
+		private readonly int _saveCount = canvas.Save();
+		public void Dispose() => canvas.RestoreToCount(_saveCount);
+	}
+
+	private SKPaint Fill(SKColor color)
+	{
+		_fillPaint.Color = color;
+		return _fillPaint;
+	}
+
+	public void DrawTaskbar(SKCanvas canvas, float dpiScale, float layoutWidth, float layoutHeight,
+		TaskbarScene scene, TaskbarArrangement layout, float barWidth, TaskbarPointer pointer)
+	{
+		canvas.Clear(SKColors.Transparent);
+		s_lightSurface = Theme.LightSurface;
+		s_hasChroma = Theme.Chroma is not null;
+		using var frame = new CanvasState(canvas);
+		canvas.Scale(dpiScale);
+		_renderScale = dpiScale;
+
+		// Drag positions use the unswelled layout, even if a hover animation is still active.
+		DockSwell? swell = pointer.Dragged < 0 ? pointer.Swell : null;
+		SKRect bar = GetBarBounds(layoutWidth, layoutHeight, barWidth + (swell?.Extra ?? 0f), dpiScale, IsIslandStyle ? IslandInset : 0f);
+		float slotsLeft = GetSlotOriginX(layoutWidth, layout, dpiScale);
+		SKPath outline = GetTaskbarPath(bar, swell, slotsLeft);
+		float peakLift = swell is null ? 0f : DockLift * swell.Peak;
+		var raisedBar = new SKRect(bar.Left, bar.Top - peakLift, bar.Right, bar.Bottom);
+		DrawBackdrop(canvas, outline, raisedBar, bar);
+		DrawOutline(canvas, outline, raisedBar, dpiScale);
+
+		bool showGarland = LightGarlandPainter.IsChristmasTheme(Theme);
+		if (showGarland)
+		{
+			DrawSnowDrift(canvas, bar, swell, slotsLeft, dpiScale);
+		}
+
+		using (new CanvasState(canvas))
+		{
+			canvas.ClipPath(outline, SKClipOperation.Intersect, antialias: true);
+			DrawSlots(canvas, scene, layout, pointer, bar, slotsLeft, swell);
+		}
+
+		// Lights and labels may extend outside the clipped taskbar.
+		if (showGarland)
+		{
+			DrawGarland(canvas, bar, dpiScale);
+		}
+		if (pointer.Label is { Length: > 0 } label)
+		{
+			DrawPointerLabel(canvas, label, pointer.LabelX, raisedBar.Top, layoutWidth);
+		}
+	}
+
+	public void Dispose()
+	{
+		DisposeGarlandSnapshots();
+		_outline?.Dispose();
+		_outlineBuilder.Dispose();
+		_artworkClip?.Dispose();
+		_lightTrayPaint?.Dispose();
+		_iconPaint.Dispose();
+		_slotFade.Dispose();
+		_fillPaint.Dispose();
+		_strokePaint.Dispose();
+		_imeGlyph?.Dispose();
+		_pinyinGlyph?.Dispose();
+		_imeFont?.Dispose();
+		_textPaint.Dispose();
+		_textShaper.Dispose();
+		_primaryFont.Dispose();
+		_secondaryFont.Dispose();
+		_labelFont.Dispose();
+		_timerFont.Dispose();
+		_initialFont.Dispose();
+		_badgeFont.Dispose();
+	}
+}

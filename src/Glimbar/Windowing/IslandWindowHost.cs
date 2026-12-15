@@ -1,0 +1,240 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Glimbar.App;
+using Glimbar.Configuration;
+using Glimbar.Core.Taskbar.Model;
+using Glimbar.Platform.Interop;
+using Glimbar.Rendering;
+using Glimbar.Scene;
+using Brush = System.Windows.Media.Brush;
+
+namespace Glimbar.Windowing;
+
+internal static partial class IslandWindowHost
+{
+	private static Window? _textInputDialog;
+	private static Window? _appSlotPickerWindow;
+	private static IReadOnlyList<InstalledApp>? _installedApps;
+	private static readonly Dictionary<string, ImageSource?> _installedAppIconCache = new(StringComparer.OrdinalIgnoreCase);
+	private static Window? _messageDialogWindow;
+	private static Window? _calculatorWindow;
+	private static bool _calculatorOpen;
+
+	private static readonly IReadOnlyList<string> _chatBackgroundPresets = Array.AsReadOnly<string>(new string[6]
+	{
+		"#0B0B0C",
+		"#1C1C1E",
+		"#0F1B33",
+		"#1E1033",
+		"#0E2A1F",
+		"#FFFFFF"
+	});
+	private static readonly IReadOnlyList<string> _chatTextColorPresets = Array.AsReadOnly<string>(new string[5]
+	{
+		"#F5F5F7",
+		"#C7C7CC",
+		"#FFE66D",
+		"#7CF5C4",
+		"#111111"
+	});
+	private static readonly Brush _colorSwatchStrokeBrush = CreateArgbBrush(239, 237, 232, 102);
+
+	private static readonly Dictionary<string, Window> _widgetWindows = new(StringComparer.Ordinal);
+	private static readonly Dictionary<string, TilePicture> _tilePictures = new(StringComparer.Ordinal);
+	private static readonly PendingWidgetFrames _pendingTilePictures = new();
+	private static readonly ConcurrentDictionary<string, (int X, int Y)> _tileOrigins = new(StringComparer.Ordinal);
+	private static readonly ConcurrentDictionary<string, nint> _tileHandles = new(StringComparer.Ordinal);
+	private static readonly (double X, double Y)[] _anchorFractions = new (double, double)[9]
+	{
+		(0.5, 0.5),
+		(0.14, 0.2),
+		(0.86, 0.2),
+		(0.14, 0.8),
+		(0.86, 0.8),
+		(0.5, 0.2),
+		(0.5, 0.8),
+		(0.14, 0.5),
+		(0.86, 0.5)
+	};
+	internal static Action<string, (double X, double Y)?>? WidgetPositionChanged { get; set; }
+	public static bool UseWpfTopmostForWidgets { get; set; }
+	private static volatile bool _widgetsLocked;
+	private static Window? _draggingWidgetWindow;
+	private static volatile bool _widgetsHidden;
+	private static readonly Dictionary<string, string> _tileLogSignatures = new(StringComparer.Ordinal);
+	public static string DayClockColor { get; set; } = "white";
+	public static string DayClockStyle { get; set; } = "classic";
+	private static readonly int[] _mouseButtonKeys = [1, 2, 4, 5, 6];
+	private static readonly Dictionary<Window, LayeredWidgetSurface> _widgetSurfaces = new();
+	private static bool _topmostPlacementHooked;
+	private static bool _topmostLiftLogged;
+	private static bool _topmostCorrectionLogged;
+	private static bool _shellWatcherHooked;
+	private static int _topmostLiftCount;
+
+	private static Window? _iconFlyoutWindow;
+	private static IconFlyoutKind _iconFlyoutKind;
+	private static Action<IReadOnlyList<FlyoutIcon>>? _iconFlyoutUpdated;
+	private static readonly Duration _hoverFadeInDuration = TimeSpan.FromMilliseconds(110L);
+	private static readonly Duration _hoverFadeOutDuration = TimeSpan.FromMilliseconds(170L);
+
+	private static Window? _multilineEditorWindow;
+	private static readonly TimeSpan _textEditorDebounceInterval = TimeSpan.FromMilliseconds(600L);
+	private static Window? _reminderEditorWindow;
+
+	private static readonly Dictionary<string, ImageSource?> _processIconCache = new(StringComparer.OrdinalIgnoreCase);
+	private static IReadOnlyList<RunningApp>? _runningAppsCache;
+	private static readonly HashSet<string> _excludedProcessNames = new(StringComparer.OrdinalIgnoreCase)
+	{
+		"applicationframehost",
+		"textinputhost",
+		"shellexperiencehost",
+		"startmenuexperiencehost",
+		"searchhost",
+		"searchapp",
+		"lockapp",
+		"shellhost"
+	};
+	private static readonly TimeSpan _footprintRefreshInterval = TimeSpan.FromSeconds(2L);
+	private static readonly TimeSpan _buttonTextResetInterval = TimeSpan.FromSeconds(2L);
+
+	private static Brush _windowSurfaceBrush = CreateRgbBrush(28, 28, 30);
+	private static Brush _glassBackgroundBrush = CreateArgbBrush(20, 20, 24, 153);
+	private static bool _glassEnabled;
+	internal static bool ShowGarland { get; private set; }
+	private static Brush _rowHoverBackgroundBrush = CreateArgbBrush(239, 237, 232, 18);
+	private static Brush _controlBorderBrush = CreateArgbBrush(239, 237, 232, 38);
+	private static Grid? _lyricStyleRow;
+	private static Grid? _powerPlanRow;
+	private static Grid? _lockDesktopWidgetsRow;
+	private static Brush _rowSelectedBackgroundBrush = CreateArgbBrush(239, 237, 232, 26);
+	private static Brush _rowSubtleBackgroundBrush = CreateArgbBrush(239, 237, 232, 8);
+	private static Brush _rowBorderBrush = CreateArgbBrush(239, 237, 232, 38);
+	private static Brush _primaryTextBrush = CreateRgbBrush(239, 237, 232);
+	private static Brush _secondaryTextBrush = CreateRgbBrush(185, 182, 174);
+	private static Brush _accentBrush = CreateRgbBrush(10, 132, byte.MaxValue);
+	private static Brush _onAccentTextBrush = Brushes.White;
+	private static Brush _toggleOnTrackBrush = CreateRgbBrush(59, 157, byte.MaxValue);
+	private static Brush _toggleOnTextBrush = Brushes.Black;
+	private static Brush _accentTextBrush = CreateRgbBrush(10, 132, byte.MaxValue);
+	private static ImageSource? _appIcon;
+
+	private static AppSettings? _pushedSettings;
+	private static readonly object _settingsLock = new();
+	private static (AppSettings, SettingsContext, Action<Func<AppSettings, AppSettings>>)? _settingsContextSnapshot;
+	private static Dispatcher? _uiDispatcher;
+	private static Window? _settingsWindow;
+	private static ContentControl? _settingsContentHost;
+	private static (double Scale, bool RightToLeft, Color Surface, bool Glass) _settingsAppearanceKey;
+	private static bool _isRecreatingSettingsWindow;
+	private static (string Page, double Offset)? _pendingScrollRestore;
+	private static bool _isRestoringScroll;
+	private static Window? _previousSettingsWindow;
+	private static string? _settingsPageId;
+	private static ScrollViewer? _settingsScrollViewer;
+	private static int _latestSettingsVersion;
+	private static int _committedSettingsVersion;
+	private static bool _settingsRefreshPending;
+	private static int _settingsRefreshTicket;
+	private static readonly TimeSpan _settingsRefreshInterval = TimeSpan.FromSeconds(2L);
+	internal static volatile bool SkipSettingsPreload;
+	public static event Action? WindowReleased;
+
+	private static readonly TimeSpan _settingsCloseDelay = TimeSpan.FromSeconds(60L);
+	private static readonly TimeSpan _settingsPreloadCloseDelay = TimeSpan.FromSeconds(5L);
+	private static DispatcherTimer? _settingsCloseTimer;
+	private static Task _settingsTaskQueue = Task.CompletedTask;
+	private static readonly HttpClient _httpClient = new HttpClient
+	{
+		Timeout = TimeSpan.FromSeconds(3L)
+	};
+	private static bool _softwareRenderingFallback;
+	private static readonly bool _testSettingsNotDrawn = Environment.GetEnvironmentVariable("GLIMBAR_TEST_SETTINGS_NOT_DRAWN") == "1";
+
+	private static Color _themeForegroundColor = Color.FromRgb(239, 237, 232);
+	private static Color _themeBackgroundColor = Color.FromRgb(12, 12, 14);
+	private static Brush _themeForegroundBrush = CreateRgbBrush(239, 237, 232);
+	private static Brush _themeBackgroundBrush = CreateRgbBrush(12, 12, 14);
+	private static Brush _mutedTextBrush = CreateRgbBrush(125, 123, 118);
+	private static Brush _highlightBrush = CreateRgbBrush(10, 132, byte.MaxValue);
+	private static FontFamily _bodyFontFamily = CreateFontFamily("Geist", "Segoe UI Variable Text, Segoe UI");
+	private static string _bodyFontFamilyName = "Geist";
+	private static readonly FontFamily _monoFontFamily = CreateFontFamily("Geist Mono", "Consolas");
+	private static bool _lightSurface;
+	private static readonly Dictionary<(LucideIcon, int), ImageSource> _iconImageCache = new();
+
+	private static readonly (string Key, string Label)[] _appRuleScopeOptions = new (string, string)[3]
+	{
+		("all", "Every app"),
+		("only", "Only these apps"),
+		("except", "All but these apps")
+	};
+	private static readonly bool _testSettingsHandback = Environment.GetEnvironmentVariable("GLIMBAR_TEST_SETTINGS_HANDBACK") == "always";
+	private static readonly List<WeakReference<ToggleSwitch>> _screenshotHideToggles = new();
+	private static readonly List<WeakReference<ToggleSwitch>> _glassCaptureToggles = new();
+	private static readonly (string Key, string Label)[] _appBehaviourOptions = new (string, string)[4]
+	{
+		("Normal", GetBehaviourLabel(AppBehaviour.Normal)),
+		("Slim", GetBehaviourLabel(AppBehaviour.Slim)),
+		("Game", GetBehaviourLabel(AppBehaviour.Game)),
+		("Hide", GetBehaviourLabel(AppBehaviour.Hide))
+	};
+
+	private static int _renderedSettingsVersion;
+	private static readonly List<(int Number, Action Done)> _deferredVersionActions = new();
+	private static readonly List<(string? Page, Action Commit)> _pendingLayoutActions = new();
+	private static readonly TimeSpan _layoutActionTimerInterval = TimeSpan.FromSeconds(4L);
+
+	private static readonly List<(string Page, string Title, string Description, FrameworkElement Row)> _settingsSearchEntries = new();
+	private static string? _settingsSearchPageId;
+	private static readonly bool _testSlowDrawing = Environment.GetEnvironmentVariable("GLIMBAR_TEST_SLOW_DRAWING") == "1";
+	private static int _hoverStreak;
+	private static Action? _currentPageRebuildAction;
+
+	private static readonly string[] _tickerPresets = new string[12]
+	{
+		"AAPL",
+		"MSFT",
+		"NVDA",
+		"TSLA",
+		"GOOGL",
+		"AMZN",
+		"BTC",
+		"ETH",
+		"SOL",
+		"EURUSD",
+		"GBPUSD",
+		"^GSPC"
+	};
+
+	private static string _wallpaperStatusText = "";
+	private static readonly TimeSpan _wallpaperRefreshInterval = TimeSpan.FromSeconds(1L);
+	private static ToggleSwitch? _liveWallpaperToggle;
+	private static Action? _widgetPreviewRefreshAction;
+
+	private static IReadOnlyList<SettingsPage>? _settingsPages;
+	private static AppLauncherPanel? _launcherPanel;
+	private static bool _launcherDragActive;
+	private static long _lastLauncherInputTick;
+
+	private static Window? _singleLineEditorWindow;
+	private static readonly TimeSpan _singleLineEditorDebounceInterval = TimeSpan.FromMilliseconds(600L);
+	private static Window? _todoEditorWindow;
+	private static Window? _tourOverlayWindow;
+	private static Window? _welcomeTourWindow;
+	private static BitmapImage? _welcomeImage;
+
+	private static double _uiScale = 1.0;
+	private static ChromaFinish? _chromaFinish;
+	private static bool _loadedClassHandlerRegistered;
+
+	public static (string Page, string Section)? PendingSettingsTarget { get; set; }
+}

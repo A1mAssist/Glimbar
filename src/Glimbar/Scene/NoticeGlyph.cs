@@ -1,0 +1,20 @@
+namespace Glimbar.Scene;
+
+public enum NoticeGlyph
+{
+	None,
+	Files,
+	Phone,
+	Message,
+	Script,
+	Media,
+	Chart,
+	Audio,
+	Power,
+	Colour,
+	Reminder,
+	Camera,
+	Download,
+	Web,
+	Warning
+}

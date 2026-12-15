@@ -1,0 +1,159 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Glimbar.App;
+using Glimbar.Scene;
+using Image = System.Windows.Controls.Image;
+
+namespace Glimbar.Windowing;
+
+internal static partial class IslandWindowHost
+{
+	private static UIElement BuildAppRulesEditor(Func<IReadOnlyList<AppRule>> readRules, Action<IReadOnlyList<AppRule>> saveRules)
+	{
+		var editor = new AppRuleEditor { CommitRules = saveRules };
+		var view = BuildAppRulesView(editor, readRules(), ShowRunningAppPicker);
+		RegisterDeferredAction(editor.SaveRules);
+		return view;
+	}
+
+	internal static UIElement BuildAppRulesView(AppRuleEditor rulesEditor, IReadOnlyList<AppRule> rules, Action<Action<string>> pickApp)
+	{
+		// A rebuilt view must not reparent controls still attached to its predecessor.
+		if (rulesEditor.RuleRowsPanel.Parent is not null)
+		{
+			rulesEditor.SaveButton.Click -= rulesEditor.OnSaveRulesClick;
+			rulesEditor.RuleRowsPanel = new StackPanel();
+			rulesEditor.RuleStatusLabel = CreateTextBlock("", _accentTextBrush, 12.0, FontWeights.SemiBold);
+			rulesEditor.SaveButton = CreateSaveButton("Save");
+		}
+		rulesEditor.SavedRules = rules.Where(rule => rule.Process.Length > 0).ToArray();
+		rulesEditor.DraftRules = rulesEditor.SavedRules;
+		rulesEditor.RuleStatusLabel.Margin = new Thickness(16.0, 0.0, 16.0, 12.0);
+		rulesEditor.RuleStatusLabel.Visibility = Visibility.Collapsed;
+		rulesEditor.SaveButton.Click += rulesEditor.OnSaveRulesClick;
+		TextBlock textBlock = CreateTextBlock("Pick an app and what the island does while it is in front, then press Save.", _secondaryTextBrush, 11.5);
+		Button addRule = CreateTextButton("Add rule", () => pickApp(process =>
+		{
+			bool MatchesProcess(AppRule rule) => string.Equals(rule.Process, process, StringComparison.OrdinalIgnoreCase);
+			if (rulesEditor.DraftRules.Any(MatchesProcess))
+			{
+				rulesEditor.SetStatusMessage(GlimbarLocalization.TranslateFormat("{0} has a rule already: change it above.", GetRunningAppName(process)));
+				return;
+			}
+			var added = rulesEditor.SavedRules.FirstOrDefault(MatchesProcess) ?? new AppRule(process, AppBehaviour.Hide);
+			rulesEditor.SetDraftRules(Array.AsReadOnly<AppRule>([.. rulesEditor.DraftRules, added]));
+		}));
+		rulesEditor.SaveButton.Margin = new Thickness(8.0, 0.0, 0.0, 0.0);
+		StackPanel stackPanel = new StackPanel
+		{
+			Orientation = Orientation.Horizontal,
+			Children =
+			{
+				addRule,
+				rulesEditor.SaveButton
+			}
+		};
+		rulesEditor.RebuildRuleRows();
+		return new Border
+		{
+			Background = _rowHoverBackgroundBrush,
+			CornerRadius = new CornerRadius(10.0),
+			Child = new StackPanel
+			{
+				Children =
+				{
+					rulesEditor.RuleRowsPanel,
+					BuildSettingRowLayout(textBlock, stackPanel),
+					rulesEditor.RuleStatusLabel
+				}
+			}
+		};
+	}
+
+	private static StackPanel BuildAppRuleRow(string appId, string displayName, ImageSource? icon, UIElement control, bool enabled)
+	{
+		StackPanel stackPanel = new StackPanel
+		{
+			Orientation = Orientation.Horizontal,
+			VerticalAlignment = VerticalAlignment.Center,
+			Margin = new Thickness(0.0, 0.0, 12.0, 0.0),
+			Children = { (UIElement)((icon == null) ? CreateLucideIconMask(LucideIcon.AppWindow, 18.0) : new Image
+			{
+				Source = icon,
+				Width = 20.0,
+				Height = 20.0
+			}) }
+		};
+		StackPanel appDetails = new StackPanel
+		{
+			VerticalAlignment = VerticalAlignment.Center,
+			Margin = new Thickness(10.0, 0.0, 0.0, 0.0)
+		};
+		TextBlock textBlock = CreateTextBlock(appId, _primaryTextBrush, 13.0, FontWeights.SemiBold);
+		textBlock.TextTrimming = TextTrimming.CharacterEllipsis;
+		textBlock.TextWrapping = TextWrapping.NoWrap;
+		if (enabled)
+		{
+			textBlock.TextDecorations = TextDecorations.Strikethrough;
+		}
+		appDetails.Children.Add(textBlock);
+		if (!string.Equals(appId, displayName, StringComparison.OrdinalIgnoreCase))
+		{
+			appDetails.Children.Add(CreateTextBlock(displayName, _secondaryTextBrush, 11.0));
+		}
+		stackPanel.Children.Add(appDetails);
+		stackPanel.Children.Add(control);
+		return stackPanel;
+	}
+
+	private static bool IsSameAppRule(AppRule left, AppRule right)
+	{
+		return string.Equals(left.Process, right.Process, StringComparison.OrdinalIgnoreCase);
+	}
+
+	private static string DescribeRuleChanges(IReadOnlyList<AppRule> oldRules, IReadOnlyList<AppRule> newRules, Func<string, string> resolveName)
+	{
+		AppRule[] addedOrUpdatedRules = newRules.Where((AppRule value) => !oldRules.Contains(value)).ToArray();
+		AppRule[] removedRules = oldRules.Where((AppRule rule) => !newRules.Any((AppRule candidate) => IsSameAppRule(candidate, rule))).ToArray();
+		if (addedOrUpdatedRules.Length == 1 && removedRules.Length == 0)
+		{
+			return GlimbarLocalization.TranslateFormat("Saved. Over {0}: {1}.", resolveName(addedOrUpdatedRules[0].Process), GlimbarLocalization.Translate(GetBehaviourLabel(addedOrUpdatedRules[0].Behaviour)));
+		}
+		if (addedOrUpdatedRules.Length == 0 && removedRules.Length == 1)
+		{
+			return GlimbarLocalization.TranslateFormat("Saved. {0} has no rule now.", resolveName(removedRules[0].Process));
+		}
+		return GlimbarLocalization.TranslateFormat("Saved {0} changes. Your rules work now.", addedOrUpdatedRules.Length + removedRules.Length);
+	}
+
+	private static string GetBehaviourLabel(AppBehaviour behaviour)
+	{
+		return behaviour switch
+		{
+			AppBehaviour.Normal => "Normal island",
+			AppBehaviour.Slim => "Slim strip",
+			AppBehaviour.Game => "Game strip",
+			_ => "Hide",
+		};
+	}
+
+	private static string GetBehaviourDescription(AppBehaviour behaviour)
+	{
+		return behaviour switch
+		{
+			AppBehaviour.Normal => "The island as usual over this app, even maximized or fullscreen.",
+			AppBehaviour.Slim => "A thin strip over this app, even fullscreen. Rest the pointer on it to open the island.",
+			AppBehaviour.Game => "The game strip over this app: FPS, CPU, GPU and RAM, as in a game.",
+			_ => "No island while this app is in front.",
+		};
+	}
+
+	private static IReadOnlyList<AppRule> ReplaceRule(IReadOnlyList<AppRule> rules, int index, AppRule replacement)
+	{
+		return rules.Select((current, position) => position == index ? replacement : current).ToArray();
+	}
+}

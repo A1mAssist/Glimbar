@@ -1,0 +1,256 @@
+using System;
+using System.Threading.Tasks;
+using Glimbar.Core.Media.Lyrics;
+using Glimbar.Scene;
+using Glimbar.Services.Integrations;
+using SkiaSharp;
+
+namespace Glimbar.Rendering;
+
+public sealed partial class IslandRenderer
+{
+	public void BeginTrackTransition(int direction)
+	{
+		_requestedTrackDirection = direction;
+		_trackChangeRequestedAt = _animationClock;
+	}
+
+	private SKColor GetMediaAccentColor()
+	{
+		if (!(_musicCardArtwork?.AlbumTint).HasValue)
+		{
+			return GetAccentColor();
+		}
+		return _albumAccentColor;
+	}
+
+	private void UpdateMediaAppearance(CardPanelController controller, MediaSnapshot media, SKImage? artwork)
+	{
+		_fallbackArtwork = artwork is null ? MediaSourceIcon : null;
+		bool expanded = controller.ExpandedOpacity > 0.001f;
+		UpdateTrackIdentity(media, expanded);
+		SyncAlbumArtwork(artwork);
+		var (targetText, targetAccent) = ResolveAlbumColors(_musicCardArtwork?.AlbumTint);
+		float deltaSeconds = _frameDeltaSeconds;
+		if (!_albumColorsInitialized || ReduceMotion)
+		{
+			_albumTextColor = targetText;
+			_albumAccentColor = targetAccent;
+			_albumColorsInitialized = true;
+		}
+		else
+		{
+			float amount = 1f - MathF.Exp(-deltaSeconds * 8f);
+			_albumTextColor = EaseColorTowardsTarget(_albumTextColor, targetText, amount);
+			_albumAccentColor = EaseColorTowardsTarget(_albumAccentColor, targetAccent, amount);
+		}
+
+		float playing = media.IsPlaying ? 1f : 0f;
+		float paused = media.IsPlaying ? 0f : 1f;
+		float background = UseAlbumBackground ? 1f : 0f;
+		_playingAmount = EaseValueTowardsTarget(_playingAmount, playing, 8f, deltaSeconds);
+		_pausedAmount = EaseValueTowardsTarget(_pausedAmount, paused, 14f, deltaSeconds);
+		_albumBackgroundAmount = EaseValueTowardsTarget(_albumBackgroundAmount, background, 5f, deltaSeconds);
+		if (media.IsPlaying)
+		{
+			_trackPlaybackSeconds += deltaSeconds;
+			_backgroundPlaybackSeconds += deltaSeconds;
+		}
+		if (expanded && (IsAnimationPending(_playingAmount, playing)
+			|| IsAnimationPending(_pausedAmount, paused)
+			|| IsAnimationPending(_albumBackgroundAmount, background)
+			|| _albumTextColor != targetText || _albumAccentColor != targetAccent
+			|| _animationClock - _trackTransitionStart < 0.52))
+		{
+			NeedsRedraw = true;
+		}
+	}
+
+	private void UpdateTrackIdentity(MediaSnapshot media, bool expanded)
+	{
+		if (!_hasLastTrack || media.AppId != _lastMediaAppId || media.Title != _lastTrackTitle || media.Artist != _lastTrackArtist)
+		{
+			if (_hasLastTrack && expanded && !ReduceMotion)
+			{
+				_trackTransitionStart = _animationClock;
+				_trackTransitionDirection = _animationClock - _trackChangeRequestedAt < 4.0 ? _requestedTrackDirection : 1;
+			}
+			_trackChangeRequestedAt = double.NegativeInfinity;
+			_trackPlaybackSeconds = 0.0;
+			_lastMediaAppId = media.AppId;
+			_lastTrackTitle = media.Title;
+			_lastTrackArtist = media.Artist;
+			_hasLastTrack = true;
+		}
+		// Keep the previous song visible during the outgoing half of the flip.
+		if (_animationClock - _trackTransitionStart >= 0.2)
+		{
+			_displayedTrackTitle = media.Title;
+			_displayedTrackArtist = media.Artist;
+		}
+	}
+
+	private (SKColor Text, SKColor Accent) ResolveAlbumColors(AlbumTint? albumTint)
+	{
+		if (albumTint is not { } tint)
+		{
+			return (GetMutedTextColor(153, 1f), GetAccentColor());
+		}
+		SKColor text = new(tint.Text.R, tint.Text.G, tint.Text.B);
+		SKColor accent = new(tint.Strong.R, tint.Strong.G, tint.Strong.B);
+		if (UseAlbumBackground)
+		{
+			text = BlendColor(text, GetForegroundColor(), 0.5f);
+		}
+		if (_lightSurface)
+		{
+			text = BlendColor(text, GetForegroundColor(), 0.6f);
+			if (Theme.Chroma is not null)
+			{
+				accent = BlendColor(accent, GetForegroundColor(), 0.6f);
+			}
+		}
+		return (text, accent);
+	}
+
+	private void SyncAlbumArtwork(SKImage? image)
+	{
+		if (image != _lastArtwork)
+		{
+			_lastArtwork = image;
+			_artworkTask?.ContinueWith((Task<MusicCardArtwork> task) =>
+			{
+				if (task.Status == TaskStatus.RanToCompletion)
+				{
+					task.Result.Dispose();
+				}
+			}, TaskScheduler.Default);
+			_artworkTask = null;
+			if (image == null)
+			{
+				_musicCardArtwork?.Dispose();
+				_musicCardArtwork = null;
+			}
+			else
+			{
+				SKImage? thumbnail = MusicCardArtwork.CreateArtworkThumbnail(image);
+				if (thumbnail != null)
+				{
+					_artworkTask = Task.Run(() =>
+					{
+						using (thumbnail)
+						{
+							return MusicCardArtwork.CreateFromArtwork(thumbnail);
+						}
+					});
+				}
+			}
+		}
+		Task<MusicCardArtwork>? pendingArtwork = _artworkTask;
+		if (pendingArtwork != null && pendingArtwork.IsCompleted)
+		{
+			_artworkTask = null;
+			if (pendingArtwork.Status == TaskStatus.RanToCompletion)
+			{
+				_musicCardArtwork?.Dispose();
+				_musicCardArtwork = pendingArtwork.Result;
+			}
+		}
+		if (_artworkTask != null)
+		{
+			RequestAnimationFrame("SyncLook");
+		}
+	}
+
+	private void DrawArtwork(SKCanvas canvas, SKRect bounds, CardPanelController controller, SKImage? artwork, float opacity)
+	{
+		float size = controller.ArtworkSize;
+		SKRect artworkBounds = GetAlbumArtworkBounds(bounds, controller);
+		float radius = ScaleByPanelFactor(controller.ArtworkRadius);
+		canvas.Save();
+		ApplyAlbumArtworkTransform(canvas, artworkBounds, controller);
+		if (artwork == null)
+		{
+			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(31f * opacity));
+			DrawRoundRect(canvas, artworkBounds, radius, _fillPaint);
+			SKImage? fallbackIcon = _fallbackArtwork;
+			if (fallbackIcon != null)
+			{
+				float iconSize = MathF.Round(size * 0.56f);
+				SKRect dest = SKRect.Create(artworkBounds.MidX - iconSize / 2f, artworkBounds.MidY - iconSize / 2f, iconSize, iconSize);
+				canvas.DrawImage(fallbackIcon, dest, _mipmapSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
+			}
+			canvas.Restore();
+			return;
+		}
+		ClipRoundRect(canvas, artworkBounds, radius);
+		if (opacity < 0.999f)
+		{
+			canvas.DrawImage(artwork, GetAspectFillRect(artwork, artworkBounds), _mipmapSampling, GetSolidPaintForColor(GetForegroundColor().WithAlpha((byte)(255f * opacity))));
+		}
+		else
+		{
+			canvas.DrawImage(artwork, GetAspectFillRect(artwork, artworkBounds), _mipmapSampling);
+		}
+		float dimming = GetPausedArtworkDimming(controller);
+		if (dimming > 0.003f)
+		{
+			_fillPaint.Color = SKColors.Black.WithAlpha((byte)(255f * dimming * opacity));
+			canvas.DrawRect(artworkBounds, _fillPaint);
+		}
+		canvas.Restore();
+	}
+
+	private static SKRect GetAlbumArtworkBounds(SKRect bounds, CardPanelController controller)
+	{
+		SpringVector springVector = controller.ArtworkAnchor;
+		return SKRect.Create(bounds.Left + springVector.X, bounds.Top + springVector.Y, controller.ArtworkSize, controller.ArtworkSize);
+	}
+
+	private void ApplyAlbumArtworkTransform(SKCanvas canvas, SKRect bounds, CardPanelController controller)
+	{
+		float expansion = ((controller.CurrentPanel == CardPanel.Media) ? controller.ExpandedOpacity : 0f);
+		if (!(expansion <= 0.001f))
+		{
+			float scale = 1f - 0.14f * (1f - _playingAmount) * expansion;
+			float angle = GetTrackFlipAngle() * expansion;
+			float midX = bounds.MidX;
+			float midY = bounds.MidY;
+			float radians = angle * MathF.PI / 180f;
+			SKMatrix matrix = new SKMatrix(MathF.Cos(radians), 0f, 0f, 0f, 1f, 0f, (0f - MathF.Sin(radians)) / 260f, 0f, 1f);
+			canvas.Concat(SKMatrix.CreateTranslation(midX, midY).PreConcat(matrix).PreConcat(SKMatrix.CreateScale(scale, scale))
+				.PreConcat(SKMatrix.CreateTranslation(0f - midX, 0f - midY)));
+		}
+	}
+
+	private float GetPausedArtworkDimming(CardPanelController controller)
+	{
+		if (controller.CurrentPanel != CardPanel.Media)
+		{
+			return 0f;
+		}
+		return 0.45f * (1f - _playingAmount) * controller.ExpandedOpacity;
+	}
+
+	private float GetTrackFlipAngle()
+	{
+		double elapsed = _animationClock - _trackTransitionStart;
+		if (elapsed < 0.0 || elapsed >= 0.44)
+		{
+			return 0f;
+		}
+		if (elapsed < 0.18)
+		{
+			float exitProgress = (float)(elapsed / 0.18);
+			return (float)_trackTransitionDirection * 90f * exitProgress * exitProgress;
+		}
+		float entryProgress = (float)((elapsed - 0.18) / 0.26);
+		return (float)(-_trackTransitionDirection) * 90f * (1f - EaseOutBack(entryProgress));
+	}
+
+	private static float EaseOutBack(float progress)
+	{
+		float offset = progress - 1f;
+		return 1f + 2.1f * offset * offset * offset + 1.1f * offset * offset;
+	}
+}

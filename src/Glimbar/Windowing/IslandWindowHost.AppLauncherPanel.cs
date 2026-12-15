@@ -1,0 +1,448 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Glimbar.App;
+using Glimbar.Core.Taskbar.Model;
+using Glimbar.Platform.Interop;
+using Glimbar.Scene;
+
+namespace Glimbar.Windowing;
+
+internal static partial class IslandWindowHost
+{
+	public sealed partial class AppLauncherPanel
+	{
+		public enum AppLauncherView
+		{
+			Home,
+			All,
+			Folder,
+			Search
+		}
+
+		public sealed record AppLauncherRow
+		{
+			public Border Row { get; set; }
+
+			public Action Open { get; set; }
+
+			public AppEntry? Item { get; set; }
+
+			public AppLauncherRow(Border row, Action open, AppEntry? item = null)
+			{
+				Row = row;
+				Open = open;
+				Item = item;
+			}
+
+			public void Deconstruct(out Border row, out Action open, out AppEntry? item)
+			{
+				row = Row;
+				open = Open;
+				item = Item;
+			}
+		}
+
+		public sealed record AppEntry
+		{
+			public string Kind { get; set; }
+
+			public string Name { get; set; }
+
+			public string? Path { get; set; }
+
+			public Action Open { get; set; }
+
+			public IReadOnlyList<(string Label, Action Act)> Acts { get; set; }
+
+			public LucideIcon? Glyph { get; set; }
+
+			public AppEntry(string kind, string name, string? path, Action open, IReadOnlyList<(string Label, Action Act)> acts, LucideIcon? glyph = null)
+			{
+				Kind = kind;
+				Name = name;
+				Path = path;
+				Open = open;
+				Acts = acts;
+				Glyph = glyph;
+			}
+
+			public void Deconstruct(out string kind, out string name, out string? path, out Action open,
+				out IReadOnlyList<(string Label, Action Act)> acts, out LucideIcon? glyph)
+			{
+				kind = Kind;
+				name = Name;
+				path = Path;
+				open = Open;
+				acts = Acts;
+				glyph = Glyph;
+			}
+		}
+
+		private const double LauncherWidth = 660.0;
+		private const double LauncherHeight = 720.0;
+		private const int OffscreenCoordinate = -16000;
+		private static readonly TimeSpan _autoCloseDelay = TimeSpan.FromMinutes(5L);
+
+		public string LayoutKey { get; }
+
+		public bool IsOpen { get; private set; }
+
+		private readonly Window _window;
+
+		private readonly Border _rootBorder;
+
+		private readonly double _uiScale;
+
+		private readonly bool _usesBackdrop;
+
+		private readonly DispatcherTimer _autoCloseTimer;
+
+		private readonly DispatcherTimer _outsideClickTimer;
+
+		private AppSettings _settings;
+
+		private StartActions? _startActions;
+
+		private StartActions Actions => _startActions ?? throw new InvalidOperationException("Show the launcher before using its actions.");
+
+		private StartAnchor _anchor;
+
+		private nint _previousForegroundWindow;
+
+		private bool _skipForegroundRestore;
+
+		private int _showId;
+
+		private StallWatchdog? _stallWatchdog;
+
+		private int _previousMouseButtons;
+
+		private int _renderEpoch;
+
+		private EventHandler? _renderingHandler;
+
+		private DispatcherTimer? _frameTimeoutTimer;
+
+		private bool _isHiding;
+
+		private bool _hasShown;
+
+		private bool _contentReady;
+
+		private bool _refreshPending;
+
+		private List<string>? _traceSteps;
+
+		private Stopwatch? _traceStopwatch;
+
+		private int _folderIndex = -1;
+
+		private readonly TextBox _searchBox;
+
+		private readonly TextBlock _statusText;
+
+		private readonly ContentControl _contentHost;
+
+		private readonly List<AppLauncherRow> _rows = new();
+
+		private int _rowIndex = -1;
+
+		private int _columns = 1;
+
+		private AppLauncherView _view;
+
+		private List<string> _pinnedFolders = new();
+
+		private List<string> _recentAppPaths = new();
+
+		private List<InstalledApp> _apps = new();
+
+		private WindowsStartMenuPinSnapshot? _windowsStartPins;
+
+		private IReadOnlyList<InstalledApp> _windowsStartPinnedApps = Array.Empty<InstalledApp>();
+
+		private bool _readingWindowsStartPins;
+
+		private IReadOnlyList<RecentFile> _recentFiles = Array.Empty<RecentFile>();
+
+		private IReadOnlyList<StartFolderShortcut> _folderShortcuts = Array.Empty<StartFolderShortcut>();
+
+		private Action? _dismissAction;
+
+		private Border? _pressedRow;
+
+		private string? _catalogSummary;
+
+		private Border? _detailsPanel;
+
+		public AppLauncherPanel(string layoutKey, AppSettings settings)
+		{
+			LayoutKey = layoutKey;
+			_settings = settings;
+			_window = new Window
+			{
+				Title = GlimbarLocalization.Translate("Start"),
+				Width = LauncherWidth,
+				Height = LauncherHeight,
+				ShowInTaskbar = false,
+				ShowActivated = false,
+				Topmost = true,
+				WindowStartupLocation = WindowStartupLocation.Manual,
+				Left = OffscreenCoordinate,
+				Top = OffscreenCoordinate,
+				FlowDirection = (GlimbarLocalization.CurrentLanguage.RightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight),
+				FontFamily = _bodyFontFamily,
+				Icon = GetApplicationIcon()
+			};
+			_searchBox = IslandWindowHost.CreateTextBox("", 612.0);
+			_statusText = new TextBlock();
+			_contentHost = new ContentControl
+			{
+				Margin = new Thickness(0.0, 16.0, 0.0, 0.0),
+				Focusable = false
+			};
+			_rootBorder = new Border
+			{
+				Child = BuildSearchHeader()
+			};
+			_window.Resources[typeof(ToolTip)] = CreateToolTipStyle();
+			IslandWindowHost.ConfigureDialogWindow(_window, (FrameworkElement)_rootBorder, 18.0, false, false, true);
+			_uiScale = ((_rootBorder.LayoutTransform is ScaleTransform scaleTransform) ? scaleTransform.ScaleX : 1.0);
+			_usesBackdrop = !SettingValueCoercion.CoerceBool(settings.ReduceMotion, AccessibilitySettings.AreAnimationsDisabled());
+			_window.SourceInitialized += OnSourceInitialized;
+			_window.Deactivated += OnDeactivated;
+			_window.PreviewKeyDown += HandleEscapeKey;
+			_window.PreviewTextInput += RedirectTextToSearchBox;
+			_window.DpiChanged += OnDpiChanged;
+			_autoCloseTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = _autoCloseDelay };
+			_autoCloseTimer.Tick += OnAutoCloseTick;
+			_outsideClickTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(30) };
+			_outsideClickTimer.Tick += (_, _) => DismissOnOutsideClick();
+			_window.Closed += OnWindowClosed;
+			_window.Show();
+			WindowBackdrop.Detach(_window);
+		}
+
+		private void OnSourceInitialized(object? sender, EventArgs e)
+		{
+			ApplyProcessWindowIcons(_window);
+			nint handle = GetWindowHandle();
+			long extendedStyle = Win32NativeApi.GetWindowLongPtr(handle, -20);
+			Win32NativeApi.SetWindowLongPtr(handle, -20, (nint)(extendedStyle | 0x80));
+			SetWindowDarkMode(_window, false);
+			WindowBackdrop.Reattach(_window);
+		}
+
+		private void OnDeactivated(object? sender, EventArgs e)
+		{
+			_window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+			{
+				if (IsOpen && !_launcherDragActive && !_window.IsActive)
+					Hide();
+			});
+		}
+
+		private void OnDpiChanged(object sender, DpiChangedEventArgs e)
+		{
+			if (e.OriginalSource != _window)
+				return;
+
+			_window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+			{
+				if (IsOpen && _contentReady && _renderingHandler is null)
+					MoveWindowToRect(ComputeWindowRect());
+			});
+		}
+
+		private void OnAutoCloseTick(object? sender, EventArgs e)
+		{
+			_autoCloseTimer.Stop();
+			if (!IsOpen)
+				Close();
+		}
+
+		private void OnWindowClosed(object? sender, EventArgs e)
+		{
+			DetachRendering();
+			_autoCloseTimer.Stop();
+			_outsideClickTimer.Stop();
+			if (_launcherPanel == this)
+				_launcherPanel = null;
+		}
+
+		private void RedirectTextToSearchBox(object sender, TextCompositionEventArgs textCompositionEvent)
+		{
+			if (Keyboard.FocusedElement is not TextBox && !string.IsNullOrEmpty(textCompositionEvent.Text) && !char.IsControl(textCompositionEvent.Text[0]) && (_searchBox.Text.Length != 0 || !char.IsWhiteSpace(textCompositionEvent.Text[0])))
+			{
+				textCompositionEvent.Handled = true;
+				_searchBox.Focus();
+				Keyboard.Focus(_searchBox);
+				_searchBox.Text += textCompositionEvent.Text;
+				_searchBox.CaretIndex = _searchBox.Text.Length;
+			}
+		}
+
+		private void HandleEscapeKey(object sender, KeyEventArgs keyEvent)
+		{
+			if (keyEvent.Key != Key.Escape)
+			{
+				return;
+			}
+			keyEvent.Handled = true;
+			if (_launcherDragActive)
+			{
+				return;
+			}
+			if (_dismissAction is { } dismiss)
+			{
+				dismiss();
+				return;
+			}
+			if (_searchBox.Text.Length > 0)
+			{
+				_searchBox.Text = "";
+				return;
+			}
+			if (_view is AppLauncherView.All or AppLauncherView.Folder)
+			{
+				BuildHomeView();
+			}
+			else
+			{
+				Hide();
+			}
+		}
+
+		private FrameworkElement BuildSearchHeader()
+		{
+			_searchBox.FontSize = 15.0;
+			_searchBox.Padding = new Thickness(40.0, 11.0, 14.0, 11.0);
+			_searchBox.BorderThickness = new Thickness(0.0);
+			_searchBox.Template = IslandWindowHost.CreateTextBoxTemplate(21.0);
+			FrameworkElement searchIcon = IslandWindowHost.CreateLucideIconShape(LucideIcon.Search, 17.0, _secondaryTextBrush);
+			searchIcon.HorizontalAlignment = HorizontalAlignment.Left;
+			searchIcon.Margin = new Thickness(15.0, 0.0, 0.0, 0.0);
+			searchIcon.IsHitTestVisible = false;
+			_statusText.Text = GlimbarLocalization.Translate("Search apps, settings and files");
+			_statusText.Foreground = _secondaryTextBrush;
+			_statusText.FontFamily = _bodyFontFamily;
+			_statusText.FontSize = 15.0;
+			_statusText.Margin = new Thickness(46.0, 0.0, 0.0, 0.0);
+			_statusText.VerticalAlignment = VerticalAlignment.Center;
+			_statusText.IsHitTestVisible = false;
+			var searchHeader = new Grid
+			{
+				Children =
+				{
+					(UIElement)_searchBox,
+					(UIElement)searchIcon,
+					(UIElement)_statusText
+				}
+			};
+			_searchBox.TextChanged += delegate
+			{
+				UpdateSearchFlowDirection();
+				BuildSearchResults();
+			};
+			_searchBox.PreviewKeyDown += HandleGridKeyDown;
+			// The window is reused. Resolve the actions supplied by the current Show call at click time.
+			var footer = BuildStartMenuPage(_settings, new StartActions(
+				target => Actions.Launch(target),
+				target => Actions.LaunchAsAdmin(target),
+				(path, label) => Actions.PinToTaskbar(path, label),
+				pins => Actions.SavePins(pins),
+				power => Actions.Power(power),
+				(path, name) => Actions.OpenFileLocation(path, name),
+				command => Actions.Uninstall(command)),
+				() => _launcherDragActive = true, ReactivateWindow, HideWithoutForegroundRestore);
+			Grid grid = new Grid
+			{
+				Margin = new Thickness(24.0, 22.0, 24.0, 0.0),
+				RowDefinitions =
+				{
+					new RowDefinition
+					{
+						Height = GridLength.Auto
+					},
+					new RowDefinition
+					{
+						Height = new GridLength(1.0, GridUnitType.Star)
+					},
+					new RowDefinition
+					{
+						Height = GridLength.Auto
+					}
+				}
+			};
+			Grid.SetRow(searchHeader, 0);
+			Grid.SetRow(_contentHost, 1);
+			Grid.SetRow(footer, 2);
+			grid.Children.Add(searchHeader);
+			grid.Children.Add(_contentHost);
+			grid.Children.Add(footer);
+			return grid;
+		}
+
+		private void ReactivateWindow()
+		{
+			_launcherDragActive = false;
+			if (IsOpen && !_window.IsActive)
+			{
+				_window.Activate();
+			}
+		}
+
+		private void SelectRow(int index, bool bringIntoView = true)
+		{
+			if (_rows.Count != 0)
+			{
+				if (_rowIndex >= 0 && _rowIndex < _rows.Count)
+				{
+					_rows[_rowIndex].Row.Background = System.Windows.Media.Brushes.Transparent;
+				}
+				_rowIndex = Math.Clamp(index, 0, _rows.Count - 1);
+				Border border = _rows[_rowIndex].Row;
+				border.Background = _rowHoverBackgroundBrush;
+				if (bringIntoView)
+				{
+					border.BringIntoView();
+				}
+				if (_view == AppLauncherView.Search)
+				{
+					ShowDetailsPanel(_rows[_rowIndex].Item);
+				}
+			}
+		}
+
+		private void HandleGridKeyDown(object sender, KeyEventArgs keyEvent)
+		{
+			bool horizontal = _searchBox.Text.Length == 0 && _columns > 1;
+			bool rightToLeft = _window.FlowDirection == FlowDirection.RightToLeft;
+			int? movement = keyEvent.Key switch
+			{
+				Key.Down => _columns,
+				Key.Up => -_columns,
+				Key.Right when horizontal => rightToLeft ? -1 : 1,
+				Key.Left when horizontal => rightToLeft ? 1 : -1,
+				_ => null
+			};
+			if (movement is { } offset && _rows.Count > 0)
+			{
+				SelectRow(_rowIndex >= 0 ? _rowIndex + offset : 0);
+				keyEvent.Handled = true;
+				return;
+			}
+			if (keyEvent.Key == Key.Return && _rowIndex >= 0 && _rowIndex < _rows.Count)
+			{
+				_rows[_rowIndex].Open();
+				keyEvent.Handled = true;
+			}
+		}
+	}
+}

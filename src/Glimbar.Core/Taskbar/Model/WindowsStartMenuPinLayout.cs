@@ -1,0 +1,107 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+
+namespace Glimbar.Core.Taskbar.Model;
+
+public enum WindowsStartPinKind
+{
+	PackagedApp,
+	DesktopAppLink,
+	DesktopAppId,
+	SecondaryTile
+}
+
+public sealed record WindowsStartPinReference(WindowsStartPinKind Kind, string Value, string? DisplayName = null);
+
+public static class WindowsStartMenuPinLayout
+{
+	private const string _edgeAppIdPrefix = "Microsoft.MicrosoftEdge";
+	private const string _pinUrlArgument = "--pin-url=";
+
+	public static IReadOnlyList<WindowsStartPinReference> Parse(string json)
+	{
+		using JsonDocument document = JsonDocument.Parse(json);
+		if (document.RootElement.ValueKind != JsonValueKind.Object ||
+			!TryGetProperty(document.RootElement, "pinnedList", out JsonElement pinnedList) ||
+			pinnedList.ValueKind != JsonValueKind.Array)
+			throw new JsonException("The exported Windows Start layout does not contain a pinnedList array.");
+
+		List<WindowsStartPinReference> pins = new(pinnedList.GetArrayLength());
+		foreach (JsonElement item in pinnedList.EnumerateArray())
+		{
+			if (item.ValueKind != JsonValueKind.Object)
+				continue;
+
+			if (ReadNonEmptyString(item, "packagedAppId") is { } packagedAppId)
+				pins.Add(new WindowsStartPinReference(WindowsStartPinKind.PackagedApp, packagedAppId));
+			else if (ReadNonEmptyString(item, "desktopAppLink") is { } desktopAppLink)
+				pins.Add(new WindowsStartPinReference(WindowsStartPinKind.DesktopAppLink, desktopAppLink));
+			else if (ReadNonEmptyString(item, "desktopAppId") is { } desktopAppId)
+				pins.Add(new WindowsStartPinReference(WindowsStartPinKind.DesktopAppId, desktopAppId));
+			else if (TryReadSafeSecondaryTile(item, out WindowsStartPinReference? secondaryTile))
+				pins.Add(secondaryTile!);
+		}
+		return pins.AsReadOnly();
+	}
+
+	private static bool TryReadSafeSecondaryTile(JsonElement item, out WindowsStartPinReference? pin)
+	{
+		pin = null;
+		if (!TryGetProperty(item, "secondaryTile", out JsonElement tile) || tile.ValueKind != JsonValueKind.Object ||
+			ReadNonEmptyString(tile, "packagedAppId") is not { } appId ||
+			!appId.StartsWith(_edgeAppIdPrefix, StringComparison.OrdinalIgnoreCase) ||
+			ReadNonEmptyString(tile, "arguments") is not { } arguments ||
+			!TryReadSafeHttpUrl(arguments, out string? url))
+			return false;
+
+		pin = new WindowsStartPinReference(
+			WindowsStartPinKind.SecondaryTile,
+			url!,
+			ReadNonEmptyString(tile, "displayName"));
+		return true;
+	}
+
+	private static bool TryReadSafeHttpUrl(string arguments, out string? url)
+	{
+		url = null;
+		int argumentIndex = arguments.IndexOf(_pinUrlArgument, StringComparison.OrdinalIgnoreCase);
+		if (argumentIndex < 0 || argumentIndex > 0 && !char.IsWhiteSpace(arguments[argumentIndex - 1]))
+			return false;
+
+		int valueStart = argumentIndex + _pinUrlArgument.Length;
+		int valueEnd = valueStart;
+		while (valueEnd < arguments.Length && !char.IsWhiteSpace(arguments[valueEnd]))
+			valueEnd++;
+		if (valueEnd == valueStart)
+			return false;
+
+		string candidate = arguments[valueStart..valueEnd];
+		if (!Uri.TryCreate(candidate, UriKind.Absolute, out Uri? uri) ||
+			(uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+			string.IsNullOrEmpty(uri.Host) || uri.UserInfo.Length != 0 || !uri.IsWellFormedOriginalString())
+			return false;
+
+		url = uri.AbsoluteUri;
+		return true;
+	}
+
+	private static string? ReadNonEmptyString(JsonElement item, string propertyName) =>
+		TryGetProperty(item, propertyName, out JsonElement value) && value.ValueKind == JsonValueKind.String
+			? value.GetString()?.Trim() is { Length: > 0 } text ? text : null
+			: null;
+
+	private static bool TryGetProperty(JsonElement element, string propertyName, out JsonElement value)
+	{
+		foreach (JsonProperty property in element.EnumerateObject())
+		{
+			if (string.Equals(property.Name, propertyName, StringComparison.OrdinalIgnoreCase))
+			{
+				value = property.Value;
+				return true;
+			}
+		}
+		value = default;
+		return false;
+	}
+}

@@ -1,0 +1,418 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Glimbar.Core.Agents;
+using Glimbar.Core.Deck.Protocol;
+using Glimbar.Scene;
+using Glimbar.Windowing;
+using SkiaSharp;
+
+namespace Glimbar.Rendering;
+
+public sealed partial class IslandRenderer
+{
+	internal static string GetAgentKindName(AgentKind kind)
+	{
+		return kind switch
+		{
+			AgentKind.Claude => "Claude Code",
+			AgentKind.Codex => "Codex",
+			AgentKind.Antigravity => "Antigravity",
+			AgentKind.Custom => GlimbarLocalization.Translate("Custom agent"),
+			_ => "Hermes",
+		};
+	}
+
+	internal static string GetAgentDisplayName(AgentSession session)
+	{
+		if (session.Label.Length <= 0)
+		{
+			return GetAgentKindName(session.Agent);
+		}
+		return session.Label;
+	}
+
+	private static string GetAgentStatusText(AgentSession session)
+	{
+		return session.State switch
+		{
+			AgentState.Working => (session.Detail.Length > 0) ? session.Detail : GlimbarLocalization.Translate("Working"),
+			AgentState.Waiting => (session.Detail.Length > 0) ? session.Detail : GlimbarLocalization.Translate("Needs you"),
+			AgentState.Done => GlimbarLocalization.Translate("Done"),
+			AgentState.Error => (session.Detail.Length > 0) ? session.Detail : GlimbarLocalization.Translate("Stopped with an error"),
+			AgentState.Unknown => GlimbarLocalization.Translate("No word for a while"),
+			_ => GlimbarLocalization.Translate("Ready"),
+		};
+	}
+
+	private SKColor GetAgentStateColor(AgentState state, float opacity)
+	{
+		return state switch
+		{
+			AgentState.Working => _workingCyan.WithAlpha((byte)(255f * opacity)),
+			AgentState.Waiting => _waitingAmber.WithAlpha((byte)(255f * opacity)),
+			AgentState.Error => _dangerRed.WithAlpha((byte)(255f * opacity)),
+			AgentState.Done => _successGreen.WithAlpha((byte)(255f * opacity)),
+			_ => GetForegroundColor().WithAlpha((byte)(102f * opacity)),
+		};
+	}
+
+	private void DrawAgentPill(SKCanvas canvas, SKRect rect, float opacity, PanelContent content, double nowSeconds)
+	{
+		AgentsPanelState panel = content.Agents;
+		AgentSession? lead = panel.Lead;
+		if (lead is null)
+		{
+			return;
+		}
+		float midY = rect.MidY;
+		float avatarCenterX = rect.Left + 20f;
+		DrawAgentAvatar(canvas, SKRect.Create(avatarCenterX - 8f, midY - 8f, 16f, 16f), lead, false, opacity, false, panel.Now, true);
+		float contentRight = rect.Right - 14f;
+		string elapsed = FormatShortDuration(panel.Now - lead.Since);
+		_textPaint.Color = GetMutedTextColor(153, opacity);
+		DrawText(canvas, elapsed, contentRight, midY + 4f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
+		contentRight -= MeasureTextWidth(_monoCaptionFont, elapsed) + 8f;
+		int otherActiveCount = 0;
+		foreach (AgentSession session in panel.Ordered)
+		{
+			bool showActivity = !ReferenceEquals(session, lead) &&
+				session.State is AgentState.Working or AgentState.Waiting or AgentState.Error;
+			if (showActivity && ++otherActiveCount <= 4)
+			{
+				_fillPaint.Color = GetAgentStateColor(session.State, opacity);
+				canvas.DrawCircle(contentRight - 3f, midY, 3f, _fillPaint);
+				contentRight -= 9f;
+			}
+		}
+		if (otherActiveCount > 4)
+		{
+			string overflowLabel = "+" + (otherActiveCount - 4);
+			_textPaint.Color = GetMutedTextColor(128, opacity);
+			DrawText(canvas, overflowLabel, contentRight, midY + 4f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
+			contentRight -= MeasureTextWidth(_monoCaptionFont, overflowLabel) + 4f;
+		}
+		if (otherActiveCount > 0)
+		{
+			contentRight -= 4f;
+		}
+		float textLeft = avatarCenterX + 17f;
+		string title = ((lead.Project.Length > 0) ? lead.Project : GetAgentDisplayName(lead));
+		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
+		string visibleTitle = EllipsizeText(title, _captionFont, MathF.Min(110f, contentRight - textLeft));
+		DrawText(canvas, visibleTitle, textLeft, midY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
+		textLeft += MeasureTextWidth(_captionFont, visibleTitle) + 7f;
+		if (contentRight - textLeft > 24f)
+		{
+			_textPaint.Color = ((lead.State == AgentState.Waiting) ? AdaptAgentColorToTheme(_waitingAmber, 0f).WithAlpha((byte)(255f * opacity)) : GetMutedTextColor(166, opacity));
+			DrawText(canvas, EllipsizeText(GetAgentStatusText(lead), _captionFont, contentRight - textLeft), textLeft, midY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
+		}
+		RegisterHit(IslandHit.AgentPill, rect);
+	}
+
+	private void DrawAgentsPanel(SKCanvas canvas, SKRect rect, float opacity, PanelContent content)
+	{
+		SKRect body = new SKRect(rect.Left + 16f, rect.Top + 28f, rect.Right - 16f, rect.Bottom - 12f);
+		AgentsPanelState panel = content.Agents;
+		AgentCount = 0;
+		AgentSession? openSession = panel.Open;
+		if (openSession is not null)
+		{
+			DrawAgentTranscript(canvas, rect, body, openSession, panel, opacity);
+			return;
+		}
+		IReadOnlyList<AgentSession> sessions = panel.Ordered;
+		AgentCount = sessions.Count;
+		if (sessions.Count == 0)
+		{
+			DrawAgentsEmptyState(canvas, body, panel.Connected, opacity);
+			return;
+		}
+		SKPoint? pointer = GetPanelPointer();
+		float headerY = body.Top + 8f;
+		float summaryRight = DrawAgentSummaryLine(canvas, body.Left, headerY, sessions, panel, opacity);
+		float headerRight = body.Right;
+		if (sessions.Any(candidate => candidate.State is AgentState.Listening or AgentState.Done or AgentState.Error))
+		{
+			headerRight = DrawAgentHeaderAction(canvas, body.Right, headerY, GlimbarLocalization.Translate("Clear"), IslandHit.AgentsClear, opacity, pointer);
+		}
+		float rowsTop = body.Top + 22f;
+		int rowCapacity = Math.Max(1, (int)((body.Bottom - rowsTop + 5f) / 47f));
+		VisibleAgentRows = rowCapacity;
+		int firstIndex = Math.Clamp(panel.Scroll, 0, Math.Max(0, sessions.Count - rowCapacity));
+		int visibleCount = Math.Min(rowCapacity, sessions.Count - firstIndex);
+		string rangeLabel = GlimbarLocalization.TranslateFormat("{0}–{1} of {2}", firstIndex + 1, firstIndex + visibleCount, sessions.Count);
+		if (sessions.Count > rowCapacity && summaryRight + 8f + MeasureTextWidth(_captionFont, rangeLabel) < headerRight - 6f)
+		{
+			_textPaint.Color = GetMutedTextColor(128, opacity);
+			DrawText(canvas, rangeLabel, summaryRight + 8f, headerY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
+		}
+		for (int row = 0; row < visibleCount; row++)
+		{
+			AgentSession session = sessions[firstIndex + row];
+			bool showCompletion = session.State == AgentState.Done || (session.State == AgentState.Listening && panel.IsUnseen(session));
+			DrawAgentListRow(canvas, SKRect.Create(body.Left, rowsTop + (float)row * 47f, body.Width, 42f), session, panel.GetTitle(session), showCompletion, firstIndex + row, opacity, panel.Now);
+		}
+	}
+
+	private void DrawAgentsEmptyState(SKCanvas canvas, SKRect bounds, bool connected, float opacity)
+	{
+		float iconsY = bounds.MidY - 18f;
+		AgentKind[] kinds = new AgentKind[4]
+		{
+			AgentKind.Claude,
+			AgentKind.Codex,
+			AgentKind.Antigravity,
+			AgentKind.Hermes
+		};
+		for (int index = 0; index < kinds.Length; index++)
+		{
+			SKRect iconBounds = SKRect.Create(bounds.MidX - 14f - (float)(kinds.Length - 1) * 18f + (float)index * 36f, iconsY - 14f, 28f, 28f);
+			SKColor agentColor = GetAgentKindColor(kinds[index]);
+			_fillPaint.Color = agentColor.WithAlpha((byte)(36f * opacity));
+			canvas.DrawRoundRect(new SKRoundRect(iconBounds, ScaleByPanelFactor(8.5f)), _fillPaint);
+			DrawAgentGlyph(canvas, kinds[index], iconBounds.MidX, iconBounds.MidY, agentColor.WithAlpha(176), opacity, 1f, "");
+		}
+		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
+		DrawText(canvas, GlimbarLocalization.Translate("No agents running"), bounds.MidX, iconsY + 36f, SKTextAlign.Center, _bodyFont, _textPaint);
+		_textPaint.Color = GetMutedTextColor(153, opacity);
+		string hint = (connected ? GlimbarLocalization.Translate("Start Claude Code, Codex, Antigravity or Hermes and it shows up here.") : GlimbarLocalization.Translate("Open Settings > Extensions > AI agents."));
+		DrawText(canvas, EllipsizeText(hint, _captionFont, bounds.Width), bounds.MidX, iconsY + 53f, SKTextAlign.Center, _captionFont, _textPaint);
+	}
+
+	private float DrawAgentSummaryLine(SKCanvas canvas, float x, float y, IReadOnlyList<AgentSession> sessions, AgentsPanelState state, float opacity)
+	{
+		var (working, waiting, done, errors) = AgentStateSummary.CountStates(sessions);
+		done += sessions.Count(session => session.State == AgentState.Listening && state.IsUnseen(session));
+		List<(string Label, SKColor Tint)> badges = new();
+		if (waiting > 0)
+		{
+			badges.Add((GlimbarLocalization.TranslateFormat("{0} needs you", waiting), _waitingAmber));
+		}
+		if (errors > 0)
+		{
+			badges.Add(((errors == 1) ? GlimbarLocalization.Translate("1 error") : GlimbarLocalization.TranslateFormat("{0} errors", errors), _dangerRed));
+		}
+		if (working > 0)
+		{
+			badges.Add((GlimbarLocalization.TranslateFormat("{0} working", working), _workingCyan));
+		}
+		if (done > 0)
+		{
+			badges.Add((GlimbarLocalization.TranslateFormat("{0} done", done), _successGreen));
+		}
+		if (badges.Count == 0)
+		{
+			_textPaint.Color = GetMutedTextColor(153, opacity);
+			string quietLabel = ((sessions.Count == 1) ? GlimbarLocalization.Translate("1 session, all quiet") : GlimbarLocalization.TranslateFormat("{0} sessions, all quiet", sessions.Count));
+			DrawText(canvas, quietLabel, x + 2f, y + 4f, SKTextAlign.Left, _captionFont, _textPaint);
+			return x + 2f + MeasureTextWidth(_captionFont, quietLabel);
+		}
+		float badgeLeft = x;
+		foreach (var (label, tint) in badges)
+		{
+			float badgeWidth = MeasureTextWidth(_captionFont, label) + 24f;
+			SKRect badgeBounds = SKRect.Create(badgeLeft, y - 9f, badgeWidth, 18f);
+			_fillPaint.Color = tint.WithAlpha((byte)(36f * opacity));
+			canvas.DrawRoundRect(new SKRoundRect(badgeBounds, ScaleByPanelFactor(9f)), _fillPaint);
+			_fillPaint.Color = tint.WithAlpha((byte)(255f * opacity));
+			canvas.DrawCircle(badgeBounds.Left + 9f, y, 3f, _fillPaint);
+			_textPaint.Color = AdaptAgentColorToTheme(tint, 0.35f).WithAlpha((byte)(255f * opacity));
+			DrawText(canvas, label, badgeBounds.Left + 16f, y + 4f, SKTextAlign.Left, _captionFont, _textPaint);
+			badgeLeft = badgeBounds.Right + 5f;
+		}
+		return badgeLeft - 5f;
+	}
+
+	private static SKColor AdaptAgentColorToTheme(SKColor color, float whiteBlend)
+	{
+		if (!_lightSurface)
+		{
+			if (!(whiteBlend > 0f))
+			{
+				return color;
+			}
+			return BlendColor(color, SKColors.White, whiteBlend);
+		}
+		return BlendColor(color, SKColors.Black, 0.45f);
+	}
+
+	private float DrawAgentHeaderAction(SKCanvas canvas, float right, float centerY, string label, IslandHit hit, float opacity, SKPoint? pointer)
+	{
+		float buttonWidth = MeasureTextWidth(_captionFont, label) + 16f;
+		SKRect button = SKRect.Create(right - buttonWidth, centerY - 10f, buttonWidth, 20f);
+		float hover = GetHitAlpha(hit, IsPointInRect(pointer, button));
+		DrawHoverHighlight(canvas, button, 8f, hover * 0.6f, opacity);
+		_textPaint.Color = GetForegroundColor().WithAlpha((byte)((144f + 111f * hover) * opacity));
+		DrawText(canvas, label, button.MidX, centerY + 4f, SKTextAlign.Center, _captionFont, _textPaint);
+		RegisterHit(hit, button);
+		return button.Left;
+	}
+
+	private static SKColor GetAgentKindColor(AgentKind kind)
+	{
+		return kind switch
+		{
+			AgentKind.Claude => _claudeOrange,
+			AgentKind.Codex => _codexGreen,
+			AgentKind.Antigravity => _antigravityBlue,
+			AgentKind.Custom => _customAgentPalette[0],
+			_ => _customAgentPurple,
+		};
+	}
+
+	private static SKColor GetAgentSessionColor(AgentSession session)
+	{
+		if (session.Agent != AgentKind.Custom || session.Label.Length <= 0)
+		{
+			return GetAgentKindColor(session.Agent);
+		}
+		return _customAgentPalette[(uint)GetPaletteSeed(session.Label.ToLowerInvariant()) % (uint)_customAgentPalette.Length];
+	}
+
+	private static LucideIcon GetAgentToolIcon(AgentToolKind toolKind)
+	{
+		return toolKind switch
+		{
+			AgentToolKind.Editing => LucideIcon.SquarePen,
+			AgentToolKind.Reading => LucideIcon.File,
+			AgentToolKind.Command => LucideIcon.Terminal,
+			AgentToolKind.Searching => LucideIcon.Search,
+			AgentToolKind.Web => LucideIcon.Globe,
+			AgentToolKind.Subagent => LucideIcon.Rocket,
+			AgentToolKind.Planning => LucideIcon.Clipboard,
+			AgentToolKind.Asking => LucideIcon.Bell,
+			AgentToolKind.Thinking => LucideIcon.Cpu,
+			_ => LucideIcon.Puzzle,
+		};
+	}
+
+	private static string GetAgentToolLabel(AgentToolKind toolKind)
+	{
+		return toolKind switch
+		{
+			AgentToolKind.Editing => GlimbarLocalization.Translate("Editing"),
+			AgentToolKind.Reading => GlimbarLocalization.Translate("Reading"),
+			AgentToolKind.Command => GlimbarLocalization.Translate("A command"),
+			AgentToolKind.Searching => GlimbarLocalization.Translate("Searching the code"),
+			AgentToolKind.Web => GlimbarLocalization.Translate("On the web"),
+			AgentToolKind.Subagent => GlimbarLocalization.Translate("A subagent"),
+			AgentToolKind.Planning => GlimbarLocalization.Translate("Planning"),
+			_ => GlimbarLocalization.Translate("A tool"),
+		};
+	}
+
+	private void DrawAgentListRow(SKCanvas canvas, SKRect rect, AgentSession session, string subtitle, bool isCompact, int index, float opacity, DateTimeOffset time)
+	{
+		SKPoint? pointer = GetPanelPointer();
+		float hover = GetHitAlpha(IslandHit.AgentRow, IsPointInRect(pointer, rect), index);
+		float press = GetHitScale(IslandHit.AgentRow, IsPressedHit(IslandHit.AgentRow, pointer, rect, index), index);
+		RegisterHit(IslandHit.AgentRow, rect, index);
+		SKColor agentColor = GetAgentSessionColor(session);
+		bool isWaiting = session.State == AgentState.Waiting;
+		canvas.Save();
+		float scale = 1f - 0.03f * press;
+		canvas.Scale(scale, scale, rect.MidX, rect.MidY);
+		SKRoundRect card = new SKRoundRect(rect, ScaleByPanelFactor(13f));
+		_fillPaint.Color = isWaiting
+			? _waitingAmber.WithAlpha((byte)((28f + 10f * hover) * opacity))
+			: session.State == AgentState.Error
+				? _dangerRed.WithAlpha((byte)((22f + 10f * hover) * opacity))
+				: GetContrastColor().WithAlpha((byte)((16f + 10f * hover) * opacity));
+		canvas.DrawRoundRect(card, _fillPaint);
+		if (isWaiting)
+		{
+			_hairlineStrokePaint.StrokeWidth = 1f;
+			_hairlineStrokePaint.Color = _waitingAmber.WithAlpha((byte)(140f * opacity));
+			canvas.DrawRoundRect(new SKRoundRect(SKRect.Inflate(rect, -0.5f, -0.5f), ScaleByPanelFactor(12.5f)), _hairlineStrokePaint);
+		}
+		if (session.State == AgentState.Working)
+		{
+			DrawAgentWorkingHighlight(canvas, rect, card, agentColor, opacity);
+		}
+		SKRect avatar = SKRect.Create(rect.Left + 8f, rect.MidY - 14f, 28f, 28f);
+		DrawAgentAvatar(canvas, avatar, session, isCompact, opacity, true, time);
+		float textRight = rect.Right - 11f;
+		string elapsed = FormatShortDuration(time - session.Since);
+		_textPaint.Color = GetMutedTextColor(140, opacity);
+		DrawText(canvas, elapsed, textRight, rect.Top + 17f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
+		float projectWidth = 0f;
+		if (session.Project.Length > 0)
+		{
+			string projectLabel = EllipsizeText(session.Project, _captionFont, 92f);
+			projectWidth = MeasureTextWidth(_captionFont, projectLabel) + 14f;
+			_textPaint.Color = GetMutedTextColor(115, opacity);
+			DrawText(canvas, projectLabel, textRight, rect.Top + 32f, SKTextAlign.Right, _captionFont, _textPaint);
+			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Folder, textRight - projectWidth + 5f, rect.Top + 28f, 10f, GetForegroundColor().WithAlpha((byte)(96f * opacity)));
+		}
+		float textLeft = avatar.Right + 11f;
+		string title = subtitle.Length > 0 ? subtitle
+			: session.Project.Length > 0 ? session.Project : GetAgentDisplayName(session);
+		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(242f * opacity));
+		DrawText(canvas, EllipsizeText(title, _bodyFont, textRight - MeasureTextWidth(_monoCaptionFont, elapsed) - 10f - textLeft), textLeft, rect.Top + 17f, SKTextAlign.Left, _bodyFont, _textPaint);
+		var (statusIcon, statusText, statusInk) = GetAgentStatusLine(session, isCompact, agentColor, opacity);
+		IconPainter.DrawCenteredIcon(canvas, statusIcon, textLeft + 5f, rect.Top + 28f, 11f, statusInk);
+		_textPaint.Color = statusInk;
+		DrawText(canvas, EllipsizeText(statusText, _captionFont, textRight - projectWidth - 8f - (textLeft + 15f)), textLeft + 15f, rect.Top + 32f, SKTextAlign.Left, _captionFont, _textPaint);
+		canvas.Restore();
+	}
+
+	private (LucideIcon Icon, string Line, SKColor Ink) GetAgentStatusLine(AgentSession session, bool isCompact, SKColor color, float opacity)
+	{
+		if (isCompact)
+		{
+			return (Icon: LucideIcon.Check, Line: (session.State == AgentState.Done) ? GlimbarLocalization.Translate("Finished just now") : GlimbarLocalization.Translate("Finished, click to read"), Ink: AdaptAgentColorToTheme(_successGreen, 0f).WithAlpha((byte)(240f * opacity)));
+		}
+		return session.State switch
+		{
+			AgentState.Working => (Icon: GetAgentToolIcon(AgentStateSummary.ClassifyTool(session.State, session.Detail)), Line: GetAgentStatusText(session), Ink: AdaptAgentColorToTheme(color, 0.45f).WithAlpha((byte)(240f * opacity))),
+			AgentState.Waiting => (Icon: LucideIcon.Bell, Line: GetAgentStatusText(session), Ink: AdaptAgentColorToTheme(_waitingAmber, 0f).WithAlpha((byte)(240f * opacity))),
+			AgentState.Error => (Icon: LucideIcon.AlertTriangle, Line: GetAgentStatusText(session), Ink: AdaptAgentColorToTheme(_dangerRed, 0f).WithAlpha((byte)(240f * opacity))),
+			AgentState.Unknown => (Icon: LucideIcon.Clock, Line: GetAgentStatusText(session), Ink: GetMutedTextColor(153, opacity)),
+			_ => (Icon: LucideIcon.Message, Line: GlimbarLocalization.Translate("Ready for you"), Ink: GetMutedTextColor(140, opacity)),
+		};
+	}
+
+	private void DrawAgentWorkingHighlight(SKCanvas canvas, SKRect cardBounds, SKRoundRect clipBounds, SKColor color, float opacity)
+	{
+		canvas.Save();
+		canvas.ClipRoundRect(clipBounds, SKClipOperation.Intersect, antialias: true);
+		SKRect strip = new SKRect(cardBounds.Left, cardBounds.Bottom - 2f, cardBounds.Right, cardBounds.Bottom);
+		_fillPaint.Color = color.WithAlpha((byte)(48f * opacity));
+		canvas.DrawRect(strip, _fillPaint);
+		float progress = (ReduceMotion ? 0.5f : ((float)(_animationClock * 0.45 % 1.0)));
+		float highlightX = cardBounds.Left - 90f + (cardBounds.Width + 180f) * progress;
+		using SKShader gradient = SKShader.CreateLinearGradient(new SKPoint(highlightX - 90f, 0f), new SKPoint(highlightX + 90f, 0f), new SKColor[3]
+		{
+			color.WithAlpha(0),
+			color.WithAlpha((byte)(255f * opacity)),
+			color.WithAlpha(0)
+		}, SKShaderTileMode.Clamp);
+		_fillPaint.Color = SKColors.White;
+		_fillPaint.Shader = gradient;
+		canvas.DrawRect(strip, _fillPaint);
+		_fillPaint.Shader = null;
+		canvas.Restore();
+		if (!ReduceMotion)
+		{
+			RequestAnimationFrameIfMotionEnabled("DrawWorkingFoot");
+		}
+	}
+
+	internal static string FormatShortDuration(TimeSpan duration)
+	{
+		if (duration < TimeSpan.Zero)
+		{
+			duration = TimeSpan.Zero;
+		}
+		if (duration.TotalSeconds < 60.0)
+		{
+			return $"{(int)duration.TotalSeconds}s";
+		}
+		if (duration.TotalMinutes < 60.0)
+		{
+			return $"{(int)duration.TotalMinutes}m";
+		}
+		return $"{(int)duration.TotalHours}h {duration.Minutes}m";
+	}
+}

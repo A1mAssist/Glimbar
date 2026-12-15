@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>Glimbar · Tray</title>
+  <rect x="4" y="8" width="8" height="6" rx="2.5" fill="#746683"/>
+  <rect x="2" y="6" width="12" height="6" rx="3" fill="#9657DF"/>
+  <rect x=".5" y="1.5" width="15" height="8" rx="4" fill="#100D16" stroke="#958BA3"/>
+  <rect x="2" y="4" width="4" height="4" rx="1.25" fill="#9851DE"/>
+  <path d="M2 5.3Q2 4 3.3 4H5Q6 4 6 5L2 7Z" fill="#EED6FF"/>
+  <path fill="#E1BEFF" d="M8 4h1v3H8zm2-1h1v5h-1zm2 1h1v3h-1Z"/>
+</svg>

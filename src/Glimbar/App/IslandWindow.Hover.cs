@@ -1,0 +1,111 @@
+using System;
+using Glimbar.Core.Media.Lyrics;
+using Glimbar.Scene;
+using Glimbar.Windowing;
+using SkiaSharp;
+
+namespace Glimbar.App;
+
+internal sealed partial class IslandWindow
+{
+	private const float ProximityDip = 120f;
+	private readonly IslandHoverState _hover = new();
+	private readonly CursorConfinementHistory _cursorConfinement = new();
+	private readonly CardLogWindow _cardLog = new();
+	private SKPoint? _lastPointer;
+	private bool _pointerNearby;
+
+	public bool IsHeldOpen => _hover.IsHeldOpen;
+	public bool IsOpen => _hover.IsOpen;
+	public HoverDelays HoverDelay { get => _hover.Delays; set => _hover.Delays = value; }
+
+	public void SetOpen(bool open) => _hover.SetOpen(open, open ? "opened by the app" : "closed by the app");
+	public void CloseUntilPointerLeaves() => _hover.CloseUntilPointerLeaves();
+	public void SetHeldOpen(bool hold) => _hover.SetHeldOpen(hold);
+	public void ReleaseOpenHold() => _hover.ReleaseOpenHold();
+	public void SetOpenWithGracePeriod(bool open, double now, string reason = "the app") =>
+		_hover.SetOpenWithGracePeriod(open, now, reason);
+
+	private void ApplyOpenState(bool open, bool changed, string reason)
+	{
+		if (changed)
+			LogCardChange(open, reason);
+		PanelController.SetOpenRequested(open);
+		Overlay.SetClickThrough(!open);
+		NeedsRedraw = true;
+	}
+
+	// Transform side-docked islands into the coordinate system used by the top-edge hover zone.
+	private (float Across, float Down) ToEdgeCoordinates(float x, float y) => Renderer.Side switch
+	{
+		IslandSide.Left => (y, x - _metrics.StagePadding),
+		IslandSide.Right => (y, StageWidth - _metrics.StagePadding - x),
+		_ => (x, y)
+	};
+
+	private StageRect ToHoverBounds(SKRect bounds)
+	{
+		var (startAcross, startDown) = ToEdgeCoordinates(bounds.Left, bounds.Top);
+		var (endAcross, endDown) = ToEdgeCoordinates(bounds.Right, bounds.Bottom);
+		return new StageRect(MathF.Min(startAcross, endAcross), MathF.Min(startDown, endDown), MathF.Max(startAcross, endAcross), MathF.Max(startDown, endDown));
+	}
+
+	public bool UpdatePointer(double now, out bool nearby)
+	{
+		nearby = false;
+		CheckLongPress();
+		if (!Win32NativeApi.GetCursorPos(out var cursor))
+			return false;
+
+		int clientX = cursor.X - _leftPx;
+		int clientY = cursor.Y - _topPx;
+		var point = new SKPoint(clientX / Scale, clientY / Scale);
+		var (across, down) = ToEdgeCoordinates(point.X, point.Y);
+		var island = ToHoverBounds(Renderer.GetIslandBounds(PanelController, StageWidth));
+		var compact = ToHoverBounds(GetCompactBounds());
+		var mode = PanelController.Mode;
+		bool overlay = PanelController.OverlayActive;
+		StageRect? strip = PanelController.HiddenUntilHover && (mode == IslandMode.Hidden || IsOpen)
+			? new StageRect(compact.Left, 0f, compact.Right, _metrics.HiddenHoverHeight) : null;
+		var zone = new HoverZone(island, IsOpen, _metrics.HoverSlack,
+			mode == IslandMode.Slim ? _metrics.SlimHoverHeight : null, strip);
+		nearby = down < island.Bottom + ProximityDip && across > island.Left - ProximityDip && across < island.Right + ProximityDip;
+		_pointerNearby = nearby;
+
+		bool visible = Win32NativeApi.IsCursorVisible();
+		bool allowHover = visible || HasReleasedGameCursor() || (IsOpen && !overlay);
+		bool insideCompact = across >= compact.Left && across <= compact.Right && down >= 0 && down <= compact.Bottom;
+		bool leftDown = (Win32NativeApi.GetAsyncKeyState(1) & 0x8000) != 0;
+		bool clickOutside = leftDown && IsOpen && mode == IslandMode.Expanded && !HitTestClient(clientX, clientY);
+		bool moved = _lastPointer is { } last &&
+			MathF.Max(MathF.Abs(point.X - last.X), MathF.Abs(point.Y - last.Y)) > _metrics.OverlayRestSlackDip;
+		_lastPointer = point;
+		return _hover.Update(now, mode, overlay, allowHover && zone.Contains(across, down), insideCompact,
+			visible, leftDown, moved, clickOutside, canDragOpen: !_pressActive && !IsSideDocked);
+	}
+
+	private bool HasReleasedGameCursor()
+	{
+		int pid = IsFullscreenOrGame ? ForegroundWatcher.ForegroundPid : 0;
+		if (pid == 0 || !Win32NativeApi.GetClipCursor(out var clip))
+			return false;
+		return _cursorConfinement.IsReleased(pid, clip, Monitor.Bounds);
+	}
+
+	public void LogPanelAction(string reason) => LogCardChange(null, reason);
+
+	private void LogCardChange(bool? open, string reason)
+	{
+		if (!_cardLog.TryRecord(Environment.TickCount64, out int skipped))
+			return;
+		if (skipped > 0)
+			AppLogger.Log($"Card: {skipped} more card lines (opens, closes, tab changes) on this screen in ten minutes, not each written");
+
+		var screen = Monitor.Bounds;
+		string action = open switch { true => "opened ", false => "closed ", null => "" };
+		string pointer = Win32NativeApi.GetCursorPos(out var cursor) ? $"({cursor.X},{cursor.Y})" : "(unknown)";
+		string hidden = Win32NativeApi.IsCursorVisible() ? "" : ", hidden";
+		AppLogger.Log($"Card: {action}on the screen at ({screen.Left},{screen.Top}) {screen.Width}x{screen.Height}, " +
+			$"{reason}; pointer at {pointer}{hidden}, island {PanelController.Mode}");
+	}
+}

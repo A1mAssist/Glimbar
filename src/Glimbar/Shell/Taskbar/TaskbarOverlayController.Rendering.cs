@@ -1,0 +1,315 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using Glimbar.App;
+using Glimbar.Core.Clipboard;
+using Glimbar.Core.Common;
+using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Taskbar.Model;
+using Glimbar.Platform.Graphics;
+using Glimbar.Scene;
+using Glimbar.Windowing;
+using SkiaSharp;
+
+namespace Glimbar.Shell.Taskbar;
+
+internal sealed partial class TaskbarOverlayController
+{
+	private ScreenCaptureService? _backdropCapture;
+	private Action<SKCanvas>? _drawFrame;
+	private (TaskbarScene Scene, TaskbarPointer Pointer, int RevealOffset) _drawState;
+	private int _frameFailures;
+	private bool _freezeBackdrop;
+	private const float BackdropPaddingDip = 40f;
+	private const long FullCaptureMilliseconds = 1000L;
+	private long _fullCaptureUntil;
+	private static readonly bool DumpGlassEnabled = Environment.GetEnvironmentVariable("GLIMBAR_TEST_BAR_GLASS_DUMP") == "1";
+	private long _nextGlassDumpTick;
+	private long _nextDeviceRecoveryTick;
+	private int _deviceRecoveryFailures;
+
+	private void HandleBackdropChanged()
+	{
+		NeedsRedraw = true;
+		_overlayWindow.PostWakeMessage();
+	}
+
+	public void RefreshCaptureExclusion()
+	{
+		CaptureExclusionState.ApplyWindowDisplayAffinity(_overlayWindow.Handle);
+	}
+
+	public void SetBackdropFrozen(bool frozen)
+	{
+		if (_freezeBackdrop != frozen)
+		{
+			_freezeBackdrop = frozen;
+			if (_backdropCapture != null)
+			{
+				_backdropCapture.FreezeBackdrop = frozen;
+			}
+		}
+	}
+
+	public void UpdateBackdropCapture(bool enabled, double targetFps, string motionProfile = "", bool onBattery = false)
+	{
+		if (enabled && _backdropCapture == null)
+		{
+			ScreenCaptureService capture = new ScreenCaptureService(_windowLeft, _windowTop, GetWindowWidthPixels(), GetWindowHeightPixels());
+			capture.UseVolumeBasedBlur = true;
+			capture.SetPaused(!IsVisibleOrRevealing());
+			capture.FreezeBackdrop = _freezeBackdrop;
+			_backdropCapture = capture;
+			_backdropCapture.BackdropChanged += HandleBackdropChanged;
+			CaptureExclusionState.SetWindowExclusion(_overlayWindow.Handle, true);
+		}
+		else if (!enabled && _backdropCapture != null)
+		{
+			_backdropCapture.Dispose();
+			_backdropCapture = null;
+			CaptureExclusionState.SetWindowExclusion(_overlayWindow.Handle, false);
+			NeedsRedraw = true;
+		}
+		if (_backdropCapture != null)
+		{
+			_backdropCapture.TargetFps = PerformanceBudget.ClampFrameInterval(targetFps, IsCaptureIdle(), motionProfile, onBattery);
+			_backdropCapture.SetCrop(GetBackdropCrop());
+		}
+	}
+
+	private bool IsCaptureIdle()
+	{
+		if (!_hidden && !HasPointerInteraction() && _pinDrag == null && _swellAmount < 0.001f && !_slotAnimation.IsMoving)
+		{
+			return Environment.TickCount64 >= _fullCaptureUntil;
+		}
+		return false;
+	}
+
+	private (int X, int Y, int W, int H)? GetBackdropCrop()
+	{
+		long tickCount = Environment.TickCount64;
+		if (_slotAnimation.IsMoving)
+		{
+			_fullCaptureUntil = tickCount + FullCaptureMilliseconds;
+		}
+		if (tickCount < _fullCaptureUntil)
+		{
+			return null;
+		}
+		SKRect bounds = GetBarBounds();
+		int blurPadding = (int)MathF.Ceiling(3f * DisplayColorFilter.BlurLook.Sigma);
+		SKRectI crop = ToScreenBounds(new SKRect((int)(bounds.Left * DpiScale), (int)(bounds.Top * DpiScale), (int)MathF.Ceiling(bounds.Right * DpiScale), _overlayDepthPixels));
+		return RectClip.ExpandAndClip((Left: crop.Left, Top: crop.Top, Right: crop.Right, Bottom: crop.Bottom), (X: _windowLeft, Y: _windowTop, W: GetWindowWidthPixels(), H: GetWindowHeightPixels()), (int)MathF.Ceiling(BackdropPaddingDip * DpiScale) + blurPadding, blurPadding + 2);
+	}
+
+	private void SaveGlassBackdrop(GlassBackdrop? backdrop)
+	{
+		if (!DumpGlassEnabled || !IsVertical() || Environment.TickCount64 < _nextGlassDumpTick)
+		{
+			return;
+		}
+		_nextGlassDumpTick = Environment.TickCount64 + 2000;
+		try
+		{
+			string directory = Path.Combine(Path.GetTempPath(), "glimbar-bar-glass");
+			Directory.CreateDirectory(directory);
+			string timestamp = DateTime.Now.ToString("HHmmss", CultureInfo.InvariantCulture);
+			if (backdrop is null)
+			{
+				AppLogger.Log("Taskbar glass dump: no picture");
+				return;
+			}
+			using SKData png = backdrop.Image.Encode(SKEncodedImageFormat.Png, 90);
+			File.WriteAllBytes(Path.Combine(directory, "glass-" + timestamp + ".png"), png.ToArray());
+			AppLogger.Log($"Taskbar glass dump: {backdrop.Image.Width}x{backdrop.Image.Height} at {backdrop.Origin}, "
+				+ $"luminance {backdrop.Luminance:0.00}, scale {backdrop.Scale:0.00}");
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Taskbar glass dump: " + exception.Message);
+		}
+	}
+
+	public void RenderScene(TaskbarScene scene, string? label)
+	{
+		NeedsRedraw = false;
+		if (!IsVisibleOrRevealing())
+		{
+			return;
+		}
+		int revealOffset = _reveal.GetFadedHeight(GetRevealTravelPixels());
+		using CapturedFrame frame = _backdropCapture?.AcquireFrame() ?? default(CapturedFrame);
+		_taskbarRenderer.Backdrop = frame.Backdrop;
+		_taskbarRenderer.ScreenOrigin = new SKPointI(_windowLeft, _windowTop);
+		SaveGlassBackdrop(frame.Backdrop);
+		int hover = _hoveredSlotIndex >= 0 || _previewSlotIndex >= _layout.Slots.Count ? _hoveredSlotIndex : _previewSlotIndex;
+		var offsets = _pinDrag?.GetOffsets(_layout);
+		var pointer = new TaskbarPointer(hover, _pressedSlotIndex, _pinDrag is { PullsOff: false } ? null : label, GetLabelX(offsets))
+		{
+			Dragged = _pinDrag != null ? _pressedSlotIndex : -1,
+			Moved = offsets,
+			Swell = GetDockSwell(),
+			PullsOff = _pinDrag?.PullsOff == true
+		};
+		_lastFrameHadFileDrag = IsDraggingFiles();
+		_lastFileDragPoint = _fileDropTarget?.DragPoint ?? default(NativePoint);
+		_renderer.UseDisplayPixelGeometry = _taskbarRenderer.CanUseDisplayPixelGeometry();
+		try
+		{
+			// RenderFrame invokes the draw callback synchronously or skips a busy frame.
+			_drawState = (scene, pointer, revealOffset);
+			_taskbarRenderer.SlotAnimation = _slotAnimation.IsMoving ? _slotAnimation : null;
+			_renderer.RenderFrame(_drawFrame ??= DrawFrame);
+			_frameFailures = 0;
+			if (_renderer.LastFrameSkipped)
+			{
+				NeedsRedraw = true;
+			}
+			else
+			{
+				_lastRenderedScene = scene;
+				if (_waitingForFirstFrame)
+					ShowWindow();
+			}
+		}
+		catch (Exception exception)
+		{
+			NeedsRedraw = true;
+			if (_renderer.IsDeviceLost())
+			{
+				RecoverGraphicsDevice();
+			}
+			else if (++_frameFailures == 1)
+			{
+				AppLogger.Log("Taskbar frame failed, recovering: " + exception.Message);
+			}
+		}
+		finally
+		{
+			_drawState = default;
+			_taskbarRenderer.Backdrop = null;
+			_taskbarRenderer.SlotAnimation = null;
+		}
+	}
+
+	private void DrawFrame(SKCanvas canvas)
+	{
+		var (scene, pointer, revealOffset) = _drawState;
+		int saveCount = canvas.Save();
+		try
+		{
+			if (revealOffset != 0)
+			{
+				canvas.Translate(_side switch
+				{
+					IslandSide.Left => -revealOffset,
+					IslandSide.Right => revealOffset,
+					_ => 0,
+				}, IsVertical() ? 0 : revealOffset);
+			}
+			if (IsVertical())
+			{
+				if (_side == IslandSide.Left)
+				{
+					canvas.Translate(_overlayDepthPixels, 0f);
+				}
+				canvas.Concat(TaskbarOverlayRenderer.GetEdgeTransform(_side));
+			}
+			_taskbarRenderer.DrawTaskbar(canvas, DpiScale, GetLayoutWidth(), GetLayoutHeight(), scene, _layout, _slotAnimation.Width, pointer);
+		}
+		finally
+		{
+			canvas.RestoreToCount(saveCount);
+		}
+	}
+
+	private float GetLabelX(IReadOnlyDictionary<int, float>? offsets)
+	{
+		if (offsets != null && offsets.TryGetValue(_pressedSlotIndex, out float offset))
+		{
+			return GetSlotOriginX() + offset + _layout.Slots[_pressedSlotIndex].Slot.Width / 2f;
+		}
+		if (ActiveFileDrag is { } drag)
+		{
+			return ScreenToLayout(drag.DragPoint.X, drag.DragPoint.Y).X;
+		}
+		if (_hoveredSlotIndex < 0 || _hoveredSlotIndex >= _layout.Slots.Count)
+		{
+			return 0f;
+		}
+		PlacedSlot placedSlot = _layout.Slots[_hoveredSlotIndex];
+		float originX = TaskbarOverlayRenderer.GetSlotOriginX(GetLayoutWidth(), _layout, DpiScale);
+		DockSwell? dockSwell = GetDockSwell();
+		if (dockSwell is null)
+		{
+			return originX + placedSlot.X + placedSlot.Slot.Width / 2f;
+		}
+		return originX + dockSwell.Offsets[_hoveredSlotIndex] + dockSwell.Widths[_hoveredSlotIndex] / 2f;
+	}
+
+	private void RecoverGraphicsDevice()
+	{
+		long tickCount = Environment.TickCount64;
+		if (tickCount < _nextDeviceRecoveryTick)
+		{
+			return;
+		}
+		_nextDeviceRecoveryTick = tickCount + 1000;
+		try
+		{
+			_renderer.RecreateDevice();
+			string text;
+			if (_deviceRecoveryFailures <= 0)
+			{
+				text = "Taskbar: graphics device back";
+			}
+			else
+			{
+				text = $"Taskbar: graphics device back after {_deviceRecoveryFailures} failed tries";
+			}
+			AppLogger.Log(text);
+			_deviceRecoveryFailures = 0;
+		}
+		catch (Exception exception)
+		{
+			if (_deviceRecoveryFailures++ % 30 == 0)
+			{
+				AppLogger.Log($"Taskbar graphics device not back yet ({_deviceRecoveryFailures} tries): " + exception.Message);
+			}
+		}
+	}
+
+	public void CheckForAdapterChange()
+	{
+		if (_renderer.GetPreferredAdapterChange() is string adapter)
+		{
+			try
+			{
+				_renderer.SwitchAdapter(adapter);
+			}
+			catch (Exception exception)
+			{
+				AppLogger.Log("Graphics: the taskbar could not move to its screen's chip yet: " + exception.Message);
+			}
+			NeedsRedraw = true;
+		}
+	}
+
+	public void SimulateDeviceLoss()
+	{
+		_renderer.SimulateDeviceLoss();
+	}
+
+	public bool TryRecoverLostDevice()
+	{
+		if (!_renderer.IsDeviceLost())
+		{
+			return false;
+		}
+		RecoverGraphicsDevice();
+		NeedsRedraw = true;
+		return true;
+	}
+}

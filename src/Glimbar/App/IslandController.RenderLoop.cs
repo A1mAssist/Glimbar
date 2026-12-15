@@ -1,0 +1,401 @@
+using System;
+using System.Diagnostics;
+using System.Linq;
+using Glimbar.Core.Media.Lyrics;
+using Glimbar.Platform;
+using Glimbar.Platform.Graphics;
+using Glimbar.Platform.Interop;
+using Glimbar.Platform.Windows;
+using Glimbar.Rendering;
+using Glimbar.Scene;
+using Glimbar.Windowing;
+
+namespace Glimbar.App;
+
+internal sealed partial class IslandController
+{
+	private void RunRenderLoop()
+	{
+		HookGraphicsDeviceStall();
+		if (TrackMemoryGrowth)
+			D3D12CompositionRenderer.ShouldDumpMemory = message => LogMemoryGrowth($"{message} ({Environment.CurrentManagedThreadId})");
+
+		long previousFrame = Stopwatch.GetTimestamp();
+		var diagnostics = new LoopDiagnostics(_uptimeStopwatch.Elapsed.TotalSeconds);
+		var panelFrame = new PanelFrame(BuildPanelContent);
+		int failures = 0;
+		while (_renderLoopRunning)
+		{
+			try
+			{
+				diagnostics.BeginPass();
+				LogMemoryGrowth("the wait");
+				if (!IslandWindow.Overlay.ProcessPendingMessages())
+				{
+					RequestShutdown("Windows' quit message reached the loop");
+					break;
+				}
+				LogMemoryGrowth("the messages");
+				diagnostics.AfterMessages(this);
+				diagnostics.ApplyTestScenarios(this);
+				ProcessPendingWork();
+
+				double now = _uptimeStopwatch.Elapsed.TotalSeconds;
+				UpdateFrameServices(now);
+				var (nearby, open, refreshLayout) = UpdateWindowInteraction(now);
+				RefreshDesktopWidgetVisibility(now);
+				RefreshWidgetPanel();
+				double hudRemaining = UpdateHudVisibility(now, open);
+
+				long timestamp = Stopwatch.GetTimestamp();
+				float elapsed = (float)Stopwatch.GetElapsedTime(previousFrame, timestamp).TotalSeconds;
+				previousFrame = timestamp;
+				bool battery = IsOnBatteryPower();
+				bool islandAnimating = AdvanceIslandAnimations(elapsed, battery);
+				TickTaskbarFrame(now, elapsed, refreshLayout, HasForegroundFullscreenContent(), ref nearby);
+				bool animating = islandAnimating | NeedsTaskbarAnimationFrame();
+				TickAltTabRing(now, elapsed);
+				TickGraphicsAdapterWatcher(now);
+				animating |= NeedsAltTabRingFrame();
+				LogMemoryGrowth("the models, input and bar");
+				bool statsVisible = SynchronizeFrameContent(now, diagnostics);
+				LogWallpaperStartupOnce(now);
+				TickAnimationClock(now);
+
+				panelFrame.Begin(now);
+				RenderDesktopWidgets(now, panelFrame);
+				var (visible, drewIsland, skipped) = RenderIslands(now, battery, diagnostics, panelFrame);
+				LogMemoryGrowth("the island's pass");
+				bool drewTaskbar = UpdateTaskbarBars();
+				LogMemoryGrowth("the bar's frame");
+				bool drewRing = TryRenderAltTabRingFrame();
+				diagnostics.EndPass(this, drewIsland, drewTaskbar, drewRing);
+				LogMemoryGrowth("the ring's frame");
+				TickSnow(now);
+				LogMemoryGrowth("the snow");
+				CheckStallAndMemory(now);
+
+				if (PerformanceProfile.ShouldSkipFrame(visible || _chromaActive, animating))
+				{
+					TickMemoryMaintenance(false);
+					OverlayWindow.WaitForMessages([], Math.Min(100u, GetSnowFrameDelayMs(now)));
+					previousFrame = Stopwatch.GetTimestamp();
+				}
+				else
+				{
+					if (islandAnimating || open || HasTaskbarPointerInteraction())
+						_lastInteractionAt = now;
+					if (animating)
+					{
+						// Active animations include presentation time in the next frame delta.
+						bool presented = drewIsland || drewTaskbar || drewRing;
+						OverlayWindow.WaitForMessages([], FrameScheduling.AnimationDelay(presented, skipped));
+					}
+					else
+					{
+						WaitForNextUpdate(now, nearby, statsVisible, hudRemaining);
+						previousFrame = Stopwatch.GetTimestamp();
+					}
+				}
+				failures = 0;
+			}
+			catch (Exception error)
+			{
+				if (++failures >= 50)
+					throw;
+				if (failures == 1 || failures % 10 == 0)
+					AppLogger.Log($"Loop pass failed ({failures} in a row): {error}");
+				_redraw.Request();
+				OverlayWindow.WaitForMessages([], 100);
+				previousFrame = Stopwatch.GetTimestamp();
+			}
+		}
+	}
+
+	private void ProcessPendingWork()
+	{
+		StartupProfiler.RecordMilestoneOnce("the loop's first pass begins");
+		ApplyPendingSettings();
+		CommitHudRequest();
+		_noticeQueue.DisposeRetiredIcons(_isHudNoticeImage ??= IsHudNoticeImage);
+		_captureLibraryWatcher.ReleaseUnusedThumbnails();
+		_shelfThumbnailCache.DisposeRetiredImages();
+		OpenPendingCardPanel();
+		while (_pendingUiActions.TryDequeue(out var action))
+		{
+			try { action(); }
+			catch (Exception error) { AppLogger.Log("Loop work: " + error); }
+		}
+
+		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
+		if (_displayRebuildPending && now >= _displayRebuildAt)
+		{
+			_displayRebuildPending = false;
+			RebuildIslandLayout(true);
+			_monitorRecheckAt = _uptimeStopwatch.Elapsed.TotalSeconds + 1.5;
+		}
+		else if (_monitorRecheckAt >= 0 && now >= _monitorRecheckAt)
+		{
+			_monitorRecheckAt = -1;
+			CheckPrimaryMonitorBounds();
+		}
+		if (_defaultAudioDeviceChanged)
+		{
+			_defaultAudioDeviceChanged = false;
+			_audioOutputService.QueueDefaultDeviceRefresh();
+		}
+		if (_audioDevicesChanged)
+		{
+			_audioDevicesChanged = false;
+			_audioSessionMonitor.RequestDeviceRebind();
+		}
+		if (_audioRefreshRequested)
+		{
+			_audioRefreshRequested = false;
+			_audioSessionMonitor.DispatchPendingRefresh();
+		}
+		TickMediaSession();
+	}
+
+	private void UpdateFrameServices(double now)
+	{
+		TickStallRescue(now);
+		TickFocusTimer(now);
+		TickLockKeyState(now);
+		TickReminders(now);
+		if (_copiedClipboardText != null)
+		{
+			if (now < _clipboardFeedbackUntil + 0.05)
+				_redraw.Request();
+			else
+				_copiedClipboardText = null;
+		}
+	}
+
+	private (bool Nearby, bool Open, bool RefreshLayout) UpdateWindowInteraction(double now)
+	{
+		int shelfRows = (_shelfService.Items.Count + 3) / 4;
+		bool nearby = false, open = false;
+		IslandWindow? warmUpTarget = null;
+		bool refreshLayout = now >= _nextLayoutRefreshAt;
+		if (refreshLayout)
+		{
+			_nextLayoutRefreshAt = now + 0.5;
+			ApplyTaskbarAutoHide();
+		}
+		foreach (var window in _islandWindows)
+		{
+			window.ForegroundWatcher.PollForOcclusionChanges();
+			window.PanelController.SetShelfRowCount(shelfRows);
+			UpdateIslandPlacement(window);
+			if (window.IsHidden)
+				continue;
+			if (refreshLayout)
+				EnsureIslandOnTop(window);
+			window.UpdatePointer(now, out bool pointerNearby);
+			nearby |= pointerNearby;
+			if (pointerNearby || window.IsOpen)
+				warmUpTarget ??= window;
+			open |= window.IsOpen;
+			if (window.IsOpen)
+				_cardOpenedDuringOnboarding = true;
+		}
+		WarmUpCardPanels(now, nearby, open);
+		WarmUpSingleCardPanel(now, warmUpTarget);
+		bool fullscreen = _islandWindows.Any(window => window.CurrentOcclusion == Occlusion.Fullscreen);
+		bool suppressDrawers = fullscreen && !Win32NativeApi.IsCursorVisible();
+		_browserChromeController.SetClickThrough(suppressDrawers);
+		_browserChromeController.SetNoActivate(fullscreen);
+		LiquidMorphController.SuppressedByFullscreen = fullscreen;
+		_chatDrawer?.SetSuspended(suppressDrawers);
+		_phoneDrawer?.SetSuspended(suppressDrawers);
+		_lyricsDrawer?.SetSuspended(suppressDrawers);
+		return (nearby, open, refreshLayout);
+	}
+
+	private double UpdateHudVisibility(double now, bool open)
+	{
+		if (open && _hudKind == HudKind.Notification && _hudVisibleUntil > now)
+		{
+			if (_noticeHoverStartedAt < 0)
+				_noticeHoverStartedAt = now;
+			if (now - Math.Max(_noticeHoverStartedAt, _lastHudNoticeSelectionAt) >= 0.5)
+				DismissNotifications();
+			else
+				_hudVisibleUntil = Math.Max(_hudVisibleUntil, now + 1);
+		}
+		else
+		{
+			_noticeHoverStartedAt = -1;
+		}
+		double remaining = _hudVisibleUntil - now;
+		foreach (var window in _islandWindows)
+			window.PanelController.UpdateHud(remaining > 0, _hudKind);
+		return remaining;
+	}
+
+	private bool AdvanceIslandAnimations(float elapsed, bool battery)
+	{
+		bool animating = false;
+		foreach (var window in _islandWindows)
+		{
+			int steps = PerformanceProfile.GetFrameStepCount(_settings.Motion, window.RefreshRate, battery, window.IsFullscreenOrGame);
+			window.CompositionRenderer.SyncInterval = window.ScrollPhysics.GetSubsteps(steps);
+			window.PanelController.AdvanceAnimations(elapsed);
+			animating |= (window.PanelController.IsAnimating || window.Renderer.NeedsRedraw) && !window.IsHidden;
+		}
+		return animating;
+	}
+
+	private bool SynchronizeFrameContent(double now, LoopDiagnostics diagnostics)
+	{
+		diagnostics.BeginSync();
+		TickMusicVolume(now);
+		diagnostics.Mark(this, "music");
+		bool readStats = NeedsSystemStats();
+		bool statsVisible = IsStatsStripVisible();
+		if (readStats)
+		{
+			_systemStatsReader.RequestSampleIfDue(statsVisible ? 0.1 : 0.9);
+			foreach (var window in _islandWindows)
+			{
+				float width = window.Renderer.OverlayWidth;
+				if (width > 0)
+					window.PanelController.SetOverlayWidth(Math.Clamp(width, 76f, window.AvailableStageWidth));
+			}
+		}
+		diagnostics.Mark(this, "stats");
+		UpdateSystemStats();
+		diagnostics.Mark(this, "fps");
+		TickLiveActivity(now);
+		diagnostics.Mark(this, "activities");
+		UpdateIdleFaceText(now);
+		diagnostics.Mark(this, "idle face");
+		PersistActiveCardPanel();
+		SurfaceSafetyGuard.UpdateHeartbeat();
+		WallpaperSafetyGuard.ExpireStalePlaybackStart();
+		LogPerformanceDiagnostics(now);
+		diagnostics.Mark(this, "the rest");
+		diagnostics.EndSync();
+		return statsVisible;
+	}
+
+	private (bool Visible, bool Drew, bool Skipped) RenderIslands(double now, bool battery, LoopDiagnostics diagnostics, PanelFrame panelFrame)
+	{
+		bool visible = false, drew = false, skipped = false;
+		bool redrawAll = _redraw.Consume();
+		foreach (var window in _islandWindows)
+		{
+			if (window.IsHidden)
+			{
+				window.NeedsRedraw = true;
+				continue;
+			}
+			visible = true;
+			if (!window.PanelController.IsAnimating && !window.Renderer.NeedsRedraw && !redrawAll && !window.NeedsRedraw)
+				continue;
+
+			var media = _mediaSession.Snapshot;
+			var clock = DateTimeOffset.Now;
+			string message = _hudKind is HudKind.Charging or HudKind.Unplugged or HudKind.LowBattery
+				? GetBatteryTimeText() : _hudMessage;
+			var notices = _visibleHudNotices;
+			var hud = new HudContent(_hudKind, _audioOutputService.VolumeSnapshot, _powerStatusMonitor.Snapshot,
+				_displayBrightnessController.Snapshot, _connectedBluetoothDevice, notices.Current?.Item, message,
+				_screenColour, _lastLockChange, notices.Index, notices.Count);
+			panelFrame.EnsureContent();
+			long start = Stopwatch.GetTimestamp();
+			bool animating = window.PanelController.IsAnimating || window.Renderer.NeedsRedraw;
+			LogMemoryGrowth("before the island's frame");
+			panelFrame.Present(window, media, _mediaArtwork, hud, clock);
+			LogMemoryGrowth("the island's frame");
+			if (window.CompositionRenderer.LastFrameSkipped)
+			{
+				skipped = true;
+				window.NeedsRedraw = true;
+				diagnostics.RecordSkippedFrame();
+				continue;
+			}
+			double frameMs = window.CompositionRenderer.GetTotalRenderMilliseconds();
+			diagnostics.RecordDrawTime(start);
+			if ((animating || window.Renderer.NeedsAnimationFrame) && now > 10 && !IsAltTabRingOpen())
+				ObserveFrameRate(window, frameMs, battery);
+			_hasRenderedIsland = true;
+			StartupProfiler.RecordMilestoneOnce("the island's first frame");
+			if (window == IslandWindow)
+			{
+				LiquidMorphController.SetIslandBounds(window.GetIslandScreenBounds());
+				LiquidMorphController.SetIslandWindowHandle(window.Overlay.Handle);
+			}
+			drew = true;
+			diagnostics.RecordPresentation(_uptimeStopwatch.Elapsed.TotalMilliseconds);
+		}
+		return (visible, drew, skipped);
+	}
+
+	private void ObserveFrameRate(IslandWindow window, double frameMs, bool battery)
+	{
+		var physics = window.ScrollPhysics;
+		bool wasSlow = physics.IsThrottled();
+		int steps = PerformanceProfile.GetFrameStepCount(_settings.Motion, window.RefreshRate, battery, window.IsFullscreenOrGame);
+		physics.ObserveFrame(frameMs, window.RefreshRate, steps);
+		if (physics.IsThrottled() == wasSlow)
+			return;
+		AppLogger.Log(physics.IsThrottled()
+			? $"Frames run slow ({frameMs:0.0} ms): drawing at half rate to stay even"
+			: physics.IsFullRateTrialActive() ? "Frames: trying full rate again" : "Frames are quick again: full rate");
+	}
+
+	private void WaitForNextUpdate(double now, bool nearby, bool statsVisible, double hudRemaining)
+	{
+		if (_chromaActive || IsMediaVisibleWithMotionSetting(false) || _islandWindows.Any(window => !window.IsHidden && window.Renderer.NeedsAnimationFrame))
+		{
+			double start = _uptimeStopwatch.Elapsed.TotalSeconds;
+			if (_islandWindows.Any(window => window.PanelController.Mode == IslandMode.Expanded))
+				_lastInteractionAt = start;
+			TickMemoryMaintenance(nearby);
+			double interval = GetNextAnimationIntervalSeconds();
+			if (_nextAnimatedFrameAt < start - interval)
+				_nextAnimatedFrameAt = start;
+			OverlayWindow.WaitForAnimation(Math.Min((_nextAnimatedFrameAt - start) * 1000, GetSnowFrameDelayMs(start)));
+			double wake = _uptimeStopwatch.Elapsed.TotalSeconds;
+			if (wake >= _nextAnimatedFrameAt - 0.001)
+			{
+				_redraw.Request();
+				_nextAnimatedFrameAt = Math.Max(_nextAnimatedFrameAt + interval, wake);
+			}
+			return;
+		}
+
+		TickMemoryMaintenance(nearby);
+		uint delay = FrameScheduling.IdleDelay(nearby, hudRemaining);
+		if (NeedsPeriodicUpdate(statsVisible))
+		{
+			double interval = statsVisible ? 0.1 : 1;
+			double remaining = Math.Min(_nextPeriodicFrameAt - now, interval);
+			if (remaining <= 0)
+			{
+				_redraw.Request();
+				_nextPeriodicFrameAt = now + interval;
+				remaining = interval;
+			}
+			delay = FrameScheduling.LimitDelay(delay, remaining);
+		}
+		delay = Math.Min(delay, GetIdleFrameDelayMs(now));
+		delay = Math.Min(delay, GetIdleMediaDelayMs(now));
+		delay = Math.Min(delay, GetSnowFrameDelayMs(now));
+		if (IsFlyoutRegionAdjustmentActive())
+			delay = Math.Min(delay, 30u);
+		OverlayWindow.WaitForMessages([], delay);
+	}
+
+	private bool NeedsPeriodicUpdate(bool statsVisible)
+	{
+		bool chatVisible = IsChatEnabled(_settings) && _islandWindows.Any(window =>
+			window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == CardPanel.Chat);
+		return statsVisible || _focusTimer.IsRunning() || IsIdleOrStatsVisible() || HasLiveWidgetPanel() ||
+			HasNonIdleAgentSession() || _activeDurationTracker.IsSessionActive || _downloadFolderWatcher.NeedsPolling() ||
+			_exportFolderWatcher.NeedsPolling() || _obsClient.ObsState.Active || _screenRecorder.IsRecording() ||
+			DemoRecording || chatVisible || IsMediaVisibleWithMotionSetting(true);
+	}
+}

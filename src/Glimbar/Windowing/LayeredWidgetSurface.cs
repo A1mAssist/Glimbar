@@ -1,0 +1,181 @@
+using System;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using Glimbar.App;
+using Glimbar.Platform.Interop;
+using Glimbar.Platform.Windows;
+
+namespace Glimbar.Windowing;
+
+internal sealed class LayeredWidgetSurface : IDisposable
+{
+	private const int BytesPerPixel = 4;
+	private const uint UseAlphaBlending = 2;
+	private const byte SourceOver = 0;
+	private const byte SourceAlpha = 1;
+
+	[StructLayout(LayoutKind.Sequential)]
+	private struct PixelSize
+	{
+		public int Width;
+		public int Height;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	private struct BlendFunction
+	{
+		public byte BlendOp;
+		public byte BlendFlags;
+		public byte SourceConstantAlpha;
+		public byte AlphaFormat;
+	}
+
+	private nint _memoryDc;
+	private nint _dibSection;
+	private nint _previousBitmap;
+	private nint _pixelBuffer;
+	private PixelSize _size;
+	private bool _presentFailureLogged;
+	private DispatcherOperation? _scheduledUpdate;
+
+	// Keep the window procedure alive for as long as the surface owns the widget.
+	public HwndSourceHook? WindowMessageHook { get; set; }
+
+	public bool Update(nint hWnd, byte[] pixels, int width, int height)
+	{
+		if (hWnd == 0 || width <= 0 || height <= 0 || (long)width * height > pixels.Length / BytesPerPixel)
+		{
+			return false;
+		}
+		if (!EnsureSurface(width, height))
+		{
+			return false;
+		}
+		Marshal.Copy(pixels, 0, _pixelBuffer, width * height * BytesPerPixel);
+		return PresentLayeredWindow(hWnd);
+	}
+
+	public void UpdateWindow(nint hWnd)
+	{
+		if (_pixelBuffer != 0 && hWnd != 0)
+		{
+			PresentLayeredWindow(hWnd);
+		}
+	}
+
+	public void ScheduleUpdate(Dispatcher dispatcher, nint hWnd)
+	{
+		if (_scheduledUpdate?.Status == DispatcherOperationStatus.Pending)
+		{
+			return;
+		}
+		_scheduledUpdate = dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action<nint>(UpdateWindow), hWnd);
+	}
+
+	private bool PresentLayeredWindow(nint hWnd)
+	{
+		PixelPoint origin = default;
+		var blend = new BlendFunction
+		{
+			BlendOp = SourceOver,
+			SourceConstantAlpha = byte.MaxValue,
+			AlphaFormat = SourceAlpha
+		};
+		if (UpdateLayeredWindow(hWnd, 0, 0, ref _size, _memoryDc, ref origin, 0, ref blend, UseAlphaBlending))
+		{
+			StartupProfiler.RecordMilestoneOnce("the first widget's picture is up");
+			return true;
+		}
+		if (!_presentFailureLogged)
+		{
+			int error = Marshal.GetLastWin32Error();
+			AppLogger.Log($"Widgets: UpdateLayeredWindow failed ({error}); said once per widget");
+			_presentFailureLogged = true;
+		}
+		return false;
+	}
+
+	private bool EnsureSurface(int width, int height)
+	{
+		if (_dibSection != 0 && _size.Width == width && _size.Height == height)
+		{
+			return true;
+		}
+
+		ReleaseSurface();
+		_memoryDc = CreateCompatibleDC(0);
+		if (_memoryDc == 0)
+		{
+			return false;
+		}
+
+		// A negative DIB height preserves the top-down order of the premultiplied BGRA rows.
+		var header = new Win32NativeApi.BitmapInfoHeader
+		{
+			Size = (uint)Marshal.SizeOf<Win32NativeApi.BitmapInfoHeader>(),
+			Width = width,
+			Height = -height,
+			Planes = 1,
+			BitCount = BytesPerPixel * 8
+		};
+		_dibSection = Win32NativeApi.CreateDIBSection(_memoryDc, ref header, 0, out _pixelBuffer, 0, 0);
+		if (_dibSection == 0 || _pixelBuffer == 0)
+		{
+			ReleaseSurface();
+			return false;
+		}
+
+		nint previousBitmap = SelectObject(_memoryDc, _dibSection);
+		if (previousBitmap == 0 || previousBitmap == -1)
+		{
+			ReleaseSurface();
+			return false;
+		}
+		_previousBitmap = previousBitmap;
+		_size = new PixelSize { Width = width, Height = height };
+		return true;
+	}
+
+	private void ReleaseSurface()
+	{
+		if (_previousBitmap != 0)
+		{
+			SelectObject(_memoryDc, _previousBitmap);
+			_previousBitmap = 0;
+		}
+		if (_dibSection != 0)
+		{
+			Win32NativeApi.DeleteObject(_dibSection);
+			_dibSection = 0;
+		}
+		if (_memoryDc != 0)
+		{
+			DeleteDC(_memoryDc);
+			_memoryDc = 0;
+		}
+		_pixelBuffer = 0;
+		_size = default;
+	}
+
+	public void Dispose()
+	{
+		_scheduledUpdate?.Abort();
+		_scheduledUpdate = null;
+		ReleaseSurface();
+	}
+
+	[DllImport("user32.dll", SetLastError = true)]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	private static extern bool UpdateLayeredWindow(nint hWnd, nint dstDc, nint dstPoint, ref PixelSize size,
+		nint srcDc, ref PixelPoint srcPoint, uint colorKey, ref BlendFunction blend, uint flags);
+
+	[DllImport("gdi32.dll")]
+	private static extern nint CreateCompatibleDC(nint hdc);
+
+	[DllImport("gdi32.dll")]
+	private static extern bool DeleteDC(nint hdc);
+
+	[DllImport("gdi32.dll")]
+	private static extern nint SelectObject(nint hdc, nint gdiObject);
+}

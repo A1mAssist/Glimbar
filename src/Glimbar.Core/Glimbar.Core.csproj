@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Glimbar.Core</AssemblyName>
+    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <TargetFramework>net10.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <PropertyGroup>
+    <LangVersion>14.0</LangVersion>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+    <CheckForOverflowUnderflow>False</CheckForOverflowUnderflow>
+  </PropertyGroup>
+  <PropertyGroup>
+    <RootNamespace />
+  </PropertyGroup>
+  <ItemGroup>
+    <None Remove="Glimbar.Core.Fonts.geist-latin.woff2" />
+    <None Remove="Glimbar.Core.Fonts.geist-mono-latin.woff2" />
+    <EmbeddedResource Include="Glimbar.Core.Fonts.geist-latin.woff2" LogicalName="Glimbar.Core.Fonts.geist-latin.woff2" />
+    <EmbeddedResource Include="Glimbar.Core.Fonts.geist-mono-latin.woff2" LogicalName="Glimbar.Core.Fonts.geist-mono-latin.woff2" />
+  </ItemGroup>
+</Project>

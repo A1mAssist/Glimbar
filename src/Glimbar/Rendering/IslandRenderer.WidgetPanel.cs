@@ -1,0 +1,177 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Glimbar.Core.Formatting;
+using Glimbar.Core.Widgets;
+using Glimbar.Core.Widgets.Data;
+using Glimbar.Scene;
+using Glimbar.Windowing;
+using SkiaSharp;
+
+namespace Glimbar.Rendering;
+
+public sealed partial class IslandRenderer
+{
+	private WidgetArrangement? _widgetArrangement;
+	private (float Left, float Top, float Width, float RowHeight, int Visible) _widgetGrid;
+
+	internal WidgetArrangement GetWidgetArrangement(IReadOnlyList<WidgetTiles> tiles, SKRect bounds)
+	{
+		float rowHeight = (_metrics.WidgetsHeight - 12f - 28f - 8f) / 2f;
+		// The empty list renders one placeholder slot, so cache the number of input tiles.
+		int visible = Math.Min(tiles.Count, WidgetListNormalizer.MaxTiles);
+		var grid = (bounds.Left, bounds.Top, bounds.Width, rowHeight, visible);
+		// The caller can replace or reorder the list in place. Compare its visible slots by value.
+		if (_widgetArrangement is { } layout && _widgetGrid == grid)
+		{
+			int i = 0;
+			while (i < visible && layout.Slots[i].Tile == tiles[i]) i++;
+			if (i == visible) return layout;
+		}
+		_widgetArrangement = WidgetArrangementBuilder.BuildFromList(tiles, bounds.Left + 16f, bounds.Top + 28f, bounds.Width - 32f, rowHeight, 8f, 42f);
+		_widgetGrid = grid;
+		return _widgetArrangement;
+	}
+
+	private void DrawWidgetsPanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, DateTimeOffset now)
+	{
+		if (content.Reminders.Open)
+		{
+			DrawRemindersPanel(canvas, bounds, new SKRect(bounds.Left + 16f, bounds.Top + 28f, bounds.Right - 16f, bounds.Bottom - 12f), opacity, content.Reminders);
+			return;
+		}
+		float tickerHeight = ((content.Ticker.Count > 0 || content.TickerStatus.Length > 0) ? _metrics.TickerStripHeight : 0f);
+		WidgetArrangement arrangement = GetWidgetArrangement(content.Widgets, bounds);
+		SKPoint? pointer = GetPanelPointer();
+		if (_animationClock - _lastWidgetFrameAt > 0.5)
+		{
+			_widgetPanelOpenedAt = _animationClock;
+		}
+		_lastWidgetFrameAt = _animationClock;
+		for (int i = 0; i < arrangement.Slots.Count; i++)
+		{
+			WidgetSlot slot = arrangement.Slots[i];
+			SKRect tileBounds = SKRect.Create(slot.Box.X, slot.Box.Y, slot.Box.Width, slot.Box.Height);
+			float hoverAlpha = GetHitAlpha(IslandHit.WidgetSettings, IsPointInRect(pointer, tileBounds), (int)slot.Tile);
+			_fillPaint.Color = SubtleWhite.WithAlpha((byte)((20f + 10f * hoverAlpha) * opacity));
+			DrawRoundRect(canvas, tileBounds, ScaleByPanelFactor(16f), _fillPaint);
+			RegisterHit(IslandHit.WidgetSettings, tileBounds, (int)slot.Tile);
+			DrawWidgetContent(canvas, slot.Tile, tileBounds, opacity, content, now, pointer);
+		}
+		DrawRemindersDial(canvas, arrangement.DialX, arrangement.DialY, opacity, content.Reminders);
+		if (tickerHeight > 0f)
+		{
+			DrawTickerStrip(canvas, bounds, opacity, content);
+		}
+		DrawFocusCompletionConfetti(canvas, opacity);
+	}
+
+	private void DrawWidgetContent(SKCanvas canvas, WidgetTiles tile, SKRect bounds, float opacity, PanelContent content, DateTimeOffset now, SKPoint? pointer)
+	{
+		switch (WidgetTypeRules.ForDisplay(tile, content.Extras.ClockStyle))
+		{
+			case WidgetTiles.Date:
+				DrawCalendarWidget(canvas, bounds, opacity, content, now);
+				break;
+			case WidgetTiles.Timer:
+				DrawFocusTimerWidget(canvas, bounds, opacity, content, pointer);
+				break;
+			case WidgetTiles.Weather:
+				DrawWeatherWidget(canvas, bounds, opacity, content.Weather);
+				break;
+			case WidgetTiles.Stats:
+				DrawStatsWidget(canvas, bounds, opacity, content);
+				break;
+			case WidgetTiles.Clock:
+				{
+					IReadOnlyList<ClockCity>? cities = content.Extras.Cities;
+					if (cities != null && cities.Count > 1)
+					{
+						DrawMultiCityClockWidget(canvas, bounds, opacity, cities, now);
+					}
+					else
+					{
+						DrawWorldClockWidget(canvas, bounds, opacity, content.Extras, now);
+					}
+					break;
+				}
+			case WidgetTiles.Todo:
+				DrawTodoWidget(canvas, bounds, opacity, content.Extras, pointer);
+				break;
+			case WidgetTiles.Photos:
+				DrawPhotoWidget(canvas, bounds, opacity, content.Extras);
+				break;
+			case WidgetTiles.Battery:
+				DrawBatteryWidget(canvas, bounds, opacity, content, pointer);
+				break;
+			case WidgetTiles.DayClock:
+				DrawDayClockWidget(canvas, bounds, opacity, now);
+				break;
+			case WidgetTiles.AnalogClock:
+				DrawAnalogClockWidget(canvas, bounds, opacity, now);
+				break;
+			case WidgetTiles.PlainWeather:
+				DrawPlainWeatherWidget(canvas, bounds, opacity, content.Weather);
+				break;
+			case WidgetTiles.Text:
+				DrawTextWidget(canvas, bounds, opacity, content.Extras.Words);
+				break;
+			case WidgetTiles.Note:
+				DrawNoteWidget(canvas, bounds, opacity, content.Extras);
+				break;
+			case WidgetTiles.Countdown:
+				DrawCountdownWidget(canvas, bounds, opacity, content.Extras, now);
+				break;
+			case WidgetTiles.Calculator:
+				DrawCalculatorWidget(canvas, bounds, opacity, content.Extras);
+				break;
+			case WidgetTiles.Currency:
+				DrawCurrencyWidget(canvas, bounds, opacity, content.Extras);
+				break;
+			case WidgetTiles.Website:
+				DrawWebsiteStatusWidget(canvas, bounds, opacity, content.Extras);
+				break;
+			case WidgetTiles.Ping:
+				DrawPingWidget(canvas, bounds, opacity, content.Extras);
+				break;
+			case WidgetTiles.PlayTime:
+				DrawGamesWidget(canvas, bounds, opacity, content.Extras);
+				break;
+			case WidgetTiles.ScreenTime:
+				DrawAppTimeWidget(canvas, bounds, opacity, content.Extras);
+				break;
+			case WidgetTiles.Air:
+				DrawAirQualityTile(canvas, bounds, opacity, content.Weather);
+				break;
+			case WidgetTiles.Sun:
+				DrawSunTimesTile(canvas, bounds, opacity, content.Weather, now);
+				break;
+			case WidgetTiles.Progress:
+				DrawTimeProgressWidget(canvas, bounds, opacity, now);
+				break;
+			case WidgetTiles.MusicCover:
+				DrawCoverWidget(canvas, bounds, opacity);
+				break;
+			case WidgetTiles.MusicRecord:
+				DrawRecordWidget(canvas, bounds, opacity);
+				break;
+			default:
+				_textPaint.Color = GetMutedTextColor(153, opacity);
+				DrawText(canvas, EllipsizeText(GlimbarLocalization.Translate("Pick widgets in Settings > Widgets"), _captionFont, bounds.Width - 24f), bounds.MidX, bounds.MidY + 4f, SKTextAlign.Center, _captionFont, _textPaint);
+				break;
+		}
+	}
+
+	private void DrawWidgetCornerLabel(SKCanvas canvas, string label, float right, SKRect bounds, float opacity)
+	{
+		_textPaint.Color = GetAccentColor().WithAlpha((byte)(255f * opacity));
+		DrawText(canvas, label.ToUpper(CultureInfo.CurrentCulture), right, bounds.Top + 19f, SKTextAlign.Right, _captionFont, _textPaint);
+	}
+
+	private void DrawWidgetEmptyState(SKCanvas canvas, SKRect bounds, LucideIcon icon, string message, float opacity)
+	{
+		IconPainter.DrawCenteredIcon(canvas, icon, bounds.MidX, bounds.MidY - 8f, 18f, GetMutedTextColor(153, opacity));
+		_textPaint.Color = GetMutedTextColor(153, opacity);
+		DrawText(canvas, EllipsizeText(message, _captionFont, bounds.Width - 20f), bounds.MidX, bounds.MidY + 16f, SKTextAlign.Center, _captionFont, _textPaint);
+	}
+}

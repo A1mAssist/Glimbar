@@ -1,0 +1,32 @@
+namespace Glimbar.Platform.Interop;
+
+internal sealed record TrayMenuItem
+{
+	public int Id { get; set; }
+
+	public string Text { get; set; }
+
+	public bool Checked { get; set; }
+
+	public bool Enabled { get; set; }
+
+	public static readonly TrayMenuItem Separator = new TrayMenuItem(0, "");
+
+	public TrayMenuItem(int id, string text, bool @checked = false, bool enabled = true)
+	{
+		this.Id = id;
+		this.Text = text;
+		this.Checked = @checked;
+		this.Enabled = enabled;
+	}
+
+	public bool IsSeparator => Text.Length == 0;
+
+	public void Deconstruct(out int id, out string text, out bool isChecked, out bool enabled)
+	{
+		id = Id;
+		text = Text;
+		isChecked = Checked;
+		enabled = Enabled;
+	}
+}

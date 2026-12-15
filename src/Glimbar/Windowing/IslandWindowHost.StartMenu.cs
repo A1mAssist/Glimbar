@@ -1,0 +1,268 @@
+using System;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Glimbar.App;
+using Glimbar.Core.Clipboard;
+using Glimbar.Platform.Interop;
+using Glimbar.Scene;
+using Glimbar.Widgets;
+using Brush = System.Windows.Media.Brush;
+using Rectangle = System.Windows.Shapes.Rectangle;
+
+namespace Glimbar.Windowing;
+
+internal static partial class IslandWindowHost
+{
+	internal static bool IsStartMenuOpen => _launcherPanel?.IsOpen ?? false;
+
+	internal static void ToggleStartMenu(AppSettings settings, StartAnchor anchor, StartActions actions, OpenTiming openTiming)
+	{
+		if (_launcherPanel is { IsOpen: true } current)
+		{
+			current.Hide();
+			return;
+		}
+		if (Environment.TickCount64 - _lastLauncherInputTick < 250)
+			return;
+
+		long openedAt = Environment.TickCount64;
+		ApplyThemeSettings(settings);
+		string layoutKey = BuildStartMenuCacheKey(settings);
+		if (_launcherPanel is { } cached && cached.LayoutKey != layoutKey)
+		{
+			cached.Close();
+			_launcherPanel = null;
+		}
+		_launcherPanel ??= new AppLauncherPanel(layoutKey, settings);
+		_launcherPanel.Show(settings, anchor, actions, openTiming, openedAt);
+	}
+
+	private static string BuildStartMenuCacheKey(AppSettings settings) =>
+		string.Join('|', settings.Surface, settings.Accent, settings.Font,
+			GlimbarLocalization.CurrentLanguage.Code, _uiScale.ToString("0.###"),
+			SettingValueCoercion.CoerceBool(settings.HigherContrast, AccessibilitySettings.IsHighContrastEnabled()),
+			SettingValueCoercion.CoerceBool(settings.ReduceMotion, AccessibilitySettings.AreAnimationsDisabled()),
+			UseNativeWindowFrame(), _glassEnabled);
+
+	private static FrameworkElement BuildStartMenuPage(AppSettings settings, StartActions actions, Action onClose, Action onOpen, Action onNavigate)
+	{
+		var startPage = new StartMenuPage
+		{
+			SuspendLauncherDismissal = onClose,
+			Settings = settings,
+			ReactivateLauncher = onOpen,
+			Actions = actions,
+			HideLauncherWithoutRestoringFocus = onNavigate
+		};
+		Border separator = new Border
+		{
+			Height = 1.0,
+			Background = _rowSelectedBackgroundBrush,
+			Margin = new Thickness(-24.0, 0.0, -24.0, 0.0)
+		};
+		string userName = Environment.UserName;
+		Border avatar = new Border
+		{
+			Width = 28.0,
+			Height = 28.0,
+			CornerRadius = new CornerRadius(14.0),
+			Background = _rowHoverBackgroundBrush,
+			BorderBrush = _controlBorderBrush,
+			BorderThickness = new Thickness(1.0),
+			ClipToBounds = true,
+			Child = CreateAccountAvatar(userName)
+		};
+		StackPanel account = new StackPanel
+		{
+			Orientation = Orientation.Horizontal,
+			VerticalAlignment = VerticalAlignment.Center,
+			Margin = new Thickness(6.0, 4.0, 12.0, 4.0)
+		};
+		account.Children.Add(avatar);
+		account.Children.Add(new TextBlock
+		{
+			Text = userName,
+			Foreground = _primaryTextBrush,
+			FontFamily = _bodyFontFamily,
+			FontSize = 13.0,
+			Margin = new Thickness(10.0, 0.0, 0.0, 0.0),
+			VerticalAlignment = VerticalAlignment.Center
+		});
+		StackPanel shortcuts = new StackPanel
+		{
+			Orientation = Orientation.Horizontal,
+			HorizontalAlignment = HorizontalAlignment.Right,
+			VerticalAlignment = VerticalAlignment.Center
+		};
+		shortcuts.Children.Add(CreateStartMenuActionButton(LucideIcon.Folder, "Files", startPage.OpenFileExplorer));
+		shortcuts.Children.Add(CreateStartMenuActionButton(LucideIcon.Settings, "Windows Settings", startPage.OpenWindowsSettings));
+		shortcuts.Children.Add(CreateStartMenuActionButton(LucideIcon.Power, "Power", startPage.ShowPowerMenu));
+		Button accountButton = new Button
+		{
+			Content = account,
+			HorizontalAlignment = HorizontalAlignment.Left,
+			VerticalAlignment = VerticalAlignment.Center,
+			Cursor = Cursors.Hand,
+			Background = Brushes.Transparent,
+			BorderThickness = new Thickness(0.0),
+			Focusable = false,
+			ToolTip = userName,
+			Template = CreateStartMenuButtonTemplate()
+		};
+		accountButton.Click += startPage.OnAccountClick;
+		Grid footer = new Grid
+		{
+			Height = 60.0
+		};
+		footer.Children.Add(accountButton);
+		footer.Children.Add(shortcuts);
+		return new StackPanel
+		{
+			Margin = new Thickness(0.0, 12.0, 0.0, 0.0),
+			Children =
+			{
+				separator,
+				footer
+			}
+		};
+	}
+
+	private static FrameworkElement CreateLucideIconShape(LucideIcon icon, double size, Brush brush)
+	{
+		return new Rectangle
+		{
+			Width = size,
+			Height = size,
+			OpacityMask = new ImageBrush(RenderLucideIcon(icon, size)),
+			SnapsToDevicePixels = true,
+			Fill = brush
+		};
+	}
+
+	private static FrameworkElement CreateAccountAvatar(string userName)
+	{
+		ImageSource? accountPicture = LoadWindowsAccountPicture();
+		if (accountPicture is not null)
+		{
+			return new System.Windows.Controls.Image
+			{
+				Width = 28.0,
+				Height = 28.0,
+				Source = accountPicture,
+				Stretch = Stretch.UniformToFill,
+				Clip = new EllipseGeometry(new Rect(0.0, 0.0, 28.0, 28.0))
+			};
+		}
+
+		return new TextBlock
+		{
+			Text = userName.Length > 0 ? userName.Substring(0, 1).ToUpperInvariant() : "?",
+			Foreground = _primaryTextBrush,
+			FontFamily = _bodyFontFamily,
+			FontSize = 13.0,
+			FontWeight = FontWeights.SemiBold,
+			HorizontalAlignment = HorizontalAlignment.Center,
+			VerticalAlignment = VerticalAlignment.Center
+		};
+	}
+
+	internal static ImageSource? LoadWindowsAccountPicture()
+	{
+		try
+		{
+			string? path = WindowsAccountPictureReader.GetCurrentUserPicturePath();
+			if (path is null)
+				return null;
+
+			BitmapImage image = new();
+			image.BeginInit();
+			image.CacheOption = BitmapCacheOption.OnLoad;
+			image.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+			image.DecodePixelWidth = 96;
+			image.UriSource = new Uri(path, UriKind.Absolute);
+			image.EndInit();
+			image.Freeze();
+			return image;
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException
+			or ArgumentException or NotSupportedException or FormatException or System.Runtime.InteropServices.COMException)
+		{
+			AppLogger.Log("Start: Windows account picture is unavailable: " + exception.Message);
+		}
+		return null;
+	}
+
+	private static ControlTemplate CreateStartMenuButtonTemplate()
+	{
+		ControlTemplate controlTemplate = new ControlTemplate(typeof(Button));
+		FrameworkElementFactory frameworkElementFactory = new FrameworkElementFactory(typeof(Border), "Back");
+		frameworkElementFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(8.0));
+		frameworkElementFactory.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+		FrameworkElementFactory contentPresenter = new FrameworkElementFactory(typeof(ContentPresenter));
+		contentPresenter.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+		contentPresenter.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+		frameworkElementFactory.AppendChild(contentPresenter);
+		controlTemplate.VisualTree = frameworkElementFactory;
+		Trigger trigger = new Trigger
+		{
+			Property = UIElement.IsMouseOverProperty,
+			Value = true
+		};
+		trigger.Setters.Add(new Setter(Border.BackgroundProperty, _rowHoverBackgroundBrush, "Back"));
+		controlTemplate.Triggers.Add(trigger);
+		return controlTemplate;
+	}
+
+	private static ScrollViewer WrapInWheelScrollViewer(FrameworkElement content)
+	{
+		return new WheelScrollViewer
+		{
+			Content = content,
+			VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+			HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+			PanningMode = PanningMode.VerticalOnly,
+			Focusable = false
+		};
+	}
+
+	internal static PixelRect ComputeStartMenuBounds(StartAnchor anchor, int width, int height, int margin)
+	{
+		int minTop = anchor.ScreenTop + margin;
+		if (anchor.Edge is IslandSide.Left or IslandSide.Right)
+		{
+			int left = anchor.Edge == IslandSide.Left ? anchor.BarRight + margin : anchor.BarLeft - width - margin;
+			int top = Math.Clamp(anchor.ButtonTop, minTop, Math.Max(minTop, anchor.ScreenBottom - height - margin));
+			return new PixelRect(left, top, width, height);
+		}
+
+		int minLeft = anchor.ScreenLeft + margin;
+		int centered = (anchor.ScreenLeft + anchor.ScreenRight) / 2 - width / 2;
+		int x = Math.Clamp(centered, minLeft, Math.Max(minLeft, anchor.ScreenRight - width - margin));
+		int y = Math.Max(minTop, anchor.BarTop - height - margin);
+		return new PixelRect(x, y, width, height);
+	}
+
+	internal static Button CreateStartMenuActionButton(LucideIcon icon, string tooltip, Action onClick)
+	{
+		Button button = new Button();
+		button.Content = CreateLucideIconShape(icon, 17.0, _primaryTextBrush);
+		button.Width = 36.0;
+		button.Height = 36.0;
+		button.Margin = new Thickness(4.0, 0.0, 0.0, 0.0);
+		button.Cursor = Cursors.Hand;
+		button.ToolTip = GlimbarLocalization.Translate(tooltip);
+		button.Background = Brushes.Transparent;
+		button.BorderThickness = new Thickness(0.0);
+		button.Focusable = false;
+		button.Template = CreateStartMenuButtonTemplate();
+		button.Click += delegate
+		{
+			onClick();
+		};
+		return button;
+	}
+}

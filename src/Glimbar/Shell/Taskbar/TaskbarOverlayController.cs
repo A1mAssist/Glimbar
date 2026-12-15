@@ -1,0 +1,124 @@
+using System;
+using System.Collections.Generic;
+using Glimbar.Core.Common;
+using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Taskbar.Model;
+using Glimbar.Platform.Graphics;
+using Glimbar.Platform.Interop;
+using Glimbar.Scene;
+using Glimbar.Widgets;
+using Glimbar.Windowing;
+
+namespace Glimbar.Shell.Taskbar;
+
+internal sealed partial class TaskbarOverlayController : IDisposable
+{
+	private readonly D3D12CompositionRenderer _renderer;
+	private readonly OverlayWindow _overlayWindow;
+	private readonly TaskbarOverlayRenderer _taskbarRenderer;
+
+	public bool ReduceMotion { get; set; }
+	public float DpiScale { get; private set; }
+	public bool NeedsRedraw { get; set; }
+	public bool IsPreviewOpen { get; set; }
+	public bool IsMenuOrFlyoutOpen { get; set; }
+	public Func<TaskbarSlot, bool>? IsPinnedSlot { get; set; }
+	public nint LastOverlappingWindow { get; set; }
+	public nint LastPolledForegroundWindow { get; private set; }
+	public nint ForegroundBeforePress { get; private set; }
+
+	public event Action<TaskbarPress>? SlotClicked;
+	public event Action<TaskbarPress, int>? SlotMouseWheel;
+	public event Action<TaskbarSlot>? DragHoverActivationRequested;
+	public event Action<int, int>? PinReorderRequested;
+	public event Action<TaskbarSlot>? UnpinRequested;
+	public event Action<IReadOnlyList<string>, int>? FilesDropped;
+	public event Action? DisplayChanged;
+
+	public string FrameTimings => _renderer.DescribeFrameTimings();
+	public OverlayWindow Window => _overlayWindow;
+	public TaskbarOverlayRenderer TaskbarRenderer => _taskbarRenderer;
+
+	public bool WasLastFrameSkipped() => _renderer.LastFrameSkipped;
+
+	public bool IsVisibleOrRevealing() => !_hidden || !_reveal.Gone;
+
+	public TaskbarOverlayController()
+	{
+		_renderer = new D3D12CompositionRenderer { FramePacingEnabled = true, SkipBusyFrames = true };
+		_widthSpring = new SpringState(SpringSpec.Overlay);
+		_layout = TaskbarLayoutBuilder.ArrangeSlots(Array.Empty<TaskbarSlot>());
+		_hoveredSlotIndex = -1;
+		_pressedSlotIndex = -1;
+		_hoverStartedAt = double.MaxValue;
+		_reveal = BarReveal.RevealStart;
+		_lastKeepVisibleAt = double.MinValue;
+		_lastMaximizedAt = double.MinValue;
+		_overlayWindow = new OverlayWindow { QuitOnDestroy = false };
+		_taskbarRenderer = new TaskbarOverlayRenderer();
+		DpiScale = 1f;
+		NeedsRedraw = true;
+		_dockScalePercent = 140;
+		_previewSlotIndex = -1;
+		_dragHoverGate = new RepeatPressGate();
+		_workAreaOverride = new WorkAreaOverride();
+		_workAreaRestoreMonitor = new WorkAreaRestoreMonitor();
+		_side = IslandSide.Bottom;
+		_lastVisibilityLogAt = double.MinValue;
+		_lastWindowScanAt = double.MinValue;
+	}
+
+	public void InitializeOverlay(MonitorInfo monitor, bool autoHide = false, bool islandStyle = false,
+		IslandSide side = IslandSide.Bottom, int verticalTopInsetPixels = 0)
+	{
+		_monitorInfo = monitor;
+		_autoHide = autoHide;
+		_side = side is IslandSide.Left or IslandSide.Right ? side : IslandSide.Bottom;
+		_taskbarRenderer.Edge = _side;
+		_islandPadding = islandStyle ? 8f : 0f;
+		_taskbarRenderer.IsIslandStyle = islandStyle;
+		DpiScale = Win32NativeApi.GetMonitorDpi(in monitor, 96u) / 96f;
+		_stripThicknessPixels = (int)MathF.Round((46f + _islandPadding) * DpiScale);
+		_verticalTopInset = IsVertical() ? Math.Clamp(verticalTopInsetPixels, 0, Math.Max(0, monitor.Bounds.Height - (int)(MinimumVerticalLengthDip * DpiScale))) : 0;
+		_barLengthPixels = IsVertical() ? monitor.Bounds.Height - _verticalTopInset : monitor.Bounds.Width;
+		_taskbarRenderer.BarLength = _barLengthPixels / DpiScale;
+		_overlayDepthPixels = (int)MathF.Round((46f + _islandPadding + (IsVertical() ? 240f : 56f)) * DpiScale);
+		SetWindowOrigin(GetEdgeCoordinate(monitor.Bounds));
+
+		_overlayWindow.Create(_windowLeft, _windowTop, GetWindowWidthPixels(), GetWindowHeightPixels());
+		_overlayWindow.EnableActivation();
+		_overlayWindow.KeepForegroundOnClick = IsPointerOverInputIndicator;
+		_overlayWindow.HitTest = HitTestOverlay;
+		_overlayWindow.MouseMoved += HandlePointerMove;
+		_overlayWindow.MouseLeft += ClearPointerState;
+		_overlayWindow.LeftButtonChanged += HandleLeftButton;
+		_overlayWindow.MouseActivating += RecordForegroundBeforeActivation;
+		_overlayWindow.RightClicked += HandleRightClick;
+		_overlayWindow.MouseWheel += HandleMouseWheel;
+		_overlayWindow.UseMouseWheelHook = true;
+		_overlayWindow.DisplayChanged += RaiseDisplayChanged;
+
+		_appBar = new TaskbarAppBar(_overlayWindow.Handle);
+		_overlayWindow.SetAppBarMessageId(_appBar.CallbackMessageId);
+		_overlayWindow.AppBarMessage += HandleAppBarMessage;
+		RefreshAppBar();
+		_renderer.Initialize(_overlayWindow.Handle, GetWindowWidthPixels(), GetWindowHeightPixels());
+		_fileDropTarget = new TaskbarFileDropTarget(_overlayWindow.Handle);
+		_fileDropTarget.FilesDropped += HandleFilesDropped;
+		_reveal = ReduceMotion ? BarReveal.CreateFullyShown() : BarReveal.RevealStart;
+	}
+
+	private void RaiseDisplayChanged() => DisplayChanged?.Invoke();
+
+	public void Dispose()
+	{
+		_appBar?.Dispose();
+		_workAreaOverride.RestoreWorkArea();
+		_fileDropTarget?.Dispose();
+		_backdropCapture?.Dispose();
+		CaptureExclusionState.UnregisterWindow(_overlayWindow.Handle);
+		_taskbarRenderer.Dispose();
+		_renderer.Dispose();
+		_overlayWindow.Dispose();
+	}
+}

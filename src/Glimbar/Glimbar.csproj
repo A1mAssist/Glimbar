@@ -1,0 +1,70 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Glimbar</AssemblyName>
+    <OutputType>WinExe</OutputType>
+    <StartupObject>Glimbar.App.Program</StartupObject>
+    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <UseWPF>True</UseWPF>
+    <!-- ManagedShell's task and tray services reference the WinForms runtime. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <PropertyGroup>
+    <LangVersion>14.0</LangVersion>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+    <CheckForOverflowUnderflow>False</CheckForOverflowUnderflow>
+  </PropertyGroup>
+  <PropertyGroup>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RootNamespace />
+  </PropertyGroup>
+  <ItemGroup>
+    <None Remove="Glimbar.Localization.strings.en.json" />
+    <None Remove="Glimbar.Localization.strings.zh-Hans.json" />
+    <None Remove="Glimbar.Assets.logo-128.png" />
+    <None Remove="Glimbar.Assets.effects.chroma.ps" />
+    <None Remove="Glimbar.Assets.effects.chromablack.ps" />
+    <EmbeddedResource Include="Glimbar.Localization.strings.en.json" LogicalName="Glimbar.Localization.strings.en.json" />
+    <EmbeddedResource Include="Glimbar.Localization.strings.zh-Hans.json" LogicalName="Glimbar.Localization.strings.zh-Hans.json" />
+    <EmbeddedResource Include="Glimbar.Assets.logo-128.png" LogicalName="Glimbar.Assets.logo-128.png" />
+    <EmbeddedResource Include="Glimbar.Assets.effects.chroma.ps" LogicalName="Glimbar.Assets.effects.chroma.ps" />
+    <EmbeddedResource Include="Glimbar.Assets.effects.chromablack.ps" LogicalName="Glimbar.Assets.effects.chromablack.ps" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Glimbar.Core\Glimbar.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="HarfBuzzSharp" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.Direct3D.Vortice" />
+    <PackageReference Include="SkiaSharp.HarfBuzz" />
+    <PackageReference Include="Vortice.Direct3D11" />
+    <PackageReference Include="Vortice.Direct3D12" />
+    <PackageReference Include="Vortice.DirectComposition" />
+    <PackageReference Include="Vortice.DirectX" />
+    <PackageReference Include="Vortice.DXGI" />
+    <PackageReference Include="Vortice.Mathematics" />
+    <PackageReference Include="Vortice.MediaFoundation" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="ManagedShell" />
+    <PackageReference Include="Microsoft.Web.WebView2" />
+    <PackageReference Include="NAudio.Core" />
+    <PackageReference Include="NAudio.Wasapi" />
+    <PackageReference Include="QRCoder" />
+    <PackageReference Include="System.Management" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Update="Glimbar.Localization.strings.*.json">
+      <WithCulture>false</WithCulture>
+    </EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="Assets\Fonts\**\*"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

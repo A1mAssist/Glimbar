@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <title>Glimbar · Unfold in graphite and violet</title>
+  <defs>
+    <linearGradient id="back" x2="0" y2="1"><stop offset=".5" stop-color="#100E16"/><stop offset=".8" stop-color="#282431"/><stop offset="1" stop-color="#443C51"/></linearGradient>
+    <linearGradient id="front" x2=".22" y2="1"><stop offset=".45" stop-color="#170D29"/><stop offset=".81" stop-color="#41256B"/><stop offset="1" stop-color="#7543B8"/></linearGradient>
+    <linearGradient id="case" x2=".12" y2="1"><stop stop-color="#302D36"/><stop offset=".48" stop-color="#19171F"/><stop offset="1" stop-color="#0A090D"/></linearGradient>
+    <linearGradient id="rim" x1=".16" y1=".1" x2=".76" y2="1"><stop stop-color="#898391"/><stop offset=".53" stop-color="#4A4454"/><stop offset="1" stop-color="#181320"/></linearGradient>
+    <linearGradient id="cover" x1=".1" y1=".14" x2=".88" y2=".95"><stop stop-color="#F1D9FF"/><stop offset=".52" stop-color="#B17AF6"/><stop offset="1" stop-color="#642AB1"/></linearGradient>
+  </defs>
+  <rect x="30" y="62" width="68" height="52" rx="21" fill="url(#back)" stroke="#685D7D" stroke-width="1"/>
+  <rect x="17" y="43" width="94" height="53" rx="23" fill="url(#front)" stroke="#9461DA" stroke-width="1"/>
+  <rect x="4" y="17" width="120" height="59" rx="29.5" stroke="url(#rim)" stroke-width="2" fill="url(#case)"/>
+  <rect x="18" y="31" width="31" height="31" rx="10" fill="url(#cover)"/>
+  <path d="M18 51c10 1 17-13 31-11v4C33 44 29 59 19 56Z" fill="#FFF9FF" opacity=".9"/>
+  <path d="M72 42v9m11-19v29m11-23v17m11-14v11" stroke="#D3ADFF" stroke-width="6.5" stroke-linecap="round"/>
+</svg>

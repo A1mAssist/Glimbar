@@ -1,0 +1,337 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Glimbar.App;
+using Glimbar.Widgets;
+
+namespace Glimbar.Windowing;
+
+internal static partial class IslandWindowHost
+{
+	private sealed partial class GeneralSettingsPage
+	{
+		private static readonly string[] PageOrder =
+		[
+			"General", "Accessibility", "Appearance", "Island", "Taskbar", "Panels", "Widgets",
+			"Extensions", "Keys", "Advanced", "About"
+		];
+
+		private readonly List<(string Name, Button Button, UIElement Indicator)> _navigation = [];
+		private readonly WheelScrollViewer _content = new()
+		{
+			VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+			PanningMode = PanningMode.VerticalOnly
+		};
+		private readonly Border _previewFrame = new()
+		{
+			Margin = new Thickness(36, 10, 36, 4),
+			Visibility = Visibility.Collapsed
+		};
+		private TextBox? _searchBox;
+		private StackPanel? _pageBeforeSearch;
+		private double _offsetBeforeSearch;
+		private string? _selectedPage;
+		// Reuse the last two rendered lists for backspace and returning to a recent query.
+		// Keep them with this view so a refresh releases the controls and their event handlers.
+		private sealed record ResultPage(string Query, SearchEntry[] Rows, int Total, StackPanel Panel);
+		private ResultPage? _lastResults;
+		private ResultPage? _previousResults;
+		private Action? _clearHighlight;
+		private AppSettings? _indexedSettings;
+		private SearchEntry[]? _searchIndex;
+
+		public FrameworkElement BuildNavigation()
+		{
+			_settingsScrollViewer = _content;
+			var body = new DockPanel();
+			DockPanel.SetDock(_previewFrame, Dock.Top);
+			body.Children.Add(_previewFrame);
+			body.Children.Add(AddScrollFade(_content));
+
+			var root = new DockPanel();
+			var title = CreateDraggableSettingsRow("Settings");
+			var sidebar = CreateSidebar();
+			DockPanel.SetDock(title, Dock.Top);
+			DockPanel.SetDock(sidebar, Dock.Left);
+			root.Children.Add(title);
+			root.Children.Add(sidebar);
+			root.Children.Add(body);
+			RestoreNavigation();
+			return root;
+		}
+
+		private Border CreateSidebar()
+		{
+			var (box, input) = CreateSettingsSearchBox();
+			_searchBox = input;
+			input.TextChanged += (_, _) => Search(input.Text.Trim());
+			input.PreviewKeyDown += (_, key) =>
+			{
+				if (key.Key == Key.Escape)
+				{
+					if (input.Text.Length > 0) input.Clear();
+					else Window.GetWindow(input)?.Close();
+					key.Handled = true;
+				}
+				else if (key.Key == Key.Enter && _lastResults is { Rows.Length: > 0 } results && IsCurrent(results))
+				{
+					GoToResult(results.Rows[0]);
+					key.Handled = true;
+				}
+			};
+
+			var buttons = new StackPanel { Margin = new Thickness(12, 0, 12, 16) };
+			var template = CreateCompactButtonTemplate();
+			foreach (string name in PageOrder)
+			{
+				var (label, indicator) = CreateStatusIndicatorRow(name);
+				var button = new Button
+				{
+					Content = label,
+					HorizontalContentAlignment = HorizontalAlignment.Stretch,
+					Height = 36,
+					Padding = new Thickness(12, 0, 12, 0),
+					Margin = new Thickness(0, 0, 0, 2),
+					Background = Brushes.Transparent,
+					Foreground = _secondaryTextBrush,
+					BorderThickness = new Thickness(0),
+					FontFamily = _bodyFontFamily,
+					FontSize = 13.5,
+					Cursor = Cursors.Hand,
+					Template = template
+				};
+				AutomationProperties.SetName(button, GlimbarLocalization.Translate(name));
+				button.Click += (_, _) => SelectPage(name);
+				_navigation.Add((name, button, indicator));
+				buttons.Children.Add(button);
+			}
+
+			var sidebar = new DockPanel();
+			var search = new Border { Margin = new Thickness(12, 4, 12, 0), Child = box };
+			DockPanel.SetDock(search, Dock.Top);
+			sidebar.Children.Add(search);
+			sidebar.Children.Add(AddScrollFade(new WheelScrollViewer
+			{
+				VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+				PanningMode = PanningMode.VerticalOnly,
+				Content = buttons,
+				Focusable = false
+			}));
+			return new Border
+			{
+				Width = 216,
+				BorderBrush = _rowSelectedBackgroundBrush,
+				BorderThickness = new Thickness(0, 0, 1, 0),
+				Child = sidebar
+			};
+		}
+
+		private void SelectPage(string name)
+		{
+			if (_settingsScrollViewer != _content) return;
+			CancelSettingsSearch();
+			_clearHighlight?.Invoke();
+			if (_settingsPageId is { } previous)
+				RunDeferredActions(previous);
+			var panel = EnsurePage(name);
+			if (name is "Gaming" or "Online widgets") _refreshWidgetToggles?.Invoke();
+			if (name == "Web workspace") _refreshWebShortcuts?.Invoke();
+			_settingsPageId = name;
+			_pageBeforeSearch = null;
+			if (_searchBox is { Text.Length: > 0 })
+				_searchBox.Clear();
+			UpdateSelection(name);
+			_content.Content = panel;
+			_content.ScrollToTop();
+		}
+
+		private void GoToSetting(string page, FrameworkElement row)
+		{
+			SelectPage(page);
+			ScrollToSetting(row);
+		}
+
+		private void GoToResult(SearchEntry match)
+		{
+			if (match.Destination is { } page)
+			{
+				SelectPage(page);
+				return;
+			}
+			SelectPage(match.Page);
+			// Titles can repeat on one page. A just-committed draft can also change an agent's URL.
+			FrameworkElement? target = null;
+			foreach (var entry in _settingsSearchEntries)
+			{
+				if (entry.Page != match.Page || entry.Title != match.Title || entry.Row.Visibility != Visibility.Visible) continue;
+				target ??= entry.Row;
+				if (entry.Description != match.Description) continue;
+				target = entry.Row;
+				break;
+			}
+			if (target != null) ScrollToSetting(target);
+		}
+
+		private void UpdateSelection(string? page)
+		{
+			if (page != null && FindExtension(page) != null) page = "Extensions";
+			if (page == _selectedPage) return;
+			bool showPreview = page is "Appearance" or "Island" or "Accessibility";
+			if (showPreview && _preview == null)
+				_previewFrame.Child = _preview = new IslandSurfaceHost(Latest, SelectPreviewBackground);
+			_previewFrame.Visibility = showPreview ? Visibility.Visible : Visibility.Collapsed;
+			foreach (var (name, button, indicator) in _navigation)
+			{
+				if (name != page && name != _selectedPage) continue;
+				bool selected = name == page;
+				button.Background = selected ? _rowHoverBackgroundBrush : Brushes.Transparent;
+				button.Foreground = selected ? _primaryTextBrush : _secondaryTextBrush;
+				button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+				indicator.Visibility = selected ? Visibility.Visible : Visibility.Hidden;
+				if (selected)
+					button.BringIntoView();
+			}
+			_selectedPage = page;
+		}
+
+		// Widget and playback updates can publish a new snapshot while a query is running.
+		// Only retry when a field that contributes to the index changed.
+		private static bool SameSearchSettings(AppSettings? indexed, AppSettings current) =>
+			ReferenceEquals(indexed, current) || indexed != null
+			&& indexed.Language == current.Language && indexed.Surface == current.Surface
+			&& indexed.ReplaceVolumeFlyout == current.ReplaceVolumeFlyout && indexed.NotifyPort == current.NotifyPort
+			&& indexed.CustomAgents == current.CustomAgents && indexed.WebExtensions == current.WebExtensions
+			&& indexed.WebPins == current.WebPins && indexed.ClockStyle == current.ClockStyle;
+
+		private async void Search(string query)
+		{
+			if (_settingsScrollViewer != _content) return;
+			if (query.Length == 0)
+			{
+				CancelSettingsSearch();
+				if (_pageBeforeSearch != null)
+				{
+					_content.Content = _pageBeforeSearch;
+					_pageBeforeSearch = null;
+					UpdateSelection(_settingsPageId);
+					_content.ScrollToVerticalOffset(_offsetBeforeSearch);
+				}
+				return;
+			}
+
+			if (_pageBeforeSearch == null)
+			{
+				_pageBeforeSearch = _content.Content as StackPanel;
+				_offsetBeforeSearch = _content.VerticalOffset;
+				UpdateSelection(null);
+				if (_searchIndex == null)
+					_content.Content = CreateSearchPanel(GlimbarLocalization.Translate("Searching…"));
+			}
+			// Keystrokes share a single index build. Only the latest complete result is published.
+			if (_pendingSettingsSearch != null) return;
+			using var request = _pendingSettingsSearch = new CancellationTokenSource();
+			try
+			{
+				while (!request.IsCancellationRequested)
+				{
+					await Dispatcher.Yield(DispatcherPriority.Background);
+					if (request.IsCancellationRequested) return;
+					var settings = Latest;
+					query = _searchBox!.Text.Trim();
+					var context = Context;
+					var index = SameSearchSettings(_indexedSettings, settings) ? _searchIndex : null;
+					var result = await Task.Run(() =>
+					{
+						var entries = index ?? BuildSettingsIndex(settings, context);
+						return (Index: entries, Matches: FindSettings(entries, query, request.Token));
+					});
+					if (request.IsCancellationRequested) return;
+					_indexedSettings = settings;
+					_searchIndex = result.Index;
+					if (query != _searchBox.Text.Trim() || !SameSearchSettings(settings, Latest)) continue;
+					ShowResults(query, result.Matches.Rows, result.Matches.Total);
+					return;
+				}
+			}
+			finally
+			{
+				if (_pendingSettingsSearch == request) _pendingSettingsSearch = null;
+			}
+		}
+
+		private bool IsCurrent(ResultPage results) => _settingsScrollViewer == _content
+			&& _pendingSettingsSearch == null && _content.Content == results.Panel && _searchBox?.Text.Trim() == results.Query;
+
+		private void ShowResults(string query, SearchEntry[] rows, int total)
+		{
+			bool Matches(ResultPage? page) => page != null && page.Query == query && page.Total == total
+				&& page.Rows.AsSpan().SequenceEqual(rows);
+
+			if (!Matches(_lastResults))
+			{
+				var next = Matches(_previousResults) ? _previousResults! :
+					new ResultPage(query, rows, total, BuildSettingsSearchResults(query, rows, total, Navigate));
+				_previousResults = _lastResults;
+				_lastResults = next;
+			}
+			_content.Content = _lastResults!.Panel;
+			_content.ScrollToTop();
+		}
+
+		private void Navigate(StackPanel panel, SearchEntry entry)
+		{
+			if (_lastResults is { } results && results.Panel == panel && IsCurrent(results)) GoToResult(entry);
+		}
+
+		private void RestoreNavigation()
+		{
+			if (PendingSettingsTarget == null && _pendingScrollRestore is { } restore && IsSettingsPage(restore.Page))
+			{
+				SelectPage(restore.Page);
+				AfterLayout(restore.Page, DispatcherPriority.Loaded, () => _content.ScrollToVerticalOffset(restore.Offset));
+				return;
+			}
+
+			var pending = PendingSettingsTarget;
+			PendingSettingsTarget = null;
+			if (pending is not { } target || !IsSettingsPage(target.Page))
+			{
+				SelectPage(PageOrder[0]);
+				return;
+			}
+			SelectPage(target.Page);
+			var panel = _panels[target.Page];
+			string heading = GlimbarLocalization.Translate(target.Section).ToUpperInvariant();
+			AfterLayout(target.Page, DispatcherPriority.Background, () =>
+			{
+				var section = panel.Children.OfType<TextBlock>().FirstOrDefault(item => item.Text == heading);
+				if (section == null)
+					return;
+				double top = section.TransformToAncestor(panel).Transform(new Point()).Y;
+				_content.ScrollToVerticalOffset(Math.Max(0, top - 8));
+			});
+		}
+
+		private void AfterLayout(string page, DispatcherPriority priority, Action restore)
+		{
+			_content.Loaded += OnLoaded;
+			void OnLoaded(object sender, RoutedEventArgs args)
+			{
+				_content.Loaded -= OnLoaded;
+				_content.Dispatcher.BeginInvoke(priority, new Action(() =>
+				{
+					if (_settingsScrollViewer == _content && _content.Content == _panels[page])
+						restore();
+				}));
+			}
+		}
+	}
+}

@@ -1,0 +1,179 @@
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Security;
+using Glimbar.App;
+using Glimbar.Core.Taskbar.Model;
+using Microsoft.Win32;
+using Glimbar.Core.Security;
+
+namespace Glimbar.Shell.Taskbar;
+
+internal readonly record struct TrayIconRegistryEntry(
+	ulong OrderId,
+	string? ExecutablePath,
+	string? IconGuid,
+	int? IconId,
+	bool IsPromoted);
+
+internal sealed record TrayIconVisibilitySnapshot(
+	IReadOnlySet<string> VisibleKeys,
+	IReadOnlyDictionary<string, int> OrderByKey);
+
+internal static class TrayIconVisibilityReader
+{
+	private const string _notifyIconSettingsPath = "Control Panel\\NotifyIconSettings";
+
+	private const string _explorerRegistryPath = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer";
+
+	private const string _trayNotifyRegistryPath = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\TrayNotify";
+
+	private static readonly bool _usesLegacyNotificationData = PinnedAppListReader.IsValidCount(Environment.OSVersion.Version.Build);
+
+	private static int _lastLoggedCount = -1;
+
+	public static TrayIconVisibilitySnapshot Read()
+	{
+		if (!_usesLegacyNotificationData)
+		{
+			return ReadNotifyIconSettings();
+		}
+		return new TrayIconVisibilitySnapshot(ReadLegacyVisibleIconKeys(), new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase));
+	}
+
+	private static HashSet<string> ReadLegacyVisibleIconKeys()
+	{
+		try
+		{
+			using RegistryKey? explorerKey = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer");
+			using RegistryKey? trayKey = Registry.CurrentUser.OpenSubKey("Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\TrayNotify");
+			int? enableAutoTray = explorerKey?.GetValue("EnableAutoTray") as int?;
+			byte[] iconStreams = (trayKey?.GetValue("IconStreams") as byte[]) ?? Array.Empty<byte>();
+			HashSet<string> visibleKeys = PinnedAppListReader.ReadPinnedAppKeys(enableAutoTray, iconStreams);
+			if (visibleKeys.Count != _lastLoggedCount)
+			{
+				_lastLoggedCount = visibleKeys.Count;
+				string message;
+				if (!visibleKeys.Contains("*"))
+				{
+					message = $"Taskbar: Windows 10 shows the tray icons of {visibleKeys.Count} program(s) on its taskbar; the bar follows";
+				}
+				else
+				{
+					message = "Taskbar: Windows 10 shows every tray icon (Always show all icons), so the bar does";
+				}
+				AppLogger.Log(message);
+			}
+			return visibleKeys;
+		}
+		catch (Exception exception) when (exception is SecurityException || exception is IOException || exception is UnauthorizedAccessException)
+		{
+			AppLogger.Log("Taskbar: which tray icons Windows 10 shows could not be read: " + exception.Message);
+			return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		}
+	}
+
+	private static TrayIconVisibilitySnapshot ReadNotifyIconSettings()
+	{
+		try
+		{
+			using RegistryKey? settingsKey = Registry.CurrentUser.OpenSubKey(_notifyIconSettingsPath);
+			if (settingsKey == null)
+			{
+				return EmptySnapshot();
+			}
+			byte[] orderList = settingsKey.GetValue("UIOrderList") as byte[] ?? Array.Empty<byte>();
+			List<TrayIconRegistryEntry> entries = new List<TrayIconRegistryEntry>();
+			string[] subKeyNames = settingsKey.GetSubKeyNames();
+			foreach (string name in subKeyNames)
+			{
+				if (!ulong.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out ulong orderId))
+				{
+					continue;
+				}
+				using RegistryKey? iconKey = settingsKey.OpenSubKey(name);
+				if (iconKey is null)
+				{
+					continue;
+				}
+				entries.Add(new TrayIconRegistryEntry(orderId,
+					iconKey.GetValue("ExecutablePath") as string,
+					iconKey.GetValue("IconGuid") as string,
+					iconKey.GetValue("UID") as int?,
+					iconKey.GetValue("IsPromoted") is int promoted && promoted != 0));
+			}
+			return ParseNotifyIconSettings(orderList, entries);
+		}
+		catch (Exception exception) when (exception is SecurityException || exception is IOException || exception is UnauthorizedAccessException)
+		{
+			AppLogger.Log("Taskbar: which tray icons show could not be read: " + exception.Message);
+			return EmptySnapshot();
+		}
+	}
+
+	internal static TrayIconVisibilitySnapshot ParseNotifyIconSettings(
+		ReadOnlySpan<byte> orderList, IReadOnlyList<TrayIconRegistryEntry> entries)
+	{
+		Dictionary<ulong, int> positionById = new Dictionary<ulong, int>();
+		int listedEntries = orderList.Length / sizeof(ulong);
+		for (int index = 0; index < listedEntries; index++)
+		{
+			ulong orderId = BinaryPrimitives.ReadUInt64LittleEndian(orderList.Slice(index * sizeof(ulong), sizeof(ulong)));
+			positionById.TryAdd(orderId, index);
+		}
+
+		HashSet<string> visibleKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, int> orderByKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+		for (int index = 0; index < entries.Count; index++)
+		{
+			TrayIconRegistryEntry entry = entries[index];
+			string? appKey = TaskbarAppKeyParser.GetTrayIconKeyFromRegistryValues(
+				entry.ExecutablePath, entry.IconGuid, entry.IconId);
+			if (appKey is null)
+			{
+				continue;
+			}
+			if (entry.IsPromoted)
+			{
+				visibleKeys.Add(appKey);
+			}
+
+			if (!positionById.TryGetValue(entry.OrderId, out int position))
+			{
+				continue;
+			}
+			if (!orderByKey.TryGetValue(appKey, out int existingPosition) || position < existingPosition)
+			{
+				orderByKey[appKey] = position;
+			}
+		}
+		return new TrayIconVisibilitySnapshot(visibleKeys, orderByKey);
+	}
+
+	internal static IReadOnlyList<T> SortByWindowsOrder<T>(
+		IReadOnlyList<T> items, IReadOnlyDictionary<string, int> orderByKey, Func<T, string> keySelector)
+	{
+		if (items.Count < 2 || orderByKey.Count == 0)
+		{
+			return items;
+		}
+
+		return items.Select((item, index) => new
+				{
+					Item = item,
+					Index = index,
+					Order = orderByKey.TryGetValue(keySelector(item), out int order) ? order : int.MaxValue
+				})
+			.OrderBy(entry => entry.Order)
+			.ThenBy(entry => entry.Index)
+			.Select(entry => entry.Item)
+			.ToArray();
+	}
+
+	private static TrayIconVisibilitySnapshot EmptySnapshot() => new(
+		new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+		new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase));
+}

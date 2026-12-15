@@ -1,0 +1,427 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Glimbar.App;
+using Glimbar.Core.Common;
+using Glimbar.Core.Taskbar;
+using Glimbar.Core.Taskbar.Model;
+using Glimbar.Platform.Interop;
+using Glimbar.Taskbar;
+using Glimbar.Widgets;
+using Glimbar.Windowing;
+using SkiaSharp;
+
+namespace Glimbar.Shell.Taskbar;
+
+internal sealed partial class TaskbarOverlayController
+{
+	private const double HoverDelaySeconds = 0.45;
+	private int _hoveredSlotIndex;
+	private int _pressedSlotIndex;
+	private double _hoverStartedAt;
+	private bool _tooltipReady;
+	private TaskbarFileDropTarget? _fileDropTarget;
+	private readonly RepeatPressGate _dragHoverGate;
+	private SKPoint _pressPoint;
+	private bool _lastFrameHadFileDrag;
+	private NativePoint _lastFileDragPoint;
+	private PinnedSlotDrag? _pinDrag;
+	private double _nowSeconds;
+	private nint _foregroundBeforeActivation;
+	private long _activationTick;
+	private const long ActivationExpiryMilliseconds = 2000L;
+
+	public bool HasPointerInteraction()
+	{
+		if (_hoveredSlotIndex < 0 && _pressedSlotIndex < 0)
+		{
+			return IsPreviewOpen;
+		}
+		return true;
+	}
+
+	public bool IsDraggingPin()
+	{
+		return _pinDrag != null;
+	}
+
+	public bool IsPullingPinOffBar()
+	{
+		return _pinDrag?.PullsOff == true;
+	}
+
+	public bool IsDraggingFiles() => ActiveFileDrag is not null;
+
+	private TaskbarFileDropTarget? ActiveFileDrag => _fileDropTarget is { IsDragOver: true, DraggedPaths.Count: > 0 } target ? target : null;
+
+	public TaskbarSlot? GetTooltipSlot()
+	{
+		if (!_tooltipReady || _hoveredSlotIndex < 0 || _hoveredSlotIndex >= _layout.Slots.Count)
+		{
+			return null;
+		}
+		return _layout.Slots[_hoveredSlotIndex].Slot;
+	}
+
+	private bool HitTestOverlay(int clientX, int clientY)
+	{
+		var (layoutX, layoutY) = ScreenToLayout(clientX + _windowLeft, clientY + _windowTop);
+		return HitTestBar(layoutX, layoutY);
+	}
+
+	private bool IsPointerOverInputIndicator()
+	{
+		RefreshHoverFromCursor();
+		return _hoveredSlotIndex >= 0 && _layout.Slots[_hoveredSlotIndex].Slot.Kind == TaskbarSlotKind.Input;
+	}
+
+	private void RecordForegroundBeforeActivation(nint foregroundWindow)
+	{
+		if (!TaskbarActivator.IsForeignProcessWindow(foregroundWindow))
+		{
+			foregroundWindow = LastPolledForegroundWindow;
+		}
+
+		_foregroundBeforeActivation = foregroundWindow;
+		_activationTick = Environment.TickCount64;
+		if (TaskbarActivator.LoopDebugEnabled)
+		{
+			AppLogger.Log($"Taskbar: the focus comes to the bar from {TaskbarActivator.GetProcessName(foregroundWindow)} 0x{foregroundWindow:X}");
+		}
+	}
+
+	public bool UpdatePointerInteraction(double nowSeconds, bool checkZOrder)
+	{
+		_nowSeconds = nowSeconds;
+		if (_fullscreen)
+		{
+			return false;
+		}
+		Win32NativeApi.GetCursorPos(out PixelPoint cursor);
+		if (_autoHide)
+		{
+			UpdateAutoHide(cursor, nowSeconds);
+			if (_hidden)
+			{
+				var (along, across) = ScreenToBarPixels(cursor.X, cursor.Y);
+				return across >= -_overlayDepthPixels && along >= 0f && along < _barLengthPixels;
+			}
+		}
+		if (_hidden)
+		{
+			return false;
+		}
+		if (checkZOrder && _overlayWindow.ShouldBringToTop(0))
+		{
+			_overlayWindow.BringToTop();
+		}
+		nint foregroundWindow = TaskbarActivator.GetForeignForegroundWindow();
+		if (foregroundWindow != 0)
+		{
+			LastPolledForegroundWindow = foregroundWindow;
+		}
+		var (x, y) = ScreenToLayout(cursor.X, cursor.Y);
+		bool overBar = HitTestBar(x, y);
+		_overlayWindow.SetClickThrough(!overBar && _pressedSlotIndex < 0);
+		if (overBar && _pressedSlotIndex < 0)
+		{
+			UpdateHover(x, y);
+		}
+		if (!overBar && _pressedSlotIndex < 0 && _hoveredSlotIndex >= 0 && !_overlayWindow.IsMouseOver)
+		{
+			ClearPointerState();
+		}
+		if (_hoveredSlotIndex >= 0 && !_tooltipReady && nowSeconds - _hoverStartedAt >= HoverDelaySeconds)
+		{
+			_tooltipReady = true;
+			NeedsRedraw = true;
+		}
+		var drag = ActiveFileDrag;
+		if ((drag is not null) != _lastFrameHadFileDrag || (drag is not null && !drag.DragPoint.Equals(_lastFileDragPoint)))
+		{
+			NeedsRedraw = true;
+		}
+		int activationIndex = _dragHoverGate.TryRepeat(((_fileDropTarget?.IsDragOver ?? false) & overBar) ? _hoveredSlotIndex : (-1), nowSeconds);
+		if (activationIndex >= 0 && activationIndex < _layout.Slots.Count)
+		{
+			DragHoverActivationRequested?.Invoke(_layout.Slots[activationIndex].Slot);
+		}
+		var point = ScreenToBarPixels(cursor.X, cursor.Y);
+		return point.Y >= -40f && point.X >= 0f && point.X < _barLengthPixels;
+	}
+
+	private void RefreshHoverFromCursor()
+	{
+		Win32NativeApi.GetCursorPos(out PixelPoint cursor);
+		var (x, y) = ScreenToLayout(cursor.X, cursor.Y);
+		UpdateHover(x, y);
+	}
+
+	private bool HitTestBar(float x, float y)
+	{
+		if (!_hidden)
+		{
+			return ContainsBarPoint(x, y, GetBarBounds(), GetDockSwell());
+		}
+		return false;
+	}
+
+	private bool ContainsBarPoint(float x, float y, SKRect bounds, DockSwell? swell)
+	{
+		if (y <= bounds.Bottom && x >= bounds.Left && x <= bounds.Right)
+		{
+			return y >= bounds.Top - TaskbarOverlayRenderer.GetDockLift(swell, x - GetSlotOriginX());
+		}
+		return false;
+	}
+
+	private void UpdateHover(float x, float y)
+	{
+		float originX = TaskbarOverlayRenderer.GetSlotOriginX(GetLayoutWidth(), _layout, DpiScale);
+		DockSwell? dockSwell = GetDockSwell();
+		int hoveredIndex;
+		if (HitTestBar(x, y))
+		{
+			hoveredIndex = dockSwell is not null ? TaskbarLayoutMetrics.HitTestDockIndex(_layout, dockSwell, x - originX) : TaskbarLayoutBuilder.HitTestSlot(_layout, x - originX);
+		}
+		else
+		{
+			hoveredIndex = -1;
+		}
+		if (_dockSwellEnabled)
+		{
+			_swellMoving = true;
+		}
+		if (hoveredIndex != _hoveredSlotIndex)
+		{
+			_hoveredSlotIndex = hoveredIndex;
+			_hoverStartedAt = _nowSeconds;
+			_tooltipReady = false;
+			NeedsRedraw = true;
+		}
+	}
+
+	private void ClearPointerState()
+	{
+		if (_hoveredSlotIndex >= 0 || _pressedSlotIndex >= 0)
+		{
+			_hoveredSlotIndex = _pressedSlotIndex = -1;
+			_pinDrag = null;
+			_tooltipReady = false;
+			NeedsRedraw = true;
+		}
+	}
+
+	private void HandlePointerMove()
+	{
+		var (x, y) = ScreenToLayout(_overlayWindow.MousePosition.X + _windowLeft, _overlayWindow.MousePosition.Y + _windowTop);
+		if (_pressedSlotIndex < 0 || !TryUpdatePinDrag(x, y))
+		{
+			UpdateHover(x, y);
+		}
+	}
+
+	private bool TryUpdatePinDrag(float x, float y)
+	{
+		float layoutX = x - GetSlotOriginX();
+		if (_pinDrag == null)
+		{
+			_pinDrag = PinnedSlotDrag.TryBegin(_layout, _pressedSlotIndex, x - _pressPoint.X, _pressPoint.Y - y, IsPinnedSlot);
+			if (_pinDrag == null)
+			{
+				return false;
+			}
+			_tooltipReady = false;
+			_hoverStartedAt = double.MaxValue;
+		}
+		_pinDrag.Move(_layout, layoutX, GetBarBounds().Top - y);
+		NeedsRedraw = true;
+		return true;
+	}
+
+	private static int[] GetPinnedSlotIndices(TaskbarArrangement layout, Func<TaskbarSlot, bool>? isPinned)
+	{
+		return isPinned == null ? [] : Enumerable.Range(0, layout.Slots.Count)
+			.Where(index => isPinned(layout.Slots[index].Slot)).ToArray();
+	}
+
+	private void HandleFilesDropped(IReadOnlyList<string> paths)
+	{
+		float x = ScreenToLayout(_fileDropTarget?.DragPoint.X ?? 0, _fileDropTarget?.DragPoint.Y ?? 0).X;
+		int[] pinned = GetPinnedSlotIndices(_layout, IsPinnedSlot);
+		FilesDropped?.Invoke(paths, TaskbarItemLayout.CountSlotsBefore(_layout, pinned, x - GetSlotOriginX()));
+		NeedsRedraw = true;
+	}
+
+	internal sealed class PinnedSlotDrag
+	{
+		private int[] _pinnedSlots = [];
+		private float _layoutX;
+
+		// Reorder requests use ranks among pinned apps, while rendering uses full slot indices.
+		internal int SourceRank { get; private set; }
+		internal int TargetRank { get; private set; }
+		internal bool PullsOff { get; private set; }
+
+		private PinnedSlotDrag() { }
+
+		internal static PinnedSlotDrag? TryBegin(TaskbarArrangement layout, int pressedIndex, float dx, float rise,
+			Func<TaskbarSlot, bool>? isPinned)
+		{
+			if (!TaskbarItemLayout.IsSignificantMovement(dx, rise) || isPinned == null
+				|| pressedIndex < 0 || pressedIndex >= layout.Slots.Count || !isPinned(layout.Slots[pressedIndex].Slot))
+			{
+				return null;
+			}
+			var drag = new PinnedSlotDrag();
+			return drag.TryRemap(layout, pressedIndex, isPinned) ? drag : null;
+		}
+
+		internal bool TryRemap(TaskbarArrangement layout, int pressedIndex, Func<TaskbarSlot, bool>? isPinned)
+		{
+			int[] pinned = GetPinnedSlotIndices(layout, isPinned);
+			int rank = Array.IndexOf(pinned, pressedIndex);
+			if (rank < 0)
+			{
+				return false;
+			}
+			_pinnedSlots = pinned;
+			SourceRank = rank;
+			TargetRank = Math.Clamp(TargetRank, 0, pinned.Length - 1);
+			return true;
+		}
+
+		internal void Move(TaskbarArrangement layout, float layoutX, float distanceAboveBar)
+		{
+			_layoutX = layoutX;
+			PullsOff = TaskbarItemLayout.IsLargeTaskbar(distanceAboveBar);
+			TargetRank = PullsOff ? SourceRank : TaskbarSlotSorter.FindNearestSlotRank(layout, _pinnedSlots, layoutX);
+		}
+
+		internal IReadOnlyDictionary<int, float> GetOffsets(TaskbarArrangement layout)
+		{
+			int pressedIndex = _pinnedSlots[SourceRank];
+			var order = TaskbarSlotSorter.MoveItem(_pinnedSlots, SourceRank, TargetRank);
+			var offsets = new Dictionary<int, float>(order.Count);
+			for (int rank = 0; rank < order.Count; rank++)
+			{
+				if (order[rank] != pressedIndex)
+				{
+					offsets[order[rank]] = layout.Slots[_pinnedSlots[rank]].X;
+				}
+			}
+			float left = _layoutX - layout.Slots[pressedIndex].Slot.Width / 2f;
+			offsets[pressedIndex] = Math.Clamp(left, layout.Slots[_pinnedSlots[0]].X, layout.Slots[_pinnedSlots[^1]].X);
+			return offsets;
+		}
+	}
+
+	private void HandleLeftButton(bool pressed)
+	{
+		if (pressed)
+		{
+			RefreshHoverFromCursor();
+			if (_hoveredSlotIndex < 0)
+			{
+				return;
+			}
+			bool recentActivation = _activationTick != 0L && Environment.TickCount64 - _activationTick <= ActivationExpiryMilliseconds;
+			ForegroundBeforePress = (recentActivation && TaskbarActivator.IsForeignProcessWindow(_foregroundBeforeActivation)) ? _foregroundBeforeActivation : 0;
+			if (TaskbarActivator.LoopDebugEnabled)
+			{
+				nint foreground = Win32NativeApi.GetForegroundWindow();
+				string focusAge = _activationTick != 0L ? $"{Environment.TickCount64 - _activationTick} ms old" : "none";
+				AppLogger.Log($"Taskbar: button down on slot {_hoveredSlotIndex}, focus news {focusAge}, "
+					+ $"front now={TaskbarActivator.GetProcessName(foreground)} 0x{foreground:X}, "
+					+ $"last polled front={TaskbarActivator.GetProcessName(LastPolledForegroundWindow)} 0x{LastPolledForegroundWindow:X}");
+			}
+			_activationTick = 0L;
+			_pressedSlotIndex = _hoveredSlotIndex;
+			_pinDrag = null;
+			Win32NativeApi.GetCursorPos(out PixelPoint cursor);
+			var (x, y) = ScreenToLayout(cursor.X, cursor.Y);
+			_pressPoint = new SKPoint(x, y);
+			_overlayWindow.CaptureMouse();
+			RaiseSlotClick(_pressedSlotIndex, TaskbarButton.Left, true);
+		}
+		else
+		{
+			int pressedIndex = _pressedSlotIndex;
+			var drag = _pinDrag;
+			_pressedSlotIndex = -1;
+			_pinDrag = null;
+			OverlayWindow.ReleaseMouseCapture();
+			if (drag != null)
+			{
+				if (drag.PullsOff)
+				{
+					if (pressedIndex >= 0 && pressedIndex < _layout.Slots.Count)
+					{
+						UnpinRequested?.Invoke(_layout.Slots[pressedIndex].Slot);
+					}
+				}
+				else if (drag.SourceRank != drag.TargetRank)
+				{
+					PinReorderRequested?.Invoke(drag.SourceRank, drag.TargetRank);
+				}
+				RefreshHoverFromCursor();
+			}
+			else if (IsClickRelease(pressedIndex))
+			{
+				RaiseSlotClick(pressedIndex, TaskbarButton.Left, false);
+			}
+		}
+		_tooltipReady = false;
+		_hoverStartedAt = double.MaxValue;
+		NeedsRedraw = true;
+	}
+
+	private bool IsClickRelease(int pressedIndex)
+	{
+		if (pressedIndex < 0)
+		{
+			return false;
+		}
+		Win32NativeApi.GetCursorPos(out PixelPoint cursor);
+		var (x, y) = ScreenToLayout(cursor.X, cursor.Y);
+		bool clicked = TaskbarHitTester.IsNearActiveSlot(pressedIndex, _hoveredSlotIndex, x - _pressPoint.X, _pressPoint.Y - y, HitTestBar(x, y));
+		if ((TaskbarActivator.LoopDebugEnabled & clicked) && pressedIndex != _hoveredSlotIndex)
+		{
+			AppLogger.Log($"Taskbar: let go on slot {_hoveredSlotIndex} after pressing slot {pressedIndex}, "
+				+ $"{x - _pressPoint.X:0.0} DIP along: the click on slot {pressedIndex}");
+		}
+		return clicked;
+	}
+
+	private void HandleRightClick()
+	{
+		RefreshHoverFromCursor();
+		if (_hoveredSlotIndex >= 0)
+		{
+			RaiseSlotClick(_hoveredSlotIndex, TaskbarButton.Right, true);
+			RaiseSlotClick(_hoveredSlotIndex, TaskbarButton.Right, false);
+		}
+	}
+
+	private void HandleMouseWheel(int delta)
+	{
+		if (!_hidden && _pinDrag == null && _pressedSlotIndex < 0)
+		{
+			RefreshHoverFromCursor();
+			if (_hoveredSlotIndex >= 0 && _hoveredSlotIndex < _layout.Slots.Count)
+			{
+				Win32NativeApi.GetCursorPos(out PixelPoint cursor);
+				SlotMouseWheel?.Invoke(new TaskbarPress(_layout.Slots[_hoveredSlotIndex].Slot, TaskbarButton.Left, false, GetSlotBounds(_hoveredSlotIndex), new SKPointI(cursor.X, cursor.Y)), delta);
+			}
+		}
+	}
+
+	private void RaiseSlotClick(int slotIndex, TaskbarButton button, bool pressed)
+	{
+		if (slotIndex >= 0 && slotIndex < _layout.Slots.Count)
+		{
+			Win32NativeApi.GetCursorPos(out PixelPoint cursor);
+			SlotClicked?.Invoke(new TaskbarPress(_layout.Slots[slotIndex].Slot, button, pressed, GetSlotBounds(slotIndex), new SKPointI(cursor.X, cursor.Y)));
+		}
+	}
+}

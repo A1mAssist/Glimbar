@@ -1,0 +1,318 @@
+using System;
+using System.IO;
+using Glimbar.App;
+using Glimbar.Core.Input;
+using Glimbar.Core.UiSupport;
+using Glimbar.Core.Widgets.Data;
+using Glimbar.Scene;
+using Glimbar.Windowing;
+using SkiaSharp;
+
+namespace Glimbar.Rendering;
+
+public sealed partial class IslandRenderer
+{
+	private void DrawHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)
+	{
+		switch (hud.Kind)
+		{
+			case HudKind.Volume:
+				float volume = hud.Volume.Muted ? 0f : Math.Clamp(hud.Volume.Level, 0f, 1f);
+				LucideIcon speaker = volume switch
+				{
+					> 0.66f => LucideIcon.Volume,
+					> 0.01f => LucideIcon.Volume1,
+					_ => LucideIcon.VolumeX
+				};
+				DrawLevelHud(canvas, bounds, opacity, speaker, volume);
+				break;
+			case HudKind.Brightness:
+				float brightness = Math.Clamp(hud.Brightness.Percent, 0, 100) / 100f;
+				DrawLevelHud(canvas, bounds, opacity, LucideIcon.Sun, brightness);
+				break;
+			case HudKind.DeviceConnected:
+			case HudKind.DeviceDisconnected:
+				DrawBluetoothHud(canvas, bounds, opacity, hud);
+				break;
+			case HudKind.Notification:
+				DrawNotificationHud(canvas, bounds, opacity, hud);
+				break;
+			case HudKind.Welcome:
+				DrawWelcomeCard(canvas, bounds, opacity);
+				break;
+			case HudKind.Reminder:
+				DrawReminderHud(canvas, bounds, opacity, hud);
+				break;
+			case HudKind.TimerDone:
+			case HudKind.Copied:
+			case HudKind.DownloadDone:
+				DrawConfirmationHud(canvas, bounds, opacity, hud);
+				break;
+			case HudKind.MicMuted:
+			case HudKind.MicLive:
+				DrawMicMutedHud(canvas, bounds, opacity, hud.Kind == HudKind.MicMuted);
+				break;
+			case HudKind.Color:
+				DrawColorCopiedHud(canvas, bounds, opacity, hud);
+				break;
+			case HudKind.LockKey:
+				DrawLockKeyHud(canvas, bounds, opacity, hud.Lock);
+				break;
+			default:
+				DrawBatteryHud(canvas, bounds, opacity, hud);
+				break;
+		}
+	}
+
+	private void DrawLevelHud(SKCanvas canvas, SKRect bounds, float opacity, LucideIcon icon, float level)
+	{
+		if (IsSideDocked() && bounds.Height > bounds.Width)
+		{
+			DrawSideLevelHud(canvas, bounds, opacity, icon, level);
+			return;
+		}
+
+		float iconX = bounds.Left + (icon == LucideIcon.Sun ? 27f : 25f);
+		IconPainter.DrawCenteredIcon(canvas, icon, iconX, bounds.MidY, 22f, GetForegroundColor().WithAlpha((byte)(255f * opacity)));
+		var track = new SKRect(bounds.Left + 50f, bounds.MidY - 3f, bounds.Right - 16f, bounds.MidY + 3f);
+		_fillPaint.Color = GetTrackBackgroundColor().WithAlpha((byte)(51f * opacity));
+		canvas.DrawRoundRect(track, 3f, 3f, _fillPaint);
+		if (level <= 0f) return;
+		_fillPaint.Color = GetAccentColor().WithAlpha((byte)(255f * opacity));
+		track.Right = track.Left + track.Width * level;
+		canvas.DrawRoundRect(track, 3f, 3f, _fillPaint);
+	}
+
+	private static SKImage? LoadWelcomeLogo()
+	{
+		try
+		{
+			using Stream? stream = typeof(IslandRenderer).Assembly.GetManifestResourceStream("Glimbar.Assets.logo-128.png");
+			if (stream == null)
+			{
+				return null;
+			}
+			using SKData data = SKData.Create(stream);
+			return SKImage.FromEncodedData(data);
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Welcome logo: " + exception.Message);
+			return null;
+		}
+	}
+
+	private void DrawWelcomeCard(SKCanvas canvas, SKRect bounds, float opacity)
+	{
+		byte alpha = (byte)(255f * opacity);
+		SKRect logoBounds = SKRect.Create(bounds.Left + 16f, bounds.MidY - 20f, 40f, 40f);
+		SKImage? logo = WelcomeLogo.Value;
+		if (logo != null)
+		{
+			canvas.DrawImage(logo, logoBounds, _mipmapSampling, GetSolidPaintForColor(GetForegroundColor().WithAlpha(alpha)));
+		}
+		float textLeft = logoBounds.Right + 12f;
+		float textWidth = bounds.Right - 18f - textLeft;
+		_textPaint.Color = GetForegroundColor().WithAlpha(alpha);
+		DrawText(canvas, EllipsizeText(GlimbarLocalization.Translate("Glimbar is running"), _titleFont, textWidth), textLeft, bounds.MidY - 4f, SKTextAlign.Left, _titleFont, _textPaint);
+		_textPaint.Color = GetMutedTextColor(153, opacity);
+		DrawText(canvas, EllipsizeText(GlimbarLocalization.Translate("Play music and hover here. Settings: tray icon."), _bodyFont, textWidth), textLeft, bounds.MidY + 16f, SKTextAlign.Left, _bodyFont, _textPaint);
+	}
+
+	private void DrawConfirmationHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)
+	{
+		byte alpha = (byte)(255f * opacity);
+		float midY = bounds.MidY;
+		float checkX = bounds.Left + 22f;
+		_fillPaint.Color = GetAccentColor().WithAlpha(alpha);
+		canvas.DrawCircle(checkX, midY, 8f, _fillPaint);
+		_hairlineStrokePaint.StrokeWidth = 2f;
+		_hairlineStrokePaint.Color = Theme.Pill.WithAlpha(alpha);
+		canvas.DrawLine(checkX - 3.5f, midY, checkX - 1f, midY + 2.8f, _hairlineStrokePaint);
+		canvas.DrawLine(checkX - 1f, midY + 2.8f, checkX + 4f, midY - 2.8f, _hairlineStrokePaint);
+		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
+		DrawText(canvas, EllipsizeText(hud.Message, _bodyFont, bounds.Right - 16f - (checkX + 16f)), checkX + 16f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
+	}
+
+	private void DrawMicMutedHud(SKCanvas canvas, SKRect bounds, float opacity, bool muted)
+	{
+		float midY = bounds.MidY;
+		float iconX = bounds.Left + 24f;
+		DrawMicIcon(canvas, iconX, midY, 11f, muted, opacity);
+		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
+		DrawText(canvas, muted ? GlimbarLocalization.Translate("Microphone muted") : GlimbarLocalization.Translate("Microphone on"), iconX + 20f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
+	}
+
+	private void DrawLockKeyHud(SKCanvas canvas, SKRect bounds, float opacity, LockChange change)
+	{
+		byte alpha = (byte)(255f * opacity);
+		float midY = bounds.MidY;
+		float iconX = bounds.Left + 24f;
+		IconPainter.DrawCenteredIcon(canvas, change.Key switch
+		{
+			LockKey.CapsLock => LucideIcon.ArrowBigUpDash,
+			LockKey.NumLock => LucideIcon.Hash,
+			_ => LucideIcon.ArrowDownUp,
+		}, iconX, midY, 22f, change.On ? GetAccentColor().WithAlpha(alpha) : GetForegroundColor().WithAlpha((byte)(160f * opacity)));
+		LockKey lockKey = change.Key;
+		bool enabled = change.On;
+		string label = lockKey switch
+		{
+			LockKey.CapsLock => (!enabled) ? GlimbarLocalization.Translate("Caps Lock off") : GlimbarLocalization.Translate("Caps Lock on"),
+			LockKey.NumLock => (!enabled) ? GlimbarLocalization.Translate("Num Lock off") : GlimbarLocalization.Translate("Num Lock on"),
+			_ => (!enabled) ? GlimbarLocalization.Translate("Scroll Lock off") : GlimbarLocalization.Translate("Scroll Lock on"),
+		};
+		float indicatorX = bounds.Right - 20f;
+		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
+		DrawText(canvas, EllipsizeText(label, _bodyFont, indicatorX - 12f - (iconX + 20f)), iconX + 20f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
+		if (change.On)
+		{
+			_fillPaint.Color = GetAccentColor().WithAlpha(alpha);
+			canvas.DrawCircle(indicatorX, midY, 4f, _fillPaint);
+		}
+		else
+		{
+			_hairlineStrokePaint.StrokeWidth = 1.5f;
+			_hairlineStrokePaint.Color = GetForegroundColor().WithAlpha((byte)(102f * opacity));
+			canvas.DrawCircle(indicatorX, midY, 3.5f, _hairlineStrokePaint);
+		}
+	}
+
+	private void DrawBluetoothHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)
+	{
+		byte alpha = (byte)(255f * opacity);
+		float midY = bounds.MidY;
+		bool connected = hud.Kind == HudKind.DeviceConnected;
+		DrawBluetoothIcon(canvas, bounds.Left + 24f, midY, 1f, (connected ? _notificationBlue : GetForegroundColor()).WithAlpha(alpha));
+		float right = bounds.Right - 16f;
+		float left = bounds.Left + 46f;
+		string label = connected ? hud.Device.Name : hud.Device.Name + "  disconnected";
+		int? battery = connected ? hud.Device.BatteryPercent : null;
+		float availableWidth = right - left - (battery.HasValue ? 44f : 0f);
+		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
+		DrawText(canvas, EllipsizeText(label, _bodyFont, availableWidth), left, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
+		if (battery is int percent)
+		{
+			_textPaint.Color = GetBatteryColor(percent, false).WithAlpha(alpha);
+			DrawText(canvas, $"{percent}%", right, midY + 5f, SKTextAlign.Right, _bodyFont, _textPaint);
+		}
+	}
+
+	private void DrawBatteryHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)
+	{
+		byte alpha = (byte)(255f * opacity);
+		float midY = bounds.MidY;
+		int percent = Math.Clamp(hud.Power.Percent, 0, 100);
+		SKColor batteryColor = GetBatteryColor(percent, hud.Kind == HudKind.Charging);
+		float iconLeft = bounds.Left + 14f;
+		SKRect iconBounds = SKRect.Create(iconLeft, midY - 14f, 28f, 28f);
+		bool charging = hud.Kind == HudKind.Charging;
+		IconPainter.DrawIconInBounds(canvas, charging ? LucideIcon.BatteryCharging : LucideIcon.Battery, iconBounds, (charging ? _liveGreen : GetForegroundColor()).WithAlpha((byte)(208f * opacity)));
+		if (!charging)
+		{
+			float scale = iconBounds.Width / 24f;
+			_fillPaint.Color = batteryColor.WithAlpha(alpha);
+			SKRect fill = SKRect.Create(iconBounds.Left + 4f * scale, iconBounds.Top + 9f * scale, 12f * scale * (float)percent / 100f, 6f * scale);
+			if (fill.Width > 0.5f)
+			{
+				canvas.DrawRoundRect(fill, 1f, 1f, _fillPaint);
+			}
+		}
+		string message = hud.Kind switch
+		{
+			HudKind.Charging => GlimbarLocalization.Translate("Charging"),
+			HudKind.Unplugged => GlimbarLocalization.Translate("On battery"),
+			HudKind.LowBattery => (percent <= 10) ? GlimbarLocalization.Translate("Battery critical") : GlimbarLocalization.Translate("Low battery"),
+			_ => "",
+		};
+		if (hud.Message.Length > 0)
+		{
+			message = ((message.Length > 0) ? (message + ", " + hud.Message) : hud.Message);
+		}
+		string percentText = $"{percent}%";
+		float percentWidth = MeasureTextWidth(_monoCaptionFont, percentText);
+		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(204f * opacity));
+		DrawText(canvas, EllipsizeText(message, _bodyFont, bounds.Right - 16f - percentWidth - 10f - (iconLeft + 40f)), iconLeft + 40f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
+		_textPaint.Color = batteryColor.WithAlpha(alpha);
+		DrawText(canvas, percentText, bounds.Right - 16f, midY + 5f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
+	}
+
+	private void DrawSideLevelHud(SKCanvas canvas, SKRect bounds, float opacity, LucideIcon icon, float level)
+	{
+		byte alpha = (byte)(255f * opacity);
+		float midX = bounds.MidX;
+		IconPainter.DrawCenteredIcon(canvas, icon, midX, bounds.Top + bounds.Width / 2f, 18f, GetForegroundColor().WithAlpha(alpha));
+		SKRect rect = new SKRect(midX - 3f, bounds.Top + bounds.Width, midX + 3f, bounds.Bottom - bounds.Width / 2f + 2f);
+		_fillPaint.Color = GetTrackBackgroundColor().WithAlpha((byte)(51f * opacity));
+		canvas.DrawRoundRect(rect, 3f, 3f, _fillPaint);
+		if (level > 0f)
+		{
+			_fillPaint.Color = GetAccentColor().WithAlpha(alpha);
+			canvas.DrawRoundRect(new SKRect(rect.Left, rect.Bottom - rect.Height * level, rect.Right, rect.Bottom), 3f, 3f, _fillPaint);
+		}
+	}
+
+	private void DrawColorCopiedHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)
+	{
+		byte alpha = (byte)(255f * opacity);
+		ScreenColor color = hud.Color;
+		float midY = bounds.MidY;
+		SKRect swatch = SKRect.Create(bounds.Left + 12f, midY - 9f, 18f, 18f);
+		_fillPaint.Color = new SKColor(color.R, color.G, color.B, alpha);
+		float radius = ScaleByPanelFactor(6f);
+		canvas.DrawRoundRect(swatch, radius, radius, _fillPaint);
+		_hairlineStrokePaint.StrokeWidth = 1f;
+		_hairlineStrokePaint.Color = GetForegroundColor().WithAlpha((byte)(80f * opacity));
+		canvas.DrawRoundRect(swatch, radius, radius, _hairlineStrokePaint);
+		_textPaint.Color = GetAccentColor().WithAlpha((byte)(192f * opacity));
+		string label = GlimbarLocalization.Translate("copied");
+		float labelWidth = MeasureTextWidth(_captionFont, label);
+		DrawText(canvas, label, bounds.Right - 14f, midY + 4f, SKTextAlign.Right, _captionFont, _textPaint);
+		float textLeft = swatch.Right + 10f;
+		_textPaint.Color = GetForegroundColor().WithAlpha(alpha);
+		DrawText(canvas, color.Hex, textLeft, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
+		textLeft += MeasureTextWidth(_bodyFont, color.Hex) + 10f;
+		_textPaint.Color = GetMutedTextColor(160, opacity);
+		DrawText(canvas, EllipsizeText($"rgb({color.R},{color.G},{color.B})", _captionFont, bounds.Right - 22f - labelWidth - textLeft), textLeft, midY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
+	}
+
+	private void UpdateHudSparkleStart(CardPanelController controller, HudContent hud)
+	{
+		bool sparkling = controller.HudProgress > 0.05f && hud.Kind is HudKind.TimerDone or HudKind.Reminder;
+		if (sparkling && !_wasSparkling)
+		{
+			_sparkleStartedAt = _animationClock;
+		}
+		_wasSparkling = sparkling;
+	}
+
+	private void DrawHudSparkles(SKCanvas canvas, SKRect bounds)
+	{
+		float elapsed = (float)(_animationClock - _sparkleStartedAt);
+		if (ReduceMotion || elapsed < 0f || elapsed > 1.8f)
+		{
+			return;
+		}
+		NeedsRedraw = true;
+		for (int index = 0; index < 12; index++)
+		{
+			float jitter = GetParticleRandomFraction(index * 7 + 3);
+			float angle = ((float)index + jitter * 0.6f) / 12f * MathF.PI * 2f;
+			float distance = 10f + 14f * GetParticleRandomFraction(index * 13 + 5);
+			float x = bounds.MidX + MathF.Cos(angle) * (bounds.Width / 2f + distance);
+			float y = bounds.MidY + MathF.Sin(angle) * (bounds.Height / 2f + distance * 0.7f);
+			if (y < bounds.Top - 2f)
+			{
+				y = bounds.Bottom + distance * 0.5f;
+			}
+			float delay = GetParticleRandomFraction(index * 31 + 11) * 0.7f;
+			float progress = (elapsed - delay) / 0.9f;
+			if (progress > 0f && progress < 1f)
+			{
+				float intensity = MathF.Sin(progress * MathF.PI);
+				SKColor color = ((index % 3 == 0) ? GetForegroundColor() : GetAccentColor()).WithAlpha((byte)(230f * intensity));
+				DrawSparkle(canvas, x, y + (1f - progress) * 3f, (3f + 4f * GetParticleRandomFraction(index * 5 + 1)) * intensity, color);
+			}
+		}
+	}
+}

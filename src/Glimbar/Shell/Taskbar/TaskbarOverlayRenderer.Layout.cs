@@ -1,0 +1,123 @@
+using System;
+using System.Collections.Generic;
+using Glimbar.Core.Common;
+using Glimbar.Core.Taskbar;
+using Glimbar.Core.Taskbar.Model;
+using Glimbar.Scene;
+using SkiaSharp;
+
+namespace Glimbar.Shell.Taskbar;
+
+public sealed partial class TaskbarOverlayRenderer
+{
+	private const float BarHeight = 46f;
+	private const float IslandInset = 8f;
+	private const float DockLift = 24f;
+	private const float AppSlotWidth = 42f;
+	private const float TrayOverflowWidth = 24f;
+	private const float VerticalClockWidth = 44f;
+	private const float VerticalTimerWidth = 46f;
+	private const float CompactInputWidth = 68f;
+	private const float CompactInputGlyphSpacing = 42f;
+	private const float TextInset = 12f;
+	private const float TimerIconSize = 16f;
+	private const float TimerTextGap = 6f;
+	private static readonly QuickSlotGeometry QuickGeometry = new(10f, 20f, 10f);
+
+	private bool IsVertical => Edge is IslandSide.Left or IslandSide.Right;
+	private SKMatrix InverseEdgeTransform => GetEdgeTransform(Edge).TryInvert(out var inverse) ? inverse : SKMatrix.Identity;
+
+	public bool IsVerticalBar() => IsVertical;
+
+	public static QuickSlotGeometry GetQuickSlotGeometry() => QuickGeometry;
+
+	public static SKMatrix GetEdgeTransform(IslandSide side) => side switch
+	{
+		IslandSide.Left => new SKMatrix(0f, -1f, 0f, 1f, 0f, 0f, 0f, 0f, 1f),
+		IslandSide.Right => new SKMatrix(0f, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 1f),
+		_ => SKMatrix.Identity
+	};
+
+	public static SKRect GetBarBounds(float layoutWidth, float layoutHeight, float barWidth, float dpiScale, float bottomInset = 0f)
+	{
+		float left = SnapToPixel(TaskbarLayoutBuilder.GetCenteredOffset(layoutWidth, barWidth), dpiScale);
+		float bottom = layoutHeight - bottomInset;
+		return new SKRect(left, bottom - BarHeight, SnapToPixel(left + barWidth, dpiScale), bottom);
+	}
+
+	public static float GetDockLift(DockSwell? swell, float pointerX) =>
+		swell is null ? 0f : TaskbarLayoutMetrics.GetDockLift(swell, pointerX, DockLift);
+
+	public static float GetSlotOriginX(float layoutWidth, TaskbarArrangement layout, float dpiScale) =>
+		SnapToPixel(TaskbarLayoutBuilder.GetCenteredOffset(layoutWidth, layout.Width), dpiScale);
+
+	private static float SnapToPixel(float position, float dpiScale) => MathF.Round(position * dpiScale) / dpiScale;
+
+	private SKRect SnapIconBounds(SKRect bounds)
+	{
+		// Snap the size separately so moving an icon never changes its pixel width.
+		return SKRect.Create(SnapToPixel(bounds.Left, _renderScale), SnapToPixel(bounds.Top, _renderScale),
+			SnapToPixel(bounds.Width, _renderScale), SnapToPixel(bounds.Height, _renderScale));
+	}
+
+	public TaskbarArrangement BuildArrangement(TaskbarScene scene) =>
+		TaskbarLayoutBuilder.ArrangeSlots(BuildSlots(scene));
+
+	private IReadOnlyList<TaskbarSlot> BuildSlots(TaskbarScene scene)
+	{
+		// Six fixed slots, plus optional media, timer and input slots.
+		var slots = new List<TaskbarSlot>(scene.Apps.Count + scene.Tray.Count + 9) { new(TaskbarSlotKind.Start, AppSlotWidth) };
+		for (int index = 0; index < scene.Apps.Count; index++)
+		{
+			slots.Add(new TaskbarSlot(TaskbarSlotKind.App, AppSlotWidth, index, scene.Apps[index].AppKey));
+		}
+		slots.Add(new TaskbarSlot(TaskbarSlotKind.Divider, 11f));
+		if (scene.Extras.HasMusic)
+		{
+			slots.Add(new TaskbarSlot(TaskbarSlotKind.Extra, 58f, 0));
+		}
+		if (scene.Extras.Timer is string timer)
+		{
+			float width = IsVertical ? VerticalTimerWidth : MathF.Ceiling(TimerIconSize + TimerTextGap + MeasureText(timer, _timerFont) + 2f * TextInset);
+			slots.Add(new TaskbarSlot(TaskbarSlotKind.Extra, width, 1));
+		}
+
+		int firstTraySlot = slots.Count;
+		bool hasHiddenIcons = false;
+		for (int index = 0; index < scene.Tray.Count; index++)
+		{
+			TrayIconState icon = scene.Tray[index];
+			if (icon.Shown)
+			{
+				slots.Add(new TaskbarSlot(TaskbarSlotKind.Tray, 28f, index, icon.Id));
+			}
+			else
+			{
+				hasHiddenIcons = true;
+			}
+		}
+		if (hasHiddenIcons)
+		{
+			slots.Insert(firstTraySlot, new TaskbarSlot(TaskbarSlotKind.TrayMore, TrayOverflowWidth));
+		}
+		if (scene.Input is { } input)
+		{
+			float width = IsVertical || input.IsCompact
+				? CompactInputWidth : MeasureTwoLineWidth(input.Language, input.Region);
+			slots.Add(new TaskbarSlot(TaskbarSlotKind.Input, width));
+		}
+
+		float statusWidth = QuickGeometry.GetStatusWidth(scene.Quick.HasBattery);
+		slots.Add(new TaskbarSlot(TaskbarSlotKind.Quick, statusWidth));
+		float clockWidth = MeasureClockWidth(scene.Now, scene.ShowClockSeconds);
+		slots.Add(new TaskbarSlot(TaskbarSlotKind.Clock, clockWidth));
+		slots.Add(new TaskbarSlot(TaskbarSlotKind.Bell, 34f));
+		slots.Add(new TaskbarSlot(TaskbarSlotKind.Desktop, 12f));
+
+		const float reservedWidth = 26f;
+		return BarLength > 0f
+			? TaskbarLayoutBuilder.FitSlotsToWidth(slots, BarLength - reservedWidth, TrayOverflowWidth, AppSlotWidth,
+				index => index >= 0 && index < scene.Apps.Count && scene.Apps[index].IsActive)
+			: slots;
+	}
+}

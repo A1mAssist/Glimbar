@@ -1,0 +1,190 @@
+using System;
+using Glimbar.Core.Clipboard;
+using Glimbar.Core.Widgets;
+using Glimbar.Platform.Interop;
+using Glimbar.Rendering;
+using Glimbar.Scene;
+using Glimbar.Windowing;
+using SkiaSharp;
+
+namespace Glimbar.App;
+
+internal sealed partial class IslandWindow
+{
+	private const long LongPressMs = 450;
+	private const float ListDragThreshold = 6f;
+	private bool _pressActive;
+	private Hit _pressedHit = Hit.None;
+	private long _pressedAtMs;
+	private float? _lastControlListDragY;
+
+	public SKPoint PressOrigin { get; private set; }
+	public Func<Hit, bool>? CanLongPress { get; set; }
+	public Func<int, bool>? CanSwipeNotice { get; set; }
+	public event Action<IslandWindow, Hit, float, float>? HitClicked;
+	public event Action<IslandWindow, Hit, float, float>? HitDragged;
+	public event Action<IslandWindow, Hit>? HitLongPressed;
+	public event Action<IslandWindow>? RightClicked;
+	public event Action<IslandWindow, int>? MouseWheel;
+	public event Action<IslandWindow, int>? HorizontalMouseWheel;
+	public event Action<IslandWindow, int>? NoticeSwiped;
+	public event Action<IslandWindow, float>? ControlListDragged;
+	public event Action<IslandWindow, int>? ShelfItemDragStarted;
+	public event Action<IslandWindow, WidgetTiles>? WidgetDragStarted;
+
+	private void BindPointerEvents()
+	{
+		Overlay.HitTest = HitTestClient;
+		Overlay.ShouldShowHandCursor = ShouldShowHandCursor;
+		Overlay.LeftButtonChanged += OnLeftButtonChanged;
+		Overlay.MouseCaptureLost += CancelPress;
+		Overlay.MouseLeft += () =>
+		{
+			if (!RequiresPointerCapture(_pressedHit.Kind))
+				CancelPress();
+		};
+		Overlay.RightClicked += () => RightClicked?.Invoke(this);
+		Overlay.UseMouseWheelHook = true;
+		Overlay.MouseWheel += delta => MouseWheel?.Invoke(this, delta);
+		Overlay.HorizontalMouseWheel += delta => HorizontalMouseWheel?.Invoke(this, delta);
+		Overlay.MouseMoved += OnMouseMoved;
+	}
+
+	private bool ShouldShowHandCursor(int x, int y) =>
+		IsOpen && PanelController.Mode == IslandMode.Expanded &&
+		Renderer.HitTest(x / Scale, y / Scale).Kind is not (IslandHit.None or IslandHit.Body);
+
+	public bool HitTestClient(int x, int y) => GetClientHit(x, y) != Hit.None;
+
+	private Hit GetClientHit(int x, int y)
+	{
+		Hit hit = Renderer.HitTest(x / Scale, y / Scale);
+		// Keep the empty part of the expanded media card click-through.
+		return hit.Kind == IslandHit.Body && PanelController.Mode == IslandMode.Expanded && PanelController.CurrentPanel == CardPanel.Media
+			? Hit.None : hit;
+	}
+
+	public SKPoint? GetExpandedPointer()
+	{
+		if (!IsOpen || PanelController.Mode != IslandMode.Expanded || !Win32NativeApi.GetCursorPos(out var cursor))
+			return null;
+		return new SKPoint((cursor.X - _leftPx) / Scale, (cursor.Y - _topPx) / Scale);
+	}
+
+	public Hit GetPointerHit()
+	{
+		var cursor = Overlay.MousePosition;
+		return GetClientHit(cursor.X, cursor.Y);
+	}
+
+	private void OnLeftButtonChanged(bool down)
+	{
+		var cursor = Overlay.MousePosition;
+		float x = cursor.X / Scale;
+		float y = cursor.Y / Scale;
+		if (down)
+		{
+			_pressedHit = GetClientHit(cursor.X, cursor.Y);
+			_pressActive = _pressedHit != Hit.None;
+			Renderer.PressedHit = _pressedHit;
+			PressOrigin = new SKPoint(x, y);
+			_pressedAtMs = Environment.TickCount64;
+			_lastControlListDragY = null;
+			if (RequiresPointerCapture(_pressedHit.Kind))
+				Overlay.CaptureMouse();
+			NeedsRedraw = true;
+			return;
+		}
+
+		Hit pressed = _pressedHit;
+		bool captured = RequiresPointerCapture(pressed.Kind);
+		bool click = _pressActive && _lastControlListDragY is null && (captured || pressed == GetPointerHit());
+		// ReleaseCapture can synchronously deliver WM_CAPTURECHANGED.
+		CancelPress();
+		if (captured)
+			OverlayWindow.ReleaseMouseCapture();
+		if (click)
+			HitClicked?.Invoke(this, pressed, x, y);
+	}
+
+	internal static bool RequiresPointerCapture(IslandHit kind) => kind is
+		IslandHit.Progress or IslandHit.BrightnessSlider or IslandHit.VolumeSlider or
+		IslandHit.NightLightStrength or IslandHit.MusicVolume or IslandHit.NoticeScrollbar;
+
+	private void CancelPress()
+	{
+		if (!_pressActive)
+			return;
+		_pressActive = false;
+		_pressedHit = Hit.None;
+		_lastControlListDragY = null;
+		Renderer.PressedHit = Hit.None;
+		NeedsRedraw = true;
+	}
+
+	private void CheckLongPress()
+	{
+		if (!_pressActive || Environment.TickCount64 - _pressedAtMs < LongPressMs)
+			return;
+		Hit hit = _pressedHit;
+		if (CanLongPress?.Invoke(hit) == true && GetPointerHit() == hit)
+		{
+			CancelPress();
+			HitLongPressed?.Invoke(this, hit);
+		}
+	}
+
+	private void OnMouseMoved()
+	{
+		if (!_pressActive)
+			return;
+		if (!Overlay.IsLeftButtonDown)
+		{
+			CancelPress();
+			return;
+		}
+
+		float x = Overlay.MousePosition.X / Scale;
+		float y = Overlay.MousePosition.Y / Scale;
+		float deltaY = y - PressOrigin.Y;
+		float distance = MathF.Max(MathF.Abs(x - PressOrigin.X), MathF.Abs(deltaY));
+		Hit hit = _pressedHit;
+		switch (hit.Kind)
+		{
+			case IslandHit.Progress:
+				NeedsRedraw = true;
+				break;
+			case IslandHit.Notification:
+				int direction = WheelStepAccumulator.GetSwipeDirection(deltaY);
+				if (direction != 0 && CanSwipeNotice?.Invoke(direction) == true)
+				{
+					CancelPress();
+					NoticeSwiped?.Invoke(this, direction);
+				}
+				break;
+			case IslandHit.ControlListRow:
+				if (_lastControlListDragY.HasValue || MathF.Abs(deltaY) >= ListDragThreshold)
+				{
+					float previous = _lastControlListDragY ?? PressOrigin.Y;
+					_lastControlListDragY = y;
+					ControlListDragged?.Invoke(this, Renderer.ToPanelDistance(y - previous));
+				}
+				break;
+			case IslandHit.WidgetSettings or IslandHit.PhotoOpen when hit.Index > 0 && distance >= 8f:
+				CancelPress();
+				WidgetDragStarted?.Invoke(this, (WidgetTiles)hit.Index);
+				break;
+			case IslandHit.ShelfItem when distance >= 4f:
+				CancelPress();
+				ShelfItemDragStarted?.Invoke(this, hit.Index);
+				break;
+			default:
+				if (RequiresPointerCapture(hit.Kind))
+				{
+					HitDragged?.Invoke(this, hit, x, y);
+					NeedsRedraw = true;
+				}
+				break;
+		}
+	}
+}

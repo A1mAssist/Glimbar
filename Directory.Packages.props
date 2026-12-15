@@ -1,0 +1,38 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <SkiaSharpVersion>4.152.1</SkiaSharpVersion>
+    <VorticeVersion>3.8.3</VorticeVersion>
+    <NAudioVersion>2.2.1</NAudioVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageVersion Include="HarfBuzzSharp" Version="14.2.1.201" />
+    <PackageVersion Include="SkiaSharp" Version="$(SkiaSharpVersion)" />
+    <PackageVersion Include="SkiaSharp.Direct3D.Vortice" Version="$(SkiaSharpVersion)" />
+    <PackageVersion Include="SkiaSharp.HarfBuzz" Version="$(SkiaSharpVersion)" />
+    <PackageVersion Include="Vortice.Direct3D11" Version="$(VorticeVersion)" />
+    <PackageVersion Include="Vortice.Direct3D12" Version="$(VorticeVersion)" />
+    <PackageVersion Include="Vortice.DirectComposition" Version="$(VorticeVersion)" />
+    <PackageVersion Include="Vortice.DirectX" Version="$(VorticeVersion)" />
+    <PackageVersion Include="Vortice.DXGI" Version="$(VorticeVersion)" />
+    <PackageVersion Include="Vortice.Mathematics" Version="2.1.0" />
+    <PackageVersion Include="Vortice.MediaFoundation" Version="$(VorticeVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageVersion Include="ManagedShell" Version="0.0.374" />
+    <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4191.47" />
+    <PackageVersion Include="NAudio.Core" Version="$(NAudioVersion)" />
+    <PackageVersion Include="NAudio.Wasapi" Version="$(NAudioVersion)" />
+    <PackageVersion Include="QRCoder" Version="1.8.0" />
+    <PackageVersion Include="System.Management" Version="10.0.12" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageVersion Include="coverlet.collector" Version="6.0.4" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+</Project>

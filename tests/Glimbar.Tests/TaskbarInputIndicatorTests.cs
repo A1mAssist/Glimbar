@@ -1,0 +1,83 @@
+using System.IO;
+using System.Reflection;
+using Glimbar.Core.Common;
+using Glimbar.Core.Taskbar;
+using Glimbar.Core.Taskbar.Model;
+using Glimbar.Shell.Taskbar;
+using SkiaSharp;
+
+namespace Glimbar.Tests;
+
+public sealed class TaskbarInputIndicatorTests
+{
+	[Theory]
+	[InlineData(true, "中拼")]
+	[InlineData(false, "英拼")]
+	public void PinyinUsesACompactModeAndImeLabel(bool chineseMode, string expected)
+	{
+		var scene = new TaskbarScene([], new Dictionary<string, SKImage>(), [], default, TaskbarExtras.Empty,
+			new DateTime(2026, 12, 15, 12, 30, 0), _ => false)
+		{
+			Input = LanguageTag.FromLanguageId(0xE00E0804, chineseMode, isMicrosoftPinyin: true)
+		};
+		using var renderer = new TaskbarOverlayRenderer();
+		var layout = renderer.BuildArrangement(scene);
+		var slot = Assert.Single(layout.Slots, item => item.Slot.Kind == TaskbarSlotKind.Input).Slot;
+		Assert.Equal(68f, slot.Width);
+
+		using var bitmap = new SKBitmap(480, 120);
+		using var canvas = new SKCanvas(bitmap);
+		renderer.DrawTaskbar(canvas, 1f, bitmap.Width, bitmap.Height, scene, layout, layout.Width, TaskbarPointer.None);
+
+		var font = Assert.IsType<SKFont>(typeof(TaskbarOverlayRenderer)
+			.GetField("_imeFont", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer));
+		Assert.Equal(expected[..1], typeof(TaskbarOverlayRenderer)
+			.GetField("_imeGlyphText", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer));
+		Assert.IsType<SKTextBlob>(typeof(TaskbarOverlayRenderer)
+			.GetField("_pinyinGlyph", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer));
+		Assert.InRange(font.Size, 10f, 12f);
+		Assert.True(font.ContainsGlyph(expected[0]));
+		Assert.True(font.ContainsGlyph(expected[1]));
+	}
+
+	[Theory]
+	[InlineData(true, "中")]
+	[InlineData(false, "英")]
+	public void PinyinDrawsTwoPlainCharactersWithSpaceBetween(bool chineseMode, string label)
+	{
+		var scene = new TaskbarScene([], new Dictionary<string, SKImage>(), [], default, TaskbarExtras.Empty,
+			new DateTime(2026, 12, 15, 12, 30, 0), _ => false)
+		{
+			Input = LanguageTag.FromLanguageId(0xE00E0804, chineseMode, isMicrosoftPinyin: true)
+		};
+		using var renderer = new TaskbarOverlayRenderer();
+		var layout = renderer.BuildArrangement(scene);
+		var entry = Assert.Single(layout.Slots, item => item.Slot.Kind == TaskbarSlotKind.Input);
+		using var bitmap = new SKBitmap(480, 120);
+		using var canvas = new SKCanvas(bitmap);
+		renderer.DrawTaskbar(canvas, 1f, bitmap.Width, bitmap.Height, scene, layout, layout.Width, TaskbarPointer.None);
+
+		int left = (int)MathF.Round(TaskbarOverlayRenderer.GetSlotOriginX(bitmap.Width, layout, 1f) + entry.X);
+		int top = bitmap.Height - 8 - 46;
+		int LitPixels(int start, int end)
+		{
+			int count = 0;
+			for (int y = top + 10; y < top + 36; y++)
+			for (int x = left + start; x < left + end; x++)
+				if (bitmap.GetPixel(x, y).Red > 140) count++;
+			return count;
+		}
+		Assert.InRange(LitPixels(0, 28), 20, 180);
+		Assert.Equal(0, LitPixels(28, 40));
+		Assert.InRange(LitPixels(40, 68), 20, 180);
+		Assert.Equal(label, typeof(TaskbarOverlayRenderer)
+			.GetField("_imeGlyphText", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer));
+		if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_RENDER_DIR") is { Length: > 0 } renderDirectory)
+		{
+			Directory.CreateDirectory(renderDirectory);
+			using SKData png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+			string name = chineseMode ? "input-chinese-mode.png" : "input-english-mode.png";
+			File.WriteAllBytes(Path.Combine(renderDirectory, name), png.ToArray());
+		}
+	}
+}
