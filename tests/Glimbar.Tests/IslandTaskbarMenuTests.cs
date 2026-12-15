@@ -52,9 +52,9 @@ public sealed class IslandTaskbarMenuTests
 	}
 
 	[Theory]
-	[InlineData("en", "More options…")]
-	[InlineData("zh-Hans", "更多选项…")]
-	public void TaskbarMenuCatalog_DroppedMoreToolsAndKeptMoreOptions(string language, string moreOptions)
+	[InlineData("en")]
+	[InlineData("zh-Hans")]
+	public void TrayMenuCatalog_DroppedMoreOptionsAndOnboardingShortcuts(string language)
 	{
 		using Stream stream = typeof(GlimbarLocalization).Assembly
 			.GetManifestResourceStream($"Glimbar.Localization.strings.{language}.json")!;
@@ -62,7 +62,16 @@ public sealed class IslandTaskbarMenuTests
 		JsonElement catalog = document.RootElement;
 
 		Assert.False(catalog.TryGetProperty("More tools…", out _));
-		Assert.Equal(moreOptions, catalog.GetProperty("More options…").GetString());
+		Assert.False(catalog.TryGetProperty("More options…", out _));
+		Assert.False(catalog.TryGetProperty("Getting started…", out _));
+		Assert.False(catalog.TryGetProperty("Take the tour", out _));
+	}
+
+	[Fact]
+	public void TrayMenu_HasNoSecondLevelOptionsMenu()
+	{
+		const BindingFlags flags = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic;
+		Assert.Null(typeof(IslandController).GetMethod("ShowOwnTrayMoreMenu", flags));
 	}
 
 	[Fact]
