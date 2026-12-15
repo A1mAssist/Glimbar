@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Glimbar.Windowing;
 using Glimbar.Platform.Graphics;
 using Glimbar.Shell.Taskbar;
@@ -8,7 +9,7 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
-	private void UpdateTaskbarFlyoutExclusion((int X, int Y)? flyout)
+	private void UpdateTaskbarFlyoutExclusion(double nowSeconds, (int X, int Y)? flyout)
 	{
 		_taskbarExclusionRects.Clear();
 		bool anyFullscreen = false;
@@ -20,7 +21,32 @@ internal sealed partial class IslandController
 			}
 			anyFullscreen |= item.IsFullscreen();
 		}
-		_taskbarWorkAreaBroker.UpdateRooms(_taskbarExclusionRects, !flyout.HasValue && !anyFullscreen);
+		bool force = !flyout.HasValue && !anyFullscreen;
+		if (_taskbarExclusionStateReady && force == _taskbarExclusionForce && nowSeconds < _nextTaskbarExclusionCheckAt
+			&& SameTaskbarRooms(_appliedTaskbarExclusionRects, _taskbarExclusionRects))
+		{
+			return;
+		}
+		_appliedTaskbarExclusionRects.Clear();
+		_appliedTaskbarExclusionRects.AddRange(_taskbarExclusionRects);
+		_taskbarExclusionStateReady = true;
+		_taskbarExclusionForce = force;
+		_nextTaskbarExclusionCheckAt = nowSeconds + 1.0;
+		_taskbarWorkAreaBroker.UpdateRooms(_taskbarExclusionRects, force);
+	}
+
+	private static bool SameTaskbarRooms(List<(NativeRect Screen, int Height)> left, List<(NativeRect Screen, int Height)> right)
+	{
+		if (left.Count != right.Count)
+			return false;
+		for (int index = 0; index < left.Count; index++)
+		{
+			NativeRect first = left[index].Screen, second = right[index].Screen;
+			if (left[index].Height != right[index].Height || first.Left != second.Left || first.Top != second.Top
+				|| first.Right != second.Right || first.Bottom != second.Bottom)
+				return false;
+		}
+		return true;
 	}
 
 	private bool IsFlyoutRegionAdjustmentActive()
@@ -38,9 +64,8 @@ internal sealed partial class IslandController
 		return new ReadOnlySpan<char>(WindowTitleBuffer, 0, length).SequenceEqual(title);
 	}
 
-	private (int X, int Y)? GetTaskbarFlyoutAnchor()
+	private (int X, int Y)? GetTaskbarFlyoutAnchor(nint foregroundWindow)
 	{
-		nint foregroundWindow = Win32NativeApi.GetForegroundWindow();
 		long tickCount = Environment.TickCount64;
 		if (foregroundWindow != _lastTaskbarForegroundWindow)
 		{
@@ -75,10 +100,9 @@ internal sealed partial class IslandController
 		return false;
 	}
 
-	private static (bool InFront, bool Kept) CheckTaskbarBarForeground(TaskbarOverlayController bar)
+	private static (bool InFront, bool Kept) CheckTaskbarBarForeground(TaskbarOverlayController bar, nint foregroundWindow)
 	{
 		NativeRect monitorBounds = bar.MonitorBounds;
-		nint foregroundWindow = Win32NativeApi.GetForegroundWindow();
 		if (foregroundWindow != 0 && Win32NativeApi.GetWindowRect(foregroundWindow, out NativeRect foregroundBounds))
 		{
 			int length = Win32NativeApi.GetClassName(foregroundWindow, WindowClassBuffer, WindowClassBuffer.Length);

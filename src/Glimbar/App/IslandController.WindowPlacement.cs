@@ -44,7 +44,7 @@ internal sealed partial class IslandController
 		return true;
 	}
 
-	private void UpdateIslandPlacement(IslandWindow window)
+	private void UpdateIslandPlacement(IslandWindow window, bool leftDown)
 	{
 		Occlusion occlusion = window.CurrentOcclusion;
 		RuleBehaviour? ruleBehaviour = ResolveProcessRule(ProcessRuleSet, window.ForegroundWatcher);
@@ -72,8 +72,7 @@ internal sealed partial class IslandController
 		}
 		window.PanelController.SetForceSlim(placement.ForceSlim);
 		window.PanelController.SetCovered(placement.Covered);
-		bool windowDragged = WindowDragWatch.Shared.IsWindowBeingDragged(
-			(Win32NativeApi.GetAsyncKeyState(1) & 0x8000) != 0, Environment.TickCount64);
+		bool windowDragged = WindowDragWatch.Shared.IsWindowBeingDragged(leftDown, Environment.TickCount64);
 		window.SetHidden(placement.Hide || window.UpdateSnapFlyoutOverhead(windowDragged, _uptimeStopwatch.Elapsed.TotalSeconds));
 		HandleFullscreenTaskbarHint(window, isFullscreen);
 	}

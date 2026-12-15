@@ -217,7 +217,7 @@ internal sealed partial class TaskbarOverlayController
 				}
 				canvas.Concat(TaskbarOverlayRenderer.GetEdgeTransform(_side));
 			}
-			_taskbarRenderer.DrawTaskbar(canvas, DpiScale, GetLayoutWidth(), GetLayoutHeight(), scene, _layout, _slotAnimation.Width, pointer);
+			_taskbarRenderer.DrawTaskbar(canvas, DpiScale, GetLayoutWidth(), GetLayoutHeight(), scene, _layout, _slotAnimation.Width, pointer, clear: false);
 		}
 		finally
 		{

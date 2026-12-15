@@ -58,11 +58,10 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private void DrawSlotBadge(SKCanvas canvas, SKRect iconBounds, TaskbarApp app, TaskbarScene scene)
 	{
-		if (app.IsRunning && scene.BadgeOf is { } getWindowBadge)
+		if (app.IsRunning && scene.BadgeOf is not null)
 		{
-			nint? window = TrayAppResolver.FindPreferredWindowHandle(app.Windows, getWindowBadge, static (get, handle) => get(handle) != null);
 			// A window badge may disappear between selecting the window and reading its image.
-			if (window is nint handle && getWindowBadge(handle) is { } badgeImage)
+			if (GetPreferredWindowBadge(app, scene) is { } badgeImage)
 			{
 				float badgeWidth = badgeImage.Height > 0
 					? BadgeSize * badgeImage.Width / badgeImage.Height

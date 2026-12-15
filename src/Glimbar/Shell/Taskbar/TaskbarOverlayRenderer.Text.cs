@@ -35,6 +35,7 @@ public sealed partial class TaskbarOverlayRenderer
 
 	public void RefreshLanguageFonts()
 	{
+		DisposeStaticFrame();
 		_pointerLabel = default;
 		_primaryFont.Dispose();
 		_secondaryFont.Dispose();

@@ -656,6 +656,8 @@ internal sealed partial class IslandController : IDisposable
 
 	private double _nextLockKeyCheckAt;
 
+	private readonly byte[] _keyboardStateBuffer = new byte[256];
+
 	private LockChange _lastLockChange;
 
 	private static readonly bool TraceMemory;
@@ -798,6 +800,14 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly List<(NativeRect Screen, int Height)> _taskbarExclusionRects = new List<(NativeRect, int)>();
 
+	private readonly List<(NativeRect Screen, int Height)> _appliedTaskbarExclusionRects = new List<(NativeRect, int)>();
+
+	private bool _taskbarExclusionStateReady;
+
+	private bool _taskbarExclusionForce;
+
+	private double _nextTaskbarExclusionCheckAt;
+
 	private TaskbarNumberKeyHook? _taskbarNumberKeyHook;
 
 	private nint _lastTaskbarForegroundWindow;
@@ -843,6 +853,26 @@ internal sealed partial class IslandController : IDisposable
 	private bool? _keyboardInputChineseMode;
 
 	private double _keyboardLayoutCheckedAt = double.NegativeInfinity;
+
+	private long[] _keyboardLoadedLayouts = Array.Empty<long>();
+
+	private double _nextKeyboardLayoutsRefreshAt = double.NegativeInfinity;
+
+	private PixelPoint _loopCursor;
+
+	private bool _loopCursorValid;
+
+	private bool _loopLeftDown;
+
+	private bool _loopCursorVisible;
+
+	private nint _loopForegroundWindow;
+
+	private nint _loopForeignForegroundWindow;
+
+	private IReadOnlyList<TaskWindow>? _windowScreenSignatureSource;
+
+	private double _nextWindowScreenCheckAt;
 
 	private (BarPins Pins, ShellState Shell, IReadOnlyDictionary<string, string> Aliases)? _startMenuLaunchMapCache;
 

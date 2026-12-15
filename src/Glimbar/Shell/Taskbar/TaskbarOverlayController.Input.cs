@@ -90,14 +90,17 @@ internal sealed partial class TaskbarOverlayController
 		}
 	}
 
-	public bool UpdatePointerInteraction(double nowSeconds, bool checkZOrder)
+	public bool UpdatePointerInteraction(double nowSeconds, bool checkZOrder, bool cursorValid, PixelPoint cursor, nint foreignForegroundWindow)
 	{
 		_nowSeconds = nowSeconds;
 		if (_fullscreen)
 		{
 			return false;
 		}
-		Win32NativeApi.GetCursorPos(out PixelPoint cursor);
+		if (!cursorValid)
+		{
+			return false;
+		}
 		if (_autoHide)
 		{
 			UpdateAutoHide(cursor, nowSeconds);
@@ -115,7 +118,7 @@ internal sealed partial class TaskbarOverlayController
 		{
 			_overlayWindow.BringToTop();
 		}
-		nint foregroundWindow = TaskbarActivator.GetForeignForegroundWindow();
+		nint foregroundWindow = foreignForegroundWindow;
 		if (foregroundWindow != 0)
 		{
 			LastPolledForegroundWindow = foregroundWindow;

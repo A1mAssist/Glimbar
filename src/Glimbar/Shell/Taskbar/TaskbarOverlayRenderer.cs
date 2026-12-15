@@ -55,9 +55,12 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 	}
 
 	public void DrawTaskbar(SKCanvas canvas, float dpiScale, float layoutWidth, float layoutHeight,
-		TaskbarScene scene, TaskbarArrangement layout, float barWidth, TaskbarPointer pointer)
+		TaskbarScene scene, TaskbarArrangement layout, float barWidth, TaskbarPointer pointer, bool clear = true)
 	{
-		canvas.Clear(SKColors.Transparent);
+		if (clear)
+		{
+			canvas.Clear(SKColors.Transparent);
+		}
 		s_lightSurface = Theme.LightSurface;
 		s_hasChroma = Theme.Chroma is not null;
 		using var frame = new CanvasState(canvas);
@@ -71,10 +74,15 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 		SKPath outline = GetTaskbarPath(bar, swell, slotsLeft);
 		float peakLift = swell is null ? 0f : DockLift * swell.Peak;
 		var raisedBar = new SKRect(bar.Left, bar.Top - peakLift, bar.Right, bar.Bottom);
+		bool showGarland = LightGarlandPainter.IsChristmasTheme(Theme);
+		if (!showGarland && TryDrawStaticFrame(canvas, dpiScale, layoutWidth, layoutHeight, barWidth, scene, layout,
+			pointer, bar, raisedBar, slotsLeft, outline))
+		{
+			return;
+		}
 		DrawBackdrop(canvas, outline, raisedBar, bar);
 		DrawOutline(canvas, outline, raisedBar, dpiScale);
 
-		bool showGarland = LightGarlandPainter.IsChristmasTheme(Theme);
 		if (showGarland)
 		{
 			DrawSnowDrift(canvas, bar, swell, slotsLeft, dpiScale);
@@ -99,6 +107,7 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 
 	public void Dispose()
 	{
+		DisposeStaticFrame();
 		DisposeGarlandSnapshots();
 		_outline?.Dispose();
 		_outlineBuilder.Dispose();

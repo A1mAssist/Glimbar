@@ -15,6 +15,16 @@ internal sealed partial class IslandController
 		private readonly double _retargetInterval;
 		private double _nextReport, _nextRetarget, _deviceLossAt;
 		private double _lastPresentationMs, _drawTimeMs, _longestPhaseMs;
+		private long _workPhaseStart;
+		private static readonly string[] WorkPhaseNames =
+		[
+			"pending", "frame", "occlusion", "placement+pointer", "warmup", "island-anims",
+			"bar-pre", "bar-bars", "bar-inputs", "bar-anim", "alt-tab+graphics", "sync",
+			"wallpaper+clock", "desktop-widgets", "render-islands", "render-bars", "render-ring", "tail",
+			"frame-stall", "frame-focus", "frame-locks", "frame-reminders", "bar-capture"
+		];
+		private readonly double[] _workPhaseMs = new double[WorkPhaseNames.Length];
+		private double _workTotalMs;
 		private int _passes, _frames, _skips;
 		private long _start, _messagesDone, _syncStart, _previousMark, _syncEnd;
 		private string _longestPhase = "";
@@ -52,7 +62,19 @@ internal sealed partial class IslandController
 		public void BeginPass()
 		{
 			if (_enabled)
-				_start = Stopwatch.GetTimestamp();
+				_start = _workPhaseStart = Stopwatch.GetTimestamp();
+		}
+
+		public void WorkPhase(int phase)
+		{
+			if (!_enabled)
+				return;
+			long now = Stopwatch.GetTimestamp();
+			double elapsed = Milliseconds(_workPhaseStart, now);
+			_workPhaseStart = now;
+			_workTotalMs += elapsed;
+			if ((uint)phase < (uint)_workPhaseMs.Length)
+				_workPhaseMs[phase] += elapsed;
 		}
 
 		public void AfterMessages(IslandController app)
@@ -74,12 +96,22 @@ internal sealed partial class IslandController
 				double average = _frames == 0 ? 0 : _drawTimeMs / _frames;
 				gaps = $" gaps p50={_presentationGaps[count / 2]:0.0} p95={_presentationGaps[(int)(count * 0.95)]:0.0} max={_presentationGaps[^1]:0.0} ms, draw {average:0.00} ms,";
 			}
+			string workPhases = "";
+			int passes = Math.Max(1, _passes);
+			for (int index = 0; index < _workPhaseMs.Length; index++)
+			{
+				if (_workPhaseMs[index] > 0)
+					workPhases += (workPhases.Length > 0 ? ", " : "") + $"{WorkPhaseNames[index]} {_workPhaseMs[index] / passes:0.000}";
+			}
 			AppLogger.Log($"loop: {_passes / _reportInterval:0.0} iterations/s, {_frames / _reportInterval:0.0} renders/s, {_skips} skipped,{gaps}" +
 				$" mode={window.PanelController.Mode} panel={window.PanelController.CurrentPanel} gc0={GC.CollectionCount(0)} gc2={GC.CollectionCount(2)}" +
 				$" mem={GC.GetTotalMemory(false) / 1048576}MB quiet={now - app._lastInteractionAt:0}s overlay={window.PanelController.OverlayActive}" +
 				$" animating={window.PanelController.IsAnimating}/{window.Renderer.NeedsRedraw} live={(window.Renderer.NeedsAnimationFrame ? window.Renderer.AnimationRequester : "no")}" +
 				$" stats={app.NeedsSystemStats()} obs={app._obsClient.ObsState.Active} downloads={app._downloadFolderWatcher.NeedsPolling()}" +
-				$" call={app._activeDurationTracker.IsSessionActive} timer={app._focusTimer.IsRunning()} hidden={window.IsHidden}");
+				$" call={app._activeDurationTracker.IsSessionActive} timer={app._focusTimer.IsRunning()} hidden={window.IsHidden}" +
+				$" work={_workTotalMs / passes:0.000}ms/pass [{workPhases}]");
+			_workTotalMs = 0;
+			Array.Clear(_workPhaseMs);
 			_drawTimeMs = 0;
 			_presentationGaps.Clear();
 			_passes = _frames = _skips = 0;

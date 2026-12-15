@@ -121,6 +121,12 @@ internal sealed class TaskbarGuard : IDisposable
 
 	private const int MaxTaskbarsPerClass = 32;
 
+	private const long SteadyGuardIntervalMs = 2000L;
+
+	private long _nextAutoHideFlagCheckAt;
+
+	private long _nextTaskbarScanAt;
+
 	[ThreadStatic]
 	private static char[]? _classNameBuffer;
 
@@ -153,6 +159,11 @@ internal sealed class TaskbarGuard : IDisposable
 					return;
 				}
 			}
+			if (mode == _autoHideMode)
+			{
+				GuardSteadyState(mode, hasForegroundFullscreenContent);
+				return;
+			}
 			if (mode != _autoHideMode)
 			{
 				AppLogger.Log($"Taskbar: {_autoHideMode} -> {mode}");
@@ -161,6 +172,9 @@ internal sealed class TaskbarGuard : IDisposable
 			{
 				_autoHideSuppressed = true;
 			}
+			long now = Environment.TickCount64;
+			_nextAutoHideFlagCheckAt = now + SteadyGuardIntervalMs;
+			_nextTaskbarScanAt = now + SteadyGuardIntervalMs;
 			switch (mode)
 			{
 				case TaskbarAutoHideMode.Hidden:
@@ -192,6 +206,54 @@ internal sealed class TaskbarGuard : IDisposable
 		catch (Exception exception)
 		{
 			AppLogger.Log("Taskbar: " + exception.Message);
+		}
+	}
+
+	private void GuardSteadyState(TaskbarAutoHideMode mode, bool hasForegroundFullscreenContent)
+	{
+		if (mode == TaskbarAutoHideMode.Hidden)
+		{
+			long now = Environment.TickCount64;
+			if (now >= _nextTaskbarScanAt)
+			{
+				_nextTaskbarScanAt = now + SteadyGuardIntervalMs;
+				if (now >= _nextAutoHideFlagCheckAt)
+				{
+					_nextAutoHideFlagCheckAt = now + SteadyGuardIntervalMs;
+					UpdateAutoHideFlag(true);
+				}
+				HideTaskbarWindows();
+			}
+			else
+			{
+				RehideKnownTaskbars();
+			}
+			_autoHideSuppressed = false;
+		}
+		else if (mode == TaskbarAutoHideMode.AutoHide)
+		{
+			long now = Environment.TickCount64;
+			if (now >= _nextAutoHideFlagCheckAt)
+			{
+				_nextAutoHideFlagCheckAt = now + SteadyGuardIntervalMs;
+				UpdateAutoHideFlag(true);
+			}
+		}
+		else if (_autoHideSuppressed && !hasForegroundFullscreenContent)
+		{
+			RestoreTopmostOrder();
+		}
+	}
+
+	private void RehideKnownTaskbars()
+	{
+		foreach (nint taskbar in _knownTaskbars)
+		{
+			if (IsWindow(taskbar) && IsWindowVisible(taskbar))
+			{
+				ShowWindowAsync(taskbar, HideWindow);
+				_rehiddenWindows.Add(taskbar);
+			}
 		}
 	}
 

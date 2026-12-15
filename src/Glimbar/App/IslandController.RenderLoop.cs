@@ -39,10 +39,12 @@ internal sealed partial class IslandController
 				diagnostics.AfterMessages(this);
 				diagnostics.ApplyTestScenarios(this);
 				ProcessPendingWork();
+				diagnostics.WorkPhase(0);
 
 				double now = _uptimeStopwatch.Elapsed.TotalSeconds;
-				UpdateFrameServices(now);
-				var (nearby, open, refreshLayout) = UpdateWindowInteraction(now);
+				UpdateFrameServices(now, diagnostics);
+				diagnostics.WorkPhase(1);
+				var (nearby, open, refreshLayout) = UpdateWindowInteraction(now, diagnostics);
 				RefreshDesktopWidgetVisibility(now);
 				RefreshWidgetPanel();
 				double hudRemaining = UpdateHudVisibility(now, open);
@@ -52,28 +54,37 @@ internal sealed partial class IslandController
 				previousFrame = timestamp;
 				bool battery = IsOnBatteryPower();
 				bool islandAnimating = AdvanceIslandAnimations(elapsed, battery);
-				TickTaskbarFrame(now, elapsed, refreshLayout, HasForegroundFullscreenContent(), ref nearby);
+				diagnostics.WorkPhase(5);
+				TickTaskbarFrame(now, elapsed, refreshLayout, HasForegroundFullscreenContent(), ref nearby, diagnostics);
 				bool animating = islandAnimating | NeedsTaskbarAnimationFrame();
 				TickAltTabRing(now, elapsed);
 				TickGraphicsAdapterWatcher(now);
 				animating |= NeedsAltTabRingFrame();
+				diagnostics.WorkPhase(10);
 				LogMemoryGrowth("the models, input and bar");
 				bool statsVisible = SynchronizeFrameContent(now, diagnostics);
+				diagnostics.WorkPhase(11);
 				LogWallpaperStartupOnce(now);
 				TickAnimationClock(now);
+				diagnostics.WorkPhase(12);
 
 				panelFrame.Begin(now);
 				RenderDesktopWidgets(now, panelFrame);
+				diagnostics.WorkPhase(13);
 				var (visible, drewIsland, skipped) = RenderIslands(now, battery, diagnostics, panelFrame);
+				diagnostics.WorkPhase(14);
 				LogMemoryGrowth("the island's pass");
 				bool drewTaskbar = UpdateTaskbarBars();
+				diagnostics.WorkPhase(15);
 				LogMemoryGrowth("the bar's frame");
 				bool drewRing = TryRenderAltTabRingFrame();
 				diagnostics.EndPass(this, drewIsland, drewTaskbar, drewRing);
+				diagnostics.WorkPhase(16);
 				LogMemoryGrowth("the ring's frame");
 				TickSnow(now);
 				LogMemoryGrowth("the snow");
 				CheckStallAndMemory(now);
+				diagnostics.WorkPhase(17);
 
 				if (PerformanceProfile.ShouldSkipFrame(visible || _chromaActive, animating))
 				{
@@ -157,12 +168,16 @@ internal sealed partial class IslandController
 		TickMediaSession();
 	}
 
-	private void UpdateFrameServices(double now)
+	private void UpdateFrameServices(double now, LoopDiagnostics diagnostics)
 	{
 		TickStallRescue(now);
+		diagnostics.WorkPhase(18);
 		TickFocusTimer(now);
+		diagnostics.WorkPhase(19);
 		TickLockKeyState(now);
+		diagnostics.WorkPhase(20);
 		TickReminders(now);
+		diagnostics.WorkPhase(21);
 		if (_copiedClipboardText != null)
 		{
 			if (now < _clipboardFeedbackUntil + 0.05)
@@ -172,8 +187,9 @@ internal sealed partial class IslandController
 		}
 	}
 
-	private (bool Nearby, bool Open, bool RefreshLayout) UpdateWindowInteraction(double now)
+	private (bool Nearby, bool Open, bool RefreshLayout) UpdateWindowInteraction(double now, LoopDiagnostics diagnostics)
 	{
+		SampleLoopInput();
 		int shelfRows = (_shelfService.Items.Count + 3) / 4;
 		bool nearby = false, open = false;
 		IslandWindow? warmUpTarget = null;
@@ -186,31 +202,44 @@ internal sealed partial class IslandController
 		foreach (var window in _islandWindows)
 		{
 			window.ForegroundWatcher.PollForOcclusionChanges();
+			diagnostics.WorkPhase(2);
 			window.PanelController.SetShelfRowCount(shelfRows);
-			UpdateIslandPlacement(window);
-			if (window.IsHidden)
-				continue;
-			if (refreshLayout)
-				EnsureIslandOnTop(window);
-			window.UpdatePointer(now, out bool pointerNearby);
-			nearby |= pointerNearby;
-			if (pointerNearby || window.IsOpen)
-				warmUpTarget ??= window;
-			open |= window.IsOpen;
-			if (window.IsOpen)
-				_cardOpenedDuringOnboarding = true;
+			UpdateIslandPlacement(window, _loopLeftDown);
+			if (!window.IsHidden)
+			{
+				if (refreshLayout)
+					EnsureIslandOnTop(window);
+				window.UpdatePointer(now, out bool pointerNearby, _loopCursorValid, _loopCursor, _loopLeftDown, _loopCursorVisible);
+				nearby |= pointerNearby;
+				if (pointerNearby || window.IsOpen)
+					warmUpTarget ??= window;
+				open |= window.IsOpen;
+				if (window.IsOpen)
+					_cardOpenedDuringOnboarding = true;
+			}
+			diagnostics.WorkPhase(3);
 		}
 		WarmUpCardPanels(now, nearby, open);
 		WarmUpSingleCardPanel(now, warmUpTarget);
 		bool fullscreen = _islandWindows.Any(window => window.CurrentOcclusion == Occlusion.Fullscreen);
-		bool suppressDrawers = fullscreen && !Win32NativeApi.IsCursorVisible();
+		bool suppressDrawers = fullscreen && !_loopCursorVisible;
 		_browserChromeController.SetClickThrough(suppressDrawers);
 		_browserChromeController.SetNoActivate(fullscreen);
 		LiquidMorphController.SuppressedByFullscreen = fullscreen;
 		_chatDrawer?.SetSuspended(suppressDrawers);
 		_phoneDrawer?.SetSuspended(suppressDrawers);
 		_lyricsDrawer?.SetSuspended(suppressDrawers);
+		diagnostics.WorkPhase(4);
 		return (nearby, open, refreshLayout);
+	}
+
+	private void SampleLoopInput()
+	{
+		_loopCursorValid = Win32NativeApi.GetCursorPos(out _loopCursor);
+		_loopLeftDown = (Win32NativeApi.GetAsyncKeyState(1) & 0x8000) != 0;
+		_loopCursorVisible = Win32NativeApi.IsCursorVisible();
+		_loopForegroundWindow = Win32NativeApi.GetForegroundWindow();
+		_loopForeignForegroundWindow = TaskbarActivator.IsForeignProcessWindow(_loopForegroundWindow) ? _loopForegroundWindow : 0;
 	}
 
 	private double UpdateHudVisibility(double now, bool open)

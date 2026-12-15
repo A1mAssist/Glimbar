@@ -31,6 +31,11 @@ internal sealed partial class IslandController
 				iconBounds = bar.GetSlotBounds(slotIndex);
 			}
 		}
+		if (iconId == null && _trayHoverTrackers.TryGetValue(bar, out TrayHoverTracker? existing)
+			&& existing.ActiveId == null && !_trayPopupWatchers.ContainsKey(bar))
+		{
+			return;
+		}
 		if (!_trayHoverTrackers.TryGetValue(bar, out TrayHoverTracker? tracker))
 		{
 			if (iconId == null)

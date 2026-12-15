@@ -7,6 +7,7 @@ using System.Linq;
 using System.Security;
 using Glimbar.App;
 using Glimbar.Core.Taskbar.Model;
+using Glimbar.Platform.Interop;
 using Microsoft.Win32;
 using Glimbar.Core.Security;
 
@@ -42,6 +43,26 @@ internal static class TrayIconVisibilityReader
 			return ReadNotifyIconSettings();
 		}
 		return new TrayIconVisibilitySnapshot(ReadLegacyVisibleIconKeys(), new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase));
+	}
+
+	internal static IReadOnlyList<RegistryWatch> Watch(Action changed)
+	{
+		string[] paths = _usesLegacyNotificationData
+			? [_explorerRegistryPath, _trayNotifyRegistryPath]
+			: [_notifyIconSettingsPath];
+		var watches = new List<RegistryWatch>(paths.Length);
+		foreach (string path in paths)
+		{
+			var watch = new RegistryWatch(path);
+			if (!watch.IsOpen())
+			{
+				watch.Dispose();
+				continue;
+			}
+			watch.Changed += changed;
+			watches.Add(watch);
+		}
+		return watches;
 	}
 
 	private static HashSet<string> ReadLegacyVisibleIconKeys()

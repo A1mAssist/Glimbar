@@ -178,6 +178,10 @@ internal static class Win32NativeApi
 	[DllImport("user32.dll", EntryPoint = "GetKeyState")]
 	public static extern short GetKeyState(int virtualKey);
 
+	[DllImport("user32.dll", EntryPoint = "GetKeyboardState")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	public static extern bool GetKeyboardState(byte[] keyState);
+
 	[DllImport("user32.dll", EntryPoint = "ScreenToClient")]
 	public static extern bool ScreenToClient(nint hWnd, ref PixelPoint point);
 

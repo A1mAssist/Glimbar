@@ -12,7 +12,7 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
-	private void TickTaskbarFrame(double nowSeconds, float frameDeltaSeconds, bool refreshLayout, bool hasVisibleIslandContent, ref bool anyWindowDirty)
+	private void TickTaskbarFrame(double nowSeconds, float frameDeltaSeconds, bool refreshLayout, bool hasVisibleIslandContent, ref bool anyWindowDirty, LoopDiagnostics diagnostics)
 	{
 		try
 		{
@@ -28,18 +28,21 @@ internal sealed partial class IslandController
 			ReconcileExpectedWindows(nowSeconds);
 			TrackStartLaunch(nowSeconds);
 
-			var flyout = _taskbarFlyoutPoint = GetTaskbarFlyoutAnchor();
-			UpdateTaskbarFlyoutExclusion(flyout);
+			nint foregroundWindow = _loopForegroundWindow;
+			nint foreignForegroundWindow = _loopForeignForegroundWindow;
+			var flyout = _taskbarFlyoutPoint = GetTaskbarFlyoutAnchor(foregroundWindow);
+			UpdateTaskbarFlyoutExclusion(nowSeconds, flyout);
 			bool menuOrFlyoutOpen = _taskbarMenuOpen || HasOpenIconFlyout();
 			bool captureGlass = ShouldCaptureTaskbarGlass();
 			double captureInterval = GetMotionFrameStepIntervalSeconds();
 			bool onBattery = IsOnBatteryPower();
+			diagnostics.WorkPhase(6);
 			foreach (var bar in GetTaskbarOverlays())
 			{
 				bool flyoutOnMonitor = flyout is { } point && RectContainsPoint(bar.MonitorBounds, point);
 				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen;
-				anyWindowDirty |= bar.UpdatePointerInteraction(nowSeconds, refreshLayout);
-				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, hasVisibleIslandContent) && !flyoutOnMonitor);
+				anyWindowDirty |= bar.UpdatePointerInteraction(nowSeconds, refreshLayout, _loopCursorValid, _loopCursor, foreignForegroundWindow);
+				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, hasVisibleIslandContent, foregroundWindow) && !flyoutOnMonitor);
 				bar.SetAutoHide(_settings.TaskbarAutoHide);
 				bar.RefreshAppBarBounds();
 				bar.UpdateBackdropCapture(captureGlass, captureInterval, _settings.Motion, onBattery);
@@ -47,21 +50,25 @@ internal sealed partial class IslandController
 				bar.ConfigureDockSwell(_settings.TaskbarDock, _settings.TaskbarDockSize);
 				RelayTrayHover(bar, menuOrFlyoutOpen || flyoutOnMonitor);
 			}
+			diagnostics.WorkPhase(7);
 
 			var inputs = UpdateBarInputs(nowSeconds, out bool sceneChanged);
+			diagnostics.WorkPhase(22);
 			if (sceneChanged)
 				RefreshTaskbarScenes(primary, inputs);
+			diagnostics.WorkPhase(8);
 
 			bool reduceMotion = ShouldReduceTaskbarMotion();
 			float animationSpeed = global::Glimbar.Core.Media.Lyrics.AnimationSpeed.GetMultiplier(_settings.AnimationSpeed);
 			foreach (var bar in GetTaskbarOverlays())
 			{
 				bar.ReduceMotion = reduceMotion;
-				bar.AdvanceAnimations(frameDeltaSeconds * animationSpeed);
+				bar.AdvanceAnimations(frameDeltaSeconds * animationSpeed, _loopCursorValid, _loopCursor);
 			}
 			if (sceneChanged || nowSeconds >= _nextBarPlacementUpdateAt)
 				ApplyBarPlacements(nowSeconds);
 			TickTaskbarPreview(nowSeconds, frameDeltaSeconds, flyout.HasValue, ref anyWindowDirty);
+			diagnostics.WorkPhase(9);
 			_taskbarFrameErrorCount = 0;
 		}
 		catch (Exception exception)
@@ -113,8 +120,13 @@ internal sealed partial class IslandController
 	private void RefreshTaskbarScenes(TaskbarOverlayController primary, BarInputs inputs)
 	{
 		bool reuseApps = CanReuseTaskbarApps(_barInputs, inputs);
-		_taskbarScene = BuildTaskbarScene(inputs);
-		primary.ApplyArrangement(primary.TaskbarRenderer.BuildArrangement(_taskbarScene));
+		TaskbarScene nextScene = BuildTaskbarScene(inputs);
+		bool reuseLayout = CanReuseTaskbarLayout(_taskbarScene, nextScene);
+		_taskbarScene = nextScene;
+		if (reuseLayout)
+			primary.NeedsRedraw = true;
+		else
+			primary.ApplyArrangement(primary.TaskbarRenderer.BuildArrangement(nextScene));
 		// A rebuild clears the secondary scenes during teardown. All live bars share
 		// the primary status and artwork. Only the app list can vary by monitor.
 		foreach (var bar in _secondaryTaskbarOverlays)
@@ -123,8 +135,12 @@ internal sealed partial class IslandController
 				: reuseApps && _taskbarScenesByOverlay.TryGetValue(bar, out var previous) ? previous.Apps
 				: BuildAppsForMonitor(inputs, bar);
 			var scene = _taskbarScene with { Apps = apps, Tray = Array.Empty<TrayIconState>() };
+			bool reuseBarLayout = _taskbarScenesByOverlay.TryGetValue(bar, out var oldScene) && CanReuseTaskbarLayout(oldScene, scene);
 			_taskbarScenesByOverlay[bar] = scene;
-			bar.ApplyArrangement(bar.TaskbarRenderer.BuildArrangement(scene));
+			if (reuseBarLayout)
+				bar.NeedsRedraw = true;
+			else
+				bar.ApplyArrangement(bar.TaskbarRenderer.BuildArrangement(scene));
 		}
 		RefreshOpenIconFlyout();
 		// A failed layout should be retried with the same inputs on the next frame.
@@ -228,7 +244,7 @@ internal sealed partial class IslandController
 		_taskbarPreviewController?.ReapplyCaptureExclusion();
 	}
 
-	private bool IsTaskbarOverlayVisible(TaskbarOverlayController bar, bool hasVisibleIslandContent)
+	private bool IsTaskbarOverlayVisible(TaskbarOverlayController bar, bool hasVisibleIslandContent, nint foregroundWindow)
 	{
 		var monitor = bar.MonitorBounds;
 		bool hasLocalWindow = false;
@@ -244,7 +260,7 @@ internal sealed partial class IslandController
 		}
 		if (hasLocalWindow) return false;
 
-		var (inFront, kept) = CheckTaskbarBarForeground(bar);
+		var (inFront, kept) = CheckTaskbarBarForeground(bar, foregroundWindow);
 		return kept || (inFront && (bar != _primaryTaskbarOverlay || hasVisibleIslandContent));
 	}
 

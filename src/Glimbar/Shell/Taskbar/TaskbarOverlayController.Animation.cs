@@ -24,6 +24,8 @@ internal sealed partial class TaskbarOverlayController
 	private const float SwellFollowRate = 28f;
 	private const float SwellThreshold = 0.002f;
 	private bool _garlandMoving;
+	private bool _passCursorValid;
+	private PixelPoint _passCursor;
 
 	public bool NeedsAnimationFrame()
 	{
@@ -72,8 +74,9 @@ internal sealed partial class TaskbarOverlayController
 			return;
 		}
 		float targetAmount = 0f;
-		if (!_hidden && _pinDrag == null && Win32NativeApi.GetCursorPos(out PixelPoint cursor))
+		if (!_hidden && _pinDrag == null && _passCursorValid)
 		{
+			PixelPoint cursor = _passCursor;
 			var (x, y) = ScreenToLayout(cursor.X, cursor.Y);
 			if (ContainsBarPoint(x, y, GetBarBounds(), GetDockSwell()))
 			{
@@ -116,8 +119,9 @@ internal sealed partial class TaskbarOverlayController
 			return;
 		}
 		float? pointerX = null;
-		if (_pinDrag == null && Win32NativeApi.GetCursorPos(out PixelPoint cursor))
+		if (_pinDrag == null && _passCursorValid)
 		{
+			PixelPoint cursor = _passCursor;
 			var (x, y) = ScreenToLayout(cursor.X, cursor.Y);
 			SKRect bounds = GetBarBounds();
 			if (ContainsBarPoint(x, y, bounds, GetDockSwell()) || (x >= bounds.Left && x <= bounds.Right && y >= bounds.Top - 16f && y <= bounds.Bottom))
@@ -132,8 +136,10 @@ internal sealed partial class TaskbarOverlayController
 		}
 	}
 
-	public void AdvanceAnimations(float deltaSeconds)
+	public void AdvanceAnimations(float deltaSeconds, bool cursorValid, PixelPoint cursor)
 	{
+		_passCursorValid = cursorValid;
+		_passCursor = cursor;
 		if (_slotAnimation.IsMoving)
 		{
 			_widthSpring.Step(deltaSeconds);

@@ -29,10 +29,10 @@ internal sealed class StoreBadgeReader
 	{
 		try
 		{
-			if (!AreBadgesEnabled()) return Empty;
 			DateTime now = DateTime.UtcNow;
 			if (now - _lastCheck < TimeSpan.FromSeconds(2)) return _badges;
 			_lastCheck = now;
+			if (!AreBadgesEnabled()) return Empty;
 			var write = (File.GetLastWriteTimeUtc(DatabasePath), File.GetLastWriteTimeUtc(DatabasePath + "-wal"));
 			if (write != _lastWrite)
 			{

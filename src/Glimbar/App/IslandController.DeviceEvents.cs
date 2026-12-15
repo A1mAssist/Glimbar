@@ -138,7 +138,18 @@ internal sealed partial class IslandController
 			return;
 		}
 		_nextLockKeyCheckAt = nowSeconds + 0.1;
-		LockState lockState = new LockState(IsKeyDown(20), IsKeyDown(144), IsKeyDown(145));
+		LockState lockState;
+		if (Win32NativeApi.GetKeyboardState(_keyboardStateBuffer))
+		{
+			lockState = new LockState(
+				(_keyboardStateBuffer[20] & 1) != 0,
+				(_keyboardStateBuffer[144] & 1) != 0,
+				(_keyboardStateBuffer[145] & 1) != 0);
+		}
+		else
+		{
+			lockState = new LockState(IsKeyDown(20), IsKeyDown(144), IsKeyDown(145));
+		}
 		LockChange? lockChange = LockChangeDetector.DetectChange(_lastLockState, lockState);
 		_lastLockState = lockState;
 		if (lockChange.HasValue)

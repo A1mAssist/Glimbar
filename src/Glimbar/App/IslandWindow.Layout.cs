@@ -158,6 +158,8 @@ internal sealed partial class IslandWindow
 
 	public bool UpdateSnapFlyoutOverhead(bool windowDragged, double now)
 	{
+		if (!windowDragged && !SnapFlyoutOverhead)
+			return false;
 		if (now >= _nextSnapFlyoutCheckAt)
 		{
 			_nextSnapFlyoutCheckAt = now + SnapFlyoutCheckIntervalSeconds;

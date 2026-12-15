@@ -1,5 +1,6 @@
 using System;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Platform.Interop;
 using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
@@ -50,11 +51,11 @@ internal sealed partial class IslandWindow
 		return new StageRect(MathF.Min(startAcross, endAcross), MathF.Min(startDown, endDown), MathF.Max(startAcross, endAcross), MathF.Max(startDown, endDown));
 	}
 
-	public bool UpdatePointer(double now, out bool nearby)
+	public bool UpdatePointer(double now, out bool nearby, bool cursorValid, PixelPoint cursor, bool leftDown, bool cursorVisible)
 	{
 		nearby = false;
 		CheckLongPress();
-		if (!Win32NativeApi.GetCursorPos(out var cursor))
+		if (!cursorValid)
 			return false;
 
 		int clientX = cursor.X - _leftPx;
@@ -72,10 +73,9 @@ internal sealed partial class IslandWindow
 		nearby = down < island.Bottom + ProximityDip && across > island.Left - ProximityDip && across < island.Right + ProximityDip;
 		_pointerNearby = nearby;
 
-		bool visible = Win32NativeApi.IsCursorVisible();
+		bool visible = cursorVisible;
 		bool allowHover = visible || HasReleasedGameCursor() || (IsOpen && !overlay);
 		bool insideCompact = across >= compact.Left && across <= compact.Right && down >= 0 && down <= compact.Bottom;
-		bool leftDown = (Win32NativeApi.GetAsyncKeyState(1) & 0x8000) != 0;
 		// A window dragged past the island is not a file drag, so it must not open the card.
 		bool windowDragged = !_pressActive && WindowDragWatch.Shared.IsWindowBeingDragged(leftDown, Environment.TickCount64);
 		bool clickOutside = leftDown && IsOpen && mode == IslandMode.Expanded && !HitTestClient(clientX, clientY);

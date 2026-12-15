@@ -17,13 +17,20 @@ internal sealed partial class IslandController
 	private readonly StringBuilder _windowScreenSignatureBuilder = new();
 	private string _windowScreenSignature = "";
 
-	private string BuildWindowHandleSignature(ShellState? shell)
+	private string BuildWindowHandleSignature(ShellState? shell, double nowSeconds)
 	{
 		if (shell is null || _secondaryTaskbarOverlays.Count == 0 || _taskbarProgressMode == 0)
 		{
 			return "";
 		}
 		int count = shell.Windows.Count;
+		if (ReferenceEquals(_windowScreenSignatureSource, shell.Windows) && _windowScreenHandles.Count == count
+			&& nowSeconds < _nextWindowScreenCheckAt)
+		{
+			return _windowScreenSignature;
+		}
+		_windowScreenSignatureSource = shell.Windows;
+		_nextWindowScreenCheckAt = nowSeconds + 0.5;
 		bool unchanged = _windowScreenHandles.Count == count;
 		if (!unchanged)
 		{
@@ -58,7 +65,7 @@ internal sealed partial class IslandController
 		if (shell is not null)
 			ResolvePinCommands(pins, shell);
 
-		string windowScreens = BuildWindowHandleSignature(shell);
+		string windowScreens = BuildWindowHandleSignature(shell, nowSeconds);
 		shell ??= ShellState.Empty;
 		long clockBucket = DateTime.Now.Ticks / (_settings.TaskbarClockSeconds
 			? TimeSpan.TicksPerSecond : TimeSpan.TicksPerMinute);
@@ -112,10 +119,15 @@ internal sealed partial class IslandController
 		if (nowSeconds - _keyboardLayoutCheckedAt >= 0.25)
 		{
 			_keyboardLayoutCheckedAt = nowSeconds;
-			nint foreground = TaskbarActivator.GetForeignForegroundWindow();
+			if (nowSeconds >= _nextKeyboardLayoutsRefreshAt)
+			{
+				_nextKeyboardLayoutsRefreshAt = nowSeconds + 2.0;
+				_keyboardLoadedLayouts = KeyboardLayoutService.GetLoadedLayouts();
+			}
+			nint foreground = _loopForeignForegroundWindow;
 			if (foreground == 0)
 				foreground = _primaryTaskbarOverlay?.LastPolledForegroundWindow ?? 0;
-			long[] loadedLayouts = KeyboardLayoutService.GetLoadedLayouts();
+			long[] loadedLayouts = _keyboardLoadedLayouts;
 			_keyboardLayoutId = KeyboardLayoutService.PollWindowLayout(
 				loadedLayouts.Length, foreground, _keyboardLayoutId);
 			_keyboardShowInputRegion = LanguageTag.HasRegionDistinction(_keyboardLayoutId, loadedLayouts);
@@ -130,6 +142,26 @@ internal sealed partial class IslandController
 		previous is not null && ReferenceEquals(previous.Pins, next.Pins) &&
 		ReferenceEquals(previous.Shell.Windows, next.Shell.Windows) &&
 		ReferenceEquals(previous.Shell.Running, next.Shell.Running) && previous.WindowScreens == next.WindowScreens;
+
+	internal static bool CanReuseTaskbarLayout(TaskbarScene? previous, TaskbarScene next) =>
+		previous is not null && ReferenceEquals(previous.Apps, next.Apps) && SameTrayLayout(previous.Tray, next.Tray) &&
+		previous.Quick == next.Quick && previous.Extras.HasMusic == next.Extras.HasMusic &&
+		previous.Extras.Timer == next.Extras.Timer && previous.Input == next.Input &&
+		previous.ShowClockSeconds == next.ShowClockSeconds;
+
+	private static bool SameTrayLayout(IReadOnlyList<TrayIconState> left, IReadOnlyList<TrayIconState> right)
+	{
+		if (ReferenceEquals(left, right))
+			return true;
+		if (left.Count != right.Count)
+			return false;
+		for (int index = 0; index < left.Count; index++)
+		{
+			if (left[index].Shown != right[index].Shown || left[index].Id != right[index].Id)
+				return false;
+		}
+		return true;
+	}
 
 	internal TaskbarScene BuildTaskbarScene(BarInputs inputs)
 	{

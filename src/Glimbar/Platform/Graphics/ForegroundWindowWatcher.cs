@@ -55,13 +55,17 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 
 	private long _lastFullscreenTicks;
 
-	private static readonly long _fullscreenCoalesceTicks = Stopwatch.Frequency / 8;
+	private static readonly long _fullscreenCoalesceTicks = Stopwatch.Frequency / 4;
 
 	private long _lastOcclusionTicks;
 
 	private static readonly long _occlusionWindowTicks = Stopwatch.Frequency;
 
 	private static readonly long _coveredCoalesceTicks = Stopwatch.Frequency / 5;
+
+	private static readonly long _shellStatePollTicks = Stopwatch.Frequency / 2;
+
+	private long _lastShellStateTicks;
 
 	private bool _coveredSticky;
 
@@ -102,6 +106,8 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 	public NativeRect ForegroundBounds { get; private set; }
 
 	private bool _foregroundIsDesktopOrOnAnotherMonitor;
+
+	private bool _foregroundIsDesktop;
 
 	public event Action<Occlusion>? OcclusionChanged;
 
@@ -261,8 +267,20 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 			{
 				return;
 			}
-			long pollIntervalTicks = (IsDesktopWindowClass(foregroundWindow) ? _coveredCoalesceTicks : _occlusionWindowTicks);
-			if (GetShellNotificationState() == lastNotificationState && timestamp - _lastOcclusionTicks < pollIntervalTicks)
+			long pollIntervalTicks = (_foregroundIsDesktop ? _coveredCoalesceTicks : _occlusionWindowTicks);
+			if (timestamp - _lastOcclusionTicks >= pollIntervalTicks)
+			{
+				_lastOcclusionTicks = timestamp;
+				_lastShellStateTicks = timestamp;
+				RefreshOcclusion(true);
+				return;
+			}
+			if (timestamp - _lastShellStateTicks < _shellStatePollTicks)
+			{
+				return;
+			}
+			_lastShellStateTicks = timestamp;
+			if (GetShellNotificationState() == lastNotificationState)
 			{
 				return;
 			}
@@ -341,7 +359,8 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 		Win32NativeApi.GetWindowThreadProcessId(foregroundWindow, out var foregroundProcessId);
 		ForegroundPid = (int)foregroundProcessId;
 		ForegroundIsGame = !Win32NativeApi.IsIconic(foregroundWindow) && IsOnPrimaryMonitor(foregroundWindow) && GameProcessDetector.IsGameProcess(ForegroundPid, ForegroundProcessName, foregroundWindow);
-		SetForegroundDesktopOrOnAnotherMonitor(foregroundWindow != 0 && (IsDesktopWindowClass(foregroundWindow) || (_primaryMonitor != 0 && !IsOnPrimaryMonitor(foregroundWindow))));
+		_foregroundIsDesktop = foregroundWindow != 0 && IsDesktopWindowClass(foregroundWindow);
+		SetForegroundDesktopOrOnAnotherMonitor(_foregroundIsDesktop || (foregroundWindow != 0 && _primaryMonitor != 0 && !IsOnPrimaryMonitor(foregroundWindow)));
 		var (topWindow, topBounds, edgeOwner, edgeBounds) = FindTopWindowAndEdgeOwner();
 		if (topWindow == 0)
 		{

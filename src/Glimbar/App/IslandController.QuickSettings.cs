@@ -32,7 +32,10 @@ internal sealed partial class IslandController
 			&& LanguageTag.IsSimplifiedChineseLayout(KeyboardLayoutService.GetWindowLayout(foregroundWindow)))
 		{
 			if (KeyboardLayoutService.TryToggleChineseInputMode(foregroundWindow))
+			{
 				_keyboardLayoutCheckedAt = double.NegativeInfinity;
+				_nextKeyboardLayoutsRefreshAt = double.NegativeInfinity;
+			}
 			return;
 		}
 		if (foregroundWindow != 0 && array.Length >= 2)
@@ -41,6 +44,7 @@ internal sealed partial class IslandController
 			long nextLayoutId = LanguageTag.NextId(array, currentLayoutId);
 			bool requestSent = KeyboardLayoutService.TryRequestLayoutChange(foregroundWindow, nextLayoutId);
 			_keyboardLayoutCheckedAt = double.NegativeInfinity;
+			_nextKeyboardLayoutsRefreshAt = double.NegativeInfinity;
 			AppLogger.Log($"Taskbar: input language 0x{currentLayoutId:X8} -> 0x{nextLayoutId:X8} for {TaskbarActivator.GetProcessName(foregroundWindow)}{(requestSent ? "" : " (not sent)")}");
 		}
 	}

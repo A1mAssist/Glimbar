@@ -41,7 +41,16 @@ internal static class KeyboardLayoutService
 		}
 		nint[] layouts = new nint[layoutCount];
 		layoutCount = GetKeyboardLayoutList(layoutCount, layouts);
-		return layouts.Take(Math.Max(0, layoutCount)).Select(layoutHandle => (long)layoutHandle).ToArray();
+		if (layoutCount <= 0)
+		{
+			return Array.Empty<long>();
+		}
+		long[] result = new long[layoutCount];
+		for (int index = 0; index < layoutCount; index++)
+		{
+			result[index] = layouts[index];
+		}
+		return result;
 	}
 
 	public static long GetWindowLayout(nint hwnd)

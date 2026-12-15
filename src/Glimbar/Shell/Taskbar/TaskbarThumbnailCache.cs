@@ -35,6 +35,7 @@ internal sealed class TaskbarThumbnailCache
 
 	private double _lastCaptureSeconds = double.MinValue;
 	private double _foregroundDue = double.PositiveInfinity;
+	private double _nextForegroundCheckSeconds = double.NegativeInfinity;
 
 	private uint _lastInputTick;
 
@@ -63,8 +64,14 @@ internal sealed class TaskbarThumbnailCache
 		{
 			_foregroundDue = double.PositiveInfinity;
 			_lastForegroundWindow = 0;
+			_nextForegroundCheckSeconds = nowSeconds + 0.2;
 			return;
 		}
+		if (nowSeconds < _nextForegroundCheckSeconds)
+		{
+			return;
+		}
+		_nextForegroundCheckSeconds = nowSeconds + 0.2;
 		nint foreground = Win32NativeApi.GetForegroundWindow();
 		// Debounce passive snapshots before entering the queue, so hovering over a
 		// group never waits for this delay once per window.

@@ -14,6 +14,7 @@ using ManagedShell.WindowsTray;
 using Glimbar.App;
 using Glimbar.Core.Common;
 using Glimbar.Core.Taskbar.Model;
+using Glimbar.Platform.Interop;
 using Glimbar.Scene;
 using SkiaSharp;
 
@@ -84,7 +85,10 @@ internal sealed partial class TaskbarShellHost : IDisposable
 	private DispatcherTimer? _refreshTimer;
 	private IReadOnlyList<PinnedApp>? _publishedPins;
 	private TrayIconVisibilitySnapshot _trayVisibility = TrayIconVisibilityReader.Read();
-	private DateTime _lastTrayVisibilityRefresh = DateTime.UtcNow;
+	private long _lastTrayVisibilityRefreshMs = Environment.TickCount64;
+	private readonly List<RegistryWatch> _trayVisibilityWatches = new();
+	private volatile bool _trayVisibilityDirty;
+	private bool _trayVisibilityWatchAvailable;
 	private readonly Dictionary<nint, string> _windowTitles = new Dictionary<nint, string>();
 	private readonly Dictionary<string, bool> _fileExistence = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 
@@ -187,6 +191,7 @@ internal sealed partial class TaskbarShellHost : IDisposable
 			s_tasks.GroupedWindows.CollectionChanged += OnTaskbarCollectionChanged;
 			UpdateSubscriptions();
 			RefreshTaskbarWindowPlacement();
+			StartTrayVisibilityWatch();
 			StartRefreshTimer();
 			RefreshShellState();
 		}
@@ -254,6 +259,11 @@ internal sealed partial class TaskbarShellHost : IDisposable
 		_trayStartTimer = null;
 		StopTrayCheck();
 		StopMissingIconScan();
+		foreach (RegistryWatch watch in _trayVisibilityWatches)
+		{
+			watch.Dispose();
+		}
+		_trayVisibilityWatches.Clear();
 		if (s_tasks != null)
 		{
 			s_tasks.GroupedWindows.CollectionChanged -= OnTaskbarCollectionChanged;
