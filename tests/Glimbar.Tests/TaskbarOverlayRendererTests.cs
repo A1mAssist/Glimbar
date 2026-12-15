@@ -229,7 +229,7 @@ public sealed class TaskbarOverlayRendererTests
 			new DateTime(2026, 12, 15, 12, 30, 0), _ => false);
 		var layout = renderer.BuildArrangement(scene);
 		var trayEntry = Assert.Single(layout.Slots, entry => entry.Slot.Kind == TaskbarSlotKind.Tray);
-		float anchor = TaskbarOverlayRenderer.GetSlotOriginX(360f, layout, 1f) + trayEntry.X + trayEntry.Slot.Width / 2f;
+		float anchor = TaskbarOverlayRenderer.GetSlotOriginX(400f, layout, 1f) + trayEntry.X + trayEntry.Slot.Width / 2f;
 		var pointer = new TaskbarPointer(-1, -1, tip, anchor);
 		using var bitmap = new SKBitmap(400, 220);
 		using (var canvas = new SKCanvas(bitmap))
@@ -261,7 +261,84 @@ public sealed class TaskbarOverlayRendererTests
 		}
 		var labelState = typeof(TaskbarOverlayRenderer)
 			.GetField("_pointerLabel", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer)!;
-		Assert.Equal(tip, labelState.GetType().GetField("Label")!.GetValue(labelState)!.ToString());
+		Assert.Equal(tip, labelState.GetType().GetField("Item1")!.GetValue(labelState)!.ToString());
+		Assert.Equal(tip, labelState.GetType().GetField("Item3")!.GetValue(labelState)!.ToString());
+	}
+
+	[Fact]
+	public void WrapPointerLabel_KeepsAppLinesAndWrapsOverlongTextWithoutEllipsis()
+	{
+		static float Measure(string text) => text.EnumerateRunes().Sum(rune => rune.Value > 0x2E80 ? 10f : 6f);
+		const string tip = "QQ: 1836616105\n声音: 关闭\n消息提醒框: 关闭\n会话消息: 任务栏头像不闪动";
+
+		string[] expectedTip = ["QQ: 1836616105", "声音: 关闭", "消息提醒框: 关闭", "会话消息: 任务栏头像不闪动"];
+		Assert.Equal(expectedTip, TaskbarOverlayRenderer.WrapPointerLabel(tip, 500f, Measure));
+		string[] expectedCrlf = ["第一行", "第二行"];
+		Assert.Equal(expectedCrlf, TaskbarOverlayRenderer.WrapPointerLabel("第一行\r\n第二行\r\n", 500f, Measure));
+
+		const string longLine = "Windows 原生托盘提示会保留换行，并在达到最大宽度后自动折行显示完整内容";
+		IReadOnlyList<string> wrapped = TaskbarOverlayRenderer.WrapPointerLabel(longLine, 100f, Measure);
+		Assert.True(wrapped.Count > 1);
+		Assert.All(wrapped, line => Assert.True(Measure(line) <= 100f, $"Line too wide: {line}"));
+		Assert.All(wrapped, line => Assert.DoesNotContain("…", line));
+		Assert.DoesNotContain(wrapped, line => line.StartsWith('，'));
+		Assert.Equal(longLine.Replace(" ", ""), string.Concat(wrapped).Replace(" ", ""));
+
+		IReadOnlyList<string> token = TaskbarOverlayRenderer.WrapPointerLabel("abcdefghijklmnopqrstuvwxyz", 50f, Measure);
+		Assert.All(token, line => Assert.True(Measure(line) <= 50f));
+		Assert.Equal("abcdefghijklmnopqrstuvwxyz", string.Concat(token));
+	}
+
+	[Fact]
+	public void TrayHoverTooltipWrapsOverlongSingleLineInsideWindowsWidth()
+	{
+		using SKImage trayIcon = CreateImage(16, 16, new SKColor(120, 230, 80));
+		using var renderer = new TaskbarOverlayRenderer();
+		const string tip = "Windows 原生托盘提示会保留应用写入的换行，并在超过最大宽度后自动折行显示完整内容，不会像旧版那样把多行压成一行再截断。";
+		var scene = new TaskbarScene([], new Dictionary<string, SKImage>(), [new TrayIconState("qq", tip, trayIcon, true)],
+			new QuickStatus(new NetworkSnapshot(NetworkKind.Wifi, 4), 0.6f, false, false, 0, false), TaskbarExtras.Empty,
+			new DateTime(2026, 12, 15, 12, 30, 0), _ => false);
+		var layout = renderer.BuildArrangement(scene);
+		var trayEntry = Assert.Single(layout.Slots, entry => entry.Slot.Kind == TaskbarSlotKind.Tray);
+		float anchor = TaskbarOverlayRenderer.GetSlotOriginX(400f, layout, 1f) + trayEntry.X + trayEntry.Slot.Width / 2f;
+		var pointer = new TaskbarPointer(-1, -1, tip, anchor);
+		using var bitmap = new SKBitmap(400, 220);
+		using (var canvas = new SKCanvas(bitmap))
+		{
+			renderer.DrawTaskbar(canvas, 1f, 400f, 220f, scene, layout, layout.Width, pointer);
+		}
+
+		SKColor dark = new(32, 32, 36);
+		int darkRows = 0, darkColumns = 0;
+		var rows = new bool[bitmap.Height];
+		var columns = new bool[bitmap.Width];
+		for (int y = 0; y < bitmap.Height; y++)
+		for (int x = 0; x < bitmap.Width; x++)
+		{
+			SKColor pixel = bitmap.GetPixel(x, y);
+			if (Math.Abs(pixel.Red - dark.Red) > 6 || Math.Abs(pixel.Green - dark.Green) > 6 || Math.Abs(pixel.Blue - dark.Blue) > 6) continue;
+			rows[y] = true;
+			columns[x] = true;
+		}
+		for (int y = 0; y < bitmap.Height; y++) darkRows += rows[y] ? 1 : 0;
+		for (int x = 0; x < bitmap.Width; x++) darkColumns += columns[x] ? 1 : 0;
+		Assert.True(darkRows >= 50, $"Expected a wrapped card, got {darkRows} rows.");
+		// The rounded corners add a few antialiased edge pixels beyond the 320 DIP card bound.
+		Assert.InRange(darkColumns, 200, 324);
+		if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_RENDER_DIR") is { Length: > 0 } renderDirectory)
+		{
+			Directory.CreateDirectory(renderDirectory);
+			using SKData png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+			File.WriteAllBytes(Path.Combine(renderDirectory, "tray-hover-wrapped.png"), png.ToArray());
+		}
+		var labelState = typeof(TaskbarOverlayRenderer)
+			.GetField("_pointerLabel", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer)!;
+		string wrappedText = (string)labelState.GetType().GetField("Item3")!.GetValue(labelState)!;
+		float wrappedWidth = (float)labelState.GetType().GetField("Item4")!.GetValue(labelState)!;
+		Assert.InRange(wrappedWidth, 200f, 296f);
+		Assert.Contains('\n', wrappedText);
+		Assert.DoesNotContain("…", wrappedText);
+		Assert.Equal(tip.Replace(" ", ""), wrappedText.Replace("\n", "").Replace(" ", ""));
 	}
 
 	private static SKImage CreateImage(int width, int height, params SKColor[] pixels)

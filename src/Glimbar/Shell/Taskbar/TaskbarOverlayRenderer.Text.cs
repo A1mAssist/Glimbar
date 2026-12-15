@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Collections.Generic;
+using System.Text;
 using Glimbar.Core.Common;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.Widgets;
@@ -28,6 +29,9 @@ public sealed partial class TaskbarOverlayRenderer
 	private SKFont _badgeFont = CreateTextFont(SKFontStyleWeight.SemiBold, 10.5f);
 	private (DateTime Now, CultureInfo Culture, string Format, string Time, string Date) _clock;
 	private (string Label, float Limit, string Text, float Width) _pointerLabel;
+
+	// WinUI's default ToolTip MaxWidth. Windows tooltips wrap at this width instead of ellipsizing.
+	internal const float TooltipMaxWidth = 320f;
 
 	public void RefreshLanguageFonts()
 	{
@@ -169,36 +173,24 @@ public sealed partial class TaskbarOverlayRenderer
 	private void DrawPointerLabel(SKCanvas canvas, string label, float anchorX, float barTop, float layoutWidth)
 	{
 		const float gap = 8f;
-		const float height = 28f;
+		const float minHeight = 28f;
 		const float radius = 7f;
-		const float cardMaxWidth = 320f;
-		float limit = (IsVertical ? 200f : cardMaxWidth) - 2f * TextInset;
+		const float verticalPadding = 7f;
+		float cardMaxWidth = IsVertical ? 200f : TooltipMaxWidth;
+		float limit = cardMaxWidth - 2f * TextInset;
 		if (_pointerLabel.Label != label || _pointerLabel.Limit != limit)
 		{
-			var lines = new List<string>();
+			IReadOnlyList<string> lines = WrapPointerLabel(label, limit, text => MeasureText(text, _labelFont));
 			float widest = 0f;
-			foreach (string paragraph in label.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-			{
-				if (lines.Count > 0 && MeasureText(paragraph, _labelFont) <= limit)
-				{
-					lines.Add(paragraph);
-					widest = MathF.Max(widest, MeasureText(paragraph, _labelFont));
-					continue;
-				}
-				foreach (string fitted in WrapPointerText(paragraph, limit))
-				{
-					float measured = MeasureText(fitted, _labelFont);
-					lines.Add(fitted);
-					widest = MathF.Max(widest, measured);
-				}
-			}
+			foreach (string line in lines)
+				widest = MathF.Max(widest, MeasureText(line, _labelFont));
 			_pointerLabel = (label, limit, string.Join('\n', lines), widest);
 		}
 		string[] textLines = _pointerLabel.Text.Split('\n');
-		float lineHeight = _labelFont.Size * 1.25f;
+		float lineHeight = MathF.Ceiling(_labelFont.Size * 1.3f);
 		float contentHeight = lineHeight * textLines.Length;
 		float width = MathF.Min(cardMaxWidth, _pointerLabel.Width + 2f * TextInset);
-		float cardHeight = MathF.Max(height, contentHeight + 2f * 6f);
+		float cardHeight = MathF.Max(minHeight, contentHeight + 2f * verticalPadding);
 		float halfHeight = cardHeight / 2f;
 		using var restore = new CanvasState(canvas);
 		SKRect bounds;
@@ -224,54 +216,184 @@ public sealed partial class TaskbarOverlayRenderer
 		_strokePaint.StrokeWidth = 1f;
 		canvas.DrawRoundRect(SKRect.Inflate(bounds, -0.5f, -0.5f), radius - 0.5f, radius - 0.5f, _strokePaint);
 		canvas.ClipRect(bounds);
+		float textTop = bounds.MidY - contentHeight / 2f;
+		SKFontMetrics metrics = _labelFont.Metrics;
+		float baselineOffset = (metrics.Ascent + metrics.Descent) / 2f;
 		for (int index = 0; index < textLines.Length; index++)
 		{
-			float baseline = bounds.MidY + (index - (textLines.Length - 1) / 2f) * lineHeight + _labelFont.Size * 0.36f;
+			float lineCenter = textTop + (index + 0.5f) * lineHeight;
+			float baseline = lineCenter - baselineOffset;
 			DrawText(canvas, textLines[index], bounds.Left + TextInset, baseline, _labelFont, foreground, SKTextAlign.Left);
 		}
 	}
 
-	private IEnumerable<string> WrapPointerText(string paragraph, float maxWidth)
+	/// <summary>
+	/// Lays out tooltip text the way Windows does for tray icons: explicit line breaks from the
+	/// application's szTip are kept, a line wider than the tooltip wraps at word/CJK boundaries,
+	/// and content is never replaced with an ellipsis.
+	/// </summary>
+	internal static IReadOnlyList<string> WrapPointerLabel(string label, float maxWidth, Func<string, float> measure)
 	{
-		var starts = System.Globalization.StringInfo.ParseCombiningCharacters(paragraph);
-		if (starts.Length == 0)
+		var lines = new List<string>();
+		if (maxWidth <= 0f)
 		{
-			yield return string.Empty;
-			yield break;
+			lines.AddRange(SplitPointerLines(label));
+			return lines;
 		}
-		int lineStart = 0;
-		int lastBreak = 0;
-		for (int index = 1; index <= starts.Length; index++)
+		foreach (string paragraph in SplitPointerLines(label))
 		{
-			bool isBreak = index == starts.Length
-				|| char.IsWhiteSpace(paragraph[starts[index - 1]])
-				|| (index < starts.Length && char.IsPunctuation(paragraph[starts[index]]));
-			if (!isBreak) continue;
-			int end = index < starts.Length ? starts[index] : paragraph.Length;
-			string candidate = paragraph[starts[lineStart]..end].TrimEnd();
-			if (MeasureText(candidate, _labelFont) > maxWidth && index > lineStart + 1)
+			if (paragraph.Length == 0)
 			{
-				if (lastBreak > lineStart)
-				{
-					int lastBreakEnd = starts[lastBreak + 1] <= paragraph.Length ? starts[lastBreak + 1] : paragraph.Length;
-					yield return paragraph[starts[lineStart]..lastBreakEnd].TrimEnd();
-					lineStart = lastBreak;
-				}
-				else
-				{
-					int fit = index - 1;
-					while (fit > lineStart + 1 && MeasureText(paragraph[starts[lineStart]..starts[fit]].TrimEnd(), _labelFont) > maxWidth) fit--;
-					int fitEnd = fit < starts.Length ? starts[fit] : paragraph.Length;
-					yield return paragraph[starts[lineStart]..fitEnd].TrimEnd() + "…";
-					lineStart = fit;
-				}
-				lastBreak = lineStart;
+				lines.Add(string.Empty);
+				continue;
 			}
-			if (index < starts.Length) lastBreak = index;
+			WrapPointerParagraph(paragraph, maxWidth, measure, lines);
 		}
-			if (starts[lineStart] < paragraph.Length)
+		if (lines.Count == 0)
+		{
+			lines.Add(string.Empty);
+		}
+		return lines;
+	}
+
+	private static List<string> SplitPointerLines(string label)
+	{
+		var lines = new List<string>();
+		int start = 0;
+		for (int index = 0; index < label.Length; index++)
+		{
+			char character = label[index];
+			if (character != '\r' && character != '\n') continue;
+			lines.Add(label[start..index].TrimEnd());
+			if (character == '\r' && index + 1 < label.Length && label[index + 1] == '\n')
 			{
-				yield return paragraph[starts[lineStart]..].TrimEnd();
+				index++;
 			}
+			start = index + 1;
+		}
+		lines.Add(label[start..].TrimEnd());
+		// A trailing line break is a terminator, not an empty extra row.
+		while (lines.Count > 0 && lines[^1].Length == 0)
+		{
+			lines.RemoveAt(lines.Count - 1);
+		}
+		return lines;
+	}
+
+	private static void WrapPointerParagraph(string paragraph, float maxWidth, Func<string, float> measure, List<string> lines)
+	{
+		int[] starts = StringInfo.ParseCombiningCharacters(paragraph);
+		int start = 0;
+		while (start < starts.Length)
+		{
+			int end = start;
+			int lastBreak = -1;
+			while (end < starts.Length)
+			{
+				int next = end + 1;
+				int candidateEnd = next < starts.Length ? starts[next] : paragraph.Length;
+				float candidateWidth = measure(paragraph[starts[start]..candidateEnd]);
+				if (candidateWidth > maxWidth && end > start)
+				{
+					break;
+				}
+				end = next;
+				if (end < starts.Length && CanBreakPointerBefore(paragraph, starts, end))
+				{
+					lastBreak = end;
+				}
+				if (candidateWidth > maxWidth)
+				{
+					// A single grapheme wider than the whole line still gets its own row.
+					break;
+				}
+			}
+			if (end < starts.Length && CanBreakPointerBefore(paragraph, starts, end))
+			{
+				lastBreak = end;
+			}
+			if (end < starts.Length && lastBreak > start)
+			{
+				end = lastBreak;
+			}
+			int emittedEnd = end < starts.Length ? starts[end] : paragraph.Length;
+			lines.Add(paragraph[starts[start]..emittedEnd].TrimEnd());
+			start = end;
+			while (start < starts.Length && IsPointerWhitespace(PointerElement(paragraph, starts, start)))
+			{
+				start++;
+			}
+		}
+	}
+
+	private static bool CanBreakPointerBefore(string text, int[] starts, int index)
+	{
+		string previous = PointerElement(text, starts, index - 1);
+		string next = PointerElement(text, starts, index);
+		if (IsPointerClosingPunctuation(next) || IsPointerOpeningPunctuation(previous))
+		{
+			return false;
+		}
+		if (IsPointerWhitespace(previous) || IsPointerWhitespace(next))
+		{
+			return true;
+		}
+		if (IsPointerWide(previous) || IsPointerWide(next))
+		{
+			return true;
+		}
+		return previous is "-" or "/" or "–" or "—";
+	}
+
+	private static string PointerElement(string text, int[] starts, int index)
+	{
+		int start = starts[index];
+		int end = index + 1 < starts.Length ? starts[index + 1] : text.Length;
+		return text[start..end];
+	}
+
+	private static bool IsPointerWhitespace(string element) => element.Length > 0 && char.IsWhiteSpace(element[0]);
+
+	private static bool IsPointerWide(string element)
+	{
+		if (element.Length == 0 || !Rune.TryGetRuneAt(element, 0, out Rune rune))
+		{
+			return false;
+		}
+		int value = rune.Value;
+		return value is (>= 0x1100 and <= 0x11FF)
+			or (>= 0x2E80 and <= 0xA4CF)
+			or (>= 0xAC00 and <= 0xD7AF)
+			or (>= 0xF900 and <= 0xFAFF)
+			or (>= 0xFE30 and <= 0xFE6F)
+			or (>= 0xFF00 and <= 0xFFEF)
+			or (>= 0x20000 and <= 0x3FFFF);
+	}
+
+	private static bool IsPointerClosingPunctuation(string element)
+	{
+		if (element.Length == 0 || !Rune.TryGetRuneAt(element, 0, out Rune rune))
+		{
+			return false;
+		}
+		int value = rune.Value;
+		return value == '，' || value == '。' || value == '、' || value == '；' || value == '：'
+			|| value == '？' || value == '！' || value == '）' || value == '】' || value == '》'
+			|| value == '」' || value == '』' || value == '〉' || value == '〕' || value == '］'
+			|| value == '｝' || value == '…' || value == '—' || value == ',' || value == '.'
+			|| value == ';' || value == ':' || value == '?' || value == '!' || value == ')'
+			|| value == ']' || value == '}' || value == '%';
+	}
+
+	private static bool IsPointerOpeningPunctuation(string element)
+	{
+		if (element.Length == 0 || !Rune.TryGetRuneAt(element, 0, out Rune rune))
+		{
+			return false;
+		}
+		int value = rune.Value;
+		return value == '（' || value == '【' || value == '《' || value == '「' || value == '『'
+			|| value == '〈' || value == '〔' || value == '［' || value == '｛' || value == '('
+			|| value == '[' || value == '{' || value == '“' || value == '‘';
 	}
 }
