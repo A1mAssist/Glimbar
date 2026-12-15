@@ -1,6 +1,7 @@
 bin/
 obj/
 *.dll
+!src/Glimbar/Assets/Everything/Everything64.dll
 *.nupkg
 *.snupkg
 *.user
