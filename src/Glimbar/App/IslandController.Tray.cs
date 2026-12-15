@@ -60,6 +60,7 @@ internal sealed partial class IslandController
 	private void ShowTrayMenu()
 	{
 		const int moreOptions = 100;
+		SetTaskbarMenuOpen(true);
 		PixelPoint anchor = Win32NativeApi.GetCursorPos(out PixelPoint cursor) ? cursor : default;
 		List<TrayMenuItem> list = new List<TrayMenuItem>();
 		list.Add(new TrayMenuItem(13, GlimbarLocalization.Translate("New reminder…")));
@@ -90,11 +91,13 @@ internal sealed partial class IslandController
 					else
 						HandleOwnTrayMenuCommand(command);
 				});
-			}));
+			},
+			dismissed: () => PostToMainThread(() => SetTaskbarMenuOpen(false))));
 	}
 
 	private void ShowOwnTrayMoreMenu(PixelRect opener)
 	{
+		SetTaskbarMenuOpen(true);
 		List<TrayMenuItem> list = new List<TrayMenuItem>();
 		list.Add(new TrayMenuItem(1, GlimbarLocalization.Translate("Run at startup"), StartupRegistration.ReadEnabledState()));
 		list.Add(new TrayMenuItem(2, GlimbarLocalization.Translate("Slim strip under maximized windows"), _settings.SlimWhenCovered));
@@ -114,11 +117,13 @@ internal sealed partial class IslandController
 		list.Add(new TrayMenuItem(14, GlimbarLocalization.Translate("Getting started…")));
 		list.Add(new TrayMenuItem(15, GlimbarLocalization.Translate("Take the tour")));
 		UiDispatcher.Post(() => IslandWindowHost.ShowTrayMenu(_settings, list,
-			command => PostToMainThread(() => HandleOwnTrayMenuCommand(command)), submenuOf: opener));
+			command => PostToMainThread(() => HandleOwnTrayMenuCommand(command)), submenuOf: opener,
+			dismissed: () => PostToMainThread(() => SetTaskbarMenuOpen(false))));
 	}
 
 	private void HandleOwnTrayMenuCommand(int command)
 	{
+		SetTaskbarMenuOpen(false);
 		switch (command)
 		{
 			case 13:
