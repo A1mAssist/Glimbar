@@ -20,7 +20,7 @@ internal sealed partial class IslandController
 				? null : GetTaskbarAppDisplayName(scene.Apps[slot.Index]),
 			TaskbarSlotKind.Extra when slot.Index == 0 => FormatTaskbarMediaTooltip(_mediaSession.Snapshot),
 			TaskbarSlotKind.Extra => GlimbarLocalization.Translate("Focus timer"),
-			TaskbarSlotKind.Tray when slot.Index < scene.Tray.Count => CollapseMultilineText(scene.Tray[slot.Index].Title),
+			TaskbarSlotKind.Tray when slot.Index < scene.Tray.Count => scene.Tray[slot.Index].Title,
 			TaskbarSlotKind.TrayMore => GlimbarLocalization.Translate("Show hidden icons"),
 			TaskbarSlotKind.AppsMore => GlimbarLocalization.Translate("More apps"),
 			TaskbarSlotKind.Quick => FormatQuickStatusTooltip(scene.Quick, _powerStatusMonitor.Snapshot.SecondsRemaining),
@@ -69,13 +69,9 @@ internal sealed partial class IslandController
 		return app.Windows.Count switch
 		{
 			0 => app.Name,
-			1 => CollapseMultilineText(app.Windows[0].Title),
+			1 => app.Windows[0].Title,
 			_ => GlimbarLocalization.TranslateFormat("{0} · {1} windows", app.Name, app.Windows.Count),
 		};
 	}
 
-	private static string CollapseMultilineText(string text)
-	{
-		return string.Join(" · ", text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-	}
 }

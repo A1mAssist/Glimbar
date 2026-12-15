@@ -10,6 +10,7 @@ using System.Windows.Shapes;
 using Glimbar.App;
 using Glimbar.Configuration;
 using Glimbar.Platform.Interop;
+using Glimbar.Shell.Taskbar;
 using Image = System.Windows.Controls.Image;
 using Rectangle = System.Windows.Shapes.Rectangle;
 
@@ -134,8 +135,9 @@ internal static partial class IslandWindowHost
 		_iconFlyoutWindow = flyout;
 		_iconFlyoutKind = kind;
 		flyout.Show();
+		TrayPopupWatcher? menuGuard = kind == IconFlyoutKind.TrayIcons && trayProcessId > 0 ? new TrayPopupWatcher(trayProcessId) : null;
 		TrackPopupDismiss(flyout, opener, ownerHwnd, kind == IconFlyoutKind.TrayIcons,
-			staysOpen: kind == IconFlyoutKind.TrayIcons && trayProcessId > 0 ? () => TrayProcessHasWindow(trayProcessId) : null);
+			keepForForeground: menuGuard?.CreateKeepOpenGuard());
 		ShowPopupAt(flyout, container, ComputeFlyoutPlacement(flyout, bar, opener), animate, () =>
 		{
 			positioned = true;
@@ -158,22 +160,6 @@ internal static partial class IslandWindowHost
 		{
 			_iconFlyoutUpdated?.Invoke(icons);
 		}
-	}
-
-	private static bool TrayProcessHasWindow(int processId)
-	{
-		bool found = false;
-		Win32NativeApi.EnumWindows((nint window, nint _) =>
-		{
-			if (Win32NativeApi.GetWindowThreadProcessId(window, out uint owner) != 0 && owner == (uint)processId
-				&& Win32NativeApi.IsWindowVisible(window))
-			{
-				found = true;
-				return false;
-			}
-			return true;
-		}, 0);
-		return found;
 	}
 
 	private static bool SyncFlyoutCells(UniformGrid grid, Dictionary<string, (Border Cell, FlyoutIcon Icon)> cells, IReadOnlyList<FlyoutIcon> icons, Func<FlyoutIcon, Border> createCell, double cellSize)

@@ -5,13 +5,15 @@ using Glimbar.Windowing;
 
 namespace Glimbar.Shell.Taskbar;
 
-internal sealed class TrayPopupWatcher
+	internal sealed class TrayPopupWatcher
 {
 	private readonly int _processId;
 	private readonly Func<int, HashSet<nint>> _readVisibleWindows;
 	private readonly HashSet<nint> _baseline;
 
 	public bool HasPopup { get; private set; }
+
+	internal Func<bool> CreateKeepOpenGuard() => Poll;
 
 	public TrayPopupWatcher(int processId, Func<int, HashSet<nint>>? readVisibleWindows = null)
 	{

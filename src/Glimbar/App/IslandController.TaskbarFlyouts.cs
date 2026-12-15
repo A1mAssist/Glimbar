@@ -66,7 +66,7 @@ internal sealed partial class IslandController
 	private List<FlyoutSource> BuildTrayFlyoutSources(TaskbarOverlayController bar, TaskbarScene scene) =>
 		GetOverflowIndices(bar, TaskbarSlotKind.Tray, scene.Tray.Count)
 			.Select(index => scene.Tray[index])
-			.Select(icon => new FlyoutSource(icon.Id, CollapseMultilineText(icon.Title), icon.Icon, false))
+			.Select(icon => new FlyoutSource(icon.Id, icon.Title, icon.Icon, false))
 			.ToList();
 
 	private List<FlyoutSource> BuildAppFlyoutSources(TaskbarOverlayController bar, TaskbarScene scene) =>

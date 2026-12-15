@@ -117,6 +117,40 @@ public sealed class SettingsPageInteractionTests
 		Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
 
 	[Fact]
+	public Task CustomAccentShowsItsWheelAndEditsTheColourWithoutARebuild() => OnUi(() =>
+	{
+		var page = new Page();
+		page.Select("Appearance");
+		var swatches = Find<ToggleButton>(page.Row("Accent")).ToArray();
+		var custom = Assert.Single(swatches, swatch => Equals(swatch.Tag, "custom"));
+		Assert.Equal(Visibility.Collapsed, page.Row("Custom colour").Visibility);
+
+		ToggleSwatch(custom);
+		Assert.Equal("custom", page.Settings.Accent);
+		Assert.Equal(Visibility.Visible, page.Row("Custom colour").Visibility);
+		var wheel = page.Control<ColorWheelPicker>("Custom colour");
+		wheel.UpdateFromWheelPoint(new Point(74, 74));
+		string hex = page.Settings.AccentCustom;
+		Assert.StartsWith("#", hex);
+		Assert.Equal(hex, ThemePalette.NormalizeCustomAccent(hex));
+
+		ToggleSwatch(Assert.Single(swatches, swatch => Equals(swatch.Tag, "lilac")));
+		Assert.Equal("lilac", page.Settings.Accent);
+		Assert.Equal(Visibility.Collapsed, page.Row("Custom colour").Visibility);
+		Assert.Equal(3, page.Edits);
+	});
+
+	// A colour swatch only changes the settings once it is the checked one.
+	private static void ToggleSwatch(ToggleButton swatch)
+	{
+		if (swatch.IsChecked == true)
+		{
+			swatch.Unchecked += (_, _) => swatch.IsChecked = true;
+		}
+		swatch.IsChecked = true;
+	}
+
+	[Fact]
 	public Task ClockCardTogglesTaggedDesktopCopiesIndependentlyOfIslandSelection() => OnUi(() =>
 	{
 		var page = new Page(new() { ChosenWidgets = ["Timer"], ClockStyle = "date",

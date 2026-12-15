@@ -17,6 +17,7 @@ internal static partial class IslandWindowHost
 	private sealed partial class GeneralSettingsPage
 	{
 		private StackPanel? _surfaceRow;
+		private Grid? _customAccentRow;
 
 		private void BuildAppearanceSettings()
 		{
@@ -38,6 +39,8 @@ internal static partial class IslandWindowHost
 				choice => ResolveThemeColor(Current.Surface, choice, Current.AccentCustom), choice =>
 				{
 					Update(current => current with { Accent = choice });
+					_customAccentRow!.Visibility = choice == ThemePalette.CustomAccentKey
+						? Visibility.Visible : Visibility.Collapsed;
 					RefreshSettingsWindow();
 				});
 			panel.Children.Add(BuildSettingsSection(
@@ -68,7 +71,7 @@ internal static partial class IslandWindowHost
 				_surfaceRow = BuildSurfaceRow(Current.Surface, ChooseSurface),
 				blur,
 				accentRow,
-				BuildCustomAccentRow(accentRow)));
+				_customAccentRow = BuildCustomAccentRow(accentRow)));
 		}
 
 		// The wheel only appears for the custom swatch, and it never rebuilds the page while it is dragged.

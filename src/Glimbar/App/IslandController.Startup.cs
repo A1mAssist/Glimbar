@@ -137,6 +137,7 @@ internal sealed partial class IslandController
 		{
 			FpsCounterPermission.StartPermissionCheck();
 			StartupRegistration.QueueStateRefresh();
+			WindowsStartPinsStore.WarmUp();
 			PostToMainThread(() =>
 			{
 				IslandWindowHost.PreloadSettingsWindow(_settings, CreateSettingsContext(), QueueSettingsEdit);

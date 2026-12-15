@@ -170,16 +170,35 @@ public sealed partial class TaskbarOverlayRenderer
 		const float gap = 8f;
 		const float height = 28f;
 		const float radius = 7f;
-		const float horizontalLimit = 420f;
-		float limit = (IsVertical ? 200f : horizontalLimit) - 2f * TextInset;
+		const float cardMaxWidth = 320f;
+		float limit = (IsVertical ? 200f : cardMaxWidth) - 2f * TextInset;
 		if (_pointerLabel.Label != label || _pointerLabel.Limit != limit)
 		{
-			string fitted = FitPointerLabel(label, limit);
-			_pointerLabel = (label, limit, fitted, MeasureText(fitted, _labelFont));
+			var lines = new List<string>();
+			float widest = 0f;
+			foreach (string paragraph in label.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+			{
+				if (lines.Count > 0 && MeasureText(paragraph, _labelFont) <= limit)
+				{
+					lines.Add(paragraph);
+					widest = MathF.Max(widest, MeasureText(paragraph, _labelFont));
+					continue;
+				}
+				foreach (string fitted in WrapPointerText(paragraph, limit))
+				{
+					float measured = MeasureText(fitted, _labelFont);
+					lines.Add(fitted);
+					widest = MathF.Max(widest, measured);
+				}
+			}
+			_pointerLabel = (label, limit, string.Join('\n', lines), widest);
 		}
-		var (_, _, text, textWidth) = _pointerLabel;
-		float width = textWidth + 2f * TextInset;
-		float halfHeight = height / 2f;
+		string[] textLines = _pointerLabel.Text.Split('\n');
+		float lineHeight = _labelFont.Size * 1.25f;
+		float contentHeight = lineHeight * textLines.Length;
+		float width = MathF.Min(cardMaxWidth, _pointerLabel.Width + 2f * TextInset);
+		float cardHeight = MathF.Max(height, contentHeight + 2f * 6f);
+		float halfHeight = cardHeight / 2f;
 		using var restore = new CanvasState(canvas);
 		SKRect bounds;
 		if (IsVertical)
@@ -203,15 +222,48 @@ public sealed partial class TaskbarOverlayRenderer
 		PrepareStatusStroke(s_lightSurface ? new SKColor(0, 0, 0, 22) : new SKColor(255, 255, 255, 24));
 		_strokePaint.StrokeWidth = 1f;
 		canvas.DrawRoundRect(SKRect.Inflate(bounds, -0.5f, -0.5f), radius - 0.5f, radius - 0.5f, _strokePaint);
-		canvas.ClipRect(SKRect.Inflate(bounds, -12f, 0f));
-		DrawText(canvas, text, bounds.MidX, bounds.MidY + _labelFont.Size * 0.36f, _labelFont, foreground, SKTextAlign.Center);
+		canvas.ClipRect(bounds);
+		for (int index = 0; index < textLines.Length; index++)
+		{
+			float baseline = bounds.MidY + (index - (textLines.Length - 1) / 2f) * lineHeight + _labelFont.Size * 0.36f;
+			DrawText(canvas, textLines[index], bounds.Left + TextInset, baseline, _labelFont, foreground, SKTextAlign.Left);
+		}
 	}
 
-	private string FitPointerLabel(string text, float maxWidth)
+	private IEnumerable<string> WrapPointerText(string paragraph, float maxWidth)
 	{
-		string fitted = _textShaper.Ellipsize(text, _labelFont, maxWidth);
-		if (fitted == text || fitted.Length == 0) return fitted;
-		int separator = fitted.LastIndexOf(" · ", StringComparison.Ordinal);
-		return fitted[..(separator > 0 ? separator : fitted.Length - 1)].TrimEnd(' ', '·') + "…";
+		var starts = System.Globalization.StringInfo.ParseCombiningCharacters(paragraph);
+		if (starts.Length == 0) yield return string.Empty;
+		int lineStart = 0;
+		int lastBreak = 0;
+		for (int index = 1; index <= starts.Length; index++)
+		{
+			bool isBreak = index == starts.Length
+				|| char.IsWhiteSpace(paragraph[starts[index - 1]])
+				|| char.IsPunctuation(paragraph[starts[index]]);
+			if (!isBreak) continue;
+			string candidate = paragraph[starts[lineStart]..starts[index]].TrimEnd();
+			if (MeasureText(candidate, _labelFont) > maxWidth && index > lineStart + 1)
+			{
+				if (lastBreak > lineStart)
+				{
+					yield return paragraph[starts[lineStart]..starts[lastBreak]].TrimEnd();
+					lineStart = lastBreak;
+				}
+				else
+				{
+					int fit = index - 1;
+					while (fit > lineStart + 1 && MeasureText(paragraph[starts[lineStart]..starts[fit]].TrimEnd(), _labelFont) > maxWidth) fit--;
+					yield return paragraph[starts[lineStart]..starts[fit]].TrimEnd() + "…";
+					lineStart = fit;
+				}
+				lastBreak = lineStart;
+			}
+			if (index < starts.Length) lastBreak = index;
+		}
+		if (starts[lineStart] < paragraph.Length)
+		{
+			yield return paragraph[starts[lineStart]..].TrimEnd();
+		}
 	}
 }

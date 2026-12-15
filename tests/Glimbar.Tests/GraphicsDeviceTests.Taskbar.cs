@@ -17,6 +17,8 @@ public sealed partial class GraphicsDeviceTests
 	[DesktopGraphicsFact]
 	public Task StartMenuReloadKeepsWindowsPinsUntilAValidEmptyLayoutArrives() => OnDispatcher(() =>
 	{
+		string keptFile = Path.Combine(Path.GetTempPath(), "Glimbar-start-pins-" + Guid.NewGuid().ToString("N") + ".json");
+		Environment.SetEnvironmentVariable(WindowsStartPinsStore.TestFileVariable, keptFile);
 		var settings = new AppSettings { TaskbarPins = [new("Taskbar.exe", "Taskbar only")] };
 		var launcher = new IslandWindowHost.AppLauncherPanel("offscreen", settings);
 		try
@@ -43,6 +45,35 @@ public sealed partial class GraphicsDeviceTests
 		finally
 		{
 			launcher.Close();
+			Environment.SetEnvironmentVariable(WindowsStartPinsStore.TestFileVariable, null);
+		}
+		return Task.CompletedTask;
+	});
+
+	[DesktopGraphicsFact]
+	public Task StartMenuDrawsKeptPinsAtOnceAndRefreshesWhenTheLayoutArrives() => OnDispatcher(() =>
+	{
+		string keptFile = Path.Combine(Path.GetTempPath(), "Glimbar-start-pins-" + Guid.NewGuid().ToString("N") + ".json");
+		Environment.SetEnvironmentVariable(WindowsStartPinsStore.TestFileVariable, keptFile);
+		var layout = new WindowsStartMenuPinSnapshot(true, [
+			new(WindowsStartPinKind.DesktopAppLink, @"C:\GlimbarTest\Kept.lnk")]);
+		WindowsStartPinsStore.Keep(layout, [new("Kept App", @"C:\GlimbarTest\Kept.lnk")]);
+		var launcher = new IslandWindowHost.AppLauncherPanel("offscreen", new AppSettings());
+		try
+		{
+			Call(launcher, "ReloadCatalog");
+			Assert.Equal(["Kept App"], Read<List<IslandWindowHost.AppLauncherPanel.AppLauncherRow>>(launcher, "_rows")
+				.Select(row => (string)row.Row.ToolTip).ToArray());
+
+			Call(launcher, "OnWindowsStartPinsRead", layout);
+			Assert.Equal(["Kept App"], Read<List<IslandWindowHost.AppLauncherPanel.AppLauncherRow>>(launcher, "_rows")
+				.Select(row => (string)row.Row.ToolTip).ToArray());
+		}
+		finally
+		{
+			launcher.Close();
+			Environment.SetEnvironmentVariable(WindowsStartPinsStore.TestFileVariable, null);
+			File.Delete(keptFile);
 		}
 		return Task.CompletedTask;
 	});

@@ -15,6 +15,10 @@ internal static partial class IslandWindowHost
 {
 	public sealed partial class AppLauncherPanel
 	{
+		private bool _appsLoaded;
+
+		private bool _shortcutsLoaded;
+
 		private void ReloadCatalog()
 		{
 			_pinnedFolders = _settings.StartPins?.ToList() ?? [];
@@ -47,6 +51,7 @@ internal static partial class IslandWindowHost
 						LogCatalogSummary();
 						RequestViewRefresh();
 					}
+					_appsLoaded = true;
 				}
 			}), "Start's apps", (Action?)null);
 			IslandWindowHost.RunOnDedicatedThread(_window.Dispatcher, (Func<IReadOnlyList<StartFolderShortcut>>)RecentShortcutScanner.ScanStartMenuShortcuts, (Action<IReadOnlyList<StartFolderShortcut>>)((IReadOnlyList<StartFolderShortcut> folderShortcuts) =>
@@ -61,6 +66,7 @@ internal static partial class IslandWindowHost
 						RequestViewRefresh();
 					}
 				}
+				_shortcutsLoaded = true;
 			}), "Start's folders", (Action?)null);
 			if (!_readingWindowsStartPins)
 			{
@@ -124,7 +130,11 @@ internal static partial class IslandWindowHost
 		private void ResolveWindowsStartPinnedApps()
 		{
 			if (_windowsStartPins is { IsAvailable: true } layout)
+			{
 				_windowsStartPinnedApps = WindowsStartMenuLayoutReader.ResolvePinnedApps(layout.Pins, _apps, _folderShortcuts);
+				if (_appsLoaded && _shortcutsLoaded)
+					WindowsStartPinsStore.Keep(layout, _windowsStartPinnedApps);
+			}
 		}
 
 		private void RequestViewRefresh()
