@@ -11,14 +11,12 @@ internal sealed partial class IslandController
 		public TaskbarOverlayController Bar { get; set; }
 		public IconFlyoutKind Kind { get; set; }
 		public IReadOnlyList<FlyoutSource> Shown { get; set; }
-		public int TrayProcessId { get; set; }
 
-		public OpenFlyout(TaskbarOverlayController bar, IconFlyoutKind kind, IReadOnlyList<FlyoutSource> shown, int trayProcessId = 0)
+		public OpenFlyout(TaskbarOverlayController bar, IconFlyoutKind kind, IReadOnlyList<FlyoutSource> shown)
 		{
 			Bar = bar;
 			Kind = kind;
 			Shown = shown;
-			TrayProcessId = trayProcessId;
 		}
 
 		public void Deconstruct(out TaskbarOverlayController bar, out IconFlyoutKind kind,

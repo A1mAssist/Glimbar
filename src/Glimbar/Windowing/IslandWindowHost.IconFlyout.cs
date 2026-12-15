@@ -18,7 +18,7 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
-	internal static void ShowIconFlyout(AppSettings settings, IconFlyoutKind kind, IReadOnlyList<FlyoutIcon> icons, double scale, (int Left, int Top, int Right, int Bottom) bar, (int Left, int Top, int Right, int Bottom) opener, nint ownerHwnd, OpenTiming openTiming, int trayProcessId, Action<FlyoutPress> onPress, Action onClosed)
+	internal static void ShowIconFlyout(AppSettings settings, IconFlyoutKind kind, IReadOnlyList<FlyoutIcon> icons, double scale, (int Left, int Top, int Right, int Bottom) bar, (int Left, int Top, int Right, int Bottom) opener, nint ownerHwnd, OpenTiming openTiming, Action<FlyoutPress> onPress, Action onClosed)
 	{
 		long startedAt = Environment.TickCount64;
 		StallWatchdog watchdog = StallWatchdog.WatchOperation($"the {kind} pop-up");
@@ -129,15 +129,16 @@ internal static partial class IslandWindowHost
 			{
 				_iconFlyoutWindow = null;
 				_iconFlyoutUpdated = null;
+				_iconFlyoutMenuGuard = null;
 			}
 			onClosed();
 		};
 		_iconFlyoutWindow = flyout;
 		_iconFlyoutKind = kind;
+		_iconFlyoutMenuGuard = kind == IconFlyoutKind.TrayIcons ? new TrayMenuGuard() : null;
 		flyout.Show();
-		TrayPopupWatcher? menuGuard = kind == IconFlyoutKind.TrayIcons && trayProcessId > 0 ? new TrayPopupWatcher(trayProcessId) : null;
 		TrackPopupDismiss(flyout, opener, ownerHwnd, kind == IconFlyoutKind.TrayIcons,
-			keepForForeground: menuGuard?.CreateKeepOpenGuard());
+			keepForForeground: _iconFlyoutMenuGuard is { } menuGuard ? menuGuard.Poll : null);
 		ShowPopupAt(flyout, container, ComputeFlyoutPlacement(flyout, bar, opener), animate, () =>
 		{
 			positioned = true;
@@ -160,6 +161,19 @@ internal static partial class IslandWindowHost
 		{
 			_iconFlyoutUpdated?.Invoke(icons);
 		}
+	}
+
+	// Runs before a tray icon inside the overflow panel receives its click. The icon
+	// identifies its owner at click time because one overflow panel holds icons from
+	// several processes and architectures.
+	internal static void ArmTrayIconMenuGuard(int processId)
+	{
+		_iconFlyoutMenuGuard?.Arm(processId);
+	}
+
+	internal static void DisarmTrayIconMenuGuard()
+	{
+		_iconFlyoutMenuGuard?.Reset();
 	}
 
 	private static bool SyncFlyoutCells(UniformGrid grid, Dictionary<string, (Border Cell, FlyoutIcon Icon)> cells, IReadOnlyList<FlyoutIcon> icons, Func<FlyoutIcon, Border> createCell, double cellSize)

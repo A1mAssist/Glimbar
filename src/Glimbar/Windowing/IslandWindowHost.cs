@@ -83,6 +83,7 @@ internal static partial class IslandWindowHost
 	private static Window? _iconFlyoutWindow;
 	private static IconFlyoutKind _iconFlyoutKind;
 	private static Action<IReadOnlyList<FlyoutIcon>>? _iconFlyoutUpdated;
+	private static Glimbar.Shell.Taskbar.TrayMenuGuard? _iconFlyoutMenuGuard;
 	private static readonly Duration _hoverFadeInDuration = TimeSpan.FromMilliseconds(110L);
 	private static readonly Duration _hoverFadeOutDuration = TimeSpan.FromMilliseconds(170L);
 

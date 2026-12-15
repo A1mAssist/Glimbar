@@ -93,10 +93,15 @@ internal sealed partial class TaskbarShellHost
 					uint mouse = PackMouseCoordinates(iconBounds.MidX, iconBounds.MidY);
 					if (isDown)
 					{
+						AllowTrayIconForeground(notifyIcon);
 						notifyIcon.IconMouseDown(button, mouse, (int)GetDoubleClickTime());
 					}
 					else
 					{
+						// Re-grant immediately before the up/context message. Windows revokes
+						// a foreground grant on the next user input, and the button release
+						// was delivered to Glimbar rather than to the tray application.
+						AllowTrayIconForeground(notifyIcon);
 						notifyIcon.IconMouseUp(button, mouse, (int)GetDoubleClickTime());
 					}
 				}
@@ -173,7 +178,9 @@ internal sealed partial class TaskbarShellHost
 				SetTrayIconBounds(notifyIcon, iconBounds);
 				uint mouse = PackMouseCoordinates(iconBounds.MidX, iconBounds.MidY);
 				int doubleClickTime = (int)GetDoubleClickTime();
+				AllowTrayIconForeground(notifyIcon);
 				notifyIcon.IconMouseDown(MouseButton.Left, mouse, doubleClickTime);
+				AllowTrayIconForeground(notifyIcon);
 				notifyIcon.IconMouseUp(MouseButton.Left, mouse, doubleClickTime);
 				DispatcherTimer foregroundCheck = new DispatcherTimer(DispatcherPriority.Normal, _dispatcher)
 				{
@@ -358,8 +365,18 @@ internal sealed partial class TaskbarShellHost
 	{
 		SetTrayIconBounds(icon, bounds);
 		uint mouse = PackMouseCoordinates(bounds.MidX, bounds.MidY);
+		AllowTrayIconForeground(icon);
 		icon.IconMouseDown(button, mouse, (int)GetDoubleClickTime());
+		AllowTrayIconForeground(icon);
 		icon.IconMouseUp(button, mouse, (int)GetDoubleClickTime());
+	}
+
+	private static void AllowTrayIconForeground(NotifyIcon icon)
+	{
+		if (Win32NativeApi.GetWindowThreadProcessId(icon.HWnd, out uint processId) != 0 && processId != 0)
+		{
+			TaskbarActivator.AllowForegroundActivation((int)processId);
+		}
 	}
 
 	private static string GetTrayIconId(NotifyIcon icon)

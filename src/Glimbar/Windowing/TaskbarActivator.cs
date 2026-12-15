@@ -101,6 +101,9 @@ internal static class TaskbarActivator
 
 	public static void AllowForegroundActivation() => AllowSetForegroundWindow(AnyProcessId);
 
+	internal static bool AllowForegroundActivation(int processId) =>
+		processId > 0 && AllowSetForegroundWindow(processId);
+
 	public static bool IsWindowsKeyDown() =>
 		Win32NativeApi.GetAsyncKeyState(LeftWindowsKey) < 0 || Win32NativeApi.GetAsyncKeyState(RightWindowsKey) < 0;
 

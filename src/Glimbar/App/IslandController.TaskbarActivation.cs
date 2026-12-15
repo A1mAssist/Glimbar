@@ -28,7 +28,6 @@ internal sealed partial class IslandController
 			return;
 
 		var button = press.Button == TaskbarButton.Left ? MouseButton.Left : MouseButton.Right;
-		TaskbarActivator.AllowForegroundActivation();
 		_taskbarShellHost?.DispatchTrayMouseButton(scene.Tray[index].Id, button, press.Down, press.SlotOnScreen);
 	}
 
