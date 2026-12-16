@@ -146,54 +146,10 @@ public sealed partial class TaskbarOverlayRenderer
 				DrawInputLanguage(canvas, bounds, input);
 				break;
 			case TaskbarSlotKind.Bell:
-				DrawNotificationBell(canvas, bounds, scene.Quiet);
+				IconPainter.DrawCenteredIcon(canvas, scene.Quiet ? GlimbarIcon.BellOff : GlimbarIcon.Bell,
+					bounds.MidX, bounds.MidY, 16f, PrimaryColor);
 				break;
 		}
-	}
-
-	// Windows 11's focus-assist glyph: an outline bell, with a moon inside when quiet.
-	private void DrawNotificationBell(SKCanvas canvas, SKRect bounds, bool quiet)
-	{
-		// The taskbar draws its status glyphs from the system symbol font; use the same
-		// source so the bell matches Windows exactly. Quiet hours layers the moon onto
-		// the bell, the way Windows' do-not-disturb badge does.
-		using SKTypeface? symbols = SKTypeface.FromFamilyName("Segoe Fluent Icons")
-			?? SKTypeface.FromFamilyName("Segoe MDL2 Assets");
-		if (symbols is null)
-		{
-			return;
-		}
-		using SKFont font = new(symbols, 16f);
-		ushort bellGlyph = font.GetGlyph(0xEA8F /* Ringer */);
-		using SKPath? bellPath = bellGlyph != 0 ? font.GetGlyphPath(bellGlyph) : null;
-		if (bellPath is null)
-		{
-			return;
-		}
-		SKRect bellBounds = bellPath.Bounds;
-		float scale = 14f / MathF.Max(bellBounds.Width, bellBounds.Height);
-		canvas.Save();
-		canvas.Translate(bounds.MidX - bellBounds.MidX * scale, bounds.MidY - bellBounds.MidY * scale);
-		canvas.Scale(scale);
-		using var paint = Fill(PrimaryColor);
-		canvas.DrawPath(bellPath, paint);
-		if (quiet)
-		{
-			ushort moonGlyph = font.GetGlyph(0xE708 /* QuietHours moon */);
-			using SKPath? moonPath = moonGlyph != 0 ? font.GetGlyphPath(moonGlyph) : null;
-			if (moonPath is not null)
-			{
-				SKRect moonBounds = moonPath.Bounds;
-				float moonScale = 0.62f;
-				canvas.Save();
-				canvas.Translate((bellBounds.MidX - moonBounds.MidX * moonScale) + 0.4f,
-					(bellBounds.Top + bellBounds.Height * 0.48f) - moonBounds.MidY * moonScale);
-				canvas.Scale(moonScale);
-				canvas.DrawPath(moonPath, paint);
-				canvas.Restore();
-			}
-		}
-		canvas.Restore();
 	}
 
 	private void DrawSlotHighlight(SKCanvas canvas, SKRect bounds, bool pressed)
