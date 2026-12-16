@@ -47,6 +47,8 @@ internal sealed class CaptureLibraryWatcher : IDisposable
 
 	private Timer? _rescanTimer;
 
+	private Func<string?>? _inProgressPathProvider;
+
 	private bool _disposed;
 
 	public event Action? Changed;
@@ -56,6 +58,8 @@ internal sealed class CaptureLibraryWatcher : IDisposable
 	private const long IdleLifetimeMs = 60000L;
 
 	private const long CleanupIntervalMs = 5000L;
+
+	private const int ThumbnailExtractionTimeoutMs = 5000;
 
 	private long _lastCleanupAt;
 
@@ -111,6 +115,26 @@ internal sealed class CaptureLibraryWatcher : IDisposable
 				AppLogger.Log("Captures: cannot watch " + folder + ": " + exception.Message);
 			}
 		}
+	}
+
+	public void SetInProgressPathProvider(Func<string?>? provider)
+	{
+		lock (_syncRoot)
+		{
+			_inProgressPathProvider = provider;
+		}
+	}
+
+	public void Refresh()
+	{
+		lock (_syncRoot)
+		{
+			if (_disposed)
+			{
+				return;
+			}
+		}
+		ThreadPool.QueueUserWorkItem(_ => TryRescan());
 	}
 
 	public IReadOnlyList<CaptureItem> GetCaptures(CaptureKind kind)
@@ -196,8 +220,13 @@ internal sealed class CaptureLibraryWatcher : IDisposable
 
 	private void Rescan()
 	{
-		List<(string, DateTime)> screenshotFiles = ListFiles(GetScreenshotsFolder());
-		List<(string, DateTime)> recordingFiles = ListFiles(GetRecordingsFolder());
+		List<(string Path, DateTime Written)> screenshotFiles = ListFiles(GetScreenshotsFolder());
+		List<(string Path, DateTime Written)> recordingFiles = ListFiles(GetRecordingsFolder());
+		string? inProgressPath = _inProgressPathProvider?.Invoke();
+		if (!string.IsNullOrEmpty(inProgressPath))
+		{
+			recordingFiles.RemoveAll(file => string.Equals(file.Path, inProgressPath, StringComparison.OrdinalIgnoreCase));
+		}
 		Dictionary<CaptureKind, IReadOnlyList<CaptureItem>> captures = new Dictionary<CaptureKind, IReadOnlyList<CaptureItem>>
 		{
 			[CaptureKind.Screenshot] = CaptureLibraryScanner.SelectRecentCaptures(CaptureKind.Screenshot, screenshotFiles, ItemsPerKind),
@@ -286,6 +315,7 @@ internal sealed class CaptureLibraryWatcher : IDisposable
 				return new List<(string, DateTime)>();
 			}
 			return (from fileInfo in new DirectoryInfo(folder).EnumerateFiles()
+					where fileInfo.Length > 0
 					select (FullName: fileInfo.FullName, LastWriteTime: fileInfo.LastWriteTime)).ToList();
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -314,14 +344,15 @@ internal sealed class CaptureLibraryWatcher : IDisposable
 				path = _pendingPaths.Dequeue();
 				written = _timestamps.GetValueOrDefault(path);
 			}
-			SKImage? thumbnail = null;
-			try
+			var extraction = ShellIconExtractor.GetShellImageWithTimeout(path, ThumbnailWidth, ThumbnailHeight, thumbnailOnly: false, ThumbnailExtractionTimeoutMs);
+			SKImage? thumbnail = extraction.Image;
+			if (extraction.TimedOut)
 			{
-				thumbnail = ShellIconExtractor.GetShellImage(path, ThumbnailWidth, ThumbnailHeight);
+				AppLogger.Log($"Thumbnail: Windows did not answer for {Path.GetFileName(path)} within {ThumbnailExtractionTimeoutMs} ms");
 			}
-			catch (Exception exception)
+			else if (extraction.Error is { } extractionError)
 			{
-				AppLogger.Log("Thumbnail: " + exception.Message);
+				AppLogger.Log("Thumbnail: " + extractionError.Message);
 			}
 			lock (_syncRoot)
 			{

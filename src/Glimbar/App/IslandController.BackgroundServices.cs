@@ -38,6 +38,7 @@ internal sealed partial class IslandController
 		};
 		_screenRecorder.RecordingCompleted += (string recordingPath, string? error) =>
 		{
+			_captureLibraryWatcher.Refresh();
 			if (error != null)
 			{
 				ShowNotification(GlimbarLocalization.Translate("Recording failed"), error, null, 0f, NoticeGlyph.Warning);

@@ -21,6 +21,7 @@ internal sealed partial class IslandController
 {
 	private void StartCaptureLibraryWatchers()
 	{
+		_captureLibraryWatcher.SetInProgressPathProvider(() => _screenRecorder.IsRecording() ? _screenRecorder.OutputPath : null);
 		_captureLibraryWatcher.Changed += () =>
 		{
 			_redraw.Request();

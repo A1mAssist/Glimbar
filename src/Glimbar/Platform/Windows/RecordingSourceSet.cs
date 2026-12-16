@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Threading;
 using Glimbar.App;
 using Glimbar.Windowing;
@@ -79,6 +80,8 @@ internal sealed class RecordingSourceSet : IDisposable
 	private static readonly TimeSpan CaptureLatency = TimeSpan.FromMilliseconds(200L);
 
 	private const long TimestampToleranceFrames = 3840L;
+
+	private const int ReadWaitSliceMilliseconds = 10;
 
 	private readonly object _gate = new object();
 
@@ -225,6 +228,20 @@ internal sealed class RecordingSourceSet : IDisposable
 		}
 		bool isFloat = format.Encoding == WaveFormatEncoding.IeeeFloat || (format is WaveFormatExtensible waveFormatExtensible && waveFormatExtensible.SubFormat == new Guid("00000003-0000-0010-8000-00aa00389b71"));
 		int sampleCount = bytesRecorded / bytesPerSample;
+		if (isFloat && bytesPerSample == 4)
+		{
+			return MemoryMarshal.Cast<byte, float>(buffer.AsSpan(0, sampleCount * 4)).ToArray();
+		}
+		if (isFloat && bytesPerSample == 8)
+		{
+			ReadOnlySpan<double> doubles = MemoryMarshal.Cast<byte, double>(buffer.AsSpan(0, sampleCount * 8));
+			float[] converted = new float[sampleCount];
+			for (int index = 0; index < sampleCount; index++)
+			{
+				converted[index] = (float)doubles[index];
+			}
+			return converted;
+		}
 		float[] samples = new float[sampleCount];
 		for (int index = 0; index < sampleCount; index++)
 		{
@@ -257,7 +274,7 @@ internal sealed class RecordingSourceSet : IDisposable
 			{
 				break;
 			}
-			Thread.Sleep((waitTime < TimeSpan.FromMilliseconds(50L)) ? waitTime : TimeSpan.FromMilliseconds(50L));
+			Thread.Sleep((waitTime < TimeSpan.FromMilliseconds(ReadWaitSliceMilliseconds)) ? waitTime : TimeSpan.FromMilliseconds(ReadWaitSliceMilliseconds));
 		}
 		float[] samples;
 		lock (_gate)
@@ -292,10 +309,11 @@ internal sealed class RecordingSourceSet : IDisposable
 
 	public void Dispose()
 	{
-		foreach (RecordingSource item in _sources)
+		RecordingSource[] sources = _sources.ToArray();
+		_sources.Clear();
+		foreach (RecordingSource item in sources)
 		{
 			item.StopAndReleaseCapture();
 		}
-		_sources.Clear();
 	}
 }

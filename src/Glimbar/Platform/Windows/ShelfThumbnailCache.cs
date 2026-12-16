@@ -12,6 +12,8 @@ internal sealed class ShelfThumbnailCache : IDisposable
 
 	private const int CacheCapacity = 32;
 
+	private const int ThumbnailExtractionTimeoutMs = 5000;
+
 	private readonly object _sync = new object();
 
 	private readonly Dictionary<string, SKImage> _thumbnails = new(StringComparer.OrdinalIgnoreCase);
@@ -92,13 +94,15 @@ internal sealed class ShelfThumbnailCache : IDisposable
 				filePath = _requests.Dequeue();
 			}
 			SKImage? thumbnail = null;
-			try
+			var extraction = ShellIconExtractor.GetShellImageWithTimeout(filePath, ThumbnailPixels, ThumbnailPixels, thumbnailOnly: true, ThumbnailExtractionTimeoutMs);
+			thumbnail = extraction.Image;
+			if (extraction.TimedOut)
 			{
-				thumbnail = ShellIconExtractor.GetSquareShellImage(filePath, ThumbnailPixels, true);
+				AppLogger.Log($"Shelf thumbnail: Windows did not answer for {System.IO.Path.GetFileName(filePath)} within {ThumbnailExtractionTimeoutMs} ms");
 			}
-			catch (Exception exception)
+			else if (extraction.Error is { } extractionError)
 			{
-				AppLogger.Log("Shelf thumbnail: " + exception.Message);
+				AppLogger.Log("Shelf thumbnail: " + extractionError.Message);
 			}
 			lock (_sync)
 			{

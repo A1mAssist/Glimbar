@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Glimbar.Core.Common;
 using Glimbar.App;
 using Glimbar.Core.Taskbar.Model;
@@ -113,6 +114,60 @@ internal static class ShellIconExtractor
 	public static SKImage? GetShellImage(string path, int maxWidth, int maxHeight, bool thumbnailOnly = false)
 	{
 		return LoadShellImage(path, maxWidth, maxHeight, BiggerSizeAllowed | (thumbnailOnly ? ThumbnailOnly : 0));
+	}
+
+	public static (SKImage? Image, Exception? Error, bool TimedOut) GetShellImageWithTimeout(string path, int maxWidth, int maxHeight, bool thumbnailOnly, int timeoutMilliseconds)
+	{
+		object gate = new object();
+		bool abandoned = false;
+		bool completed = false;
+		SKImage? result = null;
+		Exception? error = null;
+		using ManualResetEventSlim finished = new ManualResetEventSlim(initialState: false);
+		Thread thread = new Thread(() =>
+		{
+			SKImage? image = null;
+			Exception? failure = null;
+			try
+			{
+				image = GetShellImage(path, maxWidth, maxHeight, thumbnailOnly);
+			}
+			catch (Exception exception)
+			{
+				failure = exception;
+			}
+			lock (gate)
+			{
+				if (abandoned)
+				{
+					image?.Dispose();
+				}
+				else
+				{
+					result = image;
+					error = failure;
+					completed = true;
+				}
+			}
+			finished.Set();
+		})
+		{
+			IsBackground = true,
+			Name = "Glimbar shell thumbnail",
+			Priority = ThreadPriority.BelowNormal
+		};
+		thread.SetApartmentState(ApartmentState.STA);
+		thread.Start();
+		bool replied = finished.Wait(timeoutMilliseconds);
+		lock (gate)
+		{
+			if (completed)
+			{
+				return (result, error, false);
+			}
+			abandoned = true;
+			return (null, null, !replied);
+		}
 	}
 
 	public static SKImage? GetShellIcon(string path, int outputSize)
