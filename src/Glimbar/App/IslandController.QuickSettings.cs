@@ -1,4 +1,6 @@
+using System;
 using System.Globalization;
+using System.Windows.Input;
 using Glimbar.Core.Common;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Windowing;
@@ -7,6 +9,7 @@ using SkiaSharp;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Services.Integrations;
 using Glimbar.Platform.Interop;
+using Glimbar.Taskbar;
 
 namespace Glimbar.App;
 
@@ -106,7 +109,8 @@ internal sealed partial class IslandController
 
 	private void HandleQuickSettingsClick(TaskbarScene scene, TaskbarPress press)
 	{
-		if (!QuickPartLayout.UsesLegacyFlyouts(QuickSettingsWindowsBuild))
+		bool rightButton = press.Button == TaskbarButton.Right;
+		if (!ShouldSendQuickIconClick(QuickPartLayout.UsesLegacyFlyouts(QuickSettingsWindowsBuild), press.Button))
 		{
 			_quickSettingsWindowPlacer.BeginPlacement(ActiveTaskbarOverlay, press.SlotOnScreen);
 			ShellPanelLauncher.OpenQuickSettings();
@@ -121,17 +125,21 @@ internal sealed partial class IslandController
 		string settingsUri = QuickPartLayout.GetSettingsUri(part);
 		TaskbarActivator.AllowForegroundActivation();
 		TaskbarShellHost? shellHost = _taskbarShellHost;
+		MouseButton mouseButton = rightButton ? MouseButton.Right : MouseButton.Left;
+		Action openFallback = () => ShellPanelLauncher.OpenPanelOrNotificationCenter(settingsUri);
 		if (shellHost != null)
 		{
-			shellHost.ClickQuickSettingsIcon(part, glyphBounds, () =>
-			{
-				ShellPanelLauncher.OpenPanelOrNotificationCenter(settingsUri);
-			});
+			shellHost.ClickQuickSettingsIcon(part, glyphBounds, mouseButton, openFallback);
 		}
 		else
 		{
-			ShellPanelLauncher.OpenPanelOrNotificationCenter(settingsUri);
+			openFallback();
 		}
+	}
+
+	internal static bool ShouldSendQuickIconClick(bool usesLegacyFlyouts, TaskbarButton button)
+	{
+		return usesLegacyFlyouts || button == TaskbarButton.Right;
 	}
 
 	private static (QuickPart Part, float Scale) HitTestQuickPart(TaskbarScene scene, TaskbarPress press, bool vertical)

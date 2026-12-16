@@ -157,7 +157,7 @@ internal sealed partial class TaskbarShellHost
 		});
 	}
 
-	public void ClickQuickSettingsIcon(QuickPart part, SKRectI iconBounds, Action openSettingsPage)
+	public void ClickQuickSettingsIcon(QuickPart part, SKRectI iconBounds, MouseButton button, Action openSettingsPage)
 	{
 		PostToShellDispatcher(() =>
 		{
@@ -179,9 +179,14 @@ internal sealed partial class TaskbarShellHost
 				uint mouse = PackMouseCoordinates(iconBounds.MidX, iconBounds.MidY);
 				int doubleClickTime = (int)GetDoubleClickTime();
 				AllowTrayIconForeground(notifyIcon);
-				notifyIcon.IconMouseDown(MouseButton.Left, mouse, doubleClickTime);
+				notifyIcon.IconMouseDown(button, mouse, doubleClickTime);
 				AllowTrayIconForeground(notifyIcon);
-				notifyIcon.IconMouseUp(MouseButton.Left, mouse, doubleClickTime);
+				notifyIcon.IconMouseUp(button, mouse, doubleClickTime);
+				if (button == MouseButton.Right)
+				{
+					AppLogger.Log($"Taskbar: Windows' own {part} icon was right-clicked");
+					return;
+				}
 				DispatcherTimer foregroundCheck = new DispatcherTimer(DispatcherPriority.Normal, _dispatcher)
 				{
 					Interval = QuickPartLayout.ForegroundCheckDelay
