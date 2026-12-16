@@ -22,8 +22,8 @@ internal static partial class IslandWindowHost
 	{
 		private static readonly string[] PageOrder =
 		[
-			"General", "Accessibility", "Appearance", "Island", "Taskbar", "Panels", "Widgets",
-			"Extensions", "Keys", "Advanced", "About"
+			"General", "Appearance", "Island", "Taskbar", "Panels", "Widgets",
+			"Extensions", "Accessibility", "Keys", "Advanced", "About"
 		];
 
 		private const double NavigationRowHeight = 36.0;

@@ -607,8 +607,8 @@ public sealed class SettingsWindowTests(Xunit.Abstractions.ITestOutputHelper out
 
 		public void CheckNavigationAndSearch()
 		{
-			Assert.Equal(new[] { "General", "Accessibility", "Appearance", "Island", "Taskbar", "Panels", "Widgets",
-				"Extensions", "Keys", "Advanced", "About" }, _pages.Keys);
+			Assert.Equal(new[] { "General", "Appearance", "Island", "Taskbar", "Panels", "Widgets",
+				"Extensions", "Accessibility", "Keys", "Advanced", "About" }, _pages.Keys);
 			foreach (string name in _pages.Keys)
 			{
 				Select(name);
