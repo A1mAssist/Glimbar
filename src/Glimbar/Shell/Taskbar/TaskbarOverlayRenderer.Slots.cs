@@ -155,33 +155,44 @@ public sealed partial class TaskbarOverlayRenderer
 	private void DrawNotificationBell(SKCanvas canvas, SKRect bounds, bool quiet)
 	{
 		// The taskbar draws its status glyphs from the system symbol font; use the same
-		// source so the bell matches Windows exactly, including the quiet-hours moon.
+		// source so the bell matches Windows exactly. Quiet hours layers the moon onto
+		// the bell, the way Windows' do-not-disturb badge does.
 		using SKTypeface? symbols = SKTypeface.FromFamilyName("Segoe Fluent Icons")
 			?? SKTypeface.FromFamilyName("Segoe MDL2 Assets");
 		if (symbols is null)
 		{
 			return;
 		}
-		int codepoint = quiet ? 0xE7ED /* RingerSilent */ : 0xE708 /* QuietHours */;
 		using SKFont font = new(symbols, 16f);
-		ushort glyph = font.GetGlyph(codepoint);
-		if (glyph == 0)
+		ushort bellGlyph = font.GetGlyph(0xEA8F /* Ringer */);
+		using SKPath? bellPath = bellGlyph != 0 ? font.GetGlyphPath(bellGlyph) : null;
+		if (bellPath is null)
 		{
 			return;
 		}
-		using SKPath? path = font.GetGlyphPath(glyph);
-		if (path is null)
-		{
-			return;
-		}
-		SKRect glyphBounds = path.Bounds;
-		float scale = 14f / MathF.Max(glyphBounds.Width, glyphBounds.Height);
-		SKPoint origin = new(bounds.MidX - glyphBounds.MidX * scale, bounds.MidY - glyphBounds.MidY * scale);
+		SKRect bellBounds = bellPath.Bounds;
+		float scale = 14f / MathF.Max(bellBounds.Width, bellBounds.Height);
 		canvas.Save();
-		canvas.Translate(origin.X, origin.Y);
+		canvas.Translate(bounds.MidX - bellBounds.MidX * scale, bounds.MidY - bellBounds.MidY * scale);
 		canvas.Scale(scale);
 		using var paint = Fill(PrimaryColor);
-		canvas.DrawPath(path, paint);
+		canvas.DrawPath(bellPath, paint);
+		if (quiet)
+		{
+			ushort moonGlyph = font.GetGlyph(0xE708 /* QuietHours moon */);
+			using SKPath? moonPath = moonGlyph != 0 ? font.GetGlyphPath(moonGlyph) : null;
+			if (moonPath is not null)
+			{
+				SKRect moonBounds = moonPath.Bounds;
+				float moonScale = 0.62f;
+				canvas.Save();
+				canvas.Translate((bellBounds.MidX - moonBounds.MidX * moonScale) + 0.4f,
+					(bellBounds.Top + bellBounds.Height * 0.48f) - moonBounds.MidY * moonScale);
+				canvas.Scale(moonScale);
+				canvas.DrawPath(moonPath, paint);
+				canvas.Restore();
+			}
+		}
 		canvas.Restore();
 	}
 
