@@ -315,13 +315,13 @@ internal static partial class IslandWindowHost
 
 		// Gaming
 		public static readonly SettingText GamerOverlay = new("Gamer overlay",
-			"In fullscreen games show a slim FPS, CPU, GPU, RAM and network strip instead of hiding. Set the game to borderless or windowed fullscreen: in exclusive fullscreen nothing can draw over it.");
-		public static readonly SettingText HideInFullscreen = new("Hide in fullscreen apps and games",
-			"The island disappears while a game, video or presentation is fullscreen.");
+			"Show a slim FPS, CPU, GPU, RAM and network strip in windowed games. Fullscreen games stay completely hidden.");
+		public static readonly SettingText HideInFullscreen = new("Also hide in other fullscreen apps",
+			"Fullscreen games hide automatically. Turn this on to hide in fullscreen browsers, videos and presentations too. Leave it off to keep a slim strip in those apps.");
 		public static readonly SettingText AlwaysShowStrip = new("Show it everywhere",
-			"Keep the strip up all the time, on the desktop and in every window, not only in games and fullscreen. Hover it and the card opens as usual.");
+			"Keep the strip on the desktop and in other windows. Fullscreen games stay hidden. Hover the strip to open the card.");
 		public static readonly SettingText FullscreenApps = new("Every fullscreen app",
-			"Show the strip over any app in fullscreen, browsers and videos too, not only over games. A per-app rule still decides for its app.");
+			"Show the performance strip over fullscreen browsers, videos and other non-game apps. Fullscreen games stay hidden. Per-app rules take priority.");
 		public static readonly SettingText StripBackground = new("Strip background",
 			"Black reads over any game. Glass keeps the island's glass over the game, which asks a little more of your PC. None shows only the numbers, with a soft shadow.");
 		public static readonly SettingText FPS = new("FPS", "Frames per second of the game in front. Needs the permission above.");

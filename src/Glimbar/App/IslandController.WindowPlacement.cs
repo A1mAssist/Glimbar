@@ -56,7 +56,7 @@ internal sealed partial class IslandController
 			Occlusion.Fullscreen => Cover.Fullscreen,
 			Occlusion.Covered => Cover.Covered,
 			_ => Cover.None,
-		}, ruleBehaviour, window.ForegroundWatcher.ForegroundIsGame, window.ForegroundWatcher.ExclusiveFullscreen, _settings.GamerOverlay, hasOverlayItems, _settings.GameStripEverywhere, _settings.HideInFullscreen, _uptimeStopwatch.Elapsed.TotalSeconds < Math.Min(_reminderDismissAt, _reminderRevealUntil), _hiddenByUser, _settings.GameStripFullscreen));
+		}, ruleBehaviour, window.ForegroundWatcher.ForegroundIsGame, window.ForegroundWatcher.ExclusiveFullscreen, _settings.GamerOverlay, hasOverlayItems, _settings.GameStripEverywhere, _settings.HideInFullscreen, _uptimeStopwatch.Elapsed.TotalSeconds < Math.Min(_reminderDismissAt, _reminderRevealUntil), _hiddenByUser, _settings.GameStripFullscreen, window.ForegroundWatcher.ForegroundIsFullscreen));
 		bool overlayActive = placement.Overlay;
 		if (DemoMode == "strip")
 		{
@@ -74,7 +74,10 @@ internal sealed partial class IslandController
 		window.PanelController.SetCovered(placement.Covered);
 		bool windowDragged = WindowDragWatch.Shared.IsWindowBeingDragged(leftDown, Environment.TickCount64);
 		window.SetHidden(placement.Hide || window.UpdateSnapFlyoutOverhead(windowDragged, _uptimeStopwatch.Elapsed.TotalSeconds));
-		HandleFullscreenTaskbarHint(window, isFullscreen);
+		if (placement.Hide)
+			_fullscreenHintActive = false;
+		else
+			HandleFullscreenTaskbarHint(window, isFullscreen);
 	}
 
 	private void HandleFullscreenTaskbarHint(IslandWindow window, bool fullscreen)

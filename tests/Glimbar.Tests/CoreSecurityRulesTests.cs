@@ -117,14 +117,14 @@ public sealed class CoreSecurityRulesTests
 
 	private static readonly PlacementFacts Fullscreen = new(Cover.Fullscreen, null, ForegroundIsGame: false,
 		ExclusiveFullscreen: false, GamerOverlay: true, StripShowsAnything: true, StripEverywhere: false,
-		HideInFullscreen: true, Reminding: false, HiddenByUser: false);
+		HideInFullscreen: true, Reminding: false, HiddenByUser: false, ForegroundIsFullscreen: true);
 
 	[Theory]
 	[InlineData(null, true, false, false, false)]
 	[InlineData(RuleBehaviour.Normal, false, false, false, false)]
 	[InlineData(RuleBehaviour.Slim, false, true, true, false)]
 	[InlineData(RuleBehaviour.Hide, false, false, true, true)]
-	[InlineData(RuleBehaviour.Game, true, false, false, false)]
+	[InlineData(RuleBehaviour.Game, false, false, true, true)]
 	public void ExplicitRulesControlFullscreenPlacement(RuleBehaviour? rule, bool overlay, bool slim, bool covered, bool hide)
 	{
 		var facts = Fullscreen with { Rule = rule, StripOverFullscreen = true };
@@ -132,10 +132,95 @@ public sealed class CoreSecurityRulesTests
 	}
 
 	[Fact]
-	public void RemindersSuppressOverlayAndHideAfterCoverageIsDetermined()
+	public void RemindersKeepFullscreenGamesHiddenButCanRevealOtherApps()
 	{
 		var game = Fullscreen with { ForegroundIsGame = true, HiddenByUser = true };
-		Assert.Equal(new Placement(false, false, false, false), PlacementResolver.Resolve(game with { Reminding = true }));
+		Assert.Equal(new Placement(false, false, true, true), PlacementResolver.Resolve(game with { Reminding = true }));
+		Assert.Equal(new Placement(false, false, true, false), PlacementResolver.Resolve(Fullscreen with { Reminding = true }));
 		Assert.Equal(new Placement(false, false, true, true), PlacementResolver.Resolve(Fullscreen));
+	}
+
+	[Theory]
+	[InlineData(false, false, false)]
+	[InlineData(false, true, false)]
+	[InlineData(true, true, false)]
+	[InlineData(false, true, true)]
+	public void FullscreenGamesHideWithoutEnablingTheHideAllSwitch(bool exclusive, bool overlay, bool reminding)
+	{
+		var game = Fullscreen with
+		{
+			ForegroundIsGame = true,
+			ExclusiveFullscreen = exclusive,
+			GamerOverlay = overlay,
+			StripEverywhere = true,
+			StripOverFullscreen = true,
+			HideInFullscreen = false,
+			Reminding = reminding
+		};
+		Assert.Equal(new Placement(false, false, true, true), PlacementResolver.Resolve(game));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void NonGameFullscreenAppsKeepTheirSlimStripByDefault(bool exclusive)
+	{
+		var app = Fullscreen with { ExclusiveFullscreen = exclusive, GamerOverlay = false, HideInFullscreen = false };
+		Assert.Equal(new Placement(false, false, true, false), PlacementResolver.Resolve(app));
+	}
+
+	[Theory]
+	[InlineData(Cover.None, false, false)]
+	[InlineData(Cover.Covered, false, true)]
+	[InlineData(Cover.None, true, false)]
+	[InlineData(Cover.Covered, true, true)]
+	public void WindowedGamesRetainTheirOverlayAndCoverageSettings(Cover cover, bool overlay, bool covered)
+	{
+		var game = Fullscreen with { Cover = cover, ForegroundIsGame = true, ForegroundIsFullscreen = false, GamerOverlay = overlay };
+		Assert.Equal(new Placement(overlay, false, covered, false), PlacementResolver.Resolve(game));
+	}
+
+	[Fact]
+	public void FullscreenWindowBehindAWindowedGameDoesNotTriggerAutomaticHiding()
+	{
+		var game = Fullscreen with
+		{
+			ForegroundIsGame = true,
+			ForegroundIsFullscreen = false,
+			GamerOverlay = false,
+			HideInFullscreen = false
+		};
+		Assert.Equal(new Placement(false, false, true, false), PlacementResolver.Resolve(game));
+	}
+
+	[Fact]
+	public void SwitchingAwayFromAFullscreenGameRestoresTheCoveredIsland()
+	{
+		var game = Fullscreen with { ForegroundIsGame = true, HideInFullscreen = false };
+		Assert.True(PlacementResolver.Resolve(game).Hide);
+		var app = game with { ForegroundIsGame = false, ForegroundIsFullscreen = false, Cover = Cover.Covered };
+		Assert.Equal(new Placement(false, false, true, false), PlacementResolver.Resolve(app));
+	}
+
+	[Fact]
+	public void GameOnAnotherMonitorDoesNotHideThisMonitorsIsland()
+	{
+		var otherScreen = Fullscreen with
+		{
+			Cover = Cover.None,
+			ForegroundIsGame = false,
+			ForegroundIsFullscreen = false,
+			HideInFullscreen = false
+		};
+		Assert.Equal(new Placement(false, false, false, false), PlacementResolver.Resolve(otherScreen));
+	}
+
+	[Theory]
+	[InlineData(RuleBehaviour.Normal, false, false)]
+	[InlineData(RuleBehaviour.Slim, true, true)]
+	public void ExplicitVisibleRulesOverrideAutomaticGameHiding(RuleBehaviour rule, bool slim, bool covered)
+	{
+		var game = Fullscreen with { Rule = rule, ForegroundIsGame = true };
+		Assert.Equal(new Placement(false, slim, covered, false), PlacementResolver.Resolve(game));
 	}
 }
