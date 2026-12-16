@@ -101,12 +101,10 @@ internal static class CardPanelModeRules
 
 public sealed class CardPanelController
 {
-	public static readonly CardPanel[] TabOrder = new CardPanel[12]
+	public static readonly CardPanel[] TabOrder = new CardPanel[10]
 	{
 		CardPanel.Media,
-		CardPanel.Web,
 		CardPanel.Notifications,
-		CardPanel.Chat,
 		CardPanel.Agents,
 		CardPanel.Shelf,
 		CardPanel.Clipboard,
@@ -206,10 +204,6 @@ public sealed class CardPanelController
 	public bool LauncherEnabled { get; set; } = true;
 
 	public bool NotificationsEnabled { get; set; } = true;
-
-	public bool WebEnabled { get; set; } = true;
-
-	public bool ChatEnabled { get; set; }
 
 	public bool AgentsEnabled { get; set; }
 
@@ -376,8 +370,6 @@ public sealed class CardPanelController
 			CardPanel.Controls => ControlsEnabled,
 			CardPanel.Launcher => LauncherEnabled,
 			CardPanel.Notifications => NotificationsEnabled,
-			CardPanel.Web => WebEnabled,
-			CardPanel.Chat => ChatEnabled,
 			CardPanel.Agents => AgentsEnabled,
 			CardPanel.Tiles => TilesEnabled,
 			_ => true,
@@ -901,7 +893,6 @@ public sealed class CardPanelController
 			CardPanel.Launcher => (!ActiveCaptureKind.HasValue) ? _metrics.LauncherHeight : _metrics.CapturesHeight,
 			CardPanel.Clipboard => _metrics.ClipboardHeight,
 			CardPanel.Notifications => _metrics.NotificationsHeight,
-			CardPanel.Web => _metrics.WebHeight,
 			CardPanel.Tiles => _metrics.TilesHeight,
 			CardPanel.Widgets => ((WidgetColumnCount == 1) ? _metrics.WidgetsOneRowHeight : _metrics.WidgetsHeight) + (ShowTickerStrip ? _metrics.TickerStripHeight : 0f),
 			CardPanel.Call => _metrics.CallHeight,

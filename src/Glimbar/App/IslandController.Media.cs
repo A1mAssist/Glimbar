@@ -62,17 +62,14 @@ internal sealed partial class IslandController
 
 	private bool ShouldTrustLyricsSource(MediaSnapshot snapshot, string title)
 	{
-		string? host = snapshot.AppId.Contains("msedgewebview2", StringComparison.OrdinalIgnoreCase) && _browserChromeController.HasWebView
-			? _browserChromeController.CurrentHost : null;
-		if (title == _lyricsTitle && snapshot.Album == _lyricsAlbum && host == _lyricsSource)
+		if (title == _lyricsTitle && snapshot.Album == _lyricsAlbum)
 			return _trustLyricsSource;
 
 		_lyricsTitle = title;
 		_lyricsAlbum = snapshot.Album;
-		_lyricsSource = host;
-		IReadOnlyList<string> browserTitles = host == null && MediaSourceDetector.IsBrowserProcess(snapshot.AppId) && snapshot.Album.Trim().Length == 0
+		IReadOnlyList<string> browserTitles = MediaSourceDetector.IsBrowserProcess(snapshot.AppId) && snapshot.Album.Trim().Length == 0
 			? BrowserMediaTitleReader.GetVisibleBrowserWindowTitles() : Array.Empty<string>();
-		_trustLyricsSource = MediaSourceDetector.ShouldTrustPage(snapshot.AppId, snapshot.Album, host, browserTitles);
+		_trustLyricsSource = MediaSourceDetector.ShouldTrustPage(snapshot.AppId, snapshot.Album, null, browserTitles);
 		return _trustLyricsSource;
 	}
 

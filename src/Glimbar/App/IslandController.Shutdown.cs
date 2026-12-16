@@ -86,19 +86,15 @@ internal sealed partial class IslandController
 
 	private void DisposeBackgroundServices()
 	{
-		_browserChromeController.Stop();
-		_pinnedWebTileCache.Dispose();
 		_microphoneTest.Dispose();
 		_screenRecorder.Dispose();
 		_pinnedAppLauncher.Dispose();
 		_captureLibraryWatcher.Dispose();
 		_exportFolderWatcher.Dispose();
-		_obsClient.Dispose();
 		DisposeCardRecorder();
 		_notifyEndpoint.Dispose();
 		_priceTicker?.Dispose();
 		_phoneShareServer.Dispose();
-		DisposeChat();
 		_phoneDrawer?.Dispose();
 	}
 }

@@ -181,7 +181,6 @@ internal static partial class IslandWindowHost
 				RunDeferredActions(previous);
 			var panel = EnsurePage(name);
 			if (name is "Gaming" or "Online widgets") _refreshWidgetToggles?.Invoke();
-			if (name == "Web workspace") _refreshWebShortcuts?.Invoke();
 			_settingsPageId = name;
 			_pageBeforeSearch = null;
 			if (_searchBox is { Text.Length: > 0 })
@@ -324,8 +323,7 @@ internal static partial class IslandWindowHost
 			ReferenceEquals(indexed, current) || indexed != null
 			&& indexed.Language == current.Language && indexed.Surface == current.Surface
 			&& indexed.ReplaceVolumeFlyout == current.ReplaceVolumeFlyout && indexed.NotifyPort == current.NotifyPort
-			&& indexed.CustomAgents == current.CustomAgents && indexed.WebExtensions == current.WebExtensions
-			&& indexed.WebPins == current.WebPins && indexed.ClockStyle == current.ClockStyle;
+			&& indexed.CustomAgents == current.CustomAgents && indexed.ClockStyle == current.ClockStyle;
 
 		private async void Search(string query)
 		{

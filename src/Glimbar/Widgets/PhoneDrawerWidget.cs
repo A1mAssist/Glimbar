@@ -204,7 +204,7 @@ internal sealed partial class PhoneDrawerWidget : DesktopWidgetWindow
 		left = Math.Clamp(left, (double)workArea.Left + margin, Math.Max((double)workArea.Left + margin, (double)workArea.Right - margin - width));
 		double top = Math.Max((double)workArea.Top + margin, (double)anchor.Top + margin);
 		double height = Math.Min((double)Height * scale, Math.Max((double)MinHeight * scale, (double)workArea.Bottom - top - margin));
-		return ChatDrawerWidget.CreateRect(left, top, width, height);
+		return DrawerGeometry.CreateRect(left, top, width, height);
 	}
 
 	protected override void OnOpened()

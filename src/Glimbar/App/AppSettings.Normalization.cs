@@ -72,35 +72,22 @@ public sealed partial record AppSettings
 			Reminders = FilterOrFallback(Reminders, defaults.Reminders, static reminder => reminder.Id is not null)
 				.Select(static reminder => reminder.Text is null ? reminder with { Text = string.Empty } : reminder)
 				.ToArray(),
-			Hotkeys = FilterOrFallback(Hotkeys, defaults.Hotkeys, static key => key.Action is not null)
+			Hotkeys = FilterOrFallback(Hotkeys, defaults.Hotkeys, static key => key.Action is not null && !IsRemovedHotkey(key.Action))
 				.Select(static key => key.Gesture is null ? key with { Gesture = string.Empty } : key)
 				.ToArray(),
 			// A launcher's position is its slot, so a null path must leave the slot in place.
 			LaunchApps = LaunchApps?.Select(static path => path ?? string.Empty).ToArray() ?? defaults.LaunchApps,
 
-			ObsPort = ObsPort is >= 1 and <= 65535 ? ObsPort : defaults.ObsPort,
-			ObsPasswordProtected = ObsPasswordProtected ?? defaults.ObsPasswordProtected,
 			NotifyPort = ClampPort(NotifyPort, defaults.NotifyPort),
-			WebPins = FilterOrFallback(WebPins, defaults.WebPins, static pin => pin.Url is not null)
-				.Select(static pin => pin.Name is null || pin.Icon is null
-					? pin with { Name = pin.Name ?? pin.Url, Icon = pin.Icon ?? string.Empty }
-					: pin)
-				.ToArray(),
-			HiddenWebSites = FilterOrFallback(HiddenWebSites, defaults.HiddenWebSites),
-			WebExtensions = FilterOrFallback(WebExtensions, defaults.WebExtensions,
-					static extension => extension.Id is not null && extension.Folder is not null)
-				.Select(static extension => extension.Name is null ? extension with { Name = extension.Id } : extension)
-				.ToArray(),
-
 			ExportFolders = ExportFolders ?? defaults.ExportFolders,
-			TickerSymbols = TickerSymbols ?? defaults.TickerSymbols,
-			ChatTwitch = ChatTwitch ?? defaults.ChatTwitch,
-			ChatYouTube = ChatYouTube ?? defaults.ChatYouTube,
-			ChatBackground = ChatBackground ?? defaults.ChatBackground,
-			ChatTextColor = ChatTextColor ?? defaults.ChatTextColor,
-			ChatBounds = ChatBounds ?? defaults.ChatBounds
+			TickerSymbols = TickerSymbols ?? defaults.TickerSymbols
 		};
 	}
+
+	private static bool IsRemovedHotkey(string action) =>
+		action.Equals("obs-record", StringComparison.OrdinalIgnoreCase)
+		|| action.Equals("obs-stream", StringComparison.OrdinalIgnoreCase)
+		|| action.Equals("chat-drawer", StringComparison.OrdinalIgnoreCase);
 
 	internal AppSettings AddMissingHotkeys(Action<IReadOnlyList<HotkeyBinding>>? onMissing = null)
 	{

@@ -66,7 +66,6 @@ internal sealed partial class IslandController
 		_shelfItems = SnapshotItems(_shelfService.Items, _shelfItems);
 		_clipboardEntries = SnapshotItems(GetVisibleClipboardEntries(), _clipboardEntries);
 		var notices = _noticeGroups.Update(_noticeQueue.Snapshot);
-		_webTiles = _pinnedWebTileCache.Tiles;
 		_calendarEvents = DemoMode == "devices"
 			? CreateDemoCalendarEvents()
 			: _calendarSubscriptionService.GetUpcomingEvents(DateTimeOffset.Now, 2, _calendarEvents);
@@ -86,7 +85,6 @@ internal sealed partial class IslandController
 			ClipboardCopied: nowSeconds < _clipboardFeedbackUntil ? _copiedClipboardText : null,
 			Notices: notices,
 			NoticesScroll: _noticeScrollOffset,
-			Web: new WebState(_webTiles, _browserChromeController.CurrentSiteKey, _browserChromeController.IsVisible, _browserChromeController.HasWebView),
 			ShelfTabAvailable: _settings.ShelfEnabled,
 			PhoneTabAvailable: _settings.PhoneShare,
 			Timer: _focusTimer,
@@ -100,7 +98,7 @@ internal sealed partial class IslandController
 			Fps: fullscreen ? _fpsCounterPermission.GetSmoothedFps() : null,
 			OverlayItems: _settings.OverlayItems,
 			Call: call,
-			Obs: GetRecordingState(),
+			Recording: GetRecordingState(),
 			Ticker: quotes,
 			TickerStatus: GetTickerStatus(quotes),
 			Tiles: _tileBoard.Tiles,
@@ -118,7 +116,6 @@ internal sealed partial class IslandController
 			InputName: controls.InputName,
 			Picker: _devicePickerState,
 			ControlList: GetControlListState(),
-			Chat: GetChatPanelState(),
 			Agents: GetAgentsPanelState(),
 			ShelfThumbnail: _shelfThumbnail ??= _shelfThumbnailCache.GetOrRequest,
 			ShelfScroll: Math.Clamp(_shelfScroll, 0f, Math.Max(0, _shelfItems.Count - 1)),
@@ -165,13 +162,12 @@ internal sealed partial class IslandController
 			? "Calendar unavailable" : "No upcoming events");
 	}
 
-	private ObsState GetRecordingState()
+	private RecordingActivity GetRecordingState()
 	{
 		bool recording = _screenRecorder.IsRecording();
-		var obs = _obsClient.ObsState;
-		return (recording || DemoRecording) && !obs.Active
-			? new ObsState(true, true, false, recording ? _screenRecorder.StartTimeSeconds : 0, 0, "Screen")
-			: obs;
+		return recording || DemoRecording
+			? new RecordingActivity(true, recording ? _screenRecorder.StartTimeSeconds : 0)
+			: RecordingActivity.Empty;
 	}
 
 	private string GetTickerStatus(IReadOnlyList<Quote> quotes)

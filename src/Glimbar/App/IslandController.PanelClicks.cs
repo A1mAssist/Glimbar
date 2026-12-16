@@ -71,15 +71,6 @@ internal sealed partial class IslandController
 				HandleWidgetClick(hit);
 				break;
 
-			case IslandHit.WebTile or IslandHit.WebUnpin or IslandHit.WebHide or IslandHit.WebStop:
-				HandleWebClick(window, hit);
-				break;
-			case IslandHit.ChatShow:
-				ShowChatDrawer();
-				break;
-			case IslandHit.ChatStop:
-				ToggleChatEnabled();
-				break;
 			case IslandHit.AgentPill or IslandHit.AgentRow or IslandHit.AgentsClear or IslandHit.AgentBack
 				or IslandHit.AgentReply or IslandHit.AgentStop or IslandHit.AgentNew or IslandHit.AgentTerminal:
 				HandleAgentPanelHit(window, hit);

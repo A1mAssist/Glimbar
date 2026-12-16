@@ -36,7 +36,7 @@ Glimbar 在屏幕顶部提供一个可以展开的灵动岛：看正在播放的
 | **应用与文件搜索** | 查找应用、Windows 设置、最近文件和命令。可选的 [Everything](https://www.voidtools.com/) 集成增加索引文件结果，同时保留原有搜索。 |
 | **文件与剪贴板** | 暂存文件、使用剪贴板历史；手机通过同一网络下的浏览器收发文件，无需安装配套 App。 |
 | **小组件** | 时钟、天气、计时器、系统状态、便笺和待办，可选择放在岛内或桌面。 |
-| **功能扩展** | 按需开启捕获中心、性能监控、桌面视觉、网页工作区、直播工具、联网组件与 AI 智能体活动。 |
+| **功能扩展** | 按需开启捕获中心、性能监控、桌面视觉、联网组件与 AI 智能体活动。 |
 
 灵动岛可以只在鼠标悬停时显示，也可另外开启「播放音乐时保持显示」。界面默认跟随 Windows 语言，设置中可选择简体中文或 English。
 
@@ -63,7 +63,7 @@ Glimbar 在屏幕顶部提供一个可以展开的灵动岛：看正在播放的
 
 ## 构建与运行
 
-准备 **Windows 11 x64** 和 **[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)**。内嵌网页功能还需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。首次恢复依赖需要联网。
+准备 **Windows 11 x64** 和 **[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)**。首次恢复依赖需要联网。
 
 在 PowerShell 中执行：
 
@@ -91,7 +91,7 @@ dotnet build ./Glimbar.sln -c Release --artifacts-path $artifacts
 
 ## 参与开发
 
-项目使用 **C# 14、.NET 10、WPF、SkiaSharp/HarfBuzz、Direct3D 12 与 DirectComposition**。网页功能使用 WebView2，任务栏与托盘集成使用 ManagedShell；依赖版本统一放在 [Directory.Packages.props](Directory.Packages.props)。
+项目使用 **C# 14、.NET 10、WPF、SkiaSharp/HarfBuzz、Direct3D 12 与 DirectComposition**。任务栏与托盘集成使用 ManagedShell；依赖版本统一放在 [Directory.Packages.props](Directory.Packages.props)。
 
 | 文档 | 内容 |
 |---|---|

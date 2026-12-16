@@ -10,9 +10,8 @@ public enum IslandHit
 	Progress,
 	Notification,
 	WidgetSettings,
-	ChatShow,
-	ChatStop,
-	Lyrics,
+	// 8 and 9 belonged to the removed stream chat drawer.
+	Lyrics = 10,
 	Tab,
 	ShelfItem,
 	ShelfRemove,
@@ -58,12 +57,8 @@ public enum IslandHit
 	NoticeItem,
 	NoticeRemove,
 	NoticeClear,
-	// Keep existing hit IDs stable. 56 through 67 remain unused.
-	WebTile = 68,
-	WebUnpin,
-	WebHide,
-	WebStop,
-	ShelfToPhone,
+	// Keep existing hit IDs stable. 56 through 71 remain unused; 68-71 were the removed web workspace.
+	ShelfToPhone = 72,
 	ShelfFromPhone,
 	CallInput,
 	DevicePick,

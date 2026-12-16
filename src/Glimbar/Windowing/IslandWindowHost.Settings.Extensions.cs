@@ -15,12 +15,10 @@ internal static partial class IslandWindowHost
 	private sealed record ExtensionPage(string Id, GlimbarIcon Icon, SettingText Label);
 	private static readonly ExtensionPage[] Extensions =
 	[
-		new("Streaming", GlimbarIcon.Radio, new("Live streaming", "Twitch and YouTube chat, OBS Studio")),
 		new("Gaming", GlimbarIcon.Cpu, new("Performance monitoring", "FPS, game overlay and hardware monitoring")),
 		new("Wallpaper", GlimbarIcon.Image, new("Desktop visuals", "Live wallpaper and falling snow")),
 		new("Online widgets", GlimbarIcon.TrendingUp, new("Online widgets", "Market prices, exchange rates, website checks and ping")),
 		new("Capture center", GlimbarIcon.Camera, new("Capture center", "Screenshots, screen recording and capture library")),
-		new("Web workspace", GlimbarIcon.Globe, new("Web workspace", "Web panel, website shortcuts and browser extensions")),
 		new("AI agents", GlimbarIcon.Terminal, new("AI agents", "Agent sessions, notifications and hooks")),
 		new("Tools", GlimbarIcon.Zap, new("Tools", "Photo and video tools, scripts and builds"))
 	];

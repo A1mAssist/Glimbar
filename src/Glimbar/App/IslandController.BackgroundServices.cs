@@ -49,7 +49,6 @@ internal sealed partial class IslandController
 				InvalidateIsland();
 			}
 		};
-		_obsClient.StateChanged += InvalidateIsland;
 		_notifyEndpoint.NotificationRequested += HandleNotifyRequest;
 		_notifyEndpoint.AgentHookReceived += HandleAgentHook;
 		_notifyEndpoint.CustomAgentHookReceived += HandleNamedAgentHook;
@@ -58,11 +57,6 @@ internal sealed partial class IslandController
 		_notifyEndpoint.ShelfPathReceived += (string droppedFilePath) =>
 		{
 			_droppedFiles.Enqueue(droppedFilePath);
-			InvalidateIsland();
-		};
-		_notifyEndpoint.WebsiteOpenRequested += (string sharedUrl) =>
-		{
-			_sharedUrls.Enqueue(sharedUrl);
 			InvalidateIsland();
 		};
 		_phoneShareServer.StatusChanged += InvalidateIsland;
@@ -131,7 +125,6 @@ internal sealed partial class IslandController
 		DetectOverlayModules(nowSeconds);
 		TickLiveWallpaper(nowSeconds);
 		WarnCreativeAppNightLight(nowSeconds);
-		TickChatOverlay(nowSeconds);
 		TickDeviceControls(nowSeconds);
 		TickScriptTiles(nowSeconds);
 		DrainIncomingItems();
@@ -224,11 +217,6 @@ internal sealed partial class IslandController
 		}
 		while (_pendingCaptureNotices.TryDequeue(out var notice))
 			ShowCaptureSavedNotice(notice.Path, notice.Kind, notice.Folder);
-		while (_sharedUrls.TryDequeue(out var address))
-		{
-			var site = ResolveSharedSite(_pinnedWebTileCache.Tiles, address);
-			if (site != null) _browserChromeController.Show(site, IslandWindow.GetCompactScreenBounds(), IslandWindow.Scale);
-		}
 		while (_droppedFiles.TryDequeue(out var droppedPath))
 		{
 			AddIncomingShelfFile(droppedPath);
@@ -257,41 +245,11 @@ internal sealed partial class IslandController
 		}
 	}
 
-	internal static WebSite? ResolveSharedSite(IEnumerable<WebTile> tiles, string address)
-	{
-		var pinned = tiles.FirstOrDefault(tile => tile.Site.Key.Equals(address, StringComparison.OrdinalIgnoreCase)
-			|| tile.Site.Url.Equals(address, StringComparison.OrdinalIgnoreCase));
-		if (pinned != null) return pinned.Site;
-		if (!Uri.TryCreate(address, UriKind.Absolute, out var uri)
-			|| (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) return null;
-		return new WebSite("url:" + address, uri.Host, address);
-	}
-
 	internal static bool ShouldSyncAgentPort(AppSettings settings, AppSettings? previous) =>
 		settings.AgentsEnabled && (previous is null || !previous.AgentsEnabled || settings.NotifyPort != previous.NotifyPort);
 
 	private void ApplyIntegrationSettings(AppSettings settings, AppSettings? previous)
 	{
-		if (!settings.ObsEnabled)
-		{
-			if (previous?.ObsEnabled == true) _obsClient.Disconnect();
-		}
-		else if (previous is not { ObsEnabled: true } || settings.ObsAuto != previous.ObsAuto ||
-			settings.ObsPort != previous.ObsPort || settings.ObsPasswordProtected != previous.ObsPasswordProtected)
-		{
-			if (settings.ObsAuto)
-			{
-				_obsClient.Configure(true, () =>
-				{
-					ObsConfig obsConfig = ObsConfig.LoadObsConfig();
-					return (!obsConfig.Installed || !obsConfig.ServerEnabled) ? (Port: settings.ObsPort, Password: settings.ObsPassword) : (Port: obsConfig.Port, Password: obsConfig.AuthRequired ? obsConfig.Password : "");
-				});
-			}
-			else
-			{
-				_obsClient.ConfigureManual(true, settings.ObsPort, settings.ObsPassword);
-			}
-		}
 		if (ShouldSyncAgentPort(settings, previous))
 		{
 			Task.Run(() =>
@@ -314,15 +272,9 @@ internal sealed partial class IslandController
 		{
 			ConfigurePriceTicker(settings.TickerSymbols);
 		}
-		ApplyChatSettings(settings, previous);
 		if (previous is null || !settings.LaunchApps.SequenceEqual(previous.LaunchApps))
 		{
 			_pinnedAppLauncher.SetPinnedApps(settings.LaunchApps);
-		}
-		if (previous is null || !settings.WebPins.SequenceEqual(previous.WebPins) || !settings.HiddenWebSites.SequenceEqual(previous.HiddenWebSites))
-		{
-			_pinnedWebTileCache.Refresh(settings.WebPins, settings.HiddenWebSites);
-			FetchWebPinIcons(settings.WebPins);
 		}
 		if (!settings.Reminders.SequenceEqual(_reminderStore.Reminders))
 		{

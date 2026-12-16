@@ -192,7 +192,6 @@ internal sealed partial class IslandController
 		copy.SetCornerRoundness(source.CornerRoundness);
 		copy.SetTopGap(source.TopGap);
 		copy.ReduceMotion = source.ReduceMotion;
-		copy.ChatEnabled = source.ChatEnabled;
 		copy.AgentsEnabled = source.AgentsEnabled;
 		copy.SetTilesEnabled(source.TilesEnabled);
 		copy.SetMediaSessionAvailable(source.HasMediaSession);

@@ -12,7 +12,6 @@ internal enum StartupCommandKind
 	StartMenuCheck,
 	Tile,
 	Untile,
-	OpenWeb,
 	OpenShelf,
 	Notify
 }
@@ -41,7 +40,6 @@ internal static class StartupCommandLine
 			("--start-menu-check", >= 4) => StartupCommandKind.StartMenuCheck,
 			(var name, >= 4) when string.Equals(name, "--tile", ignoreCase) => StartupCommandKind.Tile,
 			(var name, 2) when string.Equals(name, "--untile", ignoreCase) => StartupCommandKind.Untile,
-			(var name, 2) when string.Equals(name, "--web", ignoreCase) => StartupCommandKind.OpenWeb,
 			(var name, 2) when string.Equals(name, "--shelf", ignoreCase) => StartupCommandKind.OpenShelf,
 			(var name, >= 2) when string.Equals(name, "--notify", ignoreCase) => StartupCommandKind.Notify,
 			_ => null

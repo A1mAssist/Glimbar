@@ -23,7 +23,7 @@ internal sealed partial class IslandController
 		{
 			liveActivity = LiveActivity.Call;
 		}
-		else if (IslandCapturePolicy.ShouldShowRecordingActivity(_screenRecorder.IsRecording(), _obsClient.ObsState.Active || DemoRecording, IslandCapturePolicy.CanIncludeIslandInCapture(_captureInput.HideChosen, _captureInput.GlassReadsScreen)))
+		else if (DemoRecording || IslandCapturePolicy.ShouldShowRecordingActivity(_screenRecorder.IsRecording(), IslandCapturePolicy.CanIncludeIslandInCapture(_captureInput.HideChosen, _captureInput.GlassReadsScreen)))
 		{
 			liveActivity = LiveActivity.Recording;
 		}

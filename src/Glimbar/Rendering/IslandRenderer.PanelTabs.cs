@@ -56,10 +56,6 @@ public sealed partial class IslandRenderer
 				_fillPaint.Color = GetAccentColor().WithAlpha((byte)(255f * opacity));
 				DrawActiveTabIndicator(canvas, IconPainter.SnapCenterX(canvas, tabX, tabSize * 1.25f), centerY + tabSize * 0.5f + tabSize * 0.32f, indicatorSize);
 			}
-			if (tabs[index] == CardPanel.Chat && ChatEnabled)
-			{
-				DrawTabStatusDot(canvas, tabX, centerY, tabSize, opacity);
-			}
 			RegisterHit(IslandHit.Tab, HitBounds(tabX), (int)tabs[index]);
 		}
 	}
@@ -84,14 +80,12 @@ public sealed partial class IslandRenderer
 		{
 			CardPanel.Media => GlimbarIcon.Music,
 			CardPanel.Shelf => GlimbarIcon.Folder,
-			CardPanel.Web => GlimbarIcon.Globe,
 			CardPanel.Notifications => GlimbarIcon.Bell,
 			CardPanel.Clipboard => GlimbarIcon.Clipboard,
 			CardPanel.Call => GlimbarIcon.Headphones,
 			CardPanel.Phone => GlimbarIcon.Smartphone,
 			CardPanel.Controls => GlimbarIcon.Sliders,
 			CardPanel.Launcher => GlimbarIcon.GripHorizontal,
-			CardPanel.Chat => GlimbarIcon.Message,
 			CardPanel.Agents => GlimbarIcon.Terminal,
 			CardPanel.Tiles => GlimbarIcon.Gauge,
 			_ => GlimbarIcon.LayoutGrid,
@@ -125,13 +119,6 @@ public sealed partial class IslandRenderer
 			return 176;
 		}
 		return 102;
-	}
-
-	private void DrawTabStatusDot(SKCanvas canvas, float centerX, float centerY, float iconSize, float opacity)
-	{
-		float blink = ((ReduceMotion || ((int)_animationClock & 1) == 0) ? 1f : 0.45f);
-		_fillPaint.Color = _dangerRed.WithAlpha((byte)(255f * opacity * blink));
-		canvas.DrawCircle(centerX + iconSize * 0.5f, centerY - iconSize * 0.42f, 3.2f, _fillPaint);
 	}
 
 }

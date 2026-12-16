@@ -28,25 +28,6 @@ internal static partial class IslandWindowHost
 	private static Window? _calculatorWindow;
 	private static bool _calculatorOpen;
 
-	private static readonly IReadOnlyList<string> _chatBackgroundPresets = Array.AsReadOnly<string>(new string[6]
-	{
-		"#0B0B0C",
-		"#1C1C1E",
-		"#0F1B33",
-		"#1E1033",
-		"#0E2A1F",
-		"#FFFFFF"
-	});
-	private static readonly IReadOnlyList<string> _chatTextColorPresets = Array.AsReadOnly<string>(new string[5]
-	{
-		"#F5F5F7",
-		"#C7C7CC",
-		"#FFE66D",
-		"#7CF5C4",
-		"#111111"
-	});
-	private static readonly Brush _colorSwatchStrokeBrush = CreateArgbBrush(239, 237, 232, 102);
-
 	private static readonly Dictionary<string, Window> _widgetWindows = new(StringComparer.Ordinal);
 	private static readonly Dictionary<string, TilePicture> _tilePictures = new(StringComparer.Ordinal);
 	private static readonly PendingWidgetFrames _pendingTilePictures = new();

@@ -96,7 +96,7 @@ internal sealed partial class IslandController
 
 	private bool ShouldCaptureTaskbarGlass()
 	{
-		if ((ThemePalette.UsesGlassBlur(_settings.Surface) || _settings.Surface == "acrylic") && !_obsClient.ObsState.Active)
+		if (ThemePalette.UsesGlassBlur(_settings.Surface) || _settings.Surface == "acrylic")
 		{
 			return !_cardRecorderActive;
 		}

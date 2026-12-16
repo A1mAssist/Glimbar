@@ -28,10 +28,9 @@ Unpackaged builds primarily use `%APPDATA%\Glimbar`:
 | `settings.json` | Preferences and configured integrations. |
 | `glimbar.log`, `glimbar.log.old`, `crashes/` | Local logs and crash data. |
 | `clipboard.dat`, `clipboard-images/` | Clipboard history and saved PNG images. Text history is protected with Windows DPAPI; the image files are stored separately. |
-| `webplayer/`, `webplayer-page/`, `extensions/` | WebView2 profile data, generated player resources, and installed browser-extension files. The web profile can include cookies and login state. |
 | `webicons/`, `start-pins.json`, safety-state files | Cached site icons, launcher pins, and recovery state. |
 
-The development override `GLIMBAR_WEBPLAYER_DATA` can move the web profile. Windows package identity can redirect roaming data; packaged logs can appear under `%LOCALAPPDATA%\Packages\<package family>\LocalCache\Roaming\Glimbar`.
+Windows package identity can redirect roaming data; packaged logs can appear under `%LOCALAPPDATA%\Packages\<package family>\LocalCache\Roaming\Glimbar`.
 
 Other default locations are:
 
@@ -44,16 +43,14 @@ Windows known folders may be redirected, for example to OneDrive. Agent hook fil
 
 ## Network requests
 
-Providers receive the information needed for the selected feature, as well as ordinary connection metadata such as your IP address. Websites loaded in WebView2 and installed browser extensions follow their own data-handling rules.
+Providers receive the information needed for the selected feature, as well as ordinary connection metadata such as your IP address.
 
 | Feature | Destination and request data | Control |
 |---|---|---|
 | Weather and location lookup | Open-Meteo forecast, air-quality, and geocoding services receive the configured place or coordinates. Automatic location uses Windows location access; reverse geocoding can send coordinates to Windows Maps services, BigDataCloud, or OpenStreetMap Nominatim. | Select a location or use automatic location when permitted; disable weather features to stop their background refresh. |
 | Lyrics | `lrclib.net` receives title, artist, album, and duration to find matching lyrics. | Disable lyrics when you do not want these requests. |
 | Price and currency widgets | CoinGecko, Yahoo Finance, and Frankfurter receive the selected assets, symbols, or currency pairs. | Disable the corresponding widgets or extensions. |
-| Streaming tools | Twitch and YouTube receive configured channel/live-chat requests. OBS control connects to your configured WebSocket endpoint. | Disconnect or disable the streaming integration. |
 | Calendars, site checks, and site icons | Configured subscription and website hosts receive requests for their feeds, availability, or icons. | Remove the configured sources or disable the feature. |
-| Web workspace and web search | The pages you open receive normal browser requests. Launcher web searches open Google with your query. | Choose whether to open a site or submit a web search; manage browser extensions and site sessions separately. |
 
 This development version has no configured automatic application-update feed. Links to GitHub, support pages, or provider sites open in the browser when selected.
 

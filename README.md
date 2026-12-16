@@ -36,7 +36,7 @@ Glimbar puts a compact, expandable island at the top of your screen. Keep track 
 | **Search** | Find apps, Windows settings, recent files, and commands. Optional [Everything](https://www.voidtools.com/) integration adds indexed file results while retaining the existing search paths. |
 | **Files and clipboard** | Keep files on a shelf, use clipboard history, and share files with a phone through its browser on the same network. No companion app is required. |
 | **Widgets** | Clocks, weather, timers, system status, notes, and to-dos. Choose what appears in the island and on the desktop. |
-| **Extensions** | Enable capture tools, performance monitoring, desktop visuals, a web workspace, streaming tools, online widgets, or AI agent activity when you need them. |
+| **Extensions** | Enable capture tools, performance monitoring, desktop visuals, online widgets, or AI agent activity when you need them. |
 
 The island can stay hidden until hovered. An additional option lets music remain visible during playback. Interface language follows Windows by default, with English and Simplified Chinese available in Settings.
 
@@ -63,7 +63,7 @@ These are offscreen renders produced by the current application code with sample
 
 ## Build and run
 
-Use **Windows 11 x64** and the **[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)**. Embedded web features also need the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Dependency restore requires internet access.
+Use **Windows 11 x64** and the **[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)**. Dependency restore requires internet access.
 
 From PowerShell:
 
@@ -91,7 +91,7 @@ Disable **Run at startup** if you enabled it, quit Glimbar from its tray menu, t
 
 ## Development
 
-Glimbar uses **C# 14, .NET 10, WPF, SkiaSharp/HarfBuzz, Direct3D 12, and DirectComposition**. Web features use WebView2; taskbar and tray integration use ManagedShell. Dependency versions are centralized in [Directory.Packages.props](Directory.Packages.props).
+Glimbar uses **C# 14, .NET 10, WPF, SkiaSharp/HarfBuzz, Direct3D 12, and DirectComposition**. Taskbar and tray integration use ManagedShell. Dependency versions are centralized in [Directory.Packages.props](Directory.Packages.props).
 
 | Start here | Contents |
 |---|---|

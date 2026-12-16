@@ -15,7 +15,7 @@
 
 ## 在设置中添加入口
 
-`Windowing/IslandWindowHost.Settings.Navigation.cs` 的 `PageOrder` 控制侧栏顺序。扩展的名称、图标、说明和页面 ID 在 `IslandWindowHost.Settings.Extensions.cs` 定义，页面在 `IslandWindowHost.GeneralSettingsPage.cs` 中按需创建。同步更新 `IslandWindowHost.Settings.Index.cs` 和中英文资源，检查搜索结果、返回按钮和从托盘直接打开的路径。使用页面 ID 跳转，例如 `OpenSettingsSection("Web workspace", "Browser extensions")`。
+`Windowing/IslandWindowHost.Settings.Navigation.cs` 的 `PageOrder` 控制侧栏顺序。扩展的名称、图标、说明和页面 ID 在 `IslandWindowHost.Settings.Extensions.cs` 定义，页面在 `IslandWindowHost.GeneralSettingsPage.cs` 中按需创建。同步更新 `IslandWindowHost.Settings.Index.cs` 和中英文资源，检查搜索结果、返回按钮和从托盘直接打开的路径。使用页面 ID 跳转，例如 `OpenSettingsSection("Gaming", "Game performance")`。
 
 捕获中心通过 `SettingsContext.RunCaptureAction` 连接主线程的 `BeginCapture`，与快捷键共享截图和录屏逻辑。联网组件的配置在 `App/IslandController.Settings.cs` 应用。行情轮询由 `Rendering/PriceTicker.cs` 调度，面板隐藏后仅保留已设预警，锁屏时暂停。网站与汇率的开关由 `App/IslandController.Widgets.cs` 根据组件和计算器状态决定。
 
@@ -78,14 +78,12 @@ Program.Main                              App/Program.cs
 | 模块 | 从哪里开始 |
 | --- | --- |
 | 设置导航、搜索、状态同步 | `Windowing/IslandWindowHost.Settings.Navigation.cs`、`.Settings.Search.cs`、`.SettingsSynchronization.cs` |
-| 开始菜单搜索与 Everything | `Windowing/IslandWindowHost.AppLauncherPanel.Search.cs` 合并应用、设置、最近文件、Everything、命令与网页/资源管理器搜索；`Platform/Interop/EverythingFileSearch.cs` 封装官方 SDK，`AppSettings.EverythingSearch` 控制开关并在「设置 → 扩展 → 工具」中显示 |
-| 聊天颜色编辑器 | `Windowing/IslandWindowHost.Settings.ChatOverlay.cs` 创建预设色板，`IslandWindowHost.ColorHexEditor.cs` 统一处理回车、点击保存、失焦和离开页面时的提交 |
+| 开始菜单搜索与 Everything | `Windowing/IslandWindowHost.AppLauncherPanel.Search.cs` 合并应用、设置、最近文件、Everything、命令与资源管理器搜索；`Platform/Interop/EverythingFileSearch.cs` 封装官方 SDK，`AppSettings.EverythingSearch` 控制开关并在「设置 → 扩展 → 工具」中显示 |
 | 快捷键 | `Windowing/IslandWindowHost.Settings.Hotkeys.cs` 创建设置行，`IslandWindowHost.HotkeyBindingEditor.cs` 处理录入、取消和提交。动作列表在 `Services/Integrations/IslandActionCatalog.cs` |
 | 便签和文字组件 | `App/IslandController.WidgetEditors.cs` 将修改排入设置队列。`Windowing/IslandWindowHost.WidgetTextEditor.cs` 负责延迟保存和关闭时提交 |
 | 待办 | `Windowing/IslandWindowHost.TodoListEditor.cs` 处理录入与容量提示。`App/IslandController.WidgetEditors.cs` 中的 `ToggleTodoCompletion` 按显示顺序取待办 ID，再按 ID 修改最新列表 |
 | 剪贴板片段 | `Windowing/IslandWindowHost.Settings.Snippets.cs` 创建编辑行，`IslandWindowHost.SnippetEditor.cs` 处理提交和删除，内容相同的两行需能独立修改，删除后旧回调不再写回 |
 | 欢迎页与引导 | `App/IslandController.Onboarding.cs` 在普通首次启动时打开欢迎页。`Windowing/IslandWindowHost.WelcomeTour.cs` 处理切页、语言和启动选项。单独的高亮引导从托盘触发，绘制和交互在 `IslandWindowHost.TourSteps.cs` 和 `IslandWindowHost.TourOverlay.cs` |
-| 网页扩展设置 | `Windowing/IslandWindowHost.ExtensionSettingsSection.cs` 管理扩展列表和本地文件夹选择，`IslandWindowHost.ExtensionAddDialog.cs` 处理链接与重复添加提示。`Services/Integrations/ExtensionFileCleanup.cs` 等待 WebView 卸载后清理商店扩展，重新安装会取消上次清理 |
 | 日期与时钟 | 组件选择使用 `Clock`，`AppSettings.ClockStyle` 选择 `world`、`analog` 或 `date`。`WidgetTypeRules` 解析款式，`Rendering/IslandRenderer.ClockWidgets.cs` 与 `IslandRenderer.DayClock.cs` 负责绘制，`DayClockStyle` 单独控制日期排版 |
 | 媒体进度条 | `Rendering/IslandRenderer.MediaTimeline.cs` 计算拖动位置和进度，`IslandRenderer.ProgressStyles.cs` 和 `IslandRenderer.HeartProgress.cs` 绘制对应样式 |
 | 性能浮层 | `Rendering/IslandRenderer.PerformanceOverlay.cs` 的 `GetOverlayReadout` 区分读数缺失与零负载，`DrawFrameGraph` 绘制帧耗时曲线 |
@@ -98,6 +96,6 @@ Program.Main                              App/Program.cs
 
 ## 保持数据格式与原生结构稳定
 
-`TwitchLine` 和 `TaskbarPointer` 各自在构造时给 `inputText` 赋初始值，之后该属性与业务属性独立变化。业务代码读取聊天行文本用 `TwitchLine.Text`，绘制任务栏提示用 `TaskbarPointer.Label`。
+`TaskbarPointer` 在构造时给 `inputText` 赋初始值，之后该属性与业务属性独立变化。绘制任务栏提示用 `TaskbarPointer.Label`。
 
 修改外部协议或持久化属性时，保持消息字段与配置文件字段名的含义稳定，并为新增字段提供默认值或转换。修改原生结构时，核对 x64 字段偏移。服务接入应避免在验证时依赖真实账户或在线服务。

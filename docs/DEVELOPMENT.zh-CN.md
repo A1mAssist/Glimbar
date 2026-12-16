@@ -7,7 +7,7 @@
 ## 开发环境
 
 - 在 Windows x64 上使用 .NET 10 SDK。桌面项目目标为 `net10.0-windows10.0.19041.0`；Glimbar 的桌面体验面向 Windows 11。
-- 依赖框架的构建需要 .NET 10 Desktop Runtime；内嵌网页功能需要 WebView2 Runtime。
+- 依赖框架的构建需要 .NET 10 Desktop Runtime。
 - 首次构建从 NuGet 恢复依赖，版本统一放在 [Directory.Packages.props](../Directory.Packages.props)。
 - 图标导出需要带 librsvg 的 ImageMagick 7。
 
@@ -78,7 +78,7 @@ $publish = Join-Path $artifacts 'publish\Glimbar-win-x64'
 dotnet publish .\src\Glimbar\Glimbar.csproj -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o $publish
 ```
 
-分发时保留整个目录及其子目录，包括随构建和发布自动复制到输出根目录的 `LICENSE`（AGPL-3.0-only）。自包含发布包含 .NET，内嵌网页功能仍需要 WebView2 Runtime。SkiaSharp、HarfBuzz、WebView2 的原生资源和 Everything SDK 随程序集输出。字体及其许可位于 [Assets/Fonts](../src/Glimbar/Assets/Fonts)；Everything SDK 许可从 [Assets/Everything/License.txt](../src/Glimbar/Assets/Everything/License.txt) 复制为 `Everything-License.txt`。
+分发时保留整个目录及其子目录，包括随构建和发布自动复制到输出根目录的 `LICENSE`（AGPL-3.0-only）。自包含发布包含 .NET。SkiaSharp、HarfBuzz 的原生资源和 Everything SDK 随程序集输出。字体及其许可位于 [Assets/Fonts](../src/Glimbar/Assets/Fonts)；Everything SDK 许可从 [Assets/Everything/License.txt](../src/Glimbar/Assets/Everything/License.txt) 复制为 `Everything-License.txt`。
 
 ## 查找源码
 

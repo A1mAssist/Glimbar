@@ -76,8 +76,6 @@ public sealed record IslandMetrics
 
 	public float NotificationsHeight { get; set; }
 
-	public float WebHeight { get; set; }
-
 	public float PhoneShareHeight { get; set; }
 
 	public float CallHeight { get; set; }
@@ -152,7 +150,7 @@ public sealed record IslandMetrics
 
 	public float ShelfMaxHeight => ShelfHeight + (float)(ShelfMaxRows - ShelfBaseRows) * ShelfRowStep;
 
-	public float MaxExpandedHeight => MathF.Max(MathF.Max(MathF.Max(MathF.Max(ExpandedHeight, MusicHeight), ShelfMaxHeight), MathF.Max(MathF.Max(PhoneShareHeight, TilesHeight), MathF.Max(ControlsHeight, MathF.Max(LauncherHeight, MathF.Max(NotificationsHeight, WebHeight))))), MathF.Max(MathF.Max(ClipboardHeight, WidgetsHeight + TickerStripHeight), MathF.Max(CallHeight, CapturesHeight)));
+	public float MaxExpandedHeight => MathF.Max(MathF.Max(MathF.Max(MathF.Max(ExpandedHeight, MusicHeight), ShelfMaxHeight), MathF.Max(MathF.Max(PhoneShareHeight, TilesHeight), MathF.Max(ControlsHeight, MathF.Max(LauncherHeight, NotificationsHeight)))), MathF.Max(MathF.Max(ClipboardHeight, WidgetsHeight + TickerStripHeight), MathF.Max(CallHeight, CapturesHeight)));
 
 	public IslandMetrics()
 	{
@@ -191,7 +189,6 @@ public sealed record IslandMetrics
 		this.LauncherHeight = 160f;
 		this.CapturesHeight = 268f;
 		this.NotificationsHeight = 232f;
-		this.WebHeight = 232f;
 		this.PhoneShareHeight = 210f;
 		this.CallHeight = 176f;
 		this.TabsTop = 7f;

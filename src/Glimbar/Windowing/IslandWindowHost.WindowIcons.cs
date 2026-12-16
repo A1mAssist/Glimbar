@@ -102,7 +102,6 @@ internal static partial class IslandWindowHost
 		"Panels" => GlimbarIcon.LayoutGrid,
 		"Gaming" => GlimbarIcon.Gamepad,
 		"Wallpaper" => GlimbarIcon.Image,
-		"Streaming" => GlimbarIcon.Radio,
 		"AI agents" => GlimbarIcon.Terminal,
 		"Calls" => GlimbarIcon.Mic,
 		"Tools" => GlimbarIcon.Zap,

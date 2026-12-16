@@ -28,10 +28,9 @@ Glimbar 由 [A1mAssist](https://github.com/A1mAssist) 维护，处理桌面信�
 | `settings.json` | 偏好与集成配置。 |
 | `glimbar.log`、`glimbar.log.old`、`crashes/` | 本地日志与崩溃数据。 |
 | `clipboard.dat`、`clipboard-images/` | 剪贴板历史与保存的 PNG 图片。文字历史使用 Windows DPAPI 保护，图片文件另行保存。 |
-| `webplayer/`、`webplayer-page/`、`extensions/` | WebView2 用户数据、生成的播放器资源与浏览器扩展文件。网页用户数据可能包含 Cookie 与登录状态。 |
 | `webicons/`、`start-pins.json` 与安全恢复状态文件 | 站点图标缓存、启动器固定项目和恢复状态。 |
 
-开发环境可用 `GLIMBAR_WEBPLAYER_DATA` 改变网页用户数据目录。应用具有 Windows 包身份时，漫游数据可能重定向；打包日志可能位于 `%LOCALAPPDATA%\Packages\<包族名>\LocalCache\Roaming\Glimbar`。
+应用具有 Windows 包身份时，漫游数据可能重定向；打包日志可能位于 `%LOCALAPPDATA%\Packages\<包族名>\LocalCache\Roaming\Glimbar`。
 
 其他默认位置：
 
@@ -44,16 +43,14 @@ Windows 已知文件夹可能被重定向，例如由 OneDrive 管理。智能�
 
 ## 网络请求
 
-服务提供方会收到实现所选功能需要的信息，以及 IP 地址等普通连接信息。WebView2 中打开的网页和安装的浏览器扩展遵循各自的数据处理规则。
+服务提供方会收到实现所选功能需要的信息，以及 IP 地址等普通连接信息。
 
 | 功能 | 去向与请求内容 | 控制方式 |
 |---|---|---|
 | 天气与地点查询 | Open-Meteo 的天气、空气质量和地理编码服务接收所选地点或坐标；国内界面按 CAMS 模型估算中国 AQI。自动定位使用 Windows 定位权限；反向地理编码可能向 Windows 地图服务、BigDataCloud 或 OpenStreetMap Nominatim 发送坐标。 | 选择地点，或在获准时使用自动定位；关闭天气功能以停止其后台刷新。 |
 | 歌词 | `lrclib.net` 接收标题、艺术家、专辑和时长以匹配歌词。 | 不需要这些请求时关闭歌词。 |
 | 行情与汇率组件 | CoinGecko、Yahoo Finance、Frankfurter 接收所选资产、代码或货币对。 | 关闭对应组件或扩展。 |
-| 直播工具 | Twitch、YouTube 接收配置的频道或直播聊天请求；OBS 控制连接到你配置的 WebSocket 地址。 | 断开或关闭直播集成。 |
 | 日历、网站检查与站点图标 | 配置的订阅源和网站接收获取订阅、检查可用性或加载图标的请求。 | 删除来源或关闭对应功能。 |
-| 网页工作区与网页搜索 | 打开的页面接收普通浏览器请求；启动器网页搜索会携带查询内容打开 Google。 | 自行选择打开网站或提交搜索，另外管理扩展和网站登录状态。 |
 
 当前开发版没有配置自动更新源。点击 GitHub、帮助或服务网站链接时，会在浏览器打开对应地址。
 

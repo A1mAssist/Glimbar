@@ -71,12 +71,6 @@ internal sealed partial class IslandController
 			timerLabel = GlimbarLocalization.Translate("Start focus timer");
 		}
 		list.Add(new TrayMenuItem(6, timerLabel));
-		if (_settings.ObsEnabled && _obsClient.ObsState.Connected)
-		{
-			var obs = _obsClient.ObsState;
-			string label = obs.Recording ? "OBS: stop recording" : "OBS: start recording";
-			list.Add(new TrayMenuItem(12, GlimbarLocalization.Translate(label)));
-		}
 		list.Add(TrayMenuItem.Separator);
 		list.Add(new TrayMenuItem(16, GlimbarLocalization.Translate(_hiddenByUser ? "Show island" : "Hide island")));
 		list.Add(new TrayMenuItem(2, GlimbarLocalization.Translate("Slim strip under maximized windows"), _settings.SlimWhenCovered));
@@ -100,16 +94,6 @@ internal sealed partial class IslandController
 				break;
 			case 6:
 				ToggleFocusTimer();
-				break;
-			case 12:
-				if (_obsClient.ObsState.Connected)
-				{
-					_obsClient.ToggleRecording();
-				}
-				else
-				{
-					OpenSettingsSection("Streaming", "OBS Studio");
-				}
 				break;
 			case 16:
 				_hiddenByUser = !_hiddenByUser;

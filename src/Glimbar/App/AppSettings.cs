@@ -192,12 +192,10 @@ public sealed partial record AppSettings
 		new HotkeyBinding("timer", "Ctrl+Alt+T"),
 		new HotkeyBinding("hide", "Ctrl+Alt+H"),
 		new HotkeyBinding("mic-mute", "Ctrl+Alt+M"),
-		new HotkeyBinding("obs-record", "Ctrl+Alt+R"),
 		new HotkeyBinding("output", "Ctrl+Alt+O"),
 		new HotkeyBinding("color-pick", "Ctrl+Alt+C"),
 		new HotkeyBinding("screenshot", "Ctrl+Alt+S"),
-		new HotkeyBinding("screen-record", "Ctrl+Alt+Shift+R"),
-		new HotkeyBinding("chat-drawer", "Ctrl+Alt+Shift+C")
+		new HotkeyBinding("screen-record", "Ctrl+Alt+Shift+R")
 	];
 
 	// Performance overlay
@@ -222,31 +220,15 @@ public sealed partial record AppSettings
 	// Meetings and integrations
 	public bool ShowCallActivity { get; set; } = true;
 	public bool MeetingCountdown { get; set; } = true;
-	public bool ObsEnabled { get; set; }
-	public int ObsPort { get; set; } = 4455;
-	public bool ObsAuto { get; set; } = true;
-	public string ObsPasswordProtected { get; set; } = "";
-
-	[JsonIgnore]
-	public string ObsPassword
-	{
-		get => DpapiStringProtector.Unprotect(ObsPasswordProtected);
-		set => ObsPasswordProtected = DpapiStringProtector.Protect(value);
-	}
-
 	public bool NotifyEndpoint { get; set; } = true;
 	public int NotifyPort { get; set; } = 47823;
 	public bool PhoneShare { get; set; } = true;
 	public bool PhoneShareCopiedText { get; set; }
 
-	// Panels and web shortcuts
+	// Panels
 	public bool ControlsPanel { get; set; } = true;
 	public string PowerRow { get; set; } = "auto";
 	public string Language { get; set; } = "auto";
-	public bool WebPanel { get; set; } = true;
-	public IReadOnlyList<WebPin> WebPins { get; set; } = [];
-	public IReadOnlyList<string> HiddenWebSites { get; set; } = [];
-	public IReadOnlyList<BrowserExtension> WebExtensions { get; set; } = [];
 	public string ReminderSound { get; set; } = "repeat";
 	public IReadOnlyList<Reminder> Reminders { get; set; } = [];
 	public bool NotificationsPanel { get; set; } = true;
@@ -266,17 +248,6 @@ public sealed partial record AppSettings
 	public bool ShowPrivacyIndicator { get; set; } = true;
 	public IReadOnlyList<string> PrivacyIgnoredApps { get; set; } = [];
 	public bool CameraEnabled { get; set; } = true;
-
-	// Chat
-	public string ChatTwitch { get; set; } = "";
-	public string ChatYouTube { get; set; } = "";
-	public bool ChatPopups { get; set; }
-	public bool ChatOverlay { get; set; }
-	public string ChatBackground { get; set; } = "#0B0B0C";
-	public int ChatOpacity { get; set; } = 92;
-	public string ChatTextColor { get; set; } = "#F5F5F7";
-	public int ChatTextSize { get; set; } = 14;
-	public string ChatBounds { get; set; } = "";
 
 	internal bool IslandVolumeEnabled => ShowVolumeHud && ReplaceVolumeFlyout;
 

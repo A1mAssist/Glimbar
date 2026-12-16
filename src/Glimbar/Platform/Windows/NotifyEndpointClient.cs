@@ -33,11 +33,6 @@ internal static class NotifyEndpointClient
 		return TrySend(port, $"/tile?id={Uri.EscapeDataString(id)}&remove=1");
 	}
 
-	public static bool TryOpenWebsite(string site, int port = DefaultPort)
-	{
-		return TrySend(port, $"/web?site={Uri.EscapeDataString(site)}");
-	}
-
 	public static bool TryAddToShelf(string path, int port = DefaultPort)
 	{
 		return TrySend(port, $"/shelf?path={Uri.EscapeDataString(Path.GetFullPath(path))}");

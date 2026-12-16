@@ -55,7 +55,6 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="ManagedShell" />
-    <PackageReference Include="Microsoft.Web.WebView2" />
     <PackageReference Include="NAudio.Core" />
     <PackageReference Include="NAudio.Wasapi" />
     <PackageReference Include="QRCoder" />

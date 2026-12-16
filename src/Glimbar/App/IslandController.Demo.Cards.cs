@@ -22,7 +22,6 @@ internal sealed partial class IslandController
 		"controls" => CardPanel.Controls,
 		"clipboard" => CardPanel.Clipboard,
 		"notifications" => CardPanel.Notifications,
-		"web" => CardPanel.Web,
 		"tiles" => CardPanel.Tiles,
 		_ => null
 	};

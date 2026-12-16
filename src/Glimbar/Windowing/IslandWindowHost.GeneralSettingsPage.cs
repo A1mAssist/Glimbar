@@ -121,8 +121,6 @@ internal static partial class IslandWindowHost
 					case "Wallpaper": BuildDesktopVisuals(); break;
 					case "Online widgets": BuildOnlineWidgets(); break;
 					case "Capture center": BuildCaptureCenter(); break;
-					case "Web workspace": BuildWebWorkspace(); break;
-					case "Streaming": BuildStreamingSettings(); break;
 					case "Gaming":
 						BuildGamingSettings();
 						BuildHardwareSettings();

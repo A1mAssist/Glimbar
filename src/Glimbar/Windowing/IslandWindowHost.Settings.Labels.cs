@@ -64,7 +64,7 @@ internal static partial class IslandWindowHost
 			GlimbarLocalization.Translate("Chroma and Chroma black are liquid metal. Christmas is clear glass with snow, lights and holly that react to your pointer, and snow falls on your desktop.")));
 		public static string SurfaceCapture(bool captureEnabled) => GlimbarLocalization.Translate(captureEnabled
 			? "Screenshots, recordings, streams and screen sharing show the glass as you see it."
-			: "Screenshots taken with PrtScn or Win+Shift+S show the glass. To see behind itself, Glass keeps the island out of recordings and screen sharing; while OBS records or streams it turns to plain glass, so the island shows in your video.");
+			: "Screenshots taken with PrtScn or Win+Shift+S show the glass. To see behind itself, Glass keeps the island out of recordings and screen sharing.");
 		public static readonly SettingText Accent = new("Accent", "Colours the visualizer, progress and level bars.");
 		public static readonly SettingText AccentCustom = new("Custom colour", "Pick any colour for the accent.");
 		public static readonly SettingText RestingFace = new("When resting, show",
@@ -203,10 +203,6 @@ internal static partial class IslandWindowHost
 			"Brightness and volume sliders, switches for Wi-Fi, Bluetooth, night light, focus assist and mute, in the card. Hold Wi-Fi or Bluetooth to pick a network or a device, and night light to set its strength.");
 		public static readonly SettingText PowerButtons = new("Power buttons",
 			"The row under the switches. Power modes are Windows' own three. Power plans are the ones in Control Panel, the PC maker's included. Automatic shows plans when a plan other than Balanced is on.");
-		public static readonly SettingText AddWebsite = new("Add website shortcut",
-			"Enter a site address. Turn on the Web tab to see your shortcuts on the island.");
-		public static readonly SettingText WebTab = new("Web tab",
-			"YouTube Music, YouTube and Spotify in a small browser under the island. Sign in once and it stays. Open any page in it and press Add site to pin it as a tile.");
 		public static readonly SettingText LauncherTab = new("Launcher tab",
 			"Screenshot, snip and screen recording chips, and six slots that open your apps. Screenshots go to Pictures\\Screenshots, recordings to Videos\\Glimbar; the notice after each one opens the file.");
 		public static readonly SettingText TakeScreenshot = new("Full screen", "Minimize Settings and capture all monitors.");
@@ -217,11 +213,6 @@ internal static partial class IslandWindowHost
 			"Screen recordings include your voice from the default microphone. Windows asks once for permission.");
 		public static readonly SettingText RecordPcSound = new("Record the PC's sound",
 			"Screen recordings include what your PC plays, such as a game, a video or a call, mixed with your microphone when that is on.");
-		public static readonly SettingText AddAnExtension = new("Add an extension",
-			"Paste its Chrome Web Store link. Extensions that work on the page by themselves fit best (ad blockers, Dark Reader, SponsorBlock): the drawer has no toolbar for extension buttons.");
-		public static readonly SettingText LoadAnUnpackedFolder = new("Load an unpacked folder",
-			"A folder with a manifest.json, for an extension that isn't in the store.");
-
 		// Widgets
 		public static readonly SettingText ClockStyle = new("Clock style", "Applies to the island and desktop.");
 		public static readonly SettingText DayClockSize = new("Desktop size");
@@ -293,29 +284,6 @@ internal static partial class IslandWindowHost
 			"A tab for calls: the call timer, the meeting clock, mute, your speaker and microphone, and a camera mirror that opens only when you press Preview. The camera is released the moment the tab closes.");
 		public static readonly SettingText MeetingClock = new("Meeting clock",
 			"In a call that overlaps a calendar event, the pill shows how long the meeting has left.");
-
-		// Streaming
-		public static readonly SettingText ConnectToOBS = new("Connect to OBS",
-			"Turn on OBS controls in the tray and enable OBS hotkeys. Enable the WebSocket server in OBS Studio first.");
-		public static readonly SettingText UseObsSettings = new("Use OBS's own settings",
-			"On: the port and password are read from OBS on this PC. Off: type them below yourself.");
-		public static readonly SettingText ObsPort = new("Port", "Only used with the switch above off.");
-		public static readonly SettingText ObsPassword = new("Password",
-			"Only used with the switch above off. Leave empty if authentication is off in OBS.");
-		public static readonly SettingText ChatOverlay = new("Chat overlay",
-			"Turn this on and save a Twitch or YouTube channel to read chat. Turning it off keeps your channels. OBS is optional.");
-		public static readonly SettingText TwitchChannel = new("Twitch channel",
-			"The channel name or its twitch.tv link. Read only, no sign-in: nothing can be posted.");
-		public static readonly SettingText YouTubeChannel = new("YouTube channel",
-			"Your @handle, channel link or the live video's link. Chat shows while you are live.");
-		public static readonly SettingText ChatPopups = new("Show new messages on the island",
-			"Each new message shows for a few seconds while the chat drawer is closed.");
-		public static readonly SettingText ChatBackground = new("Background", "The chat drawer's colour.");
-		public static readonly SettingText BackgroundOpacity = new("Background opacity",
-			"0 is fully transparent: only the messages show, outlined so they stay readable over a game.");
-		public static readonly SettingText TextColour = new("Text colour", "Names keep the colour each person picked on Twitch.");
-		public static readonly SettingText ChatTextSize = new("Text size");
-		public static readonly SettingText ObsStatus = new("OBS on this PC", "Connect to OBS to check its WebSocket settings.");
 
 		// Gaming
 		public static readonly SettingText GamerOverlay = new("Gamer overlay",

@@ -7,7 +7,7 @@ Use this guide to build Glimbar, inspect its behavior, and produce a local relea
 ## Requirements
 
 - Develop on Windows x64 with the .NET 10 SDK. The desktop project targets `net10.0-windows10.0.19041.0`; Glimbar's desktop experience is intended for Windows 11.
-- Framework-dependent builds need the .NET 10 Desktop Runtime. Embedded web features need the WebView2 Runtime.
+- Framework-dependent builds need the .NET 10 Desktop Runtime.
 - The first build restores packages from NuGet. Versions are centralized in [Directory.Packages.props](../Directory.Packages.props).
 - Icon export needs ImageMagick 7 with librsvg.
 
@@ -78,7 +78,7 @@ $publish = Join-Path $artifacts 'publish\Glimbar-win-x64'
 dotnet publish .\src\Glimbar\Glimbar.csproj -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o $publish
 ```
 
-Ship the entire directory and its subdirectories, including the root `LICENSE` (AGPL-3.0-only), which is copied to build and publish output. A self-contained publish includes .NET; embedded web features still need WebView2 Runtime. Native SkiaSharp/HarfBuzz/WebView2 assets and the Everything SDK accompany the managed assemblies. Fonts and their licenses are in [Assets/Fonts](../src/Glimbar/Assets/Fonts); the Everything SDK license is copied as `Everything-License.txt` from [Assets/Everything/License.txt](../src/Glimbar/Assets/Everything/License.txt).
+Ship the entire directory and its subdirectories, including the root `LICENSE` (AGPL-3.0-only), which is copied to build and publish output. A self-contained publish includes .NET. Native SkiaSharp/HarfBuzz assets and the Everything SDK accompany the managed assemblies. Fonts and their licenses are in [Assets/Fonts](../src/Glimbar/Assets/Fonts); the Everything SDK license is copied as `Everything-License.txt` from [Assets/Everything/License.txt](../src/Glimbar/Assets/Everything/License.txt).
 
 ## Find the code
 

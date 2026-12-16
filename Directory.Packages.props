@@ -22,7 +22,6 @@
 
   <ItemGroup>
     <PackageVersion Include="ManagedShell" Version="0.0.374" />
-    <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4191.47" />
     <PackageVersion Include="NAudio.Core" Version="$(NAudioVersion)" />
     <PackageVersion Include="NAudio.Wasapi" Version="$(NAudioVersion)" />
     <PackageVersion Include="QRCoder" Version="1.8.0" />

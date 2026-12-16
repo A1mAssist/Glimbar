@@ -54,17 +54,9 @@ public static class IslandCapturePolicy
 		return true;
 	}
 
-	public static bool ShouldShowRecordingActivity(bool ownRecording, bool externalRecordingActive, bool canIncludeIsland)
+	public static bool ShouldShowRecordingActivity(bool ownRecording, bool canIncludeIsland)
 	{
-		if (!externalRecordingActive)
-		{
-			if (ownRecording)
-			{
-				return !canIncludeIsland;
-			}
-			return false;
-		}
-		return true;
+		return ownRecording && !canIncludeIsland;
 	}
 
 	public static bool ShouldShowGlassCaptureWarning(bool hideChosen, bool glassReadsScreen, bool warningAlreadyShown)

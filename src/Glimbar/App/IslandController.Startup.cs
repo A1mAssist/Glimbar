@@ -38,7 +38,6 @@ internal sealed partial class IslandController
 		StartDeviceMonitors();
 		StartShellIntegrations(window);
 		StartShelfAndClipboard(window);
-		SubscribeBrowserEvents();
 		SubscribeHotkeysAndWidgets(window);
 		StartPrivacyAndSharing(window);
 		WireBackgroundServices();

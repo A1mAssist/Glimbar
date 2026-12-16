@@ -110,7 +110,6 @@ internal static class Program
 				detail: arguments.Length > 4 ? arguments[4] : string.Empty,
 				state: arguments.Length > 5 ? arguments[5] : string.Empty) ? 0 : 1,
 			StartupCommandKind.Untile => NotifyEndpointClient.TryRemoveTile(arguments[1]) ? 0 : 1,
-			StartupCommandKind.OpenWeb => NotifyEndpointClient.TryOpenWebsite(arguments[1]) ? 0 : 1,
 			StartupCommandKind.OpenShelf => NotifyEndpointClient.TryAddToShelf(arguments[1]) ? 0 : 1,
 			StartupCommandKind.Notify => NotifyEndpointClient.TrySendNotification(
 				title: arguments[1],

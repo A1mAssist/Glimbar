@@ -30,14 +30,6 @@ internal sealed partial class IslandController
 			case "reminder":
 				RunAfterDelay(DemoWindowDelayMs, () => ShowNewReminderInput("Call the framer about the prints"));
 				return;
-			case "chat":
-			case "chat-popups":
-				PlayDemoChatSequence(openDrawer: mode == "chat");
-				return;
-			case "chat-look":
-				PlayDemoChatSequence(openDrawer: true);
-				ScheduleDemoSettings(("Streaming", "Stream chat"), 3000);
-				return;
 			case "customagent":
 				PostDemoActionAfterDelay(800, EnableDemoAgent);
 				return;

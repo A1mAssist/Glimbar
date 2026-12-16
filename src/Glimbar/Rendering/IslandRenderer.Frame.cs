@@ -140,7 +140,7 @@ public sealed partial class IslandRenderer
 						DrawExportStatusRow(canvas, islandBounds, controller.CompactOpacity, content);
 						break;
 					case LiveActivity.Recording:
-						DrawObsStatusRow(canvas, islandBounds, controller.CompactOpacity, content, nowSeconds);
+						DrawRecordingStatusRow(canvas, islandBounds, controller.CompactOpacity, content, nowSeconds);
 						break;
 					case LiveActivity.Agent:
 						DrawAgentPill(canvas, islandBounds, controller.CompactOpacity, content, nowSeconds);
@@ -174,9 +174,6 @@ public sealed partial class IslandRenderer
 					case CardPanel.Notifications:
 						DrawNoticePanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
-					case CardPanel.Web:
-						DrawWebPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
-						break;
 					case CardPanel.Widgets:
 						DrawWidgetsPanel(canvas, panelBounds, controller.ExpandedOpacity, content, now);
 						break;
@@ -203,9 +200,6 @@ public sealed partial class IslandRenderer
 							}
 							break;
 						}
-					case CardPanel.Chat:
-						DrawChatPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
-						break;
 					case CardPanel.Agents:
 						DrawAgentsPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;

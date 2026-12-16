@@ -134,25 +134,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private bool _offeredInstantReplay;
 
-	private TwitchChatReader? _chatReader;
-	private TwitchChatReader _stream => _chatReader ??= CreateChatReader();
-
-	private ChatDrawerWidget? _chatDrawer;
-
-	private ChatMessage? _message;
-
-	private NotificationItem? _notification;
-
-	private double _chatOverlayUntil;
-
-	private int _chatRefreshQueued;
-
-	private ChatAppearance _chatAppearance = ChatAppearance.Default;
-
-	private NativeRect? _bounds;
-
-	private static readonly Dictionary<ChatPlatform, SKImage> s_chatImages = new Dictionary<ChatPlatform, SKImage>();
-
 	private bool _simulatedAdapterChange;
 
 	private double _nextAdapterCheckAt;
@@ -407,10 +388,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly NoticeQueue _noticeQueue = new NoticeQueue();
 
-	private readonly BrowserChromeController _browserChromeController = new BrowserChromeController();
-
-	private readonly PinnedWebTileCache _pinnedWebTileCache = new PinnedWebTileCache();
-
 	private readonly NoticeGroupState _noticeGroups = new();
 
 	private bool _hiddenByUser;
@@ -431,7 +408,7 @@ internal sealed partial class IslandController : IDisposable
 
 	private int _mediaArtworkVersion;
 
-	private readonly bool _profileWebServices = StartupProfiler.RecordCheckpointAndContinue("notices, web player, web tiles");
+	private readonly bool _profileNoticeServices = StartupProfiler.RecordCheckpointAndContinue("notices and widgets");
 
 	private readonly MusicSessionMonitor _musicSessionMonitor = new MusicSessionMonitor();
 
@@ -502,7 +479,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private string _lyricsAlbum = "";
 
-	private string? _lyricsSource;
 
 	private volatile bool _trustLyricsSource = true;
 
@@ -520,8 +496,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private IReadOnlyList<ShelfItem> _shelfItems = Array.Empty<ShelfItem>();
 
-	private IReadOnlyList<WebTile> _webTiles = Array.Empty<WebTile>();
-
 	private IReadOnlyList<Reminder> _panelReminders = Array.Empty<Reminder>();
 
 	private bool _mutedMicNoticeShown;
@@ -533,8 +507,6 @@ internal sealed partial class IslandController : IDisposable
 	private readonly PetMotionController _petMotion = new PetMotionController(Environment.TickCount);
 
 	private double _idleMediaStartedAt = -1.0;
-
-	private readonly ObsClient _obsClient;
 
 	private readonly NotifyEndpointServer _notifyEndpoint = new NotifyEndpointServer();
 
@@ -574,8 +546,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly ConcurrentQueue<string> _droppedFiles = new ConcurrentQueue<string>();
 
-	private readonly ConcurrentQueue<string> _sharedUrls = new ConcurrentQueue<string>();
-
 	private readonly ConcurrentQueue<(string Path, string Kind, string Folder)> _pendingCaptureNotices = new ConcurrentQueue<(string, string, string)>();
 
 	private readonly HashSet<string> _shelfPathsBeingAdded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -613,8 +583,6 @@ internal sealed partial class IslandController : IDisposable
 	private double _nextAudioRefreshAt;
 
 	private double _nextControlRefreshAt;
-
-	private readonly HashSet<string> _requestedWebIcons = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 	private DevicePickerState _devicePickerState = DevicePickerState.Empty;
 
@@ -1030,7 +998,6 @@ internal sealed partial class IslandController : IDisposable
 	{
 		_settingsSaves = new SettingsSaveQueue(AppSettings.TrySave, OnSettingsSaveFailed);
 		StartupProfiler.RecordCheckpoint("App's fields made");
-		_obsClient = new ObsClient(() => _uptimeStopwatch.Elapsed.TotalSeconds);
 		_exportFolderWatcher = new ExportFolderWatcher(_uptimeStopwatch);
 		_screenRecorder = new ScreenRecorder(() => _uptimeStopwatch.Elapsed.TotalSeconds);
 	}

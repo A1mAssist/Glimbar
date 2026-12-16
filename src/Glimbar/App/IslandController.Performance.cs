@@ -18,7 +18,7 @@ namespace Glimbar.App;
 internal sealed partial class IslandController
 {
 	private bool ShouldCaptureIslandGlass() =>
-		ThemePalette.UsesGlassBlur(_settings.Surface) && !_obsClient.ObsState.Active && !_cardRecorderActive;
+		ThemePalette.UsesGlassBlur(_settings.Surface) && !_cardRecorderActive;
 
 	private void DetectOverlayModules(double nowSeconds)
 	{
@@ -100,7 +100,6 @@ internal sealed partial class IslandController
 		{
 			_fpsCounterState = captureSettings;
 			_phoneDrawer?.SetGlassEffect(captureSettings.On, captureSettings.Fps);
-			_browserChromeController.SetGlassCapture(captureSettings.On, captureSettings.Fps);
 		}
 
 		bool snapshotSettled = CaptureGlassSnapshot && _uptimeStopwatch.Elapsed.TotalSeconds > 10;

@@ -42,8 +42,6 @@ internal sealed class NotifyEndpointServer : IDisposable
 
 	public event Action<string>? ShelfPathReceived;
 
-	public event Action<string>? WebsiteOpenRequested;
-
 	public event Action<AgentKind, string, int?>? AgentHookReceived;
 
 	public event Action<string, string, IReadOnlyDictionary<string, string>, int?>? CustomAgentHookReceived;
@@ -166,9 +164,9 @@ internal sealed class NotifyEndpointServer : IDisposable
 				HandleAgentRequest(request, response);
 				return;
 			}
-			if (!NotifyEndpointEnabled || path is not ("/notify" or "/tile" or "/shelf" or "/web"))
+			if (!NotifyEndpointEnabled || path is not ("/notify" or "/tile" or "/shelf"))
 			{
-				TryWriteResponse(response, 404, "use /notify?title=..&body=.., /tile?id=..&title=..&value=.., /shelf?path=.. or /web?site=ytmusic");
+				TryWriteResponse(response, 404, "use /notify?title=..&body=.., /tile?id=..&title=..&value=.. or /shelf?path=..");
 				return;
 			}
 
@@ -212,16 +210,10 @@ internal sealed class NotifyEndpointServer : IDisposable
 
 	internal string? DispatchNotification(string path, NameValueCollection? query, string? json)
 	{
-		// A JSON body replaces all query fields, even for the query-only /web route.
+		// A JSON body replaces all query fields for the request.
 		var fields = json is null && query is not null ? ReadQueryFields(query) : new Dictionary<string, string>();
 		switch (path)
 		{
-			case "/web":
-				string site = fields.GetValueOrDefault("site", "");
-				if (site.Length == 0)
-					return "site=ytmusic|youtube|spotify or a URL";
-				WebsiteOpenRequested?.Invoke(site);
-				break;
 			case "/shelf":
 				string shelfPath = json is null ? fields.GetValueOrDefault("path", "") : ReadShelfPath(json);
 				if (!Path.IsPathFullyQualified(shelfPath) || (!File.Exists(shelfPath) && !Directory.Exists(shelfPath)))

@@ -27,7 +27,6 @@ internal static partial class IslandWindowHost
 		private const int EverythingSearchDelayMs = 90;
 		private const int MinimumCommandQueryLength = 3;
 		private const double DetailsPanelWidth = 236.0;
-		private const string WebSearchPrefix = "https://www.google.com/search?q=";
 		private const char LeftToRightMark = '\u200e';
 		private bool _searchSelectionUserMoved;
 
@@ -90,7 +89,7 @@ internal static partial class IslandWindowHost
 			AddGroup("Files", files);
 			AddGroup("Everything results", everythingFiles);
 			AddGroup("Commands", commands);
-			AddGroup("Search", [CreateUrlEntry(query), CreateFolderEntry(query)]);
+			AddGroup("Search", [CreateFolderEntry(query)]);
 			if (apps.Count == 0 && _apps.Count == 0)
 				results.Children.Insert(0, CreateDescriptionText(GlimbarLocalization.Translate("Loading your apps…")));
 
@@ -451,15 +450,6 @@ internal static partial class IslandWindowHost
 				_searchBox.TextAlignment = (useLeftToRight ? TextAlignment.Right : TextAlignment.Left);
 				_searchBox.Padding = (useLeftToRight ? new Thickness(14.0, 11.0, 40.0, 11.0) : new Thickness(40.0, 11.0, 14.0, 11.0));
 			}
-		}
-
-		private AppEntry CreateUrlEntry(string query)
-		{
-			string target = WebSearchPrefix + Uri.EscapeDataString(query);
-			void Open() => LaunchApp(target);
-			return new AppEntry(GlimbarLocalization.Translate("Web"),
-				GlimbarLocalization.TranslateFormat("Search the web for “{0}”", WrapBidiText(query)),
-				null, Open, [(GlimbarLocalization.Translate("Open"), Open)], GlimbarIcon.Globe);
 		}
 
 		private AppEntry CreateFolderEntry(string query)

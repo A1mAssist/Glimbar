@@ -36,28 +36,21 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawObsStatusRow(SKCanvas canvas, SKRect rect, float opacity, PanelContent content, double nowSeconds)
+	private void DrawRecordingStatusRow(SKCanvas canvas, SKRect rect, float opacity, PanelContent content, double nowSeconds)
 	{
-		ObsState obsState = content.Obs;
+		RecordingActivity recording = content.Recording;
 		float dotX = rect.Left + 20f;
 		float midY = rect.MidY;
-		bool streaming = obsState.Streaming;
-		double startedAt = (streaming ? obsState.StreamingSince : obsState.RecordingSince);
+		double startedAt = recording.SinceSeconds;
 		float pulse = (ReduceMotion ? 1f : (0.7f + 0.3f * (float)Math.Abs(Math.Sin(nowSeconds * Math.PI))));
 		_fillPaint.Color = _dangerRed.WithAlpha((byte)(255f * opacity * pulse));
 		canvas.DrawCircle(dotX, midY, 5f, _fillPaint);
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
-		string label = (streaming ? "LIVE" : "REC");
+		string label = "REC";
 		DrawText(canvas, label, dotX + 12f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
 		string elapsed = ActiveDurationTracker.FormatDuration(TimeSpan.FromSeconds(Math.Max(0.0, nowSeconds - startedAt)));
 		float labelWidth = MeasureTextWidth(_bodyFont, label);
 		DrawText(canvas, elapsed, dotX + 12f + labelWidth + 8f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
-		if (obsState.Scene.Length > 0)
-		{
-			float sceneLeft = dotX + 12f + labelWidth + 8f + MeasureTextWidth(_bodyFont, elapsed) + 10f;
-			_textPaint.Color = GetMutedTextColor(153, opacity);
-			DrawText(canvas, EllipsizeText(obsState.Scene, _captionFont, rect.Right - 14f - sceneLeft), rect.Right - 14f, midY + 4f, SKTextAlign.Right, _captionFont, _textPaint);
-		}
 	}
 
 	private void DrawDownloadStatusRow(SKCanvas canvas, SKRect rect, float opacity, PanelContent content, double nowSeconds)
@@ -188,11 +181,11 @@ public sealed partial class IslandRenderer
 				break;
 			case LiveActivity.Recording:
 				{
-					ObsState obsState = content.Obs;
+					RecordingActivity recording = content.Recording;
 					float pulse = (ReduceMotion ? 1f : (0.7f + 0.3f * (float)Math.Abs(Math.Sin(nowSeconds * Math.PI))));
 					_fillPaint.Color = _dangerRed.WithAlpha((byte)(255f * opacity * pulse));
 					canvas.DrawCircle(midX, iconY, 5f, _fillPaint);
-					double startedAt = (obsState.Streaming ? obsState.StreamingSince : obsState.RecordingSince);
+					double startedAt = recording.SinceSeconds;
 					DrawStackedStatusValue(canvas, bounds, ActiveDurationTracker.FormatDuration(TimeSpan.FromSeconds(Math.Max(0.0, nowSeconds - startedAt))), opacity);
 					break;
 				}

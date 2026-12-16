@@ -90,8 +90,6 @@ public sealed partial class IslandRenderer : IDisposable
 		(GlimbarIcon.ExternalLink, "Open", IslandHit.CaptureOpen)
 	};
 
-	public bool ChatEnabled { get; set; }
-
 	private readonly OrbitParticles _orbitParticles = new OrbitParticles();
 
 	private static readonly SKColor _clipboardWarningOrange = new SKColor(byte.MaxValue, 159, 10);
@@ -193,8 +191,6 @@ public sealed partial class IslandRenderer : IDisposable
 	private readonly Dictionary<int, SKMaskFilter> _glowMaskFilterCache = new Dictionary<int, SKMaskFilter>();
 
 	private readonly List<(Hit Hit, SKRect Rect)> _hitRegions = new List<(Hit, SKRect)>();
-
-	public bool IsChatDrawerOpen { get; set; }
 
 	private double _animationClock;
 
@@ -772,6 +768,13 @@ public sealed partial class IslandRenderer : IDisposable
 	private static readonly Lazy<SKPath> YouTubeLogo = new(() => ParseIconPath(IconPaths.YouTube));
 
 	private static readonly Lazy<SKPath> YouTubeMusicLogo = new Lazy<SKPath>(() => ParseIconPath("M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"));
+
+	private static SKPath ParseIconPath(string svgPath)
+	{
+		SKPath path = SKPath.ParseSvgPathData(svgPath) ?? new SKPath();
+		path.FillType = SKPathFillType.EvenOdd;
+		return path;
+	}
 
 	private static readonly SKColor _seriesBlue = new SKColor(10, 132, byte.MaxValue);
 

@@ -34,12 +34,6 @@ internal sealed partial class IslandController
 			case IslandActionCatalog.MicMute:
 				_audioSessionMonitor.RequestMuteToggle("by the mic hotkey");
 				break;
-			case IslandActionCatalog.ObsRecord:
-				_obsClient.ToggleRecording();
-				break;
-			case IslandActionCatalog.ObsStream:
-				_obsClient.ToggleStreaming();
-				break;
 			case IslandActionCatalog.Output:
 				SwitchDefaultAudioOutput();
 				break;
@@ -57,10 +51,6 @@ internal sealed partial class IslandController
 				break;
 			case IslandActionCatalog.NewReminder:
 				ShowNewReminderInput("");
-				break;
-			case IslandActionCatalog.ChatDrawer:
-				if (HasChatCredentials(_settings))
-					ShowChatDrawer();
 				break;
 			case "delete-hovered":
 				if (GetHoveredNotice() is { } hovered)

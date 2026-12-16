@@ -169,7 +169,6 @@ internal sealed partial class IslandController
 			item.NeedsRedraw = true;
 		}
 		LiquidMorphController.FillColor = palette.Pill.WithAlpha((byte)(palette.Glass ? 217 : byte.MaxValue));
-		_browserChromeController.SetTheme(palette, ComputeRevealWidth(settings, 1f));
 		_phoneDrawer?.ApplyTheme(palette, ComputeRevealWidth(settings, 0.6f));
 		foreach (IslandWindow window in _islandWindows)
 		{

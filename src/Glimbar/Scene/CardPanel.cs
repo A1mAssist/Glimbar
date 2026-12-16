@@ -12,7 +12,5 @@ public enum CardPanel
 	Controls,
 	Launcher,
 	Notifications,
-	Web,
-	Chat,
 	Agents
 }

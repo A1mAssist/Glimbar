@@ -195,7 +195,7 @@ internal sealed partial class LyricsDrawerWidget : DesktopWidgetWindow
 		double left = Math.Clamp((double)(anchor.Left + anchor.Right) / 2.0 - width / 2.0, (double)workArea.Left + 8.0 * scale, (double)workArea.Right - width - 8.0 * scale);
 		double top = Math.Max((double)workArea.Top + 8.0 * scale, (double)anchor.Bottom + 10.0 * scale);
 		height = Math.Min(height, Math.Max((double)MinHeight * scale, (double)workArea.Bottom - top - 16.0 * scale));
-		return ChatDrawerWidget.CreateRect(left, top, width, height);
+		return DrawerGeometry.CreateRect(left, top, width, height);
 	}
 
 	public void SetArtwork(SKImage? image)

@@ -123,53 +123,6 @@ internal static partial class IslandWindowHost
 		});
 	}
 
-	private static UIElement BuildBrowserExtensionsEditor(Func<IReadOnlyList<BrowserExtension>> readExtensions, Action<IReadOnlyList<BrowserExtension>> saveExtensions)
-	{
-		var extensions = new ExtensionSettingsSection
-		{
-			GetExtensions = readExtensions,
-			SaveExtensions = saveExtensions,
-			ExtensionRowsPanel = new StackPanel(),
-			StatusLabel = CreateTextBlock("", _secondaryTextBrush, 11.5)
-		};
-		extensions.StatusLabel.Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
-		extensions.RebuildExtensionRows();
-		return extensions.ExtensionRowsPanel;
-	}
-
-	private static Grid BuildObsStatusRow()
-	{
-		var status = new ContentControl
-		{
-			Focusable = false,
-			IsTabStop = false,
-			VerticalAlignment = VerticalAlignment.Center
-		};
-		var row = BuildSettingRow(Labels.ObsStatus, status);
-		row.IsVisibleChanged += CheckObsOnce;
-		row.IsEnabledChanged += CheckObsOnce;
-		return row;
-
-		void CheckObsOnce(object sender, DependencyPropertyChangedEventArgs args)
-		{
-			if (!row.IsVisible || !row.IsEnabled) return;
-			row.IsVisibleChanged -= CheckObsOnce;
-			row.IsEnabledChanged -= CheckObsOnce;
-			var description = row.Children.OfType<StackPanel>().First().Children.OfType<TextBlock>().Last();
-			description.Text = GlimbarLocalization.Translate("Looking for OBS on this PC…");
-			RunOnDispatcherAsync(row.Dispatcher, ObsConfig.LoadObsConfig, config =>
-			{
-				bool available = config.Installed && config.ServerEnabled;
-				description.Text = GlimbarLocalization.Translate(config.GetSetupMessage());
-				status.Content = CreateStatusDotRow(available ? "Found" : "Not found", available);
-			}, "OBS status", () =>
-			{
-				description.Text = GlimbarLocalization.Translate(Labels.ObsStatus.Description);
-				status.Content = CreateStatusDotRow("Not found", false);
-			});
-		}
-	}
-
 	private static (string Key, string Label)[] BuildMonitorOptions(string selected)
 	{
 		List<(string, string)> list = new List<(string, string)>

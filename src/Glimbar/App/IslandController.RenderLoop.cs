@@ -223,10 +223,7 @@ internal sealed partial class IslandController
 		WarmUpSingleCardPanel(now, warmUpTarget);
 		bool fullscreen = _islandWindows.Any(window => window.CurrentOcclusion == Occlusion.Fullscreen);
 		bool suppressDrawers = fullscreen && !_loopCursorVisible;
-		_browserChromeController.SetClickThrough(suppressDrawers);
-		_browserChromeController.SetNoActivate(fullscreen);
 		LiquidMorphController.SuppressedByFullscreen = fullscreen;
-		_chatDrawer?.SetSuspended(suppressDrawers);
 		_phoneDrawer?.SetSuspended(suppressDrawers);
 		_lyricsDrawer?.SetSuspended(suppressDrawers);
 		diagnostics.WorkPhase(4);
@@ -420,11 +417,9 @@ internal sealed partial class IslandController
 
 	private bool NeedsPeriodicUpdate(bool statsVisible)
 	{
-		bool chatVisible = IsChatEnabled(_settings) && _islandWindows.Any(window =>
-			window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == CardPanel.Chat);
 		return statsVisible || _focusTimer.IsRunning() || IsIdleOrStatsVisible() || HasLiveWidgetPanel() ||
 			HasNonIdleAgentSession() || _activeDurationTracker.IsSessionActive || _downloadFolderWatcher.NeedsPolling() ||
-			_exportFolderWatcher.NeedsPolling() || _obsClient.ObsState.Active || _screenRecorder.IsRecording() ||
-			DemoRecording || chatVisible || IsMediaVisibleWithMotionSetting(true);
+			_exportFolderWatcher.NeedsPolling() || _screenRecorder.IsRecording() ||
+			DemoRecording || IsMediaVisibleWithMotionSetting(true);
 	}
 }

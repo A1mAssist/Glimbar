@@ -26,9 +26,6 @@ internal static partial class IslandWindowHost
 	private static SettingText CustomAgentText(string name, int port) =>
 		new(name, GlimbarLocalization.TranslateFormat("Reports to {0}", AgentNotifier.BuildNotifyUrl(name, port)));
 
-	private static SettingText ExtensionText(BrowserExtension extension) =>
-		new(extension.Name, extension.Id.StartsWith("folder-", StringComparison.Ordinal) ? extension.Folder : "From the Chrome Web Store");
-
 	// No controls, page constructors or editor callbacks on the search worker. Keep ties in sidebar order.
 	internal static SearchEntry[] BuildSettingsIndex(AppSettings settings, SettingsContext context)
 	{
@@ -192,21 +189,6 @@ internal static partial class IslandWindowHost
 		Add(Labels.AsMade);
 		Add(Labels.DesktopSnow, Actions("Desktop effects"));
 
-		page = "Streaming";
-		Add(Labels.ConnectToOBS, Actions("OBS Studio"));
-		Add(Labels.ObsStatus);
-		Add(Labels.UseObsSettings);
-		Add(Labels.ObsPort);
-		Add(Labels.ObsPassword);
-		Add(Labels.ChatOverlay, Actions("Stream chat"));
-		Add(Labels.TwitchChannel, Actions("Twitch chat"));
-		Add(Labels.YouTubeChannel, Actions("YouTube chat"));
-		Add(Labels.ChatPopups);
-		Add(Labels.ChatBackground, Actions("Chat appearance"));
-		Add(Labels.BackgroundOpacity);
-		Add(Labels.TextColour);
-		Add(Labels.ChatTextSize);
-
 		page = "Gaming";
 		Add(Labels.GamerOverlay, Actions("Game performance"));
 		Add(Labels.HideInFullscreen);
@@ -250,15 +232,6 @@ internal static partial class IslandWindowHost
 		Add(Labels.ScreenshotLibrary, Actions("Capture library", "Open folder"));
 		Add(Labels.RecordingLibrary, Actions("Capture library", "Open folder"));
 		Add(Labels.CapturesOnTheShelf);
-
-		page = "Web workspace";
-		Add(Labels.WebTab, Actions("Web panel"));
-		Add(Labels.AddWebsite, Actions("Website shortcuts"));
-		foreach (var site in BrowserChromeController.BuiltInSites) Add(new(site.Name, site.Url));
-		foreach (var pin in settings.WebPins) Add(WebShortcutText(pin));
-		Add(Labels.AddAnExtension, Actions("Browser extensions"));
-		Add(Labels.LoadAnUnpackedFolder);
-		foreach (var extension in settings.WebExtensions) Add(ExtensionText(extension));
 
 		page = "AI agents";
 		Add(Labels.ShowAgents);

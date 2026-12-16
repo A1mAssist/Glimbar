@@ -142,7 +142,6 @@ internal sealed partial class IslandController
 		}
 		_taskbarPreviewController?.CardRenderer.RefreshLanguageFont();
 		_lyricsDrawer?.RequestRender();
-		_chatDrawer?.RequestRender();
 		_phoneDrawer?.RequestRender();
 	}
 
@@ -184,11 +183,6 @@ internal sealed partial class IslandController
 		}
 		TimeFormatSetting.TimeFormatMode = TimeFormatSetting.ParseMode(settings.TimeFormat);
 		WeatherStyleSetting.Style = WeatherStyleSetting.ParseStyle(settings.WeatherLook);
-		_browserChromeController.SetTheme(theme, ComputeRevealWidth(settings, 1f));
-		if (previous is null || settings.WebExtensions != previous.WebExtensions)
-		{
-			_browserChromeController.SetExtensions(settings.WebExtensions);
-		}
 		// The window thread needs the face before it creates the initial placeholder and menu.
 		IslandWindowHost.ClockStyle = WidgetTypeRules.NormalizeClockStyle(settings.ClockStyle);
 		if (previous is null || settings.DesktopWidgets != previous.DesktopWidgets)
@@ -240,12 +234,10 @@ internal sealed partial class IslandController
 		controller.ShelfEnabled = settings.ShelfEnabled;
 		controller.ClipboardEnabled = settings.ClipboardEnabled;
 		controller.NotificationsEnabled = settings.NotificationsPanel;
-		controller.WebEnabled = settings.WebPanel;
 		controller.CameraEnabled = settings.CameraEnabled;
 		controller.PhoneShareEnabled = settings.PhoneShare;
 		controller.ControlsEnabled = settings.ControlsPanel;
 		controller.LauncherEnabled = settings.LauncherPanel;
-		controller.ChatEnabled = HasChatCredentials(settings);
 		controller.AgentsEnabled = settings.AgentsEnabled || demoAgents;
 		controller.OpenLastPanel = settings.OpenOn != "main";
 	}
@@ -323,19 +315,12 @@ internal sealed partial class IslandController
 
 	internal static IEnumerable<HotkeyBinding> ActiveHotkeys(AppSettings settings)
 	{
-		foreach (var binding in settings.Hotkeys)
-		{
-			if (!settings.ObsEnabled && (binding.Action.Equals(IslandActionCatalog.ObsRecord, StringComparison.OrdinalIgnoreCase) ||
-				binding.Action.Equals(IslandActionCatalog.ObsStream, StringComparison.OrdinalIgnoreCase))) continue;
-			if (binding.Action.Equals(IslandActionCatalog.ChatDrawer, StringComparison.OrdinalIgnoreCase) && !IsChatEnabled(settings)) continue;
-			yield return binding;
-		}
+		return settings.Hotkeys;
 	}
 
 	private void ApplyHotkeySettings(AppSettings settings, AppSettings? previous)
 	{
-		if (previous is null || settings.ObsEnabled != previous.ObsEnabled || IsChatEnabled(settings) != IsChatEnabled(previous)
-			|| !settings.Hotkeys.SequenceEqual(previous.Hotkeys))
+		if (previous is null || !settings.Hotkeys.SequenceEqual(previous.Hotkeys))
 		{
 			_globalHotkeyService.RegisterHotkeys(ActiveHotkeys(settings));
 			if (_globalHotkeyService.FallbackHotkeys.TryGetValue("mic-mute", out var shortcut) && shortcut != settings.MuteKeyAnnounced)
