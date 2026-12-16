@@ -166,8 +166,6 @@ internal static partial class IslandWindowHost
 
 		private List<string> _pinnedFolders = new();
 
-		private List<string> _recentAppPaths = new();
-
 		private List<InstalledApp> _apps = new();
 
 		private WindowsStartMenuPinSnapshot? _windowsStartPins;

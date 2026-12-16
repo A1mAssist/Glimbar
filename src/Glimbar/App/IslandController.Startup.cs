@@ -129,6 +129,7 @@ internal sealed partial class IslandController
 		_mediaSession.SnapshotChanged += InvalidateIsland;
 		_ = _mediaSession.InitializeAsync();
 		IslandWindowHost.WarmUpInstalledAppIconsFromKeptPins();
+		IslandWindowHost.AppLauncherPanel.WarmUpCatalog();
 		if (IsLowEndHardware)
 		{
 			AppLogger.Log($"Low-end PC ({Environment.ProcessorCount} logical processors, {(double)System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824.0:0.0} GB): lighter background work");

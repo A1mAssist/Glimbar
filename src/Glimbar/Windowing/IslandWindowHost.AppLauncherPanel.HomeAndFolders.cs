@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -18,8 +17,6 @@ internal static partial class IslandWindowHost
 	public sealed partial class AppLauncherPanel
 	{
 		private const int TileColumns = 6;
-		private const int QuickAccessLimit = 6;
-		private const int RecentAppLimit = 2;
 
 		private void BuildHomeView(string? initialLetter = null)
 		{
@@ -53,12 +50,6 @@ internal static partial class IslandWindowHost
 				body.Children.Add(CreateDescriptionText(GlimbarLocalization.Translate("Loading your apps…")));
 			else
 				body.Children.Add(BuildAllAppsList(_startMenuItems, initialLetter, out selectedHeading));
-			var quickAccess = BuildQuickAccess();
-			if (quickAccess is not null)
-			{
-				DockPanel.SetDock(quickAccess, Dock.Bottom);
-				home.Children.Add(quickAccess);
-			}
 			home.Children.Add(WrapInWheelScrollViewer(body));
 			_contentHost.Content = home;
 			ScrollToAppHeading(selectedHeading);
@@ -318,85 +309,6 @@ internal static partial class IslandWindowHost
 				if (name.Length > 0 && name != folder.Name)
 					UpdatePinnedFolders(PinnedFolderLayout.RenameFolder(_pinnedFolders, index, name));
 			}
-		}
-
-		private FrameworkElement? BuildQuickAccess()
-		{
-			var recommendations = new List<(string Path, string Title, string Subtitle, bool IsApp)>();
-			foreach (string recentPath in _recentAppPaths.Where(path => _apps.Any(app => IsSamePath(app.ShellPath, path))).Take(RecentAppLimit))
-				recommendations.Add((recentPath, ResolveTargetTitle(recentPath), GlimbarLocalization.Translate("Recently opened"), true));
-			foreach (var file in _recentFiles.Take(QuickAccessLimit - recommendations.Count))
-				recommendations.Add((file.Path, file.Name, FormatRelativeTime(file.When), false));
-			if (recommendations.Count == 0)
-				return null;
-
-			var grid = new UniformGrid
-			{
-				Columns = 2,
-				VerticalAlignment = VerticalAlignment.Top
-			};
-			foreach (var (path, title, subtitle, isApp) in recommendations)
-			{
-				DockPanel dockPanel = new DockPanel();
-				FrameworkElement frameworkElement = CreateAppTile(path, 28.0);
-				frameworkElement.Margin = new Thickness(0.0, 0.0, 12.0, 0.0);
-				DockPanel.SetDock(frameworkElement, Dock.Left);
-				dockPanel.Children.Add(frameworkElement);
-				StackPanel stackPanel = new StackPanel
-				{
-					VerticalAlignment = VerticalAlignment.Center
-				};
-				stackPanel.Children.Add(new TextBlock
-				{
-					Text = title,
-					Foreground = _primaryTextBrush,
-					FontFamily = _bodyFontFamily,
-					FontSize = 12.5,
-					TextTrimming = TextTrimming.CharacterEllipsis
-				});
-				stackPanel.Children.Add(new TextBlock
-				{
-					Text = subtitle,
-					Foreground = _secondaryTextBrush,
-					FontFamily = _bodyFontFamily,
-					FontSize = 11.0,
-					Margin = new Thickness(0.0, 2.0, 0.0, 0.0)
-				});
-				dockPanel.Children.Add(stackPanel);
-				Action open = () => LaunchApp(path, remember: isApp);
-				Action? menu = isApp ? () => ShowFolderItemMenu(path, title) : null;
-				var row = CreateInteractiveRow(dockPanel, new Thickness(10.0, 8.0, 10.0, 8.0), title, open, menu);
-				grid.Children.Add(row);
-				_rows.Add(new AppLauncherRow(row, open, null, 2));
-			}
-			var section = new DockPanel { Margin = new Thickness(0.0, 14.0, 0.0, 0.0) };
-			var header = CreateSectionHeader(GlimbarLocalization.Translate("Recommended"));
-			DockPanel.SetDock(header, Dock.Top);
-			section.Children.Add(header);
-			section.Children.Add(grid);
-			return section;
-		}
-
-		private static string FormatRelativeTime(DateTime timestamp)
-		{
-			TimeSpan timeSpan = DateTime.Now - timestamp;
-			if (timeSpan < TimeSpan.FromMinutes(1L))
-			{
-				return GlimbarLocalization.Translate("Just now");
-			}
-			if (timeSpan < TimeSpan.FromHours(1))
-			{
-				return GlimbarLocalization.TranslateFormat("{0} min ago", (int)timeSpan.TotalMinutes);
-			}
-			if (timeSpan < TimeSpan.FromHours(24) && timestamp.Date == DateTime.Today)
-			{
-				return GlimbarLocalization.TranslateFormat("{0} h ago", (int)timeSpan.TotalHours);
-			}
-			if (timestamp.Date == DateTime.Today.AddDays(-1.0))
-			{
-				return GlimbarLocalization.Translate("Yesterday");
-			}
-			return timestamp.ToString("d MMM", CultureInfo.CurrentCulture);
 		}
 
 		private void ShowFolderItemMenu(string path, string title, int parentFolderIndex = -1)

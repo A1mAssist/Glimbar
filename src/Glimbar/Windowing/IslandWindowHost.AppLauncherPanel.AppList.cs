@@ -64,32 +64,12 @@ internal static partial class IslandWindowHost
 				{
 					if (item.IsFolder && item.Apps is { } folderApps)
 					{
-						FrameworkElement preview = CreateFolderPreview(folderApps.Select(app => app.ShellPath).ToArray());
-						preview.Margin = new Thickness(0.0, 0.0, 12.0, 0.0);
-						var folderName = new TextBlock
-						{
-							Text = item.Name,
-							Foreground = _primaryTextBrush,
-							FontFamily = _bodyFontFamily,
-							FontSize = 13.0,
-							VerticalAlignment = VerticalAlignment.Center,
-							TextTrimming = TextTrimming.CharacterEllipsis
-						};
-						FrameworkElement chevron = IslandWindowHost.CreateGlimbarIconShape(GlimbarIcon.ChevronRight, 14.0, _secondaryTextBrush);
-						chevron.VerticalAlignment = VerticalAlignment.Center;
-						var folderContent = new Grid();
-						folderContent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-						folderContent.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
-						folderContent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-						Grid.SetColumn(preview, 0);
-						Grid.SetColumn(folderName, 1);
-						Grid.SetColumn(chevron, 2);
-						folderContent.Children.Add(preview);
-						folderContent.Children.Add(folderName);
-						folderContent.Children.Add(chevron);
+						FrameworkElement folderGlyph = IslandWindowHost.CreateGlimbarIconShape(GlimbarIcon.Folder, 22.0, _primaryTextBrush);
+						folderGlyph.Margin = new Thickness(0.0, 0.0, 12.0, 0.0);
+						folderGlyph.VerticalAlignment = VerticalAlignment.Center;
 						StartMenuCatalogItem folder = item;
 						Action openFolder = () => OpenStartMenuFolder(folder);
-						var folderRow = CreateInteractiveRow(folderContent, new Thickness(10.0, 6.0, 10.0, 6.0), folder.Name, openFolder, null);
+						var folderRow = CreateInteractiveRow(folderGlyph, new Thickness(10.0, 7.0, 10.0, 7.0), folder.Name, openFolder, null);
 						appList.Children.Add(folderRow);
 						_rows.Add(new AppLauncherRow(folderRow, openFolder));
 						continue;

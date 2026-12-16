@@ -154,9 +154,7 @@ internal sealed partial class IslandController
 			power: action => PostToMainThread(() => ExecuteStartPowerAction(action)),
 			openFileLocation: ShellFileReveal.OpenFileLocation,
 			uninstall: target => IslandWindowHost.ConfirmStoreAppUninstall(_settings, target, () => Launch("ms-settings:appsfeatures")))
-		{
-			SaveRecent = recent => PostToMainThread(() => QueueSettingsEdit(settings => settings with { StartRecent = recent }))
-		};
+		;
 	}
 
 	internal static IReadOnlyList<TaskbarPin> PinFromStart(IReadOnlyList<TaskbarPin> pins, string path, string name)

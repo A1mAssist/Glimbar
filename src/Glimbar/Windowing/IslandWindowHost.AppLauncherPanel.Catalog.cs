@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Glimbar.App;
 using Glimbar.Core.Common;
 using Glimbar.Core.Taskbar.Model;
@@ -19,11 +20,48 @@ internal static partial class IslandWindowHost
 
 		private bool _shortcutsLoaded;
 
+		private static IReadOnlyList<InstalledApp>? _startAppCatalog;
+
+		private static IReadOnlyList<StartFolderShortcut> _startFolderShortcuts = [];
+
+		/// <summary>
+		/// Reads Windows' installed apps and Start folders once at startup so the first
+		/// Start open shows the full list instead of a loading state.
+		/// </summary>
+		internal static void WarmUpCatalog()
+		{
+			Thread thread = new(() =>
+			{
+				try
+				{
+					IReadOnlyList<InstalledApp> apps = InstalledAppCatalog.GetInstalledApps();
+					if (apps.Count > 0)
+					{
+						_startAppCatalog = apps;
+						_installedApps = apps;
+					}
+					_startFolderShortcuts = RecentShortcutScanner.ScanStartMenuShortcuts();
+					IslandWindowHost.PrewarmInstalledAppIcons(apps);
+				}
+				catch (Exception exception)
+				{
+					AppLogger.Log("Start: the app catalog warm-up failed: " + exception.Message);
+				}
+			})
+			{
+				IsBackground = true,
+				Name = "Glimbar start catalog warm-up"
+			};
+			thread.SetApartmentState(ApartmentState.STA);
+			thread.Start();
+		}
+
 		private void ReloadCatalog()
 		{
 			_pinnedFolders = _settings.StartPins?.ToList() ?? [];
-			_recentAppPaths = (_settings.StartRecent ?? Array.Empty<string>()).ToList();
-			_apps = (_installedApps ?? Array.Empty<InstalledApp>()).ToList();
+			_apps = (_startAppCatalog ?? _installedApps ?? Array.Empty<InstalledApp>()).ToList();
+			if (_folderShortcuts.Count == 0)
+				_folderShortcuts = _startFolderShortcuts;
 			_pressedRow = null;
 			if (_searchBox.Text.Length > 0)
 			{
@@ -42,6 +80,7 @@ internal static partial class IslandWindowHost
 			{
 				if (installedApps.Count != 0)
 				{
+					_startAppCatalog = installedApps;
 					var cachedApps = _installedApps;
 					if (cachedApps is null || !cachedApps.SequenceEqual(installedApps) || !_apps.SequenceEqual(installedApps))
 					{
@@ -56,6 +95,7 @@ internal static partial class IslandWindowHost
 			}), "Start's apps", (Action?)null);
 			IslandWindowHost.RunOnDedicatedThread(_window.Dispatcher, (Func<IReadOnlyList<StartFolderShortcut>>)RecentShortcutScanner.ScanStartMenuShortcuts, (Action<IReadOnlyList<StartFolderShortcut>>)((IReadOnlyList<StartFolderShortcut> folderShortcuts) =>
 			{
+				_startFolderShortcuts = folderShortcuts;
 				if (!_folderShortcuts.SequenceEqual(folderShortcuts))
 				{
 					_folderShortcuts = folderShortcuts;
@@ -184,26 +224,10 @@ internal static partial class IslandWindowHost
 			}
 		}
 
-		private void LaunchApp(string target, bool remember = true)
+		private void LaunchApp(string target)
 		{
-			if (remember)
-			{
-				RememberRecentApp(target);
-			}
 			Actions.Launch(target);
 			HideWithoutForegroundRestore();
-		}
-
-		private void RememberRecentApp(string appId)
-		{
-			if (!appId.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase) && _apps.Any(app => IsSamePath(app.ShellPath, appId)))
-			{
-				List<string> list = new List<string>();
-				list.Add(appId);
-				list.AddRange(_recentAppPaths.Where((string text) => !IsSamePath(text, appId)).Take(7));
-				_recentAppPaths = list;
-				Actions.SaveRecent(Array.AsReadOnly<string>(_recentAppPaths.ToArray()));
-			}
 		}
 
 		private static bool IsSamePath(string left, string right)

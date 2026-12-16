@@ -20,8 +20,6 @@ internal sealed record StartActions
 
 	public Action<string> Uninstall { get; set; }
 
-	public Action<IReadOnlyList<string>> SaveRecent { get; set; }
-
 	public StartActions(Action<string> launch, Action<string> launchAsAdmin, Action<string, string> pinToTaskbar, Action<IReadOnlyList<string>> savePins, Action<StartPower> power, Action<string, string> openFileLocation, Action<string> uninstall)
 	{
 		this.Launch = launch;
@@ -31,9 +29,6 @@ internal sealed record StartActions
 		this.Power = power;
 		this.OpenFileLocation = openFileLocation;
 		this.Uninstall = uninstall;
-		this.SaveRecent = delegate
-		{
-		};
 	}
 
 	public void Deconstruct(

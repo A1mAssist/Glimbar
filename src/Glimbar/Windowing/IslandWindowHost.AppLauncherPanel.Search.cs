@@ -318,7 +318,7 @@ internal static partial class IslandWindowHost
 		{
 			List<(string, Action)> list = new List<(string, Action)> { (GlimbarLocalization.Translate("Open"), () =>
 			{
-				LaunchApp(app.ShellPath, true);
+				LaunchApp(app.ShellPath);
 			}) };
 			if (LaunchTargetClassifier.CanRunAsAdministrator(app.ShellPath))
 			{
@@ -357,13 +357,13 @@ internal static partial class IslandWindowHost
 			}
 			return new AppEntry(GlimbarLocalization.Translate("App"), app.Name, app.ShellPath, () =>
 			{
-				LaunchApp(app.ShellPath, true);
+				LaunchApp(app.ShellPath);
 			}, list);
 		}
 
 		private AppEntry CreateSettingsPageEntry(SettingsPage page)
 		{
-			void Open() => LaunchApp(page.Link, true);
+			void Open() => LaunchApp(page.Link);
 			return new AppEntry(GlimbarLocalization.Translate("System settings"), page.Name,
 				"shell:AppsFolder\\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
 				Open, [(GlimbarLocalization.Translate("Open"), Open)]);
@@ -371,14 +371,36 @@ internal static partial class IslandWindowHost
 
 		private AppEntry CreateRecentFileEntry(RecentFile file)
 		{
-			void Open() => LaunchApp(file.Path, false);
+			void Open() => LaunchApp(file.Path);
 			return new AppEntry(GlimbarLocalization.Translate("File") + " · " + FormatRelativeTime(file.When),
 				file.Name, file.Path, Open, [(GlimbarLocalization.Translate("Open"), Open)]);
 		}
 
+		private static string FormatRelativeTime(DateTime timestamp)
+		{
+			TimeSpan timeSpan = DateTime.Now - timestamp;
+			if (timeSpan < TimeSpan.FromMinutes(1L))
+			{
+				return GlimbarLocalization.Translate("Just now");
+			}
+			if (timeSpan < TimeSpan.FromHours(1))
+			{
+				return GlimbarLocalization.TranslateFormat("{0} min ago", (int)timeSpan.TotalMinutes);
+			}
+			if (timeSpan < TimeSpan.FromHours(24) && timestamp.Date == DateTime.Today)
+			{
+				return GlimbarLocalization.TranslateFormat("{0} h ago", (int)timeSpan.TotalHours);
+			}
+			if (timestamp.Date == DateTime.Today.AddDays(-1.0))
+			{
+				return GlimbarLocalization.Translate("Yesterday");
+			}
+			return timestamp.ToString("d MMM", System.Globalization.CultureInfo.CurrentCulture);
+		}
+
 		private AppEntry CreateEverythingFileEntry(EverythingFileResult file)
 		{
-			void Open() => LaunchApp(file.Path, false);
+			void Open() => LaunchApp(file.Path);
 			void Reveal()
 			{
 				Actions.OpenFileLocation(file.Path, file.Name);
@@ -433,7 +455,7 @@ internal static partial class IslandWindowHost
 		private AppEntry CreateUrlEntry(string query)
 		{
 			string target = WebSearchPrefix + Uri.EscapeDataString(query);
-			void Open() => LaunchApp(target, false);
+			void Open() => LaunchApp(target);
 			return new AppEntry(GlimbarLocalization.Translate("Web"),
 				GlimbarLocalization.TranslateFormat("Search the web for “{0}”", WrapBidiText(query)),
 				null, Open, [(GlimbarLocalization.Translate("Open"), Open)], GlimbarIcon.Globe);
@@ -443,7 +465,7 @@ internal static partial class IslandWindowHost
 		{
 			string folder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 			string target = "search-ms:query=" + Uri.EscapeDataString(query) + "&crumb=location:" + Uri.EscapeDataString(folder);
-			void Open() => LaunchApp(target, false);
+			void Open() => LaunchApp(target);
 			return new AppEntry(GlimbarLocalization.Translate("File Explorer"),
 				GlimbarLocalization.TranslateFormat("Search files for “{0}”", WrapBidiText(query)),
 				null, Open, [(GlimbarLocalization.Translate("Open"), Open)], GlimbarIcon.Folder);

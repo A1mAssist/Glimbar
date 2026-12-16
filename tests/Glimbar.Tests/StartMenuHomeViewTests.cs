@@ -71,13 +71,11 @@ public sealed class StartMenuHomeViewTests
 	}
 
 	private static IslandWindowHost.AppLauncherPanel CreateLauncher(
-		IReadOnlyList<InstalledApp> pinned, IReadOnlyList<InstalledApp> apps, IReadOnlyList<RecentFile>? recentFiles = null)
+		IReadOnlyList<InstalledApp> pinned, IReadOnlyList<InstalledApp> apps)
 	{
 		var launcher = new IslandWindowHost.AppLauncherPanel("offscreen", new AppSettings());
 		SetField(launcher, "_windowsStartPinnedApps", pinned);
 		SetField(launcher, "_apps", apps.ToList());
-		if (recentFiles is not null)
-			SetField(launcher, "_recentFiles", recentFiles);
 		Call(launcher, "BuildHomeView", new object?[] { null });
 		return launcher;
 	}
@@ -96,15 +94,14 @@ public sealed class StartMenuHomeViewTests
 			new("Alpha", @"C:\Apps\alpha.exe"),
 			new("Zulu App", @"C:\Apps\zulu.exe")
 		};
-		var launcher = CreateLauncher(pinned, apps,
-			[new RecentFile(@"C:\Docs\recent.txt", "recent.txt", DateTime.Now)]);
+		var launcher = CreateLauncher(pinned, apps);
 		try
 		{
 			await Task.Yield();
 			Assert.Equal("Home", Field<IslandWindowHost.AppLauncherPanel.AppLauncherView>(launcher, "_view").ToString());
 			var rows = Field<List<IslandWindowHost.AppLauncherPanel.AppLauncherRow>>(launcher, "_rows");
 			Assert.Equal(
-				["Zulu Tile", "Alpha Tile", "Alpha", "Bravo", "Zulu App", "recent.txt"],
+				["Zulu Tile", "Alpha Tile", "Alpha", "Bravo", "Zulu App"],
 				rows.Select(row => row.Row.ToolTip as string ?? "").ToArray());
 
 			var contentHost = Field<ContentControl>(launcher, "_contentHost");
