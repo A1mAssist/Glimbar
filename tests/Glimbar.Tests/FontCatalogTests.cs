@@ -13,7 +13,7 @@ public sealed class FontCatalogTests
 		Assert.Equal("Sora", FontCatalog.SelectedFontName);
 		Assert.Equal("Sora", FontCatalog.SelectedFontFile);
 		Assert.Equal(
-			new[] { "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei" },
+			new[] { "Microsoft YaHei UI", "Microsoft YaHei" },
 			FontCatalog.SimplifiedChineseFamilies);
 		Assert.Equal(Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts"), FontCatalog.FontsDirectory);
 	}
@@ -44,7 +44,7 @@ public sealed class FontCatalogTests
 	}
 
 	[Fact]
-	public void ChineseFallback_UsesBundledNotoSansScWithMatchingWeights()
+	public void ChineseFallback_UsesTheNativeWindowsChineseFace()
 	{
 		foreach (SKFontStyleWeight weight in new[]
 		{
@@ -56,8 +56,10 @@ public sealed class FontCatalogTests
 		{
 			SKTypeface? fallback = FontCatalog.MatchFallbackTypeface("Sora", weight, '中');
 			Assert.NotNull(fallback);
-			Assert.Equal("Noto Sans SC", fallback.FamilyName);
-			Assert.Equal((int)weight, fallback.FontWeight);
+			Assert.Contains(fallback.FamilyName, new[]
+			{
+				"Microsoft YaHei UI", "Microsoft YaHei", "Microsoft JhengHei UI", "Microsoft JhengHei"
+			});
 			Assert.True(FontCatalog.ContainsGlyph(fallback, '中'));
 			Assert.True(FontCatalog.ContainsGlyph(fallback, '，'));
 		}

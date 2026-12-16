@@ -54,8 +54,7 @@ public sealed class ChineseFontRenderingTests(Xunit.Abstractions.ITestOutputHelp
 					foreach (var run in runs)
 						output.WriteLine($"{new string(run.Characters.ToArray())} {run.GlyphTypeface.FontUri} {run.GlyphTypeface.Weight}");
 					var chinese = Assert.Single(runs, run => run.Characters.Any(c => c > 127));
-					Assert.Contains("Noto Sans SC", chinese.GlyphTypeface.FamilyNames.Values);
-					Assert.Equal(weight, chinese.GlyphTypeface.Weight);
+					Assert.Contains("Microsoft YaHei UI", chinese.GlyphTypeface.FamilyNames.Values);
 				}
 			}
 		});
@@ -313,7 +312,7 @@ public sealed class ChineseFontRenderingTests(Xunit.Abstractions.ITestOutputHelp
 	}
 
 	[Fact]
-	public void ChineseFallbackPreservesWeightAndReturnsToTheBaseFont()
+	public void ChineseFallbackKeepsMixedTextTogetherAndReturnsToTheBaseFont()
 	{
 		using var layout = new TextLayoutEngine(16);
 		foreach (bool bold in new[] { false, true })
@@ -322,8 +321,7 @@ public sealed class ChineseFontRenderingTests(Xunit.Abstractions.ITestOutputHelp
 			Assert.Equal(3, runs.Count);
 			Assert.Same(runs[0].Font, runs[2].Font);
 			Assert.Equal(FontCatalog.SelectedFontName, runs[0].Font.Typeface.FamilyName);
-			Assert.Equal("Noto Sans SC", runs[1].Font.Typeface.FamilyName);
-			Assert.Equal(bold ? 600 : 400, runs[1].Font.Typeface.FontWeight);
+			Assert.Contains(runs[1].Font.Typeface.FamilyName, FontCatalog.SimplifiedChineseFamilies);
 			Assert.Equal(6, runs[1].Glyphs.Length);
 			Assert.DoesNotContain((ushort)0, runs[1].Glyphs);
 		}

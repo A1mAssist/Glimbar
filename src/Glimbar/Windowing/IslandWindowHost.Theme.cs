@@ -45,11 +45,10 @@ internal static partial class IslandWindowHost
 
 	private static FontFamily CreateFontFamily(string fontName, string fallbackName)
 	{
-		// WPF's default en-US fallback can alternate Japanese and Traditional Chinese faces within a word.
-		// Prefix the bundled Chinese family with ./# so a system-installed copy cannot win the match.
-		string chineseBundled = "./#" + string.Join(", ./#", FontCatalog.SimplifiedChineseFamilies.Take(1));
-		string systemChinese = string.Join(", ", FontCatalog.SimplifiedChineseFamilies.Skip(1));
-		string familyList = "./#" + fontName + ", " + chineseBundled + ", " + systemChinese + ", " + fallbackName;
+		// Use the bundled Latin face first, then Windows' native Simplified Chinese UI face.
+		// System families stay unprefixed because ./# looks only inside the bundled font directory.
+		string systemChinese = string.Join(", ", FontCatalog.SimplifiedChineseFamilies);
+		string familyList = "./#" + fontName + ", " + systemChinese + ", " + fallbackName;
 		try
 		{
 			if (Directory.Exists(FontCatalog.FontsDirectory))

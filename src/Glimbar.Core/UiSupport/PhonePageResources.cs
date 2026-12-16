@@ -4,7 +4,7 @@ internal static class PhonePageResources
 {
     internal const string Styles = """
         :root{--ink:#0c0c0e;--ink-2:#131316;--line:#26262c;--paper:#efede8;--paper-2:#b9b6ae;--muted:#7d7b76;--ok:#30d158;
-        --body:"Sora","Noto Sans SC","Segoe UI Variable Text",-apple-system,system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+        --body:"Sora","Microsoft YaHei UI","Microsoft YaHei","Segoe UI Variable Text",-apple-system,system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
         *{box-sizing:border-box}html{-webkit-text-size-adjust:100%;background:var(--ink)}
         body{margin:0;background:var(--ink);color:var(--paper);font:16px/1.55 var(--body);-webkit-font-smoothing:antialiased}
         main{max-width:520px;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 22px max(36px,env(safe-area-inset-bottom))}

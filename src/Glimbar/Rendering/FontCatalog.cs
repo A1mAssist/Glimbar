@@ -14,7 +14,7 @@ internal static class FontCatalog
 	internal const string SelectedFontFile = "Sora";
 	internal const string SelectedFontName = "Sora";
 	internal static readonly IReadOnlyList<string> SimplifiedChineseFamilies =
-		["Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei"];
+		["Microsoft YaHei UI", "Microsoft YaHei"];
 	private static readonly string[] ChineseLanguages = ["zh-Hans"];
 	private static readonly Lazy<SKTypeface?> IconTypeface = new(() => GetTypeface("RemixIcon", "Regular.ttf"));
 
@@ -34,7 +34,7 @@ internal static class FontCatalog
 	}
 
 	// The bundled Latin face is the base of mixed lines. Resolve missing glyphs per run
-	// so Chinese uses Noto Sans SC and rarely used symbols fall back to system fonts.
+	// so Chinese uses the native Windows UI face and rarely used symbols fall back to system fonts.
 	public static SKTypeface? GetTypefaceForCurrentLanguage(SKFontStyleWeight weight) => GetSelectedTypeface(weight);
 
 	internal static SKTypeface? MatchFallbackTypeface(string family, SKFontStyleWeight weight, int codePoint)
@@ -45,12 +45,7 @@ internal static class FontCatalog
 			or >= 0xFFE0 and <= 0xFFE6 or >= 0x20000 and <= 0x2FA1F or >= 0x30000 and <= 0x323AF;
 		if (chinese)
 		{
-			SKTypeface? bundled = GetTypeface("NotoSansSC", GetStyleFile(weight));
-			if (ContainsGlyph(bundled, codePoint))
-			{
-				return bundled;
-			}
-			foreach (string chineseFamily in SimplifiedChineseFamilies.Skip(1))
+			foreach (string chineseFamily in SimplifiedChineseFamilies)
 			{
 				SKTypeface? system = SKFontManager.Default.MatchCharacter(chineseFamily, weight,
 					SKFontStyleWidth.Normal, SKFontStyleSlant.Upright, ChineseLanguages, codePoint);
