@@ -9,6 +9,8 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKPathBuilder? _moonBuilder;
+
 	private void DrawAirQualityTile(SKCanvas canvas, SKRect bounds, float opacity, WeatherSnapshot weather)
 	{
 		bool chinaStandard = GlimbarLocalization.CurrentLanguage.Code == "zh-Hans";
@@ -30,7 +32,7 @@ public sealed partial class IslandRenderer
 			}
 			SKRect track = new SKRect(left, bounds.Bottom - 26f, right, bounds.Bottom - 22f);
 			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(31f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(track, 2f), _fillPaint);
+			DrawRoundRect(canvas, track, 2f, _fillPaint);
 			float markerX = track.Left + track.Width * Math.Clamp((float)aqi / 350f, 0f, 1f);
 			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
 			canvas.DrawCircle(markerX, track.MidY, 3.5f, _fillPaint);
@@ -107,7 +109,8 @@ public sealed partial class IslandRenderer
 		canvas.DrawCircle(center, radius, _fillPaint);
 		bool waxing = moonState.Age < 0.5;
 		float signedRadius = (float)Math.Cos(Math.PI * 2.0 * moonState.Age) * radius;
-		using var builder = new SKPathBuilder();
+		var builder = _moonBuilder ??= new SKPathBuilder();
+		builder.Reset();
 		SKPoint northPole = new SKPoint(center.X, center.Y - radius);
 		builder.MoveTo(northPole);
 		builder.ArcTo(new SKRect(center.X - radius, center.Y - radius, center.X + radius, center.Y + radius), -90f, waxing ? 180f : (-180f), forceMoveTo: false);
@@ -124,7 +127,7 @@ public sealed partial class IslandRenderer
 			builder.LineTo(northPole);
 		}
 		builder.Close();
-		using var moon = builder.Detach();
+		using SKPath moon = builder.Detach();
 		_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(240f * opacity));
 		canvas.DrawPath(moon, _fillPaint);
 	}

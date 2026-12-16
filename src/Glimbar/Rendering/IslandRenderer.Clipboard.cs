@@ -13,6 +13,8 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKPathEffect? _clipboardEmptyDashEffect;
+
 	private void DrawClipboardPanel(SKCanvas canvas, SKRect rect, float opacity, PanelContent content)
 	{
 		SKPoint? pointer = GetPanelPointer();
@@ -195,9 +197,9 @@ public sealed partial class IslandRenderer
 	private void DrawClipboardFilterTab(SKCanvas canvas, SKRect bounds, ClipFilter filter, bool showLabel, bool showIcon, bool selected, float opacity, SKPoint? pointer)
 	{
 		float hover = GetHitAlpha(IslandHit.ClipboardFilter, IsPointInRect(pointer, bounds), (int)filter);
-		SKRoundRect rect = new SKRoundRect(bounds, ScaleByPanelFactor(bounds.Height / 2f));
+		float radius = ScaleByPanelFactor(bounds.Height / 2f);
 		_fillPaint.Color = (selected ? GetForegroundColor().WithAlpha((byte)(238f * opacity)) : GetContrastColor().WithAlpha((byte)((14f + 20f * hover) * opacity)));
-		canvas.DrawRoundRect(rect, _fillPaint);
+		DrawRoundRect(canvas, bounds, radius, _fillPaint);
 		SKColor ink = (selected ? GetInvertedForegroundColor().WithAlpha((byte)(255f * opacity)) : GetForegroundColor().WithAlpha((byte)((168f + 80f * hover) * opacity)));
 		if (!showLabel)
 		{
@@ -253,9 +255,9 @@ public sealed partial class IslandRenderer
 		}
 		float stackX = bounds.Left + 64f;
 		float midY = bounds.MidY;
-		using SKPathEffect dashEffect = SKPathEffect.CreateDash(new float[2] { 5f, 4f }, 0f);
+		_clipboardEmptyDashEffect ??= SKPathEffect.CreateDash(new float[2] { 5f, 4f }, 0f);
 		_hairlineStrokePaint.StrokeWidth = 1.2f;
-		_hairlineStrokePaint.PathEffect = dashEffect;
+		_hairlineStrokePaint.PathEffect = _clipboardEmptyDashEffect;
 		(float, float, int)[] cardLayers = new (float, float, int)[3]
 		{
 			(-9f, -18f, 38),
@@ -267,7 +269,7 @@ public sealed partial class IslandRenderer
 			canvas.Save();
 			canvas.RotateDegrees(degrees, stackX + offsetX, midY + 30f);
 			_hairlineStrokePaint.Color = GetForegroundColor().WithAlpha((byte)((float)alpha * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(SKRect.Create(stackX + offsetX - 26f, midY - 34f, 52f, 64f), 9f), _hairlineStrokePaint);
+			DrawRoundRect(canvas, SKRect.Create(stackX + offsetX - 26f, midY - 34f, 52f, 64f), 9f, _hairlineStrokePaint);
 			canvas.Restore();
 		}
 		_hairlineStrokePaint.PathEffect = null;

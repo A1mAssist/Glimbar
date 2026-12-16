@@ -71,8 +71,7 @@ public sealed partial class IslandRenderer
 		{
 			_hairlineStrokePaint.StrokeWidth = 1.5f;
 			_hairlineStrokePaint.Color = GetAccentColor().WithAlpha((byte)(230f * opacity));
-			using SKRoundRect outline = new(SKRect.Inflate(rect, -0.75f, -0.75f), ScaleByPanelFactor(13.25f));
-			canvas.DrawRoundRect(outline, _hairlineStrokePaint);
+			DrawRoundRect(canvas, SKRect.Inflate(rect, -0.75f, -0.75f), ScaleByPanelFactor(13.25f), _hairlineStrokePaint);
 		}
 		canvas.Restore();
 		DrawClipboardActions(canvas, rect, entry, index, opacity, pointer, pointerInside, hover, isSnippet);
@@ -152,15 +151,15 @@ public sealed partial class IslandRenderer
 		canvas.Translate(0f, -2f * hover);
 		float scale = 1f - 0.04f * press;
 		canvas.Scale(scale, scale, bounds.MidX, bounds.MidY);
-		using SKRoundRect card = new(bounds, ScaleByPanelFactor(14f));
+		float radius = ScaleByPanelFactor(14f);
 		if (hover > 0.01f)
 		{
 			DrawCardShadow(canvas, bounds, 14f, opacity * hover, hover);
 		}
 		_fillPaint.Color = BlendColor(Theme.Pill, GetContrastColor(), 0.07f + 0.03f * hover).WithAlpha((byte)(255f * opacity));
-		canvas.DrawRoundRect(card, _fillPaint);
+		DrawRoundRect(canvas, bounds, radius, _fillPaint);
 		canvas.Save();
-		canvas.ClipRoundRect(card, SKClipOperation.Intersect, antialias: true);
+		ClipRoundRect(canvas, bounds, radius);
 		SKRect header = new SKRect(bounds.Left, bounds.Top, bounds.Right, bounds.Top + 22f);
 		_fillPaint.Color = tint.WithAlpha((byte)((46f + 20f * hover) * opacity));
 		canvas.DrawRect(header, _fillPaint);
@@ -194,8 +193,7 @@ public sealed partial class IslandRenderer
 		SKRect button = SKRect.Create(bounds.Left + 8f, bounds.Bottom - 46f, MeasureTextWidth(_captionFont, label) + 30f, 22f);
 		float hover = GetHitAlpha(IslandHit.ClipboardText, IsPointInRect(pointer, button), index);
 		_fillPaint.Color = SKColors.Black.WithAlpha((byte)((176f + 48f * hover) * visibility * opacity));
-		using SKRoundRect background = new(button, ScaleByPanelFactor(11f));
-		canvas.DrawRoundRect(background, _fillPaint);
+		DrawRoundRect(canvas, button, ScaleByPanelFactor(11f), _fillPaint);
 		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Type, button.Left + 13f, button.MidY, 12f, GetForegroundColor().WithAlpha((byte)(255f * visibility * opacity)));
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * visibility * opacity));
 		DrawText(canvas, label, button.Left + 23f, button.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);

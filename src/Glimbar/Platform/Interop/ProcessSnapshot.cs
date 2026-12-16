@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
@@ -34,6 +35,17 @@ internal static class ProcessSnapshot
 
 	private const int ProcessTreeLimit = 64;
 
+	// Several callers (agent status, window activation, FPS family) ask for process
+	// relationships back to back. Share one snapshot for a short window instead of
+	// opening a new Toolhelp handle on every call.
+	private const long CacheTtlMilliseconds = 250;
+
+	private static readonly object CacheLock = new();
+
+	private static Dictionary<int, (int Parent, string Exe)>? _cachedProcesses;
+
+	private static long _cachedAtMilliseconds = long.MinValue;
+
 	[DllImport("kernel32.dll", EntryPoint = "CreateToolhelp32Snapshot", SetLastError = true)]
 	private static extern nint CreateToolhelp32Snapshot(uint flags, uint processId);
 
@@ -47,6 +59,22 @@ internal static class ProcessSnapshot
 	private static extern bool CloseHandle(nint handle);
 
 	public static Dictionary<int, (int Parent, string Exe)> ReadProcessTable()
+	{
+		lock (CacheLock)
+		{
+			long now = Environment.TickCount64;
+			if (_cachedProcesses is not null && now - _cachedAtMilliseconds < CacheTtlMilliseconds)
+			{
+				return _cachedProcesses;
+			}
+			Dictionary<int, (int Parent, string Exe)> processes = ReadProcessTableFresh();
+			_cachedProcesses = processes;
+			_cachedAtMilliseconds = now;
+			return processes;
+		}
+	}
+
+	private static Dictionary<int, (int Parent, string Exe)> ReadProcessTableFresh()
 	{
 		Dictionary<int, (int, string)> processes = new Dictionary<int, (int, string)>();
 		nint snapshot = CreateToolhelp32Snapshot(SnapshotProcesses, 0u);
@@ -83,45 +111,21 @@ internal static class ProcessSnapshot
 		{
 			return processIds;
 		}
-		nint snapshot = CreateToolhelp32Snapshot(SnapshotProcesses, 0u);
-		if (snapshot == 0 || snapshot == -1)
+		Dictionary<int, (int Parent, string Exe)> processes = ReadProcessTable();
+		for (int index = 0; index < processIds.Count; index++)
 		{
-			return processIds;
-		}
-		try
-		{
-			List<(int, int)> parentChildPairs = new List<(int, int)>();
-			ProcessEntry32 entry = new ProcessEntry32
+			if (processIds.Count >= ProcessTreeLimit)
 			{
-				Size = (uint)Marshal.SizeOf<ProcessEntry32>()
-			};
-			if (Process32FirstW(snapshot, ref entry))
-			{
-				do
-				{
-					parentChildPairs.Add(((int)entry.ParentProcessId, (int)entry.ProcessId));
-				}
-				while (Process32NextW(snapshot, ref entry));
+				break;
 			}
-			for (int index = 0; index < processIds.Count; index++)
+			int currentId = processIds[index];
+			foreach (var pair in processes)
 			{
-				if (processIds.Count >= ProcessTreeLimit)
+				if (pair.Value.Parent == currentId && pair.Key != currentId && !processIds.Contains(pair.Key))
 				{
-					break;
-				}
-				int currentId = processIds[index];
-				foreach (var (parentId, childId) in parentChildPairs)
-				{
-					if (parentId == currentId && childId != currentId && !processIds.Contains(childId))
-					{
-						processIds.Add(childId);
-					}
+					processIds.Add(pair.Key);
 				}
 			}
-		}
-		finally
-		{
-			CloseHandle(snapshot);
 		}
 		return processIds;
 	}

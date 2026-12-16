@@ -10,6 +10,8 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKPaint? _textLetteringPaint;
+
 	public TilePicture? RenderTextPicture(string text, float pixelScale, int sizePercent)
 	{
 		float size = 56f * (DatePartFormatter.ClampSize(sizePercent) / 100f) * pixelScale;
@@ -46,8 +48,9 @@ public sealed partial class IslandRenderer
 		float width = lettering.Width * fit / scale;
 		float height = lettering.Height * fit / scale;
 		var destination = SKRect.Create(inner.MidX - width / 2, inner.MidY - height / 2, width, height);
-		using var paint = new SKPaint { Color = SKColors.White.WithAlpha((byte)(255 * opacity)) };
-		canvas.DrawImage(lettering, destination, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
+		_textLetteringPaint ??= new SKPaint();
+		_textLetteringPaint.Color = SKColors.White.WithAlpha((byte)(255 * opacity));
+		canvas.DrawImage(lettering, destination, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), _textLetteringPaint);
 	}
 
 	private SKImage? RenderLetteringImage(string text, float size)

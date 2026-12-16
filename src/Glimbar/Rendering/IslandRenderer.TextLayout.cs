@@ -7,14 +7,42 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private const int MaxEllipsizedTextCacheEntries = 512;
+	private const int MaxWrappedTextCacheEntries = 64;
+	private const int MaxPreviewTextCacheEntries = 256;
+	private const int MaxSpacedTextLayoutCacheEntries = 128;
+
+	private readonly LruCacheIndex<(string Text, SKFont Font, float Width)> _ellipsizedTextLru = new();
+	private readonly LruCacheIndex<(string Text, SKFont Font, float Width, int MaxLines)> _wrappedTextLru = new();
+	private readonly LruCacheIndex<(string Text, float Width, int Lines, SKFont Font)> _previewTextLru = new();
+	private readonly Dictionary<(string Text, SKFont Font), SpacedTextLayout> _spacedTextLayoutCache = new();
+	private readonly LruCacheIndex<(string Text, SKFont Font)> _spacedTextLayoutLru = new();
+
+	private sealed class SpacedTextLayout(string[] elements, float[] widths, float width)
+	{
+		public string[] Elements { get; } = elements;
+		public float[] Widths { get; } = widths;
+		public float Width { get; } = width;
+	}
+
 	private string EllipsizeText(string text, SKFont font, float maxWidth)
 	{
 		if (string.IsNullOrEmpty(text)) return text;
 		var key = (text, font, maxWidth);
-		if (_ellipsizedTextCache.TryGetValue(key, out var cached)) return cached;
+		if (_ellipsizedTextCache.TryGetValue(key, out var cached))
+		{
+			_ellipsizedTextLru.Touch(key);
+			return cached;
+		}
 		string result = EllipsizeTextCore(text, font, maxWidth);
-		if (_ellipsizedTextCache.Count >= 512) _ellipsizedTextCache.Clear();
-		return _ellipsizedTextCache[key] = result;
+		_ellipsizedTextLru.ResetIfStale(_ellipsizedTextCache.Count);
+		_ellipsizedTextCache[key] = result;
+		_ellipsizedTextLru.Add(key);
+		while (_ellipsizedTextLru.EvictOldestIfOver(MaxEllipsizedTextCacheEntries, out var evictedKey))
+		{
+			_ellipsizedTextCache.Remove(evictedKey);
+		}
+		return result;
 	}
 
 	private string EllipsizeTextCore(string text, SKFont font, float width)
@@ -49,14 +77,17 @@ public sealed partial class IslandRenderer
 		var key = (text, font, maxWidth, maxLines);
 		if (_wrappedTextCache.TryGetValue(key, out var cached))
 		{
+			_wrappedTextLru.Touch(key);
 			return cached;
 		}
 		string[] lines = WrapTextLinesCore(text, font, maxWidth, maxLines);
-		if (_wrappedTextCache.Count >= 64)
-		{
-			_wrappedTextCache.Clear();
-		}
+		_wrappedTextLru.ResetIfStale(_wrappedTextCache.Count);
 		_wrappedTextCache[key] = lines;
+		_wrappedTextLru.Add(key);
+		while (_wrappedTextLru.EvictOldestIfOver(MaxWrappedTextCacheEntries, out var evictedKey))
+		{
+			_wrappedTextCache.Remove(evictedKey);
+		}
 		return lines;
 	}
 
@@ -87,7 +118,11 @@ public sealed partial class IslandRenderer
 		if (maxLines <= 0 || text.Length == 0) return [];
 		var preview = PreviewPrefix(text, 600);
 		var key = (preview, width, maxLines, font);
-		if (_previewTextCache.TryGetValue(key, out var cached)) return cached;
+		if (_previewTextCache.TryGetValue(key, out var cached))
+		{
+			_previewTextLru.Touch(key);
+			return cached;
+		}
 
 		var lines = new List<string>();
 		foreach (var paragraph in preview.Replace("\r", "").Replace('\t', ' ').Split('\n'))
@@ -127,8 +162,15 @@ public sealed partial class IslandRenderer
 			lines.RemoveRange(maxLines, lines.Count - maxLines);
 			lines[^1] = EllipsizeText(lines[^1] + " …", font, width);
 		}
-		if (_previewTextCache.Count >= 256) _previewTextCache.Clear();
-		return _previewTextCache[key] = lines.ToArray();
+		string[] result = lines.ToArray();
+		_previewTextLru.ResetIfStale(_previewTextCache.Count);
+		_previewTextCache[key] = result;
+		_previewTextLru.Add(key);
+		while (_previewTextLru.EvictOldestIfOver(MaxPreviewTextCacheEntries, out var evictedKey))
+		{
+			_previewTextCache.Remove(evictedKey);
+		}
+		return result;
 	}
 
 	internal static string PreviewPrefix(string text, int limit)
@@ -147,30 +189,50 @@ public sealed partial class IslandRenderer
 	private void DrawCenteredSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing) =>
 		DrawLeftAlignedSpacedText(canvas, text, x - MeasureSpacedText(font, text, spacing) / 2f, y, font, spacing);
 
-	private static float MeasureSpacedText(SKFont font, string text, float spacing)
+	private float MeasureSpacedText(SKFont font, string text, float spacing)
 	{
-		float width = 0;
-		int count = 0;
-		foreach (string element in EnumerateTextElements(text))
-		{
-			width += font.MeasureText(element);
-			count++;
-		}
-		return width + spacing * Math.Max(0, count - 1);
+		SpacedTextLayout layout = GetOrCreateSpacedTextLayout(font, text);
+		return layout.Width + spacing * Math.Max(0, layout.Elements.Length - 1);
 	}
 
-	private static IEnumerable<string> EnumerateTextElements(string text)
+	private SpacedTextLayout GetOrCreateSpacedTextLayout(SKFont font, string text)
 	{
-		var elements = StringInfo.GetTextElementEnumerator(text);
-		while (elements.MoveNext()) yield return elements.GetTextElement();
+		var key = (text, font);
+		if (_spacedTextLayoutCache.TryGetValue(key, out var cached))
+		{
+			_spacedTextLayoutLru.Touch(key);
+			return cached;
+		}
+		var elements = new List<string>();
+		var widths = new List<float>();
+		float width = 0f;
+		TextElementEnumerator enumerator = StringInfo.GetTextElementEnumerator(text);
+		while (enumerator.MoveNext())
+		{
+			string element = enumerator.GetTextElement();
+			float elementWidth = font.MeasureText(element);
+			elements.Add(element);
+			widths.Add(elementWidth);
+			width += elementWidth;
+		}
+		var layout = new SpacedTextLayout(elements.ToArray(), widths.ToArray(), width);
+		_spacedTextLayoutLru.ResetIfStale(_spacedTextLayoutCache.Count);
+		_spacedTextLayoutCache[key] = layout;
+		_spacedTextLayoutLru.Add(key);
+		while (_spacedTextLayoutLru.EvictOldestIfOver(MaxSpacedTextLayoutCacheEntries, out var evictedKey))
+		{
+			_spacedTextLayoutCache.Remove(evictedKey);
+		}
+		return layout;
 	}
 
 	private void DrawLeftAlignedSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing)
 	{
-		foreach (string element in EnumerateTextElements(text))
+		SpacedTextLayout layout = GetOrCreateSpacedTextLayout(font, text);
+		for (int index = 0; index < layout.Elements.Length; index++)
 		{
-			canvas.DrawText(element, x, y, SKTextAlign.Left, font, _textPaint);
-			x += font.MeasureText(element) + spacing;
+			canvas.DrawText(layout.Elements[index], x, y, SKTextAlign.Left, font, _textPaint);
+			x += layout.Widths[index] + spacing;
 		}
 	}
 }

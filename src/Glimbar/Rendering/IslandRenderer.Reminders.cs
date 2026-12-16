@@ -66,7 +66,7 @@ public sealed partial class IslandRenderer
 			Reminder reminder = reminders.Items[index];
 			SKRect rect = SKRect.Create(inset.Left, listTop + (float)index * 24f, inset.Width, 21f);
 			_fillPaint.Color = SubtleWhite.WithAlpha((byte)(20f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(rect, ScaleByPanelFactor(8f)), _fillPaint);
+			DrawRoundRect(canvas, rect, ScaleByPanelFactor(8f), _fillPaint);
 			string due = FormatReminderDueTime(reminder.EffectiveDue, reminders.Now);
 			float dueWidth = MeasureTextWidth(_captionFont, due);
 			_textPaint.Color = ((reminder.EffectiveDue - reminders.Now < TimeSpan.FromMinutes(15L)) ? GetAccentColor() : GetForegroundColor()).WithAlpha(alpha);
@@ -89,7 +89,7 @@ public sealed partial class IslandRenderer
 		string newLabel = GlimbarLocalization.Translate("New reminder");
 		SKRect newButton = SKRect.Create(inset.Left, controlsTop, MeasureTextWidth(_captionFont, newLabel) + 26f, 22f);
 		_fillPaint.Color = GetAccentColor().WithAlpha((byte)(255f * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(newButton, ScaleByPanelFactor(11f)), _fillPaint);
+		DrawRoundRect(canvas, newButton, ScaleByPanelFactor(11f), _fillPaint);
 		_textPaint.Color = Theme.OnAccent.WithAlpha((byte)(255f * opacity));
 		DrawText(canvas, newLabel, newButton.MidX, newButton.MidY + 4f, SKTextAlign.Center, _captionFont, _textPaint);
 		RegisterHit(IslandHit.ReminderNew, newButton);
@@ -107,7 +107,7 @@ public sealed partial class IslandRenderer
 			if (!(quickButton.Right > inset.Right))
 			{
 				_fillPaint.Color = TranslucentWhite.WithAlpha((byte)(38f * opacity));
-				canvas.DrawRoundRect(new SKRoundRect(quickButton, ScaleByPanelFactor(11f)), _fillPaint);
+				DrawRoundRect(canvas, quickButton, ScaleByPanelFactor(11f), _fillPaint);
 				_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
 				DrawText(canvas, quickLabel, quickButton.MidX, quickButton.MidY + 4f, SKTextAlign.Center, _captionFont, _textPaint);
 				RegisterHit(IslandHit.ReminderAdd, quickButton, quickIndex);
@@ -124,7 +124,7 @@ public sealed partial class IslandRenderer
 		SKPoint? pointer = GetPanelPointer();
 		SKRect rect = SKRect.Create(bounds.Left + 16f, bounds.MidY - 18f, 36f, 36f);
 		_fillPaint.Color = GetAccentColor().WithAlpha((byte)(56f * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(rect, ScaleByPanelFactor(11f)), _fillPaint);
+		DrawRoundRect(canvas, rect, ScaleByPanelFactor(11f), _fillPaint);
 		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bell, rect.MidX, rect.MidY, 18f, GetAccentColor().WithAlpha(alpha));
 		SKRect doneButton = DrawReminderActionButton(canvas, GlimbarLocalization.Translate("Done"), bounds.Right - 16f, bounds.MidY, IslandHit.ReminderDismiss, true, opacity, pointer);
 		SKRect snoozeButton = DrawReminderActionButton(canvas, GlimbarLocalization.Translate("Snooze 10 min"), doneButton.Left - 6f, bounds.MidY, IslandHit.ReminderSnooze, false, opacity, pointer);
@@ -147,7 +147,7 @@ public sealed partial class IslandRenderer
 		SKRect bounds = SKRect.Create(right - width, centerY - 14f, width, 28f);
 		float hover = GetHitAlpha(hit, IsPointInRect(pointer, bounds));
 		_fillPaint.Color = (primary ? GetAccentColor().WithAlpha((byte)((224f + 31f * hover) * opacity)) : GetContrastColor().WithAlpha((byte)((28f + 24f * hover) * opacity)));
-		canvas.DrawRoundRect(new SKRoundRect(bounds, ScaleByPanelFactor(bounds.Height / 2f)), _fillPaint);
+		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(bounds.Height / 2f), _fillPaint);
 		_textPaint.Color = (primary ? Theme.OnAccent : GetForegroundColor()).WithAlpha((byte)(255f * opacity));
 		DrawText(canvas, label, bounds.MidX, bounds.MidY + 4f, SKTextAlign.Center, _captionFont, _textPaint);
 		RegisterHit(hit, SKRect.Inflate(bounds, 2f, 6f));

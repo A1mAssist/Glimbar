@@ -7,6 +7,14 @@ namespace Glimbar.Rendering;
 public sealed partial class IslandRenderer
 {
 	private SKPathBuilder? _waveBuilder;
+	private SKShader? _cometGradientShader;
+	private (float Left, float Head, SKColor Color, float Alpha) _cometGradientKey;
+
+	private void ClearCometGradientShader()
+	{
+		_cometGradientShader?.Dispose();
+		_cometGradientShader = null;
+	}
 
 	private void DrawSimpleProgress(BarFrame frame)
 	{
@@ -112,14 +120,20 @@ public sealed partial class IslandRenderer
 		DrawRoundedBar(canvas, frame.Left, frame.Cy - height / 2f, frame.Width, height, GetProgressTrackColor((byte)31, frame.Alpha));
 		if (frame.Head > frame.Left + 1f)
 		{
-			using SKShader shader = SKShader.CreateLinearGradient(new SKPoint(frame.Left, 0f), new SKPoint(frame.Head, 0f), new SKColor[3]
+			var key = (frame.Left, frame.Head, frame.Color, frame.Alpha);
+			if (_cometGradientShader is null || _cometGradientKey != key)
 			{
-				frame.Color.WithAlpha((byte)(20f * frame.Alpha)),
-				frame.Color.WithAlpha((byte)(144f * frame.Alpha)),
-				frame.Color
-			}, new float[3] { 0f, 0.75f, 1f }, SKShaderTileMode.Clamp);
+				_cometGradientShader?.Dispose();
+				_cometGradientShader = SKShader.CreateLinearGradient(new SKPoint(frame.Left, 0f), new SKPoint(frame.Head, 0f), new SKColor[3]
+				{
+					frame.Color.WithAlpha((byte)(20f * frame.Alpha)),
+					frame.Color.WithAlpha((byte)(144f * frame.Alpha)),
+					frame.Color
+				}, new float[3] { 0f, 0.75f, 1f }, SKShaderTileMode.Clamp);
+				_cometGradientKey = key;
+			}
 			_fillPaint.Color = SKColors.White;
-			_fillPaint.Shader = shader;
+			_fillPaint.Shader = _cometGradientShader;
 			canvas.DrawRoundRect(new SKRect(frame.Left, frame.Cy - height / 2f, frame.Head, frame.Cy + height / 2f), height / 2f, height / 2f, _fillPaint);
 			_fillPaint.Shader = null;
 		}

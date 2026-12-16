@@ -10,6 +10,19 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKShader? _weatherIconGlowShader;
+	private (SKRect Bounds, SKColor Color, float Opacity) _weatherIconGlowKey;
+	private SKShader? _weatherCornerGlowShader;
+	private (SKRect Bounds, SKColor Color, float Opacity) _weatherCornerGlowKey;
+
+	private void ClearWeatherGlowShaders()
+	{
+		_weatherIconGlowShader?.Dispose();
+		_weatherIconGlowShader = null;
+		_weatherCornerGlowShader?.Dispose();
+		_weatherCornerGlowShader = null;
+	}
+
 	private void DrawWeatherWidget(SKCanvas canvas, SKRect bounds, float opacity, WeatherSnapshot weather)
 	{
 		WeatherIcon weatherIcon = weather.GetIconAt(DateTimeOffset.UtcNow);
@@ -100,26 +113,35 @@ public sealed partial class IslandRenderer
 		SKColor iconColor = GetWeatherIconColor(icon);
 		canvas.Save();
 		ClipRoundRect(canvas, bounds, ScaleByPanelFactor(16f));
-		using (SKShader iconGlow = SKShader.CreateRadialGradient(new SKPoint(bounds.Left + 18f, bounds.Top + 14f), bounds.Width * 0.85f, new SKColor[3]
+		var iconGlowKey = (bounds, iconColor, opacity);
+		if (_weatherIconGlowShader is null || _weatherIconGlowKey != iconGlowKey)
 		{
-			iconColor.WithAlpha((byte)(140f * opacity)),
-			iconColor.WithAlpha((byte)(38f * opacity)),
-			iconColor.WithAlpha(0)
-		}, new float[3] { 0f, 0.45f, 1f }, SKShaderTileMode.Clamp))
+			_weatherIconGlowShader?.Dispose();
+			_weatherIconGlowShader = SKShader.CreateRadialGradient(new SKPoint(bounds.Left + 18f, bounds.Top + 14f), bounds.Width * 0.85f, new SKColor[3]
+			{
+				iconColor.WithAlpha((byte)(140f * opacity)),
+				iconColor.WithAlpha((byte)(38f * opacity)),
+				iconColor.WithAlpha(0)
+			}, new float[3] { 0f, 0.45f, 1f }, SKShaderTileMode.Clamp);
+			_weatherIconGlowKey = iconGlowKey;
+		}
+		var cornerKey = (bounds, _seriesBlue, opacity);
+		if (_weatherCornerGlowShader is null || _weatherCornerGlowKey != cornerKey)
 		{
-			using SKShader cornerGlow = SKShader.CreateRadialGradient(new SKPoint(bounds.Right, bounds.Bottom), bounds.Width * 0.7f, new SKColor[2]
+			_weatherCornerGlowShader?.Dispose();
+			_weatherCornerGlowShader = SKShader.CreateRadialGradient(new SKPoint(bounds.Right, bounds.Bottom), bounds.Width * 0.7f, new SKColor[2]
 			{
 				_seriesBlue.WithAlpha((byte)(30f * opacity)),
 				_seriesBlue.WithAlpha(0)
 			}, SKShaderTileMode.Clamp);
-			_fillPaint.Color = SKColors.White;
-			_fillPaint.Shader = iconGlow;
-			canvas.DrawRect(bounds, _fillPaint);
-			_fillPaint.Color = SKColors.White;
-			_fillPaint.Shader = cornerGlow;
-			canvas.DrawRect(bounds, _fillPaint);
-			_fillPaint.Shader = null;
+			_weatherCornerGlowKey = cornerKey;
 		}
+		_fillPaint.Color = SKColors.White;
+		_fillPaint.Shader = _weatherIconGlowShader;
+		canvas.DrawRect(bounds, _fillPaint);
+		_fillPaint.Shader = _weatherCornerGlowShader;
+		canvas.DrawRect(bounds, _fillPaint);
+		_fillPaint.Shader = null;
 		canvas.Restore();
 		bool animateIcon = !ReduceMotion && _animationClock - _widgetPanelOpenedAt < 12.0;
 		DrawAnimatedWeatherIcon(canvas, icon, bounds.Left + 26f, bounds.Top + 24f, opacity, !animateIcon);

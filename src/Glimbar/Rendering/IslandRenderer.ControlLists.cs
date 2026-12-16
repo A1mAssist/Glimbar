@@ -101,9 +101,8 @@ public sealed partial class IslandRenderer
 		bool canScroll = ScrollGeometry.CanScroll(contentHeight, viewport.Height);
 		float rowWidth = viewport.Width - (canScroll ? 9f : 0f);
 		SKRect rowsBounds = new(viewport.Left, viewport.Top, viewport.Left + rowWidth, viewport.Bottom);
-		using SKRoundRect clip = new(rowsBounds, ScaleByPanelFactor(8f));
 		canvas.Save();
-		canvas.ClipRoundRect(clip, SKClipOperation.Intersect, antialias: true);
+		ClipRoundRect(canvas, rowsBounds, ScaleByPanelFactor(8f));
 		for (int index = 0; index < list.Rows.Count; index++)
 		{
 			float top = viewport.Top + index * stride - _controlListOffset;
@@ -128,8 +127,7 @@ public sealed partial class IslandRenderer
 		ControlListRow row = list.Rows[index];
 		float hover = GetHitAlpha(IslandHit.ControlListRow, hovered, index);
 		_fillPaint.Color = TranslucentWhite.WithAlpha((byte)(((row.Active ? 46f : 20f) + 18f * hover) * opacity));
-		using SKRoundRect background = new(bounds, ScaleByPanelFactor(8f));
-		canvas.DrawRoundRect(background, _fillPaint);
+		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(8f), _fillPaint);
 		SKColor titleColor = GetForegroundColor().WithAlpha((byte)((row.Active ? 255f : 208f) * opacity));
 		SKColor iconColor = row.Active ? GetAccentColor().WithAlpha((byte)(255f * opacity)) : titleColor;
 		IconPainter.DrawCenteredIcon(canvas, GetControlRowIcon(list.Kind, row), bounds.Left + 14f, bounds.MidY, 14f, iconColor);
@@ -175,15 +173,15 @@ public sealed partial class IslandRenderer
 		float fraction = Math.Clamp(strength / 100f, 0f, 1f);
 		float hover = GetHitAlpha(IslandHit.NightLightStrength,
 			PressedHit.Kind == IslandHit.NightLightStrength || IsPointInRect(pointer, slider));
-		using SKRoundRect track = new(slider, ScaleByPanelFactor(16f));
+		float trackRadius = ScaleByPanelFactor(16f);
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)((20f + 8f * hover) * opacity));
-		canvas.DrawRoundRect(track, _fillPaint);
+		DrawRoundRect(canvas, slider, trackRadius, _fillPaint);
 
 		float fillRight = slider.Left + slider.Width * fraction;
 		SKRect filled = new(slider.Left, slider.Top, fillRight, slider.Bottom);
 		SKRect unfilled = new(fillRight, slider.Top, slider.Right, slider.Bottom);
 		canvas.Save();
-		canvas.ClipRoundRect(track, SKClipOperation.Intersect, antialias: true);
+		ClipRoundRect(canvas, slider, trackRadius);
 		_fillPaint.Color = _nightLightOrange.WithAlpha((byte)(255f * opacity * (controls.NightLight ? 1f : 0.45f)));
 		if (fraction > 0.001f) canvas.DrawRect(filled, _fillPaint);
 		canvas.Restore();
@@ -214,13 +212,13 @@ public sealed partial class IslandRenderer
 		bool isOn, IslandHit hit, float opacity, SKPoint? pointer)
 	{
 		float hover = GetHitAlpha(hit, IsPointInRect(pointer, bounds));
-		using SKRoundRect background = new(bounds, ScaleByPanelFactor(14f));
+		float radius = ScaleByPanelFactor(14f);
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)((20f + 12f * hover) * opacity));
-		canvas.DrawRoundRect(background, _fillPaint);
+		DrawRoundRect(canvas, bounds, radius, _fillPaint);
 		if (isOn)
 		{
 			_fillPaint.Color = color.WithAlpha((byte)(60f * opacity));
-			canvas.DrawRoundRect(background, _fillPaint);
+			DrawRoundRect(canvas, bounds, radius, _fillPaint);
 		}
 		SKPoint center = new(bounds.Left + 22f, bounds.MidY);
 		_fillPaint.Color = isOn ? color.WithAlpha((byte)(255f * opacity)) : GetContrastColor().WithAlpha((byte)(28f * opacity));

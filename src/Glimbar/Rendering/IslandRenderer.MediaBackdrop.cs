@@ -5,6 +5,10 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKPaint? _chromaTintPaint;
+	private SKColorFilter? _chromaTintFilter;
+	private float _chromaTintValue = float.NaN;
+
 	private void DrawAlbumBackdrop(SKCanvas canvas, SKRect bounds, CardPanelController controller, bool showMedia, bool showIdleFace = false)
 	{
 		if (_musicCardArtwork == null)
@@ -95,14 +99,17 @@ public sealed partial class IslandRenderer
 			  0f,   0f, tint, 0f, white,
 			  0f,   0f,   0f, 0f, 1f
 		];
-		using var colorFilter = SKColorFilter.CreateColorMatrix(matrix);
-		using var paint = new SKPaint
+		if (_chromaTintPaint is null || _chromaTintValue != tint)
 		{
-			ColorFilter = colorFilter,
-			BlendMode = SKBlendMode.Modulate
-		};
+			SKColorFilter colorFilter = SKColorFilter.CreateColorMatrix(matrix);
+			_chromaTintPaint ??= new SKPaint { BlendMode = SKBlendMode.Modulate };
+			_chromaTintPaint.ColorFilter = colorFilter;
+			_chromaTintFilter?.Dispose();
+			_chromaTintFilter = colorFilter;
+			_chromaTintValue = tint;
+		}
 		var destination = SKRect.Inflate(bounds, bounds.Width * 0.12f + 40f, 40f);
-		canvas.DrawImage(backdrop, destination, _linearSampling, paint);
+		canvas.DrawImage(backdrop, destination, _linearSampling, _chromaTintPaint);
 	}
 
 	private static float AlbumFadeTop(SKRect bounds) => bounds.Bottom - bounds.Height * 0.45f;
@@ -131,5 +138,42 @@ public sealed partial class IslandRenderer
 		_whiteOverlayPaint.Dispose();
 		_albumHorizontalGradient?.Dispose();
 		_albumBottomGradient?.Dispose();
+		_chromaTintPaint?.Dispose();
+		_chromaTintFilter?.Dispose();
+		_launchSlotGlowPaint?.Dispose();
+		_launchSlotGlowFilter?.Dispose();
+		_launchSlotDashEffect?.Dispose();
+		_focusTimerGlowPaint?.Dispose();
+		_focusTimerGlowFilter?.Dispose();
+		_musicGradientPaint?.Dispose();
+		_musicCoverShader?.Dispose();
+		_musicOverlayShader?.Dispose();
+		_playPauseBuilder?.Dispose();
+		_widgetFlowPaint?.Dispose();
+		_widgetAcrylicPaint?.Dispose();
+		_widgetAcrylicFilter?.Dispose();
+		_textLetteringPaint?.Dispose();
+		_imagePathPaint?.Dispose();
+		_shelfPreviewBuilder?.Dispose();
+		_shelfPlaceholderBuilder?.Dispose();
+		_ambienceSparkleBuilder?.Dispose();
+		_moonBuilder?.Dispose();
+		_batteryArcBuilder?.Dispose();
+		_currencySparklineBuilder?.Dispose();
+		_bluetoothIconBuilder?.Dispose();
+		_edgeFadePaint?.Dispose();
+		_horizontalEdgeFadeShader?.Dispose();
+		_verticalEdgeFadeShader?.Dispose();
+		_tickerFadePaint?.Dispose();
+		_tickerFadeShader?.Dispose();
+		_agentUnknownDashEffect?.Dispose();
+		_clipboardEmptyDashEffect?.Dispose();
+		ClearClipboardFileGradientShaders();
+		ClearNoticeIconGradientShaders();
+		ClearWeatherGlowShaders();
+		ClearCalendarDayGradientShader();
+		ClearTileShaders();
+		ClearShelfPreviewShaders();
+		ClearCometGradientShader();
 	}
 }

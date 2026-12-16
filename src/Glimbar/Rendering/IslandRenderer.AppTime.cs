@@ -48,10 +48,10 @@ public sealed partial class IslandRenderer
 		}
 		SKRect track = new SKRect(left, bounds.Top + 39f, right, bounds.Top + 43f);
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(38f * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(track, 2f), _fillPaint);
+		DrawRoundRect(canvas, track, 2f, _fillPaint);
 		float segmentLeft = track.Left;
 		canvas.Save();
-		canvas.ClipRoundRect(new SKRoundRect(track, 2f), SKClipOperation.Intersect, antialias: true);
+		ClipRoundRect(canvas, track, 2f);
 		for (int rank = 0; rank < topApps.Count; rank++)
 		{
 			float segmentWidth = track.Width * (float)(topApps[rank].Time / totalTime);

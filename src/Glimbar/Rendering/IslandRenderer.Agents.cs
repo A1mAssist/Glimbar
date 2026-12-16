@@ -170,7 +170,7 @@ public sealed partial class IslandRenderer
 			SKRect iconBounds = SKRect.Create(bounds.MidX - 14f - (float)(kinds.Length - 1) * 18f + (float)index * 36f, iconsY - 14f, 28f, 28f);
 			SKColor agentColor = GetAgentKindColor(kinds[index]);
 			_fillPaint.Color = agentColor.WithAlpha((byte)(36f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(iconBounds, ScaleByPanelFactor(8.5f)), _fillPaint);
+			DrawRoundRect(canvas, iconBounds, ScaleByPanelFactor(8.5f), _fillPaint);
 			DrawAgentGlyph(canvas, kinds[index], iconBounds.MidX, iconBounds.MidY, agentColor.WithAlpha(176), opacity, 1f, "");
 		}
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
@@ -214,7 +214,7 @@ public sealed partial class IslandRenderer
 			float badgeWidth = MeasureTextWidth(_captionFont, label) + 24f;
 			SKRect badgeBounds = SKRect.Create(badgeLeft, y - 9f, badgeWidth, 18f);
 			_fillPaint.Color = tint.WithAlpha((byte)(36f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(badgeBounds, ScaleByPanelFactor(9f)), _fillPaint);
+			DrawRoundRect(canvas, badgeBounds, ScaleByPanelFactor(9f), _fillPaint);
 			_fillPaint.Color = tint.WithAlpha((byte)(255f * opacity));
 			canvas.DrawCircle(badgeBounds.Left + 9f, y, 3f, _fillPaint);
 			_textPaint.Color = AdaptAgentColorToTheme(tint, 0.35f).WithAlpha((byte)(255f * opacity));
@@ -313,22 +313,22 @@ public sealed partial class IslandRenderer
 		canvas.Save();
 		float scale = 1f - 0.03f * press;
 		canvas.Scale(scale, scale, rect.MidX, rect.MidY);
-		SKRoundRect card = new SKRoundRect(rect, ScaleByPanelFactor(13f));
+		float radius = ScaleByPanelFactor(13f);
 		_fillPaint.Color = isWaiting
 			? _waitingAmber.WithAlpha((byte)((28f + 10f * hover) * opacity))
 			: session.State == AgentState.Error
 				? _dangerRed.WithAlpha((byte)((22f + 10f * hover) * opacity))
 				: GetContrastColor().WithAlpha((byte)((16f + 10f * hover) * opacity));
-		canvas.DrawRoundRect(card, _fillPaint);
+		DrawRoundRect(canvas, rect, radius, _fillPaint);
 		if (isWaiting)
 		{
 			_hairlineStrokePaint.StrokeWidth = 1f;
 			_hairlineStrokePaint.Color = _waitingAmber.WithAlpha((byte)(140f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(SKRect.Inflate(rect, -0.5f, -0.5f), ScaleByPanelFactor(12.5f)), _hairlineStrokePaint);
+			DrawRoundRect(canvas, SKRect.Inflate(rect, -0.5f, -0.5f), ScaleByPanelFactor(12.5f), _hairlineStrokePaint);
 		}
 		if (session.State == AgentState.Working)
 		{
-			DrawAgentWorkingHighlight(canvas, rect, card, agentColor, opacity);
+			DrawAgentWorkingHighlight(canvas, rect, radius, agentColor, opacity);
 		}
 		SKRect avatar = SKRect.Create(rect.Left + 8f, rect.MidY - 14f, 28f, 28f);
 		DrawAgentAvatar(canvas, avatar, session, isCompact, opacity, true, time);
@@ -373,10 +373,10 @@ public sealed partial class IslandRenderer
 		};
 	}
 
-	private void DrawAgentWorkingHighlight(SKCanvas canvas, SKRect cardBounds, SKRoundRect clipBounds, SKColor color, float opacity)
+	private void DrawAgentWorkingHighlight(SKCanvas canvas, SKRect cardBounds, float radius, SKColor color, float opacity)
 	{
 		canvas.Save();
-		canvas.ClipRoundRect(clipBounds, SKClipOperation.Intersect, antialias: true);
+		ClipRoundRect(canvas, cardBounds, radius);
 		SKRect strip = new SKRect(cardBounds.Left, cardBounds.Bottom - 2f, cardBounds.Right, cardBounds.Bottom);
 		_fillPaint.Color = color.WithAlpha((byte)(48f * opacity));
 		canvas.DrawRect(strip, _fillPaint);

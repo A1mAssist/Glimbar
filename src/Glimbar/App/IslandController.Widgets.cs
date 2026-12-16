@@ -186,29 +186,60 @@ internal sealed partial class IslandController
 		}
 	}
 
-	private WidgetExtras BuildWidgetExtras()
+	private WidgetExtras BuildWidgetExtras(DateTimeOffset now)
 	{
-		var (city, cities) = _widgetCities.Resolve(_settings.WorldClockCity, _settings.WorldClockCity2,
-			_settings.WorldClockCity3, DateTimeOffset.Now.Offset);
-		return new WidgetExtras(
-			Todos: _settings.Todos,
+		AppSettings settings = _settings;
+		TimeSpan offset = now.Offset;
+		PhotoFolderLoader? photoLoader = _photoFolderLoader;
+		var photo = photoLoader?.CurrentPhoto;
+		string photoStatus = photoLoader?.PhotoStatus ?? "";
+		var devices = CollectBluetoothDevices();
+		var rates = _currencyRateService.Snapshot;
+		var sites = _websiteWidgetService.GetSiteStatuses();
+		var ping = _connectivityMonitor.PingStats;
+		string pingHost = _connectivityMonitor.Host;
+		var screen = _screenTimeTracker.AppTimeLog;
+		if (_panelWidgetExtrasValid && ReferenceEquals(settings, _panelWidgetExtrasSettings)
+			&& offset == _panelWidgetExtrasOffset && ReferenceEquals(photo, _panelWidgetExtrasPhoto)
+			&& photoStatus == _panelWidgetExtrasPhotoStatus && ReferenceEquals(devices, _panelWidgetExtrasDevices)
+			&& ReferenceEquals(rates, _panelWidgetExtrasRates) && ReferenceEquals(sites, _panelWidgetExtrasSites)
+			&& ReferenceEquals(ping, _panelWidgetExtrasPing) && pingHost == _panelWidgetExtrasPingHost
+			&& ReferenceEquals(screen, _panelWidgetExtrasScreen))
+			return _panelWidgetExtras;
+
+		var (city, cities) = _widgetCities.Resolve(settings.WorldClockCity, settings.WorldClockCity2,
+			settings.WorldClockCity3, offset);
+		_panelWidgetExtras = new WidgetExtras(
+			Todos: settings.Todos,
 			City: city,
-			Photo: _photoFolderLoader?.CurrentPhoto,
-			PhotoStatus: _photoFolderLoader?.PhotoStatus ?? "",
-			Devices: CollectBluetoothDevices(),
-			Note: _settings.NoteText,
-			CountdownTitle: _settings.CountdownTitle,
-			CountdownDate: IsoDate.TryParse(_settings.CountdownDate),
-			CalcLine: _settings.CalcLine,
-			CalcAnswer: _settings.CalcAnswer,
-			Rates: _currencyRateService.Snapshot,
-			Sites: _websiteWidgetService.GetSiteStatuses(),
-			Ping: _connectivityMonitor.PingStats,
-			PingHost: _connectivityMonitor.Host,
-			Screen: _screenTimeTracker.AppTimeLog,
+			Photo: photo,
+			PhotoStatus: photoStatus,
+			Devices: devices,
+			Note: settings.NoteText,
+			CountdownTitle: settings.CountdownTitle,
+			CountdownDate: GetPanelCountdownDate(settings),
+			CalcLine: settings.CalcLine,
+			CalcAnswer: settings.CalcAnswer,
+			Rates: rates,
+			Sites: sites,
+			Ping: ping,
+			PingHost: pingHost,
+			Screen: screen,
 			Cities: cities,
-			Words: _settings.TextWidgetText,
-			ClockStyle: _settings.ClockStyle);
+			Words: settings.TextWidgetText,
+			ClockStyle: settings.ClockStyle);
+		_panelWidgetExtrasValid = true;
+		_panelWidgetExtrasSettings = settings;
+		_panelWidgetExtrasOffset = offset;
+		_panelWidgetExtrasPhoto = photo;
+		_panelWidgetExtrasPhotoStatus = photoStatus;
+		_panelWidgetExtrasDevices = devices;
+		_panelWidgetExtrasRates = rates;
+		_panelWidgetExtrasSites = sites;
+		_panelWidgetExtrasPing = ping;
+		_panelWidgetExtrasPingHost = pingHost;
+		_panelWidgetExtrasScreen = screen;
+		return _panelWidgetExtras;
 	}
 
 	private void RefreshWidgetPanel()

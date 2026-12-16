@@ -65,7 +65,7 @@ public sealed partial class IslandRenderer
 			if (selected)
 			{
 				_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(31f * opacity));
-				canvas.DrawRoundRect(new SKRoundRect(tab, ScaleByPanelFactor(11f)), _fillPaint);
+				DrawRoundRect(canvas, tab, ScaleByPanelFactor(11f), _fillPaint);
 			}
 			_textPaint.Color = (selected ? GetForegroundColor().WithAlpha((byte)(242f * opacity)) : GetMutedTextColor(140, opacity));
 			DrawText(canvas, GetCaptureKindLabel(kinds[index]), tab.MidX, centerY + 4f, SKTextAlign.Center, _captionFont, _textPaint);
@@ -190,7 +190,7 @@ public sealed partial class IslandRenderer
 			float thumbHeight = MathF.Max(18f, height * viewport.Height / (viewport.Height + MaxCaptureScroll));
 			float thumbTop = viewport.Top + (height - thumbHeight) * (Math.Clamp(scroll, 0f, MaxCaptureScroll) / MaxCaptureScroll);
 			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(64f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(SKRect.Create(panelBounds.Right - 7f, thumbTop, 2f, thumbHeight), 1f), _fillPaint);
+			DrawRoundRect(canvas, SKRect.Create(panelBounds.Right - 7f, thumbTop, 2f, thumbHeight), 1f, _fillPaint);
 			if (controller.CaptureScrollTarget > 0.5f)
 			{
 				DrawRoundIconButton(canvas, new SKPoint(viewport.MidX, viewport.Top + 15f), GlimbarIcon.ChevronUp, IslandHit.CapturePrevious, opacity);
@@ -205,9 +205,9 @@ public sealed partial class IslandRenderer
 	private void DrawCaptureCard(SKCanvas canvas, SKRect rect, CaptureItem item, PanelContent content, float opacity, bool isSelected, bool isHovered)
 	{
 		float cornerRadius = (isHovered ? 12f : 7f);
-		SKRoundRect card = new SKRoundRect(rect, ScaleByPanelFactor(cornerRadius));
+		float radius = ScaleByPanelFactor(cornerRadius);
 		canvas.Save();
-		canvas.ClipRoundRect(card, SKClipOperation.Intersect, antialias: true);
+		ClipRoundRect(canvas, rect, radius);
 		SKImage? thumbnail = content.Launcher.Thumbnail?.Invoke(item.Path);
 		if (thumbnail != null)
 		{
@@ -215,12 +215,7 @@ public sealed partial class IslandRenderer
 			float cropWidth = rect.Width / fillScale;
 			float cropHeight = rect.Height / fillScale;
 			SKRect source = SKRect.Create(((float)thumbnail.Width - cropWidth) / 2f, ((float)thumbnail.Height - cropHeight) / 2f, cropWidth, cropHeight);
-			using SKPaint paint = new SKPaint
-			{
-				IsAntialias = true,
-				Color = SKColors.White.WithAlpha((byte)(255f * opacity))
-			};
-			canvas.DrawImage(thumbnail, source, rect, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
+			canvas.DrawImage(thumbnail, source, rect, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
 		}
 		else
 		{
@@ -244,7 +239,7 @@ public sealed partial class IslandRenderer
 		canvas.Restore();
 		_hairlineStrokePaint.StrokeWidth = 1f;
 		_hairlineStrokePaint.Color = GetForegroundColor().WithAlpha((byte)((float)(isSelected ? 153 : 38) * opacity));
-		canvas.DrawRoundRect(card, _hairlineStrokePaint);
+		DrawRoundRect(canvas, rect, radius, _hairlineStrokePaint);
 	}
 
 	private static IEnumerable<SKRect> GetCaptureQuickActionRects(SKRect bounds, bool large)
@@ -265,7 +260,7 @@ public sealed partial class IslandRenderer
 		{
 			var (icon, labelKey, _) = CaptureActions[actionIndex++];
 			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(36f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(button, ScaleByPanelFactor(large ? 10f : (button.Height / 2f))), _fillPaint);
+			DrawRoundRect(canvas, button, ScaleByPanelFactor(large ? 10f : (button.Height / 2f)), _fillPaint);
 			SKColor ink = GetForegroundColor().WithAlpha((byte)(242f * opacity));
 			if (large)
 			{
@@ -314,7 +309,7 @@ public sealed partial class IslandRenderer
 		SKRect button = SKRect.Create(bounds.MidX - buttonWidth / 2f, centerY - 14f, buttonWidth, 28f);
 		float enabledOpacity = (enabled ? 1f : 0.4f);
 		_fillPaint.Color = (isRecording ? _dangerRed : GetForegroundColor()).WithAlpha((byte)(255f * opacity * enabledOpacity));
-		canvas.DrawRoundRect(new SKRoundRect(button, ScaleByPanelFactor(14f)), _fillPaint);
+		DrawRoundRect(canvas, button, ScaleByPanelFactor(14f), _fillPaint);
 		SKColor ink = (isRecording ? GetForegroundColor() : GetInvertedForegroundColor()).WithAlpha((byte)(255f * opacity * enabledOpacity));
 		float iconX = button.Left + 14f + 7f;
 		if (kind == CaptureKind.Recording)
@@ -322,7 +317,7 @@ public sealed partial class IslandRenderer
 			_fillPaint.Color = (isRecording ? GetForegroundColor() : _dangerRed).WithAlpha((byte)(255f * opacity * enabledOpacity));
 			if (isRecording)
 			{
-				canvas.DrawRoundRect(new SKRoundRect(SKRect.Create(iconX - 4.5f, centerY - 4.5f, 9f, 9f), 2f), _fillPaint);
+				DrawRoundRect(canvas, SKRect.Create(iconX - 4.5f, centerY - 4.5f, 9f, 9f), 2f, _fillPaint);
 			}
 			else
 			{

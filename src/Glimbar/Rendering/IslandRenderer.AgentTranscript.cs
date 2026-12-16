@@ -66,7 +66,7 @@ public sealed partial class IslandRenderer
 			string author = GlimbarLocalization.Translate("You");
 			SKRect promptBounds = SKRect.Create(headerRect.Left, cursorY, transcriptRight - headerRect.Left, 20f);
 			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(16f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(promptBounds, ScaleByPanelFactor(10f)), _fillPaint);
+			DrawRoundRect(canvas, promptBounds, ScaleByPanelFactor(10f), _fillPaint);
 			_textPaint.Color = GetMutedTextColor(128, opacity);
 			DrawText(canvas, author, promptBounds.Left + 9f, promptBounds.MidY + 4f, SKTextAlign.Left, _monoCaptionFont, _textPaint);
 			float promptLeft = promptBounds.Left + 9f + MeasureTextWidth(_monoCaptionFont, author) + 7f;
@@ -121,9 +121,9 @@ public sealed partial class IslandRenderer
 		DrawText(canvas, progressLabel, x, y + 4f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
 		SKRect track = SKRect.Create(x - MeasureTextWidth(_monoCaptionFont, progressLabel) - 6f - 30f, y - 1.5f, 30f, 3f);
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(28f * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(track, 1.5f), _fillPaint);
+		DrawRoundRect(canvas, track, 1.5f, _fillPaint);
 		_fillPaint.Color = color.WithAlpha((byte)(255f * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(new SKRect(track.Left, track.Top, track.Left + 30f * (float)completed / (float)Math.Max(1, total), track.Bottom), 1.5f), _fillPaint);
+		DrawRoundRect(canvas, new SKRect(track.Left, track.Top, track.Left + 30f * (float)completed / (float)Math.Max(1, total), track.Bottom), 1.5f, _fillPaint);
 		return MeasureTextWidth(_monoCaptionFont, progressLabel) + 6f + 30f;
 	}
 
@@ -212,7 +212,7 @@ public sealed partial class IslandRenderer
 			if (primary)
 			{
 				_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity * buttonOpacity));
-				canvas.DrawRoundRect(new SKRoundRect(button, ScaleByPanelFactor(13f)), _fillPaint);
+				DrawRoundRect(canvas, button, ScaleByPanelFactor(13f), _fillPaint);
 			}
 			else
 			{

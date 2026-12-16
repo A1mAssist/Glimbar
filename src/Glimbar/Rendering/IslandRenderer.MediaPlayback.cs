@@ -10,6 +10,7 @@ public sealed partial class IslandRenderer
 {
 	private SKPaint? _transportPaint;
 	private SKPath? _playPauseIcon;
+	private SKPathBuilder? _playPauseBuilder;
 	private (float X, float Y, float Scale, float Progress) _playPauseKey;
 	private SKPaint? _titleFadePaint;
 	private (float Left, float Width, byte Alpha) _titleFadeKey;
@@ -185,7 +186,8 @@ public sealed partial class IslandRenderer
 		float scale = size / 24f;
 		if (_playPauseIcon == null || _playPauseKey != (centerX, centerY, scale, progress))
 		{
-			var path = BuildPlayPauseIcon(centerX, centerY, scale, progress);
+			_playPauseBuilder ??= new SKPathBuilder();
+			SKPath path = BuildPlayPauseIcon(_playPauseBuilder, centerX, centerY, scale, progress);
 			_playPauseIcon?.Dispose();
 			_playPauseIcon = path;
 			_playPauseKey = (centerX, centerY, scale, progress);
@@ -193,9 +195,9 @@ public sealed partial class IslandRenderer
 		canvas.DrawPath(_playPauseIcon, GetTransportPaint(color, 1.2f * scale));
 	}
 
-	private static SKPath BuildPlayPauseIcon(float centerX, float centerY, float scale, float progress)
+	private static SKPath BuildPlayPauseIcon(SKPathBuilder builder, float centerX, float centerY, float scale, float progress)
 	{
-		using var builder = new SKPathBuilder();
+		builder.Reset();
 		for (int part = 0; part < 2; part++)
 		{
 			for (int pointIndex = 0; pointIndex < 4; pointIndex++)

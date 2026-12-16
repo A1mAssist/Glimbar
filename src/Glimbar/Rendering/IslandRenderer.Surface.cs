@@ -94,7 +94,7 @@ public sealed partial class IslandRenderer
 		return (shaderBounds, scaleX, radiusPixels, flarePixels, edge);
 	}
 
-	private void DrawGlassHighlight(SKCanvas canvas, SKPath path, SKRect bounds, bool isWidget = false)
+	private SKPaint GetGlassHighlightPaint(SKRect bounds, bool isWidget)
 	{
 		IslandSide side = isWidget ? IslandSide.Top : Side;
 		if (_glassHighlightShader == null || _glassHighlightKey != (bounds, side))
@@ -117,6 +117,16 @@ public sealed partial class IslandRenderer
 			previousShader?.Dispose();
 			_glassHighlightKey = (Rect: bounds, Side: side);
 		}
-		canvas.DrawPath(path, _glassHighlightPaint);
+		return _glassHighlightPaint;
+	}
+
+	private void DrawGlassHighlight(SKCanvas canvas, SKPath path, SKRect bounds, bool isWidget = false)
+	{
+		canvas.DrawPath(path, GetGlassHighlightPaint(bounds, isWidget));
+	}
+
+	private void DrawGlassHighlightRect(SKCanvas canvas, SKRect bounds, float radius, bool isWidget = false)
+	{
+		DrawRoundRect(canvas, bounds, radius, GetGlassHighlightPaint(bounds, isWidget));
 	}
 }

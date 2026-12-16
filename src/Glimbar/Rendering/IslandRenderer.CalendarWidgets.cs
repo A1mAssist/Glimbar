@@ -10,6 +10,15 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKShader? _calendarDayGradientShader;
+	private (SKRect Track, float Fraction, SKColor Start, SKColor End) _calendarDayGradientKey;
+
+	private void ClearCalendarDayGradientShader()
+	{
+		_calendarDayGradientShader?.Dispose();
+		_calendarDayGradientShader = null;
+	}
+
 	private void DrawCalendarWidget(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, DateTimeOffset now)
 	{
 		byte alpha = (byte)(255f * opacity);
@@ -34,17 +43,19 @@ public sealed partial class IslandRenderer
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(20f * opacity));
 		DrawRoundRect(canvas, dayTrack, 1.25f, _fillPaint);
 		float dayFraction = (float)Math.Clamp(now.TimeOfDay.TotalHours / 24.0, 0.0, 1.0);
-		using (SKShader dayGradient = SKShader.CreateLinearGradient(new SKPoint(dayTrack.Left, 0f), new SKPoint(dayTrack.Left + dayTrack.Width * dayFraction + 0.01f, 0f), new SKColor[2]
+		SKColor dayStart = GetForegroundColor().WithAlpha((byte)(48f * opacity));
+		SKColor dayEnd = GetForegroundColor().WithAlpha((byte)(208f * opacity));
+		var dayKey = (dayTrack, dayFraction, dayStart, dayEnd);
+		if (_calendarDayGradientShader is null || _calendarDayGradientKey != dayKey)
 		{
-			GetForegroundColor().WithAlpha((byte)(48f * opacity)),
-			GetForegroundColor().WithAlpha((byte)(208f * opacity))
-		}, SKShaderTileMode.Clamp))
-		{
-			_fillPaint.Color = SKColors.White;
-			_fillPaint.Shader = dayGradient;
-			DrawRoundRect(canvas, new SKRect(dayTrack.Left, dayTrack.Top, dayTrack.Left + dayTrack.Width * dayFraction, dayTrack.Bottom), 1.25f, _fillPaint);
-			_fillPaint.Shader = null;
+			_calendarDayGradientShader?.Dispose();
+			_calendarDayGradientShader = SKShader.CreateLinearGradient(new SKPoint(dayTrack.Left, 0f), new SKPoint(dayTrack.Left + dayTrack.Width * dayFraction + 0.01f, 0f), new SKColor[2] { dayStart, dayEnd }, SKShaderTileMode.Clamp);
+			_calendarDayGradientKey = dayKey;
 		}
+		_fillPaint.Color = SKColors.White;
+		_fillPaint.Shader = _calendarDayGradientShader;
+		DrawRoundRect(canvas, new SKRect(dayTrack.Left, dayTrack.Top, dayTrack.Left + dayTrack.Width * dayFraction, dayTrack.Bottom), 1.25f, _fillPaint);
+		_fillPaint.Shader = null;
 		float eventBaseline = bounds.Bottom - 16f;
 		CalendarEvent firstEvent = content.Events[0];
 		bool inProgress = !firstEvent.AllDay && firstEvent.Start <= now && firstEvent.End > now;
@@ -151,9 +162,9 @@ public sealed partial class IslandRenderer
 			DrawText(canvas, $"{fraction * 100.0:0}%", right, centerY + 4f, SKTextAlign.Right, _captionFont, _textPaint);
 			SKRect track = new SKRect(left + labelWidth, centerY - 2f, right - percentWidth, centerY + 2f);
 			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(31f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(track, 2f), _fillPaint);
+			DrawRoundRect(canvas, track, 2f, _fillPaint);
 			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(208f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(new SKRect(track.Left, track.Top, track.Left + track.Width * (float)Math.Clamp(fraction, 0.0, 1.0), track.Bottom), 2f), _fillPaint);
+			DrawRoundRect(canvas, new SKRect(track.Left, track.Top, track.Left + track.Width * (float)Math.Clamp(fraction, 0.0, 1.0), track.Bottom), 2f, _fillPaint);
 		}
 	}
 

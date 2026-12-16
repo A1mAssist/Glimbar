@@ -9,6 +9,9 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKPaint? _focusTimerGlowPaint;
+	private SKMaskFilter? _focusTimerGlowFilter;
+
 	private void DrawFocusTimerWidget(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, SKPoint? pointer)
 	{
 		byte alpha = (byte)(255f * opacity);
@@ -25,17 +28,17 @@ public sealed partial class IslandRenderer
 		{
 			if (timer.IsRunning())
 			{
-				using SKMaskFilter maskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 3.5f);
-				using SKPaint paint = new SKPaint
+				_focusTimerGlowFilter ??= SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 3.5f);
+				_focusTimerGlowPaint ??= new SKPaint
 				{
 					IsAntialias = true,
 					Style = SKPaintStyle.Stroke,
 					StrokeWidth = 5f,
 					StrokeCap = SKStrokeCap.Round,
-					Color = accent.WithAlpha((byte)(153f * opacity)),
-					MaskFilter = maskFilter
+					MaskFilter = _focusTimerGlowFilter
 				};
-				canvas.DrawArc(oval, -90f, 360f * progress, useCenter: false, paint);
+				_focusTimerGlowPaint.Color = accent.WithAlpha((byte)(153f * opacity));
+				canvas.DrawArc(oval, -90f, 360f * progress, useCenter: false, _focusTimerGlowPaint);
 			}
 			_hairlineStrokePaint.Color = accent.WithAlpha(alpha);
 			_hairlineStrokePaint.StrokeCap = SKStrokeCap.Round;

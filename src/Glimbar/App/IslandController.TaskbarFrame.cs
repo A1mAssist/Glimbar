@@ -12,6 +12,95 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
+	private const double HiddenTaskbarMaintenanceSeconds = 1.0;
+	private double _nextHiddenTaskbarMaintenanceAt;
+	private nint _hiddenTaskbarForegroundWindow;
+	private NativeRect _hiddenTaskbarForegroundBounds;
+
+	private bool HasVisibleTaskbarOverlay()
+	{
+		foreach (var bar in GetTaskbarOverlays())
+			if (bar.IsVisibleOrRevealing()) return true;
+		return false;
+	}
+
+	private bool HasActiveTaskbarContent() =>
+		HasVisibleTaskbarOverlay() || _taskbarMenuOpen || HasOpenIconFlyout() ||
+		_taskbarPreviewController?.IsOpenOrOnScreen() == true || IsTaskbarPreviewAnimating() ||
+		HasTaskbarPointerInteraction();
+
+	private bool HasTaskbarOverlayWork(double nowSeconds) =>
+		_primaryTaskbarOverlay != null || (nowSeconds >= _nextTaskbarRebuildAt && NeedsTaskbarRebuild());
+
+	private bool NeedsTaskbarOverlayFrame(double nowSeconds) =>
+		HasActiveTaskbarContent() || (nowSeconds >= _nextTaskbarRebuildAt && NeedsTaskbarRebuild());
+
+	private bool NeedsHiddenTaskbarPointerPoll()
+	{
+		if (!_settings.TaskbarAutoHide)
+			return false;
+		foreach (var bar in GetTaskbarOverlays())
+			if (!bar.IsFullscreen() && !bar.IsVisibleOrRevealing() && !bar.HasPointerInteraction())
+				return true;
+		return false;
+	}
+
+	private bool TickHiddenTaskbarFrame(double nowSeconds, bool refreshLayout)
+	{
+		bool visible = false;
+		nint foregroundWindow = _loopForegroundWindow;
+		NativeRect foregroundBounds = _islandWindows.Count > 0
+			? IslandWindow.ForegroundWatcher.ForegroundBounds : default;
+		bool foregroundChanged = foregroundWindow != _hiddenTaskbarForegroundWindow ||
+			foregroundBounds.Left != _hiddenTaskbarForegroundBounds.Left ||
+			foregroundBounds.Top != _hiddenTaskbarForegroundBounds.Top ||
+			foregroundBounds.Right != _hiddenTaskbarForegroundBounds.Right ||
+			foregroundBounds.Bottom != _hiddenTaskbarForegroundBounds.Bottom;
+		if (nowSeconds >= _nextHiddenTaskbarMaintenanceAt || foregroundChanged)
+		{
+			_nextHiddenTaskbarMaintenanceAt = nowSeconds + HiddenTaskbarMaintenanceSeconds;
+			_hiddenTaskbarForegroundWindow = foregroundWindow;
+			_hiddenTaskbarForegroundBounds = foregroundBounds;
+			SyncTaskbarNumberKeys();
+			RefreshTaskbarPinsAndScreenMode(nowSeconds);
+			if (refreshLayout)
+				RecoverTaskbarDevices();
+			ReconcileExpectedWindows(nowSeconds);
+			TrackStartLaunch(nowSeconds);
+
+			var flyout = _taskbarFlyoutPoint = GetTaskbarFlyoutAnchor(foregroundWindow);
+			UpdateTaskbarFlyoutExclusion(nowSeconds, flyout);
+			bool menuOrFlyoutOpen = _taskbarMenuOpen || HasOpenIconFlyout();
+			foreach (var bar in GetTaskbarOverlays())
+			{
+				bool flyoutOnMonitor = flyout is { } point && RectContainsPoint(bar.MonitorBounds, point);
+				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen;
+				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, false, foregroundWindow) && !flyoutOnMonitor);
+				bar.SetAutoHide(_settings.TaskbarAutoHide);
+				bar.RefreshAppBarBounds();
+				bar.SetBackdropFrozen(flyoutOnMonitor);
+				bar.ConfigureDockSwell(_settings.TaskbarDock, _settings.TaskbarDockSize, _settings.TaskbarTrayDock);
+				RelayTrayHover(bar, menuOrFlyoutOpen || flyoutOnMonitor);
+				if (bar.IsVisibleOrRevealing()) visible = true;
+			}
+		}
+
+		foreach (var bar in GetTaskbarOverlays())
+		{
+			if (bar.IsVisibleOrRevealing())
+			{
+				visible = true;
+				continue;
+			}
+			if (bar.IsFullscreen() || !_settings.TaskbarAutoHide || !_loopCursorValid)
+				continue;
+			bar.UpdatePointerInteraction(nowSeconds, false, _loopCursorValid, _loopCursor, _loopForeignForegroundWindow);
+			if (bar.IsVisibleOrRevealing() || bar.HasPointerInteraction())
+				visible = true;
+		}
+		return visible;
+	}
+
 	private void TickTaskbarFrame(double nowSeconds, float frameDeltaSeconds, bool refreshLayout, bool hasVisibleIslandContent, ref bool anyWindowDirty, LoopDiagnostics diagnostics)
 	{
 		try
@@ -20,6 +109,11 @@ internal sealed partial class IslandController
 				RebuildTaskbarOverlays(nowSeconds);
 			if (_primaryTaskbarOverlay is not { } primary)
 				return;
+			if (!HasActiveTaskbarContent() && !TickHiddenTaskbarFrame(nowSeconds, refreshLayout))
+			{
+				_taskbarFrameErrorCount = 0;
+				return;
+			}
 
 			SyncTaskbarNumberKeys();
 			RefreshTaskbarPinsAndScreenMode(nowSeconds);
@@ -45,16 +139,23 @@ internal sealed partial class IslandController
 				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, hasVisibleIslandContent, foregroundWindow) && !flyoutOnMonitor);
 				bar.SetAutoHide(_settings.TaskbarAutoHide);
 				bar.RefreshAppBarBounds();
-				bar.UpdateBackdropCapture(captureGlass, captureInterval, _settings.Motion, onBattery);
+				if (bar.IsVisibleOrRevealing())
+					bar.UpdateBackdropCapture(captureGlass, captureInterval, _settings.Motion, onBattery);
 				bar.SetBackdropFrozen(flyoutOnMonitor);
 				bar.ConfigureDockSwell(_settings.TaskbarDock, _settings.TaskbarDockSize, _settings.TaskbarTrayDock);
 				RelayTrayHover(bar, menuOrFlyoutOpen || flyoutOnMonitor);
 			}
 			diagnostics.WorkPhase(7);
 
-			var inputs = UpdateBarInputs(nowSeconds, out bool sceneChanged);
+			bool sceneChanged = false;
+			BarInputs? inputs = null;
+			if (HasVisibleTaskbarOverlay() || menuOrFlyoutOpen ||
+				_taskbarPreviewController?.IsOpenOrOnScreen() == true || IsTaskbarPreviewAnimating())
+			{
+				inputs = UpdateBarInputs(nowSeconds, out sceneChanged);
+			}
 			diagnostics.WorkPhase(22);
-			if (sceneChanged)
+			if (sceneChanged && inputs is not null)
 				RefreshTaskbarScenes(primary, inputs);
 			diagnostics.WorkPhase(8);
 
@@ -63,7 +164,8 @@ internal sealed partial class IslandController
 			foreach (var bar in GetTaskbarOverlays())
 			{
 				bar.ReduceMotion = reduceMotion;
-				bar.AdvanceAnimations(frameDeltaSeconds * animationSpeed, _loopCursorValid, _loopCursor);
+				if (bar.IsVisibleOrRevealing() || bar.NeedsAnimationFrame() || bar.HasPointerInteraction())
+					bar.AdvanceAnimations(frameDeltaSeconds * animationSpeed, _loopCursorValid, _loopCursor);
 			}
 			if (sceneChanged || nowSeconds >= _nextBarPlacementUpdateAt)
 				ApplyBarPlacements(nowSeconds);

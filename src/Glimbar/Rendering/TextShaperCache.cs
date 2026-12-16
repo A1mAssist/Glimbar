@@ -18,7 +18,13 @@ internal sealed class TextShaperCache : IDisposable
 	private readonly Dictionary<(string Text, SKTypeface Face, float Size), (SKTextBlob? Blob, float Width)> _textBlobCache = new();
 	private readonly Dictionary<(string Text, SKTypeface Face, float Size, float Width), string> _ellipsizedText = new();
 
-	private const int _maxCachedBlobs = 256;
+	private readonly LruCacheIndex<(int Codepoint, string Family, int Weight)> _typefaceLru = new();
+	private readonly LruCacheIndex<(string Text, SKTypeface Face, float Size)> _textBlobLru = new();
+	private readonly LruCacheIndex<(string Text, SKTypeface Face, float Size, float Width)> _ellipsizedTextLru = new();
+
+	private const int _maxCachedBlobs = 512;
+	private const int _maxCachedEllipsizedText = 128;
+	private const int _maxCachedTypefaces = 2048;
 
 	public float MeasureText(string text, SKFont font)
 	{
@@ -34,7 +40,11 @@ internal sealed class TextShaperCache : IDisposable
 		if (MeasureText(text, font) <= maxWidth) return text;
 		// Repeated title frames share the fitted string. The same font can be resized when DPI changes.
 		var key = (text, font.Typeface, font.Size, maxWidth);
-		if (_ellipsizedText.TryGetValue(key, out var fitted)) return fitted;
+		if (_ellipsizedText.TryGetValue(key, out var fitted))
+		{
+			_ellipsizedTextLru.Touch(key);
+			return fitted;
+		}
 		if (MeasureText("…", font) > maxWidth) return "";
 		var starts = StringInfo.ParseCombiningCharacters(text);
 		int low = 0, high = starts.Length - 1;
@@ -46,8 +56,14 @@ internal sealed class TextShaperCache : IDisposable
 			else
 				high = count - 1;
 		}
-		if (_ellipsizedText.Count >= 32) _ellipsizedText.Clear();
-		return _ellipsizedText[key] = text[..starts[low]].TrimEnd() + "…";
+		string result = text[..starts[low]].TrimEnd() + "…";
+		_ellipsizedText[key] = result;
+		_ellipsizedTextLru.Add(key);
+		while (_ellipsizedTextLru.EvictOldestIfOver(_maxCachedEllipsizedText, out var evictedKey))
+		{
+			_ellipsizedText.Remove(evictedKey);
+		}
+		return result;
 	}
 
 	public void DrawText(SKCanvas canvas, string text, float x, float baseline, SKTextAlign alignment, SKFont font, SKPaint paint)
@@ -81,14 +97,19 @@ internal sealed class TextShaperCache : IDisposable
 		(string, SKTypeface, float) key = (text, font.Typeface, font.Size);
 		if (_textBlobCache.TryGetValue(key, out var cached))
 		{
+			_textBlobLru.Touch(key);
 			return cached;
-		}
-		if (_textBlobCache.Count >= _maxCachedBlobs)
-		{
-			ReleaseCachedBlobs();
 		}
 		var shapedText = ShapeTextBlob(text, font);
 		_textBlobCache[key] = shapedText;
+		_textBlobLru.Add(key);
+		while (_textBlobLru.EvictOldestIfOver(_maxCachedBlobs, out var evictedKey))
+		{
+			if (_textBlobCache.Remove(evictedKey, out var evicted))
+			{
+				evicted.Blob?.Dispose();
+			}
+		}
 		return shapedText;
 	}
 
@@ -101,14 +122,20 @@ internal sealed class TextShaperCache : IDisposable
 	{
 		string familyName = font.Typeface.FamilyName;
 		int fontWeight = font.Typeface.FontWeight;
-		if (!_typefaceCache.TryGetValue((codePoint, familyName, fontWeight), out SKTypeface? fallbackTypeface))
+		var typefaceKey = (codePoint, familyName, fontWeight);
+		if (!_typefaceCache.TryGetValue(typefaceKey, out SKTypeface? fallbackTypeface))
 		{
 			fallbackTypeface = FontCatalog.MatchFallbackTypeface(familyName, (SKFontStyleWeight)fontWeight, codePoint);
-			if (_typefaceCache.Count > 2000)
+			_typefaceCache[typefaceKey] = fallbackTypeface;
+			_typefaceLru.Add(typefaceKey);
+			while (_typefaceLru.EvictOldestIfOver(_maxCachedTypefaces, out var evictedKey))
 			{
-				_typefaceCache.Clear();
+				_typefaceCache.Remove(evictedKey);
 			}
-			_typefaceCache[(codePoint, familyName, fontWeight)] = fallbackTypeface;
+		}
+		else
+		{
+			_typefaceLru.Touch(typefaceKey);
 		}
 		if (fallbackTypeface == null)
 		{
@@ -143,12 +170,14 @@ internal sealed class TextShaperCache : IDisposable
 			entry.Blob?.Dispose();
 		}
 		_textBlobCache.Clear();
+		_textBlobLru.Clear();
 	}
 
 	public void Dispose()
 	{
 		ReleaseCachedBlobs();
 		_ellipsizedText.Clear();
+		_ellipsizedTextLru.Clear();
 		foreach (SKShaper shaper in _shaperCache.Values)
 		{
 			shaper.Dispose();
@@ -160,5 +189,6 @@ internal sealed class TextShaperCache : IDisposable
 		}
 		_fontCache.Clear();
 		_typefaceCache.Clear();
+		_typefaceLru.Clear();
 	}
 }

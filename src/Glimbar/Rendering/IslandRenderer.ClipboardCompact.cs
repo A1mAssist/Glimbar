@@ -58,22 +58,22 @@ public sealed partial class IslandRenderer
 		float scale = 1f - 0.03f * press;
 		canvas.Scale(scale, scale, bounds.MidX, bounds.MidY);
 		_fillPaint.Color = BlendColor(Theme.Pill, GetContrastColor(), 0.07f + 0.04f * hover).WithAlpha((byte)(255f * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(bounds, ScaleByPanelFactor(10f)), _fillPaint);
+		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(10f), _fillPaint);
 	}
 
 	private void DrawCompactClipboardIcon(SKCanvas canvas, SKRect bounds, SKColor tint, GlimbarIcon icon, SKImage? picture, SKColor? background, float opacity)
 	{
-		SKRoundRect rect = new SKRoundRect(bounds, ScaleByPanelFactor(7f));
+		float radius = ScaleByPanelFactor(7f);
 		if (picture != null)
 		{
 			canvas.Save();
-			canvas.ClipRoundRect(rect, SKClipOperation.Intersect, antialias: true);
+			ClipRoundRect(canvas, bounds, radius);
 			canvas.DrawImage(picture, GetAspectFillRect(picture, bounds), _mipmapSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
 			canvas.Restore();
 			return;
 		}
 		_fillPaint.Color = (background ?? tint.WithAlpha(46)).WithAlpha((byte)((float)((!background.HasValue) ? 46 : 255) * opacity));
-		canvas.DrawRoundRect(rect, _fillPaint);
+		DrawRoundRect(canvas, bounds, radius, _fillPaint);
 		if (!background.HasValue)
 		{
 			IconPainter.DrawCenteredIcon(canvas, icon, bounds.MidX, bounds.MidY, 13f, tint.WithAlpha((byte)(255f * opacity)));
@@ -128,7 +128,7 @@ public sealed partial class IslandRenderer
 		{
 			_hairlineStrokePaint.StrokeWidth = 1.5f;
 			_hairlineStrokePaint.Color = GetAccentColor().WithAlpha((byte)(230f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(SKRect.Inflate(bounds, -0.75f, -0.75f), ScaleByPanelFactor(9.25f)), _hairlineStrokePaint);
+			DrawRoundRect(canvas, SKRect.Inflate(bounds, -0.75f, -0.75f), ScaleByPanelFactor(9.25f), _hairlineStrokePaint);
 		}
 		if (showActions)
 		{

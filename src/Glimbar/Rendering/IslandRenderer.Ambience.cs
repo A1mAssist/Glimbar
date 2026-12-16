@@ -5,6 +5,8 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKPathBuilder? _ambienceSparkleBuilder;
+
 	private void DrawThemeAmbience(SKCanvas canvas, SKRect bounds, float expansion, float cornerRadius)
 	{
 		if (expansion < 0.05f) return;
@@ -217,7 +219,8 @@ public sealed partial class IslandRenderer
 		{
 			return;
 		}
-		using var builder = new SKPathBuilder();
+		var builder = _ambienceSparkleBuilder ??= new SKPathBuilder();
+		builder.Reset();
 		float inset = radius * 0.28f;
 		builder.MoveTo(x, y - radius);
 		builder.QuadTo(x + inset, y - inset, x + radius, y);
@@ -225,7 +228,7 @@ public sealed partial class IslandRenderer
 		builder.QuadTo(x - inset, y + inset, x - radius, y);
 		builder.QuadTo(x - inset, y - inset, x, y - radius);
 		builder.Close();
-		using var sparkle = builder.Detach();
+		using SKPath sparkle = builder.Detach();
 		_fillPaint.Shader = null;
 		_fillPaint.Color = color;
 		canvas.DrawPath(sparkle, _fillPaint);

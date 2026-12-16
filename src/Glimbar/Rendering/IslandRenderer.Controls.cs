@@ -140,16 +140,16 @@ public sealed partial class IslandRenderer
 	{
 		float hoverAlpha = isEnabled ? GetHitAlpha(hit, PressedHit.Kind == hit || IsPointInRect(pointer, rect)) : 0f;
 		float enabledOpacity = isEnabled ? 1f : 0.35f;
-		using SKRoundRect track = new(rect, ScaleByPanelFactor(18f));
+		float trackRadius = ScaleByPanelFactor(18f);
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)((20f + 8f * hoverAlpha) * opacity * enabledOpacity));
-		canvas.DrawRoundRect(track, _fillPaint);
+		DrawRoundRect(canvas, rect, trackRadius, _fillPaint);
 
 		float fillTop = rect.Bottom - rect.Height * Math.Clamp(value, 0f, 1f);
 		bool hasFill = value > 0.001f;
 		if (hasFill)
 		{
 			canvas.Save();
-			canvas.ClipRoundRect(track, SKClipOperation.Intersect, antialias: true);
+			ClipRoundRect(canvas, rect, trackRadius);
 			_fillPaint.Color = isMuted
 				? GetContrastColor().WithAlpha((byte)(85f * opacity * enabledOpacity))
 				: GetForegroundColor().WithAlpha((byte)(255f * opacity * enabledOpacity));
@@ -196,13 +196,13 @@ public sealed partial class IslandRenderer
 		canvas.Save();
 		float scale = 1f - 0.05f * press;
 		canvas.Scale(scale, scale, rect.MidX, rect.MidY);
-		using SKRoundRect tile = new(rect, ScaleByPanelFactor(16f));
+		float tileRadius = ScaleByPanelFactor(16f);
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)((18f + 10f * hover) * opacity * enabledOpacity));
-		canvas.DrawRoundRect(tile, _fillPaint);
+		DrawRoundRect(canvas, rect, tileRadius, _fillPaint);
 		if (isOn)
 		{
 			_fillPaint.Color = color.WithAlpha((byte)(48f * opacity * enabledOpacity));
-			canvas.DrawRoundRect(tile, _fillPaint);
+			DrawRoundRect(canvas, rect, tileRadius, _fillPaint);
 		}
 
 		SKPoint center = new(rect.Left + 19f, rect.Top + 18f);
@@ -248,15 +248,13 @@ public sealed partial class IslandRenderer
 		float intensity = !isEnabled ? 0.35f : dimmed ? 0.45f : 1f;
 		SKRect bounds = new(left, centerY - 2.5f, right, centerY + 2.5f);
 		_fillPaint.Color = GetTrackBackgroundColor().WithAlpha((byte)(51f * opacity * intensity));
-		using SKRoundRect track = new(bounds, 2.5f);
-		canvas.DrawRoundRect(track, _fillPaint);
+		DrawRoundRect(canvas, bounds, 2.5f, _fillPaint);
 		float thumbX = left + (right - left) * Math.Clamp(value, 0f, 1f);
 		byte alpha = (byte)(255f * opacity * intensity);
 		if (thumbX > left)
 		{
 			_fillPaint.Color = GetForegroundColor().WithAlpha(alpha);
-			using SKRoundRect fill = new(new SKRect(left, bounds.Top, thumbX, bounds.Bottom), 2.5f);
-			canvas.DrawRoundRect(fill, _fillPaint);
+			DrawRoundRect(canvas, new SKRect(left, bounds.Top, thumbX, bounds.Bottom), 2.5f, _fillPaint);
 		}
 		_fillPaint.Color = Theme.Pill.WithAlpha(alpha);
 		canvas.DrawCircle(thumbX, centerY, 9.5f, _fillPaint);

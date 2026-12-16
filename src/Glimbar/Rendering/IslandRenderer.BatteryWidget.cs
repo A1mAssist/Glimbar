@@ -11,6 +11,8 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKPathBuilder? _batteryArcBuilder;
+
 	private void DrawBatteryWidget(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, SKPoint? pointer)
 	{
 		List<(GlimbarIcon Icon, string Name, int Percent, bool Charging)> batteries = new();
@@ -68,9 +70,10 @@ public sealed partial class IslandRenderer
 			if (sweepDegrees > 0f)
 			{
 				_hairlineStrokePaint.Color = ringColor.WithAlpha((byte)(230f * deviceOpacity));
-				using var builder = new SKPathBuilder();
+				var builder = _batteryArcBuilder ??= new SKPathBuilder();
+				builder.Reset();
 				builder.AddArc(new SKRect(centerX - ringRadius, centerY - ringRadius, centerX + ringRadius, centerY + ringRadius), -90f, sweepDegrees);
-				using var chargeArc = builder.Detach();
+				using SKPath chargeArc = builder.Detach();
 				canvas.DrawPath(chargeArc, _hairlineStrokePaint);
 			}
 			IconPainter.DrawCenteredIcon(canvas, icon, centerX, centerY, ringRadius * 0.95f, (charging ? _liveGreen : GetForegroundColor()).WithAlpha((byte)(216f * deviceOpacity)));

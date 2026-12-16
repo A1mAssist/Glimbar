@@ -12,6 +12,11 @@ namespace Glimbar.Rendering;
 public sealed partial class IslandRenderer
 {
 	private SKPaint? _recordSheen;
+	private SKPaint? _musicGradientPaint;
+	private SKShader? _musicCoverShader;
+	private (SKRect Bounds, float Opacity, SKColor Accent) _musicCoverShaderKey;
+	private SKShader? _musicOverlayShader;
+	private (SKRect Bounds, float Opacity, bool Compact) _musicOverlayShaderKey;
 	private (SKPoint Center, float Opacity) _recordSheenKey;
 	private SKPath? _recordLabel;
 	private float _recordLabelRadius;
@@ -99,16 +104,23 @@ public sealed partial class IslandRenderer
 		}
 		else
 		{
-			using SKShader shader = SKShader.CreateLinearGradient(new SKPoint(bounds.Left, bounds.Top), new SKPoint(bounds.Right, bounds.Bottom), new SKColor[2]
+			SKColor accent = GetAccentColor();
+			_musicGradientPaint ??= new SKPaint();
+			if (_musicCoverShader is null || _musicCoverShaderKey != (bounds, opacity, accent))
 			{
-				GetAccentColor().WithAlpha((byte)(112f * opacity)),
-				new SKColor(16, 16, 20, (byte)(240f * opacity))
-			}, SKShaderTileMode.Clamp);
-			using SKPaint paint = new SKPaint
-			{
-				Shader = shader
-			};
-			canvas.DrawRect(bounds, paint);
+				SKShader shader = SKShader.CreateLinearGradient(new SKPoint(bounds.Left, bounds.Top), new SKPoint(bounds.Right, bounds.Bottom), new SKColor[2]
+				{
+					accent.WithAlpha((byte)(112f * opacity)),
+					new SKColor(16, 16, 20, (byte)(240f * opacity))
+				}, SKShaderTileMode.Clamp);
+				_musicGradientPaint.Shader = shader;
+				_musicCoverShader?.Dispose();
+				_musicCoverShader = shader;
+				_musicCoverShaderKey = (bounds, opacity, accent);
+			}
+			_musicGradientPaint.Shader = _musicCoverShader;
+			canvas.DrawRect(bounds, _musicGradientPaint);
+			_musicGradientPaint.Shader = null;
 			if (bounds.Height >= 100f)
 			{
 				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Music, bounds.MidX, bounds.Top + bounds.Height * 0.36f, 30f, SKColors.White.WithAlpha((byte)(128f * opacity)));
@@ -116,18 +128,22 @@ public sealed partial class IslandRenderer
 		}
 		bool compact = bounds.Height < 100f;
 		float gradientTop = (compact ? bounds.Top : (bounds.Top + bounds.Height * 0.4f));
-		using (SKShader shader2 = SKShader.CreateLinearGradient(new SKPoint(0f, gradientTop), new SKPoint(0f, bounds.Bottom), new SKColor[2]
+		_musicGradientPaint ??= new SKPaint();
+		if (_musicOverlayShader is null || _musicOverlayShaderKey != (bounds, opacity, compact))
 		{
-			SKColors.Black.WithAlpha((byte)((float)(compact ? 112 : 0) * opacity)),
-			SKColors.Black.WithAlpha((byte)(216f * opacity))
-		}, SKShaderTileMode.Clamp))
-		{
-			using SKPaint paint2 = new SKPaint
+			SKShader shader2 = SKShader.CreateLinearGradient(new SKPoint(0f, gradientTop), new SKPoint(0f, bounds.Bottom), new SKColor[2]
 			{
-				Shader = shader2
-			};
-			canvas.DrawRect(SKRect.Create(bounds.Left, gradientTop, bounds.Width, bounds.Bottom - gradientTop), paint2);
+				SKColors.Black.WithAlpha((byte)((float)(compact ? 112 : 0) * opacity)),
+				SKColors.Black.WithAlpha((byte)(216f * opacity))
+			}, SKShaderTileMode.Clamp);
+			_musicGradientPaint.Shader = shader2;
+			_musicOverlayShader?.Dispose();
+			_musicOverlayShader = shader2;
+			_musicOverlayShaderKey = (bounds, opacity, compact);
 		}
+		_musicGradientPaint.Shader = _musicOverlayShader;
+		canvas.DrawRect(SKRect.Create(bounds.Left, gradientTop, bounds.Width, bounds.Bottom - gradientTop), _musicGradientPaint);
+		_musicGradientPaint.Shader = null;
 		canvas.Restore();
 		float textLeft = bounds.Left + 14f;
 		float textWidth = bounds.Width - 28f;

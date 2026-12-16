@@ -24,7 +24,7 @@ public sealed partial class IslandRenderer
 		if (hover > 0.02f)
 		{
 			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(20f * hover * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(SKRect.Inflate(button, -1f, -1f), ScaleByPanelFactor(button.Height / 2f)), _fillPaint);
+			DrawRoundRect(canvas, SKRect.Inflate(button, -1f, -1f), ScaleByPanelFactor(button.Height / 2f), _fillPaint);
 		}
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)((176f + 64f * hover) * opacity));
 		DrawText(canvas, label, button.Right - 10f - 14f, bounds.MidY + 4f, SKTextAlign.Right, _captionFont, _textPaint);
@@ -77,7 +77,7 @@ public sealed partial class IslandRenderer
 		{
 			float press = GetHitScale(IslandHit.NoticeIcon, IsPressedHit(IslandHit.NoticeIcon, pointer, hit, index), index);
 			_fillPaint.Color = SKColors.Black.WithAlpha((byte)((128f + 32f * press) * hover * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(bounds, ScaleByPanelFactor(8f)), _fillPaint);
+			DrawRoundRect(canvas, bounds, ScaleByPanelFactor(8f), _fillPaint);
 			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.ExternalLink, bounds.MidX, bounds.MidY, 14f - press, GetForegroundColor().WithAlpha((byte)(240f * hover * opacity)));
 		}
 		if (!hit.IsEmpty)
@@ -117,7 +117,7 @@ public sealed partial class IslandRenderer
 			float scale = 1f - 0.04f * press;
 			canvas.Scale(scale, scale, button.MidX, button.MidY);
 			_fillPaint.Color = BlendColor(Theme.Pill, GetContrastColor(), 0.16f + 0.08f * hover).WithAlpha((byte)(255f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(button, ScaleByPanelFactor(button.Height / 2f)), _fillPaint);
+			DrawRoundRect(canvas, button, ScaleByPanelFactor(button.Height / 2f), _fillPaint);
 			_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
 			DrawText(canvas, label, button.MidX, button.MidY + 4f, SKTextAlign.Center, _captionFont, _textPaint);
 			canvas.Restore();

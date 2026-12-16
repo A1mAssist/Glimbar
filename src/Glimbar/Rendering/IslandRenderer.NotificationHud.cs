@@ -102,18 +102,18 @@ public sealed partial class IslandRenderer
 		byte alpha = (byte)(255f * opacity);
 		const float iconSize = 36f;
 		SKRect iconBounds = SKRect.Create(bounds.Left + 18f, bounds.MidY - iconSize / 2f, iconSize, iconSize);
-		using var iconShape = new SKRoundRect(iconBounds, ScaleByPanelFactor(9f));
+		float iconRadius = ScaleByPanelFactor(9f);
 		if (notification.Icon != null)
 		{
 			canvas.Save();
-			canvas.ClipRoundRect(iconShape, SKClipOperation.Intersect, antialias: true);
+			ClipRoundRect(canvas, iconBounds, iconRadius);
 			canvas.DrawImage(notification.Icon, GetAspectFillRect(notification.Icon, iconBounds), _mipmapSampling, GetSolidPaintForColor(GetForegroundColor().WithAlpha(alpha)));
 			canvas.Restore();
 		}
 		else
 		{
 			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(31f * opacity));
-			canvas.DrawRoundRect(iconShape, _fillPaint);
+			DrawRoundRect(canvas, iconBounds, iconRadius, _fillPaint);
 			if (notification.Glyph != NoticeGlyph.None)
 			{
 				DrawNoticeGlyph(canvas, notification.Glyph, iconBounds.MidX, iconBounds.MidY, iconSize * 0.5f, GetForegroundColor().WithAlpha((byte)(224f * opacity)));

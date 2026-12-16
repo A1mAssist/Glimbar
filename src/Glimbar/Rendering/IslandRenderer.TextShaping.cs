@@ -9,11 +9,20 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private const int MaxTextShapeCacheEntries = 1536;
+	private const int MaxTextGlyphFitCacheEntries = 4096;
+	private const int MaxTypefaceCacheEntries = 2048;
+
+	private readonly LruCacheIndex<(string Text, SKFont Font)> _textShapeLru = new();
+	private readonly LruCacheIndex<(string Text, SKTypeface Face)> _textGlyphFitLru = new();
+	private readonly LruCacheIndex<(int Codepoint, string Family, int Weight)> _typefaceLru = new();
+
 	private bool CanRenderWithTypeface(string text, SKFont font)
 	{
 		var key = (text, font.Typeface);
 		if (_textGlyphFitCache.TryGetValue(key, out var canRender))
 		{
+			_textGlyphFitLru.Touch(key);
 			return canRender;
 		}
 		canRender = true;
@@ -25,11 +34,13 @@ public sealed partial class IslandRenderer
 				break;
 			}
 		}
-		if (_textGlyphFitCache.Count > 2000)
-		{
-			_textGlyphFitCache.Clear();
-		}
+		_textGlyphFitLru.ResetIfStale(_textGlyphFitCache.Count);
 		_textGlyphFitCache[key] = canRender;
+		_textGlyphFitLru.Add(key);
+		while (_textGlyphFitLru.EvictOldestIfOver(MaxTextGlyphFitCacheEntries, out var evictedKey))
+		{
+			_textGlyphFitCache.Remove(evictedKey);
+		}
 		return canRender;
 	}
 
@@ -41,11 +52,17 @@ public sealed partial class IslandRenderer
 		if (!_typefaceCache.TryGetValue(typefaceKey, out SKTypeface? typeface))
 		{
 			typeface = FontCatalog.MatchFallbackTypeface(familyName, (SKFontStyleWeight)fontWeight, codePoint);
-			if (_typefaceCache.Count > 2000)
-			{
-				_typefaceCache.Clear();
-			}
+			_typefaceLru.ResetIfStale(_typefaceCache.Count);
 			_typefaceCache[typefaceKey] = typeface;
+			_typefaceLru.Add(typefaceKey);
+			while (_typefaceLru.EvictOldestIfOver(MaxTypefaceCacheEntries, out var evictedKey))
+			{
+				_typefaceCache.Remove(evictedKey);
+			}
+		}
+		else
+		{
+			_typefaceLru.Touch(typefaceKey);
 		}
 		if (typeface == null)
 		{
@@ -93,14 +110,20 @@ public sealed partial class IslandRenderer
 		var key = (text, font);
 		if (_textShapeCache.TryGetValue(key, out var cached))
 		{
+			_textShapeLru.Touch(key);
 			return cached;
 		}
 		TextShape shape = ShapeText(text, font);
-		if (_textShapeCache.Count >= 768)
-		{
-			ClearTextShapeCache();
-		}
+		_textShapeLru.ResetIfStale(_textShapeCache.Count);
 		_textShapeCache[key] = shape;
+		_textShapeLru.Add(key);
+		while (_textShapeLru.EvictOldestIfOver(MaxTextShapeCacheEntries, out var evictedKey))
+		{
+			if (_textShapeCache.Remove(evictedKey, out var evictedShape))
+			{
+				evictedShape.Blob?.Dispose();
+			}
+		}
 		return shape;
 	}
 
@@ -128,6 +151,7 @@ public sealed partial class IslandRenderer
 			shape.Blob?.Dispose();
 		}
 		_textShapeCache.Clear();
+		_textShapeLru.Clear();
 	}
 
 	private void DrawText(SKCanvas canvas, string text, float x, float y, SKTextAlign alignment, SKFont font, SKPaint paint)
@@ -148,9 +172,6 @@ public sealed partial class IslandRenderer
 	private float MeasureTextWidth(SKFont font, string text)
 	{
 		if (string.IsNullOrEmpty(text)) return 0f;
-		if (_textShapeCache.TryGetValue((text, font), out var shape)) return shape.Width;
-		if (BidiTextSegmenter.ContainsRightToLeft(text) || !CanRenderWithTypeface(text, font))
-			return TextShaper.MeasureWidth(text, font, GetFallbackFont, GetOrCreateShaper);
-		return _requiresShaping && _titleShaper != null ? _titleShaper.Shape(text, font).Width : font.MeasureText(text);
+		return GetOrCreateTextShape(text, font).Width;
 	}
 }

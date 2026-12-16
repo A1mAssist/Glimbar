@@ -147,7 +147,7 @@ public sealed partial class IslandRenderer
 		SKRect micBadge = SKRect.Create(rect.Left + MeasureTextWidth(_monoTitleFont, elapsed) + 10f, rect.Top + 6f, MeasureTextWidth(_captionFont, micLabel) + 22f, 18f);
 		SKColor micColor = (call.Muted ? _dangerRed : _liveGreen);
 		_fillPaint.Color = micColor.WithAlpha((byte)(46f * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(micBadge, ScaleByPanelFactor(9f)), _fillPaint);
+		DrawRoundRect(canvas, micBadge, ScaleByPanelFactor(9f), _fillPaint);
 		float pulse = ((call.Muted || ReduceMotion) ? 1f : (0.55f + 0.45f * MathF.Sin((float)_animationClock * 4f)));
 		_fillPaint.Color = micColor.WithAlpha((byte)(255f * pulse * opacity));
 		canvas.DrawCircle(micBadge.Left + 9f, micBadge.MidY, 3f, _fillPaint);
@@ -165,7 +165,7 @@ public sealed partial class IslandRenderer
 			{
 				SKRect badge = SKRect.Create(detailLeft, micBadge.Top + 25f, MeasureTextWidth(_captionFont, label) + 26f, 15f);
 				_fillPaint.Color = _waitingAmber.WithAlpha((byte)(38f * opacity));
-				canvas.DrawRoundRect(new SKRoundRect(badge, ScaleByPanelFactor(7.5f)), _fillPaint);
+				DrawRoundRect(canvas, badge, ScaleByPanelFactor(7.5f), _fillPaint);
 				IconPainter.DrawCenteredIcon(canvas, icon, badge.Left + 9f, badge.MidY, 9f, _waitingAmber.WithAlpha(alpha));
 				_textPaint.Color = _waitingAmber.WithAlpha(alpha);
 				DrawText(canvas, label, badge.Left + 17f, badge.MidY + 3.5f, SKTextAlign.Left, _captionFont, _textPaint);
@@ -210,7 +210,7 @@ public sealed partial class IslandRenderer
 			float scale = 1f - 0.06f * press;
 			canvas.Scale(scale, scale, joinButton.MidX, joinButton.MidY);
 			_fillPaint.Color = BlendColor(_liveGreen, SKColors.White, 0.12f * hover).WithAlpha((byte)(255f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(joinButton, ScaleByPanelFactor(14f)), _fillPaint);
+			DrawRoundRect(canvas, joinButton, ScaleByPanelFactor(14f), _fillPaint);
 			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Video, joinButton.Left + 15f, joinButton.MidY, 13f, GetInvertedForegroundColor().WithAlpha((byte)(255f * opacity)));
 			_textPaint.Color = GetInvertedForegroundColor().WithAlpha((byte)(255f * opacity));
 			DrawText(canvas, joinLabel, joinButton.Left + 26f, joinButton.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
@@ -244,9 +244,9 @@ public sealed partial class IslandRenderer
 
 	private void DrawCameraPreview(SKCanvas canvas, SKRect rect, float opacity, PanelContent content, bool showPreview)
 	{
-		SKRoundRect previewClip = new SKRoundRect(rect, ScaleByPanelFactor(12f));
+		float radius = ScaleByPanelFactor(12f);
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(20f * opacity));
-		canvas.DrawRoundRect(previewClip, _fillPaint);
+		DrawRoundRect(canvas, rect, radius, _fillPaint);
 		var frame = GetCameraFrameImage(showPreview ? content.CameraFrame : null);
 		if (frame == null)
 		{
@@ -261,7 +261,7 @@ public sealed partial class IslandRenderer
 			return;
 		}
 		canvas.Save();
-		canvas.ClipRoundRect(previewClip, SKClipOperation.Intersect, antialias: true);
+		ClipRoundRect(canvas, rect, radius);
 		float fillScale = Math.Max(rect.Width / (float)frame.Width, rect.Height / (float)frame.Height);
 		float frameWidth = (float)frame.Width * fillScale;
 		float frameHeight = (float)frame.Height * fillScale;
@@ -323,7 +323,7 @@ public sealed partial class IslandRenderer
 		float scale = 1f - 0.07f * press;
 		canvas.Scale(scale, scale, bounds.MidX, bounds.MidY);
 		_fillPaint.Color = background?.WithAlpha((byte)(255f * opacity)) ?? GetContrastColor().WithAlpha((byte)((23f + 23f * hover) * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(bounds, ScaleByPanelFactor(14f)), _fillPaint);
+		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(14f), _fillPaint);
 		SKColor ink = background == GetForegroundColor() ? GetInvertedForegroundColor() : GetForegroundColor();
 		IconPainter.DrawCenteredIcon(canvas, icon, bounds.Left + 17f, bounds.MidY, 14f, ink.WithAlpha((byte)(255f * opacity)));
 		_textPaint.Color = ink.WithAlpha((byte)(255f * opacity));

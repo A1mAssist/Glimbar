@@ -7,6 +7,10 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKPathEffect? _launchSlotDashEffect;
+	private SKMaskFilter? _launchSlotGlowFilter;
+	private SKPaint? _launchSlotGlowPaint;
+
 	private void DrawLauncherPanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
 		SKRect body = new SKRect(bounds.Left + 16f, bounds.Top + 28f, bounds.Right - 16f, bounds.Bottom - 12f);
@@ -33,9 +37,8 @@ public sealed partial class IslandRenderer
 		canvas.Save();
 		float scale = 1f - 0.05f * press;
 		canvas.Scale(scale, scale, bounds.MidX, bounds.MidY);
-		SKRoundRect rect = new SKRoundRect(bounds, ScaleByPanelFactor(13f));
 		_fillPaint.Color = (recording ? _dangerRed.WithAlpha((byte)(64f * opacity)) : GetContrastColor().WithAlpha((byte)((18f + 12f * hover) * opacity * enabledOpacity)));
-		canvas.DrawRoundRect(rect, _fillPaint);
+		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(13f), _fillPaint);
 		float labelWidth = MeasureTextWidth(_captionFont, label);
 		float iconX = bounds.MidX - labelWidth / 2f - 9f;
 		if (icon.HasValue)
@@ -55,7 +58,7 @@ public sealed partial class IslandRenderer
 			_fillPaint.Color = (recording ? GetForegroundColor() : _dangerRed).WithAlpha((byte)(255f * opacity * enabledOpacity));
 			if (recording)
 			{
-				canvas.DrawRoundRect(new SKRoundRect(SKRect.Create(iconX - 4f, bounds.MidY - 4f, 8f, 8f), 1.5f), _fillPaint);
+				DrawRoundRect(canvas, SKRect.Create(iconX - 4f, bounds.MidY - 4f, 8f, 8f), 1.5f, _fillPaint);
 			}
 			else
 			{
@@ -81,11 +84,11 @@ public sealed partial class IslandRenderer
 		canvas.Scale(scale, scale, rect.MidX, rect.MidY);
 		if (slot.IsEmpty)
 		{
-			using SKPathEffect pathEffect = SKPathEffect.CreateDash(new float[2] { 4f, 4f }, 0f);
+			_launchSlotDashEffect ??= SKPathEffect.CreateDash(new float[2] { 4f, 4f }, 0f);
 			_hairlineStrokePaint.StrokeWidth = 1.2f;
-			_hairlineStrokePaint.PathEffect = pathEffect;
+			_hairlineStrokePaint.PathEffect = _launchSlotDashEffect;
 			_hairlineStrokePaint.Color = GetForegroundColor().WithAlpha((byte)((64f + 48f * hover) * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(rect, ScaleByPanelFactor(12f)), _hairlineStrokePaint);
+			DrawRoundRect(canvas, rect, ScaleByPanelFactor(12f), _hairlineStrokePaint);
 			_hairlineStrokePaint.PathEffect = null;
 			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Plus, rect.MidX, rect.MidY, 16f, GetForegroundColor().WithAlpha((byte)((112f + 80f * hover) * opacity)));
 		}
@@ -94,29 +97,24 @@ public sealed partial class IslandRenderer
 			SKColor tint = GetIconTint(slot.Icon, GetAccentColor());
 			if (hover > 0.01f)
 			{
-				using SKMaskFilter maskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 8f);
-				using SKPaint paint = new SKPaint
+				_launchSlotGlowFilter ??= SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 8f);
+				_launchSlotGlowPaint ??= new SKPaint
 				{
 					IsAntialias = true,
-					Color = tint.WithAlpha((byte)(128f * hover * opacity)),
-					MaskFilter = maskFilter
+					MaskFilter = _launchSlotGlowFilter
 				};
-				canvas.DrawRoundRect(new SKRoundRect(SKRect.Create(rect.Left + 4f, rect.Top + 10f, rect.Width - 8f, rect.Height - 6f), ScaleByPanelFactor(12f)), paint);
+				_launchSlotGlowPaint.Color = tint.WithAlpha((byte)(128f * hover * opacity));
+				DrawRoundRect(canvas, SKRect.Create(rect.Left + 4f, rect.Top + 10f, rect.Width - 8f, rect.Height - 6f), ScaleByPanelFactor(12f), _launchSlotGlowPaint);
 			}
 			_fillPaint.Color = Theme.Pill.WithAlpha((byte)(255f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(rect, ScaleByPanelFactor(12f)), _fillPaint);
+			DrawRoundRect(canvas, rect, ScaleByPanelFactor(12f), _fillPaint);
 			_fillPaint.Color = tint.WithAlpha((byte)((42f + 26f * hover) * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(rect, ScaleByPanelFactor(12f)), _fillPaint);
+			DrawRoundRect(canvas, rect, ScaleByPanelFactor(12f), _fillPaint);
 			SKRect dest = SKRect.Inflate(rect, -8f, -8f);
 			SKImage? icon = slot.Icon;
 			if (icon != null)
 			{
-				using SKPaint paint2 = new SKPaint
-				{
-					IsAntialias = true,
-					Color = SKColors.White.WithAlpha((byte)(255f * opacity))
-				};
-				canvas.DrawImage(icon, dest, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint2);
+				canvas.DrawImage(icon, dest, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
 			}
 			else
 			{

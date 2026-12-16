@@ -8,6 +8,10 @@ namespace Glimbar.Rendering;
 public sealed partial class IslandRenderer
 {
 	private SKPaint? _widgetShadowPaint, _backgroundCopyPaint;
+	private SKPaint? _widgetFlowPaint;
+	private SKPaint? _widgetAcrylicPaint;
+	private SKImageFilter? _widgetAcrylicFilter;
+	private float _widgetAcrylicBlurSigma;
 	private readonly record struct WidgetBackground(uint ImageId, SKPointI Origin, float Scale, float Luminance,
 		SKRect Bounds, float PixelScale, float Roundness, SKColor Tint, float BlurTint, bool Acrylic, bool CpuLens);
 	private readonly Dictionary<SKPointI, (WidgetBackground Key, SKImage? Image)> _widgetBackgrounds = new();
@@ -64,8 +68,7 @@ public sealed partial class IslandRenderer
 		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(16f), _fillPaint);
 		if (Theme.Glass)
 		{
-			using var highlightPath = BuildRoundedRectPath(bounds, ScaleByPanelFactor(16f), 0f);
-			DrawGlassHighlight(canvas, highlightPath, bounds, true);
+			DrawGlassHighlightRect(canvas, bounds, ScaleByPanelFactor(16f), true);
 		}
 		_fillPaint.Color = SubtleWhite;
 		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(16f), _fillPaint);
@@ -119,16 +122,11 @@ public sealed partial class IslandRenderer
 		canvas.Save();
 		canvas.ResetMatrix();
 		canvas.Translate(pixelLeft, pixelTop);
-		using (SKRoundRect rect = new SKRoundRect(localBounds, MathF.Min(radius, MathF.Min(localBounds.Width, localBounds.Height) / 2f)))
-		{
-			using SKPaint flowPaint = new SKPaint
-			{
-				IsAntialias = true,
-				Shader = flowImage.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, new SKSamplingOptions(SKFilterMode.Linear), SKMatrix.CreateScale(downsampleFactor, downsampleFactor))
-			};
-			canvas.DrawRoundRect(rect, flowPaint);
-			flowPaint.Shader?.Dispose();
-		}
+		using SKShader flowShader = flowImage.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, new SKSamplingOptions(SKFilterMode.Linear), SKMatrix.CreateScale(downsampleFactor, downsampleFactor));
+		_widgetFlowPaint ??= new SKPaint { IsAntialias = true };
+		_widgetFlowPaint.Shader = flowShader;
+		DrawRoundRect(canvas, localBounds, MathF.Min(radius, MathF.Min(localBounds.Width, localBounds.Height) / 2f), _widgetFlowPaint);
+		_widgetFlowPaint.Shader = null;
 		canvas.DrawImage(rimImage, 0f, 0f, SKSamplingOptions.Default);
 		canvas.Restore();
 		return true;
@@ -202,26 +200,26 @@ public sealed partial class IslandRenderer
 		float scaleX = totalMatrix.ScaleX;
 		float backdropScale = backdrop.Scale;
 		SKRect source = SKRect.Create((float)(WidgetOrigin.X - backdrop.Origin.X) * backdropScale, (float)(WidgetOrigin.Y - backdrop.Origin.Y) * backdropScale, deviceBounds.Width * backdropScale, deviceBounds.Height * backdropScale);
-		using var rect = new SKRoundRect(deviceBounds, ScaleByPanelFactor(16f) * scaleX);
+		float radius = ScaleByPanelFactor(16f) * scaleX;
 		canvas.Save();
 		canvas.ResetMatrix();
-		canvas.ClipRoundRect(rect, SKClipOperation.Intersect, antialias: true);
+		ClipRoundRect(canvas, deviceBounds, radius);
 		float blurSigma = 18f * scaleX;
-		using (SKImageFilter imageFilter = SKImageFilter.CreateBlur(blurSigma, blurSigma, SKShaderTileMode.Clamp))
+		if (_widgetAcrylicFilter == null || _widgetAcrylicBlurSigma != blurSigma)
 		{
-			using SKPaint paint = new SKPaint
-			{
-				ImageFilter = imageFilter
-			};
-			canvas.DrawImage(backdrop.Image, source, deviceBounds, new SKSamplingOptions(SKFilterMode.Linear), paint);
+			_widgetAcrylicPaint ??= new SKPaint();
+			_widgetAcrylicFilter?.Dispose();
+			_widgetAcrylicFilter = SKImageFilter.CreateBlur(blurSigma, blurSigma, SKShaderTileMode.Clamp);
+			_widgetAcrylicPaint.ImageFilter = _widgetAcrylicFilter;
+			_widgetAcrylicBlurSigma = blurSigma;
 		}
+		canvas.DrawImage(backdrop.Image, source, deviceBounds, new SKSamplingOptions(SKFilterMode.Linear), _widgetAcrylicPaint);
 		SKColor tint = Theme.Pill;
 		float brightnessBoost = Math.Clamp((backdrop.Luminance - 0.5f) / 0.5f, 0f, 1f);
 		_fillPaint.Color = tint.WithAlpha((byte)Math.Min(224, tint.Alpha + (int)(48f * brightnessBoost)));
-		canvas.DrawRoundRect(rect, _fillPaint);
+		DrawRoundRect(canvas, deviceBounds, radius, _fillPaint);
 		canvas.Restore();
-		using var highlightPath = BuildRoundedRectPath(bounds, ScaleByPanelFactor(16f), 0f);
-		DrawGlassHighlight(canvas, highlightPath, bounds, true);
+		DrawGlassHighlightRect(canvas, bounds, ScaleByPanelFactor(16f), true);
 		return true;
 	}
 

@@ -104,10 +104,7 @@ public sealed partial class IslandRenderer
 		float segmentLength = length * 0.3f;
 		float start = (length + segmentLength) * phase - segmentLength;
 		canvas.Save();
-		using (SKRoundRect clip = new(bounds, 1.5f))
-		{
-			canvas.ClipRoundRect(clip, SKClipOperation.Intersect, antialias: true);
-		}
+		ClipRoundRect(canvas, bounds, 1.5f);
 		canvas.DrawRoundRect(GetActivitySegmentBounds(start, segmentLength, ref track), 1.5f, 1.5f, _fillPaint);
 		canvas.Restore();
 		RequestAnimationFrameIfMotionEnabled("DrawDownloadBar");

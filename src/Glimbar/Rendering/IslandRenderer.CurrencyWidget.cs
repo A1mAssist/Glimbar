@@ -12,6 +12,8 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKPathBuilder? _currencySparklineBuilder;
+
 	private void DrawCurrencyWidget(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras)
 	{
 		RatesSnapshot rates = extras.Rates ?? RatesSnapshot.Empty;
@@ -69,7 +71,8 @@ public sealed partial class IslandRenderer
 		}
 		double minimum = rates.Min();
 		double range = rates.Max() - minimum;
-		using var builder = new SKPathBuilder();
+		var builder = _currencySparklineBuilder ??= new SKPathBuilder();
+		builder.Reset();
 		for (int index = 0; index < rates.Count; index++)
 		{
 			float x = bounds.Left + bounds.Width * (float)index / (float)(rates.Count - 1);
@@ -83,7 +86,7 @@ public sealed partial class IslandRenderer
 				builder.LineTo(x, y);
 			}
 		}
-		using var sparkline = builder.Detach();
+		using SKPath sparkline = builder.Detach();
 		_hairlineStrokePaint.StrokeWidth = 1.2f;
 		_hairlineStrokePaint.Color = GetMutedTextColor(153, opacity);
 		canvas.DrawPath(sparkline, _hairlineStrokePaint);

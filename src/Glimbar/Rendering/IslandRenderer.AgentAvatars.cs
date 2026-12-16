@@ -9,14 +9,17 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKPathEffect? _agentUnknownDashEffect;
+
 	private void DrawAgentAvatar(SKCanvas canvas, SKRect rect, AgentSession session, bool isCompact, float opacity, bool showCheck, DateTimeOffset time, bool isStaticPreview = false)
 	{
 		SKColor agentColor = GetAgentSessionColor(session);
 		float cornerRadius = rect.Width * 0.3f;
 		_fillPaint.Color = agentColor.WithAlpha((byte)(48f * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(rect, ScaleByPanelFactor(cornerRadius)), _fillPaint);
+		DrawRoundRect(canvas, rect, ScaleByPanelFactor(cornerRadius), _fillPaint);
 		DrawAgentGlyph(canvas, session.Agent, rect.MidX, rect.MidY, agentColor, opacity, rect.Width / 26f, session.Label);
-		SKRoundRect outline = new SKRoundRect(SKRect.Inflate(rect, 2.5f, 2.5f), ScaleByPanelFactor(cornerRadius + 2.5f));
+		SKRect outlineBounds = SKRect.Inflate(rect, 2.5f, 2.5f);
+		float outlineRadius = ScaleByPanelFactor(cornerRadius + 2.5f);
 		SKStrokeCap previousCap = _hairlineStrokePaint.StrokeCap;
 		_hairlineStrokePaint.StrokeWidth = 1.6f;
 		switch (session.State)
@@ -24,13 +27,13 @@ public sealed partial class IslandRenderer
 			case AgentState.Working:
 				{
 					_hairlineStrokePaint.Color = agentColor.WithAlpha((byte)(56f * opacity));
-					canvas.DrawRoundRect(outline, _hairlineStrokePaint);
-					SKPathMeasure outlineMeasure = GetRoundRectMeasure(outline);
+					DrawRoundRect(canvas, outlineBounds, outlineRadius, _hairlineStrokePaint);
+					SKPathMeasure outlineMeasure = GetRoundRectMeasure(outlineBounds, outlineRadius);
 					float perimeter = outlineMeasure.Length;
 					float trailEnd = (ReduceMotion ? 0.3f : (isStaticPreview ? ((float)(Math.Floor(_animationClock) * 0.125 % 1.0)) : ((float)(_animationClock * 0.6 % 1.0)))) * perimeter;
 					_hairlineStrokePaint.StrokeCap = SKStrokeCap.Round;
 					canvas.Save();
-					canvas.Translate(outline.Rect.Left, outline.Rect.Top);
+					canvas.Translate(outlineBounds.Left, outlineBounds.Top);
 					DrawMeasuredPath(canvas, outlineMeasure, trailEnd - perimeter * 0.34f, trailEnd, perimeter, agentColor.WithAlpha((byte)(112f * opacity)));
 					DrawMeasuredPath(canvas, outlineMeasure, trailEnd - perimeter * 0.14f, trailEnd, perimeter, BlendColor(agentColor, SKColors.White, 0.3f).WithAlpha((byte)(255f * opacity)));
 					canvas.Restore();
@@ -44,22 +47,20 @@ public sealed partial class IslandRenderer
 				bool pulse = !ReduceMotion && (time - session.Since).TotalSeconds < 10;
 				float intensity = pulse ? 0.75f + 0.25f * MathF.Sin((float)_animationClock * 5f) : 1f;
 				_hairlineStrokePaint.Color = _waitingAmber.WithAlpha((byte)(255f * intensity * opacity));
-				canvas.DrawRoundRect(outline, _hairlineStrokePaint);
+				DrawRoundRect(canvas, outlineBounds, outlineRadius, _hairlineStrokePaint);
 				if (pulse) RequestAnimationFrameIfMotionEnabled();
 				break;
 			case AgentState.Error:
 				_hairlineStrokePaint.Color = _dangerRed.WithAlpha((byte)(224f * opacity));
-				canvas.DrawRoundRect(outline, _hairlineStrokePaint);
+				DrawRoundRect(canvas, outlineBounds, outlineRadius, _hairlineStrokePaint);
 				break;
 			case AgentState.Unknown:
 				{
-					using (SKPathEffect dashEffect = SKPathEffect.CreateDash(new float[2] { 3f, 3f }, 0f))
-					{
-						_hairlineStrokePaint.PathEffect = dashEffect;
-						_hairlineStrokePaint.Color = GetForegroundColor().WithAlpha((byte)(80f * opacity));
-						canvas.DrawRoundRect(outline, _hairlineStrokePaint);
-						_hairlineStrokePaint.PathEffect = null;
-					}
+					_agentUnknownDashEffect ??= SKPathEffect.CreateDash(new float[2] { 3f, 3f }, 0f);
+					_hairlineStrokePaint.PathEffect = _agentUnknownDashEffect;
+					_hairlineStrokePaint.Color = GetForegroundColor().WithAlpha((byte)(80f * opacity));
+					DrawRoundRect(canvas, outlineBounds, outlineRadius, _hairlineStrokePaint);
+					_hairlineStrokePaint.PathEffect = null;
 					break;
 				}
 			default:
@@ -67,7 +68,7 @@ public sealed partial class IslandRenderer
 					if (isCompact)
 					{
 						_hairlineStrokePaint.Color = _successGreen.WithAlpha((byte)(192f * opacity));
-						canvas.DrawRoundRect(outline, _hairlineStrokePaint);
+						DrawRoundRect(canvas, outlineBounds, outlineRadius, _hairlineStrokePaint);
 					}
 					break;
 				}
@@ -104,9 +105,10 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private SKPathMeasure GetRoundRectMeasure(SKRoundRect bounds)
+	private SKPathMeasure GetRoundRectMeasure(SKRect bounds, float radius)
 	{
-		var key = (bounds.Rect.Width, bounds.Rect.Height, Radius: bounds.GetRadii(SKRoundRectCorner.UpperLeft).X);
+		float effectiveRadius = MathF.Min(radius, MathF.Min(bounds.Width, bounds.Height) / 2f);
+		var key = (bounds.Width, bounds.Height, Radius: effectiveRadius);
 		if (_roundRectMeasureCache.TryGetValue(key, out var cached))
 		{
 			return cached.Measure;

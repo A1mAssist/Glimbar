@@ -71,10 +71,10 @@ public sealed partial class IslandRenderer
 		}
 		SKRect rect = SKRect.Create(left - 8f, top, contentWidth + 20f, (float)lines.Count * 16f + 14f - 4f);
 		_fillPaint.Color = new SKColor(22, 22, 24).WithAlpha((byte)(242f * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(rect, ScaleByPanelFactor(9f)), _fillPaint);
+		DrawRoundRect(canvas, rect, ScaleByPanelFactor(9f), _fillPaint);
 		_hairlineStrokePaint.StrokeWidth = 1f;
 		_hairlineStrokePaint.Color = GetContrastColor().WithAlpha((byte)(36f * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(SKRect.Inflate(rect, -0.5f, -0.5f), ScaleByPanelFactor(8.5f)), _hairlineStrokePaint);
+		DrawRoundRect(canvas, SKRect.Inflate(rect, -0.5f, -0.5f), ScaleByPanelFactor(8.5f), _hairlineStrokePaint);
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(240f * opacity));
 		for (int row = 0; row < lines.Count; row++)
 		{

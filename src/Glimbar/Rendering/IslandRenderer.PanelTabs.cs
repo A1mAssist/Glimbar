@@ -71,7 +71,7 @@ public sealed partial class IslandRenderer
 		canvas.DrawCircle(centerX, centerY, radius, _fillPaint);
 		float squareSize = radius * 0.72f;
 		_fillPaint.Color = SKColors.White.WithAlpha((byte)(255f * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(SKRect.Create(centerX - squareSize / 2f, centerY - squareSize / 2f, squareSize, squareSize), squareSize * 0.18f), _fillPaint);
+		DrawRoundRect(canvas, SKRect.Create(centerX - squareSize / 2f, centerY - squareSize / 2f, squareSize, squareSize), squareSize * 0.18f, _fillPaint);
 	}
 
 	private static void DrawCardPanelIcon(SKCanvas canvas, CardPanel panel, float centerX, float centerY, float size, SKColor color)

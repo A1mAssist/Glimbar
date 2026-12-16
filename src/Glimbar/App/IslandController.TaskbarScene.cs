@@ -16,21 +16,29 @@ internal sealed partial class IslandController
 	private readonly List<nint> _windowScreenHandles = new();
 	private readonly StringBuilder _windowScreenSignatureBuilder = new();
 	private string _windowScreenSignature = "";
+	private nint _windowScreenForegroundWindow;
+	private const double WindowScreenRefreshSeconds = 2.0;
+	private const double LoadedLayoutsRefreshSeconds = 30.0;
+	private const double InputModeCachePollSeconds = 0.05;
+	private double _nextKeyboardModeCheckAt = double.NegativeInfinity;
+	private bool _keyboardIsMicrosoftPinyin;
 
-	private string BuildWindowHandleSignature(ShellState? shell, double nowSeconds)
+	private string BuildWindowHandleSignature(ShellState? shell, double nowSeconds, nint foregroundWindow)
 	{
 		if (shell is null || _secondaryTaskbarOverlays.Count == 0 || _taskbarProgressMode == 0)
 		{
 			return "";
 		}
 		int count = shell.Windows.Count;
-		if (ReferenceEquals(_windowScreenSignatureSource, shell.Windows) && _windowScreenHandles.Count == count
-			&& nowSeconds < _nextWindowScreenCheckAt)
+		bool sameWindows = ReferenceEquals(_windowScreenSignatureSource, shell.Windows) && _windowScreenHandles.Count == count;
+		bool foregroundChanged = foregroundWindow != _windowScreenForegroundWindow;
+		if (sameWindows && !foregroundChanged && nowSeconds < _nextWindowScreenCheckAt)
 		{
 			return _windowScreenSignature;
 		}
 		_windowScreenSignatureSource = shell.Windows;
-		_nextWindowScreenCheckAt = nowSeconds + 0.5;
+		_windowScreenForegroundWindow = foregroundWindow;
+		_nextWindowScreenCheckAt = nowSeconds + WindowScreenRefreshSeconds;
 		bool unchanged = _windowScreenHandles.Count == count;
 		if (!unchanged)
 		{
@@ -65,7 +73,7 @@ internal sealed partial class IslandController
 		if (shell is not null)
 			ResolvePinCommands(pins, shell);
 
-		string windowScreens = BuildWindowHandleSignature(shell, nowSeconds);
+		string windowScreens = BuildWindowHandleSignature(shell, nowSeconds, _loopForegroundWindow);
 		shell ??= ShellState.Empty;
 		long clockBucket = DateTime.Now.Ticks / (_settings.TaskbarClockSeconds
 			? TimeSpan.TicksPerSecond : TimeSpan.TicksPerMinute);
@@ -114,10 +122,18 @@ internal sealed partial class IslandController
 	{
 		if (!_settings.TaskbarInputLanguage)
 		{
-			_keyboardLayoutCheckedAt = double.NegativeInfinity;
-			_keyboardLayoutId = 0;
-			_keyboardShowInputRegion = true;
-			_keyboardInputChineseMode = null;
+			if (_keyboardLayoutCheckedAt != double.NegativeInfinity || _keyboardLayoutId != 0 ||
+				_keyboardShowInputRegion != true || _keyboardInputChineseMode != null ||
+				_nextKeyboardLayoutsRefreshAt != double.NegativeInfinity || _keyboardIsMicrosoftPinyin)
+			{
+				_keyboardLayoutCheckedAt = double.NegativeInfinity;
+				_nextKeyboardLayoutsRefreshAt = double.NegativeInfinity;
+				_nextKeyboardModeCheckAt = double.NegativeInfinity;
+				_keyboardLayoutId = 0;
+				_keyboardShowInputRegion = true;
+				_keyboardInputChineseMode = null;
+				_keyboardIsMicrosoftPinyin = false;
+			}
 			return (0L, null, false, true);
 		}
 		if (nowSeconds - _keyboardLayoutCheckedAt >= 0.25)
@@ -125,7 +141,7 @@ internal sealed partial class IslandController
 			_keyboardLayoutCheckedAt = nowSeconds;
 			if (nowSeconds >= _nextKeyboardLayoutsRefreshAt)
 			{
-				_nextKeyboardLayoutsRefreshAt = nowSeconds + 2.0;
+				_nextKeyboardLayoutsRefreshAt = nowSeconds + LoadedLayoutsRefreshSeconds;
 				_keyboardLoadedLayouts = KeyboardLayoutService.GetLoadedLayouts();
 			}
 			nint foreground = _loopForeignForegroundWindow;
@@ -135,11 +151,16 @@ internal sealed partial class IslandController
 			_keyboardLayoutId = KeyboardLayoutService.PollWindowLayout(
 				loadedLayouts.Length, foreground, _keyboardLayoutId);
 			_keyboardShowInputRegion = LanguageTag.HasRegionDistinction(_keyboardLayoutId, loadedLayouts);
+			_nextKeyboardModeCheckAt = nowSeconds;
 		}
 
-		// Only the Windows poll is throttled. Pick up a completed IME read on the next frame.
-		(_keyboardInputChineseMode, bool isMicrosoftPinyin) = KeyboardLayoutService.GetCachedInputMode(_keyboardLayoutId);
-		return (_keyboardLayoutId, _keyboardInputChineseMode, isMicrosoftPinyin, _keyboardShowInputRegion);
+		// Only the Windows poll is throttled. Pick up a completed IME read shortly after it starts.
+		if (nowSeconds >= _nextKeyboardModeCheckAt)
+		{
+			_nextKeyboardModeCheckAt = nowSeconds + InputModeCachePollSeconds;
+			(_keyboardInputChineseMode, _keyboardIsMicrosoftPinyin) = KeyboardLayoutService.GetCachedInputMode(_keyboardLayoutId);
+		}
+		return (_keyboardLayoutId, _keyboardInputChineseMode, _keyboardIsMicrosoftPinyin, _keyboardShowInputRegion);
 	}
 
 	internal static bool CanReuseTaskbarApps(BarInputs? previous, BarInputs next) =>

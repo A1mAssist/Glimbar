@@ -91,7 +91,7 @@ public sealed partial class IslandRenderer
 		SKRect buttonBounds = SKRect.Create(bounds.Left - 8f - buttonWidth, bounds.Top, buttonWidth, bounds.Height);
 		float hoverAlpha = GetHitAlpha(IslandHit.TodoAdd, IsPointInRect(pointer, buttonBounds), 1);
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)((20f + 24f * hoverAlpha) * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(buttonBounds, buttonBounds.Height / 2f), _fillPaint);
+		DrawRoundRect(canvas, buttonBounds, buttonBounds.Height / 2f, _fillPaint);
 		if (showLabel)
 		{
 			_textPaint.Color = ((remaining > 0) ? GetAccentColor() : GetForegroundColor()).WithAlpha((byte)(224f * opacity));
@@ -110,10 +110,10 @@ public sealed partial class IslandRenderer
 		SKRect hitBounds = new SKRect(trackBounds.Left - 5f, trackBounds.Top, trackBounds.Right + 5f, trackBounds.Bottom);
 		float hoverAlpha = GetHitAlpha(IslandHit.TodoScroll, IsPointInRect(pointer, hitBounds));
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)((18f + 12f * hoverAlpha) * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(trackBounds, trackBounds.Width / 2f), _fillPaint);
+		DrawRoundRect(canvas, trackBounds, trackBounds.Width / 2f, _fillPaint);
 		SKRect thumbBounds = new SKRect(trackBounds.Left, trackBounds.Top + thumbOffset, trackBounds.Right, trackBounds.Top + thumbOffset + thumbHeight);
 		_fillPaint.Color = GetForegroundColor().WithAlpha((byte)((112f + 64f * hoverAlpha) * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(thumbBounds, thumbBounds.Width / 2f), _fillPaint);
+		DrawRoundRect(canvas, thumbBounds, thumbBounds.Width / 2f, _fillPaint);
 		RegisterHit(IslandHit.TodoScroll, hitBounds);
 	}
 }

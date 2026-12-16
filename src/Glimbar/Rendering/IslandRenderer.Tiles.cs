@@ -10,6 +10,55 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private readonly Dictionary<(SKRect Bounds, SKColor Start, SKColor End), SKShader> _tileCornerGlowShaders = new();
+	private readonly Dictionary<(SKRect Bounds, SKColor Color), SKShader> _tileProgressShaders = new();
+
+	private SKShader GetTileCornerGlow(SKRect bounds, SKColor start, SKColor end)
+	{
+		var key = (bounds, start, end);
+		if (_tileCornerGlowShaders.TryGetValue(key, out SKShader? shader))
+		{
+			return shader;
+		}
+		if (_tileCornerGlowShaders.Count >= 32)
+		{
+			ClearTileShaders();
+		}
+		shader = SKShader.CreateRadialGradient(new SKPoint(bounds.Right, bounds.Top), bounds.Width * 0.9f, new SKColor[2] { start, end }, SKShaderTileMode.Clamp);
+		_tileCornerGlowShaders[key] = shader;
+		return shader;
+	}
+
+	private SKShader GetTileProgressShader(SKRect bounds, SKColor color)
+	{
+		var key = (bounds, color);
+		if (_tileProgressShaders.TryGetValue(key, out SKShader? shader))
+		{
+			return shader;
+		}
+		if (_tileProgressShaders.Count >= 32)
+		{
+			ClearTileShaders();
+		}
+		shader = SKShader.CreateLinearGradient(new SKPoint(bounds.Left, 0f), new SKPoint(bounds.Right, 0f), new SKColor[2] { color, color }, SKShaderTileMode.Clamp);
+		_tileProgressShaders[key] = shader;
+		return shader;
+	}
+
+	private void ClearTileShaders()
+	{
+		foreach (SKShader shader in _tileCornerGlowShaders.Values)
+		{
+			shader.Dispose();
+		}
+		_tileCornerGlowShaders.Clear();
+		foreach (SKShader shader in _tileProgressShaders.Values)
+		{
+			shader.Dispose();
+		}
+		_tileProgressShaders.Clear();
+	}
+
 	internal void DrawTilesPanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
 		SKRect gridBounds = new SKRect(bounds.Left + 16f, bounds.Top + 28f, bounds.Right - 16f, bounds.Bottom - 12f);
@@ -43,22 +92,18 @@ public sealed partial class IslandRenderer
 			TileState.Bad => _tileBadRed,
 			_ => GetAccentColor(),
 		};
-		using var tileShape = new SKRoundRect(bounds, ScaleByPanelFactor(16f));
+		float tileRadius = ScaleByPanelFactor(16f);
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(18f * opacity));
-		canvas.DrawRoundRect(tileShape, _fillPaint);
+		DrawRoundRect(canvas, bounds, tileRadius, _fillPaint);
 		canvas.Save();
-		canvas.ClipRoundRect(tileShape, SKClipOperation.Intersect, antialias: true);
-		using (SKShader cornerGlow = SKShader.CreateRadialGradient(new SKPoint(bounds.Right, bounds.Top), bounds.Width * 0.9f, new SKColor[2]
-		{
+		ClipRoundRect(canvas, bounds, tileRadius);
+		SKShader cornerGlow = GetTileCornerGlow(bounds,
 			stateColor.WithAlpha((byte)((float)((tile.State == TileState.Neutral) ? 34 : 64) * opacity)),
-			stateColor.WithAlpha(0)
-		}, SKShaderTileMode.Clamp))
-		{
-			_fillPaint.Color = SKColors.White;
-			_fillPaint.Shader = cornerGlow;
-			canvas.DrawRect(bounds, _fillPaint);
-			_fillPaint.Shader = null;
-		}
+			stateColor.WithAlpha(0));
+		_fillPaint.Color = SKColors.White;
+		_fillPaint.Shader = cornerGlow;
+		canvas.DrawRect(bounds, _fillPaint);
+		_fillPaint.Shader = null;
 		canvas.Restore();
 		float left = bounds.Left + 12f;
 		float right = bounds.Right - 12f;
@@ -68,16 +113,7 @@ public sealed partial class IslandRenderer
 		float titleLeft = left;
 		if (tile.State is TileState.Good or TileState.Bad)
 		{
-			using (SKMaskFilter maskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 3f))
-			{
-				using SKPaint paint = new SKPaint
-				{
-					IsAntialias = true,
-					Color = stateColor.WithAlpha((byte)(160f * opacity)),
-					MaskFilter = maskFilter
-				};
-				canvas.DrawCircle(left + 3.5f, baseline - 4f, 4f, paint);
-			}
+			canvas.DrawCircle(left + 3.5f, baseline - 4f, 4f, GetGlowPaintForColor(3f, stateColor.WithAlpha((byte)(160f * opacity))));
 			_fillPaint.Color = stateColor.WithAlpha(alpha);
 			canvas.DrawCircle(left + 3.5f, baseline - 4f, 3.5f, _fillPaint);
 			titleLeft += 12f;
@@ -115,28 +151,35 @@ public sealed partial class IslandRenderer
 		}
 		bool animateShine = progress < 0.999f && !ReduceMotion;
 		float shinePosition = (animateShine ? ((float)(_animationClock * 0.6 % 1.0)) : (-1f));
-		using SKShader progressShader = SKShader.CreateLinearGradient(new SKPoint(fillBounds.Left, 0f), new SKPoint(fillBounds.Right, 0f), (!animateShine) ? new SKColor[2] { stateColor, stateColor } : new SKColor[5]
-		{
-			stateColor,
-			stateColor,
-			BlendColor(stateColor, SKColors.White, 0.45f),
-			stateColor,
-			stateColor
-		}, (!animateShine) ? null : new float[5]
-		{
-			0f,
-			Math.Max(0f, shinePosition - 0.15f),
-			shinePosition,
-			Math.Min(1f, shinePosition + 0.15f),
-			1f
-		}, SKShaderTileMode.Clamp);
-		_fillPaint.Color = GetContrastColor().WithAlpha(alpha);
-		_fillPaint.Shader = progressShader;
-		canvas.DrawRoundRect(fillBounds, radius, radius, _fillPaint);
-		_fillPaint.Shader = null;
 		if (animateShine)
 		{
+			using SKShader progressShader = SKShader.CreateLinearGradient(new SKPoint(fillBounds.Left, 0f), new SKPoint(fillBounds.Right, 0f), new SKColor[5]
+			{
+				stateColor,
+				stateColor,
+				BlendColor(stateColor, SKColors.White, 0.45f),
+				stateColor,
+				stateColor
+			}, new float[5]
+			{
+				0f,
+				Math.Max(0f, shinePosition - 0.15f),
+				shinePosition,
+				Math.Min(1f, shinePosition + 0.15f),
+				1f
+			}, SKShaderTileMode.Clamp);
+			_fillPaint.Color = GetContrastColor().WithAlpha(alpha);
+			_fillPaint.Shader = progressShader;
+			canvas.DrawRoundRect(fillBounds, radius, radius, _fillPaint);
+			_fillPaint.Shader = null;
 			RequestAnimationFrameIfMotionEnabled("DrawTile");
+		}
+		else
+		{
+			_fillPaint.Color = GetContrastColor().WithAlpha(alpha);
+			_fillPaint.Shader = GetTileProgressShader(fillBounds, stateColor);
+			canvas.DrawRoundRect(fillBounds, radius, radius, _fillPaint);
+			_fillPaint.Shader = null;
 		}
 	}
 

@@ -12,7 +12,7 @@ public sealed partial class IslandRenderer
 	private void DrawPowerStatus(SKCanvas canvas, SKRect bounds, ControlsState controls, float opacity)
 	{
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(18f * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(bounds, ScaleByPanelFactor(16f)), _fillPaint);
+		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(16f), _fillPaint);
 		SKPoint iconCenter = new SKPoint(bounds.Left + 19f, bounds.Top + 18f);
 		if (!controls.Power.HasBattery)
 		{
@@ -101,13 +101,13 @@ public sealed partial class IslandRenderer
 			}
 		}
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(16f * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(bounds, ScaleByPanelFactor(13f)), _fillPaint);
+		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(13f), _fillPaint);
 		float optionWidth = bounds.Width / (float)optionCount;
 		if (selectedIndex >= 0)
 		{
 			SKRect rect = SKRect.Create(bounds.Left + _selectedPowerPlanPosition * optionWidth + 3f, bounds.Top + 3f, optionWidth - 6f, bounds.Height - 6f);
 			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(rect, ScaleByPanelFactor(10f)), _fillPaint);
+			DrawRoundRect(canvas, rect, ScaleByPanelFactor(10f), _fillPaint);
 		}
 		for (int index = 0; index < optionCount; index++)
 		{

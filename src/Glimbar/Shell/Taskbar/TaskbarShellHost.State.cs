@@ -22,7 +22,8 @@ namespace Glimbar.Shell.Taskbar;
 internal sealed partial class TaskbarShellHost
 {
 	private const double RefreshIntervalSeconds = 1.0;
-	private const long FullShellRefreshIntervalMs = 5000L;
+	private const long FullShellRefreshIntervalMs = 30000L;
+	private const long BadgeRefreshIntervalMs = 2000L;
 	private const int MetadataCacheLimit = 512;
 	private const int ChangeDelayMilliseconds = 40;
 	private int _bitmapReadFailures;
@@ -30,6 +31,8 @@ internal sealed partial class TaskbarShellHost
 	private bool _trayDirty = true;
 	private bool _reconcileTrayDue = true;
 	private long _nextFullShellRefreshAt;
+	private long _nextBadgeRefreshAt;
+	private static readonly IReadOnlyDictionary<string, AppBadge> EmptyAppBadges = new Dictionary<string, AppBadge>();
 	private readonly Dictionary<nint, (string Key, int ProcessId)> _trayProcessIds = new();
 
 	private void OnTaskbarCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -136,9 +139,26 @@ internal sealed partial class TaskbarShellHost
 			_reconcileTrayDue = true;
 		}
 		RefreshTrayVisibilityIfNeeded(nowMs);
-		QueuePinnedIcons();
 		ShellState previous = _state;
+		bool badgeRefreshDue = nowMs >= _nextBadgeRefreshAt;
 		bool windowsScanned = _windowsDirty || s_tasks == null;
+		bool trayScanned = _trayDirty || _notificationArea == null;
+		bool iconsChanged = _publishedIconVersion != _iconVersion;
+		bool pinsChanged = _publishedPins != _pinnedApps;
+		bool loadingChanged = previous.AllIconsLoading != !_pinsReceived || previous.IconsLoading.Count != _pendingIcons.GetEntryCount();
+		bool pendingIconWork = _pendingIcons.GetEntryCount() > 0 || _pendingLargeIcons.GetEntryCount() > 0 ||
+			(!_suspended && _iconsToRefresh.GetEntryCount() > 0);
+		if (!windowsScanned && !trayScanned && !_reconcileTrayDue && !badgeRefreshDue &&
+			!iconsChanged && !pinsChanged && !loadingChanged && !pendingIconWork)
+		{
+			return;
+		}
+		if (badgeRefreshDue)
+		{
+			_nextBadgeRefreshAt = nowMs + BadgeRefreshIntervalMs;
+		}
+		QueuePinnedIcons();
+		loadingChanged = previous.AllIconsLoading != !_pinsReceived || previous.IconsLoading.Count != _pendingIcons.GetEntryCount();
 		IReadOnlyList<TaskWindow> windows;
 		IReadOnlyDictionary<nint, SKImage> badges;
 		if (windowsScanned)
@@ -158,8 +178,8 @@ internal sealed partial class TaskbarShellHost
 			ReconcileTrayIcons();
 			s_taskbandRelay?.RefreshTaskband();
 		}
-		IReadOnlyDictionary<string, AppBadge> appBadges = _storeBadgeReader.ReadBadges();
-		bool trayScanned = _trayDirty || _notificationArea == null;
+		IReadOnlyDictionary<string, AppBadge> appBadges = badgeRefreshDue
+			? _storeBadgeReader.ReadBadges() : previous.AppBadges ?? EmptyAppBadges;
 		IReadOnlyList<TrayIconState> tray = trayScanned
 			? (_notificationArea == null ? Array.Empty<TrayIconState>() : ReadTrayIcons(_notificationArea))
 			: previous.Tray;
@@ -167,9 +187,9 @@ internal sealed partial class TaskbarShellHost
 		{
 			_trayDirty = false;
 		}
-		bool iconsChanged = _publishedIconVersion != _iconVersion;
-		bool pinsChanged = _publishedPins != _pinnedApps;
-		bool loadingChanged = previous.AllIconsLoading != !_pinsReceived || previous.IconsLoading.Count != _pendingIcons.GetEntryCount();
+		iconsChanged = _publishedIconVersion != _iconVersion;
+		pinsChanged = _publishedPins != _pinnedApps;
+		loadingChanged = previous.AllIconsLoading != !_pinsReceived || previous.IconsLoading.Count != _pendingIcons.GetEntryCount();
 		if (windowsScanned && !previous.Windows.SequenceEqual(windows) || trayScanned && !previous.Tray.SequenceEqual(tray)
 			|| iconsChanged || pinsChanged || loadingChanged || !HaveSameWindowBadges(previous.Badges ?? EmptyWindowBadges, badges)
 			|| !HaveSameAppBadges(previous.AppBadges, appBadges))

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Glimbar.Platform.Windows;
 using Glimbar.Scene;
 using SkiaSharp;
@@ -6,51 +7,89 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKPaint? _imagePathPaint;
+	private SKPathBuilder? _shelfPreviewBuilder;
+	private readonly Dictionary<(SKImage Image, SKRect Bounds), SKShader> _shelfImageShaders = new();
+	private readonly Dictionary<(SKRect Bounds, SKColor Start, SKColor End), SKShader> _shelfVideoShaders = new();
+	private readonly Dictionary<(SKRect Bounds, SKColor Start, SKColor End), SKShader> _shelfFolderShaders = new();
+	private readonly Dictionary<(SKPoint Center, SKColor Mid, SKColor Weak), SKShader> _shelfAudioShaders = new();
+
+	private void ClearShelfPreviewShaders()
+	{
+		foreach (SKShader shader in _shelfImageShaders.Values) shader.Dispose();
+		_shelfImageShaders.Clear();
+		foreach (SKShader shader in _shelfVideoShaders.Values) shader.Dispose();
+		_shelfVideoShaders.Clear();
+		foreach (SKShader shader in _shelfFolderShaders.Values) shader.Dispose();
+		_shelfFolderShaders.Clear();
+		foreach (SKShader shader in _shelfAudioShaders.Values) shader.Dispose();
+		_shelfAudioShaders.Clear();
+	}
+
 	private void DrawShelfImagePreview(SKCanvas canvas, SKRect bounds, SKImage image, float opacity, float hover)
 	{
 		SKRect previewBounds = SKRect.Inflate(bounds, -1f, -1f);
 		DrawCardShadow(canvas, previewBounds, 9f, opacity, hover);
-		using var preview = BuildRoundedRectPath(previewBounds, ScaleByPanelFactor(9f), 0f);
-		FillPathWithImage(canvas, preview, image, previewBounds, opacity);
+		FillRoundRectWithImage(canvas, previewBounds, ScaleByPanelFactor(9f), image, opacity);
 		DrawRoundedOutline(canvas, previewBounds, 9f, opacity);
 	}
 
-	private static void FillPathWithImage(SKCanvas canvas, SKPath path, SKImage image, SKRect bounds, float opacity)
+	private SKShader GetShelfImageShader(SKImage image, SKRect imageBounds)
 	{
-		SKRect imageBounds = GetAspectFillRect(image, bounds);
-		SKMatrix localMatrix = SKMatrix.CreateScaleTranslation(imageBounds.Width / (float)image.Width, imageBounds.Height / (float)image.Height, imageBounds.Left, imageBounds.Top);
-		using SKShader shader = image.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, _mipmapSampling, localMatrix);
-		using SKPaint paint = new SKPaint
+		var key = (image, imageBounds);
+		if (!_shelfImageShaders.TryGetValue(key, out SKShader? shader))
 		{
-			IsAntialias = true,
-			Shader = shader,
-			Color = SKColors.White.WithAlpha((byte)(255f * opacity))
-		};
-		canvas.DrawPath(path, paint);
+			if (_shelfImageShaders.Count >= 32) ClearShelfPreviewShaders();
+			SKMatrix localMatrix = SKMatrix.CreateScaleTranslation(imageBounds.Width / (float)image.Width, imageBounds.Height / (float)image.Height, imageBounds.Left, imageBounds.Top);
+			shader = image.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, _mipmapSampling, localMatrix);
+			_shelfImageShaders[key] = shader;
+		}
+		return shader;
+	}
+
+	private void FillPathWithImage(SKCanvas canvas, SKPath path, SKImage image, SKRect bounds, float opacity)
+	{
+		SKShader shader = GetShelfImageShader(image, GetAspectFillRect(image, bounds));
+		_imagePathPaint ??= new SKPaint { IsAntialias = true };
+		_imagePathPaint.Color = SKColors.White.WithAlpha((byte)(255f * opacity));
+		_imagePathPaint.Shader = shader;
+		canvas.DrawPath(path, _imagePathPaint);
+		_imagePathPaint.Shader = null;
+	}
+
+	private void FillRoundRectWithImage(SKCanvas canvas, SKRect bounds, float radius, SKImage image, float opacity)
+	{
+		_imagePathPaint ??= new SKPaint { IsAntialias = true };
+		_imagePathPaint.Color = SKColors.White.WithAlpha((byte)(255f * opacity));
+		_imagePathPaint.Shader = GetShelfImageShader(image, GetAspectFillRect(image, bounds));
+		DrawRoundRect(canvas, bounds, radius, _imagePathPaint);
+		_imagePathPaint.Shader = null;
 	}
 
 	private void DrawShelfVideoPreview(SKCanvas canvas, SKRect bounds, SKImage? image, float opacity, float hover)
 	{
 		SKRect previewBounds = SKRect.Inflate(bounds, -1f, -1f);
 		DrawCardShadow(canvas, previewBounds, 9f, opacity, hover);
-		using (var preview = BuildRoundedRectPath(previewBounds, ScaleByPanelFactor(9f), 0f))
+		float radius = ScaleByPanelFactor(9f);
+		if (image != null)
 		{
-			if (image != null)
+			FillRoundRectWithImage(canvas, previewBounds, radius, image, opacity);
+		}
+		else
+		{
+			SKColor start = new SKColor(94, 92, 230).WithAlpha((byte)(255f * opacity));
+			SKColor end = new SKColor(10, 132, byte.MaxValue).WithAlpha((byte)(255f * opacity));
+			var key = (previewBounds, start, end);
+			if (!_shelfVideoShaders.TryGetValue(key, out SKShader? shader))
 			{
-				FillPathWithImage(canvas, preview, image, previewBounds, opacity);
+				if (_shelfVideoShaders.Count >= 32) ClearShelfPreviewShaders();
+				shader = SKShader.CreateLinearGradient(new SKPoint(previewBounds.Left, previewBounds.Top), new SKPoint(previewBounds.Right, previewBounds.Bottom), new SKColor[2] { start, end }, SKShaderTileMode.Clamp);
+				_shelfVideoShaders[key] = shader;
 			}
-			else
-			{
-				using SKShader shader = SKShader.CreateLinearGradient(new SKPoint(previewBounds.Left, previewBounds.Top), new SKPoint(previewBounds.Right, previewBounds.Bottom), new SKColor[2]
-				{
-					new SKColor(94, 92, 230).WithAlpha((byte)(255f * opacity)),
-					new SKColor(10, 132, byte.MaxValue).WithAlpha((byte)(255f * opacity))
-				}, SKShaderTileMode.Clamp);
-				_fillPaint.Color = SKColors.White;
-				_fillPaint.Shader = shader;
-				canvas.DrawPath(preview, _fillPaint);
-				_fillPaint.Shader = null;
-			}
+			_fillPaint.Color = SKColors.White;
+			_fillPaint.Shader = shader;
+			DrawRoundRect(canvas, previewBounds, radius, _fillPaint);
+			_fillPaint.Shader = null;
 		}
 		DrawRoundedOutline(canvas, previewBounds, 9f, opacity);
 		SKPoint playCenter = new SKPoint(previewBounds.Left + 11f, previewBounds.Bottom - 11f);
@@ -72,20 +111,26 @@ public sealed partial class IslandRenderer
 		{
 			canvas.DrawCircle(center, discRadius - 3f - (float)grooveIndex * 3.2f, _hairlineStrokePaint);
 		}
-		using (SKShader shader = SKShader.CreateSweepGradient(center, new SKColor[5]
+		SKColor midColor = GetContrastColor().WithAlpha((byte)(48f * opacity));
+		SKColor weakColor = GetContrastColor().WithAlpha((byte)(32f * opacity));
+		var sweepKey = (center, midColor, weakColor);
+		if (!_shelfAudioShaders.TryGetValue(sweepKey, out SKShader? sweepShader))
 		{
-			SKColors.Transparent,
-			GetContrastColor().WithAlpha((byte)(48f * opacity)),
-			SKColors.Transparent,
-			GetContrastColor().WithAlpha((byte)(32f * opacity)),
-			SKColors.Transparent
-		}, new float[5] { 0f, 0.15f, 0.3f, 0.65f, 0.8f }))
-		{
-			_fillPaint.Color = SKColors.White;
-			_fillPaint.Shader = shader;
-			canvas.DrawCircle(center, discRadius - 2f, _fillPaint);
-			_fillPaint.Shader = null;
+			if (_shelfAudioShaders.Count >= 32) ClearShelfPreviewShaders();
+			sweepShader = SKShader.CreateSweepGradient(center, new SKColor[5]
+			{
+				SKColors.Transparent,
+				midColor,
+				SKColors.Transparent,
+				weakColor,
+				SKColors.Transparent
+			}, new float[5] { 0f, 0.15f, 0.3f, 0.65f, 0.8f });
+			_shelfAudioShaders[sweepKey] = sweepShader;
 		}
+		_fillPaint.Color = SKColors.White;
+		_fillPaint.Shader = sweepShader;
+		canvas.DrawCircle(center, discRadius - 2f, _fillPaint);
+		_fillPaint.Shader = null;
 		SKColor labelColor = GetFileTypeGradient(audio).From;
 		_fillPaint.Color = labelColor.WithAlpha((byte)(255f * opacity));
 		canvas.DrawCircle(center, discRadius * 0.36f, _fillPaint);
@@ -97,30 +142,34 @@ public sealed partial class IslandRenderer
 	{
 		SKRect folderBounds = new SKRect(bounds.Left + 2f, bounds.Top + 12f, bounds.Right - 2f, bounds.Bottom - 6f);
 		DrawCardShadow(canvas, folderBounds, 7f, opacity, hover);
-		using (var builder = new SKPathBuilder())
-		{
-			builder.AddRoundRect(new SKRect(folderBounds.Left, folderBounds.Top - 6f, folderBounds.Left + 26f, folderBounds.Top + 10f), 4f, 4f);
-			builder.AddRoundRect(new SKRect(folderBounds.Left, folderBounds.Top - 1f, folderBounds.Right, folderBounds.Bottom), 7f, 7f);
-			using var folder = builder.Detach();
-			_fillPaint.Color = new SKColor(232, 152, 26).WithAlpha((byte)(255f * opacity));
-			canvas.DrawPath(folder, _fillPaint);
-		}
+		var builder = _shelfPreviewBuilder ??= new SKPathBuilder();
+		builder.Reset();
+		builder.AddRoundRect(new SKRect(folderBounds.Left, folderBounds.Top - 6f, folderBounds.Left + 26f, folderBounds.Top + 10f), 4f, 4f);
+		builder.AddRoundRect(new SKRect(folderBounds.Left, folderBounds.Top - 1f, folderBounds.Right, folderBounds.Bottom), 7f, 7f);
+		using SKPath folder = builder.Detach();
+		_fillPaint.Color = new SKColor(232, 152, 26).WithAlpha((byte)(255f * opacity));
+		canvas.DrawPath(folder, _fillPaint);
 		SKRect frontBounds = new SKRect(folderBounds.Left, folderBounds.Top + 7f, folderBounds.Right, folderBounds.Bottom);
-		using SKShader shader = SKShader.CreateLinearGradient(new SKPoint(0f, frontBounds.Top), new SKPoint(0f, frontBounds.Bottom), new SKColor[2]
+		SKColor frontStart = new SKColor(byte.MaxValue, 208, 92).WithAlpha((byte)(255f * opacity));
+		SKColor frontEnd = new SKColor(byte.MaxValue, 176, 46).WithAlpha((byte)(255f * opacity));
+		var key = (frontBounds, frontStart, frontEnd);
+		if (!_shelfFolderShaders.TryGetValue(key, out SKShader? shader))
 		{
-			new SKColor(byte.MaxValue, 208, 92).WithAlpha((byte)(255f * opacity)),
-			new SKColor(byte.MaxValue, 176, 46).WithAlpha((byte)(255f * opacity))
-		}, SKShaderTileMode.Clamp);
+			if (_shelfFolderShaders.Count >= 32) ClearShelfPreviewShaders();
+			shader = SKShader.CreateLinearGradient(new SKPoint(0f, frontBounds.Top), new SKPoint(0f, frontBounds.Bottom), new SKColor[2] { frontStart, frontEnd }, SKShaderTileMode.Clamp);
+			_shelfFolderShaders[key] = shader;
+		}
 		_fillPaint.Color = SKColors.White;
 		_fillPaint.Shader = shader;
-		canvas.DrawRoundRect(new SKRoundRect(frontBounds, 7f), _fillPaint);
+		DrawRoundRect(canvas, frontBounds, 7f, _fillPaint);
 		_fillPaint.Shader = null;
 	}
 
 	private void DrawShelfDocumentPreview(SKCanvas canvas, SKRect bounds, ShelfItem shelfItem, SKImage? page, float opacity, float hover)
 	{
 		SKRect pageBounds = new SKRect(bounds.Left + 7f, bounds.Top, bounds.Right - 7f, bounds.Bottom);
-		using var builder = new SKPathBuilder();
+		var builder = _shelfPreviewBuilder ??= new SKPathBuilder();
+		builder.Reset();
 		builder.MoveTo(pageBounds.Left + 4f, pageBounds.Top);
 		builder.LineTo(pageBounds.Right - 12f, pageBounds.Top);
 		builder.LineTo(pageBounds.Right, pageBounds.Top + 12f);
@@ -131,7 +180,7 @@ public sealed partial class IslandRenderer
 		builder.LineTo(pageBounds.Left, pageBounds.Top + 4f);
 		builder.QuadTo(pageBounds.Left, pageBounds.Top, pageBounds.Left + 4f, pageBounds.Top);
 		builder.Close();
-		using var document = builder.Detach();
+		using SKPath document = builder.Detach();
 		DrawCardShadow(canvas, pageBounds, 4f, opacity, hover);
 		SKColor fileColor = GetFileTypeGradient(shelfItem).From;
 		if (page != null)
@@ -147,15 +196,16 @@ public sealed partial class IslandRenderer
 			_fillPaint.Color = SKColors.Black.WithAlpha((byte)(34f * opacity));
 			for (int lineIndex = 0; lineIndex < 3; lineIndex++)
 			{
-				canvas.DrawRoundRect(new SKRoundRect(SKRect.Create(pageBounds.Left + 6f, pageBounds.Top + 9f + (float)lineIndex * 6f, ((lineIndex == 2) ? 0.55f : 0.8f) * (pageBounds.Width - 12f), 2.5f), 1.2f), _fillPaint);
+				DrawRoundRect(canvas, SKRect.Create(pageBounds.Left + 6f, pageBounds.Top + 9f + (float)lineIndex * 6f, ((lineIndex == 2) ? 0.55f : 0.8f) * (pageBounds.Width - 12f), 2.5f), 1.2f, _fillPaint);
 			}
 		}
+		builder.Reset();
 		builder.MoveTo(pageBounds.Right - 12f, pageBounds.Top);
 		builder.LineTo(pageBounds.Right - 12f, pageBounds.Top + 12f - 2f);
 		builder.QuadTo(pageBounds.Right - 12f, pageBounds.Top + 12f, pageBounds.Right - 12f + 2f, pageBounds.Top + 12f);
 		builder.LineTo(pageBounds.Right, pageBounds.Top + 12f);
 		builder.Close();
-		using var fold = builder.Detach();
+		using SKPath fold = builder.Detach();
 		_fillPaint.Color = BlendColor(fileColor, SKColors.White, 0.35f).WithAlpha((byte)(255f * opacity));
 		canvas.DrawPath(fold, _fillPaint);
 		string extension = shelfItem.Extension.ToUpperInvariant();
@@ -167,7 +217,7 @@ public sealed partial class IslandRenderer
 		{
 			SKRect badgeBounds = SKRect.Create(pageBounds.Left + 4f, pageBounds.Bottom - 20f, pageBounds.Width - 8f, 14f);
 			_fillPaint.Color = fileColor.WithAlpha((byte)(255f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(badgeBounds, 4f), _fillPaint);
+			DrawRoundRect(canvas, badgeBounds, 4f, _fillPaint);
 			_textPaint.Color = SKColors.White.WithAlpha((byte)(255f * opacity));
 			DrawText(canvas, extension, badgeBounds.MidX, badgeBounds.Bottom - 3.5f, SKTextAlign.Center, _monoCaptionFont, _textPaint);
 		}

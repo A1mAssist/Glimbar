@@ -28,10 +28,10 @@ public sealed partial class IslandRenderer
 		if (hover > 0.01f)
 		{
 			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(18f * hover * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(SKRect.Create(left, _noticeScrollTrack.Top, width, _noticeScrollTrack.Height), width / 2f), _fillPaint);
+			DrawRoundRect(canvas, SKRect.Create(left, _noticeScrollTrack.Top, width, _noticeScrollTrack.Height), width / 2f, _fillPaint);
 		}
 		_fillPaint.Color = GetForegroundColor().WithAlpha((byte)((69f + 85f * hover) * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(SKRect.Create(left, _noticeScrollTrack.Top + thumb.Start, width, thumb.Length), width / 2f), _fillPaint);
+		DrawRoundRect(canvas, SKRect.Create(left, _noticeScrollTrack.Top + thumb.Start, width, thumb.Length), width / 2f, _fillPaint);
 		RegisterHit(IslandHit.NoticeScrollbar, hit);
 	}
 

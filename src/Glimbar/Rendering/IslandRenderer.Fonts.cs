@@ -63,6 +63,7 @@ public sealed partial class IslandRenderer
 		_ellipsizedTextCache.Clear();
 		_previewTextCache.Clear();
 		_wrappedTextCache.Clear();
+		_spacedTextLayoutCache.Clear();
 		_noteLayout = default;
 	}
 

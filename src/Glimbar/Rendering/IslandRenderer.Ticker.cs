@@ -9,6 +9,10 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKPaint? _tickerFadePaint;
+	private SKShader? _tickerFadeShader;
+	private SKRect _tickerFadeKey;
+
 	private void DrawTickerStrip(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
 		float baseline = bounds.Bottom - 12f - _metrics.TickerStripHeight / 2f + 4f;
@@ -68,21 +72,22 @@ public sealed partial class IslandRenderer
 				quoteX += entry.Width + 18f;
 			}
 		}
-		using (SKShader shader = SKShader.CreateLinearGradient(new SKPoint(left, 0f), new SKPoint(right, 0f), new SKColor[4]
+		if (_tickerFadeShader is null || _tickerFadeKey != clipBounds)
 		{
-			SKColors.Transparent,
-			SKColors.Black,
-			SKColors.Black,
-			SKColors.Transparent
-		}, new float[4] { 0f, 0.08f, 0.92f, 1f }, SKShaderTileMode.Clamp))
-		{
-			using SKPaint paint = new SKPaint
+			_tickerFadeShader?.Dispose();
+			_tickerFadeShader = SKShader.CreateLinearGradient(new SKPoint(left, 0f), new SKPoint(right, 0f), new SKColor[4]
 			{
-				Shader = shader,
-				BlendMode = SKBlendMode.DstIn
-			};
-			canvas.DrawRect(clipBounds, paint);
+				SKColors.Transparent,
+				SKColors.Black,
+				SKColors.Black,
+				SKColors.Transparent
+			}, new float[4] { 0f, 0.08f, 0.92f, 1f }, SKShaderTileMode.Clamp);
+			_tickerFadeKey = clipBounds;
 		}
+		_tickerFadePaint ??= new SKPaint { BlendMode = SKBlendMode.DstIn };
+		_tickerFadePaint.Shader = _tickerFadeShader;
+		canvas.DrawRect(clipBounds, _tickerFadePaint);
+		_tickerFadePaint.Shader = null;
 		canvas.Restore();
 		canvas.Restore();
 	}

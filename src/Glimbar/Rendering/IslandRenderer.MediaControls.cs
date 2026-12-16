@@ -8,6 +8,8 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKPathBuilder? _bluetoothIconBuilder;
+
 	private void DrawMediaVolumeControls(SKCanvas canvas, SKRect bounds, MediaSnapshot media, float opacity, SKPoint? pointer)
 	{
 		MusicVolume musicVolume = MusicVolume;
@@ -108,7 +110,8 @@ public sealed partial class IslandRenderer
 	{
 		_hairlineStrokePaint.StrokeWidth = 1.6f;
 		_hairlineStrokePaint.Color = color;
-		using SKPathBuilder builder = new SKPathBuilder();
+		var builder = _bluetoothIconBuilder ??= new SKPathBuilder();
+		builder.Reset();
 		builder.MoveTo(x - 4f * scale, y - 4.5f * scale);
 		builder.LineTo(x + 4f * scale, y + 4f * scale);
 		builder.LineTo(x, y + 8f * scale);

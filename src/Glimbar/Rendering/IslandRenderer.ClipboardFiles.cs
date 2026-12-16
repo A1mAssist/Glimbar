@@ -12,6 +12,33 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private readonly Dictionary<(SKRect Bounds, SKColor Start, SKColor End), SKShader> _clipboardFileGradientShaders = new();
+
+	private SKShader GetClipboardFileGradient(SKRect bounds, SKColor start, SKColor end)
+	{
+		var key = (bounds, start, end);
+		if (_clipboardFileGradientShaders.TryGetValue(key, out SKShader? shader))
+		{
+			return shader;
+		}
+		if (_clipboardFileGradientShaders.Count >= 32)
+		{
+			ClearClipboardFileGradientShaders();
+		}
+		shader = SKShader.CreateLinearGradient(new SKPoint(bounds.Left, bounds.Top), new SKPoint(bounds.Right, bounds.Bottom), new SKColor[2] { start, end }, SKShaderTileMode.Clamp);
+		_clipboardFileGradientShaders[key] = shader;
+		return shader;
+	}
+
+	private void ClearClipboardFileGradientShaders()
+	{
+		foreach (SKShader shader in _clipboardFileGradientShaders.Values)
+		{
+			shader.Dispose();
+		}
+		_clipboardFileGradientShaders.Clear();
+	}
+
 	private (SKColor Tint, GlimbarIcon Icon, string Word) GetClipboardFileBadge(IReadOnlyList<string> paths, IReadOnlyList<string>? folders)
 	{
 		if (paths.Count > 1)
@@ -93,29 +120,25 @@ public sealed partial class IslandRenderer
 
 	private void DrawClipboardFileThumbnail(SKCanvas canvas, SKRect bounds, ShelfItem item, SKImage? picture, bool stacked, float opacity)
 	{
-		SKRoundRect rect = new SKRoundRect(bounds, ScaleByPanelFactor(7f));
+		float radius = ScaleByPanelFactor(7f);
 		if (stacked)
 		{
 			_fillPaint.Color = BlendColor(Theme.Pill, GetContrastColor(), 0.08f).WithAlpha((byte)(255f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(SKRect.Inflate(bounds, 2f, 2f), ScaleByPanelFactor(9f)), _fillPaint);
+			DrawRoundRect(canvas, SKRect.Inflate(bounds, 2f, 2f), ScaleByPanelFactor(9f), _fillPaint);
 		}
 		if (picture != null)
 		{
 			canvas.Save();
-			canvas.ClipRoundRect(rect, SKClipOperation.Intersect, antialias: true);
+			ClipRoundRect(canvas, bounds, radius);
 			canvas.DrawImage(picture, GetAspectFillRect(picture, bounds), _mipmapSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
 			canvas.Restore();
 			return;
 		}
 		var (startColor, endColor) = GetFileTypeGradient(item);
-		using SKShader gradient = SKShader.CreateLinearGradient(new SKPoint(bounds.Left, bounds.Top), new SKPoint(bounds.Right, bounds.Bottom), new SKColor[2]
-		{
-			startColor.WithAlpha((byte)(255f * opacity)),
-			endColor.WithAlpha((byte)(255f * opacity))
-		}, SKShaderTileMode.Clamp);
+		SKShader gradient = GetClipboardFileGradient(bounds, startColor.WithAlpha((byte)(255f * opacity)), endColor.WithAlpha((byte)(255f * opacity)));
 		_fillPaint.Color = SKColors.White;
 		_fillPaint.Shader = gradient;
-		canvas.DrawRoundRect(rect, _fillPaint);
+		DrawRoundRect(canvas, bounds, radius, _fillPaint);
 		_fillPaint.Shader = null;
 		IconPainter.DrawCenteredIcon(canvas, GetFileTypeIcon(item), bounds.MidX, bounds.MidY, bounds.Width * 0.5f, SKColors.White.WithAlpha((byte)(240f * opacity)));
 	}

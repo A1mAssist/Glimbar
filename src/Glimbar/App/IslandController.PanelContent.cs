@@ -62,13 +62,14 @@ internal sealed partial class IslandController
 
 	private PanelContent BuildPanelContent(double nowSeconds)
 	{
+		var now = DateTimeOffset.Now;
 		// The input handlers index these same snapshots until the next frame.
-		_shelfItems = SnapshotItems(_shelfService.Items, _shelfItems);
-		_clipboardEntries = SnapshotItems(GetVisibleClipboardEntries(), _clipboardEntries);
+		var shelfItems = _shelfService.Items;
+		if (!ReferenceEquals(shelfItems, _shelfItems))
+			_shelfItems = shelfItems;
+		EnsurePanelClipboardSnapshot();
 		var notices = _noticeGroups.Update(_noticeQueue.Snapshot);
-		_calendarEvents = DemoMode == "devices"
-			? CreateDemoCalendarEvents()
-			: _calendarSubscriptionService.GetUpcomingEvents(DateTimeOffset.Now, 2, _calendarEvents);
+		var events = GetPanelCalendarEvents(now);
 		_panelReminders = SnapshotItems(_reminderStore.Reminders, _panelReminders);
 
 		bool fullscreen = _islandWindows.Any(window => window.IsFullscreenOrGame);
@@ -89,10 +90,10 @@ internal sealed partial class IslandController
 			PhoneTabAvailable: _settings.PhoneShare,
 			Timer: _focusTimer,
 			TimerNow: nowSeconds,
-			Events: _calendarEvents,
-			CalendarStatus: GetCalendarStatus(),
+			Events: events,
+			CalendarStatus: GetPanelCalendarStatus(),
 			Weather: _weatherService.WeatherSnapshot,
-			Reminders: new RemindersState(_panelReminders, _remindersExpanded, DateTimeOffset.Now),
+			Reminders: new RemindersState(_panelReminders, _remindersExpanded, now),
 			Stats: _systemStatsReader.Current,
 			Widgets: GetEnabledWidgetTiles(_settings),
 			Fps: fullscreen ? _fpsCounterPermission.GetSmoothedFps() : null,
@@ -100,12 +101,11 @@ internal sealed partial class IslandController
 			Call: call,
 			Recording: GetRecordingState(),
 			Ticker: quotes,
-			TickerStatus: GetTickerStatus(quotes),
+			TickerStatus: GetPanelTickerStatus(quotes),
 			Tiles: _tileBoard.Tiles,
 			Phone: DemoMode == "phone" ? DemoPhoneState.Value with { Receiving = _phoneReceiving } : GetPhoneShareState(),
 			Controls: controls,
-			Launcher: new LauncherState(_pinnedAppLauncher.Slots, _screenRecorder.IsRecording(), ScreenRecorder.IsCaptureSupported(),
-				_captureItems ??= _captureLibraryWatcher.GetCaptures, _captureThumbnail ??= _captureLibraryWatcher.GetOrQueueThumbnail),
+			Launcher: GetPanelLauncherState(),
 			Downloads: _downloadFolderWatcher.ActiveDownloads,
 			Exports: _exportFolderWatcher.ActiveExports,
 			Privacy: _settings.ShowPrivacyIndicator ? _privacyConsentMonitor.Snapshot : PrivacySnapshot.None,
@@ -115,16 +115,16 @@ internal sealed partial class IslandController
 			OutputName: controls.OutputName,
 			InputName: controls.InputName,
 			Picker: _devicePickerState,
-			ControlList: GetControlListState(),
+			ControlList: GetPanelControlListState(),
 			Agents: GetAgentsPanelState(),
 			ShelfThumbnail: _shelfThumbnail ??= _shelfThumbnailCache.GetOrRequest,
 			ShelfScroll: Math.Clamp(_shelfScroll, 0f, Math.Max(0, _shelfItems.Count - 1)),
 			ClipboardFilter: _clipFilter,
 			Snippets: DemoMode == "clipboard" && _settings.Snippets.Count == 0 ? DemoSnippets : _settings.Snippets,
-			Extras: BuildWidgetExtras(),
+			Extras: BuildWidgetExtras(now),
 			NoticeOpen: _selectedNotice,
 			PrivacyApps: _settings.ShowPrivacyIndicator ? _privacyConsentMonitor.FilteredSensorUses : null,
-			Idle: GetIdleShow(nowSeconds),
+			Idle: GetPanelIdleShow(nowSeconds),
 			ShelfSelect: _shelfSelection,
 			NoticeFronts: _noticeGroups.Positions,
 			NoticeExpanded: _noticeGroups.Expanded,
@@ -153,15 +153,6 @@ internal sealed partial class IslandController
 		NightLightStrength: _nightLightStrength,
 		Plans: _selectedPowerPlanRow);
 
-	private string GetCalendarStatus()
-	{
-		if (_settings.CalendarIcsUrl.Length == 0)
-			return GlimbarLocalization.Translate("Add an .ics link in settings");
-
-		return GlimbarLocalization.Translate(_calendarSubscriptionService.GetLastError().Length > 0
-			? "Calendar unavailable" : "No upcoming events");
-	}
-
 	private RecordingActivity GetRecordingState()
 	{
 		bool recording = _screenRecorder.IsRecording();
@@ -170,18 +161,10 @@ internal sealed partial class IslandController
 			: RecordingActivity.Empty;
 	}
 
-	private string GetTickerStatus(IReadOnlyList<Quote> quotes)
-	{
-		if (_priceTicker is null || !_priceTicker.HasSymbols() || quotes.Count != 0)
-			return "";
-		string status = _priceTicker.GetStatusMessage();
-		return GlimbarLocalization.Translate(status.Length > 0 ? status : "Loading prices");
-	}
-
 	private float? GetDownloadFraction(double nowSeconds)
 	{
 		bool active = _downloadFolderWatcher.HasActiveDownloads();
-		float? progress = active ? TaskProgressEstimator.Estimate(_taskbarShellHost?.ShellState.Windows) : null;
+		float? progress = active ? GetPanelTaskProgress(_taskbarShellHost?.ShellState.Windows) : null;
 		return _stickyValue.Update(progress, active, nowSeconds);
 	}
 

@@ -68,6 +68,6 @@ public sealed partial class IslandRenderer
 	private void DrawCardShadow(SKCanvas canvas, SKRect bounds, float radius, float opacity, float hover)
 	{
 		SKPaint paint = GetGlowPaintForColor(3f + 3f * hover, SKColors.Black.WithAlpha((byte)((112f + 48f * hover) * opacity)));
-		canvas.DrawRoundRect(new SKRoundRect(SKRect.Create(bounds.Left + 2f, bounds.Top + 3f + 2f * hover, bounds.Width - 4f, bounds.Height), ScaleByPanelFactor(radius)), paint);
+		DrawRoundRect(canvas, SKRect.Create(bounds.Left + 2f, bounds.Top + 3f + 2f * hover, bounds.Width - 4f, bounds.Height), ScaleByPanelFactor(radius), paint);
 	}
 }

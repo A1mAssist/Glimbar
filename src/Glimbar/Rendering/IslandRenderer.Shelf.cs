@@ -12,6 +12,8 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKPathBuilder? _shelfPlaceholderBuilder;
+
 	private void DrawShelfPanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
 		SKPoint? pointer = GetPanelPointer();
@@ -71,7 +73,7 @@ public sealed partial class IslandRenderer
 			float dragPulse = (ReduceMotion ? 1f : (0.6f + 0.4f * MathF.Sin((float)_animationClock * 5.2f)));
 			_hairlineStrokePaint.StrokeWidth = 1.5f;
 			_hairlineStrokePaint.Color = GetAccentColor().WithAlpha((byte)(224f * dragPulse * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(SKRect.Inflate(stripBounds, 4f, 2f), ScaleByPanelFactor(16f)), _hairlineStrokePaint);
+			DrawRoundRect(canvas, SKRect.Inflate(stripBounds, 4f, 2f), ScaleByPanelFactor(16f), _hairlineStrokePaint);
 			RequestAnimationFrameIfMotionEnabled("DrawShelf");
 		}
 	}
@@ -146,13 +148,13 @@ public sealed partial class IslandRenderer
 			_hairlineStrokePaint.StrokeWidth = 1.4f;
 			_hairlineStrokePaint.PathEffect = pathEffect;
 			_hairlineStrokePaint.Color = outlineColor.WithAlpha((byte)((float)(dragActive ? 240 : 64) * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(dropBounds, ScaleByPanelFactor(16f)), _hairlineStrokePaint);
+			DrawRoundRect(canvas, dropBounds, ScaleByPanelFactor(16f), _hairlineStrokePaint);
 			_hairlineStrokePaint.PathEffect = null;
 		}
 		if (dragActive)
 		{
 			_fillPaint.Color = GetAccentColor().WithAlpha((byte)(20f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(dropBounds, ScaleByPanelFactor(16f)), _fillPaint);
+			DrawRoundRect(canvas, dropBounds, ScaleByPanelFactor(16f), _fillPaint);
 			RequestAnimationFrameIfMotionEnabled("DrawShelfEmpty");
 		}
 		float stackCenterX = dropBounds.Left + 70f;
@@ -199,20 +201,22 @@ public sealed partial class IslandRenderer
 				break;
 			case 1:
 				{
-					using var builder = new SKPathBuilder();
+					var builder = _shelfPlaceholderBuilder ??= new SKPathBuilder();
+					builder.Reset();
 					builder.MoveTo(centerX - 14f, centerY - 20f);
 					builder.LineTo(centerX + 6f, centerY - 20f);
 					builder.LineTo(centerX + 14f, centerY - 12f);
 					builder.LineTo(centerX + 14f, centerY + 18f);
 					builder.LineTo(centerX - 14f, centerY + 18f);
 					builder.Close();
-					using var document = builder.Detach();
+					using SKPath document = builder.Detach();
 					canvas.DrawPath(document, _hairlineStrokePaint);
 					break;
 				}
 			default:
 				{
-					using var builder = new SKPathBuilder();
+					var builder = _shelfPlaceholderBuilder ??= new SKPathBuilder();
+					builder.Reset();
 					builder.MoveTo(centerX - 17f, centerY - 12f);
 					builder.LineTo(centerX - 5f, centerY - 12f);
 					builder.LineTo(centerX - 1f, centerY - 8f);
@@ -220,7 +224,7 @@ public sealed partial class IslandRenderer
 					builder.LineTo(centerX + 17f, centerY + 14f);
 					builder.LineTo(centerX - 17f, centerY + 14f);
 					builder.Close();
-					using var folder = builder.Detach();
+					using SKPath folder = builder.Detach();
 					canvas.DrawPath(folder, _hairlineStrokePaint);
 					break;
 				}
@@ -232,11 +236,11 @@ public sealed partial class IslandRenderer
 	{
 		using SKPathEffect pathEffect = SKPathEffect.CreateDash(new float[2] { 5f, 4f }, ReduceMotion ? 0f : ((float)(_animationClock * 14.0 % 9.0)));
 		_fillPaint.Color = GetAccentColor().WithAlpha((byte)(26f * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(bounds, ScaleByPanelFactor(12f)), _fillPaint);
+		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(12f), _fillPaint);
 		_hairlineStrokePaint.StrokeWidth = 1.4f;
 		_hairlineStrokePaint.PathEffect = pathEffect;
 		_hairlineStrokePaint.Color = GetAccentColor().WithAlpha((byte)(224f * opacity));
-		canvas.DrawRoundRect(new SKRoundRect(SKRect.Inflate(bounds, -0.7f, -0.7f), ScaleByPanelFactor(11.3f)), _hairlineStrokePaint);
+		DrawRoundRect(canvas, SKRect.Inflate(bounds, -0.7f, -0.7f), ScaleByPanelFactor(11.3f), _hairlineStrokePaint);
 		_hairlineStrokePaint.PathEffect = null;
 		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Plus, bounds.MidX, bounds.MidY, 18f, GetAccentColor().WithAlpha((byte)(255f * opacity)));
 	}
@@ -257,10 +261,10 @@ public sealed partial class IslandRenderer
 		{
 			SKRect selectionBounds = SKRect.Inflate(previewBounds, 3f, 3f);
 			_fillPaint.Color = GetAccentColor().WithAlpha((byte)(46f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(selectionBounds, ScaleByPanelFactor(12f)), _fillPaint);
+			DrawRoundRect(canvas, selectionBounds, ScaleByPanelFactor(12f), _fillPaint);
 			_hairlineStrokePaint.StrokeWidth = 1.5f;
 			_hairlineStrokePaint.Color = GetAccentColor().WithAlpha((byte)(208f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(SKRect.Inflate(selectionBounds, -0.75f, -0.75f), ScaleByPanelFactor(11.25f)), _hairlineStrokePaint);
+			DrawRoundRect(canvas, SKRect.Inflate(selectionBounds, -0.75f, -0.75f), ScaleByPanelFactor(11.25f), _hairlineStrokePaint);
 		}
 		canvas.Save();
 		canvas.Translate(0f, -3f * hoverAlpha);

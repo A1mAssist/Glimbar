@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using Glimbar.Scene;
 using Glimbar.Platform.Windows;
@@ -8,6 +9,33 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private readonly Dictionary<(SKRect Bounds, SKColor Top, SKColor Bottom), SKShader> _noticeIconGradientShaders = new();
+
+	private SKShader GetNoticeIconGradient(SKRect bounds, SKColor top, SKColor bottom)
+	{
+		var key = (bounds, top, bottom);
+		if (_noticeIconGradientShaders.TryGetValue(key, out SKShader? shader))
+		{
+			return shader;
+		}
+		if (_noticeIconGradientShaders.Count >= 32)
+		{
+			ClearNoticeIconGradientShaders();
+		}
+		shader = SKShader.CreateLinearGradient(new SKPoint(bounds.Left, bounds.Top), new SKPoint(bounds.Right, bounds.Bottom), new SKColor[2] { top, bottom }, SKShaderTileMode.Clamp);
+		_noticeIconGradientShaders[key] = shader;
+		return shader;
+	}
+
+	private void ClearNoticeIconGradientShaders()
+	{
+		foreach (SKShader shader in _noticeIconGradientShaders.Values)
+		{
+			shader.Dispose();
+		}
+		_noticeIconGradientShaders.Clear();
+	}
+
 	private void DrawNoticeIcon(SKCanvas canvas, SKRect bounds, NotificationItem item, float opacity)
 	{
 		byte alpha = (byte)(255f * opacity);
@@ -15,25 +43,19 @@ public sealed partial class IslandRenderer
 		if (icon != null)
 		{
 			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(20f * opacity));
-			canvas.DrawRoundRect(new SKRoundRect(bounds, ScaleByPanelFactor(8f)), _fillPaint);
+			DrawRoundRect(canvas, bounds, ScaleByPanelFactor(8f), _fillPaint);
 			canvas.Save();
-			canvas.ClipRoundRect(new SKRoundRect(SKRect.Inflate(bounds, -3f, -3f), ScaleByPanelFactor(6f)), SKClipOperation.Intersect, antialias: true);
+			ClipRoundRect(canvas, SKRect.Inflate(bounds, -3f, -3f), ScaleByPanelFactor(6f));
 			canvas.DrawImage(icon, GetAspectFillRect(icon, SKRect.Inflate(bounds, -3f, -3f)), _mipmapSampling, GetSolidPaintForColor(SKColors.White.WithAlpha(alpha)));
 			canvas.Restore();
 			return;
 		}
 		SKColor color = NoticeIconPalette[(uint)GetPaletteSeed(item.AppName) % (uint)NoticeIconPalette.Length];
-		using (SKShader shader = SKShader.CreateLinearGradient(new SKPoint(bounds.Left, bounds.Top), new SKPoint(bounds.Right, bounds.Bottom), new SKColor[2]
-		{
-			color.WithAlpha(alpha),
-			BlendColor(color, SKColors.Black, 0.35f).WithAlpha(alpha)
-		}, SKShaderTileMode.Clamp))
-		{
-			_fillPaint.Color = SKColors.White;
-			_fillPaint.Shader = shader;
-			canvas.DrawRoundRect(new SKRoundRect(bounds, ScaleByPanelFactor(8f)), _fillPaint);
-			_fillPaint.Shader = null;
-		}
+		SKShader shader = GetNoticeIconGradient(bounds, color.WithAlpha(alpha), BlendColor(color, SKColors.Black, 0.35f).WithAlpha(alpha));
+		_fillPaint.Color = SKColors.White;
+		_fillPaint.Shader = shader;
+		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(8f), _fillPaint);
+		_fillPaint.Shader = null;
 		if (item.Glyph != NoticeGlyph.None)
 		{
 			DrawNoticeGlyph(canvas, item.Glyph, bounds.MidX, bounds.MidY, 15f, SKColors.White.WithAlpha(alpha));

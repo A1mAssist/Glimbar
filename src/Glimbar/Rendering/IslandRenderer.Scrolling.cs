@@ -5,6 +5,12 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKPaint? _edgeFadePaint;
+	private SKShader? _horizontalEdgeFadeShader;
+	private (SKRect Bounds, bool FadeLeft, bool FadeRight) _horizontalEdgeFadeKey;
+	private SKShader? _verticalEdgeFadeShader;
+	private (SKRect Bounds, bool FadeTop, bool FadeBottom) _verticalEdgeFadeKey;
+
 	private void DrawStripNavigation(SKCanvas canvas, SKRect bounds, bool canGoBack, bool canGoForward, float opacity, SKPoint? pointer)
 	{
 		if (canGoBack)
@@ -39,51 +45,59 @@ public sealed partial class IslandRenderer
 		{
 			return;
 		}
-		using SKShader shader = SKShader.CreateLinearGradient(new SKPoint(bounds.Left, 0f), new SKPoint(bounds.Right, 0f), new SKColor[4]
+		var key = (bounds, fadeLeft, fadeRight);
+		if (_horizontalEdgeFadeShader is null || _horizontalEdgeFadeKey != key)
 		{
-			fadeLeft ? SKColors.Transparent : SKColors.Black,
-			SKColors.Black,
-			SKColors.Black,
-			fadeRight ? SKColors.Transparent : SKColors.Black
-		}, new float[4]
-		{
-			0f,
-			18f / bounds.Width,
-			1f - 18f / bounds.Width,
-			1f
-		}, SKShaderTileMode.Clamp);
-		using SKPaint paint = new SKPaint
-		{
-			Shader = shader,
-			BlendMode = SKBlendMode.DstIn
-		};
-		canvas.DrawRect(bounds, paint);
+			_horizontalEdgeFadeShader?.Dispose();
+			_horizontalEdgeFadeShader = SKShader.CreateLinearGradient(new SKPoint(bounds.Left, 0f), new SKPoint(bounds.Right, 0f), new SKColor[4]
+			{
+				fadeLeft ? SKColors.Transparent : SKColors.Black,
+				SKColors.Black,
+				SKColors.Black,
+				fadeRight ? SKColors.Transparent : SKColors.Black
+			}, new float[4]
+			{
+				0f,
+				18f / bounds.Width,
+				1f - 18f / bounds.Width,
+				1f
+			}, SKShaderTileMode.Clamp);
+			_horizontalEdgeFadeKey = key;
+		}
+		_edgeFadePaint ??= new SKPaint { BlendMode = SKBlendMode.DstIn };
+		_edgeFadePaint.Shader = _horizontalEdgeFadeShader;
+		canvas.DrawRect(bounds, _edgeFadePaint);
+		_edgeFadePaint.Shader = null;
 	}
 
-	private static void DrawClipboardDivider(SKCanvas canvas, SKRect bounds, bool fadeTop, bool fadeBottom)
+	private void DrawClipboardDivider(SKCanvas canvas, SKRect bounds, bool fadeTop, bool fadeBottom)
 	{
 		if (!fadeTop && !fadeBottom)
 		{
 			return;
 		}
-		using SKShader shader = SKShader.CreateLinearGradient(new SKPoint(0f, bounds.Top), new SKPoint(0f, bounds.Bottom), new SKColor[4]
+		var key = (bounds, fadeTop, fadeBottom);
+		if (_verticalEdgeFadeShader is null || _verticalEdgeFadeKey != key)
 		{
-			fadeTop ? SKColors.Transparent : SKColors.Black,
-			SKColors.Black,
-			SKColors.Black,
-			fadeBottom ? SKColors.Transparent : SKColors.Black
-		}, new float[4]
-		{
-			0f,
-			14f / bounds.Height,
-			1f - 14f / bounds.Height,
-			1f
-		}, SKShaderTileMode.Clamp);
-		using SKPaint paint = new SKPaint
-		{
-			Shader = shader,
-			BlendMode = SKBlendMode.DstIn
-		};
-		canvas.DrawRect(bounds, paint);
+			_verticalEdgeFadeShader?.Dispose();
+			_verticalEdgeFadeShader = SKShader.CreateLinearGradient(new SKPoint(0f, bounds.Top), new SKPoint(0f, bounds.Bottom), new SKColor[4]
+			{
+				fadeTop ? SKColors.Transparent : SKColors.Black,
+				SKColors.Black,
+				SKColors.Black,
+				fadeBottom ? SKColors.Transparent : SKColors.Black
+			}, new float[4]
+			{
+				0f,
+				14f / bounds.Height,
+				1f - 14f / bounds.Height,
+				1f
+			}, SKShaderTileMode.Clamp);
+			_verticalEdgeFadeKey = key;
+		}
+		_edgeFadePaint ??= new SKPaint { BlendMode = SKBlendMode.DstIn };
+		_edgeFadePaint.Shader = _verticalEdgeFadeShader;
+		canvas.DrawRect(bounds, _edgeFadePaint);
+		_edgeFadePaint.Shader = null;
 	}
 }

@@ -27,15 +27,15 @@ public sealed partial class IslandRenderer
 		}
 
 		byte alpha = (byte)(255 * opacity);
-		using var shape = new SKRoundRect(bounds, ScaleByPanelFactor(14));
+		float radius = ScaleByPanelFactor(14);
 		_fillPaint.Color = Theme.Pill.WithAlpha(alpha);
-		canvas.DrawRoundRect(shape, _fillPaint);
+		DrawRoundRect(canvas, bounds, radius, _fillPaint);
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)((20 + 10 * hover) * opacity));
-		canvas.DrawRoundRect(shape, _fillPaint);
+		DrawRoundRect(canvas, bounds, radius, _fillPaint);
 		if (!visible.IsEmpty) RegisterHit(IslandHit.NoticeItem, visible, row.Index);
 
 		canvas.Save();
-		canvas.ClipRoundRect(shape, SKClipOperation.Intersect, antialias: true);
+		ClipRoundRect(canvas, bounds, radius);
 		var icon = SKRect.Create(bounds.Left + 8, bounds.Top + 8, 28, 28);
 		DrawNoticeIcon(canvas, icon, entry.Item, opacity);
 		if (CanOpenNotice(entry) && !visible.IsEmpty)

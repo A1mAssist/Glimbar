@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Widgets;
 using Glimbar.Platform;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
@@ -14,6 +15,12 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
+	private const double DormantMaintenanceSeconds = 1.0;
+	private const uint DormantTaskbarPollDelayMs = 100u;
+	private const uint DormantFocusTimerDelayMs = 250u;
+	private const uint DormantIdleDelayMs = 1000u;
+	private double _nextDormantMaintenanceAt;
+
 	private void RunRenderLoop()
 	{
 		HookGraphicsDeviceStall();
@@ -46,16 +53,61 @@ internal sealed partial class IslandController
 				diagnostics.WorkPhase(1);
 				var (nearby, open, refreshLayout) = UpdateWindowInteraction(now, diagnostics);
 				RefreshDesktopWidgetVisibility(now);
-				RefreshWidgetPanel();
 				double hudRemaining = UpdateHudVisibility(now, open);
+				TickAnimationClock(now);
 
+				bool redrawAll = _redraw.Consume();
+				bool visibleIsland = HasVisibleIslandWindow();
+				bool activeTaskbar = NeedsTaskbarOverlayFrame(now);
+				bool activeRing = IsAltTabRingOpen() || NeedsAltTabRingFrame() || !_ringKeys.IsEmpty;
+				bool activeSnow = ShouldRunDesktopSnow() || _snowSimulation.IsAnimating;
+				bool active = redrawAll || visibleIsland || activeTaskbar || activeRing || activeSnow || _chromaActive;
+				bool desktopWidgetsConfigured = _desktopLayout.Visible != WidgetTiles.None ||
+					!_desktopLayout.Items.IsEmpty || _requestedWidgetWallpaper;
+
+				if (!active)
+				{
+					if (now >= _nextDormantMaintenanceAt)
+					{
+						_nextDormantMaintenanceAt = now + DormantMaintenanceSeconds;
+						RefreshWidgetPanel();
+						SynchronizeFrameContent(now, diagnostics);
+						TickSnow(now);
+						TickMemoryMaintenance(false);
+						TickGraphicsAdapterWatcher(now);
+						CheckStallAndMemory(now);
+						if (_redraw.Consume())
+						{
+							redrawAll = true;
+							active = true;
+						}
+					}
+					if (!active && HasTaskbarOverlayWork(now) && TickHiddenTaskbarFrame(now, refreshLayout))
+						active = true;
+					if (!active && desktopWidgetsConfigured)
+					{
+						panelFrame.Begin(now);
+						RenderDesktopWidgets(now, panelFrame);
+					}
+					diagnostics.WorkPhase(17);
+					if (!active)
+					{
+						OverlayWindow.WaitForMessages([], GetDormantWaitDelay(now));
+						previousFrame = Stopwatch.GetTimestamp();
+						failures = 0;
+						continue;
+					}
+				}
+
+				RefreshWidgetPanel();
 				long timestamp = Stopwatch.GetTimestamp();
 				float elapsed = (float)Stopwatch.GetElapsedTime(previousFrame, timestamp).TotalSeconds;
 				previousFrame = timestamp;
 				bool battery = IsOnBatteryPower();
-				bool islandAnimating = AdvanceIslandAnimations(elapsed, battery);
+				bool islandAnimating = visibleIsland && AdvanceIslandAnimations(elapsed, battery);
 				diagnostics.WorkPhase(5);
-				TickTaskbarFrame(now, elapsed, refreshLayout, HasForegroundFullscreenContent(), ref nearby, diagnostics);
+				if (HasTaskbarOverlayWork(now))
+					TickTaskbarFrame(now, elapsed, refreshLayout, HasForegroundFullscreenContent(), ref nearby, diagnostics);
 				bool animating = islandAnimating | NeedsTaskbarAnimationFrame();
 				TickAltTabRing(now, elapsed);
 				TickGraphicsAdapterWatcher(now);
@@ -65,13 +117,12 @@ internal sealed partial class IslandController
 				bool statsVisible = SynchronizeFrameContent(now, diagnostics);
 				diagnostics.WorkPhase(11);
 				LogWallpaperStartupOnce(now);
-				TickAnimationClock(now);
 				diagnostics.WorkPhase(12);
 
 				panelFrame.Begin(now);
 				RenderDesktopWidgets(now, panelFrame);
 				diagnostics.WorkPhase(13);
-				var (visible, drewIsland, skipped) = RenderIslands(now, battery, diagnostics, panelFrame);
+				var (visible, drewIsland, skipped) = RenderIslands(now, battery, diagnostics, panelFrame, redrawAll);
 				diagnostics.WorkPhase(14);
 				LogMemoryGrowth("the island's pass");
 				bool drewTaskbar = UpdateTaskbarBars();
@@ -265,10 +316,12 @@ internal sealed partial class IslandController
 		bool animating = false;
 		foreach (var window in _islandWindows)
 		{
+			if (window.IsHidden)
+				continue;
 			int steps = PerformanceProfile.GetFrameStepCount(_settings.Motion, window.RefreshRate, battery, window.IsFullscreenOrGame);
 			window.CompositionRenderer.SyncInterval = window.ScrollPhysics.GetSubsteps(steps);
 			window.PanelController.AdvanceAnimations(elapsed);
-			animating |= (window.PanelController.IsAnimating || window.Renderer.NeedsRedraw) && !window.IsHidden;
+			animating |= window.PanelController.IsAnimating || window.Renderer.NeedsRedraw;
 		}
 		return animating;
 	}
@@ -306,10 +359,9 @@ internal sealed partial class IslandController
 		return statsVisible;
 	}
 
-	private (bool Visible, bool Drew, bool Skipped) RenderIslands(double now, bool battery, LoopDiagnostics diagnostics, PanelFrame panelFrame)
+	private (bool Visible, bool Drew, bool Skipped) RenderIslands(double now, bool battery, LoopDiagnostics diagnostics, PanelFrame panelFrame, bool redrawAll)
 	{
 		bool visible = false, drew = false, skipped = false;
-		bool redrawAll = _redraw.Consume();
 		foreach (var window in _islandWindows)
 		{
 			if (window.IsHidden)
@@ -374,13 +426,13 @@ internal sealed partial class IslandController
 
 	private void WaitForNextUpdate(double now, bool nearby, bool statsVisible, double hudRemaining)
 	{
-		if (_chromaActive || IsMediaVisibleWithMotionSetting(false) || _islandWindows.Any(window => !window.IsHidden && window.Renderer.NeedsAnimationFrame))
+		if (_chromaActive || IsMediaVisibleOnVisibleWindow(false) || _islandWindows.Any(window => !window.IsHidden && window.Renderer.NeedsAnimationFrame))
 		{
 			double start = _uptimeStopwatch.Elapsed.TotalSeconds;
 			if (_islandWindows.Any(window => window.PanelController.Mode == IslandMode.Expanded))
 				_lastInteractionAt = start;
 			TickMemoryMaintenance(nearby);
-			double interval = GetNextAnimationIntervalSeconds();
+			double interval = GetRenderLoopAnimationIntervalSeconds();
 			if (_nextAnimatedFrameAt < start - interval)
 				_nextAnimatedFrameAt = start;
 			OverlayWindow.WaitForAnimation(Math.Min((_nextAnimatedFrameAt - start) * 1000, GetSnowFrameDelayMs(start)));
@@ -420,6 +472,54 @@ internal sealed partial class IslandController
 		return statsVisible || _focusTimer.IsRunning() || IsIdleOrStatsVisible() || HasLiveWidgetPanel() ||
 			HasNonIdleAgentSession() || _activeDurationTracker.IsSessionActive || _downloadFolderWatcher.NeedsPolling() ||
 			_exportFolderWatcher.NeedsPolling() || _screenRecorder.IsRecording() ||
-			DemoRecording || IsMediaVisibleWithMotionSetting(true);
+			DemoRecording || IsMediaVisibleOnVisibleWindow(true);
+	}
+
+	private bool HasVisibleIslandWindow()
+	{
+		foreach (var window in _islandWindows)
+			if (!window.IsHidden)
+				return true;
+		return false;
+	}
+
+	private bool IsMediaVisibleOnVisibleWindow(bool side)
+	{
+		if (!_mediaSession.Snapshot.IsPlaying)
+			return false;
+		foreach (var window in _islandWindows)
+		{
+			if (window.IsHidden || window.PanelController.ReduceMotion != side)
+				continue;
+			var controller = window.PanelController;
+			if (controller.Mode == IslandMode.Compact ||
+				(controller.Mode == IslandMode.Expanded && controller.CurrentPanel == CardPanel.Media))
+				return true;
+		}
+		return false;
+	}
+
+	private double GetRenderLoopAnimationIntervalSeconds()
+	{
+		if (!IsMediaVisibleOnVisibleWindow(false) &&
+			!_islandWindows.Any(window => !window.IsHidden && window.Renderer.NeedsAnimationFrame))
+		{
+			if (!_chromaActive || _chromaOnIslandOrBar)
+				return GetAnimationClockFrameIntervalSeconds();
+			return 1.0 / 12.0;
+		}
+		return GetScrollAwareFrameIntervalSeconds();
+	}
+
+	private uint GetDormantWaitDelay(double now)
+	{
+		if (NeedsHiddenTaskbarPointerPoll())
+			return DormantTaskbarPollDelayMs;
+		if (_focusTimer.IsRunning())
+			return DormantFocusTimerDelayMs;
+		double hudRemaining = _hudVisibleUntil - now;
+		if (hudRemaining > 0)
+			return FrameScheduling.LimitDelay(DormantIdleDelayMs, hudRemaining);
+		return DormantIdleDelayMs;
 	}
 }
