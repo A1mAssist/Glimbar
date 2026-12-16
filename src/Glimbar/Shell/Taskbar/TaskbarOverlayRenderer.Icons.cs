@@ -32,12 +32,12 @@ public sealed partial class TaskbarOverlayRenderer
 	private static readonly object KeepOriginalColor = new();
 	private SKPaint? _lightTrayPaint;
 
-	private LucideIcon TrayChevron => Edge switch
+	private GlimbarIcon TrayChevron => Edge switch
 	{
-		IslandSide.Left => LucideIcon.ChevronRight,
-		IslandSide.Right => LucideIcon.ChevronLeft,
-		IslandSide.Top => LucideIcon.ChevronDown,
-		_ => LucideIcon.ChevronUp
+		IslandSide.Left => GlimbarIcon.ChevronRight,
+		IslandSide.Right => GlimbarIcon.ChevronLeft,
+		IslandSide.Top => GlimbarIcon.ChevronDown,
+		_ => GlimbarIcon.ChevronUp
 	};
 
 	private void DrawIconImage(SKCanvas canvas, SKImage image, SKRect bounds)

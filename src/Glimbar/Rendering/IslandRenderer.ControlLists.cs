@@ -137,7 +137,7 @@ public sealed partial class IslandRenderer
 		float textRight = bounds.Right - 9f;
 		if (row.Locked)
 		{
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Lock, textRight - 5f, bounds.MidY, 11f, GetMutedTextColor(144, opacity));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Lock, textRight - 5f, bounds.MidY, 11f, GetMutedTextColor(144, opacity));
 			textRight -= 17f;
 		}
 		bool showHover = hover > 0.5f && row.Hover.Length > 0 && !row.Busy;
@@ -155,16 +155,16 @@ public sealed partial class IslandRenderer
 			SKTextAlign.Left, _captionFont, _textPaint);
 	}
 
-	private static LucideIcon GetControlRowIcon(ControlListKind kind, ControlListRow row) => kind switch
+	private static GlimbarIcon GetControlRowIcon(ControlListKind kind, ControlListRow row) => kind switch
 	{
 		ControlListKind.WiFi => row.Bars switch
 		{
-			0 => LucideIcon.WifiOff,
-			1 => LucideIcon.WifiLow,
-			2 => LucideIcon.WifiHigh,
-			_ => LucideIcon.Wifi,
+			0 => GlimbarIcon.WifiOff,
+			1 => GlimbarIcon.WifiLow,
+			2 => GlimbarIcon.WifiHigh,
+			_ => GlimbarIcon.Wifi,
 		},
-		ControlListKind.PowerPlans => row.Active ? LucideIcon.Check : LucideIcon.Zap,
+		ControlListKind.PowerPlans => row.Active ? GlimbarIcon.Check : GlimbarIcon.Zap,
 		_ => GetBatteryDeviceIcon(row.Device),
 	};
 
@@ -193,14 +193,14 @@ public sealed partial class IslandRenderer
 		DrawNightLightStrengthLabel(filled, controls.NightLight ? new SKColor(28, 18, 0) : GetForegroundColor());
 		RegisterHit(IslandHit.NightLightStrength, slider);
 		SKRect toggle = SKRect.Create(bounds.Left, slider.Bottom + 8f, bounds.Width, 40f);
-		DrawToggleRow(canvas, toggle, GlimbarLocalization.Translate("Night light"), LucideIcon.Moon, _nightLightOrange,
+		DrawToggleRow(canvas, toggle, GlimbarLocalization.Translate("Night light"), GlimbarIcon.Moon, _nightLightOrange,
 			controls.NightLight, IslandHit.NightLightToggle, opacity, pointer);
 
 		void DrawNightLightStrengthLabel(SKRect clip, SKColor color)
 		{
 			canvas.Save();
 			canvas.ClipRect(clip);
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Moon, slider.Left + 22f, slider.MidY, 17f,
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Moon, slider.Left + 22f, slider.MidY, 17f,
 				color.WithAlpha((byte)(255f * opacity)));
 			_textPaint.Color = color.WithAlpha((byte)(240f * opacity));
 			DrawText(canvas, GlimbarLocalization.Translate("Strength"), slider.Left + 40f, slider.MidY + 4f,
@@ -210,7 +210,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawToggleRow(SKCanvas canvas, SKRect bounds, string title, LucideIcon icon, SKColor color,
+	private void DrawToggleRow(SKCanvas canvas, SKRect bounds, string title, GlimbarIcon icon, SKColor color,
 		bool isOn, IslandHit hit, float opacity, SKPoint? pointer)
 	{
 		float hover = GetHitAlpha(hit, IsPointInRect(pointer, bounds));

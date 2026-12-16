@@ -192,12 +192,12 @@ public sealed partial class TaskbarOverlayRenderer
 	{
 		if (IsVertical)
 		{
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Timer, bounds.MidX, bounds.MidY - 9f, TimerIconSize, Theme.Accent);
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Timer, bounds.MidX, bounds.MidY - 9f, TimerIconSize, Theme.Accent);
 			DrawText(canvas, timer, bounds.MidX, bounds.MidY + 14f, _timerFont, PrimaryColor);
 			return;
 		}
 		float left = bounds.Left + TextInset;
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Timer, left + TimerIconSize / 2f, bounds.MidY, TimerIconSize, Theme.Accent);
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Timer, left + TimerIconSize / 2f, bounds.MidY, TimerIconSize, Theme.Accent);
 		DrawText(canvas, timer, left + TimerIconSize + TimerTextGap, bounds.MidY + _timerFont.Size * 0.36f,
 			_timerFont, PrimaryColor, SKTextAlign.Left);
 	}
@@ -211,7 +211,7 @@ public sealed partial class TaskbarOverlayRenderer
 		DrawMediaArtwork(canvas, artwork, extras.Artwork);
 		float x = vertical ? bounds.MidX : artwork.Right + 11f;
 		float y = vertical ? artwork.Bottom + 11f : bounds.MidY;
-		IconPainter.DrawCenteredIcon(canvas, extras.Playing ? LucideIcon.Pause : LucideIcon.Play, x, y, 14f, PrimaryColor, true);
+		IconPainter.DrawCenteredIcon(canvas, extras.Playing ? GlimbarIcon.Pause : GlimbarIcon.Play, x, y, 14f, PrimaryColor, true);
 	}
 
 	private void DrawMediaArtwork(SKCanvas canvas, SKRect bounds, SKImage? artwork)
@@ -219,7 +219,7 @@ public sealed partial class TaskbarOverlayRenderer
 		if (artwork == null)
 		{
 			canvas.DrawRoundRect(bounds, 7f, 7f, Fill(ContrastColor.WithAlpha(34)));
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Music, bounds.MidX, bounds.MidY, 14f, SecondaryColor);
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Music, bounds.MidX, bounds.MidY, 14f, SecondaryColor);
 			return;
 		}
 		_artworkClip ??= new SKRoundRect();

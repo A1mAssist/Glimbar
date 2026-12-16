@@ -75,7 +75,7 @@ public sealed partial class IslandRenderer
 				DrawStackedStatusValue(canvas, bounds, global::Glimbar.Core.Formatting.TimeFormatSetting.SplitTime(now).Digits, opacity);
 				break;
 			case IdleFaceKind.Date:
-				IconPainter.DrawCenteredIcon(canvas, LucideIcon.Calendar, midX, iconY, 16f, GetForegroundColor().WithAlpha(alpha));
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Calendar, midX, iconY, 16f, GetForegroundColor().WithAlpha(alpha));
 				DrawCenteredIdleValue(canvas, bounds, now.Day.ToString(), now.ToString("ddd").ToUpperInvariant(), opacity);
 				break;
 			case IdleFaceKind.Weather:
@@ -89,13 +89,13 @@ public sealed partial class IslandRenderer
 				if (content.Controls.Power.HasBattery)
 				{
 					PowerSnapshot powerSnapshot = content.Controls.Power;
-					IconPainter.DrawCenteredIcon(canvas, powerSnapshot.IsCharging ? LucideIcon.BatteryCharging : LucideIcon.Battery, midX, iconY, 16f, GetForegroundColor().WithAlpha(alpha));
+					IconPainter.DrawCenteredIcon(canvas, powerSnapshot.IsCharging ? GlimbarIcon.BatteryCharging : GlimbarIcon.Battery, midX, iconY, 16f, GetForegroundColor().WithAlpha(alpha));
 					DrawCenteredIdleValue(canvas, bounds, powerSnapshot.Percent.ToString(), "%", opacity);
 				}
 				break;
 			case IdleFaceKind.Computer:
 				{
-					IconPainter.DrawCenteredIcon(canvas, LucideIcon.Cpu, midX, iconY, 16f, GetForegroundColor().WithAlpha(alpha));
+					IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Cpu, midX, iconY, 16f, GetForegroundColor().WithAlpha(alpha));
 					DrawCenteredIdleValue(canvas, bounds, $"{content.Stats.Cpu:0}", "%", opacity);
 					break;
 				}
@@ -104,7 +104,7 @@ public sealed partial class IslandRenderer
 					CalendarEvent? nextEvent = GetNextCalendarEvent(content.Events, now);
 					if (nextEvent is not null)
 					{
-						IconPainter.DrawCenteredIcon(canvas, LucideIcon.Calendar, midX, iconY, 16f, GetAccentColor().WithAlpha(alpha));
+						IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Calendar, midX, iconY, 16f, GetAccentColor().WithAlpha(alpha));
 						DrawCenteredIdleValue(canvas, bounds, FormatEventCountdown(nextEvent.Start, now), "", opacity);
 					}
 					break;
@@ -169,7 +169,7 @@ public sealed partial class IslandRenderer
 	{
 		if (!weather.HasData)
 		{
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Cloud, centered ? anchorX : (anchorX - 8f), centerY, 15f, GetMutedTextColor(128, opacity));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Cloud, centered ? anchorX : (anchorX - 8f), centerY, 15f, GetMutedTextColor(128, opacity));
 			return;
 		}
 		string temperature = FormatTemperature(weather.Temperature);
@@ -200,7 +200,7 @@ public sealed partial class IslandRenderer
 		{
 			iconColor = ((powerSnapshot.Percent <= 20) ? _removeRed : GetForegroundColor());
 		}
-		IconPainter.DrawCenteredIcon(canvas, powerSnapshot.IsCharging ? LucideIcon.BatteryCharging : LucideIcon.Battery, left + 9f, centerY, 18f, iconColor.WithAlpha((byte)(255f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, powerSnapshot.IsCharging ? GlimbarIcon.BatteryCharging : GlimbarIcon.Battery, left + 9f, centerY, 18f, iconColor.WithAlpha((byte)(255f * opacity)));
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
 		DrawText(canvas, percent, left + 18f + 5f, baseline, SKTextAlign.Left, _monoCaptionFont, _textPaint);
 	}

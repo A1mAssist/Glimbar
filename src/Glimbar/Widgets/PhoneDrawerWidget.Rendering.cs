@@ -131,14 +131,14 @@ internal sealed partial class PhoneDrawerWidget
 		{
 			_fillPaint.Color = _dangerColor;
 			canvas.DrawOval(_closeBounds, _fillPaint);
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.X, _closeBounds.MidX, _closeBounds.MidY, 14f * scale, SKColors.White);
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.X, _closeBounds.MidX, _closeBounds.MidY, 14f * scale, SKColors.White);
 		}
 		else
 		{
 			_strokePaint.Color = GetForegroundColor().WithAlpha(46);
 			_strokePaint.StrokeWidth = 1f;
 			canvas.DrawOval(SKRect.Inflate(_closeBounds, -0.5f, -0.5f), _strokePaint);
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.X, _closeBounds.MidX, _closeBounds.MidY, 14f * scale, GetForegroundColor().WithAlpha(216));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.X, _closeBounds.MidX, _closeBounds.MidY, 14f * scale, GetForegroundColor().WithAlpha(216));
 		}
 	}
 

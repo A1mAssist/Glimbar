@@ -138,12 +138,12 @@ public sealed partial class IslandRenderer
 
 	private void DrawDownloadIcon(SKCanvas canvas, float x, float y, float radius, float opacity)
 	{
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Download, x, y, radius * 2.1f, GetAccentColor().WithAlpha((byte)(240f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Download, x, y, radius * 2.1f, GetAccentColor().WithAlpha((byte)(240f * opacity)));
 	}
 
 	private void DrawMicIcon(SKCanvas canvas, float x, float y, float radius, bool muted, float opacity)
 	{
-		IconPainter.DrawCenteredIcon(canvas, muted ? LucideIcon.MicOff : LucideIcon.Mic, x, y, radius * 2.1f, (muted ? _dangerRed : _successGreen).WithAlpha((byte)(240f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, muted ? GlimbarIcon.MicOff : GlimbarIcon.Mic, x, y, radius * 2.1f, (muted ? _dangerRed : _successGreen).WithAlpha((byte)(240f * opacity)));
 	}
 
 	private void DrawExportStatusRow(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
@@ -172,7 +172,7 @@ public sealed partial class IslandRenderer
 
 	private void DrawVideoStatusIcon(SKCanvas canvas, float x, float y, float radius, float opacity)
 	{
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Video, x, y, radius * 2.1f, GetAccentColor().WithAlpha((byte)(240f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Video, x, y, radius * 2.1f, GetAccentColor().WithAlpha((byte)(240f * opacity)));
 	}
 
 	private void DrawSideLiveActivity(SKCanvas canvas, SKRect bounds, float opacity, LiveActivity activity, PanelContent content, double nowSeconds)

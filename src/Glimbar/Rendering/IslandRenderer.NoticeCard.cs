@@ -95,7 +95,7 @@ public sealed partial class IslandRenderer
 		_textPaint.Color = GetMutedTextColor(153, opacity);
 		DrawText(canvas, EllipsizeText(body, _captionFont, bodyWidth), left, bounds.Top + 33, SKTextAlign.Left, _captionFont, _textPaint);
 		if (truncated && hover > 0.02f)
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.ChevronDown, left + bodyWidth + 8, bounds.Top + 29, 12,
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.ChevronDown, left + bodyWidth + 8, bounds.Top + 29, 12,
 				GetForegroundColor().WithAlpha((byte)(160 * hover * opacity)));
 	}
 

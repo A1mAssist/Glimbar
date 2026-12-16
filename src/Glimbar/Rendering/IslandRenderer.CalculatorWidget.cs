@@ -11,7 +11,7 @@ public sealed partial class IslandRenderer
 		RegisterHit(IslandHit.CalcOpen, bounds);
 		if (extras.CalcAnswer.Length == 0)
 		{
-			DrawWidgetEmptyState(canvas, bounds, LucideIcon.Calculator, GlimbarLocalization.Translate("Click to calculate"), opacity);
+			DrawWidgetEmptyState(canvas, bounds, GlimbarIcon.Calculator, GlimbarLocalization.Translate("Click to calculate"), opacity);
 			return;
 		}
 		float left = bounds.Left + 12f;

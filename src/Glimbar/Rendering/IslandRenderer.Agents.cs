@@ -270,20 +270,20 @@ public sealed partial class IslandRenderer
 		return _customAgentPalette[(uint)GetPaletteSeed(session.Label.ToLowerInvariant()) % (uint)_customAgentPalette.Length];
 	}
 
-	private static LucideIcon GetAgentToolIcon(AgentToolKind toolKind)
+	private static GlimbarIcon GetAgentToolIcon(AgentToolKind toolKind)
 	{
 		return toolKind switch
 		{
-			AgentToolKind.Editing => LucideIcon.SquarePen,
-			AgentToolKind.Reading => LucideIcon.File,
-			AgentToolKind.Command => LucideIcon.Terminal,
-			AgentToolKind.Searching => LucideIcon.Search,
-			AgentToolKind.Web => LucideIcon.Globe,
-			AgentToolKind.Subagent => LucideIcon.Rocket,
-			AgentToolKind.Planning => LucideIcon.Clipboard,
-			AgentToolKind.Asking => LucideIcon.Bell,
-			AgentToolKind.Thinking => LucideIcon.Cpu,
-			_ => LucideIcon.Puzzle,
+			AgentToolKind.Editing => GlimbarIcon.SquarePen,
+			AgentToolKind.Reading => GlimbarIcon.File,
+			AgentToolKind.Command => GlimbarIcon.Terminal,
+			AgentToolKind.Searching => GlimbarIcon.Search,
+			AgentToolKind.Web => GlimbarIcon.Globe,
+			AgentToolKind.Subagent => GlimbarIcon.Rocket,
+			AgentToolKind.Planning => GlimbarIcon.Clipboard,
+			AgentToolKind.Asking => GlimbarIcon.Bell,
+			AgentToolKind.Thinking => GlimbarIcon.Cpu,
+			_ => GlimbarIcon.Puzzle,
 		};
 	}
 
@@ -343,7 +343,7 @@ public sealed partial class IslandRenderer
 			projectWidth = MeasureTextWidth(_captionFont, projectLabel) + 14f;
 			_textPaint.Color = GetMutedTextColor(115, opacity);
 			DrawText(canvas, projectLabel, textRight, rect.Top + 32f, SKTextAlign.Right, _captionFont, _textPaint);
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Folder, textRight - projectWidth + 5f, rect.Top + 28f, 10f, GetForegroundColor().WithAlpha((byte)(96f * opacity)));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Folder, textRight - projectWidth + 5f, rect.Top + 28f, 10f, GetForegroundColor().WithAlpha((byte)(96f * opacity)));
 		}
 		float textLeft = avatar.Right + 11f;
 		string title = subtitle.Length > 0 ? subtitle
@@ -357,19 +357,19 @@ public sealed partial class IslandRenderer
 		canvas.Restore();
 	}
 
-	private (LucideIcon Icon, string Line, SKColor Ink) GetAgentStatusLine(AgentSession session, bool isCompact, SKColor color, float opacity)
+	private (GlimbarIcon Icon, string Line, SKColor Ink) GetAgentStatusLine(AgentSession session, bool isCompact, SKColor color, float opacity)
 	{
 		if (isCompact)
 		{
-			return (Icon: LucideIcon.Check, Line: (session.State == AgentState.Done) ? GlimbarLocalization.Translate("Finished just now") : GlimbarLocalization.Translate("Finished, click to read"), Ink: AdaptAgentColorToTheme(_successGreen, 0f).WithAlpha((byte)(240f * opacity)));
+			return (Icon: GlimbarIcon.Check, Line: (session.State == AgentState.Done) ? GlimbarLocalization.Translate("Finished just now") : GlimbarLocalization.Translate("Finished, click to read"), Ink: AdaptAgentColorToTheme(_successGreen, 0f).WithAlpha((byte)(240f * opacity)));
 		}
 		return session.State switch
 		{
 			AgentState.Working => (Icon: GetAgentToolIcon(AgentStateSummary.ClassifyTool(session.State, session.Detail)), Line: GetAgentStatusText(session), Ink: AdaptAgentColorToTheme(color, 0.45f).WithAlpha((byte)(240f * opacity))),
-			AgentState.Waiting => (Icon: LucideIcon.Bell, Line: GetAgentStatusText(session), Ink: AdaptAgentColorToTheme(_waitingAmber, 0f).WithAlpha((byte)(240f * opacity))),
-			AgentState.Error => (Icon: LucideIcon.AlertTriangle, Line: GetAgentStatusText(session), Ink: AdaptAgentColorToTheme(_dangerRed, 0f).WithAlpha((byte)(240f * opacity))),
-			AgentState.Unknown => (Icon: LucideIcon.Clock, Line: GetAgentStatusText(session), Ink: GetMutedTextColor(153, opacity)),
-			_ => (Icon: LucideIcon.Message, Line: GlimbarLocalization.Translate("Ready for you"), Ink: GetMutedTextColor(140, opacity)),
+			AgentState.Waiting => (Icon: GlimbarIcon.Bell, Line: GetAgentStatusText(session), Ink: AdaptAgentColorToTheme(_waitingAmber, 0f).WithAlpha((byte)(240f * opacity))),
+			AgentState.Error => (Icon: GlimbarIcon.AlertTriangle, Line: GetAgentStatusText(session), Ink: AdaptAgentColorToTheme(_dangerRed, 0f).WithAlpha((byte)(240f * opacity))),
+			AgentState.Unknown => (Icon: GlimbarIcon.Clock, Line: GetAgentStatusText(session), Ink: GetMutedTextColor(153, opacity)),
+			_ => (Icon: GlimbarIcon.Message, Line: GlimbarLocalization.Translate("Ready for you"), Ink: GetMutedTextColor(140, opacity)),
 		};
 	}
 

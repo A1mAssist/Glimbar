@@ -138,7 +138,7 @@ internal static partial class IslandWindowHost
 		grid.Children.Add(stackPanel);
 		Button button = new Button
 		{
-			Content = CreateLucideIconMask(LucideIcon.X, 16.0),
+			Content = CreateGlimbarIconMask(GlimbarIcon.X, 16.0),
 			Width = 32.0,
 			Height = 32.0,
 			Margin = new Thickness(0.0, 0.0, 14.0, 0.0),

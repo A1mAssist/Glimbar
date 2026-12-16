@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows.Media;
 using Glimbar.App;
 using Glimbar.Platform.Graphics;
@@ -17,8 +18,6 @@ internal static partial class IslandWindowHost
 	{
 		ThemePalette palette = ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom);
 		ApplyThemePalette(palette.LightSurface);
-		FontCatalog.SelectFont(settings.Font);
-		RefreshFontFamily();
 		_windowSurfaceBrush = CreateArgbBrush(palette.Pill.Red, palette.Pill.Green, palette.Pill.Blue, byte.MaxValue);
 		_glassBackgroundBrush = CreateArgbBrush(palette.Pill.Red, palette.Pill.Green, palette.Pill.Blue, 242);
 		_glassEnabled = palette.Glass;
@@ -44,31 +43,25 @@ internal static partial class IslandWindowHost
 	private static Color GetSurfaceColor() =>
 		_windowSurfaceBrush is SolidColorBrush surface ? surface.Color : Colors.Black;
 
-	private static void RefreshFontFamily()
-	{
-		if (FontCatalog.SelectedFontName != _bodyFontFamilyName)
-		{
-			_bodyFontFamilyName = FontCatalog.SelectedFontName;
-			_bodyFontFamily = CreateFontFamily(_bodyFontFamilyName, "Segoe UI Variable Text, Segoe UI");
-		}
-	}
-
 	private static FontFamily CreateFontFamily(string fontName, string fallbackName)
 	{
 		// WPF's default en-US fallback can alternate Japanese and Traditional Chinese faces within a word.
-		fallbackName += ", " + string.Join(", ", FontCatalog.SimplifiedChineseFamilies);
+		// Prefix the bundled Chinese family with ./# so a system-installed copy cannot win the match.
+		string chineseBundled = "./#" + string.Join(", ./#", FontCatalog.SimplifiedChineseFamilies.Take(1));
+		string systemChinese = string.Join(", ", FontCatalog.SimplifiedChineseFamilies.Skip(1));
+		string familyList = "./#" + fontName + ", " + chineseBundled + ", " + systemChinese + ", " + fallbackName;
 		try
 		{
 			if (Directory.Exists(FontCatalog.FontsDirectory))
 			{
-				return new FontFamily(new Uri(FontCatalog.FontsDirectory.TrimEnd('\\') + "\\"), "./#" + fontName + ", " + fallbackName);
+				return new FontFamily(new Uri(FontCatalog.FontsDirectory.TrimEnd('\\') + "\\"), familyList);
 			}
 		}
 		catch (Exception exception)
 		{
 			AppLogger.Log("Settings font " + fontName + ": " + exception.Message);
 		}
-		return new FontFamily(fallbackName);
+		return new FontFamily(string.Join(", ", FontCatalog.SimplifiedChineseFamilies) + ", " + fallbackName);
 	}
 
 	private static void ApplyThemePalette(bool lightSurface)

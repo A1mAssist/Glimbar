@@ -146,7 +146,7 @@ public sealed partial class TaskbarOverlayRenderer
 				DrawInputLanguage(canvas, bounds, input);
 				break;
 			case TaskbarSlotKind.Bell:
-				IconPainter.DrawCenteredIcon(canvas, scene.Quiet ? LucideIcon.BellOff : LucideIcon.Bell,
+				IconPainter.DrawCenteredIcon(canvas, scene.Quiet ? GlimbarIcon.BellOff : GlimbarIcon.Bell,
 					bounds.MidX, bounds.MidY, 16f, PrimaryColor);
 				break;
 		}

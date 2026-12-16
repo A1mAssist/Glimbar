@@ -37,7 +37,7 @@ public sealed class RecoveryDataTests
 	[Fact]
 	public void EmbeddedFont_CanBeLoadedFromTheCoreAssembly()
 	{
-		var font = RawData.LoadEmbedded(typeof(RawData).Assembly, "Glimbar.Core.Fonts.geist-latin.woff2");
+		var font = RawData.LoadEmbedded(typeof(RawData).Assembly, "Glimbar.Core.Fonts.sora-latin.woff2");
 		Assert.True(font.AsSpan().StartsWith("wOF2"u8));
 	}
 

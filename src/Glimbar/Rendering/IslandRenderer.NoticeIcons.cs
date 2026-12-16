@@ -45,25 +45,25 @@ public sealed partial class IslandRenderer
 
 	private void DrawNoticeGlyph(SKCanvas canvas, NoticeGlyph glyph, float x, float y, float size, SKColor color)
 	{
-		LucideIcon? lucideIcon = glyph switch
+		GlimbarIcon? iconGlyph = glyph switch
 		{
-			NoticeGlyph.Files => LucideIcon.Folder,
-			NoticeGlyph.Phone => LucideIcon.Smartphone,
-			NoticeGlyph.Message => LucideIcon.Message,
-			NoticeGlyph.Script => LucideIcon.Terminal,
-			NoticeGlyph.Media => LucideIcon.Video,
-			NoticeGlyph.Chart => LucideIcon.TrendingUp,
-			NoticeGlyph.Audio => LucideIcon.Volume,
-			NoticeGlyph.Power => LucideIcon.Zap,
-			NoticeGlyph.Colour => LucideIcon.Palette,
-			NoticeGlyph.Reminder => LucideIcon.Bell,
-			NoticeGlyph.Camera => LucideIcon.Camera,
-			NoticeGlyph.Download => LucideIcon.Download,
-			NoticeGlyph.Web => LucideIcon.Globe,
-			NoticeGlyph.Warning => LucideIcon.AlertTriangle,
+			NoticeGlyph.Files => GlimbarIcon.Folder,
+			NoticeGlyph.Phone => GlimbarIcon.Smartphone,
+			NoticeGlyph.Message => GlimbarIcon.Message,
+			NoticeGlyph.Script => GlimbarIcon.Terminal,
+			NoticeGlyph.Media => GlimbarIcon.Video,
+			NoticeGlyph.Chart => GlimbarIcon.TrendingUp,
+			NoticeGlyph.Audio => GlimbarIcon.Volume,
+			NoticeGlyph.Power => GlimbarIcon.Zap,
+			NoticeGlyph.Colour => GlimbarIcon.Palette,
+			NoticeGlyph.Reminder => GlimbarIcon.Bell,
+			NoticeGlyph.Camera => GlimbarIcon.Camera,
+			NoticeGlyph.Download => GlimbarIcon.Download,
+			NoticeGlyph.Web => GlimbarIcon.Globe,
+			NoticeGlyph.Warning => GlimbarIcon.AlertTriangle,
 			_ => null,
 		};
-		if (lucideIcon is LucideIcon icon)
+		if (iconGlyph is GlimbarIcon icon)
 		{
 			IconPainter.DrawCenteredIcon(canvas, icon, x, y, size, color);
 		}

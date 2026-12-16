@@ -12,7 +12,7 @@ public sealed partial class IslandRenderer
 		SKImage? photo = extras.Photo;
 		if (photo == null)
 		{
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Image, bounds.MidX, bounds.MidY - 8f, 18f, GetMutedTextColor(153, opacity));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Image, bounds.MidX, bounds.MidY - 8f, 18f, GetMutedTextColor(153, opacity));
 			_textPaint.Color = GetMutedTextColor(153, opacity);
 			string status = ((extras.PhotoStatus.Length > 0) ? extras.PhotoStatus : GlimbarLocalization.Translate("Looking for pictures"));
 			DrawText(canvas, EllipsizeText(status, _captionFont, bounds.Width - 20f), bounds.MidX, bounds.MidY + 16f, SKTextAlign.Center, _captionFont, _textPaint);

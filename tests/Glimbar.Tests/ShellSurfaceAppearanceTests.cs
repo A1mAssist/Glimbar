@@ -40,7 +40,7 @@ public sealed class ShellSurfaceAppearanceTests
 			try
 			{
 				GlimbarLocalization.SetLanguage("zh-Hans");
-				ApplyTheme(new AppSettings { Surface = "black", Accent = "lilac", Font = "geist", ReduceMotion = true, Language = "zh-Hans" });
+				ApplyTheme(new AppSettings { Surface = "black", Accent = "lilac", ReduceMotion = true, Language = "zh-Hans" });
 				var items = new List<TrayMenuItem>
 				{
 					new(1, "任务管理器"),
@@ -74,15 +74,16 @@ public sealed class ShellSurfaceAppearanceTests
 					Assert.Equal(new Thickness(6.0, 6.5, 12.0, 6.5), row.Padding);
 				});
 				Grid checkedContent = Assert.IsType<Grid>(rows[2].Child);
-				TextBlock checkMark = checkedContent.Children.OfType<TextBlock>().Single(text => text.Text == "\uE73E");
 				TextBlock label = checkedContent.Children.OfType<TextBlock>().Single(text => text.Text == "Windows 设置");
-				System.Windows.Shapes.Rectangle accentBar = checkedContent.Children.OfType<System.Windows.Shapes.Rectangle>().Single();
+				FrameworkElement checkMark = checkedContent.Children.OfType<FrameworkElement>().Single(child => Grid.GetColumn(child) == 2);
+				System.Windows.Shapes.Rectangle accentBar = checkedContent.Children.OfType<System.Windows.Shapes.Rectangle>().Single(shape => Grid.GetColumn(shape) == 0);
 				Assert.Equal(new[] { 3.0, 6.0, 16.0, 5.0 }, checkedContent.ColumnDefinitions.Take(4).Select(column => column.Width.Value).ToArray());
 				Assert.Equal(0, Grid.GetColumn(accentBar));
 				Assert.Equal(2, Grid.GetColumn(checkMark));
 				Assert.Equal(4, Grid.GetColumn(label));
-				Assert.Equal("Segoe Fluent Icons, Segoe MDL2 Assets", checkMark.FontFamily.Source);
-				Assert.Equal(12.0, checkMark.FontSize);
+				Assert.IsType<System.Windows.Shapes.Rectangle>(checkMark);
+				Assert.Equal(12.0, checkMark.Width);
+				Assert.Equal(12.0, checkMark.Height);
 				Save(card, "tray-menu-card-dark.png");
 			}
 			finally
@@ -97,7 +98,7 @@ public sealed class ShellSurfaceAppearanceTests
 	{
 		await UiDispatcher.Dispatcher.InvokeAsync(() =>
 		{
-			ApplyTheme(new AppSettings { Surface = "black", Accent = "lilac", Font = "geist", ReduceMotion = true });
+			ApplyTheme(new AppSettings { Surface = "black", Accent = "lilac", ReduceMotion = true });
 			Grid avatar = IslandWindowHost.CreateAccountAvatarHost("Glimbar");
 			avatar.Measure(new Size(28.0, 28.0));
 			avatar.Arrange(new Rect(0.0, 0.0, 28.0, 28.0));

@@ -54,7 +54,7 @@ internal static partial class IslandWindowHost
 	private static Border CreateCloseButton(string toolTip, Action onClick, bool visible = false)
 	{
 		Button button = new Button();
-		button.Content = CreateLucideIconMask(LucideIcon.X, 11.0);
+		button.Content = CreateGlimbarIconMask(GlimbarIcon.X, 11.0);
 		button.Width = 18.0;
 		button.Height = 18.0;
 		button.Padding = new Thickness(0.0);

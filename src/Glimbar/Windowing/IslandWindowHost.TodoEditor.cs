@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Glimbar.App;
 using Glimbar.Core.Widgets.Data;
+using Glimbar.Scene;
 using Glimbar.Widgets;
 
 namespace Glimbar.Windowing;
@@ -115,15 +116,7 @@ internal static partial class IslandWindowHost
 			CornerRadius = new CornerRadius(17.0),
 			Background = _accentBrush,
 			Margin = new Thickness(0.0, 0.0, 12.0, 0.0),
-			Child = new TextBlock
-			{
-				Text = "",
-				FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-				FontSize = 16.0,
-				Foreground = _onAccentTextBrush,
-				HorizontalAlignment = HorizontalAlignment.Center,
-				VerticalAlignment = VerticalAlignment.Center
-			}
+			Child = CreateGlimbarIconShape(GlimbarIcon.ListChecks, 16.0, _onAccentTextBrush, true)
 		};
 		DockPanel header = new DockPanel
 		{
@@ -183,7 +176,7 @@ internal static partial class IslandWindowHost
 
 	private static FrameworkElement BuildTodoItemRow(TodoItem item, Action<Func<IReadOnlyList<TodoItem>, IReadOnlyList<TodoItem>>> updateItems)
 	{
-		Button toggleButton = CreateTodoActionButton(item.Done ? "" : "", item.Done ? GlimbarLocalization.Translate("Mark as not done") : GlimbarLocalization.Translate("Mark as done"), () =>
+		Button toggleButton = CreateTodoActionButton(GlimbarIcon.Check, item.Done, item.Done ? GlimbarLocalization.Translate("Mark as not done") : GlimbarLocalization.Translate("Mark as done"), () =>
 		{
 			updateItems((IReadOnlyList<TodoItem> readOnlyList) => TodoListOperations.ToggleDone(readOnlyList, item.Id));
 		});
@@ -192,7 +185,7 @@ internal static partial class IslandWindowHost
 			toggleButton.Background = _accentBrush;
 			toggleButton.Foreground = _onAccentTextBrush;
 		}
-		Button removeButton = CreateTodoActionButton("", GlimbarLocalization.Translate("Remove"), () =>
+		Button removeButton = CreateTodoActionButton(GlimbarIcon.Trash, false, GlimbarLocalization.Translate("Remove"), () =>
 		{
 			updateItems((IReadOnlyList<TodoItem> readOnlyList) => TodoListOperations.Remove(readOnlyList, item.Id));
 		});
@@ -220,19 +213,17 @@ internal static partial class IslandWindowHost
 		return dockPanel;
 	}
 
-	private static Button CreateTodoActionButton(string label, string tooltip, Action onClick)
+	private static Button CreateTodoActionButton(GlimbarIcon icon, bool filled, string tooltip, Action onClick)
 	{
 		Button button = new Button
 		{
-			Content = label,
+			Content = CreateGlimbarIconMask(icon, 14.0, filled),
 			Width = 30.0,
 			Height = 30.0,
 			Padding = new Thickness(0.0),
 			Background = Brushes.Transparent,
 			Foreground = _primaryTextBrush,
 			BorderThickness = new Thickness(0.0),
-			FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-			FontSize = 13.0,
 			Cursor = Cursors.Hand,
 			Template = CreateCardButtonTemplate(),
 			VerticalAlignment = VerticalAlignment.Center,

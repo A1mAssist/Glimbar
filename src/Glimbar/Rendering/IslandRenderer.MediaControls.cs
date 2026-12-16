@@ -40,14 +40,14 @@ public sealed partial class IslandRenderer
 		SKRect slider = new SKRect(left + 24f, centerY - 7f, left + 108f, centerY + 7f);
 		float level = (musicVolume.Muted ? 0f : Math.Clamp(musicVolume.Level, 0f, 1f));
 		float muteHover = GetHitAlpha(IslandHit.MusicMute, IsPointInRect(pointer, SKRect.Inflate(muteButton, 3f, 2f)));
-		LucideIcon volumeIcon;
+		GlimbarIcon volumeIcon;
 		if (level <= 0.001f)
 		{
-			volumeIcon = LucideIcon.VolumeX;
+			volumeIcon = GlimbarIcon.VolumeX;
 		}
 		else
 		{
-			volumeIcon = ((level > 0.5f) ? LucideIcon.Volume : LucideIcon.Volume1);
+			volumeIcon = ((level > 0.5f) ? GlimbarIcon.Volume : GlimbarIcon.Volume1);
 		}
 		IconPainter.DrawCenteredIcon(canvas, volumeIcon, muteButton.MidX, muteButton.MidY, 15f, GetForegroundColor().WithAlpha((byte)((176f + 79f * muteHover) * opacity)));
 		RegisterHit(IslandHit.MusicMute, SKRect.Inflate(muteButton, 3f, 2f));

@@ -197,7 +197,7 @@ public sealed partial class IslandRenderer
 
 	private static SKTypeface GetDayClockTypeface()
 	{
-		return FontCatalog.GetRoundedBoldTypeface() ?? FontCatalog.GetSelectedTypeface(SKFontStyleWeight.Medium) ?? SKTypeface.Default;
+		return FontCatalog.GetDefaultTypeface(SKFontStyleWeight.Bold) ?? SKTypeface.Default;
 	}
 
 	[MemberNotNull(nameof(_dayClockFont))]

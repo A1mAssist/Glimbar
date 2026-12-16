@@ -125,57 +125,57 @@ internal static partial class IslandWindowHost
 		return tooltip;
 	}
 
-	private static LucideIcon GetWidgetIcon(WidgetTiles tile)
+	private static GlimbarIcon GetWidgetIcon(WidgetTiles tile)
 	{
 		switch (tile)
 		{
 			case WidgetTiles.Date:
-				return LucideIcon.Calendar;
+				return GlimbarIcon.Calendar;
 			case WidgetTiles.Timer:
-				return LucideIcon.Timer;
+				return GlimbarIcon.Timer;
 			case WidgetTiles.Weather:
-				return LucideIcon.CloudSun;
+				return GlimbarIcon.CloudSun;
 			case WidgetTiles.Stats:
-				return LucideIcon.Cpu;
+				return GlimbarIcon.Cpu;
 			case WidgetTiles.Clock:
-				return LucideIcon.Clock;
+				return GlimbarIcon.Clock;
 			case WidgetTiles.Todo:
-				return LucideIcon.Check;
+				return GlimbarIcon.Check;
 			case WidgetTiles.Photos:
-				return LucideIcon.Image;
+				return GlimbarIcon.Image;
 			case WidgetTiles.Battery:
-				return LucideIcon.Battery;
+				return GlimbarIcon.Battery;
 			case WidgetTiles.PlainWeather:
-				return LucideIcon.CloudSun;
+				return GlimbarIcon.CloudSun;
 			case WidgetTiles.Text:
-				return LucideIcon.Type;
+				return GlimbarIcon.Type;
 			case WidgetTiles.Note:
-				return LucideIcon.Pencil;
+				return GlimbarIcon.Pencil;
 			case WidgetTiles.Countdown:
-				return LucideIcon.Hourglass;
+				return GlimbarIcon.Hourglass;
 			case WidgetTiles.Calculator:
-				return LucideIcon.Calculator;
+				return GlimbarIcon.Calculator;
 			case WidgetTiles.Currency:
-				return LucideIcon.Banknote;
+				return GlimbarIcon.Banknote;
 			case WidgetTiles.Website:
-				return LucideIcon.Globe;
+				return GlimbarIcon.Globe;
 			case WidgetTiles.Ping:
-				return LucideIcon.Activity;
+				return GlimbarIcon.Activity;
 			case WidgetTiles.PlayTime:
-				return LucideIcon.Gamepad;
+				return GlimbarIcon.Gamepad;
 			case WidgetTiles.ScreenTime:
-				return LucideIcon.Monitor;
+				return GlimbarIcon.Monitor;
 			case WidgetTiles.Air:
-				return LucideIcon.Wind;
+				return GlimbarIcon.Wind;
 			case WidgetTiles.Sun:
-				return LucideIcon.Sunrise;
+				return GlimbarIcon.Sunrise;
 			case WidgetTiles.Progress:
-				return LucideIcon.Gauge;
+				return GlimbarIcon.Gauge;
 			case WidgetTiles.MusicCover:
 			case WidgetTiles.MusicRecord:
-				return LucideIcon.Music;
+				return GlimbarIcon.Music;
 			default:
-				return LucideIcon.LayoutGrid;
+				return GlimbarIcon.LayoutGrid;
 		}
 	}
 
@@ -209,7 +209,7 @@ internal static partial class IslandWindowHost
 			HorizontalAlignment = HorizontalAlignment.Center
 		};
 		RenderOptions.SetBitmapScalingMode(previewImage, BitmapScalingMode.HighQuality);
-		FrameworkElement fallbackIcon = CreateLucideIconMask(GetWidgetIcon(tileKind), 26.0);
+		FrameworkElement fallbackIcon = CreateGlimbarIconMask(GetWidgetIcon(tileKind), 26.0);
 		fallbackIcon.Opacity = 0.55;
 		fallbackIcon.HorizontalAlignment = HorizontalAlignment.Center;
 		fallbackIcon.VerticalAlignment = VerticalAlignment.Center;
@@ -246,7 +246,7 @@ internal static partial class IslandWindowHost
 			VerticalAlignment = VerticalAlignment.Center,
 			Margin = new Thickness(6.0, 0.0, 0.0, 0.0)
 		};
-		Shape desktopIcon = (Shape)CreateLucideIconMask(LucideIcon.Monitor, 13.0);
+		Shape desktopIcon = (Shape)CreateGlimbarIconMask(GlimbarIcon.Monitor, 13.0);
 		desktopIcon.HorizontalAlignment = HorizontalAlignment.Center;
 		desktopIcon.VerticalAlignment = VerticalAlignment.Center;
 		Border desktopToggle = new Border

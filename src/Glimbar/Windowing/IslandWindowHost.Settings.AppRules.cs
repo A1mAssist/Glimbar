@@ -81,7 +81,7 @@ internal static partial class IslandWindowHost
 			Orientation = Orientation.Horizontal,
 			VerticalAlignment = VerticalAlignment.Center,
 			Margin = new Thickness(0.0, 0.0, 12.0, 0.0),
-			Children = { (UIElement)((icon == null) ? CreateLucideIconMask(LucideIcon.AppWindow, 18.0) : new Image
+			Children = { (UIElement)((icon == null) ? CreateGlimbarIconMask(GlimbarIcon.AppWindow, 18.0) : new Image
 			{
 				Source = icon,
 				Width = 20.0,

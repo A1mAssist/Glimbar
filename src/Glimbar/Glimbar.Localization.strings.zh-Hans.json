@@ -1351,8 +1351,6 @@
   "Reset colours": "重置颜色",
   "As made": "原样",
   "All four back to the video's own colours.": "四项全部恢复为视频自身的颜色。",
-  "Font": "字体",
-  "The letters the island, the taskbar and this window write in. Every one writes all of Glimbar's languages; numbers keep their own even-width font.": "灵动岛、任务栏和此窗口使用的字体。每种字体都能书写 Glimbar 的所有语言；数字保留自己的等宽字体。",
   "Dock size": "程序坞大小",
   "How big the icon under the pointer grows.": "指针下方的图标放大多少。",
   "Dock effect": "程序坞效果",

@@ -33,7 +33,7 @@ public sealed partial class IslandRenderer
 		float addHoverAlpha = GetHitAlpha(IslandHit.TodoAdd, IsPointInRect(pointer, addBounds));
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)((20f + 24f * addHoverAlpha) * opacity));
 		canvas.DrawCircle(addBounds.MidX, addBounds.MidY, 10f, _fillPaint);
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Plus, addBounds.MidX, addBounds.MidY, 12f, GetForegroundColor().WithAlpha((byte)(208f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Plus, addBounds.MidX, addBounds.MidY, 12f, GetForegroundColor().WithAlpha((byte)(208f * opacity)));
 		RegisterHit(IslandHit.TodoAdd, SKRect.Inflate(addBounds, 4f, 4f));
 		var desktop = _desktopView;
 		bool isDesktop = desktop.HasValue;
@@ -68,7 +68,7 @@ public sealed partial class IslandRenderer
 			{
 				_fillPaint.Color = GetAccentColor().WithAlpha(alpha);
 				canvas.DrawCircle(left + 6f, rowCenterY, 5.5f, _fillPaint);
-				IconPainter.DrawCenteredIcon(canvas, LucideIcon.Check, left + 6f, rowCenterY, 8f, Theme.OnAccent.WithAlpha(alpha));
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Check, left + 6f, rowCenterY, 8f, Theme.OnAccent.WithAlpha(alpha));
 			}
 			_textPaint.Color = (todo.Done ? GetMutedTextColor(112, opacity) : GetForegroundColor().WithAlpha((byte)(230f * opacity)));
 			string todoText = EllipsizeText(todo.Text, _captionFont, right - left - 18f);
@@ -97,7 +97,7 @@ public sealed partial class IslandRenderer
 			_textPaint.Color = ((remaining > 0) ? GetAccentColor() : GetForegroundColor()).WithAlpha((byte)(224f * opacity));
 			DrawText(canvas, buttonLabel, buttonBounds.Left + 9f, buttonBounds.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
 		}
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.ChevronDown, showLabel ? (buttonBounds.Right - 9f) : buttonBounds.MidX, buttonBounds.MidY, 10f, GetForegroundColor().WithAlpha((byte)(192f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.ChevronDown, showLabel ? (buttonBounds.Right - 9f) : buttonBounds.MidX, buttonBounds.MidY, 10f, GetForegroundColor().WithAlpha((byte)(192f * opacity)));
 		RegisterHit(IslandHit.TodoAdd, SKRect.Inflate(buttonBounds, 2f, 4f));
 	}
 

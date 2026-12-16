@@ -28,7 +28,7 @@ public sealed partial class IslandRenderer
 		}
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)((176f + 64f * hover) * opacity));
 		DrawText(canvas, label, button.Right - 10f - 14f, bounds.MidY + 4f, SKTextAlign.Right, _captionFont, _textPaint);
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.ChevronUp, button.Right - 14f, bounds.MidY, 12f, GetForegroundColor().WithAlpha((byte)((144f + 80f * hover) * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.ChevronUp, button.Right - 14f, bounds.MidY, 12f, GetForegroundColor().WithAlpha((byte)((144f + 80f * hover) * opacity)));
 		canvas.Restore();
 		if (!visible.IsEmpty)
 		{
@@ -46,10 +46,10 @@ public sealed partial class IslandRenderer
 		SKRect previous = SKRect.Create(next.Left - width - 6f - 18f, centerY - 9f, 18f, 18f);
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(184f * hover * opacity));
 		DrawText(canvas, label, next.Left - 3f, centerY + 4f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
-		(SKRect, IslandHit, LucideIcon)[] buttons = new (SKRect, IslandHit, LucideIcon)[2]
+		(SKRect, IslandHit, GlimbarIcon)[] buttons = new (SKRect, IslandHit, GlimbarIcon)[2]
 		{
-			(previous, IslandHit.NoticeStackPrevious, LucideIcon.ChevronLeft),
-			(next, IslandHit.NoticeStackNext, LucideIcon.ChevronRight)
+			(previous, IslandHit.NoticeStackPrevious, GlimbarIcon.ChevronLeft),
+			(next, IslandHit.NoticeStackNext, GlimbarIcon.ChevronRight)
 		};
 		foreach (var (button, action, icon) in buttons)
 		{
@@ -78,7 +78,7 @@ public sealed partial class IslandRenderer
 			float press = GetHitScale(IslandHit.NoticeIcon, IsPressedHit(IslandHit.NoticeIcon, pointer, hit, index), index);
 			_fillPaint.Color = SKColors.Black.WithAlpha((byte)((128f + 32f * press) * hover * opacity));
 			canvas.DrawRoundRect(new SKRoundRect(bounds, ScaleByPanelFactor(8f)), _fillPaint);
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.ExternalLink, bounds.MidX, bounds.MidY, 14f - press, GetForegroundColor().WithAlpha((byte)(240f * hover * opacity)));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.ExternalLink, bounds.MidX, bounds.MidY, 14f - press, GetForegroundColor().WithAlpha((byte)(240f * hover * opacity)));
 		}
 		if (!hit.IsEmpty)
 		{
@@ -126,7 +126,7 @@ public sealed partial class IslandRenderer
 				RegisterHit(IslandHit.NoticeOpen, visible, index);
 			}
 		}
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.ChevronUp, footer.Right - buttonWidth - (canOpen ? 14f : 6f), footer.MidY, 12f, GetForegroundColor().WithAlpha((byte)(128f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.ChevronUp, footer.Right - buttonWidth - (canOpen ? 14f : 6f), footer.MidY, 12f, GetForegroundColor().WithAlpha((byte)(128f * opacity)));
 		_textPaint.Color = GetMutedTextColor(128, opacity);
 		DrawText(canvas, EllipsizeText(entry.Item.AppName, _captionFont, footer.Width - buttonWidth - 30f), left, footer.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
 	}

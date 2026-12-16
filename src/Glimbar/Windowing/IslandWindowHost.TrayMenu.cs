@@ -9,6 +9,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using Glimbar.App;
 using Glimbar.Platform.Interop;
+using Glimbar.Scene;
 
 namespace Glimbar.Windowing;
 
@@ -201,17 +202,8 @@ internal static partial class IslandWindowHost
 			VerticalAlignment = VerticalAlignment.Center
 		};
 		TextOptions.SetTextFormattingMode(textBlock, TextFormattingMode.Ideal);
-		TextBlock checkMark = new TextBlock
-		{
-			Text = "\uE73E",
-			FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-			FontSize = 12.0,
-			Foreground = new SolidColorBrush(accent),
-			Opacity = (item.Checked ? 1.0 : 0.0),
-			HorizontalAlignment = HorizontalAlignment.Center,
-			VerticalAlignment = VerticalAlignment.Center
-		};
-		TextOptions.SetTextFormattingMode(checkMark, TextFormattingMode.Ideal);
+		FrameworkElement checkMark = CreateGlimbarIconShape(GlimbarIcon.Check, 12.0, new SolidColorBrush(accent), true);
+		checkMark.Opacity = (item.Checked ? 1.0 : 0.0);
 		Rectangle accentBar = new Rectangle
 		{
 			Width = 2.5,

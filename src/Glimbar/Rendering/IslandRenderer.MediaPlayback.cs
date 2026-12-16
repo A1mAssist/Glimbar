@@ -50,7 +50,7 @@ public sealed partial class IslandRenderer
 			}
 			else
 			{
-				IconPainter.DrawCenteredIcon(canvas, LucideIcon.Music, rect.MidX, rect.MidY, 14f * scale, GetInvertedForegroundColor().WithAlpha(alpha));
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Music, rect.MidX, rect.MidY, 14f * scale, GetInvertedForegroundColor().WithAlpha(alpha));
 			}
 		}
 	}

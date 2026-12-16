@@ -14,15 +14,15 @@ public static class PhoneFilePageRenderer
 {
 	private static class PhoneFilePageRendererState
 	{
-		public static readonly string _fileIcon = WrapSvg("<path d=\"M12 5v14\"/><path d=\"m19 12-7 7-7-7\"/>");
+		public static readonly string _fileIcon = WrapSvg("<path d=\"M13 10H18L12 16L6 10H11V3H13V10ZM4 19H20V12H22V20C22 20.5523 21.5523 21 21 21H3C2.44772 21 2 20.5523 2 20V12H4V19Z\"/>");
 
-		public static readonly string _uploadIcon = WrapSvg("<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>");
+		public static readonly string _uploadIcon = WrapSvg("<path d=\"M4 19H20V12H22V20C22 20.5523 21.5523 21 21 21H3C2.44772 21 2 20.5523 2 20V12H4V19ZM13 9V16H11V9H6L12 3L18 9H13Z\"/>");
 
-		public static readonly string _headerIcon = WrapSvg("<path d=\"M20 6 9 17l-5-5\"/>");
+		public static readonly string _headerIcon = WrapSvg("<path d=\"M9.9997 15.1709L19.1921 5.97852L20.6063 7.39273L9.9997 17.9993L3.63574 11.6354L5.04996 10.2212L9.9997 15.1709Z\"/>");
 
 		private static string WrapSvg(string svgBody)
 		{
-			return "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">" + svgBody + "</svg>";
+			return "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" aria-hidden=\"true\">" + svgBody + "</svg>";
 		}
 	}
 
@@ -32,7 +32,7 @@ public static class PhoneFilePageRenderer
 
 	private const string _defaultAccentColor = "#0A84FF";
 
-	private static readonly Lazy<string> _pageShellHtml = new Lazy<string>(() => ReadEmbeddedResource("Geist", "geist-latin.woff2") + ReadEmbeddedResource("Geist Mono", "geist-mono-latin.woff2"));
+	private static readonly Lazy<string> _pageShellHtml = new Lazy<string>(() => ReadEmbeddedResource("Sora", "sora-latin.woff2") + ReadEmbeddedResource("IBM Plex Mono", "ibm-plex-mono-latin.woff2"));
 
 	public static string RenderPage(IReadOnlyList<PhoneFile> files, string title = "", PhonePageExtras? extras = null) =>
 		RenderPage(files, title, extras, null);

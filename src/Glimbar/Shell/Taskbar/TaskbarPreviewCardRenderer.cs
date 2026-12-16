@@ -159,7 +159,7 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 			};
 			canvas.DrawRoundRect(bounds, CloseButtonCornerRadius, CloseButtonCornerRadius, fill);
 		}
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.X, bounds.MidX, bounds.MidY, CloseGlyphSize,
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.X, bounds.MidX, bounds.MidY, CloseGlyphSize,
 			hovered ? SKColors.White : GetCloseGlyphColor());
 	}
 

@@ -16,7 +16,7 @@ public sealed partial class IslandRenderer
 		IReadOnlyList<Tile> tiles = content.Tiles;
 		if (tiles.Count == 0)
 		{
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Gauge, gridBounds.MidX, gridBounds.MidY - 26f, 22f, GetForegroundColor().WithAlpha((byte)(128f * opacity)));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Gauge, gridBounds.MidX, gridBounds.MidY - 26f, 22f, GetForegroundColor().WithAlpha((byte)(128f * opacity)));
 			_textPaint.Color = GetForegroundColor().WithAlpha((byte)(216f * opacity));
 			DrawText(canvas, GlimbarLocalization.Translate("No tiles right now"), gridBounds.MidX, gridBounds.MidY + 4f, SKTextAlign.Center, _bodyFont, _textPaint);
 			_textPaint.Color = GetMutedTextColor(128, opacity);

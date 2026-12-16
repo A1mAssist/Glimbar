@@ -252,19 +252,19 @@ internal sealed partial class BrowserChromeController
 		page.SetRectRadii(layout.Page, (ReadOnlySpan<SKPoint>)[top, top, bottom, bottom]);
 		canvas.DrawRoundRect(page, _fill);
 		DrawGrip(canvas, layout);
-		DrawButton(canvas, layout.Back, BrowserChromeHitPart.Back, LucideIcon.ArrowLeft, layout.Scale);
-		DrawButton(canvas, layout.Video, BrowserChromeHitPart.Video, LucideIcon.PictureInPicture, layout.Scale, _videoOnly);
+		DrawButton(canvas, layout.Back, BrowserChromeHitPart.Back, GlimbarIcon.ArrowLeft, layout.Scale);
+		DrawButton(canvas, layout.Video, BrowserChromeHitPart.Video, GlimbarIcon.PictureInPicture, layout.Scale, _videoOnly);
 		if (!layout.Pin.IsEmpty)
 		{
 			DrawPinButton(canvas, layout.Pin, layout.Scale, font);
 		}
 		if (!layout.Puzzle.IsEmpty)
 		{
-			DrawButton(canvas, layout.Puzzle, BrowserChromeHitPart.Extensions, LucideIcon.Puzzle, layout.Scale, _panelOpen && _popupExtensionId == null);
+			DrawButton(canvas, layout.Puzzle, BrowserChromeHitPart.Extensions, GlimbarIcon.Puzzle, layout.Scale, _panelOpen && _popupExtensionId == null);
 		}
 		DrawPinnedExtensions(canvas, layout);
-		DrawButton(canvas, layout.Hide, BrowserChromeHitPart.Hide, LucideIcon.Minus, layout.Scale);
-		DrawButton(canvas, layout.Stop, BrowserChromeHitPart.Stop, LucideIcon.X, layout.Scale);
+		DrawButton(canvas, layout.Hide, BrowserChromeHitPart.Hide, GlimbarIcon.Minus, layout.Scale);
+		DrawButton(canvas, layout.Stop, BrowserChromeHitPart.Stop, GlimbarIcon.X, layout.Scale);
 		DrawAddressBar(canvas, layout, font);
 	}
 
@@ -296,7 +296,7 @@ internal sealed partial class BrowserChromeController
 		}
 	}
 
-	private void DrawButton(SKCanvas canvas, SKRect bounds, BrowserChromeHitPart part, LucideIcon icon, float scale, bool selected = false)
+	private void DrawButton(SKCanvas canvas, SKRect bounds, BrowserChromeHitPart part, GlimbarIcon icon, float scale, bool selected = false)
 	{
 		bool hovered = _hovered == part;
 		if (part == BrowserChromeHitPart.Stop && hovered)
@@ -336,7 +336,7 @@ internal sealed partial class BrowserChromeController
 			}
 			else
 			{
-				IconPainter.DrawCenteredIcon(canvas, LucideIcon.Puzzle, bounds.MidX, bounds.MidY, 15 * layout.Scale, Foreground.WithAlpha(216));
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Puzzle, bounds.MidX, bounds.MidY, 15 * layout.Scale, Foreground.WithAlpha(216));
 			}
 		}
 	}
@@ -345,7 +345,7 @@ internal sealed partial class BrowserChromeController
 	{
 		DrawPill(canvas, bounds, _hovered == BrowserChromeHitPart.Pin ? Foreground.WithAlpha(20) : null, 46);
 		float iconX = bounds.Left + 17 * scale;
-		IconPainter.DrawCenteredIcon(canvas, _pinFeedbackAt > 0 ? LucideIcon.Check : LucideIcon.Plus,
+		IconPainter.DrawCenteredIcon(canvas, _pinFeedbackAt > 0 ? GlimbarIcon.Check : GlimbarIcon.Plus,
 			iconX, bounds.MidY, 14 * scale, Foreground.WithAlpha(216));
 		_textPaint.Color = Foreground.WithAlpha(230);
 		_text.DrawText(canvas, PinLabel, iconX + 12 * scale, bounds.MidY + 4.2f * scale, SKTextAlign.Left, font, _textPaint);

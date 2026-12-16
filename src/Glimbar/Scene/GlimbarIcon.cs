@@ -1,6 +1,7 @@
 namespace Glimbar.Scene;
 
-internal enum LucideIcon
+// Application icon subset backed by Remix Icon.
+internal enum GlimbarIcon
 {
 	Music,
 	Folder,

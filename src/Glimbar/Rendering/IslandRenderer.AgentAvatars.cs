@@ -92,7 +92,7 @@ public sealed partial class IslandRenderer
 			canvas.DrawCircle(badgeCenter, 6f, _fillPaint);
 			if (badgeGlyph == '✓')
 			{
-				IconPainter.DrawCenteredIcon(canvas, LucideIcon.Check, badgeCenter.X, badgeCenter.Y, 8.5f, GetInvertedForegroundColor().WithAlpha((byte)(255f * opacity)));
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Check, badgeCenter.X, badgeCenter.Y, 8.5f, GetInvertedForegroundColor().WithAlpha((byte)(255f * opacity)));
 				return;
 			}
 			_hairlineStrokePaint.StrokeWidth = 1.7f;
@@ -167,10 +167,10 @@ public sealed partial class IslandRenderer
 					break;
 				}
 			case AgentKind.Codex:
-				IconPainter.DrawCenteredIcon(canvas, LucideIcon.Terminal, centerX, centerY, 15f * scale, ink);
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Terminal, centerX, centerY, 15f * scale, ink);
 				break;
 			case AgentKind.Antigravity:
-				IconPainter.DrawCenteredIcon(canvas, LucideIcon.Rocket, centerX, centerY, 14f * scale, ink);
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Rocket, centerX, centerY, 14f * scale, ink);
 				break;
 			case AgentKind.Custom:
 				{
@@ -183,7 +183,7 @@ public sealed partial class IslandRenderer
 					break;
 				}
 			default:
-				IconPainter.DrawCenteredIcon(canvas, LucideIcon.Zap, centerX, centerY, 14f * scale, ink, true);
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Zap, centerX, centerY, 14f * scale, ink, true);
 				break;
 		}
 	}

@@ -24,7 +24,7 @@ public sealed partial class IslandRenderer
 				"unknown" => GlimbarLocalization.Translate("No rates for those currencies"),
 				_ => GlimbarLocalization.Translate("Add currencies in Settings"),
 			};
-			DrawWidgetEmptyState(canvas, bounds, LucideIcon.Banknote, message, opacity);
+			DrawWidgetEmptyState(canvas, bounds, GlimbarIcon.Banknote, message, opacity);
 			return;
 		}
 		float pairLeft = bounds.Left + 12f;

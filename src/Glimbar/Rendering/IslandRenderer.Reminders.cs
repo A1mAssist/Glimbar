@@ -39,7 +39,7 @@ public sealed partial class IslandRenderer
 
 	private void DrawReminderBell(SKCanvas canvas, float centerX, float centerY, float opacity)
 	{
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Bell, centerX, centerY, 15f, GetForegroundColor().WithAlpha((byte)(204f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bell, centerX, centerY, 15f, GetForegroundColor().WithAlpha((byte)(204f * opacity)));
 	}
 
 	private void DrawRemindersPanel(SKCanvas canvas, SKRect panelBounds, SKRect inset, float opacity, RemindersState reminders)
@@ -74,7 +74,7 @@ public sealed partial class IslandRenderer
 			bool repeating = reminder.Repeat != ReminderRepeat.None;
 			if (repeating)
 			{
-				IconPainter.DrawCenteredIcon(canvas, LucideIcon.Refresh, rect.Left + dueWidth + 19f, rect.MidY, 10f, GetMutedTextColor(160, opacity));
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Refresh, rect.Left + dueWidth + 19f, rect.MidY, 10f, GetMutedTextColor(160, opacity));
 			}
 			float labelLeft = rect.Left + dueWidth + (repeating ? 31f : 18f);
 			_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
@@ -125,7 +125,7 @@ public sealed partial class IslandRenderer
 		SKRect rect = SKRect.Create(bounds.Left + 16f, bounds.MidY - 18f, 36f, 36f);
 		_fillPaint.Color = GetAccentColor().WithAlpha((byte)(56f * opacity));
 		canvas.DrawRoundRect(new SKRoundRect(rect, ScaleByPanelFactor(11f)), _fillPaint);
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Bell, rect.MidX, rect.MidY, 18f, GetAccentColor().WithAlpha(alpha));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bell, rect.MidX, rect.MidY, 18f, GetAccentColor().WithAlpha(alpha));
 		SKRect doneButton = DrawReminderActionButton(canvas, GlimbarLocalization.Translate("Done"), bounds.Right - 16f, bounds.MidY, IslandHit.ReminderDismiss, true, opacity, pointer);
 		SKRect snoozeButton = DrawReminderActionButton(canvas, GlimbarLocalization.Translate("Snooze 10 min"), doneButton.Left - 6f, bounds.MidY, IslandHit.ReminderSnooze, false, opacity, pointer);
 		float textLeft = rect.Right + 12f;

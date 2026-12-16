@@ -52,8 +52,6 @@ internal static partial class IslandWindowHost
 			"Fluid moves at your screen's full refresh rate. Battery saver keeps it under 60 frames a second, and Balanced does that only on battery. The island draws nothing while it is still, whichever you pick.");
 		public static readonly SettingText Visualizer = new("Visualizer",
 			"What plays beside the artwork on the pill while music plays: bars of square pixels, or smooth rounded bars.");
-		public static readonly SettingText Font = new("Font",
-			"The letters the island, the taskbar and this window write in. Every one writes all of Glimbar's languages; numbers keep their own even-width font.");
 		public static readonly SettingText Corners = new("Corners",
 			"How round the corners are, from square to fully round. The pill, the card and the drawers follow it.");
 		private static string SurfaceSummary => GlimbarLocalization.Translate(AcrylicWindowTarget.IsSupported()

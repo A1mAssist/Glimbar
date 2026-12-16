@@ -244,7 +244,7 @@ internal static partial class IslandWindowHost
 
 		private FrameworkElement CreateEntryIcon(AppEntry entry, double glyphSize, double tileSize) =>
 			entry.Glyph is { } glyph
-				? CreateLucideIconShape(glyph, glyphSize, _primaryTextBrush)
+				? CreateGlimbarIconShape(glyph, glyphSize, _primaryTextBrush)
 				: CreateAppTile(entry.Path ?? "", tileSize);
 
 		private void ShowDetailsPanel(AppEntry? entry)
@@ -406,7 +406,7 @@ internal static partial class IslandWindowHost
 			}
 
 			return new AppEntry(GlimbarLocalization.Translate("Calculator") + " · " + GlimbarLocalization.Translate("Enter copies it"),
-				WrapBidiText("= " + answer), null, CopyAnswer, [(GlimbarLocalization.Translate("Copy"), CopyAnswer)], LucideIcon.Calculator);
+				WrapBidiText("= " + answer), null, CopyAnswer, [(GlimbarLocalization.Translate("Copy"), CopyAnswer)], GlimbarIcon.Calculator);
 		}
 
 		private static string WrapBidiText(string text)
@@ -436,7 +436,7 @@ internal static partial class IslandWindowHost
 			void Open() => LaunchApp(target, false);
 			return new AppEntry(GlimbarLocalization.Translate("Web"),
 				GlimbarLocalization.TranslateFormat("Search the web for “{0}”", WrapBidiText(query)),
-				null, Open, [(GlimbarLocalization.Translate("Open"), Open)], LucideIcon.Globe);
+				null, Open, [(GlimbarLocalization.Translate("Open"), Open)], GlimbarIcon.Globe);
 		}
 
 		private AppEntry CreateFolderEntry(string query)
@@ -446,7 +446,7 @@ internal static partial class IslandWindowHost
 			void Open() => LaunchApp(target, false);
 			return new AppEntry(GlimbarLocalization.Translate("File Explorer"),
 				GlimbarLocalization.TranslateFormat("Search files for “{0}”", WrapBidiText(query)),
-				null, Open, [(GlimbarLocalization.Translate("Open"), Open)], LucideIcon.Folder);
+				null, Open, [(GlimbarLocalization.Translate("Open"), Open)], GlimbarIcon.Folder);
 		}
 
 		private List<AppEntry> CreatePowerEntries(string query)
@@ -454,15 +454,15 @@ internal static partial class IslandWindowHost
 			if (query.Length < MinimumCommandQueryLength)
 				return [];
 
-			(StartPower Power, string Name, string[] Words, LucideIcon Glyph)[] commands =
+			(StartPower Power, string Name, string[] Words, GlimbarIcon Glyph)[] commands =
 			[
-				(StartPower.Lock, GlimbarLocalization.Translate("Lock"), ["lock"], LucideIcon.Lock),
+				(StartPower.Lock, GlimbarLocalization.Translate("Lock"), ["lock"], GlimbarIcon.Lock),
 				(StartPower.SignOut, GlimbarLocalization.Translate("Sign out"),
-					["sign out", "signout", "log off", "logoff", "log out", "logout"], LucideIcon.LogOut),
-				(StartPower.Sleep, GlimbarLocalization.Translate("Sleep"), ["sleep"], LucideIcon.Moon),
-				(StartPower.Restart, GlimbarLocalization.Translate("Restart"), ["restart", "reboot"], LucideIcon.Refresh),
+					["sign out", "signout", "log off", "logoff", "log out", "logout"], GlimbarIcon.LogOut),
+				(StartPower.Sleep, GlimbarLocalization.Translate("Sleep"), ["sleep"], GlimbarIcon.Moon),
+				(StartPower.Restart, GlimbarLocalization.Translate("Restart"), ["restart", "reboot"], GlimbarIcon.Refresh),
 				(StartPower.ShutDown, GlimbarLocalization.Translate("Shut down"),
-					["shut down", "shutdown", "power off", "turn off"], LucideIcon.Power)
+					["shut down", "shutdown", "power off", "turn off"], GlimbarIcon.Power)
 			];
 
 			var entries = new List<AppEntry>();

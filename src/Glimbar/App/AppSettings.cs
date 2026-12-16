@@ -106,7 +106,6 @@ public sealed partial record AppSettings
 	public bool TaskbarMediaControls { get; set; } = true;
 	public bool TaskbarClockSeconds { get; set; }
 	public bool AltTabAnimation { get; set; }
-	public string Font { get; set; } = "geist";
 	public string AltTabStyle { get; set; } = "ring";
 	public IReadOnlyList<TaskbarPin>? TaskbarPins { get; set; }
 	public bool OwnStart { get; set; } = true;

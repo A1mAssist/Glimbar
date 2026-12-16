@@ -235,6 +235,11 @@ internal static partial class IslandWindowHost
 				bool selected = name == page;
 				button.Foreground = selected ? _primaryTextBrush : _secondaryTextBrush;
 				button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+				if (button.Content is Grid { Tag: (FrameworkElement lineIcon, FrameworkElement filledIcon) })
+				{
+					lineIcon.Visibility = selected ? Visibility.Collapsed : Visibility.Visible;
+					filledIcon.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+				}
 				if (selected)
 				{
 					selectedIndex = index;

@@ -29,7 +29,7 @@ public sealed partial class IslandRenderer
 		float right = bounds.Right - 12f;
 		if (!weather.HasData)
 		{
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.CloudSun, left + 10f, bounds.MidY, 20f, GetMutedTextColor(153, opacity));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.CloudSun, left + 10f, bounds.MidY, 20f, GetMutedTextColor(153, opacity));
 			_textPaint.Color = GetMutedTextColor(153, opacity);
 			DrawText(canvas, GlimbarLocalization.Translate("Weather"), left + 28f, bounds.MidY - 2f, SKTextAlign.Left, _bodyFont, _textPaint);
 			DrawText(canvas, EllipsizeText(GetWeatherStatusMessage(weather), _captionFont, right - (left + 28f)), left + 28f, bounds.MidY + 14f, SKTextAlign.Left, _captionFont, _textPaint);
@@ -51,19 +51,19 @@ public sealed partial class IslandRenderer
 		DrawText(canvas, (MeasureTextWidth(_captionFont, conditionAndPlace) <= conditionWidth) ? conditionAndPlace : EllipsizeText(GetWeatherConditionLabel(icon), _captionFont, conditionWidth), left, footerBaseline, SKTextAlign.Left, _captionFont, _textPaint);
 	}
 
-	private static LucideIcon GetWeatherGlyph(WeatherIcon icon)
+	private static GlimbarIcon GetWeatherGlyph(WeatherIcon icon)
 	{
 		return icon switch
 		{
-			WeatherIcon.Sun => LucideIcon.Sun,
-			WeatherIcon.Moon => LucideIcon.Moon,
-			WeatherIcon.PartlyCloudy => LucideIcon.CloudSun,
-			WeatherIcon.PartlyCloudyNight => LucideIcon.CloudMoon,
-			WeatherIcon.Fog => LucideIcon.CloudFog,
-			WeatherIcon.Rain => LucideIcon.CloudRain,
-			WeatherIcon.Snow => LucideIcon.CloudSnow,
-			WeatherIcon.Storm => LucideIcon.CloudLightning,
-			_ => LucideIcon.Cloud,
+			WeatherIcon.Sun => GlimbarIcon.Sun,
+			WeatherIcon.Moon => GlimbarIcon.Moon,
+			WeatherIcon.PartlyCloudy => GlimbarIcon.CloudSun,
+			WeatherIcon.PartlyCloudyNight => GlimbarIcon.CloudMoon,
+			WeatherIcon.Fog => GlimbarIcon.CloudFog,
+			WeatherIcon.Rain => GlimbarIcon.CloudRain,
+			WeatherIcon.Snow => GlimbarIcon.CloudSnow,
+			WeatherIcon.Storm => GlimbarIcon.CloudLightning,
+			_ => GlimbarIcon.Cloud,
 		};
 	}
 
@@ -146,7 +146,7 @@ public sealed partial class IslandRenderer
 		bool offsetCloud = showSun || icon == WeatherIcon.PartlyCloudyNight;
 		if (icon == WeatherIcon.PartlyCloudyNight)
 		{
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Moon, centerX + 5f, centerY - 5f, 14f, GetForegroundColor().WithAlpha((byte)(240f * opacity)), true);
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Moon, centerX + 5f, centerY - 5f, 14f, GetForegroundColor().WithAlpha((byte)(240f * opacity)), true);
 		}
 		if (showSun)
 		{
@@ -176,7 +176,7 @@ public sealed partial class IslandRenderer
 		}
 		if (icon == WeatherIcon.Moon)
 		{
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Moon, centerX, centerY, 22f, GetForegroundColor().WithAlpha((byte)(240f * opacity)), true);
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Moon, centerX, centerY, 22f, GetForegroundColor().WithAlpha((byte)(240f * opacity)), true);
 			for (int starIndex = 0; starIndex < 3; starIndex++)
 			{
 				float twinkle = 0.35f + 0.65f * (0.5f + 0.5f * MathF.Sin(time * 1.7f + (float)starIndex * 2.1f));
@@ -186,7 +186,7 @@ public sealed partial class IslandRenderer
 			return;
 		}
 		float cloudOffsetX = MathF.Sin(time * 0.6f) * 1.5f;
-		LucideIcon cloudIcon = ((icon == WeatherIcon.Fog) ? LucideIcon.CloudFog : LucideIcon.Cloud);
+		GlimbarIcon cloudIcon = ((icon == WeatherIcon.Fog) ? GlimbarIcon.CloudFog : GlimbarIcon.Cloud);
 		byte cloudBrightness = (byte)(icon is WeatherIcon.Rain or WeatherIcon.Storm ? 200 : 238);
 		IconPainter.DrawCenteredIcon(canvas, cloudIcon, centerX + cloudOffsetX, centerY + (offsetCloud ? 2f : 0f), 24f, new SKColor(cloudBrightness, cloudBrightness, (byte)Math.Min(255, cloudBrightness + 8)).WithAlpha((byte)(255f * opacity)), icon != WeatherIcon.Fog);
 		switch (icon)
@@ -216,7 +216,7 @@ public sealed partial class IslandRenderer
 			case WeatherIcon.Storm:
 				{
 					bool lightningFlash = time % 3.2f < 0.18f;
-					IconPainter.DrawCenteredIcon(canvas, LucideIcon.Zap, centerX + 1f, centerY + 12f, 11f, new SKColor(byte.MaxValue, 204, 77).WithAlpha((byte)((float)(lightningFlash ? 255 : 144) * opacity)), true);
+					IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Zap, centerX + 1f, centerY + 12f, 11f, new SKColor(byte.MaxValue, 204, 77).WithAlpha((byte)((float)(lightningFlash ? 255 : 144) * opacity)), true);
 					break;
 				}
 		}

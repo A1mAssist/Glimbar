@@ -77,7 +77,7 @@ public sealed partial class IslandRenderer
 
 	private void DrawEmptyNoticePanel(SKCanvas canvas, SKRect inset, float opacity)
 	{
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Bell, inset.MidX, inset.MidY - 26, 22, GetForegroundColor().WithAlpha((byte)(128 * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bell, inset.MidX, inset.MidY - 26, 22, GetForegroundColor().WithAlpha((byte)(128 * opacity)));
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(216 * opacity));
 		DrawText(canvas, GlimbarLocalization.Translate("Nothing yet"), inset.MidX, inset.MidY + 4, SKTextAlign.Center, _bodyFont, _textPaint);
 		_textPaint.Color = GetMutedTextColor(128, opacity);

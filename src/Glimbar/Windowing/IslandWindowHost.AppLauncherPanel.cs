@@ -63,9 +63,9 @@ internal static partial class IslandWindowHost
 
 			public IReadOnlyList<(string Label, Action Act)> Acts { get; set; }
 
-			public LucideIcon? Glyph { get; set; }
+			public GlimbarIcon? Glyph { get; set; }
 
-			public AppEntry(string kind, string name, string? path, Action open, IReadOnlyList<(string Label, Action Act)> acts, LucideIcon? glyph = null)
+			public AppEntry(string kind, string name, string? path, Action open, IReadOnlyList<(string Label, Action Act)> acts, GlimbarIcon? glyph = null)
 			{
 				Kind = kind;
 				Name = name;
@@ -76,7 +76,7 @@ internal static partial class IslandWindowHost
 			}
 
 			public void Deconstruct(out string kind, out string name, out string? path, out Action open,
-				out IReadOnlyList<(string Label, Action Act)> acts, out LucideIcon? glyph)
+				out IReadOnlyList<(string Label, Action Act)> acts, out GlimbarIcon? glyph)
 			{
 				kind = Kind;
 				name = Name;
@@ -356,7 +356,7 @@ internal static partial class IslandWindowHost
 			_searchBox.Padding = new Thickness(40.0, 11.0, 14.0, 11.0);
 			_searchBox.BorderThickness = new Thickness(0.0);
 			_searchBox.Template = IslandWindowHost.CreateTextBoxTemplate(21.0);
-			FrameworkElement searchIcon = IslandWindowHost.CreateLucideIconShape(LucideIcon.Search, 17.0, _secondaryTextBrush);
+			FrameworkElement searchIcon = IslandWindowHost.CreateGlimbarIconShape(GlimbarIcon.Search, 17.0, _secondaryTextBrush);
 			searchIcon.HorizontalAlignment = HorizontalAlignment.Left;
 			searchIcon.Margin = new Thickness(15.0, 0.0, 0.0, 0.0);
 			searchIcon.IsHitTestVisible = false;

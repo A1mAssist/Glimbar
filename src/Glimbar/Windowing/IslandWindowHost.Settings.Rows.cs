@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using Glimbar.Scene;
 using Brush = System.Windows.Media.Brush;
 using Rectangle = System.Windows.Shapes.Rectangle;
 
@@ -358,14 +359,20 @@ internal static partial class IslandWindowHost
 				}
 			}
 		};
-		FrameworkElement frameworkElement = CreateLucideIconMask(labelKey switch
+		GlimbarIcon icon = labelKey switch
 		{
-			"Extensions" => Glimbar.Scene.LucideIcon.Puzzle,
-			"Advanced" => Glimbar.Scene.LucideIcon.Gear,
-			_ => MapIconNameToLucide(labelKey)
-		});
-		frameworkElement.VerticalAlignment = VerticalAlignment.Center;
-		grid.Children.Add(frameworkElement);
+			"Extensions" => Glimbar.Scene.GlimbarIcon.Puzzle,
+			"Advanced" => Glimbar.Scene.GlimbarIcon.Gear,
+			_ => MapIconNameToGlimbarIcon(labelKey)
+		};
+		FrameworkElement lineIcon = CreateGlimbarIconMask(icon, 17.0, false);
+		FrameworkElement filledIcon = CreateGlimbarIconMask(icon, 17.0, true);
+		lineIcon.VerticalAlignment = VerticalAlignment.Center;
+		filledIcon.VerticalAlignment = VerticalAlignment.Center;
+		filledIcon.Visibility = Visibility.Collapsed;
+		grid.Children.Add(lineIcon);
+		grid.Children.Add(filledIcon);
+		grid.Tag = (lineIcon, filledIcon);
 		TextBlock element = new TextBlock
 		{
 			Text = GlimbarLocalization.Translate(labelKey),

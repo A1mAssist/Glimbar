@@ -18,17 +18,17 @@ public sealed partial class IslandRenderer
 		{
 			case HudKind.Volume:
 				float volume = hud.Volume.Muted ? 0f : Math.Clamp(hud.Volume.Level, 0f, 1f);
-				LucideIcon speaker = volume switch
+				GlimbarIcon speaker = volume switch
 				{
-					> 0.66f => LucideIcon.Volume,
-					> 0.01f => LucideIcon.Volume1,
-					_ => LucideIcon.VolumeX
+					> 0.66f => GlimbarIcon.Volume,
+					> 0.01f => GlimbarIcon.Volume1,
+					_ => GlimbarIcon.VolumeX
 				};
 				DrawLevelHud(canvas, bounds, opacity, speaker, volume);
 				break;
 			case HudKind.Brightness:
 				float brightness = Math.Clamp(hud.Brightness.Percent, 0, 100) / 100f;
-				DrawLevelHud(canvas, bounds, opacity, LucideIcon.Sun, brightness);
+				DrawLevelHud(canvas, bounds, opacity, GlimbarIcon.Sun, brightness);
 				break;
 			case HudKind.DeviceConnected:
 			case HudKind.DeviceDisconnected:
@@ -64,7 +64,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawLevelHud(SKCanvas canvas, SKRect bounds, float opacity, LucideIcon icon, float level)
+	private void DrawLevelHud(SKCanvas canvas, SKRect bounds, float opacity, GlimbarIcon icon, float level)
 	{
 		if (IsSideDocked() && bounds.Height > bounds.Width)
 		{
@@ -72,7 +72,7 @@ public sealed partial class IslandRenderer
 			return;
 		}
 
-		float iconX = bounds.Left + (icon == LucideIcon.Sun ? 27f : 25f);
+		float iconX = bounds.Left + (icon == GlimbarIcon.Sun ? 27f : 25f);
 		IconPainter.DrawCenteredIcon(canvas, icon, iconX, bounds.MidY, 22f, GetForegroundColor().WithAlpha((byte)(255f * opacity)));
 		var track = new SKRect(bounds.Left + 50f, bounds.MidY - 3f, bounds.Right - 16f, bounds.MidY + 3f);
 		_fillPaint.Color = GetTrackBackgroundColor().WithAlpha((byte)(51f * opacity));
@@ -150,9 +150,9 @@ public sealed partial class IslandRenderer
 		float iconX = bounds.Left + 24f;
 		IconPainter.DrawCenteredIcon(canvas, change.Key switch
 		{
-			LockKey.CapsLock => LucideIcon.ArrowBigUpDash,
-			LockKey.NumLock => LucideIcon.Hash,
-			_ => LucideIcon.ArrowDownUp,
+			LockKey.CapsLock => GlimbarIcon.ArrowBigUpDash,
+			LockKey.NumLock => GlimbarIcon.Hash,
+			_ => GlimbarIcon.ArrowDownUp,
 		}, iconX, midY, 22f, change.On ? GetAccentColor().WithAlpha(alpha) : GetForegroundColor().WithAlpha((byte)(160f * opacity)));
 		LockKey lockKey = change.Key;
 		bool enabled = change.On;
@@ -207,7 +207,7 @@ public sealed partial class IslandRenderer
 		float iconLeft = bounds.Left + 14f;
 		SKRect iconBounds = SKRect.Create(iconLeft, midY - 14f, 28f, 28f);
 		bool charging = hud.Kind == HudKind.Charging;
-		IconPainter.DrawIconInBounds(canvas, charging ? LucideIcon.BatteryCharging : LucideIcon.Battery, iconBounds, (charging ? _liveGreen : GetForegroundColor()).WithAlpha((byte)(208f * opacity)));
+		IconPainter.DrawIconInBounds(canvas, charging ? GlimbarIcon.BatteryCharging : GlimbarIcon.Battery, iconBounds, (charging ? _liveGreen : GetForegroundColor()).WithAlpha((byte)(208f * opacity)));
 		if (!charging)
 		{
 			float scale = iconBounds.Width / 24f;
@@ -237,7 +237,7 @@ public sealed partial class IslandRenderer
 		DrawText(canvas, percentText, bounds.Right - 16f, midY + 5f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
 	}
 
-	private void DrawSideLevelHud(SKCanvas canvas, SKRect bounds, float opacity, LucideIcon icon, float level)
+	private void DrawSideLevelHud(SKCanvas canvas, SKRect bounds, float opacity, GlimbarIcon icon, float level)
 	{
 		byte alpha = (byte)(255f * opacity);
 		float midX = bounds.MidX;

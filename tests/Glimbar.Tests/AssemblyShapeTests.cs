@@ -39,9 +39,9 @@ public sealed class AssemblyShapeTests
 	}
 
 	[Fact]
-	public void MediaLogosAndToolbarGlyphs_ParseAsPaths()
+	public void MediaLogosParseAsPaths()
 	{
-		foreach (string source in new[] { IconPaths.Spotify, IconPaths.YouTube, IconPaths.Puzzle[2..], IconPaths.Gear[2..] })
+		foreach (string source in new[] { IconPaths.Spotify, IconPaths.YouTube })
 		{
 			using var path = SKPath.ParseSvgPathData(source);
 			Assert.False(path.IsEmpty);

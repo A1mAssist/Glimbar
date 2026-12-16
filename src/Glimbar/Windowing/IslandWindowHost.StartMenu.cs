@@ -42,7 +42,7 @@ internal static partial class IslandWindowHost
 	}
 
 	private static string BuildStartMenuCacheKey(AppSettings settings) =>
-		string.Join('|', settings.Surface, settings.Accent, settings.AccentCustom, settings.Font,
+		string.Join('|', settings.Surface, settings.Accent, settings.AccentCustom,
 			GlimbarLocalization.CurrentLanguage.Code, _uiScale.ToString("0.###"),
 			SettingValueCoercion.CoerceBool(settings.HigherContrast, AccessibilitySettings.IsHighContrastEnabled()),
 			SettingValueCoercion.CoerceBool(settings.ReduceMotion, AccessibilitySettings.AreAnimationsDisabled()),
@@ -88,9 +88,9 @@ internal static partial class IslandWindowHost
 			HorizontalAlignment = HorizontalAlignment.Right,
 			VerticalAlignment = VerticalAlignment.Center
 		};
-		shortcuts.Children.Add(CreateStartMenuActionButton(LucideIcon.Folder, "Files", startPage.OpenFileExplorer));
-		shortcuts.Children.Add(CreateStartMenuActionButton(LucideIcon.Settings, "Windows Settings", startPage.OpenWindowsSettings));
-		shortcuts.Children.Add(CreateStartMenuActionButton(LucideIcon.Power, "Power", startPage.ShowPowerMenu));
+		shortcuts.Children.Add(CreateStartMenuActionButton(GlimbarIcon.Folder, "Files", startPage.OpenFileExplorer));
+		shortcuts.Children.Add(CreateStartMenuActionButton(GlimbarIcon.Settings, "Windows Settings", startPage.OpenWindowsSettings));
+		shortcuts.Children.Add(CreateStartMenuActionButton(GlimbarIcon.Power, "Power", startPage.ShowPowerMenu));
 		Button accountButton = new Button
 		{
 			Content = account,
@@ -121,15 +121,17 @@ internal static partial class IslandWindowHost
 		};
 	}
 
-	private static FrameworkElement CreateLucideIconShape(LucideIcon icon, double size, Brush brush)
+	private static FrameworkElement CreateGlimbarIconShape(GlimbarIcon icon, double size, Brush brush, bool filled = false)
 	{
 		return new Rectangle
 		{
 			Width = size,
 			Height = size,
-			OpacityMask = new ImageBrush(RenderLucideIcon(icon, size)),
+			OpacityMask = new ImageBrush(RenderGlimbarIcon(icon, size, filled)),
 			SnapsToDevicePixels = true,
-			Fill = brush
+			Fill = brush,
+			HorizontalAlignment = HorizontalAlignment.Center,
+			VerticalAlignment = VerticalAlignment.Center
 		};
 	}
 
@@ -264,10 +266,10 @@ internal static partial class IslandWindowHost
 		return new PixelRect(x, y, width, height);
 	}
 
-	internal static Button CreateStartMenuActionButton(LucideIcon icon, string tooltip, Action onClick)
+	internal static Button CreateStartMenuActionButton(GlimbarIcon icon, string tooltip, Action onClick)
 	{
 		Button button = new Button();
-		button.Content = CreateLucideIconShape(icon, 17.0, _primaryTextBrush);
+		button.Content = CreateGlimbarIconShape(icon, 17.0, _primaryTextBrush);
 		button.Width = 36.0;
 		button.Height = 36.0;
 		button.Margin = new Thickness(4.0, 0.0, 0.0, 0.0);

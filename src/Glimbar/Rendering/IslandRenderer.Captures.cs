@@ -46,9 +46,9 @@ public sealed partial class IslandRenderer
 	private void DrawCaptureToolbar(SKCanvas canvas, SKRect bounds, CaptureKind kind, bool gridView, float opacity)
 	{
 		float centerY = bounds.Top + 12f;
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.ChevronLeft, bounds.Left + 7f, centerY, 16f, GetForegroundColor().WithAlpha((byte)(204f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.ChevronLeft, bounds.Left + 7f, centerY, 16f, GetForegroundColor().WithAlpha((byte)(204f * opacity)));
 		RegisterHit(IslandHit.CaptureBack, SKRect.Create(bounds.Left - 6f, bounds.Top - 2f, 30f, 28f));
-		IconPainter.DrawCenteredIcon(canvas, gridView ? LucideIcon.GalleryHorizontal : LucideIcon.LayoutGrid, bounds.Right - 9f, centerY, 15f, GetForegroundColor().WithAlpha((byte)(204f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, gridView ? GlimbarIcon.GalleryHorizontal : GlimbarIcon.LayoutGrid, bounds.Right - 9f, centerY, 15f, GetForegroundColor().WithAlpha((byte)(204f * opacity)));
 		RegisterHit(IslandHit.CaptureGridToggle, SKRect.Create(bounds.Right - 24f, bounds.Top - 2f, 30f, 28f));
 		CaptureKind[] kinds = new CaptureKind[3]
 		{
@@ -78,9 +78,9 @@ public sealed partial class IslandRenderer
 	{
 		IconPainter.DrawCenteredIcon(canvas, kind switch
 		{
-			CaptureKind.Screenshot => LucideIcon.Camera,
-			CaptureKind.Snip => LucideIcon.Scissors,
-			_ => LucideIcon.Video,
+			CaptureKind.Screenshot => GlimbarIcon.Camera,
+			CaptureKind.Snip => GlimbarIcon.Scissors,
+			_ => GlimbarIcon.Video,
 		}, bounds.MidX, bounds.MidY - 22f, 24f, GetForegroundColor().WithAlpha((byte)(128f * opacity)));
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(204f * opacity));
 		DrawText(canvas, kind switch
@@ -135,15 +135,15 @@ public sealed partial class IslandRenderer
 		int targetIndex = Math.Clamp(controller.CaptureTargetIndex, 0, captures.Count - 1);
 		if (targetIndex > 0)
 		{
-			DrawRoundIconButton(canvas, new SKPoint(viewport.Left + 14f, viewport.MidY), LucideIcon.ChevronLeft, IslandHit.CapturePrevious, opacity);
+			DrawRoundIconButton(canvas, new SKPoint(viewport.Left + 14f, viewport.MidY), GlimbarIcon.ChevronLeft, IslandHit.CapturePrevious, opacity);
 		}
 		if (targetIndex < captures.Count - 1)
 		{
-			DrawRoundIconButton(canvas, new SKPoint(viewport.Right - 14f, viewport.MidY), LucideIcon.ChevronRight, IslandHit.CaptureNext, opacity);
+			DrawRoundIconButton(canvas, new SKPoint(viewport.Right - 14f, viewport.MidY), GlimbarIcon.ChevronRight, IslandHit.CaptureNext, opacity);
 		}
 	}
 
-	private void DrawRoundIconButton(SKCanvas canvas, SKPoint center, LucideIcon icon, IslandHit hit, float opacity)
+	private void DrawRoundIconButton(SKCanvas canvas, SKPoint center, GlimbarIcon icon, IslandHit hit, float opacity)
 	{
 		_fillPaint.Color = SKColors.Black.WithAlpha((byte)(166f * opacity));
 		canvas.DrawCircle(center, 14f, _fillPaint);
@@ -193,11 +193,11 @@ public sealed partial class IslandRenderer
 			canvas.DrawRoundRect(new SKRoundRect(SKRect.Create(panelBounds.Right - 7f, thumbTop, 2f, thumbHeight), 1f), _fillPaint);
 			if (controller.CaptureScrollTarget > 0.5f)
 			{
-				DrawRoundIconButton(canvas, new SKPoint(viewport.MidX, viewport.Top + 15f), LucideIcon.ChevronUp, IslandHit.CapturePrevious, opacity);
+				DrawRoundIconButton(canvas, new SKPoint(viewport.MidX, viewport.Top + 15f), GlimbarIcon.ChevronUp, IslandHit.CapturePrevious, opacity);
 			}
 			if (controller.CaptureScrollTarget < MaxCaptureScroll - 0.5f)
 			{
-				DrawRoundIconButton(canvas, new SKPoint(viewport.MidX, viewport.Bottom - 15f), LucideIcon.ChevronDown, IslandHit.CaptureNext, opacity);
+				DrawRoundIconButton(canvas, new SKPoint(viewport.MidX, viewport.Bottom - 15f), GlimbarIcon.ChevronDown, IslandHit.CaptureNext, opacity);
 			}
 		}
 	}
@@ -226,14 +226,14 @@ public sealed partial class IslandRenderer
 		{
 			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(20f * opacity));
 			canvas.DrawRect(rect, _fillPaint);
-			IconPainter.DrawCenteredIcon(canvas, item.IsVideo ? LucideIcon.Video : LucideIcon.Image, rect.MidX, rect.MidY, isHovered ? 22f : 14f, GetForegroundColor().WithAlpha((byte)(96f * opacity)));
+			IconPainter.DrawCenteredIcon(canvas, item.IsVideo ? GlimbarIcon.Video : GlimbarIcon.Image, rect.MidX, rect.MidY, isHovered ? 22f : 14f, GetForegroundColor().WithAlpha((byte)(96f * opacity)));
 		}
 		if (item.IsVideo && !isSelected)
 		{
 			float playRadius = (isHovered ? 15f : 9f);
 			_fillPaint.Color = SKColors.Black.WithAlpha((byte)(140f * opacity));
 			canvas.DrawCircle(rect.MidX, rect.MidY, playRadius, _fillPaint);
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Play, rect.MidX + playRadius * 0.08f, rect.MidY, playRadius * 0.95f, GetForegroundColor().WithAlpha((byte)(242f * opacity)));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Play, rect.MidX + playRadius * 0.08f, rect.MidY, playRadius * 0.95f, GetForegroundColor().WithAlpha((byte)(242f * opacity)));
 		}
 		if (isSelected)
 		{
@@ -300,14 +300,14 @@ public sealed partial class IslandRenderer
 				: $"{Math.Clamp(controller.CaptureTargetIndex, 0, count - 1) + 1} / {count}";
 			DrawText(canvas, countLabel, bounds.Left, centerY + 4f, SKTextAlign.Left, _monoCaptionFont, _textPaint);
 		}
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Folder, bounds.Right - 9f, centerY, 15f, GetForegroundColor().WithAlpha((byte)(179f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Folder, bounds.Right - 9f, centerY, 15f, GetForegroundColor().WithAlpha((byte)(179f * opacity)));
 		RegisterHit(IslandHit.CaptureFolder, SKRect.Create(bounds.Right - 24f, centerY - 13f, 30f, 26f), -1);
 		bool isRecording = kind == CaptureKind.Recording && launcher.Recording;
 		var (icon, label) = kind switch
 		{
-			CaptureKind.Screenshot => (LucideIcon.Camera, GlimbarLocalization.Translate("Take screenshot")),
-			CaptureKind.Snip => (LucideIcon.Scissors, GlimbarLocalization.Translate("Snip an area")),
-			_ => (LucideIcon.Record, isRecording ? GlimbarLocalization.Translate("Stop recording") : GlimbarLocalization.Translate("Record screen")),
+			CaptureKind.Screenshot => (GlimbarIcon.Camera, GlimbarLocalization.Translate("Take screenshot")),
+			CaptureKind.Snip => (GlimbarIcon.Scissors, GlimbarLocalization.Translate("Snip an area")),
+			_ => (GlimbarIcon.Record, isRecording ? GlimbarLocalization.Translate("Stop recording") : GlimbarLocalization.Translate("Record screen")),
 		};
 		bool enabled = kind != CaptureKind.Recording || launcher.RecordingSupported;
 		float buttonWidth = 35f + MeasureTextWidth(_captionFont, label) + 16f;

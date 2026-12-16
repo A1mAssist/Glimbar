@@ -13,8 +13,8 @@ public sealed partial class IslandRenderer
 		LauncherState launcherState = content.Launcher;
 		SKPoint? pointer = GetPanelPointer();
 		float actionWidth = (body.Width - 16f) / 3f;
-		DrawCaptureActionButton(canvas, SKRect.Create(body.Left, body.Top, actionWidth, 36f), LucideIcon.Camera, GlimbarLocalization.Translate("Screenshot"), IslandHit.Screenshot, true, false, opacity, pointer);
-		DrawCaptureActionButton(canvas, SKRect.Create(body.Left + actionWidth + 8f, body.Top, actionWidth, 36f), LucideIcon.Scissors, GlimbarLocalization.Translate("Snip"), IslandHit.Snip, true, false, opacity, pointer);
+		DrawCaptureActionButton(canvas, SKRect.Create(body.Left, body.Top, actionWidth, 36f), GlimbarIcon.Camera, GlimbarLocalization.Translate("Screenshot"), IslandHit.Screenshot, true, false, opacity, pointer);
+		DrawCaptureActionButton(canvas, SKRect.Create(body.Left + actionWidth + 8f, body.Top, actionWidth, 36f), GlimbarIcon.Scissors, GlimbarLocalization.Translate("Snip"), IslandHit.Snip, true, false, opacity, pointer);
 		DrawCaptureActionButton(canvas, SKRect.Create(body.Left + (actionWidth + 8f) * 2f, body.Top, actionWidth, 36f), null, launcherState.Recording ? GlimbarLocalization.Translate("Stop") : GlimbarLocalization.Translate("Record"), IslandHit.ScreenRecord, launcherState.RecordingSupported, launcherState.Recording, opacity, pointer);
 		float slotsTop = body.Top + 36f + 12f;
 		float slotWidth = (body.Width - 30f) / 6f;
@@ -25,7 +25,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawCaptureActionButton(SKCanvas canvas, SKRect bounds, LucideIcon? icon, string label, IslandHit hit, bool enabled, bool recording, float opacity, SKPoint? pointer)
+	private void DrawCaptureActionButton(SKCanvas canvas, SKRect bounds, GlimbarIcon? icon, string label, IslandHit hit, bool enabled, bool recording, float opacity, SKPoint? pointer)
 	{
 		float enabledOpacity = (enabled ? 1f : 0.35f);
 		float hover = (enabled ? GetHitAlpha(hit, IsPointInRect(pointer, bounds)) : 0f);
@@ -40,7 +40,7 @@ public sealed partial class IslandRenderer
 		float iconX = bounds.MidX - labelWidth / 2f - 9f;
 		if (icon.HasValue)
 		{
-			LucideIcon glyph = icon.GetValueOrDefault();
+			GlimbarIcon glyph = icon.GetValueOrDefault();
 			IconPainter.DrawCenteredIcon(canvas, glyph, iconX, bounds.MidY, 15f, GetForegroundColor().WithAlpha((byte)(230f * opacity * enabledOpacity)));
 		}
 		else
@@ -87,7 +87,7 @@ public sealed partial class IslandRenderer
 			_hairlineStrokePaint.Color = GetForegroundColor().WithAlpha((byte)((64f + 48f * hover) * opacity));
 			canvas.DrawRoundRect(new SKRoundRect(rect, ScaleByPanelFactor(12f)), _hairlineStrokePaint);
 			_hairlineStrokePaint.PathEffect = null;
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Plus, rect.MidX, rect.MidY, 16f, GetForegroundColor().WithAlpha((byte)((112f + 80f * hover) * opacity)));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Plus, rect.MidX, rect.MidY, 16f, GetForegroundColor().WithAlpha((byte)((112f + 80f * hover) * opacity)));
 		}
 		else
 		{
@@ -120,7 +120,7 @@ public sealed partial class IslandRenderer
 			}
 			else
 			{
-				IconPainter.DrawCenteredIcon(canvas, LucideIcon.AppWindow, rect.MidX, rect.MidY, 20f, GetForegroundColor().WithAlpha((byte)(224f * opacity)));
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.AppWindow, rect.MidX, rect.MidY, 20f, GetForegroundColor().WithAlpha((byte)(224f * opacity)));
 			}
 		}
 		canvas.Restore();

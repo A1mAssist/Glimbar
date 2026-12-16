@@ -60,12 +60,12 @@ internal static partial class IslandWindowHost
 		return _appIcon;
 	}
 
-	private static FrameworkElement CreateLucideIconMask(LucideIcon icon, double size = 17.0)
+	private static FrameworkElement CreateGlimbarIconMask(GlimbarIcon icon, double size = 17.0, bool filled = false)
 	{
 		Rectangle rectangle = new Rectangle();
 		rectangle.Width = size;
 		rectangle.Height = size;
-		rectangle.OpacityMask = new ImageBrush(RenderLucideIcon(icon, size));
+		rectangle.OpacityMask = new ImageBrush(RenderGlimbarIcon(icon, size, filled));
 		rectangle.SnapsToDevicePixels = true;
 		rectangle.SetBinding(Shape.FillProperty, new Binding("Foreground")
 		{
@@ -74,10 +74,10 @@ internal static partial class IslandWindowHost
 		return rectangle;
 	}
 
-	private static ImageSource RenderLucideIcon(LucideIcon icon, double size)
+	private static ImageSource RenderGlimbarIcon(GlimbarIcon icon, double size, bool filled = false)
 	{
 		int pixelSize = (int)Math.Ceiling(size * 3.0);
-		if (_iconImageCache.TryGetValue((icon, pixelSize), out ImageSource? value))
+		if (_iconImageCache.TryGetValue((icon, filled, pixelSize), out ImageSource? value))
 		{
 			return value;
 		}
@@ -85,31 +85,31 @@ internal static partial class IslandWindowHost
 		using (SKCanvas canvas = new SKCanvas(bitmap))
 		{
 			canvas.Clear(SKColors.Transparent);
-			IconPainter.DrawIconInBounds(canvas, icon, SKRect.Create(0f, 0f, pixelSize, pixelSize), SKColors.White);
+			IconPainter.DrawIconInBounds(canvas, icon, SKRect.Create(0f, 0f, pixelSize, pixelSize), SKColors.White, filled);
 		}
 		BitmapSource bitmapSource = BitmapSource.Create(pixelSize, pixelSize, 96.0, 96.0, PixelFormats.Pbgra32, null, bitmap.Bytes, bitmap.RowBytes);
 		bitmapSource.Freeze();
-		_iconImageCache[(icon, pixelSize)] = bitmapSource;
+		_iconImageCache[(icon, filled, pixelSize)] = bitmapSource;
 		return bitmapSource;
 	}
 
-	private static LucideIcon MapIconNameToLucide(string iconName) => iconName switch
+	private static GlimbarIcon MapIconNameToGlimbarIcon(string iconName) => iconName switch
 	{
-		"General" => LucideIcon.Sliders,
-		"Taskbar" => LucideIcon.PanelBottom,
-		"Widgets" => LucideIcon.Gauge,
-		"Island" => LucideIcon.AppWindow,
-		"Panels" => LucideIcon.LayoutGrid,
-		"Gaming" => LucideIcon.Gamepad,
-		"Wallpaper" => LucideIcon.Image,
-		"Streaming" => LucideIcon.Radio,
-		"AI agents" => LucideIcon.Terminal,
-		"Calls" => LucideIcon.Mic,
-		"Tools" => LucideIcon.Zap,
-		"About" => LucideIcon.Info,
-		"Accessibility" => LucideIcon.Eye,
-		"Appearance" => LucideIcon.Palette,
-		"Keys" => LucideIcon.Keyboard,
-		_ => LucideIcon.LayoutGrid
+		"General" => GlimbarIcon.Sliders,
+		"Taskbar" => GlimbarIcon.PanelBottom,
+		"Widgets" => GlimbarIcon.Gauge,
+		"Island" => GlimbarIcon.AppWindow,
+		"Panels" => GlimbarIcon.LayoutGrid,
+		"Gaming" => GlimbarIcon.Gamepad,
+		"Wallpaper" => GlimbarIcon.Image,
+		"Streaming" => GlimbarIcon.Radio,
+		"AI agents" => GlimbarIcon.Terminal,
+		"Calls" => GlimbarIcon.Mic,
+		"Tools" => GlimbarIcon.Zap,
+		"About" => GlimbarIcon.Info,
+		"Accessibility" => GlimbarIcon.Eye,
+		"Appearance" => GlimbarIcon.Palette,
+		"Keys" => GlimbarIcon.Keyboard,
+		_ => GlimbarIcon.LayoutGrid
 	};
 }

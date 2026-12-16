@@ -57,9 +57,9 @@ public sealed partial class IslandRenderer
 		SKRect playPause = SKRect.Create(x - 16f, y - 16f, 32f, 32f);
 		SKRect previous = SKRect.Create(x - gap - 14f, y - 14f, 28f, 28f);
 		SKRect next = SKRect.Create(x + gap - 14f, y - 14f, 28f, 28f);
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.SkipBack, previous.MidX, previous.MidY, size * 0.8f, media.CanSkipPrevious ? color : disabled);
-		IconPainter.DrawCenteredIcon(canvas, media.IsPlaying ? LucideIcon.Pause : LucideIcon.Play, playPause.MidX, playPause.MidY, size, color);
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.SkipForward, next.MidX, next.MidY, size * 0.8f, media.CanSkipNext ? color : disabled);
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.SkipBack, previous.MidX, previous.MidY, size * 0.8f, media.CanSkipPrevious ? color : disabled);
+		IconPainter.DrawCenteredIcon(canvas, media.IsPlaying ? GlimbarIcon.Pause : GlimbarIcon.Play, playPause.MidX, playPause.MidY, size, color);
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.SkipForward, next.MidX, next.MidY, size * 0.8f, media.CanSkipNext ? color : disabled);
 		if (!(opacity < 0.5f))
 		{
 			if (media.CanSkipPrevious)
@@ -76,7 +76,7 @@ public sealed partial class IslandRenderer
 
 	private void DrawEmptyMusicWidget(SKCanvas canvas, SKRect bounds, float opacity)
 	{
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Music, bounds.MidX, bounds.MidY - 10f, 22f, GetMutedTextColor(128, opacity));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Music, bounds.MidX, bounds.MidY - 10f, 22f, GetMutedTextColor(128, opacity));
 		_textPaint.Color = GetMutedTextColor(153, opacity);
 		DrawText(canvas, EllipsizeText(GlimbarLocalization.Translate("Nothing playing"), _captionFont, bounds.Width - 24f), bounds.MidX, bounds.MidY + 18f, SKTextAlign.Center, _captionFont, _textPaint);
 	}
@@ -111,7 +111,7 @@ public sealed partial class IslandRenderer
 			canvas.DrawRect(bounds, paint);
 			if (bounds.Height >= 100f)
 			{
-				IconPainter.DrawCenteredIcon(canvas, LucideIcon.Music, bounds.MidX, bounds.Top + bounds.Height * 0.36f, 30f, SKColors.White.WithAlpha((byte)(128f * opacity)));
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Music, bounds.MidX, bounds.Top + bounds.Height * 0.36f, 30f, SKColors.White.WithAlpha((byte)(128f * opacity)));
 			}
 		}
 		bool compact = bounds.Height < 100f;

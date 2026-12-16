@@ -168,7 +168,7 @@ public sealed partial class IslandRenderer
 		DrawText(canvas, label.ToUpper(CultureInfo.CurrentCulture), right, bounds.Top + 19f, SKTextAlign.Right, _captionFont, _textPaint);
 	}
 
-	private void DrawWidgetEmptyState(SKCanvas canvas, SKRect bounds, LucideIcon icon, string message, float opacity)
+	private void DrawWidgetEmptyState(SKCanvas canvas, SKRect bounds, GlimbarIcon icon, string message, float opacity)
 	{
 		IconPainter.DrawCenteredIcon(canvas, icon, bounds.MidX, bounds.MidY - 8f, 18f, GetMutedTextColor(153, opacity));
 		_textPaint.Color = GetMutedTextColor(153, opacity);

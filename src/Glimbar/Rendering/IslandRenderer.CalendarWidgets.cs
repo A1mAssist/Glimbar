@@ -186,7 +186,7 @@ public sealed partial class IslandRenderer
 		}
 		else
 		{
-			DrawWidgetEmptyState(canvas, bounds, LucideIcon.Calendar, GlimbarLocalization.Translate("Set a date in Settings"), opacity);
+			DrawWidgetEmptyState(canvas, bounds, GlimbarIcon.Calendar, GlimbarLocalization.Translate("Set a date in Settings"), opacity);
 		}
 	}
 }

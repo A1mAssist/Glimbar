@@ -122,7 +122,7 @@ internal static partial class IslandWindowHost
 		chevron.SetValue(FrameworkElement.WidthProperty, size);
 		chevron.SetValue(FrameworkElement.HeightProperty, size);
 		chevron.SetValue(Shape.FillProperty, _secondaryTextBrush);
-		chevron.SetValue(UIElement.OpacityMaskProperty, new ImageBrush(RenderLucideIcon(LucideIcon.ChevronDown, size)));
+		chevron.SetValue(UIElement.OpacityMaskProperty, new ImageBrush(RenderGlimbarIcon(GlimbarIcon.ChevronDown, size)));
 		chevron.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Right);
 		chevron.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
 		chevron.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 10, 0));

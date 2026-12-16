@@ -75,7 +75,7 @@ internal static partial class IslandWindowHost
 							VerticalAlignment = VerticalAlignment.Center,
 							TextTrimming = TextTrimming.CharacterEllipsis
 						};
-						FrameworkElement chevron = IslandWindowHost.CreateLucideIconShape(LucideIcon.ChevronRight, 14.0, _secondaryTextBrush);
+						FrameworkElement chevron = IslandWindowHost.CreateGlimbarIconShape(GlimbarIcon.ChevronRight, 14.0, _secondaryTextBrush);
 						chevron.VerticalAlignment = VerticalAlignment.Center;
 						var folderContent = new Grid();
 						folderContent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

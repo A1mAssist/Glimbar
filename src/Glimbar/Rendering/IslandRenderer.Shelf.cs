@@ -94,22 +94,22 @@ public sealed partial class IslandRenderer
 		float buttonRight = bounds.Right;
 		if (items.Count > 0)
 		{
-			buttonRight = DrawIconButton(canvas, buttonRight - 24f, centerY, LucideIcon.Trash, IslandHit.ShelfClear, opacity, pointer) - 2f;
+			buttonRight = DrawIconButton(canvas, buttonRight - 24f, centerY, GlimbarIcon.Trash, IslandHit.ShelfClear, opacity, pointer) - 2f;
 		}
 		if (items.Count > 0 && ShareSheetAvailable)
 		{
-			buttonRight = DrawIconButton(canvas, buttonRight - 24f, centerY, LucideIcon.Upload, IslandHit.ShelfShare, opacity, pointer) - 2f;
+			buttonRight = DrawIconButton(canvas, buttonRight - 24f, centerY, GlimbarIcon.Upload, IslandHit.ShelfShare, opacity, pointer) - 2f;
 		}
 		if (items.Count > 1)
 		{
-			buttonRight = DrawIconButton(canvas, buttonRight - 24f, centerY, LucideIcon.ListChecks, IslandHit.ShelfSelect, opacity, pointer) - 2f;
+			buttonRight = DrawIconButton(canvas, buttonRight - 24f, centerY, GlimbarIcon.ListChecks, IslandHit.ShelfSelect, opacity, pointer) - 2f;
 		}
 		if (content.PhoneTabAvailable)
 		{
 			bool receivingFromPhone = content.Phone.Active && content.Phone.Receiving;
-			buttonRight = DrawIconButton(canvas, buttonRight - 24f, centerY, LucideIcon.Download, IslandHit.ShelfFromPhone, opacity, pointer, receivingFromPhone) - 6f;
+			buttonRight = DrawIconButton(canvas, buttonRight - 24f, centerY, GlimbarIcon.Download, IslandHit.ShelfFromPhone, opacity, pointer, receivingFromPhone) - 6f;
 			string sendLabel = GlimbarLocalization.Translate("Send to phone");
-			DrawActionButton(canvas, buttonRight - (MeasureTextWidth(_captionFont, sendLabel) + 38f), centerY, sendLabel, LucideIcon.Smartphone, !receivingFromPhone, IslandHit.ShelfToPhone, opacity, pointer);
+			DrawActionButton(canvas, buttonRight - (MeasureTextWidth(_captionFont, sendLabel) + 38f), centerY, sendLabel, GlimbarIcon.Smartphone, !receivingFromPhone, IslandHit.ShelfToPhone, opacity, pointer);
 		}
 	}
 
@@ -125,10 +125,10 @@ public sealed partial class IslandRenderer
 		buttonLeft -= 4f;
 		if (selectedCount > 0)
 		{
-			buttonLeft = DrawIconButton(canvas, buttonLeft - 24f, centerY, LucideIcon.Trash, IslandHit.ShelfClear, opacity, pointer) - 2f;
+			buttonLeft = DrawIconButton(canvas, buttonLeft - 24f, centerY, GlimbarIcon.Trash, IslandHit.ShelfClear, opacity, pointer) - 2f;
 			if (ShareSheetAvailable)
 			{
-				buttonLeft = DrawIconButton(canvas, buttonLeft - 24f, centerY, LucideIcon.Upload, IslandHit.ShelfShare, opacity, pointer) - 2f;
+				buttonLeft = DrawIconButton(canvas, buttonLeft - 24f, centerY, GlimbarIcon.Upload, IslandHit.ShelfShare, opacity, pointer) - 2f;
 			}
 		}
 		string title = GlimbarLocalization.Translate("Shelf");
@@ -167,7 +167,7 @@ public sealed partial class IslandRenderer
 			RequestAnimationFrameIfMotionEnabled("DrawShelfEmpty");
 		}
 		float messageLeft = dropBounds.Left + 128f;
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Download, messageLeft + 10f, dropBounds.MidY - 16f + bounceOffset, 18f, outlineColor.WithAlpha((byte)((float)(dragActive ? 255 : 160) * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Download, messageLeft + 10f, dropBounds.MidY - 16f + bounceOffset, 18f, outlineColor.WithAlpha((byte)((float)(dragActive ? 255 : 160) * opacity)));
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
 		DrawText(canvas, dragActive ? GlimbarLocalization.Translate("Drop to keep it here") : GlimbarLocalization.Translate("Drop files here"), messageLeft, dropBounds.MidY + 8f, SKTextAlign.Left, _bodyFont, _textPaint);
 		_textPaint.Color = GetMutedTextColor(128, opacity);
@@ -238,7 +238,7 @@ public sealed partial class IslandRenderer
 		_hairlineStrokePaint.Color = GetAccentColor().WithAlpha((byte)(224f * opacity));
 		canvas.DrawRoundRect(new SKRoundRect(SKRect.Inflate(bounds, -0.7f, -0.7f), ScaleByPanelFactor(11.3f)), _hairlineStrokePaint);
 		_hairlineStrokePaint.PathEffect = null;
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Plus, bounds.MidX, bounds.MidY, 18f, GetAccentColor().WithAlpha((byte)(255f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Plus, bounds.MidX, bounds.MidY, 18f, GetAccentColor().WithAlpha((byte)(255f * opacity)));
 	}
 
 	private void DrawShelfItem(SKCanvas canvas, SKRect bounds, SKRect viewport, ShelfItem shelfItem, int index, float opacity, SKPoint? pointer, Func<string, SKImage?>? thumbnail, bool? selected = null)
@@ -266,12 +266,12 @@ public sealed partial class IslandRenderer
 		canvas.Translate(0f, -3f * hoverAlpha);
 		canvas.Scale(previewScale, previewScale, previewBounds.MidX, previewBounds.MidY);
 		SKImage? previewImage = shelfItem.IsDirectory ? null : thumbnail?.Invoke(shelfItem.Path);
-		LucideIcon fileIcon = GetFileTypeIcon(shelfItem);
+		GlimbarIcon fileIcon = GetFileTypeIcon(shelfItem);
 		if (shelfItem.IsDirectory)
 		{
 			DrawShelfFolderPreview(canvas, previewBounds, opacity, hoverAlpha);
 		}
-		else if (fileIcon == LucideIcon.Image && previewImage != null)
+		else if (fileIcon == GlimbarIcon.Image && previewImage != null)
 		{
 			DrawShelfImagePreview(canvas, previewBounds, previewImage, opacity, hoverAlpha);
 		}
@@ -279,10 +279,10 @@ public sealed partial class IslandRenderer
 		{
 			switch (fileIcon)
 			{
-				case LucideIcon.Video:
+				case GlimbarIcon.Video:
 					DrawShelfVideoPreview(canvas, previewBounds, previewImage, opacity, hoverAlpha);
 					break;
-				case LucideIcon.Music:
+				case GlimbarIcon.Music:
 					DrawShelfAudioPreview(canvas, previewBounds, shelfItem, opacity, hoverAlpha);
 					break;
 				default:
@@ -323,7 +323,7 @@ public sealed partial class IslandRenderer
 		{
 			_fillPaint.Color = GetAccentColor().WithAlpha((byte)(255f * opacity));
 			canvas.DrawCircle(center, 8.5f, _fillPaint);
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Check, center.X, center.Y, 11f, Theme.OnAccent.WithAlpha((byte)(255f * opacity)));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Check, center.X, center.Y, 11f, Theme.OnAccent.WithAlpha((byte)(255f * opacity)));
 		}
 		else
 		{

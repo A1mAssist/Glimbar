@@ -166,11 +166,10 @@ internal static partial class IslandWindowHost
 	private static Brush _themeBackgroundBrush = CreateRgbBrush(12, 12, 14);
 	private static Brush _mutedTextBrush = CreateRgbBrush(125, 123, 118);
 	private static Brush _highlightBrush = CreateRgbBrush(10, 132, byte.MaxValue);
-	private static FontFamily _bodyFontFamily = CreateFontFamily("Geist", "Segoe UI Variable Text, Segoe UI");
-	private static string _bodyFontFamilyName = "Geist";
-	private static readonly FontFamily _monoFontFamily = CreateFontFamily("Geist Mono", "Consolas");
+	private static readonly FontFamily _bodyFontFamily = CreateFontFamily("Sora", "Segoe UI Variable Text, Segoe UI");
+	private static readonly FontFamily _monoFontFamily = CreateFontFamily("IBM Plex Mono", "Consolas");
 	private static bool _lightSurface;
-	private static readonly Dictionary<(LucideIcon, int), ImageSource> _iconImageCache = new();
+	private static readonly Dictionary<(GlimbarIcon, bool, int), ImageSource> _iconImageCache = new();
 
 	private static readonly (string Key, string Label)[] _appRuleScopeOptions = new (string, string)[3]
 	{

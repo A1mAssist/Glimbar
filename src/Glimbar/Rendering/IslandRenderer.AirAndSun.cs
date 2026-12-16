@@ -35,7 +35,7 @@ public sealed partial class IslandRenderer
 		}
 		else
 		{
-			DrawWidgetEmptyState(canvas, bounds, LucideIcon.Wind, (weather.HasData || weather.Note == "loading") ? GlimbarLocalization.Translate("Looking outside…") : GetWeatherStatusMessage(weather), opacity);
+			DrawWidgetEmptyState(canvas, bounds, GlimbarIcon.Wind, (weather.HasData || weather.Note == "loading") ? GlimbarLocalization.Translate("Looking outside…") : GetWeatherStatusMessage(weather), opacity);
 		}
 	}
 
@@ -65,8 +65,8 @@ public sealed partial class IslandRenderer
 		{
 			DateTimeOffset sunriseAtCity = new DateTimeOffset(sunrise, weather.UtcOffset);
 			DateTimeOffset sunsetAtCity = new DateTimeOffset(sunset, weather.UtcOffset);
-			DrawSunEventTime(canvas, LucideIcon.Sunrise, global::Glimbar.Core.Formatting.TimeFormatSetting.FormatTime(sunriseAtCity.ToOffset(now.Offset)), left, bounds.Top + 26f, opacity);
-			DrawSunEventTime(canvas, LucideIcon.Sunset, global::Glimbar.Core.Formatting.TimeFormatSetting.FormatTime(sunsetAtCity.ToOffset(now.Offset)), left, bounds.Top + 50f, opacity);
+			DrawSunEventTime(canvas, GlimbarIcon.Sunrise, global::Glimbar.Core.Formatting.TimeFormatSetting.FormatTime(sunriseAtCity.ToOffset(now.Offset)), left, bounds.Top + 26f, opacity);
+			DrawSunEventTime(canvas, GlimbarIcon.Sunset, global::Glimbar.Core.Formatting.TimeFormatSetting.FormatTime(sunsetAtCity.ToOffset(now.Offset)), left, bounds.Top + 50f, opacity);
 			return;
 		}
 		_textPaint.Color = GetMutedTextColor(153, opacity);
@@ -80,7 +80,7 @@ public sealed partial class IslandRenderer
 		_ => phase
 	};
 
-	private void DrawSunEventTime(SKCanvas canvas, LucideIcon icon, string timeText, float left, float baseline, float opacity)
+	private void DrawSunEventTime(SKCanvas canvas, GlimbarIcon icon, string timeText, float left, float baseline, float opacity)
 	{
 		IconPainter.DrawCenteredIcon(canvas, icon, left + 6f, baseline - 4f, 13f, GetMutedTextColor(176, opacity));
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));

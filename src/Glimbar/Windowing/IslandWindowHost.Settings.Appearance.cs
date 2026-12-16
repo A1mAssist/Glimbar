@@ -60,12 +60,6 @@ internal static partial class IslandWindowHost
 					[("fluid", "Fluid"), ("balanced", "Balanced"), ("saver", "Battery saver")], Current.Motion, choice => Update(current => current with { Motion = choice })),
 				BuildOptionRow(Labels.Visualizer,
 					[("pixels", "Pixels"), ("bars", "Bars")], Current.Visualizer, choice => Update(current => current with { Visualizer = choice })),
-				BuildOptionRow(Labels.Font,
-					FontCatalog.FontOptions.Select(font => (font.Key, font.Label)).ToArray(), Current.Font, choice =>
-					{
-						Update(current => current with { Font = choice });
-						RefreshSettingsWindow();
-					}),
 				BuildSliderRow(Labels.Corners,
 					Current.CornerRoundness, 0, 100, value => Update(current => current with { CornerRoundness = value }), "%"),
 				_surfaceRow = BuildSurfaceRow(Current.Surface, ChooseSurface),

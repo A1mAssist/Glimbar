@@ -17,7 +17,7 @@ public sealed partial class IslandRenderer
 		AgentSummary? summary = state.Summary;
 		float top = headerRect.Top;
 		SKColor agentColor = GetAgentSessionColor(session);
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.ChevronLeft, headerRect.Left + 6f, top + 13f, 16f, GetForegroundColor().WithAlpha((byte)(204f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.ChevronLeft, headerRect.Left + 6f, top + 13f, 16f, GetForegroundColor().WithAlpha((byte)(204f * opacity)));
 		RegisterHit(IslandHit.AgentBack, SKRect.Create(headerRect.Left - 6f, top - 2f, 26f, 30f));
 		SKRect avatar = SKRect.Create(headerRect.Left + 22f, top + 1f, 24f, 24f);
 		DrawAgentAvatar(canvas, avatar, session, false, opacity, false, state.Now);
@@ -163,33 +163,33 @@ public sealed partial class IslandRenderer
 	private void DrawAgentActionBar(SKCanvas canvas, SKRect rect, SKRect footerRect, AgentSession session, bool? isExpanded, string message, float opacity)
 	{
 		bool isWaiting = session.State == AgentState.Waiting;
-		List<(LucideIcon Icon, string Label, IslandHit Hit, bool Primary)> actions = new();
+		List<(GlimbarIcon Icon, string Label, IslandHit Hit, bool Primary)> actions = new();
 		if (isExpanded != false)
 		{
 			if (!isWaiting)
 			{
-				actions.Add((LucideIcon.Reply, GlimbarLocalization.Translate("Reply"), IslandHit.AgentReply, true));
+				actions.Add((GlimbarIcon.Reply, GlimbarLocalization.Translate("Reply"), IslandHit.AgentReply, true));
 			}
 			bool canStop = AgentCommandCatalog.IsSupportedAgent(session.Agent) &&
 				session.State is AgentState.Working or AgentState.Waiting or AgentState.Unknown;
 			if (canStop)
 			{
-				actions.Add((LucideIcon.Square, GlimbarLocalization.Translate("Stop"), IslandHit.AgentStop, false));
+				actions.Add((GlimbarIcon.Square, GlimbarLocalization.Translate("Stop"), IslandHit.AgentStop, false));
 			}
 			if (!isWaiting && AgentCommandCatalog.GetLaunchCommand(session.Agent) != null)
 			{
-				actions.Add((LucideIcon.SquarePen, GlimbarLocalization.Translate("New chat"), IslandHit.AgentNew, false));
+				actions.Add((GlimbarIcon.SquarePen, GlimbarLocalization.Translate("New chat"), IslandHit.AgentNew, false));
 			}
 		}
 		if (session.Pid.HasValue)
 		{
 			if (isExpanded == false)
 			{
-				actions.Add((LucideIcon.ExternalLink, (message.Length > 0) ? GlimbarLocalization.TranslateFormat("Open {0}", message) : GlimbarLocalization.Translate("Open its window"), IslandHit.AgentTerminal, true));
+				actions.Add((GlimbarIcon.ExternalLink, (message.Length > 0) ? GlimbarLocalization.TranslateFormat("Open {0}", message) : GlimbarLocalization.Translate("Open its window"), IslandHit.AgentTerminal, true));
 			}
 			else
 			{
-				actions.Add((LucideIcon.Terminal, GlimbarLocalization.Translate("Terminal"), IslandHit.AgentTerminal, isWaiting));
+				actions.Add((GlimbarIcon.Terminal, GlimbarLocalization.Translate("Terminal"), IslandHit.AgentTerminal, isWaiting));
 			}
 		}
 		float[] buttonWidths = actions.Select(action => 32f + MeasureTextWidth(_captionFont, action.Label) + 12f).ToArray();

@@ -50,8 +50,8 @@ public sealed partial class IslandRenderer
 		float buttonLeft = panel.Left;
 		if (chat.Running)
 		{
-			buttonLeft = DrawActionButton(canvas, buttonLeft, actionsY, chat.DrawerOpen ? GlimbarLocalization.Translate("Hide chat") : GlimbarLocalization.Translate("Show chat"), LucideIcon.Message, !chat.DrawerOpen, IslandHit.ChatShow, opacity, pointer) + 6f;
+			buttonLeft = DrawActionButton(canvas, buttonLeft, actionsY, chat.DrawerOpen ? GlimbarLocalization.Translate("Hide chat") : GlimbarLocalization.Translate("Show chat"), GlimbarIcon.Message, !chat.DrawerOpen, IslandHit.ChatShow, opacity, pointer) + 6f;
 		}
-		DrawActionButton(canvas, buttonLeft, actionsY, chat.Running ? GlimbarLocalization.Translate("Stop") : GlimbarLocalization.Translate("Start"), chat.Running ? LucideIcon.Square : LucideIcon.Play, !chat.Running, IslandHit.ChatStop, opacity, pointer);
+		DrawActionButton(canvas, buttonLeft, actionsY, chat.Running ? GlimbarLocalization.Translate("Stop") : GlimbarLocalization.Translate("Start"), chat.Running ? GlimbarIcon.Square : GlimbarIcon.Play, !chat.Running, IslandHit.ChatStop, opacity, pointer);
 	}
 }

@@ -1009,8 +1009,6 @@
   "Fluid moves at your screen's full refresh rate. Battery saver keeps it under 60 frames a second, and Balanced does that only on battery. The island draws nothing while it is still, whichever you pick.": "Fluid moves at your screen's full refresh rate. Battery saver keeps it under 60 frames a second, and Balanced does that only on battery. The island draws nothing while it is still, whichever you pick.",
   "Visualizer": "Visualizer",
   "What plays beside the artwork on the pill while music plays: bars of square pixels, or smooth rounded bars.": "What plays beside the artwork on the pill while music plays: bars of square pixels, or smooth rounded bars.",
-  "Font": "Font",
-  "The letters the island, the taskbar and this window write in. Every one writes all of Glimbar's languages; numbers keep their own even-width font.": "The letters the island, the taskbar and this window write in. Every one writes all of Glimbar's languages; numbers keep their own even-width font.",
   "Corners": "Corners",
   "How round the corners are, from square to fully round. The pill, the card and the drawers follow it.": "How round the corners are, from square to fully round. The pill, the card and the drawers follow it.",
   "Surface": "Surface",

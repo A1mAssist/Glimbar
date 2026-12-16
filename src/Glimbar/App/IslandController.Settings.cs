@@ -130,7 +130,6 @@ internal sealed partial class IslandController
 
 	private void RefreshLanguageFonts(AppSettings settings)
 	{
-		FontCatalog.SelectFont(settings.Font);
 		foreach (IslandWindow window in _islandWindows)
 		{
 			window.Renderer.ReloadFonts();
@@ -149,7 +148,7 @@ internal sealed partial class IslandController
 
 	private ThemePalette ApplyThemeAndFonts(AppSettings settings, AppSettings? previous)
 	{
-		if (previous is not null && (settings.Language != previous.Language || settings.Font != previous.Font))
+		if (previous is not null && settings.Language != previous.Language)
 		{
 			GlimbarLocalization.SetLanguage(settings.Language);
 			RefreshLanguageFonts(settings);

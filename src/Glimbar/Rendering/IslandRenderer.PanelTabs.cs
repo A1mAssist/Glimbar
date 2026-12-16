@@ -65,7 +65,7 @@ public sealed partial class IslandRenderer
 		float settingsX = firstX + tabCount * spacing + dividerGap;
 		_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(46f * opacity));
 		canvas.DrawRect(SKRect.Create(settingsX - (spacing + dividerGap) / 2f - 0.5f, centerY - tabSize * 0.45f, 1f, tabSize * 0.9f), _fillPaint);
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Gear, settingsX, centerY, tabSize * 1.15f, GetForegroundColor().WithAlpha((byte)((float)GetInactiveTabAlpha() * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Gear, settingsX, centerY, tabSize * 1.15f, GetForegroundColor().WithAlpha((byte)((float)GetInactiveTabAlpha() * opacity)));
 		RegisterHit(IslandHit.Settings, HitBounds(settingsX));
 	}
 
@@ -87,19 +87,19 @@ public sealed partial class IslandRenderer
 	{
 		IconPainter.DrawCenteredIcon(canvas, panel switch
 		{
-			CardPanel.Media => LucideIcon.Music,
-			CardPanel.Shelf => LucideIcon.Folder,
-			CardPanel.Web => LucideIcon.Globe,
-			CardPanel.Notifications => LucideIcon.Bell,
-			CardPanel.Clipboard => LucideIcon.Clipboard,
-			CardPanel.Call => LucideIcon.Headphones,
-			CardPanel.Phone => LucideIcon.Smartphone,
-			CardPanel.Controls => LucideIcon.Sliders,
-			CardPanel.Launcher => LucideIcon.GripHorizontal,
-			CardPanel.Chat => LucideIcon.Message,
-			CardPanel.Agents => LucideIcon.Terminal,
-			CardPanel.Tiles => LucideIcon.Gauge,
-			_ => LucideIcon.LayoutGrid,
+			CardPanel.Media => GlimbarIcon.Music,
+			CardPanel.Shelf => GlimbarIcon.Folder,
+			CardPanel.Web => GlimbarIcon.Globe,
+			CardPanel.Notifications => GlimbarIcon.Bell,
+			CardPanel.Clipboard => GlimbarIcon.Clipboard,
+			CardPanel.Call => GlimbarIcon.Headphones,
+			CardPanel.Phone => GlimbarIcon.Smartphone,
+			CardPanel.Controls => GlimbarIcon.Sliders,
+			CardPanel.Launcher => GlimbarIcon.GripHorizontal,
+			CardPanel.Chat => GlimbarIcon.Message,
+			CardPanel.Agents => GlimbarIcon.Terminal,
+			CardPanel.Tiles => GlimbarIcon.Gauge,
+			_ => GlimbarIcon.LayoutGrid,
 		}, centerX, centerY, size * 1.25f, color);
 	}
 

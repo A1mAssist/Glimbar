@@ -16,9 +16,9 @@
     <RootNamespace />
   </PropertyGroup>
   <ItemGroup>
-    <None Remove="Glimbar.Core.Fonts.geist-latin.woff2" />
-    <None Remove="Glimbar.Core.Fonts.geist-mono-latin.woff2" />
-    <EmbeddedResource Include="Glimbar.Core.Fonts.geist-latin.woff2" LogicalName="Glimbar.Core.Fonts.geist-latin.woff2" />
-    <EmbeddedResource Include="Glimbar.Core.Fonts.geist-mono-latin.woff2" LogicalName="Glimbar.Core.Fonts.geist-mono-latin.woff2" />
+    <None Remove="Glimbar.Core.Fonts.sora-latin.woff2" />
+    <None Remove="Glimbar.Core.Fonts.ibm-plex-mono-latin.woff2" />
+    <EmbeddedResource Include="Glimbar.Core.Fonts.sora-latin.woff2" LogicalName="Glimbar.Core.Fonts.sora-latin.woff2" />
+    <EmbeddedResource Include="Glimbar.Core.Fonts.ibm-plex-mono-latin.woff2" LogicalName="Glimbar.Core.Fonts.ibm-plex-mono-latin.woff2" />
   </ItemGroup>
 </Project>

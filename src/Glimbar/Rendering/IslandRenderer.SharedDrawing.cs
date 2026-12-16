@@ -37,7 +37,7 @@ public sealed partial class IslandRenderer
 
 	private void DrawCloseIcon(SKCanvas canvas, float x, float y, float radius, SKColor fromColor)
 	{
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.X, x, y, radius * 3.6f, fromColor);
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.X, x, y, radius * 3.6f, fromColor);
 	}
 
 	private static string FormatRelativeTime(DateTimeOffset time)

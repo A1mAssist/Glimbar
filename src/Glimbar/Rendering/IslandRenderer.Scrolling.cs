@@ -9,15 +9,15 @@ public sealed partial class IslandRenderer
 	{
 		if (canGoBack)
 		{
-			DrawStripArrow(canvas, new SKPoint(bounds.Left + 12f, bounds.MidY), LucideIcon.ChevronLeft, IslandHit.StripPrevious, opacity, pointer);
+			DrawStripArrow(canvas, new SKPoint(bounds.Left + 12f, bounds.MidY), GlimbarIcon.ChevronLeft, IslandHit.StripPrevious, opacity, pointer);
 		}
 		if (canGoForward)
 		{
-			DrawStripArrow(canvas, new SKPoint(bounds.Right - 12f, bounds.MidY), LucideIcon.ChevronRight, IslandHit.StripNext, opacity, pointer);
+			DrawStripArrow(canvas, new SKPoint(bounds.Right - 12f, bounds.MidY), GlimbarIcon.ChevronRight, IslandHit.StripNext, opacity, pointer);
 		}
 	}
 
-	private void DrawStripArrow(SKCanvas canvas, SKPoint center, LucideIcon icon, IslandHit hit, float opacity, SKPoint? pointer)
+	private void DrawStripArrow(SKCanvas canvas, SKPoint center, GlimbarIcon icon, IslandHit hit, float opacity, SKPoint? pointer)
 	{
 		SKRect hitBounds = SKRect.Create(center.X - 13f - 4f, center.Y - 13f - 4f, 34f, 34f);
 		float hoverAlpha = GetHitAlpha(hit, IsPointInRect(pointer, hitBounds));

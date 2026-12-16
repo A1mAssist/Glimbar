@@ -58,11 +58,11 @@ public sealed partial class IslandRenderer
 			}
 		}
 		SKRect outputRow = SKRect.Create(detailsLeft, panel.Top + 44f, details.Width, 27f);
-		DrawAudioDeviceRow(canvas, outputRow, LucideIcon.Headphones, (content.OutputName.Length > 0) ? content.OutputName : GlimbarLocalization.Translate("Speaker"), _outputLevel, _workingCyan, IslandHit.CallOutput, IslandHit.CallTestSound, GlimbarLocalization.Translate("Test"), false, opacity, pointer);
+		DrawAudioDeviceRow(canvas, outputRow, GlimbarIcon.Headphones, (content.OutputName.Length > 0) ? content.OutputName : GlimbarLocalization.Translate("Speaker"), _outputLevel, _workingCyan, IslandHit.CallOutput, IslandHit.CallTestSound, GlimbarLocalization.Translate("Test"), false, opacity, pointer);
 		SKRect inputRow = SKRect.Create(detailsLeft, outputRow.Bottom + 6f, details.Width, 27f);
-		DrawAudioDeviceRow(canvas, inputRow, call.Muted ? LucideIcon.MicOff : LucideIcon.Mic, (content.InputName.Length > 0) ? content.InputName : GlimbarLocalization.Translate("Microphone"), _micLevel, _liveGreen, IslandHit.CallInput, IslandHit.CallTestMic, call.MicTest ? GlimbarLocalization.Translate("Listening") : GlimbarLocalization.Translate("Test"), call.MicTest, opacity, pointer);
+		DrawAudioDeviceRow(canvas, inputRow, call.Muted ? GlimbarIcon.MicOff : GlimbarIcon.Mic, (content.InputName.Length > 0) ? content.InputName : GlimbarLocalization.Translate("Microphone"), _micLevel, _liveGreen, IslandHit.CallInput, IslandHit.CallTestMic, call.MicTest ? GlimbarLocalization.Translate("Listening") : GlimbarLocalization.Translate("Test"), call.MicTest, opacity, pointer);
 		float actionY = panel.Bottom - 13f;
-		DrawCallActionButton(canvas, detailsLeft, actionY, LucideIcon.Camera, content.CallPreview ? GlimbarLocalization.Translate("Camera on") : GlimbarLocalization.Translate("Check camera"), content.CallPreview ? new SKColor?(GetForegroundColor()) : ((SKColor?)null), IslandHit.CallPreview, opacity, pointer);
+		DrawCallActionButton(canvas, detailsLeft, actionY, GlimbarIcon.Camera, content.CallPreview ? GlimbarLocalization.Translate("Camera on") : GlimbarLocalization.Translate("Check camera"), content.CallPreview ? new SKColor?(GetForegroundColor()) : ((SKColor?)null), IslandHit.CallPreview, opacity, pointer);
 		if (call.MicTest)
 		{
 			_textPaint.Color = GetMutedTextColor(153, opacity);
@@ -109,7 +109,7 @@ public sealed partial class IslandRenderer
 			_hairlineStrokePaint.Color = _liveGreen.WithAlpha((byte)(255f * MathF.Min(1f, micIntensity * 1.5f) * opacity));
 			canvas.DrawCircle(center, buttonRadius - 1f, _hairlineStrokePaint);
 		}
-		IconPainter.DrawCenteredIcon(canvas, call.Muted ? LucideIcon.MicOff : LucideIcon.Mic, center.X, center.Y, 26f, GetForegroundColor().WithAlpha((byte)(255f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, call.Muted ? GlimbarIcon.MicOff : GlimbarIcon.Mic, center.X, center.Y, 26f, GetForegroundColor().WithAlpha((byte)(255f * opacity)));
 		RegisterHit(IslandHit.MicToggle, hitBounds);
 		var (statusLabel, statusColor) = call.Muted
 			? (GlimbarLocalization.Translate("Muted"), _dangerRed)
@@ -134,7 +134,7 @@ public sealed partial class IslandRenderer
 		RegisterHit(IslandHit.CallPreview, preview);
 		string muteLabel = (call.Muted ? GlimbarLocalization.Translate("Muted") : GlimbarLocalization.Translate("Mute"));
 		float buttonWidth = MeasureTextWidth(_captionFont, muteLabel) + 40f;
-		DrawCallActionButton(canvas, bounds.MidX - buttonWidth / 2f, preview.Bottom + 24f, call.Muted ? LucideIcon.MicOff : LucideIcon.Mic, muteLabel, call.Muted ? new SKColor?(_dangerRed) : ((SKColor?)null), IslandHit.MicToggle, opacity, pointer);
+		DrawCallActionButton(canvas, bounds.MidX - buttonWidth / 2f, preview.Bottom + 24f, call.Muted ? GlimbarIcon.MicOff : GlimbarIcon.Mic, muteLabel, call.Muted ? new SKColor?(_dangerRed) : ((SKColor?)null), IslandHit.MicToggle, opacity, pointer);
 	}
 
 	private void DrawCallStatusLine(SKCanvas canvas, SKRect rect, CallState call, float opacity)
@@ -154,10 +154,10 @@ public sealed partial class IslandRenderer
 		_textPaint.Color = micColor.WithAlpha(alpha);
 		DrawText(canvas, micLabel, micBadge.Left + 16f, micBadge.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
 		float detailLeft = micBadge.Left;
-		(bool, LucideIcon, string)[] indicators = new (bool, LucideIcon, string)[2]
+		(bool, GlimbarIcon, string)[] indicators = new (bool, GlimbarIcon, string)[2]
 		{
-			(call.CameraOn, LucideIcon.Camera, GlimbarLocalization.Translate("Camera on")),
-			(call.Sharing, LucideIcon.Monitor, GlimbarLocalization.Translate("Sharing"))
+			(call.CameraOn, GlimbarIcon.Camera, GlimbarLocalization.Translate("Camera on")),
+			(call.Sharing, GlimbarIcon.Monitor, GlimbarLocalization.Translate("Sharing"))
 		};
 		foreach (var (active, icon, label) in indicators)
 		{
@@ -211,7 +211,7 @@ public sealed partial class IslandRenderer
 			canvas.Scale(scale, scale, joinButton.MidX, joinButton.MidY);
 			_fillPaint.Color = BlendColor(_liveGreen, SKColors.White, 0.12f * hover).WithAlpha((byte)(255f * opacity));
 			canvas.DrawRoundRect(new SKRoundRect(joinButton, ScaleByPanelFactor(14f)), _fillPaint);
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Video, joinButton.Left + 15f, joinButton.MidY, 13f, GetInvertedForegroundColor().WithAlpha((byte)(255f * opacity)));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Video, joinButton.Left + 15f, joinButton.MidY, 13f, GetInvertedForegroundColor().WithAlpha((byte)(255f * opacity)));
 			_textPaint.Color = GetInvertedForegroundColor().WithAlpha((byte)(255f * opacity));
 			DrawText(canvas, joinLabel, joinButton.Left + 26f, joinButton.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
 			canvas.Restore();
@@ -236,7 +236,7 @@ public sealed partial class IslandRenderer
 			timeLabel = ((untilStart < TimeSpan.FromHours(1)) ? GlimbarLocalization.TranslateFormat("in {0} min", (int)Math.Ceiling(untilStart.TotalMinutes)) : global::Glimbar.Core.Formatting.TimeFormatSetting.FormatTime(calendarEvent.Start.ToLocalTime()));
 		}
 		bool highlightTime = hasStarted || untilStart < TimeSpan.FromMinutes(5L);
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Calendar, rect.Left + 5f, rect.Top + 27f, 10f, (highlightTime ? _liveGreen : GetForegroundColor().WithAlpha(144)).WithAlpha((byte)(255f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Calendar, rect.Left + 5f, rect.Top + 27f, 10f, (highlightTime ? _liveGreen : GetForegroundColor().WithAlpha(144)).WithAlpha((byte)(255f * opacity)));
 		string subtitle = ((serviceName == null) ? timeLabel : (timeLabel + "  ·  " + serviceName));
 		_textPaint.Color = (highlightTime ? _liveGreen.WithAlpha((byte)(255f * opacity)) : GetMutedTextColor(153, opacity));
 		DrawText(canvas, EllipsizeText(subtitle, _captionFont, textRight - rect.Left - 15f), rect.Left + 15f, rect.Top + 31f, SKTextAlign.Left, _captionFont, _textPaint);
@@ -314,7 +314,7 @@ public sealed partial class IslandRenderer
 		return _cameraFrameImage;
 	}
 
-	private float DrawCallActionButton(SKCanvas canvas, float left, float centerY, LucideIcon icon, string label, SKColor? background, IslandHit action, float opacity, SKPoint? pointer)
+	private float DrawCallActionButton(SKCanvas canvas, float left, float centerY, GlimbarIcon icon, string label, SKColor? background, IslandHit action, float opacity, SKPoint? pointer)
 	{
 		SKRect bounds = SKRect.Create(left, centerY - 14f, MeasureTextWidth(_captionFont, label) + 40f, 28f);
 		float hover = GetHitAlpha(action, IsPointInRect(pointer, bounds));

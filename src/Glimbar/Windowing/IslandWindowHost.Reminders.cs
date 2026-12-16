@@ -7,6 +7,7 @@ using System.Windows.Media;
 using Glimbar.App;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
+using Glimbar.Scene;
 
 namespace Glimbar.Windowing;
 
@@ -213,15 +214,7 @@ internal static partial class IslandWindowHost
 			Height = 34.0,
 			CornerRadius = new CornerRadius(17.0),
 			Background = _accentBrush,
-			Child = new TextBlock
-			{
-				Text = "",
-				FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-				FontSize = 16.0,
-				Foreground = _onAccentTextBrush,
-				HorizontalAlignment = HorizontalAlignment.Center,
-				VerticalAlignment = VerticalAlignment.Center
-			},
+			Child = CreateGlimbarIconShape(GlimbarIcon.Bell, 16.0, _onAccentTextBrush, true),
 			Margin = new Thickness(0.0, 0.0, 12.0, 0.0)
 		};
 		StackPanel titleText = new StackPanel

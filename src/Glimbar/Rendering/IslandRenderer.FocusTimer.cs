@@ -72,18 +72,18 @@ public sealed partial class IslandRenderer
 		canvas.Scale(buttonScale, buttonScale, toggleButton.MidX, toggleButton.MidY);
 		_fillPaint.Color = ((hover > 0.5f) ? GetContrastColor() : GetForegroundColor()).WithAlpha(alpha);
 		canvas.DrawOval(toggleButton, _fillPaint);
-		IconPainter.DrawCenteredIcon(canvas, timer.IsRunning() ? LucideIcon.Pause : LucideIcon.Play, toggleButton.MidX + (timer.IsRunning() ? 0f : 0.8f), toggleButton.MidY, 11f, GetInvertedForegroundColor().WithAlpha(alpha), true);
+		IconPainter.DrawCenteredIcon(canvas, timer.IsRunning() ? GlimbarIcon.Pause : GlimbarIcon.Play, toggleButton.MidX + (timer.IsRunning() ? 0f : 0.8f), toggleButton.MidY, 11f, GetInvertedForegroundColor().WithAlpha(alpha), true);
 		canvas.Restore();
 		RegisterHit(IslandHit.TimerToggle, SKRect.Inflate(toggleButton, 4f, 4f));
 		SKRect secondaryButton = SKRect.Create(toggleButton.Right + 6f, controlsY - 11f, 22f, 22f);
 		if (timer.IsActive())
 		{
-			DrawTimerButton(canvas, secondaryButton, LucideIcon.Refresh, IslandHit.TimerReset, opacity, pointer);
+			DrawTimerButton(canvas, secondaryButton, GlimbarIcon.Refresh, IslandHit.TimerReset, opacity, pointer);
 		}
 		else
 		{
-			DrawTimerButton(canvas, secondaryButton, LucideIcon.Minus, IslandHit.TimerShorter, opacity, pointer);
-			DrawTimerButton(canvas, SKRect.Create(secondaryButton.Right + 2f, secondaryButton.Top, 22f, 22f), LucideIcon.Plus, IslandHit.TimerLonger, opacity, pointer);
+			DrawTimerButton(canvas, secondaryButton, GlimbarIcon.Minus, IslandHit.TimerShorter, opacity, pointer);
+			DrawTimerButton(canvas, SKRect.Create(secondaryButton.Right + 2f, secondaryButton.Top, 22f, 22f), GlimbarIcon.Plus, IslandHit.TimerLonger, opacity, pointer);
 		}
 		if (!_renderingWidget)
 		{
@@ -96,7 +96,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawTimerButton(SKCanvas canvas, SKRect bounds, LucideIcon icon, IslandHit hit, float opacity, SKPoint? pointer)
+	private void DrawTimerButton(SKCanvas canvas, SKRect bounds, GlimbarIcon icon, IslandHit hit, float opacity, SKPoint? pointer)
 	{
 		SKRect hitBounds = SKRect.Inflate(bounds, 2f, 4f);
 		float hover = GetHitAlpha(hit, IsPointInRect(pointer, hitBounds));

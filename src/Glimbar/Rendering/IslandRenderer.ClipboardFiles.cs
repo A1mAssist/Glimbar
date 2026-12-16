@@ -12,20 +12,20 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
-	private (SKColor Tint, LucideIcon Icon, string Word) GetClipboardFileBadge(IReadOnlyList<string> paths, IReadOnlyList<string>? folders)
+	private (SKColor Tint, GlimbarIcon Icon, string Word) GetClipboardFileBadge(IReadOnlyList<string> paths, IReadOnlyList<string>? folders)
 	{
 		if (paths.Count > 1)
 		{
-			return (Tint: _clipboardWarningOrange, Icon: LucideIcon.Copy, Word: GlimbarLocalization.Translate("Files"));
+			return (Tint: _clipboardWarningOrange, Icon: GlimbarIcon.Copy, Word: GlimbarLocalization.Translate("Files"));
 		}
 		ShelfItem shelfItem = GetClipboardFileInfo(paths[0], folders);
 		if (shelfItem.IsDirectory)
 		{
-			return (Tint: new SKColor(byte.MaxValue, 196, 61), Icon: LucideIcon.Folder, Word: GlimbarLocalization.Translate("Folder"));
+			return (Tint: new SKColor(byte.MaxValue, 196, 61), Icon: GlimbarIcon.Folder, Word: GlimbarLocalization.Translate("Folder"));
 		}
 		if (ClipboardCaptureFilter.IsImageFile(paths[0]))
 		{
-			return (Tint: _clipboardImageGreen, Icon: LucideIcon.Image, Word: GlimbarLocalization.Translate("Image"));
+			return (Tint: _clipboardImageGreen, Icon: GlimbarIcon.Image, Word: GlimbarLocalization.Translate("Image"));
 		}
 		return (Tint: _clipboardWarningOrange, Icon: GetFileTypeIcon(shelfItem), Word: GlimbarLocalization.Translate("File"));
 	}
@@ -127,7 +127,7 @@ public sealed partial class IslandRenderer
 		{
 			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(12f * opacity));
 			canvas.DrawRect(imageBounds, _fillPaint);
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Image, imageBounds.MidX, imageBounds.MidY, 22f, GetForegroundColor().WithAlpha((byte)(96f * opacity)));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Image, imageBounds.MidX, imageBounds.MidY, 22f, GetForegroundColor().WithAlpha((byte)(96f * opacity)));
 		}
 		else
 		{

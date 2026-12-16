@@ -14,7 +14,7 @@ public sealed partial class IslandRenderer
 		AppTimeLog? usage = extras.Screen;
 		float left = bounds.Left + 12f;
 		float right = bounds.Right - 12f;
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Gamepad, right - 7f, bounds.Top + 15f, 14f, GetMutedTextColor(153, opacity));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Gamepad, right - 7f, bounds.Top + 15f, 14f, GetMutedTextColor(153, opacity));
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
 		DrawText(canvas, global::Glimbar.Core.Formatting.AppTimeLog.FormatDuration(usage?.GameTotal ?? TimeSpan.Zero), left, bounds.Top + 31f, SKTextAlign.Left, _largeTitleFont, _textPaint);
 		IReadOnlyList<AppTimeEntry> topGames = usage?.GetTopGamesByTime(2) ?? Array.Empty<AppTimeEntry>();
@@ -35,7 +35,7 @@ public sealed partial class IslandRenderer
 		AppTimeLog? usage = extras.Screen;
 		float left = bounds.Left + 12f;
 		float right = bounds.Right - 12f;
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Monitor, right - 7f, bounds.Top + 15f, 14f, GetMutedTextColor(153, opacity));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Monitor, right - 7f, bounds.Top + 15f, 14f, GetMutedTextColor(153, opacity));
 		TimeSpan totalTime = usage?.Total ?? TimeSpan.Zero;
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
 		DrawText(canvas, global::Glimbar.Core.Formatting.AppTimeLog.FormatDuration(totalTime), left, bounds.Top + 31f, SKTextAlign.Left, _largeTitleFont, _textPaint);

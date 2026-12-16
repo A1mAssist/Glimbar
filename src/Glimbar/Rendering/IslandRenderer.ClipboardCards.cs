@@ -18,8 +18,8 @@ public sealed partial class IslandRenderer
 		float press = GetHitScale(IslandHit.ClipboardItem, IsPressedHit(IslandHit.ClipboardItem, pointer, rect, index), index);
 		RegisterHit(IslandHit.ClipboardItem, rect, index);
 		ClipboardContentMatch match = GetClipboardContentMatch(entry);
-		(SKColor tint, LucideIcon icon, string badge) = entry.IsImage
-			? (_clipboardImageGreen, LucideIcon.Image, GlimbarLocalization.Translate("Image"))
+		(SKColor tint, GlimbarIcon icon, string badge) = entry.IsImage
+			? (_clipboardImageGreen, GlimbarIcon.Image, GlimbarLocalization.Translate("Image"))
 			: entry.Files is { Count: > 0 } files ? GetClipboardFileBadge(files, entry.Folders) : GetClipboardTextBadge(match);
 		DrawClipboardTypeBadge(canvas, rect, hover, press, tint, icon, badge, opacity);
 		float headerY = rect.Top + 11f;
@@ -41,12 +41,12 @@ public sealed partial class IslandRenderer
 			float badgeX = rect.Right - 8f - (isCurrent ? (MeasureTextWidth(_captionFont, GlimbarLocalization.Translate("Now")) + 14f) : MeasureTextWidth(_monoCaptionFont, FormatRelativeTime(entry.At))) - 9f;
 			if (entry.Pinned)
 			{
-				IconPainter.DrawCenteredIcon(canvas, LucideIcon.Pin, badgeX, headerY, 10f, _pinOrange.WithAlpha((byte)(255f * badgeOpacity)), true);
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Pin, badgeX, headerY, 10f, _pinOrange.WithAlpha((byte)(255f * badgeOpacity)), true);
 				badgeX -= 13f;
 			}
 			if (isSnippet)
 			{
-				IconPainter.DrawCenteredIcon(canvas, LucideIcon.Bookmark, badgeX, headerY, 10f, _pinnedMint.WithAlpha((byte)(255f * badgeOpacity)), true);
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bookmark, badgeX, headerY, 10f, _pinnedMint.WithAlpha((byte)(255f * badgeOpacity)), true);
 			}
 		}
 		SKRect body = new(rect.Left + 9f, rect.Top + 29f, rect.Right - 9f, rect.Bottom - 20f);
@@ -94,10 +94,10 @@ public sealed partial class IslandRenderer
 			{
 				DrawHoverHighlight(canvas, snippetButton, 7f, GetHitAlpha(IslandHit.ClipboardSnippet, IsPointInRect(pointer, snippetButton), index), opacity);
 			}
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Pin, pinButton.MidX, pinButton.MidY, 12f, (entry.Pinned ? _pinOrange : GetForegroundColor()).WithAlpha((byte)((entry.Pinned ? (255f * hover) : (192f * actionOpacity)) * opacity)), entry.Pinned);
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Pin, pinButton.MidX, pinButton.MidY, 12f, (entry.Pinned ? _pinOrange : GetForegroundColor()).WithAlpha((byte)((entry.Pinned ? (255f * hover) : (192f * actionOpacity)) * opacity)), entry.Pinned);
 			if (canSaveSnippet)
 			{
-				IconPainter.DrawCenteredIcon(canvas, LucideIcon.Bookmark, snippetButton.MidX, snippetButton.MidY, 12f, (isSnippet ? _pinnedMint : GetForegroundColor()).WithAlpha((byte)((isSnippet ? (255f * hover) : (192f * actionOpacity)) * opacity)), isSnippet);
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bookmark, snippetButton.MidX, snippetButton.MidY, 12f, (isSnippet ? _pinnedMint : GetForegroundColor()).WithAlpha((byte)((isSnippet ? (255f * hover) : (192f * actionOpacity)) * opacity)), isSnippet);
 			}
 		}
 		if (pointerInside)
@@ -123,7 +123,7 @@ public sealed partial class IslandRenderer
 		RegisterHit(IslandHit.SnippetItem, bounds, index);
 		string title = snippet.Name.Trim();
 		if (title.Length == 0) title = ClipboardCaptureFilter.BuildSnippetLabel(snippet.Text);
-		DrawClipboardTypeBadge(canvas, bounds, hover, press, _pinnedMint, LucideIcon.Bookmark, EllipsizeText(title, _captionFont, bounds.Width - 32f), opacity);
+		DrawClipboardTypeBadge(canvas, bounds, hover, press, _pinnedMint, GlimbarIcon.Bookmark, EllipsizeText(title, _captionFont, bounds.Width - 32f), opacity);
 		SKRect body = new SKRect(bounds.Left + 9f, bounds.Top + 29f, bounds.Right - 9f, bounds.Bottom - 20f);
 		string[] lines = WrapPreviewText(GetSnippetText(snippet), _captionFont, body.Width, 5);
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
@@ -146,7 +146,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawClipboardTypeBadge(SKCanvas canvas, SKRect bounds, float hover, float press, SKColor tint, LucideIcon icon, string label, float opacity)
+	private void DrawClipboardTypeBadge(SKCanvas canvas, SKRect bounds, float hover, float press, SKColor tint, GlimbarIcon icon, string label, float opacity)
 	{
 		canvas.Save();
 		canvas.Translate(0f, -2f * hover);
@@ -177,7 +177,7 @@ public sealed partial class IslandRenderer
 		float baseline = bounds.Bottom - 7f;
 		if (wasCopied)
 		{
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Check, bounds.Left + 15f, baseline - 4f, 12f, _liveGreen.WithAlpha((byte)(255f * opacity)));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Check, bounds.Left + 15f, baseline - 4f, 12f, _liveGreen.WithAlpha((byte)(255f * opacity)));
 			_textPaint.Color = _liveGreen.WithAlpha((byte)(255f * opacity));
 			DrawText(canvas, GlimbarLocalization.Translate("Copied"), bounds.Left + 24f, baseline, SKTextAlign.Left, _captionFont, _textPaint);
 		}
@@ -196,7 +196,7 @@ public sealed partial class IslandRenderer
 		_fillPaint.Color = SKColors.Black.WithAlpha((byte)((176f + 48f * hover) * visibility * opacity));
 		using SKRoundRect background = new(button, ScaleByPanelFactor(11f));
 		canvas.DrawRoundRect(background, _fillPaint);
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Type, button.Left + 13f, button.MidY, 12f, GetForegroundColor().WithAlpha((byte)(255f * visibility * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Type, button.Left + 13f, button.MidY, 12f, GetForegroundColor().WithAlpha((byte)(255f * visibility * opacity)));
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * visibility * opacity));
 		DrawText(canvas, label, button.Left + 23f, button.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
 		RegisterHit(IslandHit.ClipboardText, button, index);
@@ -264,7 +264,7 @@ public sealed partial class IslandRenderer
 			case ClipType.Path:
 				{
 					string fileName = Path.GetFileName(text.TrimEnd(new char[2] { '\\', '/' }));
-					IconPainter.DrawCenteredIcon(canvas, LucideIcon.Folder, body.Left + 8f, body.Top + 8f, 15f, new SKColor(byte.MaxValue, 196, 61).WithAlpha((byte)(255f * opacity)));
+					IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Folder, body.Left + 8f, body.Top + 8f, 15f, new SKColor(byte.MaxValue, 196, 61).WithAlpha((byte)(255f * opacity)));
 					_textPaint.Color = GetForegroundColor().WithAlpha((byte)(240f * opacity));
 					string[] lines = WrapPreviewText((fileName.Length > 0) ? fileName : text, _captionFont, body.Width, 2);
 					for (int i = 0; i < lines.Length; i++)

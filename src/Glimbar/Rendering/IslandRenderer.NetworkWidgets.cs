@@ -56,7 +56,7 @@ public sealed partial class IslandRenderer
 		IReadOnlyList<SiteStatus> sites = extras.Sites ?? Array.Empty<SiteStatus>();
 		if (sites.Count == 0)
 		{
-			DrawWidgetEmptyState(canvas, bounds, LucideIcon.Globe, GlimbarLocalization.Translate("Add sites to watch in Settings"), opacity);
+			DrawWidgetEmptyState(canvas, bounds, GlimbarIcon.Globe, GlimbarLocalization.Translate("Add sites to watch in Settings"), opacity);
 			return;
 		}
 		float left = bounds.Left + 12f;

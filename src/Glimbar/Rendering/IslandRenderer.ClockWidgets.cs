@@ -91,7 +91,7 @@ public sealed partial class IslandRenderer
 		float differenceWidth = MeasureTextWidth(_captionFont, differenceLabel) + 8f;
 		bool showDifference = right - (left + 16f) - timeWidth - differenceWidth >= 56f;
 		float timeRight = (showDifference ? (right - differenceWidth) : right);
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Globe, left + 5f, baseline - 4f, 11f, GetMutedTextColor(176, opacity));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Globe, left + 5f, baseline - 4f, 11f, GetMutedTextColor(176, opacity));
 		_textPaint.Color = GetMutedTextColor(176, opacity);
 		DrawText(canvas, EllipsizeText(GlimbarLocalization.Translate(city.City), _captionFont, timeRight - timeWidth - 6f - (left + 16f)), left + 16f, baseline, SKTextAlign.Left, _captionFont, _textPaint);
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));

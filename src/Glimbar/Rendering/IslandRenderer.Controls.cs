@@ -37,14 +37,14 @@ public sealed partial class IslandRenderer
 		SKRect brightnessBounds = SKRect.Create(panel.Left, panel.Top, sliderWidth, sliderHeight);
 		var brightness = state.Brightness;
 		DrawSliderControl(canvas, brightnessBounds, IslandHit.BrightnessSlider,
-			brightness.Available ? brightness.Percent / 100f : 0f, brightness.Available, false, LucideIcon.Sun,
+			brightness.Available ? brightness.Percent / 100f : 0f, brightness.Available, false, GlimbarIcon.Sun,
 			brightness.Available ? $"{brightness.Percent}%" : GlimbarLocalization.Translate("n/a"), opacity, pointer);
 
 		SKRect volumeBounds = SKRect.Create(brightnessBounds.Right + gap, panel.Top, sliderWidth, sliderHeight);
 		float volume = Math.Clamp(state.Volume.Level, 0f, 1f);
 		bool muted = state.Volume.Muted;
-		LucideIcon volumeIcon = muted || volume <= 0.01f ? LucideIcon.VolumeX
-			: volume > 0.5f ? LucideIcon.Volume : LucideIcon.Volume1;
+		GlimbarIcon volumeIcon = muted || volume <= 0.01f ? GlimbarIcon.VolumeX
+			: volume > 0.5f ? GlimbarIcon.Volume : GlimbarIcon.Volume1;
 		string volumeLabel = muted ? GlimbarLocalization.Translate("Muted") : $"{(int)MathF.Round(volume * 100f)}%";
 		DrawSliderControl(canvas, volumeBounds, IslandHit.VolumeSlider, volume, true, muted, volumeIcon, volumeLabel, opacity, pointer);
 
@@ -89,26 +89,26 @@ public sealed partial class IslandRenderer
 		{
 			case ControlTile.WiFi:
 				DrawControlToggleTile(canvas, rect, GlimbarLocalization.Translate("Wi-Fi"), FormatToggleState(state.WiFi, state.WiFiAvailable),
-					state.WiFi ? LucideIcon.Wifi : LucideIcon.WifiOff, _connectivityBlue, state.WiFi, state.WiFiAvailable,
+					state.WiFi ? GlimbarIcon.Wifi : GlimbarIcon.WifiOff, _connectivityBlue, state.WiFi, state.WiFiAvailable,
 					IslandHit.WiFiToggle, opacity, pointer, ControlListKind.WiFi);
 				break;
 			case ControlTile.Bluetooth:
 				DrawControlToggleTile(canvas, rect, GlimbarLocalization.Translate("Bluetooth"), FormatToggleState(state.Bluetooth, state.BluetoothAvailable),
-					LucideIcon.Bluetooth, _connectivityBlue, state.Bluetooth, state.BluetoothAvailable,
+					GlimbarIcon.Bluetooth, _connectivityBlue, state.Bluetooth, state.BluetoothAvailable,
 					IslandHit.BluetoothToggle, opacity, pointer, ControlListKind.Bluetooth);
 				break;
 			case ControlTile.NightLight:
 				DrawControlToggleTile(canvas, rect, GlimbarLocalization.Translate("Night light"), FormatToggleState(state.NightLight, state.NightLightAvailable),
-					LucideIcon.Moon, _nightLightOrange, state.NightLight, state.NightLightAvailable, IslandHit.NightLightToggle,
+					GlimbarIcon.Moon, _nightLightOrange, state.NightLight, state.NightLightAvailable, IslandHit.NightLightToggle,
 					opacity, pointer, state.NightLightStrength.HasValue ? ControlListKind.NightLight : ControlListKind.None);
 				break;
 			case ControlTile.Focus:
 				DrawControlToggleTile(canvas, rect, GlimbarLocalization.Translate("Focus"), FormatToggleState(state.FocusAssist, state.FocusAssistAvailable),
-					LucideIcon.BellOff, _focusPurple, state.FocusAssist, state.FocusAssistAvailable, IslandHit.FocusToggle, opacity, pointer);
+					GlimbarIcon.BellOff, _focusPurple, state.FocusAssist, state.FocusAssistAvailable, IslandHit.FocusToggle, opacity, pointer);
 				break;
 			case ControlTile.Mute:
 				DrawControlToggleTile(canvas, rect, GlimbarLocalization.Translate("Mute"), GlimbarLocalization.Translate(state.Volume.Muted ? "Muted" : "Sound on"),
-					state.Volume.Muted ? LucideIcon.VolumeX : LucideIcon.Volume, _removeRed, state.Volume.Muted, true, IslandHit.MuteToggle, opacity, pointer);
+					state.Volume.Muted ? GlimbarIcon.VolumeX : GlimbarIcon.Volume, _removeRed, state.Volume.Muted, true, IslandHit.MuteToggle, opacity, pointer);
 				break;
 			case ControlTile.Battery:
 				DrawPowerStatus(canvas, rect, state, opacity);
@@ -116,27 +116,27 @@ public sealed partial class IslandRenderer
 			case ControlTile.Output:
 				DrawControlToggleTile(canvas, rect, GlimbarLocalization.Translate("Sound"),
 					state.OutputName.Length > 0 ? state.OutputName : GlimbarLocalization.Translate("Choose"),
-					LucideIcon.Headphones, _connectivityBlue, false, true, IslandHit.CallOutput, opacity, pointer);
+					GlimbarIcon.Headphones, _connectivityBlue, false, true, IslandHit.CallOutput, opacity, pointer);
 				break;
 			case ControlTile.Microphone:
 				{
 					string title = GlimbarLocalization.Translate("Mic");
 					string status = !state.Mic.Available ? GlimbarLocalization.Translate("No mic")
 						: state.Mic.Muted ? GlimbarLocalization.Translate("Muted") : GlimbarLocalization.Translate("On");
-					DrawControlToggleTile(canvas, rect, title, status, state.Mic.Muted ? LucideIcon.MicOff : LucideIcon.Mic,
+					DrawControlToggleTile(canvas, rect, title, status, state.Mic.Muted ? GlimbarIcon.MicOff : GlimbarIcon.Mic,
 						_removeRed, state.Mic.Muted, state.Mic.Available, IslandHit.MicToggle, opacity, pointer);
 					break;
 				}
 			case ControlTile.Input:
 				DrawControlToggleTile(canvas, rect, GlimbarLocalization.Translate("Mic input"),
 					state.InputName.Length > 0 ? state.InputName : GlimbarLocalization.Translate("Choose"),
-					LucideIcon.Mic, _connectivityBlue, false, true, IslandHit.CallInput, opacity, pointer);
+					GlimbarIcon.Mic, _connectivityBlue, false, true, IslandHit.CallInput, opacity, pointer);
 				break;
 		}
 	}
 
 	private void DrawSliderControl(SKCanvas canvas, SKRect rect, IslandHit hit, float value, bool isEnabled,
-		bool isMuted, LucideIcon icon, string label, float opacity, SKPoint? pointer)
+		bool isMuted, GlimbarIcon icon, string label, float opacity, SKPoint? pointer)
 	{
 		float hoverAlpha = isEnabled ? GetHitAlpha(hit, PressedHit.Kind == hit || IsPointInRect(pointer, rect)) : 0f;
 		float enabledOpacity = isEnabled ? 1f : 0.35f;
@@ -187,7 +187,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawControlToggleTile(SKCanvas canvas, SKRect rect, string title, string detail, LucideIcon icon,
+	private void DrawControlToggleTile(SKCanvas canvas, SKRect rect, string title, string detail, GlimbarIcon icon,
 		SKColor color, bool isOn, bool isEnabled, IslandHit hit, float opacity, SKPoint? pointer, ControlListKind kind = ControlListKind.None)
 	{
 		float hover = isEnabled ? GetHitAlpha(hit, IsPointInRect(pointer, rect)) : 0f;
@@ -224,7 +224,7 @@ public sealed partial class IslandRenderer
 			float moreHover = GetHitAlpha(IslandHit.ControlMore, IsPointInRect(pointer, moreBounds), (int)kind);
 			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(34f * moreHover * opacity));
 			canvas.DrawCircle(rect.Right - 17f, center.Y, 10f, _fillPaint);
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.ChevronRight, rect.Right - 17f, center.Y, 13f,
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.ChevronRight, rect.Right - 17f, center.Y, 13f,
 				GetForegroundColor().WithAlpha((byte)((112f + 143f * moreHover) * opacity)));
 		}
 		canvas.Restore();
@@ -270,13 +270,13 @@ public sealed partial class IslandRenderer
 
 	private void DrawSunIcon(SKCanvas canvas, float x, float y, float opacity)
 	{
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Sun, x, y, 18f, GetForegroundColor().WithAlpha((byte)(255f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Sun, x, y, 18f, GetForegroundColor().WithAlpha((byte)(255f * opacity)));
 	}
 
 	private void DrawVolumeStatusIcon(SKCanvas canvas, float left, float y, bool muted, float level, float opacity)
 	{
-		LucideIcon icon = muted ? LucideIcon.VolumeX : level > 0.66f ? LucideIcon.Volume
-			: level > 0.01f ? LucideIcon.Volume1 : LucideIcon.VolumeX;
+		GlimbarIcon icon = muted ? GlimbarIcon.VolumeX : level > 0.66f ? GlimbarIcon.Volume
+			: level > 0.01f ? GlimbarIcon.Volume1 : GlimbarIcon.VolumeX;
 		IconPainter.DrawCenteredIcon(canvas, icon, left + 7f, y, 18f, GetForegroundColor().WithAlpha((byte)(255f * opacity)));
 	}
 }

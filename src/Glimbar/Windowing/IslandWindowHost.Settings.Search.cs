@@ -141,7 +141,7 @@ internal static partial class IslandWindowHost
 		{
 			placeholder.Visibility = ((searchInput.Text.Length != 0) ? Visibility.Collapsed : Visibility.Visible);
 		};
-		FrameworkElement frameworkElement = CreateLucideIconMask(LucideIcon.Search, 15.0);
+		FrameworkElement frameworkElement = CreateGlimbarIconMask(GlimbarIcon.Search, 15.0);
 		frameworkElement.Margin = new Thickness(0.0, 0.0, 9.0, 0.0);
 		frameworkElement.VerticalAlignment = VerticalAlignment.Center;
 		Grid grid = new Grid();

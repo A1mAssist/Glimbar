@@ -38,7 +38,7 @@ public sealed partial class IslandRenderer
 		}
 		if (_letteringImage is not { } lettering)
 		{
-			DrawWidgetEmptyState(canvas, bounds, LucideIcon.Type, GlimbarLocalization.Translate("Click to write your words"), opacity);
+			DrawWidgetEmptyState(canvas, bounds, GlimbarIcon.Type, GlimbarLocalization.Translate("Click to write your words"), opacity);
 			return;
 		}
 		var inner = SKRect.Inflate(bounds, -10f, -10f);

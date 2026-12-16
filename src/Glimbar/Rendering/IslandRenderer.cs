@@ -83,11 +83,11 @@ public sealed partial class IslandRenderer : IDisposable
 
 	public float CaptureRowStride { get; private set; } = 60f;
 
-	private static readonly (LucideIcon Icon, string Label, IslandHit Hit)[] CaptureActions = new (LucideIcon, string, IslandHit)[3]
+	private static readonly (GlimbarIcon Icon, string Label, IslandHit Hit)[] CaptureActions = new (GlimbarIcon, string, IslandHit)[3]
 	{
-		(LucideIcon.Copy, "Copy", IslandHit.CaptureCopy),
-		(LucideIcon.Folder, "Folder", IslandHit.CaptureFolder),
-		(LucideIcon.ExternalLink, "Open", IslandHit.CaptureOpen)
+		(GlimbarIcon.Copy, "Copy", IslandHit.CaptureCopy),
+		(GlimbarIcon.Folder, "Folder", IslandHit.CaptureFolder),
+		(GlimbarIcon.ExternalLink, "Open", IslandHit.CaptureOpen)
 	};
 
 	public bool ChatEnabled { get; set; }

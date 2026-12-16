@@ -61,7 +61,7 @@ public sealed partial class IslandRenderer
 		canvas.DrawRoundRect(new SKRoundRect(bounds, ScaleByPanelFactor(10f)), _fillPaint);
 	}
 
-	private void DrawCompactClipboardIcon(SKCanvas canvas, SKRect bounds, SKColor tint, LucideIcon icon, SKImage? picture, SKColor? background, float opacity)
+	private void DrawCompactClipboardIcon(SKCanvas canvas, SKRect bounds, SKColor tint, GlimbarIcon icon, SKImage? picture, SKColor? background, float opacity)
 	{
 		SKRoundRect rect = new SKRoundRect(bounds, ScaleByPanelFactor(7f));
 		if (picture != null)
@@ -87,8 +87,8 @@ public sealed partial class IslandRenderer
 		float press = GetHitScale(IslandHit.ClipboardItem, IsPressedHit(IslandHit.ClipboardItem, pointer, bounds, index), index);
 		RegisterHit(IslandHit.ClipboardItem, bounds, index);
 		ClipboardContentMatch match = ((entry.IsImage || entry.IsFiles) ? default(ClipboardContentMatch) : GetClipboardContentMatch(entry));
-		(SKColor tint, LucideIcon icon, string badge) = entry.IsImage
-			? (_clipboardImageGreen, LucideIcon.Image, GlimbarLocalization.Translate("Image"))
+		(SKColor tint, GlimbarIcon icon, string badge) = entry.IsImage
+			? (_clipboardImageGreen, GlimbarIcon.Image, GlimbarLocalization.Translate("Image"))
 			: entry.Files is { Count: > 0 } files ? GetClipboardFileBadge(files, entry.Folders) : GetClipboardTextBadge(match);
 		DrawClipboardRoundedBackground(canvas, bounds, hover, press, opacity);
 		SKRect iconBounds = SKRect.Create(bounds.Left + 6f, bounds.MidY - 12f, 24f, 24f);
@@ -121,7 +121,7 @@ public sealed partial class IslandRenderer
 		}
 		if (entry.Pinned && !showActions)
 		{
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Pin, bounds.Right - 13f, bounds.MidY, 10f, _pinOrange.WithAlpha((byte)(255f * opacity)), true);
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Pin, bounds.Right - 13f, bounds.MidY, 10f, _pinOrange.WithAlpha((byte)(255f * opacity)), true);
 		}
 		canvas.Restore();
 		if (isCurrent)
@@ -185,11 +185,11 @@ public sealed partial class IslandRenderer
 		DrawHoverHighlight(canvas, pinBounds, 7f, GetHitAlpha(IslandHit.ClipboardPin, IsPointInRect(pointer, pinBounds), index), opacity);
 		DrawHoverHighlight(canvas, removeBounds, 7f, GetHitAlpha(IslandHit.ClipboardRemove, IsPointInRect(pointer, removeBounds), index), opacity);
 		DrawCloseIcon(canvas, removeBounds.MidX, removeBounds.MidY, 2.5f, GetForegroundColor().WithAlpha((byte)(192f * visibility * opacity)));
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Pin, pinBounds.MidX, pinBounds.MidY, 12f, (entry.Pinned ? _pinOrange : GetForegroundColor()).WithAlpha((byte)((entry.Pinned ? 255f : (192f * visibility)) * opacity)), entry.Pinned);
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Pin, pinBounds.MidX, pinBounds.MidY, 12f, (entry.Pinned ? _pinOrange : GetForegroundColor()).WithAlpha((byte)((entry.Pinned ? 255f : (192f * visibility)) * opacity)), entry.Pinned);
 		if (canSaveSnippet)
 		{
 			DrawHoverHighlight(canvas, snippetBounds, 7f, GetHitAlpha(IslandHit.ClipboardSnippet, IsPointInRect(pointer, snippetBounds), index), opacity);
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Bookmark, snippetBounds.MidX, snippetBounds.MidY, 12f, (isSnippet ? _pinnedMint : GetForegroundColor()).WithAlpha((byte)((isSnippet ? 255f : (192f * visibility)) * opacity)), isSnippet);
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bookmark, snippetBounds.MidX, snippetBounds.MidY, 12f, (isSnippet ? _pinnedMint : GetForegroundColor()).WithAlpha((byte)((isSnippet ? 255f : (192f * visibility)) * opacity)), isSnippet);
 		}
 		if (hovered)
 		{
@@ -210,7 +210,7 @@ public sealed partial class IslandRenderer
 		RegisterHit(IslandHit.SnippetItem, bounds, index);
 		DrawClipboardRoundedBackground(canvas, bounds, hover, press, opacity);
 		SKRect iconBounds = SKRect.Create(bounds.Left + 6f, bounds.MidY - 12f, 24f, 24f);
-		DrawCompactClipboardIcon(canvas, iconBounds, _pinnedMint, LucideIcon.Bookmark, null, null, opacity);
+		DrawCompactClipboardIcon(canvas, iconBounds, _pinnedMint, GlimbarIcon.Bookmark, null, null, opacity);
 		bool showRemove = hovered || hover > 0.02f;
 		float textLeft = iconBounds.Right + 8f;
 		float textWidth = Math.Max(10f, bounds.Right - 8f - (showRemove ? 28f : 0f) - textLeft);

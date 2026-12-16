@@ -8,68 +8,58 @@ namespace Glimbar.Tests;
 public sealed class FontCatalogTests
 {
 	[Fact]
-	public void FontOptions_KeepEverySettingsChoiceAndItsDisplayName()
+	public void BundledFontsUseTheSingleGlimbarTypeSystem()
 	{
+		Assert.Equal("Sora", FontCatalog.SelectedFontName);
+		Assert.Equal("Sora", FontCatalog.SelectedFontFile);
 		Assert.Equal(
-			new[]
-			{
-				("geist", "Geist", "Geist"),
-				("inter", "Inter", "Inter"),
-				("roboto", "Roboto", "Roboto"),
-				("notosans", "Noto Sans", "NotoSans"),
-				("manrope", "Manrope", "Manrope"),
-				("nunito", "Nunito", "Nunito")
-			},
-			FontCatalog.FontOptions);
+			new[] { "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei" },
+			FontCatalog.SimplifiedChineseFamilies);
 		Assert.Equal(Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts"), FontCatalog.FontsDirectory);
 	}
 
 	[Fact]
-	public void SelectFont_ChoosesTheRequestedFamilyAndResetsUnknownKeysToGeist()
+	public void BundledFonts_LoadFourSoraWeightsAndIBMPlexMono()
 	{
-		try
+		Assert.True(Directory.Exists(FontCatalog.FontsDirectory));
+		foreach (SKFontStyleWeight weight in new[]
 		{
-			FontCatalog.SelectFont("inter");
-			Assert.Equal("Inter", FontCatalog.SelectedFontName);
-
-			FontCatalog.SelectFont("not-a-font");
-			Assert.Equal("Geist", FontCatalog.SelectedFontName);
-
-			FontCatalog.SelectFont(null);
-			Assert.Equal("Geist", FontCatalog.SelectedFontName);
-		}
-		finally
+			SKFontStyleWeight.Normal,
+			SKFontStyleWeight.Medium,
+			SKFontStyleWeight.SemiBold,
+			SKFontStyleWeight.Bold
+		})
 		{
-			FontCatalog.SelectFont("geist");
+			SKTypeface? typeface = FontCatalog.GetSelectedTypeface(weight);
+			Assert.NotNull(typeface);
+			Assert.Equal("Sora", typeface.FamilyName);
+			Assert.Equal((int)weight, typeface.FontWeight);
 		}
+		SKTypeface? regular = FontCatalog.GetMonospacedTypeface(SKFontStyleWeight.Normal);
+		SKTypeface? medium = FontCatalog.GetMonospacedTypeface(SKFontStyleWeight.Medium);
+		Assert.NotNull(regular);
+		Assert.NotNull(medium);
+		Assert.Equal("IBM Plex Mono", regular.FamilyName);
+		Assert.Equal("IBM Plex Mono", medium.FamilyName);
 	}
 
 	[Fact]
-	public void SelectedFonts_LoadAllBundledFamiliesAndFourTextWeights()
+	public void ChineseFallback_UsesBundledNotoSansScWithMatchingWeights()
 	{
-		try
+		foreach (SKFontStyleWeight weight in new[]
 		{
-			Assert.True(Directory.Exists(FontCatalog.FontsDirectory));
-			foreach ((string key, string familyName, _) in FontCatalog.FontOptions)
-			{
-				FontCatalog.SelectFont(key);
-				foreach (SKFontStyleWeight weight in new[]
-				{
-					SKFontStyleWeight.Normal,
-					SKFontStyleWeight.Medium,
-					SKFontStyleWeight.SemiBold,
-					SKFontStyleWeight.Bold
-				})
-				{
-					SKTypeface? typeface = FontCatalog.GetSelectedTypeface(weight);
-					Assert.NotNull(typeface);
-					Assert.Equal(familyName, typeface.FamilyName);
-				}
-			}
-		}
-		finally
+			SKFontStyleWeight.Normal,
+			SKFontStyleWeight.Medium,
+			SKFontStyleWeight.SemiBold,
+			SKFontStyleWeight.Bold
+		})
 		{
-			FontCatalog.SelectFont("geist");
+			SKTypeface? fallback = FontCatalog.MatchFallbackTypeface("Sora", weight, '中');
+			Assert.NotNull(fallback);
+			Assert.Equal("Noto Sans SC", fallback.FamilyName);
+			Assert.Equal((int)weight, fallback.FontWeight);
+			Assert.True(FontCatalog.ContainsGlyph(fallback, '中'));
+			Assert.True(FontCatalog.ContainsGlyph(fallback, '，'));
 		}
 	}
 
@@ -78,10 +68,8 @@ public sealed class FontCatalogTests
 	{
 		Assert.NotNull(FontCatalog.GetDefaultTypeface(SKFontStyleWeight.Normal));
 		Assert.NotNull(FontCatalog.GetTypefaceForCurrentLanguage(SKFontStyleWeight.Normal));
-		Assert.NotNull(FontCatalog.GetMonospacedTypeface(SKFontStyleWeight.Normal));
-		Assert.NotNull(FontCatalog.GetMonospacedTypeface(SKFontStyleWeight.Medium));
-		Assert.NotNull(FontCatalog.GetPixelTypeface());
-		Assert.NotNull(FontCatalog.GetRoundedBoldTypeface());
+		Assert.Equal("Sora", FontCatalog.GetTypefaceForCurrentLanguage(SKFontStyleWeight.Normal)?.FamilyName);
+		Assert.NotNull(FontCatalog.GetIconTypeface());
 	}
 
 	[Fact]

@@ -18,7 +18,7 @@ public sealed partial class IslandRenderer
 		{
 			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(26f * opacity));
 			canvas.DrawCircle(iconCenter, 11.5f, _fillPaint);
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Zap, iconCenter.X, iconCenter.Y, 13f, GetForegroundColor().WithAlpha((byte)(224f * opacity)));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Zap, iconCenter.X, iconCenter.Y, 13f, GetForegroundColor().WithAlpha((byte)(224f * opacity)));
 			_textPaint.Color = GetForegroundColor().WithAlpha((byte)(240f * opacity));
 			DrawText(canvas, GlimbarLocalization.Translate("Power"), bounds.Left + 9f, bounds.Bottom - 17f, SKTextAlign.Left, _captionFont, _textPaint);
 			_textPaint.Color = GetMutedTextColor(128, opacity);
@@ -29,7 +29,7 @@ public sealed partial class IslandRenderer
 		SKColor batteryColor = GetBatteryColor(controls.Power.Percent, pluggedIn);
 		_fillPaint.Color = batteryColor.WithAlpha((byte)(51f * opacity));
 		canvas.DrawCircle(iconCenter, 11.5f, _fillPaint);
-		IconPainter.DrawCenteredIcon(canvas, pluggedIn ? LucideIcon.BatteryCharging : LucideIcon.Battery, iconCenter.X, iconCenter.Y, 14f, batteryColor.WithAlpha((byte)(255f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, pluggedIn ? GlimbarIcon.BatteryCharging : GlimbarIcon.Battery, iconCenter.X, iconCenter.Y, 14f, batteryColor.WithAlpha((byte)(255f * opacity)));
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(240f * opacity));
 		DrawText(canvas, $"{controls.Power.Percent}%", bounds.Left + 9f, bounds.Bottom - 17f, SKTextAlign.Left, _monoCaptionFont, _textPaint);
 		string status;

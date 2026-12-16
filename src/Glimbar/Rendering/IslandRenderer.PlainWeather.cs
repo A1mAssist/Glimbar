@@ -16,7 +16,7 @@ public sealed partial class IslandRenderer
 	{
 		if (!weather.HasData)
 		{
-			return new PlainWeatherLines("", GetWeatherStatusMessage(weather), "", "", LucideIcon.CloudSun);
+			return new PlainWeatherLines("", GetWeatherStatusMessage(weather), "", "", GlimbarIcon.CloudSun);
 		}
 		WeatherIcon icon = weather.GetIconAt(DateTimeOffset.UtcNow);
 		string unit = (weather.Fahrenheit ? "°F" : "°");

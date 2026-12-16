@@ -70,11 +70,9 @@ public sealed class BackgroundServicePerformanceTests(Xunit.Abstractions.ITestOu
 	public void DrawerContentAndHitRegionsFollowEachVisibleChange()
 	{
 		string language = GlimbarLocalization.CurrentLanguage.Code;
-		string font = FontCatalog.FontOptions.Single(f => f.File == FontCatalog.SelectedFontFile).Key;
 		try
 		{
 			GlimbarLocalization.SetLanguage("zh-Hans");
-			FontCatalog.SelectFont("geist");
 			using var preview = new PhonePreview();
 			var drawer = preview.Drawer;
 			var hit = typeof(PhoneDrawerWidget).GetMethod("HitTestPart", Instance)!.CreateDelegate<Func<PixelPoint, PhoneDrawerWidget.PhoneDrawerPart>>(drawer);
@@ -107,8 +105,6 @@ public sealed class BackgroundServicePerformanceTests(Xunit.Abstractions.ITestOu
 			VerifyChange();
 			GlimbarLocalization.SetLanguage("en");
 			VerifyChange();
-			FontCatalog.SelectFont("inter");
-			VerifyChange();
 			typeof(PhoneDrawerWidget).GetField("_accentColor", Instance)!.SetValue(drawer, SKColors.Coral);
 			VerifyChange();
 			var window = typeof(DesktopWidgetWindow).GetProperty("DrawerWindow", Instance)!.GetValue(drawer);
@@ -120,7 +116,6 @@ public sealed class BackgroundServicePerformanceTests(Xunit.Abstractions.ITestOu
 		}
 		finally
 		{
-			FontCatalog.SelectFont(font);
 			GlimbarLocalization.SetLanguage(language);
 		}
 	}

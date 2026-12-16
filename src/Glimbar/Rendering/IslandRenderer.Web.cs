@@ -72,7 +72,7 @@ public sealed partial class IslandRenderer
 				_hairlineStrokePaint.PathEffect = null;
 				string addLabel = GlimbarLocalization.Translate("Add a site");
 				float addContentWidth = MeasureTextWidth(_captionFont, addLabel) + 20f;
-				IconPainter.DrawCenteredIcon(canvas, LucideIcon.Plus, bounds.MidX - addContentWidth / 2f + 6f, bounds.MidY, 14f, GetForegroundColor().WithAlpha((byte)((144f + 80f * hoverAlpha) * opacity)));
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Plus, bounds.MidX - addContentWidth / 2f + 6f, bounds.MidY, 14f, GetForegroundColor().WithAlpha((byte)((144f + 80f * hoverAlpha) * opacity)));
 				_textPaint.Color = GetForegroundColor().WithAlpha((byte)((176f + 64f * hoverAlpha) * opacity));
 				DrawText(canvas, addLabel, bounds.MidX - addContentWidth / 2f + 20f, bounds.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
 				RegisterHit(IslandHit.WebTile, bounds, index);
@@ -194,7 +194,7 @@ public sealed partial class IslandRenderer
 				}
 				else
 				{
-					IconPainter.DrawCenteredIcon(canvas, LucideIcon.Globe, bounds.MidX, bounds.MidY, 18f, GetForegroundColor().WithAlpha((byte)(192f * opacity)));
+					IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Globe, bounds.MidX, bounds.MidY, 18f, GetForegroundColor().WithAlpha((byte)(192f * opacity)));
 				}
 			}
 			else

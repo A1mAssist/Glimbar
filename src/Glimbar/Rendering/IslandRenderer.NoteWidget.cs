@@ -22,10 +22,10 @@ public sealed partial class IslandRenderer
 		}
 		if (_noteLayout.Lines is not { } lines)
 		{
-			DrawWidgetEmptyState(canvas, bounds, LucideIcon.Pencil, GlimbarLocalization.Translate("Click to write a note"), opacity);
+			DrawWidgetEmptyState(canvas, bounds, GlimbarIcon.Pencil, GlimbarLocalization.Translate("Click to write a note"), opacity);
 			return;
 		}
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Pencil, left + 5f, bounds.Top + 15f, 11f, GetMutedTextColor(176, opacity));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Pencil, left + 5f, bounds.Top + 15f, 11f, GetMutedTextColor(176, opacity));
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
 		for (int index = 0; index < lines.Count; index++)
 		{

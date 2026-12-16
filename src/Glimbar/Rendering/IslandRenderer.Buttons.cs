@@ -6,7 +6,7 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
-	private float DrawActionButton(SKCanvas canvas, float left, float centerY, string label, LucideIcon? icon, bool primary, IslandHit hit, float opacity, SKPoint? pointer)
+	private float DrawActionButton(SKCanvas canvas, float left, float centerY, string label, GlimbarIcon? icon, bool primary, IslandHit hit, float opacity, SKPoint? pointer)
 	{
 		float width = MeasureTextWidth(_captionFont, label) + ((!icon.HasValue) ? 22f : 38f);
 		SKRect buttonBounds = SKRect.Create(left, centerY - 12f, width, 24f);
@@ -19,7 +19,7 @@ public sealed partial class IslandRenderer
 		DrawRoundRect(canvas, buttonBounds, ScaleByPanelFactor(12f), _fillPaint);
 		SKColor ink = (primary ? GetInvertedForegroundColor() : GetForegroundColor());
 		float textLeft = buttonBounds.Left + 11f;
-		if (icon is LucideIcon buttonIcon)
+		if (icon is GlimbarIcon buttonIcon)
 		{
 			IconPainter.DrawCenteredIcon(canvas, buttonIcon, buttonBounds.Left + 18f, centerY, 13f, ink.WithAlpha((byte)(255f * opacity)));
 			textLeft = buttonBounds.Left + 28f;
@@ -31,7 +31,7 @@ public sealed partial class IslandRenderer
 		return buttonBounds.Right;
 	}
 
-	private float DrawIconButton(SKCanvas canvas, float left, float centerY, LucideIcon icon, IslandHit hit, float opacity, SKPoint? pointer, bool selected = false)
+	private float DrawIconButton(SKCanvas canvas, float left, float centerY, GlimbarIcon icon, IslandHit hit, float opacity, SKPoint? pointer, bool selected = false)
 	{
 		SKRect buttonBounds = SKRect.Create(left, centerY - 12f, 24f, 24f);
 		float hover = GetHitAlpha(hit, IsPointInRect(pointer, buttonBounds));

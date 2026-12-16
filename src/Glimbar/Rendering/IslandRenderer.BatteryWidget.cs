@@ -13,11 +13,11 @@ public sealed partial class IslandRenderer
 {
 	private void DrawBatteryWidget(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, SKPoint? pointer)
 	{
-		List<(LucideIcon Icon, string Name, int Percent, bool Charging)> batteries = new();
+		List<(GlimbarIcon Icon, string Name, int Percent, bool Charging)> batteries = new();
 		PowerSnapshot power = content.Controls.Power;
 		if (power.HasBattery)
 		{
-			batteries.Add((LucideIcon.Monitor, GlimbarLocalization.Translate("This PC"), power.Percent, power.IsCharging));
+			batteries.Add((GlimbarIcon.Monitor, GlimbarLocalization.Translate("This PC"), power.Percent, power.IsCharging));
 		}
 		foreach (BluetoothDeviceInfo device in content.Extras.Devices ?? Array.Empty<BluetoothDeviceInfo>())
 		{
@@ -28,7 +28,7 @@ public sealed partial class IslandRenderer
 		}
 		if (batteries.Count == 0)
 		{
-			IconPainter.DrawCenteredIcon(canvas, LucideIcon.Battery, bounds.MidX, bounds.MidY - 8f, 18f, GetMutedTextColor(153, opacity));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Battery, bounds.MidX, bounds.MidY - 8f, 18f, GetMutedTextColor(153, opacity));
 			_textPaint.Color = GetMutedTextColor(153, opacity);
 			DrawText(canvas, EllipsizeText(GlimbarLocalization.Translate("No batteries to show"), _captionFont, bounds.Width - 20f), bounds.MidX, bounds.MidY + 16f, SKTextAlign.Center, _captionFont, _textPaint);
 			return;
@@ -82,7 +82,7 @@ public sealed partial class IslandRenderer
 				canvas.DrawCircle(centerX, badgeY, badgeRadius + 1.5f, _fillPaint);
 				_fillPaint.Color = _liveGreen.WithAlpha((byte)(255f * deviceOpacity));
 				canvas.DrawCircle(centerX, badgeY, badgeRadius, _fillPaint);
-				IconPainter.DrawCenteredIcon(canvas, LucideIcon.Zap, centerX, badgeY, badgeRadius * 1.25f, new SKColor(16, 16, 18).WithAlpha((byte)(255f * deviceOpacity)));
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Zap, centerX, badgeY, badgeRadius * 1.25f, new SKColor(16, 16, 18).WithAlpha((byte)(255f * deviceOpacity)));
 			}
 		}
 		_hairlineStrokePaint.StrokeCap = previousCap;
@@ -96,25 +96,25 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private static LucideIcon GetBluetoothDeviceIcon(BluetoothDeviceInfo device)
+	private static GlimbarIcon GetBluetoothDeviceIcon(BluetoothDeviceInfo device)
 	{
 		if (!device.IsAudio)
 		{
 			return GetBatteryDeviceIcon(device.Kind);
 		}
-		return LucideIcon.Headphones;
+		return GlimbarIcon.Headphones;
 	}
 
-	private static LucideIcon GetBatteryDeviceIcon(BatteryDevice device)
+	private static GlimbarIcon GetBatteryDeviceIcon(BatteryDevice device)
 	{
 		return device switch
 		{
-			BatteryDevice.Mouse => LucideIcon.Mouse,
-			BatteryDevice.Keyboard => LucideIcon.Keyboard,
-			BatteryDevice.Controller => LucideIcon.Gamepad,
-			BatteryDevice.Phone => LucideIcon.Smartphone,
-			BatteryDevice.Audio => LucideIcon.Headphones,
-			_ => LucideIcon.Bluetooth,
+			BatteryDevice.Mouse => GlimbarIcon.Mouse,
+			BatteryDevice.Keyboard => GlimbarIcon.Keyboard,
+			BatteryDevice.Controller => GlimbarIcon.Gamepad,
+			BatteryDevice.Phone => GlimbarIcon.Smartphone,
+			BatteryDevice.Audio => GlimbarIcon.Headphones,
+			_ => GlimbarIcon.Bluetooth,
 		};
 	}
 }

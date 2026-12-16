@@ -56,7 +56,7 @@ public sealed partial class IslandRenderer
 		SKPoint playCenter = new SKPoint(previewBounds.Left + 11f, previewBounds.Bottom - 11f);
 		_fillPaint.Color = SKColors.Black.WithAlpha((byte)(153f * opacity));
 		canvas.DrawCircle(playCenter, 8f, _fillPaint);
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Play, playCenter.X + 0.8f, playCenter.Y, 8f, SKColors.White.WithAlpha((byte)(255f * opacity)), true);
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Play, playCenter.X + 0.8f, playCenter.Y, 8f, SKColors.White.WithAlpha((byte)(255f * opacity)), true);
 	}
 
 	private void DrawShelfAudioPreview(SKCanvas canvas, SKRect bounds, ShelfItem audio, float opacity, float hover)

@@ -11,7 +11,7 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
-	private void DrawAudioDeviceRow(SKCanvas canvas, SKRect bounds, LucideIcon icon, string deviceName, float level, SKColor color, IslandHit deviceHit, IslandHit testHit, string testLabel, bool testing, float opacity, SKPoint? pointer)
+	private void DrawAudioDeviceRow(SKCanvas canvas, SKRect bounds, GlimbarIcon icon, string deviceName, float level, SKColor color, IslandHit deviceHit, IslandHit testHit, string testLabel, bool testing, float opacity, SKPoint? pointer)
 	{
 		SKRoundRect row = new SKRoundRect(bounds, ScaleByPanelFactor(9f));
 		float testWidth = MeasureTextWidth(_captionFont, testLabel) + 18f;
@@ -36,7 +36,7 @@ public sealed partial class IslandRenderer
 		string deviceLabel = EllipsizeText(deviceName, _captionFont, labelWidth);
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(236f * opacity));
 		DrawText(canvas, deviceLabel, bounds.Left + 27f, bounds.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.ChevronDown, bounds.Left + 27f + MeasureTextWidth(_captionFont, deviceLabel) + 9f, bounds.MidY + 0.5f, 10f, GetForegroundColor().WithAlpha((byte)((112f + 80f * deviceHover) * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.ChevronDown, bounds.Left + 27f + MeasureTextWidth(_captionFont, deviceLabel) + 9f, bounds.MidY + 0.5f, 10f, GetForegroundColor().WithAlpha((byte)((112f + 80f * deviceHover) * opacity)));
 		float testHover = GetHitAlpha(testHit, IsPointInRect(pointer, testButton));
 		_fillPaint.Color = (testing ? color.WithAlpha((byte)(230f * opacity)) : GetContrastColor().WithAlpha((byte)((20f + 20f * testHover) * opacity)));
 		canvas.DrawRoundRect(new SKRoundRect(testButton, ScaleByPanelFactor(testButton.Height / 2f)), _fillPaint);
@@ -47,7 +47,7 @@ public sealed partial class IslandRenderer
 
 	private static void DrawCheckGlyph(SKCanvas canvas, float centerX, float centerY, SKColor color)
 	{
-		IconPainter.DrawCenteredIcon(canvas, LucideIcon.Check, centerX, centerY, 13f, color);
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Check, centerX, centerY, 13f, color);
 	}
 
 	private void DrawDevicePicker(SKCanvas canvas, SKRect bounds, DevicePickerState picker, float opacity)

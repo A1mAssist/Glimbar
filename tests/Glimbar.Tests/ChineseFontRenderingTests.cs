@@ -30,8 +30,6 @@ public sealed class ChineseFontRenderingTests(Xunit.Abstractions.ITestOutputHelp
 {
 	private const BindingFlags Static = BindingFlags.NonPublic | BindingFlags.Static;
 	private const BindingFlags Instance = BindingFlags.NonPublic | BindingFlags.Instance;
-	private static string SelectedKey => FontCatalog.FontOptions.Single(f => f.Label == FontCatalog.SelectedFontName).Key;
-
 	[Fact]
 	public async Task SettingsUseOneSimplifiedChineseFamilyForTextAndPunctuation()
 	{
@@ -51,31 +49,27 @@ public sealed class ChineseFontRenderingTests(Xunit.Abstractions.ITestOutputHelp
 						.OfType<GlyphRunDrawing>().Select(drawing => drawing.GlyphRun).ToArray();
 					Assert.NotEmpty(runs);
 					var shortcut = Assert.Single(runs, run => run.Characters.Contains('F'));
-					Assert.Contains(field == "_monoFontFamily" ? "Geist Mono" : FontCatalog.SelectedFontName,
+					Assert.Contains(field == "_monoFontFamily" ? "IBM Plex Mono" : "Sora",
 						shortcut.GlyphTypeface.FamilyNames.Values);
 					foreach (var run in runs)
 						output.WriteLine($"{new string(run.Characters.ToArray())} {run.GlyphTypeface.FontUri} {run.GlyphTypeface.Weight}");
-					if (Fonts.SystemFontFamilies.Any(f => f.Source == "Microsoft YaHei UI"))
-					{
-						var chinese = Assert.Single(runs, run => run.Characters.Any(c => c > 127));
-						Assert.Contains("Microsoft YaHei UI", chinese.GlyphTypeface.FamilyNames.Values);
-						Assert.Equal(weight == FontWeights.Normal ? FontWeights.Normal : FontWeights.Bold, chinese.GlyphTypeface.Weight);
-					}
+					var chinese = Assert.Single(runs, run => run.Characters.Any(c => c > 127));
+					Assert.Contains("Noto Sans SC", chinese.GlyphTypeface.FamilyNames.Values);
+					Assert.Equal(weight, chinese.GlyphTypeface.Weight);
 				}
 			}
 		});
 	}
 
 	[Fact]
-	public async Task AppearanceChangesTheOpenWindowAndExistingPreview()
+	public async Task AppearanceKeepsTheBundledFontAndDropsTheLegacyPicker()
 	{
 		await UiDispatcher.Dispatcher.InvokeAsync(async () =>
 		{
 			var host = typeof(IslandWindowHost);
 			string language = GlimbarLocalization.CurrentLanguage.Code;
-			string original = SelectedKey;
 			var log = AppLogger.Sink;
-			var settings = new AppSettings { Language = "zh-Hans", Font = "geist", ReduceMotion = true };
+			var settings = new AppSettings { Language = "zh-Hans", ReduceMotion = true };
 			var context = new SettingsContext(false, false, () => false, enabled => new(true, enabled), 2,
 				() => false, () => false, () => false);
 			Window? window = null;
@@ -95,39 +89,25 @@ public sealed class ChineseFontRenderingTests(Xunit.Abstractions.ITestOutputHelp
 				Find<Button>(content).Single(b => AutomationProperties.GetName(b) == GlimbarLocalization.Translate("Appearance"))
 					.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 				await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-				var inter = Find<ToggleButton>(content).Single(b => Equals(b.Tag, "inter"));
-				var viewer = Find<WheelScrollViewer>(content).Single(v => v.IsAncestorOf(inter));
-				viewer.ScrollToVerticalOffset(inter.TranslatePoint(new Point(), (UIElement)viewer.Content).Y - 145);
-				viewer.UpdateLayout();
-				async Task<string> PreviewFont()
-				{
-					await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-					var preview = Find<IslandSurfaceHost>(content).Single();
-					var image = Find<Image>(preview).Single();
-					for (int i = 0; image.Source == null && i < 100; i++) await Task.Delay(20);
-					Assert.IsType<WriteableBitmap>(image.Source);
-					if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_RENDER_DIR") != null) await Task.Delay(600);
-					SavePage((FrameworkElement)window.Content, $"appearance-zh-Hans-{settings.Font}.png");
-					var renderer = typeof(IslandSurfaceHost).GetField("_renderer", Instance)!.GetValue(preview);
-					return ((SKFont)typeof(IslandRenderer).GetField("_titleFont", Instance)!.GetValue(renderer)!).Typeface.FamilyName;
-				}
-				string initial = await PreviewFont();
-				inter.IsChecked = true;
-				string updated = await PreviewFont();
-				output.WriteLine($"Setting: {settings.Font}, window: {window.FontFamily.Source}, preview: {initial} -> {updated}");
-				Assert.Equal("inter", settings.Font);
-				Assert.Contains("./#Inter,", window.FontFamily.Source);
-				Assert.Equal(("Geist", "Inter"), (initial, updated));
-				var selected = Find<ToggleButton>(content).Single(b => Equals(b.Tag, "inter"));
-				Assert.True(selected.IsChecked);
-				Assert.Equal(window.FontFamily, selected.FontFamily);
+				Assert.Contains("./#Sora,", window.FontFamily.Source);
+				Button selectedNav = Find<Button>(content).Single(b => AutomationProperties.GetName(b) == GlimbarLocalization.Translate("Appearance"));
+				var selectedIcons = Assert.IsType<(FrameworkElement Line, FrameworkElement Filled)>(Assert.IsType<Grid>(selectedNav.Content).Tag);
+				Assert.Equal(Visibility.Collapsed, selectedIcons.Line.Visibility);
+				Assert.Equal(Visibility.Visible, selectedIcons.Filled.Visibility);
+				var preview = Find<IslandSurfaceHost>(content).Single();
+				var image = Find<Image>(preview).Single();
+				for (int i = 0; image.Source == null && i < 100; i++) await Task.Delay(20);
+				Assert.IsType<WriteableBitmap>(image.Source);
+				SavePage((FrameworkElement)window.Content, "appearance-zh-Hans-sora.png");
+				var renderer = typeof(IslandSurfaceHost).GetField("_renderer", Instance)!.GetValue(preview);
+				string previewFont = ((SKFont)typeof(IslandRenderer).GetField("_titleFont", Instance)!.GetValue(renderer)!).Typeface.FamilyName;
+				output.WriteLine($"Window: {window.FontFamily.Source}, preview: {previewFont}");
+				Assert.Equal("Sora", previewFont);
 			}
 			finally
 			{
 				if (window != null) host.GetMethod("CloseSettingsWindowShell", Static)!.Invoke(null, [window]);
 				host.GetMethod("ReleaseSettingsContent", Static)!.Invoke(null, null);
-				FontCatalog.SelectFont(original);
-				host.GetMethod("RefreshFontFamily", Static)!.Invoke(null, null);
 				GlimbarLocalization.SetLanguage(language);
 				AppLogger.Sink = log;
 			}
@@ -156,17 +136,14 @@ public sealed class ChineseFontRenderingTests(Xunit.Abstractions.ITestOutputHelp
 	}
 
 	[Theory]
-	[InlineData("geist", 1f)]
-	[InlineData("geist", 2f)]
-	[InlineData("inter", 2f)]
-	public void ChineseNoticesKeepSelectedLatinTypefaceAndFitTheirRows(string key, float dpi)
+	[InlineData(1f)]
+	[InlineData(2f)]
+	public void ChineseNoticesKeepTheBundledLatinTypefaceAndFitTheirRows(float dpi)
 	{
 		string language = GlimbarLocalization.CurrentLanguage.Code;
-		string original = SelectedKey;
 		try
 		{
 			GlimbarLocalization.SetLanguage("zh-Hans");
-			FontCatalog.SelectFont(key);
 			using var renderer = new IslandRenderer(new IslandMetrics()) { ReduceMotion = true };
 			using var bitmap = new SKBitmap((int)(380 * dpi), (int)(232 * dpi));
 			using var canvas = new SKCanvas(bitmap);
@@ -177,13 +154,12 @@ public sealed class ChineseFontRenderingTests(Xunit.Abstractions.ITestOutputHelp
 			var chat = new NoticeEntry(new NotificationItem(2, "消息", "", "设计评审 · 上海 Studio A",
 				"今天下午 3 点见。请带上第一版设计稿和最新的会议纪要，我们一起核对全部细节。", null, NoticeGlyph.Message), DateTimeOffset.Now.AddMinutes(-5), null);
 			renderer.DrawNoticePanel(canvas, SKRect.Create(380, 232), 1, new PanelContent { Notices = [mail, chat] });
-			IslandFrameSample.SavePreview(bitmap, $"notices-zh-Hans-{key}-{dpi * 100:0}.png");
+			IslandFrameSample.SavePreview(bitmap, $"notices-zh-Hans-sora-{dpi * 100:0}.png");
 			Assert.True(renderer.HasTruncatedNoticeText(chat));
 			Assert.Equal(FontCatalog.SelectedFontName, FontCatalog.GetTypefaceForCurrentLanguage(SKFontStyleWeight.SemiBold)?.FamilyName);
 		}
 		finally
 		{
-			FontCatalog.SelectFont(original);
 			GlimbarLocalization.SetLanguage(language);
 		}
 	}
@@ -246,32 +222,19 @@ public sealed class ChineseFontRenderingTests(Xunit.Abstractions.ITestOutputHelp
 	}
 
 	[Fact]
-	public void ChangingBrowserFontKeepsTheSharedFaceAliveForOtherWindows()
+	public void BrowserChromeUsesTheSharedBundledSoraFace()
 	{
-		string original = SelectedKey;
-		try
-		{
-			FontCatalog.SelectFont("nunito");
-			var borrowed = FontCatalog.GetSelectedTypeface(SKFontStyleWeight.Normal)!;
-			var chrome = new BrowserChromeController();
-			var ensureFont = typeof(BrowserChromeController).GetMethod("EnsureChromeFont", Instance)!;
-			ensureFont.Invoke(chrome, [1f]);
-			FontCatalog.SelectFont("inter");
-			ensureFont.Invoke(chrome, [1f]);
-			var font = (SKFont)typeof(BrowserChromeController).GetField("_font", Instance)!.GetValue(chrome)!;
-			string actual = font.Typeface.FamilyName;
-			typeof(BrowserChromeController).GetMethod("ResetFontCache", Instance)!.Invoke(chrome, null);
-			Assert.NotEqual(IntPtr.Zero, borrowed.Handle);
-			Assert.Equal("Inter", actual);
-			FontCatalog.SelectFont("nunito");
-			var face = FontCatalog.GetSelectedTypeface(SKFontStyleWeight.Normal);
-			Assert.Same(borrowed, face);
-			Assert.Equal("Nunito", borrowed.FamilyName);
-		}
-		finally
-		{
-			FontCatalog.SelectFont(original);
-		}
+		var borrowed = FontCatalog.GetSelectedTypeface(SKFontStyleWeight.Normal)!;
+		var chrome = new BrowserChromeController();
+		var ensureFont = typeof(BrowserChromeController).GetMethod("EnsureChromeFont", Instance)!;
+		ensureFont.Invoke(chrome, [1f]);
+		var font = (SKFont)typeof(BrowserChromeController).GetField("_font", Instance)!.GetValue(chrome)!;
+		var sharedFace = ReferenceEquals(borrowed, font.Typeface);
+		string actual = font.Typeface.FamilyName;
+		typeof(BrowserChromeController).GetMethod("ResetFontCache", Instance)!.Invoke(chrome, null);
+		Assert.NotEqual(IntPtr.Zero, borrowed.Handle);
+		Assert.True(sharedFace);
+		Assert.Equal("Sora", actual);
 	}
 
 	[Theory]
@@ -352,7 +315,6 @@ public sealed class ChineseFontRenderingTests(Xunit.Abstractions.ITestOutputHelp
 	[Fact]
 	public void ChineseFallbackPreservesWeightAndReturnsToTheBaseFont()
 	{
-		if (SKFontManager.Default.MatchFamily("Microsoft YaHei UI") == null) return;
 		using var layout = new TextLayoutEngine(16);
 		foreach (bool bold in new[] { false, true })
 		{
@@ -360,39 +322,27 @@ public sealed class ChineseFontRenderingTests(Xunit.Abstractions.ITestOutputHelp
 			Assert.Equal(3, runs.Count);
 			Assert.Same(runs[0].Font, runs[2].Font);
 			Assert.Equal(FontCatalog.SelectedFontName, runs[0].Font.Typeface.FamilyName);
-			Assert.Equal("Microsoft YaHei UI", runs[1].Font.Typeface.FamilyName);
-			Assert.Equal(bold ? 700 : 400, runs[1].Font.Typeface.FontWeight);
+			Assert.Equal("Noto Sans SC", runs[1].Font.Typeface.FamilyName);
+			Assert.Equal(bold ? 600 : 400, runs[1].Font.Typeface.FontWeight);
 			Assert.Equal(6, runs[1].Glyphs.Length);
 			Assert.DoesNotContain((ushort)0, runs[1].Glyphs);
 		}
 	}
 
 	[Fact]
-	public void ReloadedMusicWidgetMatchesAFreshRendererWithTheNewFont()
+	public void ReloadedMusicWidgetMatchesAFreshRenderer()
 	{
-		string original = SelectedKey;
-		try
-		{
-			FontCatalog.SelectFont("geist");
-			var media = IslandFrameSample.Playing with { Title = "中 · A123", Artist = "Studio 上海", IsPlaying = false };
-			var content = IslandFrameSample.CreateWidgetContent();
-			using var renderer = new IslandRenderer(new IslandMetrics());
-			renderer.SetMediaSnapshot(media, null);
-			using var initial = renderer.RenderWidgetPicture(WidgetTiles.MusicRecord, content, IslandFrameSample.Now, 1.5f)!;
-			FontCatalog.SelectFont("inter");
-			renderer.ReloadFonts();
-			using var reloaded = renderer.RenderWidgetPicture(WidgetTiles.MusicRecord, content, IslandFrameSample.Now, 1.5f)!;
-			using var fresh = new IslandRenderer(new IslandMetrics());
-			fresh.SetMediaSnapshot(media, null);
-			using var expected = fresh.RenderWidgetPicture(WidgetTiles.MusicRecord, content, IslandFrameSample.Now, 1.5f)!;
-			int bytes = expected.Width * expected.Height * 4;
-			Assert.False(initial.Pixels.AsSpan(0, bytes).SequenceEqual(expected.Pixels.AsSpan(0, bytes)));
-			Assert.True(reloaded.Pixels.AsSpan(0, bytes).SequenceEqual(expected.Pixels.AsSpan(0, bytes)));
-		}
-		finally
-		{
-			FontCatalog.SelectFont(original);
-		}
+		var media = IslandFrameSample.Playing with { Title = "中 · A123", Artist = "Studio 上海", IsPlaying = false };
+		var content = IslandFrameSample.CreateWidgetContent();
+		using var renderer = new IslandRenderer(new IslandMetrics());
+		renderer.SetMediaSnapshot(media, null);
+		renderer.ReloadFonts();
+		using var reloaded = renderer.RenderWidgetPicture(WidgetTiles.MusicRecord, content, IslandFrameSample.Now, 1.5f)!;
+		using var fresh = new IslandRenderer(new IslandMetrics());
+		fresh.SetMediaSnapshot(media, null);
+		using var expected = fresh.RenderWidgetPicture(WidgetTiles.MusicRecord, content, IslandFrameSample.Now, 1.5f)!;
+		int bytes = expected.Width * expected.Height * 4;
+		Assert.True(reloaded.Pixels.AsSpan(0, bytes).SequenceEqual(expected.Pixels.AsSpan(0, bytes)));
 	}
 
 	[Fact]

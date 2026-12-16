@@ -66,9 +66,9 @@ internal sealed partial class BrowserChromeController
 		const string foreground = "#EFEDE8";
 		string background = $"#{_theme.Pill.Red:X2}{_theme.Pill.Green:X2}{_theme.Pill.Blue:X2}";
 		var html = new StringBuilder("<!doctype html><meta charset=utf-8><style>");
-		html.Append(BuildFontFaceRule("Geist-Regular.ttf", 400));
-		html.Append(BuildFontFaceRule("Geist-Medium.ttf", 500));
-		html.Append(BuildFontFaceRule("Geist-SemiBold.ttf", 600));
+		html.Append(BuildFontFaceRule("Sora-Regular.ttf", 400));
+		html.Append(BuildFontFaceRule("Sora-Medium.ttf", 500));
+		html.Append(BuildFontFaceRule("Sora-SemiBold.ttf", 600));
 		html.Append($$"""
 			*{box-sizing:border-box}html,body{margin:0;background:{{background}};color:{{foreground}}{{WebPlayerResources.ExtensionListStyles}}{{foreground}}}.icon.on{color:{{foreground}}}
 			.switch{width:30px;height:18px;border-radius:9px;border:1px solid rgba(239,237,232,.3);position:relative;flex:none;cursor:pointer}
@@ -112,13 +112,16 @@ internal sealed partial class BrowserChromeController
 		string path = Path.Combine(FontCatalog.FontsDirectory, fileName);
 		if (!File.Exists(path)) return "";
 		string data = Convert.ToBase64String(File.ReadAllBytes(path));
-		return $"@font-face{{font-family:Geist;font-weight:{weight};src:url(data:font/ttf;base64,{data})}}";
+		return $"@font-face{{font-family:Sora;font-weight:{weight};src:url(data:font/ttf;base64,{data})}}";
 	}
 
 	private static string MenuLabel(string label) => WebUtility.HtmlEncode(GlimbarLocalization.Translate(label));
 
 	private static string GetPinSvg(bool pinned)
 	{
-		return "<svg width=15 height=15 viewBox='0 0 24 24' fill='" + (pinned ? "currentColor" : "none") + "' stroke=currentColor stroke-width=1.75 stroke-linecap=round stroke-linejoin=round><path d='M12 17v5'/><path d='M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z'/></svg>";
+		string path = pinned
+			? "M22.3126 10.1753L20.8984 11.5895L20.1913 10.8824L15.9486 15.125L15.2415 18.6606L13.8273 20.0748L9.58466 15.8321L4.63492 20.7819L3.2207 19.3677L8.17045 14.4179L3.92781 10.1753L5.34202 8.76107L8.87756 8.05396L13.1202 3.81132L12.4131 3.10422L13.8273 1.69L22.3126 10.1753Z"
+			: "M13.8273 1.69L22.3126 10.1753L20.8984 11.5895L20.1913 10.8824L15.9486 15.125L15.2415 18.6606L13.8273 20.0748L9.58466 15.8321L4.63492 20.7819L3.2207 19.3677L8.17045 14.4179L3.92781 10.1753L5.34202 8.76107L8.87756 8.05396L13.1202 3.81132L12.4131 3.10422L13.8273 1.69ZM14.5344 5.22554L9.86358 9.89637L7.0417 10.4607L13.5418 16.9609L14.1062 14.139L18.7771 9.46818L14.5344 5.22554Z";
+		return "<svg width=15 height=15 viewBox='0 0 24 24' fill='currentColor'><path d='" + path + "'/></svg>";
 	}
 }

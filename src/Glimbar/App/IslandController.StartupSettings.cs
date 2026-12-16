@@ -40,7 +40,6 @@ internal sealed partial class IslandController
 		if (Environment.GetEnvironmentVariable("GLIMBAR_DEMO_BAR") is { Length: > 0 } bar)
 			settings = settings with { ProgressBar = bar };
 		GlimbarLocalization.SetLanguage(settings.Language);
-		FontCatalog.SelectFont(settings.Font);
 		return settings;
 	}
 

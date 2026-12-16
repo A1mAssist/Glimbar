@@ -178,17 +178,17 @@ public sealed partial class IslandRenderer
 		};
 	}
 
-	private static LucideIcon GetClipFilterIcon(ClipFilter filter)
+	private static GlimbarIcon GetClipFilterIcon(ClipFilter filter)
 	{
 		return filter switch
 		{
-			ClipFilter.All => LucideIcon.Clipboard,
-			ClipFilter.Text => LucideIcon.Type,
-			ClipFilter.Links => LucideIcon.Globe,
-			ClipFilter.Images => LucideIcon.Image,
-			ClipFilter.Files => LucideIcon.Folder,
-			ClipFilter.Pinned => LucideIcon.Pin,
-			_ => LucideIcon.Bookmark,
+			ClipFilter.All => GlimbarIcon.Clipboard,
+			ClipFilter.Text => GlimbarIcon.Type,
+			ClipFilter.Links => GlimbarIcon.Globe,
+			ClipFilter.Images => GlimbarIcon.Image,
+			ClipFilter.Files => GlimbarIcon.Folder,
+			ClipFilter.Pinned => GlimbarIcon.Pin,
+			_ => GlimbarIcon.Bookmark,
 		};
 	}
 
@@ -229,27 +229,27 @@ public sealed partial class IslandRenderer
 
 	private void DrawClipboardEmptyState(SKCanvas canvas, SKRect bounds, ClipFilter filter, bool historyEmpty, float opacity)
 	{
-		LucideIcon icon;
+		GlimbarIcon icon;
 		string title;
 		string hint;
 		if (!historyEmpty || filter != ClipFilter.All)
 		{
 			(icon, title, hint) = filter switch
 			{
-				ClipFilter.Text => (LucideIcon.Type, GlimbarLocalization.Translate("No text yet"), GlimbarLocalization.Translate("Copied words land here.")),
-				ClipFilter.Links => (LucideIcon.Globe, GlimbarLocalization.Translate("No links yet"), GlimbarLocalization.Translate("Copy a web address and it shows here.")),
-				ClipFilter.Images => (LucideIcon.Image, GlimbarLocalization.Translate("No images yet"), GlimbarLocalization.Translate("Copy a picture, or a photo in File Explorer.")),
-				ClipFilter.Files => (LucideIcon.Folder, GlimbarLocalization.Translate("No files yet"), GlimbarLocalization.Translate("Copy files in File Explorer to paste them again from here.")),
-				ClipFilter.Pinned => (LucideIcon.Pin, GlimbarLocalization.Translate("Nothing pinned"), GlimbarLocalization.Translate("Pin a card to keep it for good.")),
-				ClipFilter.Snippets => (LucideIcon.Bookmark, GlimbarLocalization.Translate("No snippets yet"), GlimbarLocalization.Translate("Bookmark a text card, or add snippets in Settings.")),
-				_ => (LucideIcon.Copy, GlimbarLocalization.Translate("Copy anything"), GlimbarLocalization.Translate("Ctrl+C, and it lands here. Pin the ones you keep.")),
+				ClipFilter.Text => (GlimbarIcon.Type, GlimbarLocalization.Translate("No text yet"), GlimbarLocalization.Translate("Copied words land here.")),
+				ClipFilter.Links => (GlimbarIcon.Globe, GlimbarLocalization.Translate("No links yet"), GlimbarLocalization.Translate("Copy a web address and it shows here.")),
+				ClipFilter.Images => (GlimbarIcon.Image, GlimbarLocalization.Translate("No images yet"), GlimbarLocalization.Translate("Copy a picture, or a photo in File Explorer.")),
+				ClipFilter.Files => (GlimbarIcon.Folder, GlimbarLocalization.Translate("No files yet"), GlimbarLocalization.Translate("Copy files in File Explorer to paste them again from here.")),
+				ClipFilter.Pinned => (GlimbarIcon.Pin, GlimbarLocalization.Translate("Nothing pinned"), GlimbarLocalization.Translate("Pin a card to keep it for good.")),
+				ClipFilter.Snippets => (GlimbarIcon.Bookmark, GlimbarLocalization.Translate("No snippets yet"), GlimbarLocalization.Translate("Bookmark a text card, or add snippets in Settings.")),
+				_ => (GlimbarIcon.Copy, GlimbarLocalization.Translate("Copy anything"), GlimbarLocalization.Translate("Ctrl+C, and it lands here. Pin the ones you keep.")),
 			};
 		}
 		else
 		{
 			title = GlimbarLocalization.Translate("Copy anything");
 			hint = GlimbarLocalization.Translate("Ctrl+C, and it lands here. Pin the ones you keep.");
-			icon = LucideIcon.Copy;
+			icon = GlimbarIcon.Copy;
 		}
 		float stackX = bounds.Left + 64f;
 		float midY = bounds.MidY;
@@ -299,15 +299,15 @@ public sealed partial class IslandRenderer
 		return match;
 	}
 
-	private static (SKColor Tint, LucideIcon Icon, string Word) GetClipboardTextBadge(ClipboardContentMatch match)
+	private static (SKColor Tint, GlimbarIcon Icon, string Word) GetClipboardTextBadge(ClipboardContentMatch match)
 	{
 		return match.Type switch
 		{
-			ClipType.Link => (Tint: new SKColor(90, 200, 250), Icon: LucideIcon.Globe, Word: GlimbarLocalization.Translate("Link")),
-			ClipType.Colour => (Tint: new SKColor(byte.MaxValue, 55, 95), Icon: LucideIcon.Palette, Word: GlimbarLocalization.Translate("Colour")),
-			ClipType.Path => (Tint: new SKColor(byte.MaxValue, 196, 61), Icon: LucideIcon.Folder, Word: GlimbarLocalization.Translate("Path")),
-			ClipType.Code => (Tint: new SKColor(218, 143, byte.MaxValue), Icon: LucideIcon.Terminal, Word: (match.Detail == "command") ? GlimbarLocalization.Translate("Command") : GlimbarLocalization.Translate("Code")),
-			_ => (Tint: new SKColor(201, 198, 190), Icon: LucideIcon.Type, Word: GlimbarLocalization.Translate("Text")),
+			ClipType.Link => (Tint: new SKColor(90, 200, 250), Icon: GlimbarIcon.Globe, Word: GlimbarLocalization.Translate("Link")),
+			ClipType.Colour => (Tint: new SKColor(byte.MaxValue, 55, 95), Icon: GlimbarIcon.Palette, Word: GlimbarLocalization.Translate("Colour")),
+			ClipType.Path => (Tint: new SKColor(byte.MaxValue, 196, 61), Icon: GlimbarIcon.Folder, Word: GlimbarLocalization.Translate("Path")),
+			ClipType.Code => (Tint: new SKColor(218, 143, byte.MaxValue), Icon: GlimbarIcon.Terminal, Word: (match.Detail == "command") ? GlimbarLocalization.Translate("Command") : GlimbarLocalization.Translate("Code")),
+			_ => (Tint: new SKColor(201, 198, 190), Icon: GlimbarIcon.Type, Word: GlimbarLocalization.Translate("Text")),
 		};
 	}
 
@@ -331,7 +331,7 @@ public sealed partial class IslandRenderer
 		SKRect button = SKRect.Create(right - 24f, centerY - 11f, 24f, 22f);
 		float hover = GetHitAlpha(IslandHit.ClipboardLayout, IsPointInRect(pointer, button));
 		DrawHoverHighlight(canvas, button, 8f, hover, opacity);
-		IconPainter.DrawCenteredIcon(canvas, ClipboardList ? LucideIcon.GalleryHorizontal : LucideIcon.LayoutGrid, button.MidX, button.MidY, 14f, GetForegroundColor().WithAlpha((byte)((168f + 80f * hover) * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, ClipboardList ? GlimbarIcon.GalleryHorizontal : GlimbarIcon.LayoutGrid, button.MidX, button.MidY, 14f, GetForegroundColor().WithAlpha((byte)((168f + 80f * hover) * opacity)));
 		RegisterHit(IslandHit.ClipboardLayout, button);
 	}
 }
