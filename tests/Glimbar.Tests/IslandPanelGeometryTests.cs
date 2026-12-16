@@ -162,7 +162,7 @@ public sealed class IslandPanelGeometryTests
 		var bounds = renderer.GetIslandBounds(controller, 456);
 		var header = Enumerable.Range(0, 400).Select(x => renderer.HitTest(bounds.Left + x, bounds.Top + 13)).ToArray();
 		Assert.Contains(new Hit(IslandHit.StopRecording), header);
-		Assert.Contains(new Hit(IslandHit.Settings), header);
+		Assert.DoesNotContain(new Hit(IslandHit.Settings), header);
 		Assert.Contains(new Hit(IslandHit.PrivacyDot), header);
 		Assert.Equal(CardPanelController.TabOrder, header.Where(hit => hit.Kind == IslandHit.Tab)
 			.Select(hit => (CardPanel)hit.Index).Distinct());

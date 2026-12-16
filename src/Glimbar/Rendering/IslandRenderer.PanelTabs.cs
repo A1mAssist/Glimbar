@@ -25,13 +25,13 @@ public sealed partial class IslandRenderer
 		}
 		CardPanel[] tabs = _visibleTabs;
 		float tabSize = _metrics.TabSize;
-		// Keep the strip centered between the privacy indicator and the 24-DIP palette button at inset 14.
+		// Keep the strip clear of the privacy indicator on the left.
 		const float endInset = 40f;
 		const float dividerGap = 10f;
-		int extraButtons = recording ? 2 : 1;
+		int extraButtons = recording ? 1 : 0;
 		float spacing = MathF.Min(_metrics.TabSpacing, (bounds.Width - 2 * endInset - dividerGap * extraButtons) / (tabCount + extraButtons));
 		float recordingWidth = recording ? spacing + dividerGap : 0f;
-		float stripWidth = recordingWidth + tabCount * spacing + dividerGap;
+		float stripWidth = recordingWidth + tabCount * spacing;
 		float firstX = bounds.MidX - stripWidth / 2f + recordingWidth;
 		_tabStripLeft = firstX - recordingWidth - spacing / 2f;
 		float centerY = bounds.Top + _metrics.TabsTop + tabSize / 2f;
@@ -62,11 +62,6 @@ public sealed partial class IslandRenderer
 			}
 			RegisterHit(IslandHit.Tab, HitBounds(tabX), (int)tabs[index]);
 		}
-		float settingsX = firstX + tabCount * spacing + dividerGap;
-		_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(46f * opacity));
-		canvas.DrawRect(SKRect.Create(settingsX - (spacing + dividerGap) / 2f - 0.5f, centerY - tabSize * 0.45f, 1f, tabSize * 0.9f), _fillPaint);
-		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Gear, settingsX, centerY, tabSize * 1.15f, GetForegroundColor().WithAlpha((byte)((float)GetInactiveTabAlpha() * opacity)));
-		RegisterHit(IslandHit.Settings, HitBounds(settingsX));
 	}
 
 	private void DrawStopRecordingButton(SKCanvas canvas, float centerX, float centerY, float iconSize, float opacity)

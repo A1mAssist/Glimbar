@@ -15,9 +15,6 @@ internal sealed partial class IslandController
 				window.PanelController.SelectPanel((CardPanel)hit.Index);
 				window.LogPanelAction($"a click turned it to the {window.PanelController.CurrentPanel} tab");
 				break;
-			case IslandHit.Settings:
-				OpenSettingsWindow();
-				break;
 			case IslandHit.WidgetSettings:
 				window.CloseUntilPointerLeaves();
 				OpenSettingsSection("Widgets", hit.Index == (int)WidgetTiles.Clock ? "Clock" : "Widgets");
