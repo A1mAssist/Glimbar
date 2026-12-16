@@ -29,7 +29,7 @@ public sealed class TaskbarInputIndicatorTests
 			var slot = Assert.Single(layout.Slots, item => item.Slot.Kind == TaskbarSlotKind.Input);
 			firstPosition ??= slot.X;
 			Assert.Equal(firstPosition.Value, slot.X);
-			Assert.Equal(78f, slot.Slot.Width);
+			Assert.Equal(58f, slot.Slot.Width);
 			canvas.Clear(SKColors.Transparent);
 			renderer.DrawTaskbar(canvas, 1f, bitmap.Width, bitmap.Height, scene, layout, layout.Width, TaskbarPointer.None);
 
@@ -64,7 +64,7 @@ public sealed class TaskbarInputIndicatorTests
 		using var renderer = new TaskbarOverlayRenderer();
 		var layout = renderer.BuildArrangement(scene);
 		var slot = Assert.Single(layout.Slots, item => item.Slot.Kind == TaskbarSlotKind.Input).Slot;
-		Assert.Equal(78f, slot.Width);
+		Assert.Equal(58f, slot.Width);
 
 		using var bitmap = new SKBitmap(480, 120);
 		using var canvas = new SKCanvas(bitmap);
@@ -99,7 +99,7 @@ public sealed class TaskbarInputIndicatorTests
 		renderer.DrawTaskbar(canvas, 1f, bitmap.Width, bitmap.Height, scene, layout, layout.Width, TaskbarPointer.None);
 
 		int left = (int)MathF.Round(TaskbarOverlayRenderer.GetSlotOriginX(bitmap.Width, layout, 1f) + entry.X);
-		int top = bitmap.Height - 8 - 46;
+		int top = bitmap.Height - (int)TaskbarOverlayRenderer.BarHeightDip;
 		int LitPixels(int start, int end)
 		{
 			int count = 0;
@@ -108,23 +108,23 @@ public sealed class TaskbarInputIndicatorTests
 				if (bitmap.GetPixel(x, y).Red > 140) count++;
 			return count;
 		}
-		Assert.InRange(LitPixels(0, 32), 20, 180);
-		Assert.Equal(0, LitPixels(32, 46));
-		Assert.InRange(LitPixels(46, 78), 20, 180);
-		double CenterOfMass(int start, int end)
+		Assert.InRange(LitPixels(0, 24), 20, 180);
+		Assert.Equal(0, LitPixels(24, 34));
+		Assert.InRange(LitPixels(34, 58), 20, 180);
+		double InkCenter(int start, int end)
 		{
-			double total = 0, weighted = 0;
+			int leftmost = end, rightmost = start;
 			for (int y = top + 10; y < top + 36; y++)
 			for (int x = left + start; x < left + end; x++)
 			{
-				int brightness = bitmap.GetPixel(x, y).Red;
-				if (brightness <= 140) continue;
-				total += brightness;
-				weighted += (x - left) * brightness;
+				if (bitmap.GetPixel(x, y).Red <= 140) continue;
+				leftmost = Math.Min(leftmost, x - left);
+				rightmost = Math.Max(rightmost, x - left);
 			}
-			return weighted / total;
+			return (leftmost + rightmost) / 2d;
 		}
-		Assert.InRange(CenterOfMass(46, 78) - CenterOfMass(0, 32), 37.5, 40.5);
+		// Hinting and glyph side bearings can shift the visible-ink center by up to two pixels.
+		Assert.InRange(InkCenter(34, 58) - InkCenter(0, 24), 28d, 32d);
 		Assert.Equal(label, typeof(TaskbarOverlayRenderer)
 			.GetField("_imeGlyphText", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer));
 		if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_RENDER_DIR") is { Length: > 0 } renderDirectory)
@@ -140,16 +140,16 @@ public sealed class TaskbarInputIndicatorTests
 	public void InputClickMatchesWindowsModeAndKeyboardGlyphs()
 	{
 		var pinyin = LanguageTag.FromLanguageId(0xE00E0804, true, isMicrosoftPinyin: true);
-		Assert.True(IslandController.InputClickTogglesMode(pinyin, 15, 39));
-		Assert.False(IslandController.InputClickTogglesMode(pinyin, 60, 39));
+		Assert.True(IslandController.InputClickTogglesMode(pinyin, 14, 29));
+		Assert.False(IslandController.InputClickTogglesMode(pinyin, 44, 29));
 
 		var singleGlyphChinese = LanguageTag.FromLanguageId(0x08040804, true);
-		Assert.True(IslandController.InputClickTogglesMode(singleGlyphChinese, 15, 39));
-		Assert.True(IslandController.InputClickTogglesMode(singleGlyphChinese, 60, 39));
+		Assert.True(IslandController.InputClickTogglesMode(singleGlyphChinese, 14, 29));
+		Assert.True(IslandController.InputClickTogglesMode(singleGlyphChinese, 44, 29));
 
 		var english = LanguageTag.FromLanguageId(0x04090409);
-		Assert.False(IslandController.InputClickTogglesMode(english, 15, 39));
-		Assert.False(IslandController.InputClickTogglesMode(null, 15, 39));
+		Assert.False(IslandController.InputClickTogglesMode(english, 14, 29));
+		Assert.False(IslandController.InputClickTogglesMode(null, 14, 29));
 	}
 
 	[Fact]

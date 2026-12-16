@@ -14,12 +14,13 @@ public sealed partial class TaskbarOverlayRenderer
 	private const float IslandInset = 8f;
 	private const float DockLift = 24f;
 	private const float AppSlotWidth = 42f;
+	private const float TraySlotWidth = 28f;
 	private const float TrayOverflowWidth = 24f;
 	private const float VerticalClockWidth = 44f;
 	private const float VerticalTimerWidth = 46f;
-	// Windows 11's tray language indicator gives each glyph its own ~39 DIP pitch.
-	private const float CompactInputWidth = 78f;
-	private const float CompactInputGlyphSpacing = 39f;
+	// Give both IME glyphs the same pitch as adjacent tray icons, including the slot gap.
+	private const float CompactInputGlyphSpacing = TraySlotWidth + TaskbarLayoutBuilder.SlotSpacing;
+	private const float CompactInputWidth = TraySlotWidth + CompactInputGlyphSpacing;
 	private const float TextInset = 12f;
 	private const float TimerIconSize = 16f;
 	private const float TimerTextGap = 6f;
@@ -90,7 +91,7 @@ public sealed partial class TaskbarOverlayRenderer
 			TrayIconState icon = scene.Tray[index];
 			if (icon.Shown)
 			{
-				slots.Add(new TaskbarSlot(TaskbarSlotKind.Tray, 28f, index, icon.Id));
+				slots.Add(new TaskbarSlot(TaskbarSlotKind.Tray, TraySlotWidth, index, icon.Id));
 			}
 			else
 			{
