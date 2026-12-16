@@ -51,14 +51,14 @@ Glimbar 在屏幕顶部提供一个可以展开的灵动岛：看正在播放的
 
 ## 界面预览
 
-以下图片由当前应用代码使用示例数据离屏渲染，展示简体中文界面。
+以下图片由当前应用代码使用示例数据离屏渲染，展示简体中文界面。点击图片可打开高清 PNG 原图。
 
 <p align="center">
-  <img src="docs/images/island-widgets-zh-CN.png" width="680" alt="展开后的灵动岛，包含时钟、计时器、天气与系统状态组件">
+  <a href="docs/images/island-widgets-zh-CN.png"><img src="docs/images/island-widgets-zh-CN.png" width="680" alt="展开后的灵动岛，包含时钟、计时器、天气与系统状态组件"></a>
 </p>
 
 <p align="center">
-  <img src="docs/images/settings-zh-CN.png" width="880" alt="Glimbar 简体中文设置页和灵动岛实时预览">
+  <a href="docs/images/settings-zh-CN.png"><img src="docs/images/settings-zh-CN.png" width="880" alt="Glimbar 简体中文设置页和灵动岛实时预览"></a>
 </p>
 
 ## 构建与运行

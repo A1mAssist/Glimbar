@@ -51,14 +51,14 @@ Windows Notification Center access requires package identity and permission. An 
 
 ## Interface previews
 
-These are offscreen renders produced by the current application code with sample data. The settings preview includes the live island preview and appearance controls.
+These are offscreen renders produced by the current application code with sample data. The settings preview includes the live island preview and appearance controls. Click an image to open the full-resolution PNG.
 
 <p align="center">
-  <img src="docs/images/island-widgets-en.png" width="680" alt="Expanded Glimbar island with clock, timer, weather, and system widgets">
+  <a href="docs/images/island-widgets-en.png"><img src="docs/images/island-widgets-en.png" width="680" alt="Expanded Glimbar island with clock, timer, weather, and system widgets"></a>
 </p>
 
 <p align="center">
-  <img src="docs/images/settings-en.png" width="880" alt="Glimbar English appearance settings with a live island preview">
+  <a href="docs/images/settings-en.png"><img src="docs/images/settings-en.png" width="880" alt="Glimbar English appearance settings with a live island preview"></a>
 </p>
 
 ## Build and run
