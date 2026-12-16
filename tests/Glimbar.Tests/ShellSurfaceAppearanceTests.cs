@@ -64,7 +64,8 @@ public sealed class ShellSurfaceAppearanceTests
 				Assert.Equal(Color.FromArgb(26, 239, 237, 232), border.Color);
 				Assert.Equal(new CornerRadius(12.0), card.CornerRadius);
 				Assert.Equal(1.0, card.BorderThickness.Left);
-				var scroll = Assert.IsType<ScrollViewer>(card.Child);
+				var scroll = Assert.IsType<Widgets.WheelScrollViewer>(card.Child);
+				Assert.Equal(ScrollBarVisibility.Hidden, scroll.VerticalScrollBarVisibility);
 				var stack = Assert.IsType<StackPanel>(scroll.Content);
 				Assert.Equal(new Thickness(6.0), stack.Margin);
 				var rows = stack.Children.OfType<Border>().Where(row => double.IsNaN(row.Height)).ToList();

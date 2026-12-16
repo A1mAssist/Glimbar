@@ -170,15 +170,9 @@ internal static partial class IslandWindowHost
 			}
 			stackPanel.Children.Add(CreateTrayMenuItem(item, animate, hoverColor, idleColor, accentInk, onCommand));
 		}
-		var menuContent = new ScrollViewer
-		{
-			Content = stackPanel,
-			MaxWidth = availableWidth,
-			MaxHeight = availableHeight,
-			VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-			HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-			CanContentScroll = true
-		};
+		var menuContent = IslandWindowHost.WrapInWheelScrollViewer(stackPanel);
+		menuContent.MaxWidth = availableWidth;
+		menuContent.MaxHeight = availableHeight;
 		return new Border
 		{
 			Child = menuContent,

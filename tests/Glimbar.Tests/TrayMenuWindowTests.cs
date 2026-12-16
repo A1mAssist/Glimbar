@@ -49,7 +49,7 @@ public sealed class TrayMenuWindowTests(ITestOutputHelper output)
 		Border scrolling = IslandWindowHost.CreateTrayMenuCard(items, false, 520, 100, (_, _) => { });
 		Size clamped = IslandWindowHost.MeasureTrayMenuCard(scrolling);
 		Assert.InRange(clamped.Height, 90.0, 102.0);
-		Assert.True(clamped.Width > first.Width);
+		Assert.Equal(first.Width, clamped.Width);
 	});
 
 	[Fact]
