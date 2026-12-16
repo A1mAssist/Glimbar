@@ -11,6 +11,46 @@ namespace Glimbar.Tests;
 
 public sealed class TaskbarInputIndicatorTests
 {
+	[Fact]
+	public void UnknownThenKnownModesRenderWithoutChangingThePinyinSlotOrFont()
+	{
+		using var renderer = new TaskbarOverlayRenderer();
+		using var bitmap = new SKBitmap(480, 120);
+		using var canvas = new SKCanvas(bitmap);
+		var scene = new TaskbarScene([], new Dictionary<string, SKImage>(), [], default, TaskbarExtras.Empty,
+			new DateTime(2026, 12, 16, 12, 30, 0), _ => false);
+		SKFont? firstFont = null;
+		float? firstPosition = null;
+		foreach (var (mode, label, name) in new (bool?, string, string)[]
+			{ (null, "—", "unknown"), (false, "英", "english"), (true, "中", "chinese"), (null, "—", "expired") })
+		{
+			scene = scene with { Input = LanguageTag.FromLanguageId(0x08040804, mode, isMicrosoftPinyin: true) };
+			var layout = renderer.BuildArrangement(scene);
+			var slot = Assert.Single(layout.Slots, item => item.Slot.Kind == TaskbarSlotKind.Input);
+			firstPosition ??= slot.X;
+			Assert.Equal(firstPosition.Value, slot.X);
+			Assert.Equal(78f, slot.Slot.Width);
+			canvas.Clear(SKColors.Transparent);
+			renderer.DrawTaskbar(canvas, 1f, bitmap.Width, bitmap.Height, scene, layout, layout.Width, TaskbarPointer.None);
+
+			var font = Assert.IsType<SKFont>(typeof(TaskbarOverlayRenderer)
+				.GetField("_imeFont", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer));
+			firstFont ??= font;
+			Assert.Same(firstFont, font);
+			Assert.All("—英中拼", glyph => Assert.True(font.ContainsGlyph(glyph)));
+			Assert.Equal(label, typeof(TaskbarOverlayRenderer)
+				.GetField("_imeGlyphText", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer));
+			Assert.IsType<SKTextBlob>(typeof(TaskbarOverlayRenderer)
+				.GetField("_pinyinGlyph", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer));
+			if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_RENDER_DIR") is { Length: > 0 } renderDirectory)
+			{
+				Directory.CreateDirectory(renderDirectory);
+				using SKData png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+				File.WriteAllBytes(Path.Combine(renderDirectory, $"input-mode-transition-{name}.png"), png.ToArray());
+			}
+		}
+	}
+
 	[Theory]
 	[InlineData(true, "中拼")]
 	[InlineData(false, "英拼")]

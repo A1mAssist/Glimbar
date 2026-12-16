@@ -60,6 +60,31 @@ public sealed class KeyboardLayoutServiceTests
 	}
 
 	[Theory]
+	[InlineData(0u, 1u)]
+	[InlineData(1u, 1u)]
+	[InlineData(0x18u, 0x19u)]
+	[InlineData(0x19u, 0x19u)]
+	public void ClosedImeIsReopenedInChineseWithoutClearingItsOtherConversionFlags(uint current, uint expected)
+	{
+		Assert.Equal(expected, KeyboardLayoutService.ToggleNativeInputMode(current, isOpen: false));
+	}
+
+	[Theory]
+	[InlineData(false, 1u, false)]
+	[InlineData(false, null, false)]
+	[InlineData(true, 1u, true)]
+	[InlineData(true, 0x18u, false)]
+	[InlineData(true, null, null)]
+	[InlineData(null, 1u, true)]
+	[InlineData(null, 0u, false)]
+	[InlineData(null, null, null)]
+	public void InputModeAccountsForOpenStatusAndKeepsFailedQueriesUnknown(bool? isOpen, uint? conversionMode,
+		bool? expected)
+	{
+		Assert.Equal(expected, KeyboardLayoutService.DecodeInputMode(isOpen, conversionMode));
+	}
+
+	[Theory]
 	[InlineData(false, 0, false)]
 	[InlineData(false, 1, false)]
 	[InlineData(true, 0, false)]

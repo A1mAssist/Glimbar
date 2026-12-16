@@ -9,6 +9,7 @@ public static class LanguageTag
 	public record struct LanguageTagValue(string Language, string Region)
 	{
 		public string? InputMethod { get; init; }
+		public bool IsInputModeKnown { get; init; } = true;
 		public bool IsCompact => Region.Length == 0 && Language is "中" or "英";
 	}
 
@@ -39,7 +40,8 @@ public static class LanguageTag
 		return value with
 		{
 			Language = chineseInputMode is { } isChinese && !isChinese ? "英" : "中",
-			InputMethod = isMicrosoftPinyin ? "拼" : null
+			InputMethod = isMicrosoftPinyin ? "拼" : null,
+			IsInputModeKnown = chineseInputMode.HasValue
 		};
 	}
 

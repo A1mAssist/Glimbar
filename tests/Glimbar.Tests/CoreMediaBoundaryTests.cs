@@ -179,6 +179,18 @@ public sealed class CoreMediaBoundaryTests
 		Assert.Equal(label, input.Language);
 		Assert.Equal("拼", input.InputMethod);
 		Assert.True(input.IsCompact);
+		Assert.True(input.IsInputModeKnown);
+	}
+
+	[Fact]
+	public void UnknownChineseInputModeIsDistinctFromAKnownChineseMode()
+	{
+		var input = LanguageTag.FromLanguageId(0x08040804, null, isMicrosoftPinyin: true);
+		Assert.False(input.IsInputModeKnown);
+		Assert.True(input.IsCompact);
+		Assert.Equal("拼", input.InputMethod);
+		Assert.NotEqual(LanguageTag.FromLanguageId(0x08040804, true, isMicrosoftPinyin: true), input);
+		Assert.True(LanguageTag.FromLanguageId(0x04090409, null).IsInputModeKnown);
 	}
 
 	[Fact]

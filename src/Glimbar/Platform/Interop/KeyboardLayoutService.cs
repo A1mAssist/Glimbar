@@ -16,6 +16,8 @@ internal static class KeyboardLayoutService
 	private const uint InputMethodControlMessage = 0x0283;
 	private const nuint GetConversionModeCommand = 1u;
 	private const nuint SetConversionModeCommand = 2u;
+	private const nuint GetOpenStatusCommand = 5u;
+	private const nuint SetOpenStatusCommand = 6u;
 	private const uint AbortIfHung = 2u;
 	private const uint InputMethodTimeoutMs = 100u;
 	private const int InputDescriptionCapacity = 256;
@@ -23,9 +25,7 @@ internal static class KeyboardLayoutService
 	private static readonly Guid MicrosoftPinyinClass = new("81d4e9c9-1d3b-41bc-9e6c-4b40bf79e35e");
 	private static readonly Guid MicrosoftPinyinProfile = new("fa550b04-5ad7-411f-a5ac-ca038ec515d7");
 	private static readonly object InputModeSync = new();
-	private static (nint Window, long Layout) _inputModeTarget;
-	private static (bool? ChineseMode, bool IsMicrosoftPinyin) _inputMode;
-	private static InputModeRequest? _pendingRead;
+	private static readonly KeyboardInputModeCache InputModes = new();
 	private static (ushort Language, long Expires, bool OnlyPinyin) _configuredProfile;
 
 	public static int GetLoadedLayoutCount() => GetKeyboardLayoutList(0, null);
@@ -75,17 +75,11 @@ internal static class KeyboardLayoutService
 
 		lock (InputModeSync)
 		{
-			if (_inputModeTarget != (focusedWindow, layout))
+			InputModes.SelectTarget(focusedWindow, layout, Environment.TickCount64);
+			if (chinese && InputModes.BeginRead(threadId) is { } request)
 			{
-				_inputModeTarget = (focusedWindow, layout);
-				_inputMode = default;
-				_pendingRead = null;
-			}
-			if (chinese && _pendingRead is null)
-			{
-				_pendingRead = new InputModeRequest(focusedWindow, layout);
-				if (!ThreadPool.QueueUserWorkItem(ReadInputMode, _pendingRead, preferLocal: false))
-					_pendingRead = null;
+				if (!ThreadPool.QueueUserWorkItem(ReadInputMode, request, preferLocal: false))
+					InputModes.CompleteRead(request, null, null, Environment.TickCount64);
 			}
 		}
 		return layout;
@@ -96,7 +90,7 @@ internal static class KeyboardLayoutService
 		if (!LanguageTag.IsSimplifiedChineseLayout(layout))
 			return default;
 		lock (InputModeSync)
-			return _inputModeTarget.Layout == layout ? _inputMode : default;
+			return InputModes.Get(layout, Environment.TickCount64);
 	}
 
 	public static bool TryToggleChineseInputMode(nint hwnd)
@@ -129,7 +123,7 @@ internal static class KeyboardLayoutService
 		LanguageTag.IsSimplifiedChineseLayout(layout) && (ushort)layout == language &&
 		classId == MicrosoftPinyinClass && profileId == MicrosoftPinyinProfile;
 
-	internal static bool IsMicrosoftPinyinLayout(long layout)
+	internal static bool? IsMicrosoftPinyinLayout(long layout)
 	{
 		if (!LanguageTag.IsSimplifiedChineseLayout(layout))
 			return false;
@@ -149,13 +143,15 @@ internal static class KeyboardLayoutService
 		try
 		{
 			profiles = new InputProcessorProfiles();
-			return ((ITfInputProcessorProfileMgr)profiles).GetActiveProfile(in KeyboardCategory, out var active) == 0 &&
-				active.ProfileType == 1 && (active.Substitute == 0 || active.Substitute == (nint)layout) &&
-				IsMicrosoftPinyinProfile(layout, active.Language, active.ClassId, active.ProfileId);
+			if (((ITfInputProcessorProfileMgr)profiles).GetActiveProfile(in KeyboardCategory, out var active) == 0 &&
+				active.ProfileType == 1 && active.Language == (ushort)layout &&
+				(active.Substitute == 0 || active.Substitute == (nint)layout))
+				return IsMicrosoftPinyinProfile(layout, active.Language, active.ClassId, active.ProfileId);
+			return null;
 		}
 		catch (COMException)
 		{
-			return false;
+			return null;
 		}
 		finally
 		{
@@ -213,7 +209,11 @@ internal static class KeyboardLayoutService
 		return found;
 	}
 
-	internal static uint ToggleNativeInputMode(uint conversionMode) => conversionMode ^ ChineseInputMode;
+	internal static uint ToggleNativeInputMode(uint conversionMode, bool? isOpen = null) =>
+		isOpen == false ? conversionMode | ChineseInputMode : conversionMode ^ ChineseInputMode;
+
+	internal static bool? DecodeInputMode(bool? isOpen, uint? conversionMode) =>
+		isOpen == false ? false : conversionMode is { } mode ? (mode & ChineseInputMode) != 0 : null;
 
 	internal static bool TryDecodeInputModeResult(bool sendSucceeded, long messageResult, out bool chineseMode)
 	{
@@ -244,20 +244,39 @@ internal static class KeyboardLayoutService
 		return GetGUIThreadInfo(threadId, ref info) ? info.FocusWindow : 0;
 	}
 
-	private static void ReadInputMode(InputModeRequest request)
+	private static bool TryGetInputMethodValue(nint imeWindow, nuint command, out nint value) =>
+		SendMessageTimeoutW(imeWindow, InputMethodControlMessage, command, 0, AbortIfHung,
+			InputMethodTimeoutMs, out value) != 0;
+
+	private static bool? ReadChineseMode(nint imeWindow)
+	{
+		bool? isOpen = TryGetInputMethodValue(imeWindow, GetOpenStatusCommand, out nint open) ? open != 0 : null;
+		if (isOpen == false) return false;
+		uint? conversion = TryGetInputMethodValue(imeWindow, GetConversionModeCommand, out nint value)
+			? (uint)value : null;
+		return DecodeInputMode(isOpen, conversion);
+	}
+
+	private static bool IsReadTargetCurrent(KeyboardInputModeCache.Request request) =>
+		GetWindowThreadProcessId(request.Window, out _) == request.ThreadId &&
+		(long)GetKeyboardLayout(request.ThreadId) == request.Layout && GetFocusedWindow(request.ThreadId) == request.Window;
+
+	private static void ReadInputMode(KeyboardInputModeCache.Request request)
 	{
 		bool? mode = null;
-		bool isPinyin = false;
+		bool? isPinyin = null;
 		try
 		{
-			isPinyin = IsMicrosoftPinyinLayout(request.Layout);
-			nint imeWindow = request.Window != 0 ? ImmGetDefaultIMEWnd(request.Window) : 0;
-			if (imeWindow != 0)
+			if (IsReadTargetCurrent(request))
 			{
-				nint sendStatus = SendMessageTimeoutW(imeWindow, InputMethodControlMessage,
-					GetConversionModeCommand, 0, AbortIfHung, InputMethodTimeoutMs, out nint messageResult);
-				if (TryDecodeInputModeResult(sendStatus != 0, (long)messageResult, out bool chineseMode))
-					mode = chineseMode;
+				isPinyin = IsMicrosoftPinyinLayout(request.Layout);
+				nint imeWindow = ImmGetDefaultIMEWnd(request.Window);
+				if (imeWindow != 0) mode = ReadChineseMode(imeWindow);
+				if (!IsReadTargetCurrent(request))
+				{
+					mode = null;
+					isPinyin = null;
+				}
 			}
 		}
 		catch (Exception)
@@ -267,11 +286,7 @@ internal static class KeyboardLayoutService
 
 		lock (InputModeSync)
 		{
-			// A focus change or successful click supersedes an outstanding read, even for the same HKL.
-			if (!ReferenceEquals(_pendingRead, request))
-				return;
-			_inputMode = (mode ?? _inputMode.ChineseMode, isPinyin);
-			_pendingRead = null;
+			InputModes.CompleteRead(request, mode, isPinyin, Environment.TickCount64);
 		}
 	}
 
@@ -291,7 +306,9 @@ internal static class KeyboardLayoutService
 			if (!TryDecodeInputModeResult(getSendStatus != 0, (long)getMessageResult, out _))
 				return;
 
-			uint nextMode = ToggleNativeInputMode((uint)getMessageResult);
+			bool? isOpen = TryGetInputMethodValue(imeWindow, GetOpenStatusCommand, out nint open) ? open != 0 : null;
+			uint nextMode = ToggleNativeInputMode((uint)getMessageResult, isOpen);
+			bool nextChinese = (nextMode & ChineseInputMode) != 0;
 			if (!IsToggleRequestCurrent(request))
 				return;
 
@@ -299,14 +316,20 @@ internal static class KeyboardLayoutService
 				(nint)nextMode, AbortIfHung, InputMethodTimeoutMs, out nint setMessageResult);
 			if (!IsSetConversionModeSuccessful(setSendStatus != 0, (long)setMessageResult))
 				return;
+			if (nextChinese && isOpen == false)
+			{
+				if (!IsToggleRequestCurrent(request)) return;
+				nint openSendStatus = SendMessageTimeoutW(imeWindow, InputMethodControlMessage, SetOpenStatusCommand,
+					1, AbortIfHung, InputMethodTimeoutMs, out nint openResult);
+				if (!IsSetConversionModeSuccessful(openSendStatus != 0, (long)openResult)) return;
+			}
+
+			bool? confirmedMode = ReadChineseMode(imeWindow);
+			if (!IsToggleRequestCurrent(request)) return;
 
 			lock (InputModeSync)
 			{
-				if (_inputModeTarget == (request.FocusWindow, request.Layout))
-				{
-					_pendingRead = null;
-					_inputMode.ChineseMode = (nextMode & ChineseInputMode) != 0;
-				}
+				InputModes.PublishToggle(request.FocusWindow, request.Layout, confirmedMode, Environment.TickCount64);
 			}
 		}
 		catch (Exception)
@@ -324,7 +347,6 @@ internal static class KeyboardLayoutService
 			request.FocusWindow, currentFocusWindow);
 	}
 
-	private sealed record InputModeRequest(nint Window, long Layout);
 	private readonly record struct InputModeToggleRequest(uint ThreadId, long Layout, nint FocusWindow);
 
 	[ComImport, Guid("33c53a50-f456-4884-b049-85fd643ecfed")]

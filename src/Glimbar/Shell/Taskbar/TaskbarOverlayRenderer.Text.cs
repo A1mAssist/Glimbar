@@ -89,10 +89,10 @@ public sealed partial class TaskbarOverlayRenderer
 	{
 		if (input.IsCompact)
 		{
-			string label = input.Language;
+			string label = input.IsInputModeKnown ? input.Language : "—";
 			if (_imeFont is null)
 			{
-				var face = FontCatalog.MatchFallbackTypeface("Segoe UI", SKFontStyleWeight.Normal, label[0]);
+				var face = FontCatalog.MatchFallbackTypeface("Segoe UI", SKFontStyleWeight.Normal, '中');
 				_imeFont = new SKFont(face ?? SKTypeface.Default, 15.5f)
 				{
 					Subpixel = true, Edging = SKFontEdging.SubpixelAntialias, Hinting = SKFontHinting.Normal
