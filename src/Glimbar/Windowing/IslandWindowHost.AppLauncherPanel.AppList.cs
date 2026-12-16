@@ -153,30 +153,7 @@ internal static partial class IslandWindowHost
 
 		private FrameworkElement CreateStartFolderGlyph()
 		{
-			var tile = new Grid
-			{
-				Width = 24.0,
-				Height = 24.0
-			};
-			tile.Children.Add(new System.Windows.Shapes.Rectangle
-			{
-				Width = 22.0,
-				Height = 15.0,
-				Fill = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 200, 84)),
-				RadiusX = 3.0,
-				RadiusY = 3.0,
-				Margin = new Thickness(0.0, 3.0, 0.0, 0.0)
-			});
-			tile.Children.Add(new System.Windows.Shapes.Rectangle
-			{
-				Width = 9.0,
-				Height = 4.0,
-				Fill = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(210, 156, 52)),
-				RadiusX = 2.0,
-				RadiusY = 2.0,
-				Margin = new Thickness(0.0, 2.0, 12.0, 0.0)
-			});
-			return tile;
+			return CreateAppTile("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", 24.0);
 		}
 
 		private void BuildAllAppsLetterPicker()

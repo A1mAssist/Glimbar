@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using Glimbar.App;
@@ -51,6 +52,7 @@ internal static partial class IslandWindowHost
 				body.Children.Add(BuildAllAppsList(_startMenuItems, initialLetter, out selectedHeading));
 			home.Children.Add(WrapInWheelScrollViewer(body));
 			_contentHost.Content = home;
+			RestorePendingScrollOffset();
 			ScrollToAppHeading(selectedHeading);
 		}
 
@@ -184,6 +186,7 @@ internal static partial class IslandWindowHost
 		{
 			if (!folder.IsFolder || folder.Apps is null)
 				return;
+			CapturePendingScrollOffset();
 			if (_openedStartFolder is { } opened &&
 				string.Equals(opened.Name, folder.Name, StringComparison.CurrentCultureIgnoreCase))
 			{
@@ -194,6 +197,59 @@ internal static partial class IslandWindowHost
 				_openedStartFolder = folder;
 			}
 			BuildHomeView();
+		}
+
+		private void CapturePendingScrollOffset()
+		{
+			if (LogicalTreeHelper.GetChildren(_contentHost).OfType<DependencyObject>().FirstOrDefault() is not { } child)
+			{
+				return;
+			}
+			foreach (var descendant in EnumerateLogicalDescendants(child))
+			{
+				if (descendant is System.Windows.Controls.ScrollViewer scrollViewer)
+				{
+					_pendingScrollOffset = scrollViewer.VerticalOffset;
+					return;
+				}
+			}
+		}
+
+		private void RestorePendingScrollOffset()
+		{
+			if (double.IsNaN(_pendingScrollOffset))
+			{
+				return;
+			}
+			double offset = _pendingScrollOffset;
+			_pendingScrollOffset = double.NaN;
+			if (LogicalTreeHelper.GetChildren(_contentHost).OfType<DependencyObject>().FirstOrDefault() is not { } child)
+			{
+				return;
+			}
+			_window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+			{
+				foreach (var descendant in EnumerateLogicalDescendants(child))
+				{
+					if (descendant is System.Windows.Controls.ScrollViewer scrollViewer)
+					{
+						scrollViewer.ScrollToVerticalOffset(offset);
+						return;
+					}
+				}
+			});
+		}
+
+		private static IEnumerable<DependencyObject> EnumerateLogicalDescendants(DependencyObject root)
+		{
+			foreach (object child in LogicalTreeHelper.GetChildren(root))
+			{
+				if (child is not DependencyObject descendant)
+					continue;
+				yield return descendant;
+				foreach (var nested in EnumerateLogicalDescendants(descendant))
+					yield return nested;
+			}
 		}
 
 		private void ShowFolderPinMenu(int index)

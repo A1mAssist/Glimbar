@@ -134,6 +134,8 @@ internal static partial class IslandWindowHost
 
 		private bool _isHiding;
 
+		private double _pendingScrollOffset = double.NaN;
+
 		private bool _hasShown;
 
 		private bool _contentReady;
