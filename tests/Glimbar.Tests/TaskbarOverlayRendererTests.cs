@@ -223,6 +223,7 @@ public sealed class TaskbarOverlayRendererTests
 	{
 		using SKImage trayIcon = CreateImage(16, 16, new SKColor(120, 230, 80));
 		using var renderer = new TaskbarOverlayRenderer();
+		renderer.IsIslandStyle = true;
 		const string tip = "QQ: 1836616105\n声音: 关闭\n消息提醒框: 关闭\n会话消息: 任务栏头像不闪动";
 		var scene = new TaskbarScene([], new Dictionary<string, SKImage>(), [new TrayIconState("qq", tip, trayIcon, true)],
 			new QuickStatus(new NetworkSnapshot(NetworkKind.Wifi, 4), 0.6f, false, false, 0, false), TaskbarExtras.Empty,
@@ -231,10 +232,12 @@ public sealed class TaskbarOverlayRendererTests
 		var trayEntry = Assert.Single(layout.Slots, entry => entry.Slot.Kind == TaskbarSlotKind.Tray);
 		float anchor = TaskbarOverlayRenderer.GetSlotOriginX(400f, layout, 1f) + trayEntry.X + trayEntry.Slot.Width / 2f;
 		var pointer = new TaskbarPointer(-1, -1, tip, anchor);
-		using var bitmap = new SKBitmap(400, 220);
+		int overlayHeight = (int)(TaskbarOverlayRenderer.BarHeightDip + TaskbarOverlayRenderer.IslandInsetDip
+			+ TaskbarOverlayRenderer.HorizontalOverlayExtraDepthDip);
+		using var bitmap = new SKBitmap(400, overlayHeight);
 		using (var canvas = new SKCanvas(bitmap))
 		{
-			renderer.DrawTaskbar(canvas, 1f, 400f, 220f, scene, layout, layout.Width, pointer);
+			renderer.DrawTaskbar(canvas, 1f, 400f, overlayHeight, scene, layout, layout.Width, pointer);
 		}
 
 		SKColor dark = new(32, 32, 36);
@@ -251,6 +254,7 @@ public sealed class TaskbarOverlayRendererTests
 		}
 		for (int y = 0; y < bitmap.Height; y++) darkRows += rows[y] ? 1 : 0;
 		for (int x = 0; x < bitmap.Width; x++) darkColumns += columns[x] ? 1 : 0;
+		Assert.False(rows[0], "The full multi-line tooltip must remain inside the overlay surface.");
 		Assert.True(darkRows >= 60, $"Expected a multi-line card, got {darkRows} rows.");
 		Assert.InRange(darkColumns, 150, 320);
 		if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_RENDER_DIR") is { Length: > 0 } renderDirectory)

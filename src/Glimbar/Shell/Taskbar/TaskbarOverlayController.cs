@@ -82,7 +82,8 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 		_verticalTopInset = IsVertical() ? Math.Clamp(verticalTopInsetPixels, 0, Math.Max(0, monitor.Bounds.Height - (int)(MinimumVerticalLengthDip * DpiScale))) : 0;
 		_barLengthPixels = IsVertical() ? monitor.Bounds.Height - _verticalTopInset : monitor.Bounds.Width;
 		_taskbarRenderer.BarLength = _barLengthPixels / DpiScale;
-		_overlayDepthPixels = (int)MathF.Round((46f + _islandPadding + (IsVertical() ? 240f : 56f)) * DpiScale);
+		_overlayDepthPixels = (int)MathF.Round((TaskbarOverlayRenderer.BarHeightDip + _islandPadding
+			+ (IsVertical() ? TaskbarOverlayRenderer.VerticalOverlayExtraDepthDip : TaskbarOverlayRenderer.HorizontalOverlayExtraDepthDip)) * DpiScale);
 		SetWindowOrigin(GetEdgeCoordinate(monitor.Bounds));
 
 		_overlayWindow.Create(_windowLeft, _windowTop, GetWindowWidthPixels(), GetWindowHeightPixels());

@@ -12,7 +12,7 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 {
 	public const float GarlandHoverExtensionDip = 16f;
 	public const float BarHeightDip = BarHeight;
-	public const float HorizontalOverlayExtraDepthDip = 56f;
+	public const float HorizontalOverlayExtraDepthDip = 136f;
 	public const float CornerRadiusDip = CornerRadius;
 	public const float FlareRadiusDip = FlareRadius;
 	public const float IslandInsetDip = IslandInset;

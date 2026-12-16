@@ -11,7 +11,6 @@ namespace Glimbar.Shell.Taskbar;
 public sealed partial class TaskbarOverlayRenderer
 {
 	private const float StatusStroke = 1.4f;
-	private static readonly SKColor BatteryChargeFill = new(159, 216, 159);
 	private SKRoundRect? _artworkClip;
 
 	private static SKColor StatusColor => s_lightSurface ? new SKColor(28, 28, 30) : SKColors.White;
@@ -128,44 +127,9 @@ public sealed partial class TaskbarOverlayRenderer
 		int percent = Math.Clamp(status.BatteryPercent, 0, 100);
 		bool powered = status.Charging || status.PluggedIn;
 		SKColor color = percent <= 15 && !powered ? new SKColor(255, 159, 10) : StatusColor;
-		var outer = SKRect.Create(center.X - 8.2f, center.Y - 4.7f, 16.4f, 9.4f);
-		var rim = SKRect.Inflate(outer, -StatusStroke / 2f, -StatusStroke / 2f);
-		var inner = SKRect.Inflate(outer, -2.3f, -2.3f);
-		float fraction = percent / 100f;
-		if (fraction > 0f)
-		{
-			var clip = new SKRoundRect();
-			clip.SetRect(inner, 1.3f, 1.3f);
-			int saved = canvas.Save();
-			canvas.ClipRoundRect(clip, SKClipOperation.Intersect, true);
-			canvas.DrawRect(SKRect.Create(inner.Left, inner.Top, inner.Width * fraction, inner.Height),
-				Fill(powered ? BatteryChargeFill : color));
-			canvas.RestoreToCount(saved);
-		}
-
-		PrepareStatusStroke(color);
-		canvas.DrawRoundRect(rim, 2.5f, 2.5f, _strokePaint);
-		canvas.DrawRoundRect(SKRect.Create(outer.Right + 1.2f, center.Y - 2.1f, 1.9f, 4.2f), 0.95f, 0.95f, Fill(color));
-		if (powered)
-		{
-			using var builder = new SKPathBuilder();
-			builder.MoveTo(center.X + 0.6f, center.Y - 7.1f);
-			builder.LineTo(center.X - 2.6f, center.Y - 1.9f);
-			builder.LineTo(center.X - 0.3f, center.Y - 1.9f);
-			builder.LineTo(center.X - 0.9f, center.Y + 3.2f);
-			builder.LineTo(center.X + 2.8f, center.Y - 2.4f);
-			builder.LineTo(center.X + 0.4f, center.Y - 2.4f);
-			builder.Close();
-			using SKPath bolt = builder.Detach();
-			SKColor backdrop = s_lightSurface ? SKColors.White : new SKColor(Theme.Pill.Red, Theme.Pill.Green, Theme.Pill.Blue);
-			_strokePaint.Color = backdrop;
-			_strokePaint.StrokeWidth = 1.2f;
-			_strokePaint.Style = SKPaintStyle.Stroke;
-			_strokePaint.StrokeCap = SKStrokeCap.Round;
-			_strokePaint.StrokeJoin = SKStrokeJoin.Round;
-			canvas.DrawPath(bolt, _strokePaint);
-			canvas.DrawPath(bolt, Fill(color));
-		}
+		SKColor backdrop = s_lightSurface ? SKColors.White : new SKColor(Theme.Pill.Red, Theme.Pill.Green, Theme.Pill.Blue);
+		BatteryGlyphPainter.Draw(canvas, center, 1f, percent, powered, color, BatteryGlyphPainter.ChargeFill,
+			backdrop, _fillPaint, _strokePaint);
 
 		string label = percent.ToString(CultureInfo.InvariantCulture) + "%";
 		SKFontMetrics metrics = _secondaryFont.Metrics;

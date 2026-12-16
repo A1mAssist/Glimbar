@@ -89,7 +89,12 @@ public sealed partial class IslandRenderer
 				if (content.Controls.Power.HasBattery)
 				{
 					PowerSnapshot powerSnapshot = content.Controls.Power;
-					IconPainter.DrawCenteredIcon(canvas, powerSnapshot.IsCharging ? GlimbarIcon.BatteryCharging : GlimbarIcon.Battery, midX, iconY, 16f, GetForegroundColor().WithAlpha(alpha));
+					bool powered = powerSnapshot.IsCharging || powerSnapshot.OnAc;
+					SKColor batteryColor = powerSnapshot.Percent <= 15 && !powered ? _warningOrange : GetForegroundColor();
+					byte iconAlpha = (byte)(255f * opacity);
+					BatteryGlyphPainter.Draw(canvas, new SKPoint(midX, iconY), 1f, powerSnapshot.Percent, powered,
+						batteryColor.WithAlpha(iconAlpha), BatteryGlyphPainter.ChargeFill.WithAlpha(iconAlpha),
+						Theme.Pill.WithAlpha(iconAlpha), _fillPaint, _hairlineStrokePaint);
 					DrawCenteredIdleValue(canvas, bounds, powerSnapshot.Percent.ToString(), "%", opacity);
 				}
 				break;
@@ -190,19 +195,15 @@ public sealed partial class IslandRenderer
 		}
 		string percent = $"{powerSnapshot.Percent}%";
 		float percentWidth = MeasureTextWidth(_monoCaptionFont, percent);
-		float left = centerX - (23f + percentWidth) / 2f;
-		SKColor iconColor;
-		if (powerSnapshot.IsCharging)
-		{
-			iconColor = _liveGreen;
-		}
-		else
-		{
-			iconColor = ((powerSnapshot.Percent <= 20) ? _removeRed : GetForegroundColor());
-		}
-		IconPainter.DrawCenteredIcon(canvas, powerSnapshot.IsCharging ? GlimbarIcon.BatteryCharging : GlimbarIcon.Battery, left + 9f, centerY, 18f, iconColor.WithAlpha((byte)(255f * opacity)));
+		float left = centerX - (24f + percentWidth) / 2f;
+		bool powered = powerSnapshot.IsCharging || powerSnapshot.OnAc;
+		SKColor batteryColor = powerSnapshot.Percent <= 15 && !powered ? _warningOrange : GetForegroundColor();
+		byte iconAlpha = (byte)(255f * opacity);
+		BatteryGlyphPainter.Draw(canvas, new SKPoint(left + 10f, centerY), 1f, powerSnapshot.Percent, powered,
+			batteryColor.WithAlpha(iconAlpha), BatteryGlyphPainter.ChargeFill.WithAlpha(iconAlpha),
+			Theme.Pill.WithAlpha(iconAlpha), _fillPaint, _hairlineStrokePaint);
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
-		DrawText(canvas, percent, left + 18f + 5f, baseline, SKTextAlign.Left, _monoCaptionFont, _textPaint);
+		DrawText(canvas, percent, left + 24f, baseline, SKTextAlign.Left, _monoCaptionFont, _textPaint);
 	}
 
 	private void DrawIdleCpuAndRam(SKCanvas canvas, float left, float right, float baseline, StatsSnapshot stats, float opacity)
