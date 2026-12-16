@@ -5,7 +5,7 @@ namespace Glimbar.Shell.Taskbar;
 
 public sealed partial class TaskbarOverlayRenderer
 {
-	private const float AttentionPulseRate = 1.5f;
+	private const float AttentionPulseRate = 0.4f;
 	private const float AttentionStartPhase = 0.25f;
 	private const float AttentionReducedMotionPulse = 0.82f;
 	private const float AttentionIconGrowth = 0.07f;

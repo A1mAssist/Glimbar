@@ -165,7 +165,7 @@ public sealed class TaskbarOverlayBranchTests
 		SKColor peakIndicator = bitmap.GetPixel(54, 91);
 		DumpTaskbarBitmap(bitmap, "taskbar-flashing-peak.png");
 
-		Assert.True(renderer.AdvanceAttentionAnimation(0.5f / 1.5f, active: true));
+		Assert.True(renderer.AdvanceAttentionAnimation(0.5f / 0.4f, active: true));
 		Draw();
 		SKColor troughTint = bitmap.GetPixel(48, 71);
 		SKColor troughIndicator = bitmap.GetPixel(54, 91);
