@@ -170,6 +170,12 @@ public sealed class StartMenuHomeViewTests
 			Assert.Contains("Xilinx Design Tools", labels);
 			Assert.Contains("Word", labels);
 			Assert.DoesNotContain("Vivado 2019.2", labels);
+			var folderRow = rows.Single(row => (string)row.Row.ToolTip == "Xilinx Design Tools");
+			Assert.True(LogicalDescendants(folderRow.Row)
+				.OfType<StackPanel>()
+				.Any(panel => panel.Orientation == Orientation.Horizontal &&
+					panel.Children.OfType<TextBlock>().Any(textBlock => textBlock.Text == "Xilinx Design Tools")),
+				"Expected the folder row to show its name next to the folder glyph.");
 
 			rows.Single(row => (string)row.Row.ToolTip == "Xilinx Design Tools").Open();
 			Assert.Equal("Folder", Field<IslandWindowHost.AppLauncherPanel.AppLauncherView>(launcher, "_view").ToString());

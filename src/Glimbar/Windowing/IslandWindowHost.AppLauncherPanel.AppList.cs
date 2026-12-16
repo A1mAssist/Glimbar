@@ -64,12 +64,26 @@ internal static partial class IslandWindowHost
 				{
 					if (item.IsFolder && item.Apps is { } folderApps)
 					{
-						FrameworkElement folderGlyph = IslandWindowHost.CreateGlimbarIconShape(GlimbarIcon.Folder, 22.0, _primaryTextBrush);
+						StackPanel folderContent = new StackPanel
+						{
+							Orientation = Orientation.Horizontal
+						};
+						FrameworkElement folderGlyph = IslandWindowHost.CreateGlimbarIconShape(GlimbarIcon.Folder, 24.0, _primaryTextBrush);
 						folderGlyph.Margin = new Thickness(0.0, 0.0, 12.0, 0.0);
 						folderGlyph.VerticalAlignment = VerticalAlignment.Center;
+						folderContent.Children.Add(folderGlyph);
+						folderContent.Children.Add(new TextBlock
+						{
+							Text = item.Name,
+							Foreground = _primaryTextBrush,
+							FontFamily = _bodyFontFamily,
+							FontSize = 13.0,
+							VerticalAlignment = VerticalAlignment.Center,
+							TextTrimming = TextTrimming.CharacterEllipsis
+						});
 						StartMenuCatalogItem folder = item;
 						Action openFolder = () => OpenStartMenuFolder(folder);
-						var folderRow = CreateInteractiveRow(folderGlyph, new Thickness(10.0, 7.0, 10.0, 7.0), folder.Name, openFolder, null);
+						var folderRow = CreateInteractiveRow(folderContent, new Thickness(10.0, 7.0, 10.0, 7.0), folder.Name, openFolder, null);
 						appList.Children.Add(folderRow);
 						_rows.Add(new AppLauncherRow(folderRow, openFolder));
 						continue;
