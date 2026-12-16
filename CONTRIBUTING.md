@@ -1,6 +1,6 @@
 # Contributing to Glimbar
 
-[简体中文](CONTRIBUTING.zh-CN.md) · English
+English
 
 Glimbar brings media, notifications, files, and desktop controls into an island and an optional taskbar. Contributions should make those everyday interactions clearer, faster, or more reliable.
 
@@ -28,7 +28,7 @@ Read the [development guide](docs/DEVELOPMENT.md) for commands and the [architec
 
 ## Validate the affected behavior
 
-Build in Release, then run the smallest relevant tests. For visual changes, inspect an actual render at the affected scale and exercise the interaction. The [development guide](docs/DEVELOPMENT.md) covers offscreen images, optional desktop graphics checks, and browser-script tests.
+Build in Release, then run the affected application flow. For visual changes, inspect an actual render at the affected scale and exercise the interaction. The [development guide](docs/DEVELOPMENT.md) covers building, logging, and icon export.
 
 Before submitting:
 
@@ -37,11 +37,11 @@ git diff --check
 git status --short
 ```
 
-Include the test commands and results in the pull request. State any relevant check you could not run and the environment it needs. Avoid unrelated reformatting or generated changes.
+Include the build commands and results in the pull request. State any relevant check you could not run and the environment it needs. Avoid unrelated reformatting or generated changes.
 
 ## Files and artwork
 
-Commit source, project configuration, tests, documentation, product artwork, and required license files. Keep builds, archives, caches, logs, reports, recordings, credentials, and personal settings out of Git. The bundled Everything SDK library is an existing runtime dependency, not a place for other build outputs.
+Commit source, project configuration, documentation, product artwork, and required license files. Keep builds, archives, caches, logs, reports, recordings, credentials, and personal settings out of Git. The bundled Everything SDK library is an existing runtime dependency, not a place for other build outputs.
 
 Use [Glimbar.svg](src/Glimbar/Assets/Branding/Glimbar.svg) as the product-logo master and [the small-size master](src/Glimbar/Assets/Branding/tray/Glimbar.svg) for the tray. Keep README previews under `docs/images/`, use language suffixes where text is visible, and remove personal content before adding images. Mark sample-data renders as previews.
 

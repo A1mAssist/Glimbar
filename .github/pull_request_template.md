@@ -5,8 +5,8 @@ Describe the problem, its trigger, and the resulting behavior. Link the related 
 
 ## Validation / 验证
 
-List relevant build/test commands and results. For visual changes, attach before/after images and the display scale.
-列出相关构建、测试命令与结果；视觉改动附前后截图和显示缩放。
+List relevant build commands and results. For visual changes, attach before/after images and the display scale.
+列出相关构建命令与结果；视觉改动附前后截图和显示缩放。
 
 State any relevant check you could not run and what environment it needs.
 相关检查未运行时，说明所需环境。

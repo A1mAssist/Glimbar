@@ -2,7 +2,7 @@
   <img src="src/Glimbar/Assets/Branding/Glimbar.svg" width="112" height="112" alt="Glimbar 深紫叠岛标志">
 </p>
 
-<h1 align="center">Glimbar · 浮光</h1>
+<h1 align="center">Glimbar</h1>
 
 <p align="center">把音乐、通知、文件与日常操作，收进 Windows 桌面上的一座岛。</p>
 
@@ -95,12 +95,11 @@ dotnet build ./Glimbar.sln -c Release --artifacts-path $artifacts
 
 | 文档 | 内容 |
 |---|---|
-| [开发指南](docs/DEVELOPMENT.zh-CN.md) | 构建、针对性测试、离屏预览、图形检查、日志、图标导出与发布。 |
+| [开发指南](docs/DEVELOPMENT.zh-CN.md) | 构建、渲染检查、日志、图标导出与发布。 |
 | [架构导航](docs/ARCHITECTURE.md) | 源码职责、渲染与状态流、设置入口和系统集成边界。 |
-| [贡献指南](CONTRIBUTING.zh-CN.md) | 反馈问题、提出改动、本地化和必要验证。 |
 | [隐私说明](PRIVACY.zh-CN.md) | 本地数据、可选网络请求、手机分享与智能体 Hook。 |
 
-`src/Glimbar.Core` 放数据模型与通用逻辑，`src/Glimbar` 是 Windows 应用，`tests/Glimbar.Tests` 为 xUnit 测试工程。
+`src/Glimbar.Core` 放数据模型与通用逻辑，`src/Glimbar` 是 Windows 应用。
 
 ## 许可证
 

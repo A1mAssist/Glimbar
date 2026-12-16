@@ -95,12 +95,12 @@ Glimbar uses **C# 14, .NET 10, WPF, SkiaSharp/HarfBuzz, Direct3D 12, and DirectC
 
 | Start here | Contents |
 |---|---|
-| [Development guide](docs/DEVELOPMENT.md) | Build, targeted tests, offscreen previews, graphics checks, logging, icon export, and publishing. |
+| [Development guide](docs/DEVELOPMENT.md) | Build, rendering checks, logging, icon export, and publishing. |
 | [Architecture map](docs/ARCHITECTURE.md) · 简体中文 | Source ownership, rendering and state flows, settings entry points, and integration boundaries. |
 | [Contributing](CONTRIBUTING.md) | Reporting issues, proposing changes, localization, and validation. |
 | [Privacy policy](PRIVACY.md) | Local data, optional network requests, phone sharing, and agent hooks. |
 
-`src/Glimbar.Core` holds models and shared logic, `src/Glimbar` contains the Windows application, and `tests/Glimbar.Tests` contains the xUnit tests.
+`src/Glimbar.Core` holds models and shared logic, and `src/Glimbar` contains the Windows application.
 
 ## License
 

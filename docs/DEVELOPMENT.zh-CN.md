@@ -2,78 +2,25 @@
 
 [English](DEVELOPMENT.md) · 简体中文 · [README](../README.zh-CN.md) · [架构导航](ARCHITECTURE.md)
 
-本指南包含构建、测试、渲染检查和本地发布命令。所有 PowerShell 命令均在仓库根目录运行。
+本指南包含构建、渲染检查与本地发布命令。所有 PowerShell 命令均在仓库根目录运行。
 
 ## 开发环境
 
 - 在 Windows x64 上使用 .NET 10 SDK。桌面项目目标为 `net10.0-windows10.0.19041.0`；Glimbar 的桌面体验面向 Windows 11。
 - 依赖框架的构建需要 .NET 10 Desktop Runtime；内嵌网页功能需要 WebView2 Runtime。
 - 首次构建从 NuGet 恢复依赖，版本统一放在 [Directory.Packages.props](../Directory.Packages.props)。
-- 内嵌 JavaScript 测试使用 Node.js，无需安装 npm 包。图标导出需要带 librsvg 的 ImageMagick 7。
+- 图标导出需要带 librsvg 的 ImageMagick 7。
 
-## 构建与测试
+## 构建
 
 将构建结果放到仓库外：
 
 ```powershell
 $artifacts = Join-Path $env:TEMP 'Glimbar-build'
-$tests = '.\tests\Glimbar.Tests\Glimbar.Tests.csproj'
 dotnet build .\Glimbar.sln -c Release --artifacts-path $artifacts
-dotnet test $tests -c Release --artifacts-path $artifacts --no-build --no-restore
 ```
 
-只有在相同配置和输出目录已构建后，才使用 `--no-build`。修改代码后先重新构建，或去掉 `--no-build`。三个项目都启用可空性检查，两个生产项目把编译警告当作错误。
-
-已有应用锁定输出文件时，可以保留其运行状态，在新的临时目录测试，并关闭可执行宿主生成：
-
-```powershell
-$testArtifacts = Join-Path $env:TEMP ('Glimbar-tests-' + [guid]::NewGuid().ToString('N'))
-dotnet test $tests -c Release --artifacts-path $testArtifacts -p:UseAppHost=false --filter 'FullyQualifiedName~StartupCommandLineTests'
-```
-
-将筛选条件替换为本次修改涉及的测试类。若使用这份构建生成预览，下文测试命令也要使用 `$testArtifacts` 并带上 `-p:UseAppHost=false`。此模式不生成新的 `Glimbar.exe`；启动新 EXE 前需恢复默认宿主重新构建。
-
-修改手机共享页或浏览器扩展标签页逻辑时，还需运行：
-
-```powershell
-node --test .\tests\Glimbar.Tests\OfflinePageScripts.test.mjs
-```
-
-这些测试从源码读取脚本，模拟浏览器事件和网络响应，无需连接手机或启动浏览器。
-
-## 生成离屏预览
-
-设置 `GLIMBAR_TEST_RENDER_DIR` 后，渲染测试会保存 PNG：
-
-```powershell
-$preview = Join-Path $artifacts 'previews'
-$env:GLIMBAR_TEST_RENDER_DIR = $preview
-try {
-    dotnet test $tests -c Release --artifacts-path $artifacts --filter 'FullyQualifiedName~IslandFrameLayoutTests|FullyQualifiedName~NoticeRenderingTests|FullyQualifiedName~SettingsWindowTests|FullyQualifiedName~IslandRenderingBehaviorTests|FullyQualifiedName~TilePayloadTests'
-    Get-ChildItem -LiteralPath $preview -Filter '*.png'
-} finally {
-    Remove-Item Env:GLIMBAR_TEST_RENDER_DIR -ErrorAction SilentlyContinue
-}
-```
-
-先检查 `compact-150.png` 和 `widgets-150-100.png`。显示缩放为 150%、应用大小和展开大小均为 100% 时，胶囊本身应为 318 × 54 像素，四组件面板应为 600 × 288 像素。PNG 四周包含透明留白。示例封面下半部的橙色应完整可见，天气和系统状态位于组件第二排。
-
-同一筛选条件还会生成简体中文设置、关于页、快捷键、启动失败提示、通知卡片、双列磁贴及四种媒体进度条样式。每种进度条依次显示正常、悬停和拖动状态。源码示例见 [IslandFrameLayoutTests.cs](../tests/Glimbar.Tests/IslandFrameLayoutTests.cs)、[SettingsWindowTests.cs](../tests/Glimbar.Tests/SettingsWindowTests.cs) 和 [IslandRenderingBehaviorTests.cs](../tests/Glimbar.Tests/IslandRenderingBehaviorTests.cs)。
-
-## 可选 Direct3D 桌面测试
-
-在支持硬件 Direct3D 12 的 Windows 交互桌面运行。测试使用隐藏窗口，输出适配器及软件渲染状态，并要求硬件适配器。未设置启用变量时，这些用例会跳过。
-
-```powershell
-$env:GLIMBAR_TEST_DESKTOP_GRAPHICS = '1'
-try {
-    dotnet test $tests -c Release --artifacts-path $artifacts --filter 'FullyQualifiedName~GraphicsDeviceTests' --logger 'console;verbosity=detailed'
-} finally {
-    Remove-Item Env:GLIMBAR_TEST_DESKTOP_GRAPHICS -ErrorAction SilentlyContinue
-}
-```
-
-[GraphicsDeviceTests.cs](../tests/Glimbar.Tests/GraphicsDeviceTests.cs) 覆盖 Skia 提交、交换链缩放、恢复与释放；[GraphicsDeviceTests.Interaction.cs](../tests/Glimbar.Tests/GraphicsDeviceTests.Interaction.cs) 检查收起和展开切换。
+两个项目都启用可空性检查，并把编译警告当作错误。
 
 ## 用本地视频检查动态壁纸
 
@@ -102,7 +49,7 @@ dotnet build .\Glimbar.sln -c Release --artifacts-path $artifacts
 & (Join-Path $artifacts 'bin\Glimbar\release\Glimbar.exe') --settings
 ```
 
-`--settings` 会正常启动应用并打开设置。启动会初始化托盘和后台服务，也可能修复快捷方式与启动项。需要独立用户配置时，使用另一个 Windows 测试账户。命令行解析见 [StartupCommandLine.cs](../src/Glimbar/App/StartupCommandLine.cs)，启动和单实例入口见 [Program.cs](../src/Glimbar/App/Program.cs)。
+`--settings` 会正常启动应用并打开设置。启动会初始化托盘和后台服务，也可能修复快捷方式与启动项。需要独立用户配置时，使用另一个 Windows 账户。命令行解析见 [StartupCommandLine.cs](../src/Glimbar/App/StartupCommandLine.cs)，启动和单实例入口见 [Program.cs](../src/Glimbar/App/Program.cs)。
 
 ## 配置、日志与智能体钩子
 
@@ -139,7 +86,6 @@ dotnet publish .\src\Glimbar\Glimbar.csproj -c Release -r win-x64 --self-contain
 | --- | --- |
 | 数据模型、规则、格式化、协议 | [src/Glimbar.Core](../src/Glimbar.Core) |
 | WPF、Skia、Direct3D、Windows 集成 | [src/Glimbar](../src/Glimbar) |
-| xUnit 与离线脚本测试 | [tests/Glimbar.Tests](../tests/Glimbar.Tests) |
 | 设置、通知、渲染与常见扩展路径 | [架构导航](ARCHITECTURE.md) |
 
-监听 Windows 通知中心需要应用包身份和用户授权；应用内通知与离屏预览无需打包。修改接入逻辑前先读 [NotificationListenerService.cs](../src/Glimbar/Platform/Windows/NotificationListenerService.cs)。
+监听 Windows 通知中心需要应用包身份和用户授权；应用内通知无需打包。修改接入逻辑前先读 [NotificationListenerService.cs](../src/Glimbar/Platform/Windows/NotificationListenerService.cs)。
