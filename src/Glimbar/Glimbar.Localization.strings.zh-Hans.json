@@ -1308,8 +1308,6 @@
   "Hide over maximized windows": "在最大化窗口上方隐藏",
   "Maximized windows get the whole screen, and Glimbar's taskbar steps aside while one is in front. Push the pointer to the bottom edge to bring it back. Off, windows stop above the taskbar.": "最大化的窗口可以使用整个屏幕，有这样的窗口在前台时，Glimbar 任务栏会让开。把指针推到屏幕底边即可让它回来。关闭后，窗口会停在任务栏上方。",
   "Show desktop": "显示桌面",
-  "{0} did not close": "{0} 未关闭",
-  "Right-click it on the taskbar and choose End task to close it for sure.": "在任务栏上右键单击它并选择“结束任务”，即可确保将其关闭。",
   "Every screen": "所有屏幕",
   "Choose a video for the live wallpaper": "为动态壁纸选择视频",
   "Videos": "视频",

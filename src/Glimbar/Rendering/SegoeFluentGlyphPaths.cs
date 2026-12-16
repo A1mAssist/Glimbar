@@ -5,8 +5,8 @@ namespace Glimbar.Rendering;
 
 /// <summary>
 /// Glyph outlines extracted from the system's Segoe Fluent Icons font so the
-/// taskbar can draw the native Windows bell without touching DirectWrite at
-/// runtime (a MacType hook on font creation crashed the process before).
+/// taskbar and island can draw the native Windows bell without touching
+/// DirectWrite at runtime (a MacType hook on font creation crashed the process before).
 /// Coordinates live in a 24-unit em box with y flipped positive-down.
 /// </summary>
 internal static class SegoeFluentGlyphPaths

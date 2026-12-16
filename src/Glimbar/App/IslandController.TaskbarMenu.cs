@@ -209,8 +209,6 @@ internal sealed partial class IslandController
 			_closedTaskbarWindowHandles.UnionWith(stillOpen);
 			_closedTaskbarWindowHandles.RemoveWhere(handle => !ShellWin32Interop.IsWindow(handle));
 			AppLogger.Log($"Taskbar: {app.Name} stayed open after Close window: End task offered in its menu");
-			ShowNotification(GlimbarLocalization.TranslateFormat("{0} did not close", app.Name),
-				GlimbarLocalization.Translate("Right-click it on the taskbar and choose End task to close it for sure."), null, 0f, NoticeGlyph.None);
 		});
 	}
 

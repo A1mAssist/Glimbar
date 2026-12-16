@@ -107,6 +107,19 @@ internal static class IconPainter
 
 	private static SKPath BuildIconPath(GlimbarIcon icon, bool filled)
 	{
+		if (icon == GlimbarIcon.Bell)
+		{
+			using SKPath? bell = SegoeFluentGlyphPaths.TryGetRinger();
+			if (bell is null)
+			{
+				return new SKPath();
+			}
+
+			SKRect bounds = bell.Bounds;
+			bell.Transform(SKMatrix.CreateTranslation(12f - bounds.MidX, 12f - bounds.MidY));
+			return new SKPath(bell);
+		}
+
 		SKTypeface? typeface = FontCatalog.GetIconTypeface();
 		if (typeface is null)
 		{
