@@ -38,9 +38,11 @@ public sealed record WeatherSnapshot
 
 	public double? Pm25 { get; set; }
 
+	public int? ChinaAqi { get; set; }
+
 	public static readonly WeatherSnapshot Empty = new WeatherSnapshot("", 0.0, 0.0, 0.0, WeatherIcon.Cloud, false, default, false, "");
 
-	public WeatherSnapshot(string place, double temperature, double high, double low, WeatherIcon icon, bool fahrenheit, DateTimeOffset at, bool guessed = false, string note = "", int code = -1, bool isDay = true, DateTime? sunrise = null, DateTime? sunset = null, TimeSpan utcOffset = default(TimeSpan), int? usAqi = null, double? pm25 = null)
+	public WeatherSnapshot(string place, double temperature, double high, double low, WeatherIcon icon, bool fahrenheit, DateTimeOffset at, bool guessed = false, string note = "", int code = -1, bool isDay = true, DateTime? sunrise = null, DateTime? sunset = null, TimeSpan utcOffset = default(TimeSpan), int? usAqi = null, double? pm25 = null, int? chinaAqi = null)
 	{
 		this.Place = place;
 		this.Temperature = temperature;
@@ -58,6 +60,7 @@ public sealed record WeatherSnapshot
 		this.UtcOffset = utcOffset;
 		this.UsAqi = usAqi;
 		this.Pm25 = pm25;
+		this.ChinaAqi = chinaAqi;
 	}
 
 	public bool HasData => Place.Length > 0;

@@ -44,7 +44,7 @@ internal static partial class IslandWindowHost
 			WidgetTiles.Ping => ("Ping", "Your connection's delay, jitter and lost packets, live."),
 			WidgetTiles.PlayTime => ("Play time", "How long you've played today, and which games."),
 			WidgetTiles.ScreenTime => ("Screen time", "Time in each app today, counted on your PC only."),
-			WidgetTiles.Air => ("Air quality", "The air where you are: US AQI and PM2.5."),
+			WidgetTiles.Air => ("Air quality", "The air where you are: AQI and PM2.5 from the CAMS model; may differ from local monitoring stations."),
 			WidgetTiles.Sun => ("Sun and moon", "Sunrise, sunset, daylight and tonight's moon."),
 			WidgetTiles.Progress => ("Progress", "How much of today, the week, the month and the year has gone."),
 			WidgetTiles.MusicCover => ("Music cover", "The song playing as its big cover, with its title, a progress line and play and skip buttons."),

@@ -11,7 +11,9 @@ public sealed partial class IslandRenderer
 {
 	private void DrawAirQualityTile(SKCanvas canvas, SKRect bounds, float opacity, WeatherSnapshot weather)
 	{
-		if (weather.UsAqi is int aqi)
+		bool chinaStandard = GlimbarLocalization.CurrentLanguage.Code == "zh-Hans";
+		int? displayedAqi = chinaStandard ? weather.ChinaAqi ?? weather.UsAqi : weather.UsAqi ?? weather.ChinaAqi;
+		if (displayedAqi is int aqi)
 		{
 			float left = bounds.Left + 12f;
 			float right = bounds.Right - 12f;
@@ -20,7 +22,7 @@ public sealed partial class IslandRenderer
 			_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
 			DrawText(canvas, aqi.ToString(), left, bounds.Top + 31f, SKTextAlign.Left, _monoTitleFont, _textPaint);
 			_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
-			DrawText(canvas, EllipsizeText(GetAirQualityLabel(band), _captionFont, right - left - MeasureTextWidth(_monoTitleFont, aqi.ToString()) - 10f), right, bounds.Top + 34f, SKTextAlign.Right, _captionFont, _textPaint);
+			DrawText(canvas, EllipsizeText(GetAirQualityLabel(band, chinaStandard), _captionFont, right - left - MeasureTextWidth(_monoTitleFont, aqi.ToString()) - 10f), right, bounds.Top + 34f, SKTextAlign.Right, _captionFont, _textPaint);
 			if (weather.Pm25 is double pm25)
 			{
 				_textPaint.Color = GetMutedTextColor(153, opacity);
@@ -39,8 +41,20 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private static string GetAirQualityLabel(AirBand band)
+	private static string GetAirQualityLabel(AirBand band, bool chinaStandard)
 	{
+		if (chinaStandard)
+		{
+			return band switch
+			{
+				AirBand.Good => GlimbarLocalization.Translate("Excellent"),
+				AirBand.Moderate => GlimbarLocalization.Translate("Good"),
+				AirBand.SensitiveGroups => GlimbarLocalization.Translate("Light pollution"),
+				AirBand.Unhealthy => GlimbarLocalization.Translate("Moderate pollution"),
+				AirBand.VeryUnhealthy => GlimbarLocalization.Translate("Heavy pollution"),
+				_ => GlimbarLocalization.Translate("Severe pollution"),
+			};
+		}
 		return band switch
 		{
 			AirBand.Good => GlimbarLocalization.Translate("Good"),

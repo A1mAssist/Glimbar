@@ -48,7 +48,7 @@ Windows 已知文件夹可能被重定向，例如由 OneDrive 管理。智能�
 
 | 功能 | 去向与请求内容 | 控制方式 |
 |---|---|---|
-| 天气与地点查询 | Open-Meteo 的天气、空气质量和地理编码服务接收所选地点或坐标。自动定位使用 Windows 定位权限；反向地理编码可能向 OpenStreetMap Nominatim 发送坐标。 | 选择地点，或在获准时使用自动定位；关闭天气功能以停止其后台刷新。 |
+| 天气与地点查询 | Open-Meteo 的天气、空气质量和地理编码服务接收所选地点或坐标；国内界面按 CAMS 模型估算中国 AQI。自动定位使用 Windows 定位权限；反向地理编码可能向 Windows 地图服务、BigDataCloud 或 OpenStreetMap Nominatim 发送坐标。 | 选择地点，或在获准时使用自动定位；关闭天气功能以停止其后台刷新。 |
 | 歌词 | `lrclib.net` 接收标题、艺术家、专辑和时长以匹配歌词。 | 不需要这些请求时关闭歌词。 |
 | 行情与汇率组件 | CoinGecko、Yahoo Finance、Frankfurter 接收所选资产、代码或货币对。 | 关闭对应组件或扩展。 |
 | 直播工具 | Twitch、YouTube 接收配置的频道或直播聊天请求；OBS 控制连接到你配置的 WebSocket 地址。 | 断开或关闭直播集成。 |

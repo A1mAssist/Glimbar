@@ -48,7 +48,7 @@ Providers receive the information needed for the selected feature, as well as or
 
 | Feature | Destination and request data | Control |
 |---|---|---|
-| Weather and location lookup | Open-Meteo forecast, air-quality, and geocoding services receive the configured place or coordinates. Automatic location uses Windows location access; reverse geocoding can send coordinates to OpenStreetMap Nominatim. | Select a location or use automatic location when permitted; disable weather features to stop their background refresh. |
+| Weather and location lookup | Open-Meteo forecast, air-quality, and geocoding services receive the configured place or coordinates. Automatic location uses Windows location access; reverse geocoding can send coordinates to Windows Maps services, BigDataCloud, or OpenStreetMap Nominatim. | Select a location or use automatic location when permitted; disable weather features to stop their background refresh. |
 | Lyrics | `lrclib.net` receives title, artist, album, and duration to find matching lyrics. | Disable lyrics when you do not want these requests. |
 | Price and currency widgets | CoinGecko, Yahoo Finance, and Frankfurter receive the selected assets, symbols, or currency pairs. | Disable the corresponding widgets or extensions. |
 | Streaming tools | Twitch and YouTube receive configured channel/live-chat requests. OBS control connects to your configured WebSocket endpoint. | Disconnect or disable the streaming integration. |

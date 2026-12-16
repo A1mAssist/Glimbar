@@ -66,6 +66,7 @@ internal static partial class IslandWindowHost
 		suggestions.KeyDown += locationPicker.OnResultKeyDown;
 		locationPicker.SaveButton.Click += locationPicker.OnSaveLocationClick;
 		RegisterDeferredAction(locationPicker.SaveLocation);
+		searchBox.Unloaded += (_, _) => locationPicker.CancelLookup();
 		locationPicker.LocateButton.Margin = new Thickness(0.0, 8.0, 0.0, 0.0);
 		locationPicker.LocateButton.HorizontalAlignment = HorizontalAlignment.Left;
 		locationPicker.LocateButton.Click += locationPicker.OnLocateClick;

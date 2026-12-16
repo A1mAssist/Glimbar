@@ -64,6 +64,11 @@ internal static partial class IslandWindowHost
 			IslandWindowHost.ShowSaveButtonConfirmation(SaveButton, "Saved");
 		}
 
+		internal void CancelLookup()
+		{
+			InvalidateLookup();
+		}
+
 		internal async void OnSearchTimerTick(object? _, EventArgs e)
 		{
 			SearchTimer.Stop();
@@ -186,20 +191,61 @@ internal static partial class IslandWindowHost
 		internal async void OnLocateClick(object sender, RoutedEventArgs e)
 		{
 			InvalidateLookup();
-			using var request = SearchCancellation = new CancellationTokenSource();
+			using var request = new CancellationTokenSource();
+			SearchCancellation = request;
 			LocateButton.IsEnabled = false;
 			StatusLabel.Text = GlimbarLocalization.Translate("Finding this PC…");
-			var (location, errorMessage) = await WeatherService.LocateAsync();
+			WeatherPlace? location;
+			string errorMessage;
+			try
+			{
+				(location, errorMessage) = await WeatherService.LocateAsync(request.Token);
+			}
+			catch (OperationCanceledException)
+			{
+				if (SearchCancellation == request) SearchCancellation = null;
+				LocateButton.IsEnabled = true;
+				return;
+			}
 			LocateButton.IsEnabled = true;
 			if (SearchCancellation == request) SearchCancellation = null;
 			if (request.IsCancellationRequested) return;
-			if (location is not null)
-			{
-				ApplyLocation(location);
-			}
-			else
+			if (location is null)
 			{
 				StatusLabel.Text = GlimbarLocalization.Translate(errorMessage) + " " + GlimbarLocalization.Translate("Search for your city instead.");
+				return;
+			}
+			ApplyLocation(location);
+			await RefineLocatedPlaceAsync(location);
+		}
+
+		private async Task RefineLocatedPlaceAsync(WeatherPlace located)
+		{
+			using var refine = new CancellationTokenSource();
+			SearchCancellation = refine;
+			try
+			{
+				WeatherPlace? named = await WeatherService.ResolvePlaceNameAsync(located, refine.Token);
+				if (named is null || refine.IsCancellationRequested || SearchCancellation != refine || SearchBox.Text != located.Label)
+				{
+					return;
+				}
+				IsApplyingLocation = true;
+				SearchBox.Text = named.Label;
+				IsApplyingLocation = false;
+				SavedLocationLabel = named.Label;
+				IslandWindowHost.SetSaveButtonEnabled(SaveButton, false);
+				OnLocationChanged(named);
+			}
+			catch (OperationCanceledException)
+			{
+			}
+			finally
+			{
+				if (SearchCancellation == refine)
+				{
+					SearchCancellation = null;
+				}
 			}
 		}
 	}
