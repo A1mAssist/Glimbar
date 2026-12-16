@@ -69,9 +69,8 @@ internal sealed partial class IslandController
 		{
 			languageName = GlimbarLocalization.Translate("Input language");
 		}
-		string tooltip = GlimbarLocalization.TranslateFormat("{0}. Click to switch.", languageName);
-		_keyboardLayoutCache = (cacheKey, tooltip);
-		return tooltip;
+		_keyboardLayoutCache = (cacheKey, languageName);
+		return languageName;
 	}
 
 	private static string GetCultureDisplayName(CultureInfo culture)
