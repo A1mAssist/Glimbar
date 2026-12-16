@@ -69,4 +69,29 @@ public sealed partial class TaskbarOverlayRenderer
 		byte alpha = (byte)MathF.Round(8f + 40f * pulse);
 		canvas.DrawRoundRect(highlight, 10f, 10f, Fill(AttentionColor.WithAlpha(alpha)));
 	}
+
+	private void DrawAttentionGlow(SKCanvas canvas, SKRect iconBounds, float pulse)
+	{
+		// A soft amber bloom behind the icon makes the pulse feel like light
+		// coming from the app rather than a rectangle flashing at it.
+		float center = iconBounds.MidX;
+		float middle = iconBounds.MidY;
+		float radius = iconBounds.Width * (0.9f + 0.35f * pulse);
+		var gradient = SKShader.CreateRadialGradient(
+			new SKPoint(center, middle),
+			radius,
+			new SKColor[] { AttentionColor.WithAlpha((byte)MathF.Round(46f * pulse)), AttentionColor.WithAlpha(0) },
+			new float[] { 0f, 1f },
+			SKShaderTileMode.Clamp);
+		using (gradient)
+		{
+			using var glow = new SKPaint
+			{
+				Shader = gradient,
+				IsAntialias = true
+			};
+			var area = SKRect.Create(center - radius, middle - radius, radius * 2f, radius * 2f);
+			canvas.DrawRect(area, glow);
+		}
+	}
 }
