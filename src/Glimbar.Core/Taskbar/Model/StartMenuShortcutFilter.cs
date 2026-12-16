@@ -15,11 +15,12 @@ public static class StartMenuShortcutFilter
 	public static bool IsEligibleShortcutName(string name)
 	{
 		string lowerName = name.ToLowerInvariant();
-		if (!lowerName.Contains("uninstall") && !lowerName.EndsWith(" help") && !lowerName.Contains("readme"))
-		{
-			return !lowerName.EndsWith(" documentation");
-		}
-		return false;
+		if (lowerName.Contains("uninstall") || lowerName.Contains("readme") ||
+			lowerName.StartsWith("卸载") || lowerName.StartsWith("解除安装"))
+			return false;
+		if (lowerName.Equals("help") || lowerName.Equals("manual"))
+			return false;
+		return !lowerName.EndsWith(" help") && !lowerName.EndsWith(" documentation");
 	}
 
 	public static IReadOnlyList<StartFolderShortcut> SelectUnlistedShortcuts(IReadOnlyCollection<(string Name, string ShellPath)> listed, IEnumerable<StartFolderShortcut> shortcuts)

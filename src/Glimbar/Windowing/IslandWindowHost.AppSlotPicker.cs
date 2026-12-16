@@ -53,7 +53,7 @@ internal static partial class IslandWindowHost
 				Height = 24.0,
 				Margin = new Thickness(0.0, 0.0, 10.0, 0.0)
 			};
-			if (_installedAppIconCache.TryGetValue(app.ShellPath, out ImageSource? value))
+			if (TryGetInstalledAppIcon(app.ShellPath, out ImageSource? value))
 			{
 				appIcon.Source = value;
 			}

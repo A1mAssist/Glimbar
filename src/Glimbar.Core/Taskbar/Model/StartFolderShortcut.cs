@@ -10,12 +10,18 @@ public sealed record StartFolderShortcut
 
 	public bool HasArguments { get; set; }
 
-	public StartFolderShortcut(string name, string path, string program, bool asks)
+	public string Folder { get; set; } = "";
+
+	public string FolderDisplayName { get; set; } = "";
+
+	public StartFolderShortcut(string name, string path, string program, bool asks, string folder = "", string folderDisplayName = "")
 	{
 		this.Name = name;
 		this.Path = path;
 		this.Program = program;
 		this.HasArguments = asks;
+		this.Folder = folder;
+		this.FolderDisplayName = folderDisplayName;
 
 	}
 

@@ -152,6 +152,7 @@ internal static partial class IslandWindowHost
 		private void RefreshCurrentView()
 		{
 			int previousIndex = _rowIndex;
+			_startMenuItems = WindowsStartMenuCatalog.Build(_apps, _folderShortcuts);
 			TraceStep("redraw begins", false, false);
 			switch (_view)
 			{
@@ -159,7 +160,19 @@ internal static partial class IslandWindowHost
 					BuildSearchResults();
 					break;
 				case AppLauncherView.Folder:
-					OpenFolderView(_folderIndex, false);
+					if (_openedStartFolder is { } opened)
+					{
+						StartMenuCatalogItem? current = _startMenuItems.FirstOrDefault(item =>
+							item.IsFolder && string.Equals(item.Name, opened.Name, StringComparison.CurrentCultureIgnoreCase));
+						if (current is not null)
+							OpenStartMenuFolder(current);
+						else
+							BuildHomeView();
+					}
+					else
+					{
+						OpenFolderView(_folderIndex, false);
+					}
 					break;
 				default:
 					BuildHomeView();

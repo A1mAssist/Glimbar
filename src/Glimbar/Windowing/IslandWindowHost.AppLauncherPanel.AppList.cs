@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -8,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
+using Glimbar.Scene;
 
 namespace Glimbar.Windowing;
 
@@ -18,15 +20,15 @@ internal static partial class IslandWindowHost
 		private const string NonLetterGroup = "#";
 		private const int LetterPickerColumns = 7;
 
-		private FrameworkElement BuildAllAppsList(string? initial, out FrameworkElement? selectedHeading)
+		private FrameworkElement BuildAllAppsList(IReadOnlyList<StartMenuCatalogItem> items, string? initial, out FrameworkElement? selectedHeading)
 		{
 			StackPanel appList = new StackPanel
 			{
 				Margin = new Thickness(0.0, 18.0, 0.0, 0.0)
 			};
 			selectedHeading = null;
-			var sortedApps = StartMenuAppAlphabet.Sort(_apps, app => app.Name);
-			foreach (var group in sortedApps.GroupBy(app => StartMenuAppAlphabet.GetInitial(app.Name)))
+			var sortedItems = StartMenuAppAlphabet.Sort(items, item => item.Name);
+			foreach (var group in sortedItems.GroupBy(item => StartMenuAppAlphabet.GetInitial(item.Name)))
 			{
 				string key = group.Key;
 				Button button = new Button
@@ -58,8 +60,42 @@ internal static partial class IslandWindowHost
 				{
 					selectedHeading = button;
 				}
-				foreach (InstalledApp app in group)
+				foreach (StartMenuCatalogItem item in group)
 				{
+					if (item.IsFolder && item.Apps is { } folderApps)
+					{
+						FrameworkElement preview = CreateFolderPreview(folderApps.Select(app => app.ShellPath).ToArray());
+						preview.Margin = new Thickness(0.0, 0.0, 12.0, 0.0);
+						var folderName = new TextBlock
+						{
+							Text = item.Name,
+							Foreground = _primaryTextBrush,
+							FontFamily = _bodyFontFamily,
+							FontSize = 13.0,
+							VerticalAlignment = VerticalAlignment.Center,
+							TextTrimming = TextTrimming.CharacterEllipsis
+						};
+						FrameworkElement chevron = IslandWindowHost.CreateLucideIconShape(LucideIcon.ChevronRight, 14.0, _secondaryTextBrush);
+						chevron.VerticalAlignment = VerticalAlignment.Center;
+						var folderContent = new Grid();
+						folderContent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+						folderContent.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+						folderContent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+						Grid.SetColumn(preview, 0);
+						Grid.SetColumn(folderName, 1);
+						Grid.SetColumn(chevron, 2);
+						folderContent.Children.Add(preview);
+						folderContent.Children.Add(folderName);
+						folderContent.Children.Add(chevron);
+						StartMenuCatalogItem folder = item;
+						Action openFolder = () => OpenStartMenuFolder(folder);
+						var folderRow = CreateInteractiveRow(folderContent, new Thickness(10.0, 6.0, 10.0, 6.0), folder.Name, openFolder, null);
+						appList.Children.Add(folderRow);
+						_rows.Add(new AppLauncherRow(folderRow, openFolder));
+						continue;
+					}
+					if (item.App is not { } app)
+						continue;
 					StackPanel appContent = new StackPanel
 					{
 						Orientation = Orientation.Horizontal
@@ -93,7 +129,7 @@ internal static partial class IslandWindowHost
 			_showingLetterPicker = true;
 			_rows.Clear();
 			_rowIndex = -1;
-			var available = _apps.Select(app => StartMenuAppAlphabet.GetInitial(app.Name)).ToHashSet(StringComparer.Ordinal);
+			var available = _startMenuItems.Select(item => StartMenuAppAlphabet.GetInitial(item.Name)).ToHashSet(StringComparer.Ordinal);
 			var letters = Enumerable.Range('A', 26).Select(code => ((char)code).ToString()).Prepend(NonLetterGroup);
 			UniformGrid uniformGrid = new UniformGrid
 			{

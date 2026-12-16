@@ -24,6 +24,8 @@ internal static partial class IslandWindowHost
 		private void BuildHomeView(string? initialLetter = null)
 		{
 			_view = AppLauncherView.Home;
+			_openedStartFolder = null;
+			_startMenuItems = WindowsStartMenuCatalog.Build(_apps, _folderShortcuts);
 			_showingLetterPicker = false;
 			_rows.Clear();
 			_rowIndex = -1;
@@ -50,7 +52,7 @@ internal static partial class IslandWindowHost
 			if (_apps.Count == 0)
 				body.Children.Add(CreateDescriptionText(GlimbarLocalization.Translate("Loading your apps…")));
 			else
-				body.Children.Add(BuildAllAppsList(initialLetter, out selectedHeading));
+				body.Children.Add(BuildAllAppsList(_startMenuItems, initialLetter, out selectedHeading));
 			var quickAccess = BuildQuickAccess();
 			if (quickAccess is not null)
 			{
@@ -64,6 +66,10 @@ internal static partial class IslandWindowHost
 
 		private UniformGrid BuildWindowsPinnedTiles(IReadOnlyList<InstalledApp> apps)
 		{
+			// Pinned tiles are visible as soon as the home view appears; finish every icon first
+			// so the grid never fills in one tile at a time.
+			for (int index = 0; index < apps.Count; index++)
+				GetAppIcon(apps[index].ShellPath);
 			var grid = new UniformGrid
 			{
 				Columns = TileColumns,
@@ -140,15 +146,33 @@ internal static partial class IslandWindowHost
 			return CreateInteractiveRow(stackPanel, new Thickness(4.0, 12.0, 4.0, 8.0), label, pressed, menu);
 		}
 
-		private FrameworkElement CreateFolderPreview(StartFolder folder)
+		private FrameworkElement CreateFolderPreview(StartFolder folder) => CreateFolderPreview(folder.Apps);
+
+		private FrameworkElement CreateFolderPreview(IReadOnlyList<string> apps)
 		{
+			if (apps.Count == 1)
+			{
+				FrameworkElement single = CreateAppTile(apps[0], 22.0);
+				single.HorizontalAlignment = HorizontalAlignment.Center;
+				single.VerticalAlignment = VerticalAlignment.Center;
+				return new Border
+				{
+					Width = 36.0,
+					Height = 36.0,
+					CornerRadius = new CornerRadius(10.0),
+					Background = _rowHoverBackgroundBrush,
+					BorderBrush = ControlBorderBrush,
+					BorderThickness = new Thickness(1.0),
+					Child = single
+				};
+			}
 			UniformGrid uniformGrid = new UniformGrid
 			{
 				Columns = 2,
 				Rows = 2,
 				Margin = new Thickness(5.0)
 			};
-			foreach (string item in folder.Apps.Take(4))
+			foreach (string item in apps.Take(4))
 			{
 				FrameworkElement frameworkElement = CreateAppTile(item, 13.0);
 				frameworkElement.Margin = new Thickness(1.5);
@@ -164,6 +188,43 @@ internal static partial class IslandWindowHost
 				BorderThickness = new Thickness(1.0),
 				Child = uniformGrid
 			};
+		}
+
+		private void OpenStartMenuFolder(StartMenuCatalogItem folder)
+		{
+			if (!folder.IsFolder || folder.Apps is null)
+				return;
+			_view = AppLauncherView.Folder;
+			_folderIndex = -1;
+			_openedStartFolder = folder;
+			_rows.Clear();
+			_rowIndex = -1;
+			FrameworkElement header = CreateSectionHeader(folder.Name, GlimbarLocalization.Translate("Back"), () => BuildHomeView());
+			var dockPanel = new DockPanel();
+			DockPanel.SetDock(header, Dock.Top);
+			dockPanel.Children.Add(header);
+			dockPanel.Children.Add(IslandWindowHost.WrapInWheelScrollViewer(BuildStartFolderTiles(folder.Apps)));
+			_contentHost.Content = dockPanel;
+		}
+
+		private UniformGrid BuildStartFolderTiles(IReadOnlyList<InstalledApp> apps)
+		{
+			var grid = new UniformGrid
+			{
+				Columns = TileColumns,
+				VerticalAlignment = VerticalAlignment.Top,
+				Background = System.Windows.Media.Brushes.Transparent
+			};
+			foreach (InstalledApp app in StartMenuAppAlphabet.Sort(apps, app => app.Name))
+			{
+				string path = app.ShellPath;
+				string name = app.Name;
+				Action open = () => LaunchApp(path);
+				Border tile = CreateFolderTile(CreateAppTile(path, 34.0), name, open, () => ShowFolderItemMenu(path, name));
+				grid.Children.Add(tile);
+				_rows.Add(new AppLauncherRow(tile, open, null, TileColumns));
+			}
+			return grid;
 		}
 
 		private void ShowFolderPinMenu(int index)
@@ -199,6 +260,7 @@ internal static partial class IslandWindowHost
 			}
 			_view = AppLauncherView.Folder;
 			_folderIndex = index;
+			_openedStartFolder = null;
 			_rows.Clear();
 			_rowIndex = -1;
 			var nameBox = IslandWindowHost.CreateTextBox(folder.Name, 260.0);

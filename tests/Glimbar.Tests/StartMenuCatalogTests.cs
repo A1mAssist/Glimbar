@@ -28,6 +28,48 @@ public sealed class StartMenuCatalogTests
 	}
 
 	[Fact]
+	public void CatalogFoldsStartMenuFoldersIntoWindowsStyleAppFolders()
+	{
+		InstalledApp[] apps =
+		[
+			new("Word", @"shell:AppsFolder\Word"),
+			new("设置", @"shell:AppsFolder\Settings"),
+			new("Windows 工具", @"shell:AppsFolder\Microsoft.Windows.AdministrativeTools"),
+			new("任务管理器", @"shell:AppsFolder\TaskManager"),
+			new("记事本", @"shell:AppsFolder\Notepad"),
+			new("讲述人", @"shell:AppsFolder\Narrator"),
+			new("Vivado 2019.2", @"shell:AppsFolder\Vivado"),
+			new("Xilinx License", @"shell:AppsFolder\XilinxLicense")
+		];
+		StartFolderShortcut[] shortcuts =
+		[
+			new("Word", @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Word.lnk", @"C:\Program Files\Word\winword.exe", false),
+			new("任务管理器", @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\System Tools\Task Manager.lnk", @"C:\Windows\System32\Taskmgr.exe", false, "System Tools", "Windows 系统工具"),
+			new("记事本", @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Accessories\Notepad.lnk", @"C:\Windows\System32\notepad.exe", false, "Accessories", "Windows 附件"),
+			new("讲述人", @"C:\Users\A\Start Menu\Programs\Accessibility\Narrator.lnk", @"C:\Windows\System32\Narrator.exe", false, "Accessibility", "辅助功能"),
+			new("讲述人", @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Accessibility\Narrator.lnk", @"C:\Windows\System32\Narrator.exe", false, "Accessibility", "Accessibility"),
+			new("Vivado 2019.2", @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Xilinx Design Tools\Vivado 2019.2\Vivado.lnk", @"C:\Xilinx\vvgl.exe", false, "Xilinx Design Tools", "Xilinx Design Tools"),
+			new("Xilinx License", @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Xilinx Design Tools\Manage Licenses.lnk", @"C:\Xilinx\manage.exe", false, "Xilinx Design Tools", "Xilinx Design Tools"),
+			new("DocNav", @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Xilinx Design Tools\DocNav\DocNav.lnk", @"C:\Xilinx\DocNav.exe", false, "Xilinx Design Tools", "Xilinx Design Tools"),
+			new("卸载 Vivado", @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Xilinx Design Tools\Uninstall.lnk", @"C:\Xilinx\unins000.exe", false, "Xilinx Design Tools", "Xilinx Design Tools")
+		];
+
+		var items = WindowsStartMenuCatalog.Build(apps, shortcuts);
+
+		Assert.Contains(items, item => item.Name == "Word" && !item.IsFolder);
+		Assert.Contains(items, item => item.Name == "设置" && !item.IsFolder);
+		Assert.DoesNotContain(items, item => item.Name == "Windows 工具" && !item.IsFolder);
+		Assert.DoesNotContain(items, item => item.Name == "任务管理器");
+		Assert.DoesNotContain(items, item => item.Name == "Vivado 2019.2");
+		var windowsTools = Assert.Single(items, item => item.Name == "Windows 工具" && item.IsFolder);
+		Assert.Equal(["记事本", "任务管理器"], windowsTools.Apps!.Select(app => app.Name).ToArray());
+		var accessibility = Assert.Single(items, item => item.Name == "辅助功能" && item.IsFolder);
+		Assert.Equal(["讲述人"], accessibility.Apps!.Select(app => app.Name).ToArray());
+		var xilinx = Assert.Single(items, item => item.Name == "Xilinx Design Tools" && item.IsFolder);
+		Assert.Equal(["DocNav", "Vivado 2019.2", "Xilinx License"], xilinx.Apps!.Select(app => app.Name).OrderBy(name => name).ToArray());
+	}
+
+	[Fact]
 	public void PinLayoutParserPreservesPackagedAndDesktopPinOrder()
 	{
 		const string json = """

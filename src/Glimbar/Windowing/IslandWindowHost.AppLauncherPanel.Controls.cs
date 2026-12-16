@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -18,10 +19,17 @@ internal static partial class IslandWindowHost
 			var image = new System.Windows.Controls.Image { Width = size, Height = size };
 			RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
 			var tile = new Grid { Width = size, Height = size, Children = { image } };
-			if (_installedAppIconCache.TryGetValue(appId, out ImageSource? icon))
+			if (TryGetInstalledAppIcon(appId, out ImageSource? icon))
 				SetIcon(icon);
 			else
-				_window.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => SetIcon(GetAppIcon(appId)));
+			{
+				_pendingAppIconApplies.Add((appId, SetIcon));
+				if (!_appIconLoadQueued)
+				{
+					_appIconLoadQueued = true;
+					_window.Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)FlushAppIconLoads);
+				}
+			}
 			return tile;
 
 			void SetIcon(ImageSource? source)
@@ -29,6 +37,42 @@ internal static partial class IslandWindowHost
 				image.Source = source;
 				if (source is null && appId.Length > 0)
 					tile.Children.Add(CreateLetterTile(ResolveTargetTitle(appId), size));
+			}
+		}
+
+		private void FlushAppIconLoads()
+		{
+			_appIconLoadQueued = false;
+			if (_pendingAppIconApplies.Count == 0)
+				return;
+			var requests = _pendingAppIconApplies.ToArray();
+			_pendingAppIconApplies.Clear();
+			var missing = new List<string>();
+			var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			foreach (var request in requests)
+			{
+				if (!TryGetInstalledAppIcon(request.AppId, out _) && seen.Add(request.AppId))
+					missing.Add(request.AppId);
+			}
+			if (missing.Count == 0)
+			{
+				ApplyLoadedAppIcons(requests);
+				return;
+			}
+			RunOnDedicatedThread(_window.Dispatcher, () =>
+			{
+				foreach (string path in missing)
+					GetAppIcon(path);
+				return true;
+			}, _ => ApplyLoadedAppIcons(requests), "Start's app icons");
+		}
+
+		private void ApplyLoadedAppIcons((string AppId, Action<ImageSource?> Apply)[] requests)
+		{
+			foreach (var request in requests)
+			{
+				if (TryGetInstalledAppIcon(request.AppId, out ImageSource? icon))
+					request.Apply(icon);
 			}
 		}
 

@@ -147,7 +147,7 @@ internal static partial class IslandWindowHost
 
 	private static ImageSource? GetAppIcon(string appPath)
 	{
-		if (_installedAppIconCache.TryGetValue(appPath, out ImageSource? value))
+		if (TryGetInstalledAppIcon(appPath, out ImageSource? value))
 		{
 			return value;
 		}
@@ -169,8 +169,23 @@ internal static partial class IslandWindowHost
 				DestroyIcon(iconHandle);
 			}
 		}
-		_installedAppIconCache[appPath] = imageSource;
-		return imageSource;
+		lock (_installedAppIconCache)
+		{
+			if (_installedAppIconCache.TryGetValue(appPath, out ImageSource? existing))
+			{
+				return existing;
+			}
+			_installedAppIconCache[appPath] = imageSource;
+			return imageSource;
+		}
+	}
+
+	internal static bool TryGetInstalledAppIcon(string appPath, out ImageSource? value)
+	{
+		lock (_installedAppIconCache)
+		{
+			return _installedAppIconCache.TryGetValue(appPath, out value);
+		}
 	}
 
 	[DllImport("user32.dll", EntryPoint = "DestroyIcon")]

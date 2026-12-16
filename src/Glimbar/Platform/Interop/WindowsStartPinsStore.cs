@@ -46,23 +46,44 @@ internal static class WindowsStartPinsStore
 	/// Builds the kept file during startup, off the UI thread, so the first Windows key press
 	/// draws pins at once instead of waiting for the layout export.
 	/// </summary>
-	public static void WarmUp()
+	public static void WarmUp(Action<IReadOnlyList<InstalledApp>>? onPinnedApps = null)
 	{
 		Thread thread = new(() =>
 		{
 			try
 			{
-				if (Read() is not null)
+				if (Read() is { } kept)
+				{
+					Notify(kept.Apps);
 					return;
+				}
 				IReadOnlyList<InstalledApp> apps = InstalledAppCatalog.GetInstalledApps();
 				IReadOnlyList<StartFolderShortcut> shortcuts = RecentShortcutScanner.ScanStartMenuShortcuts();
 				WindowsStartMenuPinSnapshot layout = WindowsStartMenuLayoutReader.ReadCurrent();
 				if (layout.IsAvailable)
-					Keep(layout, WindowsStartMenuLayoutReader.ResolvePinnedApps(layout.Pins, apps, shortcuts));
+				{
+					IReadOnlyList<InstalledApp> pinned = WindowsStartMenuLayoutReader.ResolvePinnedApps(layout.Pins, apps, shortcuts);
+					Keep(layout, pinned);
+					Notify(pinned);
+				}
 			}
 			catch (Exception exception)
 			{
 				AppLogger.Log("Start: the pinned-apps warm-up failed: " + exception.Message);
+			}
+
+			void Notify(IReadOnlyList<InstalledApp> pinned)
+			{
+				if (onPinnedApps is null)
+					return;
+				try
+				{
+					onPinnedApps(pinned);
+				}
+				catch (Exception exception)
+				{
+					AppLogger.Log("Start: the pinned-app warm-up callback failed: " + exception.Message);
+				}
 			}
 		})
 		{

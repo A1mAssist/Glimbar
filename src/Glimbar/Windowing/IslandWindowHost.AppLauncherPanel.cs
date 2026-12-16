@@ -154,6 +154,10 @@ internal static partial class IslandWindowHost
 
 		private readonly List<AppLauncherRow> _rows = new();
 
+		private readonly List<(string AppId, Action<ImageSource?> Apply)> _pendingAppIconApplies = new();
+
+		private bool _appIconLoadQueued;
+
 		private int _rowIndex = -1;
 
 		private AppLauncherView _view;
@@ -185,6 +189,10 @@ internal static partial class IslandWindowHost
 		private readonly IEverythingFileSearchProvider _everythingFileSearch;
 
 		private IReadOnlyList<StartFolderShortcut> _folderShortcuts = Array.Empty<StartFolderShortcut>();
+
+		private IReadOnlyList<StartMenuCatalogItem> _startMenuItems = Array.Empty<StartMenuCatalogItem>();
+
+		private StartMenuCatalogItem? _openedStartFolder;
 
 		private Action? _dismissAction;
 

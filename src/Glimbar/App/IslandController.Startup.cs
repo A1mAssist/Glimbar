@@ -128,6 +128,7 @@ internal sealed partial class IslandController
 	{
 		_mediaSession.SnapshotChanged += InvalidateIsland;
 		_ = _mediaSession.InitializeAsync();
+		IslandWindowHost.WarmUpInstalledAppIconsFromKeptPins();
 		if (IsLowEndHardware)
 		{
 			AppLogger.Log($"Low-end PC ({Environment.ProcessorCount} logical processors, {(double)System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824.0:0.0} GB): lighter background work");
@@ -137,7 +138,7 @@ internal sealed partial class IslandController
 		{
 			FpsCounterPermission.StartPermissionCheck();
 			StartupRegistration.QueueStateRefresh();
-			WindowsStartPinsStore.WarmUp();
+			WindowsStartPinsStore.WarmUp(IslandWindowHost.PrewarmInstalledAppIcons);
 			PostToMainThread(() =>
 			{
 				IslandWindowHost.PreloadSettingsWindow(_settings, CreateSettingsContext(), QueueSettingsEdit);

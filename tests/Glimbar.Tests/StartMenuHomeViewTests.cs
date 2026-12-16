@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -6,6 +7,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Glimbar.App;
+using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
 using Glimbar.Windowing;
 
@@ -117,6 +119,66 @@ public sealed class StartMenuHomeViewTests
 				.Where(label => label is not null)
 				.ToArray();
 			Assert.DoesNotContain("All apps", buttonLabels);
+		}
+		finally
+		{
+			launcher.Close();
+		}
+	});
+
+	[Fact]
+	public Task PinnedTilesHaveTheirIconsBeforeTheFirstFrame() => OnUi(async () =>
+	{
+		string folder = Path.Combine(Path.GetTempPath(), "Glimbar-pinned-icon-" + Guid.NewGuid().ToString("N"));
+		Directory.CreateDirectory(folder);
+		string exe = Path.Combine(folder, "PinnedIcon.exe");
+		File.Copy(Path.Combine(Environment.SystemDirectory, "notepad.exe"), exe);
+		var launcher = CreateLauncher([new InstalledApp("Pinned App", exe)], []);
+		try
+		{
+			var rows = Field<List<IslandWindowHost.AppLauncherPanel.AppLauncherRow>>(launcher, "_rows");
+			var image = LogicalDescendants(rows[0].Row).OfType<Image>().Single();
+			Assert.NotNull(image.Source);
+			Assert.False(Field<bool>(launcher, "_appIconLoadQueued"));
+			await Task.CompletedTask;
+		}
+		finally
+		{
+			launcher.Close();
+			Directory.Delete(folder, true);
+		}
+	});
+
+	[Fact]
+	public Task HomeShowsWindowsStartFoldersAndOpensTheirApps() => OnUi(async () =>
+	{
+		var pinned = new List<InstalledApp>();
+		var apps = new List<InstalledApp>
+		{
+			new("Word", @"shell:AppsFolder\Word"),
+			new("Vivado 2019.2", @"shell:AppsFolder\Vivado")
+		};
+		var shortcuts = new List<StartFolderShortcut>
+		{
+			new("Vivado 2019.2", @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Xilinx Design Tools\Vivado.lnk",
+				@"C:\Xilinx\vvgl.exe", false, "Xilinx Design Tools", "Xilinx Design Tools")
+		};
+		var launcher = CreateLauncher(pinned, apps);
+		SetField(launcher, "_folderShortcuts", shortcuts);
+		try
+		{
+			Call(launcher, "BuildHomeView", new object?[] { null });
+			var rows = Field<List<IslandWindowHost.AppLauncherPanel.AppLauncherRow>>(launcher, "_rows");
+			string[] labels = rows.Select(row => (string)row.Row.ToolTip).ToArray();
+			Assert.Contains("Xilinx Design Tools", labels);
+			Assert.Contains("Word", labels);
+			Assert.DoesNotContain("Vivado 2019.2", labels);
+
+			rows.Single(row => (string)row.Row.ToolTip == "Xilinx Design Tools").Open();
+			Assert.Equal("Folder", Field<IslandWindowHost.AppLauncherPanel.AppLauncherView>(launcher, "_view").ToString());
+			rows = Field<List<IslandWindowHost.AppLauncherPanel.AppLauncherRow>>(launcher, "_rows");
+			Assert.Equal(["Vivado 2019.2"], rows.Select(row => (string)row.Row.ToolTip).ToArray());
+			await Task.CompletedTask;
 		}
 		finally
 		{
