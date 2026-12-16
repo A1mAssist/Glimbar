@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Windows.Input;
 using Glimbar.Core.Common;
@@ -9,12 +11,15 @@ using SkiaSharp;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Services.Integrations;
 using Glimbar.Platform.Interop;
+using Glimbar.Platform.Graphics;
 using Glimbar.Taskbar;
 
 namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
+	private const int QuickMenuPrimary = 1, QuickMenuSecondary = 2;
+
 	private static bool IsWindowUnderCursor(nint window)
 	{
 		if (Win32NativeApi.GetCursorPos(out PixelPoint cursorPosition))
@@ -122,18 +127,79 @@ internal sealed partial class IslandController
 		float glyphLeft = (float)slotBounds.Left + geometry.GetGlyphOffset((int)part) * scale;
 		SKRectI glyphBounds = SKRectI.Round(new SKRect(glyphLeft, slotBounds.Top,
 			glyphLeft + geometry.GetGlyphWidth((int)part) * scale, slotBounds.Bottom));
+		if (rightButton)
+		{
+			ShowTaskbarPopupMenu(BuildQuickSettingsContextMenuItems(part),
+				command => HandleQuickSettingsContextMenuCommand(part, command),
+				new PixelPoint { X = press.Point.X, Y = press.Point.Y });
+			return;
+		}
 		string settingsUri = QuickPartLayout.GetSettingsUri(part);
 		TaskbarActivator.AllowForegroundActivation();
 		TaskbarShellHost? shellHost = _taskbarShellHost;
-		MouseButton mouseButton = rightButton ? MouseButton.Right : MouseButton.Left;
 		Action openFallback = () => ShellPanelLauncher.OpenPanelOrNotificationCenter(settingsUri);
 		if (shellHost != null)
 		{
-			shellHost.ClickQuickSettingsIcon(part, glyphBounds, mouseButton, openFallback);
+			shellHost.ClickQuickSettingsIcon(part, glyphBounds, MouseButton.Left, openFallback);
 		}
 		else
 		{
 			openFallback();
+		}
+	}
+
+	internal static List<TrayMenuItem> BuildQuickSettingsContextMenuItems(QuickPart part)
+	{
+		return part switch
+		{
+			QuickPart.Network =>
+			[
+				new TrayMenuItem(QuickMenuPrimary, GlimbarLocalization.Translate("Network & internet settings")),
+				TrayMenuItem.Separator,
+				new TrayMenuItem(QuickMenuSecondary, GlimbarLocalization.Translate("Diagnose network problems"))
+			],
+			QuickPart.Volume =>
+			[
+				new TrayMenuItem(QuickMenuPrimary, GlimbarLocalization.Translate("Open volume mixer")),
+				new TrayMenuItem(QuickMenuSecondary, GlimbarLocalization.Translate("Sound settings"))
+			],
+			_ =>
+			[
+				new TrayMenuItem(QuickMenuPrimary, GlimbarLocalization.Translate("Power & battery settings"))
+			]
+		};
+	}
+
+	private static void HandleQuickSettingsContextMenuCommand(QuickPart part, int command)
+	{
+		if (command == QuickMenuPrimary)
+		{
+			TaskbarShellHost.StartApp(QuickPartLayout.GetContextMenuUri(part));
+			return;
+		}
+		if (part == QuickPart.Network && command == QuickMenuSecondary)
+		{
+			StartNetworkDiagnostics();
+		}
+		else if (part == QuickPart.Volume && command == QuickMenuSecondary)
+		{
+			TaskbarShellHost.StartApp(QuickPartLayout.GetSettingsUri(part));
+		}
+	}
+
+	private static void StartNetworkDiagnostics()
+	{
+		try
+		{
+			ShellApplicationLauncher.LaunchWithExplorerFallback(new ProcessStartInfo("msdt.exe", "/id NetworkDiagnosticsNetworkAdapter")
+			{
+				UseShellExecute = true
+			});
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Taskbar: the network troubleshooter could not start: " + exception.Message);
+			ShellPanelLauncher.OpenPanelOrNotificationCenter(QuickPartLayout.GetContextMenuUri(QuickPart.Network));
 		}
 	}
 

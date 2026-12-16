@@ -18,16 +18,22 @@ public static class TaskbarLayoutMetrics
 
 	public const float ExtraInfluenceRadius = 30f;
 
-	public static bool IsDockableKind(TaskbarSlotKind kind)
+	public static bool IsDockableKind(TaskbarSlotKind kind, bool includeSystemTray = true)
 	{
-		return kind is TaskbarSlotKind.Start or TaskbarSlotKind.App;
+		if (kind is TaskbarSlotKind.Start or TaskbarSlotKind.App)
+			return true;
+		return includeSystemTray && kind is TaskbarSlotKind.Tray or TaskbarSlotKind.TrayMore
+			or TaskbarSlotKind.Input or TaskbarSlotKind.Quick
+			or TaskbarSlotKind.Clock or TaskbarSlotKind.Bell;
 	}
 
-	public static DockSwell BuildDockSwell(TaskbarArrangement arrangement, float pointerX, float magnification, int thickness)
-		=> UpdateDockSwell(arrangement, pointerX, magnification, thickness, null);
+	public static DockSwell BuildDockSwell(TaskbarArrangement arrangement, float pointerX, float magnification, int thickness,
+		bool includeSystemTray = true)
+		=> UpdateDockSwell(arrangement, pointerX, magnification, thickness, null, includeSystemTray);
 
 	// The overlay owns this working set exclusively. Public callers always get a fresh snapshot.
-	internal static DockSwell UpdateDockSwell(TaskbarArrangement arrangement, float pointerX, float magnification, int thickness, DockSwell? buffer)
+	internal static DockSwell UpdateDockSwell(TaskbarArrangement arrangement, float pointerX, float magnification, int thickness,
+		DockSwell? buffer, bool includeSystemTray = true)
 	{
 		int count = arrangement.Slots.Count;
 		if (buffer == null || buffer.Scales.Count != count)
@@ -43,7 +49,7 @@ public static class TaskbarLayoutMetrics
 			scales[index] = 1f;
 			// This pass stores only the extra width, including zero after the pointer moves away.
 			widths[index] = 0f;
-			if (!(peakScaleIncrease <= 0f) && IsDockableKind(placedSlot.Slot.Kind))
+			if (!(peakScaleIncrease <= 0f) && IsDockableKind(placedSlot.Slot.Kind, includeSystemTray))
 			{
 				float distance = MathF.Abs(pointerX - (placedSlot.X + placedSlot.Slot.Width / 2f));
 				if (!(distance >= BaseInfluenceRadius))
@@ -70,7 +76,7 @@ public static class TaskbarLayoutMetrics
 			}
 		}
 		buffer.Extra = totalExtraWidth;
-		buffer.Peak = peakScaleIncrease;
+		buffer.Peak = totalExtraWidth > 0f ? peakScaleIncrease : 0f;
 		buffer.Middle = adjustedCenter;
 		return buffer;
 	}

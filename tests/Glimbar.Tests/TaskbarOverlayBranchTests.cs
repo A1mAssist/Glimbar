@@ -296,7 +296,7 @@ public sealed class TaskbarOverlayBranchTests
 		if (edge is IslandSide.Left or IslandSide.Right)
 		{
 			Assert.Equal(46, Width(TaskbarSlotKind.Extra, 1));
-			Assert.Equal(78, Width(TaskbarSlotKind.Input));
+			Assert.Equal(58, Width(TaskbarSlotKind.Input));
 			Assert.Equal(44, Width(TaskbarSlotKind.Clock));
 		}
 		else
@@ -345,11 +345,11 @@ public sealed class TaskbarOverlayBranchTests
 		var scene = Scene() with { Input = new LanguageTag.LanguageTagValue("中", "") };
 		using var renderer = new TaskbarOverlayRenderer { Edge = edge, Theme = ThemePalette.Resolve(surface, "white") };
 		var input = Assert.Single(renderer.BuildArrangement(scene).Slots, slot => slot.Slot.Kind == TaskbarSlotKind.Input);
-		Assert.Equal(78f, input.Slot.Width);
+		Assert.Equal(58f, input.Slot.Width);
 
 		using var glyph = new SKBitmap(128, 96);
 		using var empty = new SKBitmap(128, 96);
-		var slot = new TaskbarSlot(TaskbarSlotKind.Input, 78);
+		var slot = new TaskbarSlot(TaskbarSlotKind.Input, 58);
 		Render(glyph, renderer, scene, slot);
 		using var emptyRenderer = new TaskbarOverlayRenderer { Edge = edge, Theme = renderer.Theme };
 		Render(empty, emptyRenderer, scene with { Input = new LanguageTag.LanguageTagValue("", "") }, slot);

@@ -265,18 +265,6 @@ internal sealed partial class IslandController
 			_taskbarPreviewController?.ResolvePreviewWindowClose(windowHandle);
 			InvalidateIsland();
 		});
-		if (_activePreviewTarget is not { } target || GetTaskbarScene(target.Bar) is not { } scene)
-			return;
-
-		int index = IndexOfTaskbarApp(scene, target.AppKey);
-		if (index < 0)
-			return;
-
-		var app = scene.Apps[index];
-		WatchClosedTaskbarApp(app with
-		{
-			Windows = app.Windows.Where(window => window.Handle == windowHandle).ToList().AsReadOnly()
-		});
 	}
 
 	private void HandleTaskbarPreviewError(string operation, Exception error, double nowSeconds)

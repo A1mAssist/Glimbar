@@ -4,9 +4,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using Glimbar.App;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Platform.Interop;
 
 namespace Glimbar.Windowing;
 
@@ -93,44 +93,36 @@ internal static partial class IslandWindowHost
 
 		internal void OnAddAppClick(object sender, RoutedEventArgs e)
 		{
-			ContextMenu contextMenu = new ContextMenu
-			{
-				PlacementTarget = AddAppButton,
-				Placement = PlacementMode.Bottom
-			};
 			string[] availableIds = (Context.MediaApps?.Invoke() ?? Array.Empty<string>()).Where((string candidate) => !DraftAppIds.Any((string selectedId) => IslandWindowHost.IsSameAppId(selectedId, candidate))).OrderBy(AppDisplayNameMap.GetDisplayName, StringComparer.CurrentCultureIgnoreCase).ToArray();
+			var menuItems = new List<TrayMenuItem>();
 			if (availableIds.Length == 0)
 			{
-				contextMenu.Items.Add(new MenuItem
-				{
-					Header = GlimbarLocalization.Translate("Play something in the app first: it shows here once it plays."),
-					IsEnabled = false
-				});
+				menuItems.Add(new TrayMenuItem(0, GlimbarLocalization.Translate("Play something in the app first: it shows here once it plays."), enabled: false));
 			}
 			foreach (string appId in availableIds)
 			{
 				string displayName = AppDisplayNameMap.GetDisplayName(appId);
-				MenuItem menuItem = new MenuItem
-				{
-					Header = (string.Equals(displayName, appId, StringComparison.OrdinalIgnoreCase) ? displayName : (displayName + "  (" + appId + ")"))
-				};
-				menuItem.Click += delegate
-				{
-					string modeToUpdate = DraftFilterMode;
-					IReadOnlyList<string> readOnlyList = DraftAppIds;
-					int writeIndex = 0;
-					string[] updatedApps = new string[1 + readOnlyList.Count];
-					foreach (string item in readOnlyList)
-					{
-						updatedApps[writeIndex] = item;
-						writeIndex++;
-					}
-					updatedApps[writeIndex] = appId;
-					SetFilter(modeToUpdate, Array.AsReadOnly<string>(updatedApps));
-				};
-				contextMenu.Items.Add(menuItem);
+				menuItems.Add(new TrayMenuItem(menuItems.Count + 1,
+					string.Equals(displayName, appId, StringComparison.OrdinalIgnoreCase) ? displayName : (displayName + "  (" + appId + ")")));
 			}
-			contextMenu.IsOpen = true;
+			IslandWindowHost.ShowSettingsMenu(AddAppButton, menuItems, command =>
+			{
+				int index = command - 1;
+				if (index < 0 || index >= availableIds.Length)
+					return;
+				string appId = availableIds[index];
+				string modeToUpdate = DraftFilterMode;
+				IReadOnlyList<string> readOnlyList = DraftAppIds;
+				int writeIndex = 0;
+				string[] updatedApps = new string[1 + readOnlyList.Count];
+				foreach (string item in readOnlyList)
+				{
+					updatedApps[writeIndex] = item;
+					writeIndex++;
+				}
+				updatedApps[writeIndex] = appId;
+				SetFilter(modeToUpdate, Array.AsReadOnly<string>(updatedApps));
+			});
 		}
 
 		internal void SaveFilter()

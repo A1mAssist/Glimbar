@@ -2,6 +2,7 @@ using System.IO;
 using System.Reflection;
 using System.Text.Json;
 using Glimbar.App;
+using Glimbar.Core.Taskbar.Model;
 using Glimbar.Windowing;
 
 namespace Glimbar.Tests;
@@ -9,6 +10,44 @@ namespace Glimbar.Tests;
 [Collection(nameof(SettingsWindowTests))]
 public sealed class IslandTaskbarMenuTests
 {
+	[Theory]
+	[InlineData("en", 1, null, "Close window", "End task")]
+	[InlineData("zh-Hans", 1, null, "关闭窗口", "结束进程")]
+	[InlineData("en", 2, "example.exe", "Close all windows", "End task")]
+	[InlineData("zh-Hans", 2, "example.exe", "关闭所有窗口", "结束进程")]
+	public void RunningAppAlwaysOffersEndTaskBelowClose(string language, int windowCount, string? path,
+		string closeLabel, string endTaskLabel)
+	{
+		string originalLanguage = GlimbarLocalization.CurrentLanguage.Code;
+		try
+		{
+			GlimbarLocalization.SetLanguage(language);
+			var windows = Enumerable.Range(1, windowCount)
+				.Select(index => new TaskWindow(index, "example", $"Window {index}", false, false, false)).ToArray();
+			var app = new TaskbarApp("example", "Example", path, windows, false);
+			var items = IslandController.BuildTaskbarAppMenuItems(app, path);
+
+			Assert.True(items[^3].IsSeparator);
+			Assert.Equal((3, closeLabel), (items[^2].Id, items[^2].Text));
+			Assert.Equal((6, endTaskLabel), (items[^1].Id, items[^1].Text));
+			Assert.True(items[^1].Enabled);
+			Assert.Single(items, item => item.Id == 6);
+		}
+		finally
+		{
+			GlimbarLocalization.SetLanguage(originalLanguage);
+		}
+	}
+
+	[Fact]
+	public void PinnedAppWithoutWindowsOffersNoCloseOrEndTask()
+	{
+		var app = new TaskbarApp("example", "Example", "example.exe", [], true);
+		var items = IslandController.BuildTaskbarAppMenuItems(app, app.LaunchPath);
+
+		Assert.DoesNotContain(items, item => item.Id is 3 or 6 || item.IsSeparator);
+	}
+
 	[Fact]
 	public void WindowsTaskbarStartMenu_IsOneFlatListWithAllEighteenToolsInApprovedOrder()
 	{

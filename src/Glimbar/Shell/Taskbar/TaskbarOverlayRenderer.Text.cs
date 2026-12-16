@@ -85,7 +85,19 @@ public sealed partial class TaskbarOverlayRenderer
 		DrawText(canvas, secondary, bounds.MidX, bounds.MidY + 11.5f, _secondaryFont, SecondaryColor);
 	}
 
-	private void DrawInputLanguage(SKCanvas canvas, SKRect bounds, LanguageTag.LanguageTagValue input)
+	private void DrawInputLanguage(SKCanvas canvas, SKRect bounds, LanguageTag.LanguageTagValue input, float magnification = 1f)
+	{
+		if (!(magnification > 1.001f))
+		{
+			DrawInputLanguageContent(canvas, bounds, input);
+			return;
+		}
+		using var restore = new CanvasState(canvas);
+		canvas.Scale(magnification, magnification, bounds.MidX, bounds.MidY);
+		DrawInputLanguageContent(canvas, bounds, input);
+	}
+
+	private void DrawInputLanguageContent(SKCanvas canvas, SKRect bounds, LanguageTag.LanguageTagValue input)
 	{
 		if (input.IsCompact)
 		{
@@ -158,12 +170,17 @@ public sealed partial class TaskbarOverlayRenderer
 		return MathF.Max(VerticalClockWidth, MeasureTwoLineWidth(sample, date));
 	}
 
-	private void DrawClock(SKCanvas canvas, SKRect bounds, DateTime now, bool showSeconds)
+	private void DrawClock(SKCanvas canvas, SKRect bounds, DateTime now, bool showSeconds, float magnification = 1f)
 	{
 		var (time, date) = GetClockText(now, showSeconds);
+		using var restore = new CanvasState(canvas);
+		if (magnification > 1.001f)
+		{
+			canvas.Scale(magnification, magnification, bounds.MidX, bounds.MidY);
+		}
 		if (IsVertical && showSeconds)
 		{
-			using var restore = new CanvasState(canvas);
+			using var fitted = new CanvasState(canvas);
 			float scale = MathF.Min(1f, (bounds.Width - 4f) / MathF.Max(1f, MeasureText(time, _primaryFont)));
 			canvas.Scale(scale, scale, bounds.MidX, bounds.MidY);
 			DrawTwoLines(canvas, bounds, time, date);

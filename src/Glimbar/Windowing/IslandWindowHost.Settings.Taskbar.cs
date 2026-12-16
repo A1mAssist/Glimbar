@@ -40,11 +40,18 @@ internal static partial class IslandWindowHost
 				Current.TaskbarAutoHide, Toggle((state, enabled) => state with { TaskbarAutoHide = enabled }));
 			var dockSize = BuildSliderRow(Labels.DockSize,
 				Current.TaskbarDockSize, 110, 170, size => Update(current => current with { TaskbarDockSize = size }), "%");
+			var dockTray = BuildToggleRow(Labels.TrayDock,
+				Current.TaskbarTrayDock, enabled =>
+				{
+					Update(current => current with { TaskbarTrayDock = enabled });
+					return enabled;
+				});
 			var dockEffect = BuildToggleRow(Labels.DockEffect,
 				Current.TaskbarDock, enabled =>
 				{
 					Update(current => current with { TaskbarDock = enabled });
 					SetElementEnabled(dockSize, enabled);
+					SetElementEnabled(dockTray, enabled);
 					return enabled;
 				});
 			var windowPreviews = BuildToggleRow(Labels.WindowPreviews,
@@ -85,6 +92,7 @@ internal static partial class IslandWindowHost
 				SetElementEnabled(systemTray, customTaskbarEnabled);
 				SetElementEnabled(hideOverMaximizedWindows, customTaskbarEnabled);
 				SetElementEnabled(dockEffect, customTaskbarEnabled);
+				SetElementEnabled(dockTray, customTaskbarEnabled && Current.TaskbarDock);
 				SetElementEnabled(dockSize, customTaskbarEnabled && Current.TaskbarDock);
 				SetElementEnabled(windowPreviews, customTaskbarEnabled);
 				SetElementEnabled(everyScreen, customTaskbarEnabled);
@@ -102,7 +110,7 @@ internal static partial class IslandWindowHost
 				});
 			taskbar.Children.Add(BuildSettingsSection(customTaskbar, style, position, everyScreen, appsOnOwnScreen,
 				hideOverMaximizedWindows, windowPreviews, taskbarMediaControls, taskbarClockSeconds, ownStart, numberKeys,
-				keyboardLanguage, dockEffect, dockSize));
+				keyboardLanguage, dockEffect, dockTray, dockSize));
 
 			BuildAltTabSettings();
 

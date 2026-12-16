@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -127,6 +128,13 @@ internal static partial class IslandWindowHost
 		DwmSetWindowAttribute(handle, 33, ref cornerPreference, 4);
 	}
 
+	private static void ShowSettingsMenu(FrameworkElement opener, IReadOnlyList<TrayMenuItem> items, Action<int> onCommand)
+	{
+		var bounds = GetElementScreenBounds(opener);
+		ShowTrayMenu(_settingsContextSnapshot?.Item1 ?? _pushedSettings ?? new AppSettings(), items, onCommand,
+			anchorPoint: new PixelPoint { X = bounds.Left, Y = bounds.Bottom });
+	}
+
 	internal static Border CreateTrayMenuCard(IReadOnlyList<TrayMenuItem> items, bool animate, double availableWidth,
 		double availableHeight, Action<int, FrameworkElement> onCommand)
 	{
@@ -156,6 +164,7 @@ internal static partial class IslandWindowHost
 			MaxWidth = availableWidth,
 			Margin = new Thickness(6.0)
 		};
+		bool showCheckColumn = items.Any(item => !item.IsSeparator && (item.IsCheckable || item.Checked));
 		foreach (TrayMenuItem item in items)
 		{
 			if (item.IsSeparator)
@@ -168,7 +177,7 @@ internal static partial class IslandWindowHost
 				});
 				continue;
 			}
-			stackPanel.Children.Add(CreateTrayMenuItem(item, animate, hoverColor, idleColor, accentInk, onCommand));
+			stackPanel.Children.Add(CreateTrayMenuItem(item, animate, showCheckColumn, hoverColor, idleColor, accentInk, onCommand));
 		}
 		var menuContent = IslandWindowHost.WrapInWheelScrollViewer(stackPanel);
 		menuContent.MaxWidth = availableWidth;
@@ -210,7 +219,7 @@ internal static partial class IslandWindowHost
 		});
 	}
 
-	private static Border CreateTrayMenuItem(TrayMenuItem item, bool animate, Color hover, Color idle, Color accent,
+	private static Border CreateTrayMenuItem(TrayMenuItem item, bool animate, bool showCheckColumn, Color hover, Color idle, Color accent,
 		Action<int, FrameworkElement> onCommand)
 	{
 		Border? row = null;
@@ -234,8 +243,6 @@ internal static partial class IslandWindowHost
 			VerticalAlignment = VerticalAlignment.Center
 		};
 		TextOptions.SetTextFormattingMode(textBlock, TextFormattingMode.Ideal);
-		FrameworkElement checkMark = CreateGlimbarIconShape(GlimbarIcon.Check, 12.0, new SolidColorBrush(accent), true);
-		checkMark.Opacity = (item.Checked ? 1.0 : 0.0);
 		Rectangle accentBar = new Rectangle
 		{
 			Width = 2.5,
@@ -251,14 +258,19 @@ internal static partial class IslandWindowHost
 		var content = new Grid();
 		content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3.0) });
 		content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6.0) });
-		content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16.0) });
-		content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5.0) });
+		if (showCheckColumn)
+		{
+			content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16.0) });
+			content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5.0) });
+			FrameworkElement checkMark = CreateGlimbarIconShape(GlimbarIcon.Check, 12.0, new SolidColorBrush(accent), true);
+			checkMark.Opacity = item.Checked ? 1.0 : 0.0;
+			Grid.SetColumn(checkMark, 2);
+			content.Children.Add(checkMark);
+		}
 		content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
 		Grid.SetColumn(accentBar, 0);
-		Grid.SetColumn(checkMark, 2);
-		Grid.SetColumn(textBlock, 4);
+		Grid.SetColumn(textBlock, content.ColumnDefinitions.Count - 1);
 		content.Children.Add(accentBar);
-		content.Children.Add(checkMark);
 		content.Children.Add(textBlock);
 		row = new Border
 		{

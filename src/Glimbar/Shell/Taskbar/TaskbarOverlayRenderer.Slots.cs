@@ -159,32 +159,32 @@ public sealed partial class TaskbarOverlayRenderer
 				DrawTimer(canvas, bounds, scene.Extras.Timer ?? string.Empty);
 				break;
 			case TaskbarSlotKind.Tray:
-				DrawTrayIcon(canvas, bounds, scene.Tray[slot.Index]);
+				DrawTrayIcon(canvas, bounds, scene.Tray[slot.Index], scale);
 				break;
 			case TaskbarSlotKind.TrayMore:
-				IconPainter.DrawCenteredIcon(canvas, TrayChevron, bounds.MidX, bounds.MidY, 14f, SecondaryColor);
+				IconPainter.DrawCenteredIcon(canvas, TrayChevron, bounds.MidX, bounds.MidY, 14f * scale, SecondaryColor);
 				break;
 			case TaskbarSlotKind.AppsMore:
 				DrawMoreDots(canvas, bounds);
 				break;
 			case TaskbarSlotKind.Quick:
-				DrawQuickStatus(canvas, bounds, scene.Quick);
+				DrawQuickSlot(canvas, bounds, scene.Quick, slot.Width);
 				break;
 			case TaskbarSlotKind.Clock:
-				DrawClock(canvas, bounds, scene.Now, scene.ShowClockSeconds);
+				DrawClock(canvas, bounds, scene.Now, scene.ShowClockSeconds, scale);
 				break;
 			case TaskbarSlotKind.Input when scene.Input is { } input:
-				DrawInputLanguage(canvas, bounds, input);
+				DrawInputLanguage(canvas, bounds, input, scale);
 				break;
 			case TaskbarSlotKind.Bell:
-				DrawNotificationBell(canvas, bounds, scene.Quiet);
+				DrawNotificationBell(canvas, bounds, scene.Quiet, scale);
 				break;
 		}
 	}
 
 	// Windows 11's native focus-assist glyph, pre-extracted from Segoe Fluent
 	// Icons into SegoeFluentGlyphPaths so no DirectWrite call happens at runtime.
-	private void DrawNotificationBell(SKCanvas canvas, SKRect bounds, bool quiet)
+	private void DrawNotificationBell(SKCanvas canvas, SKRect bounds, bool quiet, float magnification = 1f)
 	{
 		using SKPath? bell = SegoeFluentGlyphPaths.TryGetRinger();
 		if (bell is null)
@@ -192,7 +192,7 @@ public sealed partial class TaskbarOverlayRenderer
 			return;
 		}
 		SKRect bellBounds = bell.Bounds;
-		float scale = 14f / MathF.Max(bellBounds.Width, bellBounds.Height);
+		float scale = 14f * MathF.Max(1f, magnification) / MathF.Max(bellBounds.Width, bellBounds.Height);
 		canvas.Save();
 		canvas.Translate(bounds.MidX - bellBounds.MidX * scale, bounds.MidY - bellBounds.MidY * scale);
 		canvas.Scale(scale);

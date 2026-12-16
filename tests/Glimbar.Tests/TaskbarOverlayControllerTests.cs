@@ -54,6 +54,118 @@ public sealed class TaskbarOverlayControllerTests
 	}
 
 	[Fact]
+	public void DockSwell_MagnifiesSystemTraySlotsAndLeavesFixedSeparators()
+	{
+		TaskbarSlot[] slots =
+		[
+			new(TaskbarSlotKind.Start, 42),
+			new(TaskbarSlotKind.App, 42),
+			new(TaskbarSlotKind.Divider, 11),
+			new(TaskbarSlotKind.TrayMore, 24),
+			new(TaskbarSlotKind.Tray, 28),
+			new(TaskbarSlotKind.Input, 60),
+			new(TaskbarSlotKind.Quick, 113),
+			new(TaskbarSlotKind.Clock, 70),
+			new(TaskbarSlotKind.Bell, 34),
+			new(TaskbarSlotKind.Desktop, 12),
+		];
+		var layout = TaskbarLayoutBuilder.ArrangeSlots(slots);
+
+		foreach (TaskbarSlotKind kind in new[]
+		{
+			TaskbarSlotKind.TrayMore, TaskbarSlotKind.Tray, TaskbarSlotKind.Input,
+			TaskbarSlotKind.Quick, TaskbarSlotKind.Clock, TaskbarSlotKind.Bell,
+		})
+		{
+			int index = -1;
+			for (int slot = 0; slot < layout.Slots.Count; slot++)
+			{
+				if (layout.Slots[slot].Slot.Kind == kind)
+				{
+					index = slot;
+					break;
+				}
+			}
+			Assert.True(index >= 0, $"Missing slot kind {kind}");
+			PlacedSlot placed = layout.Slots[index];
+			DockSwell swell = TaskbarLayoutMetrics.BuildDockSwell(layout, placed.X + placed.Slot.Width / 2f, 1f, 140);
+
+			Assert.InRange(swell.Scales[index], 1.399f, 1.401f);
+			Assert.InRange(swell.Widths[index], placed.Slot.Width * 1.239f, placed.Slot.Width * 1.241f);
+			Assert.Equal(index, TaskbarLayoutMetrics.HitTestDockIndex(layout, swell,
+				swell.Offsets[index] + swell.Widths[index] / 2f));
+		}
+
+		foreach (TaskbarSlotKind kind in new[] { TaskbarSlotKind.Divider, TaskbarSlotKind.Desktop })
+		{
+			PlacedSlot placed = Assert.Single(layout.Slots, entry => entry.Slot.Kind == kind);
+			int index = 0;
+			while (index < layout.Slots.Count && layout.Slots[index].Slot.Kind != kind)
+			{
+				index++;
+			}
+			DockSwell swell = TaskbarLayoutMetrics.BuildDockSwell(layout, placed.X + placed.Slot.Width / 2f, 1f, 140);
+
+			Assert.Equal(1f, swell.Scales[index]);
+			Assert.Equal(placed.Slot.Width, swell.Widths[index]);
+		}
+	}
+
+	[Fact]
+	public void DockSwell_WithoutTrayMagnificationLeavesTheTrayFlatWhileAppsStillGrow()
+	{
+		TaskbarSlot[] slots =
+		[
+			new(TaskbarSlotKind.Start, 42),
+			new(TaskbarSlotKind.App, 42),
+			new(TaskbarSlotKind.Divider, 11),
+			new(TaskbarSlotKind.TrayMore, 24),
+			new(TaskbarSlotKind.Tray, 28),
+			new(TaskbarSlotKind.Input, 60),
+			new(TaskbarSlotKind.Quick, 113),
+			new(TaskbarSlotKind.Clock, 70),
+			new(TaskbarSlotKind.Bell, 34),
+			new(TaskbarSlotKind.Desktop, 12),
+		];
+		var layout = TaskbarLayoutBuilder.ArrangeSlots(slots);
+		int appIndex = 1;
+		PlacedSlot app = layout.Slots[appIndex];
+		DockSwell appSwell = TaskbarLayoutMetrics.BuildDockSwell(layout, app.X + app.Slot.Width / 2f, 1f, 140, includeSystemTray: false);
+		Assert.Equal(1.4f, appSwell.Scales[appIndex], 3);
+		Assert.True(appSwell.Widths[appIndex] > app.Slot.Width);
+
+		foreach (TaskbarSlotKind kind in new[]
+		{
+			TaskbarSlotKind.TrayMore, TaskbarSlotKind.Tray, TaskbarSlotKind.Input,
+			TaskbarSlotKind.Quick, TaskbarSlotKind.Clock, TaskbarSlotKind.Bell,
+		})
+		{
+			int index = 0;
+			while (index < layout.Slots.Count && layout.Slots[index].Slot.Kind != kind)
+				index++;
+			Assert.True(index < layout.Slots.Count, $"Missing slot kind {kind}");
+			PlacedSlot placed = layout.Slots[index];
+			DockSwell swell = TaskbarLayoutMetrics.BuildDockSwell(layout, placed.X + placed.Slot.Width / 2f, 1f, 140,
+				includeSystemTray: false);
+
+			Assert.Equal(1f, swell.Scales[index]);
+			Assert.Equal(placed.Slot.Width, swell.Widths[index]);
+		}
+
+		int quickIndex = 0;
+		while (quickIndex < layout.Slots.Count && layout.Slots[quickIndex].Slot.Kind != TaskbarSlotKind.Quick)
+			quickIndex++;
+		Assert.True(quickIndex < layout.Slots.Count);
+		PlacedSlot quick = layout.Slots[quickIndex];
+		DockSwell farTraySwell = TaskbarLayoutMetrics.BuildDockSwell(layout, quick.X + quick.Slot.Width / 2f, 1f, 140,
+			includeSystemTray: false);
+		Assert.Equal(1f, farTraySwell.Scales[quickIndex]);
+		Assert.Equal(quick.Slot.Width, farTraySwell.Widths[quickIndex]);
+		Assert.Equal(0f, farTraySwell.Extra);
+		Assert.Equal(0f, farTraySwell.Peak);
+	}
+
+	[Fact]
 	public void WorkAreaPoll_RequiresAnActiveAppBarAndTwoSecondsBetweenPolls()
 	{
 		var monitor = new TaskbarOverlayController.WorkAreaRestoreMonitor();

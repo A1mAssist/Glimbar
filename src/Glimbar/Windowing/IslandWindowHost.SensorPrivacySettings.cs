@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using Glimbar.App;
+using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
 
 namespace Glimbar.Windowing;
@@ -51,11 +51,6 @@ internal static partial class IslandWindowHost
 
 		internal void OnAddIgnoredAppClick(object sender, RoutedEventArgs e)
 		{
-			ContextMenu contextMenu = new ContextMenu
-			{
-				PlacementTarget = AddAppButton,
-				Placement = PlacementMode.Bottom
-			};
 			IReadOnlyList<string> source;
 			try
 			{
@@ -70,26 +65,24 @@ internal static partial class IslandWindowHost
 				.Select(id => (Id: id, Name: PackageDisplayNameResolver.GetDisplayName(id)))
 				.OrderBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase)
 				.ToArray();
+			var menuItems = new List<TrayMenuItem>();
 			if (recentApps.Length == 0)
 			{
-				contextMenu.Items.Add(new MenuItem
-				{
-					Header = GlimbarLocalization.Translate("No app has used the microphone, camera or screen capture lately."),
-					IsEnabled = false
-				});
+				menuItems.Add(new TrayMenuItem(0, GlimbarLocalization.Translate("No app has used the microphone, camera or screen capture lately."), enabled: false));
 			}
 			foreach (var (appId, displayName) in recentApps)
 			{
 				string friendlyName = SensorActivityReader.GetFriendlyName(appId);
-				var menuItem = new MenuItem
-				{
-					Header = string.Equals(displayName, friendlyName, StringComparison.CurrentCultureIgnoreCase)
-						? displayName : $"{displayName}  ({friendlyName})"
-				};
-				menuItem.Click += (_, _) => SetIgnoredApps(Array.AsReadOnly<string>([.. IgnoredApps, appId]));
-				contextMenu.Items.Add(menuItem);
+				menuItems.Add(new TrayMenuItem(menuItems.Count + 1,
+					string.Equals(displayName, friendlyName, StringComparison.CurrentCultureIgnoreCase)
+						? displayName : $"{displayName}  ({friendlyName})"));
 			}
-			contextMenu.IsOpen = true;
+			IslandWindowHost.ShowSettingsMenu(AddAppButton, menuItems, command =>
+			{
+				int index = command - 1;
+				if (index >= 0 && index < recentApps.Length)
+					SetIgnoredApps(Array.AsReadOnly<string>([.. IgnoredApps, recentApps[index].Id]));
+			});
 		}
 
 		internal bool IsProcessAvailable(string processName)

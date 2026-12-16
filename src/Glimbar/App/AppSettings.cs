@@ -100,6 +100,7 @@ public sealed partial record AppSettings
 	public bool CustomTaskbar { get; set; }
 	public bool TaskbarAutoHide { get; set; } = true;
 	public bool TaskbarDock { get; set; } = true;
+	public bool TaskbarTrayDock { get; set; } = true;
 	public bool TaskbarNumberKeys { get; set; } = true;
 	public int TaskbarDockSize { get; set; } = 140;
 	public bool TaskbarPreviews { get; set; } = true;

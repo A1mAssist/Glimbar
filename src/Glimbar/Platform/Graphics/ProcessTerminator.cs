@@ -2,11 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Security;
-using Microsoft.Win32;
 using Glimbar.App;
 
 namespace Glimbar.Platform.Graphics;
@@ -14,8 +11,6 @@ namespace Glimbar.Platform.Graphics;
 internal static class ProcessTerminator
 {
 	private delegate bool EnumChildWindowsProc(nint hwnd, nint lParam);
-
-	private const string TaskbarDeveloperSettingsRegistryPath = "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings";
 
 	private static readonly HashSet<string> ProtectedProcessNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 	{
@@ -28,18 +23,6 @@ internal static class ProcessTerminator
 		"StartMenuExperienceHost",
 		"SearchHost"
 	};
-
-	public static bool IsTaskbarEndTaskEnabled()
-	{
-		try
-		{
-			return Registry.GetValue(TaskbarDeveloperSettingsRegistryPath, "TaskbarEndTask", 0) is int enabled && enabled != 0;
-		}
-		catch (Exception exception) when (exception is SecurityException || exception is IOException || exception is UnauthorizedAccessException)
-		{
-			return false;
-		}
-	}
 
 	public static int EndTasksForWindows(IEnumerable<nint> windowHandles)
 	{

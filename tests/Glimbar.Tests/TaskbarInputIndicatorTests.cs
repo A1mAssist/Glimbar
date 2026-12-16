@@ -22,7 +22,7 @@ public sealed class TaskbarInputIndicatorTests
 		SKFont? firstFont = null;
 		float? firstPosition = null;
 		foreach (var (mode, label, name) in new (bool?, string, string)[]
-			{ (null, "—", "unknown"), (false, "英", "english"), (true, "中", "chinese"), (null, "—", "expired") })
+			{ (null, "中", "unknown"), (false, "英", "english"), (true, "中", "chinese"), (null, "中", "expired") })
 		{
 			scene = scene with { Input = LanguageTag.FromLanguageId(0x08040804, mode, isMicrosoftPinyin: true) };
 			var layout = renderer.BuildArrangement(scene);
@@ -37,7 +37,7 @@ public sealed class TaskbarInputIndicatorTests
 				.GetField("_imeFont", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer));
 			firstFont ??= font;
 			Assert.Same(firstFont, font);
-			Assert.All("—英中拼", glyph => Assert.True(font.ContainsGlyph(glyph)));
+			Assert.All("英中拼", glyph => Assert.True(font.ContainsGlyph(glyph)));
 			Assert.Equal(label, typeof(TaskbarOverlayRenderer)
 				.GetField("_imeGlyphText", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer));
 			Assert.IsType<SKTextBlob>(typeof(TaskbarOverlayRenderer)

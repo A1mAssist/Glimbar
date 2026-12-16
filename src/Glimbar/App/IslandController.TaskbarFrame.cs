@@ -47,7 +47,7 @@ internal sealed partial class IslandController
 				bar.RefreshAppBarBounds();
 				bar.UpdateBackdropCapture(captureGlass, captureInterval, _settings.Motion, onBattery);
 				bar.SetBackdropFrozen(flyoutOnMonitor);
-				bar.ConfigureDockSwell(_settings.TaskbarDock, _settings.TaskbarDockSize);
+				bar.ConfigureDockSwell(_settings.TaskbarDock, _settings.TaskbarDockSize, _settings.TaskbarTrayDock);
 				RelayTrayHover(bar, menuOrFlyoutOpen || flyoutOnMonitor);
 			}
 			diagnostics.WorkPhase(7);

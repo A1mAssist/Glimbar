@@ -96,6 +96,52 @@ public sealed class ShellSurfaceAppearanceTests
 	}
 
 	[Fact]
+	public async Task TrayMenuCard_OnlyMenusWithTogglesReserveTheCheckGutter()
+	{
+		await UiDispatcher.Dispatcher.InvokeAsync(() =>
+		{
+			string language = GlimbarLocalization.CurrentLanguage.Code;
+			try
+			{
+				GlimbarLocalization.SetLanguage("zh-Hans");
+				ApplyTheme(new AppSettings { Surface = "black", Accent = "lilac", ReduceMotion = true, Language = "zh-Hans" });
+				var actionItems = new List<TrayMenuItem>
+				{
+					new(1, "新建窗口"),
+					new(2, "结束进程")
+				};
+				Border actionCard = IslandWindowHost.CreateTrayMenuCard(actionItems, false, 520, 600, (_, _) => { });
+				actionCard.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+				actionCard.Arrange(new Rect(new Point(), actionCard.DesiredSize));
+				actionCard.UpdateLayout();
+				var actionStack = Assert.IsType<StackPanel>(Assert.IsType<Widgets.WheelScrollViewer>(actionCard.Child).Content);
+				var actionGrid = Assert.IsType<Grid>(Assert.IsType<Border>(actionStack.Children[0]).Child);
+				Assert.Equal(new[] { 3.0, 6.0 }, actionGrid.ColumnDefinitions.Take(2).Select(column => column.Width.Value).ToArray());
+				Assert.Equal(GridUnitType.Star, actionGrid.ColumnDefinitions[2].Width.GridUnitType);
+				Assert.Equal(3, actionGrid.ColumnDefinitions.Count);
+				Assert.Equal(2, Grid.GetColumn(actionGrid.Children.OfType<TextBlock>().Single()));
+				Assert.Equal(new Thickness(6.0, 6.5, 12.0, 6.5), Assert.IsType<Border>(actionStack.Children[0]).Padding);
+
+				var toggleOff = new List<TrayMenuItem> { new(1, "显示秒数", false) };
+				Border toggleCard = IslandWindowHost.CreateTrayMenuCard(toggleOff, false, 520, 600, (_, _) => { });
+				toggleCard.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+				toggleCard.Arrange(new Rect(new Point(), toggleCard.DesiredSize));
+				toggleCard.UpdateLayout();
+				var toggleStack = Assert.IsType<StackPanel>(Assert.IsType<Widgets.WheelScrollViewer>(toggleCard.Child).Content);
+				var toggleGrid = Assert.IsType<Grid>(Assert.IsType<Border>(toggleStack.Children[0]).Child);
+				Assert.Equal(new[] { 3.0, 6.0, 16.0, 5.0 }, toggleGrid.ColumnDefinitions.Take(4).Select(column => column.Width.Value).ToArray());
+				Assert.Equal(4, Grid.GetColumn(toggleGrid.Children.OfType<TextBlock>().Single()));
+				FrameworkElement hiddenCheck = toggleGrid.Children.OfType<FrameworkElement>().Single(child => Grid.GetColumn(child) == 2);
+				Assert.Equal(0.0, hiddenCheck.Opacity);
+			}
+			finally
+			{
+				GlimbarLocalization.SetLanguage(language);
+			}
+		});
+	}
+
+	[Fact]
 	public async Task StartMenuAvatarHost_RendersTheWindowsPictureAsACentredCircularBrush()
 	{
 		await UiDispatcher.Dispatcher.InvokeAsync(() =>

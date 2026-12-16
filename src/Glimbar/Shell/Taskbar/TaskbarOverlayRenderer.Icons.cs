@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Glimbar.App;
 using Glimbar.Scene;
@@ -8,25 +9,7 @@ namespace Glimbar.Shell.Taskbar;
 
 public sealed partial class TaskbarOverlayRenderer
 {
-	public sealed record FittedIcon
-	{
-		public int Pixels { get; set; }
-		public SKImage Image { get; set; }
-
-		public FittedIcon(int pixels, SKImage image)
-		{
-			Pixels = pixels;
-			Image = image;
-		}
-
-		public void Deconstruct(out int pixels, out SKImage image)
-		{
-			pixels = Pixels;
-			image = Image;
-		}
-	}
-
-	private static readonly ConditionalWeakTable<SKImage, FittedIcon> FittedIcons = new();
+	private static readonly ConditionalWeakTable<SKImage, ConcurrentDictionary<int, SKImage>> FittedIcons = new();
 	private static readonly ConditionalWeakTable<SKImage, object> IconTintDecisions = new();
 	private static readonly object TintIcon = new();
 	private static readonly object KeepOriginalColor = new();
@@ -48,9 +31,10 @@ public sealed partial class TaskbarOverlayRenderer
 		canvas.DrawImage(image, bounds, sampling, _iconPaint);
 	}
 
-	private void DrawTrayIcon(SKCanvas canvas, SKRect slot, TrayIconState tray)
+	private void DrawTrayIcon(SKCanvas canvas, SKRect slot, TrayIconState tray, float magnification = 1f)
 	{
-		SKRect bounds = SnapIconBounds(SKRect.Create(slot.MidX - 8f, slot.MidY - 8f, 16f, 16f));
+		float size = 16f * MathF.Max(1f, magnification);
+		SKRect bounds = SnapIconBounds(SKRect.Create(slot.MidX - size / 2f, slot.MidY - size / 2f, size, size));
 		if (tray.Icon is not { } icon)
 		{
 			// A tray icon whose bitmap could not be read leaves its slot empty.
@@ -76,13 +60,8 @@ public sealed partial class TaskbarOverlayRenderer
 		{
 			return icon;
 		}
-		if (FittedIcons.TryGetValue(icon, out var cached) && cached.Pixels == pixels)
-		{
-			return cached.Image;
-		}
-		SKImage fitted = FitTrayIcon(icon, pixels) ?? icon;
-		FittedIcons.AddOrUpdate(icon, new FittedIcon(pixels, fitted));
-		return fitted;
+		ConcurrentDictionary<int, SKImage> sizes = FittedIcons.GetValue(icon, static _ => new ConcurrentDictionary<int, SKImage>());
+		return sizes.GetOrAdd(pixels, size => FitTrayIcon(icon, size) ?? icon);
 	}
 
 	private static SKImage? FitTrayIcon(SKImage icon, int pixels)

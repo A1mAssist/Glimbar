@@ -381,7 +381,7 @@ internal static partial class IslandWindowHost
 			{
 				list.Add(new TrayMenuItem(4, GlimbarLocalization.Translate("Run as administrator")));
 			}
-			list.Add(new TrayMenuItem(2, GlimbarLocalization.Translate("Pin to taskbar"), false, !(_settings.TaskbarPins ?? Array.Empty<TaskbarPin>()).Any((TaskbarPin pin) => IsSamePath(pin.Path, path))));
+			list.Add(new TrayMenuItem(2, GlimbarLocalization.Translate("Pin to taskbar"), enabled: !(_settings.TaskbarPins ?? Array.Empty<TaskbarPin>()).Any((TaskbarPin pin) => IsSamePath(pin.Path, path))));
 			if (AppTargetResolver.IsResolvableTarget(path))
 			{
 				list.Add(new TrayMenuItem(5, GlimbarLocalization.Translate("Open file location")));

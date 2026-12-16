@@ -19,12 +19,13 @@ internal sealed partial class TaskbarOverlayController
 	private const float FirstFrameTimeoutSeconds = 0.5f;
 	private bool _dockSwellEnabled;
 	private int _dockScalePercent;
+	private bool _dockTrayEnabled = true;
 	private float _swellAmount;
 	private float _swellCenter;
 	private bool _swellMoving;
 	private (float Amount, float X) _lastDrawnSwell;
 	private DockSwell? _cachedSwell;
-	private (float Amount, float X, int Scale) _swellKey;
+	private (float Amount, float X, int Scale, bool Tray) _swellKey;
 	private const float SwellRate = 14f;
 	private const float SwellFollowRate = 28f;
 	private const float SwellThreshold = 0.002f;
@@ -60,16 +61,18 @@ internal sealed partial class TaskbarOverlayController
 		return false;
 	}
 
-	public void ConfigureDockSwell(bool enabled, int scalePercent)
+	public void ConfigureDockSwell(bool enabled, int scalePercent, bool trayEnabled = true)
 	{
-		if (enabled != _dockSwellEnabled || scalePercent != _dockScalePercent)
+		if (enabled != _dockSwellEnabled || scalePercent != _dockScalePercent || trayEnabled != _dockTrayEnabled)
 		{
 			_dockSwellEnabled = enabled;
 			_dockScalePercent = scalePercent;
+			_dockTrayEnabled = trayEnabled;
 			if (!enabled)
 			{
 				_swellAmount = 0f;
 			}
+			_cachedSwell = null;
 			if (_pinDrag != null)
 			{
 				_dragScaleSpring.Spec = DragExpandSpec;
@@ -136,10 +139,11 @@ internal sealed partial class TaskbarOverlayController
 			return null;
 		}
 		// Bounds, hit testing, tooltips and painting all use the same geometry between steps.
-		var key = (_swellAmount, _swellCenter, _dockScalePercent);
+		var key = (_swellAmount, _swellCenter, _dockScalePercent, _dockTrayEnabled);
 		if (_cachedSwell == null || _swellKey != key)
 		{
-			_cachedSwell = TaskbarLayoutMetrics.UpdateDockSwell(_layout, _swellCenter, _swellAmount, _dockScalePercent, _cachedSwell);
+			_cachedSwell = TaskbarLayoutMetrics.UpdateDockSwell(_layout, _swellCenter, _swellAmount, _dockScalePercent,
+				_cachedSwell, _dockTrayEnabled);
 			_swellKey = key;
 		}
 		return _cachedSwell;

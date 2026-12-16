@@ -140,6 +140,8 @@ internal static partial class IslandWindowHost
 		public static readonly SettingText DockSize = new("Dock size", "How big the icon under the pointer grows.");
 		public static readonly SettingText DockEffect = new("Dock effect",
 			"Icons grow as the pointer passes over them and make room for each other.");
+		public static readonly SettingText TrayDock = new("Magnify the tray, input and clock",
+			"The tray icons, input indicator, network, volume, battery, clock and notification bell grow as the pointer passes over them and make room for each other. Off, only the app icons grow.");
 		public static readonly SettingText WindowPreviews = new("Window previews",
 			"Rest the pointer on an app to see each of its windows live, with its title. Click one to bring it forward, or close it with its X. Clicking an app with several windows shows them so you can choose. Off, a label names the app and a click goes to its next window.");
 		public static readonly SettingText TaskbarNumberKeys = new("Windows key + number opens the taskbar's apps",

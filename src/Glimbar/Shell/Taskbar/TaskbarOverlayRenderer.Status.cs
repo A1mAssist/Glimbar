@@ -42,6 +42,20 @@ public sealed partial class TaskbarOverlayRenderer
 		DrawBatteryStatus(canvas, bounds, GetQuickIconCenter(bounds, 2), status);
 	}
 
+	private void DrawQuickSlot(SKCanvas canvas, SKRect bounds, QuickStatus status, float slotWidth)
+	{
+		if (!(slotWidth > 0f) || bounds.Width <= slotWidth + 0.01f)
+		{
+			DrawQuickStatus(canvas, bounds, status);
+			return;
+		}
+		float scale = bounds.Width / slotWidth;
+		using var restore = new CanvasState(canvas);
+		canvas.Scale(scale, scale, bounds.MidX, bounds.MidY);
+		var content = SKRect.Create(bounds.MidX - slotWidth / 2f, bounds.Top, slotWidth, bounds.Height);
+		DrawQuickStatus(canvas, content, status);
+	}
+
 	private void DrawNetworkStatus(SKCanvas canvas, float centerX, float centerY, NetworkSnapshot network, SKColor color)
 	{
 		if (network.Kind == NetworkKind.Wifi)

@@ -754,8 +754,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly List<ExpectedWindow> _expectedTaskbarWindows = new List<ExpectedWindow>();
 
-	private readonly HashSet<nint> _closedTaskbarWindowHandles = new HashSet<nint>();
-
 	private bool _taskbarMenuOpen;
 
 	private TaskbarOverlayController? _primaryTaskbarOverlay;

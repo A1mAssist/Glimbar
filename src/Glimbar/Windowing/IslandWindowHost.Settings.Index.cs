@@ -107,6 +107,7 @@ internal static partial class IslandWindowHost
 		Add(Labels.HideOverMaximizedWindows);
 		Add(Labels.DockSize);
 		Add(Labels.DockEffect);
+		Add(Labels.TrayDock);
 		Add(Labels.WindowPreviews);
 		Add(Labels.TaskbarNumberKeys);
 		Add(Labels.TaskbarStyle);

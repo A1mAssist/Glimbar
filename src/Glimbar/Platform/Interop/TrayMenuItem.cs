@@ -8,15 +8,18 @@ internal sealed record TrayMenuItem
 
 	public bool Checked { get; set; }
 
+	public bool IsCheckable { get; }
+
 	public bool Enabled { get; set; }
 
 	public static readonly TrayMenuItem Separator = new TrayMenuItem(0, "");
 
-	public TrayMenuItem(int id, string text, bool @checked = false, bool enabled = true)
+	public TrayMenuItem(int id, string text, bool? @checked = null, bool enabled = true)
 	{
 		this.Id = id;
 		this.Text = text;
-		this.Checked = @checked;
+		this.Checked = @checked ?? false;
+		this.IsCheckable = @checked.HasValue;
 		this.Enabled = enabled;
 	}
 

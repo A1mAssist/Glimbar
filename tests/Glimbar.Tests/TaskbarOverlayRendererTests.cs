@@ -1,5 +1,6 @@
 using System.IO;
 using System.Reflection;
+using Glimbar.Core.Common;
 using Glimbar.Scene;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Platform.Windows;
@@ -66,6 +67,96 @@ public sealed class TaskbarOverlayRendererTests
 		Assert.Equal(8, fitted.Width);
 		Assert.Equal(8, fitted.Height);
 		Assert.Same(fitted, TaskbarOverlayRenderer.GetFittedTrayIcon(image, 8));
+	}
+
+	[Fact]
+	public void GetFittedTrayIcon_KeepsDistinctSizesForDockMagnification()
+	{
+		using SKImage image = CreateImage(16, 16, SKColors.White);
+
+		SKImage normal = TaskbarOverlayRenderer.GetFittedTrayIcon(image, 16);
+		SKImage enlarged = TaskbarOverlayRenderer.GetFittedTrayIcon(image, 22);
+
+		Assert.Same(image, normal);
+		Assert.Equal(22, enlarged.Width);
+		Assert.Equal(22, enlarged.Height);
+		Assert.Same(enlarged, TaskbarOverlayRenderer.GetFittedTrayIcon(image, 22));
+		Assert.Same(image, TaskbarOverlayRenderer.GetFittedTrayIcon(image, 16));
+	}
+
+	[Fact]
+	public void DockSwell_MagnifiesEveryRightSideSlotAndKeepsContentInsideItsSlot()
+	{
+		using SKImage trayIcon = CreateImage(16, 16, new SKColor(120, 230, 80));
+		using var renderer = new TaskbarOverlayRenderer();
+		var scene = new TaskbarScene(
+			[],
+			new Dictionary<string, SKImage>(),
+			[
+				new TrayIconState("qq", "QQ", trayIcon, true),
+				new TrayIconState("hidden", "Hidden", trayIcon, false),
+			],
+			new QuickStatus(new NetworkSnapshot(NetworkKind.Wifi, 4), 0.6f, false, true, 79, false),
+			TaskbarExtras.Empty,
+			new DateTime(2026, 12, 15, 12, 30, 0),
+			_ => false,
+			input: new LanguageTag.LanguageTagValue("ENG", "US"));
+		var layout = renderer.BuildArrangement(scene);
+		const float layoutWidth = 520f;
+		const float layoutHeight = 160f;
+		float origin = TaskbarOverlayRenderer.GetSlotOriginX(layoutWidth, layout, 1f);
+
+		using SKBitmap baseline = RenderRightSide(renderer, scene, layout, layoutWidth, layoutHeight, null);
+		int barTop = (int)MathF.Round(layoutHeight - TaskbarOverlayRenderer.BarHeightDip);
+		foreach (TaskbarSlotKind kind in new[]
+		{
+			TaskbarSlotKind.TrayMore, TaskbarSlotKind.Tray, TaskbarSlotKind.Input,
+			TaskbarSlotKind.Quick, TaskbarSlotKind.Clock, TaskbarSlotKind.Bell,
+		})
+		{
+			int index = 0;
+			while (index < layout.Slots.Count && layout.Slots[index].Slot.Kind != kind)
+			{
+				index++;
+			}
+			if (index == layout.Slots.Count)
+			{
+				index = -1;
+			}
+			Assert.True(index >= 0, $"Missing slot kind {kind}");
+			PlacedSlot placed = layout.Slots[index];
+			DockSwell swell = TaskbarLayoutMetrics.BuildDockSwell(layout, placed.X + placed.Slot.Width / 2f, 1f, 140);
+			using SKBitmap magnified = RenderRightSide(renderer, scene, layout, layoutWidth, layoutHeight, swell);
+
+			var normalBounds = new SKRectI(
+				(int)MathF.Ceiling(origin + placed.X) + 2,
+				barTop + 4,
+				(int)MathF.Floor(origin + placed.X + placed.Slot.Width) - 2,
+				barTop + (int)TaskbarOverlayRenderer.BarHeightDip - 4);
+			var enlargedBounds = new SKRectI(
+				(int)MathF.Ceiling(origin + swell.Offsets[index]) + 2,
+				normalBounds.Top,
+				(int)MathF.Floor(origin + swell.Offsets[index] + swell.Widths[index]) - 2,
+				barTop + (int)TaskbarOverlayRenderer.BarHeightDip - 4);
+			int normalInk = CountBrightPixels(baseline, normalBounds);
+			int enlargedInk = CountBrightPixels(magnified, enlargedBounds);
+			Assert.True(normalInk > 10, $"Expected {kind} to draw visible content at rest, got {normalInk}.");
+			Assert.True(enlargedInk > normalInk * 1.15f,
+				$"Expected {kind} to grow when the pointer is over it, got {normalInk} -> {enlargedInk} pixels.");
+		}
+
+		if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_RENDER_DIR") is { Length: > 0 } renderDirectory)
+		{
+			Directory.CreateDirectory(renderDirectory);
+			foreach (TaskbarSlotKind kind in new[] { TaskbarSlotKind.Tray, TaskbarSlotKind.Input, TaskbarSlotKind.Quick, TaskbarSlotKind.Clock, TaskbarSlotKind.Bell })
+			{
+				PlacedSlot placed = Assert.Single(layout.Slots, entry => entry.Slot.Kind == kind);
+				using SKBitmap preview = RenderRightSide(renderer, scene, layout, layoutWidth, layoutHeight,
+					TaskbarLayoutMetrics.BuildDockSwell(layout, placed.X + placed.Slot.Width / 2f, 1f, 140));
+				using SKData png = preview.Encode(SKEncodedImageFormat.Png, 100);
+				File.WriteAllBytes(Path.Combine(renderDirectory, $"dock-swell-{kind.ToString().ToLowerInvariant()}.png"), png.ToArray());
+			}
+		}
 	}
 
 	[Theory]
@@ -366,6 +457,32 @@ public sealed class TaskbarOverlayRendererTests
 		renderer.DrawQuickStatus(canvas, SKRect.Create(0f, 0f, 140f, 46f), status);
 		canvas.Flush();
 		return bitmap;
+	}
+
+	private static SKBitmap RenderRightSide(TaskbarOverlayRenderer renderer, TaskbarScene scene, TaskbarArrangement layout,
+		float layoutWidth, float layoutHeight, DockSwell? swell)
+	{
+		var bitmap = new SKBitmap((int)layoutWidth, (int)layoutHeight);
+		using var canvas = new SKCanvas(bitmap);
+		var pointer = new TaskbarPointer(-1, -1, null, 0f) { Swell = swell };
+		renderer.DrawTaskbar(canvas, 1f, layoutWidth, layoutHeight, scene, layout, layout.Width, pointer);
+		canvas.Flush();
+		return bitmap;
+	}
+
+	private static int CountBrightPixels(SKBitmap bitmap, SKRectI bounds)
+	{
+		int count = 0;
+		for (int y = Math.Max(0, bounds.Top); y < Math.Min(bitmap.Height, bounds.Bottom); y++)
+		for (int x = Math.Max(0, bounds.Left); x < Math.Min(bitmap.Width, bounds.Right); x++)
+		{
+			SKColor pixel = bitmap.GetPixel(x, y);
+			if (pixel.Alpha > 0 && Math.Max(pixel.Red, Math.Max(pixel.Green, pixel.Blue)) > 100)
+			{
+				count++;
+			}
+		}
+		return count;
 	}
 
 	private static int CountVisiblePixels(SKBitmap bitmap, int left, int right)

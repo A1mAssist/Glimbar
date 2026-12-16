@@ -36,6 +36,16 @@ public static class QuickPartLayout
 		};
 	}
 
+	public static string GetContextMenuUri(QuickPart part)
+	{
+		return part switch
+		{
+			QuickPart.Network => "ms-settings:network-status",
+			QuickPart.Volume => "ms-settings:apps-volume",
+			_ => "ms-settings:powersleep",
+		};
+	}
+
 	public static float ApplyVolumeSteps(float volume, int steps)
 	{
 		if (steps == 0)

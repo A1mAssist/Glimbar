@@ -16,6 +16,9 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
+	private const int TaskbarAppOpen = 1, TaskbarAppTogglePin = 2, TaskbarAppClose = 3;
+	private const int TaskbarAppEndTask = 6, TaskbarAppRunAsAdmin = 7, TaskbarAppReveal = 8;
+
 	private void HandleTaskbarSlotContextMenu(TaskbarScene scene, TaskbarSlot slot, SKPointI clickPoint)
 	{
 		var app = slot.Kind == TaskbarSlotKind.App && slot.Index < scene.Apps.Count ? scene.Apps[slot.Index] : null;
@@ -82,55 +85,57 @@ internal sealed partial class IslandController
 		ShowTaskbarAppMenu(app, anchorPoint);
 	}
 
-	private void ShowTaskbarAppMenu(TaskbarApp app, PixelPoint anchorPoint)
+	internal static List<TrayMenuItem> BuildTaskbarAppMenuItems(TaskbarApp app, string? path)
 	{
-		const int open = 1, togglePin = 2, close = 3, endTask = 6, runAsAdmin = 7, reveal = 8;
-		string? path = app.LaunchPath ?? _taskbarShellHost?.ShellState.Running.GetValueOrDefault(app.AppKey)?.LaunchPath;
 		var items = new List<TrayMenuItem>();
 		if (path != null)
 		{
-			items.Add(new TrayMenuItem(open, GlimbarLocalization.Translate(app.IsRunning ? "New window" : "Open")));
+			items.Add(new TrayMenuItem(TaskbarAppOpen, GlimbarLocalization.Translate(app.IsRunning ? "New window" : "Open")));
 			if (LaunchTargetClassifier.CanRunAsAdministrator(path))
-				items.Add(new TrayMenuItem(runAsAdmin, GlimbarLocalization.Translate("Run as administrator")));
+				items.Add(new TrayMenuItem(TaskbarAppRunAsAdmin, GlimbarLocalization.Translate("Run as administrator")));
 			if (AppTargetResolver.IsResolvableTarget(path))
-				items.Add(new TrayMenuItem(reveal, GlimbarLocalization.Translate("Open file location")));
+				items.Add(new TrayMenuItem(TaskbarAppReveal, GlimbarLocalization.Translate("Open file location")));
 		}
-		items.Add(new TrayMenuItem(togglePin, GlimbarLocalization.Translate(app.IsPinned ? "Unpin from taskbar" : "Pin to taskbar"),
+		items.Add(new TrayMenuItem(TaskbarAppTogglePin, GlimbarLocalization.Translate(app.IsPinned ? "Unpin from taskbar" : "Pin to taskbar"),
 			enabled: app.IsPinned || path != null));
 		if (app.IsRunning)
 		{
 			items.Add(TrayMenuItem.Separator);
-			if (ProcessTerminator.IsTaskbarEndTaskEnabled() || app.Windows.Any(window => _closedTaskbarWindowHandles.Contains(window.Handle)))
-				items.Add(new TrayMenuItem(endTask, GlimbarLocalization.Translate("End task")));
-			items.Add(new TrayMenuItem(close, GlimbarLocalization.Translate(app.Windows.Count > 1 ? "Close all windows" : "Close window")));
+			items.Add(new TrayMenuItem(TaskbarAppClose, GlimbarLocalization.Translate(app.Windows.Count > 1 ? "Close all windows" : "Close window")));
+			items.Add(new TrayMenuItem(TaskbarAppEndTask, GlimbarLocalization.Translate("End task")));
 		}
+		return items;
+	}
 
+	private void ShowTaskbarAppMenu(TaskbarApp app, PixelPoint anchorPoint)
+	{
+		string? path = app.LaunchPath ?? _taskbarShellHost?.ShellState.Running.GetValueOrDefault(app.AppKey)?.LaunchPath;
+		var items = BuildTaskbarAppMenuItems(app, path);
 		nint monitor = GetTaskbarWindowHandle();
 		ShowTaskbarPopupMenu(items, command =>
 		{
 			switch (command)
 			{
-				case open when path != null:
+				case TaskbarAppOpen when path != null:
 					TaskbarShellHost.StartAppFromTaskbar(path, monitor);
 					TrackExpectedTaskbarWindow(app.AppKey, monitor);
 					break;
-				case runAsAdmin when path != null:
+				case TaskbarAppRunAsAdmin when path != null:
 					TaskbarShellHost.StartAppAsAdministrator(path);
 					TrackExpectedTaskbarWindow(app.AppKey, monitor);
 					break;
-				case reveal when path != null:
+				case TaskbarAppReveal when path != null:
 					ShellFileReveal.OpenFileLocation(path, app.Name);
 					break;
-				case togglePin:
+				case TaskbarAppTogglePin:
 					PinOrUnpinTaskbarApp(app, path);
 					break;
-				case endTask:
+				case TaskbarAppEndTask:
 					ProcessTerminator.EndTasksForWindows(app.Windows.Select(window => window.Handle));
 					break;
-				case close:
+				case TaskbarAppClose:
 					foreach (var window in app.Windows)
 						_taskbarShellHost?.CloseTaskWindow(window.Handle);
-					WatchClosedTaskbarApp(app);
 					break;
 			}
 		}, anchorPoint);
@@ -195,21 +200,6 @@ internal sealed partial class IslandController
 			if (opened != null || nowSeconds >= expected.Until)
 				_expectedTaskbarWindows.RemoveAt(index);
 		}
-	}
-
-	private void WatchClosedTaskbarApp(TaskbarApp app)
-	{
-		var handles = app.Windows.Select(window => window.Handle).ToArray();
-		RunAfterDelay(3000, () =>
-		{
-			var stillOpen = handles.Where(ShellWin32Interop.IsWindow).ToArray();
-			if (stillOpen.Length == 0)
-				return;
-
-			_closedTaskbarWindowHandles.UnionWith(stillOpen);
-			_closedTaskbarWindowHandles.RemoveWhere(handle => !ShellWin32Interop.IsWindow(handle));
-			AppLogger.Log($"Taskbar: {app.Name} stayed open after Close window: End task offered in its menu");
-		});
 	}
 
 	private const int StartMenuInstalledApps = 1, StartMenuMobilityCentre = 2, StartMenuPowerOptions = 3;

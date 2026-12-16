@@ -7,6 +7,7 @@ using Glimbar.Core.Taskbar;
 using Glimbar.Taskbar;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Platform.Interop;
+using SkiaSharp;
 
 namespace Glimbar.App;
 
@@ -27,6 +28,11 @@ internal sealed partial class IslandController
 		// Pinyin shows two glyphs: the mode glyph toggles Chinese/English, while the
 		// IME glyph switches keyboards. Other compact labels are a single mode glyph.
 		return value.InputMethod != "拼" || clickX < slotMidX;
+	}
+
+	internal static bool SlotUsesNativeRightClick(TaskbarSlotKind kind)
+	{
+		return kind is TaskbarSlotKind.Quick or TaskbarSlotKind.Input;
 	}
 
 	private void HandleTaskbarClick(TaskbarPress press)
@@ -51,7 +57,7 @@ internal sealed partial class IslandController
 			{
 				return;
 			}
-			if (press.Button == TaskbarButton.Right)
+			if (press.Button == TaskbarButton.Right && !SlotUsesNativeRightClick(slot.Kind))
 			{
 				HandleTaskbarSlotContextMenu(scene, slot, press.Point);
 				return;
@@ -94,7 +100,10 @@ internal sealed partial class IslandController
 					ShellPanelLauncher.OpenNotificationCenter();
 					break;
 				case TaskbarSlotKind.Input:
-					CycleKeyboardLayout(InputClickTogglesMode(scene.Input, press.Point.X, press.SlotOnScreen.MidX));
+					if (press.Button == TaskbarButton.Right)
+						ShowInputIndicatorContextMenu(press.Point);
+					else
+						CycleKeyboardLayout(InputClickTogglesMode(scene.Input, press.Point.X, press.SlotOnScreen.MidX));
 					break;
 				case TaskbarSlotKind.Desktop:
 					TaskbarDesktopMinimizer.MinimizeFullscreenWindows(EnumerateTaskWindows());
@@ -104,6 +113,19 @@ internal sealed partial class IslandController
 					break;
 			}
 		}
+	}
+
+	private void ShowInputIndicatorContextMenu(SKPointI clickPoint)
+	{
+		const int languagePreferences = 1;
+		ShowTaskbarPopupMenu(
+		[
+			new TrayMenuItem(languagePreferences, GlimbarLocalization.Translate("Language preferences"))
+		], command =>
+		{
+			if (command == languagePreferences)
+				TaskbarShellHost.StartApp("ms-settings:regionlanguage");
+		}, new PixelPoint { X = clickPoint.X, Y = clickPoint.Y });
 	}
 
 	private void ActivateTaskbarSlot(TaskbarOverlayController bar, TaskbarSlot slot)
