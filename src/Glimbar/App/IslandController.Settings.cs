@@ -227,6 +227,7 @@ internal sealed partial class IslandController
 	{
 		controller.SlimWhenCovered = settings.SlimWhenCovered;
 		controller.SetHiddenUntilHover(settings.HiddenUntilHover);
+		controller.SetShowMediaWhenHidden(settings.ShowMediaWhenHidden);
 		controller.SetTitleInPill(settings.TitleInPill);
 		controller.SetCornerRoundness(RevealGeometry.NormalizePercent(settings.CornerRoundness));
 		controller.SetTopGap(settings.TopGapDip);

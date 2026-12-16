@@ -196,6 +196,7 @@ internal sealed partial class IslandController
 		copy.AgentsEnabled = source.AgentsEnabled;
 		copy.SetTilesEnabled(source.TilesEnabled);
 		copy.SetMediaSessionAvailable(source.HasMediaSession);
+		copy.SetMediaPlaying(source.IsMediaPlaying);
 		copy.SetTickerStripVisible(source.ShowTickerStrip);
 		copy.UpdateWidgetColumnCount(source.WidgetColumnCount);
 		copy.SetShelfRowCount(source.ShelfRowCount);

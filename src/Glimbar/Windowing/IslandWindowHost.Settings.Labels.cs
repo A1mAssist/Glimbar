@@ -84,7 +84,9 @@ internal static partial class IslandWindowHost
 		public static readonly SettingText Position = new("Position",
 			"Where the island sits: along the top edge, or upright against the left or right side, where it opens sideways into the same card. On a side another screen touches, the island stays at the top.");
 		public static readonly SettingText HiddenUntilHover = new("Hidden until hover",
-			"Nothing on screen until you rest the pointer on the island's edge, where it would be; then the card opens as usual. Volume, notifications, reminders and a call or recording in progress still show.");
+			"Nothing on screen until you rest the pointer on the island's edge, where it would be; then the card opens as usual. Volume, notifications, reminders and a call or recording in progress still show. Turn on the setting below to also show music while it plays.");
+		public static readonly SettingText ShowMediaWhenHidden = new("Show music while hidden",
+			"Keep the island visible while music is playing. Paused players and everything else stay hidden until you point at it.");
 		public static readonly SettingText OpenDelay = new("Open delay",
 			"How long the pointer rests on the island before it opens. Over browser tabs and games it always waits a little longer, so it never pops open on the way past.");
 		public static readonly SettingText ReverseScrolling = new("Reverse scrolling on the island",
@@ -358,8 +360,6 @@ internal static partial class IslandWindowHost
 			"Adds hooks to Codex's hooks.json. Codex asks you to trust new hooks once: type /hooks in Codex and trust Glimbar's.");
 		public static readonly SettingText Antigravity = new("Antigravity",
 			"Adds hooks to Antigravity's hooks.json, for the app and the CLI. They load in the next conversation; /hooks in the CLI lists them. Glimbar never answers for a tool: Antigravity still asks you.");
-		public static readonly SettingText Hermes = new("Hermes",
-			"Adds an outbound webhook to Hermes's config.yaml. It takes effect in the next Hermes session.");
 		public static readonly SettingText AddAnAgent = new("Add an agent", "The name it shows under on the island.");
 
 		// Tools
@@ -379,6 +379,5 @@ internal static partial class IslandWindowHost
 		public static readonly SettingText Version = new("Copy version");
 		public static readonly SettingText CrashReport = new("Something went wrong?",
 			"Saves recent logs to a ZIP file on your desktop without sending them.");
-		public static readonly SettingText Footprint = new("Memory and CPU", "Measured with this window open; closed, Glimbar uses less.");
 	}
 }

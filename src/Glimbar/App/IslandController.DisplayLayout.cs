@@ -107,7 +107,9 @@ internal sealed partial class IslandController
 	private void InitializePanelState(CardPanelController controller)
 	{
 		controller.LastPanel = _lastCardPanel = (Enum.TryParse<CardPanel>(_settings.LastPanel, out var result) ? result : CardPanel.Media);
-		controller.SetMediaSessionAvailable(_mediaSession.Snapshot.HasSession);
+		var media = _mediaSession.Snapshot;
+		controller.SetMediaSessionAvailable(media.HasSession);
+		controller.SetMediaPlaying(media.HasSession && media.IsPlaying);
 		controller.SetFocusTimerActive(_focusTimer.IsActive());
 		controller.UpdateWidgetColumnCount(_remindersExpanded ? 2 : global::Glimbar.Core.Widgets.Data.WidgetArrangementBuilder.GetColumnCountForList(GetEnabledWidgetTiles(_settings)));
 		controller.SetTickerStripVisible(global::Glimbar.Core.Widgets.Data.PriceAlert.Parse(_settings.TickerSymbols).Symbols.Length > 0);

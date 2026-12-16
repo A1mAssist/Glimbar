@@ -51,6 +51,20 @@ public sealed class SettingsPersistenceTests : IDisposable
 	}
 
 	[Fact]
+	public void ShowMediaWhenHiddenDefaultsOffAndPersistsIndependently()
+	{
+		File.WriteAllText(MainFile, "{\"NoteText\":\"older\"}");
+		var store = new SettingsStore(MainFile);
+		Assert.False(store.Load().ShowMediaWhenHidden);
+		store.Save(store.Load() with { HiddenUntilHover = true, ShowMediaWhenHidden = true });
+		var restored = new SettingsStore(MainFile).Load();
+		Assert.True(restored.HiddenUntilHover);
+		Assert.True(restored.ShowMediaWhenHidden);
+		store.Save(restored with { ShowMediaWhenHidden = false });
+		Assert.False(new SettingsStore(MainFile).Load().ShowMediaWhenHidden);
+	}
+
+	[Fact]
 	public void EverythingSearchPersistsExplicitOffAndDefaultsOnForOlderFiles()
 	{
 		File.WriteAllText(MainFile, """{"NoteText":"older"}""");

@@ -94,62 +94,7 @@ internal static partial class IslandWindowHost
 
 	private static void BuildAdvancedPage(StackPanel panel, AppSettings settings, Action<Func<AppSettings, AppSettings>> update)
 	{
-		string version = GetAppVersion();
 		panel.Children.Add(CreateSectionHeading("Diagnostics"));
 		panel.Children.Add(BuildSettingsSection(BuildCrashReportRow(), BuildHardwareAccelerationRow(settings, update)));
-		panel.Children.Add(CreateSectionHeading("Footprint"));
-		var meter = new FootprintMeter();
-		FootprintSample? latest = null;
-		var copyButton = CreateTextButton("Copy as image");
-		ToolTipService.SetShowOnDisabled(copyButton, true);
-		Grid footprint = BuildSettingRow(Labels.Footprint, copyButton, true);
-		var measurement = (TextBlock)((Panel)footprint.Children[0]).Children[0];
-		void BeginMeasurement()
-		{
-			latest = null;
-			if (copyButton.Tag is DispatcherTimer feedback) StopFeedbackTimer(feedback);
-			copyButton.Content = GlimbarLocalization.Translate("Copy as image");
-			measurement.Text = GlimbarLocalization.Translate("Measuring…");
-			copyButton.IsEnabled = false;
-			copyButton.ToolTip = GlimbarLocalization.Translate("Copy is available after the first sample.");
-			AutomationProperties.SetHelpText(copyButton, (string)copyButton.ToolTip);
-			meter.Reset();
-		}
-		BeginMeasurement();
-		copyButton.Click += (_, _) =>
-		{
-			if (latest is not { } sample)
-				return;
-			bool copied = FootprintCardRenderer.TryCopyToClipboard(FootprintCardRenderer.RenderPng(version, sample));
-			ShowTemporaryButtonText(copyButton, "Copy as image", copied ? "✓ " + GlimbarLocalization.Translate("Copied") : GlimbarLocalization.Translate("The clipboard is busy. Try again."));
-		};
-		panel.Children.Add(BuildSettingsSection(footprint));
-		var timer = new DispatcherTimer { Interval = _footprintRefreshInterval };
-		timer.Tick += (_, _) =>
-		{
-			if (Window.GetWindow(panel)?.WindowState == WindowState.Minimized)
-				return;
-			var sample = meter.Sample();
-			latest = sample;
-			measurement.Text = GlimbarLocalization.TranslateFormat("Using {0} MB · {1}% CPU right now", FootprintCardRenderer.FormatMeasurement(sample.MegaBytes), FootprintCardRenderer.FormatMeasurement(sample.CpuPercent));
-			if (!copyButton.IsEnabled)
-			{
-				copyButton.IsEnabled = true;
-				copyButton.ToolTip = null;
-				AutomationProperties.SetHelpText(copyButton, "");
-			}
-		};
-		panel.IsVisibleChanged += (_, change) =>
-		{
-			if (change.NewValue is true)
-			{
-				BeginMeasurement();
-				timer.Start();
-			}
-			else
-			{
-				timer.Stop();
-			}
-		};
 	}
 }

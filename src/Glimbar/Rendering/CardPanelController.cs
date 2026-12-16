@@ -19,7 +19,9 @@ internal readonly record struct CardPanelModeState(
 	bool FocusTimerActive,
 	LiveActivity CurrentLiveActivity,
 	bool OverlayActive,
-	bool AllowExpansionWithoutMedia);
+	bool AllowExpansionWithoutMedia,
+	bool ShowMediaWhenHidden = false,
+	bool MediaPlaying = false);
 
 internal static class CardPanelModeRules
 {
@@ -55,7 +57,8 @@ internal static class CardPanelModeRules
 			return IslandMode.Hud;
 		}
 
-		if (state.HiddenUntilHover && state.CurrentLiveActivity == LiveActivity.None)
+		bool mediaPlaying = state.ShowMediaWhenHidden && state.MediaPlaying;
+		if (state.HiddenUntilHover && state.CurrentLiveActivity == LiveActivity.None && !mediaPlaying)
 		{
 			return IslandMode.Hidden;
 		}
@@ -68,6 +71,7 @@ internal static class CardPanelModeRules
 		return state.HasMediaSession && !IsIdleFaceVisible(state)
 			|| state.FocusTimerActive
 			|| state.CurrentLiveActivity != LiveActivity.None
+			|| mediaPlaying
 			? IslandMode.Compact
 			: IslandMode.Idle;
 	}
@@ -157,6 +161,8 @@ public sealed class CardPanelController
 
 	public bool HasMediaSession { get; private set; }
 
+	public bool IsMediaPlaying => _mediaPlaying;
+
 	public bool AnimateIdleFace { get; private set; }
 
 	public bool FocusTimerActive { get; private set; }
@@ -176,6 +182,10 @@ public sealed class CardPanelController
 	public bool SlimWhenCovered { get; set; } = true;
 
 	private bool _hiddenUntilHover;
+
+	private bool _showMediaWhenHidden;
+
+	private bool _mediaPlaying;
 
 	private float? _idleWidthOverride;
 
@@ -272,7 +282,9 @@ public sealed class CardPanelController
 			FocusTimerActive: FocusTimerActive,
 			CurrentLiveActivity: CurrentLiveActivity,
 			OverlayActive: OverlayActive,
-			AllowExpansionWithoutMedia: CanExpand);
+			AllowExpansionWithoutMedia: CanExpand,
+			ShowMediaWhenHidden: _showMediaWhenHidden,
+			MediaPlaying: _mediaPlaying);
 	}
 
 	private CardPanel ResolvePanelForExpansion()
@@ -295,6 +307,24 @@ public sealed class CardPanelController
 		if (_hiddenUntilHover != enabled)
 		{
 			_hiddenUntilHover = enabled;
+			RecomputeMode();
+		}
+	}
+
+	public void SetShowMediaWhenHidden(bool enabled)
+	{
+		if (_showMediaWhenHidden != enabled)
+		{
+			_showMediaWhenHidden = enabled;
+			RecomputeMode();
+		}
+	}
+
+	public void SetMediaPlaying(bool playing)
+	{
+		if (_mediaPlaying != playing)
+		{
+			_mediaPlaying = playing;
 			RecomputeMode();
 		}
 	}

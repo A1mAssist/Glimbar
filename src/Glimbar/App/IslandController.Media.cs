@@ -143,6 +143,12 @@ internal sealed partial class IslandController
 		bool available = _mediaPresence.Update(snapshot.HasSession, nowSeconds);
 		foreach (var window in _islandWindows)
 		{
+			bool playing = snapshot.HasSession && snapshot.IsPlaying;
+			if (window.PanelController.IsMediaPlaying != playing)
+			{
+				window.PanelController.SetMediaPlaying(playing);
+				window.NeedsRedraw = true;
+			}
 			if (window.PanelController.HasMediaSession == available) continue;
 			window.PanelController.SetMediaSessionAvailable(available);
 			window.NeedsRedraw = true;

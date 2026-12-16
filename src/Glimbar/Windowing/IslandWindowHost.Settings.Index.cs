@@ -79,6 +79,7 @@ internal static partial class IslandWindowHost
 		Add(Labels.Monitor);
 		Add(Labels.Position);
 		Add(Labels.HiddenUntilHover);
+		Add(Labels.ShowMediaWhenHidden);
 		Add(Labels.OpenDelay);
 		Add(Labels.ReverseScrolling);
 		Add(Labels.AnimationSpeed);
@@ -264,7 +265,6 @@ internal static partial class IslandWindowHost
 		Add(AgentConnectionText(AgentKind.Claude, Labels.ClaudeCode));
 		Add(AgentConnectionText(AgentKind.Codex, Labels.Codex));
 		Add(AgentConnectionText(AgentKind.Antigravity, Labels.Antigravity));
-		Add(AgentConnectionText(AgentKind.Hermes, Labels.Hermes));
 		Add(Labels.AddAnAgent);
 		foreach (string name in settings.CustomAgents) Add(CustomAgentText(name, settings.NotifyPort));
 
@@ -282,7 +282,6 @@ internal static partial class IslandWindowHost
 		page = "Advanced";
 		Add(Labels.ProcessorDrawing(D3D12CompositionRenderer.AffectedAdapterName != null));
 		Add(Labels.CrashReport, aliases: Actions("Diagnostics", "Save report"));
-		Add(Labels.Footprint, aliases: Actions("Footprint", "Copy as image", "Measuring…"));
 
 		page = "About";
 		Add(Labels.Version);

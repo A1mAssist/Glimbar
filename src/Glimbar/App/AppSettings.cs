@@ -121,6 +121,7 @@ public sealed partial record AppSettings
 	public string Monitor { get; set; } = "";
 	public int HoverDelayMs { get; set; } = 150;
 	public bool HiddenUntilHover { get; set; }
+	public bool ShowMediaWhenHidden { get; set; }
 	public bool ReverseIslandScroll { get; set; }
 	public bool ShowLyrics { get; set; }
 	public bool TitleInPill { get; set; }

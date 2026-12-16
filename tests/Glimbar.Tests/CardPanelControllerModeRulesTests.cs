@@ -148,13 +148,35 @@ public sealed class CardPanelControllerModeRulesTests
 	}
 
 	[Fact]
-	public void HiddenUntilHoverYieldsToLiveActivityButNotPassiveMedia()
+	public void HiddenUntilHoverCanShowPlayingMediaWithoutRevealingPausedPlayers()
 	{
 		var state = new CardPanelModeState { HasMediaSession = true, HiddenUntilHover = true };
 		Assert.Equal(IslandMode.Hidden, CardPanelModeRules.DetermineMode(state));
+		var playing = state with { MediaPlaying = true };
+		Assert.Equal(IslandMode.Hidden, CardPanelModeRules.DetermineMode(playing));
+		Assert.Equal(IslandMode.Compact, CardPanelModeRules.DetermineMode(playing with { ShowMediaWhenHidden = true }));
+		Assert.Equal(IslandMode.Hidden, CardPanelModeRules.DetermineMode(playing with { ShowMediaWhenHidden = true, MediaPlaying = false }));
 		var recording = state with { CurrentLiveActivity = LiveActivity.Recording };
 		Assert.Equal(IslandMode.Compact, CardPanelModeRules.DetermineMode(recording));
 		Assert.Equal(IslandMode.Slim, CardPanelModeRules.DetermineMode(recording with { Covered = true, SlimWhenCovered = true }));
+	}
+
+	[Fact]
+	public void MediaVisibilitySettingRecomputesTheLiveControllerMode()
+	{
+		var controller = new CardPanelController(new IslandMetrics());
+		controller.SetHiddenUntilHover(true);
+		controller.SetMediaSessionAvailable(true);
+		controller.SetMediaPlaying(true);
+		Assert.Equal(IslandMode.Hidden, controller.Mode);
+
+		controller.SetShowMediaWhenHidden(true);
+		Assert.Equal(IslandMode.Compact, controller.Mode);
+		controller.SetMediaPlaying(false);
+		Assert.Equal(IslandMode.Hidden, controller.Mode);
+
+		controller.SetLiveActivity(LiveActivity.Recording);
+		Assert.Equal(IslandMode.Compact, controller.Mode);
 	}
 
 	[Fact]

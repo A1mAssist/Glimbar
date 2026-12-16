@@ -104,7 +104,6 @@ internal static partial class IslandWindowHost
 		"lockapp",
 		"shellhost"
 	};
-	private static readonly TimeSpan _footprintRefreshInterval = TimeSpan.FromSeconds(2L);
 	private static readonly TimeSpan _buttonTextResetInterval = TimeSpan.FromSeconds(2L);
 
 	private static Brush _windowSurfaceBrush = CreateRgbBrush(28, 28, 30);

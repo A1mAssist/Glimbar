@@ -694,6 +694,8 @@ public sealed class SettingsPageInteractionTests
 		Assert.NotEmpty(RegisteredRows);
 		Assert.All(RegisteredRows, entry => Assert.Equal("General", entry.Page));
 		var index = IslandWindowHost.BuildSettingsIndex(settings, FakeContext());
+		page.Select("AI agents");
+		Assert.DoesNotContain(Find<TextBlock>(page.Viewer), label => label.Text == "Hermes");
 		foreach (string name in AllPages)
 			page.Select(name);
 

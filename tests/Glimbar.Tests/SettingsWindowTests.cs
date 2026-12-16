@@ -280,13 +280,8 @@ public sealed class SettingsWindowTests(Xunit.Abstractions.ITestOutputHelper out
 					if (i == 0)
 					{
 						Click(Find<Button>(content).Single(button => AutomationProperties.GetName(button) == GlimbarLocalization.Translate("Advanced")));
-						var copy = Find<Button>(content).Single(button => Equals(button.Content, GlimbarLocalization.Translate("Copy as image")));
-						Assert.False(copy.IsEnabled);
-						Assert.True(ToolTipService.GetShowOnDisabled(copy));
-						Assert.Equal(GlimbarLocalization.Translate("Copy is available after the first sample."), AutomationProperties.GetHelpText(copy));
-						PumpUntil(() => copy.IsEnabled);
-						Assert.Null(copy.ToolTip);
-						Assert.Empty(AutomationProperties.GetHelpText(copy));
+						Assert.DoesNotContain(Find<TextBlock>(content), text => text.Text == GlimbarLocalization.Translate("Footprint"));
+						Assert.DoesNotContain(Find<Button>(content), button => Equals(button.Content, GlimbarLocalization.Translate("Copy as image")));
 						var input = Find<TextBox>(content).Single(box => AutomationProperties.GetName(box) == "搜索设置");
 						var viewer = Find<WheelScrollViewer>(((DockPanel)content.Content).Children[2]).First();
 						var source = (HwndSource)PresentationSource.FromVisual(input)!;
@@ -296,16 +291,10 @@ public sealed class SettingsWindowTests(Xunit.Abstractions.ITestOutputHelper out
 						Assert.Contains("高级", AutomationProperties.GetName(oldResult));
 						Assert.NotEmpty(AutomationProperties.GetHelpText(oldResult));
 						input.Text = "复制为图片";
-						Click(oldResult);
-						Assert.False(Press(input, source, Key.Enter, preview: true).Handled);
-						Assert.Equal("复制为图片", input.Text);
 						WaitForSearch(viewer);
-						Assert.Contains("内存和 CPU", AutomationProperties.GetName(Assert.Single(Find<Button>(viewer))));
-						Assert.True(Press(input, source, Key.Enter, preview: true).Handled);
-						Assert.Empty(input.Text);
-						Assert.Contains(copy, Find<Button>(viewer));
-						PumpUntil(() => copy.IsVisible);
-						Assert.False(copy.IsEnabled);
+						Assert.Empty(Find<Button>(viewer));
+						Assert.Contains(Find<TextBlock>(viewer), label => label.Text == GlimbarLocalization.TranslateFormat("Nothing matches “{0}”", input.Text));
+						Assert.Equal("复制为图片", input.Text);
 						input.Text = "游戏";
 						Assert.True(Press(input, source, Key.Escape, preview: true).Handled);
 						Assert.Empty(input.Text);
@@ -456,10 +445,8 @@ public sealed class SettingsWindowTests(Xunit.Abstractions.ITestOutputHelper out
 			Assert.IsType<BitmapImage>(Assert.Single(Find<System.Windows.Controls.Image>(chinese._viewer)).Source);
 			chinese.SavePreview("about-zh-Hans.png");
 			chinese.Select("高级");
-			Assert.Equal(new[] { "保存报告", "复制为图片" }, Find<Button>(chinese._viewer).Select(button => button.Content as string));
-			var copy = Find<Button>(chinese._viewer).Single(button => Equals(button.Content, "复制为图片"));
-			Assert.False(copy.IsEnabled);
-			Assert.True(copy.Opacity < 1);
+			Assert.Equal(new[] { "保存报告" }, Find<Button>(chinese._viewer).Select(button => button.Content as string));
+			Assert.DoesNotContain(Find<TextBlock>(chinese._viewer), text => text.Text == "资源占用");
 			chinese.SavePreview("advanced-zh-Hans.png");
 			chinese._search.Text = "玻璃";
 			WaitForSearch(chinese._viewer);
@@ -618,7 +605,8 @@ public sealed class SettingsWindowTests(Xunit.Abstractions.ITestOutputHelper out
 			Select("About");
 			Assert.Equal("Copy version", Assert.Single(Find<Button>(_viewer)).Content);
 			Select("Advanced");
-			Assert.Equal(new[] { "Save report", "Copy as image" }, Find<Button>(_viewer).Select(button => button.Content as string));
+			Assert.Equal(new[] { "Save report" }, Find<Button>(_viewer).Select(button => button.Content as string));
+			Assert.DoesNotContain(Find<TextBlock>(_viewer), text => text.Text == "Footprint");
 			Select("Appearance");
 			object previous = _viewer.Content;
 			_search.Text = "no_such_option_349";
@@ -757,6 +745,20 @@ public sealed class SettingsWindowTests(Xunit.Abstractions.ITestOutputHelper out
 			monitors.Single(item => Equals(item.Tag, "")).IsChecked = true;
 			Assert.False(_saved.AllMonitors);
 			Assert.Equal("", _saved.Monitor);
+			var hoverOnly = Switch("Hidden until hover");
+			var music = Switch("Show music while hidden");
+			Assert.False(music.IsChecked);
+			Assert.False(music.IsEnabled);
+			hoverOnly.IsChecked = true;
+			Assert.True(music.IsEnabled);
+			music.IsChecked = true;
+			Assert.True(_saved.HiddenUntilHover && _saved.ShowMediaWhenHidden);
+			hoverOnly.IsChecked = false;
+			Assert.False(music.IsEnabled);
+			hoverOnly.IsChecked = true;
+			Assert.True(music.IsChecked);
+			music.IsChecked = false;
+			Assert.False(_saved.ShowMediaWhenHidden);
 		}
 
 		public void CheckHotkeyEdits(HwndSource source)

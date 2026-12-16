@@ -46,6 +46,16 @@ internal static partial class IslandWindowHost
 					? current with { AllMonitors = true }
 					: current with { AllMonitors = false, Monitor = choice }), 460);
 			SetElementEnabled(monitor, Context.MonitorCount > 1 || selectedMonitor.Length > 0 || Current.AllMonitors);
+			var hiddenUntilHover = BuildToggleRow(Labels.HiddenUntilHover,
+				Current.HiddenUntilHover, Toggle((state, enabled) => state with { HiddenUntilHover = enabled }));
+			var showMediaWhenHidden = BuildToggleRow(Labels.ShowMediaWhenHidden,
+				Current.ShowMediaWhenHidden, Toggle((state, enabled) => state with { ShowMediaWhenHidden = enabled }), Current.HiddenUntilHover);
+			var showMediaToggle = showMediaWhenHidden.Children.OfType<ToggleSwitch>().First();
+			hiddenUntilHover.Children.OfType<ToggleSwitch>().First().Toggled += enabled =>
+			{
+				SetElementEnabled(showMediaWhenHidden, enabled);
+				showMediaToggle.IsEnabled = enabled;
+			};
 			island.Children.Add(BuildSettingsSection(
 				BuildOptionRow(Labels.Position,
 					[("Left", "Left"), ("Center", "Center"), ("Right", "Right"), ("LeftEdge", "Left side"), ("RightEdge", "Right side")],
@@ -56,8 +66,8 @@ internal static partial class IslandWindowHost
 						UpdateSliders();
 					}, 460),
 				margin, height, monitor,
-				BuildToggleRow(Labels.HiddenUntilHover,
-					Current.HiddenUntilHover, Toggle((state, enabled) => state with { HiddenUntilHover = enabled })),
+				hiddenUntilHover,
+				showMediaWhenHidden,
 				BuildSliderRow(Labels.OpenDelay,
 					Current.HoverDelayMs, 0, 1500, value => Update(current => current with { HoverDelayMs = value }), " ms"),
 				BuildToggleRow(Labels.ReverseScrolling,
