@@ -14,7 +14,7 @@ namespace Glimbar.Windowing;
 internal static partial class IslandWindowHost
 {
 	private static void TrackPopupDismiss(Window window, (int Left, int Top, int Right, int Bottom)? opener = null, nint ownerHwnd = 0, bool keepTopmost = false,
-		Func<bool>? keepForForeground = null)
+		Func<bool>? keepForForeground = null, Func<bool>? suspendDismiss = null)
 	{
 		int previousButtons = ReadMouseButtonMask();
 		bool escapeWasDown = Win32NativeApi.GetAsyncKeyState(27) < 0;
@@ -51,7 +51,7 @@ internal static partial class IslandWindowHost
 			bool lostFocus = foreground != initialForeground && foreground != popupHandle &&
 				(ownerHwnd == 0 || foreground != ownerHwnd) &&
 				!(keepForForeground is { } keepsOpen && keepsOpen());
-			if (StandstillEligibility.IsEligible(pressed && !overPopup && !overOpener, escapePressed,
+			if (!(suspendDismiss is { } suspended && suspended()) && StandstillEligibility.IsEligible(pressed && !overPopup && !overOpener, escapePressed,
 				lostFocus, lostFocus && Win32NativeApi.IsWindowVisible(foreground), keepTopmost))
 			{
 				timer.Stop();

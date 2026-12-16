@@ -378,7 +378,7 @@ internal sealed partial class TaskbarShellHost
 			{
 				trayProcessId = cachedProcess.ProcessId;
 			}
-			icons.Add((new TrayIconState(GetTrayIconId(trayIcon), TrayIconTitleResolver.Resolve(trayIcon.Title, trayIcon.Path), image, visible, trayProcessId), key));
+			icons.Add((new TrayIconState(GetTrayIconId(trayIcon), TrayIconTitleResolver.Resolve(trayIcon.Title, trayIcon.Path), image, visible, trayProcessId) { PreferenceKey = key }, key));
 		}
 		return TrayIconVisibilityReader.SortByWindowsOrder(icons, _trayVisibility.OrderByKey, icon => icon.Key)
 			.Select(icon => icon.State)

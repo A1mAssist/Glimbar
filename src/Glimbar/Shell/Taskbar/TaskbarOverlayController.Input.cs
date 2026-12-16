@@ -33,6 +33,8 @@ internal sealed partial class TaskbarOverlayController
 
 	public bool HasPointerInteraction()
 	{
+		if (_trayDrag != null) return true;
+		if (_dragSettleKey != null) return true;
 		if (_hoveredSlotIndex < 0 && _pressedSlotIndex < 0)
 		{
 			return IsPreviewOpen;
@@ -93,6 +95,10 @@ internal sealed partial class TaskbarOverlayController
 	public bool UpdatePointerInteraction(double nowSeconds, bool checkZOrder, bool cursorValid, PixelPoint cursor, nint foreignForegroundWindow)
 	{
 		_nowSeconds = nowSeconds;
+		if ((_trayDrag != null || _pinDrag != null) && Win32NativeApi.GetAsyncKeyState(27) < 0)
+		{
+			CancelPointerGesture();
+		}
 		if (_fullscreen)
 		{
 			return false;
@@ -125,8 +131,8 @@ internal sealed partial class TaskbarOverlayController
 		}
 		var (x, y) = ScreenToLayout(cursor.X, cursor.Y);
 		bool overBar = HitTestBar(x, y);
-		_overlayWindow.SetClickThrough(!overBar && _pressedSlotIndex < 0);
-		if (overBar && _pressedSlotIndex < 0)
+		_overlayWindow.SetClickThrough(!overBar && _pressedSlotIndex < 0 && _trayDrag == null);
+		if (overBar && _pressedSlotIndex < 0 && _trayDrag == null)
 		{
 			UpdateHover(x, y);
 		}
@@ -206,17 +212,42 @@ internal sealed partial class TaskbarOverlayController
 
 	private void ClearPointerState()
 	{
-		if (_hoveredSlotIndex >= 0 || _pressedSlotIndex >= 0)
+		if (_hoveredSlotIndex >= 0 || _pressedSlotIndex >= 0 || _pinDrag != null || _trayPreview != null)
 		{
+			bool hadPinDrag = _pinDrag != null;
+			string? pinKey = GetDraggedSlotKey();
 			_hoveredSlotIndex = _pressedSlotIndex = -1;
 			_pinDrag = null;
+			_trayPreview = null;
 			_tooltipReady = false;
+			if (hadPinDrag) EndPinDragScale(pinKey);
 			NeedsRedraw = true;
 		}
 	}
 
+	private string? GetDraggedSlotKey()
+	{
+		if (_pinDrag == null || _pressedSlotIndex < 0 || _pressedSlotIndex >= _layout.Slots.Count)
+		{
+			return null;
+		}
+		return _layout.Slots[_pressedSlotIndex].Slot.Key;
+	}
+
+	private void HandlePointerLeave()
+	{
+		// Mouse-leave can arrive after capture starts. Keep the gesture until release/cancel.
+		if (_pressedSlotIndex < 0) ClearPointerState();
+	}
+
 	private void HandlePointerMove()
 	{
+		if (_trayDrag != null)
+		{
+			Win32NativeApi.GetCursorPos(out PixelPoint dragCursor);
+			TrayDragMoved?.Invoke(_trayDrag.Id, dragCursor);
+			return;
+		}
 		var (x, y) = ScreenToLayout(_overlayWindow.MousePosition.X + _windowLeft, _overlayWindow.MousePosition.Y + _windowTop);
 		if (_pressedSlotIndex < 0 || !TryUpdatePinDrag(x, y))
 		{
@@ -229,15 +260,35 @@ internal sealed partial class TaskbarOverlayController
 		float layoutX = x - GetSlotOriginX();
 		if (_pinDrag == null)
 		{
-			_pinDrag = PinnedSlotDrag.TryBegin(_layout, _pressedSlotIndex, x - _pressPoint.X, _pressPoint.Y - y, IsPinnedSlot);
+			if (_pressedSlotIndex < 0 || _pressedSlotIndex >= _layout.Slots.Count) return false;
+			var slot = _layout.Slots[_pressedSlotIndex].Slot;
+			if (slot.Kind == TaskbarSlotKind.Tray &&
+				TaskbarItemLayout.IsSignificantMovement(x - _pressPoint.X, MathF.Abs(_pressPoint.Y - y)))
+			{
+				_trayDrag = new BarTrayDrag(slot.Key, _pressedSlotIndex);
+				_hoveredSlotIndex = -1;
+				_tooltipReady = false;
+				_hoverStartedAt = double.MaxValue;
+				_pinDrag = null;
+				NeedsRedraw = true;
+				TrayDragStarted?.Invoke(slot.Key);
+				Win32NativeApi.GetCursorPos(out PixelPoint cursor);
+				TrayDragMoved?.Invoke(slot.Key, cursor);
+				return _trayDrag != null;
+			}
+			_pinDrag = PinnedSlotDrag.TryBegin(_layout, _pressedSlotIndex, x - _pressPoint.X,
+				MathF.Abs(_pressPoint.Y - y), candidate => candidate.Kind == TaskbarSlotKind.App);
 			if (_pinDrag == null)
 			{
 				return false;
 			}
+			_hoveredSlotIndex = -1;
 			_tooltipReady = false;
 			_hoverStartedAt = double.MaxValue;
+			BeginPinDragScale();
 		}
-		_pinDrag.Move(_layout, layoutX, GetBarBounds().Top - y);
+		_pinDrag.Move(_layout, layoutX, IsPinnedSlot?.Invoke(_layout.Slots[_pressedSlotIndex].Slot) == true
+			? GetBarBounds().Top - y : 0f);
 		NeedsRedraw = true;
 		return true;
 	}
@@ -317,10 +368,34 @@ internal sealed partial class TaskbarOverlayController
 			offsets[pressedIndex] = Math.Clamp(left, layout.Slots[_pinnedSlots[0]].X, layout.Slots[_pinnedSlots[^1]].X);
 			return offsets;
 		}
+
+		internal string? GetBeforeKey(TaskbarArrangement layout)
+		{
+			var order = TaskbarSlotSorter.MoveItem(_pinnedSlots, SourceRank, TargetRank);
+			return TargetRank + 1 < order.Count ? layout.Slots[order[TargetRank + 1]].Slot.Key : null;
+		}
 	}
 
 	private void HandleLeftButton(bool pressed)
 	{
+		if (!pressed && _trayDrag != null)
+		{
+			var trayDrag = _trayDrag;
+			_trayDrag = null;
+			_trayPreview = null;
+			_pressedSlotIndex = -1;
+			if (_pinDrag != null)
+			{
+				_pinDrag = null;
+				EndPinDragScale(null);
+			}
+			OverlayWindow.ReleaseMouseCapture();
+			Win32NativeApi.GetCursorPos(out PixelPoint dragCursor);
+			TrayDragEnded?.Invoke(trayDrag.Id, dragCursor, false);
+			RefreshHoverFromCursor();
+			NeedsRedraw = true;
+			return;
+		}
 		if (pressed)
 		{
 			RefreshHoverFromCursor();
@@ -340,19 +415,27 @@ internal sealed partial class TaskbarOverlayController
 			}
 			_activationTick = 0L;
 			_pressedSlotIndex = _hoveredSlotIndex;
-			_pinDrag = null;
+			if (_pinDrag != null)
+			{
+				_pinDrag = null;
+				EndPinDragScale(null);
+			}
 			Win32NativeApi.GetCursorPos(out PixelPoint cursor);
 			var (x, y) = ScreenToLayout(cursor.X, cursor.Y);
 			_pressPoint = new SKPoint(x, y);
 			_overlayWindow.CaptureMouse();
-			RaiseSlotClick(_pressedSlotIndex, TaskbarButton.Left, true);
+			// Defer tray callbacks until release so a drag cannot activate the tray application.
+			if (_layout.Slots[_pressedSlotIndex].Slot.Kind != TaskbarSlotKind.Tray)
+				RaiseSlotClick(_pressedSlotIndex, TaskbarButton.Left, true);
 		}
 		else
 		{
 			int pressedIndex = _pressedSlotIndex;
 			var drag = _pinDrag;
+			string? pinKey = GetDraggedSlotKey();
 			_pressedSlotIndex = -1;
 			_pinDrag = null;
+			if (drag != null) EndPinDragScale(pinKey);
 			OverlayWindow.ReleaseMouseCapture();
 			if (drag != null)
 			{
@@ -365,13 +448,19 @@ internal sealed partial class TaskbarOverlayController
 				}
 				else if (drag.SourceRank != drag.TargetRank)
 				{
-					PinReorderRequested?.Invoke(drag.SourceRank, drag.TargetRank);
+					if (AppReorderRequested is { } reorder && pressedIndex >= 0 && pressedIndex < _layout.Slots.Count)
+						reorder(_layout.Slots[pressedIndex].Slot.Key, drag.GetBeforeKey(_layout));
+					else
+						PinReorderRequested?.Invoke(drag.SourceRank, drag.TargetRank);
 				}
 				RefreshHoverFromCursor();
 			}
 			else if (IsClickRelease(pressedIndex))
 			{
+				if (_layout.Slots[pressedIndex].Slot.Kind == TaskbarSlotKind.Tray)
+					RaiseSlotClick(pressedIndex, TaskbarButton.Left, true);
 				RaiseSlotClick(pressedIndex, TaskbarButton.Left, false);
+				RefreshHoverFromCursor();
 			}
 		}
 		_tooltipReady = false;
@@ -387,7 +476,9 @@ internal sealed partial class TaskbarOverlayController
 		}
 		Win32NativeApi.GetCursorPos(out PixelPoint cursor);
 		var (x, y) = ScreenToLayout(cursor.X, cursor.Y);
-		bool clicked = TaskbarHitTester.IsNearActiveSlot(pressedIndex, _hoveredSlotIndex, x - _pressPoint.X, _pressPoint.Y - y, HitTestBar(x, y));
+		bool overBar = HitTestBar(x, y);
+		int underPointer = overBar ? TaskbarLayoutBuilder.HitTestSlot(_layout, x - GetSlotOriginX()) : -1;
+		bool clicked = TaskbarHitTester.IsNearActiveSlot(underPointer, pressedIndex, x - _pressPoint.X, _pressPoint.Y - y, overBar);
 		if ((TaskbarActivator.LoopDebugEnabled & clicked) && pressedIndex != _hoveredSlotIndex)
 		{
 			AppLogger.Log($"Taskbar: let go on slot {_hoveredSlotIndex} after pressing slot {pressedIndex}, "

@@ -76,6 +76,9 @@ internal sealed partial class IslandController
 		bool allTray = _settings.TaskbarAllTrayIcons;
 		bool quiet = GetFocusAssistEnabled(nowSeconds);
 		if (_barInputs is { } previous && previous.WindowScreens == windowScreens && previous.Shell == shell &&
+			ReferenceEquals(previous.AppOrder, _settings.TaskbarAppOrder) &&
+			ReferenceEquals(previous.TrayOrder, _settings.TaskbarTrayOrder) &&
+			ReferenceEquals(previous.TrayVisibility, _settings.TaskbarTrayVisibility) &&
 			previous.Pins == pins && previous.Minute == clockBucket && previous.Music == media.HasSession &&
 			previous.Playing == media.IsPlaying && previous.Artwork == _mediaArtworkVersion &&
 			previous.Timer == timer && previous.Volume == volume && previous.Power == power &&
@@ -93,7 +96,8 @@ internal sealed partial class IslandController
 		return new BarInputs(windowScreens, shell, pins, clockBucket, media.HasSession, media.IsPlaying,
 			_mediaArtworkVersion, timer, volume, power, network, allTray, keyboard.Layout, quiet,
 			keyboard.ChineseMode, _settings.TaskbarMediaControls, _settings.TaskbarClockSeconds,
-			isMicrosoftPinyin: keyboard.IsMicrosoftPinyin, showInputRegion: keyboard.ShowInputRegion);
+			isMicrosoftPinyin: keyboard.IsMicrosoftPinyin, showInputRegion: keyboard.ShowInputRegion)
+		{ AppOrder = _settings.TaskbarAppOrder, TrayOrder = _settings.TaskbarTrayOrder, TrayVisibility = _settings.TaskbarTrayVisibility };
 	}
 
 	private bool GetFocusAssistEnabled(double nowSeconds)
@@ -140,6 +144,7 @@ internal sealed partial class IslandController
 
 	internal static bool CanReuseTaskbarApps(BarInputs? previous, BarInputs next) =>
 		previous is not null && ReferenceEquals(previous.Pins, next.Pins) &&
+		ReferenceEquals(previous.AppOrder, next.AppOrder) &&
 		ReferenceEquals(previous.Shell.Windows, next.Shell.Windows) &&
 		ReferenceEquals(previous.Shell.Running, next.Shell.Running) && previous.WindowScreens == next.WindowScreens;
 
@@ -173,12 +178,13 @@ internal sealed partial class IslandController
 		var extras = new TaskbarExtras(inputs.ShowMediaControls && inputs.Music,
 			inputs.Playing, _mediaArtwork, inputs.Timer);
 		if (_barInputs is { } old && _taskbarScene is { } scene && ReferenceEquals(shell, old.Shell) &&
+			ReferenceEquals(inputs.TrayOrder, old.TrayOrder) && ReferenceEquals(inputs.TrayVisibility, old.TrayVisibility) &&
 			inputs.AllTray == old.AllTray && inputs.Keyboard == old.Keyboard &&
 			inputs.ShowMediaControls == old.ShowMediaControls &&
 			inputs.ShowClockSeconds == old.ShowClockSeconds)
 			return scene with { Apps = apps, Quick = quick, Extras = extras, Now = DateTime.Now,
 				ShowClockSeconds = inputs.ShowClockSeconds, Quiet = inputs.Quiet };
-		var tray = inputs.AllTray ? shell.Tray.Select(icon => icon with { Shown = true }).ToList().AsReadOnly() : shell.Tray;
+		var tray = ArrangeTrayIcons(shell.Tray, inputs.AllTray, inputs.TrayOrder, inputs.TrayVisibility);
 		LanguageTag.LanguageTagValue? language = inputs.InputKeyboard == 0 ? null
 			: LanguageTag.FromLanguageId(inputs.InputKeyboard, inputs.ChineseInputMode, inputs.IsMicrosoftPinyin);
 		// Without another loaded region for the same language, the subtitle distinguishes nothing.
@@ -207,10 +213,11 @@ internal sealed partial class IslandController
 			windows.Add(aliases.TryGetValue(window.AppKey, out var key) ? window with { AppKey = key } : window);
 		}
 
-		return TrayAppResolver.GroupWindowsWithPins(inputs.Pins.Pins, windows)
+		var apps = TrayAppResolver.GroupWindowsWithPins(inputs.Pins.Pins, windows)
 			.Select(app => !app.IsPinned && inputs.Shell.Running.TryGetValue(app.AppKey, out var running)
 				? app with { Name = running.Name } : app)
 			.ToList();
+		return TaskbarSlotSorter.OrderByKeySequence(apps, app => app.AppKey, inputs.AppOrder).ToList();
 	}
 
 	private BarPins GetBarPins()

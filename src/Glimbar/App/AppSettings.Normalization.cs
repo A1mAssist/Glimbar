@@ -31,6 +31,10 @@ public sealed partial record AppSettings
 			OpenOn = OpenOn ?? defaults.OpenOn,
 			LastPanel = LastPanel ?? defaults.LastPanel,
 			Language = GlimbarLocalization.NormalizeLanguagePreference(Language),
+			TaskbarAppOrder = (TaskbarAppOrder ?? []).Where(HasText).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+			TaskbarTrayOrder = (TaskbarTrayOrder ?? []).Where(HasText).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+			TaskbarTrayVisibility = TaskbarTrayVisibility == null ? new Dictionary<string, bool>()
+				: new Dictionary<string, bool>(TaskbarTrayVisibility.Where(pair => HasText(pair.Key)), StringComparer.OrdinalIgnoreCase),
 
 			Visualizer = Visualizer ?? defaults.Visualizer,
 			MusicBackground = MusicBackground ?? defaults.MusicBackground,

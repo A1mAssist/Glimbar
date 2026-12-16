@@ -11,6 +11,10 @@ namespace Glimbar.Shell.Taskbar;
 internal sealed partial class TaskbarOverlayController
 {
 	private readonly SpringState _widthSpring;
+	private readonly SpringState _dragScaleSpring = new(SpringSpec.FromResponse(0.26f, 0.8f), 1f);
+	private static readonly SpringSpec DragExpandSpec = SpringSpec.FromResponse(0.26f, 0.8f);
+	private static readonly SpringSpec DragSettleSpec = SpringSpec.Quick;
+	private string? _dragSettleKey;
 	private const float FirstFrameTimeoutSeconds = 0.5f;
 	private bool _dockSwellEnabled;
 	private int _dockScalePercent;
@@ -30,7 +34,8 @@ internal sealed partial class TaskbarOverlayController
 	public bool NeedsAnimationFrame()
 	{
 		bool attention = !_hidden && !ReduceMotion && HasFlashingScene();
-		bool still = !_slotAnimation.IsMoving && !_swellMoving && !_garlandMoving && !attention;
+		bool dragScaleMoving = !_dragScaleSpring.IsSettled || _dragSettleKey != null;
+		bool still = !_slotAnimation.IsMoving && !_swellMoving && !_garlandMoving && !attention && !dragScaleMoving;
 		if ((still || _hidden) && !_reveal.Moving)
 		{
 			return _waitingForFirstFrame;
@@ -64,13 +69,68 @@ internal sealed partial class TaskbarOverlayController
 			{
 				_swellAmount = 0f;
 			}
+			if (_pinDrag != null)
+			{
+				_dragScaleSpring.Spec = DragExpandSpec;
+				if (ReduceMotion) _dragScaleSpring.SnapTo(GetDragScaleTarget());
+				else _dragScaleSpring.SetTarget(GetDragScaleTarget());
+			}
+			NeedsRedraw = true;
+		}
+	}
+
+	private float GetDragScaleTarget() => Math.Clamp(_dockScalePercent, 110, 170) / 100f;
+
+	private void BeginPinDragScale()
+	{
+		_dragSettleKey = null;
+		_dragScaleSpring.Spec = DragExpandSpec;
+		if (ReduceMotion)
+			_dragScaleSpring.SnapTo(GetDragScaleTarget());
+		else
+			_dragScaleSpring.SetTarget(GetDragScaleTarget());
+		NeedsRedraw = true;
+	}
+
+	private void EndPinDragScale(string? settleKey)
+	{
+		bool settle = _pinDrag == null && settleKey is { Length: > 0 } && _dragScaleSpring.Position > 1.001f;
+		_dragSettleKey = settle ? settleKey : null;
+		_dragScaleSpring.Spec = DragSettleSpec;
+		if (ReduceMotion || !settle)
+		{
+			_dragScaleSpring.SnapTo(1f);
+			_dragSettleKey = null;
+		}
+		else
+		{
+			_dragScaleSpring.SetTarget(1f);
+		}
+		NeedsRedraw = true;
+	}
+
+	private void UpdatePinDragScale(float deltaSeconds)
+	{
+		if (_dragScaleSpring.IsSettled)
+		{
+			return;
+		}
+		float before = _dragScaleSpring.Position;
+		_dragScaleSpring.Step(deltaSeconds);
+		if (MathF.Abs(_dragScaleSpring.Position - before) > 0.0001f || _dragScaleSpring.IsSettled)
+		{
+			NeedsRedraw = true;
+		}
+		if (_dragScaleSpring.IsSettled && _pinDrag == null && _dragSettleKey != null)
+		{
+			_dragSettleKey = null;
 			NeedsRedraw = true;
 		}
 	}
 
 	private DockSwell? GetDockSwell()
 	{
-		if (!_dockSwellEnabled || _pinDrag != null || !(_swellAmount > SwellThreshold) || _layout.Slots.Count <= 0)
+		if (!_dockSwellEnabled || _pinDrag != null || _dragSettleKey != null || !(_swellAmount > SwellThreshold) || _layout.Slots.Count <= 0)
 		{
 			return null;
 		}
@@ -92,7 +152,7 @@ internal sealed partial class TaskbarOverlayController
 			return;
 		}
 		float targetAmount = 0f;
-		if (!_hidden && _pinDrag == null && _passCursorValid)
+		if (!_hidden && _pinDrag == null && _dragSettleKey == null && _passCursorValid)
 		{
 			PixelPoint cursor = _passCursor;
 			var (x, y) = ScreenToLayout(cursor.X, cursor.Y);
@@ -175,6 +235,7 @@ internal sealed partial class TaskbarOverlayController
 			_cachedSwell = null;
 			NeedsRedraw = true;
 		}
+		UpdatePinDragScale(deltaSeconds);
 		UpdateDockSwell(deltaSeconds);
 		UpdateGarland(deltaSeconds);
 		UpdateAttention(deltaSeconds);

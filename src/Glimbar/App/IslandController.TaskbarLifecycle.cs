@@ -111,6 +111,7 @@ internal sealed partial class IslandController
 				ActivateTaskbarSlot(overlay, hoveredSlot);
 			};
 			overlay.IsPinnedSlot = (TaskbarSlot runningSlot) => IsTaskbarAppRunning(overlay, runningSlot);
+			BindTaskbarOrdering(overlay);
 			overlay.PinReorderRequested += (int fromIndex, int toIndex) =>
 			{
 				_lastTaskbarOverlay = overlay;
@@ -191,6 +192,7 @@ internal sealed partial class IslandController
 					ActivateTaskbarSlot(overlay, clickedSlot);
 				};
 				overlay.IsPinnedSlot = (TaskbarSlot runningSlot) => IsTaskbarAppRunning(overlay, runningSlot);
+				BindTaskbarOrdering(overlay);
 				overlay.PinReorderRequested += (int fromIndex, int toIndex) =>
 				{
 					_lastTaskbarOverlay = overlay;

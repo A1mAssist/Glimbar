@@ -83,6 +83,7 @@ internal static partial class IslandWindowHost
 	private static Window? _iconFlyoutWindow;
 	private static IconFlyoutKind _iconFlyoutKind;
 	private static Action<IReadOnlyList<FlyoutIcon>>? _iconFlyoutUpdated;
+	internal static volatile IconFlyoutDrag? _iconFlyoutDrag;
 	private static Glimbar.Shell.Taskbar.TrayMenuGuard? _iconFlyoutMenuGuard;
 	private static readonly Duration _hoverFadeInDuration = TimeSpan.FromMilliseconds(110L);
 	private static readonly Duration _hoverFadeOutDuration = TimeSpan.FromMilliseconds(170L);
@@ -120,7 +121,7 @@ internal static partial class IslandWindowHost
 	private static Brush _rowBorderBrush = CreateArgbBrush(239, 237, 232, 38);
 	private static Brush _primaryTextBrush = CreateRgbBrush(239, 237, 232);
 	private static Brush _secondaryTextBrush = CreateRgbBrush(185, 182, 174);
-	private static Brush _accentBrush = CreateRgbBrush(10, 132, byte.MaxValue);
+	internal static Brush _accentBrush = CreateRgbBrush(10, 132, byte.MaxValue);
 	private static Brush _onAccentTextBrush = Brushes.White;
 	private static Brush _toggleOnTrackBrush = CreateRgbBrush(59, 157, byte.MaxValue);
 	private static Brush _toggleOnTextBrush = Brushes.Black;

@@ -98,6 +98,8 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 			canvas.ClipPath(outline, SKClipOperation.Intersect, antialias: true);
 			DrawSlots(canvas, scene, layout, pointer, bar, slotsLeft, swell);
 		}
+		DrawDraggedAppSlot(canvas, scene, layout, pointer, bar, slotsLeft);
+		DrawTrayDragGhost(canvas, scene, pointer);
 
 		// Lights and labels may extend outside the clipped taskbar.
 		if (showGarland)

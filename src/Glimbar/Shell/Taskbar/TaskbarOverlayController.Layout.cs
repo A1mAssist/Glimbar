@@ -147,10 +147,11 @@ internal sealed partial class TaskbarOverlayController
 		if (pressed is TaskbarSlot slot)
 		{
 			_pressedSlotIndex = TaskbarHitTester.IndexOfMatchingSlot(slot, layout.Slots);
-			if (_pinDrag != null && !_pinDrag.TryRemap(layout, _pressedSlotIndex, IsPinnedSlot))
+			if (_pinDrag != null && !_pinDrag.TryRemap(layout, _pressedSlotIndex, candidate => candidate.Kind == TaskbarSlotKind.App))
 			{
 				_pressedSlotIndex = -1;
 				_pinDrag = null;
+				EndPinDragScale(null);
 			}
 		}
 		else
@@ -158,7 +159,10 @@ internal sealed partial class TaskbarOverlayController
 			_pressedSlotIndex = -1;
 		}
 		if (_pinDrag != null && (pressed is null || _pressedSlotIndex < 0))
+		{
 			_pinDrag = null;
+			EndPinDragScale(null);
+		}
 		if (_hoveredSlotIndex >= 0 && hoveredIndex < 0)
 		{
 			_hoveredSlotIndex = -1;
@@ -172,7 +176,7 @@ internal sealed partial class TaskbarOverlayController
 		}
 		_previewSlotIndex = previewIndex;
 
-		if (_lastRenderedScene is null || ReduceMotion || _pinDrag != null)
+		if (_lastRenderedScene is null || ReduceMotion || _pinDrag != null || _dragSettleKey != null)
 		{
 			_slotAnimation.SnapTo(layout);
 			_widthSpring.SnapTo(1f);
@@ -219,7 +223,7 @@ internal sealed partial class TaskbarOverlayController
 
 	public int GetHoveredSlotIndex()
 	{
-		if (!_hidden && _pinDrag == null && _hoveredSlotIndex < _layout.Slots.Count)
+		if (!_hidden && _pinDrag == null && _dragSettleKey == null && _hoveredSlotIndex < _layout.Slots.Count)
 		{
 			return _hoveredSlotIndex;
 		}

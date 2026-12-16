@@ -108,6 +108,9 @@ public sealed partial record AppSettings
 	public bool AltTabAnimation { get; set; }
 	public string AltTabStyle { get; set; } = "ring";
 	public IReadOnlyList<TaskbarPin>? TaskbarPins { get; set; }
+	public IReadOnlyList<string> TaskbarAppOrder { get; set; } = [];
+	public IReadOnlyList<string> TaskbarTrayOrder { get; set; } = [];
+	public IReadOnlyDictionary<string, bool> TaskbarTrayVisibility { get; set; } = new Dictionary<string, bool>();
 	public bool OwnStart { get; set; } = true;
 	public string TaskbarStyle { get; set; } = "notch";
 	public string TaskbarPosition { get; set; } = "bottom";

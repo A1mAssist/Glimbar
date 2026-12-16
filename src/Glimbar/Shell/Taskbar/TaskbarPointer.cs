@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Glimbar.Core.Common;
+using SkiaSharp;
 
 namespace Glimbar.Shell.Taskbar;
 
@@ -36,6 +37,14 @@ public record struct TaskbarPointer
 	public DockSwell? Swell { get; set; } = null;
 
 	public bool PullsOff { get; set; } = false;
+
+	public float DraggedScale { get; set; } = 1f;
+
+	public string? DraggedTrayKey { get; set; }
+	public int DraggedTraySlot { get; set; } = -1;
+	public SKPoint DragPoint { get; set; }
+	public bool TrayHideTarget { get; set; }
+	public float? TrayInsertX { get; set; }
 
 	public void Deconstruct(out int hover, out int pressed, out string? label, out float labelX)
 	{

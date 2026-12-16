@@ -6,6 +6,9 @@ public sealed record TrayIconState
 {
 	public string Id { get; set; }
 
+	// Unlike the callback ID, this key survives an application's window being recreated.
+	public string PreferenceKey { get; init; }
+
 	public string Title { get; set; }
 
 	public SKImage? Icon { get; set; }
@@ -17,6 +20,7 @@ public sealed record TrayIconState
 	public TrayIconState(string id, string title, SKImage? icon, bool shown, int processId = 0)
 	{
 		this.Id = id;
+		PreferenceKey = id;
 		this.Title = title;
 		this.Icon = icon;
 		this.Shown = shown;

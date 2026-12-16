@@ -31,6 +31,10 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 	public event Action<TaskbarPress, int>? SlotMouseWheel;
 	public event Action<TaskbarSlot>? DragHoverActivationRequested;
 	public event Action<int, int>? PinReorderRequested;
+	public event Action<string, string?>? AppReorderRequested;
+	public event Action<string>? TrayDragStarted;
+	public event Action<string, PixelPoint>? TrayDragMoved;
+	public event Action<string, PixelPoint, bool>? TrayDragEnded;
 	public event Action<TaskbarSlot>? UnpinRequested;
 	public event Action<IReadOnlyList<string>, int>? FilesDropped;
 	public event Action? DisplayChanged;
@@ -91,7 +95,8 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 		_overlayWindow.KeepForegroundOnClick = IsPointerOverInputIndicator;
 		_overlayWindow.HitTest = HitTestOverlay;
 		_overlayWindow.MouseMoved += HandlePointerMove;
-		_overlayWindow.MouseLeft += ClearPointerState;
+		_overlayWindow.MouseLeft += HandlePointerLeave;
+		_overlayWindow.MouseCaptureLost += HandleCaptureLost;
 		_overlayWindow.LeftButtonChanged += HandleLeftButton;
 		_overlayWindow.MouseActivating += RecordForegroundBeforeActivation;
 		_overlayWindow.RightClicked += HandleRightClick;

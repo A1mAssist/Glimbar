@@ -18,7 +18,7 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
-	internal static void ShowIconFlyout(AppSettings settings, IconFlyoutKind kind, IReadOnlyList<FlyoutIcon> icons, double scale, (int Left, int Top, int Right, int Bottom) bar, (int Left, int Top, int Right, int Bottom) opener, nint ownerHwnd, OpenTiming openTiming, Action<FlyoutPress> onPress, Action onClosed)
+	internal static void ShowIconFlyout(AppSettings settings, IconFlyoutKind kind, IReadOnlyList<FlyoutIcon> icons, double scale, (int Left, int Top, int Right, int Bottom) bar, (int Left, int Top, int Right, int Bottom) opener, nint ownerHwnd, OpenTiming openTiming, Action<FlyoutPress> onPress, Action onClosed, Action<FlyoutDragEvent>? onDrag = null)
 	{
 		long startedAt = Environment.TickCount64;
 		StallWatchdog watchdog = StallWatchdog.WatchOperation($"the {kind} pop-up");
@@ -62,7 +62,21 @@ internal static partial class IslandWindowHost
 			Margin = new Thickness(6.0)
 		};
 		Dictionary<string, (Border Cell, FlyoutIcon Icon)> cells = new Dictionary<string, (Border, FlyoutIcon)>();
-		SyncFlyoutCells(iconGrid, cells, icons, (FlyoutIcon icon) => CreateFlyoutIconButton(icon, cellSize, scale, animate, onPress), scale);
+		IconFlyoutDrag? iconDrag = null;
+		Border MakeButton(FlyoutIcon icon)
+		{
+			Border button = CreateFlyoutIconButton(icon, cellSize, scale, animate, onPress);
+			if (iconDrag != null && button.Tag is FlyoutIconButton state) state.Drag = iconDrag;
+			return button;
+		}
+		SyncFlyoutCells(iconGrid, cells, icons, MakeButton, scale);
+		if (kind == IconFlyoutKind.TrayIcons && onDrag != null)
+		{
+			iconDrag = new IconFlyoutDrag(flyout, iconGrid, cells, onDrag);
+			foreach (var cell in cells.Values)
+				if (cell.Cell.Tag is FlyoutIconButton state) state.Drag = iconDrag;
+			_iconFlyoutDrag = iconDrag;
+		}
 		Border container = new Border
 		{
 			Child = iconGrid
@@ -90,7 +104,8 @@ internal static partial class IslandWindowHost
 				container.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
 				double width = container.DesiredSize.Width;
 				double height = container.DesiredSize.Height;
-				if (SyncFlyoutCells(iconGrid, cells, readOnlyList, (FlyoutIcon icon) => CreateFlyoutIconButton(icon, cellSize, scale, animate, onPress), scale))
+				iconDrag?.ResetForRebuild();
+				if (SyncFlyoutCells(iconGrid, cells, readOnlyList, MakeButton, scale))
 				{
 					container.InvalidateMeasure();
 					container.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -130,6 +145,8 @@ internal static partial class IslandWindowHost
 				_iconFlyoutWindow = null;
 				_iconFlyoutUpdated = null;
 				_iconFlyoutMenuGuard = null;
+				iconDrag?.Close();
+				if (ReferenceEquals(_iconFlyoutDrag, iconDrag)) _iconFlyoutDrag = null;
 			}
 			onClosed();
 		};
@@ -138,7 +155,8 @@ internal static partial class IslandWindowHost
 		_iconFlyoutMenuGuard = kind == IconFlyoutKind.TrayIcons ? new TrayMenuGuard() : null;
 		flyout.Show();
 		TrackPopupDismiss(flyout, opener, ownerHwnd, kind == IconFlyoutKind.TrayIcons,
-			keepForForeground: _iconFlyoutMenuGuard is { } menuGuard ? menuGuard.Poll : null);
+			keepForForeground: _iconFlyoutMenuGuard is { } menuGuard ? menuGuard.Poll : null,
+			suspendDismiss: () => _iconFlyoutDrag?.IsActive == true);
 		ShowPopupAt(flyout, container, ComputeFlyoutPlacement(flyout, bar, opener), animate, () =>
 		{
 			positioned = true;
@@ -267,6 +285,9 @@ internal static partial class IslandWindowHost
 		iconButton.ButtonBorder.MouseLeave += iconButton.OnMouseLeave;
 		iconButton.ButtonBorder.MouseDown += iconButton.OnMouseDown;
 		iconButton.ButtonBorder.MouseUp += iconButton.OnMouseUp;
+		iconButton.ButtonBorder.MouseMove += iconButton.OnMouseMove;
+		iconButton.ButtonBorder.LostMouseCapture += iconButton.OnLostMouseCapture;
+		iconButton.ButtonBorder.Tag = iconButton;
 		return iconButton.ButtonBorder;
 	}
 

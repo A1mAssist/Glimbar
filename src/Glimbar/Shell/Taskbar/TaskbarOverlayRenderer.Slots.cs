@@ -30,7 +30,7 @@ public sealed partial class TaskbarOverlayRenderer
 		}
 		for (int index = 0; index < layout.Slots.Count; index++)
 		{
-			if (index == pointer.Dragged)
+			if (index == pointer.Dragged || index == pointer.DraggedTraySlot)
 			{
 				continue;
 			}
@@ -45,6 +45,10 @@ public sealed partial class TaskbarOverlayRenderer
 			float left = slotsLeft + offset;
 			float width = swell?.Widths[index] ?? placed.Slot.Width;
 			var bounds = new SKRect(left, bar.Top, left + width, bar.Bottom);
+			if (pointer.TrayHideTarget && placed.Slot.Kind == TaskbarSlotKind.TrayMore)
+			{
+				DrawSlotHighlight(canvas, bounds, pressed: true);
+			}
 			if (index == pointer.Hover && pointer.Dragged < 0 && swell is null)
 			{
 				DrawSlotHighlight(canvas, bounds, index == pointer.Pressed);
@@ -55,8 +59,17 @@ public sealed partial class TaskbarOverlayRenderer
 			else
 				DrawSlot(canvas, placed.Slot, bounds, scene, scale);
 		}
+		if (pointer.TrayInsertX is float insertX)
+		{
+			float marker = slotsLeft + insertX;
+			var paint = Fill(Theme.Accent);
+			canvas.DrawRoundRect(SKRect.Create(marker - 1.25f, bar.Top + 9f, 2.5f, bar.Height - 18f), 1.25f, 1.25f, paint);
+		}
+	}
 
-		// The dragged slot paints over its neighbours only once the drag supplies a position.
+	private void DrawDraggedAppSlot(SKCanvas canvas, TaskbarScene scene, TaskbarArrangement layout,
+		TaskbarPointer pointer, SKRect bar, float slotsLeft)
+	{
 		int dragged = pointer.Dragged;
 		if (dragged < 0 || dragged >= layout.Slots.Count || pointer.Moved is null || !pointer.Moved.TryGetValue(dragged, out float dragX))
 		{
@@ -65,16 +78,58 @@ public sealed partial class TaskbarOverlayRenderer
 		TaskbarSlot slot = layout.Slots[dragged].Slot;
 		float dragLeft = slotsLeft + dragX;
 		var dragBounds = new SKRect(dragLeft, bar.Top, dragLeft + slot.Width, bar.Bottom);
+		float scale = Math.Clamp(pointer.DraggedScale, 1f, 1.75f);
 		if (pointer.PullsOff)
 		{
 			using var fade = new SKPaint { Color = SKColors.Black.WithAlpha(80) };
-			canvas.SaveLayer(dragBounds, fade);
-			DrawSlot(canvas, slot, dragBounds, scene, 1f);
+			canvas.SaveLayer(SKRect.Inflate(dragBounds, 24f, 24f), fade);
+			DrawSlot(canvas, slot, dragBounds, scene, scale);
 			canvas.Restore();
 			return;
 		}
-		DrawSlotHighlight(canvas, dragBounds, pressed: false);
-		DrawSlot(canvas, slot, dragBounds, scene, 1f);
+		DrawDraggedAppHighlight(canvas, dragBounds, scale);
+		DrawSlot(canvas, slot, dragBounds, scene, scale);
+	}
+
+	private void DrawDraggedAppHighlight(SKCanvas canvas, SKRect bounds, float scale)
+	{
+		float opacity = Math.Clamp((scale - 1f) * 5f, 0f, 1f);
+		if (opacity <= 0.001f)
+		{
+			return;
+		}
+		using var restore = new CanvasState(canvas);
+		SKRect plateBounds = bounds;
+		if (IsVertical)
+		{
+			float halfLift = scale > 1f ? DockLift * (scale - 1f) / 2f : 0f;
+			canvas.Translate(bounds.MidX, bounds.MidY - halfLift);
+			canvas.Concat(InverseEdgeTransform);
+			plateBounds = SKRect.Create(-bounds.Height / 2f, -bounds.Width / 2f + halfLift, bounds.Height, bounds.Width);
+		}
+		float grow = 24f * (scale - 1f);
+		var plate = SKRect.Create(plateBounds.Left + 1f, plateBounds.Top + 6f - grow,
+			plateBounds.Width - 2f, plateBounds.Height - 12f + grow);
+		var paint = Fill(ContrastColor.WithAlpha((byte)MathF.Round(30f * opacity)));
+		canvas.DrawRoundRect(plate, 10f, 10f, paint);
+	}
+
+	private void DrawTrayDragGhost(SKCanvas canvas, TaskbarScene scene, TaskbarPointer pointer)
+	{
+		if (pointer.DraggedTrayKey is not { Length: > 0 } key) return;
+		TrayIconState? tray = null;
+		for (int index = 0; index < scene.Tray.Count; index++)
+			if (scene.Tray[index].Id == key) { tray = scene.Tray[index]; break; }
+		if (tray?.Icon is null) return;
+		SKPoint point = pointer.DragPoint;
+		var tile = SKRect.Create(point.X - 15f, point.Y - 15f, 30f, 30f);
+		SKColor background = Theme.Glass ? Theme.Pill.WithAlpha(225) : Theme.Pill.WithAlpha(238);
+		canvas.DrawRoundRect(tile, 7f, 7f, Fill(background.WithAlpha(60)));
+		canvas.DrawRoundRect(SKRect.Inflate(tile, -1f, -1f), 6f, 6f, Fill(background));
+		PrepareStatusStroke(s_lightSurface ? new SKColor(0, 0, 0, 48) : new SKColor(255, 255, 255, 54));
+		_strokePaint.StrokeWidth = 1f;
+		canvas.DrawRoundRect(SKRect.Inflate(tile, -1f, -1f), 6f, 6f, _strokePaint);
+		DrawTrayIcon(canvas, tile, tray);
 	}
 
 	private void DrawTransitionSlot(SKCanvas canvas, TaskbarSlotVisual visual, SKRect bounds, TaskbarScene scene, float scale)

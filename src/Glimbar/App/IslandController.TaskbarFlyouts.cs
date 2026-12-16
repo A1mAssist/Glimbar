@@ -144,7 +144,8 @@ internal sealed partial class IslandController
 		AppLogger.Log($"Taskbar: the {label} pop-up asked for with {icons.Count} icon(s)");
 		UiDispatcher.Post(() => IslandWindowHost.ShowIconFlyout(settings, kind, icons, iconScale,
 			(strip.Left, strip.Top, strip.Right, strip.Bottom), (slot.Left, slot.Top, slot.Right, slot.Bottom),
-			owner, timing, click => PostToMainThread(() => onPress(click)), () => PostToMainThread(OnIconFlyoutClosed)));
+			owner, timing, click => PostToMainThread(() => onPress(click)), () => PostToMainThread(OnIconFlyoutClosed),
+			kind == IconFlyoutKind.TrayIcons ? drag => PostToMainThread(() => UpdateFlyoutTrayDrag(drag)) : null));
 	}
 
 	private void OnIconFlyoutClosed()

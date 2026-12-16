@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Glimbar.Platform.Windows;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Services.Integrations;
@@ -29,6 +30,9 @@ internal sealed partial class IslandController
 		public bool ShowMediaControls { get; set; }
 		public bool ShowClockSeconds { get; set; }
 		public bool Quiet { get; set; }
+		public IReadOnlyList<string> AppOrder { get; init; } = [];
+		public IReadOnlyList<string> TrayOrder { get; init; } = [];
+		public IReadOnlyDictionary<string, bool> TrayVisibility { get; init; } = new Dictionary<string, bool>();
 
 		public BarInputs(string windowScreens, ShellState shell, BarPins pins, long minute, bool music, bool playing,
 			int artwork, string? timer, VolumeSnapshot volume, PowerSnapshot power, NetworkSnapshot network,

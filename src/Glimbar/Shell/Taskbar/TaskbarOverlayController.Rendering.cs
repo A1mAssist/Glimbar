@@ -7,6 +7,7 @@ using Glimbar.Core.Clipboard;
 using Glimbar.Core.Common;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Taskbar.Model;
+using Glimbar.Core.Taskbar;
 using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
 using Glimbar.Windowing;
@@ -80,7 +81,8 @@ internal sealed partial class TaskbarOverlayController
 
 	private bool IsCaptureIdle()
 	{
-		if (!_hidden && !HasPointerInteraction() && _pinDrag == null && _swellAmount < 0.001f && !_slotAnimation.IsMoving)
+		if (!_hidden && !HasPointerInteraction() && _pinDrag == null && _dragSettleKey == null &&
+			_dragScaleSpring.IsSettled && _swellAmount < 0.001f && !_slotAnimation.IsMoving)
 		{
 			return Environment.TickCount64 >= _fullCaptureUntil;
 		}
@@ -146,13 +148,55 @@ internal sealed partial class TaskbarOverlayController
 		SaveGlassBackdrop(frame.Backdrop);
 		int hover = _hoveredSlotIndex >= 0 || _previewSlotIndex >= _layout.Slots.Count ? _hoveredSlotIndex : _previewSlotIndex;
 		var offsets = _pinDrag?.GetOffsets(_layout);
+		int dragged = _pinDrag != null && _pressedSlotIndex >= 0 && _pressedSlotIndex < _layout.Slots.Count
+			? _pressedSlotIndex : -1;
+		IReadOnlyDictionary<int, float>? moved = offsets;
+		float draggedScale = dragged >= 0 ? MathF.Max(1f, _dragScaleSpring.Position) : 1f;
+		if (_pinDrag == null && _dragSettleKey is { Length: > 0 } settleKey)
+		{
+			for (int index = 0; index < _layout.Slots.Count; index++)
+			{
+				TaskbarSlot slot = _layout.Slots[index].Slot;
+				if (slot.Kind != TaskbarSlotKind.App || slot.Key != settleKey) continue;
+				dragged = index;
+				moved = new Dictionary<int, float> { [index] = _layout.Slots[index].X };
+				draggedScale = MathF.Max(1f, _dragScaleSpring.Position);
+				break;
+			}
+		}
 		var pointer = new TaskbarPointer(hover, _pressedSlotIndex, _pinDrag is { PullsOff: false } ? null : label, GetLabelX(offsets))
 		{
-			Dragged = _pinDrag != null ? _pressedSlotIndex : -1,
-			Moved = offsets,
+			Dragged = dragged,
+			Moved = moved,
+			DraggedScale = draggedScale,
 			Swell = GetDockSwell(),
 			PullsOff = _pinDrag?.PullsOff == true
 		};
+		if (_trayPreview is { } trayPreview)
+		{
+			var dragPoint = ScreenToLayout(trayPreview.ScreenPoint.X, trayPreview.ScreenPoint.Y);
+			pointer.DragPoint = new SKPoint(dragPoint.X, dragPoint.Y);
+			if (trayPreview.ShowGhost)
+			{
+				pointer.DraggedTrayKey = trayPreview.Id;
+				pointer.TrayHideTarget = trayPreview.HideTarget;
+			}
+			if (trayPreview.OverBar && !trayPreview.HideTarget)
+			{
+				var trayOffsets = GetTrayDragOffsets(trayPreview.Id, trayPreview.BeforeKey);
+				if (trayOffsets != null)
+				{
+					for (int index = 0; index < _layout.Slots.Count; index++)
+						if (_layout.Slots[index].Slot.Kind == TaskbarSlotKind.Tray && _layout.Slots[index].Slot.Key == trayPreview.Id)
+							pointer.DraggedTraySlot = index;
+					pointer.Moved = trayOffsets;
+				}
+				else
+				{
+					pointer.TrayInsertX = GetTrayInsertX(trayPreview.BeforeKey);
+				}
+			}
+		}
 		_lastFrameHadFileDrag = IsDraggingFiles();
 		_lastFileDragPoint = _fileDropTarget?.DragPoint ?? default(NativePoint);
 		_renderer.UseDisplayPixelGeometry = _taskbarRenderer.CanUseDisplayPixelGeometry();
@@ -228,7 +272,8 @@ internal sealed partial class TaskbarOverlayController
 
 	private float GetLabelX(IReadOnlyDictionary<int, float>? offsets)
 	{
-		if (offsets != null && offsets.TryGetValue(_pressedSlotIndex, out float offset))
+		if (offsets != null && _pressedSlotIndex >= 0 && _pressedSlotIndex < _layout.Slots.Count &&
+			offsets.TryGetValue(_pressedSlotIndex, out float offset))
 		{
 			return GetSlotOriginX() + offset + _layout.Slots[_pressedSlotIndex].Slot.Width / 2f;
 		}

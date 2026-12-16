@@ -118,7 +118,8 @@ internal sealed partial class TaskbarOverlayController
 		bool animate = !ReduceMotion && !_fullscreen;
 		if (hide)
 		{
-			ClearPointerState();
+			if (_trayDrag != null || _pinDrag != null) CancelPointerGesture();
+			else ClearPointerState();
 			_reveal = _reveal.StartHiding(animate && !_waitingForFirstFrame);
 			if (_reveal.Gone)
 			{
