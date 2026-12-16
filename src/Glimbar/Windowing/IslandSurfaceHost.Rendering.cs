@@ -4,6 +4,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Glimbar.App;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Platform.Graphics;
 using Glimbar.Rendering;
 using Glimbar.Scene;
 using Glimbar.Services.Integrations;
@@ -15,24 +16,32 @@ internal sealed partial class IslandSurfaceHost
 {
 	private SKImage? _backdrop;
 	private float _backdropScale;
+	private GlassBackdrop? _previewGlassBackdrop;
 
-	private void PaintBackdrop(SKCanvas canvas, int width, int height, float scale)
+	private void PaintBackdrop(SKCanvas canvas, int width, int height, float dpiScale)
 	{
-		if (_backdrop == null || _backdrop.Width != width || _backdrop.Height != height || _backdropScale != scale)
+		if (_backdrop == null || _backdrop.Width != width || _backdrop.Height != height || _backdropScale != dpiScale)
 		{
+			_previewGlassBackdrop = null;
 			_backdrop?.Dispose();
 			_backdrop = null;
-			using var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
-			if (surface == null)
+			_backdrop = CreatePreviewBackdrop(width, height, dpiScale: dpiScale);
+			_backdropScale = dpiScale;
+			if (_backdrop != null)
 			{
-				DrawPreviewBackdrop(canvas, width, height, scale);
-				return;
+				_previewGlassBackdrop = new GlassBackdrop(_backdrop, new SKPointI(0, 0),
+					EstimatePreviewLuminance(_backdrop), 1f);
 			}
-			DrawPreviewBackdrop(surface.Canvas, width, height, scale);
-			_backdrop = surface.Snapshot();
-			_backdropScale = scale;
 		}
-		canvas.DrawImage(_backdrop, 0, 0, new SKSamplingOptions(SKFilterMode.Nearest));
+		if (_backdrop != null)
+		{
+			canvas.DrawImage(_backdrop, 0, 0, new SKSamplingOptions(SKFilterMode.Nearest));
+		}
+		else
+		{
+			DrawNeutralPreviewBackdrop(canvas, width, height);
+			DrawPreviewFooterScrim(canvas, width, height, dpiScale);
+		}
 	}
 
 	private void PresentFrame(IslandRenderer renderer, double now)
@@ -81,7 +90,9 @@ internal sealed partial class IslandSurfaceHost
 			availableHeight / ((_metrics.MusicHeight * openScale + topGap) * size));
 		float previewScale = MathF.Min(fit, openFit);
 		_renderScale = previewScale * size;
-		PaintBackdrop(canvas, width, height, previewScale);
+		PaintBackdrop(canvas, width, height, dpiScale);
+		renderer.IslandBackdrop = _previewGlassBackdrop;
+		renderer.WindowOrigin = new SKPointI(0, 0);
 
 		var edge = IslandWindow.GetRequestedEdge(_settings.Position);
 		renderer.Side = IslandWindow.GetIslandSide(edge);

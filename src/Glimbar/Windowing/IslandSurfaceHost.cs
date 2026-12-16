@@ -399,6 +399,7 @@ internal sealed partial class IslandSurfaceHost : Border
 	private void DisposeRenderer()
 	{
 		_surfaceBitmap = null;
+		_previewGlassBackdrop = null;
 		_backdrop?.Dispose();
 		_backdrop = null;
 		_renderer?.Dispose();

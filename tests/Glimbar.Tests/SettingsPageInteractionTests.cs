@@ -66,6 +66,9 @@ public sealed class SettingsPageInteractionTests
 		draw.Invoke(host, [renderer, canvas, 780, 315, 1.5f, 1d]);
 		Assert.Equal(IslandSide.Right, renderer.Side);
 		Assert.Equal(0, renderer.SideCenterY);
+		Assert.NotNull(renderer.IslandBackdrop);
+		Assert.Equal(new SKPointI(0, 0), renderer.IslandBackdrop.Origin);
+		Assert.Equal(1f, renderer.IslandBackdrop.Scale);
 		host.ApplySettings(settings with { TaskbarPosition = "left" }, settings);
 		draw.Invoke(host, [renderer, canvas, 780, 315, 1.5f, 2d]);
 		Assert.Equal(0.73f, renderer.SideCenterY / renderer.StageHeight, 4);
