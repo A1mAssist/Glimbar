@@ -307,7 +307,7 @@
   "{0}-{1} of {2}, scroll for more": "第 {0}-{1} 项，共 {2} 项，滚动查看更多",
   "Notifications tab": "通知标签页",
   "A tab in the card that keeps the last 24 things the island said: notifications, finished exports and recordings, notices from scripts and your phone. Click one to open it.": "卡片中的一个标签页，保留灵动岛最近说过的 24 条内容：通知、完成的导出和录制、来自脚本和手机的提示。点击一项即可打开。",
-  "What the island says lands here. Click one to open it.": "灵动岛说过的话都在这里。点击即可打开。",
+  "What the island says lands here. Click one to open it.": "这里会显示灵动岛弹过的通知和提醒。点击即可打开。",
   "Pinned to the Web tab": "已固定到网页选项卡",
   "Playing in the background.": "正在后台播放。",
   "Show": "显示",
