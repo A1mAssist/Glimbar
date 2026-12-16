@@ -134,7 +134,7 @@ internal static partial class IslandWindowHost
 
 		private bool _isHiding;
 
-		private double _pendingScrollOffset = double.NaN;
+		private readonly HashSet<Border> _expandedFolderRows = new();
 
 		private bool _hasShown;
 

@@ -54,6 +54,7 @@ internal static partial class IslandWindowHost
 			RequestEverythingSearch(query);
 			_view = AppLauncherView.Search;
 			_showingLetterPicker = false;
+			_expandedFolderRows.Clear();
 			_rows.Clear();
 			_rowIndex = -1;
 			var apps = AppNameMatcher.SearchByRelevance(_apps.Concat(GetFilteredStartMenuApps()), app => app.Name, query, app => app.ShellPath)

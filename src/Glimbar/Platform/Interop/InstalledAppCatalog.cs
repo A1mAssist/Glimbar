@@ -152,6 +152,30 @@ internal static class InstalledAppCatalog
 		}
 	}
 
+	/// <summary>
+	/// The shell's own generic folder glyph, the one Explorer and Windows' Start list use.
+	/// </summary>
+	public static nint LoadFolderIconHandle(int pixelSize)
+	{
+		nint itemIdList = ParseShellPath(KnownFolderPath);
+		if (itemIdList == 0)
+		{
+			return 0;
+		}
+		try
+		{
+			ShellFileInfo fileInfo = default;
+			return SHGetFileInfo(itemIdList, 0u, ref fileInfo, (uint)Marshal.SizeOf<ShellFileInfo>(), PidlFlag | IconFlag) != 0
+				? fileInfo.Icon : 0;
+		}
+		finally
+		{
+			Marshal.FreeCoTaskMem(itemIdList);
+		}
+	}
+
+	private const string KnownFolderPath = @"C:\Users\Public";
+
 	private static nint ParseShellPath(string shellPath)
 	{
 		try

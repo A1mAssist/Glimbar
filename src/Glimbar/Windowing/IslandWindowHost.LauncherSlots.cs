@@ -188,6 +188,46 @@ internal static partial class IslandWindowHost
 		}
 	}
 
+	internal static ImageSource? GetFolderIcon()
+	{
+		lock (_installedAppIconCache)
+		{
+			if (_installedAppIconCache.TryGetValue(FolderIconKey, out ImageSource? cached))
+			{
+				return cached;
+			}
+		}
+		ImageSource? imageSource = null;
+		nint iconHandle = InstalledAppCatalog.LoadFolderIconHandle(32);
+		if (iconHandle != 0)
+		{
+			try
+			{
+				imageSource = Imaging.CreateBitmapSourceFromHIcon(iconHandle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+				imageSource.Freeze();
+			}
+			catch
+			{
+				imageSource = null;
+			}
+			finally
+			{
+				DestroyIcon(iconHandle);
+			}
+		}
+		lock (_installedAppIconCache)
+		{
+			if (_installedAppIconCache.TryGetValue(FolderIconKey, out ImageSource? existing))
+			{
+				return existing;
+			}
+			_installedAppIconCache[FolderIconKey] = imageSource;
+		}
+		return imageSource;
+	}
+
+	private const string FolderIconKey = "::folder";
+
 	[DllImport("user32.dll", EntryPoint = "DestroyIcon")]
 	private static extern bool DestroyIcon(nint iconHandle);
 

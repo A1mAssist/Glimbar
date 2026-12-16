@@ -146,9 +146,49 @@ public sealed partial class TaskbarOverlayRenderer
 				DrawInputLanguage(canvas, bounds, input);
 				break;
 			case TaskbarSlotKind.Bell:
-				IconPainter.DrawCenteredIcon(canvas, scene.Quiet ? GlimbarIcon.BellOff : GlimbarIcon.Bell,
-					bounds.MidX, bounds.MidY, 16f, PrimaryColor);
+				DrawNotificationBell(canvas, bounds, scene.Quiet);
 				break;
+		}
+	}
+
+	// Windows 11's focus-assist glyph: an outline bell, with a moon inside when quiet.
+	private void DrawNotificationBell(SKCanvas canvas, SKRect bounds, bool quiet)
+	{
+		float size = 16f;
+		float x = bounds.MidX - size / 2f;
+		float y = bounds.MidY - size / 2f - 0.5f;
+		PrepareStatusStroke(PrimaryColor);
+		_strokePaint.StrokeWidth = 1.4f;
+
+		// Dome + gently flaring sides, closed by a horizontal lip; the clapper hangs below.
+		using var builder = new SkiaSharp.SKPathBuilder();
+		builder.MoveTo(x + 4.2f, y + 11.8f);
+		builder.CubicTo(x + 5.0f, y + 11.0f, x + 5.6f, y + 9.6f, x + 5.6f, y + 8.2f);
+		builder.CubicTo(x + 5.6f, y + 5.6f, x + 6.6f, y + 4.0f, x + 8.0f, y + 4.0f);
+		builder.CubicTo(x + 9.4f, y + 4.0f, x + 10.4f, y + 5.6f, x + 10.4f, y + 8.2f);
+		builder.CubicTo(x + 10.4f, y + 9.6f, x + 11.0f, y + 11.0f, x + 11.8f, y + 11.8f);
+		builder.LineTo(x + 4.2f, y + 11.8f);
+		builder.MoveTo(x + 6.8f, y + 13.4f);
+		builder.CubicTo(x + 7.1f, y + 13.8f, x + 7.5f, y + 14.0f, x + 8.0f, y + 14.0f);
+		builder.CubicTo(x + 8.5f, y + 14.0f, x + 8.9f, y + 13.8f, x + 9.2f, y + 13.4f);
+		using SkiaSharp.SKPath bell = builder.Detach();
+		canvas.DrawPath(bell, _strokePaint);
+
+		if (!quiet)
+		{
+			return;
+		}
+		// A slim crescent tucked into the bell body, like Windows' do-not-disturb glyph.
+		using var fullMoon = new SkiaSharp.SKPathBuilder();
+		fullMoon.AddCircle(x + 8.0f, y + 7.4f, 1.9f);
+		using var cutout = new SkiaSharp.SKPathBuilder();
+		cutout.AddCircle(x + 8.8f, y + 7.1f, 1.55f);
+		using SkiaSharp.SKPath fullMoonPath = fullMoon.Detach();
+		using SkiaSharp.SKPath cutoutPath = cutout.Detach();
+		using SkiaSharp.SKPath? crescent = fullMoonPath.Op(cutoutPath, SkiaSharp.SKPathOp.Difference);
+		if (crescent is not null)
+		{
+			canvas.DrawPath(crescent, Fill(PrimaryColor));
 		}
 	}
 

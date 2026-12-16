@@ -1,9 +1,9 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Threading;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using Glimbar.App;
@@ -24,6 +24,7 @@ internal static partial class IslandWindowHost
 			_view = AppLauncherView.Home;
 			_startMenuItems = WindowsStartMenuCatalog.Build(_apps, _folderShortcuts);
 			_showingLetterPicker = false;
+			_expandedFolderRows.Clear();
 			_rows.Clear();
 			_rowIndex = -1;
 			var home = new DockPanel();
@@ -52,7 +53,6 @@ internal static partial class IslandWindowHost
 				body.Children.Add(BuildAllAppsList(_startMenuItems, initialLetter, out selectedHeading));
 			home.Children.Add(WrapInWheelScrollViewer(body));
 			_contentHost.Content = home;
-			RestorePendingScrollOffset();
 			ScrollToAppHeading(selectedHeading);
 		}
 
@@ -186,7 +186,6 @@ internal static partial class IslandWindowHost
 		{
 			if (!folder.IsFolder || folder.Apps is null)
 				return;
-			CapturePendingScrollOffset();
 			if (_openedStartFolder is { } opened &&
 				string.Equals(opened.Name, folder.Name, StringComparison.CurrentCultureIgnoreCase))
 			{
@@ -196,51 +195,123 @@ internal static partial class IslandWindowHost
 			{
 				_openedStartFolder = folder;
 			}
-			BuildHomeView();
+			UpdateExpandedFolderRows(folder);
 		}
 
-		private void CapturePendingScrollOffset()
+		private void UpdateExpandedFolderRows(StartMenuCatalogItem folder)
 		{
-			if (LogicalTreeHelper.GetChildren(_contentHost).OfType<DependencyObject>().FirstOrDefault() is not { } child)
-			{
+			CollapseExpandedFolderRows();
+
+			if (_openedStartFolder is null)
 				return;
+			if (_startMenuItems.FirstOrDefault(item =>
+				item.IsFolder && string.Equals(item.Name, folder.Name, StringComparison.CurrentCultureIgnoreCase)) is not { } current ||
+				current.Apps is not { } folderApps)
+				return;
+
+			int folderRowIndex = FindFolderRowIndex(folder);
+			if (folderRowIndex < 0)
+				return;
+
+			foreach (InstalledApp folderApp in StartMenuAppAlphabet.Sort(folderApps, app => app.Name))
+			{
+				var content = new StackPanel
+				{
+					Orientation = Orientation.Horizontal
+				};
+				FrameworkElement icon = CreateAppTile(folderApp.ShellPath, 24.0);
+				icon.Margin = new Thickness(14.0, 0.0, 12.0, 0.0);
+				icon.VerticalAlignment = VerticalAlignment.Center;
+				content.Children.Add(icon);
+				content.Children.Add(new TextBlock
+				{
+					Text = folderApp.Name,
+					Foreground = _primaryTextBrush,
+					FontFamily = _bodyFontFamily,
+					FontSize = 13.0,
+					VerticalAlignment = VerticalAlignment.Center,
+					TextTrimming = TextTrimming.CharacterEllipsis
+				});
+				string path = folderApp.ShellPath;
+				string name = folderApp.Name;
+				Action open = () => LaunchApp(path);
+				var row = CreateInteractiveRow(content, new Thickness(6.0, 7.0, 10.0, 7.0), name, open,
+					() => ShowFolderItemMenu(path, name));
+				_expandedFolderRows.Add(row);
+				folderRowIndex++;
+				InsertExpandedRowAt(folderRowIndex, row, open);
 			}
+		}
+
+		private void CollapseExpandedFolderRows()
+		{
+			if (_expandedFolderRows.Count == 0)
+				return;
+			if (TryGetAppList(out StackPanel? appList))
+			{
+				foreach (Border row in _expandedFolderRows)
+					appList.Children.Remove(row);
+			}
+			_rows.RemoveAll(expanded => _expandedFolderRows.Contains(expanded.Row));
+			_expandedFolderRows.Clear();
+		}
+
+		private int FindFolderRowIndex(StartMenuCatalogItem folder)
+		{
+			for (int index = 0; index < _rows.Count; index++)
+			{
+				if (_rows[index].Row.Child is StackPanel { Orientation: Orientation.Horizontal } panel &&
+					panel.Children.Count >= 2 &&
+					panel.Children[1] is TextBlock textBlock &&
+					textBlock.FontWeight == FontWeights.SemiBold &&
+					string.Equals(textBlock.Text, folder.Name, StringComparison.CurrentCultureIgnoreCase))
+				{
+					return index;
+				}
+			}
+			return -1;
+		}
+
+		private void InsertExpandedRowAt(int index, Border row, Action open)
+		{
+			_rows.Insert(index, new AppLauncherRow(row, open));
+			if (TryGetAppList(out StackPanel? appList))
+			{
+				Border anchorRow = _rows[index - 1].Row;
+				int anchor = appList.Children.IndexOf(anchorRow);
+				if (anchor >= 0)
+					appList.Children.Insert(anchor + 1, row);
+			}
+		}
+
+		private void RemoveExpandedRowAt(int index)
+		{
+			Border row = _rows[index].Row;
+			_expandedFolderRows.Remove(row);
+			_rows.RemoveAt(index);
+			if (TryGetAppList(out StackPanel? appList))
+			{
+				appList.Children.Remove(row);
+			}
+		}
+
+		private bool TryGetAppList([NotNullWhen(true)] out StackPanel? appList)
+		{
+			appList = null;
+			if (LogicalTreeHelper.GetChildren(_contentHost).OfType<DependencyObject>().FirstOrDefault() is not { } child)
+				return false;
 			foreach (var descendant in EnumerateLogicalDescendants(child))
 			{
-				if (descendant is System.Windows.Controls.ScrollViewer scrollViewer)
+				if (descendant is ScrollViewer { Content: StackPanel list })
 				{
-					_pendingScrollOffset = scrollViewer.VerticalOffset;
-					return;
+					appList = list;
+					return true;
 				}
 			}
+			return false;
 		}
 
-		private void RestorePendingScrollOffset()
-		{
-			if (double.IsNaN(_pendingScrollOffset))
-			{
-				return;
-			}
-			double offset = _pendingScrollOffset;
-			_pendingScrollOffset = double.NaN;
-			if (LogicalTreeHelper.GetChildren(_contentHost).OfType<DependencyObject>().FirstOrDefault() is not { } child)
-			{
-				return;
-			}
-			_window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
-			{
-				foreach (var descendant in EnumerateLogicalDescendants(child))
-				{
-					if (descendant is System.Windows.Controls.ScrollViewer scrollViewer)
-					{
-						scrollViewer.ScrollToVerticalOffset(offset);
-						return;
-					}
-				}
-			});
-		}
-
-		private static IEnumerable<DependencyObject> EnumerateLogicalDescendants(DependencyObject root)
+		private IEnumerable<DependencyObject> EnumerateLogicalDescendants(DependencyObject root)
 		{
 			foreach (object child in LogicalTreeHelper.GetChildren(root))
 			{
@@ -286,6 +357,7 @@ internal static partial class IslandWindowHost
 			_view = AppLauncherView.Folder;
 			_folderIndex = index;
 			_openedStartFolder = null;
+			_expandedFolderRows.Clear();
 			_rows.Clear();
 			_rowIndex = -1;
 			var nameBox = IslandWindowHost.CreateTextBox(folder.Name, 260.0);

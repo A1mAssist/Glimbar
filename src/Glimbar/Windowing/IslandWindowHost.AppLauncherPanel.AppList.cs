@@ -28,7 +28,6 @@ internal static partial class IslandWindowHost
 			};
 			selectedHeading = null;
 			var sortedItems = StartMenuAppAlphabet.Sort(items, item => item.Name);
-			StartMenuCatalogItem? openedFolder = _openedStartFolder;
 			foreach (var group in sortedItems.GroupBy(item => StartMenuAppAlphabet.GetInitial(item.Name)))
 			{
 				string key = group.Key;
@@ -88,37 +87,6 @@ internal static partial class IslandWindowHost
 						var folderRow = CreateInteractiveRow(folderContent, new Thickness(10.0, 7.0, 10.0, 7.0), folder.Name, openFolder, null);
 						appList.Children.Add(folderRow);
 						_rows.Add(new AppLauncherRow(folderRow, openFolder));
-						if (openedFolder is not null &&
-							string.Equals(openedFolder.Name, folder.Name, StringComparison.CurrentCultureIgnoreCase))
-						{
-							foreach (InstalledApp folderApp in StartMenuAppAlphabet.Sort(folderApps, app => app.Name))
-							{
-								StackPanel expandedContent = new StackPanel
-								{
-									Orientation = Orientation.Horizontal
-								};
-								FrameworkElement expandedIcon = CreateAppTile(folderApp.ShellPath, 24.0);
-								expandedIcon.Margin = new Thickness(14.0, 0.0, 12.0, 0.0);
-								expandedIcon.VerticalAlignment = VerticalAlignment.Center;
-								expandedContent.Children.Add(expandedIcon);
-								expandedContent.Children.Add(new TextBlock
-								{
-									Text = folderApp.Name,
-									Foreground = _primaryTextBrush,
-									FontFamily = _bodyFontFamily,
-									FontSize = 13.0,
-									VerticalAlignment = VerticalAlignment.Center,
-									TextTrimming = TextTrimming.CharacterEllipsis
-								});
-								string expandedPath = folderApp.ShellPath;
-								string expandedName = folderApp.Name;
-								Action openExpanded = () => LaunchApp(expandedPath);
-								var expandedRow = CreateInteractiveRow(expandedContent, new Thickness(6.0, 7.0, 10.0, 7.0), expandedName, openExpanded,
-									() => ShowFolderItemMenu(expandedPath, expandedName));
-								appList.Children.Add(expandedRow);
-								_rows.Add(new AppLauncherRow(expandedRow, openExpanded));
-							}
-						}
 						continue;
 					}
 					if (item.App is not { } app)
@@ -153,12 +121,20 @@ internal static partial class IslandWindowHost
 
 		private FrameworkElement CreateStartFolderGlyph()
 		{
-			return CreateAppTile("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", 24.0);
+			var image = new System.Windows.Controls.Image
+			{
+				Width = 24.0,
+				Height = 24.0,
+				Source = IslandWindowHost.GetFolderIcon()
+			};
+			RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+			return image;
 		}
 
 		private void BuildAllAppsLetterPicker()
 		{
 			_showingLetterPicker = true;
+			_expandedFolderRows.Clear();
 			_rows.Clear();
 			_rowIndex = -1;
 			var available = _startMenuItems.Select(item => StartMenuAppAlphabet.GetInitial(item.Name)).ToHashSet(StringComparer.Ordinal);
