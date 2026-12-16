@@ -89,7 +89,8 @@ public sealed partial class TaskbarOverlayRenderer
 	{
 		if (input.IsCompact)
 		{
-			string label = input.IsInputModeKnown ? input.Language : "—";
+			// While the Chinese/English mode is still being read, keep the layout's default label instead of showing a placeholder dash.
+			string label = input.Language;
 			if (_imeFont is null)
 			{
 				var face = FontCatalog.MatchFallbackTypeface("Segoe UI", SKFontStyleWeight.Normal, '中');
