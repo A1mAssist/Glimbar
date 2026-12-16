@@ -178,9 +178,11 @@ public sealed class StartMenuHomeViewTests
 				"Expected the folder row to show its name next to the folder glyph.");
 
 			rows.Single(row => (string)row.Row.ToolTip == "Xilinx Design Tools").Open();
-			Assert.Equal("Folder", Field<IslandWindowHost.AppLauncherPanel.AppLauncherView>(launcher, "_view").ToString());
+			Assert.Equal("Home", Field<IslandWindowHost.AppLauncherPanel.AppLauncherView>(launcher, "_view").ToString());
 			rows = Field<List<IslandWindowHost.AppLauncherPanel.AppLauncherRow>>(launcher, "_rows");
-			Assert.Equal(["Vivado 2019.2"], rows.Select(row => (string)row.Row.ToolTip).ToArray());
+			int reopenedIndex = rows.FindIndex(row => (string)row.Row.ToolTip == "Xilinx Design Tools");
+			Assert.True(reopenedIndex >= 0);
+			Assert.Equal(["Vivado 2019.2"], rows.Skip(reopenedIndex + 1).Take(1).Select(row => (string)row.Row.ToolTip).ToArray());
 			await Task.CompletedTask;
 		}
 		finally

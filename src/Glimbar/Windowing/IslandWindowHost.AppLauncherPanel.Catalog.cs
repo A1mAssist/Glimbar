@@ -59,6 +59,7 @@ internal static partial class IslandWindowHost
 		private void ReloadCatalog()
 		{
 			_pinnedFolders = _settings.StartPins?.ToList() ?? [];
+			_openedStartFolder = null;
 			_apps = (_startAppCatalog ?? _installedApps ?? Array.Empty<InstalledApp>()).ToList();
 			if (_folderShortcuts.Count == 0)
 				_folderShortcuts = _startFolderShortcuts;
@@ -200,19 +201,7 @@ internal static partial class IslandWindowHost
 					BuildSearchResults();
 					break;
 				case AppLauncherView.Folder:
-					if (_openedStartFolder is { } opened)
-					{
-						StartMenuCatalogItem? current = _startMenuItems.FirstOrDefault(item =>
-							item.IsFolder && string.Equals(item.Name, opened.Name, StringComparison.CurrentCultureIgnoreCase));
-						if (current is not null)
-							OpenStartMenuFolder(current);
-						else
-							BuildHomeView();
-					}
-					else
-					{
-						OpenFolderView(_folderIndex, false);
-					}
+					OpenFolderView(_folderIndex, false);
 					break;
 				default:
 					BuildHomeView();

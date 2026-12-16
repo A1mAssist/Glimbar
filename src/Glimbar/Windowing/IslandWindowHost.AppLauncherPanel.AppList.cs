@@ -28,6 +28,7 @@ internal static partial class IslandWindowHost
 			};
 			selectedHeading = null;
 			var sortedItems = StartMenuAppAlphabet.Sort(items, item => item.Name);
+			StartMenuCatalogItem? openedFolder = _openedStartFolder;
 			foreach (var group in sortedItems.GroupBy(item => StartMenuAppAlphabet.GetInitial(item.Name)))
 			{
 				string key = group.Key;
@@ -68,7 +69,7 @@ internal static partial class IslandWindowHost
 						{
 							Orientation = Orientation.Horizontal
 						};
-						FrameworkElement folderGlyph = IslandWindowHost.CreateGlimbarIconShape(GlimbarIcon.Folder, 24.0, _primaryTextBrush);
+						FrameworkElement folderGlyph = CreateStartFolderGlyph();
 						folderGlyph.Margin = new Thickness(0.0, 0.0, 12.0, 0.0);
 						folderGlyph.VerticalAlignment = VerticalAlignment.Center;
 						folderContent.Children.Add(folderGlyph);
@@ -79,13 +80,45 @@ internal static partial class IslandWindowHost
 							FontFamily = _bodyFontFamily,
 							FontSize = 13.0,
 							VerticalAlignment = VerticalAlignment.Center,
-							TextTrimming = TextTrimming.CharacterEllipsis
+							TextTrimming = TextTrimming.CharacterEllipsis,
+							FontWeight = FontWeights.SemiBold
 						});
 						StartMenuCatalogItem folder = item;
 						Action openFolder = () => OpenStartMenuFolder(folder);
 						var folderRow = CreateInteractiveRow(folderContent, new Thickness(10.0, 7.0, 10.0, 7.0), folder.Name, openFolder, null);
 						appList.Children.Add(folderRow);
 						_rows.Add(new AppLauncherRow(folderRow, openFolder));
+						if (openedFolder is not null &&
+							string.Equals(openedFolder.Name, folder.Name, StringComparison.CurrentCultureIgnoreCase))
+						{
+							foreach (InstalledApp folderApp in StartMenuAppAlphabet.Sort(folderApps, app => app.Name))
+							{
+								StackPanel expandedContent = new StackPanel
+								{
+									Orientation = Orientation.Horizontal
+								};
+								FrameworkElement expandedIcon = CreateAppTile(folderApp.ShellPath, 24.0);
+								expandedIcon.Margin = new Thickness(14.0, 0.0, 12.0, 0.0);
+								expandedIcon.VerticalAlignment = VerticalAlignment.Center;
+								expandedContent.Children.Add(expandedIcon);
+								expandedContent.Children.Add(new TextBlock
+								{
+									Text = folderApp.Name,
+									Foreground = _primaryTextBrush,
+									FontFamily = _bodyFontFamily,
+									FontSize = 13.0,
+									VerticalAlignment = VerticalAlignment.Center,
+									TextTrimming = TextTrimming.CharacterEllipsis
+								});
+								string expandedPath = folderApp.ShellPath;
+								string expandedName = folderApp.Name;
+								Action openExpanded = () => LaunchApp(expandedPath);
+								var expandedRow = CreateInteractiveRow(expandedContent, new Thickness(6.0, 7.0, 10.0, 7.0), expandedName, openExpanded,
+									() => ShowFolderItemMenu(expandedPath, expandedName));
+								appList.Children.Add(expandedRow);
+								_rows.Add(new AppLauncherRow(expandedRow, openExpanded));
+							}
+						}
 						continue;
 					}
 					if (item.App is not { } app)
@@ -116,6 +149,34 @@ internal static partial class IslandWindowHost
 				}
 			}
 			return appList;
+		}
+
+		private FrameworkElement CreateStartFolderGlyph()
+		{
+			var tile = new Grid
+			{
+				Width = 24.0,
+				Height = 24.0
+			};
+			tile.Children.Add(new System.Windows.Shapes.Rectangle
+			{
+				Width = 22.0,
+				Height = 15.0,
+				Fill = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 200, 84)),
+				RadiusX = 3.0,
+				RadiusY = 3.0,
+				Margin = new Thickness(0.0, 3.0, 0.0, 0.0)
+			});
+			tile.Children.Add(new System.Windows.Shapes.Rectangle
+			{
+				Width = 9.0,
+				Height = 4.0,
+				Fill = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(210, 156, 52)),
+				RadiusX = 2.0,
+				RadiusY = 2.0,
+				Margin = new Thickness(0.0, 2.0, 12.0, 0.0)
+			});
+			return tile;
 		}
 
 		private void BuildAllAppsLetterPicker()

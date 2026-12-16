@@ -21,7 +21,6 @@ internal static partial class IslandWindowHost
 		private void BuildHomeView(string? initialLetter = null)
 		{
 			_view = AppLauncherView.Home;
-			_openedStartFolder = null;
 			_startMenuItems = WindowsStartMenuCatalog.Build(_apps, _folderShortcuts);
 			_showingLetterPicker = false;
 			_rows.Clear();
@@ -185,37 +184,16 @@ internal static partial class IslandWindowHost
 		{
 			if (!folder.IsFolder || folder.Apps is null)
 				return;
-			_view = AppLauncherView.Folder;
-			_folderIndex = -1;
-			_openedStartFolder = folder;
-			_rows.Clear();
-			_rowIndex = -1;
-			FrameworkElement header = CreateSectionHeader(folder.Name, GlimbarLocalization.Translate("Back"), () => BuildHomeView());
-			var dockPanel = new DockPanel();
-			DockPanel.SetDock(header, Dock.Top);
-			dockPanel.Children.Add(header);
-			dockPanel.Children.Add(IslandWindowHost.WrapInWheelScrollViewer(BuildStartFolderTiles(folder.Apps)));
-			_contentHost.Content = dockPanel;
-		}
-
-		private UniformGrid BuildStartFolderTiles(IReadOnlyList<InstalledApp> apps)
-		{
-			var grid = new UniformGrid
+			if (_openedStartFolder is { } opened &&
+				string.Equals(opened.Name, folder.Name, StringComparison.CurrentCultureIgnoreCase))
 			{
-				Columns = TileColumns,
-				VerticalAlignment = VerticalAlignment.Top,
-				Background = System.Windows.Media.Brushes.Transparent
-			};
-			foreach (InstalledApp app in StartMenuAppAlphabet.Sort(apps, app => app.Name))
-			{
-				string path = app.ShellPath;
-				string name = app.Name;
-				Action open = () => LaunchApp(path);
-				Border tile = CreateFolderTile(CreateAppTile(path, 34.0), name, open, () => ShowFolderItemMenu(path, name));
-				grid.Children.Add(tile);
-				_rows.Add(new AppLauncherRow(tile, open, null, TileColumns));
+				_openedStartFolder = null;
 			}
-			return grid;
+			else
+			{
+				_openedStartFolder = folder;
+			}
+			BuildHomeView();
 		}
 
 		private void ShowFolderPinMenu(int index)
