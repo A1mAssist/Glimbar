@@ -1,6 +1,6 @@
 # Glimbar 开发导航
 
-下文中的 `App/`、`Windowing/`、`Rendering/`、`Shell/`、`Platform/` 均位于 `src/Glimbar/`。业务规则在 `src/Glimbar.Core/`，测试类在 `tests/Glimbar.Tests/`。构建、启动和离屏预览命令见 [README](../README.md)。
+下文中的 `App/`、`Windowing/`、`Rendering/`、`Shell/`、`Platform/` 均位于 [src/Glimbar](../src/Glimbar/)。业务规则在 [src/Glimbar.Core](../src/Glimbar.Core/)，测试类在 [tests/Glimbar.Tests](../tests/Glimbar.Tests/)。构建、启动和离屏预览命令见[开发指南](DEVELOPMENT.zh-CN.md)（[English](DEVELOPMENT.md)）。
 
 ## 改一项设置
 
@@ -64,7 +64,22 @@ Program.Main                              App/Program.cs
 
 `Platform/Graphics/D3D12GraphicsDevice.cs` 管理设备共享和资源释放。`D3D12FenceTimeline.cs` 记录已成功提交的信号，等待预算以毫秒计。`D3D12CompositionRenderer.Adapters.cs` 选择适配器，`.SwapChain.cs` 管尺寸与缓冲区，`.Frames.cs` 负责提交，`.Disposal.cs` 负责释放。`Core` 工程的 `UiSupport/GraphicsAdapterPolicy.cs` 和 `UiSupport/StallRescuePolicy.cs` 集中选择与恢复策略，时间参数使用秒。同步逻辑可单独运行 `GraphicsSynchronizationTests`，隐藏窗口呈现与恢复用 `GraphicsDeviceTests`。
 
-桌面组件和各个岛窗口每轮按需共用一份 `PanelFrame`。`App/IslandController.WidgetRendering.cs` 按可见性、播放及计时状态调度下一次绘制。设置环境变量 `GLIMBAR_LOOP_DEBUG=1` 后，日志会分别记录组件定时器唤醒、绘制和图片提交次数。用 `DesktopWidgetSchedulingTests` 检查双屏遮挡与恢复，用 `WallpaperRecoveryTests` 检查首帧、黑帧和捕获重试。
+桌面组件和各个岛窗口每轮按需共用一份 `PanelFrame`，定义见 `App/IslandController.PanelContent.cs`。`App/IslandController.WidgetRendering.cs` 按可见性、播放及计时状态调度下一次绘制。设置环境变量 `GLIMBAR_LOOP_DEBUG=1` 后，日志会分别记录组件定时器唤醒、绘制和图片提交次数。用 `DesktopWidgetSchedulingTests` 检查双屏遮挡与恢复，用 `WallpaperRecoveryTests` 检查首帧、黑帧和捕获重试。
+
+`App/IslandController.LoopDiagnostics.cs` 的 `mem=` 使用 `GC.GetTotalMemory(false)`，表示托管内存；动态壁纸诊断另行报告进程私有内存、工作集和显存，CPU 按单核百分比计算。记录测量结果时同时记录功能开关、视频与适配器。诊断命令见[开发指南](DEVELOPMENT.zh-CN.md)。
+
+## AI 智能体与 Hermes 配置
+
+`Windowing/IslandWindowHost.Settings.Agents.cs` 当前创建 Claude Code、Codex、Antigravity 连接卡片，并支持按名称添加自定义智能体。Hermes 的枚举、解析器和 YAML 编辑器仍保留在源码中，当前设置页没有 Hermes 连接卡片。配置写入由 [AgentHookConfigurator.cs](../src/Glimbar/Shell/Taskbar/AgentHookConfigurator.cs) 处理；修改已有文件前会保留 `.glimbar-backup`，这些文件位于智能体自己的目录，并非都在 `%APPDATA%\Glimbar`。
+
+| 智能体 | 配置路径 |
+| --- | --- |
+| Claude Code | `%USERPROFILE%\.claude\settings.json`，目录可由 `CLAUDE_CONFIG_DIR` 覆盖 |
+| Codex | `%USERPROFILE%\.codex\hooks.json`，目录可由 `CODEX_HOME` 覆盖 |
+| Antigravity | `%USERPROFILE%\.gemini\config\hooks.json` |
+| Hermes（保留的配置代码） | `%LOCALAPPDATA%\hermes\config.yaml`，目录可由 `HERMES_HOME` 覆盖 |
+
+[NotifyEndpointServer.cs](../src/Glimbar/Platform/Windows/NotifyEndpointServer.cs) 只监听 `127.0.0.1`，默认端口为 `47823`，可由 `AppSettings.NotifyPort` 修改。智能体事件进入 `/agent?source=claude|codex|antigravity|hermes|custom`，由 `App/IslandController.AgentEvents.cs` 更新会话；自定义智能体还需匹配已添加名称。Hermes YAML 的 `hooks.outbound` 编辑位于 Core 的 [Deck/Protocol/HermesConfigEditor.cs](../src/Glimbar.Core/Deck/Protocol/HermesConfigEditor.cs)。`AgentHookInstaller` 保留的 `UpsertAntigravityConfig` 等旧入口实际委托给这个编辑器。
 
 ## 其他常改模块
 

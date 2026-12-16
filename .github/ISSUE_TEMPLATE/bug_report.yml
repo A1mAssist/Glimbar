@@ -1,0 +1,36 @@
+name: Bug report / 问题反馈
+description: Report a reproducible Glimbar problem / 反馈可复现的问题
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / 问题描述
+      description: What happened, and what did you expect? / 实际出现了什么，预期应该怎样？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: Include the affected feature and relevant settings. / 请写明受影响的功能与相关设置。
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Glimbar version or commit / 版本或提交
+      description: Find the version in Settings → About. / 可在「设置 → 关于」查看。
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment / 运行环境
+      description: Windows build, display scale, monitor count, and other app versions if relevant. / Windows 版本、显示缩放、显示器数量，以及相关外部应用版本。
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots and diagnostics / 截图与诊断
+      description: Attach cropped images or a report if useful. Review all files first; issue attachments are public. / 可附裁剪截图或诊断报告，先检查私人信息，Issue 附件会公开。

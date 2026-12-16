@@ -1,0 +1,111 @@
+<p align="center">
+  <img src="src/Glimbar/Assets/Branding/Glimbar.svg" width="112" height="112" alt="Glimbar 深紫叠岛标志">
+</p>
+
+<h1 align="center">Glimbar · 浮光</h1>
+
+<p align="center">把音乐、通知、文件与日常操作，收进 Windows 桌面上的一座岛。</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="许可证：AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-8B5CF6?style=flat-square"></a>
+  <img alt="Windows 11 x64" src="https://img.shields.io/badge/Windows-11%20x64-0078D4?style=flat-square">
+  <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?style=flat-square">
+  <img alt="开发版本 0.1.0-dev" src="https://img.shields.io/badge/version-0.1.0--dev-64748B?style=flat-square">
+</p>
+
+<p align="center">简体中文 · <a href="README.md">English</a></p>
+
+Glimbar 在屏幕顶部提供一个可以展开的灵动岛：看正在播放的音乐、查看通知和实时活动，也能随手调节日常控制。按需开启任务栏、应用启动器、桌面组件和扩展，把常用工具放到顺手的位置。
+
+**当前版本：`0.1.0-dev`。** 请按下方说明从源码构建；开发版尚未发布安装包，也没有自动更新源。
+
+<p align="center">
+  <a href="#主要功能">主要功能</a> ·
+  <a href="#界面预览">界面预览</a> ·
+  <a href="#构建与运行">构建与运行</a> ·
+  <a href="docs/DEVELOPMENT.zh-CN.md">开发文档</a> ·
+  <a href="PRIVACY.zh-CN.md">隐私说明</a>
+</p>
+
+## 主要功能
+
+| 功能 | 可以做什么 |
+|---|---|
+| **桌面灵动岛** | 在胶囊中显示媒体、通知、实时活动，以及音量、亮度和电池反馈；展开后使用完整控制与小组件。 |
+| **任务栏与开始菜单** | 可选的自定义任务栏，支持窗口分组、预览、托盘和应用启动器；媒体控制、时钟显秒均有独立开关。 |
+| **应用与文件搜索** | 查找应用、Windows 设置、最近文件和命令。可选的 [Everything](https://www.voidtools.com/) 集成增加索引文件结果，同时保留原有搜索。 |
+| **文件与剪贴板** | 暂存文件、使用剪贴板历史；手机通过同一网络下的浏览器收发文件，无需安装配套 App。 |
+| **小组件** | 时钟、天气、计时器、系统状态、便笺和待办，可选择放在岛内或桌面。 |
+| **功能扩展** | 按需开启捕获中心、性能监控、桌面视觉、网页工作区、直播工具、联网组件与 AI 智能体活动。 |
+
+灵动岛可以只在鼠标悬停时显示，也可另外开启「播放音乐时保持显示」。界面默认跟随 Windows 语言，设置中可选择简体中文或 English。
+
+### 把常用工具接进来
+
+- **音乐：** 控制当前 Windows 媒体会话，按需联网获取歌词。
+- **捕获中心：** 截图、录屏并浏览保存内容，默认快捷键分别为 `Ctrl+Alt+S` 和 `Ctrl+Alt+Shift+R`。
+- **AI 智能体：** 连接 Claude Code、Codex、Antigravity 或自定义智能体，显示本机活动。连接操作可能向对应工具的配置中安装 Hook，详见[隐私说明](PRIVACY.zh-CN.md#智能体与本机集成)。
+- **手机分享：** 用手机浏览器打开生成的链接或扫描二维码；文件传输和剪贴板分享分别控制，剪贴板分享默认关闭。
+
+读取 Windows 通知中心需要应用包身份及用户授权。未打包的源码构建仍可显示 Glimbar 自身的通知与预览。
+
+## 界面预览
+
+以下图片由当前应用代码使用示例数据离屏渲染，展示简体中文界面。
+
+<p align="center">
+  <img src="docs/images/island-widgets-zh-CN.png" width="680" alt="展开后的灵动岛，包含时钟、计时器、天气与系统状态组件">
+</p>
+
+<p align="center">
+  <img src="docs/images/settings-zh-CN.png" width="880" alt="Glimbar 简体中文设置页和灵动岛实时预览">
+</p>
+
+## 构建与运行
+
+准备 **Windows 11 x64** 和 **[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)**。内嵌网页功能还需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。首次恢复依赖需要联网。
+
+在 PowerShell 中执行：
+
+```powershell
+git clone https://github.com/A1mAssist/Glimbar.git
+Set-Location Glimbar
+$artifacts = Join-Path $env:TEMP 'Glimbar-build'
+dotnet build ./Glimbar.sln -c Release --artifacts-path $artifacts
+& (Join-Path $artifacts 'bin/Glimbar/release/Glimbar.exe') --settings
+```
+
+运行与分发时请保留完整输出目录，原生库、字体与其他资源需要和程序一起保留。普通源码构建需要 .NET 10 Desktop Runtime，开发机安装 SDK 后已具备；自包含发布命令见[开发指南](docs/DEVELOPMENT.zh-CN.md)。
+
+### 第一次打开
+
+1. 完成欢迎页，再从 Windows 时钟旁的叠岛托盘图标打开设置。
+2. 选择灵动岛外观和小组件，按需开启自定义任务栏与扩展。
+3. 需要 Everything 文件结果时，安装并运行 Everything。开关位于「设置 → 扩展 → 工具 → 文件搜索」；不使用 Everything 也能继续使用其他搜索。
+
+配置、日志和功能数据主要保存在本机 `%APPDATA%\Glimbar`。部分功能启用后会请求外部服务，或在局域网开放分享会话；请求去向、数据位置与控制方式见[隐私说明](PRIVACY.zh-CN.md)。
+
+### 移除本地构建
+
+如果开启过「开机自启动」，先关闭它，再从托盘退出 Glimbar 并删除程序目录。偏好和功能数据会保留在 `%APPDATA%\Glimbar`，需要清除时再单独删除。截图、录屏、手机接收文件、导出的报告和智能体配置需分别处理，见[数据移除说明](PRIVACY.zh-CN.md#移除数据)。
+
+## 参与开发
+
+项目使用 **C# 14、.NET 10、WPF、SkiaSharp/HarfBuzz、Direct3D 12 与 DirectComposition**。网页功能使用 WebView2，任务栏与托盘集成使用 ManagedShell；依赖版本统一放在 [Directory.Packages.props](Directory.Packages.props)。
+
+| 文档 | 内容 |
+|---|---|
+| [开发指南](docs/DEVELOPMENT.zh-CN.md) | 构建、针对性测试、离屏预览、图形检查、日志、图标导出与发布。 |
+| [架构导航](docs/ARCHITECTURE.md) | 源码职责、渲染与状态流、设置入口和系统集成边界。 |
+| [贡献指南](CONTRIBUTING.zh-CN.md) | 反馈问题、提出改动、本地化和必要验证。 |
+| [隐私说明](PRIVACY.zh-CN.md) | 本地数据、可选网络请求、手机分享与智能体 Hook。 |
+
+`src/Glimbar.Core` 放数据模型与通用逻辑，`src/Glimbar` 是 Windows 应用，`tests/Glimbar.Tests` 为 xUnit 测试工程。
+
+## 许可证
+
+Glimbar 使用 **[GNU Affero General Public License v3.0](LICENSE)，`AGPL-3.0-only`**。Copyright (c) 2026 A1mAssist。提交的贡献采用相同许可证。
+
+随附组件保留各自许可：[Sora](src/Glimbar/Assets/Fonts/OFL-Sora.txt)、[IBM Plex Mono](src/Glimbar/Assets/Fonts/OFL-IBMPlexMono.txt)、[Remix Icon](src/Glimbar/Assets/Fonts/RemixIcon-License.txt) 与 [Everything SDK](src/Glimbar/Assets/Everything/License.txt)。其他依赖继续遵循其各自许可证。
+
+<p align="center">由 <a href="https://github.com/A1mAssist">A1mAssist</a> 为 Windows 桌面打造。</p>

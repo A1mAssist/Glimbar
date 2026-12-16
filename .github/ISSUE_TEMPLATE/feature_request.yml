@@ -1,0 +1,22 @@
+name: Feature request / 功能建议
+description: Suggest an improvement to everyday desktop use / 提出日常桌面使用的改善建议
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do? / 你想完成什么操作？
+      description: Describe the situation and what currently gets in the way. / 描述使用场景，以及当前遇到的不便。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested behavior / 希望的行为
+      description: Explain the interaction or result you would like. / 说明希望的交互方式或结果。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and examples / 替代方式与示例
+      description: Include relevant examples or existing settings you tried. / 可附参考示例，或说明尝试过的现有设置。
