@@ -213,6 +213,13 @@ internal static partial class IslandWindowHost
 			if (folderRowIndex < 0)
 				return;
 
+			Border folderRow = _rows[folderRowIndex].Row;
+			if (folderRow.Parent is not StackPanel appList)
+				return;
+			int listAnchor = appList.Children.IndexOf(folderRow);
+			if (listAnchor < 0)
+				return;
+
 			foreach (InstalledApp folderApp in StartMenuAppAlphabet.Sort(folderApps, app => app.Name))
 			{
 				var content = new StackPanel
@@ -238,8 +245,9 @@ internal static partial class IslandWindowHost
 				var row = CreateInteractiveRow(content, new Thickness(6.0, 7.0, 10.0, 7.0), name, open,
 					() => ShowFolderItemMenu(path, name));
 				_expandedFolderRows.Add(row);
-				folderRowIndex++;
-				InsertExpandedRowAt(folderRowIndex, row, open);
+				listAnchor++;
+				appList.Children.Insert(listAnchor, row);
+				_rows.Insert(++folderRowIndex, new AppLauncherRow(row, open));
 			}
 		}
 
@@ -247,9 +255,9 @@ internal static partial class IslandWindowHost
 		{
 			if (_expandedFolderRows.Count == 0)
 				return;
-			if (TryGetAppList(out StackPanel? appList))
+			foreach (Border row in _expandedFolderRows)
 			{
-				foreach (Border row in _expandedFolderRows)
+				if (row.Parent is StackPanel appList)
 					appList.Children.Remove(row);
 			}
 			_rows.RemoveAll(expanded => _expandedFolderRows.Contains(expanded.Row));
@@ -270,57 +278,6 @@ internal static partial class IslandWindowHost
 				}
 			}
 			return -1;
-		}
-
-		private void InsertExpandedRowAt(int index, Border row, Action open)
-		{
-			_rows.Insert(index, new AppLauncherRow(row, open));
-			if (TryGetAppList(out StackPanel? appList))
-			{
-				Border anchorRow = _rows[index - 1].Row;
-				int anchor = appList.Children.IndexOf(anchorRow);
-				if (anchor >= 0)
-					appList.Children.Insert(anchor + 1, row);
-			}
-		}
-
-		private void RemoveExpandedRowAt(int index)
-		{
-			Border row = _rows[index].Row;
-			_expandedFolderRows.Remove(row);
-			_rows.RemoveAt(index);
-			if (TryGetAppList(out StackPanel? appList))
-			{
-				appList.Children.Remove(row);
-			}
-		}
-
-		private bool TryGetAppList([NotNullWhen(true)] out StackPanel? appList)
-		{
-			appList = null;
-			if (LogicalTreeHelper.GetChildren(_contentHost).OfType<DependencyObject>().FirstOrDefault() is not { } child)
-				return false;
-			foreach (var descendant in EnumerateLogicalDescendants(child))
-			{
-				if (descendant is ScrollViewer { Content: StackPanel list })
-				{
-					appList = list;
-					return true;
-				}
-			}
-			return false;
-		}
-
-		private IEnumerable<DependencyObject> EnumerateLogicalDescendants(DependencyObject root)
-		{
-			foreach (object child in LogicalTreeHelper.GetChildren(root))
-			{
-				if (child is not DependencyObject descendant)
-					continue;
-				yield return descendant;
-				foreach (var nested in EnumerateLogicalDescendants(descendant))
-					yield return nested;
-			}
 		}
 
 		private void ShowFolderPinMenu(int index)

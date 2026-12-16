@@ -183,6 +183,20 @@ public sealed class StartMenuHomeViewTests
 			int reopenedIndex = rows.FindIndex(row => (string)row.Row.ToolTip == "Xilinx Design Tools");
 			Assert.True(reopenedIndex >= 0);
 			Assert.Equal(["Vivado 2019.2"], rows.Skip(reopenedIndex + 1).Take(1).Select(row => (string)row.Row.ToolTip).ToArray());
+			var contentHost = Field<ContentControl>(launcher, "_contentHost");
+			StackPanel folderList = LogicalDescendants(contentHost)
+				.OfType<StackPanel>()
+				.First(list => list.Children.OfType<Border>()
+					.Any(child => child.ToolTip is "Xilinx Design Tools"));
+			int listIndex = folderList.Children.IndexOf(folderRow.Row);
+			Assert.True(listIndex >= 0);
+			Assert.Equal(
+				["Vivado 2019.2"],
+			folderList.Children.Cast<object>().Skip(listIndex + 1).Take(1)
+					.OfType<Border>()
+				.Select(border => border.ToolTip as string ?? "")
+					.ToArray());
+			Assert.True(folderRow.Row.Parent == folderList, "Folder row should stay in the real app list.");
 			await Task.CompletedTask;
 		}
 		finally
