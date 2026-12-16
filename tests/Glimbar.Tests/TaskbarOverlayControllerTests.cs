@@ -134,4 +134,32 @@ public sealed class TaskbarOverlayControllerTests
 
 		Assert.False(monitor.ShouldLogRestore());
 	}
+
+	[Fact]
+	public void NeedsAnimationFrame_FollowsFlashingAttentionAndReducedMotion()
+	{
+		using var bar = new TaskbarOverlayController();
+		const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+		typeof(TaskbarOverlayController).GetField("_reveal", flags)!
+			.SetValue(bar, BarReveal.CreateFullyShown());
+		var sceneField = typeof(TaskbarOverlayController).GetField("_lastRenderedScene", flags)!;
+		var flashingWindow = new TaskWindow(1, "mail", "Inbox", false, false, true);
+		var flashingScene = new TaskbarScene(
+			[new TaskbarApp("mail", "Mail", null, [flashingWindow], false)],
+			new Dictionary<string, SkiaSharp.SKImage>(), [], default, TaskbarExtras.Empty, DateTime.Now, _ => false);
+
+		sceneField.SetValue(bar, flashingScene);
+		Assert.True(bar.NeedsAnimationFrame());
+		bar.AdvanceAnimations(1f / 60f, false, default);
+		Assert.True(bar.NeedsRedraw);
+
+		bar.ReduceMotion = true;
+		Assert.False(bar.NeedsAnimationFrame());
+		bar.ReduceMotion = false;
+
+		var quietScene = flashingScene with { Apps = [] };
+		sceneField.SetValue(bar, quietScene);
+		bar.AdvanceAnimations(1f / 60f, false, default);
+		Assert.False(bar.NeedsAnimationFrame());
+	}
 }

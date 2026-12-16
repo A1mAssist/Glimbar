@@ -161,6 +161,7 @@ internal sealed partial class TaskbarOverlayController
 			// RenderFrame invokes the draw callback synchronously or skips a busy frame.
 			_drawState = (scene, pointer, revealOffset);
 			_taskbarRenderer.SlotAnimation = _slotAnimation.IsMoving ? _slotAnimation : null;
+			_taskbarRenderer.ReduceMotion = ReduceMotion;
 			_renderer.RenderFrame(_drawFrame ??= DrawFrame);
 			_frameFailures = 0;
 			if (_renderer.LastFrameSkipped)

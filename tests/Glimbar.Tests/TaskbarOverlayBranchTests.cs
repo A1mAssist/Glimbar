@@ -1,3 +1,4 @@
+using System.IO;
 using System.Reflection;
 using Glimbar.Core.Common;
 using Glimbar.Core.Taskbar;
@@ -27,6 +28,17 @@ public sealed class TaskbarOverlayBranchTests
 		using var bitmap = new SKBitmap(size, size);
 		bitmap.Erase(color);
 		return SKImage.FromBitmap(bitmap);
+	}
+
+	private static void DumpTaskbarBitmap(SKBitmap bitmap, string name)
+	{
+		if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_RENDER_DIR") is not { Length: > 0 } directory)
+		{
+			return;
+		}
+		Directory.CreateDirectory(directory);
+		using SKData png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+		File.WriteAllBytes(Path.Combine(directory, name), png.ToArray());
 	}
 
 	// Single slot, centred at (64, 73). The icon ends at y = 83, the running marker at y = 91.
@@ -122,8 +134,84 @@ public sealed class TaskbarOverlayBranchTests
 			Assert.Equal([1, 1], lookups);
 			Assert.Equal(SKColors.Lime, bitmap.GetPixel(70, 64));
 			Assert.Equal(new SKColor(255, 69, 58), bitmap.GetPixel(54, 91));
+			Assert.NotEqual(renderer.Theme.Pill, bitmap.GetPixel(48, 71));
 		}
 		Assert.NotEqual(IntPtr.Zero, badge.Handle);
+	}
+
+	[Fact]
+	public void FlashingApp_PulsesHighlightIconAndIndicatorAcrossFrames()
+	{
+		using var icon = Image(SKColors.Blue);
+		using var bitmap = new SKBitmap(128, 96);
+		using var renderer = new TaskbarOverlayRenderer();
+		var scene = Scene(Window(1, flashing: true)) with
+		{
+			AppIcons = new Dictionary<string, SKImage> { [AppKey] = icon }
+		};
+		var layout = TaskbarLayoutBuilder.ArrangeSlots([AppSlot]);
+		var pointer = TaskbarPointer.None;
+
+		void Draw()
+		{
+			using var canvas = new SKCanvas(bitmap);
+			canvas.Clear(new SKColor(18, 18, 22));
+			renderer.DrawTaskbar(canvas, 1f, bitmap.Width, bitmap.Height, scene, layout, 100f, pointer, clear: false);
+		}
+
+		renderer.AdvanceAttentionAnimation(1f / 60f, active: true);
+		Draw();
+		SKColor peakTint = bitmap.GetPixel(48, 71);
+		SKColor peakIndicator = bitmap.GetPixel(54, 91);
+		DumpTaskbarBitmap(bitmap, "taskbar-flashing-peak.png");
+
+		Assert.True(renderer.AdvanceAttentionAnimation(0.5f / 1.5f, active: true));
+		Draw();
+		SKColor troughTint = bitmap.GetPixel(48, 71);
+		SKColor troughIndicator = bitmap.GetPixel(54, 91);
+		DumpTaskbarBitmap(bitmap, "taskbar-flashing-trough.png");
+
+		int tintChange = Math.Abs(peakTint.Red - troughTint.Red) + Math.Abs(peakTint.Green - troughTint.Green) +
+			Math.Abs(peakTint.Blue - troughTint.Blue);
+		Assert.True(tintChange > 45, $"Expected the attention halo to pulse visibly, changed by {tintChange}.");
+		Assert.True(peakTint.Red > troughTint.Red + 25);
+		Assert.Equal(new SKColor(255, 159, 10), peakIndicator);
+		Assert.NotEqual(new SKColor(255, 159, 10), troughIndicator);
+	}
+
+	[Fact]
+	public void ReducedMotion_KeepsAStrongStaticAttentionHighlight()
+	{
+		using var icon = Image(SKColors.Blue);
+		using var bitmap = new SKBitmap(128, 96);
+		using var renderer = new TaskbarOverlayRenderer { ReduceMotion = true };
+		var scene = Scene(Window(1, flashing: true)) with
+		{
+			AppIcons = new Dictionary<string, SKImage> { [AppKey] = icon }
+		};
+		Assert.False(renderer.AdvanceAttentionAnimation(0.1f, active: true));
+		Render(bitmap, renderer, scene);
+
+		SKColor tint = bitmap.GetPixel(48, 71);
+		Assert.True(tint.Red > renderer.Theme.Pill.Red + 35);
+		Assert.Equal(new SKColor(255, 159, 10), bitmap.GetPixel(54, 91));
+		DumpTaskbarBitmap(bitmap, "taskbar-flashing-reduced-motion.png");
+	}
+
+	[Fact]
+	public void NonFlashingApp_KeepsItsSlotClear()
+	{
+		using var icon = Image(SKColors.Blue);
+		using var bitmap = new SKBitmap(128, 96);
+		using var renderer = new TaskbarOverlayRenderer();
+		var scene = Scene(Window(1)) with
+		{
+			AppIcons = new Dictionary<string, SKImage> { [AppKey] = icon }
+		};
+		Render(bitmap, renderer, scene);
+
+		Assert.Equal(renderer.Theme.Pill, bitmap.GetPixel(48, 71));
+		Assert.Equal(renderer.Theme.Pill, bitmap.GetPixel(54, 91));
 	}
 
 	[Fact]

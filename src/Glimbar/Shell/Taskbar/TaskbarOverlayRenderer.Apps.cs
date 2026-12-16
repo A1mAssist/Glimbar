@@ -26,11 +26,25 @@ public sealed partial class TaskbarOverlayRenderer
 			? SKRect.Create(bounds.MidX - size / 2f, normalBounds.Bottom - size, size, size)
 			: SnapIconBounds(normalBounds);
 
-		DrawAppIcon(canvas, iconBounds, app, scene, enlarged);
-		DrawSlotBadge(canvas, iconBounds, app, scene);
+		bool flashing = app.IsFlashing;
+		float attentionPulse = flashing ? GetAttentionPulse() : 0f;
+		if (flashing)
+		{
+			DrawAttentionHighlight(canvas, iconBounds, attentionPulse);
+			using var attentionState = new CanvasState(canvas);
+			float iconScale = 1f + AttentionIconGrowth * attentionPulse;
+			canvas.Scale(iconScale, iconScale, iconBounds.MidX, iconBounds.MidY);
+			DrawAppIcon(canvas, iconBounds, app, scene, enlarged);
+			DrawSlotBadge(canvas, iconBounds, app, scene);
+		}
+		else
+		{
+			DrawAppIcon(canvas, iconBounds, app, scene, enlarged);
+			DrawSlotBadge(canvas, iconBounds, app, scene);
+		}
 		if (app.IsRunning)
 		{
-			DrawRunningIndicator(canvas, bounds, app);
+			DrawRunningIndicator(canvas, bounds, app, attentionPulse);
 		}
 	}
 
@@ -110,7 +124,7 @@ public sealed partial class TaskbarOverlayRenderer
 		canvas.DrawRoundRect(SKRect.Inflate(bounds, -0.5f, -0.5f), MathF.Max(0f, radius - 0.5f), MathF.Max(0f, radius - 0.5f), _strokePaint);
 	}
 
-	private void DrawRunningIndicator(SKCanvas canvas, SKRect bounds, TaskbarApp app)
+	private void DrawRunningIndicator(SKCanvas canvas, SKRect bounds, TaskbarApp app, float attentionPulse)
 	{
 		TaskProgress progress = app.Progress;
 		if (progress.Kind != TaskProgressKind.None)
@@ -119,9 +133,22 @@ public sealed partial class TaskbarOverlayRenderer
 			return;
 		}
 
+		if (app.IsFlashing)
+		{
+			float flashWidth = app.IsActive ? 18f + 7f * attentionPulse : 13f + 11f * attentionPulse;
+			float height = IndicatorHeight + attentionPulse;
+			float top = bounds.Bottom - IndicatorOffset - (height - IndicatorHeight);
+			var glow = SKRect.Create(bounds.MidX - flashWidth / 2f - 2f, top - 1f, flashWidth + 4f, height + 2f);
+			canvas.DrawRoundRect(glow, (height + 2f) / 2f, (height + 2f) / 2f,
+				Fill(AttentionColor.WithAlpha((byte)MathF.Round(32f + 58f * attentionPulse))));
+			var flashMarker = SKRect.Create(bounds.MidX - flashWidth / 2f, top, flashWidth, height);
+			canvas.DrawRoundRect(flashMarker, height / 2f, height / 2f, Fill(AttentionColor));
+			return;
+		}
+
 		bool active = app.IsActive;
 		float width = active ? 16f : 6f;
-		var paint = Fill(app.IsFlashing ? AttentionColor : active ? Theme.Accent : SecondaryColor);
+		var paint = Fill(active ? Theme.Accent : SecondaryColor);
 		var marker = SKRect.Create(bounds.MidX - width / 2f, bounds.Bottom - IndicatorOffset, width, IndicatorHeight);
 		canvas.DrawRoundRect(marker, 1.5f, 1.5f, paint);
 	}

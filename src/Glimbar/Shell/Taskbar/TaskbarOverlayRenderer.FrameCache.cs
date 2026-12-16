@@ -43,6 +43,7 @@ public sealed partial class TaskbarOverlayRenderer
 	private bool _staticQuiet;
 	private bool _staticShowClockSeconds;
 	private bool[] _staticLoading = [];
+	private bool[] _staticFlashing = [];
 	private SKImage?[] _staticWindowBadges = [];
 	private AppBadge[] _staticAppBadges = [];
 
@@ -89,6 +90,7 @@ public sealed partial class TaskbarOverlayRenderer
 		}
 		if ((!ReferenceEquals(_staticIconLoading, scene.IconLoading) || !ReferenceEquals(_staticBadgeOf, scene.BadgeOf) ||
 			!ReferenceEquals(_staticAppBadgeOf, scene.AppBadgeOf) || _staticLoading.Length != scene.Apps.Count ||
+			_staticFlashing.Length != scene.Apps.Count ||
 			_staticWindowBadges.Length != scene.Apps.Count || _staticAppBadges.Length != scene.Apps.Count) &&
 			!SameRenderedAppState(scene))
 		{
@@ -118,7 +120,8 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private bool SameRenderedAppState(TaskbarScene scene)
 	{
-		if (_staticLoading.Length != scene.Apps.Count || _staticWindowBadges.Length != scene.Apps.Count ||
+		if (_staticLoading.Length != scene.Apps.Count || _staticFlashing.Length != scene.Apps.Count ||
+			_staticWindowBadges.Length != scene.Apps.Count ||
 			_staticAppBadges.Length != scene.Apps.Count)
 		{
 			return false;
@@ -127,6 +130,7 @@ public sealed partial class TaskbarOverlayRenderer
 		{
 			TaskbarApp app = scene.Apps[index];
 			if (_staticLoading[index] != scene.IconLoading(app.AppKey) ||
+				_staticFlashing[index] != app.IsFlashing ||
 				!ReferenceEquals(_staticWindowBadges[index], GetPreferredWindowBadge(app, scene)) ||
 				_staticAppBadges[index] != (scene.AppBadgeOf?.Invoke(app.AppKey) ?? AppBadge.Empty))
 			{
@@ -151,16 +155,19 @@ public sealed partial class TaskbarOverlayRenderer
 	{
 		int count = scene.Apps.Count;
 		bool[] loading = new bool[count];
+		bool[] flashing = new bool[count];
 		SKImage?[] windowBadges = new SKImage?[count];
 		AppBadge[] appBadges = new AppBadge[count];
 		for (int index = 0; index < count; index++)
 		{
 			TaskbarApp app = scene.Apps[index];
 			loading[index] = scene.IconLoading(app.AppKey);
+			flashing[index] = app.IsFlashing;
 			windowBadges[index] = GetPreferredWindowBadge(app, scene);
 			appBadges[index] = scene.AppBadgeOf?.Invoke(app.AppKey) ?? AppBadge.Empty;
 		}
 		_staticLoading = loading;
+		_staticFlashing = flashing;
 		_staticWindowBadges = windowBadges;
 		_staticAppBadges = appBadges;
 	}

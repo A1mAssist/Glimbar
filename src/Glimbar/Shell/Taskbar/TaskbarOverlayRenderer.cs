@@ -75,7 +75,12 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 		float peakLift = swell is null ? 0f : DockLift * swell.Peak;
 		var raisedBar = new SKRect(bar.Left, bar.Top - peakLift, bar.Right, bar.Bottom);
 		bool showGarland = LightGarlandPainter.IsChristmasTheme(Theme);
-		if (!showGarland && TryDrawStaticFrame(canvas, dpiScale, layoutWidth, layoutHeight, barWidth, scene, layout,
+		bool hasFlashingApp = HasFlashingApp(scene);
+		if (!hasFlashingApp)
+		{
+			ResetAttentionAnimation();
+		}
+		if (!showGarland && !hasFlashingApp && TryDrawStaticFrame(canvas, dpiScale, layoutWidth, layoutHeight, barWidth, scene, layout,
 			pointer, bar, raisedBar, slotsLeft, outline))
 		{
 			return;

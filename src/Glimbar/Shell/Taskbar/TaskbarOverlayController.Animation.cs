@@ -29,11 +29,29 @@ internal sealed partial class TaskbarOverlayController
 
 	public bool NeedsAnimationFrame()
 	{
-		if (((!_slotAnimation.IsMoving && !_swellMoving && !_garlandMoving) || _hidden) && !_reveal.Moving)
+		bool attention = !_hidden && !ReduceMotion && HasFlashingScene();
+		bool still = !_slotAnimation.IsMoving && !_swellMoving && !_garlandMoving && !attention;
+		if ((still || _hidden) && !_reveal.Moving)
 		{
 			return _waitingForFirstFrame;
 		}
 		return true;
+	}
+
+	private bool HasFlashingScene()
+	{
+		if (_lastRenderedScene is not { } scene)
+		{
+			return false;
+		}
+		for (int index = 0; index < scene.Apps.Count; index++)
+		{
+			if (scene.Apps[index].IsFlashing)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public void ConfigureDockSwell(bool enabled, int scalePercent)
@@ -136,6 +154,15 @@ internal sealed partial class TaskbarOverlayController
 		}
 	}
 
+	private void UpdateAttention(float deltaSeconds)
+	{
+		_taskbarRenderer.ReduceMotion = ReduceMotion;
+		if (_taskbarRenderer.AdvanceAttentionAnimation(deltaSeconds, !_hidden && HasFlashingScene()))
+		{
+			NeedsRedraw = true;
+		}
+	}
+
 	public void AdvanceAnimations(float deltaSeconds, bool cursorValid, PixelPoint cursor)
 	{
 		_passCursorValid = cursorValid;
@@ -150,6 +177,7 @@ internal sealed partial class TaskbarOverlayController
 		}
 		UpdateDockSwell(deltaSeconds);
 		UpdateGarland(deltaSeconds);
+		UpdateAttention(deltaSeconds);
 		if (_waitingForFirstFrame && (_firstFrameWaitSeconds += deltaSeconds) >= FirstFrameTimeoutSeconds)
 		{
 			ShowWindow();
