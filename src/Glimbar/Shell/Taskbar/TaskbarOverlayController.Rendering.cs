@@ -164,12 +164,16 @@ internal sealed partial class TaskbarOverlayController
 				break;
 			}
 		}
+		DockSwell? dragSwell = dragged >= 0 && moved is not null && moved.TryGetValue(dragged, out float draggedX)
+			? GetDragSwell(draggedX, _layout.Slots[dragged].Slot.Width, draggedScale)
+			: null;
 		var pointer = new TaskbarPointer(hover, _pressedSlotIndex, _pinDrag is { PullsOff: false } ? null : label, GetLabelX(offsets))
 		{
 			Dragged = dragged,
 			Moved = moved,
 			DraggedScale = draggedScale,
 			Swell = GetDockSwell(),
+			DragSwell = _pinDrag?.PullsOff == true ? null : dragSwell,
 			PullsOff = _pinDrag?.PullsOff == true
 		};
 		if (_trayPreview is { } trayPreview)

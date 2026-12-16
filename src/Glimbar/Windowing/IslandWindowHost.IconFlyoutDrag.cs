@@ -174,7 +174,14 @@ internal sealed class IconFlyoutDrag
 		}
 		else
 		{
-			cell.Cell.Opacity = 0;
+			// Keep the source tile visible while the pointer is outside the panel.
+			// Zero opacity made the dragged icon vanish as soon as it left the popup.
+			if (cell.Cell.RenderTransform is System.Windows.Media.TranslateTransform transform)
+			{
+				transform.X = 0;
+				transform.Y = 0;
+			}
+			cell.Cell.Opacity = 0.55;
 		}
 		if (!_hasLastMove || inside != _lastMoveInside || !inside || point.X != _lastMovePoint.X || point.Y != _lastMovePoint.Y)
 			_notify(new FlyoutDragEvent(key, point, FlyoutDragPhase.Move, inside));

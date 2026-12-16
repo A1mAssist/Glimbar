@@ -87,31 +87,7 @@ public sealed partial class TaskbarOverlayRenderer
 			canvas.Restore();
 			return;
 		}
-		DrawDraggedAppHighlight(canvas, dragBounds, scale);
 		DrawSlot(canvas, slot, dragBounds, scene, scale);
-	}
-
-	private void DrawDraggedAppHighlight(SKCanvas canvas, SKRect bounds, float scale)
-	{
-		float opacity = Math.Clamp((scale - 1f) * 5f, 0f, 1f);
-		if (opacity <= 0.001f)
-		{
-			return;
-		}
-		using var restore = new CanvasState(canvas);
-		SKRect plateBounds = bounds;
-		if (IsVertical)
-		{
-			float halfLift = scale > 1f ? DockLift * (scale - 1f) / 2f : 0f;
-			canvas.Translate(bounds.MidX, bounds.MidY - halfLift);
-			canvas.Concat(InverseEdgeTransform);
-			plateBounds = SKRect.Create(-bounds.Height / 2f, -bounds.Width / 2f + halfLift, bounds.Height, bounds.Width);
-		}
-		float grow = 24f * (scale - 1f);
-		var plate = SKRect.Create(plateBounds.Left + 1f, plateBounds.Top + 6f - grow,
-			plateBounds.Width - 2f, plateBounds.Height - 12f + grow);
-		var paint = Fill(ContrastColor.WithAlpha((byte)MathF.Round(30f * opacity)));
-		canvas.DrawRoundRect(plate, 10f, 10f, paint);
 	}
 
 	private void DrawTrayDragGhost(SKCanvas canvas, TaskbarScene scene, TaskbarPointer pointer)

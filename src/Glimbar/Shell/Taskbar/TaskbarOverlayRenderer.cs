@@ -67,12 +67,13 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 		canvas.Scale(dpiScale);
 		_renderScale = dpiScale;
 
-		// Drag positions use the unswelled layout, even if a hover animation is still active.
+		// Drag positions keep the unswelled slot layout, while the strip itself can still bulge upward.
 		DockSwell? swell = pointer.Dragged < 0 ? pointer.Swell : null;
-		SKRect bar = GetBarBounds(layoutWidth, layoutHeight, barWidth + (swell?.Extra ?? 0f), dpiScale, IsIslandStyle ? IslandInset : 0f);
+		DockSwell? backgroundSwell = pointer.Dragged < 0 ? pointer.Swell : pointer.DragSwell;
+		SKRect bar = GetBarBounds(layoutWidth, layoutHeight, barWidth + (backgroundSwell?.Extra ?? 0f), dpiScale, IsIslandStyle ? IslandInset : 0f);
 		float slotsLeft = GetSlotOriginX(layoutWidth, layout, dpiScale);
-		SKPath outline = GetTaskbarPath(bar, swell, slotsLeft);
-		float peakLift = swell is null ? 0f : DockLift * swell.Peak;
+		SKPath outline = GetTaskbarPath(bar, backgroundSwell, slotsLeft);
+		float peakLift = backgroundSwell is null ? 0f : DockLift * backgroundSwell.Peak;
 		var raisedBar = new SKRect(bar.Left, bar.Top - peakLift, bar.Right, bar.Bottom);
 		bool showGarland = LightGarlandPainter.IsChristmasTheme(Theme);
 		bool hasFlashingApp = HasFlashingApp(scene);
@@ -90,7 +91,7 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 
 		if (showGarland)
 		{
-			DrawSnowDrift(canvas, bar, swell, slotsLeft, dpiScale);
+			DrawSnowDrift(canvas, bar, backgroundSwell, slotsLeft, dpiScale);
 		}
 
 		using (new CanvasState(canvas))

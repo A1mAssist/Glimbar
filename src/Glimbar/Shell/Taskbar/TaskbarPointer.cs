@@ -36,6 +36,8 @@ public record struct TaskbarPointer
 
 	public DockSwell? Swell { get; set; } = null;
 
+	public DockSwell? DragSwell { get; set; } = null;
+
 	public bool PullsOff { get; set; } = false;
 
 	public float DraggedScale { get; set; } = 1f;

@@ -14,6 +14,7 @@ internal sealed partial class TaskbarOverlayController
 	private readonly SpringState _dragScaleSpring = new(SpringSpec.FromResponse(0.26f, 0.8f), 1f);
 	private static readonly SpringSpec DragExpandSpec = SpringSpec.FromResponse(0.26f, 0.8f);
 	private static readonly SpringSpec DragSettleSpec = SpringSpec.Quick;
+	private DockSwell? _dragSwell;
 	private string? _dragSettleKey;
 	private const float FirstFrameTimeoutSeconds = 0.5f;
 	private bool _dockSwellEnabled;
@@ -142,6 +143,28 @@ internal sealed partial class TaskbarOverlayController
 			_swellKey = key;
 		}
 		return _cachedSwell;
+	}
+
+	private DockSwell? GetDragSwell(float draggedX, float slotWidth, float scale)
+	{
+		float peak = MathF.Max(0f, scale - 1f);
+		if (peak <= 0.001f)
+		{
+			return null;
+		}
+		float extra = peak * slotWidth * TaskbarLayoutMetrics.SwellWidthFactor;
+		float middle = draggedX + slotWidth / 2f;
+		if (_dragSwell is null)
+		{
+			_dragSwell = new DockSwell([], [], [], extra, peak, middle);
+		}
+		else
+		{
+			_dragSwell.Extra = extra;
+			_dragSwell.Peak = peak;
+			_dragSwell.Middle = middle;
+		}
+		return _dragSwell;
 	}
 
 	private void UpdateDockSwell(float deltaSeconds)
