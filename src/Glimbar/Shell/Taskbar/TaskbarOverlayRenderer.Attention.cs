@@ -8,7 +8,6 @@ public sealed partial class TaskbarOverlayRenderer
 	private const float AttentionPulseRate = 0.4f;
 	private const float AttentionStartPhase = 0.25f;
 	private const float AttentionReducedMotionPulse = 0.82f;
-	private const float AttentionIconGrowth = 0.07f;
 	private float _attentionPhase = AttentionStartPhase;
 	private bool _attentionActive;
 
@@ -63,19 +62,11 @@ public sealed partial class TaskbarOverlayRenderer
 		return wave * wave * (3f - 2f * wave);
 	}
 
-	private void DrawAttentionHighlight(SKCanvas canvas, SKRect iconBounds, float pulse)
+	private void DrawAttentionHighlight(SKCanvas canvas, SKRect slotBounds, float pulse)
 	{
-		float tileSize = AppIconSize + 10f + 4f * pulse;
-		var tile = SKRect.Create(iconBounds.MidX - tileSize / 2f, iconBounds.MidY - tileSize / 2f, tileSize, tileSize);
-		float radius = tileSize * 0.27f;
-		byte fillAlpha = (byte)MathF.Round(24f + 96f * pulse);
-		canvas.DrawRoundRect(tile, radius, radius, Fill(AttentionColor.WithAlpha(fillAlpha)));
-
-		byte ringAlpha = (byte)MathF.Round(78f + 150f * pulse);
-		PrepareStatusStroke(AttentionColor.WithAlpha(ringAlpha));
-		_strokePaint.StrokeWidth = 1.25f + 0.45f * pulse;
-		float inset = _strokePaint.StrokeWidth / 2f;
-		canvas.DrawRoundRect(SKRect.Inflate(tile, -inset, -inset), MathF.Max(0f, radius - inset),
-			MathF.Max(0f, radius - inset), _strokePaint);
+		// Windows 11 flashes the button's rounded background itself; the icon stays still.
+		var highlight = new SKRect(slotBounds.Left + 1f, slotBounds.Top + 6f, slotBounds.Right - 1f, slotBounds.Bottom - 6f);
+		byte alpha = (byte)MathF.Round(8f + 40f * pulse);
+		canvas.DrawRoundRect(highlight, 10f, 10f, Fill(AttentionColor.WithAlpha(alpha)));
 	}
 }

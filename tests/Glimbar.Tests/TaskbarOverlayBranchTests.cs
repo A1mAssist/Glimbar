@@ -140,7 +140,7 @@ public sealed class TaskbarOverlayBranchTests
 	}
 
 	[Fact]
-	public void FlashingApp_PulsesHighlightIconAndIndicatorAcrossFrames()
+	public void FlashingApp_PulsesButtonHighlightAndPillAcrossFrames()
 	{
 		using var icon = Image(SKColors.Blue);
 		using var bitmap = new SKBitmap(128, 96);
@@ -161,20 +161,20 @@ public sealed class TaskbarOverlayBranchTests
 
 		renderer.AdvanceAttentionAnimation(1f / 60f, active: true);
 		Draw();
-		SKColor peakTint = bitmap.GetPixel(48, 71);
-		SKColor peakIndicator = bitmap.GetPixel(54, 91);
+		SKColor peakTint = bitmap.GetPixel(45, 71);
+		SKColor peakIndicator = bitmap.GetPixel(58, 91);
 		DumpTaskbarBitmap(bitmap, "taskbar-flashing-peak.png");
 
 		Assert.True(renderer.AdvanceAttentionAnimation(0.5f / 0.4f, active: true));
 		Draw();
-		SKColor troughTint = bitmap.GetPixel(48, 71);
-		SKColor troughIndicator = bitmap.GetPixel(54, 91);
+		SKColor troughTint = bitmap.GetPixel(45, 71);
+		SKColor troughIndicator = bitmap.GetPixel(58, 91);
 		DumpTaskbarBitmap(bitmap, "taskbar-flashing-trough.png");
 
 		int tintChange = Math.Abs(peakTint.Red - troughTint.Red) + Math.Abs(peakTint.Green - troughTint.Green) +
 			Math.Abs(peakTint.Blue - troughTint.Blue);
-		Assert.True(tintChange > 45, $"Expected the attention halo to pulse visibly, changed by {tintChange}.");
-		Assert.True(peakTint.Red > troughTint.Red + 25);
+		Assert.True(tintChange > 30, $"Expected the button highlight to pulse visibly, changed by {tintChange}.");
+		Assert.True(peakTint.Red > troughTint.Red + 20);
 		Assert.Equal(new SKColor(255, 159, 10), peakIndicator);
 		Assert.NotEqual(new SKColor(255, 159, 10), troughIndicator);
 	}
@@ -192,9 +192,9 @@ public sealed class TaskbarOverlayBranchTests
 		Assert.False(renderer.AdvanceAttentionAnimation(0.1f, active: true));
 		Render(bitmap, renderer, scene);
 
-		SKColor tint = bitmap.GetPixel(48, 71);
-		Assert.True(tint.Red > renderer.Theme.Pill.Red + 35);
-		Assert.Equal(new SKColor(255, 159, 10), bitmap.GetPixel(54, 91));
+		SKColor tint = bitmap.GetPixel(45, 71);
+		Assert.True(tint.Red > renderer.Theme.Pill.Red + 25);
+		Assert.Equal(new SKColor(255, 159, 10), bitmap.GetPixel(58, 91));
 		DumpTaskbarBitmap(bitmap, "taskbar-flashing-reduced-motion.png");
 	}
 

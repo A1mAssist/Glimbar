@@ -30,10 +30,7 @@ public sealed partial class TaskbarOverlayRenderer
 		float attentionPulse = flashing ? GetAttentionPulse() : 0f;
 		if (flashing)
 		{
-			DrawAttentionHighlight(canvas, iconBounds, attentionPulse);
-			using var attentionState = new CanvasState(canvas);
-			float iconScale = 1f + AttentionIconGrowth * attentionPulse;
-			canvas.Scale(iconScale, iconScale, iconBounds.MidX, iconBounds.MidY);
+			DrawAttentionHighlight(canvas, bounds, attentionPulse);
 			DrawAppIcon(canvas, iconBounds, app, scene, enlarged);
 			DrawSlotBadge(canvas, iconBounds, app, scene);
 		}
@@ -135,14 +132,10 @@ public sealed partial class TaskbarOverlayRenderer
 
 		if (app.IsFlashing)
 		{
-			float flashWidth = app.IsActive ? 18f + 7f * attentionPulse : 13f + 11f * attentionPulse;
-			float height = IndicatorHeight + attentionPulse;
-			float top = bounds.Bottom - IndicatorOffset - (height - IndicatorHeight);
-			var glow = SKRect.Create(bounds.MidX - flashWidth / 2f - 2f, top - 1f, flashWidth + 4f, height + 2f);
-			canvas.DrawRoundRect(glow, (height + 2f) / 2f, (height + 2f) / 2f,
-				Fill(AttentionColor.WithAlpha((byte)MathF.Round(32f + 58f * attentionPulse))));
-			var flashMarker = SKRect.Create(bounds.MidX - flashWidth / 2f, top, flashWidth, height);
-			canvas.DrawRoundRect(flashMarker, height / 2f, height / 2f, Fill(AttentionColor));
+			// Windows 11's pill extends toward the active width and back.
+			float flashWidth = app.IsActive ? 16f : 6f + 10f * attentionPulse;
+			var flashMarker = SKRect.Create(bounds.MidX - flashWidth / 2f, bounds.Bottom - IndicatorOffset, flashWidth, IndicatorHeight);
+			canvas.DrawRoundRect(flashMarker, 1.5f, 1.5f, Fill(AttentionColor));
 			return;
 		}
 
