@@ -2,7 +2,7 @@
   <img src="src/Glimbar/Assets/Branding/Glimbar.svg" width="112" height="112" alt="Glimbar stacked-island logo">
 </p>
 
-<h1 align="center">Glimbar · 浮光</h1>
+<h1 align="center">Glimbar</h1>
 
 <p align="center">Music, notifications, files, and everyday controls — one island on your Windows desktop.</p>
 
