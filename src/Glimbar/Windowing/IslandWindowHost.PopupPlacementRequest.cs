@@ -19,6 +19,8 @@ internal static partial class IslandWindowHost
 
 		public required Action? OnShown;
 
+		public bool ShowSystemBorder { get; init; } = true;
+
 		internal void OnWindowClosed(object? _, EventArgs e)
 		{
 			IsClosed = true;
@@ -41,7 +43,7 @@ internal static partial class IslandWindowHost
 		private void ApplyWindowTheme()
 		{
 			if (IsClosed) return;
-			SetWindowBorderColor(PopupWindow, true);
+			if (ShowSystemBorder) SetWindowBorderColor(PopupWindow, true);
 			SetWindowDarkMode(PopupWindow, true);
 		}
 

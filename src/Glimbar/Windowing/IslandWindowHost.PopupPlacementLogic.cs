@@ -13,7 +13,8 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
-	private static void ShowPopupAt(Window window, FrameworkElement anchor, PopupPlacement? placement, bool animate, Action? onShown = null)
+	private static void ShowPopupAt(Window window, FrameworkElement anchor, PopupPlacement? placement, bool animate, Action? onShown = null,
+		bool showSystemBorder = true)
 	{
 		if (placement is not { } target)
 		{
@@ -27,7 +28,8 @@ internal static partial class IslandWindowHost
 			AnimateOnShow = animate,
 			AnimationTarget = anchor,
 			OnShown = onShown,
-			TargetPlacement = target
+			TargetPlacement = target,
+			ShowSystemBorder = showSystemBorder
 		};
 		window.Closed += request.OnWindowClosed;
 		if (animate)

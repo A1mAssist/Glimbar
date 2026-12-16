@@ -66,6 +66,7 @@ public sealed class ShellSurfaceAppearanceTests
 				Assert.Equal(1.0, card.BorderThickness.Left);
 				var scroll = Assert.IsType<ScrollViewer>(card.Child);
 				var stack = Assert.IsType<StackPanel>(scroll.Content);
+				Assert.Equal(new Thickness(6.0), stack.Margin);
 				var rows = stack.Children.OfType<Border>().Where(row => double.IsNaN(row.Height)).ToList();
 				Assert.Equal(5, rows.Count);
 				Assert.All(rows, row =>

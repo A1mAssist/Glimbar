@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Shell;
 using System.Windows.Shapes;
 using Glimbar.App;
 using Glimbar.Platform.Interop;
@@ -15,6 +16,8 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
+	private const double TrayMenuCornerRadius = 12.0;
+
 	internal static void ShowTrayMenu(AppSettings settings, IReadOnlyList<TrayMenuItem> items, Action<int> onCommand,
 		Action? closed = null, (int Left, int Top, int Right, int Bottom)? clearOf = null, PixelPoint? anchorPoint = null,
 		Action<int, Glimbar.Core.Clipboard.PixelRect>? onCommandAtItem = null, Action? dismissed = null,
@@ -62,14 +65,22 @@ internal static partial class IslandWindowHost
 					onCommand(command);
 			}
 		});
-		border.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-		trayWindow.Width = Math.Ceiling(border.DesiredSize.Width);
-		trayWindow.Height = Math.Ceiling(border.DesiredSize.Height);
-		ConfigureDialogWindow(trayWindow, border, 12.0, false, false, false);
+		Size cardSize = MeasureTrayMenuCard(border);
+		trayWindow.Width = cardSize.Width;
+		trayWindow.Height = cardSize.Height;
+		ConfigureDialogWindow(trayWindow, border, TrayMenuCornerRadius, false, false, false);
+		WindowChrome? chrome = WindowChrome.GetWindowChrome(trayWindow);
+		if (chrome != null)
+		{
+			// WindowChrome passes this value as the ellipse diameter to CreateRoundRectRgn.
+			double menuScale = Math.Max(1.0, trayWindow.Width / cardSize.Width);
+			chrome.CornerRadius = new CornerRadius(TrayMenuCornerRadius * 2.0 * menuScale);
+		}
 		trayWindow.SourceInitialized += delegate
 		{
 			SetToolWindowStyles(trayWindow);
 			SetWindowDarkMode(trayWindow, false);
+			UseCustomTrayMenuFrame(trayWindow);
 			ForceSoftwareRendering(trayWindow);
 			WindowBackdrop.Reattach(trayWindow);
 		};
@@ -86,7 +97,34 @@ internal static partial class IslandWindowHost
 		var placement = submenuOf is { } parentRow
 			? ComputePopupPlacementForSubmenu(trayWindow, parentRow)
 			: ComputePopupPlacementForPoint(trayWindow, cursor, clearOf);
-		ShowPopupAt(trayWindow, border, placement, animate);
+		ShowPopupAt(trayWindow, border, placement, animate, showSystemBorder: false);
+	}
+
+	internal static Size MeasureTrayMenuCard(Border card)
+	{
+		if (card.Child is FrameworkElement content)
+		{
+			content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+			double width = content.DesiredSize.Width + card.BorderThickness.Left + card.BorderThickness.Right;
+			double height = content.DesiredSize.Height + card.BorderThickness.Top + card.BorderThickness.Bottom;
+			return new Size(Math.Max(1.0, Math.Ceiling(width)), Math.Max(1.0, Math.Ceiling(height)));
+		}
+		card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+		return new Size(Math.Max(1.0, Math.Ceiling(card.DesiredSize.Width)),
+			Math.Max(1.0, Math.Ceiling(card.DesiredSize.Height)));
+	}
+
+	private static void UseCustomTrayMenuFrame(Window window)
+	{
+		if (!UseNativeWindowFrame())
+		{
+			return;
+		}
+		nint handle = new WindowInteropHelper(window).Handle;
+		int borderColor = unchecked((int)0xFFFFFFFE);
+		DwmSetWindowAttribute(handle, 34, ref borderColor, 4);
+		int cornerPreference = 1;
+		DwmSetWindowAttribute(handle, 33, ref cornerPreference, 4);
 	}
 
 	internal static Border CreateTrayMenuCard(IReadOnlyList<TrayMenuItem> items, bool animate, double availableWidth,
@@ -147,7 +185,7 @@ internal static partial class IslandWindowHost
 			Background = menuBackground,
 			BorderBrush = menuBorder,
 			BorderThickness = new Thickness(1.0),
-			CornerRadius = new CornerRadius(12.0),
+			CornerRadius = new CornerRadius(TrayMenuCornerRadius),
 			SnapsToDevicePixels = true
 		};
 	}
