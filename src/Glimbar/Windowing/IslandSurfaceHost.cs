@@ -246,7 +246,7 @@ internal sealed partial class IslandSurfaceHost : Border
 		_settings = settings;
 		if (before != null)
 		{
-			if (settings.Visualizer != before.Visualizer)
+			if (settings.Visualizer != before.Visualizer || settings.VisualizerColor != before.VisualizerColor)
 			{
 				SetMode(IslandSurfaceMode.Resting);
 			}
@@ -282,6 +282,7 @@ internal sealed partial class IslandSurfaceHost : Border
 		renderer.Theme = ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom);
 		renderer.OpenScale = settings.OpenScale;
 		renderer.UseVisualizerBars = settings.Visualizer == "bars";
+		renderer.UseThemeVisualizerColor = settings.VisualizerColor == "theme";
 		renderer.UseAlbumBackground = LyricStyleCatalog.IsParticleStyle(settings.MusicBackground);
 		renderer.ProgressBarStyle = LyricStyleCatalog.NormalizeStyle(settings.ProgressBar);
 		renderer.HighContrast = SettingValueCoercion.CoerceBool(settings.HigherContrast, AccessibilitySettings.IsHighContrastEnabled());

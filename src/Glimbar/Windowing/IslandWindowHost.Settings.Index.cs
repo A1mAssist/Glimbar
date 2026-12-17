@@ -62,6 +62,7 @@ internal static partial class IslandWindowHost
 		Add(Labels.OpenSize);
 		Add(Labels.Motion);
 		Add(Labels.Visualizer);
+		Add(Labels.VisualizerColor);
 		Add(Labels.Corners);
 		// The capability probe can start WinRT. Search only needs it if the answer changes a match.
 		Add(Labels.Surface, hasCaptureNote: true);

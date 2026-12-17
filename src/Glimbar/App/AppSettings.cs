@@ -67,6 +67,8 @@ public sealed partial record AppSettings
 	public int OpenSize { get; set; } = 100;
 	public string Motion { get; set; } = "balanced";
 	public string Visualizer { get; set; } = "pixels";
+	// "cover" takes the compact visualizer colour from the album art; "theme" uses the app accent.
+	public string VisualizerColor { get; set; } = "cover";
 	public string MusicBackground { get; set; } = "album";
 	public string ProgressBar { get; set; } = "simple";
 	// Missing in older files; a lower value runs the legacy defaults migration once.

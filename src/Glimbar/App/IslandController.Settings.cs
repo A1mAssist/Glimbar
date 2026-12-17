@@ -206,6 +206,7 @@ internal sealed partial class IslandController
 		renderer.Theme = theme;
 		renderer.OpenScale = settings.OpenScale;
 		renderer.UseVisualizerBars = settings.Visualizer == "bars";
+		renderer.UseThemeVisualizerColor = settings.VisualizerColor == "theme";
 		renderer.NetworkInBits = settings.NetworkInBits;
 		renderer.NoticeClockTime = settings.NoticeClockTime;
 		renderer.StatsFahrenheit = settings.StatsFahrenheit ?? settings.WeatherFahrenheit;

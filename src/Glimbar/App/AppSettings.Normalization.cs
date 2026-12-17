@@ -36,6 +36,7 @@ public sealed partial record AppSettings
 				: new Dictionary<string, bool>(TaskbarTrayVisibility.Where(pair => HasText(pair.Key)), StringComparer.OrdinalIgnoreCase),
 
 			Visualizer = Visualizer ?? defaults.Visualizer,
+			VisualizerColor = VisualizerColor == "theme" ? "theme" : defaults.VisualizerColor,
 			MusicBackground = MusicBackground ?? defaults.MusicBackground,
 			// Files written before schema 1 stored the old decorative default. Move them to
 			// the plain line once; explicit choices made afterwards are preserved.

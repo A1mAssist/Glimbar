@@ -149,6 +149,8 @@ public sealed partial class IslandRenderer : IDisposable
 
 	public bool UseVisualizerBars { get; set; }
 
+	public bool UseThemeVisualizerColor { get; set; }
+
 	public bool NetworkInBits { get; set; }
 
 	public bool StatsFahrenheit { get; set; }

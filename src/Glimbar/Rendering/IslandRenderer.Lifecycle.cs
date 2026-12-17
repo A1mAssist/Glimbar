@@ -11,6 +11,7 @@ public sealed partial class IslandRenderer
 		islandRenderer.HighContrast = HighContrast;
 		islandRenderer.ReduceMotion = ReduceMotion;
 		islandRenderer.UseVisualizerBars = UseVisualizerBars;
+		islandRenderer.UseThemeVisualizerColor = UseThemeVisualizerColor;
 		islandRenderer.NetworkInBits = NetworkInBits;
 		islandRenderer.StatsFahrenheit = StatsFahrenheit;
 		islandRenderer.OverlayBars = OverlayBars;

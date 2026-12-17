@@ -62,7 +62,7 @@ public sealed partial class IslandRenderer
 			RequestAnimationFrameIfMotionEnabled("DrawCompactVisualizer");
 		}
 		float stride = UseVisualizerBars ? 6f : 5.5f;
-		_fillPaint.Color = GetMediaAccentColor().WithAlpha((byte)(255f * opacity));
+		_fillPaint.Color = (UseThemeVisualizerColor ? GetAccentColor() : GetMediaAccentColor()).WithAlpha((byte)(255f * opacity));
 		for (int column = 0; column < columns; column++)
 		{
 			float left = right - (columns - column) * stride;
