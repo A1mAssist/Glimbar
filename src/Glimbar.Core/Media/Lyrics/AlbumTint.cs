@@ -12,6 +12,26 @@ public record struct AlbumTint(RgbColor Text, RgbColor Strong)
 
 	private const double _minSaturation = 0.12;
 
+	private const float _palettePrimaryChroma = 0.022f;
+
+	private const float _paletteNeutralChroma = 0.006f;
+
+	private const float _paletteStrongChromaMin = 0.045f;
+
+	private const float _paletteStrongChromaMax = 0.14f;
+
+	private const float _paletteTextChromaMin = 0.03f;
+
+	private const float _paletteTextChromaMax = 0.10f;
+
+	private const float _paletteStrongLightness = 0.72f;
+
+	private const float _paletteNeutralStrongLightness = 0.78f;
+
+	private const float _paletteTextLightness = 0.79f;
+
+	private const float _paletteNeutralTextLightness = 0.84f;
+
 	public static AlbumTint? FromColors(IReadOnlyList<RgbColor> colors)
 	{
 		double weightedRed = 0.0;
@@ -42,6 +62,39 @@ public record struct AlbumTint(RgbColor Text, RgbColor Strong)
 		return new AlbumTint(
 			HslToRgb(averageHue, Math.Min(1.0, averageSaturation * 1.1), TextLightness),
 			HslToRgb(averageHue, Math.Min(1.0, averageSaturation * 1.2), StrongLightness));
+	}
+
+	// Photo-heavy, dark and monochrome covers often have no single saturated average,
+	// even though their palette still carries a tint. Shape that tint instead of
+	// dropping back to the theme accent. Near-neutral covers keep their silver/grey.
+	public static AlbumTint FromPalette(MediaPalette palette)
+	{
+		OkLabColor source = palette.Primary;
+		if (source.Chroma < _palettePrimaryChroma)
+		{
+			if (palette.Highlight.Chroma > source.Chroma)
+			{
+				source = palette.Highlight;
+			}
+			if (palette.Secondary.Chroma > source.Chroma)
+			{
+				source = palette.Secondary;
+			}
+		}
+		bool neutral = source.Chroma < _paletteNeutralChroma;
+		float strongChroma = neutral ? 0f : Math.Clamp(source.Chroma, _paletteStrongChromaMin, _paletteStrongChromaMax);
+		float textChroma = neutral ? 0f : Math.Clamp(source.Chroma * 0.85f, _paletteTextChromaMin, _paletteTextChromaMax);
+		RgbColor strong = source
+			.WithLightness(neutral ? _paletteNeutralStrongLightness : _paletteStrongLightness)
+			.WithChroma(strongChroma)
+			.InGamut()
+			.ToRgb();
+		RgbColor text = source
+			.WithLightness(neutral ? _paletteNeutralTextLightness : _paletteTextLightness)
+			.WithChroma(textChroma)
+			.InGamut()
+			.ToRgb();
+		return new AlbumTint(text, strong);
 	}
 
 	public static (double H, double S, double L) RgbToHsl(double red, double green, double blue)

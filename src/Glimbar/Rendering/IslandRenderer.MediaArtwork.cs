@@ -57,16 +57,15 @@ public sealed partial class IslandRenderer
 		{
 			_trackPlaybackSeconds += deltaSeconds;
 		}
-		if (backdropAnimating)
-		{
-			NeedsRedraw = true;
-		}
-		if (expanded && (IsAnimationPending(_playingAmount, playing)
-			|| IsAnimationPending(_pausedAmount, paused)
-			|| IsAnimationPending(_albumBackgroundAmount, background)
-			|| _albumTextColor != targetText || _albumAccentColor != targetAccent
-			|| backdropAnimating
-			|| _animationClock - _trackTransitionStart < 0.52))
+		bool albumColorsPending = _albumTextColor != targetText || _albumAccentColor != targetAccent;
+		bool visualizerColorPending = !UseThemeVisualizerColor && _albumAccentColor != targetAccent;
+		if (backdropAnimating
+			|| visualizerColorPending
+			|| (expanded && (IsAnimationPending(_playingAmount, playing)
+				|| IsAnimationPending(_pausedAmount, paused)
+				|| IsAnimationPending(_albumBackgroundAmount, background)
+				|| albumColorsPending
+				|| _animationClock - _trackTransitionStart < 0.52)))
 		{
 			NeedsRedraw = true;
 		}
@@ -118,6 +117,11 @@ public sealed partial class IslandRenderer
 			if (Theme.Chroma is not null)
 			{
 				accent = BlendColor(accent, GetForegroundColor(), 0.6f);
+			}
+			else if ((accent.Red * 299 + accent.Green * 587 + accent.Blue * 114) / 1000 > 150)
+			{
+				// Cover accents are shaped for a dark pill; darken bright ones on white surfaces.
+				accent = BlendColor(accent, GetForegroundColor(), 0.5f);
 			}
 		}
 		return (text, accent);

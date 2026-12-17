@@ -33,8 +33,10 @@ internal sealed class MusicCardArtwork : IDisposable
 		var artwork = new MusicCardArtwork();
 		try
 		{
-			artwork.AlbumTint = ExtractAlbumTint(image);
 			artwork.Palette = ExtractMediaPalette(image);
+			artwork.AlbumTint = artwork.Palette is { } palette
+				? global::Glimbar.Core.Media.Lyrics.AlbumTint.FromPalette(palette)
+				: ExtractAlbumTint(image);
 			return artwork;
 		}
 		catch (Exception exception)
