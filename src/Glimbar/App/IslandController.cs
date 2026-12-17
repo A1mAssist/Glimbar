@@ -393,6 +393,8 @@ internal sealed partial class IslandController : IDisposable
 
 	private double _musicVolumeVisibleUntil = double.NegativeInfinity;
 
+	private VolumeSnapshot _lastAudioOutputVolume = new(-1f, false);
+
 	private int _musicWheelRemainder;
 
 	private string _lastMediaTitle = "";

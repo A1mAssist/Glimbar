@@ -5,6 +5,7 @@ using Glimbar.Scene;
 using Glimbar.Rendering;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Platform.Graphics;
+using Glimbar.Services.Integrations;
 
 namespace Glimbar.App;
 
@@ -30,7 +31,7 @@ internal sealed partial class IslandController
 		}
 		if (hit.Kind == IslandHit.MusicVolume)
 		{
-			_musicSessionMonitor.SetVolume(sliderValue);
+			_audioOutputService.QueueVolumeChange(sliderValue);
 			ScheduleSettledRedraw();
 			return;
 		}
@@ -77,16 +78,26 @@ internal sealed partial class IslandController
 		{
 			return;
 		}
-		if (window.PanelController.CurrentPanel == CardPanel.Media && _musicSessionMonitor.Available)
+		if (window.PanelController.CurrentPanel == CardPanel.Media)
 		{
 			_musicWheelRemainder += delta;
+			VolumeSnapshot volume = _audioOutputService.VolumeSnapshot;
+			float level = volume.Muted ? 0f : volume.Level;
+			bool unmute = false;
+			bool changed = false;
 			while (Math.Abs(_musicWheelRemainder) >= 120)
 			{
 				int wheelDelta = Math.Sign(_musicWheelRemainder) * 120;
 				_musicWheelRemainder -= wheelDelta;
-				_musicSessionMonitor.SetVolume(LyricStyleCatalog.QuantizeLevel(_musicSessionMonitor.Muted ? 0f : _musicSessionMonitor.Level, wheelDelta));
+				level = LyricStyleCatalog.QuantizeLevel(level, wheelDelta);
+				unmute |= volume.Muted && wheelDelta > 0;
+				changed = true;
 			}
-			ScheduleSettledRedraw();
+			if (changed)
+			{
+				_audioOutputService.QueueVolumeChange(level, unmute);
+				ScheduleSettledRedraw();
+			}
 			return;
 		}
 		if (ScrollControlList(window, delta))

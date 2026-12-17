@@ -46,7 +46,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 
 	private const double ScanIntervalSeconds = 5.0;
 
-	private const double VolumeReadIntervalSeconds = 0.1;
+	private const double PeakReadIntervalSeconds = 0.1;
 
 	private readonly object _gate = new object();
 	private readonly Func<string, MusicSourceSnapshot> _scanSessions;
@@ -65,17 +65,11 @@ internal sealed class MusicSessionMonitor : IDisposable
 
 	private double _lastScan = double.NegativeInfinity;
 
-	private double _lastVolumeRead = double.NegativeInfinity;
+	private double _lastPeakRead = double.NegativeInfinity;
 
 	public bool Available { get; private set; }
 
-	public float Level { get; private set; }
-
-	public bool Muted { get; private set; }
-
-	// Loudest sample the matched sessions produced, 0..1. Feeds the compact
-	// visualizer; the volume slider keeps using Level, which is the session's
-	// volume setting rather than what it is playing right now.
+	// Loudest sample the matched sessions produced, 0..1. Feeds the compact visualizer.
 	public float Peak { get; private set; }
 
 	private const int IconTimeoutMs = 3000;
@@ -108,57 +102,11 @@ internal sealed class MusicSessionMonitor : IDisposable
 			}
 			if (previous != null) ReleaseSnapshot(previous);
 		}
-		if ((mediaPanelVisible || wantPeak) && nowSeconds - _lastVolumeRead >= VolumeReadIntervalSeconds)
+		if (wantPeak && nowSeconds - _lastPeakRead >= PeakReadIntervalSeconds)
 		{
-			ReadSessionLevels();
-			_lastVolumeRead = nowSeconds;
+			ReadSessionPeak();
+			_lastPeakRead = nowSeconds;
 		}
-	}
-
-	public void SetVolume(float volume)
-	{
-		volume = Math.Clamp(volume, 0f, 1f);
-		lock (_gate)
-		{
-			foreach (var entry in _snapshot.Sessions)
-			{
-				AudioSessionControl session = entry.Session;
-				try
-				{
-					session.SimpleAudioVolume.Volume = volume;
-					if (volume > 0f && session.SimpleAudioVolume.Mute)
-					{
-						session.SimpleAudioVolume.Mute = false;
-					}
-				}
-				catch (Exception exception)
-				{
-					AppLogger.Log("Music volume: " + exception.Message);
-				}
-			}
-		}
-		ReadSessionLevels();
-	}
-
-	public void ToggleMute()
-	{
-		bool mute = !Muted;
-		lock (_gate)
-		{
-			foreach (var entry in _snapshot.Sessions)
-			{
-				AudioSessionControl session = entry.Session;
-				try
-				{
-					session.SimpleAudioVolume.Mute = mute;
-				}
-				catch (Exception exception)
-				{
-					AppLogger.Log("Music mute: " + exception.Message);
-				}
-			}
-		}
-		ReadSessionLevels();
 	}
 
 	public void ActivateSourceApp()
@@ -232,7 +180,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 		_snapshot = replacement;
 		Available = replacement.Sessions.Count > 0;
 		SourceIcon = replacement.Icon;
-		ReadSessionLevels();
+		ReadSessionPeak();
 		return previous;
 	}
 
@@ -398,20 +346,15 @@ internal sealed class MusicSessionMonitor : IDisposable
 		}
 	}
 
-	private void ReadSessionLevels()
+	private void ReadSessionPeak()
 	{
-		float peakVolume = 0f;
 		float loudestSample = 0f;
-		bool allMuted;
 		lock (_gate)
 		{
-			allMuted = _snapshot.Sessions.Count > 0;
 			foreach (var (session, _) in _snapshot.Sessions)
 			{
 				try
 				{
-					peakVolume = Math.Max(peakVolume, session.SimpleAudioVolume.Volume);
-					allMuted &= session.SimpleAudioVolume.Mute;
 					loudestSample = MathF.Max(loudestSample, session.AudioMeterInformation.MasterPeakValue);
 				}
 				catch (Exception exception) when (exception is COMException or InvalidOperationException)
@@ -420,8 +363,6 @@ internal sealed class MusicSessionMonitor : IDisposable
 					continue;
 				}
 			}
-			Level = peakVolume;
-			Muted = allMuted;
 			Peak = Math.Clamp(loudestSample, 0f, 1f);
 		}
 	}

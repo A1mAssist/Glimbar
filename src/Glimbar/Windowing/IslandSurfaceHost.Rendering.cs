@@ -108,6 +108,7 @@ internal sealed partial class IslandSurfaceHost
 		renderer.Pointer = _pointerPosition is SKPoint pointer && _cardPanels.Mode == IslandMode.Expanded
 			? ToDesignPoint(pointer) : null;
 		renderer.MusicVolume = new MusicVolume(true, _volume, _isMuted, _volumeHintUntilSeconds);
+		renderer.MediaMeterAvailable = true;
 		// The preview has no media session; drive the compact visualizer with a scripted
 		// peak so the settings surface demonstrates the real level-driven look.
 		renderer.MediaLevel = _isPlaying ? 0.42f + 0.34f * MathF.Sin((float)now * 2.3f) : 0f;

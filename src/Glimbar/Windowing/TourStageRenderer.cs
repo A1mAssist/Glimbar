@@ -430,6 +430,7 @@ internal sealed class TourStageRenderer : IDisposable
 		PanelContent content = CreateContent(_kind, timestamp);
 		_island.MediaLevel = 0.42f + 0.34f * MathF.Sin((float)now * 2.3f);
 		_island.MusicVolume = new MusicVolume(true, 0.68f, false, double.NegativeInfinity);
+		_island.MediaMeterAvailable = true;
 
 		float islandOffsetX = _widthPx / 2f - IslandSurfaceWidth * _dpiScale / 2f;
 		canvas.Save();

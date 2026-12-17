@@ -27,7 +27,7 @@ internal sealed partial class IslandController
 				ShowLyricsDrawer();
 				break;
 			case IslandHit.MusicMute:
-				_musicSessionMonitor.ToggleMute();
+				_audioOutputService.QueueMuteToggle();
 				ScheduleSettledRedraw();
 				break;
 			case IslandHit.MusicSource:

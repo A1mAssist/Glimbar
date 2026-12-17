@@ -336,7 +336,7 @@ internal sealed partial class IslandController
 	private bool SynchronizeFrameContent(double now, LoopDiagnostics diagnostics)
 	{
 		diagnostics.BeginSync();
-		TickMusicVolume(now);
+		TickMediaAudio(now);
 		diagnostics.Mark(this, "music");
 		bool readStats = NeedsSystemStats();
 		bool statsVisible = IsStatsStripVisible();

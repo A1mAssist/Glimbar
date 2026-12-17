@@ -329,6 +329,10 @@ public sealed partial class IslandRenderer : IDisposable
 
 	public MusicVolume MusicVolume { get; set; }
 
+	// Whether the media source exposes a real audio meter. When false, the
+	// compact visualizer falls back to its gentle scripted motion.
+	public bool MediaMeterAvailable { get; set; }
+
 	// Session-level peak of the media source, 0..1. The compact visualizer
 	// turns this into bar heights; previews keep their scripted levels.
 	public float MediaLevel { get; set; }

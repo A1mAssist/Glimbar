@@ -41,7 +41,7 @@ internal sealed partial class IslandController
 		{
 			_volumeFlyoutHider.KeepFlyoutsHidden();
 		}
-		if (_settings.ShowVolumeHud && !HasOpenControlsPanel())
+		if (_settings.ShowVolumeHud && !HasOpenVolumeControl())
 		{
 			if (TaskbarActivator.LoopDebugEnabled)
 			{
@@ -58,6 +58,13 @@ internal sealed partial class IslandController
 
 	private bool HasOpenControlsPanel() => _islandWindows.Any(IsControlsPanelOpen);
 
+	private bool HasOpenVolumeControl() => _islandWindows.Any(window => IsControlsPanelOpen(window) || IsMediaPanelOpen(window));
+
+	private bool HasOpenMediaPanel() => _islandWindows.Any(IsMediaPanelOpen);
+
 	private static bool IsControlsPanelOpen(IslandWindow window) =>
 		!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == CardPanel.Controls;
+
+	private static bool IsMediaPanelOpen(IslandWindow window) =>
+		!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == CardPanel.Media;
 }

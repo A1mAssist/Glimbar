@@ -66,7 +66,7 @@ public sealed partial class IslandRenderer
 		for (int column = 0; column < columns; column++)
 		{
 			float left = right - (columns - column) * stride;
-			float level = playing ? GetVisualizerLevel(column, nowSeconds, MusicVolume.Available) : 0f;
+			float level = playing ? GetVisualizerLevel(column, nowSeconds, MediaMeterAvailable) : 0f;
 			if (UseVisualizerBars)
 			{
 				float halfHeight = MathF.Max(3f, 16f * level) / 2f;
