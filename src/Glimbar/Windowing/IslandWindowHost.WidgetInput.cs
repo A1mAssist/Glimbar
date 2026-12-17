@@ -43,9 +43,9 @@ internal static partial class IslandWindowHost
 			WidgetWindow = window,
 			TileId = tile,
 			Kind = kind,
-			IsTodoWidget = kind == "Todo",
+			IsScrollableWidget = kind is "Todo" or "Proxy",
 			IsStandaloneWidget = WidgetTypeRules.IsStandalone(kind, ClockStyle),
-			LastTodoScrollPermille = -1,
+			LastScrollPermille = -1,
 			OnResizeBySteps = onCtrlScroll,
 			OnWheelSteps = onScroll,
 			OnHit = onHit,
@@ -89,20 +89,25 @@ internal static partial class IslandWindowHost
 		return value.HitTest(point.X, point.Y);
 	}
 
-	private static SKRect? HitTestTodoScroll(string tile, Point point)
+	private static bool HitTestWidgetScroll(string tile, Point point, out IslandHit kind, out SKRect bounds)
 	{
+		kind = IslandHit.None;
+		bounds = default;
 		if (!_tilePictures.TryGetValue(tile, out TilePicture? value))
 		{
-			return null;
+			return false;
 		}
 		foreach (TileHit item in value.Hits ?? Array.Empty<TileHit>())
 		{
-			if (item.Hit.Kind == IslandHit.TodoScroll && item.Rect.Contains((float)point.X, (float)point.Y))
+			if (item.Hit.Kind is IslandHit.TodoScroll or IslandHit.ProxyScroll &&
+				item.Rect.Contains((float)point.X, (float)point.Y))
 			{
-				return item.Rect;
+				kind = item.Hit.Kind;
+				bounds = item.Rect;
+				return true;
 			}
 		}
-		return null;
+		return false;
 	}
 
 	private static int GetPrimaryMouseButtonKey() => Win32NativeApi.GetSystemMetrics(23) == 0 ? 1 : 2;

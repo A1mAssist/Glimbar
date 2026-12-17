@@ -35,6 +35,9 @@ internal sealed partial class IslandController
 			case IslandHit.MusicVolume or IslandHit.BrightnessSlider or IslandHit.VolumeSlider or IslandHit.NightLightStrength:
 				HandlePointerDrag(window, hit, x, y);
 				break;
+			case IslandHit.ProxyScroll:
+				_proxyNodeScroll = window.Renderer.ProxyScrollOffset(y, _proxyNodeScroll);
+				break;
 			case IslandHit.PlayPause or IslandHit.Next or IslandHit.Previous or IslandHit.Progress
 				or IslandHit.Lyrics or IslandHit.MusicMute or IslandHit.MusicSource:
 				HandleMediaClick(window, hit.Kind, x);

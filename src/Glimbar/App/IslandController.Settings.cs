@@ -315,11 +315,15 @@ internal sealed partial class IslandController
 		else
 			_weatherService.Configure(location, settings.WeatherLatitude, settings.WeatherLongitude, settings.WeatherFahrenheit);
 		_lyricsService.SetEnabled(settings.ShowLyrics);
+		bool proxyEnabled = DemoMode != "proxy" &&
+			(settings.ProxyPanel || IsWidgetEnabled(settings, WidgetTiles.Proxy));
+		bool proxyWasEnabled = previous is not null && DemoMode != "proxy" &&
+			(previous.ProxyPanel || IsWidgetEnabled(previous, WidgetTiles.Proxy));
 		if (previous is null || settings.ProxyPanel != previous.ProxyPanel
+			|| proxyEnabled != proxyWasEnabled
 			|| settings.ProxyController != previous.ProxyController
 			|| settings.ProxySecretProtected != previous.ProxySecretProtected)
 		{
-			bool proxyEnabled = settings.ProxyPanel && DemoMode != "proxy";
 			_proxyControlService.Configure(proxyEnabled, settings.ProxyController,
 				proxyEnabled ? DpapiStringProtector.Unprotect(settings.ProxySecretProtected) : "");
 		}

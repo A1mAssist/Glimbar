@@ -44,7 +44,7 @@ internal static partial class IslandWindowHost
 			public (int X, int Y) LastDelta = (int.MinValue, int.MinValue);
 		}
 
-		public bool IsTodoWidget;
+		public bool IsScrollableWidget;
 
 		public int PendingWheelDelta;
 
@@ -60,9 +60,11 @@ internal static partial class IslandWindowHost
 
 		public bool IsStandaloneWidget;
 
-		public SKRect? TodoScrollBounds;
+		public SKRect? ScrollBounds;
 
-		public int LastTodoScrollPermille;
+		public IslandHit ScrollHit;
+
+		public int LastScrollPermille;
 
 		public required Action<string, Hit> OnHit;
 
@@ -206,7 +208,7 @@ internal static partial class IslandWindowHost
 
 		internal void OnMouseWheel(object sender, MouseWheelEventArgs e)
 		{
-			bool canResize = !IsTodoWidget || Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+			bool canResize = !IsScrollableWidget || Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
 			if (!WidgetPressGesture.CanClick(IslandWindowHost.WidgetsLocked, canResize))
 			{
 				PendingWheelDelta = 0;
@@ -217,26 +219,26 @@ internal static partial class IslandWindowHost
 			if (wheelSteps != 0)
 			{
 				PendingWheelDelta -= wheelSteps * 120;
-				if (canResize & IsTodoWidget)
+				if (canResize & IsScrollableWidget)
 					OnResizeBySteps(TileId, wheelSteps);
 				else
 					OnWheelSteps(TileId, wheelSteps);
 			}
 		}
 
-		internal void UpdateTodoScroll(Point pointerPosition)
+		internal void UpdateWidgetScroll(Point pointerPosition)
 		{
-			if (!TodoScrollBounds.HasValue)
+			if (!ScrollBounds.HasValue)
 				return;
-			SKRect valueOrDefault = TodoScrollBounds.GetValueOrDefault();
+			SKRect valueOrDefault = ScrollBounds.GetValueOrDefault();
 			if (valueOrDefault.Height <= 0f)
 				return;
 			int scrollPermille = (int)Math.Round(Math.Clamp(
 				(pointerPosition.Y - valueOrDefault.Top) / valueOrDefault.Height, 0.0, 1.0) * 1000.0);
-			if (scrollPermille != LastTodoScrollPermille)
+			if (scrollPermille != LastScrollPermille)
 			{
-				LastTodoScrollPermille = scrollPermille;
-				OnHit(TileId, new Hit(IslandHit.TodoScroll, scrollPermille));
+				LastScrollPermille = scrollPermille;
+				OnHit(TileId, new Hit(ScrollHit, scrollPermille));
 			}
 		}
 
@@ -464,12 +466,13 @@ internal static partial class IslandWindowHost
 			ApplyChrome();
 		}
 
-		private void EndTodoScroll()
+		private void EndWidgetScroll()
 		{
-			if (!TodoScrollBounds.HasValue)
+			if (!ScrollBounds.HasValue)
 				return;
-			TodoScrollBounds = null;
-			LastTodoScrollPermille = -1;
+			ScrollBounds = null;
+			ScrollHit = IslandHit.None;
+			LastScrollPermille = -1;
 			ReleaseWidgetCapture();
 			StopGestureTimerIfIdle();
 		}
@@ -505,7 +508,7 @@ internal static partial class IslandWindowHost
 
 		private void StopGestureTimerIfIdle()
 		{
-			if (_drag == null && _resize == null && !TodoScrollBounds.HasValue)
+			if (_drag == null && _resize == null && !ScrollBounds.HasValue)
 				StopGestureTimer();
 		}
 
@@ -542,10 +545,10 @@ internal static partial class IslandWindowHost
 					UpdateDragPointer();
 				return;
 			}
-			if (TodoScrollBounds.HasValue)
+			if (ScrollBounds.HasValue)
 			{
 				if (!primaryDown)
-					EndTodoScroll();
+					EndWidgetScroll();
 				return;
 			}
 			StopGestureTimer();
@@ -555,19 +558,20 @@ internal static partial class IslandWindowHost
 
 		internal void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
 		{
-			if (!IslandWindowHost.WidgetsLocked && IslandWindowHost.IsNearWidgetResizeCorner(WidgetWindow, e.GetPosition(WidgetWindow)))
+			if (IslandWindowHost.HitTestWidgetScroll(TileId, e.GetPosition(WidgetWindow),
+				out IslandHit scrollHit, out SKRect scrollBounds))
 			{
-				BeginResize();
+				ScrollHit = scrollHit;
+				ScrollBounds = scrollBounds;
+				WidgetWindow.CaptureMouse();
+				StartGestureTimer();
+				UpdateWidgetScroll(e.GetPosition(WidgetWindow));
 				e.Handled = true;
 				return;
 			}
-			SKRect? scroll = IslandWindowHost.HitTestTodoScroll(TileId, e.GetPosition(WidgetWindow));
-			if (scroll.HasValue)
+			if (!IslandWindowHost.WidgetsLocked && IslandWindowHost.IsNearWidgetResizeCorner(WidgetWindow, e.GetPosition(WidgetWindow)))
 			{
-				TodoScrollBounds = scroll.Value;
-				WidgetWindow.CaptureMouse();
-				StartGestureTimer();
-				UpdateTodoScroll(e.GetPosition(WidgetWindow));
+				BeginResize();
 				e.Handled = true;
 				return;
 			}
@@ -592,9 +596,9 @@ internal static partial class IslandWindowHost
 				e.Handled = true;
 				return;
 			}
-			if (TodoScrollBounds.HasValue)
+			if (ScrollBounds.HasValue)
 			{
-				EndTodoScroll();
+				EndWidgetScroll();
 				e.Handled = true;
 				return;
 			}
@@ -628,8 +632,9 @@ internal static partial class IslandWindowHost
 				EndDrag(commit: true, null);
 				return;
 			}
-			TodoScrollBounds = null;
-			LastTodoScrollPermille = -1;
+			ScrollBounds = null;
+			ScrollHit = IslandHit.None;
+			LastScrollPermille = -1;
 			_pressedHit = null;
 			StopGestureTimerIfIdle();
 		}
@@ -645,12 +650,12 @@ internal static partial class IslandWindowHost
 					EndResize(cancel: false);
 				return;
 			}
-			if (TodoScrollBounds.HasValue)
+			if (ScrollBounds.HasValue)
 			{
 				if (e.LeftButton == MouseButtonState.Pressed)
-					UpdateTodoScroll(position);
+					UpdateWidgetScroll(position);
 				else
-					EndTodoScroll();
+					EndWidgetScroll();
 				return;
 			}
 			if (_drag != null)
@@ -717,7 +722,7 @@ internal static partial class IslandWindowHost
 		{
 			AppSettings settings = GetWidgetMenuSettings();
 			string? style = Kind == "Clock" ? IslandWindowHost.ClockStyle : null;
-			List<TrayMenuItem> items = IslandWindowHost.BuildWidgetMenuItems(Kind, IsTodoWidget,
+			List<TrayMenuItem> items = IslandWindowHost.BuildWidgetMenuItems(Kind, IsScrollableWidget,
 				IslandWindowHost.WidgetsLocked, style);
 			IslandWindowHost.ShowTrayMenu(settings, items, command => RunCommand(command, null),
 				onCommandAtItem: (command, row) => RunCommand(command, row));

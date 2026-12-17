@@ -168,6 +168,12 @@ internal sealed partial class IslandController
 
 	private void HandleDesktopWidgetHit(string widgetName, Hit hit)
 	{
+		if (hit.Kind is IslandHit.ProxyMode or IslandHit.ProxyList or IslandHit.ProxyNode
+			or IslandHit.ProxyDelay or IslandHit.ProxyRetry or IslandHit.ProxySettings or IslandHit.ProxyScroll)
+		{
+			HandleDesktopProxyHit(widgetName, hit);
+			return;
+		}
 		if (_islandWindows.Count == 0)
 		{
 			return;
@@ -234,6 +240,11 @@ internal sealed partial class IslandController
 		if (NameTagStripper.StripTag(widgetName) == "Todo")
 		{
 			AdjustWidgetRowCount(widgetName, (int currentOffset, int itemCount, int visibleRows) => WidgetRowMetrics.ScrollIntoView(currentOffset, delta, itemCount, visibleRows));
+		}
+		else if (NameTagStripper.StripTag(widgetName) == nameof(WidgetTiles.Proxy))
+		{
+			if (!HandleDesktopProxyWheel(widgetName, delta))
+				ResizeDesktopWidget(widgetName, delta);
 		}
 		else
 		{

@@ -1704,5 +1704,6 @@
   "Delay test timed out": "延迟测试超时",
   "Couldn't apply change": "切换失败，请重试",
   "Clash API": "Clash API",
+  "Live proxy mode, node delay and traffic.": "实时查看代理模式、节点延迟和流量。",
   "Proxy": "代理"
 }

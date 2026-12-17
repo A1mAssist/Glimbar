@@ -31,5 +31,6 @@ public enum WidgetTiles
 	MusicCover = 0x400000,
 	MusicRecord = 0x800000,
 	Text = 0x1000000,
+	Proxy = 0x2000000,
 	All = Date | Timer | Weather | Stats
 }

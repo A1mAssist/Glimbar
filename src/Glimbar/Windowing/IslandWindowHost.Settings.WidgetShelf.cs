@@ -49,6 +49,7 @@ internal static partial class IslandWindowHost
 			WidgetTiles.Progress => ("Progress", "How much of today, the week, the month and the year has gone."),
 			WidgetTiles.MusicCover => ("Music cover", "The song playing as its big cover, with its title, a progress line and play and skip buttons."),
 			WidgetTiles.MusicRecord => ("Spinning record", "The song playing as a record that turns while it plays, with its title and buttons beside it."),
+			WidgetTiles.Proxy => ("Proxy", "Live proxy mode, node delay and traffic."),
 			_ => (tile.ToString(), ""),
 		};
 	}
@@ -189,6 +190,8 @@ internal static partial class IslandWindowHost
 			case WidgetTiles.MusicCover:
 			case WidgetTiles.MusicRecord:
 				return GlimbarIcon.Music;
+			case WidgetTiles.Proxy:
+				return GlimbarIcon.Globe;
 			default:
 				return GlimbarIcon.LayoutGrid;
 		}

@@ -22,7 +22,7 @@ internal static partial class IslandWindowHost
 	internal const int WidgetMenuResetSize = 9;
 	internal const int WidgetMenuArrange = 10;
 
-	private static List<TrayMenuItem> BuildWidgetMenuItems(string kind, bool isTodoWidget, bool widgetsLocked, string? style)
+	private static List<TrayMenuItem> BuildWidgetMenuItems(string kind, bool isScrollableWidget, bool widgetsLocked, string? style)
 	{
 		var items = new List<TrayMenuItem>();
 		if (kind == "Text")
@@ -31,10 +31,10 @@ internal static partial class IslandWindowHost
 		}
 		items.Add(new TrayMenuItem(WidgetMenuBigger, GlimbarLocalization.Translate("Bigger"),
 			enabled: !widgetsLocked,
-			shortcut: isTodoWidget ? GlimbarLocalization.Translate("Ctrl+Scroll up") : GlimbarLocalization.Translate("Scroll up")));
+			shortcut: isScrollableWidget ? GlimbarLocalization.Translate("Ctrl+Scroll up") : GlimbarLocalization.Translate("Scroll up")));
 		items.Add(new TrayMenuItem(WidgetMenuSmaller, GlimbarLocalization.Translate("Smaller"),
 			enabled: !widgetsLocked,
-			shortcut: isTodoWidget ? GlimbarLocalization.Translate("Ctrl+Scroll down") : GlimbarLocalization.Translate("Scroll down")));
+			shortcut: isScrollableWidget ? GlimbarLocalization.Translate("Ctrl+Scroll down") : GlimbarLocalization.Translate("Scroll down")));
 		items.Add(new TrayMenuItem(WidgetMenuResetSize, GlimbarLocalization.Translate("Reset size"), enabled: !widgetsLocked));
 		if (WidgetTypeRules.IsStandalone(kind, style) && kind != "Text")
 		{

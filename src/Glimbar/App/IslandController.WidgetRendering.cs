@@ -201,6 +201,11 @@ internal sealed partial class IslandController
 		var tile = widget.Tile;
 		try
 		{
+			if (tile == WidgetTiles.Proxy)
+			{
+				DesktopProxyState proxy = GetDesktopProxyState(key);
+				content = content with { ProxyListOpen = proxy.ListOpen, ProxyScroll = proxy.Scroll };
+			}
 			float widgetScale = WidgetSizeRules.ScaleForPercent(tile, _widgetBaseScale,
 				widget.Size ?? WidgetSizeRules.DefaultTileSize);
 			if (_desktopWidgetGlassBackdrop is { } wallpaper && IslandWindowHost.TryGetTileOrigin(key, out var origin))

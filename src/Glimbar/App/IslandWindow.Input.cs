@@ -115,7 +115,8 @@ internal sealed partial class IslandWindow
 
 	internal static bool RequiresPointerCapture(IslandHit kind) => kind is
 		IslandHit.Progress or IslandHit.BrightnessSlider or IslandHit.VolumeSlider or
-		IslandHit.NightLightStrength or IslandHit.MusicVolume or IslandHit.NoticeScrollbar;
+		IslandHit.NightLightStrength or IslandHit.MusicVolume or IslandHit.NoticeScrollbar or
+		IslandHit.ProxyScroll;
 
 	private void CancelPress()
 	{

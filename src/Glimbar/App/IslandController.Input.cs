@@ -24,6 +24,12 @@ internal sealed partial class IslandController
 			InvalidateIsland();
 			return;
 		}
+		if (hit.Kind == IslandHit.ProxyScroll)
+		{
+			_proxyNodeScroll = window.Renderer.ProxyScrollOffset(y, _proxyNodeScroll);
+			InvalidateIsland();
+			return;
+		}
 		float sliderValue = window.Renderer.GetSliderValue(hit.Kind, x, y);
 		if (sliderValue < 0f)
 		{

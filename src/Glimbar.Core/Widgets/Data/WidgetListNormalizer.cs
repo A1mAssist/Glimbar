@@ -32,7 +32,8 @@ public static class WidgetListNormalizer
 		WidgetTiles.Sun,
 		WidgetTiles.Progress,
 		WidgetTiles.MusicCover,
-		WidgetTiles.MusicRecord
+		WidgetTiles.MusicRecord,
+		WidgetTiles.Proxy
 	]);
 
 	public static IReadOnlyList<WidgetTiles> Parse(IReadOnlyList<string>? names, WidgetTiles defaultTiles)

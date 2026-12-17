@@ -12,6 +12,7 @@ using Glimbar.Shell.Taskbar;
 using Glimbar.Services.Integrations;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.UiSupport;
+using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 
 namespace Glimbar.App;
@@ -76,8 +77,18 @@ internal sealed partial class IslandController
 		};
 		_proxyControlService.Changed += () => PostToMainThread(() =>
 		{
-			if (IsCardPanelVisible(CardPanel.Proxy))
-				InvalidateIsland();
+			bool panelVisible = IsCardPanelVisible(CardPanel.Proxy);
+			bool widgetPanelVisible = IsWidgetPanelVisible() &&
+				GetEnabledWidgetTiles(_settings).Contains(WidgetTiles.Proxy);
+			bool desktopProxy = (_desktopLayout.Configured & WidgetTiles.Proxy) != 0;
+			if (!panelVisible && !widgetPanelVisible && !desktopProxy)
+				return;
+			if (desktopProxy)
+			{
+				QueueWidgetRefresh(_settings.DesktopWidgets, WidgetTiles.Proxy, _desktopWidgetInvalidationQueue);
+				_desktopSchedule = default;
+			}
+			InvalidateIsland();
 		});
 	}
 

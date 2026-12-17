@@ -139,6 +139,7 @@ public static class WidgetLayoutEngine
 			WidgetTiles.PlainWeather => (250.0 * scale, 135.0 * scale),
 			WidgetTiles.Text => (280.0 * scale, 100.0 * scale),
 			WidgetTiles.Todo => (225.0 * scale, 145.0 * scale),
+			WidgetTiles.Proxy => (340.0 * scale, 260.0 * scale),
 			_ => (225.0 * scale, 90.0 * scale)
 		};
 	}

@@ -75,7 +75,7 @@ internal sealed partial class IslandController
 		WidgetTiles.MusicRecord when isMediaPlaying => 1.0 / 15,
 		WidgetTiles.MusicCover when isMediaPlaying => 1,
 		WidgetTiles.Timer when isTimerRunning => 1,
-		WidgetTiles.Stats or WidgetTiles.DayClock or WidgetTiles.AnalogClock => 1,
+		WidgetTiles.Stats or WidgetTiles.DayClock or WidgetTiles.AnalogClock or WidgetTiles.Proxy => 1,
 		WidgetTiles.Ping => 2,
 		WidgetTiles.Clock => 5,
 		WidgetTiles.Website or WidgetTiles.PlayTime or WidgetTiles.ScreenTime => 30,
@@ -125,7 +125,8 @@ internal sealed partial class IslandController
 
 	private void TrackDesktopWidgetPosition(string tile, (double X, double Y)? position)
 	{
-		if (NameTagStripper.StripTag(tile) != nameof(WidgetTiles.Battery)) return;
+		string kind = NameTagStripper.StripTag(tile);
+		if (kind != nameof(WidgetTiles.Battery) && kind != nameof(WidgetTiles.Proxy)) return;
 		if (position is { } point)
 		{
 			float scale = GetDesktopWidgetSizeScale(tile);

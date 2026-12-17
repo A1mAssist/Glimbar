@@ -155,6 +155,9 @@ public sealed partial class IslandRenderer
 			case WidgetTiles.MusicRecord:
 				DrawRecordWidget(canvas, bounds, opacity);
 				break;
+			case WidgetTiles.Proxy:
+				DrawProxyWidget(canvas, bounds, opacity, content, pointer);
+				break;
 			default:
 				_textPaint.Color = GetMutedTextColor(153, opacity);
 				DrawText(canvas, EllipsizeText(GlimbarLocalization.Translate("Pick widgets in Settings > Widgets"), _captionFont, bounds.Width - 24f), bounds.MidX, bounds.MidY + 4f, SKTextAlign.Center, _captionFont, _textPaint);

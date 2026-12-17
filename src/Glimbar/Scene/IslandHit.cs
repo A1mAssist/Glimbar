@@ -121,5 +121,6 @@ public enum IslandHit
 	ProxyNode,
 	ProxyDelay,
 	ProxyRetry,
-	ProxySettings
+	ProxySettings,
+	ProxyScroll
 }

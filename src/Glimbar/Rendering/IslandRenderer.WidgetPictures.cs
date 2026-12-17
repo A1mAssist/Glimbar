@@ -22,6 +22,8 @@ public sealed partial class IslandRenderer
 	{
 		if (GetMusicWidgetSize(tile) is { } musicSize)
 			return musicSize;
+		if (tile == WidgetTiles.Proxy)
+			return ProxyWidgetSize;
 		var size = GetDefaultWidgetSize();
 		return tile == WidgetTiles.Todo ? new SKSize(size.Width, WidgetRowMetrics.GetListHeight(size.Height, todoCount)) : size;
 	}
@@ -29,7 +31,11 @@ public sealed partial class IslandRenderer
 	public TilePicture? RenderWidgetPicture(WidgetTiles tile, PanelContent content, DateTimeOffset now,
 		float pixelScale, float sizeScale = 1f, DesktopView? desktop = null)
 	{
-		var size = desktop.HasValue ? GetWidgetSize(tile, content.Extras.Todos?.Count ?? 0) : GetDefaultWidgetSize();
+		var size = desktop.HasValue || tile == WidgetTiles.Proxy
+			? GetWidgetSize(tile, content.Extras.Todos?.Count ?? 0)
+			: GetDefaultWidgetSize();
+		if (tile == WidgetTiles.Proxy && !desktop.HasValue)
+			content = content with { ProxyListOpen = false, ProxyScroll = 0 };
 		float widthDip = size.Width * sizeScale;
 		float heightDip = size.Height * sizeScale;
 		var info = TileImageInfo(widthDip, heightDip, pixelScale);
@@ -55,7 +61,8 @@ public sealed partial class IslandRenderer
 			_animationClock = Math.Max(previousClock, content.TimerNow);
 			var bounds = SKRect.Create(size.Width, size.Height);
 			PaintWidgetBase(surface, info, bounds, pixelScale * sizeScale);
-			DrawTileContent(canvas, tile, content, now, bounds, tile == WidgetTiles.Battery ? desktop?.Hover : null);
+			DrawTileContent(canvas, tile, content, now, bounds,
+				tile is WidgetTiles.Battery or WidgetTiles.Proxy ? desktop?.Hover : null);
 			DrawWidgetBorder(canvas, bounds);
 
 			// The host hit-tests in desktop DIPs. Monitor DPI applies only to the pixel buffer.
