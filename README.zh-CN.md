@@ -10,14 +10,14 @@
   <a href="LICENSE"><img alt="许可证：AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-8B5CF6?style=flat-square"></a>
   <img alt="Windows 11 x64" src="https://img.shields.io/badge/Windows-11%20x64-0078D4?style=flat-square">
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?style=flat-square">
-  <img alt="版本 1.0.0" src="https://img.shields.io/badge/version-1.0.0-8B5CF6?style=flat-square">
+  <img alt="版本 1.0.1" src="https://img.shields.io/badge/version-1.0.1-8B5CF6?style=flat-square">
 </p>
 
 <p align="center">简体中文 · <a href="README.md">English</a></p>
 
 Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提供一个可以展开的灵动岛：看正在播放的音乐、查看通知和实时活动，也能随手调节日常控制。按需开启任务栏、应用启动器、桌面组件和扩展，把常用工具放到顺手的位置。
 
-**当前版本：`1.0.0`。** 从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 下载 Windows x64 安装程序或便携包，或按下方说明从源码构建。安装版和便携版使用 [Velopack](https://velopack.io/) 检查 GitHub Releases 更新，并可在 **设置 → 关于 → 更新** 中下载并重启安装。
+**当前版本：`1.0.1`。** 从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 下载 Windows x64 安装程序或便携包，或按下方说明从源码构建。安装版和便携版使用 [Velopack](https://velopack.io/) 检查 GitHub Releases 更新，并可在 **设置 → 关于 → 更新** 中下载并重启安装。
 
 <p align="center">
   <a href="#主要功能">主要功能</a> ·
@@ -48,7 +48,7 @@ Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提�
 - **AI 智能体：** 连接 Claude Code、Codex、Antigravity 或自定义智能体，显示本机活动。连接操作可能向对应工具的配置中安装 Hook，详见[隐私说明](PRIVACY.zh-CN.md#智能体与本机集成)。
 - **手机分享：** 用手机浏览器打开生成的链接或扫描二维码；文件传输和剪贴板分享分别控制，剪贴板分享默认关闭。
 
-**当前 1.0.0 安装包不提供 Windows 通知中心镜像。** 读取 Windows 通知中心需要应用包身份和用户授权，而 Velopack 安装程序与便携包均为未打包应用；它们仍可显示 Glimbar 自身、脚本和本地集成提交的通知、实时活动与预览。
+**当前 1.0.1 安装包不提供 Windows 通知中心镜像。** 读取 Windows 通知中心需要应用包身份和用户授权，而 Velopack 安装程序与便携包均为未打包应用；它们仍可显示 Glimbar 自身、脚本和本地集成提交的通知、实时活动与预览。
 
 ## 界面预览
 
@@ -66,17 +66,17 @@ Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提�
 
 ### 推荐：使用安装程序
 
-从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 下载 `Glimbar-win-Setup.exe`。它会把 Glimbar 安装到当前 Windows 用户，并创建桌面和开始菜单快捷方式。安装程序和下方便携包均为面向 **Windows 11 x64** 的自包含构建，无需单独安装 .NET。
+从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 下载 `Glimbar-1.0.1-win-Setup.exe`。它会把 Glimbar 安装到当前 Windows 用户，并创建桌面和开始菜单快捷方式。安装程序和下方便携包均为面向 **Windows 11 x64** 的自包含构建，无需单独安装 .NET。
 
 当前构建尚未签名，首次运行时 Windows SmartScreen 可能提示确认。
 
 ### 便携版
 
-下载 `Glimbar-win-Portable.zip`，解压到一个独立的空文件夹（例如 `D:\Apps\Glimbar`），再运行其中的 `Glimbar.exe`。请保留目录内的全部文件与子文件夹。
+下载 `Glimbar-1.0.1-win-Portable.zip`，解压到一个独立的空文件夹（例如 `D:\Apps\Glimbar`），再运行其中的 `Glimbar.exe`。请保留目录内的全部文件与子文件夹。
 
 ### 更新
 
-Glimbar 1.0.0 会在启动后通过 Velopack 检查 GitHub Releases。打开 **设置 → 关于 → 更新** 可检查、下载并重启到新版本。只有点击 **下载更新** 后才会下载，只有点击 **重启并更新** 后才会重启安装。每个 Release 附带安装程序、便携包、更新包、更新源和校验和列表。详见 [1.0.0 发布说明](docs/release-notes/1.0.0.md)。
+Glimbar 1.0.1 会在启动后通过 Velopack 检查 GitHub Releases。打开 **设置 → 关于 → 更新** 可检查、下载并重启到新版本。只有点击 **下载更新** 后才会下载，只有点击 **重启并更新** 后才会重启安装。每个 Release 附带安装程序、便携包、更新包、更新源和校验和列表。详见 [1.0.1 发布说明](docs/release-notes/1.0.1.md)。
 
 ## 构建与运行
 

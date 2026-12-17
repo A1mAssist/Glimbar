@@ -14,6 +14,7 @@ internal sealed partial class TaskbarOverlayController
 {
 	private bool _fullscreen;
 	private bool _hidden;
+	private bool _tourHidden;
 	private BarReveal _reveal;
 	private bool _waitingForFirstFrame;
 	private float _firstFrameWaitSeconds;
@@ -70,6 +71,15 @@ internal sealed partial class TaskbarOverlayController
 		}
 	}
 
+	public void SetTourHidden(bool hidden)
+	{
+		if (_tourHidden != hidden)
+		{
+			_tourHidden = hidden;
+			UpdateVisibility();
+		}
+	}
+
 	public void SetAutoHide(bool autoHide)
 	{
 		if (_autoHide != autoHide)
@@ -105,7 +115,7 @@ internal sealed partial class TaskbarOverlayController
 			_lastLoggedFullscreen = _fullscreen;
 			AppLogger.Log(_fullscreen ? "Taskbar: a game or a fullscreen app is in front; the bar steps aside" : "Taskbar: back");
 		}
-		bool hide = _fullscreen || VisibilityPolicy.ShouldDelayHide(_autoHide, _nowSeconds - _lastMaximizedAt, _nowSeconds - _lastKeepVisibleAt);
+		bool hide = _fullscreen || _tourHidden || VisibilityPolicy.ShouldDelayHide(_autoHide, _nowSeconds - _lastMaximizedAt, _nowSeconds - _lastKeepVisibleAt);
 		if (hide == _hidden)
 		{
 			return;
@@ -115,7 +125,7 @@ internal sealed partial class TaskbarOverlayController
 		{
 			LogAutoHideChange(hide);
 		}
-		bool animate = !ReduceMotion && !_fullscreen;
+		bool animate = !ReduceMotion && !_fullscreen && !_tourHidden;
 		if (hide)
 		{
 			if (_trayDrag != null || _pinDrag != null) CancelPointerGesture();

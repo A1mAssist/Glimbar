@@ -209,7 +209,6 @@ internal static partial class IslandWindowHost
 	private static Window? _singleLineEditorWindow;
 	private static readonly TimeSpan _singleLineEditorDebounceInterval = TimeSpan.FromMilliseconds(600L);
 	private static Window? _todoEditorWindow;
-	private static Window? _tourOverlayWindow;
 	private static Window? _welcomeTourWindow;
 	private static BitmapImage? _welcomeImage;
 

@@ -102,7 +102,7 @@ internal static partial class IslandWindowHost
 		PopulateWelcomePages(welcomeTour);
 		ConfigureDialogWindow(welcomeTour.WelcomeWindow, layout, 16.0, false, false, false);
 		welcomeTour.WelcomeWindow.SourceInitialized += welcomeTour.OnSourceInitialized;
-		welcomeTour.WelcomeWindow.KeyDown += welcomeTour.OnWelcomeKeyDown;
+		welcomeTour.WelcomeWindow.PreviewKeyDown += welcomeTour.OnWelcomeKeyDown;
 		welcomeTour.WelcomeWindow.Closed += welcomeTour.OnWelcomeClosed;
 		welcomeTour.ProgressTimer.Start();
 		return welcomeTour.WelcomeWindow;

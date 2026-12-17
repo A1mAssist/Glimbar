@@ -172,6 +172,7 @@ internal static partial class IslandWindowHost
 		{
 			if (e.Key == Key.Escape)
 			{
+				e.Handled = true;
 				WelcomeWindow.Close();
 			}
 		}

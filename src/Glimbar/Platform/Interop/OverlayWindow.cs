@@ -98,6 +98,8 @@ internal sealed class OverlayWindow : IDisposable
 
 	public event Action? ClipboardUpdated;
 
+	public event Action<int, bool>? KeyDown;
+
 	public Action? CloseRequested { get; set; }
 
 	private uint _appBarMessageId;
@@ -167,7 +169,7 @@ internal sealed class OverlayWindow : IDisposable
 		return messageResult;
 	}
 
-	public void Create(int x, int y, int width, int height)
+	public void Create(int x, int y, int width, int height, string? title = null)
 	{
 		Width = width;
 		Height = height;
@@ -194,7 +196,7 @@ internal sealed class OverlayWindow : IDisposable
 		_creatingWindow = this;
 		try
 		{
-			Handle = Win32NativeApi.CreateWindowEx(136839336u, WindowClassName, "Glimbar", 2147483648u, x, y, width, height, 0, 0, _moduleHandle, 0);
+			Handle = Win32NativeApi.CreateWindowEx(136839336u, WindowClassName, title ?? "Glimbar", 2147483648u, x, y, width, height, 0, 0, _moduleHandle, 0);
 		}
 		finally
 		{
@@ -407,6 +409,18 @@ internal sealed class OverlayWindow : IDisposable
 		SetActivationEnabled(true);
 	}
 
+	public void ActivateForInput()
+	{
+		if (Handle == 0)
+		{
+			return;
+		}
+		SetActivationEnabled(true);
+		Win32NativeApi.ShowWindow(Handle, 5);
+		Win32NativeApi.SetForegroundWindow(Handle);
+		Win32NativeApi.SetFocus(Handle);
+	}
+
 	public void SetActivationEnabled(bool enabled)
 	{
 		if (Handle != 0 && enabled != _activationEnabled)
@@ -459,6 +473,9 @@ internal sealed class OverlayWindow : IDisposable
 		}
 		switch (message)
 		{
+			case 256u:
+				KeyDown?.Invoke((int)wParam, ((long)lParam & 0x40000000L) != 0);
+				return 0;
 			case 132u:
 				{
 					if (HitTest == null)

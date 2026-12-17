@@ -122,7 +122,7 @@ internal sealed partial class IslandSurfaceHost : Border
 	private const double SlowFrameIntervalSeconds = 1.0 / 30.0;
 	private const double VolumeHintDurationSeconds = 0.9;
 	private const double PreviewStartSeconds = 63;
-	private static readonly Song[] PreviewTracks =
+	internal static readonly Song[] PreviewTracks =
 	[
 		new("Passionfruit", "Drake", "More Life", 299, "Glimbar.Assets.preview.passionfruit.jpg"),
 		new("Whisper My Name", "Drake", "ICEMAN", 222, "Glimbar.Assets.preview.whisper-my-name.jpg"),
@@ -274,7 +274,11 @@ internal sealed partial class IslandSurfaceHost : Border
 
 	private void ApplySettingsToRenderer(IslandRenderer renderer)
 	{
-		AppSettings settings = _settings;
+		ApplySettingsToRenderer(renderer, _cardPanels, _settings);
+	}
+
+	internal static void ApplySettingsToRenderer(IslandRenderer renderer, CardPanelController panels, AppSettings settings)
+	{
 		renderer.Theme = ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom);
 		renderer.OpenScale = settings.OpenScale;
 		renderer.UseVisualizerBars = settings.Visualizer == "bars";
@@ -283,12 +287,12 @@ internal sealed partial class IslandSurfaceHost : Border
 		renderer.HighContrast = SettingValueCoercion.CoerceBool(settings.HigherContrast, AccessibilitySettings.IsHighContrastEnabled());
 		bool reduceMotion = SettingValueCoercion.CoerceBool(settings.ReduceMotion, AccessibilitySettings.AreAnimationsDisabled());
 		renderer.ReduceMotion = reduceMotion;
-		_cardPanels.ReduceMotion = reduceMotion;
-		_cardPanels.SetNotchShape(settings.Shape == IslandShape.Notch);
-		_cardPanels.SetCornerRoundness(RevealGeometry.NormalizePercent(settings.CornerRoundness));
-		_cardPanels.SetTopGap((settings.Shape == IslandShape.Notch) ? 0f : settings.TopGapDip);
-		_cardPanels.SetTitleInPill(settings.TitleInPill);
-		_cardPanels.AnimationSpeedMultiplier = AnimationSpeed.GetMultiplier(settings.AnimationSpeed);
+		panels.ReduceMotion = reduceMotion;
+		panels.SetNotchShape(settings.Shape == IslandShape.Notch);
+		panels.SetCornerRoundness(RevealGeometry.NormalizePercent(settings.CornerRoundness));
+		panels.SetTopGap((settings.Shape == IslandShape.Notch) ? 0f : settings.TopGapDip);
+		panels.SetTitleInPill(settings.TitleInPill);
+		panels.AnimationSpeedMultiplier = AnimationSpeed.GetMultiplier(settings.AnimationSpeed);
 	}
 
 	private void OnLoaded(object sender, RoutedEventArgs args)

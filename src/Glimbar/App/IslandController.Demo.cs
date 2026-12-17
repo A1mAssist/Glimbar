@@ -25,7 +25,7 @@ internal sealed partial class IslandController
 				ScheduleDemoSettings(target, delayMs);
 				return;
 			case "spotlight":
-				PostDemoActionAfterDelay(DemoWindowDelayMs, StartOnboardingTour);
+				PostDemoActionAfterDelay(6000, StartOnboardingTour);
 				return;
 			case "reminder":
 				RunAfterDelay(DemoWindowDelayMs, () => ShowNewReminderInput("Call the framer about the prints"));

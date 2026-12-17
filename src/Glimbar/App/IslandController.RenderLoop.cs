@@ -256,6 +256,10 @@ internal sealed partial class IslandController
 			diagnostics.WorkPhase(2);
 			window.PanelController.SetShelfRowCount(shelfRows);
 			UpdateIslandPlacement(window, _loopLeftDown);
+			if (_tourActive)
+			{
+				window.SetHidden(true);
+			}
 			if (!window.IsHidden)
 			{
 				if (refreshLayout)

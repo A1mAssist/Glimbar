@@ -102,15 +102,41 @@ jobs:
               throw "vpk pack failed with exit code $LASTEXITCODE."
           }
 
-          $setup = Join-Path $output 'Glimbar-win-Setup.exe'
-          $portable = Join-Path $output 'Glimbar-win-Portable.zip'
+          $setupSource = Join-Path $output 'Glimbar-win-Setup.exe'
+          $portableSource = Join-Path $output 'Glimbar-win-Portable.zip'
+          $setup = Join-Path $output "Glimbar-$version-win-Setup.exe"
+          $portable = Join-Path $output "Glimbar-$version-win-Portable.zip"
           $nupkg = Join-Path $output "Glimbar-$version-full.nupkg"
           $feedPath = Join-Path $output 'releases.win.json'
-          foreach ($item in @($setup, $portable, $nupkg, $feedPath, (Join-Path $output 'assets.win.json'))) {
+          $assetsPath = Join-Path $output 'assets.win.json'
+          foreach ($item in @($setupSource, $portableSource, $nupkg, $feedPath, $assetsPath)) {
               if (-not (Test-Path -LiteralPath $item -PathType Leaf)) {
                   throw "vpk output is missing $([IO.Path]::GetFileName($item))."
               }
           }
+
+          Rename-Item -LiteralPath $setupSource -NewName ([IO.Path]::GetFileName($setup))
+          Rename-Item -LiteralPath $portableSource -NewName ([IO.Path]::GetFileName($portable))
+
+          $assets = Get-Content -LiteralPath $assetsPath -Raw | ConvertFrom-Json
+          foreach ($asset in $assets) {
+              switch ([string]$asset.Type) {
+                  'Installer' { $asset.RelativeFileName = [IO.Path]::GetFileName($setup) }
+                  'Portable' { $asset.RelativeFileName = [IO.Path]::GetFileName($portable) }
+                  'Full' { $asset.RelativeFileName = "Glimbar-$version-full.nupkg" }
+              }
+              $assetPath = Join-Path $output ([string]$asset.RelativeFileName)
+              if (-not (Test-Path -LiteralPath $assetPath -PathType Leaf)) {
+                  throw "assets.win.json points at missing file $($asset.RelativeFileName)."
+              }
+          }
+          $installerAssets = @($assets | Where-Object { $_.Type -eq 'Installer' -and $_.RelativeFileName -eq [IO.Path]::GetFileName($setup) })
+          $portableAssets = @($assets | Where-Object { $_.Type -eq 'Portable' -and $_.RelativeFileName -eq [IO.Path]::GetFileName($portable) })
+          if ($installerAssets.Count -ne 1 -or $portableAssets.Count -ne 1) {
+              throw 'assets.win.json does not describe the expected versioned installer and portable packages.'
+          }
+          ConvertTo-Json -InputObject $assets -Compress -Depth 5 |
+              Set-Content -LiteralPath $assetsPath -Encoding utf8NoBOM
 
           $feed = Get-Content -LiteralPath $feedPath -Raw | ConvertFrom-Json
           $full = @($feed.Assets | Where-Object { $_.Type -eq 'Full' }) | Select-Object -First 1
