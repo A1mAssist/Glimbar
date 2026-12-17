@@ -121,9 +121,9 @@ public sealed partial class IslandRenderer
 
 		float titleWidth = MeasureTextWidth(_bodyFont, title);
 		float artistWidth = availableWidth - titleWidth - labelGap;
-		if (artistWidth < minimumLabelWidth) return;
+		if (artistWidth < MeasureTextWidth(_bodyFont, media.Artist)) return;
 		_textPaint.Color = GetMutedTextColor(140, opacity);
-		DrawText(canvas, EllipsizeText(media.Artist, _bodyFont, artistWidth), left + titleWidth + labelGap, baseline, SKTextAlign.Left, _bodyFont, _textPaint);
+		DrawText(canvas, media.Artist, left + titleWidth + labelGap, baseline, SKTextAlign.Left, _bodyFont, _textPaint);
 	}
 
 	private void DrawSideCompactMedia(SKCanvas canvas, SKRect bounds, CardPanelController controller, MediaSnapshot media, PanelContent content, double nowSeconds)
