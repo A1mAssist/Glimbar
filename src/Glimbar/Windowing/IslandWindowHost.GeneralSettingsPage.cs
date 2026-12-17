@@ -157,6 +157,8 @@ internal static partial class IslandWindowHost
 					Current.SlimWhenCovered, Toggle((state, enabled) => state with { SlimWhenCovered = enabled })),
 				BuildSettingRow(Labels.AppRulesLink,
 					CreateTextButton("Open", () => GoToSetting("Gaming", _appRules)), true),
+				BuildSettingRow(Labels.Tour,
+					CreateTextButton("Open", () => Context.StartTour?.Invoke()), Context.StartTour != null),
 				BuildOptionRow(Labels.OpenTab,
 					[("last", "Last tab"), ("main", "Music")], Current.OpenOn == "main" ? "main" : "last",
 					choice => Update(current => current with { OpenOn = choice }))));

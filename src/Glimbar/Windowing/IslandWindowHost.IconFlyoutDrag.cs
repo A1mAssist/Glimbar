@@ -27,6 +27,9 @@ internal sealed class IconFlyoutDrag
 	private PixelPoint _lastMovePoint;
 	private bool _lastMoveInside;
 	private bool _hasLastMove;
+	private List<string>? _dragOrder;
+	private int _currentIndex;
+	private int _targetIndex;
 
 	internal IconFlyoutDrag(Window window, UniformGrid grid, Dictionary<string, (Border Cell, FlyoutIcon Icon)> cells,
 		Action<FlyoutDragEvent> notify)
@@ -94,6 +97,8 @@ internal sealed class IconFlyoutDrag
 			Panel.SetZIndex(cell.Cell, 0);
 		}
 		ClearHighlight();
+		_dragOrder = null;
+		_targetIndex = -1;
 	}
 
 	private static (int Columns, int Rows, double Width, double Height) CellGeometry(UniformGrid grid, int count)
@@ -106,6 +111,25 @@ internal sealed class IconFlyoutDrag
 	}
 
 	private static int columnsDefault(int count) => Math.Min(5, count);
+
+	private static (double X, double Y) SlotCenter(int index, int columns, double width, double height) =>
+		((index % columns + 0.5) * width, (index / columns + 0.5) * height);
+
+	private static void SetCellOffset(Border cell, double x, double y)
+	{
+		if (Math.Abs(x) < 0.01 && Math.Abs(y) < 0.01)
+		{
+			cell.RenderTransform = Transform.Identity;
+			return;
+		}
+		if (cell.RenderTransform is not TranslateTransform transform)
+		{
+			transform = new TranslateTransform();
+			cell.RenderTransform = transform;
+		}
+		transform.X = x;
+		transform.Y = y;
+	}
 
 	private bool InsideWindow(PixelPoint point)
 	{
@@ -134,13 +158,20 @@ internal sealed class IconFlyoutDrag
 	internal bool Begin(string key, PixelPoint point)
 	{
 		if (!_cells.TryGetValue(key, out var cell)) return false;
+		List<string> order = Order();
+		int currentIndex = order.IndexOf(key);
+		if (currentIndex < 0) return false;
 		ResetExternal();
 		if (_capturedSource) ResetVisuals();
 		_key = key;
 		_capturedSource = true;
 		_external = false;
 		_originalOrder = OrderKey();
-		cell.Cell.RenderTransform = new System.Windows.Media.TranslateTransform();
+		_dragOrder = order;
+		_currentIndex = currentIndex;
+		_targetIndex = _currentIndex;
+		cell.Cell.RenderTransform = new TranslateTransform();
+		cell.Cell.Opacity = 0.94;
 		Panel.SetZIndex(cell.Cell, 100);
 		_hasLastMove = false;
 		_notify(new FlyoutDragEvent(key, point, FlyoutDragPhase.Start));
@@ -154,21 +185,27 @@ internal sealed class IconFlyoutDrag
 		Point local = Local(point);
 		if (inside)
 		{
-			int count = _grid.Children.Count;
+			List<string> order = _dragOrder ??= Order();
+			int count = order.Count;
 			var geometry = CellGeometry(_grid, count);
-			int target = NearestReorderIndex(local, count, geometry.Columns, geometry.Width, geometry.Height);
-			int current = _grid.Children.IndexOf(cell.Cell);
-			if (current >= 0 && current != target)
+			int target = Math.Clamp(NearestReorderIndex(local, count, geometry.Columns, geometry.Width, geometry.Height),
+				0, Math.Max(0, count - 1));
+			_targetIndex = target;
+			_currentIndex = order.IndexOf(key);
+			if (_currentIndex < 0) return;
+			var currentCenter = SlotCenter(_currentIndex, geometry.Columns, geometry.Width, geometry.Height);
+			SetCellOffset(cell.Cell, local.X - currentCenter.X, local.Y - currentCenter.Y);
+			for (int index = 0; index < count; index++)
 			{
-				_grid.Children.RemoveAt(current);
-				_grid.Children.Insert(target, cell.Cell);
-			}
-			double centerX = (target % geometry.Columns + 0.5) * geometry.Width;
-			double centerY = (target / geometry.Columns + 0.5) * geometry.Height;
-			if (cell.Cell.RenderTransform is System.Windows.Media.TranslateTransform transform)
-			{
-				transform.X = local.X - centerX;
-				transform.Y = local.Y - centerY;
+				if (index == _currentIndex || !_cells.TryGetValue(order[index], out var other)) continue;
+				int previewIndex = index;
+				if (_currentIndex < target && index > _currentIndex && index <= target)
+					previewIndex = index - 1;
+				else if (target < _currentIndex && index >= target && index < _currentIndex)
+					previewIndex = index + 1;
+				var center = SlotCenter(index, geometry.Columns, geometry.Width, geometry.Height);
+				var previewCenter = SlotCenter(previewIndex, geometry.Columns, geometry.Width, geometry.Height);
+				SetCellOffset(other.Cell, previewCenter.X - center.X, previewCenter.Y - center.Y);
 			}
 			cell.Cell.Opacity = 0.94;
 		}
@@ -176,11 +213,12 @@ internal sealed class IconFlyoutDrag
 		{
 			// Keep the source tile visible while the pointer is outside the panel.
 			// Zero opacity made the dragged icon vanish as soon as it left the popup.
-			if (cell.Cell.RenderTransform is System.Windows.Media.TranslateTransform transform)
-			{
-				transform.X = 0;
-				transform.Y = 0;
-			}
+			SetCellOffset(cell.Cell, 0, 0);
+			if (_dragOrder != null)
+				foreach (string otherKey in _dragOrder)
+					if (otherKey != key && _cells.TryGetValue(otherKey, out var other))
+						other.Cell.RenderTransform = Transform.Identity;
+			_targetIndex = _currentIndex;
 			cell.Cell.Opacity = 0.55;
 		}
 		if (!_hasLastMove || inside != _lastMoveInside || !inside || point.X != _lastMovePoint.X || point.Y != _lastMovePoint.Y)
@@ -194,24 +232,31 @@ internal sealed class IconFlyoutDrag
 	{
 		if (!_capturedSource || _key != key) return;
 		bool inside = InsideWindow(point);
-		var order = Order();
-		int index = order.IndexOf(key);
+		List<string> order = new(_dragOrder ?? Order());
+		int sourceIndex = order.IndexOf(key);
 		string? beforeKey = null;
-		if (inside && index >= 0)
+		if (inside && sourceIndex >= 0)
 		{
-			int next = index + 1;
+			order.RemoveAt(sourceIndex);
+			int insertion = Math.Clamp(_targetIndex < 0 ? sourceIndex : _targetIndex, 0, order.Count);
+			order.Insert(insertion, key);
+			int next = order.IndexOf(key) + 1;
 			if (next < order.Count) beforeKey = order[next];
 		}
 		_capturedSource = false;
 		_key = null;
 		ResetVisuals();
 		if (!inside) RestoreOrder();
-		else
+		else if (order.Count == _grid.Children.Count)
 		{
 			// Keep the committed visual order until the main loop publishes the same order.
-			// Rebuilding restores a canonical transform and also applies the cell style reset.
-			_originalOrder = "";
+			// Children are only reordered here, after mouse capture has been released.
+			_grid.Children.Clear();
+			foreach (string orderKey in order)
+				if (_cells.TryGetValue(orderKey, out var cell)) _grid.Children.Add(cell.Cell);
 		}
+		_originalOrder = "";
+		_dragOrder = null;
 		_notify(new FlyoutDragEvent(key, point, FlyoutDragPhase.End, inside, beforeKey));
 	}
 
@@ -224,6 +269,7 @@ internal sealed class IconFlyoutDrag
 		ResetVisuals();
 		RestoreOrder();
 		_originalOrder = "";
+		_dragOrder = null;
 		_notify(new FlyoutDragEvent(key, default, FlyoutDragPhase.Cancel));
 	}
 
@@ -278,6 +324,7 @@ internal sealed class IconFlyoutDrag
 		ResetVisuals();
 		_originalOrder = "";
 		_key = null;
+		_dragOrder = null;
 	}
 
 	internal void Close()
@@ -286,6 +333,7 @@ internal sealed class IconFlyoutDrag
 		_external = false;
 		_key = null;
 		ClearHighlight();
+		_dragOrder = null;
 	}
 
 	internal static void BeginExternalDrag(string key) => UiDispatcher.Post(() => IslandWindowHost._iconFlyoutDrag?.BeginExternal(key));

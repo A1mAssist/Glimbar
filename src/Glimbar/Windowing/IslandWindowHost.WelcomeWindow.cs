@@ -15,7 +15,7 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
-	public static void ShowWelcomeTour(AppSettings settings, SettingsContext context, Action<Func<AppSettings, AppSettings>> applySettings, Func<bool> isTourCompleted, Action onFinished)
+	public static void ShowWelcomeTour(AppSettings settings, SettingsContext context, Action<Func<AppSettings, AppSettings>> applySettings, Func<bool> isTourCompleted, Action<bool> onFinished)
 	{
 		GetUiDispatcher().BeginInvoke((Action)(() =>
 		{
@@ -31,7 +31,7 @@ internal static partial class IslandWindowHost
 		}));
 	}
 
-	internal static Window CreateWelcomeTourWindow(AppSettings settings, SettingsContext context, Action<Func<AppSettings, AppSettings>> applySettings, Func<bool> isTourCompleted, Action onFinished)
+	internal static Window CreateWelcomeTourWindow(AppSettings settings, SettingsContext context, Action<Func<AppSettings, AppSettings>> applySettings, Func<bool> isTourCompleted, Action<bool> onFinished)
 	{
 		_pushedSettings = settings;
 		ApplyThemeSettings(settings);

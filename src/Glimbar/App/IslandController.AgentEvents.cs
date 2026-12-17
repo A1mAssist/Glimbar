@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Glimbar.Core.Agents;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 using Glimbar.Platform.Interop;
 using Glimbar.Rendering;
 using Glimbar.Scene;
@@ -213,7 +213,7 @@ internal sealed partial class IslandController
 	{
 		var now = DateTimeOffset.Now;
 		_demoAgentSessions ??= AgentSessionCollection.Empty
-			.ApplySignal(new AgentSignal(AgentKind.Hermes, "d", @"C:\code\docs", AgentSignalKind.Start,
+			.ApplySignal(new AgentSignal(AgentKind.Antigravity, "d", @"C:\code\docs", AgentSignalKind.Start,
 				transcript: "demo-4"), now.AddMinutes(-26))
 			.ApplySignal(new AgentSignal(AgentKind.Claude, "c", @"C:\code\api", AgentSignalKind.Done,
 				transcript: "demo-3"), now.AddSeconds(-3))

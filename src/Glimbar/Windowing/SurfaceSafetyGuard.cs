@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using Glimbar.App;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 using Glimbar.Platform.Graphics;
 
 namespace Glimbar.Windowing;

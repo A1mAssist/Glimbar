@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 
 namespace Glimbar.Rendering;
 

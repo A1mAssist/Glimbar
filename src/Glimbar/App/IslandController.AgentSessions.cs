@@ -7,7 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.Core.Agents;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
 using Glimbar.Rendering;

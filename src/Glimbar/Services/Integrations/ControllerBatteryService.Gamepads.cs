@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Glimbar.App;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 using Glimbar.Core.Devices;
 using Glimbar.Platform.Interop;
 using Windows.Devices.Power;

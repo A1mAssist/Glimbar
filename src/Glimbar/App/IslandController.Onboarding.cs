@@ -26,11 +26,17 @@ internal sealed partial class IslandController
 	{
 		_cardOpenedDuringOnboarding = false;
 		IslandWindowHost.ShowWelcomeTour(_settings, CreateSettingsContext(), QueueSettingsEdit, () => _cardOpenedDuringOnboarding,
-			static () => AppLogger.Log("Welcome: closed."));
+			completed =>
+			{
+				AppLogger.Log(completed ? "Welcome: completed." : "Welcome: closed.");
+				if (completed)
+					PostToMainThread(StartOnboardingTour);
+			});
 	}
 
 	private void StartOnboardingTour()
 	{
+		IslandWindowHost.CloseSettingsForTour();
 		IslandWindow island = IslandWindow;
 		IslandMetrics metrics = _islandMetrics;
 

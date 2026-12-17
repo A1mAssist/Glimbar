@@ -25,6 +25,7 @@ internal static class Program
 			return ExecuteCommand(command);
 		}
 
+		bool activateExisting = StartupCommandLine.ShouldActivateExistingInstance(arguments);
 		arguments = RestartHandoffService.ConsumeHandoff(arguments);
 
 		using Mutex singleInstanceMutex = new(
@@ -34,13 +35,24 @@ internal static class Program
 
 		if (!createdNew)
 		{
-			AppLogger.Log("Another desktop instance is already running; exiting.");
+			if (activateExisting)
+			{
+				bool notified = SingleInstanceActivationService.NotifyExistingInstance();
+				AppLogger.Log(notified
+					? "Another desktop instance is already running; asked it to open Settings."
+					: "Another desktop instance is already running, but could not be asked to open Settings.");
+			}
+			else
+			{
+				AppLogger.Log("Another desktop instance is already running; exiting.");
+			}
 			return 0;
 		}
 
 		StartupProfiler.RecordCheckpoint("single instance checked");
+		using SingleInstanceActivationService activation = new();
 		PrepareInteractiveStartup();
-		return RunInteractiveApplication(arguments);
+		return RunInteractiveApplication(arguments, activation);
 	}
 
 	private static void PrepareInteractiveStartup()
@@ -55,7 +67,7 @@ internal static class Program
 		CrashDumpWriter.ScheduleNativeCrashTest();
 	}
 
-	private static int RunInteractiveApplication(string[] arguments)
+	private static int RunInteractiveApplication(string[] arguments, SingleInstanceActivationService activation)
 	{
 		using StartupExceptionHandlers exceptionHandlers = new();
 
@@ -65,12 +77,14 @@ internal static class Program
 
 			var controller = new IslandController();
 			exceptionHandlers.AttachController(controller);
+			activation.Start(controller.OpenSettingsFromExternalLaunch);
 			StartupProfiler.RecordCheckpoint("App made");
 
 			controller.DemoMode = StartupCommandLine.GetDemoMode(arguments);
 			controller.OpenSettingsOnStartup = StartupCommandLine.HasSettingsArgument(arguments);
 
 			int exitCode = controller.Run();
+			activation.Stop();
 			SurfaceSafetyGuard.ResetRollout();
 			WallpaperSafetyGuard.ClearRecovery();
 			CrashTrailReader.RemoveRunMarker();

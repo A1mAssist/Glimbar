@@ -1,12 +1,24 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Glimbar.App;
 using Glimbar.Windowing;
 using Glimbar.Core.Security;
 using Glimbar.Platform.Interop;
 
 namespace Glimbar.Services.Integrations;
+
+internal enum HotkeyRegistrationState
+{
+	Unset,
+	Registered,
+	Duplicate,
+	Unavailable,
+	Invalid
+}
+
+internal sealed record HotkeyRegistrationResult(string Action, string Gesture, HotkeyRegistrationState State);
 
 internal sealed class GlobalHotkeyService : IDisposable
 {
@@ -24,7 +36,8 @@ internal sealed class GlobalHotkeyService : IDisposable
 
 	private bool _deleteHotkeyRegistered;
 
-	private readonly Dictionary<string, string> _fallbackHotkeys = new Dictionary<string, string>();
+	private IReadOnlyDictionary<string, HotkeyRegistrationResult> _registrationResults =
+		new Dictionary<string, HotkeyRegistrationResult>(StringComparer.Ordinal);
 
 	public void AttachWindow(OverlayWindow window)
 	{
@@ -58,65 +71,62 @@ internal sealed class GlobalHotkeyService : IDisposable
 		}
 	}
 
-	public IReadOnlyDictionary<string, string> FallbackHotkeys => _fallbackHotkeys;
+	public IReadOnlyDictionary<string, HotkeyRegistrationResult> RegistrationResults => Volatile.Read(ref _registrationResults);
 
-	public IReadOnlyList<string> RegisterHotkeys(IEnumerable<HotkeyBinding> bindings)
+	public IReadOnlyList<HotkeyRegistrationResult> RegisterHotkeys(IEnumerable<HotkeyBinding> bindings)
 	{
 		UnregisterCommandHotkeys();
-		_fallbackHotkeys.Clear();
-		List<string> failedGestures = new List<string>();
+		List<HotkeyRegistrationResult> results = new List<HotkeyRegistrationResult>();
+		List<(HotkeyBinding Binding, HotkeyGesture Gesture)> parsedBindings = new List<(HotkeyBinding, HotkeyGesture)>();
+		foreach (HotkeyBinding binding in bindings)
+		{
+			if (string.IsNullOrWhiteSpace(binding.Gesture))
+			{
+				results.Add(new HotkeyRegistrationResult(binding.Action, binding.Gesture, HotkeyRegistrationState.Unset));
+				continue;
+			}
+			if (!HotkeyGesture.TryParse(binding.Gesture, out HotkeyGesture gesture))
+			{
+				results.Add(new HotkeyRegistrationResult(binding.Action, binding.Gesture, HotkeyRegistrationState.Invalid));
+				AppLogger.Log($"Hotkey {binding.Gesture} is invalid; {binding.Action} has no shortcut.");
+				continue;
+			}
+			parsedBindings.Add((binding, gesture));
+		}
+		HashSet<HotkeyGesture> duplicateGestures = parsedBindings
+			.GroupBy(static item => item.Gesture)
+			.Where(static group => group.Count() > 1)
+			.Select(static group => group.Key)
+			.ToHashSet();
 		int nextHotkeyId = 1;
-		List<HotkeyBinding> validBindings = bindings.Where((HotkeyBinding binding) => HotkeyGesture.TryParse(binding.Gesture, out var _)).ToList();
-		HashSet<(uint, uint)> requestedChords = validBindings.Select((HotkeyBinding binding) =>
+		foreach (var item in parsedBindings)
 		{
-			HotkeyGesture.TryParse(binding.Gesture, out var parsedGesture);
-			return (Modifiers: parsedGesture.Modifiers, VirtualKey: parsedGesture.VirtualKey);
-		}).ToHashSet();
-		foreach (HotkeyBinding requestedBinding in validBindings)
-		{
-			bool registered = false;
-			foreach (string candidateGesture in GetFallbackGestures(requestedBinding.Gesture))
+			HotkeyRegistrationResult result;
+			if (duplicateGestures.Contains(item.Gesture))
 			{
-				if (HotkeyGesture.TryParse(candidateGesture, out var hotkeyGesture)
-					&& (candidateGesture == requestedBinding.Gesture || !requestedChords.Contains((hotkeyGesture.Modifiers, hotkeyGesture.VirtualKey)))
-					&& Win32NativeApi.RegisterHotKey(_windowHandle, nextHotkeyId, hotkeyGesture.Modifiers | 0x4000, hotkeyGesture.VirtualKey))
-				{
-					_commandByHotkeyId[nextHotkeyId++] = requestedBinding.Action;
-					registered = true;
-					if (candidateGesture != requestedBinding.Gesture)
-					{
-						_fallbackHotkeys[requestedBinding.Action] = candidateGesture;
-						AppLogger.Log($"Hotkey {requestedBinding.Gesture} is taken by another app; {requestedBinding.Action} is on {candidateGesture} instead.");
-					}
-					break;
-				}
+				result = new HotkeyRegistrationResult(item.Binding.Action, item.Binding.Gesture, HotkeyRegistrationState.Duplicate);
+				AppLogger.Log($"Hotkey {item.Binding.Gesture} is used by more than one Glimbar action; {item.Binding.Action} has no shortcut.");
 			}
-			if (!registered)
+			else if (Win32NativeApi.RegisterHotKey(_windowHandle, nextHotkeyId, item.Gesture.Modifiers | 0x4000, item.Gesture.VirtualKey))
 			{
-				failedGestures.Add(requestedBinding.Gesture);
-				AppLogger.Log($"Hotkey {requestedBinding.Gesture} is taken by another app; {requestedBinding.Action} has no shortcut.");
+				_commandByHotkeyId[nextHotkeyId] = item.Binding.Action;
+				nextHotkeyId++;
+				result = new HotkeyRegistrationResult(item.Binding.Action, item.Binding.Gesture, HotkeyRegistrationState.Registered);
 			}
+			else
+			{
+				result = new HotkeyRegistrationResult(item.Binding.Action, item.Binding.Gesture, HotkeyRegistrationState.Unavailable);
+				AppLogger.Log($"Hotkey {item.Binding.Gesture} is taken by another app; {item.Binding.Action} has no shortcut.");
+			}
+			results.Add(result);
 		}
-		return failedGestures;
-	}
-
-	private static IEnumerable<string> GetFallbackGestures(string gesture)
-	{
-		yield return gesture;
-		string[] parts = gesture.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-		if (parts.Length >= 2)
+		Dictionary<string, HotkeyRegistrationResult> byAction = new Dictionary<string, HotkeyRegistrationResult>(StringComparer.Ordinal);
+		foreach (HotkeyRegistrationResult result in results)
 		{
-			string key = parts[^1];
-			List<string> modifiers = parts[..^1].ToList();
-			if (!modifiers.Contains("Shift", StringComparer.OrdinalIgnoreCase))
-			{
-				yield return string.Join("+", modifiers.Append("Shift").Append(key));
-			}
-			if (!modifiers.Contains("Win", StringComparer.OrdinalIgnoreCase))
-			{
-				yield return string.Join("+", new string[1] { "Win" }.Concat(modifiers).Append(key));
-			}
+			byAction[result.Action] = result;
 		}
+		Volatile.Write(ref _registrationResults, byAction);
+		return results;
 	}
 
 	private void UnregisterCommandHotkeys()
@@ -132,5 +142,6 @@ internal sealed class GlobalHotkeyService : IDisposable
 	{
 		SetDeleteHotkeyEnabled(false);
 		UnregisterCommandHotkeys();
+		Volatile.Write(ref _registrationResults, new Dictionary<string, HotkeyRegistrationResult>(StringComparer.Ordinal));
 	}
 }

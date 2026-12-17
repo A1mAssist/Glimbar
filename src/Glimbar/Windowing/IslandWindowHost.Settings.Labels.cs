@@ -16,6 +16,8 @@ internal static partial class IslandWindowHost
 			"Collapse to a thin line so the island never covers browser tabs. Rest the cursor on it to open.");
 		public static readonly SettingText AppRulesLink = new("Rules for one app",
 			"Choose whether to hide the island, keep it visible or show the performance strip for each app.");
+		public static readonly SettingText Tour = new("Glimbar tour",
+			"A short walkthrough of the island, shelf, clipboard and the settings entry in the tray.");
 		public static readonly SettingText OpenTab = new("When the island opens",
 			"Last tab opens the card on the tab you were on when it closed, even after a restart. Music always opens on the music card, or on the widgets while nothing is playing. A tab you have turned off is skipped.");
 		public static readonly SettingText RunAtStartup = new("Run at startup", "Start Glimbar when you sign in to Windows.");
@@ -190,7 +192,9 @@ internal static partial class IslandWindowHost
 		public static readonly SettingText CopiedTextOnThePhone = new("Copied text on the phone",
 			"The page your phone opens also shows the last few things you copied on this PC, each with a Copy button. Only while the code is open, only on your Wi-Fi. Password managers' copies never show.");
 		public static readonly SettingText ClipboardHistory = new("Clipboard history",
-			"Keeps copied text in the island, even across a restart, encrypted for your Windows account. Pin a line to keep it for good. Password managers' copies are skipped.");
+			"Save copied text, files and images on this PC, even across a restart, encrypted for your Windows account. Turning it off pauses new captures and keeps items already saved. Password managers' copies are skipped.");
+		public static readonly SettingText ClearClipboardHistory = new("Clear clipboard history",
+			"Remove every saved clipboard item, including pinned items. This cannot be undone.");
 		public static readonly SettingText CopyNotice = new("Show when you copy",
 			"The island says Copied for a moment each time you copy something, in any app. What you copied is not shown.");
 		public static readonly SettingText ClipboardLayout = new("Clipboard layout",
@@ -321,7 +325,7 @@ internal static partial class IslandWindowHost
 
 		// AI agents
 		public static readonly SettingText ShowAgents = new("Show AI agents",
-			"Claude Code, Codex, Antigravity, Hermes and your own agents on the island: the pill shows what an agent is doing, a notice says when it needs you, and the Agents tab lists every session. Click one to bring its terminal forward.");
+			"Claude Code, Codex, Antigravity and your own agents on the island: the pill shows what an agent is doing, a notice says when it needs you, and the Agents tab lists every session. Click one to bring its terminal forward.");
 		public static readonly SettingText AgentNotifications = new("Tell me when one finishes",
 			"A notice when an agent ends its turn, not only when it needs you.");
 		public static readonly SettingText ClaudeCode = new("Claude Code",

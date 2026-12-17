@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Glimbar.Core.Widgets;
 using Glimbar.Platform.Interop;
 using Glimbar.Rendering;
+using Glimbar.Services.Integrations;
 
 namespace Glimbar.Windowing;
 
@@ -30,6 +31,12 @@ internal sealed record SettingsContext
 	public Action? ClearDesktopWidgets { get; set; }
 
 	public Action<string>? RunCaptureAction { get; init; }
+
+	public Action? ClearClipboardHistory { get; init; }
+
+	public Action? StartTour { get; init; }
+
+	public Func<IReadOnlyDictionary<string, HotkeyRegistrationResult>>? HotkeyRegistrations { get; init; }
 
 	public Func<IReadOnlyList<string>>? MediaApps { get; set; }
 

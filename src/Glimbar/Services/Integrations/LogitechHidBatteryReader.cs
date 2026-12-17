@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text;
 using Glimbar.App;
 using Glimbar.Core.Devices;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 using Glimbar.Platform.Interop;
 
 namespace Glimbar.Services.Integrations;

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 
 namespace Glimbar.Rendering;
 

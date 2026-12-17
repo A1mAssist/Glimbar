@@ -10,7 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.App;
 using Glimbar.Core.Agents;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 
 namespace Glimbar.Platform.Graphics;
 

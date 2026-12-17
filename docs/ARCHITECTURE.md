@@ -9,7 +9,7 @@
 1. 在 `App/AppSettings.cs` 修改默认值。新增持久化属性时，确保配置文件缺少该字段时能得到相同的默认值；发布后的 JSON 字段名应保持稳定。
 2. 在 `App/AppSettings.Normalization.cs` 处理取值范围、空值和配置兼容。`App/AppSettings.Persistence.cs` 负责读写、备份、恢复以及提交快照。`App/AppJsonSerializerContext.cs` 声明 `System.Text.Json` 源生成入口，生成的元数据由编译器维护。
 3. 在 `Windowing/IslandWindowHost.Settings.Panels.cs` 修改对应行。通用文本、数字和滑块输入位于 `IslandWindowHost.Settings.Editors.cs`。控件提交变更时通过页面提供的更新函数修改当前设置。
-4. 欢迎页和设置页都通过 `App/IslandController.Settings.cs` 的 `QueueSettingsEdit` 排队提交单项修改。`DrainSettingsEdits` 按顺序合并编辑，保留同一帧内关闭再开启剪贴板历史时的清空请求。`ApplyPendingSettings` 排队保存最后的快照，`ApplySettings` 更新窗口和服务。`App/SettingsSaveQueue.cs` 后台写入，失败后自动重试，也可点击提示重试。退出时合并剩余编辑，等待正在进行的写入完成，再保存最后的快照。
+4. 欢迎页和设置页都通过 `App/IslandController.Settings.cs` 的 `QueueSettingsEdit` 排队提交单项修改。`DrainSettingsEdits` 按顺序合并编辑，只保留最后的快照；剪贴板开关只控制是否捕获新内容，清空历史是设置页的独立确认操作。`ApplyPendingSettings` 排队保存最后的快照，`ApplySettings` 更新窗口和服务。`App/SettingsSaveQueue.cs` 后台写入，失败后自动重试，也可点击提示重试。退出时合并剩余编辑，等待正在进行的写入完成，再保存最后的快照。
 5. 初次启动与热更新共用 `ApplyPanelAvailability` 设置面板开关。`App/IslandController.NotificationSources.cs` 读取通知时长，`IslandController.NotificationHud.cs` 处理通知浮层。
 6. 在应用内实际修改该项，确认即时生效、重启后保留，并检查相关面板和窗口重建行为。
 
@@ -60,18 +60,17 @@ Program.Main                              App/Program.cs
 
 `App/IslandController.LoopDiagnostics.cs` 的 `mem=` 使用 `GC.GetTotalMemory(false)`，表示托管内存；动态壁纸诊断另行报告进程私有内存、工作集和显存，CPU 按单核百分比计算。记录测量结果时同时记录功能开关、视频与适配器。诊断命令见[开发指南](DEVELOPMENT.zh-CN.md)。
 
-## AI 智能体与 Hermes 配置
+## AI 智能体配置
 
-`Windowing/IslandWindowHost.Settings.Agents.cs` 当前创建 Claude Code、Codex、Antigravity 连接卡片，并支持按名称添加自定义智能体。Hermes 的枚举、解析器和 YAML 编辑器仍保留在源码中，当前设置页没有 Hermes 连接卡片。配置写入由 [AgentHookConfigurator.cs](../src/Glimbar/Shell/Taskbar/AgentHookConfigurator.cs) 处理；修改已有文件前会保留 `.glimbar-backup`，这些文件位于智能体自己的目录，并非都在 `%APPDATA%\Glimbar`。
+`Windowing/IslandWindowHost.Settings.Agents.cs` 当前创建 Claude Code、Codex、Antigravity 连接卡片，并支持按名称添加自定义智能体。配置写入由 [AgentHookConfigurator.cs](../src/Glimbar/Shell/Taskbar/AgentHookConfigurator.cs) 处理；修改已有文件前会保留 `.glimbar-backup`，这些文件位于智能体自己的目录，并非都在 `%APPDATA%\Glimbar`。
 
 | 智能体 | 配置路径 |
 | --- | --- |
 | Claude Code | `%USERPROFILE%\.claude\settings.json`，目录可由 `CLAUDE_CONFIG_DIR` 覆盖 |
 | Codex | `%USERPROFILE%\.codex\hooks.json`，目录可由 `CODEX_HOME` 覆盖 |
 | Antigravity | `%USERPROFILE%\.gemini\config\hooks.json` |
-| Hermes（保留的配置代码） | `%LOCALAPPDATA%\hermes\config.yaml`，目录可由 `HERMES_HOME` 覆盖 |
 
-[NotifyEndpointServer.cs](../src/Glimbar/Platform/Windows/NotifyEndpointServer.cs) 只监听 `127.0.0.1`，默认端口为 `47823`，可由 `AppSettings.NotifyPort` 修改。智能体事件进入 `/agent?source=claude|codex|antigravity|hermes|custom`，由 `App/IslandController.AgentEvents.cs` 更新会话；自定义智能体还需匹配已添加名称。Hermes YAML 的 `hooks.outbound` 编辑位于 Core 的 [Deck/Protocol/HermesConfigEditor.cs](../src/Glimbar.Core/Deck/Protocol/HermesConfigEditor.cs)。`AgentHookInstaller` 保留的 `UpsertAntigravityConfig` 等旧入口实际委托给这个编辑器。
+[NotifyEndpointServer.cs](../src/Glimbar/Platform/Windows/NotifyEndpointServer.cs) 只监听 `127.0.0.1`，默认端口为 `47823`，可由 `AppSettings.NotifyPort` 修改。智能体事件进入 `/agent?source=claude|codex|antigravity|custom`，由 `App/IslandController.AgentEvents.cs` 更新会话；自定义智能体还需匹配已添加名称。Claude Code、Codex 和 Antigravity 的配置分别由 `AgentHookInstaller` 的 JSON 编辑入口写入。
 
 ## 其他常改模块
 

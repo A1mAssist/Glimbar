@@ -4,7 +4,6 @@ public enum AgentKind
 {
 	Claude,
 	Codex,
-	Hermes,
 	Antigravity,
 	Custom
 }

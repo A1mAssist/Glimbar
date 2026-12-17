@@ -40,7 +40,10 @@ internal sealed partial class IslandController
 			// The settings window has just minimized. Use the same actions as the island's capture library.
 			if (action == IslandActionCatalog.Screenshot) BeginCapture(IslandWindow, Glimbar.Core.Integrations.CaptureKind.Screenshot);
 			else if (action == IslandActionCatalog.ScreenRecord) BeginCapture(IslandWindow, Glimbar.Core.Integrations.CaptureKind.Recording);
-		})
+		}),
+		ClearClipboardHistory = () => PostToMainThread(() => _clipboardHistoryStore.ClearAll()),
+		StartTour = () => PostToMainThread(StartOnboardingTour),
+		HotkeyRegistrations = () => _globalHotkeyService.RegistrationResults
 	};
 
 	private IReadOnlyList<string> GetPrivacyApps()
@@ -66,32 +69,27 @@ internal sealed partial class IslandController
 		InvalidateIsland();
 	}
 
-	internal static AppSettings? DrainSettingsEdits(AppSettings current, ConcurrentQueue<Func<AppSettings, AppSettings>> edits,
-		ClipboardHistoryStore clipboard)
+	internal static AppSettings? DrainSettingsEdits(AppSettings current, ConcurrentQueue<Func<AppSettings, AppSettings>> edits)
 	{
 		AppSettings? updated = null;
-		bool clearHistory = false;
 		while (edits.TryDequeue(out var edit))
 		{
 			try
 			{
 				updated = edit(updated ?? current);
-				clearHistory |= !updated.ClipboardEnabled;
 			}
 			catch (Exception exception)
 			{
 				AppLogger.Log("Settings edit skipped: " + exception.Message);
 			}
 		}
-		// Turning history off is a clear request even when a later edit re-enables it in the same frame.
-		if (clearHistory) clipboard.SetCaptureEnabled(false);
 		return updated;
 	}
 
 	private void ApplyPendingSettings(bool shuttingDown = false)
 	{
 		var previous = _settings;
-		if (DrainSettingsEdits(previous, _pendingSettingsUpdates, _clipboardHistoryStore) is not { } updated) return;
+		if (DrainSettingsEdits(previous, _pendingSettingsUpdates) is not { } updated) return;
 		_settings = updated;
 		QueueSettingsSave();
 		if (shuttingDown) return;
@@ -322,15 +320,12 @@ internal sealed partial class IslandController
 	{
 		if (previous is null || !settings.Hotkeys.SequenceEqual(previous.Hotkeys))
 		{
-			_globalHotkeyService.RegisterHotkeys(ActiveHotkeys(settings));
-			if (_globalHotkeyService.FallbackHotkeys.TryGetValue("mic-mute", out var shortcut) && shortcut != settings.MuteKeyAnnounced)
-			{
-				ShowNotification(GlimbarLocalization.TranslateFormat("Mic mute is on {0}", shortcut),
-					GlimbarLocalization.Translate("Another app already uses the usual shortcut."), null, 6f);
-				_pendingSettingsUpdates.Enqueue(current => current with { MuteKeyAnnounced = shortcut });
-			}
+			var results = _globalHotkeyService.RegisterHotkeys(ActiveHotkeys(settings));
+			IslandWindowHost.RefreshHotkeyRegistrationResults(results);
 		}
 	}
+
+	internal void OpenSettingsFromExternalLaunch() => PostToMainThread(OpenSettingsWindow);
 
 	private void PersistActiveCardPanel()
 	{

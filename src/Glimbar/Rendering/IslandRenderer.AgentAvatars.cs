@@ -1,7 +1,7 @@
 using System;
 using System.Globalization;
 using Glimbar.Core.Agents;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 using Glimbar.Scene;
 using SkiaSharp;
 

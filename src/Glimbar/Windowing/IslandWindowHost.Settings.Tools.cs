@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -64,13 +65,23 @@ internal static partial class IslandWindowHost
 			var keys = GetOrCreatePanel("Keys");
 			keys.Children.Add(CreateSectionHeading("Hotkeys"));
 			var instructions = CreateTextBlock(
-				"Click a box or press Enter or Space to start. Press the combination, then Save or Enter. Backspace clears it. Esc cancels. A shortcut another app already owns is skipped. Launcher slots have no shortcut until you set one, and theirs work in fullscreen games too. If your keyboard types characters with AltGr and a digit, avoid Ctrl+Alt with a digit.",
+				"Click a box or press Enter or Space to start. Press the combination, then Save or Enter. Backspace clears it. Esc cancels. A shortcut used by another app or another Glimbar action is not registered, and that row says why. Launcher slots have no shortcut until you set one, and theirs work in fullscreen games too. If your keyboard types characters with AltGr and a digit, avoid Ctrl+Alt with a digit.",
 				_secondaryTextBrush, 11.5);
 			instructions.Margin = new Thickness(0, 0, 0, 10);
 			keys.Children.Add(instructions);
-			UIElement[] rows = IslandActionCatalog.HotkeyActions.Select(action => BuildHotkeyEditorRow(action.Label,
-				Current.Hotkeys.FirstOrDefault(binding => binding.Action == action.Key)?.Gesture ?? "",
-				gesture => Update(current => current with { Hotkeys = UpsertHotkeyBinding(current.Hotkeys, action.Key, gesture) }))).ToArray();
+			IReadOnlyDictionary<string, HotkeyRegistrationResult>? registrations = Context.HotkeyRegistrations?.Invoke();
+			UIElement[] rows = IslandActionCatalog.HotkeyActions.Select(action =>
+			{
+				HotkeyRegistrationState state = registrations != null
+					&& registrations.TryGetValue(action.Key, out HotkeyRegistrationResult? registration)
+					&& registration is not null
+					? registration.State
+					: HotkeyRegistrationState.Unset;
+				return BuildHotkeyEditorRow(action.Key, action.Label,
+					Current.Hotkeys.FirstOrDefault(binding => binding.Action == action.Key)?.Gesture ?? "",
+					state,
+					gesture => Update(current => current with { Hotkeys = UpsertHotkeyBinding(current.Hotkeys, action.Key, gesture) }));
+			}).ToArray();
 			keys.Children.Add(BuildSettingsSection(rows));
 		}
 	}

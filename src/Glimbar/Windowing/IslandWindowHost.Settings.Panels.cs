@@ -1,8 +1,9 @@
 using System;
 using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
 using Glimbar.Core.Clipboard;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 
 namespace Glimbar.Windowing;
 
@@ -42,6 +43,17 @@ internal static partial class IslandWindowHost
 		{
 			var panel = GetOrCreatePanel("Panels");
 			panel.Children.Add(CreateSectionHeading("Files and clipboard"));
+			Button clearClipboard = CreateTextButton("Clear");
+			clearClipboard.IsEnabled = Context.ClearClipboardHistory != null;
+			clearClipboard.Click += (_, _) =>
+			{
+				if (!ShowBlockingMessageDialog("Clear clipboard history?",
+					"This removes every saved clipboard item, including pinned items. Your current clipboard is not changed.",
+					"Clear history", "Cancel"))
+					return;
+				Context.ClearClipboardHistory?.Invoke();
+				ShowSaveButtonConfirmation(clearClipboard, "Cleared");
+			};
 			panel.Children.Add(BuildSettingsSection(
 				BuildToggleRow(Labels.FilesTab,
 					Current.ShelfEnabled, Toggle((state, enabled) => state with { ShelfEnabled = enabled })),
@@ -51,6 +63,7 @@ internal static partial class IslandWindowHost
 					Current.PhoneShareCopiedText, Toggle((state, enabled) => state with { PhoneShareCopiedText = enabled })),
 				BuildToggleRow(Labels.ClipboardHistory,
 					Current.ClipboardEnabled, Toggle((state, enabled) => state with { ClipboardEnabled = enabled })),
+				BuildSettingRow(Labels.ClearClipboardHistory, clearClipboard, Context.ClearClipboardHistory != null),
 				BuildToggleRow(Labels.CopyNotice,
 					Current.ClipboardCopiedPeek, Toggle((state, enabled) => state with { ClipboardCopiedPeek = enabled })),
 				BuildOptionRow(Labels.ClipboardLayout,

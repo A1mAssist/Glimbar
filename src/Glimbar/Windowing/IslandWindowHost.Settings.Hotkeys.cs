@@ -5,18 +5,32 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 using Glimbar.App;
+using Glimbar.Services.Integrations;
 
 namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
-	internal static Grid BuildHotkeyEditorRow(string title, string hotkey, Action<string> onChanged, Func<ModifierKeys>? readModifiers = null)
+	private static readonly Dictionary<string, TextBlock> _hotkeyStatusLabels = new(StringComparer.Ordinal);
+
+	internal static Grid BuildHotkeyEditorRow(string action, string title, string hotkey, HotkeyRegistrationState registrationState,
+		Action<string> onChanged, Func<ModifierKeys>? readModifiers = null)
 	{
+		TextBlock status = CreateTextBlock("", _accentTextBrush, 11.5, FontWeights.SemiBold);
+		status.Margin = new Thickness(0.0, 4.0, 0.0, 0.0);
+		status.TextWrapping = TextWrapping.Wrap;
+		ApplyHotkeyStatus(status, registrationState);
+		_hotkeyStatusLabels[action] = status;
 		var hotkeyEditor = new HotkeyBindingEditor
 		{
 			PendingBinding = hotkey,
-			OnBindingChanged = onChanged,
+			OnBindingChanged = gesture =>
+			{
+				ApplyHotkeyStatus(status, HotkeyRegistrationState.Unset);
+				onChanged(gesture);
+			},
 			ReadModifiers = readModifiers ?? (() => Keyboard.Modifiers),
 			CapturePrompt = GlimbarLocalization.Translate("Press keys…"),
 			BindingBox = CreateTextBox(hotkey, 170.0),
@@ -35,7 +49,36 @@ internal static partial class IslandWindowHost
 		hotkeyEditor.BindingBox.PreviewKeyDown += hotkeyEditor.OnBindingPreviewKeyDown;
 		hotkeyEditor.SaveButton.Click += (_, _) => hotkeyEditor.FinishCapture();
 		RegisterDeferredAction(hotkeyEditor.SaveBinding);
-		return BuildSettingRow(title, "", BuildInlineEditorWithSave(hotkeyEditor.BindingBox, hotkeyEditor.SaveButton), true);
+		return BuildSettingRow(title, "", BuildInlineEditorWithSave(hotkeyEditor.BindingBox, hotkeyEditor.SaveButton), true, status);
+	}
+
+	private static void ApplyHotkeyStatus(TextBlock status, HotkeyRegistrationState state)
+	{
+		string message = state switch
+		{
+			HotkeyRegistrationState.Duplicate => GlimbarLocalization.Translate("Not registered: another Glimbar action uses this shortcut."),
+			HotkeyRegistrationState.Unavailable => GlimbarLocalization.Translate("Not registered: another app is using this shortcut."),
+			HotkeyRegistrationState.Invalid => GlimbarLocalization.Translate("Not registered: this shortcut is not supported."),
+			_ => ""
+		};
+		status.Text = message;
+		status.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+	}
+
+	public static void RefreshHotkeyRegistrationResults(IEnumerable<HotkeyRegistrationResult> results)
+	{
+		HotkeyRegistrationResult[] snapshot = results.ToArray();
+		Dispatcher? dispatcher = _uiDispatcher;
+		if (dispatcher == null)
+			return;
+		dispatcher.BeginInvoke((Action)(() =>
+		{
+			foreach (HotkeyRegistrationResult result in snapshot)
+			{
+				if (_hotkeyStatusLabels.TryGetValue(result.Action, out TextBlock? status))
+					ApplyHotkeyStatus(status, result.State);
+			}
+		}));
 	}
 
 	private static IReadOnlyList<HotkeyBinding> UpsertHotkeyBinding(IReadOnlyList<HotkeyBinding> bindings, string action, string hotkey)

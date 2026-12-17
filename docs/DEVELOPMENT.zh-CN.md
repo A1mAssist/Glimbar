@@ -59,7 +59,7 @@ dotnet build .\Glimbar.sln -c Release --artifacts-path $artifacts
 
 启动前设置 `GLIMBAR_LOOP_DEBUG=1`，可记录循环耗时与组件定时器唤醒、绘制、提交次数。[IslandController.LoopDiagnostics.cs](../src/Glimbar/App/IslandController.LoopDiagnostics.cs) 中的 `mem=` 来自 `GC.GetTotalMemory(false)`，表示托管内存。组件调度见 [IslandController.WidgetRendering.cs](../src/Glimbar/App/IslandController.WidgetRendering.cs)。
 
-AI 智能体设置页提供 Claude Code、Codex、Antigravity 和按名称添加的自定义智能体。连接内置智能体会修改该智能体自己的钩子文件，并为已有文件保留 `.glimbar-backup`，这些路径在 Glimbar 配置目录之外。Hermes 解析和 YAML 编辑代码仍在仓库中，但当前没有 Hermes 连接卡片。路径和本机端点见[架构导航](ARCHITECTURE.md#ai-智能体与-hermes-配置)。
+AI 智能体设置页提供 Claude Code、Codex、Antigravity 和按名称添加的自定义智能体。连接内置智能体会修改该智能体自己的钩子文件，并为已有文件保留 `.glimbar-backup`，这些路径在 Glimbar 配置目录之外。路径和本机端点见[架构导航](ARCHITECTURE.md#ai-智能体配置)。
 
 ## 导出应用图标
 

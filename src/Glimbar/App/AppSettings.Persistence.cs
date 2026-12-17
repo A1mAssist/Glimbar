@@ -30,6 +30,12 @@ public sealed partial record AppSettings
 	{
 		try
 		{
+			bool hasClipboardPreference;
+			using (JsonDocument document = JsonDocument.Parse(json))
+			{
+				hasClipboardPreference = document.RootElement.ValueKind == JsonValueKind.Object
+					&& document.RootElement.TryGetProperty("ClipboardEnabled", out _);
+			}
 			AppSettings? settings = JsonSerializer.Deserialize(json, AppJsonSerializerContext.Default.AppSettings);
 			if (settings is null)
 				return null;
@@ -37,6 +43,9 @@ public sealed partial record AppSettings
 			settings = settings.Normalize().AddMissingHotkeys(missing =>
 				log?.Invoke("Settings: default hotkey added for " + string.Join(
 					", ", missing.Select(static binding => binding.Action))));
+			// Settings written before clipboard history was opt-in relied on the old default.
+			if (!hasClipboardPreference)
+				settings = settings with { ClipboardEnabled = true };
 			return settings with { CustomAgents = AgentNotifier.SanitizeNames(settings.CustomAgents) };
 		}
 		catch (Exception error) when (error is JsonException or NotSupportedException or InvalidOperationException or ArgumentException)

@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 using Glimbar.App;
 using Glimbar.Windowing;
 using Glimbar.Core.Clipboard;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 using Glimbar.Core.UiSupport;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Interop;

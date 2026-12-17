@@ -105,6 +105,8 @@ internal static partial class IslandWindowHost
 				double width = container.DesiredSize.Width;
 				double height = container.DesiredSize.Height;
 				iconDrag?.ResetForRebuild();
+				if (iconDrag?.HasCapturedGesture == true)
+					return;
 				if (SyncFlyoutCells(iconGrid, cells, readOnlyList, MakeButton, scale))
 				{
 					container.InvalidateMeasure();

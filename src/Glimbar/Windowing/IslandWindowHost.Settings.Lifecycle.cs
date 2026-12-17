@@ -325,6 +325,19 @@ internal static partial class IslandWindowHost
 		_settingsSearchEntries.Clear();
 		_screenshotHideToggles.Clear();
 		_glassCaptureToggles.Clear();
+		_hotkeyStatusLabels.Clear();
+	}
+
+	internal static void CloseSettingsForTour()
+	{
+		Dispatcher? dispatcher = _uiDispatcher;
+		if (dispatcher == null)
+			return;
+		dispatcher.BeginInvoke((Action)(() =>
+		{
+			if (_settingsWindow is { IsVisible: true } window)
+				window.Close();
+		}));
 	}
 
 	private static void ReleaseSettingsContent()

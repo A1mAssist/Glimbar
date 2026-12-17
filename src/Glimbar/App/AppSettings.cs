@@ -51,7 +51,6 @@ public sealed partial record AppSettings
 	public int NotificationSeconds { get; set; } = 5;
 	public bool NoticeClockTime { get; set; }
 	public bool HasSeenWelcome { get; set; }
-	public string MuteKeyAnnounced { get; set; } = "";
 	public bool HasSeenExclusiveHint { get; set; }
 
 	// Appearance and animation
@@ -139,7 +138,7 @@ public sealed partial record AppSettings
 	// Shelf and clipboard
 	public bool ShelfEnabled { get; set; } = true;
 	public bool CapturesToShelf { get; set; } = true;
-	public bool ClipboardEnabled { get; set; } = true;
+	public bool ClipboardEnabled { get; set; }
 	public int ClipboardHistorySize { get; set; } = 12;
 	public int ClipboardKeepHours { get; set; } = 10;
 	public bool ClipboardList { get; set; }

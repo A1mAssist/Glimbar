@@ -22,7 +22,7 @@ using SkiaSharp;
 using Vortice.DXGI;
 using Windows.Devices.Radios;
 using Glimbar.Core.Clipboard;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 using Glimbar.Platform.Graphics;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Services.Integrations;

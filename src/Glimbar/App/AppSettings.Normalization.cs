@@ -20,7 +20,6 @@ public sealed partial record AppSettings
 
 		return this with
 		{
-			MuteKeyAnnounced = MuteKeyAnnounced ?? defaults.MuteKeyAnnounced,
 			Surface = Surface ?? defaults.Surface,
 			Accent = Accent ?? defaults.Accent,
 			AccentCustom = AccentCustom ?? defaults.AccentCustom,

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Glimbar.Core.Agents;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
@@ -19,7 +19,7 @@ public sealed partial class IslandRenderer
 			AgentKind.Codex => "Codex",
 			AgentKind.Antigravity => "Antigravity",
 			AgentKind.Custom => GlimbarLocalization.Translate("Custom agent"),
-			_ => "Hermes",
+			_ => "Unknown",
 		};
 	}
 
@@ -158,12 +158,11 @@ public sealed partial class IslandRenderer
 	private void DrawAgentsEmptyState(SKCanvas canvas, SKRect bounds, bool connected, float opacity)
 	{
 		float iconsY = bounds.MidY - 18f;
-		AgentKind[] kinds = new AgentKind[4]
+		AgentKind[] kinds = new AgentKind[3]
 		{
 			AgentKind.Claude,
 			AgentKind.Codex,
-			AgentKind.Antigravity,
-			AgentKind.Hermes
+			AgentKind.Antigravity
 		};
 		for (int index = 0; index < kinds.Length; index++)
 		{
@@ -176,7 +175,7 @@ public sealed partial class IslandRenderer
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
 		DrawText(canvas, GlimbarLocalization.Translate("No agents running"), bounds.MidX, iconsY + 36f, SKTextAlign.Center, _bodyFont, _textPaint);
 		_textPaint.Color = GetMutedTextColor(153, opacity);
-		string hint = (connected ? GlimbarLocalization.Translate("Start Claude Code, Codex, Antigravity or Hermes and it shows up here.") : GlimbarLocalization.Translate("Open Settings > Extensions > AI agents."));
+		string hint = (connected ? GlimbarLocalization.Translate("Start Claude Code, Codex or Antigravity and it shows up here.") : GlimbarLocalization.Translate("Open Settings > Extensions > AI agents."));
 		DrawText(canvas, EllipsizeText(hint, _captionFont, bounds.Width), bounds.MidX, iconsY + 53f, SKTextAlign.Center, _captionFont, _textPaint);
 	}
 

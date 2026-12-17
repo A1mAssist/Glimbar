@@ -1,7 +1,7 @@
 using System;
 using System.Threading;
 using Glimbar.App;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 using Glimbar.Core.Devices;
 using Glimbar.Platform.Interop;
 

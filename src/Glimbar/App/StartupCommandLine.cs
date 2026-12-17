@@ -77,4 +77,9 @@ internal static class StartupCommandLine
 
 		return false;
 	}
+
+	internal static bool ShouldActivateExistingInstance(string[] arguments)
+	{
+		return arguments.Length == 0 || (arguments.Length == 1 && HasSettingsArgument(arguments));
+	}
 }

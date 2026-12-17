@@ -194,6 +194,7 @@ internal sealed partial class TaskbarOverlayController
 						if (_layout.Slots[index].Slot.Kind == TaskbarSlotKind.Tray && _layout.Slots[index].Slot.Key == trayPreview.Id)
 							pointer.DraggedTraySlot = index;
 					pointer.Moved = trayOffsets;
+					pointer.TrayInsertX = GetTrayInsertX(trayPreview.BeforeKey);
 				}
 				else
 				{

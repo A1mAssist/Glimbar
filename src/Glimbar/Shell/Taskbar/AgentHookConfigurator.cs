@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using Glimbar.App;
 using Glimbar.Core.Agents;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 
 namespace Glimbar.Shell.Taskbar;
 
@@ -20,7 +20,7 @@ internal static class AgentHookConfigurator
 			AgentKind.Codex => Path.Combine(ResolveDirectoryFromEnvironment("CODEX_HOME", Path.Combine(GetUserProfileDirectory(), ".codex")), "hooks.json"),
 			AgentKind.Antigravity => Path.Combine(GetUserProfileDirectory(), ".gemini", "config", "hooks.json"),
 			AgentKind.Custom => "",
-			_ => Path.Combine(ResolveDirectoryFromEnvironment("HERMES_HOME", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "hermes")), "config.yaml"),
+			_ => "",
 		};
 	}
 
@@ -74,7 +74,7 @@ internal static class AgentHookConfigurator
 				AgentKind.Claude => AgentHookInstaller.HasClaudeHooks(configText),
 				AgentKind.Codex => AgentHookInstaller.HasCodexHooks(configText),
 				AgentKind.Antigravity => AgentHookInstaller.HasAntigravityBlock(configText),
-				_ => AgentHookInstaller.HasAntigravityConfig(configText),
+				_ => false,
 			};
 		}
 		catch (Exception exception)
@@ -105,7 +105,7 @@ internal static class AgentHookConfigurator
 			AgentKind.Claude => AgentHookInstaller.AddClaudeHooks(text, port),
 			AgentKind.Codex => AgentHookInstaller.AddCodexHooks(text, port),
 			AgentKind.Antigravity => AgentHookInstaller.AddAntigravityHooks(text, port),
-			_ => AgentHookInstaller.UpsertAntigravityConfig(text, port),
+				_ => null,
 		});
 	}
 
@@ -121,7 +121,7 @@ internal static class AgentHookConfigurator
 			AgentKind.Claude => AgentHookInstaller.RemoveClaudeHooks(configText),
 			AgentKind.Codex => AgentHookInstaller.RemoveCodexHooks(configText),
 			AgentKind.Antigravity => AgentHookInstaller.RemoveAntigravityBlock(configText),
-			_ => AgentHookInstaller.RemoveAntigravityConfig(configText),
+				_ => null,
 		});
 	}
 
@@ -183,7 +183,7 @@ internal static class AgentHookConfigurator
 			AgentKind.Claude => "Claude Code isn't set up on this PC yet: run claude once, then connect.",
 			AgentKind.Codex => "Codex isn't set up on this PC yet: run codex once, then connect.",
 			AgentKind.Antigravity => "Antigravity isn't set up on this PC yet: open it once, then connect.",
-			_ => "Hermes isn't set up on this PC yet: run hermes once, then connect.",
+			_ => "",
 		};
 	}
 }

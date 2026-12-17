@@ -255,10 +255,6 @@ internal sealed class NotifyEndpointServer : IDisposable
 		{
 			agentKind = AgentKind.Codex;
 		}
-		else if (sourceName == "hermes")
-		{
-			agentKind = AgentKind.Hermes;
-		}
 		else if (sourceName == "antigravity")
 		{
 			agentKind = AgentKind.Antigravity;
@@ -269,7 +265,7 @@ internal sealed class NotifyEndpointServer : IDisposable
 		}
 		if (!agentKind.HasValue)
 		{
-			TryWriteResponse(response, 400, "source=claude|codex|hermes|antigravity|custom");
+			TryWriteResponse(response, 400, "source=claude|codex|antigravity|custom");
 			return;
 		}
 		string agentName = request.QueryString["name"] ?? "";

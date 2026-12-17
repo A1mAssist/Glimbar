@@ -53,18 +53,28 @@ internal sealed partial class TaskbarOverlayController
 		NeedsRedraw = true;
 	}
 
-	internal TaskbarTrayDrop FindTrayDrop(PixelPoint screenPoint, bool allowHide)
+	internal TaskbarTrayDrop FindTrayDrop(PixelPoint screenPoint, bool allowHide, string? excludeKey = null)
 	{
 		if (_hidden) return TaskbarTrayDrop.None;
 		var (layoutX, layoutY) = ScreenToLayout(screenPoint.X, screenPoint.Y);
 		if (!HitTestBar(layoutX, layoutY)) return TaskbarTrayDrop.None;
 		float x = layoutX - GetSlotOriginX();
 		int hit = TaskbarLayoutBuilder.HitTestSlot(_layout, x);
-		if (hit >= 0 && _layout.Slots[hit].Slot.Kind == TaskbarSlotKind.TrayMore && allowHide)
+		return ResolveTrayDrop(_layout, x, allowHide, hit, excludeKey);
+	}
+
+	internal static TaskbarTrayDrop ResolveTrayDrop(TaskbarArrangement layout, float x, bool allowHide, int hit,
+		string? excludeKey = null)
+	{
+		if (hit >= 0 && hit < layout.Slots.Count && layout.Slots[hit].Slot.Kind == TaskbarSlotKind.TrayMore && allowHide)
 			return new TaskbarTrayDrop(TaskbarTrayDropZone.Hidden);
 		var candidates = new List<PlacedSlot>();
-		for (int index = 0; index < _layout.Slots.Count; index++)
-			if (_layout.Slots[index].Slot.Kind == TaskbarSlotKind.Tray) candidates.Add(_layout.Slots[index]);
+		for (int index = 0; index < layout.Slots.Count; index++)
+		{
+			TaskbarSlot slot = layout.Slots[index].Slot;
+			if (slot.Kind == TaskbarSlotKind.Tray && (excludeKey == null || slot.Key != excludeKey))
+				candidates.Add(layout.Slots[index]);
+		}
 		GetTrayDropRank(candidates, x, out int rank);
 		return new TaskbarTrayDrop(TaskbarTrayDropZone.Bar,
 			rank < candidates.Count ? candidates[rank].Slot.Key : null);
@@ -90,13 +100,16 @@ internal sealed partial class TaskbarOverlayController
 		NeedsRedraw = true;
 	}
 
-	private Dictionary<int, float>? GetTrayDragOffsets(string id, string? beforeKey)
+	private Dictionary<int, float>? GetTrayDragOffsets(string id, string? beforeKey) =>
+		GetTrayDragOffsets(_layout, id, beforeKey);
+
+	internal static Dictionary<int, float>? GetTrayDragOffsets(TaskbarArrangement layout, string id, string? beforeKey)
 	{
 		var slots = new List<int>();
 		int sourceSlot = -1;
-		for (int index = 0; index < _layout.Slots.Count; index++)
+		for (int index = 0; index < layout.Slots.Count; index++)
 		{
-			var placed = _layout.Slots[index];
+			var placed = layout.Slots[index];
 			if (placed.Slot.Kind != TaskbarSlotKind.Tray) continue;
 			if (placed.Slot.Key == id) sourceSlot = index;
 			slots.Add(index);
@@ -106,27 +119,29 @@ internal sealed partial class TaskbarOverlayController
 		int insertion = remaining.Count;
 		if (beforeKey != null)
 		{
-			insertion = remaining.FindIndex(index => _layout.Slots[index].Slot.Key == beforeKey);
+			insertion = remaining.FindIndex(index => layout.Slots[index].Slot.Key == beforeKey);
 			if (insertion < 0) return null;
 		}
 		var final = new List<int>(remaining);
 		final.Insert(insertion, sourceSlot);
 		var offsets = new Dictionary<int, float>(final.Count);
 		for (int rank = 0; rank < final.Count; rank++)
-			if (final[rank] != sourceSlot) offsets[final[rank]] = _layout.Slots[slots[rank]].X;
+			if (final[rank] != sourceSlot) offsets[final[rank]] = layout.Slots[slots[rank]].X;
 		return offsets;
 	}
 
-	private float? GetTrayInsertX(string? beforeKey)
+	private float? GetTrayInsertX(string? beforeKey) => GetTrayInsertX(_layout, beforeKey);
+
+	internal static float? GetTrayInsertX(TaskbarArrangement layout, string? beforeKey)
 	{
-		float? lastEnd = null;
-		for (int index = 0; index < _layout.Slots.Count; index++)
+		float? lastStart = null;
+		for (int index = 0; index < layout.Slots.Count; index++)
 		{
-			var placed = _layout.Slots[index];
+			var placed = layout.Slots[index];
 			if (placed.Slot.Kind != TaskbarSlotKind.Tray) continue;
 			if (placed.Slot.Key == beforeKey) return placed.X - TaskbarLayoutBuilder.SlotSpacing / 2f;
-			lastEnd = placed.X + placed.Slot.Width + TaskbarLayoutBuilder.SlotSpacing / 2f;
+			lastStart = placed.X - TaskbarLayoutBuilder.SlotSpacing / 2f;
 		}
-		return beforeKey == null ? lastEnd : null;
+		return beforeKey == null ? lastStart : null;
 	}
 }

@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 using Glimbar.Platform.Interop;
 
 namespace Glimbar.Platform.Graphics;
@@ -200,7 +200,7 @@ internal static class FramedWindowTracker
 				RestoreFrame(hwnd, originalFrame);
 				return;
 			}
-			foreach (ushort[] chord in DeckActionAppKeys.GetLaunchKeys(GetForegroundProcessName()))
+			foreach (ushort[] chord in ActionAppKeys.GetLaunchKeys(GetForegroundProcessName()))
 			{
 				GetWindowRect(hwnd, out var beforeChord);
 				KeyboardInputSender.TrySendChord(chord);

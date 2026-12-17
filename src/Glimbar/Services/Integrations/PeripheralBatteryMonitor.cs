@@ -3,7 +3,7 @@ using System.Threading;
 using Glimbar.App;
 using Windows.Devices.Bluetooth.Advertisement;
 using Windows.Storage.Streams;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 
 namespace Glimbar.Services.Integrations;
 

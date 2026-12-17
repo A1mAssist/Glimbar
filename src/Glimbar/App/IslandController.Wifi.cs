@@ -6,7 +6,7 @@ using Glimbar.Core.Devices;
 using Glimbar.Scene;
 using Glimbar.Services;
 using Glimbar.Rendering;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 
 namespace Glimbar.App;
 

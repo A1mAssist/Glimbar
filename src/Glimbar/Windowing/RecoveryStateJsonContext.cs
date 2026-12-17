@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 using Glimbar.Core.Common;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 
 namespace Glimbar.Windowing;
 

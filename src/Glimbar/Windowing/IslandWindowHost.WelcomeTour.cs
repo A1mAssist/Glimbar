@@ -21,7 +21,7 @@ internal static partial class IslandWindowHost
 
 		public required Func<bool> IsTourCompleted;
 
-		public required Action OnFinished;
+		public required Action<bool> OnFinished;
 
 		public int CurrentPageIndex;
 
@@ -37,6 +37,7 @@ internal static partial class IslandWindowHost
 
 		private bool _startupChoiceSubmitted;
 		private int _startupRevision;
+		private bool _completed;
 
 		public required TextBlock StartupFeedback;
 
@@ -137,6 +138,7 @@ internal static partial class IslandWindowHost
 			}
 			if (CurrentPageIndex == Pages.Length - 1)
 			{
+				_completed = true;
 				WelcomeWindow.Close();
 			}
 			else
@@ -179,7 +181,7 @@ internal static partial class IslandWindowHost
 			ProgressTimer.Stop();
 			_startupRevision++;
 			_welcomeTourWindow = null;
-			OnFinished();
+			OnFinished(_completed);
 		}
 	}
 }

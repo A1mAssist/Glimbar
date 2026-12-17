@@ -18,7 +18,7 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
-	private void UpdateDeckPinnedApps(IReadOnlyList<ShelfItem> update)
+	private void HandleShelfItemsAdded(IReadOnlyList<ShelfItem> update)
 	{
 		if (update.Count != 0 && _shelfPathsBeingAdded.Count <= 0)
 		{

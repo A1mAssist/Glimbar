@@ -2,7 +2,7 @@
 
 [简体中文](PRIVACY.zh-CN.md) · English
 
-Last updated: December 16, 2026.
+Last updated: December 17, 2026.
 
 Glimbar is maintained by [A1mAssist](https://github.com/A1mAssist). It processes desktop information to display the island, taskbar, widgets, and selected integrations. There is no Glimbar account or cloud-sync service. Settings and history are stored locally; online features make the requests described below. Application logs and diagnostic reports are not automatically uploaded to the maintainer.
 
@@ -13,7 +13,7 @@ Glimbar is maintained by [A1mAssist](https://github.com/A1mAssist). It processes
 | Media sessions | Read the current player, title, artist, artwork, timeline, and playback state to display and control music. Optional lyrics requests send track metadata to LRCLIB. |
 | Windows and apps | Read running windows, titles, executable paths, app icons, Start entries, tray state, and input language for taskbar, search, previews, and keyboard indicators. |
 | Notifications | Read notification content when the Windows notification listener is available and authorized. Local integrations can also submit notices. |
-| Clipboard and files | Clipboard history can store copied text, file references, and images. The file shelf and search process selected paths and file metadata. Everything queries use the installed local Everything application. |
+| Clipboard and files | Clipboard history is off on new installations and starts capturing only after you turn it on. It can store copied text, file references, and images. Turning it off pauses new captures without deleting saved items; use Clear clipboard history to remove them. The file shelf and search process selected paths and file metadata. Everything queries use the installed local Everything application. |
 | Widgets and settings | Save preferences, notes, to-dos, timers, configured locations, web addresses, and integration settings. Some settings can contain service tokens or private URLs. |
 | Screen, camera, and audio | Selected capture, preview, wallpaper, audio-visualization, microphone, or camera features process their input for that feature. Saved captures remain in the selected output location unless you share them. |
 | Agent events | Process hook payloads such as session IDs, working directories, tool activity, and transcript paths. Agent details can read local transcript excerpts. |
@@ -64,7 +64,7 @@ File transfer and clipboard sharing are independent. **Clipboard sharing is off 
 
 The notification and agent receiver listens on **`127.0.0.1:47823`** by default, with a configurable port. It is a loopback endpoint for software on the same computer; agent reception and other local integration actions have separate settings. Requests carrying browser Origin or Fetch metadata are rejected.
 
-The settings page offers Claude Code, Codex, Antigravity, and named custom agents. Connecting a built-in agent installs Glimbar hook entries in that tool's configuration and preserves an existing file with the `.glimbar-backup` suffix. Disconnecting removes the generated entries. See the [architecture map](docs/ARCHITECTURE.md#ai-智能体与-hermes-配置) for the paths. Hook payloads and transcript previews are processed locally by Glimbar; the connected agent's own service requests remain governed by that tool.
+The settings page offers Claude Code, Codex, Antigravity, and named custom agents. Connecting a built-in agent installs Glimbar hook entries in that tool's configuration and preserves an existing file with the `.glimbar-backup` suffix. Disconnecting removes the generated entries. See the [architecture map](docs/ARCHITECTURE.md#ai-智能体配置) for the paths. Hook payloads and transcript previews are processed locally by Glimbar; the connected agent's own service requests remain governed by that tool.
 
 ## Diagnostics and sharing
 

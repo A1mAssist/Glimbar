@@ -150,7 +150,7 @@ internal sealed class ClipboardHistoryStore : IDisposable
 
 	public TimeSpan RetentionPeriod { get; set; } = TimeSpan.FromHours(10);
 
-	private volatile bool _captureEnabled = true;
+	private volatile bool _captureEnabled;
 
 	public event Action? HistoryChanged;
 
@@ -208,49 +208,12 @@ internal sealed class ClipboardHistoryStore : IDisposable
 			return;
 		}
 		_captureEnabled = enabled;
-		int generation = Interlocked.Increment(ref _captureGeneration);
+		Interlocked.Increment(ref _captureGeneration);
 		if (!enabled)
 		{
 			Interlocked.Exchange(ref _pendingCapture, 0);
 			_copyRequest++;
 			CurrentEntryKey = null;
-			_entries.Clear();
-			HistoryChanged?.Invoke();
-			ScheduleSave();
-			if (!_demoMode)
-			{
-				Task.Run(() => DeleteOrphanPictures(generation));
-			}
-		}
-	}
-
-	private void DeleteOrphanPictures(int generation)
-	{
-		try
-		{
-			if (!Directory.Exists(GetImageDirectory()))
-			{
-				return;
-			}
-			foreach (string picturePath in Directory.EnumerateFiles(GetImageDirectory(), "*.png"))
-			{
-				if (_captureEnabled || generation != CaptureGeneration)
-				{
-					break;
-				}
-				try
-				{
-					File.Delete(picturePath);
-				}
-				catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
-				{
-					AppLogger.Log("Clipboard picture not deleted: " + exception.Message);
-				}
-			}
-		}
-		catch (Exception cleanupError) when (cleanupError is IOException || cleanupError is UnauthorizedAccessException)
-		{
-			AppLogger.Log("Clipboard pictures not deleted: " + cleanupError.Message);
 		}
 	}
 
@@ -1046,9 +1009,25 @@ internal sealed class ClipboardHistoryStore : IDisposable
 		ScheduleSave();
 	}
 
+	public void ClearAll()
+	{
+		if (_entries.Count == 0)
+		{
+			return;
+		}
+		List<ClipboardEntry> removedEntries = _entries.ToList();
+		_entries.Clear();
+		CurrentEntryKey = null;
+		foreach (ClipboardEntry item in removedEntries)
+		{
+			DeletePictureFile(item);
+		}
+		HistoryChanged?.Invoke();
+		ScheduleSave();
+	}
+
 	public void Load()
 	{
-		if (!_captureEnabled) return;
 		try
 		{
 			if (!File.Exists(GetHistoryFilePath()))

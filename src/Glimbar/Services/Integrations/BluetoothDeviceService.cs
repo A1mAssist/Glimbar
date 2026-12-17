@@ -9,7 +9,7 @@ using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using Windows.Devices.Enumeration;
 using Windows.Storage.Streams;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 
 namespace Glimbar.Services.Integrations;
 
@@ -40,7 +40,7 @@ public sealed class BluetoothDeviceService : IDisposable
 	private readonly Dictionary<string, BluetoothDeviceInfo> _devicesById = new Dictionary<string, BluetoothDeviceInfo>();
 	private volatile IReadOnlyList<BluetoothDeviceInfo>? _connectedDevices;
 
-	private readonly DeckStrangerDirectory _strangerDirectory = new DeckStrangerDirectory();
+	private readonly UnknownDeviceDirectory _strangerDirectory = new UnknownDeviceDirectory();
 
 	private readonly HashSet<string> _batteryCandidates = new HashSet<string>();
 

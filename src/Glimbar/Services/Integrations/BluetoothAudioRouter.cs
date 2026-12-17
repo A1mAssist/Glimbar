@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using Glimbar.App;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Enumeration;
-using Glimbar.Core.Deck.Protocol;
+using Glimbar.Core.Protocol;
 
 namespace Glimbar.Services.Integrations;
 

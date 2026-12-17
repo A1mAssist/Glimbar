@@ -28,7 +28,7 @@ internal sealed partial class IslandController
 	private void UpdateBarTrayDrag(TaskbarOverlayController bar, string id, PixelPoint point)
 	{
 		if (_trayDragId != id) return;
-		var drop = bar.FindTrayDrop(point, allowHide: true);
+		var drop = bar.FindTrayDrop(point, allowHide: true, excludeKey: id);
 		bar.SetTrayDragPreview(id, point, drop.Zone != TaskbarTrayDropZone.None,
 			drop.Zone == TaskbarTrayDropZone.Hidden, drop.BeforeKey);
 		IconFlyoutDrag.UpdateExternalDrag(id, point);
@@ -39,7 +39,7 @@ internal sealed partial class IslandController
 		if (_trayDragId != id) return;
 		_trayDragId = null;
 		bar.ClearTrayDragPreview();
-		var drop = bar.FindTrayDrop(point, allowHide: true);
+		var drop = bar.FindTrayDrop(point, allowHide: true, excludeKey: id);
 		FlyoutDropResult hidden = default;
 		if (!cancelled && drop.Zone == TaskbarTrayDropZone.None) hidden = IconFlyoutDrag.Resolve(id, point);
 		IconFlyoutDrag.EndExternal();
@@ -72,7 +72,7 @@ internal sealed partial class IslandController
 			if (drag.Inside) flyout.Bar.ClearTrayDragPreview();
 			else
 			{
-				var drop = flyout.Bar.FindTrayDrop(drag.Point, allowHide: true);
+				var drop = flyout.Bar.FindTrayDrop(drag.Point, allowHide: true, excludeKey: drag.Key);
 				flyout.Bar.SetTrayDragPreview(drag.Key, drag.Point, drop.Zone != TaskbarTrayDropZone.None,
 					drop.Zone == TaskbarTrayDropZone.Hidden, drop.BeforeKey);
 			}
@@ -86,7 +86,7 @@ internal sealed partial class IslandController
 			{
 				MoveTrayIcon(flyout.Bar, drag.Key, false, drag.BeforeKey);
 			}
-			else if (flyout.Bar.FindTrayDrop(drag.Point, allowHide: true) is { } drop)
+			else if (flyout.Bar.FindTrayDrop(drag.Point, allowHide: true, excludeKey: drag.Key) is { } drop)
 			{
 				if (drop.Zone == TaskbarTrayDropZone.Bar) MoveTrayIcon(flyout.Bar, drag.Key, true, drop.BeforeKey);
 				else if (drop.Zone == TaskbarTrayDropZone.Hidden) SetTrayIconVisibility(flyout.Bar, drag.Key, false);
