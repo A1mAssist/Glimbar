@@ -72,7 +72,7 @@ internal static partial class IslandWindowHost
 		SyncFlyoutCells(iconGrid, cells, icons, MakeButton, scale);
 		if (kind == IconFlyoutKind.TrayIcons && onDrag != null)
 		{
-			iconDrag = new IconFlyoutDrag(flyout, iconGrid, cells, onDrag);
+			iconDrag = new IconFlyoutDrag(flyout, iconGrid, cells, onDrag, animate);
 			foreach (var cell in cells.Values)
 				if (cell.Cell.Tag is FlyoutIconButton state) state.Drag = iconDrag;
 			_iconFlyoutDrag = iconDrag;
