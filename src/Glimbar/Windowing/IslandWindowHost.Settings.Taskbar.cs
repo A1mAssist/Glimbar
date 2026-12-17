@@ -13,22 +13,34 @@ internal static partial class IslandWindowHost
 		private void BuildTaskbarSettings(Action refreshPlacement)
 		{
 			var taskbar = GetOrCreatePanel("Taskbar");
-			taskbar.Children.Add(CreateSectionHeading("Glimbar taskbar"));
 
+			TextBlock? customTaskbarNote = null;
+			TextBlock? autoHideNote = null;
 			var autoHideOnSide = BuildToggleRow(Labels.AutoHideOnSide,
 				Current.AutoHideTaskbarOnSide, Toggle((state, enabled) => state with { AutoHideTaskbarOnSide = enabled }));
 			var hideWindowsTaskbar = BuildToggleRow(Labels.HideTheTaskbar,
 				Current.HideTaskbar, hidden =>
 				{
 					Update(current => current with { HideTaskbar = hidden });
-					SetElementEnabled(autoHideOnSide, !hidden);
+					bool autoHideAvailable = !Latest.CustomTaskbar && !hidden;
+					SetElementEnabled(autoHideOnSide, autoHideAvailable);
+					string reason = Latest.CustomTaskbar
+						? "Turn off Glimbar taskbar to change Windows' taskbar."
+						: "Turn off Hide Windows' taskbar to use this.";
+					SetSettingHelp(autoHideOnSide, autoHideAvailable ? null : reason);
+					if (autoHideNote != null)
+					{
+						autoHideNote.Text = GlimbarLocalization.Translate(reason);
+						autoHideNote.Visibility = autoHideAvailable ? Visibility.Collapsed : Visibility.Visible;
+					}
 					return hidden;
 				});
+			var showEveryTrayIcon = BuildToggleRow(Labels.ShowEveryTrayIcon,
+				Current.TaskbarAllTrayIcons, Toggle((state, enabled) => state with { TaskbarAllTrayIcons = enabled }));
+			var chooseTrayIcons = BuildSettingRow(Labels.ChooseWhichIconsShow,
+				CreateTextButton("Open Windows settings", () => OpenUrl("ms-settings:taskbar")));
 			var systemTray = BuildSettingsSection(
-				BuildToggleRow(Labels.ShowEveryTrayIcon,
-					Current.TaskbarAllTrayIcons, Toggle((state, enabled) => state with { TaskbarAllTrayIcons = enabled })),
-				BuildSettingRow(Labels.ChooseWhichIconsShow,
-					CreateTextButton("Open Windows settings", () => OpenUrl("ms-settings:taskbar"))));
+				showEveryTrayIcon, chooseTrayIcons);
 
 			var appsOnOwnScreen = BuildToggleRow(Labels.AppsOnOwnScreen,
 				Current.TaskbarAppsOnOwnScreen, Toggle((state, enabled) => state with { TaskbarAppsOnOwnScreen = enabled }));
@@ -37,6 +49,7 @@ internal static partial class IslandWindowHost
 				{
 					Update(current => current with { TaskbarEveryScreen = enabled });
 					SetElementEnabled(appsOnOwnScreen, enabled);
+					SetSettingHelp(appsOnOwnScreen, enabled ? null : "Turn on On every screen to change this.");
 					return enabled;
 				});
 			var hideOverMaximizedWindows = BuildToggleRow(Labels.HideOverMaximizedWindows,
@@ -55,6 +68,8 @@ internal static partial class IslandWindowHost
 					Update(current => current with { TaskbarDock = enabled });
 					SetElementEnabled(dockSize, enabled);
 					SetElementEnabled(dockTray, enabled);
+					SetSettingHelp(dockSize, enabled ? null : "Turn on Dock effect to change this.");
+					SetSettingHelp(dockTray, enabled ? null : "Turn on Dock effect to change this.");
 					return enabled;
 				});
 			var windowPreviews = BuildToggleRow(Labels.WindowPreviews,
@@ -100,29 +115,52 @@ internal static partial class IslandWindowHost
 				}
 			};
 			var ownStart = BuildSettingRow(Labels.GlimbarStart, ownStartToggle, feedback: ownStartNote);
+			TextBlock windowsTaskbarNote = AddRowNote(hideWindowsTaskbar,
+				"Turn off Glimbar taskbar to change Windows' taskbar.", Current.CustomTaskbar);
+			autoHideNote = AddRowNote(autoHideOnSide,
+				"Turn off Hide Windows' taskbar to use this.", !Current.HideTaskbar || Current.CustomTaskbar);
 
 			void RefreshTaskbarRows(bool customTaskbarEnabled)
 			{
-				SetElementEnabled(numberKeys, customTaskbarEnabled);
-				SetElementEnabled(keyboardLanguage, customTaskbarEnabled);
-				SetElementEnabled(taskbarMediaControls, customTaskbarEnabled);
-				SetElementEnabled(taskbarClockSeconds, customTaskbarEnabled);
-				SetElementEnabled(ownStart, customTaskbarEnabled);
-				SetElementEnabled(style, customTaskbarEnabled);
-				SetElementEnabled(position, customTaskbarEnabled);
-				SetElementEnabled(hideWindowsTaskbar, !customTaskbarEnabled);
-				SetElementEnabled(autoHideOnSide, !customTaskbarEnabled && !Current.HideTaskbar);
-				SetElementEnabled(systemTray, customTaskbarEnabled);
-				SetElementEnabled(hideOverMaximizedWindows, customTaskbarEnabled);
-				SetElementEnabled(dockEffect, customTaskbarEnabled);
-				SetElementEnabled(dockTray, customTaskbarEnabled && Current.TaskbarDock);
-				SetElementEnabled(dockSize, customTaskbarEnabled && Current.TaskbarDock);
-				SetElementEnabled(windowPreviews, customTaskbarEnabled);
-				SetElementEnabled(everyScreen, customTaskbarEnabled);
-				SetElementEnabled(appsOnOwnScreen, customTaskbarEnabled && Current.TaskbarEveryScreen);
+				const string customReason = "Turn on Glimbar taskbar to use this.";
+				const string windowsReason = "Turn off Glimbar taskbar to change Windows' taskbar.";
+				void Apply(FrameworkElement row, bool available, string? dependency = customReason)
+				{
+					SetElementEnabled(row, available);
+					SetSettingHelp(row, available ? null : dependency);
+				}
+				Apply(numberKeys, customTaskbarEnabled);
+				Apply(keyboardLanguage, customTaskbarEnabled);
+				Apply(taskbarMediaControls, customTaskbarEnabled);
+				Apply(taskbarClockSeconds, customTaskbarEnabled);
+				Apply(ownStart, customTaskbarEnabled);
+				Apply(style, customTaskbarEnabled);
+				Apply(position, customTaskbarEnabled);
+				Apply(hideWindowsTaskbar, !customTaskbarEnabled, windowsReason);
+				windowsTaskbarNote.Visibility = customTaskbarEnabled ? Visibility.Visible : Visibility.Collapsed;
+				bool autoHideAvailable = !customTaskbarEnabled && !Current.HideTaskbar;
+				string autoHideReason = customTaskbarEnabled ? windowsReason : "Turn off Hide Windows' taskbar to use this.";
+				Apply(autoHideOnSide, autoHideAvailable, autoHideReason);
+				if (autoHideNote != null)
+				{
+					autoHideNote.Text = GlimbarLocalization.Translate(autoHideReason);
+					autoHideNote.Visibility = autoHideAvailable ? Visibility.Collapsed : Visibility.Visible;
+				}
+				Apply(systemTray, customTaskbarEnabled, "Turn on Glimbar taskbar to change its tray icons.");
+				Apply(hideOverMaximizedWindows, customTaskbarEnabled);
+				Apply(dockEffect, customTaskbarEnabled);
+				bool dockAvailable = customTaskbarEnabled && Current.TaskbarDock;
+				string dockReason = customTaskbarEnabled ? "Turn on Dock effect to change this." : customReason;
+				Apply(dockTray, dockAvailable, dockReason);
+				Apply(dockSize, dockAvailable, dockReason);
+				Apply(windowPreviews, customTaskbarEnabled);
+				Apply(everyScreen, customTaskbarEnabled);
+				Apply(appsOnOwnScreen, customTaskbarEnabled && Current.TaskbarEveryScreen,
+					customTaskbarEnabled ? "Turn on On every screen to change this." : customReason);
+				if (customTaskbarNote != null)
+					customTaskbarNote.Visibility = customTaskbarEnabled ? Visibility.Collapsed : Visibility.Visible;
 			}
 
-			RefreshTaskbarRows(Current.CustomTaskbar);
 			var customTaskbar = BuildToggleRow(Labels.GlimbarTaskbar,
 				Current.CustomTaskbar, enabled =>
 				{
@@ -131,19 +169,20 @@ internal static partial class IslandWindowHost
 					refreshPlacement();
 					return enabled;
 				});
+			customTaskbarNote = AddRowNote(customTaskbar,
+				"Turn on Glimbar taskbar to change its layout, apps, dock, tray and clock.", !Current.CustomTaskbar);
+			RefreshTaskbarRows(Current.CustomTaskbar);
+
+			taskbar.Children.Add(CreateSectionHeading("Glimbar taskbar"));
 			taskbar.Children.Add(BuildSettingsSection(customTaskbar, style, position, everyScreen, appsOnOwnScreen,
-				hideOverMaximizedWindows, windowPreviews, taskbarMediaControls, taskbarClockSeconds, ownStart, numberKeys,
-				keyboardLanguage, dockEffect, dockTray, dockSize));
-
-			BuildAltTabSettings();
-
-			taskbar = GetOrCreatePanel("Taskbar");
+				hideOverMaximizedWindows, taskbarMediaControls, taskbarClockSeconds, keyboardLanguage, ownStart));
+			taskbar.Children.Add(CreateSectionHeading("Dock and previews"));
+			taskbar.Children.Add(BuildSettingsSection(dockEffect, dockTray, dockSize, windowPreviews, numberKeys));
 			taskbar.Children.Add(CreateSectionHeading("System tray"));
 			taskbar.Children.Add(systemTray);
-
-			taskbar = GetOrCreatePanel("Taskbar");
 			taskbar.Children.Add(CreateSectionHeading("Windows' taskbar"));
 			taskbar.Children.Add(BuildSettingsSection(hideWindowsTaskbar, autoHideOnSide));
+			BuildAltTabSettings();
 		}
 
 		private void BuildAltTabSettings()

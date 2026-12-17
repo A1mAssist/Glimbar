@@ -56,7 +56,7 @@ internal sealed partial class IslandController
 			new TourStep(TourArtworkKind.Clipboard, "Copy once, keep it",
 				"Turn on clipboard history to reuse copied text. Pin a line to keep it."),
 			new TourStep(TourArtworkKind.GameStrip, "In games, it gets out of the way",
-				"To see FPS, CPU and GPU in games, turn on the game strip in Settings > Extensions > Performance monitoring."),
+				"To see FPS, CPU and GPU in games, turn on the game strip in Settings > Performance monitoring."),
 			new TourStep(TourArtworkKind.TaskbarTray, "Settings live here",
 				"Right-click the Glimbar icon next to the clock for settings, and to take this tour again.")
 		};

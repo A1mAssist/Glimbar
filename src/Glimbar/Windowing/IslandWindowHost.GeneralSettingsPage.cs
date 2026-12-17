@@ -80,9 +80,7 @@ internal static partial class IslandWindowHost
 				Margin = new Thickness(36, 4, 36, 28),
 				Background = Brushes.Transparent
 			};
-			panel.Children.Add(FindExtension(name) is { } extension
-				? CreateSettingsGroupHeader(extension.Label.Title, CreateBackButton())
-				: CreateSettingsGroupHeader(name));
+			panel.Children.Add(CreateSettingsGroupHeader(SettingsPageTitleKey(name)));
 			panel.MouseDown += (_, _) => Keyboard.ClearFocus();
 			_panels.Add(name, panel);
 			return panel;
@@ -117,7 +115,6 @@ internal static partial class IslandWindowHost
 						BuildCallSettings();
 						break;
 					case "Widgets": BuildWidgetSettings(); break;
-					case "Extensions": BuildExtensions(); break;
 					case "Wallpaper": BuildDesktopVisuals(); break;
 					case "Online widgets": BuildOnlineWidgets(); break;
 					case "Capture center": BuildCaptureCenter(); break;

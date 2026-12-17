@@ -30,7 +30,9 @@ internal static partial class IslandWindowHost
 				if (sharesEdge != wasSharingTaskbarEdge)
 				{
 					displayHeight(IslandWindow.GetSidePositionPercent(settings, edge));
-					heightHint.Text = sharesEdge ? GlimbarLocalization.Translate(Labels.TaskbarPosition.Description) : defaultHint;
+					heightHint.Text = sharesEdge
+						? GlimbarLocalization.Translate("The taskbar shares this edge, so the island moves to the top.")
+						: defaultHint;
 					wasSharingTaskbarEdge = sharesEdge;
 				}
 				SetElementEnabled(margin, settings.Position is IslandPosition.Left or IslandPosition.Right);
@@ -50,11 +52,17 @@ internal static partial class IslandWindowHost
 				Current.HiddenUntilHover, Toggle((state, enabled) => state with { HiddenUntilHover = enabled }));
 			var showMediaWhenHidden = BuildToggleRow(Labels.ShowMediaWhenHidden,
 				Current.ShowMediaWhenHidden, Toggle((state, enabled) => state with { ShowMediaWhenHidden = enabled }), Current.HiddenUntilHover);
+			TextBlock showMediaNote = AddRowNote(showMediaWhenHidden,
+				"Turn on Hidden until hover to use this.", !Current.HiddenUntilHover);
+			SetSettingHelp(showMediaWhenHidden,
+				Current.HiddenUntilHover ? null : "Turn on Hidden until hover to use this.");
 			var showMediaToggle = showMediaWhenHidden.Children.OfType<ToggleSwitch>().First();
 			hiddenUntilHover.Children.OfType<ToggleSwitch>().First().Toggled += enabled =>
 			{
 				SetElementEnabled(showMediaWhenHidden, enabled);
 				showMediaToggle.IsEnabled = enabled;
+				showMediaNote.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+				SetSettingHelp(showMediaWhenHidden, enabled ? null : "Turn on Hidden until hover to use this.");
 			};
 			island.Children.Add(BuildSettingsSection(
 				BuildOptionRow(Labels.Position,
@@ -81,7 +89,7 @@ internal static partial class IslandWindowHost
 		private void BuildHudSettings()
 		{
 			var island = GetOrCreatePanel("Island");
-			island.Children.Add(CreateSectionHeading("HUDs"));
+			island.Children.Add(CreateSectionHeading("Screen feedback"));
 			island.Children.Add(BuildSettingsSection(
 				BuildToggleRow(Labels.Volume, Current.ShowVolumeHud,
 					Toggle((state, enabled) => state with { ShowVolumeHud = enabled })),

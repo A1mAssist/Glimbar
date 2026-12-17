@@ -20,18 +20,22 @@ internal static partial class IslandWindowHost
 {
 	private sealed partial class GeneralSettingsPage
 	{
-		private static readonly string[] PageOrder =
+		private static readonly (string Label, string[] Pages)[] NavigationGroups =
 		[
-			"General", "Appearance", "Island", "Taskbar", "Panels", "Widgets",
-			"Extensions", "Accessibility", "Keys", "Advanced", "About"
+			("Essentials", ["General", "Appearance", "Island", "Taskbar", "Panels", "Widgets"]),
+			("Features", ["Capture center", "AI agents", "Wallpaper", "Online widgets", "Gaming", "Tools"]),
+			("System", ["Accessibility", "Keys", "Advanced", "About"])
 		];
+		private static readonly string[] PageOrder = NavigationGroups.SelectMany(group => group.Pages).ToArray();
 
-		private const double NavigationRowHeight = 36.0;
-		private const double NavigationRowSpacing = 2.0;
+		private const double NavigationRowHeight = 31.0;
+		private const double NavigationRowSpacing = 1.0;
+		private const double NavigationGroupHeight = 24.0;
 		private const double NavigationHighlightDurationMs = 220.0;
 		private const double PageTransitionDurationMs = 190.0;
 		private const double PageTransitionOffset = 14.0;
 		private readonly List<(string Name, Button Button)> _navigation = [];
+		private readonly Dictionary<string, double> _navigationOffsets = new(StringComparer.Ordinal);
 		private readonly TranslateTransform _navigationHighlightTransform = new();
 		private Border? _navigationHighlight;
 		private int _navigationHighlightIndex = -1;
@@ -111,7 +115,7 @@ internal static partial class IslandWindowHost
 				}
 			};
 
-			var buttons = new Grid { Margin = new Thickness(12, 0, 12, 16) };
+			var buttons = new Grid { Margin = new Thickness(12, 0, 12, 8) };
 			_navigationHighlight = new Border
 			{
 				Height = NavigationRowHeight,
@@ -127,28 +131,36 @@ internal static partial class IslandWindowHost
 			var rows = new StackPanel();
 			buttons.Children.Add(rows);
 			var template = CreateCompactButtonTemplate();
-			foreach (string name in PageOrder)
+			double rowTop = 0.0;
+			foreach (var (groupLabel, pages) in NavigationGroups)
 			{
-				var label = CreateNavigationRow(name);
-				var button = new Button
+				rows.Children.Add(CreateNavigationGroupLabel(groupLabel));
+				rowTop += NavigationGroupHeight;
+				foreach (string name in pages)
 				{
-					Content = label,
-					HorizontalContentAlignment = HorizontalAlignment.Stretch,
-					Height = NavigationRowHeight,
-					Padding = new Thickness(12, 0, 12, 0),
-					Margin = new Thickness(0, 0, 0, NavigationRowSpacing),
-					Background = Brushes.Transparent,
-					Foreground = _secondaryTextBrush,
-					BorderThickness = new Thickness(0),
-					FontFamily = _bodyFontFamily,
-					FontSize = 13.5,
-					Cursor = Cursors.Hand,
-					Template = template
-				};
-				AutomationProperties.SetName(button, GlimbarLocalization.Translate(name));
-				button.Click += (_, _) => SelectPage(name);
-				_navigation.Add((name, button));
-				rows.Children.Add(button);
+					var label = CreateNavigationRow(name);
+					var button = new Button
+					{
+						Content = label,
+						HorizontalContentAlignment = HorizontalAlignment.Stretch,
+						Height = NavigationRowHeight,
+						Padding = new Thickness(12, 0, 12, 0),
+						Margin = new Thickness(0, 0, 0, NavigationRowSpacing),
+						Background = Brushes.Transparent,
+						Foreground = _secondaryTextBrush,
+						BorderThickness = new Thickness(0),
+						FontFamily = _bodyFontFamily,
+						FontSize = 13.5,
+						Cursor = Cursors.Hand,
+						Template = template
+					};
+					AutomationProperties.SetName(button, GlimbarLocalization.Translate(SettingsPageNavigationKey(name)));
+					button.Click += (_, _) => SelectPage(name);
+					_navigation.Add((name, button));
+					_navigationOffsets[name] = rowTop;
+					rows.Children.Add(button);
+					rowTop += NavigationRowHeight + NavigationRowSpacing;
+				}
 			}
 
 			var sidebar = new DockPanel();
@@ -164,7 +176,7 @@ internal static partial class IslandWindowHost
 			}));
 			return new Border
 			{
-				Width = 216,
+				Width = 248,
 				BorderBrush = _rowSelectedBackgroundBrush,
 				BorderThickness = new Thickness(0, 0, 1, 0),
 				Child = sidebar
@@ -174,6 +186,7 @@ internal static partial class IslandWindowHost
 		private void SelectPage(string name)
 		{
 			if (_settingsScrollViewer != _content) return;
+			name = NormalizeSettingsPage(name);
 			string? previousPage = _settingsPageId;
 			CancelSettingsSearch();
 			_clearHighlight?.Invoke();
@@ -220,7 +233,7 @@ internal static partial class IslandWindowHost
 
 		private void UpdateSelection(string? page)
 		{
-			if (page != null && FindExtension(page) != null) page = "Extensions";
+			if (page != null) page = NormalizeSettingsPage(page);
 			if (page == _selectedPage) return;
 			bool showPreview = page is "Appearance" or "Island" or "Accessibility";
 			if (showPreview && _preview == null)
@@ -259,7 +272,9 @@ internal static partial class IslandWindowHost
 				highlight.Visibility = Visibility.Collapsed;
 				return;
 			}
-			double target = index * (NavigationRowHeight + NavigationRowSpacing);
+			double target = _navigationOffsets.TryGetValue(_navigation[index].Name, out double offset)
+				? offset
+				: index * (NavigationRowHeight + NavigationRowSpacing);
 			highlight.Visibility = Visibility.Visible;
 			double duration = _navigationHighlightIndex >= 0 && Math.Abs(_navigationHighlightTransform.Y - target) > 0.5
 				? GetSettingsAnimationDurationMs(NavigationHighlightDurationMs) : 0.0;
@@ -295,6 +310,20 @@ internal static partial class IslandWindowHost
 			int toIndex = Array.IndexOf(PageOrder, to);
 			return fromIndex < 0 || toIndex < 0 ? 0 : Math.Sign(toIndex - fromIndex);
 		}
+
+		private static FrameworkElement CreateNavigationGroupLabel(string key) => new Border
+		{
+			Height = NavigationGroupHeight,
+			Padding = new Thickness(12, 8, 12, 2),
+			Child = new TextBlock
+			{
+				Text = GlimbarLocalization.Translate(key).ToUpperInvariant(),
+				Foreground = _mutedTextBrush,
+				FontFamily = _monoFontFamily,
+				FontSize = 10.0,
+				VerticalAlignment = VerticalAlignment.Bottom
+			}
+		};
 
 		private void AnimatePageEntry(FrameworkElement panel, int direction)
 		{
@@ -429,8 +458,9 @@ internal static partial class IslandWindowHost
 		{
 			if (PendingSettingsTarget == null && _pendingScrollRestore is { } restore && IsSettingsPage(restore.Page))
 			{
-				SelectPage(restore.Page);
-				AfterLayout(restore.Page, DispatcherPriority.Loaded, () => _content.ScrollToVerticalOffset(restore.Offset));
+				string restorePage = NormalizeSettingsPage(restore.Page);
+				SelectPage(restorePage);
+				AfterLayout(restorePage, DispatcherPriority.Loaded, () => _content.ScrollToVerticalOffset(restore.Offset));
 				return;
 			}
 
@@ -441,10 +471,11 @@ internal static partial class IslandWindowHost
 				SelectPage(PageOrder[0]);
 				return;
 			}
-			SelectPage(target.Page);
-			var panel = _panels[target.Page];
+			string targetPage = NormalizeSettingsPage(target.Page);
+			SelectPage(targetPage);
+			var panel = _panels[targetPage];
 			string heading = GlimbarLocalization.Translate(target.Section).ToUpperInvariant();
-			AfterLayout(target.Page, DispatcherPriority.Background, () =>
+			AfterLayout(targetPage, DispatcherPriority.Background, () =>
 			{
 				var section = panel.Children.OfType<TextBlock>().FirstOrDefault(item => item.Text == heading);
 				if (section == null)

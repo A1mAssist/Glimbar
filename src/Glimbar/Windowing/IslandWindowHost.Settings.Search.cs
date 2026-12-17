@@ -27,7 +27,11 @@ internal static partial class IslandWindowHost
 	}
 
 	private static void RegisterSearchableSettingRow(SettingText setting, FrameworkElement row) =>
-		RegisterSearchableSettingRow(setting.Title, setting.Description, row);
+		RegisterSearchableSettingRow(setting.Title,
+			setting.Details.Length > 0 && setting.Description.Length > 0
+				? setting.Description + "\n" + setting.Details
+				: setting.Details.Length > 0 ? setting.Details : setting.Description,
+			row);
 
 	private static void RegisterSearchableSettingRow(string title, string description, FrameworkElement row)
 	{

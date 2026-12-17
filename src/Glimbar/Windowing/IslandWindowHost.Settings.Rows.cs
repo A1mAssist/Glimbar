@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using Glimbar.Scene;
@@ -49,9 +50,12 @@ internal static partial class IslandWindowHost
 	}
 
 	private static Grid BuildSettingRow(SettingText setting, UIElement control, bool enabled = true, TextBlock? feedback = null) =>
-		BuildSettingRow(setting.Title, setting.Description, control, enabled, feedback);
+		BuildSettingRow(setting.Title, setting.Description, setting.Details, control, enabled, feedback);
 
-	private static Grid BuildSettingRow(string title, string description, UIElement control, bool enabled = true, TextBlock? feedback = null)
+	private static Grid BuildSettingRow(string title, string description, UIElement control, bool enabled = true, TextBlock? feedback = null) =>
+		BuildSettingRow(title, description, "", control, enabled, feedback);
+
+	private static Grid BuildSettingRow(string title, string description, string details, UIElement control, bool enabled = true, TextBlock? feedback = null)
 	{
 		Grid grid = new Grid
 		{
@@ -88,12 +92,45 @@ internal static partial class IslandWindowHost
 			textBlock.Margin = new Thickness(0.0, 3.0, 0.0, 0.0);
 			stackPanel.Children.Add(textBlock);
 		}
+		if (details.Length > 0)
+		{
+			TextBlock detailText = CreateTextBlock(details, _secondaryTextBrush, 12.0);
+			detailText.Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+			detailText.Visibility = Visibility.Collapsed;
+			TextBlock detailLabel = CreateTextBlock("Show details", _secondaryTextBrush, 11.5, FontWeights.SemiBold);
+			detailLabel.Text = "▸ " + detailLabel.Text;
+			Button detailButton = new Button
+			{
+				Content = detailLabel,
+				Template = CreateNavigationTemplate(),
+				Background = Brushes.Transparent,
+				BorderThickness = new Thickness(0.0),
+				Foreground = _secondaryTextBrush,
+				HorizontalAlignment = HorizontalAlignment.Left,
+				Padding = new Thickness(0.0, 4.0, 0.0, 4.0),
+				Margin = new Thickness(0.0, 3.0, 0.0, 0.0),
+				Cursor = Cursors.Hand
+			};
+			AutomationProperties.SetName(detailButton, detailLabel.Text);
+			AutomationProperties.SetHelpText(detailButton, GlimbarLocalization.Translate(details));
+			detailButton.Click += (_, _) =>
+			{
+				bool expanded = detailText.Visibility != Visibility.Visible;
+				detailText.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+				detailLabel.Text = (expanded ? "▾ " : "▸ ")
+					+ GlimbarLocalization.Translate(expanded ? "Hide details" : "Show details");
+				AutomationProperties.SetName(detailButton, detailLabel.Text);
+			};
+			stackPanel.Children.Add(detailButton);
+			stackPanel.Children.Add(detailText);
+		}
 		if (feedback != null) stackPanel.Children.Add(feedback);
 		grid.Children.Add(stackPanel);
 		Grid.SetColumn(control, 1);
 		grid.Children.Add(control);
 		SettingsRowLayout.Attach(grid, stackPanel, control);
-		RegisterSearchableSettingRow(title, description, grid);
+		RegisterSearchableSettingRow(title, details.Length > 0 && description.Length > 0
+			? description + "\n" + details : details.Length > 0 ? details : description, grid);
 		return grid;
 	}
 
@@ -201,8 +238,32 @@ internal static partial class IslandWindowHost
 		if (element != null)
 		{
 			element.IsEnabled = enabled;
-			element.Opacity = (enabled ? 1.0 : 0.45);
+			element.Opacity = (enabled ? 1.0 : 0.55);
 		}
+	}
+
+	private static TextBlock AddRowNote(Grid row, string text, bool visible = false)
+	{
+		TextBlock note = CreateTextBlock(text, _secondaryTextBrush, 11.5);
+		note.Margin = new Thickness(0.0, 5.0, 0.0, 0.0);
+		note.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+		if (row.Children.Count > 0 && row.Children[0] is StackPanel labels)
+			labels.Children.Add(note);
+		return note;
+	}
+
+	private static void SetSettingHelp(FrameworkElement? element, string? help)
+	{
+		if (element == null) return;
+		if (help == null)
+		{
+			element.ClearValue(FrameworkElement.ToolTipProperty);
+			AutomationProperties.SetHelpText(element, "");
+			return;
+		}
+		string text = GlimbarLocalization.Translate(help);
+		element.ToolTip = text;
+		AutomationProperties.SetHelpText(element, text);
 	}
 
 	private static Border CreateStatusDotRow(string text, bool isOnline)
@@ -375,7 +436,7 @@ internal static partial class IslandWindowHost
 		grid.Tag = (lineIcon, filledIcon);
 		TextBlock element = new TextBlock
 		{
-			Text = GlimbarLocalization.Translate(labelKey),
+			Text = GlimbarLocalization.Translate(SettingsPageNavigationKey(labelKey)),
 			VerticalAlignment = VerticalAlignment.Center,
 			Margin = new Thickness(11.0, 0.0, 8.0, 0.0),
 			TextTrimming = TextTrimming.CharacterEllipsis

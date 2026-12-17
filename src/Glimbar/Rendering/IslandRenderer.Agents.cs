@@ -175,7 +175,7 @@ public sealed partial class IslandRenderer
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
 		DrawText(canvas, GlimbarLocalization.Translate("No agents running"), bounds.MidX, iconsY + 36f, SKTextAlign.Center, _bodyFont, _textPaint);
 		_textPaint.Color = GetMutedTextColor(153, opacity);
-		string hint = (connected ? GlimbarLocalization.Translate("Start Claude Code, Codex or Antigravity and it shows up here.") : GlimbarLocalization.Translate("Open Settings > Extensions > AI agents."));
+		string hint = (connected ? GlimbarLocalization.Translate("Start Claude Code, Codex or Antigravity and it shows up here.") : GlimbarLocalization.Translate("Open Settings > AI agents."));
 		DrawText(canvas, EllipsizeText(hint, _captionFont, bounds.Width), bounds.MidX, iconsY + 53f, SKTextAlign.Center, _captionFont, _textPaint);
 	}
 

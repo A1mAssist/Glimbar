@@ -96,6 +96,7 @@ internal static partial class IslandWindowHost
 	private static GlimbarIcon MapIconNameToGlimbarIcon(string iconName) => iconName switch
 	{
 		"General" => GlimbarIcon.Sliders,
+		"Extensions" => GlimbarIcon.Puzzle,
 		"Taskbar" => GlimbarIcon.PanelBottom,
 		"Widgets" => GlimbarIcon.Gauge,
 		"Island" => GlimbarIcon.AppWindow,
@@ -104,6 +105,8 @@ internal static partial class IslandWindowHost
 		"Wallpaper" => GlimbarIcon.Image,
 		"AI agents" => GlimbarIcon.Terminal,
 		"Calls" => GlimbarIcon.Mic,
+		"Capture center" => GlimbarIcon.Camera,
+		"Online widgets" => GlimbarIcon.TrendingUp,
 		"Tools" => GlimbarIcon.Zap,
 		"About" => GlimbarIcon.Info,
 		"Accessibility" => GlimbarIcon.Eye,

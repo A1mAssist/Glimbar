@@ -28,7 +28,11 @@ internal static partial class IslandWindowHost
 			toggleGroup.SetEnabled(agentsEnabled);
 			return agentsEnabled;
 		});
+		TextBlock agentsDependencyNote = AddRowNote(showAgents,
+			"Turn on Show AI agents to connect agents below.", !settings.AgentsEnabled);
 		var agentsSwitch = showAgents.Children.OfType<ToggleSwitch>().First();
+		agentsSwitch.Toggled += enabled =>
+			agentsDependencyNote.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
 		Grid notifyDone = BuildToggleRow(Labels.AgentNotifications, settings.AgentsNotifyDone, (bool notifyOnCompletion) =>
 		{
 			toggleGroup.UpdateSettings(current => current with { AgentsNotifyDone = notifyOnCompletion });

@@ -21,7 +21,8 @@ internal static partial class IslandWindowHost
 	}
 
 	private static SettingText AgentConnectionText(AgentKind kind, SettingText setting) =>
-		new(setting.Title, GlimbarLocalization.Translate(setting.Description) + "\n" + AgentHookConfigurator.GetHookConfigPath(kind));
+		new(setting.Title, setting.Description,
+			GlimbarLocalization.TranslateFormat("Config file: {0}", AgentHookConfigurator.GetHookConfigPath(kind)));
 
 	private static SettingText CustomAgentText(string name, int port) =>
 		new(name, GlimbarLocalization.TranslateFormat("Reports to {0}", AgentNotifier.BuildNotifyUrl(name, port)));
@@ -37,8 +38,10 @@ internal static partial class IslandWindowHost
 			if (text.Title.Length == 0) return;
 			string title = GlimbarLocalization.Translate(text.Title);
 			if (title != text.Title) aliases = aliases == null ? text.Title : text.Title + "\n" + aliases;
-			if (entries.Count == 0 || entries[^1].Page != page) pageLabel = GlimbarLocalization.Translate(FindExtension(page)?.Label.Title ?? page);
-			entries.Add(new(page, title, GlimbarLocalization.Translate(text.Description), pageLabel, aliases, hasCaptureNote, destination, widgetTile));
+			if (entries.Count == 0 || entries[^1].Page != page) pageLabel = GlimbarLocalization.Translate(SettingsPageTitleKey(page));
+			string description = GlimbarLocalization.Translate(text.Description);
+			if (text.Details.Length > 0) description += "\n" + GlimbarLocalization.Translate(text.Details);
+			entries.Add(new(page, title, description, pageLabel, aliases, hasCaptureNote, destination, widgetTile));
 		}
 		Add(Labels.Language);
 		Add(Labels.RunAtStartup);
@@ -175,10 +178,6 @@ internal static partial class IslandWindowHost
 		Add(Labels.Countdown);
 		Add(Labels.RemindMe);
 		Add(Labels.ReminderSound);
-
-		page = "Extensions";
-		foreach (var extension in Extensions)
-			Add(extension.Label, Actions(extension.Id), destination: extension.Id);
 
 		page = "Wallpaper";
 		Add(Labels.PlayALiveWallpaper);

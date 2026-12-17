@@ -369,7 +369,7 @@ internal sealed partial class IslandController
 		if (WallpaperSafetyGuard.DisabledAfterCrash)
 		{
 			IslandWindowHost.ShowInformationDialog(_settings, GlimbarLocalization.Translate("Live wallpaper turned off"),
-				GlimbarLocalization.Translate("Glimbar closed while starting the wallpaper. If you use the NVIDIA overlay, disable Game Filters and Photo Mode in the NVIDIA app. Try again in Settings > Extensions > Desktop visuals."));
+				GlimbarLocalization.Translate("Glimbar closed while starting the wallpaper. If you use the NVIDIA overlay, disable Game Filters and Photo Mode in the NVIDIA app. Try again in Settings > Desktop visuals."));
 		}
 	}
 

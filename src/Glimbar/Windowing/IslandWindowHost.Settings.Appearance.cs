@@ -22,7 +22,6 @@ internal static partial class IslandWindowHost
 		private void BuildAppearanceSettings()
 		{
 			var panel = GetOrCreatePanel("Appearance");
-			panel.Children.Add(CreateSectionHeading("Appearance"));
 			var blur = BuildSliderRow(Labels.GlassBlur,
 				Current.GlassBlur, 0, 100, value => Update(current => current with { GlassBlur = value }), "%");
 			blur.Visibility = ThemePalette.UsesGlassBlur(Current.Surface) ? Visibility.Visible : Visibility.Collapsed;
@@ -43,32 +42,39 @@ internal static partial class IslandWindowHost
 						? Visibility.Visible : Visibility.Collapsed;
 					RefreshSettingsWindow();
 				});
-			panel.Children.Add(BuildSettingsSection(
-				BuildOptionRow(Labels.Shape,
-					[("Island", "Island"), ("Notch", "Notch")], Current.Shape.ToString(), choice =>
-					{
-						var shape = Enum.Parse<IslandShape>(choice);
-						Update(current => current with { Shape = shape });
-						SetElementEnabled(gap, shape != IslandShape.Notch);
-					}),
-				gap, BuildRestingFaceSelector(pet), pet,
-				BuildSliderRow(Labels.Size, Current.Size, AppSettings.MinSize, AppSettings.MaxSize,
-					value => Update(current => current with { Size = value }), "%"),
-				BuildSliderRow(Labels.OpenSize,
-					Current.OpenSize, AppSettings.MinOpenSize, AppSettings.MaxOpenSize, value => Update(current => current with { OpenSize = value }), "%"),
-				BuildOptionRow(Labels.Motion,
-					[("fluid", "Fluid"), ("balanced", "Balanced"), ("saver", "Battery saver")], Current.Motion, choice => Update(current => current with { Motion = choice })),
-				BuildOptionRow(Labels.Visualizer,
-					[("pixels", "Pixels"), ("bars", "Bars")], Current.Visualizer, choice => Update(current => current with { Visualizer = choice })),
-				BuildOptionRow(Labels.VisualizerColor,
-					[("theme", "Theme colour"), ("cover", "Cover colour")], Current.VisualizerColor,
-					choice => Update(current => current with { VisualizerColor = choice })),
-				BuildSliderRow(Labels.Corners,
-					Current.CornerRoundness, 0, 100, value => Update(current => current with { CornerRoundness = value }), "%"),
-				_surfaceRow = BuildSurfaceRow(Current.Surface, ChooseSurface),
-				blur,
-				accentRow,
-				_customAccentRow = BuildCustomAccentRow(accentRow)));
+			var shape = BuildOptionRow(Labels.Shape,
+				[("Island", "Island"), ("Notch", "Notch")], Current.Shape.ToString(), choice =>
+				{
+					var shape = Enum.Parse<IslandShape>(choice);
+					Update(current => current with { Shape = shape });
+					SetElementEnabled(gap, shape != IslandShape.Notch);
+				});
+			var restingFace = BuildRestingFaceSelector(pet);
+			var size = BuildSliderRow(Labels.Size, Current.Size, AppSettings.MinSize, AppSettings.MaxSize,
+				value => Update(current => current with { Size = value }), "%");
+			var openSize = BuildSliderRow(Labels.OpenSize,
+				Current.OpenSize, AppSettings.MinOpenSize, AppSettings.MaxOpenSize,
+				value => Update(current => current with { OpenSize = value }), "%");
+			var motion = BuildOptionRow(Labels.Motion,
+				[("fluid", "Fluid"), ("balanced", "Balanced"), ("saver", "Battery saver")], Current.Motion,
+				choice => Update(current => current with { Motion = choice }));
+			var visualizer = BuildOptionRow(Labels.Visualizer,
+				[("pixels", "Pixels"), ("bars", "Bars")], Current.Visualizer,
+				choice => Update(current => current with { Visualizer = choice }));
+			var visualizerColor = BuildOptionRow(Labels.VisualizerColor,
+				[("theme", "Theme colour"), ("cover", "Cover colour")], Current.VisualizerColor,
+				choice => Update(current => current with { VisualizerColor = choice }));
+			var corners = BuildSliderRow(Labels.Corners,
+				Current.CornerRoundness, 0, 100, value => Update(current => current with { CornerRoundness = value }), "%");
+			_surfaceRow = BuildSurfaceRow(Current.Surface, ChooseSurface);
+			_customAccentRow = BuildCustomAccentRow(accentRow);
+
+			panel.Children.Add(CreateSectionHeading("Shape and size"));
+			panel.Children.Add(BuildSettingsSection(shape, gap, restingFace, pet, size, openSize, corners));
+			panel.Children.Add(CreateSectionHeading("Motion and visualizer"));
+			panel.Children.Add(BuildSettingsSection(motion, visualizer, visualizerColor));
+			panel.Children.Add(CreateSectionHeading("Surface and colour"));
+			panel.Children.Add(BuildSettingsSection(_surfaceRow, blur, accentRow, _customAccentRow));
 		}
 
 		// The wheel only appears for the custom swatch, and it never rebuilds the page while it is dragged.

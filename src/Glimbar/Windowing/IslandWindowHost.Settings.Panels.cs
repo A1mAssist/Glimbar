@@ -22,11 +22,20 @@ internal static partial class IslandWindowHost
 				ColumnCountClamp.ClampNotificationSeconds(Current.NotificationSeconds), ColumnCountClamp.MinNotificationSeconds, ColumnCountClamp.MaxNotificationSeconds,
 				seconds => Update(current => current with { NotificationSeconds = seconds }), " s");
 			SetElementEnabled(duration, available && Current.MirrorNotifications);
+			TextBlock durationNote = AddRowNote(duration,
+				"Turn on Mirror notifications to set how long they stay.", !(available && Current.MirrorNotifications));
+			SetSettingHelp(duration, available && Current.MirrorNotifications ? null
+				: available ? "Turn on Mirror notifications to set how long they stay."
+				: Labels.MirrorNotifications(Context).Description);
 			panel.Children.Add(BuildSettingsSection(
 				BuildToggleRow(Labels.MirrorNotifications(Context), available && Current.MirrorNotifications, enabled =>
 				{
 					Update(current => current with { MirrorNotifications = enabled });
 					SetElementEnabled(duration, available && enabled);
+					durationNote.Visibility = available && enabled ? Visibility.Collapsed : Visibility.Visible;
+					SetSettingHelp(duration, available && enabled ? null
+						: available ? "Turn on Mirror notifications to set how long they stay."
+						: Labels.MirrorNotifications(Context).Description);
 					return enabled;
 				}, available),
 				duration,

@@ -29,11 +29,15 @@ internal static partial class IslandWindowHost
 			panel.Children.Add(shelf.ShelfPanel);
 			foreach (var tile in WidgetListNormalizer.AllTiles)
 				if (tile != WidgetTiles.Clock) shelf.ShelfPanel.Children.Add(CreateWidgetShelfCard(shelf, tile));
+			panel.Children.Add(CreateSectionHeading("Desktop widgets"));
 			BuildDesktopAndCalendarSettings(panel, shelf);
 			shelf.RefreshShelf();
-			panel.Children.Add(AddSectionSpacing(BuildWeatherSection()));
-			panel.Children.Add(AddSectionSpacing(BuildTimeAndPhotoSection()));
-			panel.Children.Add(AddSectionSpacing(BuildCountdownSection()));
+			panel.Children.Add(CreateSectionHeading("Weather"));
+			panel.Children.Add(BuildWeatherSection());
+			panel.Children.Add(CreateSectionHeading("Time and photo"));
+			panel.Children.Add(BuildTimeAndPhotoSection());
+			panel.Children.Add(CreateSectionHeading("Countdown"));
+			panel.Children.Add(BuildCountdownSection());
 			BuildReminderSettings();
 		}
 
@@ -83,6 +87,7 @@ internal static partial class IslandWindowHost
 				panel.Children.Add(actions);
 			}
 
+			panel.Children.Add(CreateSectionHeading("Today and timers"));
 			panel.Children.Add(BuildSettingsSection(
 				BuildTextFieldRow(Labels.CalendarFeed,
 					Current.CalendarIcsUrl, url => Update(current => current with { CalendarIcsUrl = url }))));
