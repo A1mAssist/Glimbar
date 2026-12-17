@@ -10,14 +10,14 @@
   <a href="LICENSE"><img alt="许可证：AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-8B5CF6?style=flat-square"></a>
   <img alt="Windows 10 22H2 / Windows 11 x64" src="https://img.shields.io/badge/Windows-10%2022H2%20%2F%20Windows%2011%20x64-0078D4?style=flat-square">
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?style=flat-square">
-  <img alt="版本 1.0.2" src="https://img.shields.io/badge/version-1.0.2-8B5CF6?style=flat-square">
+  <img alt="版本 1.0.3" src="https://img.shields.io/badge/version-1.0.3-8B5CF6?style=flat-square">
 </p>
 
 <p align="center">简体中文 · <a href="README.md">English</a></p>
 
 Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提供一个可以展开的灵动岛：看正在播放的音乐、查看通知和实时活动，也能随手调节日常控制。按需开启任务栏、应用启动器、桌面组件和扩展，把常用工具放到顺手的位置。
 
-**当前版本：`1.0.2`。** 从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 下载 Windows x64 安装程序或便携包，或按下方说明从源码构建。安装版和便携版使用 [Velopack](https://velopack.io/) 检查 GitHub Releases 更新，并可在 **设置 → 关于 → 更新** 中下载并重启安装。
+**当前版本：`1.0.3`。** 从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 下载 Windows x64 安装程序或便携包，或按下方说明从源码构建。安装版和便携版使用 [Velopack](https://velopack.io/) 检查 GitHub Releases 更新，并可在 **设置 → 关于 → 更新** 中下载并重启安装。
 
 <p align="center">
   <a href="#主要功能">主要功能</a> ·
@@ -34,13 +34,14 @@ Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提�
 | 功能 | 可以做什么 |
 |---|---|
 | **桌面灵动岛** | 在胶囊中显示媒体、Glimbar 自身及本地集成通知、实时活动，以及音量、亮度和电池反馈；展开后使用完整控制与小组件。 |
+| **休息宠物** | 在休息中的灵动岛上选择猫、狗、兔子、狐狸或熊猫，搭配七种毛色并可起名字。宠物会坐着、走动、张望、打盹，也会响应点击、悬停和通知；设置页可实时预览。 |
 | **任务栏与开始菜单** | 可选的自定义任务栏，支持窗口分组、预览、托盘和应用启动器；媒体控制、时钟显秒均有独立开关。 |
 | **应用与文件搜索** | 查找应用、Windows 设置、最近文件和命令。可选的 [Everything](https://www.voidtools.com/) 集成增加索引文件结果，同时保留原有搜索。 |
 | **文件与剪贴板** | 暂存文件、使用剪贴板历史；手机通过同一网络下的浏览器收发文件，无需安装配套 App。 |
 | **小组件** | 时钟、天气、计时器、系统状态、便笺和待办，可选择放在岛内或桌面。 |
 | **功能扩展** | 按需开启捕获中心、性能监控、桌面视觉、联网组件与 AI 智能体活动。 |
 
-灵动岛可以只在鼠标悬停时显示，也可另外开启「播放音乐时保持显示」。界面默认跟随 Windows 语言，设置中可选择简体中文或 English。
+灵动岛可以只在鼠标悬停时显示。窗口最大化时，可选择继续显示、收成细条，或隐藏到指针靠近边缘再出现。也可另外开启「播放音乐时保持显示」。界面默认跟随 Windows 语言，设置中可选择简体中文或 English。
 
 ### 把常用工具接进来
 
@@ -53,31 +54,31 @@ Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提�
 
 ## 界面预览
 
-以下预览由当前应用代码使用示例数据与示例桌面壁纸离屏渲染，展示简体中文界面。桌面视图同时展示展开后的灵动岛、桌面小组件与 Glimbar 任务栏；设置页视图展示灵动岛的实时预览与外观选项。点击图片可打开高清 PNG 原图。
+以下预览由当前应用代码使用示例数据与示例桌面壁纸离屏渲染，展示简体中文界面。桌面视图同时展示展开后的灵动岛、桌面小组件与 Glimbar 任务栏；设置页视图展示休息宠物的实时预览与外观选项。点击图片可打开高清 PNG 原图。
 
 <p align="center">
   <a href="docs/images/desktop-preview-zh-CN.png"><img src="docs/images/desktop-preview-zh-CN.png" width="960" alt="Glimbar 桌面预览：顶部展开的灵动岛、桌面小组件，以及带托盘图标和媒体控制的底部任务栏"></a>
 </p>
 
 <p align="center">
-  <a href="docs/images/settings-zh-CN.png"><img src="docs/images/settings-zh-CN.png" width="880" alt="Glimbar 简体中文设置页和灵动岛实时预览"></a>
+  <a href="docs/images/settings-zh-CN.png"><img src="docs/images/settings-zh-CN.png" width="880" alt="Glimbar 简体中文设置页和休息宠物实时预览"></a>
 </p>
 
 ## 下载与安装
 
 ### 推荐：使用安装程序
 
-从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 下载 `Glimbar-1.0.2-win-Setup.exe`。它会把 Glimbar 安装到当前 Windows 用户，并创建桌面和开始菜单快捷方式。安装程序和下方便携包均为自包含 x64 构建，最低与推荐验证基线为 **Windows 10 22H2（build 19045）** 或 **Windows 11 x64**，无需单独安装 .NET。更旧的 Windows 10 构建（包括 `19041` 目标框架基线）尚未完成全量验证。
+从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 下载 `Glimbar-1.0.3-win-Setup.exe`。它会把 Glimbar 安装到当前 Windows 用户，并创建桌面和开始菜单快捷方式。安装程序和下方便携包均为自包含 x64 构建，最低与推荐验证基线为 **Windows 10 22H2（build 19045）** 或 **Windows 11 x64**，无需单独安装 .NET。更旧的 Windows 10 构建（包括 `19041` 目标框架基线）尚未完成全量验证。
 
 当前构建尚未签名，首次运行时 Windows SmartScreen 可能提示确认。
 
 ### 便携版
 
-下载 `Glimbar-1.0.2-win-Portable.zip`，解压到一个独立的空文件夹（例如 `D:\Apps\Glimbar`），再运行其中的 `Glimbar.exe`。请保留目录内的全部文件与子文件夹。
+下载 `Glimbar-1.0.3-win-Portable.zip`，解压到一个独立的空文件夹（例如 `D:\Apps\Glimbar`），再运行其中的 `Glimbar.exe`。请保留目录内的全部文件与子文件夹。
 
 ### 更新
 
-Glimbar 1.0.2 会在启动后通过 Velopack 检查 GitHub Releases。打开 **设置 → 关于 → 更新** 可检查、下载并重启到新版本。只有点击 **下载更新** 后才会下载，只有点击 **重启并更新** 后才会重启安装。每个 Release 附带安装程序、便携包、更新包、更新源和校验和列表。详见 [1.0.2 发布说明](docs/release-notes/1.0.2.md)。
+Glimbar 1.0.3 会在启动后通过 Velopack 检查 GitHub Releases。打开 **设置 → 关于 → 更新** 可检查、下载并重启到新版本。只有点击 **下载更新** 后才会下载，只有点击 **重启并更新** 后才会重启安装。每个 Release 附带安装程序、便携包、更新包、更新源和校验和列表。详见 [1.0.3 发布说明](docs/release-notes/1.0.3.md)。
 
 ### Windows 10 22H2 支持与限制
 

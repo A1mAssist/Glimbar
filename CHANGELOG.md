@@ -2,6 +2,34 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.0.3] - 2026-12-17
+
+### Added
+
+- Added five resting-island pets — cat, dog, bunny, fox, and panda — with seven coat colours, optional names, idle movement, sleep and stretch animations, and click, hover, and notification reactions. Settings includes a live pet preview.
+- Added a maximized-window behaviour for the island: stay visible, collapse to a slim strip, or hide until you point at its edge.
+- Added animated settings controls and option indicators that respect reduced motion and animation speed.
+
+### Changed
+
+- Streamlined settings labels and option guidance.
+- Compact media artist text now appears only when the full name fits.
+- Improved Start menu opening performance.
+- Cover-colour visualizers now fall back cleanly for very dark or monochrome artwork.
+- Reordered overflow tray icons correctly while dragging.
+
+### Fixed
+
+- Restored Spotify's tray icon after Glimbar rebuilds its tray by accepting user-defined callback messages through `0xFFFF`; existing cached click behaviours remain compatible.
+- Hidden and recovered tray icons now match their executable path and live identity; unrecoverable clickless history entries are skipped, and Explorer tray icons are copied before conversion to prevent ghost or mismatched icons.
+- Fixed the taskbar remaining hidden after closing a foreground window.
+- Recovered stale Windows 10 media sessions after missed playback events, serialized selection refreshes, and handled stale-manager and multi-session recovery errors.
+- Removed the legacy settings-window morph and made the replacement controls honour reduced motion and animation speed.
+
+### Removed
+
+- Removed the unavailable Windows Notification Center mirroring controls, listener backend, and related documentation. Glimbar's own notices and local-integration notifications remain available.
+
 ## [1.0.2] - 2026-12-17
 
 ### Added

@@ -10,14 +10,14 @@
   <a href="LICENSE"><img alt="License: AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-8B5CF6?style=flat-square"></a>
   <img alt="Windows 10 22H2 / Windows 11 x64" src="https://img.shields.io/badge/Windows-10%2022H2%20%2F%20Windows%2011%20x64-0078D4?style=flat-square">
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?style=flat-square">
-  <img alt="Version 1.0.2" src="https://img.shields.io/badge/version-1.0.2-8B5CF6?style=flat-square">
+  <img alt="Version 1.0.3" src="https://img.shields.io/badge/version-1.0.3-8B5CF6?style=flat-square">
 </p>
 
 <p align="center"><a href="README.zh-CN.md">简体中文</a> · English</p>
 
 Glimbar puts a compact, expandable island at the top of your screen. Keep track of what's playing, check notifications and live activities, and reach the controls you use throughout the day. An optional taskbar, app launcher, desktop widgets, and extensions let you build the rest of the workspace around it.
 
-**Current version: `1.0.2`.** Download the Windows x64 installer or portable package from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest), or build from source using the instructions below. Installed and portable copies use [Velopack](https://velopack.io/) to check GitHub Releases for updates and apply them from **Settings → About → Updates**.
+**Current version: `1.0.3`.** Download the Windows x64 installer or portable package from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest), or build from source using the instructions below. Installed and portable copies use [Velopack](https://velopack.io/) to check GitHub Releases for updates and apply them from **Settings → About → Updates**.
 
 <p align="center">
   <a href="#what-you-can-do">Features</a> ·
@@ -34,13 +34,14 @@ Glimbar puts a compact, expandable island at the top of your screen. Keep track 
 | Area | What it brings to your desktop |
 |---|---|
 | **Dynamic island** | Media playback, Glimbar notices and local-integration notifications, live activities, and volume, brightness, and battery feedback in a compact capsule. Expand it for controls and widgets. |
+| **Resting pets** | Choose a cat, dog, bunny, fox, or panda for the resting island, with seven coat colours and an optional name. Pets sit, wander, look around, nap, and react to clicks, hover, and notices; Settings shows a live preview. |
 | **Taskbar and Start** | An optional custom taskbar with grouped windows, previews, tray icons, and an app launcher. Media controls and clock seconds have separate switches. |
 | **Search** | Find apps, Windows settings, recent files, and commands. Optional [Everything](https://www.voidtools.com/) integration adds indexed file results while retaining the existing search paths. |
 | **Files and clipboard** | Keep files on a shelf, use clipboard history, and share files with a phone through its browser on the same network. No companion app is required. |
 | **Widgets** | Clocks, weather, timers, system status, notes, and to-dos. Choose what appears in the island and on the desktop. |
 | **Extensions** | Enable capture tools, performance monitoring, desktop visuals, online widgets, or AI agent activity when you need them. |
 
-The island can stay hidden until hovered. An additional option lets music remain visible during playback. Interface language follows Windows by default, with English and Simplified Chinese available in Settings.
+The island can stay hidden until hovered. Under maximized windows it can stay visible, shrink to a thin strip, or hide until you point at its edge. An additional option lets music remain visible during playback. Interface language follows Windows by default, with English and Simplified Chinese available in Settings.
 
 ### Bring your tools into the island
 
@@ -53,31 +54,31 @@ The island can stay hidden until hovered. An additional option lets music remain
 
 ## Interface previews
 
-These previews combine offscreen renders from the current application code with sample data and a sample desktop wallpaper. The desktop view shows the expanded island, desktop widgets, and the Glimbar taskbar together; the settings view shows the live island preview and appearance controls. Click an image to open the full-resolution PNG.
+These previews combine offscreen renders from the current application code with sample data and a sample desktop wallpaper. The desktop view shows the expanded island, desktop widgets, and the Glimbar taskbar together; the settings view shows the live resting pet preview and appearance controls. Click an image to open the full-resolution PNG.
 
 <p align="center">
   <a href="docs/images/desktop-preview-en.png"><img src="docs/images/desktop-preview-en.png" width="960" alt="Glimbar desktop preview with an expanded island, desktop widgets, and a custom taskbar with tray icons and media controls"></a>
 </p>
 
 <p align="center">
-  <a href="docs/images/settings-en.png"><img src="docs/images/settings-en.png" width="880" alt="Glimbar English appearance settings with a live island preview"></a>
+  <a href="docs/images/settings-en.png"><img src="docs/images/settings-en.png" width="880" alt="Glimbar English appearance settings with a live resting pet preview"></a>
 </p>
 
 ## Download and install
 
 ### Recommended: installer
 
-Download `Glimbar-1.0.2-win-Setup.exe` from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest). It installs Glimbar for your Windows user and creates Desktop and Start Menu shortcuts. The installer and the portable package below are self-contained x64 builds. The minimum and recommended validation baseline is **Windows 10 22H2 (build 19045)** or **Windows 11 x64**; you do not need to install .NET separately. Older Windows 10 builds, including the `19041` target-framework baseline, have not been fully validated.
+Download `Glimbar-1.0.3-win-Setup.exe` from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest). It installs Glimbar for your Windows user and creates Desktop and Start Menu shortcuts. The installer and the portable package below are self-contained x64 builds. The minimum and recommended validation baseline is **Windows 10 22H2 (build 19045)** or **Windows 11 x64**; you do not need to install .NET separately. Older Windows 10 builds, including the `19041` target-framework baseline, have not been fully validated.
 
 The current builds are unsigned, so Windows SmartScreen may ask for confirmation the first time you run them.
 
 ### Portable
 
-Download `Glimbar-1.0.2-win-Portable.zip`, extract it into its own empty folder (for example `D:\Apps\Glimbar`), and run `Glimbar.exe` there. Keep all files and subfolders together.
+Download `Glimbar-1.0.3-win-Portable.zip`, extract it into its own empty folder (for example `D:\Apps\Glimbar`), and run `Glimbar.exe` there. Keep all files and subfolders together.
 
 ### Updates
 
-Glimbar 1.0.2 uses Velopack to check GitHub Releases after startup. Open **Settings → About → Updates** to check, download, and restart into a newer version. Glimbar downloads an update only after you choose **Download update** and restarts when you choose **Restart and update**. Each release includes the installer, portable archive, update packages, feed, and checksum list. See the [1.0.2 release notes](docs/release-notes/1.0.2.md).
+Glimbar 1.0.3 uses Velopack to check GitHub Releases after startup. Open **Settings → About → Updates** to check, download, and restart into a newer version. Glimbar downloads an update only after you choose **Download update** and restarts when you choose **Restart and update**. Each release includes the installer, portable archive, update packages, feed, and checksum list. See the [1.0.3 release notes](docs/release-notes/1.0.3.md).
 
 ### Windows 10 22H2 support and limitations
 
