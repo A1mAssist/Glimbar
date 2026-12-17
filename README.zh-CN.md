@@ -52,10 +52,10 @@ Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提�
 
 ## 界面预览
 
-以下图片由当前应用代码使用示例数据离屏渲染，展示简体中文界面。点击图片可打开高清 PNG 原图。
+以下预览由当前应用代码使用示例数据与示例桌面壁纸离屏渲染，展示简体中文界面。桌面视图同时展示展开后的灵动岛、桌面小组件与 Glimbar 任务栏；设置页视图展示灵动岛的实时预览与外观选项。点击图片可打开高清 PNG 原图。
 
 <p align="center">
-  <a href="docs/images/island-widgets-zh-CN.png"><img src="docs/images/island-widgets-zh-CN.png" width="680" alt="展开后的灵动岛，包含时钟、计时器、天气与系统状态组件"></a>
+  <a href="docs/images/desktop-preview-zh-CN.png"><img src="docs/images/desktop-preview-zh-CN.png" width="960" alt="Glimbar 桌面预览：顶部展开的灵动岛、桌面小组件，以及带托盘图标和媒体控制的底部任务栏"></a>
 </p>
 
 <p align="center">

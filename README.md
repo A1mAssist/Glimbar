@@ -52,10 +52,10 @@ The island can stay hidden until hovered. An additional option lets music remain
 
 ## Interface previews
 
-These are offscreen renders produced by the current application code with sample data. The settings preview includes the live island preview and appearance controls. Click an image to open the full-resolution PNG.
+These previews combine offscreen renders from the current application code with sample data and a sample desktop wallpaper. The desktop view shows the expanded island, desktop widgets, and the Glimbar taskbar together; the settings view shows the live island preview and appearance controls. Click an image to open the full-resolution PNG.
 
 <p align="center">
-  <a href="docs/images/island-widgets-en.png"><img src="docs/images/island-widgets-en.png" width="680" alt="Expanded Glimbar island with clock, timer, weather, and system widgets"></a>
+  <a href="docs/images/desktop-preview-en.png"><img src="docs/images/desktop-preview-en.png" width="960" alt="Glimbar desktop preview with an expanded island, desktop widgets, and a custom taskbar with tray icons and media controls"></a>
 </p>
 
 <p align="center">
