@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Windows.Threading;
 using Glimbar.App;
 using Glimbar.Core.Common;
 using Glimbar.Core.Taskbar.Model;
@@ -16,13 +17,36 @@ internal static partial class IslandWindowHost
 {
 	public sealed partial class AppLauncherPanel
 	{
-		private bool _appsLoaded;
-
-		private bool _shortcutsLoaded;
+		private static readonly TimeSpan _appsRefreshInterval = TimeSpan.FromSeconds(15);
+		private static readonly TimeSpan _shortcutsRefreshInterval = TimeSpan.FromSeconds(15);
+		private static readonly TimeSpan _recentFilesRefreshInterval = TimeSpan.FromSeconds(10);
+		private static readonly TimeSpan _settingsPagesRefreshInterval = TimeSpan.FromMinutes(10);
 
 		private static IReadOnlyList<InstalledApp>? _startAppCatalog;
 
 		private static IReadOnlyList<StartFolderShortcut> _startFolderShortcuts = [];
+
+		private static IReadOnlyList<RecentFile> _startRecentFiles = Array.Empty<RecentFile>();
+
+		private static long _appsRefreshedAt;
+
+		private static long _shortcutsRefreshedAt;
+
+		private static long _recentFilesRefreshedAt;
+
+		private static long _settingsPagesRefreshedAt;
+
+		private static int _appsRefreshInFlight;
+
+		private static int _shortcutsRefreshInFlight;
+
+		private static int _recentFilesRefreshInFlight;
+
+		private static int _settingsPagesRefreshInFlight;
+
+		private bool _appsLoaded;
+
+		private bool _shortcutsLoaded;
 
 		/// <summary>
 		/// Reads Windows' installed apps and Start folders once at startup so the first
@@ -39,8 +63,11 @@ internal static partial class IslandWindowHost
 					{
 						_startAppCatalog = apps;
 						_installedApps = apps;
+						Volatile.Write(ref _appsRefreshedAt, Environment.TickCount64);
 					}
 					_startFolderShortcuts = RecentShortcutScanner.ScanStartMenuShortcuts();
+					Volatile.Write(ref _shortcutsRefreshedAt, Environment.TickCount64);
+					IslandWindowHost.GetFolderIcon();
 					IslandWindowHost.PrewarmInstalledAppIcons(apps);
 				}
 				catch (Exception exception)
@@ -59,80 +86,143 @@ internal static partial class IslandWindowHost
 		private void ReloadCatalog()
 		{
 			_pinnedFolders = _settings.StartPins?.ToList() ?? [];
-			_openedStartFolder = null;
-			_apps = (_startAppCatalog ?? _installedApps ?? Array.Empty<InstalledApp>()).ToList();
-			if (_folderShortcuts.Count == 0)
-				_folderShortcuts = _startFolderShortcuts;
+			if (_openedStartFolder != null)
+				CollapseExpandedStartFolder(restoreSelection: false);
+			IReadOnlyList<InstalledApp> latestApps = _startAppCatalog ?? _installedApps ?? Array.Empty<InstalledApp>();
+			bool appsChanged = latestApps.Count > 0 && !_apps.SequenceEqual(latestApps);
+			if (appsChanged)
+				_apps = latestApps.ToList();
+			IReadOnlyList<StartFolderShortcut> latestShortcuts = _startFolderShortcuts.Count > 0 ? _startFolderShortcuts : _folderShortcuts;
+			bool shortcutsChanged = !_folderShortcuts.SequenceEqual(latestShortcuts);
+			if (shortcutsChanged)
+				_folderShortcuts = latestShortcuts;
+			if (!ReferenceEquals(_recentFiles, _startRecentFiles) && !_recentFiles.SequenceEqual(_startRecentFiles))
+				_recentFiles = _startRecentFiles;
+			_appsLoaded = _startAppCatalog != null || _installedApps != null;
+			_shortcutsLoaded = _startFolderShortcuts.Count > 0;
+			if (appsChanged || shortcutsChanged)
+				ResolveWindowsStartPinnedApps();
 			_pressedRow = null;
 			if (_searchBox.Text.Length > 0)
 			{
-				// Clearing a real search rebuilds Home via TextChanged. Whitespace never entered Search.
-				bool wasSearching = _view == AppLauncherView.Search;
+				// TextChanged updates the empty-query state; return to Home with the cached view.
+				_view = AppLauncherView.Home;
 				_searchBox.Clear();
-				if (wasSearching)
-					return;
 			}
 			BuildHomeView();
 		}
 
+		/// <summary>
+		/// Refreshes catalog data after the window has settled, using shared in-flight
+		/// guards and cool-downs so repeated opens do not restart expensive shell reads.
+		/// </summary>
 		private void StartCatalogWatchers()
 		{
-			IslandWindowHost.RunOnDedicatedThread(_window.Dispatcher, (Func<IReadOnlyList<InstalledApp>>)InstalledAppCatalog.GetInstalledApps, (Action<IReadOnlyList<InstalledApp>>)((IReadOnlyList<InstalledApp> installedApps) =>
-			{
-				if (installedApps.Count != 0)
-				{
-					_startAppCatalog = installedApps;
-					var cachedApps = _installedApps;
-					if (cachedApps is null || !cachedApps.SequenceEqual(installedApps) || !_apps.SequenceEqual(installedApps))
-					{
-						_installedApps = installedApps;
-						_apps = installedApps.ToList();
-						ResolveWindowsStartPinnedApps();
-						LogCatalogSummary();
-						RequestViewRefresh();
-					}
-					_appsLoaded = true;
-				}
-			}), "Start's apps", (Action?)null);
-			IslandWindowHost.RunOnDedicatedThread(_window.Dispatcher, (Func<IReadOnlyList<StartFolderShortcut>>)RecentShortcutScanner.ScanStartMenuShortcuts, (Action<IReadOnlyList<StartFolderShortcut>>)((IReadOnlyList<StartFolderShortcut> folderShortcuts) =>
-			{
-				_startFolderShortcuts = folderShortcuts;
-				if (!_folderShortcuts.SequenceEqual(folderShortcuts))
-				{
-					_folderShortcuts = folderShortcuts;
-					ResolveWindowsStartPinnedApps();
-					LogCatalogSummary();
-					if (_view is AppLauncherView.Search or AppLauncherView.Home)
-					{
-						RequestViewRefresh();
-					}
-				}
-				_shortcutsLoaded = true;
-			}), "Start's folders", (Action?)null);
+			long now = Environment.TickCount64;
+			if (_startAppCatalog == null || now - Volatile.Read(ref _appsRefreshedAt) >= (long)_appsRefreshInterval.TotalMilliseconds)
+				RefreshInstalledApps();
+			if (_startFolderShortcuts.Count == 0 || now - Volatile.Read(ref _shortcutsRefreshedAt) >= (long)_shortcutsRefreshInterval.TotalMilliseconds)
+				RefreshStartShortcuts();
 			RefreshWindowsStartPins(invalidateCache: false);
-			IslandWindowHost.RunOnDedicatedThread(_window.Dispatcher, (Func<IReadOnlyList<RecentFile>>)(() => RecentFilesReader.GetRecentFiles(60)), (Action<IReadOnlyList<RecentFile>>)((IReadOnlyList<RecentFile> recentFiles) =>
+			if (_recentFiles.Count == 0 || now - Volatile.Read(ref _recentFilesRefreshedAt) >= (long)_recentFilesRefreshInterval.TotalMilliseconds)
+				RefreshRecentFiles();
+		}
+
+		private void RefreshInstalledApps()
+		{
+			if (Interlocked.CompareExchange(ref _appsRefreshInFlight, 1, 0) != 0)
+				return;
+			RunOnDedicatedThread(_window.Dispatcher, () =>
 			{
-				if (!_recentFiles.SequenceEqual(recentFiles))
-				{
-					_recentFiles = recentFiles;
-					if (_view is AppLauncherView.Home or AppLauncherView.Search)
-					{
-						RequestViewRefresh();
-					}
-				}
-			}), "Start's recent files", (Action?)null);
-			if (_settingsPages != null)
+				IReadOnlyList<InstalledApp> apps = InstalledAppCatalog.GetInstalledApps();
+				Volatile.Write(ref _appsRefreshedAt, Environment.TickCount64);
+				return apps;
+			}, OnInstalledAppsRefreshed, "Start's apps", () => Volatile.Write(ref _appsRefreshInFlight, 0));
+		}
+
+		private void OnInstalledAppsRefreshed(IReadOnlyList<InstalledApp> installedApps)
+		{
+			Volatile.Write(ref _appsRefreshInFlight, 0);
+			if (installedApps.Count == 0)
+				return;
+			_startAppCatalog = installedApps;
+			if (_apps.SequenceEqual(installedApps))
 			{
+				_installedApps = installedApps;
 				return;
 			}
-			IslandWindowHost.RunOnDedicatedThread(_window.Dispatcher, (Func<IReadOnlyList<SettingsPage>>)WindowsSettingsCatalog.LoadPages, (Action<IReadOnlyList<SettingsPage>>)((IReadOnlyList<SettingsPage> settingsPages) =>
+			_installedApps = installedApps;
+			_apps = installedApps.ToList();
+			_appsLoaded = true;
+			ResolveWindowsStartPinnedApps();
+			LogCatalogSummary();
+			RequestViewRefresh();
+		}
+
+		private void RefreshStartShortcuts()
+		{
+			if (Interlocked.CompareExchange(ref _shortcutsRefreshInFlight, 1, 0) != 0)
+				return;
+			RunOnDedicatedThread(_window.Dispatcher, () =>
 			{
-				_settingsPages = settingsPages;
-				if (_view == AppLauncherView.Search)
-				{
-					BuildSearchResults();
-				}
-			}), "Start's settings", (Action?)null);
+				IReadOnlyList<StartFolderShortcut> shortcuts = RecentShortcutScanner.ScanStartMenuShortcuts();
+				Volatile.Write(ref _shortcutsRefreshedAt, Environment.TickCount64);
+				return shortcuts;
+			}, OnStartShortcutsRefreshed, "Start's folders", () => Volatile.Write(ref _shortcutsRefreshInFlight, 0));
+		}
+
+		private void OnStartShortcutsRefreshed(IReadOnlyList<StartFolderShortcut> folderShortcuts)
+		{
+			Volatile.Write(ref _shortcutsRefreshInFlight, 0);
+			_startFolderShortcuts = folderShortcuts;
+			_shortcutsLoaded = true;
+			if (_folderShortcuts.SequenceEqual(folderShortcuts))
+				return;
+			_folderShortcuts = folderShortcuts;
+			ResolveWindowsStartPinnedApps();
+			LogCatalogSummary();
+			RequestViewRefresh();
+		}
+
+		private void RefreshRecentFiles()
+		{
+			if (Interlocked.CompareExchange(ref _recentFilesRefreshInFlight, 1, 0) != 0)
+				return;
+			RunOnDedicatedThread(_window.Dispatcher, () =>
+			{
+				IReadOnlyList<RecentFile> files = RecentFilesReader.GetRecentFiles(60);
+				Volatile.Write(ref _recentFilesRefreshedAt, Environment.TickCount64);
+				return files;
+			}, OnRecentFilesRefreshed, "Start's recent files", () => Volatile.Write(ref _recentFilesRefreshInFlight, 0));
+		}
+
+		private void OnRecentFilesRefreshed(IReadOnlyList<RecentFile> recentFiles)
+		{
+			Volatile.Write(ref _recentFilesRefreshInFlight, 0);
+			_startRecentFiles = recentFiles;
+			if (_recentFiles.SequenceEqual(recentFiles))
+				return;
+			_recentFiles = recentFiles;
+			if (IsOpen && _view == AppLauncherView.Search)
+				BuildSearchResults(preserveSelection: true);
+		}
+
+		private void RequestWindowsSettingsPages()
+		{
+			long now = Environment.TickCount64;
+			if (_settingsPages != null &&
+				now - Volatile.Read(ref _settingsPagesRefreshedAt) < (long)_settingsPagesRefreshInterval.TotalMilliseconds)
+				return;
+			if (Interlocked.CompareExchange(ref _settingsPagesRefreshInFlight, 1, 0) != 0)
+				return;
+			RunOnDedicatedThread(_window.Dispatcher, WindowsSettingsCatalog.LoadPages, pages =>
+			{
+				Volatile.Write(ref _settingsPagesRefreshInFlight, 0);
+				_settingsPages = pages;
+				Volatile.Write(ref _settingsPagesRefreshedAt, Environment.TickCount64);
+				if (IsOpen && _view == AppLauncherView.Search && _searchBox.Text.Trim().Length > 0)
+					BuildSearchResults(preserveSelection: true);
+			}, "Start's settings", () => Volatile.Write(ref _settingsPagesRefreshInFlight, 0));
 		}
 
 		private void LogCatalogSummary()
@@ -151,17 +241,14 @@ internal static partial class IslandWindowHost
 		private void OnWindowsStartPinsRead(WindowsStartMenuPinSnapshot snapshot)
 		{
 			_readingWindowsStartPins = false;
-			// Keep the last successful export on transient failures, including an intentionally empty layout.
-			if (!ReferenceEquals(_windowsStartPins, snapshot) && (snapshot.IsAvailable || _windowsStartPins?.IsAvailable != true))
+			bool availabilityChanged = _windowsStartPins?.IsAvailable != snapshot.IsAvailable;
+			bool pinsChanged = _windowsStartPins == null || !_windowsStartPins.Pins.SequenceEqual(snapshot.Pins);
+			if (availabilityChanged || pinsChanged)
 			{
-				bool changed = _windowsStartPins?.IsAvailable != snapshot.IsAvailable || !_windowsStartPins.Pins.SequenceEqual(snapshot.Pins);
 				_windowsStartPins = snapshot;
-				if (changed)
-				{
-					ResolveWindowsStartPinnedApps();
-					if (IsOpen && _view == AppLauncherView.Home)
-						RequestViewRefresh();
-				}
+				ResolveWindowsStartPinnedApps();
+				if (IsOpen && _view == AppLauncherView.Home)
+					RequestViewRefresh();
 			}
 			if (_windowsStartPinsRefreshPending)
 			{
@@ -188,33 +275,72 @@ internal static partial class IslandWindowHost
 			}, OnWindowsStartPinsRead, "Windows Start's pinned apps", () => OnWindowsStartPinsRead(new(false, [])));
 		}
 
-		private void ResolveWindowsStartPinnedApps()
+		private bool ResolveWindowsStartPinnedApps()
 		{
-			if (_windowsStartPins is { IsAvailable: true } layout)
-			{
-				_windowsStartPinnedApps = WindowsStartMenuLayoutReader.ResolvePinnedApps(layout.Pins, _apps, _folderShortcuts);
-				if (_appsLoaded && _shortcutsLoaded)
-					WindowsStartPinsStore.Keep(layout, _windowsStartPinnedApps);
-			}
+			if (_windowsStartPins is not { IsAvailable: true } layout)
+				return false;
+			IReadOnlyList<InstalledApp> resolved = WindowsStartMenuLayoutReader.ResolvePinnedApps(layout.Pins, _apps, _folderShortcuts);
+			bool changed = !_windowsStartPinnedApps.SequenceEqual(resolved);
+			if (changed)
+				_windowsStartPinnedApps = resolved;
+			if (_appsLoaded && _shortcutsLoaded)
+				WindowsStartPinsStore.Keep(layout, resolved);
+			return changed;
 		}
 
 		private void RequestViewRefresh()
 		{
-			if (_renderingHandler == null)
-			{
-				RefreshCurrentView();
-			}
-			else
+			if (!IsOpen)
+				return;
+			if (!_contentReady || _renderingHandler != null)
 			{
 				_refreshPending = true;
+				return;
+			}
+			if (_refreshScheduled)
+				return;
+			_refreshScheduled = true;
+			int showId = _showId;
+			_window.Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
+			{
+				if (showId != _showId)
+					return;
+				_refreshScheduled = false;
+				if (!IsOpen)
+					return;
+				if (!_contentReady || _renderingHandler != null)
+				{
+					_refreshPending = true;
+					return;
+				}
+				RefreshCurrentView();
+			}));
+		}
+
+		private void OnOpenSettled()
+		{
+			if (!IsOpen)
+				return;
+			_contentReady = true;
+			if (_refreshPending)
+			{
+				_refreshPending = false;
+				RequestViewRefresh();
+			}
+			if (_catalogWatchersPending)
+			{
+				_catalogWatchersPending = false;
+				_window.Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
+				{
+					if (IsOpen)
+						StartCatalogWatchers();
+				}));
 			}
 		}
 
 		private void RefreshCurrentView()
 		{
 			int previousIndex = _rowIndex;
-			_startMenuItems = WindowsStartMenuCatalog.Build(_apps, _folderShortcuts);
-			TraceStep("redraw begins", false, false);
 			switch (_view)
 			{
 				case AppLauncherView.Search:
@@ -224,13 +350,11 @@ internal static partial class IslandWindowHost
 					OpenFolderView(_folderIndex, false);
 					break;
 				default:
-					BuildHomeView();
+					BuildHomeView(resetScroll: _showingLetterPicker);
 					break;
 			}
 			if (previousIndex >= 0 && previousIndex < _rows.Count && _view != AppLauncherView.Search)
-			{
 				SelectRow(previousIndex, false);
-			}
 		}
 
 		private void LaunchApp(string target)

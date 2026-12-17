@@ -19,6 +19,25 @@ internal static partial class IslandWindowHost
 {
 	internal static bool IsStartMenuOpen => _launcherPanel?.IsOpen ?? false;
 
+	internal static void PrewarmStartMenu(AppSettings settings)
+	{
+		if (!settings.OwnStart || _launcherPanel != null)
+			return;
+		AppLauncherPanel? panel = null;
+		try
+		{
+			ApplyThemeSettings(settings);
+			panel = new AppLauncherPanel(BuildStartMenuCacheKey(settings), settings);
+			panel.PrewarmContent();
+			_launcherPanel = panel;
+		}
+		catch (Exception exception)
+		{
+			panel?.Close();
+			AppLogger.Log("Start: prewarming the launcher failed: " + exception.Message);
+		}
+	}
+
 	internal static void ToggleStartMenu(AppSettings settings, StartAnchor anchor, StartActions actions, OpenTiming openTiming)
 	{
 		if (_launcherPanel is { IsOpen: true } current)

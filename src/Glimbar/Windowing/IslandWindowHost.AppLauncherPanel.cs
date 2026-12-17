@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Threading;
 using System.Windows;
@@ -27,7 +28,7 @@ internal static partial class IslandWindowHost
 
 		public sealed record AppLauncherRow
 		{
-			public Border Row { get; set; }
+			public Border? Row { get; set; }
 
 			public Action Open { get; set; }
 
@@ -35,7 +36,9 @@ internal static partial class IslandWindowHost
 
 			public int NavigationColumns { get; set; }
 
-			public AppLauncherRow(Border row, Action open, AppEntry? item = null, int navigationColumns = 1)
+			internal HomeListItem? HomeItem { get; set; }
+
+			public AppLauncherRow(Border? row, Action open, AppEntry? item = null, int navigationColumns = 1)
 			{
 				Row = row;
 				Open = open;
@@ -43,7 +46,7 @@ internal static partial class IslandWindowHost
 				NavigationColumns = navigationColumns;
 			}
 
-			public void Deconstruct(out Border row, out Action open, out AppEntry? item)
+			public void Deconstruct(out Border? row, out Action open, out AppEntry? item)
 			{
 				row = Row;
 				open = Open;
@@ -134,13 +137,29 @@ internal static partial class IslandWindowHost
 
 		private bool _isHiding;
 
-		private readonly HashSet<Border> _expandedFolderRows = new();
-
 		private bool _hasShown;
 
 		private bool _contentReady;
 
 		private bool _refreshPending;
+
+		private bool _refreshScheduled;
+
+		private bool _catalogWatchersPending;
+
+		private FrameworkElement? _homeView;
+
+		private HomeListBox? _homeList;
+
+		private ObservableCollection<HomeListItem>? _homeEntries;
+
+		private IReadOnlyList<InstalledApp>? _homeBuiltApps;
+
+		private IReadOnlyList<StartFolderShortcut>? _homeBuiltShortcuts;
+
+		private IReadOnlyList<InstalledApp>? _homeBuiltPinnedApps;
+
+		private WindowsStartMenuPinSnapshot? _homeBuiltPins;
 
 		private List<string>? _traceSteps;
 
@@ -435,20 +454,24 @@ internal static partial class IslandWindowHost
 		{
 			if (_rows.Count != 0)
 			{
-				if (_rowIndex >= 0 && _rowIndex < _rows.Count)
-				{
-					_rows[_rowIndex].Row.Background = System.Windows.Media.Brushes.Transparent;
-				}
+				if (_rowIndex >= 0 && _rowIndex < _rows.Count && _rows[_rowIndex].Row is { } previous)
+					previous.Background = System.Windows.Media.Brushes.Transparent;
 				_rowIndex = Math.Clamp(index, 0, _rows.Count - 1);
-				Border border = _rows[_rowIndex].Row;
-				border.Background = _rowHoverBackgroundBrush;
-				if (bringIntoView)
+				AppLauncherRow selected = _rows[_rowIndex];
+				if (selected.Row is { } border)
 				{
-					border.BringIntoView();
+					border.Background = _rowHoverBackgroundBrush;
+					if (bringIntoView)
+						border.BringIntoView();
+				}
+				else if (bringIntoView && selected.HomeItem is { } homeItem &&
+					ReferenceEquals(_homeList?.ItemsSource, _homeEntries) && _homeList != null)
+				{
+					_homeList.ScrollIntoView(homeItem);
 				}
 				if (_view == AppLauncherView.Search)
 				{
-					ShowDetailsPanel(_rows[_rowIndex].Item);
+					ShowDetailsPanel(selected.Item);
 				}
 			}
 		}

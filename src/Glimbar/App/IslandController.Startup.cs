@@ -130,6 +130,12 @@ internal sealed partial class IslandController
 		_ = _mediaSession.InitializeAsync();
 		IslandWindowHost.WarmUpInstalledAppIconsFromKeptPins();
 		IslandWindowHost.AppLauncherPanel.WarmUpCatalog();
+		RunAfterDelay(IsLowEndHardware ? 15000 : 2500, () =>
+		{
+			AppSettings settings = _settings;
+			if (settings.OwnStart)
+				UiDispatcher.Post(() => IslandWindowHost.PrewarmStartMenu(settings));
+		});
 		if (IsLowEndHardware)
 		{
 			AppLogger.Log($"Low-end PC ({Environment.ProcessorCount} logical processors, {(double)System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824.0:0.0} GB): lighter background work");

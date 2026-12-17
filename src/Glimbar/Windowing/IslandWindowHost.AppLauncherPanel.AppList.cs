@@ -6,10 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Threading;
 using Glimbar.Core.Taskbar.Model;
-using Glimbar.Platform.Interop;
-using Glimbar.Scene;
 
 namespace Glimbar.Windowing;
 
@@ -19,105 +16,6 @@ internal static partial class IslandWindowHost
 	{
 		private const string NonLetterGroup = "#";
 		private const int LetterPickerColumns = 7;
-
-		private FrameworkElement BuildAllAppsList(IReadOnlyList<StartMenuCatalogItem> items, string? initial, out FrameworkElement? selectedHeading)
-		{
-			StackPanel appList = new StackPanel
-			{
-				Margin = new Thickness(0.0, 18.0, 0.0, 0.0)
-			};
-			selectedHeading = null;
-			var sortedItems = StartMenuAppAlphabet.Sort(items, item => item.Name);
-			foreach (var group in sortedItems.GroupBy(item => StartMenuAppAlphabet.GetInitial(item.Name)))
-			{
-				string key = group.Key;
-				Button button = new Button
-				{
-					Content = new TextBlock
-					{
-						Text = key,
-						Foreground = _accentTextBrush,
-						FontFamily = _bodyFontFamily,
-						FontSize = 13.0,
-						FontWeight = FontWeights.SemiBold,
-						Margin = new Thickness(10.0, 4.0, 10.0, 4.0)
-					},
-					HorizontalAlignment = HorizontalAlignment.Left,
-					Margin = new Thickness(0.0, (appList.Children.Count != 0) ? 10 : 0, 0.0, 2.0),
-					Cursor = Cursors.Hand,
-					Focusable = false,
-					Background = System.Windows.Media.Brushes.Transparent,
-					BorderThickness = new Thickness(0.0),
-					Template = CreateStartMenuButtonTemplate(),
-					ToolTip = GlimbarLocalization.Translate("Jump to a letter")
-				};
-				button.Click += delegate
-				{
-					BuildAllAppsLetterPicker();
-				};
-				appList.Children.Add(button);
-				if (key == initial)
-				{
-					selectedHeading = button;
-				}
-				foreach (StartMenuCatalogItem item in group)
-				{
-					if (item.IsFolder && item.Apps is { } folderApps)
-					{
-						StackPanel folderContent = new StackPanel
-						{
-							Orientation = Orientation.Horizontal
-						};
-						FrameworkElement folderGlyph = CreateStartFolderGlyph();
-						folderGlyph.Margin = new Thickness(0.0, 0.0, 12.0, 0.0);
-						folderGlyph.VerticalAlignment = VerticalAlignment.Center;
-						folderContent.Children.Add(folderGlyph);
-						folderContent.Children.Add(new TextBlock
-						{
-							Text = item.Name,
-							Foreground = _primaryTextBrush,
-							FontFamily = _bodyFontFamily,
-							FontSize = 13.0,
-							VerticalAlignment = VerticalAlignment.Center,
-							TextTrimming = TextTrimming.CharacterEllipsis,
-							FontWeight = FontWeights.SemiBold
-						});
-						StartMenuCatalogItem folder = item;
-						Action openFolder = () => OpenStartMenuFolder(folder);
-						var folderRow = CreateInteractiveRow(folderContent, new Thickness(10.0, 7.0, 10.0, 7.0), folder.Name, openFolder, null);
-						appList.Children.Add(folderRow);
-						_rows.Add(new AppLauncherRow(folderRow, openFolder));
-						continue;
-					}
-					if (item.App is not { } app)
-						continue;
-					StackPanel appContent = new StackPanel
-					{
-						Orientation = Orientation.Horizontal
-					};
-					FrameworkElement icon = CreateAppTile(app.ShellPath, 24.0);
-					icon.Margin = new Thickness(0.0, 0.0, 12.0, 0.0);
-					appContent.Children.Add(icon);
-					appContent.Children.Add(new TextBlock
-					{
-						Text = app.Name,
-						Foreground = _primaryTextBrush,
-						FontFamily = _bodyFontFamily,
-						FontSize = 13.0,
-						VerticalAlignment = VerticalAlignment.Center,
-						TextTrimming = TextTrimming.CharacterEllipsis
-					});
-					string path = app.ShellPath;
-					string name = app.Name;
-					Action open = () => LaunchApp(path);
-					var row = CreateInteractiveRow(appContent, new Thickness(10.0, 7.0, 10.0, 7.0), name, open,
-						() => ShowFolderItemMenu(path, name));
-					appList.Children.Add(row);
-					_rows.Add(new AppLauncherRow(row, open));
-				}
-			}
-			return appList;
-		}
 
 		private FrameworkElement CreateStartFolderGlyph()
 		{
@@ -134,7 +32,7 @@ internal static partial class IslandWindowHost
 		private void BuildAllAppsLetterPicker()
 		{
 			_showingLetterPicker = true;
-			_expandedFolderRows.Clear();
+			ClearSelectedRowVisual();
 			_rows.Clear();
 			_rowIndex = -1;
 			var available = _startMenuItems.Select(item => StartMenuAppAlphabet.GetInitial(item.Name)).ToHashSet(StringComparer.Ordinal);
@@ -173,28 +71,11 @@ internal static partial class IslandWindowHost
 				};
 				button.Click += delegate
 				{
-					BuildHomeView(letter);
+					BuildHomeView(letter, resetScroll: false);
 				};
 				uniformGrid.Children.Add(button);
 			}
 			_contentHost.Content = uniformGrid;
-		}
-
-		private void ScrollToAppHeading(FrameworkElement? selectedHeading)
-		{
-			if (selectedHeading is null)
-				return;
-			_window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, (Action)(() =>
-			{
-				FrameworkElement? ancestor = selectedHeading;
-				while (ancestor?.Parent is FrameworkElement parent && parent is not ScrollViewer)
-					ancestor = parent;
-				if (ancestor?.Parent is ScrollViewer scrollViewer)
-				{
-					GeneralTransform generalTransform = selectedHeading.TransformToAncestor(scrollViewer);
-					scrollViewer.ScrollToVerticalOffset(scrollViewer.VerticalOffset + generalTransform.Transform(default).Y);
-				}
-			}));
 		}
 	}
 }

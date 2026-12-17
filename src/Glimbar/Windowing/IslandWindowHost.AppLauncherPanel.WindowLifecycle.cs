@@ -84,16 +84,14 @@ internal static partial class IslandWindowHost
 				panel._previousMouseButtons = ReadMouseButtonMask();
 				panel._outsideClickTimer.Start();
 				ReportOpenTiming(Environment.TickCount64);
+				if (!panel._usesBackdrop)
+					panel.OnOpenSettled();
 			}
 
 			private void OnSlideCompleted()
 			{
 				WindowBackdrop.ClearRegion(Launcher._window);
-				if (Launcher._refreshPending)
-				{
-					Launcher._refreshPending = false;
-					Launcher.RefreshCurrentView();
-				}
+				Launcher.OnOpenSettled();
 			}
 
 			private void ReportOpenTiming(long shownAt)
@@ -171,6 +169,8 @@ internal static partial class IslandWindowHost
 			}
 			_contentReady = false;
 			_refreshPending = false;
+			_refreshScheduled = false;
+			_catalogWatchersPending = true;
 			_settings = settings;
 			_startActions = startActions;
 			_anchor = anchor;
@@ -192,7 +192,6 @@ internal static partial class IslandWindowHost
 			launch.IsFirstShow = !_hasShown;
 			if (!WindowBackdrop.RefreshRegion(_window, launch.TargetBounds, 250, launch.OnBackdropReady))
 				launch.WaitForFrames();
-			StartCatalogWatchers();
 			TraceStep("reads asked");
 		}
 
@@ -205,6 +204,8 @@ internal static partial class IslandWindowHost
 			CancelEverythingSearch();
 			_everythingRequestedQuery = "";
 			_contentReady = false;
+			_refreshPending = false;
+			_catalogWatchersPending = false;
 			_showId++;
 			_stallWatchdog?.Dispose();
 			_outsideClickTimer.Stop();
