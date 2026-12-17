@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Glimbar.App;
+using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Graphics;
 
 namespace Glimbar.Platform.Interop;
@@ -14,16 +15,28 @@ internal static class ShellPanelLauncher
 
 	private const string ControlCenterUri = "ms-actioncenter:controlcenter/&showFooter=true";
 
-	private static bool IsWindows11OrLater()
+	private const string TestWindows10QuickVariable = "GLIMBAR_TEST_WINDOWS10_QUICK";
+
+	private const string TestPanelModeVariable = "GLIMBAR_TEST_SHELL_PANELS";
+
+	internal static bool IsWindows11OrLater()
 	{
-		return Environment.OSVersion.Version.Build >= 22000;
+		return Environment.GetEnvironmentVariable(TestWindows10QuickVariable) != "1"
+			&& Environment.OSVersion.Version.Build >= QuickPartLayout.Windows11MinBuild;
+	}
+
+	internal static ushort GetNotificationCenterFallbackKey()
+	{
+		return IsWindows11OrLater() ? KeyboardInputSender.NKey : KeyboardInputSender.AKey;
 	}
 
 	public static void OpenNotificationCenter()
 	{
 		if (!TryLaunchUri(ActionCenterUri))
 		{
-			KeyboardInputSender.TrySendMarkedChord(91, 78);
+			ushort fallbackKey = GetNotificationCenterFallbackKey();
+			AppLogger.Log($"Shell panels: {ActionCenterUri} fallback sends Win+{(fallbackKey == KeyboardInputSender.AKey ? "A" : "N")}");
+			KeyboardInputSender.TrySendMarkedChord(KeyboardInputSender.LeftWindowsKey, fallbackKey);
 		}
 	}
 
@@ -60,6 +73,11 @@ internal static class ShellPanelLauncher
 
 	private static bool TryLaunchUri(string uri)
 	{
+		if (Environment.GetEnvironmentVariable(TestPanelModeVariable) == "record")
+		{
+			AppLogger.Log($"Shell panels: test record mode would open {uri}");
+			return true;
+		}
 		try
 		{
 			ShellApplicationLauncher.LaunchWithExplorerFallback(new ProcessStartInfo(uri)

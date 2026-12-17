@@ -135,9 +135,19 @@ internal sealed partial class IslandController
 			return;
 		}
 		string settingsUri = QuickPartLayout.GetSettingsUri(part);
+		TaskbarOverlayController? placementBar = ActiveTaskbarOverlay;
+		SKRectI placementSlot = press.SlotOnScreen;
+		_notificationCenterWindowPlacer.BeginPlacement(placementBar, placementSlot);
+		AppLogger.Log($"Taskbar: legacy quick action {part} starts notification-centre placement");
 		TaskbarActivator.AllowForegroundActivation();
 		TaskbarShellHost? shellHost = _taskbarShellHost;
-		Action openFallback = () => ShellPanelLauncher.OpenPanelOrNotificationCenter(settingsUri);
+		Action openFallback = () =>
+		{
+			AppLogger.Log($"Taskbar: legacy quick action {part} fell back to {settingsUri} / Action Center");
+			// The tray-click probe waits two seconds, so re-arm the placement before the fallback opens Action Center.
+			PostToMainThread(() => _notificationCenterWindowPlacer.BeginPlacement(placementBar, placementSlot));
+			ShellPanelLauncher.OpenPanelOrNotificationCenter(settingsUri);
+		};
 		if (shellHost != null)
 		{
 			shellHost.ClickQuickSettingsIcon(part, glyphBounds, MouseButton.Left, openFallback);

@@ -75,6 +75,16 @@ internal sealed partial class IslandController
 			_taskbarFlyoutVisible = notificationCenterTracked || quickSettingsTracked ||
 				TaskbarActivator.IsTaskbarProcess(foregroundWindow, includeShellHost: true);
 		}
+		else if (_notificationCenterWindowPlacer.IsPlacementActive() || _quickSettingsWindowPlacer.IsPlacementActive())
+		{
+			// A fallback can arm a fresh session after the shell window is already in front.
+			bool notificationCenterTracked = _notificationCenterWindowPlacer.TryTrackWindow(foregroundWindow, tickCount);
+			bool quickSettingsTracked = _quickSettingsWindowPlacer.TryTrackWindow(foregroundWindow, tickCount);
+			if (notificationCenterTracked || quickSettingsTracked)
+			{
+				_taskbarFlyoutVisible = true;
+			}
+		}
 		_quickSettingsWindowPlacer.ExpireSession(tickCount);
 		_notificationCenterWindowPlacer.ExpireSession(tickCount);
 		if (_taskbarFlyoutVisible && Win32NativeApi.GetWindowRect(foregroundWindow, out NativeRect flyoutBounds))
