@@ -5,8 +5,14 @@ using System.Windows.Threading;
 using Glimbar.App;
 using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
+using SkiaSharp;
 
 namespace Glimbar.Windowing;
+
+internal readonly record struct WidgetSurfaceChrome(bool ShowResizeGrip, bool GripActive, double Scale)
+{
+	public static WidgetSurfaceChrome Hidden => new(false, false, 1.0);
+}
 
 internal sealed class LayeredWidgetSurface : IDisposable
 {
@@ -36,32 +42,59 @@ internal sealed class LayeredWidgetSurface : IDisposable
 	private nint _previousBitmap;
 	private nint _pixelBuffer;
 	private PixelSize _size;
+	private byte[]? _basePixels;
+	private WidgetSurfaceChrome _chrome = WidgetSurfaceChrome.Hidden;
 	private bool _presentFailureLogged;
 	private DispatcherOperation? _scheduledUpdate;
 
 	// Keep the window procedure alive for as long as the surface owns the widget.
 	public HwndSourceHook? WindowMessageHook { get; set; }
 
-	public bool Update(nint hWnd, byte[] pixels, int width, int height)
+	public bool Update(nint hWnd, byte[] pixels, int width, int height, WidgetSurfaceChrome chrome = default)
 	{
 		if (hWnd == 0 || width <= 0 || height <= 0 || (long)width * height > pixels.Length / BytesPerPixel)
 		{
 			return false;
 		}
-		if (!EnsureSurface(width, height))
+		int length = width * height * BytesPerPixel;
+		if (_basePixels == null || _basePixels.Length != length)
 		{
-			return false;
+			_basePixels = new byte[length];
 		}
-		Marshal.Copy(pixels, 0, _pixelBuffer, width * height * BytesPerPixel);
-		return PresentLayeredWindow(hWnd);
+		Buffer.BlockCopy(pixels, 0, _basePixels, 0, length);
+		_chrome = chrome;
+		return PresentPixels(hWnd, width, height);
 	}
 
 	public void UpdateWindow(nint hWnd)
 	{
 		if (_pixelBuffer != 0 && hWnd != 0)
-		{
 			PresentLayeredWindow(hWnd);
+	}
+
+	public void SetChrome(nint hWnd, WidgetSurfaceChrome chrome)
+	{
+		if (_chrome == chrome)
+			return;
+		_chrome = chrome;
+		if (hWnd != 0 && _pixelBuffer != 0 && _basePixels != null)
+			PresentPixels(hWnd, _size.Width, _size.Height);
+	}
+
+	private bool PresentPixels(nint hWnd, int width, int height)
+	{
+		if (_basePixels == null || !EnsureSurface(width, height))
+			return false;
+		int length = width * height * BytesPerPixel;
+		Marshal.Copy(_basePixels, 0, _pixelBuffer, length);
+		if (_chrome.ShowResizeGrip)
+		{
+			var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+			using var surface = SKSurface.Create(info, _pixelBuffer, width * BytesPerPixel);
+			if (surface != null)
+				WidgetGripPainter.Draw(surface.Canvas, width, height, _chrome.Scale, _chrome.GripActive);
 		}
+		return PresentLayeredWindow(hWnd);
 	}
 
 	public void ScheduleUpdate(Dispatcher dispatcher, nint hWnd)

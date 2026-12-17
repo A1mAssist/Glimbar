@@ -9,6 +9,7 @@ public static class WidgetSizeRules
 	public const int MaxTileSize = 220;
 	public const int DefaultTileSize = 100;
 	public const int SizeStep = 10;
+	public const int DragSnapStep = 5;
 	public const double CornerHitRadius = 28;
 
 	public static int ResolveSize(WidgetTiles tiles, int? explicitSize, int seed) =>
@@ -28,18 +29,23 @@ public static class WidgetSizeRules
 	{
 		double horizontal = right - x, vertical = bottom - y;
 		return right >= CornerHitRadius && bottom >= CornerHitRadius && horizontal >= 0 && vertical >= 0 &&
-			horizontal + vertical <= CornerHitRadius;
+			horizontal <= CornerHitRadius && vertical <= CornerHitRadius;
 	}
 
-	public static int ScaleSizeByDelta(WidgetTiles tiles, int baseSize, double width, double height, double dx, double dy)
+	public static int ScaleSizeByDelta(WidgetTiles tiles, int baseSize, double width, double height, double dx, double dy,
+		bool snap = true)
 	{
 		double diagonalSquared = width * width + height * height;
 		if (width <= 0 || height <= 0 || diagonalSquared <= 0) return baseSize;
 		// Project the dragged corner onto the original diagonal to keep the aspect ratio.
 		double scale = (width * (width + dx) + height * (height + dy)) / diagonalSquared;
-		return ClampTileSize(tiles, (int)Math.Round(baseSize * Math.Max(0.05, scale)));
+		double raw = baseSize * Math.Max(0.05, scale);
+		int size = snap
+			? (int)Math.Round(raw / DragSnapStep) * DragSnapStep
+			: (int)Math.Round(raw);
+		return ClampTileSize(tiles, size);
 	}
 
-	public static float ScaleForPercent(float baseValue, int sizePercent) =>
-		baseValue * Math.Clamp(sizePercent, MinTileSize, MaxTileSize) / 100f;
+	public static float ScaleForPercent(WidgetTiles tiles, float baseValue, int sizePercent) =>
+		baseValue * ClampTileSize(tiles, sizePercent) / 100f;
 }

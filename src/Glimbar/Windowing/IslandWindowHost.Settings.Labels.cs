@@ -225,6 +225,8 @@ internal static partial class IslandWindowHost
 		public static readonly SettingText DayClockStyle = new("Desktop layout");
 		public static readonly SettingText DayClockColour = new("Desktop colour");
 		public static readonly SettingText ClearDesktopWidgets = new("Take all widgets off the desktop");
+		public static readonly SettingText ArrangeDesktopWidgets = new("Arrange desktop widgets",
+			"Lines up desktop widgets in a tidy grid on each screen without changing their size.");
 		public static readonly SettingText LockDesktopWidgets = new("Lock desktop widgets",
 			"Widgets on the desktop stay where they are and keep their size: dragging one, dragging its corner or scrolling over it does nothing. Their buttons, lists and right-click menu still work. A desktop widget's right-click menu has this switch too.");
 		public static readonly SettingText CalendarFeed = new("Calendar feed",

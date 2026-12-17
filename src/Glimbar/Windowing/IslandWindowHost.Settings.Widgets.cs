@@ -40,25 +40,47 @@ internal static partial class IslandWindowHost
 		private void BuildDesktopAndCalendarSettings(StackPanel panel, WidgetShelfSettings shelf)
 		{
 			var desktopHint = CreateTextBlock(
-				"Drag a widget off the open island to keep it on your desktop. Drag it there to move it, drag its bottom-right corner or scroll over it to resize it, and right-click it to take it away.",
+				"Drag a widget off the open island to keep it on your desktop. Drag it there to move it — edges and other widgets snap into place, hold Alt to place it freely, and press Esc to cancel. Drag the visible corner handle or scroll over it to resize it; hold Alt for fine steps. Right-click it to reset its size, arrange the desktop widgets, or take it away.",
 				_secondaryTextBrush, 11.5);
 			desktopHint.Margin = new Thickness(0, 0, 0, 6);
 			panel.Children.Add(desktopHint);
 
+			Func<bool, bool> lockToggle = Toggle((state, enabled) => state with { LockDesktopWidgets = enabled });
 			_lockDesktopWidgetsRow = BuildToggleRow(Labels.LockDesktopWidgets,
-				Current.LockDesktopWidgets, Toggle((state, enabled) => state with { LockDesktopWidgets = enabled }));
+				Current.LockDesktopWidgets, enabled =>
+				{
+					bool result = lockToggle(enabled);
+					shelf.RefreshWidgetSelection(null);
+					return result;
+				});
 			var lockSection = BuildSettingsSection(_lockDesktopWidgetsRow);
 			lockSection.Margin = new Thickness(0, 0, 0, 10);
 			panel.Children.Add(lockSection);
 
-			if (Context.ClearDesktopWidgets is { } clearDesktopWidgets)
+			if (Context.ArrangeDesktopWidgets != null || Context.ClearDesktopWidgets != null)
 			{
-				var clearButton = shelf.ClearDesktopButton = CreateTextButton(Labels.ClearDesktopWidgets.Title, clearDesktopWidgets);
-				ToolTipService.SetShowOnDisabled(clearButton, true);
-				RegisterSearchableSettingRow(Labels.ClearDesktopWidgets, clearButton);
-				clearButton.HorizontalAlignment = HorizontalAlignment.Left;
-				clearButton.Margin = new Thickness(0, 0, 0, 14);
-				panel.Children.Add(clearButton);
+				var actions = new StackPanel
+				{
+					Orientation = Orientation.Horizontal,
+					HorizontalAlignment = HorizontalAlignment.Left,
+					Margin = new Thickness(0, 0, 0, 14)
+				};
+				if (Context.ArrangeDesktopWidgets is { } arrange)
+				{
+					var arrangeButton = shelf.ArrangeDesktopButton = CreateTextButton(Labels.ArrangeDesktopWidgets.Title, arrange);
+					ToolTipService.SetShowOnDisabled(arrangeButton, true);
+					RegisterSearchableSettingRow(Labels.ArrangeDesktopWidgets, arrangeButton);
+					arrangeButton.Margin = new Thickness(0, 0, 10, 0);
+					actions.Children.Add(arrangeButton);
+				}
+				if (Context.ClearDesktopWidgets is { } clearDesktopWidgets)
+				{
+					var clearButton = shelf.ClearDesktopButton = CreateTextButton(Labels.ClearDesktopWidgets.Title, clearDesktopWidgets);
+					ToolTipService.SetShowOnDisabled(clearButton, true);
+					RegisterSearchableSettingRow(Labels.ClearDesktopWidgets, clearButton);
+					actions.Children.Add(clearButton);
+				}
+				panel.Children.Add(actions);
 			}
 
 			panel.Children.Add(BuildSettingsSection(

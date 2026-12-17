@@ -4,7 +4,9 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using Glimbar.App;
+using Glimbar.Core.Formatting;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Interop;
@@ -15,18 +17,36 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
+	private static readonly Dictionary<string, WidgetContextMenu> _widgetContexts = new(StringComparer.Ordinal);
+
 	internal static Action? WidgetVisibilityChanged { get; set; }
 
 	internal static bool WidgetsLocked
 	{
 		get => _widgetsLocked;
-		set => _widgetsLocked = value;
+		set
+		{
+			if (_widgetsLocked == value)
+				return;
+			_widgetsLocked = value;
+			void RefreshChrome()
+			{
+				foreach (WidgetContextMenu context in _widgetContexts.Values)
+					context.ApplyChrome();
+			}
+			Dispatcher dispatcher = GetUiDispatcher();
+			if (dispatcher.CheckAccess())
+				RefreshChrome();
+			else
+				dispatcher.BeginInvoke(new Action(RefreshChrome));
+		}
 	}
 
 	public static void SyncDesktopWidgets(IReadOnlyList<DesktopWidget> widgets,
 		Action<DesktopWidget> onMenuAction, Action<string> onMenuOpen, Action<string, Hit> onHit,
 		Action<string, int> onScroll, Action<string, int> onCtrlScroll, Action<string, ResizeDrag> onResize,
-		Action<string> onRemove, Action<string> onSettings, Action<bool> onLockChanged)
+		Action<string> onRemove, Action<string> onSettings, Action<bool> onLockChanged,
+		Action<string> onResetSize, Action<string> onArrange)
 	{
 		GetUiDispatcher().BeginInvoke(() =>
 		{
@@ -40,17 +60,23 @@ internal static partial class IslandWindowHost
 
 			foreach (var widget in widgets)
 			{
-				if (_widgetWindows.TryGetValue(widget.Tile, out var existing))
-				{
-					UpdateWidgetWindow(existing, widget);
-					continue;
-				}
 				if (!Enum.TryParse<WidgetTiles>(NameTagStripper.StripTag(widget.Tile), out var kind)
 					|| !WidgetListNormalizer.AllTiles.Contains(kind))
 					continue;
+				bool standalone = WidgetTypeRules.IsStandalone(WidgetTypeRules.ForDisplay(kind, ClockStyle));
+				if (_widgetWindows.TryGetValue(widget.Tile, out var existing) &&
+					_widgetContexts.TryGetValue(widget.Tile, out WidgetContextMenu? context) &&
+					context.IsStandaloneWidget == standalone)
+				{
+					context.UpdateWidgetState(widget);
+					UpdateWidgetWindow(existing, widget);
+					continue;
+				}
+				if (existing != null)
+					CloseWidgetWindow(widget.Tile);
 
-				var window = CreateDesktopWidgetWindow(widget.Tile, onMenuAction, onMenuOpen, onHit,
-					onScroll, onCtrlScroll, onResize, onRemove, onSettings, onLockChanged);
+				var window = CreateDesktopWidgetWindow(widget, onMenuAction, onMenuOpen, onHit,
+					onScroll, onCtrlScroll, onResize, onRemove, onSettings, onLockChanged, onResetSize, onArrange);
 				ShowWidgetWindow(window, widget);
 			}
 			UpdateTopmostWindows();
@@ -64,6 +90,7 @@ internal static partial class IslandWindowHost
 	{
 		_widgetWindows[tile].Close();
 		_widgetWindows.Remove(tile);
+		_widgetContexts.Remove(tile);
 		_tilePictures.Remove(tile);
 		_tileOrigins.TryRemove(tile, out _);
 		_tileHandles.TryRemove(tile, out _);
@@ -82,7 +109,7 @@ internal static partial class IslandWindowHost
 		window.StateChanged += (_, _) => WidgetVisibilityChanged?.Invoke();
 		window.Show();
 		MoveWindowToPixels(window, widget.X, widget.Y);
-		MoveWidgetOntoNearestMonitor(window);
+		ConstrainWidgetWindow(tile, window, commit: true);
 		KeepWindowTopmost(window);
 		RegisterTileWindow(tile, window);
 	}
@@ -100,7 +127,7 @@ internal static partial class IslandWindowHost
 			MoveWindowToPixels(window, widget.X, widget.Y);
 		if (needsRestore)
 			Win32NativeApi.ShowWindow(handle, 4);
-		MoveWidgetOntoNearestMonitor(window);
+		ConstrainWidgetWindow(widget.Tile, window, commit: true);
 		if (moved || needsRestore)
 		{
 			KeepWindowTopmost(window);
@@ -108,17 +135,14 @@ internal static partial class IslandWindowHost
 		}
 	}
 
-	private static void MoveWidgetOntoNearestMonitor(Window window)
+	private static void ConstrainWidgetWindow(string tile, Window window, bool commit)
 	{
 		nint handle = new WindowInteropHelper(window).Handle;
 		if (handle == 0 || !Win32NativeApi.GetWindowRect(handle, out var bounds))
 			return;
 
 		var center = new PixelPoint { X = bounds.Left + bounds.Width / 2, Y = bounds.Top + bounds.Height / 2 };
-		if (Win32NativeApi.MonitorFromPoint(center, 0u) != 0)
-			return;
-
-		nint nearest = Win32NativeApi.MonitorFromPoint(center, 2u);
+		nint nearest = Win32NativeApi.MonitorFromPoint(center, Win32NativeApi.MonitorDefaultToNearest);
 		var monitor = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
 		if (nearest == 0 || !Win32NativeApi.GetMonitorInfo(nearest, ref monitor))
 			return;
@@ -126,8 +150,17 @@ internal static partial class IslandWindowHost
 		var area = monitor.WorkArea;
 		int x = Math.Clamp(bounds.Left, area.Left, Math.Max(area.Left, area.Right - bounds.Width));
 		int y = Math.Clamp(bounds.Top, area.Top, Math.Max(area.Top, area.Bottom - bounds.Height));
-		Win32NativeApi.SetWindowPos(handle, 0, x, y, 0, 0, 21u);
-		AppLogger.Log($"Widgets: a widget off every screen moved onto the nearest one ({x},{y})");
+		bool moved = x != bounds.Left || y != bounds.Top;
+		if (moved)
+		{
+			Win32NativeApi.SetWindowPos(handle, 0, x, y, 0, 0, 21u);
+			RegisterTileWindow(tile, window);
+		}
+		if (!commit || !_widgetContexts.TryGetValue(tile, out WidgetContextMenu? context) ||
+			context.IsResizing || context.IsDragging)
+			return;
+		double scale = GetSystemDpiScale();
+		context.CommitMovedPosition(x / scale, y / scale);
 	}
 
 	private static void RegisterTileWindow(string tile, Window window)

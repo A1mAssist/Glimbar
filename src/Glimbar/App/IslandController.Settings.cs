@@ -35,6 +35,7 @@ internal sealed partial class IslandController
 		privacyApps: GetPrivacyApps,
 		isVolumeFlyoutHidden: () => _volumeFlyoutHider.HasFlyout())
 	{
+		ArrangeDesktopWidgets = () => PostToMainThread(() => ArrangeDesktopWidgets(null)),
 		RunCaptureAction = action => PostToMainThread(() =>
 		{
 			// The settings window has just minimized. Use the same actions as the island's capture library.

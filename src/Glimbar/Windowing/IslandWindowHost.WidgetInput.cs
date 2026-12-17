@@ -16,11 +16,12 @@ internal static partial class IslandWindowHost
 {
 	internal static string ClockStyle { get; set; } = "world";
 
-	internal static Window CreateDesktopWidgetWindow(string tile, Action<DesktopWidget> onMove,
+	internal static Window CreateDesktopWidgetWindow(DesktopWidget widget, Action<DesktopWidget> onMove,
 		Action<string> onRemoveFromDesktop, Action<string, Hit> onHit, Action<string, int> onScroll,
 		Action<string, int> onCtrlScroll, Action<string, ResizeDrag> onResize, Action<string> onPickColor,
-		Action<string> onRestyle, Action<bool> onLockChanged)
+		Action<string> onRestyle, Action<bool> onLockChanged, Action<string> onResetSize, Action<string> onArrange)
 	{
+		string tile = widget.Tile;
 		var window = new Window
 		{
 			Title = GlimbarLocalization.Translate("Glimbar widget"),
@@ -53,8 +54,12 @@ internal static partial class IslandWindowHost
 			OnRemoveFromDesktop = onRemoveFromDesktop,
 			OnLockChanged = onLockChanged,
 			OnPickColor = onPickColor,
-			OnRestyle = onRestyle
+			OnRestyle = onRestyle,
+			OnResetSize = onResetSize,
+			OnArrange = onArrange,
+			CurrentWidget = widget
 		};
+		_widgetContexts[tile] = interaction;
 		window.MouseWheel += interaction.OnMouseWheel;
 		window.SourceInitialized += interaction.OnSourceInitialized;
 		window.Closed += interaction.OnWindowClosed;
@@ -64,6 +69,7 @@ internal static partial class IslandWindowHost
 		window.LostMouseCapture += interaction.OnLostMouseCapture;
 		window.MouseLeftButtonDown += interaction.OnMouseLeftButtonDown;
 		window.MouseMove += interaction.OnMouseMove;
+		window.MouseEnter += interaction.OnMouseEnter;
 		window.MouseLeave += interaction.OnMouseLeave;
 		window.MouseRightButtonUp += interaction.OnMouseRightButtonUp;
 		return window;

@@ -30,6 +30,8 @@ internal sealed record SettingsContext
 
 	public Action? ClearDesktopWidgets { get; set; }
 
+	public Action? ArrangeDesktopWidgets { get; set; }
+
 	public Action<string>? RunCaptureAction { get; init; }
 
 	public Action? RequestUpdateRestart { get; init; }

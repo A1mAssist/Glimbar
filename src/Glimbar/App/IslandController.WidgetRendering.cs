@@ -201,7 +201,8 @@ internal sealed partial class IslandController
 		var tile = widget.Tile;
 		try
 		{
-			float widgetScale = WidgetSizeRules.ScaleForPercent(_widgetBaseScale, widget.Size ?? WidgetSizeRules.DefaultTileSize);
+			float widgetScale = WidgetSizeRules.ScaleForPercent(tile, _widgetBaseScale,
+				widget.Size ?? WidgetSizeRules.DefaultTileSize);
 			if (_desktopWidgetGlassBackdrop is { } wallpaper && IslandWindowHost.TryGetTileOrigin(key, out var origin))
 			{
 				var size = MeasureWidgetTile(window, tile);
@@ -276,7 +277,7 @@ internal sealed partial class IslandController
 			if (tile == WidgetTiles.None || WidgetTypeRules.IsStandalone(tile) || !IsDesktopWidgetOnScreen(key) ||
 				!IslandWindowHost.TryGetTileOrigin(key, out var origin)) continue;
 			var size = MeasureWidgetTile(host, tile);
-			float scale = _widgetRenderScaleByWidget[key] * WidgetSizeRules.ScaleForPercent(_widgetBaseScale,
+			float scale = _widgetRenderScaleByWidget[key] * WidgetSizeRules.ScaleForPercent(tile, _widgetBaseScale,
 				widget.Size ?? WidgetSizeRules.DefaultTileSize);
 			int padding = (int)(16 * scale);
 			bounds[key] = new NativeRect

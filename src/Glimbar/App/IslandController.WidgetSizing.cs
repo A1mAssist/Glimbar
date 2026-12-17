@@ -27,7 +27,7 @@ internal sealed partial class IslandController
 			return;
 		}
 
-		int size = WidgetSizeRules.ScaleSizeByDelta(tile, startSize, drag.Width, drag.Height, drag.Dx, drag.Dy);
+		int size = WidgetSizeRules.ScaleSizeByDelta(tile, startSize, drag.Width, drag.Height, drag.Dx, drag.Dy, drag.Snap);
 		if (currentSize == size) return;
 		_pendingSettingsUpdates.Enqueue(settings => settings with
 		{
@@ -40,7 +40,11 @@ internal sealed partial class IslandController
 	private float GetDesktopWidgetSizeScale(string widgetName)
 	{
 		var widget = _settings.DesktopWidgets.FirstOrDefault(item => item.Tile == widgetName);
-		return WidgetSizeRules.ScaleForPercent(_widgetBaseScale, widget?.Size ?? WidgetSizeRules.DefaultTileSize);
+		WidgetTiles tile = Enum.TryParse<WidgetTiles>(NameTagStripper.StripTag(widgetName), out var parsed)
+			? WidgetTypeRules.ForDisplay(parsed, _settings.ClockStyle)
+			: WidgetTiles.None;
+		return WidgetSizeRules.ScaleForPercent(tile, _widgetBaseScale,
+			widget?.Size ?? WidgetTypeRules.DefaultSize(tile, _settings.DayClockSize));
 	}
 
 	private TilePicture? RenderDesktopWidgetTile(IslandWindow host, WidgetTiles tile, float? pixelScale = null,

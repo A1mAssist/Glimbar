@@ -25,6 +25,8 @@ internal static partial class IslandWindowHost
 
 		internal Button? ClearDesktopButton;
 
+		internal Button? ArrangeDesktopButton;
+
 		public Dictionary<WidgetTiles, (Border Button, Shape Icon)> DesktopToggles = [];
 
 		public Dictionary<WidgetTiles, (Border Badge, TextBlock Number, Border Card)> IslandSelectionControls = [];
@@ -63,6 +65,14 @@ internal static partial class IslandWindowHost
 				clear.IsEnabled = desktopTiles.Count > 0;
 				clear.ToolTip = clear.IsEnabled ? null : GlimbarLocalization.Translate("There are no widgets on the desktop.");
 				AutomationProperties.SetHelpText(clear, clear.ToolTip as string ?? "");
+			}
+			if (ArrangeDesktopButton is { } arrange)
+			{
+				arrange.IsEnabled = desktopTiles.Count > 0 && !settings.LockDesktopWidgets;
+				arrange.ToolTip = arrange.IsEnabled ? null : GlimbarLocalization.Translate(desktopTiles.Count == 0
+					? "There are no widgets on the desktop."
+					: "Unlock desktop widgets to arrange them.");
+				AutomationProperties.SetHelpText(arrange, arrange.ToolTip as string ?? "");
 			}
 			foreach (var (tile, (desktopButton, desktopIcon)) in DesktopToggles)
 			{

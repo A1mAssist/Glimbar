@@ -12,16 +12,8 @@ public static class WidgetPlacement
 
 	public static (double X, double Y) FindFreePosition(IReadOnlyList<(double X, double Y)> taken, double left, double top, double width, double height)
 	{
-		for (double x = left + width - Margin - WidgetWidth; x >= left + Margin; x -= WidgetWidth + Margin)
-		{
-			for (double y = top + Margin; y + WidgetHeight <= top + height; y += WidgetHeight + Margin)
-			{
-				if (taken.All(point => Math.Abs(point.X - x) >= WidgetWidth || Math.Abs(point.Y - y) >= WidgetHeight))
-				{
-					return (x, y);
-				}
-			}
-		}
-		return (left + Margin, top + Margin);
+		var occupied = taken.Select(point => new WidgetRect(point.X, point.Y, WidgetWidth, WidgetHeight)).ToArray();
+		return WidgetLayoutEngine.FindFreeSpot(new WidgetRect(left, top, width, height), occupied, WidgetWidth, WidgetHeight,
+			Margin, Margin);
 	}
 }

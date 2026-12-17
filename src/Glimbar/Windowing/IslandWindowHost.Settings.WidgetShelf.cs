@@ -53,7 +53,8 @@ internal static partial class IslandWindowHost
 		};
 	}
 
-	internal static IReadOnlyList<DesktopWidget> ToggleWidget(IReadOnlyList<DesktopWidget> widgets, WidgetTiles tile, string? clockStyle = null)
+	internal static IReadOnlyList<DesktopWidget> ToggleWidget(IReadOnlyList<DesktopWidget> widgets, WidgetTiles tile,
+		string? clockStyle = null, int dayClockSize = DatePartFormatter.DefaultTileSize)
 	{
 		if (!WidgetListNormalizer.AllTiles.Contains(tile)) return widgets;
 		string tileName = tile.ToString();
@@ -61,14 +62,28 @@ internal static partial class IslandWindowHost
 		if (enabled)
 			return RemoveWidgetInstances(widgets, tileName);
 
-		Rect area = SystemParameters.WorkArea;
-		if (WidgetTypeRules.ForDisplay(tile, clockStyle) == WidgetTiles.DayClock)
+		if (!TryGetPrimaryWorkAreaDip(out WidgetRect area))
+			area = new WidgetRect(SystemParameters.WorkArea.Left, SystemParameters.WorkArea.Top,
+				SystemParameters.WorkArea.Width, SystemParameters.WorkArea.Height);
+		nint primaryMonitor = GetPrimaryMonitorHandle();
+		var occupied = new List<WidgetRect>();
+		foreach (DesktopWidget widget in widgets)
 		{
-			var clock = new DesktopWidget(tileName, area.Left + (area.Width - 440) / 2, area.Top + area.Height * 0.12);
-			return Array.AsReadOnly<DesktopWidget>([.. widgets, clock]);
+			if (!Enum.TryParse<WidgetTiles>(NameTagStripper.StripTag(widget.Tile), out WidgetTiles existingTile))
+				continue;
+			WidgetTiles display = WidgetTypeRules.ForDisplay(existingTile, clockStyle);
+			int size = WidgetSizeRules.ResolveSize(display, widget.Size, dayClockSize);
+			WidgetRect rect;
+			if (!TryGetTileRectDip(widget.Tile, out rect))
+			{
+				var (width, height) = WidgetLayoutEngine.EstimateSize(display, size, dayClockSize);
+				rect = new WidgetRect(widget.X, widget.Y, width, height);
+			}
+			if (GetMonitorHandleAt(rect.CenterX, rect.CenterY) == primaryMonitor)
+				occupied.Add(rect);
 		}
-		var taken = widgets.Select(widget => (widget.X, widget.Y)).ToArray();
-		var (x, y) = WidgetPlacement.FindFreePosition(taken, area.Left, area.Top, area.Width, area.Height);
+		var newSize = GetNominalWidgetSize(tile, clockStyle, null, dayClockSize);
+		var (x, y) = WidgetLayoutEngine.FindFreeSpot(area, occupied, newSize.Width, newSize.Height);
 		return Array.AsReadOnly<DesktopWidget>([.. widgets, new DesktopWidget(tileName, x, y)]);
 	}
 
@@ -264,7 +279,10 @@ internal static partial class IslandWindowHost
 		desktopToggle.MouseLeftButtonUp += (object obj, MouseButtonEventArgs mouseButtonEvent) =>
 		{
 			mouseButtonEvent.Handled = true;
-			shelf.UpdateSettings(current => current with { DesktopWidgets = ToggleWidget(current.DesktopWidgets, tileKind, current.ClockStyle) });
+			shelf.UpdateSettings(current => current with
+			{
+				DesktopWidgets = ToggleWidget(current.DesktopWidgets, tileKind, current.ClockStyle, current.DayClockSize)
+			});
 			shelf.RefreshWidgetSelection(null);
 		};
 		DockPanel header = new DockPanel

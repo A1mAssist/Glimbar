@@ -19,6 +19,8 @@ internal static partial class IslandWindowHost
 	internal const int WidgetMenuLock = 6;
 	internal const int WidgetMenuSettings = 7;
 	internal const int WidgetMenuRemove = 8;
+	internal const int WidgetMenuResetSize = 9;
+	internal const int WidgetMenuArrange = 10;
 
 	private static List<TrayMenuItem> BuildWidgetMenuItems(string kind, bool isTodoWidget, bool widgetsLocked, string? style)
 	{
@@ -28,9 +30,12 @@ internal static partial class IslandWindowHost
 			items.Add(new TrayMenuItem(WidgetMenuEditText, GlimbarLocalization.Translate("Change text...")));
 		}
 		items.Add(new TrayMenuItem(WidgetMenuBigger, GlimbarLocalization.Translate("Bigger"),
+			enabled: !widgetsLocked,
 			shortcut: isTodoWidget ? GlimbarLocalization.Translate("Ctrl+Scroll up") : GlimbarLocalization.Translate("Scroll up")));
 		items.Add(new TrayMenuItem(WidgetMenuSmaller, GlimbarLocalization.Translate("Smaller"),
+			enabled: !widgetsLocked,
 			shortcut: isTodoWidget ? GlimbarLocalization.Translate("Ctrl+Scroll down") : GlimbarLocalization.Translate("Scroll down")));
+		items.Add(new TrayMenuItem(WidgetMenuResetSize, GlimbarLocalization.Translate("Reset size"), enabled: !widgetsLocked));
 		if (WidgetTypeRules.IsStandalone(kind, style) && kind != "Text")
 		{
 			items.Add(new TrayMenuItem(WidgetMenuColour, GlimbarLocalization.Translate("Colour...")));
@@ -40,6 +45,7 @@ internal static partial class IslandWindowHost
 			}
 		}
 		items.Add(TrayMenuItem.Separator);
+		items.Add(new TrayMenuItem(WidgetMenuArrange, GlimbarLocalization.Translate("Arrange desktop widgets"), enabled: !widgetsLocked));
 		items.Add(new TrayMenuItem(WidgetMenuLock, GlimbarLocalization.Translate("Lock widgets"), widgetsLocked));
 		items.Add(new TrayMenuItem(WidgetMenuSettings, GlimbarLocalization.Translate("Widget settings")));
 		items.Add(new TrayMenuItem(WidgetMenuRemove, GlimbarLocalization.Translate("Remove from desktop")));
