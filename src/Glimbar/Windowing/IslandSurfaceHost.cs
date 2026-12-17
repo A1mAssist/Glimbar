@@ -30,19 +30,26 @@ internal sealed partial class IslandSurfaceHost : Border
 
 		public string Artist { get; set; }
 
+		public string Album { get; set; }
+
 		public double Length { get; set; }
 
-		public Song(string title, string artist, double length)
+		public string CoverResource { get; set; }
+
+		public Song(string title, string artist, string album, double length, string coverResource)
 		{
 			Title = title;
 			Artist = artist;
+			Album = album;
 			Length = length;
+			CoverResource = coverResource;
 		}
 
-		public void Deconstruct(out string title, out string artist, out double length)
+		public void Deconstruct(out string title, out string artist, out string album, out double length)
 		{
 			title = Title;
 			artist = Artist;
+			album = Album;
 			length = Length;
 		}
 	}
@@ -114,11 +121,15 @@ internal sealed partial class IslandSurfaceHost : Border
 	private const float IslandWidth = 760f;
 	private const double SlowFrameIntervalSeconds = 1.0 / 30.0;
 	private const double VolumeHintDurationSeconds = 0.9;
+	private const double PreviewStartSeconds = 63;
 	private static readonly Song[] PreviewTracks =
 	[
-		new("Passionfruit", "Drake", 299),
-		new("The Ferry Home Was Running Eleven Minutes Late Again", "Wrenna Soleby", 269),
-		new("Slow Magnets", "Tove Lindqvale", 183)
+		new("Passionfruit", "Drake", "More Life", 299, "Glimbar.Assets.preview.passionfruit.jpg"),
+		new("Whisper My Name", "Drake", "ICEMAN", 222, "Glimbar.Assets.preview.whisper-my-name.jpg"),
+		new("poster boy", "2hollis", "2", 121, "Glimbar.Assets.preview.poster-boy.jpg"),
+		new("炸弹爱", "Africakid & ATM Hanson", "GAMEBOI", 166, "Glimbar.Assets.preview.bomb-love.jpg"),
+		new("机会到了我们出", "卡力老虎 & Jesse Margiela", "商业与玩法", 206, "Glimbar.Assets.preview.chance-is-here.jpg"),
+		new("VOGUE (feat. Tame Impala & FKA twigs)", "Don Toliver", "NITROUS", 187, "Glimbar.Assets.preview.vogue.jpg")
 	];
 
 	private readonly Image _surfaceImage = new()
@@ -147,6 +158,8 @@ internal sealed partial class IslandSurfaceHost : Border
 	private bool _forceFullFrame = true;
 	private bool _isActive;
 	private bool _isUnloading;
+	private bool _hasBeenVisible;
+	private bool _leftPreview;
 	private Window? _owner;
 	private double _minimizedAt = double.NaN;
 
@@ -156,9 +169,9 @@ internal sealed partial class IslandSurfaceHost : Border
 	private double _hoverStartedSeconds = double.NaN;
 	private bool _hoverExpanded;
 	private double _suppressInteractionUntilSeconds = double.NegativeInfinity;
-	private int _trackIndex;
+	private int _trackIndex = Random.Shared.Next(PreviewTracks.Length);
 	private bool _isPlaying = true;
-	private double _playbackSeconds = 63;
+	private double _playbackSeconds = PreviewStartSeconds;
 	private float _volume = 0.7f;
 	private bool _isMuted;
 	private double _volumeHintUntilSeconds = double.NegativeInfinity;
@@ -302,6 +315,19 @@ internal sealed partial class IslandSurfaceHost : Border
 
 	private void OnVisibilityChanged(object sender, DependencyPropertyChangedEventArgs args)
 	{
+		if (IsVisible)
+		{
+			if (_leftPreview)
+			{
+				RandomizePreviewTrack();
+			}
+			_hasBeenVisible = true;
+			_leftPreview = false;
+		}
+		else if (_hasBeenVisible)
+		{
+			_leftPreview = true;
+		}
 		UpdateActivity();
 	}
 
@@ -506,6 +532,14 @@ internal sealed partial class IslandSurfaceHost : Border
 		_renderer?.BeginTrackTransition(delta);
 		_trackIndex = (_trackIndex + delta + PreviewTracks.Length) % PreviewTracks.Length;
 		_playbackSeconds = 0;
+		InvalidateSurface();
+	}
+
+	private void RandomizePreviewTrack()
+	{
+		_trackIndex = Random.Shared.Next(PreviewTracks.Length);
+		_playbackSeconds = PreviewStartSeconds;
+		_renderer?.BeginTrackTransition(0);
 		InvalidateSurface();
 	}
 

@@ -117,7 +117,7 @@ internal sealed partial class IslandSurfaceHost
 		var timeline = new LyricMediaTimeline(TimeSpan.FromSeconds(_playbackSeconds),
 			TimeSpan.FromSeconds(track.Length), timestamp, _isPlaying);
 		var media = new MediaSnapshot(true, _isPlaying, track.Title, track.Artist, "Glimbar.Preview", timeline,
-			canSeek: true, canSkipNext: true, canSkipPrevious: true, artworkVersion: _trackIndex + 1);
+			canSeek: true, canSkipNext: true, canSkipPrevious: true, artworkVersion: _trackIndex + 1, album: track.Album);
 		var content = new PanelContent { Timer = _focusTimer };
 		canvas.Save();
 		canvas.Translate(_islandLeft, 0f);
