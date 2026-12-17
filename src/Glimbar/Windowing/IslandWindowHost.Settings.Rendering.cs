@@ -92,14 +92,13 @@ internal static partial class IslandWindowHost
 		RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
 		Window? failedWindow = _settingsWindow;
 		// Rendering errors can arrive after Close or from another window on this dispatcher.
-		bool reopen = failedWindow is { IsVisible: true } || _settingsRefreshPending;
+		bool reopen = failedWindow is { IsVisible: true };
 		if (failedWindow != null)
 		{
 			_settingsWindow = null;
 			_settingsContentHost = null;
 			_settingsAppearanceKey = default;
 			_previousSettingsWindow = null;
-			_settingsRefreshPending = false;
 			try
 			{
 				CloseSettingsWindowShell(failedWindow);

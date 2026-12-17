@@ -84,65 +84,21 @@ internal static partial class IslandWindowHost
 
 	private static Border BuildOptionButtons(IReadOnlyList<(string Key, string Label)> options, string selected, Action<string> onSelected, double maxWidth = 300.0)
 	{
-		WrapPanel buttonPanel = new WrapPanel
-		{
-			Orientation = Orientation.Horizontal,
-			VerticalAlignment = VerticalAlignment.Center,
-			MaxWidth = maxWidth
-		};
-		List<ToggleButton> optionButtons = new List<ToggleButton>();
-		var template = CreateOptionButtonTemplate();
-		foreach (var option in options)
-		{
-			string key = option.Key;
-			string label = option.Label;
-			ToggleButton toggleButton = new ToggleButton
-			{
-				Content = GlimbarLocalization.Translate(label),
-				IsChecked = (key == selected),
-				Tag = key,
-				Padding = new Thickness(12.0, 5.0, 12.0, 5.0),
-				Margin = new Thickness(1.0),
-				FontFamily = _bodyFontFamily,
-				FontSize = 12.5,
-				FontWeight = FontWeights.SemiBold,
-				Cursor = Cursors.Hand,
-				Template = template
-			};
-			toggleButton.Checked += (object obj, RoutedEventArgs routedEvent) =>
-			{
-				ToggleButton selectedButton = (ToggleButton)obj;
-				foreach (ToggleButton otherButton in optionButtons)
-				{
-					if (otherButton != selectedButton)
-					{
-						otherButton.IsChecked = false;
-					}
-				}
-				onSelected((string)selectedButton.Tag);
-			};
-			toggleButton.Unchecked += (object obj, RoutedEventArgs routedEvent) =>
-			{
-				if (optionButtons.All((ToggleButton candidate) => candidate.IsChecked != true))
-				{
-					((ToggleButton)obj).IsChecked = true;
-				}
-			};
-			optionButtons.Add(toggleButton);
-			buttonPanel.Children.Add(toggleButton);
-		}
+		OptionButtonStrip optionStrip = new(options, selected, onSelected, maxWidth);
+		WrapPanel buttonPanel = optionStrip.ButtonPanel;
 		Border buttonGroup = new Border
 		{
 			BorderBrush = _controlBorderBrush,
 			BorderThickness = new Thickness(1.0),
 			CornerRadius = new CornerRadius(17.0),
 			Padding = new Thickness(2.0),
-			Child = buttonPanel,
+			Child = optionStrip,
 			VerticalAlignment = VerticalAlignment.Center
 		};
 		buttonPanel.SizeChanged += delegate
 		{
-			double rowHeight = ((optionButtons.Count > 0) ? (optionButtons[0].ActualHeight + 2.0) : 0.0);
+			double rowHeight = (buttonPanel.Children.Count > 0 && buttonPanel.Children[0] is FrameworkElement first
+				? first.ActualHeight + 2.0 : 0.0);
 			buttonGroup.CornerRadius = new CornerRadius((rowHeight > 0.0 && buttonPanel.ActualHeight > rowHeight * 1.5) ? 14 : 17);
 		};
 		return buttonGroup;

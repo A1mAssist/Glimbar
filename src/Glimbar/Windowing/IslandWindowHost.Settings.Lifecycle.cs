@@ -14,8 +14,6 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
-	private static Action? _settingsMorphCompletion;
-
 	public static void ShowSettingsWindow(AppSettings settings, SettingsContext context,
 		Action<Func<AppSettings, AppSettings>> updateSettings)
 	{
@@ -34,8 +32,6 @@ internal static partial class IslandWindowHost
 					ActivateWindow(current);
 					return;
 				}
-				// A second open while the expansion is in flight already has a scheduled activation.
-				if (_settingsRefreshPending && ReferenceEquals(_pushedSettings, settings)) return;
 			}
 			BuildAndShowSettingsWindow(settings, context, updateSettings);
 		});
@@ -76,10 +72,7 @@ internal static partial class IslandWindowHost
 		if (!window.IsVisible && !_isRestoringScroll)
 		{
 			window.LayoutUpdated += state.LogFirstLayout;
-			if (!_settingsRefreshPending)
-				LogSettingsPageMetrics("its pages are built");
-			if (_settingsRefreshPending || TryStartSettingsMorph(window))
-				return;
+			LogSettingsPageMetrics("its pages are built");
 		}
 
 		if (_previousSettingsWindow is { } previous)
@@ -96,27 +89,6 @@ internal static partial class IslandWindowHost
 		ActivateWindow(window);
 		if (firstShow)
 			TrackFirstDraw();
-	}
-
-	private static bool TryStartSettingsMorph(Window window)
-	{
-		if (!LiquidMorphController.AnimationsEnabled || GetSettingsMorphBounds(window) is not { } bounds)
-			return false;
-
-		// Only the current ticket can activate the window, whether the animation or timer finishes first.
-		_settingsRefreshPending = true;
-		var completion = new DispatcherTimerThrottle
-		{
-			RefreshTicket = ++_settingsRefreshTicket,
-			WindowDispatcher = window.Dispatcher,
-			RefreshTimeoutTimer = new DispatcherTimer(DispatcherPriority.Normal, window.Dispatcher) { Interval = _settingsRefreshInterval }
-		};
-		completion.RefreshTimeoutTimer.Tick += completion.OnRefreshTimeout;
-		completion.RefreshTimeoutTimer.Start();
-		var completed = completion.ScheduleRefreshCompletion;
-		_settingsMorphCompletion = completed;
-		LiquidMorphController.AnimateExpansion(bounds.Rect, bounds.Radius, completed);
-		return true;
 	}
 
 	private static void ShowReplacementSettingsWindow(Window window, Window previous, SettingsWindowState state)
@@ -178,14 +150,8 @@ internal static partial class IslandWindowHost
 			if (contentHost.Content == null) return;
 			using var watchdog = StallWatchdog.WatchOperation("Closing settings");
 			CancelSettingsSearch();
-			_settingsRefreshPending = false;
 			SettingsFocusRestorer.RestoreFocus(new WindowInteropHelper(window).Handle);
 			window.Hide();
-			if (_settingsMorphCompletion is { } completed)
-			{
-				LiquidMorphController.CancelExpansion(completed);
-				_settingsMorphCompletion = null;
-			}
 			try
 			{
 				RunDeferredActions();
@@ -299,7 +265,7 @@ internal static partial class IslandWindowHost
 			timer.Stop();
 			if (_settingsCloseTimer != timer) return;
 			_settingsCloseTimer = null;
-			if (_settingsWindow is not { IsVisible: false } window || _settingsRefreshPending)
+			if (_settingsWindow is not { IsVisible: false } window)
 				return;
 
 			CloseSettingsWindowShell(window);

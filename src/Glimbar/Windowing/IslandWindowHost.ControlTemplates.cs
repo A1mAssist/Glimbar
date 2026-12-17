@@ -20,18 +20,8 @@ internal static partial class IslandWindowHost
 	{
 		var option = new ControlTemplate(typeof(ToggleButton))
 		{
-			VisualTree = CreateOptionBorder(14, _secondaryTextBrush, centerContent: true)
+			VisualTree = CreateOptionBorder(14, _secondaryTextBrush, centerContent: true, bindForeground: true)
 		};
-		option.Triggers.Add(new MultiTrigger
-		{
-			Conditions =
-			{
-				new Condition(ToggleButton.IsCheckedProperty, false),
-				new Condition(UIElement.IsMouseOverProperty, true)
-			},
-			Setters = { new Setter(TextElement.ForegroundProperty, _primaryTextBrush, OptionContentPart) }
-		});
-		AddSelectionTriggers(option, ToggleButton.IsCheckedProperty);
 		return option;
 	}
 
@@ -47,7 +37,7 @@ internal static partial class IslandWindowHost
 		return dropDownItem;
 	}
 
-	private static FrameworkElementFactory CreateOptionBorder(double radius, Brush foreground, bool centerContent)
+	private static FrameworkElementFactory CreateOptionBorder(double radius, Brush foreground, bool centerContent, bool bindForeground = false)
 	{
 		var background = new FrameworkElementFactory(typeof(Border), OptionBackgroundPart);
 		background.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
@@ -56,7 +46,17 @@ internal static partial class IslandWindowHost
 
 		var content = new FrameworkElementFactory(typeof(ContentPresenter), OptionContentPart);
 		content.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-		content.SetValue(TextElement.ForegroundProperty, foreground);
+		if (bindForeground)
+		{
+			content.SetBinding(TextElement.ForegroundProperty, new Binding(nameof(Control.Foreground))
+			{
+				RelativeSource = RelativeSource.TemplatedParent
+			});
+		}
+		else
+		{
+			content.SetValue(TextElement.ForegroundProperty, foreground);
+		}
 		if (centerContent)
 		{
 			content.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);

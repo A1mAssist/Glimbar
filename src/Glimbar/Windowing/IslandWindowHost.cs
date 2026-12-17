@@ -124,9 +124,6 @@ internal static partial class IslandWindowHost
 	private static ScrollViewer? _settingsScrollViewer;
 	private static int _latestSettingsVersion;
 	private static int _committedSettingsVersion;
-	private static bool _settingsRefreshPending;
-	private static int _settingsRefreshTicket;
-	private static readonly TimeSpan _settingsRefreshInterval = TimeSpan.FromSeconds(2L);
 	internal static volatile bool SkipSettingsPreload;
 	public static event Action? WindowReleased;
 

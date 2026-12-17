@@ -4,7 +4,6 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Glimbar.Scene;
@@ -17,35 +16,6 @@ internal static partial class IslandWindowHost
 {
 	private static bool IsSideEdge(IslandPosition position) =>
 		position is IslandPosition.LeftEdge or IslandPosition.RightEdge;
-
-	private static (NativeRect Rect, float Radius)? GetSettingsMorphBounds(Window window)
-	{
-		if (window.WindowState != WindowState.Normal)
-		{
-			return null;
-		}
-		nint handle = new WindowInteropHelper(window).EnsureHandle();
-		if (handle == 0)
-		{
-			return null;
-		}
-		Rect workArea = SystemParameters.WorkArea;
-		if (window.WindowStartupLocation == WindowStartupLocation.CenterScreen || double.IsNaN(window.Left) || double.IsNaN(window.Top))
-		{
-			window.WindowStartupLocation = WindowStartupLocation.Manual;
-			window.Left = workArea.Left + (workArea.Width - window.Width) / 2.0;
-			window.Top = workArea.Top + (workArea.Height - window.Height) / 2.0;
-		}
-		double scale = (double)Win32NativeApi.GetDpiForWindow(handle) / 96.0;
-		double inset = (UseNativeWindowFrame() ? 0.0 : 10.0);
-		return (new NativeRect
-		{
-			Left = (int)Math.Round((window.Left + inset) * scale),
-			Top = (int)Math.Round((window.Top + inset) * scale),
-			Right = (int)Math.Round((window.Left + window.Width - inset) * scale),
-			Bottom = (int)Math.Round((window.Top + window.Height - inset) * scale)
-		}, (float)(16.0 * scale));
-	}
 
 	private static void ConstrainSettingsWindow(Window window)
 	{
