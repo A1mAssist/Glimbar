@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Glimbar.App;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Scene;
 using Glimbar.Services.Integrations;
@@ -74,6 +75,10 @@ public sealed partial class IslandRenderer
 			{
 				_trackTransitionStart = _animationClock;
 				_trackTransitionDirection = _animationClock - _trackChangeRequestedAt < 4.0 ? _requestedTrackDirection : 1;
+				if (_trackTransitionDirection != 0)
+				{
+					BeginFlipArtwork();
+				}
 			}
 			_trackChangeRequestedAt = double.NegativeInfinity;
 			_trackPlaybackSeconds = 0.0;
@@ -118,6 +123,7 @@ public sealed partial class IslandRenderer
 		if (image != _lastArtwork)
 		{
 			_lastArtwork = image;
+			ReplaceOwnedArtwork(image);
 			_artworkTask?.ContinueWith((Task<MusicCardArtwork> task) =>
 			{
 				if (task.Status == TaskStatus.RanToCompletion)
@@ -146,6 +152,14 @@ public sealed partial class IslandRenderer
 				}
 			}
 		}
+		else if (_ownedArtwork == null && image != null)
+		{
+			_ownedArtwork = CloneOwnedArtwork(image);
+		}
+		if (!IsTrackFlipActive())
+		{
+			ClearOutgoingFlipArtwork();
+		}
 		Task<MusicCardArtwork>? pendingArtwork = _artworkTask;
 		if (pendingArtwork != null && pendingArtwork.IsCompleted)
 		{
@@ -167,13 +181,26 @@ public sealed partial class IslandRenderer
 		float size = controller.ArtworkSize;
 		SKRect artworkBounds = GetAlbumArtworkBounds(bounds, controller);
 		float radius = ScaleByPanelFactor(controller.ArtworkRadius);
+		SKImage? displayedArtwork = artwork;
+		if (!ReduceMotion)
+		{
+			double elapsed = _animationClock - _trackTransitionStart;
+			if (_trackTransitionDirection != 0 && elapsed >= 0.0 && elapsed < 0.44)
+			{
+				displayedArtwork = elapsed < 0.18 ? _outgoingFlipArtwork : (_ownedArtwork ?? artwork);
+			}
+			else if (_ownedArtwork != null)
+			{
+				displayedArtwork = _ownedArtwork;
+			}
+		}
 		canvas.Save();
 		ApplyAlbumArtworkTransform(canvas, artworkBounds, controller);
-		if (artwork == null)
+		if (displayedArtwork == null)
 		{
 			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(31f * opacity));
 			DrawRoundRect(canvas, artworkBounds, radius, _fillPaint);
-			SKImage? fallbackIcon = _fallbackArtwork;
+			SKImage? fallbackIcon = _fallbackArtwork ?? MediaSourceIcon;
 			if (fallbackIcon != null)
 			{
 				float iconSize = MathF.Round(size * 0.56f);
@@ -186,11 +213,11 @@ public sealed partial class IslandRenderer
 		ClipRoundRect(canvas, artworkBounds, radius);
 		if (opacity < 0.999f)
 		{
-			canvas.DrawImage(artwork, GetAspectFillRect(artwork, artworkBounds), _mipmapSampling, GetSolidPaintForColor(GetForegroundColor().WithAlpha((byte)(255f * opacity))));
+			canvas.DrawImage(displayedArtwork, GetAspectFillRect(displayedArtwork, artworkBounds), _mipmapSampling, GetSolidPaintForColor(GetForegroundColor().WithAlpha((byte)(255f * opacity))));
 		}
 		else
 		{
-			canvas.DrawImage(artwork, GetAspectFillRect(artwork, artworkBounds), _mipmapSampling);
+			canvas.DrawImage(displayedArtwork, GetAspectFillRect(displayedArtwork, artworkBounds), _mipmapSampling);
 		}
 		float dimming = GetPausedArtworkDimming(controller);
 		if (dimming > 0.003f)
@@ -199,6 +226,59 @@ public sealed partial class IslandRenderer
 			canvas.DrawRect(artworkBounds, _fillPaint);
 		}
 		canvas.Restore();
+	}
+
+	private void BeginFlipArtwork()
+	{
+		_outgoingFlipArtwork?.Dispose();
+		_outgoingFlipArtwork = _ownedArtwork;
+		_ownedArtwork = null;
+	}
+
+	private void ClearOutgoingFlipArtwork()
+	{
+		_outgoingFlipArtwork?.Dispose();
+		_outgoingFlipArtwork = null;
+	}
+
+	private void ReplaceOwnedArtwork(SKImage? image)
+	{
+		SKImage? owned = CloneOwnedArtwork(image);
+		_ownedArtwork?.Dispose();
+		_ownedArtwork = owned;
+	}
+
+	private static SKImage? CloneOwnedArtwork(SKImage? image)
+	{
+		if (image == null)
+		{
+			return null;
+		}
+		try
+		{
+			using SKBitmap bitmap = SKBitmap.FromImage(image);
+			if (bitmap == null)
+			{
+				return null;
+			}
+			bitmap.SetImmutable();
+			return SKImage.FromBitmap(bitmap);
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Media artwork snapshot: " + exception.Message);
+			return null;
+		}
+	}
+
+	private bool IsTrackFlipActive()
+	{
+		if (ReduceMotion || _trackTransitionDirection == 0)
+		{
+			return false;
+		}
+		double elapsed = _animationClock - _trackTransitionStart;
+		return elapsed >= 0.0 && elapsed < 0.44;
 	}
 
 	private static SKRect GetAlbumArtworkBounds(SKRect bounds, CardPanelController controller)

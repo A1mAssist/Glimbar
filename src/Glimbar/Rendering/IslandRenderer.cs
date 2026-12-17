@@ -371,6 +371,10 @@ public sealed partial class IslandRenderer : IDisposable
 
 	private int _trackTransitionDirection = 1;
 
+	private SKImage? _ownedArtwork;
+
+	private SKImage? _outgoingFlipArtwork;
+
 	private SKImage? _lastArtwork;
 
 	private MusicCardArtwork? _musicCardArtwork;

@@ -71,6 +71,10 @@ public sealed partial class IslandRenderer
 			_nextTrackPath.Value.Dispose();
 		}
 		_cameraFrameImage?.Dispose();
+		_ownedArtwork?.Dispose();
+		_ownedArtwork = null;
+		_outgoingFlipArtwork?.Dispose();
+		_outgoingFlipArtwork = null;
 		_musicCardArtwork?.Dispose();
 		_artworkTask?.ContinueWith((Task<MusicCardArtwork> artworkTask) =>
 		{
