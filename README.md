@@ -141,4 +141,4 @@ Glimbar is licensed under the **[GNU Affero General Public License v3.0](LICENSE
 
 Bundled components retain their own terms: [Sora](src/Glimbar/Assets/Fonts/OFL-Sora.txt), [IBM Plex Mono](src/Glimbar/Assets/Fonts/OFL-IBMPlexMono.txt), [Remix Icon](src/Glimbar/Assets/Fonts/RemixIcon-License.txt), and the [Everything SDK](src/Glimbar/Assets/Everything/License.txt). Packages also include [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) and the [licenses](licenses) directory, covering ManagedShell (Apache-2.0), MIT-licensed libraries such as Velopack, NAudio, QRCoder, SkiaSharp and HarfBuzzSharp, and the self-contained .NET Runtime.
 
-<p align="center">Built for Windows, with care by <a href="https://github.com/A1mAssist">A1mAssist</a>.</p>
+<p align="center">Made with ❤ in C# by <a href="https://github.com/A1mAssist">A1mAssist</a>.</p>

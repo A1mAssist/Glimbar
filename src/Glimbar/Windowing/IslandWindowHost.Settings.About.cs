@@ -1,12 +1,14 @@
 using System;
-using System.Threading;
 using System.Diagnostics;
+using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Glimbar.App;
 using Glimbar.Platform.Graphics;
@@ -18,6 +20,8 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
+	private const string AboutRepositoryUrl = "https://github.com/A1mAssist/Glimbar";
+
 	private static string GetAppVersion() =>
 		Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "0.1";
 
@@ -68,15 +72,71 @@ internal static partial class IslandWindowHost
 	private static void BuildAboutPage(StackPanel panel, SettingsContext context)
 	{
 		string version = GetAppVersion();
-		var header = new DockPanel { Margin = new Thickness(0, 18, 0, 4) };
+		bool managed = GlimbarUpdateService.IsManagedCopy;
+		string installKey = !managed ? "Development build" : GlimbarUpdateService.IsPortable ? "Portable" : "Installed";
+		panel.Children.Add(BuildAboutHero(version, installKey));
+		panel.Children.Add(CreateSectionHeading("Updates"));
+		panel.Children.Add(BuildSettingsSection(BuildUpdateRow(context)));
+		panel.Children.Add(CreateSectionHeading("System"));
+		panel.Children.Add(BuildSettingsSection(BuildAppDataRow()));
+		panel.Children.Add(CreateSectionHeading("Links"));
+		panel.Children.Add(BuildSettingsSection(
+			BuildAboutLinkRow(Labels.GitHub, "Open GitHub", AboutRepositoryUrl),
+			BuildAboutLinkRow(Labels.Changelog, "View changelog", AboutRepositoryUrl + "/blob/main/CHANGELOG.md"),
+			BuildAboutLinkRow(Labels.License, "Read license", AboutRepositoryUrl + "/blob/main/LICENSE"),
+			BuildAboutLinkRow(Labels.Privacy, "Read privacy note",
+				AboutRepositoryUrl + "/blob/main/" + (GlimbarLocalization.CurrentLanguage.Code == "zh-Hans" ? "PRIVACY.zh-CN.md" : "PRIVACY.md"))));
+		panel.Children.Add(new TextBlock
+		{
+			Text = "Made with ❤ in C# by A1mAssist.",
+			Foreground = _mutedTextBrush,
+			FontFamily = _bodyFontFamily,
+			FontSize = 11.0,
+			HorizontalAlignment = HorizontalAlignment.Center,
+			Margin = new Thickness(0.0, 24.0, 0.0, 6.0)
+		});
+	}
+
+	private static Border BuildAboutHero(string version, string installKey)
+	{
+		var grid = new Grid
+		{
+			ColumnDefinitions =
+			{
+				new ColumnDefinition { Width = GridLength.Auto },
+				new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) },
+				new ColumnDefinition { Width = GridLength.Auto }
+			}
+		};
 		if (GetWelcomeImage() is { } logo)
 		{
-			header.Children.Add(new Image { Source = logo, Width = 56, Height = 56, Margin = new Thickness(0, 0, 14, 0) });
+			grid.Children.Add(new Image
+			{
+				Source = logo,
+				Width = 68.0,
+				Height = 68.0,
+				Margin = new Thickness(0.0, 0.0, 16.0, 0.0),
+				VerticalAlignment = VerticalAlignment.Top
+			});
 		}
 		var identity = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-		identity.Children.Add(CreateTextBlock("Glimbar", _primaryTextBrush, 19, FontWeights.SemiBold));
-		identity.Children.Add(CreateTextBlock(version, _secondaryTextBrush, 12));
-		var copy = CreateTextButton("Copy version");
+		identity.Children.Add(CreateTextBlock("Glimbar", _primaryTextBrush, 23.0, FontWeights.Bold));
+		var tagline = CreateTextBlock("Music, notices, files and everyday controls — one island on your Windows desktop.", _secondaryTextBrush, 12.0);
+		tagline.Margin = new Thickness(0.0, 4.0, 0.0, 0.0);
+		tagline.LineHeight = 17.0;
+		tagline.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+		identity.Children.Add(tagline);
+		var badges = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0.0, 12.0, 0.0, 0.0) };
+		badges.Children.Add(CreateAboutPill("v" + version, _accentTextBrush, _controlBorderBrush, _rowSelectedBackgroundBrush, mono: true));
+		badges.Children.Add(CreateAboutPill(GlimbarLocalization.Translate(installKey), _secondaryTextBrush, _controlBorderBrush, Brushes.Transparent, marginLeft: 6.0));
+		identity.Children.Add(badges);
+		Grid.SetColumn(identity, 1);
+		grid.Children.Add(identity);
+
+		Button copy = CreateTextButton("Copy version");
+		copy.Padding = new Thickness(12.0, 5.0, 12.0, 5.0);
+		copy.VerticalAlignment = VerticalAlignment.Top;
+		copy.Margin = new Thickness(12.0, 2.0, 0.0, 0.0);
 		copy.Click += (_, _) =>
 		{
 			try
@@ -89,13 +149,69 @@ internal static partial class IslandWindowHost
 				ShowTemporaryButtonText(copy, "Copy version", GlimbarLocalization.Translate("The clipboard is busy. Try again."));
 			}
 		};
-		DockPanel.SetDock(copy, Dock.Right);
-		header.Children.Add(copy);
-		header.Children.Add(identity);
-		panel.Children.Add(header);
-		RegisterSearchableSettingRow(Labels.Version, header);
-		panel.Children.Add(CreateSectionHeading("Updates"));
-		panel.Children.Add(BuildSettingsSection(BuildUpdateRow(context)));
+		Grid.SetColumn(copy, 2);
+		grid.Children.Add(copy);
+
+		var hero = new Border
+		{
+			Background = _rowSubtleBackgroundBrush,
+			BorderBrush = _controlBorderBrush,
+			BorderThickness = new Thickness(1.0),
+			CornerRadius = new CornerRadius(16.0),
+			Padding = new Thickness(16.0),
+			Margin = new Thickness(0.0, 16.0, 0.0, 0.0),
+			Child = grid
+		};
+		RegisterSearchableSettingRow(Labels.Version, hero);
+		return hero;
+	}
+
+	private static Border CreateAboutPill(string text, Brush foreground, Brush border, Brush background,
+		bool mono = false, double marginLeft = 0.0)
+	{
+		return new Border
+		{
+			Background = background,
+			BorderBrush = border,
+			BorderThickness = new Thickness(1.0),
+			CornerRadius = new CornerRadius(9.0),
+			Padding = new Thickness(8.0, 2.0, 8.0, 2.0),
+			Margin = new Thickness(marginLeft, 0.0, 0.0, 0.0),
+			VerticalAlignment = VerticalAlignment.Center,
+			Child = new TextBlock
+			{
+				Text = text,
+				Foreground = foreground,
+				FontFamily = mono ? _monoFontFamily : _bodyFontFamily,
+				FontSize = 10.5,
+				FontWeight = FontWeights.SemiBold
+			}
+		};
+	}
+
+	private static Grid BuildAppDataRow()
+	{
+		Button open = CreateTextButton("Open folder");
+		open.ToolTip = GlimbarAppDataPaths.RoamingDirectory;
+		open.Click += (_, _) =>
+		{
+			try
+			{
+				string path = GlimbarAppDataPaths.RoamingDirectory;
+				Directory.CreateDirectory(path);
+				ShellApplicationLauncher.LaunchWithExplorerFallback(new ProcessStartInfo(path) { UseShellExecute = true });
+			}
+			catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
+			{
+				ShowTemporaryButtonText(open, "Open folder", GlimbarLocalization.Translate("Could not open folder"));
+			}
+		};
+		return BuildSettingRow(Labels.AppData, open);
+	}
+
+	private static Grid BuildAboutLinkRow(SettingText setting, string actionLabel, string url)
+	{
+		return BuildSettingRow(setting, CreateTextButton(actionLabel, () => OpenUrl(url)));
 	}
 
 	private static Grid BuildUpdateRow(SettingsContext context)

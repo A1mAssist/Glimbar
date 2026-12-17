@@ -18,6 +18,8 @@ internal static class GlimbarUpdateService
 
 	public static bool IsManagedCopy => Manager.Value.IsInstalled;
 
+	public static bool IsPortable => Manager.Value.IsPortable;
+
 	public static VelopackAsset? PendingRestart => Manager.Value.UpdatePendingRestart;
 
 	public static bool HasPendingApply => Volatile.Read(ref _pendingApply) is not null;

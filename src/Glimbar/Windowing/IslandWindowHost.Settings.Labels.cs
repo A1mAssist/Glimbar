@@ -383,7 +383,18 @@ internal static partial class IslandWindowHost
 		// About and advanced
 		public static readonly SettingText Version = new("Copy version");
 		public static readonly SettingText Updates = new("Updates",
-			"Check GitHub Releases and download updates only when you ask.");
+			"Check GitHub Releases and download updates only when you ask.",
+			"Glimbar checks after startup and every few hours. New versions appear as a notice on the island; downloads wait for your confirmation.");
+		public static readonly SettingText AppData = new("App data and logs",
+			"Settings, logs and feature data stay on this PC.");
+		public static readonly SettingText GitHub = new("GitHub",
+			"Source code, release history and the issue tracker.");
+		public static readonly SettingText Changelog = new("Changelog",
+			"What changed in each released version.");
+		public static readonly SettingText License = new("License",
+			"GNU Affero General Public License v3.0 (AGPL-3.0-only).");
+		public static readonly SettingText Privacy = new("Privacy",
+			"What stays on this PC and which optional services leave it.");
 		public static readonly SettingText CrashReport = new("Something went wrong?",
 			"Save recent logs as a ZIP on your Desktop without sending them.");
 

@@ -140,4 +140,4 @@ Glimbar 使用 **[GNU Affero General Public License v3.0](LICENSE)，`AGPL-3.0-o
 
 随附组件保留各自许可：[Sora](src/Glimbar/Assets/Fonts/OFL-Sora.txt)、[IBM Plex Mono](src/Glimbar/Assets/Fonts/OFL-IBMPlexMono.txt)、[Remix Icon](src/Glimbar/Assets/Fonts/RemixIcon-License.txt) 与 [Everything SDK](src/Glimbar/Assets/Everything/License.txt)。发布包还附带 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) 和 [licenses](licenses) 目录，涵盖 ManagedShell（Apache-2.0）、Velopack、NAudio、QRCoder、SkiaSharp、HarfBuzzSharp 等 MIT 依赖，以及自包含 .NET 运行时的许可声明。
 
-<p align="center">由 <a href="https://github.com/A1mAssist">A1mAssist</a> 为 Windows 桌面打造。</p>
+<p align="center">Made with ❤ in C# by <a href="https://github.com/A1mAssist">A1mAssist</a>.</p>

@@ -9,6 +9,7 @@ internal sealed partial class IslandController
 {
 	public void Dispose()
 	{
+		StopAutomaticUpdateCheck();
 		ApplyPendingSettings(shuttingDown: true);
 		_settingsSaves.Dispose();
 		SystemEvents.UserPreferenceChanged -= HandleUserPreferenceChanged;

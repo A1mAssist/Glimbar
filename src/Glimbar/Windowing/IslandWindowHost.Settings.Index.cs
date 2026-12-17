@@ -262,6 +262,11 @@ internal static partial class IslandWindowHost
 		page = "About";
 		Add(Labels.Version);
 		Add(Labels.Updates);
+		Add(Labels.AppData);
+		Add(Labels.GitHub);
+		Add(Labels.Changelog);
+		Add(Labels.License);
+		Add(Labels.Privacy);
 		return entries.ToArray();
 
 		static string Actions(params string[] labels)
