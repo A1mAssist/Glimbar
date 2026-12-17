@@ -11,6 +11,8 @@
     <!-- ManagedShell's task and tray services reference the WinForms runtime. -->
     <UseWindowsForms>true</UseWindowsForms>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <!-- Keep only the localized framework resources Glimbar ships; English is in the neutral assemblies. -->
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
     <PlatformTarget>x64</PlatformTarget>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
