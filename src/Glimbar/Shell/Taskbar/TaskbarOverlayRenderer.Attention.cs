@@ -8,7 +8,10 @@ public sealed partial class TaskbarOverlayRenderer
 	private const float AttentionPulseRate = 0.4f;
 	private const float AttentionStartPhase = 0.25f;
 	private const float AttentionReducedMotionPulse = 0.82f;
+	private const float AttentionAttackSeconds = 0.22f;
+	private const float MaxAnimationStepSeconds = 0.05f;
 	private float _attentionPhase = AttentionStartPhase;
+	private float _attentionEnvelope;
 	private bool _attentionActive;
 
 	public bool ReduceMotion { get; set; }
@@ -25,8 +28,11 @@ public sealed partial class TaskbarOverlayRenderer
 		{
 			_attentionActive = true;
 			_attentionPhase = AttentionStartPhase;
+			_attentionEnvelope = 0f;
 			return true;
 		}
+		_attentionEnvelope = Math.Clamp(
+			_attentionEnvelope + Math.Min(MathF.Max(deltaSeconds, 0f), MaxAnimationStepSeconds) / AttentionAttackSeconds, 0f, 1f);
 		if (deltaSeconds > 0f)
 		{
 			_attentionPhase = (_attentionPhase + deltaSeconds * AttentionPulseRate) % 1f;
@@ -38,6 +44,7 @@ public sealed partial class TaskbarOverlayRenderer
 	{
 		_attentionActive = false;
 		_attentionPhase = AttentionStartPhase;
+		_attentionEnvelope = 0f;
 	}
 
 	private static bool HasFlashingApp(TaskbarScene scene)
@@ -59,7 +66,9 @@ public sealed partial class TaskbarOverlayRenderer
 			return AttentionReducedMotionPulse;
 		}
 		float wave = 0.5f + 0.5f * MathF.Sin(_attentionPhase * MathF.Tau);
-		return wave * wave * (3f - 2f * wave);
+		float pulse = wave * wave * (3f - 2f * wave);
+		float attack = _attentionEnvelope * _attentionEnvelope * (3f - 2f * _attentionEnvelope);
+		return pulse * attack;
 	}
 
 	private void DrawAttentionHighlight(SKCanvas canvas, SKRect slotBounds, float pulse)
