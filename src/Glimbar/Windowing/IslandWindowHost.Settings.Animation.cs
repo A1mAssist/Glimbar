@@ -28,14 +28,6 @@ internal static partial class IslandWindowHost
 	private static Color GetBrushColor(Brush brush, Color? fallback = null) =>
 		brush is SolidColorBrush solid ? solid.Color : fallback ?? Colors.White;
 
-	private static SolidColorBrush CreateAlphaBrush(Brush source, byte alpha)
-	{
-		Color color = GetBrushColor(source);
-		SolidColorBrush brush = new(Color.FromArgb(alpha, color.R, color.G, color.B));
-		brush.Freeze();
-		return brush;
-	}
-
 	// ToggleButtons stay the hit targets and automation peers; one shared thumb behind them
 	// slides, resizes and cross-fades the selection instead of each pill repainting instantly.
 	private sealed class OptionButtonStrip : Grid
@@ -44,8 +36,6 @@ internal static partial class IslandWindowHost
 		private readonly Border _thumb;
 		private readonly TranslateTransform _thumbOffset = new();
 		private readonly SolidColorBrush _thumbBrush;
-		private readonly Color _thumbIdleColor;
-		private readonly Color _thumbHoverColor;
 		private readonly List<ToggleButton> _buttons = new();
 		private readonly Dictionary<ToggleButton, SolidColorBrush> _foregrounds = new();
 		private readonly Action<string> _onSelected;
@@ -54,26 +44,20 @@ internal static partial class IslandWindowHost
 
 		public WrapPanel ButtonPanel => _panel;
 
-		public double PreferredWidth { get; }
-
 		public OptionButtonStrip(IReadOnlyList<(string Key, string Label)> options, string selected, Action<string> onSelected, double maxWidth)
 		{
 			_panel = new WrapPanel
 			{
 				Orientation = Orientation.Horizontal,
-				VerticalAlignment = VerticalAlignment.Center
+				VerticalAlignment = VerticalAlignment.Center,
+				MaxWidth = maxWidth
 			};
 			_onSelected = onSelected;
-			Color accentColor = GetBrushColor(_accentTextBrush);
-			_thumbIdleColor = Color.FromArgb(34, accentColor.R, accentColor.G, accentColor.B);
-			_thumbHoverColor = Color.FromArgb(58, accentColor.R, accentColor.G, accentColor.B);
-			_thumbBrush = new SolidColorBrush(_thumbIdleColor);
+			_thumbBrush = new SolidColorBrush(GetBrushColor(_accentBrush));
 			_thumb = new Border
 			{
 				Background = _thumbBrush,
-				BorderBrush = CreateAlphaBrush(_accentTextBrush, 140),
-				BorderThickness = new Thickness(1.0),
-				CornerRadius = new CornerRadius(10.0),
+				CornerRadius = new CornerRadius(14.0),
 				HorizontalAlignment = HorizontalAlignment.Left,
 				VerticalAlignment = VerticalAlignment.Top,
 				IsHitTestVisible = false,
@@ -85,15 +69,14 @@ internal static partial class IslandWindowHost
 			foreach (var (key, label) in options)
 			{
 				bool initiallySelected = key == selected;
-				Color foregroundColor = GetBrushColor(initiallySelected ? _primaryTextBrush : _secondaryTextBrush);
-				var foreground = new SolidColorBrush(foregroundColor);
-				FocusAwareToggleButton button = new()
+				var foreground = new SolidColorBrush(GetBrushColor(initiallySelected ? _onAccentTextBrush : _secondaryTextBrush));
+				ToggleButton button = new()
 				{
 					Content = GlimbarLocalization.Translate(label),
 					IsChecked = initiallySelected,
 					Tag = key,
 					Foreground = foreground,
-					Padding = new Thickness(13.0, 6.0, 13.0, 6.0),
+					Padding = new Thickness(12.0, 5.0, 12.0, 5.0),
 					Margin = new Thickness(1.0),
 					FontFamily = _bodyFontFamily,
 					FontSize = 12.5,
@@ -114,8 +97,6 @@ internal static partial class IslandWindowHost
 				button.MouseLeave += (obj, _) => HandleHover((ToggleButton)obj, false);
 				_panel.Children.Add(button);
 			}
-			_panel.Measure(new Size(maxWidth, double.PositiveInfinity));
-			PreferredWidth = Math.Min(maxWidth, Math.Ceiling(_panel.DesiredSize.Width) + 2.0);
 
 			Children.Add(_thumb);
 			Children.Add(_panel);
@@ -150,12 +131,12 @@ internal static partial class IslandWindowHost
 			double duration = GetSettingsElementDurationMs(OptionHoverDurationMs);
 			AnimateBrush(_foregrounds[button], TextColor(button, hovered), duration);
 			if (ReferenceEquals(button, _selected))
-				AnimateBrush(_thumbBrush, hovered ? _thumbHoverColor : _thumbIdleColor, duration);
+				AnimateBrush(_thumbBrush, GetBrushColor(hovered ? _toggleOnTrackBrush : _accentBrush), duration);
 		}
 
 		private Color TextColor(ToggleButton button, bool hovered) =>
 			GetBrushColor(ReferenceEquals(button, _selected)
-				? _primaryTextBrush
+				? (hovered ? _toggleOnTextBrush : _onAccentTextBrush)
 				: (hovered ? _primaryTextBrush : _secondaryTextBrush));
 
 		private void AnimateSelection()
@@ -164,7 +145,8 @@ internal static partial class IslandWindowHost
 			double duration = GetSettingsElementDurationMs(OptionSelectionDurationMs);
 			foreach (ToggleButton button in _buttons)
 				AnimateBrush(_foregrounds[button], TextColor(button, button.IsMouseOver), duration);
-			AnimateBrush(_thumbBrush, _selected.IsMouseOver ? _thumbHoverColor : _thumbIdleColor, duration);
+			AnimateBrush(_thumbBrush,
+				GetBrushColor(_selected.IsMouseOver ? _toggleOnTrackBrush : _accentBrush), duration);
 			AnimateIndicator(_selected, duration);
 		}
 

@@ -103,24 +103,21 @@ internal static partial class IslandWindowHost
 	{
 		OptionButtonStrip optionStrip = new(options, selected, onSelected, maxWidth);
 		WrapPanel buttonPanel = optionStrip.ButtonPanel;
-		double groupWidth = Math.Min(maxWidth, optionStrip.PreferredWidth) + 8.0;
 		Border buttonGroup = new Border
 		{
-			Background = _rowSubtleBackgroundBrush,
 			BorderBrush = _controlBorderBrush,
 			BorderThickness = new Thickness(1.0),
-			CornerRadius = new CornerRadius(12.0),
-			Padding = new Thickness(3.0),
-			Width = groupWidth,
+			CornerRadius = new CornerRadius(17.0),
+			Padding = new Thickness(2.0),
 			Child = optionStrip,
 			VerticalAlignment = VerticalAlignment.Center,
-			Tag = "shrink-when-stacked"
+			Tag = "fit-when-stacked"
 		};
 		buttonPanel.SizeChanged += delegate
 		{
 			double rowHeight = (buttonPanel.Children.Count > 0 && buttonPanel.Children[0] is FrameworkElement first
-				? first.ActualHeight : 0.0);
-			buttonGroup.CornerRadius = new CornerRadius((rowHeight > 0.0 && buttonPanel.ActualHeight > rowHeight * 1.5) ? 10 : 12);
+				? first.ActualHeight + 2.0 : 0.0);
+			buttonGroup.CornerRadius = new CornerRadius((rowHeight > 0.0 && buttonPanel.ActualHeight > rowHeight * 1.5) ? 14 : 17);
 		};
 		return buttonGroup;
 	}

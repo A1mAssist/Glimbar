@@ -27,6 +27,14 @@ internal static partial class IslandWindowHost
 	private readonly record struct ChoiceCardMetrics(
 		double MinItemWidth, int MaxColumns, double CardHeight, double NaturalWidth, Thickness Padding);
 
+	private static SolidColorBrush CreateAlphaBrush(Brush source, byte alpha)
+	{
+		Color color = GetBrushColor(source);
+		SolidColorBrush brush = new(Color.FromArgb(alpha, color.R, color.G, color.B));
+		brush.Freeze();
+		return brush;
+	}
+
 	private sealed class FocusAwareToggleButton : ToggleButton
 	{
 		public static readonly DependencyProperty IsKeyboardFocusVisibleProperty = DependencyProperty.Register(
