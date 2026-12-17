@@ -219,7 +219,7 @@ internal sealed partial class IslandController
 
 	private static void ApplyPanelGeometry(CardPanelController controller, AppSettings settings)
 	{
-		controller.SlimWhenCovered = settings.SlimWhenCovered;
+		controller.MaximizedWindowMode = settings.MaximizedWindowMode;
 		controller.SetHiddenUntilHover(settings.HiddenUntilHover);
 		controller.SetShowMediaWhenHidden(settings.ShowMediaWhenHidden);
 		controller.SetTitleInPill(settings.TitleInPill);

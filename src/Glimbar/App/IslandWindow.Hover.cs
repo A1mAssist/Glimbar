@@ -66,7 +66,8 @@ internal sealed partial class IslandWindow
 		var compact = ToHoverBounds(GetCompactBounds());
 		var mode = PanelController.Mode;
 		bool overlay = PanelController.OverlayActive;
-		StageRect? strip = PanelController.HiddenUntilHover && (mode == IslandMode.Hidden || IsOpen)
+		bool maximizedHidden = PanelController.IsCovered && PanelController.MaximizedWindowMode == MaximizedIslandMode.Hidden;
+		StageRect? strip = (PanelController.HiddenUntilHover || maximizedHidden) && (mode == IslandMode.Hidden || IsOpen)
 			? new StageRect(compact.Left, 0f, compact.Right, _metrics.HiddenHoverHeight) : null;
 		var zone = new HoverZone(island, IsOpen, _metrics.HoverSlack,
 			mode == IslandMode.Slim ? _metrics.SlimHoverHeight : null, strip);

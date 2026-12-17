@@ -73,7 +73,14 @@ internal sealed partial class IslandController
 		list.Add(new TrayMenuItem(6, timerLabel));
 		list.Add(TrayMenuItem.Separator);
 		list.Add(new TrayMenuItem(16, GlimbarLocalization.Translate(_hiddenByUser ? "Show island" : "Hide island")));
-		list.Add(new TrayMenuItem(2, GlimbarLocalization.Translate("Slim strip under maximized windows"), _settings.SlimWhenCovered));
+		string maximizedOption = _settings.MaximizedWindowMode switch
+		{
+			MaximizedIslandMode.Visible => "Stay visible",
+			MaximizedIslandMode.Slim => "Slim strip",
+			_ => "Hide until hover"
+		};
+		list.Add(new TrayMenuItem(2, GlimbarLocalization.TranslateFormat("Under maximized windows: {0}",
+			GlimbarLocalization.Translate(maximizedOption))));
 		list.Add(new TrayMenuItem(4, GlimbarLocalization.Translate("Volume in the island"), _settings.IslandVolumeEnabled));
 		list.Add(TrayMenuItem.Separator);
 		list.Add(new TrayMenuItem(1, GlimbarLocalization.Translate("Run at startup"), StartupRegistration.ReadEnabledState()));
@@ -102,9 +109,13 @@ internal sealed partial class IslandController
 				break;
 			case 2:
 				{
-					AppSettings slimSettings = _settings with { };
-					slimSettings.SlimWhenCovered = !_settings.SlimWhenCovered;
-					ReplaceSettings(slimSettings);
+					MaximizedIslandMode next = _settings.MaximizedWindowMode switch
+					{
+						MaximizedIslandMode.Visible => MaximizedIslandMode.Slim,
+						MaximizedIslandMode.Slim => MaximizedIslandMode.Hidden,
+						_ => MaximizedIslandMode.Visible
+					};
+					ReplaceSettings(_settings.WithMaximizedWindowMode(next));
 					break;
 				}
 			case 4:

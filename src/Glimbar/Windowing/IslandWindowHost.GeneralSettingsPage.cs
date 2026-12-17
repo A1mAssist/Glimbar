@@ -150,8 +150,11 @@ internal static partial class IslandWindowHost
 			general.Children.Add(CreateSectionHeading("General"));
 			general.Children.Add(BuildSettingsSection(
 				BuildStartupToggleRow(Context),
-				BuildToggleRow(Labels.SlimStrip,
-					Current.SlimWhenCovered, Toggle((state, enabled) => state with { SlimWhenCovered = enabled })),
+				BuildOptionRow(Labels.MaximizedWindow,
+					[("Visible", "Stay visible"), ("Slim", "Slim strip"), ("Hidden", "Hide until hover")],
+					Current.MaximizedWindowMode.ToString(),
+					choice => Update(current => current.WithMaximizedWindowMode(Enum.Parse<MaximizedIslandMode>(choice))),
+					420, Labels.MaximizedWindowOptionHelp),
 				BuildSettingRow(Labels.AppRulesLink,
 					CreateTextButton("Open", () => GoToSetting("Gaming", _appRules)), true),
 				BuildSettingRow(Labels.Tour,

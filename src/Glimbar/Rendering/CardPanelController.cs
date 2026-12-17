@@ -13,7 +13,7 @@ internal readonly record struct CardPanelModeState(
 	HudKind HudKind,
 	bool Covered,
 	bool HiddenUntilHover,
-	bool SlimWhenCovered,
+	MaximizedIslandMode MaximizedWindowMode,
 	bool HasMediaSession,
 	bool AnimateIdleFace,
 	bool FocusTimerActive,
@@ -63,9 +63,13 @@ internal static class CardPanelModeRules
 			return IslandMode.Hidden;
 		}
 
-		if (state.Covered && state.SlimWhenCovered)
+		if (state.Covered && state.MaximizedWindowMode == MaximizedIslandMode.Slim)
 		{
 			return IslandMode.Slim;
+		}
+		if (state.Covered && state.MaximizedWindowMode == MaximizedIslandMode.Hidden)
+		{
+			return IslandMode.Hidden;
 		}
 
 		return state.HasMediaSession && !IsIdleFaceVisible(state)
@@ -183,7 +187,20 @@ public sealed class CardPanelController
 
 	private bool _preservePanelSelectionOnExpansion;
 
-	public bool SlimWhenCovered { get; set; } = true;
+	private MaximizedIslandMode _maximizedWindowMode = MaximizedIslandMode.Slim;
+
+	public MaximizedIslandMode MaximizedWindowMode
+	{
+		get => _maximizedWindowMode;
+		set
+		{
+			if (_maximizedWindowMode == value) return;
+			_maximizedWindowMode = value;
+			RecomputeMode();
+		}
+	}
+
+	public bool IsCovered => _covered;
 
 	private bool _hiddenUntilHover;
 
@@ -288,7 +305,7 @@ public sealed class CardPanelController
 			HudKind: _hudKind,
 			Covered: _covered,
 			HiddenUntilHover: _hiddenUntilHover,
-			SlimWhenCovered: SlimWhenCovered,
+			MaximizedWindowMode: MaximizedWindowMode,
 			HasMediaSession: HasMediaSession,
 			AnimateIdleFace: AnimateIdleFace,
 			FocusTimerActive: FocusTimerActive,

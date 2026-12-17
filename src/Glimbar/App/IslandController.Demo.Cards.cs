@@ -61,7 +61,7 @@ internal sealed partial class IslandController
 				break;
 			case "timer":
 				ToggleFocusTimer();
-				ForEachCardPanel(controller => controller.SlimWhenCovered = false);
+				ForEachCardPanel(controller => controller.MaximizedWindowMode = MaximizedIslandMode.Visible);
 				break;
 		}
 

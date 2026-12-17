@@ -20,14 +20,22 @@ public sealed partial record AppSettings
 	public const int DefaultTopGap = 6;
 	public const int MinTopGap = 0;
 	public const int MaxTopGap = 60;
-	public const int CurrentSettingsSchema = 1;
+	public const int CurrentSettingsSchema = 2;
 
 	// Visibility and system flyouts
+	public MaximizedIslandMode MaximizedWindowMode { get; set; } = MaximizedIslandMode.Slim;
+	// Legacy switch kept in sync for settings written by schema 1.
 	public bool SlimWhenCovered { get; set; } = true;
 	public bool HideInFullscreen { get; set; }
 	public bool HideFromCaptures { get; set; }
 	public bool GlassInRecordings { get; set; }
 	public bool ReplaceVolumeFlyout { get; set; } = true;
+
+	internal AppSettings WithMaximizedWindowMode(MaximizedIslandMode mode) => this with
+	{
+		MaximizedWindowMode = mode,
+		SlimWhenCovered = mode == MaximizedIslandMode.Slim
+	};
 	public bool ShowVolumeHud { get; set; } = true;
 	public bool ShowBrightnessHud { get; set; } = true;
 	public bool ShowBatteryHud { get; set; } = true;

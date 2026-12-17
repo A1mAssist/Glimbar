@@ -16,7 +16,11 @@ public sealed partial record AppSettings
 		static bool HasText(string? value) => !string.IsNullOrWhiteSpace(value);
 
 		var defaults = new AppSettings();
-		bool migrateLegacyDefaults = SettingsSchema < CurrentSettingsSchema;
+		bool migrateLegacyDefaults = SettingsSchema < 1;
+		bool migrateMaximizedWindowMode = SettingsSchema < 2;
+		MaximizedIslandMode maximizedWindowMode = migrateMaximizedWindowMode
+			? (SlimWhenCovered ? MaximizedIslandMode.Slim : MaximizedIslandMode.Visible)
+			: (Enum.IsDefined(MaximizedWindowMode) ? MaximizedWindowMode : defaults.MaximizedWindowMode);
 
 		return this with
 		{
@@ -40,6 +44,8 @@ public sealed partial record AppSettings
 			// Files written before schema 1 stored the old decorative default. Move them to
 			// the plain line once; explicit choices made afterwards are preserved.
 			ProgressBar = migrateLegacyDefaults ? defaults.ProgressBar : ProgressBar ?? defaults.ProgressBar,
+			MaximizedWindowMode = maximizedWindowMode,
+			SlimWhenCovered = maximizedWindowMode == MaximizedIslandMode.Slim,
 			SettingsSchema = CurrentSettingsSchema,
 			MediaSourceMode = AppDisplayNameMap.NormalizeFilterMode(MediaSourceMode),
 			MediaSourceApps = FilterOrFallback(MediaSourceApps, defaults.MediaSourceApps, HasText),

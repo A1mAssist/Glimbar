@@ -46,7 +46,8 @@ internal static partial class IslandWindowHost
 		}
 		Add(Labels.Language);
 		Add(Labels.RunAtStartup);
-		Add(Labels.SlimStrip);
+		Add(Labels.MaximizedWindow, aliases: OptionAliases(Labels.MaximizedWindowOptionHelp, "Visible", "Slim", "Hidden")
+			+ "\nSlim strip under maximized windows");
 		Add(Labels.AppRulesLink);
 		Add(Labels.OpenTab);
 

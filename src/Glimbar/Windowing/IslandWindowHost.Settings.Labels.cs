@@ -10,8 +10,8 @@ internal static partial class IslandWindowHost
 		// General
 		public static readonly SettingText Language = new("Language",
 			"Language for the island, notices and this window.");
-		public static readonly SettingText SlimStrip = new("Slim strip under maximized windows",
-			"Collapse to a thin line under maximized windows; point at it to open.");
+		public static readonly SettingText MaximizedWindow = new("Under maximized windows",
+			"Choose whether the island stays visible, shrinks to a thin strip, or hides until you point at its edge.");
 		public static readonly SettingText AppRulesLink = new("Rules for one app",
 			"Set what the island does while a chosen app is in front.");
 		public static readonly SettingText Tour = new("Glimbar tour",
@@ -448,6 +448,14 @@ internal static partial class IslandWindowHost
 			"system" => "Follows Windows' region settings, so a 24-hour PC shows 14:30.",
 			"12h" => "Shows times like 2:30 PM.",
 			"24h" => "Shows times like 14:30.",
+			_ => ""
+		};
+
+		public static string MaximizedWindowOptionHelp(string choice) => choice switch
+		{
+			"Visible" => "Keep the island visible above the window.",
+			"Slim" => "Shrink to a thin line and open when you point at it.",
+			"Hidden" => "Hide the island until you point at its edge.",
 			_ => ""
 		};
 	}

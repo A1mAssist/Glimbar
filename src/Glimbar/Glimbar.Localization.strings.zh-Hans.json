@@ -1624,5 +1624,13 @@
   "Right-click a widget to reset its size, arrange all widgets, or remove it.": "右键单击小组件可恢复大小、整理全部小组件或将其移除。",
   "Connect writes only Glimbar's entries into the agent's file, after keeping a backup beside it (.glimbar-backup). Disconnect removes exactly those entries.": "“连接”会在保留备份（.glimbar-backup）后，只把 Glimbar 的条目写入该智能体的文件；“断开连接”只移除这些条目。",
   "Hooks report to Glimbar on this PC (127.0.0.1); nothing about your agents leaves it.": "钩子只向这台电脑上的 Glimbar（127.0.0.1）报告；有关智能体的信息不会离开本机。",
-  "Set When resting, show to A pet to use this.": "在“休息时显示”中选择“宠物”后才能使用。"
+  "Set When resting, show to A pet to use this.": "在“休息时显示”中选择“宠物”后才能使用。",
+  "Under maximized windows": "窗口最大化时",
+  "Choose whether the island stays visible, shrinks to a thin strip, or hides until you point at its edge.": "选择灵动岛保持显示、收成细条，还是会完全隐藏，直到指针指向灵动岛边缘时再出现。",
+  "Stay visible": "保持显示",
+  "Hide until hover": "完全隐藏",
+  "Keep the island visible above the window.": "灵动岛会继续显示在最大化窗口上方。",
+  "Shrink to a thin line and open when you point at it.": "收成细条，指针指向时展开。",
+  "Hide the island until you point at its edge.": "隐藏灵动岛，指针指向边缘时再显示。",
+  "Under maximized windows: {0}": "窗口最大化时：{0}"
 }
