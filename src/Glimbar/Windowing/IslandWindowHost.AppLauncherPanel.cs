@@ -176,6 +176,8 @@ internal static partial class IslandWindowHost
 
 		private bool _readingWindowsStartPins;
 
+		private bool _windowsStartPinsRefreshPending;
+
 		private IReadOnlyList<RecentFile> _recentFiles = Array.Empty<RecentFile>();
 
 		private IReadOnlyList<EverythingFileResult> _everythingFiles = Array.Empty<EverythingFileResult>();

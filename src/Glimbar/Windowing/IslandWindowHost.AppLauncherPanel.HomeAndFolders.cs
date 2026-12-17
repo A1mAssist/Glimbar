@@ -377,6 +377,10 @@ internal static partial class IslandWindowHost
 		private void ShowFolderItemMenu(string path, string title, int parentFolderIndex = -1)
 		{
 			List<TrayMenuItem> list = new List<TrayMenuItem>();
+			if (IsStartPinned(path))
+			{
+				list.Add(new TrayMenuItem(7, GlimbarLocalization.Translate("Unpin from Start")));
+			}
 			if (LaunchTargetClassifier.CanRunAsAdministrator(path))
 			{
 				list.Add(new TrayMenuItem(4, GlimbarLocalization.Translate("Run as administrator")));
@@ -409,8 +413,49 @@ internal static partial class IslandWindowHost
 						Actions.Uninstall(path);
 						HideWithoutForegroundRestore();
 						break;
+					case 7:
+						UnpinWindowsStartApp(path);
+						break;
 				}
 			});
+		}
+
+		private bool IsStartPinned(string path)
+		{
+			return _windowsStartPinnedApps.Any(app => IsSamePath(app.ShellPath, path));
+		}
+
+		private void UnpinWindowsStartApp(string path)
+		{
+			if (!IsStartPinned(path))
+				return;
+			_windowsStartPinnedApps = Array.AsReadOnly(_windowsStartPinnedApps.Where(app => !IsSamePath(app.ShellPath, path)).ToArray());
+			RequestViewRefresh();
+			RunOnDedicatedThread(_window.Dispatcher,
+				() => WindowsStartPinService.UnpinFromStart(path),
+				result =>
+				{
+					if (!result.Success)
+					{
+						AppLogger.Log("Start: " + (result.Error ?? "the Windows Start unpin could not be completed."));
+						ResolveWindowsStartPinnedApps();
+						RequestViewRefresh();
+						RefreshWindowsStartPins(invalidateCache: true);
+					}
+					else
+					{
+						AppLogger.Log("Start: " + ResolveTargetTitle(path) + " was unpinned from Windows Start.");
+						// StartMenuExperienceHost commits the change asynchronously; let it settle before reading the layout again.
+						RefreshWindowsStartPins(invalidateCache: true, delayMilliseconds: 250);
+					}
+				},
+				"Start: Windows Start unpin command failed",
+				() =>
+				{
+					ResolveWindowsStartPinnedApps();
+					RequestViewRefresh();
+					RefreshWindowsStartPins(invalidateCache: true);
+				});
 		}
 
 		private void ShowTrayMenu(IReadOnlyList<TrayMenuItem> items, Action<int> selected)

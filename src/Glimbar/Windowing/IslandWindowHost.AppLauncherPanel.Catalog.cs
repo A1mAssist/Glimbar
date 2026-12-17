@@ -109,12 +109,7 @@ internal static partial class IslandWindowHost
 				}
 				_shortcutsLoaded = true;
 			}), "Start's folders", (Action?)null);
-			if (!_readingWindowsStartPins)
-			{
-				_readingWindowsStartPins = true;
-				RunOnDedicatedThread(_window.Dispatcher, WindowsStartMenuLayoutReader.ReadCurrent, OnWindowsStartPinsRead,
-					"Windows Start's pinned apps", () => OnWindowsStartPinsRead(new(false, [])));
-			}
+			RefreshWindowsStartPins(invalidateCache: false);
 			IslandWindowHost.RunOnDedicatedThread(_window.Dispatcher, (Func<IReadOnlyList<RecentFile>>)(() => RecentFilesReader.GetRecentFiles(60)), (Action<IReadOnlyList<RecentFile>>)((IReadOnlyList<RecentFile> recentFiles) =>
 			{
 				if (!_recentFiles.SequenceEqual(recentFiles))
@@ -157,15 +152,40 @@ internal static partial class IslandWindowHost
 		{
 			_readingWindowsStartPins = false;
 			// Keep the last successful export on transient failures, including an intentionally empty layout.
-			if (ReferenceEquals(_windowsStartPins, snapshot) || !snapshot.IsAvailable && _windowsStartPins?.IsAvailable == true)
+			if (!ReferenceEquals(_windowsStartPins, snapshot) && (snapshot.IsAvailable || _windowsStartPins?.IsAvailable != true))
+			{
+				bool changed = _windowsStartPins?.IsAvailable != snapshot.IsAvailable || !_windowsStartPins.Pins.SequenceEqual(snapshot.Pins);
+				_windowsStartPins = snapshot;
+				if (changed)
+				{
+					ResolveWindowsStartPinnedApps();
+					if (IsOpen && _view == AppLauncherView.Home)
+						RequestViewRefresh();
+				}
+			}
+			if (_windowsStartPinsRefreshPending)
+			{
+				_windowsStartPinsRefreshPending = false;
+				RefreshWindowsStartPins(invalidateCache: true);
+			}
+		}
+
+		private void RefreshWindowsStartPins(bool invalidateCache, int delayMilliseconds = 0)
+		{
+			if (_readingWindowsStartPins)
+			{
+				_windowsStartPinsRefreshPending = true;
 				return;
-			bool changed = _windowsStartPins?.IsAvailable != snapshot.IsAvailable || !_windowsStartPins.Pins.SequenceEqual(snapshot.Pins);
-			_windowsStartPins = snapshot;
-			if (!changed)
-				return;
-			ResolveWindowsStartPinnedApps();
-			if (IsOpen && _view == AppLauncherView.Home)
-				RequestViewRefresh();
+			}
+			_readingWindowsStartPins = true;
+			RunOnDedicatedThread(_window.Dispatcher, () =>
+			{
+				if (delayMilliseconds > 0)
+					Thread.Sleep(delayMilliseconds);
+				if (invalidateCache)
+					WindowsStartMenuLayoutReader.InvalidateCache();
+				return WindowsStartMenuLayoutReader.ReadCurrent();
+			}, OnWindowsStartPinsRead, "Windows Start's pinned apps", () => OnWindowsStartPinsRead(new(false, [])));
 		}
 
 		private void ResolveWindowsStartPinnedApps()

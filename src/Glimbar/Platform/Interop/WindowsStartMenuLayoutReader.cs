@@ -32,6 +32,15 @@ internal static class WindowsStartMenuLayoutReader
 		}
 	}
 
+	public static void InvalidateCache()
+	{
+		lock (_cacheLock)
+		{
+			_cachedSnapshot = null;
+			_cacheExpiresUtc = default;
+		}
+	}
+
 	internal static IReadOnlyList<InstalledApp> ResolvePinnedApps(
 		IReadOnlyList<WindowsStartPinReference> pins,
 		IReadOnlyList<InstalledApp> installedApps,
