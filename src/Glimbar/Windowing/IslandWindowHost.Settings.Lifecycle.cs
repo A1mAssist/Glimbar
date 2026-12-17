@@ -14,6 +14,8 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
+	private static Action? _settingsMorphCompletion;
+
 	public static void ShowSettingsWindow(AppSettings settings, SettingsContext context,
 		Action<Func<AppSettings, AppSettings>> updateSettings)
 	{
@@ -111,7 +113,9 @@ internal static partial class IslandWindowHost
 		};
 		completion.RefreshTimeoutTimer.Tick += completion.OnRefreshTimeout;
 		completion.RefreshTimeoutTimer.Start();
-		LiquidMorphController.AnimateExpansion(bounds.Rect, bounds.Radius, completion.ScheduleRefreshCompletion);
+		var completed = completion.ScheduleRefreshCompletion;
+		_settingsMorphCompletion = completed;
+		LiquidMorphController.AnimateExpansion(bounds.Rect, bounds.Radius, completed);
 		return true;
 	}
 
@@ -175,17 +179,19 @@ internal static partial class IslandWindowHost
 			using var watchdog = StallWatchdog.WatchOperation("Closing settings");
 			CancelSettingsSearch();
 			_settingsRefreshPending = false;
-			var bounds = LiquidMorphController.AnimationsEnabled ? GetSettingsMorphBounds(window) : null;
 			SettingsFocusRestorer.RestoreFocus(new WindowInteropHelper(window).Handle);
 			window.Hide();
+			if (_settingsMorphCompletion is { } completed)
+			{
+				LiquidMorphController.CancelExpansion(completed);
+				_settingsMorphCompletion = null;
+			}
 			try
 			{
-				if (bounds is { } target && window.WindowState == WindowState.Normal)
-					LiquidMorphController.AnimateCollapse(target.Rect, target.Radius);
+				RunDeferredActions();
 			}
 			finally
 			{
-				RunDeferredActions();
 				contentHost.Content = null;
 				ReleaseSettingsPage();
 				ScheduleSettingsClose();

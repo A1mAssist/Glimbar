@@ -47,6 +47,8 @@ internal static class LiquidMorphController
 
 		private Action? _completed;
 
+		private Action? _transitionOwner;
+
 		private double _startSeconds = -1.0;
 
 		private const int MinimumFrameIntervalMs = 6;
@@ -71,6 +73,7 @@ internal static class LiquidMorphController
 			_targetCornerRadius = targetCornerRadius;
 			_expanding = expanding;
 			_completed = completed;
+			_transitionOwner = completed;
 			_startSeconds = -1.0;
 			_targetRect = UnionRectWithPadding(fromRect, toRect, 24);
 			EnsureResources();
@@ -209,7 +212,7 @@ internal static class LiquidMorphController
 
 		public void CancelExpansion(Action completed)
 		{
-			if (_running && _expanding && ReferenceEquals(_completed, completed))
+			if (_running && _expanding && ReferenceEquals(_transitionOwner, completed))
 			{
 				_completed = null;
 				Complete();
