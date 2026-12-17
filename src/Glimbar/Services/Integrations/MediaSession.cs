@@ -180,46 +180,67 @@ public sealed partial class MediaSession : IDisposable
 		if (manager == null) return true;
 		var fresh = new List<GlobalSystemMediaTransportControlsSession>(sample.GetSessions());
 		IReadOnlyList<GlobalSystemMediaTransportControlsSession> previous;
+		string? previousCurrentAppId;
 		try
 		{
 			previous = manager.GetSessions();
-			if (fresh.Count != previous.Count ||
-				sample.GetCurrentSession()?.SourceAppUserModelId != manager.GetCurrentSession()?.SourceAppUserModelId)
-				return true;
+			previousCurrentAppId = manager.GetCurrentSession()?.SourceAppUserModelId;
 		}
-		catch (System.Runtime.InteropServices.COMException)
+		catch
+		{
+			// A manager that cannot even enumerate its sessions is itself stale.
+			return true;
+		}
+		if (fresh.Count != previous.Count) return true;
+		string? freshCurrentAppId;
+		try
+		{
+			freshCurrentAppId = sample.GetCurrentSession()?.SourceAppUserModelId;
+		}
+		catch
 		{
 			return true;
 		}
+		if (!string.Equals(freshCurrentAppId, previousCurrentAppId, StringComparison.OrdinalIgnoreCase)) return true;
 
 		// Enumeration order can change without any player changing state.
 		var remaining = new List<SessionFacts>(previous.Count);
 		foreach (var item in previous) remaining.Add(ReadSessionFacts(item));
 		var snapshot = Snapshot;
-		GlobalSystemMediaTransportControlsSession? selected = null;
-		bool ambiguous = false;
+		var matching = new List<GlobalSystemMediaTransportControlsSession>();
 		for (int i = 0; i < fresh.Count; i++)
 		{
 			// Different WinRT wrappers are expected even for an unchanged track.
 			var session = fresh[i];
 			var facts = ReadSessionFacts(session);
 			if (!remaining.Remove(facts)) return true;
-			if (session.SourceAppUserModelId == snapshot.AppId)
-			{
-				if (selected != null) ambiguous = true;
-				selected = session;
-			}
+			if (string.Equals(session.SourceAppUserModelId, snapshot.AppId, StringComparison.OrdinalIgnoreCase))
+				matching.Add(session);
 		}
-		if (ambiguous) return false;
-		if (selected == null) return snapshot.HasSession;
-		if ((ReadSessionFacts(selected).State == Glimbar.Core.Media.PlaybackState.Playing) != snapshot.IsPlaying)
+		if (matching.Count == 0) return snapshot.HasSession;
+		if (!snapshot.HasSession) return true;
+		if (!snapshot.IsPlaying && matching.Exists(session => ReadSessionFacts(session).State == Glimbar.Core.Media.PlaybackState.Playing))
 			return true;
-		var properties = await selected.TryGetMediaPropertiesAsync().AsTask(token).WaitAsync(token).ConfigureAwait(false);
+		// With multiple sessions from the same app, stay stable if any fresh wrapper
+		// still matches what is displayed; adopt only when none of them does.
+		foreach (var session in matching)
+		{
+			if (!await SessionDriftsAsync(session, snapshot, token).ConfigureAwait(false))
+				return false;
+		}
+		return true;
+	}
+
+	private static async Task<bool> SessionDriftsAsync(GlobalSystemMediaTransportControlsSession session, MediaSnapshot snapshot, CancellationToken token)
+	{
+		if ((ReadSessionFacts(session).State == Glimbar.Core.Media.PlaybackState.Playing) != snapshot.IsPlaying)
+			return true;
+		var properties = await session.TryGetMediaPropertiesAsync().AsTask(token).WaitAsync(token).ConfigureAwait(false);
 		if (properties == null) return false;
 		if (snapshot.Title != properties.Title || snapshot.Artist != properties.Artist || snapshot.Album != properties.AlbumTitle)
 			return true;
 
-		var timeline = selected.GetTimelineProperties();
+		var timeline = session.GetTimelineProperties();
 		return timeline != null && timeline.EndTime > timeline.StartTime &&
 			(timeline.EndTime - timeline.StartTime != snapshot.Timeline.Duration ||
 			(timeline.LastUpdatedTime > snapshot.Timeline.LastUpdated &&
