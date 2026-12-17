@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text.Json;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace Glimbar.Core.Taskbar.Model;
 
@@ -21,6 +25,9 @@ public static class WindowsStartMenuPinLayout
 
 	public static IReadOnlyList<WindowsStartPinReference> Parse(string json)
 	{
+		if (json.AsSpan().TrimStart().StartsWith("<"))
+			return ParseWindows10Layout(json);
+
 		using JsonDocument document = JsonDocument.Parse(json);
 		if (document.RootElement.ValueKind != JsonValueKind.Object ||
 			!TryGetProperty(document.RootElement, "pinnedList", out JsonElement pinnedList) ||
@@ -43,6 +50,44 @@ public static class WindowsStartMenuPinLayout
 				pins.Add(secondaryTile!);
 		}
 		return pins.AsReadOnly();
+	}
+
+	private static IReadOnlyList<WindowsStartPinReference> ParseWindows10Layout(string xml)
+	{
+		try
+		{
+			using var reader = XmlReader.Create(new StringReader(xml), new XmlReaderSettings
+			{
+				DtdProcessing = DtdProcessing.Prohibit,
+				XmlResolver = null,
+				MaxCharactersInDocument = 4 * 1024 * 1024
+			});
+			XDocument document = XDocument.Load(reader);
+			XNamespace layout = "http://schemas.microsoft.com/Start/2014/FullDefaultLayout";
+			XNamespace start = "http://schemas.microsoft.com/Start/2014/StartLayout";
+			XElement? startLayout = document.Descendants(layout + "StartLayout").FirstOrDefault();
+			if (document.Root?.Name.LocalName != "LayoutModificationTemplate" || startLayout == null)
+				throw new JsonException("The exported Windows Start layout does not contain a StartLayout element.");
+
+			List<WindowsStartPinReference> pins = new();
+			foreach (XElement tile in startLayout.Descendants())
+			{
+				if (tile.Name == start + "Tile" && tile.Attribute("AppUserModelID")?.Value.Trim() is { Length: > 0 } app)
+					pins.Add(new(WindowsStartPinKind.PackagedApp, app));
+				else if (tile.Name == start + "DesktopApplicationTile")
+				{
+					if (tile.Attribute("DesktopApplicationLinkPath")?.Value.Trim() is { Length: > 0 } link)
+						pins.Add(new(WindowsStartPinKind.DesktopAppLink, link));
+					else if (tile.Attribute("DesktopApplicationID")?.Value.Trim() is { Length: > 0 } id)
+						pins.Add(new(WindowsStartPinKind.DesktopAppId, id));
+				}
+			}
+			return pins.AsReadOnly();
+		}
+		catch (XmlException exception)
+		{
+			throw new JsonException("Invalid Windows Start layout XML.", exception);
+		}
 	}
 
 	private static bool TryReadSafeSecondaryTile(JsonElement item, out WindowsStartPinReference? pin)
