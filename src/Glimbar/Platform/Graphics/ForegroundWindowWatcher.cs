@@ -111,6 +111,12 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 
 	private bool _foregroundIsDesktop;
 
+	private bool _ownOverlayForeground;
+
+	private bool _fullscreenBehindOwnOverlay;
+
+	public bool OwnOverlayForeground => _ownOverlayForeground;
+
 	public event Action<Occlusion>? OcclusionChanged;
 
 	public event Action? ForegroundChanged;
@@ -123,6 +129,10 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 
 	public bool IsForegroundGameOrWindowOwner()
 	{
+		if (_ownOverlayForeground)
+		{
+			return _fullscreenBehindOwnOverlay;
+		}
 		return WindowStatePredicate.IsVisibleOrRelatedWindow(ForegroundIsGame, ForegroundPid, TopWindowProcessId, GetFullscreenProcessId());
 	}
 
@@ -138,6 +148,10 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 
 	public bool ShouldTrackFullscreenContent()
 	{
+		if (_ownOverlayForeground)
+		{
+			return _fullscreenBehindOwnOverlay;
+		}
 		return WindowStatePredicate.ShouldTrackWindow(ForegroundIsGame, ForegroundPid, TopWindowProcessId, GetFullscreenProcessId(), IsForegroundDesktopOrOnAnotherMonitor(), TopmostWindowPlacement.IsShowDesktopActive);
 	}
 
@@ -260,7 +274,7 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 		using (_gate.EnterScope())
 		{
 			windowChanged = foregroundWindow != _foregroundHwnd || !RectEquals(in bounds, in _foregroundRect) || HasPopupMoved();
-			needsOcclusionPoll = CurrentOcclusion == Occlusion.Fullscreen || (CurrentOcclusion == Occlusion.Covered && _coveredSticky) || _alwaysOnTop;
+			needsOcclusionPoll = CurrentOcclusion == Occlusion.Fullscreen || (CurrentOcclusion == Occlusion.Covered && _coveredSticky) || _alwaysOnTop || _ownOverlayForeground;
 			lastNotificationState = _lastShellNotificationState;
 		}
 		if (!windowChanged)
@@ -269,7 +283,7 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 			{
 				return;
 			}
-			long pollIntervalTicks = (_foregroundIsDesktop ? _coveredCoalesceTicks : _occlusionWindowTicks);
+			long pollIntervalTicks = ((_foregroundIsDesktop || _ownOverlayForeground) ? _coveredCoalesceTicks : _occlusionWindowTicks);
 			if (timestamp - _lastOcclusionTicks >= pollIntervalTicks)
 			{
 				_lastOcclusionTicks = timestamp;
@@ -326,9 +340,12 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 			string previousTopProcess = TopWindowProcessName;
 			string previousForegroundProcess = ForegroundProcessName;
 			string previousOccludingProcess = OccludingProcessName;
+			bool previousOwnOverlayForeground = _ownOverlayForeground;
+			bool previousFullscreenBehindOwnOverlay = _fullscreenBehindOwnOverlay;
 			occlusion = RecomputeOcclusion();
 			OccludingProcessName = _occludingWindowProcessName;
-			if (occlusion == CurrentOcclusion && previousTopProcess == TopWindowProcessName && previousForegroundProcess == ForegroundProcessName && previousOccludingProcess == OccludingProcessName)
+			if (occlusion == CurrentOcclusion && previousTopProcess == TopWindowProcessName && previousForegroundProcess == ForegroundProcessName && previousOccludingProcess == OccludingProcessName
+				&& previousOwnOverlayForeground == _ownOverlayForeground && previousFullscreenBehindOwnOverlay == _fullscreenBehindOwnOverlay)
 			{
 				return;
 			}
@@ -360,6 +377,8 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 		ForegroundProcessName = GetProcessNameForWindow(foregroundWindow);
 		Win32NativeApi.GetWindowThreadProcessId(foregroundWindow, out var foregroundProcessId);
 		ForegroundPid = (int)foregroundProcessId;
+		_ownOverlayForeground = IsOwnOverlayWindow(foregroundWindow);
+		_fullscreenBehindOwnOverlay = _ownOverlayForeground && HasFullscreenForeignWindowBehindOwnOverlay();
 		ForegroundIsGame = !Win32NativeApi.IsIconic(foregroundWindow) && IsOnPrimaryMonitor(foregroundWindow) && GameProcessDetector.IsGameProcess(ForegroundPid, ForegroundProcessName, foregroundWindow);
 		ForegroundIsFullscreen = !Win32NativeApi.IsIconic(foregroundWindow) && IsOnPrimaryMonitor(foregroundWindow)
 			&& (ExclusiveFullscreen || (CoversMonitor(foregroundWindow, in bounds)
@@ -481,6 +500,80 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 			return 0;
 		}
 		return state;
+	}
+
+	private static bool IsOwnOverlayWindow(nint hwnd)
+	{
+		if (hwnd == 0 || !Win32NativeApi.IsWindowVisible(hwnd) || !Win32NativeApi.GetWindowRect(hwnd, out NativeRect bounds))
+		{
+			return false;
+		}
+		Win32NativeApi.GetWindowThreadProcessId(hwnd, out uint processId);
+		if (processId != (uint)Environment.ProcessId)
+		{
+			return false;
+		}
+		if (ReadWindowClass(hwnd) is not ("Glimbar.Overlay" or "GlimbarDrawer"))
+		{
+			return false;
+		}
+		// A normal app window or the tour covers the screen and is the real foreground surface.
+		return !CoversMonitor(hwnd, in bounds);
+	}
+
+	private bool HasFullscreenForeignWindowBehindOwnOverlay()
+	{
+		bool decided = false;
+		bool fullscreen = false;
+		Win32NativeApi.EnumWindows((nint hwnd, nint _) =>
+		{
+			if (hwnd == _watchedHwnd || !Win32NativeApi.IsWindowVisible(hwnd) || Win32NativeApi.IsIconic(hwnd))
+			{
+				return true;
+			}
+			Win32NativeApi.GetWindowThreadProcessId(hwnd, out uint processId);
+			if (processId == 0 || processId == (uint)Environment.ProcessId)
+			{
+				return true;
+			}
+			ulong extendedStyle = (ulong)Win32NativeApi.GetWindowLongPtr(hwnd, -20);
+			if ((extendedStyle & 0x20) != 0L || IsTopmostScreenshotTool(hwnd) || IsWindowCloaked(hwnd)
+				|| !Win32NativeApi.GetWindowRect(hwnd, out NativeRect bounds) || bounds.Width <= 0 || bounds.Height <= 0 || !IsOnPrimaryMonitor(hwnd))
+			{
+				return true;
+			}
+			string windowClass = ReadWindowClass(hwnd).ToString();
+			if (windowClass is "Progman" or "WorkerW")
+			{
+				// The desktop is the topmost foreign surface; do not look through it at an older window.
+				decided = true;
+				fullscreen = false;
+				return false;
+			}
+			if (windowClass is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow")
+			{
+				return true;
+			}
+			if (Array.IndexOf(_ignoredShellProcesses, GetProcessNameForWindow(hwnd)) >= 0)
+			{
+				return true;
+			}
+			if (windowClass is "CEF-OSC-WIDGET" or "DiscordOverlay" or "XboxGameBarOverlay")
+			{
+				return true;
+			}
+			bool coversMonitor = CoversMonitor(hwnd, in bounds);
+			if (!coversMonitor && (((extendedStyle & 0x80) != 0L) || IsOverlayByClassOrStyle(hwnd)))
+			{
+				return true;
+			}
+			decided = true;
+			fullscreen = coversMonitor
+				&& (_lastShellNotificationState is 3 or 4
+					|| (!Win32NativeApi.IsZoomed(hwnd) && (IsRectEqualMonitor(hwnd, in bounds) || !HasResizableFrame(hwnd) || HasExcessTopOverhang(hwnd, in bounds))));
+			return false;
+		}, 0);
+		return decided && fullscreen;
 	}
 
 	public int GetFullscreenProcessId()

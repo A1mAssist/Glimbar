@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Windowing;
@@ -71,11 +72,14 @@ internal sealed partial class IslandController
 			var flyout = _taskbarFlyoutPoint = GetTaskbarFlyoutAnchor(foregroundWindow);
 			UpdateTaskbarFlyoutExclusion(nowSeconds, flyout);
 			bool menuOrFlyoutOpen = _taskbarMenuOpen || HasOpenIconFlyout();
+			bool previewOpen = _taskbarPreviewController?.IsOpenOrOnScreen() == true;
+			bool ownOverlayForeground = _islandWindows.Any(window => window.ForegroundWatcher.OwnOverlayForeground);
 			foreach (var bar in GetTaskbarOverlays())
 			{
 				bool flyoutOnMonitor = flyout is { } point && RectContainsPoint(bar.MonitorBounds, point);
 				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen;
-				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, false, foregroundWindow) && !flyoutOnMonitor);
+				bool keepBarForOverlay = ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction());
+				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, false, foregroundWindow) && !flyoutOnMonitor && !keepBarForOverlay);
 				bar.SetAutoHide(_settings.TaskbarAutoHide);
 				bar.RefreshAppBarBounds();
 				bar.SetBackdropFrozen(flyoutOnMonitor);
@@ -127,6 +131,8 @@ internal sealed partial class IslandController
 			var flyout = _taskbarFlyoutPoint = GetTaskbarFlyoutAnchor(foregroundWindow);
 			UpdateTaskbarFlyoutExclusion(nowSeconds, flyout);
 			bool menuOrFlyoutOpen = _taskbarMenuOpen || HasOpenIconFlyout();
+			bool previewOpen = _taskbarPreviewController?.IsOpenOrOnScreen() == true;
+			bool ownOverlayForeground = _islandWindows.Any(window => window.ForegroundWatcher.OwnOverlayForeground);
 			bool captureGlass = ShouldCaptureTaskbarGlass();
 			double captureInterval = GetMotionFrameStepIntervalSeconds();
 			bool onBattery = IsOnBatteryPower();
@@ -136,7 +142,8 @@ internal sealed partial class IslandController
 				bool flyoutOnMonitor = flyout is { } point && RectContainsPoint(bar.MonitorBounds, point);
 				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen;
 				anyWindowDirty |= bar.UpdatePointerInteraction(nowSeconds, refreshLayout, _loopCursorValid, _loopCursor, foreignForegroundWindow);
-				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, hasVisibleIslandContent, foregroundWindow) && !flyoutOnMonitor);
+				bool keepBarForOverlay = ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction());
+				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, hasVisibleIslandContent, foregroundWindow) && !flyoutOnMonitor && !keepBarForOverlay);
 				bar.SetAutoHide(_settings.TaskbarAutoHide);
 				bar.RefreshAppBarBounds();
 				if (bar.IsVisibleOrRevealing())
