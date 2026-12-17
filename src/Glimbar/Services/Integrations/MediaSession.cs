@@ -98,12 +98,67 @@ public sealed partial class MediaSession : IDisposable
 	private readonly TimeProvider _clock;
 	private readonly ITimer?[] _trackRetries = new ITimer?[TransitionTimings.RefreshDelays.Count];
 	private ITimer? _errorRetry;
+	private readonly CancellationTokenSource _monitorStop = new();
+	private int _monitorStarted;
 
 	public MediaSession() : this(TimeProvider.System) { }
 
 	internal MediaSession(TimeProvider clock) => _clock = clock;
 
 	public async Task InitializeAsync()
+	{
+		if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+		{
+			await ConnectAsync();
+			return;
+		}
+
+		if (_disposed || Interlocked.Exchange(ref _monitorStarted, 1) != 0) return;
+		await Task.Run(ConnectAsync).ConfigureAwait(false);
+		_ = MonitorWindows10Async(_monitorStop.Token);
+	}
+
+	// Windows 10 can keep returning a paused session after playback moves to another
+	// app. Keep the event subscriptions, but periodically check a fresh session list.
+	private async Task MonitorWindows10Async(CancellationToken stop)
+	{
+		TimeSpan interval = TimeSpan.FromSeconds(3);
+		TimeSpan retry = TimeSpan.FromSeconds(30);
+		TimeSpan delay = _sessionManager == null ? retry : interval;
+		while (!stop.IsCancellationRequested)
+		{
+			try
+			{
+				await Task.Delay(delay, _clock, stop).ConfigureAwait(false);
+				if (_sessionManager == null)
+				{
+					await ConnectAsync().ConfigureAwait(false);
+					delay = _sessionManager == null ? retry : interval;
+					continue;
+				}
+
+				using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
+				timeout.CancelAfter(_commandTimeout);
+				var sample = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync()
+					.AsTask(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
+				if (stop.IsCancellationRequested) return;
+				RefreshSessions(sample);
+				delay = interval;
+			}
+			catch (OperationCanceledException) when (stop.IsCancellationRequested)
+			{
+				return;
+			}
+			catch (Exception exception)
+			{
+				if (_disposed) return;
+				delay = retry;
+				AppLogger.Log("Media session check failed: " + exception.Message);
+			}
+		}
+	}
+
+	private async Task ConnectAsync()
 	{
 		for (int attempt = 1; attempt <= _managerInitAttempts; attempt++)
 		{
@@ -332,6 +387,7 @@ public sealed partial class MediaSession : IDisposable
 			foreach (var timer in _trackRetries) timer?.Dispose();
 			_errorRetry?.Dispose();
 		}
+		_monitorStop.Cancel();
 		lock (_attachedSessions)
 		{
 			if (_sessionManager is { } manager)

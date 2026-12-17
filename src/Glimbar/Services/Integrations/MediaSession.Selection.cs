@@ -30,7 +30,9 @@ public sealed partial class MediaSession
 		}
 	}
 
-	private void RefreshSessions()
+	private void RefreshSessions() => RefreshSessions(_sessionManager);
+
+	private void RefreshSessions(GlobalSystemMediaTransportControlsSessionManager? manager)
 	{
 		if (_disposed)
 		{
@@ -38,7 +40,7 @@ public sealed partial class MediaSession
 		}
 		try
 		{
-			IReadOnlyList<GlobalSystemMediaTransportControlsSession>? sessions = _sessionManager?.GetSessions();
+			IReadOnlyList<GlobalSystemMediaTransportControlsSession>? sessions = manager?.GetSessions();
 			if (sessions == null || sessions.Count == 0)
 			{
 				LogSessionChanges(Array.Empty<SessionSeen>(), Array.Empty<SessionSeen>(), null);
@@ -81,7 +83,7 @@ public sealed partial class MediaSession
 			string currentAppId;
 			try
 			{
-				currentAppId = _sessionManager?.GetCurrentSession()?.SourceAppUserModelId ?? "";
+				currentAppId = manager?.GetCurrentSession()?.SourceAppUserModelId ?? "";
 			}
 			catch
 			{
