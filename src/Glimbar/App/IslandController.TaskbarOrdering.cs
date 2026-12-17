@@ -84,7 +84,7 @@ internal sealed partial class IslandController
 		{
 			if (drag.Inside)
 			{
-				MoveTrayIcon(flyout.Bar, drag.Key, false, drag.BeforeKey);
+				MoveTrayIcon(flyout.Bar, drag.Key, null, drag.BeforeKey);
 			}
 			else if (flyout.Bar.FindTrayDrop(drag.Point, allowHide: true, excludeKey: drag.Key) is { } drop)
 			{
@@ -132,7 +132,7 @@ internal sealed partial class IslandController
 		InvalidateIsland();
 	}
 
-	private void MoveTrayIcon(TaskbarOverlayController bar, string id, bool shown, string? beforeId)
+	private void MoveTrayIcon(TaskbarOverlayController bar, string id, bool? shown, string? beforeId)
 	{
 		if (GetTaskbarScene(bar) is not { } scene || scene.Tray.FirstOrDefault(icon => icon.Id == id) is not { } source) return;
 		string? beforeKey = beforeId == null ? null : scene.Tray.FirstOrDefault(icon => icon.Id == beforeId)?.PreferenceKey;
@@ -140,8 +140,9 @@ internal sealed partial class IslandController
 		string[] current = scene.Tray.Select(icon => icon.PreferenceKey).ToArray();
 		_pendingSettingsUpdates.Enqueue(settings =>
 		{
-			var visibility = new Dictionary<string, bool>(settings.TaskbarTrayVisibility, StringComparer.OrdinalIgnoreCase)
-			{ [source.PreferenceKey] = shown };
+			var visibility = shown is bool show
+				? new Dictionary<string, bool>(settings.TaskbarTrayVisibility, StringComparer.OrdinalIgnoreCase) { [source.PreferenceKey] = show }
+				: settings.TaskbarTrayVisibility;
 			return settings with
 			{
 				TaskbarTrayOrder = TaskbarIconOrder.MoveBefore(settings.TaskbarTrayOrder, current, source.PreferenceKey, beforeKey),

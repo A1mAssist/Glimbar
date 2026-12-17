@@ -17,7 +17,7 @@ internal sealed class IconFlyoutDrag
 	private readonly UniformGrid _grid;
 	private readonly Dictionary<string, (Border Cell, FlyoutIcon Icon)> _cells;
 	private readonly Action<FlyoutDragEvent> _notify;
-	private readonly nint _handle;
+	private nint _handle;
 	private string? _key;
 	private string _originalOrder = "";
 	private bool _capturedSource;
@@ -38,7 +38,6 @@ internal sealed class IconFlyoutDrag
 		_grid = grid;
 		_cells = cells;
 		_notify = notify;
-		_handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
 	}
 
 	internal bool HasCapturedGesture => _capturedSource;
@@ -131,9 +130,19 @@ internal sealed class IconFlyoutDrag
 		transform.Y = y;
 	}
 
+	// Show() creates the HWND; reading it in the constructor returns 0 and makes every
+	// pointer position look like it left the popup, so resolve it on first hit test.
+	private nint ResolveHandle()
+	{
+		if (_handle == 0)
+			_handle = new System.Windows.Interop.WindowInteropHelper(_window).Handle;
+		return _handle;
+	}
+
 	private bool InsideWindow(PixelPoint point)
 	{
-		if (_window.Visibility != Visibility.Visible || !Win32NativeApi.GetWindowRect(_handle, out NativeRect bounds)) return false;
+		nint handle = ResolveHandle();
+		if (_window.Visibility != Visibility.Visible || handle == 0 || !Win32NativeApi.GetWindowRect(handle, out NativeRect bounds)) return false;
 		return bounds.ContainsPoint(point.X, point.Y);
 	}
 
