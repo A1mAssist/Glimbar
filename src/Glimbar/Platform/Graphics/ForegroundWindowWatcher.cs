@@ -129,6 +129,10 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 
 	public bool IsForegroundGameOrWindowOwner()
 	{
+		if (HasFullscreenContentInFront())
+		{
+			return true;
+		}
 		if (_ownOverlayForeground)
 		{
 			return _fullscreenBehindOwnOverlay;
@@ -148,11 +152,38 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 
 	public bool ShouldTrackFullscreenContent()
 	{
+		if (HasFullscreenContentInFront())
+		{
+			return true;
+		}
 		if (_ownOverlayForeground)
 		{
 			return _fullscreenBehindOwnOverlay;
 		}
 		return WindowStatePredicate.ShouldTrackWindow(ForegroundIsGame, ForegroundPid, TopWindowProcessId, GetFullscreenProcessId(), IsForegroundDesktopOrOnAnotherMonitor(), TopmostWindowPlacement.IsShowDesktopActive);
+	}
+
+	private bool HasFullscreenContentInFront()
+	{
+		int fullscreenProcessId = GetFullscreenProcessId();
+		return !TopmostWindowPlacement.IsShowDesktopActive
+			&& CurrentOcclusion == Occlusion.Fullscreen
+			&& fullscreenProcessId != 0
+			&& fullscreenProcessId != Environment.ProcessId
+			&& ForegroundCanExposeFullscreenBehind();
+	}
+
+	private bool ForegroundCanExposeFullscreenBehind()
+	{
+		if (_foregroundHwnd == 0 || _ownOverlayForeground || _foregroundIsDesktop)
+		{
+			return true;
+		}
+		if (ReadWindowClass(_foregroundHwnd) is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow")
+		{
+			return true;
+		}
+		return Array.IndexOf(_ignoredShellProcesses, ForegroundProcessName) >= 0;
 	}
 
 	public nint ForegroundHwnd => _foregroundHwnd;
