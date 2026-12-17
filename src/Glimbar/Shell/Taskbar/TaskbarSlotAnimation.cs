@@ -20,6 +20,8 @@ internal sealed class TaskbarSlotAnimation
 	public bool IsMoving => _moving;
 	public float Progress => Math.Clamp(_progress, 0f, 1f);
 	public float Width => Lerp(_fromWidth, _targetWidth, Progress);
+	public float TargetWidth => _targetWidth;
+	public TaskbarArrangement TargetLayout => _target;
 
 	public bool Start(TaskbarArrangement target, TaskbarScene? previousScene)
 	{

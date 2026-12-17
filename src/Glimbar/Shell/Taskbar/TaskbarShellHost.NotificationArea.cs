@@ -146,7 +146,7 @@ internal sealed partial class TaskbarShellHost
 		{
 			InvokeNotificationAreaMethod(area, "prepareCollections");
 			SystrayDelegate receiveTrayIcon = CreateNotificationAreaDelegate<SystrayDelegate>(area, "SysTrayCallback");
-			IconDataDelegate resolveIconLocation = CreateNotificationAreaDelegate<IconDataDelegate>(area, "IconDataCallback");
+			IconDataDelegate resolveIconLocation = AnswerIconLocation;
 			SetNotificationAreaField(area, "trayDelegate", receiveTrayIcon);
 			SetNotificationAreaField(area, "iconDataDelegate", resolveIconLocation);
 

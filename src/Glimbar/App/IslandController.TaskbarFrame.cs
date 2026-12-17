@@ -235,7 +235,10 @@ internal sealed partial class IslandController
 		if (reuseLayout)
 			primary.NeedsRedraw = true;
 		else
+		{
 			primary.ApplyArrangement(primary.TaskbarRenderer.BuildArrangement(nextScene));
+			_taskbarShellHost?.SetTrayIconPlacements(primary.GetTrayIconPlacements(nextScene));
+		}
 		// A rebuild clears the secondary scenes during teardown. All live bars share
 		// the primary status and artwork. Only the app list can vary by monitor.
 		foreach (var bar in _secondaryTaskbarOverlays)

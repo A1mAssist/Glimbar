@@ -124,6 +124,26 @@ internal sealed partial class TaskbarShellHost
 		DispatchTrayHover(iconId, iconBounds, cursorX, cursorY, 2);
 	}
 
+	public void SetTrayIconPlacements(IReadOnlyList<(string Id, SKRectI Bounds)> placements)
+	{
+		if (placements.Count == 0)
+		{
+			return;
+		}
+		PostToShellDispatcher(() =>
+		{
+			foreach (var (id, bounds) in placements)
+			{
+				NotifyIcon? notifyIcon = FindTrayIcon(id);
+				if (notifyIcon == null || bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top)
+				{
+					continue;
+				}
+				SetTrayIconBounds(notifyIcon, bounds);
+			}
+		});
+	}
+
 	private void DispatchTrayHover(string iconId, SKRectI iconBounds, int cursorX, int cursorY, int action)
 	{
 		PostToShellDispatcher(() =>

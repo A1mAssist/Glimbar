@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Glimbar.App;
 using Glimbar.Core.Common;
@@ -293,10 +294,51 @@ internal sealed partial class TaskbarOverlayController
 
 	public SKRectI GetSlotBounds(int slotIndex)
 	{
-		PlacedSlot placedSlot = _layout.Slots[slotIndex];
-		SKRect bounds = GetBarBounds();
-		DockSwell? dockSwell = GetDockSwell();
-		float left = TaskbarOverlayRenderer.GetSlotOriginX(GetLayoutWidth(), _layout, DpiScale)
+		return GetSlotScreenBounds(_layout, _slotAnimation.Width, slotIndex, GetDockSwell());
+	}
+
+	public IReadOnlyList<(string Id, SKRectI Bounds)> GetTrayIconPlacements(TaskbarScene scene)
+	{
+		TaskbarArrangement target = _slotAnimation.TargetLayout;
+		float targetWidth = _slotAnimation.TargetWidth;
+		if (scene.Tray.Count == 0 || target.Slots.Count == 0)
+		{
+			return Array.Empty<(string Id, SKRectI Bounds)>();
+		}
+		SKRectI? overflowBounds = null;
+		var visibleBounds = new Dictionary<string, SKRectI>(StringComparer.Ordinal);
+		for (int index = 0; index < target.Slots.Count; index++)
+		{
+			TaskbarSlot slot = target.Slots[index].Slot;
+			if (slot.Kind == TaskbarSlotKind.Tray)
+			{
+				visibleBounds[slot.Key] = GetSlotScreenBounds(target, targetWidth, index, null);
+			}
+			else if (slot.Kind == TaskbarSlotKind.TrayMore)
+			{
+				overflowBounds = GetSlotScreenBounds(target, targetWidth, index, null);
+			}
+		}
+		var placements = new List<(string Id, SKRectI Bounds)>(scene.Tray.Count);
+		foreach (TrayIconState icon in scene.Tray)
+		{
+			if (visibleBounds.TryGetValue(icon.Id, out SKRectI bounds))
+			{
+				placements.Add((icon.Id, bounds));
+			}
+			else if (overflowBounds is { } fallback)
+			{
+				placements.Add((icon.Id, fallback));
+			}
+		}
+		return placements;
+	}
+
+	private SKRectI GetSlotScreenBounds(TaskbarArrangement layout, float barWidth, int slotIndex, DockSwell? dockSwell)
+	{
+		PlacedSlot placedSlot = layout.Slots[slotIndex];
+		SKRect bounds = TaskbarOverlayRenderer.GetBarBounds(GetLayoutWidth(), GetLayoutHeight(), barWidth, DpiScale, _islandPadding);
+		float left = TaskbarOverlayRenderer.GetSlotOriginX(GetLayoutWidth(), layout, DpiScale)
 			+ (dockSwell?.Offsets[slotIndex] ?? placedSlot.X);
 		float width = dockSwell?.Widths[slotIndex] ?? placedSlot.Slot.Width;
 		return ToScreenBounds(new SKRect(left * DpiScale, bounds.Top * DpiScale, (left + width) * DpiScale, bounds.Bottom * DpiScale));
