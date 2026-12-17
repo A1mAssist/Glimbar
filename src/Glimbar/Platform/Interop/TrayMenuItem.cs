@@ -12,15 +12,21 @@ internal sealed record TrayMenuItem
 
 	public bool Enabled { get; set; }
 
+	public string Shortcut { get; set; }
+
+	public bool HasSubmenu { get; set; }
+
 	public static readonly TrayMenuItem Separator = new TrayMenuItem(0, "");
 
-	public TrayMenuItem(int id, string text, bool? @checked = null, bool enabled = true)
+	public TrayMenuItem(int id, string text, bool? @checked = null, bool enabled = true, string? shortcut = null, bool hasSubmenu = false)
 	{
 		this.Id = id;
 		this.Text = text;
 		this.Checked = @checked ?? false;
 		this.IsCheckable = @checked.HasValue;
 		this.Enabled = enabled;
+		this.Shortcut = shortcut ?? "";
+		this.HasSubmenu = hasSubmenu;
 	}
 
 	public bool IsSeparator => Text.Length == 0;

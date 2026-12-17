@@ -267,11 +267,42 @@ internal static partial class IslandWindowHost
 			Grid.SetColumn(checkMark, 2);
 			content.Children.Add(checkMark);
 		}
+		int textColumn = content.ColumnDefinitions.Count;
 		content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
 		Grid.SetColumn(accentBar, 0);
-		Grid.SetColumn(textBlock, content.ColumnDefinitions.Count - 1);
+		Grid.SetColumn(textBlock, textColumn);
 		content.Children.Add(accentBar);
 		content.Children.Add(textBlock);
+		if (item.HasSubmenu || item.Shortcut.Length > 0)
+		{
+			content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+			if (item.HasSubmenu)
+			{
+				GlimbarIcon arrow = GlimbarLocalization.CurrentLanguage.RightToLeft ? GlimbarIcon.ChevronLeft : GlimbarIcon.ChevronRight;
+				FrameworkElement chevron = CreateGlimbarIconShape(arrow, 11.0, _mutedTextBrush);
+				chevron.Margin = new Thickness(16.0, 0.0, 0.0, 0.0);
+				chevron.VerticalAlignment = VerticalAlignment.Center;
+				chevron.HorizontalAlignment = HorizontalAlignment.Right;
+				Grid.SetColumn(chevron, textColumn + 1);
+				content.Children.Add(chevron);
+			}
+			else
+			{
+				TextBlock shortcutBlock = new TextBlock
+				{
+					Text = item.Shortcut,
+					FontFamily = _bodyFontFamily,
+					FontSize = 11.5,
+					Foreground = _mutedTextBrush,
+					Margin = new Thickness(16.0, 0.0, 0.0, 0.0),
+					VerticalAlignment = VerticalAlignment.Center,
+					HorizontalAlignment = HorizontalAlignment.Right
+				};
+				TextOptions.SetTextFormattingMode(shortcutBlock, TextFormattingMode.Ideal);
+				Grid.SetColumn(shortcutBlock, textColumn + 1);
+				content.Children.Add(shortcutBlock);
+			}
+		}
 		row = new Border
 		{
 			CornerRadius = new CornerRadius(8.0),

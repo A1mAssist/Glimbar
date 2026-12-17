@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using Glimbar.App;
+using Glimbar.Core.Clipboard;
+using Glimbar.Core.Formatting;
 using Glimbar.Core.Widgets;
 using Glimbar.Scene;
 using Glimbar.Rendering;
@@ -24,6 +27,8 @@ internal static partial class IslandWindowHost
 		public required Action<string, int> OnResizeBySteps;
 
 		public required string TileId;
+
+		public required string Kind;
 
 		public required Action<string, int> OnWheelSteps;
 
@@ -51,9 +56,9 @@ internal static partial class IslandWindowHost
 
 		public required Action<bool> OnLockChanged;
 
-		public required MenuItem LockWidgetsItem;
+		public required Action<string> OnPickColor;
 
-		public required ContextMenu Menu;
+		public required Action<string> OnRestyle;
 
 		internal void OnMouseWheel(object sender, MouseWheelEventArgs e)
 		{
@@ -314,19 +319,19 @@ internal static partial class IslandWindowHost
 			WidgetPositionChanged?.Invoke(TileId, null);
 		}
 
-		internal void OnSettingsClick(object sender, RoutedEventArgs e)
-		{
-			OnHit(TileId, new Hit(IslandHit.WidgetSettings));
-		}
-
-		internal void OnRemoveClick(object sender, RoutedEventArgs e)
+		internal void OnRemoveClick()
 		{
 			OnRemoveFromDesktop(TileId);
 		}
 
-		internal void OnLockClick(object sender, RoutedEventArgs e)
+		internal void OnMouseRightButtonUp(object sender, MouseButtonEventArgs e)
 		{
-			OnLockChanged(LockWidgetsItem.IsChecked);
+			if (e.ChangedButton != MouseButton.Right)
+			{
+				return;
+			}
+			e.Handled = true;
+			ShowMenu();
 		}
 
 		internal void ResizeBySteps(int resizeSteps)
@@ -339,10 +344,64 @@ internal static partial class IslandWindowHost
 			OnHit(TileId, new Hit(IslandHit.TextWidgetEdit));
 		}
 
-		internal void OnMenuOpened(object sender, RoutedEventArgs e)
+		private void ShowMenu()
 		{
-			LockWidgetsItem.IsChecked = IslandWindowHost.WidgetsLocked;
-			IslandWindowHost.ShowContextMenu(Menu);
+			AppSettings settings = GetWidgetMenuSettings();
+			string? style = Kind == "Clock" ? IslandWindowHost.ClockStyle : null;
+			List<TrayMenuItem> items = IslandWindowHost.BuildWidgetMenuItems(Kind, IsTodoWidget, IslandWindowHost.WidgetsLocked, style);
+			IslandWindowHost.ShowTrayMenu(settings, items, command => RunCommand(command, null),
+				onCommandAtItem: (command, row) => RunCommand(command, row));
+		}
+
+		private void RunCommand(int command, PixelRect? row)
+		{
+			switch (command)
+			{
+				case IslandWindowHost.WidgetMenuEditText:
+					EditWidgetText();
+					break;
+				case IslandWindowHost.WidgetMenuBigger:
+					ResizeBySteps(1);
+					break;
+				case IslandWindowHost.WidgetMenuSmaller:
+					ResizeBySteps(-1);
+					break;
+				case IslandWindowHost.WidgetMenuColour:
+					IslandWindowHost.ShowColorPickerFlyout(OnPickColor);
+					break;
+				case IslandWindowHost.WidgetMenuStyle:
+					if (row is { } opener)
+					{
+						ShowStyleSubmenu(opener);
+					}
+					break;
+				case IslandWindowHost.WidgetMenuLock:
+					OnLockChanged(!IslandWindowHost.WidgetsLocked);
+					break;
+				case IslandWindowHost.WidgetMenuSettings:
+					OnHit(TileId, new Hit(IslandHit.WidgetSettings));
+					break;
+				case IslandWindowHost.WidgetMenuRemove:
+					OnRemoveClick();
+					break;
+			}
+		}
+
+		private void ShowStyleSubmenu(PixelRect opener)
+		{
+			List<TrayMenuItem> items = IslandWindowHost.BuildWidgetStyleMenuItems(IslandWindowHost.DayClockStyle);
+			IslandWindowHost.ShowTrayMenu(GetWidgetMenuSettings(), items, command =>
+			{
+				if (command >= 1 && command <= DatePartFormatter.StylePresets.Count)
+				{
+					OnRestyle(DatePartFormatter.StylePresets[command - 1].Key);
+				}
+			}, submenuOf: opener);
+		}
+
+		private static AppSettings GetWidgetMenuSettings()
+		{
+			return _settingsContextSnapshot?.Item1 ?? _pushedSettings ?? new AppSettings();
 		}
 	}
 }

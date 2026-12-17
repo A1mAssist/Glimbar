@@ -41,6 +41,7 @@ internal static partial class IslandWindowHost
 		{
 			WidgetWindow = window,
 			TileId = tile,
+			Kind = kind,
 			IsTodoWidget = kind == "Todo",
 			IsStandaloneWidget = WidgetTypeRules.IsStandalone(kind, ClockStyle),
 			LastTodoScrollPermille = -1,
@@ -51,15 +52,8 @@ internal static partial class IslandWindowHost
 			OnMove = onMove,
 			OnRemoveFromDesktop = onRemoveFromDesktop,
 			OnLockChanged = onLockChanged,
-			LockWidgetsItem = new MenuItem
-			{
-				IsCheckable = true,
-				IsChecked = _widgetsLocked
-			},
-			Menu = new ContextMenu
-			{
-				FlowDirection = GlimbarLocalization.CurrentLanguage.RightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight
-			}
+			OnPickColor = onPickColor,
+			OnRestyle = onRestyle
 		};
 		window.MouseWheel += interaction.OnMouseWheel;
 		window.SourceInitialized += interaction.OnSourceInitialized;
@@ -71,52 +65,8 @@ internal static partial class IslandWindowHost
 		window.MouseLeftButtonDown += interaction.OnMouseLeftButtonDown;
 		window.MouseMove += interaction.OnMouseMove;
 		window.MouseLeave += interaction.OnMouseLeave;
-		window.ContextMenu = CreateWidgetMenu(interaction, kind, onPickColor, onRestyle);
+		window.MouseRightButtonUp += interaction.OnMouseRightButtonUp;
 		return window;
-	}
-
-	private static ContextMenu CreateWidgetMenu(WidgetContextMenu interaction, string kind,
-		Action<string> onPickColor, Action<string> onRestyle)
-	{
-		var settings = new MenuItem();
-		settings.Click += interaction.OnSettingsClick;
-		var remove = new MenuItem();
-		remove.Click += interaction.OnRemoveClick;
-		var lockWidgets = interaction.LockWidgetsItem;
-		lockWidgets.Click += interaction.OnLockClick;
-		var menu = interaction.Menu;
-		string? language = null;
-		string? lastStyle = null;
-		void RefreshMenu()
-		{
-			string? style = kind == "Clock" ? ClockStyle : null;
-			if (language == GlimbarLocalization.CurrentLanguage.Code && style == lastStyle) return;
-			lastStyle = style;
-			language = GlimbarLocalization.CurrentLanguage.Code;
-			menu.Items.Clear();
-			if (kind == "Text")
-			{
-				var edit = new MenuItem { Header = GlimbarLocalization.Translate("Change text...") };
-				edit.Click += (_, _) => interaction.EditWidgetText();
-				menu.Items.Add(edit);
-			}
-			AddWidgetSizeMenuItems(menu, interaction.ResizeBySteps, interaction.IsTodoWidget);
-			if (WidgetTypeRules.IsStandalone(kind, style) && kind != "Text")
-				AddWidgetStyleMenuItems(menu, onPickColor, style == "date" ? onRestyle : null);
-
-			lockWidgets.Header = GlimbarLocalization.Translate("Lock widgets");
-			settings.Header = GlimbarLocalization.Translate("Widget settings");
-			remove.Header = GlimbarLocalization.Translate("Remove from desktop");
-			menu.Items.Add(new Separator());
-			menu.Items.Add(lockWidgets);
-			menu.Items.Add(settings);
-			menu.Items.Add(remove);
-		}
-
-		RefreshMenu();
-		menu.Opened += (_, _) => RefreshMenu();
-		menu.Opened += interaction.OnMenuOpened;
-		return menu;
 	}
 
 	private static bool IsNearWidgetResizeCorner(Window window, Point point)

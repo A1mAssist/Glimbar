@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -10,72 +11,50 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
-	private static void AddWidgetSizeMenuItems(ContextMenu contextMenu, Action<int> onResizeStep, bool useCtrlGesture)
+	internal const int WidgetMenuEditText = 1;
+	internal const int WidgetMenuBigger = 2;
+	internal const int WidgetMenuSmaller = 3;
+	internal const int WidgetMenuColour = 4;
+	internal const int WidgetMenuStyle = 5;
+	internal const int WidgetMenuLock = 6;
+	internal const int WidgetMenuSettings = 7;
+	internal const int WidgetMenuRemove = 8;
+
+	private static List<TrayMenuItem> BuildWidgetMenuItems(string kind, bool isTodoWidget, bool widgetsLocked, string? style)
 	{
-		MenuItem biggerItem = new MenuItem
+		var items = new List<TrayMenuItem>();
+		if (kind == "Text")
 		{
-			Header = GlimbarLocalization.Translate("Bigger"),
-			InputGestureText = (useCtrlGesture ? GlimbarLocalization.Translate("Ctrl+Scroll up") : GlimbarLocalization.Translate("Scroll up"))
-		};
-		biggerItem.Click += delegate
+			items.Add(new TrayMenuItem(WidgetMenuEditText, GlimbarLocalization.Translate("Change text...")));
+		}
+		items.Add(new TrayMenuItem(WidgetMenuBigger, GlimbarLocalization.Translate("Bigger"),
+			shortcut: isTodoWidget ? GlimbarLocalization.Translate("Ctrl+Scroll up") : GlimbarLocalization.Translate("Scroll up")));
+		items.Add(new TrayMenuItem(WidgetMenuSmaller, GlimbarLocalization.Translate("Smaller"),
+			shortcut: isTodoWidget ? GlimbarLocalization.Translate("Ctrl+Scroll down") : GlimbarLocalization.Translate("Scroll down")));
+		if (WidgetTypeRules.IsStandalone(kind, style) && kind != "Text")
 		{
-			onResizeStep(1);
-		};
-		MenuItem smallerItem = new MenuItem
-		{
-			Header = GlimbarLocalization.Translate("Smaller"),
-			InputGestureText = (useCtrlGesture ? GlimbarLocalization.Translate("Ctrl+Scroll down") : GlimbarLocalization.Translate("Scroll down"))
-		};
-		smallerItem.Click += delegate
-		{
-			onResizeStep(-1);
-		};
-		contextMenu.Items.Add(biggerItem);
-		contextMenu.Items.Add(smallerItem);
+			items.Add(new TrayMenuItem(WidgetMenuColour, GlimbarLocalization.Translate("Colour...")));
+			if (kind == "Clock" && style == "date")
+			{
+				items.Add(new TrayMenuItem(WidgetMenuStyle, GlimbarLocalization.Translate("Style"), hasSubmenu: true));
+			}
+		}
+		items.Add(TrayMenuItem.Separator);
+		items.Add(new TrayMenuItem(WidgetMenuLock, GlimbarLocalization.Translate("Lock widgets"), widgetsLocked));
+		items.Add(new TrayMenuItem(WidgetMenuSettings, GlimbarLocalization.Translate("Widget settings")));
+		items.Add(new TrayMenuItem(WidgetMenuRemove, GlimbarLocalization.Translate("Remove from desktop")));
+		return items;
 	}
 
-	private static void AddWidgetStyleMenuItems(ContextMenu contextMenu, Action<string> onPickColor, Action<string>? restyled = null)
+	private static List<TrayMenuItem> BuildWidgetStyleMenuItems(string? currentStyle)
 	{
-		MenuItem colorItem = new MenuItem
+		var items = new List<TrayMenuItem>(DatePartFormatter.StylePresets.Count);
+		for (int index = 0; index < DatePartFormatter.StylePresets.Count; index++)
 		{
-			Header = GlimbarLocalization.Translate("Colour...")
-		};
-		colorItem.Click += delegate
-		{
-			ShowColorPickerFlyout(onPickColor);
-		};
-		contextMenu.Items.Add(colorItem);
-		if (restyled != null)
-		{
-			MenuItem styleMenu = new MenuItem
-			{
-				Header = GlimbarLocalization.Translate("Style")
-			};
-			foreach (var preset in DatePartFormatter.StylePresets)
-			{
-				string styleKey = preset.Key;
-				MenuItem styleItem = new MenuItem
-				{
-					Header = GlimbarLocalization.Translate(preset.Name),
-					IsCheckable = true
-				};
-				styleItem.Click += delegate
-				{
-					restyled(styleKey);
-				};
-				styleMenu.Items.Add(styleItem);
-			}
-			styleMenu.SubmenuOpened += delegate
-			{
-				int presetIndex = 0;
-				foreach (var preset in DatePartFormatter.StylePresets)
-				{
-					string styleKey = preset.Key;
-					((MenuItem)styleMenu.Items[presetIndex++]).IsChecked = styleKey == DayClockStyle;
-				}
-			};
-			contextMenu.Items.Add(styleMenu);
+			var preset = DatePartFormatter.StylePresets[index];
+			items.Add(new TrayMenuItem(index + 1, GlimbarLocalization.Translate(preset.Name), preset.Key == currentStyle));
 		}
+		return items;
 	}
 
 	private static void ShowColorPickerFlyout(Action<string> onColorPicked)
