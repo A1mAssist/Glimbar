@@ -203,7 +203,7 @@ internal static partial class IslandWindowHost
 					if (style == Latest.ClockStyle) return;
 					UpdateClock(current => current with { ClockStyle = style });
 					ShowOptions(style);
-				}, 330);
+				});
 			ShowOptions(selected);
 			return BuildSettingsSection(choice, primary, second, third, size, layout, color);
 		}

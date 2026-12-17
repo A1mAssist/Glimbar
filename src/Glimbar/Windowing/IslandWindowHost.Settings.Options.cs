@@ -111,7 +111,7 @@ internal static partial class IslandWindowHost
 			Padding = new Thickness(2.0),
 			Child = optionStrip,
 			VerticalAlignment = VerticalAlignment.Center,
-			Tag = "fit-when-stacked"
+			Tag = "fit-content-when-stacked"
 		};
 		buttonPanel.SizeChanged += delegate
 		{

@@ -8,7 +8,7 @@ namespace Glimbar.Windowing;
 
 internal static class SettingsRowLayout
 {
-	private const double MinLabelWidth = 220;
+	private const double MinLabelWidth = 160;
 	private const double ColumnGap = 24;
 	private const double RowGap = 10;
 
@@ -38,15 +38,20 @@ internal static class SettingsRowLayout
 			if (!args.WidthChanged || row.ActualWidth <= 0)
 				return;
 
-			FrameworkElement? fit = control is FrameworkElement { Tag: "fit-when-stacked" } fitElement ? fitElement : null;
-			if (fit != null && !double.IsNaN(fit.Width))
+			FrameworkElement? fit = control as FrameworkElement;
+			bool fillWhenStacked = fit is { Tag: "fit-when-stacked" };
+			bool fitContentWhenStacked = fit is { Tag: "fit-content-when-stacked" };
+			if (fit != null && (fillWhenStacked || fitContentWhenStacked) && !double.IsNaN(fit.Width))
 				fit.Width = double.NaN;
-			bool stack = row.ActualWidth < NaturalWidth() + ColumnGap + MinLabelWidth;
+			double naturalWidth = NaturalWidth();
+			bool stack = row.ActualWidth < naturalWidth + ColumnGap + MinLabelWidth;
 			double available = Math.Max(0, row.ActualWidth - margin.Left - margin.Right);
 			foreach (var (part, width) in parts)
 				part.Width = stack ? Math.Min(width, available) : width;
-			if (fit != null)
-				fit.Width = stack ? available : double.NaN;
+			if (fillWhenStacked)
+				fit!.Width = stack ? available : double.NaN;
+			else if (fitContentWhenStacked)
+				fit!.Width = stack ? Math.Min(naturalWidth, available) : double.NaN;
 
 			if (stack == stacked)
 				return;
