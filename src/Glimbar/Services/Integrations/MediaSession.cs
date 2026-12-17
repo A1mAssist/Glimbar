@@ -99,7 +99,8 @@ public sealed partial class MediaSession : IDisposable
 	private readonly ITimer?[] _trackRetries = new ITimer?[TransitionTimings.RefreshDelays.Count];
 	private ITimer? _errorRetry;
 	private readonly CancellationTokenSource _monitorStop = new();
-	private int _monitorStarted;
+	private Task? _monitorTask;
+	private long _selectionVersion;
 
 	public MediaSession() : this(TimeProvider.System) { }
 
@@ -113,15 +114,21 @@ public sealed partial class MediaSession : IDisposable
 			return;
 		}
 
-		if (_disposed || Interlocked.Exchange(ref _monitorStarted, 1) != 0) return;
-		await Task.Run(ConnectAsync).ConfigureAwait(false);
-		_ = MonitorWindows10Async(_monitorStop.Token);
+		Task connection;
+		lock (_attachedSessions)
+		{
+			if (_disposed || _monitorTask != null) return;
+			connection = Task.Run(ConnectAsync);
+			_monitorTask = MonitorWindows10Async(connection, _monitorStop.Token);
+		}
+		await connection.ConfigureAwait(false);
 	}
 
 	// Windows 10 can keep returning a paused session after playback moves to another
 	// app. Keep the event subscriptions, but periodically check a fresh session list.
-	private async Task MonitorWindows10Async(CancellationToken stop)
+	private async Task MonitorWindows10Async(Task connection, CancellationToken stop)
 	{
+		await connection.ConfigureAwait(false);
 		TimeSpan interval = TimeSpan.FromSeconds(3);
 		TimeSpan retry = TimeSpan.FromSeconds(30);
 		TimeSpan delay = _sessionManager == null ? retry : interval;
@@ -137,12 +144,21 @@ public sealed partial class MediaSession : IDisposable
 					continue;
 				}
 
+				long version = Interlocked.Read(ref _selectionVersion);
 				using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
 				timeout.CancelAfter(_commandTimeout);
 				var sample = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync()
 					.AsTask(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
 				if (stop.IsCancellationRequested) return;
-				RefreshSessions(sample);
+				if (await NeedsRecoveryAsync(sample, timeout.Token).ConfigureAwait(false))
+				{
+					lock (_attachedSessions)
+					{
+						// Never overwrite a more recent event with an in-flight probe.
+						if (!_disposed && version == _selectionVersion)
+							AdoptManager(sample);
+					}
+				}
 				delay = interval;
 			}
 			catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -156,6 +172,58 @@ public sealed partial class MediaSession : IDisposable
 				AppLogger.Log("Media session check failed: " + exception.Message);
 			}
 		}
+	}
+
+	private async Task<bool> NeedsRecoveryAsync(GlobalSystemMediaTransportControlsSessionManager sample, CancellationToken token)
+	{
+		var manager = _sessionManager;
+		if (manager == null) return true;
+		var fresh = new List<GlobalSystemMediaTransportControlsSession>(sample.GetSessions());
+		IReadOnlyList<GlobalSystemMediaTransportControlsSession> previous;
+		try
+		{
+			previous = manager.GetSessions();
+			if (fresh.Count != previous.Count ||
+				sample.GetCurrentSession()?.SourceAppUserModelId != manager.GetCurrentSession()?.SourceAppUserModelId)
+				return true;
+		}
+		catch (System.Runtime.InteropServices.COMException)
+		{
+			return true;
+		}
+
+		// Enumeration order can change without any player changing state.
+		var remaining = new List<SessionFacts>(previous.Count);
+		foreach (var item in previous) remaining.Add(ReadSessionFacts(item));
+		var snapshot = Snapshot;
+		GlobalSystemMediaTransportControlsSession? selected = null;
+		bool ambiguous = false;
+		for (int i = 0; i < fresh.Count; i++)
+		{
+			// Different WinRT wrappers are expected even for an unchanged track.
+			var session = fresh[i];
+			var facts = ReadSessionFacts(session);
+			if (!remaining.Remove(facts)) return true;
+			if (session.SourceAppUserModelId == snapshot.AppId)
+			{
+				if (selected != null) ambiguous = true;
+				selected = session;
+			}
+		}
+		if (ambiguous) return false;
+		if (selected == null) return snapshot.HasSession;
+		if ((ReadSessionFacts(selected).State == Glimbar.Core.Media.PlaybackState.Playing) != snapshot.IsPlaying)
+			return true;
+		var properties = await selected.TryGetMediaPropertiesAsync().AsTask(token).WaitAsync(token).ConfigureAwait(false);
+		if (properties == null) return false;
+		if (snapshot.Title != properties.Title || snapshot.Artist != properties.Artist || snapshot.Album != properties.AlbumTitle)
+			return true;
+
+		var timeline = selected.GetTimelineProperties();
+		return timeline != null && timeline.EndTime > timeline.StartTime &&
+			(timeline.EndTime - timeline.StartTime != snapshot.Timeline.Duration ||
+			(timeline.LastUpdatedTime > snapshot.Timeline.LastUpdated &&
+			 (timeline.Position - timeline.StartTime - snapshot.Timeline.GetPosition(timeline.LastUpdatedTime)).Duration() > TimeSpan.FromSeconds(1)));
 	}
 
 	private async Task ConnectAsync()
@@ -172,11 +240,8 @@ public sealed partial class MediaSession : IDisposable
 				lock (_attachedSessions)
 				{
 					if (_disposed || _sessionManager != null) return;
-					_sessionManager = manager;
-					manager.CurrentSessionChanged += OnSessionsChanged;
-					manager.SessionsChanged += OnSessionsChanged;
+					AdoptManager(manager);
 				}
-				ReattachSessions();
 				break;
 			}
 			catch (TimeoutException) when (attempt < _managerInitAttempts)
@@ -263,44 +328,67 @@ public sealed partial class MediaSession : IDisposable
 		});
 	}
 
-	private void OnSessionsChanged(GlobalSystemMediaTransportControlsSessionManager sender, object args) => ReattachSessions();
-
-	private void ReattachSessions()
+	// Manager ownership, event subscriptions and player selection share one gate.
+	private void AdoptManager(GlobalSystemMediaTransportControlsSessionManager manager)
 	{
-		if (_disposed)
-		{
-			return;
-		}
+		var sessions = new List<GlobalSystemMediaTransportControlsSession>(manager.GetSessions());
+		bool replacing = !ReferenceEquals(manager, _sessionManager);
+		var added = new List<GlobalSystemMediaTransportControlsSession>();
 		try
 		{
-			lock (_attachedSessions)
+			if (replacing)
 			{
-				if (_disposed)
-				{
-					return;
-				}
-				foreach (GlobalSystemMediaTransportControlsSession previousSession in _attachedSessions)
-				{
-					DetachSessionEvents(previousSession);
-				}
-				_attachedSessions.Clear();
-				IReadOnlyList<GlobalSystemMediaTransportControlsSession>? sessions = _sessionManager?.GetSessions();
-				if (sessions != null)
-				{
-					foreach (GlobalSystemMediaTransportControlsSession session in sessions)
-					{
-						_attachedSessions.Add(session);
-						session.MediaPropertiesChanged += OnMediaPropertiesChanged;
-						session.PlaybackInfoChanged += OnPlaybackInfoChanged;
-						session.TimelinePropertiesChanged += OnTimelineChanged;
-					}
-				}
+				manager.CurrentSessionChanged += OnSessionsChanged;
+				manager.SessionsChanged += OnSessionsChanged;
 			}
-			RefreshSessions();
+			foreach (var session in sessions)
+			{
+				if (_attachedSessions.Exists(item => ReferenceEquals(item, session))) continue;
+				added.Add(session);
+				session.MediaPropertiesChanged += OnMediaPropertiesChanged;
+				session.PlaybackInfoChanged += OnPlaybackInfoChanged;
+				session.TimelinePropertiesChanged += OnTimelineChanged;
+			}
 		}
-		catch (Exception exception)
+		catch
 		{
-			AppLogger.Log("Media reattach: " + exception.Message);
+			foreach (var session in added) DetachSessionEvents(session);
+			if (replacing)
+			{
+				TryUnsubscribe(() => manager.CurrentSessionChanged -= OnSessionsChanged);
+				TryUnsubscribe(() => manager.SessionsChanged -= OnSessionsChanged);
+			}
+			throw;
+		}
+		if (replacing)
+		{
+			DetachManager();
+			_sessionManager = manager;
+		}
+		foreach (var previous in _attachedSessions)
+		{
+			if (!sessions.Exists(item => ReferenceEquals(item, previous))) DetachSessionEvents(previous);
+		}
+		_attachedSessions.Clear();
+		_attachedSessions.AddRange(sessions);
+		RefreshSessions();
+	}
+
+	private void DetachManager()
+	{
+		if (_sessionManager is not { } manager) return;
+		_sessionManager = null;
+		TryUnsubscribe(() => manager.CurrentSessionChanged -= OnSessionsChanged);
+		TryUnsubscribe(() => manager.SessionsChanged -= OnSessionsChanged);
+	}
+
+	private void OnSessionsChanged(GlobalSystemMediaTransportControlsSessionManager sender, object args)
+	{
+		lock (_attachedSessions)
+		{
+			if (_disposed || !ReferenceEquals(sender, _sessionManager)) return;
+			try { AdoptManager(sender); }
+			catch (Exception exception) { AppLogger.Log("Media reattach: " + exception.Message); }
 		}
 	}
 
@@ -320,6 +408,7 @@ public sealed partial class MediaSession : IDisposable
 
 	private void SetCurrentSession(GlobalSystemMediaTransportControlsSession? session)
 	{
+		Interlocked.Increment(ref _selectionVersion);
 		lock (_snapshotLock)
 		{
 			if (_disposed) return;
@@ -344,7 +433,10 @@ public sealed partial class MediaSession : IDisposable
 
 	private void OnPlaybackInfoChanged(GlobalSystemMediaTransportControlsSession session, object args)
 	{
-		RefreshSessions();
+		lock (_attachedSessions)
+		{
+			if (_attachedSessions.Exists(item => ReferenceEquals(item, session))) RefreshSessions();
+		}
 	}
 
 	private void OnTimelineChanged(GlobalSystemMediaTransportControlsSession session, object args)
@@ -355,26 +447,8 @@ public sealed partial class MediaSession : IDisposable
 		}
 	}
 
-	private bool IsCurrentSession(GlobalSystemMediaTransportControlsSession session)
-	{
-		GlobalSystemMediaTransportControlsSession? current = _currentSession;
-		if (current is null)
-		{
-			return false;
-		}
-		if (ReferenceEquals(session, current))
-		{
-			return true;
-		}
-		try
-		{
-			return string.Equals(session.SourceAppUserModelId, current.SourceAppUserModelId, StringComparison.OrdinalIgnoreCase);
-		}
-		catch
-		{
-			return false;
-		}
-	}
+	private bool IsCurrentSession(GlobalSystemMediaTransportControlsSession session) =>
+		ReferenceEquals(session, _currentSession);
 
 	public void Dispose()
 	{
@@ -390,18 +464,17 @@ public sealed partial class MediaSession : IDisposable
 		_monitorStop.Cancel();
 		lock (_attachedSessions)
 		{
-			if (_sessionManager is { } manager)
-			{
-				TryUnsubscribe(() => manager.CurrentSessionChanged -= OnSessionsChanged);
-				TryUnsubscribe(() => manager.SessionsChanged -= OnSessionsChanged);
-				_sessionManager = null;
-			}
+			DetachManager();
 			foreach (GlobalSystemMediaTransportControlsSession session in _attachedSessions)
 			{
 				DetachSessionEvents(session);
 			}
 			_attachedSessions.Clear();
 		}
+		if (_monitorTask is { IsCompleted: false } monitor)
+			_ = monitor.ContinueWith(_ => _monitorStop.Dispose(), TaskScheduler.Default);
+		else
+			_monitorStop.Dispose();
 		lock (_artworkLock)
 		{
 			_artwork?.Dispose();

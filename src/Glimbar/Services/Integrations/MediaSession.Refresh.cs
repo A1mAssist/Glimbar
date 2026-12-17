@@ -187,7 +187,8 @@ public sealed partial class MediaSession
 				{
 					return;
 				}
-				bool sameTrack = Snapshot.HasSession && ReferenceEquals(session, _snapshotSession) && Snapshot.Title == title && Snapshot.Artist == artist;
+				bool sameTrack = Snapshot.HasSession && Snapshot.AppId == appId &&
+					Snapshot.Title == title && Snapshot.Artist == artist && Snapshot.Album == album;
 				MediaClock clock = ReadMediaClock(session, sameTrack);
 				_errorRetry?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
 				if (!sameTrack)

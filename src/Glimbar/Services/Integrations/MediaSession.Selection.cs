@@ -30,9 +30,15 @@ public sealed partial class MediaSession
 		}
 	}
 
-	private void RefreshSessions() => RefreshSessions(_sessionManager);
+	private void RefreshSessions()
+	{
+		lock (_attachedSessions)
+		{
+			SelectSession(_sessionManager);
+		}
+	}
 
-	private void RefreshSessions(GlobalSystemMediaTransportControlsSessionManager? manager)
+	private void SelectSession(GlobalSystemMediaTransportControlsSessionManager? manager)
 	{
 		if (_disposed)
 		{
@@ -40,8 +46,9 @@ public sealed partial class MediaSession
 		}
 		try
 		{
-			IReadOnlyList<GlobalSystemMediaTransportControlsSession>? sessions = manager?.GetSessions();
-			if (sessions == null || sessions.Count == 0)
+			// Select the exact wrappers that own the playback and timeline handlers.
+			IReadOnlyList<GlobalSystemMediaTransportControlsSession> sessions = _attachedSessions;
+			if (sessions.Count == 0)
 			{
 				LogSessionChanges(Array.Empty<SessionSeen>(), Array.Empty<SessionSeen>(), null);
 				SetCurrentSession(null);
