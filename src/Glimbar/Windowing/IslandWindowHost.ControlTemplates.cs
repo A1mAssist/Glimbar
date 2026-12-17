@@ -18,10 +18,16 @@ internal static partial class IslandWindowHost
 
 	private static ControlTemplate CreateOptionButtonTemplate()
 	{
-		var option = new ControlTemplate(typeof(ToggleButton))
+		FrameworkElementFactory background = CreateOptionBorder(10, _secondaryTextBrush, centerContent: true, bindForeground: true);
+		background.SetValue(Border.BorderThicknessProperty, new Thickness(1.0));
+		background.SetValue(Border.BorderBrushProperty, Brushes.Transparent);
+		var option = new ControlTemplate(typeof(ToggleButton)) { VisualTree = background };
+		option.Triggers.Add(new Trigger
 		{
-			VisualTree = CreateOptionBorder(14, _secondaryTextBrush, centerContent: true, bindForeground: true)
-		};
+			Property = FocusAwareToggleButton.IsKeyboardFocusVisibleProperty,
+			Value = true,
+			Setters = { new Setter(Border.BorderBrushProperty, _highlightBrush, OptionBackgroundPart) }
+		});
 		return option;
 	}
 

@@ -30,10 +30,12 @@ internal static partial class IslandWindowHost
 			var gap = BuildSliderRow(Labels.DistanceFromTop,
 				Current.TopGap, AppSettings.MinTopGap, AppSettings.MaxTopGap, value => Update(current => current with { TopGap = value }), " px");
 			SetElementEnabled(gap, Current.Shape != IslandShape.Notch);
-			var pet = BuildOptionRow(Labels.Pet,
+			var pet = BuildChoiceCardRow(Labels.Pet,
 				IdleFaceCatalog.PetKeys.Select(entry => (entry.Key, PetCatalog.Get(entry.Kind).DisplayName)).ToArray(),
 				IdleFaceCatalog.FormatPetKind(IdleFaceCatalog.ParsePetKind(Current.IdlePet)),
-				choice => Update(current => current with { IdlePet = choice }));
+				choice => Update(current => current with { IdlePet = choice }),
+				key => new ChoicePetPreview(IdleFaceCatalog.ParsePetKind(key)),
+				PetChoiceMetrics);
 			var petColor = BuildColorOptionRow(Labels.PetColor,
 				PetCatalog.ColorOptions.Select(option => (option.Key, option.Label)).ToArray(),
 				PetCatalog.NormalizeColorKey(Current.IdlePetColor), ResolvePetColor,
@@ -88,7 +90,7 @@ internal static partial class IslandWindowHost
 				choice => Update(current => current with { VisualizerColor = choice }));
 			var corners = BuildSliderRow(Labels.Corners,
 				Current.CornerRoundness, 0, 100, value => Update(current => current with { CornerRoundness = value }), "%");
-			_surfaceRow = BuildSurfaceRow(Current.Surface, ChooseSurface);
+			_surfaceRow = BuildSurfaceRow(Current.Surface, Current.Accent, Current.AccentCustom, ChooseSurface);
 			_customAccentRow = BuildCustomAccentRow(accentRow);
 
 			panel.Children.Add(CreateSectionHeading("Shape and size"));
@@ -157,10 +159,17 @@ internal static partial class IslandWindowHost
 			_lyricStyleRow = BuildOptionRow(Labels.Background,
 				[("album", "Album colours"), ("plain", "Plain")], LyricStyleCatalog.IsParticleStyle(Current.MusicBackground) ? "album" : "plain",
 				choice => Update(current => current with { MusicBackground = choice }));
+			bool animatePreviews = GetSettingsElementDurationMs(1.0) > 0.0;
+			double previewSpeed = Math.Clamp((double)AnimationSpeed.GetMultiplier(Current.AnimationSpeed), 0.5, 2.0);
+			Color previewAccent = GetBrushColor(_accentTextBrush);
+			Color previewForeground = _themeForegroundColor;
 			panel.Children.Add(BuildSettingsSection(_lyricStyleRow,
-				BuildOptionRow(Labels.ProgressBar,
+				BuildChoiceCardRow(Labels.ProgressBar,
 					[("wave", "Wave"), ("pixels", "Pixels"), ("comet", "Comet"), ("shape", "Song shape"), ("simple", "Simple"), ("hearts", "Hearts")],
-					LyricStyleCatalog.NormalizeStyle(Current.ProgressBar), choice => Update(current => current with { ProgressBar = choice }), 420, Labels.ProgressBarOptionHelp)));
+					LyricStyleCatalog.NormalizeStyle(Current.ProgressBar),
+					choice => Update(current => current with { ProgressBar = choice }),
+					key => new ChoiceProgressPreview(key, previewAccent, previewForeground, animatePreviews, previewSpeed),
+					ProgressChoiceMetrics, Labels.ProgressBarOptionHelp)));
 		}
 	}
 }

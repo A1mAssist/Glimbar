@@ -150,15 +150,16 @@ internal static partial class IslandWindowHost
 		return BuildSettingRow(Labels.GlassInRecordings, captureSetting.GlassInRecordingsToggle, true);
 	}
 
-	private static StackPanel BuildSurfaceRow(string surface, Action<string> chooseSurface)
+	private static StackPanel BuildSurfaceRow(string surface, string accentKey, string? customAccent, Action<string> chooseSurface)
 	{
 		var captureNote = CreateTextBlock("", _secondaryTextBrush, 12);
 		captureNote.Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
 		captureNote.LineHeight = 18.0;
 		captureNote.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
 		captureNote.Visibility = Visibility.Collapsed;
-		Grid row = BuildOptionRow(Labels.Surface, ThemePalette.SurfaceOptions, surface, chooseSurface, 460,
-			Labels.SurfaceOptionHelp, captureNote);
+		Grid row = BuildChoiceCardRow(Labels.Surface, ThemePalette.SurfaceOptions, surface, chooseSurface,
+			key => new ChoiceSurfacePreview(key, accentKey, customAccent),
+			SurfaceChoiceMetrics, Labels.SurfaceOptionHelp, captureNote);
 		return WrapCaptureSettingRow(row, captureNote);
 	}
 
