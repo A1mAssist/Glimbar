@@ -52,6 +52,7 @@ internal sealed partial class IslandController
 		WarnUnsafeSurface();
 		WarnUnsafeWallpaper();
 		RunDemoScenario();
+		StartAutomaticUpdateCheck();
 		RunRenderLoop();
 		AppLogger.Log("Glimbar ends: " + ((_shutdownReason.Length > 0) ? _shutdownReason : "the loop stopped with no reason given"));
 		return 0;

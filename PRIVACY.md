@@ -32,6 +32,8 @@ Unpackaged builds primarily use `%APPDATA%\Glimbar`:
 
 Windows package identity can redirect roaming data; packaged logs can appear under `%LOCALAPPDATA%\Packages\<package family>\LocalCache\Roaming\Glimbar`.
 
+Velopack-managed copies keep their program files and downloaded update packages under `%LOCALAPPDATA%\Glimbar`; portable copies keep program and update state inside the extracted folder. Preferences and feature data remain in `%APPDATA%\Glimbar`.
+
 Other default locations are:
 
 - Phone uploads: `%USERPROFILE%\Downloads\Glimbar`.
@@ -51,8 +53,9 @@ Providers receive the information needed for the selected feature, as well as or
 | Lyrics | `lrclib.net` receives title, artist, album, and duration to find matching lyrics. | Disable lyrics when you do not want these requests. |
 | Price and currency widgets | CoinGecko, Yahoo Finance, and Frankfurter receive the selected assets, symbols, or currency pairs. | Disable the corresponding widgets or extensions. |
 | Calendars, site checks, and site icons | Configured subscription and website hosts receive requests for their feeds, availability, or icons. | Remove the configured sources or disable the feature. |
+| Application updates | Installed and portable copies check GitHub Releases through Velopack. GitHub receives the current application version, update channel, and ordinary connection metadata; release feeds and notes are public. An update package is downloaded only after you confirm it. | Installed and portable copies check once after startup. You can also check, download, or ignore updates in **Settings → About → Updates**. |
 
-This development version has no configured automatic application-update feed. Links to GitHub, support pages, or provider sites open in the browser when selected.
+Links to GitHub, support pages, or provider sites open in the browser when selected.
 
 ## Phone sharing
 
@@ -74,7 +77,10 @@ Exporting does not upload the ZIP. A public GitHub issue makes anything you atta
 
 ## Removal
 
-Disable startup, disconnect configured agents while Glimbar is still available, stop sharing, and quit from the tray before removing a local build. Disconnecting agents removes generated hooks; inspect any retained `.glimbar-backup` files separately.
+Disable startup, disconnect configured agents while Glimbar is still available, stop sharing, and quit from the tray before removing Glimbar. Disconnecting agents removes generated hooks; inspect any retained `.glimbar-backup` files separately.
+
+- **Installed copy:** remove Glimbar in **Windows Settings → Apps → Installed apps**. Uninstall removes the application and update files under `%LOCALAPPDATA%\Glimbar`, Velopack shortcuts, and its matching startup entry. Saved preferences and feature data in `%APPDATA%\Glimbar` remain.
+- **Portable copy:** delete the extracted folder after quitting. This removes the program and Velopack's portable state; saved preferences and feature data in `%APPDATA%\Glimbar` remain.
 
 Deleting `%APPDATA%\Glimbar` after exit erases the application's saved preferences, history, web sessions, and caches in that folder. Captures, downloads, reports, an overridden web profile, and external agent files remain in their own locations. Remove those separately only if you no longer need them.
 

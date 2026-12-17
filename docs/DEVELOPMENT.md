@@ -10,6 +10,7 @@ Use this guide to build Glimbar, inspect its behavior, and produce a local relea
 - Framework-dependent builds need the .NET 10 Desktop Runtime.
 - The first build restores packages from NuGet. Versions are centralized in [Directory.Packages.props](../Directory.Packages.props).
 - Icon export needs ImageMagick 7 with librsvg.
+- Release packaging needs Velopack CLI `1.2.161` (`dotnet tool install --global vpk --version 1.2.161`).
 
 ## Build
 
@@ -71,14 +72,25 @@ The checked-in [Export-Icons.ps1](branding/Export-Icons.ps1) uses ImageMagick 7 
 
 Editable masters: [main mark](../src/Glimbar/Assets/Branding/Glimbar.svg) and [small-size mark](../src/Glimbar/Assets/Branding/tray/Glimbar.svg). The script uses the small-size master for ICO frames of 20 pixels and below.
 
-## Publish a self-contained Windows x64 directory
+## Publish a Velopack release
 
-```powershell
-$publish = Join-Path $artifacts 'publish\Glimbar-win-x64'
-dotnet publish .\src\Glimbar\Glimbar.csproj -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o $publish
-```
+The release version has one source: `<Version>` in [Directory.Build.props](../Directory.Build.props). The release workflow, `vpk` 1.2.161, and both projects read the same value.
 
-Ship the entire directory and its subdirectories, including the root `LICENSE` (AGPL-3.0-only), which is copied to build and publish output. A self-contained publish includes .NET. Native SkiaSharp/HarfBuzz assets and the Everything SDK accompany the managed assemblies. Fonts and their licenses are in [Assets/Fonts](../src/Glimbar/Assets/Fonts); the Everything SDK license is copied as `Everything-License.txt` from [Assets/Everything/License.txt](../src/Glimbar/Assets/Everything/License.txt).
+Pushing a `vX.Y.Z` tag that matches `Directory.Build.props` runs [`.github/workflows/release.yml`](../.github/workflows/release.yml). The workflow installs Velopack CLI `1.2.161`, generates a self-contained Windows x64 payload, runs `vpk pack`, verifies the full package hash in `releases.win.json`, writes `SHA256SUMS.txt`, uploads the outputs as workflow artifacts, and publishes the GitHub Release and update feed with `vpk upload github`. It also attaches `SHA256SUMS.txt` and `assets.win.json`. A manual workflow run only packs and uploads workflow artifacts; it does not create a GitHub Release.
+
+The release output contains:
+
+- `Glimbar-win-Setup.exe`: per-user Velopack installer with Desktop and Start Menu shortcuts.
+- `Glimbar-win-Portable.zip`: portable copy with its own Velopack update state.
+- `Glimbar-<version>-full.nupkg`: update package consumed by Velopack.
+- `releases.win.json`, `assets.win.json`, and `RELEASES`: update feed and asset manifests.
+- `SHA256SUMS.txt`: SHA-256 checksums for every other generated file.
+
+If `docs/release-notes/<version>.md` exists, the workflow passes it to `vpk pack` so the notes are embedded in the update feed. `THIRD-PARTY-NOTICES.txt`, `licenses/`, `LICENSE`, font licenses, and `Everything-License.txt` are copied into the published payload by [Glimbar.csproj](../src/Glimbar/Glimbar.csproj).
+
+`Program.Main` calls `VelopackApp.Build()...Run()` before command parsing and the single-instance mutex. `vpk pack` verifies that entry point; keep it in place. Installed and portable copies use [GlimbarUpdateService.cs](../src/Glimbar/Services/Updates/GlimbarUpdateService.cs) to check unauthenticated GitHub Releases once after startup and from **Settings → About → Updates**. Local `bin` builds are not Velopack-managed, so their Updates row is disabled.
+
+Pushing to `main` or opening a pull request runs the Release build check in [`.github/workflows/build.yml`](../.github/workflows/build.yml).
 
 ## Find the code
 

@@ -1,0 +1,163 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: glimbar-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  release:
+    name: Package Windows x64 with Velopack
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          [xml]$props = Get-Content -LiteralPath 'Directory.Build.props' -Raw
+          $version = [string]$props.Project.PropertyGroup.Version
+          if ([string]::IsNullOrWhiteSpace($version)) {
+              throw 'Version is missing from Directory.Build.props.'
+          }
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+              $expected = "v$version"
+              if ($env:GITHUB_REF_NAME -ne $expected) {
+                  throw "Tag $env:GITHUB_REF_NAME does not match Directory.Build.props version $version (expected $expected)."
+              }
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Packaging Glimbar $version"
+      - name: Install Velopack CLI
+        shell: pwsh
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP 'vpk'
+          dotnet tool install --tool-path $tools vpk --version 1.2.161
+          if ($LASTEXITCODE -ne 0) { throw "Velopack CLI install failed with exit code $LASTEXITCODE." }
+      - name: Publish and pack
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:VERSION
+          $output = Join-Path $env:RUNNER_TEMP 'Glimbar-release'
+          $publish = Join-Path $env:RUNNER_TEMP 'Glimbar-publish'
+          $vpk = Join-Path $env:RUNNER_TEMP 'vpk\vpk.exe'
+          New-Item -ItemType Directory -Force -Path $output | Out-Null
+
+          Write-Host "Publishing Glimbar $version"
+          dotnet publish .\src\Glimbar\Glimbar.csproj -c Release -r win-x64 --self-contained true `
+              "-p:Version=$version" -p:DebugType=None -p:DebugSymbols=false -o $publish
+          if ($LASTEXITCODE -ne 0) {
+              throw "dotnet publish failed with exit code $LASTEXITCODE."
+          }
+
+          foreach ($required in @('Glimbar.exe', 'Glimbar.dll', 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'licenses\Apache-2.0.txt', 'licenses\dotnet\LICENSE.txt', 'licenses\dotnet\THIRD-PARTY-NOTICES.txt', 'Everything-License.txt', 'Assets\Fonts\OFL-Sora.txt')) {
+              if (-not (Test-Path -LiteralPath (Join-Path $publish $required) -PathType Leaf)) {
+                  throw "Published payload is missing $required."
+              }
+          }
+
+          $notes = Join-Path $env:GITHUB_WORKSPACE "docs\release-notes\$version.md"
+          $vpkArgs = @(
+              'pack',
+              '--packId', 'Glimbar',
+              '--packVersion', $version,
+              '--packDir', $publish,
+              '--mainExe', 'Glimbar.exe',
+              '--packTitle', 'Glimbar',
+              '--packAuthors', 'A1mAssist',
+              '--icon', (Join-Path $env:GITHUB_WORKSPACE 'src\Glimbar\app.ico'),
+              '--outputDir', $output,
+              '--channel', 'win',
+              '--runtime', 'win-x64',
+              '--instLocation', 'PerUser',
+              '--instLicense', (Join-Path $env:GITHUB_WORKSPACE 'LICENSE')
+          )
+          if (Test-Path -LiteralPath $notes -PathType Leaf) {
+              $vpkArgs += @('--releaseNotes', $notes)
+          }
+          & $vpk @vpkArgs
+          if ($LASTEXITCODE -ne 0) {
+              throw "vpk pack failed with exit code $LASTEXITCODE."
+          }
+
+          $setup = Join-Path $output 'Glimbar-win-Setup.exe'
+          $portable = Join-Path $output 'Glimbar-win-Portable.zip'
+          $nupkg = Join-Path $output "Glimbar-$version-full.nupkg"
+          $feedPath = Join-Path $output 'releases.win.json'
+          foreach ($item in @($setup, $portable, $nupkg, $feedPath, (Join-Path $output 'assets.win.json'))) {
+              if (-not (Test-Path -LiteralPath $item -PathType Leaf)) {
+                  throw "vpk output is missing $([IO.Path]::GetFileName($item))."
+              }
+          }
+
+          $feed = Get-Content -LiteralPath $feedPath -Raw | ConvertFrom-Json
+          $full = @($feed.Assets | Where-Object { $_.Type -eq 'Full' }) | Select-Object -First 1
+          if (-not $full -or $full.FileName -ne "Glimbar-$version-full.nupkg") {
+              throw 'releases.win.json does not describe the expected full package.'
+          }
+          $nupkgHash = (Get-FileHash -LiteralPath $nupkg -Algorithm SHA256).Hash
+          if ($nupkgHash -ne $full.SHA256) {
+              throw "Feed SHA-256 mismatch for $($full.FileName)."
+          }
+
+          $checksumLines = Get-ChildItem -LiteralPath $output -File |
+              Where-Object { $_.Name -ne 'SHA256SUMS.txt' } |
+              Sort-Object Name |
+              ForEach-Object { "{0}  {1}" -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name }
+          Set-Content -LiteralPath (Join-Path $output 'SHA256SUMS.txt') -Value $checksumLines -Encoding ascii
+
+          Write-Host "Release $version is ready in $output"
+          Get-ChildItem -LiteralPath $output -File |
+              Sort-Object Name |
+              ForEach-Object { '{0,12:N0}  {1}' -f $_.Length, $_.Name }
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Glimbar-${{ steps.version.outputs.version }}-win-x64
+          path: ${{ runner.temp }}/Glimbar-release/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'Glimbar-release'
+          $vpk = Join-Path $env:RUNNER_TEMP 'vpk\vpk.exe'
+          $tag = "v$env:VERSION"
+          $existingRelease = gh release view $tag --json tagName --jq '.tagName' 2>$null
+          if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($existingRelease)) {
+              Write-Host "Removing existing GitHub Release for $tag before republishing."
+              gh release delete $tag --yes
+              if ($LASTEXITCODE -ne 0) {
+                  throw "Deleting the existing release failed with exit code $LASTEXITCODE."
+              }
+          }
+          & $vpk upload github --outputDir $output --channel win --repoUrl 'https://github.com/A1mAssist/Glimbar' --token $env:GH_TOKEN --publish --merge --releaseName "Glimbar $env:VERSION" --tag $tag --targetCommitish $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw "Velopack upload failed with exit code $LASTEXITCODE." }
+          gh release upload $tag (Join-Path $output 'SHA256SUMS.txt') (Join-Path $output 'assets.win.json') --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Uploading release metadata failed with exit code $LASTEXITCODE." }

@@ -351,6 +351,8 @@ internal static partial class IslandWindowHost
 
 		// About and advanced
 		public static readonly SettingText Version = new("Copy version");
+		public static readonly SettingText Updates = new("Updates",
+			"Installed and portable copies check GitHub Releases. Glimbar downloads an update only when you ask.");
 		public static readonly SettingText CrashReport = new("Something went wrong?",
 			"Saves recent logs to a ZIP file on your desktop without sending them.");
 	}

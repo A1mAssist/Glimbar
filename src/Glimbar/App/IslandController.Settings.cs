@@ -41,6 +41,7 @@ internal sealed partial class IslandController
 			if (action == IslandActionCatalog.Screenshot) BeginCapture(IslandWindow, Glimbar.Core.Integrations.CaptureKind.Screenshot);
 			else if (action == IslandActionCatalog.ScreenRecord) BeginCapture(IslandWindow, Glimbar.Core.Integrations.CaptureKind.Recording);
 		}),
+		RequestUpdateRestart = () => RequestShutdown("installing an update"),
 		ClearClipboardHistory = () => PostToMainThread(() => _clipboardHistoryStore.ClearAll()),
 		StartTour = () => PostToMainThread(StartOnboardingTour),
 		HotkeyRegistrations = () => _globalHotkeyService.RegistrationResults

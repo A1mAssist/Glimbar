@@ -1,0 +1,74 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Glimbar.App;
+using Velopack;
+using Velopack.Locators;
+using Velopack.Logging;
+using Velopack.Sources;
+
+namespace Glimbar.Services.Updates;
+
+internal static class GlimbarUpdateService
+{
+	private const string RepositoryUrl = "https://github.com/A1mAssist/Glimbar";
+
+	private static readonly Lazy<UpdateManager> Manager = new(CreateManager, LazyThreadSafetyMode.ExecutionAndPublication);
+	private static VelopackAsset? _pendingApply;
+
+	public static bool IsManagedCopy => Manager.Value.IsInstalled;
+
+	public static VelopackAsset? PendingRestart => Manager.Value.UpdatePendingRestart;
+
+	public static bool HasPendingApply => Volatile.Read(ref _pendingApply) is not null;
+
+	public static async Task<UpdateInfo?> CheckForUpdatesAsync()
+	{
+		UpdateManager manager = Manager.Value;
+		if (!manager.IsInstalled) return null;
+		return await manager.CheckForUpdatesAsync().ConfigureAwait(false);
+	}
+
+	public static async Task DownloadAsync(UpdateInfo update, Action<int>? progress, CancellationToken cancellationToken)
+	{
+		await Manager.Value.DownloadUpdatesAsync(update, progress, cancellationToken).ConfigureAwait(false);
+	}
+
+	public static void RequestRestart(VelopackAsset release) => Volatile.Write(ref _pendingApply, release);
+
+	public static bool TryApplyPendingUpdate(out string? error)
+	{
+		error = null;
+		VelopackAsset? release = Interlocked.Exchange(ref _pendingApply, null);
+		if (release is null) return false;
+		try
+		{
+			AppLogger.Log($"Update: applying {release.Version} and restarting.");
+			AppLogger.Flush();
+			Manager.Value.ApplyUpdatesAndRestart(release);
+			return true;
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Update: could not apply: " + exception);
+			error = exception.Message;
+			return false;
+		}
+	}
+
+	private static UpdateManager CreateManager()
+	{
+		VelopackLocator.Current.AddLogger(new AppVelopackLogger());
+		return new UpdateManager(new GithubSource(RepositoryUrl, accessToken: null, prerelease: false));
+	}
+
+	private sealed class AppVelopackLogger : IVelopackLogger
+	{
+		public void Log(VelopackLogLevel logLevel, string? message, Exception? exception)
+		{
+			if (logLevel < VelopackLogLevel.Warning) return;
+			string detail = exception is null ? message ?? "" : $"{message ?? ""} ({exception.Message})";
+			AppLogger.Log($"Velopack {logLevel}: {detail}");
+		}
+	}
+}

@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Glimbar.App;
 using Microsoft.Win32;
+using Velopack.Locators;
 using Windows.ApplicationModel;
 
 namespace Glimbar.Platform.Interop;
@@ -26,7 +27,29 @@ internal static class StartupRegistration
 
 	private static bool IsCurrentInstall()
 	{
-		return GetExecutablePath().StartsWith(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Glimbar", "current"), StringComparison.OrdinalIgnoreCase);
+		try
+		{
+			IVelopackLocator locator = VelopackLocator.Current;
+			if (locator.IsPortable || string.IsNullOrEmpty(locator.AppContentDir)) return false;
+			string contentDirectory = Path.GetFullPath(locator.AppContentDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+			return Path.GetFullPath(GetExecutablePath()).StartsWith(contentDirectory, StringComparison.OrdinalIgnoreCase);
+		}
+		catch
+		{
+			return false;
+		}
+	}
+
+	private static bool IsCurrentPortable()
+	{
+		try
+		{
+			return VelopackLocator.Current.IsPortable;
+		}
+		catch
+		{
+			return false;
+		}
 	}
 
 	public static void RepairStartupPath()
@@ -41,7 +64,7 @@ internal static class StartupRegistration
 			if (registryKey?.GetValue(RunValueName) is string { Length: not 0 } runCommand)
 			{
 				string registeredPath = runCommand.Trim('"');
-				if (!string.Equals(registeredPath, GetExecutablePath(), StringComparison.OrdinalIgnoreCase) && (IsCurrentInstall() || !File.Exists(registeredPath)))
+				if (!string.Equals(registeredPath, GetExecutablePath(), StringComparison.OrdinalIgnoreCase) && (IsCurrentInstall() || IsCurrentPortable() || !File.Exists(registeredPath)))
 				{
 					registryKey.SetValue(RunValueName, "\"" + GetExecutablePath() + "\"");
 					AppLogger.Log("Startup entry pointed at " + registeredPath + "; now this copy.");
@@ -51,6 +74,28 @@ internal static class StartupRegistration
 		catch (Exception exception)
 		{
 			AppLogger.Log("Startup repair failed: " + exception.Message);
+		}
+	}
+
+	public static void RemoveForCurrentInstall()
+	{
+		if (WindowsPackageIdentity.IsPackaged)
+		{
+			return;
+		}
+		try
+		{
+			using RegistryKey? registryKey = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true);
+			if (registryKey?.GetValue(RunValueName) is string { Length: not 0 } runCommand
+				&& string.Equals(runCommand.Trim('"'), GetExecutablePath(), StringComparison.OrdinalIgnoreCase))
+			{
+				registryKey.DeleteValue(RunValueName, throwOnMissingValue: false);
+				AppLogger.Log("Removed the startup entry for this install.");
+			}
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Startup cleanup failed: " + exception.Message);
 		}
 	}
 

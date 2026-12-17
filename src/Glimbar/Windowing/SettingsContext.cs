@@ -32,6 +32,8 @@ internal sealed record SettingsContext
 
 	public Action<string>? RunCaptureAction { get; init; }
 
+	public Action? RequestUpdateRestart { get; init; }
+
 	public Action? ClearClipboardHistory { get; init; }
 
 	public Action? StartTour { get; init; }

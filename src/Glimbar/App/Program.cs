@@ -4,8 +4,10 @@ using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
 using Glimbar.Services.Integrations;
+using Glimbar.Services.Updates;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
+using Velopack;
 
 namespace Glimbar.App;
 
@@ -13,11 +15,20 @@ internal static class Program
 {
 	internal const string SingleInstanceMutexName = "Local\\Glimbar.SingleInstance";
 	private const int ShutdownWatchdogDelayMilliseconds = 5_000;
+	private const int UpdateShutdownWatchdogDelayMilliseconds = 30_000;
 
 	[STAThread]
 	internal static int Main(string[] arguments)
 	{
 		StartupProfiler.RecordCheckpoint("Main");
+		// Velopack hooks run before normal startup. Keep this before command parsing and the single-instance mutex.
+		VelopackApp.Build()
+			.SetAutoApplyOnStartup(false)
+			.OnAfterInstallFastCallback(_ => StartupRegistration.RepairStartupPath())
+			.OnAfterUpdateFastCallback(_ => StartupRegistration.RepairStartupPath())
+			.OnBeforeUninstallFastCallback(_ => StartupRegistration.RemoveForCurrentInstall())
+			.Run();
+		Environment.CurrentDirectory = AppContext.BaseDirectory;
 		Win32NativeApi.SetProcessDpiAwarenessContext(Win32NativeApi.PerMonitorV2DpiAwarenessContext);
 
 		if (StartupCommandLine.TryParseCommand(arguments, out StartupCommand command))
@@ -89,8 +100,19 @@ internal static class Program
 			WallpaperSafetyGuard.ClearRecovery();
 			CrashTrailReader.RemoveRunMarker();
 
-			StartShutdownWatchdog(exitCode);
+			bool pendingUpdate = GlimbarUpdateService.HasPendingApply;
+			ManualResetEventSlim shutdownWatchdog = StartShutdownWatchdog(exitCode,
+				pendingUpdate ? UpdateShutdownWatchdogDelayMilliseconds : ShutdownWatchdogDelayMilliseconds);
 			controller.Dispose();
+			shutdownWatchdog.Set();
+			if (pendingUpdate)
+			{
+				if (GlimbarUpdateService.TryApplyPendingUpdate(out string? updateError))
+					return 0;
+				ReportUpdateFailure(updateError);
+				NightLightService.CompleteShutdown(1);
+				return 1;
+			}
 			NightLightService.CompleteShutdown(exitCode);
 			return exitCode;
 		}
@@ -133,11 +155,13 @@ internal static class Program
 		};
 	}
 
-	private static void StartShutdownWatchdog(int exitCode)
+	private static ManualResetEventSlim StartShutdownWatchdog(int exitCode, int delayMilliseconds)
 	{
+		var cancellation = new ManualResetEventSlim(false);
 		var shutdownWatchdog = new Thread(() =>
 		{
-			Thread.Sleep(ShutdownWatchdogDelayMilliseconds);
+			if (cancellation.Wait(delayMilliseconds))
+				return;
 			AppLogger.Log("Shutdown did not finish in time; exiting anyway.");
 			Environment.Exit(exitCode);
 		})
@@ -147,5 +171,17 @@ internal static class Program
 		};
 
 		shutdownWatchdog.Start();
+		return cancellation;
+	}
+
+	private static void ReportUpdateFailure(string? error)
+	{
+		AppLogger.Log("Update: not installed: " + (error ?? "unknown error"));
+		AppLogger.Flush();
+		System.Windows.MessageBox.Show(
+			GlimbarLocalization.Translate("Glimbar could not finish installing the update. Open Glimbar and try again."),
+			GlimbarLocalization.Translate("Update not installed"),
+			System.Windows.MessageBoxButton.OK,
+			System.Windows.MessageBoxImage.Warning);
 	}
 }

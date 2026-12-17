@@ -3,7 +3,10 @@
     <AssemblyName>Glimbar</AssemblyName>
     <OutputType>WinExe</OutputType>
     <StartupObject>Glimbar.App.Program</StartupObject>
-    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <Product>Glimbar</Product>
+    <AssemblyTitle>Glimbar</AssemblyTitle>
+    <Company>A1mAssist</Company>
+    <Copyright>Copyright © 2026 A1mAssist</Copyright>
     <UseWPF>True</UseWPF>
     <!-- ManagedShell's task and tray services reference the WinForms runtime. -->
     <UseWindowsForms>true</UseWindowsForms>
@@ -69,6 +72,7 @@
     <PackageReference Include="NAudio.Wasapi" />
     <PackageReference Include="QRCoder" />
     <PackageReference Include="System.Management" />
+    <PackageReference Include="Velopack" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Update="Glimbar.Localization.strings.*.json">
@@ -79,6 +83,12 @@
     <None Update="Assets\Fonts\**\*"
           CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\LICENSE" Link="LICENSE"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\licenses\**\*" Link="licenses\%(RecursiveDir)%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
     <None Update="Assets\Everything\Everything64.dll">

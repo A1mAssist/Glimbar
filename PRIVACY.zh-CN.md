@@ -32,6 +32,8 @@ Glimbar 由 [A1mAssist](https://github.com/A1mAssist) 维护，处理桌面信�
 
 应用具有 Windows 包身份时，漫游数据可能重定向；打包日志可能位于 `%LOCALAPPDATA%\Packages\<包族名>\LocalCache\Roaming\Glimbar`。
 
+由 Velopack 管理的副本会把程序文件与已下载的更新包保存在 `%LOCALAPPDATA%\Glimbar`；便携版把程序与更新状态保存在解压目录内。偏好与功能数据仍保存在 `%APPDATA%\Glimbar`。
+
 其他默认位置：
 
 - 手机传入文件：`%USERPROFILE%\Downloads\Glimbar`。
@@ -51,8 +53,9 @@ Windows 已知文件夹可能被重定向，例如由 OneDrive 管理。智能�
 | 歌词 | `lrclib.net` 接收标题、艺术家、专辑和时长以匹配歌词。 | 不需要这些请求时关闭歌词。 |
 | 行情与汇率组件 | CoinGecko、Yahoo Finance、Frankfurter 接收所选资产、代码或货币对。 | 关闭对应组件或扩展。 |
 | 日历、网站检查与站点图标 | 配置的订阅源和网站接收获取订阅、检查可用性或加载图标的请求。 | 删除来源或关闭对应功能。 |
+| 应用更新 | 安装版与便携版通过 Velopack 检查 GitHub Releases。GitHub 接收当前应用版本、更新渠道与普通连接信息；更新源与发布说明是公开内容。只有你确认后才会下载更新包。 | 安装版与便携版在启动后检查一次；也可在 **设置 → 关于 → 更新** 中检查、下载或忽略更新。 |
 
-当前开发版没有配置自动更新源。点击 GitHub、帮助或服务网站链接时，会在浏览器打开对应地址。
+点击 GitHub、帮助或服务网站链接时，会在浏览器打开对应地址。
 
 ## 手机分享
 
@@ -74,7 +77,10 @@ Windows 已知文件夹可能被重定向，例如由 OneDrive 管理。智能�
 
 ## 移除数据
 
-移除本地构建前，先关闭自启动、在应用仍可用时断开已配置的智能体、停止分享，再从托盘退出。断开智能体会移除生成的 Hook；保留的 `.glimbar-backup` 文件需另行检查。
+移除 Glimbar 前，先关闭自启动、在应用仍可用时断开已配置的智能体、停止分享，再从托盘退出。断开智能体会移除生成的 Hook；保留的 `.glimbar-backup` 文件需另行检查。
+
+- **安装版：** 在 **Windows 设置 → 应用 → 已安装的应用** 中卸载 Glimbar。卸载会移除 `%LOCALAPPDATA%\Glimbar` 中的程序与更新文件、Velopack 快捷方式以及匹配的开机启动项；`%APPDATA%\Glimbar` 中的偏好与功能数据仍保留。
+- **便携版：** 退出后删除解压目录，即可移除程序与 Velopack 的便携状态；`%APPDATA%\Glimbar` 中的偏好与功能数据仍保留。
 
 退出后删除 `%APPDATA%\Glimbar`，会清除该目录中的偏好、历史、网页会话和缓存。截图、录屏、下载文件、报告、自定义网页数据目录及外部智能体配置仍在各自位置，需要时再分别删除。
 

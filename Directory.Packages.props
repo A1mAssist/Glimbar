@@ -4,6 +4,7 @@
     <SkiaSharpVersion>4.152.1</SkiaSharpVersion>
     <VorticeVersion>3.8.3</VorticeVersion>
     <NAudioVersion>2.2.1</NAudioVersion>
+    <VelopackVersion>1.2.161</VelopackVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -26,6 +27,7 @@
     <PackageVersion Include="NAudio.Wasapi" Version="$(NAudioVersion)" />
     <PackageVersion Include="QRCoder" Version="1.8.0" />
     <PackageVersion Include="System.Management" Version="10.0.12" />
+    <PackageVersion Include="Velopack" Version="$(VelopackVersion)" />
   </ItemGroup>
 
   <ItemGroup>

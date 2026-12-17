@@ -10,18 +10,19 @@
   <a href="LICENSE"><img alt="License: AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-8B5CF6?style=flat-square"></a>
   <img alt="Windows 11 x64" src="https://img.shields.io/badge/Windows-11%20x64-0078D4?style=flat-square">
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?style=flat-square">
-  <img alt="Development version 0.1.0-dev" src="https://img.shields.io/badge/version-0.1.0--dev-64748B?style=flat-square">
+  <img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-8B5CF6?style=flat-square">
 </p>
 
 <p align="center"><a href="README.zh-CN.md">简体中文</a> · English</p>
 
 Glimbar puts a compact, expandable island at the top of your screen. Keep track of what's playing, check notifications and live activities, and reach the controls you use throughout the day. An optional taskbar, app launcher, desktop widgets, and extensions let you build the rest of the workspace around it.
 
-**Current version: `0.1.0-dev`.** Build from source using the instructions below. There is no published release package or automatic update feed for this development version.
+**Current version: `1.0.0`.** Download the Windows x64 installer or portable package from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest), or build from source using the instructions below. Installed and portable copies use [Velopack](https://velopack.io/) to check GitHub Releases for updates and apply them from **Settings → About → Updates**.
 
 <p align="center">
   <a href="#what-you-can-do">Features</a> ·
   <a href="#interface-previews">Previews</a> ·
+  <a href="#download-and-install">Download</a> ·
   <a href="#build-and-run">Build &amp; run</a> ·
   <a href="docs/DEVELOPMENT.md">Development</a> ·
   <a href="PRIVACY.md">Privacy</a>
@@ -31,7 +32,7 @@ Glimbar puts a compact, expandable island at the top of your screen. Keep track 
 
 | Area | What it brings to your desktop |
 |---|---|
-| **Dynamic island** | Media playback, notifications, live activities, and volume, brightness, and battery feedback in a compact capsule. Expand it for controls and widgets. |
+| **Dynamic island** | Media playback, Glimbar notices and local-integration notifications, live activities, and volume, brightness, and battery feedback in a compact capsule. Expand it for controls and widgets. |
 | **Taskbar and Start** | An optional custom taskbar with grouped windows, previews, tray icons, and an app launcher. Media controls and clock seconds have separate switches. |
 | **Search** | Find apps, Windows settings, recent files, and commands. Optional [Everything](https://www.voidtools.com/) integration adds indexed file results while retaining the existing search paths. |
 | **Files and clipboard** | Keep files on a shelf, use clipboard history, and share files with a phone through its browser on the same network. No companion app is required. |
@@ -47,7 +48,7 @@ The island can stay hidden until hovered. An additional option lets music remain
 - **AI agents:** connect Claude Code, Codex, Antigravity, or a custom agent to show local activity. Connection can install hooks in the selected tool's configuration; see [Privacy](PRIVACY.md#agents-and-local-integrations).
 - **Phone sharing:** open the generated link or QR code in the phone's browser. File transfer and clipboard sharing are separate controls; clipboard sharing is off by default.
 
-Windows Notification Center access requires package identity and permission. An unpackaged source build can still display Glimbar's own notices and previews.
+**Windows Notification Center mirroring is not available in the current 1.0.0 packages.** Reading Windows Notification Center requires package identity and user permission; the Velopack installer and portable archive are unpackaged. They still display Glimbar's own notices, script and local-integration notifications, live activities, and previews.
 
 ## Interface previews
 
@@ -60,6 +61,22 @@ These are offscreen renders produced by the current application code with sample
 <p align="center">
   <a href="docs/images/settings-en.png"><img src="docs/images/settings-en.png" width="880" alt="Glimbar English appearance settings with a live island preview"></a>
 </p>
+
+## Download and install
+
+### Recommended: installer
+
+Download `Glimbar-win-Setup.exe` from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest). It installs Glimbar for your Windows user and creates Desktop and Start Menu shortcuts. The installer and the portable package below are self-contained for **Windows 11 x64**; you do not need to install .NET separately.
+
+The current builds are unsigned, so Windows SmartScreen may ask for confirmation the first time you run them.
+
+### Portable
+
+Download `Glimbar-win-Portable.zip`, extract it into its own empty folder (for example `D:\Apps\Glimbar`), and run `Glimbar.exe` there. Keep all files and subfolders together.
+
+### Updates
+
+Glimbar 1.0.0 uses Velopack to check GitHub Releases after startup. Open **Settings → About → Updates** to check, download, and restart into a newer version. Glimbar downloads an update only after you choose **Download update** and restarts when you choose **Restart and update**. Each release includes the installer, portable archive, update packages, feed, and checksum list. See the [1.0.0 release notes](docs/release-notes/1.0.0.md).
 
 ## Build and run
 
@@ -85,9 +102,12 @@ Keep the complete build output directory together: the application uses native l
 
 Settings, logs, and feature data are stored locally, primarily in `%APPDATA%\Glimbar`. Some enabled features contact external services or expose a sharing session to the local network. Read the [privacy policy](PRIVACY.md) for destinations, data locations, and controls.
 
-### Remove a local build
+### Uninstall
 
-Disable **Run at startup** if you enabled it, quit Glimbar from its tray menu, then remove the build folder. Saved preferences and feature data remain in `%APPDATA%\Glimbar`; delete that folder only when you also want to erase them. Captures, phone downloads, exported reports, and agent configuration changes need separate handling, described in [Privacy](PRIVACY.md#removal).
+- **Installed copy:** quit Glimbar from its tray menu, then remove Glimbar in **Windows Settings → Apps → Installed apps**. Uninstall removes the application files, Velopack shortcuts, and a matching startup entry.
+- **Portable copy:** disable **Run at startup** if you enabled it, quit Glimbar from its tray menu, then delete the extracted folder.
+
+Saved preferences and feature data remain in `%APPDATA%\Glimbar` after either copy is removed; delete that folder only when you also want to erase them. Captures, phone downloads, exported reports, and agent configuration changes need separate handling, described in [Privacy](PRIVACY.md#removal).
 
 ## Development
 
@@ -106,6 +126,6 @@ Glimbar uses **C# 14, .NET 10, WPF, SkiaSharp/HarfBuzz, Direct3D 12, and DirectC
 
 Glimbar is licensed under the **[GNU Affero General Public License v3.0](LICENSE), `AGPL-3.0-only`**. Copyright (c) 2026 A1mAssist. Contributions are accepted under the same license.
 
-Bundled components retain their own terms: [Sora](src/Glimbar/Assets/Fonts/OFL-Sora.txt), [IBM Plex Mono](src/Glimbar/Assets/Fonts/OFL-IBMPlexMono.txt), [Remix Icon](src/Glimbar/Assets/Fonts/RemixIcon-License.txt), and the [Everything SDK](src/Glimbar/Assets/Everything/License.txt). Other dependencies retain their respective licenses.
+Bundled components retain their own terms: [Sora](src/Glimbar/Assets/Fonts/OFL-Sora.txt), [IBM Plex Mono](src/Glimbar/Assets/Fonts/OFL-IBMPlexMono.txt), [Remix Icon](src/Glimbar/Assets/Fonts/RemixIcon-License.txt), and the [Everything SDK](src/Glimbar/Assets/Everything/License.txt). Packages also include [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) and the [licenses](licenses) directory, covering ManagedShell (Apache-2.0), MIT-licensed libraries such as Velopack, NAudio, QRCoder, SkiaSharp and HarfBuzzSharp, and the self-contained .NET Runtime.
 
 <p align="center">Built for Windows, with care by <a href="https://github.com/A1mAssist">A1mAssist</a>.</p>

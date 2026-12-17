@@ -1,0 +1,106 @@
+Glimbar third-party notices
+===========================
+
+Glimbar is licensed under AGPL-3.0-only; see LICENSE. The components below
+retain their own licenses and copyright notices.
+
+Additional license files shipped with Glimbar:
+
+- licenses/Apache-2.0.txt: Apache License, Version 2.0.
+- licenses/dotnet/LICENSE.txt: MIT license and copyright for the .NET Runtime
+  and Windows Desktop Runtime.
+- licenses/dotnet/THIRD-PARTY-NOTICES.txt: third-party notices for the .NET
+  Runtime redistributed with the self-contained package.
+- Assets/Fonts/OFL-Sora.txt, Assets/Fonts/OFL-IBMPlexMono.txt and
+  Assets/Fonts/RemixIcon-License.txt: font and icon licenses.
+- Everything-License.txt: Everything SDK license.
+
+
+MIT License
+-----------
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+Components under the MIT License
+--------------------------------
+
+HarfBuzzSharp 14.2.1.201
+HarfBuzzSharp.NativeAssets.Win32 14.2.1.201
+  Copyright (c) 2015-2016 Xamarin, Inc.
+  Copyright (c) 2017-2018 Microsoft Corporation.
+
+NAudio.Core 2.2.1
+NAudio.Wasapi 2.2.1
+  Copyright (c) Mark Heath 2023.
+
+QRCoder 1.8.0
+  Copyright (c) 2013-2025 Raffael Herrmann.
+  Copyright (c) 2024-2025 Shane Krueger.
+
+SharpGen.Runtime 2.4.2-beta
+SharpGen.Runtime.COM 2.4.2-beta
+  Copyright (c) 2010-2017 Alexandre Mutel.
+  Copyright (c) 2017-2023 Jeremy Koritzinsky.
+  Copyright (c) 2023-2024 Amer Koleci.
+
+SkiaSharp 4.152.1
+SkiaSharp.HarfBuzz 4.152.1
+SkiaSharp.Direct3D.Vortice 4.152.1
+SkiaSharp.NativeAssets.Win32 4.152.1
+  Copyright (c) 2015-2016 Xamarin, Inc.
+  Copyright (c) 2017-2018 Microsoft Corporation.
+
+System.Data.OleDb 8.0.1
+System.Management 10.0.12
+System.ServiceProcess.ServiceController 8.0.1
+Microsoft.Windows.SDK.NET and WinRT.Runtime
+  Copyright (c) Microsoft Corporation. All rights reserved.
+
+Velopack 1.2.161
+  Copyright (c) Velopack Ltd. All rights reserved.
+
+Vortice.Direct2D1 3.8.3
+Vortice.Direct3D11 3.8.3
+Vortice.Direct3D12 3.8.3
+Vortice.DirectComposition 3.8.3
+Vortice.DirectX 3.8.3
+Vortice.DXGI 3.8.3
+Vortice.Mathematics 2.1.0
+Vortice.MediaFoundation 3.8.3
+  Copyright (c) Amer Koleci and Contributors.
+
+
+Apache License 2.0 components
+-----------------------------
+
+ManagedShell 0.0.374
+  https://github.com/cairoshell/ManagedShell
+  Licensed under the Apache License, Version 2.0. The full license text is in
+  licenses/Apache-2.0.txt.
+
+
+.NET Runtime
+------------
+
+Self-contained Glimbar packages include Microsoft .NET Runtime and Windows
+Desktop Runtime 10.0.10. Their MIT license is in licenses/dotnet/LICENSE.txt,
+and the .NET Runtime third-party notices are in
+licenses/dotnet/THIRD-PARTY-NOTICES.txt.
+
