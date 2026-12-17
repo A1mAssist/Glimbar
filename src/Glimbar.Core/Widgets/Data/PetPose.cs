@@ -1,3 +1,18 @@
 namespace Glimbar.Core.Widgets.Data;
 
-public record struct PetPose(float X, bool FacingRight, PetAction Action, int Visual);
+public enum PetEffect
+{
+	None,
+	Heart,
+	AlertMark
+}
+
+public readonly record struct PetPose(
+	float X,
+	bool FacingRight,
+	PetClip Clip,
+	int Frame,
+	float FrameProgress,
+	PetEffect Effect,
+	float EffectProgress,
+	bool Hovered);

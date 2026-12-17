@@ -311,8 +311,14 @@ internal sealed partial class IslandController
 			_noticeHoverStartedAt = -1;
 		}
 		double remaining = _hudVisibleUntil - now;
+		bool notificationVisible = remaining > 0 && _hudKind == HudKind.Notification;
 		foreach (var window in _islandWindows)
+		{
 			window.PanelController.UpdateHud(remaining > 0, _hudKind);
+			if (_notificationHudWasVisible && !notificationVisible && IdleFaceKind == IdleFaceKind.Pet && window.PetSession is not null)
+				window.NotifyPet(now);
+		}
+		_notificationHudWasVisible = notificationVisible;
 		return remaining;
 	}
 

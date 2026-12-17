@@ -39,6 +39,8 @@ internal sealed partial class IslandController
 	private AppSettings? _panelIdleSettings;
 	private IdleFaceKind _panelIdleFace;
 	private PetKind _panelIdlePet;
+	private string _panelIdlePetName = "";
+	private string _panelIdlePetColor = "classic";
 
 	private ControlListKind _panelControlListLabelsKind;
 	private GlimbarLocalization.Language? _panelControlListLabelsLanguage;
@@ -172,9 +174,10 @@ internal sealed partial class IslandController
 			_panelIdleSettings = settings;
 			_panelIdleFace = IdleFaceCatalog.ParseFaceKind(settings.IdleShows);
 			_panelIdlePet = IdleFaceCatalog.ParsePetKind(settings.IdlePet);
+			_panelIdlePetName = PetCatalog.NormalizeName(settings.IdlePetName);
+			_panelIdlePetColor = PetCatalog.NormalizeColorKey(settings.IdlePetColor);
 		}
-		return new IdleShow(_panelIdleFace, _panelIdlePet,
-			_panelIdleFace == IdleFaceKind.Pet ? _petMotion.Update(nowSeconds) : default);
+		return new IdleShow(_panelIdleFace, _panelIdlePet, default, _panelIdlePetName, _panelIdlePetColor);
 	}
 
 	private ControlListState GetPanelControlListState()

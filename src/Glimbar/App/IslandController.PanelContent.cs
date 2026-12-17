@@ -45,8 +45,14 @@ internal sealed partial class IslandController
 		private void Draw(SKCanvas canvas)
 		{
 			var (window, media, artwork, hud, clock) = _drawState;
+			PanelContent content = Get();
+			if (content.Idle.Face == IdleFaceKind.Pet && window.PetSession is { } pet)
+			{
+				PetPose pose = pet.Update(_now, !window.Renderer.ReduceMotion);
+				content = content with { Idle = content.Idle with { Pose = pose } };
+			}
 			window.Renderer.DrawFrame(canvas, window.Scale, window.StageWidth, window.PanelController,
-				media, artwork, hud, Get(), clock, _now);
+				media, artwork, hud, content, clock, _now);
 		}
 
 		// These pictures read the animation clock and renderer media only. Do not populate the

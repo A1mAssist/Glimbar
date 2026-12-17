@@ -19,7 +19,12 @@ internal sealed partial class IslandController
 	private IdleShow GetIdleShow(double nowSeconds)
 	{
 		IdleFaceKind idleFaceKind = IdleFaceKind;
-		return new IdleShow(idleFaceKind, global::Glimbar.Core.Widgets.Data.IdleFaceCatalog.ParsePetKind(_settings.IdlePet), (idleFaceKind == IdleFaceKind.Pet) ? _petMotion.Update(nowSeconds) : default(PetPose));
+		return new IdleShow(
+			idleFaceKind,
+			IdleFaceCatalog.ParsePetKind(_settings.IdlePet),
+			default,
+			PetCatalog.NormalizeName(_settings.IdlePetName),
+			PetCatalog.NormalizeColorKey(_settings.IdlePetColor));
 	}
 
 	private bool ShouldShowIdleFace(IslandWindow window)
@@ -49,6 +54,7 @@ internal sealed partial class IslandController
 	}
 
 	private IdleFaceReading? _lastIdleFace;
+	private bool _notificationHudWasVisible;
 
 	private void UpdateIdleFaceText(double nowSeconds)
 	{
@@ -59,8 +65,24 @@ internal sealed partial class IslandController
 			return;
 		}
 		var reading = ReadIdleFace(nowSeconds, DateTimeOffset.Now);
-		if (_lastIdleFace == reading) return;
+		bool sharedChanged = _lastIdleFace != reading;
 		_lastIdleFace = reading;
+		if (idleFaceKind == IdleFaceKind.Pet)
+		{
+			foreach (IslandWindow item in _islandWindows)
+			{
+				if (!ShouldShowIdleFace(item)) continue;
+				item.EnsurePetSession(IdleFaceCatalog.ParsePetKind(_settings.IdlePet));
+				PetPose pose = item.PetSession!.Update(nowSeconds, !item.Renderer.ReduceMotion);
+				if (sharedChanged || pose != item.LastPetPose)
+				{
+					item.LastPetPose = pose;
+					item.NeedsRedraw = true;
+				}
+			}
+			return;
+		}
+		if (!sharedChanged) return;
 		foreach (IslandWindow item in _islandWindows)
 		{
 			if (ShouldShowIdleFace(item))
@@ -147,10 +169,12 @@ internal sealed partial class IslandController
 		{
 			return 1000u;
 		}
-		if (_petMotion.Update(nowSeconds).Action != PetAction.Walk)
+		uint delay = uint.MaxValue;
+		foreach (IslandWindow window in _islandWindows)
 		{
-			return 250u;
+			if (ShouldShowIdleFace(window) && window.PetSession is { } session)
+				delay = Math.Min(delay, session.FrameIntervalMs(nowSeconds, !window.Renderer.ReduceMotion));
 		}
-		return 125u;
+		return delay;
 	}
 }

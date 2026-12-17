@@ -1632,5 +1632,19 @@
   "Keep the island visible above the window.": "Keep the island visible above the maximized window.",
   "Shrink to a thin line and open when you point at it.": "Shrink to a thin line and open when you point at it.",
   "Hide the island until you point at its edge.": "Hide the island until you point at its edge.",
-  "Under maximized windows: {0}": "Under maximized windows: {0}"
+  "Under maximized windows: {0}": "Under maximized windows: {0}",
+  "Choose which pet lives on the resting island.": "Choose which pet lives on the resting island.",
+  "Pet colour": "Pet colour",
+  "Choose a coat colour that stands out on the island surface.": "Choose a coat colour that stands out on the island surface.",
+  "Pet name": "Pet name",
+  "Name the pet shown on the resting island.": "Name the pet shown on the resting island.",
+  "Up to 16 characters. Leave blank for no name.": "Up to 16 characters. Leave blank for no name.",
+  "Choose “A pet” under When resting, show to use these pet settings.": "Choose “A pet” under When resting, show to use these pet settings.",
+  "Fox": "Fox",
+  "Panda": "Panda",
+  "Ginger": "Ginger",
+  "Cream": "Cream",
+  "Mint": "Mint",
+  "Sky": "Sky",
+  "Rose": "Rose"
 }

@@ -27,7 +27,9 @@ public static class IdleFaceCatalog
 	[
 		(PetKind.Cat, CatPetKey),
 		(PetKind.Dog, "dog"),
-		(PetKind.Bunny, "bunny")
+		(PetKind.Bunny, "bunny"),
+		(PetKind.Fox, "fox"),
+		(PetKind.Panda, "panda")
 	]);
 
 	public static IdleFaceKind ParseFaceKind(string? key)

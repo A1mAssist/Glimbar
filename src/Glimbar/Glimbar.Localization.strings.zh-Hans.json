@@ -1632,5 +1632,19 @@
   "Keep the island visible above the window.": "灵动岛会继续显示在最大化窗口上方。",
   "Shrink to a thin line and open when you point at it.": "收成细条，指针指向时展开。",
   "Hide the island until you point at its edge.": "隐藏灵动岛，指针指向边缘时再显示。",
-  "Under maximized windows: {0}": "窗口最大化时：{0}"
+  "Under maximized windows: {0}": "窗口最大化时：{0}",
+  "Choose which pet lives on the resting island.": "选择住在休息中灵动岛上的宠物。",
+  "Pet colour": "宠物颜色",
+  "Choose a coat colour that stands out on the island surface.": "选择在灵动岛表面上醒目的毛色。",
+  "Pet name": "宠物名字",
+  "Name the pet shown on the resting island.": "为休息时显示的宠物起个名字。",
+  "Up to 16 characters. Leave blank for no name.": "最多 16 个字符。留空则不显示名字。",
+  "Choose “A pet” under When resting, show to use these pet settings.": "在“休息时显示”中选择“宠物”即可使用这些宠物设置。",
+  "Fox": "狐狸",
+  "Panda": "熊猫",
+  "Ginger": "姜黄",
+  "Cream": "奶油",
+  "Mint": "薄荷",
+  "Sky": "天空蓝",
+  "Rose": "玫瑰"
 }

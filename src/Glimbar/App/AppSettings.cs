@@ -138,6 +138,8 @@ public sealed partial record AppSettings
 	public bool TitleInPill { get; set; }
 	public string IdleShows { get; set; } = "empty";
 	public string IdlePet { get; set; } = "cat";
+	public string IdlePetName { get; set; } = "";
+	public string IdlePetColor { get; set; } = "classic";
 	public string MediaSourceMode { get; set; } = "all";
 	public IReadOnlyList<string> MediaSourceApps { get; set; } = [];
 	public string OpenOn { get; set; } = "last";

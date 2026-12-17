@@ -110,6 +110,7 @@ internal sealed partial class IslandController
 		ApplyMediaAndWidgetPreferences(settings, previous, theme);
 		foreach (var window in _islandWindows)
 		{
+			window.EnsurePetSession(IdleFaceCatalog.ParsePetKind(settings.IdlePet));
 			ApplyRendererPreferences(window.Renderer, settings, theme);
 			window.SetAcrylicEnabled(theme.Acrylic);
 			window.HoverDelay = HoverDelays.FromMilliseconds(settings.HoverDelayMs);

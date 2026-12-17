@@ -32,8 +32,32 @@ internal sealed partial class IslandWindow
 		if (changed)
 			LogCardChange(open, reason);
 		PanelController.SetOpenRequested(open);
-		Overlay.SetClickThrough(!open);
+		SyncPointerInteractivity();
 		NeedsRedraw = true;
+	}
+
+	private void SyncPointerInteractivity()
+	{
+		bool interactivePet = !IsOpen && PanelController.Mode == IslandMode.Idle && Renderer.PetHitAvailable;
+		Overlay.SetClickThrough(!IsOpen && !interactivePet);
+	}
+
+	private void UpdatePetHover(double now, bool hovered, float pointX, float pointY)
+	{
+		if (!hovered)
+		{
+			if (IsPointerOverPet)
+			{
+				IsPointerOverPet = false;
+				PetPointerSide = 0;
+				PetSession?.SetHover(now, false, 0);
+			}
+			return;
+		}
+		int side = Renderer.GetPetPointerDirection(pointX, pointY);
+		IsPointerOverPet = true;
+		PetPointerSide = side;
+		PetSession?.SetHover(now, true, side);
 	}
 
 	// Transform side-docked islands into the coordinate system used by the top-edge hover zone.
@@ -56,7 +80,11 @@ internal sealed partial class IslandWindow
 		nearby = false;
 		CheckLongPress();
 		if (!cursorValid)
+		{
+			UpdatePetHover(now, false, 0f, 0f);
+			SyncPointerInteractivity();
 			return false;
+		}
 
 		int clientX = cursor.X - _leftPx;
 		int clientY = cursor.Y - _topPx;
@@ -83,8 +111,13 @@ internal sealed partial class IslandWindow
 		bool moved = _lastPointer is { } last &&
 			MathF.Max(MathF.Abs(point.X - last.X), MathF.Abs(point.Y - last.Y)) > _metrics.OverlayRestSlackDip;
 		_lastPointer = point;
-		return _hover.Update(now, mode, overlay, allowHover && !windowDragged && zone.Contains(across, down), insideCompact,
-			visible, leftDown, moved, clickOutside, canDragOpen: !_pressActive && !IsSideDocked && !windowDragged);
+		bool petHover = !IsOpen && mode == IslandMode.Idle && Renderer.HitTest(point.X, point.Y).Kind == IslandHit.Pet;
+		UpdatePetHover(now, petHover, point.X, point.Y);
+		bool inside = _hover.Update(now, mode, overlay, allowHover && !windowDragged && zone.Contains(across, down), insideCompact,
+			visible, leftDown, moved, clickOutside,
+			canDragOpen: !_pressActive && !IsSideDocked && !windowDragged, suppressOpen: petHover);
+		SyncPointerInteractivity();
+		return inside;
 	}
 
 	private bool HasReleasedGameCursor()

@@ -1,9 +1,12 @@
 using System;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Widgets;
+using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
 using Glimbar.Rendering;
+using Glimbar.Scene;
 using Glimbar.Windowing;
 
 namespace Glimbar.App;
@@ -33,6 +36,38 @@ internal sealed partial class IslandWindow : IDisposable
 	public double RefreshRate { get; private set; } = 60;
 	public volatile Occlusion CurrentOcclusion;
 	public volatile bool NeedsRedraw = true;
+	public PetSession? PetSession { get; private set; }
+	public PetPose LastPetPose { get; set; }
+	public bool IsPointerOverPet { get; private set; }
+	public int PetPointerSide { get; private set; }
+
+	public void EnsurePetSession(PetKind kind)
+	{
+		if (PetSession?.Definition.Kind == kind)
+			return;
+		PetSession = new PetSession(kind, Environment.TickCount ^ (GetHashCode() * 397));
+		LastPetPose = default;
+		IsPointerOverPet = false;
+		PetPointerSide = 0;
+		NeedsRedraw = true;
+	}
+
+	public void PokePet(double now)
+	{
+		if (PetSession is null)
+			return;
+		PetSession.Interact(now);
+		Renderer.StartPressBounce(IslandHit.Pet);
+		NeedsRedraw = true;
+	}
+
+	public void NotifyPet(double now)
+	{
+		if (PetSession is null)
+			return;
+		PetSession.Notify(now);
+		NeedsRedraw = true;
+	}
 
 	public IslandWindow(IslandMetrics metrics, MonitorInfo monitor, bool isPrimary)
 	{

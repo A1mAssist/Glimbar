@@ -4,6 +4,8 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Glimbar.App;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Widgets;
+using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Graphics;
 using Glimbar.Rendering;
 using Glimbar.Scene;
@@ -105,7 +107,7 @@ internal sealed partial class IslandSurfaceHost
 		_cardPanels.SetSidePlacement(renderer.Side != IslandSide.Top);
 		renderer.StageHeight = availableHeight / _renderScale;
 		renderer.SideCenterY = renderer.StageHeight * IslandWindow.GetSidePositionPercent(_settings, edge) / 100f;
-		renderer.Pointer = _pointerPosition is SKPoint pointer && _cardPanels.Mode == IslandMode.Expanded
+		renderer.Pointer = _pointerPosition is SKPoint pointer && (_cardPanels.Mode == IslandMode.Expanded || PreviewPetActive)
 			? ToDesignPoint(pointer) : null;
 		renderer.MusicVolume = new MusicVolume(true, _volume, _isMuted, _volumeHintUntilSeconds);
 		renderer.MediaMeterAvailable = true;
@@ -119,7 +121,21 @@ internal sealed partial class IslandSurfaceHost
 			TimeSpan.FromSeconds(track.Length), timestamp, _isPlaying);
 		var media = new MediaSnapshot(true, _isPlaying, track.Title, track.Artist, "Glimbar.Preview", timeline,
 			canSeek: true, canSkipNext: true, canSkipPrevious: true, artworkVersion: _trackIndex + 1, album: track.Album);
-		var content = new PanelContent { Timer = _focusTimer };
+		PanelContent content;
+		if (PreviewPetActive && _previewPet != null)
+		{
+			PetPose pose = _previewPet.Update(now, !renderer.ReduceMotion);
+			content = new PanelContent
+			{
+				Timer = _focusTimer,
+				Idle = new IdleShow(IdleFaceKind.Pet, _previewPet.Definition.Kind, pose,
+					PetCatalog.NormalizeName(_settings.IdlePetName), PetCatalog.NormalizeColorKey(_settings.IdlePetColor))
+			};
+		}
+		else
+		{
+			content = new PanelContent { Timer = _focusTimer };
+		}
 		canvas.Save();
 		canvas.Translate(_islandLeft, 0f);
 		var artwork = _albumCovers[_trackIndex] ??= CreatePreviewCover(_trackIndex);

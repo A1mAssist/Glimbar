@@ -50,15 +50,21 @@ internal sealed partial class IslandWindow
 		Overlay.MouseMoved += OnMouseMoved;
 	}
 
-	private bool ShouldShowHandCursor(int x, int y) =>
-		IsOpen && PanelController.Mode == IslandMode.Expanded &&
-		Renderer.HitTest(x / Scale, y / Scale).Kind is not (IslandHit.None or IslandHit.Body);
+	private bool ShouldShowHandCursor(int x, int y)
+	{
+		IslandHit hit = Renderer.HitTest(x / Scale, y / Scale).Kind;
+		if (IsOpen && PanelController.Mode == IslandMode.Expanded)
+			return hit is not (IslandHit.None or IslandHit.Body);
+		return !IsOpen && PanelController.Mode == IslandMode.Idle && hit == IslandHit.Pet;
+	}
 
 	public bool HitTestClient(int x, int y) => GetClientHit(x, y) != Hit.None;
 
 	private Hit GetClientHit(int x, int y)
 	{
 		Hit hit = Renderer.HitTest(x / Scale, y / Scale);
+		if (!IsOpen && PanelController.Mode == IslandMode.Idle)
+			return hit.Kind == IslandHit.Pet ? hit : Hit.None;
 		// Keep the empty part of the expanded media card click-through.
 		return hit.Kind == IslandHit.Body && PanelController.Mode == IslandMode.Expanded && PanelController.CurrentPanel == CardPanel.Media
 			? Hit.None : hit;

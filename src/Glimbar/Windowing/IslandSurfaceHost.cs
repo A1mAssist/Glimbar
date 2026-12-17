@@ -8,6 +8,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Glimbar.App;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Graphics;
 using Glimbar.Rendering;
@@ -145,6 +146,7 @@ internal sealed partial class IslandSurfaceHost : Border
 	private readonly FocusTimer _focusTimer = new();
 	private AppSettings _settings;
 	private IslandSurfaceMode _mode = IslandSurfaceMode.Open;
+	private PetSession? _previewPet;
 
 	// The WPF dispatcher owns the renderer, its image buffers and both tick sources.
 	private IslandRenderer? _renderer;
@@ -181,6 +183,7 @@ internal sealed partial class IslandSurfaceHost : Border
 	public IslandSurfaceHost(AppSettings settings)
 	{
 		_settings = settings;
+		EnsurePreviewPet();
 		_cardPanels = new CardPanelController(_metrics);
 		_cardPanels.SetMediaSessionAvailable(true);
 		Height = 210;
@@ -244,9 +247,12 @@ internal sealed partial class IslandSurfaceHost : Border
 	public void ApplySettings(AppSettings settings, AppSettings? before)
 	{
 		_settings = settings;
+		EnsurePreviewPet();
 		if (before != null)
 		{
-			if (settings.Visualizer != before.Visualizer || settings.VisualizerColor != before.VisualizerColor)
+			if (settings.Visualizer != before.Visualizer || settings.VisualizerColor != before.VisualizerColor ||
+				settings.IdleShows != before.IdleShows || settings.IdlePet != before.IdlePet ||
+				settings.IdlePetColor != before.IdlePetColor || settings.IdlePetName != before.IdlePetName)
 			{
 				SetMode(IslandSurfaceMode.Resting);
 			}
@@ -265,6 +271,17 @@ internal sealed partial class IslandSurfaceHost : Border
 		}
 		InvalidateSurface();
 	}
+
+	private void EnsurePreviewPet()
+	{
+		PetKind kind = IdleFaceCatalog.ParsePetKind(_settings.IdlePet);
+		if (_previewPet?.Definition.Kind == kind)
+			return;
+		_previewPet = new PetSession(kind, Environment.TickCount ^ GetHashCode());
+	}
+
+	private bool PreviewPetActive => _mode == IslandSurfaceMode.Resting &&
+		IdleFaceCatalog.ParseFaceKind(_settings.IdleShows) == IdleFaceKind.Pet;
 
 	private void SetMode(IslandSurfaceMode mode)
 	{
@@ -294,6 +311,7 @@ internal sealed partial class IslandSurfaceHost : Border
 		panels.SetTopGap((settings.Shape == IslandShape.Notch) ? 0f : settings.TopGapDip);
 		panels.SetTitleInPill(settings.TitleInPill);
 		panels.AnimationSpeedMultiplier = AnimationSpeed.GetMultiplier(settings.AnimationSpeed);
+		panels.SetIdleWidth(IdleFaceCatalog.GetMinWidth(IdleFaceCatalog.ParseFaceKind(settings.IdleShows), IslandMetrics.Default.IdleWidth));
 	}
 
 	private void OnLoaded(object sender, RoutedEventArgs args)
@@ -370,6 +388,7 @@ internal sealed partial class IslandSurfaceHost : Border
 
 	private RenderPacing GetRenderPacing(IslandRenderer renderer, double now)
 	{
+		bool petAnimating = PreviewPetActive && !renderer.ReduceMotion;
 		bool awaitingHover = !_hoverExpanded && !double.IsNaN(_hoverStartedSeconds);
 		if (_forceFullFrame || _cardPanels.IsAnimating || awaitingHover ||
 			(_pointerPosition.HasValue && (renderer.NeedsRedraw || renderer.NeedsAnimationFrame || _isPlaying)) ||
@@ -377,7 +396,7 @@ internal sealed partial class IslandSurfaceHost : Border
 		{
 			return RenderPacing.EveryFrame;
 		}
-		return _isPlaying || renderer.NeedsRedraw || renderer.NeedsAnimationFrame ? RenderPacing.Slow : RenderPacing.None;
+		return _isPlaying || renderer.NeedsRedraw || renderer.NeedsAnimationFrame || petAnimating ? RenderPacing.Slow : RenderPacing.None;
 	}
 
 	private void SetRenderPacing(RenderPacing pacing)
@@ -502,14 +521,24 @@ internal sealed partial class IslandSurfaceHost : Border
 			return false;
 		}
 		return _forceFullFrame || _cardPanels.IsAnimating || renderer.NeedsRedraw ||
-			((_isPlaying || renderer.NeedsAnimationFrame) && elapsed >= SlowFrameIntervalSeconds);
+			((_isPlaying || renderer.NeedsAnimationFrame || (PreviewPetActive && !renderer.ReduceMotion)) && elapsed >= SlowFrameIntervalSeconds);
 	}
 
 	private void UpdateHoverState(IslandRenderer renderer, double now)
 	{
-		bool hovered = _pointerPosition is SKPoint pointer &&
-			SKRect.Inflate(renderer.GetIslandBounds(_cardPanels, IslandWidth), 6, 6).Contains(ToDesignPoint(pointer));
-		if (!hovered)
+		bool petMode = PreviewPetActive;
+		_cardPanels.SetAnimateIdleFace(petMode);
+		SKPoint? designPointer = _pointerPosition is SKPoint pointer ? ToDesignPoint(pointer) : null;
+		bool overPet = petMode && designPointer is SKPoint petPoint &&
+			renderer.HitTest(petPoint.X, petPoint.Y).Kind == IslandHit.Pet;
+		if (_previewPet is { } pet)
+		{
+			pet.SetHover(now, overPet, overPet && designPointer is SKPoint hover
+				? renderer.GetPetPointerDirection(hover.X, hover.Y) : 0);
+		}
+		bool hovered = designPointer is SKPoint hoverPoint &&
+			SKRect.Inflate(renderer.GetIslandBounds(_cardPanels, IslandWidth), 6, 6).Contains(hoverPoint);
+		if (!hovered || petMode)
 		{
 			_hoverStartedSeconds = double.NaN;
 			_hoverExpanded = false;
@@ -524,7 +553,7 @@ internal sealed partial class IslandSurfaceHost : Border
 		}
 		bool keepOpen = hovered && _cardPanels.Mode == IslandMode.Expanded;
 		_cardPanels.SetOpenRequested(now >= _suppressInteractionUntilSeconds &&
-			(_mode == IslandSurfaceMode.Open || _hoverExpanded || keepOpen));
+			(_mode == IslandSurfaceMode.Open || (!petMode && (_hoverExpanded || keepOpen))));
 	}
 
 	private SKPoint ToDesignPoint(SKPoint point)
@@ -641,6 +670,10 @@ internal sealed partial class IslandSurfaceHost : Border
 			case IslandHit.MusicMute:
 				_isMuted = !_isMuted;
 				_volumeHintUntilSeconds = ElapsedSeconds + VolumeHintDurationSeconds;
+				break;
+			case IslandHit.Pet:
+				renderer.StartPressBounce(released.Kind);
+				_previewPet?.Interact(ElapsedSeconds);
 				break;
 		}
 	}

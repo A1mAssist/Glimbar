@@ -114,5 +114,6 @@ public enum IslandHit
 	NoticeStackNext,
 	NoticeStackCollapse,
 	ShelfSelect,
-	ShelfSelectAll
+	ShelfSelectAll,
+	Pet
 }

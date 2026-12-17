@@ -45,7 +45,12 @@ internal static partial class IslandWindowHost
 		public static readonly SettingText DistanceFromTop = new("Distance from top",
 			"Gap between the island and the nearest screen edge. Notch always hangs from the edge.");
 		public static readonly SettingText Pet = new("Pet",
-			"Choose the pet shown on the resting island.");
+			"Choose which pet lives on the resting island.");
+		public static readonly SettingText PetColor = new("Pet colour",
+			"Choose a coat colour that stands out on the island surface.");
+		public static readonly SettingText PetName = new("Pet name",
+			"Name the pet shown on the resting island.",
+			"Up to 16 characters. Leave blank for no name.");
 		public static readonly SettingText Shape = new("Shape",
 			"Choose a floating Island or an edge-hanging Notch.");
 		public static readonly SettingText Size = new("Size", "The pill, the card and its text scale together.");

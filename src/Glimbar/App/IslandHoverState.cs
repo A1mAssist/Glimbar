@@ -79,7 +79,7 @@ internal sealed class IslandHoverState
 	}
 
 	public bool Update(double now, IslandMode mode, bool overlay, bool inside, bool insideCompact,
-		bool visible, bool leftDown, bool moved, bool clickOutside, bool canDragOpen)
+		bool visible, bool leftDown, bool moved, bool clickOutside, bool canDragOpen, bool suppressOpen = false)
 	{
 		if (leftDown && !_wasLeftButtonDown)
 		{
@@ -93,7 +93,7 @@ internal sealed class IslandHoverState
 		_wasLeftButtonDown = leftDown;
 
 		bool draggingOverIsland = leftDown && !_pressedInsideCompact && visible && insideCompact &&
-			!overlay && !IsOpen && !_waitForExit && mode != IslandMode.Overlay && canDragOpen;
+			!overlay && !IsOpen && !_waitForExit && mode != IslandMode.Overlay && canDragOpen && !suppressOpen;
 		if (draggingOverIsland)
 		{
 			_dragStartedAt ??= now;
@@ -111,6 +111,8 @@ internal sealed class IslandHoverState
 		}
 
 		_leaveStartedAt = null;
+		if (suppressOpen && !IsOpen)
+			_hoverStartedAt = null;
 		if (!IsOpen && ((moved && overlay) || (leftDown && _pressedInsideCompact)))
 			_hoverStartedAt = now;
 		_hoverStartedAt ??= now;
@@ -120,7 +122,7 @@ internal sealed class IslandHoverState
 			IslandMode.Slim => Delays.Slim,
 			_ => Delays.Normal
 		};
-		if (!IsOpen && !_waitForExit && now - _hoverStartedAt.Value >= delay)
+		if (!IsOpen && !suppressOpen && !_waitForExit && now - _hoverStartedAt.Value >= delay)
 			SetOpen(true, visible ? "the pointer rested on it" : "a hidden pointer rested on it");
 		if (IsOpen)
 			_pointerEntered = true;

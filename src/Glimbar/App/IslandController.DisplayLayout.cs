@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using Glimbar.Windowing;
 using Glimbar.Core.Formatting;
+using Glimbar.Core.Widgets.Data;
 using Glimbar.Scene;
 using Glimbar.Rendering;
 using Glimbar.Platform.Windows;
@@ -62,6 +63,7 @@ internal sealed partial class IslandController
 	private void InitializeIslandWindow(IslandWindow window)
 	{
 		window.Initialize(_settings);
+		window.EnsurePetSession(IdleFaceCatalog.ParsePetKind(_settings.IdlePet));
 		window.ForegroundWatcher.ForegroundChanged += () =>
 		{
 			if (_settings.DesktopWidgets.Count != 0) RequestWidgetVisibilityCheck();

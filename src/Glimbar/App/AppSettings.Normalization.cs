@@ -4,6 +4,7 @@ using System.Linq;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Widgets.Data;
 using Glimbar.Windowing;
 using static Glimbar.Core.UiSupport.FileListPolicy;
 
@@ -30,6 +31,10 @@ public sealed partial record AppSettings
 			Motion = Motion ?? defaults.Motion,
 			GlassBlur = VolumeBlurMapper.ClampGlassBlur(GlassBlur),
 			AnimationSpeed = AnimationSpeed ?? defaults.AnimationSpeed,
+			IdleShows = IdleFaceCatalog.FormatFaceKind(IdleFaceCatalog.ParseFaceKind(IdleShows)),
+			IdlePet = IdleFaceCatalog.FormatPetKind(IdleFaceCatalog.ParsePetKind(IdlePet)),
+			IdlePetColor = PetCatalog.NormalizeColorKey(IdlePetColor),
+			IdlePetName = PetCatalog.NormalizeName(IdlePetName),
 			OpenOn = OpenOn ?? defaults.OpenOn,
 			LastPanel = LastPanel ?? defaults.LastPanel,
 			Language = GlimbarLocalization.NormalizeLanguagePreference(Language),

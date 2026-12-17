@@ -61,6 +61,8 @@ internal static partial class IslandWindowHost
 		if (ThemePalette.UsesGlassBlur(settings.Surface)) Add(Labels.GlassBlur);
 		Add(Labels.DistanceFromTop);
 		Add(Labels.Pet);
+		Add(Labels.PetColor);
+		Add(Labels.PetName);
 		Add(Labels.Shape, aliases: OptionAliases(Labels.ShapeOptionHelp, "Island", "Notch"));
 		Add(Labels.RestingFace);
 		Add(Labels.Size);

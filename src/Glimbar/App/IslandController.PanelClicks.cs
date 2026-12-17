@@ -11,6 +11,9 @@ internal sealed partial class IslandController
 	{
 		switch (hit.Kind)
 		{
+			case IslandHit.Pet:
+				window.PokePet(_uptimeStopwatch.Elapsed.TotalSeconds);
+				break;
 			case IslandHit.Tab:
 				window.PanelController.SelectPanel((CardPanel)hit.Index);
 				window.LogPanelAction($"a click turned it to the {window.PanelController.CurrentPanel} tab");

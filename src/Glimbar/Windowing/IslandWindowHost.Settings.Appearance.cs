@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using Glimbar.App;
 using Glimbar.Core.Protocol;
 using Glimbar.Core.Media.Lyrics;
@@ -30,11 +31,26 @@ internal static partial class IslandWindowHost
 				Current.TopGap, AppSettings.MinTopGap, AppSettings.MaxTopGap, value => Update(current => current with { TopGap = value }), " px");
 			SetElementEnabled(gap, Current.Shape != IslandShape.Notch);
 			var pet = BuildOptionRow(Labels.Pet,
-				[("cat", "Cat"), ("dog", "Dog"), ("bunny", "Bunny")], IdleFaceCatalog.FormatPetKind(IdleFaceCatalog.ParsePetKind(Current.IdlePet)),
+				IdleFaceCatalog.PetKeys.Select(entry => (entry.Key, PetCatalog.Get(entry.Kind).DisplayName)).ToArray(),
+				IdleFaceCatalog.FormatPetKind(IdleFaceCatalog.ParsePetKind(Current.IdlePet)),
 				choice => Update(current => current with { IdlePet = choice }));
+			var petColor = BuildColorOptionRow(Labels.PetColor,
+				PetCatalog.ColorOptions.Select(option => (option.Key, option.Label)).ToArray(),
+				PetCatalog.NormalizeColorKey(Current.IdlePetColor), ResolvePetColor,
+				choice => Update(current => current with { IdlePetColor = choice }));
+			var petName = BuildTextFieldRow(Labels.PetName, Current.IdlePetName,
+				value => Update(current => current with { IdlePetName = value }), 200,
+				normalize: PetCatalog.NormalizeName);
 			bool petEnabled = IdleFaceCatalog.ParseFaceKind(Current.IdleShows) == IdleFaceKind.Pet;
-			SetElementEnabled(pet, petEnabled);
-			TextBlock petNote = AddRowNote(pet, "Set When resting, show to A pet to use this.", !petEnabled);
+			TextBlock petNote = AddRowNote(pet, "Choose “A pet” under When resting, show to use these pet settings.", !petEnabled);
+			void SetPetRowsEnabled(bool enabled)
+			{
+				SetElementEnabled(pet, enabled);
+				SetElementEnabled(petColor, enabled);
+				SetElementEnabled(petName, enabled);
+				petNote.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+			}
+			SetPetRowsEnabled(petEnabled);
 
 			var accentRow = BuildColorOptionRow(Labels.Accent, ThemePalette.AccentOptions, Current.Accent,
 				choice => ResolveThemeColor(Current.Surface, choice, Current.AccentCustom), choice =>
@@ -51,7 +67,11 @@ internal static partial class IslandWindowHost
 					Update(current => current with { Shape = shape });
 					SetElementEnabled(gap, shape != IslandShape.Notch);
 				}, optionHelp: Labels.ShapeOptionHelp);
-			var restingFace = BuildRestingFaceSelector(pet, petNote);
+			var restingFace = BuildRestingFaceSelector(choice =>
+			{
+				Update(current => current with { IdleShows = choice });
+				SetPetRowsEnabled(IdleFaceCatalog.ParseFaceKind(choice) == IdleFaceKind.Pet);
+			});
 			var size = BuildSliderRow(Labels.Size, Current.Size, AppSettings.MinSize, AppSettings.MaxSize,
 				value => Update(current => current with { Size = value }), "%");
 			var openSize = BuildSliderRow(Labels.OpenSize,
@@ -72,7 +92,7 @@ internal static partial class IslandWindowHost
 			_customAccentRow = BuildCustomAccentRow(accentRow);
 
 			panel.Children.Add(CreateSectionHeading("Shape and size"));
-			panel.Children.Add(BuildSettingsSection(shape, gap, restingFace, pet, size, openSize, corners));
+			panel.Children.Add(BuildSettingsSection(shape, gap, restingFace, pet, petColor, petName, size, openSize, corners));
 			panel.Children.Add(CreateSectionHeading("Motion and visualizer"));
 			panel.Children.Add(BuildSettingsSection(motion, visualizer, visualizerColor));
 			panel.Children.Add(CreateSectionHeading("Surface and colour"));
@@ -94,7 +114,7 @@ internal static partial class IslandWindowHost
 			return row;
 		}
 
-		private Grid BuildRestingFaceSelector(Grid pet, TextBlock petNote) => BuildComboBoxRow(Labels.RestingFace,
+		private Grid BuildRestingFaceSelector(Action<string> onChanged) => BuildComboBoxRow(Labels.RestingFace,
 			[
 				("empty", GlimbarLocalization.Translate("Nothing, just the island")),
 				("time", GlimbarLocalization.Translate("Time")),
@@ -107,11 +127,16 @@ internal static partial class IslandWindowHost
 				("pet", GlimbarLocalization.Translate("A pet"))
 			], IdleFaceCatalog.FormatFaceKind(IdleFaceCatalog.ParseFaceKind(Current.IdleShows)), choice =>
 			{
-				Update(current => current with { IdleShows = choice });
-				bool petEnabled = IdleFaceCatalog.ParseFaceKind(choice) == IdleFaceKind.Pet;
-				SetElementEnabled(pet, petEnabled);
-				petNote.Visibility = petEnabled ? Visibility.Collapsed : Visibility.Visible;
+				onChanged(choice);
 			});
+
+		private static Color ResolvePetColor(string key)
+		{
+			PetColorPalette palette = PetCatalog.GetColor(key);
+			if (palette.Coat is not int coat)
+				return _themeForegroundColor;
+			return Color.FromRgb((byte)(coat >> 16), (byte)(coat >> 8), (byte)coat);
+		}
 
 		private void ChooseSurface(string choice)
 		{

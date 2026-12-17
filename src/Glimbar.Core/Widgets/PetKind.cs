@@ -4,5 +4,7 @@ public enum PetKind
 {
 	Cat,
 	Dog,
-	Bunny
+	Bunny,
+	Fox,
+	Panda
 }

@@ -481,8 +481,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private long _lastProcessMemoryBytes;
 
-	private readonly PetMotionController _petMotion = new PetMotionController(Environment.TickCount);
-
 	private double _idleMediaStartedAt = -1.0;
 
 	private readonly NotifyEndpointServer _notifyEndpoint = new NotifyEndpointServer();
