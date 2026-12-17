@@ -120,7 +120,7 @@ public sealed partial class IslandRenderer
 			_titleFadePaint.Shader = shader;
 			_titleFadeKey = (left, maxWidth, alpha);
 		}
-		canvas.DrawRect(viewport, _titleFadePaint);
+		canvas.DrawPaint(_titleFadePaint);
 		canvas.Restore();
 	}
 
