@@ -74,7 +74,7 @@ internal static partial class IslandWindowHost
 			body.Children.Add(AddScrollFade(_content));
 
 			var root = new DockPanel();
-			var title = CreateDraggableSettingsRow("Settings");
+			var title = CreateDraggableSettingsRow("Settings", includeWindowControls: true);
 			var sidebar = CreateSidebar();
 			DockPanel.SetDock(title, Dock.Top);
 			DockPanel.SetDock(sidebar, Dock.Left);

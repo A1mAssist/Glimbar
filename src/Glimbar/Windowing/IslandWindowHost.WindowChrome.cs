@@ -173,18 +173,30 @@ internal static partial class IslandWindowHost
 		Child = content
 	};
 
-	private static Grid WrapWindowShadow(Border border, FrameworkElement content, double radius)
+	private static Grid WrapWindowShadow(Window window, Border border, FrameworkElement content, double radius)
 	{
+		var shadowEffect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 2, Opacity = 0.32, Color = Colors.Black };
+		var cached = new BitmapCache();
 		var shadow = new Border
 		{
 			Background = _windowSurfaceBrush,
 			CornerRadius = new CornerRadius(radius),
-			Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 2, Opacity = 0.32, Color = Colors.Black },
-			CacheMode = new BitmapCache()
+			Effect = shadowEffect,
+			CacheMode = cached
 		};
 		RenderOptions.SetClearTypeHint(border, ClearTypeHint.Enabled);
 		ApplyRoundedClip(content, (radius - 1) / Math.Max(1, _uiScale));
-		return new Grid { Margin = new Thickness(10), Children = { shadow, border } };
+		var wrapper = new Grid { Margin = new Thickness(10), Children = { shadow, border } };
+		void UpdateMaximizedEdge(object? sender, EventArgs args)
+		{
+			bool maximized = window.WindowState == WindowState.Maximized;
+			wrapper.Margin = maximized ? new Thickness(0) : new Thickness(10);
+			shadow.Effect = maximized ? null : shadowEffect;
+			shadow.CacheMode = maximized ? null : cached;
+		}
+		window.StateChanged += UpdateMaximizedEdge;
+		UpdateMaximizedEdge(window, EventArgs.Empty);
+		return wrapper;
 	}
 
 	private static void ConfigureTransparentWindow(Window window, FrameworkElement content, double radius, bool resizable)
@@ -194,7 +206,7 @@ internal static partial class IslandWindowHost
 		WindowBackdrop.Attach(window, border, 10, GetSurfaceColor(), _glassEnabled);
 		if (_chromaFinish is { } finish)
 			ChromaWindowHost.Attach(border, finish, radius);
-		window.Content = WrapWindowShadow(border, content, radius);
+		window.Content = WrapWindowShadow(window, border, content, radius);
 		if (resizable)
 		{
 			WindowChrome.SetWindowChrome(window, new WindowChrome
@@ -226,7 +238,7 @@ internal static partial class IslandWindowHost
 		else
 			WindowBackdrop.Attach(window, border, 10, GetSurfaceColor(), true, useLiquidGlass);
 
-		var root = new Grid { Children = { WrapWindowShadow(border, content, radius) } };
+		var root = new Grid { Children = { WrapWindowShadow(window, border, content, radius) } };
 		if (resizable)
 			AddResizeGrips(window, root);
 		window.Content = root;

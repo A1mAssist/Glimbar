@@ -229,7 +229,7 @@ internal sealed partial class IslandController
 		new(StartMenuSearch, GlimbarLocalization.Translate("Search")),
 		new(StartMenuRun, GlimbarLocalization.Translate("Run")),
 		new(StartMenuPower, GlimbarLocalization.Translate("Shut down or sign out")),
-		new(StartMenuDesktop, GlimbarLocalization.Translate("Desktop"))
+		new(StartMenuDesktop, GlimbarLocalization.Translate("Show desktop"))
 	];
 
 	private void ShowWindowsTaskbarStartMenu(SKPointI clickPoint)
@@ -264,7 +264,7 @@ internal sealed partial class IslandController
 				case StartMenuFileExplorer: TaskbarShellHost.StartApp("explorer.exe"); break;
 				case StartMenuSearch: KeyboardInputSender.TrySendChord(91, 83); break;
 				case StartMenuRun: KeyboardInputSender.TrySendChord(91, 82); break;
-				case StartMenuDesktop: KeyboardInputSender.TrySendChord(91, 68); break;
+				case StartMenuDesktop: ShellPanelLauncher.ToggleDesktop(); break;
 			}
 		});
 		var clearOf = ActiveTaskbarOverlay?.StripScreenBounds is { } bounds

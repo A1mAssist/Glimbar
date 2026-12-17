@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Glimbar.Scene;
 using Image = System.Windows.Controls.Image;
+using Path = System.Windows.Shapes.Path;
 
 namespace Glimbar.Windowing;
 
@@ -95,7 +96,14 @@ internal static partial class IslandWindowHost
 		}
 	}
 
-	private static UIElement CreateDraggableSettingsRow(string title = "Settings")
+	private enum WindowControlGlyph
+	{
+		Minimize,
+		Maximize,
+		Restore
+	}
+
+	private static UIElement CreateDraggableSettingsRow(string title = "Settings", bool includeWindowControls = false)
 	{
 		Grid grid = new Grid();
 		grid.Height = 56.0;
@@ -136,14 +144,92 @@ internal static partial class IslandWindowHost
 		};
 		stackPanel.Children.Add(element);
 		grid.Children.Add(stackPanel);
-		Button button = new Button
+		StackPanel controls = new StackPanel
 		{
-			Content = CreateGlimbarIconMask(GlimbarIcon.X, 16.0),
-			Width = 32.0,
-			Height = 32.0,
-			Margin = new Thickness(0.0, 0.0, 14.0, 0.0),
+			Orientation = Orientation.Horizontal,
 			HorizontalAlignment = HorizontalAlignment.Right,
 			VerticalAlignment = VerticalAlignment.Center,
+			Margin = new Thickness(0.0, 0.0, 14.0, 0.0)
+		};
+		grid.Children.Add(controls);
+		Button closeButton = CreateWindowControlButton(CreateGlimbarIconMask(GlimbarIcon.X, 16.0), "Close");
+		closeButton.Click += (object obj, RoutedEventArgs routedEvent) =>
+		{
+			Window.GetWindow((DependencyObject)obj)?.Close();
+		};
+		if (includeWindowControls)
+		{
+			Button minimizeButton = CreateWindowControlButton(CreateWindowControlGlyph(WindowControlGlyph.Minimize), "Minimize");
+			minimizeButton.Click += (object obj, RoutedEventArgs routedEvent) =>
+			{
+				if (Window.GetWindow((DependencyObject)obj) is { } window)
+				{
+					window.WindowState = WindowState.Minimized;
+				}
+			};
+			Button maximizeButton = CreateWindowControlButton(CreateWindowControlGlyph(WindowControlGlyph.Maximize), "Maximize");
+			maximizeButton.Click += (object obj, RoutedEventArgs routedEvent) =>
+			{
+				if (Window.GetWindow((DependencyObject)obj) is { } window)
+				{
+					window.WindowState = (window.WindowState == WindowState.Maximized) ? WindowState.Normal : WindowState.Maximized;
+				}
+			};
+			Window? observedWindow = null;
+			void UpdateMaximizeButton()
+			{
+				if (observedWindow == null)
+				{
+					return;
+				}
+				bool restored = observedWindow.WindowState == WindowState.Maximized;
+				maximizeButton.Content = CreateWindowControlGlyph(restored ? WindowControlGlyph.Restore : WindowControlGlyph.Maximize);
+				string label = GlimbarLocalization.Translate(restored ? "Restore" : "Maximize");
+				maximizeButton.ToolTip = label;
+				AutomationProperties.SetName(maximizeButton, label);
+			}
+			void OnStateChanged(object? sender, EventArgs args) => UpdateMaximizeButton();
+			grid.Loaded += (_, _) =>
+			{
+				Window? window = Window.GetWindow(grid);
+				if (ReferenceEquals(window, observedWindow))
+				{
+					UpdateMaximizeButton();
+					return;
+				}
+				if (observedWindow != null)
+				{
+					observedWindow.StateChanged -= OnStateChanged;
+				}
+				observedWindow = window;
+				if (observedWindow != null)
+				{
+					observedWindow.StateChanged += OnStateChanged;
+				}
+				UpdateMaximizeButton();
+			};
+			grid.Unloaded += (_, _) =>
+			{
+				if (observedWindow != null)
+				{
+					observedWindow.StateChanged -= OnStateChanged;
+					observedWindow = null;
+				}
+			};
+			controls.Children.Add(minimizeButton);
+			controls.Children.Add(maximizeButton);
+		}
+		controls.Children.Add(closeButton);
+		return grid;
+	}
+
+	private static Button CreateWindowControlButton(FrameworkElement glyph, string labelKey)
+	{
+		Button button = new Button
+		{
+			Content = glyph,
+			Width = 32.0,
+			Height = 32.0,
 			Background = Brushes.Transparent,
 			BorderThickness = new Thickness(0.0),
 			Foreground = _secondaryTextBrush,
@@ -151,13 +237,32 @@ internal static partial class IslandWindowHost
 			Cursor = Cursors.Hand
 		};
 		button.Template = CreateCardButtonTemplate();
-		button.ToolTip = GlimbarLocalization.Translate("Close");
-		AutomationProperties.SetName(button, GlimbarLocalization.Translate("Close"));
-		button.Click += (object obj, RoutedEventArgs routedEvent) =>
+		string label = GlimbarLocalization.Translate(labelKey);
+		button.ToolTip = label;
+		AutomationProperties.SetName(button, label);
+		return button;
+	}
+
+	private static FrameworkElement CreateWindowControlGlyph(WindowControlGlyph glyph)
+	{
+		string data = glyph switch
 		{
-			Window.GetWindow((DependencyObject)obj)?.Close();
+			WindowControlGlyph.Minimize => "M 1.5,6.5 H 10.5",
+			WindowControlGlyph.Maximize => "M 2,2 H 10 V 10 H 2 Z",
+			_ => "M 2,4 H 8 V 10 H 2 Z M 4,4 V 2 H 10 V 8 H 8"
 		};
-		grid.Children.Add(button);
-		return grid;
+		return new Path
+		{
+			Width = 12.0,
+			Height = 12.0,
+			Data = Geometry.Parse(data),
+			Stretch = Stretch.None,
+			Stroke = _secondaryTextBrush,
+			StrokeThickness = 1.35,
+			StrokeStartLineCap = PenLineCap.Round,
+			StrokeEndLineCap = PenLineCap.Round,
+			StrokeLineJoin = PenLineJoin.Round,
+			SnapsToDevicePixels = true
+		};
 	}
 }
