@@ -33,7 +33,7 @@ internal static partial class IslandWindowHost
 	private static bool UseNativeWindowFrame() =>
 		DwmWindowEffects.SupportsRoundedCorners() || Environment.GetEnvironmentVariable("GLIMBAR_NATIVE_FRAME") == "1";
 
-	private static void ConfigureDialogWindow(Window window, FrameworkElement content, double radius, bool resizable, bool useLiquidGlass = false, bool useCustomCorners = false)
+	private static void ConfigureDialogWindow(Window window, FrameworkElement content, double radius, bool resizable, bool useLiquidGlass = false, bool useCustomCorners = false, bool transparentSurface = false)
 	{
 		window.UseLayoutRounding = true;
 		window.SnapsToDevicePixels = true;
@@ -46,7 +46,14 @@ internal static partial class IslandWindowHost
 			content.LayoutTransform = new ScaleTransform(scale, scale);
 			ApplyWindowScale(window, scale);
 		}
-		if (UseNativeWindowFrame())
+		if (transparentSurface)
+		{
+			// A WPF-drawn card keeps the frame, border, shadow and page in one visual,
+			// so the settings window can animate as a single surface instead of letting
+			// the native frame appear before its content has finished drawing.
+			ConfigureTransparentWindow(window, content, radius, resizable);
+		}
+		else if (UseNativeWindowFrame())
 		{
 			ConfigureStandardWindow(window, content, resizable, useLiquidGlass, useCustomCorners);
 		}

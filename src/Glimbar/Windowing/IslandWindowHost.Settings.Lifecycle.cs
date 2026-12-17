@@ -29,6 +29,11 @@ internal static partial class IslandWindowHost
 			{
 				if (_settingsWindow is { IsVisible: true } current)
 				{
+					if (ResumeClosingSettingsWindow(current))
+					{
+						ActivateWindow(current);
+						return;
+					}
 					ActivateWindow(current);
 					return;
 				}
@@ -61,6 +66,8 @@ internal static partial class IslandWindowHost
 			(window, contentHost) = CreateSettingsWindowShell(appearance);
 			reused = false;
 		}
+		if (reused)
+			CancelClosingSettingsWindow(window);
 		if (!window.IsVisible)
 			ConstrainSettingsWindow(window);
 		window.FontFamily = _bodyFontFamily;
@@ -86,9 +93,16 @@ internal static partial class IslandWindowHost
 			return;
 
 		bool firstShow = !window.IsVisible;
+		SettingsWindowSurface? openSurface = firstShow
+			? PrepareSettingsWindowOpen(window, animate: !_isRestoringScroll)
+			: null;
 		ActivateWindow(window);
 		if (firstShow)
+		{
+			if (openSurface != null)
+				StartSettingsWindowOpen(window, openSurface);
 			TrackFirstDraw();
+		}
 	}
 
 	private static void ShowReplacementSettingsWindow(Window window, Window previous, SettingsWindowState state)
@@ -131,10 +145,15 @@ internal static partial class IslandWindowHost
 			Focusable = false,
 			IsTabStop = false
 		};
-		ConfigureDialogWindow(window, contentHost, 16.0, true, false, false);
+		ConfigureDialogWindow(window, contentHost, 16.0, true, false, false, transparentSurface: true);
 		window.Resources[typeof(ToolTip)] = CreateToolTipStyle();
 		ConstrainSettingsWindow(window);
-		window.SourceInitialized += (_, _) => ApplyProcessWindowIcons(window);
+		window.SourceInitialized += (_, _) =>
+		{
+			ApplyProcessWindowIcons(window);
+			InstallSettingsWindowHook(window);
+		};
+		window.StateChanged += (_, _) => HandleSettingsWindowStateChanged(window);
 		AttachSoftwareRenderingFallback(window);
 		window.KeyDown += (_, keyEvent) =>
 		{
@@ -146,22 +165,7 @@ internal static partial class IslandWindowHost
 			if (_isRecreatingSettingsWindow || _settingsWindow != window || window.Dispatcher.HasShutdownStarted)
 				return;
 
-			closing.Cancel = true;
-			if (contentHost.Content == null) return;
-			using var watchdog = StallWatchdog.WatchOperation("Closing settings");
-			CancelSettingsSearch();
-			SettingsFocusRestorer.RestoreFocus(new WindowInteropHelper(window).Handle);
-			window.Hide();
-			try
-			{
-				RunDeferredActions();
-			}
-			finally
-			{
-				contentHost.Content = null;
-				ReleaseSettingsPage();
-				ScheduleSettingsClose();
-			}
+			HandleSettingsWindowClosing(window, contentHost, closing);
 		};
 		if (existingWindow != null)
 		{
@@ -191,6 +195,7 @@ internal static partial class IslandWindowHost
 
 	private static void CloseSettingsWindowShell(Window window)
 	{
+		AbandonSettingsWindowTransition(window);
 		_isRecreatingSettingsWindow = true;
 		try
 		{
@@ -238,7 +243,8 @@ internal static partial class IslandWindowHost
 
 		window.Dispatcher.BeginInvoke(() =>
 		{
-			if (_settingsWindow != window || _settingsScrollViewer != viewer || !window.IsVisible || !_settingsContextSnapshot.HasValue)
+			if (_settingsWindow != window || _settingsScrollViewer != viewer || !window.IsVisible ||
+				IsSettingsWindowClosing(window) || !_settingsContextSnapshot.HasValue)
 				return;
 
 			var (settings, context, update) = _settingsContextSnapshot.Value;
@@ -308,7 +314,7 @@ internal static partial class IslandWindowHost
 		dispatcher.BeginInvoke((Action)(() =>
 		{
 			if (_settingsWindow is { IsVisible: true } window)
-				window.Close();
+				CloseSettingsWindowWithoutAnimation(window);
 		}));
 	}
 
@@ -322,6 +328,7 @@ internal static partial class IslandWindowHost
 		_settingsAppearanceKey = default;
 		_settingsContextSnapshot = null;
 		_pendingScrollRestore = null;
+		ResetSettingsWindowTransition();
 		_iconImageCache.Clear();
 		lock (_processIconCache)
 		{

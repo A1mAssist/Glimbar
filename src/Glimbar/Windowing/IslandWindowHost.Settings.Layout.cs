@@ -134,7 +134,7 @@ internal static partial class IslandWindowHost
 			{
 				if (Window.GetWindow((DependencyObject)obj) is { } window)
 				{
-					window.WindowState = WindowState.Minimized;
+					MinimizeSettingsWindow(window);
 				}
 			};
 			Button maximizeButton = CreateWindowControlButton(CreateWindowControlGlyph(WindowControlGlyph.Maximize), "Maximize");
