@@ -209,9 +209,6 @@ internal sealed partial class IslandController
 
 	private void StartShellIntegrations(IslandWindow window)
 	{
-		_notificationListenerService.MirrorNotifications = _settings.MirrorNotifications;
-		_notificationListenerService.NotificationReceived += HandleNotification;
-		_ = _notificationListenerService.StartAsync();
 		if (_settings.ReplaceVolumeFlyout)
 		{
 			_volumeFlyoutHider.TryEnableHiding();

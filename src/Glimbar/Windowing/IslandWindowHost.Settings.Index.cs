@@ -122,9 +122,6 @@ internal static partial class IslandWindowHost
 		Add(Labels.CustomAltTabAnimation);
 
 		page = "Panels";
-		Add(Labels.NotificationTime);
-		Add(Labels.MirrorNotifications(context));
-		Add(Labels.OnlyInTheIsland);
 		Add(Labels.NotificationsTab);
 		Add(Labels.ClockTimes);
 		Add(Labels.FilesTab);

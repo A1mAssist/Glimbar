@@ -12,8 +12,6 @@ internal sealed record SettingsContext
 {
 	public bool IsPackaged { get; set; }
 
-	public bool NotificationsAllowed { get; set; }
-
 	public Func<bool> IsStartupEnabled { get; set; }
 
 	public Func<bool, StartupChangeResult> SetStartup { get; set; }
@@ -50,7 +48,6 @@ internal sealed record SettingsContext
 
 	public SettingsContext(
 		bool isPackaged,
-		bool notificationsAllowed,
 		Func<bool> isStartupEnabled,
 		Func<bool, StartupChangeResult> setStartup,
 		int monitorCount,
@@ -64,7 +61,6 @@ internal sealed record SettingsContext
 		Func<bool>? isVolumeFlyoutHidden = null)
 	{
 		IsPackaged = isPackaged;
-		NotificationsAllowed = notificationsAllowed;
 		IsStartupEnabled = isStartupEnabled;
 		SetStartup = setStartup;
 		MonitorCount = monitorCount;
@@ -80,7 +76,6 @@ internal sealed record SettingsContext
 
 	public void Deconstruct(
 		out bool isPackaged,
-		out bool notificationsAllowed,
 		out Func<bool> isStartupEnabled,
 		out Func<bool, StartupChangeResult> setStartup,
 		out int monitorCount,
@@ -94,7 +89,6 @@ internal sealed record SettingsContext
 		out Func<bool>? isVolumeFlyoutHidden)
 	{
 		isPackaged = IsPackaged;
-		notificationsAllowed = NotificationsAllowed;
 		isStartupEnabled = IsStartupEnabled;
 		setStartup = SetStartup;
 		monitorCount = MonitorCount;

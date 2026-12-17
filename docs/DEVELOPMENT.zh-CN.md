@@ -19,7 +19,7 @@ Windows 10 支持以 build 19045 为验证基线。修改以下区域时请保�
 - [`AcrylicWindowTarget.IsSupported()`](../src/Glimbar/Platform/Graphics/AcrylicWindowTarget.cs) 在 build 22000 以下返回 false（测试模式除外）。[`ThemePalette`](../src/Glimbar/Platform/Graphics/ThemePalette.cs) 会隐藏 Acrylic，并把已保存的 `acrylic` 选择映射为 `Black`；不要改用旧版 AccentPolicy 模糊作为替代。
 - [`WindowCaptureService.IsCaptureSupported()`](../src/Glimbar/Platform/Graphics/WindowCaptureService.cs) 在 build 22000 以下禁用窗口级无边框捕获。Glass 会回退到 [`ScreenCaptureService`](../src/Glimbar/Platform/Graphics/ScreenCaptureService.cs) 中的普通屏幕捕获（桌面复制或 GDI 屏幕复制）；没有可用画面时渲染器绘制主题纯色底。捕获与录制中的外观可能与 Windows 11 不同。
 - Windows 10 的 [`TrayIconVisibilityReader`](../src/Glimbar/Shell/Taskbar/TrayIconVisibilityReader.cs) 通过 [`TrayIconStreamsReader`](../src/Glimbar.Core/Taskbar/Model/TrayIconStreamsReader.cs) 读取旧版 `TrayNotify\IconStreams` 可见性。旧版历史记录不含可靠的图标位图或点击身份，因此 [`HiddenTrayIconResolver`](../src/Glimbar/Shell/Taskbar/HiddenTrayIconResolver.cs) 不会用它重建缺失托盘图标，托盘顺序也回退为 ManagedShell 原序而不是根据 `IconStreams` 猜测。
-- 未打包的 Velopack 构建在 Windows 10 和 Windows 11 上均会通过 [`NotificationListenerService`](../src/Glimbar/Platform/Windows/NotificationListenerService.cs) 禁用 Windows 通知中心镜像。[`AppUserModelRegistry`](../src/Glimbar/Platform/Windows/AppUserModelRegistry.cs) 目前只读取现代 `AppUserModelId` 与 `NotifyIconSettings` 注册表项；Windows 10 旧版（legacy）通知图标来源尚未补齐，属于已知限制。
+- 不提供 Windows 通知中心镜像；Glimbar 自身的通知、脚本通知与本地集成通知不受影响。
 - 开启多屏自定义任务栏且 Glimbar Start 开启时，[`IslandController.StartMenu`](../src/Glimbar/App/IslandController.StartMenu.cs) 默认使用 Glimbar Start 在点击的任务栏位置展开。关闭 Glimbar Start 后，原生 Windows 开始菜单采用系统默认位置（通常是主屏）；Windows 10 不支持把原生 Windows 开始菜单定位到副屏显示。
 
 ## 构建
@@ -110,4 +110,4 @@ AI 智能体设置页提供 Claude Code、Codex、Antigravity 和按名称添加
 | WPF、Skia、Direct3D、Windows 集成 | [src/Glimbar](../src/Glimbar) |
 | 设置、通知、渲染与常见扩展路径 | [架构导航](ARCHITECTURE.md) |
 
-监听 Windows 通知中心需要应用包身份和用户授权；应用内通知无需打包。修改接入逻辑前先读 [NotificationListenerService.cs](../src/Glimbar/Platform/Windows/NotificationListenerService.cs)。
+应用内、脚本与本地集成通知由灵动岛渲染；Windows 通知中心镜像不在当前功能范围内。

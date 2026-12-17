@@ -22,7 +22,6 @@ internal sealed partial class IslandController
 {
 	private SettingsContext CreateSettingsContext() => new(
 		isPackaged: WindowsPackageIdentity.IsPackaged,
-		notificationsAllowed: _notificationListenerService.Access == NotificationAccess.Allowed,
 		isStartupEnabled: StartupRegistration.GetCachedEnabledState,
 		setStartup: StartupRegistration.SetEnabled,
 		monitorCount: Win32NativeApi.EnumerateMonitors().Count,
@@ -314,7 +313,6 @@ internal sealed partial class IslandController
 		else
 			_weatherService.Configure(location, settings.WeatherLatitude, settings.WeatherLongitude, settings.WeatherFahrenheit);
 		_lyricsService.SetEnabled(settings.ShowLyrics);
-		_notificationListenerService.MirrorNotifications = settings.MirrorNotifications;
 	}
 
 	internal static IEnumerable<HotkeyBinding> ActiveHotkeys(AppSettings settings)

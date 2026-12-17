@@ -99,7 +99,7 @@ public sealed partial class IslandRenderer
 				GetForegroundColor().WithAlpha((byte)(160 * hover * opacity)));
 	}
 
-	private static bool CanOpenNotice(NoticeEntry entry) => entry.Action != null || entry.Item.Launch.CanOpen;
+	private static bool CanOpenNotice(NoticeEntry entry) => entry.Action != null;
 	private static string GetNoticeTitle(NotificationItem item) => item.Title.Length > 0 ? item.Title : item.AppName;
 
 	private (float Title, float Body) GetNoticeTextWidths(NoticeEntry entry, float width, bool stacked)

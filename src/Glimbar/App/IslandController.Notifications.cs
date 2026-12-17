@@ -109,7 +109,5 @@ internal sealed partial class IslandController
 	{
 		if (entry.Action is { } onClick)
 			onClick();
-		else
-			NotificationListenerService.OpenSourceApp(entry.Item);
 	}
 }

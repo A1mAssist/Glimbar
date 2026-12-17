@@ -244,8 +244,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly bool _profileDeviceServices = StartupProfiler.RecordCheckpointAndContinue("brightness, bluetooth, dongles, radios");
 
-	private readonly NotificationListenerService _notificationListenerService = new NotificationListenerService();
-
 	private readonly bool _profileNotificationServices = StartupProfiler.RecordCheckpointAndContinue("notifications");
 
 	private readonly ShelfService _shelfService = new ShelfService();

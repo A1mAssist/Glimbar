@@ -202,18 +202,6 @@ internal static partial class IslandWindowHost
 			"Alt+Tab shows your open windows in the style below, the chosen one in front. Tab moves on, let go of Alt to switch, press Esc to stay, or click a window. Off, Windows' own Alt+Tab. It never takes over in a game.");
 
 		// Panels
-		public static readonly SettingText NotificationTime = new("Notification time",
-			"Set how long new notifications stay on the closed island.");
-		public static SettingText MirrorNotifications(SettingsContext context) =>
-			new("Mirror notifications", context switch
-			{
-				{ IsPackaged: false } => NotificationPackageHint,
-				{ NotificationsAllowed: false } => "Allow Glimbar notifications in Windows Settings, then restart.",
-				_ => "Show new Windows notifications in the island."
-			});
-		public static readonly SettingText OnlyInTheIsland = new("Island-only notifications",
-			"Learn how to hide Windows banners while keeping notifications.",
-			"Windows still shows its own banner for each app. To see an app's notifications only in the island, open that app in Windows' notification settings and turn off Show notification banners. Leave its notifications on.");
 		public static readonly SettingText NotificationsTab = new("Notifications tab",
 			"Keep recent alerts, exports and other activity in a Notifications tab.",
 			"A tab in the card that keeps the last 24 things the island said: notifications, finished exports and recordings, notices from scripts and your phone. Click one to open it.");

@@ -25,7 +25,6 @@ public sealed partial record AppSettings
 			AccentCustom = AccentCustom ?? defaults.AccentCustom,
 			Motion = Motion ?? defaults.Motion,
 			GlassBlur = VolumeBlurMapper.ClampGlassBlur(GlassBlur),
-			NotificationSeconds = ColumnCountClamp.ClampNotificationSeconds(NotificationSeconds),
 			AnimationSpeed = AnimationSpeed ?? defaults.AnimationSpeed,
 			OpenOn = OpenOn ?? defaults.OpenOn,
 			LastPanel = LastPanel ?? defaults.LastPanel,

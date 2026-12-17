@@ -9,38 +9,13 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
-	private const string NotificationPackageHint = "Mirroring notifications requires a Windows package identity.";
-
 	private sealed partial class GeneralSettingsPage
 	{
 		private void BuildNotificationAndClipboardSettings()
 		{
 			var panel = GetOrCreatePanel("Panels");
 			panel.Children.Add(CreateSectionHeading("Notifications"));
-			bool available = Context.IsPackaged && Context.NotificationsAllowed;
-			var duration = BuildSliderRow(Labels.NotificationTime,
-				ColumnCountClamp.ClampNotificationSeconds(Current.NotificationSeconds), ColumnCountClamp.MinNotificationSeconds, ColumnCountClamp.MaxNotificationSeconds,
-				seconds => Update(current => current with { NotificationSeconds = seconds }), " s");
-			SetElementEnabled(duration, available && Current.MirrorNotifications);
-			TextBlock durationNote = AddRowNote(duration,
-				"Turn on Mirror notifications to set how long they stay.", !(available && Current.MirrorNotifications));
-			SetSettingHelp(duration, available && Current.MirrorNotifications ? null
-				: available ? "Turn on Mirror notifications to set how long they stay."
-				: Labels.MirrorNotifications(Context).Description);
 			panel.Children.Add(BuildSettingsSection(
-				BuildToggleRow(Labels.MirrorNotifications(Context), available && Current.MirrorNotifications, enabled =>
-				{
-					Update(current => current with { MirrorNotifications = enabled });
-					SetElementEnabled(duration, available && enabled);
-					durationNote.Visibility = available && enabled ? Visibility.Collapsed : Visibility.Visible;
-					SetSettingHelp(duration, available && enabled ? null
-						: available ? "Turn on Mirror notifications to set how long they stay."
-						: Labels.MirrorNotifications(Context).Description);
-					return enabled;
-				}, available),
-				duration,
-				BuildSettingRow(Labels.OnlyInTheIsland,
-					CreateTextButton("Open Windows settings", () => OpenUrl("ms-settings:notifications")), true),
 				BuildToggleRow(Labels.NotificationsTab,
 					Current.NotificationsPanel, Toggle((state, enabled) => state with { NotificationsPanel = enabled })),
 				BuildToggleRow(Labels.ClockTimes,

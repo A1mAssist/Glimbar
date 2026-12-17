@@ -47,8 +47,6 @@ public sealed partial record AppSettings
 	public int LiveWallpaperContrast { get; set; } = 100;
 
 	// Notifications and onboarding
-	public bool MirrorNotifications { get; set; } = true;
-	public int NotificationSeconds { get; set; } = 5;
 	public bool NoticeClockTime { get; set; }
 	public bool HasSeenWelcome { get; set; }
 	public bool HasSeenExclusiveHint { get; set; }

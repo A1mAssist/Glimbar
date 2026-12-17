@@ -49,7 +49,7 @@ The island can stay hidden until hovered. An additional option lets music remain
 - **AI agents:** connect Claude Code, Codex, Antigravity, or a custom agent to show local activity. Connection can install hooks in the selected tool's configuration; see [Privacy](PRIVACY.md#agents-and-local-integrations).
 - **Phone sharing:** open the generated link or QR code in the phone's browser. File transfer and clipboard sharing are separate controls; clipboard sharing is off by default.
 
-**Windows Notification Center mirroring is not available in the current 1.0.2 packages.** Reading Windows Notification Center requires package identity and user permission; the Velopack installer and portable archive are unpackaged. They still display Glimbar's own notices, script and local-integration notifications, live activities, and previews.
+**Windows Notification Center mirroring is not included.** Glimbar displays its own notices, script and local-integration notifications, live activities, and previews.
 
 ## Interface previews
 
@@ -86,7 +86,7 @@ Windows 10 support is validated on **Windows 10 22H2 (build 19045)**. The deskto
 - **Acrylic:** The Acrylic surface is hidden, and saved Acrylic selections resolve to **Black**. Glimbar does not switch to the legacy AccentPolicy blur.
 - **Glass capture and recordings:** Window-level borderless capture is disabled on Windows 10 because Windows draws a border around captured windows. To render the background behind Glass, Glimbar uses ordinary screen capture (DXGI Desktop Duplication, with GDI screen copy as fallback) instead of per-window capture. When screen capture is unavailable, the theme falls back to its plain solid tint. Glass and Candy glass can look different in screenshots, recordings, streams, and screen sharing than they do on Windows 11.
 - **System tray:** On Windows 10, tray visibility is read from the legacy `TrayNotify\IconStreams` history. That history does not provide a usable icon picture or verified click target, so Glimbar keeps ManagedShell's tray order and does not reconstruct missing tray icons from legacy history.
-- **Windows notifications:** The current installer and portable packages are unpackaged, so Windows Notification Center mirroring is disabled on both Windows 10 and Windows 11; Glimbar's own notices, script notifications, and local-integration notifications still work. Notification-icon lookup reads only modern `AppUserModelId` and `NotifyIconSettings` registry entries; the legacy Windows 10 notification-icon source has not been added and is a known limitation.
+- **Windows notifications:** Glimbar does not mirror Windows Notification Center. Glimbar's own notices, script notifications, and local-integration notifications still work.
 - **Multi-monitor Start:** With the custom taskbar on multiple displays, Windows 10 uses Glimbar Start by default so Start opens at the clicked taskbar. If Glimbar Start is turned off, Glimbar falls back to native Windows Start, which opens at Windows' default location (usually the primary display); placing native Windows Start on a secondary display is not supported on Windows 10.
 
 ## Build and run

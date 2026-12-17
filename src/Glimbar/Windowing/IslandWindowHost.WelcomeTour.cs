@@ -71,12 +71,6 @@ internal static partial class IslandWindowHost
 			OnTourProgressTick(null, EventArgs.Empty);
 		}
 
-		internal bool SetMirrorNotifications(bool mirrorNotifications)
-		{
-			ApplySettings(current => current with { MirrorNotifications = mirrorNotifications });
-			return mirrorNotifications;
-		}
-
 		internal bool SetGamerOverlay(bool gamerOverlay)
 		{
 			ApplySettings(current => current with { GamerOverlay = gamerOverlay });

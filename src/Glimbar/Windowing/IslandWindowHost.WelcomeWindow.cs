@@ -151,7 +151,6 @@ internal static partial class IslandWindowHost
 		extrasPage.Children.Add(CreateTourTitle("Optional extras"));
 		extrasPage.Children.Add(CreateTourBody("Turn on what you want. Skip the rest; all of it is in Settings later."));
 		var extrasSection = BuildSettingsSection(
-			BuildWelcomeNotificationsRow(welcomeTour),
 			BuildToggleRow(new("Game strip", "In fullscreen games, a slim FPS, CPU, GPU and RAM strip instead of hiding. Set games to borderless or windowed fullscreen."),
 				settings.GamerOverlay, welcomeTour.SetGamerOverlay),
 			BuildFpsPermissionRow(context),
@@ -166,18 +165,6 @@ internal static partial class IslandWindowHost
 	}
 
 	private static StackPanel CreateWelcomePage() => new() { Margin = new Thickness(32, 8, 32, 0) };
-
-	private static Grid BuildWelcomeNotificationsRow(WelcomeTour tour)
-	{
-		const string title = "Notifications in the island";
-		if (!tour.Context.IsPackaged)
-			return BuildSettingRow(title, NotificationPackageHint, CreateTextBlock("Off", _secondaryTextBrush, 12.0), false);
-		if (!tour.Context.NotificationsAllowed)
-			return BuildSettingRow(title, "Windows has notification access switched off for Glimbar. Turn it on in Windows, then restart Glimbar.",
-				CreateTextButton("Open Windows settings", () => OpenUrl("ms-settings:privacy-notifications")), true);
-		return BuildToggleRow(new(title, "New notifications appear in the island and stay in one list. They never leave this PC."),
-			tour.Settings.MirrorNotifications, tour.SetMirrorNotifications);
-	}
 
 	private static TextBlock CreateTourTitle(string text)
 	{

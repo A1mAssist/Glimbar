@@ -67,10 +67,6 @@ internal sealed partial class IslandController
 			Volatile.Write(ref _visibleHudNotices, visible.ReplaceItem(notice, notice with { OnClick = null }));
 			action();
 		}
-		else
-		{
-			NotificationListenerService.OpenSourceApp(notice.Item);
-		}
 	}
 
 	private void AccumulateNoticeWheel(int delta)
@@ -96,7 +92,7 @@ internal sealed partial class IslandController
 		Volatile.Write(ref _visibleHudNotices, selected);
 		_lastHudNoticeSelectionAt = now;
 		_hudWheelRemainder = 0;
-		float duration = SettingValueCoercion.CoerceScale(GetNotificationDurationSeconds(), _settings.LongerNotices);
+		float duration = SettingValueCoercion.CoerceScale(_islandMetrics.NotificationSeconds, _settings.LongerNotices);
 		_hudVisibleUntil = Math.Max(_hudVisibleUntil, now + duration);
 		InvalidateIsland();
 	}

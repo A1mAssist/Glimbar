@@ -4,13 +4,13 @@
 
 ## 改一项设置
 
-以通知显示时长 `NotificationSeconds` 为例。在解决方案中查找该属性的引用，可以同时定位默认值、配置规范化、设置页和实际显示位置。
+以“显示时刻”开关 `NoticeClockTime` 为例。在解决方案中查找该属性的引用，可以同时定位默认值、配置规范化、设置页和实际显示位置。
 
 1. 在 `App/AppSettings.cs` 修改默认值。新增持久化属性时，确保配置文件缺少该字段时能得到相同的默认值；发布后的 JSON 字段名应保持稳定。
 2. 在 `App/AppSettings.Normalization.cs` 处理取值范围、空值和配置兼容。`App/AppSettings.Persistence.cs` 负责读写、备份、恢复以及提交快照。`App/AppJsonSerializerContext.cs` 声明 `System.Text.Json` 源生成入口，生成的元数据由编译器维护。
 3. 在 `Windowing/IslandWindowHost.Settings.Panels.cs` 修改对应行。通用文本、数字和滑块输入位于 `IslandWindowHost.Settings.Editors.cs`。控件提交变更时通过页面提供的更新函数修改当前设置。
 4. 欢迎页和设置页都通过 `App/IslandController.Settings.cs` 的 `QueueSettingsEdit` 排队提交单项修改。`DrainSettingsEdits` 按顺序合并编辑，只保留最后的快照；剪贴板开关只控制是否捕获新内容，清空历史是设置页的独立确认操作。`ApplyPendingSettings` 排队保存最后的快照，`ApplySettings` 更新窗口和服务。`App/SettingsSaveQueue.cs` 后台写入，失败后自动重试，也可点击提示重试。退出时合并剩余编辑，等待正在进行的写入完成，再保存最后的快照。
-5. 初次启动与热更新共用 `ApplyPanelAvailability` 设置面板开关。`App/IslandController.NotificationSources.cs` 读取通知时长，`IslandController.NotificationHud.cs` 处理通知浮层。
+5. 初次启动与热更新共用 `ApplyPanelAvailability` 设置面板开关。应用内通知与提示浮层由 `App/IslandController.NotificationSources.cs` 和 `IslandController.NotificationHud.cs` 处理。
 6. 在应用内实际修改该项，确认即时生效、重启后保留，并检查相关面板和窗口重建行为。
 
 ## 在设置中添加入口
@@ -21,7 +21,7 @@
 
 ## 改通知卡片
 
-系统通知由 `Platform/Windows/NotificationListenerService.cs` 接收。`StartAsync` 需要包身份和用户许可。去重逻辑在 Core 的 `UiSupport/NotificationHistory.cs`，负责同文通知替换、保留时间和退出后的延迟回调。应用内通知、脚本和录屏结果从 `App/IslandController.NotificationSources.cs` 或 `IslandController.BackgroundServices.cs` 进入。消息分组与展开状态由 `App/NoticeGroupState.cs` 管理，指针命中和操作分发可从 `App/IslandController.Notifications.cs` 跟踪。
+应用内通知、脚本和录屏结果从 `App/IslandController.NotificationSources.cs` 或 `IslandController.BackgroundServices.cs` 进入。消息分组与展开状态由 `App/NoticeGroupState.cs` 管理，指针命中和操作分发可从 `App/IslandController.Notifications.cs` 跟踪。Windows 通知中心镜像不在当前功能范围内。
 
 | 要改的内容 | 主要文件 |
 | --- | --- |
@@ -30,7 +30,7 @@
 | 列表、滚动、详情 | `Rendering/IslandRenderer.NoticePanel.cs`、`IslandRenderer.NoticeScroll.cs`、`IslandRenderer.OpenNotice.cs` |
 | 顶部短时提示 | `Rendering/IslandRenderer.NotificationHud.cs` |
 
-绘制和命中区域应同步调整，并检查点击、滚动和选中项。系统通知接入还需要 Windows 通知访问权限。
+绘制和命中区域应同步调整，并检查点击、滚动和选中项。
 
 ## 调整媒体标题与短时提示
 

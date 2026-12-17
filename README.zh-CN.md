@@ -49,7 +49,7 @@ Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提�
 - **AI 智能体：** 连接 Claude Code、Codex、Antigravity 或自定义智能体，显示本机活动。连接操作可能向对应工具的配置中安装 Hook，详见[隐私说明](PRIVACY.zh-CN.md#智能体与本机集成)。
 - **手机分享：** 用手机浏览器打开生成的链接或扫描二维码；文件传输和剪贴板分享分别控制，剪贴板分享默认关闭。
 
-**当前 1.0.2 安装包不提供 Windows 通知中心镜像。** 读取 Windows 通知中心需要应用包身份和用户授权，而 Velopack 安装程序与便携包均为未打包应用；它们仍可显示 Glimbar 自身、脚本和本地集成提交的通知、实时活动与预览。
+**不提供 Windows 通知中心镜像。** Glimbar 可显示自身通知、脚本与本地集成提交的通知、实时活动和预览。
 
 ## 界面预览
 
@@ -86,7 +86,7 @@ Windows 10 支持以 **Windows 10 22H2（build 19045）** 为验证基线。桌�
 - **Acrylic：** 隐藏 Acrylic 外观选项，已保存的 Acrylic 选择会回退到 **Black**。Glimbar 不会改用旧版 AccentPolicy 模糊作为替代。
 - **Glass 捕获与录制：** Windows 10 禁用窗口级无边框捕获，因为系统会在被捕获窗口周围绘制边框。为渲染 Glass 背后的画面，Glimbar 改用普通屏幕捕获（优先 DXGI Desktop Duplication，不可用时回退到 GDI 屏幕复制）而不再逐窗口捕获；屏幕捕获不可用时，主题会回退到纯色底。录制、截图、串流和屏幕共享中的 Glass 与 Candy glass 效果可能与 Windows 11 不同。
 - **系统托盘：** Windows 10 的托盘可见性从旧版 `TrayNotify\IconStreams` 历史记录读取。该历史记录不包含可用的图标位图或经过验证的点击目标，因此 Glimbar 保留 ManagedShell 的托盘顺序，不会从旧版历史记录重建缺失的托盘图标。
-- **Windows 通知：** 当前安装包和便携包均为未打包应用，因此 Windows 10 与 Windows 11 均不启用 Windows 通知中心镜像；Glimbar 自身通知、脚本通知与本地集成通知仍可使用。通知图标解析目前只读取现代 `AppUserModelId` 与 `NotifyIconSettings` 注册表项，尚未补齐 Windows 10 旧版（legacy）通知图标来源，这是已知限制。
+- **Windows 通知：** Glimbar 不镜像 Windows 通知中心；自身通知、脚本通知与本地集成通知仍可使用。
 - **多屏开始菜单：** 在 Windows 10 多屏自定义任务栏中，默认使用 Glimbar Start，使其在点击的任务栏位置打开。关闭 Glimbar Start 后会回退到原生 Windows 开始菜单，由系统决定位置（通常是主屏）；Windows 10 不支持将原生 Windows 开始菜单固定到副屏显示。
 
 ## 构建与运行

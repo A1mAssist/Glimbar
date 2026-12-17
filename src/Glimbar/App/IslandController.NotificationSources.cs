@@ -12,23 +12,6 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
-	private void HandleNotification(NotificationItem notification)
-	{
-		if (!_settings.MirrorNotifications)
-		{
-			notification.Icon?.Dispose();
-			return;
-		}
-		_noticeQueue.Enqueue(notification);
-		EnqueueHudNotice(notification, null, true);
-		ShowHud(HudKind.Notification, GetNotificationDurationSeconds(), "");
-	}
-
-	private float GetNotificationDurationSeconds()
-	{
-		return ColumnCountClamp.ClampNotificationSeconds(_settings.NotificationSeconds);
-	}
-
 	private void ShowNotification(string title, string body, Action? onClick = null, float scale = 0f, NoticeGlyph glyph = NoticeGlyph.None)
 	{
 		NotificationItem notification = new NotificationItem(0u, title, "", title, body, null, glyph, null, "", "");
