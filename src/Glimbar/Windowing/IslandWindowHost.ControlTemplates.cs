@@ -33,6 +33,8 @@ internal static partial class IslandWindowHost
 		};
 		dropDownItem.Triggers.Add(WhenTrue(UIElement.IsMouseOverProperty,
 			new Setter(Border.BackgroundProperty, _rowHoverBackgroundBrush, OptionBackgroundPart)));
+		dropDownItem.Triggers.Add(WhenTrue(ComboBoxItem.IsHighlightedProperty,
+			new Setter(Border.BackgroundProperty, _rowHoverBackgroundBrush, OptionBackgroundPart)));
 		AddSelectionTriggers(dropDownItem, ListBoxItem.IsSelectedProperty);
 		return dropDownItem;
 	}
@@ -99,7 +101,7 @@ internal static partial class IslandWindowHost
 		selection.SetValue(ContentPresenter.ContentProperty, new TemplateBindingExtension(ComboBox.SelectionBoxItemProperty));
 		selection.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
 
-		var field = new FrameworkElementFactory(typeof(Border));
+		var field = new FrameworkElementFactory(typeof(Border), "Field");
 		field.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
 		field.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
 		field.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
@@ -112,7 +114,18 @@ internal static partial class IslandWindowHost
 		layers.AppendChild(CreateComboBoxChevron());
 		layers.AppendChild(CreateDropDownToggle());
 		layers.AppendChild(CreateDropDownPopup());
-		return new ControlTemplate(typeof(ComboBox)) { VisualTree = layers };
+		var comboBox = new ControlTemplate(typeof(ComboBox)) { VisualTree = layers };
+		comboBox.Triggers.Add(WhenTrue(UIElement.IsMouseOverProperty,
+			new Setter(Border.BorderBrushProperty, _mutedTextBrush, "Field")));
+		comboBox.Triggers.Add(WhenTrue(UIElement.IsKeyboardFocusWithinProperty,
+			new Setter(Border.BorderBrushProperty, _highlightBrush, "Field")));
+		comboBox.Triggers.Add(new Trigger
+		{
+			Property = UIElement.IsEnabledProperty,
+			Value = false,
+			Setters = { new Setter(UIElement.OpacityProperty, 0.5) }
+		});
+		return comboBox;
 	}
 
 	private static FrameworkElementFactory CreateComboBoxChevron()
@@ -184,14 +197,32 @@ internal static partial class IslandWindowHost
 		edge.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
 		var contentHost = new FrameworkElementFactory(typeof(ScrollViewer), "PART_ContentHost");
 		contentHost.SetValue(UIElement.FocusableProperty, false);
-		contentHost.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Hidden);
-		contentHost.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Hidden);
+		contentHost.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty,
+			new TemplateBindingExtension(TextBoxBase.HorizontalScrollBarVisibilityProperty));
+		contentHost.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty,
+			new TemplateBindingExtension(TextBoxBase.VerticalScrollBarVisibilityProperty));
 		edge.AppendChild(contentHost);
 
 		var textBox = new ControlTemplate(typeof(TextBox)) { VisualTree = edge };
 		textBox.Triggers.Add(WhenTrue(UIElement.IsKeyboardFocusedProperty,
 			new Setter(Border.BorderBrushProperty, _highlightBrush, "Edge")));
 		return textBox;
+	}
+
+	private static ControlTemplate CreatePasswordBoxTemplate(double cornerRadius)
+	{
+		var edge = CreateBoundControlBorder(cornerRadius, "Edge");
+		edge.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
+		var contentHost = new FrameworkElementFactory(typeof(ScrollViewer), "PART_ContentHost");
+		contentHost.SetValue(UIElement.FocusableProperty, false);
+		contentHost.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Hidden);
+		contentHost.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Hidden);
+		edge.AppendChild(contentHost);
+
+		var passwordBox = new ControlTemplate(typeof(PasswordBox)) { VisualTree = edge };
+		passwordBox.Triggers.Add(WhenTrue(UIElement.IsKeyboardFocusedProperty,
+			new Setter(Border.BorderBrushProperty, _highlightBrush, "Edge")));
+		return passwordBox;
 	}
 
 	private static FrameworkElementFactory CreateBoundControlBorder(double radius, string? name = null)

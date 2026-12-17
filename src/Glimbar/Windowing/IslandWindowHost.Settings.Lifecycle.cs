@@ -146,7 +146,6 @@ internal static partial class IslandWindowHost
 			IsTabStop = false
 		};
 		ConfigureDialogWindow(window, contentHost, 16.0, true, false, false, transparentSurface: true);
-		window.Resources[typeof(ToolTip)] = CreateToolTipStyle();
 		ConstrainSettingsWindow(window);
 		window.SourceInitialized += (_, _) =>
 		{

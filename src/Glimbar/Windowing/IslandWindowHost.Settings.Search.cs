@@ -132,10 +132,13 @@ internal static partial class IslandWindowHost
 			CaretBrush = _primaryTextBrush,
 			FontFamily = _bodyFontFamily,
 			FontSize = 13.0,
+			SelectionBrush = _highlightBrush,
+			SelectionTextBrush = _onAccentTextBrush,
+			FocusVisualStyle = null,
 			VerticalContentAlignment = VerticalAlignment.Center,
 			Padding = new Thickness(0.0)
 		};
-		searchInput.Resources[SystemColors.HighlightBrushKey] = _highlightBrush;
+		ApplyTextContextMenu(searchInput);
 		TextBlock placeholder = new TextBlock
 		{
 			Text = GlimbarLocalization.Translate("Search settings"),

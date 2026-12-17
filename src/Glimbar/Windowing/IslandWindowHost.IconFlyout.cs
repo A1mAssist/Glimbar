@@ -55,7 +55,6 @@ internal static partial class IslandWindowHost
 			FlowDirection = (GlimbarLocalization.CurrentLanguage.RightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight),
 			FontFamily = _bodyFontFamily
 		};
-		flyout.Resources[typeof(ToolTip)] = CreateToolTipStyle();
 		double cellSize = ((kind == IconFlyoutKind.Apps) ? 46.0 : 36.0);
 		UniformGrid iconGrid = new UniformGrid
 		{

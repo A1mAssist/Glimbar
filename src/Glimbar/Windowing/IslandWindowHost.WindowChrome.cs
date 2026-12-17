@@ -35,6 +35,7 @@ internal static partial class IslandWindowHost
 
 	private static void ConfigureDialogWindow(Window window, FrameworkElement content, double radius, bool resizable, bool useLiquidGlass = false, bool useCustomCorners = false, bool transparentSurface = false)
 	{
+		ApplyWindowThemeResources(window);
 		window.UseLayoutRounding = true;
 		window.SnapsToDevicePixels = true;
 		window.ResizeMode = (resizable ? ResizeMode.CanResize : ResizeMode.NoResize);

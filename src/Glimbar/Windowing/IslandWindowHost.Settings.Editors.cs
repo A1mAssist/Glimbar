@@ -11,7 +11,7 @@ internal static partial class IslandWindowHost
 {
 	private static TextBox CreateTextBox(string text, double width = 200.0)
 	{
-		return new TextBox
+		var textBox = new TextBox
 		{
 			Text = text,
 			Width = width,
@@ -23,10 +23,14 @@ internal static partial class IslandWindowHost
 			FontFamily = _bodyFontFamily,
 			FontSize = 12.0,
 			CaretBrush = _primaryTextBrush,
+			SelectionBrush = _highlightBrush,
+			SelectionTextBrush = _onAccentTextBrush,
+			FocusVisualStyle = null,
 			VerticalAlignment = VerticalAlignment.Center,
-			Resources = { [(object)SystemColors.HighlightBrushKey] = _highlightBrush },
 			Template = CreateTextBoxTemplate(8.0)
 		};
+		ApplyTextContextMenu(textBox);
+		return textBox;
 	}
 
 	private static Grid BuildTextFieldRow(SettingText setting, string initialText, Action<string> onChanged,
@@ -73,8 +77,15 @@ internal static partial class IslandWindowHost
 			CaretBrush = _primaryTextBrush,
 			BorderBrush = _controlBorderBrush,
 			Padding = new Thickness(8, 5, 8, 5),
+			FontFamily = _bodyFontFamily,
+			FontSize = 12.0,
+			SelectionBrush = _highlightBrush,
+			SelectionTextBrush = _onAccentTextBrush,
+			FocusVisualStyle = null,
+			Template = CreatePasswordBoxTemplate(8.0),
 			VerticalAlignment = VerticalAlignment.Center
 		};
+		ApplyPasswordContextMenu(editor);
 		var save = CreateSaveButton();
 		bool changed = false;
 		editor.PasswordChanged += (_, _) =>

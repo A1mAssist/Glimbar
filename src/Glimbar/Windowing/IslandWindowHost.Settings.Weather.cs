@@ -59,6 +59,8 @@ internal static partial class IslandWindowHost
 		locationPicker.StatusLabel.Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
 		locationPicker.StatusLabel.TextWrapping = TextWrapping.Wrap;
 		locationPicker.StatusLabel.MaxWidth = 300.0;
+		suggestions.ItemContainerStyle = CreateListBoxItemStyle();
+		suggestions.Resources[typeof(ScrollBar)] = CreateScrollBarStyle();
 		ScrollViewer.SetHorizontalScrollBarVisibility(locationPicker.ResultsListBox, ScrollBarVisibility.Disabled);
 		locationPicker.SearchTimer.Tick += locationPicker.OnSearchTimerTick;
 		searchBox.TextChanged += locationPicker.OnLocationTextChanged;

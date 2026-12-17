@@ -122,28 +122,35 @@ internal static partial class IslandWindowHost
 		return buttonGroup;
 	}
 
-	private static ComboBox CreateOptionComboBox(double width) => new()
+	private static ComboBox CreateOptionComboBox(double width)
 	{
-		Width = width,
-		FontFamily = _bodyFontFamily,
-		FontSize = 12.0,
-		Foreground = _primaryTextBrush,
-		Background = _rowSubtleBackgroundBrush,
-		BorderBrush = _controlBorderBrush,
-		VerticalAlignment = VerticalAlignment.Center,
-		Template = CreateComboBoxTemplate(),
-		MaxDropDownHeight = 320.0,
-		ItemContainerStyle = new Style(typeof(ComboBoxItem))
+		var comboBox = new ComboBox
 		{
-			Setters =
+			Width = width,
+			FontFamily = _bodyFontFamily,
+			FontSize = 12.0,
+			Foreground = _primaryTextBrush,
+			Background = _rowSubtleBackgroundBrush,
+			BorderBrush = _controlBorderBrush,
+			VerticalAlignment = VerticalAlignment.Center,
+			FocusVisualStyle = null,
+			Template = CreateComboBoxTemplate(),
+			MaxDropDownHeight = 320.0,
+			ItemContainerStyle = new Style(typeof(ComboBoxItem))
 			{
-				new Setter(Control.FontFamilyProperty, _bodyFontFamily),
-				new Setter(Control.BackgroundProperty, Brushes.Transparent),
-				new Setter(Control.PaddingProperty, new Thickness(10, 5, 10, 5)),
-				new Setter(Control.TemplateProperty, CreateComboBoxItemTemplate())
+				Setters =
+				{
+					new Setter(Control.FontFamilyProperty, _bodyFontFamily),
+					new Setter(Control.BackgroundProperty, Brushes.Transparent),
+					new Setter(Control.PaddingProperty, new Thickness(10, 5, 10, 5)),
+					new Setter(Control.TemplateProperty, CreateComboBoxItemTemplate()),
+					new Setter(FrameworkElement.FocusVisualStyleProperty, null)
+				}
 			}
-		}
-	};
+		};
+		comboBox.Resources[typeof(ScrollBar)] = CreateScrollBarStyle();
+		return comboBox;
+	}
 
 	private static ComboBox CreateOptionComboBox(IReadOnlyList<(string Key, string Label)> options, string selected, double width)
 	{

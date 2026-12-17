@@ -235,6 +235,7 @@ internal static partial class IslandWindowHost
 		textBox.FontFamily = _monoFontFamily;
 		textBox.FontSize = 11.0;
 		textBox.IsReadOnly = true;
+		ApplyTextContextMenu(textBox);
 		textBox.TextWrapping = TextWrapping.NoWrap;
 		textBox.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
 		textBox.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;

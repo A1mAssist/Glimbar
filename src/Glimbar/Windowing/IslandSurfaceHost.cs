@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Glimbar.App;
@@ -64,57 +65,295 @@ internal sealed partial class IslandSurfaceHost : Border
 
 	public sealed class SurfaceModeToggle : Border
 	{
+		private const double SelectionDurationMs = 190.0;
+		private const double HoverDurationMs = 130.0;
+		private const double PressDurationMs = 85.0;
+		private const double ReleaseDurationMs = 140.0;
+		private static readonly Color SelectedThumbColor = Color.FromRgb(239, 237, 232);
+		private static readonly Color HoverThumbColor = Color.FromRgb(250, 248, 244);
+		private static readonly Color SelectedTextColor = Color.FromRgb(12, 12, 14);
+		private static readonly Color UnselectedTextColor = Color.FromArgb(192, 239, 237, 232);
+		private static readonly Color HoverTextColor = Color.FromRgb(248, 246, 242);
 		private readonly Border _restingButton;
 		private readonly Border _openButton;
+		private readonly Border _thumb;
+		private readonly TranslateTransform _thumbOffset = new();
+		private readonly ScaleTransform _pressScale = new(1.0, 1.0);
+		private readonly SolidColorBrush _thumbBrush = new(SelectedThumbColor);
+		private readonly SolidColorBrush _restingForeground = new(UnselectedTextColor);
+		private readonly SolidColorBrush _openForeground = new(UnselectedTextColor);
 		private readonly Action<bool> _onModeChanged;
+		private readonly Func<double, double> _durationMs;
+		private bool _selectedOpen;
+		private bool _hasSelection;
+		private bool _arranged;
+		private bool _pressed;
 
-		public SurfaceModeToggle(string restingText, string openText, Action<bool> onModeChanged)
+		public SurfaceModeToggle(string restingText, string openText, Action<bool> onModeChanged, Func<double, double> durationMs)
 		{
 			_onModeChanged = onModeChanged;
+			_durationMs = durationMs;
 			CornerRadius = new CornerRadius(12);
 			Background = new SolidColorBrush(Color.FromArgb(153, 12, 12, 14));
-			_restingButton = CreateButton(restingText);
-			_openButton = CreateButton(openText);
-			Child = new StackPanel
+			RenderTransformOrigin = new Point(0.5, 0.5);
+			RenderTransform = _pressScale;
+			_thumb = new Border
 			{
-				Orientation = Orientation.Horizontal,
-				Children = { _restingButton, _openButton }
+				Background = _thumbBrush,
+				CornerRadius = new CornerRadius(10),
+				IsHitTestVisible = false,
+				RenderTransform = _thumbOffset,
+				Visibility = Visibility.Collapsed
+			};
+			_restingButton = CreateButton(restingText, _restingForeground);
+			_openButton = CreateButton(openText, _openForeground);
+			Child = new Grid
+			{
+				Children =
+				{
+					_thumb,
+					new StackPanel
+					{
+						Orientation = Orientation.Horizontal,
+						Children = { _restingButton, _openButton }
+					}
+				}
+			};
+			Loaded += (_, _) =>
+			{
+				_arranged = true;
+				SnapThumb();
+			};
+			SizeChanged += (_, _) =>
+			{
+				if (_arranged) SnapThumb();
 			};
 			SetOpen(true);
 		}
 
 		public void SetOpen(bool isOpen)
 		{
-			ApplySelection(_restingButton, !isOpen);
-			ApplySelection(_openButton, isOpen);
+			bool changed = !_hasSelection || _selectedOpen != isOpen;
+			_selectedOpen = isOpen;
+			_hasSelection = true;
+			double duration = changed && _arranged ? _durationMs(SelectionDurationMs) : 0.0;
+			ApplyColors(duration);
+			AnimateIndicator(isOpen ? _openButton : _restingButton, duration);
 		}
 
-		private static void ApplySelection(Border button, bool selected)
+		private void ApplyColors(double durationMs)
 		{
-			button.Background = selected ? new SolidColorBrush(Color.FromRgb(239, 237, 232)) : Brushes.Transparent;
-			((TextBlock)button.Child).Foreground = new SolidColorBrush(selected
-				? Color.FromRgb(12, 12, 14) : Color.FromArgb(192, 239, 237, 232));
+			AnimateBrush(_restingForeground, TextColor(_restingButton), durationMs);
+			AnimateBrush(_openForeground, TextColor(_openButton), durationMs);
+			Border selected = _selectedOpen ? _openButton : _restingButton;
+			AnimateBrush(_thumbBrush, selected.IsMouseOver ? HoverThumbColor : SelectedThumbColor, durationMs);
 		}
 
-		private Border CreateButton(string text)
+		private bool IsSelected(Border button) => ReferenceEquals(button, _selectedOpen ? _openButton : _restingButton);
+
+		private Color TextColor(Border button) =>
+			IsSelected(button) ? SelectedTextColor : (button.IsMouseOver ? HoverTextColor : UnselectedTextColor);
+
+		private Border CreateButton(string text, SolidColorBrush foreground)
 		{
 			var button = new Border
 			{
+				Background = Brushes.Transparent,
 				CornerRadius = new CornerRadius(10),
 				Padding = new Thickness(10, 3, 10, 4),
 				Margin = new Thickness(2),
 				Cursor = Cursors.Hand,
-				Child = new TextBlock { Text = text, FontSize = 11.5, FontWeight = FontWeights.SemiBold }
+				Child = new TextBlock
+				{
+					Text = text,
+					Foreground = foreground,
+					FontSize = 11.5,
+					FontWeight = FontWeights.SemiBold
+				}
+			};
+			button.MouseEnter += (_, _) => HandleHover(button, true);
+			button.MouseLeave += (_, _) =>
+			{
+				HandleHover(button, false);
+				EndPress();
+			};
+			button.MouseLeftButtonDown += (_, args) =>
+			{
+				BeginPress();
+				button.CaptureMouse();
+				args.Handled = true;
 			};
 			button.MouseLeftButtonUp += OnButtonReleased;
+			button.LostMouseCapture += (_, _) => EndPress();
 			return button;
+		}
+
+		private void HandleHover(Border button, bool hovered)
+		{
+			if (!_hasSelection)
+			{
+				return;
+			}
+			double duration = _durationMs(HoverDurationMs);
+			AnimateBrush(ReferenceEquals(button, _openButton) ? _openForeground : _restingForeground,
+				IsSelected(button) ? SelectedTextColor : (hovered ? HoverTextColor : UnselectedTextColor), duration);
+			if (IsSelected(button))
+			{
+				AnimateBrush(_thumbBrush, hovered ? HoverThumbColor : SelectedThumbColor, duration);
+			}
+		}
+
+		private void BeginPress()
+		{
+			if (_pressed)
+			{
+				return;
+			}
+			_pressed = true;
+			AnimatePressScale(0.965, PressDurationMs);
+		}
+
+		private void EndPress()
+		{
+			if (!_pressed)
+			{
+				return;
+			}
+			_pressed = false;
+			AnimatePressScale(1.0, ReleaseDurationMs);
+		}
+
+		private void AnimatePressScale(double target, double baseMilliseconds)
+		{
+			double from = _pressScale.ScaleX;
+			_pressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+			_pressScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+			_pressScale.ScaleX = from;
+			_pressScale.ScaleY = from;
+			double durationMs = _durationMs(baseMilliseconds);
+			if (durationMs <= 0.0)
+			{
+				_pressScale.ScaleX = target;
+				_pressScale.ScaleY = target;
+				return;
+			}
+			CubicEase ease = new() { EasingMode = EasingMode.EaseOut };
+			Duration duration = TimeSpan.FromMilliseconds(durationMs);
+			_pressScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(from, target, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+			_pressScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(from, target, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+		}
+
+		private void AnimateIndicator(Border button, double durationMs)
+		{
+			if (!_arranged || button.ActualWidth <= 0.0)
+			{
+				SnapThumb();
+				return;
+			}
+			double fromX = _thumbOffset.X;
+			double fromY = _thumbOffset.Y;
+			double fromWidth = double.IsNaN(_thumb.Width) ? _thumb.ActualWidth : _thumb.Width;
+			double fromHeight = double.IsNaN(_thumb.Height) ? _thumb.ActualHeight : _thumb.Height;
+			if (durationMs <= 0.0 || _thumb.Visibility != Visibility.Visible || fromWidth <= 0.0)
+			{
+				SnapThumb();
+				return;
+			}
+			Rect target = IndicatorRect(button);
+			if (Math.Abs(fromX - target.X) < 0.01 && Math.Abs(fromY - target.Y) < 0.01 &&
+				Math.Abs(fromWidth - target.Width) < 0.01 && Math.Abs(fromHeight - target.Height) < 0.01)
+			{
+				SnapThumb();
+				return;
+			}
+			_thumb.BeginAnimation(WidthProperty, null);
+			_thumb.BeginAnimation(HeightProperty, null);
+			_thumbOffset.BeginAnimation(TranslateTransform.XProperty, null);
+			_thumbOffset.BeginAnimation(TranslateTransform.YProperty, null);
+			_thumb.Width = fromWidth;
+			_thumb.Height = fromHeight;
+			_thumbOffset.X = fromX;
+			_thumbOffset.Y = fromY;
+			Duration duration = TimeSpan.FromMilliseconds(durationMs);
+			CubicEase ease = new() { EasingMode = EasingMode.EaseOut };
+			_thumb.BeginAnimation(WidthProperty, new DoubleAnimation(fromWidth, target.Width, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+			_thumb.BeginAnimation(HeightProperty, new DoubleAnimation(fromHeight, target.Height, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+			_thumbOffset.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(fromX, target.X, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+			_thumbOffset.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromY, target.Y, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+		}
+
+		private Rect IndicatorRect(Border button)
+		{
+			Point origin = button.TranslatePoint(new Point(0.0, 0.0), this);
+			return new Rect(origin.X, origin.Y, button.ActualWidth, button.ActualHeight);
+		}
+
+		private void SnapThumb()
+		{
+			_thumb.BeginAnimation(WidthProperty, null);
+			_thumb.BeginAnimation(HeightProperty, null);
+			_thumbOffset.BeginAnimation(TranslateTransform.XProperty, null);
+			_thumbOffset.BeginAnimation(TranslateTransform.YProperty, null);
+			if (!_hasSelection || !IsVisible)
+			{
+				_thumb.Visibility = Visibility.Collapsed;
+				return;
+			}
+			Border selected = _selectedOpen ? _openButton : _restingButton;
+			if (selected.ActualWidth <= 0.0)
+			{
+				_thumb.Visibility = Visibility.Collapsed;
+				return;
+			}
+			Rect target = IndicatorRect(selected);
+			_thumb.Width = target.Width;
+			_thumb.Height = target.Height;
+			_thumbOffset.X = target.X;
+			_thumbOffset.Y = target.Y;
+			_thumb.Visibility = Visibility.Visible;
+		}
+
+		private static void AnimateBrush(SolidColorBrush brush, Color target, double durationMs)
+		{
+			Color current = brush.Color;
+			brush.BeginAnimation(SolidColorBrush.ColorProperty, null);
+			brush.Color = current;
+			if (current == target)
+			{
+				return;
+			}
+			if (durationMs <= 0.0)
+			{
+				brush.Color = target;
+				return;
+			}
+			brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(current, target, TimeSpan.FromMilliseconds(durationMs))
+			{
+				EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+				FillBehavior = FillBehavior.HoldEnd
+			});
 		}
 
 		private void OnButtonReleased(object sender, MouseButtonEventArgs args)
 		{
-			bool open = sender == _openButton;
-			SetOpen(open);
-			_onModeChanged(open);
+			if (sender is not Border button)
+			{
+				return;
+			}
+			Point pointer = args.GetPosition(button);
+			bool inside = pointer.X >= 0.0 && pointer.Y >= 0.0 &&
+				pointer.X <= button.ActualWidth && pointer.Y <= button.ActualHeight;
+			bool open = ReferenceEquals(button, _openButton);
+			EndPress();
+			if (button.IsMouseCaptured)
+			{
+				button.ReleaseMouseCapture();
+			}
+			if (inside && (!_hasSelection || _selectedOpen != open))
+			{
+				SetOpen(open);
+				_onModeChanged(open);
+			}
 			args.Handled = true;
 		}
 	}
@@ -192,7 +431,7 @@ internal sealed partial class IslandSurfaceHost : Border
 		BorderBrush = IslandWindowHost.ControlBorderBrush;
 		ClipToBounds = true;
 		Cursor = Cursors.Arrow;
-		_modeToggle = new SurfaceModeToggle(GlimbarLocalization.Translate("Resting"), GlimbarLocalization.Translate("Open"), OnModeChanged)
+		_modeToggle = new SurfaceModeToggle(GlimbarLocalization.Translate("Resting"), GlimbarLocalization.Translate("Open"), OnModeChanged, GetToggleAnimationDurationMs)
 		{
 			Margin = new Thickness(8, 0, 12, 8),
 			HorizontalAlignment = HorizontalAlignment.Right,
@@ -242,6 +481,16 @@ internal sealed partial class IslandSurfaceHost : Border
 	{
 		_mode = open ? IslandSurfaceMode.Open : IslandSurfaceMode.Resting;
 		InvalidateSurface();
+	}
+
+	private double GetToggleAnimationDurationMs(double baseMilliseconds)
+	{
+		if (SettingValueCoercion.CoerceBool(_settings.ReduceMotion, AccessibilitySettings.AreAnimationsDisabled()))
+		{
+			return 0.0;
+		}
+		double speed = Math.Clamp((double)AnimationSpeed.GetMultiplier(_settings.AnimationSpeed), 0.5, 2.0);
+		return baseMilliseconds / speed;
 	}
 
 	public void ApplySettings(AppSettings settings, AppSettings? before)

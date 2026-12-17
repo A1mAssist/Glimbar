@@ -87,6 +87,7 @@ internal static partial class IslandWindowHost
 				Child = new ColorWheelPicker(text, _primaryTextBrush, _bodyFontFamily, onColorPicked)
 			}
 		};
+		ApplyWindowThemeResources(colorPicker);
 		colorPicker.Deactivated += delegate
 		{
 			colorPicker.Close();

@@ -58,6 +58,7 @@ internal static partial class IslandWindowHost
 		picker.StatusLabel.Margin = new Thickness(2.0, 8.0, 0.0, 6.0);
 		ScrollViewer.SetHorizontalScrollBarVisibility(picker.AppListBox, ScrollBarVisibility.Disabled);
 		VirtualizingPanel.SetIsVirtualizing(picker.AppListBox, value: true);
+		Grid appList = WrapPickerListBox(picker.AppListBox);
 		picker.SearchBox.TextChanged += picker.OnSearchTextChanged;
 		picker.SearchBox.KeyDown += picker.OnSearchKeyDown;
 		Button element = CreateTextButton("Choose a file instead…", picker.BrowseForFile);
@@ -104,7 +105,7 @@ internal static partial class IslandWindowHost
 				header,
 				picker.SearchBox,
 				picker.StatusLabel,
-				picker.AppListBox,
+				appList,
 				stackPanel
 			}
 		}, 18.0, false, false, false);

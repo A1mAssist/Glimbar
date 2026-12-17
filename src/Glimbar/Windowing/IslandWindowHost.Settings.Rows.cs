@@ -262,9 +262,12 @@ internal static partial class IslandWindowHost
 			FontFamily = _monoFontFamily,
 			FontSize = 11.5,
 			TextWrapping = TextWrapping.Wrap,
-			CaretBrush = _primaryTextBrush
+			CaretBrush = _primaryTextBrush,
+			SelectionBrush = _highlightBrush,
+			SelectionTextBrush = _onAccentTextBrush,
+			FocusVisualStyle = null
 		};
-		textBox.Resources[SystemColors.HighlightBrushKey] = _highlightBrush;
+		ApplyTextContextMenu(textBox);
 		return new Border
 		{
 			Background = _rowSubtleBackgroundBrush,

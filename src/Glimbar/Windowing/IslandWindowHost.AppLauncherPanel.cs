@@ -259,7 +259,6 @@ internal static partial class IslandWindowHost
 			{
 				Child = BuildSearchHeader()
 			};
-			_window.Resources[typeof(ToolTip)] = CreateToolTipStyle();
 			IslandWindowHost.ConfigureDialogWindow(_window, (FrameworkElement)_rootBorder, 18.0, false, false, true);
 			_uiScale = ((_rootBorder.LayoutTransform is ScaleTransform scaleTransform) ? scaleTransform.ScaleX : 1.0);
 			_usesBackdrop = !SettingValueCoercion.CoerceBool(settings.ReduceMotion, AccessibilitySettings.AreAnimationsDisabled());
