@@ -6,11 +6,20 @@ Use this guide to build Glimbar, inspect its behavior, and produce a local relea
 
 ## Requirements
 
-- Develop on Windows x64 with the .NET 10 SDK. The desktop project targets `net10.0-windows10.0.19041.0`; Glimbar's desktop experience is intended for Windows 11.
+- Develop on Windows x64 with the .NET 10 SDK. The desktop project targets `net10.0-windows10.0.19041.0`; Glimbar's desktop experience is validated on **Windows 10 22H2 (build 19045)** and **Windows 11 x64**. These are the minimum and recommended validation baselines; older Windows 10 builds, including the 19041 target-framework baseline, have not been fully validated.
 - Framework-dependent builds need the .NET 10 Desktop Runtime.
 - The first build restores packages from NuGet. Versions are centralized in [Directory.Packages.props](../Directory.Packages.props).
 - Icon export needs ImageMagick 7 with librsvg.
 - Release packaging needs Velopack CLI `1.2.161` (`dotnet tool install --global vpk --version 1.2.161`).
+
+### Windows 10 compatibility
+
+Windows 10 support is validated against build 19045. Keep these fallbacks and known limits when changing the corresponding areas:
+
+- [`AcrylicWindowTarget.IsSupported()`](../src/Glimbar/Platform/Graphics/AcrylicWindowTarget.cs) returns false below build 22000 (except test mode). [`ThemePalette`](../src/Glimbar/Platform/Graphics/ThemePalette.cs) hides Acrylic and maps a saved `acrylic` selection to `Black`; do not substitute legacy AccentPolicy blur.
+- [`WindowCaptureService.IsCaptureSupported()`](../src/Glimbar/Platform/Graphics/WindowCaptureService.cs) disables window-level borderless capture below build 22000. Glass falls back to ordinary screen capture in [`ScreenCaptureService`](../src/Glimbar/Platform/Graphics/ScreenCaptureService.cs) (desktop duplication or GDI screen copy); without a frame, the renderer draws the theme's solid tint. Capture and recording appearance may differ from Windows 11.
+- Unpackaged Velopack builds disable Windows Notification Center mirroring on both Windows 10 and Windows 11 in [`NotificationListenerService`](../src/Glimbar/Platform/Windows/NotificationListenerService.cs). [`AppUserModelRegistry`](../src/Glimbar/Platform/Windows/AppUserModelRegistry.cs) currently reads modern `AppUserModelId` and `NotifyIconSettings` entries only; the legacy Windows 10 notification-icon source is a known gap.
+- With the multi-monitor taskbar, [`IslandController.StartMenu`](../src/Glimbar/App/IslandController.StartMenu.cs) uses Glimbar Start at the clicked bar by default when Glimbar Start is on. When Glimbar Start is off, native Windows Start uses its default Windows placement (usually the primary display); native Windows Start placement on a secondary display is not supported on Windows 10.
 
 ## Build
 

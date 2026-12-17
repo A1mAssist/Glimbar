@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="许可证：AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-8B5CF6?style=flat-square"></a>
-  <img alt="Windows 11 x64" src="https://img.shields.io/badge/Windows-11%20x64-0078D4?style=flat-square">
+  <img alt="Windows 10 22H2 / Windows 11 x64" src="https://img.shields.io/badge/Windows-10%2022H2%20%2F%20Windows%2011%20x64-0078D4?style=flat-square">
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?style=flat-square">
   <img alt="版本 1.0.1" src="https://img.shields.io/badge/version-1.0.1-8B5CF6?style=flat-square">
 </p>
@@ -66,7 +66,7 @@ Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提�
 
 ### 推荐：使用安装程序
 
-从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 下载 `Glimbar-1.0.1-win-Setup.exe`。它会把 Glimbar 安装到当前 Windows 用户，并创建桌面和开始菜单快捷方式。安装程序和下方便携包均为面向 **Windows 11 x64** 的自包含构建，无需单独安装 .NET。
+从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 下载 `Glimbar-1.0.1-win-Setup.exe`。它会把 Glimbar 安装到当前 Windows 用户，并创建桌面和开始菜单快捷方式。安装程序和下方便携包均为自包含 x64 构建，最低与推荐验证基线为 **Windows 10 22H2（build 19045）** 或 **Windows 11 x64**，无需单独安装 .NET。更旧的 Windows 10 构建（包括 `19041` 目标框架基线）尚未完成全量验证。
 
 当前构建尚未签名，首次运行时 Windows SmartScreen 可能提示确认。
 
@@ -78,9 +78,18 @@ Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提�
 
 Glimbar 1.0.1 会在启动后通过 Velopack 检查 GitHub Releases。打开 **设置 → 关于 → 更新** 可检查、下载并重启到新版本。只有点击 **下载更新** 后才会下载，只有点击 **重启并更新** 后才会重启安装。每个 Release 附带安装程序、便携包、更新包、更新源和校验和列表。详见 [1.0.1 发布说明](docs/release-notes/1.0.1.md)。
 
+### Windows 10 22H2 支持与限制
+
+Windows 10 支持以 **Windows 10 22H2（build 19045）** 为验证基线。桌面项目目标框架为 `net10.0-windows10.0.19041.0`，但包括 build 19041 在内的更旧 Windows 10 构建尚未完成全量验证。在 Windows 10 上，Glimbar 采用以下降级行为并存在这些已知限制：
+
+- **Acrylic：** 隐藏 Acrylic 外观选项，已保存的 Acrylic 选择会回退到 **Black**。Glimbar 不会改用旧版 AccentPolicy 模糊作为替代。
+- **Glass 捕获与录制：** Windows 10 禁用窗口级无边框捕获，因为系统会在被捕获窗口周围绘制边框。为渲染 Glass 背后的画面，Glimbar 改用普通屏幕捕获（优先 DXGI Desktop Duplication，不可用时回退到 GDI 屏幕复制）而不再逐窗口捕获；屏幕捕获不可用时，主题会回退到纯色底。录制、截图、串流和屏幕共享中的 Glass 与 Candy glass 效果可能与 Windows 11 不同。
+- **Windows 通知：** 当前安装包和便携包均为未打包应用，因此 Windows 10 与 Windows 11 均不启用 Windows 通知中心镜像；Glimbar 自身通知、脚本通知与本地集成通知仍可使用。通知图标解析目前只读取现代 `AppUserModelId` 与 `NotifyIconSettings` 注册表项，尚未补齐 Windows 10 旧版（legacy）通知图标来源，这是已知限制。
+- **多屏开始菜单：** 在 Windows 10 多屏自定义任务栏中，默认使用 Glimbar Start，使其在点击的任务栏位置打开。关闭 Glimbar Start 后会回退到原生 Windows 开始菜单，由系统决定位置（通常是主屏）；Windows 10 不支持将原生 Windows 开始菜单固定到副屏显示。
+
 ## 构建与运行
 
-准备 **Windows 11 x64** 和 **[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)**。首次恢复依赖需要联网。
+在 **Windows 10 22H2（build 19045）或 Windows 11 x64** 上准备 **[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)**。这两项是最低与推荐验证基线；更旧的 Windows 10 构建（包括 `19041` 目标框架基线）尚未完成全量验证。首次恢复依赖需要联网。
 
 在 PowerShell 中执行：
 

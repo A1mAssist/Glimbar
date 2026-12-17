@@ -6,11 +6,20 @@
 
 ## 开发环境
 
-- 在 Windows x64 上使用 .NET 10 SDK。桌面项目目标为 `net10.0-windows10.0.19041.0`；Glimbar 的桌面体验面向 Windows 11。
+- 在 Windows x64 上使用 .NET 10 SDK。桌面项目目标为 `net10.0-windows10.0.19041.0`；Glimbar 的桌面体验以 **Windows 10 22H2（build 19045）** 与 **Windows 11 x64** 为验证基线。这两项是最低与推荐验证基线；更旧的 Windows 10 构建（包括 19041 目标框架基线）尚未完成全量验证。
 - 依赖框架的构建需要 .NET 10 Desktop Runtime。
 - 首次构建从 NuGet 恢复依赖，版本统一放在 [Directory.Packages.props](../Directory.Packages.props)。
 - 图标导出需要带 librsvg 的 ImageMagick 7。
 - 发布打包需要 Velopack CLI `1.2.161`（`dotnet tool install --global vpk --version 1.2.161`）。
+
+### Windows 10 兼容性
+
+Windows 10 支持以 build 19045 为验证基线。修改以下区域时请保留对应降级行为和已知限制：
+
+- [`AcrylicWindowTarget.IsSupported()`](../src/Glimbar/Platform/Graphics/AcrylicWindowTarget.cs) 在 build 22000 以下返回 false（测试模式除外）。[`ThemePalette`](../src/Glimbar/Platform/Graphics/ThemePalette.cs) 会隐藏 Acrylic，并把已保存的 `acrylic` 选择映射为 `Black`；不要改用旧版 AccentPolicy 模糊作为替代。
+- [`WindowCaptureService.IsCaptureSupported()`](../src/Glimbar/Platform/Graphics/WindowCaptureService.cs) 在 build 22000 以下禁用窗口级无边框捕获。Glass 会回退到 [`ScreenCaptureService`](../src/Glimbar/Platform/Graphics/ScreenCaptureService.cs) 中的普通屏幕捕获（桌面复制或 GDI 屏幕复制）；没有可用画面时渲染器绘制主题纯色底。捕获与录制中的外观可能与 Windows 11 不同。
+- 未打包的 Velopack 构建在 Windows 10 和 Windows 11 上均会通过 [`NotificationListenerService`](../src/Glimbar/Platform/Windows/NotificationListenerService.cs) 禁用 Windows 通知中心镜像。[`AppUserModelRegistry`](../src/Glimbar/Platform/Windows/AppUserModelRegistry.cs) 目前只读取现代 `AppUserModelId` 与 `NotifyIconSettings` 注册表项；Windows 10 旧版（legacy）通知图标来源尚未补齐，属于已知限制。
+- 开启多屏自定义任务栏且 Glimbar Start 开启时，[`IslandController.StartMenu`](../src/Glimbar/App/IslandController.StartMenu.cs) 默认使用 Glimbar Start 在点击的任务栏位置展开。关闭 Glimbar Start 后，原生 Windows 开始菜单采用系统默认位置（通常是主屏）；Windows 10 不支持把原生 Windows 开始菜单定位到副屏显示。
 
 ## 构建
 

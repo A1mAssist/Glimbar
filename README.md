@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-8B5CF6?style=flat-square"></a>
-  <img alt="Windows 11 x64" src="https://img.shields.io/badge/Windows-11%20x64-0078D4?style=flat-square">
+  <img alt="Windows 10 22H2 / Windows 11 x64" src="https://img.shields.io/badge/Windows-10%2022H2%20%2F%20Windows%2011%20x64-0078D4?style=flat-square">
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?style=flat-square">
   <img alt="Version 1.0.1" src="https://img.shields.io/badge/version-1.0.1-8B5CF6?style=flat-square">
 </p>
@@ -66,7 +66,7 @@ These previews combine offscreen renders from the current application code with 
 
 ### Recommended: installer
 
-Download `Glimbar-1.0.1-win-Setup.exe` from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest). It installs Glimbar for your Windows user and creates Desktop and Start Menu shortcuts. The installer and the portable package below are self-contained for **Windows 11 x64**; you do not need to install .NET separately.
+Download `Glimbar-1.0.1-win-Setup.exe` from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest). It installs Glimbar for your Windows user and creates Desktop and Start Menu shortcuts. The installer and the portable package below are self-contained x64 builds. The minimum and recommended validation baseline is **Windows 10 22H2 (build 19045)** or **Windows 11 x64**; you do not need to install .NET separately. Older Windows 10 builds, including the `19041` target-framework baseline, have not been fully validated.
 
 The current builds are unsigned, so Windows SmartScreen may ask for confirmation the first time you run them.
 
@@ -78,9 +78,18 @@ Download `Glimbar-1.0.1-win-Portable.zip`, extract it into its own empty folder 
 
 Glimbar 1.0.1 uses Velopack to check GitHub Releases after startup. Open **Settings → About → Updates** to check, download, and restart into a newer version. Glimbar downloads an update only after you choose **Download update** and restarts when you choose **Restart and update**. Each release includes the installer, portable archive, update packages, feed, and checksum list. See the [1.0.1 release notes](docs/release-notes/1.0.1.md).
 
+### Windows 10 22H2 support and limitations
+
+Windows 10 support is validated on **Windows 10 22H2 (build 19045)**. The desktop project targets `net10.0-windows10.0.19041.0`, but older Windows 10 builds, including build 19041, are not fully validated. On Windows 10, Glimbar applies these fallbacks and has these known limits:
+
+- **Acrylic:** The Acrylic surface is hidden, and saved Acrylic selections resolve to **Black**. Glimbar does not switch to the legacy AccentPolicy blur.
+- **Glass capture and recordings:** Window-level borderless capture is disabled on Windows 10 because Windows draws a border around captured windows. To render the background behind Glass, Glimbar uses ordinary screen capture (DXGI Desktop Duplication, with GDI screen copy as fallback) instead of per-window capture. When screen capture is unavailable, the theme falls back to its plain solid tint. Glass and Candy glass can look different in screenshots, recordings, streams, and screen sharing than they do on Windows 11.
+- **Windows notifications:** The current installer and portable packages are unpackaged, so Windows Notification Center mirroring is disabled on both Windows 10 and Windows 11; Glimbar's own notices, script notifications, and local-integration notifications still work. Notification-icon lookup reads only modern `AppUserModelId` and `NotifyIconSettings` registry entries; the legacy Windows 10 notification-icon source has not been added and is a known limitation.
+- **Multi-monitor Start:** With the custom taskbar on multiple displays, Windows 10 uses Glimbar Start by default so Start opens at the clicked taskbar. If Glimbar Start is turned off, Glimbar falls back to native Windows Start, which opens at Windows' default location (usually the primary display); placing native Windows Start on a secondary display is not supported on Windows 10.
+
 ## Build and run
 
-Use **Windows 11 x64** and the **[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)**. Dependency restore requires internet access.
+Use the **[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)** on **Windows 10 22H2 (build 19045) or Windows 11 x64**. These are the minimum and recommended validation baselines; older Windows 10 builds, including the `19041` target-framework baseline, are not fully validated. Dependency restore requires internet access.
 
 From PowerShell:
 
