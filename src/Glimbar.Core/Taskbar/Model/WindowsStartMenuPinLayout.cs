@@ -81,6 +81,15 @@ public static class WindowsStartMenuPinLayout
 					else if (tile.Attribute("DesktopApplicationID")?.Value.Trim() is { Length: > 0 } id)
 						pins.Add(new(WindowsStartPinKind.DesktopAppId, id));
 				}
+				else if (tile.Name == start + "SecondaryTile")
+				{
+					if (TryCreateSafeSecondaryTile(
+						ReadNonEmptyAttribute(tile, "AppUserModelID"),
+						ReadNonEmptyAttribute(tile, "Arguments"),
+						ReadNonEmptyAttribute(tile, "DisplayName"),
+						out WindowsStartPinReference? secondaryTile))
+						pins.Add(secondaryTile!);
+				}
 			}
 			return pins.AsReadOnly();
 		}
@@ -93,17 +102,29 @@ public static class WindowsStartMenuPinLayout
 	private static bool TryReadSafeSecondaryTile(JsonElement item, out WindowsStartPinReference? pin)
 	{
 		pin = null;
-		if (!TryGetProperty(item, "secondaryTile", out JsonElement tile) || tile.ValueKind != JsonValueKind.Object ||
-			ReadNonEmptyString(tile, "packagedAppId") is not { } appId ||
+		if (!TryGetProperty(item, "secondaryTile", out JsonElement tile) || tile.ValueKind != JsonValueKind.Object)
+			return false;
+
+		return TryCreateSafeSecondaryTile(
+			ReadNonEmptyString(tile, "packagedAppId"),
+			ReadNonEmptyString(tile, "arguments"),
+			ReadNonEmptyString(tile, "displayName"),
+			out pin);
+	}
+
+	private static bool TryCreateSafeSecondaryTile(string? appId, string? arguments, string? displayName, out WindowsStartPinReference? pin)
+	{
+		pin = null;
+		if (appId is not { Length: > 0 } ||
 			!appId.StartsWith(_edgeAppIdPrefix, StringComparison.OrdinalIgnoreCase) ||
-			ReadNonEmptyString(tile, "arguments") is not { } arguments ||
+			arguments is not { Length: > 0 } ||
 			!TryReadSafeHttpUrl(arguments, out string? url))
 			return false;
 
 		pin = new WindowsStartPinReference(
 			WindowsStartPinKind.SecondaryTile,
 			url!,
-			ReadNonEmptyString(tile, "displayName"));
+			displayName is { Length: > 0 } ? displayName : null);
 		return true;
 	}
 
@@ -135,6 +156,9 @@ public static class WindowsStartMenuPinLayout
 		TryGetProperty(item, propertyName, out JsonElement value) && value.ValueKind == JsonValueKind.String
 			? value.GetString()?.Trim() is { Length: > 0 } text ? text : null
 			: null;
+
+	private static string? ReadNonEmptyAttribute(XElement element, string attributeName) =>
+		element.Attribute(attributeName)?.Value.Trim() is { Length: > 0 } text ? text : null;
 
 	private static bool TryGetProperty(JsonElement element, string propertyName, out JsonElement value)
 	{
