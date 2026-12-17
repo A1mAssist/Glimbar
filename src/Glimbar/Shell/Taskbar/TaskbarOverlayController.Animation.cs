@@ -134,7 +134,8 @@ internal sealed partial class TaskbarOverlayController
 
 	private DockSwell? GetDockSwell()
 	{
-		if (!_dockSwellEnabled || _pinDrag != null || _dragSettleKey != null || !(_swellAmount > SwellThreshold) || _layout.Slots.Count <= 0)
+		if (!_dockSwellEnabled || _pinDrag != null || _trayDrag != null || _trayPreview != null
+			|| _dragSettleKey != null || !(_swellAmount > SwellThreshold) || _layout.Slots.Count <= 0)
 		{
 			return null;
 		}
@@ -179,7 +180,8 @@ internal sealed partial class TaskbarOverlayController
 			return;
 		}
 		float targetAmount = 0f;
-		if (!_hidden && _pinDrag == null && _dragSettleKey == null && _passCursorValid)
+		if (!_hidden && _pinDrag == null && _trayDrag == null && _trayPreview == null
+			&& _dragSettleKey == null && _passCursorValid)
 		{
 			PixelPoint cursor = _passCursor;
 			var (x, y) = ScreenToLayout(cursor.X, cursor.Y);

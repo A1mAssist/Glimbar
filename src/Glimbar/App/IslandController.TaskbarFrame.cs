@@ -312,7 +312,7 @@ internal sealed partial class IslandController
 		{
 			if (slot.Kind != TaskbarSlotKind.Tray || !IsTrayPopupShown(bar))
 			{
-				label = GetTaskbarSlotTooltip(slot, scene);
+				label = GetTaskbarSlotTooltip(bar, slot, scene);
 			}
 		}
 		bar.RenderScene(scene, label);

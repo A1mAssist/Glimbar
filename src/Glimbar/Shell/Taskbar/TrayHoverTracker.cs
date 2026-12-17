@@ -45,14 +45,20 @@ internal sealed class TrayHoverTracker
 			_lastMoveTick = nowTick;
 			transition = transition with { EnterId = iconId, EnterBounds = bounds, EnterX = cursorX, EnterY = cursorY };
 		}
-		else if ((_activeBounds != bounds || _lastX != cursorX || _lastY != cursorY)
-			&& nowTick - _lastMoveTick >= MoveThrottleMilliseconds)
+		else
 		{
 			_activeBounds = bounds;
-			_lastX = cursorX;
-			_lastY = cursorY;
-			_lastMoveTick = nowTick;
-			transition = transition with { MoveId = iconId, MoveBounds = bounds, MoveX = cursorX, MoveY = cursorY };
+			// Dock magnification changes the icon's bounds without moving the pointer.
+			// Re-sending WM_MOUSEMOVE for those animation frames resets the hover timer
+			// in legacy tray programs (including QQ), so only real pointer motion moves.
+			if ((_lastX != cursorX || _lastY != cursorY)
+				&& nowTick - _lastMoveTick >= MoveThrottleMilliseconds)
+			{
+				_lastX = cursorX;
+				_lastY = cursorY;
+				_lastMoveTick = nowTick;
+				transition = transition with { MoveId = iconId, MoveBounds = bounds, MoveX = cursorX, MoveY = cursorY };
+			}
 		}
 		return transition;
 	}

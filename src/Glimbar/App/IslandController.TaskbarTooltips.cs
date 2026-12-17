@@ -11,12 +11,12 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
-	private string? GetTaskbarSlotTooltip(TaskbarSlot slot, TaskbarScene scene)
+	private string? GetTaskbarSlotTooltip(TaskbarOverlayController bar, TaskbarSlot slot, TaskbarScene scene)
 	{
 		return slot.Kind switch
 		{
 			TaskbarSlotKind.Start => GlimbarLocalization.Translate("Start"),
-			TaskbarSlotKind.App when slot.Index < scene.Apps.Count => CanAttemptTaskbarPreview() && scene.Apps[slot.Index].IsRunning
+			TaskbarSlotKind.App when slot.Index < scene.Apps.Count => IsTaskbarPreviewShowing(bar, scene.Apps[slot.Index])
 				? null : GetTaskbarAppDisplayName(scene.Apps[slot.Index]),
 			TaskbarSlotKind.Extra when slot.Index == 0 => FormatTaskbarMediaTooltip(_mediaSession.Snapshot),
 			TaskbarSlotKind.Extra => GlimbarLocalization.Translate("Focus timer"),
@@ -30,6 +30,15 @@ internal sealed partial class IslandController
 			TaskbarSlotKind.Desktop => GlimbarLocalization.Translate("Show desktop"),
 			_ => null
 		};
+	}
+
+	private bool IsTaskbarPreviewShowing(TaskbarOverlayController bar, TaskbarApp app)
+	{
+		return _settings.TaskbarPreviews && app.IsRunning && app.Windows.Count > 0
+			&& _taskbarPreviewController?.IsOpenOrOnScreen() == true
+			&& _activePreviewTarget is { } target
+			&& ReferenceEquals(target.Bar, bar)
+			&& string.Equals(target.AppKey, app.AppKey, StringComparison.Ordinal);
 	}
 
 	internal static string? FormatTaskbarMediaTooltip(MediaSnapshot? media)
@@ -69,7 +78,7 @@ internal sealed partial class IslandController
 		return app.Windows.Count switch
 		{
 			0 => app.Name,
-			1 => app.Windows[0].Title,
+			1 => string.IsNullOrWhiteSpace(app.Windows[0].Title) ? app.Name : app.Windows[0].Title,
 			_ => GlimbarLocalization.TranslateFormat("{0} · {1} windows", app.Name, app.Windows.Count),
 		};
 	}

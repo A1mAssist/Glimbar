@@ -247,26 +247,8 @@ internal sealed partial class TaskbarShellHost
 
 	private void SetTrayHoverBounds(NotifyIcon icon, SKRectI bounds)
 	{
-		// Apps on the pre-v4 notification protocol receive no cursor position and
-		// query Shell_NotifyIconGetRect. Legacy popups mix logical X scaling with a
-		// physical Y edge, so normalise only that protocol's horizontal centre;
-		// v4 apps get the plain physical rectangle.
-		if (icon.Version >= 4)
-		{
-			SetTrayIconBounds(icon, bounds);
-			return;
-		}
-		float scale = _iconSize / 24f;
-		if (scale > 1f)
-		{
-			float centerX = (bounds.Left + bounds.Right) / (2f * scale);
-			float halfWidth = (bounds.Right - bounds.Left) / 2f;
-			bounds = new SKRectI(
-				(int)MathF.Round(centerX - halfWidth),
-				bounds.Top,
-				(int)MathF.Round(centerX + halfWidth),
-				bounds.Bottom);
-		}
+		// Shell_NotifyIconGetRect expects the real screen rectangle. Dividing only X
+		// by the system DPI moved legacy popups far away from the icon at 125-175%.
 		SetTrayIconBounds(icon, bounds);
 	}
 
