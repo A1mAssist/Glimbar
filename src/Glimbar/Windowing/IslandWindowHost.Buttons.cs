@@ -61,7 +61,23 @@ internal static partial class IslandWindowHost
 		button.Margin = new Thickness(4.0, 0.0, -4.0, 0.0);
 		button.Background = Brushes.Transparent;
 		button.BorderThickness = new Thickness(0.0);
-		button.Foreground = _secondaryTextBrush;
+		Style style = new Style(typeof(Button));
+		style.Setters.Add(new Setter(Control.ForegroundProperty, _secondaryTextBrush));
+		style.Triggers.Add(new Trigger
+		{
+			Property = UIElement.IsMouseOverProperty,
+			Value = true,
+			Setters = { new Setter(Control.ForegroundProperty, _primaryTextBrush) }
+		});
+		style.Triggers.Add(new Trigger
+		{
+			Property = UIElement.IsKeyboardFocusedProperty,
+			Value = true,
+			Setters = { new Setter(Control.ForegroundProperty, _primaryTextBrush) }
+		});
+		button.Style = style;
+		button.Template = CreateCloseButtonTemplate();
+		button.FocusVisualStyle = null;
 		button.Cursor = Cursors.Hand;
 		button.ToolTip = GlimbarLocalization.TranslateFormat("Remove {0}", toolTip);
 		button.Focusable = true;

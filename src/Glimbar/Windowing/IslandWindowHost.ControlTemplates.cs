@@ -242,6 +242,24 @@ internal static partial class IslandWindowHost
 		return button;
 	}
 
+	private static ControlTemplate CreateCloseButtonTemplate()
+	{
+		var background = new FrameworkElementFactory(typeof(Border), "Background");
+		background.SetValue(Border.CornerRadiusProperty, new CornerRadius(9));
+		background.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+		background.SetValue(Border.BorderBrushProperty, Brushes.Transparent);
+		background.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+		var content = new FrameworkElementFactory(typeof(ContentPresenter));
+		content.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+		content.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+		background.AppendChild(content);
+
+		var button = new ControlTemplate(typeof(Button)) { VisualTree = background };
+		button.Triggers.Add(WhenTrue(UIElement.IsMouseOverProperty, new Setter(Border.BackgroundProperty, _rowHoverBackgroundBrush, "Background")));
+		button.Triggers.Add(WhenTrue(UIElement.IsKeyboardFocusedProperty, new Setter(Border.BorderBrushProperty, _themeForegroundBrush, "Background")));
+		return button;
+	}
+
 	private static ControlTemplate CreateColorSwatchTemplate()
 	{
 		var ring = new FrameworkElementFactory(typeof(Ellipse), "ring");
