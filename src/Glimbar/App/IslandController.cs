@@ -346,29 +346,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private double _clipboardFeedbackUntil;
 
-	private static readonly Lazy<string?> DefaultWeatherLocation = new(() =>
-	{
-		try
-		{
-			RegionInfo currentRegion = RegionInfo.CurrentRegion;
-			TimeZoneInfo local = TimeZoneInfo.Local;
-			if (local.HasIanaId)
-			{
-				return global::Glimbar.Core.Formatting.TimezoneAliases.GetCityLabel(local.Id, "");
-			}
-			if (!TimeZoneInfo.TryConvertWindowsIdToIanaId(local.Id, out string? ianaId))
-			{
-				return (string?)null;
-			}
-			string effectiveIanaId = (TimeZoneInfo.TryConvertWindowsIdToIanaId(local.Id, currentRegion.TwoLetterISORegionName, out string? regionalIanaId) ? regionalIanaId : ianaId);
-			return global::Glimbar.Core.Formatting.TimezoneAliases.GetCityLabel(effectiveIanaId, (effectiveIanaId != ianaId) ? currentRegion.EnglishName : "");
-		}
-		catch (Exception exception) when (exception is ArgumentException || exception is InvalidOperationException)
-		{
-			return (string?)null;
-		}
-	});
-
 	private ClipFilter _clipFilter;
 
 	private static readonly Snippet[] DemoSnippets = new Snippet[3]

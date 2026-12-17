@@ -60,6 +60,7 @@ internal static partial class IslandWindowHost
 			SearchBox.Text = place?.Label ?? "";
 			IsApplyingLocation = false;
 			SavedLocationLabel = SearchBox.Text;
+			StatusLabel.Text = place is null ? GlimbarLocalization.Translate("Automatic, using Windows location") : "";
 			OnLocationChanged(place);
 			IslandWindowHost.ShowSaveButtonConfirmation(SaveButton, "Saved");
 		}

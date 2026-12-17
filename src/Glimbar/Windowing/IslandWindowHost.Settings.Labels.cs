@@ -232,7 +232,7 @@ internal static partial class IslandWindowHost
 		public static readonly SettingText FocusMinutes = new("Focus minutes", "Pomodoro focus length.");
 		public static readonly SettingText BreakMinutes = new("Break minutes");
 		public static readonly SettingText Place = new("Place",
-			"Conditions from Open-Meteo; only the place leaves your PC. Left empty, the city your time zone is named after is used.");
+			"Conditions from Open-Meteo; only the place or coordinates leave your PC. Left empty, Glimbar locates this PC through Windows; if location is off, pick a city here.");
 		public static readonly SettingText Fahrenheit = new("Fahrenheit");
 		public static readonly SettingText WeatherLook = new("Weather look",
 			"Minimal draws the weather as line icons and plain type, no colour. Colourful tints the tile with the sky and moves it.");

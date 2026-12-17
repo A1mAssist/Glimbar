@@ -87,6 +87,10 @@ public sealed partial class IslandRenderer
 		{
 			if (!(status == "offline"))
 			{
+				if (status == "nolocation")
+				{
+					return GlimbarLocalization.Translate("Turn on Windows location or pick a city in settings");
+				}
 				if (status == "notfound")
 				{
 					return GlimbarLocalization.Translate("Place not found, pick one in settings");

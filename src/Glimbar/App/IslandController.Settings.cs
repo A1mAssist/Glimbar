@@ -297,7 +297,6 @@ internal sealed partial class IslandController
 			RefreshPhoneClipboard();
 		_shelfService.IsDropEnabled = settings.ShelfEnabled;
 		_calendarSubscriptionService.SetSubscriptionSource(settings.CalendarIcsUrl);
-		string? localWeather = string.IsNullOrWhiteSpace(settings.WeatherLocation) ? DefaultWeatherLocation.Value : null;
 		IslandWindowHost.DayClockColor = DatePartFormatter.NormalizeColor(settings.DayClockColor);
 		IslandWindowHost.DayClockStyle = DatePartFormatter.NormalizeStyle(settings.DayClockStyle);
 		IslandWindowHost.WidgetsLocked = settings.LockDesktopWidgets;
@@ -307,8 +306,12 @@ internal sealed partial class IslandController
 			_websiteWidgetService.SetSites(TextLinkParser.FindLinks(settings.SitesWatch));
 		if (settings.CurrencyWatch != previous?.CurrencyWatch)
 			_currencyRateService.Configure(settings.CurrencyWatch);
-		string location = HasWeatherOrIdleFace(settings) ? localWeather ?? settings.WeatherLocation : "";
-		_weatherService.Configure(location, settings.WeatherLatitude, settings.WeatherLongitude, settings.WeatherFahrenheit, localWeather is not null);
+		bool weatherEnabled = HasWeatherOrIdleFace(settings);
+		string location = weatherEnabled ? settings.WeatherLocation : "";
+		if (weatherEnabled && string.IsNullOrWhiteSpace(location))
+			_weatherService.ConfigureAutomatic(settings.WeatherFahrenheit);
+		else
+			_weatherService.Configure(location, settings.WeatherLatitude, settings.WeatherLongitude, settings.WeatherFahrenheit);
 		_lyricsService.SetEnabled(settings.ShowLyrics);
 		_notificationListenerService.MirrorNotifications = settings.MirrorNotifications;
 	}

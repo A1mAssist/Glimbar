@@ -37,6 +37,9 @@ internal sealed class WeatherService : IDisposable
 	private volatile string _lastError = "";
 	private volatile bool _includeAirQuality;
 	private volatile bool _guessed;
+	private bool _automatic;
+	private long _configurationVersion;
+	private readonly SemaphoreSlim _autoLocateLock = new SemaphoreSlim(1, 1);
 	private long _lastAirQualityTick;
 	private string _lastAirQualityCoordinates = "";
 
@@ -77,10 +80,12 @@ internal sealed class WeatherService : IDisposable
 	public void Configure(string place, double? latitude, double? longitude, bool fahrenheit, bool guessed = false)
 	{
 		place = place.Trim();
-		if (place == _place && latitude == _latitude && longitude == _longitude && fahrenheit == _fahrenheit && guessed == _guessed)
+		if (!_automatic && place == _place && latitude == _latitude && longitude == _longitude && fahrenheit == _fahrenheit && guessed == _guessed)
 		{
 			return;
 		}
+		_automatic = false;
+		_configurationVersion++;
 		// Refining the display name for the same coordinates keeps the current reading.
 		if (place.Length > 0 && place != _place && latitude == _latitude && longitude == _longitude
 			&& latitude.HasValue && longitude.HasValue && fahrenheit == _fahrenheit && _location is { } existing)
@@ -131,19 +136,104 @@ internal sealed class WeatherService : IDisposable
 		}
 	}
 
+	public void ConfigureAutomatic(bool fahrenheit)
+	{
+		if (_automatic)
+		{
+			if (_fahrenheit == fahrenheit)
+			{
+				return;
+			}
+			_fahrenheit = fahrenheit;
+			_configurationVersion++;
+			_lastError = "";
+			if (_location is not null)
+			{
+				_snapshot = new WeatherSnapshot("", 0d, 0d, 0d, WeatherIcon.Cloud, _fahrenheit, default, false, "loading");
+				_timer.Change(TimeSpan.Zero, RefreshInterval);
+			}
+			else if (_snapshot.HasData)
+			{
+				_snapshot = _snapshot with { Fahrenheit = _fahrenheit };
+			}
+			else
+			{
+				_snapshot = WeatherSnapshot.Empty with { Fahrenheit = _fahrenheit, Note = "loading" };
+				_timer.Change(TimeSpan.Zero, RefreshInterval);
+			}
+			WeatherChanged?.Invoke();
+			return;
+		}
+		_automatic = true;
+		_configurationVersion++;
+		_place = "";
+		_latitude = null;
+		_longitude = null;
+		_fahrenheit = fahrenheit;
+		_location = null;
+		_guessed = false;
+		_lastError = "";
+		_lastAirQualityCoordinates = "";
+		_lastAirQualityTick = 0L;
+		_snapshot = WeatherSnapshot.Empty with { Fahrenheit = fahrenheit, Note = "loading" };
+		_timer.Change(TimeSpan.Zero, RefreshInterval);
+		WeatherChanged?.Invoke();
+	}
+
 	internal async Task RefreshAsync()
 	{
+		long version = _configurationVersion;
+		bool automatic = _automatic;
 		string place = _place;
-		if (place.Length == 0)
+		if (!automatic && place.Length == 0)
 		{
 			return;
 		}
 		try
 		{
-			if (_location is null)
+			if (automatic && _location is null)
+			{
+				await _autoLocateLock.WaitAsync();
+				try
+				{
+					if (version != _configurationVersion || !_automatic)
+					{
+						return;
+					}
+					if (_location is null)
+					{
+						var (located, why) = await LocateForWeatherAsync();
+						if (version != _configurationVersion || !_automatic)
+						{
+							return;
+						}
+						if (located is null)
+						{
+							_lastError = why;
+							AppLogger.Log("Weather: automatic location unavailable" + (why.Length > 0 ? ": " + why : ""));
+							if (!_snapshot.HasData)
+							{
+								_snapshot = WeatherSnapshot.Empty with { Fahrenheit = _fahrenheit, Note = "nolocation" };
+							}
+							WeatherChanged?.Invoke();
+							return;
+						}
+						_location = (located.Latitude, located.Longitude, located.Name);
+						_place = located.Label;
+						_latitude = located.Latitude;
+						_longitude = located.Longitude;
+						AppLogger.Log("Weather: automatic location resolved");
+					}
+				}
+				finally
+				{
+					_autoLocateLock.Release();
+				}
+			}
+			else if (!automatic && _location is null)
 			{
 				var resolved = await ResolveLocationAsync(place);
-				if (place != _place)
+				if (version != _configurationVersion)
 				{
 					return;
 				}
@@ -168,7 +258,7 @@ internal sealed class WeatherService : IDisposable
 				+ "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset"
 				+ $"&forecast_days=1&timezone=auto&temperature_unit={unit}";
 			using JsonDocument forecast = JsonDocument.Parse(await _client.GetStringAsync(requestUri));
-			if (place != _place)
+			if (version != _configurationVersion)
 			{
 				return;
 			}
@@ -197,7 +287,7 @@ internal sealed class WeatherService : IDisposable
 				if (airDue)
 				{
 					var air = await FetchAirQualityAsync(_snapshot, coordinates, previousAir);
-					if (place != _place)
+					if (version != _configurationVersion)
 					{
 						return;
 					}
@@ -213,7 +303,7 @@ internal sealed class WeatherService : IDisposable
 		}
 		catch (Exception exception)
 		{
-			if (place != _place)
+			if (version != _configurationVersion)
 			{
 				return;
 			}
@@ -369,6 +459,28 @@ internal sealed class WeatherService : IDisposable
 		catch (Exception exception)
 		{
 			AppLogger.Log("Locate failed: " + exception.Message);
+			return (Place: null, Why: GlimbarLocalization.Translate("Windows could not find this PC's location."));
+		}
+	}
+
+	private static async Task<(WeatherPlace? Place, string Why)> LocateForWeatherAsync()
+	{
+		try
+		{
+			return await await UiDispatcher.Dispatcher.InvokeAsync(async () =>
+			{
+				var (located, why) = await LocateAsync();
+				if (located is null)
+				{
+					return (Place: located, Why: why);
+				}
+				WeatherPlace? named = await ResolvePlaceNameAsync(located);
+				return (Place: named ?? located, Why: "");
+			});
+		}
+		catch (Exception exception) when (exception is not OperationCanceledException)
+		{
+			AppLogger.Log("Automatic weather location failed: " + exception.Message);
 			return (Place: null, Why: GlimbarLocalization.Translate("Windows could not find this PC's location."));
 		}
 	}

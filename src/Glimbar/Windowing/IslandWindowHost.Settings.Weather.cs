@@ -27,7 +27,8 @@ internal static partial class IslandWindowHost
 			OnLocationChanged = apply,
 			SearchBox = searchBox,
 			SaveButton = CreateSaveButton("Save"),
-			StatusLabel = CreateTextBlock("", _secondaryTextBrush, 11.0),
+			StatusLabel = CreateTextBlock(string.IsNullOrWhiteSpace(initialLocation)
+				? GlimbarLocalization.Translate("Automatic, using Windows location") : "", _secondaryTextBrush, 11.0),
 			ResultsListBox = suggestions,
 			ResultsPopup = new Popup
 			{
