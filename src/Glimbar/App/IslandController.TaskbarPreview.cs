@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Security;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
+using Glimbar.Services.Integrations;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Taskbar;
 using Glimbar.Windowing;
@@ -148,14 +150,57 @@ internal sealed partial class IslandController
 
 		var windows = app.Windows.Select(window => new PreviewWindow(window.Handle,
 			window.Title.Length > 0 ? window.Title : app.Name, window.IsActive, TaskbarActivator.IsMinimized(window.Handle))).ToList();
+		var media = _mediaSession.Snapshot;
+		PreviewMediaControls? mediaControls = _settings.TaskbarMediaControls && media.HasSession
+			&& MediaMatchesTaskbarApp(app.AppKey, media.AppId)
+			? new PreviewMediaControls(media.IsPlaying, media.CanSkipPrevious, media.CanSkipNext)
+			: null;
 		var anchor = target.Anchor;
 		int gap = (int)MathF.Round(8f * bar.DpiScale);
 		int near = anchor.Side == PreviewSide.RightOf ? anchor.DrawnEdge + gap : anchor.DrawnEdge - gap;
 		preview.ShowPreview(new PreviewRequest(target.Key, bar.MonitorBounds, bar.DpiScale, anchor.Side, anchor.Centre,
 			near, anchor.BarEdge, windows, scene.AppIcons.GetValueOrDefault(app.AppKey),
-			scene.LargeIcons?.GetValueOrDefault(app.AppKey), GlimbarLocalization.CurrentLanguage.RightToLeft));
+			scene.LargeIcons?.GetValueOrDefault(app.AppKey), GlimbarLocalization.CurrentLanguage.RightToLeft, mediaControls));
 		SetTaskbarPreviewHighlight(bar, appIndex);
 		return true;
+	}
+
+	internal static bool MediaMatchesTaskbarApp(string appKey, string mediaAppId)
+	{
+		string key = NormalizeAppIdentity(appKey);
+		string media = NormalizeAppIdentity(mediaAppId);
+		if (key.Length == 0 || media.Length == 0)
+			return false;
+		if (key == media || key == WithoutExe(media) || WithoutExe(key) == media)
+			return true;
+		string keySegment = LastIdentitySegment(key);
+		string mediaSegment = LastIdentitySegment(media);
+		if (keySegment.Length > 0 && (keySegment == media || keySegment == mediaSegment || keySegment == WithoutExe(media)))
+			return true;
+		if (mediaSegment.Length > 0 && (mediaSegment == key || mediaSegment == WithoutExe(key) || mediaSegment == keySegment))
+			return true;
+		foreach (string processName in BrowserCatalog.GetProcessNames(mediaAppId))
+		{
+			if (processName.Length > 0 && (key == processName || key == processName + ".exe" || keySegment == processName))
+				return true;
+		}
+		return false;
+	}
+
+	private static string NormalizeAppIdentity(string value) => value.Trim().ToLowerInvariant();
+
+	private static string WithoutExe(string value) => value.EndsWith(".exe", StringComparison.Ordinal) ? value[..^4] : value;
+
+	private static string LastIdentitySegment(string normalized)
+	{
+		string segment = normalized;
+		int appSeparator = segment.LastIndexOf('!');
+		if (appSeparator >= 0)
+			segment = segment[(appSeparator + 1)..];
+		int pathSeparator = segment.LastIndexOfAny(new char[2] { '\\', '/' });
+		if (pathSeparator >= 0)
+			segment = segment[(pathSeparator + 1)..];
+		return WithoutExe(segment);
 	}
 
 	private static int IndexOfTaskbarApp(TaskbarScene scene, string appKey)
@@ -176,7 +221,25 @@ internal sealed partial class IslandController
 		};
 		preview.ActivationRequested += ActivatePreviewWindow;
 		preview.CloseRequested += HandlePreviewWindowClosed;
+		preview.MediaControlRequested += HandlePreviewMediaControl;
 		return preview;
+	}
+
+	private void HandlePreviewMediaControl(PreviewAction action)
+	{
+		switch (action)
+		{
+			case PreviewAction.Previous:
+				_mediaSession.SkipPrevious();
+				break;
+			case PreviewAction.PlayPause:
+				_mediaSession.TogglePlayPause();
+				break;
+			case PreviewAction.Next:
+				_mediaSession.SkipNext();
+				break;
+		}
+		InvalidateIsland();
 	}
 
 	private void ClearTaskbarPreview(bool immediate)

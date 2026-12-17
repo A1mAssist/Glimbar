@@ -50,6 +50,8 @@ internal sealed class TaskbarPreviewController : IDisposable
 
 	public event Action<nint>? CloseRequested;
 
+	public event Action<PreviewAction>? MediaControlRequested;
+
 	public Action? OnCloseRequested { get; set; }
 
 	public bool NeedsRedraw { get; private set; }
@@ -298,6 +300,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 			&& previous.Key == request.Key && previous.Scale == request.Scale
 			&& previous.Side == request.Side && previous.Centre == request.Centre
 			&& previous.Near == request.Near && previous.RightToLeft == request.RightToLeft
+			&& previous.HasMediaToolbar == request.HasMediaToolbar
 			&& previous.Screen.Left == request.Screen.Left && previous.Screen.Top == request.Screen.Top
 			&& previous.Screen.Right == request.Screen.Right
 			&& (request.Side == PreviewSide.Above || previous.Screen.Bottom == request.Screen.Bottom)
@@ -316,6 +319,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 	private static bool HasSameCardDetails(PreviewRequest previous, PreviewRequest request)
 	{
 		if (previous.Icon != request.Icon || previous.LargeIcon != request.LargeIcon) return false;
+		if (previous.MediaControls != request.MediaControls) return false;
 		for (int i = 0; i < request.Windows.Count; i++)
 			if (previous.Windows[i].Title != request.Windows[i].Title || previous.Windows[i].Active != request.Windows[i].Active)
 				return false;
@@ -343,7 +347,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 			// The cached image stays under DWM during registration, retries and minimization.
 			if (requestPictures && !window.Minimized && picture == null)
 				ThumbnailCache?.RequestCapture(window.Handle);
-			cards[index] = new PreviewContent(window.Title, request.Icon, request.LargeIcon, window.Active, picture);
+			cards[index] = new PreviewContent(window.Title, request.Icon, request.LargeIcon, window.Active, picture, request.MediaControls);
 		}
 		_contents = cards;
 	}
@@ -425,12 +429,12 @@ internal sealed class TaskbarPreviewController : IDisposable
 		{
 			float centerX = (request.Centre - screen.Left) / scale;
 			float maxHeight = (request.Near - screen.Top) / scale - screenMargin;
-			return GridLayout.LayoutWindowGrid(sizes, centerX, screen.Width / scale, request.RightToLeft, maxHeight);
+			return GridLayout.LayoutWindowGrid(sizes, centerX, screen.Width / scale, request.RightToLeft, maxHeight, request.HasMediaToolbar);
 		}
 
 		float centerY = (request.Centre - screen.Top) / scale;
 		int availableWidth = request.Side == PreviewSide.RightOf ? screen.Right - request.Near : request.Near - screen.Left;
-		return GridLayout.LayoutFitGrid(sizes, centerY, screen.Height / scale, availableWidth / scale - screenMargin, request.RightToLeft);
+		return GridLayout.LayoutFitGrid(sizes, centerY, screen.Height / scale, availableWidth / scale - screenMargin, request.RightToLeft, request.HasMediaToolbar);
 	}
 
 	private static SKRectI GetPanelBounds(PreviewRequest request, PreviewPanel panel)
@@ -685,7 +689,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 
 	private void SetHoveredHit(PreviewHit? hit)
 	{
-		_overlayWindow?.SetActivationEnabled(hit is { OnClose: false });
+		_overlayWindow?.SetActivationEnabled(hit is { Action: PreviewAction.Card });
 		if (hit != _hoveredHit)
 		{
 			_hoveredHit = hit;
@@ -719,7 +723,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 			if (TaskbarActivator.LoopDebugEnabled)
 			{
 				string target = _pressedHit is { } hit
-					? $"card {hit.Index}{(hit.OnClose ? " close" : "")}"
+					? $"card {hit.Index} {hit.Action}"
 					: "no card";
 				AppLogger.Log($"Taskbar previews: button down on {target}, front now={TaskbarActivator.GetProcessName(Win32NativeApi.GetForegroundWindow())} 0x{Win32NativeApi.GetForegroundWindow():X}");
 			}
@@ -735,8 +739,24 @@ internal sealed class TaskbarPreviewController : IDisposable
 			if (pressedHit is { } hit && releasedHit == hit && hit.Index < request.Windows.Count)
 			{
 				nint handle = request.Windows[hit.Index].Handle;
-				if (hit.OnClose) CloseRequested?.Invoke(handle);
-				else ActivationRequested?.Invoke(handle);
+				switch (hit.Action)
+				{
+					case PreviewAction.Close:
+						CloseRequested?.Invoke(handle);
+						break;
+					case PreviewAction.Previous when request.MediaControls?.CanSkipPrevious == true:
+						MediaControlRequested?.Invoke(PreviewAction.Previous);
+						break;
+					case PreviewAction.PlayPause when request.MediaControls.HasValue:
+						MediaControlRequested?.Invoke(PreviewAction.PlayPause);
+						break;
+					case PreviewAction.Next when request.MediaControls?.CanSkipNext == true:
+						MediaControlRequested?.Invoke(PreviewAction.Next);
+						break;
+					case PreviewAction.Card:
+						ActivationRequested?.Invoke(handle);
+						break;
+				}
 			}
 		}
 		NeedsRedraw = true;

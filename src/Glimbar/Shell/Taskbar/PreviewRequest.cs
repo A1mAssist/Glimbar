@@ -29,7 +29,11 @@ internal sealed record PreviewRequest
 
 	public bool RightToLeft { get; set; }
 
-	public PreviewRequest(string key, NativeRect screen, float scale, PreviewSide side, int centre, int near, int barEdge, IReadOnlyList<PreviewWindow> windows, SKImage? icon, SKImage? largeIcon, bool rightToLeft)
+	public PreviewMediaControls? MediaControls { get; set; }
+
+	public bool HasMediaToolbar => MediaControls.HasValue;
+
+	public PreviewRequest(string key, NativeRect screen, float scale, PreviewSide side, int centre, int near, int barEdge, IReadOnlyList<PreviewWindow> windows, SKImage? icon, SKImage? largeIcon, bool rightToLeft, PreviewMediaControls? mediaControls = null)
 	{
 		this.Key = key;
 		this.Screen = screen;
@@ -42,6 +46,7 @@ internal sealed record PreviewRequest
 		this.Icon = icon;
 		this.LargeIcon = largeIcon;
 		this.RightToLeft = rightToLeft;
+		this.MediaControls = mediaControls;
 	}
 
 	public void Deconstruct(

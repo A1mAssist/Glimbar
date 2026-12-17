@@ -17,6 +17,9 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 
 	private const float CloseGlyphSize = 11f;
 	private const float CloseButtonCornerRadius = 7f;
+	private const float MediaButtonCornerRadius = 7f;
+	private const float MediaPlayPauseGlyphSize = 15f;
+	private const float MediaSkipGlyphSize = 13f;
 	private const float MaxFallbackIconSize = 32f;
 	private const byte GlassTintAlpha = 89;
 	private static readonly SKColor CloseButtonColor = new(229, 62, 53);
@@ -128,13 +131,14 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 	private void DrawPreviewCard(SKCanvas canvas, PreviewCard card, PreviewContent content, PreviewHit? hover,
 		bool pressed, bool rightToLeft)
 	{
-		if (hover.HasValue || content.Active)
+		bool onCard = hover is { Action: PreviewAction.Card };
+		if (onCard || content.Active)
 		{
 			byte highlightAlpha = hover switch
 			{
-				null => 18,
-				{ OnClose: false } when pressed => 22,
-				_ => 36
+				{ Action: PreviewAction.Card } when pressed => 22,
+				{ Action: PreviewAction.Card } => 36,
+				_ => 18
 			};
 			using var highlight = new SKPaint { Color = GetContrastColor().WithAlpha(highlightAlpha), IsAntialias = true };
 			canvas.DrawRoundRect(ToSKRect(card.Card), CardCornerRadius, CardCornerRadius, highlight);
@@ -144,7 +148,11 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 			DrawIcon(canvas, icon, ToSKRect(card.Icon));
 		}
 		DrawCardTitle(canvas, content.Title, card.Title, rightToLeft);
-		DrawCloseButton(canvas, ToSKRect(card.Close), hover?.OnClose ?? false, pressed);
+		DrawCloseButton(canvas, ToSKRect(card.Close), hover is { Action: PreviewAction.Close }, pressed);
+		if (content.MediaControls is { } media && card.MediaToolbar.Width > 0f)
+		{
+			DrawMediaControls(canvas, card, media, hover, pressed);
+		}
 		DrawPreviewContent(canvas, card, content);
 	}
 
@@ -161,6 +169,32 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 		}
 		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.X, bounds.MidX, bounds.MidY, CloseGlyphSize,
 			hovered ? SKColors.White : GetCloseGlyphColor());
+	}
+
+	private void DrawMediaControls(SKCanvas canvas, PreviewCard card, PreviewMediaControls media, PreviewHit? hover, bool pressed)
+	{
+		DrawMediaButton(canvas, ToSKRect(card.Previous), GlimbarIcon.SkipBack, MediaSkipGlyphSize, media.CanSkipPrevious,
+			hover is { Action: PreviewAction.Previous }, pressed, filled: false);
+		DrawMediaButton(canvas, ToSKRect(card.PlayPause), media.IsPlaying ? GlimbarIcon.Pause : GlimbarIcon.Play,
+			MediaPlayPauseGlyphSize, true, hover is { Action: PreviewAction.PlayPause }, pressed, filled: true);
+		DrawMediaButton(canvas, ToSKRect(card.Next), GlimbarIcon.SkipForward, MediaSkipGlyphSize, media.CanSkipNext,
+			hover is { Action: PreviewAction.Next }, pressed, filled: false);
+	}
+
+	private void DrawMediaButton(SKCanvas canvas, SKRect bounds, GlimbarIcon icon, float glyphSize, bool enabled,
+		bool hovered, bool pressed, bool filled)
+	{
+		if (enabled && hovered)
+		{
+			using var highlight = new SKPaint
+			{
+				Color = GetContrastColor().WithAlpha(pressed ? (byte)48 : (byte)30),
+				IsAntialias = true
+			};
+			canvas.DrawRoundRect(bounds, MediaButtonCornerRadius, MediaButtonCornerRadius, highlight);
+		}
+		SKColor color = enabled ? GetTitleColor() : GetContrastColor().WithAlpha(_lightSurface ? (byte)86 : (byte)92);
+		IconPainter.DrawCenteredIcon(canvas, icon, bounds.MidX, bounds.MidY, glyphSize, color, filled);
 	}
 
 	private void DrawPreviewContent(SKCanvas canvas, PreviewCard card, PreviewContent content)

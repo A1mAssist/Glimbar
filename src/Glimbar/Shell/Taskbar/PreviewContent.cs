@@ -2,6 +2,8 @@ using SkiaSharp;
 
 namespace Glimbar.Shell.Taskbar;
 
+public readonly record struct PreviewMediaControls(bool IsPlaying, bool CanSkipPrevious, bool CanSkipNext);
+
 public sealed record PreviewContent
 {
 	public string Title { get; set; }
@@ -14,13 +16,17 @@ public sealed record PreviewContent
 
 	public SKImage? Picture { get; set; }
 
-	public PreviewContent(string title, SKImage? icon, SKImage? largeIcon, bool active, SKImage? picture = null)
+	public PreviewMediaControls? MediaControls { get; set; }
+
+	public PreviewContent(string title, SKImage? icon, SKImage? largeIcon, bool active, SKImage? picture = null,
+		PreviewMediaControls? mediaControls = null)
 	{
 		this.Title = title;
 		this.Icon = icon;
 		this.LargeIcon = largeIcon;
 		this.Active = active;
 		this.Picture = picture;
+		this.MediaControls = mediaControls;
 	}
 
 	public void Deconstruct(

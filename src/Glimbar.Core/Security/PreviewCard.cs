@@ -16,7 +16,16 @@ public sealed record PreviewCard
 
 	public PreviewRect Picture { get; set; }
 
-	public PreviewCard(PreviewRect card, PreviewRect header, PreviewRect icon, PreviewRect title, PreviewRect close, PreviewRect pictureRoom, PreviewRect picture)
+	public PreviewRect MediaToolbar { get; set; }
+
+	public PreviewRect Previous { get; set; }
+
+	public PreviewRect PlayPause { get; set; }
+
+	public PreviewRect Next { get; set; }
+
+	public PreviewCard(PreviewRect card, PreviewRect header, PreviewRect icon, PreviewRect title, PreviewRect close, PreviewRect pictureRoom, PreviewRect picture,
+		PreviewRect mediaToolbar = default, PreviewRect previous = default, PreviewRect playPause = default, PreviewRect next = default)
 	{
 		this.Card = card;
 		this.Header = header;
@@ -25,7 +34,10 @@ public sealed record PreviewCard
 		this.Close = close;
 		this.PictureRoom = pictureRoom;
 		this.Picture = picture;
-
+		this.MediaToolbar = mediaToolbar;
+		this.Previous = previous;
+		this.PlayPause = playPause;
+		this.Next = next;
 	}
 
 	public void Deconstruct(
