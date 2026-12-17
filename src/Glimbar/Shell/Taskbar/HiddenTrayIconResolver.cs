@@ -5,8 +5,10 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security;
+using System.Threading;
 using Microsoft.Win32;
 using Glimbar.App;
+using Glimbar.Core.Security;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Windowing;
 
@@ -25,6 +27,8 @@ internal static class HiddenTrayIconResolver
 
 	private const string NotifyIconSettingsPath = "Control Panel\\NotifyIconSettings";
 
+	private const string LegacyTrayNotifyPath = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\TrayNotify";
+
 	private const uint CopyDataMessage = 74u;
 
 	private const uint AbortIfHung = 2u;
@@ -34,6 +38,8 @@ internal static class HiddenTrayIconResolver
 	private const int MaxIconQueries = 400;
 
 	private static readonly nint MessageOnlyWindowParent = -3;
+
+	private static int _legacyTrayHistoryNoticeLogged;
 
 	public static IReadOnlyList<MissedIcon> FindMissingTrayIcons(IReadOnlySet<string> existingIconKeys)
 	{
@@ -175,11 +181,19 @@ internal static class HiddenTrayIconResolver
 	private static List<TrayRecord> ReadTrayRecords()
 	{
 		List<TrayRecord> records = new List<TrayRecord>();
+		if (PinnedAppListReader.IsValidCount(Environment.OSVersion.Version.Build))
+		{
+			LogLegacyTrayHistoryIfPresent();
+			return records;
+		}
+
 		try
 		{
-			using RegistryKey? settingsKey = Registry.CurrentUser.OpenSubKey("Control Panel\\NotifyIconSettings");
+			using RegistryKey? settingsKey = Registry.CurrentUser.OpenSubKey(NotifyIconSettingsPath);
 			if (settingsKey is null)
+			{
 				return records;
+			}
 			foreach (string name in settingsKey.GetSubKeyNames())
 			{
 				using RegistryKey? iconKey = settingsKey.OpenSubKey(name);
@@ -199,6 +213,37 @@ internal static class HiddenTrayIconResolver
 			AppLogger.Log("Taskbar: the tray icons Windows remembers could not be read: " + exception.Message);
 		}
 		return records;
+	}
+
+	private static void LogLegacyTrayHistoryIfPresent()
+	{
+		try
+		{
+			using RegistryKey? trayKey = Registry.CurrentUser.OpenSubKey(LegacyTrayNotifyPath);
+			if (trayKey?.GetValue("IconStreams") is not byte[] iconStreams || iconStreams.Length == 0)
+			{
+				return;
+			}
+
+			TrayIconStreamsParseResult parsed = TrayIconStreamsReader.Parse(iconStreams);
+			if (Interlocked.Exchange(ref _legacyTrayHistoryNoticeLogged, 1) != 0)
+			{
+				return;
+			}
+
+			if (parsed.IsRecognized && parsed.Entries.Count > 0)
+			{
+				AppLogger.Log($"Taskbar: Windows 10 remembers {parsed.Entries.Count} tray icon(s) in IconStreams, but the legacy stream has no icon picture or verified icon identifier; missing icons are not reconstructed with a guessed image or click target");
+			}
+			else
+			{
+				AppLogger.Log("Taskbar: Windows 10's legacy tray icon history is not in a recognized format; missing tray icons cannot be recovered from it");
+			}
+		}
+		catch (Exception exception) when (exception is SecurityException or IOException or UnauthorizedAccessException)
+		{
+			AppLogger.Log("Taskbar: Windows 10's legacy tray icon history could not be read: " + exception.Message);
+		}
 	}
 
 	[DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]

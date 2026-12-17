@@ -24,6 +24,9 @@ public static class TrayIconExtractor
 		List<TrayRecord> missing = new List<TrayRecord>();
 		foreach (TrayRecord record in records)
 		{
+			// A real picture is required: legacy IconStreams records carry no bitmap,
+			// and synthesizing an empty or guessed image cannot reproduce the owner's
+			// tray identity, callback message or click behaviour.
 			byte[]? picture = record.Picture;
 			if (picture != null && picture.Length > 0 && record.ProcessName.Length > 0 && !IsExplorerRecord(record) && isProcessRunning(record.ProcessName) && seenKeys.Add(record.Key))
 			{

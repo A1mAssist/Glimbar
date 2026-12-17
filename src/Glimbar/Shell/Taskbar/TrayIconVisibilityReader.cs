@@ -42,7 +42,7 @@ internal static class TrayIconVisibilityReader
 		{
 			return ReadNotifyIconSettings();
 		}
-		return new TrayIconVisibilitySnapshot(ReadLegacyVisibleIconKeys(), new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase));
+		return ReadLegacyNotificationData();
 	}
 
 	internal static IReadOnlyList<RegistryWatch> Watch(Action changed)
@@ -65,15 +65,21 @@ internal static class TrayIconVisibilityReader
 		return watches;
 	}
 
-	private static HashSet<string> ReadLegacyVisibleIconKeys()
+	private static TrayIconVisibilitySnapshot ReadLegacyNotificationData()
 	{
 		try
 		{
 			using RegistryKey? explorerKey = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer");
 			using RegistryKey? trayKey = Registry.CurrentUser.OpenSubKey("Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\TrayNotify");
-			int? enableAutoTray = explorerKey?.GetValue("EnableAutoTray") as int?;
+			int enableAutoTray = explorerKey?.GetValue("EnableAutoTray") as int? ?? 1;
 			byte[] iconStreams = (trayKey?.GetValue("IconStreams") as byte[]) ?? Array.Empty<byte>();
-			HashSet<string> visibleKeys = PinnedAppListReader.ReadPinnedAppKeys(enableAutoTray, iconStreams);
+			TrayIconStreamsParseResult parsed = TrayIconStreamsReader.Parse(iconStreams);
+			TrayIconVisibilitySnapshot snapshot = BuildLegacySnapshot(enableAutoTray, parsed);
+			IReadOnlySet<string> visibleKeys = snapshot.VisibleKeys;
+			if (iconStreams.Length > 0 && !parsed.IsRecognized)
+			{
+				AppLogger.Log("Taskbar: Windows 10's tray icon history could not be understood; the bar keeps its own tray order");
+			}
 			if (visibleKeys.Count != _lastLoggedCount)
 			{
 				_lastLoggedCount = visibleKeys.Count;
@@ -88,13 +94,54 @@ internal static class TrayIconVisibilityReader
 				}
 				AppLogger.Log(message);
 			}
-			return visibleKeys;
+			return snapshot;
 		}
 		catch (Exception exception) when (exception is SecurityException || exception is IOException || exception is UnauthorizedAccessException)
 		{
 			AppLogger.Log("Taskbar: which tray icons Windows 10 shows could not be read: " + exception.Message);
-			return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			return EmptySnapshot();
 		}
+	}
+
+	internal static TrayIconVisibilitySnapshot ParseLegacyNotificationData(int enableAutoTray, byte[] iconStreams)
+	{
+		return ParseLegacyNotificationData(enableAutoTray, iconStreams.AsSpan());
+	}
+
+	internal static TrayIconVisibilitySnapshot ParseLegacyNotificationData(int enableAutoTray, ReadOnlySpan<byte> iconStreams)
+	{
+		return BuildLegacySnapshot(enableAutoTray, TrayIconStreamsReader.Parse(iconStreams));
+	}
+
+	private static TrayIconVisibilitySnapshot BuildLegacySnapshot(int enableAutoTray, TrayIconStreamsParseResult parsed)
+	{
+		HashSet<string> visibleKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		if (enableAutoTray == 0)
+		{
+			visibleKeys.Add(TaskbarAppKeyParser.WildcardKey);
+		}
+		else
+		{
+			foreach (TrayIconStreamEntry entry in parsed.Entries)
+			{
+				if (!entry.IsPromoted)
+				{
+					continue;
+				}
+				string? programKey = TaskbarAppKeyParser.BuildProgramKey(entry.ExecutablePath);
+				if (programKey != null)
+				{
+					visibleKeys.Add(programKey);
+				}
+			}
+		}
+
+		// Legacy IconStreams mixes active and historical records and its record order
+		// does not give a documented tray position direction. Keep OrderByKey empty
+		// so SortByWindowsOrder leaves ManagedShell's order untouched instead of
+		// guessing and shuffling icons.
+		Dictionary<string, int> orderByKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+		return new TrayIconVisibilitySnapshot(visibleKeys, orderByKey);
 	}
 
 	private static TrayIconVisibilitySnapshot ReadNotifyIconSettings()
