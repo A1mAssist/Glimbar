@@ -54,6 +54,22 @@ internal sealed class IslandHoverState
 		_pointerEntered = false;
 	}
 
+	public void Cancel(string reason)
+	{
+		bool wasOpen = IsOpen || IsHeldOpen;
+		IsHeldOpen = false;
+		_hoverStartedAt = null;
+		_leaveStartedAt = null;
+		_dragStartedAt = null;
+		_keepOpenUntil = null;
+		_waitForExit = false;
+		_wasLeftButtonDown = false;
+		_pressedInsideCompact = false;
+		_pointerEntered = false;
+		if (wasOpen)
+			SetOpen(false, reason);
+	}
+
 	public void SetOpenWithGracePeriod(bool open, double now, string reason)
 	{
 		ReleaseOpenHold();

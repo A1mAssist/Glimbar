@@ -38,6 +38,7 @@ public sealed partial class IslandRenderer
 		_textPaint.Dispose();
 		_hairlineStrokePaint.Dispose();
 		_solidPaint.Dispose();
+		_presenceLayerPaint.Dispose();
 		DisposeGlowMaskFilters();
 		_glowPaint.Dispose();
 		_glassHighlightPaint.Dispose();

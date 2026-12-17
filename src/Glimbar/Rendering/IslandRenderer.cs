@@ -185,6 +185,8 @@ public sealed partial class IslandRenderer : IDisposable
 
 	private readonly SKPaint _solidPaint = new SKPaint();
 
+	private readonly SKPaint _presenceLayerPaint = new SKPaint();
+
 	private readonly SKPaint _glowPaint = new SKPaint
 	{
 		IsAntialias = true

@@ -11,6 +11,9 @@ namespace Glimbar.App;
 internal sealed partial class IslandWindow : IDisposable
 {
 	private readonly IslandMetrics _metrics;
+	private bool _hiddenByPlacement;
+	private bool _snapSuppressed;
+	private bool _overlayShown = true;
 
 	public OverlayWindow Overlay { get; } = new();
 	public D3D12CompositionRenderer CompositionRenderer { get; } = new()
@@ -25,6 +28,7 @@ internal sealed partial class IslandWindow : IDisposable
 	public MonitorInfo Monitor { get; private set; }
 	public bool IsPrimary { get; }
 	public bool IsHidden { get; private set; }
+	public bool IsSnapSuppressed => _snapSuppressed;
 	public bool IsFullscreenOrGame { get; set; }
 	public double RefreshRate { get; private set; } = 60;
 	public volatile Occlusion CurrentOcclusion;
@@ -65,17 +69,94 @@ internal sealed partial class IslandWindow : IDisposable
 
 	public void SetHidden(bool hidden)
 	{
-		if (hidden == IsHidden)
+		if (_hiddenByPlacement == hidden)
 			return;
 
-		IsHidden = hidden;
+		_hiddenByPlacement = hidden;
 		if (hidden)
-			ApplyPendingBounds();
-		Overlay.SetVisible(!hidden);
-		if (!hidden)
 		{
-			Overlay.BringToTop();
+			PanelController.SnapPresence(_snapSuppressed ? 0f : 1f);
+			ApplyPendingBounds();
+			HideOverlay();
+		}
+		else
+		{
+			TryPresentOverlay();
+		}
+	}
+
+	// Windows' snap flyout sits right over the island while a window is dragged to the top.
+	// Step aside smoothly instead of toggling the whole overlay off and on.
+	public void SetSnapSuppressed(bool suppressed)
+	{
+		if (_snapSuppressed == suppressed)
+			return;
+
+		_snapSuppressed = suppressed;
+		if (suppressed)
+		{
+			_hover.Cancel("Windows' snap overlay came over it");
+			_lastPointer = null;
+			_pointerNearby = false;
+			Overlay.SetClickThrough(true);
+			PanelController.SetSnapOccluded(true);
+			if (_hiddenByPlacement || !_overlayShown)
+				PanelController.SnapPresence(0f);
 			NeedsRedraw = true;
+			SettlePresentation();
+		}
+		else
+		{
+			PanelController.SetSnapOccluded(false);
+			TryPresentOverlay();
+			NeedsRedraw = true;
+		}
+	}
+
+	public void SettlePresentation()
+	{
+		if (_hiddenByPlacement || !_snapSuppressed || !PanelController.IsFullyReceded)
+			return;
+
+		HideOverlay();
+	}
+
+	public void AdvanceAnimations(float elapsed)
+	{
+		float before = PanelController.Presence;
+		PanelController.AdvanceAnimations(elapsed);
+		if (MathF.Abs(PanelController.Presence - before) > 0.0001f)
+			NeedsRedraw = true;
+		SettlePresentation();
+	}
+
+	private void TryPresentOverlay()
+	{
+		if (_hiddenByPlacement)
+			return;
+		if (_snapSuppressed)
+		{
+			if (!_overlayShown)
+				PanelController.SnapPresence(0f);
+			return;
+		}
+		if (!_overlayShown)
+		{
+			_overlayShown = true;
+			IsHidden = false;
+			Overlay.SetVisible(true);
+		}
+		Overlay.BringToTop();
+		NeedsRedraw = true;
+	}
+
+	private void HideOverlay()
+	{
+		IsHidden = true;
+		if (_overlayShown)
+		{
+			_overlayShown = false;
+			Overlay.SetVisible(false);
 		}
 	}
 

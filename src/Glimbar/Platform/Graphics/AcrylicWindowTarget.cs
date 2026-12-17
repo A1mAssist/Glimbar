@@ -45,7 +45,7 @@ internal sealed class AcrylicWindowTarget : IDisposable
 
 	private readonly CompositionRoundedRectangleGeometry _clipGeometry;
 
-	private (Vector2 Offset, Vector2 Size, float Radius, bool Visible) _lastShape = (Offset: default, Size: default, Radius: -1f, Visible: false);
+	private (Vector2 Offset, Vector2 Size, float Radius, bool Visible, float Opacity) _lastShape = (Offset: default, Size: default, Radius: -1f, Visible: false, Opacity: -1f);
 
 	public static bool IsSupported()
 	{
@@ -108,20 +108,22 @@ internal sealed class AcrylicWindowTarget : IDisposable
 		}
 	}
 
-	public void UpdateShape(SKRect bounds, float cornerRadius, bool isNotch, bool visible)
+	public void UpdateShape(SKRect bounds, float cornerRadius, bool isNotch, bool visible, float opacity = 1f)
 	{
 		float top = isNotch ? bounds.Top - cornerRadius : bounds.Top;
 		Vector2 offset = new(MathF.Round(bounds.Left), MathF.Round(top));
 		Vector2 size = new(MathF.Round(bounds.Width), MathF.Round(bounds.Bottom - top));
 		float radius = MathF.Round(cornerRadius * 2f) / 2f;
-		visible &= size.X >= 1f && size.Y >= 1f;
-		if ((offset, size, radius, visible) == _lastShape)
+		opacity = Math.Clamp(opacity, 0f, 1f);
+		visible &= size.X >= 1f && size.Y >= 1f && opacity > 0.001f;
+		if ((offset, size, radius, visible, opacity) == _lastShape)
 		{
 			return;
 		}
 
-		_lastShape = (offset, size, radius, visible);
+		_lastShape = (offset, size, radius, visible, opacity);
 		_spriteVisual.IsVisible = visible;
+		_spriteVisual.Opacity = opacity;
 		if (visible)
 		{
 			_spriteVisual.Offset = new Vector3(offset, 0f);

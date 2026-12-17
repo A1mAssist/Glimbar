@@ -256,11 +256,12 @@ internal sealed partial class IslandController
 			diagnostics.WorkPhase(2);
 			window.PanelController.SetShelfRowCount(shelfRows);
 			UpdateIslandPlacement(window, _loopLeftDown);
+			window.SettlePresentation();
 			if (_tourActive)
 			{
 				window.SetHidden(true);
 			}
-			if (!window.IsHidden)
+			if (!window.IsHidden && !window.IsSnapSuppressed)
 			{
 				if (refreshLayout)
 					EnsureIslandOnTop(window);
@@ -324,7 +325,9 @@ internal sealed partial class IslandController
 				continue;
 			int steps = PerformanceProfile.GetFrameStepCount(_settings.Motion, window.RefreshRate, battery, window.IsFullscreenOrGame);
 			window.CompositionRenderer.SyncInterval = window.ScrollPhysics.GetSubsteps(steps);
-			window.PanelController.AdvanceAnimations(elapsed);
+			window.AdvanceAnimations(elapsed);
+			if (window.IsHidden)
+				continue;
 			animating |= window.PanelController.IsAnimating || window.Renderer.NeedsRedraw;
 		}
 		return animating;

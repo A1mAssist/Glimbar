@@ -14,6 +14,12 @@ public sealed partial class IslandRenderer
 {
 	public void DrawFrame(SKCanvas canvas, float deviceScale, float stageWidth, CardPanelController controller, MediaSnapshot media, SKImage? artwork, HudContent hud, PanelContent content, DateTimeOffset now, double nowSeconds)
 	{
+		float presence = controller.Presence;
+		if (presence <= 0.001f)
+		{
+			_hitRegions.Clear();
+			return;
+		}
 		bool previousLightSurface = _lightSurface;
 		ApplyThemePalette(Theme);
 		AdvanceFrameClock(nowSeconds);
@@ -22,6 +28,12 @@ public sealed partial class IslandRenderer
 		_hitRegions.Clear();
 		SetMediaSnapshot(media, artwork);
 		int saveCount = canvas.Save();
+		if (presence < 0.999f)
+		{
+			byte alpha = (byte)Math.Clamp((int)MathF.Round(presence * 255f), 0, 255);
+			_presenceLayerPaint.Color = new SKColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, alpha);
+			canvas.SaveLayer(_presenceLayerPaint);
+		}
 		try
 		{
 			DrawIslandFrame(canvas, deviceScale, stageWidth, controller, media, artwork, hud, content, now, nowSeconds);
@@ -40,6 +52,21 @@ public sealed partial class IslandRenderer
 	{
 		canvas.Scale(deviceScale);
 		SKRect islandBounds = GetUnscaledIslandBounds(controller, stageWidth);
+		float presence = controller.Presence;
+		if (presence < 0.999f)
+		{
+			// Recede toward the docked edge while fading, then settle back out from it.
+			SKPoint presenceOrigin = GetZoomOrigin(islandBounds, stageWidth);
+			float presenceScale = 0.94f + 0.06f * presence;
+			canvas.Scale(presenceScale, presenceScale, presenceOrigin.X, presenceOrigin.Y);
+			float retreat = (1f - presence) * 4f;
+			canvas.Translate(Side switch
+			{
+				IslandSide.Left => -retreat,
+				IslandSide.Right => retreat,
+				_ => 0f
+			}, Side == IslandSide.Top ? -retreat : 0f);
+		}
 		_zoomScale = GetCardScale(controller);
 		_zoomOrigin = GetZoomOrigin(islandBounds, stageWidth);
 		if (_zoomScale != 1f)

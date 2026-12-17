@@ -130,7 +130,7 @@ internal sealed partial class IslandWindow
 			return;
 		var (rect, radius, notch, visible) = Renderer.GetWindowShape(PanelController, StageWidth);
 		var pixels = new SKRect(rect.Left * Scale, rect.Top * Scale, rect.Right * Scale, rect.Bottom * Scale);
-		_acrylic.UpdateShape(pixels, radius * Scale, notch, visible && !IsHidden);
+		_acrylic.UpdateShape(pixels, radius * Scale, notch, visible && !IsHidden, PanelController.Presence);
 	}
 
 	public void RenderFrame(Action<SKCanvas> draw)

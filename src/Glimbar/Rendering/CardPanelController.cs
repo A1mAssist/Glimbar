@@ -139,6 +139,12 @@ public sealed class CardPanelController
 
 	private readonly SpringState _panelSwitchProgressSpring;
 
+	private readonly SpringState _presenceSpring;
+
+	private bool _snapOccluded;
+
+	private bool _reduceMotion;
+
 	private bool _openRequested;
 
 	private bool _covered;
@@ -223,7 +229,18 @@ public sealed class CardPanelController
 
 	internal SpringVector PanelLayoutSize => Mode == IslandMode.Expanded ? _panelBoundsSpring.Target : LastExpandedSize;
 
-	public bool ReduceMotion { get; set; }
+	public bool ReduceMotion
+	{
+		get => _reduceMotion;
+		set
+		{
+			if (_reduceMotion == value)
+				return;
+			_reduceMotion = value;
+			if (value && !_presenceSpring.IsSettled)
+				_presenceSpring.SnapTo(_presenceSpring.Target);
+		}
+	}
 
 	public bool ShowTickerStrip { get; private set; }
 
@@ -257,6 +274,7 @@ public sealed class CardPanelController
 		_compactArtRadiusSpring = new SpringState(SpringSpec.Default, _metrics.CompactArtRadius);
 		_attentionPulseSpring = new SpringState(SpringSpec.FromResponse(0.25f, 0.5f), 1f);
 		_panelSwitchProgressSpring = new SpringState(SpringSpec.FromResponse(0.22f, 1f), 1f);
+		_presenceSpring = new SpringState(SpringSpec.Fade, 1f);
 	}
 
 	public bool IsIdleFaceVisible => CardPanelModeRules.IsIdleFaceVisible(CreateModeState());
@@ -483,7 +501,34 @@ public sealed class CardPanelController
 		!_expandedProgressSpring.IsSettled || !_slimProgressSpring.IsSettled || !_hudProgressSpring.IsSettled ||
 		!_compactArtAnchorSpring.IsSettled || !_compactArtSizeSpring.IsSettled || !_compactArtRadiusSpring.IsSettled ||
 		!_attentionPulseSpring.IsSettled || !_panelSwitchProgressSpring.IsSettled ||
-		!_captureSelectionSpring.IsSettled || !_captureScrollSpring.IsSettled;
+		!_captureSelectionSpring.IsSettled || !_captureScrollSpring.IsSettled || !_presenceSpring.IsSettled;
+
+	// 1 is fully present; 0 is tucked away. Used only when Windows' snap flyout covers the
+	// island, so all other hide paths keep their instant behaviour.
+	public float Presence
+	{
+		get
+		{
+			float position = Math.Clamp(_presenceSpring.Position, 0f, 1f);
+			return position * position * (3f - 2f * position);
+		}
+	}
+
+	public bool IsFullyReceded => _snapOccluded && _presenceSpring.IsSettled;
+
+	public void SetSnapOccluded(bool occluded)
+	{
+		if (_snapOccluded == occluded)
+			return;
+		_snapOccluded = occluded;
+		float target = occluded ? 0f : 1f;
+		if (_reduceMotion)
+			_presenceSpring.SnapTo(target);
+		else
+			_presenceSpring.SetTarget(target);
+	}
+
+	public void SnapPresence(float value) => _presenceSpring.SnapTo(value);
 
 	public bool IsFadingOutPanel => (Mode is IslandMode.Idle or IslandMode.Compact or IslandMode.Slim or IslandMode.Hidden)
 		&& ExpandedOpacity > 0.001f;
@@ -975,6 +1020,7 @@ public sealed class CardPanelController
 		_panelSwitchProgressSpring.Step(deltaSeconds);
 		_captureSelectionSpring.Step(deltaSeconds);
 		_captureScrollSpring.Step(deltaSeconds);
+		_presenceSpring.Step(deltaSeconds);
 		if (_attentionPulseSpring.IsSettled && _attentionPulseSpring.Target > 1f)
 		{
 			_attentionPulseSpring.SetTarget(1f);
@@ -1016,5 +1062,6 @@ public sealed class CardPanelController
 		_panelSwitchProgressSpring.SnapTo(1f);
 		_captureSelectionSpring.SnapTo(_captureSelectionSpring.Target);
 		_captureScrollSpring.SnapTo(_captureScrollSpring.Target);
+		_presenceSpring.SnapTo(_presenceSpring.Target);
 	}
 }

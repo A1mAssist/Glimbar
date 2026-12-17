@@ -107,6 +107,7 @@ internal sealed partial class IslandController
 		bool reduceMotion = SettingValueCoercion.CoerceBool(_settings.ReduceMotion, AccessibilitySettings.AreAnimationsDisabled());
 		window.PanelController.ReduceMotion = reduceMotion;
 		window.Renderer.ReduceMotion = reduceMotion;
+		window.SettlePresentation();
 		LiquidMorphController.AnimationsEnabled = !reduceMotion;
 		window.NeedsRedraw = true;
 	}
