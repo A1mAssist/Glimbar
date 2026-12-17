@@ -163,11 +163,11 @@ public sealed partial class IslandRenderer
 		MediaBackdropPalette palette = _backdropPalette;
 		SKColor[] baseColors =
 		[
-			ToBackdropColor(palette.Depth.Mix(palette.Primary, 0.18f)),
-			ToBackdropColor(palette.Primary),
-			ToBackdropColor(palette.Primary.Mix(palette.Secondary, 0.55f)),
-			ToBackdropColor(palette.Secondary),
-			ToBackdropColor(palette.Depth.Mix(palette.Secondary, 0.32f))
+			ToBackdropColor(palette.Depth.Mix(palette.Primary, 0.16f)),
+			ToBackdropColor(palette.Depth.Mix(palette.Primary, 0.62f)),
+			ToBackdropColor(palette.Primary.Mix(palette.Secondary, 0.35f).Mix(palette.Depth, 0.22f)),
+			ToBackdropColor(palette.Depth.Mix(palette.Secondary, 0.58f)),
+			ToBackdropColor(palette.Depth.Mix(palette.Secondary, 0.14f))
 		];
 		float[] basePositions = [0f, 0.24f, 0.5f, 0.76f, 1f];
 		_albumFieldBaseShader = SKShader.CreateLinearGradient(

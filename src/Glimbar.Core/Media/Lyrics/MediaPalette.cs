@@ -6,20 +6,25 @@ using Glimbar.Core.Agents.Activity;
 namespace Glimbar.Core.Media.Lyrics;
 
 /// <summary>
-/// The artwork's four colour roles, distilled from a weighted perceptual clustering.
+/// The artwork's colour roles, distilled from a weighted perceptual clustering.
 /// These are source colours; <see cref="MediaBackdropPalette"/> shapes them for a surface.
 /// </summary>
 public readonly record struct MediaPalette(
 	OkLabColor Primary,
 	OkLabColor Secondary,
 	OkLabColor Highlight,
-	OkLabColor Depth)
+	OkLabColor Depth,
+	OkLabColor Accent)
 {
 	private const int _clusterCount = 8;
 	private const int _maxIterations = 24;
 	private const float _convergence = 0.0001f;
 	private const float _mergeDistance = 0.04f;
-	private const float _minClusterShare = 0.006f;
+	private const float _minClusterShare = 0.012f;
+	private const float _minChromaticPrimaryShare = 0.06f;
+	private const float _minChromaticSecondaryShare = 0.04f;
+	private const float _minNeutralSecondaryShare = 0.02f;
+	private const float _minHighlightShare = 0.035f;
 	private const float _chromaticThreshold = 0.022f;
 	private const int _quantizationShift = 3;
 
@@ -36,18 +41,30 @@ public readonly record struct MediaPalette(
 			candidates = merged;
 		}
 		List<Cluster> chromatic = candidates
-			.Where(static cluster => cluster.Representative.Chroma >= _chromaticThreshold)
+			.Where(cluster => cluster.Center.Chroma >= _chromaticThreshold &&
+				cluster.Share(totalWeight) >= _minChromaticPrimaryShare)
 			.ToList();
 		Cluster primary = chromatic.Count > 0
 			? chromatic.OrderByDescending(cluster => PrimaryScore(cluster, totalWeight)).First()
-			: candidates.OrderByDescending(cluster => NeutralPrimaryScore(cluster, totalWeight)).First();
-		List<Cluster> otherChromatic = chromatic
-			.Where(cluster => cluster != primary && cluster.Representative.DistanceSquared(primary.Representative) >= 0.0025f)
+			: candidates.OrderByDescending(cluster => PrimaryScore(cluster, totalWeight)).First();
+		List<Cluster> secondaryCandidates = candidates
+			.Where(cluster => cluster != primary &&
+				cluster.Center.DistanceSquared(primary.Center) >= 0.0025f &&
+				(cluster.Center.Chroma < _chromaticThreshold
+					? cluster.Share(totalWeight) >= _minNeutralSecondaryShare
+					: cluster.Share(totalWeight) >= _minChromaticSecondaryShare))
 			.ToList();
-		Cluster? secondary = otherChromatic.Count > 0
-			? otherChromatic.OrderByDescending(cluster => SecondaryScore(cluster, primary, totalWeight)).First()
+		Cluster? secondary = secondaryCandidates.Count > 0
+			? secondaryCandidates.OrderByDescending(cluster => SecondaryScore(cluster, primary, totalWeight)).First()
 			: null;
-		Cluster highlight = candidates
+		List<Cluster> highlightCandidates = candidates
+			.Where(cluster => cluster.Share(totalWeight) >= _minHighlightShare)
+			.ToList();
+		if (highlightCandidates.Count == 0)
+		{
+			highlightCandidates = candidates;
+		}
+		Cluster highlight = highlightCandidates
 			.OrderByDescending(cluster => HighlightScore(cluster, totalWeight))
 			.ThenByDescending(cluster => cluster.Count)
 			.First();
@@ -56,13 +73,27 @@ public readonly record struct MediaPalette(
 			.ThenByDescending(cluster => cluster.Count)
 			.First();
 
-		OkLabColor primaryColor = primary.Representative;
+		OkLabColor primaryColor = primary.Center;
 		OkLabColor secondaryColor = secondary is { } secondaryCluster
-			? secondaryCluster.Representative
+			? secondaryCluster.Center
 			: MakeSecondaryVariant(primaryColor);
 		OkLabColor highlightColor = EnsureLightEnough(highlight.Center, primaryColor, secondaryColor);
 		OkLabColor depthColor = EnsureDarkEnough(depth.Center, primaryColor, secondaryColor);
-		return new MediaPalette(primaryColor, secondaryColor, highlightColor, depthColor);
+		Cluster accentCluster = primary;
+		if (primary.Center.Chroma < _chromaticThreshold)
+		{
+			List<Cluster> accentCandidates = candidates
+				.Where(cluster => cluster.Center.Chroma >= _chromaticThreshold &&
+					cluster.Share(totalWeight) >= _minChromaticSecondaryShare)
+				.ToList();
+			if (accentCandidates.Count > 0)
+			{
+				accentCluster = accentCandidates
+					.OrderByDescending(cluster => cluster.Center.Chroma * MathF.Sqrt(cluster.Share(totalWeight)))
+					.First();
+			}
+		}
+		return new MediaPalette(primaryColor, secondaryColor, highlightColor, depthColor, accentCluster.Center);
 	}
 
 	private static (List<Cluster> Merged, long TotalWeight) BuildClusters(IReadOnlyList<RgbColor> colors)
@@ -122,7 +153,9 @@ public readonly record struct MediaPalette(
 				{
 					nearest = MathF.Min(nearest, point.Color.DistanceSquared(centers[existing]));
 				}
-				double score = Math.Sqrt(nearest) * Math.Sqrt(point.Count);
+				// Large regions claim cluster centres first; tiny confetti must not
+				// consume a centre just because it is far from the current palette.
+				double score = Math.Sqrt(nearest) * point.Count;
 				if (score > bestScore)
 				{
 					bestScore = score;
@@ -199,14 +232,13 @@ public readonly record struct MediaPalette(
 			}
 		}
 
-		// Recompute final membership and capture each cluster's most vivid meaningful bin.
+		// Recompute final membership. The representative is the area-weighted
+		// cluster mean; a single saturated bin inside a cluster is not allowed
+		// to stand in for all of it.
 		Array.Clear(sumL);
 		Array.Clear(sumA);
 		Array.Clear(sumB);
 		Array.Clear(counts);
-		int[] peakIndex = new int[count];
-		Array.Fill(peakIndex, -1);
-		float[] peakScore = new float[count];
 		for (int index = 0; index < points.Length; index++)
 		{
 			SamplePoint point = points[index];
@@ -225,12 +257,6 @@ public readonly record struct MediaPalette(
 			sumA[nearest] += point.Color.A * point.Count;
 			sumB[nearest] += point.Color.B * point.Count;
 			counts[nearest] += point.Count;
-			float score = point.Color.Chroma * MathF.Sqrt(point.Count);
-			if (score > peakScore[nearest])
-			{
-				peakScore[nearest] = score;
-				peakIndex[nearest] = index;
-			}
 		}
 		List<Cluster> clusters = new List<Cluster>(count);
 		for (int clusterIndex = 0; clusterIndex < count; clusterIndex++)
@@ -244,16 +270,7 @@ public readonly record struct MediaPalette(
 				(float)(sumL[clusterIndex] * inverse),
 				(float)(sumA[clusterIndex] * inverse),
 				(float)(sumB[clusterIndex] * inverse));
-			OkLabColor representative = mean;
-			if (peakIndex[clusterIndex] >= 0)
-			{
-				OkLabColor peak = points[peakIndex[clusterIndex]].Color;
-				if (peak.Chroma >= 0.035f && peak.Chroma > mean.Chroma + 0.018f)
-				{
-					representative = peak;
-				}
-			}
-			clusters.Add(new Cluster(mean, representative, counts[clusterIndex]));
+			clusters.Add(new Cluster(mean, counts[clusterIndex]));
 		}
 		return clusters.ToArray();
 	}
@@ -282,7 +299,7 @@ public readonly record struct MediaPalette(
 			int target = -1;
 			for (int index = 0; index < merged.Count; index++)
 			{
-				if (MathF.Sqrt(merged[index].Representative.DistanceSquared(cluster.Representative)) < _mergeDistance)
+				if (MathF.Sqrt(merged[index].Center.DistanceSquared(cluster.Center)) < _mergeDistance)
 				{
 					target = index;
 					break;
@@ -301,10 +318,7 @@ public readonly record struct MediaPalette(
 				(float)(existing.Center.L * existingWeight + cluster.Center.L * addedWeight),
 				(float)(existing.Center.A * existingWeight + cluster.Center.A * addedWeight),
 				(float)(existing.Center.B * existingWeight + cluster.Center.B * addedWeight));
-			OkLabColor representative = existing.Representative.Chroma >= cluster.Representative.Chroma
-				? existing.Representative
-				: cluster.Representative;
-			merged[target] = new Cluster(center, representative, combined);
+			merged[target] = new Cluster(center, combined);
 		}
 		return merged;
 	}
@@ -312,26 +326,21 @@ public readonly record struct MediaPalette(
 	private static float PrimaryScore(Cluster cluster, long totalWeight)
 	{
 		float share = cluster.Share(totalWeight);
-		float chroma = cluster.Representative.Chroma;
-		float lightness = 0.88f + 0.12f * MathF.Min(1f, cluster.Representative.L * 1.4f);
-		return chroma * MathF.Sqrt(share + 0.008f) * lightness;
-	}
-
-	private static float NeutralPrimaryScore(Cluster cluster, long totalWeight)
-	{
-		float share = cluster.Share(totalWeight);
-		float lightness = 0.82f + 0.18f * MathF.Min(1f, cluster.Representative.L * 1.4f);
-		return (cluster.Representative.Chroma + 0.008f) * MathF.Sqrt(share) * lightness;
+		float chroma = MathF.Min(cluster.Center.Chroma, 0.12f);
+		float chromaNudge = 1f + 0.18f * (chroma / 0.12f);
+		float lightnessNudge = 0.94f + 0.06f * MathF.Min(1f, cluster.Center.L * 1.4f);
+		return share * chromaNudge * lightnessNudge;
 	}
 
 	private static float SecondaryScore(Cluster cluster, Cluster primary, long totalWeight)
 	{
 		float share = cluster.Share(totalWeight);
-		float distance = MathF.Sqrt(cluster.Representative.DistanceSquared(primary.Representative));
-		float chroma = cluster.Representative.Chroma;
-		float separation = 0.35f + 0.75f * HueSeparation(cluster.Representative, primary.Representative);
-		separation *= 0.8f + 0.2f * MathF.Min(1f, distance / 0.22f);
-		return chroma * MathF.Sqrt(share + 0.015f) * separation;
+		float distance = MathF.Sqrt(cluster.Center.DistanceSquared(primary.Center));
+		float chroma = MathF.Min(cluster.Center.Chroma, 0.14f);
+		float chromaWeight = 0.55f + 0.9f * MathF.Min(1f, chroma / 0.08f);
+		float separation = 0.92f + 0.08f * HueSeparation(cluster.Center, primary.Center);
+		separation *= 0.85f + 0.15f * MathF.Min(1f, distance / 0.22f);
+		return share * chromaWeight * separation;
 	}
 
 	private static float HueSeparation(OkLabColor first, OkLabColor second)
@@ -351,7 +360,7 @@ public readonly record struct MediaPalette(
 	private static float HighlightScore(Cluster cluster, long totalWeight)
 	{
 		float share = cluster.Share(totalWeight);
-		return cluster.Center.L + 0.22f * MathF.Sqrt(share) + 0.18f * MathF.Min(cluster.Center.Chroma, 0.2f);
+		return cluster.Center.L + 0.28f * MathF.Sqrt(share) + 0.08f * MathF.Min(cluster.Center.Chroma, 0.16f);
 	}
 
 	private static OkLabColor MakeSecondaryVariant(OkLabColor primary)
@@ -415,7 +424,7 @@ public readonly record struct MediaPalette(
 
 	private readonly record struct SamplePoint(OkLabColor Color, long Count);
 
-	private readonly record struct Cluster(OkLabColor Center, OkLabColor Representative, long Count)
+	private readonly record struct Cluster(OkLabColor Center, long Count)
 	{
 		public float Share(long totalWeight) => (float)((double)Count / Math.Max(1, totalWeight));
 	}
@@ -440,6 +449,12 @@ public readonly record struct MediaBackdropPalette(
 {
 	public static MediaBackdropPalette From(MediaPalette source, MediaBackdropTone tone)
 	{
+		float darkPrimaryLightness = source.Primary.Chroma < 0.012f
+			? 0.22f + 0.17f * Math.Clamp(source.Primary.L, 0f, 1f)
+			: 0.34f;
+		float darkSecondaryLightness = source.Secondary.Chroma < 0.012f
+			? 0.20f + 0.14f * Math.Clamp(source.Secondary.L, 0f, 1f)
+			: 0.29f;
 		MediaBackdropPalette shaped = tone switch
 		{
 			MediaBackdropTone.Light => new MediaBackdropPalette(
@@ -453,10 +468,10 @@ public readonly record struct MediaBackdropPalette(
 				Shape(source.Secondary, 0.9f, 0.8f, 0.095f),
 				Shape(source.Highlight, 0.97f, 0.5f, 0.055f)),
 			_ => new MediaBackdropPalette(
-				Shape(source.Depth, 0.175f, 0.45f, 0.055f),
-				Shape(source.Primary, 0.39f, 1.05f, 0.135f),
-				Shape(source.Secondary, 0.335f, 1.0f, 0.125f),
-				Shape(source.Highlight, 0.635f, 0.65f, 0.095f))
+				Shape(source.Depth, 0.15f, 0.40f, 0.045f),
+				Shape(source.Primary, darkPrimaryLightness, 0.92f, 0.115f),
+				Shape(source.Secondary, darkSecondaryLightness, 0.86f, 0.105f),
+				Shape(source.Highlight, 0.61f, 0.60f, 0.085f))
 		};
 		// Pure whites, silvers and creams carry no hue of their own. Tint the light with
 		// the primary so the bloom stays part of the artwork's colour story.

@@ -12,8 +12,6 @@ public record struct AlbumTint(RgbColor Text, RgbColor Strong)
 
 	private const double _minSaturation = 0.12;
 
-	private const float _palettePrimaryChroma = 0.022f;
-
 	private const float _paletteNeutralChroma = 0.006f;
 
 	private const float _paletteStrongChromaMin = 0.045f;
@@ -69,18 +67,7 @@ public record struct AlbumTint(RgbColor Text, RgbColor Strong)
 	// dropping back to the theme accent. Near-neutral covers keep their silver/grey.
 	public static AlbumTint FromPalette(MediaPalette palette)
 	{
-		OkLabColor source = palette.Primary;
-		if (source.Chroma < _palettePrimaryChroma)
-		{
-			if (palette.Highlight.Chroma > source.Chroma)
-			{
-				source = palette.Highlight;
-			}
-			if (palette.Secondary.Chroma > source.Chroma)
-			{
-				source = palette.Secondary;
-			}
-		}
+		OkLabColor source = palette.Accent;
 		bool neutral = source.Chroma < _paletteNeutralChroma;
 		float strongChroma = neutral ? 0f : Math.Clamp(source.Chroma, _paletteStrongChromaMin, _paletteStrongChromaMax);
 		float textChroma = neutral ? 0f : Math.Clamp(source.Chroma * 0.85f, _paletteTextChromaMin, _paletteTextChromaMax);
