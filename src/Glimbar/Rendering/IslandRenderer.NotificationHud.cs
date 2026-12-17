@@ -1,4 +1,5 @@
 using System;
+using Glimbar.Core.Agents;
 using Glimbar.Platform.Windows;
 using Glimbar.Scene;
 using SkiaSharp;
@@ -114,7 +115,11 @@ public sealed partial class IslandRenderer
 		{
 			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(31f * opacity));
 			DrawRoundRect(canvas, iconBounds, iconRadius, _fillPaint);
-			if (notification.Glyph != NoticeGlyph.None)
+			if (GetNoticeAgentKind(notification.Glyph) is AgentKind agentKind)
+			{
+				DrawAgentBrandGlyph(canvas, agentKind, iconBounds.MidX, iconBounds.MidY, iconSize * 0.54f, GetAgentKindColor(agentKind).WithAlpha(alpha));
+			}
+			else if (notification.Glyph != NoticeGlyph.None)
 			{
 				DrawNoticeGlyph(canvas, notification.Glyph, iconBounds.MidX, iconBounds.MidY, iconSize * 0.5f, GetForegroundColor().WithAlpha((byte)(224f * opacity)));
 			}

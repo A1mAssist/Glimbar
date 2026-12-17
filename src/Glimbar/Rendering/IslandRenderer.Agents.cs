@@ -67,7 +67,7 @@ public sealed partial class IslandRenderer
 		}
 		float midY = rect.MidY;
 		float avatarCenterX = rect.Left + 20f;
-		DrawAgentAvatar(canvas, SKRect.Create(avatarCenterX - 8f, midY - 8f, 16f, 16f), lead, false, opacity, false, panel.Now, true);
+		DrawAgentAvatar(canvas, SKRect.Create(avatarCenterX - 8f, midY - 8f, 16f, 16f), lead, false, opacity, false);
 		float contentRight = rect.Right - 14f;
 		string elapsed = FormatShortDuration(panel.Now - lead.Since);
 		_textPaint.Color = GetMutedTextColor(153, opacity);
@@ -330,7 +330,7 @@ public sealed partial class IslandRenderer
 			DrawAgentWorkingHighlight(canvas, rect, radius, agentColor, opacity);
 		}
 		SKRect avatar = SKRect.Create(rect.Left + 8f, rect.MidY - 14f, 28f, 28f);
-		DrawAgentAvatar(canvas, avatar, session, isCompact, opacity, true, time);
+		DrawAgentAvatar(canvas, avatar, session, isCompact, opacity, true);
 		float textRight = rect.Right - 11f;
 		string elapsed = FormatShortDuration(time - session.Since);
 		_textPaint.Color = GetMutedTextColor(140, opacity);

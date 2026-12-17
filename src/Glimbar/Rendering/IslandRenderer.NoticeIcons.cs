@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Glimbar.Core.Agents;
 using Glimbar.Scene;
 using Glimbar.Platform.Windows;
 using SkiaSharp;
@@ -67,6 +68,11 @@ public sealed partial class IslandRenderer
 
 	private void DrawNoticeGlyph(SKCanvas canvas, NoticeGlyph glyph, float x, float y, float size, SKColor color)
 	{
+		if (GetNoticeAgentKind(glyph) is AgentKind agentKind)
+		{
+			DrawAgentBrandGlyph(canvas, agentKind, x, y, size, color);
+			return;
+		}
 		GlimbarIcon? iconGlyph = glyph switch
 		{
 			NoticeGlyph.Files => GlimbarIcon.Folder,
@@ -90,6 +96,14 @@ public sealed partial class IslandRenderer
 			IconPainter.DrawCenteredIcon(canvas, icon, x, y, size, color);
 		}
 	}
+
+	private static AgentKind? GetNoticeAgentKind(NoticeGlyph glyph) => glyph switch
+	{
+		NoticeGlyph.AgentClaude => AgentKind.Claude,
+		NoticeGlyph.AgentCodex => AgentKind.Codex,
+		NoticeGlyph.AgentAntigravity => AgentKind.Antigravity,
+		_ => null
+	};
 
 	private string FormatNoticeTime(DateTimeOffset time)
 	{

@@ -5,6 +5,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using Glimbar.App;
+using Glimbar.Core.Agents;
+using Glimbar.Platform.Graphics;
+using Glimbar.Windowing;
 
 namespace Glimbar.Platform.Interop;
 
@@ -16,7 +19,9 @@ internal static class AgentWindowActivator
 
 	private const uint GetOwner = 4u;
 
-	private const int ShowRestore = 9;
+	private const int ExtendedStyle = -20;
+
+	private const long ToolWindowStyle = 0x80L;
 
 	[DllImport("user32.dll", EntryPoint = "EnumWindows")]
 	private static extern bool EnumWindows(EnumWindowsProc callback, nint lParam);
@@ -30,42 +35,38 @@ internal static class AgentWindowActivator
 	[DllImport("user32.dll", EntryPoint = "GetWindow")]
 	private static extern nint GetWindow(nint windowHandle, uint command);
 
-	[DllImport("user32.dll", EntryPoint = "IsIconic")]
-	private static extern bool IsIconic(nint hwnd);
+	[DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+	private static extern nint GetWindowLongPtr(nint hwnd, int index);
 
-	[DllImport("user32.dll", EntryPoint = "ShowWindow")]
-	private static extern bool ShowWindow(nint hwnd, int command);
+	[DllImport("user32.dll", EntryPoint = "GetWindowTextLengthW")]
+	private static extern int GetWindowTextLength(nint hwnd);
 
-	[DllImport("user32.dll", EntryPoint = "SetForegroundWindow")]
-	private static extern bool SetForegroundWindow(nint hwnd);
+	public static bool TryActivateAppWindow(int processId) => TryActivateAppWindow(processId, null);
 
-	public static bool TryActivateAppWindow(int processId)
+	public static bool TryActivateAppWindow(int? processId, AgentKind? agentKind)
 	{
 		try
 		{
-			nint hwnd = FindAppWindow(processId);
+			nint hwnd = FindAppWindow(processId, agentKind);
 			if (hwnd == 0)
 			{
 				return false;
 			}
-			if (IsIconic(hwnd))
-			{
-				ShowWindow(hwnd, ShowRestore);
-			}
-			return SetForegroundWindow(hwnd);
+			TaskbarActivator.ActivateWindow(hwnd);
+			return true;
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("Agent terminal: " + exception.Message);
+			AppLogger.Log("Agent window: " + exception.Message);
 			return false;
 		}
 	}
 
-	public static string GetAppDisplayName(int processId)
+	public static string GetAppDisplayName(int processId, AgentKind? agentKind = null)
 	{
 		try
 		{
-			nint hwnd = FindAppWindow(processId);
+			nint hwnd = FindAppWindow(processId, agentKind);
 			if (hwnd == 0)
 			{
 				return "";
@@ -89,35 +90,71 @@ internal static class AgentWindowActivator
 		}
 	}
 
-	private static nint FindAppWindow(int processId)
+	private static nint FindAppWindow(int? processId, AgentKind? agentKind)
 	{
 		var processes = ProcessSnapshot.ReadProcessTable();
 		var windows = GetVisibleWindows();
+		int currentId = processId ?? 0;
 		for (int index = 0; index < MaxAncestorCount; index++)
 		{
-			if (processId <= 4)
+			if (currentId <= 4)
 			{
 				break;
 			}
-			if (windows.TryGetValue(processId, out var hwnd))
+			if (windows.TryGetValue(currentId, out var hwnd))
 			{
 				return hwnd;
 			}
 			foreach (var (childId, child) in processes)
 			{
-				if (child.Parent == processId && child.Exe.Equals("conhost.exe", StringComparison.OrdinalIgnoreCase)
+				if (child.Parent == currentId && child.Exe.Equals("conhost.exe", StringComparison.OrdinalIgnoreCase)
 					&& windows.TryGetValue(childId, out var consoleWindow))
 				{
 					return consoleWindow;
 				}
 			}
-			if (!processes.TryGetValue(processId, out var process) || process.Parent == processId)
+			if (!processes.TryGetValue(currentId, out var process) || process.Parent == currentId)
 			{
 				break;
 			}
-			processId = process.Parent;
+			currentId = process.Parent;
+		}
+		return agentKind is AgentKind kind ? FindKnownAgentAppWindow(kind, processes, windows) : 0;
+	}
+
+	private static nint FindKnownAgentAppWindow(AgentKind kind, Dictionary<int, (int Parent, string Exe)> processes, Dictionary<int, nint> windows)
+	{
+		foreach (var (processId, hwnd) in windows)
+		{
+			if (processId <= 4 || processId == Environment.ProcessId)
+			{
+				continue;
+			}
+			string exeName = processes.TryGetValue(processId, out var process) ? process.Exe : "";
+			string imagePath = GameProcessDetector.QueryProcessImagePath(processId);
+			if (MatchesKnownAgentApp(kind, exeName, imagePath))
+			{
+				return hwnd;
+			}
 		}
 		return 0;
+	}
+
+	private static bool MatchesKnownAgentApp(AgentKind kind, string exeName, string imagePath)
+	{
+		string fileName = imagePath.Length > 0 ? Path.GetFileName(imagePath) : exeName;
+		return kind switch
+		{
+			AgentKind.Codex => imagePath.Contains("\\OpenAI.Codex_", StringComparison.OrdinalIgnoreCase) ||
+				(imagePath.Contains("Codex", StringComparison.OrdinalIgnoreCase) &&
+					(fileName.Equals("ChatGPT.exe", StringComparison.OrdinalIgnoreCase) || fileName.Equals("codex.exe", StringComparison.OrdinalIgnoreCase))),
+			AgentKind.Claude => fileName.Equals("Claude.exe", StringComparison.OrdinalIgnoreCase) ||
+				imagePath.Contains("\\AnthropicClaude\\", StringComparison.OrdinalIgnoreCase) ||
+				imagePath.Contains("\\Claude\\", StringComparison.OrdinalIgnoreCase),
+			AgentKind.Antigravity => fileName.Equals("Antigravity.exe", StringComparison.OrdinalIgnoreCase) ||
+				imagePath.Contains("\\Antigravity\\", StringComparison.OrdinalIgnoreCase),
+			_ => false
+		};
 	}
 
 	private static Dictionary<int, nint> GetVisibleWindows()
@@ -126,6 +163,10 @@ internal static class AgentWindowActivator
 		EnumWindows((nint hwnd, nint lParam) =>
 		{
 			if (!IsWindowVisible(hwnd) || GetWindow(hwnd, GetOwner) != 0)
+			{
+				return true;
+			}
+			if (((long)GetWindowLongPtr(hwnd, ExtendedStyle) & ToolWindowStyle) != 0 || GetWindowTextLength(hwnd) == 0)
 			{
 				return true;
 			}

@@ -57,10 +57,6 @@ public sealed partial class IslandRenderer : IDisposable
 		new SKColor(100, 210, byte.MaxValue)
 	};
 
-	private readonly Dictionary<(float Width, float Height, float Radius), (SKPath Path, SKPathMeasure Measure)> _roundRectMeasureCache = new Dictionary<(float, float, float), (SKPath, SKPathMeasure)>();
-
-	private readonly SKPathBuilder _measurePathBuilder = new SKPathBuilder();
-
 	private readonly Dictionary<(string Text, SKFont Font, float Width, int MaxLines), string[]> _wrappedTextCache = new();
 
 	private SKSurface? _analogClockSurface;

@@ -20,7 +20,7 @@ public sealed partial class IslandRenderer
 		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.ChevronLeft, headerRect.Left + 6f, top + 13f, 16f, GetForegroundColor().WithAlpha((byte)(204f * opacity)));
 		RegisterHit(IslandHit.AgentBack, SKRect.Create(headerRect.Left - 6f, top - 2f, 26f, 30f));
 		SKRect avatar = SKRect.Create(headerRect.Left + 22f, top + 1f, 24f, 24f);
-		DrawAgentAvatar(canvas, avatar, session, false, opacity, false, state.Now);
+		DrawAgentAvatar(canvas, avatar, session, false, opacity, false);
 		float right = headerRect.Right;
 		string elapsed = FormatShortDuration(state.Now - session.Since);
 		_textPaint.Color = GetMutedTextColor(140, opacity);
@@ -160,9 +160,10 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawAgentActionBar(SKCanvas canvas, SKRect rect, SKRect footerRect, AgentSession session, bool? isExpanded, string message, float opacity)
+	private void DrawAgentActionBar(SKCanvas canvas, SKRect rect, SKRect footerRect, AgentSession session, bool? isExpanded, string hostApp, float opacity)
 	{
 		bool isWaiting = session.State == AgentState.Waiting;
+		bool hasHostApp = hostApp.Length > 0;
 		List<(GlimbarIcon Icon, string Label, IslandHit Hit, bool Primary)> actions = new();
 		if (isExpanded != false)
 		{
@@ -181,19 +182,21 @@ public sealed partial class IslandRenderer
 				actions.Add((GlimbarIcon.SquarePen, GlimbarLocalization.Translate("New chat"), IslandHit.AgentNew, false));
 			}
 		}
-		if (session.Pid.HasValue)
+		if (session.Pid.HasValue || session.Agent != AgentKind.Custom)
 		{
 			if (isExpanded == false)
 			{
-				actions.Add((GlimbarIcon.ExternalLink, (message.Length > 0) ? GlimbarLocalization.TranslateFormat("Open {0}", message) : GlimbarLocalization.Translate("Open its window"), IslandHit.AgentTerminal, true));
+				actions.Add((GlimbarIcon.ExternalLink, hasHostApp ? GlimbarLocalization.TranslateFormat("Open {0}", hostApp) : GlimbarLocalization.Translate("Open its window"), IslandHit.AgentTerminal, true));
 			}
 			else
 			{
-				actions.Add((GlimbarIcon.Terminal, GlimbarLocalization.Translate("Terminal"), IslandHit.AgentTerminal, isWaiting));
+				actions.Add((hasHostApp ? GlimbarIcon.ExternalLink : GlimbarIcon.Terminal, hasHostApp ? GlimbarLocalization.TranslateFormat("Open {0}", hostApp) : GlimbarLocalization.Translate("Terminal"), IslandHit.AgentTerminal, isWaiting));
 			}
 		}
 		float[] buttonWidths = actions.Select(action => 32f + MeasureTextWidth(_captionFont, action.Label) + 12f).ToArray();
-		string hint = (((isExpanded != false) & isWaiting) ? GlimbarLocalization.Translate("Answer it in its terminal.") : "");
+		string hint = (((isExpanded != false) & isWaiting)
+			? (hasHostApp ? GlimbarLocalization.TranslateFormat("Answer it in {0}.", hostApp) : GlimbarLocalization.Translate("Answer it in its terminal."))
+			: "");
 		float hintWidth = ((hint.Length > 0) ? MathF.Min(MeasureTextWidth(_captionFont, hint), footerRect.Width - buttonWidths.Sum() - 16f) : 0f);
 		float barWidth = buttonWidths.Sum() + 8f * (float)Math.Max(0, actions.Count - 1) + ((hintWidth > 0f) ? (hintWidth + 14f) : 0f);
 		float left = footerRect.MidX - barWidth / 2f;

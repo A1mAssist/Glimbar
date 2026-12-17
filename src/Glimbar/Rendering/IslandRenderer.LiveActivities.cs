@@ -206,7 +206,7 @@ public sealed partial class IslandRenderer
 					AgentSession? agent = content.Agents.Lead;
 					if (agent is not null)
 					{
-						DrawAgentAvatar(canvas, SKRect.Create(midX - 8f, iconY - 8f, 16f, 16f), agent, false, opacity, false, content.Agents.Now, true);
+						DrawAgentAvatar(canvas, SKRect.Create(midX - 8f, iconY - 8f, 16f, 16f), agent, false, opacity, false);
 					}
 					break;
 				}

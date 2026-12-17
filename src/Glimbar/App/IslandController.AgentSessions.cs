@@ -150,7 +150,7 @@ internal sealed partial class IslandController
 		}
 
 		if (_activeAgentSession.Pid is int pid && ShouldRefreshAgentInputStatus(pid, _activeAgentSession.State, nowSeconds))
-			RefreshAgentInputStatus(pid, _activeAgentSession.State, nowSeconds);
+			RefreshAgentInputStatus(pid, _activeAgentSession.Agent, _activeAgentSession.State, nowSeconds);
 		RefreshAgentTranscriptPreview(nowSeconds);
 	}
 
@@ -162,7 +162,7 @@ internal sealed partial class IslandController
 			(_agentCanType is false && elapsed > 10);
 	}
 
-	private void RefreshAgentInputStatus(int processId, AgentState state, double nowSeconds)
+	private void RefreshAgentInputStatus(int processId, AgentKind agentKind, AgentState state, double nowSeconds)
 	{
 		bool processChanged = processId != _lastAgentProcessId;
 		_lastAgentProcessId = processId;
@@ -177,7 +177,7 @@ internal sealed partial class IslandController
 		{
 			bool canType = IsSameTrackedProcessInstance(processId) &&
 				await ConsoleInputInjector.CheckConsoleInputAsync(processId).ConfigureAwait(false);
-			string hostApp = canType ? "" : AgentWindowActivator.GetAppDisplayName(processId);
+			string hostApp = canType ? "" : AgentWindowActivator.GetAppDisplayName(processId, agentKind);
 			PostToMainThread(() =>
 			{
 				if (_lastAgentProcessId == processId)

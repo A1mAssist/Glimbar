@@ -16,5 +16,8 @@ public enum NoticeGlyph
 	Camera,
 	Download,
 	Web,
-	Warning
+	Warning,
+	AgentClaude,
+	AgentCodex,
+	AgentAntigravity
 }

@@ -143,7 +143,9 @@ internal sealed partial class IslandController
 	private void ShowAgentSessionNotification(AgentSession session)
 	{
 		var notice = GetAgentNotificationContent(session, _islandMetrics.NotificationSeconds);
-		Action? onClick = session.Pid is int pid ? () => AgentWindowActivator.TryActivateAppWindow(pid) : null;
+		Action? onClick = session.Pid is not null || session.Agent != AgentKind.Custom
+			? () => AgentWindowActivator.TryActivateAppWindow(session.Pid, session.Agent)
+			: null;
 		ShowNotification(notice.Title, notice.Body, onClick, notice.Seconds, notice.Glyph);
 	}
 
@@ -151,17 +153,24 @@ internal sealed partial class IslandController
 		AgentSession session, float notificationSeconds)
 	{
 		string name = IslandRenderer.GetAgentDisplayName(session);
+		NoticeGlyph agentGlyph = session.Agent switch
+		{
+			AgentKind.Claude => NoticeGlyph.AgentClaude,
+			AgentKind.Codex => NoticeGlyph.AgentCodex,
+			AgentKind.Antigravity => NoticeGlyph.AgentAntigravity,
+			_ => NoticeGlyph.Script,
+		};
 		string project = session.Project;
 		if (project.Length == 0)
 			project = name;
 		if (session.State == AgentState.Done)
-			return (GlimbarLocalization.TranslateFormat("{0} finished", name), project, 0f, NoticeGlyph.Script);
+			return (GlimbarLocalization.TranslateFormat("{0} finished", name), project, 0f, agentGlyph);
 
 		string body = session.Detail.Length == 0 ? project : $"{project} · {session.Detail}";
 		return session.State switch
 		{
 			AgentState.Waiting => (GlimbarLocalization.TranslateFormat("{0} needs you", name), body,
-				notificationSeconds + 3f, NoticeGlyph.Script),
+				notificationSeconds + 3f, agentGlyph),
 			AgentState.Error => (GlimbarLocalization.TranslateFormat("{0} stopped", name), body, 0f, NoticeGlyph.Warning),
 			_ => throw new ArgumentOutOfRangeException(nameof(session), session.State, "Unexpected notification state")
 		};
@@ -198,9 +207,9 @@ internal sealed partial class IslandController
 				EndActiveAgentSession();
 				break;
 			case IslandHit.AgentTerminal:
-				if (_activeAgentSession?.Pid is int pid && !AgentWindowActivator.TryActivateAppWindow(pid))
+				if (_activeAgentSession is { } active && !AgentWindowActivator.TryActivateAppWindow(active.Pid, active.Agent))
 					ShowNotification(GlimbarLocalization.Translate("Could not find its window"),
-						GlimbarLocalization.Translate("The terminal it runs in may have closed."), glyph: NoticeGlyph.Script);
+						GlimbarLocalization.Translate("The app or terminal may not be open."), glyph: NoticeGlyph.Script);
 				break;
 			case IslandHit.AgentsClear:
 				_agentSessions = _agentSessions.GetActiveSessions();
