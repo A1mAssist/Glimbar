@@ -351,8 +351,6 @@ public sealed partial class IslandRenderer : IDisposable
 
 	private double _trackPlaybackSeconds;
 
-	private double _backgroundPlaybackSeconds;
-
 	private string _lastMediaAppId = "";
 
 	private string _lastTrackTitle = "";

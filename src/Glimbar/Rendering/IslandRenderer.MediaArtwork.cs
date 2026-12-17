@@ -31,8 +31,9 @@ public sealed partial class IslandRenderer
 		bool expanded = controller.ExpandedOpacity > 0.001f;
 		UpdateTrackIdentity(media, expanded);
 		SyncAlbumArtwork(artwork);
-		var (targetText, targetAccent) = ResolveAlbumColors(_musicCardArtwork?.AlbumTint);
 		float deltaSeconds = _frameDeltaSeconds;
+		bool backdropAnimating = UpdateBackdropPalette(deltaSeconds);
+		var (targetText, targetAccent) = ResolveAlbumColors(_musicCardArtwork?.AlbumTint);
 		if (!_albumColorsInitialized || ReduceMotion)
 		{
 			_albumTextColor = targetText;
@@ -55,12 +56,16 @@ public sealed partial class IslandRenderer
 		if (media.IsPlaying)
 		{
 			_trackPlaybackSeconds += deltaSeconds;
-			_backgroundPlaybackSeconds += deltaSeconds;
+		}
+		if (backdropAnimating)
+		{
+			NeedsRedraw = true;
 		}
 		if (expanded && (IsAnimationPending(_playingAmount, playing)
 			|| IsAnimationPending(_pausedAmount, paused)
 			|| IsAnimationPending(_albumBackgroundAmount, background)
 			|| _albumTextColor != targetText || _albumAccentColor != targetAccent
+			|| backdropAnimating
 			|| _animationClock - _trackTransitionStart < 0.52))
 		{
 			NeedsRedraw = true;
