@@ -9,19 +9,17 @@ public static class TrayIconCache
 {
 	public const int MaxLearnedEntries = 100;
 
-	private const uint _minTrayIconId = 1024u;
+	// WM_USER through the RegisterWindowMessage range. Spotify, for example,
+	// uses 0xE000 as its tray callback message.
+	private const uint _minTrayIconId = 0x0400u;
 
-	private const uint _maxTrayIconId = 49152u;
+	private const uint _maxTrayIconId = 0xFFFFu;
 
 	private static readonly Dictionary<string, TrayClick> _defaultClicks = new Dictionary<string, TrayClick>(StringComparer.OrdinalIgnoreCase) { [TaskbarAppKeyParser.BuildTrayIconKey("NVDisplay.Container.exe", Guid.Empty, 1051u)] = new TrayClick(2816u, 3u) };
 
 	public static bool IsValidCallbackMessage(uint message)
 	{
-		if (message >= 1024)
-		{
-			return message < 49152;
-		}
-		return false;
+		return message >= _minTrayIconId && message <= _maxTrayIconId;
 	}
 
 	public static bool IsUsableClick(TrayClick click)
