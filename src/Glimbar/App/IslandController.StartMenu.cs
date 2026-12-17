@@ -17,7 +17,14 @@ internal sealed partial class IslandController
 {
 	private void OpenStartMenu()
 	{
-		if (CanShowStartMenuOverlay())
+		nint monitor = GetTaskbarWindowHandle();
+		StartMenuOpenRoute route = StartMenuController.PlanStartMenuOpen(
+			_settings.OwnStart,
+			_primaryTaskbarOverlay != null,
+			_secondaryTaskbarOverlays.Count,
+			monitor,
+			StartMenuController.WindowsBuild);
+		if (route == StartMenuOpenRoute.GlimbarOverlay)
 		{
 			ShowStartMenuOverlay(ActiveTaskbarOverlay, OpenTiming.CaptureNow().Asked);
 			return;
@@ -32,8 +39,15 @@ internal sealed partial class IslandController
 		if (wasOpen)
 			return;
 
-		nint monitor = GetTaskbarWindowHandle();
-		if (_secondaryTaskbarOverlays.Count == 0 || monitor == 0)
+		if (route == StartMenuOpenRoute.Windows10Fallback)
+		{
+			StartMenuController.OpenWindows10Fallback(
+				_settings.OwnStart,
+				key => KeyboardInputSender.TrySendChord(key),
+				AppLogger.Log);
+			return;
+		}
+		if (route == StartMenuOpenRoute.WindowsKeyFallback)
 		{
 			KeyboardInputSender.TrySendChord(91);
 			return;

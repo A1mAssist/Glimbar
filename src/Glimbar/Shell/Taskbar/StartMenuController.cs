@@ -11,6 +11,14 @@ using Glimbar.Windowing;
 
 namespace Glimbar.Shell.Taskbar;
 
+internal enum StartMenuOpenRoute
+{
+	GlimbarOverlay,
+	NativePerMonitor,
+	WindowsKeyFallback,
+	Windows10Fallback
+}
+
 internal static class StartMenuController
 {
 	[ComImport]
@@ -77,7 +85,52 @@ internal static class StartMenuController
 	private const uint ClassActivationContext = 1028;
 	private const uint MonitorDefaultToNearest = 2;
 	private const int StartViewFlags = 0;
+	private const int Windows11Build = 22000;
+	private const int Windows10TestBuild = 19045;
 	public const string CommandLineName = "--start-menu-check";
+	internal const string Windows10TestEnvironment = "GLIMBAR_TEST_WINDOWS10_START";
+	internal const string Windows10FallbackMessage =
+		"Win10: Windows Start opens on the primary monitor; Glimbar Start is recommended for per-monitor placement";
+
+	internal static int WindowsBuild { get; } =
+		Environment.GetEnvironmentVariable(Windows10TestEnvironment) == "1"
+			? Windows10TestBuild
+			: Environment.OSVersion.Version.Build;
+
+	internal static bool IsWindows10StartMenuFallback => IsWindows10Build(WindowsBuild);
+
+	internal static bool IsWindows10Build(int windowsBuild) => windowsBuild < Windows11Build;
+
+	internal static StartMenuOpenRoute PlanStartMenuOpen(
+		bool ownStart,
+		bool hasPrimaryOverlay,
+		int secondaryTaskbarCount,
+		nint monitorHandle,
+		int windowsBuild)
+	{
+		if (ownStart && hasPrimaryOverlay)
+		{
+			return StartMenuOpenRoute.GlimbarOverlay;
+		}
+
+		if (IsWindows10Build(windowsBuild))
+		{
+			return StartMenuOpenRoute.Windows10Fallback;
+		}
+
+		return secondaryTaskbarCount == 0 || monitorHandle == 0
+			? StartMenuOpenRoute.WindowsKeyFallback
+			: StartMenuOpenRoute.NativePerMonitor;
+	}
+
+	internal static void OpenWindows10Fallback(bool ownStart, Action<ushort> sendKey, Action<string> log)
+	{
+		if (!ownStart)
+		{
+			log(Windows10FallbackMessage);
+		}
+		sendKey(91);
+	}
 
 	private static readonly Guid ImmersiveShellClassId =
 		new("C2F03A33-21F5-47FA-B4BB-156362A2F239");
@@ -90,7 +143,7 @@ internal static class StartMenuController
 
 	public static bool TryShowStartMenuOnMonitor(nint monitorHandle)
 	{
-		if (monitorHandle == 0)
+		if (monitorHandle == 0 || IsWindows10StartMenuFallback)
 		{
 			return false;
 		}
@@ -177,6 +230,11 @@ internal static class StartMenuController
 
 	public static bool TryDismissStartMenu()
 	{
+		if (IsWindows10StartMenuFallback)
+		{
+			return false;
+		}
+
 		object? shellObject = null;
 		object? startMenuObject = null;
 

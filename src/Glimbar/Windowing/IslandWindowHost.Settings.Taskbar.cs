@@ -1,5 +1,8 @@
 using System;
+using System.Windows;
+using System.Windows.Controls;
 using Glimbar.Core.Security;
+using Glimbar.Shell.Taskbar;
 
 namespace Glimbar.Windowing;
 
@@ -75,8 +78,28 @@ internal static partial class IslandWindowHost
 				Current.TaskbarMediaControls, Toggle((state, enabled) => state with { TaskbarMediaControls = enabled }));
 			var taskbarClockSeconds = BuildToggleRow(Labels.TaskbarClockSeconds,
 				Current.TaskbarClockSeconds, Toggle((state, enabled) => state with { TaskbarClockSeconds = enabled }));
-			var ownStart = BuildToggleRow(Labels.GlimbarStart,
-				Current.OwnStart, Toggle((state, enabled) => state with { OwnStart = enabled }));
+			TextBlock ownStartNote = CreateTextBlock(
+				"On Windows 10, Windows' own Start is placed by the system and usually opens on the primary screen, even with multiple monitors. Keep Glimbar Start on to open Start on the selected screen.",
+				_secondaryTextBrush,
+				11.5);
+			ownStartNote.Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+			ownStartNote.Visibility = StartMenuController.IsWindows10StartMenuFallback
+				? Visibility.Visible
+				: Visibility.Collapsed;
+			ToggleSwitch ownStartToggle = new ToggleSwitch(Current.OwnStart)
+			{
+				VerticalAlignment = VerticalAlignment.Center
+			};
+			Func<bool, bool> ownStartChange = Toggle((state, enabled) => state with { OwnStart = enabled });
+			ownStartToggle.Toggled += requestedState =>
+			{
+				bool appliedState = ownStartChange(requestedState);
+				if (appliedState != requestedState)
+				{
+					ownStartToggle.SetChecked(appliedState, true);
+				}
+			};
+			var ownStart = BuildSettingRow(Labels.GlimbarStart, ownStartToggle, feedback: ownStartNote);
 
 			void RefreshTaskbarRows(bool customTaskbarEnabled)
 			{
