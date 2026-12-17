@@ -45,18 +45,38 @@ public sealed partial class IslandRenderer
 		if (hasSessionMeter)
 		{
 			if (_visualizerLevel <= 0f) return 0f;
-			float columnGain = 0.55f + 0.28f * column; // bass column swings widest, treble stays calmer
-			return Math.Clamp(_visualizerLevel * columnGain * (0.45f + 0.55f * swing), 0f, 1f);
+			float columnGain = 0.62f + 0.20f * column;
+			return Math.Clamp(_visualizerLevel * columnGain * (0.28f + 0.72f * swing), 0f, 1f);
 		}
 		// No per-app meter for this source (store apps, some web players):
 		// keep a gentle scripted motion instead of a dead indicator.
 		return 0.30f + 0.30f * swing;
 	}
 
+	// Core Audio's MasterPeakValue is linear amplitude; normal music rarely approaches 1.
+	// Compress the low end so a small four-column indicator still shows useful movement.
+	private static float ShapeVisualizerPeak(float peak)
+	{
+		peak = Math.Clamp(peak, 0f, 1f);
+		return 1f - MathF.Exp(-4f * peak);
+	}
+
+	private float SmoothVisualizerLevel(float current, float target)
+	{
+		target = Math.Clamp(target, 0f, 1f);
+		if (ReduceMotion)
+		{
+			return target;
+		}
+		// Keep the attack crisp while shortening the release tail so beats separate clearly.
+		float rate = target > current ? 45f : 8f;
+		return current + (target - current) * (1f - MathF.Exp(-_frameDeltaSeconds * rate));
+	}
+
 	private void DrawCompactVisualizer(SKCanvas canvas, float right, float centerY, float opacity, bool playing, double nowSeconds)
 	{
 		const int columns = 4;
-		_visualizerLevel = SmoothAudioLevel(_visualizerLevel, playing ? MediaLevel : 0f);
+		_visualizerLevel = SmoothVisualizerLevel(_visualizerLevel, playing ? ShapeVisualizerPeak(MediaLevel) : 0f);
 		if (playing && _visualizerLevel > 0.004f)
 		{
 			RequestAnimationFrameIfMotionEnabled("DrawCompactVisualizer");
@@ -69,13 +89,13 @@ public sealed partial class IslandRenderer
 			float level = playing ? GetVisualizerLevel(column, nowSeconds, MediaMeterAvailable) : 0f;
 			if (UseVisualizerBars)
 			{
-				float halfHeight = MathF.Max(3f, 16f * level) / 2f;
+				float halfHeight = (3f + 16f * level) / 2f;
 				var bar = new SKRect(left, centerY - halfHeight, left + 3f, centerY + halfHeight);
 				canvas.DrawRoundRect(bar, 1.5f, 1.5f, _fillPaint);
 				continue;
 			}
 
-			int rows = Math.Clamp((int)MathF.Round(level * 4f), 1, 4);
+			int rows = Math.Clamp(1 + (int)MathF.Floor(level * 4f), 1, 4);
 			for (int row = 0; row < rows; row++)
 			{
 				float top = centerY + 8.25f - (row + 1) * 3f - row * 1.5f;
