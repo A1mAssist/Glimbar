@@ -2,6 +2,28 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.0.4] - 2026-12-17
+
+### Added
+
+- Added automatic update checks after startup and every six hours for installed and portable copies. A new version appears as an island notice that opens **Settings → About → Updates**; a downloaded update waiting for a restart is recognized as well, and each version is announced once per run.
+- Added a refreshed About page with a version card, automatic-update details, an app-data folder shortcut, and links to GitHub, the changelog, license, and privacy policy.
+- Added animated open, close, minimize, and taskbar-restore transitions for the Settings window; maximize and restore switch directly. The motion respects the animation-speed and reduced-motion settings.
+- Expanded the Glimbar tray menu with Phone Share when enabled, a Quick Launch submenu for pinned launcher apps, Restart Glimbar, and Restart and update when a downloaded update is pending.
+- Added visual choice cards for pets, island surfaces, and progress bars in Settings, with keyboard navigation and live previews.
+
+### Changed
+
+- Streamlined the Glimbar tray menu around quick actions and Settings.
+- Refined Settings option pills with compact sizing, a softer focus-aware selection style, and improved wrapping.
+- Album palette extraction is now area-led: large colour regions choose the palette, tiny saturated details no longer dominate, and neutral covers keep a vivid accent.
+- Trimmed unused .NET framework satellite-language resources from release packages, keeping English and Simplified Chinese.
+
+### Fixed
+
+- Fixed tray popup placement while custom taskbar slots animate, and corrected the icon-size and location callback used for Explorer tray icons.
+- Preserved the settings page layout and selection state when option pills wrap or resize.
+
 ## [1.0.3] - 2026-12-17
 
 ### Added
