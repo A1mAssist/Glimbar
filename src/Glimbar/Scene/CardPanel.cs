@@ -12,5 +12,6 @@ public enum CardPanel
 	Controls,
 	Launcher,
 	Notifications,
-	Agents
+	Agents,
+	Proxy
 }

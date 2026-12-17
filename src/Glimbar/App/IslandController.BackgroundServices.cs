@@ -74,6 +74,11 @@ internal sealed partial class IslandController
 		{
 			_shelfItemsSnapshot = _shelfService.Items.ToArray();
 		};
+		_proxyControlService.Changed += () => PostToMainThread(() =>
+		{
+			if (IsCardPanelVisible(CardPanel.Proxy))
+				InvalidateIsland();
+		});
 	}
 
 	private void ConfigurePriceTicker(string expression)

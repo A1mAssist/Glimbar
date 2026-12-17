@@ -60,6 +60,7 @@ internal sealed partial class IslandController
 		_connectivityMonitor.Dispose();
 		_websiteWidgetService.Dispose();
 		_currencyRateService.Dispose();
+		_proxyControlService.Dispose();
 		_screenTimeTracker.SaveIfDirty();
 		DisposeWidgetServices();
 		_lyricsService.Dispose();

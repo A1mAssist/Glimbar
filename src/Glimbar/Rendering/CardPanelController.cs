@@ -105,7 +105,7 @@ internal static class CardPanelModeRules
 
 public sealed class CardPanelController
 {
-	public static readonly CardPanel[] TabOrder = new CardPanel[10]
+	public static readonly CardPanel[] TabOrder = new CardPanel[11]
 	{
 		CardPanel.Media,
 		CardPanel.Notifications,
@@ -114,6 +114,7 @@ public sealed class CardPanelController
 		CardPanel.Clipboard,
 		CardPanel.Widgets,
 		CardPanel.Controls,
+		CardPanel.Proxy,
 		CardPanel.Launcher,
 		CardPanel.Tiles,
 		CardPanel.Call
@@ -229,6 +230,8 @@ public sealed class CardPanelController
 	public bool NotificationsEnabled { get; set; } = true;
 
 	public bool AgentsEnabled { get; set; }
+
+	public bool ProxyEnabled { get; set; }
 
 	public bool TilesEnabled { get; private set; }
 
@@ -406,6 +409,7 @@ public sealed class CardPanelController
 			CardPanel.Launcher => LauncherEnabled,
 			CardPanel.Notifications => NotificationsEnabled,
 			CardPanel.Agents => AgentsEnabled,
+			CardPanel.Proxy => ProxyEnabled,
 			CardPanel.Tiles => TilesEnabled,
 			_ => true,
 		};
@@ -959,6 +963,7 @@ public sealed class CardPanelController
 			CardPanel.Widgets => ((WidgetColumnCount == 1) ? _metrics.WidgetsOneRowHeight : _metrics.WidgetsHeight) + (ShowTickerStrip ? _metrics.TickerStripHeight : 0f),
 			CardPanel.Call => _metrics.CallHeight,
 			CardPanel.Agents => _metrics.AgentsHeight,
+			CardPanel.Proxy => _metrics.ProxyHeight,
 			CardPanel.Media => _metrics.MusicHeight,
 			_ => _metrics.ExpandedHeight,
 		};

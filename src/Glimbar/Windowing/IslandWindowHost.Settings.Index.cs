@@ -140,6 +140,9 @@ internal static partial class IslandWindowHost
 		Add(Labels.ControlsTab);
 		Add(Labels.PowerButtons, aliases: OptionAliases(Labels.PowerButtonsOptionHelp, "auto", "modes", "plans"));
 		Add(Labels.LauncherTab);
+		Add(Labels.ProxyTab);
+		Add(Labels.ProxyController);
+		Add(Labels.ProxySecret);
 		for (int i = 1; i <= 6; i++) Add(new(GlimbarLocalization.TranslateFormat("Slot {0}", i)));
 		Add(Labels.CallTimer, Actions("Calls"));
 		Add(Labels.MicrophoneHUD);

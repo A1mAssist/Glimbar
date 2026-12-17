@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Diagnostics;
 using Glimbar.Core.Integrations;
+using Glimbar.Core.Proxy;
 using Glimbar.Core.UiSupport;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
@@ -66,4 +67,7 @@ public record struct PanelContent(
 	IReadOnlyDictionary<string, int>? NoticeFronts = null,
 	IReadOnlySet<string>? NoticeExpanded = null,
 	FrameTimeGraph? FrameTimes = null,
-	float? DownloadFraction = null);
+	float? DownloadFraction = null,
+	ProxySnapshot? Proxy = null,
+	bool ProxyListOpen = false,
+	int ProxyScroll = 0);

@@ -115,5 +115,11 @@ public enum IslandHit
 	NoticeStackCollapse,
 	ShelfSelect,
 	ShelfSelectAll,
-	Pet
+	Pet,
+	ProxyMode,
+	ProxyList,
+	ProxyNode,
+	ProxyDelay,
+	ProxyRetry,
+	ProxySettings
 }

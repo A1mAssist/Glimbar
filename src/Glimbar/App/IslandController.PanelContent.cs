@@ -135,7 +135,10 @@ internal sealed partial class IslandController
 			NoticeFronts: _noticeGroups.Positions,
 			NoticeExpanded: _noticeGroups.Expanded,
 			FrameTimes: fullscreen && _settings.OverlayFrametime ? _fpsCounterPermission.FrameTimes : null,
-			DownloadFraction: GetDownloadFraction(nowSeconds));
+			DownloadFraction: GetDownloadFraction(nowSeconds),
+			Proxy: DemoMode == "proxy" ? CreateDemoProxySnapshot(nowSeconds) : _proxyControlService.Snapshot,
+			ProxyListOpen: _proxyNodeListOpen,
+			ProxyScroll: _proxyNodeScroll);
 	}
 
 	private ControlsState BuildControlsState() => new(

@@ -111,6 +111,7 @@ internal static partial class IslandWindowHost
 					case "Panels":
 						BuildNotificationAndClipboardSettings();
 						BuildControlsSettings();
+						BuildProxySettings();
 						BuildLauncherSettings();
 						BuildCallSettings();
 						break;

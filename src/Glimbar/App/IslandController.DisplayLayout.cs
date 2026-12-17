@@ -102,7 +102,7 @@ internal sealed partial class IslandController
 		window.HoverDelay = global::Glimbar.Core.Media.Lyrics.HoverDelays.FromMilliseconds(_settings.HoverDelayMs);
 		ApplyAccessibilitySettings(window);
 		ApplyPanelGeometry(window.PanelController, _settings);
-		ApplyPanelAvailability(window.PanelController, _settings, DemoMode == "agents");
+		ApplyPanelAvailability(window.PanelController, _settings, DemoMode == "agents", DemoMode == "proxy");
 		InitializePanelState(window.PanelController);
 	}
 

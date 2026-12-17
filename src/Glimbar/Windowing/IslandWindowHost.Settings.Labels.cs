@@ -215,6 +215,12 @@ internal static partial class IslandWindowHost
 		public static readonly SettingText LauncherTab = new("Launcher tab",
 			"Add capture buttons and six app launcher slots to the card.",
 			"Six slots: pick any app from your Start menu, or a file, folder or shortcut. An empty slot in the card opens the same list.");
+		public static readonly SettingText ProxyTab = new("Proxy control",
+			"Show connection, traffic, modes and node switching for Clash Verge Rev, Clash Party, Clash Nyanpasu and FlClash.");
+		public static readonly SettingText ProxyController = new("Controller address",
+			"Optional fallback controller address, for example 127.0.0.1:9090. Leave blank to detect supported apps automatically.");
+		public static readonly SettingText ProxySecret = new("Controller secret",
+			"Optional fallback secret when automatic detection cannot reach a password-protected controller. Stored encrypted for your Windows account.");
 		public static readonly SettingText TakeScreenshot = new("Full-screen screenshot",
 			"Minimize Settings and capture all monitors.");
 		public static readonly SettingText ScreenRecording = new("Screen recording",

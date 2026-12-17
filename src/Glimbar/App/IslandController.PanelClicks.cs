@@ -16,6 +16,11 @@ internal sealed partial class IslandController
 				break;
 			case IslandHit.Tab:
 				window.PanelController.SelectPanel((CardPanel)hit.Index);
+				if ((CardPanel)hit.Index != CardPanel.Proxy)
+				{
+					_proxyNodeListOpen = false;
+					_proxyNodeScroll = 0;
+				}
 				window.LogPanelAction($"a click turned it to the {window.PanelController.CurrentPanel} tab");
 				break;
 			case IslandHit.WidgetSettings:
@@ -98,6 +103,10 @@ internal sealed partial class IslandController
 				or IslandHit.DevicePickerClose or IslandHit.CallPreview or IslandHit.CallTestSound
 				or IslandHit.CallTestMic or IslandHit.CallJoin:
 				HandleCallClick(window, hit);
+				break;
+			case IslandHit.ProxyMode or IslandHit.ProxyList or IslandHit.ProxyNode
+				or IslandHit.ProxyDelay or IslandHit.ProxyRetry or IslandHit.ProxySettings:
+				HandleProxyClick(window, hit);
 				break;
 		}
 

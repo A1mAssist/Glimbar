@@ -87,6 +87,7 @@ public sealed partial class IslandRenderer
 			CardPanel.Controls => GlimbarIcon.Sliders,
 			CardPanel.Launcher => GlimbarIcon.GripHorizontal,
 			CardPanel.Agents => GlimbarIcon.Terminal,
+			CardPanel.Proxy => GlimbarIcon.Globe,
 			CardPanel.Tiles => GlimbarIcon.Gauge,
 			_ => GlimbarIcon.LayoutGrid,
 		}, centerX, centerY, size * 1.25f, color);

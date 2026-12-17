@@ -262,6 +262,8 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly CurrencyRateService _currencyRateService = new CurrencyRateService();
 
+	private readonly ProxyControlService _proxyControlService = new ProxyControlService();
+
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
 	private readonly ScreenTimeTracker _screenTimeTracker = new ScreenTimeTracker(Path.Combine(GlimbarAppDataPaths.RoamingDirectory, "screen-time.json"));

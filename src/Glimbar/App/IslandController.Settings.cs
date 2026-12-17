@@ -118,7 +118,7 @@ internal sealed partial class IslandController
 			ApplyPanelGeometry(window.PanelController, settings);
 			window.PanelController.SetIdleWidth(IdleFaceCatalog.GetMinWidth(IdleFaceCatalog.ParseFaceKind(settings.IdleShows), IslandMetrics.Default.IdleWidth));
 			window.PanelController.SetOverlayWidth(ComputeOverlayStripWidth(settings, window));
-			ApplyPanelAvailability(window.PanelController, settings, DemoMode == "agents");
+			ApplyPanelAvailability(window.PanelController, settings, DemoMode == "agents", DemoMode == "proxy");
 		}
 		ApplyWindowLayoutChanges(settings, previous);
 		ApplyServicePreferences(settings, previous);
@@ -230,7 +230,7 @@ internal sealed partial class IslandController
 		controller.SetNotchShape(settings.Shape == IslandShape.Notch);
 	}
 
-	internal static void ApplyPanelAvailability(CardPanelController controller, AppSettings settings, bool demoAgents)
+	internal static void ApplyPanelAvailability(CardPanelController controller, AppSettings settings, bool demoAgents, bool demoProxy = false)
 	{
 		controller.ShelfEnabled = settings.ShelfEnabled;
 		controller.ClipboardEnabled = settings.ClipboardEnabled;
@@ -240,6 +240,7 @@ internal sealed partial class IslandController
 		controller.ControlsEnabled = settings.ControlsPanel;
 		controller.LauncherEnabled = settings.LauncherPanel;
 		controller.AgentsEnabled = settings.AgentsEnabled || demoAgents;
+		controller.ProxyEnabled = settings.ProxyPanel || demoProxy;
 		controller.OpenLastPanel = settings.OpenOn != "main";
 	}
 
@@ -314,6 +315,14 @@ internal sealed partial class IslandController
 		else
 			_weatherService.Configure(location, settings.WeatherLatitude, settings.WeatherLongitude, settings.WeatherFahrenheit);
 		_lyricsService.SetEnabled(settings.ShowLyrics);
+		if (previous is null || settings.ProxyPanel != previous.ProxyPanel
+			|| settings.ProxyController != previous.ProxyController
+			|| settings.ProxySecretProtected != previous.ProxySecretProtected)
+		{
+			bool proxyEnabled = settings.ProxyPanel && DemoMode != "proxy";
+			_proxyControlService.Configure(proxyEnabled, settings.ProxyController,
+				proxyEnabled ? DpapiStringProtector.Unprotect(settings.ProxySecretProtected) : "");
+		}
 	}
 
 	internal static IEnumerable<HotkeyBinding> ActiveHotkeys(AppSettings settings)

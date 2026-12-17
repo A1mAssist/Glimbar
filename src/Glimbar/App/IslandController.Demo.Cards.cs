@@ -20,6 +20,7 @@ internal sealed partial class IslandController
 		"agents" => CardPanel.Agents,
 		"launcher" => CardPanel.Launcher,
 		"controls" => CardPanel.Controls,
+		"proxy" => CardPanel.Proxy,
 		"clipboard" => CardPanel.Clipboard,
 		"notifications" => CardPanel.Notifications,
 		"tiles" => CardPanel.Tiles,

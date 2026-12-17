@@ -193,6 +193,7 @@ internal sealed partial class IslandController
 		copy.SetTopGap(source.TopGap);
 		copy.ReduceMotion = source.ReduceMotion;
 		copy.AgentsEnabled = source.AgentsEnabled;
+		copy.ProxyEnabled = source.ProxyEnabled;
 		copy.SetTilesEnabled(source.TilesEnabled);
 		copy.SetMediaSessionAvailable(source.HasMediaSession);
 		copy.SetMediaPlaying(source.IsMediaPlaying);

@@ -100,6 +100,10 @@ internal sealed partial class IslandController
 			}
 			return;
 		}
+		if (HandleProxyWheel(window, delta))
+		{
+			return;
+		}
 		if (ScrollControlList(window, delta))
 		{
 			return;
@@ -130,6 +134,11 @@ internal sealed partial class IslandController
 				else
 				{
 					window.PanelController.CyclePanel(direction);
+					if (window.PanelController.CurrentPanel != CardPanel.Proxy)
+					{
+						_proxyNodeListOpen = false;
+						_proxyNodeScroll = 0;
+					}
 					window.LogPanelAction($"the wheel turned it to the {window.PanelController.CurrentPanel} tab");
 				}
 			}
@@ -144,6 +153,11 @@ internal sealed partial class IslandController
 			if (_settings.ReverseIslandScroll)
 			{
 				delta = -delta;
+			}
+			if (window.PanelController.CurrentPanel == CardPanel.Proxy && HandleProxyWheel(window, delta))
+			{
+				_redraw.Request();
+				return;
 			}
 			if (!ScrollNoticeGroup(window, delta) && ScrollShelfOrClipboard(window, (float)delta / 120f))
 			{

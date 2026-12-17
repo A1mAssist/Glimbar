@@ -98,6 +98,8 @@ public sealed record IslandMetrics
 
 	public float AgentsHeight { get; set; }
 
+	public float ProxyHeight { get; set; }
+
 	public float TickerStripHeight { get; set; }
 
 	public float PrivacyDotRadius { get; set; }
@@ -150,7 +152,7 @@ public sealed record IslandMetrics
 
 	public float ShelfMaxHeight => ShelfHeight + (float)(ShelfMaxRows - ShelfBaseRows) * ShelfRowStep;
 
-	public float MaxExpandedHeight => MathF.Max(MathF.Max(MathF.Max(MathF.Max(ExpandedHeight, MusicHeight), ShelfMaxHeight), MathF.Max(MathF.Max(PhoneShareHeight, TilesHeight), MathF.Max(ControlsHeight, MathF.Max(LauncherHeight, NotificationsHeight)))), MathF.Max(MathF.Max(ClipboardHeight, WidgetsHeight + TickerStripHeight), MathF.Max(CallHeight, CapturesHeight)));
+	public float MaxExpandedHeight => MathF.Max(MathF.Max(MathF.Max(MathF.Max(ExpandedHeight, MusicHeight), ShelfMaxHeight), MathF.Max(MathF.Max(PhoneShareHeight, TilesHeight), MathF.Max(ControlsHeight, MathF.Max(LauncherHeight, NotificationsHeight)))), MathF.Max(MathF.Max(MathF.Max(ClipboardHeight, WidgetsHeight + TickerStripHeight), MathF.Max(CallHeight, CapturesHeight)), ProxyHeight));
 
 	public IslandMetrics()
 	{
@@ -200,6 +202,7 @@ public sealed record IslandMetrics
 		this.RecordingPillWidth = 250f;
 		this.AgentPillWidth = 290f;
 		this.AgentsHeight = 220f;
+		this.ProxyHeight = 244f;
 		this.TickerStripHeight = 30f;
 		this.PrivacyDotRadius = 3.5f;
 		this.OverlayWidth = 440f;

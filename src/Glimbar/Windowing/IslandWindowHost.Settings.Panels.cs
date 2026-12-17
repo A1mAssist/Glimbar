@@ -3,6 +3,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using Glimbar.Core.Clipboard;
+using Glimbar.Core.Proxy;
 using Glimbar.Core.Protocol;
 
 namespace Glimbar.Windowing;
@@ -84,6 +85,22 @@ internal static partial class IslandWindowHost
 				Current.LaunchApps.ElementAtOrDefault(index) ?? "", Current,
 				choice => Update(current => current with { LaunchApps = ReplaceListItem(current.LaunchApps, index, choice) }))).ToArray();
 			panel.Children.Add(BuildSettingsSection(slots));
+		}
+
+		private void BuildProxySettings()
+		{
+			var panel = GetOrCreatePanel("Panels");
+			panel.Children.Add(CreateSectionHeading("Proxy"));
+			panel.Children.Add(BuildSettingsSection(
+				BuildToggleRow(Labels.ProxyTab,
+					Current.ProxyPanel, Toggle((state, enabled) => state with { ProxyPanel = enabled })),
+				BuildTextFieldRow(Labels.ProxyController,
+					Current.ProxyController,
+					value => Update(current => current with { ProxyController = value }),
+					normalize: value => value.Length == 0 ? "" : ProxyConfigParser.NormalizeControllerAddress(value)),
+				BuildPasswordRow(Labels.ProxySecret,
+					DpapiStringProtector.Unprotect(Current.ProxySecretProtected),
+					value => Update(current => current with { ProxySecretProtected = DpapiStringProtector.Protect(value) }))));
 		}
 	}
 }

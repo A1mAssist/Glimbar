@@ -90,7 +90,9 @@ public sealed partial record AppSettings
 
 			NotifyPort = ClampPort(NotifyPort, defaults.NotifyPort),
 			ExportFolders = ExportFolders ?? defaults.ExportFolders,
-			TickerSymbols = TickerSymbols ?? defaults.TickerSymbols
+			TickerSymbols = TickerSymbols ?? defaults.TickerSymbols,
+			ProxyController = ProxyController?.Trim() ?? "",
+			ProxySecretProtected = ProxySecretProtected?.Trim() ?? ""
 		};
 	}
 
