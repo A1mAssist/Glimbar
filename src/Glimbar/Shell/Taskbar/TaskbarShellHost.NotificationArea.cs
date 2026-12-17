@@ -5,6 +5,12 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using ManagedShell.AppBar;
 using ManagedShell.Interop;
@@ -14,11 +20,14 @@ using Glimbar.Core.Taskbar.Model;
 using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
+using static ManagedShell.Interop.NativeMethods;
 
 namespace Glimbar.Shell.Taskbar;
 
 internal sealed partial class TaskbarShellHost
 {
+	private static int _trayIconCopyFailureLogged;
+
 	private static string GetTrayAnnouncementPath()
 	{
 		return Path.Combine(GlimbarAppDataPaths.RoamingDirectory, "tray-announced");
@@ -109,9 +118,7 @@ internal sealed partial class TaskbarShellHost
 				TrayIcons = new ObservableCollection<NotifyIcon>()
 			};
 			_appBarManager = new AppBarManager(new ExplorerHelper(_notificationArea));
-			_notificationArea.Initialize();
-			typeof(TrayService).GetMethod("SetIconDataCallback", BindingFlags.Instance | BindingFlags.NonPublic)
-				?.Invoke(_trayService, new object[] { (IconDataDelegate)AnswerIconLocation });
+			InitializeNotificationArea(_notificationArea);
 			RecordTrayAnnouncement();
 			if (_notificationArea.IsFailed)
 			{
@@ -131,6 +138,176 @@ internal sealed partial class TaskbarShellHost
 		{
 			AppLogger.Log("Taskbar: the notification area would not start: " + exception);
 		}
+	}
+
+	private void InitializeNotificationArea(NotificationArea area)
+	{
+		try
+		{
+			InvokeNotificationAreaMethod(area, "prepareCollections");
+			SystrayDelegate receiveTrayIcon = CreateNotificationAreaDelegate<SystrayDelegate>(area, "SysTrayCallback");
+			IconDataDelegate resolveIconLocation = CreateNotificationAreaDelegate<IconDataDelegate>(area, "IconDataCallback");
+			SetNotificationAreaField(area, "trayDelegate", receiveTrayIcon);
+			SetNotificationAreaField(area, "iconDataDelegate", resolveIconLocation);
+
+			ExplorerTrayService? explorerTrayService = GetNotificationAreaField(area, "_explorerTrayService") as ExplorerTrayService;
+			if (explorerTrayService != null)
+			{
+				SystrayDelegate receiveExplorerTrayIcon = (uint message, SafeNotifyIconData data) => ImportExplorerTrayIcon(area, receiveTrayIcon, message, data);
+				InvokeInstanceMethod(explorerTrayService, "SetSystrayCallback", receiveExplorerTrayIcon);
+				InvokeInstanceMethod(explorerTrayService, "Run");
+			}
+
+			if (_trayService != null)
+			{
+				InvokeInstanceMethod(_trayService, "SetSystrayCallback", receiveTrayIcon);
+				InvokeInstanceMethod(_trayService, "SetIconDataCallback", resolveIconLocation);
+				object? handleResult = InvokeInstanceMethod(_trayService, "Initialize");
+				nint handle = handleResult is nint nativeHandle ? nativeHandle : 0;
+				PropertyInfo handleProperty = typeof(NotificationArea).GetProperty(nameof(NotificationArea.Handle), BindingFlags.Instance | BindingFlags.Public)
+					?? throw new MissingMemberException(typeof(NotificationArea).FullName, nameof(NotificationArea.Handle));
+				MethodInfo handleSetter = handleProperty.GetSetMethod(nonPublic: true)
+					?? throw new MissingMethodException(typeof(NotificationArea).FullName, "set_Handle");
+				handleSetter.Invoke(area, new object[] { handle });
+				InvokeInstanceMethod(_trayService, "Run");
+			}
+
+			ShellServiceObject shellServiceObject = new ShellServiceObject();
+			shellServiceObject.Start();
+			SetNotificationAreaField(area, "shellServiceObject", shellServiceObject);
+		}
+		catch (Exception exception)
+		{
+			SetNotificationAreaFailed(area);
+			Exception rootCause = exception is TargetInvocationException { InnerException: not null } invocationException
+				? invocationException.InnerException!
+				: exception;
+			AppLogger.Log("Taskbar: the notification area's safe startup failed: " + rootCause);
+		}
+	}
+
+	private static T CreateNotificationAreaDelegate<T>(NotificationArea area, string methodName) where T : Delegate
+	{
+		MethodInfo method = typeof(NotificationArea).GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic)
+			?? throw new MissingMethodException(typeof(NotificationArea).FullName, methodName);
+		return (T)Delegate.CreateDelegate(typeof(T), area, method);
+	}
+
+	private static void InvokeNotificationAreaMethod(NotificationArea area, string methodName)
+	{
+		MethodInfo method = typeof(NotificationArea).GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic)
+			?? throw new MissingMethodException(typeof(NotificationArea).FullName, methodName);
+		method.Invoke(area, null);
+	}
+
+	private static object? GetNotificationAreaField(NotificationArea area, string fieldName)
+	{
+		FieldInfo field = typeof(NotificationArea).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic)
+			?? throw new MissingFieldException(typeof(NotificationArea).FullName, fieldName);
+		return field.GetValue(area);
+	}
+
+	private static void SetNotificationAreaField(NotificationArea area, string fieldName, object value)
+	{
+		FieldInfo field = typeof(NotificationArea).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic)
+			?? throw new MissingFieldException(typeof(NotificationArea).FullName, fieldName);
+		field.SetValue(area, value);
+	}
+
+	private static void SetNotificationAreaFailed(NotificationArea area)
+	{
+		try
+		{
+			PropertyInfo? failedProperty = typeof(NotificationArea).GetProperty(nameof(NotificationArea.IsFailed), BindingFlags.Instance | BindingFlags.Public);
+			failedProperty?.GetSetMethod(nonPublic: true)?.Invoke(area, new object[] { true });
+		}
+		catch (Exception exception) when (exception is TargetInvocationException or MemberAccessException or AmbiguousMatchException)
+		{
+			AppLogger.Log("Taskbar: could not mark the notification area as failed: " + exception.Message);
+		}
+	}
+
+	private static object? InvokeInstanceMethod(object target, string methodName, params object?[]? arguments)
+	{
+		object?[] values = arguments ?? Array.Empty<object?>();
+		Type[] parameterTypes = values.Length == 0
+			? Type.EmptyTypes
+			: values.Select((object? value) => value?.GetType() ?? typeof(object)).ToArray();
+		MethodInfo method = target.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, parameterTypes, null)
+			?? throw new MissingMethodException(target.GetType().FullName, methodName);
+		return method.Invoke(target, values);
+	}
+
+	private static bool ImportExplorerTrayIcon(NotificationArea area, SystrayDelegate receive, uint message, SafeNotifyIconData data)
+	{
+		if (data.hIcon == 0)
+		{
+			return receive(message, data);
+		}
+		nint ownedIcon = Win32NativeApi.CopyIcon(data.hIcon);
+		ImageSource? importedIcon = ownedIcon != 0 ? DecodeOwnedTrayIcon(ownedIcon) : null;
+		if (ownedIcon == 0 && Interlocked.Exchange(ref _trayIconCopyFailureLogged, 1) == 0)
+		{
+			AppLogger.Log("Taskbar: Explorer's tray icon handle could not be copied; its original handle is left untouched");
+		}
+		bool handled = receive(message, CloneNotifyIconWithoutIcon(data));
+		if (handled && importedIcon != null)
+		{
+			NotifyIcon? target = FindImportedTrayIcon(area, data);
+			if (target != null)
+			{
+				target.Icon = importedIcon;
+			}
+		}
+		return handled;
+	}
+
+	private static ImageSource? DecodeOwnedTrayIcon(nint ownedIcon)
+	{
+		try
+		{
+			BitmapSource source = Imaging.CreateBitmapSourceFromHIcon(ownedIcon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+			source.Freeze();
+			return source;
+		}
+		catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or NotSupportedException or COMException or OutOfMemoryException)
+		{
+			AppLogger.Log("Taskbar: Explorer's tray icon could not be read from its copied handle: " + exception.Message);
+			return null;
+		}
+		finally
+		{
+			Win32NativeApi.DestroyIcon(ownedIcon);
+		}
+	}
+
+	private static SafeNotifyIconData CloneNotifyIconWithoutIcon(SafeNotifyIconData data)
+	{
+		return new SafeNotifyIconData
+		{
+			cbSize = data.cbSize,
+			hWnd = data.hWnd,
+			uID = data.uID,
+			uFlags = data.uFlags & ~NIF.ICON,
+			uCallbackMessage = data.uCallbackMessage,
+			hIcon = 0,
+			szTip = data.szTip,
+			dwState = data.dwState,
+			dwStateMask = data.dwStateMask,
+			szInfo = data.szInfo,
+			uVersion = data.uVersion,
+			szInfoTitle = data.szInfoTitle,
+			dwInfoFlags = data.dwInfoFlags,
+			guidItem = data.guidItem,
+			hBalloonIcon = data.hBalloonIcon
+		};
+	}
+
+	private static NotifyIcon? FindImportedTrayIcon(NotificationArea area, SafeNotifyIconData data)
+	{
+		return area.TrayIcons.FirstOrDefault(candidate => data.guidItem != Guid.Empty
+			? candidate.GUID == data.guidItem
+			: candidate.HWnd == data.hWnd && candidate.UID == data.uID);
 	}
 
 	public void SuspendShellIntegration()

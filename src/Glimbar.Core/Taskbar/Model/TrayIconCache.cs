@@ -24,6 +24,11 @@ public static class TrayIconCache
 		return false;
 	}
 
+	public static bool IsUsableClick(TrayClick click)
+	{
+		return IsValidCallbackMessage(click.Message) && click.Version <= 4;
+	}
+
 	public static TrayClick? ResolveClickBehavior(IReadOnlyDictionary<string, TrayClick> learned, string iconKey)
 	{
 		if (!learned.TryGetValue(iconKey, out var click) && !_defaultClicks.TryGetValue(iconKey, out click))

@@ -7,7 +7,6 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
-using ManagedShell.Common.Helpers;
 using ManagedShell.WindowsTray;
 using Glimbar.App;
 using Glimbar.Core.Taskbar;
@@ -159,12 +158,15 @@ internal sealed partial class TaskbarShellHost
 
 	private void FindMissingTrayIcons(NotificationArea area)
 	{
-		HashSet<string> existing = area.TrayIcons.Select(icon => TaskbarAppKeyParser.BuildTrayIconKey(icon.Path, icon.GUID, icon.UID)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		List<TrayLiveIcon> liveIcons = area.TrayIcons.Select(CreateLiveTrayIconSnapshot).ToList();
+		IReadOnlyDictionary<string, TrayClick> clickSettings = TrayClickSettings.SettingsByIconKey;
 		ThreadPool.QueueUserWorkItem(delegate
 		{
 			try
 			{
-				IReadOnlyList<MissedIcon> missing = HiddenTrayIconResolver.FindMissingTrayIcons(existing);
+				IReadOnlyList<MissedIcon> missing = HiddenTrayIconResolver.FindMissingTrayIcons(
+					liveIcons,
+					(string iconKey) => TrayIconCache.ResolveClickBehavior(clickSettings, iconKey));
 				if (missing.Count > 0)
 				{
 					PostToShellDispatcher(() => RestoreMissingTrayIcons(missing));
@@ -175,6 +177,16 @@ internal sealed partial class TaskbarShellHost
 				AppLogger.Log("Taskbar: looking for tray icons that did not come: " + exception.Message);
 			}
 		});
+	}
+
+	private static TrayLiveIcon CreateLiveTrayIconSnapshot(NotifyIcon icon)
+	{
+		int processId = 0;
+		if (icon.HWnd != 0 && Win32NativeApi.GetWindowThreadProcessId(icon.HWnd, out uint ownerProcessId) != 0)
+		{
+			processId = (int)ownerProcessId;
+		}
+		return new TrayLiveIcon(icon.HWnd, icon.UID, icon.GUID, icon.Path, processId);
 	}
 
 	private void RestoreMissingTrayIcons(IReadOnlyList<MissedIcon> missing)
@@ -188,42 +200,106 @@ internal sealed partial class TaskbarShellHost
 		{
 			return;
 		}
-		foreach (var (record, window) in missing)
+		foreach (MissedIcon missed in missing)
 		{
+			TrayRecord record = missed.Record;
+			nint window = missed.Window;
+			if (!IsWindow(window))
+			{
+				continue;
+			}
+			if (Win32NativeApi.GetWindowThreadProcessId(window, out uint ownerProcessId) == 0
+				|| !missed.ProcessIds.Contains((int)ownerProcessId))
+			{
+				AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeTrayHistory(missed)}: its owner window no longer belongs to the verified process");
+				continue;
+			}
+			if (HasLiveTrayIconFor(notificationArea, missed))
+			{
+				AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeTrayHistory(missed)}: a live tray icon for this executable appeared before recovery");
+				continue;
+			}
+			TrayClick click = missed.Click;
+			if (!TrayIconCache.IsUsableClick(click))
+			{
+				AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeTrayHistory(missed)}: no reliable click callback is known");
+				continue;
+			}
 			bool present = notificationArea.TrayIcons.Any(candidate => record.Id == Guid.Empty
 				? candidate.HWnd == window && candidate.UID == record.Number
 				: candidate.GUID == record.Id);
-			if (present || !IsWindow(window))
+			if (present)
 			{
+				AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeTrayHistory(missed)}: a live tray item already owns that identity");
 				continue;
 			}
 			BitmapFrame? bitmapFrame = DecodeTrayIcon(record);
 			if (bitmapFrame != null)
 			{
-				string path = ShellHelper.GetPathForWindowHandle(window);
-				if (!TaskbarAppKeyParser.LooksLikeProgramPath(path))
-				{
-					path = record.ProcessName + ".exe";
-				}
-				TrayClick? click = TrayIconCache.ResolveClickBehavior(TrayClickSettings.SettingsByIconKey, record.Key);
 				NotifyIcon icon = new NotifyIcon(notificationArea, window)
 				{
 					UID = record.Number,
 					GUID = record.Id,
 					Title = record.Tip,
 					Icon = bitmapFrame,
-					Path = path,
-					CallbackMessage = (click?.Message ?? 0),
-					Version = (click?.Version ?? 0)
+					Path = missed.ExecutablePath,
+					CallbackMessage = click.Message,
+					Version = click.Version
 				};
-				AppLogger.Log($"Taskbar: the tray icon of {GetDisplayFileName(path)} was in Windows' tray only; shown here too ({((!click.HasValue) ? "a left click opens its app" : "clicks go to it")})");
-				if (!click.HasValue)
-				{
-					_trayReregisterTimes[window] = DateTime.UtcNow;
-				}
+				string guid = record.Id == Guid.Empty ? "none" : record.Id.ToString("D");
+				AppLogger.Log($"Taskbar: the tray icon of {GetDisplayFileName(missed.ExecutablePath)} was in Windows' tray only; restored with clicks (path={missed.ExecutablePath}, UID={record.Number}, GUID={guid}, snapshot=yes, callback=0x{click.Message:X}, historyRecords={missed.Candidate.HistoryRecordCount}, deduplicated={missed.Candidate.HistoryRecordCount > 1})");
 				notificationArea.TrayIcons.Add(icon);
 			}
 		}
+	}
+
+	private static bool HasLiveTrayIconFor(NotificationArea area, MissedIcon missed)
+	{
+		string recordKey = missed.Record.Key;
+		foreach (NotifyIcon icon in area.TrayIcons)
+		{
+			if (missed.Record.Id == Guid.Empty)
+			{
+				if (icon.HWnd == missed.Window && icon.UID == missed.Record.Number)
+				{
+					return true;
+				}
+			}
+			else if (icon.GUID == missed.Record.Id)
+			{
+				return true;
+			}
+			if (TaskbarAppKeyParser.BuildTrayIconKey(icon.Path, icon.GUID, icon.UID).Equals(recordKey, StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
+			int processId = 0;
+			if (icon.HWnd != 0 && Win32NativeApi.GetWindowThreadProcessId(icon.HWnd, out uint ownerProcessId) != 0)
+			{
+				processId = (int)ownerProcessId;
+				if (missed.ProcessIds.Contains(processId))
+				{
+					return true;
+				}
+			}
+			string executablePath = processId > 0 ? HiddenTrayIconResolver.GetCanonicalProcessExecutablePath(processId) : "";
+			if (executablePath.Length == 0)
+			{
+				executablePath = HiddenTrayIconResolver.NormalizeExecutablePath(icon.Path);
+			}
+			if (executablePath.Length > 0 && executablePath.Equals(missed.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static string DescribeTrayHistory(MissedIcon missed)
+	{
+		TrayRecord record = missed.Record;
+		string guid = record.Id == Guid.Empty ? "none" : record.Id.ToString("D");
+		return $"\"{missed.ExecutablePath}\" (UID={record.Number}, GUID={guid}, snapshot={(record.Picture is { Length: > 0 } ? "yes" : "no")}, historyRecords={missed.Candidate.HistoryRecordCount}, deduplicated={missed.Candidate.HistoryRecordCount > 1})";
 	}
 
 	private static BitmapFrame? DecodeTrayIcon(TrayRecord record)

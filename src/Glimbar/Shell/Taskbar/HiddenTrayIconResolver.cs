@@ -10,6 +10,7 @@ using Microsoft.Win32;
 using Glimbar.App;
 using Glimbar.Core.Security;
 using Glimbar.Core.Taskbar.Model;
+using Glimbar.Platform.Interop;
 using Glimbar.Windowing;
 
 namespace Glimbar.Shell.Taskbar;
@@ -39,12 +40,27 @@ internal static class HiddenTrayIconResolver
 
 	private static readonly nint MessageOnlyWindowParent = -3;
 
+	private const uint ProcessQueryLimitedInformation = 4096u;
+
 	private static int _legacyTrayHistoryNoticeLogged;
 
-	public static IReadOnlyList<MissedIcon> FindMissingTrayIcons(IReadOnlySet<string> existingIconKeys)
+	public static IReadOnlyList<MissedIcon> FindMissingTrayIcons(IReadOnlyList<TrayLiveIcon> liveIcons, Func<string, TrayClick?> resolveClick)
 	{
 		List<TrayRecord> records = ReadTrayRecords();
 		if (records.Count == 0)
+		{
+			return Array.Empty<MissedIcon>();
+		}
+		IReadOnlyList<TrayLiveIcon> resolvedLiveIcons = ResolveLiveTrayIcons(liveIcons);
+		Dictionary<string, IReadOnlyList<TrayProcessImage>> processImagesByName = new Dictionary<string, IReadOnlyList<TrayProcessImage>>(StringComparer.OrdinalIgnoreCase);
+		TrayRecoverySelection selection = TrayIconExtractor.SelectMissingTrayIcons(
+			records,
+			resolvedLiveIcons,
+			(string processName) => GetRunningProcessImages(processImagesByName, processName),
+			NormalizeExecutablePath,
+			resolveClick);
+		LogRejections(selection.Rejections);
+		if (selection.Candidates.Count == 0)
 		{
 			return Array.Empty<MissedIcon>();
 		}
@@ -53,35 +69,46 @@ internal static class HiddenTrayIconResolver
 		{
 			return Array.Empty<MissedIcon>();
 		}
-		Dictionary<string, int[]> processIdsByName = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
-		IReadOnlyList<TrayRecord> missingRecords = TrayIconExtractor.SelectMissingTrayIcons(records, existingIconKeys, (string processName) => GetProcessIdsByName(processIdsByName, processName).Length != 0);
-		if (missingRecords.Count == 0)
-		{
-			return Array.Empty<MissedIcon>();
-		}
-		Dictionary<int, List<nint>> windowsByProcess = CollectWindowsByProcess((from processId in missingRecords.SelectMany((TrayRecord record) => processIdsByName[record.ProcessName])
-																				where processId != Environment.ProcessId
-																				select processId).ToHashSet());
+		Dictionary<int, List<nint>> windowsByProcess = CollectWindowsByProcess(selection.Candidates
+			.SelectMany((TrayRecoveryCandidate candidate) => candidate.ProcessIds)
+			.Where((int processId) => processId != Environment.ProcessId)
+			.ToHashSet());
 		List<MissedIcon> missingIcons = new List<MissedIcon>();
 		int queryCount = 0;
-		foreach (TrayRecord trayRecord in missingRecords)
+		foreach (TrayRecoveryCandidate candidate in selection.Candidates)
 		{
-			List<nint> ownerWindows = processIdsByName[trayRecord.ProcessName].SelectMany((int key) => windowsByProcess.GetValueOrDefault(key, new List<nint>())).ToList();
+			TrayRecord trayRecord = candidate.Record;
+			List<nint> ownerWindows = candidate.ProcessIds
+				.SelectMany((int processId) => windowsByProcess.GetValueOrDefault(processId, new List<nint>()))
+				.Distinct()
+				.ToList();
 			if (ownerWindows.Count == 0)
 			{
+				AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeRecord(trayRecord, candidate.ExecutablePath)}: its verified process exposes no window");
 				continue;
 			}
 			if (trayRecord.Id != Guid.Empty)
 			{
-				if (++queryCount <= 400 && (QueryTrayIconPresence(taskbarWindow, trayRecord, 0) ?? false))
+				if (ownerWindows.Count != 1)
 				{
-					missingIcons.Add(new MissedIcon(trayRecord, ownerWindows[0]));
+					AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeRecord(trayRecord, candidate.ExecutablePath)}: {ownerWindows.Count} owner windows cannot be told apart for a GUID icon");
+					continue;
+				}
+				if (++queryCount <= MaxIconQueries && (QueryTrayIconPresence(taskbarWindow, trayRecord, 0) ?? false))
+				{
+					LogCandidateKept(candidate);
+					missingIcons.Add(new MissedIcon(candidate, ownerWindows[0]));
+				}
+				else
+				{
+					LogCandidateAbsent(candidate);
 				}
 				continue;
 			}
+			bool found = false;
 			foreach (nint ownerWindow in ownerWindows)
 			{
-				if (++queryCount > 400)
+				if (++queryCount > MaxIconQueries)
 				{
 					break;
 				}
@@ -92,27 +119,148 @@ internal static class HiddenTrayIconResolver
 				}
 				if (isPresent == true)
 				{
-					missingIcons.Add(new MissedIcon(trayRecord, ownerWindow));
+					LogCandidateKept(candidate);
+					missingIcons.Add(new MissedIcon(candidate, ownerWindow));
+					found = true;
 					break;
 				}
+			}
+			if (!found && queryCount <= MaxIconQueries)
+			{
+				LogCandidateAbsent(candidate);
 			}
 		}
 		return missingIcons;
 	}
 
-	private static int[] GetProcessIdsByName(Dictionary<string, int[]> processIdsByName, string processName)
+	internal static string NormalizeExecutablePath(string? path)
 	{
-		if (processIdsByName.TryGetValue(processName, out int[]? processIds))
+		return KnownFolderPath.CanonicalizeExecutablePath(
+			path,
+			Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+			KnownFolderResolver.GetFolderPath);
+	}
+
+	internal static string GetCanonicalProcessExecutablePath(int processId)
+	{
+		string? imagePath = GetProcessImagePath(processId);
+		return imagePath == null ? "" : NormalizeExecutablePath(imagePath);
+	}
+
+	private static IReadOnlyList<TrayLiveIcon> ResolveLiveTrayIcons(IReadOnlyList<TrayLiveIcon> liveIcons)
+	{
+		List<TrayLiveIcon> resolved = new List<TrayLiveIcon>(liveIcons.Count);
+		foreach (TrayLiveIcon liveIcon in liveIcons)
 		{
-			return processIds;
+			int processId = liveIcon.ProcessId;
+			if (processId <= 0 && liveIcon.Window != 0 && Win32NativeApi.GetWindowThreadProcessId(liveIcon.Window, out uint ownerProcessId) != 0)
+			{
+				processId = (int)ownerProcessId;
+			}
+			string executablePath = processId > 0 ? GetCanonicalProcessExecutablePath(processId) : "";
+			if (executablePath.Length == 0)
+			{
+				executablePath = NormalizeExecutablePath(liveIcon.Program);
+			}
+			resolved.Add(liveIcon with
+			{
+				ProcessId = processId,
+				ExecutablePath = executablePath
+			});
+		}
+		return resolved;
+	}
+
+	private static IReadOnlyList<TrayProcessImage> GetRunningProcessImages(
+		Dictionary<string, IReadOnlyList<TrayProcessImage>> processImagesByName,
+		string processName)
+	{
+		if (processImagesByName.TryGetValue(processName, out IReadOnlyList<TrayProcessImage>? processImages))
+		{
+			return processImages;
 		}
 		Process[] processesByName = Process.GetProcessesByName(processName);
-		processIds = processesByName.Select((Process process) => process.Id).ToArray();
+		List<TrayProcessImage> images = new List<TrayProcessImage>();
 		foreach (Process process in processesByName)
 		{
-			process.Dispose();
+			try
+			{
+				string? imagePath = GetProcessImagePath(process.Id);
+				if (!string.IsNullOrWhiteSpace(imagePath))
+				{
+					images.Add(new TrayProcessImage(process.Id, imagePath));
+				}
+			}
+			finally
+			{
+				process.Dispose();
+			}
 		}
-		return processIdsByName[processName] = processIds;
+		processImagesByName[processName] = images;
+		return images;
+	}
+
+	private static string? GetProcessImagePath(int processId)
+	{
+		if (processId <= 0)
+		{
+			return null;
+		}
+		nint processHandle = Win32NativeApi.OpenProcess(ProcessQueryLimitedInformation, false, (uint)processId);
+		if (processHandle == 0)
+		{
+			return null;
+		}
+		try
+		{
+			char[] imagePath = new char[1024];
+			uint imagePathLength = (uint)imagePath.Length;
+			return Win32NativeApi.QueryFullProcessImageName(processHandle, 0u, imagePath, ref imagePathLength) && imagePathLength != 0
+				? new string(imagePath, 0, (int)imagePathLength)
+				: null;
+		}
+		finally
+		{
+			Win32NativeApi.CloseHandle(processHandle);
+		}
+	}
+
+	private static void LogRejections(IReadOnlyList<TrayRecoveryRejection> rejections)
+	{
+		foreach (TrayRecoveryRejection rejection in rejections)
+		{
+			string reason = rejection.Reason switch
+			{
+				TrayRecoverySkipReason.InvalidSnapshot => "Windows saved no icon snapshot",
+				TrayRecoverySkipReason.InvalidPath => "its executable path could not be resolved",
+				TrayRecoverySkipReason.NotRunning => "no running process uses that executable image path",
+				TrayRecoverySkipReason.AlreadyLive => "that executable already has a live tray icon; duplicate history discarded",
+				TrayRecoverySkipReason.NoClickBehavior => "no reliable click callback is known",
+				_ => "the record was rejected"
+			};
+			AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeRecord(rejection.Record, rejection.ExecutablePath)}: {reason}");
+		}
+	}
+
+	private static void LogCandidateKept(TrayRecoveryCandidate candidate)
+	{
+		string deduplication = candidate.HistoryRecordCount > 1
+			? $"{candidate.HistoryRecordCount} history records deduplicated to one executable candidate"
+			: "one history record for this executable path";
+		AppLogger.Log($"Taskbar: Windows still holds {DescribeRecord(candidate.Record, candidate.ExecutablePath)} in its tray; {deduplication}");
+	}
+
+	private static void LogCandidateAbsent(TrayRecoveryCandidate candidate)
+	{
+		AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeRecord(candidate.Record, candidate.ExecutablePath)}: Windows' tray no longer holds that icon for its owner window");
+	}
+
+	private static string DescribeRecord(TrayRecord record, string executablePath)
+	{
+		string displayPath = executablePath.Length > 0 ? executablePath : record.Program;
+		string guid = record.Id == Guid.Empty ? "none" : record.Id.ToString("D");
+		string snapshot = record.Picture is { Length: > 0 } ? "yes" : "no";
+		return $"\"{displayPath}\" (UID={record.Number}, GUID={guid}, snapshot={snapshot})";
 	}
 
 	private static nint FindExplorerTaskbarWindow()
