@@ -60,9 +60,9 @@ internal static partial class IslandWindowHost
 		toggleGroup.DependentControls.Add(notifyDone);
 		toggleGroup.DependentControls.AddRange(cards);
 		toggleGroup.SetEnabled(settings.AgentsEnabled);
-		TextBlock textBlock = CreateTextBlock("Connect writes only Glimbar's entries into that agent's own file, after keeping a copy of it beside the file (.glimbar-backup). Disconnect removes exactly those entries. The hooks report to Glimbar on this PC (127.0.0.1); nothing about your agents leaves it.", _secondaryTextBrush, 11.5);
-		textBlock.Margin = new Thickness(0.0, 10.0, 0.0, 0.0);
-		panel.Children.Add(textBlock);
+		panel.Children.Add(CreateGuidanceList(new Thickness(0.0, 10.0, 0.0, 0.0),
+			"Connect writes only Glimbar's entries into the agent's file, after keeping a backup beside it (.glimbar-backup). Disconnect removes exactly those entries.",
+			"Hooks report to Glimbar on this PC (127.0.0.1); nothing about your agents leaves it."));
 		var custom = BuildCustomAgentSettings(panel, settings, toggleGroup.UpdateSettings, EnableConnectedAgents);
 		return port =>
 		{

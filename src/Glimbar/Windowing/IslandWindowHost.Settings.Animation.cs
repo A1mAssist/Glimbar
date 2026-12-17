@@ -13,8 +13,6 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
-	private const double DetailsExpandDurationMs = 210.0;
-	private const double DetailsCollapseDurationMs = 160.0;
 	private const double OptionSelectionDurationMs = 190.0;
 	private const double OptionHoverDurationMs = 130.0;
 

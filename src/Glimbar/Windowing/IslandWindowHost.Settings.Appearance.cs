@@ -32,7 +32,9 @@ internal static partial class IslandWindowHost
 			var pet = BuildOptionRow(Labels.Pet,
 				[("cat", "Cat"), ("dog", "Dog"), ("bunny", "Bunny")], IdleFaceCatalog.FormatPetKind(IdleFaceCatalog.ParsePetKind(Current.IdlePet)),
 				choice => Update(current => current with { IdlePet = choice }));
-			SetElementEnabled(pet, IdleFaceCatalog.ParseFaceKind(Current.IdleShows) == IdleFaceKind.Pet);
+			bool petEnabled = IdleFaceCatalog.ParseFaceKind(Current.IdleShows) == IdleFaceKind.Pet;
+			SetElementEnabled(pet, petEnabled);
+			TextBlock petNote = AddRowNote(pet, "Set When resting, show to A pet to use this.", !petEnabled);
 
 			var accentRow = BuildColorOptionRow(Labels.Accent, ThemePalette.AccentOptions, Current.Accent,
 				choice => ResolveThemeColor(Current.Surface, choice, Current.AccentCustom), choice =>
@@ -48,8 +50,8 @@ internal static partial class IslandWindowHost
 					var shape = Enum.Parse<IslandShape>(choice);
 					Update(current => current with { Shape = shape });
 					SetElementEnabled(gap, shape != IslandShape.Notch);
-				});
-			var restingFace = BuildRestingFaceSelector(pet);
+				}, optionHelp: Labels.ShapeOptionHelp);
+			var restingFace = BuildRestingFaceSelector(pet, petNote);
 			var size = BuildSliderRow(Labels.Size, Current.Size, AppSettings.MinSize, AppSettings.MaxSize,
 				value => Update(current => current with { Size = value }), "%");
 			var openSize = BuildSliderRow(Labels.OpenSize,
@@ -57,7 +59,7 @@ internal static partial class IslandWindowHost
 				value => Update(current => current with { OpenSize = value }), "%");
 			var motion = BuildOptionRow(Labels.Motion,
 				[("fluid", "Fluid"), ("balanced", "Balanced"), ("saver", "Battery saver")], Current.Motion,
-				choice => Update(current => current with { Motion = choice }));
+				choice => Update(current => current with { Motion = choice }), optionHelp: Labels.MotionOptionHelp);
 			var visualizer = BuildOptionRow(Labels.Visualizer,
 				[("pixels", "Pixels"), ("bars", "Bars")], Current.Visualizer,
 				choice => Update(current => current with { Visualizer = choice }));
@@ -92,7 +94,7 @@ internal static partial class IslandWindowHost
 			return row;
 		}
 
-		private Grid BuildRestingFaceSelector(Grid pet) => BuildComboBoxRow(Labels.RestingFace,
+		private Grid BuildRestingFaceSelector(Grid pet, TextBlock petNote) => BuildComboBoxRow(Labels.RestingFace,
 			[
 				("empty", GlimbarLocalization.Translate("Nothing, just the island")),
 				("time", GlimbarLocalization.Translate("Time")),
@@ -106,7 +108,9 @@ internal static partial class IslandWindowHost
 			], IdleFaceCatalog.FormatFaceKind(IdleFaceCatalog.ParseFaceKind(Current.IdleShows)), choice =>
 			{
 				Update(current => current with { IdleShows = choice });
-				SetElementEnabled(pet, IdleFaceCatalog.ParseFaceKind(choice) == IdleFaceKind.Pet);
+				bool petEnabled = IdleFaceCatalog.ParseFaceKind(choice) == IdleFaceKind.Pet;
+				SetElementEnabled(pet, petEnabled);
+				petNote.Visibility = petEnabled ? Visibility.Collapsed : Visibility.Visible;
 			});
 
 		private void ChooseSurface(string choice)
@@ -131,7 +135,7 @@ internal static partial class IslandWindowHost
 			panel.Children.Add(BuildSettingsSection(_lyricStyleRow,
 				BuildOptionRow(Labels.ProgressBar,
 					[("wave", "Wave"), ("pixels", "Pixels"), ("comet", "Comet"), ("shape", "Song shape"), ("simple", "Simple"), ("hearts", "Hearts")],
-					LyricStyleCatalog.NormalizeStyle(Current.ProgressBar), choice => Update(current => current with { ProgressBar = choice }), 420)));
+					LyricStyleCatalog.NormalizeStyle(Current.ProgressBar), choice => Update(current => current with { ProgressBar = choice }), 420, Labels.ProgressBarOptionHelp)));
 		}
 	}
 }

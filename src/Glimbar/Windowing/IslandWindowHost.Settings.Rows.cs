@@ -51,13 +51,13 @@ internal static partial class IslandWindowHost
 		};
 	}
 
-	private static Grid BuildSettingRow(SettingText setting, UIElement control, bool enabled = true, TextBlock? feedback = null) =>
-		BuildSettingRow(setting.Title, setting.Description, setting.Details, control, enabled, feedback);
+	private static Grid BuildSettingRow(SettingText setting, UIElement control, bool enabled = true, TextBlock? feedback = null, TextBlock? optionHelp = null) =>
+		BuildSettingRow(setting.Title, setting.Description, setting.Note, control, enabled, feedback, optionHelp);
 
-	private static Grid BuildSettingRow(string title, string description, UIElement control, bool enabled = true, TextBlock? feedback = null) =>
-		BuildSettingRow(title, description, "", control, enabled, feedback);
+	private static Grid BuildSettingRow(string title, string description, UIElement control, bool enabled = true, TextBlock? feedback = null, TextBlock? optionHelp = null) =>
+		BuildSettingRow(title, description, "", control, enabled, feedback, optionHelp);
 
-	private static Grid BuildSettingRow(string title, string description, string details, UIElement control, bool enabled = true, TextBlock? feedback = null)
+	private static Grid BuildSettingRow(string title, string description, string note, UIElement control, bool enabled = true, TextBlock? feedback = null, TextBlock? optionHelp = null)
 	{
 		Grid grid = new Grid
 		{
@@ -94,162 +94,88 @@ internal static partial class IslandWindowHost
 			textBlock.Margin = new Thickness(0.0, 3.0, 0.0, 0.0);
 			stackPanel.Children.Add(textBlock);
 		}
-		if (details.Length > 0)
-		{
-			AddDetailsDisclosure(stackPanel, details);
-		}
+		if (note.Length > 0) stackPanel.Children.Add(CreateSettingNote(note));
 		if (feedback != null) stackPanel.Children.Add(feedback);
 		grid.Children.Add(stackPanel);
 		Grid.SetColumn(control, 1);
 		grid.Children.Add(control);
+		if (optionHelp != null)
+		{
+			grid.RowDefinitions.Add(new RowDefinition
+			{
+				Height = GridLength.Auto
+			});
+			optionHelp.Margin = new Thickness(0.0, 10.0, 0.0, 0.0);
+			Grid.SetRow(optionHelp, 2);
+			Grid.SetColumnSpan(optionHelp, 2);
+			grid.Children.Add(optionHelp);
+		}
 		SettingsRowLayout.Attach(grid, stackPanel, control);
-		RegisterSearchableSettingRow(title, details.Length > 0 && description.Length > 0
-			? description + "\n" + details : details.Length > 0 ? details : description, grid);
+		RegisterSearchableSettingRow(title, CombineSettingDescription(description, note), grid);
 		return grid;
 	}
 
-	private static void AddDetailsDisclosure(StackPanel stackPanel, string details)
+	private static string CombineSettingDescription(string description, string note) =>
+		description.Length > 0 && note.Length > 0
+			? description + "\n" + note
+			: note.Length > 0 ? note : description;
+
+	private static Border CreateSettingNote(string note)
 	{
-		TextBlock detailText = CreateTextBlock(details, _secondaryTextBrush, 12.0);
-		TranslateTransform textOffset = new(0.0, -3.0);
-		detailText.RenderTransform = textOffset;
-		Grid detailClip = new()
+		TextBlock text = CreateTextBlock(note, _secondaryTextBrush, 11.5);
+		text.LineHeight = 17.0;
+		text.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+		return new Border
 		{
-			MaxHeight = 0.0,
-			Opacity = 0.0,
-			ClipToBounds = true,
-			Visibility = Visibility.Collapsed
+			BorderBrush = _accentTextBrush,
+			BorderThickness = new Thickness(2.0, 0.0, 0.0, 0.0),
+			Padding = new Thickness(8.0, 0.0, 0.0, 0.0),
+			Margin = new Thickness(0.0, 6.0, 0.0, 0.0),
+			Tag = "setting-note",
+			Child = text
 		};
-		detailText.Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
-		detailClip.Children.Add(detailText);
+	}
 
-		RotateTransform arrowRotation = new(0.0);
-		TextBlock detailArrow = CreateTextBlock("▸", _secondaryTextBrush, 11.5, FontWeights.SemiBold);
-		detailArrow.TextWrapping = TextWrapping.NoWrap;
-		detailArrow.RenderTransformOrigin = new Point(0.5, 0.5);
-		detailArrow.RenderTransform = arrowRotation;
-		detailArrow.Margin = new Thickness(0.0, 0.0, 5.0, 0.0);
-		TextBlock detailLabel = CreateTextBlock("Show details", _secondaryTextBrush, 11.5, FontWeights.SemiBold);
-		detailLabel.TextWrapping = TextWrapping.NoWrap;
-		StackPanel detailButtonContent = new()
+	private static void SetSettingNoteVisible(Grid row, bool visible)
+	{
+		if (row.Children.Count == 0 || row.Children[0] is not StackPanel labels) return;
+		foreach (UIElement child in labels.Children)
 		{
-			Orientation = Orientation.Horizontal,
-			VerticalAlignment = VerticalAlignment.Center
-		};
-		detailButtonContent.Children.Add(detailArrow);
-		detailButtonContent.Children.Add(detailLabel);
-
-		Button detailButton = new Button
-		{
-			Content = detailButtonContent,
-			Template = CreateNavigationTemplate(),
-			Background = Brushes.Transparent,
-			BorderThickness = new Thickness(0.0),
-			Foreground = _secondaryTextBrush,
-			HorizontalAlignment = HorizontalAlignment.Left,
-			Padding = new Thickness(0.0, 4.0, 0.0, 4.0),
-			Margin = new Thickness(0.0, 3.0, 0.0, 0.0),
-			Cursor = Cursors.Hand
-		};
-		AutomationProperties.SetName(detailButton, detailLabel.Text);
-		AutomationProperties.SetHelpText(detailButton, GlimbarLocalization.Translate(details));
-
-		bool expanded = false;
-		int animationVersion = 0;
-		void SetExpanded(bool open)
-		{
-			int version = ++animationVersion;
-			double currentHeight = detailClip.ActualHeight;
-			double currentOpacity = detailClip.Opacity;
-			double currentRotation = arrowRotation.Angle;
-			double currentOffset = textOffset.Y;
-			double targetHeight, targetOpacity, targetRotation, targetOffset;
-			detailClip.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
-			detailClip.BeginAnimation(UIElement.OpacityProperty, null);
-			textOffset.BeginAnimation(TranslateTransform.YProperty, null);
-			arrowRotation.BeginAnimation(RotateTransform.AngleProperty, null);
-			if (open)
-			{
-				detailClip.Visibility = Visibility.Visible;
-				detailClip.MaxHeight = double.PositiveInfinity;
-				double availableWidth = stackPanel.ActualWidth;
-				if (availableWidth > 0.0)
-					detailClip.Measure(new Size(availableWidth, double.PositiveInfinity));
-				targetHeight = detailClip.DesiredSize.Height;
-				if (targetHeight <= 0.0)
-					targetHeight = Math.Max(detailClip.ActualHeight, detailText.DesiredSize.Height);
-				targetOpacity = 1.0;
-				targetRotation = 90.0;
-				targetOffset = 0.0;
-			}
-			else
-			{
-				targetHeight = 0.0;
-				targetOpacity = 0.0;
-				targetRotation = 0.0;
-				targetOffset = -3.0;
-			}
-			// Hold the pre-animation state as the base so early layout never flashes the target.
-			detailClip.MaxHeight = currentHeight;
-			detailClip.Opacity = currentOpacity;
-			textOffset.Y = currentOffset;
-			arrowRotation.Angle = currentRotation;
-
-			double duration = GetSettingsElementDurationMs(open ? DetailsExpandDurationMs : DetailsCollapseDurationMs);
-			void Finish()
-			{
-				if (version != animationVersion) return;
-				detailClip.MaxHeight = open ? double.PositiveInfinity : 0.0;
-				detailClip.Opacity = targetOpacity;
-				textOffset.Y = targetOffset;
-				arrowRotation.Angle = targetRotation;
-				detailClip.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
-				detailClip.BeginAnimation(UIElement.OpacityProperty, null);
-				textOffset.BeginAnimation(TranslateTransform.YProperty, null);
-				arrowRotation.BeginAnimation(RotateTransform.AngleProperty, null);
-				if (!open) detailClip.Visibility = Visibility.Collapsed;
-			}
-			if (duration <= 0.0)
-			{
-				Finish();
-				return;
-			}
-			CubicEase ease = new() { EasingMode = EasingMode.EaseOut };
-			Duration animationTime = TimeSpan.FromMilliseconds(duration);
-			DoubleAnimation heightAnimation = new(currentHeight, targetHeight, animationTime)
-			{
-				EasingFunction = ease,
-				FillBehavior = FillBehavior.HoldEnd
-			};
-			detailClip.BeginAnimation(FrameworkElement.MaxHeightProperty, heightAnimation);
-			detailClip.BeginAnimation(UIElement.OpacityProperty,
-				new DoubleAnimation(currentOpacity, targetOpacity, animationTime) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
-			textOffset.BeginAnimation(TranslateTransform.YProperty,
-				new DoubleAnimation(currentOffset, targetOffset, animationTime) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
-			arrowRotation.BeginAnimation(RotateTransform.AngleProperty,
-				new DoubleAnimation(currentRotation, targetRotation, animationTime) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
-			heightAnimation.Completed += (_, _) => Finish();
-			DispatcherTimer animationCleanup = new(DispatcherPriority.Normal, stackPanel.Dispatcher)
-			{
-				Interval = TimeSpan.FromMilliseconds(duration + 25.0)
-			};
-			animationCleanup.Tick += (_, _) =>
-			{
-				animationCleanup.Stop();
-				Finish();
-			};
-			animationCleanup.Start();
+			if (child is Border { Tag: "setting-note" } note)
+				note.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 		}
+	}
 
-		detailButton.Click += (_, _) =>
+	private static StackPanel CreateGuidanceList(Thickness margin, params string[] lines)
+	{
+		StackPanel list = new()
 		{
-			expanded = !expanded;
-			detailLabel.Text = GlimbarLocalization.Translate(expanded ? "Hide details" : "Show details");
-			AutomationProperties.SetName(detailButton, detailLabel.Text);
-			SetExpanded(expanded);
+			Margin = margin
 		};
-		stackPanel.Children.Add(detailButton);
-		stackPanel.Children.Add(detailClip);
+		foreach (string line in lines)
+		{
+			TextBlock text = CreateTextBlock(line, _secondaryTextBrush, 11.5);
+			text.LineHeight = 17.0;
+			text.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+			TextBlock bullet = CreateTextBlock("•", _accentTextBrush, 11.5, FontWeights.SemiBold);
+			bullet.LineHeight = 17.0;
+			bullet.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+			bullet.Margin = new Thickness(0.0, 0.0, 8.0, 0.0);
+			Grid row = new()
+			{
+				Margin = new Thickness(0.0, 0.0, 0.0, 4.0),
+				ColumnDefinitions =
+				{
+					new ColumnDefinition { Width = GridLength.Auto },
+					new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) }
+				}
+			};
+			row.Children.Add(bullet);
+			Grid.SetColumn(text, 1);
+			row.Children.Add(text);
+			list.Children.Add(row);
+		}
+		return list;
 	}
 
 	private static void LabelSettingControl(UIElement control, TextBlock label)
@@ -373,6 +299,7 @@ internal static partial class IslandWindowHost
 	private static void SetSettingHelp(FrameworkElement? element, string? help)
 	{
 		if (element == null) return;
+		ToolTipService.SetShowOnDisabled(element, help != null);
 		if (help == null)
 		{
 			element.ClearValue(FrameworkElement.ToolTipProperty);

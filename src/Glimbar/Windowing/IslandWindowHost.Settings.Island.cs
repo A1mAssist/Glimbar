@@ -127,10 +127,6 @@ internal static partial class IslandWindowHost
 				BuildToggleRow(Labels.SongTitle,
 					Current.TitleInPill, Toggle((state, enabled) => state with { TitleInPill = enabled })),
 				BuildMusicSourceFilterPage(Current, Update, Context)));
-			var hint = CreateTextBlock("Lyrics come from LRCLIB, a free community library. Songs it doesn't have, and players that don't report where the song is, show no line.",
-				_secondaryTextBrush, 11.5);
-			hint.Margin = new Thickness(0, 8, 0, 0);
-			island.Children.Add(hint);
 		}
 
 		private void BuildBatterySettings()

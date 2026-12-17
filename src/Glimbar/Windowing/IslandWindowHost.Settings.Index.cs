@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Glimbar.App;
 using Glimbar.Core.Agents;
 using Glimbar.Core.Clipboard;
@@ -39,8 +40,8 @@ internal static partial class IslandWindowHost
 			string title = GlimbarLocalization.Translate(text.Title);
 			if (title != text.Title) aliases = aliases == null ? text.Title : text.Title + "\n" + aliases;
 			if (entries.Count == 0 || entries[^1].Page != page) pageLabel = GlimbarLocalization.Translate(SettingsPageTitleKey(page));
-			string description = GlimbarLocalization.Translate(text.Description);
-			if (text.Details.Length > 0) description += "\n" + GlimbarLocalization.Translate(text.Details);
+			string description = CombineSettingDescription(
+				GlimbarLocalization.Translate(text.Description), GlimbarLocalization.Translate(text.Note));
 			entries.Add(new(page, title, description, pageLabel, aliases, hasCaptureNote, destination, widgetTile));
 		}
 		Add(Labels.Language);
@@ -59,20 +60,21 @@ internal static partial class IslandWindowHost
 		if (ThemePalette.UsesGlassBlur(settings.Surface)) Add(Labels.GlassBlur);
 		Add(Labels.DistanceFromTop);
 		Add(Labels.Pet);
-		Add(Labels.Shape);
+		Add(Labels.Shape, aliases: OptionAliases(Labels.ShapeOptionHelp, "Island", "Notch"));
 		Add(Labels.RestingFace);
 		Add(Labels.Size);
 		Add(Labels.OpenSize);
-		Add(Labels.Motion);
+		Add(Labels.Motion, aliases: OptionAliases(Labels.MotionOptionHelp, "fluid", "balanced", "saver"));
 		Add(Labels.Visualizer);
 		Add(Labels.VisualizerColor);
 		Add(Labels.Corners);
 		// The capability probe can start WinRT. Search only needs it if the answer changes a match.
-		Add(Labels.Surface, hasCaptureNote: true);
+		Add(Labels.Surface, aliases: OptionAliases(Labels.SurfaceOptionHelp, ThemePalette.SurfaceOptions.Select(option => option.Key).ToArray()),
+			hasCaptureNote: true);
 		Add(Labels.Accent);
 		if (settings.Accent == ThemePalette.CustomAccentKey) Add(Labels.AccentCustom);
 		Add(Labels.Background);
-		Add(Labels.ProgressBar);
+		Add(Labels.ProgressBar, aliases: OptionAliases(Labels.ProgressBarOptionHelp, "wave", "pixels", "comet", "shape", "simple", "hearts"));
 
 		page = "Island";
 		Add(Labels.EdgeMargin);
@@ -118,7 +120,7 @@ internal static partial class IslandWindowHost
 		Add(Labels.TaskbarClockSeconds);
 		Add(Labels.GlimbarStart);
 		Add(Labels.GlimbarTaskbar);
-		Add(Labels.AltTabStyle);
+		Add(Labels.AltTabStyle, aliases: OptionAliases(Labels.AltTabStyleOptionHelp, "ring", "fan", "flip"));
 		Add(Labels.CustomAltTabAnimation);
 
 		page = "Panels";
@@ -133,7 +135,7 @@ internal static partial class IslandWindowHost
 		Add(Labels.EntriesToKeep);
 		Add(Labels.HoursToKeepThem);
 		Add(Labels.ControlsTab);
-		Add(Labels.PowerButtons);
+		Add(Labels.PowerButtons, aliases: OptionAliases(Labels.PowerButtonsOptionHelp, "auto", "modes", "plans"));
 		Add(Labels.LauncherTab);
 		for (int i = 1; i <= 6; i++) Add(new(GlimbarLocalization.TranslateFormat("Slot {0}", i)));
 		Add(Labels.CallTimer, Actions("Calls"));
@@ -169,7 +171,7 @@ internal static partial class IslandWindowHost
 		Add(Labels.Place);
 		Add(Labels.Fahrenheit);
 		Add(Labels.WeatherLook);
-		Add(Labels.TimeFormat);
+		Add(Labels.TimeFormat, aliases: OptionAliases(Labels.TimeFormatOptionHelp, "system", "12h", "24h"));
 		Add(Labels.PhotosFolder);
 		Add(Labels.CountdownDate);
 		Add(Labels.Countdown);
@@ -265,5 +267,8 @@ internal static partial class IslandWindowHost
 			if (GlimbarLocalization.CurrentLanguage.Code == "en") return keys;
 			return keys + "\n" + string.Join('\n', Array.ConvertAll(labels, GlimbarLocalization.Translate));
 		}
+
+		static string OptionAliases(Func<string, string> help, params string[] keys) =>
+			string.Join("\n", keys.SelectMany(key => new[] { key, help(key), GlimbarLocalization.Translate(help(key)) }));
 	}
 }

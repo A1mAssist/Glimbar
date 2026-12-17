@@ -43,11 +43,11 @@ internal static partial class IslandWindowHost
 
 		private void BuildDesktopAndCalendarSettings(StackPanel panel, WidgetShelfSettings shelf)
 		{
-			var desktopHint = CreateTextBlock(
-				"Drag a widget off the open island to keep it on your desktop. Drag it there to move it — edges and other widgets snap into place, hold Alt to place it freely, and press Esc to cancel. Drag the visible corner handle or scroll over it to resize it; hold Alt for fine steps. Right-click it to reset its size, arrange the desktop widgets, or take it away.",
-				_secondaryTextBrush, 11.5);
-			desktopHint.Margin = new Thickness(0, 0, 0, 6);
-			panel.Children.Add(desktopHint);
+			panel.Children.Add(CreateGuidanceList(new Thickness(0, 0, 0, 10),
+				"Drag a widget off the open island to keep it on the desktop.",
+				"Drag it to move: edges and other widgets snap into place. Hold Alt to place it freely, or press Esc to cancel.",
+				"Drag the corner handle or scroll over it to resize; hold Alt for fine steps.",
+				"Right-click a widget to reset its size, arrange all widgets, or remove it."));
 
 			Func<bool, bool> lockToggle = Toggle((state, enabled) => state with { LockDesktopWidgets = enabled });
 			_lockDesktopWidgetsRow = BuildToggleRow(Labels.LockDesktopWidgets,
@@ -214,7 +214,7 @@ internal static partial class IslandWindowHost
 				BuildOptionRow(Labels.TimeFormat,
 					[("system", "System"), ("12h", "12-hour"), ("24h", "24-hour")],
 					TimeFormatSetting.GetSettingKey(TimeFormatSetting.ParseMode(Current.TimeFormat)),
-					choice => UpdateClock(current => current with { TimeFormat = choice })),
+					choice => UpdateClock(current => current with { TimeFormat = choice }), optionHelp: Labels.TimeFormatOptionHelp),
 				BuildTextFieldRow(Labels.PhotosFolder,
 					Current.PhotosFolder, path => Update(current => current with { PhotosFolder = path }), 260, normalize: path => path.Trim('"')));
 		}

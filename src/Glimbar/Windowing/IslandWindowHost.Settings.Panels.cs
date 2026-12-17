@@ -70,7 +70,7 @@ internal static partial class IslandWindowHost
 					Current.ControlsPanel, Toggle((state, enabled) => state with { ControlsPanel = enabled })),
 				_powerPlanRow = BuildOptionRow(Labels.PowerButtons,
 					[("auto", "Automatic"), ("modes", "Power modes"), ("plans", "Power plans")], PowerPlanSettings.NormalizeMode(Current.PowerRow),
-					choice => Update(current => current with { PowerRow = choice }))));
+					choice => Update(current => current with { PowerRow = choice }), optionHelp: Labels.PowerButtonsOptionHelp)));
 		}
 
 		private void BuildLauncherSettings()
@@ -80,8 +80,6 @@ internal static partial class IslandWindowHost
 			panel.Children.Add(BuildSettingsSection(
 				BuildToggleRow(Labels.LauncherTab,
 					Current.LauncherPanel, Toggle((state, enabled) => state with { LauncherPanel = enabled }))));
-			panel.Children.Add(CreateTextBlock("Six slots: pick any app from your Start menu, or a file, folder or shortcut. An empty slot in the card opens the same list.",
-				_secondaryTextBrush, 11.5));
 			UIElement[] slots = Enumerable.Range(0, 6).Select(index => BuildLauncherSlotRow(index,
 				Current.LaunchApps.ElementAtOrDefault(index) ?? "", Current,
 				choice => Update(current => current with { LaunchApps = ReplaceListItem(current.LaunchApps, index, choice) }))).ToArray();

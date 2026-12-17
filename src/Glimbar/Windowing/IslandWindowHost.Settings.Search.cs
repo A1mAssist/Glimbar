@@ -27,11 +27,17 @@ internal static partial class IslandWindowHost
 	}
 
 	private static void RegisterSearchableSettingRow(SettingText setting, FrameworkElement row) =>
-		RegisterSearchableSettingRow(setting.Title,
-			setting.Details.Length > 0 && setting.Description.Length > 0
-				? setting.Description + "\n" + setting.Details
-				: setting.Details.Length > 0 ? setting.Details : setting.Description,
-			row);
+		RegisterSearchableSettingRow(setting.Title, setting.Description, setting.Note, row);
+
+	private static void RegisterSearchableSettingRow(string title, string description, string note, FrameworkElement row)
+	{
+		string? pageId = _settingsSearchPageId;
+		if (pageId != null && title.Length > 0)
+		{
+			_settingsSearchEntries.Add((pageId, GlimbarLocalization.Translate(title),
+				CombineSettingDescription(GlimbarLocalization.Translate(description), GlimbarLocalization.Translate(note)), row));
+		}
+	}
 
 	private static void RegisterSearchableSettingRow(string title, string description, FrameworkElement row)
 	{

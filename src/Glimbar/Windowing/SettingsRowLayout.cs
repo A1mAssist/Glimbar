@@ -38,10 +38,15 @@ internal static class SettingsRowLayout
 			if (!args.WidthChanged || row.ActualWidth <= 0)
 				return;
 
+			FrameworkElement? fit = control is FrameworkElement { Tag: "fit-when-stacked" } fitElement ? fitElement : null;
+			if (fit != null && !double.IsNaN(fit.Width))
+				fit.Width = double.NaN;
 			bool stack = row.ActualWidth < NaturalWidth() + ColumnGap + MinLabelWidth;
 			double available = Math.Max(0, row.ActualWidth - margin.Left - margin.Right);
 			foreach (var (part, width) in parts)
 				part.Width = stack ? Math.Min(width, available) : width;
+			if (fit != null)
+				fit.Width = stack ? available : double.NaN;
 
 			if (stack == stacked)
 				return;

@@ -77,9 +77,26 @@ internal static partial class IslandWindowHost
 		return false;
 	}
 
-	private static Grid BuildOptionRow(SettingText setting, IReadOnlyList<(string Key, string Label)> options, string selected, Action<string> onSelected, double maxWidth = 300.0)
+	private static Grid BuildOptionRow(SettingText setting, IReadOnlyList<(string Key, string Label)> options, string selected, Action<string> onSelected,
+		double maxWidth = 300.0, Func<string, string>? optionHelp = null, TextBlock? feedback = null)
 	{
-		return BuildSettingRow(setting, BuildOptionButtons(options, selected, onSelected, maxWidth), true);
+		TextBlock? hint = null;
+		string initialHelp = optionHelp?.Invoke(selected) ?? "";
+		if (initialHelp.Length > 0)
+		{
+			hint = CreateTextBlock(initialHelp, _secondaryTextBrush, 11.5);
+			hint.LineHeight = 17.0;
+			hint.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+		}
+		Border buttons = BuildOptionButtons(options, selected, choice =>
+		{
+			onSelected(choice);
+			if (optionHelp == null || hint == null) return;
+			string help = optionHelp(choice);
+			hint.Text = GlimbarLocalization.Translate(help);
+			hint.Visibility = help.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+		}, maxWidth);
+		return BuildSettingRow(setting, buttons, true, feedback, hint);
 	}
 
 	private static Border BuildOptionButtons(IReadOnlyList<(string Key, string Label)> options, string selected, Action<string> onSelected, double maxWidth = 300.0)
@@ -93,7 +110,8 @@ internal static partial class IslandWindowHost
 			CornerRadius = new CornerRadius(17.0),
 			Padding = new Thickness(2.0),
 			Child = optionStrip,
-			VerticalAlignment = VerticalAlignment.Center
+			VerticalAlignment = VerticalAlignment.Center,
+			Tag = "fit-when-stacked"
 		};
 		buttonPanel.SizeChanged += delegate
 		{

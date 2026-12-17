@@ -153,35 +153,27 @@ internal static partial class IslandWindowHost
 	private static StackPanel BuildSurfaceRow(string surface, Action<string> chooseSurface)
 	{
 		var captureNote = CreateTextBlock("", _secondaryTextBrush, 12);
+		captureNote.Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+		captureNote.LineHeight = 18.0;
+		captureNote.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
 		captureNote.Visibility = Visibility.Collapsed;
-		var choices = BuildOptionButtons(ThemePalette.SurfaceOptions, surface, chooseSurface, 460);
-		return WrapCaptureSettingRow(BuildSettingRow(Labels.Surface, choices, feedback: captureNote), captureNote);
+		Grid row = BuildOptionRow(Labels.Surface, ThemePalette.SurfaceOptions, surface, chooseSurface, 460,
+			Labels.SurfaceOptionHelp, captureNote);
+		return WrapCaptureSettingRow(row, captureNote);
 	}
 
 	private static StackPanel WrapCaptureSettingRow(Grid row, TextBlock? captureNote = null)
 	{
 		var group = new StackPanel { Children = { row } };
+		if (captureNote == null) return group;
 		var owner = _settingsScrollViewer;
 		// The first probe initializes WinRT. Only the explanatory text depends on it.
 		RunOnDispatcherAsync(row.Dispatcher, WindowCaptureService.IsWindowCaptureEnabled, enabled =>
 		{
 			if (_settingsScrollViewer != owner) return;
-			if (captureNote != null)
-			{
-				captureNote.Text = Labels.SurfaceCapture(enabled);
-				captureNote.Visibility = Visibility.Visible;
-			}
-			if (enabled) return;
-			row.Margin = new Thickness(row.Margin.Left, row.Margin.Top, row.Margin.Right, 6);
-			group.Children.Insert(1, CreateCaptureFootnote(new Thickness(0, 0, 0, 14)));
+			captureNote.Text = Labels.SurfaceCapture(enabled);
+			captureNote.Visibility = Visibility.Visible;
 		}, "Settings capture availability");
 		return group;
-	}
-
-	private static TextBlock CreateCaptureFootnote(Thickness margin)
-	{
-		TextBlock textBlock = CreateTextBlock("Glass and Candy glass show in screenshots taken with PrtScn or Win+Shift+S. Most recordings and screen sharing leave them out: they read the screen behind the island, so Windows keeps them out of video. While your graphics card's own recorder records, they turn black so it can. Choose another surface to show the island in your videos.", _accentTextBrush, 11.5);
-		textBlock.Margin = margin;
-		return textBlock;
 	}
 }

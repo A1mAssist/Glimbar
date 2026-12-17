@@ -16,6 +16,7 @@ internal static partial class IslandWindowHost
 
 			TextBlock? customTaskbarNote = null;
 			TextBlock? autoHideNote = null;
+			Grid customTaskbar = null!;
 			var autoHideOnSide = BuildToggleRow(Labels.AutoHideOnSide,
 				Current.AutoHideTaskbarOnSide, Toggle((state, enabled) => state with { AutoHideTaskbarOnSide = enabled }));
 			var hideWindowsTaskbar = BuildToggleRow(Labels.HideTheTaskbar,
@@ -137,6 +138,8 @@ internal static partial class IslandWindowHost
 				Apply(style, customTaskbarEnabled);
 				Apply(position, customTaskbarEnabled);
 				Apply(hideWindowsTaskbar, !customTaskbarEnabled, windowsReason);
+				SetSettingNoteVisible(hideWindowsTaskbar, !customTaskbarEnabled);
+				SetSettingNoteVisible(customTaskbar, customTaskbarEnabled);
 				windowsTaskbarNote.Visibility = customTaskbarEnabled ? Visibility.Visible : Visibility.Collapsed;
 				bool autoHideAvailable = !customTaskbarEnabled && !Current.HideTaskbar;
 				string autoHideReason = customTaskbarEnabled ? windowsReason : "Turn off Hide Windows' taskbar to use this.";
@@ -161,7 +164,7 @@ internal static partial class IslandWindowHost
 					customTaskbarNote.Visibility = customTaskbarEnabled ? Visibility.Collapsed : Visibility.Visible;
 			}
 
-			var customTaskbar = BuildToggleRow(Labels.GlimbarTaskbar,
+			customTaskbar = BuildToggleRow(Labels.GlimbarTaskbar,
 				Current.CustomTaskbar, enabled =>
 				{
 					Update(current => current with { CustomTaskbar = enabled });
@@ -191,7 +194,7 @@ internal static partial class IslandWindowHost
 			taskbar.Children.Add(CreateSectionHeading("Alt+Tab"));
 			var style = BuildOptionRow(Labels.AltTabStyle,
 				[("ring", "Ring"), ("fan", "Fan"), ("flip", "Flip 3D")], SwitcherLayout.NormalizeStyle(Current.AltTabStyle),
-				choice => Update(current => current with { AltTabStyle = choice }));
+				choice => Update(current => current with { AltTabStyle = choice }), optionHelp: Labels.AltTabStyleOptionHelp);
 			SetElementEnabled(style, Current.AltTabAnimation);
 			var animation = BuildToggleRow(Labels.CustomAltTabAnimation,
 				Current.AltTabAnimation, enabled =>
