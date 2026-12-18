@@ -45,7 +45,7 @@ internal sealed partial class IslandController
 		{
 			overlay.CheckForAdapterChange();
 		}
-		_ringController?.CheckForAdapterChange();
+		_altTabRing.CheckForAdapterChange();
 	}
 
 	private void RequestGraphicsAdapterRecheck()

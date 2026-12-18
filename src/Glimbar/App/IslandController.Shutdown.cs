@@ -11,7 +11,7 @@ internal sealed partial class IslandController
 	{
 		_updates.Stop();
 		ApplyPendingSettings(shuttingDown: true);
-		_settingsSaves.Dispose(); WindowServices.Dispose();
+		_settingsStore.Dispose(); WindowServices.Dispose();
 		SystemEvents.UserPreferenceChanged -= HandleUserPreferenceChanged;
 		DisposeBackgroundServices();
 		_trayIconReader.Dispose();
@@ -36,6 +36,7 @@ internal sealed partial class IslandController
 			AppLogger.Log("Desktop snow: " + snowError.Message);
 		}
 		_reminders.Dispose();
+		_demo.Dispose();
 		lock (_hudTimers)
 		{
 			foreach (Timer item in _hudTimers)
@@ -83,6 +84,7 @@ internal sealed partial class IslandController
 		{
 			window.Dispose();
 		}
+		_altTabRing.Dispose();
 		_islandWindows.Clear();
 	}
 

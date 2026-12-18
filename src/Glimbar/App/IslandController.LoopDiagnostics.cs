@@ -178,7 +178,7 @@ internal sealed partial class IslandController
 				$"work+input+models {Milliseconds(_messagesDone, _syncStart):0}, sync {Milliseconds(_syncStart, _syncEnd):0} " +
 				$"(most in {_longestPhase} {_longestPhaseMs:0}), draw {Milliseconds(_syncEnd, end):0} " +
 				$"[island {(island ? window.CompositionRenderer.DescribeFrameTimings() : "no frame")}] " +
-				$"[bar {(bar ? app._primaryTaskbarOverlay?.FrameTimings : "no frame")}] [ring {(ring ? app._ringController?.DescribeFrameTimings() : "no frame")}] " +
+				$"[bar {(bar ? app._primaryTaskbarOverlay?.FrameTimings : "no frame")}] [ring {(ring ? app._altTabRing.FrameTimings : "no frame")}] " +
 				$"(panel={window.PanelController.CurrentPanel} mode={window.PanelController.Mode})");
 		}
 	}

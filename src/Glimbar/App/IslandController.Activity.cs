@@ -3,6 +3,7 @@ using Glimbar.Scene;
 using Glimbar.Rendering;
 using Glimbar.Platform.Windows;
 using Glimbar.Core.Clipboard;
+using Glimbar.App.Features.Demo;
 
 namespace Glimbar.App;
 
@@ -12,13 +13,13 @@ internal sealed partial class IslandController
 	{
 		_downloadFolderWatcher.PollDownloads();
 		_exportFolderWatcher.PollExports();
-		_activeDurationTracker.Observe(_audioSessionMonitor.MicSnapshot.ByApp || DemoCallState.Length > 0, nowSeconds);
+		_activeDurationTracker.Observe(_audioSessionMonitor.MicSnapshot.ByApp || DemoEnvironment.CallState.Length > 0, nowSeconds);
 		WarnMicrophoneInUse();
 		UpdateCurrentEventText(nowSeconds);
 		TickSystemServices(nowSeconds);
 		TickAgentSessions(nowSeconds);
 		bool callActive = _settings.ShowCallActivity && _activeDurationTracker.IsSessionActive;
-		bool recordingActive = DemoRecording || IslandCapturePolicy.ShouldShowRecordingActivity(_screenRecorder.IsRecording(), IslandCapturePolicy.CanIncludeIslandInCapture(_captureInput.HideChosen, _captureInput.GlassReadsScreen));
+		bool recordingActive = DemoEnvironment.Recording || IslandCapturePolicy.ShouldShowRecordingActivity(_screenRecorder.IsRecording(), IslandCapturePolicy.CanIncludeIslandInCapture(_captureInput.HideChosen, _captureInput.GlassReadsScreen));
 		bool agentActive = HasNonIdleAgentSession();
 		bool exportActive = _exportFolderWatcher.HasActiveExports();
 		bool downloadActive = _settings.ShowDownloadActivity && _downloadFolderWatcher.HasActiveDownloads();

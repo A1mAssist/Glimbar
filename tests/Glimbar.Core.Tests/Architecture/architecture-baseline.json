@@ -6,7 +6,6 @@
       "IslandController.AgentEvents.cs",
       "IslandController.AgentSessions.cs",
       "IslandController.AgentTranscripts.cs",
-      "IslandController.AltTabRing.cs",
       "IslandController.AnimationClock.cs",
       "IslandController.AppLauncher.cs",
       "IslandController.BackgroundServices.cs",
@@ -20,10 +19,6 @@
       "IslandController.CardWarmUp.cs",
       "IslandController.CardWarmUpSession.cs",
       "IslandController.ControlLists.cs",
-      "IslandController.Demo.Cards.cs",
-      "IslandController.Demo.Files.cs",
-      "IslandController.Demo.Hud.cs",
-      "IslandController.Demo.cs",
       "IslandController.DesktopSnow.cs",
       "IslandController.DesktopWidgets.cs",
       "IslandController.DeviceEvents.cs",
@@ -59,7 +54,6 @@
       "IslandController.PreviewTarget.cs",
       "IslandController.QuickSettings.cs",
       "IslandController.RenderLoop.cs",
-      "IslandController.RingLook.cs",
       "IslandController.ScreenCapture.cs",
       "IslandController.ScreenshotSession.cs",
       "IslandController.Settings.cs",
@@ -153,9 +147,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 573,
-      "methods": 713,
-      "nonEmptyLines": 15330
+      "fields": 558,
+      "methods": 676,
+      "nonEmptyLines": 14722
     },
     "IslandRenderer": {
       "fields": 298,

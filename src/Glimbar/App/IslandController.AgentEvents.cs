@@ -16,7 +16,7 @@ internal sealed partial class IslandController
 {
 	private AgentsPanelState GetAgentsPanelState()
 	{
-		var panel = DemoMode == "agents" ? CreateDemoAgentsPanelState()
+		var panel = _demo.Mode == "agents" ? CreateDemoAgentsPanelState()
 			: _settings.AgentsEnabled ? CreateLiveAgentsPanelState()
 			: AgentsPanelState.Empty;
 		panel.Scroll = _agentPanelScroll;
@@ -189,7 +189,7 @@ internal sealed partial class IslandController
 
 	private void HandleAgentPanelHit(IslandWindow window, Hit hit)
 	{
-		if (DemoMode == "agents")
+		if (_demo.Mode == "agents")
 			return;
 
 		switch (hit.Kind)

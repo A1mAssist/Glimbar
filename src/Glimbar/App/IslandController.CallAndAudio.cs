@@ -11,6 +11,7 @@ using Glimbar.Platform.Windows;
 using Glimbar.Platform.Graphics;
 using Glimbar.Services.Integrations;
 using Glimbar.Core.Widgets.Data;
+using Glimbar.App.Features.Demo;
 
 namespace Glimbar.App;
 
@@ -18,10 +19,10 @@ internal sealed partial class IslandController
 {
 	private CallState BuildCallState(double nowSeconds)
 	{
-		bool micMuted = ((DemoCallState.Length > 0) ? (DemoCallState == "muted") : _audioSessionMonitor.MicSnapshot.Muted);
-		CallState callState = new CallState(_activeDurationTracker.IsSessionActive, _activeDurationTracker.GetActiveDuration(nowSeconds), micMuted, _currentEventRemaining, (DemoCallState.Length > 0) ? "" : _audioSessionMonitor.MicSnapshot.App, 0f, 0f, _microphoneTest.IsRunning(), _privacyConsentMonitor.Snapshot.Camera && !_callPreview, _privacyConsentMonitor.Snapshot.Screen);
+		bool micMuted = ((DemoEnvironment.CallState.Length > 0) ? (DemoEnvironment.CallState == "muted") : _audioSessionMonitor.MicSnapshot.Muted);
+		CallState callState = new CallState(_activeDurationTracker.IsSessionActive, _activeDurationTracker.GetActiveDuration(nowSeconds), micMuted, _currentEventRemaining, (DemoEnvironment.CallState.Length > 0) ? "" : _audioSessionMonitor.MicSnapshot.App, 0f, 0f, _microphoneTest.IsRunning(), _privacyConsentMonitor.Snapshot.Camera && !_callPreview, _privacyConsentMonitor.Snapshot.Screen);
 		CallState result;
-		if (DemoMode == "devices")
+		if (_demo.Mode == "devices")
 		{
 			result = callState;
 			result.MicLevel = 0.18f + 0.16f * MathF.Sin((float)nowSeconds * 3.1f);
@@ -65,8 +66,8 @@ internal sealed partial class IslandController
 
 	private IReadOnlyList<ControlTile> BuildControlTiles()
 	{
-		var available = (Wifi: _wifiRadioController.IsAvailable && !DemoDesktop, Bluetooth: _bluetoothRadioController.IsAvailable && !DemoDesktop,
-			NightLight: _nightLightAvailable, Focus: _focusAssistAvailable, Battery: _powerStatusMonitor.Snapshot.HasBattery && !DemoDesktop);
+		var available = (Wifi: _wifiRadioController.IsAvailable && !DemoEnvironment.Desktop, Bluetooth: _bluetoothRadioController.IsAvailable && !DemoEnvironment.Desktop,
+			NightLight: _nightLightAvailable, Focus: _focusAssistAvailable, Battery: _powerStatusMonitor.Snapshot.HasBattery && !DemoEnvironment.Desktop);
 		if (_controlTiles is not null && _tileAvailability == available) return _controlTiles;
 		_controlTiles = ControlTileLayout.BuildTiles(available.Wifi, available.Bluetooth, available.NightLight, available.Focus, available.Battery);
 		_tileAvailability = available;

@@ -22,6 +22,8 @@ internal sealed partial class IslandController
 		_renderLoopRunning = false;
 	}
 
+	internal void ConfigureDemo(string? demoMode) => _demo.Mode = demoMode;
+
 	private IslandWindow IslandWindow => _islandWindows[0];
 
 	public int Run()
@@ -51,7 +53,7 @@ internal sealed partial class IslandController
 		_onboarding.InitializeFirstRun();
 		WarnUnsafeSurface();
 		WarnUnsafeWallpaper();
-		RunDemoScenario();
+		_demo.Run();
 		_updates.Start();
 		RunRenderLoop();
 		_updates.PrepareAutomaticUpdateOnExit();

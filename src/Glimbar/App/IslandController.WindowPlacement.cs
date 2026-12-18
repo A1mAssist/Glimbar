@@ -7,6 +7,7 @@ using Glimbar.Scene;
 using Glimbar.Core.Security;
 using Glimbar.Platform.Graphics;
 using Glimbar.Core.UiSupport;
+using Glimbar.App.Runtime;
 
 namespace Glimbar.App;
 
@@ -26,30 +27,12 @@ internal sealed partial class IslandController
 		}
 	}
 
-	private static RuleBehaviour? ResolveProcessRule(ProcessRuleSet rules, ForegroundWindowWatcher watcher)
-	{
-		return rules.LookupForScreen(new ScreenApps(watcher.ForegroundProcessName, !watcher.IsForegroundDesktopOrOnAnotherMonitor(), watcher.ForegroundIsGame, watcher.OccludingProcessName));
-	}
-
-	private static bool ShouldHideForRule(RuleBehaviour? rule, ForegroundWindowWatcher watcher)
-	{
-		if (rule != RuleBehaviour.Game)
-		{
-			if (!rule.HasValue)
-			{
-				return watcher.ForegroundIsGame;
-			}
-			return false;
-		}
-		return true;
-	}
-
 	private void UpdateIslandPlacement(IslandWindow window, bool windowDragged)
 	{
 		Occlusion occlusion = window.CurrentOcclusion;
-		RuleBehaviour? ruleBehaviour = ResolveProcessRule(ProcessRuleSet, window.ForegroundWatcher);
+		RuleBehaviour? ruleBehaviour = ProcessRuleMatcher.Resolve(ProcessRuleSet, window.ForegroundWatcher);
 		bool isFullscreen = occlusion == Occlusion.Fullscreen;
-		window.IsFullscreenOrGame = isFullscreen || ShouldHideForRule(ruleBehaviour, window.ForegroundWatcher);
+		window.IsFullscreenOrGame = isFullscreen || ProcessRuleMatcher.ShouldHide(ruleBehaviour, window.ForegroundWatcher);
 		bool hasOverlayItems = OverlayStripMetrics.HasAnyItem(_settings.OverlayItems);
 		Placement placement = global::Glimbar.Core.Security.PlacementResolver.Resolve(new PlacementFacts(occlusion switch
 		{
@@ -58,7 +41,7 @@ internal sealed partial class IslandController
 			_ => Cover.None,
 		}, ruleBehaviour, window.ForegroundWatcher.ForegroundIsGame, window.ForegroundWatcher.ExclusiveFullscreen, _settings.GamerOverlay, hasOverlayItems, _settings.GameStripEverywhere, _settings.HideInFullscreen, _reminders.IsRevealingAt(_uptimeStopwatch.Elapsed.TotalSeconds), _hiddenByUser, _settings.GameStripFullscreen, window.ForegroundWatcher.ForegroundIsFullscreen));
 		bool overlayActive = placement.Overlay;
-		if (DemoMode == "strip")
+		if (_demo.Mode == "strip")
 		{
 			overlayActive = hasOverlayItems;
 		}
@@ -97,8 +80,7 @@ internal sealed partial class IslandController
 			_exclusiveHintShown = true;
 			AppSettings settings = _settings with { };
 			settings.HasSeenExclusiveHint = true;
-			_settings = settings;
-			QueueSettingsSave();
+			_settingsStore.Replace(settings);
 			RunAfterDelay(800, () =>
 			{
 				ShowNotification(GlimbarLocalization.Translate("Game strip not showing?"), GlimbarLocalization.Translate("Set the game to borderless or windowed fullscreen."), null, _islandMetrics.HudSeconds + 6f, NoticeGlyph.Warning);

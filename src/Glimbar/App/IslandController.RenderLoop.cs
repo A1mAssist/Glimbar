@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using Glimbar.Core.Activities;
+using Glimbar.App.Features.Demo;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Widgets;
 using Glimbar.Platform;
@@ -61,7 +62,7 @@ internal sealed partial class IslandController
 				bool redrawAll = _redraw.Consume();
 				bool visibleIsland = HasVisibleIslandWindow();
 				bool activeTaskbar = NeedsTaskbarOverlayFrame(now);
-				bool activeRing = IsAltTabRingOpen() || NeedsAltTabRingFrame() || !_ringKeys.IsEmpty;
+				bool activeRing = _altTabRing.IsVisible || _altTabRing.NeedsAnimationFrame || _altTabRing.HasPendingKeys;
 				bool activeSnow = _snowSimulation.IsAnimating ||
 					(ShouldRunDesktopSnow() && !IslandWindow.PanelController.ReduceMotion);
 				bool active = redrawAll || visibleIsland || activeTaskbar || activeRing || activeSnow || _chromaActive;
@@ -155,9 +156,9 @@ internal sealed partial class IslandController
 				if (HasTaskbarOverlayWork(now))
 					TickTaskbarFrame(now, elapsed, refreshLayout, HasForegroundFullscreenContent(), ref nearby, diagnostics);
 				bool animating = islandAnimating | NeedsTaskbarAnimationFrame();
-				TickAltTabRing(now, elapsed, _loopForegroundWindow);
+				_altTabRing.Tick(now, elapsed, _loopForegroundWindow);
 				TickGraphicsAdapterWatcher(now);
-				animating |= NeedsAltTabRingFrame();
+				animating |= _altTabRing.NeedsAnimationFrame;
 				if (!refreshIsland && visibleIsland && HasImmediateIslandWork())
 					refreshIsland = true;
 				diagnostics.WorkPhase(10);
@@ -182,7 +183,7 @@ internal sealed partial class IslandController
 				bool drewTaskbar = UpdateTaskbarBars();
 				diagnostics.WorkPhase(15);
 				LogMemoryGrowth("the bar's frame");
-				bool drewRing = TryRenderAltTabRingFrame();
+				bool drewRing = _altTabRing.TryRenderFrame();
 				diagnostics.EndPass(this, drewIsland, drewTaskbar, drewRing);
 				diagnostics.WorkPhase(16);
 				LogMemoryGrowth("the ring's frame");
@@ -484,7 +485,7 @@ internal sealed partial class IslandController
 			}
 			double frameMs = window.CompositionRenderer.GetTotalRenderMilliseconds();
 			diagnostics.RecordDrawTime(start);
-			if ((animating || window.Renderer.NeedsAnimationFrame) && now > 10 && !IsAltTabRingOpen())
+			if ((animating || window.Renderer.NeedsAnimationFrame) && now > 10 && !_altTabRing.IsVisible)
 				ObserveFrameRate(window, frameMs, battery);
 			_hasRenderedIsland = true;
 			StartupProfiler.RecordMilestoneOnce("the island's first frame");
@@ -560,7 +561,7 @@ internal sealed partial class IslandController
 		return statsVisible || _focusTimer.IsRunning() || IsIdleOrStatsVisible() || HasLiveWidgetPanel() ||
 			HasNonIdleAgentSession() || _activeDurationTracker.IsSessionActive || _downloadFolderWatcher.NeedsPolling() ||
 			_exportFolderWatcher.NeedsPolling() || _screenRecorder.IsRecording() ||
-			DemoRecording || IsMediaVisibleOnVisibleWindow(true);
+			DemoEnvironment.Recording || IsMediaVisibleOnVisibleWindow(true);
 	}
 
 	private bool HasVisibleIslandWindow()
