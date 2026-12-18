@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Glimbar.App.Features.Background;
 using Glimbar.App.Features.Capture;
 using Glimbar.App.Features.Clipboard;
 using Glimbar.App.Features.Connectivity;
@@ -66,11 +67,11 @@ internal sealed class SettingsPreferencesCoordinator
 	private readonly RemindersCoordinator _reminders;
 	private readonly DemoCoordinator _demo;
 	private readonly DisplayCoordinator _display;
-	private readonly Func<TaskbarOverlayList> _getTaskbarOverlays;
-	private readonly Func<TaskbarPreviewController?> _getTaskbarPreview;
+	private readonly TaskbarLayoutCoordinator _taskbarLayout;
+	private readonly TaskbarPreviewCoordinator _taskbarPreviews;
+	private readonly BackgroundServicesCoordinator _backgroundServices;
 	private readonly Action _requestRedraw;
 	private readonly Action<IslandWindow> _applyAccessibilitySettings;
-	private readonly Action<AppSettings, AppSettings?> _applyIntegrationSettings;
 
 	internal SettingsPreferencesCoordinator(
 		SettingsCoordinator settings,
@@ -103,11 +104,11 @@ internal sealed class SettingsPreferencesCoordinator
 		RemindersCoordinator reminders,
 		DemoCoordinator demo,
 		DisplayCoordinator display,
-		Func<TaskbarOverlayList> getTaskbarOverlays,
-		Func<TaskbarPreviewController?> getTaskbarPreview,
+		TaskbarLayoutCoordinator taskbarLayout,
+		TaskbarPreviewCoordinator taskbarPreviews,
 		Action requestRedraw,
 		Action<IslandWindow> applyAccessibilitySettings,
-		Action<AppSettings, AppSettings?> applyIntegrationSettings)
+		BackgroundServicesCoordinator backgroundServices)
 	{
 		_settings = settings;
 		_islandWindows = islandWindows;
@@ -139,11 +140,11 @@ internal sealed class SettingsPreferencesCoordinator
 		_reminders = reminders;
 		_demo = demo;
 		_display = display;
-		_getTaskbarOverlays = getTaskbarOverlays;
-		_getTaskbarPreview = getTaskbarPreview;
+		_taskbarLayout = taskbarLayout;
+		_taskbarPreviews = taskbarPreviews;
 		_requestRedraw = requestRedraw;
 		_applyAccessibilitySettings = applyAccessibilitySettings;
-		_applyIntegrationSettings = applyIntegrationSettings;
+		_backgroundServices = backgroundServices;
 	}
 
 	internal void ApplyPendingSettings(bool shuttingDown = false)
@@ -182,7 +183,7 @@ internal sealed class SettingsPreferencesCoordinator
 		ApplyWindowLayoutChanges(settings, previous);
 		ApplyServicePreferences(settings, previous);
 		_updates.ApplySettings(settings, previous);
-		_applyIntegrationSettings(settings, previous);
+		_backgroundServices.ApplyIntegrationSettings(settings, previous);
 		_reminders.ApplyLayout();
 		ApplyHotkeySettings(settings, previous);
 		_requestRedraw();
@@ -195,12 +196,12 @@ internal sealed class SettingsPreferencesCoordinator
 			window.Renderer.ReloadFonts();
 			window.NeedsRedraw = true;
 		}
-		foreach (TaskbarOverlayController bar in _getTaskbarOverlays())
+		foreach (TaskbarOverlayController bar in _taskbarLayout.GetTaskbarOverlays())
 		{
 			bar.TaskbarRenderer.RefreshLanguageFonts();
 			bar.NeedsRedraw = true;
 		}
-		_getTaskbarPreview()?.CardRenderer.RefreshLanguageFont();
+		_taskbarPreviews.Controller?.CardRenderer.RefreshLanguageFont();
 		_media.LyricsDrawer?.RequestRender();
 		_phoneShare.RequestRender();
 	}
@@ -208,7 +209,7 @@ internal sealed class SettingsPreferencesCoordinator
 	internal void ApplyThemeToSurfaces(AppSettings settings)
 	{
 		ThemePalette palette = ResolveTheme(settings);
-		foreach (TaskbarOverlayController item in _getTaskbarOverlays())
+		foreach (TaskbarOverlayController item in _taskbarLayout.GetTaskbarOverlays())
 		{
 			item.TaskbarRenderer.Theme = palette;
 			item.NeedsRedraw = true;
@@ -238,7 +239,7 @@ internal sealed class SettingsPreferencesCoordinator
 			RefreshLanguageFonts(settings);
 		}
 		ThemePalette theme = ResolveTheme(settings);
-		foreach (TaskbarOverlayController bar in _getTaskbarOverlays())
+		foreach (TaskbarOverlayController bar in _taskbarLayout.GetTaskbarOverlays())
 		{
 			bar.TaskbarRenderer.Theme = theme;
 			bar.NeedsRedraw = true;

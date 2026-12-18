@@ -1090,11 +1090,11 @@ internal sealed class IslandRuntimeComposition
 			reminders,
 			demo,
 			_display,
-			() => _taskbarLayout.GetTaskbarOverlays(),
-			() => _taskbarPreviews.Controller,
+			_taskbarLayout,
+			_taskbarPreviews,
 			() => _frameLoop!.Redraw.Request(),
 			window => _lifecycle!.ApplyAccessibilitySettings(window),
-			(settings, previous) => backgroundServices.ApplyIntegrationSettings(settings, previous));
+			backgroundServices);
 		_frameLoop = new FrameLoopCoordinator(
 			_settingsStore,
 			_islandWindows,
