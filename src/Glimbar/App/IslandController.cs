@@ -144,6 +144,7 @@ internal sealed partial class IslandController : IDisposable
 	private readonly TaskbarFlyoutCoordinator _taskbarFlyouts;
 	private readonly ExpectedWindowCoordinator _expectedWindows;
 	private readonly DisplayCoordinator _display;
+	private readonly TaskbarInputCoordinator _taskbarInput;
 	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
 	private readonly FrameLoopCoordinator _frameLoop;
 
@@ -194,7 +195,6 @@ internal sealed partial class IslandController : IDisposable
 	private bool IsTaskbarPreviewAnimating() => _taskbarPreviews.IsTaskbarPreviewAnimating();
 	private bool TickTaskbarPreviewController() => _taskbarPreviews.TickTaskbarPreviewController();
 	private void DisposeTaskbarPreview() => _taskbarPreviews.DisposeTaskbarPreview();
-	private void HandleTaskbarAppHover(TaskbarApp app) => _taskbarPreviews.HandleTaskbarAppHover(app);
 	private void ResetTaskbarHover(string? title = null) => _taskbarPreviews.ResetTaskbarHover(title);
 
 	// Taskbar, tray and shutdown callers still use these members; the Start coordinators own them.
@@ -272,31 +272,11 @@ internal sealed partial class IslandController : IDisposable
 
 	private volatile int _selectedHudNoticeIndex = -1;
 
-	private string _lastTaskbarLaunchName = "";
-
-	private long _lastTaskbarLaunchTicks;
-
-	private long _pendingTaskbarNumberKey = -1L;
-
-	private bool _taskbarNumberKeyWindowHooked;
-
-	private volatile bool _taskbarHookActive;
-
-	private volatile bool _taskbarNumberKeysEnabled;
-
-	private bool _startMenuEscapeSent;
-
-	private int _startMenuActivationRetries;
-
-	private TaskbarNumberKeyHook? _taskbarNumberKeyHook;
-
 	private bool _cardWarmUpWindowReady
 	{
 		get => _cardWarmUp.WindowReady;
 		set => _cardWarmUp.WindowReady = value;
 	}
-
-	private TaskbarScene? ActiveTaskbarScene => GetTaskbarScene(ActiveTaskbarOverlay);
 
 	private TaskbarOverlayController? ActiveTaskbarOverlay => _taskbarOverlays.ActiveOverlay;
 
@@ -378,6 +358,26 @@ internal sealed partial class IslandController : IDisposable
 	{
 		DemoCoordinator demo = null!;
 		_settingsStore = new RuntimeSettingsStore(RuntimeSettingsStore.LoadStartupSettings(), OnSettingsSaveFailed);
+		_taskbarInput = new TaskbarInputCoordinator(
+			() => _settings,
+			() => _taskbarOverlays!,
+			() => _taskbarScenes!,
+			() => _taskbarLayout!,
+			() => _taskbarFlyouts!,
+			() => _start!,
+			() => _quickSettings!,
+			PostToMainThread,
+			() => IslandWindow.Overlay.Handle,
+			() => EnsureTaskbarShellHost(),
+			() => _mediaSession.TogglePlayPause(),
+			() => _focus!.Toggle(),
+			app => _taskbarPreviews!.HandleTaskbarAppHover(app),
+			app => _taskbarMenu!.TryActivateHiddenTaskbarApp(app),
+			key => _taskbarMenu!.GetTaskbarWindowsForApp(key),
+			(scene, slot, clickPoint) => _taskbarMenu!.HandleTaskbarSlotContextMenu(scene, slot, clickPoint),
+			(items, onSelected, anchorPoint) => _taskbarMenu!.ShowTaskbarPopupMenu(items, onSelected, anchorPoint),
+			(app, launch) => _taskbarMenu!.PinOrUnpinTaskbarApp(app, launch),
+			(appKey, monitor) => _expectedWindows!.Track(appKey, monitor));
 		_taskbarOverlays = new TaskbarOverlayCoordinator(
 			_settingsStore,
 			() => _uptimeStopwatch.Elapsed.TotalSeconds,
@@ -410,24 +410,18 @@ internal sealed partial class IslandController : IDisposable
 			DisposeTaskbarPreview,
 			() => _taskbarFlyouts!.RestoreNotificationCenterPosition(),
 			() => _tray!.ApplyTaskbarAutoHide(),
-			LaunchTaskbarAppByName,
-			HandleTaskbarClick,
-			ActivateTaskbarSlot,
-			IsTaskbarAppRunning,
+			_taskbarInput.LaunchTaskbarAppByName,
+			_taskbarInput.HandleTaskbarClick,
+			_taskbarInput.ActivateTaskbarSlot,
+			_taskbarInput.IsTaskbarAppRunning,
 			BindTaskbarOrdering,
-			ReorderTaskbarPins,
-			UnpinTaskbarSlot,
-			PinDroppedTaskbarApps,
+			_taskbarInput.ReorderTaskbarPins,
+			_taskbarInput.UnpinTaskbarSlot,
+			_taskbarInput.PinDroppedTaskbarApps,
 			(bar, press, delta) => _quickSettings!.HandleQuickVolumeWheel(bar, press, delta),
-			SyncTaskbarNumberKeys,
+			_taskbarInput.SyncTaskbarNumberKeys,
 			() => _taskbarLayout!.BeginWatchingPins(),
-			() =>
-			{
-				_taskbarHookActive = false;
-				SetTaskbarNumberKeyHook(false);
-				_taskbarNumberKeyHook?.Dispose();
-				_taskbarNumberKeyHook = null;
-			},
+			_taskbarInput.DisableTaskbarNumberKeyboardHook,
 			() => _taskbarLayout!.StopWatchingPins(),
 			now => _taskbarLayout!.RefreshTaskbarPins(now),
 			now => _expectedWindows!.Reconcile(now),
@@ -522,7 +516,7 @@ internal sealed partial class IslandController : IDisposable
 			() => _systemStats!.IsOverlayStripVisible(),
 			() => ActiveTaskbarOverlay,
 			() => _taskbarShellHost,
-			GetTaskbarScene,
+			bar => _taskbarScenes!.GetScene(bar),
 			(bar, bounds) => _taskbarFlyouts!.BeginQuickSettingsPlacement(bar, bounds),
 			(bar, bounds) => _taskbarFlyouts!.BeginNotificationCenterPlacement(bar, bounds),
 			(items, onSelected, anchorPoint) => _taskbarMenu!.ShowTaskbarPopupMenu(items, onSelected, anchorPoint),
@@ -568,7 +562,7 @@ internal sealed partial class IslandController : IDisposable
 			() => _cardRecorder!.Active,
 			() => _primaryTaskbarOverlay,
 			() => _secondaryTaskbarOverlays,
-			GetTaskbarScene,
+			bar => _taskbarScenes.GetScene(bar),
 			WindowServices.Popups,
 			() => _openIconFlyout is { Kind: IconFlyoutKind.TrayIcons } flyout ? flyout.Bar : null,
 			InvalidateIsland);
@@ -767,7 +761,7 @@ internal sealed partial class IslandController : IDisposable
 			() => _primaryTaskbarOverlay,
 			_secondaryTaskbarOverlays,
 			() => ActiveTaskbarOverlay,
-			GetTaskbarScene,
+			bar => _taskbarScenes.GetScene(bar),
 			() => IslandWindow.PanelController.ReduceMotion,
 			() => IslandWindow.Overlay.Handle,
 			() => _uptimeStopwatch.Elapsed.TotalSeconds,
@@ -780,7 +774,7 @@ internal sealed partial class IslandController : IDisposable
 			InvalidateIsland,
 			_hud.RunAfterDelay,
 			windowHandle => _taskbarShellHost?.CloseTaskWindow(windowHandle),
-			ActivateTaskbarApp,
+			_taskbarInput.ActivateTaskbarApp,
 			() => EnsureTaskbarShellHost(),
 			() => _mediaSession.Snapshot,
 			() => _mediaSession.SkipPrevious(),
@@ -994,13 +988,13 @@ internal sealed partial class IslandController : IDisposable
 			PostToMainThread,
 			() => _primaryTaskbarOverlay,
 			() => _secondaryTaskbarOverlays.Count,
-			GetTaskbarWindowHandle,
+			_taskbarInput.GetTaskbarWindowHandle,
 			() => ActiveTaskbarOverlay,
 			() => _taskbarShellHost?.ShellState.Windows ?? Array.Empty<TaskWindow>(),
 			() => _taskbarProgressMode != 0,
-			() => Volatile.Read(in _taskbarNumberKeyWindowHooked),
+			() => _taskbarInput.NumberKeyWindowHooked,
 			IsWindowUnderCursor,
-			IslandController.IsTaskbarInputTimely,
+			TaskbarInputCoordinator.IsTaskbarInputTimely,
 			(settings, anchor, actions, timing) => WindowServices.StartMenu.Toggle(settings, anchor, actions, timing),
 			(settings, target, fallback) => WindowServices.Dialogs.ConfirmStoreAppUninstall(settings, target, fallback),
 			MutateTaskbarPins,
@@ -1170,7 +1164,7 @@ internal sealed partial class IslandController : IDisposable
 				_phoneShare.Open(IslandWindow, false, _uptimeStopwatch.Elapsed.TotalSeconds);
 			},
 			() => _taskbarShellHost,
-			GetTaskbarScene,
+			bar => _taskbarScenes.GetScene(bar),
 			() => _primaryTaskbarOverlay,
 			() => _secondaryTaskbarOverlays,
 			_taskbarWorkAreaBroker,
@@ -1183,15 +1177,15 @@ internal sealed partial class IslandController : IDisposable
 			WindowServices.Popups,
 			() => ActiveTaskbarOverlay,
 			() => _taskbarShellHost,
-			GetTaskbarScene,
+			bar => _taskbarScenes.GetScene(bar),
 			() => _primaryTaskbarOverlay,
 			() => _secondaryTaskbarOverlays,
-			GetTaskbarWindowHandle,
+			_taskbarInput.GetTaskbarWindowHandle,
 			IndexOfTaskbarApp,
 			TaskbarTooltipCoordinator.GetTaskbarAppDisplayName,
 			_taskbarMenu.ShowTaskbarAppMenu,
 			_taskbarMenu.TryActivateHiddenTaskbarApp,
-			(app, foregroundWindow, shellHostWindow, actionLabel) => ExecuteTaskbarAppAction(app, foregroundWindow, shellHostWindow, actionLabel),
+			(app, foregroundWindow, shellHostWindow, actionLabel) => _taskbarInput.ExecuteTaskbarAppAction(app, foregroundWindow, shellHostWindow, actionLabel),
 			() => ResetTaskbarHover((string?)null),
 			UpdateFlyoutTrayDrag,
 			_tray.RelayFlyoutTrayHover,
@@ -1424,20 +1418,6 @@ internal sealed partial class IslandController : IDisposable
 	private void ResolvePinCommands(BarPins pins, ShellState shell) => _taskbarLayout.ResolvePinCommands(pins, shell);
 
 	private void MutateTaskbarPins(Func<IReadOnlyList<TaskbarPin>, IReadOnlyList<TaskbarPin>> mutate) => _taskbarLayout.MutateTaskbarPins(mutate);
-
-	// Temporary runtime forwarders for untouched partials; TaskbarMenuCoordinator owns this state and behavior.
-	private void HandleTaskbarSlotContextMenu(TaskbarScene scene, TaskbarSlot slot, SKPointI clickPoint) =>
-		_taskbarMenu.HandleTaskbarSlotContextMenu(scene, slot, clickPoint);
-
-	private void ShowTaskbarPopupMenu(List<TrayMenuItem> items, Action<int> onSelected, PixelPoint anchorPoint) =>
-		_taskbarMenu.ShowTaskbarPopupMenu(items, onSelected, anchorPoint);
-
-	private void PinOrUnpinTaskbarApp(TaskbarApp app, string? launch) =>
-		_taskbarMenu.PinOrUnpinTaskbarApp(app, launch);
-
-	private bool TryActivateHiddenTaskbarApp(TaskbarApp app) => _taskbarMenu.TryActivateHiddenTaskbarApp(app);
-
-	private List<TaskWindow> GetTaskbarWindowsForApp(string appKey) => _taskbarMenu.GetTaskbarWindowsForApp(appKey);
 
 	// Temporary forwarding: TaskbarOrdering's tray drag and StartupExceptionHandlers still reach these through the controller.
 	private TaskbarFlyoutCoordinator.OpenFlyout? _openIconFlyout => _taskbarFlyouts.OpenIconFlyout;

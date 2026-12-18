@@ -199,7 +199,7 @@ internal sealed partial class IslandController
 	private void SubscribeHotkeysAndWidgets(IslandWindow window)
 	{
 		_globalHotkeyService.AttachWindow(window.Overlay);
-		window.Overlay.HotkeyPressed += HandleTaskbarHookMessage;
+		_taskbarInput.AttachWindow(window);
 		_globalHotkeyService.HotkeyPressed += HandleGlobalHotkeyAction;
 		_calendarSubscriptionService.CalendarChanged += InvalidateIsland;
 		_weatherService.WeatherChanged += InvalidateIsland;

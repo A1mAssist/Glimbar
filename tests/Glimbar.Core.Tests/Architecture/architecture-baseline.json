@@ -8,9 +8,7 @@
       "IslandController.Settings.cs",
       "IslandController.Shutdown.cs",
       "IslandController.Startup.cs",
-      "IslandController.StartupSettings.cs",
-      "IslandController.TaskbarActivation.cs",
-      "IslandController.TaskbarInput.cs"
+      "IslandController.StartupSettings.cs"
     ],
     "IslandRenderer": [
       "IslandRenderer.Animation.cs",
@@ -39,9 +37,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 106,
-      "methods": 176,
-      "nonEmptyLines": 2932
+      "fields": 94,
+      "methods": 143,
+      "nonEmptyLines": 2463
     },
     "IslandRenderer": {
       "fields": 89,
