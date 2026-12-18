@@ -139,14 +139,6 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 	internal bool IsOnScreen(string widgetName) =>
 		_desktopWidgetVisibilityCache.TryGetValue(widgetName, out var state) && state.Seen;
 
-	internal static bool UpdateWidgetDisplay(string key, float? scale, HashSet<string> hidden, Dictionary<string, float> scales)
-	{
-		if (!scale.HasValue) return hidden.Add(key);
-		if (!hidden.Remove(key) && scales.TryGetValue(key, out float old) && old == scale.Value) return false;
-		scales[key] = scale.Value;
-		return true;
-	}
-
 	internal void RefreshVisibility(double now)
 	{
 		var settings = _settingsStore.Current;
@@ -174,7 +166,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 			string key = item.Key;
 			bool visible = _widgets.IsTileVisible(key, fullscreen[..count]);
 			_desktopWidgetVisibilityCache[key] = (now, visible);
-      if (!UpdateWidgetDisplay(key, visible ? _widgetCoordinator.GetWidgetPixelScale(key) : null, _hiddenDesktopWidgets, _widgetRenderScaleByWidget))
+      if (!DesktopWidgetPolicy.UpdateWidgetDisplay(key, visible ? _widgetCoordinator.GetWidgetPixelScale(key) : null, _hiddenDesktopWidgets, _widgetRenderScaleByWidget))
 				continue;
 			changed = true;
 			_widgetLastRenderedAt.Remove(key);
@@ -232,9 +224,9 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 			bool newFrame = backdrop != null && _freshDesktopWidgetBackdrops.Remove(key);
 			bool invalidated = newFrame || (musicChanged & tile) != 0;
 			double? last = !invalidated && _widgetLastRenderedAt.TryGetValue(key, out double at) ? at : null;
-			bool onChange = RefreshOnChange(tile, _widgetMediaPlaying, _display.ChromaOnDesktopWidgets);
+			bool onChange = DesktopWidgetPolicy.RefreshOnChange(tile, _widgetMediaPlaying, _display.ChromaOnDesktopWidgets);
 			if (onChange && last.HasValue) continue;
-			var plan = PlanWidgetRefresh(tile, true, timerRunning, _widgetMediaPlaying, _display.ChromaOnDesktopWidgets,
+			var plan = DesktopWidgetPolicy.PlanWidgetRefresh(tile, true, timerRunning, _widgetMediaPlaying, _display.ChromaOnDesktopWidgets,
 				nowSeconds, last);
 			if (plan.Draw)
 			{
@@ -521,7 +513,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 				int next = WidgetSizeRules.AdjustTileSize(display, size, delta);
 				if (size == next) return widget;
 				if (!hasBounds) return widget with { Size = next };
-				return ResizeAroundCentre(widget, bounds.Width / systemScale, bounds.Height / systemScale,
+				return DesktopWidgetPolicy.ResizeAroundCentre(widget, bounds.Width / systemScale, bounds.Height / systemScale,
 					next / (double)size, next, hasWorkArea ? workArea : null);
 			}
 			return settings with { DesktopWidgets = settings.DesktopWidgets.Select(Resize).ToList().AsReadOnly() };
@@ -545,7 +537,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 				int current = WidgetSizeRules.ResolveSize(display, widget.Size, settings.DayClockSize);
 				if (current == defaultSize) return widget with { Size = null };
 				if (!hasBounds) return widget with { Size = null };
-				return ResizeAroundCentre(widget, bounds.Width / systemScale, bounds.Height / systemScale,
+				return DesktopWidgetPolicy.ResizeAroundCentre(widget, bounds.Width / systemScale, bounds.Height / systemScale,
 					defaultSize / (double)current, null, hasWorkArea ? workArea : null);
 			}
 			return settings with { DesktopWidgets = settings.DesktopWidgets.Select(Reset).ToList().AsReadOnly() };
@@ -595,21 +587,6 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		_invalidateIsland();
 	}
 
-	private static DesktopWidget ResizeAroundCentre(DesktopWidget widget, double width, double height,
-		double ratio, int? size, WidgetRect? workArea)
-	{
-		double newWidth = width * ratio;
-		double newHeight = height * ratio;
-		double x = widget.X + (width - newWidth) / 2.0;
-		double y = widget.Y + (height - newHeight) / 2.0;
-		if (workArea is { } area)
-		{
-			x = Math.Clamp(x, area.Left, Math.Max(area.Left, area.Right - newWidth));
-			y = Math.Clamp(y, area.Top, Math.Max(area.Top, area.Bottom - newHeight));
-		}
-		return widget with { Size = size, X = x, Y = y };
-	}
-
 	private WidgetRect GetWidgetRect(AppSettings settings, DesktopWidget widget)
 	{
 		if (_widgets.TryGetTileRectDip(widget.Tile, out WidgetRect actual) &&
@@ -626,37 +603,6 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		int size = WidgetSizeRules.ResolveSize(display, widget.Size, settings.DayClockSize);
 		var (width, height) = _widgets.GetNominalWidgetSize(display, settings.ClockStyle, size, settings.DayClockSize);
 		return new WidgetRect(widget.X, widget.Y, width, height);
-	}
-
-	internal static bool RefreshOnChange(WidgetTiles tile, bool mediaPlaying, bool chroma) => tile switch
-	{
-		WidgetTiles.Text or WidgetTiles.DayClock or WidgetTiles.AnalogClock => true,
-		WidgetTiles.MusicCover or WidgetTiles.MusicRecord => !mediaPlaying && !chroma,
-		_ => false
-	};
-
-	internal static double GetWidgetRefreshSeconds(WidgetTiles tile, bool isTimerRunning, bool isMediaPlaying = false) => tile switch
-	{
-		WidgetTiles.MusicRecord when isMediaPlaying => 1.0 / 15,
-		WidgetTiles.MusicCover when isMediaPlaying => 1,
-		WidgetTiles.Timer when isTimerRunning => 1,
-		WidgetTiles.Stats or WidgetTiles.DayClock or WidgetTiles.AnalogClock or WidgetTiles.Proxy => 1,
-		WidgetTiles.Ping => 2,
-		WidgetTiles.Clock => 5,
-		WidgetTiles.Website or WidgetTiles.PlayTime or WidgetTiles.ScreenTime => 30,
-		WidgetTiles.Countdown or WidgetTiles.Sun or WidgetTiles.Progress => 60,
-		WidgetTiles.Currency or WidgetTiles.Air => 300,
-		_ => 20
-	};
-
-	internal static (bool Draw, double NextAt) PlanWidgetRefresh(WidgetTiles tile, bool visible, bool timerRunning,
-		bool mediaPlaying, bool chroma, double now, double? lastRendered)
-	{
-		if (!visible || tile == WidgetTiles.None) return (false, double.PositiveInfinity);
-		double interval = GetWidgetRefreshSeconds(tile, timerRunning, mediaPlaying);
-		if (chroma && !WidgetTypeRules.IsStandalone(tile)) interval = Math.Min(interval, 61.0 / 750.0);
-		if (lastRendered is double last && now < last + interval) return (false, last + interval);
-		return (true, now + interval);
 	}
 
 	private void ScheduleWidgetRefresh(double nextAt)
@@ -987,132 +933,4 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		SuspendWidgetBackdrops();
 	}
 
-	private struct DesktopWidgetLayout
-	{
-		private DesktopTile[]? _items;
-		private string? _clockStyle;
-		internal readonly ReadOnlySpan<DesktopTile> Items => _items;
-		internal WidgetTiles Configured { get; private set; }
-		internal WidgetTiles Visible { get; private set; }
-		internal bool HasBackdropTiles { get; private set; }
-
-		internal bool Update(IReadOnlyList<DesktopWidget> widgets, string? fallback = null, string? clockStyle = null)
-		{
-			if (widgets.Count == Items.Length && (_clockStyle == clockStyle || (Configured & WidgetTiles.Clock) == 0))
-			{
-				int i = 0;
-				while (i < Items.Length && Items[i].Matches(widgets[i], fallback)) ++i;
-				if (i == Items.Length) return false;
-			}
-			this = default;
-			_clockStyle = clockStyle;
-			_items = new DesktopTile[widgets.Count];
-			for (int i = 0; i < _items.Length; ++i)
-			{
-				var widget = widgets[i];
-				string key = widget.Tile;
-				string name = NameTagStripper.StripTag(key);
-				if (!Enum.TryParse(name, out WidgetTiles tile) || !WidgetListNormalizer.AllTiles.Contains(tile))
-					tile = WidgetTiles.None;
-				// Keep the tagged identity for placement, resolve only the rendering and refresh policy.
-				_items[i] = new(key, WidgetTypeRules.ForDisplay(tile, clockStyle), widget.X, widget.Y, widget.Size,
-					tile == WidgetTiles.Text ? widget.Text ?? fallback : null);
-				if (Enum.GetName(tile) == name) Configured |= tile;
-			}
-			return true;
-		}
-
-		// The window host owns placement. Size and label edits only need a new picture.
-		internal readonly bool InvalidateEdits(ReadOnlySpan<DesktopTile> previous, Dictionary<string, double> rendered)
-		{
-			if (previous.Length != Items.Length) return true;
-			for (int i = 0; i < Items.Length; i++)
-			{
-				ref readonly var old = ref previous[i];
-				ref readonly var item = ref Items[i];
-				if (item.Key != old.Key || item.X != old.X || item.Y != old.Y) return true;
-				if (item.Tile != old.Tile || item.Text != old.Text || item.Size != old.Size) rendered.Remove(item.Key);
-			}
-			return false;
-		}
-
-		internal void UpdateVisibility(Dictionary<string, (double At, bool Seen)> visibility)
-		{
-			Visible = WidgetTiles.None;
-			HasBackdropTiles = false;
-			foreach (ref readonly var item in Items)
-			{
-				if (item.Tile == WidgetTiles.None || !visibility.TryGetValue(item.Key, out var state) || !state.Seen) continue;
-				Visible |= item.Tile;
-				HasBackdropTiles |= !WidgetTypeRules.IsStandalone(item.Tile);
-			}
-		}
-	}
-
-	private readonly record struct DesktopTile(string Key, WidgetTiles Tile, double X, double Y, int? Size, string? Text)
-	{
-		internal bool Matches(DesktopWidget widget, string? fallback) => Key == widget.Tile && X == widget.X &&
-			Y == widget.Y && Size == widget.Size && (Tile != WidgetTiles.Text || Text == (widget.Text ?? fallback));
-	}
-
-	// Both standalone clocks show minutes. Sample local time on the existing visibility probe
-	// so a time-zone change or a backwards adjustment also refreshes every copy.
-	private struct WidgetClockCache
-	{
-		private (long Minute, int Size, string Color, string Style, TimeFormatMode Mode) _key;
-
-		internal void Update(DateTime localTime, AppSettings settings, ReadOnlySpan<DesktopTile> items,
-			Dictionary<string, double> rendered)
-		{
-			var key = (localTime.Ticks / TimeSpan.TicksPerMinute, settings.DayClockSize, settings.DayClockColor,
-				settings.DayClockStyle, TimeFormatSetting.TimeFormatMode);
-			if (key == _key) return;
-			_key = key;
-			foreach (ref readonly var item in items)
-				if (item.Tile is WidgetTiles.DayClock or WidgetTiles.AnalogClock) rendered.Remove(item.Key);
-		}
-	}
-
-	private readonly record struct WidgetMusicState(bool Session, string Title, string Artist, bool Playing,
-		int ArtworkVersion, SKImage? Artwork, bool Next, bool Previous, TimeSpan Duration, TimeSpan PausedPosition)
-	{
-		internal static WidgetMusicState From(MediaSnapshot media, SKImage? artwork) =>
-			new(media.HasSession, media.Title, media.Artist, media.IsPlaying, media.ArtworkVersion, artwork,
-				media.CanSkipNext, media.CanSkipPrevious, media.Timeline.Duration,
-				media.IsPlaying || !media.Timeline.HasDuration ? default : media.Timeline.Position);
-
-		internal WidgetTiles ChangesSince(in WidgetMusicState previous)
-		{
-			if (this == previous) return WidgetTiles.None;
-			// Only the cover draws a progress bar. A paused record keeps its last angle.
-			if (!Playing && this with { PausedPosition = previous.PausedPosition, Duration = previous.Duration } == previous)
-				return WidgetTiles.MusicCover;
-			return WidgetTiles.MusicCover | WidgetTiles.MusicRecord;
-		}
-	}
-
-	// Render-thread invalidations remove the affected key. Between scheduling passes no other
-	// code inserts keys, so any removal (including scroll and click) breaks the fast path.
-	private readonly record struct DesktopSchedule(double NextAt, int RenderedCount, bool Running, bool Chroma)
-	{
-		internal bool CanWait(double now, int renderedCount, bool timerRunning, bool chroma) =>
-			now < NextAt && renderedCount == RenderedCount && timerRunning == Running && chroma == Chroma;
-	}
-
-	private sealed class WidgetWakeSchedule
-	{
-		private double _deadline = double.PositiveInfinity;
-		private int _posted;
-
-		internal void Fired() => Interlocked.Exchange(ref _posted, 1);
-
-		internal int? ChangeDelay(double nextAt, double now)
-		{
-			// A one-shot can fire just before the deadline. Re-arm even when the deadline didn't change.
-			if (nextAt == _deadline && Volatile.Read(ref _posted) == 0) return null;
-			Interlocked.Exchange(ref _posted, 0);
-			_deadline = nextAt;
-			return double.IsFinite(nextAt) ? Math.Max(1, (int)Math.Ceiling((nextAt - now) * 1000)) : Timeout.Infinite;
-		}
-	}
 }
