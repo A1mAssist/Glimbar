@@ -107,9 +107,8 @@ internal static partial class IslandWindowHost
 	private static ImageSource? _appIcon;
 
 	private static AppSettings? _pushedSettings;
-	private static readonly object _settingsLock = new();
+	private static readonly UiThreadService _uiThreadService = new(IsWpfRenderingError, FallbackToSoftwareRendering);
 	private static (AppSettings, SettingsContext, Action<Func<AppSettings, AppSettings>>)? _settingsContextSnapshot;
-	private static Dispatcher? _uiDispatcher;
 	private static Window? _settingsWindow;
 	private static ContentControl? _settingsContentHost;
 	private static (double Scale, bool RightToLeft, Color Surface, bool Glass) _settingsAppearanceKey;

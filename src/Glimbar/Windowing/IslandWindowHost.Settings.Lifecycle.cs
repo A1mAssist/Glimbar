@@ -307,7 +307,7 @@ internal static partial class IslandWindowHost
 
 	internal static void CloseSettingsForTour()
 	{
-		Dispatcher? dispatcher = _uiDispatcher;
+		Dispatcher? dispatcher = _uiThreadService.ExistingDispatcher;
 		if (dispatcher == null)
 			return;
 		dispatcher.BeginInvoke((Action)(() =>

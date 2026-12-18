@@ -68,7 +68,7 @@ internal static partial class IslandWindowHost
 	public static void RefreshHotkeyRegistrationResults(IEnumerable<HotkeyRegistrationResult> results)
 	{
 		HotkeyRegistrationResult[] snapshot = results.ToArray();
-		Dispatcher? dispatcher = _uiDispatcher;
+		Dispatcher? dispatcher = _uiThreadService.ExistingDispatcher;
 		if (dispatcher == null)
 			return;
 		dispatcher.BeginInvoke((Action)(() =>

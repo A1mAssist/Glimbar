@@ -11,7 +11,7 @@ internal static partial class IslandWindowHost
 {
 	public static void SelectPowerPlanRow(string section)
 	{
-		Dispatcher? dispatcher = _uiDispatcher;
+		Dispatcher? dispatcher = _uiThreadService.ExistingDispatcher;
 		if (dispatcher == null)
 			return;
 
@@ -32,7 +32,7 @@ internal static partial class IslandWindowHost
 
 	public static void RefreshClipboardSnippets(IReadOnlyList<Snippet> snippets)
 	{
-		Dispatcher? dispatcher = _uiDispatcher;
+		Dispatcher? dispatcher = _uiThreadService.ExistingDispatcher;
 		if (dispatcher == null)
 			return;
 
@@ -50,7 +50,7 @@ internal static partial class IslandWindowHost
 
 	public static void RefreshSettingsSnapshot(Func<AppSettings, AppSettings> update)
 	{
-		Dispatcher? dispatcher = _uiDispatcher;
+		Dispatcher? dispatcher = _uiThreadService.ExistingDispatcher;
 		if (dispatcher == null)
 			return;
 
@@ -63,7 +63,7 @@ internal static partial class IslandWindowHost
 
 	public static void PushSettings(AppSettings settings)
 	{
-		Dispatcher? dispatcher = _uiDispatcher;
+		Dispatcher? dispatcher = _uiThreadService.ExistingDispatcher;
 		if (dispatcher == null)
 			return;
 
