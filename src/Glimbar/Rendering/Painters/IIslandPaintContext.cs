@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Glimbar.Platform.Graphics;
+using Glimbar.Scene;
 using SkiaSharp;
 
 namespace Glimbar.Rendering.Painters;
@@ -20,6 +21,7 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	SKColor SeriesPurple { get; }
 	SKColor InvertedForegroundColor { get; }
 	bool StatsFahrenheit { get; }
+	IslandSide Side { get; }
 	IslandMetrics Metrics { get; }
 	float FrameDeltaSeconds { get; }
 	SKPoint? PanelPointer { get; }
@@ -30,6 +32,7 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	void DrawCenteredSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing);
 	void DrawLeftAlignedSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing);
 	IReadOnlyList<string> WrapTextLines(string text, SKFont font, float maxWidth, int maxLines);
+	void DrawStackedStatusValue(SKCanvas canvas, SKRect bounds, string value, float opacity);
 	SKColor TilePositiveGreen { get; }
 	SKColor TileNegativeRed { get; }
 	void RequestAnimationFrameIfMotionEnabled(string asker);

@@ -42,6 +42,11 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	public int VisibleAgentRows => _painters.Agents.VisibleAgentRows;
 
+	public bool PetHitAvailable => _hitRegions.Exists(entry => entry.Hit.Kind == IslandHit.Pet);
+
+	public int GetPetPointerDirection(float x, float y) =>
+		PetHitAvailable ? _painters.Idle.GetPetPointerDirection(ToPanelPoint(x, y)) : 0;
+
 	private static readonly SKColor _workingCyan = IslandPaintColors.WorkingCyan;
 
 	internal static string GetAgentKindName(AgentKind kind) => AgentsPainter.GetAgentKindName(kind);
@@ -595,6 +600,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	SKColor IIslandPaintContext.SeriesPurple => _seriesPurple;
 	SKColor IIslandPaintContext.InvertedForegroundColor => GetInvertedForegroundColor();
 	bool IIslandPaintContext.StatsFahrenheit => StatsFahrenheit;
+	IslandSide IIslandPaintContext.Side => Side;
 	IslandMetrics IIslandPaintContext.Metrics => _metrics;
 	float IIslandPaintContext.FrameDeltaSeconds => _frameDeltaSeconds;
 	SKPoint? IIslandPaintContext.PanelPointer => GetPanelPointer();
@@ -611,6 +617,8 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		DrawLeftAlignedSpacedText(canvas, text, x, y, font, spacing);
 	IReadOnlyList<string> IIslandPaintContext.WrapTextLines(string text, SKFont font, float maxWidth, int maxLines) =>
 		WrapTextLines(text, font, maxWidth, maxLines);
+	void IIslandPaintContext.DrawStackedStatusValue(SKCanvas canvas, SKRect bounds, string value, float opacity) =>
+		DrawStackedStatusValue(canvas, bounds, value, opacity);
 	void IIslandPaintContext.RequestAnimationFrameIfMotionEnabled(string asker) =>
 		RequestAnimationFrameIfMotionEnabled(asker);
 	void IIslandPaintContext.ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => ClipRoundRect(canvas, rect, radius);

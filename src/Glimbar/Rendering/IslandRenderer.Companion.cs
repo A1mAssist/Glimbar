@@ -208,17 +208,17 @@ public sealed partial class IslandRenderer
 			{
 				case IslandActivity.None:
 					if (content.Idle.Face != IdleFaceKind.Empty)
-						DrawIdleFace(canvas, bounds, controller.CompactOpacity, content, now);
+						_painters.Idle.DrawIdleFace(canvas, bounds, controller.CompactOpacity, content, now);
 					break;
 				case IslandActivity.Media:
 					if (!media.HasSession)
 					{
 						if (content.Idle.Face != IdleFaceKind.Empty)
-							DrawIdleFace(canvas, bounds, controller.CompactOpacity, content, now);
+							_painters.Idle.DrawIdleFace(canvas, bounds, controller.CompactOpacity, content, now);
 						break;
 					}
 					if (mediaIdleFace && content.Idle.Face != IdleFaceKind.Empty)
-						DrawIdleFace(canvas, bounds, controller.CompactOpacity, content, now);
+						_painters.Idle.DrawIdleFace(canvas, bounds, controller.CompactOpacity, content, now);
 					else
 						DrawCompactMedia(canvas, bounds, controller, media, content, nowSeconds);
 					break;

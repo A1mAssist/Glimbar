@@ -43,8 +43,6 @@ public sealed partial class IslandRenderer
 
 	public static string GetWeatherPictureKey(WeatherSnapshot weather) => WeatherPainter.GetWeatherPictureKey(weather);
 
-	private static GlimbarIcon GetWeatherGlyph(WeatherIcon icon) => WeatherPainter.GetWeatherGlyph(icon);
-
 	public TilePicture? RenderWeatherPicture(WeatherSnapshot weather, float deviceScale, int sizePercent, string inkColor) =>
 		_painters.Weather.RenderWeatherPicture(weather, deviceScale, sizePercent, inkColor);
 

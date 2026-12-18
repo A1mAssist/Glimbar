@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Glimbar.Core.Formatting;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Windows;
@@ -9,20 +10,18 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class IdlePainter(IIslandPaintContext context) : IslandPainterBase(context)
 {
-	private void DrawIdleFace(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, DateTimeOffset now)
+	private (DateTime Date, CultureInfo Culture, string Text) _idleDate;
+
+	internal void DrawIdleFace(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, DateTimeOffset now)
 	{
-		if (IsSideDocked())
-		{
+		if (Side != IslandSide.Top)
 			DrawSideIdleFace(canvas, bounds, opacity, content, now);
-		}
 		else
-		{
 			DrawTopIdleFace(canvas, bounds, opacity, content, now);
-		}
 	}
 
 	private void DrawTopIdleFace(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, DateTimeOffset now)
@@ -72,7 +71,7 @@ public sealed partial class IslandRenderer
 		{
 			case IdleFaceKind.Time:
 			case IdleFaceKind.TimeWeather:
-				DrawStackedStatusValue(canvas, bounds, global::Glimbar.Core.Formatting.TimeFormatSetting.SplitTime(now).Digits, opacity);
+				DrawStackedStatusValue(canvas, bounds, TimeFormatSetting.SplitTime(now).Digits, opacity);
 				break;
 			case IdleFaceKind.Date:
 				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Calendar, midX, iconY, 16f, GetForegroundColor().WithAlpha(alpha));
@@ -81,7 +80,7 @@ public sealed partial class IslandRenderer
 			case IdleFaceKind.Weather:
 				if (content.Weather.HasData)
 				{
-					IconPainter.DrawCenteredIcon(canvas, GetWeatherGlyph(content.Weather.GetIconAt(now)), midX, iconY, 16f, GetForegroundColor().WithAlpha(alpha));
+					IconPainter.DrawCenteredIcon(canvas, WeatherPainter.GetWeatherGlyph(content.Weather.GetIconAt(now)), midX, iconY, 16f, GetForegroundColor().WithAlpha(alpha));
 					DrawCenteredIdleValue(canvas, bounds, FormatTemperature(content.Weather.Temperature), "", opacity);
 				}
 				break;
@@ -99,11 +98,9 @@ public sealed partial class IslandRenderer
 				}
 				break;
 			case IdleFaceKind.Computer:
-				{
-					IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Cpu, midX, iconY, 16f, GetForegroundColor().WithAlpha(alpha));
-					DrawCenteredIdleValue(canvas, bounds, $"{content.Stats.Cpu:0}", "%", opacity);
-					break;
-				}
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Cpu, midX, iconY, 16f, GetForegroundColor().WithAlpha(alpha));
+				DrawCenteredIdleValue(canvas, bounds, $"{content.Stats.Cpu:0}", "%", opacity);
+				break;
 			case IdleFaceKind.NextEvent:
 				{
 					CalendarEvent? nextEvent = GetNextCalendarEvent(content.Events, now);
@@ -134,9 +131,9 @@ public sealed partial class IslandRenderer
 
 	private void DrawIdleClock(SKCanvas canvas, float x, float baseline, SKTextAlign alignment, DateTimeOffset now, float opacity)
 	{
-		var (digits, suffix) = global::Glimbar.Core.Formatting.TimeFormatSetting.SplitTime(now);
+		var (digits, suffix) = TimeFormatSetting.SplitTime(now);
 		float digitsWidth = MeasureTextWidth(_monoCaptionFont, digits);
-		float suffixWidth = ((suffix.Length > 0) ? (3f + MeasureTextWidth(_captionFont, suffix)) : 0f);
+		float suffixWidth = suffix.Length > 0 ? 3f + MeasureTextWidth(_captionFont, suffix) : 0f;
 		float left = alignment switch
 		{
 			SKTextAlign.Center => x - (digitsWidth + suffixWidth) / 2f,
@@ -152,8 +149,6 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private (DateTime Date, CultureInfo Culture, string Text) _idleDate;
-
 	private string FormatIdleDate(DateTimeOffset now)
 	{
 		CultureInfo currentCulture = CultureInfo.CurrentCulture;
@@ -165,22 +160,19 @@ public sealed partial class IslandRenderer
 		return date;
 	}
 
-	private static string FormatTemperature(double temperature)
-	{
-		return $"{(int)Math.Round(temperature)}°";
-	}
+	private static string FormatTemperature(double temperature) => $"{(int)Math.Round(temperature)}°";
 
 	private void DrawIdleWeather(SKCanvas canvas, float anchorX, float centerY, float baseline, WeatherSnapshot weather, DateTimeOffset now, float opacity, bool centered)
 	{
 		if (!weather.HasData)
 		{
-			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Cloud, centered ? anchorX : (anchorX - 8f), centerY, 15f, GetMutedTextColor(128, opacity));
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Cloud, centered ? anchorX : anchorX - 8f, centerY, 15f, GetMutedTextColor(128, opacity));
 			return;
 		}
 		string temperature = FormatTemperature(weather.Temperature);
 		float temperatureWidth = MeasureTextWidth(_monoCaptionFont, temperature);
-		float left = (centered ? (anchorX - (20f + temperatureWidth) / 2f) : (anchorX - 15f - 5f - temperatureWidth));
-		IconPainter.DrawCenteredIcon(canvas, GetWeatherGlyph(weather.GetIconAt(now)), left + 7.5f, centerY, 15f, GetForegroundColor().WithAlpha((byte)(230f * opacity)));
+		float left = centered ? anchorX - (20f + temperatureWidth) / 2f : anchorX - 15f - 5f - temperatureWidth;
+		IconPainter.DrawCenteredIcon(canvas, WeatherPainter.GetWeatherGlyph(weather.GetIconAt(now)), left + 7.5f, centerY, 15f, GetForegroundColor().WithAlpha((byte)(230f * opacity)));
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
 		DrawText(canvas, temperature, left + 15f + 5f, baseline, SKTextAlign.Left, _monoCaptionFont, _textPaint);
 	}
@@ -218,7 +210,6 @@ public sealed partial class IslandRenderer
 			DrawText(canvas, reading, right, baseline, SKTextAlign.Right, _monoCaptionFont, _textPaint);
 			return;
 		}
-
 		string memory = $"{stats.Memory:0}%";
 		DrawText(canvas, memory, right, baseline, SKTextAlign.Right, _monoCaptionFont, _textPaint);
 		_textPaint.Color = GetMutedTextColor(153, opacity);
@@ -234,7 +225,7 @@ public sealed partial class IslandRenderer
 			DrawText(canvas, EllipsizeText(GlimbarLocalization.Translate("Nothing else today"), _captionFont, right - left), (left + right) / 2f, baseline, SKTextAlign.Center, _captionFont, _textPaint);
 			return;
 		}
-		string countdown = ((nextEvent.Start <= now) ? GlimbarLocalization.Translate("now") : FormatEventCountdown(nextEvent.Start, now));
+		string countdown = nextEvent.Start <= now ? GlimbarLocalization.Translate("now") : FormatEventCountdown(nextEvent.Start, now);
 		float countdownWidth = MeasureTextWidth(_monoCaptionFont, countdown);
 		_fillPaint.Color = GetAccentColor().WithAlpha((byte)(255f * opacity));
 		canvas.DrawCircle(left + 3f, centerY, 3f, _fillPaint);
@@ -244,23 +235,16 @@ public sealed partial class IslandRenderer
 		DrawText(canvas, countdown, right, baseline, SKTextAlign.Right, _monoCaptionFont, _textPaint);
 	}
 
-	private static CalendarEvent? GetNextCalendarEvent(IReadOnlyList<CalendarEvent> events, DateTimeOffset now)
-	{
-		return events.Where(entry => !entry.AllDay && entry.End > now && entry.Start.Date == now.Date)
-			.MinBy(entry => entry.Start);
-	}
+	private static CalendarEvent? GetNextCalendarEvent(IReadOnlyList<CalendarEvent> events, DateTimeOffset now) =>
+		events.Where(entry => !entry.AllDay && entry.End > now && entry.Start.Date == now.Date).MinBy(entry => entry.Start);
 
 	private static string FormatEventCountdown(DateTimeOffset startsAt, DateTimeOffset now)
 	{
 		TimeSpan timeSpan = startsAt - now;
 		if (timeSpan <= TimeSpan.Zero)
-		{
 			return GlimbarLocalization.Translate("now");
-		}
 		if (!(timeSpan.TotalMinutes < 60.0))
-		{
 			return $"{(int)Math.Round(timeSpan.TotalHours)}h";
-		}
 		return $"{(int)Math.Ceiling(timeSpan.TotalMinutes)}m";
 	}
 }

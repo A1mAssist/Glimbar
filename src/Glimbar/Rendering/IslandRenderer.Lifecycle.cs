@@ -73,7 +73,6 @@ public sealed partial class IslandRenderer
 		_recordSheen?.Dispose();
 		_recordLabel?.Dispose();
 		_wavePath?.Dispose();
-		DisposePetSpritePaths();
 		ClearWidgetSurfaceCache();
 		ClearChromaImageCache();
 		DisposeChromaCpuSurface();

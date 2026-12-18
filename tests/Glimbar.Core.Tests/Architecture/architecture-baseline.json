@@ -212,8 +212,6 @@
       "IslandRenderer.HeartProgress.cs",
       "IslandRenderer.HitTesting.cs",
       "IslandRenderer.Hud.cs",
-      "IslandRenderer.IdleFaces.cs",
-      "IslandRenderer.IdlePets.cs",
       "IslandRenderer.Images.cs",
       "IslandRenderer.Launcher.cs",
       "IslandRenderer.Lifecycle.cs",
@@ -235,7 +233,6 @@
       "IslandRenderer.Palette.cs",
       "IslandRenderer.PanelTabs.cs",
       "IslandRenderer.PerformanceOverlay.cs",
-      "IslandRenderer.PetArt.cs",
       "IslandRenderer.PowerControls.cs",
       "IslandRenderer.Privacy.cs",
       "IslandRenderer.ProgressStyles.cs",
@@ -269,9 +266,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 358,
-      "methods": 628,
-      "nonEmptyLines": 13287
+      "fields": 344,
+      "methods": 600,
+      "nonEmptyLines": 12719
     }
   }
 }

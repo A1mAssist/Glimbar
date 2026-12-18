@@ -5,9 +5,9 @@ using Glimbar.Core.Widgets.Data;
 using Glimbar.Scene;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class IdlePainter
 {
 	private const float PetSpriteWidth = 32f;
 	private const int PetMaskColumns = 16;
@@ -18,20 +18,11 @@ public sealed partial class IslandRenderer
 	private const float PetCaptionMaxWidth = 120f;
 	private const float PetHitInflateX = 4f;
 	private const float PetHitInflateY = 3f;
-
 	private float _petCenterX;
 	private readonly Dictionary<PetSpritePathKey, SKPath[]> _petSpritePaths = new();
-
 	private readonly record struct PetSpritePathKey(PetKind Kind, PetClip Clip, int FrameIndex, bool FacingRight);
 
-	public bool PetHitAvailable => _hitRegions.Exists(entry => entry.Hit.Kind == IslandHit.Pet);
-
-	public int GetPetPointerDirection(float x, float y)
-	{
-		if (!PetHitAvailable) return 0;
-		SKPoint point = ToPanelPoint(x, y);
-		return point.X < _petCenterX ? -1 : 1;
-	}
+	internal int GetPetPointerDirection(SKPoint point) => point.X < _petCenterX ? -1 : 1;
 
 	private void DrawIdlePet(SKCanvas canvas, SKRect bounds, IdleShow show, float opacity)
 	{
@@ -41,17 +32,12 @@ public sealed partial class IslandRenderer
 		float captionWidth = 0f;
 		if (caption.Length > 0)
 		{
-			// Reserve a right-aligned name area without taking away the sprite's walking room.
 			float available = MathF.Min(PetCaptionMaxWidth, MathF.Max(0f, walkDistance - PetCaptionGap - PetMinWalkSpace));
 			captionWidth = MathF.Min(available, MeasureTextWidth(_captionFont, caption));
 			if (captionWidth > 0f)
-			{
 				walkDistance = Math.Max(0f, walkDistance - captionWidth - PetCaptionGap);
-			}
 			else
-			{
 				caption = "";
-			}
 		}
 		float left = bounds.Left + endRadius + walkDistance * show.Pose.X;
 		DrawPetSprite(canvas, bounds, left, bounds.Bottom - 5f, show, show.Pose, opacity);
@@ -137,7 +123,8 @@ public sealed partial class IslandRenderer
 				DrawPetHearts(canvas, bounds, spriteBounds, pose.FacingRight, pixelSize, pose.EffectProgress, opacity);
 			if (hovered)
 				DrawPetHoverSparkle(canvas, spriteBounds, pose.FacingRight, pixelSize, pose.FrameProgress, opacity);
-			if (ReduceMotion) return;
+			if (ReduceMotion)
+				return;
 			if (pose.Clip == PetClip.Sleep)
 				DrawPetSleepMarks(canvas, spriteBounds, pixelSize, pose.FacingRight, pose.EffectProgress, opacity);
 			if (pose.Effect == PetEffect.AlertMark)
@@ -153,9 +140,7 @@ public sealed partial class IslandRenderer
 	{
 		var key = new PetSpritePathKey(kind, clip, frameIndex, facingRight);
 		if (_petSpritePaths.TryGetValue(key, out SKPath[]? paths))
-		{
 			return paths;
-		}
 		using SKPathBuilder coat = new();
 		using SKPathBuilder mark = new();
 		using SKPathBuilder accent = new();
@@ -164,7 +149,7 @@ public sealed partial class IslandRenderer
 			string pixels = rows[row];
 			for (int column = 0; column < PetMaskColumns && column < pixels.Length; column++)
 			{
-				char pixel = pixels[facingRight ? column : (PetMaskColumns - 1 - column)];
+				char pixel = pixels[facingRight ? column : PetMaskColumns - 1 - column];
 				SKPathBuilder? target = pixel switch
 				{
 					'.' => null,
@@ -185,10 +170,16 @@ public sealed partial class IslandRenderer
 		foreach (SKPath[] paths in _petSpritePaths.Values)
 		{
 			foreach (SKPath path in paths)
-			{
 				path.Dispose();
-			}
 		}
 		_petSpritePaths.Clear();
 	}
+
+	internal override void ResetCaches(bool releaseSurfaces)
+	{
+		if (releaseSurfaces)
+			DisposePetSpritePaths();
+	}
+
+	internal override void DisposeResources() => DisposePetSpritePaths();
 }
