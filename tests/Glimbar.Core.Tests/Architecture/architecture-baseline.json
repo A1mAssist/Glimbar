@@ -31,7 +31,6 @@
       "IslandController.HudRequest.cs",
       "IslandController.IdleFace.cs",
       "IslandController.Input.cs",
-      "IslandController.LiveWallpaper.cs",
       "IslandController.LoopDiagnostics.cs",
       "IslandController.Media.cs",
       "IslandController.Memory.cs",
@@ -77,7 +76,6 @@
       "IslandController.Tray.cs",
       "IslandController.TrayHover.cs",
       "IslandController.Volume.cs",
-      "IslandController.WallpaperDiagnostics.cs",
       "IslandController.WarmUpStep.cs",
       "IslandController.WidgetEditors.cs",
       "IslandController.WidgetLayout.cs",
@@ -122,9 +120,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 525,
-      "methods": 637,
-      "nonEmptyLines": 13919
+      "fields": 487,
+      "methods": 616,
+      "nonEmptyLines": 13261
     },
     "IslandRenderer": {
       "fields": 199,

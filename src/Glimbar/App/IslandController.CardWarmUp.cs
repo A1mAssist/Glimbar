@@ -31,7 +31,7 @@ internal sealed partial class IslandController
 			AppLogger.Log("Warm-up: given up; tabs not drawn ahead are drawn when first opened");
 			return;
 		}
-		if (nowSeconds < (IsLowEndHardware ? 10 : 4) || IsWallpaperRevealBlocked(nowSeconds)
+		if (nowSeconds < (IsLowEndHardware ? 10 : 4) || _wallpaper.IsRevealBlocked(nowSeconds)
 			|| anyWindowDirty || anyWindowBusy || _hudVisibleUntil > nowSeconds
 			|| _islandWindows.Any(window => window.CurrentOcclusion == Occlusion.Fullscreen)) return;
 

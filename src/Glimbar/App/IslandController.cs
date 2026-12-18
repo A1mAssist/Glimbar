@@ -11,7 +11,6 @@ using Glimbar.Core.Taskbar.Model;
 using Glimbar.Windowing;
 using Glimbar.Core.Agents;
 using Glimbar.Core.Integrations;
-using Glimbar.Core.Wallpaper;
 using Glimbar.Platform;
 using Glimbar.Scene;
 using Glimbar.Services;
@@ -36,6 +35,7 @@ using Glimbar.App.Features.Reminders;
 using Glimbar.App.Features.Updates;
 using Glimbar.App.Features.AltTab;
 using Glimbar.App.Features.Agents;
+using Glimbar.App.Features.Wallpaper;
 using Glimbar.App.Features.Demo;
 using Glimbar.App.Runtime;
 using Glimbar.Platform.Interop;
@@ -200,6 +200,7 @@ internal sealed partial class IslandController : IDisposable
 	private readonly UpdateCoordinator _updates;
 	private readonly DemoCoordinator _demo;
 	private readonly AgentsCoordinator _agents;
+	private readonly WallpaperCoordinator _wallpaper;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -727,85 +728,9 @@ internal sealed partial class IslandController : IDisposable
 
 	private double _previewRetryAt;
 
-	private double _wallpaperRevealGraceUntil;
-
 	private bool _hasRenderedIsland;
 
 	private bool _hasRenderedPrimaryTaskbar;
-
-	private bool _wallpaperStartDecisionMade;
-
-	private double _wallpaperRevealDetectedAt = -1.0;
-
-	private bool _wallpaperFirstFrameLogged;
-
-	private WallpaperStartGuard? _wallpaperStartGuard;
-
-	private readonly WallpaperMomentGate _wallpaperMomentGate = new WallpaperMomentGate();
-
-	private bool _wallpaperSafetyGuardActive;
-
-	private WallpaperSignalWindow? _wallpaperSignalWindow;
-
-	private WallpaperWindow? _wallpaperWindow;
-
-	private LiveWallpaperPlayer? _liveWallpaperPlayer;
-
-	private bool _wallpaperLayerVisible;
-
-	private double _wallpaperPlayingSince = -1.0;
-
-	private bool _wallpaperWindowCreationFailed;
-
-	private string _wallpaperVideoPath = "";
-
-	private bool _wallpaperRevealPending;
-
-	private double _wallpaperRevealPendingSince = -1.0;
-
-	private double _wallpaperResumePosition;
-
-	private double _nextWallpaperActionAt;
-
-	private double _nextBackdropCaptureAt;
-
-	private bool _hasBackdropWindows;
-
-	private double _wallpaperOutOfSightSince = -1.0;
-
-	private readonly WallpaperRetryBackoff _wallpaperRetryBackoff = new WallpaperRetryBackoff();
-
-	private long _lastWallpaperFrameCount = -1L;
-
-	private WallpaperAction _lastWallpaperAction;
-
-	private static readonly bool DisableWallpaperPlayback;
-
-	private IReadOnlyList<ScreenRect> _overlayScreenRects = Array.Empty<ScreenRect>();
-
-	private volatile bool _forceWallpaperRefresh;
-
-	private static readonly bool TraceWallpaperLoop;
-
-	private double _nextWallpaperStatsAt;
-
-	private long _lastRenderedFrameCount;
-
-	private long _lastDroppedFrameCount;
-
-	private static readonly bool AllowWallpaperOverOthers;
-
-	private WallpaperColour _lastWallpaperColour = global::Glimbar.Core.Common.WallpaperColour.Default;
-
-	private bool _loggedWallpaperStall;
-
-	private double _wallpaperRevealSince = -1.0;
-
-	private bool _wallpaperRevealBecameVisible;
-
-	private readonly WallpaperPauseGate _wallpaperPauseGate = new WallpaperPauseGate();
-
-	private readonly StandstillDetector _standstillDetector = new StandstillDetector();
 
 	private static readonly bool TraceRenderLoop;
 
@@ -1018,6 +943,17 @@ internal sealed partial class IslandController : IDisposable
 			InvalidateIsland,
 			(title, body, onClick, seconds, glyph) => ShowNotification(title, body, onClick, seconds, glyph),
 			WindowServices.TextEditor.ShowTextInputDialog);
+		_wallpaper = new WallpaperCoordinator(
+			() => _settings,
+			HasVisibleFullscreenIsland,
+			HasForegroundFullscreenContent,
+			() => _hasRenderedIsland,
+			() => _primaryTaskbarOverlay is { } taskbar && !taskbar.IsHidden() && !_hasRenderedPrimaryTaskbar,
+			() => _cardWarmUpStarted,
+			TrimWorkingSet,
+			InvalidateIsland,
+			text => WindowServices.Settings.WallpaperStatusText = text,
+			TraceRenderLoop);
 	}
 
 	static IslandController()
@@ -1027,9 +963,6 @@ internal sealed partial class IslandController : IDisposable
 		QuickSettingsWindowsBuild = ((Environment.GetEnvironmentVariable("GLIMBAR_TEST_WINDOWS10_QUICK") == "1") ? 19045 : Environment.OSVersion.Version.Build);
 		WindowTitleBuffer = new char[64];
 		WindowClassBuffer = new char[32];
-		DisableWallpaperPlayback = Environment.GetEnvironmentVariable("GLIMBAR_NO_WALLPAPER_PLAY") == "1";
-		TraceWallpaperLoop = Environment.GetEnvironmentVariable("GLIMBAR_LOOP_DEBUG") == "1";
-		AllowWallpaperOverOthers = Environment.GetEnvironmentVariable("GLIMBAR_WALLPAPER_OVER_OTHERS") == "1";
 		TraceRenderLoop = Environment.GetEnvironmentVariable("GLIMBAR_LOOP_DEBUG") == "1";
 		_widgetBaseScale = ((float.TryParse(Environment.GetEnvironmentVariable("GLIMBAR_DESKTOP_ZOOM"), NumberStyles.Float, CultureInfo.InvariantCulture, out var result) && result > 0.5f && result < 4f) ? result : 1.25f);
 	}

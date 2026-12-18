@@ -113,7 +113,7 @@ internal sealed partial class IslandController
 		_audioOutputService.QueueDeviceScanIfDue(nowSeconds, IsVolumeHudActive(nowSeconds));
 		UpdatePerformanceBudget();
 		DetectOverlayModules(nowSeconds);
-		TickLiveWallpaper(nowSeconds);
+		_wallpaper.Tick(nowSeconds);
 		WarnCreativeAppNightLight(nowSeconds);
 		TickDeviceControls(nowSeconds);
 		TickScriptTiles(nowSeconds);

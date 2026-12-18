@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using Glimbar.Core.Diagnostics;
 using Glimbar.Core.UiSupport;
-using Glimbar.Core.Wallpaper;
 using Glimbar.Platform;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
@@ -54,7 +53,7 @@ internal sealed partial class IslandController
 
 	private bool IsWallpaperActionPlay()
 	{
-		return _lastWallpaperAction == WallpaperAction.Play;
+		return _wallpaper.IsPlaying;
 	}
 
 	private void HookGraphicsDeviceStall()
@@ -92,7 +91,7 @@ internal sealed partial class IslandController
 			double megabytes = BytesToMegabytes(ProcessMemoryReader.GetPrivateWorkingSetBytes());
 			if (_footprintLogThrottle.ShouldLogSpike(nowSeconds, megabytes))
 			{
-				AppLogger.Log($"Memory: {megabytes:0} MB, over {180.0:0} ({BytesToMegabytes(System.GC.GetTotalMemory(forceFullCollection: false)):0} MB of it Glimbar's own data); {_islandWindows.Count} island(s), {GetTaskbarOverlays().Count} taskbar(s), {_settings.DesktopWidgets.Count} widget(s), live wallpaper {_lastWallpaperAction}, {WindowCaptureService.GetActiveSessionCount()} window(s) behind the glass, quiet for {Math.Max(0.0, nowSeconds - _lastInteractionAt):0} s");
+				AppLogger.Log($"Memory: {megabytes:0} MB, over {180.0:0} ({BytesToMegabytes(System.GC.GetTotalMemory(forceFullCollection: false)):0} MB of it Glimbar's own data); {_islandWindows.Count} island(s), {GetTaskbarOverlays().Count} taskbar(s), {_settings.DesktopWidgets.Count} widget(s), live wallpaper {_wallpaper.LastAction}, {WindowCaptureService.GetActiveSessionCount()} window(s) behind the glass, quiet for {Math.Max(0.0, nowSeconds - _lastInteractionAt):0} s");
 			}
 		}
 	}

@@ -21,7 +21,7 @@ internal sealed partial class IslandController
 		DisposeRetiredShellHost();
 		try
 		{
-			StopWallpaperSignalWindow();
+			_wallpaper.Dispose();
 		}
 		catch (Exception exception)
 		{

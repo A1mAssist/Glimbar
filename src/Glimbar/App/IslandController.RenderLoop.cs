@@ -166,7 +166,7 @@ internal sealed partial class IslandController
 				bool statsVisible = refreshIsland && SynchronizeFrameContent(now, diagnostics);
 				diagnostics.WorkPhase(11);
 				if (refreshIsland)
-					LogWallpaperStartupOnce(now);
+					_wallpaper.LogStartupOnce(now);
 				diagnostics.WorkPhase(12);
 
 				if (refreshIsland || desktopWidgetsConfigured)
