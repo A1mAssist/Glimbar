@@ -25,12 +25,6 @@ internal static class StartupProfiler
 		}
 	}
 
-	public static bool RecordCheckpointAndContinue(string description)
-	{
-		RecordCheckpoint(description);
-		return true;
-	}
-
 	public static void RecordMilestoneOnce(string description)
 	{
 		if (!Enabled)
