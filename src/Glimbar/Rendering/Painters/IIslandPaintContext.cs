@@ -52,4 +52,12 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	bool CanRenderWithTypeface(string text, SKFont font);
 	TilePicture? RenderTileToReusableSurface(ref SKSurface? surface, float width, float height, float scale,
 		Action<SKCanvas> draw);
+	void DrawNotificationHudContent(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud);
+	bool TryDrawUncachedGlassSurface(SKCanvas canvas, SKPath path, SKRect bounds, float radius);
+	bool TryDrawUncachedChromaSurface(SKCanvas canvas, SKPath path, SKRect bounds, float radius, ChromaFinish finish);
+	void DrawGlassHighlight(SKCanvas canvas, SKPath path, SKRect bounds);
+	float GetGlassEdgeStrength(SKRect bounds);
+	void UseDarkSurface();
+	float GetPressBounce(IslandHit kind);
+	void RequestAnimationFrame(string asker);
 }

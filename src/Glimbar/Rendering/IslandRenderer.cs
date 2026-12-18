@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
+using Glimbar.Core.Activities;
 using Glimbar.Core.Integrations;
 using Glimbar.Core.Agents;
 using Glimbar.Core.Protocol;
@@ -178,15 +179,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private (SKRect Rect, IslandSide Side) _glassHighlightKey;
 
-	private readonly CardPanel[] _visibleTabs = new CardPanel[CardPanelController.TabOrder.Length];
-
-	private float _tabStripLeft;
-
 	private static readonly SKPath HeartPath = GetHeartPath();
-
-	private double _sparkleStartedAt = double.NegativeInfinity;
-
-	private bool _wasSparkling;
 
 	public Hit PressedHit { get; set; } = Hit.None;
 
@@ -211,8 +204,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	private static readonly SKColor _pinOrange = new SKColor(byte.MaxValue, 159, 10);
 
 	private static readonly SKColor _removeRed = new SKColor(byte.MaxValue, 69, 58);
-
-	private static readonly Lazy<SKImage?> WelcomeLogo = new(LoadWelcomeLogo);
 
 	private NotificationItem? _previousNotification;
 
@@ -556,6 +547,32 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	bool IIslandPaintContext.CanRenderWithTypeface(string text, SKFont font) => CanRenderWithTypeface(text, font);
 	TilePicture? IIslandPaintContext.RenderTileToReusableSurface(ref SKSurface? surface, float width, float height,
 		float scale, Action<SKCanvas> draw) => RenderTileToReusableSurface(ref surface, width, height, scale, draw);
+	void IIslandPaintContext.DrawNotificationHudContent(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud) =>
+		DrawNotificationHud(canvas, bounds, opacity, hud);
+	bool IIslandPaintContext.TryDrawUncachedGlassSurface(SKCanvas canvas, SKPath path, SKRect bounds, float radius)
+	{
+		GlassBackdrop? backdrop = IslandBackdrop;
+		if (backdrop is null)
+			return false;
+		var (deviceBounds, scale, radiusPixels, flarePixels, edge) = GetSurfaceShaderGeometry(canvas, bounds, radius, 0f);
+		float rimStrength = GetGlassEdgeStrength(bounds) * (IsSideDocked() ? 0.5f : 1f);
+		using SKShader? shader = LiquidGlassShader.CreateGlassShader(backdrop, deviceBounds, radiusPixels, scale,
+			Theme.Pill, WindowOrigin, flarePixels, edge, Side, rimStrength);
+		return shader != null && DrawShaderPath(canvas, path, bounds, radius, shader, deviceBounds, flarePixels);
+	}
+	bool IIslandPaintContext.TryDrawUncachedChromaSurface(SKCanvas canvas, SKPath path, SKRect bounds, float radius, ChromaFinish finish)
+	{
+		var (deviceBounds, scale, radiusPixels, flarePixels, edge) = GetSurfaceShaderGeometry(canvas, bounds, radius, 0f);
+		float rimWidth = ChromaShader.GetRimWidth(canvas.TotalMatrix.MapRect(bounds), scale);
+		using SKShader? shader = ChromaShader.CreateShader(finish, deviceBounds, radiusPixels, scale, flarePixels, edge, Side, rimWidth);
+		return shader != null && DrawShaderPath(canvas, path, bounds, radius, shader, deviceBounds, flarePixels);
+	}
+	void IIslandPaintContext.DrawGlassHighlight(SKCanvas canvas, SKPath path, SKRect bounds) =>
+		DrawGlassHighlight(canvas, path, bounds);
+	float IIslandPaintContext.GetGlassEdgeStrength(SKRect bounds) => GetGlassEdgeStrength(bounds);
+	void IIslandPaintContext.UseDarkSurface() => _lightSurface = false;
+	float IIslandPaintContext.GetPressBounce(IslandHit kind) => GetPressBounce(kind);
+	void IIslandPaintContext.RequestAnimationFrame(string asker) => RequestAnimationFrame(asker);
 	SKPaint IProxyPaintContext.FillPaint => _fillPaint;
 	SKPaint IProxyPaintContext.TextPaint => _textPaint;
 	SKPaint IProxyPaintContext.HairlineStrokePaint => _hairlineStrokePaint;
@@ -589,6 +606,104 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		IsPressedHit(kind, pointer, bounds, index);
 	void IProxyPaintContext.RegisterHit(IslandHit kind, SKRect bounds, int index) => RegisterHit(kind, bounds, index);
 	void IProxyPaintContext.RequestRedraw() => NeedsRedraw = true;
+
+	private const float CompanionGap = 5f;
+
+	public SKPoint? CompanionPointer
+	{
+		get => _painters.Companion.Pointer;
+		set => _painters.Companion.Pointer = value;
+	}
+
+	private SKRect _companionVisualBounds => _painters.Companion.VisualBounds;
+	private float _companionVisualOpacity => _painters.Companion.VisualOpacity;
+	private bool _companionVisualVisible => _painters.Companion.VisualVisible;
+	private SKImage? _tabStripSnapshot
+	{
+		get => _painters.PanelTabs.Snapshot;
+		set => _painters.PanelTabs.Snapshot = value;
+	}
+	private PanelTabsPainter.TabStripKey? _tabStripSnapshotKey
+	{
+		get => _painters.PanelTabs.SnapshotKey;
+		set => _painters.PanelTabs.SnapshotKey = value;
+	}
+
+	private float GetCompanionShift() => _painters.Companion.GetShift();
+	private bool IsPointInCompanion(SKPoint point) => _painters.Companion.ContainsHit(point);
+
+	private CompanionPainter.FrameState CreateCompanionFrameState(CardPanelController controller) =>
+		new(
+			Mode: controller.Mode,
+			Presence: controller.Presence,
+			CompactOpacity: controller.CompactOpacity,
+			PrimaryActivity: controller.PrimaryActivity,
+			CompanionActivity: controller.CompanionActivity,
+			ActivityRevision: controller.ActivityRevision);
+
+	internal void SyncCompanionWhileHidden(CardPanelController controller) =>
+		_painters.Companion.SyncWhileHidden(CreateCompanionFrameState(controller));
+
+	private void AdvanceCompanionAnimation(CardPanelController controller) =>
+		_painters.Companion.AdvanceAnimation(CreateCompanionFrameState(controller));
+
+	private void DrawPrimaryCompactLayer(SKCanvas canvas, SKRect bounds, CardPanelController controller,
+		IslandActivity activity, float weight, MediaSnapshot media, SKImage? artwork, PanelContent content,
+		DateTimeOffset now, double nowSeconds, bool registerHits, bool mediaIdleFace = false)
+	{
+		if (weight <= 0.001f)
+			return;
+		int hitsBefore = _hitRegions.Count;
+		try
+		{
+			_painters.Companion.DrawPrimaryCompactLayer(canvas, bounds, activity, weight, media.HasSession,
+				controller.CompactOpacity, content, now, nowSeconds, mediaIdleFace,
+				(mediaCanvas, mediaBounds) => DrawCompactMedia(mediaCanvas, mediaBounds, controller, media, content, nowSeconds));
+		}
+		finally
+		{
+			if (!registerHits && _hitRegions.Count > hitsBefore)
+				_hitRegions.RemoveRange(hitsBefore, _hitRegions.Count - hitsBefore);
+		}
+	}
+
+	private void DrawCompanion(SKCanvas canvas, SKRect primaryBounds, CardPanelController controller,
+		SKImage? artwork, PanelContent content, double nowSeconds)
+	{
+		SKPoint? pointer = CompanionPointer is { } stagePointer
+			? ToPanelPoint(stagePointer.X, stagePointer.Y)
+			: null;
+		_painters.Companion.Draw(canvas, primaryBounds, controller.Mode, controller.Presence,
+			controller.CompanionActivity, ResolveIslandSurface(controller), content, nowSeconds, pointer,
+			new CompanionPainter.ArtworkTransition(artwork, _ownedArtwork, _outgoingFlipArtwork,
+				_trackTransitionStart, _trackTransitionDirection));
+	}
+
+	private void DrawPanelTabs(SKCanvas canvas, SKRect bounds, CardPanelController controller, float opacity, bool recording)
+	{
+		uint availableMask = 0;
+		foreach (CardPanel panel in CardPanelController.TabOrder)
+		{
+			if (controller.IsPanelAvailable(panel))
+				availableMask |= 1u << (int)panel;
+		}
+		_painters.PanelTabs.Draw(canvas, bounds, CardPanelController.TabOrder, availableMask,
+			controller.CurrentPanel, opacity, recording);
+	}
+
+	private float DrawActionButton(SKCanvas canvas, float left, float centerY, string label, GlimbarIcon? icon,
+		bool primary, IslandHit hit, float opacity, SKPoint? pointer) =>
+		_painters.ControlsChrome.DrawActionButton(canvas, left, centerY, label, icon, primary, hit, opacity, pointer);
+
+	private float DrawIconButton(SKCanvas canvas, float left, float centerY, GlimbarIcon icon, IslandHit hit,
+		float opacity, SKPoint? pointer, bool selected = false) =>
+		_painters.ControlsChrome.DrawIconButton(canvas, left, centerY, icon, hit, opacity, pointer, selected);
+
+	private void DrawRoundedOutline(SKCanvas canvas, SKRect bounds, float radius, float opacity) =>
+		_painters.ControlsChrome.DrawButtonOutline(canvas, bounds, radius, opacity);
+
+	private void DrawHoverHighlight(SKCanvas canvas, SKRect bounds, float radius, float hover, float opacity) =>
+		_painters.ControlsChrome.DrawButtonHoverHighlight(canvas, bounds, radius, hover, opacity);
 
 	public IslandRenderer(IslandMetrics metrics)
 	{

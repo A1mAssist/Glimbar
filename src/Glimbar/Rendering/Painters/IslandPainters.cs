@@ -35,6 +35,10 @@ internal sealed class IslandPainters
 	internal StatsWidgetPainter Stats { get; }
 	internal RemindersPainter Reminders { get; }
 	internal TickerPainter Ticker { get; }
+	internal HudPainter Hud { get; }
+	internal ControlsChromePainter ControlsChrome { get; }
+	internal PanelTabsPainter PanelTabs { get; }
+	internal CompanionPainter Companion { get; }
 
 	internal IslandPainters(IIslandPaintContext context)
 	{
@@ -65,6 +69,10 @@ internal sealed class IslandPainters
 		Stats = new StatsWidgetPainter(context);
 		Reminders = new RemindersPainter(context);
 		Ticker = new TickerPainter(context);
+		Hud = new HudPainter(context, Reminders, LiveActivities);
+		ControlsChrome = new ControlsChromePainter(context);
+		PanelTabs = new PanelTabsPainter(context);
+		Companion = new CompanionPainter(context, Agents, Idle, LiveActivities);
 		_lifecycle.Add(Note);
 		_lifecycle.Add(Todo);
 		_lifecycle.Add(Photo);
@@ -92,6 +100,10 @@ internal sealed class IslandPainters
 		_lifecycle.Add(Stats);
 		_lifecycle.Add(Reminders);
 		_lifecycle.Add(Ticker);
+		_lifecycle.Add(Hud);
+		_lifecycle.Add(ControlsChrome);
+		_lifecycle.Add(PanelTabs);
+		_lifecycle.Add(Companion);
 	}
 
 	internal void ResetCaches(bool releaseSurfaces)
