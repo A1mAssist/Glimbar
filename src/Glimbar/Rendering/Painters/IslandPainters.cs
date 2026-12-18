@@ -11,15 +11,18 @@ internal sealed class IslandPainters
 	internal NoteWidgetPainter Note { get; }
 	internal TodoWidgetPainter Todo { get; }
 	internal PhotoWidgetPainter Photo { get; }
+	internal CalculatorWidgetPainter Calculator { get; }
 
 	internal IslandPainters(IIslandPaintContext context)
 	{
 		Note = new NoteWidgetPainter(context);
 		Todo = new TodoWidgetPainter(context);
 		Photo = new PhotoWidgetPainter(context);
+		Calculator = new CalculatorWidgetPainter(context);
 		_lifecycle.Add(Note);
 		_lifecycle.Add(Todo);
 		_lifecycle.Add(Photo);
+		_lifecycle.Add(Calculator);
 	}
 
 	internal void ResetCaches(bool releaseSurfaces)

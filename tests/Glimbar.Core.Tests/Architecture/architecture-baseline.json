@@ -198,7 +198,6 @@
       "IslandRenderer.BarFrame.cs",
       "IslandRenderer.BatteryWidget.cs",
       "IslandRenderer.Buttons.cs",
-      "IslandRenderer.CalculatorWidget.cs",
       "IslandRenderer.CalendarWidgets.cs",
       "IslandRenderer.Calls.cs",
       "IslandRenderer.Captures.cs",
@@ -290,8 +289,8 @@
     },
     "IslandRenderer": {
       "fields": 445,
-      "methods": 755,
-      "nonEmptyLines": 16712
+      "methods": 754,
+      "nonEmptyLines": 16690
     }
   }
 }

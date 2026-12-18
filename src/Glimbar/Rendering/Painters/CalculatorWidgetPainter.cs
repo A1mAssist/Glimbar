@@ -2,11 +2,11 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class CalculatorWidgetPainter(IIslandPaintContext context) : WidgetPainterBase(context)
 {
-	private void DrawCalculatorWidget(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras)
+	internal void Draw(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras)
 	{
 		RegisterHit(IslandHit.CalcOpen, bounds);
 		if (extras.CalcAnswer.Length == 0)

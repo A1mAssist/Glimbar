@@ -667,6 +667,8 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		_painters.Proxy.ScrollOffset(ToPanelPoint(0f, pointerY).Y, currentOffset);
 
 	ThemePalette IIslandPaintContext.Theme => Theme;
+	SKFont IIslandPaintContext.MonoTitleFont => _monoTitleFont;
+	SKFont IIslandPaintContext.MonoBodyFont => _monoBodyFont;
 	void IIslandPaintContext.ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => ClipRoundRect(canvas, rect, radius);
 	SKPaint IIslandPaintContext.GetSolidPaintForColor(SKColor color) => GetSolidPaintForColor(color);
 	SKRect IIslandPaintContext.GetAspectFillRect(SKImage image, SKRect bounds) => GetAspectFillRect(image, bounds);

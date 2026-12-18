@@ -123,7 +123,7 @@ public sealed partial class IslandRenderer
 				DrawCountdownWidget(canvas, bounds, opacity, content.Extras, now);
 				break;
 			case WidgetTiles.Calculator:
-				DrawCalculatorWidget(canvas, bounds, opacity, content.Extras);
+				_painters.Calculator.Draw(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Currency:
 				DrawCurrencyWidget(canvas, bounds, opacity, content.Extras);
