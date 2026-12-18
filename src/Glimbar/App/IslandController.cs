@@ -30,6 +30,7 @@ using Glimbar.Core.UiSupport;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.App.Features.Proxy;
+using Glimbar.App.Features.Updates;
 using Glimbar.Platform.Interop;
 using Glimbar.Widgets;
 using AppDirectories = Glimbar.Core.UiSupport.WellKnownPlaces.WellKnownPlacesValue;
@@ -269,6 +270,7 @@ internal sealed partial class IslandController : IDisposable
 	private readonly CurrencyRateService _currencyRateService = new CurrencyRateService();
 
 	private readonly ProxyCoordinator _proxyCoordinator;
+	private readonly UpdateCoordinator _updates;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -1005,6 +1007,13 @@ internal sealed partial class IslandController : IDisposable
 			},
 			OpenSettingsSection,
 			() => _redraw.Request());
+		_updates = new UpdateCoordinator(
+			() => _settings,
+			() => _shutdownReason,
+			() => DemoMode is not null,
+			PostToMainThread,
+			(title, body, action) => ShowNotification(title, body, action, 8f, NoticeGlyph.Download),
+			OpenSettingsSection);
 	}
 
 	static IslandController()

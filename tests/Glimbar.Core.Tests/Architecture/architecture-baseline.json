@@ -199,7 +199,6 @@
       "IslandController.TaskbarTooltips.cs",
       "IslandController.Tray.cs",
       "IslandController.TrayHover.cs",
-      "IslandController.Updates.cs",
       "IslandController.Volume.cs",
       "IslandController.WallpaperDiagnostics.cs",
       "IslandController.WarmUpStep.cs",
@@ -316,9 +315,9 @@
       "nonEmptyLines": 18865
     },
     "IslandController": {
-      "fields": 597,
-      "methods": 752,
-      "nonEmptyLines": 15916
+      "fields": 589,
+      "methods": 744,
+      "nonEmptyLines": 15767
     },
     "IslandRenderer": {
       "fields": 454,
