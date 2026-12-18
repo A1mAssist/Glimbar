@@ -268,43 +268,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			_taskbarPosition = _settings.Position;
 			overlay.InitializeOverlay(primaryMonitor, _settings.TaskbarAutoHide, _taskbarTopmost, _taskbarSide, _getSideReservedHeight(primaryMonitor, _taskbarSide));
 			overlay.TaskbarRenderer.Theme = ThemePalette.Resolve(_resolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom);
-			overlay.SlotClicked += (TaskbarPress press) =>
-			{
-				_lastTaskbarOverlay = overlay;
-				_taskbarInput.HandleTaskbarClick(press);
-			};
-			overlay.SlotMouseWheel += (TaskbarPress wheelPress, int wheelDelta) =>
-			{
-				_quickSettings.HandleQuickVolumeWheel(overlay, wheelPress, wheelDelta);
-			};
-			overlay.DragHoverActivationRequested += (TaskbarSlot hoveredSlot) =>
-			{
-				_taskbarInput.ActivateTaskbarSlot(overlay, hoveredSlot);
-			};
-			overlay.IsPinnedSlot = (TaskbarSlot runningSlot) => _taskbarInput.IsTaskbarAppRunning(overlay, runningSlot);
-			_taskbarLayout.BindTaskbarOrdering(overlay);
-			overlay.PinReorderRequested += (int fromIndex, int toIndex) =>
-			{
-				_lastTaskbarOverlay = overlay;
-				_taskbarInput.ReorderTaskbarPins(fromIndex, toIndex);
-			};
-			overlay.UnpinRequested += (TaskbarSlot unpinnedSlot) =>
-			{
-				_lastTaskbarOverlay = overlay;
-				_taskbarInput.UnpinTaskbarSlot(unpinnedSlot);
-			};
-			overlay.FilesDropped += (IReadOnlyList<string> paths, int insertIndex) =>
-			{
-				_lastTaskbarOverlay = overlay;
-				_taskbarInput.PinDroppedTaskbarApps(paths, insertIndex);
-			};
-			overlay.DisplayChanged += TickTaskbarGuard;
-			overlay.Window.CloseRequested = () =>
-			{
-				Win32NativeApi.PostMessage(_islandWindow().Overlay.Handle, 16u, 0, 0);
-			};
-			overlay.Window.TaskbarCreated += OnTaskbarGuardChanged;
-			overlay.Window.WorkAreaChanged += _taskbarWorkAreaBroker.OnWorkAreaChanged;
+			WireOverlay(overlay, primary: true);
 			_lastTaskbarGuardHandle = TaskbarGuard.GetPrimaryTaskbarHandle();
 			_primaryTaskbarOverlay = overlay;
 			_taskbarInput.SyncTaskbarNumberKeys();
@@ -334,6 +298,50 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		}
 	}
 
+	private void WireOverlay(TaskbarOverlayController overlay, bool primary)
+	{
+		overlay.SlotClicked += (TaskbarPress press) =>
+		{
+			_lastTaskbarOverlay = overlay;
+			_taskbarInput.HandleTaskbarClick(press);
+		};
+		overlay.SlotMouseWheel += (TaskbarPress wheelPress, int wheelDelta) =>
+		{
+			_quickSettings.HandleQuickVolumeWheel(overlay, wheelPress, wheelDelta);
+		};
+		overlay.DragHoverActivationRequested += (TaskbarSlot slot) =>
+		{
+			_taskbarInput.ActivateTaskbarSlot(overlay, slot);
+		};
+		overlay.IsPinnedSlot = (TaskbarSlot runningSlot) => _taskbarInput.IsTaskbarAppRunning(overlay, runningSlot);
+		_taskbarLayout.BindTaskbarOrdering(overlay);
+		overlay.PinReorderRequested += (int fromIndex, int toIndex) =>
+		{
+			_lastTaskbarOverlay = overlay;
+			_taskbarInput.ReorderTaskbarPins(fromIndex, toIndex);
+		};
+		overlay.UnpinRequested += (TaskbarSlot unpinnedSlot) =>
+		{
+			_lastTaskbarOverlay = overlay;
+			_taskbarInput.UnpinTaskbarSlot(unpinnedSlot);
+		};
+		overlay.FilesDropped += (IReadOnlyList<string> paths, int insertIndex) =>
+		{
+			_lastTaskbarOverlay = overlay;
+			_taskbarInput.PinDroppedTaskbarApps(paths, insertIndex);
+		};
+		overlay.DisplayChanged += TickTaskbarGuard;
+		overlay.Window.CloseRequested = () =>
+		{
+			Win32NativeApi.PostMessage(_islandWindow().Overlay.Handle, 16u, 0, 0);
+		};
+		if (primary)
+		{
+			overlay.Window.TaskbarCreated += OnTaskbarGuardChanged;
+			overlay.Window.WorkAreaChanged += _taskbarWorkAreaBroker.OnWorkAreaChanged;
+		}
+	}
+
 	private void CreateSecondaryTaskbarBars()
 	{
 		foreach (MonitorInfo monitor in from candidate in Win32NativeApi.EnumerateMonitors()
@@ -348,41 +356,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			{
 				overlay.InitializeOverlay(monitor, _settings.TaskbarAutoHide, _taskbarTopmost, _taskbarSide, _getSideReservedHeight(monitor, _taskbarSide));
 				overlay.TaskbarRenderer.Theme = ThemePalette.Resolve(_resolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom);
-				overlay.SlotClicked += (TaskbarPress press) =>
-				{
-					_lastTaskbarOverlay = overlay;
-					_taskbarInput.HandleTaskbarClick(press);
-				};
-				overlay.SlotMouseWheel += (TaskbarPress wheelPress, int wheelDelta) =>
-				{
-					_quickSettings.HandleQuickVolumeWheel(overlay, wheelPress, wheelDelta);
-				};
-				overlay.DragHoverActivationRequested += (TaskbarSlot clickedSlot) =>
-				{
-					_taskbarInput.ActivateTaskbarSlot(overlay, clickedSlot);
-				};
-				overlay.IsPinnedSlot = (TaskbarSlot runningSlot) => _taskbarInput.IsTaskbarAppRunning(overlay, runningSlot);
-				_taskbarLayout.BindTaskbarOrdering(overlay);
-				overlay.PinReorderRequested += (int fromIndex, int toIndex) =>
-				{
-					_lastTaskbarOverlay = overlay;
-					_taskbarInput.ReorderTaskbarPins(fromIndex, toIndex);
-				};
-				overlay.UnpinRequested += (TaskbarSlot unpinnedSlot) =>
-				{
-					_lastTaskbarOverlay = overlay;
-					_taskbarInput.UnpinTaskbarSlot(unpinnedSlot);
-				};
-				overlay.FilesDropped += (IReadOnlyList<string> items, int insertIndex) =>
-				{
-					_lastTaskbarOverlay = overlay;
-					_taskbarInput.PinDroppedTaskbarApps(items, insertIndex);
-				};
-				overlay.DisplayChanged += TickTaskbarGuard;
-				overlay.Window.CloseRequested = () =>
-				{
-					Win32NativeApi.PostMessage(_islandWindow().Overlay.Handle, 16u, 0, 0);
-				};
+				WireOverlay(overlay, primary: false);
 				overlay.RefreshAppBar();
 				_secondaryTaskbarOverlays.Add(overlay);
 			}
