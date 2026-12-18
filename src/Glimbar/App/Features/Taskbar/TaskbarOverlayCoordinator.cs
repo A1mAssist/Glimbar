@@ -162,6 +162,14 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	internal TaskbarOverlayController? ActiveOverlay => _lastTaskbarOverlay ?? _primaryTaskbarOverlay;
 	internal bool HasRenderedPrimaryTaskbar => _hasRenderedPrimaryTaskbar;
 	internal (int X, int Y)? FlyoutPoint => _taskbarFlyoutPoint;
+
+	internal void ReleaseTaskbarWorkArea()
+	{
+		foreach (var overlay in GetTaskbarOverlays())
+			overlay.ReleaseAppBar();
+		_taskbarWorkAreaBroker.Release();
+	}
+
 	public void Dispose()
 	{
 		TeardownTaskbarOverlays(false);

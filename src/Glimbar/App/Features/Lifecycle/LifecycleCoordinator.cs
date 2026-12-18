@@ -64,8 +64,6 @@ internal sealed class LifecycleCoordinator : IDisposable
 	private readonly bool _isLowEndHardware;
 
 	private readonly TrayCoordinator _tray;
-	private readonly TrayIconReader _trayIconReader;
-	private readonly TaskbarGuard _taskbarGuard;
 	private readonly PowerCoordinator _power;
 	private readonly AudioCoordinator _audio;
 	private readonly DeviceConnectivityCoordinator _connectivity;
@@ -89,7 +87,6 @@ internal sealed class LifecycleCoordinator : IDisposable
 	private readonly AgentsCoordinator _agents;
 	private readonly OnboardingCoordinator _onboarding;
 	private readonly DemoCoordinator _demo;
-	private readonly TaskbarLayoutCoordinator _taskbarLayout;
 	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
 	private readonly ControlListCoordinator _controlList;
 	private readonly WallpaperCoordinator _wallpaper;
@@ -105,7 +102,6 @@ internal sealed class LifecycleCoordinator : IDisposable
 	private readonly MediaCoordinator _media;
 	private readonly AltTabRingCoordinator _altTabRing;
 
-	private PackageChangeMonitor? _packageChangeMonitor;
 	private string _shutdownReason = "";
 
 	internal LifecycleCoordinator(
@@ -124,8 +120,6 @@ internal sealed class LifecycleCoordinator : IDisposable
 		HotkeyCoordinator hotkeys,
 		bool isLowEndHardware,
 		TrayCoordinator tray,
-		TrayIconReader trayIconReader,
-		TaskbarGuard taskbarGuard,
 		PowerCoordinator power,
 		AudioCoordinator audio,
 		DeviceConnectivityCoordinator connectivity,
@@ -149,7 +143,6 @@ internal sealed class LifecycleCoordinator : IDisposable
 		AgentsCoordinator agents,
 		OnboardingCoordinator onboarding,
 		DemoCoordinator demo,
-		TaskbarLayoutCoordinator taskbarLayout,
 		TaskbarOverlayCoordinator taskbarOverlays,
 		ControlListCoordinator controlList,
 		WallpaperCoordinator wallpaper,
@@ -180,8 +173,6 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_hotkeys = hotkeys;
 		_isLowEndHardware = isLowEndHardware;
 		_tray = tray;
-		_trayIconReader = trayIconReader;
-		_taskbarGuard = taskbarGuard;
 		_power = power;
 		_audio = audio;
 		_connectivity = connectivity;
@@ -205,7 +196,6 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_agents = agents;
 		_onboarding = onboarding;
 		_demo = demo;
-		_taskbarLayout = taskbarLayout;
 		_taskbarOverlays = taskbarOverlays;
 		_controlList = controlList;
 		_wallpaper = wallpaper;
@@ -293,10 +283,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 
 	private void SubscribeShellEvents(IslandWindow window)
 	{
-		_trayIconReader.RegisterIcon(window.Overlay.Handle, "Glimbar", window.Overlay.Dpi);
-		window.Overlay.TrayIconMessage += _tray.HandleTrayMouseButtonUp;
-		window.Overlay.TaskbarCreated += _trayIconReader.ReRegisterIcon;
-		window.Overlay.DpiChanged += _trayIconReader.UpdateDpi;
+		_tray.BindWindow(window);
 		window.Overlay.DpiChanged += _ => ScheduleDisplayRebuild();
 		window.Overlay.DisplayChanged += ScheduleDisplayRebuild;
 		window.Overlay.WallpaperChanged += WallpaperGlassService.InvalidateStillWallpaper;
@@ -313,19 +300,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		window.Overlay.SessionEnded += SurfaceSafetyGuard.ResetRollout;
 		window.Overlay.SessionEnded += WallpaperSafetyGuard.ClearRecovery;
 		window.Overlay.SessionEnded += CrashTrailReader.RemoveRunMarker;
-		window.Overlay.SessionEnding += _taskbarGuard.RestoreForSessionEnd;
-		window.Overlay.SessionEnded += _taskbarGuard.RestoreForSessionEnd;
-		window.Overlay.SessionEndCanceled += _taskbarGuard.CancelSessionEnd;
-		window.Overlay.SessionEnded += ReleaseTaskbarWorkArea;
-		_packageChangeMonitor = new PackageChangeMonitor(autoHideEnabled =>
-		{
-			_taskbarGuard.RestoreForPackageChange(autoHideEnabled);
-			PostToMainThread(() =>
-			{
-				_taskbarGuard.RestoreForPackageChange(autoHideEnabled);
-				ReleaseTaskbarWorkArea();
-			});
-		});
+		_tray.BindSessionRecovery(window);
 	}
 
 	private void ScheduleDisplayRebuild()
@@ -333,13 +308,6 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_display.DisplayRebuildPending = true;
 		_display.DisplayRebuildAt = 0;
 		_display.InvalidateIsland();
-	}
-
-	private void ReleaseTaskbarWorkArea()
-	{
-		foreach (var overlay in _taskbarLayout.GetTaskbarOverlays())
-			overlay.ReleaseAppBar();
-		_taskbarOverlays.WorkAreaBroker.Release();
 	}
 
 	private void StartMediaAndScheduleWarmUp()
@@ -511,7 +479,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_connectivity.Dispose();
 		_power.Dispose();
 		_audio.Dispose();
-		_trayIconReader.Dispose();
+		_tray.DisposeTrayIconReader();
 		_taskbarOverlays.Dispose();
 		try
 		{
@@ -521,7 +489,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		{
 			AppLogger.Log("Live wallpaper: stop failed: " + exception.Message);
 		}
-		_taskbarGuard.Dispose();
+		_tray.DisposeTaskbarGuard();
 		_desktopSnow.Dispose();
 		_reminders.Dispose();
 		_demo.Dispose();

@@ -56,6 +56,7 @@ internal sealed class TrayCoordinator
 	private readonly Dictionary<TaskbarOverlayController, TrayHoverTracker> _trayHoverTrackers = new();
 	private readonly Dictionary<TaskbarOverlayController, TrayPopupWatcher> _trayPopupWatchers = new();
 	private readonly TrayHoverTracker _flyoutTrayHoverTracker = new();
+	private PackageChangeMonitor? _packageChangeMonitor;
 
 	internal TrayCoordinator(
 		RuntimeSettingsStore settingsStore,
@@ -121,6 +122,41 @@ internal sealed class TrayCoordinator
 		{
 			ShowTrayMenu();
 		}
+	}
+
+	internal void BindWindow(IslandWindow window)
+	{
+		_trayIconReader.RegisterIcon(window.Overlay.Handle, "Glimbar", window.Overlay.Dpi);
+		window.Overlay.TrayIconMessage += HandleTrayMouseButtonUp;
+		window.Overlay.TaskbarCreated += _trayIconReader.ReRegisterIcon;
+		window.Overlay.DpiChanged += _trayIconReader.UpdateDpi;
+	}
+
+	internal void BindSessionRecovery(IslandWindow window)
+	{
+		window.Overlay.SessionEnding += _taskbarGuard.RestoreForSessionEnd;
+		window.Overlay.SessionEnded += _taskbarGuard.RestoreForSessionEnd;
+		window.Overlay.SessionEndCanceled += _taskbarGuard.CancelSessionEnd;
+		window.Overlay.SessionEnded += ReleaseTaskbarWorkArea;
+		_packageChangeMonitor = new PackageChangeMonitor(autoHideEnabled =>
+		{
+			_taskbarGuard.RestoreForPackageChange(autoHideEnabled);
+			_postToMainThread(() =>
+			{
+				_taskbarGuard.RestoreForPackageChange(autoHideEnabled);
+				ReleaseTaskbarWorkArea();
+			});
+		});
+	}
+
+	private void ReleaseTaskbarWorkArea() => _taskbarOverlays.ReleaseTaskbarWorkArea();
+
+	internal void DisposeTrayIconReader() => _trayIconReader.Dispose();
+
+	internal void DisposeTaskbarGuard()
+	{
+		_packageChangeMonitor?.Dispose();
+		_taskbarGuard.Dispose();
 	}
 
 	internal void RestoreTaskbarAndRemoveTrayIcon()
