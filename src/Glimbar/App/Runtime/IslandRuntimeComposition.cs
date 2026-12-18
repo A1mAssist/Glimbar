@@ -112,11 +112,6 @@ internal sealed class IslandRuntimeComposition
 	private TaskbarOverlayController? _primaryTaskbarOverlay => _taskbarOverlays.PrimaryOverlay;
 	private TaskbarWorkAreaBroker _taskbarWorkAreaBroker => _taskbarOverlays.WorkAreaBroker;
 
-	private void EnsureTaskbarShellHost(nint? targetWindow = null)
-	{
-		_taskbarOverlays.EnsureShellHost(targetWindow);
-	}
-
 	private void Build()
 	{
 		var isLowEndHardware = Environment.GetEnvironmentVariable("GLIMBAR_LOW_END") == "1" || global::Glimbar.Core.Media.Lyrics.HardwareCapabilityGate.IsAllowed(Environment.ProcessorCount, System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
@@ -415,10 +410,8 @@ internal sealed class IslandRuntimeComposition
 			_media,
 			performance,
 			uptimeStopwatch,
-			() => IslandWindow.PanelController.ReduceMotion,
-			() => IslandWindow.Overlay.Handle,
-			PostToMainThread,
-			() => EnsureTaskbarShellHost());
+			_islandWindows,
+			PostToMainThread);
 		taskbarTooltips = new TaskbarTooltipCoordinator(
 			_settingsStore,
 			_media,

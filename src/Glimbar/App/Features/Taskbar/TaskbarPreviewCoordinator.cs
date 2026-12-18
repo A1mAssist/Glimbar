@@ -32,10 +32,8 @@ internal sealed class TaskbarPreviewCoordinator
   private readonly MediaCoordinator _media;
   private readonly PerformanceDiagnosticsCoordinator _performance;
 	private readonly Stopwatch _uptimeStopwatch;
-	private readonly Func<bool> _reduceMotion;
-	private readonly Func<nint> _islandOverlayHandle;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly Action<Action> _postToMainThread;
-  private readonly Action _ensureTaskbarShellHost;
 	private DisplayCoordinator _display = null!;
 
 	private readonly HysteresisLabel _hoverLabel = new();
@@ -58,10 +56,8 @@ internal sealed class TaskbarPreviewCoordinator
     MediaCoordinator media,
     PerformanceDiagnosticsCoordinator performance,
 		Stopwatch uptimeStopwatch,
-		Func<bool> reduceMotion,
-		Func<nint> islandOverlayHandle,
-		Action<Action> postToMainThread,
-    Action ensureTaskbarShellHost)
+		IReadOnlyList<IslandWindow> islandWindows,
+		Action<Action> postToMainThread)
 	{
 		_settingsStore = settingsStore;
     _taskbarOverlays = taskbarOverlays;
@@ -74,10 +70,8 @@ internal sealed class TaskbarPreviewCoordinator
     _media = media;
     _performance = performance;
 		_uptimeStopwatch = uptimeStopwatch;
-		_reduceMotion = reduceMotion;
-		_islandOverlayHandle = islandOverlayHandle;
+		_islandWindows = islandWindows;
 		_postToMainThread = postToMainThread;
-    _ensureTaskbarShellHost = ensureTaskbarShellHost;
 	}
 
 	internal void AttachDisplay(DisplayCoordinator display) => _display = display;
@@ -133,7 +127,7 @@ internal sealed class TaskbarPreviewCoordinator
 			// A newly created preview and a closing one both need this frame's fade and idle pass.
 			if (_taskbarPreviewController is { } preview)
 			{
-				preview.ReduceMotion = _reduceMotion();
+				preview.ReduceMotion = _islandWindows[0].PanelController.ReduceMotion;
 				preview.AdvanceFade(frameDeltaSeconds * AnimationSpeed.GetMultiplier(_settingsStore.Current.AnimationSpeed), nowSeconds);
 				preview.DisposeIfIdle(nowSeconds);
 			}
@@ -317,7 +311,7 @@ internal sealed class TaskbarPreviewCoordinator
 		_taskbarPreviewPeek = new TaskbarWindowPeek();
 		var preview = new TaskbarPreviewController
 		{
-			OnCloseRequested = () => Win32NativeApi.PostMessage(_islandOverlayHandle(), 16u, 0, 0)
+			OnCloseRequested = () => Win32NativeApi.PostMessage(_islandWindows[0].Overlay.Handle, 16u, 0, 0)
 		};
 		preview.ActivationRequested += ActivatePreviewWindow;
 		preview.CloseRequested += HandlePreviewWindowClosed;
@@ -413,7 +407,7 @@ internal sealed class TaskbarPreviewCoordinator
 					_activePreviewTarget = new PreviewTarget(key, bar, app.AppKey, bar.GetPreviewAnchor(slotIndex));
 				else
 					ClearTaskbarPreview(immediate: false);
-				_ensureTaskbarShellHost();
+				_taskbarOverlays.EnsureShellHost();
 				return;
 			}
 		}
