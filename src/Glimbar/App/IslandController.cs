@@ -52,6 +52,7 @@ using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.Start;
 using Glimbar.App.Features.Widgets;
 using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Settings;
 using Glimbar.App.Runtime;
 using Glimbar.Configuration;
 using Glimbar.Platform.Interop;
@@ -163,7 +164,13 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly Stopwatch _uptimeStopwatch = Stopwatch.StartNew();
 
-	private AppSettings _settings => _settingsStore.Current;
+	private readonly SettingsCoordinator _settingsCoordinator;
+	private readonly SettingsPreferencesCoordinator _settingsPreferences;
+
+	private AppSettings _settings => _settingsCoordinator.Current;
+
+	// Temporary runtime forward for Shutdown and untouched coordinator wiring; SettingsCoordinator owns the store.
+	private RuntimeSettingsStore _settingsStore => _settingsCoordinator.Store;
 
 	// Other domains still use these names through the controller; the Media coordinator owns them.
 	private MediaSession _mediaSession => _media.Session;
@@ -218,8 +225,6 @@ internal sealed partial class IslandController : IDisposable
 	private void LaunchPinnedApp(int index) => _start.LaunchPinnedApp(index);
 	private void HandleGlobalHotkeyAction(string action) => _hotkeys.HandleGlobalHotkeyAction(action);
 
-	private ConcurrentQueue<Func<AppSettings, AppSettings>> _pendingSettingsUpdates => _settingsStore.PendingEdits;
-
 	// Other domains still use these names through the controller; the Taskbar overlay coordinator owns them.
 	private TaskbarOverlayController? _primaryTaskbarOverlay => _taskbarOverlays.PrimaryOverlay;
 	private List<TaskbarOverlayController> _secondaryTaskbarOverlays => _taskbarOverlays.SecondaryOverlays;
@@ -248,13 +253,22 @@ internal sealed partial class IslandController : IDisposable
 
 	public bool OpenSettingsOnStartup { get; set; }
 
+	// Temporary runtime forwards for untouched startup, shutdown, background, render-loop and taskbar-menu callers.
+	private SettingsContext CreateSettingsContext() => _settingsCoordinator.CreateSettingsContext();
+	private void OpenSettingsSection(string section, string item) => _settingsCoordinator.OpenSettingsSection(section, item);
+	private void OpenSettingsWindow() => _settingsCoordinator.OpenSettingsWindow();
+	internal void OpenSettingsFromExternalLaunch() => _settingsCoordinator.OpenSettingsFromExternalLaunch();
+	private void QueueSettingsEdit(Func<AppSettings, AppSettings> edit) => _settingsCoordinator.QueueSettingsEdit(edit);
+	private void ApplyPendingSettings(bool shuttingDown = false) => _settingsPreferences.ApplyPendingSettings(shuttingDown);
+	private void ApplySettings(AppSettings settings, AppSettings? previous) => _settingsPreferences.ApplySettings(settings, previous);
+	private void RefreshLanguageFonts(AppSettings settings) => _settingsPreferences.RefreshLanguageFonts(settings);
+	private void PersistActiveCardPanel() => _settingsCoordinator.PersistActiveCardPanel();
+	private void WarnUnsafeSurface() => _settingsCoordinator.WarnUnsafeSurface();
+	private void WarnUnsafeWallpaper() => _settingsCoordinator.WarnUnsafeWallpaper();
+
 	private readonly bool _profileMediaServices = StartupProfiler.RecordCheckpointAndContinue("music app, thumbnails and the rest to here");
 
 	private double _nextLayoutRefreshAt;
-
-	private CardPanel _lastCardPanel;
-
-	private readonly RuntimeSettingsStore _settingsStore;
 
 	private bool _mutedMicNoticeShown;
 
@@ -405,7 +419,32 @@ internal sealed partial class IslandController : IDisposable
 	public IslandController()
 	{
 		DemoCoordinator demo = null!;
-		_settingsStore = new RuntimeSettingsStore(RuntimeSettingsStore.LoadStartupSettings(), OnSettingsSaveFailed);
+		_settingsCoordinator = new SettingsCoordinator(
+			RuntimeSettingsStore.LoadStartupSettings(),
+			_islandWindows,
+			PostToMainThread,
+			InvalidateIsland,
+			(title, body, onClick, seconds, glyph) => _notifications!.Show(title, body, onClick, seconds, glyph),
+			WindowServices.Settings,
+			WindowServices.Dialogs,
+			_privacyConsentMonitor,
+			tile => _widgets!.RenderWidgetTileAsync(tile),
+			() => PostToMainThread(_desktopWidgets!.ClearDesktopWidgets),
+			() => PostToMainThread(() => _desktopWidgets!.Arrange(null)),
+			action => PostToMainThread(() =>
+			{
+				// The settings window has just minimized. Use the same actions as the island's capture library.
+				if (action == IslandActionCatalog.Screenshot) _capture!.BeginCapture(IslandWindow, Glimbar.Core.Integrations.CaptureKind.Screenshot);
+				else if (action == IslandActionCatalog.ScreenRecord) _capture!.BeginCapture(IslandWindow, Glimbar.Core.Integrations.CaptureKind.Recording);
+			}),
+			() => RequestShutdown("installing an update"),
+			() => PostToMainThread(() => _clipboard!.ClearAll()),
+			() => PostToMainThread(_onboarding!.StartTour),
+			() => _globalHotkeyService.RegistrationResults,
+			() => _media!.Session.GetSeenAppIds(),
+			() => _audio!.HasVolumeFlyout,
+			(settings, reminder) => _reminders!.AddToSettings(settings, reminder),
+			(settings, onSave, initialText, onClosed) => _reminders!.ShowReminderEditor(settings, onSave, initialText, onClosed));
 		_taskbarOverlays = new TaskbarOverlayCoordinator(
 			_settingsStore,
 			() => _uptimeStopwatch.Elapsed.TotalSeconds,
@@ -423,7 +462,7 @@ internal sealed partial class IslandController : IDisposable
 			() => _taskbarFlyouts!.HasOpenIconFlyout(),
 			IsOnBatteryPower,
 			() => _performance!.GetMotionFrameStepIntervalSeconds(),
-			ResolveEffectiveSurface,
+			settings => _cardRecorder!.ResolveEffectiveSurface(settings),
 			ShouldUseCustomTaskbar,
 			UsesIslandTaskbarStyle,
 			() => IslandSide,
@@ -483,7 +522,7 @@ internal sealed partial class IslandController : IDisposable
 			tile => _widgets!.InvalidateWidgetTileCache(tile),
 			InvalidateIsland,
 			_hud.Show,
-			QueueSettingsEdit,
+			_settingsCoordinator.QueueSettingsEdit,
 			_islandMetrics.BatteryHudSeconds);
 		_notifications = new NotificationCoordinator(
 			() => _settings,
@@ -606,7 +645,7 @@ internal sealed partial class IslandController : IDisposable
 			() => _islandWindows,
 			() => _redraw.Request(),
 			InvalidateIsland,
-			QueueSettingsEdit,
+			_settingsCoordinator.QueueSettingsEdit,
 			(snapshot, now) => _idleFace!.UpdateMediaState(snapshot, now),
 			() =>
 			{
@@ -626,7 +665,7 @@ internal sealed partial class IslandController : IDisposable
 			PostToMainThread,
 			() => _redraw.Request(),
 			InvalidateIsland,
-			OpenSettingsSection,
+			_settingsCoordinator.OpenSettingsSection,
 			_focus.Toggle,
 			_focus.Timer,
 			active => ForEachCardPanel(panel => panel.SetFocusTimerActive(active)),
@@ -649,7 +688,7 @@ internal sealed partial class IslandController : IDisposable
 			PostToMainThread,
 			InvalidateIsland,
 			() => _display!.RedrawPrimaryIsland(),
-			OpenSettingsSection,
+			_settingsCoordinator.OpenSettingsSection,
 			hit => HandleIslandClick(IslandWindow, hit, 0f, 0f),
 			widgetName => _widgets.ShowDesktopWidgetLabelEditor(widgetName),
 			window => _widgets.GetWidgetTileScale(window),
@@ -664,7 +703,7 @@ internal sealed partial class IslandController : IDisposable
 			BuildPanelContent,
 			() => _uptimeStopwatch.Elapsed.TotalSeconds,
 			GetScrollAwareFrameIntervalSeconds,
-			ResolveEffectiveSurface,
+			settings => _cardRecorder!.ResolveEffectiveSurface(settings),
 			_weatherService,
 			WindowServices.Widgets,
 			TraceRenderLoop);
@@ -744,7 +783,7 @@ internal sealed partial class IslandController : IDisposable
 			() => _primaryTaskbarOverlay is { } bar && !bar.IsHidden(),
 			() => IslandWindow.PanelController.Mode,
 			message => _memory.LogMemoryGrowth(message),
-			edit => _pendingSettingsUpdates.Enqueue(edit),
+			edit => _settingsCoordinator.Store.QueueEdit(edit),
 			() =>
 			{
 				IslandWindow.CompositionRenderer.SimulateDeviceLoss();
@@ -816,14 +855,14 @@ internal sealed partial class IslandController : IDisposable
 			InvalidateIsland,
 			widgetName => _desktopWidgets.InvalidateWidget(widgetName),
 			() => _desktopWidgets.QueueTileRefresh(WidgetTiles.Proxy),
-			OpenSettingsSection,
+			_settingsCoordinator.OpenSettingsSection,
 			() => _redraw.Request());
 		_desktopWidgets.AttachProxy(_proxyCoordinator);
 		_reminders = new RemindersCoordinator(
 			() => _settings,
 			_widgets.GetEnabledWidgetTiles,
 			columnCount => ForEachCardPanel(panel => panel.UpdateWidgetColumnCount(columnCount)),
-			QueueSettingsEdit,
+			_settingsCoordinator.QueueSettingsEdit,
 			PostToMainThread,
 			(title, message, glyph) => _notifications.Show(title, message, null, 0f, glyph),
 			notification => _notifications.Enqueue(notification),
@@ -843,7 +882,7 @@ internal sealed partial class IslandController : IDisposable
 			() => demo.Mode is not null,
 			PostToMainThread,
 			(title, body, action) => _notifications.Show(title, body, action, 8f, NoticeGlyph.Download),
-			OpenSettingsSection);
+			_settingsCoordinator.OpenSettingsSection);
 		_onboarding = new OnboardingCoordinator(
 			() => _settings,
 			() => OpenSettingsOnStartup,
@@ -854,8 +893,8 @@ internal sealed partial class IslandController : IDisposable
 			},
 			action => _hud.RunAfterDelay(1500, action),
 			PostToMainThread,
-			CreateSettingsContext,
-			QueueSettingsEdit,
+			_settingsCoordinator.CreateSettingsContext,
+			_settingsCoordinator.QueueSettingsEdit,
 			() =>
 			{
 				foreach (IslandWindow window in _islandWindows)
@@ -875,11 +914,11 @@ internal sealed partial class IslandController : IDisposable
 			() => _settings,
 			() => _islandWindows,
 			InvalidateIsland,
-			ApplyThemeToSurfaces,
+			settings => _settingsPreferences!.ApplyThemeToSurfaces(settings),
 			_taskbarOverlays.ResetTaskbarOverlays,
 			PostToMainThread,
 			_settingsStore.QueueEdit,
-			OpenSettingsSection,
+			_settingsCoordinator.OpenSettingsSection,
 			(settings, onContinueWithoutCapture, onCaptureReady) => WindowServices.Dialogs.ShowBorderlessCapturePrompt(settings, onContinueWithoutCapture, onCaptureReady));
 		_clipboard = new ClipboardCoordinator(
 			() => _settings,
@@ -929,13 +968,11 @@ internal sealed partial class IslandController : IDisposable
 			OpenPath,
 			PostToMainThread,
 			InvalidateIsland,
-			ReplaceSettings,
+			settings => _settingsPreferences!.ReplaceSettings(settings),
 			(title, message, glyph) => _notifications.Show(title, message, null, 0f, glyph),
 			drawer =>
 			{
-				AppSettings settings = _settingsStore.Current;
-				drawer.ApplyTheme(ThemePalette.Resolve(ResolveEffectiveSurface(settings), settings.Accent, settings.AccentCustom),
-					ComputeRevealWidth(settings, 0.6f));
+				_settingsPreferences!.ApplyPhoneDrawerTheme(drawer, _settingsCoordinator.Current);
 				(bool On, double Fps) glass = _performance.GlassCaptureState;
 				drawer.SetGlassEffect(glass.On, glass.Fps);
 			},
@@ -943,10 +980,10 @@ internal sealed partial class IslandController : IDisposable
 			text => _clipboard.EnqueueIncomingText(text));
 		demo = new DemoCoordinator(
 			() => _settings,
-			settings => _settingsStore.Set(settings),
-			ApplySettings,
+			settings => _settingsCoordinator.Store.Set(settings),
+			(settings, previous) => _settingsPreferences!.ApplySettings(settings, previous),
 			() => _reminders.ApplyLayout(),
-			OpenSettingsWindow,
+			_settingsCoordinator.OpenSettingsWindow,
 			target => WindowServices.Settings.PendingSettingsTarget = target,
 			() => _onboarding.StartTour(),
 			text => _reminders.ShowNewReminderInput(text),
@@ -1015,7 +1052,7 @@ internal sealed partial class IslandController : IDisposable
 			(settings, anchor, actions, timing) => WindowServices.StartMenu.Toggle(settings, anchor, actions, timing),
 			(settings, target, fallback) => WindowServices.Dialogs.ConfirmStoreAppUninstall(settings, target, fallback),
 			MutateTaskbarPins,
-			QueueSettingsEdit,
+			_settingsCoordinator.QueueSettingsEdit,
 			() => _islandWindows,
 			(title, body, onClick, seconds, glyph) => _notifications.Show(title, body, onClick, seconds, glyph),
 			(settings, prompt, onSelected) => WindowServices.ApplicationPicker.ShowAppSlotPicker(settings, prompt, onSelected));
@@ -1047,7 +1084,7 @@ internal sealed partial class IslandController : IDisposable
 			() => _uptimeStopwatch.Elapsed.TotalSeconds,
 			_islandMetrics,
 			() => _hiddenByUser,
-			panel => _lastCardPanel = panel,
+			_settingsCoordinator.TrackActiveCardPanel,
 			() => _primaryTaskbarOverlay != null,
 			action =>
 			{
@@ -1075,9 +1112,9 @@ internal sealed partial class IslandController : IDisposable
 			HandlePointerDrag,
 			HandleIslandMouseWheel,
 			HandleIslandWheelScroll,
-			ResolveEffectiveSurface,
-			ApplyRendererPreferences,
-			ApplyPanelGeometry,
+			settings => _cardRecorder.ResolveEffectiveSurface(settings),
+			SettingsPreferencesCoordinator.ApplyRendererPreferences,
+			SettingsPreferencesCoordinator.ApplyPanelGeometry,
 			ApplyAccessibilitySettings,
 			TaskbarOverlayCoordinator.CollectScreenFacts);
 		_panelContent = new PanelContentCache(
@@ -1128,7 +1165,7 @@ internal sealed partial class IslandController : IDisposable
 			_proxyCoordinator.ResetNodeList,
 			_proxyCoordinator.ScrollNodes,
 			_proxyCoordinator.HandleClick,
-			OpenSettingsSection,
+			_settingsCoordinator.OpenSettingsSection,
 			_media.HandleClick,
 			_shelf.HandleClick,
 			_clipboard.HandleClick,
@@ -1169,7 +1206,7 @@ internal sealed partial class IslandController : IDisposable
 			_focus,
 			_reminders,
 			_notifications,
-			OpenSettingsWindow,
+			_settingsCoordinator.OpenSettingsWindow,
 			RequestShutdown,
 			LaunchPinnedApp,
 			() => _redraw.Request(),
@@ -1214,6 +1251,41 @@ internal sealed partial class IslandController : IDisposable
 			() => _secondaryTaskbarOverlays.Count,
 			ResolveWindowProcessName,
 			() => _uptimeStopwatch.Elapsed.TotalSeconds);
+		_settingsPreferences = new SettingsPreferencesCoordinator(
+			_settingsCoordinator,
+			_islandWindows,
+			_islandMetrics,
+			_cardRecorder,
+			_capture,
+			_media,
+			_privacyConsentMonitor,
+			_audio,
+			_desktopWidgets,
+			_phoneShare,
+			_widgets,
+			_cameraCaptureService,
+			_power,
+			_focus,
+			_clipboard,
+			_shelf,
+			_calendarSubscriptionService,
+			WindowServices.Widgets,
+			WindowServices.Settings,
+			_weatherService,
+			_connectivityMonitor,
+			_websiteWidgetService,
+			_currencyRateService,
+			_proxyCoordinator,
+			_globalHotkeyService,
+			_updates,
+			_reminders,
+			_demo,
+			_display,
+			() => _taskbarLayout.GetTaskbarOverlays(),
+			() => _taskbarPreviews.Controller,
+			() => _redraw.Request(),
+			ApplyAccessibilitySettings,
+			ApplyIntegrationSettings);
 	}
 
 	private static void OpenPath(string path) => NotificationCoordinator.OpenPath(path);

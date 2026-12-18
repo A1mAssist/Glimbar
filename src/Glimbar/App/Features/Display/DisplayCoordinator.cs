@@ -11,6 +11,7 @@ using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Media;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.Reminders;
+using Glimbar.App.Features.Settings;
 using Glimbar.App.Features.Shelf;
 using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
@@ -477,7 +478,7 @@ internal sealed class DisplayCoordinator
 		window.HoverDelay = global::Glimbar.Core.Media.Lyrics.HoverDelays.FromMilliseconds(_settings.HoverDelayMs);
 		_applyAccessibilitySettings(window);
 		_applyPanelGeometry(window.PanelController, _settings);
-		IslandController.ApplyPanelAvailability(window.PanelController, _settings, _demo.Mode == "agents", _demo.Mode == "proxy");
+		SettingsPreferencesCoordinator.ApplyPanelAvailability(window.PanelController, _settings, _demo.Mode == "agents", _demo.Mode == "proxy");
 		InitializePanelState(window.PanelController);
 	}
 
