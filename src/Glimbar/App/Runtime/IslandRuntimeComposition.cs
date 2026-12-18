@@ -706,25 +706,17 @@ internal sealed class IslandRuntimeComposition
       WindowServices.ApplicationPicker,
       _islandWindows);
 		_hotkeys = new HotkeyCoordinator(
-			_start.LaunchPinnedApp,
-			() => _display!.HiddenByUser,
-			hidden => _display!.HiddenByUser = hidden,
-			() => IslandWindow,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			() => _mediaSession.TogglePlayPause(),
-			focus.Toggle,
-			audio.RequestMuteToggle,
-			audio.SwitchDefaultAudioOutput,
-			power.ShowPowerModeNotice,
-			clipboard.PickScreenColour,
-			capture.TakeScreenshot,
-			capture.ToggleScreenRecording,
-			reminders.ShowNewReminderInput,
-			() =>
-			{
-				if (notifications.GetHoveredNotice() is { } hovered)
-					notifications.RemoveNotice(hovered);
-			},
+			_start,
+			_media,
+			focus,
+			audio,
+			power,
+			clipboard,
+			capture,
+			reminders,
+			notifications,
+			_islandWindows,
+			uptimeStopwatch,
 			InvalidateIsland);
 
 		_display = new DisplayCoordinator(
@@ -751,6 +743,7 @@ internal sealed class IslandRuntimeComposition
 			_media,
 			shareSheetService,
 			cardRecorder);
+		_hotkeys.AttachDisplay(_display);
 		panelContent = new PanelContentCache(
 			calendarSubscriptionService,
 			_start.PinnedAppLauncher,

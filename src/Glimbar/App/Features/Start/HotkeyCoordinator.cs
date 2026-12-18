@@ -1,4 +1,14 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using Glimbar.App.Features.Capture;
+using Glimbar.App.Features.Clipboard;
+using Glimbar.App.Features.Connectivity;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Focus;
+using Glimbar.App.Features.Media;
+using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.Reminders;
 using Glimbar.Core.Security;
 using Glimbar.Services.Integrations;
 
@@ -6,109 +16,104 @@ namespace Glimbar.App.Features.Start;
 
 internal sealed class HotkeyCoordinator
 {
-	private readonly Action<int> _launchPinnedApp;
-	private readonly Func<bool> _hiddenByUser;
-	private readonly Action<bool> _setHiddenByUser;
-	private readonly Func<IslandWindow> _islandWindow;
-	private readonly Func<double> _uptimeSeconds;
-	private readonly Action _togglePlayPause;
-	private readonly Action _toggleFocusTimer;
-	private readonly Action<string> _requestMuteToggle;
-	private readonly Action _switchAudioOutput;
-	private readonly Action _showPowerModeNotice;
-	private readonly Action _pickScreenColour;
-	private readonly Action _takeScreenshot;
-	private readonly Action _toggleScreenRecording;
-	private readonly Action<string> _showNewReminderInput;
-	private readonly Action _removeHoveredNotice;
+	private readonly StartCoordinator _start;
+	private readonly MediaCoordinator _media;
+	private readonly FocusTimerCoordinator _focus;
+	private readonly AudioCoordinator _audio;
+	private readonly PowerCoordinator _power;
+	private readonly ClipboardCoordinator _clipboard;
+	private readonly CaptureCoordinator _capture;
+	private readonly RemindersCoordinator _reminders;
+	private readonly NotificationCoordinator _notifications;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
+	private readonly Stopwatch _uptimeStopwatch;
 	private readonly Action _invalidateIsland;
+	// Built after this coordinator; hotkeys are only wired once the lifecycle runs.
+	private DisplayCoordinator _display = null!;
 
 	internal HotkeyCoordinator(
-		Action<int> launchPinnedApp,
-		Func<bool> hiddenByUser,
-		Action<bool> setHiddenByUser,
-		Func<IslandWindow> islandWindow,
-		Func<double> uptimeSeconds,
-		Action togglePlayPause,
-		Action toggleFocusTimer,
-		Action<string> requestMuteToggle,
-		Action switchAudioOutput,
-		Action showPowerModeNotice,
-		Action pickScreenColour,
-		Action takeScreenshot,
-		Action toggleScreenRecording,
-		Action<string> showNewReminderInput,
-		Action removeHoveredNotice,
+		StartCoordinator start,
+		MediaCoordinator media,
+		FocusTimerCoordinator focus,
+		AudioCoordinator audio,
+		PowerCoordinator power,
+		ClipboardCoordinator clipboard,
+		CaptureCoordinator capture,
+		RemindersCoordinator reminders,
+		NotificationCoordinator notifications,
+		IReadOnlyList<IslandWindow> islandWindows,
+		Stopwatch uptimeStopwatch,
 		Action invalidateIsland)
 	{
-		_launchPinnedApp = launchPinnedApp;
-		_hiddenByUser = hiddenByUser;
-		_setHiddenByUser = setHiddenByUser;
-		_islandWindow = islandWindow;
-		_uptimeSeconds = uptimeSeconds;
-		_togglePlayPause = togglePlayPause;
-		_toggleFocusTimer = toggleFocusTimer;
-		_requestMuteToggle = requestMuteToggle;
-		_switchAudioOutput = switchAudioOutput;
-		_showPowerModeNotice = showPowerModeNotice;
-		_pickScreenColour = pickScreenColour;
-		_takeScreenshot = takeScreenshot;
-		_toggleScreenRecording = toggleScreenRecording;
-		_showNewReminderInput = showNewReminderInput;
-		_removeHoveredNotice = removeHoveredNotice;
+		_start = start;
+		_media = media;
+		_focus = focus;
+		_audio = audio;
+		_power = power;
+		_clipboard = clipboard;
+		_capture = capture;
+		_reminders = reminders;
+		_notifications = notifications;
+		_islandWindows = islandWindows;
+		_uptimeStopwatch = uptimeStopwatch;
 		_invalidateIsland = invalidateIsland;
 	}
+
+	internal void AttachDisplay(DisplayCoordinator display) => _display = display;
 
 	internal void HandleGlobalHotkeyAction(string action)
 	{
 		if (LaunchSlotParser.TryParseSlot(action, out var slotIndex))
 		{
-			_launchPinnedApp(slotIndex);
+			_start.LaunchPinnedApp(slotIndex);
 			return;
 		}
 		switch (action)
 		{
 			case IslandActionCatalog.ToggleCard:
-				if (_hiddenByUser())
-					_setHiddenByUser(false);
+				if (_display.HiddenByUser)
+				{
+					_display.HiddenByUser = false;
+				}
 				else
 				{
-					IslandWindow window = _islandWindow();
-					window.SetOpenWithGracePeriod(!window.IsOpen, _uptimeSeconds(), "the card's hotkey");
+					IslandWindow window = _islandWindows[0];
+					window.SetOpenWithGracePeriod(!window.IsOpen, _uptimeStopwatch.Elapsed.TotalSeconds, "the card's hotkey");
 				}
 				break;
 			case IslandActionCatalog.PlayPause:
-				_togglePlayPause();
+				_media.Session.TogglePlayPause();
 				break;
 			case IslandActionCatalog.Timer:
-				_toggleFocusTimer();
+				_focus.Toggle();
 				break;
 			case IslandActionCatalog.Hide:
-				_setHiddenByUser(!_hiddenByUser());
+				_display.HiddenByUser = !_display.HiddenByUser;
 				break;
 			case IslandActionCatalog.MicMute:
-				_requestMuteToggle("by the mic hotkey");
+				_audio.RequestMuteToggle("by the mic hotkey");
 				break;
 			case IslandActionCatalog.Output:
-				_switchAudioOutput();
+				_audio.SwitchDefaultAudioOutput();
 				break;
 			case IslandActionCatalog.PowerMode:
-				_showPowerModeNotice();
+				_power.ShowPowerModeNotice();
 				break;
 			case IslandActionCatalog.ColorPick:
-				_pickScreenColour();
+				_clipboard.PickScreenColour();
 				break;
 			case IslandActionCatalog.Screenshot:
-				_takeScreenshot();
+				_capture.TakeScreenshot();
 				break;
 			case IslandActionCatalog.ScreenRecord:
-				_toggleScreenRecording();
+				_capture.ToggleScreenRecording();
 				break;
 			case IslandActionCatalog.NewReminder:
-				_showNewReminderInput("");
+				_reminders.ShowNewReminderInput("");
 				break;
 			case "delete-hovered":
-				_removeHoveredNotice();
+				if (_notifications.GetHoveredNotice() is { } hovered)
+					_notifications.RemoveNotice(hovered);
 				break;
 		}
 		_invalidateIsland();
