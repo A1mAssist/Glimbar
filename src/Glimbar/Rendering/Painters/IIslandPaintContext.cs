@@ -20,10 +20,15 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	SKColor SeriesPurple { get; }
 	SKColor InvertedForegroundColor { get; }
 	bool StatsFahrenheit { get; }
+	IslandMetrics Metrics { get; }
+	float FrameDeltaSeconds { get; }
 	SKPoint? PanelPointer { get; }
 	SKColor SubtleWhite { get; }
 	SKColor TranslucentWhite { get; }
 	string[] WrapPreviewText(string text, SKFont font, float width, int maxLines);
+	SKColor TilePositiveGreen { get; }
+	SKColor TileNegativeRed { get; }
+	void RequestAnimationFrameIfMotionEnabled(string asker);
 	void ClipRoundRect(SKCanvas canvas, SKRect rect, float radius);
 	SKPaint GetSolidPaintForColor(SKColor color);
 	SKRect GetAspectFillRect(SKImage image, SKRect bounds);

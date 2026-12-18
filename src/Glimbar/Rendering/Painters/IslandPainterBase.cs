@@ -34,6 +34,10 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 	protected bool ReduceMotion => Context.ReduceMotion;
 	protected bool NetworkInBits => Context.NetworkInBits;
 	protected bool StatsFahrenheit => Context.StatsFahrenheit;
+	protected IslandMetrics _metrics => Context.Metrics;
+	protected float _frameDeltaSeconds => Context.FrameDeltaSeconds;
+	protected SKColor _tilePositiveGreen => Context.TilePositiveGreen;
+	protected SKColor _tileNegativeRed => Context.TileNegativeRed;
 	protected SKColor _subtleWhite => Context.SubtleWhite;
 	protected SKColor _translucentWhite => Context.TranslucentWhite;
 	protected bool _renderingWidget => Context.RenderingWidget;
@@ -65,6 +69,8 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 		Context.IsPressedHit(kind, pointer, bounds, index);
 	protected void RegisterHit(IslandHit kind, SKRect bounds, int index = 0) => Context.RegisterHit(kind, bounds, index);
 	protected void RequestRedraw() => Context.RequestRedraw();
+	protected void RequestAnimationFrameIfMotionEnabled([CallerMemberName] string asker = "") =>
+		Context.RequestAnimationFrameIfMotionEnabled(asker);
 	protected SKPoint? GetPanelPointer() => Context.PanelPointer;
 	protected void DrawHoverHighlight(SKCanvas canvas, SKRect bounds, float radius, float hover, float opacity)
 	{

@@ -613,8 +613,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private static readonly SKColor _seriesPurple = new SKColor(191, 90, 242);
 
-	private float _tickerOffset;
-
 	private double _widgetPanelOpenedAt = double.NegativeInfinity;
 
 	private double _lastWidgetFrameAt = double.NegativeInfinity;
@@ -653,11 +651,17 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	SKColor IIslandPaintContext.SeriesPurple => _seriesPurple;
 	SKColor IIslandPaintContext.InvertedForegroundColor => GetInvertedForegroundColor();
 	bool IIslandPaintContext.StatsFahrenheit => StatsFahrenheit;
+	IslandMetrics IIslandPaintContext.Metrics => _metrics;
+	float IIslandPaintContext.FrameDeltaSeconds => _frameDeltaSeconds;
 	SKPoint? IIslandPaintContext.PanelPointer => GetPanelPointer();
 	SKColor IIslandPaintContext.SubtleWhite => SubtleWhite;
 	SKColor IIslandPaintContext.TranslucentWhite => TranslucentWhite;
+	SKColor IIslandPaintContext.TilePositiveGreen => _tilePositiveGreen;
+	SKColor IIslandPaintContext.TileNegativeRed => _tileNegativeRed;
 	string[] IIslandPaintContext.WrapPreviewText(string text, SKFont font, float width, int maxLines) =>
 		WrapPreviewText(text, font, width, maxLines);
+	void IIslandPaintContext.RequestAnimationFrameIfMotionEnabled(string asker) =>
+		RequestAnimationFrameIfMotionEnabled(asker);
 	void IIslandPaintContext.ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => ClipRoundRect(canvas, rect, radius);
 	SKPaint IIslandPaintContext.GetSolidPaintForColor(SKColor color) => GetSolidPaintForColor(color);
 	SKRect IIslandPaintContext.GetAspectFillRect(SKImage image, SKRect bounds) => GetAspectFillRect(image, bounds);

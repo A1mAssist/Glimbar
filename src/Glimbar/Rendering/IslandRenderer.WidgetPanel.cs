@@ -61,7 +61,7 @@ public sealed partial class IslandRenderer
 		_painters.Reminders.DrawDial(canvas, arrangement.DialX, arrangement.DialY, opacity, content.Reminders);
 		if (tickerHeight > 0f)
 		{
-			DrawTickerStrip(canvas, bounds, opacity, content);
+			_painters.Ticker.Draw(canvas, bounds, opacity, content);
 		}
 		_painters.FocusTimer.DrawCompletionConfetti(canvas, opacity);
 	}

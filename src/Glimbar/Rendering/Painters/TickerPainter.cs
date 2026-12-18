@@ -5,9 +5,9 @@ using Glimbar.Core.Widgets.Data;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class TickerPainter(IIslandPaintContext context) : WidgetPainterBase(context)
 {
 	private struct TickerEntry
 	{
@@ -24,16 +24,17 @@ public sealed partial class IslandRenderer
 		public readonly float Width => SymbolWidth + 5f + PriceWidth + 5f + ChangeWidth;
 	}
 
-	private SKPaint? _tickerFadePaint;
-	private SKShader? _tickerFadeShader;
-	private SKRect _tickerFadeKey;
-	private TickerEntry[] _tickerEntries = [];
-	private IReadOnlyList<Quote>? _tickerSource;
-	private SKFont? _tickerCaptionFont;
-	private SKFont? _tickerMonoFont;
-	private float _tickerTotalWidth;
+	private SKPaint? _fadePaint;
+	private SKShader? _fadeShader;
+	private SKRect _fadeKey;
+	private TickerEntry[] _entries = [];
+	private IReadOnlyList<Quote>? _source;
+	private SKFont? _captionFontRef;
+	private SKFont? _monoFontRef;
+	private float _totalWidth;
+	private float _offset;
 
-	private void DrawTickerStrip(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
+	internal void Draw(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
 		float baseline = bounds.Bottom - 12f - _metrics.TickerStripHeight / 2f + 4f;
 		float left = bounds.Left + 16f;
@@ -44,78 +45,78 @@ public sealed partial class IslandRenderer
 			DrawText(canvas, (content.TickerStatus.Length > 0) ? content.TickerStatus : GlimbarLocalization.Translate("Loading prices"), (left + right) / 2f, baseline, SKTextAlign.Center, _captionFont, _textPaint);
 			return;
 		}
-		float totalWidth = EnsureTickerEntries(content.Ticker);
+		float totalWidth = EnsureEntries(content.Ticker);
 		float availableWidth = right - left;
 		if (totalWidth <= availableWidth || ReduceMotion)
 		{
 			float quoteX = (left + right) / 2f - MathF.Min(totalWidth, availableWidth) / 2f;
-			for (int index = 0; index < _tickerEntries.Length; index++)
+			for (int index = 0; index < _entries.Length; index++)
 			{
-				TickerEntry entry = _tickerEntries[index];
+				TickerEntry entry = _entries[index];
 				if (quoteX + entry.Width > right + 0.5f)
 				{
 					break;
 				}
-				quoteX = DrawTickerQuote(canvas, entry, quoteX, baseline, opacity) + 18f;
+				quoteX = DrawQuote(canvas, entry, quoteX, baseline, opacity) + 18f;
 			}
 			return;
 		}
 		float loopWidth = totalWidth + 36f;
-		_tickerOffset = (_tickerOffset + _frameDeltaSeconds * 24f) % loopWidth;
-		RequestAnimationFrameIfMotionEnabled("DrawTickerStrip");
+		_offset = (_offset + _frameDeltaSeconds * 24f) % loopWidth;
+		RequestAnimationFrameIfMotionEnabled();
 		SKRect clipBounds = new SKRect(left, baseline - 14f, right, baseline + 6f);
 		canvas.Save();
 		canvas.ClipRect(clipBounds);
 		canvas.SaveLayer(clipBounds, null);
 		for (int copyIndex = 0; copyIndex < 2; copyIndex++)
 		{
-			float quoteX = left - _tickerOffset + (float)copyIndex * loopWidth;
-			for (int index = 0; index < _tickerEntries.Length; index++)
+			float quoteX = left - _offset + (float)copyIndex * loopWidth;
+			for (int index = 0; index < _entries.Length; index++)
 			{
-				TickerEntry entry = _tickerEntries[index];
+				TickerEntry entry = _entries[index];
 				if (quoteX > right)
 				{
 					break;
 				}
 				if (quoteX + entry.Width >= left)
 				{
-					DrawTickerQuote(canvas, entry, quoteX, baseline, opacity);
+					DrawQuote(canvas, entry, quoteX, baseline, opacity);
 				}
 				quoteX += entry.Width + 18f;
 			}
 		}
-		if (_tickerFadeShader is null || _tickerFadeKey != clipBounds)
+		if (_fadeShader is null || _fadeKey != clipBounds)
 		{
-			_tickerFadeShader?.Dispose();
-			_tickerFadeShader = SKShader.CreateLinearGradient(new SKPoint(left, 0f), new SKPoint(right, 0f), new SKColor[4]
+			_fadeShader?.Dispose();
+			_fadeShader = SKShader.CreateLinearGradient(new SKPoint(left, 0f), new SKPoint(right, 0f), new SKColor[4]
 			{
 				SKColors.Transparent,
 				SKColors.Black,
 				SKColors.Black,
 				SKColors.Transparent
 			}, new float[4] { 0f, 0.08f, 0.92f, 1f }, SKShaderTileMode.Clamp);
-			_tickerFadeKey = clipBounds;
+			_fadeKey = clipBounds;
 		}
-		_tickerFadePaint ??= new SKPaint { BlendMode = SKBlendMode.DstIn };
-		_tickerFadePaint.Shader = _tickerFadeShader;
-		canvas.DrawRect(clipBounds, _tickerFadePaint);
-		_tickerFadePaint.Shader = null;
+		_fadePaint ??= new SKPaint { BlendMode = SKBlendMode.DstIn };
+		_fadePaint.Shader = _fadeShader;
+		canvas.DrawRect(clipBounds, _fadePaint);
+		_fadePaint.Shader = null;
 		canvas.Restore();
 		canvas.Restore();
 	}
 
-	private float EnsureTickerEntries(IReadOnlyList<Quote> quotes)
+	private float EnsureEntries(IReadOnlyList<Quote> quotes)
 	{
-		bool matches = ReferenceEquals(_tickerSource, quotes) &&
-			ReferenceEquals(_tickerCaptionFont, _captionFont) &&
-			ReferenceEquals(_tickerMonoFont, _monoCaptionFont) &&
-			_tickerEntries.Length == quotes.Count;
+		bool matches = ReferenceEquals(_source, quotes) &&
+			ReferenceEquals(_captionFontRef, _captionFont) &&
+			ReferenceEquals(_monoFontRef, _monoCaptionFont) &&
+			_entries.Length == quotes.Count;
 		if (matches)
 		{
 			for (int index = 0; index < quotes.Count; index++)
 			{
 				Quote quote = quotes[index];
-				ref readonly TickerEntry entry = ref _tickerEntries[index];
+				ref readonly TickerEntry entry = ref _entries[index];
 				if (!ReferenceEquals(entry.Symbol, quote.Symbol) || entry.Price != quote.Price || entry.ChangePercent != quote.ChangePercent)
 				{
 					matches = false;
@@ -125,11 +126,11 @@ public sealed partial class IslandRenderer
 		}
 		if (matches)
 		{
-			return _tickerTotalWidth;
+			return _totalWidth;
 		}
-		if (_tickerEntries.Length != quotes.Count)
+		if (_entries.Length != quotes.Count)
 		{
-			_tickerEntries = new TickerEntry[quotes.Count];
+			_entries = new TickerEntry[quotes.Count];
 		}
 		float totalWidth = 0f;
 		for (int index = 0; index < quotes.Count; index++)
@@ -140,7 +141,7 @@ public sealed partial class IslandRenderer
 			float symbolWidth = MeasureTextWidth(_captionFont, quote.Symbol);
 			float priceWidth = MeasureTextWidth(_monoCaptionFont, priceText);
 			float changeWidth = MeasureTextWidth(_monoCaptionFont, changeText);
-			_tickerEntries[index] = new TickerEntry
+			_entries[index] = new TickerEntry
 			{
 				Symbol = quote.Symbol,
 				PriceText = priceText,
@@ -154,14 +155,14 @@ public sealed partial class IslandRenderer
 			};
 			totalWidth += symbolWidth + 5f + priceWidth + 5f + changeWidth + 18f;
 		}
-		_tickerSource = quotes;
-		_tickerCaptionFont = _captionFont;
-		_tickerMonoFont = _monoCaptionFont;
-		_tickerTotalWidth = totalWidth - 18f;
-		return _tickerTotalWidth;
+		_source = quotes;
+		_captionFontRef = _captionFont;
+		_monoFontRef = _monoCaptionFont;
+		_totalWidth = totalWidth - 18f;
+		return _totalWidth;
 	}
 
-	private float DrawTickerQuote(SKCanvas canvas, in TickerEntry entry, float x, float baseline, float opacity)
+	private float DrawQuote(SKCanvas canvas, in TickerEntry entry, float x, float baseline, float opacity)
 	{
 		_textPaint.Color = GetMutedTextColor(153, opacity);
 		DrawText(canvas, entry.Symbol, x, baseline, SKTextAlign.Left, _captionFont, _textPaint);
@@ -172,5 +173,13 @@ public sealed partial class IslandRenderer
 		_textPaint.Color = (entry.Positive ? _tilePositiveGreen : _tileNegativeRed).WithAlpha((byte)(224f * opacity));
 		DrawText(canvas, entry.ChangeText, x, baseline, SKTextAlign.Left, _monoCaptionFont, _textPaint);
 		return x + entry.ChangeWidth;
+	}
+
+	internal override void DisposeResources()
+	{
+		_fadePaint?.Dispose();
+		_fadePaint = null;
+		_fadeShader?.Dispose();
+		_fadeShader = null;
 	}
 }

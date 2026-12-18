@@ -786,8 +786,6 @@ public sealed partial class IslandRenderer
 		_horizontalEdgeFadeShader?.Dispose();
 		_verticalEdgeFadeShader?.Dispose();
 		DisposePeachGlowShaders();
-		_tickerFadePaint?.Dispose();
-		_tickerFadeShader?.Dispose();
 		_agentUnknownDashEffect?.Dispose();
 		_agentHighlightShader?.Dispose();
 		_agentRimShader?.Dispose();
