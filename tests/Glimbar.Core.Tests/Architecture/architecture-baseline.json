@@ -68,7 +68,6 @@
       "IslandWindowHost.TextEditors.cs",
       "IslandWindowHost.Theme.cs",
       "IslandWindowHost.TodoEditor.cs",
-      "IslandWindowHost.TodoListEditor.cs",
       "IslandWindowHost.ToggleGroup.cs",
       "IslandWindowHost.TrayMenu.cs",
       "IslandWindowHost.VisualEffects.cs",

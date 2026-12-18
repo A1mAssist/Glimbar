@@ -78,6 +78,8 @@ internal static partial class IslandWindowHost
 	private static readonly WindowControlFactory _windowControlFactory = new(_themeService, _windowIconService);
 	private static readonly TextEditorService _textEditorService = new(_uiThreadService, _themeService, _windowChromeService,
 		_windowIconService, _windowControlFactory);
+	private static readonly TodoEditorService _todoEditorService = new(_uiThreadService, _themeService, _windowChromeService,
+		_windowIconService, _windowControlFactory);
 	private static readonly InstalledAppService _installedAppService = new();
 	private static readonly RunningAppService _runningAppService = new();
 	private static readonly ApplicationPickerService _applicationPickerService = new(_uiThreadService, _themeService,
@@ -161,7 +163,6 @@ internal static partial class IslandWindowHost
 	private static Action? _widgetPreviewRefreshAction;
 
 	private static IReadOnlyList<SettingsPage>? _settingsPages;
-	private static Window? _todoEditorWindow;
 	private static readonly WelcomeTourService _welcomeTourService = new(new HostWelcomeTourServices());
 
 	public static (string Page, string Section)? PendingSettingsTarget { get; set; }
