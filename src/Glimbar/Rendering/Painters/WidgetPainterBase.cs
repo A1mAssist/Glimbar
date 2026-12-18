@@ -1,4 +1,5 @@
 using System.Globalization;
+using Glimbar.Core.Formatting;
 using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
@@ -21,4 +22,9 @@ internal abstract class WidgetPainterBase(IIslandPaintContext context) : IslandP
 		DrawText(canvas, EllipsizeText(message, _captionFont, bounds.Width - 20f), bounds.MidX, bounds.MidY + 16f,
 			SKTextAlign.Center, _captionFont, _textPaint);
 	}
+
+	protected SKColor ResolveTileInkColor(string preset) =>
+		DatePartFormatter.ResolveHexColor(preset) is { } hex && SKColor.TryParse(hex, out var color)
+			? color
+			: GetAccentColor();
 }

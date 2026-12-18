@@ -87,11 +87,12 @@ public sealed partial class IslandRenderer
 					IReadOnlyList<ClockCity>? cities = content.Extras.Cities;
 					if (cities != null && cities.Count > 1)
 					{
-						DrawMultiCityClockWidget(canvas, bounds, opacity, cities, now);
+						_painters.Clock.DrawMultiCityWidget(canvas, bounds, opacity, cities, now,
+							_widgetGrid.Visible == WidgetListNormalizer.MaxTiles);
 					}
 					else
 					{
-						DrawWorldClockWidget(canvas, bounds, opacity, content.Extras, now);
+						_painters.Clock.DrawWorldWidget(canvas, bounds, opacity, content.Extras, now);
 					}
 					break;
 				}
@@ -108,7 +109,7 @@ public sealed partial class IslandRenderer
 				DrawDayClockWidget(canvas, bounds, opacity, now);
 				break;
 			case WidgetTiles.AnalogClock:
-				DrawAnalogClockWidget(canvas, bounds, opacity, now);
+				_painters.Clock.DrawAnalogWidget(canvas, bounds, opacity, now);
 				break;
 			case WidgetTiles.PlainWeather:
 				DrawPlainWeatherWidget(canvas, bounds, opacity, content.Weather);

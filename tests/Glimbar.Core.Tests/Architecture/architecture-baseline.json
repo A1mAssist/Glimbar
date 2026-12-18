@@ -204,7 +204,6 @@
       "IslandRenderer.ClipboardCompact.cs",
       "IslandRenderer.ClipboardFiles.cs",
       "IslandRenderer.ClipboardTextCache.cs",
-      "IslandRenderer.ClockWidgets.cs",
       "IslandRenderer.CompactMedia.cs",
       "IslandRenderer.Companion.cs",
       "IslandRenderer.ControlLists.cs",
@@ -279,9 +278,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 397,
-      "methods": 716,
-      "nonEmptyLines": 15454
+      "fields": 396,
+      "methods": 710,
+      "nonEmptyLines": 15311
     }
   }
 }

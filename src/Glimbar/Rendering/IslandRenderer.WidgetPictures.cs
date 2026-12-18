@@ -32,6 +32,9 @@ public sealed partial class IslandRenderer
 	public TilePicture? RenderTextPicture(string text, float pixelScale, int sizePercent) =>
 		_painters.Text.RenderPicture(text, pixelScale, sizePercent);
 
+	public TilePicture? RenderAnalogClockPicture(DateTimeOffset now, float deviceScale, int sizePercent, string inkColor) =>
+		_painters.Clock.RenderAnalogClockPicture(now, deviceScale, sizePercent, inkColor);
+
 	public TilePicture? RenderWidgetPicture(WidgetTiles tile, PanelContent content, DateTimeOffset now,
 		float pixelScale, float sizeScale = 1f, DesktopView? desktop = null)
 	{
@@ -163,9 +166,8 @@ public sealed partial class IslandRenderer
 		_backgroundCopyPaint?.Dispose();
 		foreach (var entry in _widgetBackgrounds) entry.Value.Image?.Dispose();
 		_widgetBackgrounds.Clear();
-		_analogClockSurface?.Dispose();
 		_weatherTileSurface?.Dispose();
-		_analogClockSurface = _weatherTileSurface = null;
+		_weatherTileSurface = null;
 	}
 
 	private SKColor ResolveTileInkColor(string preset) =>

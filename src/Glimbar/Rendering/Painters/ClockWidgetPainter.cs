@@ -8,11 +8,13 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class ClockWidgetPainter(IIslandPaintContext context) : WidgetPainterBase(context)
 {
-	public TilePicture? RenderAnalogClockPicture(DateTimeOffset now, float deviceScale, int sizePercent, string inkColor)
+	private SKSurface? _analogClockSurface;
+
+	internal TilePicture? RenderAnalogClockPicture(DateTimeOffset now, float deviceScale, int sizePercent, string inkColor)
 	{
 		float sizeScale = (float)DatePartFormatter.ClampSize(sizePercent) / 100f;
 		float sideLength = 186f * sizeScale;
@@ -51,7 +53,7 @@ public sealed partial class IslandRenderer
 		canvas.DrawLine(center.X + directionX * startRadius, center.Y + directionY * startRadius, center.X + directionX * endRadius, center.Y + directionY * endRadius, _hairlineStrokePaint);
 	}
 
-	private void DrawAnalogClockWidget(SKCanvas canvas, SKRect bounds, float opacity, DateTimeOffset now)
+	internal void DrawAnalogWidget(SKCanvas canvas, SKRect bounds, float opacity, DateTimeOffset now)
 	{
 		float radius = MathF.Min(bounds.Height / 2f - 9f, bounds.Width / 4f);
 		SKPoint center = new SKPoint(bounds.Left + 12f + radius, bounds.MidY);
@@ -67,7 +69,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawWorldClockWidget(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras, DateTimeOffset now)
+	internal void DrawWorldWidget(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras, DateTimeOffset now)
 	{
 		byte alpha = (byte)(255f * opacity);
 		float left = bounds.Left + 12f;
@@ -126,11 +128,12 @@ public sealed partial class IslandRenderer
 		return $"{sign}{(int)absoluteOffset.TotalHours}h";
 	}
 
-	private void DrawMultiCityClockWidget(SKCanvas canvas, SKRect bounds, float opacity, IReadOnlyList<ClockCity> cities, DateTimeOffset now)
+	internal void DrawMultiCityWidget(SKCanvas canvas, SKRect bounds, float opacity, IReadOnlyList<ClockCity> cities,
+		DateTimeOffset now, bool fullWidgetGrid)
 	{
 		byte alpha = (byte)(255f * opacity);
 		// In a full island grid the reminder dial overlaps the inner corners of the tiles.
-		float inset = !_renderingWidget && _widgetGrid.Visible == WidgetListNormalizer.MaxTiles && cities.Count >= 3 ? 20f : 12f;
+		float inset = !_renderingWidget && fullWidgetGrid && cities.Count >= 3 ? 20f : 12f;
 		float left = bounds.Left + inset;
 		float right = bounds.Right - inset;
 		_textPaint.Color = GetForegroundColor().WithAlpha(alpha);
@@ -149,4 +152,18 @@ public sealed partial class IslandRenderer
 			DrawText(canvas, EllipsizeText(GlimbarLocalization.Translate(cities[index].City), _captionFont, right - MeasureTextWidth(_captionFont, timeLabel) - 8f - left), left, baseline, SKTextAlign.Left, _captionFont, _textPaint);
 		}
 	}
+
+	private void DisposeSurface()
+	{
+		_analogClockSurface?.Dispose();
+		_analogClockSurface = null;
+	}
+
+	internal override void ResetCaches(bool releaseSurfaces)
+	{
+		if (releaseSurfaces)
+			DisposeSurface();
+	}
+
+	internal override void DisposeResources() => DisposeSurface();
 }

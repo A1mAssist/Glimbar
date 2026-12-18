@@ -82,8 +82,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private readonly Dictionary<(string Text, SKFont Font, float Width, int MaxLines), string[]> _wrappedTextCache = new();
 
-	private SKSurface? _analogClockSurface;
-
 	private SKSurface? _weatherTileSurface;
 
 	private SKFont? _heroFont;
