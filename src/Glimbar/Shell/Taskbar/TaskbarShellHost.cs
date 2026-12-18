@@ -34,6 +34,7 @@ internal sealed partial class TaskbarShellHost : IDisposable
 	private volatile bool _pinsReceived;
 
 	private TrayService? _trayService;
+	private ExplorerTrayService? _explorerTrayService;
 	private DispatcherTimer? _trayStartTimer;
 	private (SKRectI Rect, IslandSide Edge)? _trayPlacement;
 	private bool _suspended;
@@ -104,10 +105,17 @@ internal sealed partial class TaskbarShellHost : IDisposable
 	private int _trayCheckAttempt;
 	private DispatcherTimer? _missingIconsTimer;
 	private int _missingIconsAttempt;
+	private DispatcherTimer? _explorerTrayRefreshTimer;
+	private int _explorerTrayRefreshAttempt;
+	private int _explorerImportSeen;
+	private bool _explorerImportChanged;
+	private readonly Dictionary<string, (nint Icon, string Title, uint Callback, uint Version, int State)> _explorerTraySnapshots = new(StringComparer.Ordinal);
+	private readonly HashSet<string> _explorerImportSeenKeys = new(StringComparer.Ordinal);
 	private static readonly TrayClickSettingsStore TrayClickSettings = new TrayClickSettingsStore();
 	private static readonly TimeSpan TrayReregisterInterval = TimeSpan.FromSeconds(2L);
 	private static readonly TimeSpan TrayClickRetryDelay = TimeSpan.FromMilliseconds(600L);
 	private readonly Dictionary<nint, DateTime> _trayReregisterTimes = new Dictionary<nint, DateTime>();
+	private readonly HashSet<NotifyIcon> _restoredTrayIcons = new HashSet<NotifyIcon>(ReferenceEqualityComparer.Instance);
 	private bool _reconcilingTray;
 	private readonly HashSet<nint> _unknownTrayProcesses = new HashSet<nint>();
 
@@ -215,6 +223,7 @@ internal sealed partial class TaskbarShellHost : IDisposable
 		_trayStartTimer = null;
 		StopTrayCheck();
 		StopMissingIconScan();
+		StopExplorerTrayRefresh();
 		foreach (RegistryWatch watch in _trayVisibilityWatches)
 		{
 			watch.Dispose();
@@ -237,5 +246,9 @@ internal sealed partial class TaskbarShellHost : IDisposable
 		_appBarManager = null;
 		_notificationArea = null;
 		_trayService = null;
+		_explorerTrayService = null;
+		_restoredTrayIcons.Clear();
+		_explorerTraySnapshots.Clear();
+		_explorerImportSeenKeys.Clear();
 	}
 }

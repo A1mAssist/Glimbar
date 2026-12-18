@@ -65,6 +65,10 @@ internal sealed partial class TaskbarShellHost
 	{
 		try
 		{
+			_restoredTrayIcons.Clear();
+			_explorerTraySnapshots.Clear();
+			_explorerImportSeenKeys.Clear();
+			_explorerTrayService = null;
 			_trayService = new TrayService();
 			_notificationArea = new NotificationArea(Array.Empty<string>(), _trayService, new ExplorerTrayService())
 			{
@@ -86,6 +90,7 @@ internal sealed partial class TaskbarShellHost
 			RefreshShellState();
 			StartTrayChecks();
 			StartMissingIconRecovery();
+			StartExplorerTrayRefresh();
 		}
 		catch (Exception exception)
 		{
@@ -98,15 +103,44 @@ internal sealed partial class TaskbarShellHost
 		try
 		{
 			InvokeNotificationAreaMethod(area, "prepareCollections");
-			SystrayDelegate receiveTrayIcon = CreateNotificationAreaDelegate<SystrayDelegate>(area, "SysTrayCallback");
+			SystrayDelegate rawReceiveTrayIcon = CreateNotificationAreaDelegate<SystrayDelegate>(area, "SysTrayCallback");
 			IconDataDelegate resolveIconLocation = AnswerIconLocation;
-			SetNotificationAreaField(area, "trayDelegate", receiveTrayIcon);
+			SetNotificationAreaField(area, "trayDelegate", rawReceiveTrayIcon);
 			SetNotificationAreaField(area, "iconDataDelegate", resolveIconLocation);
+			SystrayDelegate receiveTrayIcon = (uint message, SafeNotifyIconData data) =>
+			{
+				bool handled = rawReceiveTrayIcon(message, data);
+				if (message != 2u)
+				{
+					NotifyIcon? target = FindImportedTrayIcon(area, data);
+					if (target != null)
+					{
+						_restoredTrayIcons.Remove(target);
+					}
+					_explorerTraySnapshots.Remove(GetExplorerTraySnapshotKey(data));
+				}
+				return handled;
+			};
 
 			ExplorerTrayService? explorerTrayService = GetNotificationAreaField(area, "_explorerTrayService") as ExplorerTrayService;
+			_explorerTrayService = explorerTrayService;
 			if (explorerTrayService != null)
 			{
-				SystrayDelegate receiveExplorerTrayIcon = (uint message, SafeNotifyIconData data) => ImportExplorerTrayIcon(area, receiveTrayIcon, message, data);
+				SystrayDelegate receiveExplorerTrayIcon = (uint message, SafeNotifyIconData data) =>
+				{
+					_explorerImportSeen++;
+					string key = GetExplorerTraySnapshotKey(data);
+					_explorerImportSeenKeys.Add(key);
+					var snapshot = (data.hIcon, data.szTip ?? "", data.uCallbackMessage, data.uVersion, data.dwState);
+					NotifyIcon? existing = FindImportedTrayIcon(area, data);
+					if (existing != null && _explorerTraySnapshots.TryGetValue(key, out var previous) && previous.Equals(snapshot))
+					{
+						return true;
+					}
+					_explorerTraySnapshots[key] = snapshot;
+					_explorerImportChanged = true;
+					return ImportExplorerTrayIcon(area, rawReceiveTrayIcon, message, data);
+				};
 				InvokeInstanceMethod(explorerTrayService, "SetSystrayCallback", receiveExplorerTrayIcon);
 				InvokeInstanceMethod(explorerTrayService, "Run");
 			}
@@ -191,7 +225,7 @@ internal sealed partial class TaskbarShellHost
 		return method.Invoke(target, values);
 	}
 
-	private static bool ImportExplorerTrayIcon(NotificationArea area, SystrayDelegate receive, uint message, SafeNotifyIconData data)
+	private bool ImportExplorerTrayIcon(NotificationArea area, SystrayDelegate receive, uint message, SafeNotifyIconData data)
 	{
 		if (data.hIcon == 0)
 		{
@@ -210,9 +244,17 @@ internal sealed partial class TaskbarShellHost
 			if (target != null)
 			{
 				target.Icon = importedIcon;
+				_restoredTrayIcons.Remove(target);
 			}
 		}
 		return handled;
+	}
+
+	private static string GetExplorerTraySnapshotKey(SafeNotifyIconData data)
+	{
+		return data.guidItem != Guid.Empty
+			? "g:" + data.guidItem.ToString("D")
+			: $"w:{data.hWnd:X}:{data.uID}";
 	}
 
 	private static ImageSource? DecodeOwnedTrayIcon(nint ownedIcon)
@@ -268,6 +310,7 @@ internal sealed partial class TaskbarShellHost
 		PostToShellDispatcher(() =>
 		{
 			_suspended = true;
+			StopExplorerTrayRefresh();
 			StopRefreshTimer();
 			InvokeTrayServiceCommand("Suspend");
 			if (ShellTasks != null)
@@ -311,6 +354,7 @@ internal sealed partial class TaskbarShellHost
 					InvokeTrayServiceCommand("Resume");
 					AppLogger.Log($"Taskbar: tray back; {TaskbarMessageWindow.BroadcastTaskbarCreated()} windows told");
 					StartMissingIconRecovery();
+					StartExplorerTrayRefresh();
 				}
 				RefreshShellState();
 			}

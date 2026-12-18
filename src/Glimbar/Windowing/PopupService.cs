@@ -25,14 +25,7 @@ internal sealed partial class PopupService
 		IconFlyoutWindow? existingFlyout = _iconFlyout;
 		if (existingFlyout != null)
 		{
-			bool sameKind = existingFlyout.Kind == kind;
 			existingFlyout.Close();
-			if (sameKind)
-			{
-				watchdog.Dispose();
-				onClosed();
-				return;
-			}
 		}
 		if (icons.Count == 0)
 		{

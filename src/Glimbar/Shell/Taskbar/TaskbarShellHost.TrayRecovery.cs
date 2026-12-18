@@ -18,6 +18,10 @@ namespace Glimbar.Shell.Taskbar;
 
 internal sealed partial class TaskbarShellHost
 {
+	private const uint TrayToolbarButtonCountMessage = 1048u;
+	private const uint AbortIfHung = 2u;
+	private const uint TrayToolbarProbeTimeoutMs = 250u;
+
 	private void StartTrayChecks()
 	{
 		_trayCheckAttempt = 0;
@@ -114,6 +118,100 @@ internal sealed partial class TaskbarShellHost
 		return false;
 	}
 
+	private void StartExplorerTrayRefresh()
+	{
+		StopExplorerTrayRefresh();
+		_explorerTrayRefreshAttempt = 0;
+		if (!_stopped && !_suspended)
+		{
+			ScheduleExplorerTrayRefresh(TimeSpan.FromSeconds(TrayExplorerRefreshPolicy.StartupDelaySeconds));
+		}
+	}
+
+	private void ScheduleExplorerTrayRefresh(TimeSpan delay)
+	{
+		StopExplorerTrayRefresh();
+		if (_stopped || _suspended)
+		{
+			return;
+		}
+		_explorerTrayRefreshTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
+		{
+			Interval = delay
+		};
+		_explorerTrayRefreshTimer.Tick += delegate
+		{
+			StopExplorerTrayRefresh();
+			if (_stopped || _suspended)
+			{
+				return;
+			}
+			bool ownsPrimaryTray = OwnsPrimaryTrayWindow();
+			bool imported = !ownsPrimaryTray && ImportExplorerTrayIconsNow();
+			_explorerTrayRefreshAttempt = ownsPrimaryTray || imported ? 0 : Math.Min(_explorerTrayRefreshAttempt + 1, 5);
+			ScheduleExplorerTrayRefresh(TimeSpan.FromSeconds(TrayExplorerRefreshPolicy.GetNextDelaySeconds(_explorerTrayRefreshAttempt)));
+		};
+		_explorerTrayRefreshTimer.Start();
+	}
+
+	private void StopExplorerTrayRefresh()
+	{
+		_explorerTrayRefreshTimer?.Stop();
+		_explorerTrayRefreshTimer = null;
+	}
+
+	private bool ImportExplorerTrayIconsNow()
+	{
+		NotificationArea? area = _notificationArea;
+		ExplorerTrayService? explorerTrayService = _explorerTrayService;
+		_explorerImportSeen = 0;
+		_explorerImportChanged = false;
+		_explorerImportSeenKeys.Clear();
+		if (_stopped || _suspended || area == null || area.IsFailed || explorerTrayService == null || !IsExplorerTrayToolbarReady())
+		{
+			return false;
+		}
+		try
+		{
+			InvokeInstanceMethod(explorerTrayService, "Run");
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Taskbar: reading the live tray from Explorer: " + exception.Message);
+			return false;
+		}
+		if (_explorerImportSeen == 0)
+		{
+			return false;
+		}
+		foreach (string staleKey in _explorerTraySnapshots.Keys.Where((string key) => !_explorerImportSeenKeys.Contains(key)).ToList())
+		{
+			_explorerTraySnapshots.Remove(staleKey);
+		}
+		if (_explorerImportChanged)
+		{
+			_trayDirty = true;
+			RefreshShellState();
+		}
+		return true;
+	}
+
+	private static bool IsExplorerTrayToolbarReady()
+	{
+		nint taskbar = Win32NativeApi.FindWindowEx(0, 0, "Shell_TrayWnd", null);
+		if (taskbar == 0 || IsOwnWindow(taskbar))
+		{
+			return false;
+		}
+		nint notificationArea = Win32NativeApi.FindWindowEx(taskbar, 0, "TrayNotifyWnd", null);
+		nint pager = notificationArea == 0 ? 0 : Win32NativeApi.FindWindowEx(notificationArea, 0, "SysPager", null);
+		nint toolbar = pager == 0 ? 0 : Win32NativeApi.FindWindowEx(pager, 0, "ToolbarWindow32", null);
+		return toolbar != 0 && SendTrayMessageTimeout(toolbar, TrayToolbarButtonCountMessage, 0, 0, AbortIfHung, TrayToolbarProbeTimeoutMs, out _) != 0;
+	}
+
+	[DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+	private static extern nint SendTrayMessageTimeout(nint window, uint message, nint wParam, nint lParam, uint flags, uint timeout, out nint result);
+
 	private void StartMissingIconRecovery()
 	{
 		_missingIconsAttempt = 0;
@@ -158,7 +256,14 @@ internal sealed partial class TaskbarShellHost
 
 	private void FindMissingTrayIcons(NotificationArea area)
 	{
-		List<TrayLiveIcon> liveIcons = area.TrayIcons.Select(CreateLiveTrayIconSnapshot).ToList();
+		if (!OwnsPrimaryTrayWindow())
+		{
+			ImportExplorerTrayIconsNow();
+		}
+		List<TrayLiveIcon> liveIcons = area.TrayIcons
+			.Where((NotifyIcon icon) => !_restoredTrayIcons.Contains(icon))
+			.Select(CreateLiveTrayIconSnapshot)
+			.ToList();
 		IReadOnlyDictionary<string, TrayClick> clickSettings = TrayClickSettings.SettingsByIconKey;
 		ThreadPool.QueueUserWorkItem(delegate
 		{
@@ -225,10 +330,12 @@ internal sealed partial class TaskbarShellHost
 				AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeTrayHistory(missed)}: no reliable click callback is known");
 				continue;
 			}
-			bool present = notificationArea.TrayIcons.Any(candidate => record.Id == Guid.Empty
+			NotifyIcon? existing = notificationArea.TrayIcons.FirstOrDefault(candidate => record.Id == Guid.Empty
 				? candidate.HWnd == window && candidate.UID == record.Number
 				: candidate.GUID == record.Id);
-			if (present)
+			existing ??= notificationArea.TrayIcons.FirstOrDefault(candidate => _restoredTrayIcons.Contains(candidate)
+				&& string.Equals(candidate.Path, missed.ExecutablePath, StringComparison.OrdinalIgnoreCase));
+			if (existing != null && !_restoredTrayIcons.Contains(existing))
 			{
 				AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeTrayHistory(missed)}: a live tray item already owns that identity");
 				continue;
@@ -236,28 +343,45 @@ internal sealed partial class TaskbarShellHost
 			BitmapFrame? bitmapFrame = DecodeTrayIcon(record);
 			if (bitmapFrame != null)
 			{
-				NotifyIcon icon = new NotifyIcon(notificationArea, window)
-				{
-					UID = record.Number,
-					GUID = record.Id,
-					Title = record.Tip,
-					Icon = bitmapFrame,
-					Path = missed.ExecutablePath,
-					CallbackMessage = click.Message,
-					Version = click.Version
-				};
 				string guid = record.Id == Guid.Empty ? "none" : record.Id.ToString("D");
-				AppLogger.Log($"Taskbar: the tray icon of {GetDisplayFileName(missed.ExecutablePath)} was in Windows' tray only; restored with clicks (path={missed.ExecutablePath}, UID={record.Number}, GUID={guid}, snapshot=yes, callback=0x{click.Message:X}, historyRecords={missed.Candidate.HistoryRecordCount}, deduplicated={missed.Candidate.HistoryRecordCount > 1})");
-				notificationArea.TrayIcons.Add(icon);
+				if (existing != null)
+				{
+					ApplyRestoredTrayIcon(existing, window, record, click, missed.ExecutablePath, bitmapFrame);
+					AppLogger.Log($"Taskbar: the tray icon of {GetDisplayFileName(missed.ExecutablePath)} was refreshed from Windows' tray history (path={missed.ExecutablePath}, UID={record.Number}, GUID={guid}, snapshot=yes, callback=0x{click.Message:X})");
+				}
+				else
+				{
+					NotifyIcon icon = new NotifyIcon(notificationArea, window);
+					ApplyRestoredTrayIcon(icon, window, record, click, missed.ExecutablePath, bitmapFrame);
+					AppLogger.Log($"Taskbar: the tray icon of {GetDisplayFileName(missed.ExecutablePath)} was in Windows' tray only; restored with clicks (path={missed.ExecutablePath}, UID={record.Number}, GUID={guid}, snapshot=yes, callback=0x{click.Message:X}, historyRecords={missed.Candidate.HistoryRecordCount}, deduplicated={missed.Candidate.HistoryRecordCount > 1})");
+					notificationArea.TrayIcons.Add(icon);
+				}
 			}
 		}
 	}
 
-	private static bool HasLiveTrayIconFor(NotificationArea area, MissedIcon missed)
+	private void ApplyRestoredTrayIcon(NotifyIcon icon, nint window, TrayRecord record, TrayClick click, string executablePath, BitmapFrame bitmapFrame)
+	{
+		icon.HWnd = window;
+		icon.UID = record.Number;
+		icon.GUID = record.Id;
+		icon.Title = record.Tip;
+		icon.Icon = bitmapFrame;
+		icon.Path = executablePath;
+		icon.CallbackMessage = click.Message;
+		icon.Version = click.Version;
+		_restoredTrayIcons.Add(icon);
+	}
+
+	private bool HasLiveTrayIconFor(NotificationArea area, MissedIcon missed)
 	{
 		string recordKey = missed.Record.Key;
 		foreach (NotifyIcon icon in area.TrayIcons)
 		{
+			if (_restoredTrayIcons.Contains(icon))
+			{
+				continue;
+			}
 			if (missed.Record.Id == Guid.Empty)
 			{
 				if (icon.HWnd == missed.Window && icon.UID == missed.Record.Number)
@@ -335,6 +459,7 @@ internal sealed partial class TaskbarShellHost
 				if (!IsWindow(notifyIcon.HWnd))
 				{
 					_notificationArea.TrayIcons.Remove(notifyIcon);
+					_restoredTrayIcons.Remove(notifyIcon);
 					_trayReregisterTimes.Remove(notifyIcon.HWnd);
 					AppLogger.Log("Taskbar: the tray icon \"" + GetTrayIconLabel(notifyIcon) + "\" went: the window behind it is gone");
 				}

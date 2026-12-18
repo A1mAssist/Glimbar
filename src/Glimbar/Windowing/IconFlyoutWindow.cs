@@ -40,6 +40,7 @@ internal sealed class IconFlyoutWindow
 	private readonly Border _container;
 	private IconFlyoutDrag? _drag;
 	private TrayMenuGuard? _menuGuard;
+	private IReadOnlyList<FlyoutIcon>? _pendingUpdate;
 	private bool _positioned;
 
 	internal IconFlyoutKind Kind => _kind;
@@ -83,7 +84,14 @@ internal sealed class IconFlyoutWindow
 		SyncFlyoutCells(_grid, _cells, icons, MakeButton, _scale);
 		if (kind == IconFlyoutKind.TrayIcons && onDrag != null)
 		{
-			_drag = new IconFlyoutDrag(_services, _window, _grid, _cells, onDrag, animate);
+			_drag = new IconFlyoutDrag(_services, _window, _grid, _cells, drag =>
+			{
+				onDrag(drag);
+				if (drag.Phase is FlyoutDragPhase.End or FlyoutDragPhase.Cancel)
+				{
+					_window.Dispatcher.BeginInvoke(new Action(ApplyPendingUpdate));
+				}
+			}, animate);
 			foreach (var cell in _cells.Values)
 				if (cell.Cell.Tag is FlyoutIconButton state) state.Drag = _drag;
 		}
@@ -157,6 +165,12 @@ internal sealed class IconFlyoutWindow
 
 	internal void Update(IReadOnlyList<FlyoutIcon> icons)
 	{
+		if (_drag?.HasCapturedGesture == true)
+		{
+			_pendingUpdate = icons;
+			return;
+		}
+		_pendingUpdate = null;
 		if (icons.Count == 0)
 		{
 			_window.Close();
@@ -167,8 +181,6 @@ internal sealed class IconFlyoutWindow
 			double width = _container.DesiredSize.Width;
 			double height = _container.DesiredSize.Height;
 			_drag?.ResetForRebuild();
-			if (_drag?.HasCapturedGesture == true)
-				return;
 			if (SyncFlyoutCells(_grid, _cells, icons, MakeButton, _scale))
 			{
 				_container.InvalidateMeasure();
@@ -186,6 +198,24 @@ internal sealed class IconFlyoutWindow
 					}
 				}
 			}
+		}
+	}
+
+	private void ApplyPendingUpdate()
+	{
+		if (_drag?.HasCapturedGesture == true || !_window.IsVisible)
+		{
+			if (!_window.IsVisible)
+			{
+				_pendingUpdate = null;
+			}
+			return;
+		}
+		IReadOnlyList<FlyoutIcon>? pending = _pendingUpdate;
+		_pendingUpdate = null;
+		if (pending != null)
+		{
+			Update(pending);
 		}
 	}
 
