@@ -1,148 +1,27 @@
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Collections.Specialized;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Media.Imaging;
 using Glimbar.App;
+using Glimbar.Core.Clipboard;
+using Glimbar.Platform.Interop;
 using Glimbar.Windowing;
-using SkiaSharp;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 using Windows.Storage;
 using Windows.Storage.Streams;
-using Glimbar.Core.Clipboard;
-using Glimbar.Platform.Interop;
 
 namespace Glimbar.Services.Integrations;
 
 internal sealed class ClipboardHistoryStore : IDisposable
 {
-	public sealed record ClipboardPicture
-	{
-		public string Key { get; set; }
+	private readonly ClipboardWin32Bridge _bridge;
 
-		public string Path { get; set; }
-
-		public int Width { get; set; }
-
-		public int Height { get; set; }
-
-		public ClipboardPicture(string key, string path, int width, int height)
-		{
-			this.Key = key;
-			this.Path = path;
-			this.Width = width;
-			this.Height = height;
-		}
-
-		public void Deconstruct(out string key, out string path, out int width, out int height)
-		{
-			key = Key;
-			path = Path;
-			width = Width;
-			height = Height;
-		}
-	}
-
-	public sealed record StoredClipboardEntry(string Text, DateTimeOffset timestamp, bool Pinned, string? ImagePath = null, int Width = 0, int Height = 0, List<string>? Files = null, List<string>? Folders = null)
-	{
-		public string Text { get; set; } = Text;
-
-		public DateTimeOffset At { get; set; } = timestamp;
-
-		public bool Pinned { get; set; } = Pinned;
-
-		public string? ImagePath { get; set; } = ImagePath;
-
-		public int Width { get; set; } = Width;
-
-		public int Height { get; set; } = Height;
-
-		public List<string>? Files { get; set; } = Files;
-
-		public List<string>? Folders { get; set; } = Folders;
-
-		public override string ToString()
-		{
-			StringBuilder stringBuilder = new StringBuilder();
-			stringBuilder.Append("Stored");
-			stringBuilder.Append(" { ");
-			if (PrintMembers(stringBuilder))
-			{
-				stringBuilder.Append(' ');
-			}
-			stringBuilder.Append('}');
-			return stringBuilder.ToString();
-		}
-
-		private bool PrintMembers(StringBuilder builder)
-		{
-			RuntimeHelpers.EnsureSufficientExecutionStack();
-			builder.Append("Text = ");
-			builder.Append((object?)Text);
-			builder.Append(", At = ");
-			builder.Append(At.ToString());
-			builder.Append(", Pinned = ");
-			builder.Append(Pinned.ToString());
-			builder.Append(", ImagePath = ");
-			builder.Append((object?)ImagePath);
-			builder.Append(", Width = ");
-			builder.Append(Width.ToString());
-			builder.Append(", Height = ");
-			builder.Append(Height.ToString());
-			builder.Append(", Files = ");
-			builder.Append(Files);
-			builder.Append(", Folders = ");
-			builder.Append(Folders);
-			return true;
-		}
-	}
-
-	private const int _maxTextLength = 20000;
-
-	private const int _previewLength = 80;
-
-	private const int _maxEntries = 50;
-
-	private static readonly TimeSpan _saveDelay = TimeSpan.FromSeconds(1L);
-
-	private static readonly string[] ExcludedFormatNames = new string[2]
-	{
-		"ExcludeClipboardContentFromMonitorProcessing",
-		"Clipboard Viewer Ignore"
-	};
-
-	private readonly uint _clipboardViewerFormat = Win32NativeApi.RegisterClipboardFormat("CanIncludeInClipboardHistory");
-
-	private const int _maxImageBytes = 60000000;
-
-	private const string _imagePrefix = "\u0001image:";
-
-	private readonly uint _imageFormat = Win32NativeApi.RegisterClipboardFormat("PNG");
-
-	private readonly uint _pngFormat = Win32NativeApi.RegisterClipboardFormat("image/png");
+	private readonly ClipboardHistoryPersistence _persistence;
 
 	private readonly List<ClipboardEntry> _entries = new List<ClipboardEntry>();
-
-	private readonly uint[] _excludedFormats;
-
-	private readonly Timer _saveTimer;
-
-	private readonly object _saveLock = new object();
-
-	private IReadOnlyList<StoredClipboardEntry>? _pendingSave;
-
-	private nint _windowHandle;
 
 	private bool _suppressCapture;
 
@@ -163,19 +42,16 @@ internal sealed class ClipboardHistoryStore : IDisposable
 	private int _captureInProgress;
 
 	private int _pendingCapture;
+
 	private int _captureGeneration = 1;
+
 	private int _copyRequest;
+
 	internal int CaptureGeneration => Volatile.Read(ref _captureGeneration);
-	internal Action<string> WriteText { get; init; } = Clipboard.SetText;
-	internal Action<IReadOnlyList<string>> WriteFiles { get; init; } = SetClipboardFiles;
 
-	private const int MaxClipboardOpenAttempts = 10;
+	internal Action<string> WriteText { get; init; } = ClipboardWin32Bridge.WriteText;
 
-	private const int _clipboardRetryDelayMs = 15;
-
-	private const string _filesPrefix = "\u0001files:";
-
-	private const int BitmapFileHeaderSize = 14;
+	internal Action<IReadOnlyList<string>> WriteFiles { get; init; } = ClipboardWin32Bridge.SetClipboardFiles;
 
 	private bool _demoMode;
 
@@ -190,14 +66,6 @@ internal sealed class ClipboardHistoryStore : IDisposable
 			_currentEntryKey = value;
 		}
 	}
-
-	private static ReadOnlySpan<byte> PngSignature => new byte[8] { 137, 80, 78, 71, 13, 10, 26, 10 };
-
-	private static ReadOnlySpan<byte> PngEndChunk => "IEND"u8;
-
-	private readonly string _storageDirectory;
-	private string GetHistoryFilePath() => Path.Combine(_storageDirectory, "clipboard.dat");
-	private string GetImageDirectory() => Path.Combine(_storageDirectory, "clipboard-images");
 
 	public bool CaptureEnabled => _captureEnabled;
 
@@ -224,23 +92,15 @@ internal sealed class ClipboardHistoryStore : IDisposable
 	internal ClipboardHistoryStore(Action<Action>? invokeOnUi, string? storageDirectory = null)
 	{
 		_uiInvoker = invokeOnUi;
-		_storageDirectory = storageDirectory ?? GlimbarAppDataPaths.RoamingDirectory;
-		_excludedFormats = ExcludedFormatNames.Select(Win32NativeApi.RegisterClipboardFormat).ToArray();
-		_saveTimer = new Timer(delegate
-		{
-			Save();
-		}, null, -1, -1);
+		string directory = storageDirectory ?? GlimbarAppDataPaths.RoamingDirectory;
+		_bridge = new ClipboardWin32Bridge(Path.Combine(directory, "clipboard-images"));
+		_persistence = new ClipboardHistoryPersistence(directory);
 	}
 
 	public void AttachWindow(OverlayWindow window, Action<Action> uiInvoker)
 	{
 		_uiInvoker = uiInvoker;
-		_windowHandle = window.Handle;
-		window.ClipboardUpdated += OnClipboardUpdate;
-		if (!Win32NativeApi.AddClipboardFormatListener(_windowHandle))
-		{
-			AppLogger.Log("AddClipboardFormatListener failed");
-		}
+		_bridge.AttachWindow(window, OnClipboardUpdate);
 	}
 
 	private void OnClipboardUpdate()
@@ -256,7 +116,7 @@ internal sealed class ClipboardHistoryStore : IDisposable
 			CurrentEntryKey = null;
 			HistoryChanged?.Invoke();
 		}
-		if (_captureEnabled && (Win32NativeApi.IsClipboardFormatAvailable(13u) || HasClipboardImage() || Win32NativeApi.IsClipboardFormatAvailable(15u)) && !_excludedFormats.Any((uint clipboardFormat) => clipboardFormat != 0 && Win32NativeApi.IsClipboardFormatAvailable(clipboardFormat)))
+		if (_captureEnabled && _bridge.IsCaptureCandidate())
 		{
 			Interlocked.Exchange(ref _pendingCapture, CaptureGeneration);
 			ProcessClipboard();
@@ -278,7 +138,7 @@ internal sealed class ClipboardHistoryStore : IDisposable
 					int generation = Interlocked.Exchange(ref _pendingCapture, 0);
 					if (generation == 0) break;
 					if (!CanCapture(generation)) continue;
-					List<string>? files = ReadClipboardFiles();
+					List<string>? files = _bridge.ReadClipboardFiles();
 					if (files != null)
 					{
 						List<string> directories = files.Where(Directory.Exists).ToList();
@@ -290,10 +150,10 @@ internal sealed class ClipboardHistoryStore : IDisposable
 					}
 					else
 					{
-						string? clipboardText = ReadClipboardText(_excludedFormats, _clipboardViewerFormat);
-						if (clipboardText != null && HasClipboardImage() && ClipboardCaptureFilter.ShouldPreferImageOverText(clipboardText))
+						string? clipboardText = _bridge.ReadClipboardText();
+						if (clipboardText != null && _bridge.HasClipboardImage() && ClipboardCaptureFilter.ShouldPreferImageOverText(clipboardText))
 						{
-							ClipboardPicture? linkedPicture = ReadClipboardPicture(out string _);
+							ClipboardPicture? linkedPicture = _bridge.ReadClipboardPicture(out string _);
 							if (linkedPicture is not null)
 							{
 								Action<Action>? invokeOnUi = _uiInvoker;
@@ -317,7 +177,7 @@ internal sealed class ClipboardHistoryStore : IDisposable
 						}
 						else
 						{
-							ClipboardPicture? picture = ReadClipboardPicture(out string skipReason);
+							ClipboardPicture? picture = _bridge.ReadClipboardPicture(out string skipReason);
 							if (picture is not null)
 							{
 								AppLogger.Log("Clipboard: a picture copied");
@@ -326,7 +186,7 @@ internal sealed class ClipboardHistoryStore : IDisposable
 									AddPictureEntry(picture, generation);
 								});
 							}
-							else if (HasClipboardImage())
+							else if (_bridge.HasClipboardImage())
 							{
 								AppLogger.Log("Clipboard: a picture was copied but not kept: " + skipReason);
 							}
@@ -347,137 +207,6 @@ internal sealed class ClipboardHistoryStore : IDisposable
 				}
 			}
 		});
-	}
-
-	private static string? ReadClipboardText(uint[] excludedFormats, uint clipboardViewerFormat)
-	{
-		bool clipboardOpened = false;
-		for (int index = 0; index < 10; index++)
-		{
-			if (clipboardOpened = Win32NativeApi.OpenClipboard(0))
-			{
-				break;
-			}
-			Thread.Sleep(15);
-		}
-		if (!clipboardOpened)
-		{
-			return null;
-		}
-		try
-		{
-			if (IsExcludedFormat(excludedFormats, clipboardViewerFormat))
-			{
-				return null;
-			}
-			nint textHandle = Win32NativeApi.GetClipboardData(13u);
-			if (textHandle == 0)
-			{
-				return null;
-			}
-			nint textPointer = Win32NativeApi.GlobalLock(textHandle);
-			if (textPointer == 0)
-			{
-				return null;
-			}
-			try
-			{
-				int characterCount = (int)Math.Min((long)(Win32NativeApi.GlobalSize(textHandle) / 2), _maxTextLength + 1L);
-				string text = Marshal.PtrToStringUni(textPointer, characterCount);
-				int terminatorIndex = text.IndexOf('\0');
-				return (terminatorIndex >= 0) ? text.Substring(0, terminatorIndex) : text;
-			}
-			finally
-			{
-				Win32NativeApi.GlobalUnlock(textHandle);
-			}
-		}
-		finally
-		{
-			Win32NativeApi.CloseClipboard();
-		}
-	}
-
-	private static bool IsExcludedFormat(uint[] excludedFormats, uint clipboardViewerFormat)
-	{
-		if (excludedFormats.Any(formatId => formatId != 0 && Win32NativeApi.IsClipboardFormatAvailable(formatId)))
-		{
-			return true;
-		}
-		if (clipboardViewerFormat == 0 || !Win32NativeApi.IsClipboardFormatAvailable(clipboardViewerFormat))
-		{
-			return false;
-		}
-		nint dataHandle = Win32NativeApi.GetClipboardData(clipboardViewerFormat);
-		if (dataHandle == 0 || (long)Win32NativeApi.GlobalSize(dataHandle) < 4L)
-		{
-			return false;
-		}
-		nint dataPointer = Win32NativeApi.GlobalLock(dataHandle);
-		if (dataPointer == 0)
-		{
-			return false;
-		}
-		try
-		{
-			return Marshal.ReadInt32(dataPointer) == 0;
-		}
-		finally
-		{
-			Win32NativeApi.GlobalUnlock(dataHandle);
-		}
-	}
-
-	private List<string>? ReadClipboardFiles()
-	{
-		if (!Win32NativeApi.IsClipboardFormatAvailable(15u))
-		{
-			return null;
-		}
-		bool clipboardOpened = false;
-		for (int index = 0; index < 10; index++)
-		{
-			if (clipboardOpened = Win32NativeApi.OpenClipboard(0))
-			{
-				break;
-			}
-			Thread.Sleep(15);
-		}
-		if (!clipboardOpened)
-		{
-			return null;
-		}
-		try
-		{
-			if (IsExcludedFormat(_excludedFormats, _clipboardViewerFormat))
-			{
-				return null;
-			}
-			nint dropHandle = Win32NativeApi.GetClipboardData(15u);
-			if (dropHandle == 0)
-			{
-				return null;
-			}
-			uint fileCount = Math.Min(Win32NativeApi.DragQueryFile(dropHandle, uint.MaxValue, null, 0u), 50u);
-			List<string> files = new List<string>();
-			for (uint fileIndex = 0u; fileIndex < fileCount; fileIndex++)
-			{
-				uint pathLength = Win32NativeApi.DragQueryFile(dropHandle, fileIndex, null, 0u);
-				if (pathLength != 0)
-				{
-					char[] pathBuffer = new char[pathLength + 1];
-					if (Win32NativeApi.DragQueryFile(dropHandle, fileIndex, pathBuffer, pathLength + 1) != 0)
-					{
-						files.Add(new string(pathBuffer, 0, (int)pathLength));
-					}
-				}
-			}
-			return (files.Count > 0) ? files : null;
-		}
-		finally
-		{
-			Win32NativeApi.CloseClipboard();
-		}
 	}
 
 	private bool CanCapture(int generation) => _captureEnabled && generation == CaptureGeneration;
@@ -507,199 +236,6 @@ internal sealed class ClipboardHistoryStore : IDisposable
 			return $"{files.Count} files";
 		}
 		return Path.GetFileName(files[0].TrimEnd('\\'));
-	}
-
-	private static void SetClipboardFiles(IReadOnlyList<string> files)
-	{
-		StringCollection stringCollection = new StringCollection();
-		foreach (string item in files)
-		{
-			stringCollection.Add(item);
-		}
-		DataObject dataObject = new DataObject();
-		dataObject.SetFileDropList(stringCollection);
-		dataObject.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(1)));
-		Clipboard.SetDataObject(dataObject, copy: true);
-	}
-
-	private bool HasClipboardImage()
-	{
-		if (!Win32NativeApi.IsClipboardFormatAvailable(17u) && !Win32NativeApi.IsClipboardFormatAvailable(8u))
-		{
-			return GetClipboardImageFormat() != 0;
-		}
-		return true;
-	}
-
-	private uint GetClipboardImageFormat()
-	{
-		if (_imageFormat == 0 || !Win32NativeApi.IsClipboardFormatAvailable(_imageFormat))
-		{
-			if (_pngFormat == 0 || !Win32NativeApi.IsClipboardFormatAvailable(_pngFormat))
-			{
-				return 0u;
-			}
-			return _pngFormat;
-		}
-		return _imageFormat;
-	}
-
-	private ClipboardPicture? ReadClipboardPicture(out string reason)
-	{
-		reason = "";
-		byte[]? png = null;
-		byte[]? bitmapBytes = null;
-		int width = 0;
-		int height = 0;
-		bool opened = false;
-		for (int index = 0; index < 10; index++)
-		{
-			if (opened = Win32NativeApi.OpenClipboard(0))
-			{
-				break;
-			}
-			Thread.Sleep(15);
-		}
-		if (!opened)
-		{
-			reason = "another program held the clipboard";
-			return null;
-		}
-		try
-		{
-			if (IsExcludedFormat(_excludedFormats, _clipboardViewerFormat))
-			{
-				reason = "its app marked it as not for the clipboard history";
-				return null;
-			}
-			uint format = GetClipboardImageFormat();
-			if (format != 0 && ReadClipboardBytes(format) is { } candidate && TryReadPngSize(candidate) is { } size)
-			{
-				png = candidate;
-				(width, height) = size;
-			}
-			else
-			{
-				bitmapBytes = ReadClipboardBytes(Win32NativeApi.IsClipboardFormatAvailable(17u) ? 17u : 8u, 14);
-			}
-		}
-		finally
-		{
-			Win32NativeApi.CloseClipboard();
-		}
-		try
-		{
-			if (png is null)
-			{
-				if (bitmapBytes is null)
-				{
-					reason = "its app handed no picture over";
-					return null;
-				}
-				using SKBitmap? bitmap = DecodeBitmap(bitmapBytes);
-				if (bitmap is null || bitmap.Width <= 0 || bitmap.Height <= 0)
-				{
-					reason = "not a bitmap Glimbar can read";
-					return null;
-				}
-				width = bitmap.Width;
-				height = bitmap.Height;
-				png = EncodePng(bitmap);
-				if (png is null)
-				{
-					reason = "it could not be made into a PNG";
-					return null;
-				}
-			}
-			string imageId = Convert.ToHexString(SHA256.HashData(png)).Substring(0, 20).ToLowerInvariant();
-			Directory.CreateDirectory(GetImageDirectory());
-			string imagePath = Path.Combine(GetImageDirectory(), imageId + ".png");
-			if (!File.Exists(imagePath))
-			{
-				File.WriteAllBytes(imagePath, png);
-			}
-			return new ClipboardPicture(_imagePrefix + imageId, imagePath, width, height);
-		}
-		catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException || exception is ArgumentException)
-		{
-			reason = exception.Message;
-			return null;
-		}
-	}
-
-	private static byte[]? ReadClipboardBytes(uint format, int offset = 0)
-	{
-		nint dataHandle = Win32NativeApi.GetClipboardData(format);
-		if (dataHandle == 0)
-		{
-			return null;
-		}
-		long byteCount = (long)Win32NativeApi.GlobalSize(dataHandle);
-		if (byteCount <= 0 || byteCount > 60000000)
-		{
-			return null;
-		}
-		nint dataPointer = Win32NativeApi.GlobalLock(dataHandle);
-		if (dataPointer == 0)
-		{
-			return null;
-		}
-		try
-		{
-			byte[] buffer = new byte[offset + byteCount];
-			Marshal.Copy(dataPointer, buffer, offset, (int)byteCount);
-			return buffer;
-		}
-		finally
-		{
-			Win32NativeApi.GlobalUnlock(dataHandle);
-		}
-	}
-
-	private static (int Width, int Height)? TryReadPngSize(byte[] png)
-	{
-		if (png.Length < 45 || !((ReadOnlySpan<byte>)png.AsSpan(0, 8)).SequenceEqual(PngSignature) || !((ReadOnlySpan<byte>)png.AsSpan(12, 4)).SequenceEqual("IHDR"u8))
-		{
-			return null;
-		}
-		int width = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16, 4));
-		int height = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20, 4));
-		if (width <= 0 || height <= 0)
-		{
-			return null;
-		}
-		if (((ReadOnlySpan<byte>)png.AsSpan(Math.Max(0, png.Length - 64))).IndexOf(PngEndChunk) < 0)
-		{
-			return null;
-		}
-		return (width, height);
-	}
-
-	private static SKBitmap? DecodeBitmap(byte[] bytes)
-	{
-		Span<byte> dib = bytes.AsSpan(14);
-		if (dib.Length < 40)
-		{
-			return null;
-		}
-		int headerSize = BitConverter.ToInt32(dib);
-		short bitsPerPixel = BitConverter.ToInt16(dib.Slice(14));
-		int compression = BitConverter.ToInt32(dib.Slice(16));
-		int colorsUsed = BitConverter.ToInt32(dib.Slice(32));
-		int maskBytes = compression == 3 && headerSize == 40 ? 12 : 0;
-		int paletteBytes = (bitsPerPixel <= 8 && colorsUsed == 0 ? 1 << bitsPerPixel : colorsUsed) * 4;
-		int pixelOffset = 14 + headerSize + maskBytes + paletteBytes;
-		bytes[0] = 66;
-		bytes[1] = 77;
-		BitConverter.TryWriteBytes(bytes.AsSpan(2), bytes.Length);
-		BitConverter.TryWriteBytes(bytes.AsSpan(10), pixelOffset);
-		return SKBitmap.Decode(bytes);
-	}
-
-	private static byte[]? EncodePng(SKBitmap bitmap)
-	{
-		using SKData encodedPng = bitmap.Encode(SKEncodedImageFormat.Png, 100);
-		return encodedPng?.ToArray();
 	}
 
 	internal void AddPictureEntry(ClipboardPicture picture, int generation)
@@ -745,15 +281,11 @@ internal sealed class ClipboardHistoryStore : IDisposable
 
 	internal bool AddTextEntry(string text, int generation)
 	{
-		if (!CanCapture(generation) || string.IsNullOrWhiteSpace(text))
+		if (!CanCapture(generation) || !ClipboardHistoryPolicy.TryNormalizeText(text, out string normalized))
 		{
 			return false;
 		}
-		if (text.Length > _maxTextLength)
-		{
-			int length = char.IsSurrogatePair(text, _maxTextLength - 1) ? _maxTextLength - 1 : _maxTextLength;
-			text = text[..length];
-		}
+		text = normalized;
 		CurrentEntryKey = text;
 		if (_entries.Any((ClipboardEntry entry) => entry.Pinned && entry.Text == text))
 		{
@@ -761,7 +293,7 @@ internal sealed class ClipboardHistoryStore : IDisposable
 			return true;
 		}
 		_entries.RemoveAll((ClipboardEntry entry) => entry.Text == text);
-		_entries.Insert(CountPinnedEntries(), new ClipboardEntry(text, MakePreview(text), DateTimeOffset.Now));
+		_entries.Insert(CountPinnedEntries(), new ClipboardEntry(text, ClipboardHistoryPolicy.BuildPreview(text), DateTimeOffset.Now));
 		TrimEntries();
 		HistoryChanged?.Invoke();
 		ItemCopied?.Invoke();
@@ -769,24 +301,33 @@ internal sealed class ClipboardHistoryStore : IDisposable
 		return true;
 	}
 
+	private List<ClipboardHistoryPolicy.EntryState> SnapshotStates()
+	{
+		List<ClipboardHistoryPolicy.EntryState> states = new List<ClipboardHistoryPolicy.EntryState>(_entries.Count);
+		for (int index = 0; index < _entries.Count; index++)
+		{
+			ClipboardEntry entry = _entries[index];
+			states.Add(new ClipboardHistoryPolicy.EntryState(entry.Pinned, entry.At));
+		}
+		return states;
+	}
+
 	private int CountPinnedEntries()
 	{
-		return Enumerable.Count(_entries, (ClipboardEntry entry) => entry.Pinned);
+		return ClipboardHistoryPolicy.CountPinned(SnapshotStates());
 	}
 
 	private void TrimEntries()
 	{
-		DateTimeOffset cutoff = DateTimeOffset.Now - RetentionPeriod;
-		int unpinnedCount = 0;
-		for (int index = 0; index < _entries.Count; index++)
+		IReadOnlyList<int> removals = ClipboardHistoryPolicy.GetTrimRemovals(SnapshotStates(), DateTimeOffset.Now, RetentionPeriod, HistorySize);
+		int removedBefore = 0;
+		foreach (int originalIndex in removals)
 		{
-			if (!_entries[index].Pinned && (_entries[index].At < cutoff || ++unpinnedCount > HistorySize))
-			{
-				ClipboardEntry removedEntry = _entries[index];
-				_entries.RemoveAt(index);
-				index--;
-				DeletePictureFile(removedEntry);
-			}
+			int currentIndex = originalIndex - removedBefore;
+			ClipboardEntry removedEntry = _entries[currentIndex];
+			_entries.RemoveAt(currentIndex);
+			DeletePictureFile(removedEntry);
+			removedBefore++;
 		}
 	}
 
@@ -832,7 +373,7 @@ internal sealed class ClipboardHistoryStore : IDisposable
 		{
 			if (!string.IsNullOrWhiteSpace(text))
 			{
-				_entries.Insert(0, new ClipboardEntry(text, MakePreview(text), dateTimeOffset));
+				_entries.Insert(0, new ClipboardEntry(text, ClipboardHistoryPolicy.BuildPreview(text), dateTimeOffset));
 				dateTimeOffset = dateTimeOffset.AddSeconds(-40.0);
 			}
 		}
@@ -905,7 +446,7 @@ internal sealed class ClipboardHistoryStore : IDisposable
 		{
 			_suppressCapture = true;
 			if (entry.ImagePath is { } imagePath)
-				SetClipboardImageFile(imagePath);
+				ClipboardWin32Bridge.SetClipboardImageFile(imagePath);
 			else if (files != null)
 				WriteFiles(files);
 			else
@@ -920,21 +461,6 @@ internal sealed class ClipboardHistoryStore : IDisposable
 		CurrentEntryKey = entry.Text;
 		HistoryChanged?.Invoke();
 		return true;
-	}
-
-	private static void SetClipboardImageFile(string path)
-	{
-		byte[] buffer = File.ReadAllBytes(path);
-		BitmapImage bitmapImage = new BitmapImage();
-		bitmapImage.BeginInit();
-		bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
-		bitmapImage.StreamSource = new MemoryStream(buffer);
-		bitmapImage.EndInit();
-		bitmapImage.Freeze();
-		DataObject dataObject = new DataObject();
-		dataObject.SetImage(bitmapImage);
-		dataObject.SetData("PNG", new MemoryStream(buffer));
-		Clipboard.SetDataObject(dataObject, copy: true);
 	}
 
 	public static async Task<string?> OcrImageAsync(string path)
@@ -961,25 +487,17 @@ internal sealed class ClipboardHistoryStore : IDisposable
 
 	public void TogglePin(int entryIndex)
 	{
-		if (entryIndex < 0 || entryIndex >= _entries.Count)
+		ClipboardHistoryPolicy.PinToggle? toggle = ClipboardHistoryPolicy.PlanPinToggle(SnapshotStates(), entryIndex);
+		if (toggle is not { } plan)
 		{
 			return;
 		}
-		ClipboardEntry entry = _entries[entryIndex];
-		_entries.RemoveAt(entryIndex);
-		if (entry.Pinned)
-		{
-			_entries.Insert(CountPinnedEntries(), entry with { Pinned = false, At = DateTimeOffset.Now });
-		}
-		else
-		{
-			if (CountPinnedEntries() >= 50)
-			{
-				_entries.Insert(entryIndex, entry);
-				return;
-			}
-			_entries.Insert(0, entry with { Pinned = true });
-		}
+		ClipboardEntry entry = _entries[plan.SourceIndex];
+		_entries.RemoveAt(plan.SourceIndex);
+		ClipboardEntry movedEntry = plan.RefreshTimestamp
+			? (entry with { Pinned = plan.Pinned, At = DateTimeOffset.Now })
+			: (entry with { Pinned = plan.Pinned });
+		_entries.Insert(plan.DestinationIndex, movedEntry);
 		TrimEntries();
 		HistoryChanged?.Invoke();
 		ScheduleSave();
@@ -1030,16 +548,11 @@ internal sealed class ClipboardHistoryStore : IDisposable
 	{
 		try
 		{
-			if (!File.Exists(GetHistoryFilePath()))
+			List<StoredClipboardEntry>? source = _persistence.Load();
+			if (source is null)
 			{
 				return;
 			}
-			string text = DpapiStringProtector.Unprotect(File.ReadAllText(GetHistoryFilePath()));
-			if (text.Length == 0)
-			{
-				return;
-			}
-			List<StoredClipboardEntry>? source = JsonSerializer.Deserialize<List<StoredClipboardEntry>>(text) ?? new List<StoredClipboardEntry>();
 			_entries.Clear();
 			foreach (StoredClipboardEntry item in source.Where((StoredClipboardEntry entry) => !string.IsNullOrWhiteSpace(entry.Text)))
 			{
@@ -1059,10 +572,15 @@ internal sealed class ClipboardHistoryStore : IDisposable
 				}
 				else
 				{
-					_entries.Add(new ClipboardEntry(item.Text, MakePreview(item.Text), item.At, item.Pinned));
+					_entries.Add(new ClipboardEntry(item.Text, ClipboardHistoryPolicy.BuildPreview(item.Text), item.At, item.Pinned));
 				}
 			}
-			List<ClipboardEntry> collection = _entries.OrderByDescending((ClipboardEntry entry) => entry.Pinned).ToList();
+			IReadOnlyList<int> order = ClipboardHistoryPolicy.GetPinnedFirstOrder(SnapshotStates());
+			List<ClipboardEntry> collection = new List<ClipboardEntry>(order.Count);
+			foreach (int index in order)
+			{
+				collection.Add(_entries[index]);
+			}
 			_entries.Clear();
 			_entries.AddRange(collection);
 			TrimEntries();
@@ -1078,53 +596,8 @@ internal sealed class ClipboardHistoryStore : IDisposable
 	{
 		if (!_demoMode)
 		{
-			Interlocked.Exchange(ref _pendingSave, _entries.Select((ClipboardEntry entry) => new StoredClipboardEntry(entry.Text, entry.At, entry.Pinned, entry.ImagePath, entry.Width, entry.Height, entry.Files?.ToList(), entry.Folders?.ToList())).ToList());
-			_saveTimer.Change(_saveDelay, Timeout.InfiniteTimeSpan);
+			_persistence.ScheduleSave(_entries.Select((ClipboardEntry entry) => new StoredClipboardEntry(entry.Text, entry.At, entry.Pinned, entry.ImagePath, entry.Width, entry.Height, entry.Files?.ToList(), entry.Folders?.ToList())).ToList());
 		}
-	}
-
-	private void Save()
-	{
-		lock (_saveLock)
-		{
-			var readOnlyList = Interlocked.Exchange(ref _pendingSave, null);
-			if (readOnlyList == null) return;
-			try
-			{
-				if (readOnlyList.Count == 0)
-				{
-					if (File.Exists(GetHistoryFilePath()))
-					{
-						File.Delete(GetHistoryFilePath());
-					}
-				}
-				else
-				{
-					string text = GetHistoryFilePath() + ".tmp";
-					File.WriteAllText(text, DpapiStringProtector.Protect(JsonSerializer.Serialize(readOnlyList)));
-					File.Move(text, GetHistoryFilePath(), overwrite: true);
-				}
-			}
-			catch (Exception exception)
-			{
-				AppLogger.Log("Clipboard not saved: " + exception.Message);
-			}
-		}
-	}
-
-	private static string MakePreview(string rawText)
-	{
-		string previewText = rawText.Replace("\r", " ").Replace("\n", " ").Replace('\t', ' ')
-			.Trim();
-		while (previewText.Contains("  "))
-		{
-			previewText = previewText.Replace("  ", " ");
-		}
-		if (previewText.Length <= 80)
-		{
-			return previewText;
-		}
-		return previewText.Substring(0, 80);
 	}
 
 	public void Dispose()
@@ -1132,11 +605,7 @@ internal sealed class ClipboardHistoryStore : IDisposable
 		_copyRequest++;
 		_captureEnabled = false;
 		Interlocked.Exchange(ref _pendingCapture, 0);
-		if (_windowHandle != 0)
-		{
-			Win32NativeApi.RemoveClipboardFormatListener(_windowHandle);
-		}
-		_saveTimer.Dispose();
-		Save();
+		_bridge.RemoveListener();
+		_persistence.Dispose();
 	}
 }
