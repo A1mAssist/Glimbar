@@ -27,7 +27,6 @@ internal static partial class IslandWindowHost
 		Func<string, string, double?> convertCurrency, Action<string, string> onSave) =>
 		_calculatorService.Show(settings, expression, convertCurrency, onSave);
 
-	private static Window? _textInputDialog;
 	private static readonly Dictionary<string, ImageSource?> _installedAppIconCache = new(StringComparer.OrdinalIgnoreCase);
 	private static readonly CalculatorService _calculatorService = new(new HostCalculatorServices());
 	private static readonly WidgetWindowManager _widgetWindowManager = new(new HostWidgetWindowServices());
@@ -63,8 +62,6 @@ internal static partial class IslandWindowHost
 	private static readonly Duration _hoverFadeInDuration = TimeSpan.FromMilliseconds(110L);
 	private static readonly Duration _hoverFadeOutDuration = TimeSpan.FromMilliseconds(170L);
 
-	private static Window? _multilineEditorWindow;
-	private static readonly TimeSpan _textEditorDebounceInterval = TimeSpan.FromMilliseconds(600L);
 	private static Window? _reminderEditorWindow;
 
 	private static readonly TimeSpan _buttonTextResetInterval = TimeSpan.FromSeconds(2L);
@@ -79,6 +76,8 @@ internal static partial class IslandWindowHost
 	private static readonly ThemeService _themeService = new(_windowIconService);
 	private static readonly WindowChromeService _windowChromeService = new(_themeService);
 	private static readonly WindowControlFactory _windowControlFactory = new(_themeService, _windowIconService);
+	private static readonly TextEditorService _textEditorService = new(_uiThreadService, _themeService, _windowChromeService,
+		_windowIconService, _windowControlFactory);
 	private static readonly InstalledAppService _installedAppService = new();
 	private static readonly RunningAppService _runningAppService = new();
 	private static readonly ApplicationPickerService _applicationPickerService = new(_uiThreadService, _themeService,
@@ -162,8 +161,6 @@ internal static partial class IslandWindowHost
 	private static Action? _widgetPreviewRefreshAction;
 
 	private static IReadOnlyList<SettingsPage>? _settingsPages;
-	private static Window? _singleLineEditorWindow;
-	private static readonly TimeSpan _singleLineEditorDebounceInterval = TimeSpan.FromMilliseconds(600L);
 	private static Window? _todoEditorWindow;
 	private static readonly WelcomeTourService _welcomeTourService = new(new HostWelcomeTourServices());
 
