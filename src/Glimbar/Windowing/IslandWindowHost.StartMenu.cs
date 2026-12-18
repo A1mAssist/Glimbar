@@ -61,15 +61,15 @@ internal static partial class IslandWindowHost
 		public PixelRect ComputeStartMenuBounds(StartAnchor anchor, int width, int height, int margin) =>
 			IslandWindowHost.ComputeStartMenuBounds(anchor, width, height, margin);
 		public void ApplyProcessWindowIcons(Window window) => IslandWindowHost.ApplyProcessWindowIcons(window);
-		public void SetWindowDarkMode(Window window, bool isDark) => IslandWindowHost.SetWindowDarkMode(window, isDark);
+		public void SetWindowDarkMode(Window window, bool isDark) => _popupService.SetWindowDarkMode(window, isDark);
 		public void ConfigureDialogWindow(Window window, FrameworkElement content, double radius, bool resizable,
 			bool useLiquidGlass, bool useCustomCorners, bool transparentSurface) =>
 			IslandWindowHost.ConfigureDialogWindow(window, content, radius, resizable, useLiquidGlass, useCustomCorners, transparentSurface);
-		public void RunAfterFrames(Action action, int frameCount) => IslandWindowHost.RunAfterFrames(action, frameCount);
-		public int ReadMouseButtonMask() => IslandWindowHost.ReadMouseButtonMask();
+		public void RunAfterFrames(Action action, int frameCount) => _popupService.RunAfterFrames(action, frameCount);
+		public int ReadMouseButtonMask() => _popupService.ReadMouseButtonMask();
 		public void ReportSlowHover(string operation, long elapsedMs) => IslandWindowHost.ReportSlowHover(operation, elapsedMs);
 		public void ResizeAndCenterWindow(Window window, PixelRect bounds, Action onDone) =>
-			IslandWindowHost.ResizeAndCenterWindow(window, bounds, onDone);
+			_popupService.ResizeAndCenterWindow(window, bounds, onDone);
 		public void ShowTrayMenu(AppSettings settings, IReadOnlyList<TrayMenuItem> items, Action<int> onCommand, Action? closed = null) =>
 			IslandWindowHost.ShowTrayMenu(settings, items, onCommand, closed);
 		public void RunOnDedicatedThread<T>(Dispatcher dispatcher, Func<T> work, Action<T> onCompleted, string errorPrefix, Action? failed = null) =>

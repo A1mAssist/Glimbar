@@ -19,7 +19,7 @@ internal sealed partial class IslandController
 		overlay.TrayDragStarted += id =>
 		{
 			_trayDragId = id;
-			IconFlyoutDrag.BeginExternalDrag(id);
+			IslandWindowHost.PopupWindows.BeginExternalDrag(id);
 		};
 		overlay.TrayDragMoved += (id, point) => UpdateBarTrayDrag(overlay, id, point);
 		overlay.TrayDragEnded += (id, point, cancelled) => FinishBarTrayDrag(overlay, id, point, cancelled);
@@ -31,7 +31,7 @@ internal sealed partial class IslandController
 		var drop = bar.FindTrayDrop(point, allowHide: true, excludeKey: id);
 		bar.SetTrayDragPreview(id, point, drop.Zone != TaskbarTrayDropZone.None,
 			drop.Zone == TaskbarTrayDropZone.Hidden, drop.BeforeKey);
-		IconFlyoutDrag.UpdateExternalDrag(id, point);
+		IslandWindowHost.PopupWindows.UpdateExternalDrag(id, point);
 	}
 
 	private void FinishBarTrayDrag(TaskbarOverlayController bar, string id, PixelPoint point, bool cancelled)
@@ -41,8 +41,8 @@ internal sealed partial class IslandController
 		bar.ClearTrayDragPreview();
 		var drop = bar.FindTrayDrop(point, allowHide: true, excludeKey: id);
 		FlyoutDropResult hidden = default;
-		if (!cancelled && drop.Zone == TaskbarTrayDropZone.None) hidden = IconFlyoutDrag.Resolve(id, point);
-		IconFlyoutDrag.EndExternal();
+		if (!cancelled && drop.Zone == TaskbarTrayDropZone.None) hidden = IslandWindowHost.PopupWindows.Resolve(id, point);
+		IslandWindowHost.PopupWindows.EndExternal();
 		if (cancelled) return;
 		if (drop.Zone == TaskbarTrayDropZone.Hidden)
 		{

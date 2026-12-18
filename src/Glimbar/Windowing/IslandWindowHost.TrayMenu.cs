@@ -47,7 +47,7 @@ internal static partial class IslandWindowHost
 		{
 			cursor = default;
 		}
-		var maxContentSize = GetPopupMaxContentSize(cursor, _uiScale);
+		var maxContentSize = PopupPlacementLogic.GetPopupMaxContentSize(cursor, _uiScale);
 		double availableWidth = Math.Max(140.0, maxContentSize.Width - 2.0);
 		double availableHeight = Math.Max(120.0, maxContentSize.Height - 2.0);
 		bool selectionMade = false;
@@ -56,7 +56,7 @@ internal static partial class IslandWindowHost
 			if (!selectionMade)
 			{
 				selectionMade = true;
-				var bounds = GetElementScreenBounds(row);
+				var bounds = PopupPlacementLogic.GetElementScreenBounds(row);
 				var rowRect = new Glimbar.Core.Clipboard.PixelRect(bounds.Left, bounds.Top,
 					bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
 				trayWindow.Close();
@@ -79,10 +79,10 @@ internal static partial class IslandWindowHost
 		}
 		trayWindow.SourceInitialized += delegate
 		{
-			SetToolWindowStyles(trayWindow);
-			SetWindowDarkMode(trayWindow, false);
+			_popupService.SetToolWindowStyles(trayWindow);
+			_popupService.SetWindowDarkMode(trayWindow, false);
 			UseCustomTrayMenuFrame(trayWindow);
-			ForceSoftwareRendering(trayWindow);
+			_popupService.ForceSoftwareRendering(trayWindow);
 			WindowBackdrop.Reattach(trayWindow);
 		};
 		trayWindow.Closed += delegate
@@ -94,11 +94,11 @@ internal static partial class IslandWindowHost
 				dismissed?.Invoke();
 		};
 		trayWindow.Show();
-		TrackPopupDismiss(trayWindow);
+		_popupService.TrackPopupDismiss(trayWindow);
 		var placement = submenuOf is { } parentRow
-			? ComputePopupPlacementForSubmenu(trayWindow, parentRow)
-			: ComputePopupPlacementForPoint(trayWindow, cursor, clearOf);
-		ShowPopupAt(trayWindow, border, placement, animate, showSystemBorder: false);
+			? PopupPlacementLogic.ComputePopupPlacementForSubmenu(trayWindow, parentRow)
+			: PopupPlacementLogic.ComputePopupPlacementForPoint(trayWindow, cursor, clearOf);
+		_popupService.ShowPopupAt(trayWindow, border, placement, animate, showSystemBorder: false);
 	}
 
 	internal static Size MeasureTrayMenuCard(Border card)
@@ -130,7 +130,7 @@ internal static partial class IslandWindowHost
 
 	private static void ShowSettingsMenu(FrameworkElement opener, IReadOnlyList<TrayMenuItem> items, Action<int> onCommand)
 	{
-		var bounds = GetElementScreenBounds(opener);
+		var bounds = PopupPlacementLogic.GetElementScreenBounds(opener);
 		ShowTrayMenu(_settingsContextSnapshot?.Item1 ?? _pushedSettings ?? new AppSettings(), items, onCommand,
 			anchorPoint: new PixelPoint { X = bounds.Left, Y = bounds.Bottom });
 	}
@@ -201,22 +201,6 @@ internal static partial class IslandWindowHost
 			(byte)Math.Round(surface.R + (ink.R - surface.R) * amount),
 			(byte)Math.Round(surface.G + (ink.G - surface.G) * amount),
 			(byte)Math.Round(surface.B + (ink.B - surface.B) * amount));
-	}
-
-	private static void SetToolWindowStyles(Window window)
-	{
-		nint handle = new WindowInteropHelper(window).Handle;
-		long extendedStyle = Win32NativeApi.GetWindowLongPtr(handle, -20);
-		Win32NativeApi.SetWindowLongPtr(handle, -20, (nint)(extendedStyle | 0x80 | 0x8000000));
-		HwndSource.FromHwnd(handle)?.AddHook(delegate (nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
-		{
-			if (message != 33)
-			{
-				return 0;
-			}
-			handled = true;
-			return 3;
-		});
 	}
 
 	private static Border CreateTrayMenuItem(TrayMenuItem item, bool animate, bool showCheckColumn, Color hover, Color idle, Color accent,

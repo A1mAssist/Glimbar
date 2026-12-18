@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -15,6 +14,7 @@ namespace Glimbar.Windowing;
 internal sealed class IconFlyoutDrag
 {
 	private const double ShiftDurationMs = 150.0;
+	private readonly IPopupServices _services;
 	private readonly Window _window;
 	private readonly UniformGrid _grid;
 	private readonly Dictionary<string, (Border Cell, FlyoutIcon Icon)> _cells;
@@ -35,9 +35,10 @@ internal sealed class IconFlyoutDrag
 	private int _currentIndex;
 	private int _targetIndex;
 
-	internal IconFlyoutDrag(Window window, UniformGrid grid, Dictionary<string, (Border Cell, FlyoutIcon Icon)> cells,
+	internal IconFlyoutDrag(IPopupServices services, Window window, UniformGrid grid, Dictionary<string, (Border Cell, FlyoutIcon Icon)> cells,
 		Action<FlyoutDragEvent> notify, bool animateTransitions)
 	{
+		_services = services;
 		_window = window;
 		_grid = grid;
 		_cells = cells;
@@ -78,7 +79,7 @@ internal sealed class IconFlyoutDrag
 		ClearHighlight();
 		if (key == null || !_cells.TryGetValue(key, out var cell)) return;
 		_highlightedCell = key;
-		cell.Cell.BorderBrush = IslandWindowHost._accentBrush;
+		cell.Cell.BorderBrush = _services.AccentBrush;
 		cell.Cell.BorderThickness = new Thickness(1.5);
 	}
 
@@ -434,26 +435,5 @@ internal sealed class IconFlyoutDrag
 		_key = null;
 		ClearHighlight();
 		_dragOrder = null;
-	}
-
-	internal static void BeginExternalDrag(string key) => UiDispatcher.Post(() => IslandWindowHost._iconFlyoutDrag?.BeginExternal(key));
-
-	internal static void UpdateExternalDrag(string key, PixelPoint point) => UiDispatcher.Post(() => IslandWindowHost._iconFlyoutDrag?.UpdateExternal(key, point));
-
-	internal static void EndExternal() => UiDispatcher.Post(() => IslandWindowHost._iconFlyoutDrag?.ResetExternal());
-
-	internal static FlyoutDropResult Resolve(string key, PixelPoint point)
-	{
-		IconFlyoutDrag? drag = IslandWindowHost._iconFlyoutDrag;
-		if (drag == null) return default;
-		try
-		{
-			return UiDispatcher.Dispatcher.CheckAccess() ? drag.ResolveExternal(key, point)
-				: UiDispatcher.Dispatcher.Invoke(() => drag.ResolveExternal(key, point));
-		}
-		catch (Exception exception) when (exception is InvalidOperationException or System.Threading.Tasks.TaskCanceledException)
-		{
-			return default;
-		}
 	}
 }

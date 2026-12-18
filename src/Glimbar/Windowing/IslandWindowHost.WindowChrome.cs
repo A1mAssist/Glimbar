@@ -144,15 +144,6 @@ internal static partial class IslandWindowHost
 		};
 	}
 
-	private static void SetWindowBorderColor(Window window, bool visible)
-	{
-		if (UseNativeWindowFrame())
-		{
-			int borderColor = visible ? 4209210 : -2;
-			DwmSetWindowAttribute(new WindowInteropHelper(window).Handle, 34, ref borderColor, 4);
-		}
-	}
-
 	private static void PrepareFramelessWindow(Window window, bool transparent)
 	{
 		EnsureLoadedClassHandler();

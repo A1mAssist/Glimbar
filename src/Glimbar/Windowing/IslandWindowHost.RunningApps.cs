@@ -161,7 +161,7 @@ internal static partial class IslandWindowHost
 		picker.StatusLabel.Margin = new Thickness(2.0, 8.0, 0.0, 6.0);
 		picker.StatusLabel.TextWrapping = TextWrapping.Wrap;
 		ScrollViewer.SetHorizontalScrollBarVisibility(picker.AppListBox, ScrollBarVisibility.Disabled);
-		Grid appList = WrapPickerListBox(picker.AppListBox);
+		Grid appList = PickerScrollOverlay.Wrap(picker.AppListBox, _themeForegroundBrush);
 		picker.SearchBox.TextChanged += picker.OnSearchTextChanged;
 		picker.SearchBox.KeyDown += picker.OnSearchKeyDown;
 		Button element = CreateTextButton("Cancel", picker.ClosePicker);

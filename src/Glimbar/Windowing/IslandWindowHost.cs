@@ -57,7 +57,6 @@ internal static partial class IslandWindowHost
 	private static readonly Dictionary<string, string> _tileLogSignatures = new(StringComparer.Ordinal);
 	public static string DayClockColor { get; set; } = "white";
 	public static string DayClockStyle { get; set; } = "classic";
-	private static readonly int[] _mouseButtonKeys = [1, 2, 4, 5, 6];
 	private static readonly Dictionary<Window, LayeredWidgetSurface> _widgetSurfaces = new();
 	private static bool _topmostPlacementHooked;
 	private static bool _topmostLiftLogged;
@@ -65,11 +64,7 @@ internal static partial class IslandWindowHost
 	private static bool _shellWatcherHooked;
 	private static int _topmostLiftCount;
 
-	private static Window? _iconFlyoutWindow;
-	private static IconFlyoutKind _iconFlyoutKind;
-	private static Action<IReadOnlyList<FlyoutIcon>>? _iconFlyoutUpdated;
-	internal static volatile IconFlyoutDrag? _iconFlyoutDrag;
-	private static Glimbar.Shell.Taskbar.TrayMenuGuard? _iconFlyoutMenuGuard;
+	private static readonly PopupService _popupService = new(new HostPopupServices());
 	private static readonly Duration _hoverFadeInDuration = TimeSpan.FromMilliseconds(110L);
 	private static readonly Duration _hoverFadeOutDuration = TimeSpan.FromMilliseconds(170L);
 
@@ -271,5 +266,34 @@ internal static partial class IslandWindowHost
 		public void QueueStartupChange(SettingsContext context, bool enabled, Action<StartupChangeResult> completed) =>
 			IslandWindowHost.QueueStartupChange(context, enabled, completed);
 		public void ShowStartupFailure(TextBlock status) => IslandWindowHost.ShowStartupFailure(status);
+	}
+
+	internal static PopupService PopupWindows => _popupService;
+
+	internal static void ShowIconFlyout(AppSettings settings, IconFlyoutKind kind, IReadOnlyList<FlyoutIcon> icons, double scale, (int Left, int Top, int Right, int Bottom) bar, (int Left, int Top, int Right, int Bottom) opener, nint ownerHwnd, OpenTiming openTiming, Action<FlyoutPress> onPress, Action onClosed, Action<FlyoutDragEvent>? onDrag = null, Action<FlyoutHover>? onHover = null) =>
+		_popupService.ShowIconFlyout(settings, kind, icons, scale, bar, opener, ownerHwnd, openTiming, onPress, onClosed, onDrag, onHover);
+
+	internal static void UpdateIconFlyout(IconFlyoutKind kind, IReadOnlyList<FlyoutIcon> icons) =>
+		_popupService.UpdateIconFlyout(kind, icons);
+
+	internal static void ArmTrayIconMenuGuard(int processId) => _popupService.ArmTrayIconMenuGuard(processId);
+
+	internal static void DisarmTrayIconMenuGuard() => _popupService.DisarmTrayIconMenuGuard();
+
+	internal static void CloseIconFlyout() => _popupService.CloseIconFlyout();
+
+	private sealed class HostPopupServices : IPopupServices
+	{
+		public FontFamily BodyFontFamily => _bodyFontFamily;
+		public Brush PrimaryTextBrush => _primaryTextBrush;
+		public Brush SecondaryTextBrush => _secondaryTextBrush;
+		public Brush RowHoverBackgroundBrush => _rowHoverBackgroundBrush;
+		public Brush AccentBrush => _accentBrush;
+		public void ApplyThemeSettings(AppSettings settings) => IslandWindowHost.ApplyThemeSettings(settings);
+		public void ConfigureDialogWindow(Window window, FrameworkElement content, double radius, bool resizable,
+			bool useLiquidGlass, bool useCustomCorners, bool transparentSurface) =>
+			IslandWindowHost.ConfigureDialogWindow(window, content, radius, resizable, useLiquidGlass, useCustomCorners, transparentSurface);
+		public bool UseNativeWindowFrame() => IslandWindowHost.UseNativeWindowFrame();
+		public void ReportSlowHover(string operation, long elapsedMs) => IslandWindowHost.ReportSlowHover(operation, elapsedMs);
 	}
 }

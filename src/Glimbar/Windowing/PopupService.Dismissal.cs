@@ -3,13 +3,12 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Glimbar.Core.Common;
-using Glimbar.Platform.Interop;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class PopupService
 {
-	private static void TrackPopupDismiss(Window window, (int Left, int Top, int Right, int Bottom)? opener = null, nint ownerHwnd = 0, bool keepTopmost = false,
+	internal void TrackPopupDismiss(Window window, (int Left, int Top, int Right, int Bottom)? opener = null, nint ownerHwnd = 0, bool keepTopmost = false,
 		Func<bool>? keepForForeground = null, Func<bool>? suspendDismiss = null)
 	{
 		int previousButtons = ReadMouseButtonMask();
@@ -57,22 +56,23 @@ internal static partial class IslandWindowHost
 		timer.Start();
 	}
 
-	internal static bool IsOverPopupOpener((int Left, int Top, int Right, int Bottom)? opener, int x, int y)
+	internal int ReadMouseButtonMask()
+	{
+		int mask = 0;
+		ReadOnlySpan<int> keys = [1, 2, 4, 5, 6];
+		for (int i = 0; i < keys.Length; i++)
+		{
+			if (Win32NativeApi.GetAsyncKeyState(keys[i]) < 0)
+				mask |= 1 << i;
+		}
+		return mask;
+	}
+
+	private static bool IsOverPopupOpener((int Left, int Top, int Right, int Bottom)? opener, int x, int y)
 	{
 		if (opener is not { } target)
 			return false;
 		var bounds = new NativeRect { Left = target.Left, Top = target.Top, Right = target.Right, Bottom = target.Bottom };
 		return bounds.ContainsPoint(x, y);
-	}
-
-	private static int ReadMouseButtonMask()
-	{
-		int mask = 0;
-		for (int i = 0; i < _mouseButtonKeys.Length; i++)
-		{
-			if (Win32NativeApi.GetAsyncKeyState(_mouseButtonKeys[i]) < 0)
-				mask |= 1 << i;
-		}
-		return mask;
 	}
 }
