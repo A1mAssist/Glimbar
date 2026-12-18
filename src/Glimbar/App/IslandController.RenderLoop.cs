@@ -236,8 +236,8 @@ internal sealed partial class IslandController
 		ApplyPendingSettings();
 		CommitHudRequest();
 		_noticeQueue.DisposeRetiredIcons(_isHudNoticeImage ??= IsHudNoticeImage);
-		_captureLibraryWatcher.ReleaseUnusedThumbnails();
-		_shelfThumbnailCache.DisposeRetiredImages();
+		_capture.ReleaseUnusedThumbnails();
+		_shelf.ReleaseRetiredImages();
 		OpenPendingCardPanel();
 		while (_pendingUiActions.TryDequeue(out var action))
 		{
@@ -285,20 +285,15 @@ internal sealed partial class IslandController
 		diagnostics.WorkPhase(20);
 		_reminders.Tick(now);
 		diagnostics.WorkPhase(21);
-		if (_copiedClipboardText != null)
-		{
-			if (now < _clipboardFeedbackUntil + 0.05)
-				_redraw.Request();
-			else
-				_copiedClipboardText = null;
-		}
+		if (_clipboard.TickFeedback(now))
+			_redraw.Request();
 	}
 
 	private (bool Nearby, bool Open, bool RefreshLayout) UpdateWindowInteraction(double now, LoopDiagnostics diagnostics)
 	{
 		SampleLoopInput();
-		RefreshScreenshotSession();
-		int shelfRows = (_shelfService.Items.Count + 3) / 4;
+		_capture.RefreshScreenshotSession();
+		int shelfRows = _shelf.RowCount;
 		bool nearby = false, open = false;
 		IslandWindow? warmUpTarget = null;
 		bool refreshLayout = now >= _nextLayoutRefreshAt;
@@ -469,7 +464,7 @@ internal sealed partial class IslandController
 			var notices = _visibleHudNotices;
 			var hud = new HudContent(_hudKind, _audioOutputService.VolumeSnapshot, _powerStatusMonitor.Snapshot,
 				_displayBrightnessController.Snapshot, _connectedBluetoothDevice, notices.Current?.Item, message,
-				_screenColour, _lastLockChange, notices.Index, notices.Count);
+				_clipboard.ScreenColour, _lastLockChange, notices.Index, notices.Count);
 			panelFrame.EnsureContent();
 			long start = Stopwatch.GetTimestamp();
 			bool animating = window.PanelController.IsAnimating || window.Renderer.NeedsRedraw;
@@ -560,7 +555,7 @@ internal sealed partial class IslandController
 	{
 		return statsVisible || _focusTimer.IsRunning() || IsIdleOrStatsVisible() || HasLiveWidgetPanel() ||
 			_agents.HasNonIdleAgentSession() || _activeDurationTracker.IsSessionActive || _downloadFolderWatcher.NeedsPolling() ||
-			_exportFolderWatcher.NeedsPolling() || _screenRecorder.IsRecording() ||
+			_exportFolderWatcher.NeedsPolling() || _capture.IsRecording ||
 			DemoEnvironment.Recording || IsMediaVisibleOnVisibleWindow(true);
 	}
 

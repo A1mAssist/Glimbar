@@ -26,43 +26,17 @@ internal sealed partial class IslandController
 		{
 			ShowNotification(GlimbarLocalization.Translate("Export done"), GlimbarLocalization.TranslateFormat("{0}, {1} in {2}", export.Name, PartialFileMonitor.FormatBytes(export.Bytes), GrowingFileMonitor.FormatDuration(export.Seconds)), null, 0f, NoticeGlyph.Media);
 		};
-		_shelfService.ItemsAdded += HandleMediaShelfItem;
-		_shelfService.ItemsSkipped += (int itemCount) =>
-		{
-			ShowNotification(GlimbarLocalization.TranslateFormat("The shelf holds {0} files", 12), (itemCount == 1) ? GlimbarLocalization.Translate("1 file was left out.") : GlimbarLocalization.TranslateFormat("{0} files were left out.", itemCount), null, 0f, NoticeGlyph.Warning);
-		};
-		_screenRecorder.RecordingStateChanged += InvalidateIsland;
-		StartCaptureLibraryWatchers();
-		_screenRecorder.AudioWarning += (string recordingError) =>
-		{
-			ShowNotification(GlimbarLocalization.Translate("Recording"), recordingError, null, 0f, NoticeGlyph.Warning);
-		};
-		_screenRecorder.RecordingCompleted += (string recordingPath, string? error) =>
-		{
-			_captureLibraryWatcher.Refresh();
-			if (error != null)
-			{
-				ShowNotification(GlimbarLocalization.Translate("Recording failed"), error, null, 0f, NoticeGlyph.Warning);
-			}
-			else
-			{
-				_pendingCaptureNotices.Enqueue((recordingPath, GlimbarLocalization.Translate("Recording"), "Videos\\Glimbar"));
-				InvalidateIsland();
-			}
-		};
+		_shelf.WireBackgroundServices();
+		_capture.WireBackgroundServices();
 		_notifyEndpoint.NotificationRequested += HandleNotifyRequest;
 		_agents.Wire(_notifyEndpoint);
 		_notifyEndpoint.TileReceived += HandleTilePayload;
 		_notifyEndpoint.ShelfPathReceived += (string droppedFilePath) =>
 		{
-			_droppedFiles.Enqueue(droppedFilePath);
+			_shelf.EnqueueDroppedFile(droppedFilePath);
 			InvalidateIsland();
 		};
 		_phoneShare.Wire();
-		_shelfService.ItemsChanged += () =>
-		{
-			_shelfItemsSnapshot = _shelfService.Items.ToArray();
-		};
 		_proxyCoordinator.Wire();
 	}
 
@@ -108,7 +82,7 @@ internal sealed partial class IslandController
 
 	private void TickSystemServices(double nowSeconds)
 	{
-		TickCardRecorder(nowSeconds);
+		_cardRecorder.Tick(nowSeconds);
 		SyncVolumeKeyHook();
 		_audioOutputService.QueueDeviceScanIfDue(nowSeconds, IsVolumeHudActive(nowSeconds));
 		UpdatePerformanceBudget();
@@ -133,11 +107,7 @@ internal sealed partial class IslandController
 		if (_devicePickerState.Kind != DevicePickerKind.None && !IsCardPanelVisible(_devicePickerCardPanel))
 			_devicePickerState = DevicePickerState.Empty;
 		TickControlList(nowSeconds, controlsOpen);
-		if (nowSeconds >= _nextClipboardPruneAt)
-		{
-			_nextClipboardPruneAt = nowSeconds + 60;
-			_clipboardHistoryStore.PruneHistory();
-		}
+		_clipboard.Tick(nowSeconds);
 		if ((callOpen || (controlsOpen && ControlTileLayout.HasAudioDeviceSelector(BuildControlTiles()))) && nowSeconds >= _nextAudioRefreshAt)
 		{
 			_nextAudioRefreshAt = nowSeconds + 5;
@@ -207,40 +177,10 @@ internal sealed partial class IslandController
 
 	private void DrainIncomingItems()
 	{
-		while (_incomingPhoneFiles.TryDequeue(out var path))
-		{
-			AddIncomingShelfFile(path);
-			ShowNotification(GlimbarLocalization.Translate("From your phone"),
-				GlimbarLocalization.TranslateFormat("{0} is on the shelf", Path.GetFileName(path)), null, 0f, NoticeGlyph.Phone);
-		}
-		while (_pendingCaptureNotices.TryDequeue(out var notice))
-			ShowCaptureSavedNotice(notice.Path, notice.Kind, notice.Folder);
-		while (_droppedFiles.TryDequeue(out var droppedPath))
-		{
-			AddIncomingShelfFile(droppedPath);
-			if (!MediaFileClassifier.IsMediaFile(droppedPath) || !_settings.MediaInfoOnDrop)
-				ShowNotification(GlimbarLocalization.Translate("On the shelf"), Path.GetFileName(droppedPath), null, 0f, NoticeGlyph.Files);
-		}
-		while (_incomingClipboardTexts.TryDequeue(out var text))
-		{
-			if (!_clipboardHistoryStore.TryCopyText(text)) continue;
-			string preview = text.Length > 60 ? IslandRenderer.PreviewPrefix(text, 60) + "…" : text;
-			ShowNotification(GlimbarLocalization.Translate("From your phone"),
-				GlimbarLocalization.TranslateFormat("On the clipboard: {0}", preview), null, 0f, NoticeGlyph.Phone);
-		}
-	}
-
-	private void AddIncomingShelfFile(string path)
-	{
-		bool added = _shelfPathsBeingAdded.Add(path);
-		try
-		{
-			_shelfService.AddPaths([path]);
-		}
-		finally
-		{
-			if (added) _shelfPathsBeingAdded.Remove(path);
-		}
+		_shelf.DrainPhoneFiles();
+		_capture.DrainSavedNotices();
+		_shelf.DrainDroppedFiles();
+		_clipboard.DrainIncomingTexts();
 	}
 
 	internal static bool ShouldSyncAgentPort(AppSettings settings, AppSettings? previous) =>

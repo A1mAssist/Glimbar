@@ -19,7 +19,7 @@ internal sealed partial class IslandController
 		TickSystemServices(nowSeconds);
 		_agents.Tick(nowSeconds);
 		bool callActive = _settings.ShowCallActivity && _activeDurationTracker.IsSessionActive;
-		bool recordingActive = DemoEnvironment.Recording || IslandCapturePolicy.ShouldShowRecordingActivity(_screenRecorder.IsRecording(), IslandCapturePolicy.CanIncludeIslandInCapture(_captureInput.HideChosen, _captureInput.GlassReadsScreen));
+		bool recordingActive = DemoEnvironment.Recording || _capture.IsRecordingActivityVisible;
 		bool agentActive = _agents.HasNonIdleAgentSession();
 		bool exportActive = _exportFolderWatcher.HasActiveExports();
 		bool downloadActive = _settings.ShowDownloadActivity && _downloadFolderWatcher.HasActiveDownloads();
@@ -56,21 +56,7 @@ internal sealed partial class IslandController
 			if (!callPanelStillActive)
 				_callPreview = false;
 		}
-		if (_shelfSelection.Active)
-		{
-			bool shelfPanelStillActive = false;
-			foreach (IslandWindow window in _islandWindows)
-			{
-				if (window.PanelController.CurrentPanel == CardPanel.Shelf
-					&& (window.PanelController.Mode == IslandMode.Expanded || window.PanelController.IsAnimating))
-				{
-					shelfPanelStillActive = true;
-					break;
-				}
-			}
-			if (!shelfPanelStillActive)
-				_shelfSelection = global::Glimbar.Core.Widgets.Data.ShelfSelection.Empty;
-		}
+		_shelf.RefreshSelectionVisibility();
 		if (showCallPreview)
 		{
 			_cameraCaptureService.StartCapture();

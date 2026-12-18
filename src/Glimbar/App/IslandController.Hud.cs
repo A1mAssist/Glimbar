@@ -8,17 +8,6 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
-	private void HandleClipboardCopied()
-	{
-		PostToMainThread(() =>
-		{
-			if (_settings.ClipboardCopiedPeek && !_islandWindows.Any((IslandWindow islandWindow) => islandWindow.PanelController.Mode == IslandMode.Expanded))
-			{
-				ShowHud(HudKind.Copied, 1.2f, GlimbarLocalization.Translate("Copied"));
-			}
-		});
-	}
-
 	private void ShowHud(HudKind kind, float scale, string text = "")
 	{
 		if (kind is not (HudKind.Volume or HudKind.Brightness))

@@ -116,7 +116,7 @@ internal sealed partial class IslandController
 		}
 		if (window.PanelController.CurrentPanel == CardPanel.Launcher && window.PanelController.ActiveCaptureKind is { } kind)
 		{
-			AccumulateCaptureWheel(window, kind, delta);
+			_capture.AccumulateWheel(window, kind, delta);
 		}
 		else if (!ScrollShelfOrClipboard(window, -delta / 120f))
 		{
@@ -171,24 +171,12 @@ internal sealed partial class IslandController
 
 	private bool ScrollShelfOrClipboard(IslandWindow window, float delta)
 	{
-		switch (window.PanelController.CurrentPanel)
+		return window.PanelController.CurrentPanel switch
 		{
-			case CardPanel.Shelf:
-				if (_shelfService.Items.Count > window.Renderer.VisibleShelfSlots)
-				{
-					_shelfScroll = Math.Clamp(_shelfScroll + delta, 0f, _shelfService.Items.Count - window.Renderer.VisibleShelfSlots);
-					return true;
-				}
-				break;
-			case CardPanel.Clipboard:
-				if (window.Renderer.ClipboardScrollUnitCount > window.Renderer.VisibleClipboardUnits)
-				{
-					_clipboardScroll = Math.Clamp(_clipboardScroll + delta, 0f, window.Renderer.ClipboardScrollUnitCount - window.Renderer.VisibleClipboardUnits);
-					return true;
-				}
-				break;
-		}
-		return false;
+			CardPanel.Shelf => _shelf.Scroll(window, delta),
+			CardPanel.Clipboard => _clipboard.Scroll(window, delta),
+			_ => false
+		};
 	}
 
 	private static void EnsureIslandOnTop(IslandWindow window)

@@ -39,11 +39,11 @@ internal sealed partial class IslandController
 		RunCaptureAction = action => PostToMainThread(() =>
 		{
 			// The settings window has just minimized. Use the same actions as the island's capture library.
-			if (action == IslandActionCatalog.Screenshot) BeginCapture(IslandWindow, Glimbar.Core.Integrations.CaptureKind.Screenshot);
-			else if (action == IslandActionCatalog.ScreenRecord) BeginCapture(IslandWindow, Glimbar.Core.Integrations.CaptureKind.Recording);
+			if (action == IslandActionCatalog.Screenshot) _capture.BeginCapture(IslandWindow, Glimbar.Core.Integrations.CaptureKind.Screenshot);
+			else if (action == IslandActionCatalog.ScreenRecord) _capture.BeginCapture(IslandWindow, Glimbar.Core.Integrations.CaptureKind.Recording);
 		}),
 		RequestUpdateRestart = () => RequestShutdown("installing an update"),
-		ClearClipboardHistory = () => PostToMainThread(() => _clipboardHistoryStore.ClearAll()),
+		ClearClipboardHistory = () => PostToMainThread(() => _clipboard.ClearAll()),
 		StartTour = () => PostToMainThread(_onboarding.StartTour),
 		HotkeyRegistrations = () => _globalHotkeyService.RegistrationResults,
 		AddReminder = _reminders.AddToSettings,
@@ -93,7 +93,7 @@ internal sealed partial class IslandController
 
 	private void ApplySettings(AppSettings settings, AppSettings? previous)
 	{
-		ResetInstantReplayPromptOnThemeChange(settings, previous);
+		_cardRecorder.ResetInstantReplayPromptOnThemeChange(settings, previous);
 		var theme = ApplyThemeAndFonts(settings, previous);
 		ApplyMediaAndWidgetPreferences(settings, previous, theme);
 		foreach (var window in _islandWindows)
@@ -159,10 +159,34 @@ internal sealed partial class IslandController
 		return theme;
 	}
 
+	private string ResolveEffectiveSurface(AppSettings settings)
+	{
+		return _cardRecorder.ResolveEffectiveSurface(settings);
+	}
+
+	private void ApplyThemeToSurfaces(AppSettings settings)
+	{
+		ThemePalette palette = ThemePalette.Resolve(ResolveEffectiveSurface(settings), settings.Accent, settings.AccentCustom);
+		foreach (TaskbarOverlayController item in GetTaskbarOverlays())
+		{
+			item.TaskbarRenderer.Theme = palette;
+			item.NeedsRedraw = true;
+		}
+		LiquidMorphController.FillColor = palette.Pill.WithAlpha((byte)(palette.Glass ? 217 : byte.MaxValue));
+		_phoneShare.ApplyTheme(palette, ComputeRevealWidth(settings, 0.6f));
+		foreach (IslandWindow window in _islandWindows)
+		{
+			window.Renderer.Theme = palette;
+			window.SetAcrylicEnabled(palette.Acrylic);
+			window.NeedsRedraw = true;
+		}
+		InvalidateDesktopWidgetRenderCache();
+		_redraw.Request();
+	}
+
 	private void ApplyMediaAndWidgetPreferences(AppSettings settings, AppSettings? previous, ThemePalette theme)
 	{
-		_screenRecorder.RecordMicrophone = settings.RecordMicrophone;
-		_screenRecorder.RecordPcSound = settings.RecordPcSound;
+		_capture.ApplyRecorderSettings(settings);
 		if (previous is null || settings.MediaSourceMode != previous.MediaSourceMode || settings.MediaSourceApps != previous.MediaSourceApps)
 			_mediaSession.SetSourceFilter(settings.MediaSourceMode, settings.MediaSourceApps);
 		if (previous is null || settings.PrivacyIgnoredApps != previous.PrivacyIgnoredApps)
@@ -281,12 +305,10 @@ internal sealed partial class IslandController
 	{
 		_focusTimer.FocusSeconds = Math.Max(60, settings.FocusMinutes * 60);
 		_focusTimer.BreakSeconds = Math.Max(60, settings.BreakMinutes * 60);
-		_clipboardHistoryStore.HistorySize = Math.Clamp(settings.ClipboardHistorySize, 3, 50);
-		_clipboardHistoryStore.RetentionPeriod = TimeSpan.FromHours(Math.Clamp(settings.ClipboardKeepHours, 1, 720));
-		_clipboardHistoryStore.SetCaptureEnabled(settings.ClipboardEnabled);
+		_clipboard.ApplySettings(settings);
 		if (settings.PhoneShareCopiedText != previous?.PhoneShareCopiedText || settings.PhoneShare != previous?.PhoneShare)
 			_phoneShare.RefreshClipboard();
-		_shelfService.IsDropEnabled = settings.ShelfEnabled;
+		_shelf.ApplySettings(settings);
 		_calendarSubscriptionService.SetSubscriptionSource(settings.CalendarIcsUrl);
 		WindowServices.Widgets.DayClockColor = DatePartFormatter.NormalizeColor(settings.DayClockColor);
 		WindowServices.Widgets.DayClockStyle = DatePartFormatter.NormalizeStyle(settings.DayClockStyle);

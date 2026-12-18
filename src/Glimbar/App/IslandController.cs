@@ -37,6 +37,9 @@ using Glimbar.App.Features.AltTab;
 using Glimbar.App.Features.Agents;
 using Glimbar.App.Features.Wallpaper;
 using Glimbar.App.Features.Demo;
+using Glimbar.App.Features.Capture;
+using Glimbar.App.Features.Clipboard;
+using Glimbar.App.Features.Shelf;
 using Glimbar.App.Runtime;
 using Glimbar.Platform.Interop;
 using Glimbar.Widgets;
@@ -48,22 +51,6 @@ internal sealed partial class IslandController : IDisposable
 { private WindowServiceComposition WindowServices { get; } = new();
 
 	private readonly AltTabRingCoordinator _altTabRing;
-
-	private readonly CaptureLibraryWatcher _captureLibraryWatcher = new CaptureLibraryWatcher();
-
-	private int _captureWheelRemainder;
-
-	private readonly CardRecorderService _cardRecorder = new CardRecorderService();
-
-	private bool _cardRecorderActive;
-
-	private double _recorderActiveUntil;
-
-	private int _captureExclusionActive;
-
-	private double _captureExclusionReleaseAt;
-
-	private bool _offeredInstantReplay;
 
 	private bool _simulatedAdapterChange;
 
@@ -177,10 +164,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly bool _profileNotificationServices = StartupProfiler.RecordCheckpointAndContinue("notifications");
 
-	private readonly ShelfService _shelfService = new ShelfService();
-
-	private readonly ClipboardHistoryStore _clipboardHistoryStore = new ClipboardHistoryStore();
-
 	private readonly GlobalHotkeyService _globalHotkeyService = new GlobalHotkeyService();
 
 	private readonly CalendarSubscriptionService _calendarSubscriptionService = new CalendarSubscriptionService();
@@ -201,6 +184,10 @@ internal sealed partial class IslandController : IDisposable
 	private readonly DemoCoordinator _demo;
 	private readonly AgentsCoordinator _agents;
 	private readonly WallpaperCoordinator _wallpaper;
+	private readonly CaptureCoordinator _capture;
+	private readonly CardRecorderCoordinator _cardRecorder;
+	private readonly ShelfCoordinator _shelf;
+	private readonly ClipboardCoordinator _clipboard;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -272,19 +259,7 @@ internal sealed partial class IslandController : IDisposable
 
 	private double _lastInteractionAt;
 
-	private float _clipboardScroll;
-
-	private float _shelfScroll;
-
-	private volatile ShelfSelection _shelfSelection = global::Glimbar.Core.Widgets.Data.ShelfSelection.Empty;
-
 	private int _panelWheelRemainder;
-
-	private string? _copiedClipboardText;
-
-	private double _clipboardFeedbackUntil;
-
-	private ClipFilter _clipFilter;
 
 	private float _noticeScrollOffset;
 
@@ -319,8 +294,6 @@ internal sealed partial class IslandController : IDisposable
 	private readonly bool _profileNoticeServices = StartupProfiler.RecordCheckpointAndContinue("notices and widgets");
 
 	private readonly MusicSessionMonitor _musicSessionMonitor = new MusicSessionMonitor();
-
-	private readonly ShelfThumbnailCache _shelfThumbnailCache = new ShelfThumbnailCache();
 
 	private double _musicVolumeVisibleUntil = double.NegativeInfinity;
 
@@ -384,10 +357,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private double _lastCleanupDiagnosticAt = double.NegativeInfinity;
 
-	private IReadOnlyList<ClipboardEntry> _clipboardEntries = Array.Empty<ClipboardEntry>();
-
-	private IReadOnlyList<ShelfItem> _shelfItems = Array.Empty<ShelfItem>();
-
 	private bool _mutedMicNoticeShown;
 
 	private static readonly bool TrackMemoryGrowth = ProcessMemoryReader.DebugEnabled;
@@ -402,47 +371,15 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly ExportFolderWatcher _exportFolderWatcher;
 
-	private readonly ScreenRecorder _screenRecorder;
-
 	private readonly PinnedAppLauncher _pinnedAppLauncher = new PinnedAppLauncher();
-
-	private int _captureInProgress;
-
-	private bool _captureExclusionEnabled;
-
-	private IslandCaptureState _captureState = IslandCaptureState.CreateInitialState();
-
-	private IslandCaptureInput _captureInput;
-
-	private CaptureKind? _lastCaptureKind;
-
-	private double _captureRequestedAt;
-
-	private volatile bool _showCaptureWarning;
-
-	private bool _captureWarningShown;
-
-	private ScreenColor _screenColour;
 
 	private string _lastNightLightWarningApp = "";
 
 	private double _nextNightLightWarningAt;
 
-	private readonly ConcurrentQueue<string> _incomingPhoneFiles = new ConcurrentQueue<string>();
-
-	private readonly ConcurrentQueue<string> _droppedFiles = new ConcurrentQueue<string>();
-
-	private readonly ConcurrentQueue<(string Path, string Kind, string Folder)> _pendingCaptureNotices = new ConcurrentQueue<(string, string, string)>();
-
-	private readonly HashSet<string> _shelfPathsBeingAdded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-	private readonly ConcurrentQueue<string> _incomingClipboardTexts = new ConcurrentQueue<string>();
-
 	private readonly object _tileBoardLock = new object();
 
 	private volatile TileBoard _tileBoard = TileBoard.Empty;
-
-	private volatile ShelfItem[] _shelfItemsSnapshot = Array.Empty<ShelfItem>();
 
 	private string _currentEventRemaining = "";
 
@@ -476,8 +413,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private IslandWindow? _brightnessDragWindow;
 
-	private double _nextClipboardPruneAt;
-
 	private string _audioInputName = "";
 
 	private IReadOnlyList<AudioOutput> _currentAudioOutputs = Array.Empty<AudioOutput>();
@@ -487,8 +422,6 @@ internal sealed partial class IslandController : IDisposable
 	private int _audioOutputRefreshPending;
 
 	private (bool On, double Fps, bool Frozen) _fpsCounterState;
-
-	private static readonly bool CaptureGlassSnapshot = Environment.GetEnvironmentVariable("GLIMBAR_GLASS_SNAPSHOT") == "1";
 
 	private double _nextOverlayModuleCheckAt;
 
@@ -539,16 +472,6 @@ internal sealed partial class IslandController : IDisposable
 	private readonly HoverRepeatGate _hoverRepeatGate = new HoverRepeatGate();
 
 	private readonly FootprintLogThrottle _footprintLogThrottle = new FootprintLogThrottle();
-
-	private int _requestedCapturePhase;
-
-	private int _acknowledgedCapturePhase;
-
-	private int _currentCapturePhase;
-
-	private volatile bool _screenshotHookEnabled;
-
-	private ScreenshotKeyHook? _screenshotKeyHook;
 
 	private readonly SnowSimulation _snowSimulation;
 
@@ -798,7 +721,6 @@ internal sealed partial class IslandController : IDisposable
 			HasForegroundFullscreenContent,
 			InvalidateIsland);
 		_exportFolderWatcher = new ExportFolderWatcher(_uptimeStopwatch);
-		_screenRecorder = new ScreenRecorder(() => _uptimeStopwatch.Elapsed.TotalSeconds);
 		_proxyCoordinator = new ProxyCoordinator(
 			() => new ProxySurfaceState(
 				IsCardPanelVisible(CardPanel.Proxy),
@@ -875,12 +797,60 @@ internal sealed partial class IslandController : IDisposable
 				InvalidateIsland();
 			},
 			() => _taskbarScene, WindowServices.WelcomeTour, WindowServices.Settings);
+		_cardRecorder = new CardRecorderCoordinator(
+			() => _settings,
+			() => _islandWindows,
+			InvalidateIsland,
+			ApplyThemeToSurfaces,
+			ResetTaskbarOverlays,
+			PostToMainThread,
+			_settingsStore.QueueEdit,
+			OpenSettingsSection,
+			(settings, onContinueWithoutCapture, onCaptureReady) => WindowServices.Dialogs.ShowBorderlessCapturePrompt(settings, onContinueWithoutCapture, onCaptureReady));
+		_clipboard = new ClipboardCoordinator(
+			() => _settings,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			() => _islandWindows,
+			_islandMetrics.HudSeconds,
+			InvalidateIsland,
+			() => _phoneShare!.RefreshClipboard(),
+			PostToMainThread,
+			(kind, scale, text) => ShowHud(kind, scale, text),
+			(title, body, onClick, scale, glyph) => ShowNotification(title, body, onClick, scale, glyph),
+			_settingsStore.QueueEdit,
+			snippets => WindowServices.Settings.RefreshClipboardSnippets(snippets));
+		_shelf = new ShelfCoordinator(
+			() => _settings,
+			() => _islandWindows,
+			() => IslandWindow,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			() => _redraw.Request(),
+			InvalidateIsland,
+			PostToMainThread,
+			(title, body, onClick, scale, glyph) => ShowNotification(title, body, onClick, scale, glyph),
+			(window, fromPhone, nowSeconds) => _phoneShare!.Open(window, fromPhone, nowSeconds),
+			paths => _shareSheetService.ShowShareSheet(paths));
+		_capture = new CaptureCoordinator(
+			() => _settings,
+			() => _islandWindows,
+			() => IslandWindow,
+			HasVisibleFullscreenIsland,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			_islandMetrics.HudSeconds,
+			() => _redraw.Request(),
+			InvalidateIsland,
+			ResetTaskbarOverlays,
+			UpdatePerformanceBudget,
+			PostToMainThread,
+			(title, body, onClick, scale, glyph) => ShowNotification(title, body, onClick, scale, glyph),
+			OpenPath,
+			path => _shelf.AddIncomingFile(path));
 		_phoneShare = new PhoneShareCoordinator(
 			() => _settings,
 			() => demo.Mode,
-			() => _shelfItemsSnapshot,
-			() => _clipboardHistoryStore.Entries,
-			() => _clipboardHistoryStore.CurrentEntryKey,
+			() => _shelf.ItemsSnapshot,
+			() => _clipboard.HistoryEntries,
+			() => _clipboard.CurrentEntryKey,
 			_islandMetrics.ExpandedWidth,
 			OpenPath,
 			PostToMainThread,
@@ -894,8 +864,8 @@ internal sealed partial class IslandController : IDisposable
 					ComputeRevealWidth(settings, 0.6f));
 				drawer.SetGlassEffect(_fpsCounterState.On, _fpsCounterState.Fps);
 			},
-			path => _incomingPhoneFiles.Enqueue(path),
-			text => _incomingClipboardTexts.Enqueue(text));
+			path => _shelf.EnqueuePhoneFile(path),
+			text => _clipboard.EnqueueIncomingText(text));
 		demo = new DemoCoordinator(
 			() => _settings,
 			settings => _settingsStore.Set(settings),
@@ -915,13 +885,13 @@ internal sealed partial class IslandController : IDisposable
 			seconds => _phoneShare.Open(IslandWindow, false, seconds),
 			() => _phoneShare.ShowCloseConfirm(),
 			() => _uptimeStopwatch.Elapsed.TotalSeconds,
-			paths => _shelfPathsBeingAdded.UnionWith(paths),
-			paths => _shelfPathsBeingAdded.ExceptWith(paths),
-			paths => _shelfService.AddPaths(paths),
-			items => _clipboardHistoryStore.SeedTexts(items),
-			(path, width, height) => _clipboardHistoryStore.SeedImage(path, width, height),
-			paths => _clipboardHistoryStore.SeedFiles(paths),
-			filter => _clipFilter = filter,
+			paths => _shelf.AddPathsBeingAdded(paths),
+			paths => _shelf.RemovePathsBeingAdded(paths),
+			paths => _shelf.AddPaths(paths),
+			items => _clipboard.SeedTexts(items),
+			(path, width, height) => _clipboard.SeedImage(path, width, height),
+			paths => _clipboard.SeedFiles(paths),
+			filter => _clipboard.SetFilter(filter),
 			(tiles, now) =>
 			{
 				foreach (TilePayload tile in tiles)

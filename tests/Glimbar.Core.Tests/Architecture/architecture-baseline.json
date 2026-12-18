@@ -11,8 +11,6 @@
       "IslandController.BatteryDevices.cs",
       "IslandController.Bluetooth.cs",
       "IslandController.CallAndAudio.cs",
-      "IslandController.CaptureLibrary.cs",
-      "IslandController.CardRecorder.cs",
       "IslandController.CardWarmUp.cs",
       "IslandController.CardWarmUpSession.cs",
       "IslandController.ControlLists.cs",
@@ -40,7 +38,6 @@
       "IslandController.OpenFlyout.cs",
       "IslandController.PanelClicks.Controls.cs",
       "IslandController.PanelClicks.Media.cs",
-      "IslandController.PanelClicks.ShelfAndClipboard.cs",
       "IslandController.PanelClicks.Widgets.cs",
       "IslandController.PanelClicks.cs",
       "IslandController.PanelContent.cs",
@@ -50,10 +47,7 @@
       "IslandController.PreviewTarget.cs",
       "IslandController.QuickSettings.cs",
       "IslandController.RenderLoop.cs",
-      "IslandController.ScreenCapture.cs",
-      "IslandController.ScreenshotSession.cs",
       "IslandController.Settings.cs",
-      "IslandController.ShelfAndClipboard.cs",
       "IslandController.Shutdown.cs",
       "IslandController.StartLaunch.cs",
       "IslandController.StartMenu.cs",
@@ -120,9 +114,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 487,
-      "methods": 616,
-      "nonEmptyLines": 13261
+      "fields": 446,
+      "methods": 557,
+      "nonEmptyLines": 12064
     },
     "IslandRenderer": {
       "fields": 199,

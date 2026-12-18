@@ -43,7 +43,7 @@ internal sealed partial class IslandController
 		SubscribeHotkeysAndWidgets(window);
 		StartPrivacyAndSharing(window);
 		WireBackgroundServices();
-		SubscribeRecorderCallback();
+		_cardRecorder.Subscribe();
 		ApplySettings(_settings, null);
 		StartupRegistration.RepairStartupPath();
 		if (OpenSettingsOnStartup)
@@ -232,26 +232,8 @@ internal sealed partial class IslandController
 
 	private void StartShelfAndClipboard(IslandWindow window)
 	{
-		_shelfService.AttachDropTarget(window.Overlay.Handle);
-		_shelfService.ItemsChanged += InvalidateIsland;
-		_shelfService.ItemsChanged += () =>
-		{
-			_shelfSelection = _shelfSelection.Retain(GetShelfPaths());
-		};
-		_shelfService.DragOverChanged += HandleShelfChanged;
-		_shelfService.ItemsAdded += HandleShelfItemsAdded;
-		_clipboardHistoryStore.SetCaptureEnabled(_settings.ClipboardEnabled);
-		_clipboardHistoryStore.AttachWindow(window.Overlay, PostToMainThread);
-		_clipboardHistoryStore.HistoryChanged += InvalidateIsland;
-		_clipboardHistoryStore.HistoryChanged += _phoneShare.RefreshClipboard;
-		_clipboardHistoryStore.ItemCopied += () =>
-		{
-			_clipboardScroll = 0f;
-		};
-		_clipboardHistoryStore.ItemCopied += HandleClipboardCopied;
-		_clipboardHistoryStore.RetentionPeriod = TimeSpan.FromHours(Math.Clamp(_settings.ClipboardKeepHours, 1, 720));
-		_clipboardHistoryStore.HistorySize = Math.Clamp(_settings.ClipboardHistorySize, 3, 50);
-		_clipboardHistoryStore.Load();
+		_shelf.AttachWindow(window);
+		_clipboard.AttachWindow(window);
 		_noticeQueue.NoticeEnqueued += () => _noticeScrollOffset = 0f;
 		_noticeQueue.Changed += InvalidateIsland;
 	}

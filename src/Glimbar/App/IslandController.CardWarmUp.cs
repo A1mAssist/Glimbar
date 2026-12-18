@@ -151,7 +151,7 @@ internal sealed partial class IslandController
 			var content = BuildPanelContent(nowSeconds);
 			if (step.WithSampleData) content = PopulateDemoPanelContent(content, now);
 			var hud = new HudContent(_hudKind, _audioOutputService.VolumeSnapshot, _powerStatusMonitor.Snapshot,
-				_displayBrightnessController.Snapshot, _connectedBluetoothDevice, CurrentHudNotification, _hudMessage, _screenColour);
+				_displayBrightnessController.Snapshot, _connectedBluetoothDevice, CurrentHudNotification, _hudMessage, _clipboard.ScreenColour);
 			var media = _mediaSession.Snapshot;
 			var renderer = session.Renderer;
 			using var frame = window.AcquireBackdropFrame();

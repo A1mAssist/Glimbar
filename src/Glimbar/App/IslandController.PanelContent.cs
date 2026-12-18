@@ -73,10 +73,8 @@ internal sealed partial class IslandController
 		_proxyCoordinator.RefreshRelevance();
 		var now = DateTimeOffset.Now;
 		// The input handlers index these same snapshots until the next frame.
-		var shelfItems = _shelfService.Items;
-		if (!ReferenceEquals(shelfItems, _shelfItems))
-			_shelfItems = shelfItems;
-		EnsurePanelClipboardSnapshot();
+		_shelf.SyncRenderedItems();
+		_clipboard.EnsurePanelSnapshot();
 		var notices = _noticeGroups.Update(_noticeQueue.Snapshot);
 		var events = GetPanelCalendarEvents(now);
 		bool fullscreen = false;
@@ -93,12 +91,12 @@ internal sealed partial class IslandController
 		var controls = BuildControlsState();
 
 		return new PanelContent(
-			Shelf: _shelfItems,
-			ShelfDragOver: _shelfService.IsDragOver,
-			Clipboard: _clipboardEntries,
-			ClipboardScroll: _clipboardScroll,
-			ClipboardCurrent: _clipboardHistoryStore.CurrentEntryKey,
-			ClipboardCopied: nowSeconds < _clipboardFeedbackUntil ? _copiedClipboardText : null,
+			Shelf: _shelf.RenderedItems,
+			ShelfDragOver: _shelf.IsDragOver,
+			Clipboard: _clipboard.Entries,
+			ClipboardScroll: _clipboard.ScrollOffset,
+			ClipboardCurrent: _clipboard.CurrentEntryKey,
+			ClipboardCopied: _clipboard.CopiedText(nowSeconds),
 			Notices: notices,
 			NoticesScroll: _noticeScrollOffset,
 			ShelfTabAvailable: _settings.ShelfEnabled,
@@ -132,15 +130,15 @@ internal sealed partial class IslandController
 			Picker: _devicePickerState,
 			ControlList: GetPanelControlListState(),
 			Agents: _agents.GetPanelState(),
-			ShelfThumbnail: _shelfThumbnail ??= _shelfThumbnailCache.GetOrRequest,
-			ShelfScroll: Math.Clamp(_shelfScroll, 0f, Math.Max(0, _shelfItems.Count - 1)),
-			ClipboardFilter: _clipFilter,
+			ShelfThumbnail: _shelfThumbnail ??= _shelf.ThumbnailProvider,
+			ShelfScroll: _shelf.PanelScroll,
+			ClipboardFilter: _clipboard.Filter,
 			Snippets: _demo.Mode == "clipboard" && _settings.Snippets.Count == 0 ? DemoCoordinator.Snippets : _settings.Snippets,
 			Extras: BuildWidgetExtras(now),
 			NoticeOpen: _selectedNotice,
 			PrivacyApps: _settings.ShowPrivacyIndicator ? _privacyConsentMonitor.FilteredSensorUses : null,
 			Idle: GetPanelIdleShow(nowSeconds),
-			ShelfSelect: _shelfSelection,
+			ShelfSelect: _shelf.Selection,
 			NoticeFronts: _noticeGroups.Positions,
 			NoticeExpanded: _noticeGroups.Expanded,
 			FrameTimes: fullscreen && _settings.OverlayFrametime ? _fpsCounterPermission.FrameTimes : null,
@@ -173,9 +171,9 @@ internal sealed partial class IslandController
 
 	private RecordingActivity GetRecordingState()
 	{
-		bool recording = _screenRecorder.IsRecording();
+		bool recording = _capture.IsRecording;
 		return recording || DemoEnvironment.Recording
-			? new RecordingActivity(true, recording ? _screenRecorder.StartTimeSeconds : 0)
+			? new RecordingActivity(true, recording ? _capture.RecordingStartTimeSeconds : 0)
 			: RecordingActivity.Empty;
 	}
 

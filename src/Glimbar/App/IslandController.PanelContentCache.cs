@@ -18,11 +18,6 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
-	// ClipboardHistoryStore mutates its list in place; HistoryChanged is the cheap
-	// invalidation signal that avoids comparing every entry on each rendered frame.
-	private bool _panelClipboardSnapshotSubscribed;
-	private int _panelClipboardSnapshotStale = 1;
-
 	private IReadOnlyList<CalendarEvent>? _panelCalendarSource;
 	private DateTimeOffset _panelCalendarComputedAt;
 	private DateTimeOffset _panelCalendarNextChangeAt = DateTimeOffset.MaxValue;
@@ -80,21 +75,6 @@ internal sealed partial class IslandController
 	private Func<CaptureKind, IReadOnlyList<CaptureItem>>? _panelLauncherCaptures;
 	private Func<string, SKImage?>? _panelLauncherThumbnail;
 	private LauncherState _panelLauncher;
-
-	private void EnsurePanelClipboardSnapshot()
-	{
-		if (!_panelClipboardSnapshotSubscribed)
-		{
-			_panelClipboardSnapshotSubscribed = true;
-			_clipboardHistoryStore.HistoryChanged += MarkPanelClipboardSnapshotStale;
-		}
-		var source = GetVisibleClipboardEntries();
-		bool stale = Interlocked.Exchange(ref _panelClipboardSnapshotStale, 0) != 0;
-		if (stale || _clipboardEntries.Count != source.Count)
-			_clipboardEntries = SnapshotItems(source, _clipboardEntries);
-	}
-
-	private void MarkPanelClipboardSnapshotStale() => Volatile.Write(ref _panelClipboardSnapshotStale, 1);
 
 	private IReadOnlyList<CalendarEvent> GetPanelCalendarEvents(DateTimeOffset now)
 	{
@@ -245,10 +225,10 @@ internal sealed partial class IslandController
 	private LauncherState GetPanelLauncherState()
 	{
 		var slots = _pinnedAppLauncher.Slots;
-		bool recording = _screenRecorder.IsRecording();
+		bool recording = _capture.IsRecording;
 		bool supported = ScreenRecorder.IsCaptureSupported();
-		var captures = _captureItems ??= _captureLibraryWatcher.GetCaptures;
-		var thumbnail = _captureThumbnail ??= _captureLibraryWatcher.GetOrQueueThumbnail;
+		var captures = _captureItems ??= _capture.GetCaptures;
+		var thumbnail = _captureThumbnail ??= _capture.GetOrQueueThumbnail;
 		if (_panelLauncherValid && ReferenceEquals(slots, _panelLauncherSlots)
 			&& recording == _panelLauncherRecording && supported == _panelLauncherRecordingSupported
 			&& ReferenceEquals(captures, _panelLauncherCaptures) && ReferenceEquals(thumbnail, _panelLauncherThumbnail))

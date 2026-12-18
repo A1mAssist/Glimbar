@@ -1,0 +1,382 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Windows;
+using Glimbar.Core.Clipboard;
+using Glimbar.Core.Widgets.Data;
+using Glimbar.Platform.Windows;
+using Glimbar.Rendering;
+using Glimbar.Scene;
+using Glimbar.Services.Integrations;
+using Glimbar.Windowing;
+using SkiaSharp;
+
+namespace Glimbar.App.Features.Shelf;
+
+internal sealed class ShelfCoordinator : IDisposable
+{
+	private readonly Func<AppSettings> _settings;
+	private readonly Func<IReadOnlyList<IslandWindow>> _windows;
+	private readonly Func<IslandWindow> _primaryWindow;
+	private readonly Func<double> _uptimeSeconds;
+	private readonly Action _requestRedraw;
+	private readonly Action _invalidateIsland;
+	private readonly Action<Action> _postToMainThread;
+	private readonly Action<string, string, Action?, float, NoticeGlyph> _showNotification;
+	private readonly Action<IslandWindow, bool, double> _openPhoneShare;
+	private readonly Action<string[]> _showShareSheet;
+	private readonly Func<string, SKImage?> _thumbnailProvider;
+
+	private readonly ShelfService _service = new();
+	private readonly ShelfThumbnailCache _thumbnails = new();
+	private readonly HashSet<string> _pathsBeingAdded = new(StringComparer.OrdinalIgnoreCase);
+	private readonly System.Collections.Concurrent.ConcurrentQueue<string> _incomingPhoneFiles = new();
+	private readonly System.Collections.Concurrent.ConcurrentQueue<string> _droppedFiles = new();
+	private volatile ShelfItem[] _itemsSnapshot = Array.Empty<ShelfItem>();
+	private IReadOnlyList<ShelfItem> _renderedItems = Array.Empty<ShelfItem>();
+	private float _scroll;
+	private volatile ShelfSelection _selection = ShelfSelection.Empty;
+
+	internal ShelfCoordinator(
+		Func<AppSettings> settings,
+		Func<IReadOnlyList<IslandWindow>> windows,
+		Func<IslandWindow> primaryWindow,
+		Func<double> uptimeSeconds,
+		Action requestRedraw,
+		Action invalidateIsland,
+		Action<Action> postToMainThread,
+		Action<string, string, Action?, float, NoticeGlyph> showNotification,
+		Action<IslandWindow, bool, double> openPhoneShare,
+		Action<string[]> showShareSheet)
+	{
+		_settings = settings;
+		_windows = windows;
+		_primaryWindow = primaryWindow;
+		_uptimeSeconds = uptimeSeconds;
+		_requestRedraw = requestRedraw;
+		_invalidateIsland = invalidateIsland;
+		_postToMainThread = postToMainThread;
+		_showNotification = showNotification;
+		_openPhoneShare = openPhoneShare;
+		_showShareSheet = showShareSheet;
+		_thumbnailProvider = _thumbnails.GetOrRequest;
+	}
+
+	internal IReadOnlyList<ShelfItem> ItemsSnapshot => _itemsSnapshot;
+
+	internal IReadOnlyList<ShelfItem> RenderedItems => _renderedItems;
+
+	internal ShelfSelection Selection => _selection;
+
+	internal bool IsDragOver => _service.IsDragOver;
+
+	internal float PanelScroll => Math.Clamp(_scroll, 0f, Math.Max(0, _renderedItems.Count - 1));
+
+	internal int RowCount => (_service.Items.Count + 3) / 4;
+
+	internal Func<string, SKImage?> ThumbnailProvider => _thumbnailProvider;
+
+	internal void AttachWindow(IslandWindow window)
+	{
+		_service.AttachDropTarget(window.Overlay.Handle);
+		_service.ItemsChanged += _invalidateIsland;
+		_service.ItemsChanged += () =>
+		{
+			_selection = _selection.Retain(GetShelfPaths());
+		};
+		_service.DragOverChanged += HandleShelfChanged;
+		_service.ItemsAdded += HandleShelfItemsAdded;
+	}
+
+	internal void WireBackgroundServices()
+	{
+		_service.ItemsAdded += HandleMediaShelfItem;
+		_service.ItemsSkipped += (int itemCount) =>
+		{
+			_showNotification(GlimbarLocalization.TranslateFormat("The shelf holds {0} files", 12), (itemCount == 1) ? GlimbarLocalization.Translate("1 file was left out.") : GlimbarLocalization.TranslateFormat("{0} files were left out.", itemCount), null, 0f, NoticeGlyph.Warning);
+		};
+		_thumbnails.ThumbnailReady += () =>
+		{
+			_requestRedraw();
+			_invalidateIsland();
+		};
+		_service.ItemsChanged += () =>
+		{
+			_itemsSnapshot = _service.Items.ToArray();
+		};
+	}
+
+	internal void ApplySettings(AppSettings settings) => _service.IsDropEnabled = settings.ShelfEnabled;
+
+	internal void ReleaseRetiredImages() => _thumbnails.DisposeRetiredImages();
+
+	internal IReadOnlyList<ShelfItem> SyncRenderedItems()
+	{
+		var shelfItems = _service.Items;
+		if (!ReferenceEquals(shelfItems, _renderedItems))
+			_renderedItems = shelfItems;
+		return _renderedItems;
+	}
+
+	internal void RefreshSelectionVisibility()
+	{
+		if (!_selection.Active)
+		{
+			return;
+		}
+		bool shelfPanelStillActive = false;
+		foreach (IslandWindow window in _windows())
+		{
+			if (window.PanelController.CurrentPanel == CardPanel.Shelf
+				&& (window.PanelController.Mode == IslandMode.Expanded || window.PanelController.IsAnimating))
+			{
+				shelfPanelStillActive = true;
+				break;
+			}
+		}
+		if (!shelfPanelStillActive)
+			_selection = ShelfSelection.Empty;
+	}
+
+	internal void StartItemDrag(int visibleIndex)
+	{
+		int index = MapShelfIndex(visibleIndex);
+		if (index >= 0)
+			ShelfService.StartDrag(_selection.VisiblePaths(GetShelfPaths(), _service.Items[index].Path));
+	}
+
+	internal bool Scroll(IslandWindow window, float delta)
+	{
+		if (_service.Items.Count > window.Renderer.VisibleShelfSlots)
+		{
+			_scroll = Math.Clamp(_scroll + delta, 0f, _service.Items.Count - window.Renderer.VisibleShelfSlots);
+			return true;
+		}
+		return false;
+	}
+
+	internal void EnqueuePhoneFile(string path) => _incomingPhoneFiles.Enqueue(path);
+
+	internal void EnqueueDroppedFile(string path) => _droppedFiles.Enqueue(path);
+
+	internal void AddPathsBeingAdded(IEnumerable<string> paths) => _pathsBeingAdded.UnionWith(paths);
+
+	internal void RemovePathsBeingAdded(IEnumerable<string> paths) => _pathsBeingAdded.ExceptWith(paths);
+
+	internal void AddPaths(IReadOnlyList<string> paths) => _service.AddPaths(paths);
+
+	internal void AddIncomingFile(string path)
+	{
+		bool added = _pathsBeingAdded.Add(path);
+		try
+		{
+			_service.AddPaths([path]);
+		}
+		finally
+		{
+			if (added) _pathsBeingAdded.Remove(path);
+		}
+	}
+
+	internal void DrainPhoneFiles()
+	{
+		while (_incomingPhoneFiles.TryDequeue(out var path))
+		{
+			AddIncomingFile(path);
+			_showNotification(GlimbarLocalization.Translate("From your phone"),
+				GlimbarLocalization.TranslateFormat("{0} is on the shelf", Path.GetFileName(path)), null, 0f, NoticeGlyph.Phone);
+		}
+	}
+
+	internal void DrainDroppedFiles()
+	{
+		while (_droppedFiles.TryDequeue(out var droppedPath))
+		{
+			AddIncomingFile(droppedPath);
+			if (!MediaFileClassifier.IsMediaFile(droppedPath) || !_settings().MediaInfoOnDrop)
+				_showNotification(GlimbarLocalization.Translate("On the shelf"), Path.GetFileName(droppedPath), null, 0f, NoticeGlyph.Files);
+		}
+	}
+
+	internal void HandleClick(IslandWindow window, Hit hit)
+	{
+		switch (hit.Kind)
+		{
+			case IslandHit.ShelfItem:
+			case IslandHit.ShelfRemove:
+				int index = MapShelfIndex(hit.Index);
+				if (index < 0)
+					return;
+				if (hit.Kind == IslandHit.ShelfItem)
+					SelectShelfItem(index);
+				else
+					_service.RemoveAt(index);
+				break;
+			case IslandHit.ShelfClear:
+				if (_selection.Active)
+					_service.RemovePaths(_selection.Paths);
+				else
+					_service.Clear();
+				break;
+			case IslandHit.ShelfSelect:
+				_selection = _selection.Active ? _selection.Clear() : _selection.Activate();
+				break;
+			case IslandHit.ShelfSelectAll:
+				string[] paths = GetShelfPaths();
+				_selection = _selection.ContainsAll(paths) ? _selection.ClearPaths() : _selection.WithPaths(paths);
+				break;
+			case IslandHit.ShelfShare:
+				_showShareSheet(_selection.Active
+					? GetShelfPaths().Where(_selection.Contains).ToArray()
+					: GetShelfPaths());
+				break;
+			case IslandHit.ShelfToPhone:
+			case IslandHit.ShelfFromPhone:
+				_openPhoneShare(window, hit.Kind == IslandHit.ShelfFromPhone, _uptimeSeconds());
+				break;
+		}
+	}
+
+	internal bool HandleItemClick(IslandWindow window)
+	{
+		if (window.PanelController.Mode != IslandMode.Expanded || window.PanelController.CurrentPanel != CardPanel.Shelf)
+		{
+			return false;
+		}
+		Hit hit = window.GetPointerHit();
+		if (hit.Kind == IslandHit.ShelfItem)
+		{
+			int shelfIndex = MapShelfIndex(hit.Index);
+			if (shelfIndex >= 0)
+			{
+				IReadOnlyList<string> selectedPaths = _selection.VisiblePaths(GetShelfPaths(), _service.Items[shelfIndex].Path);
+				_postToMainThread(() =>
+				{
+					try
+					{
+						StringCollection stringCollection = new StringCollection();
+						foreach (string item in selectedPaths)
+						{
+							stringCollection.Add(item);
+						}
+						DataObject dataObject = new DataObject();
+						dataObject.SetFileDropList(stringCollection);
+						System.Windows.Clipboard.SetDataObject(dataObject, copy: true);
+						string notificationLabel = selectedPaths.Count == 1
+							? Path.GetFileName(selectedPaths[0])
+							: $"{GlimbarLocalization.Translate("Files")}: {selectedPaths.Count}";
+						_postToMainThread(() =>
+						{
+							_showNotification(GlimbarLocalization.Translate("Copied"), notificationLabel, null, 0f, NoticeGlyph.Files);
+						});
+					}
+					catch (Exception exception) when (exception is ExternalException or IOException)
+					{
+						AppLogger.Log("Copy shelf files: " + exception.Message);
+						_postToMainThread(() =>
+						{
+							_showNotification(GlimbarLocalization.Translate("Could not copy"), exception.Message, null, 0f, NoticeGlyph.Warning);
+						});
+					}
+				});
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private void HandleShelfItemsAdded(IReadOnlyList<ShelfItem> update)
+	{
+		if (update.Count != 0 && _pathsBeingAdded.Count <= 0)
+		{
+			OpenShelfPanel(_primaryWindow());
+			_invalidateIsland();
+		}
+	}
+
+	private void HandleShelfChanged(bool changed)
+	{
+		if (changed)
+		{
+			OpenShelfPanel(_primaryWindow());
+		}
+		_invalidateIsland();
+	}
+
+	private static int FindReferenceIndex<TItem>(IReadOnlyList<TItem> previous, int index, IReadOnlyList<TItem> current) where TItem : class
+	{
+		if (index < 0 || index >= previous.Count)
+		{
+			return -1;
+		}
+		TItem previousItem = previous[index];
+		for (int currentIndex = 0; currentIndex < current.Count; currentIndex++)
+		{
+			if (current[currentIndex] == previousItem)
+			{
+				return currentIndex;
+			}
+		}
+		return -1;
+	}
+
+	private int MapShelfIndex(int index)
+	{
+		return FindReferenceIndex(_renderedItems, index, _service.Items);
+	}
+
+	private string[] GetShelfPaths()
+	{
+		return _service.Items.Select((ShelfItem shelfItem) => shelfItem.Path).ToArray();
+	}
+
+	private void SelectShelfItem(int index)
+	{
+		bool ctrlPressed = (Win32NativeApi.GetKeyState(17) & 0x8000) != 0;
+		if (_selection.Active | ctrlPressed)
+		{
+			_selection = _selection.Toggle(_service.Items[index].Path);
+		}
+		else
+		{
+			_service.OpenItemAt(index);
+		}
+	}
+
+	private void HandleMediaShelfItem(IReadOnlyList<ShelfItem> items)
+	{
+		if (!_settings().MediaInfoOnDrop || items.Count > 1)
+		{
+			return;
+		}
+		ShelfItem? mediaItem = items.FirstOrDefault((ShelfItem shelfItem) => !shelfItem.IsDirectory && MediaFileClassifier.IsMediaFile(shelfItem.Path) && !_pathsBeingAdded.Contains(shelfItem.Path));
+		if (mediaItem is null)
+		{
+			return;
+		}
+		Task.Run(async () =>
+		{
+			string text = await MediaFileClassifier.DescribeMediaFile(mediaItem.Path);
+			if (text.Length > 0)
+			{
+				_showNotification(mediaItem.Name, text, null, 0f, NoticeGlyph.Media);
+			}
+		});
+	}
+
+	private void OpenShelfPanel(IslandWindow window)
+	{
+		window.PanelController.SelectPanel(CardPanel.Shelf);
+		window.SetOpenWithGracePeriod(true, _uptimeSeconds(), "the shelf");
+	}
+
+	public void Dispose()
+	{
+		_service.Dispose();
+		_thumbnails.Dispose();
+	}
+}

@@ -51,12 +51,12 @@ internal sealed partial class IslandController
 				break;
 			case IslandHit.ShelfItem or IslandHit.ShelfRemove or IslandHit.ShelfClear or IslandHit.ShelfSelect
 				or IslandHit.ShelfSelectAll or IslandHit.ShelfShare or IslandHit.ShelfToPhone or IslandHit.ShelfFromPhone:
-				HandleShelfClick(window, hit);
+				_shelf.HandleClick(window, hit);
 				break;
 			case IslandHit.ClipboardItem or IslandHit.ClipboardRemove or IslandHit.ClipboardPin or IslandHit.ClipboardText
 				or IslandHit.ClipboardClear or IslandHit.ClipboardFilter or IslandHit.ClipboardLayout
 				or IslandHit.ClipboardSnippet or IslandHit.SnippetItem or IslandHit.SnippetRemove:
-				HandleClipboardClick(hit);
+				_clipboard.HandleClick(hit);
 				break;
 
 			case IslandHit.Notification:
@@ -94,12 +94,12 @@ internal sealed partial class IslandController
 				SetPinnedAppSlot(hit.Index);
 				break;
 			case IslandHit.Screenshot or IslandHit.Snip or IslandHit.ScreenRecord or IslandHit.StopRecording:
-				HandleCaptureShortcut(window, hit.Kind);
+				_capture.HandleShortcut(window, hit.Kind);
 				break;
 			case IslandHit.CaptureBack or IslandHit.CaptureTab or IslandHit.CaptureGridToggle or IslandHit.CaptureCard
 				or IslandHit.CaptureCopy or IslandHit.CaptureFolder or IslandHit.CaptureOpen or IslandHit.CaptureTake
 				or IslandHit.CapturePrevious or IslandHit.CaptureNext:
-				HandleCapturePanelHit(window, hit);
+				_capture.HandlePanelClick(window, hit);
 				break;
 			case IslandHit.ControlMore or IslandHit.ControlListRow or IslandHit.ControlListClose or IslandHit.ControlListLink
 				or IslandHit.PowerPlanChip or IslandHit.PowerModeChip or IslandHit.NightLightToggle or IslandHit.FocusToggle
@@ -128,26 +128,4 @@ internal sealed partial class IslandController
 		_noticePressState = null;
 	}
 
-	private void HandleCaptureShortcut(IslandWindow window, IslandHit kind)
-	{
-		switch (kind)
-		{
-			case IslandHit.Screenshot:
-				SwitchCaptureKind(window, CaptureKind.Screenshot);
-				break;
-			case IslandHit.Snip:
-				SwitchCaptureKind(window, CaptureKind.Snip);
-				break;
-			case IslandHit.ScreenRecord:
-				SwitchCaptureKind(window, CaptureKind.Recording);
-				break;
-			case IslandHit.StopRecording:
-				if (_screenRecorder.IsRecording())
-				{
-					ToggleScreenRecording();
-					OpenRecordingLauncher(window);
-				}
-				break;
-		}
-	}
 }

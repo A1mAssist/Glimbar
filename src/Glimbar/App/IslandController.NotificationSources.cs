@@ -20,34 +20,6 @@ internal sealed partial class IslandController
 		ShowHud(HudKind.Notification, (scale > 0f) ? scale : _islandMetrics.HudSeconds, "");
 	}
 
-	private void ShowCaptureSavedNotice(string path, string label, string folder)
-	{
-		if (_settings.CapturesToShelf)
-		{
-			AddIncomingShelfFile(path);
-		}
-		if (folder == "Videos\\Glimbar" && OpenRecordingLauncher(IslandWindow))
-		{
-			return;
-		}
-		bool showGlassWarning = folder != "Videos\\Glimbar" && _showCaptureWarning;
-		if (showGlassWarning)
-		{
-			_showCaptureWarning = false;
-		}
-		Task.Run(async () =>
-		{
-			string text = await MediaFileClassifier.DescribeMediaFile(path);
-			string savedMessage = showGlassWarning ? GetCaptureGlassWarning() : text.Length > 0
-				? GlimbarLocalization.TranslateFormat("{0}, in {1}. Click to open.", text, folder)
-				: GlimbarLocalization.TranslateFormat("In {0}. Click to open.", folder);
-			ShowNotification(GlimbarLocalization.TranslateFormat("{0} saved", GlimbarLocalization.Translate(label)), savedMessage, () =>
-			{
-				OpenPath(path);
-			}, _islandMetrics.HudSeconds + 4f, NoticeGlyph.Camera);
-		});
-	}
-
 	private static void OpenPath(string path)
 	{
 		try
