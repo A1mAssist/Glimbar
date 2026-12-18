@@ -4,11 +4,11 @@ using System.Windows.Media;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class ThemeService
 {
 	// WPF draws tooltips in their own popup, so they never inherit the window's brushes or font and
 	// fall back to the stock white box. Every window that shows one registers this style instead.
-	internal static Style CreateToolTipStyle()
+	internal Style CreateToolTipStyle()
 	{
 		Color color = GetSurfaceColor();
 		FrameworkElementFactory borderTemplate = new FrameworkElementFactory(typeof(Border));

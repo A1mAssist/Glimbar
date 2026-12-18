@@ -328,7 +328,7 @@ internal static partial class IslandWindowHost
 		_settingsContextSnapshot = null;
 		_pendingScrollRestore = null;
 		ResetSettingsWindowTransition();
-		_iconImageCache.Clear();
+		_windowIconService.ClearGlyphCache();
 		lock (_processIconCache)
 		{
 			_processIconCache.Clear();

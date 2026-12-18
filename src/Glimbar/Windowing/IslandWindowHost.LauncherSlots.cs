@@ -146,91 +146,12 @@ internal static partial class IslandWindowHost
 		return BuildSettingRow(GlimbarLocalization.TranslateFormat("Slot {0}", slotRow.SlotIndex + 1), "", controls, true);
 	}
 
-	private static ImageSource? GetAppIcon(string appPath)
-	{
-		if (TryGetInstalledAppIcon(appPath, out ImageSource? value))
-		{
-			return value;
-		}
-		ImageSource? imageSource = null;
-		nint iconHandle = InstalledAppCatalog.LoadIconHandle(appPath);
-		if (iconHandle != 0)
-		{
-			try
-			{
-				imageSource = Imaging.CreateBitmapSourceFromHIcon(iconHandle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-				imageSource.Freeze();
-			}
-			catch (Exception)
-			{
-				imageSource = null;
-			}
-			finally
-			{
-				DestroyIcon(iconHandle);
-			}
-		}
-		lock (_installedAppIconCache)
-		{
-			if (_installedAppIconCache.TryGetValue(appPath, out ImageSource? existing))
-			{
-				return existing;
-			}
-			_installedAppIconCache[appPath] = imageSource;
-			return imageSource;
-		}
-	}
+	private static ImageSource? GetAppIcon(string appPath) => _windowIconService.GetAppIcon(appPath);
 
-	internal static bool TryGetInstalledAppIcon(string appPath, out ImageSource? value)
-	{
-		lock (_installedAppIconCache)
-		{
-			return _installedAppIconCache.TryGetValue(appPath, out value);
-		}
-	}
+	internal static bool TryGetInstalledAppIcon(string appPath, out ImageSource? value) =>
+		_windowIconService.TryGetInstalledAppIcon(appPath, out value);
 
-	internal static ImageSource? GetFolderIcon()
-	{
-		lock (_installedAppIconCache)
-		{
-			if (_installedAppIconCache.TryGetValue(FolderIconKey, out ImageSource? cached))
-			{
-				return cached;
-			}
-		}
-		ImageSource? imageSource = null;
-		nint iconHandle = InstalledAppCatalog.LoadFolderIconHandle(32);
-		if (iconHandle != 0)
-		{
-			try
-			{
-				imageSource = Imaging.CreateBitmapSourceFromHIcon(iconHandle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-				imageSource.Freeze();
-			}
-			catch
-			{
-				imageSource = null;
-			}
-			finally
-			{
-				DestroyIcon(iconHandle);
-			}
-		}
-		lock (_installedAppIconCache)
-		{
-			if (_installedAppIconCache.TryGetValue(FolderIconKey, out ImageSource? existing))
-			{
-				return existing;
-			}
-			_installedAppIconCache[FolderIconKey] = imageSource;
-		}
-		return imageSource;
-	}
-
-	private const string FolderIconKey = "::folder";
-
-	[DllImport("user32.dll", EntryPoint = "DestroyIcon")]
-	private static extern bool DestroyIcon(nint iconHandle);
+	internal static ImageSource? GetFolderIcon() => _windowIconService.GetFolderIcon();
 
 	private static IReadOnlyList<string> ReplaceListItem(IReadOnlyList<string> items, int index, string value)
 	{

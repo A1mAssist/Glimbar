@@ -85,29 +85,15 @@ internal static partial class IslandWindowHost
 	};
 	private static readonly TimeSpan _buttonTextResetInterval = TimeSpan.FromSeconds(2L);
 
-	private static Brush _windowSurfaceBrush = CreateRgbBrush(28, 28, 30);
-	private static Brush _glassBackgroundBrush = CreateArgbBrush(20, 20, 24, 153);
-	private static bool _glassEnabled;
-	internal static bool ShowGarland { get; private set; }
-	private static Brush _rowHoverBackgroundBrush = CreateArgbBrush(239, 237, 232, 18);
-	private static Brush _controlBorderBrush = CreateArgbBrush(239, 237, 232, 38);
 	private static Grid? _lyricStyleRow;
 	private static Grid? _powerPlanRow;
 	private static Grid? _lockDesktopWidgetsRow;
-	private static Brush _rowSelectedBackgroundBrush = CreateArgbBrush(239, 237, 232, 26);
-	private static Brush _rowSubtleBackgroundBrush = CreateArgbBrush(239, 237, 232, 8);
-	private static Brush _rowBorderBrush = CreateArgbBrush(239, 237, 232, 38);
-	private static Brush _primaryTextBrush = CreateRgbBrush(239, 237, 232);
-	private static Brush _secondaryTextBrush = CreateRgbBrush(185, 182, 174);
-	internal static Brush _accentBrush = CreateRgbBrush(10, 132, byte.MaxValue);
-	private static Brush _onAccentTextBrush = Brushes.White;
-	private static Brush _toggleOnTrackBrush = CreateRgbBrush(59, 157, byte.MaxValue);
-	private static Brush _toggleOnTextBrush = Brushes.Black;
-	private static Brush _accentTextBrush = CreateRgbBrush(10, 132, byte.MaxValue);
-	private static ImageSource? _appIcon;
 
 	private static AppSettings? _pushedSettings;
 	private static readonly UiThreadService _uiThreadService = new(IsWpfRenderingError, FallbackToSoftwareRendering);
+	private static readonly WindowIconService _windowIconService = new();
+	private static readonly ThemeService _themeService = new(_windowIconService);
+	private static readonly WindowChromeService _windowChromeService = new(_themeService);
 	private static (AppSettings, SettingsContext, Action<Func<AppSettings, AppSettings>>)? _settingsContextSnapshot;
 	private static Window? _settingsWindow;
 	private static ContentControl? _settingsContentHost;
@@ -133,17 +119,6 @@ internal static partial class IslandWindowHost
 	};
 	private static bool _softwareRenderingFallback;
 	private static readonly bool _testSettingsNotDrawn = Environment.GetEnvironmentVariable("GLIMBAR_TEST_SETTINGS_NOT_DRAWN") == "1";
-
-	private static Color _themeForegroundColor = Color.FromRgb(239, 237, 232);
-	private static Color _themeBackgroundColor = Color.FromRgb(12, 12, 14);
-	private static Brush _themeForegroundBrush = CreateRgbBrush(239, 237, 232);
-	private static Brush _themeBackgroundBrush = CreateRgbBrush(12, 12, 14);
-	private static Brush _mutedTextBrush = CreateRgbBrush(125, 123, 118);
-	private static Brush _highlightBrush = CreateRgbBrush(10, 132, byte.MaxValue);
-	private static readonly FontFamily _bodyFontFamily = CreateFontFamily("Sora", "Segoe UI Variable Text, Segoe UI");
-	private static readonly FontFamily _monoFontFamily = CreateFontFamily("IBM Plex Mono", "Consolas");
-	private static bool _lightSurface;
-	private static readonly Dictionary<(GlimbarIcon, bool, int), ImageSource> _iconImageCache = new();
 
 	private static readonly (string Key, string Label)[] _appRuleScopeOptions = new (string, string)[3]
 	{
@@ -199,10 +174,6 @@ internal static partial class IslandWindowHost
 	private static readonly TimeSpan _singleLineEditorDebounceInterval = TimeSpan.FromMilliseconds(600L);
 	private static Window? _todoEditorWindow;
 	private static readonly WelcomeTourService _welcomeTourService = new(new HostWelcomeTourServices());
-
-	private static double _uiScale = 1.0;
-	private static ChromaFinish? _chromaFinish;
-	private static bool _loadedClassHandlerRegistered;
 
 	public static (string Page, string Section)? PendingSettingsTarget { get; set; }
 

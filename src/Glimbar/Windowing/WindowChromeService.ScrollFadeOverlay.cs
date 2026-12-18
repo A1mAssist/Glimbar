@@ -4,7 +4,7 @@ using System.Windows.Media;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class WindowChromeService
 {
 	private sealed class ScrollFadeOverlay
 	{
