@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Glimbar.App.Runtime;
 using Glimbar.App.Features.Connectivity;
+using Glimbar.App.Features.Diagnostics;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Core.Diagnostics;
 using Glimbar.Core.Formatting;
@@ -20,12 +21,13 @@ namespace Glimbar.App.Features.Widgets;
 internal sealed class IdleFaceCoordinator
 {
 	private readonly RuntimeSettingsStore _settingsStore;
-	private readonly Func<IReadOnlyList<IslandWindow>> _islandWindows;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly PrivacyConsentMonitor _privacyConsentMonitor;
 	private readonly WeatherService _weatherService;
 	private readonly PowerCoordinator _power;
-	private readonly Func<StatsSnapshot> _currentStats;
 	private readonly CalendarSubscriptionService _calendarSubscriptionService;
+	// Built after this coordinator; idle-face rendering only runs once the frame loop starts.
+	private SystemStatsCoordinator _systemStats = null!;
 
 	private readonly record struct IdleFaceReading(IdleShow Show, PrivacySnapshot Privacy, CultureInfo Culture)
 	{
@@ -44,11 +46,10 @@ internal sealed class IdleFaceCoordinator
 
 	internal IdleFaceCoordinator(
 		RuntimeSettingsStore settingsStore,
-		Func<IReadOnlyList<IslandWindow>> islandWindows,
+		IReadOnlyList<IslandWindow> islandWindows,
 		PrivacyConsentMonitor privacyConsentMonitor,
 		WeatherService weatherService,
 		PowerCoordinator power,
-		Func<StatsSnapshot> currentStats,
 		CalendarSubscriptionService calendarSubscriptionService)
 	{
 		_settingsStore = settingsStore;
@@ -56,9 +57,10 @@ internal sealed class IdleFaceCoordinator
 		_privacyConsentMonitor = privacyConsentMonitor;
 		_weatherService = weatherService;
 		_power = power;
-		_currentStats = currentStats;
 		_calendarSubscriptionService = calendarSubscriptionService;
 	}
+
+	internal void AttachCollaborators(SystemStatsCoordinator systemStats) => _systemStats = systemStats;
 
 	internal IdleFaceKind Kind => IdleFaceCatalog.ParseFaceKind(_settingsStore.Current.IdleShows);
 
@@ -69,7 +71,7 @@ internal sealed class IdleFaceCoordinator
 
 	internal bool HasVisible()
 	{
-		foreach (var window in _islandWindows())
+		foreach (var window in _islandWindows)
 			if (ShouldShow(window)) return true;
 		return false;
 	}
@@ -93,7 +95,7 @@ internal sealed class IdleFaceCoordinator
 		_lastIdleFace = reading;
 		if (idleFaceKind == IdleFaceKind.Pet)
 		{
-			foreach (IslandWindow item in _islandWindows())
+			foreach (IslandWindow item in _islandWindows)
 			{
 				if (!ShouldShow(item)) continue;
 				item.EnsurePetSession(IdleFaceCatalog.ParsePetKind(_settingsStore.Current.IdlePet));
@@ -107,7 +109,7 @@ internal sealed class IdleFaceCoordinator
 			return;
 		}
 		if (!sharedChanged) return;
-		foreach (IslandWindow item in _islandWindows())
+		foreach (IslandWindow item in _islandWindows)
 		{
 			if (ShouldShow(item))
 				item.NeedsRedraw = true;
@@ -149,7 +151,7 @@ internal sealed class IdleFaceCoordinator
 					Battery = (power.HasBattery, power.Percent, power.IsCharging)
 				};
 			case IdleFaceKind.Computer:
-				var stats = _currentStats();
+				var stats = _systemStats.Current;
 				return reading with { Stats = (MathF.Round(stats.Cpu, MidpointRounding.AwayFromZero), stats.CpuTemp,
 					MathF.Round(stats.Memory, MidpointRounding.AwayFromZero)) };
 			case IdleFaceKind.NextEvent:
@@ -183,7 +185,7 @@ internal sealed class IdleFaceCoordinator
 			_idleMediaStartedAt = nowSeconds;
 		}
 		bool shouldAnimate = IdleFaceCatalog.ShouldAnimate(Kind, snapshot.HasSession, snapshot.IsPlaying, mediaPaused ? (nowSeconds - _idleMediaStartedAt) : 0.0);
-		foreach (var window in _islandWindows())
+		foreach (var window in _islandWindows)
 			window.PanelController.SetAnimateIdleFace(shouldAnimate);
 	}
 
@@ -212,7 +214,7 @@ internal sealed class IdleFaceCoordinator
 			return 1000u;
 		}
 		uint delay = uint.MaxValue;
-		foreach (IslandWindow window in _islandWindows())
+		foreach (IslandWindow window in _islandWindows)
 		{
 			if (ShouldShow(window) && window.PetSession is { } session)
 				delay = Math.Min(delay, session.FrameIntervalMs(nowSeconds, !window.Renderer.ReduceMotion));
@@ -224,7 +226,7 @@ internal sealed class IdleFaceCoordinator
 	{
 		if (_notificationHudWasVisible && !notificationVisible && Kind == IdleFaceKind.Pet)
 		{
-			foreach (IslandWindow window in _islandWindows())
+			foreach (IslandWindow window in _islandWindows)
 				if (window.PetSession is not null)
 					window.NotifyPet(nowSeconds);
 		}

@@ -5,6 +5,8 @@ using System.Threading;
 using Glimbar.App.Features.Clipboard;
 using Glimbar.App.Features.Demo;
 using Glimbar.App.Features.Diagnostics;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Lifecycle;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.Settings;
 using Glimbar.App.Features.Shelf;
@@ -31,11 +33,11 @@ internal sealed class PhoneShareCoordinator : IDisposable
 	private readonly PerformanceDiagnosticsCoordinator _performance;
 	private readonly float _expandedWidth;
 	private readonly LiquidMorphService _liquidMorph;
-	private readonly Action<Action> _post;
-	private readonly Action _invalidateIsland;
 	// Built later in composition; sharing is wired by the lifecycle after all are constructed.
 	private DemoCoordinator _demo = null!;
 	private SettingsPreferencesCoordinator _settingsPreferences = null!;
+	private DisplayCoordinator _display = null!;
+	private LifecycleCoordinator _lifecycle = null!;
 	private PhoneDrawerWidget? _drawer;
 	private bool _receiving;
 	private volatile PhoneViewSnapshot _viewSnapshot = PhoneViewSnapshot.Empty;
@@ -52,9 +54,7 @@ internal sealed class PhoneShareCoordinator : IDisposable
 		NotificationCoordinator notifications,
 		PerformanceDiagnosticsCoordinator performance,
 		float expandedWidth,
-		LiquidMorphService liquidMorph,
-		Action<Action> post,
-		Action invalidateIsland)
+		LiquidMorphService liquidMorph)
 	{
 		_settingsCoordinator = settingsCoordinator;
 		_shelf = shelf;
@@ -63,14 +63,18 @@ internal sealed class PhoneShareCoordinator : IDisposable
 		_performance = performance;
 		_expandedWidth = expandedWidth;
 		_liquidMorph = liquidMorph;
-		_post = post;
-		_invalidateIsland = invalidateIsland;
 	}
 
-	internal void AttachCollaborators(DemoCoordinator demo, SettingsPreferencesCoordinator settingsPreferences)
+	internal void AttachCollaborators(
+		DemoCoordinator demo,
+		SettingsPreferencesCoordinator settingsPreferences,
+		DisplayCoordinator display,
+		LifecycleCoordinator lifecycle)
 	{
 		_demo = demo;
 		_settingsPreferences = settingsPreferences;
+		_display = display;
+		_lifecycle = lifecycle;
 	}
 
 	internal bool Receiving => _receiving;
@@ -81,16 +85,16 @@ internal sealed class PhoneShareCoordinator : IDisposable
 		if (_wired)
 			return;
 		_wired = true;
-		_server.StatusChanged += _invalidateIsland;
+		_server.StatusChanged += _display.InvalidateIsland;
 		_server.FileReceived += path =>
 		{
 			_shelf.EnqueuePhoneFile(path);
-			_invalidateIsland();
+			_display.InvalidateIsland();
 		};
 		_server.TextReceived += text =>
 		{
 			_clipboard.EnqueueIncomingText(text);
-			_invalidateIsland();
+			_display.InvalidateIsland();
 		};
 	}
 
@@ -108,7 +112,7 @@ internal sealed class PhoneShareCoordinator : IDisposable
 			if (!drawer.IsOpen())
 			{
 				int closedVersion = Volatile.Read(in _viewVersion);
-				_post(() =>
+				_lifecycle.PostToMainThread(() =>
 				{
 					if (closedVersion == _viewVersion)
 					{
@@ -164,7 +168,7 @@ internal sealed class PhoneShareCoordinator : IDisposable
 
 	private void ToggleSharing()
 	{
-		_post(() =>
+		_lifecycle.PostToMainThread(() =>
 		{
 			AppSettings settings = _settingsCoordinator.Current;
 			_settingsPreferences.ReplaceSettings(settings with { PhoneShareCopiedText = !settings.PhoneShareCopiedText });
@@ -207,7 +211,7 @@ internal sealed class PhoneShareCoordinator : IDisposable
 		window.PanelController.SelectPanel(CardPanel.Shelf);
 		window.SetHeldOpen(true);
 		GetDrawer().Open(window.GetCompactScreenBounds());
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	internal void Tick(double nowSeconds)
@@ -262,7 +266,7 @@ internal sealed class PhoneShareCoordinator : IDisposable
 	{
 		if (_wired)
 		{
-			_server.StatusChanged -= _invalidateIsland;
+			_server.StatusChanged -= _display.InvalidateIsland;
 			_wired = false;
 		}
 		_server.Dispose();

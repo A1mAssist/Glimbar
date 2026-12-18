@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Glimbar.App.Features.Demo;
+using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Lifecycle;
 using Glimbar.App.Features.Settings;
@@ -19,12 +20,11 @@ internal sealed class OnboardingCoordinator
 	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly TaskbarLayoutCoordinator _taskbarLayout;
 	private readonly TaskbarSceneCoordinator _taskbarScenes;
-	private readonly Action<Action> _post;
-	private readonly Action _invalidateIsland;
 	private readonly WelcomeTourService _welcomeTour;
 	private readonly SettingsWindowService _settingsWindow;
 	// Built after this coordinator; onboarding only runs once the lifecycle starts.
 	private DemoCoordinator _demo = null!;
+	private DisplayCoordinator _display = null!;
 	private LifecycleCoordinator _lifecycle = null!;
 	private bool _cardOpenedDuringOnboarding;
 
@@ -35,8 +35,6 @@ internal sealed class OnboardingCoordinator
 		IReadOnlyList<IslandWindow> islandWindows,
 		TaskbarLayoutCoordinator taskbarLayout,
 		TaskbarSceneCoordinator taskbarScenes,
-		Action<Action> post,
-		Action invalidateIsland,
 		WelcomeTourService welcomeTour,
 		SettingsWindowService settingsWindow)
 	{
@@ -46,15 +44,14 @@ internal sealed class OnboardingCoordinator
 		_islandWindows = islandWindows;
 		_taskbarLayout = taskbarLayout;
 		_taskbarScenes = taskbarScenes;
-		_post = post;
-		_invalidateIsland = invalidateIsland;
 		_welcomeTour = welcomeTour;
 		_settingsWindow = settingsWindow;
 	}
 
-	internal void AttachCollaborators(DemoCoordinator demo, LifecycleCoordinator lifecycle)
+	internal void AttachCollaborators(DemoCoordinator demo, DisplayCoordinator display, LifecycleCoordinator lifecycle)
 	{
 		_demo = demo;
+		_display = display;
 		_lifecycle = lifecycle;
 	}
 
@@ -82,7 +79,7 @@ internal sealed class OnboardingCoordinator
 			{
 				AppLogger.Log(completed ? "Welcome: completed." : "Welcome: closed.");
 				if (completed)
-					_post(StartTour);
+					_lifecycle.PostToMainThread(StartTour);
 			});
 	}
 
@@ -113,8 +110,8 @@ internal sealed class OnboardingCoordinator
 		{
 			TourActive = false;
 			SetTaskbarTourHidden(false);
-			_invalidateIsland();
-			_post(() => AppLogger.Log("Tour: done."));
+			_display.InvalidateIsland();
+			_lifecycle.PostToMainThread(() => AppLogger.Log("Tour: done."));
 		});
 	}
 

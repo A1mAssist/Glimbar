@@ -8,6 +8,8 @@ using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Demo;
 using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Focus;
+using Glimbar.App.Features.Lifecycle;
+using Glimbar.App.Features.Loop;
 using Glimbar.App.Features.Media;
 using Glimbar.App.Features.PhoneShare;
 using Glimbar.App.Features.Proxy;
@@ -70,8 +72,9 @@ internal sealed class SettingsPreferencesCoordinator
 	private readonly TaskbarLayoutCoordinator _taskbarLayout;
 	private readonly TaskbarPreviewCoordinator _taskbarPreviews;
 	private readonly BackgroundServicesCoordinator _backgroundServices;
-	private readonly Action _requestRedraw;
-	private readonly Action<IslandWindow> _applyAccessibilitySettings;
+	// Built after this coordinator; preferences are applied once the runtime starts.
+	private FrameLoopCoordinator _frameLoop = null!;
+	private LifecycleCoordinator _lifecycle = null!;
 
 	internal SettingsPreferencesCoordinator(
 		SettingsCoordinator settings,
@@ -106,8 +109,6 @@ internal sealed class SettingsPreferencesCoordinator
 		DisplayCoordinator display,
 		TaskbarLayoutCoordinator taskbarLayout,
 		TaskbarPreviewCoordinator taskbarPreviews,
-		Action requestRedraw,
-		Action<IslandWindow> applyAccessibilitySettings,
 		BackgroundServicesCoordinator backgroundServices)
 	{
 		_settings = settings;
@@ -142,9 +143,13 @@ internal sealed class SettingsPreferencesCoordinator
 		_display = display;
 		_taskbarLayout = taskbarLayout;
 		_taskbarPreviews = taskbarPreviews;
-		_requestRedraw = requestRedraw;
-		_applyAccessibilitySettings = applyAccessibilitySettings;
 		_backgroundServices = backgroundServices;
+	}
+
+	internal void AttachCollaborators(FrameLoopCoordinator frameLoop, LifecycleCoordinator lifecycle)
+	{
+		_frameLoop = frameLoop;
+		_lifecycle = lifecycle;
 	}
 
 	internal void ApplyPendingSettings(bool shuttingDown = false)
@@ -174,7 +179,7 @@ internal sealed class SettingsPreferencesCoordinator
 			ApplyRendererPreferences(window.Renderer, settings, theme);
 			window.SetAcrylicEnabled(theme.Acrylic);
 			window.HoverDelay = HoverDelays.FromMilliseconds(settings.HoverDelayMs);
-			_applyAccessibilitySettings(window);
+			_lifecycle.ApplyAccessibilitySettings(window);
 			ApplyPanelGeometry(window.PanelController, settings);
 			window.PanelController.SetIdleWidth(IdleFaceCatalog.GetMinWidth(IdleFaceCatalog.ParseFaceKind(settings.IdleShows), IslandMetrics.Default.IdleWidth));
 			window.PanelController.SetOverlayWidth(DisplayCoordinator.ComputeOverlayStripWidth(settings, window));
@@ -186,7 +191,7 @@ internal sealed class SettingsPreferencesCoordinator
 		_backgroundServices.ApplyIntegrationSettings(settings, previous);
 		_reminders.ApplyLayout();
 		ApplyHotkeySettings(settings, previous);
-		_requestRedraw();
+		_frameLoop.Redraw.Request();
 	}
 
 	internal void RefreshLanguageFonts(AppSettings settings)
@@ -223,7 +228,7 @@ internal sealed class SettingsPreferencesCoordinator
 			window.NeedsRedraw = true;
 		}
 		_desktopWidgets.InvalidateRenderCache();
-		_requestRedraw();
+		_frameLoop.Redraw.Request();
 	}
 
 	internal void ApplyPhoneDrawerTheme(PhoneDrawerWidget drawer, AppSettings settings)

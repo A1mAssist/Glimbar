@@ -23,23 +23,23 @@ internal sealed class SystemStatsCoordinator : IDisposable
 	private readonly MediaCoordinator _media;
 	private readonly SystemStatsReader _systemStatsReader = new SystemStatsReader();
 	private readonly FpsCounterPermission _fpsCounterPermission = new FpsCounterPermission();
-	private IdleFaceCoordinator _idleFace = null!;
+	private readonly IdleFaceCoordinator _idleFace;
 
 	internal SystemStatsCoordinator(
 		RuntimeSettingsStore settingsStore,
 		IReadOnlyList<IslandWindow> islandWindows,
 		DesktopWidgetCoordinator desktopWidgets,
 		WidgetCoordinator widgets,
-		MediaCoordinator media)
+		MediaCoordinator media,
+		IdleFaceCoordinator idleFace)
 	{
 		_settingsStore = settingsStore;
 		_islandWindows = islandWindows;
 		_desktopWidgets = desktopWidgets;
 		_widgets = widgets;
 		_media = media;
+		_idleFace = idleFace;
 	}
-
-	internal void AttachIdleFace(IdleFaceCoordinator idleFace) => _idleFace = idleFace;
 
 	internal StatsSnapshot Current => _systemStatsReader.Current;
 

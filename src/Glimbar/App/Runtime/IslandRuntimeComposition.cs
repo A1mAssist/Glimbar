@@ -328,11 +328,10 @@ internal sealed class IslandRuntimeComposition
 			_widgets);
 		idleFace = new IdleFaceCoordinator(
 			_settingsStore,
-			() => _islandWindows,
+			_islandWindows,
 			privacyConsentMonitor,
 			weatherService,
 			power,
-			() => systemStats!.Current,
 			calendarSubscriptionService);
 		StartupProfiler.RecordCheckpoint("App's fields made");
 		altTabRing = new AltTabRingCoordinator(
@@ -349,7 +348,9 @@ internal sealed class IslandRuntimeComposition
 			_islandWindows,
 			desktopWidgets,
 			_widgets,
-			_media);
+			_media,
+			idleFace);
+		idleFace.AttachCollaborators(systemStats);
 		graphicsRecovery = new GraphicsRecoveryCoordinator(
 			_islandWindows,
 			uptimeStopwatch,
@@ -444,8 +445,6 @@ internal sealed class IslandRuntimeComposition
 			_islandWindows,
 			_taskbarLayout,
 			_taskbarScenes,
-			PostToMainThread,
-			InvalidateIsland,
 			WindowServices.WelcomeTour,
 			WindowServices.Settings);
 		cardRecorder = new CardRecorderCoordinator(
@@ -469,8 +468,6 @@ internal sealed class IslandRuntimeComposition
 			_settingsStore,
 			_islandWindows,
 			uptimeStopwatch,
-			InvalidateIsland,
-			PostToMainThread,
 			notifications,
 			shareSheetService);
 		capture = new CaptureCoordinator(
@@ -491,9 +488,7 @@ internal sealed class IslandRuntimeComposition
 			notifications,
 			performance,
 			islandMetrics.ExpandedWidth,
-			liquidMorph,
-			PostToMainThread,
-			InvalidateIsland);
+			liquidMorph);
 		clipboard.AttachCollaborators(phoneShare);
 		demo = new DemoCoordinator(
 			_settingsStore,
@@ -823,10 +818,7 @@ internal sealed class IslandRuntimeComposition
 			_display,
 			_taskbarLayout,
 			_taskbarPreviews,
-			() => _frameLoop!.Redraw.Request(),
-			window => _lifecycle!.ApplyAccessibilitySettings(window),
 			backgroundServices);
-		phoneShare.AttachCollaborators(demo, settingsPreferences);
 		cardRecorder.AttachCollaborators(settingsPreferences, _display);
 		_frameLoop = new FrameLoopCoordinator(
 			_settingsStore,
@@ -875,7 +867,7 @@ internal sealed class IslandRuntimeComposition
 			_wallpaper,
 			_widgets);
 		audio.AttachCollaborators(demo, _controlList, activity, _frameLoop.Redraw);
-		shelf.AttachCollaborators(_frameLoop.Redraw, phoneShare);
+		shelf.AttachCollaborators(_frameLoop, _display, phoneShare);
 		capture.AttachCollaborators(_frameLoop.Redraw, _display);
 		reminders.AttachCollaborators(_display, _frameLoop.Redraw);
 		notifications.AttachCollaborators(_display, shelf, capture);
@@ -893,7 +885,6 @@ internal sealed class IslandRuntimeComposition
 		_taskbarLayout.AttachCollaborators(cardRecorder, _taskbarScenes, taskbarFlyouts, _display);
 		hud.AttachCollaborators(_display, _frameLoop.Redraw);
 		focus.AttachCollaborators(_display, _widgets);
-		systemStats.AttachIdleFace(idleFace);
 		memory.AttachCollaborators(_display, _cardWarmUp, _wallpaper);
 		desktopSnow.AttachDesktopWidgets(desktopWidgets);
 		altTabRing.AttachDisplay(_display);
@@ -951,7 +942,9 @@ internal sealed class IslandRuntimeComposition
 			_cardWarmUp,
 			_media,
 			altTabRing);
-		onboarding.AttachCollaborators(demo, _lifecycle);
+		onboarding.AttachCollaborators(demo, _display, _lifecycle);
+		phoneShare.AttachCollaborators(demo, settingsPreferences, _display, _lifecycle);
+		settingsPreferences.AttachCollaborators(_frameLoop, _lifecycle);
 		updates.AttachCollaborators(_lifecycle, demo);
 		graphicsRecovery.AttachCollaborators(_wallpaper, _lifecycle);
 		_tray.AttachCollaborators(_display, _frameLoop.Redraw, _lifecycle);

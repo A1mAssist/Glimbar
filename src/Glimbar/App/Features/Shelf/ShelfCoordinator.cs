@@ -7,6 +7,8 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Loop;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.PhoneShare;
 using Glimbar.App.Runtime;
@@ -26,13 +28,13 @@ internal sealed class ShelfCoordinator : IDisposable
 	private readonly RuntimeSettingsStore _settingsStore;
 	private readonly IReadOnlyList<IslandWindow> _windows;
 	private readonly Stopwatch _uptimeStopwatch;
-	private readonly Action _invalidateIsland;
-	private readonly Action<Action> _postToMainThread;
 	private readonly NotificationCoordinator _notifications;
 	private readonly ShareSheetService _shareSheet;
 	private readonly Func<string, SKImage?> _thumbnailProvider;
 	// Built after this coordinator; shelf events only arrive once the runtime is wired.
 	private RedrawRequest _redraw = null!;
+	private FrameLoopCoordinator _frameLoop = null!;
+	private DisplayCoordinator _display = null!;
 	private PhoneShareCoordinator _phoneShare = null!;
 
 	private readonly ShelfService _service = new();
@@ -49,24 +51,22 @@ internal sealed class ShelfCoordinator : IDisposable
 		RuntimeSettingsStore settingsStore,
 		IReadOnlyList<IslandWindow> windows,
 		Stopwatch uptimeStopwatch,
-		Action invalidateIsland,
-		Action<Action> postToMainThread,
 		NotificationCoordinator notifications,
 		ShareSheetService shareSheet)
 	{
 		_settingsStore = settingsStore;
 		_windows = windows;
 		_uptimeStopwatch = uptimeStopwatch;
-		_invalidateIsland = invalidateIsland;
-		_postToMainThread = postToMainThread;
 		_notifications = notifications;
 		_shareSheet = shareSheet;
 		_thumbnailProvider = _thumbnails.GetOrRequest;
 	}
 
-	internal void AttachCollaborators(RedrawRequest redraw, PhoneShareCoordinator phoneShare)
+	internal void AttachCollaborators(FrameLoopCoordinator frameLoop, DisplayCoordinator display, PhoneShareCoordinator phoneShare)
 	{
-		_redraw = redraw;
+		_frameLoop = frameLoop;
+		_redraw = frameLoop.Redraw;
+		_display = display;
 		_phoneShare = phoneShare;
 	}
 
@@ -87,7 +87,7 @@ internal sealed class ShelfCoordinator : IDisposable
 	internal void AttachWindow(IslandWindow window)
 	{
 		_service.AttachDropTarget(window.Overlay.Handle);
-		_service.ItemsChanged += _invalidateIsland;
+		_service.ItemsChanged += _display.InvalidateIsland;
 		_service.ItemsChanged += () =>
 		{
 			_selection = _selection.Retain(GetShelfPaths());
@@ -106,7 +106,7 @@ internal sealed class ShelfCoordinator : IDisposable
 		_thumbnails.ThumbnailReady += () =>
 		{
 			_redraw.Request();
-			_invalidateIsland();
+			_display.InvalidateIsland();
 		};
 		_service.ItemsChanged += () =>
 		{
@@ -258,7 +258,7 @@ internal sealed class ShelfCoordinator : IDisposable
 			if (shelfIndex >= 0)
 			{
 				IReadOnlyList<string> selectedPaths = _selection.VisiblePaths(GetShelfPaths(), _service.Items[shelfIndex].Path);
-				_postToMainThread(() =>
+				_frameLoop.Post(() =>
 				{
 					try
 					{
@@ -273,7 +273,7 @@ internal sealed class ShelfCoordinator : IDisposable
 						string notificationLabel = selectedPaths.Count == 1
 							? Path.GetFileName(selectedPaths[0])
 							: $"{GlimbarLocalization.Translate("Files")}: {selectedPaths.Count}";
-						_postToMainThread(() =>
+						_frameLoop.Post(() =>
 						{
 							_notifications.Show(GlimbarLocalization.Translate("Copied"), notificationLabel, null, 0f, NoticeGlyph.Files);
 						});
@@ -281,7 +281,7 @@ internal sealed class ShelfCoordinator : IDisposable
 					catch (Exception exception) when (exception is ExternalException or IOException)
 					{
 						AppLogger.Log("Copy shelf files: " + exception.Message);
-						_postToMainThread(() =>
+						_frameLoop.Post(() =>
 						{
 							_notifications.Show(GlimbarLocalization.Translate("Could not copy"), exception.Message, null, 0f, NoticeGlyph.Warning);
 						});
@@ -298,7 +298,7 @@ internal sealed class ShelfCoordinator : IDisposable
 		if (update.Count != 0 && _pathsBeingAdded.Count <= 0)
 		{
 			OpenShelfPanel(_windows[0]);
-			_invalidateIsland();
+			_display.InvalidateIsland();
 		}
 	}
 
@@ -308,7 +308,7 @@ internal sealed class ShelfCoordinator : IDisposable
 		{
 			OpenShelfPanel(_windows[0]);
 		}
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	private static int FindReferenceIndex<TItem>(IReadOnlyList<TItem> previous, int index, IReadOnlyList<TItem> current) where TItem : class
