@@ -50,6 +50,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 {
 	private readonly RuntimeSettingsStore _settingsStore;
 	private readonly List<IslandWindow> _islandWindows;
+	private readonly IslandPanelState _panelState;
 	private readonly IslandMetrics _islandMetrics;
 	private readonly WindowServiceComposition _windowServices;
 	private readonly LiquidMorphService _liquidMorph;
@@ -160,6 +161,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 	{
 		_settingsStore = settingsStore;
 		_islandWindows = islandWindows;
+		_panelState = new IslandPanelState(islandWindows);
 		_islandMetrics = islandMetrics;
 		_windowServices = windowServices;
 		_liquidMorph = liquidMorph;
@@ -350,7 +352,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		{
 			PostToMainThread(() =>
 			{
-				if (_settings.ShowBrightnessHud && !HasOpenControlsPanel())
+				if (_settings.ShowBrightnessHud && !_panelState.HasOpenControlsPanel())
 				{
 					_hud.Show(HudKind.Brightness, _islandMetrics.HudSeconds, "");
 				}
@@ -454,17 +456,6 @@ internal sealed class LifecycleCoordinator : IDisposable
 			DisplayPixelGeometry.InvalidateCache();
 			_frameLoop.Redraw.Request();
 		});
-	}
-
-	private bool HasOpenControlsPanel()
-	{
-		foreach (IslandWindow window in _islandWindows)
-		{
-			if (!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded
-				&& window.PanelController.CurrentPanel == CardPanel.Controls)
-				return true;
-		}
-		return false;
 	}
 
 	public void Dispose()

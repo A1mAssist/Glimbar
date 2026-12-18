@@ -8,14 +8,17 @@ using Glimbar.App.Features.Capture;
 using Glimbar.App.Features.Clipboard;
 using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Diagnostics;
+using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Media;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.PhoneShare;
 using Glimbar.App.Features.Proxy;
 using Glimbar.App.Features.Reminders;
+using Glimbar.App.Features.Settings;
 using Glimbar.App.Features.Shelf;
 using Glimbar.App.Features.Wallpaper;
+using Glimbar.App.Features.Widgets;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.UiSupport;
 using Glimbar.Core.Widgets.Data;
@@ -30,8 +33,8 @@ namespace Glimbar.App.Features.Background;
 
 internal sealed class BackgroundServicesCoordinator : IDisposable
 {
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<IReadOnlyList<IslandWindow>> _islandWindows;
+	private readonly SettingsCoordinator _settingsCoordinator;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly AudioCoordinator _audio;
 	private readonly CardRecorderCoordinator _cardRecorder;
 	private readonly PerformanceDiagnosticsCoordinator _performance;
@@ -51,11 +54,9 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 	private readonly HudCoordinator _hud;
 	private readonly DisplayBrightnessController _displayBrightnessController;
 	private readonly CalendarSubscriptionService _calendarSubscriptionService;
-	private readonly Action<Action<CardPanelController>> _forEachCardPanel;
-	private readonly Func<CardPanel, bool> _isCardPanelExpanded;
-	private readonly Func<bool> _hasOpenControlsPanel;
-	private readonly Func<IslandWindow, bool> _isControlsPanelOpen;
-	private readonly Func<bool> _isWidgetPanelVisible;
+	private readonly DisplayCoordinator _display;
+	private readonly WidgetCoordinator _widgets;
+	private readonly IslandPanelState _panelState;
 	private readonly Action _invalidateIsland;
 	private readonly ExportFolderWatcher _exportFolderWatcher;
 	private readonly NotifyEndpointServer _notifyEndpoint = new NotifyEndpointServer();
@@ -69,8 +70,8 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 	private IslandWindow? _brightnessDragWindow;
 
 	internal BackgroundServicesCoordinator(
-		Func<AppSettings> settings,
-		Func<IReadOnlyList<IslandWindow>> islandWindows,
+		SettingsCoordinator settingsCoordinator,
+		IReadOnlyList<IslandWindow> islandWindows,
 		Stopwatch uptimeStopwatch,
 		AudioCoordinator audio,
 		CardRecorderCoordinator cardRecorder,
@@ -91,14 +92,12 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 		HudCoordinator hud,
 		DisplayBrightnessController displayBrightnessController,
 		CalendarSubscriptionService calendarSubscriptionService,
-		Action<Action<CardPanelController>> forEachCardPanel,
-		Func<CardPanel, bool> isCardPanelExpanded,
-		Func<bool> hasOpenControlsPanel,
-		Func<IslandWindow, bool> isControlsPanelOpen,
-		Func<bool> isWidgetPanelVisible,
+		DisplayCoordinator display,
+		WidgetCoordinator widgets,
+		IslandPanelState panelState,
 		Action invalidateIsland)
 	{
-		_settings = settings;
+		_settingsCoordinator = settingsCoordinator;
 		_islandWindows = islandWindows;
 		_audio = audio;
 		_cardRecorder = cardRecorder;
@@ -119,11 +118,9 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 		_hud = hud;
 		_displayBrightnessController = displayBrightnessController;
 		_calendarSubscriptionService = calendarSubscriptionService;
-		_forEachCardPanel = forEachCardPanel;
-		_isCardPanelExpanded = isCardPanelExpanded;
-		_hasOpenControlsPanel = hasOpenControlsPanel;
-		_isControlsPanelOpen = isControlsPanelOpen;
-		_isWidgetPanelVisible = isWidgetPanelVisible;
+		_display = display;
+		_widgets = widgets;
+		_panelState = panelState;
 		_invalidateIsland = invalidateIsland;
 		_exportFolderWatcher = new ExportFolderWatcher(uptimeStopwatch);
 	}
@@ -255,7 +252,7 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 		{
 			_currentEventRemaining = "";
 		}
-		else if (_settings().MeetingCountdown && nowSeconds >= _nextEventRefreshAt)
+		else if (_settingsCoordinator.Current.MeetingCountdown && nowSeconds >= _nextEventRefreshAt)
 		{
 			_nextEventRefreshAt = nowSeconds + 15.0;
 			DateTimeOffset now = DateTimeOffset.Now;
@@ -278,12 +275,12 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 				_priceTicker = new PriceTicker();
 				_priceTicker.QuotesChanged += _invalidateIsland;
 				_priceTicker.AlertTriggered += symbol => _notifications.Show(GlimbarLocalization.Translate("Price alert"), symbol, null, 0f, NoticeGlyph.Chart);
-				_priceTicker.SetWidgetPanelVisible(_isWidgetPanelVisible());
+				_priceTicker.SetWidgetPanelVisible(_widgets.IsWidgetPanelVisible());
 			}
 			_priceTicker.ConfigureSymbolsAndAlerts(expression);
 		}
 		bool visible = _priceTicker?.HasSymbols() == true;
-		_forEachCardPanel(panel => panel.SetTickerStripVisible(visible));
+		_display.ForEachCardPanel(panel => panel.SetTickerStripVisible(visible));
 	}
 
 	private void HandleTilePayload(TilePayload payload)
@@ -304,8 +301,8 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 
 	private void TickDeviceControls(double nowSeconds)
 	{
-		bool callOpen = _isCardPanelExpanded(CardPanel.Call);
-		bool controlsOpen = _hasOpenControlsPanel();
+		bool callOpen = _panelState.IsExpanded(CardPanel.Call);
+		bool controlsOpen = _panelState.HasOpenControlsPanel();
 		_audio.Tick(nowSeconds, callOpen, controlsOpen,
 			ControlTileLayout.HasAudioDeviceSelector(_quickSettings.BuildControlTiles()));
 		_controlList.Tick(nowSeconds, controlsOpen);
@@ -313,9 +310,9 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 		if (controlsOpen)
 		{
 			IslandWindow? window = null;
-			foreach (IslandWindow candidate in _islandWindows())
+			foreach (IslandWindow candidate in _islandWindows)
 			{
-				if (_isControlsPanelOpen(candidate))
+				if (IslandPanelState.IsControlsPanelOpen(candidate))
 				{
 					window = candidate;
 					break;
@@ -344,7 +341,7 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 				if (_tileBoard.Count != 0) _tileBoard = _tileBoard.RemoveExpired(DateTimeOffset.Now);
 		}
 		bool hasTiles = _tileBoard.Count > 0;
-		foreach (IslandWindow window in _islandWindows())
+		foreach (IslandWindow window in _islandWindows)
 			window.PanelController.SetTilesEnabled(hasTiles);
 	}
 
@@ -360,7 +357,7 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 	{
 		if (_hud.HasPending(HudKind.Volume)) return true;
 		if (_hud.Kind == HudKind.Volume && _hud.VisibleUntil > nowSeconds) return true;
-		foreach (IslandWindow window in _islandWindows())
+		foreach (IslandWindow window in _islandWindows)
 			if (window.PanelController.HudProgress > 0.001f)
 				return true;
 		return false;

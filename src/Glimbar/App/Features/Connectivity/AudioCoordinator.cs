@@ -30,10 +30,8 @@ internal sealed class AudioCoordinator : IDisposable
 	private readonly Action _invalidateIsland;
   private readonly HudCoordinator _hud;
   private readonly NotificationCoordinator _notifications;
-	private readonly Func<CardPanel, bool> _isPanelVisible;
-	private readonly Func<CardPanel, bool> _isPanelExpanded;
+	private readonly IslandPanelState _panelState;
   private readonly PrivacyConsentMonitor _privacyConsent;
-	private readonly Func<bool> _hasOpenVolumeControl;
 	private readonly float _hudSeconds;
 	// Built later in composition; audio starts no monitoring until the lifecycle runs.
 	private DemoCoordinator _demo = null!;
@@ -70,10 +68,8 @@ internal sealed class AudioCoordinator : IDisposable
 		Action invalidateIsland,
     HudCoordinator hud,
     NotificationCoordinator notifications,
-		Func<CardPanel, bool> isPanelVisible,
-		Func<CardPanel, bool> isPanelExpanded,
+		IslandPanelState panelState,
     PrivacyConsentMonitor privacyConsent,
-		Func<bool> hasOpenVolumeControl,
 		float hudSeconds)
 	{
 		_settingsStore = settingsStore;
@@ -82,10 +78,8 @@ internal sealed class AudioCoordinator : IDisposable
 		_invalidateIsland = invalidateIsland;
     _hud = hud;
     _notifications = notifications;
-		_isPanelVisible = isPanelVisible;
-		_isPanelExpanded = isPanelExpanded;
+		_panelState = panelState;
     _privacyConsent = privacyConsent;
-		_hasOpenVolumeControl = hasOpenVolumeControl;
 		_hudSeconds = hudSeconds;
 	}
 
@@ -170,7 +164,7 @@ internal sealed class AudioCoordinator : IDisposable
 			callState.SpeakerLevel = 0.25f + 0.2f * MathF.Sin((float)nowSeconds * 2.3f);
 			return callState;
 		}
-		if (!_isPanelExpanded(CardPanel.Call)) return callState;
+		if (!_panelState.IsExpanded(CardPanel.Call)) return callState;
 		callState.MicLevel = _audioSessionMonitor.GetLatestPeakLevel();
 		callState.SpeakerLevel = _audioOutputService.PollPeakLevel();
 		return callState;
@@ -182,7 +176,7 @@ internal sealed class AudioCoordinator : IDisposable
 			_microphoneTest.Stop();
 		if (callOpen && (_audioSessionMonitor.GetLatestPeakLevel() > 0.003f || _audioOutputService.PollPeakLevel() > 0.003f))
 			_redraw.Request();
-		if (_devicePickerState.Kind != DevicePickerKind.None && !_isPanelVisible(_devicePickerCardPanel))
+		if (_devicePickerState.Kind != DevicePickerKind.None && !_panelState.IsVisible(_devicePickerCardPanel))
 			_devicePickerState = DevicePickerState.Empty;
 		if ((callOpen || (controlsOpen && controlsHasAudioSelector)) && nowSeconds >= _nextAudioRefreshAt)
 		{
@@ -358,7 +352,7 @@ internal sealed class AudioCoordinator : IDisposable
 		if (_volumeFlyoutHider.IsProbing()) return;
 		AppSettings settings = _settingsStore.Current;
 		if (settings.ReplaceVolumeFlyout) _volumeFlyoutHider.KeepFlyoutsHidden();
-		if (settings.ShowVolumeHud && !_hasOpenVolumeControl())
+		if (settings.ShowVolumeHud && !_panelState.HasOpenVolumeControl())
 		{
 			if (TaskbarActivator.LoopDebugEnabled)
 			{

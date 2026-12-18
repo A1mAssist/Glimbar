@@ -127,56 +127,11 @@ internal sealed class IslandRuntimeComposition
 			TaskbarActivator.ActivateWindow(window);
 	}
 
-	private bool IsCardPanelExpanded(CardPanel panel)
-	{
-		foreach (IslandWindow window in _islandWindows)
-			if (!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == panel)
-				return true;
-		return false;
-	}
-
-	private bool IsCardPanelVisible(CardPanel panel)
-	{
-		foreach (IslandWindow window in _islandWindows)
-			if (!window.IsHidden && (window.PanelController.Mode == IslandMode.Expanded || window.PanelController.IsFadingOutPanel) && window.PanelController.CurrentPanel == panel)
-				return true;
-		return false;
-	}
-
-	private bool HasOpenControlsPanel()
-	{
-		foreach (IslandWindow window in _islandWindows)
-			if (IsControlsPanelOpen(window))
-				return true;
-		return false;
-	}
-
-	private bool HasOpenVolumeControl()
-	{
-		foreach (IslandWindow window in _islandWindows)
-			if (IsControlsPanelOpen(window) || IsMediaPanelOpen(window))
-				return true;
-		return false;
-	}
-
-	private bool HasOpenMediaPanel()
-	{
-		foreach (IslandWindow window in _islandWindows)
-			if (IsMediaPanelOpen(window))
-				return true;
-		return false;
-	}
-
-	private static bool IsControlsPanelOpen(IslandWindow window) =>
-		!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == CardPanel.Controls;
-
-	private static bool IsMediaPanelOpen(IslandWindow window) =>
-		!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == CardPanel.Media;
-
 	private void Build()
 	{
 		var isLowEndHardware = Environment.GetEnvironmentVariable("GLIMBAR_LOW_END") == "1" || global::Glimbar.Core.Media.Lyrics.HardwareCapabilityGate.IsAllowed(Environment.ProcessorCount, System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
 		var islandMetrics = IslandMetrics.Default;
+		IslandPanelState panelState = new(_islandWindows);
 		LiquidMorphService liquidMorph = new();
 		_ = StartupProfiler.RecordCheckpointAndContinue("fields begin");
 		var trayIconReader = new TrayIconReader();
@@ -324,10 +279,8 @@ internal sealed class IslandRuntimeComposition
 			InvalidateIsland,
       hud,
       notifications,
-			IsCardPanelVisible,
-			IsCardPanelExpanded,
+			panelState,
       privacyConsentMonitor,
-			HasOpenVolumeControl,
 			islandMetrics.HudSeconds);
 		quickSettings = new QuickSettingsCoordinator(
 			_settingsStore,
@@ -347,7 +300,7 @@ internal sealed class IslandRuntimeComposition
 			connectivity,
 			power,
 			quickSettings,
-			IsCardPanelVisible,
+			panelState,
 			InvalidateIsland,
 			OpenPath,
 			audio.CloseDevicePicker,
@@ -395,7 +348,7 @@ internal sealed class IslandRuntimeComposition
 				if (_taskbarScenes.PrimaryScene is { } scene) scene.Extras.Artwork = null;
 				foreach (var secondary in _taskbarScenes.ScenesByOverlay.Values) secondary.Extras.Artwork = null;
 			},
-			HasOpenMediaPanel,
+			panelState,
 			() => focus.IsActive(),
 			() => audio.VolumeSnapshot,
 			() => audio.QueueMuteToggle(),
@@ -570,7 +523,7 @@ internal sealed class IslandRuntimeComposition
 			() => _taskbarPreviews.ActiveTarget);
 		proxyCoordinator = new ProxyCoordinator(
 			() => new ProxySurfaceState(
-				IsCardPanelVisible(CardPanel.Proxy),
+				panelState.IsVisible(CardPanel.Proxy),
 				_widgets.IsWidgetPanelVisibleFor(WidgetTiles.Proxy),
 				desktopWidgets.IsVisible(WidgetTiles.Proxy)),
 			PostToMainThread,
@@ -970,8 +923,8 @@ internal sealed class IslandRuntimeComposition
 		_taskbarScenes.AttachCollaborators(_taskbarLayout, _media);
 		performance.AttachCollaborators(_display, cardRecorder, _wallpaper, taskbarFlyouts, capture, phoneShare, desktopWidgets);
 		backgroundServices = new BackgroundServicesCoordinator(
-			() => _settings,
-			() => _islandWindows,
+			_settingsCoordinator,
+			_islandWindows,
 			uptimeStopwatch,
 			audio,
 			cardRecorder,
@@ -992,11 +945,9 @@ internal sealed class IslandRuntimeComposition
 			hud,
 			displayBrightnessController,
 			calendarSubscriptionService,
-			_display.ForEachCardPanel,
-			IsCardPanelExpanded,
-			HasOpenControlsPanel,
-			IsControlsPanelOpen,
-			_widgets.IsWidgetPanelVisible,
+			_display,
+			_widgets,
+			panelState,
 			InvalidateIsland);
 		activity = new LiveActivityCoordinator(
 			() => _settings,

@@ -23,7 +23,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 	private readonly Action<Func<AppSettings, AppSettings>> _queueSettingsEdit;
 	private readonly Action<MediaSnapshot, double> _updateIdleMediaState;
 	private readonly Action _clearTaskbarArtwork;
-	private readonly Func<bool> _hasOpenMediaPanel;
+	private readonly IslandPanelState _panelState;
 	private readonly Func<bool> _focusActive;
 	private readonly Func<VolumeSnapshot> _audioVolume;
 	private readonly Action _queueMuteToggle;
@@ -55,7 +55,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 		Action<Func<AppSettings, AppSettings>> queueSettingsEdit,
 		Action<MediaSnapshot, double> updateIdleMediaState,
 		Action clearTaskbarArtwork,
-		Func<bool> hasOpenMediaPanel,
+		IslandPanelState panelState,
 		Func<bool> focusActive,
 		Func<VolumeSnapshot> audioVolume,
 		Action queueMuteToggle,
@@ -72,7 +72,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 		_queueSettingsEdit = queueSettingsEdit;
 		_updateIdleMediaState = updateIdleMediaState;
 		_clearTaskbarArtwork = clearTaskbarArtwork;
-		_hasOpenMediaPanel = hasOpenMediaPanel;
+		_panelState = panelState;
 		_focusActive = focusActive;
 		_audioVolume = audioVolume;
 		_queueMuteToggle = queueMuteToggle;
@@ -181,7 +181,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 
 	internal void TickAudio(double nowSeconds)
 	{
-		bool mediaPanelVisible = _hasOpenMediaPanel();
+		bool mediaPanelVisible = _panelState.HasOpenMediaPanel();
 		bool compactVisualizerVisible = false;
 		IReadOnlyList<IslandWindow> windows = _windows();
 		foreach (IslandWindow window in windows)

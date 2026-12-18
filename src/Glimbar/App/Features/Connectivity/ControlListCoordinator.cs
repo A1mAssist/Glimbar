@@ -16,7 +16,7 @@ internal sealed class ControlListCoordinator : IDisposable
 	private readonly DeviceConnectivityCoordinator _connectivity;
 	private readonly PowerCoordinator _power;
 	private readonly QuickSettingsCoordinator _quickSettings;
-	private readonly Func<CardPanel, bool> _isPanelVisible;
+	private readonly IslandPanelState _panelState;
 	private readonly Action _invalidateIsland;
 	private readonly Action<string> _openPath;
 	private readonly Action _closeDevicePicker;
@@ -34,7 +34,7 @@ internal sealed class ControlListCoordinator : IDisposable
 		DeviceConnectivityCoordinator connectivity,
 		PowerCoordinator power,
 		QuickSettingsCoordinator quickSettings,
-		Func<CardPanel, bool> isPanelVisible,
+		IslandPanelState panelState,
 		Action invalidateIsland,
 		Action<string> openPath,
 		Action closeDevicePicker,
@@ -43,7 +43,7 @@ internal sealed class ControlListCoordinator : IDisposable
 		_connectivity = connectivity;
 		_power = power;
 		_quickSettings = quickSettings;
-		_isPanelVisible = isPanelVisible;
+		_panelState = panelState;
 		_invalidateIsland = invalidateIsland;
 		_openPath = openPath;
 		_closeDevicePicker = closeDevicePicker;
@@ -123,7 +123,7 @@ internal sealed class ControlListCoordinator : IDisposable
 	{
 		_power.Tick(nowSeconds, active);
 		if (_kind == ControlListKind.None) return;
-		if (!_isPanelVisible(CardPanel.Controls))
+			if (!_panelState.IsVisible(CardPanel.Controls))
 		{
 			Close();
 			return;
