@@ -25,6 +25,10 @@ internal sealed class RecordingSourceSet : IDisposable
 
 		public TimestampStabilizer Clock { get; set; }
 
+		public float[] DecodeBuffer = Array.Empty<float>();
+
+		public float[] ResampleBuffer = Array.Empty<float>();
+
 		public RecordingSource(string name, WasapiCapture capture, WaveFormat format, AudioResampler resampler, TimestampStabilizer clock)
 		{
 			this.Name = name;
@@ -101,6 +105,8 @@ internal sealed class RecordingSourceSet : IDisposable
 	{
 		return _sources.Count > 0;
 	}
+
+	public long LimitedSampleCount => _buffer.LimitedSamples;
 
 	public static TimeSpan GetMonotonicTime()
 	{
@@ -194,14 +200,19 @@ internal sealed class RecordingSourceSet : IDisposable
 	{
 		try
 		{
-			float[] samples = DecodeSamples(source.Format, e.Buffer, e.BytesRecorded);
-			int sourceFrames = samples.Length / source.Format.Channels;
+			int decodedSamples = DecodeSamples(source.Format, e.Buffer, e.BytesRecorded, ref source.DecodeBuffer);
+			int sourceFrames = decodedSamples / source.Format.Channels;
 			if (sourceFrames <= 0)
 			{
 				return;
 			}
-			float[] resampled = source.Resampler.Process(samples);
-			int outputFrames = resampled.Length / 2;
+			int capacity = source.Resampler.OutputSampleCapacity(decodedSamples);
+			if (source.ResampleBuffer.Length < capacity)
+			{
+				source.ResampleBuffer = new float[capacity];
+			}
+			int resampledSamples = source.Resampler.Process(source.DecodeBuffer.AsSpan(0, decodedSamples), source.ResampleBuffer);
+			int outputFrames = resampledSamples / 2;
 			if (outputFrames <= 0)
 			{
 				return;
@@ -210,7 +221,7 @@ internal sealed class RecordingSourceSet : IDisposable
 			long firstFrame = source.Clock.Stabilize((long)Math.Round(blockStart.TotalSeconds * SampleRateHz), outputFrames);
 			lock (_gate)
 			{
-				_buffer.Write(firstFrame, resampled);
+				_buffer.Write(firstFrame, source.ResampleBuffer.AsSpan(0, resampledSamples));
 			}
 		}
 		catch (Exception exception)
@@ -219,41 +230,48 @@ internal sealed class RecordingSourceSet : IDisposable
 		}
 	}
 
-	private static float[] DecodeSamples(WaveFormat format, byte[] buffer, int bytesRecorded)
+	private static int DecodeSamples(WaveFormat format, byte[] buffer, int bytesRecorded, ref float[] destination)
 	{
 		int bytesPerSample = format.BitsPerSample / 8;
 		if (bytesPerSample <= 0)
 		{
-			return Array.Empty<float>();
+			return 0;
 		}
 		bool isFloat = format.Encoding == WaveFormatEncoding.IeeeFloat || (format is WaveFormatExtensible waveFormatExtensible && waveFormatExtensible.SubFormat == new Guid("00000003-0000-0010-8000-00aa00389b71"));
 		int sampleCount = bytesRecorded / bytesPerSample;
+		if (sampleCount <= 0)
+		{
+			return 0;
+		}
+		if (destination.Length < sampleCount)
+		{
+			destination = new float[sampleCount];
+		}
 		if (isFloat && bytesPerSample == 4)
 		{
-			return MemoryMarshal.Cast<byte, float>(buffer.AsSpan(0, sampleCount * 4)).ToArray();
+			MemoryMarshal.Cast<byte, float>(buffer.AsSpan(0, sampleCount * 4)).CopyTo(destination.AsSpan(0, sampleCount));
+			return sampleCount;
 		}
 		if (isFloat && bytesPerSample == 8)
 		{
 			ReadOnlySpan<double> doubles = MemoryMarshal.Cast<byte, double>(buffer.AsSpan(0, sampleCount * 8));
-			float[] converted = new float[sampleCount];
 			for (int index = 0; index < sampleCount; index++)
 			{
-				converted[index] = (float)doubles[index];
+				destination[index] = (float)doubles[index];
 			}
-			return converted;
+			return sampleCount;
 		}
-		float[] samples = new float[sampleCount];
 		for (int index = 0; index < sampleCount; index++)
 		{
 			int offset = index * bytesPerSample;
-			samples[index] = (isFloat ? BitConverter.ToSingle(buffer, offset) : (bytesPerSample switch
+			destination[index] = (isFloat ? BitConverter.ToSingle(buffer, offset) : (bytesPerSample switch
 			{
 				3 => (float)(((buffer[offset] << 8) | (buffer[offset + 1] << 16) | (buffer[offset + 2] << 24)) >> 8) / 8388608f,
 				2 => (float)BitConverter.ToInt16(buffer, offset) / 32768f,
 				_ => (float)BitConverter.ToInt32(buffer, offset) / 2.1474836E+09f,
 			}));
 		}
-		return samples;
+		return sampleCount;
 	}
 
 	public (TimeSpan At, byte[] Pcm)? ReadNextPcmSample(TimeSpan recordingStart, Func<TimeSpan?> getStopTime)
@@ -276,10 +294,10 @@ internal sealed class RecordingSourceSet : IDisposable
 			}
 			Thread.Sleep((waitTime < TimeSpan.FromMilliseconds(ReadWaitSliceMilliseconds)) ? waitTime : TimeSpan.FromMilliseconds(ReadWaitSliceMilliseconds));
 		}
-		float[] samples;
+		Span<float> samples = stackalloc float[FramesPerSample * ChannelCount];
 		lock (_gate)
 		{
-			samples = _buffer.Read(_nextFrame, FramesPerSample);
+			_buffer.Read(_nextFrame, samples);
 		}
 		_nextFrame += FramesPerSample;
 		return (timestamp, EncodePcm16(samples));
@@ -295,7 +313,7 @@ internal sealed class RecordingSourceSet : IDisposable
 		return _startTime + TimeSpan.FromTicks(frameIndex * TimeSpan.TicksPerSecond / SampleRateHz);
 	}
 
-	private static byte[] EncodePcm16(float[] samples)
+	private static byte[] EncodePcm16(ReadOnlySpan<float> samples)
 	{
 		byte[] pcm = new byte[samples.Length * 2];
 		for (int index = 0; index < samples.Length; index++)

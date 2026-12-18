@@ -14,6 +14,8 @@ public sealed class AudioRingBuffer
 
 	private long _nextFrame;
 
+	public long LimitedSamples { get; private set; }
+
 	public AudioRingBuffer(int channels, int capacityFrames)
 	{
 		if (channels <= 0)
@@ -40,12 +42,19 @@ public sealed class AudioRingBuffer
 	public float[] Read(long startFrame, int frameCount)
 	{
 		float[] output = new float[frameCount * _channels];
+		Read(startFrame, output);
+		return output;
+	}
+
+	public void Read(long startFrame, Span<float> output)
+	{
+		output.Clear();
+		int frameCount = output.Length / _channels;
 		var (skip, offset, count) = GetOverlap(startFrame, frameCount);
 		int first = Math.Min(count, _samples.Length - offset);
-		CopyClamped(_samples.AsSpan(offset, first), output.AsSpan(skip, first));
-		if (count > first) CopyClamped(_samples.AsSpan(0, count - first), output.AsSpan(skip + first, count - first));
+		CopyLimited(_samples.AsSpan(offset, first), output.Slice(skip, first));
+		if (count > first) CopyLimited(_samples.AsSpan(0, count - first), output.Slice(skip + first, count - first));
 		DiscardBefore(startFrame + frameCount);
-		return output;
 	}
 
 	// Intersect in frames once per block. Interleaved samples then occupy at most two spans.
@@ -65,13 +74,24 @@ public sealed class AudioRingBuffer
 		for (int i = source.Length * Vector<float>.Count; i < input.Length; i++) output[i] += input[i];
 	}
 
-	private static void CopyClamped(ReadOnlySpan<float> input, Span<float> output)
+	private void CopyLimited(ReadOnlySpan<float> input, Span<float> output)
 	{
-		var source = MemoryMarshal.Cast<float, Vector<float>>(input);
-		var target = MemoryMarshal.Cast<float, Vector<float>>(output);
-		for (int i = 0; i < source.Length; i++)
-			target[i] = Vector.Clamp(source[i], -Vector<float>.One, Vector<float>.One);
-		for (int i = source.Length * Vector<float>.Count; i < input.Length; i++) output[i] = Math.Clamp(input[i], -1f, 1f);
+		for (int i = 0; i < input.Length; i++)
+		{
+			float sample = input[i];
+			float magnitude = MathF.Abs(sample);
+			if (magnitude <= 0.8f)
+			{
+				output[i] = sample;
+				continue;
+			}
+			if (magnitude > 1f)
+			{
+				LimitedSamples++;
+			}
+			float compressed = 0.8f + 0.2f * MathF.Tanh((magnitude - 0.8f) / 0.2f);
+			output[i] = MathF.CopySign(compressed, sample);
+		}
 	}
 
 	private void DiscardBefore(long frame)

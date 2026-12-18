@@ -1,14 +1,17 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.App;
+using SharpGen.Runtime;
 using Vortice.DXGI;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
+using Vortice.MediaFoundation;
 using WinRT;
 using Windows.Graphics;
 using Windows.Graphics.Capture;
@@ -36,11 +39,15 @@ internal sealed class ScreenRecorder : IDisposable
 		nint CreateForMonitor(nint monitorHandle, ref Guid interfaceId);
 	}
 
-	private const uint MinBitrate = 4000000u;
+	private const uint MinBitrate = 6000000u;
 
-	private const uint MaxBitrate = 40000000u;
+	private const uint MaxBitrate = 50000000u;
+
+	private const long TargetBitsPerPixel = 6L;
 
 	private const uint FrameRate = 30u;
+
+	private const uint HardwareEncoderEnumFlags = 0x44u; // MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER
 
 	private const int StopFlushTimeoutMilliseconds = 8000;
 
@@ -95,6 +102,28 @@ internal sealed class ScreenRecorder : IDisposable
 	private long _startTicks;
 
 	private long _stopTicks;
+
+	private long _framesArrived;
+
+	private long _videoSamplesDelivered;
+
+	private long _audioSamplesDelivered;
+
+	private int _pendingVideoSamples;
+
+	private int _pendingAudioSamples;
+
+	private int _maxPendingVideoSamples;
+
+	private int _maxPendingAudioSamples;
+
+	private TimeSpan _lastVideoTimestamp;
+
+	private uint _encodedWidth;
+
+	private uint _encodedHeight;
+
+	private uint _videoBitrate;
 
 	public double StartTimeSeconds { get; private set; }
 
@@ -183,6 +212,7 @@ internal sealed class ScreenRecorder : IDisposable
 			OutputPath = Path.Combine(outputFolder, $"Screen {DateTime.Now:yyyy-MM-dd HH-mm-ss}.mp4");
 			_stopRequested.Reset();
 			_frameAvailable.Reset();
+			ResetRecordingDiagnostics();
 			Volatile.Write(ref _stopCancellationScheduled, 0);
 			transcodeCancellation = new CancellationTokenSource();
 			_transcodeCancellation = transcodeCancellation;
@@ -284,8 +314,8 @@ internal sealed class ScreenRecorder : IDisposable
 		{
 			AppLogger.Log("Screen recording: the audio sample worker did not stop in time");
 		}
-		CompleteRemainingSamples(_videoSamples);
-		CompleteRemainingSamples(_audioSamples);
+		CompleteRemainingSamples(_videoSamples, isAudio: false);
+		CompleteRemainingSamples(_audioSamples, isAudio: true);
 	}
 
 	private void ReleaseSampleWorkers()
@@ -328,7 +358,7 @@ internal sealed class ScreenRecorder : IDisposable
 		catch (Exception exception)
 		{
 			AppLogger.Log("Screen recording: sample worker failed: " + exception);
-			CompleteRemainingSamples(queue);
+			CompleteRemainingSamples(queue, isAudio);
 		}
 	}
 
@@ -361,10 +391,11 @@ internal sealed class ScreenRecorder : IDisposable
 			{
 				AppLogger.Log("Screen recording: sample deferral failed: " + exception.Message);
 			}
+			CompletePendingRequest(isAudio);
 		}
 	}
 
-	private static void CompleteRemainingSamples(ConcurrentQueue<PendingSample>? queue)
+	private void CompleteRemainingSamples(ConcurrentQueue<PendingSample>? queue, bool isAudio)
 	{
 		if (queue == null)
 		{
@@ -386,6 +417,7 @@ internal sealed class ScreenRecorder : IDisposable
 			catch (Exception)
 			{
 			}
+			CompletePendingRequest(isAudio);
 		}
 	}
 
@@ -404,6 +436,7 @@ internal sealed class ScreenRecorder : IDisposable
 			_framePool = Direct3D11CaptureFramePool.CreateFreeThreaded(_graphicsDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, size);
 			_framePool.FrameArrived += OnFrameArrived;
 			_captureSession = _framePool.CreateCaptureSession(captureItem);
+			DisableCaptureBorder(_captureSession);
 			_captureSession.StartCapture();
 			if (_stopRequested.IsSet)
 			{
@@ -414,10 +447,15 @@ internal sealed class ScreenRecorder : IDisposable
 			uint height = (uint)size.Height;
 			uint encodedWidth = width & 0xFFFFFFFEu;
 			uint encodedHeight = height & 0xFFFFFFFEu;
+			uint videoBitrate = (uint)Math.Clamp((long)encodedWidth * encodedHeight * TargetBitsPerPixel, MinBitrate, MaxBitrate);
+			_encodedWidth = encodedWidth;
+			_encodedHeight = encodedHeight;
+			_videoBitrate = videoBitrate;
+			LogHardwareEncoders();
 			MediaEncodingProfile profile = MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);
 			profile.Video.Width = encodedWidth;
 			profile.Video.Height = encodedHeight;
-			profile.Video.Bitrate = Math.Clamp(encodedWidth * encodedHeight * 4, MinBitrate, MaxBitrate);
+			profile.Video.Bitrate = videoBitrate;
 			profile.Video.FrameRate.Numerator = FrameRate;
 			profile.Video.FrameRate.Denominator = 1u;
 			VideoStreamDescriptor descriptor = new VideoStreamDescriptor(VideoEncodingProperties.CreateUncompressed(MediaEncodingSubtypes.Bgra8, width, height));
@@ -447,7 +485,7 @@ internal sealed class ScreenRecorder : IDisposable
 			}
 			StorageFile storageFile = await (await StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(OutputPath))).CreateFileAsync(Path.GetFileName(OutputPath), CreationCollisionOption.GenerateUniqueName);
 			OutputPath = storageFile.Path;
-			using IRandomAccessStream destination = await storageFile.OpenAsync(FileAccessMode.ReadWrite);
+			using IRandomAccessStream destination = await storageFile.OpenAsync(global::Windows.Storage.FileAccessMode.ReadWrite);
 			if (_stopRequested.IsSet)
 			{
 				error = "Screen recording stopped before it could start.";
@@ -461,7 +499,7 @@ internal sealed class ScreenRecorder : IDisposable
 			{
 				throw new InvalidOperationException("The encoder refused this format: " + transcode.FailureReason);
 			}
-			AppLogger.Log($"Screen recording: {width}x{height} to {OutputPath}");
+			AppLogger.Log(FormattableString.Invariant($"Screen recording: {width}x{height} to {OutputPath} ({encodedWidth}x{encodedHeight}, H.264 {videoBitrate / 1000000.0:F1} Mbps, {FrameRate} fps)"));
 			IAsyncActionWithProgress<double> transcodeOperation = transcode.TranscodeAsync();
 			if (cancellation == null)
 			{
@@ -487,6 +525,8 @@ internal sealed class ScreenRecorder : IDisposable
 		{
 			RequestStop();
 			StopSampleWorkers();
+			bool hadAudio = _audioSources?.HasActiveSources() == true;
+			long softLimitedSamples = _audioSources?.LimitedSampleCount ?? 0;
 			lock (_gate)
 			{
 				try
@@ -523,6 +563,7 @@ internal sealed class ScreenRecorder : IDisposable
 				}
 				_recording = false;
 			}
+			LogRecordingSummary(error, hadAudio, softLimitedSamples);
 			try
 			{
 				RecordingStateChanged?.Invoke();
@@ -539,6 +580,161 @@ internal sealed class ScreenRecorder : IDisposable
 			{
 				AppLogger.Log("Screen recording: completion handler failed: " + exception);
 			}
+		}
+	}
+
+	private void ResetRecordingDiagnostics()
+	{
+		_framesArrived = 0L;
+		_videoSamplesDelivered = 0L;
+		_audioSamplesDelivered = 0L;
+		_pendingVideoSamples = 0;
+		_pendingAudioSamples = 0;
+		_maxPendingVideoSamples = 0;
+		_maxPendingAudioSamples = 0;
+		_lastVideoTimestamp = TimeSpan.Zero;
+		_encodedWidth = 0u;
+		_encodedHeight = 0u;
+		_videoBitrate = 0u;
+	}
+
+	private static void UpdateMax(ref int target, int value)
+	{
+		int current = Volatile.Read(ref target);
+		while (value > current)
+		{
+			int previous = Interlocked.CompareExchange(ref target, value, current);
+			if (previous == current)
+			{
+				return;
+			}
+			current = previous;
+		}
+	}
+
+	private void CompletePendingRequest(bool isAudio)
+	{
+		if (isAudio)
+		{
+			Interlocked.Decrement(ref _pendingAudioSamples);
+		}
+		else
+		{
+			Interlocked.Decrement(ref _pendingVideoSamples);
+		}
+	}
+
+	private unsafe static void DisableCaptureBorder(GraphicsCaptureSession session)
+	{
+		if (Environment.OSVersion.Version.Build < 22000)
+		{
+			return;
+		}
+		try
+		{
+			nint sessionPointer = MarshalInspectable<object>.FromManaged(session);
+			try
+			{
+				int hresult = Marshal.QueryInterface(sessionPointer, new Guid("F2CDD966-22AE-5EA1-9596-3A289344C3BE"), out var borderSession);
+				if (hresult < 0)
+				{
+					AppLogger.Log($"Screen recording: Windows kept the capture border (0x{hresult:X8})");
+					return;
+				}
+				try
+				{
+					hresult = ((delegate* unmanaged[Stdcall]<nint, byte, int>)(*(IntPtr*)((nint)(*(IntPtr*)borderSession) + (nint)7 * (nint)sizeof(nint))))(borderSession, 0);
+					AppLogger.Log(hresult < 0
+						? $"Screen recording: capture border could not be turned off (0x{hresult:X8})"
+						: "Screen recording: capture border turned off");
+				}
+				finally
+				{
+					Marshal.Release(borderSession);
+				}
+			}
+			finally
+			{
+				Marshal.Release(sessionPointer);
+			}
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Screen recording: capture border could not be turned off: " + exception.Message);
+		}
+	}
+
+	private static void LogHardwareEncoders()
+	{
+		try
+		{
+			MediaFactory.MFStartup(useLightVersion: true).CheckError();
+			try
+			{
+				RegisterTypeInfo inputType = new RegisterTypeInfo
+				{
+					GuidMajorType = MediaTypeGuids.Video,
+					GuidSubtype = VideoFormatGuids.NV12
+				};
+				RegisterTypeInfo outputType = new RegisterTypeInfo
+				{
+					GuidMajorType = MediaTypeGuids.Video,
+					GuidSubtype = VideoFormatGuids.H264
+				};
+				List<string> names = new List<string>();
+				using IMFActivateCollection candidates = MediaFactory.MFTEnumEx(TransformCategoryGuids.VideoEncoder, HardwareEncoderEnumFlags, inputType, outputType);
+				foreach (IMFActivate candidate in candidates)
+				{
+					try
+					{
+						string? name = candidate.GetString(TransformAttributeKeys.MftFriendlyNameAttribute);
+						if (!string.IsNullOrWhiteSpace(name) && !names.Contains(name.Trim()))
+						{
+							names.Add(name.Trim());
+						}
+					}
+					catch (Exception)
+					{
+					}
+				}
+				if (names.Count == 0)
+				{
+					AppLogger.Log("Screen recording: Windows lists no hardware H.264 encoder for NV12; MediaTranscoder may fall back to software encoding");
+				}
+				else
+				{
+					AppLogger.Log("Screen recording: hardware H.264 encoder candidates: " + string.Join(", ", names) + " (hardware acceleration enabled)");
+				}
+			}
+			finally
+			{
+				MediaFactory.MFShutdown();
+			}
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Screen recording: hardware encoder check failed: " + exception.Message);
+		}
+	}
+
+	private void LogRecordingSummary(string? error, bool hadAudio, long softLimitedSamples)
+	{
+		long delivered = Interlocked.Read(ref _videoSamplesDelivered);
+		long arrivals = Interlocked.Read(ref _framesArrived);
+		double seconds = _lastVideoTimestamp.TotalSeconds + 1.0 / FrameRate;
+		double captureFps = seconds > 0.001 ? delivered / seconds : 0.0;
+		int maxVideoPending = Volatile.Read(ref _maxPendingVideoSamples);
+		int maxAudioPending = Volatile.Read(ref _maxPendingAudioSamples);
+		long audioSamples = Interlocked.Read(ref _audioSamplesDelivered);
+		string audio = hadAudio
+			? FormattableString.Invariant($", audio PCM blocks delivered {audioSamples}, soft-limited {softLimitedSamples} values")
+			: ", no audio";
+		string failure = error is null ? "" : ", error=" + error;
+		AppLogger.Log(FormattableString.Invariant(
+			$"Screen recording summary: {_encodedWidth}x{_encodedHeight} H.264 {_videoBitrate / 1000000.0:F1} Mbps, encoder target {FrameRate} fps; delivered {delivered} capture samples over {seconds:F2} s ({captureFps:F1} unique fps), {arrivals} capture callbacks; peak queued video {maxVideoPending}, audio {maxAudioPending}{audio}{failure}"));
+		if (error is null && (maxVideoPending > 4 || maxAudioPending > 16))
+		{
+			AppLogger.Log("Screen recording: encoder backpressure detected; check the peak queued request counts above");
 		}
 	}
 
@@ -569,6 +765,17 @@ internal sealed class ScreenRecorder : IDisposable
 			request.Sample = null;
 			return;
 		}
+		int pending = isAudio
+			? Interlocked.Increment(ref _pendingAudioSamples)
+			: Interlocked.Increment(ref _pendingVideoSamples);
+		if (isAudio)
+		{
+			UpdateMax(ref _maxPendingAudioSamples, pending);
+		}
+		else
+		{
+			UpdateMax(ref _maxPendingVideoSamples, pending);
+		}
 		MediaStreamSourceSampleRequestDeferral deferral = request.GetDeferral();
 		queue.Enqueue(new PendingSample(request, deferral));
 		try
@@ -584,6 +791,7 @@ internal sealed class ScreenRecorder : IDisposable
 			finally
 			{
 				deferral.Complete();
+				CompletePendingRequest(isAudio);
 			}
 		}
 	}
@@ -597,6 +805,8 @@ internal sealed class ScreenRecorder : IDisposable
 			TimeSpan timestamp = frame.SystemRelativeTime - TimeSpan.FromTicks(Volatile.Read(ref _startTicks));
 			MediaStreamSample sample = MediaStreamSample.CreateFromDirect3D11Surface(frame.Surface, timestamp > TimeSpan.Zero ? timestamp : TimeSpan.Zero);
 			sample.Duration = TimeSpan.FromSeconds(1.0 / FrameRate);
+			Interlocked.Increment(ref _videoSamplesDelivered);
+			_lastVideoTimestamp = timestamp > TimeSpan.Zero ? timestamp : TimeSpan.Zero;
 			return sample;
 		}
 	}
@@ -618,6 +828,7 @@ internal sealed class ScreenRecorder : IDisposable
 
 	private void OnFrameArrived(Direct3D11CaptureFramePool sender, object args)
 	{
+		Interlocked.Increment(ref _framesArrived);
 		_frameAvailable.Set();
 	}
 
@@ -644,6 +855,7 @@ internal sealed class ScreenRecorder : IDisposable
 		var (timestamp, samples) = audio;
 		var sample = MediaStreamSample.CreateFromBuffer(samples.AsBuffer(), timestamp - start);
 		sample.Duration = RecordingSourceSet.SampleDuration;
+		Interlocked.Increment(ref _audioSamplesDelivered);
 		return sample;
 	}
 

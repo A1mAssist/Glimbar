@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 
 namespace Glimbar.Core.Media.Lyrics;
 
@@ -23,26 +22,53 @@ public sealed class AudioResampler
 		_inputFramesPerOutputFrame = (double)inRate / outRate;
 	}
 
+	public int OutputSampleCapacity(int inputSamples)
+	{
+		int frameCount = inputSamples / _channels;
+		if (frameCount <= 0)
+		{
+			return 0;
+		}
+		if (_inputFramesPerOutputFrame == 1)
+		{
+			return frameCount * 2;
+		}
+		return ((int)Math.Ceiling(frameCount / _inputFramesPerOutputFrame) + 2) * 2;
+	}
+
 	public float[] Process(ReadOnlySpan<float> input)
+	{
+		float[] output = new float[OutputSampleCapacity(input.Length)];
+		int written = Process(input, output);
+		return written == output.Length ? output : output.AsSpan(0, written).ToArray();
+	}
+
+	public int Process(ReadOnlySpan<float> input, Span<float> output)
 	{
 		int frameCount = input.Length / _channels;
 		if (frameCount == 0)
-			return Array.Empty<float>();
+			return 0;
 
 		// WASAPI commonly supplies the recorder's 48 kHz rate. There is no fractional
 		// position or block-boundary interpolation to preserve at a 1:1 ratio.
 		if (_inputFramesPerOutputFrame == 1)
 		{
-			if (_channels == 2) return input[..(frameCount * 2)].ToArray();
-			var pairs = new float[frameCount * 2];
-			for (int frame = 0; frame < frameCount; frame++)
-				(pairs[frame * 2], pairs[frame * 2 + 1]) = ReadFrame(input, frame);
-			return pairs;
+			if (_channels == 2)
+			{
+				input[..(frameCount * 2)].CopyTo(output);
+			}
+			else
+			{
+				for (int frame = 0; frame < frameCount; frame++)
+				{
+					(output[frame * 2], output[frame * 2 + 1]) = ReadFrame(input, frame);
+				}
+			}
+			return frameCount * 2;
 		}
 
 		int lastIndex = frameCount - 1;
-		int capacity = (int)(frameCount / _inputFramesPerOutputFrame + 2) * 2;
-		var stereo = new List<float>(capacity);
+		int written = 0;
 		while (true)
 		{
 			int index = (int)Math.Floor(_position);
@@ -59,14 +85,16 @@ public sealed class AudioResampler
 			}
 			var start = index < 0 ? _lastFrame.GetValueOrDefault() : ReadFrame(input, index);
 			var end = interpolate ? ReadFrame(input, index + 1) : start;
-			stereo.Add(start.Left + (end.Left - start.Left) * fraction);
-			stereo.Add(start.Right + (end.Right - start.Right) * fraction);
+			if (written + 2 > output.Length)
+				throw new InvalidOperationException("Audio resampler output buffer is too small.");
+			output[written++] = start.Left + (end.Left - start.Left) * fraction;
+			output[written++] = start.Right + (end.Right - start.Right) * fraction;
 			_position += _inputFramesPerOutputFrame;
 		}
 
 		_lastFrame = ReadFrame(input, lastIndex);
 		_position -= frameCount;
-		return stereo.ToArray();
+		return written;
 	}
 
 	private (float Left, float Right) ReadFrame(ReadOnlySpan<float> input, int frameIndex)
