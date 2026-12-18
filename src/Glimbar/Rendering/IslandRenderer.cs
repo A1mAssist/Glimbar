@@ -12,11 +12,14 @@ using Glimbar.Core.Clipboard;
 using Glimbar.Platform.Graphics;
 using Glimbar.Services.Integrations;
 using Glimbar.Core.UiSupport;
+using Glimbar.Rendering.Painters;
 
 namespace Glimbar.Rendering;
 
-public sealed partial class IslandRenderer : IDisposable
+public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
 {
+	private readonly ProxyPainter _proxyPainter = new();
+
 	private static readonly SKColor _successGreen = new SKColor(52, 199, 89);
 
 	private static readonly SKColor _dangerRed = new SKColor(byte.MaxValue, 69, 58);
@@ -661,6 +664,47 @@ public sealed partial class IslandRenderer : IDisposable
 	public bool NeedsRedraw { get; private set; }
 	public string AnimationRequester { get; private set; } = "";
 	public (float Content, float Viewport) NoticeScrollMetrics { get; private set; }
+	public int ProxyVisibleRows => _proxyPainter.VisibleRows;
+	public int ProxyNodeCount => _proxyPainter.NodeCount;
+	internal bool ProxyModeAnimating => _proxyPainter.ModeAnimating;
+	internal static int ProxyWidgetNodeRows => ProxyPainter.WidgetNodeRows;
+
+	public int ProxyScrollOffset(float pointerY, int currentOffset) =>
+		_proxyPainter.ScrollOffset(ToPanelPoint(0f, pointerY).Y, currentOffset);
+
+	SKPaint IProxyPaintContext.FillPaint => _fillPaint;
+	SKPaint IProxyPaintContext.TextPaint => _textPaint;
+	SKPaint IProxyPaintContext.HairlineStrokePaint => _hairlineStrokePaint;
+	SKFont IProxyPaintContext.CaptionFont => _captionFont;
+	SKFont IProxyPaintContext.BodyFont => _bodyFont;
+	SKFont IProxyPaintContext.MonoCaptionFont => _monoCaptionFont;
+	SKColor IProxyPaintContext.SuccessGreen => _successGreen;
+	SKColor IProxyPaintContext.WarningOrange => _warningOrange;
+	SKColor IProxyPaintContext.DangerRed => _dangerRed;
+	SKColor IProxyPaintContext.ConnectivityBlue => _connectivityBlue;
+	SKColor IProxyPaintContext.ForegroundColor => GetForegroundColor();
+	SKColor IProxyPaintContext.ContrastColor => GetContrastColor();
+	SKColor IProxyPaintContext.AccentColor => GetAccentColor();
+	bool IProxyPaintContext.RenderingWidget => _renderingWidget;
+	bool IProxyPaintContext.ReduceMotion => ReduceMotion;
+	bool IProxyPaintContext.NetworkInBits => NetworkInBits;
+	double IProxyPaintContext.AnimationClock => _animationClock;
+
+	SKColor IProxyPaintContext.MutedTextColor(int alpha, float opacity) => GetMutedTextColor(alpha, opacity);
+	float IProxyPaintContext.ScaleByPanelFactor(float radius) => ScaleByPanelFactor(radius);
+	float IProxyPaintContext.MeasureTextWidth(SKFont font, string text) => MeasureTextWidth(font, text);
+	string IProxyPaintContext.EllipsizeText(string text, SKFont font, float maxWidth) => EllipsizeText(text, font, maxWidth);
+	void IProxyPaintContext.DrawText(SKCanvas canvas, string text, float x, float y, SKTextAlign alignment, SKFont font, SKPaint paint) =>
+		DrawText(canvas, text, x, y, alignment, font, paint);
+	void IProxyPaintContext.DrawRoundRect(SKCanvas canvas, SKRect rect, float radius, SKPaint paint) =>
+		DrawRoundRect(canvas, rect, radius, paint);
+	bool IProxyPaintContext.IsPointInRect(SKPoint? pointer, SKRect bounds) => IsPointInRect(pointer, bounds);
+	float IProxyPaintContext.GetHitAlpha(IslandHit kind, bool hovered, int index) => GetHitAlpha(kind, hovered, index);
+	float IProxyPaintContext.GetHitScale(IslandHit kind, bool pressed, int index) => GetHitScale(kind, pressed, index);
+	bool IProxyPaintContext.IsPressedHit(IslandHit kind, SKPoint? pointer, SKRect bounds, int index) =>
+		IsPressedHit(kind, pointer, bounds, index);
+	void IProxyPaintContext.RegisterHit(IslandHit kind, SKRect bounds, int index) => RegisterHit(kind, bounds, index);
+	void IProxyPaintContext.RequestRedraw() => NeedsRedraw = true;
 
 	public IslandRenderer(IslandMetrics metrics)
 	{

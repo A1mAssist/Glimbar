@@ -4,6 +4,7 @@ using Glimbar.Core.Formatting;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Graphics;
+using Glimbar.Rendering.Painters;
 using SkiaSharp;
 
 namespace Glimbar.Rendering;
@@ -23,7 +24,7 @@ public sealed partial class IslandRenderer
 		if (GetMusicWidgetSize(tile) is { } musicSize)
 			return musicSize;
 		if (tile == WidgetTiles.Proxy)
-			return ProxyWidgetSize;
+			return ProxyPainter.WidgetSize;
 		var size = GetDefaultWidgetSize();
 		return tile == WidgetTiles.Todo ? new SKSize(size.Width, WidgetRowMetrics.GetListHeight(size.Height, todoCount)) : size;
 	}

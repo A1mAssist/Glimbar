@@ -156,7 +156,8 @@ public sealed partial class IslandRenderer
 				DrawRecordWidget(canvas, bounds, opacity);
 				break;
 			case WidgetTiles.Proxy:
-				DrawProxyWidget(canvas, bounds, opacity, content, pointer);
+				_proxyPainter.DrawWidget(canvas, bounds, opacity, content.Proxy,
+					content.ProxyListOpen, content.ProxyScroll, pointer, this);
 				break;
 			default:
 				_textPaint.Color = GetMutedTextColor(153, opacity);
