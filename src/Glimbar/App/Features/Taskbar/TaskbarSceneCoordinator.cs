@@ -4,6 +4,8 @@ using System.Linq;
 using System.Text;
 using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Focus;
+using Glimbar.App.Features.Media;
+using Glimbar.App.Runtime;
 using Glimbar.Core.Common;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
@@ -21,20 +23,16 @@ internal sealed class TaskbarSceneCoordinator
 {
 	private const double WindowScreenRefreshSeconds = 2.0;
 
-	private readonly Func<AppSettings> _settings;
+	private readonly RuntimeSettingsStore _settingsStore;
   private readonly TaskbarOverlayCoordinator _taskbarOverlays;
-	private readonly Action<BarPins, ShellState> _resolvePinCommands;
 	private readonly Func<nint> _loopForegroundWindow;
-	private readonly Func<MediaSnapshot> _mediaSnapshot;
-	private readonly Func<int> _artworkVersion;
-	private readonly Func<SKImage?> _artwork;
   private readonly FocusTimerCoordinator _focus;
   private readonly QuickSettingsCoordinator _quickSettings;
   private readonly AudioCoordinator _audio;
   private readonly PowerCoordinator _power;
-	private readonly Func<BarPins> _getBarPins;
-	private readonly Func<BarPins, ShellState, IReadOnlyDictionary<string, string>> _getStartMenuLaunchMap;
-	private readonly Func<IReadOnlyList<TrayIconState>, bool, IReadOnlyList<string>, IReadOnlyDictionary<string, bool>, IReadOnlyList<TrayIconState>> _arrangeTrayIcons;
+	// Built later in composition, and they read this coordinator back while being constructed.
+	private TaskbarLayoutCoordinator _taskbarLayout = null!;
+	private MediaCoordinator _media = null!;
 
 	private readonly List<nint> _windowScreenHandles = new();
 	private readonly StringBuilder _windowScreenSignatureBuilder = new();
@@ -44,35 +42,27 @@ internal sealed class TaskbarSceneCoordinator
 	private double _nextWindowScreenCheckAt;
 
 	internal TaskbarSceneCoordinator(
-		Func<AppSettings> settings,
+		RuntimeSettingsStore settingsStore,
     TaskbarOverlayCoordinator taskbarOverlays,
-		Action<BarPins, ShellState> resolvePinCommands,
 		Func<nint> loopForegroundWindow,
-		Func<MediaSnapshot> mediaSnapshot,
-		Func<int> artworkVersion,
-		Func<SKImage?> artwork,
     FocusTimerCoordinator focus,
     QuickSettingsCoordinator quickSettings,
     AudioCoordinator audio,
-    PowerCoordinator power,
-		Func<BarPins> getBarPins,
-		Func<BarPins, ShellState, IReadOnlyDictionary<string, string>> getStartMenuLaunchMap,
-		Func<IReadOnlyList<TrayIconState>, bool, IReadOnlyList<string>, IReadOnlyDictionary<string, bool>, IReadOnlyList<TrayIconState>> arrangeTrayIcons)
+    PowerCoordinator power)
 	{
-		_settings = settings;
+		_settingsStore = settingsStore;
     _taskbarOverlays = taskbarOverlays;
-		_resolvePinCommands = resolvePinCommands;
 		_loopForegroundWindow = loopForegroundWindow;
-		_mediaSnapshot = mediaSnapshot;
-		_artworkVersion = artworkVersion;
-		_artwork = artwork;
     _focus = focus;
     _quickSettings = quickSettings;
     _audio = audio;
     _power = power;
-		_getBarPins = getBarPins;
-		_getStartMenuLaunchMap = getStartMenuLaunchMap;
-		_arrangeTrayIcons = arrangeTrayIcons;
+	}
+
+	internal void AttachCollaborators(TaskbarLayoutCoordinator taskbarLayout, MediaCoordinator media)
+	{
+		_taskbarLayout = taskbarLayout;
+		_media = media;
 	}
 
 	internal TaskbarScene? PrimaryScene { get; set; }
@@ -133,14 +123,14 @@ internal sealed class TaskbarSceneCoordinator
 	private BarInputs CaptureBarInputs(double nowSeconds,
 		(long Layout, bool? ChineseMode, bool IsMicrosoftPinyin, bool ShowInputRegion) keyboard, out bool changed)
 	{
-		AppSettings settings = _settings();
-		var media = _mediaSnapshot();
-		var pins = _getBarPins();
+		AppSettings settings = _settingsStore.Current;
+		var media = _media.Session.Snapshot;
+		var pins = _taskbarLayout.GetBarPins();
     TaskbarShellHost? shellHost = _taskbarOverlays.ShellHost;
 		shellHost?.SetPinnedApps(pins.Pins);
 		var shell = shellHost?.ShellState;
 		if (shell is not null)
-			_resolvePinCommands(pins, shell);
+			_taskbarLayout.ResolvePinCommands(pins, shell);
 
 		string windowScreens = BuildWindowHandleSignature(shell, nowSeconds, _loopForegroundWindow());
 		shell ??= ShellState.Empty;
@@ -157,7 +147,7 @@ internal sealed class TaskbarSceneCoordinator
 			ReferenceEquals(previous.TrayOrder, settings.TaskbarTrayOrder) &&
 			ReferenceEquals(previous.TrayVisibility, settings.TaskbarTrayVisibility) &&
 			previous.Pins == pins && previous.Minute == clockBucket && previous.Music == media.HasSession &&
-			previous.Playing == media.IsPlaying && previous.Artwork == _artworkVersion() &&
+			previous.Playing == media.IsPlaying && previous.Artwork == _media.ArtworkVersion &&
 			previous.Timer == timer && previous.Volume == volume && previous.Power == power &&
 			previous.Network == network && previous.AllTray == allTray &&
 			previous.Keyboard == keyboard &&
@@ -171,7 +161,7 @@ internal sealed class TaskbarSceneCoordinator
 		// Keep the published snapshot untouched until RefreshTaskbarScenes commits it.
 		changed = true;
 		return new BarInputs(windowScreens, shell, pins, clockBucket, media.HasSession, media.IsPlaying,
-			_artworkVersion(), timer, volume, power, network, allTray, keyboard.Layout, quiet,
+			_media.ArtworkVersion, timer, volume, power, network, allTray, keyboard.Layout, quiet,
 			keyboard.ChineseMode, settings.TaskbarMediaControls, settings.TaskbarClockSeconds,
 			isMicrosoftPinyin: keyboard.IsMicrosoftPinyin, showInputRegion: keyboard.ShowInputRegion)
 		{ AppOrder = settings.TaskbarAppOrder, TrayOrder = settings.TaskbarTrayOrder, TrayVisibility = settings.TaskbarTrayVisibility };
@@ -211,7 +201,7 @@ internal sealed class TaskbarSceneCoordinator
 		var quick = new QuickStatus(inputs.Network, inputs.Volume.Level, inputs.Volume.Muted,
 			inputs.Power.HasBattery, inputs.Power.Percent, inputs.Power.IsCharging, inputs.Power.OnAc);
 		var extras = new TaskbarExtras(inputs.ShowMediaControls && inputs.Music,
-			inputs.Playing, _artwork(), inputs.Timer);
+			inputs.Playing, _media.Artwork, inputs.Timer);
 		if (Inputs is { } old && PrimaryScene is { } scene && ReferenceEquals(shell, old.Shell) &&
 			ReferenceEquals(inputs.TrayOrder, old.TrayOrder) && ReferenceEquals(inputs.TrayVisibility, old.TrayVisibility) &&
 			inputs.AllTray == old.AllTray && inputs.Keyboard == old.Keyboard &&
@@ -219,7 +209,7 @@ internal sealed class TaskbarSceneCoordinator
 			inputs.ShowClockSeconds == old.ShowClockSeconds)
 			return scene with { Apps = apps, Quick = quick, Extras = extras, Now = DateTime.Now,
 				ShowClockSeconds = inputs.ShowClockSeconds, Quiet = inputs.Quiet };
-		var tray = _arrangeTrayIcons(shell.Tray, inputs.AllTray, inputs.TrayOrder, inputs.TrayVisibility);
+		var tray = TaskbarLayoutCoordinator.ArrangeTrayIcons(shell.Tray, inputs.AllTray, inputs.TrayOrder, inputs.TrayVisibility);
 		LanguageTag.LanguageTagValue? language = inputs.InputKeyboard == 0 ? null
 			: LanguageTag.FromLanguageId(inputs.InputKeyboard, inputs.ChineseInputMode, inputs.IsMicrosoftPinyin);
 		// Without another loaded region for the same language, the subtitle distinguishes nothing.
@@ -236,7 +226,7 @@ internal sealed class TaskbarSceneCoordinator
     bool primary = bar == null || bar == _taskbarOverlays.PrimaryOverlay;
     bool filter = _taskbarOverlays.SecondaryOverlays.Count > 0 && _taskbarOverlays.ProgressMode != TaskProgressVisibility.AllScreens;
     nint monitor = filter ? (bar ?? _taskbarOverlays.PrimaryOverlay)?.GetMonitorHandle() ?? 0 : 0;
-		var aliases = _getStartMenuLaunchMap(inputs.Pins, inputs.Shell);
+		var aliases = _taskbarLayout.GetStartMenuLaunchMap(inputs.Pins, inputs.Shell);
 		var windows = new List<TaskWindow>(inputs.Shell.Windows.Count);
 		for (int i = 0; i < inputs.Shell.Windows.Count; i++)
 		{

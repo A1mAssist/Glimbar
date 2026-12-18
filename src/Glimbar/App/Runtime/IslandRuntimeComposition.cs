@@ -363,20 +363,13 @@ internal sealed class IslandRuntimeComposition
 			audio.CloseDevicePicker,
 			() => uptimeStopwatch.Elapsed.TotalSeconds);
 		_taskbarScenes = new TaskbarSceneCoordinator(
-			() => _settings,
+			_settingsStore,
       _taskbarOverlays,
-			ResolvePinCommands,
 			() => _loopForegroundWindow,
-			() => _mediaSession.Snapshot,
-			() => _mediaArtworkVersion,
-			() => _mediaArtwork,
       focus,
       quickSettings,
       audio,
-      power,
-			() => _taskbarLayout!.GetBarPins(),
-			GetStartMenuLaunchMap,
-			ArrangeTrayIcons);
+      power);
 		connectivity.AttachListContext(() => _controlList.Kind);
 		_taskbarLayout = new TaskbarLayoutCoordinator(
 			_settingsStore,
@@ -1001,6 +994,7 @@ internal sealed class IslandRuntimeComposition
 			_taskbarScenes,
 			taskbarFlyouts,
 			taskbarMenu);
+		_taskbarScenes.AttachCollaborators(_taskbarLayout, _media);
 		backgroundServices = new BackgroundServicesCoordinator(
 			() => _settings,
 			() => _islandWindows,
@@ -1241,14 +1235,6 @@ internal sealed class IslandRuntimeComposition
 	private void HandleTimerClick(IslandHit kind) => _widgets.HandleTimerClick(kind);
 
 	private TaskbarOverlayList GetTaskbarOverlays() => _taskbarLayout.GetTaskbarOverlays();
-
-	internal static IReadOnlyList<TrayIconState> ArrangeTrayIcons(IReadOnlyList<TrayIconState> icons, bool all,
-		IReadOnlyList<string> order, IReadOnlyDictionary<string, bool> visibility) =>
-		TaskbarLayoutCoordinator.ArrangeTrayIcons(icons, all, order, visibility);
-
-	private IReadOnlyDictionary<string, string> GetStartMenuLaunchMap(BarPins pins, ShellState? shell) => _taskbarLayout.GetStartMenuLaunchMap(pins, shell);
-
-	private void ResolvePinCommands(BarPins pins, ShellState shell) => _taskbarLayout.ResolvePinCommands(pins, shell);
 
 	internal void RestoreTaskbarAndRemoveTrayIcon() => _tray.RestoreTaskbarAndRemoveTrayIcon();
 
