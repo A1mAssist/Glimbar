@@ -199,10 +199,6 @@ internal static partial class IslandWindowHost
 	private static Action? _widgetPreviewRefreshAction;
 
 	private static IReadOnlyList<SettingsPage>? _settingsPages;
-	private static AppLauncherPanel? _launcherPanel;
-	private static bool _launcherDragActive;
-	private static long _lastLauncherInputTick;
-
 	private static Window? _singleLineEditorWindow;
 	private static readonly TimeSpan _singleLineEditorDebounceInterval = TimeSpan.FromMilliseconds(600L);
 	private static Window? _todoEditorWindow;

@@ -1,12 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Glimbar.App;
 using Glimbar.Core.Clipboard;
+using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
 using Glimbar.Scene;
 using Glimbar.Widgets;
@@ -17,47 +20,65 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
-	internal static bool IsStartMenuOpen => _launcherPanel?.IsOpen ?? false;
+	private static readonly AppLauncherService _appLauncherService = new AppLauncherService(new HostAppLauncherServices());
 
-	internal static void PrewarmStartMenu(AppSettings settings)
+	internal static bool IsStartMenuOpen => _appLauncherService.IsOpen;
+
+	internal static AppLauncherService AppLauncher => _appLauncherService;
+
+	internal static void PrewarmStartMenu(AppSettings settings) => _appLauncherService.Prewarm(settings);
+
+	internal static void ToggleStartMenu(AppSettings settings, StartAnchor anchor, StartActions actions, OpenTiming openTiming) =>
+		_appLauncherService.Toggle(settings, anchor, actions, openTiming);
+
+	private sealed class HostAppLauncherServices : IAppLauncherServices
 	{
-		if (!settings.OwnStart || _launcherPanel != null)
-			return;
-		AppLauncherPanel? panel = null;
-		try
+		public IReadOnlyList<InstalledApp>? InstalledApps => _installedApps;
+		public IReadOnlyList<SettingsPage>? SettingsPages => _settingsPages;
+		public FontFamily BodyFontFamily => _bodyFontFamily;
+		public Brush PrimaryTextBrush => _primaryTextBrush;
+		public Brush SecondaryTextBrush => _secondaryTextBrush;
+		public Brush AccentTextBrush => _accentTextBrush;
+		public Brush RowHoverBackgroundBrush => _rowHoverBackgroundBrush;
+		public Brush RowSelectedBackgroundBrush => _rowSelectedBackgroundBrush;
+		public Brush ControlBorderBrush => IslandWindowHost.ControlBorderBrush;
+		public ImageSource? GetApplicationIcon() => IslandWindowHost.GetApplicationIcon();
+		public ImageSource? GetFolderIcon() => IslandWindowHost.GetFolderIcon();
+		public ImageSource? GetAppIcon(string appPath) => IslandWindowHost.GetAppIcon(appPath);
+		public bool TryGetInstalledAppIcon(string appPath, out ImageSource? icon) => IslandWindowHost.TryGetInstalledAppIcon(appPath, out icon);
+		public void PrewarmInstalledAppIcons(IReadOnlyList<InstalledApp> apps) => IslandWindowHost.PrewarmInstalledAppIcons(apps);
+		public void SetInstalledApps(IReadOnlyList<InstalledApp> apps) => _installedApps = apps;
+		public void SetSettingsPages(IReadOnlyList<SettingsPage> pages) => _settingsPages = pages;
+		public ControlTemplate CreateStartMenuButtonTemplate() => IslandWindowHost.CreateStartMenuButtonTemplate();
+		public FrameworkElement CreateGlimbarIconShape(GlimbarIcon icon, double size, Brush brush, bool filled = false) =>
+			IslandWindowHost.CreateGlimbarIconShape(icon, size, brush, filled);
+		public TextBox CreateTextBox(string text, double width) => IslandWindowHost.CreateTextBox(text, width);
+		public ControlTemplate CreateTextBoxTemplate(double cornerRadius) => IslandWindowHost.CreateTextBoxTemplate(cornerRadius);
+		public Button CreateTextButton(string text, Action onClick) => IslandWindowHost.CreateTextButton(text, onClick);
+		public ScrollViewer WrapInWheelScrollViewer(FrameworkElement content) => IslandWindowHost.WrapInWheelScrollViewer(content);
+		public FrameworkElement BuildStartMenuPage(AppSettings settings, StartActions actions, Action onClose, Action onOpen, Action onNavigate) =>
+			IslandWindowHost.BuildStartMenuPage(settings, actions, onClose, onOpen, onNavigate);
+		public PixelRect ComputeStartMenuBounds(StartAnchor anchor, int width, int height, int margin) =>
+			IslandWindowHost.ComputeStartMenuBounds(anchor, width, height, margin);
+		public void ApplyProcessWindowIcons(Window window) => IslandWindowHost.ApplyProcessWindowIcons(window);
+		public void SetWindowDarkMode(Window window, bool isDark) => IslandWindowHost.SetWindowDarkMode(window, isDark);
+		public void ConfigureDialogWindow(Window window, FrameworkElement content, double radius, bool resizable,
+			bool useLiquidGlass, bool useCustomCorners, bool transparentSurface) =>
+			IslandWindowHost.ConfigureDialogWindow(window, content, radius, resizable, useLiquidGlass, useCustomCorners, transparentSurface);
+		public void RunAfterFrames(Action action, int frameCount) => IslandWindowHost.RunAfterFrames(action, frameCount);
+		public int ReadMouseButtonMask() => IslandWindowHost.ReadMouseButtonMask();
+		public void ReportSlowHover(string operation, long elapsedMs) => IslandWindowHost.ReportSlowHover(operation, elapsedMs);
+		public void ResizeAndCenterWindow(Window window, PixelRect bounds, Action onDone) =>
+			IslandWindowHost.ResizeAndCenterWindow(window, bounds, onDone);
+		public void ShowTrayMenu(AppSettings settings, IReadOnlyList<TrayMenuItem> items, Action<int> onCommand, Action? closed = null) =>
+			IslandWindowHost.ShowTrayMenu(settings, items, onCommand, closed);
+		public void RunOnDedicatedThread<T>(Dispatcher dispatcher, Func<T> work, Action<T> onCompleted, string errorPrefix, Action? failed = null) =>
+			IslandWindowHost.RunOnDedicatedThread(dispatcher, work, onCompleted, errorPrefix, failed);
+		public string Prepare(AppSettings settings)
 		{
 			ApplyThemeSettings(settings);
-			panel = new AppLauncherPanel(BuildStartMenuCacheKey(settings), settings);
-			panel.PrewarmContent();
-			_launcherPanel = panel;
+			return BuildStartMenuCacheKey(settings);
 		}
-		catch (Exception exception)
-		{
-			panel?.Close();
-			AppLogger.Log("Start: prewarming the launcher failed: " + exception.Message);
-		}
-	}
-
-	internal static void ToggleStartMenu(AppSettings settings, StartAnchor anchor, StartActions actions, OpenTiming openTiming)
-	{
-		if (_launcherPanel is { IsOpen: true } current)
-		{
-			current.Hide();
-			return;
-		}
-		if (Environment.TickCount64 - _lastLauncherInputTick < 250)
-			return;
-
-		long openedAt = Environment.TickCount64;
-		ApplyThemeSettings(settings);
-		string layoutKey = BuildStartMenuCacheKey(settings);
-		if (_launcherPanel is { } cached && cached.LayoutKey != layoutKey)
-		{
-			cached.Close();
-			_launcherPanel = null;
-		}
-		_launcherPanel ??= new AppLauncherPanel(layoutKey, settings);
-		_launcherPanel.Show(settings, anchor, actions, openTiming, openedAt);
 	}
 
 	private static string BuildStartMenuCacheKey(AppSettings settings) =>

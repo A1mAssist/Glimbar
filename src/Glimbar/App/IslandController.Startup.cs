@@ -130,7 +130,7 @@ internal sealed partial class IslandController
 		_mediaSession.SnapshotChanged += InvalidateIsland;
 		_ = _mediaSession.InitializeAsync();
 		IslandWindowHost.WarmUpInstalledAppIconsFromKeptPins();
-		IslandWindowHost.AppLauncherPanel.WarmUpCatalog();
+		IslandWindowHost.AppLauncher.WarmUpCatalog();
 		RunAfterDelay(IsLowEndHardware ? 15000 : 2500, () =>
 		{
 			AppSettings settings = _settings;

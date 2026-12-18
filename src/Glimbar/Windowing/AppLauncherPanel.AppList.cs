@@ -10,10 +10,8 @@ using Glimbar.Core.Taskbar.Model;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class AppLauncherPanel
 {
-	public sealed partial class AppLauncherPanel
-	{
 		private const string NonLetterGroup = "#";
 		private const int LetterPickerColumns = 7;
 
@@ -23,7 +21,7 @@ internal static partial class IslandWindowHost
 			{
 				Width = 24.0,
 				Height = 24.0,
-				Source = IslandWindowHost.GetFolderIcon()
+				Source = GetFolderIcon()
 			};
 			RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
 			return image;
@@ -77,5 +75,4 @@ internal static partial class IslandWindowHost
 			}
 			_contentHost.Content = uniformGrid;
 		}
-	}
 }

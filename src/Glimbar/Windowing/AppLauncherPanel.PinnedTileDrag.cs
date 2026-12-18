@@ -11,10 +11,8 @@ using Glimbar.Core.Taskbar.Model;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class AppLauncherPanel
 {
-	public sealed partial class AppLauncherPanel
-	{
 		private sealed class PinnedTileDrag
 		{
 			public Border? HighlightedDropTarget;
@@ -60,7 +58,7 @@ internal static partial class IslandWindowHost
 					previous.Background = System.Windows.Media.Brushes.Transparent;
 				HighlightedDropTarget = target;
 				if (target is not null)
-					target.Background = _rowHoverBackgroundBrush;
+					target.Background = Launcher._rowHoverBackgroundBrush;
 			}
 
 			private void PreviewSlot(int slot)
@@ -84,7 +82,7 @@ internal static partial class IslandWindowHost
 
 			private void OnMouseMove(object sender, MouseEventArgs e)
 			{
-				if (PressPosition is not { } origin || SourceTileIndex < 0 || e.LeftButton != MouseButtonState.Pressed || _launcherDragActive)
+				if (PressPosition is not { } origin || SourceTileIndex < 0 || e.LeftButton != MouseButtonState.Pressed || Launcher._launcherDragActive)
 					return;
 
 				var position = e.GetPosition(TileGrid);
@@ -162,5 +160,4 @@ internal static partial class IslandWindowHost
 			};
 			drag.Attach();
 		}
-	}
 }

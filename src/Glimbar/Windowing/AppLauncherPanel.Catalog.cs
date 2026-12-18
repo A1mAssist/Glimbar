@@ -13,75 +13,11 @@ using Glimbar.Shell.Taskbar;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class AppLauncherPanel
 {
-	public sealed partial class AppLauncherPanel
-	{
-		private static readonly TimeSpan _appsRefreshInterval = TimeSpan.FromSeconds(15);
-		private static readonly TimeSpan _shortcutsRefreshInterval = TimeSpan.FromSeconds(15);
-		private static readonly TimeSpan _recentFilesRefreshInterval = TimeSpan.FromSeconds(10);
-		private static readonly TimeSpan _settingsPagesRefreshInterval = TimeSpan.FromMinutes(10);
-
-		private static IReadOnlyList<InstalledApp>? _startAppCatalog;
-
-		private static IReadOnlyList<StartFolderShortcut> _startFolderShortcuts = [];
-
-		private static IReadOnlyList<RecentFile> _startRecentFiles = Array.Empty<RecentFile>();
-
-		private static long _appsRefreshedAt;
-
-		private static long _shortcutsRefreshedAt;
-
-		private static long _recentFilesRefreshedAt;
-
-		private static long _settingsPagesRefreshedAt;
-
-		private static int _appsRefreshInFlight;
-
-		private static int _shortcutsRefreshInFlight;
-
-		private static int _recentFilesRefreshInFlight;
-
-		private static int _settingsPagesRefreshInFlight;
-
 		private bool _appsLoaded;
 
 		private bool _shortcutsLoaded;
-
-		/// <summary>
-		/// Reads Windows' installed apps and Start folders once at startup so the first
-		/// Start open shows the full list instead of a loading state.
-		/// </summary>
-		internal static void WarmUpCatalog()
-		{
-			Thread thread = new(() =>
-			{
-				try
-				{
-					IReadOnlyList<InstalledApp> apps = InstalledAppCatalog.GetInstalledApps();
-					if (apps.Count > 0)
-					{
-						_startAppCatalog = apps;
-						_installedApps = apps;
-						Volatile.Write(ref _appsRefreshedAt, Environment.TickCount64);
-					}
-					_startFolderShortcuts = RecentShortcutScanner.ScanStartMenuShortcuts();
-					Volatile.Write(ref _shortcutsRefreshedAt, Environment.TickCount64);
-					IslandWindowHost.GetFolderIcon();
-					IslandWindowHost.PrewarmInstalledAppIcons(apps);
-				}
-				catch (Exception exception)
-				{
-					AppLogger.Log("Start: the app catalog warm-up failed: " + exception.Message);
-				}
-			})
-			{
-				IsBackground = true,
-				Name = "Glimbar start catalog warm-up"
-			};
-			thread.SetApartmentState(ApartmentState.STA);
-			thread.Start();
-		}
 
 		private void ReloadCatalog()
 		{
@@ -90,18 +26,18 @@ internal static partial class IslandWindowHost
 				_pinnedFolders = startPins.ToList();
 			if (_openedStartFolder != null)
 				CollapseExpandedStartFolder(restoreSelection: false);
-			IReadOnlyList<InstalledApp> latestApps = _startAppCatalog ?? _installedApps ?? Array.Empty<InstalledApp>();
+			IReadOnlyList<InstalledApp> latestApps = _catalog.Apps ?? _installedApps ?? Array.Empty<InstalledApp>();
 			bool appsChanged = latestApps.Count > 0 && !_apps.SequenceEqual(latestApps);
 			if (appsChanged)
 				_apps = latestApps.ToList();
-			IReadOnlyList<StartFolderShortcut> latestShortcuts = _startFolderShortcuts.Count > 0 ? _startFolderShortcuts : _folderShortcuts;
+			IReadOnlyList<StartFolderShortcut> latestShortcuts = _catalog.Shortcuts.Count > 0 ? _catalog.Shortcuts : _folderShortcuts;
 			bool shortcutsChanged = !_folderShortcuts.SequenceEqual(latestShortcuts);
 			if (shortcutsChanged)
 				_folderShortcuts = latestShortcuts;
-			if (!ReferenceEquals(_recentFiles, _startRecentFiles) && !_recentFiles.SequenceEqual(_startRecentFiles))
-				_recentFiles = _startRecentFiles;
-			_appsLoaded = _startAppCatalog != null || _installedApps != null;
-			_shortcutsLoaded = _startFolderShortcuts.Count > 0;
+			if (!ReferenceEquals(_recentFiles, _catalog.RecentFiles) && !_recentFiles.SequenceEqual(_catalog.RecentFiles))
+				_recentFiles = _catalog.RecentFiles;
+			_appsLoaded = _catalog.Apps != null || _installedApps != null;
+			_shortcutsLoaded = _catalog.Shortcuts.Count > 0;
 			if (appsChanged || shortcutsChanged)
 				ResolveWindowsStartPinnedApps();
 			_pressedRow = null;
@@ -121,39 +57,36 @@ internal static partial class IslandWindowHost
 		private void StartCatalogWatchers()
 		{
 			long now = Environment.TickCount64;
-			if (_startAppCatalog == null || now - Volatile.Read(ref _appsRefreshedAt) >= (long)_appsRefreshInterval.TotalMilliseconds)
+			if (_catalog.Apps == null || now - Volatile.Read(ref _catalog.AppsRefreshedAt) >= (long)AppLauncherCatalog.AppsRefreshInterval.TotalMilliseconds)
 				RefreshInstalledApps();
-			if (_startFolderShortcuts.Count == 0 || now - Volatile.Read(ref _shortcutsRefreshedAt) >= (long)_shortcutsRefreshInterval.TotalMilliseconds)
+			if (_catalog.Shortcuts.Count == 0 || now - Volatile.Read(ref _catalog.ShortcutsRefreshedAt) >= (long)AppLauncherCatalog.ShortcutsRefreshInterval.TotalMilliseconds)
 				RefreshStartShortcuts();
 			RefreshWindowsStartPins(invalidateCache: false);
-			if (_recentFiles.Count == 0 || now - Volatile.Read(ref _recentFilesRefreshedAt) >= (long)_recentFilesRefreshInterval.TotalMilliseconds)
+			if (_recentFiles.Count == 0 || now - Volatile.Read(ref _catalog.RecentFilesRefreshedAt) >= (long)AppLauncherCatalog.RecentFilesRefreshInterval.TotalMilliseconds)
 				RefreshRecentFiles();
 		}
 
 		private void RefreshInstalledApps()
 		{
-			if (Interlocked.CompareExchange(ref _appsRefreshInFlight, 1, 0) != 0)
+			if (Interlocked.CompareExchange(ref _catalog.AppsRefreshInFlight, 1, 0) != 0)
 				return;
 			RunOnDedicatedThread(_window.Dispatcher, () =>
 			{
 				IReadOnlyList<InstalledApp> apps = InstalledAppCatalog.GetInstalledApps();
-				Volatile.Write(ref _appsRefreshedAt, Environment.TickCount64);
+				Volatile.Write(ref _catalog.AppsRefreshedAt, Environment.TickCount64);
 				return apps;
-			}, OnInstalledAppsRefreshed, "Start's apps", () => Volatile.Write(ref _appsRefreshInFlight, 0));
+			}, OnInstalledAppsRefreshed, "Start's apps", () => Volatile.Write(ref _catalog.AppsRefreshInFlight, 0));
 		}
 
 		private void OnInstalledAppsRefreshed(IReadOnlyList<InstalledApp> installedApps)
 		{
-			Volatile.Write(ref _appsRefreshInFlight, 0);
+			Volatile.Write(ref _catalog.AppsRefreshInFlight, 0);
 			if (installedApps.Count == 0)
 				return;
-			_startAppCatalog = installedApps;
+			_catalog.Apps = installedApps;
+			_services.SetInstalledApps(installedApps);
 			if (_apps.SequenceEqual(installedApps))
-			{
-				_installedApps = installedApps;
 				return;
-			}
-			_installedApps = installedApps;
 			_apps = installedApps.ToList();
 			_appsLoaded = true;
 			ResolveWindowsStartPinnedApps();
@@ -163,20 +96,20 @@ internal static partial class IslandWindowHost
 
 		private void RefreshStartShortcuts()
 		{
-			if (Interlocked.CompareExchange(ref _shortcutsRefreshInFlight, 1, 0) != 0)
+			if (Interlocked.CompareExchange(ref _catalog.ShortcutsRefreshInFlight, 1, 0) != 0)
 				return;
 			RunOnDedicatedThread(_window.Dispatcher, () =>
 			{
 				IReadOnlyList<StartFolderShortcut> shortcuts = RecentShortcutScanner.ScanStartMenuShortcuts();
-				Volatile.Write(ref _shortcutsRefreshedAt, Environment.TickCount64);
+				Volatile.Write(ref _catalog.ShortcutsRefreshedAt, Environment.TickCount64);
 				return shortcuts;
-			}, OnStartShortcutsRefreshed, "Start's folders", () => Volatile.Write(ref _shortcutsRefreshInFlight, 0));
+			}, OnStartShortcutsRefreshed, "Start's folders", () => Volatile.Write(ref _catalog.ShortcutsRefreshInFlight, 0));
 		}
 
 		private void OnStartShortcutsRefreshed(IReadOnlyList<StartFolderShortcut> folderShortcuts)
 		{
-			Volatile.Write(ref _shortcutsRefreshInFlight, 0);
-			_startFolderShortcuts = folderShortcuts;
+			Volatile.Write(ref _catalog.ShortcutsRefreshInFlight, 0);
+			_catalog.Shortcuts = folderShortcuts;
 			_shortcutsLoaded = true;
 			if (_folderShortcuts.SequenceEqual(folderShortcuts))
 				return;
@@ -188,20 +121,20 @@ internal static partial class IslandWindowHost
 
 		private void RefreshRecentFiles()
 		{
-			if (Interlocked.CompareExchange(ref _recentFilesRefreshInFlight, 1, 0) != 0)
+			if (Interlocked.CompareExchange(ref _catalog.RecentFilesRefreshInFlight, 1, 0) != 0)
 				return;
 			RunOnDedicatedThread(_window.Dispatcher, () =>
 			{
 				IReadOnlyList<RecentFile> files = RecentFilesReader.GetRecentFiles(60);
-				Volatile.Write(ref _recentFilesRefreshedAt, Environment.TickCount64);
+				Volatile.Write(ref _catalog.RecentFilesRefreshedAt, Environment.TickCount64);
 				return files;
-			}, OnRecentFilesRefreshed, "Start's recent files", () => Volatile.Write(ref _recentFilesRefreshInFlight, 0));
+			}, OnRecentFilesRefreshed, "Start's recent files", () => Volatile.Write(ref _catalog.RecentFilesRefreshInFlight, 0));
 		}
 
 		private void OnRecentFilesRefreshed(IReadOnlyList<RecentFile> recentFiles)
 		{
-			Volatile.Write(ref _recentFilesRefreshInFlight, 0);
-			_startRecentFiles = recentFiles;
+			Volatile.Write(ref _catalog.RecentFilesRefreshInFlight, 0);
+			_catalog.RecentFiles = recentFiles;
 			if (_recentFiles.SequenceEqual(recentFiles))
 				return;
 			_recentFiles = recentFiles;
@@ -213,18 +146,19 @@ internal static partial class IslandWindowHost
 		{
 			long now = Environment.TickCount64;
 			if (_settingsPages != null &&
-				now - Volatile.Read(ref _settingsPagesRefreshedAt) < (long)_settingsPagesRefreshInterval.TotalMilliseconds)
+				now - Volatile.Read(ref _catalog.SettingsPagesRefreshedAt) < (long)AppLauncherCatalog.SettingsPagesRefreshInterval.TotalMilliseconds)
 				return;
-			if (Interlocked.CompareExchange(ref _settingsPagesRefreshInFlight, 1, 0) != 0)
+			if (Interlocked.CompareExchange(ref _catalog.SettingsPagesRefreshInFlight, 1, 0) != 0)
 				return;
 			RunOnDedicatedThread(_window.Dispatcher, WindowsSettingsCatalog.LoadPages, pages =>
 			{
-				Volatile.Write(ref _settingsPagesRefreshInFlight, 0);
-				_settingsPages = pages;
-				Volatile.Write(ref _settingsPagesRefreshedAt, Environment.TickCount64);
+				Volatile.Write(ref _catalog.SettingsPagesRefreshInFlight, 0);
+				_catalog.SettingsPages = pages;
+				_services.SetSettingsPages(pages);
+				Volatile.Write(ref _catalog.SettingsPagesRefreshedAt, Environment.TickCount64);
 				if (IsOpen && _view == AppLauncherView.Search && _searchBox.Text.Trim().Length > 0)
 					BuildSearchResults(preserveSelection: true);
-			}, "Start's settings", () => Volatile.Write(ref _settingsPagesRefreshInFlight, 0));
+			}, "Start's settings", () => Volatile.Write(ref _catalog.SettingsPagesRefreshInFlight, 0));
 		}
 
 		private void LogCatalogSummary()
@@ -421,5 +355,4 @@ internal static partial class IslandWindowHost
 			}
 			return char.ToUpper(fileNameWithoutExtension[0]) + fileNameWithoutExtension.Substring(1);
 		}
-	}
 }

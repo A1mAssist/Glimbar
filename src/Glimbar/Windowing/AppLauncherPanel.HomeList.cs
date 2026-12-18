@@ -14,10 +14,8 @@ using Glimbar.Widgets;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class AppLauncherPanel
 {
-	public sealed partial class AppLauncherPanel
-	{
 		internal enum HomeItemKind
 		{
 			Pinned,
@@ -645,7 +643,7 @@ internal static partial class IslandWindowHost
 			if (_homeView != null)
 				return;
 			_pinnedFolders = _settings.StartPins?.ToList() ?? [];
-			IReadOnlyList<InstalledApp> apps = _startAppCatalog ?? _installedApps ?? Array.Empty<InstalledApp>();
+			IReadOnlyList<InstalledApp> apps = _catalog.Apps ?? _installedApps ?? Array.Empty<InstalledApp>();
 			if (apps.Count == 0)
 			{
 				EnsureWindowShown();
@@ -654,14 +652,13 @@ internal static partial class IslandWindowHost
 			}
 			if (!_apps.SequenceEqual(apps))
 				_apps = apps.ToList();
-			if (_startFolderShortcuts.Count > 0 && !_folderShortcuts.SequenceEqual(_startFolderShortcuts))
-				_folderShortcuts = _startFolderShortcuts;
+			if (_catalog.Shortcuts.Count > 0 && !_folderShortcuts.SequenceEqual(_catalog.Shortcuts))
+				_folderShortcuts = _catalog.Shortcuts;
 			_appsLoaded = true;
-			_shortcutsLoaded = _startFolderShortcuts.Count > 0;
+			_shortcutsLoaded = _catalog.Shortcuts.Count > 0;
 			_view = AppLauncherView.Home;
 			BuildHomeView();
 			EnsureWindowShown();
 			_autoCloseTimer.Start();
 		}
-	}
 }

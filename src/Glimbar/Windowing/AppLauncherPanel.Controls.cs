@@ -10,10 +10,8 @@ using Brushes = System.Windows.Media.Brushes;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class AppLauncherPanel
 {
-	public sealed partial class AppLauncherPanel
-	{
 		private FrameworkElement CreateAppTile(string appId, double size)
 		{
 			var image = new System.Windows.Controls.Image { Width = size, Height = size };
@@ -76,7 +74,7 @@ internal static partial class IslandWindowHost
 			}
 		}
 
-		private static Border CreateLetterTile(string label, double size)
+		private Border CreateLetterTile(string label, double size)
 		{
 			return new Border
 			{
@@ -142,7 +140,7 @@ internal static partial class IslandWindowHost
 		private bool IsSelectedRow(Border row) =>
 			_rowIndex >= 0 && _rowIndex < _rows.Count && _rows[_rowIndex].Row == row;
 
-		private static TextBlock CreateSectionTitle(string text)
+		private TextBlock CreateSectionTitle(string text)
 		{
 			return new TextBlock
 			{
@@ -155,7 +153,7 @@ internal static partial class IslandWindowHost
 			};
 		}
 
-		private static FrameworkElement CreateSectionHeader(string title, string? button = null, Action? pressed = null, double topMargin = 0.0)
+		private FrameworkElement CreateSectionHeader(string title, string? button = null, Action? pressed = null, double topMargin = 0.0)
 		{
 			Grid grid = new Grid
 			{
@@ -164,14 +162,14 @@ internal static partial class IslandWindowHost
 			grid.Children.Add(CreateSectionTitle(title));
 			if (button != null && pressed != null)
 			{
-				Button actionButton = IslandWindowHost.CreateTextButton(button, pressed);
+				Button actionButton = CreateTextButton(button, pressed);
 				actionButton.HorizontalAlignment = HorizontalAlignment.Right;
 				grid.Children.Add(actionButton);
 			}
 			return grid;
 		}
 
-		private static TextBlock CreateDescriptionText(string text)
+		private TextBlock CreateDescriptionText(string text)
 		{
 			return new TextBlock
 			{
@@ -210,5 +208,4 @@ internal static partial class IslandWindowHost
 			formattedText.MaxTextWidth = textBlock.ActualWidth;
 			return formattedText.Height > textBlock.ActualHeight + 1.0;
 		}
-	}
 }

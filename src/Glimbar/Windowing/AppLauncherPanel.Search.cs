@@ -16,10 +16,8 @@ using Glimbar.Scene;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class AppLauncherPanel
 {
-	public sealed partial class AppLauncherPanel
-	{
 		private const int MaxAppResults = 7;
 		private const int MaxFileResults = 4;
 		private const int MaxEverythingResults = 4;
@@ -122,7 +120,7 @@ internal static partial class IslandWindowHost
 			DockPanel dockPanel = new DockPanel();
 			DockPanel.SetDock(_detailsPanel, Dock.Right);
 			dockPanel.Children.Add(_detailsPanel);
-			dockPanel.Children.Add(IslandWindowHost.WrapInWheelScrollViewer(results));
+			dockPanel.Children.Add(WrapInWheelScrollViewer(results));
 			_contentHost.Content = dockPanel;
 			int targetRow = previousSelection is null
 				? -1
@@ -496,5 +494,4 @@ internal static partial class IslandWindowHost
 			}
 			return entries;
 		}
-	}
 }

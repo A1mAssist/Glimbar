@@ -9,16 +9,15 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Glimbar.App;
+using Glimbar.Core.Clipboard;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
 using Glimbar.Scene;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class AppLauncherPanel
 {
-	public sealed partial class AppLauncherPanel
-	{
 		public enum AppLauncherView
 		{
 			Home,
@@ -98,6 +97,18 @@ internal static partial class IslandWindowHost
 		public string LayoutKey { get; }
 
 		public bool IsOpen { get; private set; }
+
+		public event Action<AppLauncherPanel>? Closed;
+
+		internal long LastInputTick => _lastLauncherInputTick;
+
+		private readonly IAppLauncherServices _services;
+
+		private readonly AppLauncherCatalog _catalog;
+
+		private bool _launcherDragActive;
+
+		private long _lastLauncherInputTick;
 
 		private readonly Window _window;
 
@@ -223,8 +234,47 @@ internal static partial class IslandWindowHost
 
 		private Border? _detailsPanel;
 
-		public AppLauncherPanel(string layoutKey, AppSettings settings, IEverythingFileSearchProvider? everythingFileSearch = null)
+		private IReadOnlyList<InstalledApp>? _installedApps => _services.InstalledApps;
+		private IReadOnlyList<SettingsPage>? _settingsPages => _services.SettingsPages;
+		private FontFamily _bodyFontFamily => _services.BodyFontFamily;
+		private Brush _primaryTextBrush => _services.PrimaryTextBrush;
+		private Brush _secondaryTextBrush => _services.SecondaryTextBrush;
+		private Brush _accentTextBrush => _services.AccentTextBrush;
+		private Brush _rowHoverBackgroundBrush => _services.RowHoverBackgroundBrush;
+		private Brush _rowSelectedBackgroundBrush => _services.RowSelectedBackgroundBrush;
+		private Brush ControlBorderBrush => _services.ControlBorderBrush;
+		private ImageSource? GetApplicationIcon() => _services.GetApplicationIcon();
+		private ImageSource? GetFolderIcon() => _services.GetFolderIcon();
+		private void GetAppIcon(string appPath) => _services.GetAppIcon(appPath);
+		private bool TryGetInstalledAppIcon(string appPath, out ImageSource? icon) => _services.TryGetInstalledAppIcon(appPath, out icon);
+		private ControlTemplate CreateStartMenuButtonTemplate() => _services.CreateStartMenuButtonTemplate();
+		private FrameworkElement CreateGlimbarIconShape(GlimbarIcon icon, double size, Brush brush, bool filled = false) =>
+			_services.CreateGlimbarIconShape(icon, size, brush, filled);
+		private TextBox CreateTextBox(string text, double width) => _services.CreateTextBox(text, width);
+		private ControlTemplate CreateTextBoxTemplate(double cornerRadius) => _services.CreateTextBoxTemplate(cornerRadius);
+		private Button CreateTextButton(string text, Action onClick) => _services.CreateTextButton(text, onClick);
+		private ScrollViewer WrapInWheelScrollViewer(FrameworkElement content) => _services.WrapInWheelScrollViewer(content);
+		private FrameworkElement BuildStartMenuPage(AppSettings settings, StartActions actions, Action onClose, Action onOpen, Action onNavigate) =>
+			_services.BuildStartMenuPage(settings, actions, onClose, onOpen, onNavigate);
+		private PixelRect ComputeStartMenuBounds(StartAnchor anchor, int width, int height, int margin) =>
+			_services.ComputeStartMenuBounds(anchor, width, height, margin);
+		private void ApplyProcessWindowIcons(Window window) => _services.ApplyProcessWindowIcons(window);
+		private void SetWindowDarkMode(Window window, bool isDark) => _services.SetWindowDarkMode(window, isDark);
+		private void ConfigureDialogWindow(Window window, FrameworkElement content, double radius, bool resizable,
+			bool useLiquidGlass = false, bool useCustomCorners = false, bool transparentSurface = false) =>
+			_services.ConfigureDialogWindow(window, content, radius, resizable, useLiquidGlass, useCustomCorners, transparentSurface);
+		private void RunAfterFrames(Action action, int frameCount = 2) => _services.RunAfterFrames(action, frameCount);
+		private int ReadMouseButtonMask() => _services.ReadMouseButtonMask();
+		private void ReportSlowHover(string operation, long elapsedMs) => _services.ReportSlowHover(operation, elapsedMs);
+		private void ResizeAndCenterWindow(Window window, PixelRect bounds, Action onDone) => _services.ResizeAndCenterWindow(window, bounds, onDone);
+		private void RunOnDedicatedThread<T>(Dispatcher dispatcher, Func<T> work, Action<T> onCompleted, string errorPrefix, Action? failed = null) =>
+			_services.RunOnDedicatedThread(dispatcher, work, onCompleted, errorPrefix, failed);
+
+		public AppLauncherPanel(string layoutKey, AppSettings settings, IAppLauncherServices services, AppLauncherCatalog catalog,
+			IEverythingFileSearchProvider? everythingFileSearch = null)
 		{
+			_services = services;
+			_catalog = catalog;
 			LayoutKey = layoutKey;
 			_settings = settings;
 			if (WindowsStartPinsStore.Read() is { } kept)
@@ -248,7 +298,7 @@ internal static partial class IslandWindowHost
 				FontFamily = _bodyFontFamily,
 				Icon = GetApplicationIcon()
 			};
-			_searchBox = IslandWindowHost.CreateTextBox("", 612.0);
+			_searchBox = CreateTextBox("", 612.0);
 			_statusText = new TextBlock();
 			_contentHost = new ContentControl
 			{
@@ -259,7 +309,7 @@ internal static partial class IslandWindowHost
 			{
 				Child = BuildSearchHeader()
 			};
-			IslandWindowHost.ConfigureDialogWindow(_window, (FrameworkElement)_rootBorder, 18.0, false, false, true);
+			ConfigureDialogWindow(_window, (FrameworkElement)_rootBorder, 18.0, false, false, true);
 			_uiScale = ((_rootBorder.LayoutTransform is ScaleTransform scaleTransform) ? scaleTransform.ScaleX : 1.0);
 			_usesBackdrop = !SettingValueCoercion.CoerceBool(settings.ReduceMotion, AccessibilitySettings.AreAnimationsDisabled());
 			_window.SourceInitialized += OnSourceInitialized;
@@ -329,8 +379,7 @@ internal static partial class IslandWindowHost
 			_everythingFiles = Array.Empty<EverythingFileResult>();
 			_autoCloseTimer.Stop();
 			_outsideClickTimer.Stop();
-			if (_launcherPanel == this)
-				_launcherPanel = null;
+			Closed?.Invoke(this);
 		}
 
 		private void RedirectTextToSearchBox(object sender, TextCompositionEventArgs textCompositionEvent)
@@ -381,8 +430,8 @@ internal static partial class IslandWindowHost
 			_searchBox.FontSize = 15.0;
 			_searchBox.Padding = new Thickness(40.0, 11.0, 14.0, 11.0);
 			_searchBox.BorderThickness = new Thickness(0.0);
-			_searchBox.Template = IslandWindowHost.CreateTextBoxTemplate(21.0);
-			FrameworkElement searchIcon = IslandWindowHost.CreateGlimbarIconShape(GlimbarIcon.Search, 17.0, _secondaryTextBrush);
+			_searchBox.Template = CreateTextBoxTemplate(21.0);
+			FrameworkElement searchIcon = CreateGlimbarIconShape(GlimbarIcon.Search, 17.0, _secondaryTextBrush);
 			searchIcon.HorizontalAlignment = HorizontalAlignment.Left;
 			searchIcon.Margin = new Thickness(15.0, 0.0, 0.0, 0.0);
 			searchIcon.IsHitTestVisible = false;
@@ -546,5 +595,4 @@ internal static partial class IslandWindowHost
 				return candidate >= start && candidate <= end ? candidate : null;
 			}
 		}
-	}
 }

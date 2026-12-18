@@ -13,10 +13,8 @@ using Glimbar.Platform.Interop;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class AppLauncherPanel
 {
-	public sealed partial class AppLauncherPanel
-	{
 		private const int TileColumns = 6;
 
 		private UniformGrid BuildFolderTiles(IReadOnlyList<string> entries, int parentFolderIndex)
@@ -158,12 +156,12 @@ internal static partial class IslandWindowHost
 			ClearSelectedRowVisual();
 			_rows.Clear();
 			_rowIndex = -1;
-			var nameBox = IslandWindowHost.CreateTextBox(folder.Name, 260.0);
+			var nameBox = CreateTextBox(folder.Name, 260.0);
 			nameBox.FontSize = 14.0;
 			nameBox.FontWeight = FontWeights.SemiBold;
 			nameBox.Padding = new Thickness(8.0, 4.0, 8.0, 4.0);
 			nameBox.BorderThickness = new Thickness(0.0);
-			nameBox.Template = IslandWindowHost.CreateTextBoxTemplate(8.0);
+			nameBox.Template = CreateTextBoxTemplate(8.0);
 			nameBox.ToolTip = GlimbarLocalization.Translate("Rename");
 			nameBox.LostKeyboardFocus += delegate
 			{
@@ -183,11 +181,11 @@ internal static partial class IslandWindowHost
 				Orientation = Orientation.Horizontal,
 				HorizontalAlignment = HorizontalAlignment.Right
 			};
-			stackPanel.Children.Add(IslandWindowHost.CreateTextButton(GlimbarLocalization.Translate("Ungroup"), (Action)(() =>
+			stackPanel.Children.Add(CreateTextButton(GlimbarLocalization.Translate("Ungroup"), (Action)(() =>
 			{
 				UpdatePinnedFolders(PinnedFolderLayout.UngroupFolder(_pinnedFolders, index));
 			})));
-			Button button = IslandWindowHost.CreateTextButton(GlimbarLocalization.Translate("Back"), () => BuildHomeView());
+			Button button = CreateTextButton(GlimbarLocalization.Translate("Back"), () => BuildHomeView());
 			button.Margin = new Thickness(8.0, 0.0, 0.0, 0.0);
 			stackPanel.Children.Add(button);
 			Grid element = new Grid
@@ -199,7 +197,7 @@ internal static partial class IslandWindowHost
 			DockPanel dockPanel = new DockPanel();
 			DockPanel.SetDock(element, Dock.Top);
 			dockPanel.Children.Add(element);
-			dockPanel.Children.Add(IslandWindowHost.WrapInWheelScrollViewer((FrameworkElement)BuildFolderTiles(folder.Apps, index)));
+			dockPanel.Children.Add(WrapInWheelScrollViewer((FrameworkElement)BuildFolderTiles(folder.Apps, index)));
 			_contentHost.Content = dockPanel;
 			if (focusName)
 			{
@@ -302,7 +300,7 @@ internal static partial class IslandWindowHost
 		private void ShowTrayMenu(IReadOnlyList<TrayMenuItem> items, Action<int> selected)
 		{
 			_launcherDragActive = true;
-			IslandWindowHost.ShowTrayMenu(_settings, items, selected, (Action?)ReactivateWindow, ((int Left, int Top, int Right, int Bottom)?)null);
+			_services.ShowTrayMenu(_settings, items, selected, ReactivateWindow);
 		}
 
 		private void ToggleStartPin(string path, bool wasPinned)
@@ -318,5 +316,4 @@ internal static partial class IslandWindowHost
 			Actions.SavePins(Array.AsReadOnly<string>(_pinnedFolders.ToArray()));
 			RefreshCurrentView();
 		}
-	}
 }

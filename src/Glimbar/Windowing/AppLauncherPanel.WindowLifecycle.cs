@@ -13,10 +13,8 @@ using Glimbar.Scene;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class AppLauncherPanel
 {
-	public sealed partial class AppLauncherPanel
-	{
 		public sealed class AppLaunchTiming
 		{
 			public int ShowId;
@@ -48,7 +46,7 @@ internal static partial class IslandWindowHost
 
 				ReadyAt = Environment.TickCount64;
 				Launcher.TraceStep("ready");
-				RunAfterFrames(PresentWindow, 2);
+				Launcher.RunAfterFrames(PresentWindow, 2);
 			}
 
 			private void PresentWindow()
@@ -61,7 +59,7 @@ internal static partial class IslandWindowHost
 				PixelRect start = panel._usesBackdrop ? panel.OffsetRectForAnchor(target) : target;
 				panel.TraceStep("frames drawn");
 				if (IsFirstShow)
-					ResizeAndCenterWindow(panel._window, start, () => panel.MoveWindowToRect(start));
+					panel.ResizeAndCenterWindow(panel._window, start, () => panel.MoveWindowToRect(start));
 				else
 					panel.MoveWindowToRect(start);
 
@@ -81,7 +79,7 @@ internal static partial class IslandWindowHost
 				panel.RevealLauncherContent();
 				panel.TraceStep("revealed");
 				panel._stallWatchdog?.Dispose();
-				panel._previousMouseButtons = ReadMouseButtonMask();
+				panel._previousMouseButtons = panel.ReadMouseButtonMask();
 				panel._outsideClickTimer.Start();
 				ReportOpenTiming(Environment.TickCount64);
 				if (!panel._usesBackdrop)
@@ -107,7 +105,7 @@ internal static partial class IslandWindowHost
 						$"waiting for the window thread {openedAt - timing.Loop} ms, ready in {readyAt - openedAt} ms{glass}, " +
 						$"drawn off screen in {shownAt - readyAt} ms){OpenTiming.FormatDuration(elapsed)}");
 				}
-				ReportSlowHover("Start", shownAt - openedAt);
+				Launcher.ReportSlowHover("Start", shownAt - openedAt);
 			}
 		}
 
@@ -374,5 +372,4 @@ internal static partial class IslandWindowHost
 				Win32NativeApi.GetAncestor(Win32NativeApi.WindowFromPoint(cursor), 2u) != GetWindowHandle())
 				Hide();
 		}
-	}
 }
