@@ -15,7 +15,7 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 	public const float PictureCornerRadius = 4f;
 	public const float SlideDistance = 6f;
 
-	private const float CloseGlyphSize = 11f;
+	private const float CloseGlyphSize = 16f;
 	private const float CloseButtonCornerRadius = 7f;
 	private const float MediaButtonCornerRadius = 7f;
 	private const float MediaPlayPauseGlyphSize = 15f;

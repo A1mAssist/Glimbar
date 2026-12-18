@@ -154,7 +154,7 @@ internal sealed partial class IslandController
 			window.Title.Length > 0 ? window.Title : app.Name, window.IsActive,
 			TaskbarActivator.IsMinimized(window.Handle) || _taskbarPreviewPeek?.IsHoldingMinimized(window.Handle) == true)).ToList();
 		var media = _mediaSession.Snapshot;
-		PreviewMediaControls? mediaControls = _settings.TaskbarMediaControls && media.HasSession
+		PreviewMediaControls? mediaControls = media.HasSession
 			&& MediaMatchesTaskbarApp(app.AppKey, media.AppId)
 			? new PreviewMediaControls(media.IsPlaying, media.CanSkipPrevious, media.CanSkipNext)
 			: null;
