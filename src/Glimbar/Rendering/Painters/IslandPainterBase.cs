@@ -18,6 +18,7 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 	protected SKFont _monoCaptionFont => Context.MonoCaptionFont;
 	protected SKFont _monoTitleFont => Context.MonoTitleFont;
 	protected SKFont _monoBodyFont => Context.MonoBodyFont;
+	protected SKFont _largeTitleFont => Context.LargeTitleFont;
 	protected SKColor _successGreen => Context.SuccessGreen;
 	protected SKColor _warningOrange => Context.WarningOrange;
 	protected SKColor _dangerRed => Context.DangerRed;

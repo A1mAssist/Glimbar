@@ -5,11 +5,13 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class AppTimeWidgetPainter(IIslandPaintContext context) : WidgetPainterBase(context)
 {
-	private void DrawGamesWidget(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras)
+	private static readonly byte[] BarAlphas = [230, 153, 92];
+
+	internal void DrawGames(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras)
 	{
 		AppTimeLog? usage = extras.Screen;
 		float left = bounds.Left + 12f;
@@ -26,11 +28,11 @@ public sealed partial class IslandRenderer
 		}
 		for (int rank = 0; rank < topGames.Count; rank++)
 		{
-			DrawAppTimeEntry(canvas, left, right, bounds.Bottom - 26f + (float)rank * 15f, topGames[rank], rank, opacity, false);
+			DrawEntry(canvas, left, right, bounds.Bottom - 26f + (float)rank * 15f, topGames[rank], rank, opacity, false);
 		}
 	}
 
-	private void DrawAppTimeWidget(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras)
+	internal void Draw(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras)
 	{
 		AppTimeLog? usage = extras.Screen;
 		float left = bounds.Left + 12f;
@@ -39,14 +41,14 @@ public sealed partial class IslandRenderer
 		TimeSpan totalTime = usage?.Total ?? TimeSpan.Zero;
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
 		DrawText(canvas, global::Glimbar.Core.Formatting.AppTimeLog.FormatDuration(totalTime), left, bounds.Top + 31f, SKTextAlign.Left, _largeTitleFont, _textPaint);
-		IReadOnlyList<AppTimeEntry> topApps = usage?.GetTopAppsByTime(AppTimeBarAlphas.Length) ?? Array.Empty<AppTimeEntry>();
+		IReadOnlyList<AppTimeEntry> topApps = usage?.GetTopAppsByTime(BarAlphas.Length) ?? Array.Empty<AppTimeEntry>();
 		if (topApps.Count == 0 || totalTime <= TimeSpan.Zero)
 		{
 			_textPaint.Color = GetMutedTextColor(153, opacity);
 			DrawText(canvas, EllipsizeText(GlimbarLocalization.Translate("Counting from now"), _captionFont, right - left), left, bounds.Bottom - 12f, SKTextAlign.Left, _captionFont, _textPaint);
 			return;
 		}
-		SKRect track = new SKRect(left, bounds.Top + 39f, right, bounds.Top + 43f);
+		SKRect track = new(left, bounds.Top + 39f, right, bounds.Top + 43f);
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(38f * opacity));
 		DrawRoundRect(canvas, track, 2f, _fillPaint);
 		float segmentLeft = track.Left;
@@ -55,21 +57,22 @@ public sealed partial class IslandRenderer
 		for (int rank = 0; rank < topApps.Count; rank++)
 		{
 			float segmentWidth = track.Width * (float)(topApps[rank].Time / totalTime);
-			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)((float)(int)AppTimeBarAlphas[rank] * opacity));
+			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)((float)(int)BarAlphas[rank] * opacity));
 			canvas.DrawRect(segmentLeft, track.Top, segmentWidth, track.Height, _fillPaint);
 			segmentLeft += segmentWidth;
 		}
 		canvas.Restore();
-		DrawAppTimeEntry(canvas, left, right, bounds.Bottom - 10f, topApps[0], 0, opacity, true);
+		DrawEntry(canvas, left, right, bounds.Bottom - 10f, topApps[0], 0, opacity, true);
 	}
 
-	private void DrawAppTimeEntry(SKCanvas canvas, float left, float right, float baseline, AppTimeEntry entry, int index, float opacity, bool showMarker)
+	private void DrawEntry(SKCanvas canvas, float left, float right, float baseline, AppTimeEntry entry, int index,
+		float opacity, bool showMarker)
 	{
 		string duration = global::Glimbar.Core.Formatting.AppTimeLog.FormatDuration(entry.Time);
 		float labelLeft = left;
 		if (showMarker)
 		{
-			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)((float)(int)AppTimeBarAlphas[index % AppTimeBarAlphas.Length] * opacity));
+			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)((float)(int)BarAlphas[index % BarAlphas.Length] * opacity));
 			canvas.DrawCircle(left + 3f, baseline - 4f, 3f, _fillPaint);
 			labelLeft += 10f;
 		}

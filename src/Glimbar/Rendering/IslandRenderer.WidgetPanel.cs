@@ -135,10 +135,10 @@ public sealed partial class IslandRenderer
 				DrawPingWidget(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.PlayTime:
-				DrawGamesWidget(canvas, bounds, opacity, content.Extras);
+				_painters.AppTime.DrawGames(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.ScreenTime:
-				DrawAppTimeWidget(canvas, bounds, opacity, content.Extras);
+				_painters.AppTime.Draw(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Air:
 				DrawAirQualityTile(canvas, bounds, opacity, content.Weather);

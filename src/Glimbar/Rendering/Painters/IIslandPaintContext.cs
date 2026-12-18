@@ -10,6 +10,7 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	ThemePalette Theme { get; }
 	SKFont MonoTitleFont { get; }
 	SKFont MonoBodyFont { get; }
+	SKFont LargeTitleFont { get; }
 	void ClipRoundRect(SKCanvas canvas, SKRect rect, float radius);
 	SKPaint GetSolidPaintForColor(SKColor color);
 	SKRect GetAspectFillRect(SKImage image, SKRect bounds);

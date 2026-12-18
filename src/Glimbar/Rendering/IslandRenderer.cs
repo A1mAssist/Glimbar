@@ -284,8 +284,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private SKSurface? _calendarTileSurface;
 
-	private static readonly byte[] AppTimeBarAlphas = new byte[3] { 230, 153, 92 };
-
 	public Hit PressedHit { get; set; } = Hit.None;
 
 	public bool NeedsAnimationFrame { get; private set; }
@@ -659,6 +657,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	ThemePalette IIslandPaintContext.Theme => Theme;
 	SKFont IIslandPaintContext.MonoTitleFont => _monoTitleFont;
 	SKFont IIslandPaintContext.MonoBodyFont => _monoBodyFont;
+	SKFont IIslandPaintContext.LargeTitleFont => _largeTitleFont;
 	void IIslandPaintContext.ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => ClipRoundRect(canvas, rect, radius);
 	SKPaint IIslandPaintContext.GetSolidPaintForColor(SKColor color) => GetSolidPaintForColor(color);
 	SKRect IIslandPaintContext.GetAspectFillRect(SKImage image, SKRect bounds) => GetAspectFillRect(image, bounds);

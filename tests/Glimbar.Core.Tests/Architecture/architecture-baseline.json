@@ -192,7 +192,6 @@
       "IslandRenderer.Ambience.cs",
       "IslandRenderer.AmbienceField.cs",
       "IslandRenderer.Animation.cs",
-      "IslandRenderer.AppTime.cs",
       "IslandRenderer.AudioDevices.cs",
       "IslandRenderer.AxisRect.cs",
       "IslandRenderer.BarFrame.cs",
@@ -288,8 +287,8 @@
     },
     "IslandRenderer": {
       "fields": 440,
-      "methods": 747,
-      "nonEmptyLines": 16583
+      "methods": 744,
+      "nonEmptyLines": 16506
     }
   }
 }
