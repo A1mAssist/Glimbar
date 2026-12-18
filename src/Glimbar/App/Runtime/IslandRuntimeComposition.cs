@@ -750,8 +750,8 @@ internal sealed class IslandRuntimeComposition
 			panelState,
 			InvalidateIsland);
 		activity = new LiveActivityCoordinator(
-			() => _settings,
-			() => _islandWindows,
+			_settingsStore,
+			_islandWindows,
 			audio,
 			agents,
 			backgroundServices,
@@ -761,7 +761,7 @@ internal sealed class IslandRuntimeComposition
 			capture,
 			privacyConsentMonitor,
 			PostToMainThread,
-			InvalidateIsland,
+			_display,
 			islandMetrics.NotificationSeconds,
 			islandMetrics.HudSeconds);
 		panelSnapshot = new PanelSnapshotCoordinator(

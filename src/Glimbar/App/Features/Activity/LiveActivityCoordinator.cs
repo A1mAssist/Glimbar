@@ -5,9 +5,11 @@ using Glimbar.App.Features.Background;
 using Glimbar.App.Features.Capture;
 using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Demo;
+using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.Shelf;
+using Glimbar.App.Runtime;
 using Glimbar.Platform.Windows;
 using Glimbar.Scene;
 using Glimbar.Services;
@@ -18,8 +20,8 @@ namespace Glimbar.App.Features.Activity;
 
 internal sealed class LiveActivityCoordinator
 {
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<IReadOnlyList<IslandWindow>> _islandWindows;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly AudioCoordinator _audio;
 	private readonly AgentsCoordinator _agents;
 	private readonly BackgroundServicesCoordinator _backgroundServices;
@@ -29,7 +31,7 @@ internal sealed class LiveActivityCoordinator
 	private readonly CaptureCoordinator _capture;
 	private readonly PrivacyConsentMonitor _privacyConsentMonitor;
 	private readonly Action<Action> _postToMainThread;
-	private readonly Action _invalidateIsland;
+	private readonly DisplayCoordinator _display;
 	private readonly float _notificationSeconds;
 	private readonly float _hudSeconds;
 	private readonly DownloadFolderWatcher _downloadFolderWatcher = new DownloadFolderWatcher();
@@ -38,8 +40,8 @@ internal sealed class LiveActivityCoordinator
 	private bool _mutedMicNoticeShown;
 
 	internal LiveActivityCoordinator(
-		Func<AppSettings> settings,
-		Func<IReadOnlyList<IslandWindow>> islandWindows,
+		RuntimeSettingsStore settingsStore,
+		IReadOnlyList<IslandWindow> islandWindows,
 		AudioCoordinator audio,
 		AgentsCoordinator agents,
 		BackgroundServicesCoordinator backgroundServices,
@@ -49,11 +51,11 @@ internal sealed class LiveActivityCoordinator
 		CaptureCoordinator capture,
 		PrivacyConsentMonitor privacyConsentMonitor,
 		Action<Action> postToMainThread,
-		Action invalidateIsland,
+		DisplayCoordinator display,
 		float notificationSeconds,
 		float hudSeconds)
 	{
-		_settings = settings;
+		_settingsStore = settingsStore;
 		_islandWindows = islandWindows;
 		_audio = audio;
 		_agents = agents;
@@ -64,7 +66,7 @@ internal sealed class LiveActivityCoordinator
 		_capture = capture;
 		_privacyConsentMonitor = privacyConsentMonitor;
 		_postToMainThread = postToMainThread;
-		_invalidateIsland = invalidateIsland;
+		_display = display;
 		_notificationSeconds = notificationSeconds;
 		_hudSeconds = hudSeconds;
 	}
@@ -92,21 +94,21 @@ internal sealed class LiveActivityCoordinator
 		_backgroundServices.UpdateCurrentEventText(nowSeconds);
 		_backgroundServices.TickSystemServices(nowSeconds);
 		_agents.Tick(nowSeconds);
-		bool callActive = _settings().ShowCallActivity && _audio.IsCallSessionActive;
+		bool callActive = _settingsStore.Current.ShowCallActivity && _audio.IsCallSessionActive;
 		bool recordingActive = DemoEnvironment.Recording || _capture.IsRecordingActivityVisible;
 		bool agentActive = _agents.HasNonIdleAgentSession();
 		bool exportActive = _backgroundServices.HasActiveExports();
-		bool downloadActive = _settings().ShowDownloadActivity && _downloadFolderWatcher.HasActiveDownloads();
-		foreach (IslandWindow islandWindow in _islandWindows())
+		bool downloadActive = _settingsStore.Current.ShowDownloadActivity && _downloadFolderWatcher.HasActiveDownloads();
+		foreach (IslandWindow islandWindow in _islandWindows)
 		{
 			if (islandWindow.PanelController.SetLiveActivities(callActive, recordingActive, agentActive, exportActive, downloadActive))
 				islandWindow.NeedsRedraw = true;
 		}
 		bool showCallPreview = false;
 		bool callPanelStillActive = false;
-		if (_settings().CameraEnabled && _audio.CallPreview)
+		if (_settingsStore.Current.CameraEnabled && _audio.CallPreview)
 		{
-			foreach (IslandWindow window in _islandWindows())
+			foreach (IslandWindow window in _islandWindows)
 			{
 				if (!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded
 					&& window.PanelController.CurrentPanel == CardPanel.Call)
@@ -118,7 +120,7 @@ internal sealed class LiveActivityCoordinator
 		}
 		if (_audio.CallPreview)
 		{
-			foreach (IslandWindow window in _islandWindows())
+			foreach (IslandWindow window in _islandWindows)
 			{
 				if (window.PanelController.CurrentPanel == CardPanel.Call
 					&& (window.PanelController.Mode == IslandMode.Expanded || window.PanelController.IsAnimating))
@@ -154,17 +156,17 @@ internal sealed class LiveActivityCoordinator
 		{
 			_previousMicMuted = micSnapshot.Muted;
 			AppLogger.Log("Microphone is now " + (micSnapshot.Muted ? "muted" : "live"));
-			if (_settings().ShowMicHud)
+			if (_settingsStore.Current.ShowMicHud)
 			{
 				_hud.Show(micSnapshot.Muted ? HudKind.MicMuted : HudKind.MicLive, _hudSeconds, "");
 			}
 		}
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	internal void ShowDownloadDoneHud(string name)
 	{
-		if (_settings().ShowDownloadActivity)
+		if (_settingsStore.Current.ShowDownloadActivity)
 		{
 			_hud.Show(HudKind.DownloadDone, _hudSeconds + 1f, name);
 		}
