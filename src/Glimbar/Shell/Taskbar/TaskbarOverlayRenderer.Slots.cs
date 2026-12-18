@@ -106,7 +106,7 @@ public sealed partial class TaskbarOverlayRenderer
 		SKColor background = Theme.Glass ? Theme.Pill.WithAlpha(225) : Theme.Pill.WithAlpha(238);
 		canvas.DrawRoundRect(tile, 7f, 7f, Fill(background.WithAlpha(60)));
 		canvas.DrawRoundRect(SKRect.Inflate(tile, -1f, -1f), 6f, 6f, Fill(background));
-		PrepareStatusStroke(s_lightSurface ? new SKColor(0, 0, 0, 48) : new SKColor(255, 255, 255, 54));
+		PrepareStatusStroke(_lightSurface ? new SKColor(0, 0, 0, 48) : new SKColor(255, 255, 255, 54));
 		_strokePaint.StrokeWidth = 1f;
 		canvas.DrawRoundRect(SKRect.Inflate(tile, -1f, -1f), 6f, 6f, _strokePaint);
 		DrawTrayIcon(canvas, tile, tray);

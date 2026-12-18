@@ -18,7 +18,7 @@ public sealed partial class TaskbarOverlayRenderer
 	private int _batteryLabelPercent = int.MinValue;
 	private string _batteryLabel = "";
 
-	private static SKColor StatusColor => s_lightSurface ? new SKColor(28, 28, 30) : SKColors.White;
+	private SKColor StatusColor => _lightSurface ? new SKColor(28, 28, 30) : SKColors.White;
 
 	private SKPoint GetQuickIconCenter(SKRect bounds, int index)
 	{
@@ -144,7 +144,7 @@ public sealed partial class TaskbarOverlayRenderer
 		int percent = Math.Clamp(status.BatteryPercent, 0, 100);
 		bool powered = status.Charging || status.PluggedIn;
 		SKColor color = percent <= 15 && !powered ? new SKColor(255, 159, 10) : StatusColor;
-		SKColor backdrop = s_lightSurface ? SKColors.White : new SKColor(Theme.Pill.Red, Theme.Pill.Green, Theme.Pill.Blue);
+		SKColor backdrop = _lightSurface ? SKColors.White : new SKColor(Theme.Pill.Red, Theme.Pill.Green, Theme.Pill.Blue);
 		BatteryGlyphPainter.Draw(canvas, center, 1f, percent, powered, color, BatteryGlyphPainter.ChargeFill,
 			backdrop, _fillPaint, _strokePaint);
 

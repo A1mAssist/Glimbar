@@ -228,10 +228,10 @@ public sealed partial class TaskbarOverlayRenderer
 			bounds = new SKRect(left, top, SnapToPixel(left + width, _renderScale), SnapToPixel(barTop - gap, _renderScale));
 		}
 
-		SKColor background = s_lightSurface ? new SKColor(249, 249, 249, 250) : new SKColor(32, 32, 36, 250);
-		SKColor foreground = s_lightSurface ? new SKColor(28, 28, 30, 242) : new SKColor(255, 255, 255, 242);
+		SKColor background = _lightSurface ? new SKColor(249, 249, 249, 250) : new SKColor(32, 32, 36, 250);
+		SKColor foreground = _lightSurface ? new SKColor(28, 28, 30, 242) : new SKColor(255, 255, 255, 242);
 		canvas.DrawRoundRect(bounds, radius, radius, Fill(background));
-		PrepareStatusStroke(s_lightSurface ? new SKColor(0, 0, 0, 22) : new SKColor(255, 255, 255, 24));
+		PrepareStatusStroke(_lightSurface ? new SKColor(0, 0, 0, 22) : new SKColor(255, 255, 255, 24));
 		_strokePaint.StrokeWidth = 1f;
 		canvas.DrawRoundRect(SKRect.Inflate(bounds, -0.5f, -0.5f), radius - 0.5f, radius - 0.5f, _strokePaint);
 		canvas.ClipRect(bounds);

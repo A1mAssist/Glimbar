@@ -14,8 +14,8 @@ public sealed partial class TaskbarOverlayRenderer
 	private const float IndicatorHeight = 3f;
 	private const float IndicatorOffset = 6.5f;
 	private static readonly SKColor FailedProgressColor = new(255, 69, 58);
-	private static SKColor BadgeSurface => s_lightSurface ? new SKColor(249, 249, 249) : new SKColor(43, 42, 51);
-	private static SKColor BadgeForeground => s_lightSurface ? new SKColor(28, 28, 30) : SKColors.White;
+	private SKColor BadgeSurface => _lightSurface ? new SKColor(249, 249, 249) : new SKColor(43, 42, 51);
+	private SKColor BadgeForeground => _lightSurface ? new SKColor(28, 28, 30) : SKColors.White;
 
 	private void DrawAppSlot(SKCanvas canvas, SKRect bounds, TaskbarApp app, TaskbarScene scene, float scale)
 	{
@@ -119,7 +119,7 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private void DrawBadgeRing(SKCanvas canvas, SKRect bounds, float radius)
 	{
-		SKColor ring = s_lightSurface ? new SKColor(0, 0, 0, 34) : new SKColor(255, 255, 255, 42);
+		SKColor ring = _lightSurface ? new SKColor(0, 0, 0, 34) : new SKColor(255, 255, 255, 42);
 		PrepareStatusStroke(ring);
 		_strokePaint.StrokeWidth = 1f;
 		canvas.DrawRoundRect(SKRect.Inflate(bounds, -0.5f, -0.5f), MathF.Max(0f, radius - 0.5f), MathF.Max(0f, radius - 0.5f), _strokePaint);

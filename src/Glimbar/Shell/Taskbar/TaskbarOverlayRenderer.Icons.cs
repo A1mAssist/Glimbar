@@ -40,7 +40,7 @@ public sealed partial class TaskbarOverlayRenderer
 			// A tray icon whose bitmap could not be read leaves its slot empty.
 			return;
 		}
-		if (s_lightSurface && ShouldTintOnLightSurface(icon))
+		if (_lightSurface && ShouldTintOnLightSurface(icon))
 		{
 			if (_lightTrayPaint == null)
 			{

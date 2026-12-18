@@ -31,15 +31,15 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 	private readonly SKPaint _iconPaint = new() { IsAntialias = false };
 	private readonly SKPaint _fillPaint = new() { IsAntialias = true };
 	private readonly SKPaint _strokePaint = new() { IsAntialias = true, Style = SKPaintStyle.Stroke };
-	[ThreadStatic] private static bool s_lightSurface;
-	[ThreadStatic] private static bool s_hasChroma;
+	private bool _lightSurface;
+	private bool _hasChroma;
 
 	private static readonly SKColor AttentionColor = new(255, 159, 10);
-	private static SKColor ContrastColor => s_lightSurface ? SKColors.Black : SKColors.White;
-	private static SKColor PrimaryColor => s_lightSurface ? new SKColor(28, 28, 30) : SKColors.White.WithAlpha(242);
-	private static SKColor SecondaryColor => s_lightSurface
-		? new SKColor(28, 28, 30, (byte)(s_hasChroma ? 216 : 160))
-		: SKColors.White.WithAlpha((byte)(s_hasChroma ? 216 : 180));
+	private SKColor ContrastColor => _lightSurface ? SKColors.Black : SKColors.White;
+	private SKColor PrimaryColor => _lightSurface ? new SKColor(28, 28, 30) : SKColors.White.WithAlpha(242);
+	private SKColor SecondaryColor => _lightSurface
+		? new SKColor(28, 28, 30, (byte)(_hasChroma ? 216 : 160))
+		: SKColors.White.WithAlpha((byte)(_hasChroma ? 216 : 180));
 
 	public bool CanUseDisplayPixelGeometry() => Theme.Pill.Alpha == byte.MaxValue || (Theme.Glass && Backdrop is not null);
 
@@ -62,8 +62,8 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 		{
 			canvas.Clear(SKColors.Transparent);
 		}
-		s_lightSurface = Theme.LightSurface;
-		s_hasChroma = Theme.Chroma is not null;
+		_lightSurface = Theme.LightSurface;
+		_hasChroma = Theme.Chroma is not null;
 		using var frame = new CanvasState(canvas);
 		canvas.Scale(dpiScale);
 		_renderScale = dpiScale;
