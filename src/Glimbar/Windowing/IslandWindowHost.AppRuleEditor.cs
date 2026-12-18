@@ -54,7 +54,7 @@ internal static partial class IslandWindowHost
 			{
 				SavedRules = submitted;
 				SetStatusMessage("✓ " + DescribeRuleChanges(previous, submitted,
-					process => ResolveRunningApp(process, _runningAppsCache ?? Array.Empty<RunningApp>()).Name));
+					process => _runningAppService.ResolveRunningApp(process, _runningAppService.CachedApps).Name));
 				RebuildRuleRows();
 			}
 		}
@@ -64,11 +64,11 @@ internal static partial class IslandWindowHost
 		internal void RebuildRuleRows()
 		{
 			RuleRowsPanel.Children.Clear();
-			var runningApps = _runningAppsCache ?? Array.Empty<RunningApp>();
+			var runningApps = _runningAppService.CachedApps;
 			if (!RunningAppsRequested && (DraftRules.Count > 0 || SavedRules.Count > 0))
 			{
 				RunningAppsRequested = true;
-				RunOnDispatcherAsync(RuleRowsPanel.Dispatcher, GetRunningAppsForPicker, OnRunningAppsLoaded, "Running apps");
+				RunOnDispatcherAsync(RuleRowsPanel.Dispatcher, _runningAppService.GetRunningAppsForPicker, OnRunningAppsLoaded, "Running apps");
 			}
 
 			for (int index = 0; index < DraftRules.Count; index++)
@@ -77,20 +77,20 @@ internal static partial class IslandWindowHost
 				RuleRowsPanel.Children.Add(BuildRemovedRuleRow(removed, runningApps));
 		}
 
-		internal void OnRunningAppsLoaded(IReadOnlyList<RunningApp> runningApps)
+		internal void OnRunningAppsLoaded(IReadOnlyList<ProcessRunningApp> runningApps)
 		{
-			bool changed = _runningAppsCache is null || !runningApps.SequenceEqual(_runningAppsCache);
-			_runningAppsCache = runningApps;
+			bool changed = !_runningAppService.HasCachedApps || !runningApps.SequenceEqual(_runningAppService.CachedApps);
+			_runningAppService.SetRunningApps(runningApps);
 			if (changed)
 				RebuildRuleRows();
 		}
 
 		internal bool IsRemovedRule(AppRule savedRule) => !DraftRules.Any(rule => IsSameAppRule(rule, savedRule));
 
-		internal StackPanel BuildRuleRow(AppRule rule, int index, IReadOnlyList<RunningApp> runningApps)
+		internal StackPanel BuildRuleRow(AppRule rule, int index, IReadOnlyList<ProcessRunningApp> runningApps)
 		{
 			var grid = CreateSettingRowGrid();
-			var (name, icon) = ResolveRunningApp(rule.Process, runningApps);
+			var (name, icon) = _runningAppService.ResolveRunningApp(rule.Process, runningApps);
 			var badge = CreateBadge("Not saved");
 			badge.Visibility = IsUnsavedRule(rule) ? Visibility.Visible : Visibility.Collapsed;
 			grid.Children.Add(BuildAppRuleRow(name, rule.Process, icon, badge, false));
@@ -121,10 +121,10 @@ internal static partial class IslandWindowHost
 			}
 		}
 
-		internal StackPanel BuildRemovedRuleRow(AppRule removed, IReadOnlyList<RunningApp> runningApps)
+		internal StackPanel BuildRemovedRuleRow(AppRule removed, IReadOnlyList<ProcessRunningApp> runningApps)
 		{
 			var grid = CreateSettingRowGrid();
-			var (name, icon) = ResolveRunningApp(removed.Process, runningApps);
+			var (name, icon) = _runningAppService.ResolveRunningApp(removed.Process, runningApps);
 			var row = BuildAppRuleRow(name, removed.Process, icon, CreateBadge("Removed, not saved"), true);
 			row.Opacity = 0.6;
 			grid.Children.Add(row);
@@ -145,7 +145,7 @@ internal static partial class IslandWindowHost
 			bool MatchesProcess(AppRule rule) => string.Equals(rule.Process, process, StringComparison.OrdinalIgnoreCase);
 			if (DraftRules.Any(MatchesProcess))
 			{
-				SetStatusMessage(GlimbarLocalization.TranslateFormat("{0} has a rule already: change it above.", GetRunningAppName(process)));
+				SetStatusMessage(GlimbarLocalization.TranslateFormat("{0} has a rule already: change it above.", _runningAppService.GetRunningAppName(process)));
 				return;
 			}
 			var added = SavedRules.FirstOrDefault(MatchesProcess) ?? new AppRule(process, AppBehaviour.Hide);

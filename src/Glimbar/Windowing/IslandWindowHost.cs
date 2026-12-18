@@ -28,8 +28,6 @@ internal static partial class IslandWindowHost
 		_calculatorService.Show(settings, expression, convertCurrency, onSave);
 
 	private static Window? _textInputDialog;
-	private static Window? _appSlotPickerWindow;
-	private static IReadOnlyList<InstalledApp>? _installedApps;
 	private static readonly Dictionary<string, ImageSource?> _installedAppIconCache = new(StringComparer.OrdinalIgnoreCase);
 	private static readonly CalculatorService _calculatorService = new(new HostCalculatorServices());
 	private static readonly WidgetWindowManager _widgetWindowManager = new(new HostWidgetWindowServices());
@@ -69,19 +67,6 @@ internal static partial class IslandWindowHost
 	private static readonly TimeSpan _textEditorDebounceInterval = TimeSpan.FromMilliseconds(600L);
 	private static Window? _reminderEditorWindow;
 
-	private static readonly Dictionary<string, ImageSource?> _processIconCache = new(StringComparer.OrdinalIgnoreCase);
-	private static IReadOnlyList<RunningApp>? _runningAppsCache;
-	private static readonly HashSet<string> _excludedProcessNames = new(StringComparer.OrdinalIgnoreCase)
-	{
-		"applicationframehost",
-		"textinputhost",
-		"shellexperiencehost",
-		"startmenuexperiencehost",
-		"searchhost",
-		"searchapp",
-		"lockapp",
-		"shellhost"
-	};
 	private static readonly TimeSpan _buttonTextResetInterval = TimeSpan.FromSeconds(2L);
 
 	private static Grid? _lyricStyleRow;
@@ -94,6 +79,10 @@ internal static partial class IslandWindowHost
 	private static readonly ThemeService _themeService = new(_windowIconService);
 	private static readonly WindowChromeService _windowChromeService = new(_themeService);
 	private static readonly WindowControlFactory _windowControlFactory = new(_themeService, _windowIconService);
+	private static readonly InstalledAppService _installedAppService = new();
+	private static readonly RunningAppService _runningAppService = new();
+	private static readonly ApplicationPickerService _applicationPickerService = new(_uiThreadService, _themeService,
+		_windowChromeService, _windowIconService, _windowControlFactory, _installedAppService, _runningAppService);
 	private static readonly MessageDialogService _messageDialogService = new(_uiThreadService, _themeService, _windowChromeService,
 		_windowIconService, _windowControlFactory, () => _settingsWindow);
 	private static (AppSettings, SettingsContext, Action<Func<AppSettings, AppSettings>>)? _settingsContextSnapshot;

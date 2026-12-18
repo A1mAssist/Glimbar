@@ -33,7 +33,7 @@ internal static partial class IslandWindowHost
 
 	private sealed class HostAppLauncherServices : IAppLauncherServices
 	{
-		public IReadOnlyList<InstalledApp>? InstalledApps => _installedApps;
+		public IReadOnlyList<InstalledApp>? InstalledApps => _installedAppService.InstalledApps;
 		public IReadOnlyList<SettingsPage>? SettingsPages => _settingsPages;
 		public FontFamily BodyFontFamily => _bodyFontFamily;
 		public Brush PrimaryTextBrush => _primaryTextBrush;
@@ -47,7 +47,7 @@ internal static partial class IslandWindowHost
 		public ImageSource? GetAppIcon(string appPath) => IslandWindowHost.GetAppIcon(appPath);
 		public bool TryGetInstalledAppIcon(string appPath, out ImageSource? icon) => IslandWindowHost.TryGetInstalledAppIcon(appPath, out icon);
 		public void PrewarmInstalledAppIcons(IReadOnlyList<InstalledApp> apps) => IslandWindowHost.PrewarmInstalledAppIcons(apps);
-		public void SetInstalledApps(IReadOnlyList<InstalledApp> apps) => _installedApps = apps;
+		public void SetInstalledApps(IReadOnlyList<InstalledApp> apps) => _installedAppService.SetInstalledApps(apps);
 		public void SetSettingsPages(IReadOnlyList<SettingsPage> pages) => _settingsPages = pages;
 		public ControlTemplate CreateStartMenuButtonTemplate() => IslandWindowHost.CreateStartMenuButtonTemplate();
 		public FrameworkElement CreateGlimbarIconShape(GlimbarIcon icon, double size, Brush brush, bool filled = false) =>
