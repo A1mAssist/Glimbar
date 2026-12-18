@@ -675,29 +675,22 @@ internal sealed class IslandRuntimeComposition
 			shelf,
 			AudioCoordinator.CreateDemoCalendarEvents);
 		_panelCoordinator = new PanelCoordinator(
-			() => _settings,
+			_settingsStore,
 			_islandWindows,
 			shelf,
 			clipboard,
 			audio,
 			displayBrightnessController,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			() => _redraw.Request(),
-			InvalidateIsland,
+			uptimeStopwatch,
 			_media,
 			notifications,
 			quickSettings,
-			backgroundServices.SetBrightnessDragWindow,
 			hud,
 			proxyCoordinator,
 			_controlList,
 			capture,
 			agents,
-			() => backgroundServices.HasTiles,
-			enabled => ForEachCardPanel(cardPanel => cardPanel.SetTilesEnabled(enabled)),
-			panel => IslandWindow.PanelController.SelectPanel(panel),
-			demo,
-			seconds => IslandWindow.SetOpenWithGracePeriod(true, seconds, "the demo"));
+			demo);
 		var controlClicks = new PanelControlClickHandler(
 			_controlList,
 			quickSettings,
@@ -985,6 +978,7 @@ internal sealed class IslandRuntimeComposition
 		_cardWarmUp.AttachCollaborators(panelSnapshot, _frameLoop);
 		_wallpaper.AttachCollaborators(_display, _frameLoop, _cardWarmUp);
 		_taskbarOverlays.AttachFrameLoop(_frameLoop);
+		_panelCoordinator.AttachCollaborators(_display, _frameLoop.Redraw, backgroundServices);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,
