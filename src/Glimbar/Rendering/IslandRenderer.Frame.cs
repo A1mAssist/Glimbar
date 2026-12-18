@@ -301,7 +301,7 @@ public sealed partial class IslandRenderer
 							}
 							else
 							{
-								DrawLauncherPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
+								_painters.Launcher.DrawPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 							}
 							break;
 						}

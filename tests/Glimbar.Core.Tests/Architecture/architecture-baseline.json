@@ -213,7 +213,6 @@
       "IslandRenderer.HitTesting.cs",
       "IslandRenderer.Hud.cs",
       "IslandRenderer.Images.cs",
-      "IslandRenderer.Launcher.cs",
       "IslandRenderer.Lifecycle.cs",
       "IslandRenderer.LiveActivities.cs",
       "IslandRenderer.MediaArtwork.cs",
@@ -266,9 +265,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 344,
-      "methods": 600,
-      "nonEmptyLines": 12719
+      "fields": 341,
+      "methods": 597,
+      "nonEmptyLines": 12588
     }
   }
 }

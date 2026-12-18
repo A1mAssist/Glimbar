@@ -39,6 +39,7 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	void ClipRoundRect(SKCanvas canvas, SKRect rect, float radius);
 	SKPaint GetSolidPaintForColor(SKColor color);
 	SKRect GetAspectFillRect(SKImage image, SKRect bounds);
+	SKColor GetIconTint(SKImage? image, SKColor color);
 	SKPaint GetGlowPaintForColor(float blurRadius, SKColor color);
 	bool CanRenderWithTypeface(string text, SKFont font);
 	TilePicture? RenderTileToReusableSurface(ref SKSurface? surface, float width, float height, float scale,

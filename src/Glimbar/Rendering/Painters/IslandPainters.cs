@@ -19,6 +19,7 @@ internal sealed class IslandPainters
 	internal WeatherPainter Weather { get; }
 	internal AgentsPainter Agents { get; }
 	internal IdlePainter Idle { get; }
+	internal LauncherPainter Launcher { get; }
 	internal NetworkWidgetPainter Network { get; }
 	internal CurrencyWidgetPainter Currency { get; }
 	internal BatteryWidgetPainter Battery { get; }
@@ -40,6 +41,7 @@ internal sealed class IslandPainters
 		Weather = new WeatherPainter(context);
 		Agents = new AgentsPainter(context);
 		Idle = new IdlePainter(context);
+		Launcher = new LauncherPainter(context);
 		Network = new NetworkWidgetPainter(context);
 		Currency = new CurrencyWidgetPainter(context);
 		Battery = new BatteryWidgetPainter(context);
@@ -58,6 +60,7 @@ internal sealed class IslandPainters
 		_lifecycle.Add(Weather);
 		_lifecycle.Add(Agents);
 		_lifecycle.Add(Idle);
+		_lifecycle.Add(Launcher);
 		_lifecycle.Add(Network);
 		_lifecycle.Add(Currency);
 		_lifecycle.Add(Battery);

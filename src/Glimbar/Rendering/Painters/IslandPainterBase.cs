@@ -73,6 +73,7 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 	protected SKPaint GetGlowPaintForColor(float blurRadius, SKColor color) => Context.GetGlowPaintForColor(blurRadius, color);
 	protected bool CanRenderWithTypeface(string text, SKFont font) => Context.CanRenderWithTypeface(text, font);
 	protected SKRect GetAspectFillRect(SKImage image, SKRect bounds) => Context.GetAspectFillRect(image, bounds);
+	protected SKColor GetIconTint(SKImage? image, SKColor color) => Context.GetIconTint(image, color);
 	protected TilePicture? RenderTileToReusableSurface(ref SKSurface? surface, float width, float height, float scale,
 		Action<SKCanvas> draw) => Context.RenderTileToReusableSurface(ref surface, width, height, scale, draw);
 	protected bool IsPointInRect(SKPoint? pointer, SKRect bounds) => Context.IsPointInRect(pointer, bounds);

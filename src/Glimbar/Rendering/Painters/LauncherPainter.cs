@@ -3,15 +3,15 @@ using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class LauncherPainter(IIslandPaintContext context) : IslandPainterBase(context)
 {
 	private SKPathEffect? _launchSlotDashEffect;
 	private SKMaskFilter? _launchSlotGlowFilter;
 	private SKPaint? _launchSlotGlowPaint;
 
-	private void DrawLauncherPanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
+	internal void DrawPanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
 		SKRect body = new SKRect(bounds.Left + 16f, bounds.Top + 28f, bounds.Right - 16f, bounds.Bottom - 12f);
 		LauncherState launcherState = content.Launcher;
@@ -24,20 +24,22 @@ public sealed partial class IslandRenderer
 		float slotWidth = (body.Width - 30f) / 6f;
 		for (int index = 0; index < 6; index++)
 		{
-			LaunchSlot slot = ((index < launcherState.Slots.Count) ? launcherState.Slots[index] : LaunchSlot.Empty);
+			LaunchSlot slot = index < launcherState.Slots.Count ? launcherState.Slots[index] : LaunchSlot.Empty;
 			DrawLaunchSlot(canvas, SKRect.Create(body.Left + (float)index * (slotWidth + 6f), slotsTop, slotWidth, body.Bottom - slotsTop), slot, index, opacity, pointer);
 		}
 	}
 
-	private void DrawCaptureActionButton(SKCanvas canvas, SKRect bounds, GlimbarIcon? icon, string label, IslandHit hit, bool enabled, bool recording, float opacity, SKPoint? pointer)
+	internal void DrawCaptureActionButton(SKCanvas canvas, SKRect bounds, GlimbarIcon? icon, string label, IslandHit hit, bool enabled, bool recording, float opacity, SKPoint? pointer)
 	{
-		float enabledOpacity = (enabled ? 1f : 0.35f);
-		float hover = (enabled ? GetHitAlpha(hit, IsPointInRect(pointer, bounds)) : 0f);
-		float press = (enabled ? GetHitScale(hit, IsPressedHit(hit, pointer, bounds)) : 0f);
+		float enabledOpacity = enabled ? 1f : 0.35f;
+		float hover = enabled ? GetHitAlpha(hit, IsPointInRect(pointer, bounds)) : 0f;
+		float press = enabled ? GetHitScale(hit, IsPressedHit(hit, pointer, bounds)) : 0f;
 		canvas.Save();
 		float scale = 1f - 0.05f * press;
 		canvas.Scale(scale, scale, bounds.MidX, bounds.MidY);
-		_fillPaint.Color = (recording ? _dangerRed.WithAlpha((byte)(64f * opacity)) : GetContrastColor().WithAlpha((byte)((18f + 12f * hover) * opacity * enabledOpacity)));
+		_fillPaint.Color = recording
+			? _dangerRed.WithAlpha((byte)(64f * opacity))
+			: GetContrastColor().WithAlpha((byte)((18f + 12f * hover) * opacity * enabledOpacity));
 		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(13f), _fillPaint);
 		float labelWidth = MeasureTextWidth(_captionFont, label);
 		float iconX = bounds.MidX - labelWidth / 2f - 9f;
@@ -57,21 +59,15 @@ public sealed partial class IslandRenderer
 			}
 			_fillPaint.Color = (recording ? GetForegroundColor() : _dangerRed).WithAlpha((byte)(255f * opacity * enabledOpacity));
 			if (recording)
-			{
 				DrawRoundRect(canvas, SKRect.Create(iconX - 4f, bounds.MidY - 4f, 8f, 8f), 1.5f, _fillPaint);
-			}
 			else
-			{
 				canvas.DrawCircle(iconX, bounds.MidY, 5f, _fillPaint);
-			}
 		}
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(240f * opacity * enabledOpacity));
 		DrawText(canvas, label, iconX + 11f, bounds.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
 		canvas.Restore();
 		if (enabled)
-		{
 			RegisterHit(hit, bounds);
-		}
 	}
 
 	private void DrawLaunchSlot(SKCanvas canvas, SKRect bounds, LaunchSlot slot, int index, float opacity, SKPoint? pointer)
@@ -84,7 +80,7 @@ public sealed partial class IslandRenderer
 		canvas.Scale(scale, scale, rect.MidX, rect.MidY);
 		if (slot.IsEmpty)
 		{
-			_launchSlotDashEffect ??= SKPathEffect.CreateDash(new float[2] { 4f, 4f }, 0f);
+			_launchSlotDashEffect ??= SKPathEffect.CreateDash([4f, 4f], 0f);
 			_hairlineStrokePaint.StrokeWidth = 1.2f;
 			_hairlineStrokePaint.PathEffect = _launchSlotDashEffect;
 			_hairlineStrokePaint.Color = GetForegroundColor().WithAlpha((byte)((64f + 48f * hover) * opacity));
@@ -113,22 +109,36 @@ public sealed partial class IslandRenderer
 			SKRect dest = SKRect.Inflate(rect, -8f, -8f);
 			SKImage? icon = slot.Icon;
 			if (icon != null)
-			{
 				canvas.DrawImage(icon, dest, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
-			}
 			else
-			{
 				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.AppWindow, rect.MidX, rect.MidY, 20f, GetForegroundColor().WithAlpha((byte)(224f * opacity)));
-			}
 		}
 		canvas.Restore();
-		string label = (slot.IsEmpty ? GlimbarLocalization.Translate("Add") : slot.Label);
+		string label = slot.IsEmpty ? GlimbarLocalization.Translate("Add") : slot.Label;
 		float labelWidth = bounds.Width - 4f;
 		if (!slot.IsEmpty || MeasureTextWidth(_captionFont, label) <= labelWidth)
 		{
-			_textPaint.Color = (slot.IsEmpty ? GetMutedTextColor(128, opacity) : GetForegroundColor().WithAlpha((byte)((176f + 79f * hover) * opacity)));
+			_textPaint.Color = slot.IsEmpty ? GetMutedTextColor(128, opacity) : GetForegroundColor().WithAlpha((byte)((176f + 79f * hover) * opacity));
 			DrawText(canvas, EllipsizeText(label, _captionFont, labelWidth), bounds.MidX, bounds.Top + 42f + 20f, SKTextAlign.Center, _captionFont, _textPaint);
 		}
 		RegisterHit(IslandHit.LaunchSlot, bounds, index);
 	}
+
+	private void DisposeResourcesCore()
+	{
+		_launchSlotGlowPaint?.Dispose();
+		_launchSlotGlowPaint = null;
+		_launchSlotGlowFilter?.Dispose();
+		_launchSlotGlowFilter = null;
+		_launchSlotDashEffect?.Dispose();
+		_launchSlotDashEffect = null;
+	}
+
+	internal override void ResetCaches(bool releaseSurfaces)
+	{
+		if (releaseSurfaces)
+			DisposeResourcesCore();
+	}
+
+	internal override void DisposeResources() => DisposeResourcesCore();
 }

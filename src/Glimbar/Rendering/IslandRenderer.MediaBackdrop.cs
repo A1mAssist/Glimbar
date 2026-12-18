@@ -750,9 +750,6 @@ public sealed partial class IslandRenderer
 		_chromaTintShaderKey = null;
 		_chromaTintCapturePaint?.Dispose();
 		DisposeChromaTintSnapshot();
-		_launchSlotGlowPaint?.Dispose();
-		_launchSlotGlowFilter?.Dispose();
-		_launchSlotDashEffect?.Dispose();
 		_musicGradientPaint?.Dispose();
 		_musicCoverShader?.Dispose();
 		_musicOverlayShader?.Dispose();
