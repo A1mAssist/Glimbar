@@ -96,7 +96,7 @@ public sealed partial class IslandRenderer
 					break;
 				}
 			case WidgetTiles.Todo:
-				DrawTodoWidget(canvas, bounds, opacity, content.Extras, pointer);
+				_painters.Todo.Draw(canvas, bounds, opacity, content.Extras, pointer, _desktopView);
 				break;
 			case WidgetTiles.Photos:
 				DrawPhotoWidget(canvas, bounds, opacity, content.Extras);

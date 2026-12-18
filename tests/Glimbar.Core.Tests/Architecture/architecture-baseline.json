@@ -271,7 +271,6 @@
       "IslandRenderer.TileGridLayout.cs",
       "IslandRenderer.Tiles.cs",
       "IslandRenderer.TimerPills.cs",
-      "IslandRenderer.TodoWidget.cs",
       "IslandRenderer.Weather.cs",
       "IslandRenderer.WidgetBackdrops.cs",
       "IslandRenderer.WidgetPanel.cs",
@@ -292,8 +291,8 @@
     },
     "IslandRenderer": {
       "fields": 447,
-      "methods": 762,
-      "nonEmptyLines": 16889
+      "methods": 759,
+      "nonEmptyLines": 16775
     }
   }
 }

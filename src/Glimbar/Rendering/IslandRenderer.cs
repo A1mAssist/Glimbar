@@ -672,6 +672,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	public int ProxyScrollOffset(float pointerY, int currentOffset) =>
 		_painters.Proxy.ScrollOffset(ToPanelPoint(0f, pointerY).Y, currentOffset);
 
+	ThemePalette IIslandPaintContext.Theme => Theme;
 	SKPaint IProxyPaintContext.FillPaint => _fillPaint;
 	SKPaint IProxyPaintContext.TextPaint => _textPaint;
 	SKPaint IProxyPaintContext.HairlineStrokePaint => _hairlineStrokePaint;

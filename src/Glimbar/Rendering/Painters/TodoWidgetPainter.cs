@@ -6,11 +6,12 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class TodoWidgetPainter(IIslandPaintContext context) : WidgetPainterBase(context)
 {
-	private void DrawTodoWidget(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras, SKPoint? pointer)
+	internal void Draw(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras, SKPoint? pointer,
+		DesktopView? desktopView)
 	{
 		byte alpha = (byte)(255f * opacity);
 		float left = bounds.Left + 12f;
@@ -35,10 +36,9 @@ public sealed partial class IslandRenderer
 		canvas.DrawCircle(addBounds.MidX, addBounds.MidY, 10f, _fillPaint);
 		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Plus, addBounds.MidX, addBounds.MidY, 12f, GetForegroundColor().WithAlpha((byte)(208f * opacity)));
 		RegisterHit(IslandHit.TodoAdd, SKRect.Inflate(addBounds, 4f, 4f));
-		var desktop = _desktopView;
-		bool isDesktop = desktop.HasValue;
+		bool isDesktop = desktopView.HasValue;
 		int visibleRows = (isDesktop ? WidgetRowMetrics.ClampRowCount(todos.Count) : 2);
-		int firstVisible = desktop is { } view ? WidgetRowMetrics.ClampOffset(view.TodoFirst, todos.Count, visibleRows) : 0;
+		int firstVisible = desktopView is { } view ? WidgetRowMetrics.ClampOffset(view.TodoFirst, todos.Count, visibleRows) : 0;
 		if (todos.Count > 0)
 		{
 			DrawTodoListButton(canvas, addBounds, (!isDesktop) ? (todos.Count - visibleRows) : 0, opacity, pointer, listButtonMinLeft);
