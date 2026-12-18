@@ -178,6 +178,10 @@ public sealed partial class IslandRenderer
 		AgentKind.OhMyPi => "π",
 		AgentKind.Pi => "Pi",
 		AgentKind.Kiki => "K",
+		AgentKind.Gemini => "G",
+		AgentKind.Copilot => "CP",
+		AgentKind.QwenCode => "Q",
+		AgentKind.KimiCode => "KC",
 		AgentKind.DeepSeekHarness => "D",
 		AgentKind.OpenCode => "OC",
 		AgentKind.ZCode => "Z",
@@ -206,6 +210,10 @@ public sealed partial class IslandRenderer
 			case AgentKind.OhMyPi:
 			case AgentKind.Pi:
 			case AgentKind.Kiki:
+			case AgentKind.Gemini:
+			case AgentKind.Copilot:
+			case AgentKind.QwenCode:
+			case AgentKind.KimiCode:
 			case AgentKind.DeepSeekHarness:
 			case AgentKind.OpenCode:
 			case AgentKind.ZCode:

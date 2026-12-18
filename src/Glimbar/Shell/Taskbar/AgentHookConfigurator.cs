@@ -12,6 +12,7 @@ internal static class AgentHookConfigurator
 {
 	private const string ManagedJavaScriptFile = "glimbar-agent.js";
 	private const string DeepSeekJavaScriptFile = "glimbar-agent.mjs";
+	private const string CopilotHooksFile = "glimbar-agent.json";
 	private static volatile bool s_hasConfiguredHooks;
 
 	public static string GetHookConfigPath(AgentKind agentKind)
@@ -27,6 +28,10 @@ internal static class AgentHookConfigurator
 			AgentKind.ZCode => Path.Combine(GetUserProfileDirectory(), ".zcode", "cli", "config.json"),
 			AgentKind.Pi => Path.Combine(GetPiAgentDirectory(), "extensions", "glimbar.js"),
 			AgentKind.Kiki => Path.Combine(GetKikiHomeDirectory(), "config.toml"),
+			AgentKind.Gemini => Path.Combine(GetGeminiConfigDirectory(), "settings.json"),
+			AgentKind.Copilot => Path.Combine(GetCopilotHomeDirectory(), "hooks", CopilotHooksFile),
+			AgentKind.QwenCode => Path.Combine(GetQwenHomeDirectory(), "settings.json"),
+			AgentKind.KimiCode => Path.Combine(GetKimiCodeHomeDirectory(), "config.toml"),
 			_ => "",
 		};
 	}
@@ -83,6 +88,38 @@ internal static class AgentHookConfigurator
 		string home = GetUserProfileDirectory();
 		string fallback = Path.Combine(home, ".kiki");
 		string? overrideDirectory = Environment.GetEnvironmentVariable("KIKI_HOME");
+		return string.IsNullOrWhiteSpace(overrideDirectory) ? fallback : ResolveUserPath(overrideDirectory, fallback);
+	}
+
+	private static string GetGeminiConfigDirectory()
+	{
+		string home = GetUserProfileDirectory();
+		string? overrideDirectory = Environment.GetEnvironmentVariable("GEMINI_CLI_HOME");
+		string root = string.IsNullOrWhiteSpace(overrideDirectory) ? home : ResolveUserPath(overrideDirectory, home);
+		return Path.Combine(root, ".gemini");
+	}
+
+	private static string GetCopilotHomeDirectory()
+	{
+		string home = GetUserProfileDirectory();
+		string fallback = Path.Combine(home, ".copilot");
+		string? overrideDirectory = Environment.GetEnvironmentVariable("COPILOT_HOME");
+		return string.IsNullOrWhiteSpace(overrideDirectory) ? fallback : ResolveUserPath(overrideDirectory, fallback);
+	}
+
+	private static string GetQwenHomeDirectory()
+	{
+		string home = GetUserProfileDirectory();
+		string fallback = Path.Combine(home, ".qwen");
+		string? overrideDirectory = Environment.GetEnvironmentVariable("QWEN_HOME");
+		return string.IsNullOrWhiteSpace(overrideDirectory) ? fallback : ResolveUserPath(overrideDirectory, fallback);
+	}
+
+	private static string GetKimiCodeHomeDirectory()
+	{
+		string home = GetUserProfileDirectory();
+		string fallback = Path.Combine(home, ".kimi-code");
+		string? overrideDirectory = Environment.GetEnvironmentVariable("KIMI_CODE_HOME");
 		return string.IsNullOrWhiteSpace(overrideDirectory) ? fallback : ResolveUserPath(overrideDirectory, fallback);
 	}
 
@@ -159,6 +196,7 @@ internal static class AgentHookConfigurator
 			AgentKind.DeepSeekHarness => Directory.Exists(GetDeepSeekHomeDirectory()),
 			AgentKind.OpenCode => Directory.Exists(GetOpenCodeConfigDirectory()),
 			AgentKind.Pi => Directory.Exists(GetPiAgentDirectory()),
+			AgentKind.Copilot => Directory.Exists(GetCopilotHomeDirectory()),
 			_ => Directory.Exists(Path.GetDirectoryName(GetHookConfigPath(agentKind))),
 		};
 	}
@@ -185,6 +223,10 @@ internal static class AgentHookConfigurator
 				AgentKind.ZCode => AgentHookInstaller.HasZCodeHooks(configText),
 				AgentKind.Pi => AgentHookInstaller.IsManagedBridge(configText, agentKind),
 				AgentKind.Kiki => AgentHookInstaller.HasKikiHooks(configText),
+				AgentKind.Gemini => AgentHookInstaller.HasGeminiHooks(configText),
+				AgentKind.Copilot => AgentHookInstaller.HasCopilotHooks(configText),
+				AgentKind.QwenCode => AgentHookInstaller.HasQwenHooks(configText),
+				AgentKind.KimiCode => AgentHookInstaller.HasKimiCodeHooks(configText),
 				_ => false,
 			};
 		}
@@ -218,7 +260,7 @@ internal static class AgentHookConfigurator
 		}
 		return agentKind switch
 		{
-			AgentKind.OhMyPi or AgentKind.OpenCode or AgentKind.Pi => InstallManagedBridge(agentKind, port),
+			AgentKind.OhMyPi or AgentKind.OpenCode or AgentKind.Pi or AgentKind.Copilot => InstallManagedBridge(agentKind, port),
 			AgentKind.DeepSeekHarness => InstallDeepSeek(port),
 			_ => EditHookConfig(agentKind, (string text) => agentKind switch
 			{
@@ -227,6 +269,9 @@ internal static class AgentHookConfigurator
 				AgentKind.Antigravity => AgentHookInstaller.AddAntigravityHooks(text, port),
 				AgentKind.ZCode => AgentHookInstaller.AddZCodeHooks(text, port),
 				AgentKind.Kiki => AgentHookInstaller.AddKikiHooks(text, port),
+				AgentKind.Gemini => AgentHookInstaller.AddGeminiHooks(text, port),
+				AgentKind.QwenCode => AgentHookInstaller.AddQwenHooks(text, port),
+				AgentKind.KimiCode => AgentHookInstaller.AddKimiCodeHooks(text, port),
 				_ => null,
 			})
 		};
@@ -234,7 +279,7 @@ internal static class AgentHookConfigurator
 
 	public static (bool Ok, string Message) RemoveHooks(AgentKind agentKind)
 	{
-		if (agentKind is AgentKind.OhMyPi or AgentKind.OpenCode or AgentKind.Pi)
+		if (agentKind is AgentKind.OhMyPi or AgentKind.OpenCode or AgentKind.Pi or AgentKind.Copilot)
 		{
 			return RemoveManagedBridge(agentKind);
 		}
@@ -254,6 +299,9 @@ internal static class AgentHookConfigurator
 			AgentKind.Antigravity => AgentHookInstaller.RemoveAntigravityBlock(configText),
 			AgentKind.ZCode => AgentHookInstaller.RemoveZCodeHooks(configText),
 			AgentKind.Kiki => AgentHookInstaller.RemoveKikiHooks(configText),
+			AgentKind.Gemini => AgentHookInstaller.RemoveGeminiHooks(configText),
+			AgentKind.QwenCode => AgentHookInstaller.RemoveQwenHooks(configText),
+			AgentKind.KimiCode => AgentHookInstaller.RemoveKimiCodeHooks(configText),
 			_ => null,
 		});
 	}
@@ -277,13 +325,14 @@ internal static class AgentHookConfigurator
 		{
 			AgentKind.OhMyPi => AgentHookInstaller.BuildOhMyPiBridge(port),
 			AgentKind.Pi => AgentHookInstaller.BuildPiBridge(port),
+			AgentKind.Copilot => AgentHookInstaller.BuildCopilotHooks(port),
 			_ => AgentHookInstaller.BuildOpenCodeBridge(port),
 		};
 		try
 		{
 			bool existed = File.Exists(configPath);
 			string original = existed ? File.ReadAllText(configPath) : "";
-			if (existed && !AgentHookInstaller.IsManagedBridge(original, kind))
+			if (existed && !IsManagedFile(original, kind))
 			{
 				return LeftAlone();
 			}
@@ -305,7 +354,7 @@ internal static class AgentHookConfigurator
 				return (Ok: true, Message: "");
 			}
 			string original = File.ReadAllText(configPath);
-			if (!AgentHookInstaller.IsManagedBridge(original, kind))
+			if (!IsManagedFile(original, kind))
 			{
 				return LeftAlone();
 			}
@@ -318,6 +367,13 @@ internal static class AgentHookConfigurator
 		{
 			return ConfigFailure(kind, exception);
 		}
+	}
+
+	private static bool IsManagedFile(string text, AgentKind kind)
+	{
+		return kind == AgentKind.Copilot
+			? AgentHookInstaller.HasCopilotHooks(text)
+			: AgentHookInstaller.IsManagedBridge(text, kind);
 	}
 
 	private static (bool Ok, string Message) InstallDeepSeek(int port)
@@ -554,6 +610,10 @@ internal static class AgentHookConfigurator
 			AgentKind.ZCode => "ZCode isn't set up on this PC yet: open it once, then connect.",
 			AgentKind.Pi => "Pi isn't set up on this PC yet: run pi once, then connect.",
 			AgentKind.Kiki => "Kiki isn't set up on this PC yet: run kiki once, then connect.",
+			AgentKind.Gemini => "Gemini CLI isn't set up on this PC yet: run gemini once, then connect.",
+			AgentKind.Copilot => "GitHub Copilot CLI isn't set up on this PC yet: run copilot once, then connect.",
+			AgentKind.QwenCode => "Qwen Code isn't set up on this PC yet: run qwen once, then connect.",
+			AgentKind.KimiCode => "Kimi Code isn't set up on this PC yet: run kimi once, then connect.",
 			_ => "",
 		};
 	}

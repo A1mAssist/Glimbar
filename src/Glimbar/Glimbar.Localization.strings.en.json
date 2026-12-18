@@ -1726,5 +1726,18 @@
   "DeepSeek Harness isn't set up on this PC yet: run dsh once, then connect.": "DeepSeek Harness isn't set up on this PC yet: run dsh once, then connect.",
   "OpenCode isn't set up on this PC yet: run opencode once, then connect.": "OpenCode isn't set up on this PC yet: run opencode once, then connect.",
   "ZCode isn't set up on this PC yet: open it once, then connect.": "ZCode isn't set up on this PC yet: open it once, then connect.",
-  "Glimbar left this file alone because it wasn't created by Glimbar.": "Glimbar left this file alone because it wasn't created by Glimbar."
+  "Glimbar left this file alone because it wasn't created by Glimbar.": "Glimbar left this file alone because it wasn't created by Glimbar.",
+  "Show Claude Code, Codex, Antigravity, Gemini CLI, GitHub Copilot, Oh My Pi, DeepSeek Harness, OpenCode, ZCode, Pi, Kiki, Kimi Code, Qwen Code and custom agents on the island.": "Show Claude Code, Codex, Antigravity, Gemini CLI, GitHub Copilot, Oh My Pi, DeepSeek Harness, OpenCode, ZCode, Pi, Kiki, Kimi Code, Qwen Code and custom agents on the island.",
+  "Gemini CLI": "Gemini CLI",
+  "GitHub Copilot CLI": "GitHub Copilot CLI",
+  "Qwen Code": "Qwen Code",
+  "Kimi Code": "Kimi Code",
+  "Connect Gemini CLI through its local hooks configuration.": "Connect Gemini CLI through its local hooks configuration.",
+  "Connect GitHub Copilot CLI through its local hooks configuration.": "Connect GitHub Copilot CLI through its local hooks configuration.",
+  "Connect Qwen Code through its hooks configuration.": "Connect Qwen Code through its hooks configuration.",
+  "Connect Kimi Code through its local hooks configuration.": "Connect Kimi Code through its local hooks configuration.",
+  "Gemini CLI isn't set up on this PC yet: run gemini once, then connect.": "Gemini CLI isn't set up on this PC yet: run gemini once, then connect.",
+  "GitHub Copilot CLI isn't set up on this PC yet: run copilot once, then connect.": "GitHub Copilot CLI isn't set up on this PC yet: run copilot once, then connect.",
+  "Qwen Code isn't set up on this PC yet: run qwen once, then connect.": "Qwen Code isn't set up on this PC yet: run qwen once, then connect.",
+  "Kimi Code isn't set up on this PC yet: run kimi once, then connect.": "Kimi Code isn't set up on this PC yet: run kimi once, then connect."
 }

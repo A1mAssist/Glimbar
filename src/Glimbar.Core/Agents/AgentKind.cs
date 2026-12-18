@@ -11,5 +11,9 @@ public enum AgentKind
 	OpenCode,
 	ZCode,
 	Pi,
-	Kiki
+	Kiki,
+	Gemini,
+	Copilot,
+	QwenCode,
+	KimiCode
 }

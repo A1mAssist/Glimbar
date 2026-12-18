@@ -25,5 +25,9 @@ public enum NoticeGlyph
 	AgentOpenCode,
 	AgentZCode,
 	AgentPi,
-	AgentKiki
+	AgentKiki,
+	AgentGemini,
+	AgentCopilot,
+	AgentQwenCode,
+	AgentKimiCode
 }

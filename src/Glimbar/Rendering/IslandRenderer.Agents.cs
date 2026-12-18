@@ -11,6 +11,9 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private readonly SKColor[] _agentHighlightColors = new SKColor[3];
+	private SKShader? _agentHighlightShader;
+	private SKColor _agentHighlightKey;
 	internal static string GetAgentKindName(AgentKind kind)
 	{
 		return kind switch
@@ -21,6 +24,10 @@ public sealed partial class IslandRenderer
 			AgentKind.OhMyPi => "Oh My Pi",
 			AgentKind.Pi => "Pi",
 			AgentKind.Kiki => "Kiki",
+			AgentKind.Gemini => "Gemini CLI",
+			AgentKind.Copilot => "GitHub Copilot CLI",
+			AgentKind.QwenCode => "Qwen Code",
+			AgentKind.KimiCode => "Kimi Code",
 			AgentKind.DeepSeekHarness => "DeepSeek Harness",
 			AgentKind.OpenCode => "OpenCode",
 			AgentKind.ZCode => "ZCode",
@@ -164,21 +171,27 @@ public sealed partial class IslandRenderer
 	private void DrawAgentsEmptyState(SKCanvas canvas, SKRect bounds, bool connected, float opacity)
 	{
 		float iconsY = bounds.MidY - 18f;
-		AgentKind[] kinds = new AgentKind[9]
+		AgentKind[] kinds = new AgentKind[13]
 		{
 			AgentKind.Claude,
 			AgentKind.Codex,
 			AgentKind.Antigravity,
+			AgentKind.Gemini,
+			AgentKind.Copilot,
 			AgentKind.OhMyPi,
 			AgentKind.Pi,
 			AgentKind.Kiki,
+			AgentKind.KimiCode,
+			AgentKind.QwenCode,
 			AgentKind.DeepSeekHarness,
 			AgentKind.OpenCode,
 			AgentKind.ZCode
 		};
+		float spacing = MathF.Min(36f, MathF.Max(28f, (bounds.Width - 28f) / Math.Max(1, kinds.Length - 1)));
+		float left = bounds.MidX - (kinds.Length - 1) * spacing * 0.5f - 14f;
 		for (int index = 0; index < kinds.Length; index++)
 		{
-			SKRect iconBounds = SKRect.Create(bounds.MidX - 14f - (float)(kinds.Length - 1) * 18f + (float)index * 36f, iconsY - 14f, 28f, 28f);
+			SKRect iconBounds = SKRect.Create(left + (float)index * spacing, iconsY - 14f, 28f, 28f);
 			SKColor agentColor = GetAgentKindColor(kinds[index]);
 			_fillPaint.Color = agentColor.WithAlpha((byte)(36f * opacity));
 			DrawRoundRect(canvas, iconBounds, ScaleByPanelFactor(8.5f), _fillPaint);
@@ -270,6 +283,10 @@ public sealed partial class IslandRenderer
 			AgentKind.OhMyPi => _ohMyPiRose,
 			AgentKind.Pi => _piTeal,
 			AgentKind.Kiki => _kikiCoral,
+			AgentKind.Gemini => _geminiBlue,
+			AgentKind.Copilot => _copilotSlate,
+			AgentKind.QwenCode => _qwenViolet,
+			AgentKind.KimiCode => _kimiCodeSky,
 			AgentKind.DeepSeekHarness => _deepSeekIndigo,
 			AgentKind.OpenCode => _openCodeGold,
 			AgentKind.ZCode => _zCodeLavender,
@@ -399,16 +416,24 @@ public sealed partial class IslandRenderer
 		canvas.DrawRect(strip, _fillPaint);
 		float progress = (ReduceMotion ? 0.5f : ((float)(_animationClock * 0.45 % 1.0)));
 		float highlightX = cardBounds.Left - 90f + (cardBounds.Width + 180f) * progress;
-		using SKShader gradient = SKShader.CreateLinearGradient(new SKPoint(highlightX - 90f, 0f), new SKPoint(highlightX + 90f, 0f), new SKColor[3]
+		SKColor highlightColor = color.WithAlpha((byte)(255f * opacity));
+		if (_agentHighlightShader is null || _agentHighlightKey != highlightColor)
 		{
-			color.WithAlpha(0),
-			color.WithAlpha((byte)(255f * opacity)),
-			color.WithAlpha(0)
-		}, SKShaderTileMode.Clamp);
+			_agentHighlightShader?.Dispose();
+			_agentHighlightColors[0] = highlightColor.WithAlpha(0);
+			_agentHighlightColors[1] = highlightColor;
+			_agentHighlightColors[2] = highlightColor.WithAlpha(0);
+			_agentHighlightShader = SKShader.CreateLinearGradient(new SKPoint(-90f, 0f), new SKPoint(90f, 0f),
+				_agentHighlightColors, SKShaderTileMode.Clamp);
+			_agentHighlightKey = highlightColor;
+		}
+		canvas.Save();
+		canvas.Translate(highlightX, 0f);
 		_fillPaint.Color = SKColors.White;
-		_fillPaint.Shader = gradient;
-		canvas.DrawRect(strip, _fillPaint);
+		_fillPaint.Shader = _agentHighlightShader;
+		canvas.DrawRect(SKRect.Create(-90f, strip.Top, 180f, strip.Height), _fillPaint);
 		_fillPaint.Shader = null;
+		canvas.Restore();
 		canvas.Restore();
 		if (!ReduceMotion)
 		{

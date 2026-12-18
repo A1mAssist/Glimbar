@@ -67,7 +67,7 @@ File transfer and clipboard sharing are independent. **Clipboard sharing is off 
 
 The notification and agent receiver listens on **`127.0.0.1:47823`** by default, with a configurable port. It is a loopback endpoint for software on the same computer; agent reception and other local integration actions have separate settings. Requests carrying browser Origin or Fetch metadata are rejected.
 
-The settings page offers Claude Code, Codex, Antigravity, Oh My Pi, Pi, Kiki, DeepSeek Harness, OpenCode, ZCode, and named custom agents. Connecting a built-in agent installs only Glimbar's managed hook, local extension, or plugin in that tool's configuration and preserves an existing file with the `.glimbar-backup` suffix when it changes one. Disconnecting removes the generated entries or managed bridge file. See the [architecture map](docs/ARCHITECTURE.md#ai-智能体配置) for the paths. Hook payloads and any available transcript previews are processed locally by Glimbar; the connected agent's own service requests remain governed by that tool.
+The settings page offers Claude Code, Codex, Antigravity, Gemini CLI, GitHub Copilot CLI, Oh My Pi, Pi, Kiki, Kimi Code, Qwen Code, DeepSeek Harness, OpenCode, ZCode, and named custom agents. Connecting a built-in agent installs only Glimbar's managed hook, local extension, or plugin in that tool's configuration and preserves an existing file with the `.glimbar-backup` suffix when it changes one. Disconnecting removes the generated entries or managed bridge file. See the [architecture map](docs/ARCHITECTURE.md#ai-智能体配置) for the paths. Hook payloads and any available transcript previews are processed locally by Glimbar; the connected agent's own service requests remain governed by that tool.
 
 ## Diagnostics and sharing
 

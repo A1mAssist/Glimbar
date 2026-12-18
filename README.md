@@ -47,7 +47,7 @@ The island can stay hidden until hovered. Under maximized windows it can stay vi
 
 - **Music:** control the current Windows media session and optionally fetch lyrics.
 - **Capture center:** take screenshots, record your screen, and browse saved captures. Default shortcuts are `Ctrl+Alt+S` and `Ctrl+Alt+Shift+R`.
-- **AI agents:** connect Claude Code, Codex, Antigravity, Oh My Pi, Pi, Kiki, DeepSeek Harness, OpenCode, or ZCode, and add custom agents to show local activity. Connection installs Glimbar's managed hook, local extension, or plugin in the selected tool's configuration; see [Privacy](PRIVACY.md#agents-and-local-integrations).
+- **AI agents:** connect Claude Code, Codex, Antigravity, Gemini CLI, GitHub Copilot CLI, Oh My Pi, Pi, Kiki, Kimi Code, Qwen Code, DeepSeek Harness, OpenCode, or ZCode, and add custom agents to show local activity. Connection installs Glimbar's managed hook, local extension, or plugin in the selected tool's configuration; see [Privacy](PRIVACY.md#agents-and-local-integrations).
 - **Phone sharing:** open the generated link or QR code in the phone's browser. File transfer and clipboard sharing are separate controls; clipboard sharing is off by default.
 
 **Windows Notification Center mirroring is not included.** Glimbar displays its own notices, script and local-integration notifications, live activities, and previews.

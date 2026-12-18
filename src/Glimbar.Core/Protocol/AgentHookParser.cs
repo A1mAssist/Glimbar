@@ -20,7 +20,7 @@ public static class AgentHookParser
 			new(agent, sessionId, folder, Kind, SummarizeDetail(Detail), pid, transcript);
 	}
 
-	public static AgentSignal? ParseHook(AgentKind agent, string payload, int? pid)
+	public static AgentSignal? ParseHook(AgentKind agent, string payload, int? pid, string? eventName = null)
 	{
 		if (string.IsNullOrWhiteSpace(payload))
 			return null;
@@ -37,7 +37,8 @@ public static class AgentHookParser
 				AgentKind.Claude => ParseClaudeSignal(root, pid),
 				AgentKind.Codex => ParseCodexSignal(root, pid),
 				AgentKind.Antigravity => ParseAntigravitySignal(root, pid),
-				AgentKind.OhMyPi or AgentKind.DeepSeekHarness or AgentKind.OpenCode or AgentKind.ZCode or AgentKind.Pi or AgentKind.Kiki => ParseBridgeSignal(agent, root, pid),
+				AgentKind.OhMyPi or AgentKind.DeepSeekHarness or AgentKind.OpenCode or AgentKind.ZCode or AgentKind.Pi or AgentKind.Kiki
+					or AgentKind.Gemini or AgentKind.Copilot or AgentKind.QwenCode or AgentKind.KimiCode => ParseBridgeSignal(agent, root, pid, eventName),
 				_ => null
 			};
 		}
@@ -169,32 +170,100 @@ public static class AgentHookParser
 		return root.TryGetProperty("invocationNum", out _) ? new(AgentSignalKind.Tool, "Thinking") : null;
 	}
 
-	private static AgentSignal? ParseBridgeSignal(AgentKind agent, JsonElement root, int? pid)
+	private static AgentSignal? ParseBridgeSignal(AgentKind agent, JsonElement root, int? pid, string? fallbackEventName)
 	{
 		string sessionId = GetFirstString(root, "session_id", "sessionId", "thread_id", "threadId");
 		if (sessionId.Length == 0)
 			return null;
 		string eventName = GetFirstString(root, "hook_event_name", "hookEventName", "event");
+		if (eventName.Length == 0)
+			eventName = fallbackEventName ?? "";
 		string toolName = GetFirstString(root, "tool_name", "toolName");
-		JsonElement toolInput = GetFirstObject(root, "tool_input", "toolInput", "input");
+		JsonElement toolInput = ReadBridgeToolInput(root);
 		HookEvent? hook = eventName.Replace("_", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal).ToLowerInvariant() switch
 		{
 			"sessionstart" => new(AgentSignalKind.Start),
 			"sessionend" => new(AgentSignalKind.End),
 			"userpromptsubmit" => new(AgentSignalKind.Prompt, "Thinking"),
+			"userpromptsubmitted" => new(AgentSignalKind.Prompt, "Thinking"),
 			"turnstarted" => new(AgentSignalKind.Prompt, "Thinking"),
+			"beforeagent" => new(AgentSignalKind.Prompt, "Thinking"),
 			"pretooluse" => new(AgentSignalKind.Tool, DescribeSharedTool(toolName, toolInput)),
+			"beforetool" => new(AgentSignalKind.Tool, DescribeSharedTool(toolName, toolInput)),
 			"posttooluse" or "posttoolusefailure" => new(AgentSignalKind.Tool),
+			"aftertool" => new(AgentSignalKind.Tool),
 			"permissionrequest" => new(AgentSignalKind.Waiting, FormatAllowPrompt(toolName)),
-			"permissionresult" => new(AgentSignalKind.Tool),
+			"permissionresult" or "permissiondenied" => new(AgentSignalKind.Tool),
 			"inputrequested" => new(AgentSignalKind.Waiting, DescribeBridgeInput(GetFirstString(root, "detail", "title", "message"))),
 			"working" => new(AgentSignalKind.Tool),
-			"stop" => new(AgentSignalKind.Done),
-			"stopfailure" or "error" => new(AgentSignalKind.Error, DescribeBridgeError(GetFirstString(root, "error_message", "error", "message"))),
+			"notification" => ReadBridgeNotification(agent, root),
+			"stop" or "agentstop" or "afteragent" => new(AgentSignalKind.Done),
+			"stopfailure" or "error" or "erroroccurred" => new(AgentSignalKind.Error, DescribeBridgeError(ReadBridgeError(root))),
 			"interrupted" or "interrupt" or "idle" => new(AgentSignalKind.Idle),
 			_ => null
 		};
 		return hook?.ToSignal(agent, sessionId, GetFirstString(root, "cwd", "workspace", "folder"), pid);
+	}
+
+	private static HookEvent? ReadBridgeNotification(AgentKind agent, JsonElement root)
+	{
+		string notificationType = GetFirstString(root, "notification_type", "notificationType");
+		string message = GetFirstString(root, "message", "title");
+		if (agent == AgentKind.Gemini && notificationType.Equals("ToolPermission", StringComparison.OrdinalIgnoreCase))
+		{
+			JsonElement details = GetObject(root, "details");
+			string toolName = GetFirstString(root, "tool_name", "toolName");
+			if (toolName.Length == 0 && details.ValueKind == JsonValueKind.Object)
+				toolName = GetFirstString(details, "tool_name", "toolName");
+			return new(AgentSignalKind.Waiting, toolName.Length > 0 ? FormatAllowPrompt(toolName) : DescribeBridgeInput(message));
+		}
+		if (agent == AgentKind.QwenCode)
+		{
+			if (notificationType == "permission_prompt")
+				return new(AgentSignalKind.Waiting, DescribeBridgeInput(message));
+			if (notificationType == "idle_prompt")
+				return new(AgentSignalKind.Idle);
+			return null;
+		}
+		if (agent == AgentKind.Copilot && notificationType is "permission_prompt" or "elicitation_dialog")
+			return new(AgentSignalKind.Waiting, DescribeBridgeInput(message));
+		return null;
+	}
+
+	private static JsonElement ReadBridgeToolInput(JsonElement root)
+	{
+		JsonElement input = GetFirstObject(root, "tool_input", "toolInput", "input");
+		if (input.ValueKind == JsonValueKind.Object)
+			return input;
+		JsonElement toolArgs = GetField(root, "toolArgs");
+		if (toolArgs.ValueKind == JsonValueKind.Object)
+			return toolArgs;
+		if (toolArgs.ValueKind == JsonValueKind.String
+			&& toolArgs.GetString() is { Length: > 0 } raw
+			&& !string.IsNullOrWhiteSpace(raw))
+		{
+			try
+			{
+				using var document = JsonDocument.Parse(raw);
+				if (document.RootElement.ValueKind == JsonValueKind.Object)
+					return document.RootElement.Clone();
+			}
+			catch (JsonException)
+			{
+			}
+		}
+		return default;
+	}
+
+	private static string ReadBridgeError(JsonElement root)
+	{
+		string detail = GetFirstString(root, "error_message", "error_details", "errorMessage", "errorDetails", "message");
+		if (detail.Length > 0)
+			return detail;
+		JsonElement error = GetField(root, "error");
+		if (error.ValueKind == JsonValueKind.String)
+			return error.GetString() ?? "";
+		return error.ValueKind == JsonValueKind.Object ? GetFirstString(error, "message", "name") : "";
 	}
 
 	private static string DescribeBridgeError(string error)

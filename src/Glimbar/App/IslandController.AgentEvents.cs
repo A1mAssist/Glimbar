@@ -29,9 +29,9 @@ internal sealed partial class IslandController
 	internal static bool IsAgentPillActive(AgentSessionCollection sessions) =>
 		sessions.Lead?.State is AgentState.Working or AgentState.Waiting or AgentState.Error or AgentState.Unknown;
 
-	private void HandleAgentHook(AgentKind agentKind, string payload, int? processId)
+	private void HandleAgentHook(AgentKind agentKind, string payload, int? processId, string? eventName = null)
 	{
-		var signal = _settings.AgentsEnabled ? AgentHookParser.ParseHook(agentKind, payload, processId) : null;
+		var signal = _settings.AgentsEnabled ? AgentHookParser.ParseHook(agentKind, payload, processId, eventName) : null;
 		if (signal?.Agent == AgentKind.Codex && AgentMemoryPath.IsWithinMemoriesPath(signal.Folder, AgentHookConfigurator.GetCodexHomeDirectory()))
 		{
 			if (Interlocked.Exchange(ref _loggedAgentMemoryExclusion, 1) == 0)
@@ -161,6 +161,10 @@ internal sealed partial class IslandController
 			AgentKind.OhMyPi => NoticeGlyph.AgentOhMyPi,
 			AgentKind.Pi => NoticeGlyph.AgentPi,
 			AgentKind.Kiki => NoticeGlyph.AgentKiki,
+			AgentKind.Gemini => NoticeGlyph.AgentGemini,
+			AgentKind.Copilot => NoticeGlyph.AgentCopilot,
+			AgentKind.QwenCode => NoticeGlyph.AgentQwenCode,
+			AgentKind.KimiCode => NoticeGlyph.AgentKimiCode,
 			AgentKind.DeepSeekHarness => NoticeGlyph.AgentDeepSeekHarness,
 			AgentKind.OpenCode => NoticeGlyph.AgentOpenCode,
 			AgentKind.ZCode => NoticeGlyph.AgentZCode,

@@ -361,7 +361,7 @@ internal static partial class IslandWindowHost
 
 		// AI agents
 		public static readonly SettingText ShowAgents = new("Show AI agents",
-			"Show Claude Code, Codex, Antigravity, Oh My Pi, DeepSeek Harness, OpenCode, ZCode, Pi, Kiki and custom agents on the island.");
+			"Show Claude Code, Codex, Antigravity, Gemini CLI, GitHub Copilot, Oh My Pi, DeepSeek Harness, OpenCode, ZCode, Pi, Kiki, Kimi Code, Qwen Code and custom agents on the island.");
 		public static readonly SettingText AgentNotifications = new("Tell me when one finishes",
 			"Notify also when an agent finishes without asking for input.");
 		public static readonly SettingText ClaudeCode = new("Claude Code",
@@ -370,12 +370,20 @@ internal static partial class IslandWindowHost
 			"Connect Codex through its hooks file; trust Glimbar once in /hooks.");
 		public static readonly SettingText Antigravity = new("Antigravity",
 			"Connect the Antigravity app and CLI through its hooks file.");
+		public static readonly SettingText Gemini = new("Gemini CLI",
+			"Connect Gemini CLI through its local hooks configuration.");
+		public static readonly SettingText Copilot = new("GitHub Copilot CLI",
+			"Connect GitHub Copilot CLI through its local hooks configuration.");
 		public static readonly SettingText OhMyPi = new("Oh My Pi",
 			"Connect Oh My Pi through its local extension.");
 		public static readonly SettingText Pi = new("Pi",
 			"Connect Pi through its local extension.");
 		public static readonly SettingText Kiki = new("Kiki",
 			"Connect Kiki through its local hooks configuration.");
+		public static readonly SettingText KimiCode = new("Kimi Code",
+			"Connect Kimi Code through its local hooks configuration.");
+		public static readonly SettingText QwenCode = new("Qwen Code",
+			"Connect Qwen Code through its hooks configuration.");
 		public static readonly SettingText DeepSeekHarness = new("DeepSeek Harness",
 			"Connect DeepSeek Harness through a local plugin in its user patch.");
 		public static readonly SettingText OpenCode = new("OpenCode",

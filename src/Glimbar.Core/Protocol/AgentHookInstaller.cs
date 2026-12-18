@@ -38,6 +38,44 @@ public static class AgentHookInstaller
 		("SessionEnd", null)
 	});
 
+	private static readonly (string Event, string? Matcher)[] GeminiHookEvents =
+	[
+		("SessionStart", null),
+		("BeforeAgent", null),
+		("BeforeTool", null),
+		("Notification", null),
+		("AfterAgent", null),
+		("SessionEnd", null)
+	];
+
+	private static readonly (string Event, string? Matcher)[] QwenHookEvents =
+	[
+		("SessionStart", null),
+		("UserPromptSubmit", null),
+		("PreToolUse", null),
+		("PostToolUse", null),
+		("PostToolUseFailure", null),
+		("PermissionRequest", null),
+		("Notification", null),
+		("Stop", null),
+		("StopFailure", null),
+		("SessionEnd", null)
+	];
+
+	private static readonly string[] CopilotHookEvents =
+	[
+		"sessionStart",
+		"sessionEnd",
+		"userPromptSubmitted",
+		"preToolUse",
+		"postToolUse",
+		"postToolUseFailure",
+		"permissionRequest",
+		"notification",
+		"agentStop",
+		"errorOccurred"
+	];
+
 	private static readonly string[] ZCodeHookEvents =
 	[
 		"SessionStart",
@@ -63,6 +101,8 @@ public static class AgentHookInstaller
 	private const string DeepSeekEndMarker = "# glimbar:deepseek:end";
 	private const string KikiBeginMarker = "# glimbar:kiki:begin";
 	private const string KikiEndMarker = "# glimbar:kiki:end";
+	private const string KimiCodeBeginMarker = "# glimbar:kimicode:begin";
+	private const string KimiCodeEndMarker = "# glimbar:kimicode:end";
 
 	private static readonly string[] KikiHookEvents =
 	[
@@ -118,6 +158,10 @@ public static class AgentHookInstaller
 			AgentKind.ZCode => "zcode",
 			AgentKind.Pi => "pi",
 			AgentKind.Kiki => "kiki",
+			AgentKind.Gemini => "gemini",
+			AgentKind.Copilot => "copilot",
+			AgentKind.QwenCode => "qwen",
+			AgentKind.KimiCode => "kimicode",
 			AgentKind.Custom => "custom",
 			_ => "custom",
 		};
@@ -171,12 +215,18 @@ public static class AgentHookInstaller
 	public static string? AddClaudeHooks(string configText, int port) => EditJson(configText, AgentKind.Claude, port);
 	public static string? AddCodexHooks(string configText, int port) => EditJson(configText, AgentKind.Codex, port);
 	public static string? AddAntigravityHooks(string text, int port) => EditJson(text, AgentKind.Antigravity, port);
+	public static string? AddGeminiHooks(string text, int port) => EditJson(text, AgentKind.Gemini, port);
+	public static string? AddQwenHooks(string text, int port) => EditJson(text, AgentKind.QwenCode, port);
 	public static string? RemoveClaudeHooks(string text) => EditJson(text, AgentKind.Claude, null);
 	public static string? RemoveCodexHooks(string text) => EditJson(text, AgentKind.Codex, null);
 	public static string? RemoveAntigravityBlock(string text) => EditJson(text, AgentKind.Antigravity, null);
+	public static string? RemoveGeminiHooks(string text) => EditJson(text, AgentKind.Gemini, null);
+	public static string? RemoveQwenHooks(string text) => EditJson(text, AgentKind.QwenCode, null);
 	public static bool HasClaudeHooks(string text) => HasHooks(text, AgentKind.Claude);
 	public static bool HasCodexHooks(string text) => HasHooks(text, AgentKind.Codex);
 	public static bool HasAntigravityBlock(string text) => HasHooks(text, AgentKind.Antigravity);
+	public static bool HasGeminiHooks(string text) => HasHooks(text, AgentKind.Gemini);
+	public static bool HasQwenHooks(string text) => HasHooks(text, AgentKind.QwenCode);
 	public static string? AddZCodeHooks(string text, int port) => EditZCodeJson(text, port);
 	public static string? RemoveZCodeHooks(string text) => EditZCodeJson(text, null);
 	public static bool HasZCodeHooks(string text) => HasZCodeHooksCore(text);
@@ -196,31 +246,107 @@ public static class AgentHookInstaller
 		return "curl.exe -s -m 2 --data-binary \"@-\" \"" + BuildAgentUrl(port, AgentKind.ZCode) + "\"";
 	}
 
+	public static string BuildGeminiCommand(int port)
+	{
+		return "curl.exe -s -m 2 --data-binary '@-' '" + BuildAgentUrl(port, AgentKind.Gemini) + "' 2>&1 | Out-Null; exit 0";
+	}
+
+	private static string BuildSilentAgentCommand(int port, AgentKind agent)
+	{
+		return "curl.exe -s -m 2 --data-binary \"@-\" \"" + BuildAgentUrl(port, agent) + "\" >nul 2>nul || exit /b 0";
+	}
+
+	private static string BuildCmdAgentCommand(int port, AgentKind agent, string extraQuery = "")
+	{
+		string url = BuildAgentUrl(port, agent) + extraQuery;
+		return "curl.exe -s -m 2 --data-binary @- " + url.Replace("&", "^&", StringComparison.Ordinal) + " >nul 2>nul || exit /b 0";
+	}
+
 	public static string BuildKikiCommand(int port)
 	{
-		return "curl.exe -s -m 2 --data-binary \"@-\" \"" + BuildAgentUrl(port, AgentKind.Kiki) + "\" >nul 2>nul || exit /b 0";
+		return BuildSilentAgentCommand(port, AgentKind.Kiki);
 	}
 
 	public static string? AddKikiHooks(string text, int port)
 	{
-		if (port is <= 0 or > 65535)
-			return null;
-		string? existing = RemoveKikiBlock(text);
-		if (existing == null)
-			return null;
-		KikiHookShape shape = DetectKikiHookShape(existing);
-		if (shape == KikiHookShape.Unsupported)
-			return null;
-		string newline = existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-		string block = BuildKikiBlock(port, shape == KikiHookShape.V2, newline);
-		if (existing.Length == 0)
-			return block;
-		return existing.EndsWith('\n') ? existing + block : existing + newline + block;
+		return AddTomlHooks(text, port, AgentKind.Kiki, KikiBeginMarker, KikiEndMarker, allowV2: true);
 	}
 
-	public static string? RemoveKikiHooks(string text) => RemoveKikiBlock(text);
+	public static string? RemoveKikiHooks(string text) => RemoveTomlHooks(text, AgentKind.Kiki, KikiBeginMarker, KikiEndMarker, allowV2: true);
 
-	public static bool HasKikiHooks(string text) => TryLocateKikiBlock(text, out _, out _, out _);
+	public static bool HasKikiHooks(string text) => TryLocateTomlHooksBlock(text, AgentKind.Kiki, KikiBeginMarker, KikiEndMarker, allowV2: true, out _, out _, out _);
+
+	public static string? AddKimiCodeHooks(string text, int port)
+	{
+		return AddTomlHooks(text, port, AgentKind.KimiCode, KimiCodeBeginMarker, KimiCodeEndMarker, allowV2: false);
+	}
+
+	public static string? RemoveKimiCodeHooks(string text) => RemoveTomlHooks(text, AgentKind.KimiCode, KimiCodeBeginMarker, KimiCodeEndMarker, allowV2: false);
+
+	public static bool HasKimiCodeHooks(string text) => TryLocateTomlHooksBlock(text, AgentKind.KimiCode, KimiCodeBeginMarker, KimiCodeEndMarker, allowV2: false, out _, out _, out _);
+
+	private static JsonObject CreateCopilotHook(int port, string eventName)
+	{
+		return new JsonObject
+		{
+			["type"] = "command",
+			["exec"] = "cmd.exe",
+			["args"] = new JsonArray("/d", "/s", "/c", BuildCmdAgentCommand(port, AgentKind.Copilot, "&event=" + eventName)),
+			["timeoutSec"] = 5
+		};
+	}
+
+	private static bool IsGeneratedCopilotHook(JsonNode? node, string eventName, out int port)
+	{
+		port = 0;
+		return node is JsonObject hook
+			&& hook["args"] is JsonArray { Count: 4 } args
+			&& args[3] is JsonValue commandNode && commandNode.TryGetValue<string>(out string? command)
+			&& TryReadPort(command, out port)
+			&& hook["timeoutSec"] is JsonValue timeout && timeout.TryGetValue<int>(out _)
+			&& JsonNode.DeepEquals(hook, CreateCopilotHook(port, eventName));
+	}
+
+	public static string BuildCopilotHooks(int port)
+	{
+		var root = new JsonObject { ["version"] = 1 };
+		var hooks = new JsonObject();
+		root.Add("hooks", hooks);
+		foreach (string eventName in CopilotHookEvents)
+		{
+			hooks.Add(eventName, new JsonArray(CreateCopilotHook(port, eventName)));
+		}
+		return SerializeJson(root, "\n");
+	}
+
+	public static bool HasCopilotHooks(string text)
+	{
+		try
+		{
+			if (string.IsNullOrWhiteSpace(text))
+				return false;
+			var root = JsonNode.Parse(text, documentOptions: _jsonOptions) as JsonObject;
+			if (root == null
+				|| root["version"] is not JsonValue versionNode || !versionNode.TryGetValue<int>(out int version) || version != 1
+				|| root["hooks"] is not JsonObject hooks || hooks.Count != CopilotHookEvents.Length)
+				return false;
+			int? port = null;
+			foreach (string eventName in CopilotHookEvents)
+			{
+				if (hooks[eventName] is not JsonArray { Count: 1 } entries
+					|| !IsGeneratedCopilotHook(entries[0], eventName, out int eventPort)
+					|| (port.HasValue && port.Value != eventPort))
+					return false;
+				port = eventPort;
+			}
+			return port.HasValue
+				&& JsonNode.DeepEquals(root, JsonNode.Parse(BuildCopilotHooks(port.Value), documentOptions: _jsonOptions));
+		}
+		catch (Exception error) when (IsJsonInputError(error))
+		{
+			return false;
+		}
+	}
 
 	public static string BuildOhMyPiBridge(int port)
 	{
@@ -574,6 +700,27 @@ public static class AgentHookInstaller
 	{
 		if (agent == AgentKind.Claude)
 			return new JsonObject { ["type"] = "http", ["url"] = BuildAgentUrl(port, agent), ["timeout"] = 3 };
+		if (agent == AgentKind.Gemini)
+		{
+			return new JsonObject
+			{
+				["name"] = "glimbar",
+				["type"] = "command",
+				["command"] = BuildGeminiCommand(port),
+				["timeout"] = 5000
+			};
+		}
+		if (agent == AgentKind.QwenCode)
+		{
+			return new JsonObject
+			{
+				["name"] = "glimbar",
+				["type"] = "command",
+				["command"] = "cmd.exe",
+				["args"] = new JsonArray("/d", "/s", "/c", BuildCmdAgentCommand(port, agent)),
+				["timeout"] = 3
+			};
+		}
 		string command = agent == AgentKind.Codex ? BuildCodexCommand(port) : BuildAntigravityCommand(port);
 		return new JsonObject { ["type"] = "command", ["command"] = command, ["timeout"] = 3 };
 	}
@@ -595,9 +742,22 @@ public static class AgentHookInstaller
 	private static bool IsGeneratedHook(JsonNode? node, AgentKind agent, out int port)
 	{
 		port = 0;
-		string field = agent == AgentKind.Claude ? "url" : "command";
-		return node is JsonObject hook && hook[field] is JsonValue target && target.TryGetValue<string>(out var value)
-			&& TryReadPort(value, out port) && HasIntegerTimeout(hook)
+		if (node is not JsonObject hook)
+			return false;
+		string? value;
+		if (agent == AgentKind.QwenCode)
+		{
+			if (hook["args"] is not JsonArray { Count: 4 } args || args[3] is not JsonValue arg)
+				return false;
+			arg.TryGetValue(out value);
+		}
+		else
+		{
+			string field = agent == AgentKind.Claude ? "url" : "command";
+			if (hook[field] is not JsonValue target || !target.TryGetValue(out value))
+				return false;
+		}
+		return value != null && TryReadPort(value, out port) && HasIntegerTimeout(hook)
 			&& JsonNode.DeepEquals(hook, CreateHook(agent, port));
 	}
 
@@ -612,8 +772,13 @@ public static class AgentHookInstaller
 			&& HasIntegerTimeout(block["PostToolUse"]![0]!["hooks"]![0]!) && HasIntegerTimeout(block["Stop"]![0]!);
 	}
 
-	private static IReadOnlyList<(string Event, string? Matcher)> EventsFor(AgentKind agent) =>
-		agent == AgentKind.Claude ? ClaudeHookEvents : CodexHookEvents;
+	private static IReadOnlyList<(string Event, string? Matcher)> EventsFor(AgentKind agent) => agent switch
+	{
+		AgentKind.Claude => ClaudeHookEvents,
+		AgentKind.Gemini => GeminiHookEvents,
+		AgentKind.QwenCode => QwenHookEvents,
+		_ => CodexHookEvents
+	};
 
 	private static bool MatchesGroup(JsonObject group, string? matcher) => matcher == null
 		? group.Count == 1
@@ -952,12 +1117,42 @@ public static class AgentHookInstaller
 			&& normalized.Contains("\n        url: 'http://127.0.0.1:", StringComparison.Ordinal);
 	}
 
-	private static string BuildKikiBlock(int port, bool v2Legacy, string newline)
+	private static string? AddTomlHooks(string text, int port, AgentKind agent, string beginMarker, string endMarker, bool allowV2)
+	{
+		if (port is <= 0 or > 65535)
+			return null;
+		string? existing = RemoveTomlHooks(text, agent, beginMarker, endMarker, allowV2);
+		if (existing == null)
+			return null;
+		KikiHookShape shape = DetectKikiHookShape(existing);
+		if (shape == KikiHookShape.Unsupported || (!allowV2 && shape == KikiHookShape.V2))
+			return null;
+		string newline = existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+		string block = BuildTomlHooksBlock(agent, port, allowV2 && shape == KikiHookShape.V2, newline, beginMarker, endMarker);
+		if (existing.Length == 0)
+			return block;
+		return existing.EndsWith('\n') ? existing + block : existing + newline + block;
+	}
+
+	private static string? RemoveTomlHooks(string text, AgentKind agent, string beginMarker, string endMarker, bool allowV2)
+	{
+		List<(int Start, int EndExclusive)>? begins = FindMarkerLines(text, beginMarker);
+		List<(int Start, int EndExclusive)>? ends = FindMarkerLines(text, endMarker);
+		if (begins == null || ends == null)
+			return null;
+		if (begins.Count == 0 && ends.Count == 0)
+			return text;
+		if (!TryLocateTomlHooksBlock(text, agent, beginMarker, endMarker, allowV2, out int begin, out int end, out _))
+			return null;
+		return text.Remove(begin, end - begin);
+	}
+
+	private static string BuildTomlHooksBlock(AgentKind agent, int port, bool v2Legacy, string newline, string beginMarker, string endMarker)
 	{
 		string header = v2Legacy ? "[[hooks.legacy]]" : "[[hooks]]";
-		string command = EscapeTomlBasicString(BuildKikiCommand(port));
+		string command = EscapeTomlBasicString(BuildSilentAgentCommand(port, agent));
 		var builder = new StringBuilder();
-		builder.Append(KikiBeginMarker).Append(newline);
+		builder.Append(beginMarker).Append(newline);
 		for (int index = 0; index < KikiHookEvents.Length; index++)
 		{
 			builder.Append(header).Append(newline);
@@ -967,30 +1162,17 @@ public static class AgentHookInstaller
 			if (index + 1 < KikiHookEvents.Length)
 				builder.Append(newline);
 		}
-		builder.Append(KikiEndMarker).Append(newline);
+		builder.Append(endMarker).Append(newline);
 		return builder.ToString();
 	}
 
-	private static string? RemoveKikiBlock(string text)
-	{
-		List<(int Start, int EndExclusive)>? begins = FindMarkerLines(text, KikiBeginMarker);
-		List<(int Start, int EndExclusive)>? ends = FindMarkerLines(text, KikiEndMarker);
-		if (begins == null || ends == null)
-			return null;
-		if (begins.Count == 0 && ends.Count == 0)
-			return text;
-		if (!TryLocateKikiBlock(text, out int begin, out int end, out _))
-			return null;
-		return text.Remove(begin, end - begin);
-	}
-
-	private static bool TryLocateKikiBlock(string text, out int begin, out int end, out string block)
+	private static bool TryLocateTomlHooksBlock(string text, AgentKind agent, string beginMarker, string endMarker, bool allowV2, out int begin, out int end, out string block)
 	{
 		begin = 0;
 		end = 0;
 		block = "";
-		List<(int Start, int EndExclusive)>? begins = FindMarkerLines(text, KikiBeginMarker);
-		List<(int Start, int EndExclusive)>? ends = FindMarkerLines(text, KikiEndMarker);
+		List<(int Start, int EndExclusive)>? begins = FindMarkerLines(text, beginMarker);
+		List<(int Start, int EndExclusive)>? ends = FindMarkerLines(text, endMarker);
 		if (begins == null || ends == null || begins.Count != 1 || ends.Count != 1 || begins[0].Start >= ends[0].Start)
 			return false;
 		begin = begins[0].Start;
@@ -998,22 +1180,25 @@ public static class AgentHookInstaller
 		block = text[begin..end];
 		string normalized = block.Replace("\r\n", "\n", StringComparison.Ordinal);
 		string[] lines = normalized.TrimEnd('\n').Split('\n');
-		if (lines.Length < 3 || lines[0].Trim() != KikiBeginMarker || lines[^1].Trim() != KikiEndMarker)
+		if (lines.Length < 3 || lines[0].Trim() != beginMarker || lines[^1].Trim() != endMarker)
 			return false;
 		if (!TryReadPort(normalized, out int port))
 			return false;
-		string commandLine = "command = \"" + EscapeTomlBasicString(BuildKikiCommand(port)) + "\"";
+		string commandLine = "command = \"" + EscapeTomlBasicString(BuildSilentAgentCommand(port, agent)) + "\"";
 		const string eventPrefix = "event = \"";
 		string? header = null;
 		int state = 0;
 		bool sawHook = false;
+		var seenEvents = new List<string>(KikiHookEvents.Length);
 		for (int index = 1; index < lines.Length - 1; index++)
 		{
 			string line = lines[index].Trim();
 			if (line.Length == 0)
 				continue;
-			if ((line == "[[hooks]]" || line == "[[hooks.legacy]]") && line.StartsWith("[[", StringComparison.Ordinal))
+			if (line is "[[hooks]]" or "[[hooks.legacy]]")
 			{
+				if (!allowV2 && line == "[[hooks.legacy]]")
+					return false;
 				if (state is not (0 or 4))
 					return false;
 				if (header != null && header != line)
@@ -1027,6 +1212,10 @@ public static class AgentHookInstaller
 			{
 				if (line.Length <= eventPrefix.Length + 1)
 					return false;
+				string eventName = line[eventPrefix.Length..^1];
+				if (Array.IndexOf(KikiHookEvents, eventName) < 0 || seenEvents.Contains(eventName))
+					return false;
+				seenEvents.Add(eventName);
 				state = 2;
 				continue;
 			}
@@ -1042,7 +1231,7 @@ public static class AgentHookInstaller
 			}
 			return false;
 		}
-		return sawHook && state == 4;
+		return sawHook && state == 4 && seenEvents.Count == KikiHookEvents.Length;
 	}
 
 	private static KikiHookShape DetectKikiHookShape(string text)

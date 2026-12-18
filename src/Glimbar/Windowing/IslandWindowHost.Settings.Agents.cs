@@ -55,9 +55,13 @@ internal static partial class IslandWindowHost
 			BuildAgentConnectionCard(AgentKind.Claude, Labels.ClaudeCode, settings.NotifyPort, EnableConnectedAgents),
 			BuildAgentConnectionCard(AgentKind.Codex, Labels.Codex, settings.NotifyPort, EnableConnectedAgents),
 			BuildAgentConnectionCard(AgentKind.Antigravity, Labels.Antigravity, settings.NotifyPort, EnableConnectedAgents),
+			BuildAgentConnectionCard(AgentKind.Gemini, Labels.Gemini, settings.NotifyPort, EnableConnectedAgents),
+			BuildAgentConnectionCard(AgentKind.Copilot, Labels.Copilot, settings.NotifyPort, EnableConnectedAgents),
 			BuildAgentConnectionCard(AgentKind.OhMyPi, Labels.OhMyPi, settings.NotifyPort, EnableConnectedAgents),
 			BuildAgentConnectionCard(AgentKind.Pi, Labels.Pi, settings.NotifyPort, EnableConnectedAgents),
 			BuildAgentConnectionCard(AgentKind.Kiki, Labels.Kiki, settings.NotifyPort, EnableConnectedAgents),
+			BuildAgentConnectionCard(AgentKind.KimiCode, Labels.KimiCode, settings.NotifyPort, EnableConnectedAgents),
+			BuildAgentConnectionCard(AgentKind.QwenCode, Labels.QwenCode, settings.NotifyPort, EnableConnectedAgents),
 			BuildAgentConnectionCard(AgentKind.DeepSeekHarness, Labels.DeepSeekHarness, settings.NotifyPort, EnableConnectedAgents),
 			BuildAgentConnectionCard(AgentKind.OpenCode, Labels.OpenCode, settings.NotifyPort, EnableConnectedAgents),
 			BuildAgentConnectionCard(AgentKind.ZCode, Labels.ZCode, settings.NotifyPort, EnableConnectedAgents)

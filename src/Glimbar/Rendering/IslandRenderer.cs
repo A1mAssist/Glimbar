@@ -59,6 +59,14 @@ public sealed partial class IslandRenderer : IDisposable
 
 	private static readonly SKColor _zCodeLavender = new SKColor(167, 139, 250);
 
+	private static readonly SKColor _geminiBlue = new SKColor(129, 140, 248);
+
+	private static readonly SKColor _copilotSlate = new SKColor(148, 163, 184);
+
+	private static readonly SKColor _qwenViolet = new SKColor(192, 132, 252);
+
+	private static readonly SKColor _kimiCodeSky = new SKColor(56, 189, 248);
+
 	private static readonly SKColor[] _customAgentPalette = new SKColor[6]
 	{
 		new SKColor(90, 200, 250),

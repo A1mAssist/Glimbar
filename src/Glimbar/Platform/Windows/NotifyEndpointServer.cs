@@ -42,7 +42,7 @@ internal sealed class NotifyEndpointServer : IDisposable
 
 	public event Action<string>? ShelfPathReceived;
 
-	public event Action<AgentKind, string, int?>? AgentHookReceived;
+	public event Action<AgentKind, string, int?, string?>? AgentHookReceived;
 
 	public event Action<string, string, IReadOnlyDictionary<string, string>, int?>? CustomAgentHookReceived;
 
@@ -283,16 +283,33 @@ internal sealed class NotifyEndpointServer : IDisposable
 		{
 			agentKind = AgentKind.Kiki;
 		}
+		else if (sourceName == "gemini")
+		{
+			agentKind = AgentKind.Gemini;
+		}
+		else if (sourceName == "copilot")
+		{
+			agentKind = AgentKind.Copilot;
+		}
+		else if (sourceName == "qwen")
+		{
+			agentKind = AgentKind.QwenCode;
+		}
+		else if (sourceName == "kimicode")
+		{
+			agentKind = AgentKind.KimiCode;
+		}
 		else
 		{
 			agentKind = ((!(sourceName == "custom")) ? ((AgentKind?)null) : new AgentKind?(AgentKind.Custom));
 		}
 		if (!agentKind.HasValue)
 		{
-			TryWriteResponse(response, 400, "source=claude|codex|antigravity|omp|deepseek|opencode|zcode|pi|kiki|custom");
+			TryWriteResponse(response, 400, "source=claude|codex|antigravity|omp|deepseek|opencode|zcode|pi|kiki|gemini|copilot|qwen|kimicode|custom");
 			return;
 		}
 		string agentName = request.QueryString["name"] ?? "";
+		string? eventName = agentKind == AgentKind.Copilot ? request.QueryString["event"] : null;
 		if (agentKind == AgentKind.Custom && !AgentNotifier.IsValidName(agentName))
 		{
 			TryWriteResponse(response, 400, "source=custom needs name=<the name added in Glimbar>");
@@ -342,7 +359,7 @@ internal sealed class NotifyEndpointServer : IDisposable
 		{
 			if (!TryWriteResponse(response, 204))
 				return;
-			AgentHookReceived?.Invoke(agentKind.Value, payload, agentProcessId);
+			AgentHookReceived?.Invoke(agentKind.Value, payload, agentProcessId, eventName);
 		}
 	}
 

@@ -1726,5 +1726,18 @@
   "DeepSeek Harness isn't set up on this PC yet: run dsh once, then connect.": "这台电脑上还没有配置 DeepSeek Harness：请先运行一次 dsh，再连接。",
   "OpenCode isn't set up on this PC yet: run opencode once, then connect.": "这台电脑上还没有配置 OpenCode：请先运行一次 opencode，再连接。",
   "ZCode isn't set up on this PC yet: open it once, then connect.": "这台电脑上还没有配置 ZCode：请先打开一次 ZCode，再连接。",
-  "Glimbar left this file alone because it wasn't created by Glimbar.": "该文件不是 Glimbar 创建的，因此未作修改。"
+  "Glimbar left this file alone because it wasn't created by Glimbar.": "该文件不是 Glimbar 创建的，因此未作修改。",
+  "Show Claude Code, Codex, Antigravity, Gemini CLI, GitHub Copilot, Oh My Pi, DeepSeek Harness, OpenCode, ZCode, Pi, Kiki, Kimi Code, Qwen Code and custom agents on the island.": "在灵动岛上显示 Claude Code、Codex、Antigravity、Gemini CLI、GitHub Copilot、Oh My Pi、DeepSeek Harness、OpenCode、ZCode、Pi、Kiki、Kimi Code、Qwen Code 和自定义智能体。",
+  "Gemini CLI": "Gemini CLI",
+  "GitHub Copilot CLI": "GitHub Copilot CLI",
+  "Qwen Code": "Qwen Code",
+  "Kimi Code": "Kimi Code",
+  "Connect Gemini CLI through its local hooks configuration.": "通过本地钩子配置连接 Gemini CLI。",
+  "Connect GitHub Copilot CLI through its local hooks configuration.": "通过本地 hooks 配置连接 GitHub Copilot CLI。",
+  "Connect Qwen Code through its hooks configuration.": "通过钩子配置连接 Qwen Code。",
+  "Connect Kimi Code through its local hooks configuration.": "通过本地钩子配置连接 Kimi Code。",
+  "Gemini CLI isn't set up on this PC yet: run gemini once, then connect.": "这台电脑上还没有配置 Gemini CLI：请先运行一次 gemini，再连接。",
+  "GitHub Copilot CLI isn't set up on this PC yet: run copilot once, then connect.": "这台电脑上还没有配置 GitHub Copilot CLI：请先运行一次 copilot，再连接。",
+  "Qwen Code isn't set up on this PC yet: run qwen once, then connect.": "这台电脑上还没有配置 Qwen Code：请先运行一次 qwen，再连接。",
+  "Kimi Code isn't set up on this PC yet: run kimi once, then connect.": "这台电脑上还没有配置 Kimi Code：请先运行一次 kimi，再连接。"
 }
