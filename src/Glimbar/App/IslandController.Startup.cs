@@ -79,7 +79,7 @@ internal sealed partial class IslandController
 	private void SubscribeShellEvents(IslandWindow window)
 	{
 		_trayIconReader.RegisterIcon(window.Overlay.Handle, "Glimbar", window.Overlay.Dpi);
-		window.Overlay.TrayIconMessage += HandleTrayMouseButtonUp;
+		window.Overlay.TrayIconMessage += _tray.HandleTrayMouseButtonUp;
 		window.Overlay.TaskbarCreated += _trayIconReader.ReRegisterIcon;
 		window.Overlay.DpiChanged += _trayIconReader.UpdateDpi;
 		window.Overlay.DpiChanged += _ => ScheduleDisplayRebuild();
@@ -185,7 +185,7 @@ internal sealed partial class IslandController
 			_audio.EnableVolumeFlyoutHidingIfConfigured();
 		};
 		TaskbarGuard.RestoreSavedTaskbarState("after the last run ended without doing so");
-		ApplyTaskbarAutoHide();
+		_tray.ApplyTaskbarAutoHide();
 		RunTestHang();
 		RunTestSlowSound();
 	}

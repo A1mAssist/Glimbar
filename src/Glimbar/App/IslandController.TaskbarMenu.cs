@@ -118,11 +118,11 @@ internal sealed partial class IslandController
 			{
 				case TaskbarAppOpen when path != null:
 					TaskbarShellHost.StartAppFromTaskbar(path, monitor);
-					TrackExpectedTaskbarWindow(app.AppKey, monitor);
+					_expectedWindows.Track(app.AppKey, monitor);
 					break;
 				case TaskbarAppRunAsAdmin when path != null:
 					TaskbarShellHost.StartAppAsAdministrator(path);
-					TrackExpectedTaskbarWindow(app.AppKey, monitor);
+					_expectedWindows.Track(app.AppKey, monitor);
 					break;
 				case TaskbarAppReveal when path != null:
 					ShellFileReveal.OpenFileLocation(path, app.Name);
@@ -165,41 +165,10 @@ internal sealed partial class IslandController
 	internal static TaskWindow? SelectHiddenTaskbarWindow(IReadOnlyList<TaskWindow> windows) =>
 		windows.FirstOrDefault(window => window.IsActive) ?? windows.FirstOrDefault();
 
-	private void TrackExpectedTaskbarWindow(string processName, nint shellWindowHandle)
-	{
-		if (shellWindowHandle == 0 || _secondaryTaskbarOverlays.Count == 0)
-			return;
-
-		var known = (_taskbarShellHost?.ShellState.Windows ?? Array.Empty<TaskWindow>())
-			.Where(window => ResolveWindowProcessName(window) == processName)
-			.Select(window => window.Handle).ToHashSet();
-		_expectedTaskbarWindows.Add(new ExpectedWindow(processName, shellWindowHandle, known, _uptimeStopwatch.Elapsed.TotalSeconds + 10));
-	}
-
 	private string ResolveWindowProcessName(TaskWindow window)
 	{
 		var aliases = GetStartMenuLaunchMap(GetBarPins(), _taskbarShellHost?.ShellState);
 		return TrayAppResolver.NormalizeAppKey(aliases.TryGetValue(window.AppKey, out var alias) ? alias : window.AppKey);
-	}
-
-	private void ReconcileExpectedWindows(double nowSeconds)
-	{
-		if (_expectedTaskbarWindows.Count == 0)
-			return;
-
-		var windows = _taskbarShellHost?.ShellState.Windows ?? Array.Empty<TaskWindow>();
-		for (int index = _expectedTaskbarWindows.Count - 1; index >= 0; index--)
-		{
-			var expected = _expectedTaskbarWindows[index];
-			var opened = windows.FirstOrDefault(window => ResolveWindowProcessName(window) == expected.AppKey
-				&& !expected.Known.Contains(window.Handle));
-			if (opened != null && AltTabWindowOrderQuery.EnsureWindowOnMonitor(opened.Handle, expected.Monitor))
-			{
-				AppLogger.Log($"Taskbar: {expected.AppKey} opened on another screen; moved to the screen it was started from");
-			}
-			if (opened != null || nowSeconds >= expected.Until)
-				_expectedTaskbarWindows.RemoveAt(index);
-		}
 	}
 
 	private const int StartMenuInstalledApps = 1, StartMenuMobilityCentre = 2, StartMenuPowerOptions = 3;

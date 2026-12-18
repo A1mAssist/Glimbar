@@ -93,7 +93,7 @@ internal sealed partial class IslandController
 		{
 			case TaskbarAppActionKind.Launch when app.LaunchPath is { } path:
 				TaskbarShellHost.StartAppFromTaskbar(path, shellHostWindow);
-				TrackExpectedTaskbarWindow(app.AppKey, shellHostWindow);
+				_expectedWindows.Track(app.AppKey, shellHostWindow);
 				break;
 			case TaskbarAppActionKind.Activate:
 				TaskbarActivator.ActivateWindow(action.Window);
