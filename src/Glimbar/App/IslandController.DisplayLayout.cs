@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Glimbar.Windowing;
+using Glimbar.App.Features.Taskbar;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Scene;
@@ -34,7 +35,7 @@ internal sealed partial class IslandController
 			for (int index = 0; index < monitors.Count; index++)
 				if (index != primary) AddIslandWindow(monitors[index], false);
 		}
-		_islandScreenFacts.Capture(CollectScreenFacts());
+		_islandScreenFacts.Capture(TaskbarOverlayCoordinator.CollectScreenFacts());
 	}
 
 	private void AddIslandWindow(MonitorInfo monitor, bool primary)
@@ -130,7 +131,7 @@ internal sealed partial class IslandController
 	{
 		if (fullRebuild)
 		{
-			TickTaskbarGuard();
+			_taskbarOverlays.TickTaskbarGuard();
 			_graphicsRecovery.RequestGraphicsAdapterRecheck();
 			_graphicsRecovery.ArmRepeat(_uptimeStopwatch.Elapsed.TotalSeconds);
 			ScreenCaptureService.ResetCaptureBackends();
@@ -153,7 +154,7 @@ internal sealed partial class IslandController
 			}
 			IslandWindow.Reposition(list[monitorIndex], _settings);
 			_displayBrightnessController.SetTargetMonitor(Win32NativeApi.GetMonitorDeviceName(IslandWindow.Monitor));
-			List<ScreenFacts> screenFacts = CollectScreenFacts();
+			List<ScreenFacts> screenFacts = TaskbarOverlayCoordinator.CollectScreenFacts();
 			if (!fullRebuild || !_islandScreenFacts.IsUnchanged(screenFacts) || !PinAppsToTaskbar(list, monitorIndex))
 			{
 				_islandScreenFacts.Invalidate();
@@ -226,7 +227,7 @@ internal sealed partial class IslandController
 			{
 				if (_primaryTaskbarOverlay != null)
 				{
-					TickTaskbarGuard();
+					_taskbarOverlays.TickTaskbarGuard();
 				}
 				NativeRect newBounds = list[Win32NativeApi.FindMonitorIndex(list, _settings.Monitor)].Bounds;
 				NativeRect currentBounds = IslandWindow.Monitor.Bounds;

@@ -25,10 +25,8 @@
       "IslandController.TaskbarActivation.cs",
       "IslandController.TaskbarFlyoutLayout.cs",
       "IslandController.TaskbarFlyouts.cs",
-      "IslandController.TaskbarFrame.cs",
       "IslandController.TaskbarInput.cs",
       "IslandController.TaskbarLayout.cs",
-      "IslandController.TaskbarLifecycle.cs",
       "IslandController.TaskbarMenu.cs",
       "IslandController.TaskbarOrdering.cs",
       "IslandController.TaskbarPins.cs",
@@ -66,9 +64,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 222,
-      "methods": 321,
-      "nonEmptyLines": 6846
+      "fields": 189,
+      "methods": 291,
+      "nonEmptyLines": 6223
     },
     "IslandRenderer": {
       "fields": 89,

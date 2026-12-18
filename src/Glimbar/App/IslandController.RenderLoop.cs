@@ -61,7 +61,7 @@ internal sealed partial class IslandController
 
 				bool redrawAll = _redraw.Consume();
 				bool visibleIsland = HasVisibleIslandWindow();
-				bool activeTaskbar = NeedsTaskbarOverlayFrame(now);
+				bool activeTaskbar = _taskbarOverlays.NeedsTaskbarOverlayFrame(now);
 				bool activeRing = _altTabRing.IsVisible || _altTabRing.NeedsAnimationFrame || _altTabRing.HasPendingKeys;
 				bool activeSnow = _desktopSnow.IsAnimating ||
 					(_desktopSnow.ShouldRun() && !IslandWindow.PanelController.ReduceMotion);
@@ -94,7 +94,7 @@ internal sealed partial class IslandController
 							active = true;
 						}
 					}
-					if (!active && HasTaskbarOverlayWork(now) && TickHiddenTaskbarFrame(now, refreshLayout))
+					if (!active && _taskbarOverlays.HasTaskbarOverlayWork(now) && _taskbarOverlays.TickHiddenTaskbarFrame(now, refreshLayout))
 						active = true;
 					if (!active && desktopWidgetsConfigured)
 					{
@@ -111,7 +111,7 @@ internal sealed partial class IslandController
 					}
 				}
 				else if (visibleIsland && !refreshIsland && !activeTaskbar &&
-					!(HasTaskbarOverlayWork(now) && TickHiddenTaskbarFrame(now, refreshLayout)))
+					!(_taskbarOverlays.HasTaskbarOverlayWork(now) && _taskbarOverlays.TickHiddenTaskbarFrame(now, refreshLayout)))
 				{
 					// Keep pointer polling responsive, but do not rebuild models and audio state
 					// at pointer frequency while the visible island is completely still.
@@ -125,7 +125,7 @@ internal sealed partial class IslandController
 					uint delay = FrameScheduling.IdleDelay(nearby, hudRemaining);
 					if (periodicUpdate)
 						delay = FrameScheduling.LimitDelay(delay, periodicRemaining);
-					if (HasTaskbarOverlayWork(now) && NeedsHiddenTaskbarPointerPoll())
+					if (_taskbarOverlays.HasTaskbarOverlayWork(now) && _taskbarOverlays.NeedsHiddenTaskbarPointerPoll())
 						delay = Math.Min(delay, DormantTaskbarPollDelayMs);
 					delay = Math.Min(delay, _idleFace.GetFrameDelayMs(now));
 					delay = Math.Min(delay, _idleFace.GetMediaDelayMs(now));
@@ -152,9 +152,9 @@ internal sealed partial class IslandController
 				bool battery = IsOnBatteryPower();
 				bool islandAnimating = refreshIsland && visibleIsland && AdvanceIslandAnimations(elapsed, battery);
 				diagnostics.WorkPhase(5);
-				if (HasTaskbarOverlayWork(now))
-					TickTaskbarFrame(now, elapsed, refreshLayout, HasForegroundFullscreenContent(), ref nearby, diagnostics);
-				bool animating = islandAnimating | NeedsTaskbarAnimationFrame();
+				if (_taskbarOverlays.HasTaskbarOverlayWork(now))
+					_taskbarOverlays.TickTaskbarFrame(now, elapsed, refreshLayout, HasForegroundFullscreenContent(), ref nearby, diagnostics);
+				bool animating = islandAnimating | _taskbarOverlays.NeedsTaskbarAnimationFrame();
 				_altTabRing.Tick(now, elapsed, _loopForegroundWindow);
 				_graphicsRecovery.TickGraphicsAdapterWatcher(now);
 				animating |= _altTabRing.NeedsAnimationFrame;
@@ -179,7 +179,7 @@ internal sealed partial class IslandController
 					: (visibleIsland, false, false);
 				diagnostics.WorkPhase(14);
 				_memory.LogMemoryGrowth("the island's pass");
-				bool drewTaskbar = UpdateTaskbarBars();
+				bool drewTaskbar = _taskbarOverlays.UpdateTaskbarBars();
 				diagnostics.WorkPhase(15);
 				_memory.LogMemoryGrowth("the bar's frame");
 				bool drewRing = _altTabRing.TryRenderFrame();
@@ -602,7 +602,7 @@ internal sealed partial class IslandController
 
 	private uint GetDormantWaitDelay(double now)
 	{
-		if (NeedsHiddenTaskbarPointerPoll())
+			if (_taskbarOverlays.NeedsHiddenTaskbarPointerPoll())
 			return DormantTaskbarPollDelayMs;
 		if (_focus.IsRunning())
 			return DormantFocusTimerDelayMs;
