@@ -352,14 +352,10 @@ internal sealed class IslandRuntimeComposition
 			TraceRenderLoop);
 		desktopSnow = new DesktopSnowCoordinator(
 			_settingsStore,
-			() => _islandWindows,
+			_islandWindows,
 			WindowServices.Widgets,
-			action =>
-			{
-				foreach (TaskbarOverlayController overlay in GetTaskbarOverlays()) action(overlay);
-			},
-			tile => desktopWidgets.GetDesktopWidgetSizeScale(tile),
-			widgetName => _widgets.GetWidgetPixelScale(widgetName));
+			_taskbarLayout,
+			_widgets);
 		idleFace = new IdleFaceCoordinator(
 			_settingsStore,
 			() => _islandWindows,
@@ -945,6 +941,7 @@ internal sealed class IslandRuntimeComposition
 		focus.AttachCollaborators(_display, _widgets);
 		systemStats.AttachIdleFace(idleFace);
 		memory.AttachCollaborators(_display, _cardWarmUp, _wallpaper);
+		desktopSnow.AttachDesktopWidgets(desktopWidgets);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,

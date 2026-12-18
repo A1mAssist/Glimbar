@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.Widgets.Data;
@@ -15,38 +16,38 @@ namespace Glimbar.App.Features.Widgets;
 internal sealed class DesktopSnowCoordinator : IDisposable
 {
 	private readonly RuntimeSettingsStore _settingsStore;
-	private readonly Func<IReadOnlyList<IslandWindow>> _islandWindows;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly WidgetWindowManager _widgets;
-	private readonly Action<Action<TaskbarOverlayController>> _forEachTaskbarOverlay;
-	private readonly Func<string, float> _getDesktopWidgetSizeScale;
-	private readonly Func<string, float> _getWidgetPixelScale;
+	private readonly TaskbarLayoutCoordinator _taskbarLayout;
+	private readonly WidgetCoordinator _widgetCoordinator;
 	private readonly SnowSimulation _snowSimulation;
+	private DesktopWidgetCoordinator _desktopWidgets = null!;
 
 	private Func<IReadOnlyList<SnowLedge>>? _getSnowLedges;
 	private Func<IReadOnlyList<SnowBar>>? _getSnowBars;
 
 	internal DesktopSnowCoordinator(
 		RuntimeSettingsStore settingsStore,
-		Func<IReadOnlyList<IslandWindow>> islandWindows,
+		IReadOnlyList<IslandWindow> islandWindows,
 		WidgetWindowManager widgets,
-		Action<Action<TaskbarOverlayController>> forEachTaskbarOverlay,
-		Func<string, float> getDesktopWidgetSizeScale,
-		Func<string, float> getWidgetPixelScale)
+		TaskbarLayoutCoordinator taskbarLayout,
+		WidgetCoordinator widgetCoordinator)
 	{
 		_settingsStore = settingsStore;
 		_islandWindows = islandWindows;
 		_widgets = widgets;
-		_forEachTaskbarOverlay = forEachTaskbarOverlay;
-		_getDesktopWidgetSizeScale = getDesktopWidgetSizeScale;
-		_getWidgetPixelScale = getWidgetPixelScale;
+		_taskbarLayout = taskbarLayout;
+		_widgetCoordinator = widgetCoordinator;
 		_snowSimulation = new SnowSimulation(() => widgets.RefreshWidgetTopmost(), hwnd => widgets.IsOwnedTileWindow(hwnd));
 	}
+
+	internal void AttachDesktopWidgets(DesktopWidgetCoordinator desktopWidgets) => _desktopWidgets = desktopWidgets;
 
 	internal bool IsAnimating => _snowSimulation.IsAnimating;
 
 	internal bool ShouldRun()
 	{
-		var windows = _islandWindows();
+		var windows = _islandWindows;
 		if (windows.Count > 0 && LightGarlandPainter.IsChristmasTheme(windows[0].Renderer.Theme) && _settingsStore.Current.DesktopSnow)
 		{
 			return true;
@@ -56,7 +57,7 @@ internal sealed class DesktopSnowCoordinator : IDisposable
 
 	internal void Tick(double nowSeconds)
 	{
-		var windows = _islandWindows();
+		var windows = _islandWindows;
 		bool shouldRun = ShouldRun();
 		_widgets.SetWidgetsHidden(shouldRun && !SnowRenderer.SkipWidgetTrackingForTesting);
 		try
@@ -78,7 +79,7 @@ internal sealed class DesktopSnowCoordinator : IDisposable
 		{
 			if (!WidgetTypeRules.IsStandalone(NameTagStripper.StripTag(tile), _settingsStore.Current.ClockStyle))
 			{
-				ledges.Add(new SnowLedge(windowHandle, tileBounds, 16f * _getDesktopWidgetSizeScale(tile) * _getWidgetPixelScale(tile)));
+				ledges.Add(new SnowLedge(windowHandle, tileBounds, 16f * _desktopWidgets.GetDesktopWidgetSizeScale(tile) * _widgetCoordinator.GetWidgetPixelScale(tile)));
 			}
 		}
 		return ledges;
@@ -87,7 +88,7 @@ internal sealed class DesktopSnowCoordinator : IDisposable
 	private IReadOnlyList<SnowBar> BuildSnowBars()
 	{
 		List<SnowBar> list = new List<SnowBar>();
-		_forEachTaskbarOverlay(overlay =>
+		foreach (var overlay in _taskbarLayout.GetTaskbarOverlays())
 		{
 			NativeRect monitorBounds = overlay.MonitorBounds;
 			IslandSide islandSide = overlay.IslandSide;
@@ -109,7 +110,7 @@ internal sealed class DesktopSnowCoordinator : IDisposable
 				barBounds = null;
 			}
 			list.Add(new SnowBar(monitorBounds, islandSide, barBounds));
-		});
+		}
 		return list.AsReadOnly();
 	}
 
