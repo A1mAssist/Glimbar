@@ -79,17 +79,17 @@ internal sealed partial class IslandController
 	private void EnableDemoAgent()
 	{
 		var previous = _settings;
-		_settings = previous with { AgentsEnabled = true, CustomAgents = ["Scout"] };
+		_settingsStore.Set(previous with { AgentsEnabled = true, CustomAgents = ["Scout"] });
 		ApplySettings(_settings, previous);
 	}
 
 	private void ShowDemoDesktopWidgets()
 	{
 		WindowServices.Widgets.UseWpfTopmostForWidgets = true;
-		_settings = _settings with
+		_settingsStore.Set(_settings with
 		{
 			DesktopWidgets = [new DesktopWidget("Clock", 160, 330), new DesktopWidget("Battery", 760, 330)]
-		};
+		});
 		RestoreDesktopWidgets();
 	}
 }

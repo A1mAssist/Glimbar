@@ -15,6 +15,7 @@ using Glimbar.Platform.Graphics;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Services.Integrations;
 using Glimbar.Platform.Interop;
+using Glimbar.App.Runtime;
 
 namespace Glimbar.App;
 
@@ -68,33 +69,18 @@ internal sealed partial class IslandController
 
 	private void QueueSettingsEdit(Func<AppSettings, AppSettings> edit)
 	{
-		_pendingSettingsUpdates.Enqueue(edit);
+		_settingsStore.QueueEdit(edit);
 		InvalidateIsland();
 	}
 
 	internal static AppSettings? DrainSettingsEdits(AppSettings current, ConcurrentQueue<Func<AppSettings, AppSettings>> edits)
 	{
-		AppSettings? updated = null;
-		while (edits.TryDequeue(out var edit))
-		{
-			try
-			{
-				updated = edit(updated ?? current);
-			}
-			catch (Exception exception)
-			{
-				AppLogger.Log("Settings edit skipped: " + exception.Message);
-			}
-		}
-		return updated;
+		return RuntimeSettingsStore.DrainEdits(current, edits);
 	}
 
 	private void ApplyPendingSettings(bool shuttingDown = false)
 	{
-		var previous = _settings;
-		if (DrainSettingsEdits(previous, _pendingSettingsUpdates) is not { } updated) return;
-		_settings = updated;
-		QueueSettingsSave();
+		if (!_settingsStore.ApplyPending(out AppSettings previous, out AppSettings updated)) return;
 		if (shuttingDown) return;
 		ApplySettings(updated, previous);
 		WindowServices.Settings.PushSettings(updated);
@@ -356,20 +342,19 @@ internal sealed partial class IslandController
 			if (selected == _lastCardPanel) continue;
 
 			_lastCardPanel = selected;
-			_settings = _settings with { LastPanel = selected.ToString() };
-			QueueSettingsSave();
+			_settingsStore.Replace(_settings with { LastPanel = selected.ToString() });
 			foreach (var other in _islandWindows)
 				other.PanelController.LastPanel = selected;
 			break;
 		}
 	}
 
-	private void QueueSettingsSave() => _settingsSaves.Enqueue(_settings);
+	private void QueueSettingsSave() => _settingsStore.Save();
 
 	private void OnSettingsSaveFailed() => PostToMainThread(() => ShowNotification(
 		GlimbarLocalization.Translate("Settings not saved"),
 		GlimbarLocalization.Translate("We'll try again automatically. Click to retry now."),
-		_settingsSaves.Retry, 6f, NoticeGlyph.Warning));
+		_settingsStore.RetrySave, 6f, NoticeGlyph.Warning));
 
 	private void WarnUnsafeSurface()
 	{
@@ -390,9 +375,8 @@ internal sealed partial class IslandController
 
 	private void ReplaceSettings(AppSettings settings)
 	{
-		var previous = _settings;
-		_settings = settings;
-		QueueSettingsSave();
+		AppSettings previous = _settings;
+		_settingsStore.Replace(settings);
 		ApplySettings(settings, previous);
 		WindowServices.Settings.PushSettings(settings);
 	}

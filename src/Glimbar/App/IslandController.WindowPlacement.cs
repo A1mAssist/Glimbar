@@ -80,8 +80,7 @@ internal sealed partial class IslandController
 			_exclusiveHintShown = true;
 			AppSettings settings = _settings with { };
 			settings.HasSeenExclusiveHint = true;
-			_settings = settings;
-			QueueSettingsSave();
+			_settingsStore.Replace(settings);
 			RunAfterDelay(800, () =>
 			{
 				ShowNotification(GlimbarLocalization.Translate("Game strip not showing?"), GlimbarLocalization.Translate("Set the game to borderless or windowed fullscreen."), null, _islandMetrics.HudSeconds + 6f, NoticeGlyph.Warning);

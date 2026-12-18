@@ -13,36 +13,6 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
-	private static AppSettings LoadStartupSettings()
-	{
-		AppSettings settings = WallpaperSafetyGuard.ApplySafetyRecovery(SurfaceSafetyGuard.ApplyRolloutRecovery(AppSettings.Load()));
-		string? affectedAdapter = D3D12CompositionRenderer.FindAffectedAdapterName();
-		D3D12CompositionRenderer.AffectedAdapterName = affectedAdapter;
-		D3D12CompositionRenderer.SetSoftwareRenderingForced(Glimbar.Core.UiSupport.GraphicsAdapterPolicy.ShouldUseSoftware(settings.ProcessorDrawing, settings.CardDrawing, affectedAdapter != null));
-		if (settings.ProcessorDrawing)
-		{
-			AppLogger.Log("Graphics: drawing with the processor (Settings > Advanced)");
-		}
-		else if (D3D12CompositionRenderer.IsSoftwareRenderingForced())
-		{
-			AppLogger.Log("Graphics: drawing with the processor by default: " + affectedAdapter + " drives a screen (RTX 50 drivers can show a black box round the island; Settings > Advanced turns this off)");
-		}
-		else if (affectedAdapter != null)
-		{
-			AppLogger.Log("Graphics: " + affectedAdapter + " drives a screen; the graphics card draws (processor drawing turned off in Settings > Advanced)");
-		}
-		if (Enum.TryParse<IslandPosition>(Environment.GetEnvironmentVariable("GLIMBAR_DEMO_POSITION"), true, out var position))
-			settings = settings with { Position = position, EdgeMargin = 220 };
-		if (Environment.GetEnvironmentVariable("GLIMBAR_DEMO_SURFACE") is { Length: > 0 } surface)
-			settings = settings with { Surface = surface, Accent = ThemePalette.GetMatchingAccentKey(surface) ?? settings.Accent };
-		if (Environment.GetEnvironmentVariable("GLIMBAR_DEMO_STRIP_EVERYWHERE") == "1")
-			settings = settings with { GamerOverlay = true, GameStripEverywhere = true };
-		if (Environment.GetEnvironmentVariable("GLIMBAR_DEMO_BAR") is { Length: > 0 } bar)
-			settings = settings with { ProgressBar = bar };
-		GlimbarLocalization.SetLanguage(settings.Language);
-		return settings;
-	}
-
 	private void PostToMainThread(Action action)
 	{
 		_pendingUiActions.Enqueue(action);

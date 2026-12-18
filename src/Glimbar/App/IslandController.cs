@@ -35,6 +35,7 @@ using Glimbar.App.Features.PhoneShare;
 using Glimbar.App.Features.Reminders;
 using Glimbar.App.Features.Updates;
 using Glimbar.App.Features.AltTab;
+using Glimbar.App.Runtime;
 using Glimbar.Platform.Interop;
 using Glimbar.Widgets;
 using AppDirectories = Glimbar.Core.UiSupport.WellKnownPlaces.WellKnownPlacesValue;
@@ -301,11 +302,11 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly Stopwatch _uptimeStopwatch = Stopwatch.StartNew();
 
-	private AppSettings _settings = LoadStartupSettings();
+	private AppSettings _settings => _settingsStore.Current;
 
 	private static readonly bool DisableSourceBadge = Environment.GetEnvironmentVariable("GLIMBAR_NO_SOURCE_BADGE") == "1";
 
-	private readonly ConcurrentQueue<Func<AppSettings, AppSettings>> _pendingSettingsUpdates = new ConcurrentQueue<Func<AppSettings, AppSettings>>();
+	private ConcurrentQueue<Func<AppSettings, AppSettings>> _pendingSettingsUpdates => _settingsStore.PendingEdits;
 
 	private readonly ConcurrentQueue<Action> _pendingUiActions = new ConcurrentQueue<Action>();
 
@@ -433,7 +434,7 @@ internal sealed partial class IslandController : IDisposable
 
 	private CardPanel _lastCardPanel;
 
-	private readonly SettingsSaveQueue _settingsSaves;
+	private readonly RuntimeSettingsStore _settingsStore;
 
 	private MediaPresence _mediaPresence;
 
@@ -940,7 +941,8 @@ internal sealed partial class IslandController : IDisposable
 
 	public IslandController()
 	{
-		_settingsSaves = new SettingsSaveQueue(AppSettings.TrySave, OnSettingsSaveFailed); _snowSimulation = new SnowSimulation(() => WindowServices.Widgets.RefreshWidgetTopmost(), hwnd => WindowServices.Widgets.IsOwnedTileWindow(hwnd));
+		_settingsStore = new RuntimeSettingsStore(RuntimeSettingsStore.LoadStartupSettings(), OnSettingsSaveFailed);
+		_snowSimulation = new SnowSimulation(() => WindowServices.Widgets.RefreshWidgetTopmost(), hwnd => WindowServices.Widgets.IsOwnedTileWindow(hwnd));
 		StartupProfiler.RecordCheckpoint("App's fields made");
 		_altTabRing = new AltTabRingCoordinator(
 			() => _settings,
@@ -1006,8 +1008,7 @@ internal sealed partial class IslandController : IDisposable
 			() => DemoMode,
 			() =>
 			{
-				_settings = _settings with { HasSeenWelcome = true };
-				QueueSettingsSave();
+				_settingsStore.Replace(_settings with { HasSeenWelcome = true });
 			},
 			action => RunAfterDelay(1500, action),
 			PostToMainThread,
@@ -1042,7 +1043,7 @@ internal sealed partial class IslandController : IDisposable
 			(title, message, glyph) => ShowNotification(title, message, null, 0f, glyph),
 			drawer =>
 			{
-				AppSettings settings = Volatile.Read(ref _settings);
+				AppSettings settings = _settingsStore.Current;
 				drawer.ApplyTheme(ThemePalette.Resolve(ResolveEffectiveSurface(settings), settings.Accent, settings.AccentCustom),
 					ComputeRevealWidth(settings, 0.6f));
 				drawer.SetGlassEffect(_fpsCounterState.On, _fpsCounterState.Fps);
