@@ -596,14 +596,13 @@ internal sealed class IslandRuntimeComposition
 			phoneShare,
 			PostToMainThread);
 		agents = new AgentsCoordinator(
-			() => _settings,
-			() => demo.Mode == "agents",
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			() => islandMetrics.NotificationSeconds,
+			_settingsStore,
+			demo,
+			uptimeStopwatch,
+			islandMetrics,
 			PostToMainThread,
-			InvalidateIsland,
-			(title, body, onClick, seconds, glyph) => notifications.Show(title, body, onClick, seconds, glyph),
-			WindowServices.TextEditor.ShowTextInputDialog);
+			notifications,
+			WindowServices.TextEditor);
 		_wallpaper = new WallpaperCoordinator(
 			_settingsStore,
 			memory,
@@ -975,6 +974,7 @@ internal sealed class IslandRuntimeComposition
 		_taskbarOverlays.AttachFrameLoop(_frameLoop);
 		_panelCoordinator.AttachCollaborators(_display, _frameLoop.Redraw, backgroundServices);
 		demo.AttachCollaborators(_display, settingsPreferences, _panelCoordinator, backgroundServices);
+		agents.AttachCollaborators(_display);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,

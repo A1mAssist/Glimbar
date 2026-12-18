@@ -6,6 +6,10 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Glimbar.App.Features.Demo;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Notifications;
+using Glimbar.App.Runtime;
 using Glimbar.Core.Agents;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Core.Protocol;
@@ -31,14 +35,14 @@ internal sealed class AgentsCoordinator : IDisposable
 		["demo-4"] = "Write the release notes"
 	};
 
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<bool> _isAgentsDemo;
-	private readonly Func<double> _elapsedSeconds;
-	private readonly Func<float> _notificationSeconds;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly DemoCoordinator _demo;
+	private readonly Stopwatch _uptimeStopwatch;
+	private readonly IslandMetrics _islandMetrics;
 	private readonly Action<Action> _post;
-	private readonly Action _invalidateIsland;
-	private readonly Action<string, string, Action?, float, NoticeGlyph> _showNotification;
-	private readonly Action<AppSettings, string, string, Action<string>> _showTextInputDialog;
+	private readonly NotificationCoordinator _notifications;
+	private readonly TextEditorService _textEditor;
+	private DisplayCoordinator _display = null!;
 	private readonly AgentTranscriptTracker _transcripts;
 	private NotifyEndpointServer? _endpoint;
 	private bool _wired;
@@ -63,41 +67,43 @@ internal sealed class AgentsCoordinator : IDisposable
 	private AgentSessionCollection? _demoAgentSessions;
 
 	internal AgentsCoordinator(
-		Func<AppSettings> settings,
-		Func<bool> isAgentsDemo,
-		Func<double> elapsedSeconds,
-		Func<float> notificationSeconds,
+		RuntimeSettingsStore settingsStore,
+		DemoCoordinator demo,
+		Stopwatch uptimeStopwatch,
+		IslandMetrics islandMetrics,
 		Action<Action> post,
-		Action invalidateIsland,
-		Action<string, string, Action?, float, NoticeGlyph> showNotification,
-		Action<AppSettings, string, string, Action<string>> showTextInputDialog)
+		NotificationCoordinator notifications,
+		TextEditorService textEditor)
 	{
-		_settings = settings;
-		_isAgentsDemo = isAgentsDemo;
-		_elapsedSeconds = elapsedSeconds;
-		_notificationSeconds = notificationSeconds;
+		_settingsStore = settingsStore;
+		_demo = demo;
+		_uptimeStopwatch = uptimeStopwatch;
+		_islandMetrics = islandMetrics;
 		_post = post;
-		_invalidateIsland = invalidateIsland;
-		_showNotification = showNotification;
-		_showTextInputDialog = showTextInputDialog;
+		_notifications = notifications;
+		_textEditor = textEditor;
 		_transcripts = new AgentTranscriptTracker(
 			() => _activeAgentSession,
 			() => _agentSessions,
 			post,
-			invalidateIsland,
+			InvalidateIsland,
 			EnqueueSignal);
 	}
 
+	internal void AttachCollaborators(DisplayCoordinator display) => _display = display;
+
+	private void InvalidateIsland() => _display.InvalidateIsland();
+
 	internal AgentsPanelState GetPanelState()
 	{
-		var panel = _isAgentsDemo() ? CreateDemoAgentsPanelState()
-			: _settings().AgentsEnabled ? CreateLiveAgentsPanelState()
+		var panel = _demo.Mode == "agents" ? CreateDemoAgentsPanelState()
+			: _settingsStore.Current.AgentsEnabled ? CreateLiveAgentsPanelState()
 			: AgentsPanelState.Empty;
 		panel.Scroll = _agentPanelScroll;
 		return panel;
 	}
 
-	internal bool HasNonIdleAgentSession() => _settings().AgentsEnabled && IsAgentPillActive(_agentSessions);
+	internal bool HasNonIdleAgentSession() => _settingsStore.Current.AgentsEnabled && IsAgentPillActive(_agentSessions);
 
 	// The pill follows the lead session. The list also accounts for unread completions.
 	internal static bool IsAgentPillActive(AgentSessionCollection sessions) =>
@@ -105,7 +111,7 @@ internal sealed class AgentsCoordinator : IDisposable
 
 	internal void Tick(double nowSeconds)
 	{
-		if (!_settings().AgentsEnabled)
+		if (!_settingsStore.Current.AgentsEnabled)
 		{
 			// ConcurrentQueue.Clear replaces its segment even when no signal arrived.
 			if (!_pendingAgentSignals.IsEmpty) _pendingAgentSignals.Clear();
@@ -129,7 +135,7 @@ internal sealed class AgentsCoordinator : IDisposable
 		// Notify only for the final state of this frame, after draining all pending signals.
 		if (previous != _agentSessions)
 			ApplyAgentSessionChanges(previous, _agentSessions, _activeAgentKey, _unseenAgentSessionIds,
-				_settings().AgentsNotifyDone, ShowAgentSessionNotification);
+				_settingsStore.Current.AgentsNotifyDone, ShowAgentSessionNotification);
 		ReconcileActiveAgentSession(nowSeconds);
 		_transcripts.RefreshTitles(nowSeconds);
 		_transcripts.RefreshCodexCompletion(nowSeconds);
@@ -143,12 +149,12 @@ internal sealed class AgentsCoordinator : IDisposable
 		_endpoint = endpoint;
 		endpoint.AgentHookReceived += HandleAgentHook;
 		endpoint.CustomAgentHookReceived += HandleNamedAgentHook;
-		endpoint.IsCustomAgentConfigured = agentName => AgentNotifier.FindName(_settings().CustomAgents, agentName) != null;
+		endpoint.IsCustomAgentConfigured = agentName => AgentNotifier.FindName(_settingsStore.Current.CustomAgents, agentName) != null;
 	}
 
 	internal void HandlePanelHit(IslandWindow window, Hit hit)
 	{
-		if (_isAgentsDemo())
+		if (_demo.Mode == "agents")
 			return;
 
 		switch (hit.Kind)
@@ -157,7 +163,7 @@ internal sealed class AgentsCoordinator : IDisposable
 				if (_agentSessions.Lead is { } lead)
 					SetActiveAgentSession(lead);
 				window.PanelController.SelectPanel(CardPanel.Agents);
-				window.SetOpenWithGracePeriod(true, _elapsedSeconds(), "a click on the agents' pill");
+				window.SetOpenWithGracePeriod(true, _uptimeStopwatch.Elapsed.TotalSeconds, "a click on the agents' pill");
 				break;
 			case IslandHit.AgentRow:
 				var rows = _agentsPanelState.Ordered;
@@ -178,7 +184,7 @@ internal sealed class AgentsCoordinator : IDisposable
 				break;
 			case IslandHit.AgentTerminal:
 				if (_activeAgentSession is { } active && !AgentWindowActivator.TryActivateAppWindow(active.Pid, active.Agent))
-					_showNotification(GlimbarLocalization.Translate("Could not find its window"),
+					_notifications.Show(GlimbarLocalization.Translate("Could not find its window"),
 						GlimbarLocalization.Translate("The app or terminal may not be open."), null, 0f, NoticeGlyph.Script);
 				break;
 			case IslandHit.AgentsClear:
@@ -206,7 +212,7 @@ internal sealed class AgentsCoordinator : IDisposable
 
 	private void HandleAgentHook(AgentKind agentKind, string payload, int? processId, string? eventName = null)
 	{
-		var signal = _settings().AgentsEnabled ? AgentHookParser.ParseHook(agentKind, payload, processId, eventName) : null;
+		var signal = _settingsStore.Current.AgentsEnabled ? AgentHookParser.ParseHook(agentKind, payload, processId, eventName) : null;
 		if (signal?.Agent == AgentKind.Codex && AgentMemoryPath.IsWithinMemoriesPath(signal.Folder, AgentHookConfigurator.GetCodexHomeDirectory()))
 		{
 			if (Interlocked.Exchange(ref _loggedAgentMemoryExclusion, 1) == 0)
@@ -220,7 +226,7 @@ internal sealed class AgentsCoordinator : IDisposable
 		{
 			string report = signal == null ? "ignored" : $"{signal.Kind} {signal.Detail}";
 			AppLogger.Log($"Agent report ({agentKind}, pid {processId?.ToString() ?? "?"}): {report}, " +
-				$"{payload.Length} bytes, on={_settings().AgentsEnabled}, starts {payload[..Math.Min(40, payload.Length)]}");
+				$"{payload.Length} bytes, on={_settingsStore.Current.AgentsEnabled}, starts {payload[..Math.Min(40, payload.Length)]}");
 		}
 		if (signal != null)
 			EnqueueSignal(signal);
@@ -228,7 +234,7 @@ internal sealed class AgentsCoordinator : IDisposable
 
 	private void HandleNamedAgentHook(string agentName, string payload, IReadOnlyDictionary<string, string> metadata, int? processId)
 	{
-		string? name = _settings().AgentsEnabled ? AgentNotifier.FindName(_settings().CustomAgents, agentName) : null;
+		string? name = _settingsStore.Current.AgentsEnabled ? AgentNotifier.FindName(_settingsStore.Current.CustomAgents, agentName) : null;
 		if (name == null)
 		{
 			if (TraceAgentEvents)
@@ -252,7 +258,7 @@ internal sealed class AgentsCoordinator : IDisposable
 	private void EnqueueSignal(AgentSignal signal)
 	{
 		_pendingAgentSignals.Enqueue(signal);
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	internal static void ApplyAgentSessionChanges(AgentSessionCollection previous, AgentSessionCollection current,
@@ -288,11 +294,11 @@ internal sealed class AgentsCoordinator : IDisposable
 
 	private void ShowAgentSessionNotification(AgentSession session)
 	{
-		var notice = GetAgentNotificationContent(session, _notificationSeconds());
+		var notice = GetAgentNotificationContent(session, _islandMetrics.NotificationSeconds);
 		Action? onClick = session.Pid is not null || session.Agent != AgentKind.Custom
 			? () => AgentWindowActivator.TryActivateAppWindow(session.Pid, session.Agent)
 			: null;
-		_showNotification(notice.Title, notice.Body, onClick, notice.Seconds, notice.Glyph);
+		_notifications.Show(notice.Title, notice.Body, onClick, notice.Seconds, notice.Glyph);
 	}
 
 	internal static (string Title, string Body, float Seconds, NoticeGlyph Glyph) GetAgentNotificationContent(
@@ -390,7 +396,7 @@ internal sealed class AgentsCoordinator : IDisposable
 		ResetActiveAgentSessionState();
 		_activeAgentKey = (session.Agent, session.SessionId);
 		_activeAgentSession = session;
-		ReconcileActiveAgentSession(_elapsedSeconds());
+		ReconcileActiveAgentSession(_uptimeStopwatch.Elapsed.TotalSeconds);
 	}
 
 	private void ResetActiveAgentSessionState()
@@ -505,7 +511,7 @@ internal sealed class AgentsCoordinator : IDisposable
 		if (!HasWaitingSession(agentKind, processId))
 			return false;
 
-		_showNotification(GlimbarLocalization.TranslateFormat("{0} is asking something", IslandRenderer.GetAgentKindName(agentKind)),
+		_notifications.Show(GlimbarLocalization.TranslateFormat("{0} is asking something", IslandRenderer.GetAgentKindName(agentKind)),
 			GlimbarLocalization.Translate("Answer it in its terminal; nothing was typed."), null, 0f, NoticeGlyph.Script);
 		return true;
 	}
@@ -516,7 +522,7 @@ internal sealed class AgentsCoordinator : IDisposable
 			return;
 
 		string description = GetAgentReplyPreview(_transcripts.ActiveSummary?.Reply);
-		_showTextInputDialog(_settings(), IslandRenderer.GetAgentDisplayName(session), description, reply =>
+		_textEditor.ShowTextInputDialog(_settingsStore.Current, IslandRenderer.GetAgentDisplayName(session), description, reply =>
 			_post(() =>
 			{
 				// The original session may have started asking a question while the dialog was open.
@@ -584,7 +590,7 @@ internal sealed class AgentsCoordinator : IDisposable
 				{
 					if (_lastAgentProcessId == processId && !IsSameTrackedProcessInstance(processId))
 						_agentCanType = false;
-					_showNotification(GlimbarLocalization.Translate("Could not type into its terminal"),
+					_notifications.Show(GlimbarLocalization.Translate("Could not type into its terminal"),
 						GlimbarLocalization.Translate("It may have closed, started asking something, or left its prompt."),
 						null, 0f, NoticeGlyph.Warning);
 				});
