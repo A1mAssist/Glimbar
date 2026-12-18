@@ -104,12 +104,48 @@ internal sealed partial class IslandController
 			case IslandHit.ControlMore or IslandHit.ControlListRow or IslandHit.ControlListClose or IslandHit.ControlListLink
 				or IslandHit.PowerPlanChip or IslandHit.PowerModeChip or IslandHit.NightLightToggle or IslandHit.FocusToggle
 				or IslandHit.MuteToggle or IslandHit.BluetoothToggle or IslandHit.WiFiToggle:
-				HandleControlClick(hit);
+				switch (hit.Kind)
+				{
+					case IslandHit.ControlMore:
+						_controlList.Open((ControlListKind)hit.Index);
+						break;
+					case IslandHit.ControlListRow:
+						_controlList.ActivateRow(hit.Index);
+						break;
+					case IslandHit.ControlListClose:
+						_controlList.Close();
+						break;
+					case IslandHit.ControlListLink:
+						_controlList.OpenSettings();
+						break;
+					case IslandHit.PowerPlanChip:
+						_controlList.ActivatePowerPlanChip(hit.Index);
+						break;
+					case IslandHit.PowerModeChip:
+						_power.SelectPowerMode(hit.Index);
+						break;
+					case IslandHit.NightLightToggle:
+						_quickSettings.ToggleNightLight();
+						break;
+					case IslandHit.FocusToggle:
+						_quickSettings.ToggleFocusAssist();
+						break;
+					case IslandHit.MuteToggle:
+						_audio.QueueMuteToggle();
+						break;
+					case IslandHit.BluetoothToggle:
+						_connectivity.ToggleBluetoothPower();
+						break;
+					case IslandHit.WiFiToggle:
+						_connectivity.ToggleWifiPower();
+						break;
+				}
 				break;
 			case IslandHit.MicToggle or IslandHit.CallOutput or IslandHit.CallInput or IslandHit.DevicePick
 				or IslandHit.DevicePickerClose or IslandHit.CallPreview or IslandHit.CallTestSound
 				or IslandHit.CallTestMic or IslandHit.CallJoin:
-				HandleCallClick(window, hit);
+				_audio.HandleCallClick(window, hit, index =>
+					index >= 0 && index < _calendarEvents.Count ? _calendarEvents[index].Link : null);
 				break;
 			case IslandHit.ProxyMode or IslandHit.ProxyList or IslandHit.ProxyNode
 				or IslandHit.ProxyDelay or IslandHit.ProxyRetry or IslandHit.ProxySettings:

@@ -15,8 +15,11 @@ internal sealed partial class IslandController
 		_settingsStore.Dispose(); WindowServices.Dispose();
 		SystemEvents.UserPreferenceChanged -= HandleUserPreferenceChanged;
 		DisposeBackgroundServices();
+		_controlList.Dispose();
+		_connectivity.Dispose();
+		_power.Dispose();
+		_audio.Dispose();
 		_trayIconReader.Dispose();
-		_volumeFlyoutHider.Dispose();
 		TeardownTaskbarOverlays(false);
 		DisposeRetiredShellHost();
 		try
@@ -48,11 +51,6 @@ internal sealed partial class IslandController
 		_cameraCaptureService.Dispose();
 		_downloadFolderWatcher.Dispose();
 		_privacyConsentMonitor.Dispose();
-		_audioSessionMonitor.Dispose();
-		_bluetoothRadioController.Dispose();
-		_wifiRadioController.Dispose();
-		_wifiService.Dispose();
-		_bluetoothAudioRouter.Dispose();
 		_fpsCounterPermission.Dispose();
 		_globalHotkeyService.Dispose();
 		_clipboardHistoryStore.Dispose();
@@ -69,11 +67,7 @@ internal sealed partial class IslandController
 		_lyricsDrawer?.Dispose();
 		_systemStatsReader.Dispose();
 		CurrentHudNotification?.Icon?.Dispose();
-		_bluetoothDeviceService.Dispose();
-		_controllerBatteryService.Dispose();
 		_displayBrightnessController.Dispose();
-		_powerStatusMonitor.Dispose();
-		_audioOutputService.Dispose();
 		SoundDispatcher.Instance.Shutdown(1000);
 		_mediaSession.Dispose();
 		_musicSessionMonitor.Dispose();
@@ -91,7 +85,6 @@ internal sealed partial class IslandController
 
 	private void DisposeBackgroundServices()
 	{
-		_microphoneTest.Dispose();
 		_screenRecorder.Dispose();
 		_pinnedAppLauncher.Dispose();
 		_captureLibraryWatcher.Dispose();

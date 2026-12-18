@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using Glimbar.App.Features.Connectivity;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.Integrations;
@@ -101,7 +102,7 @@ internal sealed partial class IslandController
 		if (_demo.Mode == "devices")
 		{
 			_panelCalendarSource = null;
-			_calendarEvents = CreateDemoCalendarEvents();
+			_calendarEvents = AudioCoordinator.CreateDemoCalendarEvents();
 			return _calendarEvents;
 		}
 
@@ -182,25 +183,25 @@ internal sealed partial class IslandController
 
 	private ControlListState GetPanelControlListState()
 	{
-		if (_controlListKind == ControlListKind.None)
+		if (_controlList.Kind == ControlListKind.None)
 			return ControlListState.Empty;
 
-		IReadOnlyList<ControlListRow> rows = _controlDisplayRows;
-		string message = _controlListMessage;
-		float scroll = _controlListScroll;
+		IReadOnlyList<ControlListRow> rows = _controlList.DisplayRows;
+		string message = _controlList.Message;
+		float scroll = _controlList.Scroll;
 		var language = GlimbarLocalization.CurrentLanguage;
-		if (_panelControlListStateValid && _panelControlListStateKind == _controlListKind
+		if (_panelControlListStateValid && _panelControlListStateKind == _controlList.Kind
 			&& ReferenceEquals(_panelControlListStateRows, rows)
 			&& _panelControlListStateMessage == message
 			&& _panelControlListStateScroll == scroll
 			&& ReferenceEquals(_panelControlListStateLanguage, language))
 			return _panelControlListState;
 
-		if (_panelControlListLabelsKind != _controlListKind || !ReferenceEquals(_panelControlListLabelsLanguage, language))
+		if (_panelControlListLabelsKind != _controlList.Kind || !ReferenceEquals(_panelControlListLabelsLanguage, language))
 		{
-			_panelControlListLabelsKind = _controlListKind;
+			_panelControlListLabelsKind = _controlList.Kind;
 			_panelControlListLabelsLanguage = language;
-			_panelControlListTitle = GlimbarLocalization.Translate(_controlListKind switch
+			_panelControlListTitle = GlimbarLocalization.Translate(_controlList.Kind switch
 			{
 				ControlListKind.WiFi => "Wi-Fi",
 				ControlListKind.Bluetooth => "Bluetooth",
@@ -210,9 +211,9 @@ internal sealed partial class IslandController
 			_panelControlListLink = GlimbarLocalization.Translate("Windows settings");
 		}
 
-		_panelControlListState = new ControlListState(_controlListKind, _panelControlListTitle, rows, message,
+		_panelControlListState = new ControlListState(_controlList.Kind, _panelControlListTitle, rows, message,
 			_panelControlListLink, scroll);
-		_panelControlListStateKind = _controlListKind;
+		_panelControlListStateKind = _controlList.Kind;
 		_panelControlListStateRows = rows;
 		_panelControlListStateMessage = message;
 		_panelControlListStateScroll = scroll;

@@ -123,7 +123,7 @@ internal sealed partial class IslandController
 					Weather = (weather.HasData, Math.Round(weather.Temperature), weather.GetIconAt(now))
 				};
 			case IdleFaceKind.Battery:
-				var power = _powerStatusMonitor.Snapshot;
+				var power = _power.Snapshot;
 				return reading with
 				{
 					Time = power.HasBattery ? null : TimeFormatSetting.FormatTime(now),

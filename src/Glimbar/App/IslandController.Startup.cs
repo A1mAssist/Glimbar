@@ -89,7 +89,7 @@ internal sealed partial class IslandController
 		{
 			RequestShutdown("the main island's window was closed (a close sent to a Glimbar window: Alt+F4 on its taskbar, Task Manager's End task, or another program)");
 		};
-		window.Overlay.PowerBroadcast += _powerStatusMonitor.RefreshStatus;
+		window.Overlay.PowerBroadcast += _power.RefreshStatus;
 		window.Overlay.SessionEnded += () =>
 		{
 			AppLogger.Log("Glimbar ends: Windows is ending the session (sign out, restart or shut down)");
@@ -168,19 +168,8 @@ internal sealed partial class IslandController
 
 	private void StartDeviceMonitors()
 	{
-		_audioOutputService.VolumePopupRequested += () =>
-		{
-			PostToMainThread(ShowVolumeHud);
-		};
-		_audioOutputService.ReadoutChanged += InvalidateIsland;
-		_audioOutputService.DefaultDeviceChanged += () =>
-		{
-			_defaultAudioDeviceChanged = true;
-			_nextAudioRefreshAt = 0.0;
-			InvalidateIsland();
-		};
-		_audioOutputService.StartMonitoring();
-		_powerStatusMonitor.PowerChanged += HandlePowerEvent;
+		_audio.StartOutputMonitoring();
+		_power.StartMonitoring();
 		_displayBrightnessController.BrightnessChanged += () =>
 		{
 			PostToMainThread(() =>
@@ -193,35 +182,15 @@ internal sealed partial class IslandController
 		};
 		_displayBrightnessController.SetTargetMonitor(Win32NativeApi.GetMonitorDeviceName(IslandWindow.Monitor));
 		_displayBrightnessController.Initialize();
-		_bluetoothDeviceService.DeviceChanged += (BluetoothEvent bluetoothEvent, BluetoothDeviceInfo bluetoothDevice) =>
-		{
-			PostToMainThread(() =>
-			{
-				HandleBluetoothEvent(bluetoothEvent, bluetoothDevice);
-			});
-		};
-		_bluetoothDeviceService.StartMonitoring();
-		_controllerBatteryService.DevicesChanged += InvalidateIsland;
-		_controllerBatteryService.StartMonitoring();
-		_bluetoothRadioController.RadioStateChanged += InvalidateIsland;
-		_bluetoothRadioController.StartMonitoring();
-		_wifiRadioController.RadioStateChanged += InvalidateIsland;
-		_wifiRadioController.StartMonitoring();
-		SubscribeControlServices();
+		_connectivity.StartMonitoring();
 	}
 
 	private void StartShellIntegrations(IslandWindow window)
 	{
-		if (_settings.ReplaceVolumeFlyout)
-		{
-			_volumeFlyoutHider.TryEnableHiding();
-		}
+		_audio.EnableVolumeFlyoutHidingIfConfigured();
 		window.Overlay.TaskbarCreated += () =>
 		{
-			if (_settings.ReplaceVolumeFlyout)
-			{
-				_volumeFlyoutHider.TryEnableHiding();
-			}
+			_audio.EnableVolumeFlyoutHidingIfConfigured();
 		};
 		TaskbarGuard.RestoreSavedTaskbarState("after the last run ended without doing so");
 		ApplyTaskbarAutoHide();
@@ -280,33 +249,10 @@ internal sealed partial class IslandController
 
 	private void StartPrivacyAndSharing(IslandWindow window)
 	{
-		_audioSessionMonitor.SnapshotChanged += () =>
-		{
-			PostToMainThread(HandleMicMuteChanged);
-		};
-		_audioSessionMonitor.DevicesChanged += () =>
-		{
-			_audioDevicesChanged = true;
-			InvalidateIsland();
-		};
-		_audioSessionMonitor.RefreshRequested += () =>
-		{
-			_audioRefreshRequested = true;
-			InvalidateIsland();
-		};
-		_audioSessionMonitor.MuteMemoryChanged += memory =>
-		{
-			_pendingSettingsUpdates.Enqueue(settings => settings with
-			{
-				MicSwitchMuted = memory.Muted,
-				MicSwitchIds = memory.Ids
-			});
-			InvalidateIsland();
-		};
-		_audioSessionMonitor.Start(new MicMuteMemory(_settings.MicSwitchMuted, _settings.MicSwitchIds));
+		_audio.StartSessionMonitoring();
 		_privacyConsentMonitor.PrivacyChanged += InvalidateIsland;
 		_privacyConsentMonitor.StartMonitoring();
-		_privacyConsentMonitor.UpdateMicrophoneActivity(_audioSessionMonitor.MicSnapshot.InUse, _audioSessionMonitor.GetMicrophoneAppIds());
+		_privacyConsentMonitor.UpdateMicrophoneActivity(_audio.MicSnapshot.InUse, _audio.GetMicrophoneAppIds());
 		_downloadFolderWatcher.RefreshRequested += InvalidateIsland;
 		_downloadFolderWatcher.DownloadCompleted += ShowDownloadDoneHud;
 		_downloadFolderWatcher.StartWatching();

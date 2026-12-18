@@ -37,13 +37,13 @@ internal sealed partial class IslandController
 		}
 		if (hit.Kind == IslandHit.MusicVolume)
 		{
-			_audioOutputService.QueueVolumeChange(sliderValue);
+			_audio.QueueVolumeChange(sliderValue);
 			ScheduleSettledRedraw();
 			return;
 		}
 		if (hit.Kind == IslandHit.NightLightStrength)
 		{
-			SetNightLightStrength(sliderValue);
+			_quickSettings.SetNightLightStrength(sliderValue);
 			return;
 		}
 		if (hit.Kind == IslandHit.BrightnessSlider)
@@ -54,7 +54,7 @@ internal sealed partial class IslandController
 		}
 		else
 		{
-			_audioOutputService.QueueVolumeChange(sliderValue);
+			_audio.QueueVolumeChange(sliderValue);
 		}
 		InvalidateIsland();
 	}
@@ -87,7 +87,7 @@ internal sealed partial class IslandController
 		if (window.PanelController.CurrentPanel == CardPanel.Media)
 		{
 			_musicWheelRemainder += delta;
-			VolumeSnapshot volume = _audioOutputService.VolumeSnapshot;
+			VolumeSnapshot volume = _audio.VolumeSnapshot;
 			float level = volume.Muted ? 0f : volume.Level;
 			bool unmute = false;
 			bool changed = false;
@@ -101,7 +101,7 @@ internal sealed partial class IslandController
 			}
 			if (changed)
 			{
-				_audioOutputService.QueueVolumeChange(level, unmute);
+				_audio.QueueVolumeChange(level, unmute);
 				ScheduleSettledRedraw();
 			}
 			return;
@@ -110,7 +110,7 @@ internal sealed partial class IslandController
 		{
 			return;
 		}
-		if (ScrollControlList(window, delta))
+		if (_controlList.ScrollBy(window, delta))
 		{
 			return;
 		}
@@ -216,7 +216,7 @@ internal sealed partial class IslandController
 			IslandWindow.PanelController.SelectPanel((CardPanel)selectedPanelIndex);
 			if (_demo.Mode is "camera" or "call")
 			{
-				_callPreview = true;
+				_audio.SetCallPreview(true);
 			}
 			if (_demo.Mode != "timer")
 			{

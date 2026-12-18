@@ -88,7 +88,7 @@ internal sealed partial class IslandController
 				break;
 			}
 		}
-		var call = BuildCallState(nowSeconds);
+		var call = _audio.BuildCallState(nowSeconds, _currentEventRemaining);
 		var quotes = _priceTicker?.GetQuotes() ?? Array.Empty<Quote>();
 		var controls = BuildControlsState();
 
@@ -126,10 +126,10 @@ internal sealed partial class IslandController
 			Privacy: _settings.ShowPrivacyIndicator ? _privacyConsentMonitor.Snapshot : PrivacySnapshot.None,
 			CameraFrame: _cameraCaptureService.CameraFrame,
 			CameraState: _cameraCaptureService.State,
-			CallPreview: _callPreview,
+			CallPreview: _audio.CallPreview,
 			OutputName: controls.OutputName,
 			InputName: controls.InputName,
-			Picker: _devicePickerState,
+			Picker: _audio.Picker,
 			ControlList: GetPanelControlListState(),
 			Agents: _agents.GetPanelState(),
 			ShelfThumbnail: _shelfThumbnail ??= _shelfThumbnailCache.GetOrRequest,
@@ -152,24 +152,24 @@ internal sealed partial class IslandController
 
 	private ControlsState BuildControlsState() => new(
 		Brightness: _displayBrightnessController.Snapshot,
-		Volume: _audioOutputService.VolumeSnapshot,
-		NightLight: _nightLightEnabled,
-		NightLightAvailable: _nightLightAvailable,
-		Bluetooth: _bluetoothRadioController.IsOn,
-		BluetoothAvailable: _bluetoothRadioController.IsAvailable,
-		WiFi: _wifiRadioController.IsOn,
-		WiFiAvailable: _wifiRadioController.IsAvailable,
-		FocusAssist: _controlsFocusAssist,
-		FocusAssistAvailable: _focusAssistAvailable,
-		Power: _powerStatusMonitor.Snapshot,
-		PowerMode: _powerModeText,
-		BatteryDetail: GetBatteryTimeText(),
-		Tiles: BuildControlTiles(),
-		OutputName: _audioOutputName,
-		InputName: _audioInputName,
-		Mic: _audioSessionMonitor.MicSnapshot,
-		NightLightStrength: _nightLightStrength,
-		Plans: _selectedPowerPlanRow);
+		Volume: _audio.VolumeSnapshot,
+		NightLight: _quickSettings.NightLightEnabled,
+		NightLightAvailable: _quickSettings.NightLightAvailable,
+		Bluetooth: _connectivity.BluetoothOn,
+		BluetoothAvailable: _connectivity.BluetoothAvailable,
+		WiFi: _connectivity.WifiOn,
+		WiFiAvailable: _connectivity.WifiAvailable,
+		FocusAssist: _quickSettings.FocusAssist,
+		FocusAssistAvailable: _quickSettings.FocusAssistAvailable,
+		Power: _power.Snapshot,
+		PowerMode: _power.PowerModeText,
+		BatteryDetail: _power.BatteryDetail,
+		Tiles: _quickSettings.BuildControlTiles(),
+		OutputName: _audio.OutputName,
+		InputName: _audio.InputName,
+		Mic: _audio.MicSnapshot,
+		NightLightStrength: _quickSettings.NightLightStrength,
+		Plans: _power.SelectedPlanRow);
 
 	private RecordingActivity GetRecordingState()
 	{

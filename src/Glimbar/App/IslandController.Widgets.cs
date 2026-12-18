@@ -186,11 +186,6 @@ internal sealed partial class IslandController
 		(_widgetSelection.Resolve(_settings).Flags & (WidgetTiles.Website | WidgetTiles.Ping |
 			WidgetTiles.PlayTime | WidgetTiles.ScreenTime | WidgetTiles.Progress)) != 0;
 
-	private readonly BatteryDeviceList _batteryDevices = new();
-
-	private IReadOnlyList<BluetoothDeviceInfo> CollectBluetoothDevices() => _batteryDevices.Resolve(
-		_bluetoothDeviceService.GetConnectedDevices(), _controllerBatteryService.GetDevices());
-
 	private readonly WidgetCityCache _widgetCities = new();
 
 	internal sealed class WidgetCityCache
@@ -218,7 +213,7 @@ internal sealed partial class IslandController
 		PhotoFolderLoader? photoLoader = _photoFolderLoader;
 		var photo = photoLoader?.CurrentPhoto;
 		string photoStatus = photoLoader?.PhotoStatus ?? "";
-		var devices = CollectBluetoothDevices();
+		var devices = _connectivity.GetBatteryDevices();
 		var rates = _currencyRateService.Snapshot;
 		var sites = _websiteWidgetService.GetSiteStatuses();
 		var ping = _connectivityMonitor.PingStats;

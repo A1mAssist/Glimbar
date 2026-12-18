@@ -257,21 +257,7 @@ internal sealed partial class IslandController
 			_monitorRecheckAt = -1;
 			CheckPrimaryMonitorBounds();
 		}
-		if (_defaultAudioDeviceChanged)
-		{
-			_defaultAudioDeviceChanged = false;
-			_audioOutputService.QueueDefaultDeviceRefresh();
-		}
-		if (_audioDevicesChanged)
-		{
-			_audioDevicesChanged = false;
-			_audioSessionMonitor.RequestDeviceRebind();
-		}
-		if (_audioRefreshRequested)
-		{
-			_audioRefreshRequested = false;
-			_audioSessionMonitor.DispatchPendingRefresh();
-		}
+		_audio.ProcessPendingAudioChanges();
 		TickMediaSession();
 	}
 
@@ -281,7 +267,7 @@ internal sealed partial class IslandController
 		diagnostics.WorkPhase(18);
 		TickFocusTimer(now);
 		diagnostics.WorkPhase(19);
-		TickLockKeyState(now);
+		_quickSettings.TickLockKeyState(now);
 		diagnostics.WorkPhase(20);
 		_reminders.Tick(now);
 		diagnostics.WorkPhase(21);
@@ -465,11 +451,11 @@ internal sealed partial class IslandController
 			var media = _mediaSession.Snapshot;
 			var clock = DateTimeOffset.Now;
 			string message = _hudKind is HudKind.Charging or HudKind.Unplugged or HudKind.LowBattery
-				? GetBatteryTimeText() : _hudMessage;
+				? _power.BatteryDetail : _hudMessage;
 			var notices = _visibleHudNotices;
-			var hud = new HudContent(_hudKind, _audioOutputService.VolumeSnapshot, _powerStatusMonitor.Snapshot,
-				_displayBrightnessController.Snapshot, _connectedBluetoothDevice, notices.Current?.Item, message,
-				_screenColour, _lastLockChange, notices.Index, notices.Count);
+			var hud = new HudContent(_hudKind, _audio.VolumeSnapshot, _power.Snapshot,
+				_displayBrightnessController.Snapshot, _connectivity.ConnectedBluetoothDevice, notices.Current?.Item, message,
+				_screenColour, _quickSettings.LastLockChange, notices.Index, notices.Count);
 			panelFrame.EnsureContent();
 			long start = Stopwatch.GetTimestamp();
 			bool animating = window.PanelController.IsAnimating || window.Renderer.NeedsRedraw;
@@ -559,7 +545,7 @@ internal sealed partial class IslandController
 	private bool NeedsPeriodicUpdate(bool statsVisible)
 	{
 		return statsVisible || _focusTimer.IsRunning() || IsIdleOrStatsVisible() || HasLiveWidgetPanel() ||
-			_agents.HasNonIdleAgentSession() || _activeDurationTracker.IsSessionActive || _downloadFolderWatcher.NeedsPolling() ||
+			_agents.HasNonIdleAgentSession() || _audio.IsCallSessionActive || _downloadFolderWatcher.NeedsPolling() ||
 			_exportFolderWatcher.NeedsPolling() || _screenRecorder.IsRecording() ||
 			DemoEnvironment.Recording || IsMediaVisibleOnVisibleWindow(true);
 	}
@@ -574,7 +560,7 @@ internal sealed partial class IslandController
 
 	private bool HasImmediateIslandWork()
 	{
-		if (_focusTimer.IsRunning() || _activeDurationTracker.IsSessionActive || IdleFaceKind == IdleFaceKind.Pet)
+		if (_focusTimer.IsRunning() || _audio.IsCallSessionActive || IdleFaceKind == IdleFaceKind.Pet)
 			return true;
 		foreach (var window in _islandWindows)
 		{

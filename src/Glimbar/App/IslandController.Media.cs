@@ -224,7 +224,7 @@ internal sealed partial class IslandController
 		{
 			AppLogger.Log("Music app: " + exception.Message);
 		}
-		VolumeSnapshot audioVolume = _audioOutputService.VolumeSnapshot;
+		VolumeSnapshot audioVolume = _audio.VolumeSnapshot;
 		if (mediaPanelVisible && audioVolume != _lastAudioOutputVolume)
 		{
 			_musicVolumeVisibleUntil = Math.Max(_musicVolumeVisibleUntil, nowSeconds + 0.9);

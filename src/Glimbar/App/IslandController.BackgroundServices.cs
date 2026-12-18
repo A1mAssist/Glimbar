@@ -109,12 +109,11 @@ internal sealed partial class IslandController
 	private void TickSystemServices(double nowSeconds)
 	{
 		TickCardRecorder(nowSeconds);
-		SyncVolumeKeyHook();
-		_audioOutputService.QueueDeviceScanIfDue(nowSeconds, IsVolumeHudActive(nowSeconds));
+		_audio.TickBackground(nowSeconds, IsVolumeHudActive(nowSeconds));
 		UpdatePerformanceBudget();
 		DetectOverlayModules(nowSeconds);
 		TickLiveWallpaper(nowSeconds);
-		WarnCreativeAppNightLight(nowSeconds);
+		_quickSettings.WarnCreativeAppNightLight(nowSeconds);
 		TickDeviceControls(nowSeconds);
 		TickScriptTiles(nowSeconds);
 		DrainIncomingItems();
@@ -124,24 +123,14 @@ internal sealed partial class IslandController
 	private void TickDeviceControls(double nowSeconds)
 	{
 		bool callOpen = IsCardPanelExpanded(CardPanel.Call);
-		if (_microphoneTest.IsRunning() && (!callOpen || nowSeconds >= _micTestUntil))
-			_microphoneTest.Stop();
-		if (callOpen && (_audioSessionMonitor.GetLatestPeakLevel() > 0.003f || _audioOutputService.PollPeakLevel() > 0.003f))
-			_redraw.Request();
-
 		bool controlsOpen = HasOpenControlsPanel();
-		if (_devicePickerState.Kind != DevicePickerKind.None && !IsCardPanelVisible(_devicePickerCardPanel))
-			_devicePickerState = DevicePickerState.Empty;
-		TickControlList(nowSeconds, controlsOpen);
+		_audio.Tick(nowSeconds, callOpen, controlsOpen,
+			ControlTileLayout.HasAudioDeviceSelector(_quickSettings.BuildControlTiles()));
+		_controlList.Tick(nowSeconds, controlsOpen);
 		if (nowSeconds >= _nextClipboardPruneAt)
 		{
 			_nextClipboardPruneAt = nowSeconds + 60;
 			_clipboardHistoryStore.PruneHistory();
-		}
-		if ((callOpen || (controlsOpen && ControlTileLayout.HasAudioDeviceSelector(BuildControlTiles()))) && nowSeconds >= _nextAudioRefreshAt)
-		{
-			_nextAudioRefreshAt = nowSeconds + 5;
-			RefreshAudioOutputs();
 		}
 		if (controlsOpen)
 		{
@@ -165,31 +154,7 @@ internal sealed partial class IslandController
 				_displayBrightnessController.RefreshBrightnessIfDue();
 			}
 		}
-		if (nowSeconds >= _nextControlRefreshAt && (HasOpenControlsPanel() || _nextControlRefreshAt == 0))
-		{
-			_nextControlRefreshAt = nowSeconds + 1;
-			RefreshQuickSettingsState();
-		}
-	}
-
-	private void RefreshQuickSettingsState()
-	{
-		bool nightLightAvailable = NightLightService.IsAvailable();
-		bool nightLightEnabled = nightLightAvailable && NightLightService.IsEnabled();
-		int? strength = nightLightAvailable ? NightLightService.GetStrength() : null;
-		bool focusAvailable = FocusAssistController.IsFocusAssistAvailable();
-		bool focusEnabled = focusAvailable && FocusAssistController.IsFocusAssistEnabled();
-		string powerMode = PowerModeService.GetActiveModeName() ?? "";
-		bool changed = powerMode != _powerModeText || strength != _nightLightStrength
-			|| nightLightAvailable != _nightLightAvailable || nightLightEnabled != _nightLightEnabled
-			|| focusAvailable != _focusAssistAvailable || focusEnabled != _controlsFocusAssist;
-		_powerModeText = powerMode;
-		_nightLightStrength = strength;
-		_nightLightAvailable = nightLightAvailable;
-		_nightLightEnabled = nightLightEnabled;
-		_focusAssistAvailable = focusAvailable;
-		_controlsFocusAssist = focusEnabled;
-		if (changed) InvalidateIsland();
+		_quickSettings.Tick(nowSeconds, controlsOpen);
 	}
 
 	private void TickScriptTiles(double nowSeconds)
@@ -283,7 +248,7 @@ internal sealed partial class IslandController
 
 	private void UpdateCurrentEventText(double nowSeconds)
 	{
-		if (!_activeDurationTracker.IsSessionActive)
+		if (!_audio.IsCallSessionActive)
 		{
 			_currentEventRemaining = "";
 		}

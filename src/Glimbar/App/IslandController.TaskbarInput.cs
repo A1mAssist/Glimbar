@@ -92,7 +92,7 @@ internal sealed partial class IslandController
 					ShowAppIconFlyout(scene, press);
 					break;
 				case TaskbarSlotKind.Quick:
-					HandleQuickSettingsClick(scene, press);
+					_quickSettings.HandleQuickSettingsClick(scene, press);
 					break;
 				case TaskbarSlotKind.Clock:
 				case TaskbarSlotKind.Bell:
@@ -103,7 +103,7 @@ internal sealed partial class IslandController
 					if (press.Button == TaskbarButton.Right)
 						ShowInputIndicatorContextMenu(press.Point);
 					else
-						CycleKeyboardLayout(InputClickTogglesMode(scene.Input, press.Point.X, press.SlotOnScreen.MidX));
+						_quickSettings.CycleKeyboardLayout(InputClickTogglesMode(scene.Input, press.Point.X, press.SlotOnScreen.MidX));
 					break;
 				case TaskbarSlotKind.Desktop:
 					TaskbarDesktopMinimizer.MinimizeFullscreenWindows(EnumerateTaskWindows());

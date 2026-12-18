@@ -58,11 +58,11 @@ internal sealed partial class IslandController
 					PostToMainThread(() =>
 					{
 						long timestamp = Stopwatch.GetTimestamp();
-						_audioOutputService.PollPeakLevel();
-						_audioSessionMonitor.GetLatestPeakLevel();
+						_audio.PollPeakLevel();
+						_audio.GetLatestMicPeakLevel();
 						if (second == 1)
 						{
-							_audioOutputService.QueueVolumeChange(_audioOutputService.VolumeSnapshot.Level);
+							_audio.QueueVolumeChange(_audio.VolumeSnapshot.Level);
 						}
 						AppLogger.Log($"Test: the loop ran {second} s into the hold; its sound asks took {Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds:0.0} ms");
 					});
