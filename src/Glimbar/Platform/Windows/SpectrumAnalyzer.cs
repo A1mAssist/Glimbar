@@ -9,7 +9,9 @@ namespace Glimbar.Platform.Windows;
 /// MRUWaveformData: Hann-windowed FFT, magnitude sum per band, power gain,
 /// frequency tilt and a quartic adjustment curve. Apple's private stops and
 /// coefficients live in firmware data, so the constants below are calibrated
-/// for ordinary music playback instead of copied from Apple.
+/// for ordinary music playback instead of copied from Apple. Each frame is
+/// peak-normalized across the six bands so content drives the shape without
+/// output volume shrinking the whole indicator.
 /// </summary>
 internal sealed class SpectrumAnalyzer
 {
@@ -26,6 +28,8 @@ internal sealed class SpectrumAnalyzer
 	private const float AmplitudeGain = 0.9f;
 	private const float ExponentialGain = 0.62f;
 	private const float FrequencyExponent = 0.1f;
+	private const float NormalizedBandPeak = 0.75f;
+	private const float MinimumSignalPeak = 1e-4f;
 	private const int AnalysisRateHz = 30;
 
 	private readonly int _channels;
@@ -137,12 +141,26 @@ internal sealed class SpectrumAnalyzer
 			float imaginary = _fft[bin].Y;
 			_magnitudes[bin] = MathF.Sqrt(real * real + imaginary * imaginary) * scale;
 		}
+		Span<float> sums = stackalloc float[BandCount];
+		float peak = 0f;
 		for (int band = 0; band < BandCount; band++)
 		{
 			(int low, int high) = _bandBins[band];
 			float sum = 0f;
 			for (int bin = low; bin < high; bin++) sum += _magnitudes[bin];
-			float powered = MathF.Pow(MathF.Max(sum * AmplitudeGain, 0f), ExponentialGain);
+			sums[band] = sum;
+			peak = MathF.Max(peak, sum);
+		}
+		if (peak < MinimumSignalPeak)
+		{
+			Array.Clear(_bands);
+			_revision++;
+			return;
+		}
+		float normalization = NormalizedBandPeak / peak;
+		for (int band = 0; band < BandCount; band++)
+		{
+			float powered = MathF.Pow(MathF.Max(sums[band] * normalization * AmplitudeGain, 0f), ExponentialGain);
 			float tilted = (1f + band * FrequencyExponent) * powered;
 			float adjustment = AdjustmentCoefficients[0]
 				+ tilted * (AdjustmentCoefficients[1]
