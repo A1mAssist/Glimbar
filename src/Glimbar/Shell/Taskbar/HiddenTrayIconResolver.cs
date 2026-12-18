@@ -38,6 +38,10 @@ internal static class HiddenTrayIconResolver
 
 	private const int MaxIconQueries = 400;
 
+	private const int MaxNudgedCandidates = 8;
+
+	private static readonly int[] ReRegistrationCheckDelaysMs = [80, 160, 320];
+
 	private static readonly nint MessageOnlyWindowParent = -3;
 
 	private const uint ProcessQueryLimitedInformation = 4096u;
@@ -75,6 +79,7 @@ internal static class HiddenTrayIconResolver
 			.ToHashSet());
 		List<MissedIcon> missingIcons = new List<MissedIcon>();
 		int queryCount = 0;
+		int nudgedCandidates = 0;
 		foreach (TrayRecoveryCandidate candidate in selection.Candidates)
 		{
 			TrayRecord trayRecord = candidate.Record;
@@ -94,18 +99,33 @@ internal static class HiddenTrayIconResolver
 					AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeRecord(trayRecord, candidate.ExecutablePath)}: {ownerWindows.Count} owner windows cannot be told apart for a GUID icon");
 					continue;
 				}
-				if (++queryCount <= MaxIconQueries && (QueryTrayIconPresence(taskbarWindow, trayRecord, 0) ?? false))
+				bool present = ++queryCount <= MaxIconQueries && (QueryTrayIconPresence(taskbarWindow, trayRecord, 0) ?? false);
+				bool askedToRegister = false;
+				if (!present && queryCount < MaxIconQueries && nudgedCandidates < MaxNudgedCandidates)
 				{
+					askedToRegister = true;
+					nudgedCandidates++;
+					present = AskToRegisterAndWait(taskbarWindow, trayRecord, ownerWindows, null, ref queryCount,
+						out _, out bool reachable);
+					if (!reachable)
+					{
+						return missingIcons;
+					}
+				}
+				if (present)
+				{
+					LogReRegisteredIfNeeded(candidate, askedToRegister);
 					LogCandidateKept(candidate);
 					missingIcons.Add(new MissedIcon(candidate, ownerWindows[0]));
 				}
 				else
 				{
-					LogCandidateAbsent(candidate);
+					LogCandidateAbsent(candidate, askedToRegister);
 				}
 				continue;
 			}
 			bool found = false;
+			nint foundWindow = 0;
 			foreach (nint ownerWindow in ownerWindows)
 			{
 				if (++queryCount > MaxIconQueries)
@@ -119,18 +139,77 @@ internal static class HiddenTrayIconResolver
 				}
 				if (isPresent == true)
 				{
-					LogCandidateKept(candidate);
-					missingIcons.Add(new MissedIcon(candidate, ownerWindow));
+					foundWindow = ownerWindow;
 					found = true;
 					break;
 				}
 			}
-			if (!found && queryCount <= MaxIconQueries)
+			bool nudgeAttempted = false;
+			if (!found && queryCount < MaxIconQueries && nudgedCandidates < MaxNudgedCandidates)
 			{
-				LogCandidateAbsent(candidate);
+				nudgeAttempted = true;
+				nudgedCandidates++;
+				found = AskToRegisterAndWait(taskbarWindow, trayRecord, ownerWindows, ownerWindows, ref queryCount,
+					out foundWindow, out bool reachable);
+				if (!reachable)
+					return missingIcons;
+			}
+			if (found)
+			{
+				LogReRegisteredIfNeeded(candidate, nudgeAttempted);
+				LogCandidateKept(candidate);
+				missingIcons.Add(new MissedIcon(candidate, foundWindow));
+			}
+			else if (queryCount <= MaxIconQueries)
+			{
+				LogCandidateAbsent(candidate, nudgeAttempted);
 			}
 		}
 		return missingIcons;
+	}
+
+	private static bool AskToRegisterAndWait(nint taskbarWindow, TrayRecord trayRecord,
+		IReadOnlyList<nint> ownerWindows, IReadOnlyList<nint>? queryWindows, ref int queryCount,
+		out nint presentWindow, out bool reachable)
+	{
+		presentWindow = 0;
+		reachable = true;
+		TaskbarMessageWindow.NotifyTaskbarWindows(ownerWindows);
+		foreach (int delay in ReRegistrationCheckDelaysMs)
+		{
+			Thread.Sleep(delay);
+			if (queryWindows is null)
+			{
+				if (++queryCount > MaxIconQueries)
+					return false;
+				bool? present = QueryTrayIconPresence(taskbarWindow, trayRecord, 0);
+				if (!present.HasValue)
+				{
+					reachable = false;
+					return false;
+				}
+				if (present.Value)
+					return true;
+				continue;
+			}
+			foreach (nint ownerWindow in queryWindows)
+			{
+				if (++queryCount > MaxIconQueries)
+					return false;
+				bool? present = QueryTrayIconPresence(taskbarWindow, trayRecord, ownerWindow);
+				if (!present.HasValue)
+				{
+					reachable = false;
+					return false;
+				}
+				if (present.Value)
+				{
+					presentWindow = ownerWindow;
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	internal static string NormalizeExecutablePath(string? path)
@@ -250,9 +329,18 @@ internal static class HiddenTrayIconResolver
 		AppLogger.Log($"Taskbar: Windows still holds {DescribeRecord(candidate.Record, candidate.ExecutablePath)} in its tray; {deduplication}");
 	}
 
-	private static void LogCandidateAbsent(TrayRecoveryCandidate candidate)
+	private static void LogReRegisteredIfNeeded(TrayRecoveryCandidate candidate, bool askedToRegister)
 	{
-		AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeRecord(candidate.Record, candidate.ExecutablePath)}: Windows' tray no longer holds that icon for its owner window");
+		if (askedToRegister)
+		{
+			AppLogger.Log($"Taskbar: {Path.GetFileName(candidate.ExecutablePath)} registered its tray icon again after being asked");
+		}
+	}
+
+	private static void LogCandidateAbsent(TrayRecoveryCandidate candidate, bool askedToRegister)
+	{
+		string suffix = askedToRegister ? " even after TaskbarCreated was sent to its verified windows" : "";
+		AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeRecord(candidate.Record, candidate.ExecutablePath)}: Windows' tray no longer holds that icon for its owner window{suffix}");
 	}
 
 	private static string DescribeRecord(TrayRecord record, string executablePath)
