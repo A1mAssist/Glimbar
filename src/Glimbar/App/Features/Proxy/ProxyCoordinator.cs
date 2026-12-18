@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Settings;
+using Glimbar.App.Features.Widgets;
 using Glimbar.Core.Proxy;
+using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
@@ -26,13 +30,13 @@ internal sealed class ProxyCoordinator : IDisposable
 
 	private readonly ProxyControlService _service = new();
 	private readonly Dictionary<string, DesktopProxyState> _desktopStates = new(StringComparer.Ordinal);
-	private readonly Func<ProxySurfaceState> _surfaces;
+	private readonly IslandPanelState _panelState;
+	private readonly WidgetCoordinator _widgets;
+	private readonly DesktopWidgetCoordinator _desktopWidgets;
+	private readonly SettingsCoordinator _settingsCoordinator;
 	private readonly Action<Action> _post;
-	private readonly Action _invalidateIsland;
-	private readonly Action<string> _invalidateDesktopWidget;
-	private readonly Action _refreshDesktopWidget;
-	private readonly Action<string, string> _openSettings;
-	private readonly Action _requestRedraw;
+	private DisplayCoordinator _display = null!;
+	private RedrawRequest _redraw = null!;
 	private bool _wired;
 	private bool _nodeListOpen;
 	private int _nodeScroll;
@@ -40,22 +44,29 @@ internal sealed class ProxyCoordinator : IDisposable
 	private volatile bool _surfaceRelevant;
 
 	internal ProxyCoordinator(
-		Func<ProxySurfaceState> surfaces,
-		Action<Action> post,
-		Action invalidateIsland,
-		Action<string> invalidateDesktopWidget,
-		Action refreshDesktopWidget,
-		Action<string, string> openSettings,
-		Action requestRedraw)
+		IslandPanelState panelState,
+		WidgetCoordinator widgets,
+		DesktopWidgetCoordinator desktopWidgets,
+		SettingsCoordinator settingsCoordinator,
+		Action<Action> post)
 	{
-		_surfaces = surfaces;
+		_panelState = panelState;
+		_widgets = widgets;
+		_desktopWidgets = desktopWidgets;
+		_settingsCoordinator = settingsCoordinator;
 		_post = post;
-		_invalidateIsland = invalidateIsland;
-		_invalidateDesktopWidget = invalidateDesktopWidget;
-		_refreshDesktopWidget = refreshDesktopWidget;
-		_openSettings = openSettings;
-		_requestRedraw = requestRedraw;
 	}
+
+	internal void AttachCollaborators(DisplayCoordinator display, RedrawRequest redraw)
+	{
+		_display = display;
+		_redraw = redraw;
+	}
+
+	private ProxySurfaceState Surfaces => new(
+		_panelState.IsVisible(CardPanel.Proxy),
+		_widgets.IsWidgetPanelVisibleFor(WidgetTiles.Proxy),
+		_desktopWidgets.IsVisible(WidgetTiles.Proxy));
 
 	internal ProxySnapshot Snapshot => _service.Snapshot;
 
@@ -76,7 +87,7 @@ internal sealed class ProxyCoordinator : IDisposable
 
 	internal void RefreshRelevance()
 	{
-		ProxySurfaceState surfaces = _surfaces();
+		ProxySurfaceState surfaces = Surfaces;
 		_surfaceRelevant = surfaces.Any;
 	}
 
@@ -86,13 +97,13 @@ internal sealed class ProxyCoordinator : IDisposable
 			return;
 		_post(() =>
 		{
-			ProxySurfaceState surfaces = _surfaces();
+			ProxySurfaceState surfaces = Surfaces;
 			_surfaceRelevant = surfaces.Any;
 			if (!_surfaceRelevant)
 				return;
 			if (surfaces.DesktopWidgetVisible)
-				_refreshDesktopWidget();
-			_invalidateIsland();
+				_desktopWidgets.QueueTileRefresh(WidgetTiles.Proxy);
+			_display.InvalidateIsland();
 		});
 	}
 
@@ -136,7 +147,7 @@ internal sealed class ProxyCoordinator : IDisposable
 				break;
 			case IslandHit.ProxySettings:
 				window.CloseUntilPointerLeaves();
-				_openSettings("Panels", "Proxy");
+				_settingsCoordinator.OpenSettingsSection("Panels", "Proxy");
 				break;
 			default:
 				ApplyAction(hit);
@@ -196,18 +207,18 @@ internal sealed class ProxyCoordinator : IDisposable
 					if (next != state.Scroll)
 					{
 						state.Scroll = next;
-						_invalidateDesktopWidget(widgetName);
+						_desktopWidgets.InvalidateWidget(widgetName);
 					}
 					return true;
 				}
 			case IslandHit.ProxySettings:
-				_openSettings("Panels", "Proxy");
+				_settingsCoordinator.OpenSettingsSection("Panels", "Proxy");
 				return true;
 			default:
 				ApplyAction(hit);
 				break;
 		}
-		_invalidateDesktopWidget(widgetName);
+		_desktopWidgets.InvalidateWidget(widgetName);
 		return true;
 	}
 
@@ -224,7 +235,7 @@ internal sealed class ProxyCoordinator : IDisposable
 			if (next != state.Scroll)
 			{
 				state.Scroll = next;
-				_invalidateDesktopWidget(widgetName);
+				_desktopWidgets.InvalidateWidget(widgetName);
 			}
 		}
 		return true;
@@ -251,7 +262,7 @@ internal sealed class ProxyCoordinator : IDisposable
 		if (steps != 0)
 		{
 			_nodeScroll = Math.Clamp(_nodeScroll + steps, 0, snapshot.Nodes.Count - visibleRows);
-			_requestRedraw();
+			_redraw.Request();
 		}
 		return true;
 	}

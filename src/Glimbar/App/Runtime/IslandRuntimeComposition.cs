@@ -482,16 +482,11 @@ internal sealed class IslandRuntimeComposition
 			() => _taskbarPreviews.Controller,
 			() => _taskbarPreviews.ActiveTarget);
 		proxyCoordinator = new ProxyCoordinator(
-			() => new ProxySurfaceState(
-				panelState.IsVisible(CardPanel.Proxy),
-				_widgets.IsWidgetPanelVisibleFor(WidgetTiles.Proxy),
-				desktopWidgets.IsVisible(WidgetTiles.Proxy)),
-			PostToMainThread,
-			InvalidateIsland,
-			widgetName => desktopWidgets.InvalidateWidget(widgetName),
-			() => desktopWidgets.QueueTileRefresh(WidgetTiles.Proxy),
-			_settingsCoordinator.OpenSettingsSection,
-			() => _redraw.Request());
+			panelState,
+			_widgets,
+			desktopWidgets,
+			_settingsCoordinator,
+			PostToMainThread);
 		desktopWidgets.AttachProxy(proxyCoordinator);
 		reminders = new RemindersCoordinator(
 			_settingsCoordinator,
@@ -968,6 +963,7 @@ internal sealed class IslandRuntimeComposition
 		power.AttachCollaborators(_display);
 		_widgets.AttachCollaborators(_display, _frameLoop.Redraw, panelSnapshot, backgroundServices);
 		connectivity.AttachDisplay(_display);
+		proxyCoordinator.AttachCollaborators(_display, _frameLoop.Redraw);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,
