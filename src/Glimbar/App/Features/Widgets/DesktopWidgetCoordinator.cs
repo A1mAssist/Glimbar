@@ -40,6 +40,8 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 	private readonly WeatherService _weatherService;
 	private readonly WidgetWindowManager _widgets;
 	private readonly bool _traceRenderLoop;
+	private readonly DesktopWidgetPlacementCoordinator _placement;
+	private readonly DesktopWidgetBackdropCache _backdrops;
 	private ProxyCoordinator _proxy = null!;
 	// Built later in composition; widgets only render and take input after startup.
 	private DisplayCoordinator _display = null!;
@@ -50,26 +52,18 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 	private readonly WidgetWakeSchedule _widgetWake = new WidgetWakeSchedule();
 	private readonly Dictionary<string, float> _widgetRenderScaleByWidget = new Dictionary<string, float>(StringComparer.Ordinal);
 	private readonly Dictionary<string, double> _widgetLastRenderedAt = new Dictionary<string, double>(StringComparer.Ordinal);
-	private readonly Dictionary<string, GlassBackdrop> _desktopWidgetBackdrops = new Dictionary<string, GlassBackdrop>(StringComparer.Ordinal);
-	private readonly HashSet<string> _freshDesktopWidgetBackdrops = new HashSet<string>(StringComparer.Ordinal);
 	private readonly Dictionary<string, (double At, bool Seen)> _desktopWidgetVisibilityCache = new Dictionary<string, (double, bool)>(StringComparer.Ordinal);
 	private readonly HashSet<string> _hiddenDesktopWidgets = new HashSet<string>(StringComparer.Ordinal);
 	private readonly Dictionary<string, int> _desktopWidgetRowCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-	private readonly Dictionary<string, int> _desktopWidgetResizeSizes = new Dictionary<string, int>(StringComparer.Ordinal);
 	private readonly Dictionary<string, string> _desktopWidgetContentSignatures = new Dictionary<string, string>(StringComparer.Ordinal);
-	private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SKPoint> _desktopWidgetPressPositions = new System.Collections.Concurrent.ConcurrentDictionary<string, SKPoint>();
 	private readonly Dictionary<string, string> _desktopWidgetRenderSignatures = new Dictionary<string, string>(StringComparer.Ordinal);
 
 	private DesktopWidgetLayout _desktopLayout;
 	private double _nextWidgetVisibilityCheckAt;
 	private int _widgetVisibilityChanged;
 	private WidgetClockCache _widgetClock;
-	private GlassBackdrop? _desktopWidgetGlassBackdrop;
 	private bool _widgetMediaPlaying;
 	private Timer? _widgetRefreshTimer;
-	private bool _requestedWidgetWallpaper, _followingWidgetWallpaper;
-	private Dictionary<string, NativeRect>? _widgetBackdropRegions;
-	private Dictionary<string, NativeRect>? _previousWidgetRegions;
 	private WidgetMusicState _widgetMusic;
 	private DesktopSchedule _desktopSchedule;
 	private int _widgetTimerWakes, _widgetDraws, _widgetSubmissions;
@@ -101,6 +95,9 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		_weatherService = weatherService;
 		_widgets = widgets;
 		_traceRenderLoop = traceRenderLoop;
+		_placement = new DesktopWidgetPlacementCoordinator(
+			settingsStore, widgets, widgetCoordinator, invalidateIsland, WidgetBaseScale);
+		_backdrops = new DesktopWidgetBackdropCache(settingsStore, widgets, WidgetBaseScale);
 	}
 
 	internal void AttachCollaborators(
@@ -124,7 +121,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 	internal bool IsVisible(WidgetTiles tile) => (_desktopLayout.Visible & tile) != 0;
 
 	internal bool NeedsRender => _desktopLayout.Visible != WidgetTiles.None ||
-		!_desktopLayout.Items.IsEmpty || _requestedWidgetWallpaper;
+		!_desktopLayout.Items.IsEmpty || _backdrops.RequestedWallpaper;
 
 	internal void AttachProxy(ProxyCoordinator proxy) => _proxy = proxy;
 
@@ -178,19 +175,19 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 			_proxy.RefreshRelevance();
 			_desktopSchedule = default;
 		}
-		if (changed || requested) InvalidateWidgetRegions();
+		if (changed || requested) _backdrops.InvalidateRegions();
 		if (IsVisible(WidgetTiles.DayClock | WidgetTiles.AnalogClock))
 			_widgetClock.Update(DateTime.Now, settings, _desktopLayout.Items, _widgetLastRenderedAt);
 	}
 
 	internal void Render(double nowSeconds, PanelFrame panelFrame)
 	{
-		_widgets.WidgetPositionChanged ??= TrackDesktopWidgetPosition;
+		_widgets.WidgetPositionChanged ??= _placement.TrackDesktopWidgetPosition;
 		DrainWidgetInvalidations();
 		if (_traceRenderLoop) ReportWidgetActivity(nowSeconds);
 		if (_desktopLayout.Visible == WidgetTiles.None || _islandWindows.Count == 0)
 		{
-			SuspendWidgetBackdrops();
+			_backdrops.Suspend(_widgetLastRenderedAt);
 			_widgetMusic = default;
 			_desktopSchedule = default;
 			ScheduleWidgetRefresh(double.PositiveInfinity);
@@ -204,7 +201,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
     var musicState = hasMusic ? WidgetMusicState.From(media, _media.Artwork) : default;
 		var musicChanged = hasMusic ? musicState.ChangesSince(_widgetMusic) : WidgetTiles.None;
     bool timerRunning = IsVisible(WidgetTiles.Timer) && _focusCoordinator.Timer.IsRunning();
-		if (musicChanged == WidgetTiles.None && (!useLiveFrames || _freshDesktopWidgetBackdrops.Count == 0) &&
+		if (musicChanged == WidgetTiles.None && (!useLiveFrames || !_backdrops.HasFreshFrames) &&
 			_desktopSchedule.CanWait(nowSeconds, _widgetLastRenderedAt.Count, timerRunning, _display.ChromaOnDesktopWidgets))
 		{
 			// A one-shot that fired early still needs to be re-armed.
@@ -220,8 +217,8 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 			var tile = widget.Tile;
 			if (tile == WidgetTiles.None || !IsOnScreen(key)) continue;
 			bool music = tile is WidgetTiles.MusicCover or WidgetTiles.MusicRecord;
-			var backdrop = useLiveFrames ? _desktopWidgetBackdrops.GetValueOrDefault(key) : null;
-			bool newFrame = backdrop != null && _freshDesktopWidgetBackdrops.Remove(key);
+			var backdrop = useLiveFrames ? _backdrops.GetFrame(key) : null;
+			bool newFrame = backdrop != null && _backdrops.ConsumeFresh(key);
 			bool invalidated = newFrame || (musicChanged & tile) != 0;
 			double? last = !invalidated && _widgetLastRenderedAt.TryGetValue(key, out double at) ? at : null;
 			bool onChange = DesktopWidgetPolicy.RefreshOnChange(tile, _widgetMediaPlaying, _display.ChromaOnDesktopWidgets);
@@ -284,67 +281,23 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 
 	internal void Arrange(string? anchorTile = null)
 	{
-		ArrangeDesktopWidgets(anchorTile);
+		_placement.ArrangeDesktopWidgets(anchorTile);
 	}
 
-	internal void PlaceDesktopWidget(IslandWindow window, WidgetTiles tile)
+	internal void PlaceDesktopWidget(IslandWindow window, WidgetTiles tile) =>
+		_placement.PlaceDesktopWidget(window, tile, placementTile => RenderDesktopWidgetForPlacement(window, placementTile));
+
+	private TilePicture? RenderDesktopWidgetForPlacement(IslandWindow window, WidgetTiles tile)
 	{
-		if (!WidgetListNormalizer.AllTiles.Contains(tile)) return;
 		var display = WidgetTypeRules.ForDisplay(tile, _settingsStore.Current.ClockStyle);
-		var picture = WidgetTypeRules.IsStandalone(display)
+		return WidgetTypeRules.IsStandalone(display)
 			? RenderDesktopWidgetTile(window, display)
 			: window.Renderer.RenderWidgetPicture(tile, _panelSnapshot.Build(_uptimeStopwatch.Elapsed.TotalSeconds),
-      DateTimeOffset.Now, _widgetCoordinator.GetWidgetTileScale(window), WidgetBaseScale, default);
-		if (picture is null) return;
-
-		string name = tile.ToString();
-		_widgets.BeginWidgetDrag(name, picture, window.GetIslandScreenBounds(), (x, y) =>
-		{
-			_settingsStore.QueueEdit(settings => PlaceWidgetOnMonitor(settings, name, x, y));
-			_invalidateIsland();
-		});
+				DateTimeOffset.Now, _widgetCoordinator.GetWidgetTileScale(window), WidgetBaseScale, default);
 	}
 
-	internal AppSettings PlaceWidgetOnMonitor(AppSettings settings, string name, double x, double y)
-	{
-		var newSize = EstimateWidgetRect(settings, new DesktopWidget(name, x, y));
-		nint targetMonitor = _widgets.GetMonitorHandleAt(
-			x + newSize.Width / 2.0, y + newSize.Height / 2.0);
-		bool OnMonitor(DesktopWidget widget) => _widgets.GetWidgetMonitor(widget) == targetMonitor;
-		var existing = settings.DesktopWidgets.FirstOrDefault(widget =>
-			NameTagStripper.StripTag(widget.Tile) == name && OnMonitor(widget));
-		string key = existing?.Tile ?? NameTagStripper.MakeUnique(settings.DesktopWidgets.Select(widget => widget.Tile), name);
-		var position = WidgetPressGesture.SelectDropPoint(settings.LockDesktopWidgets,
-			existing == null ? null : (existing.X, existing.Y), (x, y));
-		WidgetRect placedRect = existing == null ? newSize : GetWidgetRect(settings, existing);
-		if (!(settings.LockDesktopWidgets && existing != null))
-		{
-			nint monitor = _widgets.GetMonitorHandleAt(
-				position.X + placedRect.Width / 2.0, position.Y + placedRect.Height / 2.0);
-			if (!_widgets.TryGetMonitorWorkAreaDip(monitor, out WidgetRect workArea))
-				_widgets.TryGetPrimaryWorkAreaDip(out workArea);
-			double uiScale = _widgets.GetMonitorDpiScale(monitor) / _widgets.GetSystemDpiScaleValue();
-			var others = new List<WidgetRect>();
-			foreach (DesktopWidget widget in settings.DesktopWidgets)
-			{
-				if (widget.Tile == key || !OnMonitor(widget))
-					continue;
-				others.Add(GetWidgetRect(settings, widget));
-			}
-			WidgetRect candidate = WidgetPlacementEngine.ResolveDrop(
-				new WidgetRect(position.X, position.Y, placedRect.Width, placedRect.Height),
-				workArea,
-				others,
-				uiScale);
-			position = (candidate.Left, candidate.Top);
-		}
-		var placed = existing == null
-			? new DesktopWidget(key, position.X, position.Y, text: name == "Text" ? LabelTextNormalizer.Normalize(settings.TextWidgetText) : null)
-			: existing with { X = position.X, Y = position.Y };
-		var widgets = settings.DesktopWidgets.Where(widget => widget.Tile != key).ToList();
-		widgets.Add(placed);
-		return settings with { DesktopWidgets = widgets.AsReadOnly() };
-	}
+	internal AppSettings PlaceWidgetOnMonitor(AppSettings settings, string name, double x, double y) =>
+		_placement.PlaceWidgetOnMonitor(settings, name, x, y);
 
 	private void RestoreDesktopWidgets()
 	{
@@ -352,11 +305,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		_widgets.SyncDesktopWidgets(_settingsStore.Current.DesktopWidgets,
 			widget =>
 			{
-				_settingsStore.QueueEdit(settings => settings with
-				{
-					DesktopWidgets = settings.DesktopWidgets.Select(current => current.Tile == widget.Tile
-						? current with { X = widget.X, Y = widget.Y } : current).ToList().AsReadOnly()
-				});
+				_placement.CommitPosition(widget);
 				RequestWidgetVisibilityCheck();
 			},
 			name =>
@@ -370,8 +319,8 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 			},
 			(name, hit) => _postToMainThread(() => HandleDesktopWidgetHit(name, hit)),
 			(name, delta) => _postToMainThread(() => ResizeWidgetByDelta(name, delta)),
-			(name, amount) => _postToMainThread(() => ResizeDesktopWidget(name, amount)),
-			(name, drag) => _postToMainThread(() => HandleDesktopWidgetResize(name, drag)),
+			(name, amount) => _postToMainThread(() => _placement.ResizeDesktopWidget(name, amount)),
+			(name, drag) => _postToMainThread(() => _placement.HandleDesktopWidgetResize(name, drag)),
 			color => _postToMainThread(() =>
 			{
 				_settingsStore.QueueEdit(settings => settings with { DayClockColor = DatePartFormatter.NormalizeColor(color) });
@@ -387,18 +336,16 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 				_settingsStore.QueueEdit(settings => settings with { LockDesktopWidgets = locked });
 				_invalidateIsland();
 			},
-			name => _postToMainThread(() => ResetDesktopWidgetSize(name)),
-			name => _postToMainThread(() => ArrangeDesktopWidgets(name)));
+			name => _postToMainThread(() => _placement.ResetDesktopWidgetSize(name)),
+			name => _postToMainThread(() => _placement.ArrangeDesktopWidgets(name)));
 		InvalidateDesktopWidgetRenderCache();
 		_desktopWidgetContentSignatures.Clear();
 		_desktopWidgetVisibilityCache.Clear();
 		_widgetRenderScaleByWidget.Clear();
-		_widgetBackdropRegions = null;
 		_hiddenDesktopWidgets.Clear();
 		_nextWidgetVisibilityCheckAt = 0;
 		ScheduleWidgetRefresh(double.PositiveInfinity);
-		WallpaperGlassService.OnBackdropChanged = _display.RedrawPrimaryIsland;
-		WallpaperFrameService.OnFramesReady = _display.RedrawPrimaryIsland;
+		_backdrops.Subscribe(_display.RedrawPrimaryIsland);
 		_invalidateIsland();
 	}
 
@@ -476,120 +423,12 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		else if (NameTagStripper.StripTag(widgetName) == nameof(WidgetTiles.Proxy))
 		{
 			if (!_proxy.HandleDesktopWheel(widgetName, delta))
-				ResizeDesktopWidget(widgetName, delta);
+				_placement.ResizeDesktopWidget(widgetName, delta);
 		}
 		else
 		{
-			ResizeDesktopWidget(widgetName, delta);
+			_placement.ResizeDesktopWidget(widgetName, delta);
 		}
-	}
-
-	private void ResizeDesktopWidget(string widgetName, int delta)
-	{
-		if (delta == 0 || !Enum.TryParse<WidgetTiles>(NameTagStripper.StripTag(widgetName), out var tile)) return;
-		bool hasBounds = _widgets.TryGetTileBounds(widgetName, out var bounds);
-		bool hasWorkArea = _widgets.TryGetWidgetWorkAreaDip(widgetName, out WidgetRect workArea);
-		double systemScale = _widgets.GetSystemDpiScaleValue();
-		_settingsStore.QueueEdit(settings =>
-		{
-			var display = WidgetTypeRules.ForDisplay(tile, settings.ClockStyle);
-			DesktopWidget Resize(DesktopWidget widget)
-			{
-				if (widget.Tile != widgetName) return widget;
-				int size = WidgetSizeRules.ResolveSize(display, widget.Size, settings.DayClockSize);
-				int next = WidgetSizeRules.AdjustTileSize(display, size, delta);
-				if (size == next) return widget;
-				if (!hasBounds) return widget with { Size = next };
-				return DesktopWidgetPolicy.ResizeAroundCentre(widget, bounds.Width / systemScale, bounds.Height / systemScale,
-					next / (double)size, next, hasWorkArea ? workArea : null);
-			}
-			return settings with { DesktopWidgets = settings.DesktopWidgets.Select(Resize).ToList().AsReadOnly() };
-		});
-		_invalidateIsland();
-	}
-
-	private void ResetDesktopWidgetSize(string widgetName)
-	{
-		if (!Enum.TryParse<WidgetTiles>(NameTagStripper.StripTag(widgetName), out var tile)) return;
-		bool hasBounds = _widgets.TryGetTileBounds(widgetName, out var bounds);
-		bool hasWorkArea = _widgets.TryGetWidgetWorkAreaDip(widgetName, out WidgetRect workArea);
-		double systemScale = _widgets.GetSystemDpiScaleValue();
-		_settingsStore.QueueEdit(settings =>
-		{
-			var display = WidgetTypeRules.ForDisplay(tile, settings.ClockStyle);
-			int defaultSize = WidgetSizeRules.ClampTileSize(display, WidgetTypeRules.DefaultSize(display, settings.DayClockSize));
-			DesktopWidget Reset(DesktopWidget widget)
-			{
-				if (widget.Tile != widgetName) return widget;
-				int current = WidgetSizeRules.ResolveSize(display, widget.Size, settings.DayClockSize);
-				if (current == defaultSize) return widget with { Size = null };
-				if (!hasBounds) return widget with { Size = null };
-				return DesktopWidgetPolicy.ResizeAroundCentre(widget, bounds.Width / systemScale, bounds.Height / systemScale,
-					defaultSize / (double)current, null, hasWorkArea ? workArea : null);
-			}
-			return settings with { DesktopWidgets = settings.DesktopWidgets.Select(Reset).ToList().AsReadOnly() };
-		});
-		_invalidateIsland();
-	}
-
-	private void ArrangeDesktopWidgets(string? anchorTile)
-	{
-		_settingsStore.QueueEdit(settings =>
-		{
-			if (settings.LockDesktopWidgets || settings.DesktopWidgets.Count == 0)
-				return settings;
-			var rects = new Dictionary<string, WidgetRect>(StringComparer.Ordinal);
-			foreach (DesktopWidget widget in settings.DesktopWidgets)
-				rects[widget.Tile] = GetWidgetRect(settings, widget);
-			nint? anchorMonitor = null;
-			if (anchorTile != null && rects.TryGetValue(anchorTile, out WidgetRect anchorRect))
-				anchorMonitor = _widgets.GetMonitorHandleAt(anchorRect.CenterX, anchorRect.CenterY);
-			var positions = new Dictionary<string, WidgetLayoutPosition>(StringComparer.Ordinal);
-			foreach (var group in rects.GroupBy(item =>
-				_widgets.GetMonitorHandleAt(item.Value.CenterX, item.Value.CenterY)))
-			{
-				if (anchorMonitor.HasValue && group.Key != anchorMonitor.Value)
-					continue;
-				if (!_widgets.TryGetMonitorWorkAreaDip(group.Key, out WidgetRect area))
-					continue;
-				var items = group.Select(item => new WidgetLayoutItem(item.Key, item.Value.Width, item.Value.Height)).ToList();
-				double uiScale = _widgets.GetMonitorDpiScale(group.Key) / _widgets.GetSystemDpiScaleValue();
-				foreach (WidgetLayoutPosition position in WidgetLayoutEngine.Arrange(area, items,
-					WidgetLayoutEngine.DefaultMargin * uiScale, WidgetLayoutEngine.DefaultGap * uiScale))
-					positions[position.Key] = position;
-			}
-			if (positions.Count == 0)
-				return settings;
-			bool changed = false;
-			var widgets = settings.DesktopWidgets.Select(widget =>
-			{
-				if (!positions.TryGetValue(widget.Tile, out WidgetLayoutPosition position) ||
-					(Math.Abs(widget.X - position.X) <= 0.5 && Math.Abs(widget.Y - position.Y) <= 0.5))
-					return widget;
-				changed = true;
-				return widget with { X = position.X, Y = position.Y };
-			}).ToList().AsReadOnly();
-			return changed ? settings with { DesktopWidgets = widgets } : settings;
-		});
-		_invalidateIsland();
-	}
-
-	private WidgetRect GetWidgetRect(AppSettings settings, DesktopWidget widget)
-	{
-		if (_widgets.TryGetTileRectDip(widget.Tile, out WidgetRect actual) &&
-			actual.Width > 1 && actual.Height > 1)
-			return actual;
-		return EstimateWidgetRect(settings, widget);
-	}
-
-	private WidgetRect EstimateWidgetRect(AppSettings settings, DesktopWidget widget)
-	{
-		if (!Enum.TryParse<WidgetTiles>(NameTagStripper.StripTag(widget.Tile), out WidgetTiles tile))
-			return new WidgetRect(widget.X, widget.Y, 225.0, 90.0);
-		WidgetTiles display = WidgetTypeRules.ForDisplay(tile, settings.ClockStyle);
-		int size = WidgetSizeRules.ResolveSize(display, widget.Size, settings.DayClockSize);
-		var (width, height) = _widgets.GetNominalWidgetSize(display, settings.ClockStyle, size, settings.DayClockSize);
-		return new WidgetRect(widget.X, widget.Y, width, height);
 	}
 
 	private void ScheduleWidgetRefresh(double nextAt)
@@ -604,55 +443,8 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		_widgetRefreshTimer.Change(delayMs, Timeout.Infinite);
 	}
 
-	private void TrackDesktopWidgetPosition(string tile, (double X, double Y)? position)
-	{
-		string kind = NameTagStripper.StripTag(tile);
-		if (kind != nameof(WidgetTiles.Battery) && kind != nameof(WidgetTiles.Proxy)) return;
-		if (position is { } point)
-		{
-			float scale = GetDesktopWidgetSizeScale(tile);
-			_desktopWidgetPressPositions[tile] = new SKPoint((float)(point.X / scale), (float)(point.Y / scale));
-		}
-		else _desktopWidgetPressPositions.TryRemove(tile, out _);
-    _widgetCoordinator.InvalidateWidgetName(tile);
-		_invalidateIsland();
-	}
-
-	internal float GetDesktopWidgetSizeScale(string widgetName)
-	{
-		var settings = _settingsStore.Current;
-		var widget = settings.DesktopWidgets.FirstOrDefault(item => item.Tile == widgetName);
-		WidgetTiles tile = Enum.TryParse<WidgetTiles>(NameTagStripper.StripTag(widgetName), out var parsed)
-			? WidgetTypeRules.ForDisplay(parsed, settings.ClockStyle)
-			: WidgetTiles.None;
-		return WidgetSizeRules.ScaleForPercent(tile, WidgetBaseScale,
-			widget?.Size ?? WidgetTypeRules.DefaultSize(tile, settings.DayClockSize));
-	}
-
-	private void HandleDesktopWidgetResize(string widgetName, ResizeDrag drag)
-	{
-		var settings = _settingsStore.Current;
-		if (!Enum.TryParse<WidgetTiles>(NameTagStripper.StripTag(widgetName), out var tile)) return;
-		tile = WidgetTypeRules.ForDisplay(tile, settings.ClockStyle);
-		var widget = settings.DesktopWidgets.FirstOrDefault(item => item.Tile == widgetName);
-		if (widget == null) return;
-		int currentSize = WidgetSizeRules.ResolveSize(tile, widget.Size, settings.DayClockSize);
-		if (drag.First || !_desktopWidgetResizeSizes.TryGetValue(widgetName, out int startSize))
-		{
-			_desktopWidgetResizeSizes[widgetName] = currentSize;
-			if (drag.First) AppLogger.Log($"Widgets: {widgetName} resized by its corner from {currentSize}%");
-			return;
-		}
-
-		int size = WidgetSizeRules.ScaleSizeByDelta(tile, startSize, drag.Width, drag.Height, drag.Dx, drag.Dy, drag.Snap);
-		if (currentSize == size) return;
-		_settingsStore.QueueEdit(current => current with
-		{
-			DesktopWidgets = current.DesktopWidgets.Select(item => item.Tile == widgetName ? item with { Size = size } : item)
-				.ToList().AsReadOnly()
-		});
-		_invalidateIsland();
-	}
+	internal float GetDesktopWidgetSizeScale(string widgetName) =>
+		_placement.GetDesktopWidgetSizeScale(widgetName);
 
 	private TilePicture? RenderDesktopWidgetTile(IslandWindow host, WidgetTiles tile, float? pixelScale = null,
 		int? sizePercent = null, string? text = null, DateTimeOffset? timestamp = null)
@@ -687,77 +479,14 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		_nextWidgetReportAt = now + 10;
 	}
 
-	private bool UpdateWidgetBackdrops(IslandWindow window, double nowSeconds)
-	{
-		if (!_desktopLayout.HasBackdropTiles)
-		{
-			SuspendWidgetBackdrops();
-			return false;
-		}
-
-		string surface = _cardRecorder.ResolveEffectiveSurface(_settingsStore.Current);
-		GlassBackdrop? backdrop = null;
-		if (ThemePalette.UsesGlassBlur(surface) || surface == "acrylic")
-		{
-			_requestedWidgetWallpaper = true;
-			backdrop = WallpaperGlassService.RequestBackdrop(nowSeconds);
-		}
-		else if (_requestedWidgetWallpaper)
-		{
-			SuspendWidgetBackdrops();
-			_widgetLastRenderedAt.Clear();
-		}
-		if (!ReferenceEquals(backdrop, _desktopWidgetGlassBackdrop))
-		{
-			_desktopWidgetGlassBackdrop = backdrop;
-			_widgetLastRenderedAt.Clear();
-		}
-		if (backdrop == null)
-		{
-			ClearWidgetGlassBackdrops();
-			return false;
-		}
-		if (_widgetBackdropRegions == null)
-		{
-			// Keep the published dictionary immutable while the wallpaper worker reads it.
-			_widgetBackdropRegions = GetVisibleDesktopWidgetBounds(window);
-			InvalidateMovedBackdrops(_previousWidgetRegions, _widgetBackdropRegions, _desktopWidgetBackdrops,
-				_freshDesktopWidgetBackdrops, _widgetLastRenderedAt);
-			_previousWidgetRegions = null;
-		}
-		if (!WallpaperGlassService.HasLiveWallpaperFrame())
-		{
-			ClearWidgetGlassBackdrops();
-			return false;
-		}
-		WallpaperFrameService.RequestFrames(_widgetBackdropRegions);
-		_followingWidgetWallpaper = true;
-		CacheWidgetGlassBackdrops();
-		return true;
-	}
-
-	private void InvalidateWidgetRegions()
-	{
-		// Multiple edits or display notifications can arrive before the next draw.
-		_previousWidgetRegions ??= _widgetBackdropRegions;
-		_widgetBackdropRegions = null;
-	}
+	private bool UpdateWidgetBackdrops(IslandWindow window, double nowSeconds) =>
+		_backdrops.Update(window, nowSeconds, _cardRecorder, in _desktopLayout, _desktopWidgetVisibilityCache,
+			_widgetRenderScaleByWidget, _widgetLastRenderedAt);
 
 	internal static void InvalidateMovedBackdrops(Dictionary<string, NativeRect>? previous,
 		Dictionary<string, NativeRect> current, Dictionary<string, GlassBackdrop> frames,
-		HashSet<string> fresh, Dictionary<string, double> rendered)
-	{
-		// A move on the same DPI still changes the wallpaper. A resize can keep its origin.
-		if (previous == null) return;
-		foreach (var (key, old) in previous)
-		{
-			if (current.TryGetValue(key, out var rect) && old.Left == rect.Left && old.Top == rect.Top &&
-				old.Right == rect.Right && old.Bottom == rect.Bottom) continue;
-			rendered.Remove(key);
-			fresh.Remove(key);
-			if (frames.Remove(key, out var frame)) frame.Image.Dispose();
-		}
-	}
+		HashSet<string> fresh, Dictionary<string, double> rendered) =>
+		DesktopWidgetBackdropCache.InvalidateMovedBackdrops(previous, current, frames, fresh, rendered);
 
 	private bool DrawDesktopTile(IslandWindow window, in DesktopTile widget, float scale,
 		GlassBackdrop? frame, PanelContent content)
@@ -773,7 +502,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 			}
 			float widgetScale = WidgetSizeRules.ScaleForPercent(tile, WidgetBaseScale,
 				widget.Size ?? WidgetSizeRules.DefaultTileSize);
-			if (_desktopWidgetGlassBackdrop is { } wallpaper && _widgets.TryGetTileOrigin(key, out var origin))
+			if (_backdrops.WallpaperBackdrop is { } wallpaper && _widgets.TryGetTileOrigin(key, out var origin))
 			{
 				var size = MeasureWidgetTile(window, tile);
 				float pixels = scale * widgetScale;
@@ -781,7 +510,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 				window.Renderer.WidgetBackdrop = frame ?? WallpaperGlassService.WithRegionLuminance(wallpaper,
 					SKRectI.Create(origin.Item1, origin.Item2, (int)(size.Width * pixels), (int)(size.Height * pixels)));
 			}
-			SKPoint? press = _desktopWidgetPressPositions.TryGetValue(key, out var position) ? position : null;
+			SKPoint? press = _placement.GetPressPosition(key);
 			var view = new DesktopView(press, _desktopWidgetRowCounts.GetValueOrDefault(key));
 			if (_traceRenderLoop) _widgetDraws++;
 			var picture = window.Renderer.RenderWidgetPicture(tile, content, DateTimeOffset.Now, scale, widgetScale, view);
@@ -838,70 +567,10 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		if (_traceRenderLoop) _widgetSubmissions++;
 	}
 
-	private Dictionary<string, NativeRect> GetVisibleDesktopWidgetBounds(IslandWindow host)
-	{
-		var bounds = new Dictionary<string, NativeRect>(StringComparer.Ordinal);
-		foreach (ref readonly var widget in _desktopLayout.Items)
-		{
-			string key = widget.Key;
-			var tile = widget.Tile;
-			if (tile == WidgetTiles.None || WidgetTypeRules.IsStandalone(tile) || !IsOnScreen(key) ||
-				!_widgets.TryGetTileOrigin(key, out var origin)) continue;
-			var size = MeasureWidgetTile(host, tile);
-			float scale = _widgetRenderScaleByWidget[key] * WidgetSizeRules.ScaleForPercent(tile, WidgetBaseScale,
-				widget.Size ?? WidgetSizeRules.DefaultTileSize);
-			int padding = (int)(16 * scale);
-			bounds[key] = new NativeRect
-			{
-				Left = origin.Item1 - padding,
-				Top = origin.Item2 - padding,
-				Right = origin.Item1 + (int)(size.Width * scale) + padding,
-				Bottom = origin.Item2 + (int)(size.Height * scale) + padding
-			};
-		}
-		return bounds;
-	}
-
-	private void CacheWidgetGlassBackdrops()
-	{
-		if (WallpaperFrameService.TakePendingFrames() is not { } frames) return;
-		foreach (var (key, frame) in frames)
-		{
-			if (_desktopWidgetBackdrops.Remove(key, out var previous)) previous.Image.Dispose();
-			_desktopWidgetBackdrops[key] = frame;
-			_freshDesktopWidgetBackdrops.Add(key);
-		}
-	}
-
-	private void SuspendWidgetBackdrops()
-	{
-		if (!_requestedWidgetWallpaper) return;
-		_requestedWidgetWallpaper = false;
-		WallpaperGlassService.MarkIdle();
-		_desktopWidgetGlassBackdrop = null;
-		_widgetBackdropRegions = null;
-		_previousWidgetRegions = null;
-		ClearWidgetGlassBackdrops();
-	}
-
-	private void ClearWidgetGlassBackdrops()
-	{
-		if (!_followingWidgetWallpaper) return;
-		_followingWidgetWallpaper = false;
-		WallpaperFrameService.StopRequestingFrames();
-		foreach (var (key, cached) in _desktopWidgetBackdrops)
-		{
-			_widgetLastRenderedAt.Remove(key);
-			cached.Image.Dispose();
-		}
-		_desktopWidgetBackdrops.Clear();
-		_freshDesktopWidgetBackdrops.Clear();
-	}
-
 	private void InvalidateDesktopWidgetRenderCache()
 	{
 		_desktopSchedule = default;
-		InvalidateWidgetRegions();
+		_backdrops.InvalidateRegions();
 		_widgetLastRenderedAt.Clear();
 		_desktopWidgetRenderSignatures.Clear();
 	}
@@ -912,12 +581,11 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 	public void Dispose()
 	{
 		_widgets.WidgetVisibilityChanged -= RequestWidgetVisibilityCheck;
-		_widgets.WidgetPositionChanged -= TrackDesktopWidgetPosition;
-		WallpaperGlassService.OnBackdropChanged -= _display.RedrawPrimaryIsland;
-		WallpaperFrameService.OnFramesReady -= _display.RedrawPrimaryIsland;
+		_widgets.WidgetPositionChanged -= _placement.TrackDesktopWidgetPosition;
+		_backdrops.Unsubscribe();
 		_widgetRefreshTimer?.Dispose();
 		_widgetRefreshTimer = null;
-		SuspendWidgetBackdrops();
+		_backdrops.Suspend(_widgetLastRenderedAt);
 	}
 
 }
