@@ -25,3 +25,6 @@ jobs:
         run: |
           $artifacts = Join-Path $env:RUNNER_TEMP 'glimbar-build'
           dotnet build .\Glimbar.sln -c Release --artifacts-path $artifacts
+      - name: Run Core and architecture tests
+        shell: pwsh
+        run: dotnet test .\tests\Glimbar.Core.Tests\Glimbar.Core.Tests.csproj -c Release --no-restore
