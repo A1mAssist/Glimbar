@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.Settings;
+using Glimbar.App.Features.Widgets;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Windows;
@@ -16,16 +20,12 @@ internal sealed class RemindersCoordinator : IDisposable
 {
 	private static readonly TimeSpan ReminderSnoozeDuration = TimeSpan.FromMinutes(10L);
 
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<AppSettings, IReadOnlyList<WidgetTiles>> _getEnabledWidgetTiles;
+	private readonly SettingsCoordinator _settingsCoordinator;
+	private readonly WidgetCoordinator _widgets;
+	private readonly NotificationCoordinator _notifications;
+	private readonly HudCoordinator _hud;
 	private readonly Action<int> _updateWidgetColumnCount;
-	private readonly Action<Func<AppSettings, AppSettings>> _queueSettingsEdit;
 	private readonly Action<Action> _post;
-	private readonly Action<string, string, NoticeGlyph> _notify;
-	private readonly Action<NotificationItem> _enqueueNotice;
-	private readonly Action<float, string> _showHud;
-	private readonly Func<double, bool> _canShowReminderHud;
-	private readonly Action _clearReminderHudVisibility;
 	private readonly Action<string> _setReminderSubtitle;
 	private readonly Action _requestRedraw;
 	private readonly Action _invalidateIsland;
@@ -49,16 +49,12 @@ internal sealed class RemindersCoordinator : IDisposable
 	private IReadOnlyList<Reminder> _panelReminders = Array.Empty<Reminder>();
 
 	internal RemindersCoordinator(
-		Func<AppSettings> settings,
-		Func<AppSettings, IReadOnlyList<WidgetTiles>> getEnabledWidgetTiles,
+		SettingsCoordinator settingsCoordinator,
+		WidgetCoordinator widgets,
+		NotificationCoordinator notifications,
+		HudCoordinator hud,
 		Action<int> updateWidgetColumnCount,
-		Action<Func<AppSettings, AppSettings>> queueSettingsEdit,
 		Action<Action> post,
-		Action<string, string, NoticeGlyph> notify,
-		Action<NotificationItem> enqueueNotice,
-		Action<float, string> showHud,
-		Func<double, bool> canShowReminderHud,
-		Action clearReminderHudVisibility,
 		Action<string> setReminderSubtitle,
 		Action requestRedraw,
 		Action invalidateIsland,
@@ -67,16 +63,12 @@ internal sealed class RemindersCoordinator : IDisposable
 		Func<bool> isPanelOpen,
 		Action<AppSettings, Action<Reminder>, string, Action?> showReminderEditor)
 	{
-		_settings = settings;
-		_getEnabledWidgetTiles = getEnabledWidgetTiles;
+		_settingsCoordinator = settingsCoordinator;
+		_widgets = widgets;
+		_notifications = notifications;
+		_hud = hud;
 		_updateWidgetColumnCount = updateWidgetColumnCount;
-		_queueSettingsEdit = queueSettingsEdit;
 		_post = post;
-		_notify = notify;
-		_enqueueNotice = enqueueNotice;
-		_showHud = showHud;
-		_canShowReminderHud = canShowReminderHud;
-		_clearReminderHudVisibility = clearReminderHudVisibility;
 		_setReminderSubtitle = setReminderSubtitle;
 		_requestRedraw = requestRedraw;
 		_invalidateIsland = invalidateIsland;
@@ -86,7 +78,7 @@ internal sealed class RemindersCoordinator : IDisposable
 		_showReminderEditor = showReminderEditor;
 	}
 
-	internal int WidgetColumnCount => _remindersExpanded ? 2 : WidgetArrangementBuilder.GetColumnCountForList(_getEnabledWidgetTiles(_settings()));
+	internal int WidgetColumnCount => _remindersExpanded ? 2 : WidgetArrangementBuilder.GetColumnCountForList(_widgets.GetEnabledWidgetTiles(_settingsCoordinator.Current));
 
 	internal void ApplyLayout() => _updateWidgetColumnCount(WidgetColumnCount);
 
@@ -104,13 +96,13 @@ internal sealed class RemindersCoordinator : IDisposable
 			ShowReminderListFull();
 			return;
 		}
-		_showReminderEditor(_settings(), reminder => AddReminder(reminder, expand: false), initialText,
+		_showReminderEditor(_settingsCoordinator.Current, reminder => AddReminder(reminder, expand: false), initialText,
 			() => _post(() => SetRemindersExpanded(false)));
 	}
 
 	internal void AddReminder(Reminder reminder, bool expand = true)
 	{
-		_queueSettingsEdit(current =>
+		_settingsCoordinator.QueueSettingsEdit(current =>
 		{
 			AppSettings updated = AddToSettings(current, reminder);
 			if (ReferenceEquals(current, updated))
@@ -177,7 +169,7 @@ internal sealed class RemindersCoordinator : IDisposable
 		ScheduleNextReminder();
 		foreach (Reminder reminder in dueReminders)
 		{
-			_enqueueNotice(new NotificationItem(0u, GlimbarLocalization.Translate("Reminder"), "", GlimbarLocalization.Translate("Reminder"), reminder.Text, null, NoticeGlyph.Reminder, null, "", ""));
+			_notifications.Enqueue(new NotificationItem(0u, GlimbarLocalization.Translate("Reminder"), "", GlimbarLocalization.Translate("Reminder"), reminder.Text, null, NoticeGlyph.Reminder, null, "", ""));
 		}
 		IReadOnlyList<Reminder> previousReminders = _reminderHudReminders;
 		int writeIndex = 0;
@@ -194,11 +186,11 @@ internal sealed class RemindersCoordinator : IDisposable
 		}
 		_reminderHudReminders = Array.AsReadOnly<Reminder>(combinedReminders);
 		_reminderDismissAt = nowSeconds + 120.0;
-		_reminderRevealUntil = nowSeconds + (double)SettingValueCoercion.CoerceScale(12f, _settings().LongerNotices);
+		_reminderRevealUntil = nowSeconds + (double)SettingValueCoercion.CoerceScale(12f, _settingsCoordinator.Current.LongerNotices);
 		_clearHiddenByUser();
 		_resetCardPanels();
 		ShowReminderHud(nowSeconds);
-		AlarmSoundPlayer.PlayAlarm(_settings().ReminderSound);
+		AlarmSoundPlayer.PlayAlarm(_settingsCoordinator.Current.ReminderSound);
 		_requestRedraw();
 	}
 
@@ -230,14 +222,14 @@ internal sealed class RemindersCoordinator : IDisposable
 		ScheduleNextReminder();
 	}
 
-	private void ShowReminderListFull() => _notify(GlimbarLocalization.Translate("Reminders"),
-		GlimbarLocalization.Translate(ReminderDialogService.ReminderListFullMessage), NoticeGlyph.Warning);
+	private void ShowReminderListFull() => _notifications.Show(GlimbarLocalization.Translate("Reminders"),
+		GlimbarLocalization.Translate(ReminderDialogService.ReminderListFullMessage), null, 0f, NoticeGlyph.Warning);
 
 	private void PersistReminders()
 	{
-		var previous = _settings().Reminders;
+		var previous = _settingsCoordinator.Current.Reminders;
 		var snapshot = _reminderStore.Reminders.ToArray();
-		_queueSettingsEdit(current =>
+		_settingsCoordinator.QueueSettingsEdit(current =>
 		{
 			var updated = current.WithReminderSnapshot(previous, snapshot, out bool snoozeRejected);
 			if (snoozeRejected)
@@ -276,7 +268,7 @@ internal sealed class RemindersCoordinator : IDisposable
 		string title = ((hudReminders.Count == 1) ? hudReminders[0].Text : GlimbarLocalization.TranslateFormat("{0} reminders", hudReminders.Count));
 		string subtitle = ((hudReminders.Count == 1) ? FormatReminderTime(hudReminders[0]) : string.Join(" · ", hudReminders.Select((Reminder reminder) => reminder.Text)));
 		_setReminderSubtitle(subtitle);
-		_showHud((float)Math.Max(1.0, _reminderDismissAt - nowSeconds), title);
+		_hud.Show(HudKind.Reminder, (float)Math.Max(1.0, _reminderDismissAt - nowSeconds), title);
 	}
 
 	private static string FormatReminderTime(Reminder reminder)
@@ -300,11 +292,11 @@ internal sealed class RemindersCoordinator : IDisposable
 		if (nowSeconds >= _reminderDismissAt)
 		{
 			_reminderHudReminders = Array.Empty<Reminder>();
-			_clearReminderHudVisibility();
+			_hud.ClearReminder();
 			AlarmSoundPlayer.StopPlayback();
 			_requestRedraw();
 		}
-		else if (_canShowReminderHud(nowSeconds))
+		else if (_hud.CanShowReminder(nowSeconds))
 		{
 			ShowReminderHud(nowSeconds);
 		}
@@ -331,7 +323,7 @@ internal sealed class RemindersCoordinator : IDisposable
 		}
 		_reminderDismissAt = -1.0;
 		_reminderRevealUntil = -1.0;
-		_clearReminderHudVisibility();
+		_hud.ClearReminder();
 		_requestRedraw();
 		_invalidateIsland();
 	}

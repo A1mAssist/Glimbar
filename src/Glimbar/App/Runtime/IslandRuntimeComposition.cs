@@ -601,16 +601,12 @@ internal sealed class IslandRuntimeComposition
 			() => _redraw.Request());
 		desktopWidgets.AttachProxy(proxyCoordinator);
 		reminders = new RemindersCoordinator(
-			() => _settings,
-			_widgets.GetEnabledWidgetTiles,
+			_settingsCoordinator,
+			_widgets,
+			notifications,
+			hud,
 			columnCount => ForEachCardPanel(panel => panel.UpdateWidgetColumnCount(columnCount)),
-			_settingsCoordinator.QueueSettingsEdit,
 			PostToMainThread,
-			(title, message, glyph) => notifications.Show(title, message, null, 0f, glyph),
-			notification => notifications.Enqueue(notification),
-			(seconds, title) => hud.Show(HudKind.Reminder, seconds, title),
-			nowSeconds => hud.CanShowReminder(nowSeconds),
-			hud.ClearReminder,
 			subtitle => _islandWindows.ForEach(window => window.Renderer.ReminderSubtitle = subtitle),
 			() => _redraw.Request(),
 			InvalidateIsland,
