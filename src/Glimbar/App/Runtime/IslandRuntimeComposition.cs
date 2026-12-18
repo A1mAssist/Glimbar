@@ -687,23 +687,17 @@ internal sealed class IslandRuntimeComposition
 			reminders,
 			notifications,
 			_settingsCoordinator,
-			RequestShutdown,
 			_start,
-			() => _redraw.Request(),
 			taskbarMenu,
 			PostToMainThread,
-			() =>
-			{
-				_display.HiddenByUser = false;
-				phoneShare.Open(IslandWindow, false, uptimeStopwatch.Elapsed.TotalSeconds);
-			},
+			phoneShare,
+			_islandWindows,
+			uptimeStopwatch,
 			_taskbarOverlays,
 			_taskbarScenes,
 			_taskbarWorkAreaBroker,
 			taskbarGuard,
-			trayIconReader,
-			() => _islandWindows.Any(islandWindow => islandWindow.HasSideAnchor),
-			HasForegroundFullscreenContent);
+			trayIconReader);
 		taskbarFlyouts = new TaskbarFlyoutCoordinator(
 			_settingsStore,
 			WindowServices.Popups,
@@ -996,6 +990,7 @@ internal sealed class IslandRuntimeComposition
 		onboarding.AttachCollaborators(demo, _lifecycle);
 		updates.AttachCollaborators(_lifecycle, demo);
 		graphicsRecovery.AttachCollaborators(_wallpaper, _lifecycle);
+		_tray.AttachCollaborators(_display, _frameLoop.Redraw, _lifecycle);
 		_display.AttachCollaborators(_frameLoop.Redraw, _panelClicks, _panelCoordinator, _lifecycle);
 		desktopWidgets.AttachCollaborators(_display, _panelClicks, panelSnapshot, cardRecorder);
 	}

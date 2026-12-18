@@ -1,8 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
+using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Focus;
+using Glimbar.App.Features.Lifecycle;
 using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.PhoneShare;
 using Glimbar.App.Features.Reminders;
 using Glimbar.App.Features.Settings;
 using Glimbar.App.Features.Start;
@@ -39,19 +43,20 @@ internal sealed class TrayCoordinator
 	private readonly RemindersCoordinator _reminders;
 	private readonly NotificationCoordinator _notifications;
   private readonly SettingsCoordinator _settingsCoordinator;
-	private readonly Action<string> _requestShutdown;
   private readonly StartCoordinator _start;
-	private readonly Action _requestRedraw;
   private readonly TaskbarMenuCoordinator _taskbarMenu;
 	private readonly Action<Action> _postToMainThread;
-	private readonly Action _showPhoneShare;
+	private readonly PhoneShareCoordinator _phoneShare;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
+	private readonly Stopwatch _uptimeStopwatch;
   private readonly TaskbarOverlayCoordinator _taskbarOverlays;
   private readonly TaskbarSceneCoordinator _taskbarScenes;
 	private readonly TaskbarWorkAreaBroker _workAreaBroker;
 	private readonly TaskbarGuard _taskbarGuard;
 	private readonly TrayIconReader _trayIconReader;
-	private readonly Func<bool> _islandHasSideAnchor;
-	private readonly Func<bool> _hasForegroundFullscreenContent;
+	private DisplayCoordinator _display = null!;
+	private RedrawRequest _redraw = null!;
+	private LifecycleCoordinator _lifecycle = null!;
 
 	private readonly Dictionary<TaskbarOverlayController, TrayHoverTracker> _trayHoverTrackers = new();
 	private readonly Dictionary<TaskbarOverlayController, TrayPopupWatcher> _trayPopupWatchers = new();
@@ -66,19 +71,17 @@ internal sealed class TrayCoordinator
 		RemindersCoordinator reminders,
 		NotificationCoordinator notifications,
     SettingsCoordinator settingsCoordinator,
-		Action<string> requestShutdown,
     StartCoordinator start,
-		Action requestRedraw,
     TaskbarMenuCoordinator taskbarMenu,
 		Action<Action> postToMainThread,
-		Action showPhoneShare,
+		PhoneShareCoordinator phoneShare,
+		IReadOnlyList<IslandWindow> islandWindows,
+		Stopwatch uptimeStopwatch,
     TaskbarOverlayCoordinator taskbarOverlays,
     TaskbarSceneCoordinator taskbarScenes,
 		TaskbarWorkAreaBroker workAreaBroker,
 		TaskbarGuard taskbarGuard,
-		TrayIconReader trayIconReader,
-		Func<bool> islandHasSideAnchor,
-		Func<bool> hasForegroundFullscreenContent)
+		TrayIconReader trayIconReader)
 	{
 		_settingsStore = settingsStore;
 		_trayMenu = trayMenu;
@@ -87,19 +90,30 @@ internal sealed class TrayCoordinator
 		_reminders = reminders;
 		_notifications = notifications;
     _settingsCoordinator = settingsCoordinator;
-		_requestShutdown = requestShutdown;
     _start = start;
-		_requestRedraw = requestRedraw;
     _taskbarMenu = taskbarMenu;
 		_postToMainThread = postToMainThread;
-		_showPhoneShare = showPhoneShare;
+		_phoneShare = phoneShare;
+		_islandWindows = islandWindows;
+		_uptimeStopwatch = uptimeStopwatch;
     _taskbarOverlays = taskbarOverlays;
     _taskbarScenes = taskbarScenes;
 		_workAreaBroker = workAreaBroker;
 		_taskbarGuard = taskbarGuard;
 		_trayIconReader = trayIconReader;
-		_islandHasSideAnchor = islandHasSideAnchor;
-		_hasForegroundFullscreenContent = hasForegroundFullscreenContent;
+	}
+
+	internal void AttachCollaborators(DisplayCoordinator display, RedrawRequest redraw, LifecycleCoordinator lifecycle)
+	{
+		_display = display;
+		_redraw = redraw;
+		_lifecycle = lifecycle;
+	}
+
+	private void ShowPhoneShare()
+	{
+		_display.HiddenByUser = false;
+		_phoneShare.Open(_islandWindows[0], false, _uptimeStopwatch.Elapsed.TotalSeconds);
 	}
 
 	internal void HandleTrayMouseButtonUp(uint message)
@@ -185,9 +199,9 @@ internal sealed class TrayCoordinator
 	{
     _taskbarGuard.ApplyAutoHideMode((_settingsStore.Current.HideTaskbar || _taskbarOverlays.PrimaryOverlay != null)
 			? TaskbarGuard.TaskbarAutoHideMode.Hidden
-			: ((_settingsStore.Current.AutoHideTaskbarOnSide && _islandHasSideAnchor())
+			: ((_settingsStore.Current.AutoHideTaskbarOnSide && _islandWindows.Any(islandWindow => islandWindow.HasSideAnchor))
 				? TaskbarGuard.TaskbarAutoHideMode.AutoHide
-				: TaskbarGuard.TaskbarAutoHideMode.Normal), _hasForegroundFullscreenContent());
+				: TaskbarGuard.TaskbarAutoHideMode.Normal), _display.HasForegroundFullscreenContent());
 	}
 
 	private void ShowTrayMenu()
@@ -265,7 +279,7 @@ internal sealed class TrayCoordinator
 			{
         _taskbarMenu.SetTaskbarMenuOpen(false);
         _start.LaunchPinnedApp(command - 1);
-				_requestRedraw();
+				_redraw.Request();
 			}),
 			submenuOf: opener,
       dismissed: () => _postToMainThread(() => _taskbarMenu.SetTaskbarMenuOpen(false))));
@@ -283,19 +297,19 @@ internal sealed class TrayCoordinator
 				_focus.Toggle();
 				break;
 			case TrayMenuPhoneShare:
-				_showPhoneShare();
+				ShowPhoneShare();
 				break;
 			case TrayMenuUpdateRestart:
 				if (GlimbarUpdateService.PendingRestart is { } release)
 				{
 					GlimbarUpdateService.RequestRestart(release);
-					_requestShutdown("installing an update from the tray menu");
+					_lifecycle.RequestShutdown("installing an update from the tray menu");
 				}
 				break;
 			case TrayMenuRestart:
 				if (RestartHandoffService.TryStartReplacementInstance())
 				{
-					_requestShutdown("restarting from the tray menu");
+					_lifecycle.RequestShutdown("restarting from the tray menu");
 					return;
 				}
 				_notifications.Show(GlimbarLocalization.Translate("Restart Glimbar"),
@@ -306,10 +320,10 @@ internal sealed class TrayCoordinator
         _settingsCoordinator.OpenSettingsWindow();
 				break;
 			case TrayMenuQuit:
-				_requestShutdown("Quit from the tray menu");
+				_lifecycle.RequestShutdown("Quit from the tray menu");
 				break;
 		}
-		_requestRedraw();
+		_redraw.Request();
 	}
 
 	internal void RelayFlyoutTrayHover(FlyoutHover hover)
