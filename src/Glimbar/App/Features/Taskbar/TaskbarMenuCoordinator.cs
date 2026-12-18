@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Glimbar.App.Features.Settings;
 using Glimbar.App.Runtime;
 using Glimbar.Configuration;
 using Glimbar.Core.Clipboard;
@@ -33,11 +34,10 @@ internal sealed class TaskbarMenuCoordinator
 	private readonly TrayMenuService _trayMenu;
 	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
 	private readonly TaskbarLayoutCoordinator _taskbarLayout;
-	private readonly Action<string, nint> _trackExpectedWindow;
-	private readonly Action<string?> _resetTaskbarHover;
-	private readonly Action<Func<AppSettings, AppSettings>> _queueSettingsEdit;
-	private readonly Action<string, string> _openSettingsSection;
+	private readonly SettingsCoordinator _settingsCoordinator;
 	private readonly Action<Action> _postToMainThread;
+	private ExpectedWindowCoordinator _expectedWindows = null!;
+	private TaskbarPreviewCoordinator _taskbarPreviews = null!;
 	private bool _taskbarMenuOpen;
 
 	internal TaskbarMenuCoordinator(
@@ -45,21 +45,21 @@ internal sealed class TaskbarMenuCoordinator
 		TrayMenuService trayMenu,
 		TaskbarOverlayCoordinator taskbarOverlays,
 		TaskbarLayoutCoordinator taskbarLayout,
-		Action<string, nint> trackExpectedWindow,
-		Action<string?> resetTaskbarHover,
-		Action<Func<AppSettings, AppSettings>> queueSettingsEdit,
-		Action<string, string> openSettingsSection,
+		SettingsCoordinator settingsCoordinator,
 		Action<Action> postToMainThread)
 	{
 		_settingsStore = settingsStore;
 		_trayMenu = trayMenu;
 		_taskbarOverlays = taskbarOverlays;
 		_taskbarLayout = taskbarLayout;
-		_trackExpectedWindow = trackExpectedWindow;
-		_resetTaskbarHover = resetTaskbarHover;
-		_queueSettingsEdit = queueSettingsEdit;
-		_openSettingsSection = openSettingsSection;
+		_settingsCoordinator = settingsCoordinator;
 		_postToMainThread = postToMainThread;
+	}
+
+	internal void AttachCollaborators(ExpectedWindowCoordinator expectedWindows, TaskbarPreviewCoordinator taskbarPreviews)
+	{
+		_expectedWindows = expectedWindows;
+		_taskbarPreviews = taskbarPreviews;
 	}
 
 	internal bool IsOpen => _taskbarMenuOpen;
@@ -72,7 +72,7 @@ internal sealed class TaskbarMenuCoordinator
 	{
 		var app = slot.Kind == TaskbarSlotKind.App && slot.Index < scene.Apps.Count ? scene.Apps[slot.Index] : null;
 		string? previewKey = app != null && ActiveTaskbarOverlay is { } bar ? TaskbarPreviewCoordinator.BuildPreviewKey(bar, app.AppKey) : null;
-		_resetTaskbarHover(previewKey);
+		_taskbarPreviews.ResetTaskbarHover(previewKey);
 
 		if (slot.Kind == TaskbarSlotKind.Start)
 		{
@@ -97,7 +97,7 @@ internal sealed class TaskbarMenuCoordinator
 			{
 				if (command == showSeconds)
 				{
-					_queueSettingsEdit(settings => settings with { TaskbarClockSeconds = !settings.TaskbarClockSeconds });
+					_settingsCoordinator.QueueSettingsEdit(settings => settings with { TaskbarClockSeconds = !settings.TaskbarClockSeconds });
 				}
 				else if (command == dateTime)
 				{
@@ -109,7 +109,7 @@ internal sealed class TaskbarMenuCoordinator
 				}
 				else if (command == taskbarSettingsInClockMenu)
 				{
-					_openSettingsSection("Taskbar", "Glimbar taskbar");
+					_settingsCoordinator.OpenSettingsSection("Taskbar", "Glimbar taskbar");
 				}
 			}, new PixelPoint { X = clickPoint.X, Y = clickPoint.Y });
 			return;
@@ -124,7 +124,7 @@ internal sealed class TaskbarMenuCoordinator
 			if (command == taskManager)
 				TaskbarShellHost.StartApp("taskmgr.exe");
 			else if (command == taskbarSettings)
-				_openSettingsSection("Taskbar", "Glimbar taskbar");
+				_settingsCoordinator.OpenSettingsSection("Taskbar", "Glimbar taskbar");
 		}, new PixelPoint { X = clickPoint.X, Y = clickPoint.Y });
 	}
 
@@ -167,11 +167,11 @@ internal sealed class TaskbarMenuCoordinator
 			{
 				case TaskbarAppOpen when path != null:
 					TaskbarShellHost.StartAppFromTaskbar(path, monitor);
-					_trackExpectedWindow(app.AppKey, monitor);
+					_expectedWindows.Track(app.AppKey, monitor);
 					break;
 				case TaskbarAppRunAsAdmin when path != null:
 					TaskbarShellHost.StartAppAsAdministrator(path);
-					_trackExpectedWindow(app.AppKey, monitor);
+					_expectedWindows.Track(app.AppKey, monitor);
 					break;
 				case TaskbarAppReveal when path != null:
 					ShellFileReveal.OpenFileLocation(path, app.Name);

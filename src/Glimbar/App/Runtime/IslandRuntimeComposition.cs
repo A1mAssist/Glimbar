@@ -296,10 +296,7 @@ internal sealed class IslandRuntimeComposition
 			WindowServices.TrayMenu,
 			_taskbarOverlays,
 			_taskbarLayout,
-			(appKey, monitor) => expectedWindows!.Track(appKey, monitor),
-			title => ResetTaskbarHover(title),
-			_settingsCoordinator.QueueSettingsEdit,
-			_settingsCoordinator.OpenSettingsSection,
+			_settingsCoordinator,
 			PostToMainThread);
 		_media = new MediaCoordinator(
 			_settingsStore,
@@ -985,6 +982,7 @@ internal sealed class IslandRuntimeComposition
 		graphicsRecovery.AttachCollaborators(_wallpaper, _lifecycle);
 		_tray.AttachCollaborators(_display, _frameLoop.Redraw, _lifecycle);
 		quickSettings.AttachRuntime(_display, _frameLoop);
+		taskbarMenu.AttachCollaborators(expectedWindows, _taskbarPreviews);
 		_display.AttachCollaborators(_frameLoop.Redraw, _panelClicks, _panelCoordinator, _lifecycle);
 		desktopWidgets.AttachCollaborators(_display, _panelClicks, panelSnapshot, cardRecorder);
 	}
