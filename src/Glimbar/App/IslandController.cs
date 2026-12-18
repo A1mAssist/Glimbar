@@ -35,6 +35,7 @@ using Glimbar.App.Features.PhoneShare;
 using Glimbar.App.Features.Reminders;
 using Glimbar.App.Features.Updates;
 using Glimbar.App.Features.AltTab;
+using Glimbar.App.Features.Agents;
 using Glimbar.App.Features.Demo;
 using Glimbar.App.Runtime;
 using Glimbar.Platform.Interop;
@@ -45,75 +46,6 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController : IDisposable
 { private WindowServiceComposition WindowServices { get; } = new();
-	private (AgentKind Agent, string SessionId)? _activeAgentKey;
-
-	private AgentSession? _activeAgentSession;
-
-	private bool _agentProcessTracked;
-
-	private int? _lastAgentProcessId;
-
-	private double _lastAgentStateAt;
-
-	private AgentState _lastAgentState;
-
-	private volatile object? _agentCanType;
-
-	private string _agentHostApp = "";
-
-	private string _lastTranscriptPath = "";
-
-	private long _lastTranscriptLength = -1;
-
-	private long _lastTranscriptWriteTicks;
-
-	private double _lastTranscriptCheckAt;
-
-	private volatile AgentSummary? _activeAgentSummary;
-
-	private volatile bool _readingTranscript;
-
-	private volatile TextFilePreviewReader? _transcriptReader;
-
-	private volatile AgentSessionCollection _agentSessionsSnapshot = AgentSessionCollection.Empty;
-
-	private readonly ConcurrentDictionary<int, DateTime> _agentProcessStartTimes = new ConcurrentDictionary<int, DateTime>();
-
-	private readonly Dictionary<string, TranscriptTitleCache> _transcriptTitlesByPath = new Dictionary<string, TranscriptTitleCache>();
-
-	private IReadOnlyDictionary<string, string> _agentTitles = new Dictionary<string, string>();
-
-	private volatile bool _refreshingTranscriptTitles;
-
-	private readonly HashSet<string> _missingTranscriptPaths = new HashSet<string>();
-
-	private readonly ConcurrentQueue<AgentSignal> _pendingAgentSignals = new ConcurrentQueue<AgentSignal>();
-
-	private AgentSessionCollection _agentSessions = AgentSessionCollection.Empty;
-
-	private readonly HashSet<string> _unseenAgentSessionIds = new HashSet<string>();
-
-	private AgentsPanelState _agentsPanelState = AgentsPanelState.Empty;
-
-	private double _nextAgentExpiryAt;
-
-	private static readonly bool TraceAgentEvents = Environment.GetEnvironmentVariable("GLIMBAR_AGENT_DEBUG") == "1";
-
-	private int _agentPanelScroll;
-
-	private int _loggedAgentMemoryExclusion;
-
-	private AgentSessionCollection? _demoAgentSessions;
-
-	private static readonly bool OpenDemoAgent = Environment.GetEnvironmentVariable("GLIMBAR_DEMO_AGENT_OPEN") == "1";
-
-	private static readonly Dictionary<string, string> DemoAgentTitles = new Dictionary<string, string>
-	{
-		["demo-1"] = "Redesign the agents tab",
-		["demo-2"] = "Fix tax rounding at checkout",
-		["demo-3"] = "Rate limits for the public API",
-		["demo-4"] = "Write the release notes"
-	};
 
 	private readonly AltTabRingCoordinator _altTabRing;
 
@@ -267,6 +199,7 @@ internal sealed partial class IslandController : IDisposable
 	private readonly PhoneShareCoordinator _phoneShare;
 	private readonly UpdateCoordinator _updates;
 	private readonly DemoCoordinator _demo;
+	private readonly AgentsCoordinator _agents;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -1076,6 +1009,15 @@ internal sealed partial class IslandController : IDisposable
 			RunAfterDelay,
 			PostToMainThread);
 		_demo = demo;
+		_agents = new AgentsCoordinator(
+			() => _settings,
+			() => _demo.Mode == "agents",
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			() => _islandMetrics.NotificationSeconds,
+			PostToMainThread,
+			InvalidateIsland,
+			(title, body, onClick, seconds, glyph) => ShowNotification(title, body, onClick, seconds, glyph),
+			WindowServices.TextEditor.ShowTextInputDialog);
 	}
 
 	static IslandController()

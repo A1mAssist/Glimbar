@@ -135,7 +135,7 @@ internal sealed partial class IslandController
 				_panelWheelRemainder = 0;
 				if (window.PanelController.CurrentPanel == CardPanel.Agents && window.Renderer.AgentCount > window.Renderer.VisibleAgentRows)
 				{
-					_agentPanelScroll = Math.Clamp(_agentPanelScroll + direction, 0, window.Renderer.AgentCount - window.Renderer.VisibleAgentRows);
+					_agents.ScrollPanel(direction, window.Renderer.AgentCount - window.Renderer.VisibleAgentRows);
 				}
 				else
 				{

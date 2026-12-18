@@ -3,9 +3,6 @@
     "IslandWindowHost": [],
     "IslandController": [
       "IslandController.Activity.cs",
-      "IslandController.AgentEvents.cs",
-      "IslandController.AgentSessions.cs",
-      "IslandController.AgentTranscripts.cs",
       "IslandController.AnimationClock.cs",
       "IslandController.AppLauncher.cs",
       "IslandController.BackgroundServices.cs",
@@ -135,9 +132,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 558,
-      "methods": 676,
-      "nonEmptyLines": 14722
+      "fields": 525,
+      "methods": 637,
+      "nonEmptyLines": 13919
     },
     "IslandRenderer": {
       "fields": 246,

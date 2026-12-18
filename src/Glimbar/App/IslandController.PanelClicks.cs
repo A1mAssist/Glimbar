@@ -88,7 +88,7 @@ internal sealed partial class IslandController
 
 			case IslandHit.AgentPill or IslandHit.AgentRow or IslandHit.AgentsClear or IslandHit.AgentBack
 				or IslandHit.AgentReply or IslandHit.AgentStop or IslandHit.AgentNew or IslandHit.AgentTerminal:
-				HandleAgentPanelHit(window, hit);
+				_agents.HandlePanelHit(window, hit);
 				break;
 			case IslandHit.LaunchSlot:
 				SetPinnedAppSlot(hit.Index);

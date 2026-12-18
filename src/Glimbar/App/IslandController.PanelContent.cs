@@ -131,7 +131,7 @@ internal sealed partial class IslandController
 			InputName: controls.InputName,
 			Picker: _devicePickerState,
 			ControlList: GetPanelControlListState(),
-			Agents: GetAgentsPanelState(),
+			Agents: _agents.GetPanelState(),
 			ShelfThumbnail: _shelfThumbnail ??= _shelfThumbnailCache.GetOrRequest,
 			ShelfScroll: Math.Clamp(_shelfScroll, 0f, Math.Max(0, _shelfItems.Count - 1)),
 			ClipboardFilter: _clipFilter,
