@@ -103,8 +103,6 @@ internal sealed class IslandRuntimeComposition
 		return runtime;
 	}
 
-	private void ResetTaskbarHover(string? title = null) => _taskbarPreviews.ResetTaskbarHover(title);
-
 	// Taskbar, tray and shutdown callers still use these members; the Start coordinators own them.
 	private PinnedAppLauncher _pinnedAppLauncher => _start.PinnedAppLauncher;
 
@@ -1030,8 +1028,6 @@ internal sealed class IslandRuntimeComposition
 	private bool _loopCursorValid => _frameLoop.CursorValid;
 
 	private nint _loopForegroundWindow => _frameLoop.ForegroundWindow;
-
-	private nint GetLoopForeignForegroundWindow() => _frameLoop.GetLoopForeignForegroundWindow();
 
 	private bool _hasRenderedIsland => _frameLoop.HasRenderedIsland;
 
