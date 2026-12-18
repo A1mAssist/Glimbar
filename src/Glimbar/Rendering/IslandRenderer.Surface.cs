@@ -27,19 +27,7 @@ public sealed partial class IslandRenderer
 		return Math.Clamp(((IsSideDocked() ? bounds.Width : bounds.Height) - 4f) / 16f, 0.2f, 1f);
 	}
 
-	private SKShader? _glassSurfaceShader;
-	private (long ImageId, SKPointI ImageOrigin, float ImageScale, float Luminance,
-		SKRect Bounds, float Radius, float Scale, SKColor Color, SKPointI WindowOrigin,
-		float Flare, float Edge, IslandSide Side, float RimStrength)? _glassSurfaceShaderKey;
-	private readonly record struct GlassSurfaceCacheKey(
-		long ImageId, SKPointI ImageOrigin, float ImageScale, float Luminance,
-		SKRect Bounds, float Radius, float Scale, SKColor Color, SKPointI WindowOrigin,
-		float Flare, float Edge, IslandSide Side, float RimStrength, nint Context);
-	private SKImage? _glassSurfaceSnapshot;
-	private SKRectI _glassSurfaceSnapshotBounds;
-	private GlassSurfaceCacheKey? _glassSurfaceSnapshotKey;
-	private GlassSurfaceCacheKey? _glassSurfacePendingKey;
-	private static readonly SKSamplingOptions NearestSampling = new(SKFilterMode.Nearest);
+	private readonly IslandGlassSurfaceCache _glassSurfaces = new();
 
 	private bool TryDrawLiquidGlassSurface(SKCanvas canvas, SKPath? path, SKRect bounds, float radius, float flare)
 	{
@@ -51,131 +39,16 @@ public sealed partial class IslandRenderer
 		}
 		var (deviceBounds, scale, radiusPixels, flarePixels, edge) = GetSurfaceShaderGeometry(canvas, bounds, radius, flare);
 		float rimStrength = GetGlassEdgeStrength(bounds) * (IsSideDocked() ? 0.5f : 1f);
-		var key = (backdrop.Image.UniqueId, backdrop.Origin, backdrop.Scale, backdrop.Luminance,
-			deviceBounds, radiusPixels, scale, Theme.Pill, WindowOrigin, flarePixels, edge, Side, rimStrength);
-		if (_glassSurfaceShader is null || _glassSurfaceShaderKey != key)
-		{
-			SKShader? shader = LiquidGlassShader.CreateGlassShader(backdrop, deviceBounds, radiusPixels, scale,
-				Theme.Pill, WindowOrigin, flarePixels, edge, Side, rimStrength);
-			_glassSurfaceShader?.Dispose();
-			_glassSurfaceShader = shader;
-			_glassSurfaceShaderKey = key;
-		}
-		if (_glassSurfaceShader != null)
-		{
-			// Raster canvases share the same shader output, so context 0 keys a CPU snapshot too.
-			nint contextHandle = canvas.Context != null ? (nint)canvas.Context.Handle : 0;
-			var cacheKey = new GlassSurfaceCacheKey(key.Item1, key.Item2, key.Item3, key.Item4, key.Item5, key.Item6,
-				key.Item7, key.Item8, key.Item9, key.Item10, key.Item11, key.Item12, key.Item13, contextHandle);
-			if (TryDrawGlassSurfaceSnapshot(canvas, path, bounds, radius, cacheKey))
-			{
-				return true;
-			}
-		}
-		else
-		{
-			DisposeGlassSurfaceSnapshot();
-		}
-		return _glassSurfaceShader != null && DrawShaderPath(canvas, path, bounds, radius, _glassSurfaceShader, deviceBounds, flarePixels);
+		SKShader? shader = _glassSurfaces.GetOrCreateShader(backdrop, deviceBounds, radiusPixels, scale,
+			Theme.Pill, WindowOrigin, flarePixels, edge, Side, rimStrength);
+		if (shader != null && _glassSurfaces.TryDrawSnapshot(canvas, path, bounds, radius))
+			return true;
+		return shader != null && DrawShaderPath(canvas, path, bounds, radius, shader, deviceBounds, flarePixels);
 	}
 
 	internal void ResetGlassSurfaceShader()
 	{
-		_glassSurfaceShader?.Dispose();
-		_glassSurfaceShader = null;
-		_glassSurfaceShaderKey = null;
-		DisposeGlassSurfaceSnapshot();
-	}
-
-	private bool TryDrawGlassSurfaceSnapshot(SKCanvas canvas, SKPath? path, SKRect surfaceBounds, float radius,
-		GlassSurfaceCacheKey key)
-	{
-		if (_glassSurfaceSnapshot == null || _glassSurfaceSnapshotKey != key)
-		{
-			if (_glassSurfacePendingKey != key)
-			{
-				DisposeGlassSurfaceSnapshot();
-				_glassSurfacePendingKey = key;
-				return false;
-			}
-			DisposeGlassSurfaceSnapshot();
-			if (!CaptureGlassSurfaceSnapshot(canvas, key))
-			{
-				_glassSurfacePendingKey = null;
-				return false;
-			}
-		}
-		int save = canvas.Save();
-		try
-		{
-			if (path is null)
-				ClipRoundRect(canvas, surfaceBounds, radius);
-			else
-				canvas.ClipPath(path, SKClipOperation.Intersect, antialias: true);
-			canvas.ResetMatrix();
-			canvas.DrawImage(_glassSurfaceSnapshot!, _glassSurfaceSnapshotBounds.Left, _glassSurfaceSnapshotBounds.Top,
-				NearestSampling);
-		}
-		finally
-		{
-			canvas.RestoreToCount(save);
-		}
-		return true;
-	}
-
-	private bool CaptureGlassSurfaceSnapshot(SKCanvas canvas, GlassSurfaceCacheKey key)
-	{
-		SKRect drawRect = IsSideDocked() ? SKRect.Inflate(key.Bounds, 2f, 2f + key.Flare) : SKRect.Inflate(key.Bounds, 2f + key.Flare, 2f);
-		int left = (int)MathF.Floor(drawRect.Left);
-		int top = (int)MathF.Floor(drawRect.Top);
-		int right = (int)MathF.Ceiling(drawRect.Right);
-		int bottom = (int)MathF.Ceiling(drawRect.Bottom);
-		int width = right - left;
-		int height = bottom - top;
-		if (width <= 0 || height <= 0 || width > 4096 || height > 4096 || (long)width * height > 4_000_000)
-		{
-			return false;
-		}
-		SKImageInfo info = new(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-		using SKSurfaceProperties properties = new(SKPixelGeometry.Unknown);
-		using SKSurface? surface = canvas.Context != null
-			? SKSurface.Create(canvas.Context, budgeted: true, info, properties)
-			: SKSurface.Create(info);
-		if (surface == null)
-		{
-			return false;
-		}
-		SKCanvas target = surface.Canvas;
-		target.Clear(SKColors.Transparent);
-		target.Translate(-left, -top);
-		var paint = _surfaceShaderPaint ??= new SKPaint { IsAntialias = true };
-		paint.Shader = _glassSurfaceShader;
-		try
-		{
-			target.DrawRect(drawRect, paint);
-		}
-		finally
-		{
-			paint.Shader = null;
-		}
-		SKImage? image = surface.Snapshot();
-		if (image == null)
-		{
-			return false;
-		}
-		_glassSurfaceSnapshot = image;
-		_glassSurfaceSnapshotBounds = new SKRectI(left, top, right, bottom);
-		_glassSurfaceSnapshotKey = key;
-		_glassSurfacePendingKey = null;
-		return true;
-	}
-
-	private void DisposeGlassSurfaceSnapshot()
-	{
-		_glassSurfaceSnapshot?.Dispose();
-		_glassSurfaceSnapshot = null;
-		_glassSurfaceSnapshotKey = null;
-		_glassSurfacePendingKey = null;
+		_glassSurfaces.ResetShader();
 	}
 
 	private bool TryDrawChromaSurface(SKCanvas canvas, SKPath? path, SKRect bounds, float radius, float flare,
@@ -208,7 +81,6 @@ public sealed partial class IslandRenderer
 		return shader != null && DrawShaderPath(canvas, path, bounds, radius, shader, deviceBounds, flarePixels);
 	}
 
-	private SKPaint? _surfaceShaderPaint;
 	private readonly ChromaCpuBitmapCache<ChromaCpuSurfaceKey> _chromaCpuSurface = new();
 	private SKBitmap? _chromaCpuMask;
 	private (SKRect Bounds, float Radius, float FlarePixels, IslandSide Side, bool HasPath,
@@ -374,7 +246,7 @@ public sealed partial class IslandRenderer
 	private bool DrawShaderPath(SKCanvas canvas, SKPath? path, SKRect surfaceBounds, float radius,
 		SKShader shader, SKRect bounds, float flarePixels)
 	{
-		var paint = _surfaceShaderPaint ??= new SKPaint { IsAntialias = true };
+		var paint = _glassSurfaces.Paint;
 		int save = canvas.Save();
 		try
 		{
