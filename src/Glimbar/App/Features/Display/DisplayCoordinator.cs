@@ -13,6 +13,7 @@ using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.Reminders;
 using Glimbar.App.Features.Settings;
 using Glimbar.App.Features.Shelf;
+using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Formatting;
@@ -22,6 +23,7 @@ using Glimbar.Core.UiSupport;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform;
 using Glimbar.Platform.Graphics;
+using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
 using Glimbar.Scene;
@@ -38,11 +40,9 @@ internal sealed class DisplayCoordinator
 	private readonly Func<double> _nowSeconds;
 	private readonly IslandMetrics _islandMetrics;
 	private bool _hiddenByUser;
-	private readonly Action<CardPanel> _setLastCardPanel;
-	private readonly Func<bool> _hasPrimaryTaskbarOverlay;
-	private readonly Action<Action<TaskbarOverlayController>> _forEachTaskbarOverlay;
-	private readonly Action _tickTaskbarGuard;
-	private readonly Action _notifyTaskbarDisplayChanged;
+  private readonly SettingsCoordinator _settingsCoordinator;
+  private readonly TaskbarOverlayCoordinator _taskbarOverlays;
+  private readonly TaskbarGuard _taskbarGuard;
 	private readonly DisplayBrightnessController _displayBrightnessController;
 	private readonly GraphicsRecoveryCoordinator _graphicsRecovery;
 	private readonly DesktopWidgetCoordinator _desktopWidgets;
@@ -57,13 +57,13 @@ internal sealed class DisplayCoordinator
 	private readonly FocusTimerCoordinator _focus;
 	private readonly DemoCoordinator _demo;
 	private readonly MediaCoordinator _media;
-	private readonly Func<bool> _shareSheetAvailable;
+  private readonly ShareSheetService _shareSheet;
 	private readonly Action _requestRedraw;
 	private readonly Action<IslandWindow, Hit, float, float> _handleIslandClick;
 	private readonly Action<IslandWindow, Hit, float, float> _handlePointerDrag;
 	private readonly Action<IslandWindow, int> _handleIslandMouseWheel;
 	private readonly Action<IslandWindow, int> _handleIslandWheelScroll;
-	private readonly Func<AppSettings, string> _resolveEffectiveSurface;
+  private readonly CardRecorderCoordinator _cardRecorder;
 	private readonly Action<IslandRenderer, AppSettings, ThemePalette> _applyRendererPreferences;
 	private readonly Action<CardPanelController, AppSettings> _applyPanelGeometry;
 	private readonly Action<IslandWindow> _applyAccessibilitySettings;
@@ -98,11 +98,9 @@ internal sealed class DisplayCoordinator
 		List<IslandWindow> islandWindows,
 		Func<double> nowSeconds,
 		IslandMetrics islandMetrics,
-		Action<CardPanel> setLastCardPanel,
-		Func<bool> hasPrimaryTaskbarOverlay,
-		Action<Action<TaskbarOverlayController>> forEachTaskbarOverlay,
-		Action tickTaskbarGuard,
-		Action notifyTaskbarDisplayChanged,
+    SettingsCoordinator settingsCoordinator,
+    TaskbarOverlayCoordinator taskbarOverlays,
+    TaskbarGuard taskbarGuard,
 		DisplayBrightnessController displayBrightnessController,
 		GraphicsRecoveryCoordinator graphicsRecovery,
 		DesktopWidgetCoordinator desktopWidgets,
@@ -117,13 +115,13 @@ internal sealed class DisplayCoordinator
 		FocusTimerCoordinator focus,
 		DemoCoordinator demo,
 		MediaCoordinator media,
-		Func<bool> shareSheetAvailable,
+    ShareSheetService shareSheet,
 		Action requestRedraw,
 		Action<IslandWindow, Hit, float, float> handleIslandClick,
 		Action<IslandWindow, Hit, float, float> handlePointerDrag,
 		Action<IslandWindow, int> handleIslandMouseWheel,
 		Action<IslandWindow, int> handleIslandWheelScroll,
-		Func<AppSettings, string> resolveEffectiveSurface,
+    CardRecorderCoordinator cardRecorder,
 		Action<IslandRenderer, AppSettings, ThemePalette> applyRendererPreferences,
 		Action<CardPanelController, AppSettings> applyPanelGeometry,
 		Action<IslandWindow> applyAccessibilitySettings,
@@ -133,11 +131,9 @@ internal sealed class DisplayCoordinator
 		_islandWindows = islandWindows;
 		_nowSeconds = nowSeconds;
 		_islandMetrics = islandMetrics;
-		_setLastCardPanel = setLastCardPanel;
-		_hasPrimaryTaskbarOverlay = hasPrimaryTaskbarOverlay;
-		_forEachTaskbarOverlay = forEachTaskbarOverlay;
-		_tickTaskbarGuard = tickTaskbarGuard;
-		_notifyTaskbarDisplayChanged = notifyTaskbarDisplayChanged;
+    _settingsCoordinator = settingsCoordinator;
+    _taskbarOverlays = taskbarOverlays;
+    _taskbarGuard = taskbarGuard;
 		_displayBrightnessController = displayBrightnessController;
 		_graphicsRecovery = graphicsRecovery;
 		_desktopWidgets = desktopWidgets;
@@ -152,18 +148,26 @@ internal sealed class DisplayCoordinator
 		_focus = focus;
 		_demo = demo;
 		_media = media;
-		_shareSheetAvailable = shareSheetAvailable;
+    _shareSheet = shareSheet;
 		_requestRedraw = requestRedraw;
 		_handleIslandClick = handleIslandClick;
 		_handlePointerDrag = handlePointerDrag;
 		_handleIslandMouseWheel = handleIslandMouseWheel;
 		_handleIslandWheelScroll = handleIslandWheelScroll;
-		_resolveEffectiveSurface = resolveEffectiveSurface;
+    _cardRecorder = cardRecorder;
 		_applyRendererPreferences = applyRendererPreferences;
 		_applyPanelGeometry = applyPanelGeometry;
 		_applyAccessibilitySettings = applyAccessibilitySettings;
 		_collectScreenFacts = collectScreenFacts;
 	}
+
+  private IEnumerable<TaskbarOverlayController> TaskbarOverlays()
+  {
+    if (_taskbarOverlays.PrimaryOverlay is { } primary)
+      yield return primary;
+    foreach (TaskbarOverlayController secondary in _taskbarOverlays.SecondaryOverlays)
+      yield return secondary;
+  }
 
 	internal bool ChromaActive => _chromaActive;
 
@@ -250,10 +254,10 @@ internal sealed class DisplayCoordinator
 		}
 		var list = _chromaTaskbars;
 		list.Clear();
-		_forEachTaskbarOverlay(overlay =>
+    foreach (TaskbarOverlayController overlay in TaskbarOverlays())
 		{
 			if (overlay.IsVisibleOrRevealing() && !overlay.IsHidden()) list.Add(overlay);
-		});
+    }
 		bool shownIsland = false;
 		if (list.Count == 0)
 			foreach (IslandWindow islandWindow in _islandWindows)
@@ -438,7 +442,7 @@ internal sealed class DisplayCoordinator
 				_capture.RefreshScreenshotSession(force: true);
 			}
 			if (_settings.DesktopWidgets.Count != 0) _desktopWidgets.RequestWidgetVisibilityCheck();
-			else if (_hasPrimaryTaskbarOverlay()) RedrawPrimaryIsland();
+      else if (_taskbarOverlays.PrimaryOverlay != null) RedrawPrimaryIsland();
 		};
 		window.ForegroundWatcher.OcclusionChanged += _ =>
 		{
@@ -470,10 +474,10 @@ internal sealed class DisplayCoordinator
 		window.HitLongPressed += (_, hit) => _controlList.Open(_controlList.MapIslandHitToControlListKind(hit.Kind));
 		window.ControlListDragged += _controlList.SmoothScroll;
 
-		var theme = ThemePalette.Resolve(_resolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom);
+    var theme = ThemePalette.Resolve(_cardRecorder.ResolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom);
 		_applyRendererPreferences(window.Renderer, _settings, theme);
 		window.SetAcrylicEnabled(window.Renderer.Theme.Acrylic);
-		window.Renderer.ShareSheetAvailable = _shareSheetAvailable();
+    window.Renderer.ShareSheetAvailable = _shareSheet.IsAvailable;
 		window.HoverDelay = global::Glimbar.Core.Media.Lyrics.HoverDelays.FromMilliseconds(_settings.HoverDelayMs);
 		_applyAccessibilitySettings(window);
 		_applyPanelGeometry(window.PanelController, _settings);
@@ -484,7 +488,7 @@ internal sealed class DisplayCoordinator
 	private void InitializePanelState(CardPanelController controller)
 	{
 		CardPanel lastPanel = (Enum.TryParse<CardPanel>(_settings.LastPanel, out var result) ? result : CardPanel.Media);
-		_setLastCardPanel(lastPanel);
+    _settingsCoordinator.TrackActiveCardPanel(lastPanel);
 		controller.LastPanel = lastPanel;
 		var media = _media.Session.Snapshot;
 		controller.SetMediaSessionAvailable(media.HasSession);
@@ -498,11 +502,11 @@ internal sealed class DisplayCoordinator
 	{
 		if (fullRebuild)
 		{
-			_tickTaskbarGuard();
+      _taskbarOverlays.TickTaskbarGuard();
 			_graphicsRecovery.RequestGraphicsAdapterRecheck();
 			_graphicsRecovery.ArmRepeat(_nowSeconds());
 			ScreenCaptureService.ResetCaptureBackends();
-			_notifyTaskbarDisplayChanged();
+      _taskbarGuard.NotifyDisplayChanged();
 		}
 		_desktopWidgets.Restore();
 		try
@@ -592,9 +596,9 @@ internal sealed class DisplayCoordinator
 			List<MonitorInfo> list = Win32NativeApi.EnumerateMonitors();
 			if (list.Count != 0)
 			{
-				if (_hasPrimaryTaskbarOverlay())
+        if (_taskbarOverlays.PrimaryOverlay != null)
 				{
-					_tickTaskbarGuard();
+          _taskbarOverlays.TickTaskbarGuard();
 				}
 				NativeRect newBounds = list[Win32NativeApi.FindMonitorIndex(list, _settings.Monitor)].Bounds;
 				NativeRect currentBounds = _islandWindows[0].Monitor.Bounds;
