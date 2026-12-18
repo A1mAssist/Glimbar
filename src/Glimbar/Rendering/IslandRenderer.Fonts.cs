@@ -20,7 +20,6 @@ public sealed partial class IslandRenderer
 		ClearGlyphAtlasCache();
 		ClearFontAndLayoutCaches();
 		DisposePanelFonts();
-		ResetDayClockResources(false);
 		ResetTileCaches(false);
 
 		_titleFont = CreateFont(SKFontStyleWeight.SemiBold, _metrics.TitleSize);

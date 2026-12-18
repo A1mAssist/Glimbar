@@ -793,7 +793,6 @@ public sealed partial class IslandRenderer
 		ClearClipboardFileGradientShaders();
 		ClearNoticeIconGradientShaders();
 		ClearWeatherGlowShaders();
-		ClearCalendarDayGradientShader();
 		ClearTileShaders();
 		ClearShelfPreviewShaders();
 		ClearCometGradientShader();

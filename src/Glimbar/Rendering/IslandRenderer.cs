@@ -270,18 +270,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private bool _wasSparkling;
 
-	private SKFont? _dayClockFont;
-
-	private SKFont? _dayClockCaptionFont;
-
-	private float _dayClockFontScale = -1f;
-
-	private SKSurface? _dateTileSurface;
-
-	private (float Size, float Width) _dayClockWidthCache;
-
-	private SKSurface? _calendarTileSurface;
-
 	public Hit PressedHit { get; set; } = Hit.None;
 
 	public bool NeedsAnimationFrame { get; private set; }
@@ -658,6 +646,11 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	SKColor IIslandPaintContext.TileNegativeRed => _tileNegativeRed;
 	string[] IIslandPaintContext.WrapPreviewText(string text, SKFont font, float width, int maxLines) =>
 		WrapPreviewText(text, font, width, maxLines);
+	float IIslandPaintContext.MeasureSpacedText(SKFont font, string text, float spacing) => MeasureSpacedText(font, text, spacing);
+	void IIslandPaintContext.DrawCenteredSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing) =>
+		DrawCenteredSpacedText(canvas, text, x, y, font, spacing);
+	void IIslandPaintContext.DrawLeftAlignedSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing) =>
+		DrawLeftAlignedSpacedText(canvas, text, x, y, font, spacing);
 	void IIslandPaintContext.RequestAnimationFrameIfMotionEnabled(string asker) =>
 		RequestAnimationFrameIfMotionEnabled(asker);
 	void IIslandPaintContext.ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => ClipRoundRect(canvas, rect, radius);

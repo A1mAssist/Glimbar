@@ -196,7 +196,6 @@
       "IslandRenderer.AxisRect.cs",
       "IslandRenderer.BarFrame.cs",
       "IslandRenderer.Buttons.cs",
-      "IslandRenderer.CalendarWidgets.cs",
       "IslandRenderer.Calls.cs",
       "IslandRenderer.Captures.cs",
       "IslandRenderer.Clipboard.cs",
@@ -208,7 +207,6 @@
       "IslandRenderer.Companion.cs",
       "IslandRenderer.ControlLists.cs",
       "IslandRenderer.Controls.cs",
-      "IslandRenderer.DayClock.cs",
       "IslandRenderer.EmberParticle.cs",
       "IslandRenderer.FileTypes.cs",
       "IslandRenderer.Fonts.cs",
@@ -278,9 +276,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 396,
-      "methods": 710,
-      "nonEmptyLines": 15311
+      "fields": 389,
+      "methods": 691,
+      "nonEmptyLines": 14858
     }
   }
 }

@@ -26,6 +26,9 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	SKColor SubtleWhite { get; }
 	SKColor TranslucentWhite { get; }
 	string[] WrapPreviewText(string text, SKFont font, float width, int maxLines);
+	float MeasureSpacedText(SKFont font, string text, float spacing);
+	void DrawCenteredSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing);
+	void DrawLeftAlignedSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing);
 	SKColor TilePositiveGreen { get; }
 	SKColor TileNegativeRed { get; }
 	void RequestAnimationFrameIfMotionEnabled(string asker);

@@ -71,7 +71,7 @@ public sealed partial class IslandRenderer
 		switch (WidgetTypeRules.ForDisplay(tile, content.Extras.ClockStyle))
 		{
 			case WidgetTiles.Date:
-				DrawCalendarWidget(canvas, bounds, opacity, content, now);
+				_painters.Calendar.DrawCalendarWidget(canvas, bounds, opacity, content, now);
 				break;
 			case WidgetTiles.Timer:
 				_painters.FocusTimer.Draw(canvas, bounds, opacity, content, pointer);
@@ -106,7 +106,7 @@ public sealed partial class IslandRenderer
 				_painters.Battery.Draw(canvas, bounds, opacity, content, pointer);
 				break;
 			case WidgetTiles.DayClock:
-				DrawDayClockWidget(canvas, bounds, opacity, now);
+				_painters.Calendar.DrawDayClockWidget(canvas, bounds, opacity, now);
 				break;
 			case WidgetTiles.AnalogClock:
 				_painters.Clock.DrawAnalogWidget(canvas, bounds, opacity, now);
@@ -121,7 +121,7 @@ public sealed partial class IslandRenderer
 				_painters.Note.Draw(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Countdown:
-				DrawCountdownWidget(canvas, bounds, opacity, content.Extras, now);
+				_painters.Calendar.DrawCountdownWidget(canvas, bounds, opacity, content.Extras, now);
 				break;
 			case WidgetTiles.Calculator:
 				_painters.Calculator.Draw(canvas, bounds, opacity, content.Extras);
@@ -148,7 +148,7 @@ public sealed partial class IslandRenderer
 				DrawSunTimesTile(canvas, bounds, opacity, content.Weather, now);
 				break;
 			case WidgetTiles.Progress:
-				DrawTimeProgressWidget(canvas, bounds, opacity, now);
+				_painters.Calendar.DrawTimeProgressWidget(canvas, bounds, opacity, now);
 				break;
 			case WidgetTiles.MusicCover:
 				DrawCoverWidget(canvas, bounds, opacity);

@@ -77,7 +77,6 @@ public sealed partial class IslandRenderer
 		ClearWidgetSurfaceCache();
 		ClearChromaImageCache();
 		DisposeChromaCpuSurface();
-		ResetDayClockResources(true);
 		ResetTileCaches(true);
 		if (_previousTrackPath.IsValueCreated)
 		{

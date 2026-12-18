@@ -35,6 +35,9 @@ public sealed partial class IslandRenderer
 	public TilePicture? RenderAnalogClockPicture(DateTimeOffset now, float deviceScale, int sizePercent, string inkColor) =>
 		_painters.Clock.RenderAnalogClockPicture(now, deviceScale, sizePercent, inkColor);
 
+	public TilePicture? RenderDayClockPicture(DateTimeOffset now, float deviceScale, int sizePercent, string inkColor, string style = "classic") =>
+		_painters.Calendar.RenderDayClockPicture(now, deviceScale, sizePercent, inkColor, style);
+
 	public TilePicture? RenderWidgetPicture(WidgetTiles tile, PanelContent content, DateTimeOffset now,
 		float pixelScale, float sizeScale = 1f, DesktopView? desktop = null)
 	{

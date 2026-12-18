@@ -53,6 +53,12 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 	protected string EllipsizeText(string text, SKFont font, float maxWidth) => Context.EllipsizeText(text, font, maxWidth);
 	protected string[] WrapPreviewText(string text, SKFont font, float width, int maxLines) =>
 		Context.WrapPreviewText(text, font, width, maxLines);
+	protected float MeasureSpacedText(SKFont font, string text, float spacing) =>
+		Context.MeasureSpacedText(font, text, spacing);
+	protected void DrawCenteredSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing) =>
+		Context.DrawCenteredSpacedText(canvas, text, x, y, font, spacing);
+	protected void DrawLeftAlignedSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing) =>
+		Context.DrawLeftAlignedSpacedText(canvas, text, x, y, font, spacing);
 	protected void DrawText(SKCanvas canvas, string text, float x, float y, SKTextAlign alignment, SKFont font, SKPaint paint) =>
 		Context.DrawText(canvas, text, x, y, alignment, font, paint);
 	protected void DrawRoundRect(SKCanvas canvas, SKRect rect, float radius, SKPaint paint) =>
