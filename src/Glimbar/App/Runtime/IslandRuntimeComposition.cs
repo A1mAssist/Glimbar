@@ -1024,8 +1024,6 @@ internal sealed class IslandRuntimeComposition
 
 	private void ScheduleSettledRedraw() => _panelCoordinator.ScheduleSettledRedraw();
 
-	private bool IsCardWarmUpActive(double nowSeconds) => _cardWarmUp.IsActive(nowSeconds);
-
 	private void HandleTimerClick(IslandHit kind) => _widgets.HandleTimerClick(kind);
 
 	private TaskbarOverlayList GetTaskbarOverlays() => _taskbarLayout.GetTaskbarOverlays();
