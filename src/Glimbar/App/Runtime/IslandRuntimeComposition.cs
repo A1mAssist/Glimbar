@@ -1014,21 +1014,19 @@ internal sealed class IslandRuntimeComposition
 			focus,
 			reminders,
 			notifications,
-			_settingsCoordinator.OpenSettingsWindow,
+			_settingsCoordinator,
 			RequestShutdown,
-			LaunchPinnedApp,
+			_start,
 			() => _redraw.Request(),
-			taskbarMenu.SetTaskbarMenuOpen,
+			taskbarMenu,
 			PostToMainThread,
 			() =>
 			{
 				_display.HiddenByUser = false;
 				phoneShare.Open(IslandWindow, false, uptimeStopwatch.Elapsed.TotalSeconds);
 			},
-			() => _taskbarShellHost,
-			bar => _taskbarScenes.GetScene(bar),
-			() => _primaryTaskbarOverlay,
-			() => _secondaryTaskbarOverlays,
+			_taskbarOverlays,
+			_taskbarScenes,
 			_taskbarWorkAreaBroker,
 			taskbarGuard,
 			trayIconReader,
