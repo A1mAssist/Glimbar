@@ -10,9 +10,14 @@ using Glimbar.Core.Integrations;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.UiSupport;
 using Glimbar.Core.Wallpaper;
+using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Capture;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Features.PhoneShare;
 using Glimbar.App.Features.Settings;
 using Glimbar.App.Features.Taskbar;
+using Glimbar.App.Features.Wallpaper;
+using Glimbar.App.Features.Widgets;
 using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
 using Glimbar.Windowing;
@@ -26,26 +31,23 @@ internal sealed class PerformanceDiagnosticsCoordinator
 	private static readonly bool TraceMemory;
 	private static readonly AppDirectories AppLocations;
 
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<IReadOnlyList<IslandWindow>> _islandWindows;
-	private readonly Func<double> _nowSeconds;
-	private readonly Func<bool> _isOnBatteryPower;
-	private readonly Func<bool> _cardRecorderActive;
-	private readonly Func<double> _playingWallpaperFrameRate;
-	private readonly Func<WallpaperAction> _wallpaperAction;
-	private readonly Func<IslandWindow, bool> _isFlyoutOnMonitor;
-  private readonly TaskbarOverlayCoordinator _taskbarOverlays;
-	private readonly Action<bool, bool, bool, bool, double> _syncCapturePolicy;
-	private readonly Action<bool, double> _setPhoneShareGlassEffect;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
+	private readonly Stopwatch _uptimeStopwatch;
 	private readonly bool _lowEndHardware;
-	private readonly Func<int> _visibleDesktopWidgets;
-	private readonly Func<bool> _taskbarShown;
-	private readonly Func<IslandMode> _islandMode;
+	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
   private readonly MemoryCoordinator _memory;
   private readonly SettingsCoordinator _settingsCoordinator;
 	private readonly Action _simulateDeviceLoss;
 	private readonly Func<LoopReportSample> _reportSample;
 	private readonly Func<bool, bool, bool, LoopSlowPassSample> _slowPassSample;
+	// Built later in composition; diagnostics only reads them once the frame loop runs.
+	private DisplayCoordinator _display = null!;
+	private CardRecorderCoordinator _cardRecorder = null!;
+	private WallpaperCoordinator _wallpaper = null!;
+	private TaskbarFlyoutCoordinator _taskbarFlyouts = null!;
+	private CaptureCoordinator _capture = null!;
+	private PhoneShareCoordinator _phoneShare = null!;
+	private DesktopWidgetCoordinator _desktopWidgets = null!;
 
 	private double _nextOverlayModuleCheckAt;
 	private int _overlayModuleScanPending;
@@ -63,42 +65,20 @@ internal sealed class PerformanceDiagnosticsCoordinator
 	}
 
 	internal PerformanceDiagnosticsCoordinator(
-		Func<AppSettings> settings,
-		Func<IReadOnlyList<IslandWindow>> islandWindows,
-		Func<double> nowSeconds,
-		Func<bool> isOnBatteryPower,
-		Func<bool> cardRecorderActive,
-		Func<double> playingWallpaperFrameRate,
-		Func<WallpaperAction> wallpaperAction,
-		Func<IslandWindow, bool> isFlyoutOnMonitor,
-    TaskbarOverlayCoordinator taskbarOverlays,
-		Action<bool, bool, bool, bool, double> syncCapturePolicy,
-		Action<bool, double> setPhoneShareGlassEffect,
+		IReadOnlyList<IslandWindow> islandWindows,
+		Stopwatch uptimeStopwatch,
 		bool lowEndHardware,
-		Func<int> visibleDesktopWidgets,
-		Func<bool> taskbarShown,
-		Func<IslandMode> islandMode,
+    TaskbarOverlayCoordinator taskbarOverlays,
     MemoryCoordinator memory,
     SettingsCoordinator settingsCoordinator,
 		Action simulateDeviceLoss,
 		Func<LoopReportSample> reportSample,
 		Func<bool, bool, bool, LoopSlowPassSample> slowPassSample)
 	{
-		_settings = settings;
 		_islandWindows = islandWindows;
-		_nowSeconds = nowSeconds;
-		_isOnBatteryPower = isOnBatteryPower;
-		_cardRecorderActive = cardRecorderActive;
-		_playingWallpaperFrameRate = playingWallpaperFrameRate;
-		_wallpaperAction = wallpaperAction;
-		_isFlyoutOnMonitor = isFlyoutOnMonitor;
-    _taskbarOverlays = taskbarOverlays;
-		_syncCapturePolicy = syncCapturePolicy;
-		_setPhoneShareGlassEffect = setPhoneShareGlassEffect;
+		_uptimeStopwatch = uptimeStopwatch;
 		_lowEndHardware = lowEndHardware;
-		_visibleDesktopWidgets = visibleDesktopWidgets;
-		_taskbarShown = taskbarShown;
-		_islandMode = islandMode;
+    _taskbarOverlays = taskbarOverlays;
     _memory = memory;
     _settingsCoordinator = settingsCoordinator;
 		_simulateDeviceLoss = simulateDeviceLoss;
@@ -106,13 +86,33 @@ internal sealed class PerformanceDiagnosticsCoordinator
 		_slowPassSample = slowPassSample;
 	}
 
+	internal void AttachCollaborators(
+		DisplayCoordinator display,
+		CardRecorderCoordinator cardRecorder,
+		WallpaperCoordinator wallpaper,
+		TaskbarFlyoutCoordinator taskbarFlyouts,
+		CaptureCoordinator capture,
+		PhoneShareCoordinator phoneShare,
+		DesktopWidgetCoordinator desktopWidgets)
+	{
+		_display = display;
+		_cardRecorder = cardRecorder;
+		_wallpaper = wallpaper;
+		_taskbarFlyouts = taskbarFlyouts;
+		_capture = capture;
+		_phoneShare = phoneShare;
+		_desktopWidgets = desktopWidgets;
+	}
+
+	private AppSettings _settings => _settingsCoordinator.Current;
+
 	internal (bool On, double Fps) GlassCaptureState => (_fpsCounterState.On, _fpsCounterState.Fps);
 
 	internal LoopDiagnosticsTracker StartLoopDiagnostics(double nowSeconds) =>
-    new LoopDiagnosticsTracker(nowSeconds, _nowSeconds, context => _memory.LogMemoryGrowth(context), _settingsCoordinator.Store.QueueEdit, _simulateDeviceLoss, _reportSample, _slowPassSample);
+    new LoopDiagnosticsTracker(nowSeconds, () => _uptimeStopwatch.Elapsed.TotalSeconds, context => _memory.LogMemoryGrowth(context), _settingsCoordinator.Store.QueueEdit, _simulateDeviceLoss, _reportSample, _slowPassSample);
 
 	private bool ShouldCaptureIslandGlass() =>
-		ThemePalette.UsesGlassBlur(_settings().Surface) && !_cardRecorderActive();
+		ThemePalette.UsesGlassBlur(_settings.Surface) && !_cardRecorder.Active;
 
 	internal void DetectOverlayModules(double nowSeconds)
 	{
@@ -158,36 +158,37 @@ internal sealed class PerformanceDiagnosticsCoordinator
 	}
 
 	internal double GetMotionFrameStepIntervalSeconds() =>
-		GetMotionFrameStepIntervalSeconds(_isOnBatteryPower(), _playingWallpaperFrameRate());
+		GetMotionFrameStepIntervalSeconds(_display.IsOnBatteryPower(), _wallpaper.PlayingFrameRate);
 
 	private double GetMotionFrameStepIntervalSeconds(bool onBattery, double playingWallpaperFrameRate)
 	{
-		int targetFps = _settings().Motion switch
+		int targetFps = _settings.Motion switch
 		{
 			"fluid" => 45,
 			"saver" => 12,
 			_ => onBattery ? 15 : 30
 		};
-		return PerformanceBudget.ClampStepInterval(targetFps, _settings().Motion, onBattery,
+		return PerformanceBudget.ClampStepInterval(targetFps, _settings.Motion, onBattery,
 			_lowEndHardware, playingWallpaperFrameRate);
 	}
 
 	internal void UpdatePerformanceBudget()
 	{
 		bool captureGlass = ShouldCaptureIslandGlass();
-		bool freezeGlass = captureGlass && CaptureCoordinator.CaptureGlassSnapshot && _nowSeconds() > 8;
-		bool onBattery = _isOnBatteryPower();
-		double playingWallpaperFrameRate = _playingWallpaperFrameRate();
+		bool freezeGlass = captureGlass && CaptureCoordinator.CaptureGlassSnapshot && _uptimeStopwatch.Elapsed.TotalSeconds > 8;
+		bool onBattery = _display.IsOnBatteryPower();
+		double playingWallpaperFrameRate = _wallpaper.PlayingFrameRate;
 		double motionStepInterval = GetMotionFrameStepIntervalSeconds(onBattery, playingWallpaperFrameRate);
-		ScreenCaptureService.QualityScale = PerformanceBudget.GetQualityScale(_lowEndHardware, _settings().Motion, onBattery);
-		WallpaperFrameService.FrameIntervalMs = PerformanceBudget.GetFrameCap(_settings().Motion, onBattery, _lowEndHardware);
-		ScreenCaptureService.WallpaperFrameIntervalMs = PerformanceBudget.GetTargetFrameRate(_settings().Motion, onBattery, _lowEndHardware, playingWallpaperFrameRate);
+		ScreenCaptureService.QualityScale = PerformanceBudget.GetQualityScale(_lowEndHardware, _settings.Motion, onBattery);
+		WallpaperFrameService.FrameIntervalMs = PerformanceBudget.GetFrameCap(_settings.Motion, onBattery, _lowEndHardware);
+		ScreenCaptureService.WallpaperFrameIntervalMs = PerformanceBudget.GetTargetFrameRate(_settings.Motion, onBattery, _lowEndHardware, playingWallpaperFrameRate);
 		bool cardShowing = false;
 		bool atRest = true;
-		foreach (IslandWindow window in _islandWindows())
+		foreach (IslandWindow window in _islandWindows)
 		{
-			window.UpdateGlassCapture(captureGlass, motionStepInterval, freezeGlass, _settings().Motion, onBattery);
-			bool flyoutOnMonitor = _isFlyoutOnMonitor(window);
+			window.UpdateGlassCapture(captureGlass, motionStepInterval, freezeGlass, _settings.Motion, onBattery);
+			bool flyoutOnMonitor = _taskbarOverlays.PrimaryOverlay is not null
+				&& _taskbarFlyouts.IsFlyoutOnMonitor(window.Monitor.Bounds);
 			window.SetBackdropFrozen(flyoutOnMonitor);
 			if (!window.IsHidden && (window.PanelController.Mode == IslandMode.Expanded || window.PanelController.Expansion > 0.01f))
 				cardShowing = true;
@@ -200,24 +201,24 @@ internal sealed class PerformanceDiagnosticsCoordinator
 		if (captureSettings != _fpsCounterState)
 		{
 			_fpsCounterState = captureSettings;
-			_setPhoneShareGlassEffect(captureSettings.On, captureSettings.Fps);
+			_phoneShare.SetGlassEffect(captureSettings.On, captureSettings.Fps);
 		}
 
-		bool snapshotSettled = CaptureCoordinator.CaptureGlassSnapshot && _nowSeconds() > 10;
-		if (WindowCaptureService.SetGlassInRecordingsEnabled(_settings().GlassInRecordings && BorderlessCapturePermission.IsAccessGranted()))
+		bool snapshotSettled = CaptureCoordinator.CaptureGlassSnapshot && _uptimeStopwatch.Elapsed.TotalSeconds > 10;
+		if (WindowCaptureService.SetGlassInRecordingsEnabled(_settings.GlassInRecordings && BorderlessCapturePermission.IsAccessGranted()))
 		{
 			AppLogger.Log(WindowCaptureService.IsWindowCaptureEnabled() ? "Glass: now in screenshots and recordings (window capture)" : "Glass: reads the screen again");
 			UiDispatcher.Post(CaptureExclusionState.RefreshExcludedWindowAffinities);
 			UiDispatcher.Post(GlimbarDrawerWindow.RefreshWindowDisplayAffinities);
       _taskbarOverlays.ResetTaskbarOverlays();
 		}
-		if (CaptureExclusionState.SetHideFromCaptures(_settings().HideFromCaptures))
+		if (CaptureExclusionState.SetHideFromCaptures(_settings.HideFromCaptures))
 		{
 			UiDispatcher.Post(GlimbarDrawerWindow.RefreshWindowDisplayAffinities);
       _taskbarOverlays.ResetTaskbarOverlays();
 		}
 
-		_syncCapturePolicy(captureGlass, snapshotSettled, cardShowing, atRest, _nowSeconds());
+		_capture.SyncCapturePolicy(captureGlass, snapshotSettled, cardShowing, atRest, _uptimeStopwatch.Elapsed.TotalSeconds);
 	}
 
 	internal void LogPerformanceDiagnostics(double nowSeconds)
@@ -238,10 +239,12 @@ internal sealed class PerformanceDiagnosticsCoordinator
 		double privateWorkingSetMb = ProcessMemoryReader.TryReadCurrent(out var counters)
 			? counters.PrivateWorkingSetSize / 1048576.0
 			: -1.0;
-		int visibleWidgets = _visibleDesktopWidgets();
-		AppLogger.Log($"mem: {privateWorkingSetMb:0} MB private, {BytesToMegabytes(GC.GetTotalMemory(forceFullCollection: false)):0} MB managed; wallpaper {_wallpaperAction()}, " +
+		int visibleWidgets = _settings.DesktopWidgets.Count(widget => _desktopWidgets.IsOnScreen(widget.Tile));
+		bool taskbarShown = _taskbarOverlays.PrimaryOverlay is { } taskbar && !taskbar.IsHidden();
+		IslandMode islandMode = _islandWindows[0].PanelController.Mode;
+		AppLogger.Log($"mem: {privateWorkingSetMb:0} MB private, {BytesToMegabytes(GC.GetTotalMemory(forceFullCollection: false)):0} MB managed; wallpaper {_wallpaper.LastAction}, " +
 			$"widget follow {(WallpaperFrameService.IsCaptureRunning() ? "reading" : "off")}, widgets in view {visibleWidgets}, " +
-			$"bar {(_taskbarShown() ? "shown" : "hidden")}, island {_islandMode()}, " +
+			$"bar {(taskbarShown ? "shown" : "hidden")}, island {islandMode}, " +
 			$"window feeds {WindowCaptureService.GetActiveSessionCount()}" + deltas);
 	}
 

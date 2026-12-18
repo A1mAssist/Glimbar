@@ -507,23 +507,10 @@ internal sealed class IslandRuntimeComposition
 			},
 			() => altTabRing.CheckForAdapterChange());
 		performance = new PerformanceDiagnosticsCoordinator(
-			() => _settings,
-			() => _islandWindows,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			IsOnBatteryPower,
-			() => cardRecorder!.Active,
-			() => _wallpaper!.PlayingFrameRate,
-			() => _wallpaper!.LastAction,
-			window => _primaryTaskbarOverlay is not null &&
-				taskbarFlyouts!.IsFlyoutOnMonitor(window.Monitor.Bounds),
-      _taskbarOverlays,
-			(captureGlass, snapshotSettled, cardShowing, atRest, now) =>
-				capture!.SyncCapturePolicy(captureGlass, snapshotSettled, cardShowing, atRest, now),
-			(on, fps) => phoneShare!.SetGlassEffect(on, fps),
+			_islandWindows,
+			uptimeStopwatch,
 			isLowEndHardware,
-			() => _settings.DesktopWidgets.Count(widget => desktopWidgets.IsOnScreen(widget.Tile)),
-			() => _primaryTaskbarOverlay is { } bar && !bar.IsHidden(),
-			() => IslandWindow.PanelController.Mode,
+      _taskbarOverlays,
       memory,
       _settingsCoordinator,
 			() =>
@@ -988,6 +975,7 @@ internal sealed class IslandRuntimeComposition
 			taskbarFlyouts,
 			taskbarMenu);
 		_taskbarScenes.AttachCollaborators(_taskbarLayout, _media);
+		performance.AttachCollaborators(_display, cardRecorder, _wallpaper, taskbarFlyouts, capture, phoneShare, desktopWidgets);
 		backgroundServices = new BackgroundServicesCoordinator(
 			() => _settings,
 			() => _islandWindows,
