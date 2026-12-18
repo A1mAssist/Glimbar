@@ -28,7 +28,7 @@ using Glimbar.Windowing;
 
 namespace Glimbar.App.Features.Background;
 
-internal sealed class BackgroundServicesCoordinator
+internal sealed class BackgroundServicesCoordinator : IDisposable
 {
 	private readonly Func<AppSettings> _settings;
 	private readonly Func<IReadOnlyList<IslandWindow>> _islandWindows;
@@ -183,6 +183,18 @@ internal sealed class BackgroundServicesCoordinator
 		_phoneShare.Wire();
 		_proxyCoordinator.Wire();
 		_media.Wire();
+		_cardRecorder.Subscribe();
+	}
+
+	public void Dispose()
+	{
+		_capture.Dispose();
+		_pinnedAppLauncher.Dispose();
+		_exportFolderWatcher.Dispose();
+		_cardRecorder.Dispose();
+		_notifyEndpoint.Dispose();
+		_priceTicker?.Dispose();
+		_phoneShare.Dispose();
 	}
 
 	internal static bool ShouldSyncAgentPort(AppSettings settings, AppSettings? previous) =>

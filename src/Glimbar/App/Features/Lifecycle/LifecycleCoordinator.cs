@@ -89,18 +89,12 @@ internal sealed class LifecycleCoordinator : IDisposable
 	private readonly AgentsCoordinator _agents;
 	private readonly OnboardingCoordinator _onboarding;
 	private readonly DemoCoordinator _demo;
-	private readonly CardRecorderCoordinator _cardRecorder;
 	private readonly TaskbarLayoutCoordinator _taskbarLayout;
 	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
 	private readonly ControlListCoordinator _controlList;
 	private readonly WallpaperCoordinator _wallpaper;
 	private readonly DesktopSnowCoordinator _desktopSnow;
 	private readonly RemindersCoordinator _reminders;
-	private readonly CaptureCoordinator _capture;
-	private readonly PinnedAppLauncher _pinnedAppLauncher;
-	private readonly ExportFolderWatcher _exportFolderWatcher;
-	private readonly NotifyEndpointServer _notifyEndpoint;
-	private readonly PhoneShareCoordinator _phoneShare;
 	private readonly ProxyCoordinator _proxyCoordinator;
 	private readonly ScreenTimeTracker _screenTimeTracker;
 	private readonly DesktopWidgetCoordinator _desktopWidgets;
@@ -155,18 +149,12 @@ internal sealed class LifecycleCoordinator : IDisposable
 		AgentsCoordinator agents,
 		OnboardingCoordinator onboarding,
 		DemoCoordinator demo,
-		CardRecorderCoordinator cardRecorder,
 		TaskbarLayoutCoordinator taskbarLayout,
 		TaskbarOverlayCoordinator taskbarOverlays,
 		ControlListCoordinator controlList,
 		WallpaperCoordinator wallpaper,
 		DesktopSnowCoordinator desktopSnow,
 		RemindersCoordinator reminders,
-		CaptureCoordinator capture,
-		PinnedAppLauncher pinnedAppLauncher,
-		ExportFolderWatcher exportFolderWatcher,
-		NotifyEndpointServer notifyEndpoint,
-		PhoneShareCoordinator phoneShare,
 		ProxyCoordinator proxyCoordinator,
 		ScreenTimeTracker screenTimeTracker,
 		DesktopWidgetCoordinator desktopWidgets,
@@ -217,18 +205,12 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_agents = agents;
 		_onboarding = onboarding;
 		_demo = demo;
-		_cardRecorder = cardRecorder;
 		_taskbarLayout = taskbarLayout;
 		_taskbarOverlays = taskbarOverlays;
 		_controlList = controlList;
 		_wallpaper = wallpaper;
 		_desktopSnow = desktopSnow;
 		_reminders = reminders;
-		_capture = capture;
-		_pinnedAppLauncher = pinnedAppLauncher;
-		_exportFolderWatcher = exportFolderWatcher;
-		_notifyEndpoint = notifyEndpoint;
-		_phoneShare = phoneShare;
 		_proxyCoordinator = proxyCoordinator;
 		_screenTimeTracker = screenTimeTracker;
 		_desktopWidgets = desktopWidgets;
@@ -277,7 +259,6 @@ internal sealed class LifecycleCoordinator : IDisposable
 		SubscribeHotkeysAndWidgets(window);
 		StartPrivacyAndSharing(window);
 		_backgroundServices.WireBackgroundServices();
-		_cardRecorder.Subscribe();
 		_settingsPreferences.ApplySettings(_settings, null);
 		StartupRegistration.RepairStartupPath();
 		if (OpenSettingsOnStartup)
@@ -525,7 +506,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_settingsPreferences.ApplyPendingSettings(shuttingDown: true);
 		_settingsStore.Dispose(); _windowServices.Dispose();
 		SystemEvents.UserPreferenceChanged -= HandleUserPreferenceChanged;
-		DisposeBackgroundServices();
+		_backgroundServices.Dispose();
 		_controlList.Dispose();
 		_connectivity.Dispose();
 		_power.Dispose();
@@ -577,14 +558,4 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_islandWindows.Clear();
 	}
 
-	private void DisposeBackgroundServices()
-	{
-		_capture.Dispose();
-		_pinnedAppLauncher.Dispose();
-		_exportFolderWatcher.Dispose();
-		_cardRecorder.Dispose();
-		_notifyEndpoint.Dispose();
-		_backgroundServices.PriceTicker?.Dispose();
-		_phoneShare.Dispose();
-	}
 }
