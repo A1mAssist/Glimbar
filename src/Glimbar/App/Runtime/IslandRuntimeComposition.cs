@@ -302,9 +302,8 @@ internal sealed class IslandRuntimeComposition
 			quickSettings,
 			panelState,
 			InvalidateIsland,
-			OpenPath,
-			audio.CloseDevicePicker,
-			() => uptimeStopwatch.Elapsed.TotalSeconds);
+			audio,
+			uptimeStopwatch);
 		_taskbarScenes = new TaskbarSceneCoordinator(
 			_settingsStore,
       _taskbarOverlays,

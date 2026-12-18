@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
+using Glimbar.App.Features.Notifications;
 using Glimbar.Core.Devices;
 using Glimbar.Core.Protocol;
 using Glimbar.Rendering;
@@ -18,9 +20,8 @@ internal sealed class ControlListCoordinator : IDisposable
 	private readonly QuickSettingsCoordinator _quickSettings;
 	private readonly IslandPanelState _panelState;
 	private readonly Action _invalidateIsland;
-	private readonly Action<string> _openPath;
-	private readonly Action _closeDevicePicker;
-	private readonly Func<double> _nowSeconds;
+	private readonly AudioCoordinator _audio;
+	private readonly Stopwatch _uptimeStopwatch;
 	private ControlListKind _kind;
 	private IReadOnlyList<(ControlListRow Row, Action? Click)> _rows = [];
 	private IReadOnlyList<ControlListRow> _displayRows = [];
@@ -36,18 +37,16 @@ internal sealed class ControlListCoordinator : IDisposable
 		QuickSettingsCoordinator quickSettings,
 		IslandPanelState panelState,
 		Action invalidateIsland,
-		Action<string> openPath,
-		Action closeDevicePicker,
-		Func<double> nowSeconds)
+		AudioCoordinator audio,
+		Stopwatch uptimeStopwatch)
 	{
 		_connectivity = connectivity;
 		_power = power;
 		_quickSettings = quickSettings;
 		_panelState = panelState;
 		_invalidateIsland = invalidateIsland;
-		_openPath = openPath;
-		_closeDevicePicker = closeDevicePicker;
-		_nowSeconds = nowSeconds;
+		_audio = audio;
+		_uptimeStopwatch = uptimeStopwatch;
 		_connectivity.Changed += OnConnectivityChanged;
 		_power.Changed += OnPowerChanged;
 	}
@@ -92,9 +91,9 @@ internal sealed class ControlListCoordinator : IDisposable
 	internal void Open(ControlListKind kind)
 	{
 		Close();
-		_closeDevicePicker();
+		_audio.CloseDevicePicker();
 		_kind = kind;
-		_openedAt = _nowSeconds();
+		_openedAt = _uptimeStopwatch.Elapsed.TotalSeconds;
 		_wifiScanTakingLong = false;
 		_connectivity.ResetControlList(_openedAt);
 		if (kind == ControlListKind.PowerPlans) _power.RefreshPowerPlans();
@@ -157,7 +156,7 @@ internal sealed class ControlListCoordinator : IDisposable
 
 	internal void OpenSettings()
 	{
-		_openPath(_kind switch
+		NotificationCoordinator.OpenPath(_kind switch
 		{
 			ControlListKind.WiFi => "ms-settings:network-wifi",
 			ControlListKind.Bluetooth => "ms-settings:bluetooth",
@@ -256,9 +255,9 @@ internal sealed class ControlListCoordinator : IDisposable
 			case WifiAccess.Denied:
 				_message = GlimbarLocalization.Translate("Windows lists networks only for apps that may use your location.");
 				rows.Add((new ControlListRow(GlimbarLocalization.Translate("Location settings"), "", false, false, false, 3,
-					BatteryDevice.Bluetooth, ""), () => _openPath("ms-settings:privacy-location")));
+					BatteryDevice.Bluetooth, ""), () => NotificationCoordinator.OpenPath("ms-settings:privacy-location")));
 				rows.Add((new ControlListRow(GlimbarLocalization.Translate("Windows' own list"), "", false, false, false, 3,
-					BatteryDevice.Bluetooth, ""), () => _openPath("ms-availablenetworks:")));
+					BatteryDevice.Bluetooth, ""), () => NotificationCoordinator.OpenPath("ms-availablenetworks:")));
 				break;
 			default:
 				_message = GlimbarLocalization.Translate("Windows has no networks to show.");
