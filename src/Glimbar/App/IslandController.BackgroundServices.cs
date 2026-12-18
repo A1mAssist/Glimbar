@@ -64,6 +64,7 @@ internal sealed partial class IslandController
 			_shelfItemsSnapshot = _shelfService.Items.ToArray();
 		};
 		_proxyCoordinator.Wire();
+		_media.Wire();
 	}
 
 	private void ConfigurePriceTicker(string expression)

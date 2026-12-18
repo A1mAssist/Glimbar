@@ -25,10 +25,8 @@
       "IslandController.Hotkeys.cs",
       "IslandController.IdleFace.cs",
       "IslandController.LoopDiagnostics.cs",
-      "IslandController.Media.cs",
       "IslandController.Memory.cs",
       "IslandController.OpenFlyout.cs",
-      "IslandController.PanelClicks.Media.cs",
       "IslandController.PanelClicks.ShelfAndClipboard.cs",
       "IslandController.PanelClicks.Widgets.cs",
       "IslandController.Performance.cs",
@@ -98,9 +96,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 422,
-      "methods": 565,
-      "nonEmptyLines": 11944
+      "fields": 403,
+      "methods": 555,
+      "nonEmptyLines": 11648
     },
     "IslandRenderer": {
       "fields": 89,
