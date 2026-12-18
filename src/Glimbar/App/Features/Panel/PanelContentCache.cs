@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
+using Glimbar.App.Features.Demo;
+using Glimbar.Core.Agents.Activity;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.Integrations;
@@ -14,10 +17,19 @@ using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.App;
+namespace Glimbar.App.Features.Panel;
 
-internal sealed partial class IslandController
+internal sealed class PanelContentCache
 {
+	private readonly ClipboardHistoryStore _clipboardHistoryStore;
+	private readonly CalendarSubscriptionService _calendarSubscriptionService;
+	private readonly ShelfThumbnailCache _shelfThumbnailCache;
+	private readonly PinnedAppLauncher _pinnedAppLauncher;
+	private readonly ScreenRecorder _screenRecorder;
+	private readonly CaptureLibraryWatcher _captureLibraryWatcher;
+	private readonly Func<IReadOnlyList<CalendarEvent>> _createDemoCalendarEvents;
+	private readonly StickyValue _stickyValue = new StickyValue();
+
 	// ClipboardHistoryStore mutates its list in place; HistoryChanged is the cheap
 	// invalidation signal that avoids comparing every entry on each rendered frame.
 	private bool _panelClipboardSnapshotSubscribed;
@@ -58,18 +70,6 @@ internal sealed partial class IslandController
 	private float? _panelTaskProgress;
 	private bool _panelTaskProgressValid;
 
-	private bool _panelWidgetExtrasValid;
-	private AppSettings? _panelWidgetExtrasSettings;
-	private TimeSpan _panelWidgetExtrasOffset;
-	private SKImage? _panelWidgetExtrasPhoto;
-	private string _panelWidgetExtrasPhotoStatus = "";
-	private IReadOnlyList<BluetoothDeviceInfo>? _panelWidgetExtrasDevices;
-	private RatesSnapshot? _panelWidgetExtrasRates;
-	private IReadOnlyList<SiteStatus>? _panelWidgetExtrasSites;
-	private PingStats? _panelWidgetExtrasPing;
-	private string _panelWidgetExtrasPingHost = "";
-	private AppTimeLog? _panelWidgetExtrasScreen;
-	private WidgetExtras _panelWidgetExtras;
 	private AppSettings? _panelCountdownSettings;
 	private DateOnly? _panelCountdownDate;
 
@@ -81,28 +81,49 @@ internal sealed partial class IslandController
 	private Func<string, SKImage?>? _panelLauncherThumbnail;
 	private LauncherState _panelLauncher;
 
-	private void EnsurePanelClipboardSnapshot()
+	private Func<CaptureKind, IReadOnlyList<CaptureItem>>? _captureItems;
+	private Func<string, SKImage?>? _captureThumbnail;
+	private Func<string, SKImage?>? _shelfThumbnail;
+
+	internal PanelContentCache(
+		ClipboardHistoryStore clipboardHistoryStore,
+		CalendarSubscriptionService calendarSubscriptionService,
+		ShelfThumbnailCache shelfThumbnailCache,
+		PinnedAppLauncher pinnedAppLauncher,
+		ScreenRecorder screenRecorder,
+		CaptureLibraryWatcher captureLibraryWatcher,
+		Func<IReadOnlyList<CalendarEvent>> createDemoCalendarEvents)
+	{
+		_clipboardHistoryStore = clipboardHistoryStore;
+		_calendarSubscriptionService = calendarSubscriptionService;
+		_shelfThumbnailCache = shelfThumbnailCache;
+		_pinnedAppLauncher = pinnedAppLauncher;
+		_screenRecorder = screenRecorder;
+		_captureLibraryWatcher = captureLibraryWatcher;
+		_createDemoCalendarEvents = createDemoCalendarEvents;
+	}
+
+	internal IReadOnlyList<ClipboardEntry> EnsureClipboardSnapshot(IReadOnlyList<ClipboardEntry> source, IReadOnlyList<ClipboardEntry> previous)
 	{
 		if (!_panelClipboardSnapshotSubscribed)
 		{
 			_panelClipboardSnapshotSubscribed = true;
 			_clipboardHistoryStore.HistoryChanged += MarkPanelClipboardSnapshotStale;
 		}
-		var source = GetVisibleClipboardEntries();
 		bool stale = Interlocked.Exchange(ref _panelClipboardSnapshotStale, 0) != 0;
-		if (stale || _clipboardEntries.Count != source.Count)
-			_clipboardEntries = SnapshotItems(source, _clipboardEntries);
+		if (stale || previous.Count != source.Count)
+			return SnapshotItems(source, previous);
+		return previous;
 	}
 
 	private void MarkPanelClipboardSnapshotStale() => Volatile.Write(ref _panelClipboardSnapshotStale, 1);
 
-	private IReadOnlyList<CalendarEvent> GetPanelCalendarEvents(DateTimeOffset now)
+	internal IReadOnlyList<CalendarEvent> GetCalendarEvents(DateTimeOffset now, string? demoMode, IReadOnlyList<CalendarEvent> previous)
 	{
-		if (_demo.Mode == "devices")
+		if (demoMode == "devices")
 		{
 			_panelCalendarSource = null;
-			_calendarEvents = CreateDemoCalendarEvents();
-			return _calendarEvents;
+			return _createDemoCalendarEvents();
 		}
 
 		var source = _calendarSubscriptionService.GetEvents();
@@ -110,10 +131,10 @@ internal sealed partial class IslandController
 		{
 			_panelCalendarSource = source;
 			_panelCalendarComputedAt = now;
-			_calendarEvents = _calendarSubscriptionService.GetUpcomingEvents(now, 2, _calendarEvents);
-			_panelCalendarNextChangeAt = NextCalendarBoundary(_calendarEvents, now);
+			previous = _calendarSubscriptionService.GetUpcomingEvents(now, 2, previous);
+			_panelCalendarNextChangeAt = NextCalendarBoundary(previous, now);
 		}
-		return _calendarEvents;
+		return previous;
 	}
 
 	private static DateTimeOffset NextCalendarBoundary(IReadOnlyList<CalendarEvent> source, DateTimeOffset now)
@@ -128,9 +149,9 @@ internal sealed partial class IslandController
 		return next;
 	}
 
-	private string GetPanelCalendarStatus()
+	private string GetCalendarStatus(string icsUrl)
 	{
-		int key = _settings.CalendarIcsUrl.Length == 0 ? 0
+		int key = icsUrl.Length == 0 ? 0
 			: _calendarSubscriptionService.GetLastError().Length > 0 ? 1 : 2;
 		var language = GlimbarLocalization.CurrentLanguage;
 		if (_panelCalendarStatusKey == key && ReferenceEquals(_panelCalendarStatusLanguage, language))
@@ -147,28 +168,27 @@ internal sealed partial class IslandController
 		return _panelCalendarStatus;
 	}
 
-	private string GetPanelTickerStatus(IReadOnlyList<Quote> quotes)
+	private string GetTickerStatus(PriceTicker? priceTicker, IReadOnlyList<Quote> quotes)
 	{
-		if (_priceTicker is null || !_priceTicker.HasSymbols() || quotes.Count != 0)
+		if (priceTicker is null || !priceTicker.HasSymbols() || quotes.Count != 0)
 			return "";
 
-		string status = _priceTicker.GetStatusMessage();
+		string status = priceTicker.GetStatusMessage();
 		string key = status.Length > 0 ? status : "Loading prices";
 		var language = GlimbarLocalization.CurrentLanguage;
-		if (ReferenceEquals(_panelTicker, _priceTicker) && _panelTickerKey == key
+		if (ReferenceEquals(_panelTicker, priceTicker) && _panelTickerKey == key
 			&& ReferenceEquals(_panelTickerLanguage, language))
 			return _panelTickerText;
 
-		_panelTicker = _priceTicker;
+		_panelTicker = priceTicker;
 		_panelTickerKey = key;
 		_panelTickerLanguage = language;
 		_panelTickerText = GlimbarLocalization.Translate(key);
 		return _panelTickerText;
 	}
 
-	private IdleShow GetPanelIdleShow(double nowSeconds)
+	private IdleShow GetIdleShow(AppSettings settings)
 	{
-		AppSettings settings = _settings;
 		if (!ReferenceEquals(settings, _panelIdleSettings))
 		{
 			_panelIdleSettings = settings;
@@ -180,27 +200,24 @@ internal sealed partial class IslandController
 		return new IdleShow(_panelIdleFace, _panelIdlePet, default, _panelIdlePetName, _panelIdlePetColor);
 	}
 
-	private ControlListState GetPanelControlListState()
+	private ControlListState GetControlListState(ControlListKind kind, IReadOnlyList<ControlListRow> rows, string message, float scroll)
 	{
-		if (_controlListKind == ControlListKind.None)
+		if (kind == ControlListKind.None)
 			return ControlListState.Empty;
 
-		IReadOnlyList<ControlListRow> rows = _controlDisplayRows;
-		string message = _controlListMessage;
-		float scroll = _controlListScroll;
 		var language = GlimbarLocalization.CurrentLanguage;
-		if (_panelControlListStateValid && _panelControlListStateKind == _controlListKind
+		if (_panelControlListStateValid && _panelControlListStateKind == kind
 			&& ReferenceEquals(_panelControlListStateRows, rows)
 			&& _panelControlListStateMessage == message
 			&& _panelControlListStateScroll == scroll
 			&& ReferenceEquals(_panelControlListStateLanguage, language))
 			return _panelControlListState;
 
-		if (_panelControlListLabelsKind != _controlListKind || !ReferenceEquals(_panelControlListLabelsLanguage, language))
+		if (_panelControlListLabelsKind != kind || !ReferenceEquals(_panelControlListLabelsLanguage, language))
 		{
-			_panelControlListLabelsKind = _controlListKind;
+			_panelControlListLabelsKind = kind;
 			_panelControlListLabelsLanguage = language;
-			_panelControlListTitle = GlimbarLocalization.Translate(_controlListKind switch
+			_panelControlListTitle = GlimbarLocalization.Translate(kind switch
 			{
 				ControlListKind.WiFi => "Wi-Fi",
 				ControlListKind.Bluetooth => "Bluetooth",
@@ -210,9 +227,9 @@ internal sealed partial class IslandController
 			_panelControlListLink = GlimbarLocalization.Translate("Windows settings");
 		}
 
-		_panelControlListState = new ControlListState(_controlListKind, _panelControlListTitle, rows, message,
+		_panelControlListState = new ControlListState(kind, _panelControlListTitle, rows, message,
 			_panelControlListLink, scroll);
-		_panelControlListStateKind = _controlListKind;
+		_panelControlListStateKind = kind;
 		_panelControlListStateRows = rows;
 		_panelControlListStateMessage = message;
 		_panelControlListStateScroll = scroll;
@@ -221,7 +238,7 @@ internal sealed partial class IslandController
 		return _panelControlListState;
 	}
 
-	private float? GetPanelTaskProgress(IReadOnlyList<TaskWindow>? windows)
+	private float? GetTaskProgress(IReadOnlyList<TaskWindow>? windows)
 	{
 		if (!_panelTaskProgressValid || !ReferenceEquals(windows, _panelTaskProgressWindows))
 		{
@@ -232,7 +249,7 @@ internal sealed partial class IslandController
 		return _panelTaskProgress;
 	}
 
-	private DateOnly? GetPanelCountdownDate(AppSettings settings)
+	internal DateOnly? GetCountdownDate(AppSettings settings)
 	{
 		if (!ReferenceEquals(settings, _panelCountdownSettings))
 		{
@@ -242,7 +259,7 @@ internal sealed partial class IslandController
 		return _panelCountdownDate;
 	}
 
-	private LauncherState GetPanelLauncherState()
+	private LauncherState GetLauncherState()
 	{
 		var slots = _pinnedAppLauncher.Slots;
 		bool recording = _screenRecorder.IsRecording();
@@ -262,5 +279,82 @@ internal sealed partial class IslandController
 		_panelLauncherCaptures = captures;
 		_panelLauncherThumbnail = thumbnail;
 		return _panelLauncher;
+	}
+
+	private float? GetDownloadFraction(double nowSeconds, bool active, IReadOnlyList<TaskWindow>? taskbarWindows)
+	{
+		float? progress = active ? GetTaskProgress(taskbarWindows) : null;
+		return _stickyValue.Update(progress, active, nowSeconds);
+	}
+
+	internal PanelContent Build(in PanelContentInputs inputs)
+	{
+		var controls = inputs.Controls;
+		return new PanelContent(
+			Shelf: inputs.ShelfItems,
+			ShelfDragOver: inputs.ShelfDragOver,
+			Clipboard: inputs.ClipboardEntries,
+			ClipboardScroll: inputs.ClipboardScroll,
+			ClipboardCurrent: inputs.ClipboardCurrent,
+			ClipboardCopied: inputs.ClipboardCopied,
+			Notices: inputs.Notices,
+			NoticesScroll: inputs.NoticesScroll,
+			ShelfTabAvailable: inputs.Settings.ShelfEnabled,
+			PhoneTabAvailable: inputs.Settings.PhoneShare,
+			Timer: inputs.Timer,
+			TimerNow: inputs.NowSeconds,
+			Events: inputs.Events,
+			CalendarStatus: GetCalendarStatus(inputs.Settings.CalendarIcsUrl),
+			Weather: inputs.Weather,
+			Reminders: inputs.Reminders,
+			Stats: inputs.Stats,
+			Widgets: inputs.Widgets,
+			Fps: inputs.Fps,
+			OverlayItems: inputs.OverlayItems,
+			Call: inputs.Call,
+			Recording: inputs.RecordingActive ? new RecordingActivity(true, inputs.RecordingStartedSeconds) : RecordingActivity.Empty,
+			Ticker: inputs.Ticker,
+			TickerStatus: GetTickerStatus(inputs.PriceTicker, inputs.Ticker),
+			Tiles: inputs.Tiles,
+			Phone: inputs.Phone,
+			Controls: controls,
+			Launcher: GetLauncherState(),
+			Downloads: inputs.Downloads,
+			Exports: inputs.Exports,
+			Privacy: inputs.Settings.ShowPrivacyIndicator ? inputs.Privacy : PrivacySnapshot.None,
+			CameraFrame: inputs.CameraFrame,
+			CameraState: inputs.CameraState,
+			CallPreview: inputs.CallPreview,
+			OutputName: controls.OutputName,
+			InputName: controls.InputName,
+			Picker: inputs.Picker,
+			ControlList: GetControlListState(inputs.ControlListKind, inputs.ControlListRows, inputs.ControlListMessage, inputs.ControlListScroll),
+			Agents: inputs.Agents,
+			ShelfThumbnail: _shelfThumbnail ??= _shelfThumbnailCache.GetOrRequest,
+			ShelfScroll: Math.Clamp(inputs.ShelfScroll, 0f, Math.Max(0, inputs.ShelfItems.Count - 1)),
+			ClipboardFilter: inputs.ClipboardFilter,
+			Snippets: inputs.DemoMode == "clipboard" && inputs.Settings.Snippets.Count == 0 ? DemoCoordinator.Snippets : inputs.Settings.Snippets,
+			Extras: inputs.Extras,
+			NoticeOpen: inputs.SelectedNotice,
+			PrivacyApps: inputs.Settings.ShowPrivacyIndicator ? inputs.PrivacyApps : null,
+			Idle: GetIdleShow(inputs.Settings),
+			ShelfSelect: inputs.ShelfSelect,
+			NoticeFronts: inputs.NoticeFronts,
+			NoticeExpanded: inputs.NoticeExpanded,
+			FrameTimes: inputs.FrameTimes,
+			DownloadFraction: GetDownloadFraction(inputs.NowSeconds, inputs.DownloadsActive, inputs.TaskbarWindows),
+			Proxy: inputs.Proxy,
+			ProxyListOpen: inputs.ProxyListOpen,
+			ProxyScroll: inputs.ProxyScroll);
+	}
+
+	internal static IReadOnlyList<T> SnapshotItems<T>(IReadOnlyList<T> current, IReadOnlyList<T> previous) where T : class
+	{
+		if (current.Count != previous.Count)
+			return [.. current];
+		for (int index = 0; index < current.Count; index++)
+			if (!ReferenceEquals(current[index], previous[index]))
+				return [.. current];
+		return previous;
 	}
 }
