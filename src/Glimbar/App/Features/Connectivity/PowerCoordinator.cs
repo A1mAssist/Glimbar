@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Notifications;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Protocol;
 using Glimbar.Platform.Windows;
@@ -16,16 +20,14 @@ internal sealed class PowerCoordinator : IDisposable
 {
 	private readonly RuntimeSettingsStore _settingsStore;
 	private readonly PowerStatusMonitor _powerStatusMonitor = new();
-	private readonly Func<double> _nowSeconds;
+	private readonly Stopwatch _uptimeStopwatch;
 	private readonly Action<Action> _post;
-	private readonly Action _invalidateIsland;
-	private readonly Action<string, string, NoticeGlyph> _notify;
-	private readonly Action<NotificationItem, Action?> _enqueueNotice;
-	private readonly Action<NotificationItem, Action?> _enqueueHudNotice;
-	private readonly Action<HudKind, float, string> _showHud;
-	private readonly Action<string> _selectSettingsPowerRow;
+	private readonly NotificationCoordinator _notifications;
+	private readonly HudCoordinator _hud;
+	private readonly SettingsWindowService _settingsWindow;
 	private readonly float _hudSeconds;
 	private readonly float _batteryHudSeconds;
+	private DisplayCoordinator _display = null!;
 	private IReadOnlyList<PowerPlan> _powerPlans = Array.Empty<PowerPlan>();
 	private Guid _activePowerPlanGuid;
 	private double _nextPowerPlanRefreshAt;
@@ -41,29 +43,25 @@ internal sealed class PowerCoordinator : IDisposable
 
 	internal PowerCoordinator(
 		RuntimeSettingsStore settingsStore,
-		Func<double> nowSeconds,
+		Stopwatch uptimeStopwatch,
 		Action<Action> post,
-		Action invalidateIsland,
-		Action<string, string, NoticeGlyph> notify,
-		Action<NotificationItem, Action?> enqueueNotice,
-		Action<NotificationItem, Action?> enqueueHudNotice,
-		Action<HudKind, float, string> showHud,
-		Action<string> selectSettingsPowerRow,
+		NotificationCoordinator notifications,
+		HudCoordinator hud,
+		SettingsWindowService settingsWindow,
 		float hudSeconds,
 		float batteryHudSeconds)
 	{
 		_settingsStore = settingsStore;
-		_nowSeconds = nowSeconds;
+		_uptimeStopwatch = uptimeStopwatch;
 		_post = post;
-		_invalidateIsland = invalidateIsland;
-		_notify = notify;
-		_enqueueNotice = enqueueNotice;
-		_enqueueHudNotice = enqueueHudNotice;
-		_showHud = showHud;
-		_selectSettingsPowerRow = selectSettingsPowerRow;
+		_notifications = notifications;
+		_hud = hud;
+		_settingsWindow = settingsWindow;
 		_hudSeconds = hudSeconds;
 		_batteryHudSeconds = batteryHudSeconds;
 	}
+
+	internal void AttachCollaborators(DisplayCoordinator display) => _display = display;
 
 	internal PowerSnapshot Snapshot => _powerStatusMonitor.Snapshot;
 	internal bool HasBattery => _powerStatusMonitor.Snapshot.HasBattery;
@@ -110,32 +108,32 @@ internal sealed class PowerCoordinator : IDisposable
 		_activePowerPlanGuid = activeGuid;
 		RebuildPowerPlanRow();
 		Changed?.Invoke();
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	internal void ApplyPowerPlan(PowerPlan plan)
 	{
 		if (plan.Id == _activePowerPlanGuid) return;
 		_activePowerPlanGuid = plan.Id;
-		_nextPowerPlanRefreshAt = _nowSeconds() + 1.0;
+		_nextPowerPlanRefreshAt = _uptimeStopwatch.Elapsed.TotalSeconds + 1.0;
 		if (PowerPlanSettings.NormalizeMode(GetPowerRowMode()) == "auto")
 		{
 			_powerRowOverride = "plans";
 			_settingsStore.QueueEdit(current => current with { PowerRow = "plans" });
-			_selectSettingsPowerRow("plans");
+			_settingsWindow.SelectPowerPlanRow("plans");
 		}
 		RebuildPowerPlanRow();
 		Changed?.Invoke();
-		_invalidateIsland();
+		_display.InvalidateIsland();
 		Task.Run(() =>
 		{
 			if (!PowerSchemeService.TrySetActiveScheme(plan.Id))
 			{
 				_post(() =>
 				{
-					_notify(GlimbarLocalization.Translate("Power"),
+					_notifications.Show(GlimbarLocalization.Translate("Power"),
 						GlimbarLocalization.TranslateFormat("Windows would not switch to {0}.", plan.Name),
-						NoticeGlyph.Warning);
+						null, 0f, NoticeGlyph.Warning);
 					RefreshPowerPlans();
 				});
 			}
@@ -148,12 +146,12 @@ internal sealed class PowerCoordinator : IDisposable
 		string mode = PowerModeService.ModeOptions[index].Name;
 		if (!PowerModeService.TrySetMode(mode))
 		{
-			_notify(GlimbarLocalization.Translate("Power"), mode == "Best power efficiency"
+			_notifications.Show(GlimbarLocalization.Translate("Power"), mode == "Best power efficiency"
 				? GlimbarLocalization.Translate("Windows only allows that on battery.")
-				: GlimbarLocalization.Translate("Windows refused that mode."), NoticeGlyph.None);
+				: GlimbarLocalization.Translate("Windows refused that mode."), null, 0f, NoticeGlyph.None);
 		}
 		_powerModeText = PowerModeService.GetActiveModeName() ?? "";
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	internal void ShowPowerModeNotice()
@@ -163,9 +161,9 @@ internal sealed class PowerCoordinator : IDisposable
 			text ?? GlimbarLocalization.Translate("Power mode unavailable"),
 			text == null ? GlimbarLocalization.Translate("This PC has no power mode slider.") : GlimbarLocalization.Translate("Windows power mode"),
 			null, NoticeGlyph.Power, null, "", "");
-		_enqueueNotice(notification, null);
-		_enqueueHudNotice(notification, null);
-		_showHud(HudKind.Notification, _hudSeconds, "");
+		_notifications.Enqueue(notification, null);
+		_notifications.EnqueueHudNotice(notification, null);
+		_hud.Show(HudKind.Notification, _hudSeconds, "");
 	}
 
 	internal void ApplySettings(AppSettings settings, AppSettings? previous)
@@ -195,17 +193,17 @@ internal sealed class PowerCoordinator : IDisposable
 				switch (powerEvent)
 				{
 					case PowerEvent.PluggedIn:
-						_showHud(HudKind.Charging, _batteryHudSeconds, "");
+						_hud.Show(HudKind.Charging, _batteryHudSeconds, "");
 						break;
 					case PowerEvent.Unplugged:
-						_showHud(HudKind.Unplugged, _batteryHudSeconds, "");
+						_hud.Show(HudKind.Unplugged, _batteryHudSeconds, "");
 						break;
 					case PowerEvent.LowBattery:
 					case PowerEvent.CriticalBattery:
-						_showHud(HudKind.LowBattery, _batteryHudSeconds * 2f, "");
+						_hud.Show(HudKind.LowBattery, _batteryHudSeconds * 2f, "");
 						break;
 					default:
-						_invalidateIsland();
+						_display.InvalidateIsland();
 						break;
 				}
 			}

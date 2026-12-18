@@ -252,14 +252,11 @@ internal sealed class IslandRuntimeComposition
 			islandMetrics.BatteryHudSeconds);
 		power = new PowerCoordinator(
 			_settingsStore,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
+			uptimeStopwatch,
 			PostToMainThread,
-			InvalidateIsland,
-			(title, body, glyph) => notifications.Show(title, body, null, 0f, glyph),
-			(notification, onClick) => notifications.Enqueue(notification, onClick),
-			(notification, onClick) => notifications.EnqueueHudNotice(notification, onClick),
-			hud.Show,
-			row => WindowServices.Settings.SelectPowerPlanRow(row),
+			notifications,
+			hud,
+			WindowServices.Settings,
 			islandMetrics.HudSeconds,
 			islandMetrics.BatteryHudSeconds);
 		audio = new AudioCoordinator(
@@ -975,6 +972,7 @@ internal sealed class IslandRuntimeComposition
 		_panelCoordinator.AttachCollaborators(_display, _frameLoop.Redraw, backgroundServices);
 		demo.AttachCollaborators(_display, settingsPreferences, _panelCoordinator, backgroundServices);
 		agents.AttachCollaborators(_display);
+		power.AttachCollaborators(_display);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,
