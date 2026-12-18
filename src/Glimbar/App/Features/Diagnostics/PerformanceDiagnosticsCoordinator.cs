@@ -10,9 +10,12 @@ using Glimbar.Core.Integrations;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.UiSupport;
 using Glimbar.Core.Wallpaper;
+using Glimbar.App.Features.Activity;
+using Glimbar.App.Features.AltTab;
 using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Capture;
 using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Focus;
 using Glimbar.App.Features.PhoneShare;
 using Glimbar.App.Features.Settings;
 using Glimbar.App.Features.Taskbar;
@@ -20,6 +23,7 @@ using Glimbar.App.Features.Wallpaper;
 using Glimbar.App.Features.Widgets;
 using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
+using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
 using SkiaSharp;
 using AppDirectories = Glimbar.Core.UiSupport.WellKnownPlaces.WellKnownPlacesValue;
@@ -36,12 +40,14 @@ internal sealed class PerformanceDiagnosticsCoordinator
 	private readonly bool _lowEndHardware;
 	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
   private readonly MemoryCoordinator _memory;
+  private readonly SystemStatsCoordinator _systemStats;
+  private readonly FocusTimerCoordinator _focus;
+  private readonly AudioCoordinator _audio;
+  private readonly AltTabRingCoordinator _altTabRing;
   private readonly SettingsCoordinator _settingsCoordinator;
-	private readonly Action _simulateDeviceLoss;
-	private readonly Func<LoopReportSample> _reportSample;
-	private readonly Func<bool, bool, bool, LoopSlowPassSample> _slowPassSample;
 	// Built later in composition; diagnostics only reads them once the frame loop runs.
 	private DisplayCoordinator _display = null!;
+	private LiveActivityCoordinator _activity = null!;
 	private CardRecorderCoordinator _cardRecorder = null!;
 	private WallpaperCoordinator _wallpaper = null!;
 	private TaskbarFlyoutCoordinator _taskbarFlyouts = null!;
@@ -71,9 +77,10 @@ internal sealed class PerformanceDiagnosticsCoordinator
     TaskbarOverlayCoordinator taskbarOverlays,
     MemoryCoordinator memory,
     SettingsCoordinator settingsCoordinator,
-		Action simulateDeviceLoss,
-		Func<LoopReportSample> reportSample,
-		Func<bool, bool, bool, LoopSlowPassSample> slowPassSample)
+		SystemStatsCoordinator systemStats,
+		FocusTimerCoordinator focus,
+		AudioCoordinator audio,
+		AltTabRingCoordinator altTabRing)
 	{
 		_islandWindows = islandWindows;
 		_uptimeStopwatch = uptimeStopwatch;
@@ -81,13 +88,15 @@ internal sealed class PerformanceDiagnosticsCoordinator
     _taskbarOverlays = taskbarOverlays;
     _memory = memory;
     _settingsCoordinator = settingsCoordinator;
-		_simulateDeviceLoss = simulateDeviceLoss;
-		_reportSample = reportSample;
-		_slowPassSample = slowPassSample;
+		_systemStats = systemStats;
+		_focus = focus;
+		_audio = audio;
+		_altTabRing = altTabRing;
 	}
 
 	internal void AttachCollaborators(
 		DisplayCoordinator display,
+		LiveActivityCoordinator activity,
 		CardRecorderCoordinator cardRecorder,
 		WallpaperCoordinator wallpaper,
 		TaskbarFlyoutCoordinator taskbarFlyouts,
@@ -96,6 +105,7 @@ internal sealed class PerformanceDiagnosticsCoordinator
 		DesktopWidgetCoordinator desktopWidgets)
 	{
 		_display = display;
+		_activity = activity;
 		_cardRecorder = cardRecorder;
 		_wallpaper = wallpaper;
 		_taskbarFlyouts = taskbarFlyouts;
@@ -109,7 +119,46 @@ internal sealed class PerformanceDiagnosticsCoordinator
 	internal (bool On, double Fps) GlassCaptureState => (_fpsCounterState.On, _fpsCounterState.Fps);
 
 	internal LoopDiagnosticsTracker StartLoopDiagnostics(double nowSeconds) =>
-    new LoopDiagnosticsTracker(nowSeconds, () => _uptimeStopwatch.Elapsed.TotalSeconds, context => _memory.LogMemoryGrowth(context), _settingsCoordinator.Store.QueueEdit, _simulateDeviceLoss, _reportSample, _slowPassSample);
+		new LoopDiagnosticsTracker(nowSeconds, () => _uptimeStopwatch.Elapsed.TotalSeconds, context => _memory.LogMemoryGrowth(context),
+			_settingsCoordinator.Store.QueueEdit, SimulateDeviceLoss, ReportSample, SlowPassSample);
+
+	private void SimulateDeviceLoss()
+	{
+		_islandWindows[0].CompositionRenderer.SimulateDeviceLoss();
+		_taskbarOverlays.PrimaryOverlay?.SimulateDeviceLoss();
+		foreach (TaskbarOverlayController bar in _taskbarOverlays.SecondaryOverlays)
+			bar.SimulateDeviceLoss();
+	}
+
+	private LoopReportSample ReportSample()
+	{
+		IslandWindow window = _islandWindows[0];
+		return new LoopReportSample(
+			Mode: window.PanelController.Mode.ToString(),
+			Panel: window.PanelController.CurrentPanel.ToString(),
+			OverlayActive: window.PanelController.OverlayActive,
+			PanelAnimating: window.PanelController.IsAnimating,
+			RendererNeedsRedraw: window.Renderer.NeedsRedraw,
+			RendererNeedsAnimationFrame: window.Renderer.NeedsAnimationFrame,
+			AnimationRequester: window.Renderer.AnimationRequester,
+			StatsNeeded: _systemStats.NeedsSystemStats(),
+			DownloadsPolling: _activity.NeedsDownloadPolling(),
+			ActiveDuration: _audio.IsCallSessionActive,
+			FocusTimerRunning: _focus.IsRunning(),
+			IslandHidden: window.IsHidden,
+			QuietSeconds: _memory.QuietSeconds(_uptimeStopwatch.Elapsed.TotalSeconds));
+	}
+
+	private LoopSlowPassSample SlowPassSample(bool island, bool bar, bool ring)
+	{
+		IslandWindow window = _islandWindows[0];
+		return new LoopSlowPassSample(
+			IslandFrameTimings: island ? window.CompositionRenderer.DescribeFrameTimings() : "no frame",
+			TaskbarFrameTimings: bar ? _taskbarOverlays.PrimaryOverlay?.FrameTimings ?? "" : "no frame",
+			AltTabFrameTimings: ring ? _altTabRing.FrameTimings : "no frame",
+			Panel: window.PanelController.CurrentPanel.ToString(),
+			Mode: window.PanelController.Mode.ToString());
+	}
 
 	private bool ShouldCaptureIslandGlass() =>
 		ThemePalette.UsesGlassBlur(_settings.Surface) && !_cardRecorder.Active;

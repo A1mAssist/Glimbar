@@ -19,7 +19,6 @@ using Glimbar.Services;
 using Glimbar.Rendering;
 using Glimbar.Platform.Windows;
 using Glimbar.Core.Security;
-using SkiaSharp;
 using Windows.Devices.Radios;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Protocol;
@@ -92,10 +91,6 @@ internal sealed class IslandRuntimeComposition
 
 	private RuntimeSettingsStore _settingsStore => _settingsCoordinator.Store;
 
-	private MediaSession _mediaSession => _media.Session;
-	private SKImage? _mediaArtwork => _media.Artwork;
-	private int _mediaArtworkVersion => _media.ArtworkVersion;
-
 	internal static IslandRuntimeComposition Create()
 	{
 		var runtime = new IslandRuntimeComposition();
@@ -103,13 +98,10 @@ internal sealed class IslandRuntimeComposition
 		return runtime;
 	}
 
-	// Taskbar, tray and shutdown callers still use these members; the Start coordinators own them.
+	// Taskbar, tray and shutdown callers still use this member; the Start coordinator owns it.
 	private PinnedAppLauncher _pinnedAppLauncher => _start.PinnedAppLauncher;
 
-	private void LaunchPinnedApp(int index) => _start.LaunchPinnedApp(index);
-
-	// Other domains still use these names through the controller; the Taskbar overlay coordinator owns them.
-	private TaskbarOverlayController? _primaryTaskbarOverlay => _taskbarOverlays.PrimaryOverlay;
+	// Other domains still use this name through the controller; the Taskbar overlay coordinator owns it.
 	private TaskbarWorkAreaBroker _taskbarWorkAreaBroker => _taskbarOverlays.WorkAreaBroker;
 
 	private void Build()
@@ -364,41 +356,10 @@ internal sealed class IslandRuntimeComposition
       _taskbarOverlays,
       memory,
       _settingsCoordinator,
-			() =>
-			{
-				IslandWindow.CompositionRenderer.SimulateDeviceLoss();
-				foreach (TaskbarOverlayController bar in GetTaskbarOverlays())
-					bar.SimulateDeviceLoss();
-			},
-			() =>
-			{
-				IslandWindow window = IslandWindow;
-				double now = uptimeStopwatch.Elapsed.TotalSeconds;
-				return new LoopReportSample(
-					Mode: window.PanelController.Mode.ToString(),
-					Panel: window.PanelController.CurrentPanel.ToString(),
-					OverlayActive: window.PanelController.OverlayActive,
-					PanelAnimating: window.PanelController.IsAnimating,
-					RendererNeedsRedraw: window.Renderer.NeedsRedraw,
-					RendererNeedsAnimationFrame: window.Renderer.NeedsAnimationFrame,
-					AnimationRequester: window.Renderer.AnimationRequester,
-					StatsNeeded: systemStats.NeedsSystemStats(),
-					DownloadsPolling: activity.NeedsDownloadPolling(),
-					ActiveDuration: audio.IsCallSessionActive,
-					FocusTimerRunning: focus.IsRunning(),
-					IslandHidden: window.IsHidden,
-					QuietSeconds: memory.QuietSeconds(now));
-			},
-			(island, bar, ring) =>
-			{
-				IslandWindow window = IslandWindow;
-				return new LoopSlowPassSample(
-					IslandFrameTimings: island ? window.CompositionRenderer.DescribeFrameTimings() : "no frame",
-					TaskbarFrameTimings: bar ? _primaryTaskbarOverlay?.FrameTimings ?? "" : "no frame",
-					AltTabFrameTimings: ring ? altTabRing.FrameTimings : "no frame",
-					Panel: window.PanelController.CurrentPanel.ToString(),
-					Mode: window.PanelController.Mode.ToString());
-			});
+			systemStats,
+			focus,
+			audio,
+			altTabRing);
 		_taskbarPreviews = new TaskbarPreviewCoordinator(
 			_settingsStore,
 			_taskbarOverlays,
@@ -715,7 +676,6 @@ internal sealed class IslandRuntimeComposition
 			taskbarFlyouts,
 			taskbarMenu);
 		_taskbarScenes.AttachCollaborators(_taskbarLayout, _media);
-		performance.AttachCollaborators(_display, cardRecorder, _wallpaper, taskbarFlyouts, capture, phoneShare, desktopWidgets);
 		backgroundServices = new BackgroundServicesCoordinator(
 			_settingsCoordinator,
 			_islandWindows,
@@ -758,6 +718,7 @@ internal sealed class IslandRuntimeComposition
 			_display,
 			islandMetrics.NotificationSeconds,
 			islandMetrics.HudSeconds);
+		performance.AttachCollaborators(_display, activity, cardRecorder, _wallpaper, taskbarFlyouts, capture, phoneShare, desktopWidgets);
 		panelSnapshot = new PanelSnapshotCoordinator(
 			_settingsCoordinator,
 			_islandWindows,
@@ -970,11 +931,7 @@ internal sealed class IslandRuntimeComposition
 
 	private void HandleTimerClick(IslandHit kind) => _widgets.HandleTimerClick(kind);
 
-	private TaskbarOverlayList GetTaskbarOverlays() => _taskbarLayout.GetTaskbarOverlays();
-
 	internal void RestoreTaskbarAndRemoveTrayIcon() => _tray.RestoreTaskbarAndRemoveTrayIcon();
-
-	private IslandWindow IslandWindow => _islandWindows[0];
 
 	internal bool OpenSettingsOnStartup { get => _lifecycle.OpenSettingsOnStartup; set => _lifecycle.OpenSettingsOnStartup = value; }
 
@@ -988,41 +945,13 @@ internal sealed class IslandRuntimeComposition
 
 	private void PostToMainThread(Action action) => _lifecycle.PostToMainThread(action);
 
-	private void ApplyAccessibilitySettings(IslandWindow window) => _lifecycle.ApplyAccessibilitySettings(window);
-
 	internal void ConfigureDemo(string? demoMode) => _lifecycle.ConfigureDemo(demoMode);
 
 	private RedrawRequest _redraw => _frameLoop.Redraw;
 
-	private PixelPoint _loopCursor => _frameLoop.Cursor;
-
-	private bool _loopCursorValid => _frameLoop.CursorValid;
-
 	private nint _loopForegroundWindow => _frameLoop.ForegroundWindow;
 
-	private bool _hasRenderedIsland => _frameLoop.HasRenderedIsland;
-
 	private static bool TraceRenderLoop => FrameLoopCoordinator.TraceRenderLoop;
-
-	private double GetScrollAwareFrameIntervalSeconds()
-	{
-		return _display.GetScrollAwareFrameIntervalSeconds();
-	}
-
-	private bool HasVisibleFullscreenIsland()
-	{
-		return _display.HasVisibleFullscreenIsland();
-	}
-
-	private bool HasForegroundFullscreenContent()
-	{
-		return _display.HasForegroundFullscreenContent();
-	}
-
-	private void ForEachCardPanel(Action<CardPanelController> action)
-	{
-		_display.ForEachCardPanel(action);
-	}
 
 	private void InvalidateIsland()
 	{
