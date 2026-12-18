@@ -11,7 +11,7 @@ using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
 using SkiaSharp;
 using BarInputs = Glimbar.App.BarInputs;
-using BarPins = Glimbar.App.IslandController.BarPins;
+using BarPins = Glimbar.App.BarPins;
 
 namespace Glimbar.App.Features.Taskbar;
 
@@ -35,7 +35,7 @@ internal sealed class TaskbarSceneCoordinator
 	private readonly Func<VolumeSnapshot> _audioVolume;
 	private readonly Func<PowerSnapshot> _powerSnapshot;
 	private readonly Func<NetworkSnapshot> _networkSnapshot;
-	private readonly Action<Func<AppSettings, AppSettings>> _enqueueSettingsUpdate;
+	private readonly Func<BarPins> _getBarPins;
 	private readonly Func<BarPins, ShellState, IReadOnlyDictionary<string, string>> _getStartMenuLaunchMap;
 	private readonly Func<IReadOnlyList<TrayIconState>, bool, IReadOnlyList<string>, IReadOnlyDictionary<string, bool>, IReadOnlyList<TrayIconState>> _arrangeTrayIcons;
 
@@ -45,7 +45,6 @@ internal sealed class TaskbarSceneCoordinator
 	private nint _windowScreenForegroundWindow;
 	private IReadOnlyList<TaskWindow>? _windowScreenSignatureSource;
 	private double _nextWindowScreenCheckAt;
-	private BarPins? _pins;
 
 	internal TaskbarSceneCoordinator(
 		Func<AppSettings> settings,
@@ -64,7 +63,7 @@ internal sealed class TaskbarSceneCoordinator
 		Func<VolumeSnapshot> audioVolume,
 		Func<PowerSnapshot> powerSnapshot,
 		Func<NetworkSnapshot> networkSnapshot,
-		Action<Func<AppSettings, AppSettings>> enqueueSettingsUpdate,
+		Func<BarPins> getBarPins,
 		Func<BarPins, ShellState, IReadOnlyDictionary<string, string>> getStartMenuLaunchMap,
 		Func<IReadOnlyList<TrayIconState>, bool, IReadOnlyList<string>, IReadOnlyDictionary<string, bool>, IReadOnlyList<TrayIconState>> arrangeTrayIcons)
 	{
@@ -84,7 +83,7 @@ internal sealed class TaskbarSceneCoordinator
 		_audioVolume = audioVolume;
 		_powerSnapshot = powerSnapshot;
 		_networkSnapshot = networkSnapshot;
-		_enqueueSettingsUpdate = enqueueSettingsUpdate;
+		_getBarPins = getBarPins;
 		_getStartMenuLaunchMap = getStartMenuLaunchMap;
 		_arrangeTrayIcons = arrangeTrayIcons;
 	}
@@ -94,8 +93,6 @@ internal sealed class TaskbarSceneCoordinator
 	internal BarInputs? Inputs { get; set; }
 
 	internal Dictionary<TaskbarOverlayController, TaskbarScene> ScenesByOverlay { get; } = new();
-
-	internal BarPins? Pins => _pins;
 
 	private string BuildWindowHandleSignature(ShellState? shell, double nowSeconds, nint foregroundWindow)
 	{
@@ -142,7 +139,7 @@ internal sealed class TaskbarSceneCoordinator
 	{
 		AppSettings settings = _settings();
 		var media = _mediaSnapshot();
-		var pins = GetBarPins();
+		var pins = _getBarPins();
 		TaskbarShellHost? shellHost = _taskbarShellHost();
 		shellHost?.SetPinnedApps(pins.Pins);
 		var shell = shellHost?.ShellState;
@@ -262,24 +259,4 @@ internal sealed class TaskbarSceneCoordinator
 		return TaskbarSlotSorter.OrderByKeySequence(apps, app => app.AppKey, inputs.AppOrder).ToList();
 	}
 
-	internal BarPins GetBarPins()
-	{
-		var source = _settings().TaskbarPins ?? LoadBarPins();
-		if (_pins is { } cached && cached.From == source)
-			return cached;
-
-		var (apps, aliases) = TaskbarPinStore.BuildPinnedApps(source);
-		return _pins = new BarPins(source, apps, aliases);
-	}
-
-	private IReadOnlyList<TaskbarPin> LoadBarPins()
-	{
-		var source = TaskbarPinStore.ReadPins();
-		_enqueueSettingsUpdate(settings => settings.TaskbarPins != null ? settings : settings with
-		{
-			TaskbarPins = source,
-			TaskbarWindowsPins = source.Select(pin => pin.Path).ToList().AsReadOnly()
-		});
-		return source;
-	}
 }

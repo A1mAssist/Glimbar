@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using Glimbar.Platform.Windows;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Services.Integrations;
-using BarPins = Glimbar.App.IslandController.BarPins;
+using BarPins = Glimbar.App.BarPins;
 
 // The taskbar partials still name BarInputs without a feature namespace import.
 namespace Glimbar.App;

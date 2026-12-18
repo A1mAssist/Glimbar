@@ -52,6 +52,7 @@ using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Features.Start;
 using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
+using Glimbar.Configuration;
 using Glimbar.Platform.Interop;
 using Glimbar.Widgets;
 
@@ -147,6 +148,7 @@ internal sealed partial class IslandController : IDisposable
 	private readonly TaskbarPreviewCoordinator _taskbarPreviews;
 	private readonly StartCoordinator _start;
 	private readonly HotkeyCoordinator _hotkeys;
+	private readonly TaskbarLayoutCoordinator _taskbarLayout;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -179,12 +181,11 @@ internal sealed partial class IslandController : IDisposable
 	private TaskbarScene? _taskbarScene { get => _taskbarScenes.PrimaryScene; set => _taskbarScenes.PrimaryScene = value; }
 	private BarInputs? _barInputs { get => _taskbarScenes.Inputs; set => _taskbarScenes.Inputs = value; }
 	private Dictionary<TaskbarOverlayController, TaskbarScene> _taskbarScenesByOverlay => _taskbarScenes.ScenesByOverlay;
-	private BarPins? _barPins => _taskbarScenes.Pins;
 	private TaskbarPreviewController? _taskbarPreviewController => _taskbarPreviews.Controller;
 	private PreviewTarget? _activePreviewTarget => _taskbarPreviews.ActiveTarget;
 
 	private BarInputs UpdateBarInputs(double nowSeconds, out bool changed) => _taskbarScenes.UpdateBarInputs(nowSeconds, out changed);
-	private BarPins GetBarPins() => _taskbarScenes.GetBarPins();
+	private BarPins GetBarPins() => _taskbarLayout.GetBarPins();
 	internal static bool CanReuseTaskbarApps(BarInputs? previous, BarInputs next) => TaskbarSceneCoordinator.CanReuseTaskbarApps(previous, next);
 	internal static bool CanReuseTaskbarLayout(TaskbarScene? previous, TaskbarScene next) => TaskbarSceneCoordinator.CanReuseTaskbarLayout(previous, next);
 	internal TaskbarScene BuildTaskbarScene(BarInputs inputs) => _taskbarScenes.BuildTaskbarScene(inputs);
@@ -338,11 +339,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private volatile bool _taskbarNeedsRebuild;
 
-	private FileSystemWatcher? _taskbarPinWatcher;
-
-	private volatile bool _taskbarPinsDirty = true;
-
-	private double _nextTaskbarPinCheckAt;
 
 	private double _nextBarPlacementUpdateAt;
 
@@ -407,12 +403,6 @@ internal sealed partial class IslandController : IDisposable
 	private nint _loopForeignForegroundWindow;
 
 	private bool _loopForeignForegroundResolved;
-
-	private (BarPins Pins, ShellState Shell, IReadOnlyDictionary<string, string> Aliases)? _startMenuLaunchMapCache;
-
-	private readonly HashSet<string> _resolvedPinCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-	private IReadOnlyDictionary<string, RunningApp>? _lastRunningApps;
 
 	private int _openIconFlyoutCount;
 
@@ -627,10 +617,20 @@ internal sealed partial class IslandController : IDisposable
 			() => _audio.VolumeSnapshot,
 			() => _power.Snapshot,
 			() => _networkStatusMonitor?.Snapshot ?? default,
-			update => _pendingSettingsUpdates.Enqueue(update),
+			() => _taskbarLayout!.GetBarPins(),
 			GetStartMenuLaunchMap,
 			ArrangeTrayIcons);
 		_connectivity.AttachListContext(() => _controlList.Kind);
+		_taskbarLayout = new TaskbarLayoutCoordinator(
+			_settingsStore,
+			() => _islandWindows,
+			() => _cardRecorder!.Active,
+			() => _primaryTaskbarOverlay,
+			() => _secondaryTaskbarOverlays,
+			GetTaskbarScene,
+			WindowServices.Popups,
+			() => _openIconFlyout is { Kind: IconFlyoutKind.TrayIcons } flyout ? flyout.Bar : null,
+			InvalidateIsland);
 		_media = new MediaCoordinator(
 			() => _settings,
 			() => _uptimeStopwatch.Elapsed.TotalSeconds,
@@ -1285,6 +1285,50 @@ internal sealed partial class IslandController : IDisposable
 	private void HandleWidgetClick(Hit hit) => _widgets.HandleClick(hit);
 
 	private void HandleTimerClick(IslandHit kind) => _widgets.HandleTimerClick(kind);
+
+	// Temporary forwarding to TaskbarLayoutCoordinator for partials outside the taskbar layout domain.
+	// Remove each member once its outside call sites use _taskbarLayout directly.
+	private BarPins? _barPins { get => _taskbarLayout.CachedPins; set => _taskbarLayout.CachedPins = value; }
+
+	private FileSystemWatcher? _taskbarPinWatcher { get => _taskbarLayout.PinWatcher; set => _taskbarLayout.PinWatcher = value; }
+
+	private bool _taskbarPinsDirty { get => _taskbarLayout.PinsDirty; set => _taskbarLayout.PinsDirty = value; }
+
+	private double _nextTaskbarPinCheckAt { get => _taskbarLayout.NextPinCheckAt; set => _taskbarLayout.NextPinCheckAt = value; }
+
+	private IslandSide IslandSide => _taskbarLayout.Side;
+
+	private int GetSideReservedHeight(MonitorInfo monitor, IslandSide side) => _taskbarLayout.GetSideReservedHeight(monitor, side);
+
+	private bool UsesIslandTaskbarStyle() => _taskbarLayout.UsesIslandTaskbarStyle();
+
+	private TaskbarOverlayList GetTaskbarOverlays() => _taskbarLayout.GetTaskbarOverlays();
+
+	private bool HasTaskbarPointerInteraction() => _taskbarLayout.HasTaskbarPointerInteraction();
+
+	private bool HasTaskbarDraggingPin() => _taskbarLayout.HasTaskbarDraggingPin();
+
+	private bool ShouldUseCustomTaskbar() => _taskbarLayout.ShouldUseCustomTaskbar();
+
+	private bool ShouldCaptureTaskbarGlass() => _taskbarLayout.ShouldCaptureTaskbarGlass();
+
+	private void BindTaskbarOrdering(TaskbarOverlayController overlay) => _taskbarLayout.BindTaskbarOrdering(overlay);
+
+	private void UpdateFlyoutTrayDrag(FlyoutDragEvent drag) => _taskbarLayout.UpdateFlyoutTrayDrag(drag);
+
+	internal static IReadOnlyList<TrayIconState> ArrangeTrayIcons(IReadOnlyList<TrayIconState> icons, bool all,
+		IReadOnlyList<string> order, IReadOnlyDictionary<string, bool> visibility) =>
+		TaskbarLayoutCoordinator.ArrangeTrayIcons(icons, all, order, visibility);
+
+	private IReadOnlyDictionary<string, string> GetStartMenuLaunchMap(BarPins pins, ShellState? shell) => _taskbarLayout.GetStartMenuLaunchMap(pins, shell);
+
+	private void ReconcileTaskbarPins() => _taskbarLayout.ReconcileTaskbarPins();
+
+	private FileSystemWatcher? CreateTaskbarPinWatcher() => _taskbarLayout.CreateTaskbarPinWatcher();
+
+	private void ResolvePinCommands(BarPins pins, ShellState shell) => _taskbarLayout.ResolvePinCommands(pins, shell);
+
+	private void MutateTaskbarPins(Func<IReadOnlyList<TaskbarPin>, IReadOnlyList<TaskbarPin>> mutate) => _taskbarLayout.MutateTaskbarPins(mutate);
 
 	static IslandController()
 	{
