@@ -331,24 +331,11 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 					continue;
 				others.Add(GetWidgetRect(settings, widget));
 			}
-			var desired = WidgetSnapEngine.Clamp(
-				new WidgetRect(position.X, position.Y, placedRect.Width, placedRect.Height), workArea);
-			WidgetRect candidate = desired;
-			if (others.Any(other => desired.Overlaps(other, 0.5)))
-			{
-				var free = WidgetLayoutEngine.FindFreeSpot(workArea, others, desired.Width, desired.Height,
-					WidgetLayoutEngine.DefaultMargin * uiScale, 12.0 * uiScale, (desired.Left, desired.Top));
-				candidate = new WidgetRect(free.X, free.Y, desired.Width, desired.Height);
-			}
-			else
-			{
-				WidgetRect snapped = WidgetSnapEngine.SnapMove(desired, workArea, others, enabled: true,
-					threshold: WidgetSnapEngine.DefaultThreshold * uiScale,
-					releaseThreshold: WidgetSnapEngine.DefaultReleaseThreshold * uiScale,
-					gap: WidgetSnapEngine.DefaultGap * uiScale).Bounds;
-				if (!others.Any(other => snapped.Overlaps(other, 0.5)))
-					candidate = snapped;
-			}
+			WidgetRect candidate = WidgetPlacementEngine.ResolveDrop(
+				new WidgetRect(position.X, position.Y, placedRect.Width, placedRect.Height),
+				workArea,
+				others,
+				uiScale);
 			position = (candidate.Left, candidate.Top);
 		}
 		var placed = existing == null
