@@ -16,8 +16,6 @@
       "IslandController.CardWarmUp.cs",
       "IslandController.CardWarmUpSession.cs",
       "IslandController.ControlLists.cs",
-      "IslandController.DesktopSnow.cs",
-      "IslandController.DesktopWidgets.cs",
       "IslandController.DeviceEvents.cs",
       "IslandController.DisplayLayout.cs",
       "IslandController.ExpectedWindow.cs",
@@ -29,7 +27,6 @@
       "IslandController.Hud.cs",
       "IslandController.HudNotice.cs",
       "IslandController.HudRequest.cs",
-      "IslandController.IdleFace.cs",
       "IslandController.Input.cs",
       "IslandController.LoopDiagnostics.cs",
       "IslandController.Media.cs",
@@ -41,7 +38,6 @@
       "IslandController.PanelClicks.Controls.cs",
       "IslandController.PanelClicks.Media.cs",
       "IslandController.PanelClicks.ShelfAndClipboard.cs",
-      "IslandController.PanelClicks.Widgets.cs",
       "IslandController.PanelClicks.cs",
       "IslandController.PanelContent.cs",
       "IslandController.PanelContentCache.cs",
@@ -77,11 +73,6 @@
       "IslandController.TrayHover.cs",
       "IslandController.Volume.cs",
       "IslandController.WarmUpStep.cs",
-      "IslandController.WidgetEditors.cs",
-      "IslandController.WidgetLayout.cs",
-      "IslandController.WidgetRendering.cs",
-      "IslandController.WidgetSizing.cs",
-      "IslandController.Widgets.cs",
       "IslandController.Wifi.cs",
       "IslandController.WindowPlacement.cs",
       "IslandController.cs"
@@ -120,9 +111,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 487,
-      "methods": 616,
-      "nonEmptyLines": 13261
+      "fields": 438,
+      "methods": 527,
+      "nonEmptyLines": 11622
     },
     "IslandRenderer": {
       "fields": 199,

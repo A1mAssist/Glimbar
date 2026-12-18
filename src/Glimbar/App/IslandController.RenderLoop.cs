@@ -55,7 +55,7 @@ internal sealed partial class IslandController
 				UpdateFrameServices(now, diagnostics);
 				diagnostics.WorkPhase(1);
 				var (nearby, open, refreshLayout) = UpdateWindowInteraction(now, diagnostics);
-				RefreshDesktopWidgetVisibility(now);
+				_desktopWidgets.RefreshVisibility(now);
 				double hudRemaining = UpdateHudVisibility(now, open);
 				TickAnimationClock(now);
 
@@ -63,11 +63,10 @@ internal sealed partial class IslandController
 				bool visibleIsland = HasVisibleIslandWindow();
 				bool activeTaskbar = NeedsTaskbarOverlayFrame(now);
 				bool activeRing = _altTabRing.IsVisible || _altTabRing.NeedsAnimationFrame || _altTabRing.HasPendingKeys;
-				bool activeSnow = _snowSimulation.IsAnimating ||
-					(ShouldRunDesktopSnow() && !IslandWindow.PanelController.ReduceMotion);
+				bool activeSnow = _desktopSnow.IsAnimating ||
+					(_desktopSnow.ShouldRun() && !IslandWindow.PanelController.ReduceMotion);
 				bool active = redrawAll || visibleIsland || activeTaskbar || activeRing || activeSnow || _chromaActive;
-				bool desktopWidgetsConfigured = _desktopLayout.Visible != WidgetTiles.None ||
-					!_desktopLayout.Items.IsEmpty || _requestedWidgetWallpaper;
+				bool desktopWidgetsConfigured = _desktopWidgets.NeedsRender;
 				bool statsVisibleNow = IsStatsStripVisible();
 				bool periodicUpdate = NeedsPeriodicUpdate(statsVisibleNow);
 				double periodicRemaining = periodicUpdate ? Math.Max(0.0, _nextPeriodicFrameAt - now) : double.MaxValue;
@@ -75,7 +74,7 @@ internal sealed partial class IslandController
 				bool dormantDue = now >= _nextDormantMaintenanceAt;
 				bool refreshIsland = visibleIsland
 					? redrawAll || activeRing || _chromaActive || hudRemaining > 0 ||
-						HasImmediateIslandWork() || now >= _nextVisibleMaintenanceAt || periodicDue || IsIdleFaceTextDue(now)
+						HasImmediateIslandWork() || now >= _nextVisibleMaintenanceAt || periodicDue || _idleFace.IsTextDue(now)
 					: redrawAll || dormantDue || activeRing || _chromaActive;
 
 				if (!active)
@@ -83,9 +82,9 @@ internal sealed partial class IslandController
 					if (now >= _nextDormantMaintenanceAt)
 					{
 						_nextDormantMaintenanceAt = now + DormantMaintenanceSeconds;
-						RefreshWidgetPanel();
+						_widgets.RefreshWidgetPanel(_desktopWidgets.ConfiguredTiles, _desktopWidgets.VisibleTiles);
 						SynchronizeFrameContent(now, diagnostics);
-						TickSnow(now);
+						_desktopSnow.Tick(now);
 						TickMemoryMaintenance(false);
 						TickGraphicsAdapterWatcher(now);
 						CheckStallAndMemory(now);
@@ -100,7 +99,7 @@ internal sealed partial class IslandController
 					if (!active && desktopWidgetsConfigured)
 					{
 						panelFrame.Begin(now);
-						RenderDesktopWidgets(now, panelFrame);
+						_desktopWidgets.Render(now, panelFrame);
 					}
 					diagnostics.WorkPhase(17);
 					if (!active)
@@ -119,18 +118,18 @@ internal sealed partial class IslandController
 					if (desktopWidgetsConfigured)
 					{
 						panelFrame.Begin(now);
-						RenderDesktopWidgets(now, panelFrame);
+						_desktopWidgets.Render(now, panelFrame);
 					}
 					if (activeSnow)
-						TickSnow(now);
+						_desktopSnow.Tick(now);
 					uint delay = FrameScheduling.IdleDelay(nearby, hudRemaining);
 					if (periodicUpdate)
 						delay = FrameScheduling.LimitDelay(delay, periodicRemaining);
 					if (HasTaskbarOverlayWork(now) && NeedsHiddenTaskbarPointerPoll())
 						delay = Math.Min(delay, DormantTaskbarPollDelayMs);
-					delay = Math.Min(delay, GetIdleFrameDelayMs(now));
-					delay = Math.Min(delay, GetIdleMediaDelayMs(now));
-					delay = Math.Min(delay, GetSnowFrameDelayMs(now));
+					delay = Math.Min(delay, _idleFace.GetFrameDelayMs(now));
+					delay = Math.Min(delay, _idleFace.GetMediaDelayMs(now));
+					delay = Math.Min(delay, _desktopSnow.GetFrameDelayMs(now));
 					if (IsFlyoutRegionAdjustmentActive())
 						delay = Math.Min(delay, 30u);
 					OverlayWindow.WaitForMessages([], delay);
@@ -146,7 +145,7 @@ internal sealed partial class IslandController
 					_nextPeriodicFrameAt = now + (statsVisibleNow ? 0.1 : 1.0);
 
 				if (refreshIsland)
-					RefreshWidgetPanel();
+					_widgets.RefreshWidgetPanel(_desktopWidgets.ConfiguredTiles, _desktopWidgets.VisibleTiles);
 				long timestamp = Stopwatch.GetTimestamp();
 				float elapsed = (float)Stopwatch.GetElapsedTime(previousFrame, timestamp).TotalSeconds;
 				previousFrame = timestamp;
@@ -172,7 +171,7 @@ internal sealed partial class IslandController
 				if (refreshIsland || desktopWidgetsConfigured)
 				{
 					panelFrame.Begin(now);
-					RenderDesktopWidgets(now, panelFrame);
+					_desktopWidgets.Render(now, panelFrame);
 				}
 				diagnostics.WorkPhase(13);
 				var (visible, drewIsland, skipped) = refreshIsland
@@ -188,7 +187,7 @@ internal sealed partial class IslandController
 				diagnostics.WorkPhase(16);
 				LogMemoryGrowth("the ring's frame");
 				if (refreshIsland || activeSnow)
-					TickSnow(now);
+					_desktopSnow.Tick(now);
 				LogMemoryGrowth("the snow");
 				CheckStallAndMemory(now);
 				diagnostics.WorkPhase(17);
@@ -196,7 +195,7 @@ internal sealed partial class IslandController
 				if (PerformanceProfile.ShouldSkipFrame(visible || _chromaActive, animating))
 				{
 					TickMemoryMaintenance(false);
-					OverlayWindow.WaitForMessages([], Math.Min(100u, GetSnowFrameDelayMs(now)));
+					OverlayWindow.WaitForMessages([], Math.Min(100u, _desktopSnow.GetFrameDelayMs(now)));
 					previousFrame = Stopwatch.GetTimestamp();
 				}
 				else
@@ -391,10 +390,8 @@ internal sealed partial class IslandController
 		foreach (var window in _islandWindows)
 		{
 			window.PanelController.UpdateHud(remaining > 0, _hudKind);
-			if (_notificationHudWasVisible && !notificationVisible && IdleFaceKind == IdleFaceKind.Pet && window.PetSession is not null)
-				window.NotifyPet(now);
 		}
-		_notificationHudWasVisible = notificationVisible;
+		_idleFace.UpdateNotificationHud(notificationVisible, now);
 		return remaining;
 	}
 
@@ -437,7 +434,7 @@ internal sealed partial class IslandController
 		diagnostics.Mark(this, "fps");
 		TickLiveActivity(now);
 		diagnostics.Mark(this, "activities");
-		UpdateIdleFaceText(now);
+		_idleFace.UpdateText(now);
 		diagnostics.Mark(this, "idle face");
 		PersistActiveCardPanel();
 		SurfaceSafetyGuard.UpdateHeartbeat();
@@ -524,7 +521,7 @@ internal sealed partial class IslandController
 			double interval = GetRenderLoopAnimationIntervalSeconds();
 			if (_nextAnimatedFrameAt < start - interval)
 				_nextAnimatedFrameAt = start;
-			OverlayWindow.WaitForAnimation(Math.Min((_nextAnimatedFrameAt - start) * 1000, GetSnowFrameDelayMs(start)));
+			OverlayWindow.WaitForAnimation(Math.Min((_nextAnimatedFrameAt - start) * 1000, _desktopSnow.GetFrameDelayMs(start)));
 			double wake = _uptimeStopwatch.Elapsed.TotalSeconds;
 			if (wake >= _nextAnimatedFrameAt - 0.001)
 			{
@@ -548,9 +545,9 @@ internal sealed partial class IslandController
 			}
 			delay = FrameScheduling.LimitDelay(delay, remaining);
 		}
-		delay = Math.Min(delay, GetIdleFrameDelayMs(now));
-		delay = Math.Min(delay, GetIdleMediaDelayMs(now));
-		delay = Math.Min(delay, GetSnowFrameDelayMs(now));
+		delay = Math.Min(delay, _idleFace.GetFrameDelayMs(now));
+		delay = Math.Min(delay, _idleFace.GetMediaDelayMs(now));
+		delay = Math.Min(delay, _desktopSnow.GetFrameDelayMs(now));
 		if (IsFlyoutRegionAdjustmentActive())
 			delay = Math.Min(delay, 30u);
 		OverlayWindow.WaitForMessages([], delay);
@@ -558,7 +555,7 @@ internal sealed partial class IslandController
 
 	private bool NeedsPeriodicUpdate(bool statsVisible)
 	{
-		return statsVisible || _focusTimer.IsRunning() || IsIdleOrStatsVisible() || HasLiveWidgetPanel() ||
+		return statsVisible || _focusTimer.IsRunning() || IsIdleOrStatsVisible() || _widgets.HasLiveWidgetPanel() ||
 			_agents.HasNonIdleAgentSession() || _activeDurationTracker.IsSessionActive || _downloadFolderWatcher.NeedsPolling() ||
 			_exportFolderWatcher.NeedsPolling() || _screenRecorder.IsRecording() ||
 			DemoEnvironment.Recording || IsMediaVisibleOnVisibleWindow(true);
@@ -574,7 +571,7 @@ internal sealed partial class IslandController
 
 	private bool HasImmediateIslandWork()
 	{
-		if (_focusTimer.IsRunning() || _activeDurationTracker.IsSessionActive || IdleFaceKind == IdleFaceKind.Pet)
+		if (_focusTimer.IsRunning() || _activeDurationTracker.IsSessionActive || _idleFace.Kind == IdleFaceKind.Pet)
 			return true;
 		foreach (var window in _islandWindows)
 		{

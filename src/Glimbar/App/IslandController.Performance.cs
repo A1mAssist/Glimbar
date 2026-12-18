@@ -170,7 +170,7 @@ internal sealed partial class IslandController
 		double privateWorkingSetMb = ProcessMemoryReader.TryReadCurrent(out var counters)
 			? counters.PrivateWorkingSetSize / 1048576.0
 			: -1.0;
-		int visibleWidgets = _settings.DesktopWidgets.Count(widget => IsDesktopWidgetOnScreen(widget.Tile));
+		int visibleWidgets = _settings.DesktopWidgets.Count(widget => _desktopWidgets.IsOnScreen(widget.Tile));
 		AppLogger.Log($"mem: {privateWorkingSetMb:0} MB private, {BytesToMegabytes(GC.GetTotalMemory(forceFullCollection: false)):0} MB managed; wallpaper {_wallpaper.LastAction}, " +
 			$"widget follow {(WallpaperFrameService.IsCaptureRunning() ? "reading" : "off")}, widgets in view {visibleWidgets}, " +
 			$"bar {(_primaryTaskbarOverlay is { } bar && !bar.IsHidden() ? "shown" : "hidden")}, island {IslandWindow.PanelController.Mode}, " +

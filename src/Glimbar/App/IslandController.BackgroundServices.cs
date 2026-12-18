@@ -80,7 +80,7 @@ internal sealed partial class IslandController
 				_priceTicker = new PriceTicker();
 				_priceTicker.QuotesChanged += InvalidateIsland;
 				_priceTicker.AlertTriggered += symbol => ShowNotification(GlimbarLocalization.Translate("Price alert"), symbol, null, 0f, NoticeGlyph.Chart);
-				_priceTicker.SetWidgetPanelVisible(IsWidgetPanelVisible());
+				_priceTicker.SetWidgetPanelVisible(_widgets.IsWidgetPanelVisible());
 			}
 			_priceTicker.ConfigureSymbolsAndAlerts(expression);
 		}

@@ -73,7 +73,7 @@ internal sealed partial class IslandController
 			foreach (IslandWindow islandWindow in _islandWindows)
 				if (!islandWindow.IsHidden && !islandWindow.IsFullscreenOrGame) { shownIsland = true; break; }
 		_chromaOnIslandOrBar = list.Count > 0 || shownIsland;
-		_chromaOnDesktopWidgets = _desktopLayout.HasBackdropTiles;
+		_chromaOnDesktopWidgets = _desktopWidgets.HasBackdropTiles;
 		_chromaActive = _chromaOnIslandOrBar || _chromaOnDesktopWidgets;
 		if (list.Count == 0 || nowSeconds < _nextChromaFrameAt - 0.002)
 		{

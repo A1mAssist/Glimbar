@@ -58,21 +58,6 @@ internal sealed partial class IslandController
 	private float? _panelTaskProgress;
 	private bool _panelTaskProgressValid;
 
-	private bool _panelWidgetExtrasValid;
-	private AppSettings? _panelWidgetExtrasSettings;
-	private TimeSpan _panelWidgetExtrasOffset;
-	private SKImage? _panelWidgetExtrasPhoto;
-	private string _panelWidgetExtrasPhotoStatus = "";
-	private IReadOnlyList<BluetoothDeviceInfo>? _panelWidgetExtrasDevices;
-	private RatesSnapshot? _panelWidgetExtrasRates;
-	private IReadOnlyList<SiteStatus>? _panelWidgetExtrasSites;
-	private PingStats? _panelWidgetExtrasPing;
-	private string _panelWidgetExtrasPingHost = "";
-	private AppTimeLog? _panelWidgetExtrasScreen;
-	private WidgetExtras _panelWidgetExtras;
-	private AppSettings? _panelCountdownSettings;
-	private DateOnly? _panelCountdownDate;
-
 	private bool _panelLauncherValid;
 	private IReadOnlyList<LaunchSlot>? _panelLauncherSlots;
 	private bool _panelLauncherRecording;
@@ -230,16 +215,6 @@ internal sealed partial class IslandController
 			_panelTaskProgressValid = true;
 		}
 		return _panelTaskProgress;
-	}
-
-	private DateOnly? GetPanelCountdownDate(AppSettings settings)
-	{
-		if (!ReferenceEquals(settings, _panelCountdownSettings))
-		{
-			_panelCountdownSettings = settings;
-			_panelCountdownDate = IsoDate.TryParse(settings.CountdownDate);
-		}
-		return _panelCountdownDate;
 	}
 
 	private LauncherState GetPanelLauncherState()

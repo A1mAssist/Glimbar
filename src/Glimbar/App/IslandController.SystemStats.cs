@@ -57,17 +57,17 @@ internal sealed partial class IslandController
 
 	private bool NeedsSystemStats()
 	{
-		return IsIdleOrStatsVisible() || IsDesktopWidgetVisible(WidgetTiles.Stats);
+		return IsIdleOrStatsVisible() || _desktopWidgets.IsVisible(WidgetTiles.Stats);
 	}
 
 	private bool NeedsGpuStats()
 	{
-		if (IsDesktopWidgetVisible(WidgetTiles.Stats))
+		if (_desktopWidgets.IsVisible(WidgetTiles.Stats))
 			return true;
 		if ((_settings.OverlayItems & OverlayItem.Gpu) != 0 && IsOverlayStripVisible())
 			return true;
 		bool statsWidgetEnabled = false;
-		foreach (WidgetTiles widget in GetEnabledWidgetTiles(_settings))
+		foreach (WidgetTiles widget in _widgets.GetEnabledWidgetTiles(_settings))
 		{
 			if (widget == WidgetTiles.Stats)
 			{
@@ -88,16 +88,16 @@ internal sealed partial class IslandController
 
 	private bool IsIdleOrStatsVisible()
 	{
-		if (global::Glimbar.Core.Widgets.Data.IdleFaceCatalog.IsComputerFace(IdleFaceKind))
+		if (global::Glimbar.Core.Widgets.Data.IdleFaceCatalog.IsComputerFace(_idleFace.Kind))
 		{
 			foreach (IslandWindow islandWindow in _islandWindows)
 			{
-				if (ShouldShowIdleFace(islandWindow))
+				if (_idleFace.ShouldShow(islandWindow))
 					return true;
 			}
 		}
 		bool statsWidgetEnabled = false;
-		foreach (WidgetTiles widget in GetEnabledWidgetTiles(_settings))
+		foreach (WidgetTiles widget in _widgets.GetEnabledWidgetTiles(_settings))
 		{
 			if (widget == WidgetTiles.Stats)
 			{

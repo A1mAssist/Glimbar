@@ -15,7 +15,7 @@ internal sealed partial class IslandController
 		{
 			panel.SetFocusTimerActive(_focusTimer.IsActive());
 		});
-		InvalidateWidgetTileCache(WidgetTiles.Timer);
+		_widgets.InvalidateWidgetTileCache(WidgetTiles.Timer);
 		InvalidateIsland();
 	}
 
@@ -30,7 +30,7 @@ internal sealed partial class IslandController
 			{
 				cardPanel.SetFocusTimerActive(_focusTimer.IsActive());
 			});
-			InvalidateWidgetTileCache(WidgetTiles.Timer);
+			_widgets.InvalidateWidgetTileCache(WidgetTiles.Timer);
 			try
 			{
 				SystemSounds.Asterisk.Play();

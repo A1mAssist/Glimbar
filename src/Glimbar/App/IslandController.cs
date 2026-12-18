@@ -37,6 +37,7 @@ using Glimbar.App.Features.AltTab;
 using Glimbar.App.Features.Agents;
 using Glimbar.App.Features.Wallpaper;
 using Glimbar.App.Features.Demo;
+using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
 using Glimbar.Platform.Interop;
 using Glimbar.Widgets;
@@ -201,6 +202,10 @@ internal sealed partial class IslandController : IDisposable
 	private readonly DemoCoordinator _demo;
 	private readonly AgentsCoordinator _agents;
 	private readonly WallpaperCoordinator _wallpaper;
+	private readonly WidgetCoordinator _widgets;
+	private readonly DesktopWidgetCoordinator _desktopWidgets;
+	private readonly DesktopSnowCoordinator _desktopSnow;
+	private readonly IdleFaceCoordinator _idleFace;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -394,8 +399,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private long _lastProcessMemoryBytes;
 
-	private double _idleMediaStartedAt = -1.0;
-
 	private readonly NotifyEndpointServer _notifyEndpoint = new NotifyEndpointServer();
 
 	private PriceTicker? _priceTicker;
@@ -549,8 +552,6 @@ internal sealed partial class IslandController : IDisposable
 	private volatile bool _screenshotHookEnabled;
 
 	private ScreenshotKeyHook? _screenshotKeyHook;
-
-	private readonly SnowSimulation _snowSimulation;
 
 	private StartLaunch? _pendingStartLaunch;
 
@@ -744,40 +745,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private double _nextCardWarmUpCheckAt = double.PositiveInfinity;
 
-	private static readonly float _widgetBaseScale;
-
-	private readonly Dictionary<string, float> _widgetRenderScaleByWidget = new Dictionary<string, float>(StringComparer.Ordinal);
-
-	private PhotoFolderLoader? _photoFolderLoader;
-
-	private Timer? _widgetRefreshTimer;
-
-	private readonly Dictionary<string, double> _widgetLastRenderedAt = new Dictionary<string, double>(StringComparer.Ordinal);
-
-	private GlassBackdrop? _desktopWidgetGlassBackdrop;
-
-	private readonly Dictionary<string, GlassBackdrop> _desktopWidgetBackdrops = new Dictionary<string, GlassBackdrop>(StringComparer.Ordinal);
-
-	private readonly HashSet<string> _freshDesktopWidgetBackdrops = new HashSet<string>(StringComparer.Ordinal);
-
-	private readonly Dictionary<string, (double At, bool Seen)> _desktopWidgetVisibilityCache = new Dictionary<string, (double, bool)>(StringComparer.Ordinal);
-
-	private readonly HashSet<string> _hiddenDesktopWidgets = new HashSet<string>(StringComparer.Ordinal);
-
-	private readonly Dictionary<string, int> _desktopWidgetRowCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-
-	private readonly Dictionary<string, int> _desktopWidgetResizeSizes = new Dictionary<string, int>(StringComparer.Ordinal);
-
-	private readonly Dictionary<string, string> _desktopWidgetContentSignatures = new Dictionary<string, string>(StringComparer.Ordinal);
-
-	private bool _widgetMediaPlaying;
-
-	private readonly ConcurrentDictionary<string, SKPoint> _desktopWidgetPressPositions = new ConcurrentDictionary<string, SKPoint>();
-
-	private readonly ConcurrentQueue<string> _desktopWidgetInvalidationQueue = new ConcurrentQueue<string>();
-
-	private readonly Dictionary<string, string> _desktopWidgetRenderSignatures = new Dictionary<string, string>(StringComparer.Ordinal);
-
 	private NotificationItem? CurrentHudNotification => Volatile.Read(in _visibleHudNotices).Current?.Item;
 
 	private TaskbarScene? ActiveTaskbarScene => GetTaskbarScene(ActiveTaskbarOverlay);
@@ -788,7 +755,73 @@ internal sealed partial class IslandController : IDisposable
 	{
 		DemoCoordinator demo = null!;
 		_settingsStore = new RuntimeSettingsStore(RuntimeSettingsStore.LoadStartupSettings(), OnSettingsSaveFailed);
-		_snowSimulation = new SnowSimulation(() => WindowServices.Widgets.RefreshWidgetTopmost(), hwnd => WindowServices.Widgets.IsOwnedTileWindow(hwnd));
+		_widgets = new WidgetCoordinator(
+			_settingsStore,
+			() => _islandWindows,
+			PostToMainThread,
+			() => _redraw.Request(),
+			InvalidateIsland,
+			OpenSettingsSection,
+			ToggleFocusTimer,
+			_focusTimer,
+			active => ForEachCardPanel(panel => panel.SetFocusTimerActive(active)),
+			WindowServices.Widgets,
+			WindowServices.TodoEditor,
+			WindowServices.TextEditor,
+			WindowServices.Calculator,
+			_currencyRateService,
+			_websiteWidgetService,
+			_connectivityMonitor,
+			_screenTimeTracker,
+			_bluetoothDeviceService,
+			_controllerBatteryService,
+			BuildPanelContent,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			() => _mediaSession.Snapshot.IsPlaying,
+			visible => _priceTicker?.SetWidgetPanelVisible(visible));
+		_desktopWidgets = new DesktopWidgetCoordinator(
+			_settingsStore,
+			() => _islandWindows,
+			PostToMainThread,
+			InvalidateIsland,
+			RedrawPrimaryIsland,
+			OpenSettingsSection,
+			hit => HandleIslandClick(IslandWindow, hit, 0f, 0f),
+			widgetName => _widgets.ShowDesktopWidgetLabelEditor(widgetName),
+			window => _widgets.GetWidgetTileScale(window),
+			widgetName => _widgets.GetWidgetPixelScale(widgetName),
+			widgetName => _widgets.InvalidateWidgetName(widgetName),
+			tile => _widgets.QueueTileInvalidation(tile),
+			onInvalidated => _widgets.DrainInvalidations(onInvalidated),
+			() => _mediaSession.Snapshot,
+			() => _mediaArtwork,
+			_focusTimer,
+			() => _chromaOnDesktopWidgets,
+			BuildPanelContent,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			GetScrollAwareFrameIntervalSeconds,
+			ResolveEffectiveSurface,
+			_weatherService,
+			WindowServices.Widgets,
+			TraceRenderLoop);
+		_desktopSnow = new DesktopSnowCoordinator(
+			_settingsStore,
+			() => _islandWindows,
+			WindowServices.Widgets,
+			action =>
+			{
+				foreach (TaskbarOverlayController overlay in GetTaskbarOverlays()) action(overlay);
+			},
+			tile => _desktopWidgets.GetDesktopWidgetSizeScale(tile),
+			widgetName => _widgets.GetWidgetPixelScale(widgetName));
+		_idleFace = new IdleFaceCoordinator(
+			_settingsStore,
+			() => _islandWindows,
+			_privacyConsentMonitor,
+			_weatherService,
+			_powerStatusMonitor,
+			_systemStatsReader,
+			_calendarSubscriptionService);
 		StartupProfiler.RecordCheckpoint("App's fields made");
 		_altTabRing = new AltTabRingCoordinator(
 			() => _settings,
@@ -802,26 +835,18 @@ internal sealed partial class IslandController : IDisposable
 		_proxyCoordinator = new ProxyCoordinator(
 			() => new ProxySurfaceState(
 				IsCardPanelVisible(CardPanel.Proxy),
-				IsWidgetPanelVisible() && (_widgetSelection.Resolve(_settings).Flags & WidgetTiles.Proxy) != 0,
-				(_desktopLayout.Visible & WidgetTiles.Proxy) != 0),
+				_widgets.IsWidgetPanelVisibleFor(WidgetTiles.Proxy),
+				_desktopWidgets.IsVisible(WidgetTiles.Proxy)),
 			PostToMainThread,
 			InvalidateIsland,
-			widgetName =>
-			{
-				_desktopSchedule = default;
-				_desktopWidgetInvalidationQueue.Enqueue(widgetName);
-				InvalidateIsland();
-			},
-			() =>
-			{
-				QueueWidgetRefresh(_settings.DesktopWidgets, WidgetTiles.Proxy, _desktopWidgetInvalidationQueue);
-				_desktopSchedule = default;
-			},
+			widgetName => _desktopWidgets.InvalidateWidget(widgetName),
+			() => _desktopWidgets.QueueTileRefresh(WidgetTiles.Proxy),
 			OpenSettingsSection,
 			() => _redraw.Request());
+		_desktopWidgets.AttachProxy(_proxyCoordinator);
 		_reminders = new RemindersCoordinator(
 			() => _settings,
-			GetEnabledWidgetTiles,
+			_widgets.GetEnabledWidgetTiles,
 			columnCount => ForEachCardPanel(panel => panel.UpdateWidgetColumnCount(columnCount)),
 			QueueSettingsEdit,
 			PostToMainThread,
@@ -907,7 +932,7 @@ internal sealed partial class IslandController : IDisposable
 			text => _reminders.ShowNewReminderInput(text),
 			reminder => _reminders.AddReminder(reminder),
 			on => WindowServices.Widgets.UseWpfTopmostForWidgets = on,
-			RestoreDesktopWidgets,
+			_desktopWidgets.Restore,
 			ForEachCardPanel,
 			ToggleFocusTimer,
 			InvalidateIsland,
@@ -956,6 +981,10 @@ internal sealed partial class IslandController : IDisposable
 			TraceRenderLoop);
 	}
 
+	private void HandleWidgetClick(Hit hit) => _widgets.HandleClick(hit);
+
+	private void HandleTimerClick(IslandHit kind) => _widgets.HandleTimerClick(kind);
+
 	static IslandController()
 	{
 		AppLocations = new AppDirectories(Environment.GetFolderPath(Environment.SpecialFolder.Windows), AppContext.BaseDirectory, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
@@ -964,6 +993,5 @@ internal sealed partial class IslandController : IDisposable
 		WindowTitleBuffer = new char[64];
 		WindowClassBuffer = new char[32];
 		TraceRenderLoop = Environment.GetEnvironmentVariable("GLIMBAR_LOOP_DEBUG") == "1";
-		_widgetBaseScale = ((float.TryParse(Environment.GetEnvironmentVariable("GLIMBAR_DESKTOP_ZOOM"), NumberStyles.Float, CultureInfo.InvariantCulture, out var result) && result > 0.5f && result < 4f) ? result : 1.25f);
 	}
 }

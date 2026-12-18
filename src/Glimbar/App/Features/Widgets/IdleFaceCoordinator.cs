@@ -1,43 +1,29 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Glimbar.App.Runtime;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.Widgets;
-using Glimbar.Services;
-using Glimbar.Scene;
-using Glimbar.Rendering;
-using Glimbar.Services.Integrations;
 using Glimbar.Core.Widgets.Data;
+using Glimbar.Platform.Windows;
+using Glimbar.Rendering;
+using Glimbar.Scene;
+using Glimbar.Services;
+using Glimbar.Services.Integrations;
+using Glimbar.Windowing;
 
-namespace Glimbar.App;
+namespace Glimbar.App.Features.Widgets;
 
-internal sealed partial class IslandController
+internal sealed class IdleFaceCoordinator
 {
-	private IdleFaceKind IdleFaceKind => global::Glimbar.Core.Widgets.Data.IdleFaceCatalog.ParseFaceKind(_settings.IdleShows);
-
-	private IdleShow GetIdleShow(double nowSeconds)
-	{
-		IdleFaceKind idleFaceKind = IdleFaceKind;
-		return new IdleShow(
-			idleFaceKind,
-			IdleFaceCatalog.ParsePetKind(_settings.IdlePet),
-			default,
-			PetCatalog.NormalizeName(_settings.IdlePetName),
-			PetCatalog.NormalizeColorKey(_settings.IdlePetColor));
-	}
-
-	private bool ShouldShowIdleFace(IslandWindow window)
-	{
-		return !window.IsHidden && window.PanelController.Mode == IslandMode.Idle;
-	}
-
-	private bool HasVisibleIdleFace()
-	{
-		foreach (var window in _islandWindows)
-			if (ShouldShowIdleFace(window)) return true;
-		return false;
-	}
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly Func<IReadOnlyList<IslandWindow>> _islandWindows;
+	private readonly PrivacyConsentMonitor _privacyConsentMonitor;
+	private readonly WeatherService _weatherService;
+	private readonly PowerStatusMonitor _powerStatusMonitor;
+	private readonly SystemStatsReader _systemStatsReader;
+	private readonly CalendarSubscriptionService _calendarSubscriptionService;
 
 	private readonly record struct IdleFaceReading(IdleShow Show, PrivacySnapshot Privacy, CultureInfo Culture)
 	{
@@ -52,11 +38,44 @@ internal sealed partial class IslandController
 	private IdleFaceReading? _lastIdleFace;
 	private double _nextIdleFaceTextRefreshAt;
 	private bool _notificationHudWasVisible;
+	private double _idleMediaStartedAt = -1.0;
 
-	private void UpdateIdleFaceText(double nowSeconds)
+	internal IdleFaceCoordinator(
+		RuntimeSettingsStore settingsStore,
+		Func<IReadOnlyList<IslandWindow>> islandWindows,
+		PrivacyConsentMonitor privacyConsentMonitor,
+		WeatherService weatherService,
+		PowerStatusMonitor powerStatusMonitor,
+		SystemStatsReader systemStatsReader,
+		CalendarSubscriptionService calendarSubscriptionService)
 	{
-		IdleFaceKind idleFaceKind = IdleFaceKind;
-		if (idleFaceKind == IdleFaceKind.Empty || !HasVisibleIdleFace())
+		_settingsStore = settingsStore;
+		_islandWindows = islandWindows;
+		_privacyConsentMonitor = privacyConsentMonitor;
+		_weatherService = weatherService;
+		_powerStatusMonitor = powerStatusMonitor;
+		_systemStatsReader = systemStatsReader;
+		_calendarSubscriptionService = calendarSubscriptionService;
+	}
+
+	internal IdleFaceKind Kind => IdleFaceCatalog.ParseFaceKind(_settingsStore.Current.IdleShows);
+
+	internal bool ShouldShow(IslandWindow window)
+	{
+		return !window.IsHidden && window.PanelController.Mode == IslandMode.Idle;
+	}
+
+	internal bool HasVisible()
+	{
+		foreach (var window in _islandWindows())
+			if (ShouldShow(window)) return true;
+		return false;
+	}
+
+	internal void UpdateText(double nowSeconds)
+	{
+		IdleFaceKind idleFaceKind = Kind;
+		if (idleFaceKind == IdleFaceKind.Empty || !HasVisible())
 		{
 			_lastIdleFace = null;
 			_nextIdleFaceTextRefreshAt = 0;
@@ -72,10 +91,10 @@ internal sealed partial class IslandController
 		_lastIdleFace = reading;
 		if (idleFaceKind == IdleFaceKind.Pet)
 		{
-			foreach (IslandWindow item in _islandWindows)
+			foreach (IslandWindow item in _islandWindows())
 			{
-				if (!ShouldShowIdleFace(item)) continue;
-				item.EnsurePetSession(IdleFaceCatalog.ParsePetKind(_settings.IdlePet));
+				if (!ShouldShow(item)) continue;
+				item.EnsurePetSession(IdleFaceCatalog.ParsePetKind(_settingsStore.Current.IdlePet));
 				PetPose pose = item.PetSession!.Update(nowSeconds, !item.Renderer.ReduceMotion);
 				if (sharedChanged || pose != item.LastPetPose)
 				{
@@ -86,28 +105,26 @@ internal sealed partial class IslandController
 			return;
 		}
 		if (!sharedChanged) return;
-		foreach (IslandWindow item in _islandWindows)
+		foreach (IslandWindow item in _islandWindows())
 		{
-			if (ShouldShowIdleFace(item))
-			{
+			if (ShouldShow(item))
 				item.NeedsRedraw = true;
-			}
 		}
 	}
 
-	private bool IsIdleFaceTextDue(double nowSeconds)
+	internal bool IsTextDue(double nowSeconds)
 	{
 		if (!_lastIdleFace.HasValue || nowSeconds < _nextIdleFaceTextRefreshAt)
 			return false;
-		IdleFaceKind idleFaceKind = IdleFaceKind;
+		IdleFaceKind idleFaceKind = Kind;
 		return idleFaceKind is not (IdleFaceKind.Empty or IdleFaceKind.Pet or IdleFaceKind.Computer) &&
-			HasVisibleIdleFace();
+			HasVisible();
 	}
 
 	private IdleFaceReading ReadIdleFace(double nowSeconds, DateTimeOffset now)
 	{
 		var reading = new IdleFaceReading(GetIdleShow(nowSeconds),
-			_settings.ShowPrivacyIndicator ? _privacyConsentMonitor.Snapshot : PrivacySnapshot.None, CultureInfo.CurrentCulture);
+			_settingsStore.Current.ShowPrivacyIndicator ? _privacyConsentMonitor.Snapshot : PrivacySnapshot.None, CultureInfo.CurrentCulture);
 		switch (reading.Show.Face)
 		{
 			case IdleFaceKind.Pet:
@@ -141,7 +158,18 @@ internal sealed partial class IslandController
 		}
 	}
 
-	private void UpdateIdleMediaState(MediaSnapshot snapshot, double nowSeconds)
+	private IdleShow GetIdleShow(double nowSeconds)
+	{
+		var settings = _settingsStore.Current;
+		return new IdleShow(
+			Kind,
+			IdleFaceCatalog.ParsePetKind(settings.IdlePet),
+			default,
+			PetCatalog.NormalizeName(settings.IdlePetName),
+			PetCatalog.NormalizeColorKey(settings.IdlePetColor));
+	}
+
+	internal void UpdateMediaState(MediaSnapshot snapshot, double nowSeconds)
 	{
 		bool mediaPaused = snapshot.HasSession && !snapshot.IsPlaying;
 		if (!mediaPaused)
@@ -152,14 +180,14 @@ internal sealed partial class IslandController
 		{
 			_idleMediaStartedAt = nowSeconds;
 		}
-		bool shouldAnimate = global::Glimbar.Core.Widgets.Data.IdleFaceCatalog.ShouldAnimate(IdleFaceKind, snapshot.HasSession, snapshot.IsPlaying, mediaPaused ? (nowSeconds - _idleMediaStartedAt) : 0.0);
-		foreach (var window in _islandWindows)
+		bool shouldAnimate = IdleFaceCatalog.ShouldAnimate(Kind, snapshot.HasSession, snapshot.IsPlaying, mediaPaused ? (nowSeconds - _idleMediaStartedAt) : 0.0);
+		foreach (var window in _islandWindows())
 			window.PanelController.SetAnimateIdleFace(shouldAnimate);
 	}
 
-	private uint GetIdleMediaDelayMs(double nowSeconds)
+	internal uint GetMediaDelayMs(double nowSeconds)
 	{
-		if (_idleMediaStartedAt < 0.0 || IdleFaceKind == IdleFaceKind.Empty)
+		if (_idleMediaStartedAt < 0.0 || Kind == IdleFaceKind.Empty)
 		{
 			return uint.MaxValue;
 		}
@@ -171,22 +199,33 @@ internal sealed partial class IslandController
 		return uint.MaxValue;
 	}
 
-	private uint GetIdleFrameDelayMs(double nowSeconds)
+	internal uint GetFrameDelayMs(double nowSeconds)
 	{
-		if (IdleFaceKind == IdleFaceKind.Empty || !HasVisibleIdleFace())
+		if (Kind == IdleFaceKind.Empty || !HasVisible())
 		{
 			return uint.MaxValue;
 		}
-		if (IdleFaceKind != IdleFaceKind.Pet)
+		if (Kind != IdleFaceKind.Pet)
 		{
 			return 1000u;
 		}
 		uint delay = uint.MaxValue;
-		foreach (IslandWindow window in _islandWindows)
+		foreach (IslandWindow window in _islandWindows())
 		{
-			if (ShouldShowIdleFace(window) && window.PetSession is { } session)
+			if (ShouldShow(window) && window.PetSession is { } session)
 				delay = Math.Min(delay, session.FrameIntervalMs(nowSeconds, !window.Renderer.ReduceMotion));
 		}
 		return delay;
+	}
+
+	internal void UpdateNotificationHud(bool notificationVisible, double nowSeconds)
+	{
+		if (_notificationHudWasVisible && !notificationVisible && Kind == IdleFaceKind.Pet)
+		{
+			foreach (IslandWindow window in _islandWindows())
+				if (window.PetSession is not null)
+					window.NotifyPet(nowSeconds);
+		}
+		_notificationHudWasVisible = notificationVisible;
 	}
 }

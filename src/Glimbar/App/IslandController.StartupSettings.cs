@@ -93,7 +93,7 @@ internal sealed partial class IslandController
 				if (GlimbarLocalization.RefreshSystemLanguage(_settings.Language))
 				{
 					RefreshLanguageFonts(_settings);
-					InvalidateDesktopWidgetRenderCache();
+					_desktopWidgets.InvalidateRenderCache();
 					WindowServices.Settings.RefreshSettingsWindow();
 				}
 				foreach (IslandWindow item in _islandWindows)

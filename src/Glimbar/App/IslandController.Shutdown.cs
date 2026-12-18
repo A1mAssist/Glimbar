@@ -28,14 +28,7 @@ internal sealed partial class IslandController
 			AppLogger.Log("Live wallpaper: stop failed: " + exception.Message);
 		}
 		_taskbarGuard.Dispose();
-		try
-		{
-			_snowSimulation.Dispose();
-		}
-		catch (Exception snowError)
-		{
-			AppLogger.Log("Desktop snow: " + snowError.Message);
-		}
+		_desktopSnow.Dispose();
 		_reminders.Dispose();
 		_demo.Dispose();
 		lock (_hudTimers)
@@ -64,7 +57,8 @@ internal sealed partial class IslandController
 		_currencyRateService.Dispose();
 		_proxyCoordinator.Dispose();
 		_screenTimeTracker.SaveIfDirty();
-		DisposeWidgetServices();
+		_widgets.Dispose();
+		_desktopWidgets.Dispose();
 		_lyricsService.Dispose();
 		_lyricsDrawer?.Dispose();
 		_systemStatsReader.Dispose();

@@ -154,7 +154,7 @@ internal sealed partial class IslandController
 			window.PanelController.SetMediaSessionAvailable(available);
 			window.NeedsRedraw = true;
 		}
-		UpdateIdleMediaState(snapshot, nowSeconds);
+		_idleFace.UpdateMediaState(snapshot, nowSeconds);
 		if (!ReferenceEquals(snapshot, _lastMediaSnapshot))
 		{
 			var previous = _lastMediaSnapshot;

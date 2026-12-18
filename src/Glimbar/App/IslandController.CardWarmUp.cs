@@ -132,9 +132,9 @@ internal sealed partial class IslandController
 	private CardWarmUpSession CreateCardWarmUpSession(IslandWindow window)
 	{
 		var steps = PlanCardWarmUp(CardPanelController.TabOrder.Where(window.PanelController.IsPanelAvailable));
-		if (GetEnabledWidgetTiles(_settings).Contains(WidgetTiles.Photos))
+		if (_widgets.GetEnabledWidgetTiles(_settings).Contains(WidgetTiles.Photos))
 		{
-			PhotoFolderLoader.LoadNextPhotoIfDue(true, _settings.PhotosFolder);
+			_widgets.LoadPhotoIfDue();
 		}
 		return new CardWarmUpSession(window.CompositionRenderer.DeviceGeneration, window.Renderer.CreateWarmUpRenderer(), steps);
 	}

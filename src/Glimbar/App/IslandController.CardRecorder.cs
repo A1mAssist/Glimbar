@@ -176,7 +176,7 @@ internal sealed partial class IslandController
 			window.SetAcrylicEnabled(palette.Acrylic);
 			window.NeedsRedraw = true;
 		}
-		InvalidateDesktopWidgetRenderCache();
+		_desktopWidgets.InvalidateRenderCache();
 		_redraw.Request();
 	}
 
