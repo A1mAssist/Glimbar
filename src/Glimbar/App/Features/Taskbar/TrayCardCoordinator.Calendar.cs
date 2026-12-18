@@ -8,8 +8,6 @@ using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
 using SkiaSharp;
 using System.Globalization;
-using System.IO.Compression;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Controls.Primitives;
@@ -153,11 +151,6 @@ internal sealed partial class TrayCardCoordinator
 						agenda.Children.Add(Label(line, 13, true));
 				}));
 			});
-			list.Children.Add(Label(L("全球公共假日", "World holidays"), 12));
-			foreach (var group in Days.Value[day.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture)].GroupBy(x => x[chinese ? 3 : 4]))
-				Row(list, false, group.Key.Trim(), string.Join(L("、", ", "), group.Select(x => x[chinese ? 1 : 2].Trim()).Distinct()));
-			if (list.Children.Count == 2)
-				list.Children.Add(Label(day.Year is < 2025 or > 2031 ? L("离线数据覆盖 2025–2031 年", "Offline dates cover 2025–2031") : L("当天暂无收录的公共假日", "No public holidays listed")));
 		}
 		Calendar(DateTime.Today);
 		timer.Tick += (_, _) =>

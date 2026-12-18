@@ -38,7 +38,6 @@
     <None Remove="Glimbar.Assets.preview.vogue.jpg" />
     <None Remove="Glimbar.Assets.effects.chroma.ps" />
     <None Remove="Glimbar.Assets.effects.chromablack.ps" />
-    <EmbeddedResource Include="Data/PublicHolidays.tsv.gz" LogicalName="days.tsv.gz" />
     <EmbeddedResource Include="Glimbar.Assets.logo-128.png" LogicalName="Glimbar.Assets.logo-128.png" />
     <EmbeddedResource Include="Glimbar.Assets.preview.passionfruit.jpg" LogicalName="Glimbar.Assets.preview.passionfruit.jpg" />
     <EmbeddedResource Include="Glimbar.Assets.preview.whisper-my-name.jpg" LogicalName="Glimbar.Assets.preview.whisper-my-name.jpg" />

@@ -104,6 +104,3 @@ Desktop Runtime 10.0.10. Their MIT license is in licenses/dotnet/LICENSE.txt,
 and the .NET Runtime third-party notices are in
 licenses/dotnet/THIRD-PARTY-NOTICES.txt.
 
-Offline public holidays
-The generated calendar uses holidays 0.111 (https://github.com/vacanza/holidays) and Babel 2.19.0 (https://github.com/python-babel/babel).
-See licenses/holidays.txt and licenses/babel.txt for attribution and terms. Neither Python package is a runtime dependency.

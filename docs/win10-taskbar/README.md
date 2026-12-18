@@ -18,19 +18,7 @@ These 100% scale WPF renders use synthetic data. The stock-controls comparison u
 
 - The badge counts retained Windows toasts. With the notification panel disabled, the bell retains the system path. Without existing listener permission, the card reports the access limitation.
 - Event lookup uses the selected local day and the existing subscription cache. Availability depends on the calendar provider. Chinese UI shows lunar labels. Week numbers follow ISO 8601.
-- The offline table covers 2025–2031. It includes observed dates from the supported national calendars and territories. Regional holidays and recent government changes may be missing. Do not rely on it as a work schedule.
 - Device controls depend on driver support. Windows handles new protected networks. Right-click menus and Windows 11 quick settings retain their previous behavior.
-
-## Rebuild the offline resource
-
-From the repository root, use Python 3.11 in a temporary virtual environment. The application build uses the checked-in gzip file directly.
-
-```powershell
-python -m pip install holidays==0.111 Babel==2.19.0
-python tools/generate_holidays.py
-```
-
-The UTF-8 TSV columns are date (yyyyMMdd), region name in Chinese and English, then holiday name for Chinese and English UI. Names fall back to the library's available language. The generator sets gzip time to zero and sorts the rows. See the third-party notices for licenses.
 
 ## Manual regression checks
 

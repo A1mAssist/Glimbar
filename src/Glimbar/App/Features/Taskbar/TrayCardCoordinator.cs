@@ -8,9 +8,6 @@ using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
 using SkiaSharp;
 using System.Globalization;
-using System.IO.Compression;
-using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Controls.Primitives;
 using System.Windows.Controls;
@@ -113,12 +110,6 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 	private W? _trayCard;
 	private TrayCardKind _cardKind;
 	private TaskbarOverlayController? _cardBar;
-	// Load the offline table only when the user opens the calendar.
-	private static readonly Lazy<ILookup<string, string[]>> Days = new(() =>
-	{
-		using var reader = new StreamReader(new GZipStream(typeof(TrayCardCoordinator).Assembly.GetManifestResourceStream("days.tsv.gz")!, CompressionMode.Decompress));
-		return reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split('\t')).ToLookup(x => x[0]);
-	});
 	internal void ShowTrayCard(SKRectI slot, TrayCardKind kind)
 	{
 		bool dates = kind == TrayCardKind.Calendar;
@@ -145,7 +136,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 		TextOptions.SetTextFormattingMode(body, TextFormattingMode.Display);
 		var w = new W
 		{
-			Title = control ? L("控制中心", "Control Center") : audio ? L("扬声器", "Sound") : dates ? L("世界节假日", "Calendar") : L("通知中心", "Notifications"),
+      Title = control ? L("控制中心", "Control Center") : audio ? L("扬声器", "Sound") : dates ? L("日历", "Calendar") : L("通知中心", "Notifications"),
 			ShowInTaskbar = false,
 			WindowStyle = WindowStyle.None,
 			AllowsTransparency = true,

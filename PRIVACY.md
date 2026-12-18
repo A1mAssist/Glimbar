@@ -90,6 +90,6 @@ For questions about data handling, contact [A1mAssist](https://github.com/A1mAss
 
 When the custom taskbar and notification panel are enabled, the bell checks current Windows notifications about every two seconds using existing listener access. It uses the count and most recent timestamp for the badge. Opening the card displays available notification text locally. The badge counts retained Windows notifications, not unread messages. Opening it clears the highlight only. Glimbar does not suppress Windows banners.
 
-Opening the clock requests read-only access to the selected day's Windows appointments and displays any matching entries already available from the configured calendar subscription. Windows can deny access. The bundled 2025–2031 public holiday data works offline.
+Opening the clock requests read-only access to the selected day's Windows appointments and displays any matching entries already available from the configured calendar subscription. Windows can deny access.
 
 The control center queries nearby Wi-Fi networks, output devices, radio state and brightness locally. Windows handles credentials for new protected networks. The cards do not write notification text, appointments or network lists to a new cache or send them to an external service.

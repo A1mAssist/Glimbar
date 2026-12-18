@@ -69,7 +69,7 @@ internal sealed partial class MediaPainter
 			return;
 		}
 		IconPainter.DrawCenteredIcon(canvas, volumeIcon, muteButton.MidX, muteButton.MidY, 15f, GetForegroundColor().WithAlpha((byte)((176f + 79f * muteHover) * opacity)));
-		float thickness = 4f + 2f * volumeHover;
+		float thickness = 3f + 3f * volumeHover;
 		SKRect track = new SKRect(slider.Left, centerY - thickness / 2f, slider.Right, centerY + thickness / 2f);
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(38f * opacity));
 		DrawRoundRect(canvas, track, thickness / 2f, _fillPaint);
@@ -78,8 +78,6 @@ internal sealed partial class MediaPainter
 			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
 			DrawRoundRect(canvas, new SKRect(track.Left, track.Top, track.Left + MathF.Max(thickness, track.Width * level), track.Bottom), thickness / 2f, _fillPaint);
 		}
-		_fillPaint.Color = new SKColor(186, 219, 255).WithAlpha((byte)(255f * opacity));
-		canvas.DrawCircle(track.Left + track.Width * level, centerY, 4.6f, _fillPaint);
 		float labelOpacity = GetHitAlpha(IslandHit.None, showLabel);
 		if (labelOpacity > 0.01f)
 		{
@@ -127,7 +125,7 @@ internal sealed partial class MediaPainter
 			: level > 0.5f ? GlimbarIcon.Volume : GlimbarIcon.Volume1;
 		IconPainter.DrawCenteredIcon(canvas, volumeIcon, muteButton.MidX, muteButton.MidY, 15f,
 			GetForegroundColor().WithAlpha((byte)(176f * opacity)));
-		const float thickness = 4f;
+		const float thickness = 3f;
 		SKRect track = new SKRect(slider.Left, centerY - thickness / 2f, slider.Right, centerY + thickness / 2f);
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(38f * opacity));
 		DrawRoundRect(canvas, track, thickness / 2f, _fillPaint);
@@ -137,8 +135,6 @@ internal sealed partial class MediaPainter
 			DrawRoundRect(canvas, new SKRect(track.Left, track.Top,
 				track.Left + MathF.Max(thickness, track.Width * level), track.Bottom), thickness / 2f, _fillPaint);
 		}
-		_fillPaint.Color = new SKColor(186, 219, 255).WithAlpha((byte)(255f * opacity));
-		canvas.DrawCircle(track.Left + track.Width * level, centerY, 4.6f, _fillPaint);
 	}
 
 	private bool TryDrawVolumeSnapshot(SKCanvas canvas, SKRect bounds, float centerY, float left,
@@ -193,7 +189,7 @@ internal sealed partial class MediaPainter
 		SKRect muteButton = SKRect.Create(left, centerY - 9f, 18f, 18f);
 		SKRect slider = new SKRect(left + 24f, centerY - 7f, left + 108f, centerY + 7f);
 		IconPainter.DrawCenteredIcon(target, volumeIcon, muteButton.MidX, muteButton.MidY, 15f, foreground.WithAlpha(176));
-		const float thickness = 4f;
+		const float thickness = 3f;
 		SKRect track = new SKRect(slider.Left, centerY - thickness / 2f, slider.Right, centerY + thickness / 2f);
 		_fillPaint.Color = contrast.WithAlpha(38);
 		DrawRoundRect(target, track, thickness / 2f, _fillPaint);
@@ -202,8 +198,6 @@ internal sealed partial class MediaPainter
 			_fillPaint.Color = foreground;
 			DrawRoundRect(target, new SKRect(track.Left, track.Top, track.Left + MathF.Max(thickness, track.Width * level), track.Bottom), thickness / 2f, _fillPaint);
 		}
-		_fillPaint.Color = new SKColor(186, 219, 255);
-		target.DrawCircle(track.Left + track.Width * level, centerY, 4.6f, _fillPaint);
 		SKImage? image = surface.Snapshot();
 		if (image == null)
 		{
