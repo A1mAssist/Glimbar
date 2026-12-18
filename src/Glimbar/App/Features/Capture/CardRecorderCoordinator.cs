@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using Glimbar.App.Features.Settings;
+using Glimbar.App.Features.Taskbar;
+using Glimbar.App.Runtime;
 using Glimbar.Core.Clipboard;
 using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
@@ -11,15 +14,15 @@ namespace Glimbar.App.Features.Capture;
 
 internal sealed class CardRecorderCoordinator : IDisposable
 {
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<IReadOnlyList<IslandWindow>> _windows;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly SettingsCoordinator _settingsCoordinator;
+	private readonly IReadOnlyList<IslandWindow> _windows;
+	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
 	private readonly Action _invalidateIsland;
-	private readonly Action<AppSettings> _applyThemeToSurfaces;
-	private readonly Action _resetTaskbarOverlays;
 	private readonly Action<Action> _postToMainThread;
-	private readonly Action<Func<AppSettings, AppSettings>> _queueSettingsEdit;
-	private readonly Action<string, string> _openSettingsSection;
 	private readonly Action<AppSettings, Action, Action> _showBorderlessCapturePrompt;
+	// Built later in composition; recorder monitoring starts from the frame loop.
+	private SettingsPreferencesCoordinator _settingsPreferences = null!;
 
 	private readonly CardRecorderService _recorder = new();
 	private bool _cardRecorderActive;
@@ -29,26 +32,25 @@ internal sealed class CardRecorderCoordinator : IDisposable
 	private bool _offeredInstantReplay;
 
 	internal CardRecorderCoordinator(
-		Func<AppSettings> settings,
-		Func<IReadOnlyList<IslandWindow>> windows,
+		RuntimeSettingsStore settingsStore,
+		SettingsCoordinator settingsCoordinator,
+		IReadOnlyList<IslandWindow> windows,
+		TaskbarOverlayCoordinator taskbarOverlays,
 		Action invalidateIsland,
-		Action<AppSettings> applyThemeToSurfaces,
-		Action resetTaskbarOverlays,
 		Action<Action> postToMainThread,
-		Action<Func<AppSettings, AppSettings>> queueSettingsEdit,
-		Action<string, string> openSettingsSection,
 		Action<AppSettings, Action, Action> showBorderlessCapturePrompt)
 	{
-		_settings = settings;
+		_settingsStore = settingsStore;
+		_settingsCoordinator = settingsCoordinator;
 		_windows = windows;
+		_taskbarOverlays = taskbarOverlays;
 		_invalidateIsland = invalidateIsland;
-		_applyThemeToSurfaces = applyThemeToSurfaces;
-		_resetTaskbarOverlays = resetTaskbarOverlays;
 		_postToMainThread = postToMainThread;
-		_queueSettingsEdit = queueSettingsEdit;
-		_openSettingsSection = openSettingsSection;
 		_showBorderlessCapturePrompt = showBorderlessCapturePrompt;
 	}
+
+	internal void AttachCollaborators(SettingsPreferencesCoordinator settingsPreferences) =>
+		_settingsPreferences = settingsPreferences;
 
 	internal bool Active => _cardRecorderActive;
 
@@ -73,7 +75,7 @@ internal sealed class CardRecorderCoordinator : IDisposable
 
 	private void HandleRecorderStateChanged()
 	{
-		if (ShouldEnableCaptureExclusion(_settings()))
+		if (ShouldEnableCaptureExclusion(_settingsStore.Current))
 		{
 			if (Interlocked.Exchange(ref _captureExclusionActive, 1) == 0)
 			{
@@ -90,7 +92,7 @@ internal sealed class CardRecorderCoordinator : IDisposable
 	internal void Tick(double nowSeconds)
 	{
 		_recorder.PollIfDue(nowSeconds);
-		bool captureExclusionEnabled = ShouldEnableCaptureExclusion(_settings());
+		bool captureExclusionEnabled = ShouldEnableCaptureExclusion(_settingsStore.Current);
 		OfferInstantReplay(captureExclusionEnabled);
 		_recorder.SetShortcutMonitoringEnabled(captureExclusionEnabled && !CaptureCoordinator.CaptureGlassSnapshot);
 		if (captureExclusionEnabled && _recorder.HasRecordingIndicators())
@@ -132,36 +134,36 @@ internal sealed class CardRecorderCoordinator : IDisposable
 				ReapplyCaptureExclusion();
 			}
 		}
-		_applyThemeToSurfaces(_settings());
+		_settingsPreferences.ApplyThemeToSurfaces(_settingsStore.Current);
 		AppLogger.Log(recorderActive ? ("Card recorder: it records; Glass shows Pure black until it stops (" + _recorder.DescribeRecordingIndicators() + ")") : "Card recorder: it stopped; Glass is back");
 		_invalidateIsland();
 	}
 
 	private void OfferInstantReplay(bool recordingActive)
 	{
-		if (!recordingActive || _offeredInstantReplay || _settings().HasSeenReplayGlassBox || !_recorder.IsInstantReplayEnabled() || _windows().Any((IslandWindow islandWindow) => islandWindow.IsFullscreenOrGame))
+		if (!recordingActive || _offeredInstantReplay || _settingsStore.Current.HasSeenReplayGlassBox || !_recorder.IsInstantReplayEnabled() || _windows.Any((IslandWindow islandWindow) => islandWindow.IsFullscreenOrGame))
 		{
 			return;
 		}
 		_offeredInstantReplay = true;
-		_queueSettingsEdit((AppSettings current) =>
+		_settingsStore.QueueEdit((AppSettings current) =>
 		{
 			AppSettings settings = current with { };
 			settings.HasSeenReplayGlassBox = true;
 			return settings;
 		});
 		AppLogger.Log("Card recorder: Instant Replay is on with Glass; the box offers another look");
-		_showBorderlessCapturePrompt(_settings(), () =>
+		_showBorderlessCapturePrompt(_settingsStore.Current, () =>
 		{
 			_postToMainThread(() =>
 			{
-				_openSettingsSection("Appearance", "Appearance");
+				_settingsCoordinator.OpenSettingsSection("Appearance", "Appearance");
 			});
 		}, () =>
 		{
 			_postToMainThread(() =>
 			{
-				_queueSettingsEdit((AppSettings current) =>
+				_settingsStore.QueueEdit((AppSettings current) =>
 				{
 					AppSettings settings = current with { };
 					settings.GlassInRecordings = true;
@@ -180,7 +182,7 @@ internal sealed class CardRecorderCoordinator : IDisposable
 		_offeredInstantReplay = false;
 		if (settings.HasSeenReplayGlassBox)
 		{
-			_queueSettingsEdit((AppSettings current) =>
+			_settingsStore.QueueEdit((AppSettings current) =>
 			{
 				AppSettings appSettings = current with { };
 				appSettings.HasSeenReplayGlassBox = false;
@@ -199,7 +201,7 @@ internal sealed class CardRecorderCoordinator : IDisposable
 
 	private void ReapplyCaptureExclusion()
 	{
-		_resetTaskbarOverlays();
+		_taskbarOverlays.ResetTaskbarOverlays();
 		UiDispatcher.Post(CaptureExclusionState.RefreshExcludedWindowAffinities);
 	}
 

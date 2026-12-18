@@ -565,14 +565,12 @@ internal sealed class IslandRuntimeComposition
 			WindowServices.WelcomeTour,
 			WindowServices.Settings);
 		cardRecorder = new CardRecorderCoordinator(
-			() => _settings,
-			() => _islandWindows,
+			_settingsStore,
+			_settingsCoordinator,
+			_islandWindows,
+			_taskbarOverlays,
 			InvalidateIsland,
-			settings => settingsPreferences!.ApplyThemeToSurfaces(settings),
-			_taskbarOverlays.ResetTaskbarOverlays,
 			PostToMainThread,
-			_settingsStore.QueueEdit,
-			_settingsCoordinator.OpenSettingsSection,
 			(settings, onContinueWithoutCapture, onCaptureReady) => WindowServices.Dialogs.ShowBorderlessCapturePrompt(settings, onContinueWithoutCapture, onCaptureReady));
 		clipboard = new ClipboardCoordinator(
 			() => _settings,
@@ -984,6 +982,7 @@ internal sealed class IslandRuntimeComposition
 			window => _lifecycle!.ApplyAccessibilitySettings(window),
 			backgroundServices);
 		phoneShare.AttachCollaborators(demo, settingsPreferences);
+		cardRecorder.AttachCollaborators(settingsPreferences);
 		_frameLoop = new FrameLoopCoordinator(
 			_settingsStore,
 			_islandWindows,
