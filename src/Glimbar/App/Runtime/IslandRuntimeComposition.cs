@@ -173,8 +173,6 @@ internal sealed class IslandRuntimeComposition
 	private static bool IsMediaPanelOpen(IslandWindow window) =>
 		!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == CardPanel.Media;
 
-	private void CloseControlListIfOpen() => _controlList.CloseIfOpen();
-
 	private void Build()
 	{
 		var isLowEndHardware = Environment.GetEnvironmentVariable("GLIMBAR_LOW_END") == "1" || global::Glimbar.Core.Media.Lyrics.HardwareCapabilityGate.IsAllowed(Environment.ProcessorCount, System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
@@ -321,20 +319,15 @@ internal sealed class IslandRuntimeComposition
 			islandMetrics.BatteryHudSeconds);
 		audio = new AudioCoordinator(
 			_settingsStore,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
+			uptimeStopwatch,
 			PostToMainThread,
 			InvalidateIsland,
-			() => _redraw.Request(),
       hud,
       notifications,
-			OpenPath,
 			IsCardPanelVisible,
 			IsCardPanelExpanded,
       privacyConsentMonitor,
-			() => demo.Mode,
 			HasOpenVolumeControl,
-			CloseControlListIfOpen,
-			() => activity.HandleMicMuteChanged(),
 			islandMetrics.HudSeconds);
 		quickSettings = new QuickSettingsCoordinator(
 			_settingsStore,
@@ -1129,6 +1122,7 @@ internal sealed class IslandRuntimeComposition
 			_tray,
 			_wallpaper,
 			_widgets);
+		audio.AttachCollaborators(demo, _controlList, activity, _frameLoop.Redraw);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,

@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Glimbar.App.Features.Activity;
 using Glimbar.App.Features.Demo;
 using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Notifications;
@@ -23,21 +25,21 @@ namespace Glimbar.App.Features.Connectivity;
 internal sealed class AudioCoordinator : IDisposable
 {
 	private readonly RuntimeSettingsStore _settingsStore;
-	private readonly Func<double> _nowSeconds;
+	private readonly Stopwatch _uptimeStopwatch;
 	private readonly Action<Action> _post;
 	private readonly Action _invalidateIsland;
-	private readonly Action _requestRedraw;
   private readonly HudCoordinator _hud;
   private readonly NotificationCoordinator _notifications;
-	private readonly Action<string> _openPath;
 	private readonly Func<CardPanel, bool> _isPanelVisible;
 	private readonly Func<CardPanel, bool> _isPanelExpanded;
   private readonly PrivacyConsentMonitor _privacyConsent;
-	private readonly Func<string?> _demoMode;
 	private readonly Func<bool> _hasOpenVolumeControl;
-	private readonly Action _closeControlList;
-	private readonly Action _onMicSnapshotChanged;
 	private readonly float _hudSeconds;
+	// Built later in composition; audio starts no monitoring until the lifecycle runs.
+	private DemoCoordinator _demo = null!;
+	private ControlListCoordinator _controlList = null!;
+	private LiveActivityCoordinator _activity = null!;
+	private RedrawRequest _redraw = null!;
 	private readonly AudioOutputService _audioOutputService = new();
 	private readonly VolumeFlyoutHider _volumeFlyoutHider = new();
 	private readonly AudioSessionMonitor _audioSessionMonitor = new();
@@ -63,38 +65,40 @@ internal sealed class AudioCoordinator : IDisposable
 
 	internal AudioCoordinator(
 		RuntimeSettingsStore settingsStore,
-		Func<double> nowSeconds,
+		Stopwatch uptimeStopwatch,
 		Action<Action> post,
 		Action invalidateIsland,
-		Action requestRedraw,
     HudCoordinator hud,
     NotificationCoordinator notifications,
-		Action<string> openPath,
 		Func<CardPanel, bool> isPanelVisible,
 		Func<CardPanel, bool> isPanelExpanded,
     PrivacyConsentMonitor privacyConsent,
-		Func<string?> demoMode,
 		Func<bool> hasOpenVolumeControl,
-		Action closeControlList,
-		Action onMicSnapshotChanged,
 		float hudSeconds)
 	{
 		_settingsStore = settingsStore;
-		_nowSeconds = nowSeconds;
+		_uptimeStopwatch = uptimeStopwatch;
 		_post = post;
 		_invalidateIsland = invalidateIsland;
-		_requestRedraw = requestRedraw;
     _hud = hud;
     _notifications = notifications;
-		_openPath = openPath;
 		_isPanelVisible = isPanelVisible;
 		_isPanelExpanded = isPanelExpanded;
     _privacyConsent = privacyConsent;
-		_demoMode = demoMode;
 		_hasOpenVolumeControl = hasOpenVolumeControl;
-		_closeControlList = closeControlList;
-		_onMicSnapshotChanged = onMicSnapshotChanged;
 		_hudSeconds = hudSeconds;
+	}
+
+	internal void AttachCollaborators(
+		DemoCoordinator demo,
+		ControlListCoordinator controlList,
+		LiveActivityCoordinator activity,
+		RedrawRequest redraw)
+	{
+		_demo = demo;
+		_controlList = controlList;
+		_activity = activity;
+		_redraw = redraw;
 	}
 
 	internal VolumeSnapshot VolumeSnapshot => _audioOutputService.VolumeSnapshot;
@@ -160,7 +164,7 @@ internal sealed class AudioCoordinator : IDisposable
 			_activeDurationTracker.GetActiveDuration(nowSeconds), micMuted, currentEventRemaining,
 			DemoEnvironment.CallState.Length > 0 ? "" : mic.App, 0f, 0f, _microphoneTest.IsRunning(),
 			privacy.Camera && !_callPreview, privacy.Screen);
-		if (_demoMode() == "devices")
+		if (_demo.Mode == "devices")
 		{
 			callState.MicLevel = 0.18f + 0.16f * MathF.Sin((float)nowSeconds * 3.1f);
 			callState.SpeakerLevel = 0.25f + 0.2f * MathF.Sin((float)nowSeconds * 2.3f);
@@ -177,7 +181,7 @@ internal sealed class AudioCoordinator : IDisposable
 		if (_microphoneTest.IsRunning() && (!callOpen || nowSeconds >= _micTestUntil))
 			_microphoneTest.Stop();
 		if (callOpen && (_audioSessionMonitor.GetLatestPeakLevel() > 0.003f || _audioOutputService.PollPeakLevel() > 0.003f))
-			_requestRedraw();
+			_redraw.Request();
 		if (_devicePickerState.Kind != DevicePickerKind.None && !_isPanelVisible(_devicePickerCardPanel))
 			_devicePickerState = DevicePickerState.Empty;
 		if ((callOpen || (controlsOpen && controlsHasAudioSelector)) && nowSeconds >= _nextAudioRefreshAt)
@@ -266,7 +270,7 @@ internal sealed class AudioCoordinator : IDisposable
 				break;
 			case IslandHit.CallJoin:
 				if (eventLinkAt(hit.Index) is { Length: > 0 } link)
-					_openPath(link);
+					NotificationCoordinator.OpenPath(link);
 				break;
 		}
 	}
@@ -301,7 +305,7 @@ internal sealed class AudioCoordinator : IDisposable
 			_invalidateIsland();
 		});
 
-	private void OnSessionSnapshotChanged() => _post(_onMicSnapshotChanged);
+	private void OnSessionSnapshotChanged() => _post(_activity.HandleMicMuteChanged);
 
 	private void OnSessionDevicesChanged() =>
 		_post(() =>
@@ -399,7 +403,7 @@ internal sealed class AudioCoordinator : IDisposable
 			picker.Devices = _devicePickerState.Kind == DevicePickerKind.Output ? outputs : inputs;
 			_devicePickerState = picker;
 		}
-		_requestRedraw();
+		_redraw.Request();
 	}
 
 	private void ToggleDevicePicker(DevicePickerKind kind)
@@ -410,7 +414,7 @@ internal sealed class AudioCoordinator : IDisposable
 			_invalidateIsland();
 			return;
 		}
-		_closeControlList();
+		_controlList.CloseIfOpen();
 		_devicePickerState = new DevicePickerState(kind,
 			kind == DevicePickerKind.Output ? _currentAudioOutputs : _availableAudioOutputs);
 		RefreshAudioOutputs();
@@ -453,7 +457,7 @@ internal sealed class AudioCoordinator : IDisposable
 	private void ToggleMicrophoneTest()
 	{
 		if (_microphoneTest.IsRunning()) _microphoneTest.Stop();
-		else if (_microphoneTest.TryStart()) _micTestUntil = _nowSeconds() + 12.0;
+		else if (_microphoneTest.TryStart()) _micTestUntil = _uptimeStopwatch.Elapsed.TotalSeconds + 12.0;
 		else
 		{
       _notifications.Show(GlimbarLocalization.Translate("No microphone"),
