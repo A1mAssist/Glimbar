@@ -110,11 +110,7 @@ internal sealed class IslandRuntimeComposition
 
 	// Other domains still use these names through the controller; the Taskbar overlay coordinator owns them.
 	private TaskbarOverlayController? _primaryTaskbarOverlay => _taskbarOverlays.PrimaryOverlay;
-	private List<TaskbarOverlayController> _secondaryTaskbarOverlays => _taskbarOverlays.SecondaryOverlays;
-	private TaskbarShellHost? _taskbarShellHost => _taskbarOverlays.ShellHost;
 	private TaskbarWorkAreaBroker _taskbarWorkAreaBroker => _taskbarOverlays.WorkAreaBroker;
-
-	private TaskbarOverlayController? ActiveTaskbarOverlay => _taskbarOverlays.ActiveOverlay;
 
 	private void EnsureTaskbarShellHost(nint? targetWindow = null)
 	{
