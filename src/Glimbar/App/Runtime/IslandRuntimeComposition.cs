@@ -224,12 +224,9 @@ internal sealed class IslandRuntimeComposition
 			uptimeStopwatch,
 			PostToMainThread);
 		focus = new FocusTimerCoordinator(
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			ForEachCardPanel,
-			tile => _widgets!.InvalidateWidgetTileCache(tile),
-			InvalidateIsland,
-			hud.Show,
-			_settingsCoordinator.QueueSettingsEdit,
+			uptimeStopwatch,
+			hud,
+			_settingsCoordinator,
 			islandMetrics.BatteryHudSeconds);
 		notifications = new NotificationCoordinator(
 			_settingsStore,
@@ -959,6 +956,7 @@ internal sealed class IslandRuntimeComposition
 		proxyCoordinator.AttachCollaborators(_display, _frameLoop.Redraw);
 		_taskbarLayout.AttachCollaborators(cardRecorder, _taskbarScenes, taskbarFlyouts, _display);
 		hud.AttachCollaborators(_display, _frameLoop.Redraw);
+		focus.AttachCollaborators(_display, _widgets);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,

@@ -1,5 +1,10 @@
 using System;
+using System.Diagnostics;
 using System.Media;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Settings;
+using Glimbar.App.Features.Widgets;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Rendering;
@@ -10,31 +15,30 @@ namespace Glimbar.App.Features.Focus;
 
 internal sealed class FocusTimerCoordinator
 {
-	private readonly Func<double> _elapsedSeconds;
-	private readonly Action<Action<CardPanelController>> _forEachPanel;
-	private readonly Action<WidgetTiles> _invalidateWidgetCache;
-	private readonly Action _invalidateIsland;
-	private readonly Action<HudKind, float, string> _showHud;
-	private readonly Action<Func<AppSettings, AppSettings>> _queueSettingsEdit;
+	private readonly Stopwatch _uptimeStopwatch;
+	private readonly HudCoordinator _hud;
+	private readonly SettingsCoordinator _settingsCoordinator;
 	private readonly float _batteryHudSeconds;
 	private readonly FocusTimer _timer = new();
+	private DisplayCoordinator _display = null!;
+	private WidgetCoordinator _widgets = null!;
 
 	internal FocusTimerCoordinator(
-		Func<double> elapsedSeconds,
-		Action<Action<CardPanelController>> forEachPanel,
-		Action<WidgetTiles> invalidateWidgetCache,
-		Action invalidateIsland,
-		Action<HudKind, float, string> showHud,
-		Action<Func<AppSettings, AppSettings>> queueSettingsEdit,
+		Stopwatch uptimeStopwatch,
+		HudCoordinator hud,
+		SettingsCoordinator settingsCoordinator,
 		float batteryHudSeconds)
 	{
-		_elapsedSeconds = elapsedSeconds;
-		_forEachPanel = forEachPanel;
-		_invalidateWidgetCache = invalidateWidgetCache;
-		_invalidateIsland = invalidateIsland;
-		_showHud = showHud;
-		_queueSettingsEdit = queueSettingsEdit;
+		_uptimeStopwatch = uptimeStopwatch;
+		_hud = hud;
+		_settingsCoordinator = settingsCoordinator;
 		_batteryHudSeconds = batteryHudSeconds;
+	}
+
+	internal void AttachCollaborators(DisplayCoordinator display, WidgetCoordinator widgets)
+	{
+		_display = display;
+		_widgets = widgets;
 	}
 
 	internal FocusTimer Timer => _timer;
@@ -50,10 +54,10 @@ internal sealed class FocusTimerCoordinator
 
 	internal void Toggle()
 	{
-		_timer.Toggle(_elapsedSeconds());
-		_forEachPanel(panel => panel.SetFocusTimerActive(_timer.IsActive()));
-		_invalidateWidgetCache(WidgetTiles.Timer);
-		_invalidateIsland();
+		_timer.Toggle(_uptimeStopwatch.Elapsed.TotalSeconds);
+		_display.ForEachCardPanel(panel => panel.SetFocusTimerActive(_timer.IsActive()));
+		_widgets.InvalidateWidgetTileCache(WidgetTiles.Timer);
+		_display.InvalidateIsland();
 	}
 
 	internal void Tick(double nowSeconds)
@@ -63,10 +67,10 @@ internal sealed class FocusTimerCoordinator
 			return;
 
 		TimerPhase completed = timerPhase.GetValueOrDefault();
-		_showHud(HudKind.TimerDone, _batteryHudSeconds,
+		_hud.Show(HudKind.TimerDone, _batteryHudSeconds,
 			(completed == TimerPhase.Focus) ? GlimbarLocalization.Translate("Focus done, take a break") : GlimbarLocalization.Translate("Break over"));
-		_forEachPanel(panel => panel.SetFocusTimerActive(_timer.IsActive()));
-		_invalidateWidgetCache(WidgetTiles.Timer);
+		_display.ForEachCardPanel(panel => panel.SetFocusTimerActive(_timer.IsActive()));
+		_widgets.InvalidateWidgetTileCache(WidgetTiles.Timer);
 		try
 		{
 			SystemSounds.Asterisk.Play();
@@ -80,8 +84,8 @@ internal sealed class FocusTimerCoordinator
 	internal void Reset()
 	{
 		_timer.Reset();
-		_forEachPanel(panel => panel.SetFocusTimerActive(false));
-		_invalidateWidgetCache(WidgetTiles.Timer);
+		_display.ForEachCardPanel(panel => panel.SetFocusTimerActive(false));
+		_widgets.InvalidateWidgetTileCache(WidgetTiles.Timer);
 	}
 
 	internal void AdjustDuration(bool roundUp)
@@ -91,8 +95,8 @@ internal sealed class FocusTimerCoordinator
 
 		int minutes = FocusTimer.RoundMinutes(_timer.FocusSeconds / 60, roundUp);
 		_timer.FocusSeconds = minutes * 60;
-		_invalidateWidgetCache(WidgetTiles.Timer);
-		_queueSettingsEdit(settings => settings with { FocusMinutes = minutes });
+		_widgets.InvalidateWidgetTileCache(WidgetTiles.Timer);
+		_settingsCoordinator.QueueSettingsEdit(settings => settings with { FocusMinutes = minutes });
 	}
 
 	internal void ApplySettings(AppSettings settings)
