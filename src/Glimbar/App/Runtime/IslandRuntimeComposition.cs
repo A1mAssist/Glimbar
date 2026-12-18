@@ -484,7 +484,7 @@ internal sealed class IslandRuntimeComposition
 					Mode: window.PanelController.Mode.ToString());
 			});
 		_taskbarPreviews = new TaskbarPreviewCoordinator(
-			() => _settings,
+			_settingsStore,
 			_taskbarOverlays,
 			_taskbarScenes,
 			_taskbarLayout,
@@ -494,15 +494,11 @@ internal sealed class IslandRuntimeComposition
 			hud,
 			_media,
 			performance,
+			uptimeStopwatch,
 			() => IslandWindow.PanelController.ReduceMotion,
 			() => IslandWindow.Overlay.Handle,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			HasVisibleFullscreenIsland,
-			HasForegroundFullscreenContent,
 			PostToMainThread,
-			InvalidateIsland,
-			() => EnsureTaskbarShellHost(),
-			IsOnBatteryPower);
+			() => EnsureTaskbarShellHost());
 		taskbarTooltips = new TaskbarTooltipCoordinator(
 			() => _settings,
 			() => _mediaSession.Snapshot,
@@ -691,6 +687,7 @@ internal sealed class IslandRuntimeComposition
 			shareSheetService,
 			cardRecorder);
 		_hotkeys.AttachDisplay(_display);
+		_taskbarPreviews.AttachDisplay(_display);
 		panelContent = new PanelContentCache(
 			calendarSubscriptionService,
 			_start.PinnedAppLauncher,

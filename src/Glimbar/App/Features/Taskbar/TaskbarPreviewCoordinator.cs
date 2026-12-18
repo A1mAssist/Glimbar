@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using Glimbar.App.Features.AltTab;
 using Glimbar.App.Features.Diagnostics;
+using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Media;
+using Glimbar.App.Runtime;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Security;
 using Glimbar.Core.Taskbar;
@@ -18,7 +21,7 @@ namespace Glimbar.App.Features.Taskbar;
 
 internal sealed class TaskbarPreviewCoordinator
 {
-	private readonly Func<AppSettings> _settings;
+	private readonly RuntimeSettingsStore _settingsStore;
   private readonly TaskbarOverlayCoordinator _taskbarOverlays;
   private readonly TaskbarSceneCoordinator _taskbarScenes;
   private readonly TaskbarLayoutCoordinator _taskbarLayout;
@@ -28,15 +31,12 @@ internal sealed class TaskbarPreviewCoordinator
   private readonly HudCoordinator _hud;
   private readonly MediaCoordinator _media;
   private readonly PerformanceDiagnosticsCoordinator _performance;
+	private readonly Stopwatch _uptimeStopwatch;
 	private readonly Func<bool> _reduceMotion;
 	private readonly Func<nint> _islandOverlayHandle;
-	private readonly Func<double> _uptimeSeconds;
-	private readonly Func<bool> _hasVisibleFullscreenIsland;
-	private readonly Func<bool> _hasForegroundFullscreenContent;
 	private readonly Action<Action> _postToMainThread;
-	private readonly Action _invalidateIsland;
   private readonly Action _ensureTaskbarShellHost;
-	private readonly Func<bool> _isOnBatteryPower;
+	private DisplayCoordinator _display = null!;
 
 	private readonly HysteresisLabel _hoverLabel = new();
 	private TaskbarWindowPeek? _taskbarPreviewPeek;
@@ -47,7 +47,7 @@ internal sealed class TaskbarPreviewCoordinator
 	private double _previewRetryAt;
 
 	internal TaskbarPreviewCoordinator(
-		Func<AppSettings> settings,
+		RuntimeSettingsStore settingsStore,
     TaskbarOverlayCoordinator taskbarOverlays,
     TaskbarSceneCoordinator taskbarScenes,
     TaskbarLayoutCoordinator taskbarLayout,
@@ -57,17 +57,13 @@ internal sealed class TaskbarPreviewCoordinator
     HudCoordinator hud,
     MediaCoordinator media,
     PerformanceDiagnosticsCoordinator performance,
+		Stopwatch uptimeStopwatch,
 		Func<bool> reduceMotion,
 		Func<nint> islandOverlayHandle,
-		Func<double> uptimeSeconds,
-		Func<bool> hasVisibleFullscreenIsland,
-		Func<bool> hasForegroundFullscreenContent,
 		Action<Action> postToMainThread,
-		Action invalidateIsland,
-    Action ensureTaskbarShellHost,
-		Func<bool> isOnBatteryPower)
+    Action ensureTaskbarShellHost)
 	{
-		_settings = settings;
+		_settingsStore = settingsStore;
     _taskbarOverlays = taskbarOverlays;
     _taskbarScenes = taskbarScenes;
     _taskbarLayout = taskbarLayout;
@@ -77,23 +73,21 @@ internal sealed class TaskbarPreviewCoordinator
     _hud = hud;
     _media = media;
     _performance = performance;
+		_uptimeStopwatch = uptimeStopwatch;
 		_reduceMotion = reduceMotion;
 		_islandOverlayHandle = islandOverlayHandle;
-		_uptimeSeconds = uptimeSeconds;
-		_hasVisibleFullscreenIsland = hasVisibleFullscreenIsland;
-		_hasForegroundFullscreenContent = hasForegroundFullscreenContent;
 		_postToMainThread = postToMainThread;
-		_invalidateIsland = invalidateIsland;
     _ensureTaskbarShellHost = ensureTaskbarShellHost;
-		_isOnBatteryPower = isOnBatteryPower;
 	}
+
+	internal void AttachDisplay(DisplayCoordinator display) => _display = display;
 
 	internal TaskbarPreviewController? Controller => _taskbarPreviewController;
 
 	internal PreviewTarget? ActiveTarget => _activePreviewTarget;
 
-  private bool CanAttemptTaskbarPreview() => _settings().TaskbarPreviews && _taskbarOverlays.PrimaryOverlay != null
-		&& _uptimeSeconds() >= _previewRetryAt;
+  private bool CanAttemptTaskbarPreview() => _settingsStore.Current.TaskbarPreviews && _taskbarOverlays.PrimaryOverlay != null
+		&& _uptimeStopwatch.Elapsed.TotalSeconds >= _previewRetryAt;
 
 	internal static string BuildPreviewKey(TaskbarOverlayController bar, string appKey)
 	{
@@ -117,10 +111,10 @@ internal sealed class TaskbarPreviewCoordinator
 			_taskbarThumbnailCache ??= new TaskbarThumbnailCache(_postToMainThread, () =>
 			{
 				_taskbarPreviewController?.RequestRedraw();
-				_invalidateIsland();
+				_display.InvalidateIsland();
 			});
 			_taskbarThumbnailCache.Update(nowSeconds, _taskbarPreviewController?.IsOpenOrOnScreen() ?? false,
-				_hasVisibleFullscreenIsland() || _hasForegroundFullscreenContent());
+				_display.HasVisibleFullscreenIsland() || _display.HasForegroundFullscreenContent());
 			if (_taskbarPreviewController?.ResetIfRendererLost() == true)
 				_activePreviewTarget = null;
 
@@ -140,7 +134,7 @@ internal sealed class TaskbarPreviewCoordinator
 			if (_taskbarPreviewController is { } preview)
 			{
 				preview.ReduceMotion = _reduceMotion();
-				preview.AdvanceFade(frameDeltaSeconds * AnimationSpeed.GetMultiplier(_settings().AnimationSpeed), nowSeconds);
+				preview.AdvanceFade(frameDeltaSeconds * AnimationSpeed.GetMultiplier(_settingsStore.Current.AnimationSpeed), nowSeconds);
 				preview.DisposeIfIdle(nowSeconds);
 			}
 			if (hovered != null || key != null)
@@ -177,11 +171,11 @@ internal sealed class TaskbarPreviewCoordinator
 	{
 		try
 		{
-			return _taskbarPreviewController?.Render(_uptimeSeconds()) ?? false;
+			return _taskbarPreviewController?.Render(_uptimeStopwatch.Elapsed.TotalSeconds) ?? false;
 		}
 		catch (Exception exception)
 		{
-			HandleTaskbarPreviewError("frame", exception, _uptimeSeconds());
+			HandleTaskbarPreviewError("frame", exception, _uptimeStopwatch.Elapsed.TotalSeconds);
 			return false;
 		}
 	}
@@ -248,9 +242,9 @@ internal sealed class TaskbarPreviewCoordinator
 			preview.CardRenderer.Theme = bar.TaskbarRenderer.Theme;
 			preview.RequestRedraw();
 		}
-		AppSettings settings = _settings();
+		AppSettings settings = _settingsStore.Current;
     preview.ConfigureCapture(_taskbarLayout.ShouldCaptureTaskbarGlass(), PerformanceBudget.ClampFrameInterval(
-      _performance.GetMotionFrameStepIntervalSeconds(), false, settings.Motion, _isOnBatteryPower()));
+      _performance.GetMotionFrameStepIntervalSeconds(), false, settings.Motion, _display.IsOnBatteryPower()));
 
 		var windows = app.Windows.Select(window => new PreviewWindow(window.Handle,
 			window.Title.Length > 0 ? window.Title : app.Name, window.IsActive,
@@ -356,7 +350,7 @@ internal sealed class TaskbarPreviewCoordinator
         _media.Session.SkipNext();
 				break;
 		}
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	private void ClearTaskbarPreview(bool immediate)
@@ -415,7 +409,7 @@ internal sealed class TaskbarPreviewCoordinator
       int slotIndex = bar.FindSlotForApp(IndexOfTaskbarApp(_taskbarScenes.GetScene(bar)!, app.AppKey));
 			if (slotIndex >= 0)
 			{
-				if (_hoverLabel.ToggleForcedLabel(key, _uptimeSeconds()))
+				if (_hoverLabel.ToggleForcedLabel(key, _uptimeStopwatch.Elapsed.TotalSeconds))
 					_activePreviewTarget = new PreviewTarget(key, bar, app.AppKey, bar.GetPreviewAnchor(slotIndex));
 				else
 					ClearTaskbarPreview(immediate: false);
@@ -451,7 +445,7 @@ internal sealed class TaskbarPreviewCoordinator
     _hud.RunAfterDelay(3000, () =>
 		{
 			_taskbarPreviewController?.ResolvePreviewWindowClose(windowHandle);
-			_invalidateIsland();
+			_display.InvalidateIsland();
 		});
 	}
 
