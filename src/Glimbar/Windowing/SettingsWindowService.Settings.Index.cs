@@ -276,6 +276,7 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.Version);
 		Add(Labels.AutoCheckForUpdates);
 		Add(Labels.AutoUpdate);
+		Add(Labels.UpdateSource, aliases: OptionAliases(Labels.UpdateSourceOptionHelp, "auto", "github", "gitee"));
 		Add(Labels.Updates);
 		Add(Labels.AppData);
 		Add(Labels.GitHub);

@@ -82,6 +82,8 @@ The release version has one source: `<Version>` in [Directory.Build.props](../Di
 
 Pushing a `vX.Y.Z` tag that matches `Directory.Build.props` runs [`.github/workflows/release.yml`](../.github/workflows/release.yml). The workflow installs Velopack CLI `1.2.161`, generates a framework-dependent Windows x64 payload, runs `vpk pack` with `net10.0-x64-desktop` as its runtime requirement, renames the installer and portable archive to include the version, updates `assets.win.json` so `vpk upload github` uploads those versioned names, verifies the full package hash in `releases.win.json`, writes `SHA256SUMS.txt`, uploads the outputs as workflow artifacts, and publishes the GitHub Release and update feed. It also attaches `SHA256SUMS.txt` and `assets.win.json`. A manual workflow run only packs and uploads workflow artifacts; it does not create a GitHub Release.
 
+Stable releases are also mirrored to [Gitee](https://gitee.com/A1mAssist/Glimbar/releases). Gitee never rebuilds: it syncs `main`, the release tag, notes, and the seven GitHub Release assets after SHA-256 verification. The local mirror script and credential helper stay in the ignored `scripts/` directory and authenticate through AskKey's `Gitee` credential (`GITEE_ACCESS_TOKEN`).
+
 The release output contains:
 
 - `Glimbar-<version>-win-Setup.exe`: per-user Velopack installer with Desktop and Start Menu shortcuts; it installs the .NET 10 Desktop Runtime first when missing.
@@ -92,7 +94,7 @@ The release output contains:
 
 If `docs/release-notes/<version>.md` exists, the workflow passes it to `vpk pack` so the notes are embedded in the update feed. `THIRD-PARTY-NOTICES.txt`, `licenses/`, `LICENSE`, font licenses, and `Everything-License.txt` are copied into the published payload by [Glimbar.csproj](../src/Glimbar/Glimbar.csproj).
 
-`Program.Main` calls `VelopackApp.Build()...Run()` before command parsing and the single-instance mutex. `vpk pack` verifies that entry point; keep it in place. Installed and portable copies use [GlimbarUpdateService.cs](../src/Glimbar/Services/Updates/GlimbarUpdateService.cs) to check unauthenticated GitHub Releases once after startup and from **Settings → About → Updates**. Local `bin` builds are not Velopack-managed, so their Updates row is disabled.
+`Program.Main` calls `VelopackApp.Build()...Run()` before command parsing and the single-instance mutex. `vpk pack` verifies that entry point; keep it in place. Installed and portable copies use [GlimbarUpdateService.cs](../src/Glimbar/Services/Updates/GlimbarUpdateService.cs) to check the selected update source (Automatic, GitHub, or Gitee) once after startup and from **Settings → About → Updates**. Local `bin` builds are not Velopack-managed, so their Updates row is disabled.
 
 Pushing to `main` or opening a pull request runs the Release build check in [`.github/workflows/build.yml`](../.github/workflows/build.yml).
 

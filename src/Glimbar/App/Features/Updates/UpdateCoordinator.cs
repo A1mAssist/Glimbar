@@ -42,6 +42,7 @@ internal sealed class UpdateCoordinator : IDisposable
 		_notifications = notifications;
 		_settingsCoordinator = settingsCoordinator;
 		_post = post;
+		GlimbarUpdateService.SetUpdateSource(settingsStore.Current.UpdateSource);
 	}
 
 	internal void AttachCollaborators(LifecycleCoordinator lifecycle, DemoCoordinator demo)
@@ -72,6 +73,8 @@ internal sealed class UpdateCoordinator : IDisposable
 
 	internal void ApplySettings(AppSettings settings, AppSettings? previous)
 	{
+		if (previous is null || !string.Equals(previous.UpdateSource, settings.UpdateSource, StringComparison.Ordinal))
+			GlimbarUpdateService.SetUpdateSource(settings.UpdateSource);
 		if (previous is not null && previous.AutoCheckForUpdates != settings.AutoCheckForUpdates)
 			Sync();
 	}

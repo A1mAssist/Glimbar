@@ -4,6 +4,7 @@ using System.Linq;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Updates;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Windowing;
 using static Glimbar.Core.UiSupport.FileListPolicy;
@@ -57,6 +58,7 @@ public sealed partial record AppSettings
 			PrivacyIgnoredApps = FilterOrFallback(PrivacyIgnoredApps, defaults.PrivacyIgnoredApps, HasText),
 			MicSwitchIds = FilterOrFallback(MicSwitchIds, Array.Empty<string>(), HasText),
 			CustomAgents = FilterOrFallback(CustomAgents, defaults.CustomAgents),
+			UpdateSource = UpdateSourceRules.Normalize(UpdateSource),
 
 			CalendarIcsUrl = CalendarIcsUrl ?? defaults.CalendarIcsUrl,
 			WeatherLocation = WeatherLocation ?? defaults.WeatherLocation,

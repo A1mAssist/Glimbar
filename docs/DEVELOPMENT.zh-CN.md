@@ -82,6 +82,8 @@ AI 智能体设置页提供 Claude Code、Codex、Antigravity、Gemini CLI、Git
 
 推送与 `Directory.Build.props` 完全一致的 `vX.Y.Z` 标签会触发 [`.github/workflows/release.yml`](../.github/workflows/release.yml)。工作流安装 Velopack CLI `1.2.161`，生成框架依赖的 Windows x64 发布目录，运行 `vpk pack` 并把 `net10.0-x64-desktop` 声明为运行时依赖，把安装程序和便携包重命名为带版本号的文件，并同步更新 `assets.win.json`，使 `vpk upload github` 按新文件名上传；随后核对 `releases.win.json` 中完整包哈希，写入 `SHA256SUMS.txt`，将结果上传为工作流产物，并发布 GitHub Release 与更新源；同时附加 `SHA256SUMS.txt` 与 `assets.win.json`。手动触发只打包并上传工作流产物，不创建 GitHub Release。
 
+正式版还会镜像到 [Gitee](https://gitee.com/A1mAssist/Glimbar/releases)。Gitee 不重新构建：它只在校验 SHA-256 后同步 `main`、发布标签、发布说明和 GitHub Release 的七个附件。本地镜像脚本与凭据助手只放在被忽略的 `scripts/` 目录中，并通过 AskKey 的 `Gitee` 凭据（`GITEE_ACCESS_TOKEN`）认证。
+
 发布输出包含：
 
 - `Glimbar-<版本>-win-Setup.exe`：每用户 Velopack 安装程序，创建桌面与开始菜单快捷方式；缺少 .NET 10 Desktop Runtime 时会先安装运行时。
@@ -92,7 +94,7 @@ AI 智能体设置页提供 Claude Code、Codex、Antigravity、Gemini CLI、Git
 
 如果存在 `docs/release-notes/<版本>.md`，工作流会传给 `vpk pack`，使更新源携带发布说明。`THIRD-PARTY-NOTICES.txt`、`licenses/`、`LICENSE`、字体许可与 `Everything-License.txt` 由 [Glimbar.csproj](../src/Glimbar/Glimbar.csproj) 复制进发布目录。
 
-`Program.Main` 在解析命令和单实例互斥量之前调用 `VelopackApp.Build()...Run()`；`vpk pack` 会验证这一入口，不要移动。安装版与便携版由 [GlimbarUpdateService.cs](../src/Glimbar/Services/Updates/GlimbarUpdateService.cs) 在启动后及 **设置 → 关于 → 更新** 中检查未认证的 GitHub Releases 更新源。本地 `bin` 构建不受 Velopack 管理，其更新行会禁用。
+`Program.Main` 在解析命令和单实例互斥量之前调用 `VelopackApp.Build()...Run()`；`vpk pack` 会验证这一入口，不要移动。安装版与便携版由 [GlimbarUpdateService.cs](../src/Glimbar/Services/Updates/GlimbarUpdateService.cs) 在启动后及 **设置 → 关于 → 更新** 中按所选更新源（自动、GitHub 或 Gitee）检查更新。本地 `bin` 构建不受 Velopack 管理，其更新行会禁用。
 
 推送到 `main` 或创建 Pull Request 时会运行 [`.github/workflows/build.yml`](../.github/workflows/build.yml) 的 Release 构建检查。
 

@@ -11,6 +11,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Glimbar.App;
+using Glimbar.Core.Updates;
 using Glimbar.Platform.Graphics;
 using Glimbar.Services.Integrations;
 using Glimbar.Services.Updates;
@@ -88,7 +89,18 @@ internal sealed partial class SettingsWindowService
 			updateSettings(current => current with { AutoUpdate = enabled });
 			return enabled;
 		}, managed);
-		panel.Children.Add(BuildSettingsSection(autoCheck, autoUpdate, BuildUpdateRow(currentSettings, context)));
+		Grid updateSource = BuildOptionRow(Labels.UpdateSource,
+			[(UpdateSourceRules.Auto, "Automatic"), (UpdateSourceRules.GitHub, "GitHub"), (UpdateSourceRules.Gitee, "Gitee")],
+			UpdateSourceRules.Normalize(settings.UpdateSource),
+			choice =>
+			{
+				string normalized = UpdateSourceRules.Normalize(choice);
+				GlimbarUpdateService.SetUpdateSource(normalized);
+				updateSettings(current => current with { UpdateSource = normalized });
+				RefreshSettingsWindow();
+			},
+			optionHelp: Labels.UpdateSourceOptionHelp);
+		panel.Children.Add(BuildSettingsSection(autoCheck, autoUpdate, updateSource, BuildUpdateRow(currentSettings, context)));
 		panel.Children.Add(CreateSectionHeading("System"));
 		panel.Children.Add(BuildSettingsSection(BuildAppDataRow()));
 		panel.Children.Add(CreateSectionHeading("Links"));
@@ -279,7 +291,7 @@ internal sealed partial class SettingsWindowService
 			if (busy) return;
 			busy = true;
 			SetAction("Checking…", false);
-			status.Text = GlimbarLocalization.Translate("Checking GitHub Releases for updates…");
+			status.Text = GlimbarLocalization.Translate(CheckingUpdatesText(currentSettings().UpdateSource));
 			RunOnDispatcherAsync(dispatcher, () => GlimbarUpdateService.CheckForUpdatesAsync().GetAwaiter().GetResult(), update =>
 			{
 				busy = false;
@@ -385,11 +397,25 @@ internal sealed partial class SettingsWindowService
 		}
 		else
 		{
-			status.Text = GlimbarLocalization.Translate("Updates come from GitHub Releases.");
+			status.Text = GlimbarLocalization.Translate(UpdateSourceStatusText(currentSettings().UpdateSource));
 			SetAction("Check for updates", true);
 		}
 		return BuildSettingRow(Labels.Updates, action, managed, status);
 	}
+
+	private static string CheckingUpdatesText(string? updateSource) => UpdateSourceRules.Parse(updateSource) switch
+	{
+		UpdateSourceKind.GitHub => "Checking GitHub Releases for updates…",
+		UpdateSourceKind.Gitee => "Checking Gitee Releases for updates…",
+		_ => "Checking GitHub and Gitee for updates…"
+	};
+
+	private static string UpdateSourceStatusText(string? updateSource) => UpdateSourceRules.Parse(updateSource) switch
+	{
+		UpdateSourceKind.GitHub => "Updates come from GitHub Releases.",
+		UpdateSourceKind.Gitee => "Updates come from Gitee Releases.",
+		_ => "Updates come from GitHub and Gitee, preferring the newer version."
+	};
 
 	private void BuildAdvancedPage(StackPanel panel, AppSettings settings, Action<Func<AppSettings, AppSettings>> update)
 	{

@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Diagnostics;
 using Glimbar.Core.UiSupport;
+using Glimbar.Core.Updates;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Graphics;
@@ -62,6 +63,7 @@ public sealed partial record AppSettings
 	// Updates
 	public bool AutoCheckForUpdates { get; set; } = true;
 	public bool AutoUpdate { get; set; }
+	public string UpdateSource { get; set; } = UpdateSourceRules.Auto;
 
 	// Appearance and animation
 	public string Surface { get; set; } = ThemePalette.DefaultSurfaceKey;

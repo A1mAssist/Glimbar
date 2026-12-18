@@ -2,22 +2,26 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.App;
+using Glimbar.Core.Updates;
 using Glimbar.Windowing;
 using Velopack;
 using Velopack.Locators;
 using Velopack.Logging;
-using Velopack.Sources;
 
 namespace Glimbar.Services.Updates;
 
 internal static class GlimbarUpdateService
 {
-	private const string RepositoryUrl = "https://github.com/A1mAssist/Glimbar";
-
 	private static readonly Lazy<UpdateManager> Manager = new(CreateManager, LazyThreadSafetyMode.ExecutionAndPublication);
 	private static readonly SemaphoreSlim DownloadGate = new(1, 1);
 	private static VelopackAsset? _pendingApply;
 	private static VelopackAsset? _pendingExitApply;
+	private static int _updateSource = (int)UpdateSourceKind.Auto;
+
+	internal static UpdateSourceKind CurrentUpdateSource => (UpdateSourceKind)Volatile.Read(ref _updateSource);
+
+	public static void SetUpdateSource(string? value) =>
+		Volatile.Write(ref _updateSource, (int)UpdateSourceRules.Parse(value));
 
 	public static bool IsManagedCopy => Manager.Value.IsInstalled;
 
@@ -112,7 +116,7 @@ internal static class GlimbarUpdateService
 	private static UpdateManager CreateManager()
 	{
 		VelopackLocator.Current.AddLogger(new AppVelopackLogger());
-		return new UpdateManager(new GithubSource(RepositoryUrl, accessToken: null, prerelease: false));
+		return new UpdateManager(new GlimbarUpdateSource());
 	}
 
 	private sealed class AppVelopackLogger : IVelopackLogger

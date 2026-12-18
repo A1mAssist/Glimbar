@@ -409,11 +409,13 @@ internal sealed partial class SettingsWindowService
 		// About and advanced
 		public static readonly SettingText Version = new("Copy version");
 		public static readonly SettingText AutoCheckForUpdates = new("Check for updates automatically",
-			"Check GitHub Releases after startup and every few hours. Manual checks still work when this is off.");
+			"Check for updates after startup and every few hours. Manual checks still work when this is off.");
 		public static readonly SettingText AutoUpdate = new("Update automatically",
 			"Download new versions in the background and install them when you quit Glimbar. Glimbar won't restart while you are using it.");
+		public static readonly SettingText UpdateSource = new("Update source",
+			"Choose where Glimbar checks for updates and downloads them.");
 		public static readonly SettingText Updates = new("Updates",
-			"Check GitHub Releases for updates.");
+			"Check for updates and download them.");
 		public static readonly SettingText AppData = new("App data and logs",
 			"Settings, logs and feature data stay on this PC.");
 		public static readonly SettingText GitHub = new("GitHub",
@@ -502,6 +504,13 @@ internal sealed partial class SettingsWindowService
 			"Slim" => "Shrink to a thin line and open when you point at it.",
 			"Hidden" => "Hide the island until you point at its edge.",
 			_ => ""
+		};
+
+		public static string UpdateSourceOptionHelp(string choice) => choice switch
+		{
+			"github" => "Use GitHub Releases only.",
+			"gitee" => "Use Gitee Releases only.",
+			_ => "Check GitHub and Gitee together, use the newer version, prefer Gitee on a tie, and switch sources if a download fails."
 		};
 	}
 }

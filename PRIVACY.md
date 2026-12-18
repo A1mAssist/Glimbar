@@ -2,7 +2,7 @@
 
 [简体中文](PRIVACY.zh-CN.md) · English
 
-Last updated: December 17, 2026.
+Last updated: December 19, 2026.
 
 Glimbar is maintained by [A1mAssist](https://github.com/A1mAssist). It processes desktop information to display the island, taskbar, widgets, and selected integrations. There is no Glimbar account or cloud-sync service. Settings and history are stored locally; online features make the requests described below. Application logs and diagnostic reports are not automatically uploaded to the maintainer.
 
@@ -53,7 +53,7 @@ Providers receive the information needed for the selected feature, as well as or
 | Lyrics | `lrclib.net` receives title, artist, album, and duration to find matching lyrics. | Disable lyrics when you do not want these requests. |
 | Price and currency widgets | CoinGecko, Yahoo Finance, and Frankfurter receive the selected assets, symbols, or currency pairs. | Disable the corresponding widgets or extensions. |
 | Calendars, site checks, and site icons | Configured subscription and website hosts receive requests for their feeds, availability, or icons. | Remove the configured sources or disable the feature. |
-| Application updates | Installed and portable copies check GitHub Releases through Velopack. GitHub receives the current application version, update channel, and ordinary connection metadata; release feeds and notes are public. An update package is downloaded only after you confirm it. | Installed and portable copies check once after startup. You can also check, download, or ignore updates in **Settings → About → Updates**. |
+| Application updates | Installed and portable copies check public release feeds through Velopack according to the selected update source: **Automatic** (default), **GitHub**, or **Gitee**. Automatic mode contacts Gitee and GitHub in parallel and falls back to the other source if a download fails. GitHub and Gitee receive the current application version, update channel, and ordinary connection metadata; release feeds and notes are public. When **Update automatically** is off, an update package is downloaded only after you confirm it; otherwise it downloads in the background. | Installed and portable copies check once after startup and every few hours. You can choose the update source and check, download, or ignore updates in **Settings → About → Updates**. |
 
 Links to GitHub, support pages, or provider sites open in the browser when selected.
 
