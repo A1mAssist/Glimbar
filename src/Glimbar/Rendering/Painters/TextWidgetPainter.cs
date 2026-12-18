@@ -6,13 +6,18 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class TextWidgetPainter(IIslandPaintContext context) : WidgetPainterBase(context)
 {
 	private SKPaint? _textLetteringPaint;
+	private TextShaperCache? _textShaperCache;
+	private SKFont? _letteringFont;
+	private float _letteringSize = -1f;
+	private SKImage? _letteringImage;
+	private (string Words, int Pixels) _letteringKey;
 
-	public TilePicture? RenderTextPicture(string text, float pixelScale, int sizePercent)
+	internal TilePicture? RenderPicture(string text, float pixelScale, int sizePercent)
 	{
 		float size = 56f * (DatePartFormatter.ClampSize(sizePercent) / 100f) * pixelScale;
 		using var image = RenderLetteringImage(LabelTextNormalizer.Normalize(text), size);
@@ -25,7 +30,7 @@ public sealed partial class IslandRenderer
 		return TilePicture.ReadFrom(surface, info, info.Width / pixelScale, info.Height / pixelScale, []);
 	}
 
-	private void DrawTextWidget(SKCanvas canvas, SKRect bounds, float opacity, string words)
+	internal void Draw(SKCanvas canvas, SKRect bounds, float opacity, string words)
 	{
 		RegisterHit(IslandHit.TextWidgetEdit, bounds);
 		float scale = Math.Max(1f, canvas.TotalMatrix.ScaleX);
@@ -57,7 +62,6 @@ public sealed partial class IslandRenderer
 	{
 		if (!BidiTextSegmenter.ContainsRightToLeft(text))
 			return LetteringImageRenderer.RenderText(text, size, ShapeLetteringPath, ExtractDiacriticPath);
-		// Keep connected scripts together through shaping and drawing.
 		using var path = ShapeLetteringPath(text, size).Path;
 		return path == null ? null : LetteringImageRenderer.RenderPaths([path], [], size, size * 0.095f);
 	}
@@ -98,7 +102,7 @@ public sealed partial class IslandRenderer
 		return _letteringFont;
 	}
 
-	private void ResetLetteringResources(bool releaseImage)
+	private void ResetResources(bool releaseImage)
 	{
 		_textShaperCache?.Dispose();
 		_textShaperCache = null;
@@ -109,5 +113,11 @@ public sealed partial class IslandRenderer
 		_letteringImage?.Dispose();
 		_letteringImage = null;
 		_letteringKey = default;
+		_textLetteringPaint?.Dispose();
+		_textLetteringPaint = null;
 	}
+
+	internal override void ResetCaches(bool releaseSurfaces) => ResetResources(releaseSurfaces);
+
+	internal override void DisposeResources() => ResetResources(true);
 }

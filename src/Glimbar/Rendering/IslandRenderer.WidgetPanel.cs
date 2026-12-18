@@ -114,7 +114,7 @@ public sealed partial class IslandRenderer
 				DrawPlainWeatherWidget(canvas, bounds, opacity, content.Weather);
 				break;
 			case WidgetTiles.Text:
-				DrawTextWidget(canvas, bounds, opacity, content.Extras.Words);
+				_painters.Text.Draw(canvas, bounds, opacity, content.Extras.Words);
 				break;
 			case WidgetTiles.Note:
 				_painters.Note.Draw(canvas, bounds, opacity, content.Extras);

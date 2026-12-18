@@ -776,7 +776,6 @@ public sealed partial class IslandRenderer
 		_widgetFlowSurface?.Dispose();
 		_widgetAcrylicPaint?.Dispose();
 		_widgetAcrylicFilter?.Dispose();
-		_textLetteringPaint?.Dispose();
 		_imagePathPaint?.Dispose();
 		_shelfPreviewBuilder?.Dispose();
 		_shelfEmptyDashEffect?.Dispose();

@@ -264,7 +264,6 @@
       "IslandRenderer.TextLayout.cs",
       "IslandRenderer.TextShape.cs",
       "IslandRenderer.TextShaping.cs",
-      "IslandRenderer.TextWidget.cs",
       "IslandRenderer.Ticker.cs",
       "IslandRenderer.TileGridLayout.cs",
       "IslandRenderer.Tiles.cs",
@@ -288,9 +287,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 445,
-      "methods": 754,
-      "nonEmptyLines": 16690
+      "fields": 440,
+      "methods": 747,
+      "nonEmptyLines": 16583
     }
   }
 }

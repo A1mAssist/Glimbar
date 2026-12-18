@@ -1,3 +1,4 @@
+using System;
 using System.Runtime.CompilerServices;
 using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
@@ -41,6 +42,8 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 	protected void ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => Context.ClipRoundRect(canvas, rect, radius);
 	protected SKPaint GetSolidPaintForColor(SKColor color) => Context.GetSolidPaintForColor(color);
 	protected SKRect GetAspectFillRect(SKImage image, SKRect bounds) => Context.GetAspectFillRect(image, bounds);
+	protected TilePicture? RenderTileToReusableSurface(ref SKSurface? surface, float width, float height, float scale,
+		Action<SKCanvas> draw) => Context.RenderTileToReusableSurface(ref surface, width, height, scale, draw);
 	protected bool IsPointInRect(SKPoint? pointer, SKRect bounds) => Context.IsPointInRect(pointer, bounds);
 	protected float GetHitAlpha(IslandHit kind, bool hovered, int index = 0) => Context.GetHitAlpha(kind, hovered, index);
 	protected float GetHitScale(IslandHit kind, bool pressed, int index = 0) => Context.GetHitScale(kind, pressed, index);

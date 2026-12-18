@@ -578,16 +578,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private readonly Dictionary<(string Text, SKFont Font, float Width), string> _ellipsizedTextCache = new();
 
-	private TextShaperCache? _textShaperCache;
-
-	private SKFont? _letteringFont;
-
-	private float _letteringSize = -1f;
-
-	private SKImage? _letteringImage;
-
-	private (string Words, int Pixels) _letteringKey;
-
 	private static readonly SKColor _tilePositiveGreen = new SKColor(52, 199, 89);
 
 	private static readonly SKColor _tileNegativeRed = new SKColor(byte.MaxValue, 69, 58);
@@ -672,6 +662,8 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	void IIslandPaintContext.ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => ClipRoundRect(canvas, rect, radius);
 	SKPaint IIslandPaintContext.GetSolidPaintForColor(SKColor color) => GetSolidPaintForColor(color);
 	SKRect IIslandPaintContext.GetAspectFillRect(SKImage image, SKRect bounds) => GetAspectFillRect(image, bounds);
+	TilePicture? IIslandPaintContext.RenderTileToReusableSurface(ref SKSurface? surface, float width, float height,
+		float scale, Action<SKCanvas> draw) => RenderTileToReusableSurface(ref surface, width, height, scale, draw);
 	SKPaint IProxyPaintContext.FillPaint => _fillPaint;
 	SKPaint IProxyPaintContext.TextPaint => _textPaint;
 	SKPaint IProxyPaintContext.HairlineStrokePaint => _hairlineStrokePaint;

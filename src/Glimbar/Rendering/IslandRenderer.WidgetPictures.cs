@@ -29,6 +29,9 @@ public sealed partial class IslandRenderer
 		return tile == WidgetTiles.Todo ? new SKSize(size.Width, WidgetRowMetrics.GetListHeight(size.Height, todoCount)) : size;
 	}
 
+	public TilePicture? RenderTextPicture(string text, float pixelScale, int sizePercent) =>
+		_painters.Text.RenderPicture(text, pixelScale, sizePercent);
+
 	public TilePicture? RenderWidgetPicture(WidgetTiles tile, PanelContent content, DateTimeOffset now,
 		float pixelScale, float sizeScale = 1f, DesktopView? desktop = null)
 	{
@@ -155,7 +158,6 @@ public sealed partial class IslandRenderer
 	private void ResetTileCaches(bool releaseSurfaces)
 	{
 		DisposeWeatherFonts();
-		ResetLetteringResources(releaseSurfaces);
 		if (!releaseSurfaces) return;
 		_widgetShadowPaint?.Dispose();
 		_backgroundCopyPaint?.Dispose();
