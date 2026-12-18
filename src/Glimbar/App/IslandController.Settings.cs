@@ -33,7 +33,7 @@ internal sealed partial class IslandController
 		clearDesktopWidgets: () => PostToMainThread(_desktopWidgets.ClearDesktopWidgets),
 		mediaApps: _mediaSession.GetSeenAppIds,
 		privacyApps: GetPrivacyApps,
-		isVolumeFlyoutHidden: () => _volumeFlyoutHider.HasFlyout())
+		isVolumeFlyoutHidden: () => _audio.HasVolumeFlyout)
 	{
 		ArrangeDesktopWidgets = () => PostToMainThread(() => _desktopWidgets.Arrange(null)),
 		RunCaptureAction = action => PostToMainThread(() =>
@@ -192,7 +192,7 @@ internal sealed partial class IslandController
 		if (previous is null || settings.PrivacyIgnoredApps != previous.PrivacyIgnoredApps)
 		{
 			_privacyConsentMonitor.SetIgnoredApps(settings.PrivacyIgnoredApps);
-			_audioSessionMonitor.SetIgnoredApps(settings.PrivacyIgnoredApps);
+			_audio.ApplyIgnoredApps(settings.PrivacyIgnoredApps);
 		}
 		TimeFormatSetting.TimeFormatMode = TimeFormatSetting.ParseMode(settings.TimeFormat);
 		WeatherStyleSetting.Style = WeatherStyleSetting.ParseStyle(settings.WeatherLook);
@@ -263,21 +263,8 @@ internal sealed partial class IslandController
 		{
 			_cameraCaptureService.StopCapture();
 		}
-		if (previous is not null && settings.PowerRow != previous.PowerRow)
-		{
-			_powerRowOverride = null;
-		}
-		if (previous is not null && settings.ReplaceVolumeFlyout != previous.ReplaceVolumeFlyout)
-		{
-			if (settings.ReplaceVolumeFlyout)
-			{
-				_volumeFlyoutHider.TryEnableHiding();
-			}
-			else
-			{
-				_volumeFlyoutHider.DisableAndRestoreFlyouts();
-			}
-		}
+		_power.ApplySettings(settings, previous);
+		_audio.ApplySettings(settings, previous);
 		if (previous == null) return;
 		if (RequiresLayoutRebuild(settings, previous))
 		{

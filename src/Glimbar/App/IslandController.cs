@@ -39,6 +39,7 @@ using Glimbar.App.Features.Agents;
 using Glimbar.App.Features.Diagnostics;
 using Glimbar.App.Features.Wallpaper;
 using Glimbar.App.Features.Panel;
+using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Demo;
 using Glimbar.App.Features.Capture;
 using Glimbar.App.Features.Clipboard;
@@ -71,48 +72,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private bool _chromaPaused;
 
-	private readonly WifiService _wifiService = new WifiService();
-
-	private readonly BluetoothAudioRouter _bluetoothAudioRouter = new BluetoothAudioRouter();
-
-	private ControlListKind _controlListKind;
-
-	private IReadOnlyList<(ControlListRow Row, Action? Click)> _controlListRows = [];
-
-	private string _controlListMessage = "";
-
-	private float _controlListScroll;
-
-	private double _controlListOpenedAt;
-
-	private double _nextWifiScanAt;
-
-	private bool _wifiScanTakingLong;
-
-	private WifiReading _wifiReading = new WifiReading(WifiAccess.Looking, Array.Empty<WifiNetwork>());
-
-	private IReadOnlyList<PairedDevice> _pairedDevices = Array.Empty<PairedDevice>();
-
-	private bool _bluetoothSearching;
-
-	private (string Key, string Name, bool Connect, double Until)? _pair;
-
-	private int? _nightLightStrength;
-
-	private IReadOnlyList<PowerPlan> _powerPlans = Array.Empty<PowerPlan>();
-
-	private Guid _activePowerPlanGuid;
-
-	private double _nextPowerPlanRefreshAt;
-
-	private PowerPlanRow? _selectedPowerPlanRow;
-
-	private bool _controlListRadioOn;
-
-	private string _lastPowerRowMode = "";
-
-	private string? _powerRowOverride;
-
 	internal static readonly bool IsLowEndHardware = Environment.GetEnvironmentVariable("GLIMBAR_LOW_END") == "1" || global::Glimbar.Core.Media.Lyrics.HardwareCapabilityGate.IsAllowed(Environment.ProcessorCount, System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
 
 	private double _nextPeriodicFrameAt;
@@ -125,27 +84,13 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly TrayIconReader _trayIconReader = new TrayIconReader();
 
-	private readonly AudioOutputService _audioOutputService = new AudioOutputService();
-
-	private readonly VolumeFlyoutHider _volumeFlyoutHider = new VolumeFlyoutHider();
-
 	private readonly TaskbarGuard _taskbarGuard = new TaskbarGuard();
 
 	private PackageChangeMonitor? _packageChangeMonitor;
 
-	private readonly PowerStatusMonitor _powerStatusMonitor = new PowerStatusMonitor();
-
 	private readonly bool _profileShellServices = StartupProfiler.RecordCheckpointAndContinue("media, tray, audio, OSD, taskbar, power");
 
 	private readonly DisplayBrightnessController _displayBrightnessController = new DisplayBrightnessController();
-
-	private readonly BluetoothDeviceService _bluetoothDeviceService = new BluetoothDeviceService();
-
-	private readonly ControllerBatteryService _controllerBatteryService = new ControllerBatteryService();
-
-	private readonly RadioController _bluetoothRadioController = new RadioController(RadioKind.Bluetooth);
-
-	private readonly RadioController _wifiRadioController = new RadioController(RadioKind.WiFi);
 
 	private readonly bool _profileDeviceServices = StartupProfiler.RecordCheckpointAndContinue("brightness, bluetooth, dongles, radios");
 
@@ -191,16 +136,15 @@ internal sealed partial class IslandController : IDisposable
 	private readonly PerformanceDiagnosticsCoordinator _performance;
 	private readonly MemoryCoordinator _memory;
 	private readonly GraphicsRecoveryCoordinator _graphicsRecovery;
+	private readonly DeviceConnectivityCoordinator _connectivity;
+	private readonly PowerCoordinator _power;
+	private readonly AudioCoordinator _audio;
+	private readonly QuickSettingsCoordinator _quickSettings;
+	private readonly ControlListCoordinator _controlList;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
 	private readonly ScreenTimeTracker _screenTimeTracker = new ScreenTimeTracker(Path.Combine(GlimbarAppDataPaths.RoamingDirectory, "screen-time.json"));
-
-	private readonly AudioSessionMonitor _audioSessionMonitor = new AudioSessionMonitor();
-
-	private readonly MicrophoneTest _microphoneTest = new MicrophoneTest();
-
-	private double _micTestUntil;
 
 	private IReadOnlyList<CalendarEvent> _calendarEvents = Array.Empty<CalendarEvent>();
 
@@ -213,8 +157,6 @@ internal sealed partial class IslandController : IDisposable
 	private readonly CameraCaptureService _cameraCaptureService = new CameraCaptureService();
 
 	private readonly ShareSheetService _shareSheetService = new ShareSheetService();
-
-	private readonly ActiveDurationTracker _activeDurationTracker = new ActiveDurationTracker();
 
 	private readonly Stopwatch _uptimeStopwatch = Stopwatch.StartNew();
 
@@ -237,8 +179,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private double _nextAnimatedFrameAt;
 
-	private BluetoothDeviceInfo _connectedBluetoothDevice;
-
 	private readonly bool _profileActivityServices = StartupProfiler.RecordCheckpointAndContinue("downloads, privacy, camera, share, call, timer and the rest to here");
 
 	private bool _hiddenByUser;
@@ -246,12 +186,6 @@ internal sealed partial class IslandController : IDisposable
 	private bool _fullscreenHintActive;
 
 	private bool _exclusiveHintShown;
-
-	private volatile bool _defaultAudioDeviceChanged;
-
-	private volatile bool _audioDevicesChanged;
-
-	private volatile bool _audioRefreshRequested;
 
 	private bool? _previousMicMuted;
 
@@ -272,8 +206,6 @@ internal sealed partial class IslandController : IDisposable
 	private int _displayRebuildFailures;
 
 	private readonly ScreenLayoutCache _islandScreenFacts = new ScreenLayoutCache();
-
-	private VolumeKeyHook? _volumeKeyHook;
 
 	private readonly bool _profileMediaServices = StartupProfiler.RecordCheckpointAndContinue("music app, thumbnails and the rest to here");
 
@@ -297,10 +229,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly PinnedAppLauncher _pinnedAppLauncher = new PinnedAppLauncher();
 
-	private string _lastNightLightWarningApp = "";
-
-	private double _nextNightLightWarningAt;
-
 	private readonly object _tileBoardLock = new object();
 
 	private volatile TileBoard _tileBoard = TileBoard.Empty;
@@ -311,47 +239,9 @@ internal sealed partial class IslandController : IDisposable
 
 	private double _nextTileExpiryAt;
 
-	private bool _nightLightEnabled;
-
-	private bool _nightLightAvailable;
-
-	private bool _controlsFocusAssist;
-
-	private bool _focusAssistAvailable;
-
-	private string _powerModeText = "";
-
-	private bool _callPreview;
-
-	private string _audioOutputName = "";
-
-	private double _nextAudioRefreshAt;
-
-	private double _nextControlRefreshAt;
-
-	private DevicePickerState _devicePickerState = DevicePickerState.Empty;
-
-	private CardPanel _devicePickerCardPanel = CardPanel.Call;
-
 	private double _nextBrightnessRefreshAt;
 
 	private IslandWindow? _brightnessDragWindow;
-
-	private string _audioInputName = "";
-
-	private IReadOnlyList<AudioOutput> _currentAudioOutputs = Array.Empty<AudioOutput>();
-
-	private IReadOnlyList<AudioOutput> _availableAudioOutputs = Array.Empty<AudioOutput>();
-
-	private int _audioOutputRefreshPending;
-
-	private LockState? _lastLockState;
-
-	private double _nextLockKeyCheckAt;
-
-	private readonly byte[] _keyboardStateBuffer = new byte[256];
-
-	private LockChange _lastLockChange;
 
 	private volatile int _selectedHudNoticeIndex = -1;
 
@@ -360,12 +250,6 @@ internal sealed partial class IslandController : IDisposable
 	private nint _lastStartForegroundWindow;
 
 	private bool _lastStartForegroundWasTaskbar;
-
-	private ((long Keyboard, string Language) Key, string Text)? _keyboardLayoutCache;
-
-	private static readonly int QuickSettingsWindowsBuild;
-
-	private int _quickVolumeWheelRemainder;
 
 	private string _lastTaskbarLaunchName = "";
 
@@ -477,20 +361,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private TaskbarShellHost? _retiredTaskbarShellHost;
 
-	private bool _focusAssistEnabled;
-
-	private double _focusAssistCheckedAt = double.NegativeInfinity;
-
-	private long _keyboardLayoutId;
-	private bool _keyboardShowInputRegion = true;
-	private bool? _keyboardInputChineseMode;
-
-	private double _keyboardLayoutCheckedAt = double.NegativeInfinity;
-
-	private long[] _keyboardLoadedLayouts = Array.Empty<long>();
-
-	private double _nextKeyboardLayoutsRefreshAt = double.NegativeInfinity;
-
 	private PixelPoint _loopCursor;
 
 	private bool _loopCursorValid;
@@ -547,6 +417,80 @@ internal sealed partial class IslandController : IDisposable
 
 	private TaskbarOverlayController? ActiveTaskbarOverlay => _lastTaskbarOverlay ?? _primaryTaskbarOverlay;
 
+	private static bool IsWindowUnderCursor(nint window)
+	{
+		if (Win32NativeApi.GetCursorPos(out PixelPoint cursorPosition))
+			return Win32NativeApi.MonitorFromPoint(cursorPosition, 2u) == window;
+		return false;
+	}
+
+	private void EnsureTaskbarShellHost(nint? targetWindow = null)
+	{
+		nint? foregroundWindow = targetWindow ?? ActiveTaskbarOverlay?.LastPolledForegroundWindow;
+		if (!foregroundWindow.HasValue) return;
+		nint window = foregroundWindow.GetValueOrDefault();
+		if (window != 0 && !TaskbarActivator.IsMinimized(window))
+			TaskbarActivator.ActivateWindow(window);
+	}
+
+	private bool IsCardPanelExpanded(CardPanel panel)
+	{
+		foreach (IslandWindow window in _islandWindows)
+			if (!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == panel)
+				return true;
+		return false;
+	}
+
+	private bool IsCardPanelVisible(CardPanel panel)
+	{
+		foreach (IslandWindow window in _islandWindows)
+			if (!window.IsHidden && (window.PanelController.Mode == IslandMode.Expanded || window.PanelController.IsFadingOutPanel) && window.PanelController.CurrentPanel == panel)
+				return true;
+		return false;
+	}
+
+	private bool HasOpenControlsPanel()
+	{
+		foreach (IslandWindow window in _islandWindows)
+			if (IsControlsPanelOpen(window))
+				return true;
+		return false;
+	}
+
+	private bool HasOpenVolumeControl()
+	{
+		foreach (IslandWindow window in _islandWindows)
+			if (IsControlsPanelOpen(window) || IsMediaPanelOpen(window))
+				return true;
+		return false;
+	}
+
+	private bool HasOpenMediaPanel()
+	{
+		foreach (IslandWindow window in _islandWindows)
+			if (IsMediaPanelOpen(window))
+				return true;
+		return false;
+	}
+
+	private static bool IsControlsPanelOpen(IslandWindow window) =>
+		!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == CardPanel.Controls;
+
+	private static bool IsMediaPanelOpen(IslandWindow window) =>
+		!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == CardPanel.Media;
+
+	private bool IsVolumeHudActive(double nowSeconds)
+	{
+		if (_hud.HasPending(HudKind.Volume)) return true;
+		if (_hud.Kind == HudKind.Volume && _hud.VisibleUntil > nowSeconds) return true;
+		foreach (IslandWindow window in _islandWindows)
+			if (window.PanelController.HudProgress > 0.001f)
+				return true;
+		return false;
+	}
+
+	private void CloseControlListIfOpen() => _controlList.CloseIfOpen();
+
 	public IslandController()
 	{
 		DemoCoordinator demo = null!;
@@ -577,6 +521,79 @@ internal sealed partial class IslandController : IDisposable
 			() => _capture!.OpenRecordingLauncher(IslandWindow),
 			CaptureCoordinator.GetCaptureGlassWarning,
 			PostToMainThread);
+		_connectivity = new DeviceConnectivityCoordinator(
+			_settingsStore,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			PostToMainThread,
+			InvalidateIsland,
+			(title, body, glyph) => _notifications.Show(title, body, null, 0f, glyph),
+			_hud.Show,
+			OpenPath,
+			_islandMetrics.BatteryHudSeconds);
+		_power = new PowerCoordinator(
+			_settingsStore,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			PostToMainThread,
+			InvalidateIsland,
+			(title, body, glyph) => _notifications.Show(title, body, null, 0f, glyph),
+			(notification, onClick) => _notifications.Enqueue(notification, onClick),
+			(notification, onClick) => _notifications.EnqueueHudNotice(notification, onClick),
+			_hud.Show,
+			row => WindowServices.Settings.SelectPowerPlanRow(row),
+			_islandMetrics.HudSeconds,
+			_islandMetrics.BatteryHudSeconds);
+		_audio = new AudioCoordinator(
+			_settingsStore,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			PostToMainThread,
+			InvalidateIsland,
+			() => _redraw.Request(),
+			_hud.Show,
+			_notifications.Show,
+			(notification, onClick) => _notifications.Enqueue(notification, onClick),
+			(notification, onClick) => _notifications.EnqueueHudNotice(notification, onClick),
+			OpenPath,
+			IsCardPanelVisible,
+			IsCardPanelExpanded,
+			() => _privacyConsentMonitor.Snapshot,
+			() => demo.Mode,
+			HasOpenVolumeControl,
+			CloseControlListIfOpen,
+			HandleMicMuteChanged,
+			_islandMetrics.HudSeconds);
+		_quickSettings = new QuickSettingsCoordinator(
+			_settingsStore,
+			_connectivity,
+			_power,
+			_audio,
+			InvalidateIsland,
+			_hud.Show,
+			(notification, onClick) => _notifications.Enqueue(notification, onClick),
+			(notification, onClick) => _notifications.EnqueueHudNotice(notification, onClick),
+			PostToMainThread,
+			() => _systemStats!.IsOverlayStripVisible(),
+			() => ActiveTaskbarOverlay,
+			() => _taskbarShellHost,
+			GetTaskbarScene,
+			(bar, bounds) => _quickSettingsWindowPlacer.BeginPlacement(bar, bounds),
+			(bar, bounds) => _notificationCenterWindowPlacer.BeginPlacement(bar, bounds),
+			ShowTaskbarPopupMenu,
+			() => ActiveTaskbarOverlay?.LastPolledForegroundWindow ?? 0,
+			EnsureTaskbarShellHost,
+			GetLoopForeignForegroundWindow,
+			() => _primaryTaskbarOverlay?.LastPolledForegroundWindow ?? 0,
+			() => IslandWindow.ForegroundWatcher.ForegroundProcessName,
+			_islandMetrics.HudSeconds);
+		_controlList = new ControlListCoordinator(
+			_connectivity,
+			_power,
+			_quickSettings,
+			IsCardPanelVisible,
+			InvalidateIsland,
+			OpenPath,
+			_audio.CloseDevicePicker,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds);
+		_connectivity.AttachListContext(() => _controlList.Kind);
 		_media = new MediaCoordinator(
 			() => _settings,
 			() => _uptimeStopwatch.Elapsed.TotalSeconds,
@@ -592,8 +609,8 @@ internal sealed partial class IslandController : IDisposable
 			},
 			HasOpenMediaPanel,
 			() => _focus.IsActive(),
-			() => _audioOutputService.VolumeSnapshot,
-			() => _audioOutputService.QueueMuteToggle(),
+			() => _audio.VolumeSnapshot,
+			() => _audio.QueueMuteToggle(),
 			ScheduleSettledRedraw,
 			() => _notifications.GetHoveredNotice() is not null,
 			enabled => _globalHotkeyService.SetDeleteHotkeyEnabled(enabled));
@@ -615,8 +632,7 @@ internal sealed partial class IslandController : IDisposable
 			_websiteWidgetService,
 			_connectivityMonitor,
 			_screenTimeTracker,
-			_bluetoothDeviceService,
-			_controllerBatteryService,
+			_connectivity,
 			BuildPanelContent,
 			() => _uptimeStopwatch.Elapsed.TotalSeconds,
 			() => _mediaSession.Snapshot.IsPlaying,
@@ -661,7 +677,7 @@ internal sealed partial class IslandController : IDisposable
 			() => _islandWindows,
 			_privacyConsentMonitor,
 			_weatherService,
-			_powerStatusMonitor,
+			_power,
 			() => _systemStats!.Current,
 			_calendarSubscriptionService);
 		StartupProfiler.RecordCheckpoint("App's fields made");
@@ -743,7 +759,7 @@ internal sealed partial class IslandController : IDisposable
 					AnimationRequester: window.Renderer.AnimationRequester,
 					StatsNeeded: _systemStats.NeedsSystemStats(),
 					DownloadsPolling: _downloadFolderWatcher.NeedsPolling(),
-					ActiveDuration: _activeDurationTracker.IsSessionActive,
+					ActiveDuration: _audio.IsCallSessionActive,
 					FocusTimerRunning: _focus.IsRunning(),
 					IslandHidden: window.IsHidden,
 					QuietSeconds: _memory.QuietSeconds(now));
@@ -925,7 +941,7 @@ internal sealed partial class IslandController : IDisposable
 			},
 			item => _notifications.Enqueue(item),
 			(item, onClick) => _notifications.EnqueueHudNotice(item, onClick),
-			device => _connectedBluetoothDevice = device,
+			device => _connectivity.SetConnectedBluetoothDevice(device),
 			_hud.Show,
 			_hud.RunAfterDelay,
 			PostToMainThread);
@@ -955,26 +971,26 @@ internal sealed partial class IslandController : IDisposable
 			_pinnedAppLauncher,
 			_capture,
 			_shelf,
-			CreateDemoCalendarEvents);
+			AudioCoordinator.CreateDemoCalendarEvents);
 		_panelCoordinator = new PanelCoordinator(
 			() => _settings,
 			_islandWindows,
 			_shelf,
 			_clipboard,
-			_audioOutputService,
+			_audio,
 			_displayBrightnessController,
 			() => _uptimeStopwatch.Elapsed.TotalSeconds,
 			() => _redraw.Request(),
 			InvalidateIsland,
 			_ => _media.NoteMusicVolumeActivity(),
 			_notifications,
-			SetNightLightStrength,
+			_quickSettings.SetNightLightStrength,
 			window => _brightnessDragWindow = window,
 			() => _hud.IsShowing(HudKind.Notification),
 			_proxyCoordinator.HandleWheel,
 			_proxyCoordinator.ResetNodeList,
 			_proxyCoordinator.ScrollNodes,
-			ScrollControlList,
+			_controlList.ScrollBy,
 			_capture.AccumulateWheel,
 			_agents.ScrollPanel,
 			() => _selectedHudNoticeIndex,
@@ -983,37 +999,14 @@ internal sealed partial class IslandController : IDisposable
 			enabled => ForEachCardPanel(cardPanel => cardPanel.SetTilesEnabled(enabled)),
 			panel => IslandWindow.PanelController.SelectPanel(panel),
 			() => _demo.Mode,
-			() => { _callPreview = true; },
+			() => _audio.SetCallPreview(true),
 			seconds => IslandWindow.SetOpenWithGracePeriod(true, seconds, "the demo"));
 		var controlClicks = new PanelControlClickHandler(
-			OpenControlList,
-			ActivateControlRow,
-			CloseControlList,
-			OpenControlSettings,
-			SelectPowerPlanRow,
-			enabled => _nightLightEnabled = enabled,
-			enabled => _controlsFocusAssist = enabled,
-			_audioOutputService.QueueMuteToggle,
-			_bluetoothRadioController.TogglePower,
-			_wifiRadioController.TogglePower,
-			text => _powerModeText = text,
-			_notifications.Show,
-			InvalidateIsland);
-		var callClicks = new PanelCallClickHandler(
-			reason => _audioSessionMonitor.RequestMuteToggle(reason),
-			panel => _devicePickerCardPanel = panel,
-			ToggleDevicePicker,
-			SelectAudioDevice,
-			() => _devicePickerState = DevicePickerState.Empty,
-			() => _callPreview,
-			preview => _callPreview = preview,
-			InvalidateIsland,
-			() => _calendarEvents,
-			OpenPath,
-			_microphoneTest,
-			() => _uptimeStopwatch.Elapsed.TotalSeconds,
-			until => _micTestUntil = until,
-			_notifications.Show);
+			_controlList,
+			_quickSettings,
+			_power,
+			_audio,
+			_connectivity);
 		_panelClicks = new PanelClickRouter(
 			_panelCoordinator,
 			() => _uptimeStopwatch.Elapsed.TotalSeconds,
@@ -1035,7 +1028,8 @@ internal sealed partial class IslandController : IDisposable
 			SetPinnedAppSlot,
 			_capture.HandlePanelClick,
 			controlClicks.HandleControlClick,
-			callClicks.HandleCallClick,
+			(window, hit) => _audio.HandleCallClick(window, hit,
+				index => index >= 0 && index < _calendarEvents.Count ? _calendarEvents[index].Link : null),
 			_capture.HandleShortcut);
 		_cardWarmUp = new CardWarmUpCoordinator(
 			() => _settings,
@@ -1048,8 +1042,8 @@ internal sealed partial class IslandController : IDisposable
 			_widgets.GetEnabledWidgetTiles,
 			_islandMetrics,
 			BuildPanelContent,
-			() => new HudContent(_hud.Kind, _audioOutputService.VolumeSnapshot, _powerStatusMonitor.Snapshot,
-				_displayBrightnessController.Snapshot, _connectedBluetoothDevice, _notifications.CurrentHudNotification, _hud.Message, _clipboard.ScreenColour),
+			() => new HudContent(_hud.Kind, _audio.VolumeSnapshot, _power.Snapshot,
+				_displayBrightnessController.Snapshot, _connectivity.ConnectedBluetoothDevice, _notifications.CurrentHudNotification, _hud.Message, _clipboard.ScreenColour),
 			() => _mediaSession.Snapshot,
 			() => _mediaArtwork,
 			_ => _widgets.LoadPhotoIfDue(),
@@ -1078,7 +1072,7 @@ internal sealed partial class IslandController : IDisposable
 				break;
 			}
 		}
-		var call = BuildCallState(nowSeconds);
+		var call = _audio.BuildCallState(nowSeconds, _currentEventRemaining);
 		var quotes = _priceTicker?.GetQuotes() ?? Array.Empty<Quote>();
 		bool recording = _capture.IsRecording;
 		return _panelContent.Build(new PanelContentInputs
@@ -1125,12 +1119,12 @@ internal sealed partial class IslandController : IDisposable
 			PrivacyApps = _settings.ShowPrivacyIndicator ? _privacyConsentMonitor.FilteredSensorUses : null,
 			CameraFrame = _cameraCaptureService.CameraFrame,
 			CameraState = _cameraCaptureService.State,
-			CallPreview = _callPreview,
-			Picker = _devicePickerState,
-			ControlListKind = _controlListKind,
-			ControlListRows = _controlDisplayRows,
-			ControlListMessage = _controlListMessage,
-			ControlListScroll = _controlListScroll,
+			CallPreview = _audio.CallPreview,
+			Picker = _audio.Picker,
+			ControlListKind = _controlList.Kind,
+			ControlListRows = _controlList.DisplayRows,
+			ControlListMessage = _controlList.Message,
+			ControlListScroll = _controlList.Scroll,
 			Agents = _agents.GetPanelState(),
 			Extras = _widgets.BuildWidgetExtras(now),
 			ShelfSelect = _shelf.Selection,
@@ -1142,24 +1136,24 @@ internal sealed partial class IslandController : IDisposable
 
 	private ControlsState BuildControlsState() => new(
 		Brightness: _displayBrightnessController.Snapshot,
-		Volume: _audioOutputService.VolumeSnapshot,
-		NightLight: _nightLightEnabled,
-		NightLightAvailable: _nightLightAvailable,
-		Bluetooth: _bluetoothRadioController.IsOn,
-		BluetoothAvailable: _bluetoothRadioController.IsAvailable,
-		WiFi: _wifiRadioController.IsOn,
-		WiFiAvailable: _wifiRadioController.IsAvailable,
-		FocusAssist: _controlsFocusAssist,
-		FocusAssistAvailable: _focusAssistAvailable,
-		Power: _powerStatusMonitor.Snapshot,
-		PowerMode: _powerModeText,
-		BatteryDetail: GetBatteryTimeText(),
-		Tiles: BuildControlTiles(),
-		OutputName: _audioOutputName,
-		InputName: _audioInputName,
-		Mic: _audioSessionMonitor.MicSnapshot,
-		NightLightStrength: _nightLightStrength,
-		Plans: _selectedPowerPlanRow);
+		Volume: _audio.VolumeSnapshot,
+		NightLight: _quickSettings.NightLightEnabled,
+		NightLightAvailable: _quickSettings.NightLightAvailable,
+		Bluetooth: _connectivity.BluetoothOn,
+		BluetoothAvailable: _connectivity.BluetoothAvailable,
+		WiFi: _connectivity.WifiOn,
+		WiFiAvailable: _connectivity.WifiAvailable,
+		FocusAssist: _quickSettings.FocusAssist,
+		FocusAssistAvailable: _quickSettings.FocusAssistAvailable,
+		Power: _power.Snapshot,
+		PowerMode: _power.PowerModeText,
+		BatteryDetail: _power.BatteryDetail,
+		Tiles: _quickSettings.BuildControlTiles(),
+		OutputName: _audio.OutputName,
+		InputName: _audio.InputName,
+		Mic: _audio.MicSnapshot,
+		NightLightStrength: _quickSettings.NightLightStrength,
+		Plans: _power.SelectedPlanRow);
 
 	private void HandleIslandClick(IslandWindow window, Hit hit, float x, float y) => _panelClicks.HandleIslandClick(window, hit, x, y);
 
@@ -1189,7 +1183,6 @@ internal sealed partial class IslandController : IDisposable
 
 	static IslandController()
 	{
-		QuickSettingsWindowsBuild = ((Environment.GetEnvironmentVariable("GLIMBAR_TEST_WINDOWS10_QUICK") == "1") ? 19045 : Environment.OSVersion.Version.Build);
 		WindowTitleBuffer = new char[64];
 		WindowClassBuffer = new char[32];
 		TraceRenderLoop = Environment.GetEnvironmentVariable("GLIMBAR_LOOP_DEBUG") == "1";

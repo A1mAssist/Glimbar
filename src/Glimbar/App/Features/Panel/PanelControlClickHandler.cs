@@ -1,88 +1,54 @@
 using System;
-using Glimbar.Platform.Windows;
+using Glimbar.App.Features.Connectivity;
 using Glimbar.Rendering;
 using Glimbar.Scene;
-using Glimbar.Services.Integrations;
-using Glimbar.Windowing;
 
 namespace Glimbar.App.Features.Panel;
 
 internal sealed class PanelControlClickHandler(
-	Action<ControlListKind> openControlList,
-	Action<int> activateControlRow,
-	Action closeControlList,
-	Action openControlSettings,
-	Action<int> selectPowerPlanRow,
-	Action<bool> setNightLightEnabled,
-	Action<bool> setFocusAssist,
-	Action muteToggle,
-	Action bluetoothToggle,
-	Action wifiToggle,
-	Action<string> setPowerModeText,
-	Action<string, string, Action?, float, NoticeGlyph> showNotification,
-	Action invalidateIsland)
+	ControlListCoordinator controlList,
+	QuickSettingsCoordinator quickSettings,
+	PowerCoordinator power,
+	AudioCoordinator audio,
+	DeviceConnectivityCoordinator connectivity)
 {
 	internal void HandleControlClick(Hit hit)
 	{
 		switch (hit.Kind)
 		{
 			case IslandHit.ControlMore:
-				openControlList((ControlListKind)hit.Index);
+				controlList.Open((ControlListKind)hit.Index);
 				break;
 			case IslandHit.ControlListRow:
-				activateControlRow(hit.Index);
+				controlList.ActivateRow(hit.Index);
 				break;
 			case IslandHit.ControlListClose:
-				closeControlList();
+				controlList.Close();
 				break;
 			case IslandHit.ControlListLink:
-				openControlSettings();
+				controlList.OpenSettings();
 				break;
 			case IslandHit.PowerPlanChip:
-				selectPowerPlanRow(hit.Index);
+				controlList.ActivatePowerPlanChip(hit.Index);
 				break;
 			case IslandHit.PowerModeChip:
-				SelectPowerMode(hit.Index);
+				power.SelectPowerMode(hit.Index);
 				break;
 			case IslandHit.NightLightToggle:
-				if (NightLightService.Toggle() is bool nightLight)
-				{
-					setNightLightEnabled(nightLight);
-					invalidateIsland();
-				}
+				quickSettings.ToggleNightLight();
 				break;
 			case IslandHit.FocusToggle:
-				if (FocusAssistController.ToggleFocusAssist() is bool focusAssist)
-				{
-					setFocusAssist(focusAssist);
-					invalidateIsland();
-				}
+				quickSettings.ToggleFocusAssist();
 				break;
 			case IslandHit.MuteToggle:
-				muteToggle();
+				audio.QueueMuteToggle();
 				break;
 			case IslandHit.BluetoothToggle:
-				bluetoothToggle();
+				connectivity.ToggleBluetoothPower();
 				break;
 			case IslandHit.WiFiToggle:
-				wifiToggle();
+				connectivity.ToggleWifiPower();
 				break;
 		}
-	}
-
-	private void SelectPowerMode(int index)
-	{
-		if (index < 0 || index >= PowerModeService.ModeOptions.Length)
-			return;
-
-		string mode = PowerModeService.ModeOptions[index].Name;
-		if (!PowerModeService.TrySetMode(mode))
-		{
-			showNotification(GlimbarLocalization.Translate("Power"), mode == "Best power efficiency"
-				? GlimbarLocalization.Translate("Windows only allows that on battery.")
-				: GlimbarLocalization.Translate("Windows refused that mode."), null, 0f, NoticeGlyph.None);
-		}
-		setPowerModeText(PowerModeService.GetActiveModeName() ?? "");
-		invalidateIsland();
 	}
 }

@@ -18,10 +18,6 @@ internal sealed partial class IslandController
 	private string _windowScreenSignature = "";
 	private nint _windowScreenForegroundWindow;
 	private const double WindowScreenRefreshSeconds = 2.0;
-	private const double LoadedLayoutsRefreshSeconds = 30.0;
-	private const double InputModeCachePollSeconds = 0.05;
-	private double _nextKeyboardModeCheckAt = double.NegativeInfinity;
-	private bool _keyboardIsMicrosoftPinyin;
 
 	private string BuildWindowHandleSignature(ShellState? shell, double nowSeconds, nint foregroundWindow)
 	{
@@ -78,11 +74,11 @@ internal sealed partial class IslandController
 		long clockBucket = DateTime.Now.Ticks / (_settings.TaskbarClockSeconds
 			? TimeSpan.TicksPerSecond : TimeSpan.TicksPerMinute);
 		string? timer = _focus.GetBarTimerText(nowSeconds);
-		var volume = _audioOutputService.VolumeSnapshot;
-		var power = _powerStatusMonitor.Snapshot;
+		var volume = _audio.VolumeSnapshot;
+		var power = _power.Snapshot;
 		var network = _networkStatusMonitor?.Snapshot ?? default;
 		bool allTray = _settings.TaskbarAllTrayIcons;
-		bool quiet = GetFocusAssistEnabled(nowSeconds);
+		bool quiet = _quickSettings.IsFocusAssistEnabled(nowSeconds);
 		if (_barInputs is { } previous && previous.WindowScreens == windowScreens && previous.Shell == shell &&
 			ReferenceEquals(previous.AppOrder, _settings.TaskbarAppOrder) &&
 			ReferenceEquals(previous.TrayOrder, _settings.TaskbarTrayOrder) &&
@@ -108,60 +104,8 @@ internal sealed partial class IslandController
 		{ AppOrder = _settings.TaskbarAppOrder, TrayOrder = _settings.TaskbarTrayOrder, TrayVisibility = _settings.TaskbarTrayVisibility };
 	}
 
-	private bool GetFocusAssistEnabled(double nowSeconds)
-	{
-		if (nowSeconds - _focusAssistCheckedAt < 1.0)
-		{
-			return _focusAssistEnabled;
-		}
-		_focusAssistCheckedAt = nowSeconds;
-		return _focusAssistEnabled = FocusAssistController.IsFocusAssistEnabled();
-	}
-
-	private (long Layout, bool? ChineseMode, bool IsMicrosoftPinyin, bool ShowInputRegion) GetKeyboardSnapshot(double nowSeconds)
-	{
-		if (!_settings.TaskbarInputLanguage)
-		{
-			if (_keyboardLayoutCheckedAt != double.NegativeInfinity || _keyboardLayoutId != 0 ||
-				_keyboardShowInputRegion != true || _keyboardInputChineseMode != null ||
-				_nextKeyboardLayoutsRefreshAt != double.NegativeInfinity || _keyboardIsMicrosoftPinyin)
-			{
-				_keyboardLayoutCheckedAt = double.NegativeInfinity;
-				_nextKeyboardLayoutsRefreshAt = double.NegativeInfinity;
-				_nextKeyboardModeCheckAt = double.NegativeInfinity;
-				_keyboardLayoutId = 0;
-				_keyboardShowInputRegion = true;
-				_keyboardInputChineseMode = null;
-				_keyboardIsMicrosoftPinyin = false;
-			}
-			return (0L, null, false, true);
-		}
-		if (nowSeconds - _keyboardLayoutCheckedAt >= 0.25)
-		{
-			_keyboardLayoutCheckedAt = nowSeconds;
-			if (nowSeconds >= _nextKeyboardLayoutsRefreshAt)
-			{
-				_nextKeyboardLayoutsRefreshAt = nowSeconds + LoadedLayoutsRefreshSeconds;
-				_keyboardLoadedLayouts = KeyboardLayoutService.GetLoadedLayouts();
-			}
-			nint foreground = GetLoopForeignForegroundWindow();
-			if (foreground == 0)
-				foreground = _primaryTaskbarOverlay?.LastPolledForegroundWindow ?? 0;
-			long[] loadedLayouts = _keyboardLoadedLayouts;
-			_keyboardLayoutId = KeyboardLayoutService.PollWindowLayout(
-				loadedLayouts.Length, foreground, _keyboardLayoutId);
-			_keyboardShowInputRegion = LanguageTag.HasRegionDistinction(_keyboardLayoutId, loadedLayouts);
-			_nextKeyboardModeCheckAt = nowSeconds;
-		}
-
-		// Only the Windows poll is throttled. Pick up a completed IME read shortly after it starts.
-		if (nowSeconds >= _nextKeyboardModeCheckAt)
-		{
-			_nextKeyboardModeCheckAt = nowSeconds + InputModeCachePollSeconds;
-			(_keyboardInputChineseMode, _keyboardIsMicrosoftPinyin) = KeyboardLayoutService.GetCachedInputMode(_keyboardLayoutId);
-		}
-		return (_keyboardLayoutId, _keyboardInputChineseMode, _keyboardIsMicrosoftPinyin, _keyboardShowInputRegion);
-	}
+	private (long Layout, bool? ChineseMode, bool IsMicrosoftPinyin, bool ShowInputRegion) GetKeyboardSnapshot(double nowSeconds) =>
+		_quickSettings.GetKeyboardSnapshot(nowSeconds);
 
 	internal static bool CanReuseTaskbarApps(BarInputs? previous, BarInputs next) =>
 		previous is not null && ReferenceEquals(previous.Pins, next.Pins) &&

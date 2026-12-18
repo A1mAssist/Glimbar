@@ -8,19 +8,13 @@
       "IslandController.BackgroundServices.cs",
       "IslandController.BarInputs.cs",
       "IslandController.BarPins.cs",
-      "IslandController.BatteryDevices.cs",
-      "IslandController.Bluetooth.cs",
-      "IslandController.CallAndAudio.cs",
-      "IslandController.ControlLists.cs",
-      "IslandController.DeviceEvents.cs",
+      "IslandController.cs",
       "IslandController.DisplayLayout.cs",
       "IslandController.ExpectedWindow.cs",
       "IslandController.FlyoutSource.cs",
       "IslandController.Hotkeys.cs",
       "IslandController.OpenFlyout.cs",
-      "IslandController.PowerPlans.cs",
       "IslandController.PreviewTarget.cs",
-      "IslandController.QuickSettings.cs",
       "IslandController.RenderLoop.cs",
       "IslandController.Settings.cs",
       "IslandController.Shutdown.cs",
@@ -43,10 +37,7 @@
       "IslandController.TaskbarTooltips.cs",
       "IslandController.Tray.cs",
       "IslandController.TrayHover.cs",
-      "IslandController.Volume.cs",
-      "IslandController.Wifi.cs",
-      "IslandController.WindowPlacement.cs",
-      "IslandController.cs"
+      "IslandController.WindowPlacement.cs"
     ],
     "IslandRenderer": [
       "IslandRenderer.Animation.cs",
@@ -75,9 +66,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 290,
-      "methods": 384,
-      "nonEmptyLines": 8289
+      "fields": 222,
+      "methods": 321,
+      "nonEmptyLines": 6846
     },
     "IslandRenderer": {
       "fields": 89,

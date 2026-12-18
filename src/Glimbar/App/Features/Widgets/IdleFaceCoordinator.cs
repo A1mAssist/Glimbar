@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Glimbar.App.Runtime;
+using Glimbar.App.Features.Connectivity;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Core.Diagnostics;
 using Glimbar.Core.Formatting;
@@ -22,7 +23,7 @@ internal sealed class IdleFaceCoordinator
 	private readonly Func<IReadOnlyList<IslandWindow>> _islandWindows;
 	private readonly PrivacyConsentMonitor _privacyConsentMonitor;
 	private readonly WeatherService _weatherService;
-	private readonly PowerStatusMonitor _powerStatusMonitor;
+	private readonly PowerCoordinator _power;
 	private readonly Func<StatsSnapshot> _currentStats;
 	private readonly CalendarSubscriptionService _calendarSubscriptionService;
 
@@ -46,7 +47,7 @@ internal sealed class IdleFaceCoordinator
 		Func<IReadOnlyList<IslandWindow>> islandWindows,
 		PrivacyConsentMonitor privacyConsentMonitor,
 		WeatherService weatherService,
-		PowerStatusMonitor powerStatusMonitor,
+		PowerCoordinator power,
 		Func<StatsSnapshot> currentStats,
 		CalendarSubscriptionService calendarSubscriptionService)
 	{
@@ -54,7 +55,7 @@ internal sealed class IdleFaceCoordinator
 		_islandWindows = islandWindows;
 		_privacyConsentMonitor = privacyConsentMonitor;
 		_weatherService = weatherService;
-		_powerStatusMonitor = powerStatusMonitor;
+		_power = power;
 		_currentStats = currentStats;
 		_calendarSubscriptionService = calendarSubscriptionService;
 	}
@@ -141,7 +142,7 @@ internal sealed class IdleFaceCoordinator
 					Weather = (weather.HasData, Math.Round(weather.Temperature), weather.GetIconAt(now))
 				};
 			case IdleFaceKind.Battery:
-				var power = _powerStatusMonitor.Snapshot;
+				var power = _power.Snapshot;
 				return reading with
 				{
 					Time = power.HasBattery ? null : TimeFormatSetting.FormatTime(now),

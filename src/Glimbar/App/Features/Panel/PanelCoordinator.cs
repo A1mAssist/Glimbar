@@ -8,6 +8,7 @@ using Glimbar.Rendering;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Integrations;
 using Glimbar.App.Features.Clipboard;
+using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.Shelf;
 using Glimbar.Platform.Graphics;
@@ -22,7 +23,7 @@ internal sealed class PanelCoordinator
 	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly ShelfCoordinator _shelf;
 	private readonly ClipboardCoordinator _clipboard;
-	private readonly AudioOutputService _audioOutputService;
+	private readonly AudioCoordinator _audio;
 	private readonly DisplayBrightnessController _displayBrightnessController;
 	private readonly Func<double> _elapsedSeconds;
 	private readonly Action _requestRedraw;
@@ -55,7 +56,7 @@ internal sealed class PanelCoordinator
 		IReadOnlyList<IslandWindow> islandWindows,
 		ShelfCoordinator shelf,
 		ClipboardCoordinator clipboard,
-		AudioOutputService audioOutputService,
+		AudioCoordinator audio,
 		DisplayBrightnessController displayBrightnessController,
 		Func<double> elapsedSeconds,
 		Action requestRedraw,
@@ -84,7 +85,7 @@ internal sealed class PanelCoordinator
 		_islandWindows = islandWindows;
 		_shelf = shelf;
 		_clipboard = clipboard;
-		_audioOutputService = audioOutputService;
+		_audio = audio;
 		_displayBrightnessController = displayBrightnessController;
 		_elapsedSeconds = elapsedSeconds;
 		_requestRedraw = requestRedraw;
@@ -136,7 +137,7 @@ internal sealed class PanelCoordinator
 		}
 		if (hit.Kind == IslandHit.MusicVolume)
 		{
-			_audioOutputService.QueueVolumeChange(sliderValue);
+			_audio.QueueVolumeChange(sliderValue);
 			ScheduleSettledRedraw();
 			return;
 		}
@@ -153,7 +154,7 @@ internal sealed class PanelCoordinator
 		}
 		else
 		{
-			_audioOutputService.QueueVolumeChange(sliderValue);
+			_audio.QueueVolumeChange(sliderValue);
 		}
 		_invalidateIsland();
 	}
@@ -191,7 +192,7 @@ internal sealed class PanelCoordinator
 		if (window.PanelController.CurrentPanel == CardPanel.Media)
 		{
 			_musicWheelRemainder += delta;
-			VolumeSnapshot volume = _audioOutputService.VolumeSnapshot;
+			VolumeSnapshot volume = _audio.VolumeSnapshot;
 			float level = volume.Muted ? 0f : volume.Level;
 			bool unmute = false;
 			bool changed = false;
@@ -205,7 +206,7 @@ internal sealed class PanelCoordinator
 			}
 			if (changed)
 			{
-				_audioOutputService.QueueVolumeChange(level, unmute);
+				_audio.QueueVolumeChange(level, unmute);
 				ScheduleSettledRedraw();
 			}
 			return;

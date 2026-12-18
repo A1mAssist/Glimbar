@@ -117,7 +117,7 @@ internal sealed partial class IslandController
 
 	private bool IsOnBatteryPower()
 	{
-		PowerSnapshot powerSnapshot = _powerStatusMonitor.Snapshot;
+		PowerSnapshot powerSnapshot = _power.Snapshot;
 		if (powerSnapshot.HasBattery)
 		{
 			return !powerSnapshot.OnAc;

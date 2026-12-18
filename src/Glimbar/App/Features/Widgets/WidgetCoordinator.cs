@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
+using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Common;
 using Glimbar.Core.Formatting;
@@ -38,15 +39,13 @@ internal sealed class WidgetCoordinator : IDisposable
 	private readonly WebsiteWidgetService _websiteWidgetService;
 	private readonly ConnectivityMonitor _connectivityMonitor;
 	private readonly ScreenTimeTracker _screenTimeTracker;
-	private readonly BluetoothDeviceService _bluetoothDeviceService;
-	private readonly ControllerBatteryService _controllerBatteryService;
+	private readonly DeviceConnectivityCoordinator _connectivity;
 	private readonly Func<double, PanelContent> _buildPanelContent;
 	private readonly Func<double> _uptimeSeconds;
 	private readonly Func<bool> _isMediaPlaying;
 	private readonly Action<bool> _setTickerWidgetPanelVisible;
 
 	private readonly ConcurrentQueue<string> _desktopWidgetInvalidationQueue = new ConcurrentQueue<string>();
-	private readonly IslandController.BatteryDeviceList _batteryDevices = new IslandController.BatteryDeviceList();
 	private readonly WidgetCityCache _widgetCities = new WidgetCityCache();
 	private readonly WidgetSelectionCache _widgetSelection;
 	private PhotoFolderLoader? _photoFolderLoader;
@@ -85,8 +84,7 @@ internal sealed class WidgetCoordinator : IDisposable
 		WebsiteWidgetService websiteWidgetService,
 		ConnectivityMonitor connectivityMonitor,
 		ScreenTimeTracker screenTimeTracker,
-		BluetoothDeviceService bluetoothDeviceService,
-		ControllerBatteryService controllerBatteryService,
+		DeviceConnectivityCoordinator connectivity,
 		Func<double, PanelContent> buildPanelContent,
 		Func<double> uptimeSeconds,
 		Func<bool> isMediaPlaying,
@@ -109,8 +107,7 @@ internal sealed class WidgetCoordinator : IDisposable
 		_websiteWidgetService = websiteWidgetService;
 		_connectivityMonitor = connectivityMonitor;
 		_screenTimeTracker = screenTimeTracker;
-		_bluetoothDeviceService = bluetoothDeviceService;
-		_controllerBatteryService = controllerBatteryService;
+		_connectivity = connectivity;
 		_buildPanelContent = buildPanelContent;
 		_uptimeSeconds = uptimeSeconds;
 		_isMediaPlaying = isMediaPlaying;
@@ -219,8 +216,7 @@ internal sealed class WidgetCoordinator : IDisposable
 
 	private IslandWindow IslandWindow => _islandWindows()[0];
 
-	private IReadOnlyList<BluetoothDeviceInfo> CollectBluetoothDevices() => _batteryDevices.Resolve(
-		_bluetoothDeviceService.GetConnectedDevices(), _controllerBatteryService.GetDevices());
+	private IReadOnlyList<BluetoothDeviceInfo> CollectBluetoothDevices() => _connectivity.GetBatteryDevices();
 
 	internal WidgetExtras BuildWidgetExtras(DateTimeOffset now)
 	{

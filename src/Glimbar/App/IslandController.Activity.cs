@@ -13,12 +13,12 @@ internal sealed partial class IslandController
 	{
 		_downloadFolderWatcher.PollDownloads();
 		_exportFolderWatcher.PollExports();
-		_activeDurationTracker.Observe(_audioSessionMonitor.MicSnapshot.ByApp || DemoEnvironment.CallState.Length > 0, nowSeconds);
+		_audio.ObserveCallActivity(nowSeconds);
 		WarnMicrophoneInUse();
 		UpdateCurrentEventText(nowSeconds);
 		TickSystemServices(nowSeconds);
 		_agents.Tick(nowSeconds);
-		bool callActive = _settings.ShowCallActivity && _activeDurationTracker.IsSessionActive;
+		bool callActive = _settings.ShowCallActivity && _audio.IsCallSessionActive;
 		bool recordingActive = DemoEnvironment.Recording || _capture.IsRecordingActivityVisible;
 		bool agentActive = _agents.HasNonIdleAgentSession();
 		bool exportActive = _exportFolderWatcher.HasActiveExports();
@@ -30,7 +30,7 @@ internal sealed partial class IslandController
 		}
 		bool showCallPreview = false;
 		bool callPanelStillActive = false;
-		if (_settings.CameraEnabled && _callPreview)
+		if (_settings.CameraEnabled && _audio.CallPreview)
 		{
 			foreach (IslandWindow window in _islandWindows)
 			{
@@ -42,7 +42,7 @@ internal sealed partial class IslandController
 				}
 			}
 		}
-		if (_callPreview)
+		if (_audio.CallPreview)
 		{
 			foreach (IslandWindow window in _islandWindows)
 			{
@@ -54,7 +54,7 @@ internal sealed partial class IslandController
 				}
 			}
 			if (!callPanelStillActive)
-				_callPreview = false;
+				_audio.SetCallPreview(false);
 		}
 		_shelf.RefreshSelectionVisibility();
 		if (showCallPreview)
@@ -69,7 +69,7 @@ internal sealed partial class IslandController
 
 	private void WarnMicrophoneInUse()
 	{
-		MicSnapshot micSnapshot = _audioSessionMonitor.MicSnapshot;
+		MicSnapshot micSnapshot = _audio.MicSnapshot;
 		if (!micSnapshot.ByApp || !micSnapshot.Muted)
 		{
 			_mutedMicNoticeShown = false;
@@ -87,9 +87,9 @@ internal sealed partial class IslandController
 			{
 				PostToMainThread(() =>
 				{
-					if (_audioSessionMonitor.MicSnapshot.Muted)
+					if (_audio.MicSnapshot.Muted)
 					{
-						_audioSessionMonitor.RequestMuteToggle("from the muted-mic notice");
+						_audio.RequestMuteToggle("from the muted-mic notice");
 					}
 				});
 			}, _islandMetrics.NotificationSeconds + 4f, NoticeGlyph.Warning);
@@ -98,8 +98,8 @@ internal sealed partial class IslandController
 
 	private void HandleMicMuteChanged()
 	{
-		MicSnapshot micSnapshot = _audioSessionMonitor.MicSnapshot;
-		_privacyConsentMonitor.UpdateMicrophoneActivity(micSnapshot.InUse, _audioSessionMonitor.GetMicrophoneAppIds());
+		MicSnapshot micSnapshot = _audio.MicSnapshot;
+		_privacyConsentMonitor.UpdateMicrophoneActivity(micSnapshot.InUse, _audio.GetMicrophoneAppIds());
 		bool? previousMicMuted = _previousMicMuted;
 		if (!previousMicMuted.HasValue)
 		{

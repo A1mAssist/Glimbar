@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Glimbar.App.Features.Connectivity;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Services;
@@ -23,10 +24,10 @@ internal sealed partial class IslandController
 			TaskbarSlotKind.Tray when slot.Index < scene.Tray.Count => scene.Tray[slot.Index].Title,
 			TaskbarSlotKind.TrayMore => GlimbarLocalization.Translate("Show hidden icons"),
 			TaskbarSlotKind.AppsMore => GlimbarLocalization.Translate("More apps"),
-			TaskbarSlotKind.Quick => FormatQuickStatusTooltip(scene.Quick, _powerStatusMonitor.Snapshot.SecondsRemaining),
+			TaskbarSlotKind.Quick => FormatQuickStatusTooltip(scene.Quick, _power.Snapshot.SecondsRemaining),
 			TaskbarSlotKind.Clock => scene.Now.ToString("D", CultureInfo.CurrentCulture),
 			TaskbarSlotKind.Bell => GlimbarLocalization.Translate("Notifications"),
-			TaskbarSlotKind.Input => GetKeyboardLayoutName(),
+			TaskbarSlotKind.Input => _quickSettings.KeyboardLayoutName,
 			TaskbarSlotKind.Desktop => GlimbarLocalization.Translate("Show desktop"),
 			_ => null
 		};
@@ -69,7 +70,7 @@ internal sealed partial class IslandController
 		if (status.PluggedIn)
 			return $"{summary} · {battery} · {GlimbarLocalization.Translate("Plugged in")}";
 
-		string remaining = FormatMinutes(batterySeconds);
+		string remaining = PowerCoordinator.FormatMinutes(batterySeconds);
 		return string.IsNullOrEmpty(remaining) ? $"{summary} · {battery}" : $"{battery} · {remaining} · {summary}";
 	}
 

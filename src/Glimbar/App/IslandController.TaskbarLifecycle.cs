@@ -104,7 +104,7 @@ internal sealed partial class IslandController
 			};
 			overlay.SlotMouseWheel += (TaskbarPress wheelPress, int wheelDelta) =>
 			{
-				HandleQuickVolumeWheel(overlay, wheelPress, wheelDelta);
+				_quickSettings.HandleQuickVolumeWheel(overlay, wheelPress, wheelDelta);
 			};
 			overlay.DragHoverActivationRequested += (TaskbarSlot hoveredSlot) =>
 			{
@@ -185,7 +185,7 @@ internal sealed partial class IslandController
 				};
 				overlay.SlotMouseWheel += (TaskbarPress wheelPress, int wheelDelta) =>
 				{
-					HandleQuickVolumeWheel(overlay, wheelPress, wheelDelta);
+					_quickSettings.HandleQuickVolumeWheel(overlay, wheelPress, wheelDelta);
 				};
 				overlay.DragHoverActivationRequested += (TaskbarSlot clickedSlot) =>
 				{

@@ -97,12 +97,12 @@ internal sealed partial class IslandController
 		window.WidgetDragStarted += _desktopWidgets.PlaceDesktopWidget;
 		window.RightClicked += target =>
 		{
-			if (!_capture.TrySelectCaptureCard(target) && !HandleControlsPanelHit(target))
+			if (!_capture.TrySelectCaptureCard(target) && !_controlList.HandleControlsPanelHit(target))
 				_shelf.HandleItemClick(target);
 		};
-		window.CanLongPress = IsControlListHit;
-		window.HitLongPressed += (_, hit) => OpenControlList(MapIslandHitToControlListKind(hit.Kind));
-		window.ControlListDragged += SmoothScrollControlList;
+		window.CanLongPress = _controlList.IsControlListHit;
+		window.HitLongPressed += (_, hit) => _controlList.Open(_controlList.MapIslandHitToControlListKind(hit.Kind));
+		window.ControlListDragged += _controlList.SmoothScroll;
 
 		var theme = ThemePalette.Resolve(ResolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom);
 		ApplyRendererPreferences(window.Renderer, _settings, theme);

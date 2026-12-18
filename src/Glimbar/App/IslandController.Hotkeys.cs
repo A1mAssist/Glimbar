@@ -32,13 +32,13 @@ internal sealed partial class IslandController
 				_hiddenByUser = !_hiddenByUser;
 				break;
 			case IslandActionCatalog.MicMute:
-				_audioSessionMonitor.RequestMuteToggle("by the mic hotkey");
+				_audio.RequestMuteToggle("by the mic hotkey");
 				break;
 			case IslandActionCatalog.Output:
-				SwitchDefaultAudioOutput();
+				_audio.SwitchDefaultAudioOutput();
 				break;
 			case IslandActionCatalog.PowerMode:
-				ShowPowerModeNotice();
+				_power.ShowPowerModeNotice();
 				break;
 			case IslandActionCatalog.ColorPick:
 				_clipboard.PickScreenColour();
