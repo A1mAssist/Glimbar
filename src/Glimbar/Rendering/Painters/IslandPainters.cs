@@ -35,6 +35,7 @@ internal sealed class IslandPainters
 	internal StatsWidgetPainter Stats { get; }
 	internal RemindersPainter Reminders { get; }
 	internal TickerPainter Ticker { get; }
+	internal MediaPainter Media { get; }
 
 	internal IslandPainters(IIslandPaintContext context)
 	{
@@ -65,6 +66,7 @@ internal sealed class IslandPainters
 		Stats = new StatsWidgetPainter(context);
 		Reminders = new RemindersPainter(context);
 		Ticker = new TickerPainter(context);
+		Media = new MediaPainter(context);
 		_lifecycle.Add(Note);
 		_lifecycle.Add(Todo);
 		_lifecycle.Add(Photo);
@@ -92,6 +94,7 @@ internal sealed class IslandPainters
 		_lifecycle.Add(Stats);
 		_lifecycle.Add(Reminders);
 		_lifecycle.Add(Ticker);
+		_lifecycle.Add(Media);
 	}
 
 	internal void ResetCaches(bool releaseSurfaces)

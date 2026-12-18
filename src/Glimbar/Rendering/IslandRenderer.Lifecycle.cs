@@ -1,4 +1,3 @@
-using System.Threading.Tasks;
 using Glimbar.Rendering.Painters;
 
 namespace Glimbar.Rendering;
@@ -54,47 +53,41 @@ public sealed partial class IslandRenderer
 		_garlandSnowGeometry = null;
 		_garlandCornerSnowGeometry?.Dispose();
 		_garlandCornerSnowGeometry = null;
-		_artworkSnapshot?.Dispose();
-		_artworkSnapshot = null;
-		_artworkSnapshotKey = null;
-		_artworkSnapshotPendingKey = null;
 		_companionPath?.Dispose();
 		_companionPath = null;
 		_companionEdgePath?.Dispose();
 		_companionEdgePath = null;
-		DisposeAlbumBackdropResources();
-		_transportPaint?.Dispose();
-		_playPauseIcon?.Dispose();
-		_titleFadePaint?.Dispose();
-		_titleFadeShader?.Dispose();
-		_titleFadeShader = null;
-		_recordSheen?.Dispose();
-		_recordLabel?.Dispose();
+		DisposeSharedBackdropResources();
 		_wavePath?.Dispose();
 		ClearWidgetSurfaceCache();
 		ClearChromaImageCache();
 		DisposeChromaCpuSurface();
 		ResetTileCaches(true);
-		if (_previousTrackPath.IsValueCreated)
-		{
-			_previousTrackPath.Value.Dispose();
-		}
-		if (_nextTrackPath.IsValueCreated)
-		{
-			_nextTrackPath.Value.Dispose();
-		}
-		_ownedArtwork?.Dispose();
-		_ownedArtwork = null;
-		_outgoingFlipArtwork?.Dispose();
-		_outgoingFlipArtwork = null;
-		_musicCardArtwork?.Dispose();
-		_artworkTask?.ContinueWith((Task<MusicCardArtwork> artworkTask) =>
-		{
-			if (artworkTask.Status == TaskStatus.RanToCompletion)
-			{
-				artworkTask.Result.Dispose();
-			}
-		}, TaskScheduler.Default);
-		_artworkTask = null;
+	}
+
+	private void DisposeSharedBackdropResources()
+	{
+		_tabStripSnapshot?.Dispose();
+		_tabStripSnapshot = null;
+		_tabStripSnapshotKey = null;
+		_widgetFlowPaint?.Dispose();
+		_widgetFlowSurfacePaint?.Dispose();
+		_widgetFlowSurface?.Dispose();
+		_widgetAcrylicPaint?.Dispose();
+		_widgetAcrylicFilter?.Dispose();
+		_imagePathPaint?.Dispose();
+		_shelfPreviewBuilder?.Dispose();
+		_shelfEmptyDashEffect?.Dispose();
+		_shelfEmptyDashEffect = null;
+		_shelfDropDashEffect?.Dispose();
+		_shelfDropDashEffect = null;
+		_waveStrokePaint?.Dispose();
+		_waveStrokePaint = null;
+		_waveStrokeUniforms?.Dispose();
+		_waveStrokeUniforms = null;
+		DisposePeachGlowShaders();
+		ClearNoticeIconGradientShaders();
+		ClearShelfPreviewShaders();
+		ClearCometGradientShader();
 	}
 }

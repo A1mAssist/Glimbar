@@ -4,10 +4,14 @@ using Glimbar.Core.Media.Lyrics;
 using Glimbar.Scene;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class MediaPainter
 {
+	private readonly SKPaint _whiteOverlayPaint = new SKPaint();
+	private SKShader? _albumHorizontalGradient;
+	private SKShader? _albumBottomGradient;
+	private SKRect _albumGradientBounds;
 	private MediaBackdropPalette _backdropPalette;
 	private MediaBackdropPalette _backdropTarget;
 	private MediaPalette? _cachedPaletteSource;
@@ -52,6 +56,28 @@ public sealed partial class IslandRenderer
 	private readonly SKColorF[] _chromaTintColors = new SKColorF[5];
 	private readonly SKColor[] _albumFieldBaseColors = new SKColor[5];
 	private static readonly float[] AlbumFieldPositions = [0f, 0.24f, 0.5f, 0.76f, 1f];
+
+	internal bool BackdropPaletteInitialized => _backdropPaletteInitialized;
+	internal float BackdropReveal => _backdropReveal;
+	internal int BackdropPaletteVersion => _backdropPaletteVersion;
+	internal bool MediaCompositeApplied
+	{
+		get => _mediaCompositeApplied;
+		set => _mediaCompositeApplied = value;
+	}
+	internal float[]? ChromaTintBgra
+	{
+		get => _chromaTintBgra;
+		set => _chromaTintBgra = value;
+	}
+	internal (SKRect Bounds, int PaletteVersion, float Tint, SKMatrix Matrix)? ChromaTintBgraKey
+	{
+		get => _chromaTintBgraKey;
+		set => _chromaTintBgraKey = value;
+	}
+	internal SKBitmap? ChromaTintSnapshot => _chromaTintSnapshot;
+	internal SKRectI ChromaTintSnapshotBounds => _chromaTintSnapshotBounds;
+	internal (SKRect Bounds, int PaletteVersion, float Tint, SKMatrix Matrix)? ChromaTintSnapshotKey => _chromaTintSnapshotKey;
 
 	private bool UpdateBackdropPalette(float deltaSeconds)
 	{
@@ -133,27 +159,28 @@ public sealed partial class IslandRenderer
 		return moving;
 	}
 
-	private bool IsAlbumBackdropOpaque(CardPanelController controller, bool showMedia, bool showIdleFace)
+	internal bool IsAlbumBackdropOpaque(in MediaPaintState panel, bool showMedia, bool showIdleFace)
 	{
 		if (Theme.Chroma is not null || _musicCardArtwork == null || !_backdropPaletteInitialized)
 		{
 			return false;
 		}
-		float expanded = showMedia ? controller.ExpandedOpacity : 0f;
-		float compact = showIdleFace ? 0f : controller.CompactOpacity;
+		float expanded = showMedia ? panel.ExpandedOpacity : 0f;
+		float compact = showIdleFace ? 0f : panel.CompactOpacity;
 		float visibility = MathF.Max(expanded, compact);
 		return visibility * _albumBackgroundAmount * _backdropReveal >= 1f;
 	}
 
-	private void DrawAlbumBackdrop(SKCanvas canvas, SKRect bounds, CardPanelController controller, bool showMedia, bool showIdleFace = false)
+	internal void DrawAlbumBackdrop(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, bool showMedia,
+		bool showIdleFace = false, bool chromaCpuTintApplied = false)
 	{
 		_mediaCompositeApplied = false;
 		if (_musicCardArtwork == null || !_backdropPaletteInitialized)
 		{
 			return;
 		}
-		float expanded = showMedia ? controller.ExpandedOpacity : 0f;
-		float compact = showIdleFace ? 0f : controller.CompactOpacity;
+		float expanded = showMedia ? panel.ExpandedOpacity : 0f;
+		float compact = showIdleFace ? 0f : panel.CompactOpacity;
 		float visibility = MathF.Max(expanded, compact);
 		if (visibility <= 0.001f)
 		{
@@ -166,19 +193,20 @@ public sealed partial class IslandRenderer
 		}
 		if (Theme.Chroma is not null)
 		{
-			DrawChromaAlbumTint(canvas, bounds, controller, MathF.Min(1f, (expanded + compact) * 8f) * _albumBackgroundAmount * _backdropReveal);
+			DrawChromaAlbumTint(canvas, bounds, panel, MathF.Min(1f, (expanded + compact) * 8f) * _albumBackgroundAmount * _backdropReveal,
+				chromaCpuTintApplied);
 			return;
 		}
-		float flare = GetNotchFlare(controller);
+		float flare = panel.NotchFlare;
 		SKRect overlayBounds = IsSideDocked()
 			? SKRect.Inflate(bounds, flare + 6f, flare + 2f)
 			: new SKRect(bounds.Left - flare - 2f, bounds.Top - 6f, bounds.Right + flare + 2f, bounds.Bottom);
-		EnsureAlbumFieldShaders(bounds, controller);
+		EnsureAlbumFieldShaders(bounds, panel);
 		float compactWeight = compact / (expanded + compact + 0.0001f);
 		bool stable = opacity == 1f && _albumBackgroundAmount == 1f && _backdropReveal == 1f &&
 			_backdropPalette == _backdropTarget;
 		bool raster = canvas.Context == null;
-		if (stable && TryDrawAlbumFieldSnapshot(canvas, bounds, controller, overlayBounds, compactWeight))
+		if (stable && TryDrawAlbumFieldSnapshot(canvas, bounds, panel, overlayBounds, compactWeight))
 		{
 			return;
 		}
@@ -186,17 +214,17 @@ public sealed partial class IslandRenderer
 		{
 			_albumFieldPendingKey = null;
 		}
-		DrawAlbumBackdropCore(canvas, bounds, controller, overlayBounds, opacity, compactWeight, raster);
+		DrawAlbumBackdropCore(canvas, bounds, overlayBounds, opacity, compactWeight, raster);
 	}
 
-	private bool TryDrawAlbumFieldSnapshot(SKCanvas canvas, SKRect bounds, CardPanelController controller,
+	private bool TryDrawAlbumFieldSnapshot(SKCanvas canvas, SKRect bounds, in MediaPaintState panel,
 		SKRect overlayBounds, float compactWeight)
 	{
 		SKMatrix matrix = canvas.TotalMatrix;
 		var key = (bounds, overlayBounds, matrix, _backdropPaletteVersion, _backdropTone, _lightSurface, compactWeight);
 		if (_albumFieldSnapshot != null && _albumFieldSnapshotKey == key)
 		{
-			if (TryDrawMediaComposite(canvas, bounds, controller, matrix))
+			if (TryDrawMediaComposite(canvas, bounds, panel, matrix))
 			{
 				_mediaCompositeApplied = true;
 			}
@@ -246,7 +274,7 @@ public sealed partial class IslandRenderer
 			target.Clear(SKColors.Black);
 			target.Translate(-left, -top);
 			target.Concat(matrix);
-			DrawAlbumBackdropCore(target, bounds, controller, overlayBounds, 1f, compactWeight, rasterBottom: true);
+			DrawAlbumBackdropCore(target, bounds, overlayBounds, 1f, compactWeight, rasterBottom: true);
 			_albumFieldSnapshot = surface.Snapshot();
 			if (_albumFieldSnapshot == null)
 			{
@@ -280,17 +308,17 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private bool TryDrawMediaComposite(SKCanvas canvas, SKRect bounds, CardPanelController controller, SKMatrix matrix)
+	private bool TryDrawMediaComposite(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, SKMatrix matrix)
 	{
 		if (_albumFieldSnapshot == null || _artworkSnapshot == null || !_artworkSnapshotKey.HasValue ||
-			controller.Mode != IslandMode.Expanded || controller.CurrentPanel != CardPanel.Media ||
-			controller.ExpandedOpacity < 0.999f || _playingAmount < 0.999f || IsTrackFlipActive() ||
-			GetPausedArtworkDimming(controller) > 0.003f)
+			panel.Mode != IslandMode.Expanded || panel.CurrentPanel != CardPanel.Media ||
+			panel.ExpandedOpacity < 0.999f || _playingAmount < 0.999f || IsTrackFlipActive() ||
+			GetPausedArtworkDimming(panel) > 0.003f)
 		{
 			return false;
 		}
-		SKRect artworkBounds = GetAlbumArtworkBounds(bounds, controller);
-		float radius = ScaleByPanelFactor(controller.ArtworkRadius);
+		SKRect artworkBounds = GetAlbumArtworkBounds(bounds, panel);
+		float radius = ScaleByPanelFactor(panel.ArtworkRadius);
 		if (_artworkSnapshotKey != (artworkBounds, radius, matrix, _artworkGeneration))
 		{
 			return false;
@@ -333,15 +361,15 @@ public sealed partial class IslandRenderer
 		return true;
 	}
 
-	private bool TryDrawRoundedMediaComposite(SKCanvas canvas, SKRect bounds, CardPanelController controller, float cornerRadius)
+	internal bool TryDrawRoundedMediaComposite(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, float cornerRadius)
 	{
 		if (_albumFieldSnapshot == null || _artworkSnapshot == null || !_artworkSnapshotKey.HasValue || _mediaComposite == null)
 		{
 			return false;
 		}
 		SKMatrix matrix = canvas.TotalMatrix;
-		SKRect artworkBounds = GetAlbumArtworkBounds(bounds, controller);
-		float artworkRadius = ScaleByPanelFactor(controller.ArtworkRadius);
+		SKRect artworkBounds = GetAlbumArtworkBounds(bounds, panel);
+		float artworkRadius = ScaleByPanelFactor(panel.ArtworkRadius);
 		if (_artworkSnapshotKey != (artworkBounds, artworkRadius, matrix, _artworkGeneration))
 		{
 			return false;
@@ -355,20 +383,20 @@ public sealed partial class IslandRenderer
 			ref _roundedMediaComposite, ref _roundedMediaCompositeKey, ref _roundedMediaPendingKey);
 	}
 
-	private bool TryDrawRoundedAlbumSnapshot(SKCanvas canvas, SKRect bounds, CardPanelController controller, float cornerRadius)
+	internal bool TryDrawRoundedAlbumSnapshot(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, float cornerRadius)
 	{
 		if (Theme.Chroma is not null || _musicCardArtwork is null || !_backdropPaletteInitialized || _albumFieldSnapshot == null)
 		{
 			return false;
 		}
-		float compact = controller.CompactOpacity;
+		float compact = panel.CompactOpacity;
 		float opacity = compact * _albumBackgroundAmount * _backdropReveal;
 		if (opacity != 1f || _albumBackgroundAmount != 1f || _backdropReveal != 1f || _backdropPalette != _backdropTarget)
 		{
 			return false;
 		}
 		SKMatrix matrix = canvas.TotalMatrix;
-		float flare = GetNotchFlare(controller);
+		float flare = panel.NotchFlare;
 		SKRect overlayBounds = IsSideDocked()
 			? SKRect.Inflate(bounds, flare + 6f, flare + 2f)
 			: new SKRect(bounds.Left - flare - 2f, bounds.Top - 6f, bounds.Right + flare + 2f, bounds.Bottom);
@@ -458,7 +486,7 @@ public sealed partial class IslandRenderer
 		_roundedAlbumSnapshotPendingKey = null;
 	}
 
-	private void DrawAlbumBackdropCore(SKCanvas canvas, SKRect bounds, CardPanelController controller,
+	private void DrawAlbumBackdropCore(SKCanvas canvas, SKRect bounds,
 		SKRect overlayBounds, float opacity, float compactWeight, bool rasterBottom)
 	{
 		canvas.Save();
@@ -505,7 +533,7 @@ public sealed partial class IslandRenderer
 		canvas.Restore();
 	}
 
-	private void EnsureAlbumFieldShaders(SKRect bounds, CardPanelController controller)
+	internal void EnsureAlbumFieldShaders(SKRect bounds, in MediaPaintState panel)
 	{
 		if (_albumFieldBuilt && _albumFieldBounds == bounds && _albumFieldPaletteVersion == _backdropPaletteVersion)
 		{
@@ -526,7 +554,7 @@ public sealed partial class IslandRenderer
 		if (_backdropTone != MediaBackdropTone.Chroma)
 		{
 			bool light = _backdropTone == MediaBackdropTone.Light;
-			SKRect cover = GetAlbumArtworkBounds(bounds, controller);
+			SKRect cover = GetAlbumArtworkBounds(bounds, panel);
 			SKPoint keyCenter = cover.IsEmpty
 				? new SKPoint(bounds.Left + bounds.Width * 0.18f, bounds.Top + bounds.Height * 0.42f)
 				: new SKPoint(cover.MidX, cover.MidY);
@@ -570,9 +598,9 @@ public sealed partial class IslandRenderer
 		return new SKColor(rgb.R, rgb.G, rgb.B, alpha);
 	}
 
-	private void DrawChromaAlbumTint(SKCanvas canvas, SKRect bounds, CardPanelController controller, float opacity)
+	private void DrawChromaAlbumTint(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, float opacity, bool chromaCpuTintApplied)
 	{
-		if (_chromaCpuTintApplied)
+		if (chromaCpuTintApplied)
 		{
 			return;
 		}
@@ -580,7 +608,7 @@ public sealed partial class IslandRenderer
 		{
 			return;
 		}
-		EnsureAlbumFieldShaders(bounds, controller);
+		EnsureAlbumFieldShaders(bounds, panel);
 		// White is neutral for Modulate. Keep alpha opaque so the tint preserves the panel's opacity.
 		float tint = (_lightSurface ? 0.34f : 0.62f) * opacity;
 		var destination = SKRect.Inflate(bounds, bounds.Width * 0.12f + 40f, 40f);
@@ -600,7 +628,7 @@ public sealed partial class IslandRenderer
 			{
 				_chromaTintPendingKey = snapshotKey;
 			}
-			else if (BuildChromaTintSnapshot(canvas, bounds, controller, matrix, destination, snapshotKey))
+			else if (BuildChromaTintSnapshot(canvas, bounds, panel, matrix, destination, snapshotKey))
 			{
 				DrawChromaTintSnapshot(canvas);
 				return;
@@ -615,7 +643,7 @@ public sealed partial class IslandRenderer
 		_chromaTintPaint.Shader = null;
 	}
 
-	private void EnsureChromaTintShader(SKRect bounds, float tint)
+	internal void EnsureChromaTintShader(SKRect bounds, float tint)
 	{
 		float white = 1f - tint;
 		var shaderKey = (bounds, _backdropPaletteVersion, tint);
@@ -638,10 +666,10 @@ public sealed partial class IslandRenderer
 		_chromaTintShaderKey = shaderKey;
 	}
 
-	private bool BuildChromaTintSnapshot(SKCanvas canvas, SKRect bounds, CardPanelController controller, SKMatrix matrix,
+	private bool BuildChromaTintSnapshot(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, SKMatrix matrix,
 		SKRect destination, (SKRect Bounds, int PaletteVersion, float Tint, SKMatrix Matrix) snapshotKey)
 	{
-		float padding = 4f + GetNotchFlare(controller);
+		float padding = 4f + panel.NotchFlare;
 		SKRect device = matrix.MapRect(SKRect.Inflate(bounds, padding, padding));
 		int left = (int)MathF.Floor(device.Left);
 		int top = (int)MathF.Floor(device.Top);
@@ -720,20 +748,9 @@ public sealed partial class IslandRenderer
 		_albumGradientBounds = bounds;
 	}
 
-	private void DisposeAlbumBackdropResources()
+	private void DisposeBackdropResources()
 	{
 		_whiteOverlayPaint.Dispose();
-		_mediaBadgeSnapshot?.Dispose();
-		_mediaBadgeSnapshot = null;
-		_mediaBadgeSnapshotKey = null;
-		_mediaBadgePendingKey = null;
-		_volumeSnapshot?.Dispose();
-		_volumeSnapshot = null;
-		_volumeSnapshotKey = null;
-		_volumePendingKey = null;
-		_tabStripSnapshot?.Dispose();
-		_tabStripSnapshot = null;
-		_tabStripSnapshotKey = null;
 		DisposeMediaComposite();
 		DisposeRoundedAlbumSnapshot();
 		_albumFieldSnapshot?.Dispose();
@@ -750,37 +767,5 @@ public sealed partial class IslandRenderer
 		_chromaTintShaderKey = null;
 		_chromaTintCapturePaint?.Dispose();
 		DisposeChromaTintSnapshot();
-		_musicGradientPaint?.Dispose();
-		_musicCoverShader?.Dispose();
-		_musicOverlayShader?.Dispose();
-		_playPauseBuilder?.Dispose();
-		_waveStrokePaint?.Dispose();
-		_waveStrokePaint = null;
-		_waveStrokeUniforms?.Dispose();
-		_waveStrokeUniforms = null;
-		_transportSnapshot?.Dispose();
-		_transportSnapshot = null;
-		_transportSnapshotKey = null;
-		_transportPendingKey = null;
-		_expandedMediaChromeSnapshot?.Dispose();
-		_expandedMediaChromeSnapshot = null;
-		_expandedMediaChromeSnapshotKey = null;
-		_expandedMediaChromePendingKey = null;
-		_widgetFlowPaint?.Dispose();
-		_widgetFlowSurfacePaint?.Dispose();
-		_widgetFlowSurface?.Dispose();
-		_widgetAcrylicPaint?.Dispose();
-		_widgetAcrylicFilter?.Dispose();
-		_imagePathPaint?.Dispose();
-		_shelfPreviewBuilder?.Dispose();
-		_shelfEmptyDashEffect?.Dispose();
-		_shelfEmptyDashEffect = null;
-		_shelfDropDashEffect?.Dispose();
-		_shelfDropDashEffect = null;
-		_bluetoothIconBuilder?.Dispose();
-		DisposePeachGlowShaders();
-		ClearNoticeIconGradientShaders();
-		ClearShelfPreviewShaders();
-		ClearCometGradientShader();
 	}
 }

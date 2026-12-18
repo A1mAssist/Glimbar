@@ -52,4 +52,8 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	bool CanRenderWithTypeface(string text, SKFont font);
 	TilePicture? RenderTileToReusableSurface(ref SKSurface? surface, float width, float height, float scale,
 		Action<SKCanvas> draw);
+	void DrawProgressStyle(IslandRenderer.BarFrame frame, string style, string title, bool playing);
+	bool IsHitAnimationIdle(IslandHit kind);
+	float GetPressBounce(IslandHit kind);
+	void RequestAnimationFrame(string asker);
 }

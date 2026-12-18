@@ -104,7 +104,6 @@
       "IslandRenderer.AxisRect.cs",
       "IslandRenderer.BarFrame.cs",
       "IslandRenderer.Buttons.cs",
-      "IslandRenderer.CompactMedia.cs",
       "IslandRenderer.Companion.cs",
       "IslandRenderer.EmberParticle.cs",
       "IslandRenderer.FileTypes.cs",
@@ -116,12 +115,6 @@
       "IslandRenderer.Hud.cs",
       "IslandRenderer.Images.cs",
       "IslandRenderer.Lifecycle.cs",
-      "IslandRenderer.MediaArtwork.cs",
-      "IslandRenderer.MediaBackdrop.cs",
-      "IslandRenderer.MediaControls.cs",
-      "IslandRenderer.MediaPlayback.cs",
-      "IslandRenderer.MediaTimeline.cs",
-      "IslandRenderer.MusicWidgets.cs",
       "IslandRenderer.NoticeActions.cs",
       "IslandRenderer.NoticeCard.cs",
       "IslandRenderer.NoticeIcons.cs",
@@ -158,9 +151,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 298,
-      "methods": 458,
-      "nonEmptyLines": 9091
+      "fields": 188,
+      "methods": 351,
+      "nonEmptyLines": 6475
     }
   }
 }
