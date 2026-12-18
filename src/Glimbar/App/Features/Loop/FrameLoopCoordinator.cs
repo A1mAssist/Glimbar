@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using Glimbar.Core.Activities;
+using Glimbar.Core.Common;
 using Glimbar.App.Features.Activity;
 using Glimbar.App.Features.Agents;
 using Glimbar.App.Features.AltTab;
@@ -44,9 +45,6 @@ namespace Glimbar.App.Features.Loop;
 internal sealed class FrameLoopCoordinator
 {
 	private const double DormantMaintenanceSeconds = 1.0;
-	private const uint DormantTaskbarPollDelayMs = 100u;
-	private const uint DormantFocusTimerDelayMs = 250u;
-	private const uint DormantIdleDelayMs = 1000u;
 
 	internal static readonly bool TraceRenderLoop = Environment.GetEnvironmentVariable("GLIMBAR_LOOP_DEBUG") == "1";
 
@@ -321,16 +319,15 @@ internal sealed class FrameLoopCoordinator
 					}
 					if (activeSnow)
 						_desktopSnow.Tick(now);
-					uint delay = FrameScheduling.IdleDelay(nearby, hudRemaining);
-					if (periodicUpdate)
-						delay = FrameScheduling.LimitDelay(delay, periodicRemaining);
-					if (_taskbarOverlays.HasTaskbarOverlayWork(now) && _taskbarOverlays.NeedsHiddenTaskbarPointerPoll())
-						delay = Math.Min(delay, DormantTaskbarPollDelayMs);
-					delay = Math.Min(delay, _idleFace.GetFrameDelayMs(now));
-					delay = Math.Min(delay, _idleFace.GetMediaDelayMs(now));
-					delay = Math.Min(delay, _desktopSnow.GetFrameDelayMs(now));
-					if (_taskbarFlyouts.IsFlyoutRegionAdjustmentActive())
-						delay = Math.Min(delay, 30u);
+					uint delay = FrameScheduling.VisibleIdleDelay(
+						nearby,
+						hudRemaining,
+						periodicUpdate ? periodicRemaining : null,
+						_taskbarOverlays.HasTaskbarOverlayWork(now) && _taskbarOverlays.NeedsHiddenTaskbarPointerPoll(),
+						_idleFace.GetFrameDelayMs(now),
+						_idleFace.GetMediaDelayMs(now),
+						_desktopSnow.GetFrameDelayMs(now),
+						_taskbarFlyouts.IsFlyoutRegionAdjustmentActive());
 					OverlayWindow.WaitForMessages([], delay);
 					previousFrame = Stopwatch.GetTimestamp();
 					failures = 0;
@@ -696,7 +693,7 @@ internal sealed class FrameLoopCoordinator
 		}
 
 		_memory.TickMemoryMaintenance(nearby);
-		uint delay = FrameScheduling.IdleDelay(nearby, hudRemaining);
+		double? periodicRemaining = null;
 		if (NeedsPeriodicUpdate(statsVisible))
 		{
 			double interval = statsVisible ? 0.1 : 1;
@@ -707,13 +704,17 @@ internal sealed class FrameLoopCoordinator
 				_nextPeriodicFrameAt = now + interval;
 				remaining = interval;
 			}
-			delay = FrameScheduling.LimitDelay(delay, remaining);
+			periodicRemaining = remaining;
 		}
-		delay = Math.Min(delay, _idleFace.GetFrameDelayMs(now));
-		delay = Math.Min(delay, _idleFace.GetMediaDelayMs(now));
-		delay = Math.Min(delay, _desktopSnow.GetFrameDelayMs(now));
-		if (_taskbarFlyouts.IsFlyoutRegionAdjustmentActive())
-			delay = Math.Min(delay, 30u);
+		uint delay = FrameScheduling.VisibleIdleDelay(
+			nearby,
+			hudRemaining,
+			periodicRemaining,
+			hiddenTaskbarPoll: false,
+			_idleFace.GetFrameDelayMs(now),
+			_idleFace.GetMediaDelayMs(now),
+			_desktopSnow.GetFrameDelayMs(now),
+			_taskbarFlyouts.IsFlyoutRegionAdjustmentActive());
 		OverlayWindow.WaitForMessages([], delay);
 	}
 
@@ -796,14 +797,10 @@ internal sealed class FrameLoopCoordinator
 
 	private uint GetDormantWaitDelay(double now)
 	{
-		if (_taskbarOverlays.NeedsHiddenTaskbarPointerPoll())
-			return DormantTaskbarPollDelayMs;
-		if (_focus.IsRunning())
-			return DormantFocusTimerDelayMs;
-		double hudRemaining = _hud.Remaining(now);
-		if (hudRemaining > 0)
-			return FrameScheduling.LimitDelay(DormantIdleDelayMs, hudRemaining);
-		return DormantIdleDelayMs;
+		return FrameScheduling.DormantDelay(
+			_taskbarOverlays.NeedsHiddenTaskbarPointerPoll(),
+			_focus.IsRunning(),
+			_hud.Remaining(now));
 	}
 
 	internal HudContent BuildHudContent()
