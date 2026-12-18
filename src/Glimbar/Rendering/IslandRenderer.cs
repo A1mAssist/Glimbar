@@ -609,17 +609,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private static readonly SKColor _seriesPurple = new SKColor(191, 90, 242);
 
-	private readonly float[][] _statsHistory = new float[3][]
-	{
-		new float[40],
-		new float[40],
-		new float[40]
-	};
-
-	private int _statsSampleCount;
-
-	private double _lastStatsSampleAt = double.NegativeInfinity;
-
 	private float _tickerOffset;
 
 	private double _widgetPanelOpenedAt = double.NegativeInfinity;
@@ -658,6 +647,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	SKColor IIslandPaintContext.SeriesBlue => _seriesBlue;
 	SKColor IIslandPaintContext.SeriesPurple => _seriesPurple;
 	SKColor IIslandPaintContext.InvertedForegroundColor => GetInvertedForegroundColor();
+	bool IIslandPaintContext.StatsFahrenheit => StatsFahrenheit;
 	void IIslandPaintContext.ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => ClipRoundRect(canvas, rect, radius);
 	SKPaint IIslandPaintContext.GetSolidPaintForColor(SKColor color) => GetSolidPaintForColor(color);
 	SKRect IIslandPaintContext.GetAspectFillRect(SKImage image, SKRect bounds) => GetAspectFillRect(image, bounds);

@@ -80,7 +80,7 @@ public sealed partial class IslandRenderer
 				DrawWeatherWidget(canvas, bounds, opacity, content.Weather);
 				break;
 			case WidgetTiles.Stats:
-				DrawStatsWidget(canvas, bounds, opacity, content);
+				_painters.Stats.Draw(canvas, bounds, opacity, content);
 				break;
 			case WidgetTiles.Clock:
 				{

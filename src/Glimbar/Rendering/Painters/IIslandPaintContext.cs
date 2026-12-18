@@ -17,6 +17,7 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	SKColor SeriesBlue { get; }
 	SKColor SeriesPurple { get; }
 	SKColor InvertedForegroundColor { get; }
+	bool StatsFahrenheit { get; }
 	void ClipRoundRect(SKCanvas canvas, SKRect rect, float radius);
 	SKPaint GetSolidPaintForColor(SKColor color);
 	SKRect GetAspectFillRect(SKImage image, SKRect bounds);

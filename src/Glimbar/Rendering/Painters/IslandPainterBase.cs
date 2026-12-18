@@ -31,6 +31,7 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 	protected ThemePalette Theme => Context.Theme;
 	protected bool ReduceMotion => Context.ReduceMotion;
 	protected bool NetworkInBits => Context.NetworkInBits;
+	protected bool StatsFahrenheit => Context.StatsFahrenheit;
 	protected bool _renderingWidget => Context.RenderingWidget;
 	protected double _animationClock => Context.AnimationClock;
 

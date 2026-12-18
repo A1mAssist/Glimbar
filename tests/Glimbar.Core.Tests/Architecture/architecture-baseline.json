@@ -253,7 +253,6 @@
       "IslandRenderer.SharedDrawing.cs",
       "IslandRenderer.Shelf.cs",
       "IslandRenderer.ShelfPreviews.cs",
-      "IslandRenderer.StatsWidget.cs",
       "IslandRenderer.StripWordKey.cs",
       "IslandRenderer.Surface.cs",
       "IslandRenderer.TextLayout.cs",
@@ -282,9 +281,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 422,
-      "methods": 730,
-      "nonEmptyLines": 15977
+      "fields": 407,
+      "methods": 725,
+      "nonEmptyLines": 15769
     }
   }
 }

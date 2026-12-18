@@ -5,11 +5,19 @@ using Glimbar.Platform.Windows;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class StatsWidgetPainter(IIslandPaintContext context) : WidgetPainterBase(context)
 {
 	private static readonly string[] StatsLabels = ["CPU", "GPU", "RAM"];
+	private readonly float[][] _history = new float[3][]
+	{
+		new float[40],
+		new float[40],
+		new float[40]
+	};
+	private int _sampleCount;
+	private double _lastSampleAt = double.NegativeInfinity;
 	private Sparkline[]? _sparklines;
 	private StatsSnapshot _statsTextSnapshot;
 	private bool _statsTextValid;
@@ -22,14 +30,14 @@ public sealed partial class IslandRenderer
 	private string _statsDownloadText = "";
 	private string _statsUploadText = "";
 
-	private void DrawStatsWidget(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
+	internal void Draw(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
 		StatsSnapshot stats = content.Stats;
-		EnsureStatsTexts(stats);
+		EnsureTexts(stats);
 		ReadOnlySpan<float?> usageValues = [stats.Cpu, stats.Gpu, stats.Memory];
 		ReadOnlySpan<float?> temperatures = [stats.CpuTemp, stats.GpuTemp, null];
 		ReadOnlySpan<SKColor> seriesColors = [GetAccentColor(), _seriesPurple, _pinOrange];
-		UpdateStatsHistory(usageValues);
+		UpdateHistory(usageValues);
 		bool showTemperatures = stats.CpuTemp.HasValue || stats.GpuTemp.HasValue;
 		float labelLeft = bounds.Left + 12f;
 		float chartLeft = labelLeft + 30f;
@@ -53,7 +61,7 @@ public sealed partial class IslandRenderer
 			}
 			else
 			{
-				DrawStatsSparkline(canvas, seriesIndex, new SKRect(chartLeft, rowY - 6f, chartRight, rowY + 5f), seriesColor, opacity);
+				DrawSparkline(canvas, seriesIndex, new SKRect(chartLeft, rowY - 6f, chartRight, rowY + 5f), seriesColor, opacity);
 			}
 			_textPaint.Color = (highUsage ? _removeRed : GetForegroundColor()).WithAlpha((byte)(230f * opacity));
 			string usageText = _statsUsageTexts[seriesIndex];
@@ -74,7 +82,7 @@ public sealed partial class IslandRenderer
 		DrawNetworkRates(canvas, labelLeft, bounds.Right - 12f, firstRowY + 3f * rowHeight + 4f);
 	}
 
-	private void EnsureStatsTexts(StatsSnapshot stats)
+	private void EnsureTexts(StatsSnapshot stats)
 	{
 		CultureInfo culture = CultureInfo.CurrentCulture;
 		string language = GlimbarLocalization.CurrentLanguage.Code;
@@ -117,32 +125,31 @@ public sealed partial class IslandRenderer
 		canvas.Restore();
 	}
 
-	private void UpdateStatsHistory(ReadOnlySpan<float?> values)
+	private void UpdateHistory(ReadOnlySpan<float?> values)
 	{
-		if (_animationClock - _lastStatsSampleAt < 1.0)
+		if (_animationClock - _lastSampleAt < 1.0)
 		{
 			return;
 		}
-		_lastStatsSampleAt = _animationClock;
-		if (_statsSampleCount == 0)
+		_lastSampleAt = _animationClock;
+		if (_sampleCount == 0)
 		{
 			for (int seriesIndex = 0; seriesIndex < 3; seriesIndex++)
 			{
-				Array.Fill(_statsHistory[seriesIndex], values[seriesIndex].GetValueOrDefault());
+				Array.Fill(_history[seriesIndex], values[seriesIndex].GetValueOrDefault());
 			}
-			_statsSampleCount = 40;
+			_sampleCount = 40;
 			return;
 		}
 		for (int seriesIndex = 0; seriesIndex < 3; seriesIndex++)
 		{
-			float[] history = _statsHistory[seriesIndex];
+			float[] history = _history[seriesIndex];
 			Array.Copy(history, 1, history, 0, 39);
 			history[39] = values[seriesIndex].GetValueOrDefault();
 		}
-		_statsSampleCount = Math.Min(40, _statsSampleCount + 1);
+		_sampleCount = Math.Min(40, _sampleCount + 1);
 	}
 
-	// Each chart samples once a second, while hover and weather animations redraw every frame.
 	private sealed class Sparkline : IDisposable
 	{
 		public SKPath? Trend;
@@ -191,11 +198,11 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawStatsSparkline(SKCanvas canvas, int series, SKRect bounds, SKColor color, float opacity)
+	private void DrawSparkline(SKCanvas canvas, int series, SKRect bounds, SKColor color, float opacity)
 	{
 		_sparklines ??= [new(), new(), new()];
 		var chart = _sparklines[series];
-		chart.Update(_lastStatsSampleAt, _statsHistory[series], bounds, color.WithAlpha((byte)(96f * opacity)));
+		chart.Update(_lastSampleAt, _history[series], bounds, color.WithAlpha((byte)(96f * opacity)));
 		_fillPaint.Color = SKColors.White;
 		_fillPaint.Shader = chart.Fill;
 		canvas.DrawPath(chart.Area, _fillPaint);
@@ -205,5 +212,15 @@ public sealed partial class IslandRenderer
 		canvas.DrawPath(chart.Trend, _hairlineStrokePaint);
 		_fillPaint.Color = color.WithAlpha((byte)(255f * opacity));
 		canvas.DrawCircle(bounds.Right, chart.LatestY, 1.8f, _fillPaint);
+	}
+
+	internal override void DisposeResources()
+	{
+		if (_sparklines != null)
+		{
+			foreach (var chart in _sparklines)
+				chart.Dispose();
+			_sparklines = null;
+		}
 	}
 }
