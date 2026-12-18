@@ -47,7 +47,7 @@ Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提�
 
 - **音乐：** 控制当前 Windows 媒体会话，按需联网获取歌词。
 - **捕获中心：** 截图、录屏并浏览保存内容，默认快捷键分别为 `Ctrl+Alt+S` 和 `Ctrl+Alt+Shift+R`。
-- **AI 智能体：** 连接 Claude Code、Codex、Antigravity 或自定义智能体，显示本机活动。连接操作可能向对应工具的配置中安装 Hook，详见[隐私说明](PRIVACY.zh-CN.md#智能体与本机集成)。
+- **AI 智能体：** 连接 Claude Code、Codex、Antigravity、Gemini CLI、GitHub Copilot CLI、Oh My Pi、Pi、Kiki、Kimi Code、Qwen Code、DeepSeek Harness、OpenCode 或 ZCode，也可添加自定义智能体来显示本机活动。连接会在所选工具的配置中安装 Glimbar 托管的 Hook、本地扩展或插件，详见[隐私说明](PRIVACY.zh-CN.md#智能体与本机集成)。
 - **手机分享：** 用手机浏览器打开生成的链接或扫描二维码；文件传输和剪贴板分享分别控制，剪贴板分享默认关闭。
 
 **不提供 Windows 通知中心镜像。** Glimbar 可显示自身通知、脚本与本地集成提交的通知、实时活动和预览。

@@ -67,7 +67,7 @@ Windows 已知文件夹可能被重定向，例如由 OneDrive 管理。智能�
 
 通知与智能体接收器默认监听 **`127.0.0.1:47823`**，端口可配置。它供同一电脑上的软件通过回环地址调用；智能体接收与其他本机集成操作分别有设置控制。带浏览器 Origin 或 Fetch 元数据的请求会被拒绝。
 
-设置页提供 Claude Code、Codex、Antigravity 和按名称添加的自定义智能体。连接内置智能体会在对应工具配置中安装 Glimbar Hook，并为已有文件保留 `.glimbar-backup`；断开连接会移除生成的条目。具体路径见[架构导航](docs/ARCHITECTURE.md#ai-智能体配置)。Glimbar 在本机处理 Hook 载荷和会话预览；智能体本身的服务请求仍由对应工具管理。
+设置页提供 Claude Code、Codex、Antigravity、Gemini CLI、GitHub Copilot CLI、Oh My Pi、Pi、Kiki、Kimi Code、Qwen Code、DeepSeek Harness、OpenCode、ZCode 和按名称添加的自定义智能体。连接内置智能体时，只会在对应工具的配置中安装 Glimbar 托管的 Hook、本地扩展或插件；如需修改已有文件，会保留原文件为带 `.glimbar-backup` 后缀的备份。断开连接会移除生成的条目或托管的桥接文件。具体路径见[架构导航](docs/ARCHITECTURE.md#ai-智能体配置)。Glimbar 在本机处理 Hook 载荷及可用的会话预览；智能体本身的服务请求仍由对应工具管理。
 
 ## 诊断与主动分享
 
