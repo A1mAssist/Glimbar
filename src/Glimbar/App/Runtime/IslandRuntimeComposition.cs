@@ -386,13 +386,11 @@ internal sealed class IslandRuntimeComposition
 			InvalidateIsland,
 			TraceRenderLoop);
 		systemStats = new SystemStatsCoordinator(
-			() => _settings,
-			() => _islandWindows,
-			tile => desktopWidgets.IsVisible(tile),
-			_widgets.GetEnabledWidgetTiles,
-			() => idleFace.Kind,
-			window => idleFace.ShouldShow(window),
-			() => _mediaSession.Snapshot.IsPlaying);
+			_settingsStore,
+			_islandWindows,
+			desktopWidgets,
+			_widgets,
+			_media);
 		graphicsRecovery = new GraphicsRecoveryCoordinator(
 			() => _islandWindows,
 			() => uptimeStopwatch.Elapsed.TotalSeconds,
@@ -955,6 +953,7 @@ internal sealed class IslandRuntimeComposition
 		_taskbarLayout.AttachCollaborators(cardRecorder, _taskbarScenes, taskbarFlyouts, _display);
 		hud.AttachCollaborators(_display, _frameLoop.Redraw);
 		focus.AttachCollaborators(_display, _widgets);
+		systemStats.AttachIdleFace(idleFace);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,

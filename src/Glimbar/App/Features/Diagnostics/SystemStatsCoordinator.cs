@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using Glimbar.App.Features.Media;
+using Glimbar.App.Features.Widgets;
+using Glimbar.App.Runtime;
 using Glimbar.Core.Diagnostics;
 using Glimbar.Core.UiSupport;
 using Glimbar.Core.Widgets;
@@ -13,33 +16,30 @@ namespace Glimbar.App.Features.Diagnostics;
 
 internal sealed class SystemStatsCoordinator : IDisposable
 {
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<IReadOnlyList<IslandWindow>> _islandWindows;
-	private readonly Func<WidgetTiles, bool> _isDesktopWidgetVisible;
-	private readonly Func<AppSettings, IReadOnlyList<WidgetTiles>> _enabledWidgetTiles;
-	private readonly Func<IdleFaceKind> _idleFaceKind;
-	private readonly Func<IslandWindow, bool> _shouldShowIdleFace;
-	private readonly Func<bool> _isMediaPlaying;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
+	private readonly DesktopWidgetCoordinator _desktopWidgets;
+	private readonly WidgetCoordinator _widgets;
+	private readonly MediaCoordinator _media;
 	private readonly SystemStatsReader _systemStatsReader = new SystemStatsReader();
 	private readonly FpsCounterPermission _fpsCounterPermission = new FpsCounterPermission();
+	private IdleFaceCoordinator _idleFace = null!;
 
 	internal SystemStatsCoordinator(
-		Func<AppSettings> settings,
-		Func<IReadOnlyList<IslandWindow>> islandWindows,
-		Func<WidgetTiles, bool> isDesktopWidgetVisible,
-		Func<AppSettings, IReadOnlyList<WidgetTiles>> enabledWidgetTiles,
-		Func<IdleFaceKind> idleFaceKind,
-		Func<IslandWindow, bool> shouldShowIdleFace,
-		Func<bool> isMediaPlaying)
+		RuntimeSettingsStore settingsStore,
+		IReadOnlyList<IslandWindow> islandWindows,
+		DesktopWidgetCoordinator desktopWidgets,
+		WidgetCoordinator widgets,
+		MediaCoordinator media)
 	{
-		_settings = settings;
+		_settingsStore = settingsStore;
 		_islandWindows = islandWindows;
-		_isDesktopWidgetVisible = isDesktopWidgetVisible;
-		_enabledWidgetTiles = enabledWidgetTiles;
-		_idleFaceKind = idleFaceKind;
-		_shouldShowIdleFace = shouldShowIdleFace;
-		_isMediaPlaying = isMediaPlaying;
+		_desktopWidgets = desktopWidgets;
+		_widgets = widgets;
+		_media = media;
 	}
+
+	internal void AttachIdleFace(IdleFaceCoordinator idleFace) => _idleFace = idleFace;
 
 	internal StatsSnapshot Current => _systemStatsReader.Current;
 
@@ -55,7 +55,7 @@ internal sealed class SystemStatsCoordinator : IDisposable
 	internal void UpdateSystemStats()
 	{
 		ForegroundWindowWatcher? foregroundWatcher = null;
-		foreach (IslandWindow islandWindow in _islandWindows())
+		foreach (IslandWindow islandWindow in _islandWindows)
 		{
 			if (!islandWindow.IsHidden && islandWindow.PanelController.OverlayActive)
 			{
@@ -64,7 +64,7 @@ internal sealed class SystemStatsCoordinator : IDisposable
 			}
 		}
 		_systemStatsReader.SetFocusProcessIds(foregroundWatcher?.TopWindowProcessId ?? 0, foregroundWatcher?.GetFullscreenProcessId() ?? 0, (foregroundWatcher != null && foregroundWatcher.ForegroundIsGame) ? foregroundWatcher.ForegroundPid : 0);
-		AppSettings settings = _settings();
+		AppSettings settings = _settingsStore.Current;
 		if (foregroundWatcher == null || !OverlayStripMetrics.HasFrameMetrics(settings.OverlayItems))
 		{
 			_fpsCounterPermission.Stop();
@@ -78,7 +78,7 @@ internal sealed class SystemStatsCoordinator : IDisposable
 
 	internal bool IsOverlayStripVisible()
 	{
-		foreach (IslandWindow islandWindow in _islandWindows())
+		foreach (IslandWindow islandWindow in _islandWindows)
 		{
 			if (!islandWindow.IsHidden && islandWindow.PanelController.OverlayActive)
 				return true;
@@ -90,9 +90,9 @@ internal sealed class SystemStatsCoordinator : IDisposable
 	{
 		if (IsOverlayStripVisible())
 		{
-			if (!OverlayStripMetrics.HasFrameMetrics(_settings().OverlayItems))
+			if (!OverlayStripMetrics.HasFrameMetrics(_settingsStore.Current.OverlayItems))
 			{
-				return OverlayStripMetrics.HasResourceMetrics(_settings().OverlayItems);
+				return OverlayStripMetrics.HasResourceMetrics(_settingsStore.Current.OverlayItems);
 			}
 			return true;
 		}
@@ -101,18 +101,18 @@ internal sealed class SystemStatsCoordinator : IDisposable
 
 	internal bool NeedsSystemStats()
 	{
-		return IsIdleOrStatsVisible() || _isDesktopWidgetVisible(WidgetTiles.Stats);
+		return IsIdleOrStatsVisible() || _desktopWidgets.IsVisible(WidgetTiles.Stats);
 	}
 
 	internal bool NeedsGpuStats()
 	{
-		if (_isDesktopWidgetVisible(WidgetTiles.Stats))
+		if (_desktopWidgets.IsVisible(WidgetTiles.Stats))
 			return true;
-		AppSettings settings = _settings();
+		AppSettings settings = _settingsStore.Current;
 		if ((settings.OverlayItems & OverlayItem.Gpu) != 0 && IsOverlayStripVisible())
 			return true;
 		bool statsWidgetEnabled = false;
-		foreach (WidgetTiles widget in _enabledWidgetTiles(settings))
+		foreach (WidgetTiles widget in _widgets.GetEnabledWidgetTiles(settings))
 		{
 			if (widget == WidgetTiles.Stats)
 			{
@@ -120,7 +120,7 @@ internal sealed class SystemStatsCoordinator : IDisposable
 				break;
 			}
 		}
-		foreach (IslandWindow islandWindow in _islandWindows())
+		foreach (IslandWindow islandWindow in _islandWindows)
 		{
 			if (islandWindow.IsHidden)
 				continue;
@@ -133,17 +133,17 @@ internal sealed class SystemStatsCoordinator : IDisposable
 
 	internal bool IsIdleOrStatsVisible()
 	{
-		if (IdleFaceCatalog.IsComputerFace(_idleFaceKind()))
+		if (IdleFaceCatalog.IsComputerFace(_idleFace.Kind))
 		{
-			foreach (IslandWindow islandWindow in _islandWindows())
+			foreach (IslandWindow islandWindow in _islandWindows)
 			{
-				if (_shouldShowIdleFace(islandWindow))
+				if (_idleFace.ShouldShow(islandWindow))
 					return true;
 			}
 		}
-		AppSettings settings = _settings();
+		AppSettings settings = _settingsStore.Current;
 		bool statsWidgetEnabled = false;
-		foreach (WidgetTiles widget in _enabledWidgetTiles(settings))
+		foreach (WidgetTiles widget in _widgets.GetEnabledWidgetTiles(settings))
 		{
 			if (widget == WidgetTiles.Stats)
 			{
@@ -152,7 +152,7 @@ internal sealed class SystemStatsCoordinator : IDisposable
 			}
 		}
 		bool resourceMetrics = OverlayStripMetrics.HasResourceMetrics(settings.OverlayItems);
-		foreach (IslandWindow islandWindow in _islandWindows())
+		foreach (IslandWindow islandWindow in _islandWindows)
 		{
 			if (islandWindow.IsHidden)
 				continue;
@@ -166,11 +166,11 @@ internal sealed class SystemStatsCoordinator : IDisposable
 
 	internal bool IsMediaVisibleWithMotionSetting(bool side)
 	{
-		if (!_isMediaPlaying())
+		if (!_media.Session.Snapshot.IsPlaying)
 		{
 			return false;
 		}
-		foreach (IslandWindow item in _islandWindows())
+		foreach (IslandWindow item in _islandWindows)
 		{
 			if (item.PanelController.ReduceMotion == side && (item.PanelController.Mode == IslandMode.Compact || (item.PanelController.Mode == IslandMode.Expanded && item.PanelController.CurrentPanel == CardPanel.Media)))
 			{
