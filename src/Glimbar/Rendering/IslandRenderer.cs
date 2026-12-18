@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Glimbar.Core.Integrations;
+using Glimbar.Core.Agents;
+using Glimbar.Core.Protocol;
 using Glimbar.Core.Rules;
 using Glimbar.Scene;
 using Glimbar.Platform.Windows;
@@ -16,9 +18,9 @@ using Glimbar.Rendering.Painters;
 
 namespace Glimbar.Rendering;
 
-public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
+public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 {
-	private readonly ProxyPainter _proxyPainter = new();
+	private readonly IslandPainters _painters;
 
 	private static readonly SKColor _successGreen = new SKColor(52, 199, 89);
 
@@ -26,124 +28,40 @@ public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
 
 	private static readonly SKColor _warningOrange = new SKColor(byte.MaxValue, 159, 10);
 
-	private SKImage? _cameraFrameImage;
-
-	private long _cameraFrameId = -1L;
-
 	public bool ShareSheetAvailable { get; set; }
 
-	private float _downloadProgress;
+	private static readonly SKColor _waitingAmber = IslandPaintColors.WaitingAmber;
 
-	private static readonly SKColor _waitingAmber = new SKColor(byte.MaxValue, 179, 64);
+	public int AgentCount => _painters.Agents.AgentCount;
 
-	public int AgentCount { get; private set; }
+	public int VisibleAgentRows => _painters.Agents.VisibleAgentRows;
 
-	public int VisibleAgentRows { get; private set; } = 3;
+	public bool PetHitAvailable => _hitRegions.Exists(entry => entry.Hit.Kind == IslandHit.Pet);
 
-	private static readonly SKColor _workingCyan = new SKColor(100, 210, byte.MaxValue);
+	public int GetPetPointerDirection(float x, float y) =>
+		PetHitAvailable ? _painters.Idle.GetPetPointerDirection(ToPanelPoint(x, y)) : 0;
 
-	private static readonly SKColor _claudeOrange = new SKColor(217, 119, 87);
+	private static readonly SKColor _workingCyan = IslandPaintColors.WorkingCyan;
 
-	private static readonly SKColor _codexGreen = new SKColor(16, 163, 127);
+	internal static string GetAgentKindName(AgentKind kind) => AgentsPainter.GetAgentKindName(kind);
 
-	private static readonly SKColor _customAgentPurple = new SKColor(191, 90, 242);
-
-	private static readonly SKColor _antigravityBlue = new SKColor(66, 133, 244);
-
-	private static readonly SKColor _ohMyPiRose = new SKColor(244, 114, 182);
-
-	private static readonly SKColor _piTeal = new SKColor(45, 212, 191);
-
-	private static readonly SKColor _kikiCoral = new SKColor(248, 113, 113);
-
-	private static readonly SKColor _deepSeekIndigo = new SKColor(77, 107, 254);
-
-	private static readonly SKColor _openCodeGold = new SKColor(230, 180, 80);
-
-	private static readonly SKColor _zCodeLavender = new SKColor(167, 139, 250);
-
-	private static readonly SKColor _geminiBlue = new SKColor(129, 140, 248);
-
-	private static readonly SKColor _copilotSlate = new SKColor(148, 163, 184);
-
-	private static readonly SKColor _qwenViolet = new SKColor(192, 132, 252);
-
-	private static readonly SKColor _kimiCodeSky = new SKColor(56, 189, 248);
-
-	private static readonly SKColor[] _customAgentPalette = new SKColor[6]
-	{
-		new SKColor(90, 200, 250),
-		new SKColor(byte.MaxValue, 159, 10),
-		new SKColor(48, 209, 88),
-		new SKColor(byte.MaxValue, 55, 95),
-		new SKColor(byte.MaxValue, 214, 10),
-		new SKColor(100, 210, byte.MaxValue)
-	};
+	internal static string GetAgentDisplayName(AgentSession session) => AgentsPainter.GetAgentDisplayName(session);
 
 	private readonly Dictionary<(string Text, SKFont Font, float Width, int MaxLines), string[]> _wrappedTextCache = new();
 
-	private SKSurface? _analogClockSurface;
+	public float MaxCaptureScroll => _painters.Captures.MaxCaptureScroll;
 
-	private SKSurface? _weatherTileSurface;
-
-	private SKFont? _heroFont;
-
-	private SKFont? _subtitleFont;
-
-	private SKFont? _detailFont;
-
-	private float _fontScale = -1f;
-
-	private float _micLevel;
-
-	private float _outputLevel;
-
-	public float MaxCaptureScroll { get; private set; }
-
-	public float CaptureRowStride { get; private set; } = 60f;
-
-	private static readonly (GlimbarIcon Icon, string Label, IslandHit Hit)[] CaptureActions = new (GlimbarIcon, string, IslandHit)[3]
-	{
-		(GlimbarIcon.Copy, "Copy", IslandHit.CaptureCopy),
-		(GlimbarIcon.Folder, "Folder", IslandHit.CaptureFolder),
-		(GlimbarIcon.ExternalLink, "Open", IslandHit.CaptureOpen)
-	};
+	public float CaptureRowStride => _painters.Captures.CaptureRowStride;
 
 	private readonly OrbitParticles _orbitParticles = new OrbitParticles();
 
-	private static readonly SKColor _clipboardWarningOrange = new SKColor(byte.MaxValue, 159, 10);
+	public int ClipboardScrollUnitCount => _painters.Clipboard.ClipboardScrollUnitCount;
 
-	private static readonly SKColor _clipboardImageGreen = new SKColor(48, 209, 88);
-
-	private static readonly SKColor _pinnedMint = new SKColor(99, 230, 190);
-
-	private readonly List<int> _visibleClipboardIndices = new List<int>();
-
-	private readonly int[] _clipboardFilterCounts = new int[ClipboardCaptureFilter.All.Count];
-
-	private readonly Dictionary<string, ShelfItem> _shelfItemCache = new Dictionary<string, ShelfItem>();
-
-	private ClipFilter _lastClipboardFilter;
-
-	public int ClipboardScrollUnitCount { get; private set; }
-
-	private readonly ConditionalWeakTable<ClipboardEntry, ClipboardTextCache> _clipboardTextCaches = new ConditionalWeakTable<ClipboardEntry, ClipboardTextCache>();
-
-	private readonly ConditionalWeakTable<Snippet, string> _snippetTextCaches = new ConditionalWeakTable<Snippet, string>();
-
-	private ClipboardEntry[] _previousClipboardEntries = Array.Empty<ClipboardEntry>();
-
-	public bool ClipboardList { get; set; }
-
-	private float _controlListExpansion;
-
-	private float _controlListOffset = float.NaN;
-
-	private ControlListKind _lastControlListKind;
-
-	private static readonly SKColor _nightLightOrange = new SKColor(byte.MaxValue, 159, 10);
-
-	private static readonly SKColor _focusPurple = new SKColor(191, 90, 242);
+	public bool ClipboardList
+	{
+		get => _painters.Clipboard.ClipboardList;
+		set => _painters.Clipboard.ClipboardList = value;
+	}
 
 	private static readonly SKColor _connectivityBlue = new SKColor(10, 132, byte.MaxValue);
 
@@ -152,8 +70,6 @@ public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
 		IslandHit.BrightnessSlider,
 		IslandHit.VolumeSlider
 	};
-
-	private float _selectedPowerPlanPosition = -1f;
 
 	public static readonly SKColor LightInk = new SKColor(239, 237, 232);
 
@@ -272,20 +188,6 @@ public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
 
 	private bool _wasSparkling;
 
-	private SKFont? _dayClockFont;
-
-	private SKFont? _dayClockCaptionFont;
-
-	private float _dayClockFontScale = -1f;
-
-	private SKSurface? _dateTileSurface;
-
-	private (float Size, float Width) _dayClockWidthCache;
-
-	private SKSurface? _calendarTileSurface;
-
-	private static readonly byte[] AppTimeBarAlphas = new byte[3] { 230, 153, 92 };
-
 	public Hit PressedHit { get; set; } = Hit.None;
 
 	public bool NeedsAnimationFrame { get; private set; }
@@ -300,16 +202,6 @@ public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
 
 	private CardPanel _animatedPanel;
 
-	private readonly SKPaint _frameGraphStrokePaint = new SKPaint
-	{
-		IsAntialias = true,
-		Style = SKPaintStyle.Stroke,
-		StrokeJoin = SKStrokeJoin.Round,
-		StrokeCap = SKStrokeCap.Round
-	};
-
-	private readonly SKPathBuilder _frameGraphPath = new();
-
 	public SKPointI WindowOrigin { get; set; }
 
 	private static readonly SKColor _notificationBlue = new SKColor(10, 132, byte.MaxValue);
@@ -319,8 +211,6 @@ public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
 	private static readonly SKColor _pinOrange = new SKColor(byte.MaxValue, 159, 10);
 
 	private static readonly SKColor _removeRed = new SKColor(byte.MaxValue, 69, 58);
-
-	private static readonly SKColor _batteryMediumYellow = new SKColor(byte.MaxValue, 214, 10);
 
 	private static readonly Lazy<SKImage?> WelcomeLogo = new(LoadWelcomeLogo);
 
@@ -335,12 +225,6 @@ public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
 	private bool _renderingWidget;
 
 	private DesktopView? _desktopView;
-
-	private static readonly SKSamplingOptions _linearSampling = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None);
-
-	private readonly SKImage?[] _artworkImageCache = new SKImage[2];
-
-	private readonly (SKImage? Source, int Width, int Height, float Radius)[] _artworkSourceSizes = new (SKImage?, int, int, float)[2];
 
 	private readonly Dictionary<(int Width, int Height, SKPixelGeometry Stripes), SKSurface> _stripedSurfaceCache = new Dictionary<(int, int, SKPixelGeometry), SKSurface>();
 
@@ -514,27 +398,17 @@ public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
 		new SKColor(94, 92, 230)
 	};
 
-	private static readonly SKColor SubtleWhite = new SKColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, 20);
+	private static SKColor SubtleWhite => IslandPaintColors.SubtleWhite;
 
-	private static readonly SKColor TranslucentWhite = new SKColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, 31);
+	private static SKColor TranslucentWhite => IslandPaintColors.TranslucentWhite;
 
-	public StripPlan OverlayStripPlan { get; private set; }
+	public static readonly IReadOnlyList<int> QuickReminderMinutes = RemindersPainter.QuickReminderMinutes;
 
-	private static readonly WpfStallDetector TemperatureAvailability = new WpfStallDetector();
-
-	private static StatsSnapshot _lastOverlayStats = StatsSnapshot.Empty;
-
-	private static readonly DateTimeOffset MorningClockSample = new DateTimeOffset(2000, 1, 1, 11, 58, 0, TimeSpan.Zero);
-
-	private static readonly DateTimeOffset EveningClockSample = new DateTimeOffset(2000, 1, 1, 23, 58, 0, TimeSpan.Zero);
-
-	private static readonly SKImageFilter OverlayTextShadow = SKImageFilter.CreateDropShadow(0f, 0f, 3f, 3f, SKColors.Black.WithAlpha(176), SKImageFilter.CreateDropShadow(0f, 0.5f, 0.9f, 0.9f, SKColors.Black.WithAlpha(byte.MaxValue)));
-
-	public static readonly IReadOnlyList<int> QuickReminderMinutes = Array.AsReadOnly<int>(new int[3] { 15, 60, -1 });
-
-	public string ReminderSubtitle { get; set; } = "";
-
-	private readonly Dictionary<(long Ticks, int Length), ClipboardContentMatch> _clipboardMatchCache = new Dictionary<(long, int), ClipboardContentMatch>();
+	public string ReminderSubtitle
+	{
+		get => _painters.Reminders.Subtitle;
+		set => _painters.Reminders.Subtitle = value;
+	}
 
 	private readonly Dictionary<(string Text, float Width, int Lines, SKFont Font), string[]> _previewTextCache = new();
 
@@ -542,17 +416,9 @@ public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
 
 	private float _shelfScrollOffset = float.NaN;
 
-	private float _clipboardScrollOffset = float.NaN;
-
-	public int VisibleClipboardUnits { get; private set; } = 3;
+	public int VisibleClipboardUnits => _painters.Clipboard.VisibleClipboardUnits;
 
 	public int VisibleShelfSlots { get; private set; } = 4;
-
-	private readonly Dictionary<StripWordKey, GlyphAtlasEntry> _glyphAtlasCache = new Dictionary<StripWordKey, GlyphAtlasEntry>();
-
-	private nint _glyphContextHandle;
-
-	private long _glyphFrameNumber;
 
 	private SKFont _titleFont;
 
@@ -584,27 +450,9 @@ public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
 
 	private readonly Dictionary<(string Text, SKFont Font, float Width), string> _ellipsizedTextCache = new();
 
-	private TextShaperCache? _textShaperCache;
-
-	private SKFont? _letteringFont;
-
-	private float _letteringSize = -1f;
-
-	private SKImage? _letteringImage;
-
-	private (string Words, int Pixels) _letteringKey;
-
 	private static readonly SKColor _tilePositiveGreen = new SKColor(52, 199, 89);
 
 	private static readonly SKColor _tileNegativeRed = new SKColor(byte.MaxValue, 69, 58);
-
-	private static readonly SKColor _tileGoodGreen = new SKColor(76, 217, 100);
-
-	private static readonly SKColor _tileWarnAmber = new SKColor(byte.MaxValue, 184, 46);
-
-	private static readonly SKColor _tileBadRed = new SKColor(byte.MaxValue, 90, 90);
-
-	private readonly Dictionary<string, (string Before, string Now, double At)> _tileTextTransitions = new Dictionary<string, (string, string, double)>();
 
 	private static readonly SKColor _youtubeRed = new SKColor(byte.MaxValue, 0, 51);
 
@@ -627,34 +475,19 @@ public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
 
 	private static readonly SKColor _seriesPurple = new SKColor(191, 90, 242);
 
-	private readonly float[][] _statsHistory = new float[3][]
-	{
-		new float[40],
-		new float[40],
-		new float[40]
-	};
-
-	private int _statsSampleCount;
-
-	private double _lastStatsSampleAt = double.NegativeInfinity;
-
-	private int _completedFocusSessions = -1;
-
-	private double _focusCelebrationStart = double.NegativeInfinity;
-
-	private SKRect _focusCelebrationBounds;
-
-	private float _tickerOffset;
-
 	private double _widgetPanelOpenedAt = double.NegativeInfinity;
 
 	private double _lastWidgetFrameAt = double.NegativeInfinity;
 
-	public (float Content, float Viewport) ControlListScrollMetrics { get; private set; }
+	public (float Content, float Viewport) ControlListScrollMetrics => _painters.Controls.ControlListScrollMetrics;
+
+	internal static SKColor GetBatteryColor(int percent, bool charging) => ControlsPainter.GetBatteryColor(percent, charging);
 	public GlassBackdrop? IslandBackdrop { get; set; }
 	public GlassBackdrop? WidgetBackdrop { get; set; }
 	public SKImage? MediaSourceIcon { get; set; }
-	public float OverlayWidth { get; private set; }
+	public StripPlan OverlayStripPlan => _painters.Overlay.OverlayStripPlan;
+
+	public float OverlayWidth => _painters.Overlay.OverlayWidth;
 	public bool HighContrast { get; set; }
 	public SKPoint? Pointer { get; set; }
 	public float OpenScale { get; set; } = 1f;
@@ -664,14 +497,65 @@ public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
 	public bool NeedsRedraw { get; private set; }
 	public string AnimationRequester { get; private set; } = "";
 	public (float Content, float Viewport) NoticeScrollMetrics { get; private set; }
-	public int ProxyVisibleRows => _proxyPainter.VisibleRows;
-	public int ProxyNodeCount => _proxyPainter.NodeCount;
-	internal bool ProxyModeAnimating => _proxyPainter.ModeAnimating;
+	public int ProxyVisibleRows => _painters.Proxy.VisibleRows;
+	public int ProxyNodeCount => _painters.Proxy.NodeCount;
+	internal bool ProxyModeAnimating => _painters.Proxy.ModeAnimating;
 	internal static int ProxyWidgetNodeRows => ProxyPainter.WidgetNodeRows;
 
 	public int ProxyScrollOffset(float pointerY, int currentOffset) =>
-		_proxyPainter.ScrollOffset(ToPanelPoint(0f, pointerY).Y, currentOffset);
+		_painters.Proxy.ScrollOffset(ToPanelPoint(0f, pointerY).Y, currentOffset);
 
+	ThemePalette IIslandPaintContext.Theme => Theme;
+	SKFont IIslandPaintContext.MonoTitleFont => _monoTitleFont;
+	SKFont IIslandPaintContext.MonoBodyFont => _monoBodyFont;
+	SKFont IIslandPaintContext.LargeTitleFont => _largeTitleFont;
+	SKFont IIslandPaintContext.TitleFont => _titleFont;
+	SKColor IIslandPaintContext.RemoveRed => _removeRed;
+	SKColor IIslandPaintContext.LiveGreen => _liveGreen;
+	SKColor IIslandPaintContext.PinOrange => _pinOrange;
+	SKColor IIslandPaintContext.SeriesBlue => _seriesBlue;
+	SKColor IIslandPaintContext.SeriesPurple => _seriesPurple;
+	SKColor IIslandPaintContext.InvertedForegroundColor => GetInvertedForegroundColor();
+	bool IIslandPaintContext.StatsFahrenheit => StatsFahrenheit;
+	IslandSide IIslandPaintContext.Side => Side;
+	bool IIslandPaintContext.OverlayBars => OverlayBars;
+	bool IIslandPaintContext.ClearSurface => _clearSurface;
+	IslandMetrics IIslandPaintContext.Metrics => _metrics;
+	float IIslandPaintContext.FrameDeltaSeconds => _frameDeltaSeconds;
+	SKPoint? IIslandPaintContext.PanelPointer => GetPanelPointer();
+	SKColor IIslandPaintContext.SubtleWhite => SubtleWhite;
+	SKColor IIslandPaintContext.TranslucentWhite => TranslucentWhite;
+	SKColor IIslandPaintContext.TilePositiveGreen => _tilePositiveGreen;
+	SKColor IIslandPaintContext.TileNegativeRed => _tileNegativeRed;
+	string[] IIslandPaintContext.WrapPreviewText(string text, SKFont font, float width, int maxLines) =>
+		WrapPreviewText(text, font, width, maxLines);
+	float IIslandPaintContext.MeasureSpacedText(SKFont font, string text, float spacing) => MeasureSpacedText(font, text, spacing);
+	void IIslandPaintContext.DrawCenteredSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing) =>
+		DrawCenteredSpacedText(canvas, text, x, y, font, spacing);
+	void IIslandPaintContext.DrawLeftAlignedSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing) =>
+		DrawLeftAlignedSpacedText(canvas, text, x, y, font, spacing);
+	int IIslandPaintContext.HitRegionCount => _hitRegions.Count;
+	void IIslandPaintContext.ClipHitRegions(int first, SKRect clip) => ClipHitRegions(first, clip);
+	IReadOnlyList<string> IIslandPaintContext.WrapTextLines(string text, SKFont font, float maxWidth, int maxLines) =>
+		WrapTextLines(text, font, maxWidth, maxLines);
+	IslandRenderer.TextShape IIslandPaintContext.GetOrCreateTextShape(string text, SKFont font) =>
+		GetOrCreateTextShape(text, font);
+	float IIslandPaintContext.GetAlignedTextLeft(float x, float width, SKTextAlign alignment) =>
+		GetAlignedTextLeft(x, width, alignment);
+	float IIslandPaintContext.EaseValueTowardsTarget(float current, float target, float rate, float deltaSeconds) =>
+		EaseValueTowardsTarget(current, target, rate, deltaSeconds);
+	bool IIslandPaintContext.IsAnimationPending(float current, float target) => IsAnimationPending(current, target);
+	Hit IIslandPaintContext.PressedHit => PressedHit;
+	void IIslandPaintContext.RequestAnimationFrameIfMotionEnabled(string asker) =>
+		RequestAnimationFrameIfMotionEnabled(asker);
+	void IIslandPaintContext.ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => ClipRoundRect(canvas, rect, radius);
+	SKPaint IIslandPaintContext.GetSolidPaintForColor(SKColor color) => GetSolidPaintForColor(color);
+	SKRect IIslandPaintContext.GetAspectFillRect(SKImage image, SKRect bounds) => GetAspectFillRect(image, bounds);
+	SKColor IIslandPaintContext.GetIconTint(SKImage? image, SKColor color) => GetIconTint(image, color);
+	SKPaint IIslandPaintContext.GetGlowPaintForColor(float blurRadius, SKColor color) => GetGlowPaintForColor(blurRadius, color);
+	bool IIslandPaintContext.CanRenderWithTypeface(string text, SKFont font) => CanRenderWithTypeface(text, font);
+	TilePicture? IIslandPaintContext.RenderTileToReusableSurface(ref SKSurface? surface, float width, float height,
+		float scale, Action<SKCanvas> draw) => RenderTileToReusableSurface(ref surface, width, height, scale, draw);
 	SKPaint IProxyPaintContext.FillPaint => _fillPaint;
 	SKPaint IProxyPaintContext.TextPaint => _textPaint;
 	SKPaint IProxyPaintContext.HairlineStrokePaint => _hairlineStrokePaint;
@@ -709,6 +593,7 @@ public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
 	public IslandRenderer(IslandMetrics metrics)
 	{
 		_metrics = metrics;
+		_painters = new IslandPainters(this);
 		ReloadFonts();
 		_edgePaint = new SKPaint
 		{

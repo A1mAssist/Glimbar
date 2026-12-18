@@ -1,6 +1,7 @@
 using System;
 using Glimbar.Windowing;
 using Glimbar.Scene;
+using Glimbar.Rendering.Painters;
 using SkiaSharp;
 
 namespace Glimbar.Rendering;
@@ -20,20 +21,10 @@ public sealed partial class IslandRenderer
 		canvas.ClipRoundRect(_roundedClip, SKClipOperation.Intersect, antialias: true);
 	}
 
-	private static int GetPaletteSeed(string text)
-	{
-		int hash = 17;
-		foreach (char character in text)
-		{
-			hash = hash * 31 + character;
-		}
-		return hash;
-	}
+	private static int GetPaletteSeed(string text) => IslandPaintColors.PaletteSeed(text);
 
-	private static SKColor BlendColor(SKColor fromColor, SKColor toColor, float amount)
-	{
-		return new SKColor((byte)((float)(int)fromColor.Red + (float)(toColor.Red - fromColor.Red) * amount), (byte)((float)(int)fromColor.Green + (float)(toColor.Green - fromColor.Green) * amount), (byte)((float)(int)fromColor.Blue + (float)(toColor.Blue - fromColor.Blue) * amount), fromColor.Alpha);
-	}
+	private static SKColor BlendColor(SKColor fromColor, SKColor toColor, float amount) =>
+		IslandPaintColors.Blend(fromColor, toColor, amount);
 
 	private void DrawCloseIcon(SKCanvas canvas, float x, float y, float radius, SKColor fromColor)
 	{
@@ -49,29 +40,4 @@ public sealed partial class IslandRenderer
 		return $"{(int)age.TotalDays}d";
 	}
 
-	private void DrawUsageBar(SKCanvas canvas, float left, float right, float centerY, float fraction, float opacity, bool unavailable)
-	{
-		SKRect rect = new SKRect(left, centerY - 2f, right, centerY + 2f);
-		_fillPaint.Color = GetTrackBackgroundColor().WithAlpha((byte)(51f * opacity));
-		DrawRoundRect(canvas, rect, 2f, _fillPaint);
-		if (!unavailable && !(fraction <= 0.005f))
-		{
-			SKColor color;
-			if (fraction > 0.9f)
-			{
-				color = _removeRed;
-			}
-			else
-			{
-				color = ((fraction > 0.7f) ? _pinOrange : GetAccentColor());
-			}
-			_fillPaint.Color = color.WithAlpha((byte)(255f * opacity));
-			DrawRoundRect(canvas, new SKRect(left, rect.Top, left + rect.Width * Math.Clamp(fraction, 0f, 1f), rect.Bottom), 2f, _fillPaint);
-		}
-	}
-
-	private float MeasureOverlayLabelWidth(string label)
-	{
-		return MeasureTextWidth(_captionFont, label) + 4f;
-	}
 }

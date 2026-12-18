@@ -37,7 +37,7 @@ public sealed partial class IslandRenderer
 	{
 		if (content.Reminders.Open)
 		{
-			DrawRemindersPanel(canvas, bounds, new SKRect(bounds.Left + 16f, bounds.Top + 28f, bounds.Right - 16f, bounds.Bottom - 12f), opacity, content.Reminders);
+			_painters.Reminders.DrawPanel(canvas, bounds, new SKRect(bounds.Left + 16f, bounds.Top + 28f, bounds.Right - 16f, bounds.Bottom - 12f), opacity, content.Reminders);
 			return;
 		}
 		float tickerHeight = ((content.Ticker.Count > 0 || content.TickerStatus.Length > 0) ? _metrics.TickerStripHeight : 0f);
@@ -58,12 +58,12 @@ public sealed partial class IslandRenderer
 			RegisterHit(IslandHit.WidgetSettings, tileBounds, (int)slot.Tile);
 			DrawWidgetContent(canvas, slot.Tile, tileBounds, opacity, content, now, pointer);
 		}
-		DrawRemindersDial(canvas, arrangement.DialX, arrangement.DialY, opacity, content.Reminders);
+		_painters.Reminders.DrawDial(canvas, arrangement.DialX, arrangement.DialY, opacity, content.Reminders);
 		if (tickerHeight > 0f)
 		{
-			DrawTickerStrip(canvas, bounds, opacity, content);
+			_painters.Ticker.Draw(canvas, bounds, opacity, content);
 		}
-		DrawFocusCompletionConfetti(canvas, opacity);
+		_painters.FocusTimer.DrawCompletionConfetti(canvas, opacity);
 	}
 
 	private void DrawWidgetContent(SKCanvas canvas, WidgetTiles tile, SKRect bounds, float opacity, PanelContent content, DateTimeOffset now, SKPoint? pointer)
@@ -71,83 +71,84 @@ public sealed partial class IslandRenderer
 		switch (WidgetTypeRules.ForDisplay(tile, content.Extras.ClockStyle))
 		{
 			case WidgetTiles.Date:
-				DrawCalendarWidget(canvas, bounds, opacity, content, now);
+				_painters.Calendar.DrawCalendarWidget(canvas, bounds, opacity, content, now);
 				break;
 			case WidgetTiles.Timer:
-				DrawFocusTimerWidget(canvas, bounds, opacity, content, pointer);
+				_painters.FocusTimer.Draw(canvas, bounds, opacity, content, pointer);
 				break;
 			case WidgetTiles.Weather:
-				DrawWeatherWidget(canvas, bounds, opacity, content.Weather);
+				_painters.Weather.DrawWeatherWidget(canvas, bounds, opacity, content.Weather, _widgetPanelOpenedAt);
 				break;
 			case WidgetTiles.Stats:
-				DrawStatsWidget(canvas, bounds, opacity, content);
+				_painters.Stats.Draw(canvas, bounds, opacity, content);
 				break;
 			case WidgetTiles.Clock:
 				{
 					IReadOnlyList<ClockCity>? cities = content.Extras.Cities;
 					if (cities != null && cities.Count > 1)
 					{
-						DrawMultiCityClockWidget(canvas, bounds, opacity, cities, now);
+						_painters.Clock.DrawMultiCityWidget(canvas, bounds, opacity, cities, now,
+							_widgetGrid.Visible == WidgetListNormalizer.MaxTiles);
 					}
 					else
 					{
-						DrawWorldClockWidget(canvas, bounds, opacity, content.Extras, now);
+						_painters.Clock.DrawWorldWidget(canvas, bounds, opacity, content.Extras, now);
 					}
 					break;
 				}
 			case WidgetTiles.Todo:
-				DrawTodoWidget(canvas, bounds, opacity, content.Extras, pointer);
+				_painters.Todo.Draw(canvas, bounds, opacity, content.Extras, pointer, _desktopView);
 				break;
 			case WidgetTiles.Photos:
-				DrawPhotoWidget(canvas, bounds, opacity, content.Extras);
+				_painters.Photo.Draw(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Battery:
-				DrawBatteryWidget(canvas, bounds, opacity, content, pointer);
+				_painters.Battery.Draw(canvas, bounds, opacity, content, pointer);
 				break;
 			case WidgetTiles.DayClock:
-				DrawDayClockWidget(canvas, bounds, opacity, now);
+				_painters.Calendar.DrawDayClockWidget(canvas, bounds, opacity, now);
 				break;
 			case WidgetTiles.AnalogClock:
-				DrawAnalogClockWidget(canvas, bounds, opacity, now);
+				_painters.Clock.DrawAnalogWidget(canvas, bounds, opacity, now);
 				break;
 			case WidgetTiles.PlainWeather:
-				DrawPlainWeatherWidget(canvas, bounds, opacity, content.Weather);
+				_painters.Weather.DrawPlainWeatherWidget(canvas, bounds, opacity, content.Weather);
 				break;
 			case WidgetTiles.Text:
-				DrawTextWidget(canvas, bounds, opacity, content.Extras.Words);
+				_painters.Text.Draw(canvas, bounds, opacity, content.Extras.Words);
 				break;
 			case WidgetTiles.Note:
-				DrawNoteWidget(canvas, bounds, opacity, content.Extras);
+				_painters.Note.Draw(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Countdown:
-				DrawCountdownWidget(canvas, bounds, opacity, content.Extras, now);
+				_painters.Calendar.DrawCountdownWidget(canvas, bounds, opacity, content.Extras, now);
 				break;
 			case WidgetTiles.Calculator:
-				DrawCalculatorWidget(canvas, bounds, opacity, content.Extras);
+				_painters.Calculator.Draw(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Currency:
-				DrawCurrencyWidget(canvas, bounds, opacity, content.Extras);
+				_painters.Currency.Draw(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Website:
-				DrawWebsiteStatusWidget(canvas, bounds, opacity, content.Extras);
+				_painters.Network.DrawWebsiteStatus(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Ping:
-				DrawPingWidget(canvas, bounds, opacity, content.Extras);
+				_painters.Network.DrawPing(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.PlayTime:
-				DrawGamesWidget(canvas, bounds, opacity, content.Extras);
+				_painters.AppTime.DrawGames(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.ScreenTime:
-				DrawAppTimeWidget(canvas, bounds, opacity, content.Extras);
+				_painters.AppTime.Draw(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Air:
-				DrawAirQualityTile(canvas, bounds, opacity, content.Weather);
+				_painters.Weather.DrawAirQualityTile(canvas, bounds, opacity, content.Weather);
 				break;
 			case WidgetTiles.Sun:
-				DrawSunTimesTile(canvas, bounds, opacity, content.Weather, now);
+				_painters.Weather.DrawSunTimesTile(canvas, bounds, opacity, content.Weather, now);
 				break;
 			case WidgetTiles.Progress:
-				DrawTimeProgressWidget(canvas, bounds, opacity, now);
+				_painters.Calendar.DrawTimeProgressWidget(canvas, bounds, opacity, now);
 				break;
 			case WidgetTiles.MusicCover:
 				DrawCoverWidget(canvas, bounds, opacity);
@@ -156,7 +157,7 @@ public sealed partial class IslandRenderer
 				DrawRecordWidget(canvas, bounds, opacity);
 				break;
 			case WidgetTiles.Proxy:
-				_proxyPainter.DrawWidget(canvas, bounds, opacity, content.Proxy,
+				_painters.Proxy.DrawWidget(canvas, bounds, opacity, content.Proxy,
 					content.ProxyListOpen, content.ProxyScroll, pointer, this);
 				break;
 			default:

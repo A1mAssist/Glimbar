@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using Glimbar.Rendering.Painters;
 using Glimbar.Windowing;
 using SkiaSharp;
 using SkiaSharp.HarfBuzz;
@@ -12,13 +13,12 @@ public sealed partial class IslandRenderer
 		nameof(_monoCaptionFont), nameof(_monoTitleFont), nameof(_monoBodyFont))]
 	public void ReloadFonts()
 	{
+		_painters.ResetCaches(false);
 		_titleShaper?.Dispose();
 		_titleShaper = null;
 		ClearTextShapeCache();
-		ClearGlyphAtlasCache();
 		ClearFontAndLayoutCaches();
 		DisposePanelFonts();
-		ResetDayClockResources(false);
 		ResetTileCaches(false);
 
 		_titleFont = CreateFont(SKFontStyleWeight.SemiBold, _metrics.TitleSize);
@@ -59,12 +59,10 @@ public sealed partial class IslandRenderer
 		_textGlyphFitCache.Clear();
 		_measuredTrackTitle = "";
 		_measuredTrackWidth = 0;
-		_overlayLayout = null;
 		_ellipsizedTextCache.Clear();
 		_previewTextCache.Clear();
 		_wrappedTextCache.Clear();
 		_spacedTextLayoutCache.Clear();
-		_noteLayout = default;
 	}
 
 	private void DisposePanelFonts()

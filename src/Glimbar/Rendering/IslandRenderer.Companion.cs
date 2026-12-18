@@ -208,55 +208,55 @@ public sealed partial class IslandRenderer
 			{
 				case IslandActivity.None:
 					if (content.Idle.Face != IdleFaceKind.Empty)
-						DrawIdleFace(canvas, bounds, controller.CompactOpacity, content, now);
+						_painters.Idle.DrawIdleFace(canvas, bounds, controller.CompactOpacity, content, now);
 					break;
 				case IslandActivity.Media:
 					if (!media.HasSession)
 					{
 						if (content.Idle.Face != IdleFaceKind.Empty)
-							DrawIdleFace(canvas, bounds, controller.CompactOpacity, content, now);
+							_painters.Idle.DrawIdleFace(canvas, bounds, controller.CompactOpacity, content, now);
 						break;
 					}
 					if (mediaIdleFace && content.Idle.Face != IdleFaceKind.Empty)
-						DrawIdleFace(canvas, bounds, controller.CompactOpacity, content, now);
+						_painters.Idle.DrawIdleFace(canvas, bounds, controller.CompactOpacity, content, now);
 					else
 						DrawCompactMedia(canvas, bounds, controller, media, content, nowSeconds);
 					break;
 				case IslandActivity.FocusTimer:
 					if (IsSideDocked())
-						DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.None, content, nowSeconds);
+						_painters.LiveActivities.DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.None, content, nowSeconds);
 					else
-						DrawTimerPill(canvas, bounds, controller.CompactOpacity, content);
+						_painters.LiveActivities.DrawTimerPill(canvas, bounds, controller.CompactOpacity, content);
 					break;
 				case IslandActivity.Call:
 					if (IsSideDocked())
-						DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Call, content, nowSeconds);
+						_painters.LiveActivities.DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Call, content, nowSeconds);
 					else
-						DrawCallStatusRow(canvas, bounds, controller.CompactOpacity, content);
+						_painters.LiveActivities.DrawCallStatusRow(canvas, bounds, controller.CompactOpacity, content);
 					break;
 				case IslandActivity.Recording:
 					if (IsSideDocked())
-						DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Recording, content, nowSeconds);
+						_painters.LiveActivities.DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Recording, content, nowSeconds);
 					else
-						DrawRecordingStatusRow(canvas, bounds, controller.CompactOpacity, content, nowSeconds);
+						_painters.LiveActivities.DrawRecordingStatusRow(canvas, bounds, controller.CompactOpacity, content, nowSeconds);
 					break;
 				case IslandActivity.Download:
 					if (IsSideDocked())
-						DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Download, content, nowSeconds);
+						_painters.LiveActivities.DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Download, content, nowSeconds);
 					else
-						DrawDownloadStatusRow(canvas, bounds, controller.CompactOpacity, content, nowSeconds);
+						_painters.LiveActivities.DrawDownloadStatusRow(canvas, bounds, controller.CompactOpacity, content, nowSeconds);
 					break;
 				case IslandActivity.Export:
 					if (IsSideDocked())
-						DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Export, content, nowSeconds);
+						_painters.LiveActivities.DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Export, content, nowSeconds);
 					else
-						DrawExportStatusRow(canvas, bounds, controller.CompactOpacity, content);
+						_painters.LiveActivities.DrawExportStatusRow(canvas, bounds, controller.CompactOpacity, content);
 					break;
 				case IslandActivity.Agent:
 					if (IsSideDocked())
-						DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Agent, content, nowSeconds);
+						_painters.LiveActivities.DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Agent, content, nowSeconds);
 					else
-						DrawAgentPill(canvas, bounds, controller.CompactOpacity, content, nowSeconds);
+						_painters.Agents.DrawAgentPill(canvas, bounds, controller.CompactOpacity, content, nowSeconds);
 					break;
 			}
 		}
@@ -464,7 +464,7 @@ public sealed partial class IslandRenderer
 			case IslandActivity.FocusTimer:
 				{
 					FocusTimer timer = content.Timer;
-					DrawCircularTimerProgress(canvas, centerX, centerY, diameter / 2f - 3.2f,
+					_painters.LiveActivities.DrawCircularTimerProgress(canvas, centerX, centerY, diameter / 2f - 3.2f,
 						timer.GetProgress(content.TimerNow), opacity, timer.Phase == TimerPhase.Break);
 					IconPainter.DrawCenteredIcon(canvas, timer.IsPaused ? GlimbarIcon.Pause : GlimbarIcon.Timer,
 						centerX, centerY, diameter * 0.36f, foreground);
@@ -528,10 +528,10 @@ public sealed partial class IslandRenderer
 					{
 						float avatarSize = diameter * 0.64f;
 						SKRect avatar = SKRect.Create(centerX - avatarSize / 2f, centerY - avatarSize / 2f, avatarSize, avatarSize);
-						DrawAgentAvatar(canvas, avatar, agent, false, opacity, false);
+						_painters.Agents.DrawAgentAvatar(canvas, avatar, agent, false, opacity, false);
 						if (agent.State == AgentState.Working)
 						{
-							_fillPaint.Color = GetAgentStateColor(agent.State, opacity);
+							_fillPaint.Color = _painters.Agents.GetAgentStateColor(agent.State, opacity);
 							canvas.DrawCircle(centerX + diameter * 0.22f, centerY + diameter * 0.22f, diameter * 0.075f, _fillPaint);
 						}
 					}

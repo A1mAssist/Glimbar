@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using Glimbar.Rendering.Painters;
 
 namespace Glimbar.Rendering;
 
@@ -26,9 +27,8 @@ public sealed partial class IslandRenderer
 
 	public void Dispose()
 	{
+		_painters.DisposeResources();
 		ClearTextShapeCache();
-		ClearGlyphAtlasCache();
-		DisposeFrameGraphResources();
 		ClearFontAndLayoutCaches();
 		_titleShaper?.Dispose();
 		_titleShaper = null;
@@ -71,14 +71,9 @@ public sealed partial class IslandRenderer
 		_recordSheen?.Dispose();
 		_recordLabel?.Dispose();
 		_wavePath?.Dispose();
-		DisposePetSpritePaths();
-		if (_sparklines != null)
-			foreach (var chart in _sparklines) chart.Dispose();
-		ClearPhotoThumbnailCache();
 		ClearWidgetSurfaceCache();
 		ClearChromaImageCache();
 		DisposeChromaCpuSurface();
-		ResetDayClockResources(true);
 		ResetTileCaches(true);
 		if (_previousTrackPath.IsValueCreated)
 		{
@@ -88,7 +83,6 @@ public sealed partial class IslandRenderer
 		{
 			_nextTrackPath.Value.Dispose();
 		}
-		_cameraFrameImage?.Dispose();
 		_ownedArtwork?.Dispose();
 		_ownedArtwork = null;
 		_outgoingFlipArtwork?.Dispose();

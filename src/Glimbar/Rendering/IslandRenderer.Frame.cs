@@ -201,7 +201,7 @@ public sealed partial class IslandRenderer
 		UpdateHudSparkleStart(controller, hud);
 		if (controller.Mode == IslandMode.Overlay || (controller.Mode != IslandMode.Expanded && controller.OverlayActive && controller.HudProgress < 0.999f))
 		{
-			DrawPerformanceOverlay(canvas, islandBounds, controller, content, now, stageWidth - _metrics.StagePadding * 2f);
+			_painters.Overlay.Draw(canvas, islandBounds, controller.HudProgress, content, now, stageWidth - _metrics.StagePadding * 2f);
 		}
 		else
 		{
@@ -261,7 +261,7 @@ public sealed partial class IslandRenderer
 		if (controller.Mode == IslandMode.Idle && controller.CompactOpacity > 0.001f
 			&& (controller.PrimaryActivity == IslandActivity.None || controller.IsIdleFaceVisible))
 		{
-			DrawPrivacyDot(canvas, IsSideDocked() ? SKRect.Create(islandBounds.Left, islandBounds.Bottom - islandBounds.Width, islandBounds.Width + 12f - islandBounds.Width / 2f, islandBounds.Width) : islandBounds, controller.CompactOpacity, content.Privacy);
+			_painters.LiveActivities.DrawPrivacyDot(canvas, IsSideDocked() ? SKRect.Create(islandBounds.Left, islandBounds.Bottom - islandBounds.Width, islandBounds.Width + 12f - islandBounds.Width / 2f, islandBounds.Width) : islandBounds, controller.CompactOpacity, content.Privacy);
 		}
 		if (drawPanel)
 		{
@@ -274,7 +274,7 @@ public sealed partial class IslandRenderer
 						DrawShelfPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
 					case CardPanel.Clipboard:
-						DrawClipboardPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
+						_painters.Clipboard.DrawClipboardPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
 					case CardPanel.Notifications:
 						DrawNoticePanel(canvas, panelBounds, controller.ExpandedOpacity, content);
@@ -283,13 +283,13 @@ public sealed partial class IslandRenderer
 						DrawWidgetsPanel(canvas, panelBounds, controller.ExpandedOpacity, content, now);
 						break;
 					case CardPanel.Call:
-						DrawCallPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
+						_painters.Calls.DrawCallPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
 					case CardPanel.Tiles:
-						DrawTilesPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
+						_painters.Tiles.DrawPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
 					case CardPanel.Controls:
-						DrawControlsPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
+						_painters.Controls.DrawPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
 					case CardPanel.Launcher:
 						{
@@ -297,19 +297,21 @@ public sealed partial class IslandRenderer
 							if (captureKind.HasValue)
 							{
 								CaptureKind capture = captureKind.GetValueOrDefault();
-								DrawCapturePanel(canvas, panelBounds, controller.ExpandedOpacity, content, controller, capture);
+								var captureView = new Painters.CaptureViewState(controller.CaptureGridView, controller.CapturePosition,
+									controller.CaptureTargetIndex, controller.SelectedCaptureIndex, controller.CaptureScrollOffset, controller.CaptureScrollTarget);
+								_painters.Captures.DrawCapturePanel(canvas, panelBounds, controller.ExpandedOpacity, content, captureView, capture);
 							}
 							else
 							{
-								DrawLauncherPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
+								_painters.Launcher.DrawPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 							}
 							break;
 						}
 					case CardPanel.Agents:
-						DrawAgentsPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
+						_painters.Agents.DrawAgentsPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
 					case CardPanel.Proxy:
-						_proxyPainter.DrawPanel(canvas, panelBounds, controller.ExpandedOpacity,
+						_painters.Proxy.DrawPanel(canvas, panelBounds, controller.ExpandedOpacity,
 							content.Proxy, content.ProxyListOpen, content.ProxyScroll, GetPanelPointer(), this);
 						break;
 					case CardPanel.Phone:
@@ -325,7 +327,7 @@ public sealed partial class IslandRenderer
 				canvas.RestoreToCount(panelSaveCount);
 			}
 			DrawPanelTabs(canvas, panelBounds, controller, controller.ExpandedOpacity, content.Launcher.Recording);
-			DrawPrivacyRow(canvas, panelBounds, controller.ExpandedOpacity, content);
+			_painters.LiveActivities.DrawPrivacyRow(canvas, panelBounds, controller.ExpandedOpacity, content, _tabStripLeft);
 			if (!isExpanded)
 			{
 				_hitRegions.RemoveRange(hitsBeforePanel, _hitRegions.Count - hitsBeforePanel);

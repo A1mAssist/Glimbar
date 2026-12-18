@@ -64,7 +64,7 @@ public sealed partial class IslandRenderer
 				DrawNoticeRow(canvas, rect, viewport, layout, opacity, pointer);
 			}
 			if (scrollable)
-				DrawClipboardDivider(canvas, clip, offset > 1, offset < ScrollGeometry.GetScrollRange(height, viewport.Height) - 1);
+				_painters.Scrolling.DrawVerticalEdgeFade(canvas, clip, offset > 1, offset < ScrollGeometry.GetScrollRange(height, viewport.Height) - 1);
 		}
 		finally
 		{

@@ -41,7 +41,7 @@ public sealed partial class IslandRenderer
 				DrawWelcomeCard(canvas, bounds, opacity);
 				break;
 			case HudKind.Reminder:
-				DrawReminderHud(canvas, bounds, opacity, hud);
+				_painters.Reminders.DrawHud(canvas, bounds, opacity, hud);
 				break;
 			case HudKind.TimerDone:
 			case HudKind.Copied:
@@ -138,7 +138,7 @@ public sealed partial class IslandRenderer
 	{
 		float midY = bounds.MidY;
 		float iconX = bounds.Left + 24f;
-		DrawMicIcon(canvas, iconX, midY, 11f, muted, opacity);
+		_painters.LiveActivities.DrawMicIcon(canvas, iconX, midY, 11f, muted, opacity);
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
 		DrawText(canvas, muted ? GlimbarLocalization.Translate("Microphone muted") : GlimbarLocalization.Translate("Microphone on"), iconX + 20f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
 	}
