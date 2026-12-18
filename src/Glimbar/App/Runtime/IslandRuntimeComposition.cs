@@ -1050,7 +1050,6 @@ internal sealed class IslandRuntimeComposition
 	}
 
 	private static void OpenPath(string path) => NotificationCoordinator.OpenPath(path);
-	private bool IsCardWarmUpStarted => _cardWarmUp.Started;
 
 	private void HandleIslandClick(IslandWindow window, Hit hit, float x, float y) => _panelClicks.HandleIslandClick(window, hit, x, y);
 
@@ -1115,11 +1114,6 @@ internal sealed class IslandRuntimeComposition
 	private bool HasForegroundFullscreenContent()
 	{
 		return _display.HasForegroundFullscreenContent();
-	}
-
-	private bool IsOnBatteryPower()
-	{
-		return _display.IsOnBatteryPower();
 	}
 
 	private void ForEachCardPanel(Action<CardPanelController> action)
