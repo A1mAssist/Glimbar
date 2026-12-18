@@ -15,6 +15,7 @@ internal sealed partial class IslandWindow
 	private const long LongPressMs = 450;
 	private const float ListDragThreshold = 6f;
 	private bool _pressActive;
+	private bool _pointerCaptured;
 	private Hit _pressedHit = Hit.None;
 	private long _pressedAtMs;
 	private float? _lastControlListDragY;
@@ -40,7 +41,11 @@ internal sealed partial class IslandWindow
 		Overlay.HitTest = HitTestClient;
 		Overlay.ShouldShowHandCursor = ShouldShowHandCursor;
 		Overlay.LeftButtonChanged += OnLeftButtonChanged;
-		Overlay.MouseCaptureLost += CancelPress;
+		Overlay.MouseCaptureLost += () =>
+		{
+			_pointerCaptured = false;
+			CancelPress();
+		};
 		Overlay.MouseLeft += () =>
 		{
 			if (!RequiresPointerCapture(_pressedHit.Kind))
@@ -117,7 +122,10 @@ internal sealed partial class IslandWindow
 			_pressedAtMs = Environment.TickCount64;
 			_lastControlListDragY = null;
 			if (RequiresPointerCapture(_pressedHit.Kind))
+			{
 				Overlay.CaptureMouse();
+				_pointerCaptured = true;
+			}
 			NeedsRedraw = true;
 			return;
 		}
@@ -127,8 +135,6 @@ internal sealed partial class IslandWindow
 		bool click = _pressActive && _lastControlListDragY is null && (captured || pressed == GetPointerHit());
 		// ReleaseCapture can synchronously deliver WM_CAPTURECHANGED.
 		CancelPress();
-		if (captured)
-			OverlayWindow.ReleaseMouseCapture();
 		if (click)
 			HitClicked?.Invoke(this, pressed, x, y);
 	}
@@ -140,13 +146,18 @@ internal sealed partial class IslandWindow
 
 	private void CancelPress()
 	{
-		if (!_pressActive)
-			return;
-		_pressActive = false;
-		_pressedHit = Hit.None;
-		_lastControlListDragY = null;
-		Renderer.PressedHit = Hit.None;
-		NeedsRedraw = true;
+		bool hadCapture = _pointerCaptured;
+		_pointerCaptured = false;
+		if (_pressActive)
+		{
+			_pressActive = false;
+			_pressedHit = Hit.None;
+			_lastControlListDragY = null;
+			Renderer.PressedHit = Hit.None;
+			NeedsRedraw = true;
+		}
+		if (hadCapture)
+			OverlayWindow.ReleaseMouseCapture();
 	}
 
 	private void CheckLongPress()

@@ -39,9 +39,9 @@ internal sealed partial class IslandWindow
 
 	private void SyncPointerInteractivity()
 	{
-		bool interactivePet = !IsOpen && PanelController.Mode == IslandMode.Idle && Renderer.PetHitAvailable;
+		bool interactivePet = !IsOpen && PanelController.Mode == IslandMode.Idle && IsPointerOverPet;
 		bool interactiveCompanion = !IsOpen && PanelController.Mode == IslandMode.Compact
-			&& PanelController.CompanionActivity != IslandActivity.None;
+			&& PanelController.CompanionActivity != IslandActivity.None && Renderer.CompanionPointer != null;
 		Overlay.SetClickThrough(!IsOpen && !interactivePet && !interactiveCompanion);
 	}
 
