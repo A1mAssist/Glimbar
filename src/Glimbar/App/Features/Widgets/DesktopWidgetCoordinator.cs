@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+using Glimbar.App.Features.Focus;
+using Glimbar.App.Features.Media;
 using Glimbar.App.Features.Proxy;
 using Glimbar.App.Features.Panel;
+using Glimbar.App.Features.Settings;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.Widgets;
@@ -27,17 +30,11 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 	private readonly Action<Action> _postToMainThread;
 	private readonly Action _invalidateIsland;
 	private readonly Action _redrawPrimaryIsland;
-	private readonly Action<string, string> _openSettings;
+  private readonly SettingsCoordinator _settingsCoordinator;
 	private readonly Action<Hit> _handlePrimaryIslandClick;
-	private readonly Action<string?> _showDesktopWidgetLabelEditor;
-	private readonly Func<IslandWindow, float> _getWidgetTileScale;
-	private readonly Func<string, float> _getWidgetPixelScale;
-	private readonly Action<string> _invalidateWidgetName;
-	private readonly Action<WidgetTiles> _queueTileInvalidations;
-	private readonly Action<Action<string>> _drainWidgetInvalidations;
-	private readonly Func<MediaSnapshot> _mediaSnapshot;
-	private readonly Func<SKImage?> _mediaArtwork;
-	private readonly FocusTimer _focusTimer;
+  private readonly WidgetCoordinator _widgetCoordinator;
+  private readonly MediaCoordinator _media;
+  private readonly FocusTimerCoordinator _focusCoordinator;
 	private readonly Func<bool> _chromaOnDesktopWidgets;
 	private readonly Func<double, PanelContent> _buildPanelContent;
 	private readonly Func<double> _uptimeSeconds;
@@ -82,17 +79,11 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		Action<Action> postToMainThread,
 		Action invalidateIsland,
 		Action redrawPrimaryIsland,
-		Action<string, string> openSettings,
+    SettingsCoordinator settingsCoordinator,
 		Action<Hit> handlePrimaryIslandClick,
-		Action<string?> showDesktopWidgetLabelEditor,
-		Func<IslandWindow, float> getWidgetTileScale,
-		Func<string, float> getWidgetPixelScale,
-		Action<string> invalidateWidgetName,
-		Action<WidgetTiles> queueTileInvalidations,
-		Action<Action<string>> drainWidgetInvalidations,
-		Func<MediaSnapshot> mediaSnapshot,
-		Func<SKImage?> mediaArtwork,
-		FocusTimer focusTimer,
+    WidgetCoordinator widgetCoordinator,
+    MediaCoordinator media,
+    FocusTimerCoordinator focus,
 		Func<bool> chromaOnDesktopWidgets,
 		Func<double, PanelContent> buildPanelContent,
 		Func<double> uptimeSeconds,
@@ -107,17 +98,11 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		_postToMainThread = postToMainThread;
 		_invalidateIsland = invalidateIsland;
 		_redrawPrimaryIsland = redrawPrimaryIsland;
-		_openSettings = openSettings;
+    _settingsCoordinator = settingsCoordinator;
 		_handlePrimaryIslandClick = handlePrimaryIslandClick;
-		_showDesktopWidgetLabelEditor = showDesktopWidgetLabelEditor;
-		_getWidgetTileScale = getWidgetTileScale;
-		_getWidgetPixelScale = getWidgetPixelScale;
-		_invalidateWidgetName = invalidateWidgetName;
-		_queueTileInvalidations = queueTileInvalidations;
-		_drainWidgetInvalidations = drainWidgetInvalidations;
-		_mediaSnapshot = mediaSnapshot;
-		_mediaArtwork = mediaArtwork;
-		_focusTimer = focusTimer;
+    _widgetCoordinator = widgetCoordinator;
+    _media = media;
+    _focusCoordinator = focus;
 		_chromaOnDesktopWidgets = chromaOnDesktopWidgets;
 		_buildPanelContent = buildPanelContent;
 		_uptimeSeconds = uptimeSeconds;
@@ -187,7 +172,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 			string key = item.Key;
 			bool visible = _widgets.IsTileVisible(key, fullscreen[..count]);
 			_desktopWidgetVisibilityCache[key] = (now, visible);
-			if (!UpdateWidgetDisplay(key, visible ? _getWidgetPixelScale(key) : null, _hiddenDesktopWidgets, _widgetRenderScaleByWidget))
+      if (!UpdateWidgetDisplay(key, visible ? _widgetCoordinator.GetWidgetPixelScale(key) : null, _hiddenDesktopWidgets, _widgetRenderScaleByWidget))
 				continue;
 			changed = true;
 			_widgetLastRenderedAt.Remove(key);
@@ -221,10 +206,10 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		var window = _islandWindows()[0];
 		bool useLiveFrames = UpdateWidgetBackdrops(window, nowSeconds);
 		bool hasMusic = (_desktopLayout.Visible & (WidgetTiles.MusicCover | WidgetTiles.MusicRecord)) != 0;
-		var media = hasMusic ? _mediaSnapshot() : MediaSnapshot.Empty;
-		var musicState = hasMusic ? WidgetMusicState.From(media, _mediaArtwork()) : default;
+    var media = hasMusic ? _media.Session.Snapshot : MediaSnapshot.Empty;
+    var musicState = hasMusic ? WidgetMusicState.From(media, _media.Artwork) : default;
 		var musicChanged = hasMusic ? musicState.ChangesSince(_widgetMusic) : WidgetTiles.None;
-		bool timerRunning = IsVisible(WidgetTiles.Timer) && _focusTimer.IsRunning();
+    bool timerRunning = IsVisible(WidgetTiles.Timer) && _focusCoordinator.Timer.IsRunning();
 		if (musicChanged == WidgetTiles.None && (!useLiveFrames || _freshDesktopWidgetBackdrops.Count == 0) &&
 			_desktopSchedule.CanWait(nowSeconds, _widgetLastRenderedAt.Count, timerRunning, _chromaOnDesktopWidgets()))
 		{
@@ -252,7 +237,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 			if (plan.Draw)
 			{
 				float scale = _widgetRenderScaleByWidget[key];
-				if (music) window.Renderer.SetMediaSnapshot(media, _mediaArtwork());
+        if (music) window.Renderer.SetMediaSnapshot(media, _media.Artwork);
 				bool drawn = WidgetTypeRules.IsStandalone(tile)
 					? RenderDesktopWidgetText(window, widget, scale)
 					: DrawDesktopTile(window, widget, scale, backdrop, panelFrame.ForDesktop(tile));
@@ -293,13 +278,13 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 	internal void InvalidateWidget(string widgetName)
 	{
 		_desktopSchedule = default;
-		_invalidateWidgetName(widgetName);
+    _widgetCoordinator.InvalidateWidgetName(widgetName);
 		_invalidateIsland();
 	}
 
 	internal void QueueTileRefresh(WidgetTiles tile)
 	{
-		_queueTileInvalidations(tile);
+    _widgetCoordinator.QueueTileInvalidation(tile);
 		_desktopSchedule = default;
 	}
 
@@ -315,7 +300,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		var picture = WidgetTypeRules.IsStandalone(display)
 			? RenderDesktopWidgetTile(window, display)
 			: window.Renderer.RenderWidgetPicture(tile, _buildPanelContent(_uptimeSeconds()),
-				DateTimeOffset.Now, _getWidgetTileScale(window), WidgetBaseScale, default);
+      DateTimeOffset.Now, _widgetCoordinator.GetWidgetTileScale(window), WidgetBaseScale, default);
 		if (picture is null) return;
 
 		string name = tile.ToString();
@@ -447,10 +432,10 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		switch (hit.Kind)
 		{
 			case IslandHit.WidgetSettings:
-				_openSettings("Widgets", NameTagStripper.StripTag(widgetName) == nameof(WidgetTiles.Clock) ? "Clock" : "Widgets");
+      _settingsCoordinator.OpenSettingsSection("Widgets", NameTagStripper.StripTag(widgetName) == nameof(WidgetTiles.Clock) ? "Clock" : "Widgets");
 				return;
 			case IslandHit.TextWidgetEdit:
-				_showDesktopWidgetLabelEditor(widgetName);
+      _widgetCoordinator.ShowDesktopWidgetLabelEditor(widgetName);
 				return;
 			case IslandHit.TodoScroll:
 				AdjustWidgetRowCount(widgetName, (int _, int itemCount, int visibleRows) => WidgetRowMetrics.OffsetForProgress((double)hit.Index / 1000.0, itemCount, visibleRows));
@@ -694,7 +679,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 			_desktopWidgetPressPositions[tile] = new SKPoint((float)(point.X / scale), (float)(point.Y / scale));
 		}
 		else _desktopWidgetPressPositions.TryRemove(tile, out _);
-		_invalidateWidgetName(tile);
+    _widgetCoordinator.InvalidateWidgetName(tile);
 		_invalidateIsland();
 	}
 
@@ -739,7 +724,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 	{
 		var settings = _settingsStore.Current;
 		var now = timestamp ?? DateTimeOffset.Now;
-		float scale = pixelScale ?? _getWidgetTileScale(host);
+    float scale = pixelScale ?? _widgetCoordinator.GetWidgetTileScale(host);
 		int size = sizePercent ?? WidgetTypeRules.DefaultSize(tile, settings.DayClockSize);
 		return tile switch
 		{
@@ -987,7 +972,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 	}
 
 	private void DrainWidgetInvalidations() =>
-		_drainWidgetInvalidations(name => _widgetLastRenderedAt.Remove(name));
+    _widgetCoordinator.DrainInvalidations(name => _widgetLastRenderedAt.Remove(name));
 
 	public void Dispose()
 	{
