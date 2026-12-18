@@ -31,9 +31,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 81,
-      "methods": 89,
-      "nonEmptyLines": 1558
+      "fields": 1,
+      "methods": 5,
+      "nonEmptyLines": 17
     },
     "IslandRenderer": {
       "fields": 89,

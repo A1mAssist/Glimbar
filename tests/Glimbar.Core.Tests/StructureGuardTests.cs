@@ -46,6 +46,19 @@ public sealed class StructureGuardTests
 	}
 
 	[Fact]
+	public void RuntimeEntryStaysWithinBudget()
+	{
+		string root = FindRepositoryRoot();
+		ClassMetrics runtime = Measure(LegacyFiles(root, "IslandController"));
+		Assert.True(runtime.Fields < 40, $"IslandController fields {runtime.Fields} must stay below 40");
+		Assert.True(runtime.NonEmptyLines < 1000, $"IslandController non-empty lines {runtime.NonEmptyLines} must stay below 1000");
+
+		string compositionPath = Path.Combine(root, "src", "Glimbar", "App", "Runtime", "IslandRuntimeComposition.cs");
+		ClassMetrics composition = Measure([compositionPath]);
+		Assert.True(composition.Fields < 40, $"IslandRuntimeComposition fields {composition.Fields} must stay below 40");
+	}
+
+	[Fact]
 	public void CoreProjectHasNoApplicationOrPlatformDependencies()
 	{
 		string root = FindRepositoryRoot();

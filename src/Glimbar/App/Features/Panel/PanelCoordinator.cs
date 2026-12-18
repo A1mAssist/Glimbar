@@ -39,8 +39,6 @@ internal sealed class PanelCoordinator
 	private readonly Func<IslandWindow, int, bool> _scrollControlList;
 	private readonly Action<IslandWindow, CaptureKind, int> _accumulateCaptureWheel;
 	private readonly Action<int, int> _scrollAgentsPanel;
-	private readonly Func<int> _getSelectedHudNoticeIndex;
-	private readonly Action<int> _setSelectedHudNoticeIndex;
 	private readonly Func<bool> _hasTiles;
 	private readonly Action<bool> _setPanelsTilesEnabled;
 	private readonly Action<CardPanel> _selectIslandPanel;
@@ -50,6 +48,9 @@ internal sealed class PanelCoordinator
 
 	private int _panelWheelRemainder;
 	private int _musicWheelRemainder;
+	private volatile int _selectedHudNoticeIndex = -1;
+
+	internal int SelectedHudNoticeIndex { get => _selectedHudNoticeIndex; set => _selectedHudNoticeIndex = value; }
 
 	internal PanelCoordinator(
 		Func<AppSettings> settings,
@@ -72,8 +73,6 @@ internal sealed class PanelCoordinator
 		Func<IslandWindow, int, bool> scrollControlList,
 		Action<IslandWindow, CaptureKind, int> accumulateCaptureWheel,
 		Action<int, int> scrollAgentsPanel,
-		Func<int> selectedHudNoticeIndex,
-		Action<int> setSelectedHudNoticeIndex,
 		Func<bool> hasTiles,
 		Action<bool> setPanelsTilesEnabled,
 		Action<CardPanel> selectIslandPanel,
@@ -101,8 +100,6 @@ internal sealed class PanelCoordinator
 		_scrollControlList = scrollControlList;
 		_accumulateCaptureWheel = accumulateCaptureWheel;
 		_scrollAgentsPanel = scrollAgentsPanel;
-		_getSelectedHudNoticeIndex = selectedHudNoticeIndex;
-		_setSelectedHudNoticeIndex = setSelectedHudNoticeIndex;
 		_hasTiles = hasTiles;
 		_setPanelsTilesEnabled = setPanelsTilesEnabled;
 		_selectIslandPanel = selectIslandPanel;
@@ -298,10 +295,10 @@ internal sealed class PanelCoordinator
 
 	internal void OpenPendingCardPanel()
 	{
-		int selectedPanelIndex = _getSelectedHudNoticeIndex();
+		int selectedPanelIndex = _selectedHudNoticeIndex;
 		if (selectedPanelIndex >= 0)
 		{
-			_setSelectedHudNoticeIndex(-1);
+			_selectedHudNoticeIndex = -1;
 			_setPanelsTilesEnabled(_hasTiles());
 			_selectIslandPanel((CardPanel)selectedPanelIndex);
 			if (_demoMode() is "camera" or "call")

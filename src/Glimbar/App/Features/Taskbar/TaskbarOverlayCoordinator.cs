@@ -798,9 +798,9 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	private void RefreshTaskbarScenes(TaskbarOverlayController primary, BarInputs inputs)
 	{
-		bool reuseApps = IslandController.CanReuseTaskbarApps(_barInputs, inputs);
+		bool reuseApps = TaskbarSceneCoordinator.CanReuseTaskbarApps(_barInputs, inputs);
 		TaskbarScene nextScene = _buildTaskbarScene(inputs);
-		bool reuseLayout = IslandController.CanReuseTaskbarLayout(_taskbarScene, nextScene);
+		bool reuseLayout = TaskbarSceneCoordinator.CanReuseTaskbarLayout(_taskbarScene, nextScene);
 		_taskbarScene = nextScene;
 		if (reuseLayout)
 			primary.NeedsRedraw = true;
@@ -817,7 +817,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				: reuseApps && _taskbarScenesByOverlay.TryGetValue(bar, out var previous) ? previous.Apps
 				: _buildAppsForMonitor(inputs, bar);
 			var scene = _taskbarScene with { Apps = apps, Tray = Array.Empty<TrayIconState>() };
-			bool reuseBarLayout = _taskbarScenesByOverlay.TryGetValue(bar, out var oldScene) && IslandController.CanReuseTaskbarLayout(oldScene, scene);
+			bool reuseBarLayout = _taskbarScenesByOverlay.TryGetValue(bar, out var oldScene) && TaskbarSceneCoordinator.CanReuseTaskbarLayout(oldScene, scene);
 			_taskbarScenesByOverlay[bar] = scene;
 			if (reuseBarLayout)
 				bar.NeedsRedraw = true;

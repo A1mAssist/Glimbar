@@ -37,7 +37,7 @@ internal sealed class DisplayCoordinator
 	private readonly List<IslandWindow> _islandWindows;
 	private readonly Func<double> _nowSeconds;
 	private readonly IslandMetrics _islandMetrics;
-	private readonly Func<bool> _hiddenByUser;
+	private bool _hiddenByUser;
 	private readonly Action<CardPanel> _setLastCardPanel;
 	private readonly Func<bool> _hasPrimaryTaskbarOverlay;
 	private readonly Action<Action<TaskbarOverlayController>> _forEachTaskbarOverlay;
@@ -91,13 +91,13 @@ internal sealed class DisplayCoordinator
 	private bool _exclusiveHintShown;
 
 	private AppSettings _settings => _settingsStore.Current;
+	internal bool HiddenByUser { get => _hiddenByUser; set => _hiddenByUser = value; }
 
 	internal DisplayCoordinator(
 		RuntimeSettingsStore settingsStore,
 		List<IslandWindow> islandWindows,
 		Func<double> nowSeconds,
 		IslandMetrics islandMetrics,
-		Func<bool> hiddenByUser,
 		Action<CardPanel> setLastCardPanel,
 		Func<bool> hasPrimaryTaskbarOverlay,
 		Action<Action<TaskbarOverlayController>> forEachTaskbarOverlay,
@@ -133,7 +133,6 @@ internal sealed class DisplayCoordinator
 		_islandWindows = islandWindows;
 		_nowSeconds = nowSeconds;
 		_islandMetrics = islandMetrics;
-		_hiddenByUser = hiddenByUser;
 		_setLastCardPanel = setLastCardPanel;
 		_hasPrimaryTaskbarOverlay = hasPrimaryTaskbarOverlay;
 		_forEachTaskbarOverlay = forEachTaskbarOverlay;
@@ -333,7 +332,7 @@ internal sealed class DisplayCoordinator
 			Occlusion.Fullscreen => Cover.Fullscreen,
 			Occlusion.Covered => Cover.Covered,
 			_ => Cover.None,
-		}, ruleBehaviour, window.ForegroundWatcher.ForegroundIsGame, window.ForegroundWatcher.ExclusiveFullscreen, _settings.GamerOverlay, hasOverlayItems, _settings.GameStripEverywhere, _settings.HideInFullscreen, _reminders.IsRevealingAt(_nowSeconds()), _hiddenByUser(), _settings.GameStripFullscreen, window.ForegroundWatcher.ForegroundIsFullscreen));
+		}, ruleBehaviour, window.ForegroundWatcher.ForegroundIsGame, window.ForegroundWatcher.ExclusiveFullscreen, _settings.GamerOverlay, hasOverlayItems, _settings.GameStripEverywhere, _settings.HideInFullscreen, _reminders.IsRevealingAt(_nowSeconds()), _hiddenByUser, _settings.GameStripFullscreen, window.ForegroundWatcher.ForegroundIsFullscreen));
 		bool overlayActive = placement.Overlay;
 		if (_demo.Mode == "strip")
 		{
