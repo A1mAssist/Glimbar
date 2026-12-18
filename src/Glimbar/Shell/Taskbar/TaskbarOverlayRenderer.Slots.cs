@@ -13,8 +13,6 @@ public sealed partial class TaskbarOverlayRenderer
 {
 	internal TaskbarSlotAnimation? SlotAnimation { get; set; }
 	private readonly SKPaint _slotFade = new();
-	private static readonly SKColor QuietHoursBackground = new(76, 194, 255);
-	private static readonly SKColor QuietHoursForeground = new(16, 16, 16);
 	private SKPath? _bellGlyphPath;
 	private SKPath? _quietGlyphPath;
 	private SKPaint? _dragFadePaint;
@@ -200,11 +198,7 @@ public sealed partial class TaskbarOverlayRenderer
 			{
 				return;
 			}
-			float side = 21f * zoom;
-			float radius = 4.5f * zoom;
-			var tile = SKRect.Create(bounds.MidX - side / 2f, bounds.MidY - side / 2f, side, side);
-			canvas.DrawRoundRect(tile, radius, radius, Fill(QuietHoursBackground));
-			DrawCenteredGlyph(canvas, quietHours, tile, 14.5f * zoom, QuietHoursForeground);
+			DrawCenteredGlyph(canvas, quietHours, bounds, 16f * zoom, PrimaryColor);
 			return;
 		}
 		SKPath? bell = _bellGlyphPath ??= SegoeFluentGlyphPaths.TryGetRinger();
