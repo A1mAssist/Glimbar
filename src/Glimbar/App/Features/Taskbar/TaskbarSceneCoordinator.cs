@@ -94,6 +94,15 @@ internal sealed class TaskbarSceneCoordinator
 
 	internal Dictionary<TaskbarOverlayController, TaskbarScene> ScenesByOverlay { get; } = new();
 
+	internal TaskbarScene? GetScene(TaskbarOverlayController? bar)
+	{
+		if (bar == null || !ScenesByOverlay.TryGetValue(bar, out TaskbarScene? value))
+		{
+			return PrimaryScene;
+		}
+		return value;
+	}
+
 	private string BuildWindowHandleSignature(ShellState? shell, double nowSeconds, nint foregroundWindow)
 	{
 		if (shell is null || _secondaryTaskbarOverlays.Count == 0 || _taskbarProgressMode() == 0)
