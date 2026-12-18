@@ -77,7 +77,7 @@ public sealed partial class IslandRenderer
 				_painters.FocusTimer.Draw(canvas, bounds, opacity, content, pointer);
 				break;
 			case WidgetTiles.Weather:
-				DrawWeatherWidget(canvas, bounds, opacity, content.Weather);
+				_painters.Weather.DrawWeatherWidget(canvas, bounds, opacity, content.Weather, _widgetPanelOpenedAt);
 				break;
 			case WidgetTiles.Stats:
 				_painters.Stats.Draw(canvas, bounds, opacity, content);
@@ -112,7 +112,7 @@ public sealed partial class IslandRenderer
 				_painters.Clock.DrawAnalogWidget(canvas, bounds, opacity, now);
 				break;
 			case WidgetTiles.PlainWeather:
-				DrawPlainWeatherWidget(canvas, bounds, opacity, content.Weather);
+				_painters.Weather.DrawPlainWeatherWidget(canvas, bounds, opacity, content.Weather);
 				break;
 			case WidgetTiles.Text:
 				_painters.Text.Draw(canvas, bounds, opacity, content.Extras.Words);
@@ -142,10 +142,10 @@ public sealed partial class IslandRenderer
 				_painters.AppTime.Draw(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Air:
-				DrawAirQualityTile(canvas, bounds, opacity, content.Weather);
+				_painters.Weather.DrawAirQualityTile(canvas, bounds, opacity, content.Weather);
 				break;
 			case WidgetTiles.Sun:
-				DrawSunTimesTile(canvas, bounds, opacity, content.Weather, now);
+				_painters.Weather.DrawSunTimesTile(canvas, bounds, opacity, content.Weather, now);
 				break;
 			case WidgetTiles.Progress:
 				_painters.Calendar.DrawTimeProgressWidget(canvas, bounds, opacity, now);

@@ -188,7 +188,6 @@
       "IslandRenderer.AgentAvatars.cs",
       "IslandRenderer.AgentTranscript.cs",
       "IslandRenderer.Agents.cs",
-      "IslandRenderer.AirAndSun.cs",
       "IslandRenderer.Ambience.cs",
       "IslandRenderer.AmbienceField.cs",
       "IslandRenderer.Animation.cs",
@@ -240,8 +239,6 @@
       "IslandRenderer.PanelTabs.cs",
       "IslandRenderer.PerformanceOverlay.cs",
       "IslandRenderer.PetArt.cs",
-      "IslandRenderer.PlainWeather.cs",
-      "IslandRenderer.PlainWeatherLines.cs",
       "IslandRenderer.PowerControls.cs",
       "IslandRenderer.Privacy.cs",
       "IslandRenderer.ProgressStyles.cs",
@@ -257,7 +254,6 @@
       "IslandRenderer.TileGridLayout.cs",
       "IslandRenderer.Tiles.cs",
       "IslandRenderer.TimerPills.cs",
-      "IslandRenderer.Weather.cs",
       "IslandRenderer.WidgetBackdrops.cs",
       "IslandRenderer.WidgetPanel.cs",
       "IslandRenderer.WidgetPictures.cs",
@@ -276,9 +272,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 389,
-      "methods": 691,
-      "nonEmptyLines": 14858
+      "fields": 381,
+      "methods": 667,
+      "nonEmptyLines": 14293
     }
   }
 }

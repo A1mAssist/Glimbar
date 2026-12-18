@@ -82,16 +82,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private readonly Dictionary<(string Text, SKFont Font, float Width, int MaxLines), string[]> _wrappedTextCache = new();
 
-	private SKSurface? _weatherTileSurface;
-
-	private SKFont? _heroFont;
-
-	private SKFont? _subtitleFont;
-
-	private SKFont? _detailFont;
-
-	private float _fontScale = -1f;
-
 	private float _micLevel;
 
 	private float _outputLevel;
@@ -139,7 +129,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private ControlListKind _lastControlListKind;
 
-	private static readonly SKColor _nightLightOrange = new SKColor(byte.MaxValue, 159, 10);
+	private static readonly SKColor _nightLightOrange = IslandPaintColors.NightLightOrange;
 
 	private static readonly SKColor _focusPurple = new SKColor(191, 90, 242);
 
@@ -656,6 +646,8 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	void IIslandPaintContext.ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => ClipRoundRect(canvas, rect, radius);
 	SKPaint IIslandPaintContext.GetSolidPaintForColor(SKColor color) => GetSolidPaintForColor(color);
 	SKRect IIslandPaintContext.GetAspectFillRect(SKImage image, SKRect bounds) => GetAspectFillRect(image, bounds);
+	SKPaint IIslandPaintContext.GetGlowPaintForColor(float blurRadius, SKColor color) => GetGlowPaintForColor(blurRadius, color);
+	bool IIslandPaintContext.CanRenderWithTypeface(string text, SKFont font) => CanRenderWithTypeface(text, font);
 	TilePicture? IIslandPaintContext.RenderTileToReusableSurface(ref SKSurface? surface, float width, float height,
 		float scale, Action<SKCanvas> draw) => RenderTileToReusableSurface(ref surface, width, height, scale, draw);
 	SKPaint IProxyPaintContext.FillPaint => _fillPaint;

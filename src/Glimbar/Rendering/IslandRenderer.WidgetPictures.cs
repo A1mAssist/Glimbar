@@ -5,6 +5,9 @@ using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Graphics;
 using Glimbar.Rendering.Painters;
+using Glimbar.Scene;
+using Glimbar.Services;
+using Glimbar.Windowing;
 using SkiaSharp;
 
 namespace Glimbar.Rendering;
@@ -37,6 +40,13 @@ public sealed partial class IslandRenderer
 
 	public TilePicture? RenderDayClockPicture(DateTimeOffset now, float deviceScale, int sizePercent, string inkColor, string style = "classic") =>
 		_painters.Calendar.RenderDayClockPicture(now, deviceScale, sizePercent, inkColor, style);
+
+	public static string GetWeatherPictureKey(WeatherSnapshot weather) => WeatherPainter.GetWeatherPictureKey(weather);
+
+	private static GlimbarIcon GetWeatherGlyph(WeatherIcon icon) => WeatherPainter.GetWeatherGlyph(icon);
+
+	public TilePicture? RenderWeatherPicture(WeatherSnapshot weather, float deviceScale, int sizePercent, string inkColor) =>
+		_painters.Weather.RenderWeatherPicture(weather, deviceScale, sizePercent, inkColor);
 
 	public TilePicture? RenderWidgetPicture(WidgetTiles tile, PanelContent content, DateTimeOffset now,
 		float pixelScale, float sizeScale = 1f, DesktopView? desktop = null)
@@ -163,14 +173,11 @@ public sealed partial class IslandRenderer
 
 	private void ResetTileCaches(bool releaseSurfaces)
 	{
-		DisposeWeatherFonts();
 		if (!releaseSurfaces) return;
 		_widgetShadowPaint?.Dispose();
 		_backgroundCopyPaint?.Dispose();
 		foreach (var entry in _widgetBackgrounds) entry.Value.Image?.Dispose();
 		_widgetBackgrounds.Clear();
-		_weatherTileSurface?.Dispose();
-		_weatherTileSurface = null;
 	}
 
 	private SKColor ResolveTileInkColor(string preset) =>
