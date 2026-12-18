@@ -484,9 +484,8 @@ internal sealed class IslandRuntimeComposition
 			PostToMainThread,
 			() => _redraw.Request(),
 			InvalidateIsland,
-			_settingsCoordinator.OpenSettingsSection,
-			focus.Toggle,
-			focus.Timer,
+			_settingsCoordinator,
+			focus,
 			active => ForEachCardPanel(panel => panel.SetFocusTimerActive(active)),
 			WindowServices.Widgets,
 			WindowServices.TodoEditor,
@@ -499,7 +498,7 @@ internal sealed class IslandRuntimeComposition
 			connectivity,
 			nowSeconds => panelSnapshot!.Build(nowSeconds),
 			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			() => _mediaSession.Snapshot.IsPlaying,
+			_media,
 			visible => backgroundServices.SetPriceTickerPanelVisible(visible));
 		desktopWidgets = new DesktopWidgetCoordinator(
 			_settingsStore,
