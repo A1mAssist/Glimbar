@@ -48,6 +48,7 @@ using Glimbar.App.Features.Focus;
 using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Media;
 using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.Start;
 using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
 using Glimbar.Platform.Interop;
@@ -141,6 +142,8 @@ internal sealed partial class IslandController : IDisposable
 	private readonly AudioCoordinator _audio;
 	private readonly QuickSettingsCoordinator _quickSettings;
 	private readonly ControlListCoordinator _controlList;
+	private readonly StartCoordinator _start;
+	private readonly HotkeyCoordinator _hotkeys;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -168,6 +171,29 @@ internal sealed partial class IslandController : IDisposable
 	private LyricsDrawerWidget? _lyricsDrawer => _media.LyricsDrawer;
 	private SKImage? _mediaArtwork => _media.Artwork;
 	private int _mediaArtworkVersion => _media.ArtworkVersion;
+
+	// Taskbar, tray and shutdown callers still use these members; the Start coordinators own them.
+	private PinnedAppLauncher _pinnedAppLauncher => _start.PinnedAppLauncher;
+
+	private StartLaunch? _pendingStartLaunch
+	{
+		get => _start.PendingLaunch;
+		set => _start.PendingLaunch = value;
+	}
+
+	private bool _startMenuClickTrackingEnabled
+	{
+		get => _start.StartMenuClickTrackingEnabled;
+		set => _start.StartMenuClickTrackingEnabled = value;
+	}
+
+	private void OpenStartMenu() => _start.OpenStartMenu();
+	private void TrackStartLaunch(double nowSeconds) => _start.TrackStartLaunch(nowSeconds);
+	private bool CanShowStartMenuOverlay() => _start.CanShowStartMenuOverlay();
+	private bool TryShowStartMenuFromTaskbarClick() => _start.TryShowStartMenuFromTaskbarClick();
+	private bool TryOpenStartMenuWithinTimeout() => _start.TryOpenStartMenuWithinTimeout();
+	private void LaunchPinnedApp(int index) => _start.LaunchPinnedApp(index);
+	private void HandleGlobalHotkeyAction(string action) => _hotkeys.HandleGlobalHotkeyAction(action);
 
 	private ConcurrentQueue<Func<AppSettings, AppSettings>> _pendingSettingsUpdates => _settingsStore.PendingEdits;
 
@@ -227,8 +253,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly ExportFolderWatcher _exportFolderWatcher;
 
-	private readonly PinnedAppLauncher _pinnedAppLauncher = new PinnedAppLauncher();
-
 	private readonly object _tileBoardLock = new object();
 
 	private volatile TileBoard _tileBoard = TileBoard.Empty;
@@ -245,12 +269,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private volatile int _selectedHudNoticeIndex = -1;
 
-	private StartLaunch? _pendingStartLaunch;
-
-	private nint _lastStartForegroundWindow;
-
-	private bool _lastStartForegroundWasTaskbar;
-
 	private string _lastTaskbarLaunchName = "";
 
 	private long _lastTaskbarLaunchTicks;
@@ -262,10 +280,6 @@ internal sealed partial class IslandController : IDisposable
 	private volatile bool _taskbarHookActive;
 
 	private volatile bool _taskbarNumberKeysEnabled;
-
-	private volatile bool _startMenuClickTrackingEnabled;
-
-	private long _startMenuClickTick = -1L;
 
 	private bool _startMenuEscapeSent;
 
@@ -966,9 +980,50 @@ internal sealed partial class IslandController : IDisposable
 			InvalidateIsland,
 			text => WindowServices.Settings.WallpaperStatusText = text,
 			TraceRenderLoop);
+		_start = new StartCoordinator(
+			() => _settings,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			PostToMainThread,
+			() => _primaryTaskbarOverlay,
+			() => _secondaryTaskbarOverlays.Count,
+			GetTaskbarWindowHandle,
+			() => ActiveTaskbarOverlay,
+			() => _taskbarShellHost?.ShellState.Windows ?? Array.Empty<TaskWindow>(),
+			() => _taskbarProgressMode != 0,
+			() => Volatile.Read(in _taskbarNumberKeyWindowHooked),
+			IsWindowUnderCursor,
+			IslandController.IsTaskbarInputTimely,
+			(settings, anchor, actions, timing) => WindowServices.StartMenu.Toggle(settings, anchor, actions, timing),
+			(settings, target, fallback) => WindowServices.Dialogs.ConfirmStoreAppUninstall(settings, target, fallback),
+			MutateTaskbarPins,
+			QueueSettingsEdit,
+			() => _islandWindows,
+			(title, body, onClick, seconds, glyph) => _notifications.Show(title, body, onClick, seconds, glyph),
+			(settings, prompt, onSelected) => WindowServices.ApplicationPicker.ShowAppSlotPicker(settings, prompt, onSelected));
+		_hotkeys = new HotkeyCoordinator(
+			_start.LaunchPinnedApp,
+			() => _hiddenByUser,
+			hidden => _hiddenByUser = hidden,
+			() => IslandWindow,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			() => _mediaSession.TogglePlayPause(),
+			_focus.Toggle,
+			_audio.RequestMuteToggle,
+			_audio.SwitchDefaultAudioOutput,
+			_power.ShowPowerModeNotice,
+			_clipboard.PickScreenColour,
+			_capture.TakeScreenshot,
+			_capture.ToggleScreenRecording,
+			_reminders.ShowNewReminderInput,
+			() =>
+			{
+				if (_notifications.GetHoveredNotice() is { } hovered)
+					_notifications.RemoveNotice(hovered);
+			},
+			InvalidateIsland);
 		_panelContent = new PanelContentCache(
 			_calendarSubscriptionService,
-			_pinnedAppLauncher,
+			_start.PinnedAppLauncher,
 			_capture,
 			_shelf,
 			AudioCoordinator.CreateDemoCalendarEvents);
@@ -1025,7 +1080,7 @@ internal sealed partial class IslandController : IDisposable
 			HandleWidgetClick,
 			hit => _reminders.HandleClick(hit),
 			_agents.HandlePanelHit,
-			SetPinnedAppSlot,
+			_start.SetPinnedAppSlot,
 			_capture.HandlePanelClick,
 			controlClicks.HandleControlClick,
 			(window, hit) => _audio.HandleCallClick(window, hit,
