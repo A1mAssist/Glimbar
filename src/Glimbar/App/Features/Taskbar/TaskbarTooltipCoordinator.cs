@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using Glimbar.App.Features.Connectivity;
+using Glimbar.Configuration;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Services;
@@ -8,26 +9,50 @@ using Glimbar.Services.Integrations;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
 
-namespace Glimbar.App;
+namespace Glimbar.App.Features.Taskbar;
 
-internal sealed partial class IslandController
+// Tooltip labels and compact status strings shown by the taskbar and its app flyouts.
+internal sealed class TaskbarTooltipCoordinator
 {
-	private string? GetTaskbarSlotTooltip(TaskbarOverlayController bar, TaskbarSlot slot, TaskbarScene scene)
+	private readonly Func<AppSettings> _settings;
+	private readonly Func<MediaSnapshot> _mediaSnapshot;
+	private readonly Func<int> _batterySeconds;
+	private readonly Func<string?> _keyboardLayoutName;
+	private readonly Func<TaskbarPreviewController?> _taskbarPreviewController;
+	private readonly Func<PreviewTarget?> _activePreviewTarget;
+
+	internal TaskbarTooltipCoordinator(
+		Func<AppSettings> settings,
+		Func<MediaSnapshot> mediaSnapshot,
+		Func<int> batterySeconds,
+		Func<string?> keyboardLayoutName,
+		Func<TaskbarPreviewController?> taskbarPreviewController,
+		Func<PreviewTarget?> activePreviewTarget)
+	{
+		_settings = settings;
+		_mediaSnapshot = mediaSnapshot;
+		_batterySeconds = batterySeconds;
+		_keyboardLayoutName = keyboardLayoutName;
+		_taskbarPreviewController = taskbarPreviewController;
+		_activePreviewTarget = activePreviewTarget;
+	}
+
+	internal string? GetTaskbarSlotTooltip(TaskbarOverlayController bar, TaskbarSlot slot, TaskbarScene scene)
 	{
 		return slot.Kind switch
 		{
 			TaskbarSlotKind.Start => GlimbarLocalization.Translate("Start"),
 			TaskbarSlotKind.App when slot.Index < scene.Apps.Count => IsTaskbarPreviewShowing(bar, scene.Apps[slot.Index])
 				? null : GetTaskbarAppDisplayName(scene.Apps[slot.Index]),
-			TaskbarSlotKind.Extra when slot.Index == 0 => FormatTaskbarMediaTooltip(_mediaSession.Snapshot),
+			TaskbarSlotKind.Extra when slot.Index == 0 => FormatTaskbarMediaTooltip(_mediaSnapshot()),
 			TaskbarSlotKind.Extra => GlimbarLocalization.Translate("Focus timer"),
 			TaskbarSlotKind.Tray when slot.Index < scene.Tray.Count => scene.Tray[slot.Index].Title,
 			TaskbarSlotKind.TrayMore => GlimbarLocalization.Translate("Show hidden icons"),
 			TaskbarSlotKind.AppsMore => GlimbarLocalization.Translate("More apps"),
-			TaskbarSlotKind.Quick => FormatQuickStatusTooltip(scene.Quick, _power.Snapshot.SecondsRemaining),
+			TaskbarSlotKind.Quick => FormatQuickStatusTooltip(scene.Quick, _batterySeconds()),
 			TaskbarSlotKind.Clock => scene.Now.ToString("D", CultureInfo.CurrentCulture),
 			TaskbarSlotKind.Bell => GlimbarLocalization.Translate("Notifications"),
-			TaskbarSlotKind.Input => _quickSettings.KeyboardLayoutName,
+			TaskbarSlotKind.Input => _keyboardLayoutName(),
 			TaskbarSlotKind.Desktop => GlimbarLocalization.Translate("Show desktop"),
 			_ => null
 		};
@@ -35,9 +60,9 @@ internal sealed partial class IslandController
 
 	private bool IsTaskbarPreviewShowing(TaskbarOverlayController bar, TaskbarApp app)
 	{
-		return _settings.TaskbarPreviews && app.IsRunning && app.Windows.Count > 0
-			&& _taskbarPreviewController?.IsOpenOrOnScreen() == true
-			&& _activePreviewTarget is { } target
+		return _settings().TaskbarPreviews && app.IsRunning && app.Windows.Count > 0
+			&& _taskbarPreviewController()?.IsOpenOrOnScreen() == true
+			&& _activePreviewTarget() is { } target
 			&& ReferenceEquals(target.Bar, bar)
 			&& string.Equals(target.AppKey, app.AppKey, StringComparison.Ordinal);
 	}
@@ -74,7 +99,7 @@ internal sealed partial class IslandController
 		return string.IsNullOrEmpty(remaining) ? $"{summary} · {battery}" : $"{battery} · {remaining} · {summary}";
 	}
 
-	private static string GetTaskbarAppDisplayName(TaskbarApp app)
+	internal static string GetTaskbarAppDisplayName(TaskbarApp app)
 	{
 		return app.Windows.Count switch
 		{
@@ -83,5 +108,4 @@ internal sealed partial class IslandController
 			_ => GlimbarLocalization.TranslateFormat("{0} · {1} windows", app.Name, app.Windows.Count),
 		};
 	}
-
 }
