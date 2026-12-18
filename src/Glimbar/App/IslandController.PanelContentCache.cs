@@ -98,7 +98,7 @@ internal sealed partial class IslandController
 
 	private IReadOnlyList<CalendarEvent> GetPanelCalendarEvents(DateTimeOffset now)
 	{
-		if (DemoMode == "devices")
+		if (_demo.Mode == "devices")
 		{
 			_panelCalendarSource = null;
 			_calendarEvents = CreateDemoCalendarEvents();

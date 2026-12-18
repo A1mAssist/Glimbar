@@ -214,11 +214,11 @@ internal sealed partial class IslandController
 				cardPanel.SetTilesEnabled(_tileBoard.Count > 0);
 			});
 			IslandWindow.PanelController.SelectPanel((CardPanel)selectedPanelIndex);
-			if (DemoMode is "camera" or "call")
+			if (_demo.Mode is "camera" or "call")
 			{
 				_callPreview = true;
 			}
-			if (DemoMode != "timer")
+			if (_demo.Mode != "timer")
 			{
 				IslandWindow.SetOpenWithGracePeriod(true, _uptimeStopwatch.Elapsed.TotalSeconds, "the demo");
 			}

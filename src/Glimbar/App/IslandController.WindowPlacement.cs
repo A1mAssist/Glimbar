@@ -41,7 +41,7 @@ internal sealed partial class IslandController
 			_ => Cover.None,
 		}, ruleBehaviour, window.ForegroundWatcher.ForegroundIsGame, window.ForegroundWatcher.ExclusiveFullscreen, _settings.GamerOverlay, hasOverlayItems, _settings.GameStripEverywhere, _settings.HideInFullscreen, _reminders.IsRevealingAt(_uptimeStopwatch.Elapsed.TotalSeconds), _hiddenByUser, _settings.GameStripFullscreen, window.ForegroundWatcher.ForegroundIsFullscreen));
 		bool overlayActive = placement.Overlay;
-		if (DemoMode == "strip")
+		if (_demo.Mode == "strip")
 		{
 			overlayActive = hasOverlayItems;
 		}

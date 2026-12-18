@@ -19,10 +19,6 @@
       "IslandController.CardWarmUp.cs",
       "IslandController.CardWarmUpSession.cs",
       "IslandController.ControlLists.cs",
-      "IslandController.Demo.Cards.cs",
-      "IslandController.Demo.Files.cs",
-      "IslandController.Demo.Hud.cs",
-      "IslandController.Demo.cs",
       "IslandController.DesktopSnow.cs",
       "IslandController.DesktopWidgets.cs",
       "IslandController.DeviceEvents.cs",
@@ -198,9 +194,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 564,
-      "methods": 701,
-      "nonEmptyLines": 15064
+      "fields": 558,
+      "methods": 676,
+      "nonEmptyLines": 14722
     },
     "IslandRenderer": {
       "fields": 447,

@@ -94,7 +94,7 @@ internal static class Program
 			activation.Start(controller.OpenSettingsFromExternalLaunch);
 			StartupProfiler.RecordCheckpoint("App made");
 
-			controller.DemoMode = StartupCommandLine.GetDemoMode(arguments);
+			controller.ConfigureDemo(StartupCommandLine.GetDemoMode(arguments));
 			controller.OpenSettingsOnStartup = StartupCommandLine.HasSettingsArgument(arguments);
 
 			int exitCode = controller.Run();

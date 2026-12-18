@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using Glimbar.Core.Activities;
+using Glimbar.App.Features.Demo;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Widgets;
 using Glimbar.Platform;
@@ -560,7 +561,7 @@ internal sealed partial class IslandController
 		return statsVisible || _focusTimer.IsRunning() || IsIdleOrStatsVisible() || HasLiveWidgetPanel() ||
 			HasNonIdleAgentSession() || _activeDurationTracker.IsSessionActive || _downloadFolderWatcher.NeedsPolling() ||
 			_exportFolderWatcher.NeedsPolling() || _screenRecorder.IsRecording() ||
-			DemoRecording || IsMediaVisibleOnVisibleWindow(true);
+			DemoEnvironment.Recording || IsMediaVisibleOnVisibleWindow(true);
 	}
 
 	private bool HasVisibleIslandWindow()

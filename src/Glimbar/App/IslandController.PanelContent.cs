@@ -1,5 +1,6 @@
 using System;
 using Glimbar.App.Features.Proxy;
+using Glimbar.App.Features.Demo;
 using System.Collections.Generic;
 using System.Linq;
 using Glimbar.Core.Clipboard;
@@ -117,7 +118,7 @@ internal sealed partial class IslandController
 			Ticker: quotes,
 			TickerStatus: GetPanelTickerStatus(quotes),
 			Tiles: _tileBoard.Tiles,
-			Phone: DemoMode == "phone" ? _phoneShare.DemoState with { Receiving = _phoneShare.Receiving } : _phoneShare.GetShareState(),
+			Phone: _demo.Mode == "phone" ? _phoneShare.DemoState with { Receiving = _phoneShare.Receiving } : _phoneShare.GetShareState(),
 			Controls: controls,
 			Launcher: GetPanelLauncherState(),
 			Downloads: _downloadFolderWatcher.ActiveDownloads,
@@ -134,7 +135,7 @@ internal sealed partial class IslandController
 			ShelfThumbnail: _shelfThumbnail ??= _shelfThumbnailCache.GetOrRequest,
 			ShelfScroll: Math.Clamp(_shelfScroll, 0f, Math.Max(0, _shelfItems.Count - 1)),
 			ClipboardFilter: _clipFilter,
-			Snippets: DemoMode == "clipboard" && _settings.Snippets.Count == 0 ? DemoSnippets : _settings.Snippets,
+			Snippets: _demo.Mode == "clipboard" && _settings.Snippets.Count == 0 ? DemoCoordinator.Snippets : _settings.Snippets,
 			Extras: BuildWidgetExtras(now),
 			NoticeOpen: _selectedNotice,
 			PrivacyApps: _settings.ShowPrivacyIndicator ? _privacyConsentMonitor.FilteredSensorUses : null,
@@ -144,7 +145,7 @@ internal sealed partial class IslandController
 			NoticeExpanded: _noticeGroups.Expanded,
 			FrameTimes: fullscreen && _settings.OverlayFrametime ? _fpsCounterPermission.FrameTimes : null,
 			DownloadFraction: GetDownloadFraction(nowSeconds),
-			Proxy: DemoMode == "proxy" ? ProxyCoordinator.CreateDemoSnapshot(nowSeconds) : _proxyCoordinator.Snapshot,
+			Proxy: _demo.Mode == "proxy" ? ProxyCoordinator.CreateDemoSnapshot(nowSeconds) : _proxyCoordinator.Snapshot,
 			ProxyListOpen: _proxyCoordinator.NodeListOpen,
 			ProxyScroll: _proxyCoordinator.NodeScroll);
 	}
@@ -173,7 +174,7 @@ internal sealed partial class IslandController
 	private RecordingActivity GetRecordingState()
 	{
 		bool recording = _screenRecorder.IsRecording();
-		return recording || DemoRecording
+		return recording || DemoEnvironment.Recording
 			? new RecordingActivity(true, recording ? _screenRecorder.StartTimeSeconds : 0)
 			: RecordingActivity.Empty;
 	}

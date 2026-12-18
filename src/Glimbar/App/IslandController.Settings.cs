@@ -106,7 +106,7 @@ internal sealed partial class IslandController
 			ApplyPanelGeometry(window.PanelController, settings);
 			window.PanelController.SetIdleWidth(IdleFaceCatalog.GetMinWidth(IdleFaceCatalog.ParseFaceKind(settings.IdleShows), IslandMetrics.Default.IdleWidth));
 			window.PanelController.SetOverlayWidth(ComputeOverlayStripWidth(settings, window));
-			ApplyPanelAvailability(window.PanelController, settings, DemoMode == "agents", DemoMode == "proxy");
+			ApplyPanelAvailability(window.PanelController, settings, _demo.Mode == "agents", _demo.Mode == "proxy");
 		}
 		ApplyWindowLayoutChanges(settings, previous);
 		ApplyServicePreferences(settings, previous);
@@ -304,9 +304,9 @@ internal sealed partial class IslandController
 		else
 			_weatherService.Configure(location, settings.WeatherLatitude, settings.WeatherLongitude, settings.WeatherFahrenheit);
 		_lyricsService.SetEnabled(settings.ShowLyrics);
-		bool proxyEnabled = DemoMode != "proxy" &&
+		bool proxyEnabled = _demo.Mode != "proxy" &&
 			(settings.ProxyPanel || IsWidgetEnabled(settings, WidgetTiles.Proxy));
-		bool proxyWasEnabled = previous is not null && DemoMode != "proxy" &&
+		bool proxyWasEnabled = previous is not null && _demo.Mode != "proxy" &&
 			(previous.ProxyPanel || IsWidgetEnabled(previous, WidgetTiles.Proxy));
 		if (previous is null || settings.ProxyPanel != previous.ProxyPanel
 			|| proxyEnabled != proxyWasEnabled

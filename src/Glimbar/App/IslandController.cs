@@ -35,6 +35,7 @@ using Glimbar.App.Features.PhoneShare;
 using Glimbar.App.Features.Reminders;
 using Glimbar.App.Features.Updates;
 using Glimbar.App.Features.AltTab;
+using Glimbar.App.Features.Demo;
 using Glimbar.App.Runtime;
 using Glimbar.Platform.Interop;
 using Glimbar.Widgets;
@@ -265,6 +266,7 @@ internal sealed partial class IslandController : IDisposable
 	private readonly OnboardingCoordinator _onboarding;
 	private readonly PhoneShareCoordinator _phoneShare;
 	private readonly UpdateCoordinator _updates;
+	private readonly DemoCoordinator _demo;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -350,13 +352,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private ClipFilter _clipFilter;
 
-	private static readonly Snippet[] DemoSnippets = new Snippet[3]
-	{
-		new Snippet("Home address", "12 Long Street\nLeeds LS1 4AB"),
-		new Snippet("Thanks", "Thanks so much, I'll get back to you by Friday."),
-		new Snippet("Standup link", "https://meet.example.org/standup")
-	};
-
 	private float _noticeScrollOffset;
 
 	private NoticeEntry? _selectedNotice;
@@ -406,8 +401,6 @@ internal sealed partial class IslandController : IDisposable
 	private volatile bool _renderLoopRunning = true;
 
 	private string _shutdownReason = "";
-
-	public string? DemoMode { get; set; }
 
 	public bool OpenSettingsOnStartup { get; set; }
 
@@ -549,8 +542,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private IslandWindow? _brightnessDragWindow;
 
-	private static readonly bool DemoDesktop = Environment.GetEnvironmentVariable("GLIMBAR_DEMO_DESKTOP") == "1";
-
 	private double _nextClipboardPruneAt;
 
 	private string _audioInputName = "";
@@ -565,8 +556,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private static readonly bool CaptureGlassSnapshot = Environment.GetEnvironmentVariable("GLIMBAR_GLASS_SNAPSHOT") == "1";
 
-	private static readonly string DemoCallState;
-
 	private double _nextOverlayModuleCheckAt;
 
 	private int _overlayModuleScanPending;
@@ -574,8 +563,6 @@ internal sealed partial class IslandController : IDisposable
 	private readonly HashSet<string> _detectedOverlayModules = new HashSet<string>();
 
 	private static readonly AppDirectories AppLocations;
-
-	private static readonly bool DemoRecording;
 
 	private LockState? _lastLockState;
 
@@ -941,6 +928,7 @@ internal sealed partial class IslandController : IDisposable
 
 	public IslandController()
 	{
+		DemoCoordinator demo = null!;
 		_settingsStore = new RuntimeSettingsStore(RuntimeSettingsStore.LoadStartupSettings(), OnSettingsSaveFailed);
 		_snowSimulation = new SnowSimulation(() => WindowServices.Widgets.RefreshWidgetTopmost(), hwnd => WindowServices.Widgets.IsOwnedTileWindow(hwnd));
 		StartupProfiler.RecordCheckpoint("App's fields made");
@@ -998,14 +986,14 @@ internal sealed partial class IslandController : IDisposable
 		_updates = new UpdateCoordinator(
 			() => _settings,
 			() => _shutdownReason,
-			() => DemoMode is not null,
+			() => demo.Mode is not null,
 			PostToMainThread,
 			(title, body, action) => ShowNotification(title, body, action, 8f, NoticeGlyph.Download),
 			OpenSettingsSection);
 		_onboarding = new OnboardingCoordinator(
 			() => _settings,
 			() => OpenSettingsOnStartup,
-			() => DemoMode,
+			() => demo.Mode,
 			() =>
 			{
 				_settingsStore.Replace(_settings with { HasSeenWelcome = true });
@@ -1031,7 +1019,7 @@ internal sealed partial class IslandController : IDisposable
 			() => _taskbarScene, WindowServices.WelcomeTour, WindowServices.Settings);
 		_phoneShare = new PhoneShareCoordinator(
 			() => _settings,
-			() => DemoMode,
+			() => demo.Mode,
 			() => _shelfItemsSnapshot,
 			() => _clipboardHistoryStore.Entries,
 			() => _clipboardHistoryStore.CurrentEntryKey,
@@ -1050,14 +1038,49 @@ internal sealed partial class IslandController : IDisposable
 			},
 			path => _incomingPhoneFiles.Enqueue(path),
 			text => _incomingClipboardTexts.Enqueue(text));
+		demo = new DemoCoordinator(
+			() => _settings,
+			settings => _settingsStore.Set(settings),
+			ApplySettings,
+			() => _reminders.ApplyLayout(),
+			OpenSettingsWindow,
+			target => WindowServices.Settings.PendingSettingsTarget = target,
+			() => _onboarding.StartTour(),
+			text => _reminders.ShowNewReminderInput(text),
+			reminder => _reminders.AddReminder(reminder),
+			on => WindowServices.Widgets.UseWpfTopmostForWidgets = on,
+			RestoreDesktopWidgets,
+			ForEachCardPanel,
+			ToggleFocusTimer,
+			InvalidateIsland,
+			index => _selectedHudNoticeIndex = index,
+			seconds => _phoneShare.Open(IslandWindow, false, seconds),
+			() => _phoneShare.ShowCloseConfirm(),
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			paths => _shelfPathsBeingAdded.UnionWith(paths),
+			paths => _shelfPathsBeingAdded.ExceptWith(paths),
+			paths => _shelfService.AddPaths(paths),
+			items => _clipboardHistoryStore.SeedTexts(items),
+			(path, width, height) => _clipboardHistoryStore.SeedImage(path, width, height),
+			paths => _clipboardHistoryStore.SeedFiles(paths),
+			filter => _clipFilter = filter,
+			(tiles, now) =>
+			{
+				foreach (TilePayload tile in tiles)
+					_tileBoard = _tileBoard.Upsert(tile, now);
+			},
+			item => _noticeQueue.Enqueue(item),
+			(item, onClick) => EnqueueHudNotice(item, onClick),
+			device => _connectedBluetoothDevice = device,
+			ShowHud,
+			RunAfterDelay,
+			PostToMainThread);
+		_demo = demo;
 	}
 
 	static IslandController()
 	{
-		string? call = Environment.GetEnvironmentVariable("GLIMBAR_DEMO_CALL");
-		DemoCallState = call is "live" or "muted" ? call : "";
 		AppLocations = new AppDirectories(Environment.GetFolderPath(Environment.SpecialFolder.Windows), AppContext.BaseDirectory, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-		DemoRecording = Environment.GetEnvironmentVariable("GLIMBAR_DEMO_REC") == "1";
 		TraceMemory = Environment.GetEnvironmentVariable("GLIMBAR_MEM_DEBUG") == "1";
 		QuickSettingsWindowsBuild = ((Environment.GetEnvironmentVariable("GLIMBAR_TEST_WINDOWS10_QUICK") == "1") ? 19045 : Environment.OSVersion.Version.Build);
 		WindowTitleBuffer = new char[64];
