@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Glimbar.Core.Activities;
+using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
 using Glimbar.Scene;
@@ -16,6 +17,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 	private readonly Func<AppSettings> _settings;
 	private readonly Func<double> _elapsedSeconds;
 	private readonly Func<IReadOnlyList<IslandWindow>> _windows;
+	private readonly LiquidMorphService _liquidMorph;
 	private readonly Action _requestRedraw;
 	private readonly Action _invalidateIsland;
 	private readonly Action<Func<AppSettings, AppSettings>> _queueSettingsEdit;
@@ -47,6 +49,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 		Func<AppSettings> settings,
 		Func<double> elapsedSeconds,
 		Func<IReadOnlyList<IslandWindow>> windows,
+		LiquidMorphService liquidMorph,
 		Action requestRedraw,
 		Action invalidateIsland,
 		Action<Func<AppSettings, AppSettings>> queueSettingsEdit,
@@ -63,6 +66,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 		_settings = settings;
 		_elapsedSeconds = elapsedSeconds;
 		_windows = windows;
+		_liquidMorph = liquidMorph;
 		_requestRedraw = requestRedraw;
 		_invalidateIsland = invalidateIsland;
 		_queueSettingsEdit = queueSettingsEdit;

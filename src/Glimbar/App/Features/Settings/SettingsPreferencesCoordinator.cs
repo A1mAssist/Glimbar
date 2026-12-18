@@ -55,6 +55,7 @@ internal sealed class SettingsPreferencesCoordinator
 	private readonly CalendarSubscriptionService _calendarSubscriptionService;
 	private readonly WidgetWindowManager _widgetWindows;
 	private readonly SettingsWindowService _settingsWindow;
+	private readonly LiquidMorphService _liquidMorph;
 	private readonly WeatherService _weatherService;
 	private readonly ConnectivityMonitor _connectivityMonitor;
 	private readonly WebsiteWidgetService _websiteWidgetService;
@@ -91,6 +92,7 @@ internal sealed class SettingsPreferencesCoordinator
 		CalendarSubscriptionService calendarSubscriptionService,
 		WidgetWindowManager widgetWindows,
 		SettingsWindowService settingsWindow,
+		LiquidMorphService liquidMorph,
 		WeatherService weatherService,
 		ConnectivityMonitor connectivityMonitor,
 		WebsiteWidgetService websiteWidgetService,
@@ -126,6 +128,7 @@ internal sealed class SettingsPreferencesCoordinator
 		_calendarSubscriptionService = calendarSubscriptionService;
 		_widgetWindows = widgetWindows;
 		_settingsWindow = settingsWindow;
+		_liquidMorph = liquidMorph;
 		_weatherService = weatherService;
 		_connectivityMonitor = connectivityMonitor;
 		_websiteWidgetService = websiteWidgetService;
@@ -210,7 +213,7 @@ internal sealed class SettingsPreferencesCoordinator
 			item.TaskbarRenderer.Theme = palette;
 			item.NeedsRedraw = true;
 		}
-		LiquidMorphController.FillColor = palette.Pill.WithAlpha((byte)(palette.Glass ? 217 : byte.MaxValue));
+		_liquidMorph.FillColor = palette.Pill.WithAlpha((byte)(palette.Glass ? 217 : byte.MaxValue));
 		_phoneShare.ApplyTheme(palette, ComputeRevealWidth(settings, 0.6f));
 		foreach (IslandWindow window in _islandWindows)
 		{
@@ -240,7 +243,7 @@ internal sealed class SettingsPreferencesCoordinator
 			bar.TaskbarRenderer.Theme = theme;
 			bar.NeedsRedraw = true;
 		}
-		LiquidMorphController.FillColor = theme.Pill.WithAlpha((byte)(theme.Glass ? 217 : byte.MaxValue));
+		_liquidMorph.FillColor = theme.Pill.WithAlpha((byte)(theme.Glass ? 217 : byte.MaxValue));
 		DisplayColorFilter.SetGlassBlurPercent(settings.GlassBlur);
 		if (previous is not null && settings.GlassBlur != previous.GlassBlur)
 		{

@@ -12,6 +12,8 @@ namespace Glimbar.Platform.Windows;
 
 internal abstract class DesktopWidgetWindow : IDisposable
 {
+	private readonly LiquidMorphService _liquidMorph;
+
 	private const uint FenceTimeoutMs = 2000u;
 
 	private const int MaxRebuildAttempts = 12;
@@ -53,6 +55,13 @@ internal abstract class DesktopWidgetWindow : IDisposable
 	private Timer? _rebuildRetry;
 
 	protected GlimbarDrawerWindow? DrawerWindow { get; private set; }
+
+	protected LiquidMorphService LiquidMorph => _liquidMorph;
+
+	protected DesktopWidgetWindow(LiquidMorphService liquidMorph)
+	{
+		_liquidMorph = liquidMorph;
+	}
 
 	protected bool IsPointerOver { get; private set; }
 
@@ -243,7 +252,7 @@ internal abstract class DesktopWidgetWindow : IDisposable
 			}
 		};
 		_pendingReveal = reveal;
-		LiquidMorphController.AnimateExpansion(GetWindowBounds(), CornerRadius * (float)GetDpiScale(), reveal);
+		LiquidMorph.AnimateExpansion(GetWindowBounds(), CornerRadius * (float)GetDpiScale(), reveal);
 	}
 
 	public void Close()
@@ -262,14 +271,14 @@ internal abstract class DesktopWidgetWindow : IDisposable
 					GlimbarDrawerWindow? window = DrawerWindow;
 					if (window != null && window.IsVisible && !_suspended)
 					{
-						LiquidMorphController.AnimateCollapse(GetWindowBounds(), CornerRadius * (float)GetDpiScale());
+						LiquidMorph.AnimateCollapse(GetWindowBounds(), CornerRadius * (float)GetDpiScale());
 					}
 					else
 					{
 						Action? reveal = _pendingReveal;
 						if (reveal != null)
 						{
-							LiquidMorphController.CancelExpansion(reveal);
+							LiquidMorph.CancelExpansion(reveal);
 						}
 					}
 					_pendingReveal = null;

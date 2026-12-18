@@ -48,6 +48,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 	private readonly List<IslandWindow> _islandWindows;
 	private readonly IslandMetrics _islandMetrics;
 	private readonly WindowServiceComposition _windowServices;
+	private readonly LiquidMorphService _liquidMorph;
 	private readonly DisplayCoordinator _display;
 	private readonly Func<SettingsContext> _createSettingsContext;
 	private readonly Action<Func<AppSettings, AppSettings>> _queueSettingsEdit;
@@ -123,6 +124,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		List<IslandWindow> islandWindows,
 		IslandMetrics islandMetrics,
 		WindowServiceComposition windowServices,
+		LiquidMorphService liquidMorph,
 		DisplayCoordinator display,
 		Func<SettingsContext> createSettingsContext,
 		Action<Func<AppSettings, AppSettings>> queueSettingsEdit,
@@ -193,6 +195,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_islandWindows = islandWindows;
 		_islandMetrics = islandMetrics;
 		_windowServices = windowServices;
+		_liquidMorph = liquidMorph;
 		_display = display;
 		_createSettingsContext = createSettingsContext;
 		_queueSettingsEdit = queueSettingsEdit;
@@ -547,7 +550,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		window.PanelController.ReduceMotion = reduceMotion;
 		window.Renderer.ReduceMotion = reduceMotion;
 		window.SettlePresentation();
-		LiquidMorphController.AnimationsEnabled = !reduceMotion;
+		_liquidMorph.AnimationsEnabled = !reduceMotion;
 		window.NeedsRedraw = true;
 	}
 
@@ -634,6 +637,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 			window.Dispose();
 		}
 		_altTabRing.Dispose();
+		_liquidMorph.Dispose();
 		_islandWindows.Clear();
 	}
 

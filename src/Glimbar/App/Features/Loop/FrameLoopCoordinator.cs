@@ -50,6 +50,7 @@ internal sealed class FrameLoopCoordinator
 
 	private readonly RuntimeSettingsStore _settingsStore;
 	private readonly List<IslandWindow> _islandWindows;
+	private readonly LiquidMorphService _liquidMorph;
 	private readonly Stopwatch _uptimeStopwatch;
 	private readonly WindowDragWatch _dragWatch;
 	private readonly Action<string> _requestShutdown;
@@ -115,6 +116,7 @@ internal sealed class FrameLoopCoordinator
 	internal FrameLoopCoordinator(
 		RuntimeSettingsStore settingsStore,
 		List<IslandWindow> islandWindows,
+		LiquidMorphService liquidMorph,
 		Stopwatch uptimeStopwatch,
 		WindowDragWatch dragWatch,
 		Action<string> requestShutdown,
@@ -160,6 +162,7 @@ internal sealed class FrameLoopCoordinator
 	{
 		_settingsStore = settingsStore;
 		_islandWindows = islandWindows;
+		_liquidMorph = liquidMorph;
 		_uptimeStopwatch = uptimeStopwatch;
 		_dragWatch = dragWatch;
 		_requestShutdown = requestShutdown;
@@ -521,7 +524,7 @@ internal sealed class FrameLoopCoordinator
 			}
 		}
 		bool suppressDrawers = fullscreen && !_loopCursorVisible;
-		LiquidMorphController.SuppressedByFullscreen = fullscreen;
+		_liquidMorph.SuppressedByFullscreen = fullscreen;
 		_phoneShare.SetSuspended(suppressDrawers);
 		_media.LyricsDrawer?.SetSuspended(suppressDrawers);
 		diagnostics.WorkPhase(4);
@@ -652,8 +655,8 @@ internal sealed class FrameLoopCoordinator
 			StartupProfiler.RecordMilestoneOnce("the island's first frame");
 			if (window == _islandWindows[0])
 			{
-				LiquidMorphController.SetIslandBounds(window.GetIslandScreenBounds());
-				LiquidMorphController.SetIslandWindowHandle(window.Overlay.Handle);
+				_liquidMorph.SetIslandBounds(window.GetIslandScreenBounds());
+				_liquidMorph.SetIslandWindowHandle(window.Overlay.Handle);
 			}
 			drew = true;
 			diagnostics.RecordPresentation(_uptimeStopwatch.Elapsed.TotalMilliseconds);

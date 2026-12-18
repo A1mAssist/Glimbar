@@ -5,6 +5,7 @@ using System.Threading;
 using Glimbar.Windowing;
 using Glimbar.Rendering;
 using Glimbar.Platform.Windows;
+using Glimbar.Platform.Graphics;
 using Glimbar.Core.Media.Lyrics;
 using SkiaSharp;
 using Glimbar.Services.Integrations;
@@ -166,7 +167,8 @@ internal sealed partial class LyricsDrawerWidget : DesktopWidgetWindow
 
 	private float _listTop;
 
-	public LyricsDrawerWidget(Func<LyricsView> getLyricsView, Action enableLyrics, Action<double> seekToFraction)
+	public LyricsDrawerWidget(Func<LyricsView> getLyricsView, Action enableLyrics, Action<double> seekToFraction, LiquidMorphService liquidMorph)
+		: base(liquidMorph)
 	{
 		_getLyricsView = getLyricsView;
 		_enableLyrics = enableLyrics;

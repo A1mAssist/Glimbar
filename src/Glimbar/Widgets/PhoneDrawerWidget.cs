@@ -153,7 +153,8 @@ internal sealed partial class PhoneDrawerWidget : DesktopWidgetWindow
 
 	protected override float CornerRadius => _drawerCornerRadius;
 
-	public PhoneDrawerWidget(Func<PhoneViewSnapshot> getSnapshot, Action openNetworkSettings, Action toggleClipboard, float expandedIslandWidth, TimeProvider? clock = null)
+	public PhoneDrawerWidget(Func<PhoneViewSnapshot> getSnapshot, Action openNetworkSettings, Action toggleClipboard, float expandedIslandWidth, LiquidMorphService liquidMorph, TimeProvider? clock = null)
+		: base(liquidMorph)
 	{
 		_clock = clock ?? TimeProvider.System;
 		_startTime = _clock.GetTimestamp();

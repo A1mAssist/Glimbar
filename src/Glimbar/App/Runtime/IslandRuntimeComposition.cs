@@ -199,6 +199,7 @@ internal sealed class IslandRuntimeComposition
 	{
 		var isLowEndHardware = Environment.GetEnvironmentVariable("GLIMBAR_LOW_END") == "1" || global::Glimbar.Core.Media.Lyrics.HardwareCapabilityGate.IsAllowed(Environment.ProcessorCount, System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
 		var islandMetrics = IslandMetrics.Default;
+		LiquidMorphService liquidMorph = new();
 		_ = StartupProfiler.RecordCheckpointAndContinue("fields begin");
 		var trayIconReader = new TrayIconReader();
 		var taskbarGuard = new TaskbarGuard();
@@ -505,6 +506,7 @@ internal sealed class IslandRuntimeComposition
 			() => _settings,
 			() => uptimeStopwatch.Elapsed.TotalSeconds,
 			() => _islandWindows,
+			liquidMorph,
 			() => _redraw.Request(),
 			InvalidateIsland,
 			_settingsCoordinator.QueueSettingsEdit,
@@ -833,6 +835,7 @@ internal sealed class IslandRuntimeComposition
 			() => clipboard.HistoryEntries,
 			() => clipboard.CurrentEntryKey,
 			islandMetrics.ExpandedWidth,
+			liquidMorph,
 			OpenPath,
 			PostToMainThread,
 			InvalidateIsland,
@@ -1202,6 +1205,7 @@ internal sealed class IslandRuntimeComposition
 			calendarSubscriptionService,
 			WindowServices.Widgets,
 			WindowServices.Settings,
+			liquidMorph,
 			weatherService,
 			connectivityMonitor,
 			websiteWidgetService,
@@ -1220,6 +1224,7 @@ internal sealed class IslandRuntimeComposition
 		_frameLoop = new FrameLoopCoordinator(
 			_settingsStore,
 			_islandWindows,
+			liquidMorph,
 			uptimeStopwatch,
 			WindowServices.DragWatch,
 			RequestShutdown,
@@ -1268,6 +1273,7 @@ internal sealed class IslandRuntimeComposition
 			_islandWindows,
 			islandMetrics,
 			WindowServices,
+			liquidMorph,
 			_display,
 			_settingsCoordinator.CreateSettingsContext,
 			_settingsCoordinator.QueueSettingsEdit,

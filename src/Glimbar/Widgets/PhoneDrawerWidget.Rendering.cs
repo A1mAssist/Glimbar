@@ -59,7 +59,7 @@ internal sealed partial class PhoneDrawerWidget
 			_contentKey = key;
 		}
 		canvas.DrawPicture(_content);
-		UpdateScanTimer(LiquidMorphController.AnimationsEnabled && snapshot.State.Modules.Length > 0
+		UpdateScanTimer(LiquidMorph.AnimationsEnabled && snapshot.State.Modules.Length > 0
 			&& snapshot.State.Downloads == 0 && snapshot.State.Uploads == 0);
 		if (_refreshTimer != null)
 		{

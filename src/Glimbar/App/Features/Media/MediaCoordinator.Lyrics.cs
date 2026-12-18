@@ -29,7 +29,8 @@ internal sealed partial class MediaCoordinator
 		var drawer = new LyricsDrawerWidget(
 			() => new LyricsView(_mediaSession.Snapshot, _lyricsService.CurrentLyrics, _settings().ShowLyrics, _trustLyricsSource),
 			() => _queueSettingsEdit(settings => settings with { ShowLyrics = true }),
-			fraction => _mediaSession.SeekToFraction(fraction));
+			fraction => _mediaSession.SeekToFraction(fraction),
+			_liquidMorph);
 		drawer.SetArtwork(CloneImage(_mediaArtwork));
 		drawer.Closed += _invalidateIsland;
 		return drawer;

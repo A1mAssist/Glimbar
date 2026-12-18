@@ -24,6 +24,7 @@ internal sealed class PhoneShareCoordinator : IDisposable
 	private readonly Func<IReadOnlyList<ClipboardEntry>> _clipboardEntries;
 	private readonly Func<string?> _clipboardCurrent;
 	private readonly float _expandedWidth;
+	private readonly LiquidMorphService _liquidMorph;
 	private readonly Action<string> _openPath;
 	private readonly Action<Action> _post;
 	private readonly Action _invalidateIsland;
@@ -48,6 +49,7 @@ internal sealed class PhoneShareCoordinator : IDisposable
 		Func<IReadOnlyList<ClipboardEntry>> clipboardEntries,
 		Func<string?> clipboardCurrent,
 		float expandedWidth,
+		LiquidMorphService liquidMorph,
 		Action<string> openPath,
 		Action<Action> post,
 		Action invalidateIsland,
@@ -63,6 +65,7 @@ internal sealed class PhoneShareCoordinator : IDisposable
 		_clipboardEntries = clipboardEntries;
 		_clipboardCurrent = clipboardCurrent;
 		_expandedWidth = expandedWidth;
+		_liquidMorph = liquidMorph;
 		_openPath = openPath;
 		_post = post;
 		_invalidateIsland = invalidateIsland;
@@ -99,7 +102,7 @@ internal sealed class PhoneShareCoordinator : IDisposable
 		if (_drawer is { } existing)
 			return existing;
 		PhoneDrawerWidget drawer = new(() => _viewSnapshot, () => _openPath("ms-settings:network-status"),
-			ToggleSharing, _expandedWidth);
+			ToggleSharing, _expandedWidth, _liquidMorph);
 		_styleDrawer(drawer);
 		drawer.Closed += () =>
 		{
