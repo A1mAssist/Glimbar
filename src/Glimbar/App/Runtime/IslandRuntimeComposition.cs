@@ -122,13 +122,6 @@ internal sealed class IslandRuntimeComposition
 
 	private TaskbarOverlayController? ActiveTaskbarOverlay => _taskbarOverlays.ActiveOverlay;
 
-	private static bool IsWindowUnderCursor(nint window)
-	{
-		if (Win32NativeApi.GetCursorPos(out PixelPoint cursorPosition))
-			return Win32NativeApi.MonitorFromPoint(cursorPosition, 2u) == window;
-		return false;
-	}
-
 	private void EnsureTaskbarShellHost(nint? targetWindow = null)
 	{
 		nint? foregroundWindow = targetWindow ?? ActiveTaskbarOverlay?.LastPolledForegroundWindow;
@@ -838,22 +831,15 @@ internal sealed class IslandRuntimeComposition
 			() => _settings,
 			() => uptimeStopwatch.Elapsed.TotalSeconds,
 			PostToMainThread,
-			() => _primaryTaskbarOverlay,
-			() => _secondaryTaskbarOverlays.Count,
-			taskbarInput.GetTaskbarWindowHandle,
-			() => ActiveTaskbarOverlay,
-			() => _taskbarShellHost?.ShellState.Windows ?? Array.Empty<TaskWindow>(),
-			() => _taskbarProgressMode != 0,
-			() => taskbarInput.NumberKeyWindowHooked,
-			IsWindowUnderCursor,
-			TaskbarInputCoordinator.IsTaskbarInputTimely,
-			(settings, anchor, actions, timing) => WindowServices.StartMenu.Toggle(settings, anchor, actions, timing),
-			(settings, target, fallback) => WindowServices.Dialogs.ConfirmStoreAppUninstall(settings, target, fallback),
-			MutateTaskbarPins,
-			_settingsCoordinator.QueueSettingsEdit,
-			() => _islandWindows,
-			(title, body, onClick, seconds, glyph) => notifications.Show(title, body, onClick, seconds, glyph),
-			(settings, prompt, onSelected) => WindowServices.ApplicationPicker.ShowAppSlotPicker(settings, prompt, onSelected));
+      _taskbarOverlays,
+      taskbarInput,
+      _taskbarLayout,
+      _settingsCoordinator,
+      notifications,
+      WindowServices.StartMenu,
+      WindowServices.Dialogs,
+      WindowServices.ApplicationPicker,
+      _islandWindows);
 		_hotkeys = new HotkeyCoordinator(
 			_start.LaunchPinnedApp,
 			() => _display!.HiddenByUser,
@@ -1297,8 +1283,6 @@ internal sealed class IslandRuntimeComposition
 	private IReadOnlyDictionary<string, string> GetStartMenuLaunchMap(BarPins pins, ShellState? shell) => _taskbarLayout.GetStartMenuLaunchMap(pins, shell);
 
 	private void ResolvePinCommands(BarPins pins, ShellState shell) => _taskbarLayout.ResolvePinCommands(pins, shell);
-
-	private void MutateTaskbarPins(Func<IReadOnlyList<TaskbarPin>, IReadOnlyList<TaskbarPin>> mutate) => _taskbarLayout.MutateTaskbarPins(mutate);
 
 	internal void RestoreTaskbarAndRemoveTrayIcon() => _tray.RestoreTaskbarAndRemoveTrayIcon();
 

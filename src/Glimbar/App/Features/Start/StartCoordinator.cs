@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.Settings;
+using Glimbar.App.Features.Taskbar;
 using Glimbar.Configuration;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
@@ -20,22 +23,15 @@ internal sealed class StartCoordinator
 	private readonly Func<AppSettings> _settings;
 	private readonly Func<double> _uptimeSeconds;
 	private readonly Action<Action> _postToMainThread;
-	private readonly Func<TaskbarOverlayController?> _primaryTaskbarOverlay;
-	private readonly Func<int> _secondaryTaskbarOverlayCount;
-	private readonly Func<nint> _getTaskbarWindowHandle;
-	private readonly Func<TaskbarOverlayController?> _activeTaskbarOverlay;
-	private readonly Func<IReadOnlyList<TaskWindow>> _taskbarWindows;
-	private readonly Func<bool> _taskbarProgressOn;
-	private readonly Func<bool> _taskbarNumberKeyWindowHooked;
-	private readonly Func<nint, bool> _isWindowUnderCursor;
-	private readonly Func<long, long, bool> _isTaskbarInputTimely;
-	private readonly Action<AppSettings, StartAnchor, StartActions, OpenTiming> _toggleStartMenu;
-	private readonly Action<AppSettings, string, Action> _confirmStoreAppUninstall;
-	private readonly Action<Func<IReadOnlyList<TaskbarPin>, IReadOnlyList<TaskbarPin>>> _mutateTaskbarPins;
-	private readonly Action<Func<AppSettings, AppSettings>> _queueSettingsEdit;
-	private readonly Func<IReadOnlyList<IslandWindow>> _windows;
-	private readonly Action<string, string, Action?, float, NoticeGlyph> _showNotification;
-	private readonly Action<AppSettings, string, Action<string>> _showAppSlotPicker;
+  private readonly TaskbarOverlayCoordinator _taskbarOverlays;
+  private readonly TaskbarInputCoordinator _taskbarInput;
+  private readonly TaskbarLayoutCoordinator _taskbarLayout;
+  private readonly SettingsCoordinator _settingsCoordinator;
+  private readonly NotificationCoordinator _notifications;
+  private readonly StartMenuService _startMenu;
+  private readonly MessageDialogService _dialogs;
+  private readonly ApplicationPickerService _applicationPicker;
+  private readonly IReadOnlyList<IslandWindow> _windows;
 	private readonly PinnedAppLauncher _pinnedAppLauncher = new PinnedAppLauncher();
 	private StartLaunch? _pendingStartLaunch;
 	private nint _lastStartForegroundWindow;
@@ -47,43 +43,39 @@ internal sealed class StartCoordinator
 		Func<AppSettings> settings,
 		Func<double> uptimeSeconds,
 		Action<Action> postToMainThread,
-		Func<TaskbarOverlayController?> primaryTaskbarOverlay,
-		Func<int> secondaryTaskbarOverlayCount,
-		Func<nint> getTaskbarWindowHandle,
-		Func<TaskbarOverlayController?> activeTaskbarOverlay,
-		Func<IReadOnlyList<TaskWindow>> taskbarWindows,
-		Func<bool> taskbarProgressOn,
-		Func<bool> taskbarNumberKeyWindowHooked,
-		Func<nint, bool> isWindowUnderCursor,
-		Func<long, long, bool> isTaskbarInputTimely,
-		Action<AppSettings, StartAnchor, StartActions, OpenTiming> toggleStartMenu,
-		Action<AppSettings, string, Action> confirmStoreAppUninstall,
-		Action<Func<IReadOnlyList<TaskbarPin>, IReadOnlyList<TaskbarPin>>> mutateTaskbarPins,
-		Action<Func<AppSettings, AppSettings>> queueSettingsEdit,
-		Func<IReadOnlyList<IslandWindow>> windows,
-		Action<string, string, Action?, float, NoticeGlyph> showNotification,
-		Action<AppSettings, string, Action<string>> showAppSlotPicker)
+    TaskbarOverlayCoordinator taskbarOverlays,
+    TaskbarInputCoordinator taskbarInput,
+    TaskbarLayoutCoordinator taskbarLayout,
+    SettingsCoordinator settingsCoordinator,
+    NotificationCoordinator notifications,
+    StartMenuService startMenu,
+    MessageDialogService dialogs,
+    ApplicationPickerService applicationPicker,
+    IReadOnlyList<IslandWindow> windows)
 	{
 		_settings = settings;
 		_uptimeSeconds = uptimeSeconds;
 		_postToMainThread = postToMainThread;
-		_primaryTaskbarOverlay = primaryTaskbarOverlay;
-		_secondaryTaskbarOverlayCount = secondaryTaskbarOverlayCount;
-		_getTaskbarWindowHandle = getTaskbarWindowHandle;
-		_activeTaskbarOverlay = activeTaskbarOverlay;
-		_taskbarWindows = taskbarWindows;
-		_taskbarProgressOn = taskbarProgressOn;
-		_taskbarNumberKeyWindowHooked = taskbarNumberKeyWindowHooked;
-		_isWindowUnderCursor = isWindowUnderCursor;
-		_isTaskbarInputTimely = isTaskbarInputTimely;
-		_toggleStartMenu = toggleStartMenu;
-		_confirmStoreAppUninstall = confirmStoreAppUninstall;
-		_mutateTaskbarPins = mutateTaskbarPins;
-		_queueSettingsEdit = queueSettingsEdit;
+    _taskbarOverlays = taskbarOverlays;
+    _taskbarInput = taskbarInput;
+    _taskbarLayout = taskbarLayout;
+    _settingsCoordinator = settingsCoordinator;
+    _notifications = notifications;
+    _startMenu = startMenu;
+    _dialogs = dialogs;
+    _applicationPicker = applicationPicker;
 		_windows = windows;
-		_showNotification = showNotification;
-		_showAppSlotPicker = showAppSlotPicker;
 	}
+
+  private static bool IsWindowUnderCursor(nint window)
+  {
+    if (Win32NativeApi.GetCursorPos(out PixelPoint cursorPosition))
+      return Win32NativeApi.MonitorFromPoint(cursorPosition, 2u) == window;
+    return false;
+  }
+
+  private IReadOnlyList<TaskWindow> TaskbarWindows() =>
+    _taskbarOverlays.ShellHost?.ShellState.Windows ?? Array.Empty<TaskWindow>();
 
 	internal PinnedAppLauncher PinnedAppLauncher => _pinnedAppLauncher;
 
@@ -101,20 +93,20 @@ internal sealed class StartCoordinator
 
 	internal void OpenStartMenu()
 	{
-		nint monitor = _getTaskbarWindowHandle();
+    nint monitor = _taskbarInput.GetTaskbarWindowHandle();
 		StartMenuOpenRoute route = StartMenuController.PlanStartMenuOpen(
 			_settings().OwnStart,
-			_primaryTaskbarOverlay() != null,
-			_secondaryTaskbarOverlayCount(),
+      _taskbarOverlays.PrimaryOverlay != null,
+      _taskbarOverlays.SecondaryOverlays.Count,
 			monitor,
 			StartMenuController.WindowsBuild);
 		if (route == StartMenuOpenRoute.GlimbarOverlay)
 		{
-			ShowStartMenuOverlay(_activeTaskbarOverlay(), OpenTiming.CaptureNow().Asked);
+      ShowStartMenuOverlay(_taskbarOverlays.ActiveOverlay, OpenTiming.CaptureNow().Asked);
 			return;
 		}
 
-		nint foreground = _activeTaskbarOverlay()?.ForegroundBeforePress ?? 0;
+    nint foreground = _taskbarOverlays.ActiveOverlay?.ForegroundBeforePress ?? 0;
 		bool wasOpen = TaskbarActivator.IsTaskbarProcess(foreground);
 		if (TaskbarActivator.LoopDebugEnabled)
 		{
@@ -137,7 +129,7 @@ internal sealed class StartCoordinator
 			return;
 		}
 
-		var known = _taskbarWindows().Select(window => window.Handle).ToHashSet();
+    var known = TaskbarWindows().Select(window => window.Handle).ToHashSet();
 		var launch = new StartLaunch(monitor, known, foreground, _uptimeSeconds());
 		_pendingStartLaunch = launch;
 		Task.Run(() =>
@@ -162,7 +154,7 @@ internal sealed class StartCoordinator
 			_lastStartForegroundWasTaskbar = TaskbarActivator.IsTaskbarProcess(foreground);
 		}
 
-		var launch = pending.ObserveForeground(nowSeconds, _lastStartForegroundWasTaskbar, _isWindowUnderCursor);
+    var launch = pending.ObserveForeground(nowSeconds, _lastStartForegroundWasTaskbar, IsWindowUnderCursor);
 		if (!ReferenceEquals(pending, launch))
 			_pendingStartLaunch = launch;
 		if (launch is null || !launch.Shown)
@@ -173,8 +165,8 @@ internal sealed class StartCoordinator
 			return;
 		}
 
-		var windows = _taskbarWindows();
-		var target = launch.SelectWindow(windows, foreground, nowSeconds, _taskbarProgressOn(), _isWindowUnderCursor);
+    var windows = TaskbarWindows();
+    var target = launch.SelectWindow(windows, foreground, nowSeconds, _taskbarOverlays.ProgressMode != 0, IsWindowUnderCursor);
 		if (target is null)
 			return;
 
@@ -186,16 +178,16 @@ internal sealed class StartCoordinator
 		}
 	}
 
-	internal bool CanShowStartMenuOverlay() => _settings().OwnStart && _primaryTaskbarOverlay() != null;
+  internal bool CanShowStartMenuOverlay() => _settings().OwnStart && _taskbarOverlays.PrimaryOverlay != null;
 
 	internal bool TryShowStartMenuFromTaskbarClick()
 	{
-		if (!_startMenuClickTrackingEnabled || _primaryTaskbarOverlay() == null)
+    if (!_startMenuClickTrackingEnabled || _taskbarOverlays.PrimaryOverlay == null)
 		{
 			return false;
 		}
 		Interlocked.Exchange(ref _startMenuClickTick, Environment.TickCount64);
-		if (!_taskbarNumberKeyWindowHooked())
+    if (!_taskbarInput.NumberKeyWindowHooked)
 		{
 			_postToMainThread(() => TryOpenStartMenuWithinTimeout());
 		}
@@ -207,7 +199,7 @@ internal sealed class StartCoordinator
 		long clickTick = Interlocked.Exchange(ref _startMenuClickTick, -1L);
 		if (clickTick < 0)
 			return false;
-		if (!_isTaskbarInputTimely(clickTick, Environment.TickCount64))
+    if (!TaskbarInputCoordinator.IsTaskbarInputTimely(clickTick, Environment.TickCount64))
 		{
 			AppLogger.Log($"Start: the Windows key waited {Environment.TickCount64 - clickTick} ms for Glimbar and was let go");
 			return false;
@@ -218,7 +210,7 @@ internal sealed class StartCoordinator
 
 	private void ShowStartMenuOverlay(TaskbarOverlayController? overlay, long clickTickCount)
 	{
-		overlay ??= _primaryTaskbarOverlay();
+    overlay ??= _taskbarOverlays.PrimaryOverlay;
 		if (overlay == null)
 			return;
 
@@ -236,7 +228,7 @@ internal sealed class StartCoordinator
 		var actions = CreateStartMenuActions();
 		var settings = _settings();
 		var timing = new OpenTiming(clickTickCount, Environment.TickCount64);
-		UiDispatcher.Post(() => _toggleStartMenu(settings, anchor, actions, timing));
+    UiDispatcher.Post(() => _startMenu.Toggle(settings, anchor, actions, timing));
 	}
 
 	private StartActions CreateStartMenuActions()
@@ -246,11 +238,11 @@ internal sealed class StartCoordinator
 		return new StartActions(
 			launch: Launch,
 			launchAsAdmin: path => _postToMainThread(() => TaskbarShellHost.StartAppAsAdministrator(path)),
-			pinToTaskbar: (path, name) => _postToMainThread(() => _mutateTaskbarPins(pins => PinFromStart(pins, path, name))),
-			savePins: pins => _postToMainThread(() => _queueSettingsEdit(settings => settings with { StartPins = pins })),
+      pinToTaskbar: (path, name) => _postToMainThread(() => _taskbarLayout.MutateTaskbarPins(pins => PinFromStart(pins, path, name))),
+      savePins: pins => _postToMainThread(() => _settingsCoordinator.QueueSettingsEdit(settings => settings with { StartPins = pins })),
 			power: action => _postToMainThread(() => ExecuteStartPowerAction(action)),
 			openFileLocation: ShellFileReveal.OpenFileLocation,
-			uninstall: target => _confirmStoreAppUninstall(_settings(), target, () => Launch("ms-settings:appsfeatures")))
+      uninstall: target => _dialogs.ConfirmStoreAppUninstall(_settings(), target, () => Launch("ms-settings:appsfeatures")))
 		;
 	}
 
@@ -293,7 +285,7 @@ internal sealed class StartCoordinator
 		}
 		else if (!PinnedAppLauncher.TryLaunch(slot))
 		{
-			_showNotification(GlimbarLocalization.Translate("Could not open"), slot.Label, null, 0f, NoticeGlyph.Warning);
+      _notifications.Show(GlimbarLocalization.Translate("Could not open"), slot.Label, null, 0f, NoticeGlyph.Warning);
 		}
 	}
 
@@ -302,23 +294,23 @@ internal sealed class StartCoordinator
 		LaunchSlot slot = ((index < _pinnedAppLauncher.Slots.Count) ? _pinnedAppLauncher.Slots[index] : LaunchSlot.Empty);
 		if (!slot.IsEmpty)
 		{
-			foreach (IslandWindow window in _windows())
+      foreach (IslandWindow window in _windows)
 			{
 				window.CloseUntilPointerLeaves();
 			}
 			if (!PinnedAppLauncher.TryLaunch(slot))
 			{
-				_showNotification(GlimbarLocalization.Translate("Could not open"), slot.Label, null, 0f, NoticeGlyph.Warning);
+        _notifications.Show(GlimbarLocalization.Translate("Could not open"), slot.Label, null, 0f, NoticeGlyph.Warning);
 			}
 			return;
 		}
-		foreach (IslandWindow window in _windows())
+    foreach (IslandWindow window in _windows)
 		{
 			window.CloseUntilPointerLeaves();
 		}
-		_showAppSlotPicker(_settings(), GlimbarLocalization.TranslateFormat("Slot {0}", index + 1), (string selectedPath) =>
+    _applicationPicker.ShowAppSlotPicker(_settings(), GlimbarLocalization.TranslateFormat("Slot {0}", index + 1), (string selectedPath) =>
 		{
-			_queueSettingsEdit((AppSettings appSettings) =>
+      _settingsCoordinator.QueueSettingsEdit((AppSettings appSettings) =>
 			{
 				string[] launchApps = new string[6];
 				for (int slotIndex = 0; slotIndex < launchApps.Length; slotIndex++)
