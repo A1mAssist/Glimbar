@@ -152,6 +152,12 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	internal bool HasRenderedPrimaryTaskbar => _hasRenderedPrimaryTaskbar;
 	internal (int X, int Y)? FlyoutPoint => _taskbarFlyoutPoint;
 
+	internal void CheckForAdapterChange()
+	{
+		foreach (var overlay in GetTaskbarOverlays())
+			overlay.CheckForAdapterChange();
+	}
+
 	internal void ReleaseTaskbarWorkArea()
 	{
 		foreach (var overlay in GetTaskbarOverlays())

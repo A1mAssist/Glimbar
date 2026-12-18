@@ -1,6 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
+using Glimbar.App.Features.AltTab;
+using Glimbar.App.Features.Lifecycle;
+using Glimbar.App.Features.Taskbar;
+using Glimbar.App.Features.Wallpaper;
 using Glimbar.Core.Diagnostics;
 using Glimbar.Core.UiSupport;
 using Glimbar.Platform.Graphics;
@@ -12,16 +17,15 @@ namespace Glimbar.App.Features.Diagnostics;
 
 internal sealed class GraphicsRecoveryCoordinator : IDisposable
 {
-	private readonly Func<IReadOnlyList<IslandWindow>> _islandWindows;
-	private readonly Func<double> _nowSeconds;
-	private readonly Func<bool> _wallpaperIsPlaying;
-	private readonly Action<string> _trimMemoryAndLog;
-	private readonly Action<double> _logMemoryFootprint;
-	private readonly Action<string> _requestShutdown;
-	private readonly Action _checkTaskbarOverlays;
-	private readonly Action _checkAltTabRing;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
+	private readonly Stopwatch _uptimeStopwatch;
+	private readonly MemoryCoordinator _memory;
+	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
+	private readonly AltTabRingCoordinator _altTabRing;
 	private readonly StallRescuePolicy _stallRescuePolicy = new StallRescuePolicy(RestartHandoffService.RestartCount);
 	private readonly HoverRepeatGate _hoverRepeatGate = new HoverRepeatGate();
+	private WallpaperCoordinator _wallpaper = null!;
+	private LifecycleCoordinator _lifecycle = null!;
 
 	private int _lastStallCount;
 	private Action? _deviceCreationHandler;
@@ -34,23 +38,23 @@ internal sealed class GraphicsRecoveryCoordinator : IDisposable
 	private double _lastAdapterWarningAt = double.NegativeInfinity;
 
 	internal GraphicsRecoveryCoordinator(
-		Func<IReadOnlyList<IslandWindow>> islandWindows,
-		Func<double> nowSeconds,
-		Func<bool> wallpaperIsPlaying,
-		Action<string> trimMemoryAndLog,
-		Action<double> logMemoryFootprint,
-		Action<string> requestShutdown,
-		Action checkTaskbarOverlays,
-		Action checkAltTabRing)
+		IReadOnlyList<IslandWindow> islandWindows,
+		Stopwatch uptimeStopwatch,
+		MemoryCoordinator memory,
+		TaskbarOverlayCoordinator taskbarOverlays,
+		AltTabRingCoordinator altTabRing)
 	{
 		_islandWindows = islandWindows;
-		_nowSeconds = nowSeconds;
-		_wallpaperIsPlaying = wallpaperIsPlaying;
-		_trimMemoryAndLog = trimMemoryAndLog;
-		_logMemoryFootprint = logMemoryFootprint;
-		_requestShutdown = requestShutdown;
-		_checkTaskbarOverlays = checkTaskbarOverlays;
-		_checkAltTabRing = checkAltTabRing;
+		_uptimeStopwatch = uptimeStopwatch;
+		_memory = memory;
+		_taskbarOverlays = taskbarOverlays;
+		_altTabRing = altTabRing;
+	}
+
+	internal void AttachCollaborators(WallpaperCoordinator wallpaper, LifecycleCoordinator lifecycle)
+	{
+		_wallpaper = wallpaper;
+		_lifecycle = lifecycle;
 	}
 
 	internal void ArmRepeat(double nowSeconds) => _hoverRepeatGate.ArmRepeat(nowSeconds);
@@ -89,17 +93,17 @@ internal sealed class GraphicsRecoveryCoordinator : IDisposable
 			}
 			ScreenCaptureService.ResetCaptureBackends();
 		}
-		foreach (IslandWindow item in _islandWindows())
+		foreach (IslandWindow item in _islandWindows)
 		{
 			item.RefreshDisplayAdapter();
 		}
-		_checkTaskbarOverlays();
-		_checkAltTabRing();
+		_taskbarOverlays.CheckForAdapterChange();
+		_altTabRing.CheckForAdapterChange();
 	}
 
 	internal void TickStallRescue(double nowSeconds)
 	{
-		IslandWindow island = _islandWindows()[0];
+		IslandWindow island = _islandWindows[0];
 		int attempts = island.DeviceRecoveryAttempts;
 		if (!island.HasUnexpectedDeviceError)
 		{
@@ -116,7 +120,7 @@ internal sealed class GraphicsRecoveryCoordinator : IDisposable
 				return;
 			}
 			_lastStallCount = attempts;
-			bool fullscreen = _islandWindows().Any((IslandWindow islandWindow) => islandWindow.IsFullscreenOrGame || islandWindow.CurrentOcclusion == Occlusion.Fullscreen);
+			bool fullscreen = _islandWindows.Any((IslandWindow islandWindow) => islandWindow.IsFullscreenOrGame || islandWindow.CurrentOcclusion == Occlusion.Fullscreen);
 			switch (_stallRescuePolicy.NextStep(nowSeconds, D3D12CompositionRenderer.IsSoftwareRenderingForced() || island.CompositionRenderer.UsesSoftwareAdapter, fullscreen))
 			{
 				case RescueStep.Processor:
@@ -131,7 +135,7 @@ internal sealed class GraphicsRecoveryCoordinator : IDisposable
 						AppLogger.Flush();
 						if (RestartHandoffService.TryStartReplacementInstance())
 						{
-							_requestShutdown("it started itself again to bring the island back (island rescue)");
+							_lifecycle.RequestShutdown("it started itself again to bring the island back (island rescue)");
 						}
 						break;
 					}
@@ -144,9 +148,9 @@ internal sealed class GraphicsRecoveryCoordinator : IDisposable
 		int renderThreadId = Environment.CurrentManagedThreadId;
 		_deviceCreationHandler = () =>
 		{
-			if (Environment.CurrentManagedThreadId == renderThreadId && _hoverRepeatGate.TryConsumeRepeat(_nowSeconds(), IsWallpaperActionPlay()))
+			if (Environment.CurrentManagedThreadId == renderThreadId && _hoverRepeatGate.TryConsumeRepeat(_uptimeStopwatch.Elapsed.TotalSeconds, IsWallpaperActionPlay()))
 			{
-				_trimMemoryAndLog("before a new graphics device is made");
+				_memory.TrimMemoryAndLog("before a new graphics device is made");
 			}
 		};
 		D3D12GraphicsDevice.BeforeDeviceCreation = _deviceCreationHandler;
@@ -156,14 +160,14 @@ internal sealed class GraphicsRecoveryCoordinator : IDisposable
 	{
 		if (_hoverRepeatGate.HasQueuedRepeat && D3D12GraphicsDevice.HasCurrentDevicePresented() && _hoverRepeatGate.CompleteRepeat(IsWallpaperActionPlay()))
 		{
-			_trimMemoryAndLog("the new graphics device has drawn");
+			_memory.TrimMemoryAndLog("the new graphics device has drawn");
 		}
-		_logMemoryFootprint(nowSeconds);
+		_memory.LogMemoryFootprint(nowSeconds);
 	}
 
 	private bool IsWallpaperActionPlay()
 	{
-		return _wallpaperIsPlaying();
+		return _wallpaper.IsPlaying;
 	}
 
 	private bool RefreshGraphicsAdapterList()

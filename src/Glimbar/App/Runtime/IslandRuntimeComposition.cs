@@ -389,18 +389,11 @@ internal sealed class IslandRuntimeComposition
 			_widgets,
 			_media);
 		graphicsRecovery = new GraphicsRecoveryCoordinator(
-			() => _islandWindows,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			() => _wallpaper!.IsPlaying,
-			memory.TrimMemoryAndLog,
-			memory.LogMemoryFootprint,
-			RequestShutdown,
-			() =>
-			{
-				foreach (TaskbarOverlayController overlay in GetTaskbarOverlays())
-					overlay.CheckForAdapterChange();
-			},
-			() => altTabRing.CheckForAdapterChange());
+			_islandWindows,
+			uptimeStopwatch,
+			memory,
+			_taskbarOverlays,
+			altTabRing);
 		performance = new PerformanceDiagnosticsCoordinator(
 			_islandWindows,
 			uptimeStopwatch,
@@ -1008,6 +1001,7 @@ internal sealed class IslandRuntimeComposition
 			altTabRing);
 		onboarding.AttachCollaborators(demo, _lifecycle);
 		updates.AttachCollaborators(_lifecycle, demo);
+		graphicsRecovery.AttachCollaborators(_wallpaper, _lifecycle);
 		_display.AttachCollaborators(_frameLoop.Redraw, _panelClicks, _panelCoordinator, _lifecycle);
 		desktopWidgets.AttachCollaborators(_display, _panelClicks, panelSnapshot, cardRecorder);
 	}
