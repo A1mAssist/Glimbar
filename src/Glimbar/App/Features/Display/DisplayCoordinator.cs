@@ -200,29 +200,6 @@ internal sealed class DisplayCoordinator
 		}
 	}
 
-	private double GetNextAnimationIntervalSeconds()
-	{
-		if (!_systemStats.IsMediaVisibleWithMotionSetting(false))
-		{
-			bool animationFrameNeeded = false;
-			foreach (IslandWindow islandWindow in _islandWindows)
-			{
-				if (!islandWindow.IsHidden && islandWindow.Renderer.NeedsAnimationFrame)
-				{
-					animationFrameNeeded = true;
-					break;
-				}
-			}
-			if (!animationFrameNeeded)
-			{
-				if (!_chromaActive || _chromaOnIslandOrBar)
-					return GetAnimationClockFrameIntervalSeconds();
-				return 1.0 / 12.0;
-			}
-		}
-		return GetScrollAwareFrameIntervalSeconds();
-	}
-
 	internal void TickAnimationClock(double nowSeconds)
 	{
 		_chromaActive = (_chromaOnIslandOrBar = (_chromaOnDesktopWidgets = false));

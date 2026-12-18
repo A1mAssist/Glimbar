@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using Glimbar.App.Features.Capture;
@@ -451,32 +450,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		_barInputs = null;
 	}
 
-	private OverlayList GetTaskbarOverlays() => new(_primaryTaskbarOverlay, _secondaryTaskbarOverlays);
-
-	private readonly struct OverlayList(TaskbarOverlayController? primary, List<TaskbarOverlayController> secondary)
-	{
-		public int Count => secondary.Count + (primary != null ? 1 : 0);
-		public Enumerator GetEnumerator() => new(primary, secondary);
-		public bool Contains(TaskbarOverlayController overlay) =>
-			ReferenceEquals(overlay, primary) || secondary.Contains(overlay);
-		public struct Enumerator
-		{
-			private readonly TaskbarOverlayController? _primary;
-			private readonly List<TaskbarOverlayController> _secondary;
-			private int _secondaryIndex;
-			private bool _primaryPending;
-			internal Enumerator(TaskbarOverlayController? primary, List<TaskbarOverlayController> secondary)
-			{
-				_primary = primary; _secondary = secondary; _secondaryIndex = -1; _primaryPending = primary != null;
-			}
-			public TaskbarOverlayController Current => _secondaryIndex < 0 ? _primary! : _secondary[_secondaryIndex];
-			public bool MoveNext()
-			{
-				if (_primaryPending) { _primaryPending = false; return true; }
-				return ++_secondaryIndex < _secondary.Count;
-			}
-		}
-	}
+	private TaskbarOverlayList GetTaskbarOverlays() => new(_primaryTaskbarOverlay, _secondaryTaskbarOverlays);
 
 	internal bool HasTaskbarOverlayWork(double nowSeconds) =>
 		_primaryTaskbarOverlay != null || (nowSeconds >= _nextTaskbarRebuildAt && NeedsTaskbarRebuild());

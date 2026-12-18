@@ -916,18 +916,6 @@ internal sealed class IslandRuntimeComposition
 		desktopWidgets.AttachCollaborators(_display, _panelClicks, panelSnapshot, cardRecorder);
 	}
 
-	private static void OpenPath(string path) => NotificationCoordinator.OpenPath(path);
-
-	private void HandleIslandClick(IslandWindow window, Hit hit, float x, float y) => _panelClicks.HandleIslandClick(window, hit, x, y);
-
-	private void HandlePointerDrag(IslandWindow window, Hit hit, float x, float y) => _panelCoordinator.HandlePointerDrag(window, hit, x, y);
-
-	private void HandleIslandMouseWheel(IslandWindow window, int delta) => _panelCoordinator.HandleIslandMouseWheel(window, delta);
-
-	private void HandleIslandWheelScroll(IslandWindow window, int delta) => _panelCoordinator.HandleIslandWheelScroll(window, delta);
-
-	private void ScheduleSettledRedraw() => _panelCoordinator.ScheduleSettledRedraw();
-
 	private void HandleTimerClick(IslandHit kind) => _widgets.HandleTimerClick(kind);
 
 	internal void RestoreTaskbarAndRemoveTrayIcon() => _tray.RestoreTaskbarAndRemoveTrayIcon();
