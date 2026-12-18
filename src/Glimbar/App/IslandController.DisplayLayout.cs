@@ -58,7 +58,7 @@ internal sealed partial class IslandController
 		}
 		window.SetScreenshotSessionActive(_screenshotSessionActive);
 		_islandWindows.Add(window);
-		window.SetExcludedFromCapture(_captureExclusionEnabled);
+		window.SetExcludedFromCapture(_performance.CaptureExclusionEnabled);
 	}
 
 	private void InitializeIslandWindow(IslandWindow window)
@@ -142,8 +142,8 @@ internal sealed partial class IslandController
 		if (fullRebuild)
 		{
 			TickTaskbarGuard();
-			RequestGraphicsAdapterRecheck();
-			_hoverRepeatGate.ArmRepeat(_uptimeStopwatch.Elapsed.TotalSeconds);
+			_graphicsRecovery.RequestGraphicsAdapterRecheck();
+			_graphicsRecovery.ArmRepeat(_uptimeStopwatch.Elapsed.TotalSeconds);
 			ScreenCaptureService.ResetCaptureBackends();
 			_taskbarGuard.NotifyDisplayChanged();
 		}

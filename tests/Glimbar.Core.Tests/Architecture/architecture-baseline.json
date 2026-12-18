@@ -23,17 +23,13 @@
       "IslandController.ExpectedWindow.cs",
       "IslandController.FlyoutSource.cs",
       "IslandController.FocusTimer.cs",
-      "IslandController.GraphicsAdapter.cs",
-      "IslandController.GraphicsRecovery.cs",
       "IslandController.Hotkeys.cs",
       "IslandController.Hud.cs",
       "IslandController.HudNotice.cs",
       "IslandController.HudRequest.cs",
       "IslandController.IdleFace.cs",
       "IslandController.Input.cs",
-      "IslandController.LoopDiagnostics.cs",
       "IslandController.Media.cs",
-      "IslandController.Memory.cs",
       "IslandController.NotificationHud.cs",
       "IslandController.NotificationSources.cs",
       "IslandController.Notifications.cs",
@@ -45,7 +41,6 @@
       "IslandController.PanelClicks.cs",
       "IslandController.PanelContent.cs",
       "IslandController.PanelContentCache.cs",
-      "IslandController.Performance.cs",
       "IslandController.PowerPlans.cs",
       "IslandController.PreviewTarget.cs",
       "IslandController.QuickSettings.cs",
@@ -59,7 +54,6 @@
       "IslandController.StartMenu.cs",
       "IslandController.Startup.cs",
       "IslandController.StartupSettings.cs",
-      "IslandController.SystemStats.cs",
       "IslandController.TaskbarActivation.cs",
       "IslandController.TaskbarFlyoutLayout.cs",
       "IslandController.TaskbarFlyouts.cs",
@@ -113,9 +107,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 487,
-      "methods": 616,
-      "nonEmptyLines": 13261
+      "fields": 451,
+      "methods": 586,
+      "nonEmptyLines": 12602
     },
     "IslandRenderer": {
       "fields": 89,

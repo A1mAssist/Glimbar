@@ -39,7 +39,7 @@ internal sealed partial class IslandController
 		{
 			_cardWarmUpStarted = true;
 			if (TraceRenderLoop) AppLogger.Log("Memory: swept before the warm-up");
-			CollectGarbageNow(nowSeconds);
+			_memory.CollectGarbageNow(nowSeconds);
 			return;
 		}
 		foreach (var removed in _cardWarmUpSessions.Keys.Where(window => !_islandWindows.Contains(window)).ToList())
@@ -76,7 +76,7 @@ internal sealed partial class IslandController
 		if (!_cardWarmUpComplete) return;
 		ReleaseWarmUpSessions();
 		AppLogger.Log("Warm-up: every tab drawn once ahead of the first hover");
-		TrimWorkingSet();
+		_memory.TrimWorkingSet();
 		_nextCardWarmUpCheckAt = nowSeconds + 1;
 	}
 
@@ -94,17 +94,17 @@ internal sealed partial class IslandController
 		if (busy && nowSeconds < _nextCardWarmUpCheckAt + 5) return;
 		_nextCardWarmUpCheckAt = double.PositiveInfinity;
 		if (busy) return;
-		TrimWorkingSet();
+		_memory.TrimWorkingSet();
 		if (TraceRenderLoop) AppLogger.Log("Memory: handed back at startup, the start has settled");
 	}
 
 	private void WarmUpSingleCardPanel(double nowSeconds, IslandWindow? window)
 	{
-		if (!_cardWarmUpWindowReady || !_cardWarmUpComplete || window == null)
+		if (!_memory.CardWarmUpWindowReady || !_cardWarmUpComplete || window == null)
 		{
 			return;
 		}
-		_cardWarmUpWindowReady = false;
+		_memory.CardWarmUpWindowReady = false;
 		if (window.CompositionRenderer.IsDeviceLost() || window.IsHidden || window.IsFullscreenOrGame || window.PanelController.Mode == IslandMode.Expanded)
 		{
 			return;

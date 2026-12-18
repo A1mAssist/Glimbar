@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.Core.Common;
@@ -18,7 +19,6 @@ using Glimbar.Rendering;
 using Glimbar.Platform.Windows;
 using Glimbar.Core.Security;
 using SkiaSharp;
-using Vortice.DXGI;
 using Windows.Devices.Radios;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Protocol;
@@ -35,12 +35,12 @@ using Glimbar.App.Features.Reminders;
 using Glimbar.App.Features.Updates;
 using Glimbar.App.Features.AltTab;
 using Glimbar.App.Features.Agents;
+using Glimbar.App.Features.Diagnostics;
 using Glimbar.App.Features.Wallpaper;
 using Glimbar.App.Features.Demo;
 using Glimbar.App.Runtime;
 using Glimbar.Platform.Interop;
 using Glimbar.Widgets;
-using AppDirectories = Glimbar.Core.UiSupport.WellKnownPlaces.WellKnownPlacesValue;
 
 namespace Glimbar.App;
 
@@ -64,20 +64,6 @@ internal sealed partial class IslandController : IDisposable
 	private double _captureExclusionReleaseAt;
 
 	private bool _offeredInstantReplay;
-
-	private bool _simulatedAdapterChange;
-
-	private double _nextAdapterCheckAt;
-
-	private bool _adapterRecheckRequested;
-
-	private IDXGIFactory1? _dxgiFactory;
-
-	private bool _adapterWatcherUnavailable;
-
-	private int _index;
-
-	private double _lastAdapterWarningAt = double.NegativeInfinity;
 
 	private bool _chromaActive;
 
@@ -136,10 +122,6 @@ internal sealed partial class IslandController : IDisposable
 	internal static readonly bool IsLowEndHardware = Environment.GetEnvironmentVariable("GLIMBAR_LOW_END") == "1" || global::Glimbar.Core.Media.Lyrics.HardwareCapabilityGate.IsAllowed(Environment.ProcessorCount, System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
 
 	private double _nextPeriodicFrameAt;
-
-	private volatile bool _settingsCleanupPending;
-
-	private bool _loggedCleanupDeferral;
 
 	private readonly IslandMetrics _islandMetrics = IslandMetrics.Default;
 
@@ -201,16 +183,16 @@ internal sealed partial class IslandController : IDisposable
 	private readonly DemoCoordinator _demo;
 	private readonly AgentsCoordinator _agents;
 	private readonly WallpaperCoordinator _wallpaper;
+	private readonly SystemStatsCoordinator _systemStats;
+	private readonly PerformanceDiagnosticsCoordinator _performance;
+	private readonly MemoryCoordinator _memory;
+	private readonly GraphicsRecoveryCoordinator _graphicsRecovery;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
 	private readonly ScreenTimeTracker _screenTimeTracker = new ScreenTimeTracker(Path.Combine(GlimbarAppDataPaths.RoamingDirectory, "screen-time.json"));
 
 	private readonly LyricsService _lyricsService = new LyricsService();
-
-	private readonly SystemStatsReader _systemStatsReader = new SystemStatsReader();
-
-	private readonly FpsCounterPermission _fpsCounterPermission = new FpsCounterPermission();
 
 	private readonly AudioSessionMonitor _audioSessionMonitor = new AudioSessionMonitor();
 
@@ -265,12 +247,6 @@ internal sealed partial class IslandController : IDisposable
 	private HudRequest? _hudRequest;
 
 	private readonly List<Timer> _hudTimers = new List<Timer>();
-
-	private double _hudDurationSeconds = 14.0;
-
-	private double _nextIdleTrimAt;
-
-	private double _lastInteractionAt;
 
 	private float _clipboardScroll;
 
@@ -382,17 +358,11 @@ internal sealed partial class IslandController : IDisposable
 
 	private string _mediaTrackKey = "";
 
-	private double _lastCleanupDiagnosticAt = double.NegativeInfinity;
-
 	private IReadOnlyList<ClipboardEntry> _clipboardEntries = Array.Empty<ClipboardEntry>();
 
 	private IReadOnlyList<ShelfItem> _shelfItems = Array.Empty<ShelfItem>();
 
 	private bool _mutedMicNoticeShown;
-
-	private static readonly bool TrackMemoryGrowth = ProcessMemoryReader.DebugEnabled;
-
-	private long _lastProcessMemoryBytes;
 
 	private double _idleMediaStartedAt = -1.0;
 
@@ -407,16 +377,6 @@ internal sealed partial class IslandController : IDisposable
 	private readonly PinnedAppLauncher _pinnedAppLauncher = new PinnedAppLauncher();
 
 	private int _captureInProgress;
-
-	private bool _captureExclusionEnabled;
-
-	private IslandCaptureState _captureState = IslandCaptureState.CreateInitialState();
-
-	private IslandCaptureInput _captureInput;
-
-	private CaptureKind? _lastCaptureKind;
-
-	private double _captureRequestedAt;
 
 	private volatile bool _showCaptureWarning;
 
@@ -486,18 +446,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private int _audioOutputRefreshPending;
 
-	private (bool On, double Fps, bool Frozen) _fpsCounterState;
-
-	private static readonly bool CaptureGlassSnapshot = Environment.GetEnvironmentVariable("GLIMBAR_GLASS_SNAPSHOT") == "1";
-
-	private double _nextOverlayModuleCheckAt;
-
-	private int _overlayModuleScanPending;
-
-	private readonly HashSet<string> _detectedOverlayModules = new HashSet<string>();
-
-	private static readonly AppDirectories AppLocations;
-
 	private LockState? _lastLockState;
 
 	private double _nextLockKeyCheckAt;
@@ -505,16 +453,6 @@ internal sealed partial class IslandController : IDisposable
 	private readonly byte[] _keyboardStateBuffer = new byte[256];
 
 	private LockChange _lastLockChange;
-
-	private static readonly bool TraceMemory;
-
-	private double _nextMemoryDiagnosticAt;
-
-	private int _previousGen0Collections;
-
-	private int _previousGen2Collections;
-
-	private long _previousCaptureFrames;
 
 	private volatile int _selectedHudNoticeIndex = -1;
 
@@ -531,14 +469,6 @@ internal sealed partial class IslandController : IDisposable
 	private double _lastHudNoticeArrivalAt = double.NegativeInfinity;
 
 	private double _noticeHoverStartedAt = -1.0;
-
-	private readonly StallRescuePolicy _stallRescuePolicy = new StallRescuePolicy(RestartHandoffService.RestartCount);
-
-	private int _lastStallCount;
-
-	private readonly HoverRepeatGate _hoverRepeatGate = new HoverRepeatGate();
-
-	private readonly FootprintLogThrottle _footprintLogThrottle = new FootprintLogThrottle();
 
 	private int _requestedCapturePhase;
 
@@ -740,8 +670,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private bool _cardWarmUpStarted;
 
-	private volatile bool _cardWarmUpWindowReady;
-
 	private double _nextCardWarmUpCheckAt = double.PositiveInfinity;
 
 	private static readonly float _widgetBaseScale;
@@ -799,6 +727,94 @@ internal sealed partial class IslandController : IDisposable
 			InvalidateIsland);
 		_exportFolderWatcher = new ExportFolderWatcher(_uptimeStopwatch);
 		_screenRecorder = new ScreenRecorder(() => _uptimeStopwatch.Elapsed.TotalSeconds);
+		_memory = new MemoryCoordinator(
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			IsCardWarmUpActive,
+			() => _wallpaper!.LastAction,
+			() => _islandWindows.Count,
+			() => GetTaskbarOverlays().Count,
+			() => _settings.DesktopWidgets.Count,
+			InvalidateIsland,
+			TraceRenderLoop);
+		_systemStats = new SystemStatsCoordinator(
+			() => _settings,
+			() => _islandWindows,
+			IsDesktopWidgetVisible,
+			GetEnabledWidgetTiles,
+			() => IdleFaceKind,
+			ShouldShowIdleFace,
+			() => _mediaSession.Snapshot.IsPlaying);
+		_graphicsRecovery = new GraphicsRecoveryCoordinator(
+			() => _islandWindows,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			() => _wallpaper!.IsPlaying,
+			_memory.TrimMemoryAndLog,
+			_memory.LogMemoryFootprint,
+			RequestShutdown,
+			() =>
+			{
+				foreach (TaskbarOverlayController overlay in GetTaskbarOverlays())
+					overlay.CheckForAdapterChange();
+			},
+			() => _altTabRing.CheckForAdapterChange());
+		_performance = new PerformanceDiagnosticsCoordinator(
+			() => _settings,
+			() => _islandWindows,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			IsOnBatteryPower,
+			() => _cardRecorderActive,
+			() => _wallpaper!.PlayingFrameRate,
+			() => _wallpaper!.LastAction,
+			() => _screenRecorder.IsRecording(),
+			() => Volatile.Read(in _captureInProgress) > 0,
+			window => _primaryTaskbarOverlay is not null && _taskbarFlyoutPoint is { } flyout &&
+				RectContainsPoint(window.Monitor.Bounds, flyout),
+			ResetTaskbarOverlays,
+			SyncScreenshotKeyHook,
+			PublishScreenshotHookState,
+			RunCaptureJob,
+			(on, fps) => _phoneShare!.SetGlassEffect(on, fps),
+			IsLowEndHardware,
+			() => _settings.DesktopWidgets.Count(widget => IsDesktopWidgetOnScreen(widget.Tile)),
+			() => _primaryTaskbarOverlay is { } bar && !bar.IsHidden(),
+			() => IslandWindow.PanelController.Mode,
+			message => _memory.LogMemoryGrowth(message),
+			edit => _pendingSettingsUpdates.Enqueue(edit),
+			() =>
+			{
+				IslandWindow.CompositionRenderer.SimulateDeviceLoss();
+				foreach (TaskbarOverlayController bar in GetTaskbarOverlays())
+					bar.SimulateDeviceLoss();
+			},
+			() =>
+			{
+				IslandWindow window = IslandWindow;
+				double now = _uptimeStopwatch.Elapsed.TotalSeconds;
+				return new LoopReportSample(
+					Mode: window.PanelController.Mode.ToString(),
+					Panel: window.PanelController.CurrentPanel.ToString(),
+					OverlayActive: window.PanelController.OverlayActive,
+					PanelAnimating: window.PanelController.IsAnimating,
+					RendererNeedsRedraw: window.Renderer.NeedsRedraw,
+					RendererNeedsAnimationFrame: window.Renderer.NeedsAnimationFrame,
+					AnimationRequester: window.Renderer.AnimationRequester,
+					StatsNeeded: _systemStats.NeedsSystemStats(),
+					DownloadsPolling: _downloadFolderWatcher.NeedsPolling(),
+					ActiveDuration: _activeDurationTracker.IsSessionActive,
+					FocusTimerRunning: _focusTimer.IsRunning(),
+					IslandHidden: window.IsHidden,
+					QuietSeconds: _memory.QuietSeconds(now));
+			},
+			(island, bar, ring) =>
+			{
+				IslandWindow window = IslandWindow;
+				return new LoopSlowPassSample(
+					IslandFrameTimings: island ? window.CompositionRenderer.DescribeFrameTimings() : "no frame",
+					TaskbarFrameTimings: bar ? _primaryTaskbarOverlay?.FrameTimings ?? "" : "no frame",
+					AltTabFrameTimings: ring ? _altTabRing.FrameTimings : "no frame",
+					Panel: window.PanelController.CurrentPanel.ToString(),
+					Mode: window.PanelController.Mode.ToString());
+			});
 		_proxyCoordinator = new ProxyCoordinator(
 			() => new ProxySurfaceState(
 				IsCardPanelVisible(CardPanel.Proxy),
@@ -892,7 +908,8 @@ internal sealed partial class IslandController : IDisposable
 				AppSettings settings = _settingsStore.Current;
 				drawer.ApplyTheme(ThemePalette.Resolve(ResolveEffectiveSurface(settings), settings.Accent, settings.AccentCustom),
 					ComputeRevealWidth(settings, 0.6f));
-				drawer.SetGlassEffect(_fpsCounterState.On, _fpsCounterState.Fps);
+				(bool On, double Fps) glass = _performance.GlassCaptureState;
+				drawer.SetGlassEffect(glass.On, glass.Fps);
 			},
 			path => _incomingPhoneFiles.Enqueue(path),
 			text => _incomingClipboardTexts.Enqueue(text));
@@ -950,7 +967,7 @@ internal sealed partial class IslandController : IDisposable
 			() => _hasRenderedIsland,
 			() => _primaryTaskbarOverlay is { } taskbar && !taskbar.IsHidden() && !_hasRenderedPrimaryTaskbar,
 			() => _cardWarmUpStarted,
-			TrimWorkingSet,
+			_memory.TrimWorkingSet,
 			InvalidateIsland,
 			text => WindowServices.Settings.WallpaperStatusText = text,
 			TraceRenderLoop);
@@ -958,8 +975,6 @@ internal sealed partial class IslandController : IDisposable
 
 	static IslandController()
 	{
-		AppLocations = new AppDirectories(Environment.GetFolderPath(Environment.SpecialFolder.Windows), AppContext.BaseDirectory, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-		TraceMemory = Environment.GetEnvironmentVariable("GLIMBAR_MEM_DEBUG") == "1";
 		QuickSettingsWindowsBuild = ((Environment.GetEnvironmentVariable("GLIMBAR_TEST_WINDOWS10_QUICK") == "1") ? 19045 : Environment.OSVersion.Version.Build);
 		WindowTitleBuffer = new char[64];
 		WindowClassBuffer = new char[32];

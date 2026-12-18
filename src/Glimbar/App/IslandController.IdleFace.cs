@@ -130,7 +130,7 @@ internal sealed partial class IslandController
 					Battery = (power.HasBattery, power.Percent, power.IsCharging)
 				};
 			case IdleFaceKind.Computer:
-				var stats = _systemStatsReader.Current;
+				var stats = _systemStats.Current;
 				return reading with { Stats = (MathF.Round(stats.Cpu, MidpointRounding.AwayFromZero), stats.CpuTemp,
 					MathF.Round(stats.Memory, MidpointRounding.AwayFromZero)) };
 			case IdleFaceKind.NextEvent:

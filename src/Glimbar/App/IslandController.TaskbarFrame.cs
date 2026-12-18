@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Glimbar.App.Features.Diagnostics;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Windowing;
@@ -109,7 +110,7 @@ internal sealed partial class IslandController
 		return visible;
 	}
 
-	private void TickTaskbarFrame(double nowSeconds, float frameDeltaSeconds, bool refreshLayout, bool hasVisibleIslandContent, ref bool anyWindowDirty, LoopDiagnostics diagnostics)
+	private void TickTaskbarFrame(double nowSeconds, float frameDeltaSeconds, bool refreshLayout, bool hasVisibleIslandContent, ref bool anyWindowDirty, LoopDiagnosticsTracker diagnostics)
 	{
 		try
 		{
@@ -139,7 +140,7 @@ internal sealed partial class IslandController
 			bool previewOpen = _taskbarPreviewController?.IsOpenOrOnScreen() == true;
 			bool ownOverlayForeground = HasOwnOverlayForeground();
 			bool captureGlass = ShouldCaptureTaskbarGlass();
-			double captureInterval = GetMotionFrameStepIntervalSeconds();
+			double captureInterval = _performance.GetMotionFrameStepIntervalSeconds();
 			bool onBattery = IsOnBatteryPower();
 			diagnostics.WorkPhase(6);
 			foreach (var bar in GetTaskbarOverlays())

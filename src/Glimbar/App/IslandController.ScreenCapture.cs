@@ -29,9 +29,8 @@ internal sealed partial class IslandController
 		{
 			item.CloseUntilPointerLeaves();
 		}
-		_lastCaptureKind = kind;
-		_captureRequestedAt = _uptimeStopwatch.Elapsed.TotalSeconds;
-		UpdatePerformanceBudget();
+		_performance.NoteCaptureRequested(kind, _uptimeStopwatch.Elapsed.TotalSeconds);
+		_performance.UpdatePerformanceBudget();
 		InvalidateIsland();
 		Task.Delay(TimeSpan.FromSeconds(1.55)).ContinueWith(delegate
 		{
@@ -110,8 +109,8 @@ internal sealed partial class IslandController
 		{
 			ShowNotification(GlimbarLocalization.Translate("Recording"), recordingError, null, 0f, NoticeGlyph.Warning);
 		}
-		UpdatePerformanceBudget();
-		if (_screenRecorder.IsRecording() && IslandCapturePolicy.ShouldShowGlassCaptureWarning(_captureInput.HideChosen, _captureInput.GlassReadsScreen, _captureWarningShown))
+		_performance.UpdatePerformanceBudget();
+		if (_screenRecorder.IsRecording() && IslandCapturePolicy.ShouldShowGlassCaptureWarning(_performance.CaptureInput.HideChosen, _performance.CaptureInput.GlassReadsScreen, _captureWarningShown))
 		{
 			_captureWarningShown = true;
 			ShowNotification(GlimbarLocalization.Translate("Recording"), GetCaptureGlassWarning(), null, 0f, NoticeGlyph.Warning);
@@ -126,7 +125,7 @@ internal sealed partial class IslandController
 			ResetTaskbarOverlays();
 			UiDispatcher.Post(CaptureExclusionState.RefreshExcludedWindowAffinities);
 		}
-		_screenshotHookEnabled = enabled && !WindowCaptureService.IsWindowCaptureEnabled() && !_settings.HideFromCaptures && !HasVisibleFullscreenIsland() && !CaptureGlassSnapshot;
+		_screenshotHookEnabled = enabled && !WindowCaptureService.IsWindowCaptureEnabled() && !_settings.HideFromCaptures && !HasVisibleFullscreenIsland() && !_performance.CaptureGlassSnapshot;
 		if (_screenshotHookEnabled && _screenshotKeyHook == null)
 		{
 			_screenshotKeyHook = new ScreenshotKeyHook(() => _screenshotHookEnabled && Volatile.Read(in _requestedCapturePhase) == 0, TriggerScreenshotCapture);

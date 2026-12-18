@@ -111,8 +111,8 @@ internal sealed partial class IslandController
 		TickCardRecorder(nowSeconds);
 		SyncVolumeKeyHook();
 		_audioOutputService.QueueDeviceScanIfDue(nowSeconds, IsVolumeHudActive(nowSeconds));
-		UpdatePerformanceBudget();
-		DetectOverlayModules(nowSeconds);
+		_performance.UpdatePerformanceBudget();
+		_performance.DetectOverlayModules(nowSeconds);
 		_wallpaper.Tick(nowSeconds);
 		WarnCreativeAppNightLight(nowSeconds);
 		TickDeviceControls(nowSeconds);

@@ -19,7 +19,7 @@ internal sealed partial class IslandController
 		TickSystemServices(nowSeconds);
 		_agents.Tick(nowSeconds);
 		bool callActive = _settings.ShowCallActivity && _activeDurationTracker.IsSessionActive;
-		bool recordingActive = DemoEnvironment.Recording || IslandCapturePolicy.ShouldShowRecordingActivity(_screenRecorder.IsRecording(), IslandCapturePolicy.CanIncludeIslandInCapture(_captureInput.HideChosen, _captureInput.GlassReadsScreen));
+		bool recordingActive = DemoEnvironment.Recording || IslandCapturePolicy.ShouldShowRecordingActivity(_screenRecorder.IsRecording(), IslandCapturePolicy.CanIncludeIslandInCapture(_performance.CaptureInput.HideChosen, _performance.CaptureInput.GlassReadsScreen));
 		bool agentActive = _agents.HasNonIdleAgentSession();
 		bool exportActive = _exportFolderWatcher.HasActiveExports();
 		bool downloadActive = _settings.ShowDownloadActivity && _downloadFolderWatcher.HasActiveDownloads();

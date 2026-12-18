@@ -49,7 +49,7 @@ internal sealed partial class IslandController
 		_cardRecorder.PollIfDue(nowSeconds);
 		bool captureExclusionEnabled = ShouldEnableCaptureExclusion(_settings);
 		OfferInstantReplay(captureExclusionEnabled);
-		_cardRecorder.SetShortcutMonitoringEnabled(captureExclusionEnabled && !CaptureGlassSnapshot);
+		_cardRecorder.SetShortcutMonitoringEnabled(captureExclusionEnabled && !_performance.CaptureGlassSnapshot);
 		if (captureExclusionEnabled && _cardRecorder.HasRecordingIndicators())
 		{
 			_recorderActiveUntil = nowSeconds + 5.0;

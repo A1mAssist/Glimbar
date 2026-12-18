@@ -155,7 +155,7 @@ internal sealed partial class IslandController
 		if (lockChange.HasValue)
 		{
 			LockChange valueOrDefault = lockChange.GetValueOrDefault();
-			if (_settings.ShowLockKeysHud && !IsOverlayStripVisible())
+			if (_settings.ShowLockKeysHud && !_systemStats.IsOverlayStripVisible())
 			{
 				_lastLockChange = valueOrDefault;
 				ShowHud(HudKind.LockKey, _islandMetrics.HudSeconds, "");

@@ -155,13 +155,7 @@ internal sealed partial class IslandController
 			});
 			WindowServices.Settings.WindowReleased += () =>
 			{
-				_loggedCleanupDeferral = false;
-				_settingsCleanupPending = true;
-				if (TraceRenderLoop)
-				{
-					AppLogger.Log("Memory: Settings let go; a sweep at the next quiet moment");
-				}
-				InvalidateIsland();
+				_memory.NotifySettingsWindowReleased();
 			};
 		});
 	}

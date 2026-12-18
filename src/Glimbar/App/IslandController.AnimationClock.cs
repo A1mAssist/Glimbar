@@ -21,7 +21,7 @@ internal sealed partial class IslandController
 
 	private double GetNextAnimationIntervalSeconds()
 	{
-		if (!IsMediaVisibleWithMotionSetting(false))
+		if (!_systemStats.IsMediaVisibleWithMotionSetting(false))
 		{
 			bool animationFrameNeeded = false;
 			foreach (IslandWindow islandWindow in _islandWindows)
