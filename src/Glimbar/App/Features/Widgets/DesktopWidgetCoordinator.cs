@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+using Glimbar.App.Features.Capture;
+using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Focus;
 using Glimbar.App.Features.Media;
 using Glimbar.App.Features.Proxy;
@@ -26,24 +29,23 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 	private static readonly float WidgetBaseScale = ((float.TryParse(Environment.GetEnvironmentVariable("GLIMBAR_DESKTOP_ZOOM"), NumberStyles.Float, CultureInfo.InvariantCulture, out var result) && result > 0.5f && result < 4f) ? result : 1.25f);
 
 	private readonly RuntimeSettingsStore _settingsStore;
-	private readonly Func<IReadOnlyList<IslandWindow>> _islandWindows;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly Action<Action> _postToMainThread;
 	private readonly Action _invalidateIsland;
-	private readonly Action _redrawPrimaryIsland;
-  private readonly SettingsCoordinator _settingsCoordinator;
-	private readonly Action<Hit> _handlePrimaryIslandClick;
-  private readonly WidgetCoordinator _widgetCoordinator;
-  private readonly MediaCoordinator _media;
-  private readonly FocusTimerCoordinator _focusCoordinator;
-	private readonly Func<bool> _chromaOnDesktopWidgets;
-	private readonly Func<double, PanelContent> _buildPanelContent;
-	private readonly Func<double> _uptimeSeconds;
-	private readonly Func<double> _scrollAwareFrameIntervalSeconds;
-	private readonly Func<AppSettings, string> _resolveEffectiveSurface;
+	private readonly SettingsCoordinator _settingsCoordinator;
+	private readonly WidgetCoordinator _widgetCoordinator;
+	private readonly MediaCoordinator _media;
+	private readonly FocusTimerCoordinator _focusCoordinator;
+	private readonly Stopwatch _uptimeStopwatch;
 	private readonly WeatherService _weatherService;
 	private readonly WidgetWindowManager _widgets;
 	private readonly bool _traceRenderLoop;
 	private ProxyCoordinator _proxy = null!;
+	// Built later in composition; widgets only render and take input after startup.
+	private DisplayCoordinator _display = null!;
+	private PanelClickRouter _panelClicks = null!;
+	private PanelSnapshotCoordinator _panelSnapshot = null!;
+	private CardRecorderCoordinator _cardRecorder = null!;
 
 	private readonly WidgetWakeSchedule _widgetWake = new WidgetWakeSchedule();
 	private readonly Dictionary<string, float> _widgetRenderScaleByWidget = new Dictionary<string, float>(StringComparer.Ordinal);
@@ -75,20 +77,14 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 
 	internal DesktopWidgetCoordinator(
 		RuntimeSettingsStore settingsStore,
-		Func<IReadOnlyList<IslandWindow>> islandWindows,
+		IReadOnlyList<IslandWindow> islandWindows,
 		Action<Action> postToMainThread,
 		Action invalidateIsland,
-		Action redrawPrimaryIsland,
-    SettingsCoordinator settingsCoordinator,
-		Action<Hit> handlePrimaryIslandClick,
-    WidgetCoordinator widgetCoordinator,
-    MediaCoordinator media,
-    FocusTimerCoordinator focus,
-		Func<bool> chromaOnDesktopWidgets,
-		Func<double, PanelContent> buildPanelContent,
-		Func<double> uptimeSeconds,
-		Func<double> scrollAwareFrameIntervalSeconds,
-		Func<AppSettings, string> resolveEffectiveSurface,
+		SettingsCoordinator settingsCoordinator,
+		WidgetCoordinator widgetCoordinator,
+		MediaCoordinator media,
+		FocusTimerCoordinator focus,
+		Stopwatch uptimeStopwatch,
 		WeatherService weatherService,
 		WidgetWindowManager widgets,
 		bool traceRenderLoop)
@@ -97,20 +93,26 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		_islandWindows = islandWindows;
 		_postToMainThread = postToMainThread;
 		_invalidateIsland = invalidateIsland;
-		_redrawPrimaryIsland = redrawPrimaryIsland;
-    _settingsCoordinator = settingsCoordinator;
-		_handlePrimaryIslandClick = handlePrimaryIslandClick;
-    _widgetCoordinator = widgetCoordinator;
-    _media = media;
-    _focusCoordinator = focus;
-		_chromaOnDesktopWidgets = chromaOnDesktopWidgets;
-		_buildPanelContent = buildPanelContent;
-		_uptimeSeconds = uptimeSeconds;
-		_scrollAwareFrameIntervalSeconds = scrollAwareFrameIntervalSeconds;
-		_resolveEffectiveSurface = resolveEffectiveSurface;
+		_settingsCoordinator = settingsCoordinator;
+		_widgetCoordinator = widgetCoordinator;
+		_media = media;
+		_focusCoordinator = focus;
+		_uptimeStopwatch = uptimeStopwatch;
 		_weatherService = weatherService;
 		_widgets = widgets;
 		_traceRenderLoop = traceRenderLoop;
+	}
+
+	internal void AttachCollaborators(
+		DisplayCoordinator display,
+		PanelClickRouter panelClicks,
+		PanelSnapshotCoordinator panelSnapshot,
+		CardRecorderCoordinator cardRecorder)
+	{
+		_display = display;
+		_panelClicks = panelClicks;
+		_panelSnapshot = panelSnapshot;
+		_cardRecorder = cardRecorder;
 	}
 
 	internal WidgetTiles ConfiguredTiles => _desktopLayout.Configured;
@@ -129,7 +131,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 	internal void RequestWidgetVisibilityCheck()
 	{
 		// WinEvent and WPF callbacks must not mutate the render loop's dictionaries.
-		if (Interlocked.Exchange(ref _widgetVisibilityChanged, 1) == 0) _redrawPrimaryIsland();
+		if (Interlocked.Exchange(ref _widgetVisibilityChanged, 1) == 0) _display.RedrawPrimaryIsland();
 	}
 
 	internal void ResetVisibilityCheck() => _nextWidgetVisibilityCheckAt = 0;
@@ -163,9 +165,9 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		if (!changed && !requested && now < _nextWidgetVisibilityCheckAt) return;
 		// The normal idle loop also catches windows that moved without a foreground change.
 		_nextWidgetVisibilityCheckAt = now + 0.5;
-		Span<NativeRect> fullscreen = stackalloc NativeRect[_islandWindows().Count];
+		Span<NativeRect> fullscreen = stackalloc NativeRect[_islandWindows.Count];
 		int count = 0;
-		foreach (var window in _islandWindows())
+		foreach (var window in _islandWindows)
 			if (window.CurrentOcclusion == Occlusion.Fullscreen) fullscreen[count++] = window.Monitor.Bounds;
 		foreach (ref readonly var item in _desktopLayout.Items)
 		{
@@ -194,7 +196,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		_widgets.WidgetPositionChanged ??= TrackDesktopWidgetPosition;
 		DrainWidgetInvalidations();
 		if (_traceRenderLoop) ReportWidgetActivity(nowSeconds);
-		if (_desktopLayout.Visible == WidgetTiles.None || _islandWindows().Count == 0)
+		if (_desktopLayout.Visible == WidgetTiles.None || _islandWindows.Count == 0)
 		{
 			SuspendWidgetBackdrops();
 			_widgetMusic = default;
@@ -203,7 +205,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 			return;
 		}
 
-		var window = _islandWindows()[0];
+		var window = _islandWindows[0];
 		bool useLiveFrames = UpdateWidgetBackdrops(window, nowSeconds);
 		bool hasMusic = (_desktopLayout.Visible & (WidgetTiles.MusicCover | WidgetTiles.MusicRecord)) != 0;
     var media = hasMusic ? _media.Session.Snapshot : MediaSnapshot.Empty;
@@ -211,7 +213,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		var musicChanged = hasMusic ? musicState.ChangesSince(_widgetMusic) : WidgetTiles.None;
     bool timerRunning = IsVisible(WidgetTiles.Timer) && _focusCoordinator.Timer.IsRunning();
 		if (musicChanged == WidgetTiles.None && (!useLiveFrames || _freshDesktopWidgetBackdrops.Count == 0) &&
-			_desktopSchedule.CanWait(nowSeconds, _widgetLastRenderedAt.Count, timerRunning, _chromaOnDesktopWidgets()))
+			_desktopSchedule.CanWait(nowSeconds, _widgetLastRenderedAt.Count, timerRunning, _display.ChromaOnDesktopWidgets))
 		{
 			// A one-shot that fired early still needs to be re-armed.
 			ScheduleWidgetRefresh(_desktopSchedule.NextAt);
@@ -230,9 +232,9 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 			bool newFrame = backdrop != null && _freshDesktopWidgetBackdrops.Remove(key);
 			bool invalidated = newFrame || (musicChanged & tile) != 0;
 			double? last = !invalidated && _widgetLastRenderedAt.TryGetValue(key, out double at) ? at : null;
-			bool onChange = RefreshOnChange(tile, _widgetMediaPlaying, _chromaOnDesktopWidgets());
+			bool onChange = RefreshOnChange(tile, _widgetMediaPlaying, _display.ChromaOnDesktopWidgets);
 			if (onChange && last.HasValue) continue;
-			var plan = PlanWidgetRefresh(tile, true, timerRunning, _widgetMediaPlaying, _chromaOnDesktopWidgets(),
+			var plan = PlanWidgetRefresh(tile, true, timerRunning, _widgetMediaPlaying, _display.ChromaOnDesktopWidgets,
 				nowSeconds, last);
 			if (plan.Draw)
 			{
@@ -248,14 +250,14 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 				{
 					// Keep drawing the proxy widget every frame until the mode pill settles.
 					_widgetLastRenderedAt.Remove(key);
-					nextAt = Math.Min(nextAt, nowSeconds + _scrollAwareFrameIntervalSeconds());
+					nextAt = Math.Min(nextAt, nowSeconds + _display.GetScrollAwareFrameIntervalSeconds());
 					continue;
 				}
 			}
 			nextAt = Math.Min(nextAt, plan.NextAt);
 		}
 		_widgetMusic = musicState;
-		_desktopSchedule = new DesktopSchedule(nextAt, _widgetLastRenderedAt.Count, timerRunning, _chromaOnDesktopWidgets());
+		_desktopSchedule = new DesktopSchedule(nextAt, _widgetLastRenderedAt.Count, timerRunning, _display.ChromaOnDesktopWidgets);
 		ScheduleWidgetRefresh(nextAt);
 	}
 
@@ -299,7 +301,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		var display = WidgetTypeRules.ForDisplay(tile, _settingsStore.Current.ClockStyle);
 		var picture = WidgetTypeRules.IsStandalone(display)
 			? RenderDesktopWidgetTile(window, display)
-			: window.Renderer.RenderWidgetPicture(tile, _buildPanelContent(_uptimeSeconds()),
+			: window.Renderer.RenderWidgetPicture(tile, _panelSnapshot.Build(_uptimeStopwatch.Elapsed.TotalSeconds),
       DateTimeOffset.Now, _widgetCoordinator.GetWidgetTileScale(window), WidgetBaseScale, default);
 		if (picture is null) return;
 
@@ -416,8 +418,8 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		_hiddenDesktopWidgets.Clear();
 		_nextWidgetVisibilityCheckAt = 0;
 		ScheduleWidgetRefresh(double.PositiveInfinity);
-		WallpaperGlassService.OnBackdropChanged = _redrawPrimaryIsland;
-		WallpaperFrameService.OnFramesReady = _redrawPrimaryIsland;
+		WallpaperGlassService.OnBackdropChanged = _display.RedrawPrimaryIsland;
+		WallpaperFrameService.OnFramesReady = _display.RedrawPrimaryIsland;
 		_invalidateIsland();
 	}
 
@@ -425,7 +427,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 	{
 		if (_proxy.HandleDesktopHit(widgetName, hit))
 			return;
-		if (_islandWindows().Count == 0)
+		if (_islandWindows.Count == 0)
 		{
 			return;
 		}
@@ -453,7 +455,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 			case IslandHit.NoteOpen:
 			case IslandHit.CalcOpen:
 			case IslandHit.SiteOpen:
-				_handlePrimaryIslandClick(hit);
+				_panelClicks.HandleIslandClick(_islandWindows[0], hit, 0f, 0f);
 				_widgetLastRenderedAt.Remove(widgetName);
 				_invalidateIsland();
 				return;
@@ -478,7 +480,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		{
 			_desktopWidgetRowCounts[widgetName] = nextOffset;
 			_widgetLastRenderedAt.Remove(widgetName);
-			_redrawPrimaryIsland();
+			_display.RedrawPrimaryIsland();
 		}
 	}
 
@@ -659,12 +661,12 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 
 	private void ScheduleWidgetRefresh(double nextAt)
 	{
-		if (_widgetWake.ChangeDelay(nextAt, _uptimeSeconds()) is not int delayMs) return;
+		if (_widgetWake.ChangeDelay(nextAt, _uptimeStopwatch.Elapsed.TotalSeconds) is not int delayMs) return;
 		_widgetRefreshTimer ??= new Timer(_ =>
 		{
 			_widgetWake.Fired();
 			if (_traceRenderLoop) Interlocked.Increment(ref _widgetTimerWakes);
-			_redrawPrimaryIsland();
+			_display.RedrawPrimaryIsland();
 		}, null, Timeout.Infinite, Timeout.Infinite);
 		_widgetRefreshTimer.Change(delayMs, Timeout.Infinite);
 	}
@@ -760,7 +762,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 			return false;
 		}
 
-		string surface = _resolveEffectiveSurface(_settingsStore.Current);
+		string surface = _cardRecorder.ResolveEffectiveSurface(_settingsStore.Current);
 		GlassBackdrop? backdrop = null;
 		if (ThemePalette.UsesGlassBlur(surface) || surface == "acrylic")
 		{
@@ -978,8 +980,8 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 	{
 		_widgets.WidgetVisibilityChanged -= RequestWidgetVisibilityCheck;
 		_widgets.WidgetPositionChanged -= TrackDesktopWidgetPosition;
-		WallpaperGlassService.OnBackdropChanged -= _redrawPrimaryIsland;
-		WallpaperFrameService.OnFramesReady -= _redrawPrimaryIsland;
+		WallpaperGlassService.OnBackdropChanged -= _display.RedrawPrimaryIsland;
+		WallpaperFrameService.OnFramesReady -= _display.RedrawPrimaryIsland;
 		_widgetRefreshTimer?.Dispose();
 		_widgetRefreshTimer = null;
 		SuspendWidgetBackdrops();

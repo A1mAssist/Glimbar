@@ -378,20 +378,14 @@ internal sealed class IslandRuntimeComposition
 			visible => backgroundServices.SetPriceTickerPanelVisible(visible));
 		desktopWidgets = new DesktopWidgetCoordinator(
 			_settingsStore,
-			() => _islandWindows,
+			_islandWindows,
 			PostToMainThread,
 			InvalidateIsland,
-			() => _display!.RedrawPrimaryIsland(),
 			_settingsCoordinator,
-			hit => HandleIslandClick(IslandWindow, hit, 0f, 0f),
 			_widgets,
 			_media,
 			focus,
-			() => _display!.ChromaOnDesktopWidgets,
-			nowSeconds => panelSnapshot!.Build(nowSeconds),
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			GetScrollAwareFrameIntervalSeconds,
-			settings => cardRecorder!.ResolveEffectiveSurface(settings),
+			uptimeStopwatch,
 			weatherService,
 			WindowServices.Widgets,
 			TraceRenderLoop);
@@ -1080,6 +1074,7 @@ internal sealed class IslandRuntimeComposition
 			altTabRing);
 		onboarding.AttachCollaborators(demo, _lifecycle);
 		_display.AttachCollaborators(_frameLoop.Redraw, _panelClicks, _panelCoordinator, _lifecycle);
+		desktopWidgets.AttachCollaborators(_display, _panelClicks, panelSnapshot, cardRecorder);
 	}
 
 	private static void OpenPath(string path) => NotificationCoordinator.OpenPath(path);
