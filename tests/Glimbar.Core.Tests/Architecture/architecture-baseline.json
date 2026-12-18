@@ -6,8 +6,6 @@
       "IslandWindowHost.AppRuleEditor.cs",
       "IslandWindowHost.AppSlotPicker.cs",
       "IslandWindowHost.Buttons.cs",
-      "IslandWindowHost.Calculator.cs",
-      "IslandWindowHost.CalculatorWindowState.cs",
       "IslandWindowHost.ClipboardSnippetSettings.cs",
       "IslandWindowHost.ControlTemplates.cs",
       "IslandWindowHost.CubicEasePreset.cs",
@@ -310,9 +308,9 @@
   },
   "metrics": {
     "IslandWindowHost": {
-      "fields": 178,
-      "methods": 498,
-      "nonEmptyLines": 18865
+      "fields": 177,
+      "methods": 496,
+      "nonEmptyLines": 18660
     },
     "IslandController": {
       "fields": 589,

@@ -20,13 +20,18 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
+	internal static bool IsCalculatorOpen => _calculatorService.IsOpen;
+
+	internal static void ShowCalculatorEditor(AppSettings settings, string expression,
+		Func<string, string, double?> convertCurrency, Action<string, string> onSave) =>
+		_calculatorService.Show(settings, expression, convertCurrency, onSave);
+
 	private static Window? _textInputDialog;
 	private static Window? _appSlotPickerWindow;
 	private static IReadOnlyList<InstalledApp>? _installedApps;
 	private static readonly Dictionary<string, ImageSource?> _installedAppIconCache = new(StringComparer.OrdinalIgnoreCase);
 	private static Window? _messageDialogWindow;
-	private static Window? _calculatorWindow;
-	private static bool _calculatorOpen;
+	private static readonly CalculatorService _calculatorService = new(new HostCalculatorServices());
 
 	private static readonly Dictionary<string, Window> _widgetWindows = new(StringComparer.Ordinal);
 	private static readonly Dictionary<string, TilePicture> _tilePictures = new(StringComparer.Ordinal);
@@ -210,4 +215,20 @@ internal static partial class IslandWindowHost
 	private static bool _loadedClassHandlerRegistered;
 
 	public static (string Page, string Section)? PendingSettingsTarget { get; set; }
+
+	private sealed class HostCalculatorServices : ICalculatorServices
+	{
+		public Dispatcher GetUiDispatcher() => IslandWindowHost.GetUiDispatcher();
+		public void ApplyThemeSettings(AppSettings settings) => IslandWindowHost.ApplyThemeSettings(settings);
+		public Brush PrimaryTextBrush => _primaryTextBrush;
+		public Brush SecondaryTextBrush => _secondaryTextBrush;
+		public FontFamily BodyFontFamily => _bodyFontFamily;
+		public ImageSource? GetApplicationIcon() => IslandWindowHost.GetApplicationIcon();
+		public TextBox CreateTextBox(string text, double width) => IslandWindowHost.CreateTextBox(text, width);
+		public void ConfigureDialogWindow(Window window, FrameworkElement content, double radius, bool resizable, bool useLiquidGlass) =>
+			IslandWindowHost.ConfigureDialogWindow(window, content, radius, resizable, useLiquidGlass);
+		public void ActivateWindow(Window window) => IslandWindowHost.ActivateWindow(window);
+		public void TryDragWindow(Window window) => IslandWindowHost.TryDragWindow(window);
+		public void ApplyProcessWindowIcons(Window window) => IslandWindowHost.ApplyProcessWindowIcons(window);
+	}
 }
