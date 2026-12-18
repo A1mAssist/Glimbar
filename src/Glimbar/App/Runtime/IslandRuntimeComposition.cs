@@ -730,7 +730,7 @@ internal sealed class IslandRuntimeComposition
 		_display = new DisplayCoordinator(
 			_settingsStore,
 			_islandWindows,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
+			uptimeStopwatch,
 			islandMetrics,
 			_settingsCoordinator,
 			_taskbarOverlays,
@@ -750,16 +750,7 @@ internal sealed class IslandRuntimeComposition
 			demo,
 			_media,
 			shareSheetService,
-			() => _redraw.Request(),
-			HandleIslandClick,
-			HandlePointerDrag,
-			HandleIslandMouseWheel,
-			HandleIslandWheelScroll,
-			cardRecorder,
-			SettingsPreferencesCoordinator.ApplyRendererPreferences,
-			SettingsPreferencesCoordinator.ApplyPanelGeometry,
-			ApplyAccessibilitySettings,
-			TaskbarOverlayCoordinator.CollectScreenFacts);
+			cardRecorder);
 		panelContent = new PanelContentCache(
 			calendarSubscriptionService,
 			_start.PinnedAppLauncher,
@@ -1127,6 +1118,7 @@ internal sealed class IslandRuntimeComposition
 			_cardWarmUp,
 			_media,
 			altTabRing);
+		_display.AttachCollaborators(_frameLoop.Redraw, _panelClicks, _panelCoordinator, _lifecycle);
 	}
 
 	private static void OpenPath(string path) => NotificationCoordinator.OpenPath(path);
