@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Glimbar.Core.Agents;
+using Glimbar.Core.Agents.Activity;
 using Glimbar.Rendering;
 using Glimbar.Core.Protocol;
 
@@ -12,6 +13,80 @@ namespace Glimbar.App;
 internal sealed partial class IslandController
 {
 	private readonly record struct TranscriptTitleCache(string Name, double CheckedAt, long Length, long ModifiedTicks);
+	private readonly Dictionary<string, (long Length, long ModifiedTicks)> _codexCompletionChecks = new Dictionary<string, (long, long)>();
+	private double _nextCodexCompletionCheckAt;
+	private volatile bool _checkingCodexCompletion;
+
+	private void RefreshCodexTranscriptCompletion(double nowSeconds)
+	{
+		if (_checkingCodexCompletion || nowSeconds < _nextCodexCompletionCheckAt)
+		{
+			return;
+		}
+		_nextCodexCompletionCheckAt = nowSeconds + 1.0;
+		foreach (AgentSession session in _agentSessions.Sessions)
+		{
+			string path = session.Transcript;
+			if (session.Agent != AgentKind.Codex || path.Length == 0
+				|| session.State is not (AgentState.Working or AgentState.Waiting))
+			{
+				continue;
+			}
+			long length;
+			long modifiedTicks;
+			try
+			{
+				var file = new FileInfo(path);
+				if (!file.Exists)
+				{
+					continue;
+				}
+				length = file.Length;
+				modifiedTicks = file.LastWriteTimeUtc.Ticks;
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+			{
+				continue;
+			}
+			if (_codexCompletionChecks.TryGetValue(path, out var seen) && seen.Length == length && seen.ModifiedTicks == modifiedTicks)
+			{
+				continue;
+			}
+			_codexCompletionChecks[path] = (length, modifiedTicks);
+			_checkingCodexCompletion = true;
+			AgentSession observed = session;
+			Task.Run(() =>
+			{
+				bool finished = false;
+				try
+				{
+					finished = CodexTranscriptCompletion.HasFinishedTurn(path, observed.LastEvent);
+				}
+				finally
+				{
+					_checkingCodexCompletion = false;
+				}
+				if (finished)
+				{
+					PostToMainThread(() =>
+					{
+						AgentSession? current = FindAgentSession(_agentSessions, (observed.Agent, observed.SessionId));
+						if (current is null || current.LastEvent != observed.LastEvent
+							|| current.State is not (AgentState.Working or AgentState.Waiting))
+						{
+							// A signal arrived while the file was read; check the unchanged file again.
+							if (current?.State is AgentState.Working or AgentState.Waiting)
+								_codexCompletionChecks.Remove(path);
+							return;
+						}
+						_pendingAgentSignals.Enqueue(new AgentSignal(AgentKind.Codex, observed.SessionId, observed.Folder, AgentSignalKind.Done));
+						InvalidateIsland();
+					});
+				}
+			});
+			return;
+		}
+	}
 
 	private void RefreshAgentTranscriptTitles(double nowSeconds)
 	{

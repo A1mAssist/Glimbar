@@ -107,6 +107,7 @@ internal sealed partial class IslandController
 				_settings.AgentsNotifyDone, ShowAgentSessionNotification);
 		ReconcileActiveAgentSession(nowSeconds);
 		RefreshAgentTranscriptTitles(nowSeconds);
+		RefreshCodexTranscriptCompletion(nowSeconds);
 	}
 
 	internal static void ApplyAgentSessionChanges(AgentSessionCollection previous, AgentSessionCollection current,
