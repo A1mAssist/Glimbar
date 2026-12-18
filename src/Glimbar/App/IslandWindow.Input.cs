@@ -30,6 +30,7 @@ internal sealed partial class IslandWindow
 	public event Action<IslandWindow, int>? NoticeSwiped;
 	public event Action<IslandWindow, float>? ControlListDragged;
 	public event Action<IslandWindow, int>? ShelfItemDragStarted;
+	public event Action<IslandWindow, int>? CaptureCardDragStarted;
 	public event Action<IslandWindow, WidgetTiles>? WidgetDragStarted;
 
 	private void BindPointerEvents()
@@ -184,6 +185,10 @@ internal sealed partial class IslandWindow
 			case IslandHit.ShelfItem when distance >= 4f:
 				CancelPress();
 				ShelfItemDragStarted?.Invoke(this, hit.Index);
+				break;
+			case IslandHit.CaptureCard when distance >= 4f:
+				CancelPress();
+				CaptureCardDragStarted?.Invoke(this, hit.Index);
 				break;
 			default:
 				if (RequiresPointerCapture(hit.Kind))

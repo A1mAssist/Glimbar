@@ -85,6 +85,13 @@ internal sealed partial class IslandController
 			if (index >= 0)
 				ShelfService.StartDrag(_shelfSelection.VisiblePaths(GetShelfPaths(), _shelfService.Items[index].Path));
 		};
+		window.CaptureCardDragStarted += (sourceWindow, index) =>
+		{
+			if (sourceWindow.PanelController.ActiveCaptureKind is not { } kind) return;
+			var captures = _captureLibraryWatcher.GetCaptures(kind);
+			if ((uint)index < (uint)captures.Count)
+				ShelfService.StartDrag([captures[index].Path]);
+		};
 		window.WidgetDragStarted += PlaceDesktopWidget;
 		window.RightClicked += target =>
 		{
