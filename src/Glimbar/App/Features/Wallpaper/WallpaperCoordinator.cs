@@ -1,6 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Glimbar.App.Features.Diagnostics;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Loop;
+using Glimbar.App.Features.Panel;
+using Glimbar.App.Features.Taskbar;
+using Glimbar.App.Runtime;
 using Glimbar.Core.Common;
 using Glimbar.Windowing;
 using Glimbar.Core.Wallpaper;
@@ -16,16 +22,14 @@ internal sealed class WallpaperCoordinator : IDisposable
 	private static readonly bool TraceWallpaperLoop = Environment.GetEnvironmentVariable("GLIMBAR_LOOP_DEBUG") == "1";
 	private static readonly bool AllowWallpaperOverOthers = Environment.GetEnvironmentVariable("GLIMBAR_WALLPAPER_OVER_OTHERS") == "1";
 
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<bool> _isVisibleFullscreenIsland;
-	private readonly Func<bool> _hasForegroundFullscreenContent;
-	private readonly Func<bool> _isIslandRendered;
-	private readonly Func<bool> _isPrimaryTaskbarPending;
-	private readonly Func<bool> _isCardWarmUpStarted;
-	private readonly Action _trimWorkingSet;
-	private readonly Action _invalidateIsland;
-	private readonly Action<string> _publishWallpaperStatus;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly MemoryCoordinator _memory;
+	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
+	private readonly SettingsWindowService _settingsWindow;
 	private readonly bool _traceRenderLoop;
+	private DisplayCoordinator _display = null!;
+	private FrameLoopCoordinator _frameLoop = null!;
+	private CardWarmUpCoordinator _cardWarmUp = null!;
 
 	private double _wallpaperRevealGraceUntil;
 	private bool _wallpaperStartDecisionMade;
@@ -65,28 +69,28 @@ internal sealed class WallpaperCoordinator : IDisposable
 	private readonly FirstFrameWatch _firstFrameWatch = new FirstFrameWatch();
 
 	internal WallpaperCoordinator(
-		Func<AppSettings> settings,
-		Func<bool> isVisibleFullscreenIsland,
-		Func<bool> hasForegroundFullscreenContent,
-		Func<bool> isIslandRendered,
-		Func<bool> isPrimaryTaskbarPending,
-		Func<bool> isCardWarmUpStarted,
-		Action trimWorkingSet,
-		Action invalidateIsland,
-		Action<string> publishWallpaperStatus,
+		RuntimeSettingsStore settingsStore,
+		MemoryCoordinator memory,
+		TaskbarOverlayCoordinator taskbarOverlays,
+		SettingsWindowService settingsWindow,
 		bool traceRenderLoop)
 	{
-		_settings = settings;
-		_isVisibleFullscreenIsland = isVisibleFullscreenIsland;
-		_hasForegroundFullscreenContent = hasForegroundFullscreenContent;
-		_isIslandRendered = isIslandRendered;
-		_isPrimaryTaskbarPending = isPrimaryTaskbarPending;
-		_isCardWarmUpStarted = isCardWarmUpStarted;
-		_trimWorkingSet = trimWorkingSet;
-		_invalidateIsland = invalidateIsland;
-		_publishWallpaperStatus = publishWallpaperStatus;
+		_settingsStore = settingsStore;
+		_memory = memory;
+		_taskbarOverlays = taskbarOverlays;
+		_settingsWindow = settingsWindow;
 		_traceRenderLoop = traceRenderLoop;
 	}
+
+	internal void AttachCollaborators(DisplayCoordinator display, FrameLoopCoordinator frameLoop, CardWarmUpCoordinator cardWarmUp)
+	{
+		_display = display;
+		_frameLoop = frameLoop;
+		_cardWarmUp = cardWarmUp;
+	}
+
+	private bool IsPrimaryTaskbarPending => _taskbarOverlays.PrimaryOverlay is { } taskbar
+		&& !taskbar.IsHidden() && !_taskbarOverlays.HasRenderedPrimaryTaskbar;
 
 	internal WallpaperAction LastAction => _lastWallpaperAction;
 
@@ -99,7 +103,7 @@ internal sealed class WallpaperCoordinator : IDisposable
 		StopWallpaperSignalWindow();
 	}
 
-	private WallpaperStartGuard WallpaperStartGuard => _wallpaperStartGuard ??= new WallpaperStartGuard(_trimWorkingSet);
+	private WallpaperStartGuard WallpaperStartGuard => _wallpaperStartGuard ??= new WallpaperStartGuard(_memory.TrimWorkingSet);
 
 	private void ReleaseWallpaperSafetyGuard()
 	{
@@ -110,15 +114,15 @@ internal sealed class WallpaperCoordinator : IDisposable
 	private void RequestWallpaperRefresh()
 	{
 		_forceWallpaperRefresh = true;
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
-	private WallpaperColour WallpaperColour => new WallpaperColour(_settings().LiveWallpaperHue, _settings().LiveWallpaperSaturation, _settings().LiveWallpaperBrightness, _settings().LiveWallpaperContrast).Clamped();
+	private WallpaperColour WallpaperColour => new WallpaperColour(_settingsStore.Current.LiveWallpaperHue, _settingsStore.Current.LiveWallpaperSaturation, _settingsStore.Current.LiveWallpaperBrightness, _settingsStore.Current.LiveWallpaperContrast).Clamped();
 
 	internal void Tick(double nowSeconds)
 	{
-		string videoPath = _settings().LiveWallpaperFile;
-		bool enabled = _settings().LiveWallpaper && videoPath.Length > 0;
+		string videoPath = _settingsStore.Current.LiveWallpaperFile;
+		bool enabled = _settingsStore.Current.LiveWallpaper && videoPath.Length > 0;
 		if (!enabled && _wallpaperSignalWindow == null && _wallpaperWindow == null && _liveWallpaperPlayer == null)
 		{
 			return;
@@ -194,7 +198,7 @@ internal sealed class WallpaperCoordinator : IDisposable
 		{
 			_wallpaperOutOfSightSince = nowSeconds;
 		}
-		WallpaperFacts facts = new WallpaperFacts(enabled, fileAvailable, _hasBackdropWindows, desktopVisible, _isVisibleFullscreenIsland(), locked, displayOff, outOfSight ? (nowSeconds - _wallpaperOutOfSightSince) : 0.0);
+		WallpaperFacts facts = new WallpaperFacts(enabled, fileAvailable, _hasBackdropWindows, desktopVisible, _display.HasVisibleFullscreenIsland(), locked, displayOff, outOfSight ? (nowSeconds - _wallpaperOutOfSightSince) : 0.0);
 		WallpaperAction action = WallpaperActionPlanner.ChooseAction(facts);
 		WatchWallpaperRevealTimeout(facts, nowSeconds);
 		if (DisableWallpaperPlayback && action == WallpaperAction.Play)
@@ -236,7 +240,7 @@ internal sealed class WallpaperCoordinator : IDisposable
 				: _liveWallpaperPlayer == null ? "no player" : "the player has no frame yet";
 			AppLogger.Log($"Live wallpaper: no picture 10 s after it was due ({reason})");
 		}
-		_publishWallpaperStatus(BuildWallpaperStatusText(reasonCode, (_wallpaperPlayingSince >= 0.0) ? (nowSeconds - _wallpaperPlayingSince) : 0.0));
+		_settingsWindow.WallpaperStatusText = BuildWallpaperStatusText(reasonCode, (_wallpaperPlayingSince >= 0.0) ? (nowSeconds - _wallpaperPlayingSince) : 0.0);
 	}
 
 	private void UpdateWallpaperVisibility(WallpaperWhy why, double playingSeconds)
@@ -420,12 +424,12 @@ internal sealed class WallpaperCoordinator : IDisposable
 		{
 			_wallpaperRevealDetectedAt = nowSeconds;
 		}
-		bool taskbarPending = _isPrimaryTaskbarPending();
-		bool islandRendered = _isIslandRendered();
+		bool taskbarPending = IsPrimaryTaskbarPending;
+		bool islandRendered = _frameLoop.HasRenderedIsland;
 		if ((!islandRendered || taskbarPending) && nowSeconds - _wallpaperRevealDetectedAt < 0.15)
 		{
 			_nextWallpaperActionAt = 0.0;
-			_invalidateIsland();
+			_display.InvalidateIsland();
 			return true;
 		}
 		_wallpaperStartDecisionMade = true;
@@ -505,7 +509,7 @@ internal sealed class WallpaperCoordinator : IDisposable
 		{
 			_wallpaperRevealPendingSince = nowSeconds;
 		}
-		if (!(nowSeconds - _wallpaperRevealPendingSince < 5.0) && facts.OutOfSight && !facts.GameInFront && !_hasForegroundFullscreenContent() && !facts.Locked && !facts.DisplayOff)
+		if (!(nowSeconds - _wallpaperRevealPendingSince < 5.0) && facts.OutOfSight && !facts.GameInFront && !_display.HasForegroundFullscreenContent() && !facts.Locked && !facts.DisplayOff)
 		{
 			_wallpaperRevealPending = false;
 			AppLogger.Log("Live wallpaper: opened again at the screens' new size, under the windows");
@@ -555,7 +559,7 @@ internal sealed class WallpaperCoordinator : IDisposable
 			WallpaperWhy.Playing when !_wallpaperLayerVisible => _wallpaperWindowCreationFailed
 				? noDesktop : "Not showing yet: the video has not given a first picture. Try another video file.",
 			WallpaperWhy.Off => "Off.",
-			WallpaperWhy.NoVideo => _settings().LiveWallpaperFile.Length == 0 ? "Choose a video to play." : "The video is not where it was. Choose it again.",
+			WallpaperWhy.NoVideo => _settingsStore.Current.LiveWallpaperFile.Length == 0 ? "Choose a video to play." : "The video is not where it was. Choose it again.",
 			WallpaperWhy.OtherApp => "Another app (Lively or Wallpaper Engine) is showing its own live wallpaper. Turn that one off to play this one.",
 			WallpaperWhy.Game => "Paused while a game or a fullscreen app is in front.",
 			WallpaperWhy.OutOfSight => "Paused while windows cover the desktop.",
@@ -565,7 +569,7 @@ internal sealed class WallpaperCoordinator : IDisposable
 
 	private void LogWallpaperStartGuard(double nowSeconds, string stage)
 	{
-		if (_isCardWarmUpStarted() || nowSeconds > 15.0)
+		if (_cardWarmUp.Started || nowSeconds > 15.0)
 		{
 			return;
 		}
@@ -613,7 +617,7 @@ internal sealed class WallpaperCoordinator : IDisposable
 				return;
 			}
 		}
-		_trimWorkingSet();
+		_memory.TrimWorkingSet();
 		if (_traceRenderLoop)
 		{
 			AppLogger.Log("Memory: handed back at the wallpaper's wake, " + source);
@@ -696,7 +700,7 @@ internal sealed class WallpaperCoordinator : IDisposable
 
 	private void HandleWallpaperStartFailure(double nowSeconds, string source)
 	{
-		_wallpaperRetryBackoff.RecordFailure(_settings().LiveWallpaperFile, source, nowSeconds);
+		_wallpaperRetryBackoff.RecordFailure(_settingsStore.Current.LiveWallpaperFile, source, nowSeconds);
 		string text;
 		if (_wallpaperRetryBackoff.FailureCount >= 3)
 		{

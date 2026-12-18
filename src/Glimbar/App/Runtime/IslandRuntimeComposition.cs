@@ -616,15 +616,10 @@ internal sealed class IslandRuntimeComposition
 			(title, body, onClick, seconds, glyph) => notifications.Show(title, body, onClick, seconds, glyph),
 			WindowServices.TextEditor.ShowTextInputDialog);
 		_wallpaper = new WallpaperCoordinator(
-			() => _settings,
-			HasVisibleFullscreenIsland,
-			HasForegroundFullscreenContent,
-			() => _hasRenderedIsland,
-			() => _primaryTaskbarOverlay is { } taskbar && !taskbar.IsHidden() && !_taskbarOverlays.HasRenderedPrimaryTaskbar,
-			() => IsCardWarmUpStarted,
-			memory.TrimWorkingSet,
-			InvalidateIsland,
-			text => WindowServices.Settings.WallpaperStatusText = text,
+			_settingsStore,
+			memory,
+			_taskbarOverlays,
+			WindowServices.Settings,
 			TraceRenderLoop);
 		_start = new StartCoordinator(
 			() => _settings,
@@ -994,6 +989,7 @@ internal sealed class IslandRuntimeComposition
 		notifications.AttachCollaborators(_display, shelf, capture);
 		_media.AttachCollaborators(_display, _frameLoop.Redraw, idleFace, _panelCoordinator);
 		_cardWarmUp.AttachCollaborators(panelSnapshot, _frameLoop);
+		_wallpaper.AttachCollaborators(_display, _frameLoop, _cardWarmUp);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,
