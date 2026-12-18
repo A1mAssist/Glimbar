@@ -179,6 +179,32 @@ public sealed class AgentSessionCollection
 		return updated == null ? this : new AgentSessionCollection(updated.ToArray());
 	}
 
+	public AgentSessionCollection EndExitedProcesses(Func<int, bool> hasExited)
+	{
+		Dictionary<int, bool>? exits = null;
+		List<AgentSession>? remaining = null;
+		for (int i = 0; i < Sessions.Count; i++)
+		{
+			var session = Sessions[i];
+			if (session.Pid is int pid)
+			{
+				exits ??= new Dictionary<int, bool>();
+				if (!exits.TryGetValue(pid, out bool exited))
+				{
+					exited = hasExited(pid);
+					exits[pid] = exited;
+				}
+				if (exited)
+				{
+					remaining ??= Sessions.Take(i).ToList();
+					continue;
+				}
+			}
+			remaining?.Add(session);
+		}
+		return remaining == null ? this : new AgentSessionCollection(remaining.ToArray());
+	}
+
 	public AgentSessionCollection GetActiveSessions() => new(Sessions
 		.Where(session => session.State is AgentState.Working or AgentState.Waiting).ToArray());
 }

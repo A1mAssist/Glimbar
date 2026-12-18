@@ -129,6 +129,7 @@ internal sealed class AgentsCoordinator : IDisposable
 		if (nowSeconds >= _nextAgentExpiryAt)
 		{
 			_nextAgentExpiryAt = nowSeconds + 1;
+			_agentSessions = _agentSessions.EndExitedProcesses(IsAgentProcessGone);
 			_agentSessions = _agentSessions.ExpireStale(now);
 		}
 
@@ -137,6 +138,7 @@ internal sealed class AgentsCoordinator : IDisposable
 			ApplyAgentSessionChanges(previous, _agentSessions, _activeAgentKey, _unseenAgentSessionIds,
 				_settingsStore.Current.AgentsNotifyDone, ShowAgentSessionNotification);
 		ReconcileActiveAgentSession(nowSeconds);
+		PruneAgentProcessStartTimes();
 		_transcripts.RefreshTitles(nowSeconds);
 		_transcripts.RefreshCodexCompletion(nowSeconds);
 	}
@@ -370,8 +372,45 @@ internal sealed class AgentsCoordinator : IDisposable
 
 	private void CacheAgentProcessStartTime(int? processId)
 	{
-		if (processId is int pid && !_agentProcessStartTimes.ContainsKey(pid) && TryGetProcessStartTime(pid) is { } startedAt)
+		if (processId is not int pid || TryGetProcessStartTime(pid) is not { } startedAt)
+			return;
+		if (_agentProcessStartTimes.TryGetValue(pid, out var previousStart) && previousStart != startedAt)
+		{
+			// Windows reused the PID: close the old process's sessions before the new signal arrives.
+			foreach (AgentSession session in Volatile.Read(ref _agentSessions).Sessions)
+			{
+				if (session.Pid == pid)
+					EnqueueSignal(new AgentSignal(session.Agent, session.SessionId, session.Folder, AgentSignalKind.End));
+			}
+		}
+		if (!_agentProcessStartTimes.TryGetValue(pid, out var cachedStart) || cachedStart != startedAt)
 			_agentProcessStartTimes[pid] = startedAt;
+	}
+
+	private bool IsAgentProcessGone(int processId) =>
+		_agentProcessStartTimes.TryGetValue(processId, out var startedAt) && TryGetProcessStartTime(processId) != startedAt;
+
+	private void PruneAgentProcessStartTimes()
+	{
+		if (_agentProcessStartTimes.IsEmpty)
+			return;
+		foreach (var (pid, startedAt) in _agentProcessStartTimes)
+		{
+			if (_activeAgentSession?.Pid == pid)
+				continue;
+			bool referenced = false;
+			foreach (AgentSession session in _agentSessions.Sessions)
+			{
+				if (session.Pid == pid)
+				{
+					referenced = true;
+					break;
+				}
+			}
+			// Keep live entries: a hook may have cached its PID just before its signal is enqueued.
+			if (!referenced && TryGetProcessStartTime(pid) != startedAt)
+				_agentProcessStartTimes.TryRemove(pid, out _);
+		}
 	}
 
 	private bool IsSameTrackedProcessInstance(int processId) =>
@@ -437,7 +476,7 @@ internal sealed class AgentsCoordinator : IDisposable
 			_activeAgentSession = session;
 			_agentProcessTracked = false;
 		}
-		else if (_activeAgentSession is { Pid: not null } open)
+		else if (_activeAgentSession is { Pid: int openPid } open && !IsAgentProcessGone(openPid))
 		{
 			// Keep a listening placeholder until this process reports its next session.
 			if (!_agentProcessTracked)
