@@ -16,6 +16,7 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 	private readonly D3D12CompositionRenderer _renderer;
 	private readonly OverlayWindow _overlayWindow;
 	private readonly TaskbarOverlayRenderer _taskbarRenderer;
+	private nint _monitorHandle;
 
 	public bool ReduceMotion { get; set; }
 	public float DpiScale { get; private set; }
@@ -76,6 +77,7 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 		IslandSide side = IslandSide.Bottom, int verticalTopInsetPixels = 0)
 	{
 		_monitorInfo = monitor;
+		_monitorHandle = Win32NativeApi.MonitorFromInfo(in monitor);
 		_autoHide = autoHide;
 		_side = side is IslandSide.Left or IslandSide.Right ? side : IslandSide.Bottom;
 		_taskbarRenderer.Edge = _side;

@@ -91,11 +91,25 @@ public sealed class AgentSessionCollection
 	public AgentSessionCollection ApplySignal(AgentSignal signal, DateTimeOffset now)
 	{
 		if (signal.SessionId.Length == 0) return this;
-		var previous = Sessions.FirstOrDefault(session =>
-			session.Agent == signal.Agent && session.SessionId == signal.SessionId);
-		var remaining = Sessions.Where(session => !ReferenceEquals(session, previous));
+		AgentSession? previous = null;
+		int previousIndex = -1;
+		for (int i = 0; i < _sessions.Length; i++)
+		{
+			if (_sessions[i].Agent == signal.Agent && _sessions[i].SessionId == signal.SessionId)
+			{
+				previous = _sessions[i];
+				previousIndex = i;
+				break;
+			}
+		}
 		if (signal.Kind == AgentSignalKind.End)
-			return new AgentSessionCollection(remaining.ToArray());
+		{
+			if (previousIndex < 0) return this;
+			var remaining = new AgentSession[_sessions.Length - 1];
+			Array.Copy(_sessions, 0, remaining, 0, previousIndex);
+			Array.Copy(_sessions, previousIndex + 1, remaining, previousIndex, _sessions.Length - previousIndex - 1);
+			return new AgentSessionCollection(remaining);
+		}
 
 		var state = signal.Kind switch
 		{
@@ -112,8 +126,34 @@ public sealed class AgentSessionCollection
 			sameState?.Since ?? now, now, signal.Pid ?? previous?.Pid,
 			signal.Transcript.Length > 0 ? signal.Transcript : previous?.Transcript ?? "",
 			signal.Label.Length > 0 ? signal.Label : previous?.Label ?? "");
-		var latest = remaining.Append(next).OrderByDescending(session => session.LastEvent).Take(MaxSessions);
-		return new AgentSessionCollection(latest.ToArray());
+		var latest = new AgentSession[Math.Min(MaxSessions + 1, _sessions.Length + (previousIndex < 0 ? 1 : 0))];
+		int count = 0;
+		for (int i = 0; i < _sessions.Length; i++)
+		{
+			if (i != previousIndex)
+			{
+				latest[count++] = _sessions[i];
+			}
+		}
+		latest[count++] = next;
+		for (int i = 1; i < count; i++)
+		{
+			AgentSession value = latest[i];
+			int j = i;
+			while (j > 0 && value.LastEvent > latest[j - 1].LastEvent)
+			{
+				latest[j] = latest[j - 1];
+				j--;
+			}
+			latest[j] = value;
+		}
+		if (count <= MaxSessions)
+		{
+			return new AgentSessionCollection(latest);
+		}
+		var trimmed = new AgentSession[MaxSessions];
+		Array.Copy(latest, trimmed, MaxSessions);
+		return new AgentSessionCollection(trimmed);
 	}
 
 	public AgentSessionCollection ExpireStale(DateTimeOffset now)

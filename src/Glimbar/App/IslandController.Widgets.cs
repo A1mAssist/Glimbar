@@ -67,8 +67,16 @@ internal sealed partial class IslandController
 		IsWidgetEnabled(settings, WidgetTiles.Weather | WidgetTiles.PlainWeather | WidgetTiles.Air | WidgetTiles.Sun) ||
 		IdleFaceCatalog.IsWeatherFace(IdleFaceCatalog.ParseFaceKind(settings.IdleShows));
 
-	private bool IsWidgetPanelVisible() => _islandWindows.Any(window => !window.IsHidden &&
-		window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == CardPanel.Widgets);
+	private bool IsWidgetPanelVisible()
+	{
+		foreach (IslandWindow window in _islandWindows)
+		{
+			if (!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded
+				&& window.PanelController.CurrentPanel == CardPanel.Widgets)
+				return true;
+		}
+		return false;
+	}
 
 	private bool IsDesktopWidgetVisible(WidgetTiles tile) => (_desktopLayout.Visible & tile) != 0;
 
@@ -87,6 +95,7 @@ internal sealed partial class IslandController
 		bool requested = Interlocked.Exchange(ref _widgetVisibilityChanged, 0) != 0;
 		var previous = _desktopLayout.Items;
 		bool changed = _desktopLayout.Update(_settings.DesktopWidgets, _settings.TextWidgetText, _settings.ClockStyle);
+		_proxySurfaceRelevant = IsProxySurfaceRelevant();
 		// RestoreDesktopWidgets resets the probe time when a replacement list already synced.
 		if (changed && _nextWidgetVisibilityCheckAt != 0 && _desktopLayout.InvalidateEdits(previous, _widgetLastRenderedAt))
 			RestoreDesktopWidgets();
@@ -116,6 +125,7 @@ internal sealed partial class IslandController
 		if (changed)
 		{
 			_desktopLayout.UpdateVisibility(_desktopWidgetVisibilityCache);
+			_proxySurfaceRelevant = IsProxySurfaceRelevant();
 			_desktopSchedule = default;
 		}
 		if (changed || requested) InvalidateWidgetRegions();
@@ -147,8 +157,23 @@ internal sealed partial class IslandController
 		}
 		if ((services & (WidgetTiles.ScreenTime | WidgetTiles.PlayTime)) != 0 && _islandWindows.Count > 0)
 		{
+			if (!_screenTimeTracker.IsSampleDue())
+				return;
 			ForegroundWindowWatcher foregroundWatcher = IslandWindow.ForegroundWatcher;
-			bool gameActive = foregroundWatcher.ForegroundIsGame || IslandWindow.IsFullscreenOrGame || _islandWindows.Any((IslandWindow islandWindow) => islandWindow.ForegroundWatcher.ForegroundIsGame) || GameProcessDetector.IsGameProcess(foregroundWatcher.ForegroundPid, foregroundWatcher.ForegroundProcessName);
+			bool gameActive = foregroundWatcher.ForegroundIsGame || IslandWindow.IsFullscreenOrGame;
+			if (!gameActive)
+			{
+				foreach (IslandWindow islandWindow in _islandWindows)
+				{
+					if (islandWindow.ForegroundWatcher.ForegroundIsGame)
+					{
+						gameActive = true;
+						break;
+					}
+				}
+			}
+			if (!gameActive)
+				gameActive = GameProcessDetector.IsGameProcess(foregroundWatcher.ForegroundPid, foregroundWatcher.ForegroundProcessName);
 			_screenTimeTracker.SampleForegroundApp(foregroundWatcher.ForegroundProcessName, foregroundWatcher.ForegroundPid, gameActive, _mediaSession.Snapshot.IsPlaying);
 		}
 		else

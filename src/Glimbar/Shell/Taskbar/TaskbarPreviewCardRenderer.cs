@@ -26,6 +26,23 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 
 	private readonly TextShaperCache _textShaper = new();
 	private readonly Dictionary<(string Title, float Width), string> _fittedTitles = new();
+	private readonly SKPaint _opacityPaint = new() { IsAntialias = true };
+	private readonly SKPaint _panelFillPaint = new() { IsAntialias = true };
+	private readonly SKPaint _glassPaint = new() { IsAntialias = true };
+	private readonly SKPaint _tintPaint = new() { IsAntialias = true };
+	private readonly SKPaint _outlinePaint = new() { IsAntialias = true, Style = SKPaintStyle.Stroke };
+	private readonly SKPaint _highlightPaint = new() { IsAntialias = true };
+	private readonly SKPaint _closeFillPaint = new() { IsAntialias = true };
+	private readonly SKPaint _mediaHighlightPaint = new() { IsAntialias = true };
+	private readonly SKPaint _backgroundPaint = new() { IsAntialias = true };
+	private readonly SKPaint _picturePaint = new() { IsAntialias = true };
+	private readonly SKPaint _iconPaint = new() { IsAntialias = false };
+	private readonly SKPaint _titlePaint = new() { IsAntialias = true };
+	private readonly SKRoundRect _panelClip = new();
+	private readonly SKRoundRect _pictureClip = new();
+	private SKShader? _glassBackgroundShader;
+	private (long ImageId, SKPointI ImageOrigin, float ImageScale, float Luminance,
+		SKRect Bounds, float Radius, float Scale, SKColor Color, SKPointI ScreenOrigin)? _glassBackgroundKey;
 	private SKFont _titleFont = CreateTitleFont();
 	private bool _lightSurface;
 	private float _renderScale = 1f;
@@ -62,8 +79,8 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 		if (fadeProgress < 1f)
 		{
 			// Composite the whole panel once so overlapping elements fade together.
-			using var opacity = new SKPaint { Color = SKColors.White.WithAlpha((byte)(255f * fadeProgress)) };
-			canvas.SaveLayer(opacity);
+			_opacityPaint.Color = SKColors.White.WithAlpha((byte)(255f * fadeProgress));
+			canvas.SaveLayer(_opacityPaint);
 		}
 
 		var panelBounds = new SKRect(0f, 0f, panel.Width, panel.Height);
@@ -82,8 +99,8 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 		{
 			return;
 		}
-		using var fill = new SKPaint { Color = Theme.Pill, IsAntialias = true };
-		canvas.DrawRoundRect(bounds, PanelCornerRadius, PanelCornerRadius, fill);
+		_panelFillPaint.Color = Theme.Pill;
+		canvas.DrawRoundRect(bounds, PanelCornerRadius, PanelCornerRadius, _panelFillPaint);
 	}
 
 	private bool TryDrawGlassBackground(SKCanvas canvas, SKRect bounds)
@@ -94,38 +111,43 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 		}
 		SKMatrix transform = canvas.TotalMatrix;
 		SKRect pixelBounds = transform.MapRect(bounds);
-		using SKShader? shader = LiquidGlassShader.CreateGlassShader(backdrop, pixelBounds,
-			PanelCornerRadius * transform.ScaleX, transform.ScaleX, Theme.Pill, ScreenOrigin);
-		if (shader is null)
+		float radius = PanelCornerRadius * transform.ScaleX;
+		var key = (backdrop.Image.UniqueId, backdrop.Origin, backdrop.Scale, backdrop.Luminance,
+			pixelBounds, radius, transform.ScaleX, Theme.Pill, ScreenOrigin);
+		if (_glassBackgroundShader is null || _glassBackgroundKey != key)
+		{
+			SKShader? shader = LiquidGlassShader.CreateGlassShader(backdrop, pixelBounds,
+				radius, transform.ScaleX, Theme.Pill, ScreenOrigin);
+			_glassBackgroundShader?.Dispose();
+			_glassBackgroundShader = shader;
+			_glassBackgroundKey = key;
+		}
+		if (_glassBackgroundShader is null)
 		{
 			return false;
 		}
 
 		using (new SKAutoCanvasRestore(canvas))
 		{
-			using var clip = new SKRoundRect(bounds, PanelCornerRadius);
-			canvas.ClipRoundRect(clip, SKClipOperation.Intersect, antialias: true);
+			_panelClip.SetRect(bounds, PanelCornerRadius, PanelCornerRadius);
+			canvas.ClipRoundRect(_panelClip, SKClipOperation.Intersect, antialias: true);
 			canvas.ResetMatrix();
-			using var glass = new SKPaint { Shader = shader, IsAntialias = true };
-			canvas.DrawRect(SKRect.Inflate(pixelBounds, 2f, 2f), glass);
+			_glassPaint.Shader = _glassBackgroundShader;
+			canvas.DrawRect(SKRect.Inflate(pixelBounds, 2f, 2f), _glassPaint);
+			_glassPaint.Shader = null;
 		}
-		using var tint = new SKPaint { Color = Theme.Pill.WithAlpha(GlassTintAlpha), IsAntialias = true };
-		canvas.DrawRoundRect(bounds, PanelCornerRadius, PanelCornerRadius, tint);
+		_tintPaint.Color = Theme.Pill.WithAlpha(GlassTintAlpha);
+		canvas.DrawRoundRect(bounds, PanelCornerRadius, PanelCornerRadius, _tintPaint);
 		return true;
 	}
 
 	private void DrawPanelOutline(SKCanvas canvas, SKRect bounds, float dpiScale)
 	{
-		using var outline = new SKPaint
-		{
-			Color = Theme.Edge?.WithAlpha(102) ?? GetContrastColor().WithAlpha((byte)(Theme.Glass ? 48 : 30)),
-			IsAntialias = true,
-			Style = SKPaintStyle.Stroke,
-			StrokeWidth = 1f / dpiScale
-		};
+		_outlinePaint.Color = Theme.Edge?.WithAlpha(102) ?? GetContrastColor().WithAlpha((byte)(Theme.Glass ? 48 : 30));
+		_outlinePaint.StrokeWidth = 1f / dpiScale;
 		float inset = 0.5f / dpiScale;
 		float radius = PanelCornerRadius - inset;
-		canvas.DrawRoundRect(SKRect.Inflate(bounds, -inset, -inset), radius, radius, outline);
+		canvas.DrawRoundRect(SKRect.Inflate(bounds, -inset, -inset), radius, radius, _outlinePaint);
 	}
 
 	private void DrawPreviewCard(SKCanvas canvas, PreviewCard card, PreviewContent content, PreviewHit? hover,
@@ -140,8 +162,8 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 				{ Action: PreviewAction.Card } => 36,
 				_ => 18
 			};
-			using var highlight = new SKPaint { Color = GetContrastColor().WithAlpha(highlightAlpha), IsAntialias = true };
-			canvas.DrawRoundRect(ToSKRect(card.Card), CardCornerRadius, CardCornerRadius, highlight);
+			_highlightPaint.Color = GetContrastColor().WithAlpha(highlightAlpha);
+			canvas.DrawRoundRect(ToSKRect(card.Card), CardCornerRadius, CardCornerRadius, _highlightPaint);
 		}
 		if (content.Icon is { } icon)
 		{
@@ -160,12 +182,8 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 	{
 		if (hovered)
 		{
-			using var fill = new SKPaint
-			{
-				Color = pressed ? CloseButtonColor.WithAlpha(200) : CloseButtonColor,
-				IsAntialias = true
-			};
-			canvas.DrawRoundRect(bounds, CloseButtonCornerRadius, CloseButtonCornerRadius, fill);
+			_closeFillPaint.Color = pressed ? CloseButtonColor.WithAlpha(200) : CloseButtonColor;
+			canvas.DrawRoundRect(bounds, CloseButtonCornerRadius, CloseButtonCornerRadius, _closeFillPaint);
 		}
 		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.X, bounds.MidX, bounds.MidY, CloseGlyphSize,
 			hovered ? SKColors.White : GetCloseGlyphColor());
@@ -186,12 +204,8 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 	{
 		if (enabled && hovered)
 		{
-			using var highlight = new SKPaint
-			{
-				Color = GetContrastColor().WithAlpha(pressed ? (byte)48 : (byte)30),
-				IsAntialias = true
-			};
-			canvas.DrawRoundRect(bounds, MediaButtonCornerRadius, MediaButtonCornerRadius, highlight);
+			_mediaHighlightPaint.Color = GetContrastColor().WithAlpha(pressed ? (byte)48 : (byte)30);
+			canvas.DrawRoundRect(bounds, MediaButtonCornerRadius, MediaButtonCornerRadius, _mediaHighlightPaint);
 		}
 		SKColor color = enabled ? GetTitleColor() : GetContrastColor().WithAlpha(_lightSurface ? (byte)86 : (byte)92);
 		IconPainter.DrawCenteredIcon(canvas, icon, bounds.MidX, bounds.MidY, glyphSize, color, filled);
@@ -200,16 +214,15 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 	private void DrawPreviewContent(SKCanvas canvas, PreviewCard card, PreviewContent content)
 	{
 		SKRect room = ToSKRect(card.PictureRoom);
-		using var background = new SKPaint { Color = GetContrastColor().WithAlpha(20), IsAntialias = true };
-		canvas.DrawRoundRect(room, PictureCornerRadius, PictureCornerRadius, background);
+		_backgroundPaint.Color = GetContrastColor().WithAlpha(20);
+		canvas.DrawRoundRect(room, PictureCornerRadius, PictureCornerRadius, _backgroundPaint);
 		if (content.Picture is { } picture)
 		{
 			SKRect pictureBounds = ToSKRect(card.Picture);
 			using var restore = new SKAutoCanvasRestore(canvas);
-			using var clip = new SKRoundRect(pictureBounds, PictureCornerRadius);
-			canvas.ClipRoundRect(clip, SKClipOperation.Intersect, antialias: true);
-			using var paint = new SKPaint { IsAntialias = true };
-			canvas.DrawImage(picture, pictureBounds, new SKSamplingOptions(SKCubicResampler.Mitchell), paint);
+			_pictureClip.SetRect(pictureBounds, PictureCornerRadius, PictureCornerRadius);
+			canvas.ClipRoundRect(_pictureClip, SKClipOperation.Intersect, antialias: true);
+			canvas.DrawImage(picture, pictureBounds, new SKSamplingOptions(SKCubicResampler.Mitchell), _picturePaint);
 			return;
 		}
 
@@ -229,8 +242,7 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 		bool nativeSize = Math.Abs(image.Width - bounds.Width * _renderScale) < 0.5f
 			&& Math.Abs(image.Height - bounds.Height * _renderScale) < 0.5f;
 		var sampling = nativeSize ? new SKSamplingOptions(SKFilterMode.Nearest) : new SKSamplingOptions(SKCubicResampler.Mitchell);
-		using var paint = new SKPaint { IsAntialias = false };
-		canvas.DrawImage(image, bounds, sampling, paint);
+		canvas.DrawImage(image, bounds, sampling, _iconPaint);
 	}
 
 	private SKRect SnapIconBounds(SKRect bounds)
@@ -266,11 +278,11 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 		{
 			return;
 		}
-		using var paint = new SKPaint { Color = GetTitleColor(), IsAntialias = true };
+		_titlePaint.Color = GetTitleColor();
 		float baseline = bounds.Top + bounds.Height / 2f + _titleFont.Size * 0.36f;
 		float x = rightToLeft ? bounds.Right : bounds.Left;
 		SKTextAlign alignment = rightToLeft ? SKTextAlign.Right : SKTextAlign.Left;
-		_textShaper.DrawText(canvas, GetFittedTitle(title, bounds.Width), x, baseline, alignment, _titleFont, paint);
+		_textShaper.DrawText(canvas, GetFittedTitle(title, bounds.Width), x, baseline, alignment, _titleFont, _titlePaint);
 	}
 
 	private string GetFittedTitle(string title, float width)
@@ -290,6 +302,21 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 
 	public void Dispose()
 	{
+		_opacityPaint.Dispose();
+		_panelFillPaint.Dispose();
+		_glassPaint.Dispose();
+		_tintPaint.Dispose();
+		_outlinePaint.Dispose();
+		_highlightPaint.Dispose();
+		_closeFillPaint.Dispose();
+		_mediaHighlightPaint.Dispose();
+		_backgroundPaint.Dispose();
+		_picturePaint.Dispose();
+		_iconPaint.Dispose();
+		_titlePaint.Dispose();
+		_panelClip.Dispose();
+		_pictureClip.Dispose();
+		_glassBackgroundShader?.Dispose();
 		_titleFont.Dispose();
 		_textShaper.Dispose();
 	}

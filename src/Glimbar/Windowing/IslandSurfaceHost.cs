@@ -14,6 +14,7 @@ using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Graphics;
 using Glimbar.Rendering;
 using Glimbar.Scene;
+using Glimbar.Services.Integrations;
 using SkiaSharp;
 
 namespace Glimbar.Windowing;
@@ -391,6 +392,9 @@ internal sealed partial class IslandSurfaceHost : Border
 	private IslandRenderer? _renderer;
 	private WriteableBitmap? _surfaceBitmap;
 	private readonly SKImage?[] _albumCovers = new SKImage?[PreviewTracks.Length];
+	private MediaSnapshot? _previewMedia;
+	private int _previewMediaTrackIndex = -1;
+	private PanelContent _previewContent;
 	private RenderPacing _renderPacing;
 	private DispatcherTimer? _slowFrameTimer;
 	private double _lastTickSeconds;
@@ -437,6 +441,7 @@ internal sealed partial class IslandSurfaceHost : Border
 			HorizontalAlignment = HorizontalAlignment.Right,
 			VerticalAlignment = VerticalAlignment.Bottom
 		};
+		_previewContent = PanelContent.Empty with { Timer = _focusTimer };
 		Child = new Grid { Children = { _surfaceImage, CreateFooter() } };
 
 		Loaded += OnLoaded;
@@ -605,7 +610,7 @@ internal sealed partial class IslandSurfaceHost : Border
 
 	private void OnSizeChanged(object sender, SizeChangedEventArgs args)
 	{
-		_surfaceBitmap = null;
+		ReleaseSurfaceBitmap(clearImage: false);
 		InvalidateSurface();
 		Clip = new RectangleGeometry(new Rect(args.NewSize), 14, 14);
 	}
@@ -697,10 +702,12 @@ internal sealed partial class IslandSurfaceHost : Border
 
 	private void DisposeRenderer()
 	{
-		_surfaceBitmap = null;
+		ReleaseSurfaceBitmap(clearImage: true);
 		_previewGlassBackdrop = null;
 		_backdrop?.Dispose();
 		_backdrop = null;
+		_backdropCopyPaint?.Dispose();
+		_backdropCopyPaint = null;
 		_renderer?.Dispose();
 		_renderer = null;
 		foreach (SKImage? cover in _albumCovers)
@@ -748,11 +755,13 @@ internal sealed partial class IslandSurfaceHost : Border
 			_cardPanels.AdvanceAnimations(elapsed);
 			if (ShouldPresent(renderer, now - _lastPresentSeconds))
 			{
-				_forceFullFrame = false;
-				_lastPresentSeconds = now;
 				long started = Stopwatch.GetTimestamp();
-				PresentFrame(renderer, now);
-				_lastFrameDurationSeconds = Stopwatch.GetElapsedTime(started).TotalSeconds;
+				if (PresentFrame(renderer, now, _forceFullFrame))
+				{
+					_forceFullFrame = false;
+					_lastPresentSeconds = now;
+					_lastFrameDurationSeconds = Stopwatch.GetElapsedTime(started).TotalSeconds;
+				}
 			}
 			SetRenderPacing(_isActive ? GetRenderPacing(renderer, now) : RenderPacing.None);
 		}

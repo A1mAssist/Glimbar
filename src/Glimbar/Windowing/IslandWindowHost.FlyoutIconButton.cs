@@ -22,6 +22,8 @@ internal static partial class IslandWindowHost
 
 		public required Action<FlyoutPress> OnPress;
 
+		public Action<FlyoutHover>? OnHover;
+
 		public required FlyoutIcon Icon;
 
 		public required Border ButtonBorder;
@@ -53,11 +55,20 @@ internal static partial class IslandWindowHost
 		internal void OnMouseEnter(object sender, MouseEventArgs e)
 		{
 			SetHovered(true);
+			DispatchHover(FlyoutHoverPhase.Enter);
 		}
 
 		internal void OnMouseLeave(object sender, MouseEventArgs e)
 		{
 			SetHovered(false);
+			DispatchHover(FlyoutHoverPhase.Leave);
+		}
+
+		private void DispatchHover(FlyoutHoverPhase phase)
+		{
+			if (OnHover == null || _dragging || Drag?.IsActive == true) return;
+			Win32NativeApi.GetCursorPos(out PixelPoint point);
+			OnHover(new FlyoutHover(Icon.Key, phase, GetElementScreenBounds(ButtonBorder), point.X, point.Y));
 		}
 
 		private void DispatchButtonPress(MouseButtonEventArgs e, bool isButtonDown)
@@ -108,6 +119,7 @@ internal static partial class IslandWindowHost
 
 		internal void OnMouseMove(object sender, MouseEventArgs e)
 		{
+			if (!_pressedLeft) DispatchHover(FlyoutHoverPhase.Move);
 			if (!_pressedLeft || Drag == null) return;
 			Win32NativeApi.GetCursorPos(out PixelPoint point);
 			if (!_dragging)

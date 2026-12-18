@@ -10,6 +10,12 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKImage? _artworkSnapshot;
+	private SKRectI _artworkSnapshotBounds;
+	private int _artworkGeneration;
+	private (SKRect Bounds, float Radius, SKMatrix Matrix, int Generation)? _artworkSnapshotKey;
+	private (SKRect Bounds, float Radius, SKMatrix Matrix, int Generation)? _artworkSnapshotPendingKey;
+
 	public void BeginTrackTransition(int direction)
 	{
 		_requestedTrackDirection = direction;
@@ -53,6 +59,9 @@ public sealed partial class IslandRenderer
 		_playingAmount = EaseValueTowardsTarget(_playingAmount, playing, 8f, deltaSeconds);
 		_pausedAmount = EaseValueTowardsTarget(_pausedAmount, paused, 14f, deltaSeconds);
 		_albumBackgroundAmount = EaseValueTowardsTarget(_albumBackgroundAmount, background, 5f, deltaSeconds);
+		if (!IsAnimationPending(_playingAmount, playing)) _playingAmount = playing;
+		if (!IsAnimationPending(_pausedAmount, paused)) _pausedAmount = paused;
+		if (!IsAnimationPending(_albumBackgroundAmount, background)) _albumBackgroundAmount = background;
 		if (media.IsPlaying)
 		{
 			_trackPlaybackSeconds += deltaSeconds;
@@ -164,6 +173,7 @@ public sealed partial class IslandRenderer
 		else if (_ownedArtwork == null && image != null)
 		{
 			_ownedArtwork = CloneOwnedArtwork(image);
+			_artworkGeneration++;
 		}
 		if (!IsTrackFlipActive())
 		{
@@ -187,6 +197,10 @@ public sealed partial class IslandRenderer
 
 	private void DrawArtwork(SKCanvas canvas, SKRect bounds, CardPanelController controller, SKImage? artwork, float opacity)
 	{
+		if (_mediaCompositeApplied && opacity >= 0.999f)
+		{
+			return;
+		}
 		float size = controller.ArtworkSize;
 		SKRect artworkBounds = GetAlbumArtworkBounds(bounds, controller);
 		float radius = ScaleByPanelFactor(controller.ArtworkRadius);
@@ -203,8 +217,18 @@ public sealed partial class IslandRenderer
 				displayedArtwork = _ownedArtwork;
 			}
 		}
+		else if (_ownedArtwork != null && canvas.Context == null)
+		{
+			displayedArtwork = _ownedArtwork;
+		}
 		canvas.Save();
 		ApplyAlbumArtworkTransform(canvas, artworkBounds, controller);
+		if (displayedArtwork is not null && ReferenceEquals(displayedArtwork, _ownedArtwork)
+			&& TryDrawArtworkSnapshot(canvas, artworkBounds, radius, opacity, controller))
+		{
+			canvas.Restore();
+			return;
+		}
 		if (displayedArtwork == null)
 		{
 			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(31f * opacity));
@@ -237,6 +261,86 @@ public sealed partial class IslandRenderer
 		canvas.Restore();
 	}
 
+	private bool TryDrawArtworkSnapshot(SKCanvas canvas, SKRect artworkBounds, float radius, float opacity, CardPanelController controller)
+	{
+		bool expanded = controller.ExpandedOpacity > 0.001f;
+		bool stable = opacity == 1f && !IsTrackFlipActive()
+			&& GetPausedArtworkDimming(controller) <= 0.003f
+			&& (!expanded || (controller.CurrentPanel == CardPanel.Media && controller.ExpandedOpacity >= 0.999f
+				&& MathF.Abs(_playingAmount - 1f) <= 0.001f));
+		if (!stable)
+		{
+			_artworkSnapshotPendingKey = null;
+			return false;
+		}
+		SKMatrix matrix = canvas.TotalMatrix;
+		var key = (artworkBounds, radius, matrix, _artworkGeneration);
+		if (_artworkSnapshot is not null && _artworkSnapshotKey == key)
+		{
+			DrawArtworkSnapshot(canvas);
+			return true;
+		}
+		if (_artworkGeneration == 0 || _artworkSnapshotPendingKey != key)
+		{
+			_artworkSnapshotPendingKey = key;
+			return false;
+		}
+		SKRect device = matrix.MapRect(artworkBounds);
+		int left = (int)MathF.Floor(device.Left);
+		int top = (int)MathF.Floor(device.Top);
+		int width = (int)MathF.Ceiling(device.Right) - left;
+		int height = (int)MathF.Ceiling(device.Bottom) - top;
+		if (width <= 0 || height <= 0 || width > 8192 || height > 8192 || (long)width * height > 4_000_000)
+		{
+			_artworkSnapshotPendingKey = null;
+			return false;
+		}
+		using SKSurface? surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
+		if (surface is null)
+		{
+			return false;
+		}
+		SKCanvas target = surface.Canvas;
+		target.Clear(SKColors.Transparent);
+		target.Translate(-left, -top);
+		target.Concat(matrix);
+		DrawArtworkVector(target, artworkBounds, radius, _ownedArtwork!);
+		SKImage? captured = surface.Snapshot();
+		if (captured is null)
+		{
+			return false;
+		}
+		_artworkSnapshot?.Dispose();
+		_artworkSnapshot = captured;
+		_artworkSnapshotBounds = new SKRectI(left, top, left + width, top + height);
+		_artworkSnapshotKey = _artworkSnapshotPendingKey;
+		_artworkSnapshotPendingKey = null;
+		DrawArtworkSnapshot(canvas);
+		return true;
+	}
+
+	private void DrawArtworkSnapshot(SKCanvas canvas)
+	{
+		int save = canvas.Save();
+		try
+		{
+			canvas.ResetMatrix();
+			canvas.DrawImage(_artworkSnapshot!, _artworkSnapshotBounds.Left, _artworkSnapshotBounds.Top, new SKSamplingOptions(SKFilterMode.Nearest));
+		}
+		finally
+		{
+			canvas.RestoreToCount(save);
+		}
+	}
+
+	private void DrawArtworkVector(SKCanvas canvas, SKRect artworkBounds, float radius, SKImage artwork)
+	{
+		canvas.Save();
+		ClipRoundRect(canvas, artworkBounds, radius);
+		canvas.DrawImage(artwork, GetAspectFillRect(artwork, artworkBounds), _mipmapSampling);
+		canvas.Restore();
+	}
+
 	private void BeginFlipArtwork()
 	{
 		_outgoingFlipArtwork?.Dispose();
@@ -255,6 +359,7 @@ public sealed partial class IslandRenderer
 		SKImage? owned = CloneOwnedArtwork(image);
 		_ownedArtwork?.Dispose();
 		_ownedArtwork = owned;
+		_artworkGeneration++;
 	}
 
 	private static SKImage? CloneOwnedArtwork(SKImage? image)

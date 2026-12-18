@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using static Glimbar.Core.Agents.Activity.AgentMessageFields;
 
@@ -31,11 +32,70 @@ public static class AgentTranscriptReader
 		return aggregator.AgentSummary;
 	}
 
+	internal static AgentSummary SummarizeUtf8(IEnumerable<ReadOnlyMemory<byte>> transcriptLines)
+	{
+		var aggregator = new AgentActivityAggregator();
+		aggregator.IngestUtf8(transcriptLines);
+		return aggregator.AgentSummary;
+	}
+
+	internal static string ReadTitleUtf8(IEnumerable<ReadOnlyMemory<byte>> transcriptLines)
+	{
+		var state = new AgentTranscriptReaderState();
+		foreach (ReadOnlyMemory<byte> line in transcriptLines)
+			TryReadTitleLineUtf8(line, state);
+		return state.Title;
+	}
+
+	internal static string ReadHeaderNameUtf8(IEnumerable<ReadOnlyMemory<byte>> transcriptLines)
+	{
+		var state = new AgentTranscriptReaderState();
+		foreach (ReadOnlyMemory<byte> line in transcriptLines)
+		{
+			if (line.IsEmpty)
+				continue;
+			EnvelopeKind kind = ScanEnvelope(line.Span, out bool parsed);
+			if (!parsed)
+			{
+				TryReadLine(Encoding.UTF8.GetString(line.Span), state);
+				continue;
+			}
+			if (kind is not (EnvelopeKind.CustomTitle or EnvelopeKind.AgentName or EnvelopeKind.Summary
+				or EnvelopeKind.User or EnvelopeKind.EventMessage))
+				continue;
+			using JsonDocument document = JsonDocument.Parse(line);
+			ReadEnvelope(document.RootElement, state);
+		}
+		return state.HasTitle ? state.Title : state.FirstPrompt;
+	}
+
 	// The preview reader scans backwards for the most recent user turn.
 	public static bool HasActivity(string line)
 	{
 		var state = new AgentTranscriptReaderState();
 		return TryReadLine(line, state) && state.HasUserPrompt;
+	}
+
+	internal static bool HasActivity(ReadOnlyMemory<byte> line)
+	{
+		if (line.IsEmpty)
+			return false;
+		EnvelopeKind kind = ScanEnvelope(line.Span, out bool parsed);
+		if (!parsed)
+			return HasActivity(Encoding.UTF8.GetString(line.Span));
+		if (kind is not (EnvelopeKind.User or EnvelopeKind.EventMessage))
+			return false;
+		try
+		{
+			var state = new AgentTranscriptReaderState();
+			using JsonDocument document = JsonDocument.Parse(line);
+			ReadEnvelope(document.RootElement, state);
+			return state.HasUserPrompt;
+		}
+		catch (JsonException)
+		{
+			return false;
+		}
 	}
 
 	internal static bool TryReadLine(string line, AgentTranscriptReaderState state)
@@ -53,6 +113,108 @@ public static class AgentTranscriptReader
 		{
 			return false;
 		}
+	}
+
+	internal static bool TryReadLine(ReadOnlyMemory<byte> line, AgentTranscriptReaderState state)
+	{
+		if (line.IsEmpty)
+			return false;
+		EnvelopeKind kind = ScanEnvelope(line.Span, out bool parsed);
+		if (!parsed)
+			return TryReadLine(Encoding.UTF8.GetString(line.Span), state);
+		if (kind == EnvelopeKind.Other)
+			return true;
+		using JsonDocument document = JsonDocument.Parse(line);
+		ReadEnvelope(document.RootElement, state);
+		return true;
+	}
+
+	private static void TryReadTitleLineUtf8(ReadOnlyMemory<byte> line, AgentTranscriptReaderState state)
+	{
+		if (line.IsEmpty)
+			return;
+		ReadOnlySpan<byte> json = line.Span;
+		if (json.IndexOf("\\u"u8) < 0
+			&& json.IndexOf("custom-title"u8) < 0
+			&& json.IndexOf("agent-name"u8) < 0
+			&& json.IndexOf("summary"u8) < 0)
+			return;
+		EnvelopeKind kind = ScanEnvelope(json, out bool parsed);
+		if (!parsed)
+		{
+			TryReadLine(Encoding.UTF8.GetString(line.Span), state);
+			return;
+		}
+		if (kind is not (EnvelopeKind.CustomTitle or EnvelopeKind.AgentName or EnvelopeKind.Summary))
+			return;
+		using JsonDocument document = JsonDocument.Parse(line);
+		ReadEnvelope(document.RootElement, state);
+	}
+
+	private static EnvelopeKind ScanEnvelope(ReadOnlySpan<byte> json, out bool parsed)
+	{
+		parsed = false;
+		try
+		{
+			Utf8JsonReader reader = new(json);
+			if (!reader.Read())
+				return EnvelopeKind.Other;
+			bool rootClosed = reader.TokenType is not (JsonTokenType.StartObject or JsonTokenType.StartArray);
+			EnvelopeKind kind = EnvelopeKind.Other;
+			while (true)
+			{
+				if (reader.TokenType == JsonTokenType.PropertyName && reader.CurrentDepth == 1
+					&& reader.ValueTextEquals("type"u8))
+				{
+					if (!reader.Read())
+						return EnvelopeKind.Other;
+					kind = reader.TokenType == JsonTokenType.String ? ClassifyEnvelope(ref reader) : EnvelopeKind.Other;
+				}
+				if (reader.TokenType is JsonTokenType.EndObject or JsonTokenType.EndArray && reader.CurrentDepth == 0)
+					rootClosed = true;
+				if (!reader.Read())
+					break;
+				if (rootClosed)
+					return EnvelopeKind.Other;
+			}
+			parsed = rootClosed;
+			return kind;
+		}
+		catch (JsonException)
+		{
+			return EnvelopeKind.Other;
+		}
+	}
+
+	private static EnvelopeKind ClassifyEnvelope(ref Utf8JsonReader reader)
+	{
+		if (reader.ValueTextEquals("custom-title"u8))
+			return EnvelopeKind.CustomTitle;
+		if (reader.ValueTextEquals("agent-name"u8))
+			return EnvelopeKind.AgentName;
+		if (reader.ValueTextEquals("summary"u8))
+			return EnvelopeKind.Summary;
+		if (reader.ValueTextEquals("user"u8))
+			return EnvelopeKind.User;
+		if (reader.ValueTextEquals("assistant"u8))
+			return EnvelopeKind.Assistant;
+		if (reader.ValueTextEquals("event_msg"u8))
+			return EnvelopeKind.EventMessage;
+		if (reader.ValueTextEquals("response_item"u8))
+			return EnvelopeKind.ResponseItem;
+		return EnvelopeKind.Other;
+	}
+
+	private enum EnvelopeKind
+	{
+		Other,
+		CustomTitle,
+		AgentName,
+		Summary,
+		User,
+		Assistant,
+		EventMessage,
+		ResponseItem
 	}
 
 	private static void ReadEnvelope(JsonElement root, AgentTranscriptReaderState state)
@@ -275,6 +437,8 @@ public static class AgentTranscriptReader
 		private int _other;
 
 		public bool HasTitle => _title.Length > 0;
+		public string Title => _title;
+		public string FirstPrompt => _firstPrompt;
 		public bool HasUserPrompt { get; private set; }
 
 		public void SetTitle(string title)

@@ -167,6 +167,7 @@ internal static partial class IslandWindowHost
 			{
 				MoveWindowOffscreen();
 			}
+			EnsureWindowShown();
 			_contentReady = false;
 			_refreshPending = false;
 			_refreshScheduled = false;

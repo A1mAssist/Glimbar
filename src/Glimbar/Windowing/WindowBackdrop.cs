@@ -144,6 +144,7 @@ internal sealed partial class WindowBackdrop
 			Backdrops.AddOrUpdate(window, backdrop);
 			window.SourceInitialized += backdrop.OnSourceInitialized;
 			window.IsVisibleChanged += backdrop.OnVisibilityChanged;
+			window.StateChanged += backdrop.OnWindowStateChanged;
 			window.LocationChanged += backdrop.OnWindowBoundsChanged;
 			window.SizeChanged += backdrop.OnWindowBoundsChanged;
 			window.Closed += backdrop.OnClosed;
@@ -166,6 +167,16 @@ internal sealed partial class WindowBackdrop
 
 	private void OnVisibilityChanged(object sender, DependencyPropertyChangedEventArgs args)
 	{
+		UpdateCaptureVisibility();
+	}
+
+	private void OnWindowStateChanged(object? sender, EventArgs args)
+	{
+		UpdateCaptureVisibility();
+	}
+
+	private void UpdateCaptureVisibility()
+	{
 		if (_isDisposed)
 		{
 			return;
@@ -180,7 +191,8 @@ internal sealed partial class WindowBackdrop
 			{
 				return;
 			}
-			if (!_window.IsVisible)
+			bool capturing = _window.IsVisible && _window.WindowState != WindowState.Minimized;
+			if (!capturing)
 			{
 				_generation++;
 				_currentSourceRect = default;
@@ -192,7 +204,7 @@ internal sealed partial class WindowBackdrop
 				_visibleSinceMs = Environment.TickCount64;
 				_pinnedSinceMs = 0;
 			}
-			_captureRegion.UpdateCapture(_hwnd, _window.IsVisible, CaptureFrameRate, CaptureFrame);
+			_captureRegion.UpdateCapture(_hwnd, capturing, CaptureFrameRate, CaptureFrame);
 		}
 		catch (Exception exception)
 		{
@@ -428,13 +440,10 @@ internal sealed partial class WindowBackdrop
 		backdrop._onCaptureStopped = null;
 		backdrop._captureRegion.StopCapture();
 		backdrop.UpdateBrush();
-		if (backdrop._useLiquidGlass)
-		{
-			backdrop._bitmap = null;
-			backdrop._imageBrush = null;
-			Interlocked.Exchange(ref backdrop._recycleBuffer, null);
-			Interlocked.Exchange(ref backdrop._pendingPicture, null);
-		}
+		backdrop._bitmap = null;
+		backdrop._imageBrush = null;
+		Interlocked.Exchange(ref backdrop._recycleBuffer, null);
+		Interlocked.Exchange(ref backdrop._pendingPicture, null);
 	}
 
 	public static void Reattach(Window window)

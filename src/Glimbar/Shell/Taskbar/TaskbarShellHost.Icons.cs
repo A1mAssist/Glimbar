@@ -46,7 +46,7 @@ internal sealed partial class TaskbarShellHost
 		}
 		if (string.IsNullOrEmpty(source))
 		{
-			_iconRetryGate.RecordFailure(key, source, large: false, now + IconRetryDelay);
+			RecordIconRetryFailure(key, source, large: false, now + IconRetryDelay);
 			SetSmallIcon(key, (SKImage?)null);
 			return;
 		}
@@ -216,7 +216,7 @@ internal sealed partial class TaskbarShellHost
 				}
 				else if (!blank)
 				{
-					_iconRetryGate.RecordFailure(appId, iconPath, large: false, DateTime.UtcNow + IconRetryDelay);
+					RecordIconRetryFailure(appId, iconPath, large: false, DateTime.UtcNow + IconRetryDelay);
 				}
 				SetSmallIcon(appId, image);
 			}
@@ -242,7 +242,7 @@ internal sealed partial class TaskbarShellHost
 					}
 					else
 					{
-						_iconRetryGate.RecordFailure(appId, iconPath, large: true, DateTime.UtcNow + IconRetryDelay);
+						RecordIconRetryFailure(appId, iconPath, large: true, DateTime.UtcNow + IconRetryDelay);
 					}
 					_largeIcons[appId] = image;
 					_iconVersion++;
@@ -285,6 +285,10 @@ internal sealed partial class TaskbarShellHost
 				}
 			}
 		}, () => Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds, IconBatchMilliseconds);
+		if (_iconsToRefresh.GetEntryCount() > 0)
+		{
+			ScheduleShellRefresh();
+		}
 	}
 
 	private void ScheduleBlankIconRetry(string key, string source)
@@ -297,7 +301,19 @@ internal sealed partial class TaskbarShellHost
 			: $"asked again in {retryDelay.TotalSeconds:0} s ({attempt} of {MaxBlankIconAttempts})";
 		AppLogger.Log($"Taskbar: Windows gave {key}'s icon as a blank file (the Store may be updating it); {nextStep}");
 		// The shell timer revisits only pinned and running apps. Closed apps need no callbacks.
-		_iconRetryGate.RecordFailure(key, source, large: false, DateTime.UtcNow + retryDelay);
+		RecordIconRetryFailure(key, source, large: false, DateTime.UtcNow + retryDelay);
+	}
+
+	private void RecordIconRetryFailure(string key, string? source, bool large, DateTime retryAfterUtc)
+	{
+		_iconRetryGate.RecordFailure(key, source, large, retryAfterUtc);
+		double remainingMs = Math.Max(0.0, (retryAfterUtc - DateTime.UtcNow).TotalMilliseconds);
+		long nowMs = Environment.TickCount64;
+		long dueAt = nowMs + Math.Max(1L, (long)Math.Ceiling(remainingMs));
+		if (_nextIconRetryAt <= nowMs || dueAt < _nextIconRetryAt)
+		{
+			_nextIconRetryAt = dueAt;
+		}
 	}
 
 	private bool IsNetworkIcon(string path)
@@ -396,7 +412,7 @@ internal sealed partial class TaskbarShellHost
 		{
 			SetSmallIcon(key, small);
 			if (small == null)
-				_iconRetryGate.RecordFailure(key, source, large: false, DateTime.UtcNow + IconRetryDelay);
+				RecordIconRetryFailure(key, source, large: false, DateTime.UtcNow + IconRetryDelay);
 			else
 			{
 				_iconRetryGate.Clear(key, large: false);
@@ -408,7 +424,7 @@ internal sealed partial class TaskbarShellHost
 			_largeIcons[key] = large;
 			_iconVersion++;
 			if (large == null)
-				_iconRetryGate.RecordFailure(key, source, large: true, DateTime.UtcNow + IconRetryDelay);
+				RecordIconRetryFailure(key, source, large: true, DateTime.UtcNow + IconRetryDelay);
 			else
 				_iconRetryGate.Clear(key, large: true);
 		}
@@ -442,5 +458,21 @@ internal sealed class TaskbarIconRetryGate
 	public void Clear(string key, bool large)
 	{
 		_failures.Remove((key, large));
+	}
+
+	public long NextRetryAtMs(DateTime nowUtc, long nowMs)
+	{
+		DateTime? earliest = null;
+		foreach (var failures in _failures.Values)
+		{
+			foreach (DateTime retryAfter in failures.Values)
+			{
+				if (retryAfter > nowUtc && (earliest is null || retryAfter < earliest))
+					earliest = retryAfter;
+			}
+		}
+		if (earliest is not DateTime retryAt)
+			return long.MaxValue;
+		return nowMs + Math.Max(1L, (long)Math.Ceiling((retryAt - nowUtc).TotalMilliseconds));
 	}
 }

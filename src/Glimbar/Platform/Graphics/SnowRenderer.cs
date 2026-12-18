@@ -133,7 +133,19 @@ internal sealed class SnowRenderer : IDisposable
 
 	private readonly List<(double From, double To)> _floorExclusionSpans = new List<(double, double)>();
 
-	private readonly SKPathBuilder _snowPath = new();
+	private readonly List<nint> _removedWidgetWindows = new List<nint>();
+
+	private readonly SKPath _snowPath = new();
+
+	private readonly Dictionary<float, SKShader> _pileShaders = new Dictionary<float, SKShader>();
+
+	private static readonly SKColor[] PileGradientColors = [SKColors.White, new SKColor(230, 237, 246)];
+
+	private readonly Action<SKCanvas> _drawFrameAction;
+
+	private float _renderTimeSeconds;
+
+	private bool _renderReduceMotion;
 
 	private readonly SKPaint _pilePaint = new SKPaint
 	{
@@ -192,6 +204,7 @@ internal sealed class SnowRenderer : IDisposable
 	public SnowRenderer(NativeRect screenBounds, Random random)
 	{
 		this.ScreenBounds = screenBounds;
+		_drawFrameAction = DrawFrameCanvas;
 		_screenWidth = screenBounds.Right - screenBounds.Left;
 		_screenHeight = screenBounds.Bottom - screenBounds.Top;
 		OverlayWindow overlay = new OverlayWindow();
@@ -406,8 +419,15 @@ internal sealed class SnowRenderer : IDisposable
 			_widgetsByWindow[ledge.Window] = widget;
 			changed = true;
 		}
-		nint[] removedWindows = _widgetsByWindow.Keys.Where(handle => !_activeWidgetWindows.Contains(handle)).ToArray();
-		foreach (nint hwnd in removedWindows)
+		_removedWidgetWindows.Clear();
+		foreach (nint hwnd in _widgetsByWindow.Keys)
+		{
+			if (!_activeWidgetWindows.Contains(hwnd))
+			{
+				_removedWidgetWindows.Add(hwnd);
+			}
+		}
+		foreach (nint hwnd in _removedWidgetWindows)
 		{
 			if (!reduceMotion)
 			{
@@ -633,6 +653,8 @@ internal sealed class SnowRenderer : IDisposable
 
 	public void RenderFrame(float timeSeconds, bool reduceMotion)
 	{
+		_renderTimeSeconds = timeSeconds;
+		_renderReduceMotion = reduceMotion;
 		if (_renderer.IsDeviceLost())
 		{
 			_renderer.RecreateDevice();
@@ -654,41 +676,46 @@ internal sealed class SnowRenderer : IDisposable
 				EnsureWidgetLights(widget);
 			}
 		}
-		_renderer.RenderFrame((SKCanvas canvas) =>
+		_renderer.RenderFrame(_drawFrameAction, null);
+	}
+
+	private void DrawFrameCanvas(SKCanvas canvas)
+	{
+		canvas.Clear(_testOptions.Contains("red") ? new SKColor(byte.MaxValue, 0, 0, 64) : SKColors.Transparent);
+		if (_drawEmptyFrame)
 		{
-			canvas.Clear(_testOptions.Contains("red") ? new SKColor(byte.MaxValue, 0, 0, 64) : SKColors.Transparent);
-			if (!_drawEmptyFrame)
+			return;
+		}
+		canvas.Save();
+		canvas.Scale((float)_renderer.Width / (float)_screenWidth, (float)_renderer.Height / (float)_screenHeight);
+		if (_drawPiles)
+		{
+			foreach (SnowWidget widget in _widgetsByWindow.Values)
 			{
-				canvas.Save();
-				canvas.Scale((float)_renderer.Width / (float)_screenWidth, (float)_renderer.Height / (float)_screenHeight);
-				if (_drawPiles)
+				if (!widget.SnowField.IsEmpty())
 				{
-					foreach (SnowWidget widget in _widgetsByWindow.Values)
-					{
-						if (!widget.SnowField.IsEmpty())
-						{
-							DrawSnowPile(canvas, widget.SnowField, (float)(widget.Bounds.Left - ScreenBounds.Left) + widget.HorizontalInset, (float)(widget.Bounds.Top - ScreenBounds.Top) + 1.5f * _dpiScale);
-						}
-					}
-					if (!_floorSnow.IsEmpty())
-					{
-						DrawSnowPile(canvas, _floorSnow, 0f, _screenHeight + 1);
-					}
+					DrawSnowPile(canvas, widget.SnowField,
+						(float)(widget.Bounds.Left - ScreenBounds.Left) + widget.HorizontalInset,
+						(float)(widget.Bounds.Top - ScreenBounds.Top) + 1.5f * _dpiScale);
 				}
-				if (!reduceMotion)
-				{
-					foreach (SnowWidget widget in _widgetsByWindow.Values)
-					{
-						DrawBulbGlows(canvas, widget, timeSeconds);
-					}
-				}
-				if (_drawFlakes)
-				{
-					DrawFlakes(canvas);
-				}
-				canvas.Restore();
 			}
-		}, null);
+			if (!_floorSnow.IsEmpty())
+			{
+				DrawSnowPile(canvas, _floorSnow, 0f, _screenHeight + 1);
+			}
+		}
+		if (!_renderReduceMotion)
+		{
+			foreach (SnowWidget widget in _widgetsByWindow.Values)
+			{
+				DrawBulbGlows(canvas, widget, _renderTimeSeconds);
+			}
+		}
+		if (_drawFlakes)
+		{
+			DrawFlakes(canvas);
+		}
+		canvas.Restore();
 	}
 
 	private void EnsureWidgetLights(SnowWidget widget)
@@ -731,9 +758,10 @@ internal sealed class SnowRenderer : IDisposable
 		}
 	}
 
+#pragma warning disable CS0618 // Reuse one native path instead of building one for every snow pile.
 	private void DrawSnowPile(SKCanvas canvas, ParticleEmissionField snowField, float originX, float baselineY)
 	{
-		_snowPath.Reset();
+		_snowPath.Rewind();
 		float cellWidth = (float)snowField.CellWidth;
 		_snowPath.MoveTo(originX, baselineY);
 		_snowPath.LineTo(originX, baselineY - (float)snowField.GetCellEmission(0));
@@ -747,24 +775,43 @@ internal sealed class SnowRenderer : IDisposable
 		_snowPath.LineTo(originX + (float)snowField.Width, baselineY - (float)snowField.GetCellEmission(snowField.GetCellCount() - 1));
 		_snowPath.LineTo(originX + (float)snowField.Width, baselineY);
 		_snowPath.Close();
-		using var snow = _snowPath.Detach();
 		for (int index = 1; index <= 2; index++)
 		{
 			canvas.Save();
 			canvas.Translate(0f, 0.8f * (float)index * _dpiScale);
-			canvas.DrawPath(snow, _pileShadowPaint);
+			canvas.DrawPath(_snowPath, _pileShadowPaint);
 			canvas.Restore();
 		}
 		float gradientTop = baselineY - 16f * _dpiScale;
-		using SKShader shader = SKShader.CreateLinearGradient(new SKPoint(0f, gradientTop), new SKPoint(0f, baselineY), new SKColor[2]
+		bool ownsShader = false;
+		if (!_pileShaders.TryGetValue(baselineY, out SKShader? shader))
 		{
-			SKColors.White,
-			new SKColor(230, 237, 246)
-		}, SKShaderTileMode.Clamp);
-		_pilePaint.Shader = shader;
-		canvas.DrawPath(snow, _pilePaint);
-		_pilePaint.Shader = null;
+			shader = SKShader.CreateLinearGradient(new SKPoint(0f, gradientTop), new SKPoint(0f, baselineY),
+				PileGradientColors, SKShaderTileMode.Clamp);
+			if (_pileShaders.Count < 32)
+			{
+				_pileShaders[baselineY] = shader;
+			}
+			else
+			{
+				ownsShader = true;
+			}
+		}
+		try
+		{
+			_pilePaint.Shader = shader;
+			canvas.DrawPath(_snowPath, _pilePaint);
+		}
+		finally
+		{
+			_pilePaint.Shader = null;
+			if (ownsShader)
+			{
+				shader.Dispose();
+			}
+		}
 	}
+#pragma warning restore CS0618
 
 	private void DrawFlakes(SKCanvas canvas)
 	{
@@ -805,6 +852,11 @@ internal sealed class SnowRenderer : IDisposable
 		}
 		_renderer.Dispose();
 		_window.Dispose();
+		foreach (SKShader shader in _pileShaders.Values)
+		{
+			shader.Dispose();
+		}
+		_pileShaders.Clear();
 		_snowPath.Dispose();
 		_pilePaint.Dispose();
 		_pileShadowPaint.Dispose();

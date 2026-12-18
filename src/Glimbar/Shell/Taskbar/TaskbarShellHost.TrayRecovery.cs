@@ -328,9 +328,9 @@ internal sealed partial class TaskbarShellHost
 		_reconcilingTray = true;
 		try
 		{
-			NotifyIcon[] snapshot = _notificationArea.TrayIcons.ToArray();
-			foreach (NotifyIcon notifyIcon in snapshot)
+			for (int index = 0; index < _notificationArea.TrayIcons.Count;)
 			{
+				NotifyIcon notifyIcon = _notificationArea.TrayIcons[index];
 				ResolveTrayIconPath(notifyIcon);
 				if (!IsWindow(notifyIcon.HWnd))
 				{
@@ -338,9 +338,13 @@ internal sealed partial class TaskbarShellHost
 					_trayReregisterTimes.Remove(notifyIcon.HWnd);
 					AppLogger.Log("Taskbar: the tray icon \"" + GetTrayIconLabel(notifyIcon) + "\" went: the window behind it is gone");
 				}
-				else if (notifyIcon.CallbackMessage == 0 && !notifyIcon.IsHidden && !QuickSettingsIconIds.Contains(notifyIcon.GUID) && !HasLaunchOverride(notifyIcon))
+				else
 				{
-					RequestTrayReregistration(notifyIcon, false);
+					if (notifyIcon.CallbackMessage == 0 && !notifyIcon.IsHidden && !QuickSettingsIconIds.Contains(notifyIcon.GUID) && !HasLaunchOverride(notifyIcon))
+					{
+						RequestTrayReregistration(notifyIcon, false);
+					}
+					index++;
 				}
 			}
 		}

@@ -81,7 +81,9 @@ public sealed partial class IslandRenderer
 		float cornerRadius = controller.CornerRadius;
 		float notchFlare = GetNotchFlare(controller);
 		SKRect pathBounds = islandBounds;
-		SKPath islandPath = GetOrCreateIslandPath(ref _islandPath, ref _islandPathKey, pathBounds, cornerRadius, notchFlare, Side);
+		SKPath? islandPath = notchFlare > 0.01f
+			? GetOrCreateIslandPath(ref _islandPath, ref _islandPathKey, pathBounds, cornerRadius, notchFlare, Side)
+			: null;
 		RegisterHit(IslandHit.Body, islandBounds);
 		IslandSurface islandSurface = ResolveIslandSurface(controller);
 		_clearSurface = islandSurface == IslandSurface.Clear;
@@ -92,37 +94,106 @@ public sealed partial class IslandRenderer
 		}
 		bool useGlass = Theme.Glass && islandSurface == IslandSurface.Theme;
 		ChromaFinish? chromaFinish = islandSurface == IslandSurface.Theme ? Theme.Chroma : null;
-		if (!_clearSurface && (!useGlass || !TryDrawLiquidGlassSurface(canvas, islandPath, pathBounds, cornerRadius, notchFlare)) && (chromaFinish is null || !TryDrawChromaSurface(canvas, islandPath, pathBounds, cornerRadius, notchFlare, chromaFinish)))
-		{
-			_fillPaint.Color = (useBlackBackdrop ? _darkBackdrop : Theme.Pill);
-			canvas.DrawPath(islandPath, _fillPaint);
-			if (useGlass)
-			{
-				DrawGlassHighlight(canvas, islandPath, pathBounds);
-			}
-		}
-		canvas.Save();
-		canvas.ClipPath(islandPath, SKClipOperation.Intersect, antialias: true);
-		if (controller.Mode == IslandMode.Expanded || controller.IsFadingOutPanel)
-		{
-			DrawThemeAmbience(canvas, islandBounds, controller.Expansion, cornerRadius);
-		}
-		UpdateHudSparkleStart(controller, hud);
 		bool isExpanded = controller.Mode == IslandMode.Expanded;
 		bool drawPanel = (isExpanded || controller.IsFadingOutPanel) && controller.ExpandedOpacity > 0.001f;
 		SKRect panelBounds = drawPanel ? GetPanelRect(islandBounds, controller) : default;
-		int hitsBeforePanel = _hitRegions.Count;
 		bool showMedia = controller.CurrentPanel == CardPanel.Media || (controller.Mode != IslandMode.Expanded && !controller.IsCollapsingNonMediaPanel);
+		bool mediaBranch = controller.Mode != IslandMode.Overlay &&
+			!(controller.Mode != IslandMode.Expanded && controller.OverlayActive && controller.HudProgress < 0.999f) &&
+			media.HasSession && controller.HudProgress < 0.999f;
+		bool showIdleFace = controller.IsIdleFaceVisible && content.Idle.Face != IdleFaceKind.Empty;
+		if (mediaBranch)
+		{
+			UpdateMediaAppearance(controller, media, artwork);
+		}
+		bool coveredByAlbum = mediaBranch && IsAlbumBackdropOpaque(controller, showMedia, showIdleFace);
+		_chromaCpuTintApplied = false;
+		if (!coveredByAlbum && !_clearSurface && (!useGlass || !TryDrawLiquidGlassSurface(canvas, islandPath, pathBounds, cornerRadius, notchFlare)) &&
+			(chromaFinish is null || !TryDrawChromaSurface(canvas, islandPath, pathBounds, cornerRadius, notchFlare, chromaFinish, controller, showMedia, showIdleFace, mediaBranch)))
+		{
+			_fillPaint.Color = (useBlackBackdrop ? _darkBackdrop : Theme.Pill);
+			if (islandPath is null)
+				DrawRoundRect(canvas, pathBounds, cornerRadius, _fillPaint);
+			else
+				canvas.DrawPath(islandPath, _fillPaint);
+			if (useGlass)
+			{
+				if (islandPath is null)
+					DrawRoundRect(canvas, pathBounds, cornerRadius, GetGlassHighlightPaint(pathBounds, false));
+				else
+					DrawGlassHighlight(canvas, islandPath, pathBounds);
+			}
+		}
+		bool roundedCompositeDrawn = false;
+		bool roundedAlbumDrawn = false;
+		bool plainClipSkipped = false;
+		bool chromaClipSkipped = false;
+		bool stableTopMedia = islandPath is null && !IsSideDocked() && mediaBranch && showMedia &&
+			!controller.IsFadingOutPanel && controller.Presence >= 0.999f &&
+			controller.HudProgress <= 0.001f && !showIdleFace && !IsTrackFlipActive();
+		bool stableExpandedMedia = drawPanel && controller.Mode == IslandMode.Expanded &&
+			controller.CurrentPanel == CardPanel.Media && controller.ExpandedOpacity >= 0.999f &&
+			controller.CompactOpacity <= 0.001f && controller.Expansion >= 0.999f &&
+			_playingAmount >= 0.999f && GetPausedArtworkDimming(controller) <= 0.003f;
+		bool stableCompactMedia = !drawPanel && controller.Mode == IslandMode.Compact &&
+			controller.CurrentPanel == CardPanel.Media && controller.Expansion <= 0.001f &&
+			controller.CompactOpacity >= 0.999f;
+		if (stableTopMedia)
+		{
+			if (coveredByAlbum && stableExpandedMedia)
+			{
+				roundedCompositeDrawn = TryDrawRoundedMediaComposite(canvas, islandBounds, controller, cornerRadius);
+			}
+			else if (coveredByAlbum && stableCompactMedia)
+			{
+				roundedAlbumDrawn = TryDrawRoundedAlbumSnapshot(canvas, islandBounds, controller, cornerRadius);
+			}
+			else if (!coveredByAlbum && (stableExpandedMedia || stableCompactMedia) &&
+				!useGlass && chromaFinish is null && !_clearSurface && _albumBackgroundAmount <= 0.001f &&
+				Theme.Name is "black" or "pureblack" or "purewhite" or "graphite")
+			{
+				plainClipSkipped = true;
+			}
+			else if (canvas.Context == null && chromaFinish is not null && stableExpandedMedia &&
+				(_chromaCpuTintApplied || !_backdropPaletteInitialized || _musicCardArtwork is null))
+			{
+				chromaClipSkipped = true;
+			}
+		}
+		bool skipOuterClip = roundedCompositeDrawn || roundedAlbumDrawn || plainClipSkipped || chromaClipSkipped;
+		canvas.Save();
+		if (!skipOuterClip)
+		{
+			if (islandPath is null)
+				ClipRoundRect(canvas, pathBounds, cornerRadius);
+			else
+				canvas.ClipPath(islandPath, SKClipOperation.Intersect, antialias: true);
+		}
+		int hitsBeforePanel = _hitRegions.Count;
+		if (controller.Mode == IslandMode.Expanded || controller.IsFadingOutPanel)
+		{
+			DrawThemeAmbience(canvas, islandBounds, controller.Expansion, cornerRadius, coveredByAlbum);
+		}
+		UpdateHudSparkleStart(controller, hud);
 		if (controller.Mode == IslandMode.Overlay || (controller.Mode != IslandMode.Expanded && controller.OverlayActive && controller.HudProgress < 0.999f))
 		{
 			DrawPerformanceOverlay(canvas, islandBounds, controller, content, now, stageWidth - _metrics.StagePadding * 2f);
 		}
-		else if (media.HasSession && controller.HudProgress < 0.999f)
+		else if (mediaBranch)
 		{
-			bool showIdleFace = controller.IsIdleFaceVisible && content.Idle.Face != IdleFaceKind.Empty;
 			float artworkOpacity = FadeWeight.Compute(showIdleFace, controller.CurrentPanel == CardPanel.Media, showMedia, controller.Expansion, controller.CompactOpacity, controller.HudProgress);
-			UpdateMediaAppearance(controller, media, artwork);
-			DrawAlbumBackdrop(canvas, islandBounds, controller, showMedia, showIdleFace);
+			if (roundedCompositeDrawn)
+			{
+				_mediaCompositeApplied = true;
+			}
+			else if (roundedAlbumDrawn || plainClipSkipped)
+			{
+				_mediaCompositeApplied = false;
+			}
+			else
+			{
+				DrawAlbumBackdrop(canvas, islandBounds, controller, showMedia, showIdleFace);
+			}
 			if (artworkOpacity > 0.001f)
 			{
 				DrawArtwork(canvas, islandBounds, controller, artwork, artworkOpacity);
@@ -278,7 +349,11 @@ public sealed partial class IslandRenderer
 		_edgePaint.Color = Theme.Edge is { } edge && (useGlass || !Theme.Glass)
 			? edge.WithAlpha((byte)((useGlass ? 102 : 76) * edgeStrength))
 			: SKColors.White.WithAlpha((byte)((useGlass ? 46 : 20) * edgeStrength));
-		SKPath path = GetOrCreateIslandPath(ref _innerEdgePath, ref _innerEdgePathKey, SKRect.Inflate(pathBounds, -0.5f, -0.5f), MathF.Max(0f, cornerRadius - 0.5f), notchFlare, Side);
+		SKRect innerBounds = SKRect.Inflate(pathBounds, -0.5f, -0.5f);
+		float innerRadius = MathF.Max(0f, cornerRadius - 0.5f);
+		SKPath? path = notchFlare > 0.01f
+			? GetOrCreateIslandPath(ref _innerEdgePath, ref _innerEdgePathKey, innerBounds, innerRadius, notchFlare, Side)
+			: null;
 		if (notchFlare > 0f)
 		{
 			float clipFlare = MathF.Min(notchFlare, ((IsSideDocked() ? islandBounds.Width : islandBounds.Height) - 1f) / 2f);
@@ -289,12 +364,18 @@ public sealed partial class IslandRenderer
 				IslandSide.Right => new SKRect(islandBounds.Left - 2f, islandBounds.Top + 0.5f - clipFlare + 1f, islandBounds.Right, islandBounds.Bottom - 0.5f + clipFlare - 1f),
 				_ => new SKRect(islandBounds.Left + 0.5f - clipFlare + 1f, islandBounds.Top, islandBounds.Right - 0.5f + clipFlare - 1f, islandBounds.Bottom + 2f),
 			});
-			canvas.DrawPath(path, _edgePaint);
+			if (path is null)
+				DrawRoundRect(canvas, innerBounds, innerRadius, _edgePaint);
+			else
+				canvas.DrawPath(path, _edgePaint);
 			canvas.Restore();
 		}
 		else
 		{
-			canvas.DrawPath(path, _edgePaint);
+			if (path is null)
+				DrawRoundRect(canvas, innerBounds, innerRadius, _edgePaint);
+			else
+				canvas.DrawPath(path, _edgePaint);
 		}
 		if (LightGarlandPainter.IsChristmasTheme(Theme) && islandSurface == IslandSurface.Theme && !IsSideDocked())
 		{

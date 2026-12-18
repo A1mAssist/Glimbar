@@ -20,6 +20,7 @@ internal sealed partial class IslandController
 	private const uint DormantFocusTimerDelayMs = 250u;
 	private const uint DormantIdleDelayMs = 1000u;
 	private double _nextDormantMaintenanceAt;
+	private double _nextVisibleMaintenanceAt;
 
 	private void RunRenderLoop()
 	{
@@ -60,10 +61,20 @@ internal sealed partial class IslandController
 				bool visibleIsland = HasVisibleIslandWindow();
 				bool activeTaskbar = NeedsTaskbarOverlayFrame(now);
 				bool activeRing = IsAltTabRingOpen() || NeedsAltTabRingFrame() || !_ringKeys.IsEmpty;
-				bool activeSnow = ShouldRunDesktopSnow() || _snowSimulation.IsAnimating;
+				bool activeSnow = _snowSimulation.IsAnimating ||
+					(ShouldRunDesktopSnow() && !IslandWindow.PanelController.ReduceMotion);
 				bool active = redrawAll || visibleIsland || activeTaskbar || activeRing || activeSnow || _chromaActive;
 				bool desktopWidgetsConfigured = _desktopLayout.Visible != WidgetTiles.None ||
 					!_desktopLayout.Items.IsEmpty || _requestedWidgetWallpaper;
+				bool statsVisibleNow = IsStatsStripVisible();
+				bool periodicUpdate = NeedsPeriodicUpdate(statsVisibleNow);
+				double periodicRemaining = periodicUpdate ? Math.Max(0.0, _nextPeriodicFrameAt - now) : double.MaxValue;
+				bool periodicDue = periodicUpdate && periodicRemaining <= 0.0;
+				bool dormantDue = now >= _nextDormantMaintenanceAt;
+				bool refreshIsland = visibleIsland
+					? redrawAll || activeRing || _chromaActive || hudRemaining > 0 ||
+						HasImmediateIslandWork() || now >= _nextVisibleMaintenanceAt || periodicDue || IsIdleFaceTextDue(now)
+					: redrawAll || dormantDue || activeRing || _chromaActive;
 
 				if (!active)
 				{
@@ -98,31 +109,73 @@ internal sealed partial class IslandController
 						continue;
 					}
 				}
+				else if (visibleIsland && !refreshIsland && !activeTaskbar &&
+					!(HasTaskbarOverlayWork(now) && TickHiddenTaskbarFrame(now, refreshLayout)))
+				{
+					// Keep pointer polling responsive, but do not rebuild models and audio state
+					// at pointer frequency while the visible island is completely still.
+					if (desktopWidgetsConfigured)
+					{
+						panelFrame.Begin(now);
+						RenderDesktopWidgets(now, panelFrame);
+					}
+					if (activeSnow)
+						TickSnow(now);
+					uint delay = FrameScheduling.IdleDelay(nearby, hudRemaining);
+					if (periodicUpdate)
+						delay = FrameScheduling.LimitDelay(delay, periodicRemaining);
+					if (HasTaskbarOverlayWork(now) && NeedsHiddenTaskbarPointerPoll())
+						delay = Math.Min(delay, DormantTaskbarPollDelayMs);
+					delay = Math.Min(delay, GetIdleFrameDelayMs(now));
+					delay = Math.Min(delay, GetIdleMediaDelayMs(now));
+					delay = Math.Min(delay, GetSnowFrameDelayMs(now));
+					if (IsFlyoutRegionAdjustmentActive())
+						delay = Math.Min(delay, 30u);
+					OverlayWindow.WaitForMessages([], delay);
+					previousFrame = Stopwatch.GetTimestamp();
+					failures = 0;
+					continue;
+				}
+				if (visibleIsland && refreshIsland)
+					_nextVisibleMaintenanceAt = now + DormantMaintenanceSeconds;
+				if (!visibleIsland && dormantDue)
+					_nextDormantMaintenanceAt = now + DormantMaintenanceSeconds;
+				if (periodicDue)
+					_nextPeriodicFrameAt = now + (statsVisibleNow ? 0.1 : 1.0);
 
-				RefreshWidgetPanel();
+				if (refreshIsland)
+					RefreshWidgetPanel();
 				long timestamp = Stopwatch.GetTimestamp();
 				float elapsed = (float)Stopwatch.GetElapsedTime(previousFrame, timestamp).TotalSeconds;
 				previousFrame = timestamp;
 				bool battery = IsOnBatteryPower();
-				bool islandAnimating = visibleIsland && AdvanceIslandAnimations(elapsed, battery);
+				bool islandAnimating = refreshIsland && visibleIsland && AdvanceIslandAnimations(elapsed, battery);
 				diagnostics.WorkPhase(5);
 				if (HasTaskbarOverlayWork(now))
 					TickTaskbarFrame(now, elapsed, refreshLayout, HasForegroundFullscreenContent(), ref nearby, diagnostics);
 				bool animating = islandAnimating | NeedsTaskbarAnimationFrame();
-				TickAltTabRing(now, elapsed);
+				TickAltTabRing(now, elapsed, _loopForegroundWindow);
 				TickGraphicsAdapterWatcher(now);
 				animating |= NeedsAltTabRingFrame();
+				if (!refreshIsland && visibleIsland && HasImmediateIslandWork())
+					refreshIsland = true;
 				diagnostics.WorkPhase(10);
 				LogMemoryGrowth("the models, input and bar");
-				bool statsVisible = SynchronizeFrameContent(now, diagnostics);
+				bool statsVisible = refreshIsland && SynchronizeFrameContent(now, diagnostics);
 				diagnostics.WorkPhase(11);
-				LogWallpaperStartupOnce(now);
+				if (refreshIsland)
+					LogWallpaperStartupOnce(now);
 				diagnostics.WorkPhase(12);
 
-				panelFrame.Begin(now);
-				RenderDesktopWidgets(now, panelFrame);
+				if (refreshIsland || desktopWidgetsConfigured)
+				{
+					panelFrame.Begin(now);
+					RenderDesktopWidgets(now, panelFrame);
+				}
 				diagnostics.WorkPhase(13);
-				var (visible, drewIsland, skipped) = RenderIslands(now, battery, diagnostics, panelFrame, redrawAll);
+				var (visible, drewIsland, skipped) = refreshIsland
+					? RenderIslands(now, battery, diagnostics, panelFrame, redrawAll)
+					: (visibleIsland, false, false);
 				diagnostics.WorkPhase(14);
 				LogMemoryGrowth("the island's pass");
 				bool drewTaskbar = UpdateTaskbarBars();
@@ -132,7 +185,8 @@ internal sealed partial class IslandController
 				diagnostics.EndPass(this, drewIsland, drewTaskbar, drewRing);
 				diagnostics.WorkPhase(16);
 				LogMemoryGrowth("the ring's frame");
-				TickSnow(now);
+				if (refreshIsland || activeSnow)
+					TickSnow(now);
 				LogMemoryGrowth("the snow");
 				CheckStallAndMemory(now);
 				diagnostics.WorkPhase(17);
@@ -250,12 +304,14 @@ internal sealed partial class IslandController
 			_nextLayoutRefreshAt = now + 0.5;
 			ApplyTaskbarAutoHide();
 		}
+		bool windowDragged = _islandWindows.Count > 0 &&
+			WindowDragWatch.Shared.IsWindowBeingDragged(_loopLeftDown, Environment.TickCount64);
 		foreach (var window in _islandWindows)
 		{
 			window.ForegroundWatcher.PollForOcclusionChanges();
 			diagnostics.WorkPhase(2);
 			window.PanelController.SetShelfRowCount(shelfRows);
-			UpdateIslandPlacement(window, _loopLeftDown);
+			UpdateIslandPlacement(window, windowDragged);
 			window.SettlePresentation();
 			if (_tourActive)
 			{
@@ -265,7 +321,7 @@ internal sealed partial class IslandController
 			{
 				if (refreshLayout)
 					EnsureIslandOnTop(window);
-				window.UpdatePointer(now, out bool pointerNearby, _loopCursorValid, _loopCursor, _loopLeftDown, _loopCursorVisible);
+				window.UpdatePointer(now, out bool pointerNearby, _loopCursorValid, _loopCursor, _loopLeftDown, _loopCursorVisible, windowDragged);
 				nearby |= pointerNearby;
 				if (pointerNearby || window.IsOpen)
 					warmUpTarget ??= window;
@@ -277,7 +333,15 @@ internal sealed partial class IslandController
 		}
 		WarmUpCardPanels(now, nearby, open);
 		WarmUpSingleCardPanel(now, warmUpTarget);
-		bool fullscreen = _islandWindows.Any(window => window.CurrentOcclusion == Occlusion.Fullscreen);
+		bool fullscreen = false;
+		foreach (IslandWindow window in _islandWindows)
+		{
+			if (window.CurrentOcclusion == Occlusion.Fullscreen)
+			{
+				fullscreen = true;
+				break;
+			}
+		}
 		bool suppressDrawers = fullscreen && !_loopCursorVisible;
 		LiquidMorphController.SuppressedByFullscreen = fullscreen;
 		_phoneDrawer?.SetSuspended(suppressDrawers);
@@ -288,11 +352,20 @@ internal sealed partial class IslandController
 
 	private void SampleLoopInput()
 	{
-		_loopCursorValid = Win32NativeApi.GetCursorPos(out _loopCursor);
+		_loopCursorValid = Win32NativeApi.TryGetCursor(out _loopCursor, out _loopCursorVisible);
 		_loopLeftDown = (Win32NativeApi.GetAsyncKeyState(1) & 0x8000) != 0;
-		_loopCursorVisible = Win32NativeApi.IsCursorVisible();
 		_loopForegroundWindow = Win32NativeApi.GetForegroundWindow();
-		_loopForeignForegroundWindow = TaskbarActivator.IsForeignProcessWindow(_loopForegroundWindow) ? _loopForegroundWindow : 0;
+		_loopForeignForegroundResolved = false;
+	}
+
+	private nint GetLoopForeignForegroundWindow()
+	{
+		if (!_loopForeignForegroundResolved)
+		{
+			_loopForeignForegroundWindow = TaskbarActivator.IsForeignProcessWindow(_loopForegroundWindow) ? _loopForegroundWindow : 0;
+			_loopForeignForegroundResolved = true;
+		}
+		return _loopForeignForegroundWindow;
 	}
 
 	private double UpdateHudVisibility(double now, bool open)
@@ -348,7 +421,7 @@ internal sealed partial class IslandController
 		bool statsVisible = IsStatsStripVisible();
 		if (readStats)
 		{
-			_systemStatsReader.RequestSampleIfDue(statsVisible ? 0.1 : 0.9);
+			_systemStatsReader.RequestSampleIfDue(statsVisible ? 0.1 : 0.9, NeedsGpuStats());
 			foreach (var window in _islandWindows)
 			{
 				float width = window.Renderer.OverlayWidth;
@@ -439,10 +512,10 @@ internal sealed partial class IslandController
 
 	private void WaitForNextUpdate(double now, bool nearby, bool statsVisible, double hudRemaining)
 	{
-		if (_chromaActive || IsMediaVisibleOnVisibleWindow(false) || _islandWindows.Any(window => !window.IsHidden && window.Renderer.NeedsAnimationFrame))
+		if (_chromaActive || IsMediaVisibleOnVisibleWindow(false) || HasAnimatingVisibleWindow())
 		{
 			double start = _uptimeStopwatch.Elapsed.TotalSeconds;
-			if (_islandWindows.Any(window => window.PanelController.Mode == IslandMode.Expanded))
+			if (HasExpandedWindow())
 				_lastInteractionAt = start;
 			TickMemoryMaintenance(nearby);
 			double interval = GetRenderLoopAnimationIntervalSeconds();
@@ -496,6 +569,20 @@ internal sealed partial class IslandController
 		return false;
 	}
 
+	private bool HasImmediateIslandWork()
+	{
+		if (_focusTimer.IsRunning() || _activeDurationTracker.IsSessionActive || IdleFaceKind == IdleFaceKind.Pet)
+			return true;
+		foreach (var window in _islandWindows)
+		{
+			if (window.IsHidden)
+				continue;
+			if (window.NeedsRedraw || window.PanelController.IsAnimating || window.Renderer.NeedsRedraw || window.Renderer.NeedsAnimationFrame)
+				return true;
+		}
+		return false;
+	}
+
 	private bool IsMediaVisibleOnVisibleWindow(bool side)
 	{
 		if (!_mediaSession.Snapshot.IsPlaying)
@@ -514,14 +601,33 @@ internal sealed partial class IslandController
 
 	private double GetRenderLoopAnimationIntervalSeconds()
 	{
-		if (!IsMediaVisibleOnVisibleWindow(false) &&
-			!_islandWindows.Any(window => !window.IsHidden && window.Renderer.NeedsAnimationFrame))
+		if (!IsMediaVisibleOnVisibleWindow(false) && !HasAnimatingVisibleWindow())
 		{
 			if (!_chromaActive || _chromaOnIslandOrBar)
 				return GetAnimationClockFrameIntervalSeconds();
 			return 1.0 / 12.0;
 		}
 		return GetScrollAwareFrameIntervalSeconds();
+	}
+
+	private bool HasAnimatingVisibleWindow()
+	{
+		foreach (IslandWindow window in _islandWindows)
+		{
+			if (!window.IsHidden && window.Renderer.NeedsAnimationFrame)
+				return true;
+		}
+		return false;
+	}
+
+	private bool HasExpandedWindow()
+	{
+		foreach (IslandWindow window in _islandWindows)
+		{
+			if (window.PanelController.Mode == IslandMode.Expanded)
+				return true;
+		}
+		return false;
 	}
 
 	private uint GetDormantWaitDelay(double now)

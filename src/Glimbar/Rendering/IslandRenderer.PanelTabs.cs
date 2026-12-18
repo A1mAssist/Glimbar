@@ -7,6 +7,11 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private SKImage? _tabStripSnapshot;
+	private SKRectI _tabStripSnapshotBounds;
+	private (SKRect Bounds, uint VisibleMask, CardPanel Selected, float TabSize, float CenterY,
+		SKColor Foreground, SKColor Accent, int InactiveAlpha, float Opacity, SKMatrix Matrix)? _tabStripSnapshotKey;
+
 	private void DrawPanelTabs(SKCanvas canvas, SKRect bounds, CardPanelController controller, float opacity, bool recording)
 	{
 		_tabStripLeft = bounds.MidX;
@@ -44,6 +49,15 @@ public sealed partial class IslandRenderer
 			canvas.DrawRect(SKRect.Create((stopX + firstX) / 2f - 0.5f, centerY - tabSize * 0.45f, 1f, tabSize * 0.9f), _fillPaint);
 			RegisterHit(IslandHit.StopRecording, HitBounds(stopX));
 		}
+		else if (opacity >= 0.999f &&
+			TryDrawTabStripSnapshot(canvas, bounds, tabs, tabCount, controller.CurrentPanel, spacing, firstX, centerY, tabSize, opacity))
+		{
+			for (int index = 0; index < tabCount; index++)
+			{
+				RegisterHit(IslandHit.Tab, HitBounds(firstX + index * spacing), (int)tabs[index]);
+			}
+			return;
+		}
 		for (int index = 0; index < tabCount; index++)
 		{
 			float tabX = firstX + index * spacing;
@@ -57,6 +71,92 @@ public sealed partial class IslandRenderer
 				DrawActiveTabIndicator(canvas, IconPainter.SnapCenterX(canvas, tabX, tabSize * 1.25f), centerY + tabSize * 0.5f + tabSize * 0.32f, indicatorSize);
 			}
 			RegisterHit(IslandHit.Tab, HitBounds(tabX), (int)tabs[index]);
+		}
+	}
+
+	private bool TryDrawTabStripSnapshot(SKCanvas canvas, SKRect bounds, CardPanel[] tabs, int tabCount,
+		CardPanel selectedPanel, float spacing, float firstX, float centerY, float tabSize, float opacity)
+	{
+		uint visibleMask = 0;
+		for (int index = 0; index < tabCount; index++)
+		{
+			visibleMask |= 1u << (int)tabs[index];
+		}
+		SKMatrix matrix = canvas.TotalMatrix;
+		SKColor foreground = GetForegroundColor();
+		SKColor accent = GetAccentColor();
+		int inactiveAlpha = GetInactiveTabAlpha();
+		var key = (bounds, visibleMask, selectedPanel, tabSize, centerY, foreground, accent, inactiveAlpha, opacity, matrix);
+		if (_tabStripSnapshot == null || _tabStripSnapshotKey != key)
+		{
+			_tabStripSnapshot?.Dispose();
+			_tabStripSnapshot = null;
+			_tabStripSnapshotKey = null;
+			float padding = tabSize * 1.25f + 3f;
+			float leftEdge = firstX - padding;
+			float rightEdge = firstX + (tabCount - 1) * spacing + padding;
+			float topEdge = centerY - padding;
+			float bottomEdge = centerY + padding;
+			SKRect device = matrix.MapRect(new SKRect(leftEdge, topEdge, rightEdge, bottomEdge));
+			int left = (int)MathF.Floor(device.Left);
+			int top = (int)MathF.Floor(device.Top);
+			int right = (int)MathF.Ceiling(device.Right);
+			int bottom = (int)MathF.Ceiling(device.Bottom);
+			int width = right - left;
+			int height = bottom - top;
+			if (width <= 0 || height <= 0 || width > 2048 || height > 512 || (long)width * height > 500_000)
+			{
+				return false;
+			}
+			SKImageInfo info = new(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+			using SKSurface? surface = SKSurface.Create(info);
+			if (surface == null)
+			{
+				return false;
+			}
+			SKCanvas target = surface.Canvas;
+			target.Clear(SKColors.Transparent);
+			target.Translate(-left, -top);
+			target.Concat(matrix);
+			DrawTabStrip(target, tabs, tabCount, selectedPanel, spacing, firstX, centerY, tabSize, foreground, accent, opacity);
+			SKImage? image = surface.Snapshot();
+			if (image == null)
+			{
+				return false;
+			}
+			_tabStripSnapshot = image;
+			_tabStripSnapshotBounds = new SKRectI(left, top, right, bottom);
+			_tabStripSnapshotKey = key;
+		}
+		int save = canvas.Save();
+		try
+		{
+			canvas.ResetMatrix();
+			canvas.DrawImage(_tabStripSnapshot, _tabStripSnapshotBounds.Left, _tabStripSnapshotBounds.Top,
+				new SKSamplingOptions(SKFilterMode.Nearest));
+		}
+		finally
+		{
+			canvas.RestoreToCount(save);
+		}
+		return true;
+	}
+
+	private void DrawTabStrip(SKCanvas canvas, CardPanel[] tabs, int tabCount, CardPanel selectedPanel,
+		float spacing, float firstX, float centerY, float tabSize, SKColor foreground, SKColor accent, float opacity)
+	{
+		for (int index = 0; index < tabCount; index++)
+		{
+			float tabX = firstX + index * spacing;
+			bool selected = tabs[index] == selectedPanel;
+			SKColor iconColor = foreground.WithAlpha((byte)((float)(selected ? 255 : GetInactiveTabAlpha()) * opacity));
+			DrawCardPanelIcon(canvas, tabs[index], tabX, centerY, tabSize, iconColor);
+			if (selected)
+			{
+				float indicatorSize = MathF.Max(2f, tabSize * 0.22f);
+				_fillPaint.Color = accent.WithAlpha((byte)(255f * opacity));
+				DrawActiveTabIndicator(canvas, IconPainter.SnapCenterX(canvas, tabX, tabSize * 1.25f), centerY + tabSize * 0.5f + tabSize * 0.32f, indicatorSize);
+			}
 		}
 	}
 

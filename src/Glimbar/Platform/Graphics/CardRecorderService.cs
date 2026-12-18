@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security;
@@ -7,6 +8,7 @@ using System.Threading;
 using Microsoft.Win32;
 using Glimbar.App;
 using Glimbar.Core.Clipboard;
+using Glimbar.Platform.Interop;
 using Glimbar.Windowing;
 using static Glimbar.Core.Clipboard.CaptureRecorderState;
 
@@ -168,6 +170,10 @@ internal sealed class CardRecorderService : IDisposable
 
 	private bool _registryKeyPresent;
 
+	private RegistryWatch? _registryWatch;
+
+	private int _registryChanged = 1;
+
 	private bool _overlayEnabled;
 
 	private bool _replayRunning;
@@ -195,6 +201,36 @@ internal sealed class CardRecorderService : IDisposable
 	private bool _loggedSourceAvailability;
 
 	private bool _loggedMissingReplayValue;
+
+	public CardRecorderService()
+	{
+		StartRegistryWatch();
+	}
+
+	private void StartRegistryWatch()
+	{
+		if (_registryWatch != null)
+		{
+			return;
+		}
+		try
+		{
+			RegistryWatch watch = new RegistryWatch(ShadowPlayRegistryPath);
+			if (watch.IsOpen())
+			{
+				watch.Changed += () => Volatile.Write(ref _registryChanged, 1);
+				_registryWatch = watch;
+			}
+			else
+			{
+				watch.Dispose();
+			}
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Card recorder: registry watch could not start: " + exception.Message);
+		}
+	}
 
 	public bool HasRecordingIndicators()
 	{
@@ -251,7 +287,8 @@ internal sealed class CardRecorderService : IDisposable
 
 	public bool PollIfDue(double nowSeconds)
 	{
-		if (nowSeconds < _nextPollSeconds)
+		bool registryChanged = _registryKeyPresent && Interlocked.Exchange(ref _registryChanged, 0) != 0;
+		if (nowSeconds < _nextPollSeconds && !registryChanged)
 		{
 			return false;
 		}
@@ -259,6 +296,10 @@ internal sealed class CardRecorderService : IDisposable
 		{
 			using RegistryKey? registryKey = Registry.CurrentUser.OpenSubKey("Software\\NVIDIA Corporation\\Global\\ShadowPlay\\NVSPCAPS");
 			_registryKeyPresent = registryKey != null;
+			if (_registryKeyPresent)
+			{
+				StartRegistryWatch();
+			}
 			_nextPollSeconds = nowSeconds + (_registryKeyPresent ? 1.0 : 30.0);
 			if (registryKey == null)
 			{
@@ -270,6 +311,7 @@ internal sealed class CardRecorderService : IDisposable
 			if (!_overlayEnabled)
 			{
 				_overlayPanelOpen = false;
+				_nextPollSeconds = nowSeconds + (_registryWatch?.IsOpen() == true ? RetryIntervalSeconds : 5.0);
 				return true;
 			}
 			RefreshShareSettings();
@@ -357,10 +399,19 @@ internal sealed class CardRecorderService : IDisposable
 			return;
 		}
 		fileStream.Position = Math.Max(_logReadOffset, length - 2097152);
-		byte[] bytes = new byte[length - fileStream.Position];
-		int count = fileStream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
-		_logReadOffset = fileStream.Position;
-		string logText = _partialLogLine + Encoding.UTF8.GetString(bytes, 0, count);
+		int readLength = (int)(length - fileStream.Position);
+		byte[] bytes = ArrayPool<byte>.Shared.Rent(readLength);
+		string logText;
+		try
+		{
+			int count = fileStream.ReadAtLeast(bytes, readLength, throwOnEndOfStream: false);
+			_logReadOffset = fileStream.Position;
+			logText = _partialLogLine + Encoding.UTF8.GetString(bytes, 0, count);
+		}
+		finally
+		{
+			ArrayPool<byte>.Shared.Return(bytes);
+		}
 		int lastLineBreak = logText.LastIndexOf('\n');
 		_partialLogLine = ((lastLineBreak < 0) ? logText : logText.Substring(lastLineBreak + 1));
 		if (lastLineBreak >= 0)
@@ -404,6 +455,8 @@ internal sealed class CardRecorderService : IDisposable
 
 	public void Dispose()
 	{
+		_registryWatch?.Dispose();
+		_registryWatch = null;
 		_keyHook?.Dispose();
 		_keyHook = null;
 	}

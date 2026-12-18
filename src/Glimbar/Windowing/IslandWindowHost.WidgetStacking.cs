@@ -182,6 +182,7 @@ internal static partial class IslandWindowHost
 	private static bool IsWindowHitTestable(nint hWnd, NativeRect bounds)
 	{
 		Span<nint> samples = stackalloc nint[_anchorFractions.Length];
+		int sampleCount = 0;
 		for (int i = 0; i < samples.Length; i++)
 		{
 			var (x, y) = _anchorFractions[i];
@@ -190,8 +191,24 @@ internal static partial class IslandWindowHost
 				X = bounds.Left + (int)((bounds.Right - bounds.Left) * x),
 				Y = bounds.Top + (int)((bounds.Bottom - bounds.Top) * y)
 			};
-			samples[i] = Win32NativeApi.GetAncestor(Win32NativeApi.WindowFromPoint(point), 2u);
+			nint candidate = Win32NativeApi.GetAncestor(Win32NativeApi.WindowFromPoint(point), 2u);
+			if (candidate == hWnd || candidate == 0)
+				return false;
+			samples[sampleCount++] = candidate;
 		}
-		return WindowStackQuery.IsTopmost(hWnd, samples, static (window, candidate) => IsBelowInZOrder(window, candidate, 64));
+		const uint nextWindow = 2;
+		nint current = hWnd;
+		for (int step = 0; step < 64; step++)
+		{
+			current = Win32NativeApi.GetWindow(current, nextWindow);
+			if (current == 0)
+				return true;
+			for (int index = 0; index < sampleCount; index++)
+			{
+				if (samples[index] == current)
+					return false;
+			}
+		}
+		return true;
 	}
 }

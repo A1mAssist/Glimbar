@@ -54,6 +54,7 @@ internal sealed partial class IslandController
 	}
 
 	private IdleFaceReading? _lastIdleFace;
+	private double _nextIdleFaceTextRefreshAt;
 	private bool _notificationHudWasVisible;
 
 	private void UpdateIdleFaceText(double nowSeconds)
@@ -62,8 +63,14 @@ internal sealed partial class IslandController
 		if (idleFaceKind == IdleFaceKind.Empty || !HasVisibleIdleFace())
 		{
 			_lastIdleFace = null;
+			_nextIdleFaceTextRefreshAt = 0;
 			return;
 		}
+		if (idleFaceKind is not (IdleFaceKind.Pet or IdleFaceKind.Computer) && _lastIdleFace.HasValue && nowSeconds < _nextIdleFaceTextRefreshAt)
+		{
+			return;
+		}
+		_nextIdleFaceTextRefreshAt = nowSeconds + 1.0;
 		var reading = ReadIdleFace(nowSeconds, DateTimeOffset.Now);
 		bool sharedChanged = _lastIdleFace != reading;
 		_lastIdleFace = reading;
@@ -90,6 +97,15 @@ internal sealed partial class IslandController
 				item.NeedsRedraw = true;
 			}
 		}
+	}
+
+	private bool IsIdleFaceTextDue(double nowSeconds)
+	{
+		if (!_lastIdleFace.HasValue || nowSeconds < _nextIdleFaceTextRefreshAt)
+			return false;
+		IdleFaceKind idleFaceKind = IdleFaceKind;
+		return idleFaceKind is not (IdleFaceKind.Empty or IdleFaceKind.Pet or IdleFaceKind.Computer) &&
+			HasVisibleIdleFace();
 	}
 
 	private IdleFaceReading ReadIdleFace(double nowSeconds, DateTimeOffset now)

@@ -63,16 +63,19 @@ internal sealed partial class IslandController
 			return _detectedOverlayModules.Add(module);
 	}
 
-	private double GetMotionFrameStepIntervalSeconds()
+	private double GetMotionFrameStepIntervalSeconds() =>
+		GetMotionFrameStepIntervalSeconds(IsOnBatteryPower(), GetPlayingWallpaperFrameRate());
+
+	private double GetMotionFrameStepIntervalSeconds(bool onBattery, double playingWallpaperFrameRate)
 	{
 		int targetFps = _settings.Motion switch
 		{
 			"fluid" => 45,
 			"saver" => 12,
-			_ => IsOnBatteryPower() ? 15 : 30
+			_ => onBattery ? 15 : 30
 		};
-		return PerformanceBudget.ClampStepInterval(targetFps, _settings.Motion, IsOnBatteryPower(),
-			IsLowEndHardware, GetPlayingWallpaperFrameRate());
+		return PerformanceBudget.ClampStepInterval(targetFps, _settings.Motion, onBattery,
+			IsLowEndHardware, playingWallpaperFrameRate);
 	}
 
 	private double GetPlayingWallpaperFrameRate() =>
@@ -83,19 +86,27 @@ internal sealed partial class IslandController
 		bool captureGlass = ShouldCaptureIslandGlass();
 		bool freezeGlass = captureGlass && CaptureGlassSnapshot && _uptimeStopwatch.Elapsed.TotalSeconds > 8;
 		bool onBattery = IsOnBatteryPower();
+		double playingWallpaperFrameRate = GetPlayingWallpaperFrameRate();
+		double motionStepInterval = GetMotionFrameStepIntervalSeconds(onBattery, playingWallpaperFrameRate);
 		ScreenCaptureService.QualityScale = PerformanceBudget.GetQualityScale(IsLowEndHardware, _settings.Motion, onBattery);
 		WallpaperFrameService.FrameIntervalMs = PerformanceBudget.GetFrameCap(_settings.Motion, onBattery, IsLowEndHardware);
-		ScreenCaptureService.WallpaperFrameIntervalMs = PerformanceBudget.GetTargetFrameRate(_settings.Motion, onBattery, IsLowEndHardware, GetPlayingWallpaperFrameRate());
+		ScreenCaptureService.WallpaperFrameIntervalMs = PerformanceBudget.GetTargetFrameRate(_settings.Motion, onBattery, IsLowEndHardware, playingWallpaperFrameRate);
+		bool cardShowing = false;
+		bool atRest = true;
 		foreach (IslandWindow window in _islandWindows)
 		{
-			window.UpdateGlassCapture(captureGlass, GetMotionFrameStepIntervalSeconds(), freezeGlass, _settings.Motion, onBattery);
+			window.UpdateGlassCapture(captureGlass, motionStepInterval, freezeGlass, _settings.Motion, onBattery);
 			bool flyoutOnMonitor = _primaryTaskbarOverlay != null && _taskbarFlyoutPoint is { } flyout &&
 				RectContainsPoint(window.Monitor.Bounds, flyout);
 			window.SetBackdropFrozen(flyoutOnMonitor);
+			if (!window.IsHidden && (window.PanelController.Mode == IslandMode.Expanded || window.PanelController.Expansion > 0.01f))
+				cardShowing = true;
+			if (!window.IsHidden && (window.PanelController.Mode == IslandMode.Expanded || window.PanelController.IsAnimating))
+				atRest = false;
 		}
 
 		WindowCaptureRegion.FreezeGlass = freezeGlass;
-		var captureSettings = (On: captureGlass, Fps: GetMotionFrameStepIntervalSeconds(), Frozen: freezeGlass);
+		var captureSettings = (On: captureGlass, Fps: motionStepInterval, Frozen: freezeGlass);
 		if (captureSettings != _fpsCounterState)
 		{
 			_fpsCounterState = captureSettings;
@@ -122,10 +133,8 @@ internal sealed partial class IslandController
 			GlassReadsScreen: captureGlass && !snapshotSettled && !WindowCaptureService.IsWindowCaptureEnabled(),
 			OwnShotActive: Volatile.Read(in _captureInProgress) > 0,
 			OwnRecording: _screenRecorder.IsRecording(),
-			CardShowing: _islandWindows.Any(window => !window.IsHidden &&
-				(window.PanelController.Mode == IslandMode.Expanded || window.PanelController.Expansion > 0.01f)),
-			AtRest: _islandWindows.All(window => window.IsHidden ||
-				(window.PanelController.Mode != IslandMode.Expanded && !window.PanelController.IsAnimating)),
+			CardShowing: cardShowing,
+			AtRest: atRest,
 			Now: _uptimeStopwatch.Elapsed.TotalSeconds);
 		_captureState = IslandCapturePolicy.UpdateCaptureState(_captureState, in input);
 		_captureInput = input;

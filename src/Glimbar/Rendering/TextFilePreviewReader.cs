@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -13,6 +14,12 @@ internal sealed class TextFilePreviewReader(string filePath)
 	private const int SessionNameTailBytes = 256 * 1024;
 	private const int ActivityLineCharacterLimit = 256 * 1024;
 	private const int MaxActivityLineBytes = 768 * 1024;
+	private const int MaxCachedSessionNames = 64;
+
+	private static readonly object SessionNameCacheLock = new();
+	private static readonly Dictionary<string, SessionNameCacheEntry> SessionNameCache = new(StringComparer.OrdinalIgnoreCase);
+
+	private readonly record struct SessionNameCacheEntry(long Length, long LastWriteTicks, long CreationTicks, string Name);
 
 	private AgentActivityAggregator _activity = new AgentActivityAggregator();
 
@@ -46,24 +53,146 @@ internal sealed class TextFilePreviewReader(string filePath)
 	{
 		using FileStream fileStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 		long length = fileStream.Length;
-		if (length == 0L)
+		long lastWriteTicks = File.GetLastWriteTimeUtc(filePath).Ticks;
+		long creationTicks = File.GetCreationTimeUtc(filePath).Ticks;
+		lock (SessionNameCacheLock)
 		{
-			return "";
+			if (SessionNameCache.TryGetValue(filePath, out SessionNameCacheEntry cached) &&
+				cached.Length == length && cached.LastWriteTicks == lastWriteTicks && cached.CreationTicks == creationTicks)
+			{
+				return cached.Name;
+			}
 		}
-		AgentSummary headerSummary = ReadHeader(fileStream, length);
-		if (length <= HeaderBytes)
+		string sessionName = "";
+		if (length != 0L)
 		{
-			return headerSummary.Name;
+			string headerName = ReadNameRange(fileStream, 0, (int)Math.Min(HeaderBytes, length), skipLastLine: true);
+			if (length <= HeaderBytes)
+			{
+				sessionName = headerName;
+			}
+			else
+			{
+				long tailOffset = AlignToLineStart(fileStream, Math.Max(HeaderBytes, length - SessionNameTailBytes), length);
+				string tailTitle = tailOffset < length
+					? ReadTitleRange(fileStream, tailOffset, (int)(length - tailOffset), skipLastLine: false)
+					: "";
+				sessionName = tailTitle.Length > 0 ? tailTitle : headerName;
+			}
 		}
-		long tailOffset = Math.Max(HeaderBytes, length - SessionNameTailBytes);
-		AgentSummary tailSummary = AgentTranscriptReader.Summarize(DecodeLines(ReadRange(fileStream, tailOffset, (int)(length - tailOffset)), false));
-		return (tailSummary.Title.Length > 0) ? tailSummary.Title : headerSummary.Name;
+		lock (SessionNameCacheLock)
+		{
+			if (SessionNameCache.Count >= MaxCachedSessionNames && !SessionNameCache.ContainsKey(filePath))
+			{
+				SessionNameCache.Clear();
+			}
+			SessionNameCache[filePath] = new SessionNameCacheEntry(length, lastWriteTicks, creationTicks, sessionName);
+		}
+		return sessionName;
 	}
 
 	private static AgentSummary ReadHeader(FileStream stream, long length)
 	{
-		var header = ReadRange(stream, 0, (int)Math.Min(HeaderBytes, length));
-		return AgentTranscriptReader.Summarize(DecodeLines(header, skipLastLine: true));
+		return SummarizeRange(stream, 0, (int)Math.Min(HeaderBytes, length), skipLastLine: true);
+	}
+
+	private static AgentSummary SummarizeRange(FileStream stream, long offset, int count, bool skipLastLine)
+	{
+		if (count <= 0)
+		{
+			return AgentSummary.Empty;
+		}
+		byte[] buffer = ArrayPool<byte>.Shared.Rent(count);
+		try
+		{
+			int bytesRead = ReadIntoBuffer(stream, offset, buffer, count);
+			return AgentTranscriptReader.SummarizeUtf8(EnumerateLines(buffer, bytesRead, skipLastLine));
+		}
+		finally
+		{
+			ArrayPool<byte>.Shared.Return(buffer);
+		}
+	}
+
+	private static string ReadTitleRange(FileStream stream, long offset, int count, bool skipLastLine)
+	{
+		if (count <= 0)
+			return "";
+		byte[] buffer = ArrayPool<byte>.Shared.Rent(count);
+		try
+		{
+			int bytesRead = ReadIntoBuffer(stream, offset, buffer, count);
+			return AgentTranscriptReader.ReadTitleUtf8(EnumerateLines(buffer, bytesRead, skipLastLine));
+		}
+		finally
+		{
+			ArrayPool<byte>.Shared.Return(buffer);
+		}
+	}
+
+	private static string ReadNameRange(FileStream stream, long offset, int count, bool skipLastLine)
+	{
+		if (count <= 0)
+			return "";
+		byte[] buffer = ArrayPool<byte>.Shared.Rent(count);
+		try
+		{
+			int bytesRead = ReadIntoBuffer(stream, offset, buffer, count);
+			return AgentTranscriptReader.ReadHeaderNameUtf8(EnumerateLines(buffer, bytesRead, skipLastLine));
+		}
+		finally
+		{
+			ArrayPool<byte>.Shared.Return(buffer);
+		}
+	}
+
+	private static long AlignToLineStart(FileStream stream, long offset, long length)
+	{
+		if (offset <= 0L || offset >= length)
+			return offset;
+		stream.Seek(offset - 1L, SeekOrigin.Begin);
+		if (stream.ReadByte() == '\n')
+			return offset;
+		Span<byte> buffer = stackalloc byte[4096];
+		while (offset < length)
+		{
+			int count = (int)Math.Min(buffer.Length, length - offset);
+			int read = stream.Read(buffer[..count]);
+			if (read <= 0)
+				break;
+			int newline = buffer[..read].IndexOf((byte)'\n');
+			if (newline >= 0)
+				return offset + newline + 1L;
+			offset += read;
+		}
+		return length;
+	}
+
+	private static IEnumerable<ReadOnlyMemory<byte>> EnumerateLines(byte[] buffer, int count, bool skipLastLine)
+	{
+		ReadOnlyMemory<byte> bytes = new(buffer, 0, count);
+		int end = count;
+		if (skipLastLine)
+		{
+			int lastNewline = bytes.Span.LastIndexOf((byte)'\n');
+			if (lastNewline >= 0)
+				end = lastNewline;
+		}
+		int start = 0;
+		while (start < end)
+		{
+			int newline = bytes.Span.Slice(start, end - start).IndexOf((byte)'\n');
+			int lineLength = newline < 0 ? end - start : newline;
+			if (lineLength > 0)
+			{
+				yield return bytes.Slice(start, lineLength);
+			}
+			if (newline < 0)
+			{
+				yield break;
+			}
+			start += lineLength + 1;
+		}
 	}
 
 	private void RebuildSummary(FileStream stream, long fileLength)
@@ -77,7 +206,7 @@ internal sealed class TextFilePreviewReader(string filePath)
 			long completeLinesEnd = FindCompleteLinesEnd(stream, fileLength, 0L);
 			if (completeLinesEnd != 0L)
 			{
-				_activity.Ingest(ReadLines(stream, FindRecentActivityStart(stream, completeLinesEnd), completeLinesEnd));
+				_activity.IngestUtf8(ReadLines(stream, FindRecentActivityStart(stream, completeLinesEnd), completeLinesEnd));
 				_processedOffset = completeLinesEnd;
 			}
 		}
@@ -88,63 +217,71 @@ internal sealed class TextFilePreviewReader(string filePath)
 		long completeLinesEnd = FindCompleteLinesEnd(stream, fileLength, _processedOffset);
 		if (completeLinesEnd > _processedOffset)
 		{
-			_activity.Ingest(ReadLines(stream, _processedOffset, completeLinesEnd));
+			_activity.IngestUtf8(ReadLines(stream, _processedOffset, completeLinesEnd));
 			_processedOffset = completeLinesEnd;
 		}
 	}
 
 	private static long FindRecentActivityStart(FileStream stream, long fileLength)
 	{
-		byte[] buffer = new byte[(int)Math.Min(ReadBlockBytes, fileLength)];
-		using var partialLine = new MemoryStream();
-		bool oversized = false;
-		long blockEnd = fileLength;
-		while (blockEnd > 0 && fileLength - blockEnd < MaxScanBytes)
+		byte[] buffer = ArrayPool<byte>.Shared.Rent((int)Math.Min(ReadBlockBytes, fileLength));
+		try
 		{
-			long blockStart = Math.Max(0L, blockEnd - ReadBlockBytes);
-			int blockLength = (int)(blockEnd - blockStart);
-			ReadIntoBuffer(stream, blockStart, buffer, blockLength);
-			ReadOnlySpan<byte> block = buffer.AsSpan(0, blockLength);
-			int firstNewline = block.IndexOf((byte)10);
-			bool foundActivity = false;
-			if (firstNewline < 0)
+			using var partialLine = new MemoryStream();
+			bool oversized = false;
+			long blockEnd = fileLength;
+			while (blockEnd > 0 && fileLength - blockEnd < MaxScanBytes)
 			{
-				PrependLineFragment(partialLine, block, ref oversized);
-			}
-			else
-			{
-				int lastNewline = block.LastIndexOf((byte)10);
-				PrependLineFragment(partialLine, block.Slice(lastNewline + 1), ref oversized);
-				foundActivity = BufferedLineHasActivity(partialLine, oversized);
-				int lineStart = firstNewline + 1;
-				while (!foundActivity && lineStart <= lastNewline)
+				long blockStart = Math.Max(0L, blockEnd - ReadBlockBytes);
+				int blockLength = (int)(blockEnd - blockStart);
+				ReadIntoBuffer(stream, blockStart, buffer, blockLength);
+				ReadOnlyMemory<byte> blockMemory = buffer.AsMemory(0, blockLength);
+				ReadOnlySpan<byte> block = blockMemory.Span;
+				int firstNewline = block.IndexOf((byte)10);
+				bool foundActivity = false;
+				if (firstNewline < 0)
 				{
-					int lineEnd = block.Slice(lineStart).IndexOf((byte)10) + lineStart;
-					foundActivity = LineHasActivity(block.Slice(lineStart, lineEnd - lineStart));
-					lineStart = lineEnd + 1;
-				}
-				partialLine.SetLength(0L);
-				oversized = false;
-				if (blockStart > 0)
-				{
-					PrependLineFragment(partialLine, block.Slice(0, firstNewline), ref oversized);
+					PrependLineFragment(partialLine, block, ref oversized);
 				}
 				else
 				{
-					foundActivity |= LineHasActivity(block.Slice(0, firstNewline));
+					int lastNewline = block.LastIndexOf((byte)10);
+					PrependLineFragment(partialLine, block.Slice(lastNewline + 1), ref oversized);
+					foundActivity = BufferedLineHasActivity(partialLine, oversized);
+					int lineStart = firstNewline + 1;
+					while (!foundActivity && lineStart <= lastNewline)
+					{
+						int lineEnd = block.Slice(lineStart).IndexOf((byte)10) + lineStart;
+						foundActivity = LineHasActivity(blockMemory.Slice(lineStart, lineEnd - lineStart));
+						lineStart = lineEnd + 1;
+					}
+					partialLine.SetLength(0L);
+					oversized = false;
+					if (blockStart > 0)
+					{
+						PrependLineFragment(partialLine, block.Slice(0, firstNewline), ref oversized);
+					}
+					else
+					{
+						foundActivity |= LineHasActivity(blockMemory.Slice(0, firstNewline));
+					}
 				}
-			}
-			if (foundActivity || blockStart == 0L)
-			{
-				if (blockStart != 0L)
+				if (foundActivity || blockStart == 0L)
 				{
-					return blockStart + firstNewline + 1;
+					if (blockStart != 0L)
+					{
+						return blockStart + firstNewline + 1;
+					}
+					return 0L;
 				}
-				return 0L;
+				blockEnd = blockStart;
 			}
-			blockEnd = blockStart;
+			return FindNextLineStart(stream, blockEnd, fileLength);
 		}
-		return FindNextLineStart(stream, blockEnd, fileLength);
+		finally
+		{
+			ArrayPool<byte>.Shared.Return(buffer);
+		}
 	}
 
 	private static long FindNextLineStart(FileStream stream, long offset, long fileLength)
@@ -153,18 +290,25 @@ internal sealed class TextFilePreviewReader(string filePath)
 		{
 			return 0L;
 		}
-		byte[] buffer = new byte[(int)Math.Min(ReadBlockBytes, fileLength - offset)];
-		for (long blockStart = offset; blockStart < fileLength; blockStart += buffer.Length)
+		byte[] buffer = ArrayPool<byte>.Shared.Rent((int)Math.Min(ReadBlockBytes, fileLength - offset));
+		try
 		{
-			int blockLength = (int)Math.Min(buffer.Length, fileLength - blockStart);
-			ReadIntoBuffer(stream, blockStart, buffer, blockLength);
-			int newlineIndex = ((ReadOnlySpan<byte>)buffer.AsSpan(0, blockLength)).IndexOf((byte)10);
-			if (newlineIndex >= 0)
+			for (long blockStart = offset; blockStart < fileLength; blockStart += buffer.Length)
 			{
-				return blockStart + newlineIndex + 1;
+				int blockLength = (int)Math.Min(buffer.Length, fileLength - blockStart);
+				ReadIntoBuffer(stream, blockStart, buffer, blockLength);
+				int newlineIndex = ((ReadOnlySpan<byte>)buffer.AsSpan(0, blockLength)).IndexOf((byte)10);
+				if (newlineIndex >= 0)
+				{
+					return blockStart + newlineIndex + 1;
+				}
 			}
+			return fileLength;
 		}
-		return fileLength;
+		finally
+		{
+			ArrayPool<byte>.Shared.Return(buffer);
+		}
 	}
 
 	private static void PrependLineFragment(MemoryStream line, ReadOnlySpan<byte> fragment, ref bool oversized)
@@ -188,108 +332,105 @@ internal sealed class TextFilePreviewReader(string filePath)
 	{
 		if (!oversized && buffer.Length > 0)
 		{
-			return LineHasActivity(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
+			return LineHasActivity(new ReadOnlyMemory<byte>(buffer.GetBuffer(), 0, (int)buffer.Length));
 		}
 		return false;
 	}
 
-	private static bool LineHasActivity(ReadOnlySpan<byte> line)
+	private static bool LineHasActivity(ReadOnlyMemory<byte> line)
 	{
-		if (line.Length == 0 || line.Length > MaxActivityLineBytes)
+		if (line.IsEmpty || line.Length > MaxActivityLineBytes)
 		{
 			return false;
 		}
-		string text = Encoding.UTF8.GetString(line);
-		return text.Length < ActivityLineCharacterLimit && AgentTranscriptReader.HasActivity(text);
+		if (line.Length >= ActivityLineCharacterLimit
+			&& Encoding.UTF8.GetCharCount(line.Span) >= ActivityLineCharacterLimit)
+		{
+			return false;
+		}
+		return AgentTranscriptReader.HasActivity(line);
 	}
 
-	private static IEnumerable<string> ReadLines(FileStream stream, long startOffset, long endOffset)
+	private static IEnumerable<ReadOnlyMemory<byte>> ReadLines(FileStream stream, long startOffset, long endOffset)
 	{
 		if (endOffset <= startOffset)
 		{
 			yield break;
 		}
-		byte[] buffer = new byte[(int)Math.Min(ReadBlockBytes, endOffset - startOffset)];
-		using var partialLine = new MemoryStream();
-		long offset = startOffset;
-		while (offset < endOffset)
+		byte[] buffer = ArrayPool<byte>.Shared.Rent((int)Math.Min(ReadBlockBytes, endOffset - startOffset));
+		try
 		{
-			int blockLength = (int)Math.Min(buffer.Length, endOffset - offset);
-			ReadIntoBuffer(stream, offset, buffer, blockLength);
-			offset += blockLength;
-			int lineStart = 0;
-			for (int newlineIndex = Array.IndexOf(buffer, (byte)10, 0, blockLength); newlineIndex >= 0; newlineIndex = Array.IndexOf(buffer, (byte)10, lineStart, blockLength - lineStart))
+			using var partialLine = new MemoryStream();
+			long offset = startOffset;
+			while (offset < endOffset)
 			{
-				string line;
-				if (partialLine.Length > 0)
+				int blockLength = (int)Math.Min(buffer.Length, endOffset - offset);
+				ReadIntoBuffer(stream, offset, buffer, blockLength);
+				offset += blockLength;
+				int lineStart = 0;
+				for (int newlineIndex = Array.IndexOf(buffer, (byte)10, 0, blockLength); newlineIndex >= 0; newlineIndex = Array.IndexOf(buffer, (byte)10, lineStart, blockLength - lineStart))
 				{
-					partialLine.Write(buffer, lineStart, newlineIndex - lineStart);
-					line = Encoding.UTF8.GetString(partialLine.GetBuffer(), 0, (int)partialLine.Length);
-					partialLine.SetLength(0L);
+					int lineLength = newlineIndex - lineStart;
+					if (partialLine.Length > 0)
+					{
+						partialLine.Write(buffer, lineStart, lineLength);
+						int bufferedLength = (int)partialLine.Length;
+						if (bufferedLength > 0)
+						{
+							yield return new ReadOnlyMemory<byte>(partialLine.GetBuffer(), 0, bufferedLength);
+						}
+						partialLine.SetLength(0L);
+					}
+					else if (lineLength > 0)
+					{
+						yield return new ReadOnlyMemory<byte>(buffer, lineStart, lineLength);
+					}
+					lineStart = newlineIndex + 1;
+					if (lineStart >= blockLength)
+					{
+						break;
+					}
 				}
-				else
+				if (lineStart < blockLength)
 				{
-					line = Encoding.UTF8.GetString(buffer, lineStart, newlineIndex - lineStart);
-				}
-				lineStart = newlineIndex + 1;
-				if (line.Length > 0)
-				{
-					yield return line;
-				}
-				if (lineStart >= blockLength)
-				{
-					break;
+					partialLine.Write(buffer, lineStart, blockLength - lineStart);
 				}
 			}
-			if (lineStart < blockLength)
+			if (partialLine.Length > 0)
 			{
-				partialLine.Write(buffer, lineStart, blockLength - lineStart);
+				yield return new ReadOnlyMemory<byte>(partialLine.GetBuffer(), 0, (int)partialLine.Length);
 			}
 		}
-		if (partialLine.Length > 0)
+		finally
 		{
-			yield return Encoding.UTF8.GetString(partialLine.GetBuffer(), 0, (int)partialLine.Length);
+			ArrayPool<byte>.Shared.Return(buffer);
 		}
 	}
 
 	private static long FindCompleteLinesEnd(FileStream stream, long fileLength, long startOffset)
 	{
-		byte[] buffer = new byte[(int)Math.Min(ReadBlockBytes, Math.Max(1L, fileLength - startOffset))];
-		long end = fileLength;
-		while (end > startOffset && fileLength - end < MaxScanBytes)
+		byte[] buffer = ArrayPool<byte>.Shared.Rent((int)Math.Min(ReadBlockBytes, Math.Max(1L, fileLength - startOffset)));
+		try
 		{
-			long start = Math.Max(startOffset, end - buffer.Length);
-			int count = (int)(end - start);
-			ReadIntoBuffer(stream, start, buffer, count);
-			int lastNewline = ((ReadOnlySpan<byte>)buffer.AsSpan(0, count)).LastIndexOf((byte)10);
-			if (lastNewline >= 0)
+			long end = fileLength;
+			while (end > startOffset && fileLength - end < MaxScanBytes)
 			{
-				return start + lastNewline + 1;
+				long start = Math.Max(startOffset, end - buffer.Length);
+				int count = (int)(end - start);
+				ReadIntoBuffer(stream, start, buffer, count);
+				int lastNewline = ((ReadOnlySpan<byte>)buffer.AsSpan(0, count)).LastIndexOf((byte)10);
+				if (lastNewline >= 0)
+				{
+					return start + lastNewline + 1;
+				}
+				end -= buffer.Length;
 			}
-			end -= buffer.Length;
+			return startOffset;
 		}
-		return startOffset;
-	}
-
-	private static string[] DecodeLines(byte[] bytes, bool skipLastLine)
-	{
-		string[] lines = Encoding.UTF8.GetString(bytes).Split('\n');
-		if (!skipLastLine || lines.Length <= 1)
+		finally
 		{
-			return lines;
+			ArrayPool<byte>.Shared.Return(buffer);
 		}
-		return lines[..^1];
-	}
-
-	private static byte[] ReadRange(FileStream stream, long offset, int count)
-	{
-		byte[] bytes = new byte[count];
-		int bytesRead = ReadIntoBuffer(stream, offset, bytes, count);
-		if (bytesRead != count)
-		{
-			return bytes[..bytesRead];
-		}
-		return bytes;
 	}
 
 	private static int ReadIntoBuffer(FileStream stream, long offset, byte[] buffer, int count)

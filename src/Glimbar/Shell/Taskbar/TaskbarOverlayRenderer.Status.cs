@@ -11,7 +11,12 @@ namespace Glimbar.Shell.Taskbar;
 public sealed partial class TaskbarOverlayRenderer
 {
 	private const float StatusStroke = 1.4f;
+	private static readonly float[] WifiArcRadii = [3.4f, 5.8f, 8.2f];
+	private static readonly float[] VolumeArcRadii = [4.3f, 7.2f];
 	private SKRoundRect? _artworkClip;
+	private SKPath? _volumePath;
+	private int _batteryLabelPercent = int.MinValue;
+	private string _batteryLabel = "";
 
 	private static SKColor StatusColor => s_lightSurface ? new SKColor(28, 28, 30) : SKColors.White;
 
@@ -86,11 +91,10 @@ public sealed partial class TaskbarOverlayRenderer
 		float baseY = centerY + 4.9f;
 		canvas.DrawCircle(centerX, baseY, 1.2f, Fill(color));
 		PrepareStatusStroke(color);
-		float[] radii = [3.4f, 5.8f, 8.2f];
 		int arcs = bars <= 0 ? 3 : bars == 1 ? 1 : bars == 2 ? 2 : 3;
 		for (int index = 0; index < arcs; index++)
 		{
-			float radius = radii[index];
+			float radius = WifiArcRadii[index];
 			canvas.DrawArc(SKRect.Create(centerX - radius, baseY - radius, 2f * radius, 2f * radius),
 				221f, 98f, false, _strokePaint);
 		}
@@ -103,18 +107,18 @@ public sealed partial class TaskbarOverlayRenderer
 	private void DrawVolumeStatus(SKCanvas canvas, float centerX, float centerY, float volume, bool muted)
 	{
 		PrepareStatusStroke(StatusColor);
-		using (var builder = new SKPathBuilder())
-		{
-			builder.MoveTo(centerX - 7f, centerY - 2.2f);
-			builder.LineTo(centerX - 4.2f, centerY - 2.2f);
-			builder.LineTo(centerX - 0.4f, centerY - 5.7f);
-			builder.LineTo(centerX - 0.4f, centerY + 5.7f);
-			builder.LineTo(centerX - 4.2f, centerY + 2.2f);
-			builder.LineTo(centerX - 7f, centerY + 2.2f);
-			builder.Close();
-			using SKPath speaker = builder.Detach();
-			canvas.DrawPath(speaker, _strokePaint);
-		}
+#pragma warning disable CS0618 // Reuse one native path instead of building one for every hover frame.
+		SKPath speaker = _volumePath ??= new SKPath();
+		speaker.Rewind();
+		speaker.MoveTo(centerX - 7f, centerY - 2.2f);
+		speaker.LineTo(centerX - 4.2f, centerY - 2.2f);
+		speaker.LineTo(centerX - 0.4f, centerY - 5.7f);
+		speaker.LineTo(centerX - 0.4f, centerY + 5.7f);
+		speaker.LineTo(centerX - 4.2f, centerY + 2.2f);
+		speaker.LineTo(centerX - 7f, centerY + 2.2f);
+		speaker.Close();
+#pragma warning restore CS0618
+		canvas.DrawPath(speaker, _strokePaint);
 
 		if (muted)
 		{
@@ -126,11 +130,10 @@ public sealed partial class TaskbarOverlayRenderer
 		{
 			return;
 		}
-		float[] radii = [4.3f, 7.2f];
 		int waves = volume < 0.34f ? 1 : 2;
 		for (int index = 0; index < waves; index++)
 		{
-			float radius = radii[index];
+			float radius = VolumeArcRadii[index];
 			canvas.DrawArc(SKRect.Create(centerX - radius + 0.2f, centerY - radius, 2f * radius, 2f * radius),
 				-47f, 94f, false, _strokePaint);
 		}
@@ -145,7 +148,12 @@ public sealed partial class TaskbarOverlayRenderer
 		BatteryGlyphPainter.Draw(canvas, center, 1f, percent, powered, color, BatteryGlyphPainter.ChargeFill,
 			backdrop, _fillPaint, _strokePaint);
 
-		string label = percent.ToString(CultureInfo.InvariantCulture) + "%";
+		if (_batteryLabelPercent != percent)
+		{
+			_batteryLabelPercent = percent;
+			_batteryLabel = percent.ToString(CultureInfo.InvariantCulture) + "%";
+		}
+		string label = _batteryLabel;
 		SKFontMetrics metrics = _secondaryFont.Metrics;
 		float labelCenterY = IsVertical
 			? bounds.Top + QuickGeometry.GetGlyphOffset(2) + QuickGeometry.BatteryGlyph + QuickGeometry.BatteryLabelGap

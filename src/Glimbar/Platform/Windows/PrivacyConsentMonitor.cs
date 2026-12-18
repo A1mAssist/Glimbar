@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -20,7 +21,11 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 	{
 		private readonly Dictionary<string, bool> _runningProcesses = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 
+		private HashSet<string>? _runningProcessNames;
+
 		private HashSet<string>? _runningPackages;
+
+		private int[]? _processIds;
 
 		private bool _packageLookupUnavailable;
 
@@ -34,67 +39,40 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 			{
 				return cached;
 			}
-			bool running = IsProcessRunning(sessionKey);
+			EnsureProcessNames();
+			string? executableName = AppSessionLog.GetSessionId(sessionKey);
+			bool running = executableName == null || (_runningProcessNames?.Contains(Path.GetFileNameWithoutExtension(executableName)) ?? false);
 			_runningProcesses[sessionKey] = running;
 			return running;
 		}
 
-		private static bool IsProcessRunning(string sessionKey)
-		{
-			string? executableName = AppSessionLog.GetSessionId(sessionKey);
-			if (executableName == null)
-			{
-				return true;
-			}
-			Process[] processesByName = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executableName));
-			foreach (Process process in processesByName)
-			{
-				process.Dispose();
-			}
-			return processesByName.Length != 0;
-		}
-
 		public bool? IsPackageRunning(string packageFamilyName)
 		{
-			if (_runningPackages == null && !_packageLookupUnavailable)
-			{
-				ReadRunningPackages();
-			}
+			EnsurePackageSnapshot();
 			return _packageLookupUnavailable ? null : _runningPackages?.Contains(packageFamilyName);
 		}
 
-		private void ReadRunningPackages()
+		private void EnsureProcessNames()
 		{
-			HashSet<string> packageFamilies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			if (_runningProcessNames is not null)
+				return;
+			HashSet<string> processNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			List<int> processIds = new List<int>();
 			Process[] processes = Process.GetProcesses();
 			try
 			{
-				char[] familyBuffer = new char[MaxPackageFamilyLength + 1];
 				foreach (Process process in processes)
 				{
-					nint processHandle = OpenProcess(QueryLimitedInformation, false, (uint)process.Id);
-					if (processHandle == 0)
+					try
+					{
+						processNames.Add(process.ProcessName);
+						processIds.Add(process.Id);
+					}
+					catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
 					{
 						continue;
 					}
-					try
-					{
-						uint familyLength = (uint)familyBuffer.Length;
-						if (GetPackageFamilyName(processHandle, ref familyLength, familyBuffer) == 0 && familyLength > 1)
-						{
-							packageFamilies.Add(new string(familyBuffer, 0, (int)(familyLength - 1)));
-						}
-					}
-					finally
-					{
-						CloseHandle(processHandle);
-					}
 				}
-				_runningPackages = packageFamilies;
-			}
-			catch (Exception exception) when (exception is EntryPointNotFoundException || exception is DllNotFoundException)
-			{
-				_packageLookupUnavailable = true;
 			}
 			finally
 			{
@@ -103,6 +81,38 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 					process.Dispose();
 				}
 			}
+			_runningProcessNames = processNames;
+			_processIds = processIds.ToArray();
+		}
+
+		private void EnsurePackageSnapshot()
+		{
+			if (_runningPackages is not null || _packageLookupUnavailable)
+				return;
+			EnsureProcessNames();
+			HashSet<string> packageFamilies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			char[] familyBuffer = new char[MaxPackageFamilyLength + 1];
+			foreach (int processId in _processIds!)
+			{
+				nint processHandle = OpenProcess(QueryLimitedInformation, false, (uint)processId);
+				if (processHandle == 0)
+					continue;
+				try
+				{
+					uint familyLength = (uint)familyBuffer.Length;
+					if (GetPackageFamilyName(processHandle, ref familyLength, familyBuffer) == 0 && familyLength > 1)
+						packageFamilies.Add(new string(familyBuffer, 0, (int)(familyLength - 1)));
+				}
+				catch (Exception exception) when (exception is EntryPointNotFoundException or DllNotFoundException)
+				{
+					_packageLookupUnavailable = true;
+				}
+				finally
+				{
+					CloseHandle(processHandle);
+				}
+			}
+			_runningPackages = packageFamilies;
 		}
 
 		[DllImport("kernel32.dll", EntryPoint = "OpenProcess", SetLastError = true)]
@@ -133,7 +143,7 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 
 	private bool _microphoneInUse;
 
-	private bool _disposed;
+	private volatile bool _disposed;
 
 	public PrivacySnapshot Snapshot { get; private set; } = PrivacySnapshot.None;
 
@@ -147,6 +157,12 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 
 	private long _generation;
 
+	private readonly object _refreshLock = new();
+
+	private bool _refreshWorkerActive;
+
+	private bool _refreshPending;
+
 	public IReadOnlyList<SensorUse> AllSensorUses { get; private set; } = Array.Empty<SensorUse>();
 
 	public IReadOnlyList<SensorUse> FilteredSensorUses { get; private set; } = Array.Empty<SensorUse>();
@@ -159,7 +175,7 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 
 	public PrivacyConsentMonitor()
 	{
-		_pollTimer = new Timer(_ => RefreshSnapshot(), null, Timeout.Infinite, Timeout.Infinite);
+		_pollTimer = new Timer(_ => QueueRefresh(), null, Timeout.Infinite, Timeout.Infinite);
 	}
 
 	public void StartMonitoring()
@@ -169,7 +185,7 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 		{
 			WatchCapability(capability);
 		}
-		RefreshSnapshot();
+		QueueRefresh();
 	}
 
 	private void WatchCapability(string capability)
@@ -182,7 +198,7 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 		}
 		else
 		{
-			watch.Changed += RefreshSnapshot;
+			watch.Changed += QueueRefresh;
 			_registryWatches.Add(watch);
 		}
 	}
@@ -230,10 +246,52 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 
 	private void QueueRefresh()
 	{
-		ThreadPool.QueueUserWorkItem(_ => RefreshSnapshot());
+		bool startWorker = false;
+		lock (_refreshLock)
+		{
+			if (_disposed)
+				return;
+			_refreshPending = true;
+			if (_refreshWorkerActive)
+			{
+				Interlocked.Increment(ref _generation);
+			}
+			else
+			{
+				_refreshWorkerActive = true;
+				startWorker = true;
+			}
+		}
+		if (startWorker)
+			ThreadPool.UnsafeQueueUserWorkItem(static state => ((PrivacyConsentMonitor)state!).RefreshSnapshot(), this, preferLocal: false);
 	}
 
 	private void RefreshSnapshot()
+	{
+		while (true)
+		{
+			lock (_refreshLock)
+			{
+				if (_disposed)
+				{
+					_refreshWorkerActive = false;
+					return;
+				}
+				_refreshPending = false;
+			}
+			RefreshSnapshotCore();
+			lock (_refreshLock)
+			{
+				if (_disposed || !_refreshPending)
+				{
+					_refreshWorkerActive = false;
+					return;
+				}
+			}
+		}
+	}
+
+	private void RefreshSnapshotCore()
 	{
 		long generation;
 		IReadOnlyCollection<string> ignoredApps;
@@ -243,7 +301,7 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 		{
 			if (_disposed)
 				return;
-			generation = ++_generation;
+			generation = Interlocked.Increment(ref _generation);
 			ignoredApps = _ignoredApps;
 			microphoneApps = _microphoneApps;
 			microphoneInUse = _microphoneInUse;
@@ -290,6 +348,8 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 			FilteredSensorUses = filtered;
 			Snapshot = snapshot;
 		}
+		if (_disposed)
+			return;
 		PrivacyChanged?.Invoke();
 	}
 

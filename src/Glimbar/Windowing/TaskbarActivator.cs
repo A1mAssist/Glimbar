@@ -72,7 +72,14 @@ internal static class TaskbarActivator
 		{
 			return string.Empty;
 		}
-		return Path.GetFileNameWithoutExtension(GameProcessDetector.QueryProcessImagePath((int)processId));
+		return GetProcessName((int)processId);
+	}
+
+	internal static string GetProcessName(int processId)
+	{
+		return processId <= 0
+			? string.Empty
+			: Path.GetFileNameWithoutExtension(GameProcessDetector.QueryProcessImagePath(processId));
 	}
 
 	public static bool IsMinimized(nint hWnd) => Win32NativeApi.IsIconic(hWnd);

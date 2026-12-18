@@ -394,13 +394,11 @@ internal static class NightLightService
 				thread.IsBackground = true;
 				thread.Name = "Glimbar night light";
 				thread.Start();
-				if (_idleTimer == null)
+				_idleTimer ??= new Timer(delegate
 				{
-					_idleTimer = new Timer(delegate
-					{
-						CloseIdlePipe();
-					}, null, IdleTimeoutMs, IdleTimeoutMs);
-				}
+					CloseIdlePipe();
+				}, null, Timeout.Infinite, Timeout.Infinite);
+				_idleTimer.Change(IdleTimeoutMs, IdleTimeoutMs);
 				return true;
 			}
 			catch (Exception exception) when (exception is Win32Exception or IOException or InvalidOperationException)
@@ -533,6 +531,7 @@ internal static class NightLightService
 			}
 			finally
 			{
+				_idleTimer?.Change(Timeout.Infinite, Timeout.Infinite);
 				try
 				{
 					pipe?.Dispose();

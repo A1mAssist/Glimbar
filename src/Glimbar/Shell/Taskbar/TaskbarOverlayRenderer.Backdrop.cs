@@ -14,6 +14,14 @@ public sealed partial class TaskbarOverlayRenderer
 	private readonly SKPathBuilder _outlineBuilder = new();
 	private SKPath? _outline;
 	private (SKRect Bar, bool Island, float SlotsLeft, float Extra, float? Peak, float Middle) _outlineKey;
+	private ChromaCpuRasterizer? _chromaCpuRasterizer;
+	private SKBitmap? _chromaCpuBitmap;
+	private ChromaCpuBackdropKey? _chromaCpuKey;
+	private float _chromaCpuTime = float.NaN;
+
+	private readonly record struct ChromaCpuBackdropKey(
+		string FinishKey, float Light, float Hold, SKRect Bounds, float Radius, float Scale,
+		float Flare, float Edge, IslandSide Side, float Rim, int Left, int Top, int Width, int Height);
 
 	private float GetCornerRadius(SKRect bar)
 	{
@@ -97,12 +105,19 @@ public sealed partial class TaskbarOverlayRenderer
 				flare = MathF.Min(FlareRadius, raisedBar.Height / 2f) * scale;
 				edgePosition = ExtendPastScreenEdge(ref shaderBounds, radius);
 			}
+			SKRect fill = IsVertical
+				? SKRect.Inflate(shaderBounds, ShaderBleed, ShaderBleed + flare)
+				: SKRect.Inflate(shaderBounds, ShaderBleed + flare, ShaderBleed);
+			if (Theme.Chroma is { } finish &&
+				(UseCpuChroma || canvas.Context == null) &&
+				TryDrawChromaBackdrop(canvas, outline, fill, shaderBounds, radius, scale, flare, edgePosition,
+					ChromaShader.GetRimWidth(basePixels, scale), finish))
+			{
+				return;
+			}
 			using SKShader? shader = CreateBackdropShader(shaderBounds, basePixels, radius, scale, flare, edgePosition);
 			if (shader != null)
 			{
-				SKRect fill = IsVertical
-					? SKRect.Inflate(shaderBounds, ShaderBleed, ShaderBleed + flare)
-					: SKRect.Inflate(shaderBounds, ShaderBleed + flare, ShaderBleed);
 				using var restore = new CanvasState(canvas);
 				canvas.ClipPath(outline, SKClipOperation.Intersect, antialias: true);
 				canvas.ResetMatrix();
@@ -121,6 +136,55 @@ public sealed partial class TaskbarOverlayRenderer
 		}
 
 		canvas.DrawPath(outline, Fill(Theme.Pill));
+	}
+
+	private bool TryDrawChromaBackdrop(SKCanvas canvas, SKPath outline, SKRect fill, SKRect shaderBounds,
+		float radius, float scale, float flare, float edgePosition, float rim, ChromaFinish finish)
+	{
+		int left = (int)MathF.Floor(fill.Left);
+		int top = (int)MathF.Floor(fill.Top);
+		int right = (int)MathF.Ceiling(fill.Right);
+		int bottom = (int)MathF.Ceiling(fill.Bottom);
+		int width = right - left;
+		int height = bottom - top;
+		if (width <= 0 || height <= 0 || width > 8192 || height > 8192 || (long)width * height > 4_000_000)
+		{
+			return false;
+		}
+		IslandSide attachedEdge = IsVertical ? Edge : IslandSide.Bottom;
+		IslandSide side = IsIslandStyle ? IslandSide.Top : attachedEdge;
+		float time = IslandClock.GetAnimationSeconds();
+		var key = new ChromaCpuBackdropKey(finish.Key, finish.Light, finish.Hold, shaderBounds, radius, scale,
+			flare, edgePosition, side, rim, left, top, width, height);
+		if (_chromaCpuBitmap == null || _chromaCpuKey != key)
+		{
+			_chromaCpuBitmap?.Dispose();
+			_chromaCpuBitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
+			_chromaCpuKey = key;
+			_chromaCpuTime = float.NaN;
+		}
+		if (_chromaCpuTime != time)
+		{
+			_chromaCpuRasterizer ??= new ChromaCpuRasterizer();
+			_chromaCpuRasterizer.RenderOpaque(finish, shaderBounds, radius, scale, rim, flare, edgePosition,
+				side, ChromaPart.Whole, time, left, top, 1f, width, height,
+				_chromaCpuBitmap.GetPixels(), _chromaCpuBitmap.RowBytes);
+			_chromaCpuBitmap.NotifyPixelsChanged();
+			_chromaCpuTime = time;
+		}
+		using var restore = new CanvasState(canvas);
+		canvas.ClipPath(outline, SKClipOperation.Intersect, antialias: true);
+		canvas.ResetMatrix();
+		canvas.DrawBitmap(_chromaCpuBitmap, left, top, new SKSamplingOptions(SKFilterMode.Nearest), null);
+		return true;
+	}
+
+	private void DisposeChromaCpuBackdrop()
+	{
+		_chromaCpuBitmap?.Dispose();
+		_chromaCpuBitmap = null;
+		_chromaCpuKey = null;
+		_chromaCpuTime = float.NaN;
 	}
 
 	private float ExtendPastScreenEdge(ref SKRect bounds, float radius)
@@ -169,6 +233,8 @@ public sealed partial class TaskbarOverlayRenderer
 	{
 		_strokePaint.Color = Theme.Edge?.WithAlpha(102) ?? ContrastColor.WithAlpha((byte)(Theme.Glass ? 48 : 30));
 		_strokePaint.StrokeWidth = 1f / dpiScale;
+		_strokePaint.StrokeCap = SKStrokeCap.Butt;
+		_strokePaint.StrokeJoin = SKStrokeJoin.Miter;
 		float inset = IsIslandStyle ? -2f : 1f;
 		float bottom = IsIslandStyle ? raisedBar.Bottom + 2f : raisedBar.Bottom - 0.5f / dpiScale;
 		using var restore = new CanvasState(canvas);

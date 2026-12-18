@@ -51,9 +51,12 @@ internal static class NetworkInterfaceReader
 		}
 	}
 
-	public static unsafe IReadOnlyList<InterfaceCounters>? RefreshCounters(IReadOnlyList<InterfaceCounters> interfaces)
+	public static unsafe bool RefreshCounters(IReadOnlyList<InterfaceCounters> interfaces, InterfaceCounters[] destination)
 	{
-		var counters = new InterfaceCounters[interfaces.Count];
+		if (destination.Length < interfaces.Count)
+		{
+			return false;
+		}
 		byte* row = stackalloc byte[RowSize];
 		for (int index = 0; index < interfaces.Count; index++)
 		{
@@ -61,13 +64,13 @@ internal static class NetworkInterfaceReader
 			var current = interfaces[index];
 			*(ulong*)row = current.Luid;
 			if (GetIfEntry2(row) != 0)
-				return null;
+				return false;
 			current.IsUp = *(int*)(row + StatusOffset) == 1;
 			current.Received = *(ulong*)(row + ReceivedBytesOffset);
 			current.Sent = *(ulong*)(row + SentBytesOffset);
-			counters[index] = current;
+			destination[index] = current;
 		}
-		return counters;
+		return true;
 	}
 
 	[DllImport("iphlpapi.dll", EntryPoint = "GetIfEntry2")]

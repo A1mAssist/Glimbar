@@ -19,6 +19,8 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
+	private volatile bool _proxySurfaceRelevant;
+
 	private void WireBackgroundServices()
 	{
 		_exportFolderWatcher.RefreshRequested += InvalidateIsland;
@@ -75,22 +77,33 @@ internal sealed partial class IslandController
 		{
 			_shelfItemsSnapshot = _shelfService.Items.ToArray();
 		};
-		_proxyControlService.Changed += () => PostToMainThread(() =>
+		_proxyControlService.Changed += () =>
 		{
-			bool panelVisible = IsCardPanelVisible(CardPanel.Proxy);
-			bool widgetPanelVisible = IsWidgetPanelVisible() &&
-				GetEnabledWidgetTiles(_settings).Contains(WidgetTiles.Proxy);
-			bool desktopProxy = (_desktopLayout.Configured & WidgetTiles.Proxy) != 0;
-			if (!panelVisible && !widgetPanelVisible && !desktopProxy)
+			if (!_proxySurfaceRelevant)
 				return;
-			if (desktopProxy)
+			PostToMainThread(() =>
 			{
-				QueueWidgetRefresh(_settings.DesktopWidgets, WidgetTiles.Proxy, _desktopWidgetInvalidationQueue);
-				_desktopSchedule = default;
-			}
-			InvalidateIsland();
-		});
+				bool panelVisible = IsCardPanelVisible(CardPanel.Proxy);
+				bool widgetPanelVisible = IsWidgetPanelVisible() &&
+					(_widgetSelection.Resolve(_settings).Flags & WidgetTiles.Proxy) != 0;
+				bool desktopProxy = (_desktopLayout.Visible & WidgetTiles.Proxy) != 0;
+				_proxySurfaceRelevant = panelVisible || widgetPanelVisible || desktopProxy;
+				if (!_proxySurfaceRelevant)
+					return;
+				if (desktopProxy)
+				{
+					QueueWidgetRefresh(_settings.DesktopWidgets, WidgetTiles.Proxy, _desktopWidgetInvalidationQueue);
+					_desktopSchedule = default;
+				}
+				InvalidateIsland();
+			});
+		};
 	}
+
+	private bool IsProxySurfaceRelevant() =>
+		IsCardPanelVisible(CardPanel.Proxy) ||
+		(IsWidgetPanelVisible() && (_widgetSelection.Resolve(_settings).Flags & WidgetTiles.Proxy) != 0) ||
+		(_desktopLayout.Visible & WidgetTiles.Proxy) != 0;
 
 	private void ConfigurePriceTicker(string expression)
 	{
@@ -171,7 +184,15 @@ internal sealed partial class IslandController
 		}
 		if (controlsOpen)
 		{
-			var window = _islandWindows.FirstOrDefault(IsControlsPanelOpen);
+			IslandWindow? window = null;
+			foreach (IslandWindow candidate in _islandWindows)
+			{
+				if (IsControlsPanelOpen(candidate))
+				{
+					window = candidate;
+					break;
+				}
+			}
 			if (window != null && window != _brightnessDragWindow)
 			{
 				_brightnessDragWindow = window;

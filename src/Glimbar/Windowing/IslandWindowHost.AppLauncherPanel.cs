@@ -272,6 +272,12 @@ internal static partial class IslandWindowHost
 			_outsideClickTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(30) };
 			_outsideClickTimer.Tick += (_, _) => DismissOnOutsideClick();
 			_window.Closed += OnWindowClosed;
+		}
+
+		private void EnsureWindowShown()
+		{
+			if (_window.IsVisible)
+				return;
 			_window.Show();
 			WindowBackdrop.Detach(_window);
 		}

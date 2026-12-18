@@ -44,7 +44,7 @@ internal sealed partial class IslandController
 		return true;
 	}
 
-	private void UpdateIslandPlacement(IslandWindow window, bool leftDown)
+	private void UpdateIslandPlacement(IslandWindow window, bool windowDragged)
 	{
 		Occlusion occlusion = window.CurrentOcclusion;
 		RuleBehaviour? ruleBehaviour = ResolveProcessRule(ProcessRuleSet, window.ForegroundWatcher);
@@ -72,7 +72,6 @@ internal sealed partial class IslandController
 		}
 		window.PanelController.SetForceSlim(placement.ForceSlim);
 		window.PanelController.SetCovered(placement.Covered);
-		bool windowDragged = WindowDragWatch.Shared.IsWindowBeingDragged(leftDown, Environment.TickCount64);
 		bool snapFlyoutOverhead = window.UpdateSnapFlyoutOverhead(windowDragged, _uptimeStopwatch.Elapsed.TotalSeconds);
 		window.SetHidden(placement.Hide);
 		window.SetSnapSuppressed(snapFlyoutOverhead);

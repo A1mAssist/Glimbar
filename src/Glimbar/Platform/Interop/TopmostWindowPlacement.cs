@@ -32,7 +32,8 @@ internal static class TopmostWindowPlacement
 
 	private static DispatcherTimer? _pollTimer;
 
-	private static readonly char[] ClassNameBuffer = new char[32];
+	[ThreadStatic]
+	private static char[]? _classNameBuffer;
 
 	public static bool IsShowDesktopActive { get; private set; }
 
@@ -96,18 +97,24 @@ internal static class TopmostWindowPlacement
 	{
 		nint desktop = GetVisibleDesktopWindow();
 		nint windowBelow = desktop != 0 ? Win32NativeApi.GetWindow(desktop, 2u) : 0;
-		while (windowBelow != 0 && ReadWindowClass(windowBelow) is "Progman" or "WorkerW")
+		while (windowBelow != 0 && IsDesktopClass(windowBelow))
 		{
 			windowBelow = Win32NativeApi.GetWindow(windowBelow, 2u);
 		}
 		return windowBelow != 0;
 	}
 
-	private static string ReadWindowClass(nint hwnd)
+	private static ReadOnlySpan<char> ReadWindowClass(nint hwnd)
 	{
-		char[] classBuffer = new char[32];
-		int length = Win32NativeApi.GetClassName(hwnd, classBuffer, classBuffer.Length);
-		return new string(classBuffer, 0, Math.Max(0, length));
+		char[] buffer = _classNameBuffer ??= new char[32];
+		int length = Win32NativeApi.GetClassName(hwnd, buffer, buffer.Length);
+		return buffer.AsSpan(0, Math.Clamp(length, 0, buffer.Length));
+	}
+
+	private static bool IsDesktopClass(nint hwnd)
+	{
+		ReadOnlySpan<char> windowClass = ReadWindowClass(hwnd);
+		return windowClass.SequenceEqual("Progman") || windowClass.SequenceEqual("WorkerW");
 	}
 
 	public static nint GetVisibleDesktopWindow()
@@ -211,7 +218,7 @@ internal static class TopmostWindowPlacement
 	private static void MoveProbeToBottom()
 	{
 		HwndSource? probe = _desktopProbe;
-		if (probe != null)
+		if (probe != null && Win32NativeApi.GetWindow(probe.Handle, 2u) != 0)
 		{
 			Win32NativeApi.SetWindowPos(probe.Handle, HwndBottom, 0, 0, 0, 0, 19u);
 		}
@@ -257,8 +264,6 @@ internal static class TopmostWindowPlacement
 		{
 			return false;
 		}
-		int length = Win32NativeApi.GetClassName(foregroundWindow, ClassNameBuffer, ClassNameBuffer.Length);
-		string className = new string(ClassNameBuffer, 0, Math.Max(0, length));
-		return className is "Progman" or "WorkerW";
+		return IsDesktopClass(foregroundWindow);
 	}
 }

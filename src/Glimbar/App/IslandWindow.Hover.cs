@@ -75,7 +75,7 @@ internal sealed partial class IslandWindow
 		return new StageRect(MathF.Min(startAcross, endAcross), MathF.Min(startDown, endDown), MathF.Max(startAcross, endAcross), MathF.Max(startDown, endDown));
 	}
 
-	public bool UpdatePointer(double now, out bool nearby, bool cursorValid, PixelPoint cursor, bool leftDown, bool cursorVisible)
+	public bool UpdatePointer(double now, out bool nearby, bool cursorValid, PixelPoint cursor, bool leftDown, bool cursorVisible, bool windowDragged)
 	{
 		nearby = false;
 		CheckLongPress();
@@ -106,7 +106,7 @@ internal sealed partial class IslandWindow
 		bool allowHover = visible || HasReleasedGameCursor() || (IsOpen && !overlay);
 		bool insideCompact = across >= compact.Left && across <= compact.Right && down >= 0 && down <= compact.Bottom;
 		// A window dragged past the island is not a file drag, so it must not open the card.
-		bool windowDragged = !_pressActive && WindowDragWatch.Shared.IsWindowBeingDragged(leftDown, Environment.TickCount64);
+		windowDragged = !_pressActive && windowDragged;
 		bool clickOutside = leftDown && IsOpen && mode == IslandMode.Expanded && !HitTestClient(clientX, clientY);
 		bool moved = _lastPointer is { } last &&
 			MathF.Max(MathF.Abs(point.X - last.X), MathF.Abs(point.Y - last.Y)) > _metrics.OverlayRestSlackDip;

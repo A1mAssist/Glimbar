@@ -22,7 +22,7 @@ internal sealed partial class IslandController
 	private void RequestWallpaperRefresh()
 	{
 		_forceWallpaperRefresh = true;
-		RedrawPrimaryIsland();
+		InvalidateIsland();
 	}
 
 	private WallpaperColour WallpaperColour => new WallpaperColour(_settings.LiveWallpaperHue, _settings.LiveWallpaperSaturation, _settings.LiveWallpaperBrightness, _settings.LiveWallpaperContrast).Clamped();
@@ -337,7 +337,7 @@ internal sealed partial class IslandController
 		if ((!_hasRenderedIsland || taskbarPending) && nowSeconds - _wallpaperRevealDetectedAt < 0.15)
 		{
 			_nextWallpaperActionAt = 0.0;
-			RedrawPrimaryIsland();
+			InvalidateIsland();
 			return true;
 		}
 		_wallpaperStartDecisionMade = true;

@@ -28,6 +28,8 @@ internal sealed partial class TaskbarOverlayController
 	private bool _lastLoggedFullscreen;
 	private double _lastVisibilityLogAt;
 	private int _suppressedVisibilityLogs;
+	private const long ProcessNameCacheMilliseconds = 2000L;
+	private readonly Dictionary<uint, (long ExpiresAt, string Name)> _processNames = new();
 	private nint _lastVisibilityWindow;
 	private bool _lastWindowHidesBar;
 	private bool _wasMaximizedOrSnapped;
@@ -35,15 +37,6 @@ internal sealed partial class TaskbarOverlayController
 	private const ulong CaptionStyle = 0xC00000;
 	private const uint ExtendedFrameBounds = 9u;
 
-	private static readonly HashSet<string> IgnoredWindowClasses = new HashSet<string>
-	{
-		"Progman",
-		"WorkerW",
-		"Shell_TrayWnd",
-		"Shell_SecondaryTrayWnd",
-		"Windows.UI.Core.CoreWindow",
-		"XamlExplorerHostIslandWindow"
-	};
 	private static readonly HashSet<string> ShellOverlayProcesses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 	{
 		"StartMenuExperienceHost",
@@ -58,11 +51,24 @@ internal sealed partial class TaskbarOverlayController
 	private const uint InMoveSize = 2u;
 	private static readonly IsWindowArrangedProc? IsWindowArranged = ((NativeLibrary.TryLoad("user32.dll", out var handle) && NativeLibrary.TryGetExport(handle, "IsWindowArranged", out var address)) ? Marshal.GetDelegateForFunctionPointer<IsWindowArrangedProc>(address) : null);
 	private nint _cachedTopWindow;
+	private uint _cachedTopWindowProcessId;
+	private uint _cachedTopWindowThreadId;
+	private string _cachedTopWindowProcess = "";
 	private double _lastWindowScanAt;
 	private const double WindowScanIntervalSeconds = 0.25;
 	private nint _visibilityProbeWindow;
-	private string _visibilityProbeClass = "";
+	private readonly char[] _windowClassBuffer = new char[64];
+	private bool _visibilityProbeIgnoredClass;
+	private bool _visibilityProbeShellClass;
+	private bool _visibilityProbeOwnOverlayClass;
 	private string _visibilityProbeProcess = "";
+	private Win32NativeApi.EnumWindowsProc? _findTopWindowCallback;
+	private Win32NativeApi.EnumWindowsProc? _findMaximizedSiblingCallback;
+	private nint _scanDesktopWindow;
+	private nint _scanTopWindow;
+	private uint _scanSiblingProcessId;
+	private nint _scanSiblingWindow;
+	private bool _scanFoundSibling;
 
 	public bool IsHidden()
 	{
@@ -190,35 +196,38 @@ internal sealed partial class TaskbarOverlayController
 		return Math.Min(IsVertical() ? GetWindowWidthPixels() : GetWindowHeightPixels(), _stripThicknessPixels + (int)MathF.Ceiling(RevealPaddingDip * DpiScale));
 	}
 
-	private void UpdateAutoHide(PixelPoint cursor, double now)
+	private void UpdateAutoHide(PixelPoint cursor, double now, nint foreground)
 	{
-		nint foreground = Win32NativeApi.GetForegroundWindow();
 		if (foreground != _visibilityProbeWindow)
 		{
 			_visibilityProbeWindow = foreground;
-			_visibilityProbeClass = foreground != 0 ? GetWindowClassName(foreground) : "";
+			ReadOnlySpan<char> windowClass = foreground != 0 ? ReadWindowClassName(foreground) : ReadOnlySpan<char>.Empty;
+			_visibilityProbeIgnoredClass = IsIgnoredWindowClass(windowClass);
+			_visibilityProbeShellClass = IsDesktopOrTaskbarClass(windowClass);
+			_visibilityProbeOwnOverlayClass = IsOwnOverlayClass(windowClass);
 			_visibilityProbeProcess = foreground != 0 ? TaskbarActivator.GetProcessName(foreground) : "";
 		}
 		bool shellUiForeground = _visibilityProbeProcess.Length > 0 && ShellOverlayProcesses.Contains(_visibilityProbeProcess);
-		bool shellForeground = shellUiForeground || IsDesktopOrTaskbarClass(_visibilityProbeClass);
-		bool ownOverlayForeground = IsOwnOverlayForeground(foreground, _visibilityProbeClass);
+		bool shellForeground = shellUiForeground || _visibilityProbeShellClass;
+		bool ownOverlayForeground = _visibilityProbeOwnOverlayClass && IsOwnOverlayForeground(foreground);
 		nint candidate = 0;
+		uint candidateThreadId = 0;
 		if (shellUiForeground)
 		{
 			_hasMaximizedWindow = false;
 			_wasMaximizedOrSnapped = false;
 		}
-		else if (!ownOverlayForeground && IsAutoHideCandidate(foreground, _visibilityProbeClass, _visibilityProbeProcess, allowOwnWindow: true))
+		else if (!ownOverlayForeground && IsAutoHideCandidate(foreground, out _, out _, out candidateThreadId, _visibilityProbeProcess, allowOwnWindow: true, knownIgnoredClass: _visibilityProbeIgnoredClass))
 		{
 			candidate = foreground;
 		}
 		else if (!TopmostWindowPlacement.IsShowDesktopActive)
 		{
-			candidate = FindTopWindowOnMonitor(now);
+			candidate = FindTopWindowOnMonitor(now, out candidateThreadId);
 		}
 		if (!shellUiForeground)
 		{
-			_hasMaximizedWindow = candidate != 0 && ShouldHideForWindow(candidate);
+			_hasMaximizedWindow = candidate != 0 && ShouldHideForWindow(candidate, candidateThreadId);
 		}
 		if (_hasMaximizedWindow)
 		{
@@ -239,13 +248,30 @@ internal sealed partial class TaskbarOverlayController
 		UpdateVisibility();
 	}
 
-	private bool IsAutoHideCandidate(nint window, string? knownClass = null, string? knownProcess = null, bool allowOwnWindow = false)
+	private bool IsAutoHideCandidate(nint window, string? knownProcess = null, bool allowOwnWindow = false, bool? knownIgnoredClass = null)
 	{
+		return IsAutoHideCandidate(window, out _, out _, out _, knownProcess, allowOwnWindow, knownIgnoredClass);
+	}
+
+	private bool IsAutoHideCandidate(nint window, out string processName, out uint processId, out uint threadId, string? knownProcess = null, bool allowOwnWindow = false, bool? knownIgnoredClass = null, uint? knownProcessId = null, uint? knownThreadId = null)
+	{
+		processName = string.Empty;
+		processId = 0;
+		threadId = 0;
 		if (window == 0 || !Win32NativeApi.IsWindowVisible(window) || Win32NativeApi.IsIconic(window) || !IsOnCurrentMonitor(window))
 		{
 			return false;
 		}
-		Win32NativeApi.GetWindowThreadProcessId(window, out uint processId);
+		if (knownThreadId.HasValue)
+		{
+			threadId = knownThreadId.Value;
+			processId = knownProcessId ?? 0;
+		}
+		else
+		{
+			threadId = (uint)Win32NativeApi.GetWindowThreadProcessId(window, out uint queriedProcessId);
+			processId = knownProcessId ?? (threadId != 0 ? queriedProcessId : 0);
+		}
 		if (processId == 0 || (processId == (uint)Environment.ProcessId && !allowOwnWindow))
 		{
 			return false;
@@ -263,12 +289,11 @@ internal sealed partial class TaskbarOverlayController
 		{
 			return false;
 		}
-		string windowClass = knownClass ?? GetWindowClassName(window);
-		if (IgnoredWindowClasses.Contains(windowClass))
+		if ((knownIgnoredClass ?? IsIgnoredWindowClass(ReadWindowClassName(window))))
 		{
 			return false;
 		}
-		string processName = knownProcess ?? TaskbarActivator.GetProcessName(window);
+		processName = knownProcess ?? GetProcessNameCached(processId);
 		if (processName.Length > 0 && ShellOverlayProcesses.Contains(processName))
 		{
 			return false;
@@ -276,9 +301,25 @@ internal sealed partial class TaskbarOverlayController
 		return true;
 	}
 
-	private bool IsOwnOverlayForeground(nint window, string windowClass)
+	private string GetProcessNameCached(uint processId)
 	{
-		if (window == 0 || windowClass is not ("Glimbar.Overlay" or "GlimbarDrawer"))
+		long now = Environment.TickCount64;
+		if (_processNames.TryGetValue(processId, out var cached) && now < cached.ExpiresAt)
+		{
+			return cached.Name;
+		}
+		string name = TaskbarActivator.GetProcessName((int)processId);
+		if (_processNames.Count >= 128)
+		{
+			_processNames.Clear();
+		}
+		_processNames[processId] = (now + ProcessNameCacheMilliseconds, name);
+		return name;
+	}
+
+	private bool IsOwnOverlayForeground(nint window)
+	{
+		if (window == 0)
 		{
 			return false;
 		}
@@ -291,26 +332,49 @@ internal sealed partial class TaskbarOverlayController
 		return bounds.Left > monitor.Left || bounds.Top > monitor.Top || bounds.Right < monitor.Right || bounds.Bottom < monitor.Bottom;
 	}
 
-	private static string GetWindowClassName(nint window)
+	private ReadOnlySpan<char> ReadWindowClassName(nint window)
 	{
-		char[] className = new char[64];
-		int length = Win32NativeApi.GetClassName(window, className, className.Length);
-		return length > 0 ? new string(className, 0, length) : "";
+		if (window == 0)
+		{
+			return ReadOnlySpan<char>.Empty;
+		}
+		int length = Win32NativeApi.GetClassName(window, _windowClassBuffer, _windowClassBuffer.Length);
+		return length > 0 ? _windowClassBuffer.AsSpan(0, Math.Min(length, _windowClassBuffer.Length)) : ReadOnlySpan<char>.Empty;
 	}
 
-	private static bool IsDesktopOrTaskbarClass(string windowClass)
+	private static bool IsDesktopOrTaskbarClass(ReadOnlySpan<char> windowClass)
 	{
-		return windowClass is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
+		return windowClass.SequenceEqual("Progman")
+			|| windowClass.SequenceEqual("WorkerW")
+			|| windowClass.SequenceEqual("Shell_TrayWnd")
+			|| windowClass.SequenceEqual("Shell_SecondaryTrayWnd");
 	}
 
-	private bool ShouldHideForWindow(nint window)
+	private static bool IsDesktopBackgroundClass(ReadOnlySpan<char> windowClass)
+	{
+		return windowClass.SequenceEqual("Progman") || windowClass.SequenceEqual("WorkerW");
+	}
+
+	private static bool IsOwnOverlayClass(ReadOnlySpan<char> windowClass)
+	{
+		return windowClass.SequenceEqual("Glimbar.Overlay") || windowClass.SequenceEqual("GlimbarDrawer");
+	}
+
+	private static bool IsIgnoredWindowClass(ReadOnlySpan<char> windowClass)
+	{
+		return IsDesktopOrTaskbarClass(windowClass)
+			|| windowClass.SequenceEqual("Windows.UI.Core.CoreWindow")
+			|| windowClass.SequenceEqual("XamlExplorerHostIslandWindow");
+	}
+
+	private bool ShouldHideForWindow(nint window, uint threadId)
 	{
 		if (Win32NativeApi.IsZoomed(window))
 		{
 			_wasMaximizedOrSnapped = true;
-			return _lastWindowHidesBar = (_lastVisibilityWindow = window) != 0 && IsOnCurrentMonitor(window);
+			return _lastWindowHidesBar = (_lastVisibilityWindow = window) != 0;
 		}
-		if (IsSnappedWindow(window))
+		if (IsSnappedWindow(window, threadId))
 		{
 			_wasMaximizedOrSnapped = true;
 			return _lastWindowHidesBar = (_lastVisibilityWindow = window) != 0;
@@ -333,18 +397,9 @@ internal sealed partial class TaskbarOverlayController
 		return _lastWindowHidesBar;
 	}
 
-	private bool IsSnappedWindow(nint window)
+	private bool IsSnappedWindow(nint window, uint threadId)
 	{
-		if (!IsOnCurrentMonitor(window) || Win32NativeApi.IsIconic(window))
-		{
-			return false;
-		}
-		char[] className = new char[64];
-		int length = Win32NativeApi.GetClassName(window, className, className.Length);
-		if (length > 0 && IgnoredWindowClasses.Contains(new string(className, 0, length)))
-		{
-			return false;
-		}
+		// The caller has already checked visibility, iconic state, monitor and class.
 		if (((ulong)Win32NativeApi.GetWindowLongPtr(window, -16) & ThickFrameStyle) == 0L)
 		{
 			return false;
@@ -359,7 +414,12 @@ internal sealed partial class TaskbarOverlayController
 			return false;
 		}
 		bool horizontalOverlap = VisibilityPolicy.RangesOverlapHorizontally(bounds.Left, bounds.Right, _monitorInfo.Bounds.Left, _monitorInfo.Bounds.Right);
-		return VisibilityPolicy.ShouldShowForForeground(verticalOverlap, horizontalOverlap, QueryWindowArrangement(window), IsMovingOrSizing(window));
+		bool? arranged = QueryWindowArrangement(window);
+		if (!horizontalOverlap && arranged == false)
+		{
+			return false;
+		}
+		return VisibilityPolicy.ShouldShowForForeground(verticalOverlap, horizontalOverlap, arranged, IsMovingOrSizing(window, threadId));
 	}
 
 	private static bool? QueryWindowArrangement(nint window)
@@ -367,9 +427,10 @@ internal sealed partial class TaskbarOverlayController
 		return IsWindowArranged is null ? null : IsWindowArranged(window) != 0;
 	}
 
-	private static bool IsMovingOrSizing(nint window)
+	private static bool IsMovingOrSizing(nint window, uint threadId)
 	{
-		uint threadId = Win32NativeApi.GetWindowThreadProcessId(window, out var _);
+		if (threadId == 0)
+			threadId = (uint)Win32NativeApi.GetWindowThreadProcessId(window, out _);
 		GuiThreadInfo guiThreadInfo = new GuiThreadInfo
 		{
 			Size = Marshal.SizeOf<GuiThreadInfo>()
@@ -394,61 +455,79 @@ internal sealed partial class TaskbarOverlayController
 		{
 			return false;
 		}
-		bool found = false;
-		Win32NativeApi.EnumWindows((nint sibling, nint _) =>
-		{
-			if (sibling == window || !Win32NativeApi.IsWindowVisible(sibling) || !Win32NativeApi.IsZoomed(sibling))
-			{
-				return true;
-			}
-			Win32NativeApi.GetWindowThreadProcessId(sibling, out var siblingProcessId);
-			found = siblingProcessId == processId && IsOnCurrentMonitor(sibling);
-			return !found;
-		}, 0);
-		return found;
+		_scanSiblingProcessId = processId;
+		_scanSiblingWindow = window;
+		_scanFoundSibling = false;
+		_findMaximizedSiblingCallback ??= OnFindMaximizedSibling;
+		Win32NativeApi.EnumWindows(_findMaximizedSiblingCallback, 0);
+		return _scanFoundSibling;
 	}
 
-	private nint FindTopWindowOnMonitor(double now)
+	private bool OnFindMaximizedSibling(nint sibling, nint _)
 	{
-		if (now - _lastWindowScanAt < WindowScanIntervalSeconds && (_cachedTopWindow == 0 || IsAutoHideCandidate(_cachedTopWindow)))
+		if (sibling == _scanSiblingWindow || !Win32NativeApi.IsWindowVisible(sibling) || !Win32NativeApi.IsZoomed(sibling))
+		{
+			return true;
+		}
+		Win32NativeApi.GetWindowThreadProcessId(sibling, out var siblingProcessId);
+		_scanFoundSibling = siblingProcessId == _scanSiblingProcessId && IsOnCurrentMonitor(sibling);
+		return !_scanFoundSibling;
+	}
+
+	private nint FindTopWindowOnMonitor(double now, out uint threadId)
+	{
+		threadId = 0;
+		if (now - _lastWindowScanAt < WindowScanIntervalSeconds && (_cachedTopWindow == 0 || IsCachedTopWindowCandidate(out threadId)))
 		{
 			return _cachedTopWindow;
 		}
 		_lastWindowScanAt = now;
-		nint desktopWindow = TopmostWindowPlacement.GetVisibleDesktopWindow();
-		nint topWindow = 0;
-		Win32NativeApi.EnumWindows((nint window, nint _) =>
+		_scanDesktopWindow = TopmostWindowPlacement.GetVisibleDesktopWindow();
+		_scanTopWindow = 0;
+		_findTopWindowCallback ??= OnFindTopWindow;
+		Win32NativeApi.EnumWindows(_findTopWindowCallback, 0);
+		if (_scanTopWindow == 0)
 		{
-			if (!Win32NativeApi.IsWindowVisible(window) || Win32NativeApi.IsIconic(window))
-			{
-				return true;
-			}
-			string windowClass = GetWindowClassName(window);
-			if (window == desktopWindow || windowClass is "Progman" or "WorkerW")
-			{
-				return false;
-			}
-			if (!IsAutoHideCandidate(window, windowClass))
-			{
-				return true;
-			}
-			topWindow = window;
+			_cachedTopWindowProcessId = 0;
+			_cachedTopWindowThreadId = 0;
+			_cachedTopWindowProcess = "";
+		}
+		threadId = _cachedTopWindowThreadId;
+		return _cachedTopWindow = _scanTopWindow;
+	}
+
+	private bool OnFindTopWindow(nint window, nint _)
+	{
+		if (!Win32NativeApi.IsWindowVisible(window) || Win32NativeApi.IsIconic(window))
+		{
+			return true;
+		}
+		ReadOnlySpan<char> windowClass = ReadWindowClassName(window);
+		if (window == _scanDesktopWindow || IsDesktopBackgroundClass(windowClass))
+		{
 			return false;
-		}, 0);
-		return _cachedTopWindow = topWindow;
+		}
+		if (!IsAutoHideCandidate(window, out string processName, out uint processId, out uint threadId, knownIgnoredClass: IsIgnoredWindowClass(windowClass)))
+		{
+			return true;
+		}
+		_scanTopWindow = window;
+		_cachedTopWindowProcess = processName;
+		_cachedTopWindowProcessId = processId;
+		_cachedTopWindowThreadId = threadId;
+		return false;
+	}
+
+	private bool IsCachedTopWindowCandidate(out uint threadId)
+	{
+		threadId = (uint)Win32NativeApi.GetWindowThreadProcessId(_cachedTopWindow, out uint processId);
+		string? cachedProcess = processId != 0 && processId == _cachedTopWindowProcessId ? _cachedTopWindowProcess : null;
+		return IsAutoHideCandidate(_cachedTopWindow, out _, out _, out threadId, cachedProcess, knownProcessId: processId, knownThreadId: threadId);
 	}
 
 	private bool IsOnCurrentMonitor(nint window)
 	{
-		MonitorInfo monitorInfo = new MonitorInfo
-		{
-			Size = (uint)Marshal.SizeOf<MonitorInfo>()
-		};
-		if (Win32NativeApi.GetMonitorInfo(Win32NativeApi.MonitorFromWindow(window, 2u), ref monitorInfo) && monitorInfo.Bounds.Left == _monitorInfo.Bounds.Left)
-		{
-			return monitorInfo.Bounds.Top == _monitorInfo.Bounds.Top;
-		}
-		return false;
+		return _monitorHandle != 0 && Win32NativeApi.MonitorFromWindow(window, 2u) == _monitorHandle;
 	}
 
 	[UnmanagedFunctionPointer(CallingConvention.Winapi)]

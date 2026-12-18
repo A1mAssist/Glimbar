@@ -145,13 +145,18 @@ internal sealed partial class IslandController
 		UiDispatcher.Post(() => IslandWindowHost.ShowIconFlyout(settings, kind, icons, iconScale,
 			(strip.Left, strip.Top, strip.Right, strip.Bottom), (slot.Left, slot.Top, slot.Right, slot.Bottom),
 			owner, timing, click => PostToMainThread(() => onPress(click)), () => PostToMainThread(OnIconFlyoutClosed),
-			kind == IconFlyoutKind.TrayIcons ? drag => PostToMainThread(() => UpdateFlyoutTrayDrag(drag)) : null));
+			kind == IconFlyoutKind.TrayIcons ? drag => PostToMainThread(() => UpdateFlyoutTrayDrag(drag)) : null,
+			kind == IconFlyoutKind.TrayIcons ? hover => PostToMainThread(() => RelayFlyoutTrayHover(hover)) : null));
 	}
 
 	private void OnIconFlyoutClosed()
 	{
 		_openIconFlyoutCount = Math.Max(0, _openIconFlyoutCount - 1);
-		if (_openIconFlyoutCount == 0) _openIconFlyout = null;
+		if (_openIconFlyoutCount == 0)
+		{
+			_openIconFlyout = null;
+			ResetFlyoutTrayHover();
+		}
 		foreach (var overlay in GetTaskbarOverlays()) overlay.NeedsRedraw = true;
 	}
 

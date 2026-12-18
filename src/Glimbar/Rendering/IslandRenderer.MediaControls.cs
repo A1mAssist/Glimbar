@@ -9,6 +9,12 @@ namespace Glimbar.Rendering;
 public sealed partial class IslandRenderer
 {
 	private SKPathBuilder? _bluetoothIconBuilder;
+	private SKImage? _volumeSnapshot;
+	private SKRectI _volumeSnapshotBounds;
+	private (SKRect Bounds, float Level, GlimbarIcon Icon, SKColor Foreground, SKColor Contrast,
+		SKMatrix Matrix)? _volumeSnapshotKey;
+	private (SKRect Bounds, float Level, GlimbarIcon Icon, SKColor Foreground, SKColor Contrast,
+		SKMatrix Matrix)? _volumePendingKey;
 
 	private void DrawMediaVolumeControls(SKCanvas canvas, SKRect bounds, MediaSnapshot media, float opacity, SKPoint? pointer)
 	{
@@ -51,11 +57,18 @@ public sealed partial class IslandRenderer
 		{
 			volumeIcon = ((level > 0.5f) ? GlimbarIcon.Volume : GlimbarIcon.Volume1);
 		}
-		IconPainter.DrawCenteredIcon(canvas, volumeIcon, muteButton.MidX, muteButton.MidY, 15f, GetForegroundColor().WithAlpha((byte)((176f + 79f * muteHover) * opacity)));
 		RegisterHit(IslandHit.MusicMute, SKRect.Inflate(muteButton, 3f, 2f));
 		SKRect sliderHit = new SKRect(slider.Left - 7f, centerY - 9f, slider.Right + 7f, centerY + 9f);
 		bool dragging = PressedHit.Kind == IslandHit.MusicVolume;
 		float volumeHover = GetHitAlpha(IslandHit.MusicVolume, dragging || IsPointInRect(pointer, sliderHit));
+		RegisterHit(IslandHit.MusicVolume, sliderHit);
+		bool showLabel = dragging || musicVolume.ShownUntil > _animationClock;
+		if (opacity >= 0.999f && !showLyrics && !showLabel && muteHover <= 0.001f && volumeHover <= 0.001f &&
+			TryDrawVolumeSnapshot(canvas, bounds, centerY, left, level, volumeIcon))
+		{
+			return;
+		}
+		IconPainter.DrawCenteredIcon(canvas, volumeIcon, muteButton.MidX, muteButton.MidY, 15f, GetForegroundColor().WithAlpha((byte)((176f + 79f * muteHover) * opacity)));
 		float thickness = 3f + 3f * volumeHover;
 		SKRect track = new SKRect(slider.Left, centerY - thickness / 2f, slider.Right, centerY + thickness / 2f);
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(38f * opacity));
@@ -65,8 +78,6 @@ public sealed partial class IslandRenderer
 			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
 			DrawRoundRect(canvas, new SKRect(track.Left, track.Top, track.Left + MathF.Max(thickness, track.Width * level), track.Bottom), thickness / 2f, _fillPaint);
 		}
-		RegisterHit(IslandHit.MusicVolume, sliderHit);
-		bool showLabel = dragging || musicVolume.ShownUntil > _animationClock;
 		float labelOpacity = GetHitAlpha(IslandHit.None, showLabel);
 		if (labelOpacity > 0.01f)
 		{
@@ -80,6 +91,138 @@ public sealed partial class IslandRenderer
 		if (showLabel)
 		{
 			RequestAnimationFrame("DrawMusicVolume");
+		}
+	}
+
+	private void DrawMediaVolumeControlsStatic(SKCanvas canvas, SKRect bounds, MediaSnapshot media, float opacity)
+	{
+		MusicVolume musicVolume = MusicVolume;
+		bool showLyrics = media.HasSession && (HasLyrics || IsLyricsDrawerOpen);
+		float centerY = bounds.Top + 149f;
+		float width = (showLyrics ? 24f + (musicVolume.Available ? 10f : 0f) : 0f) +
+			(musicVolume.Available ? 108f : 0f);
+		if (width <= 0f)
+			return;
+		float left = bounds.MidX - width / 2f;
+		if (showLyrics)
+		{
+			SKRect lyricsButton = SKRect.Create(left, centerY - 11f, 24f, 22f);
+			if (IsLyricsDrawerOpen)
+			{
+				_fillPaint.Color = GetAccentColor().WithAlpha((byte)(56f * opacity));
+				DrawRoundRect(canvas, lyricsButton, ScaleByPanelFactor(7f), _fillPaint);
+			}
+			DrawLyricsIcon(canvas, lyricsButton.MidX, lyricsButton.MidY + 0.5f, opacity);
+			left = lyricsButton.Right + 10f;
+		}
+		if (!musicVolume.Available)
+			return;
+		SKRect muteButton = SKRect.Create(left, centerY - 9f, 18f, 18f);
+		SKRect slider = new SKRect(left + 24f, centerY - 7f, left + 108f, centerY + 7f);
+		float level = musicVolume.Muted ? 0f : Math.Clamp(musicVolume.Level, 0f, 1f);
+		GlimbarIcon volumeIcon = level <= 0.001f
+			? GlimbarIcon.VolumeX
+			: level > 0.5f ? GlimbarIcon.Volume : GlimbarIcon.Volume1;
+		IconPainter.DrawCenteredIcon(canvas, volumeIcon, muteButton.MidX, muteButton.MidY, 15f,
+			GetForegroundColor().WithAlpha((byte)(176f * opacity)));
+		const float thickness = 3f;
+		SKRect track = new SKRect(slider.Left, centerY - thickness / 2f, slider.Right, centerY + thickness / 2f);
+		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(38f * opacity));
+		DrawRoundRect(canvas, track, thickness / 2f, _fillPaint);
+		if (level > 0f)
+		{
+			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
+			DrawRoundRect(canvas, new SKRect(track.Left, track.Top,
+				track.Left + MathF.Max(thickness, track.Width * level), track.Bottom), thickness / 2f, _fillPaint);
+		}
+	}
+
+	private bool TryDrawVolumeSnapshot(SKCanvas canvas, SKRect bounds, float centerY, float left,
+		float level, GlimbarIcon volumeIcon)
+	{
+		if (canvas.Context != null)
+		{
+			return false;
+		}
+		SKColor foreground = GetForegroundColor();
+		SKColor contrast = GetContrastColor();
+		SKMatrix matrix = canvas.TotalMatrix;
+		var key = (bounds, level, volumeIcon, foreground, contrast, matrix);
+		if (_volumeSnapshot != null && _volumeSnapshotKey == key)
+		{
+			DrawVolumeSnapshot(canvas);
+			return true;
+		}
+		if (_volumeSnapshot != null)
+		{
+			_volumeSnapshot.Dispose();
+			_volumeSnapshot = null;
+			_volumeSnapshotKey = null;
+		}
+		if (_volumePendingKey != key)
+		{
+			_volumePendingKey = key;
+			return false;
+		}
+		SKRect local = new SKRect(left - 3f, centerY - 11f, left + 111f, centerY + 11f);
+		SKRect device = matrix.MapRect(local);
+		int deviceLeft = (int)MathF.Floor(device.Left);
+		int deviceTop = (int)MathF.Floor(device.Top);
+		int right = (int)MathF.Ceiling(device.Right);
+		int bottom = (int)MathF.Ceiling(device.Bottom);
+		int width = right - deviceLeft;
+		int height = bottom - deviceTop;
+		if (width <= 0 || height <= 0 || width > 2048 || height > 256 || (long)width * height > 200_000)
+		{
+			_volumePendingKey = null;
+			return false;
+		}
+		using SKSurface? surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
+		if (surface == null)
+		{
+			return false;
+		}
+		SKCanvas target = surface.Canvas;
+		target.Clear(SKColors.Transparent);
+		target.Translate(-deviceLeft, -deviceTop);
+		target.Concat(matrix);
+		SKRect muteButton = SKRect.Create(left, centerY - 9f, 18f, 18f);
+		SKRect slider = new SKRect(left + 24f, centerY - 7f, left + 108f, centerY + 7f);
+		IconPainter.DrawCenteredIcon(target, volumeIcon, muteButton.MidX, muteButton.MidY, 15f, foreground.WithAlpha(176));
+		const float thickness = 3f;
+		SKRect track = new SKRect(slider.Left, centerY - thickness / 2f, slider.Right, centerY + thickness / 2f);
+		_fillPaint.Color = contrast.WithAlpha(38);
+		DrawRoundRect(target, track, thickness / 2f, _fillPaint);
+		if (level > 0f)
+		{
+			_fillPaint.Color = foreground;
+			DrawRoundRect(target, new SKRect(track.Left, track.Top, track.Left + MathF.Max(thickness, track.Width * level), track.Bottom), thickness / 2f, _fillPaint);
+		}
+		SKImage? image = surface.Snapshot();
+		if (image == null)
+		{
+			return false;
+		}
+		_volumeSnapshot = image;
+		_volumeSnapshotBounds = new SKRectI(deviceLeft, deviceTop, right, bottom);
+		_volumeSnapshotKey = key;
+		_volumePendingKey = null;
+		DrawVolumeSnapshot(canvas);
+		return true;
+	}
+
+	private void DrawVolumeSnapshot(SKCanvas canvas)
+	{
+		int save = canvas.Save();
+		try
+		{
+			canvas.ResetMatrix();
+			canvas.DrawImage(_volumeSnapshot!, _volumeSnapshotBounds.Left, _volumeSnapshotBounds.Top,
+				new SKSamplingOptions(SKFilterMode.Nearest));
+		}
+		finally
+		{
+			canvas.RestoreToCount(save);
 		}
 	}
 

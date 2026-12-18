@@ -59,7 +59,7 @@ internal sealed partial class IslandController
 		// shared snapshot with partial data: another widget or monitor may still need it.
 		internal PanelContent ForDesktop(WidgetTiles tile) =>
 			tile is WidgetTiles.MusicCover or WidgetTiles.MusicRecord or WidgetTiles.Progress
-				? new PanelContent { TimerNow = _now } : Get();
+				? PanelContent.Empty with { TimerNow = _now } : Get();
 	}
 
 	private Func<CaptureKind, IReadOnlyList<CaptureItem>>? _captureItems;
@@ -68,6 +68,7 @@ internal sealed partial class IslandController
 
 	private PanelContent BuildPanelContent(double nowSeconds)
 	{
+		_proxySurfaceRelevant = IsProxySurfaceRelevant();
 		var now = DateTimeOffset.Now;
 		// The input handlers index these same snapshots until the next frame.
 		var shelfItems = _shelfService.Items;
@@ -78,7 +79,15 @@ internal sealed partial class IslandController
 		var events = GetPanelCalendarEvents(now);
 		_panelReminders = SnapshotItems(_reminderStore.Reminders, _panelReminders);
 
-		bool fullscreen = _islandWindows.Any(window => window.IsFullscreenOrGame);
+		bool fullscreen = false;
+		foreach (IslandWindow window in _islandWindows)
+		{
+			if (window.IsFullscreenOrGame)
+			{
+				fullscreen = true;
+				break;
+			}
+		}
 		var call = BuildCallState(nowSeconds);
 		var quotes = _priceTicker?.GetQuotes() ?? Array.Empty<Quote>();
 		var controls = BuildControlsState();

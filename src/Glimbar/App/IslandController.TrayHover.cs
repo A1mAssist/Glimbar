@@ -12,6 +12,21 @@ internal sealed partial class IslandController
 {
 	private readonly Dictionary<TaskbarOverlayController, TrayHoverTracker> _trayHoverTrackers = new();
 	private readonly Dictionary<TaskbarOverlayController, TrayPopupWatcher> _trayPopupWatchers = new();
+	private readonly TrayHoverTracker _flyoutTrayHoverTracker = new();
+
+	private void RelayFlyoutTrayHover(FlyoutHover hover)
+	{
+		SKRectI bounds = new SKRectI(hover.Cell.Left, hover.Cell.Top, hover.Cell.Right, hover.Cell.Bottom);
+		TrayHoverTransition transition = hover.Phase == FlyoutHoverPhase.Leave
+			? _flyoutTrayHoverTracker.Update(null, default, 0, 0, System.Environment.TickCount64)
+			: _flyoutTrayHoverTracker.Update(hover.Key, bounds, hover.CursorX, hover.CursorY, System.Environment.TickCount64);
+		ApplyTrayHoverTransition(transition);
+	}
+
+	private void ResetFlyoutTrayHover()
+	{
+		ApplyTrayHoverTransition(_flyoutTrayHoverTracker.Reset());
+	}
 
 	private void RelayTrayHover(TaskbarOverlayController bar, bool menuOrFlyoutOpen)
 	{

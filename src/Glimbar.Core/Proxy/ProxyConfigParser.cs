@@ -13,15 +13,14 @@ public static class ProxyConfigParser
 {
 	public static bool ParseVergeControllerEnabled(string yaml)
 	{
-		return ParseScalars(yaml).TryGetValue("enable_external_controller", out string? value)
+		return TryReadTopLevelScalar(yaml, "enable_external_controller", out string value)
 			&& value.Equals("true", StringComparison.OrdinalIgnoreCase);
 	}
 
 	public static ProxyHttpConfig ParseClashController(string yaml)
 	{
-		Dictionary<string, string> values = ParseScalars(yaml);
-		values.TryGetValue("external-controller", out string? address);
-		values.TryGetValue("secret", out string? secret);
+		TryReadTopLevelScalar(yaml, "external-controller", out string address);
+		TryReadTopLevelScalar(yaml, "secret", out string secret);
 		return new(TrimOrEmpty(address), TrimOrEmpty(secret));
 	}
 
@@ -115,6 +114,68 @@ public static class ProxyConfigParser
 
 	private static string TrimOrEmpty(string? value) => value?.Trim() ?? "";
 
+	private static bool TryReadTopLevelScalar(string yaml, string key, out string value)
+	{
+		value = "";
+		if (string.IsNullOrEmpty(yaml))
+			return false;
+		ReadOnlySpan<char> text = yaml.AsSpan();
+		int start = 0;
+		while (start < text.Length && text[start] == '\uFEFF')
+			start++;
+		List<int> sections = new();
+		bool found = false;
+		while (start < text.Length)
+		{
+			int end = start;
+			while (end < text.Length && text[end] is not ('\r' or '\n'))
+				end++;
+			ReadOnlySpan<char> rawLine = text[start..end];
+			int indent = 0;
+			while (indent < rawLine.Length && rawLine[indent] == ' ')
+				indent++;
+			ReadOnlySpan<char> content = rawLine[indent..].TrimEnd();
+			if (content.Length > 0 && content[0] != '#' && !content.StartsWith("---", StringComparison.Ordinal)
+				&& !content.StartsWith("...", StringComparison.Ordinal) && content[0] != '-')
+			{
+				int colon = FindColon(content);
+				if (colon > 0)
+				{
+					ReadOnlySpan<char> keySpan = content[..colon].Trim();
+					string? unquotedKey = null;
+					if (keySpan.Length >= 2
+						&& ((keySpan[0] == '\'' && keySpan[^1] == '\'') || (keySpan[0] == '"' && keySpan[^1] == '"')))
+						unquotedKey = Unquote(keySpan.ToString());
+					if ((unquotedKey?.Length ?? keySpan.Length) == 0)
+					{
+						start = end;
+						while (start < text.Length && text[start] is '\r' or '\n')
+							start++;
+						continue;
+					}
+					while (sections.Count > 0 && indent <= sections[^1])
+						sections.RemoveAt(sections.Count - 1);
+					bool matches = sections.Count == 0 && (unquotedKey is not null
+						? unquotedKey.Equals(key, StringComparison.OrdinalIgnoreCase)
+						: keySpan.Equals(key.AsSpan(), StringComparison.OrdinalIgnoreCase));
+					ReadOnlySpan<char> rawValue = StripComment(content[(colon + 1)..]).Trim();
+					if (matches && rawValue.Length > 0)
+					{
+						string scalar = Unquote(rawValue.ToString());
+						value = scalar is "null" or "~" ? "" : scalar;
+						found = true;
+					}
+					if (rawValue.Length == 0)
+						sections.Add(indent);
+				}
+			}
+			start = end;
+			while (start < text.Length && text[start] is '\r' or '\n')
+				start++;
+		}
+		return found;
+	}
+
 	// The client configs only need scalar lookup. List syntax and anchors are intentionally ignored.
 	private static Dictionary<string, string> ParseScalars(string yaml)
 	{
@@ -161,6 +222,11 @@ public static class ProxyConfigParser
 
 	private static int FindColon(string text)
 	{
+		return FindColon(text.AsSpan());
+	}
+
+	private static int FindColon(ReadOnlySpan<char> text)
+	{
 		char quote = '\0';
 		for (int index = 0; index < text.Length; index++)
 		{
@@ -185,6 +251,12 @@ public static class ProxyConfigParser
 	}
 
 	private static string StripComment(string text)
+	{
+		ReadOnlySpan<char> result = StripComment(text.AsSpan());
+		return result.Length == text.Length ? text : result.ToString();
+	}
+
+	private static ReadOnlySpan<char> StripComment(ReadOnlySpan<char> text)
 	{
 		char quote = '\0';
 		for (int index = 0; index < text.Length; index++)

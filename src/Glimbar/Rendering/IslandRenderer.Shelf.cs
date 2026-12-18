@@ -12,7 +12,12 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
-	private SKPathBuilder? _shelfPlaceholderBuilder;
+	private static readonly SKPath ShelfDocumentPath = CreateShelfPlaceholderPath(
+		new SKPoint[] { new(-14f, -20f), new(6f, -20f), new(14f, -12f), new(14f, 18f), new(-14f, 18f) });
+	private static readonly SKPath ShelfFolderPath = CreateShelfPlaceholderPath(
+		new SKPoint[] { new(-17f, -12f), new(-5f, -12f), new(-1f, -8f), new(17f, -8f), new(17f, 14f), new(-17f, 14f) });
+	private SKPathEffect? _shelfEmptyDashEffect;
+	private SKPathEffect? _shelfDropDashEffect;
 
 	private void DrawShelfPanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
@@ -42,9 +47,11 @@ public sealed partial class IslandRenderer
 		float scrollOffset = AnimateScrollOffset(ref _shelfScrollOffset, scrollSlots * slotStride);
 		bool canScrollRight = maxScroll * slotStride - scrollOffset > 1f;
 		SKRect clipBounds = new SKRect(stripBounds.Left - 4f, stripBounds.Top - 8f, stripBounds.Right + 4f, stripBounds.Bottom + 2f);
+		bool fadeEdges = scrollOffset > 1f || canScrollRight;
 		canvas.Save();
 		canvas.ClipRect(clipBounds);
-		canvas.SaveLayer(clipBounds, null);
+		if (fadeEdges)
+			canvas.SaveLayer(clipBounds, null);
 		_shelfHitRegions.Clear();
 		for (int itemIndex = 0; itemIndex < items.Count; itemIndex++)
 		{
@@ -64,8 +71,11 @@ public sealed partial class IslandRenderer
 			float dropTargetLeft = stripBounds.Left + 4f + (float)items.Count * slotStride - scrollOffset;
 			DrawShelfDropTarget(canvas, SKRect.Create(dropTargetLeft, stripBounds.Top + 2f, 64f, 64f), opacity);
 		}
-		ApplyHorizontalEdgeFade(canvas, clipBounds, scrollOffset > 1f, canScrollRight);
-		canvas.Restore();
+		if (fadeEdges)
+		{
+			ApplyHorizontalEdgeFade(canvas, clipBounds, scrollOffset > 1f, canScrollRight);
+			canvas.Restore();
+		}
 		canvas.Restore();
 		DrawStripNavigation(canvas, new SKRect(stripBounds.Left, stripBounds.Top, stripBounds.Right, stripBounds.Top + 64f), scrollOffset > 1f, canScrollRight, opacity, pointer);
 		if (content.ShelfDragOver)
@@ -143,13 +153,22 @@ public sealed partial class IslandRenderer
 	{
 		SKRect dropBounds = SKRect.Inflate(bounds, -2f, -2f);
 		SKColor outlineColor = (dragActive ? GetAccentColor() : GetForegroundColor());
-		using (SKPathEffect pathEffect = SKPathEffect.CreateDash(new float[2] { 6f, 5f }, (dragActive && !ReduceMotion) ? ((float)(_animationClock * 14.0 % 11.0)) : 0f))
+		bool animateDash = dragActive && !ReduceMotion;
+		SKPathEffect? animatedEffect = animateDash
+			? SKPathEffect.CreateDash([6f, 5f], (float)(_animationClock * 14.0 % 11.0))
+			: null;
+		try
 		{
 			_hairlineStrokePaint.StrokeWidth = 1.4f;
-			_hairlineStrokePaint.PathEffect = pathEffect;
+			_hairlineStrokePaint.PathEffect = animatedEffect ?? (_shelfEmptyDashEffect ??= SKPathEffect.CreateDash([6f, 5f], 0f));
 			_hairlineStrokePaint.Color = outlineColor.WithAlpha((byte)((float)(dragActive ? 240 : 64) * opacity));
 			DrawRoundRect(canvas, dropBounds, ScaleByPanelFactor(16f), _hairlineStrokePaint);
 			_hairlineStrokePaint.PathEffect = null;
+		}
+		finally
+		{
+			_hairlineStrokePaint.PathEffect = null;
+			animatedEffect?.Dispose();
 		}
 		if (dragActive)
 		{
@@ -191,57 +210,52 @@ public sealed partial class IslandRenderer
 	{
 		canvas.Save();
 		canvas.RotateDegrees(rotationDegrees, centerX, centerY);
+		canvas.Translate(centerX, centerY);
 		_hairlineStrokePaint.StrokeWidth = 1.2f;
 		_hairlineStrokePaint.Color = GetForegroundColor().WithAlpha(alpha);
 		switch (variant)
 		{
 			case 0:
-				canvas.DrawRoundRect(SKRect.Create(centerX - 16f, centerY - 20f, 32f, 38f), 3f, 3f, _hairlineStrokePaint);
-				canvas.DrawRect(SKRect.Create(centerX - 12f, centerY - 16f, 24f, 24f), _hairlineStrokePaint);
+				canvas.DrawRoundRect(SKRect.Create(-16f, -20f, 32f, 38f), 3f, 3f, _hairlineStrokePaint);
+				canvas.DrawRect(SKRect.Create(-12f, -16f, 24f, 24f), _hairlineStrokePaint);
 				break;
 			case 1:
-				{
-					var builder = _shelfPlaceholderBuilder ??= new SKPathBuilder();
-					builder.Reset();
-					builder.MoveTo(centerX - 14f, centerY - 20f);
-					builder.LineTo(centerX + 6f, centerY - 20f);
-					builder.LineTo(centerX + 14f, centerY - 12f);
-					builder.LineTo(centerX + 14f, centerY + 18f);
-					builder.LineTo(centerX - 14f, centerY + 18f);
-					builder.Close();
-					using SKPath document = builder.Detach();
-					canvas.DrawPath(document, _hairlineStrokePaint);
-					break;
-				}
+				canvas.DrawPath(ShelfDocumentPath, _hairlineStrokePaint);
+				break;
 			default:
-				{
-					var builder = _shelfPlaceholderBuilder ??= new SKPathBuilder();
-					builder.Reset();
-					builder.MoveTo(centerX - 17f, centerY - 12f);
-					builder.LineTo(centerX - 5f, centerY - 12f);
-					builder.LineTo(centerX - 1f, centerY - 8f);
-					builder.LineTo(centerX + 17f, centerY - 8f);
-					builder.LineTo(centerX + 17f, centerY + 14f);
-					builder.LineTo(centerX - 17f, centerY + 14f);
-					builder.Close();
-					using SKPath folder = builder.Detach();
-					canvas.DrawPath(folder, _hairlineStrokePaint);
-					break;
-				}
+				canvas.DrawPath(ShelfFolderPath, _hairlineStrokePaint);
+				break;
 		}
 		canvas.Restore();
 	}
 
+	private static SKPath CreateShelfPlaceholderPath(ReadOnlySpan<SKPoint> points)
+	{
+		using var builder = new SKPathBuilder();
+		builder.MoveTo(points[0]);
+		for (int index = 1; index < points.Length; index++)
+			builder.LineTo(points[index]);
+		builder.Close();
+		return builder.Detach();
+	}
+
 	private void DrawShelfDropTarget(SKCanvas canvas, SKRect bounds, float opacity)
 	{
-		using SKPathEffect pathEffect = SKPathEffect.CreateDash(new float[2] { 5f, 4f }, ReduceMotion ? 0f : ((float)(_animationClock * 14.0 % 9.0)));
+		SKPathEffect? animatedEffect = ReduceMotion ? null : SKPathEffect.CreateDash([5f, 4f], (float)(_animationClock * 14.0 % 9.0));
 		_fillPaint.Color = GetAccentColor().WithAlpha((byte)(26f * opacity));
 		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(12f), _fillPaint);
 		_hairlineStrokePaint.StrokeWidth = 1.4f;
-		_hairlineStrokePaint.PathEffect = pathEffect;
-		_hairlineStrokePaint.Color = GetAccentColor().WithAlpha((byte)(224f * opacity));
-		DrawRoundRect(canvas, SKRect.Inflate(bounds, -0.7f, -0.7f), ScaleByPanelFactor(11.3f), _hairlineStrokePaint);
-		_hairlineStrokePaint.PathEffect = null;
+		try
+		{
+			_hairlineStrokePaint.PathEffect = animatedEffect ?? (_shelfDropDashEffect ??= SKPathEffect.CreateDash([5f, 4f], 0f));
+			_hairlineStrokePaint.Color = GetAccentColor().WithAlpha((byte)(224f * opacity));
+			DrawRoundRect(canvas, SKRect.Inflate(bounds, -0.7f, -0.7f), ScaleByPanelFactor(11.3f), _hairlineStrokePaint);
+		}
+		finally
+		{
+			_hairlineStrokePaint.PathEffect = null;
+			animatedEffect?.Dispose();
+		}
 		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Plus, bounds.MidX, bounds.MidY, 18f, GetAccentColor().WithAlpha((byte)(255f * opacity)));
 	}
 

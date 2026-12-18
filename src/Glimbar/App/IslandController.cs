@@ -52,7 +52,11 @@ internal sealed partial class IslandController : IDisposable
 
 	private string _agentHostApp = "";
 
-	private string _lastTranscriptSignature = "";
+	private string _lastTranscriptPath = "";
+
+	private long _lastTranscriptLength = -1;
+
+	private long _lastTranscriptWriteTicks;
 
 	private double _lastTranscriptCheckAt;
 
@@ -66,7 +70,7 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly ConcurrentDictionary<int, DateTime> _agentProcessStartTimes = new ConcurrentDictionary<int, DateTime>();
 
-	private readonly Dictionary<string, (string Name, double CheckedAt)> _transcriptTitlesByPath = new Dictionary<string, (string, double)>();
+	private readonly Dictionary<string, TranscriptTitleCache> _transcriptTitlesByPath = new Dictionary<string, TranscriptTitleCache>();
 
 	private IReadOnlyDictionary<string, string> _agentTitles = new Dictionary<string, string>();
 
@@ -812,6 +816,8 @@ internal sealed partial class IslandController : IDisposable
 	private nint _loopForegroundWindow;
 
 	private nint _loopForeignForegroundWindow;
+
+	private bool _loopForeignForegroundResolved;
 
 	private IReadOnlyList<TaskWindow>? _windowScreenSignatureSource;
 

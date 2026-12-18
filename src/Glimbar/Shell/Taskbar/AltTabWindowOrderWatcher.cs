@@ -38,9 +38,8 @@ internal sealed class AltTabWindowOrderWatcher : IDisposable
 		RememberForeground(Win32NativeApi.GetForegroundWindow());
 	}
 
-	public void PollForegroundWindow()
+	public void PollForegroundWindow(nint foregroundWindow)
 	{
-		nint foregroundWindow = Win32NativeApi.GetForegroundWindow();
 		if (foregroundWindow != _lastForegroundWindow)
 		{
 			RememberForeground(foregroundWindow);

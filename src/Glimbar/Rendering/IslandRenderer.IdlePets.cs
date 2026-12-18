@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Scene;
@@ -19,6 +20,9 @@ public sealed partial class IslandRenderer
 	private const float PetHitInflateY = 3f;
 
 	private float _petCenterX;
+	private readonly Dictionary<PetSpritePathKey, SKPath[]> _petSpritePaths = new();
+
+	private readonly record struct PetSpritePathKey(PetKind Kind, PetClip Clip, int FrameIndex, bool FacingRight);
 
 	public bool PetHitAvailable => _hitRegions.Exists(entry => entry.Hit.Kind == IslandHit.Pet);
 
@@ -101,23 +105,33 @@ public sealed partial class IslandRenderer
 		SKColor accentFill = accentColor.WithAlpha(alpha);
 		bool isAntialias = _fillPaint.IsAntialias;
 		_fillPaint.IsAntialias = false;
+		SKPath[] paths = GetPetSpritePaths(show.Pet, clipKind, frameIndex, pose.FacingRight, frame.Rows);
+		int saveCount = canvas.Save();
 		try
 		{
-			for (int row = 0; row < PetMaskRows && row < frame.Rows.Length; row++)
+			try
 			{
-				string pixels = frame.Rows[row];
-				for (int column = 0; column < PetMaskColumns && column < pixels.Length; column++)
+				canvas.Translate(snappedLeft, snappedTop);
+				canvas.Scale(pixelSize);
+				if (!paths[0].IsEmpty)
 				{
-					char pixel = pixels[pose.FacingRight ? column : (PetMaskColumns - 1 - column)];
-					if (pixel == '.') continue;
-					_fillPaint.Color = pixel switch
-					{
-						'+' => markFill,
-						'o' => accentFill,
-						_ => coatFill
-					};
-					canvas.DrawRect(snappedLeft + column * pixelSize, snappedTop + row * pixelSize, pixelSize, pixelSize, _fillPaint);
+					_fillPaint.Color = coatFill;
+					canvas.DrawPath(paths[0], _fillPaint);
 				}
+				if (!paths[1].IsEmpty)
+				{
+					_fillPaint.Color = markFill;
+					canvas.DrawPath(paths[1], _fillPaint);
+				}
+				if (!paths[2].IsEmpty)
+				{
+					_fillPaint.Color = accentFill;
+					canvas.DrawPath(paths[2], _fillPaint);
+				}
+			}
+			finally
+			{
+				canvas.RestoreToCount(saveCount);
 			}
 			if (!ReduceMotion && pose.Effect == PetEffect.Heart)
 				DrawPetHearts(canvas, bounds, spriteBounds, pose.FacingRight, pixelSize, pose.EffectProgress, opacity);
@@ -133,5 +147,48 @@ public sealed partial class IslandRenderer
 		{
 			_fillPaint.IsAntialias = isAntialias;
 		}
+	}
+
+	private SKPath[] GetPetSpritePaths(PetKind kind, PetClip clip, int frameIndex, bool facingRight, string[] rows)
+	{
+		var key = new PetSpritePathKey(kind, clip, frameIndex, facingRight);
+		if (_petSpritePaths.TryGetValue(key, out SKPath[]? paths))
+		{
+			return paths;
+		}
+		using SKPathBuilder coat = new();
+		using SKPathBuilder mark = new();
+		using SKPathBuilder accent = new();
+		for (int row = 0; row < PetMaskRows && row < rows.Length; row++)
+		{
+			string pixels = rows[row];
+			for (int column = 0; column < PetMaskColumns && column < pixels.Length; column++)
+			{
+				char pixel = pixels[facingRight ? column : (PetMaskColumns - 1 - column)];
+				SKPathBuilder? target = pixel switch
+				{
+					'.' => null,
+					'+' => mark,
+					'o' => accent,
+					_ => coat
+				};
+				target?.AddRect(SKRect.Create(column, row, 1f, 1f));
+			}
+		}
+		paths = [coat.Detach(), mark.Detach(), accent.Detach()];
+		_petSpritePaths[key] = paths;
+		return paths;
+	}
+
+	private void DisposePetSpritePaths()
+	{
+		foreach (SKPath[] paths in _petSpritePaths.Values)
+		{
+			foreach (SKPath path in paths)
+			{
+				path.Dispose();
+			}
+		}
+		_petSpritePaths.Clear();
 	}
 }

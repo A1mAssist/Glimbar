@@ -82,9 +82,17 @@ internal sealed class ScreenCaptureService : IDisposable
 
 		public void ReleaseReference()
 		{
-			if (--_references <= 0)
+			bool releaseNative = false;
+			lock (this)
 			{
-				ReleaseDuplicationResources();
+				if (_references > 0 && --_references == 0)
+				{
+					ReleaseDuplicationResources();
+					releaseNative = true;
+				}
+			}
+			if (releaseNative)
+			{
 				Context.Dispose();
 				Device.Dispose();
 			}
@@ -187,11 +195,15 @@ internal sealed class ScreenCaptureService : IDisposable
 
 		private static readonly object _outputsLock = new object();
 
+		private static readonly object _creationGate = new object();
+
+		private static readonly object _crashHistoryLock = new object();
+
 		private static readonly HashSet<string> _unavailableOutputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 		private static readonly HashSet<string> _loggedAdapterMessages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-		private static bool _duplicationDisabledForRun;
+		private static volatile bool _duplicationDisabledForRun;
 
 		private static readonly string _crashMarkerPath = Path.Combine(GlimbarAppDataPaths.RoamingDirectory, "duplication-crashed");
 
@@ -230,57 +242,60 @@ internal sealed class ScreenCaptureService : IDisposable
 
 		public static bool IsDuplicationDisabledForOutput(string outputName)
 		{
+			LoadCrashHistoryOnce();
 			lock (_outputsLock)
 			{
-				LoadCrashHistoryOnce();
 				return _duplicationDisabledForRun || _unavailableOutputs.Contains(outputName);
 			}
 		}
 
 		private static void LoadCrashHistoryOnce()
 		{
-			if (_crashHistoryLoaded)
+			lock (_crashHistoryLock)
 			{
-				return;
-			}
-			_crashHistoryLoaded = true;
-			string appVersion = typeof(ScreenCaptureService).Assembly.GetName().Version?.ToString() ?? "";
-			int crashCount = 0;
-			try
-			{
-				crashCount = CountedLabelCodec.ParseCount(File.Exists(_crashCountPath) ? File.ReadAllText(_crashCountPath) : null, appVersion);
-			}
-			catch (Exception exception)
-			{
-				AppLogger.Log("Glass backdrop: strikes not read: " + exception.Message);
-			}
-			bool hasCrashMarker = File.Exists(_crashMarkerPath);
-			if (hasCrashMarker)
-			{
-				crashCount++;
+				if (_crashHistoryLoaded)
+				{
+					return;
+				}
+				_crashHistoryLoaded = true;
+				string appVersion = typeof(ScreenCaptureService).Assembly.GetName().Version?.ToString() ?? "";
+				int crashCount = 0;
 				try
 				{
-					File.WriteAllText(_crashCountPath, CountedLabelCodec.FormatCountedLabel(crashCount, appVersion));
-					File.Delete(_crashMarkerPath);
+					crashCount = CountedLabelCodec.ParseCount(File.Exists(_crashCountPath) ? File.ReadAllText(_crashCountPath) : null, appVersion);
 				}
-				catch (Exception markerError)
+				catch (Exception exception)
 				{
-					AppLogger.Log("Glass backdrop: marker not cleared: " + markerError.Message);
+					AppLogger.Log("Glass backdrop: strikes not read: " + exception.Message);
 				}
-			}
-			if (hasCrashMarker || crashCount >= 2)
-			{
-				_duplicationDisabledForRun = true;
-				string fallbackMessage;
-				if (crashCount < 2)
+				bool hasCrashMarker = File.Exists(_crashMarkerPath);
+				if (hasCrashMarker)
 				{
-					fallbackMessage = "Glass backdrop: an earlier run died asking for desktop duplication; copying the screen this run, asking again next run";
+					crashCount++;
+					try
+					{
+						File.WriteAllText(_crashCountPath, CountedLabelCodec.FormatCountedLabel(crashCount, appVersion));
+						File.Delete(_crashMarkerPath);
+					}
+					catch (Exception markerError)
+					{
+						AppLogger.Log("Glass backdrop: marker not cleared: " + markerError.Message);
+					}
 				}
-				else
+				if (hasCrashMarker || crashCount >= 2)
 				{
-					fallbackMessage = $"Glass backdrop: {crashCount} runs of this version died asking for desktop duplication; copying the screen until an update";
+					_duplicationDisabledForRun = true;
+					string fallbackMessage;
+					if (crashCount < 2)
+					{
+						fallbackMessage = "Glass backdrop: an earlier run died asking for desktop duplication; copying the screen this run, asking again next run";
+					}
+					else
+					{
+						fallbackMessage = $"Glass backdrop: {crashCount} runs of this version died asking for desktop duplication; copying the screen until an update";
+					}
+					AppLogger.Log(fallbackMessage);
 				}
-				AppLogger.Log(fallbackMessage);
 			}
 		}
 
@@ -318,9 +333,9 @@ internal sealed class ScreenCaptureService : IDisposable
 
 		public static DesktopDuplicationCoordinator? AcquireForMonitor(int screenX, int screenY, string outputName)
 		{
+			LoadCrashHistoryOnce();
 			lock (_outputsLock)
 			{
-				LoadCrashHistoryOnce();
 				if (_duplicationDisabledForRun || _unavailableOutputs.Contains(outputName))
 				{
 					throw new InvalidOperationException("desktop duplication of " + outputName + " refused earlier in this run");
@@ -328,6 +343,20 @@ internal sealed class ScreenCaptureService : IDisposable
 				if (_sharedOutputs.TryGetValue(outputName, out DesktopDuplicationOutput? sharedOutput) && sharedOutput.TryAddReference())
 				{
 					return new DesktopDuplicationCoordinator(sharedOutput);
+				}
+			}
+			lock (_creationGate)
+			{
+				lock (_outputsLock)
+				{
+					if (_duplicationDisabledForRun || _unavailableOutputs.Contains(outputName))
+					{
+						throw new InvalidOperationException("desktop duplication of " + outputName + " refused earlier in this run");
+					}
+					if (_sharedOutputs.TryGetValue(outputName, out DesktopDuplicationOutput? existingOutput) && existingOutput.TryAddReference())
+					{
+						return new DesktopDuplicationCoordinator(existingOutput);
+					}
 				}
 				try
 				{
@@ -345,15 +374,21 @@ internal sealed class ScreenCaptureService : IDisposable
 					{
 						return null;
 					}
-					_sharedOutputs[outputName] = newOutput;
-					newOutput.TryAddReference();
+					lock (_outputsLock)
+					{
+						newOutput.TryAddReference();
+						_sharedOutputs[outputName] = newOutput;
+					}
 					return new DesktopDuplicationCoordinator(newOutput);
 				}
 				catch (Exception creationError)
 				{
 					if (IsUnsupportedDuplicationError(creationError.HResult))
 					{
-						_unavailableOutputs.Add(outputName);
+						lock (_outputsLock)
+						{
+							_unavailableOutputs.Add(outputName);
+						}
 					}
 					throw;
 				}
@@ -772,6 +807,8 @@ internal sealed class ScreenCaptureService : IDisposable
 
 	private nint _waitableTimer;
 
+	private nint[]? _waitHandles;
+
 	private static int _duplicationRetryLogCount;
 
 	public bool FreezeBackdrop { get; set; }
@@ -986,6 +1023,10 @@ internal sealed class ScreenCaptureService : IDisposable
 		if (_waitableTimer == 0)
 		{
 			_waitableTimer = Win32NativeApi.CreateWaitableTimerEx((nint)0, (nint)0, 2u, 2031619u);
+			if (_waitableTimer != 0)
+			{
+				_waitHandles = [_captureSignal.SafeWaitHandle.DangerousGetHandle(), _waitableTimer];
+			}
 		}
 		long relativeDueTime = -(long)((double)timeoutTicks * 10000000.0 / (double)Stopwatch.Frequency);
 		if (_waitableTimer == 0 || relativeDueTime >= 0 || !Win32NativeApi.SetWaitableTimer(_waitableTimer, ref relativeDueTime, 0, 0, 0, false))
@@ -993,11 +1034,7 @@ internal sealed class ScreenCaptureService : IDisposable
 			WaitForCaptureSignalOrTimeoutMilliseconds(timeoutMs);
 			return;
 		}
-		WaitForMultipleObjects(2u, new nint[2]
-		{
-			_captureSignal.SafeWaitHandle.DangerousGetHandle(),
-			_waitableTimer
-		}, false, (uint)(timeoutMs + 50));
+		WaitForMultipleObjects(2u, _waitHandles!, false, (uint)(timeoutMs + 50));
 	}
 
 	[DllImport("kernel32.dll", EntryPoint = "WaitForMultipleObjects")]
@@ -1362,6 +1399,7 @@ internal sealed class ScreenCaptureService : IDisposable
 		{
 			Win32NativeApi.CloseHandle(_waitableTimer);
 			_waitableTimer = 0;
+			_waitHandles = null;
 		}
 	}
 
@@ -1398,6 +1436,7 @@ internal sealed class ScreenCaptureService : IDisposable
 	public static void ResetCaptureBackends()
 	{
 		DesktopDuplicationCoordinator.ResetUnavailableOutputs();
+		WindowCaptureRegion.InvalidateMonitorBounds();
 		WindowCaptureService.ResetDeviceIfAdapterChanged();
 	}
 

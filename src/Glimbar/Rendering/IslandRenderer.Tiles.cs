@@ -10,6 +10,8 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private readonly SKColor[] _tileShineColors = new SKColor[5];
+	private readonly float[] _tileShineStops = new float[5];
 	private readonly Dictionary<(SKRect Bounds, SKColor Start, SKColor End), SKShader> _tileCornerGlowShaders = new();
 	private readonly Dictionary<(SKRect Bounds, SKColor Color), SKShader> _tileProgressShaders = new();
 
@@ -153,21 +155,18 @@ public sealed partial class IslandRenderer
 		float shinePosition = (animateShine ? ((float)(_animationClock * 0.6 % 1.0)) : (-1f));
 		if (animateShine)
 		{
-			using SKShader progressShader = SKShader.CreateLinearGradient(new SKPoint(fillBounds.Left, 0f), new SKPoint(fillBounds.Right, 0f), new SKColor[5]
-			{
-				stateColor,
-				stateColor,
-				BlendColor(stateColor, SKColors.White, 0.45f),
-				stateColor,
-				stateColor
-			}, new float[5]
-			{
-				0f,
-				Math.Max(0f, shinePosition - 0.15f),
-				shinePosition,
-				Math.Min(1f, shinePosition + 0.15f),
-				1f
-			}, SKShaderTileMode.Clamp);
+			_tileShineColors[0] = stateColor;
+			_tileShineColors[1] = stateColor;
+			_tileShineColors[2] = BlendColor(stateColor, SKColors.White, 0.45f);
+			_tileShineColors[3] = stateColor;
+			_tileShineColors[4] = stateColor;
+			_tileShineStops[0] = 0f;
+			_tileShineStops[1] = Math.Max(0f, shinePosition - 0.15f);
+			_tileShineStops[2] = shinePosition;
+			_tileShineStops[3] = Math.Min(1f, shinePosition + 0.15f);
+			_tileShineStops[4] = 1f;
+			using SKShader progressShader = SKShader.CreateLinearGradient(new SKPoint(fillBounds.Left, 0f), new SKPoint(fillBounds.Right, 0f),
+				_tileShineColors, _tileShineStops, SKShaderTileMode.Clamp);
 			_fillPaint.Color = GetContrastColor().WithAlpha(alpha);
 			_fillPaint.Shader = progressShader;
 			canvas.DrawRoundRect(fillBounds, radius, radius, _fillPaint);

@@ -41,6 +41,14 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 
 	private const float _audiblePeakThreshold = 0.001f;
 
+	private const double _activeScanIntervalSeconds = 1.0;
+
+	private const double _quietScanIntervalSeconds = 5.0;
+
+	private const int _activeScanIntervalMilliseconds = 1000;
+
+	private int _scanIntervalMilliseconds = _activeScanIntervalMilliseconds;
+
 	private List<MMDevice> _devices = new List<MMDevice>();
 
 	private readonly HashSet<string> _knownDeviceIds = new HashSet<string>();
@@ -52,6 +60,8 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 	private readonly HashSet<string> _reportedMicrophoneIds = new HashSet<string>();
 
 	private readonly Dictionary<string, double> _lastAudibleAt = new Dictionary<string, double>();
+
+	private readonly Dictionary<string, float> _peakLevels = new Dictionary<string, float>();
 
 	private MMDevice? _playingDevice;
 
@@ -367,11 +377,20 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 
 	public void QueueDeviceScanIfDue(double nowSeconds, bool keepShowingDefault)
 	{
-		if (_disposed || nowSeconds < _nextScanAt)
+		if (_disposed)
 		{
 			return;
 		}
-		_nextScanAt = nowSeconds + 1.0;
+		if (keepShowingDefault && Volatile.Read(ref _scanIntervalMilliseconds) != _activeScanIntervalMilliseconds)
+		{
+			Volatile.Write(ref _scanIntervalMilliseconds, _activeScanIntervalMilliseconds);
+			_nextScanAt = nowSeconds;
+		}
+		if (nowSeconds < _nextScanAt)
+		{
+			return;
+		}
+		_nextScanAt = nowSeconds + Volatile.Read(ref _scanIntervalMilliseconds) / 1000.0;
 		if (Interlocked.Exchange(ref _deviceScanInProgress, 1) == 0)
 			QueueDeviceScan(nowSeconds, keepShowingDefault);
 	}
@@ -404,7 +423,9 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 					ReloadDeviceList(nowSeconds, nowSeconds >= _nextDeviceRefreshAt);
 				}
 				string defaultDeviceId = _defaultDevice.ID;
-				Dictionary<string, float> peakLevels = new Dictionary<string, float>();
+				Dictionary<string, float> peakLevels = _peakLevels;
+				peakLevels.Clear();
+				bool anyAudible = false;
 				foreach (MMDevice endpoint in _devices)
 				{
 					try
@@ -420,10 +441,25 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 					if (peakLevels[endpoint.ID] > 0.001f)
 					{
 						_lastAudibleAt[endpoint.ID] = nowSeconds;
+						anyAudible = true;
 					}
 				}
+				bool recentlyAudible = anyAudible;
+				if (!recentlyAudible)
+				{
+					foreach (double last in _lastAudibleAt.Values)
+					{
+						if (nowSeconds - last < 3.0)
+						{
+							recentlyAudible = true;
+							break;
+						}
+					}
+				}
+				Volatile.Write(ref _scanIntervalMilliseconds,
+					(int)Math.Round((keepShowingDefault || recentlyAudible ? _activeScanIntervalSeconds : _quietScanIntervalSeconds) * 1000.0));
 				string? selectedId = ChooseDevice(defaultDeviceId, peakLevels, nowSeconds);
-				MMDevice? selected = selectedId is null ? null : _devices.FirstOrDefault(device => device.ID == selectedId);
+				MMDevice? selected = FindDeviceById(selectedId);
 				if (selected == _playingDevice)
 				{
 					if (_playingDevice is { } playing)
@@ -488,7 +524,7 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 			{
 				return candidateId;
 			}
-			MMDevice? candidate = _devices.FirstOrDefault((MMDevice device) => device.ID == candidateId);
+			MMDevice? candidate = FindDeviceById(candidateId);
 			if (candidate == null || !IsMicrophoneOutput(candidate))
 			{
 				break;
@@ -530,9 +566,25 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 			DisposeDevice(removedDevice);
 		}
 		_devices = activeDevices;
-		_playingDevice = ((playingDeviceId == null) ? null : _devices.FirstOrDefault((MMDevice device) => device.ID == playingDeviceId));
+		_playingDevice = FindDeviceById(playingDeviceId);
 		_knownDeviceIds.Clear();
 		_nextDeviceRefreshAt = nowSeconds + 300.0;
+	}
+
+	private MMDevice? FindDeviceById(string? deviceId)
+	{
+		if (deviceId is null)
+		{
+			return null;
+		}
+		foreach (MMDevice device in _devices)
+		{
+			if (device.ID == deviceId)
+			{
+				return device;
+			}
+		}
+		return null;
 	}
 
 	private bool IsMicrophoneOutput(MMDevice device)

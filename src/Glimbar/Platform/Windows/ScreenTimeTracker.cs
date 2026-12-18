@@ -68,6 +68,8 @@ internal sealed class ScreenTimeTracker
 
 	public AppTimeLog AppTimeLog => _log.AdvanceToDay(DateOnly.FromDateTime(DateTime.Now));
 
+	public bool IsSampleDue() => _lastSample is not { } lastSample || DateTime.Now - lastSample >= MinSampleInterval;
+
 	public void SampleForegroundApp(string processName, int processId, bool isGame, bool isMediaPlaying)
 	{
 		DateTime now = DateTime.Now;

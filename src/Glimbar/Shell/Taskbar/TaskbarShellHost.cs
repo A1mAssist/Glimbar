@@ -130,6 +130,7 @@ internal sealed partial class TaskbarShellHost : IDisposable
 	{
 		_iconSize = iconSize;
 		_dispatcher = GetOrCreateShellDispatcher();
+		_storeBadgeReader.Changed += OnStoreBadgesChanged;
 		_dispatcher.BeginInvoke(new Action(ScheduleShellInitialization));
 	}
 
@@ -192,7 +193,6 @@ internal sealed partial class TaskbarShellHost : IDisposable
 			UpdateSubscriptions();
 			RefreshTaskbarWindowPlacement();
 			StartTrayVisibilityWatch();
-			StartRefreshTimer();
 			RefreshShellState();
 		}
 		catch (Exception exception)
@@ -254,7 +254,10 @@ internal sealed partial class TaskbarShellHost : IDisposable
 	{
 		_stopped = true;
 		StopNetworkIconWorker();
-		_refreshTimer?.Stop();
+		_storeBadgeReader.Changed -= OnStoreBadgesChanged;
+		_storeBadgeReader.Dispose();
+		StopRefreshTimer();
+		_refreshTimer = null;
 		_trayStartTimer?.Stop();
 		_trayStartTimer = null;
 		StopTrayCheck();

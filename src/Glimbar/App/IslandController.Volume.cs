@@ -1,4 +1,3 @@
-using System.Linq;
 using System.Threading;
 using Glimbar.Windowing;
 using Glimbar.Scene;
@@ -51,16 +50,51 @@ internal sealed partial class IslandController
 		}
 	}
 
-	private bool IsVolumeHudActive(double nowSeconds) =>
-		Volatile.Read(ref _hudRequest)?.Kind == HudKind.Volume ||
-		(_hudKind == HudKind.Volume && (_hudVisibleUntil > nowSeconds ||
-			_islandWindows.Any(window => window.PanelController.HudProgress > 0.001f)));
+	private bool IsVolumeHudActive(double nowSeconds)
+	{
+		if (Volatile.Read(ref _hudRequest)?.Kind == HudKind.Volume)
+			return true;
+		if (_hudKind != HudKind.Volume)
+			return false;
+		if (_hudVisibleUntil > nowSeconds)
+			return true;
+		foreach (IslandWindow window in _islandWindows)
+		{
+			if (window.PanelController.HudProgress > 0.001f)
+				return true;
+		}
+		return false;
+	}
 
-	private bool HasOpenControlsPanel() => _islandWindows.Any(IsControlsPanelOpen);
+	private bool HasOpenControlsPanel()
+	{
+		foreach (IslandWindow window in _islandWindows)
+		{
+			if (IsControlsPanelOpen(window))
+				return true;
+		}
+		return false;
+	}
 
-	private bool HasOpenVolumeControl() => _islandWindows.Any(window => IsControlsPanelOpen(window) || IsMediaPanelOpen(window));
+	private bool HasOpenVolumeControl()
+	{
+		foreach (IslandWindow window in _islandWindows)
+		{
+			if (IsControlsPanelOpen(window) || IsMediaPanelOpen(window))
+				return true;
+		}
+		return false;
+	}
 
-	private bool HasOpenMediaPanel() => _islandWindows.Any(IsMediaPanelOpen);
+	private bool HasOpenMediaPanel()
+	{
+		foreach (IslandWindow window in _islandWindows)
+		{
+			if (IsMediaPanelOpen(window))
+				return true;
+		}
+		return false;
+	}
 
 	private static bool IsControlsPanelOpen(IslandWindow window) =>
 		!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == CardPanel.Controls;

@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -44,19 +45,56 @@ public static class ProxyApiParser
 	public static bool TryParseMode(string json, out ProxyMode mode)
 	{
 		mode = ProxyMode.Rule;
+		byte[]? rented = null;
 		try
 		{
-			using JsonDocument document = JsonDocument.Parse(json);
-			if (document.RootElement.ValueKind != JsonValueKind.Object
-				|| !document.RootElement.TryGetProperty("mode", out JsonElement modeElement)
-				|| modeElement.ValueKind != JsonValueKind.String)
+			int count = Encoding.UTF8.GetByteCount(json);
+			Span<byte> utf8 = count <= 1024 ? stackalloc byte[1024] : (rented = ArrayPool<byte>.Shared.Rent(count));
+			Encoding.UTF8.GetBytes(json, utf8);
+			Utf8JsonReader reader = new(utf8[..count]);
+			if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
 				return false;
-			mode = ParseModeValue(modeElement.GetString());
+			bool found = false;
+			ProxyMode parsed = ProxyMode.Rule;
+			while (reader.Read())
+			{
+				if (reader.TokenType != JsonTokenType.PropertyName)
+					continue;
+				bool isMode = reader.ValueTextEquals("mode"u8);
+				if (!reader.Read())
+					return false;
+				if (isMode)
+				{
+					if (reader.TokenType == JsonTokenType.String)
+					{
+						parsed = ParseModeValue(reader.GetString());
+						found = true;
+					}
+					else
+					{
+						found = false;
+						if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+							reader.Skip();
+					}
+				}
+				else if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+				{
+					reader.Skip();
+				}
+			}
+			if (reader.Read() || !found)
+				return false;
+			mode = parsed;
 			return true;
 		}
 		catch (JsonException)
 		{
 			return false;
+		}
+		finally
+		{
+			if (rented is not null)
+				ArrayPool<byte>.Shared.Return(rented);
 		}
 	}
 
@@ -64,18 +102,49 @@ public static class ProxyApiParser
 	{
 		uploadTotal = 0;
 		downloadTotal = 0;
+		byte[]? rented = null;
 		try
 		{
-			using JsonDocument document = JsonDocument.Parse(json);
-			if (document.RootElement.ValueKind != JsonValueKind.Object)
+			int count = Encoding.UTF8.GetByteCount(json);
+			Span<byte> utf8 = count <= 1024 ? stackalloc byte[1024] : (rented = ArrayPool<byte>.Shared.Rent(count));
+			Encoding.UTF8.GetBytes(json, utf8);
+			Utf8JsonReader reader = new(utf8[..count]);
+			if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
 				return false;
-			uploadTotal = ReadInt64(document.RootElement, "uploadTotal");
-			downloadTotal = ReadInt64(document.RootElement, "downloadTotal");
+			while (reader.Read())
+			{
+				if (reader.TokenType != JsonTokenType.PropertyName)
+					continue;
+				bool isUpload = reader.ValueTextEquals("uploadTotal"u8);
+				bool isDownload = reader.ValueTextEquals("downloadTotal"u8);
+				if (!reader.Read())
+					return false;
+				if (!isUpload && !isDownload)
+				{
+					if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+						reader.Skip();
+					continue;
+				}
+				long value = reader.TokenType == JsonTokenType.Number && reader.TryGetInt64(out long number)
+					? Math.Max(0, number)
+					: 0;
+				if (isUpload)
+					uploadTotal = value;
+				else
+					downloadTotal = value;
+			}
+			if (reader.Read())
+				return false;
 			return true;
 		}
 		catch (JsonException)
 		{
 			return false;
+		}
+		finally
+		{
+			if (rented is not null)
+				ArrayPool<byte>.Shared.Return(rented);
 		}
 	}
 
@@ -321,13 +390,6 @@ public static class ProxyApiParser
 	}
 
 	private static int? DirectDelay(ProxyEntry entry) => entry.DelayMs;
-
-	private static long ReadInt64(JsonElement element, string name)
-	{
-		return element.TryGetProperty(name, out JsonElement value)
-			&& value.ValueKind == JsonValueKind.Number
-			&& value.TryGetInt64(out long number) ? Math.Max(0, number) : 0;
-	}
 
 	private sealed record ProxyEntry(string Name, string Type, string Now, List<string>? All, int? DelayMs)
 	{

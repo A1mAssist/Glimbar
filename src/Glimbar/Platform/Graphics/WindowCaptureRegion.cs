@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Glimbar.Core.Clipboard;
 using Glimbar.Windowing;
 using SkiaSharp;
@@ -37,6 +38,11 @@ internal sealed class WindowCaptureRegion : IDisposable
 
 	private const double MinimumBoostedFrameRate = 60.0;
 	private const int CaptureExpansion = 160;
+	private const long MonitorRefreshIntervalMs = 1000L;
+
+	private static readonly object MonitorBoundsLock = new();
+	private static PixelRect[] _monitorBounds = [];
+	private static long _monitorBoundsCheckedAt;
 
 	private readonly object _lifecycleGate = new();
 	private readonly int _padding;
@@ -198,17 +204,46 @@ internal sealed class WindowCaptureRegion : IDisposable
 			return default;
 		}
 
-		IReadOnlyList<PixelRect> monitorBounds = Win32NativeApi.EnumerateMonitors().ConvertAll(
-			static monitor => new PixelRect(
-				monitor.Bounds.Left,
-				monitor.Bounds.Top,
-				monitor.Bounds.Right - monitor.Bounds.Left,
-				monitor.Bounds.Bottom - monitor.Bounds.Top));
-
-		var captureBounds = FitCaptureToMonitors(windowBounds, monitorBounds);
+		var captureBounds = FitCaptureToMonitors(windowBounds, GetMonitorBounds());
 		return WindowCaptureService.IsWindowCaptureEnabled()
 			? ExpandCaptureBounds(captureBounds, windowBounds)
 			: captureBounds;
+	}
+
+	private static PixelRect[] GetMonitorBounds()
+	{
+		long now = Environment.TickCount64;
+		long checkedAt = Volatile.Read(ref _monitorBoundsCheckedAt);
+		PixelRect[] cached = Volatile.Read(ref _monitorBounds);
+		if (cached.Length > 0 && now - checkedAt < MonitorRefreshIntervalMs)
+		{
+			return cached;
+		}
+		lock (MonitorBoundsLock)
+		{
+			now = Environment.TickCount64;
+			cached = _monitorBounds;
+			if (cached.Length > 0 && now - _monitorBoundsCheckedAt < MonitorRefreshIntervalMs)
+			{
+				return cached;
+			}
+			var monitors = Win32NativeApi.EnumerateMonitors();
+			var bounds = new PixelRect[monitors.Count];
+			for (int i = 0; i < monitors.Count; i++)
+			{
+				NativeRect monitorRect = monitors[i].Bounds;
+				bounds[i] = new PixelRect(monitorRect.Left, monitorRect.Top,
+					monitorRect.Right - monitorRect.Left, monitorRect.Bottom - monitorRect.Top);
+			}
+			Volatile.Write(ref _monitorBounds, bounds);
+			Volatile.Write(ref _monitorBoundsCheckedAt, now);
+			return bounds;
+		}
+	}
+
+	internal static void InvalidateMonitorBounds()
+	{
+		Volatile.Write(ref _monitorBoundsCheckedAt, 0L);
 	}
 
 	internal static (int X, int Y, int Width, int Height) FitCaptureToMonitors(

@@ -11,6 +11,8 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
+	private readonly record struct TranscriptTitleCache(string Name, double CheckedAt, long Length, long ModifiedTicks);
+
 	private void RefreshAgentTranscriptTitles(double nowSeconds)
 	{
 		if (_refreshingTranscriptTitles)
@@ -24,24 +26,54 @@ internal sealed partial class IslandController
 			{
 				continue;
 			}
-			(string, double) tuple = (_transcriptTitlesByPath.TryGetValue(transcriptPath, out (string, double) value) ? value : ("", double.NegativeInfinity));
+			TranscriptTitleCache cached = _transcriptTitlesByPath.TryGetValue(transcriptPath, out TranscriptTitleCache value)
+				? value
+				: new TranscriptTitleCache("", double.NegativeInfinity, -1, 0);
 			bool codex = item.Agent == AgentKind.Codex;
-			if (nowSeconds - tuple.Item2 < (codex ? 3.0 : ((tuple.Item1.Length > 0) ? 30.0 : 3.0)))
+			if (nowSeconds - cached.CheckedAt < (codex ? 3.0 : ((cached.Name.Length > 0) ? 30.0 : 3.0)))
 			{
 				continue;
 			}
-			_transcriptTitlesByPath[transcriptPath] = (tuple.Item1, nowSeconds);
+			_transcriptTitlesByPath[transcriptPath] = cached with { CheckedAt = nowSeconds };
 			_refreshingTranscriptTitles = true;
 			Task.Run(() =>
 			{
+				bool redraw = true;
 				try
 				{
-					string sessionName = codex ? CodexThreadTitles.Find(item.SessionId) : TextFilePreviewReader.ReadSessionName(transcriptPath);
-					if (sessionName != tuple.Item1)
+					var file = new FileInfo(transcriptPath);
+					if (codex)
 					{
+						string threadName = CodexThreadTitles.Find(item.SessionId);
+						if (threadName == cached.Name)
+						{
+							redraw = false;
+							return;
+						}
+						long transcriptLength = file.Exists ? file.Length : 0;
+						long transcriptModified = file.Exists ? file.LastWriteTimeUtc.Ticks : 0;
 						PostToMainThread(() =>
 						{
-							UpdateAgentTranscriptTitle(transcriptPath, sessionName, nowSeconds);
+							UpdateAgentTranscriptTitle(transcriptPath, threadName, nowSeconds, transcriptLength, transcriptModified);
+						});
+					}
+					else
+					{
+						if (!file.Exists)
+						{
+							throw new FileNotFoundException("Transcript is not there", transcriptPath);
+						}
+						long length = file.Length;
+						long modifiedTicks = file.LastWriteTimeUtc.Ticks;
+						if (length == cached.Length && modifiedTicks == cached.ModifiedTicks)
+						{
+							redraw = false;
+							return;
+						}
+						string sessionName = TextFilePreviewReader.ReadSessionName(transcriptPath);
+						PostToMainThread(() =>
+						{
+							UpdateAgentTranscriptTitle(transcriptPath, sessionName, nowSeconds, length, modifiedTicks);
 						});
 					}
 				}
@@ -59,7 +91,10 @@ internal sealed partial class IslandController
 				finally
 				{
 					_refreshingTranscriptTitles = false;
-					InvalidateIsland();
+					if (redraw)
+					{
+						InvalidateIsland();
+					}
 				}
 			});
 			break;
@@ -78,10 +113,12 @@ internal sealed partial class IslandController
 		}
 	}
 
-	private void UpdateAgentTranscriptTitle(string path, string title, double nowSeconds)
+	private void UpdateAgentTranscriptTitle(string path, string title, double nowSeconds, long length, long modifiedTicks)
 	{
 		_missingTranscriptPaths.Remove(path);
-		_transcriptTitlesByPath[path] = (title, nowSeconds);
+		string previousName = _transcriptTitlesByPath.TryGetValue(path, out TranscriptTitleCache previous) ? previous.Name : "";
+		_transcriptTitlesByPath[path] = new TranscriptTitleCache(title, nowSeconds, length, modifiedTicks);
+		bool pruned = false;
 		if (_transcriptTitlesByPath.Count > 32)
 		{
 			HashSet<string> activeTranscriptPaths = (from session in _agentSessions.Sessions
@@ -89,8 +126,21 @@ internal sealed partial class IslandController
 			foreach (string item in _transcriptTitlesByPath.Keys.Where((string item) => !activeTranscriptPaths.Contains(item)).ToList())
 			{
 				_transcriptTitlesByPath.Remove(item);
+				pruned = true;
 			}
 		}
-		_agentTitles = _transcriptTitlesByPath.Where((KeyValuePair<string, (string Name, double CheckedAt)> keyValuePair) => keyValuePair.Value.Name.Length > 0).ToDictionary((KeyValuePair<string, (string Name, double CheckedAt)> keyValuePair) => keyValuePair.Key, (KeyValuePair<string, (string Name, double CheckedAt)> keyValuePair) => keyValuePair.Value.Name);
+		if (previousName == title && !pruned)
+		{
+			return;
+		}
+		var titles = new Dictionary<string, string>();
+		foreach (var pair in _transcriptTitlesByPath)
+		{
+			if (pair.Value.Name.Length > 0)
+			{
+				titles[pair.Key] = pair.Value.Name;
+			}
+		}
+		_agentTitles = titles;
 	}
 }

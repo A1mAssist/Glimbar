@@ -32,6 +32,20 @@ internal sealed partial class AltTabRingController
 	private const long RecoveryIntervalMilliseconds = 1000L;
 	private long _nextRecoveryTick;
 	private int _recoveryFailures;
+	private readonly List<(float Width, float Height)> _cardSizes = new(16);
+	private readonly Dictionary<nint, CachedIconBitmap> _framePictures = new();
+	private readonly (float X, float Y, float U, float V)[] _shadowVertices = new (float, float, float, float)[16];
+	private readonly SKPoint[] _shadowPositions = new SKPoint[16];
+	private readonly SKPoint[] _shadowTextureCoordinates = new SKPoint[16];
+	private readonly SKPaint _shadowPaint = new();
+	private readonly SKPaint _darkenPaint = new() { IsAntialias = true };
+	private readonly SKPaint _outlinePaint = new() { IsAntialias = true, Style = SKPaintStyle.Stroke };
+	private readonly SKPaint _picturePaint = new();
+	private readonly SKPaint _placeholderBackgroundPaint = new() { IsAntialias = true };
+	private readonly SKPaint _placeholderForegroundPaint = new() { IsAntialias = true };
+	private readonly SKPaint _selectedTitlePaint = new() { IsAntialias = true };
+	private readonly SKPath _cardPath = new();
+	private readonly SKRoundRect _pictureClip = new();
 
 	public bool TryRenderFrame()
 	{
@@ -98,27 +112,40 @@ internal sealed partial class AltTabRingController
 		float width = _monitorBounds.Width;
 		float height = _monitorBounds.Height;
 		canvas.Clear(SKColors.Black.WithAlpha((byte)(255f * BackdropOpacity * _opacity)));
-		List<(float, float)> sizes = _windows.Select((RingWindow window) => (Width: window.Width, Height: window.Height)).ToList();
-		IReadOnlyList<SwitcherCard> cards = SwitcherLayout.BuildCards(SwitcherStyle, sizes, _animatedIndex, width, height);
-		Dictionary<nint, CachedIconBitmap> pictures;
+		_cardSizes.Clear();
+		for (int index = 0; index < _windows.Count; index++)
+		{
+			RingWindow window = _windows[index];
+			_cardSizes.Add((window.Width, window.Height));
+		}
+		IReadOnlyList<SwitcherCard> cards = SwitcherLayout.BuildCards(SwitcherStyle, _cardSizes, _animatedIndex, width, height);
 		using (_cacheLock.EnterScope())
 		{
-			pictures = new Dictionary<nint, CachedIconBitmap>(_pictures);
+			_framePictures.Clear();
+			foreach ((nint handle, CachedIconBitmap picture) in _pictures)
+			{
+				_framePictures[handle] = picture;
+			}
 		}
-		using SKPaint shadowPaint = new SKPaint
-		{
-			Shader = (_shadowShader ?? (_shadowShader = CreateShadowShader()))
-		};
+		_shadowPaint.Shader = _shadowShader ??= CreateShadowShader();
 		foreach (SwitcherCard card in cards)
 		{
 			RingWindow window = _windows[card.Index];
 			float alpha = _opacity * card.Alpha;
-			using SKPath path = CreateCardPath(card.Corners);
+#pragma warning disable CS0618 // Reuse one native path instead of building one for every card.
+			_cardPath.Rewind();
+			_cardPath.MoveTo(card.Corners[0].X, card.Corners[0].Y);
+			for (int cornerIndex = 1; cornerIndex < 4; cornerIndex++)
+			{
+				_cardPath.LineTo(card.Corners[cornerIndex].X, card.Corners[cornerIndex].Y);
+			}
+			_cardPath.Close();
+#pragma warning restore CS0618
 			if (!ShouldSkipShadow())
 			{
-				DrawCardShadow(canvas, card, shadowPaint, alpha);
+				DrawCardShadow(canvas, card, _shadowPaint, alpha);
 			}
-			if (pictures.TryGetValue(window.Handle, out var picture))
+			if (_framePictures.TryGetValue(window.Handle, out var picture))
 			{
 				DrawCardPicture(canvas, picture.GetImage(CardGeometry.ComputeCardWidth(card.Corners)), card, alpha);
 			}
@@ -128,23 +155,14 @@ internal sealed partial class AltTabRingController
 			}
 			if (card.Light < 1f)
 			{
-				using SKPaint paint = new SKPaint
-				{
-					Color = SKColors.Black.WithAlpha((byte)(255f * (1f - card.Light) * alpha)),
-					IsAntialias = true
-				};
-				canvas.DrawPath(path, paint);
+				_darkenPaint.Color = SKColors.Black.WithAlpha((byte)(255f * (1f - card.Light) * alpha));
+				canvas.DrawPath(_cardPath, _darkenPaint);
 			}
 			if (card.Index == GetSelectedIndex() && MathF.Abs(_targetIndex - _animatedIndex) < 0.35f)
 			{
-				using SKPaint outline = new SKPaint
-				{
-					Color = SKColors.White.WithAlpha((byte)(176f * alpha)),
-					IsAntialias = true,
-					Style = SKPaintStyle.Stroke,
-					StrokeWidth = 2f * _dpiScale
-				};
-				canvas.DrawPath(path, outline);
+				_outlinePaint.Color = SKColors.White.WithAlpha((byte)(176f * alpha));
+				_outlinePaint.StrokeWidth = 2f * _dpiScale;
+				canvas.DrawPath(_cardPath, _outlinePaint);
 			}
 		}
 		DrawSelectedTitle(canvas, width, height);
@@ -169,25 +187,70 @@ internal sealed partial class AltTabRingController
 
 	private void DrawCardShadow(SKCanvas canvas, SwitcherCard card, SKPaint paint, float alpha)
 	{
-		(float, float, float, float)[] shadow = TextureRegion.BuildVertices(card.Corners, ShadowPaddingDip * _dpiScale);
-		using SKVertices vertices = SKVertices.CreateCopy(SKVertexMode.Triangles, Array.ConvertAll(shadow, ((float X, float Y, float U, float V) positionRect) => new SKPoint(positionRect.X, positionRect.Y + ShadowOffsetDip * _dpiScale)), Array.ConvertAll(shadow, ((float X, float Y, float U, float V) sizeRect) => new SKPoint(sizeRect.U * ShadowTextureSize, sizeRect.V * ShadowTextureSize)), null, ShadowIndices);
+		FillShadowVertices(card.Corners);
+		float shadowOffset = ShadowOffsetDip * _dpiScale;
+		for (int index = 0; index < _shadowVertices.Length; index++)
+		{
+			(float x, float y, float u, float v) = _shadowVertices[index];
+			_shadowPositions[index] = new SKPoint(x, y + shadowOffset);
+			_shadowTextureCoordinates[index] = new SKPoint(u * ShadowTextureSize, v * ShadowTextureSize);
+		}
+		using SKVertices vertices = SKVertices.CreateCopy(SKVertexMode.Triangles, _shadowPositions, _shadowTextureCoordinates, null, ShadowIndices);
 		paint.Color = SKColors.Black.WithAlpha((byte)(112f * alpha));
 		canvas.DrawVertices(vertices, SKBlendMode.Modulate, paint);
 	}
 
-	private bool ShouldSkipShadow() => _renderer.UsesSoftwareAdapter || DisableShadows;
-
-	private static SKPath CreateCardPath(IReadOnlyList<(float X, float Y)> corners)
+	private void FillShadowVertices(IReadOnlyList<(float X, float Y)> corners)
 	{
-		using var path = new SKPathBuilder();
-		path.MoveTo(corners[0].X, corners[0].Y);
-		for (int index = 1; index < 4; index++)
+		float slant = ShadowPaddingDip * _dpiScale;
+		float edgeSlant = slant * TextureRegion.SlantMultiplier;
+		Span<float> columnAt = stackalloc float[4];
+		Span<float> columnU = stackalloc float[4];
+		Span<float> rowAt = stackalloc float[4];
+		Span<float> rowU = stackalloc float[4];
+		FillEdgeIntersections((Distance(corners[0], corners[1]) + Distance(corners[3], corners[2])) * 0.5f, edgeSlant, columnAt, columnU);
+		FillEdgeIntersections((Distance(corners[0], corners[3]) + Distance(corners[1], corners[2])) * 0.5f, edgeSlant, rowAt, rowU);
+		for (int row = 0; row < 4; row++)
 		{
-			path.LineTo(corners[index].X, corners[index].Y);
+			float y = rowAt[row];
+			float v = rowU[row];
+			for (int column = 0; column < 4; column++)
+			{
+				float x = columnAt[column];
+				float u = columnU[column];
+				float topLeft = (1f - x) * (1f - y);
+				float topRight = x * (1f - y);
+				float bottomRight = x * y;
+				float bottomLeft = (1f - x) * y;
+				_shadowVertices[row * 4 + column] = (
+					topLeft * corners[0].X + topRight * corners[1].X + bottomRight * corners[2].X + bottomLeft * corners[3].X,
+					topLeft * corners[0].Y + topRight * corners[1].Y + bottomRight * corners[2].Y + bottomLeft * corners[3].Y,
+					u, v);
+			}
 		}
-		path.Close();
-		return path.Detach();
 	}
+
+	private static void FillEdgeIntersections(float length, float slant, Span<float> at, Span<float> inPicture)
+	{
+		length = MathF.Max(1f, length);
+		float inset = MathF.Min(slant, length / 2f);
+		float textureInset = (slant + inset) / (4f * slant);
+		at[0] = (0f - slant) / length;
+		inPicture[0] = 0f;
+		at[1] = inset / length;
+		inPicture[1] = textureInset;
+		at[2] = 1f - inset / length;
+		inPicture[2] = 1f - textureInset;
+		at[3] = 1f + slant / length;
+		inPicture[3] = 1f;
+	}
+
+	private static float Distance((float X, float Y) pointA, (float X, float Y) pointB)
+	{
+		return MathF.Sqrt((pointB.X - pointA.X) * (pointB.X - pointA.X) + (pointB.Y - pointA.Y) * (pointB.Y - pointA.Y));
+	}
+
+	private bool ShouldSkipShadow() => _renderer.UsesSoftwareAdapter || DisableShadows;
 
 	private void DrawCardPicture(SKCanvas canvas, SKImage image, SwitcherCard card, float alpha)
 	{
@@ -198,15 +261,12 @@ internal sealed partial class AltTabRingController
 		float radius = 12f * (float)image.Width / MathF.Max(1f, card.Corners[1].X - card.Corners[0].X) * _dpiScale;
 		if (!DisableClipping)
 		{
-			using var clip = new SKRoundRect(SKRect.Create(image.Width, image.Height), radius);
-			canvas.ClipRoundRect(clip, SKClipOperation.Intersect, antialias: true);
+			_pictureClip.SetRect(SKRect.Create(image.Width, image.Height), radius, radius);
+			canvas.ClipRoundRect(_pictureClip, SKClipOperation.Intersect, antialias: true);
 		}
-		using SKPaint paint = new SKPaint
-		{
-			Color = SKColors.White.WithAlpha((byte)(255f * alpha))
-		};
+		_picturePaint.Color = SKColors.White.WithAlpha((byte)(255f * alpha));
 		bool downsample = CardGeometry.ComputeCardWidth(card.Corners) < (float)image.Width * 0.5f;
-		canvas.DrawImage(image, 0f, 0f, new SKSamplingOptions(SKFilterMode.Linear, downsample ? SKMipmapMode.Linear : SKMipmapMode.None), paint);
+		canvas.DrawImage(image, 0f, 0f, new SKSamplingOptions(SKFilterMode.Linear, downsample ? SKMipmapMode.Linear : SKMipmapMode.None), _picturePaint);
 		canvas.Restore();
 	}
 
@@ -216,12 +276,8 @@ internal sealed partial class AltTabRingController
 		SKMatrix matrix = new SKMatrix(transform.ScaleX, transform.SkewX, transform.TransX, transform.SkewY, transform.ScaleY, transform.TransY, transform.Persp0, transform.Persp1, transform.Persp2);
 		canvas.Save();
 		canvas.Concat(in matrix);
-		using SKPaint paint = new SKPaint
-		{
-			Color = new SKColor(38, 38, 43).WithAlpha((byte)(255f * alpha)),
-			IsAntialias = true
-		};
-		canvas.DrawRoundRect(SKRect.Create(800f, 500f), 22f, 22f, paint);
+		_placeholderBackgroundPaint.Color = new SKColor(38, 38, 43).WithAlpha((byte)(255f * alpha));
+		canvas.DrawRoundRect(SKRect.Create(800f, 500f), 22f, 22f, _placeholderBackgroundPaint);
 		SKImage? icon = null;
 		string? program = window.Program;
 		if (program != null)
@@ -231,16 +287,12 @@ internal sealed partial class AltTabRingController
 				_appIcons.TryGetValue(program, out icon);
 			}
 		}
-		using SKPaint foregroundPaint = new SKPaint
-		{
-			Color = SKColors.White.WithAlpha((byte)(230f * alpha)),
-			IsAntialias = true
-		};
+		_placeholderForegroundPaint.Color = SKColors.White.WithAlpha((byte)(230f * alpha));
 		if (icon != null)
 		{
-			canvas.DrawImage(icon, SKRect.Create(336f, 150f, 128f, 128f), new SKSamplingOptions(SKCubicResampler.Mitchell), foregroundPaint);
+			canvas.DrawImage(icon, SKRect.Create(336f, 150f, 128f, 128f), new SKSamplingOptions(SKCubicResampler.Mitchell), _placeholderForegroundPaint);
 		}
-		_textShaper.DrawText(canvas, _textShaper.Ellipsize(window.Title, _cardFont, 720f), 400f, 340f, SKTextAlign.Center, _cardFont, foregroundPaint);
+		_textShaper.DrawText(canvas, _textShaper.Ellipsize(window.Title, _cardFont, 720f), 400f, 340f, SKTextAlign.Center, _cardFont, _placeholderForegroundPaint);
 		canvas.Restore();
 	}
 
@@ -252,12 +304,8 @@ internal sealed partial class AltTabRingController
 		}
 		string title = _windows[GetSelectedIndex()].Title;
 		_titleFont.Size = 22f * _dpiScale;
-		using SKPaint paint = new SKPaint
-		{
-			Color = SKColors.White.WithAlpha((byte)(242f * _opacity)),
-			IsAntialias = true
-		};
-		_textShaper.DrawText(canvas, _textShaper.Ellipsize(title, _titleFont, width * 0.6f), width / 2f, height * 0.9f, SKTextAlign.Center, _titleFont, paint);
+		_selectedTitlePaint.Color = SKColors.White.WithAlpha((byte)(242f * _opacity));
+		_textShaper.DrawText(canvas, _textShaper.Ellipsize(title, _titleFont, width * 0.6f), width / 2f, height * 0.9f, SKTextAlign.Center, _titleFont, _selectedTitlePaint);
 	}
 
 	public void CheckForAdapterChange()

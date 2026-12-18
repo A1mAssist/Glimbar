@@ -205,6 +205,7 @@ internal sealed partial class TaskbarOverlayController
 		_lastFrameHadFileDrag = IsDraggingFiles();
 		_lastFileDragPoint = _fileDropTarget?.DragPoint ?? default(NativePoint);
 		_renderer.UseDisplayPixelGeometry = _taskbarRenderer.CanUseDisplayPixelGeometry();
+		_taskbarRenderer.UseCpuChroma = _renderer.UsesSoftwareAdapter || D3D12CompositionRenderer.IsSoftwareRenderingForced();
 		try
 		{
 			// RenderFrame invokes the draw callback synchronously or skips a busy frame.

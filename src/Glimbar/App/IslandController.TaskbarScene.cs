@@ -144,7 +144,7 @@ internal sealed partial class IslandController
 				_nextKeyboardLayoutsRefreshAt = nowSeconds + LoadedLayoutsRefreshSeconds;
 				_keyboardLoadedLayouts = KeyboardLayoutService.GetLoadedLayouts();
 			}
-			nint foreground = _loopForeignForegroundWindow;
+			nint foreground = GetLoopForeignForegroundWindow();
 			if (foreground == 0)
 				foreground = _primaryTaskbarOverlay?.LastPolledForegroundWindow ?? 0;
 			long[] loadedLayouts = _keyboardLoadedLayouts;

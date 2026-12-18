@@ -5,6 +5,9 @@ namespace Glimbar.Shell.Taskbar;
 
 public sealed partial class TaskbarOverlayRenderer
 {
+	private static readonly float[] AttentionGlowStops = [0f, 1f];
+	private readonly SKColor[] _attentionGlowColors = new SKColor[2];
+	private SKPaint? _attentionGlowPaint;
 	private const float AttentionPulseRate = 0.4f;
 	private const float AttentionStartPhase = 0.25f;
 	private const float AttentionReducedMotionPulse = 0.82f;
@@ -86,21 +89,21 @@ public sealed partial class TaskbarOverlayRenderer
 		float center = iconBounds.MidX;
 		float middle = iconBounds.MidY;
 		float radius = iconBounds.Width * (0.9f + 0.35f * pulse);
+		_attentionGlowColors[0] = AttentionColor.WithAlpha((byte)MathF.Round(46f * pulse));
+		_attentionGlowColors[1] = AttentionColor.WithAlpha(0);
 		var gradient = SKShader.CreateRadialGradient(
 			new SKPoint(center, middle),
 			radius,
-			new SKColor[] { AttentionColor.WithAlpha((byte)MathF.Round(46f * pulse)), AttentionColor.WithAlpha(0) },
-			new float[] { 0f, 1f },
+			_attentionGlowColors,
+			AttentionGlowStops,
 			SKShaderTileMode.Clamp);
 		using (gradient)
 		{
-			using var glow = new SKPaint
-			{
-				Shader = gradient,
-				IsAntialias = true
-			};
+			_attentionGlowPaint ??= new SKPaint { IsAntialias = true };
+			_attentionGlowPaint.Shader = gradient;
 			var area = SKRect.Create(center - radius, middle - radius, radius * 2f, radius * 2f);
-			canvas.DrawRect(area, glow);
+			canvas.DrawRect(area, _attentionGlowPaint);
+			_attentionGlowPaint.Shader = null;
 		}
 	}
 }

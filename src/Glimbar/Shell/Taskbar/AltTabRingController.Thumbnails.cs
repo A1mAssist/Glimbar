@@ -24,8 +24,15 @@ internal sealed partial class AltTabRingController
 	{
 		if (_selecting && _visible && _windows.Count > 0 && MathF.Abs(_targetIndex - _animatedIndex) < 0.001f && SwitcherStyle != "flip")
 		{
-			RingWindow selectedWindow = _windows[GetSelectedIndex()];
-			IReadOnlyList<SwitcherCard> cards = SwitcherLayout.BuildCards(SwitcherStyle, _windows.Select((RingWindow window) => (Width: window.Width, Height: window.Height)).ToList(), _animatedIndex, _monitorBounds.Width, _monitorBounds.Height);
+			int selectedIndex = GetSelectedIndex();
+			RingWindow selectedWindow = _windows[selectedIndex];
+			_cardSizes.Clear();
+			for (int index = 0; index < _windows.Count; index++)
+			{
+				RingWindow window = _windows[index];
+				_cardSizes.Add((window.Width, window.Height));
+			}
+			IReadOnlyList<SwitcherCard> cards = SwitcherLayout.BuildCards(SwitcherStyle, _cardSizes, _animatedIndex, _monitorBounds.Width, _monitorBounds.Height);
 			bool cached;
 			bool knownBlank;
 			using (_cacheLock.EnterScope())
@@ -36,16 +43,37 @@ internal sealed partial class AltTabRingController
 			bool minimizedWithPicture = cached && Win32NativeApi.IsIconic(selectedWindow.Handle);
 			if (!knownBlank && !minimizedWithPicture && !IsMinimizedWithoutRedirection(selectedWindow.Handle))
 			{
-				SwitcherCard selectedCard = cards.FirstOrDefault((SwitcherCard card) => card.Index == GetSelectedIndex());
+				SwitcherCard selectedCard = default;
+				for (int index = 0; index < cards.Count; index++)
+				{
+					if (cards[index].Index == selectedIndex)
+					{
+						selectedCard = cards[index];
+						break;
+					}
+				}
 				IReadOnlyList<(float, float)> corners = selectedCard.Corners;
 				if (corners != null && corners.Count == 4)
 				{
+					float minX = corners[0].Item1;
+					float minY = corners[0].Item2;
+					float maxX = minX;
+					float maxY = minY;
+					for (int index = 1; index < 4; index++)
+					{
+						float x = corners[index].Item1;
+						float y = corners[index].Item2;
+						minX = MathF.Min(minX, x);
+						minY = MathF.Min(minY, y);
+						maxX = MathF.Max(maxX, x);
+						maxY = MathF.Max(maxY, y);
+					}
 					NativeRect bounds = new NativeRect
 					{
-						Left = (int)MathF.Round(selectedCard.Corners.Min(((float X, float Y) point) => point.X)),
-						Top = (int)MathF.Round(selectedCard.Corners.Min(((float X, float Y) point) => point.Y)),
-						Right = (int)MathF.Round(selectedCard.Corners.Max(((float X, float Y) point) => point.X)),
-						Bottom = (int)MathF.Round(selectedCard.Corners.Max(((float X, float Y) point) => point.Y))
+						Left = (int)MathF.Round(minX),
+						Top = (int)MathF.Round(minY),
+						Right = (int)MathF.Round(maxX),
+						Bottom = (int)MathF.Round(maxY)
 					};
 					bool wasActive = _liveThumbnail.IsRegistered() && _liveThumbnailActive;
 					// The ring never crops the source itself: DWM's whole window fills the card, also for

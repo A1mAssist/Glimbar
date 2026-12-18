@@ -603,7 +603,8 @@ internal static partial class IslandWindowHost
 
 	private sealed class ChoiceProgressPreview : FrameworkElement
 	{
-		private static readonly Geometry HeartGeometry = CreateHeartGeometry();
+		private const double HeartSize = 7.4;
+		private const double HeartOutlineThickness = 1.25 * HeartSize / 24.0;
 
 		private readonly string _style;
 		private readonly Color _accent;
@@ -611,6 +612,24 @@ internal static partial class IslandWindowHost
 		private readonly float[] _weights;
 		private readonly bool _animate;
 		private readonly double _speed;
+		private static readonly List<ChoiceProgressPreview> RunningPreviews = [];
+		private static bool _previewTickerRunning;
+		private readonly SolidColorBrush _accentBrush;
+		private readonly SolidColorBrush _foregroundBrush;
+		private readonly SolidColorBrush _trackBrush;
+		private readonly SolidColorBrush _foreground35Brush;
+		private readonly SolidColorBrush _foreground52Brush;
+		private readonly SolidColorBrush _foreground31Brush;
+		private readonly SolidColorBrush _accent68Brush;
+		private SolidColorBrush?[]? _accentAlphaBrushes;
+		private readonly Pen _waveTrackPen;
+		private readonly Pen _waveAccentPen;
+		private readonly Pen _heartOutlinePen;
+		private readonly LinearGradientBrush _cometTail;
+		private readonly StreamGeometry _waveGeometry = new();
+		private readonly StreamGeometry _playedHeartsGeometry = new();
+		private readonly StreamGeometry _cursorHeartGeometry = new();
+		private readonly StreamGeometry _remainingHeartsGeometry = new();
 		private bool _clockRunning;
 		private double _lastFrameTicks;
 		private double _startedAt;
@@ -624,6 +643,21 @@ internal static partial class IslandWindowHost
 			_weights = _style == LyricStyleCatalog.Shape ? LyricStyleCatalog.BuildWeights("Glimbar", 36) : [];
 			_animate = animate;
 			_speed = Math.Clamp(speed, 0.5, 2.0);
+			_accentBrush = Brush(_accent);
+			_foregroundBrush = Brush(_foreground);
+			_trackBrush = Brush(WithAlpha(_foreground, 34));
+			_foreground35Brush = Brush(WithAlpha(_foreground, 35));
+			_foreground52Brush = Brush(WithAlpha(_foreground, 52));
+			_foreground31Brush = Brush(WithAlpha(_foreground, 31));
+			_accent68Brush = Brush(WithAlpha(_accent, 68));
+			_waveTrackPen = RoundPen(WithAlpha(_foreground, 34), 1.6);
+			_waveAccentPen = RoundPen(_accent, 2.3);
+			_heartOutlinePen = RoundPen(WithAlpha(_foreground, 86), HeartOutlineThickness);
+			_cometTail = new LinearGradientBrush { StartPoint = new Point(0.0, 0.5), EndPoint = new Point(1.0, 0.5) };
+			_cometTail.GradientStops.Add(new GradientStop(WithAlpha(_accent, 22), 0.0));
+			_cometTail.GradientStops.Add(new GradientStop(WithAlpha(_accent, 144), 0.74));
+			_cometTail.GradientStops.Add(new GradientStop(_accent, 1.0));
+			_cometTail.Freeze();
 			Width = 104.0;
 			Height = 34.0;
 			HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -647,7 +681,12 @@ internal static partial class IslandWindowHost
 			_clockRunning = true;
 			_startedAt = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 			_lastFrameTicks = 0L;
-			CompositionTarget.Rendering += OnFrame;
+			RunningPreviews.Add(this);
+			if (!_previewTickerRunning)
+			{
+				_previewTickerRunning = true;
+				CompositionTarget.Rendering += OnPreviewFrame;
+			}
 			InvalidateVisual();
 		}
 
@@ -656,36 +695,28 @@ internal static partial class IslandWindowHost
 			if (!_clockRunning)
 				return;
 			_clockRunning = false;
-			CompositionTarget.Rendering -= OnFrame;
+			RunningPreviews.Remove(this);
+			if (RunningPreviews.Count == 0 && _previewTickerRunning)
+			{
+				_previewTickerRunning = false;
+				CompositionTarget.Rendering -= OnPreviewFrame;
+			}
 		}
 
-		private void OnFrame(object? sender, EventArgs e)
+		private static void OnPreviewFrame(object? sender, EventArgs e)
 		{
 			double now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+			for (int index = RunningPreviews.Count - 1; index >= 0; index--)
+				RunningPreviews[index].Advance(now);
+		}
+
+		private void Advance(double now)
+		{
 			if (now - _lastFrameTicks < 1.0 / 30.0)
 				return;
 			_lastFrameTicks = now;
 			_seconds = (now - _startedAt) * _speed;
 			InvalidateVisual();
-		}
-
-		private static Geometry CreateHeartGeometry()
-		{
-			StreamGeometry geometry = new();
-			using (StreamGeometryContext context = geometry.Open())
-			{
-				context.BeginFigure(new Point(12.0, 21.0), true, true);
-				context.BezierTo(new Point(10.0, 19.0), new Point(8.0, 17.0), new Point(5.6, 14.8), true, true);
-				context.BezierTo(new Point(2.5, 11.8), new Point(0.5, 9.25), new Point(0.5, 6.8), true, true);
-				context.BezierTo(new Point(0.5, 3.7), new Point(2.9, 1.5), new Point(5.8, 1.5), true, true);
-				context.BezierTo(new Point(8.1, 1.5), new Point(10.4, 2.9), new Point(12.0, 5.1), true, true);
-				context.BezierTo(new Point(13.6, 2.9), new Point(15.9, 1.5), new Point(18.2, 1.5), true, true);
-				context.BezierTo(new Point(21.1, 1.5), new Point(23.5, 3.7), new Point(23.5, 6.8), true, true);
-				context.BezierTo(new Point(23.5, 9.25), new Point(21.5, 11.8), new Point(18.4, 14.8), true, true);
-				context.BezierTo(new Point(16.0, 17.0), new Point(14.0, 19.0), new Point(12.0, 21.0), true, true);
-			}
-			geometry.Freeze();
-			return geometry;
 		}
 
 		private static Color WithAlpha(Color color, byte alpha) => Color.FromArgb(alpha, color.R, color.G, color.B);
@@ -694,6 +725,21 @@ internal static partial class IslandWindowHost
 		{
 			SolidColorBrush brush = new(color);
 			brush.Freeze();
+			return brush;
+		}
+
+		private SolidColorBrush AccentBrush(byte alpha)
+		{
+			if (alpha == 255)
+				return _accentBrush;
+			if (alpha == 68)
+				return _accent68Brush;
+			SolidColorBrush?[] brushes = _accentAlphaBrushes ??= new SolidColorBrush?[256];
+			SolidColorBrush? brush = brushes[alpha];
+			if (brush != null)
+				return brush;
+			brush = Brush(WithAlpha(_accent, alpha));
+			brushes[alpha] = brush;
 			return brush;
 		}
 
@@ -745,20 +791,19 @@ internal static partial class IslandWindowHost
 		private void DrawSimple(DrawingContext drawingContext, double left, double width, double centerY, double head)
 		{
 			drawingContext.DrawRoundedRectangle(
-				Brush(WithAlpha(_foreground, 34)), null,
+				_trackBrush, null,
 				new Rect(left, centerY - 2.0, width, 4.0), 2.0, 2.0);
 			drawingContext.DrawRoundedRectangle(
-				Brush(_accent), null,
+				_accentBrush, null,
 				new Rect(left, centerY - 2.0, Math.Max(4.0, head - left), 4.0), 2.0, 2.0);
 		}
 
 		private void DrawWave(DrawingContext drawingContext, double left, double right, double centerY, double head, double seconds)
 		{
-			Pen track = RoundPen(WithAlpha(_foreground, 34), 1.6);
 			if (head + 5.0 < right)
-				drawingContext.DrawLine(track, new Point(head + 5.0, centerY), new Point(right, centerY));
-			StreamGeometry wave = new();
-			using (StreamGeometryContext context = wave.Open())
+				drawingContext.DrawLine(_waveTrackPen, new Point(head + 5.0, centerY), new Point(right, centerY));
+			_waveGeometry.Clear();
+			using (StreamGeometryContext context = _waveGeometry.Open())
 			{
 				bool started = false;
 				for (double x = left; x <= head; x += 1.5)
@@ -778,10 +823,9 @@ internal static partial class IslandWindowHost
 				if (started)
 					context.LineTo(new Point(head, centerY), true, true);
 			}
-			wave.Freeze();
-			drawingContext.DrawGeometry(null, RoundPen(_accent, 2.3), wave);
+			drawingContext.DrawGeometry(null, _waveAccentPen, _waveGeometry);
 			drawingContext.DrawRoundedRectangle(
-				Brush(_foreground), null,
+				_foregroundBrush, null,
 				new Rect(head - 1.7, centerY - 5.5, 3.4, 11.0), 1.7, 1.7);
 		}
 
@@ -799,32 +843,27 @@ internal static partial class IslandWindowHost
 				double intensity = played
 					? 0.62 + 0.38 * (0.5 + 0.5 * Math.Sin(seconds * 5.0 - index * 0.45))
 					: 0.17;
-				Color color = played
-					? WithAlpha(_accent, (byte)(255.0 * Math.Clamp(intensity, 0.0, 1.0)))
-					: WithAlpha(_foreground, 35);
-				drawingContext.DrawRectangle(Brush(color), null, new Rect(startX + index * spacing, centerY - 1.6, pixel, pixel));
+				SolidColorBrush brush = played
+					? AccentBrush((byte)(255.0 * Math.Clamp(intensity, 0.0, 1.0)))
+					: _foreground35Brush;
+				drawingContext.DrawRectangle(brush, null, new Rect(startX + index * spacing, centerY - 1.6, pixel, pixel));
 			}
 			double headX = startX + headIndex * spacing - 0.4;
 			double pulse = 0.5 + 0.5 * Math.Sin(seconds * 4.0);
 			drawingContext.DrawRectangle(
-				Brush(WithAlpha(_accent, (byte)(55 + 45 * pulse))), null,
+				AccentBrush((byte)(55 + 45 * pulse)), null,
 				new Rect(headX - 1.2, centerY - 3.0, 5.6, 5.6));
-			drawingContext.DrawRectangle(Brush(_foreground), null, new Rect(headX, centerY - 1.8, 3.8, 3.8));
-			drawingContext.DrawRectangle(Brush(_foreground), null, new Rect(headX, centerY - 5.8, 3.8, 3.2));
+			drawingContext.DrawRectangle(_foregroundBrush, null, new Rect(headX, centerY - 1.8, 3.8, 3.8));
+			drawingContext.DrawRectangle(_foregroundBrush, null, new Rect(headX, centerY - 5.8, 3.8, 3.2));
 		}
 
 		private void DrawComet(DrawingContext drawingContext, double left, double right, double centerY, double head, double seconds)
 		{
 			drawingContext.DrawRoundedRectangle(
-				Brush(WithAlpha(_foreground, 31)), null,
+				_foreground31Brush, null,
 				new Rect(left, centerY - 1.6, right - left, 3.2), 1.6, 1.6);
-			LinearGradientBrush tail = new() { StartPoint = new Point(0.0, 0.5), EndPoint = new Point(1.0, 0.5) };
-			tail.GradientStops.Add(new GradientStop(WithAlpha(_accent, 22), 0.0));
-			tail.GradientStops.Add(new GradientStop(WithAlpha(_accent, 144), 0.74));
-			tail.GradientStops.Add(new GradientStop(_accent, 1.0));
-			tail.Freeze();
 			drawingContext.DrawRoundedRectangle(
-				tail, null,
+				_cometTail, null,
 				new Rect(left, centerY - 1.7, Math.Max(3.0, head - left), 3.4), 1.7, 1.7);
 			for (int index = 0; index < 6; index++)
 			{
@@ -832,15 +871,15 @@ internal static partial class IslandWindowHost
 				double x = head - age * 27.0;
 				double y = centerY + Math.Sin(index * 1.9 + age * 8.0) * 6.0 * age;
 				drawingContext.DrawRectangle(
-					Brush(WithAlpha(_accent, (byte)Math.Clamp(205.0 * (1.0 - age), 0.0, 255.0))), null,
+					AccentBrush((byte)Math.Clamp(205.0 * (1.0 - age), 0.0, 255.0)), null,
 					new Rect(x, y, 1.5, 1.5));
 			}
 			double pulse = Math.Pow(Math.Max(0.0, Math.Sin(seconds * Math.PI * 2.0)), 10.0);
 			drawingContext.DrawEllipse(
-				Brush(WithAlpha(_accent, 68)), null,
+				_accent68Brush, null,
 				new Point(head, centerY), 6.2 + 1.8 * pulse, 6.2 + 1.8 * pulse);
 			drawingContext.DrawEllipse(
-				Brush(_foreground), null,
+				_foregroundBrush, null,
 				new Point(head, centerY), 3.1 + 0.5 * pulse, 3.1 + 0.5 * pulse);
 		}
 
@@ -855,9 +894,9 @@ internal static partial class IslandWindowHost
 				double centerX = barLeft + barWidth / 2.0;
 				double pulse = Math.Max(0.0, 1.0 - Math.Abs(centerX - head) / 9.0) * 0.38 * Math.Abs(Math.Sin(seconds * 9.0 + index));
 				double height = Math.Max(2.2, _weights[index] * 11.2 + pulse);
-				Color color = centerX <= head ? _accent : WithAlpha(_foreground, 52);
+				SolidColorBrush brush = centerX <= head ? _accentBrush : _foreground52Brush;
 				drawingContext.DrawRoundedRectangle(
-					Brush(color), null,
+					brush, null,
 					new Rect(barLeft, centerY - height / 2.0, barWidth, height), barWidth / 2.0, barWidth / 2.0);
 			}
 		}
@@ -867,33 +906,56 @@ internal static partial class IslandWindowHost
 			int count = Math.Max(4, (int)(width / 14.5));
 			double spacing = width / (count - 1);
 			int playedCount = (int)Math.Round((count - 1) * 0.62);
-			Pen outline = RoundPen(WithAlpha(_foreground, 86), 1.25);
-			for (int index = 0; index < count; index++)
+			if (playedCount > 0)
 			{
-				double x = left + index * spacing;
-				if (index < playedCount)
+				_playedHeartsGeometry.Clear();
+				using (StreamGeometryContext context = _playedHeartsGeometry.Open())
 				{
-					double lift = Math.Sin(seconds * 4.0 - index * 0.5) * 1.3;
-					DrawHeart(drawingContext, x, centerY + lift, 7.4, Brush(_accent), null);
+					for (int index = 0; index < playedCount; index++)
+					{
+						double lift = Math.Sin(seconds * 4.0 - index * 0.5) * 1.3;
+						AppendHeart(context, left + index * spacing, centerY + lift, HeartSize);
+					}
 				}
-				else if (index == playedCount)
+				drawingContext.DrawGeometry(_accentBrush, null, _playedHeartsGeometry);
+			}
+			if (playedCount < count)
+			{
+				_cursorHeartGeometry.Clear();
+				using (StreamGeometryContext context = _cursorHeartGeometry.Open())
 				{
 					double pulse = 1.0 + 0.14 * Math.Max(0.0, Math.Sin(seconds * 7.5));
-					DrawHeart(drawingContext, x, centerY, 9.8 * pulse, Brush(_foreground), null);
+					AppendHeart(context, left + playedCount * spacing, centerY, 9.8 * pulse);
 				}
-				else
+				drawingContext.DrawGeometry(_foregroundBrush, null, _cursorHeartGeometry);
+			}
+			if (playedCount + 1 < count)
+			{
+				_remainingHeartsGeometry.Clear();
+				using (StreamGeometryContext context = _remainingHeartsGeometry.Open())
 				{
-					DrawHeart(drawingContext, x, centerY, 7.4, null, outline);
+					for (int index = playedCount + 1; index < count; index++)
+						AppendHeart(context, left + index * spacing, centerY, HeartSize);
 				}
+				drawingContext.DrawGeometry(null, _heartOutlinePen, _remainingHeartsGeometry);
 			}
 		}
 
-		private static void DrawHeart(DrawingContext drawingContext, double centerX, double centerY, double size, Brush? fill, Pen? stroke)
+		private static void AppendHeart(StreamGeometryContext context, double centerX, double centerY, double size)
 		{
 			double scale = size / 24.0;
-			drawingContext.PushTransform(new MatrixTransform(scale, 0.0, 0.0, scale, centerX - 12.0 * scale, centerY - 11.25 * scale));
-			drawingContext.DrawGeometry(fill, stroke, HeartGeometry);
-			drawingContext.Pop();
+			double offsetX = centerX - 12.0 * scale;
+			double offsetY = centerY - 11.25 * scale;
+			Point Map(double x, double y) => new(offsetX + x * scale, offsetY + y * scale);
+			context.BeginFigure(Map(12.0, 21.0), true, true);
+			context.BezierTo(Map(10.0, 19.0), Map(8.0, 17.0), Map(5.6, 14.8), true, true);
+			context.BezierTo(Map(2.5, 11.8), Map(0.5, 9.25), Map(0.5, 6.8), true, true);
+			context.BezierTo(Map(0.5, 3.7), Map(2.9, 1.5), Map(5.8, 1.5), true, true);
+			context.BezierTo(Map(8.1, 1.5), Map(10.4, 2.9), Map(12.0, 5.1), true, true);
+			context.BezierTo(Map(13.6, 2.9), Map(15.9, 1.5), Map(18.2, 1.5), true, true);
+			context.BezierTo(Map(21.1, 1.5), Map(23.5, 3.7), Map(23.5, 6.8), true, true);
+			context.BezierTo(Map(23.5, 9.25), Map(21.5, 11.8), Map(18.4, 14.8), true, true);
+			context.BezierTo(Map(16.0, 17.0), Map(14.0, 19.0), Map(12.0, 21.0), true, true);
 		}
 	}
 }

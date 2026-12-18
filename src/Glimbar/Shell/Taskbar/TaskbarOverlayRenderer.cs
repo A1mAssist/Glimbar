@@ -20,6 +20,7 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 	public const float TrayOverflowWidthDip = TrayOverflowWidth;
 
 	public bool IsIslandStyle { get; set; }
+	public bool UseCpuChroma { get; set; }
 	public ThemePalette Theme { get; set; } = ThemePalette.Resolve("black", "white");
 	public SKPointI ScreenOrigin { get; set; }
 	public IslandSide Edge { get; set; } = IslandSide.Bottom;
@@ -117,10 +118,16 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 	{
 		DisposeStaticFrame();
 		DisposeGarlandSnapshots();
+		DisposeChromaCpuBackdrop();
 		_outline?.Dispose();
 		_outlineBuilder.Dispose();
 		_artworkClip?.Dispose();
+		_volumePath?.Dispose();
+		_bellGlyphPath?.Dispose();
+		_quietGlyphPath?.Dispose();
+		_dragFadePaint?.Dispose();
 		_lightTrayPaint?.Dispose();
+		_attentionGlowPaint?.Dispose();
 		_iconPaint.Dispose();
 		_slotFade.Dispose();
 		_fillPaint.Dispose();

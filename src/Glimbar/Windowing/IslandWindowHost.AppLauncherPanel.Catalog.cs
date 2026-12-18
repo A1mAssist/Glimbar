@@ -85,7 +85,9 @@ internal static partial class IslandWindowHost
 
 		private void ReloadCatalog()
 		{
-			_pinnedFolders = _settings.StartPins?.ToList() ?? [];
+			IReadOnlyList<string> startPins = _settings.StartPins ?? Array.Empty<string>();
+			if (!_pinnedFolders.SequenceEqual(startPins))
+				_pinnedFolders = startPins.ToList();
 			if (_openedStartFolder != null)
 				CollapseExpandedStartFolder(restoreSelection: false);
 			IReadOnlyList<InstalledApp> latestApps = _startAppCatalog ?? _installedApps ?? Array.Empty<InstalledApp>();

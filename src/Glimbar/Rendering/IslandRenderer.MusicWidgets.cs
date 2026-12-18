@@ -11,6 +11,8 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private static readonly float[] MusicOverlayGradientStops = [0f, 1f];
+	private readonly SKColor[] _musicGradientColors = new SKColor[2];
 	private SKPaint? _recordSheen;
 	private SKPaint? _musicGradientPaint;
 	private SKShader? _musicCoverShader;
@@ -108,11 +110,10 @@ public sealed partial class IslandRenderer
 			_musicGradientPaint ??= new SKPaint();
 			if (_musicCoverShader is null || _musicCoverShaderKey != (bounds, opacity, accent))
 			{
-				SKShader shader = SKShader.CreateLinearGradient(new SKPoint(bounds.Left, bounds.Top), new SKPoint(bounds.Right, bounds.Bottom), new SKColor[2]
-				{
-					accent.WithAlpha((byte)(112f * opacity)),
-					new SKColor(16, 16, 20, (byte)(240f * opacity))
-				}, SKShaderTileMode.Clamp);
+				_musicGradientColors[0] = accent.WithAlpha((byte)(112f * opacity));
+				_musicGradientColors[1] = new SKColor(16, 16, 20, (byte)(240f * opacity));
+				SKShader shader = SKShader.CreateLinearGradient(new SKPoint(bounds.Left, bounds.Top), new SKPoint(bounds.Right, bounds.Bottom),
+					_musicGradientColors, SKShaderTileMode.Clamp);
 				_musicGradientPaint.Shader = shader;
 				_musicCoverShader?.Dispose();
 				_musicCoverShader = shader;
@@ -131,11 +132,10 @@ public sealed partial class IslandRenderer
 		_musicGradientPaint ??= new SKPaint();
 		if (_musicOverlayShader is null || _musicOverlayShaderKey != (bounds, opacity, compact))
 		{
-			SKShader shader2 = SKShader.CreateLinearGradient(new SKPoint(0f, gradientTop), new SKPoint(0f, bounds.Bottom), new SKColor[2]
-			{
-				SKColors.Black.WithAlpha((byte)((float)(compact ? 112 : 0) * opacity)),
-				SKColors.Black.WithAlpha((byte)(216f * opacity))
-			}, SKShaderTileMode.Clamp);
+			_musicGradientColors[0] = SKColors.Black.WithAlpha((byte)((float)(compact ? 112 : 0) * opacity));
+			_musicGradientColors[1] = SKColors.Black.WithAlpha((byte)(216f * opacity));
+			SKShader shader2 = SKShader.CreateLinearGradient(new SKPoint(0f, gradientTop), new SKPoint(0f, bounds.Bottom),
+				_musicGradientColors, MusicOverlayGradientStops, SKShaderTileMode.Clamp);
 			_musicGradientPaint.Shader = shader2;
 			_musicOverlayShader?.Dispose();
 			_musicOverlayShader = shader2;

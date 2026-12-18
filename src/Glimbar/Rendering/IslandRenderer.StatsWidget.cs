@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using Glimbar.Core.Clipboard;
 using Glimbar.Platform.Windows;
 using Glimbar.Windowing;
@@ -10,10 +11,21 @@ public sealed partial class IslandRenderer
 {
 	private static readonly string[] StatsLabels = ["CPU", "GPU", "RAM"];
 	private Sparkline[]? _sparklines;
+	private StatsSnapshot _statsTextSnapshot;
+	private bool _statsTextValid;
+	private bool _statsTextFahrenheit;
+	private bool _statsTextBits;
+	private CultureInfo? _statsCulture;
+	private string? _statsLanguage;
+	private readonly string[] _statsUsageTexts = new string[3];
+	private readonly string?[] _statsTemperatureTexts = new string?[3];
+	private string _statsDownloadText = "";
+	private string _statsUploadText = "";
 
 	private void DrawStatsWidget(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
 		StatsSnapshot stats = content.Stats;
+		EnsureStatsTexts(stats);
 		ReadOnlySpan<float?> usageValues = [stats.Cpu, stats.Gpu, stats.Memory];
 		ReadOnlySpan<float?> temperatures = [stats.CpuTemp, stats.GpuTemp, null];
 		ReadOnlySpan<SKColor> seriesColors = [GetAccentColor(), _seriesPurple, _pinOrange];
@@ -44,9 +56,9 @@ public sealed partial class IslandRenderer
 				DrawStatsSparkline(canvas, seriesIndex, new SKRect(chartLeft, rowY - 6f, chartRight, rowY + 5f), seriesColor, opacity);
 			}
 			_textPaint.Color = (highUsage ? _removeRed : GetForegroundColor()).WithAlpha((byte)(230f * opacity));
-			string usageText = usage is float percent ? $"{percent:0}%" : GlimbarLocalization.Translate("n/a");
+			string usageText = _statsUsageTexts[seriesIndex];
 			DrawText(canvas, usageText, usageRight, rowY + 3.5f, SKTextAlign.Right, (!usage.HasValue) ? _captionFont : _monoCaptionFont, _textPaint);
-			if (temperatures[seriesIndex] is float celsius)
+			if (_statsTemperatureTexts[seriesIndex] is { } temperatureText && temperatures[seriesIndex] is float celsius)
 			{
 				int heatBand = global::Glimbar.Core.Widgets.Data.WeatherValueConverter.GetHeatBand(celsius);
 				_textPaint.Color = (heatBand switch
@@ -55,17 +67,45 @@ public sealed partial class IslandRenderer
 					2 => _removeRed,
 					_ => GetMutedTextColor(176, 1f),
 				}).WithAlpha((byte)(230f * opacity));
-				DrawText(canvas, global::Glimbar.Core.Widgets.Data.WeatherValueConverter.FormatTemperature(celsius, StatsFahrenheit), bounds.Right - 12f, rowY + 3.5f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
+				DrawText(canvas, temperatureText, bounds.Right - 12f, rowY + 3.5f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
 			}
 		}
 		_textPaint.Color = GetMutedTextColor(153, opacity);
-		DrawNetworkRates(canvas, stats, labelLeft, bounds.Right - 12f, firstRowY + 3f * rowHeight + 4f);
+		DrawNetworkRates(canvas, labelLeft, bounds.Right - 12f, firstRowY + 3f * rowHeight + 4f);
 	}
 
-	private void DrawNetworkRates(SKCanvas canvas, StatsSnapshot stats, float left, float right, float top)
+	private void EnsureStatsTexts(StatsSnapshot stats)
 	{
-		string downloadText = "↓ " + TransferRateFormatter.FormatRate(stats.DownBytesPerSec, NetworkInBits);
-		string uploadText = "↑ " + TransferRateFormatter.FormatRate(stats.UpBytesPerSec, NetworkInBits);
+		CultureInfo culture = CultureInfo.CurrentCulture;
+		string language = GlimbarLocalization.CurrentLanguage.Code;
+		if (_statsTextValid && _statsTextSnapshot.Equals(stats) && _statsTextFahrenheit == StatsFahrenheit &&
+			_statsTextBits == NetworkInBits && ReferenceEquals(_statsCulture, culture) && _statsLanguage == language)
+		{
+			return;
+		}
+		_statsTextValid = true;
+		_statsTextSnapshot = stats;
+		_statsTextFahrenheit = StatsFahrenheit;
+		_statsTextBits = NetworkInBits;
+		_statsCulture = culture;
+		_statsLanguage = language;
+		ReadOnlySpan<float?> usage = [stats.Cpu, stats.Gpu, stats.Memory];
+		ReadOnlySpan<float?> temperatures = [stats.CpuTemp, stats.GpuTemp, null];
+		for (int index = 0; index < 3; index++)
+		{
+			_statsUsageTexts[index] = usage[index] is float percent ? $"{percent:0}%" : GlimbarLocalization.Translate("n/a");
+			_statsTemperatureTexts[index] = temperatures[index] is float celsius
+				? global::Glimbar.Core.Widgets.Data.WeatherValueConverter.FormatTemperature(celsius, StatsFahrenheit)
+				: null;
+		}
+		_statsDownloadText = "↓ " + TransferRateFormatter.FormatRate(stats.DownBytesPerSec, NetworkInBits);
+		_statsUploadText = "↑ " + TransferRateFormatter.FormatRate(stats.UpBytesPerSec, NetworkInBits);
+	}
+
+	private void DrawNetworkRates(SKCanvas canvas, float left, float right, float top)
+	{
+		string downloadText = _statsDownloadText;
+		string uploadText = _statsUploadText;
 		float availableWidth = right - left;
 		float combinedWidth = MeasureTextWidth(_monoCaptionFont, downloadText) + 10f + MeasureTextWidth(_monoCaptionFont, uploadText);
 		float scale = ((combinedWidth > availableWidth && combinedWidth > 0f) ? (availableWidth / combinedWidth) : 1f);

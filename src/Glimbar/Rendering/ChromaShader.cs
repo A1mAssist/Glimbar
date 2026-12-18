@@ -1,7 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
-using System.Threading.Tasks;
 using Glimbar.App;
 using Glimbar.Scene;
 using SkiaSharp;
@@ -26,6 +25,11 @@ public static class ChromaShader
 	private const int _uniformVectorSize = 4;
 
 	private const float _edgeBleed = 6f;
+
+	[ThreadStatic]
+	private static ChromaCpuRasterizer? _cpuRasterizer;
+
+	private static ChromaCpuRasterizer CpuRasterizer => _cpuRasterizer ??= new ChromaCpuRasterizer();
 
 	public static float GetRimWidth(SKRect bounds, float scale)
 	{
@@ -79,28 +83,17 @@ public static class ChromaShader
 
 	public static bool TryRenderFlowPixels(ChromaFinish finish, SKRect bounds, float radius, float scale, int downsampleFactor, byte[] pixels, int width, int height)
 	{
+		if (downsampleFactor <= 0 || width <= 0 || height <= 0 || pixels.Length < width * height * 4 || bounds.IsEmpty)
+		{
+			return false;
+		}
 		GCHandle pinnedPixels = GCHandle.Alloc(pixels, GCHandleType.Pinned);
 		try
 		{
-			using SKSurface surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul), pinnedPixels.AddrOfPinnedObject(), width * 4);
-			if (surface != null)
-			{
-				SKShader? flowShader = CreateShader(finish, bounds, radius, scale, 0f, 0f, IslandSide.Top, null, ChromaPart.Flow);
-				if (flowShader != null)
-				{
-					using SKPaint paint = new SKPaint
-					{
-						Shader = flowShader,
-						BlendMode = SKBlendMode.Src
-					};
-					surface.Canvas.Scale(1f / (float)downsampleFactor);
-					surface.Canvas.DrawRect(0f, 0f, width * downsampleFactor, height * downsampleFactor, paint);
-					surface.Canvas.Flush();
-					flowShader.Dispose();
-					return true;
-				}
-			}
-			return false;
+			CpuRasterizer.RenderOpaque(finish, bounds, radius, scale, GetRimWidth(bounds, scale),
+				0f, 0f, IslandSide.Top, ChromaPart.Flow, IslandClock.GetAnimationSeconds(),
+				0f, 0f, downsampleFactor, width, height, pinnedPixels.AddrOfPinnedObject(), width * 4);
+			return true;
 		}
 		finally
 		{
@@ -110,138 +103,99 @@ public static class ChromaShader
 
 	public static byte[]? RenderRimPixels(ChromaFinish finish, SKRect bounds, int width, int height, float radius, float scale)
 	{
-		if (width <= 0 || height <= 0 || width > 8192 || height > 8192 || bounds.IsEmpty || GetOrCreateEffect() == null)
+		if (width <= 0 || height <= 0 || width > 8192 || height > 8192 || bounds.IsEmpty)
 		{
 			return null;
 		}
+		byte[] source = new byte[width * 4 * height];
 		byte[] pixels = new byte[width * 4 * height];
-		float clampedRadius = MathF.Min(radius, MathF.Min(bounds.Width, bounds.Height) / 2f);
-		float rimWidth = GetRimWidth(bounds, scale);
-		using var innerClip = new SKRoundRect(SKRect.Inflate(bounds, -rimWidth, -rimWidth), MathF.Max(0f, clampedRadius - rimWidth));
-		return RenderToPixelBuffer(pixels, width, height, canvas =>
+		GCHandle pin = GCHandle.Alloc(source, GCHandleType.Pinned);
+		try
 		{
-			using var rimShader = CreateShader(finish, bounds, radius, scale, 0f, 0f, IslandSide.Top, null, ChromaPart.Edge);
-			if (rimShader is null) return false;
-			using var paint = new SKPaint { Shader = rimShader, IsAntialias = true };
-			canvas.ClipRoundRect(innerClip, SKClipOperation.Difference);
-			canvas.DrawRoundRect(bounds, clampedRadius, clampedRadius, paint);
-			return true;
-		}) ? pixels : null;
+			CpuRasterizer.RenderOpaque(finish, bounds, radius, scale, GetRimWidth(bounds, scale),
+				0f, 0f, IslandSide.Top, ChromaPart.Edge, IslandClock.GetAnimationSeconds(),
+				0f, 0f, 1f, width, height, pin.AddrOfPinnedObject(), width * 4);
+		}
+		finally
+		{
+			pin.Free();
+		}
+		return ClipToRoundedRect(source, pixels, width, height, bounds, radius) ? pixels : null;
 	}
 
 	public static byte[]? RenderSurfacePixels(ChromaFinish finish, SKRect bounds, int width, int height, float radius, float scale)
 	{
-		if (width <= 0 || height <= 0 || width > 8192 || height > 8192 || bounds.IsEmpty || GetOrCreateEffect() == null)
+		if (width <= 0 || height <= 0 || width > 8192 || height > 8192 || bounds.IsEmpty)
 		{
 			return null;
 		}
+		byte[] source = new byte[width * 4 * height];
 		byte[] pixels = new byte[width * 4 * height];
-		float clampedRadius = MathF.Min(radius, MathF.Min(bounds.Width, bounds.Height) / 2f);
-		float interiorInset = GetRimWidth(bounds, scale) + 6f;
-		SKRect interiorBounds = new SKRect(bounds.Left + interiorInset, bounds.Top + interiorInset, bounds.Right - interiorInset, bounds.Bottom - interiorInset);
-		if (interiorBounds.Width < 16f || interiorBounds.Height < 16f)
-		{
-			return RenderToPixelBuffer(pixels, width, height, canvas => TryDrawRoundedRect(canvas, finish, bounds, radius, scale))
-				? pixels : null;
-		}
-		// Keep the rim sharp and sample the interior at quarter resolution.
-		const int downsample = 4;
-		int sampleWidth = (width + downsample - 1) / downsample;
-		int sampleHeight = (height + downsample - 1) / downsample;
-		byte[] samplePixels = new byte[sampleWidth * 4 * sampleHeight];
-		if (!RenderToPixelBuffer(samplePixels, sampleWidth, sampleHeight, canvas =>
-		{
-			canvas.Scale(1f / downsample);
-			return TryDrawRoundedRect(canvas, finish, bounds, radius, scale);
-		}))
-		{
-			return null;
-		}
-		GCHandle pinnedSamples = GCHandle.Alloc(samplePixels, GCHandleType.Pinned);
+		GCHandle pin = GCHandle.Alloc(source, GCHandleType.Pinned);
 		try
 		{
-			var info = new SKImageInfo(sampleWidth, sampleHeight, SKColorType.Bgra8888, SKAlphaType.Premul);
-			using var sampleImage = SKImage.FromPixels(info, pinnedSamples.AddrOfPinnedObject(), sampleWidth * 4);
-			if (sampleImage is null) return null;
-			var destination = new SKRect(0f, 0f, sampleWidth * downsample, sampleHeight * downsample);
-			var sampling = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None);
-			using var interiorClip = new SKRoundRect(interiorBounds, MathF.Max(0f, clampedRadius - interiorInset));
-			SKRect cutoutBounds = SKRect.Inflate(interiorBounds, -1.5f, -1.5f);
-			using var rimCutout = new SKRoundRect(cutoutBounds, MathF.Max(0f, clampedRadius - interiorInset - 1.5f));
-			return RenderToPixelBuffer(pixels, width, height, canvas =>
-			{
-				canvas.Save();
-				canvas.ClipRoundRect(rimCutout, SKClipOperation.Difference);
-				bool rimDrawn = TryDrawRoundedRect(canvas, finish, bounds, radius, scale);
-				canvas.Restore();
-				canvas.Save();
-				canvas.ClipRoundRect(interiorClip, SKClipOperation.Intersect, antialias: true);
-				canvas.DrawImage(sampleImage, destination, sampling);
-				canvas.Restore();
-				return rimDrawn;
-			}) ? pixels : null;
+			CpuRasterizer.RenderOpaque(finish, bounds, radius, scale, GetRimWidth(bounds, scale),
+				0f, 0f, IslandSide.Top, ChromaPart.Whole, IslandClock.GetAnimationSeconds(),
+				0f, 0f, 1f, width, height, pin.AddrOfPinnedObject(), width * 4);
 		}
 		finally
 		{
-			pinnedSamples.Free();
+			pin.Free();
 		}
+		return ClipToRoundedRect(source, pixels, width, height, bounds, radius) ? pixels : null;
 	}
 
-	private static bool RenderToPixelBuffer(byte[] pixels, int width, int height, Func<SKCanvas, bool> render)
+	private static bool ClipToRoundedRect(byte[] source, byte[] pixels, int width, int height, SKRect bounds, float radius)
 	{
-		int rowBytes = width * 4;
-		int workerCount = Math.Clamp(Environment.ProcessorCount, 1, Math.Max(1, height / 16));
-		int renderFailed = 0;
-		GCHandle pinnedPixels = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+		GCHandle sourcePin = GCHandle.Alloc(source, GCHandleType.Pinned);
+		GCHandle pixelsPin = GCHandle.Alloc(pixels, GCHandleType.Pinned);
 		try
 		{
-			nint pixelAddress = pinnedPixels.AddrOfPinnedObject();
-			Parallel.For(0, workerCount, (int worker) =>
+			var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+			using SKImage? image = SKImage.FromPixels(info, sourcePin.AddrOfPinnedObject(), width * 4);
+			using SKSurface? surface = SKSurface.Create(info, pixelsPin.AddrOfPinnedObject(), width * 4);
+			if (image is null || surface is null)
 			{
-				int startRow = (int)((long)height * (long)worker / workerCount);
-				int endRow = (int)((long)height * (long)(worker + 1) / workerCount);
-				if (endRow <= startRow)
-				{
-					return;
-				}
-				using SKSurface surface = SKSurface.Create(new SKImageInfo(width, endRow - startRow, SKColorType.Bgra8888, SKAlphaType.Premul), pixelAddress + startRow * rowBytes, rowBytes);
-				if (surface == null)
-				{
-					Interlocked.Exchange(ref renderFailed, 1);
-				}
-				else
-				{
-					surface.Canvas.Translate(0f, -startRow);
-					if (!render(surface.Canvas))
-					{
-						Interlocked.Exchange(ref renderFailed, 1);
-					}
-					surface.Canvas.Flush();
-				}
-			});
+				return false;
+			}
+			SKCanvas canvas = surface.Canvas;
+			canvas.Clear(SKColors.Transparent);
+			float clampedRadius = MathF.Min(radius, MathF.Min(bounds.Width, bounds.Height) / 2f);
+			using var round = new SKRoundRect(bounds, clampedRadius);
+			canvas.ClipRoundRect(round, SKClipOperation.Intersect, antialias: true);
+			canvas.DrawImage(image, 0f, 0f, new SKSamplingOptions(SKFilterMode.Nearest), null);
+			canvas.Flush();
+			return true;
 		}
 		finally
 		{
-			pinnedPixels.Free();
+			pixelsPin.Free();
+			sourcePin.Free();
 		}
-		return renderFailed == 0;
 	}
 
 	private static SKRuntimeEffect? GetOrCreateEffect()
 	{
+		SKRuntimeEffect? effect = Volatile.Read(ref _chromaEffect);
+		if (effect != null || Volatile.Read(ref _chromaEffectFailed))
+		{
+			return effect;
+		}
 		lock (_effectLock)
 		{
 			if (_chromaEffect != null || _chromaEffectFailed)
 			{
 				return _chromaEffect;
 			}
-			_chromaEffect = SKRuntimeEffect.CreateShader(ShaderSources.Chroma, out var errors);
-			if (_chromaEffect == null)
+			SKRuntimeEffect? created = SKRuntimeEffect.CreateShader(ShaderSources.Chroma, out var errors);
+			if (created == null)
 			{
-				_chromaEffectFailed = true;
+				Volatile.Write(ref _chromaEffectFailed, true);
 				AppLogger.Log("Chroma shader: " + errors);
+				return null;
 			}
-			return _chromaEffect;
+			Volatile.Write(ref _chromaEffect, created);
+			return created;
 		}
 	}
 }

@@ -32,6 +32,10 @@ internal static class AgentMessageFields
 	public static string GetToolFileName(JsonElement input)
 	{
 		string path = GetString(input, "file_path");
+		if (path.Length == 0)
+			path = GetString(input, "filePath");
+		if (path.Length == 0)
+			path = GetString(input, "target_file");
 		return GetFileName(path.Length > 0 ? path : GetString(input, "path"));
 	}
 
@@ -43,15 +47,15 @@ internal static class AgentMessageFields
 		return trimmed[(separator + 1)..];
 	}
 
-	public static AgentToolKind ClassifySharedTool(string name) => name switch
+	public static AgentToolKind ClassifySharedTool(string name) => name.ToLowerInvariant() switch
 	{
-		"Edit" or "MultiEdit" or "Write" or "NotebookEdit" or "apply_patch" or "patch" or "write_file" => AgentToolKind.Editing,
-		"Bash" or "shell" or "exec_command" or "PowerShell" or "local_shell" or "terminal" => AgentToolKind.Command,
-		"Read" or "read_file" => AgentToolKind.Reading,
-		"Grep" or "Glob" or "LS" or "search_files" => AgentToolKind.Searching,
-		"WebFetch" or "WebSearch" or "web_search" or "web_extract" => AgentToolKind.Web,
-		"Task" or "Agent" or "delegate_task" => AgentToolKind.Subagent,
-		"TodoWrite" or "todo" => AgentToolKind.Planning,
+		"edit" or "multiedit" or "write" or "notebookedit" or "apply_patch" or "patch" or "write_file" or "replace" or "replace_file_content" => AgentToolKind.Editing,
+		"bash" or "shell" or "exec_command" or "powershell" or "local_shell" or "terminal" or "command" or "run_command" => AgentToolKind.Command,
+		"read" or "read_file" or "view_file" => AgentToolKind.Reading,
+		"grep" or "glob" or "ls" or "search_files" or "find" or "rg" => AgentToolKind.Searching,
+		"webfetch" or "websearch" or "web_search" or "web_extract" or "search_web" => AgentToolKind.Web,
+		"task" or "agent" or "delegate_task" or "subagent" => AgentToolKind.Subagent,
+		"todowrite" or "todo" or "plan" => AgentToolKind.Planning,
 		_ => AgentToolKind.Other
 	};
 }

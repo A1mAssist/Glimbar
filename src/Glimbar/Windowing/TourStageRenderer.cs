@@ -428,6 +428,7 @@ internal sealed class TourStageRenderer : IDisposable
 		DateTimeOffset timestamp = DateTimeOffset.Now;
 		MediaSnapshot media = CreateMedia(timestamp);
 		PanelContent content = CreateContent(_kind, timestamp);
+		_island.UseCpuChroma = _composition.UsesSoftwareAdapter || D3D12CompositionRenderer.IsSoftwareRenderingForced();
 		_island.MediaLevel = 0.42f + 0.34f * MathF.Sin((float)now * 2.3f);
 		_island.MusicVolume = new MusicVolume(true, 0.68f, false, double.NegativeInfinity);
 		_island.MediaMeterAvailable = true;
@@ -462,6 +463,7 @@ internal sealed class TourStageRenderer : IDisposable
 
 	private void DrawTaskbar(SKCanvas canvas, double now)
 	{
+		_taskbar.UseCpuChroma = _composition.UsesSoftwareAdapter || D3D12CompositionRenderer.IsSoftwareRenderingForced();
 		TaskbarScene frameScene = _taskbarScene with { Now = DateTime.Now };
 		bool hover = now - _stepStartedSeconds >= 0.3;
 		var pointer = hover && _ownTraySlotIndex >= 0
@@ -923,9 +925,8 @@ internal sealed class TourStageRenderer : IDisposable
 
 	private PanelContent CreateContent(TourArtworkKind kind, DateTimeOffset now)
 	{
-		var content = new PanelContent
+		var content = PanelContent.Empty with
 		{
-			Timer = new FocusTimer(),
 			Shelf = CreateShelfItems(),
 			ShelfTabAvailable = true,
 			PhoneTabAvailable = true,

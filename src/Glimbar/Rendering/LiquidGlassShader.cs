@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using Glimbar.App;
 using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
@@ -35,6 +36,9 @@ internal static class LiquidGlassShader
 
 	private static SKRuntimeEffect? GetGlassEffect()
 	{
+		SKRuntimeEffect? effect = Volatile.Read(ref _glassEffect);
+		if (effect != null || Volatile.Read(ref _glassEffectFailed))
+			return effect;
 		lock (_effectLock)
 		{
 			return CreateEffect(ref _glassEffect, ref _glassEffectFailed, ShaderSources.LiquidGlass);
@@ -43,6 +47,9 @@ internal static class LiquidGlassShader
 
 	private static SKRuntimeEffect? GetLensEffect()
 	{
+		SKRuntimeEffect? effect = Volatile.Read(ref _lensEffect);
+		if (effect != null || Volatile.Read(ref _lensEffectFailed))
+			return effect;
 		lock (_effectLock)
 		{
 			return CreateEffect(ref _lensEffect, ref _lensEffectFailed, ShaderSources.GlassLens);
@@ -55,13 +62,15 @@ internal static class LiquidGlassShader
 		{
 			return effect;
 		}
-		effect = SKRuntimeEffect.CreateShader(source, out var errors);
-		if (effect == null)
+		SKRuntimeEffect? created = SKRuntimeEffect.CreateShader(source, out var errors);
+		if (created == null)
 		{
-			failed = true;
+			Volatile.Write(ref failed, true);
 			AppLogger.Log("Liquid glass shader: " + errors);
+			return null;
 		}
-		return effect;
+		Volatile.Write(ref effect, created);
+		return created;
 	}
 
 	public static SKShader? CreateGlassShader(GlassBackdrop? backdrop, SKRect bounds, float radius, float scale, SKColor color, SKPointI windowOrigin, float flarePixels = 0f, float edge = 0f, IslandSide side = IslandSide.Top, float rimStrength = 1f)

@@ -1,18 +1,33 @@
 using System;
+using System.Collections.Generic;
 using SkiaSharp;
 
 namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
-	private SKPathBuilder? _ambienceSparkleBuilder;
+	private static readonly SKPath SparklePath = CreateSparklePath();
+	private static readonly float[] PeachGlowStops = [0f, 0.65f, 1f];
+	private const int MaxCachedPeachGlowShaders = 2048;
+	private readonly Dictionary<(float Radius, SKColor Color, byte Alpha), SKShader> _peachGlowShaders = new();
+	private SKRect _garlandAnchorBounds;
+	private float _garlandAnchorRadius;
+	private float _garlandAnchorFlare;
+	private SKPoint[] _garlandAnchors = [];
+	private List<LightGarlandPainter.BulbPlace> _garlandBulbs = [];
+	private float[] _garlandBulbAngles = [];
+	private SKPath? _garlandWirePath;
+	private LightGarlandPainter.SnowDriftGeometry? _garlandSnowGeometry;
+	private (SKRect Bounds, float Radius, float Flare, float Height)? _garlandSnowKey;
+	private LightGarlandPainter.CornerSnowBankGeometry? _garlandCornerSnowGeometry;
+	private (SKRect Bounds, float Radius, float BankHeight, float BankWidth)? _garlandCornerSnowKey;
 
-	private void DrawThemeAmbience(SKCanvas canvas, SKRect bounds, float expansion, float cornerRadius)
+	private void DrawThemeAmbience(SKCanvas canvas, SKRect bounds, float expansion, float cornerRadius, bool coveredByOpaqueContent = false)
 	{
 		if (expansion < 0.05f) return;
 		if (ReduceMotion)
 		{
-			if (LightGarlandPainter.IsChristmasTheme(Theme))
+			if (!coveredByOpaqueContent && LightGarlandPainter.IsChristmasTheme(Theme))
 			{
 				DrawGarlandCorner(canvas, bounds, cornerRadius, expansion);
 			}
@@ -24,22 +39,22 @@ public sealed partial class IslandRenderer
 		switch (Theme.Name)
 		{
 			case "sakura":
-				DrawSakuraPetals(canvas, field, expansion);
+				if (!coveredByOpaqueContent) DrawSakuraPetals(canvas, field, expansion);
 				break;
 			case "rose":
-				DrawRoseHearts(canvas, field, expansion);
+				if (!coveredByOpaqueContent) DrawRoseHearts(canvas, field, expansion);
 				break;
 			case "lavender":
-				DrawLavenderSparkles(canvas, field, expansion);
+				if (!coveredByOpaqueContent) DrawLavenderSparkles(canvas, field, expansion);
 				break;
 			case "peach":
-				DrawPeachGlow(canvas, field, expansion);
+				if (!coveredByOpaqueContent) DrawPeachGlow(canvas, field, expansion);
 				break;
 			case "candyglass":
-				DrawAmbienceBubbles(canvas, field, expansion);
+				if (!coveredByOpaqueContent) DrawAmbienceBubbles(canvas, field, expansion);
 				break;
 			case "christmas":
-				DrawChristmasParticles(canvas, field, expansion, bounds, cornerRadius);
+				if (!coveredByOpaqueContent) DrawChristmasParticles(canvas, field, expansion, bounds, cornerRadius);
 				break;
 			default:
 				return;
@@ -111,18 +126,39 @@ public sealed partial class IslandRenderer
 				float radius = 18f + 16f * GetParticleRandomFraction(i * 23 + 7);
 				SKColor color = GetParticleRandomFraction(i * 2 + 9) > 0.5f ? new SKColor(255, 179, 138) : new SKColor(255, 214, 168);
 				byte alpha = (byte)((68f + 24f * MathF.Sin(field.Time * 0.7f + i * 1.3f)) * opacity);
-				using SKShader shader = SKShader.CreateRadialGradient(new SKPoint(x, y), radius, new SKColor[3]
+				if (!_peachGlowShaders.TryGetValue((radius, color, alpha), out SKShader? shader))
 				{
-					color.WithAlpha(alpha),
-					color.WithAlpha((byte)(alpha / 3)),
-					color.WithAlpha(0)
-				}, new float[3] { 0f, 0.65f, 1f }, SKShaderTileMode.Clamp);
-				_fillPaint.Color = SKColors.White;
-				_fillPaint.Shader = shader;
-				canvas.DrawCircle(x, y, radius, _fillPaint);
-				_fillPaint.Shader = null;
+					if (_peachGlowShaders.Count >= MaxCachedPeachGlowShaders)
+						DisposePeachGlowShaders();
+					shader = SKShader.CreateRadialGradient(SKPoint.Empty, radius,
+						[color.WithAlpha(alpha), color.WithAlpha((byte)(alpha / 3)), color.WithAlpha(0)],
+						PeachGlowStops, SKShaderTileMode.Clamp);
+					_peachGlowShaders[(radius, color, alpha)] = shader;
+				}
+				int saveCount = canvas.Save();
+				try
+				{
+					canvas.Translate(x, y);
+					_fillPaint.Color = SKColors.White;
+					_fillPaint.Shader = shader;
+					canvas.DrawCircle(0f, 0f, radius, _fillPaint);
+				}
+				finally
+				{
+					_fillPaint.Shader = null;
+					canvas.RestoreToCount(saveCount);
+				}
 			}
 		}
+	}
+
+	private void DisposePeachGlowShaders()
+	{
+		foreach (SKShader shader in _peachGlowShaders.Values)
+		{
+			shader.Dispose();
+		}
+		_peachGlowShaders.Clear();
 	}
 
 	private void DrawAmbienceBubbles(SKCanvas canvas, AmbienceField field, float opacity)
@@ -163,28 +199,61 @@ public sealed partial class IslandRenderer
 		if (notchFlare <= 0.01f && bounds.Top >= 3f)
 		{
 			float snowHeight = MathF.Min(5f, bounds.Top - 0.5f);
-			LightGarlandPainter.DrawSnowDrift(canvas, bounds.Left + 1f, bounds.Right - 1f, sampleX => LightGarlandPainter.GetTopEdgeY(bounds, cornerRadius, sampleX), snowHeight, 3, 1f);
+			var snowKey = (bounds, cornerRadius, notchFlare, snowHeight);
+			if (_garlandSnowGeometry is null || _garlandSnowKey != snowKey)
+			{
+				_garlandSnowGeometry?.Dispose();
+				_garlandSnowGeometry = LightGarlandPainter.CreateSnowDriftGeometry(bounds.Left + 1f, bounds.Right - 1f,
+					sampleX => LightGarlandPainter.GetTopEdgeY(bounds, cornerRadius, sampleX), snowHeight, 3);
+				_garlandSnowKey = snowKey;
+			}
+			_garlandSnowGeometry.Draw(canvas, 1f);
 		}
 		float inset = MathF.Min(cornerRadius * 0.55f, bounds.Width * 0.12f);
 		float left = bounds.Left + inset;
 		float right = bounds.Right - inset;
 		int segments = Math.Max(2, (int)MathF.Round((right - left) / 30f));
-		SKPoint[] anchors = new SKPoint[segments + 1];
-		for (int i = 0; i <= segments; i++)
+		bool stableLayout = _garlandAnchors.Length == segments + 1 && _garlandAnchorBounds == bounds &&
+			_garlandAnchorRadius == cornerRadius && _garlandAnchorFlare == notchFlare;
+		if (!stableLayout)
 		{
-			float x = left + (right - left) * i / segments;
-			anchors[i] = new SKPoint(x, LightGarlandPainter.GetBottomEdgeY(bounds, cornerRadius, x) - 0.6f);
+			_garlandAnchorBounds = bounds;
+			_garlandAnchorRadius = cornerRadius;
+			_garlandAnchorFlare = notchFlare;
+			SKPoint[] anchors = new SKPoint[segments + 1];
+			for (int i = 0; i <= segments; i++)
+			{
+				float x = left + (right - left) * i / segments;
+				anchors[i] = new SKPoint(x, LightGarlandPainter.GetBottomEdgeY(bounds, cornerRadius, x) - 0.6f);
+			}
+			_garlandAnchors = anchors;
+			_garlandBulbs = LightGarlandPainter.LayoutBulbs(anchors, 4.2f, 2);
+			_garlandBulbAngles = new float[_garlandBulbs.Count];
+			for (int index = 0; index < _garlandBulbs.Count; index++)
+			{
+				_garlandBulbAngles[index] = MathF.Atan(_garlandBulbs[index].Slope) * 180f / MathF.PI * 0.35f;
+			}
+			_garlandWirePath?.Dispose();
+			_garlandWirePath = LightGarlandPainter.CreateWirePath(anchors, 4.2f);
 		}
-		LightGarlandPainter.DrawWire(canvas, anchors, 4.2f, 0.9f, 1f);
+		SKPoint[] garlandAnchors = _garlandAnchors;
+		if (_garlandWirePath is not null)
+		{
+			LightGarlandPainter.DrawWire(canvas, _garlandWirePath, 0.9f, 1f);
+		}
 		float time = (float)_animationClock;
-		foreach (LightGarlandPainter.BulbPlace bulb in LightGarlandPainter.LayoutBulbs(anchors, 4.2f, 2))
+		var bulbAtlasKey = new LightGarlandPainter.BulbAtlasKey(bounds, cornerRadius, notchFlare, canvas.TotalMatrix, 3.3f);
+		if (!stableLayout || !LightGarlandPainter.TryDrawBulbAtlas(canvas, _garlandBulbs, _garlandBulbAngles, 3.3f, time, bulbAtlasKey, garlandAnchors))
 		{
-			float brightness = 0.82f + 0.18f * MathF.Sin(time * 2.1f + bulb.Index * 1.7f);
-			float angle = MathF.Atan(bulb.Slope) * 180f / MathF.PI * 0.35f;
-			LightGarlandPainter.DrawBulb(canvas, bulb.At, 3.3f, angle, LightGarlandPainter.GetBulbColor(bulb.Index), brightness, 1f);
+			for (int index = 0; index < _garlandBulbs.Count; index++)
+			{
+				LightGarlandPainter.BulbPlace bulb = _garlandBulbs[index];
+				float brightness = 0.82f + 0.18f * MathF.Sin(time * 2.1f + bulb.Index * 1.7f);
+				LightGarlandPainter.DrawBulb(canvas, bulb.At, 3.3f, _garlandBulbAngles[index], LightGarlandPainter.GetBulbColor(bulb.Index), brightness, 1f, stableLayout);
+			}
+			LightGarlandPainter.DrawHolly(canvas, new SKPoint(garlandAnchors[0].X - 2f, garlandAnchors[0].Y + 1.5f), 15f, 20f, false, 1f, stableLayout);
+			LightGarlandPainter.DrawHolly(canvas, new SKPoint(garlandAnchors[^1].X + 2f, garlandAnchors[^1].Y + 1.5f), 15f, 20f, true, 1f, stableLayout);
 		}
-		LightGarlandPainter.DrawHolly(canvas, new SKPoint(anchors[0].X - 2f, anchors[0].Y + 1.5f), 15f, 20f, false, 1f);
-		LightGarlandPainter.DrawHolly(canvas, new SKPoint(anchors[^1].X + 2f, anchors[^1].Y + 1.5f), 15f, 20f, true, 1f);
 	}
 
 	private void DrawChristmasParticles(SKCanvas canvas, AmbienceField field, float opacity, SKRect bounds, float cornerRadius)
@@ -209,8 +278,17 @@ public sealed partial class IslandRenderer
 
 	private void DrawGarlandCorner(SKCanvas canvas, SKRect bounds, float cornerRadius, float opacity)
 	{
-		LightGarlandPainter.DrawCornerSnowBanks(canvas, bounds, cornerRadius, MathF.Min(cornerRadius * 0.4f, 12f), cornerRadius + 40f, opacity);
-		LightGarlandPainter.DrawHolly(canvas, new SKPoint(bounds.Left + 22f, bounds.Top + 19f), 15f, -12f, false, opacity);
+		float bankHeight = MathF.Min(cornerRadius * 0.4f, 12f);
+		float bankWidth = cornerRadius + 40f;
+		var key = (bounds, cornerRadius, bankHeight, bankWidth);
+		if (_garlandCornerSnowGeometry is null || _garlandCornerSnowKey != key)
+		{
+			_garlandCornerSnowGeometry?.Dispose();
+			_garlandCornerSnowGeometry = LightGarlandPainter.CreateCornerSnowBanksGeometry(bounds, cornerRadius, bankHeight, bankWidth);
+			_garlandCornerSnowKey = key;
+		}
+		_garlandCornerSnowGeometry.Draw(canvas, opacity);
+		LightGarlandPainter.DrawHolly(canvas, new SKPoint(bounds.Left + 22f, bounds.Top + 19f), 15f, -12f, false, opacity, opacity >= 0.999f);
 	}
 
 	private void DrawSparkle(SKCanvas canvas, float x, float y, float radius, SKColor color)
@@ -219,18 +297,24 @@ public sealed partial class IslandRenderer
 		{
 			return;
 		}
-		var builder = _ambienceSparkleBuilder ??= new SKPathBuilder();
-		builder.Reset();
-		float inset = radius * 0.28f;
-		builder.MoveTo(x, y - radius);
-		builder.QuadTo(x + inset, y - inset, x + radius, y);
-		builder.QuadTo(x + inset, y + inset, x, y + radius);
-		builder.QuadTo(x - inset, y + inset, x - radius, y);
-		builder.QuadTo(x - inset, y - inset, x, y - radius);
-		builder.Close();
-		using SKPath sparkle = builder.Detach();
+		canvas.Save();
+		canvas.Translate(x, y);
+		canvas.Scale(radius);
 		_fillPaint.Shader = null;
 		_fillPaint.Color = color;
-		canvas.DrawPath(sparkle, _fillPaint);
+		canvas.DrawPath(SparklePath, _fillPaint);
+		canvas.Restore();
+	}
+
+	private static SKPath CreateSparklePath()
+	{
+		using var builder = new SKPathBuilder();
+		builder.MoveTo(0f, -1f);
+		builder.QuadTo(0.28f, -0.28f, 1f, 0f);
+		builder.QuadTo(0.28f, 0.28f, 0f, 1f);
+		builder.QuadTo(-0.28f, 0.28f, -1f, 0f);
+		builder.QuadTo(-0.28f, -0.28f, 0f, -1f);
+		builder.Close();
+		return builder.Detach();
 	}
 }

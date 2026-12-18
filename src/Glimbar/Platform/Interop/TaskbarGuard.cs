@@ -43,8 +43,6 @@ internal sealed class TaskbarGuard : IDisposable
 		public nint State;
 	}
 
-	private delegate bool EnumWindowsProc(nint hwnd, nint lParam);
-
 	private const uint AbmGetState = 4u;
 
 	private const uint AbmSetState = 10u;
@@ -629,29 +627,20 @@ internal sealed class TaskbarGuard : IDisposable
 
 	private static bool HasHungOverlay(uint processId)
 	{
-		bool foundHungOverlay = false;
-		EnumWindows((window, _) =>
+		nint window = 0;
+		while ((window = Win32NativeApi.FindWindowEx(0, window, "Glimbar.Overlay", null)) != 0)
 		{
 			if (GetWindowThreadProcessId(window, out var ownerId) != 0 && ownerId == processId &&
-				IsWindowVisible(window) && IsOverlayWindow(window) && IsHungAppWindow(window))
+				IsWindowVisible(window) && IsHungAppWindow(window))
 			{
-				foundHungOverlay = true;
-				return false;
+				return true;
 			}
-			return true;
-		}, 0);
-		return foundHungOverlay;
+		}
+		return false;
 	}
 
 	[DllImport("user32.dll", EntryPoint = "IsHungAppWindow")]
 	private static extern bool IsHungAppWindow(nint hwnd);
-
-	private static bool IsOverlayWindow(nint hwnd)
-	{
-		char[] classBuffer = new char[32];
-		int length = GetClassNameW(hwnd, classBuffer, classBuffer.Length);
-		return classBuffer.AsSpan(0, Math.Max(0, length)).SequenceEqual("Glimbar.Overlay");
-	}
 
 	private static void UpdateAutoHideFlag(bool autoHide)
 	{
@@ -932,9 +921,6 @@ internal sealed class TaskbarGuard : IDisposable
 
 	[DllImport("shell32.dll", EntryPoint = "SHAppBarMessage")]
 	private static extern nuint SHAppBarMessage(uint message, ref AppBarData data);
-
-	[DllImport("user32.dll", EntryPoint = "EnumWindows")]
-	private static extern bool EnumWindows(EnumWindowsProc callback, nint lParam);
 
 	[DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetClassNameW")]
 	private static extern int GetClassNameW(nint hwnd, char[] buffer, int bufferLength);

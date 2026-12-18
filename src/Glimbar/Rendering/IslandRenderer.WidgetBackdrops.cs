@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Glimbar.Platform.Graphics;
+using Glimbar.Scene;
 using SkiaSharp;
 
 namespace Glimbar.Rendering;
@@ -9,6 +11,10 @@ public sealed partial class IslandRenderer
 {
 	private SKPaint? _widgetShadowPaint, _backgroundCopyPaint;
 	private SKPaint? _widgetFlowPaint;
+	private SKPaint? _widgetFlowSurfacePaint;
+	private SKSurface? _widgetFlowSurface;
+	private ChromaCpuRasterizer? _widgetChromaCpuRasterizer;
+	private byte[]? _widgetFlowPixels;
 	private SKPaint? _widgetAcrylicPaint;
 	private SKImageFilter? _widgetAcrylicFilter;
 	private float _widgetAcrylicBlurSigma;
@@ -110,15 +116,68 @@ public sealed partial class IslandRenderer
 		int downsampleFactor = Math.Max(2, (int)MathF.Round(scale * 2f));
 		int flowWidth = (pixelWidth + downsampleFactor - 1) / downsampleFactor;
 		int flowHeight = (pixelHeight + downsampleFactor - 1) / downsampleFactor;
-		if (_chromaPixelBuffer.Length < flowWidth * flowHeight * 4)
+		var flowInfo = new SKImageInfo(flowWidth, flowHeight, SKColorType.Bgra8888, SKAlphaType.Premul);
+		SKImage? flowImage;
+		if (canvas.Context == null)
 		{
-			_chromaPixelBuffer = new byte[flowWidth * flowHeight * 4];
+			int byteCount = flowWidth * flowHeight * 4;
+			if (_widgetFlowPixels == null || _widgetFlowPixels.Length != byteCount)
+			{
+				_widgetFlowPixels = new byte[byteCount];
+			}
+			GCHandle pin = GCHandle.Alloc(_widgetFlowPixels, GCHandleType.Pinned);
+			try
+			{
+				_widgetChromaCpuRasterizer ??= new ChromaCpuRasterizer();
+				_widgetChromaCpuRasterizer.RenderOpaque(finish, localBounds, radius, scale,
+					ChromaShader.GetRimWidth(localBounds, scale), 0f, 0f, IslandSide.Top, ChromaPart.Flow,
+					IslandClock.GetAnimationSeconds(), 0f, 0f, downsampleFactor, flowWidth, flowHeight,
+					pin.AddrOfPinnedObject(), flowWidth * 4);
+			}
+			finally
+			{
+				pin.Free();
+			}
+			flowImage = SKImage.FromPixelCopy(flowInfo, _widgetFlowPixels, flowWidth * 4);
 		}
-		if (!ChromaShader.TryRenderFlowPixels(finish, localBounds, radius, scale, downsampleFactor, _chromaPixelBuffer, flowWidth, flowHeight))
+		else
+		{
+			if (_widgetFlowSurface == null || _widgetFlowSurface.Canvas.DeviceClipBounds.Width != flowWidth ||
+				_widgetFlowSurface.Canvas.DeviceClipBounds.Height != flowHeight)
+			{
+				_widgetFlowSurface?.Dispose();
+				_widgetFlowSurface = SKSurface.Create(flowInfo);
+				if (_widgetFlowSurface == null)
+				{
+					return false;
+				}
+			}
+			using (SKShader? flowSource = ChromaShader.CreateShader(finish, localBounds, radius, scale, 0f, 0f,
+				IslandSide.Top, null, ChromaPart.Flow))
+			{
+				if (flowSource == null)
+				{
+					return false;
+				}
+				SKCanvas flowCanvas = _widgetFlowSurface.Canvas;
+				flowCanvas.Clear(SKColors.Transparent);
+				int save = flowCanvas.Save();
+				_widgetFlowSurfacePaint ??= new SKPaint { BlendMode = SKBlendMode.Src };
+				_widgetFlowSurfacePaint.Shader = flowSource;
+				flowCanvas.Scale(1f / downsampleFactor);
+				flowCanvas.DrawRect(0f, 0f, flowWidth * downsampleFactor, flowHeight * downsampleFactor, _widgetFlowSurfacePaint);
+				_widgetFlowSurfacePaint.Shader = null;
+				flowCanvas.RestoreToCount(save);
+				flowCanvas.Flush();
+			}
+			flowImage = _widgetFlowSurface.Snapshot();
+		}
+		if (flowImage == null)
 		{
 			return false;
 		}
-		using SKImage flowImage = SKImage.FromPixelCopy(new SKImageInfo(flowWidth, flowHeight, SKColorType.Bgra8888, SKAlphaType.Premul), _chromaPixelBuffer, flowWidth * 4);
+		using (flowImage)
+		{
 		canvas.Save();
 		canvas.ResetMatrix();
 		canvas.Translate(pixelLeft, pixelTop);
@@ -130,6 +189,7 @@ public sealed partial class IslandRenderer
 		canvas.DrawImage(rimImage, 0f, 0f, SKSamplingOptions.Default);
 		canvas.Restore();
 		return true;
+		}
 	}
 
 	private SKImage? GetOrCreateChromaWidgetImage(ChromaFinish finish, SKRect bounds, float radius, float scale, bool edgeOnly = false)

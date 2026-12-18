@@ -14,6 +14,8 @@ namespace Glimbar.Platform.Graphics;
 
 public sealed partial class D3D12CompositionRenderer
 {
+	private static readonly double MillisecondsPerTick = 1000.0 / (double)Stopwatch.Frequency;
+
 	public void RenderOffscreen(Action<SKCanvas> draw)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
@@ -147,11 +149,11 @@ public sealed partial class D3D12CompositionRenderer
 			uint limit = Math.Min(remaining, SkipBusyFrames ? SkipBusyFrameLatencyWaitMs : FrameLatencyWaitMs);
 			if (Win32NativeApi.WaitForSingleObject(_frameLatencyWaitable, limit) == uint.MaxValue)
 				throw new Win32Exception();
-			remaining = (uint)Math.Max(0, remaining - Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+			remaining = (uint)Math.Max(0, remaining - (Stopwatch.GetTimestamp() - started) * MillisecondsPerTick);
 		}
 		int bufferIndex = (int)chain.CurrentBackBufferIndex;
 		long paced = Stopwatch.GetTimestamp();
-		FramePacingMs = (double)(paced - started) * 1000.0 / (double)Stopwatch.Frequency;
+		FramePacingMs = (double)(paced - started) * MillisecondsPerTick;
 		remaining = WaitForFenceOrThrow(_bufferFences[bufferIndex], remaining);
 		DumpMemoryStatistics("a frame's wait");
 		long fenceReady = Stopwatch.GetTimestamp();
@@ -189,11 +191,10 @@ public sealed partial class D3D12CompositionRenderer
 		afterPresent?.Invoke();
 		DumpMemoryStatistics("a frame's window move");
 		long presented = Stopwatch.GetTimestamp();
-		double millisecondsPerTick = 1000.0 / (double)Stopwatch.Frequency;
-		GpuWaitMs = (double)(fenceReady - paced) * millisecondsPerTick;
-		RecordMs = (double)(drawn - fenceReady) * millisecondsPerTick;
-		FlushMs = (double)(submitted - drawn) * millisecondsPerTick;
-		PresentMs = (double)(presented - submitted) * millisecondsPerTick;
+		GpuWaitMs = (double)(fenceReady - paced) * MillisecondsPerTick;
+		RecordMs = (double)(drawn - fenceReady) * MillisecondsPerTick;
+		FlushMs = (double)(submitted - drawn) * MillisecondsPerTick;
+		PresentMs = (double)(presented - submitted) * MillisecondsPerTick;
 	}
 
 	private uint WaitForFenceOrThrow(ulong fenceValue, uint remaining)

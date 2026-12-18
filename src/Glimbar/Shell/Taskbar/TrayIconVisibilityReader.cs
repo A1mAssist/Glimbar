@@ -3,7 +3,6 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Security;
 using Glimbar.App;
 using Glimbar.Core.Taskbar.Model;
@@ -221,25 +220,36 @@ internal static class TrayIconVisibilityReader
 		return new TrayIconVisibilitySnapshot(visibleKeys, orderByKey);
 	}
 
-	internal static IReadOnlyList<T> SortByWindowsOrder<T>(
-		IReadOnlyList<T> items, IReadOnlyDictionary<string, int> orderByKey, Func<T, string> keySelector)
+	internal static void SortByWindowsOrder<T>(
+		IList<T> items, IReadOnlyDictionary<string, int> orderByKey, Func<T, string> keySelector)
 	{
 		if (items.Count < 2 || orderByKey.Count == 0)
 		{
-			return items;
+			return;
 		}
 
-		return items.Select((item, index) => new
+		// Insertion sort is stable and avoids LINQ iterators, anonymous objects and a second array.
+		for (int index = 1; index < items.Count; index++)
+		{
+			T item = items[index];
+			int order = GetOrder(orderByKey, keySelector(item));
+			int previous = index - 1;
+			while (previous >= 0)
+			{
+				int previousOrder = GetOrder(orderByKey, keySelector(items[previous]));
+				if (previousOrder <= order)
 				{
-					Item = item,
-					Index = index,
-					Order = orderByKey.TryGetValue(keySelector(item), out int order) ? order : int.MaxValue
-				})
-			.OrderBy(entry => entry.Order)
-			.ThenBy(entry => entry.Index)
-			.Select(entry => entry.Item)
-			.ToArray();
+					break;
+				}
+				items[previous + 1] = items[previous];
+				previous--;
+			}
+			items[previous + 1] = item;
+		}
 	}
+
+	private static int GetOrder(IReadOnlyDictionary<string, int> orderByKey, string key) =>
+		orderByKey.TryGetValue(key, out int order) ? order : int.MaxValue;
 
 	private static TrayIconVisibilitySnapshot EmptySnapshot() => new(
 		new HashSet<string>(StringComparer.OrdinalIgnoreCase),

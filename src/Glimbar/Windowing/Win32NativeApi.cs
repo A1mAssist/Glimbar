@@ -8,6 +8,28 @@ using Glimbar.Platform.Interop;
 
 namespace Glimbar.Windowing;
 
+internal sealed class PdhCounterBuffer : IDisposable
+{
+	public nint Buffer { get; private set; }
+	private uint _capacity;
+
+	public void Ensure(uint bytes)
+	{
+		if (bytes == 0 || bytes <= _capacity)
+			return;
+		Buffer = Marshal.ReAllocHGlobal(Buffer, (nint)bytes);
+		_capacity = bytes;
+	}
+
+	public void Dispose()
+	{
+		if (Buffer != 0)
+			Marshal.FreeHGlobal(Buffer);
+		Buffer = 0;
+		_capacity = 0;
+	}
+}
+
 internal static class Win32NativeApi
 {
 	public struct CursorInfo
@@ -149,6 +171,19 @@ internal static class Win32NativeApi
 	{
 		var cursor = new CursorInfo { Size = (uint)Marshal.SizeOf<CursorInfo>() };
 		return !GetCursorInfo(ref cursor) || ((cursor.Flags & CursorShowing) != 0 && cursor.Cursor != 0);
+	}
+
+	public static bool TryGetCursor(out PixelPoint position, out bool visible)
+	{
+		var cursor = new CursorInfo { Size = (uint)Marshal.SizeOf<CursorInfo>() };
+		if (GetCursorInfo(ref cursor))
+		{
+			position = cursor.ScreenPosition;
+			visible = (cursor.Flags & CursorShowing) != 0 && cursor.Cursor != 0;
+			return true;
+		}
+		visible = true;
+		return GetCursorPos(out position);
 	}
 
 	[DllImport("user32.dll", EntryPoint = "LoadCursorW", SetLastError = true)]
@@ -589,16 +624,25 @@ internal static class Win32NativeApi
 	public static List<(string Name, double Value)> ReadGpuCounterArray(nint query)
 	{
 		var counters = new List<(string Name, double Value)>();
-		VisitGpuCounters(query, counters, static (items, name, value) =>
+		using PdhCounterBuffer scratch = new();
+		VisitGpuCounters(query, scratch, counters, static (items, name, value) =>
+			items.Add((Marshal.PtrToStringUni(name) ?? string.Empty, value)));
+		return counters;
+	}
+
+	public static List<(string Name, double Value)> ReadGpuCounterArray(nint query, PdhCounterBuffer scratch)
+	{
+		var counters = new List<(string Name, double Value)>();
+		VisitGpuCounters(query, scratch, counters, static (items, name, value) =>
 			items.Add((Marshal.PtrToStringUni(name) ?? string.Empty, value)));
 		return counters;
 	}
 
 	public static unsafe void CollectGpuEngineUsage(nint query, GpuInstanceCache cache,
-		List<(GpuEngineInstance? Instance, double Percent)> into)
+		List<(GpuEngineInstance? Instance, double Percent)> into, PdhCounterBuffer scratch)
 	{
 		into.Clear();
-		VisitGpuCounters(query, (cache, into), static (destination, name, value) =>
+		VisitGpuCounters(query, scratch, (cache, into), static (destination, name, value) =>
 		{
 			if (name != 0)
 			{
@@ -609,33 +653,27 @@ internal static class Win32NativeApi
 	}
 
 	// PDH stores the instance names inside the same buffer as the counter values.
-	private static unsafe void VisitGpuCounters<T>(nint query, T target, Action<T, nint, double> append)
+	private static unsafe void VisitGpuCounters<T>(nint query, PdhCounterBuffer scratch, T target, Action<T, nint, double> append)
 	{
 		uint bytes = 0;
 		if (PdhGetFormattedCounterArray(query, PdhFormatDouble, ref bytes, out _, 0) != PdhMoreData || bytes == 0)
 		{
 			return;
 		}
-		nint buffer = Marshal.AllocHGlobal((nint)bytes);
-		try
+		scratch.Ensure(bytes);
+		nint buffer = scratch.Buffer;
+		if (PdhGetFormattedCounterArray(query, PdhFormatDouble, ref bytes, out uint count, buffer) != 0)
 		{
-			if (PdhGetFormattedCounterArray(query, PdhFormatDouble, ref bytes, out uint count, buffer) != 0)
-			{
-				return;
-			}
-			var entries = (PdhCounterEntry*)buffer;
-			for (int index = 0; index < count; index++)
-			{
-				PdhCounterEntry entry = entries[index];
-				if (entry.Value.Status <= PdhNewData)
-				{
-					append(target, entry.Name, entry.Value.Data);
-				}
-			}
+			return;
 		}
-		finally
+		var entries = (PdhCounterEntry*)buffer;
+		for (int index = 0; index < count; index++)
 		{
-			Marshal.FreeHGlobal(buffer);
+			PdhCounterEntry entry = entries[index];
+			if (entry.Value.Status <= PdhNewData)
+			{
+				append(target, entry.Name, entry.Value.Data);
+			}
 		}
 	}
 }

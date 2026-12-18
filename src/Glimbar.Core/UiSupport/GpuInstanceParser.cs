@@ -9,6 +9,15 @@ public static class GpuInstanceParser
 {
 	public const double PreferredAdapterTolerancePercent = 10.0;
 
+	[ThreadStatic]
+	private static Dictionary<(long Luid, int Physical, int Engine), double>? _loadByEngine;
+
+	[ThreadStatic]
+	private static Dictionary<long, double>? _focusPeakByAdapter;
+
+	[ThreadStatic]
+	private static Dictionary<long, double>? _peakByAdapter;
+
 	public static GpuEngineInstance? TryParseInstance(string instanceName)
 	{
 		string[] parts = instanceName.Split('_', 11);
@@ -57,8 +66,10 @@ public static class GpuInstanceParser
 
 	public static IReadOnlyList<GpuAdapterLoad> AggregateResolvedSamples(IEnumerable<(GpuEngineInstance? Instance, double Percent)> samples, IReadOnlyCollection<int>? focus = null)
 	{
-		var loadByEngine = new Dictionary<(long Luid, int Physical, int Engine), double>();
-		var focusPeakByAdapter = new Dictionary<long, double>();
+		Dictionary<(long Luid, int Physical, int Engine), double> loadByEngine = _loadByEngine ??= new();
+		Dictionary<long, double> focusPeakByAdapter = _focusPeakByAdapter ??= new();
+		loadByEngine.Clear();
+		focusPeakByAdapter.Clear();
 		foreach (var (instance, percent) in samples)
 		{
 			if (instance is not { } engine || !double.IsFinite(percent))
@@ -72,7 +83,8 @@ public static class GpuInstanceParser
 				focusPeakByAdapter[engine.Luid] = Math.Max(focusPeakByAdapter.GetValueOrDefault(engine.Luid), percent);
 			}
 		}
-		var peakByAdapter = new Dictionary<long, double>();
+		Dictionary<long, double> peakByAdapter = _peakByAdapter ??= new();
+		peakByAdapter.Clear();
 		foreach (var (engine, percent) in loadByEngine)
 		{
 			peakByAdapter[engine.Luid] = Math.Max(peakByAdapter.GetValueOrDefault(engine.Luid), Math.Clamp(percent, 0.0, 100.0));
@@ -81,12 +93,13 @@ public static class GpuInstanceParser
 		{
 			peakByAdapter.TryAdd(luid, 0.0);
 		}
-		var adapterLoads = new List<GpuAdapterLoad>(peakByAdapter.Count);
+		GpuAdapterLoad[] adapterLoads = new GpuAdapterLoad[peakByAdapter.Count];
+		int adapterIndex = 0;
 		foreach (var (luid, percent) in peakByAdapter)
 		{
-			adapterLoads.Add(new GpuAdapterLoad(luid, percent, Math.Clamp(focusPeakByAdapter.GetValueOrDefault(luid), 0.0, 100.0)));
+			adapterLoads[adapterIndex++] = new GpuAdapterLoad(luid, percent, Math.Clamp(focusPeakByAdapter.GetValueOrDefault(luid), 0.0, 100.0));
 		}
-		adapterLoads.Sort((left, right) => left.Luid.CompareTo(right.Luid));
+		Array.Sort(adapterLoads, static (left, right) => left.Luid.CompareTo(right.Luid));
 		return adapterLoads;
 	}
 

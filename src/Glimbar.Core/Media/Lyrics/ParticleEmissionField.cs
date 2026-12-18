@@ -73,7 +73,14 @@ public sealed class ParticleEmissionField
 
 	public bool IsEmpty()
 	{
-		return GetTotalEmission() <= 0.0;
+		for (int index = 0; index < _emission.Length; index++)
+		{
+			if (_emission[index] > 0.0)
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	public bool ApplySpans(IReadOnlyList<(double From, double To)> spans)

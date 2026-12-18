@@ -16,6 +16,8 @@ internal sealed partial class IslandWindow
 	private const int FrameFailureLimit = 120;
 	private AcrylicWindowTarget? _acrylic;
 	private ScreenCaptureService? _glassCapture;
+	private (int X, int Y, int W, int H)? _glassCrop;
+	private bool _glassCropSet;
 	private bool _glassCaptureFailed;
 	private bool _suspendBackdrop;
 	private bool _freezeBackdrop;
@@ -47,6 +49,8 @@ internal sealed partial class IslandWindow
 			{
 				_glassCapture.Dispose();
 				_glassCapture = null;
+				_glassCrop = null;
+				_glassCropSet = false;
 				Renderer.IslandBackdrop = null;
 				NeedsRedraw = true;
 			}
@@ -63,6 +67,8 @@ internal sealed partial class IslandWindow
 					UseVolumeBasedBlur = true,
 					FreezeBackdrop = _freezeBackdrop
 				};
+				_glassCrop = null;
+				_glassCropSet = false;
 				_glassCapture.BackdropChanged += RequestFrame;
 			}
 			catch (Exception error)
@@ -77,7 +83,13 @@ internal sealed partial class IslandWindow
 		bool hidden = PanelController.Mode == IslandMode.Hidden && !PanelController.IsAnimating;
 		_glassCapture.TargetFps = PerformanceBudget.ClampFrameInterval(targetFps, crop, profile, onBattery, PanelController.Mode == IslandMode.Slim);
 		_glassCapture.SetPaused(paused || IsHidden || _suspendBackdrop || hidden);
-		_glassCapture.SetCrop(crop ? GetBackdropCrop() : null);
+		(int X, int Y, int W, int H)? cropBounds = crop ? GetBackdropCrop() : null;
+		if (!_glassCropSet || _glassCrop != cropBounds)
+		{
+			_glassCapture.SetCrop(cropBounds);
+			_glassCrop = cropBounds;
+			_glassCropSet = true;
+		}
 	}
 
 	private (int X, int Y, int W, int H) GetBackdropCrop()
@@ -151,6 +163,7 @@ internal sealed partial class IslandWindow
 		{
 			Renderer.IslandBackdrop = _suppressGlass ? null : frame.Backdrop;
 			Renderer.UpdateSurfaceMode(PanelController);
+			Renderer.UseCpuChroma = CompositionRenderer.UsesSoftwareAdapter || D3D12CompositionRenderer.IsSoftwareRenderingForced();
 			CompositionRenderer.UseDisplayPixelGeometry = Renderer.UseDisplayPixelGeometry;
 			if (_pendingBounds.HasValue && now - _resizeRequestedAtMs > ResizeTimeoutMs)
 				ApplyPendingBounds();
@@ -194,6 +207,7 @@ internal sealed partial class IslandWindow
 		try
 		{
 			CompositionRenderer.RecreateDevice();
+			Renderer.ResetGlassSurfaceShader();
 			DeviceRecoveryAttempts = 0;
 		}
 		catch (Exception error)
@@ -215,6 +229,7 @@ internal sealed partial class IslandWindow
 		try
 		{
 			CompositionRenderer.SwitchAdapter(reason);
+			Renderer.ResetGlassSurfaceShader();
 		}
 		catch (Exception error)
 		{

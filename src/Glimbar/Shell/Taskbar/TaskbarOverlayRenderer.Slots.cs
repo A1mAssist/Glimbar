@@ -13,6 +13,11 @@ public sealed partial class TaskbarOverlayRenderer
 {
 	internal TaskbarSlotAnimation? SlotAnimation { get; set; }
 	private readonly SKPaint _slotFade = new();
+	private static readonly SKColor QuietHoursBackground = new(76, 194, 255);
+	private static readonly SKColor QuietHoursForeground = new(16, 16, 16);
+	private SKPath? _bellGlyphPath;
+	private SKPath? _quietGlyphPath;
+	private SKPaint? _dragFadePaint;
 
 	private void DrawSlots(SKCanvas canvas, TaskbarScene scene, TaskbarArrangement layout, TaskbarPointer pointer,
 		SKRect bar, float slotsLeft, DockSwell? swell, bool skipClock = false)
@@ -81,8 +86,9 @@ public sealed partial class TaskbarOverlayRenderer
 		float scale = Math.Clamp(pointer.DraggedScale, 1f, 1.75f);
 		if (pointer.PullsOff)
 		{
-			using var fade = new SKPaint { Color = SKColors.Black.WithAlpha(80) };
-			canvas.SaveLayer(SKRect.Inflate(dragBounds, 24f, 24f), fade);
+			_dragFadePaint ??= new SKPaint();
+			_dragFadePaint.Color = SKColors.Black.WithAlpha(80);
+			canvas.SaveLayer(SKRect.Inflate(dragBounds, 24f, 24f), _dragFadePaint);
 			DrawSlot(canvas, slot, dragBounds, scene, scale);
 			canvas.Restore();
 			return;
@@ -182,37 +188,40 @@ public sealed partial class TaskbarOverlayRenderer
 		}
 	}
 
-	// Windows 11's native focus-assist glyph, pre-extracted from Segoe Fluent
+	// Windows 11's native ringer and quiet-hours glyphs, pre-extracted from Segoe Fluent
 	// Icons into SegoeFluentGlyphPaths so no DirectWrite call happens at runtime.
 	private void DrawNotificationBell(SKCanvas canvas, SKRect bounds, bool quiet, float magnification = 1f)
 	{
-		using SKPath? bell = SegoeFluentGlyphPaths.TryGetRinger();
-		if (bell is null)
-		{
-			return;
-		}
-		SKRect bellBounds = bell.Bounds;
-		float scale = 14f * MathF.Max(1f, magnification) / MathF.Max(bellBounds.Width, bellBounds.Height);
-		canvas.Save();
-		canvas.Translate(bounds.MidX - bellBounds.MidX * scale, bounds.MidY - bellBounds.MidY * scale);
-		canvas.Scale(scale);
-		var paint = Fill(PrimaryColor);
-		canvas.DrawPath(bell, paint);
+		float zoom = MathF.Max(1f, magnification);
 		if (quiet)
 		{
-			using SKPath? moon = SegoeFluentGlyphPaths.TryGetMoon();
-			if (moon is not null)
+			SKPath? quietHours = _quietGlyphPath ??= SegoeFluentGlyphPaths.TryGetQuietHours();
+			if (quietHours is null)
 			{
-				SKRect moonBounds = moon.Bounds;
-				float moonScale = 0.62f;
-				canvas.Save();
-				canvas.Translate((bellBounds.MidX - moonBounds.MidX * moonScale) + 0.4f,
-					(bellBounds.Top + bellBounds.Height * 0.48f) - moonBounds.MidY * moonScale);
-				canvas.Scale(moonScale);
-				canvas.DrawPath(moon, paint);
-				canvas.Restore();
+				return;
 			}
+			float side = 21f * zoom;
+			float radius = 4.5f * zoom;
+			var tile = SKRect.Create(bounds.MidX - side / 2f, bounds.MidY - side / 2f, side, side);
+			canvas.DrawRoundRect(tile, radius, radius, Fill(QuietHoursBackground));
+			DrawCenteredGlyph(canvas, quietHours, tile, 14.5f * zoom, QuietHoursForeground);
+			return;
 		}
+		SKPath? bell = _bellGlyphPath ??= SegoeFluentGlyphPaths.TryGetRinger();
+		if (bell is not null)
+		{
+			DrawCenteredGlyph(canvas, bell, bounds, 14f * zoom, PrimaryColor);
+		}
+	}
+
+	private void DrawCenteredGlyph(SKCanvas canvas, SKPath glyph, SKRect bounds, float size, SKColor color)
+	{
+		SKRect glyphBounds = glyph.Bounds;
+		float scale = size / MathF.Max(glyphBounds.Width, glyphBounds.Height);
+		canvas.Save();
+		canvas.Translate(bounds.MidX - glyphBounds.MidX * scale, bounds.MidY - glyphBounds.MidY * scale);
+		canvas.Scale(scale);
+		canvas.DrawPath(glyph, Fill(color));
 		canvas.Restore();
 	}
 
@@ -254,6 +263,7 @@ public sealed partial class TaskbarOverlayRenderer
 	{
 		_strokePaint.Color = ContrastColor.WithAlpha(42);
 		_strokePaint.StrokeWidth = 1f;
+		_strokePaint.StrokeCap = SKStrokeCap.Butt;
 		canvas.DrawLine(bounds.MidX, bounds.MidY - 11f, bounds.MidX, bounds.MidY + 11f, _strokePaint);
 	}
 

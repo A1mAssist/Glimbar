@@ -18,7 +18,7 @@ namespace Glimbar.Windowing;
 
 internal static partial class IslandWindowHost
 {
-	internal static void ShowIconFlyout(AppSettings settings, IconFlyoutKind kind, IReadOnlyList<FlyoutIcon> icons, double scale, (int Left, int Top, int Right, int Bottom) bar, (int Left, int Top, int Right, int Bottom) opener, nint ownerHwnd, OpenTiming openTiming, Action<FlyoutPress> onPress, Action onClosed, Action<FlyoutDragEvent>? onDrag = null)
+	internal static void ShowIconFlyout(AppSettings settings, IconFlyoutKind kind, IReadOnlyList<FlyoutIcon> icons, double scale, (int Left, int Top, int Right, int Bottom) bar, (int Left, int Top, int Right, int Bottom) opener, nint ownerHwnd, OpenTiming openTiming, Action<FlyoutPress> onPress, Action onClosed, Action<FlyoutDragEvent>? onDrag = null, Action<FlyoutHover>? onHover = null)
 	{
 		long startedAt = Environment.TickCount64;
 		StallWatchdog watchdog = StallWatchdog.WatchOperation($"the {kind} pop-up");
@@ -64,7 +64,7 @@ internal static partial class IslandWindowHost
 		IconFlyoutDrag? iconDrag = null;
 		Border MakeButton(FlyoutIcon icon)
 		{
-			Border button = CreateFlyoutIconButton(icon, cellSize, scale, animate, onPress);
+			Border button = CreateFlyoutIconButton(icon, cellSize, scale, animate, onPress, onHover);
 			if (iconDrag != null && button.Tag is FlyoutIconButton state) state.Drag = iconDrag;
 			return button;
 		}
@@ -259,7 +259,7 @@ internal static partial class IslandWindowHost
 		return grid;
 	}
 
-	private static Border CreateFlyoutIconButton(FlyoutIcon icon, double size, double glyphSize, bool isActive, Action<FlyoutPress> onPress)
+	private static Border CreateFlyoutIconButton(FlyoutIcon icon, double size, double glyphSize, bool isActive, Action<FlyoutPress> onPress, Action<FlyoutHover>? onHover)
 	{
 		var hover = _rowHoverBackgroundBrush is SolidColorBrush brush ? brush.Color : Colors.Transparent;
 		var idle = Color.FromArgb(0, hover.R, hover.G, hover.B);
@@ -268,6 +268,7 @@ internal static partial class IslandWindowHost
 		{
 			AnimateHover = isActive,
 			OnPress = onPress,
+			OnHover = onHover,
 			Icon = icon,
 			HoverColor = hover,
 			IdleColor = idle,

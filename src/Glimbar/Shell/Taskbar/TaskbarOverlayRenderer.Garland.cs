@@ -21,54 +21,76 @@ public sealed partial class TaskbarOverlayRenderer
 	private SKImage? spectrumSnapshot;
 	private (SKRect Bar, float Scale) _snowKey;
 	private (SKRect Bar, float Scale, IslandSide Edge) _garlandKey;
+	private LightGarlandPainter.SnowDriftGeometry? _snowGeometry;
+	private (SKRect Bounds, bool Vertical, IslandSide Edge, bool IslandStyle, float SlotsLeft, float Extra, float Peak, float Middle)? _snowGeometryKey;
+	private Func<float, float>? _snowCurve;
+	private SKPath? _garlandWirePath;
+	private SKPaint? _garlandWirePaint;
+	private SKPaint? _garlandParticlePaint;
 
 	private void DrawSnowDrift(SKCanvas canvas, SKRect bar, DockSwell? swell, float slotsLeft, float dpiScale)
 	{
-		float radius = GetCornerRadius(bar);
-		Func<float, float> topEdge = CreateTopEdgeCurve(bar, radius, swell, slotsLeft);
 		if (IsVertical)
 		{
 			// Snow accumulates across the screen-facing top end of a vertical bar.
-			_garlandCurve = topEdge;
-			_canCacheGarland = swell == null;
 			_verticalSnowBounds = GetEdgeTransform(Edge).MapRect(bar);
+			LightGarlandPainter.SnowDriftGeometry geometry = GetSnowGeometry(_verticalSnowBounds, true, 0f, null);
+			_garlandCurve = _snowCurve;
+			_canCacheGarland = swell == null;
 			_verticalSnowStartX = bar.Left;
 			_particleBaseline = _verticalSnowBounds.Top + 160f;
-			var endCurve = CreateVerticalEndCurve(_verticalSnowBounds);
 			using var restore = new CanvasState(canvas);
 			canvas.Concat(InverseEdgeTransform);
-			_verticalSnowCurve = PaintSnow(canvas, _verticalSnowBounds, endCurve, 1f);
+			geometry.Draw(canvas, 1f);
+			_verticalSnowCurve = _snowCurve;
 			return;
 		}
 
 		_particleBaseline = bar.Bottom;
-		_canCacheGarland = false;
-		// Zero opacity computes the ridge for bulbs and particles without drawing the snow twice.
-		_garlandCurve = PaintSnow(canvas, bar, topEdge, 0f);
+		float radius = GetCornerRadius(bar);
+		LightGarlandPainter.SnowDriftGeometry snow = GetSnowGeometry(bar, false, slotsLeft, swell);
+		_garlandCurve = _snowCurve;
 		if (swell != null)
 		{
-			PaintSnow(canvas, bar, topEdge, 1f);
+			_canCacheGarland = false;
+			snow.Draw(canvas, 1f);
 			return;
 		}
+		_canCacheGarland = false;
 		SKRect snapshotBounds = GetSnapshotBounds(bar, dpiScale, 14f, MathF.Max(8f, radius + 4f));
 		if (waveformSnapshot == null || _snowKey != (bar, dpiScale))
 		{
 			waveformSnapshot?.Dispose();
 			waveformSnapshot = null;
-			waveformSnapshot = RenderSnapshot(snapshotBounds, dpiScale, target => PaintSnow(target, bar, topEdge, 1f));
+			waveformSnapshot = RenderSnapshot(snapshotBounds, dpiScale, target => snow.Draw(target, 1f));
 			_snowKey = (bar, dpiScale);
 		}
 		if (waveformSnapshot == null)
 		{
-			PaintSnow(canvas, bar, topEdge, 1f);
+			snow.Draw(canvas, 1f);
 			return;
 		}
 		canvas.DrawImage(waveformSnapshot, snapshotBounds, SKSamplingOptions.Default);
 		_canCacheGarland = true;
 	}
 
-	private static Func<float, float> PaintSnow(SKCanvas canvas, SKRect bounds, Func<float, float> curve, float opacity) =>
-		LightGarlandPainter.DrawSnowDrift(canvas, bounds.Left + 1f, bounds.Right - 1f, curve, SnowDepth, SnowSeed, opacity);
+	private LightGarlandPainter.SnowDriftGeometry GetSnowGeometry(SKRect bounds, bool vertical, float slotsLeft, DockSwell? swell)
+	{
+		var key = (bounds, vertical, Edge, IsIslandStyle, vertical ? 0f : slotsLeft,
+			vertical ? 0f : (swell?.Extra ?? 0f), vertical ? 0f : (swell?.Peak ?? 0f), vertical ? 0f : (swell?.Middle ?? 0f));
+		if (_snowGeometry is null || _snowGeometryKey != key)
+		{
+			Func<float, float> curve = vertical
+				? CreateVerticalEndCurve(bounds)
+				: CreateTopEdgeCurve(bounds, GetCornerRadius(bounds), swell, slotsLeft);
+			_snowGeometry?.Dispose();
+			_snowGeometry = LightGarlandPainter.CreateSnowDriftGeometry(bounds.Left + 1f, bounds.Right - 1f,
+				curve, SnowDepth, SnowSeed);
+			_snowCurve = _snowGeometry.TopAt;
+			_snowGeometryKey = key;
+		}
+		return _snowGeometry;
+	}
 
 	private static Func<float, float> CreateTopEdgeCurve(SKRect bar, float radius, DockSwell? swell, float slotsLeft)
 	{
@@ -128,13 +150,13 @@ public sealed partial class TaskbarOverlayRenderer
 		if (!_canCacheGarland || !IsGarlandStill())
 		{
 			DrawWireAndBulbs(canvas, startX, endX, spacing, curve);
-			using var paint = new SKPaint { IsAntialias = true };
+			_garlandParticlePaint ??= new SKPaint { IsAntialias = true };
 			using var restore = new CanvasState(canvas);
 			if (IsVertical)
 			{
 				canvas.Concat(InverseEdgeTransform);
 			}
-			_particles.Draw(canvas, paint);
+			_particles.Draw(canvas, _garlandParticlePaint);
 			return;
 		}
 
@@ -158,30 +180,30 @@ public sealed partial class TaskbarOverlayRenderer
 	private void DrawWireAndBulbs(SKCanvas canvas, float startX, float endX, float spacing, Func<float, float> curve)
 	{
 		bool vertical = IsVertical;
-		using (var builder = new SKPathBuilder())
+		_garlandWirePaint ??= new SKPaint
 		{
-			for (float x = startX; x <= endX; x += 2f)
+			IsAntialias = true,
+			Style = SKPaintStyle.Stroke,
+			StrokeWidth = 0.8f,
+			Color = new SKColor(20, 42, 29, 140)
+		};
+#pragma warning disable CS0618 // Reuse one native path instead of building one for every hover frame.
+		SKPath wire = _garlandWirePath ??= new SKPath();
+		wire.Rewind();
+		for (float x = startX; x <= endX; x += 2f)
+		{
+			float y = curve(x) + (vertical ? -2.2f * MathF.Abs(MathF.Sin((x - startX) / spacing * MathF.PI)) : 1.3f);
+			if (x == startX)
 			{
-				float y = curve(x) + (vertical ? -2.2f * MathF.Abs(MathF.Sin((x - startX) / spacing * MathF.PI)) : 1.3f);
-				if (x == startX)
-				{
-					builder.MoveTo(x, y);
-				}
-				else
-				{
-					builder.LineTo(x, y);
-				}
+				wire.MoveTo(x, y);
 			}
-			using var paint = new SKPaint
+			else
 			{
-				IsAntialias = true,
-				Style = SKPaintStyle.Stroke,
-				StrokeWidth = 0.8f,
-				Color = new SKColor(20, 42, 29, 140)
-			};
-			using SKPath wire = builder.Detach();
-			canvas.DrawPath(wire, paint);
+				wire.LineTo(x, y);
+			}
 		}
+#pragma warning restore CS0618
+		canvas.DrawPath(wire, _garlandWirePaint);
 		for (int index = 0; index < _bulbPositions.Length; index++)
 		{
 			float x = _bulbPositions[index];
@@ -224,6 +246,16 @@ public sealed partial class TaskbarOverlayRenderer
 		waveformSnapshot = null;
 		spectrumSnapshot?.Dispose();
 		spectrumSnapshot = null;
+		_snowGeometry?.Dispose();
+		_snowGeometry = null;
+		_snowGeometryKey = null;
+		_snowCurve = null;
+		_garlandWirePath?.Dispose();
+		_garlandWirePath = null;
+		_garlandWirePaint?.Dispose();
+		_garlandWirePaint = null;
+		_garlandParticlePaint?.Dispose();
+		_garlandParticlePaint = null;
 		_canCacheGarland = false;
 	}
 }

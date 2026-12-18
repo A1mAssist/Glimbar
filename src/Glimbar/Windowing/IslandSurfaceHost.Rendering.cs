@@ -16,28 +16,43 @@ namespace Glimbar.Windowing;
 
 internal sealed partial class IslandSurfaceHost
 {
+	private const float PreviewDirtyMargin = 40f;
+	private static readonly SKSamplingOptions NearestBackdropSampling = new(SKFilterMode.Nearest);
 	private SKImage? _backdrop;
+	private SKPaint? _backdropCopyPaint;
 	private float _backdropScale;
 	private GlassBackdrop? _previewGlassBackdrop;
+	private SKSurface? _surface;
+	private nint _surfaceBuffer;
+	private int _surfaceStride;
+	private Int32Rect _lastDirtyRect;
+
+	private bool EnsureBackdrop(int width, int height, float dpiScale)
+	{
+		if (_backdrop != null && _backdrop.Width == width && _backdrop.Height == height && _backdropScale == dpiScale)
+		{
+			return false;
+		}
+		_previewGlassBackdrop = null;
+		_backdrop?.Dispose();
+		_backdrop = null;
+		_backdrop = CreatePreviewBackdrop(width, height, dpiScale: dpiScale);
+		_backdropScale = dpiScale;
+		if (_backdrop != null)
+		{
+			_previewGlassBackdrop = new GlassBackdrop(_backdrop, new SKPointI(0, 0),
+				EstimatePreviewLuminance(_backdrop), 1f);
+		}
+		return true;
+	}
 
 	private void PaintBackdrop(SKCanvas canvas, int width, int height, float dpiScale)
 	{
-		if (_backdrop == null || _backdrop.Width != width || _backdrop.Height != height || _backdropScale != dpiScale)
-		{
-			_previewGlassBackdrop = null;
-			_backdrop?.Dispose();
-			_backdrop = null;
-			_backdrop = CreatePreviewBackdrop(width, height, dpiScale: dpiScale);
-			_backdropScale = dpiScale;
-			if (_backdrop != null)
-			{
-				_previewGlassBackdrop = new GlassBackdrop(_backdrop, new SKPointI(0, 0),
-					EstimatePreviewLuminance(_backdrop), 1f);
-			}
-		}
 		if (_backdrop != null)
 		{
-			canvas.DrawImage(_backdrop, 0, 0, new SKSamplingOptions(SKFilterMode.Nearest));
+			// The preview backdrop is always opaque; Src lets Skia copy instead of blending.
+			_backdropCopyPaint ??= new SKPaint { BlendMode = SKBlendMode.Src };
+			canvas.DrawImage(_backdrop, 0, 0, NearestBackdropSampling, _backdropCopyPaint);
 		}
 		else
 		{
@@ -46,33 +61,70 @@ internal sealed partial class IslandSurfaceHost
 		}
 	}
 
-	private void PresentFrame(IslandRenderer renderer, double now)
+	private void ReleaseSurfaceBitmap(bool clearImage)
+	{
+		_surface?.Dispose();
+		_surface = null;
+		_surfaceBuffer = 0;
+		_surfaceStride = 0;
+		_surfaceBitmap = null;
+		_lastDirtyRect = default;
+		if (clearImage)
+		{
+			_surfaceImage.Source = null;
+		}
+	}
+
+	private bool PresentFrame(IslandRenderer renderer, double now, bool fullFrame)
 	{
 		DpiScale dpi = VisualTreeHelper.GetDpi(this);
 		int width = (int)Math.Round(ActualWidth * dpi.DpiScaleX) - 2;
 		int height = (int)Math.Round(ActualHeight * dpi.DpiScaleY) - 2;
 		if (width < 8 || height < 8)
 		{
-			return;
+			return false;
 		}
 
 		var bitmap = _surfaceBitmap;
 		if (bitmap == null || bitmap.PixelWidth != width || bitmap.PixelHeight != height)
 		{
+			_surface?.Dispose();
+			_surface = null;
+			_surfaceBuffer = 0;
+			_surfaceStride = 0;
+			_lastDirtyRect = default;
 			bitmap = new WriteableBitmap(width, height, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32, null);
 			_surfaceBitmap = bitmap;
 			_surfaceImage.Source = bitmap;
+			fullFrame = true;
 		}
+		var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
 		bitmap.Lock();
 		try
 		{
-			var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-			using var surface = SKSurface.Create(info, bitmap.BackBuffer, bitmap.BackBufferStride);
-			if (surface != null)
+			nint buffer = bitmap.BackBuffer;
+			int stride = bitmap.BackBufferStride;
+			if (_surface == null || _surfaceBuffer != buffer || _surfaceStride != stride)
 			{
-				DrawFrame(renderer, surface.Canvas, width, height, (float)dpi.DpiScaleY, now);
-				bitmap.AddDirtyRect(new Int32Rect(0, 0, width, height));
+				_surface?.Dispose();
+				_surface = SKSurface.Create(info, buffer, stride);
+				_surfaceBuffer = buffer;
+				_surfaceStride = stride;
+				_lastDirtyRect = default;
+				fullFrame = true;
 			}
+			if (_surface == null)
+			{
+				return false;
+			}
+			_surface.Canvas.RestoreToCount(0);
+			Int32Rect dirty = DrawFrame(renderer, _surface.Canvas, width, height, (float)dpi.DpiScaleY, now, fullFrame);
+			if (dirty.Width <= 0 || dirty.Height <= 0)
+			{
+				return false;
+			}
+			bitmap.AddDirtyRect(dirty);
+			return true;
 		}
 		finally
 		{
@@ -80,7 +132,7 @@ internal sealed partial class IslandSurfaceHost
 		}
 	}
 
-	private void DrawFrame(IslandRenderer renderer, SKCanvas canvas, int width, int height, float dpiScale, double now)
+	private Int32Rect DrawFrame(IslandRenderer renderer, SKCanvas canvas, int width, int height, float dpiScale, double now, bool fullFrame)
 	{
 		const float FooterHeight = 38f;
 		float availableHeight = height - FooterHeight * dpiScale;
@@ -92,7 +144,10 @@ internal sealed partial class IslandSurfaceHost
 			availableHeight / ((_metrics.MusicHeight * openScale + topGap) * size));
 		float previewScale = MathF.Min(fit, openFit);
 		_renderScale = previewScale * size;
-		PaintBackdrop(canvas, width, height, dpiScale);
+		if (EnsureBackdrop(width, height, dpiScale))
+		{
+			fullFrame = true;
+		}
 		renderer.IslandBackdrop = _previewGlassBackdrop;
 		renderer.WindowOrigin = new SKPointI(0, 0);
 
@@ -107,6 +162,16 @@ internal sealed partial class IslandSurfaceHost
 		_cardPanels.SetSidePlacement(renderer.Side != IslandSide.Top);
 		renderer.StageHeight = availableHeight / _renderScale;
 		renderer.SideCenterY = renderer.StageHeight * IslandWindow.GetSidePositionPercent(_settings, edge) / 100f;
+		SKRect islandBounds = renderer.GetIslandBounds(_cardPanels, IslandWidth);
+		Int32Rect changed = ComputeDirtyRect(islandBounds, width, height);
+		if (changed.Width <= 0 || changed.Height <= 0)
+		{
+			fullFrame = true;
+			changed = new Int32Rect(0, 0, width, height);
+		}
+		Int32Rect dirty = fullFrame || _lastDirtyRect.Width <= 0 || _lastDirtyRect.Height <= 0
+			? new Int32Rect(0, 0, width, height)
+			: UnionRect(_lastDirtyRect, changed);
 		renderer.Pointer = _pointerPosition is SKPoint pointer && (_cardPanels.Mode == IslandMode.Expanded || PreviewPetActive)
 			? ToDesignPoint(pointer) : null;
 		renderer.MusicVolume = new MusicVolume(true, _volume, _isMuted, _volumeHintUntilSeconds);
@@ -117,31 +182,89 @@ internal sealed partial class IslandSurfaceHost
 
 		Song track = PreviewTracks[_trackIndex];
 		DateTimeOffset timestamp = DateTimeOffset.Now;
-		var timeline = new LyricMediaTimeline(TimeSpan.FromSeconds(_playbackSeconds),
-			TimeSpan.FromSeconds(track.Length), timestamp, _isPlaying);
-		var media = new MediaSnapshot(true, _isPlaying, track.Title, track.Artist, "Glimbar.Preview", timeline,
-			canSeek: true, canSkipNext: true, canSkipPrevious: true, artworkVersion: _trackIndex + 1, album: track.Album);
-		PanelContent content;
+		MediaSnapshot media = GetPreviewMedia(track, timestamp);
 		if (PreviewPetActive && _previewPet != null)
 		{
 			PetPose pose = _previewPet.Update(now, !renderer.ReduceMotion);
-			content = new PanelContent
-			{
-				Timer = _focusTimer,
-				Idle = new IdleShow(IdleFaceKind.Pet, _previewPet.Definition.Kind, pose,
-					PetCatalog.NormalizeName(_settings.IdlePetName), PetCatalog.NormalizeColorKey(_settings.IdlePetColor))
-			};
+			_previewContent.Idle = new IdleShow(IdleFaceKind.Pet, _previewPet.Definition.Kind, pose,
+				PetCatalog.NormalizeName(_settings.IdlePetName), PetCatalog.NormalizeColorKey(_settings.IdlePetColor));
 		}
 		else
 		{
-			content = new PanelContent { Timer = _focusTimer };
+			_previewContent.Idle = default;
 		}
 		canvas.Save();
-		canvas.Translate(_islandLeft, 0f);
-		var artwork = _albumCovers[_trackIndex] ??= CreatePreviewCover(_trackIndex);
-		renderer.DrawFrame(canvas, _renderScale, IslandWidth, _cardPanels, media, artwork,
-			default, content, timestamp, now);
-		canvas.Restore();
+		try
+		{
+			canvas.ClipRect(new SKRect(dirty.X, dirty.Y, dirty.X + dirty.Width, dirty.Y + dirty.Height),
+				SKClipOperation.Intersect, antialias: false);
+			PaintBackdrop(canvas, width, height, dpiScale);
+			canvas.Save();
+			try
+			{
+				canvas.Translate(_islandLeft, 0f);
+				var artwork = _albumCovers[_trackIndex] ??= CreatePreviewCover(_trackIndex);
+				renderer.DrawFrame(canvas, _renderScale, IslandWidth, _cardPanels, media, artwork,
+					default, _previewContent, timestamp, now);
+			}
+			finally
+			{
+				canvas.Restore();
+			}
+		}
+		finally
+		{
+			canvas.Restore();
+		}
+		_lastDirtyRect = changed;
+		return dirty;
+	}
+
+	private MediaSnapshot GetPreviewMedia(Song track, DateTimeOffset timestamp)
+	{
+		var timeline = new LyricMediaTimeline(TimeSpan.FromSeconds(_playbackSeconds),
+			TimeSpan.FromSeconds(track.Length), timestamp, _isPlaying);
+		if (_previewMedia == null)
+		{
+			_previewMedia = new MediaSnapshot(true, _isPlaying, track.Title, track.Artist, "Glimbar.Preview", timeline,
+				canSeek: true, canSkipNext: true, canSkipPrevious: true, artworkVersion: _trackIndex + 1, album: track.Album);
+			_previewMediaTrackIndex = _trackIndex;
+			return _previewMedia;
+		}
+		MediaSnapshot media = _previewMedia;
+		media.IsPlaying = _isPlaying;
+		media.Timeline = timeline;
+		if (_previewMediaTrackIndex != _trackIndex)
+		{
+			media.Title = track.Title;
+			media.Artist = track.Artist;
+			media.Album = track.Album;
+			media.ArtworkVersion = _trackIndex + 1;
+			_previewMediaTrackIndex = _trackIndex;
+		}
+		return media;
+	}
+
+	private Int32Rect ComputeDirtyRect(SKRect bounds, int width, int height)
+	{
+		int left = (int)MathF.Floor(_islandLeft + (bounds.Left - PreviewDirtyMargin) * _renderScale);
+		int top = (int)MathF.Floor((bounds.Top - PreviewDirtyMargin) * _renderScale);
+		int right = (int)MathF.Ceiling(_islandLeft + (bounds.Right + PreviewDirtyMargin) * _renderScale);
+		int bottom = (int)MathF.Ceiling((bounds.Bottom + PreviewDirtyMargin) * _renderScale);
+		int clampedLeft = Math.Clamp(left, 0, width);
+		int clampedTop = Math.Clamp(top, 0, height);
+		int clampedRight = Math.Clamp(right, 0, width);
+		int clampedBottom = Math.Clamp(bottom, 0, height);
+		return new Int32Rect(clampedLeft, clampedTop, Math.Max(0, clampedRight - clampedLeft), Math.Max(0, clampedBottom - clampedTop));
+	}
+
+	private static Int32Rect UnionRect(Int32Rect first, Int32Rect second)
+	{
+		int left = Math.Min(first.X, second.X);
+		int top = Math.Min(first.Y, second.Y);
+		int right = Math.Max(first.X + first.Width, second.X + second.Width);
+		int bottom = Math.Max(first.Y + first.Height, second.Y + second.Height);
+		return new Int32Rect(left, top, right - left, bottom - top);
 	}
 
 	private float GetTopIslandLeft(int width, float previewScale, float size, float openScale)

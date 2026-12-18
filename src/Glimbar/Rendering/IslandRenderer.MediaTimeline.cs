@@ -44,7 +44,8 @@ public sealed partial class IslandRenderer
 		bool active = dragging || IsPointInRect(pointer, track);
 		float hover = GetHitAlpha(IslandHit.Progress, active);
 		float hoverX = active && pointer is { } point ? point.X - left : -1f;
-		float progress = dragging ? Math.Clamp(hoverX / width, 0f, 1f) : (float)timeline.GetProgress(now);
+		TimeSpan position = timeline.GetPosition(now);
+		float progress = dragging ? Math.Clamp(hoverX / width, 0f, 1f) : (timeline.HasDuration ? (float)Math.Clamp(position / timeline.Duration, 0.0, 1.0) : 0f);
 		float head = left + width * progress;
 		SKColor color = _albumAccentColor.WithAlpha((byte)(255f * opacity));
 		float seconds = (ReduceMotion ? 0f : ((float)_animationClock));
@@ -59,7 +60,7 @@ public sealed partial class IslandRenderer
 			default: DrawWaveProgress(frame); break;
 		}
 		_textPaint.Color = GetMutedTextColor(160, opacity);
-		TimeSpan elapsed = ((dragging && timeline.HasDuration) ? (timeline.Duration * progress) : timeline.GetPosition(now));
+		TimeSpan elapsed = ((dragging && timeline.HasDuration) ? (timeline.Duration * progress) : position);
 		DrawText(canvas, _elapsedLabel.Format(elapsed), left, bounds.Top + 153f, SKTextAlign.Left, _monoCaptionFont, _textPaint);
 		if (timeline.HasDuration)
 		{

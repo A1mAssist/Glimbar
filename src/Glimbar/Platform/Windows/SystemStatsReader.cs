@@ -46,7 +46,9 @@ internal sealed class SystemStatsReader : IDisposable
 
 	private ulong _previousUserTime;
 
-	private IReadOnlyList<InterfaceCounters> _interfaces = Array.Empty<InterfaceCounters>();
+	private InterfaceCounters[] _interfaces = [];
+
+	private InterfaceCounters[] _interfaceScratch = [];
 
 	private double _lastNetworkSampleAt;
 
@@ -72,6 +74,8 @@ internal sealed class SystemStatsReader : IDisposable
 
 	private readonly List<(GpuEngineInstance? Instance, double Percent)> _gpuSamples = new List<(GpuEngineInstance?, double)>();
 
+	private readonly PdhCounterBuffer _pdhScratch = new();
+
 	private readonly GpuTemperatureReader _gpuTemperature = new GpuTemperatureReader();
 
 	private bool _temperaturesLogged;
@@ -81,6 +85,8 @@ internal sealed class SystemStatsReader : IDisposable
 	private bool _countersInitialized;
 
 	private bool _sampleReady;
+
+	private bool _sampleGpu = true;
 
 	private long? _primaryAdapterLuid;
 
@@ -118,18 +124,28 @@ internal sealed class SystemStatsReader : IDisposable
 	{
 		foreach (int id in requested)
 		{
-			if (id > 0 && !current.Contains(id))
+			if (id > 0 && !Contains(current, id))
 				return false;
 		}
 		foreach (int id in current)
 		{
-			if (!requested.Contains(id))
+			if (!Contains(requested, id))
 				return false;
 		}
 		return true;
 	}
 
-	public void RequestSampleIfDue(double intervalSeconds)
+	private static bool Contains(ReadOnlySpan<int> values, int value)
+	{
+		foreach (int candidate in values)
+		{
+			if (candidate == value)
+				return true;
+		}
+		return false;
+	}
+
+	public void RequestSampleIfDue(double intervalSeconds, bool includeGpu = true)
 	{
 		double totalSeconds = _clock.Elapsed.TotalSeconds;
 		if (totalSeconds - _lastPollAt < intervalSeconds || Interlocked.CompareExchange(ref _sampling, Sampling, Idle) != Idle)
@@ -137,34 +153,37 @@ internal sealed class SystemStatsReader : IDisposable
 			return;
 		}
 		_lastPollAt = totalSeconds;
-		Task.Run(() =>
+		_sampleGpu = includeGpu;
+		ThreadPool.UnsafeQueueUserWorkItem(static state => ((SystemStatsReader)state!).SampleOnce(), this, preferLocal: false);
+	}
+
+	private void SampleOnce()
+	{
+		try
 		{
-			try
-			{
-				UpdateSnapshot();
-			}
-			catch (Exception exception)
-			{
-				AppLogger.Log("Stats: " + exception.Message);
-			}
-			finally
-			{
-				// Either the last sampler or the disposer owns cleanup, never both.
-				if (Interlocked.CompareExchange(ref _sampling, Idle, Sampling) == Disposed) ReleaseCounters();
-			}
-		});
+			UpdateSnapshot();
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Stats: " + exception.Message);
+		}
+		finally
+		{
+			// Either the last sampler or the disposer owns cleanup, never both.
+			if (Interlocked.CompareExchange(ref _sampling, Idle, Sampling) == Disposed) ReleaseCounters();
+		}
 	}
 
 	private void UpdateSnapshot()
 	{
-		CollectCounters();
+		double now = _clock.Elapsed.TotalSeconds;
+		CollectCounters(_sampleGpu);
 		float cpu = ReadCpuPercent();
 		var memory = ReadMemory();
 		var network = ReadNetworkRates();
-		float? gpu = ReadGpuPercent();
+		float? gpu = _sampleGpu ? ReadGpuPercent() : Current.Gpu;
 		float? cpuTemperature = Current.CpuTemp;
 		float? gpuTemperature = Current.GpuTemp;
-		double now = _clock.Elapsed.TotalSeconds;
 		if (now - _lastTemperatureReadAt >= TemperatureIntervalSeconds)
 		{
 			_lastTemperatureReadAt = now;
@@ -188,7 +207,7 @@ internal sealed class SystemStatsReader : IDisposable
 		double? utility = null;
 		if (!PreferSystemTimes && _sampleReady && _cpuUtilityCounter != 0)
 		{
-			var counters = Win32NativeApi.ReadGpuCounterArray(_cpuUtilityCounter);
+			var counters = Win32NativeApi.ReadGpuCounterArray(_cpuUtilityCounter, _pdhScratch);
 			if (counters is { Count: > 0 })
 				utility = PercentMath.ClampPercent(counters[0].Item2);
 		}
@@ -223,21 +242,31 @@ internal sealed class SystemStatsReader : IDisposable
 	private (double Down, double Up) ReadNetworkRates()
 	{
 		double now = _clock.Elapsed.TotalSeconds;
-		IReadOnlyList<InterfaceCounters>? sample = null;
-		if (now - _lastInterfaceRefreshAt < InterfaceRefreshSeconds && _interfaces.Count > 0)
-			sample = NetworkInterfaceReader.RefreshCounters(_interfaces);
-		if (sample is null)
+		InterfaceCounters[] previousInterfaces = _interfaces;
+		if (now - _lastInterfaceRefreshAt < InterfaceRefreshSeconds && previousInterfaces.Length > 0 &&
+			NetworkInterfaceReader.RefreshCounters(previousInterfaces, _interfaceScratch))
 		{
-			sample = InterfaceRateSampler.SelectActiveInterfaces(NetworkInterfaceReader.ReadAllCounters());
-			_lastInterfaceRefreshAt = now;
+			var rates = InterfaceRateSampler.CalculateBytesPerSecond(previousInterfaces, _interfaceScratch, now - _lastNetworkSampleAt);
+			_interfaces = _interfaceScratch;
+			_interfaceScratch = previousInterfaces;
+			_lastNetworkSampleAt = now;
+			return rates;
 		}
-		var rates = InterfaceRateSampler.CalculateBytesPerSecond(_interfaces, sample, now - _lastNetworkSampleAt);
-		_interfaces = sample;
+		IReadOnlyList<InterfaceCounters> selected = InterfaceRateSampler.SelectActiveInterfaces(NetworkInterfaceReader.ReadAllCounters());
+		InterfaceCounters[] currentInterfaces = new InterfaceCounters[selected.Count];
+		for (int index = 0; index < currentInterfaces.Length; index++)
+		{
+			currentInterfaces[index] = selected[index];
+		}
+		_lastInterfaceRefreshAt = now;
+		var refreshedRates = InterfaceRateSampler.CalculateBytesPerSecond(previousInterfaces, currentInterfaces, now - _lastNetworkSampleAt);
+		_interfaces = currentInterfaces;
+		_interfaceScratch = new InterfaceCounters[currentInterfaces.Length];
 		_lastNetworkSampleAt = now;
-		return rates;
+		return refreshedRates;
 	}
 
-	private void CollectCounters()
+	private void CollectCounters(bool includeGpu)
 	{
 		_sampleReady = false;
 		if (!_countersInitialized)
@@ -272,9 +301,13 @@ internal sealed class SystemStatsReader : IDisposable
 				Win32NativeApi.PdhCollectQueryData(_usageQuery);
 			}
 		}
-		else if (_usageQuery != 0)
+		else if (_usageQuery != 0 && (includeGpu || !PreferSystemTimes || _cpuUtilityCounter != 0))
 		{
 			_sampleReady = Win32NativeApi.PdhCollectQueryData(_usageQuery) == 0;
+		}
+		else
+		{
+			_sampleReady = false;
 		}
 	}
 
@@ -288,7 +321,7 @@ internal sealed class SystemStatsReader : IDisposable
 		{
 			return Current.Gpu;
 		}
-		Win32NativeApi.CollectGpuEngineUsage(_gpuEngineCounter, _gpuInstances, _gpuSamples);
+		Win32NativeApi.CollectGpuEngineUsage(_gpuEngineCounter, _gpuInstances, _gpuSamples, _pdhScratch);
 		var loads = GpuInstanceParser.AggregateResolvedSamples(_gpuSamples, _focusProcessIds);
 		LogAdapters(loads);
 		if (GpuInstanceParser.SelectPrimaryLoad(loads, _primaryAdapterLuid) is not { } primary)
@@ -314,7 +347,7 @@ internal sealed class SystemStatsReader : IDisposable
 	{
 		if (_thermalQuery == 0 || _temperatureCounter == 0 || Win32NativeApi.PdhCollectQueryData(_thermalQuery) != 0)
 			return null;
-		var readings = Win32NativeApi.ReadGpuCounterArray(_temperatureCounter);
+		var readings = Win32NativeApi.ReadGpuCounterArray(_temperatureCounter, _pdhScratch);
 		return (float?)WeatherValueConverter.FindOutdoorTemperature(readings.Select(counter => counter.Value));
 	}
 
@@ -366,6 +399,7 @@ internal sealed class SystemStatsReader : IDisposable
 			Win32NativeApi.PdhCloseQuery(_thermalQuery);
 		}
 		_thermalQuery = 0;
+		_pdhScratch.Dispose();
 		_gpuTemperature.Dispose();
 	}
 }

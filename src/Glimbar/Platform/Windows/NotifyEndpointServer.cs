@@ -372,19 +372,29 @@ internal sealed class NotifyEndpointServer : IDisposable
 
 	private static string? ReadAgentBody(HttpListenerRequest request)
 	{
-		byte[] rentedBuffer = ArrayPool<byte>.Shared.Rent(CompactAgentThreshold);
+		long declaredLength = request.ContentLength64;
+		int initialCapacity = declaredLength > 0L
+			? (int)Math.Min(MaxAgentBytes + 1L, Math.Max(1024L, declaredLength))
+			: CompactAgentThreshold;
+		byte[] buffer = ArrayPool<byte>.Shared.Rent(initialCapacity);
 		try
 		{
-			byte[] buffer = rentedBuffer;
 			int length = 0;
 			Stream requestBody = request.InputStream;
 			while (true)
 			{
 				if (length == buffer.Length)
 				{
-					byte[] expandedBuffer = new byte[(int)Math.Min(MaxAgentBytes + 1L, (long)length * 4L)];
-					buffer.AsSpan(0, length).CopyTo(expandedBuffer);
+					int expandedLength = (int)Math.Min(MaxAgentBytes + 1L, (long)length * 2L);
+					if (expandedLength <= length)
+					{
+						return null;
+					}
+					byte[] previousBuffer = buffer;
+					byte[] expandedBuffer = ArrayPool<byte>.Shared.Rent(expandedLength);
 					buffer = expandedBuffer;
+					previousBuffer.AsSpan(0, length).CopyTo(buffer);
+					ArrayPool<byte>.Shared.Return(previousBuffer);
 				}
 				int bytesRead = requestBody.Read(buffer, length, buffer.Length - length);
 				if (bytesRead <= 0)
@@ -407,7 +417,7 @@ internal sealed class NotifyEndpointServer : IDisposable
 		}
 		finally
 		{
-			ArrayPool<byte>.Shared.Return(rentedBuffer);
+			ArrayPool<byte>.Shared.Return(buffer);
 		}
 	}
 
@@ -416,7 +426,7 @@ internal sealed class NotifyEndpointServer : IDisposable
 		try
 		{
 			using JsonDocument jsonDocument = JsonDocument.Parse(payload);
-			ArrayBufferWriter<byte> arrayBufferWriter = new ArrayBufferWriter<byte>(CompactAgentThreshold);
+			ArrayBufferWriter<byte> arrayBufferWriter = new ArrayBufferWriter<byte>(Math.Min(payload.Length, CompactAgentThreshold));
 			using (Utf8JsonWriter utf8JsonWriter = new Utf8JsonWriter(arrayBufferWriter))
 			{
 				WriteCompactJson(jsonDocument.RootElement, utf8JsonWriter);

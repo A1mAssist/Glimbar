@@ -1,4 +1,6 @@
 using System;
+using System.Reflection;
+using System.Threading;
 using Glimbar.Core.Media.Lyrics;
 using SkiaSharp;
 
@@ -6,7 +8,23 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
-	private SKPathBuilder? _waveBuilder;
+	private static readonly float[] CometGradientStops = [0f, 0.75f, 1f];
+	private static readonly float WaveAngularFrequency = MathF.PI / 10f;
+	private static readonly double WaveStepSin = Math.Sin(WaveAngularFrequency * 5f);
+	private static readonly double WaveStepCos = Math.Cos(WaveAngularFrequency * 5f);
+	private readonly SKColor[] _cometGradientColors = new SKColor[3];
+	private SKPath? _wavePath;
+	private static SKRuntimeEffect? _waveStrokeEffect;
+	private static bool _waveStrokeEffectFailed;
+	private static readonly object WaveStrokeEffectLock = new();
+	private unsafe delegate SKShader? ToShaderWithData(SKRuntimeEffect effect, SKData? uniforms, SKObject[]? children, SKMatrix* localMatrix);
+	private static readonly ToShaderWithData? WaveToShaderWithData = CreateWaveToShaderWithData();
+	private SKPaint? _waveStrokePaint;
+	private readonly float[] _waveStrokeGeo = new float[4];
+	private readonly float[] _waveStrokeWave = new float[3];
+	private readonly float[] _waveStrokeStyle = new float[2];
+	private readonly float[] _waveStrokeTint = new float[4];
+	private SKRuntimeEffectUniforms? _waveStrokeUniforms;
 	private SKShader? _cometGradientShader;
 	private (float Left, float Head, SKColor Color, float Alpha) _cometGradientKey;
 
@@ -26,6 +44,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
+#pragma warning disable CS0618 // SKPathBuilder cannot reuse a detached path without allocating per frame.
 	private void DrawWaveProgress(BarFrame frame)
 	{
 		SKCanvas canvas = frame.Canvas;
@@ -34,35 +53,156 @@ public sealed partial class IslandRenderer
 		_hairlineStrokePaint.StrokeWidth = strokeWidth;
 		if (frame.Head + 7f < frame.Right)
 		{
-			_hairlineStrokePaint.Color = GetProgressTrackColor((byte)46, frame.Alpha);
-			canvas.DrawLine(frame.Head + 7f, frame.Cy, frame.Right, frame.Cy, _hairlineStrokePaint);
+			float start = frame.Head + 7f;
+			float radius = strokeWidth * 0.5f;
+			DrawRoundedBar(canvas, start - radius, frame.Cy - radius, frame.Right - start + strokeWidth, strokeWidth,
+				GetProgressTrackColor((byte)46, frame.Alpha));
 		}
 		if (frame.Head > frame.Left + 1f)
 		{
-			// Submit the same vertices in one native call on the normal 356-DIP timeline.
-			var builder = _waveBuilder ??= new SKPathBuilder();
-			Span<SKPoint> points = stackalloc SKPoint[512];
-			int count = 0;
-			for (float x = frame.Left; x <= frame.Head; x += 0.75f)
+			if (canvas.Context == null || !TryDrawWaveProgressGpu(canvas, frame, amplitude, strokeWidth))
 			{
-				float taper = MathF.Min(1f, (frame.Head - x) / 10f);
-				float y = frame.Cy + MathF.Sin((x - frame.Left) / 20f * MathF.PI * 2f - frame.Seconds * 4.4f) * amplitude * taper;
-				if (count < points.Length)
+				SKPath wave = _wavePath ??= new SKPath();
+				wave.Rewind();
+				float left = frame.Left;
+				float head = frame.Head;
+				float taperStart = head - 10f;
+				float x = left;
+				double angleSin = Math.Sin(0f - frame.Seconds * 4.4f);
+				double angleCos = Math.Cos(0f - frame.Seconds * 4.4f);
+				float y = (float)angleSin * amplitude * MathF.Min(1f, (head - x) / 10f);
+				float taper = x > taperStart ? -0.1f : 0f;
+				float slope = (float)(angleCos * WaveAngularFrequency) * amplitude * MathF.Min(1f, (head - x) / 10f)
+					+ (float)angleSin * amplitude * taper;
+				wave.MoveTo(x, frame.Cy + y);
+				while (x < head)
 				{
-					points[count++] = new SKPoint(x, y);
-					if (count == points.Length) builder.AddPoly(points, false);
+					float step = MathF.Min(5f, head - x);
+					double stepSin = WaveStepSin;
+					double stepCos = WaveStepCos;
+					if (step < 5f)
+					{
+						stepSin = Math.Sin(WaveAngularFrequency * step);
+						stepCos = Math.Cos(WaveAngularFrequency * step);
+					}
+					double nextSin = angleSin * stepCos + angleCos * stepSin;
+					angleCos = angleCos * stepCos - angleSin * stepSin;
+					angleSin = nextSin;
+					float nextX = x + step;
+					float nextTaperAmount = MathF.Min(1f, (head - nextX) / 10f);
+					float nextY = (float)angleSin * amplitude * nextTaperAmount;
+					float nextSlope = (float)(angleCos * WaveAngularFrequency) * amplitude * nextTaperAmount
+						+ (nextX > taperStart ? (float)angleSin * amplitude * -0.1f : 0f);
+					wave.CubicTo(x + step / 3f, frame.Cy + y + slope * step / 3f,
+						nextX - step / 3f, frame.Cy + nextY - nextSlope * step / 3f,
+						nextX, frame.Cy + nextY);
+					x = nextX;
+					y = nextY;
+					slope = nextSlope;
 				}
-				else builder.LineTo(x, y);
+				wave.LineTo(head, frame.Cy);
+				_hairlineStrokePaint.Color = frame.Color;
+				canvas.DrawPath(wave, _hairlineStrokePaint);
 			}
-			if (count < points.Length) builder.AddPoly(points[..count], false);
-			builder.LineTo(frame.Head, frame.Cy);
-			using var wave = builder.Detach();
-			_hairlineStrokePaint.Color = frame.Color;
-			canvas.DrawPath(wave, _hairlineStrokePaint);
 		}
 		float thumbHeight = 11f + 3f * frame.Hover;
 		float thumbWidth = 3.4f + frame.Hover;
 		DrawRoundedBar(canvas, frame.Head - thumbWidth / 2f, frame.Cy - thumbHeight / 2f, thumbWidth, thumbHeight, GetForegroundColor().WithAlpha((byte)(255f * frame.Alpha)));
+	}
+#pragma warning restore CS0618
+
+	private static SKRuntimeEffect? GetWaveStrokeEffect()
+	{
+		SKRuntimeEffect? effect = Volatile.Read(ref _waveStrokeEffect);
+		if (effect != null || Volatile.Read(ref _waveStrokeEffectFailed))
+		{
+			return effect;
+		}
+		lock (WaveStrokeEffectLock)
+		{
+			if (_waveStrokeEffect != null || _waveStrokeEffectFailed)
+			{
+				return _waveStrokeEffect;
+			}
+			SKRuntimeEffect? created = SKRuntimeEffect.CreateShader(ShaderSources.WaveStroke, out string errors);
+			if (created == null)
+			{
+				Volatile.Write(ref _waveStrokeEffectFailed, true);
+				Glimbar.App.AppLogger.Log("Wave stroke shader: " + errors);
+				return null;
+			}
+			Volatile.Write(ref _waveStrokeEffect, created);
+			return created;
+		}
+	}
+
+	private unsafe bool TryDrawWaveProgressGpu(SKCanvas canvas, BarFrame frame, float amplitude, float strokeWidth)
+	{
+		SKRuntimeEffect? effect = GetWaveStrokeEffect();
+		if (effect == null || WaveToShaderWithData == null)
+		{
+			return false;
+		}
+		SKMatrix matrix = canvas.TotalMatrix;
+		float scale = MathF.Abs(matrix.ScaleX);
+		float mark = scale > 0.01f ? 1f / scale : 1f;
+		float halfWidth = strokeWidth * 0.5f;
+		float margin = halfWidth + 2f * mark;
+		_waveStrokeGeo[0] = frame.Left;
+		_waveStrokeGeo[1] = frame.Head;
+		_waveStrokeGeo[2] = frame.Cy;
+		_waveStrokeGeo[3] = amplitude;
+		_waveStrokeWave[0] = WaveAngularFrequency;
+		_waveStrokeWave[1] = 0f - frame.Seconds * 4.4f;
+		_waveStrokeWave[2] = 10f;
+		_waveStrokeStyle[0] = halfWidth;
+		_waveStrokeStyle[1] = mark;
+		SKColor color = frame.Color;
+		_waveStrokeTint[0] = color.Red / 255f;
+		_waveStrokeTint[1] = color.Green / 255f;
+		_waveStrokeTint[2] = color.Blue / 255f;
+		_waveStrokeTint[3] = color.Alpha / 255f;
+		SKRect rect = SKRect.Create(frame.Left - margin, frame.Cy - amplitude - margin,
+			frame.Head - frame.Left + margin * 2f, (amplitude + margin) * 2f);
+		SKRuntimeEffectUniforms uniforms = _waveStrokeUniforms ??= new SKRuntimeEffectUniforms(effect);
+		uniforms["geo"] = _waveStrokeGeo;
+		uniforms["wave"] = _waveStrokeWave;
+		uniforms["style"] = _waveStrokeStyle;
+		uniforms["tint"] = _waveStrokeTint;
+		// SkiaSharp's public ToShader(uniforms) leaves its uniform SKData for the
+		// finalizer on every call. Pass an owned copy through the same private
+		// native binding and dispose it with the shader instead.
+		using SKData data = uniforms.ToData();
+		using SKShader? shader = WaveToShaderWithData(effect, data, null, null);
+		if (shader == null)
+		{
+			return false;
+		}
+		_waveStrokePaint ??= new SKPaint { IsAntialias = false };
+		_waveStrokePaint.Shader = shader;
+		try
+		{
+			canvas.DrawRect(rect, _waveStrokePaint);
+		}
+		finally
+		{
+			_waveStrokePaint.Shader = null;
+		}
+		return true;
+	}
+
+	private static unsafe ToShaderWithData? CreateWaveToShaderWithData()
+	{
+		try
+		{
+			MethodInfo? method = typeof(SKRuntimeEffect).GetMethod("ToShader", BindingFlags.Instance | BindingFlags.NonPublic,
+				null, [typeof(SKData), typeof(SKObject[]), typeof(SKMatrix*)], null);
+			return method is null ? null : (ToShaderWithData)Delegate.CreateDelegate(typeof(ToShaderWithData), method);
+		}
+		catch
+		{
+			return null;
+		}
 	}
 
 	private void DrawPixelProgress(BarFrame frame)
@@ -124,12 +264,11 @@ public sealed partial class IslandRenderer
 			if (_cometGradientShader is null || _cometGradientKey != key)
 			{
 				_cometGradientShader?.Dispose();
-				_cometGradientShader = SKShader.CreateLinearGradient(new SKPoint(frame.Left, 0f), new SKPoint(frame.Head, 0f), new SKColor[3]
-				{
-					frame.Color.WithAlpha((byte)(20f * frame.Alpha)),
-					frame.Color.WithAlpha((byte)(144f * frame.Alpha)),
-					frame.Color
-				}, new float[3] { 0f, 0.75f, 1f }, SKShaderTileMode.Clamp);
+				_cometGradientColors[0] = frame.Color.WithAlpha((byte)(20f * frame.Alpha));
+				_cometGradientColors[1] = frame.Color.WithAlpha((byte)(144f * frame.Alpha));
+				_cometGradientColors[2] = frame.Color;
+				_cometGradientShader = SKShader.CreateLinearGradient(new SKPoint(frame.Left, 0f), new SKPoint(frame.Head, 0f),
+					_cometGradientColors, CometGradientStops, SKShaderTileMode.Clamp);
 				_cometGradientKey = key;
 			}
 			_fillPaint.Color = SKColors.White;

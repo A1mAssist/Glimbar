@@ -12,10 +12,13 @@ namespace Glimbar.Rendering;
 public sealed partial class IslandRenderer
 {
 	private SKPathBuilder? _batteryArcBuilder;
+	private readonly List<(GlimbarIcon Icon, string Name, int Percent, bool Charging)> _batteryEntries = new(6);
+	private readonly SKPoint[] _batteryCenters = new SKPoint[6];
 
 	private void DrawBatteryWidget(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, SKPoint? pointer)
 	{
-		List<(GlimbarIcon Icon, string Name, int Percent, bool Charging)> batteries = new();
+		List<(GlimbarIcon Icon, string Name, int Percent, bool Charging)> batteries = _batteryEntries;
+		batteries.Clear();
 		PowerSnapshot power = content.Controls.Power;
 		if (power.HasBattery)
 		{
@@ -41,7 +44,7 @@ public sealed partial class IslandRenderer
 		float cellWidth = grid.Width / 3f;
 		float cellHeight = grid.Height / (float)rowCount;
 		float ringRadius = MathF.Min(15f, MathF.Min(cellWidth, cellHeight) * 0.36f);
-		SKPoint[] centers = new SKPoint[visibleCount];
+		SKPoint[] centers = _batteryCenters;
 		int? hoveredIndex = null;
 		for (int slot = 0; slot < visibleCount; slot++)
 		{

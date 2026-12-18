@@ -52,6 +52,10 @@ internal sealed class GlassLensRenderer : IDisposable
 
 	private GlassSampleOffset[]? _samples;
 
+	private SKImage? _renderedImage;
+
+	private (long ImageId, int ShiftX, int ShiftY, float Scale, SKColor Tint, float TintAmount)? _renderedKey;
+
 	private GlassLensRenderer(GlassCardGeometry geometry)
 	{
 		var (card, radius, bend, scale, flat) = geometry;
@@ -182,9 +186,21 @@ internal sealed class GlassLensRenderer : IDisposable
 
 	public unsafe bool TryDraw(SKCanvas canvas, GlassBackdrop backdrop, SKPointI windowOrigin, SKColor tint, float tintAmount)
 	{
+		float scale = (backdrop.Scale > 0f) ? backdrop.Scale : 1f;
+		int shiftX = backdrop.Origin.X - windowOrigin.X;
+		int shiftY = backdrop.Origin.Y - windowOrigin.Y;
+		var renderedKey = ((long)backdrop.Image.UniqueId, shiftX, shiftY, scale, tint, tintAmount);
+		if (_renderedImage != null && _renderedKey == renderedKey)
+		{
+			canvas.DrawImage(_renderedImage, _bitmapOrigin.X, _bitmapOrigin.Y, SKSamplingOptions.Default);
+			return true;
+		}
+		_renderedImage?.Dispose();
+		_renderedImage = null;
+		_renderedKey = null;
 		using var pixmap = backdrop.Image.PeekPixels();
 		if (pixmap is null || pixmap.ColorType is not (SKColorType.Rgba8888 or SKColorType.Bgra8888)) return false;
-		GlassPlacement placement = new GlassPlacement(backdrop.Origin.X - windowOrigin.X, backdrop.Origin.Y - windowOrigin.Y, (backdrop.Scale > 0f) ? backdrop.Scale : 1f, pixmap.Width, pixmap.Height, pixmap.RowBytes, pixmap.ColorType);
+		GlassPlacement placement = new GlassPlacement(shiftX, shiftY, scale, pixmap.Width, pixmap.Height, pixmap.RowBytes, pixmap.ColorType);
 		if (_samples == null || placement != _placement)
 		{
 			BuildSamples(placement);
@@ -216,8 +232,9 @@ internal sealed class GlassLensRenderer : IDisposable
 			}
 		}
 		_bitmap.NotifyPixelsChanged();
-		using var image = SKImage.FromBitmap(_bitmap);
-		canvas.DrawImage(image, _bitmapOrigin.X, _bitmapOrigin.Y, SKSamplingOptions.Default);
+		_renderedImage = SKImage.FromBitmap(_bitmap);
+		_renderedKey = renderedKey;
+		canvas.DrawImage(_renderedImage, _bitmapOrigin.X, _bitmapOrigin.Y, SKSamplingOptions.Default);
 		return true;
 	}
 
@@ -285,6 +302,9 @@ internal sealed class GlassLensRenderer : IDisposable
 
 	public void Dispose()
 	{
+		_renderedImage?.Dispose();
+		_renderedImage = null;
+		_renderedKey = null;
 		_bitmap.Dispose();
 	}
 }

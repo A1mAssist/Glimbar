@@ -1,4 +1,3 @@
-using System.Linq;
 using Glimbar.Windowing;
 using Glimbar.Scene;
 using Glimbar.Rendering;
@@ -37,14 +36,48 @@ internal sealed partial class IslandController
 		}
 		foreach (IslandWindow islandWindow in _islandWindows)
 			islandWindow.PanelController.SetLiveActivity(liveActivity);
-		bool showCallPreview = _settings.CameraEnabled && _callPreview && _islandWindows.Any((IslandWindow expandedWindow) => !expandedWindow.IsHidden && expandedWindow.PanelController.Mode == IslandMode.Expanded && expandedWindow.PanelController.CurrentPanel == CardPanel.Call);
-		if (_callPreview && !_islandWindows.Any((IslandWindow callWindow) => callWindow.PanelController.CurrentPanel == CardPanel.Call && (callWindow.PanelController.Mode == IslandMode.Expanded || callWindow.PanelController.IsAnimating)))
+		bool showCallPreview = false;
+		bool callPanelStillActive = false;
+		if (_settings.CameraEnabled && _callPreview)
 		{
-			_callPreview = false;
+			foreach (IslandWindow window in _islandWindows)
+			{
+				if (!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded
+					&& window.PanelController.CurrentPanel == CardPanel.Call)
+				{
+					showCallPreview = true;
+					break;
+				}
+			}
 		}
-		if (_shelfSelection.Active && !_islandWindows.Any((IslandWindow shelfWindow) => shelfWindow.PanelController.CurrentPanel == CardPanel.Shelf && (shelfWindow.PanelController.Mode == IslandMode.Expanded || shelfWindow.PanelController.IsAnimating)))
+		if (_callPreview)
 		{
-			_shelfSelection = global::Glimbar.Core.Widgets.Data.ShelfSelection.Empty;
+			foreach (IslandWindow window in _islandWindows)
+			{
+				if (window.PanelController.CurrentPanel == CardPanel.Call
+					&& (window.PanelController.Mode == IslandMode.Expanded || window.PanelController.IsAnimating))
+				{
+					callPanelStillActive = true;
+					break;
+				}
+			}
+			if (!callPanelStillActive)
+				_callPreview = false;
+		}
+		if (_shelfSelection.Active)
+		{
+			bool shelfPanelStillActive = false;
+			foreach (IslandWindow window in _islandWindows)
+			{
+				if (window.PanelController.CurrentPanel == CardPanel.Shelf
+					&& (window.PanelController.Mode == IslandMode.Expanded || window.PanelController.IsAnimating))
+				{
+					shelfPanelStillActive = true;
+					break;
+				}
+			}
+			if (!shelfPanelStillActive)
+				_shelfSelection = global::Glimbar.Core.Widgets.Data.ShelfSelection.Empty;
 		}
 		if (showCallPreview)
 		{

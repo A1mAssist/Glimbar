@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Glimbar.Rendering;
 using Glimbar.Platform.Windows;
 using Glimbar.Platform.Graphics;
@@ -22,13 +21,23 @@ internal sealed partial class IslandController
 
 	private double GetNextAnimationIntervalSeconds()
 	{
-		if (!IsMediaVisibleWithMotionSetting(false) && !_islandWindows.Any((IslandWindow islandWindow) => !islandWindow.IsHidden && islandWindow.Renderer.NeedsAnimationFrame))
+		if (!IsMediaVisibleWithMotionSetting(false))
 		{
-			if (!_chromaActive || _chromaOnIslandOrBar)
+			bool animationFrameNeeded = false;
+			foreach (IslandWindow islandWindow in _islandWindows)
 			{
-				return GetAnimationClockFrameIntervalSeconds();
+				if (!islandWindow.IsHidden && islandWindow.Renderer.NeedsAnimationFrame)
+				{
+					animationFrameNeeded = true;
+					break;
+				}
 			}
-			return 1.0 / 12.0;
+			if (!animationFrameNeeded)
+			{
+				if (!_chromaActive || _chromaOnIslandOrBar)
+					return GetAnimationClockFrameIntervalSeconds();
+				return 1.0 / 12.0;
+			}
 		}
 		return GetScrollAwareFrameIntervalSeconds();
 	}
@@ -88,12 +97,22 @@ internal sealed partial class IslandController
 
 	private bool HasVisibleFullscreenIsland()
 	{
-		return _islandWindows.Any((IslandWindow islandWindow) => islandWindow.IsFullscreenOrGame && !islandWindow.IsHidden);
+		foreach (IslandWindow islandWindow in _islandWindows)
+		{
+			if (islandWindow.IsFullscreenOrGame && !islandWindow.IsHidden)
+				return true;
+		}
+		return false;
 	}
 
 	private bool HasForegroundFullscreenContent()
 	{
-		return _islandWindows.Any((IslandWindow islandWindow) => islandWindow.IsFullscreenOrGame && islandWindow.ForegroundWatcher.IsForegroundGameOrWindowOwner());
+		foreach (IslandWindow islandWindow in _islandWindows)
+		{
+			if (islandWindow.IsFullscreenOrGame && islandWindow.ForegroundWatcher.IsForegroundGameOrWindowOwner())
+				return true;
+		}
+		return false;
 	}
 
 	private bool IsOnBatteryPower()

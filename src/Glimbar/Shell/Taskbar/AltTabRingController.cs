@@ -21,8 +21,6 @@ internal sealed partial class AltTabRingController : IDisposable
 	private const double ShowDelaySeconds = 0.09;
 	private const float RotationRate = 13f;
 	private const float FadeRate = 16f;
-	private const long VisibleCacheBytes = 48L * 1024 * 1024;
-	private const long HiddenCacheBytes = 16L * 1024 * 1024;
 	private const uint SwitchStartEvent = 20u;
 	private const uint SwitchEndEvent = 21u;
 	private const int ClientObject = -4;
@@ -198,14 +196,13 @@ internal sealed partial class AltTabRingController : IDisposable
 		SetNeedsRedraw(true);
 	}
 
-	public void AdvanceFrame(float deltaSeconds, double nowSeconds)
+	public void AdvanceFrame(float deltaSeconds, double nowSeconds, nint foregroundWindow)
 	{
-		_windowOrder.PollForegroundWindow();
+		_windowOrder.PollForegroundWindow(foregroundWindow);
 		DisposeRetiredPictures();
 		if (_selecting && !_visible && nowSeconds - _openedAt >= ShowDelaySeconds)
 		{
 			_window.SetClickThrough(false);
-			_renderer.SetResourceCacheLimit(VisibleCacheBytes);
 			_window.SetVisible(true);
 			_window.BringToTop();
 			_visible = true;
@@ -233,7 +230,6 @@ internal sealed partial class AltTabRingController : IDisposable
 			_liveThumbnailActive = false;
 			_window.SetVisible(false);
 			_visible = false;
-			_renderer.SetResourceCacheLimit(HiddenCacheBytes);
 			LogFrameStatistics();
 		}
 		else if (previousIndex != _animatedIndex || previousOpacity != _opacity || _picturesChanged)
@@ -247,12 +243,17 @@ internal sealed partial class AltTabRingController : IDisposable
 		_refreshCancellation?.Cancel();
 		_windowOrder.Dispose();
 		_liveThumbnail.Dispose();
-		if (_visible)
-		{
-			_renderer.SetResourceCacheLimit(HiddenCacheBytes);
-		}
 		_renderer.Dispose();
 		_shadowShader?.Dispose();
+		_shadowPaint.Dispose();
+		_darkenPaint.Dispose();
+		_outlinePaint.Dispose();
+		_picturePaint.Dispose();
+		_placeholderBackgroundPaint.Dispose();
+		_placeholderForegroundPaint.Dispose();
+		_selectedTitlePaint.Dispose();
+		_cardPath.Dispose();
+		_pictureClip.Dispose();
 		_window.Dispose();
 	}
 }

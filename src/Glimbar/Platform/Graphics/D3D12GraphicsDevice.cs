@@ -16,7 +16,9 @@ namespace Glimbar.Platform.Graphics;
 
 internal sealed class D3D12GraphicsDevice
 {
-	public const long DefaultCacheBytes = 16777216L;
+	// Skia keeps glyph and texture caches for several concurrent surfaces on this device;
+	// 16 MB thrashes during animated glass/garland frames.
+	public const long DefaultCacheBytes = 48L * 1024 * 1024;
 
 	private static readonly Dictionary<(long Chip, int Thread), D3D12GraphicsDevice> Devices = new Dictionary<(long, int), D3D12GraphicsDevice>();
 

@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -21,9 +22,10 @@ namespace Glimbar.Shell.Taskbar;
 
 internal sealed partial class TaskbarShellHost
 {
-	private const double RefreshIntervalSeconds = 1.0;
-	private const long FullShellRefreshIntervalMs = 30000L;
-	private const long BadgeRefreshIntervalMs = 2000L;
+	private const long FullShellRefreshIntervalMs = 300000L;
+	private const long TrayReconcileIntervalMs = 30000L;
+	private const long TrayVisibilityWatchIntervalMs = 60000L;
+	private const long TrayVisibilityFallbackIntervalMs = 5000L;
 	private const int MetadataCacheLimit = 512;
 	private const int ChangeDelayMilliseconds = 40;
 	private int _bitmapReadFailures;
@@ -31,7 +33,10 @@ internal sealed partial class TaskbarShellHost
 	private bool _trayDirty = true;
 	private bool _reconcileTrayDue = true;
 	private long _nextFullShellRefreshAt;
-	private long _nextBadgeRefreshAt;
+	private long _nextTrayReconcileAt;
+	private long _nextIconRetryAt = long.MaxValue;
+	private long _refreshDueAt = long.MaxValue;
+	private bool _badgeDirty = true;
 	private static readonly IReadOnlyDictionary<string, AppBadge> EmptyAppBadges = new Dictionary<string, AppBadge>();
 	private readonly Dictionary<nint, (string Key, int ProcessId)> _trayProcessIds = new();
 
@@ -81,17 +86,64 @@ internal sealed partial class TaskbarShellHost
 		}
 	}
 
-	private void StartRefreshTimer()
+	private void ScheduleRefreshTimer()
 	{
-		_refreshTimer = new DispatcherTimer(DispatcherPriority.Background)
+		if (_stopped || _suspended || _dispatcher.HasShutdownStarted)
 		{
-			Interval = TimeSpan.FromSeconds(RefreshIntervalSeconds)
-		};
-		_refreshTimer.Tick += delegate
+			StopRefreshTimer();
+			return;
+		}
+		long nowMs = Environment.TickCount64;
+		long nextAt = ComputeNextRefreshAt(nowMs);
+		if (nextAt == long.MaxValue)
 		{
-			RefreshShellState();
-		};
+			StopRefreshTimer();
+			return;
+		}
+		if (_refreshTimer is { IsEnabled: true } && _refreshDueAt <= nextAt)
+		{
+			return;
+		}
+		if (_refreshTimer == null)
+		{
+			_refreshTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher);
+			_refreshTimer.Tick += OnRefreshTimerTick;
+		}
+		_refreshTimer.Stop();
+		_refreshDueAt = nextAt;
+		_refreshTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(nextAt - nowMs, 1L, int.MaxValue));
 		_refreshTimer.Start();
+	}
+
+	private void OnRefreshTimerTick(object? sender, EventArgs e)
+	{
+		_refreshTimer?.Stop();
+		_refreshDueAt = long.MaxValue;
+		RefreshShellState();
+	}
+
+	private void StopRefreshTimer()
+	{
+		_refreshTimer?.Stop();
+		_refreshDueAt = long.MaxValue;
+	}
+
+	private long ComputeNextRefreshAt(long nowMs)
+	{
+		long nextAt = Math.Min(_nextTrayReconcileAt, _nextFullShellRefreshAt);
+		long trayVisibilityDue = _lastTrayVisibilityRefreshMs + (_trayVisibilityWatchAvailable ? TrayVisibilityWatchIntervalMs : TrayVisibilityFallbackIntervalMs);
+		nextAt = Math.Min(nextAt, trayVisibilityDue);
+		nextAt = Math.Min(nextAt, _storeBadgeReader.NextCheckAtMs);
+		nextAt = Math.Min(nextAt, _nextIconRetryAt);
+		if (Volatile.Read(ref _badgeDirty))
+		{
+			long badgeAt = _storeBadgeReader.NextCheckAtMs;
+			if (badgeAt != long.MaxValue)
+			{
+				nextAt = Math.Min(nextAt, Math.Max(badgeAt, nowMs + 1));
+			}
+		}
+		return nextAt;
 	}
 
 	private void StartTrayVisibilityWatch()
@@ -111,17 +163,54 @@ internal sealed partial class TaskbarShellHost
 		ScheduleShellRefresh();
 	}
 
+	private void OnStoreBadgesChanged()
+	{
+		Volatile.Write(ref _badgeDirty, true);
+		ScheduleShellRefresh();
+	}
+
 	private void RefreshTrayVisibilityIfNeeded(long nowMs)
 	{
-		long interval = _trayVisibilityWatchAvailable ? 60000L : 5000L;
+		long interval = _trayVisibilityWatchAvailable ? TrayVisibilityWatchIntervalMs : TrayVisibilityFallbackIntervalMs;
 		if (!_trayVisibilityDirty && nowMs - _lastTrayVisibilityRefreshMs < interval)
 		{
 			return;
 		}
 		_trayVisibilityDirty = false;
 		_lastTrayVisibilityRefreshMs = nowMs;
-		_trayVisibility = TrayIconVisibilityReader.Read();
-		_trayDirty = true;
+		TrayIconVisibilitySnapshot snapshot = TrayIconVisibilityReader.Read();
+		if (!HaveSameTrayVisibility(_trayVisibility, snapshot))
+		{
+			_trayVisibility = snapshot;
+			_trayDirty = true;
+		}
+	}
+
+	private static bool HaveSameTrayVisibility(TrayIconVisibilitySnapshot previous, TrayIconVisibilitySnapshot current)
+	{
+		if (ReferenceEquals(previous, current))
+		{
+			return true;
+		}
+		if (previous.VisibleKeys.Count != current.VisibleKeys.Count || previous.OrderByKey.Count != current.OrderByKey.Count)
+		{
+			return false;
+		}
+		foreach (string key in previous.VisibleKeys)
+		{
+			if (!current.VisibleKeys.Contains(key))
+			{
+				return false;
+			}
+		}
+		foreach (KeyValuePair<string, int> pair in previous.OrderByKey)
+		{
+			if (!current.OrderByKey.TryGetValue(pair.Key, out int order) || order != pair.Value)
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private void RefreshShellState()
@@ -130,17 +219,44 @@ internal sealed partial class TaskbarShellHost
 		{
 			return;
 		}
+		try
+		{
+			RefreshShellStateCore();
+		}
+		finally
+		{
+			ScheduleRefreshTimer();
+		}
+	}
+
+	private void RefreshShellStateCore()
+	{
 		long nowMs = Environment.TickCount64;
+		if (nowMs >= _nextTrayReconcileAt)
+		{
+			_nextTrayReconcileAt = nowMs + TrayReconcileIntervalMs;
+			_reconcileTrayDue = true;
+		}
 		if (nowMs >= _nextFullShellRefreshAt)
 		{
 			_nextFullShellRefreshAt = nowMs + FullShellRefreshIntervalMs;
 			_windowsDirty = true;
 			_trayDirty = true;
 			_reconcileTrayDue = true;
+			Volatile.Write(ref _badgeDirty, true);
+			_storeBadgeReader.RequestRefresh();
 		}
 		RefreshTrayVisibilityIfNeeded(nowMs);
 		ShellState previous = _state;
-		bool badgeRefreshDue = nowMs >= _nextBadgeRefreshAt;
+		long badgeDueAt = _storeBadgeReader.NextCheckAtMs;
+		bool badgeCheckDue = badgeDueAt != long.MaxValue && nowMs >= badgeDueAt;
+		bool iconRetryDue = nowMs >= _nextIconRetryAt;
+		if (iconRetryDue)
+		{
+			DateTime nowUtc = DateTime.UtcNow;
+			_nextIconRetryAt = _iconRetryGate.NextRetryAtMs(nowUtc, nowMs);
+			_windowsDirty = true;
+		}
 		bool windowsScanned = _windowsDirty || s_tasks == null;
 		bool trayScanned = _trayDirty || _notificationArea == null;
 		bool iconsChanged = _publishedIconVersion != _iconVersion;
@@ -148,14 +264,10 @@ internal sealed partial class TaskbarShellHost
 		bool loadingChanged = previous.AllIconsLoading != !_pinsReceived || previous.IconsLoading.Count != _pendingIcons.GetEntryCount();
 		bool pendingIconWork = _pendingIcons.GetEntryCount() > 0 || _pendingLargeIcons.GetEntryCount() > 0 ||
 			(!_suspended && _iconsToRefresh.GetEntryCount() > 0);
-		if (!windowsScanned && !trayScanned && !_reconcileTrayDue && !badgeRefreshDue &&
+		if (!windowsScanned && !trayScanned && !_reconcileTrayDue && !badgeCheckDue && !iconRetryDue &&
 			!iconsChanged && !pinsChanged && !loadingChanged && !pendingIconWork)
 		{
 			return;
-		}
-		if (badgeRefreshDue)
-		{
-			_nextBadgeRefreshAt = nowMs + BadgeRefreshIntervalMs;
 		}
 		QueuePinnedIcons();
 		loadingChanged = previous.AllIconsLoading != !_pinsReceived || previous.IconsLoading.Count != _pendingIcons.GetEntryCount();
@@ -178,8 +290,16 @@ internal sealed partial class TaskbarShellHost
 			ReconcileTrayIcons();
 			s_taskbandRelay?.RefreshTaskband();
 		}
-		IReadOnlyDictionary<string, AppBadge> appBadges = badgeRefreshDue
-			? _storeBadgeReader.ReadBadges() : previous.AppBadges ?? EmptyAppBadges;
+		IReadOnlyDictionary<string, AppBadge> appBadges;
+		if (badgeCheckDue)
+		{
+			Volatile.Write(ref _badgeDirty, false);
+			appBadges = _storeBadgeReader.ReadBadges();
+		}
+		else
+		{
+			appBadges = previous.AppBadges ?? EmptyAppBadges;
+		}
 		IReadOnlyList<TrayIconState> tray = trayScanned
 			? (_notificationArea == null ? Array.Empty<TrayIconState>() : ReadTrayIcons(_notificationArea))
 			: previous.Tray;
@@ -361,7 +481,7 @@ internal sealed partial class TaskbarShellHost
 
 	private List<TrayIconState> ReadTrayIcons(NotificationArea area)
 	{
-		List<(TrayIconState State, string Key)> icons = new List<(TrayIconState State, string Key)>();
+		List<TrayIconState> icons = new List<TrayIconState>(area.TrayIcons.Count);
 		foreach (NotifyIcon trayIcon in area.TrayIcons)
 		{
 			if (trayIcon.IsHidden || QuickSettingsIconIds.Contains(trayIcon.GUID))
@@ -398,11 +518,10 @@ internal sealed partial class TaskbarShellHost
 			{
 				trayProcessId = cachedProcess.ProcessId;
 			}
-			icons.Add((new TrayIconState(GetTrayIconId(trayIcon), TrayIconTitleResolver.Resolve(trayIcon.Title, trayIcon.Path), image, visible, trayProcessId) { PreferenceKey = key }, key));
+			icons.Add(new TrayIconState(GetTrayIconId(trayIcon), TrayIconTitleResolver.Resolve(trayIcon.Title, trayIcon.Path), image, visible, trayProcessId) { PreferenceKey = key });
 		}
-		return TrayIconVisibilityReader.SortByWindowsOrder(icons, _trayVisibility.OrderByKey, icon => icon.Key)
-			.Select(icon => icon.State)
-			.ToList();
+		TrayIconVisibilityReader.SortByWindowsOrder(icons, _trayVisibility.OrderByKey, static icon => icon.PreferenceKey);
+		return icons;
 	}
 
 	private bool HasTrayDiagnosticChanged(string iconId, string diagnostic)

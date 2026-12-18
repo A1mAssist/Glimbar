@@ -39,10 +39,11 @@ internal static class ChromaWindowHost
 			}
 			if (_window != window)
 			{
-				_window = window;
+				_surface?.Dispose();
 				_surface = null;
 				_drawnSize = default;
 			}
+			_window = window;
 			if (window != null)
 			{
 				window.DpiChanged += OnDpiChanged;
@@ -56,7 +57,11 @@ internal static class ChromaWindowHost
 			if (_window != null)
 			{
 				_window.DpiChanged -= OnDpiChanged;
+				_window = null;
 			}
+			_surface?.Dispose();
+			_surface = null;
+			_drawnSize = default;
 		}
 
 		private void OnDpiChanged(object sender, DpiChangedEventArgs args) => Draw("scale");

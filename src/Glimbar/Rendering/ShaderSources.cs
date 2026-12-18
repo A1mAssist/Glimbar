@@ -233,4 +233,55 @@ internal static class ShaderSources
             return half4(half3(fill.rgb + rim) * alpha, alpha);
         }
         """;
+
+    internal const string WaveStroke = """
+        uniform float4 geo;    // left, head, centerY, amplitude
+        uniform float3 wave;   // angular frequency, phase radians, taper length
+        uniform float2 style;  // half stroke width, device pixel footprint in logical units
+        uniform float4 tint;   // straight RGB + alpha
+
+        half4 main(float2 p) {
+            float x0 = geo.x;
+            float x1 = geo.y;
+            float cy = geo.z;
+            float amp = geo.w;
+            float k = wave.x;
+            float phase = wave.y;
+            float taperLength = wave.z;
+            float halfW = style.x;
+            float mark = style.y;
+            float x = p.x;
+            float inside = (x >= x0 && x <= x1) ? 1.0 : 0.0;
+            float seg = floor((x - x0) / 5.0);
+            float xi = x0 + seg * 5.0;
+            float xj = min(xi + 5.0, x1);
+            float h = max(xj - xi, 0.0001);
+            float ti = clamp((x1 - xi) / taperLength, 0.0, 1.0);
+            float tj = clamp((x1 - xj) / taperLength, 0.0, 1.0);
+            float ai = phase + k * (xi - x0);
+            float aj = phase + k * (xj - x0);
+            float si = sin(ai);
+            float ci = cos(ai);
+            float sj = sin(aj);
+            float cj = cos(aj);
+            float yi = cy + amp * ti * si;
+            float yj = cy + amp * tj * sj;
+            float mi = amp * (k * ci * ti + (xi > x1 - taperLength ? -si / taperLength : 0.0));
+            float mj = amp * (k * cj * tj + (xj > x1 - taperLength ? -sj / taperLength : 0.0));
+            float t = clamp((x - xi) / h, 0.0, 1.0);
+            float t2 = t * t;
+            float t3 = t2 * t;
+            float y = (2.0 * t3 - 3.0 * t2 + 1.0) * yi + (t3 - 2.0 * t2 + t) * h * mi
+                + (-2.0 * t3 + 3.0 * t2) * yj + (t3 - t2) * h * mj;
+            float slope = ((6.0 * t2 - 6.0 * t) * yi + (3.0 * t2 - 4.0 * t + 1.0) * h * mi
+                + (-6.0 * t2 + 6.0 * t) * yj + (3.0 * t2 - 2.0 * t) * h * mj) / h;
+            float y0 = cy + amp * sin(phase);
+            float halfHeight = halfW * sqrt(1.0 + slope * slope);
+            float coverage = inside * clamp((halfHeight + 0.5 * mark - abs(p.y - y)) / mark, 0.0, 1.0);
+            coverage = max(coverage, clamp((halfW + 0.5 * mark - length(p - float2(x0, y0))) / mark, 0.0, 1.0));
+            coverage = max(coverage, clamp((halfW + 0.5 * mark - length(p - float2(x1, cy))) / mark, 0.0, 1.0));
+            float a = tint.a * coverage;
+            return half4(half3(tint.r * a, tint.g * a, tint.b * a), half(a));
+        }
+        """;
 }

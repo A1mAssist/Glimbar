@@ -315,7 +315,7 @@ internal sealed partial class TaskbarShellHost
 		PostToShellDispatcher(() =>
 		{
 			_suspended = true;
-			_refreshTimer?.Stop();
+			StopRefreshTimer();
 			InvokeTrayServiceCommand("Suspend");
 			if (_notificationArea != null)
 			{
@@ -331,7 +331,6 @@ internal sealed partial class TaskbarShellHost
 			if (!_stopped)
 			{
 				_suspended = false;
-				_refreshTimer?.Start();
 				if (_notificationArea == null)
 				{
 					ScheduleNotificationAreaStart();

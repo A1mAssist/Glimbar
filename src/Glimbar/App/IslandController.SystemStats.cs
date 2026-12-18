@@ -1,5 +1,5 @@
 using System;
-using System.Linq;
+using Glimbar.Core.Diagnostics;
 using Glimbar.Core.Widgets;
 using Glimbar.Scene;
 using Glimbar.Platform.Graphics;
@@ -11,7 +11,15 @@ internal sealed partial class IslandController
 {
 	private void UpdateSystemStats()
 	{
-		ForegroundWindowWatcher? foregroundWatcher = _islandWindows.FirstOrDefault((IslandWindow islandWindow) => !islandWindow.IsHidden && islandWindow.PanelController.OverlayActive)?.ForegroundWatcher;
+		ForegroundWindowWatcher? foregroundWatcher = null;
+		foreach (IslandWindow islandWindow in _islandWindows)
+		{
+			if (!islandWindow.IsHidden && islandWindow.PanelController.OverlayActive)
+			{
+				foregroundWatcher = islandWindow.ForegroundWatcher;
+				break;
+			}
+		}
 		_systemStatsReader.SetFocusProcessIds(foregroundWatcher?.TopWindowProcessId ?? 0, foregroundWatcher?.GetFullscreenProcessId() ?? 0, (foregroundWatcher != null && foregroundWatcher.ForegroundIsGame) ? foregroundWatcher.ForegroundPid : 0);
 		if (foregroundWatcher == null || !OverlayStripMetrics.HasFrameMetrics(_settings.OverlayItems))
 		{
@@ -26,7 +34,12 @@ internal sealed partial class IslandController
 
 	private bool IsOverlayStripVisible()
 	{
-		return _islandWindows.Any((IslandWindow islandWindow) => !islandWindow.IsHidden && islandWindow.PanelController.OverlayActive);
+		foreach (IslandWindow islandWindow in _islandWindows)
+		{
+			if (!islandWindow.IsHidden && islandWindow.PanelController.OverlayActive)
+				return true;
+		}
+		return false;
 	}
 
 	private bool IsStatsStripVisible()
@@ -47,13 +60,62 @@ internal sealed partial class IslandController
 		return IsIdleOrStatsVisible() || IsDesktopWidgetVisible(WidgetTiles.Stats);
 	}
 
+	private bool NeedsGpuStats()
+	{
+		if (IsDesktopWidgetVisible(WidgetTiles.Stats))
+			return true;
+		if ((_settings.OverlayItems & OverlayItem.Gpu) != 0 && IsOverlayStripVisible())
+			return true;
+		bool statsWidgetEnabled = false;
+		foreach (WidgetTiles widget in GetEnabledWidgetTiles(_settings))
+		{
+			if (widget == WidgetTiles.Stats)
+			{
+				statsWidgetEnabled = true;
+				break;
+			}
+		}
+		foreach (IslandWindow islandWindow in _islandWindows)
+		{
+			if (islandWindow.IsHidden)
+				continue;
+			var panel = islandWindow.PanelController;
+			if (panel.Mode == IslandMode.Expanded && panel.CurrentPanel == CardPanel.Widgets && statsWidgetEnabled)
+				return true;
+		}
+		return false;
+	}
+
 	private bool IsIdleOrStatsVisible()
 	{
-		if (!global::Glimbar.Core.Widgets.Data.IdleFaceCatalog.IsComputerFace(IdleFaceKind) || !_islandWindows.Any(ShouldShowIdleFace))
+		if (global::Glimbar.Core.Widgets.Data.IdleFaceCatalog.IsComputerFace(IdleFaceKind))
 		{
-			return _islandWindows.Any((IslandWindow islandWindow) => !islandWindow.IsHidden && ((islandWindow.PanelController.OverlayActive && OverlayStripMetrics.HasResourceMetrics(_settings.OverlayItems)) || (islandWindow.PanelController.Mode == IslandMode.Expanded && islandWindow.PanelController.CurrentPanel == CardPanel.Widgets && GetEnabledWidgetTiles(_settings).Contains(WidgetTiles.Stats))));
+			foreach (IslandWindow islandWindow in _islandWindows)
+			{
+				if (ShouldShowIdleFace(islandWindow))
+					return true;
+			}
 		}
-		return true;
+		bool statsWidgetEnabled = false;
+		foreach (WidgetTiles widget in GetEnabledWidgetTiles(_settings))
+		{
+			if (widget == WidgetTiles.Stats)
+			{
+				statsWidgetEnabled = true;
+				break;
+			}
+		}
+		bool resourceMetrics = OverlayStripMetrics.HasResourceMetrics(_settings.OverlayItems);
+		foreach (IslandWindow islandWindow in _islandWindows)
+		{
+			if (islandWindow.IsHidden)
+				continue;
+			var panel = islandWindow.PanelController;
+			if ((panel.OverlayActive && resourceMetrics)
+				|| (panel.Mode == IslandMode.Expanded && panel.CurrentPanel == CardPanel.Widgets && statsWidgetEnabled))
+				return true;
+		}
+		return false;
 	}
 
 	private bool IsMediaVisibleWithMotionSetting(bool side)

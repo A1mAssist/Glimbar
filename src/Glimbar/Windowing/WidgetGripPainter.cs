@@ -7,7 +7,7 @@ internal static class WidgetGripPainter
 {
 	private static readonly SKColor Accent = new(10, 132, 255);
 
-	public static void Draw(SKCanvas canvas, float width, float height, double scale, bool active)
+	internal static bool TryGetBounds(float width, float height, double scale, out SKRect bounds)
 	{
 		float dipScale = (float)Math.Clamp(scale, 0.5, 4.0);
 		float margin = 4f * dipScale;
@@ -16,10 +16,22 @@ internal static class WidgetGripPainter
 		if (box > maxBox)
 			box = maxBox;
 		if (box < 12f * dipScale)
+		{
+			bounds = default;
+			return false;
+		}
+		bounds = SKRect.Create(width - margin - box, height - margin - box, box, box);
+		return true;
+	}
+
+	public static void Draw(SKCanvas canvas, float width, float height, double scale, bool active)
+	{
+		if (!TryGetBounds(width, height, scale, out SKRect bounds))
 			return;
-		float left = width - margin - box;
-		float top = height - margin - box;
-		SKRect bounds = SKRect.Create(left, top, box, box);
+		float dipScale = (float)Math.Clamp(scale, 0.5, 4.0);
+		float box = bounds.Width;
+		float left = bounds.Left;
+		float top = bounds.Top;
 		float radius = 7f * dipScale;
 		using var fill = new SKPaint
 		{

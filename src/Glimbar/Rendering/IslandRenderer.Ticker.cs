@@ -9,9 +9,29 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private struct TickerEntry
+	{
+		public string Symbol;
+		public string PriceText;
+		public string ChangeText;
+		public double Price;
+		public double ChangePercent;
+		public bool Positive;
+		public float SymbolWidth;
+		public float PriceWidth;
+		public float ChangeWidth;
+
+		public readonly float Width => SymbolWidth + 5f + PriceWidth + 5f + ChangeWidth;
+	}
+
 	private SKPaint? _tickerFadePaint;
 	private SKShader? _tickerFadeShader;
 	private SKRect _tickerFadeKey;
+	private TickerEntry[] _tickerEntries = [];
+	private IReadOnlyList<Quote>? _tickerSource;
+	private SKFont? _tickerCaptionFont;
+	private SKFont? _tickerMonoFont;
+	private float _tickerTotalWidth;
 
 	private void DrawTickerStrip(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
@@ -24,28 +44,19 @@ public sealed partial class IslandRenderer
 			DrawText(canvas, (content.TickerStatus.Length > 0) ? content.TickerStatus : GlimbarLocalization.Translate("Loading prices"), (left + right) / 2f, baseline, SKTextAlign.Center, _captionFont, _textPaint);
 			return;
 		}
-		var measuredQuotes = new List<(Quote Quote, string PriceText, string ChangeText, float Width)>();
-		float totalWidth = 0f;
-		foreach (Quote quote in content.Ticker)
-		{
-			string priceText = global::Glimbar.Core.Widgets.Data.CryptoQuoteSource.FormatPrice(quote.Price);
-			string changeText = ((quote.ChangePercent >= 0.0) ? "▲ " : "▼ ") + Math.Abs(quote.ChangePercent).ToString("0.0", CultureInfo.InvariantCulture) + "%";
-			float quoteWidth = MeasureTextWidth(_captionFont, quote.Symbol) + 5f + MeasureTextWidth(_monoCaptionFont, priceText) + 5f + MeasureTextWidth(_monoCaptionFont, changeText);
-			measuredQuotes.Add((quote, priceText, changeText, quoteWidth));
-			totalWidth += quoteWidth + 18f;
-		}
-		totalWidth -= 18f;
+		float totalWidth = EnsureTickerEntries(content.Ticker);
 		float availableWidth = right - left;
 		if (totalWidth <= availableWidth || ReduceMotion)
 		{
 			float quoteX = (left + right) / 2f - MathF.Min(totalWidth, availableWidth) / 2f;
-			foreach (var entry in measuredQuotes)
+			for (int index = 0; index < _tickerEntries.Length; index++)
 			{
+				TickerEntry entry = _tickerEntries[index];
 				if (quoteX + entry.Width > right + 0.5f)
 				{
 					break;
 				}
-				quoteX = DrawTickerQuote(canvas, entry.Quote, entry.PriceText, entry.ChangeText, quoteX, baseline, opacity) + 18f;
+				quoteX = DrawTickerQuote(canvas, entry, quoteX, baseline, opacity) + 18f;
 			}
 			return;
 		}
@@ -59,15 +70,16 @@ public sealed partial class IslandRenderer
 		for (int copyIndex = 0; copyIndex < 2; copyIndex++)
 		{
 			float quoteX = left - _tickerOffset + (float)copyIndex * loopWidth;
-			foreach (var entry in measuredQuotes)
+			for (int index = 0; index < _tickerEntries.Length; index++)
 			{
+				TickerEntry entry = _tickerEntries[index];
 				if (quoteX > right)
 				{
 					break;
 				}
 				if (quoteX + entry.Width >= left)
 				{
-					DrawTickerQuote(canvas, entry.Quote, entry.PriceText, entry.ChangeText, quoteX, baseline, opacity);
+					DrawTickerQuote(canvas, entry, quoteX, baseline, opacity);
 				}
 				quoteX += entry.Width + 18f;
 			}
@@ -92,16 +104,73 @@ public sealed partial class IslandRenderer
 		canvas.Restore();
 	}
 
-	private float DrawTickerQuote(SKCanvas canvas, Quote quote, string priceText, string changeText, float x, float baseline, float opacity)
+	private float EnsureTickerEntries(IReadOnlyList<Quote> quotes)
+	{
+		bool matches = ReferenceEquals(_tickerSource, quotes) &&
+			ReferenceEquals(_tickerCaptionFont, _captionFont) &&
+			ReferenceEquals(_tickerMonoFont, _monoCaptionFont) &&
+			_tickerEntries.Length == quotes.Count;
+		if (matches)
+		{
+			for (int index = 0; index < quotes.Count; index++)
+			{
+				Quote quote = quotes[index];
+				ref readonly TickerEntry entry = ref _tickerEntries[index];
+				if (!ReferenceEquals(entry.Symbol, quote.Symbol) || entry.Price != quote.Price || entry.ChangePercent != quote.ChangePercent)
+				{
+					matches = false;
+					break;
+				}
+			}
+		}
+		if (matches)
+		{
+			return _tickerTotalWidth;
+		}
+		if (_tickerEntries.Length != quotes.Count)
+		{
+			_tickerEntries = new TickerEntry[quotes.Count];
+		}
+		float totalWidth = 0f;
+		for (int index = 0; index < quotes.Count; index++)
+		{
+			Quote quote = quotes[index];
+			string priceText = CryptoQuoteSource.FormatPrice(quote.Price);
+			string changeText = ((quote.ChangePercent >= 0.0) ? "▲ " : "▼ ") + Math.Abs(quote.ChangePercent).ToString("0.0", CultureInfo.InvariantCulture) + "%";
+			float symbolWidth = MeasureTextWidth(_captionFont, quote.Symbol);
+			float priceWidth = MeasureTextWidth(_monoCaptionFont, priceText);
+			float changeWidth = MeasureTextWidth(_monoCaptionFont, changeText);
+			_tickerEntries[index] = new TickerEntry
+			{
+				Symbol = quote.Symbol,
+				PriceText = priceText,
+				ChangeText = changeText,
+				Price = quote.Price,
+				ChangePercent = quote.ChangePercent,
+				Positive = quote.ChangePercent >= 0.0,
+				SymbolWidth = symbolWidth,
+				PriceWidth = priceWidth,
+				ChangeWidth = changeWidth
+			};
+			totalWidth += symbolWidth + 5f + priceWidth + 5f + changeWidth + 18f;
+		}
+		_tickerSource = quotes;
+		_tickerCaptionFont = _captionFont;
+		_tickerMonoFont = _monoCaptionFont;
+		_tickerTotalWidth = totalWidth - 18f;
+		return _tickerTotalWidth;
+	}
+
+	private float DrawTickerQuote(SKCanvas canvas, in TickerEntry entry, float x, float baseline, float opacity)
 	{
 		_textPaint.Color = GetMutedTextColor(153, opacity);
-		DrawText(canvas, quote.Symbol, x, baseline, SKTextAlign.Left, _captionFont, _textPaint);
-		x += MeasureTextWidth(_captionFont, quote.Symbol) + 5f;
+		DrawText(canvas, entry.Symbol, x, baseline, SKTextAlign.Left, _captionFont, _textPaint);
+		x += entry.SymbolWidth + 5f;
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
-		DrawText(canvas, priceText, x, baseline, SKTextAlign.Left, _monoCaptionFont, _textPaint);
-		x += MeasureTextWidth(_monoCaptionFont, priceText) + 5f;
-		_textPaint.Color = ((quote.ChangePercent >= 0.0) ? _tilePositiveGreen : _tileNegativeRed).WithAlpha((byte)(224f * opacity));
-		DrawText(canvas, changeText, x, baseline, SKTextAlign.Left, _monoCaptionFont, _textPaint);
-		return x + MeasureTextWidth(_monoCaptionFont, changeText);
+		DrawText(canvas, entry.PriceText, x, baseline, SKTextAlign.Left, _monoCaptionFont, _textPaint);
+		x += entry.PriceWidth + 5f;
+		_textPaint.Color = (entry.Positive ? _tilePositiveGreen : _tileNegativeRed).WithAlpha((byte)(224f * opacity));
+		DrawText(canvas, entry.ChangeText, x, baseline, SKTextAlign.Left, _monoCaptionFont, _textPaint);
+		return x + entry.ChangeWidth;
 	}
 }

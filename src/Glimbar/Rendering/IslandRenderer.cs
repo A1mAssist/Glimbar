@@ -163,6 +163,8 @@ public sealed partial class IslandRenderer : IDisposable
 
 	public bool ReduceMotion { get; set; }
 
+	public bool UseCpuChroma { get; set; }
+
 	public bool UseVisualizerBars { get; set; }
 
 	public bool UseThemeVisualizerColor { get; set; }
@@ -336,8 +338,6 @@ public sealed partial class IslandRenderer : IDisposable
 	public SKPointI WidgetOrigin { get; set; }
 
 	private readonly Dictionary<(string Finish, float Left, float Top, float Right, float Bottom, float Radius, float Scale), SKImage> _chromaImageCache = new Dictionary<(string, float, float, float, float, float, float), SKImage>();
-
-	private byte[] _chromaPixelBuffer = Array.Empty<byte>();
 
 	public bool UseAlbumBackground { get; set; } = true;
 

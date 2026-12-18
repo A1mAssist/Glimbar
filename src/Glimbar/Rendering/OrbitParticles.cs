@@ -22,6 +22,10 @@ public sealed class OrbitParticles
 		public float SpinBoost;
 
 		public int Seed;
+
+		public float DriftFrequency;
+
+		public float DriftPhase;
 	}
 
 	private const int ParticleCount = 34;
@@ -56,24 +60,27 @@ public sealed class OrbitParticles
 		}
 		_lastPointer = pointer;
 		bool pointerMoving = MathF.Abs(pointerVelocity.X) + MathF.Abs(pointerVelocity.Y) > 8f;
+		float driftRecovery = 1f - MathF.Exp((0f - deltaSeconds) * 1.3f);
+		float spinDecay = MathF.Exp((0f - deltaSeconds) * 1.5f);
+		float pointerInfluenceBase = LightGarlandPainter.Clamp01(deltaSeconds * 9f);
 		for (int index = 0; index < 34; index++)
 		{
 			ref OrbitParticle particle = ref _particles[index];
 			float driftVelocityY = 9f + 15f * particle.SizeFactor;
-			float driftVelocityX = MathF.Cos(_elapsed * (0.5f + 0.45f * LightGarlandPainter.HashToUnitFloat(particle.Seed * 7 + 2)) + (float)particle.Seed) * 7f;
-			float driftRecovery = 1f - MathF.Exp((0f - deltaSeconds) * 1.3f);
+			float driftVelocityX = MathF.Cos(_elapsed * particle.DriftFrequency + particle.DriftPhase) * 7f;
 			particle.VelocityX += (driftVelocityX - particle.VelocityX) * driftRecovery;
 			particle.VelocityY += (driftVelocityY - particle.VelocityY) * driftRecovery;
 			if (pointerMoving && pointer is SKPoint pointerPosition)
 			{
 				float offsetX = particle.X - pointerPosition.X;
 				float offsetY = particle.Y - pointerPosition.Y;
-				float distance = MathF.Sqrt(offsetX * offsetX + offsetY * offsetY);
-				if (distance < 54f)
+				float distanceSquared = offsetX * offsetX + offsetY * offsetY;
+				if (distanceSquared < 54f * 54f)
 				{
+					float distance = MathF.Sqrt(distanceSquared);
 					float falloff = 1f - distance / 54f;
 					falloff *= falloff;
-					float pointerInfluence = LightGarlandPainter.Clamp01(deltaSeconds * 9f) * falloff;
+					float pointerInfluence = pointerInfluenceBase * falloff;
 					particle.VelocityX += (pointerVelocity.X * 0.55f - particle.VelocityX) * pointerInfluence;
 					particle.VelocityY += (pointerVelocity.Y * 0.55f - particle.VelocityY) * pointerInfluence;
 					if (distance > 0.5f)
@@ -84,15 +91,16 @@ public sealed class OrbitParticles
 					particle.SpinBoost += falloff * 4f;
 				}
 			}
-			float speed = MathF.Sqrt(particle.VelocityX * particle.VelocityX + particle.VelocityY * particle.VelocityY);
-			if (speed > 320f)
+			float speedSquared = particle.VelocityX * particle.VelocityX + particle.VelocityY * particle.VelocityY;
+			if (speedSquared > 320f * 320f)
 			{
+				float speed = MathF.Sqrt(speedSquared);
 				particle.VelocityX *= 320f / speed;
 				particle.VelocityY *= 320f / speed;
 			}
 			particle.X += particle.VelocityX * deltaSeconds;
 			particle.Y += particle.VelocityY * deltaSeconds;
-			particle.SpinBoost *= MathF.Exp((0f - deltaSeconds) * 1.5f);
+			particle.SpinBoost *= spinDecay;
 			particle.RotationDegrees += (12f + 18f * particle.SizeFactor + particle.SpinBoost * 40f) * deltaSeconds;
 			if (particle.Y > height + 12f)
 			{
@@ -121,6 +129,8 @@ public sealed class OrbitParticles
 			_particles[index] = new OrbitParticle
 			{
 				Seed = index,
+				DriftFrequency = 0.5f + 0.45f * LightGarlandPainter.HashToUnitFloat(index * 7 + 2),
+				DriftPhase = index,
 				SizeFactor = LightGarlandPainter.HashToUnitFloat(index * 13 + 5),
 				X = LightGarlandPainter.HashToUnitFloat(index * 37 + 3) * width,
 				Y = LightGarlandPainter.HashToUnitFloat(index * 3 + 11) * height,
@@ -137,6 +147,9 @@ public sealed class OrbitParticles
 		{
 			return;
 		}
+		dotPaint.Shader = null;
+		flakePaint.Style = SKPaintStyle.Stroke;
+		flakePaint.StrokeCap = SKStrokeCap.Round;
 		for (int index = 0; index < 34; index++)
 		{
 			ref OrbitParticle particle = ref _particles[index];
@@ -151,7 +164,6 @@ public sealed class OrbitParticles
 					LightGarlandPainter.DrawSnowflake(canvas, flakePaint, x, y, 3.2f + 3.4f * particle.SizeFactor, particle.RotationDegrees, flakeColor);
 					continue;
 				}
-				dotPaint.Shader = null;
 				dotPaint.Color = flakeColor;
 				canvas.DrawCircle(x, y, 1.1f + 1.4f * particle.SizeFactor, dotPaint);
 			}

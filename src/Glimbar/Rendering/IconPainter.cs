@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Scene;
 using SkiaSharp;
@@ -8,8 +9,7 @@ namespace Glimbar.Rendering;
 
 internal static class IconPainter
 {
-	private static readonly Dictionary<(GlimbarIcon Icon, bool Filled), SKPath> _iconPathCache = new();
-	private static readonly object _cacheLock = new();
+	private static readonly SKPath?[] _iconPathCache = new SKPath?[256];
 
 	[ThreadStatic]
 	private static SKPaint? _threadPaint;
@@ -23,6 +23,19 @@ internal static class IconPainter
 	private static float _pixelSnap;
 
 	internal static float PixelSnap { get => _pixelSnap; set => _pixelSnap = value; }
+
+	private readonly record struct IconSnapshotKey(GlimbarIcon Icon, bool Filled, SKRect Bounds, SKColor Color, SKMatrix Matrix);
+
+	private sealed class IconSnapshot(SKImage image, SKRectI bounds)
+	{
+		public SKImage Image { get; } = image;
+		public SKRectI Bounds { get; } = bounds;
+	}
+
+	private const int MaxCachedIconSnapshots = 512;
+
+	[ThreadStatic]
+	private static Dictionary<IconSnapshotKey, IconSnapshot>? _iconSnapshots;
 
 	public static float SnapCenterX(SKCanvas canvas, float centerX, float size)
 	{
@@ -38,6 +51,16 @@ internal static class IconPainter
 
 	public static void DrawIconInBounds(SKCanvas canvas, GlimbarIcon icon, SKRect bounds, SKColor color, bool filled = false)
 	{
+		if (_pixelSnap == 0f && canvas.Context == null &&
+			TryDrawIconSnapshot(canvas, icon, bounds, color, filled))
+		{
+			return;
+		}
+		DrawIconInBoundsDirect(canvas, icon, bounds, color, filled);
+	}
+
+	private static void DrawIconInBoundsDirect(SKCanvas canvas, GlimbarIcon icon, SKRect bounds, SKColor color, bool filled, SKMatrix? snapMatrix = null)
+	{
 		SKPath path = GetIconPath(icon, filled);
 		float size = MathF.Min(bounds.Width, bounds.Height);
 		float iconScale = size / 24f;
@@ -45,7 +68,7 @@ internal static class IconPainter
 		paint.Color = color;
 		paint.Style = SKPaintStyle.Fill;
 		SKPoint origin = new SKPoint(bounds.MidX - size / 2f, bounds.MidY - size / 2f);
-		SKMatrix totalMatrix = canvas.TotalMatrix;
+		SKMatrix totalMatrix = snapMatrix ?? canvas.TotalMatrix;
 		if (totalMatrix.SkewX == 0f && totalMatrix.SkewY == 0f && totalMatrix.ScaleX > 0f && totalMatrix.ScaleY > 0f)
 		{
 			SKPoint deviceOrigin = totalMatrix.MapPoint(origin);
@@ -58,6 +81,65 @@ internal static class IconPainter
 		canvas.Scale(iconScale);
 		canvas.DrawPath(path, paint);
 		canvas.Restore();
+	}
+
+	private static bool TryDrawIconSnapshot(SKCanvas canvas, GlimbarIcon icon, SKRect bounds, SKColor color, bool filled)
+	{
+		SKMatrix matrix = canvas.TotalMatrix;
+		var key = new IconSnapshotKey(icon, filled, bounds, color, matrix);
+		Dictionary<IconSnapshotKey, IconSnapshot> cache = _iconSnapshots ??= new Dictionary<IconSnapshotKey, IconSnapshot>();
+		if (!cache.TryGetValue(key, out IconSnapshot? snapshot))
+		{
+			SKRect local = SKRect.Inflate(bounds, 2f, 2f);
+			SKRect device = matrix.MapRect(local);
+			int left = (int)MathF.Floor(device.Left);
+			int top = (int)MathF.Floor(device.Top);
+			int right = (int)MathF.Ceiling(device.Right);
+			int bottom = (int)MathF.Ceiling(device.Bottom);
+			int width = right - left;
+			int height = bottom - top;
+			if (width <= 0 || height <= 0 || width > 256 || height > 256 || (long)width * height > 65_536)
+			{
+				return false;
+			}
+			SKImageInfo info = new(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+			using SKSurface? surface = SKSurface.Create(info);
+			if (surface == null)
+			{
+				return false;
+			}
+			SKCanvas target = surface.Canvas;
+			target.Clear(SKColors.Transparent);
+			target.Translate(-left, -top);
+			target.Concat(matrix);
+			DrawIconInBoundsDirect(target, icon, bounds, color, filled, matrix);
+			SKImage? image = surface.Snapshot();
+			if (image == null)
+			{
+				return false;
+			}
+			if (cache.Count >= MaxCachedIconSnapshots)
+			{
+				foreach (IconSnapshot cached in cache.Values)
+				{
+					cached.Image.Dispose();
+				}
+				cache.Clear();
+			}
+			snapshot = new IconSnapshot(image, new SKRectI(left, top, right, bottom));
+			cache[key] = snapshot;
+		}
+		int save = canvas.Save();
+		try
+		{
+			canvas.ResetMatrix();
+			canvas.DrawImage(snapshot.Image, snapshot.Bounds.Left, snapshot.Bounds.Top, new SKSamplingOptions(SKFilterMode.Nearest));
+		}
+		finally
+		{
+			canvas.RestoreToCount(save);
+		}
+		return true;
 	}
 
 	public static void DrawBatteryFill(SKCanvas canvas, float centerX, float centerY, float size, float fillWidth, SKColor color)
@@ -93,16 +175,22 @@ internal static class IconPainter
 
 	private static SKPath GetIconPath(GlimbarIcon icon, bool filled)
 	{
-		lock (_cacheLock)
+		int index = ((int)icon << 1) | (filled ? 1 : 0);
+		if ((uint)index < (uint)_iconPathCache.Length && Volatile.Read(ref _iconPathCache[index]) is { } cached)
 		{
-			if (_iconPathCache.TryGetValue((icon, filled), out SKPath? cached))
-			{
-				return cached;
-			}
-			SKPath path = BuildIconPath(icon, filled);
-			_iconPathCache[(icon, filled)] = path;
+			return cached;
+		}
+		SKPath path = BuildIconPath(icon, filled);
+		if ((uint)index >= (uint)_iconPathCache.Length)
+		{
 			return path;
 		}
+		if (Interlocked.CompareExchange(ref _iconPathCache[index], path, null) is { } existing)
+		{
+			path.Dispose();
+			return existing;
+		}
+		return path;
 	}
 
 	private static SKPath BuildIconPath(GlimbarIcon icon, bool filled)

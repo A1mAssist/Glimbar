@@ -77,6 +77,8 @@ internal sealed class SnowSimulation : IDisposable
 			RefreshMonitorRenderers(nowSeconds, getBars());
 		}
 		bool visibilityChecked = false;
+		bool needsTopmostRefresh = false;
+		bool anyVisible = false;
 		foreach (SnowRenderer visibleRenderer in _renderers)
 		{
 			if (!(nowSeconds - visibleRenderer.LastVisibilityCheckSeconds < 0.5))
@@ -84,8 +86,10 @@ internal sealed class SnowSimulation : IDisposable
 				visibleRenderer.RefreshVisibility(nowSeconds);
 				visibilityChecked = true;
 			}
+			needsTopmostRefresh |= visibleRenderer.NeedsTopmostRefresh;
+			anyVisible |= !visibleRenderer.IsCovered;
 		}
-		if (_renderers.Any((SnowRenderer renderer) => renderer.NeedsTopmostRefresh))
+		if (needsTopmostRefresh)
 		{
 			foreach (SnowRenderer overlay in _renderers)
 			{
@@ -93,7 +97,6 @@ internal sealed class SnowSimulation : IDisposable
 			}
 			IslandWindowHost.RefreshWidgetTopmost();
 		}
-		bool anyVisible = _renderers.Any((SnowRenderer renderer) => !renderer.IsCovered);
 		IsAnimating = anyVisible && !reduceMotion;
 		if (!anyVisible || (reduceMotion && !visibilityChecked))
 		{
@@ -255,8 +258,8 @@ internal sealed class SnowSimulation : IDisposable
 		}
 		char[] classBuffer = GetWindowClassBuffer();
 		int length = Win32NativeApi.GetClassName(hwnd, classBuffer, classBuffer.Length);
-		string className = new string(classBuffer, 0, Math.Max(0, length));
-		return className is "Progman" or "WorkerW";
+		ReadOnlySpan<char> className = classBuffer.AsSpan(0, Math.Max(0, length));
+		return className.SequenceEqual("Progman") || className.SequenceEqual("WorkerW");
 	}
 
 	private static char[] GetWindowClassBuffer()

@@ -21,6 +21,7 @@ internal sealed partial class AltTabRingController
 	private volatile bool _picturesChanged;
 	private CancellationTokenSource? _refreshCancellation;
 	private readonly List<CachedIconBitmap> _retiredPictures;
+	private volatile bool _hasRetiredPictures;
 	private readonly List<nint> _pictureOrder;
 	private const int ForegroundCaptureDelayMilliseconds = 700;
 
@@ -87,20 +88,27 @@ internal sealed partial class AltTabRingController
 		if (_pictures.Remove(handle, out CachedIconBitmap? picture))
 		{
 			_retiredPictures.Add(picture);
+			_hasRetiredPictures = true;
 		}
 	}
 
 	private void DisposeRetiredPictures()
 	{
+		if (!_hasRetiredPictures)
+		{
+			return;
+		}
 		CachedIconBitmap[] retired;
 		using (_cacheLock.EnterScope())
 		{
 			if (_retiredPictures.Count == 0)
 			{
+				_hasRetiredPictures = false;
 				return;
 			}
 			retired = _retiredPictures.ToArray();
 			_retiredPictures.Clear();
+			_hasRetiredPictures = false;
 		}
 		foreach (var picture in retired)
 		{

@@ -92,7 +92,7 @@ internal sealed partial class TaskbarOverlayController
 		}
 	}
 
-	public bool UpdatePointerInteraction(double nowSeconds, bool checkZOrder, bool cursorValid, PixelPoint cursor, nint foreignForegroundWindow)
+	public bool UpdatePointerInteraction(double nowSeconds, bool checkZOrder, bool cursorValid, PixelPoint cursor, nint foreignForegroundWindow, nint polledForegroundWindow)
 	{
 		_nowSeconds = nowSeconds;
 		if ((_trayDrag != null || _pinDrag != null) && Win32NativeApi.GetAsyncKeyState(27) < 0)
@@ -109,7 +109,7 @@ internal sealed partial class TaskbarOverlayController
 		}
 		if (_autoHide)
 		{
-			UpdateAutoHide(cursor, nowSeconds);
+			UpdateAutoHide(cursor, nowSeconds, polledForegroundWindow);
 			if (_hidden)
 			{
 				var (along, across) = ScreenToBarPixels(cursor.X, cursor.Y);

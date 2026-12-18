@@ -143,15 +143,20 @@ internal static partial class IslandWindowHost
 		private void BuildHomeView(string? initialLetter = null, bool resetScroll = true)
 		{
 			double? savedOffset = (resetScroll || _view != AppLauncherView.Home) ? null : GetHomeScrollOffset();
+			bool reuseHome = _view == AppLauncherView.Home && ReferenceEquals(_contentHost.Content, _homeView) &&
+				_openedStartFolder == null && !_showingLetterPicker;
 			if (HomeCatalogMatchesBuilt())
 			{
 				if (_openedStartFolder != null)
 					CollapseExpandedStartFolder(restoreSelection: false);
 				_openedStartFolder = null;
 				ClearSelectedRowVisual();
-				RebuildHomeNavigationRowsCore();
+				if (!reuseHome)
+				{
+					RebuildHomeNavigationRowsCore();
+					_contentHost.Content = _homeView;
+				}
 				_rowIndex = -1;
-				_contentHost.Content = _homeView;
 			}
 			else
 			{
@@ -642,7 +647,11 @@ internal static partial class IslandWindowHost
 			_pinnedFolders = _settings.StartPins?.ToList() ?? [];
 			IReadOnlyList<InstalledApp> apps = _startAppCatalog ?? _installedApps ?? Array.Empty<InstalledApp>();
 			if (apps.Count == 0)
+			{
+				EnsureWindowShown();
+				_autoCloseTimer.Start();
 				return;
+			}
 			if (!_apps.SequenceEqual(apps))
 				_apps = apps.ToList();
 			if (_startFolderShortcuts.Count > 0 && !_folderShortcuts.SequenceEqual(_startFolderShortcuts))
@@ -651,6 +660,8 @@ internal static partial class IslandWindowHost
 			_shortcutsLoaded = _startFolderShortcuts.Count > 0;
 			_view = AppLauncherView.Home;
 			BuildHomeView();
+			EnsureWindowShown();
+			_autoCloseTimer.Start();
 		}
 	}
 }

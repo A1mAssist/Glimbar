@@ -73,7 +73,7 @@ internal sealed partial class IslandController
 			UpdateTaskbarFlyoutExclusion(nowSeconds, flyout);
 			bool menuOrFlyoutOpen = _taskbarMenuOpen || HasOpenIconFlyout();
 			bool previewOpen = _taskbarPreviewController?.IsOpenOrOnScreen() == true;
-			bool ownOverlayForeground = _islandWindows.Any(window => window.ForegroundWatcher.OwnOverlayForeground);
+			bool ownOverlayForeground = HasOwnOverlayForeground();
 			foreach (var bar in GetTaskbarOverlays())
 			{
 				bool flyoutOnMonitor = flyout is { } point && RectContainsPoint(bar.MonitorBounds, point);
@@ -98,7 +98,7 @@ internal sealed partial class IslandController
 			}
 			if (bar.IsFullscreen() || !_settings.TaskbarAutoHide || !_loopCursorValid)
 				continue;
-			bar.UpdatePointerInteraction(nowSeconds, false, _loopCursorValid, _loopCursor, _loopForeignForegroundWindow);
+			bar.UpdatePointerInteraction(nowSeconds, false, _loopCursorValid, _loopCursor, GetLoopForeignForegroundWindow(), foregroundWindow);
 			if (bar.IsVisibleOrRevealing() || bar.HasPointerInteraction())
 				visible = true;
 		}
@@ -127,12 +127,12 @@ internal sealed partial class IslandController
 			TrackStartLaunch(nowSeconds);
 
 			nint foregroundWindow = _loopForegroundWindow;
-			nint foreignForegroundWindow = _loopForeignForegroundWindow;
+			nint foreignForegroundWindow = GetLoopForeignForegroundWindow();
 			var flyout = _taskbarFlyoutPoint = GetTaskbarFlyoutAnchor(foregroundWindow);
 			UpdateTaskbarFlyoutExclusion(nowSeconds, flyout);
 			bool menuOrFlyoutOpen = _taskbarMenuOpen || HasOpenIconFlyout();
 			bool previewOpen = _taskbarPreviewController?.IsOpenOrOnScreen() == true;
-			bool ownOverlayForeground = _islandWindows.Any(window => window.ForegroundWatcher.OwnOverlayForeground);
+			bool ownOverlayForeground = HasOwnOverlayForeground();
 			bool captureGlass = ShouldCaptureTaskbarGlass();
 			double captureInterval = GetMotionFrameStepIntervalSeconds();
 			bool onBattery = IsOnBatteryPower();
@@ -141,7 +141,7 @@ internal sealed partial class IslandController
 			{
 				bool flyoutOnMonitor = flyout is { } point && RectContainsPoint(bar.MonitorBounds, point);
 				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen;
-				anyWindowDirty |= bar.UpdatePointerInteraction(nowSeconds, refreshLayout, _loopCursorValid, _loopCursor, foreignForegroundWindow);
+				anyWindowDirty |= bar.UpdatePointerInteraction(nowSeconds, refreshLayout, _loopCursorValid, _loopCursor, foreignForegroundWindow, foregroundWindow);
 				bool keepBarForOverlay = ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction());
 				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, hasVisibleIslandContent, foregroundWindow) && !flyoutOnMonitor && !keepBarForOverlay);
 				bar.SetAutoHide(_settings.TaskbarAutoHide);
@@ -186,6 +186,16 @@ internal sealed partial class IslandController
 			_barInputs = null;
 			HandleTaskbarTickError("pass", exception, nowSeconds, ref _taskbarFrameErrorCount);
 		}
+	}
+
+	private bool HasOwnOverlayForeground()
+	{
+		foreach (IslandWindow window in _islandWindows)
+		{
+			if (window.ForegroundWatcher.OwnOverlayForeground)
+				return true;
+		}
+		return false;
 	}
 
 	private bool NeedsTaskbarRebuild()

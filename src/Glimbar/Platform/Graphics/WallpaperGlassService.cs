@@ -174,6 +174,7 @@ internal static class WallpaperGlassService
 	private static void Refresh()
 	{
 		int dueTime = PollIntervalMs;
+		bool active = false;
 		lock (_refreshGate)
 		{
 			try
@@ -181,6 +182,7 @@ internal static class WallpaperGlassService
 				long now = Environment.TickCount64;
 				if (now - Interlocked.Read(in _lastRequest) <= IdleTimeoutMs)
 				{
+					active = true;
 					var look = _requestedLook;
 					long lastWrite = GetWriteTime(GetTranscodedWallpaperPath());
 					if (now - Interlocked.Read(in _lastStillRefresh) >= StillRefreshMs ||
@@ -199,7 +201,10 @@ internal static class WallpaperGlassService
 				AppLogger.Log("Wallpaper glass: " + exception.Message);
 			}
 		}
-		_refreshTimer?.Change(dueTime, Timeout.Infinite);
+		if (active)
+		{
+			_refreshTimer?.Change(dueTime, Timeout.Infinite);
+		}
 	}
 
 	private static int RefreshLiveWallpaper()

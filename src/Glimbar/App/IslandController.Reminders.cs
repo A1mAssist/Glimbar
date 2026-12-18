@@ -99,7 +99,19 @@ internal sealed partial class IslandController
 	private void TickReminders(double nowSeconds)
 	{
 		UpdateReminderHud(nowSeconds);
-		if (_remindersExpanded && !_islandWindows.Any((IslandWindow islandWindow) => islandWindow.PanelController.Mode == IslandMode.Expanded || islandWindow.PanelController.IsFadingOutPanel))
+		bool panelOpen = false;
+		if (_remindersExpanded)
+		{
+			foreach (IslandWindow islandWindow in _islandWindows)
+			{
+				if (islandWindow.PanelController.Mode == IslandMode.Expanded || islandWindow.PanelController.IsFadingOutPanel)
+				{
+					panelOpen = true;
+					break;
+				}
+			}
+		}
+		if (_remindersExpanded && !panelOpen)
 		{
 			SetRemindersExpanded(false);
 		}

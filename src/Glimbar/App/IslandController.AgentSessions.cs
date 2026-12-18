@@ -89,7 +89,9 @@ internal sealed partial class IslandController
 		_activeAgentSession = null;
 		_agentProcessTracked = false;
 		_activeAgentSummary = null;
-		_lastTranscriptSignature = "";
+		_lastTranscriptPath = "";
+		_lastTranscriptLength = -1;
+		_lastTranscriptWriteTicks = 0;
 		_lastTranscriptCheckAt = 0;
 		_transcriptReader = null;
 		_lastAgentProcessId = null;
@@ -120,7 +122,9 @@ internal sealed partial class IslandController
 			{
 				_activeAgentKey = (session.Agent, session.SessionId);
 				_activeAgentSummary = null;
-				_lastTranscriptSignature = "";
+				_lastTranscriptPath = "";
+				_lastTranscriptLength = -1;
+				_lastTranscriptWriteTicks = 0;
 			}
 			_activeAgentSession = session;
 			_agentProcessTracked = false;
@@ -196,22 +200,25 @@ internal sealed partial class IslandController
 			return;
 
 		_lastTranscriptCheckAt = nowSeconds;
-		string signature;
+		long length;
+		long writeTicks;
 		try
 		{
 			var file = new FileInfo(path);
 			if (!file.Exists)
 				return;
-			signature = $"{path}|{file.Length}|{file.LastWriteTimeUtc.Ticks}";
+			length = file.Length;
+			writeTicks = file.LastWriteTimeUtc.Ticks;
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
 		{
 			return;
 		}
-		if (signature == _lastTranscriptSignature)
+		if (path == _lastTranscriptPath && length == _lastTranscriptLength && writeTicks == _lastTranscriptWriteTicks)
 			return;
 
 		_readingTranscript = true;
+		string observedPath = path;
 		var cached = _transcriptReader;
 		var reader = cached?.Path == path ? cached : new TextFilePreviewReader(path);
 		Task.Run(() =>
@@ -221,11 +228,13 @@ internal sealed partial class IslandController
 				var summary = reader.ReadSummary();
 				PostToMainThread(() =>
 				{
-					if (_activeAgentSession?.Transcript != path)
+					if (_activeAgentSession?.Transcript != observedPath)
 						return;
 					_transcriptReader = reader;
 					_activeAgentSummary = summary;
-					_lastTranscriptSignature = signature;
+					_lastTranscriptPath = observedPath;
+					_lastTranscriptLength = length;
+					_lastTranscriptWriteTicks = writeTicks;
 				});
 			}
 			catch (Exception exception)

@@ -10,6 +10,7 @@ public sealed partial class IslandRenderer
 		islandRenderer.Theme = Theme;
 		islandRenderer.HighContrast = HighContrast;
 		islandRenderer.ReduceMotion = ReduceMotion;
+		islandRenderer.UseCpuChroma = UseCpuChroma;
 		islandRenderer.UseVisualizerBars = UseVisualizerBars;
 		islandRenderer.UseThemeVisualizerColor = UseThemeVisualizerColor;
 		islandRenderer.NetworkInBits = NetworkInBits;
@@ -43,21 +44,36 @@ public sealed partial class IslandRenderer
 		_glowPaint.Dispose();
 		_glassHighlightPaint.Dispose();
 		_surfaceShaderPaint?.Dispose();
+		ResetGlassSurfaceShader();
 		_glassHighlightShader?.Dispose();
 		_islandPath?.Dispose();
 		_innerEdgePath?.Dispose();
+		_garlandWirePath?.Dispose();
+		_garlandWirePath = null;
+		_garlandSnowGeometry?.Dispose();
+		_garlandSnowGeometry = null;
+		_garlandCornerSnowGeometry?.Dispose();
+		_garlandCornerSnowGeometry = null;
+		_artworkSnapshot?.Dispose();
+		_artworkSnapshot = null;
+		_artworkSnapshotKey = null;
+		_artworkSnapshotPendingKey = null;
 		DisposeAlbumBackdropResources();
 		_transportPaint?.Dispose();
 		_playPauseIcon?.Dispose();
 		_titleFadePaint?.Dispose();
+		_titleFadeShader?.Dispose();
+		_titleFadeShader = null;
 		_recordSheen?.Dispose();
 		_recordLabel?.Dispose();
-		_waveBuilder?.Dispose();
+		_wavePath?.Dispose();
+		DisposePetSpritePaths();
 		if (_sparklines != null)
 			foreach (var chart in _sparklines) chart.Dispose();
 		ClearPhotoThumbnailCache();
 		ClearWidgetSurfaceCache();
 		ClearChromaImageCache();
+		DisposeChromaCpuSurface();
 		ResetDayClockResources(true);
 		ResetTileCaches(true);
 		if (_previousTrackPath.IsValueCreated)

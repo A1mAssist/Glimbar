@@ -10,6 +10,7 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
+	private readonly SKColor[] _calendarDayGradientColors = new SKColor[2];
 	private SKShader? _calendarDayGradientShader;
 	private (SKRect Track, float Fraction, SKColor Start, SKColor End) _calendarDayGradientKey;
 
@@ -49,7 +50,9 @@ public sealed partial class IslandRenderer
 		if (_calendarDayGradientShader is null || _calendarDayGradientKey != dayKey)
 		{
 			_calendarDayGradientShader?.Dispose();
-			_calendarDayGradientShader = SKShader.CreateLinearGradient(new SKPoint(dayTrack.Left, 0f), new SKPoint(dayTrack.Left + dayTrack.Width * dayFraction + 0.01f, 0f), new SKColor[2] { dayStart, dayEnd }, SKShaderTileMode.Clamp);
+			_calendarDayGradientColors[0] = dayStart;
+			_calendarDayGradientColors[1] = dayEnd;
+			_calendarDayGradientShader = SKShader.CreateLinearGradient(new SKPoint(dayTrack.Left, 0f), new SKPoint(dayTrack.Left + dayTrack.Width * dayFraction + 0.01f, 0f), _calendarDayGradientColors, SKShaderTileMode.Clamp);
 			_calendarDayGradientKey = dayKey;
 		}
 		_fillPaint.Color = SKColors.White;

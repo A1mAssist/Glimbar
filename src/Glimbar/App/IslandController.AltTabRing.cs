@@ -13,7 +13,7 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
-	private void TickAltTabRing(double nowSeconds, float deltaSeconds)
+	private void TickAltTabRing(double nowSeconds, float deltaSeconds, nint foregroundWindow)
 	{
 		bool enabled = _settings.AltTabAnimation;
 		bool suppressed = HasVisibleFullscreenIsland() || HasForegroundFullscreenContent();
@@ -39,15 +39,14 @@ internal sealed partial class IslandController
 		}
 		if (enabled && _ringAllowed)
 		{
-			nint windowHandle = Win32NativeApi.GetForegroundWindow();
-			if (windowHandle != _lastRingForegroundWindow || nowSeconds - _lastRingForegroundAt >= 15.0)
+			if (foregroundWindow != _lastRingForegroundWindow || nowSeconds - _lastRingForegroundAt >= 15.0)
 			{
-				_lastRingForegroundWindow = windowHandle;
+				_lastRingForegroundWindow = foregroundWindow;
 				_lastRingForegroundAt = nowSeconds;
-				GetOrCreateAltTabRingController().ScheduleForegroundCapture(windowHandle);
+				GetOrCreateAltTabRingController().ScheduleForegroundCapture(foregroundWindow);
 			}
 		}
-		_ringController?.AdvanceFrame(deltaSeconds, nowSeconds);
+		_ringController?.AdvanceFrame(deltaSeconds, nowSeconds, foregroundWindow);
 	}
 
 	private void RefreshRingLook(bool enabled, bool suppressed)
