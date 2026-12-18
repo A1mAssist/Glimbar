@@ -88,7 +88,7 @@ internal static partial class IslandWindowHost
 			Margin = new Thickness(22.0, 0.0, 0.0, 0.0),
 			VerticalAlignment = VerticalAlignment.Center
 		};
-		BitmapImage? bitmapImage = GetWelcomeImage();
+		BitmapImage? bitmapImage = WelcomeTourWindow.GetWelcomeImage();
 		if (bitmapImage != null)
 		{
 			stackPanel.Children.Add(new Image

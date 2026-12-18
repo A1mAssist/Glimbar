@@ -321,4 +321,30 @@ internal static partial class IslandWindowHost
 		Value = true,
 		Setters = { setter }
 	};
+
+	private static ControlTemplate CreateTourButtonTemplate()
+	{
+		FrameworkElementFactory frameworkElementFactory = new FrameworkElementFactory(typeof(Border), "bg");
+		frameworkElementFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(16.0));
+		frameworkElementFactory.SetValue(Border.BackgroundProperty, _accentBrush);
+		frameworkElementFactory.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
+		FrameworkElementFactory contentPresenter = new FrameworkElementFactory(typeof(ContentPresenter), "content");
+		contentPresenter.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+		contentPresenter.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+		contentPresenter.SetValue(TextElement.ForegroundProperty, _onAccentTextBrush);
+		frameworkElementFactory.AppendChild(contentPresenter);
+		ControlTemplate controlTemplate = new ControlTemplate(typeof(Button))
+		{
+			VisualTree = frameworkElementFactory
+		};
+		Trigger trigger = new Trigger
+		{
+			Property = UIElement.IsMouseOverProperty,
+			Value = true
+		};
+		trigger.Setters.Add(new Setter(Border.BackgroundProperty, _toggleOnTrackBrush, "bg"));
+		trigger.Setters.Add(new Setter(TextElement.ForegroundProperty, _toggleOnTextBrush, "content"));
+		controlTemplate.Triggers.Add(trigger);
+		return controlTemplate;
+	}
 }

@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Glimbar.App;
 using Glimbar.Configuration;
@@ -207,8 +206,7 @@ internal static partial class IslandWindowHost
 	private static Window? _singleLineEditorWindow;
 	private static readonly TimeSpan _singleLineEditorDebounceInterval = TimeSpan.FromMilliseconds(600L);
 	private static Window? _todoEditorWindow;
-	private static Window? _welcomeTourWindow;
-	private static BitmapImage? _welcomeImage;
+	private static readonly WelcomeTourService _welcomeTourService = new(new HostWelcomeTourServices());
 
 	private static double _uiScale = 1.0;
 	private static ChromaFinish? _chromaFinish;
@@ -230,5 +228,48 @@ internal static partial class IslandWindowHost
 		public void ActivateWindow(Window window) => IslandWindowHost.ActivateWindow(window);
 		public void TryDragWindow(Window window) => IslandWindowHost.TryDragWindow(window);
 		public void ApplyProcessWindowIcons(Window window) => IslandWindowHost.ApplyProcessWindowIcons(window);
+	}
+
+	public static void ShowTourOverlay(AppSettings settings, IReadOnlyList<TourStep> steps, Glimbar.Shell.Taskbar.TaskbarScene? taskbarScene, Action onFinished) => _welcomeTourService.ShowTourOverlay(settings, steps, taskbarScene, onFinished);
+
+	public static void ShowWelcomeTour(AppSettings settings, SettingsContext context, Action<Func<AppSettings, AppSettings>> applySettings, Func<bool> isTourCompleted, Action<bool> onFinished) => _welcomeTourService.ShowWelcomeTour(settings, context, applySettings, isTourCompleted, onFinished);
+
+	private sealed class HostWelcomeTourServices : IWelcomeTourServices
+	{
+		public Dispatcher UiDispatcher => GetUiDispatcher();
+		public AppSettings? PushedSettings { get => _pushedSettings; set => _pushedSettings = value; }
+		public FontFamily BodyFontFamily => _bodyFontFamily;
+		public ImageSource? GetApplicationIcon() => IslandWindowHost.GetApplicationIcon();
+		public Brush AccentBrush => _accentBrush;
+		public Brush OnAccentTextBrush => _onAccentTextBrush;
+		public Brush ToggleOnTrackBrush => _toggleOnTrackBrush;
+		public Brush ToggleOnTextBrush => _toggleOnTextBrush;
+		public Brush AccentTextBrush => _accentTextBrush;
+		public Brush PrimaryTextBrush => _primaryTextBrush;
+		public Brush SecondaryTextBrush => _secondaryTextBrush;
+		public Brush RowBorderBrush => _rowBorderBrush;
+		public void ApplyThemeSettings(AppSettings settings) => IslandWindowHost.ApplyThemeSettings(settings);
+		public void ActivateWindow(Window window) => IslandWindowHost.ActivateWindow(window);
+		public UIElement CreateDraggableSettingsRow(string title) => IslandWindowHost.CreateDraggableSettingsRow(title);
+		public TextBlock CreateTextBlock(string text, Brush brush, double fontSize, FontWeight? fontWeight = null) =>
+			IslandWindowHost.CreateTextBlock(text, brush, fontSize, fontWeight);
+		public Button CreateTextButton(string text) => IslandWindowHost.CreateTextButton(text);
+		public ControlTemplate CreateTourButtonTemplate() => IslandWindowHost.CreateTourButtonTemplate();
+		public Border BuildSettingsSection(params UIElement[] rows) => IslandWindowHost.BuildSettingsSection(rows);
+		public Grid CreateComboBoxRow(string title, string description, IReadOnlyList<(string Key, string Label)> options, string selectedKey, Action<string> onChanged) =>
+			IslandWindowHost.BuildComboBoxRow(new SettingText(title, description), options, selectedKey, onChanged);
+		public Grid CreateSettingRow(string title, string description, UIElement control, bool enabled = true, TextBlock? feedback = null, TextBlock? optionHelp = null) =>
+			IslandWindowHost.BuildSettingRow(title, description, control, enabled, feedback, optionHelp);
+		public Grid CreateToggleRow(string title, string description, bool initialValue, Func<bool, bool> onToggle, bool enabled = true) =>
+			IslandWindowHost.BuildToggleRow(new SettingText(title, description), initialValue, onToggle, enabled);
+		public Grid BuildFpsPermissionRow(SettingsContext context) => IslandWindowHost.BuildFpsPermissionRow(context);
+		public FrameworkElement AddScrollFade(ScrollViewer scrollViewer, double fadeHeight = 22.0) => IslandWindowHost.AddScrollFade(scrollViewer, fadeHeight);
+		public void ConfigureDialogWindow(Window window, FrameworkElement content, double radius, bool resizable,
+			bool useLiquidGlass = false, bool useCustomCorners = false, bool transparentSurface = false) =>
+			IslandWindowHost.ConfigureDialogWindow(window, content, radius, resizable, useLiquidGlass, useCustomCorners, transparentSurface);
+		public void ApplyProcessWindowIcons(Window window) => IslandWindowHost.ApplyProcessWindowIcons(window);
+		public void QueueStartupChange(SettingsContext context, bool enabled, Action<StartupChangeResult> completed) =>
+			IslandWindowHost.QueueStartupChange(context, enabled, completed);
+		public void ShowStartupFailure(TextBlock status) => IslandWindowHost.ShowStartupFailure(status);
 	}
 }

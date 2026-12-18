@@ -120,7 +120,7 @@ internal static partial class IslandWindowHost
 				new ColumnDefinition { Width = GridLength.Auto }
 			}
 		};
-		if (GetWelcomeImage() is { } logo)
+		if (WelcomeTourWindow.GetWelcomeImage() is { } logo)
 		{
 			grid.Children.Add(new Image
 			{
@@ -224,6 +224,21 @@ internal static partial class IslandWindowHost
 	private static Grid BuildAboutLinkRow(SettingText setting, string actionLabel, string url)
 	{
 		return BuildSettingRow(setting, CreateTextButton(actionLabel, () => OpenUrl(url)));
+	}
+
+	private static void OpenUrl(string url)
+	{
+		try
+		{
+			ShellApplicationLauncher.LaunchWithExplorerFallback(new ProcessStartInfo(url)
+			{
+				UseShellExecute = true
+			});
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Open " + url + ": " + exception.Message);
+		}
 	}
 
 	private static Grid BuildUpdateRow(Func<AppSettings> currentSettings, SettingsContext context)

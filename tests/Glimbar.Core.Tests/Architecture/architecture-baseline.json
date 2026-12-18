@@ -89,12 +89,9 @@
       "IslandWindowHost.TodoListEditor.cs",
       "IslandWindowHost.ToggleGroup.cs",
       "IslandWindowHost.ToolTip.cs",
-      "IslandWindowHost.TourSteps.cs",
       "IslandWindowHost.TrayMenu.cs",
       "IslandWindowHost.VisualEffects.cs",
       "IslandWindowHost.WeatherLocationPicker.cs",
-      "IslandWindowHost.WelcomeTour.cs",
-      "IslandWindowHost.WelcomeWindow.cs",
       "IslandWindowHost.WidgetContextMenu.cs",
       "IslandWindowHost.WidgetDragPreview.cs",
       "IslandWindowHost.WidgetInput.cs",
@@ -306,9 +303,9 @@
   },
   "metrics": {
     "IslandWindowHost": {
-      "fields": 177,
-      "methods": 496,
-      "nonEmptyLines": 18660
+      "fields": 175,
+      "methods": 489,
+      "nonEmptyLines": 18292
     },
     "IslandController": {
       "fields": 580,
