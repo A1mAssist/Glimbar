@@ -77,11 +77,11 @@ internal sealed partial class AppLauncherPanel
 				VirtualizingPanel.SetVirtualizationMode(this, VirtualizationMode.Recycling);
 				VirtualizingPanel.SetCacheLength(this, new VirtualizationCacheLength(0.5));
 				VirtualizingPanel.SetCacheLengthUnit(this, VirtualizationCacheLengthUnit.Page);
+				VirtualizingPanel.SetScrollUnit(this, ScrollUnit.Pixel);
 
 				var panel = new FrameworkElementFactory(typeof(VirtualizingStackPanel));
 				panel.SetValue(VirtualizingStackPanel.IsVirtualizingProperty, true);
 				panel.SetValue(VirtualizingStackPanel.VirtualizationModeProperty, VirtualizationMode.Recycling);
-				panel.SetValue(VirtualizingStackPanel.ScrollUnitProperty, ScrollUnit.Pixel);
 				panel.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Stretch);
 				ItemsPanel = new ItemsPanelTemplate(panel);
 
