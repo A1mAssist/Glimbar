@@ -7,108 +7,6 @@ using Glimbar.Core.Media.Lyrics;
 
 namespace Glimbar.Rendering;
 
-internal readonly record struct CardPanelModeState(
-	bool ForceSlim,
-	bool OpenRequested,
-	bool HudVisible,
-	HudKind HudKind,
-	bool Covered,
-	bool HiddenUntilHover,
-	MaximizedIslandMode MaximizedWindowMode,
-	bool HasMediaSession,
-	bool AnimateIdleFace,
-	IslandActivity PrimaryActivity,
-	IslandActivity CompanionActivity,
-	bool OverlayActive,
-	bool AllowExpansionWithoutMedia,
-	bool ShowMediaWhenHidden = false,
-	bool MediaPlaying = false);
-
-internal static class CardPanelModeRules
-{
-	public static IslandMode DetermineMode(CardPanelModeState state)
-	{
-		if (state.ForceSlim && !state.OpenRequested)
-		{
-			return IslandMode.Slim;
-		}
-
-		if (state.HudVisible && IsExpansionBlockingHud(state.HudKind))
-		{
-			return IslandMode.Hud;
-		}
-
-		if (state.OpenRequested && state.AllowExpansionWithoutMedia)
-		{
-			return IslandMode.Expanded;
-		}
-
-		if (state.OverlayActive)
-		{
-			return state.HudVisible ? IslandMode.Hud : IslandMode.Overlay;
-		}
-
-		if (state.OpenRequested)
-		{
-			return IslandMode.Idle;
-		}
-
-		if (state.HudVisible)
-		{
-			return IslandMode.Hud;
-		}
-
-		bool mediaPlaying = state.ShowMediaWhenHidden && state.HasMediaSession && state.MediaPlaying
-			&& (state.PrimaryActivity == IslandActivity.Media || state.CompanionActivity == IslandActivity.Media);
-		bool liveActivity = IsLiveActivity(state.PrimaryActivity) || IsLiveActivity(state.CompanionActivity);
-		if (state.HiddenUntilHover && !liveActivity && !mediaPlaying)
-		{
-			return IslandMode.Hidden;
-		}
-
-		if (state.Covered && state.MaximizedWindowMode == MaximizedIslandMode.Slim)
-		{
-			return IslandMode.Slim;
-		}
-		if (state.Covered && state.MaximizedWindowMode == MaximizedIslandMode.Hidden)
-		{
-			return IslandMode.Hidden;
-		}
-
-		return state.PrimaryActivity != IslandActivity.None && !IsIdleFaceVisible(state) || mediaPlaying
-			? IslandMode.Compact
-			: IslandMode.Idle;
-	}
-
-	private static bool IsLiveActivity(IslandActivity activity)
-	{
-		return activity is IslandActivity.Call or IslandActivity.Recording or IslandActivity.Download
-			or IslandActivity.Export or IslandActivity.Agent;
-	}
-
-	public static bool IsExpansionBlockingHud(HudKind hudKind)
-	{
-		return hudKind is HudKind.Notification
-			or HudKind.Welcome
-			or HudKind.TimerDone
-			or HudKind.Copied
-			or HudKind.Reminder;
-	}
-
-	public static bool IsNotificationSizedHud(HudKind hudKind)
-	{
-		return hudKind is HudKind.Notification or HudKind.Welcome;
-	}
-
-	public static bool IsIdleFaceVisible(CardPanelModeState state)
-	{
-		return state.AnimateIdleFace
-			&& state.HasMediaSession
-			&& state.PrimaryActivity == IslandActivity.Media
-			&& state.CompanionActivity == IslandActivity.None;
-	}
-}
-
 public sealed class CardPanelController
 {
 	public static readonly CardPanel[] TabOrder = new CardPanel[11]
@@ -281,15 +179,13 @@ public sealed class CardPanelController
 
 	public bool ShowTickerStrip { get; private set; }
 
-	private readonly SpringState _captureSelectionSpring = new SpringState(SpringSpec.FromResponse(0.42f, 0.86f));
+	private readonly CaptureSelectionController _captureSelection = new();
 
-	private readonly SpringState _captureScrollSpring = new SpringState(SpringSpec.FromResponse(0.38f, 1f));
+	public CaptureKind? ActiveCaptureKind => _captureSelection.ActiveKind;
 
-	public CaptureKind? ActiveCaptureKind { get; private set; }
+	public bool CaptureGridView => _captureSelection.GridView;
 
-	public bool CaptureGridView { get; private set; }
-
-	public int SelectedCaptureIndex { get; private set; } = -1;
+	public int SelectedCaptureIndex => _captureSelection.SelectedIndex;
 
 	public int ShelfRowCount { get; private set; }
 
@@ -306,7 +202,7 @@ public sealed class CardPanelController
 		_expandedProgressSpring = new SpringState(SpringSpec.Fade);
 		_slimProgressSpring = new SpringState(SpringSpec.Fade);
 		_hudProgressSpring = new SpringState(SpringSpec.Fade);
-		_compactArtAnchorSpring = new TwoAxisSpring(SpringSpec.Default, GetCompactArtAnchorSpringVector());
+		_compactArtAnchorSpring = new TwoAxisSpring(SpringSpec.Default, CardPanelSpringTargets.CompactArtAnchor(_metrics, _sidePlacement, CompactArtworkInset));
 		_compactArtSizeSpring = new SpringState(SpringSpec.Default, _metrics.CompactArtSize);
 		_compactArtRadiusSpring = new SpringState(SpringSpec.Default, _metrics.CompactArtRadius);
 		_attentionPulseSpring = new SpringState(SpringSpec.FromResponse(0.25f, 0.5f), 1f);
@@ -387,19 +283,9 @@ public sealed class CardPanelController
 			_idleWidthOverride = width;
 			if (Mode == IslandMode.Idle)
 			{
-				_panelBoundsSpring.SetTarget(GetIdleSpringVector());
+				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Idle(_metrics, IdleWidth, _sidePlacement));
 			}
 		}
-	}
-
-	private SpringVector GetIdleSpringVector()
-	{
-		return OrientSpringVectorForSidePlacement(IdleWidth, _metrics.IdleHeight, _metrics.SideIdleWidth, _metrics.SideIdleHeight);
-	}
-
-	private SpringVector GetExpandedPanelSpringVector(CardPanel panel)
-	{
-		return new SpringVector(_metrics.ExpandedWidth, GetPanelHeight(panel));
 	}
 
 	public bool TitleInPill => _titleInPill;
@@ -451,7 +337,7 @@ public sealed class CardPanelController
 			CurrentPanel = panel;
 			if (Mode == IslandMode.Expanded)
 			{
-				_panelBoundsSpring.SetTarget(GetExpandedPanelSpringVector(panel));
+				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Expanded(_metrics, panel, ShelfRowCount, ActiveCaptureKind.HasValue, WidgetColumnCount, ShowTickerStrip));
 			}
 		}
 	}
@@ -539,7 +425,7 @@ public sealed class CardPanelController
 		!_expandedProgressSpring.IsSettled || !_slimProgressSpring.IsSettled || !_hudProgressSpring.IsSettled ||
 		!_compactArtAnchorSpring.IsSettled || !_compactArtSizeSpring.IsSettled || !_compactArtRadiusSpring.IsSettled ||
 		!_attentionPulseSpring.IsSettled || !_panelSwitchProgressSpring.IsSettled ||
-		!_captureSelectionSpring.IsSettled || !_captureScrollSpring.IsSettled || !_presenceSpring.IsSettled;
+		_captureSelection.IsAnimating || !_presenceSpring.IsSettled;
 
 	// 1 is fully present; 0 is tucked away. Used only when Windows' snap flyout covers the
 	// island, so all other hide paths keep their instant behaviour.
@@ -721,21 +607,17 @@ public sealed class CardPanelController
 		}
 	}
 
-	public float CapturePosition => _captureSelectionSpring.Position;
+	public float CapturePosition => _captureSelection.Position;
 
-	public int CaptureTargetIndex => (int)MathF.Round(_captureSelectionSpring.Target);
+	public int CaptureTargetIndex => _captureSelection.TargetIndex;
 
-	public float CaptureScrollOffset => _captureScrollSpring.Position;
+	public float CaptureScrollOffset => _captureSelection.ScrollOffset;
 
-	public float CaptureScrollTarget => _captureScrollSpring.Target;
+	public float CaptureScrollTarget => _captureSelection.ScrollTarget;
 
 	public void OpenCaptures(CaptureKind kind)
 	{
-		bool wasClosed = !ActiveCaptureKind.HasValue;
-		ActiveCaptureKind = (CaptureKind?)kind;
-		SelectedCaptureIndex = -1;
-		_captureSelectionSpring.SnapTo(0f);
-		_captureScrollSpring.SnapTo(0f);
+		bool wasClosed = _captureSelection.Open(kind);
 		if (wasClosed && Mode == IslandMode.Expanded && CurrentPanel == CardPanel.Launcher)
 		{
 			ApplyMode(IslandMode.Expanded);
@@ -744,68 +626,40 @@ public sealed class CardPanelController
 
 	public void CloseCaptures()
 	{
-		if (ActiveCaptureKind.HasValue)
+		if (_captureSelection.Close() && Mode == IslandMode.Expanded && CurrentPanel == CardPanel.Launcher)
 		{
-			ActiveCaptureKind = null;
-			SelectedCaptureIndex = -1;
-			if (Mode == IslandMode.Expanded && CurrentPanel == CardPanel.Launcher)
-			{
-				ApplyMode(IslandMode.Expanded);
-			}
+			ApplyMode(IslandMode.Expanded);
 		}
 	}
 
 	public void ToggleCaptureGrid()
 	{
-		CaptureGridView = !CaptureGridView;
-		SelectedCaptureIndex = -1;
-		_captureScrollSpring.SnapTo(0f);
+		_captureSelection.ToggleGrid();
 	}
 
 	public void SetCaptureTarget(int index, int count)
 	{
-		if (count > 0)
-		{
-			int selectedIndex = Math.Clamp(index, 0, count - 1);
-			if (selectedIndex != CaptureTargetIndex)
-			{
-				SelectedCaptureIndex = -1;
-			}
-			_captureSelectionSpring.SetTarget(selectedIndex);
-		}
+		_captureSelection.SetTarget(index, count);
 	}
 
 	public void SetCaptureScrollTarget(float offset, float maxOffset)
 	{
-		SelectedCaptureIndex = -1;
-		_captureScrollSpring.SetTarget(Math.Clamp(offset, 0f, MathF.Max(0f, maxOffset)));
+		_captureSelection.SetScrollTarget(offset, maxOffset);
 	}
 
 	public void ToggleCaptureSelection(int index)
 	{
-		SelectedCaptureIndex = (SelectedCaptureIndex == index) ? (-1) : index;
+		_captureSelection.ToggleSelection(index);
 	}
 
 	public void SelectCapture(int index)
 	{
-		SelectedCaptureIndex = index;
+		_captureSelection.Select(index);
 	}
 
 	public void ClampCaptureSelection(int count, float maxScroll)
 	{
-		SelectedCaptureIndex = -1;
-		if (count > 0 && _captureSelectionSpring.Target > (float)(count - 1))
-		{
-			_captureSelectionSpring.SetTarget(count - 1);
-		}
-		if (count == 0)
-		{
-			_captureSelectionSpring.SnapTo(0f);
-		}
-		if (_captureScrollSpring.Target > MathF.Max(0f, maxScroll))
-		{
-			_captureScrollSpring.SetTarget(MathF.Max(0f, maxScroll));
-		}
+		_captureSelection.ClampSelection(count, maxScroll);
 	}
 
 	public void SetShelfRowCount(int rowCount)
@@ -963,7 +817,7 @@ public sealed class CardPanelController
 		switch (mode)
 		{
 			case IslandMode.Idle:
-				_panelBoundsSpring.SetTarget(GetIdleSpringVector());
+				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Idle(_metrics, IdleWidth, _sidePlacement));
 				ResetCompactArtAnimators();
 				break;
 			case IslandMode.Compact:
@@ -971,47 +825,29 @@ public sealed class CardPanelController
 				ResetCompactArtAnimators();
 				break;
 			case IslandMode.Slim:
-				_panelBoundsSpring.SetTarget(OrientSpringVectorForSidePlacement(_metrics.SlimWidth, _metrics.SlimHeight, _metrics.SlimHeight, _metrics.SlimWidth));
+				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Slim(_metrics, _sidePlacement));
 				ResetCompactArtAnimators();
 				break;
 			case IslandMode.Hud:
-				{
-					SpringVector hudSpringVector;
-					if (_hudKind == HudKind.Reminder)
-					{
-						hudSpringVector = new SpringVector(_metrics.ReminderCardWidth, _metrics.NotificationHeight);
-					}
-					else if (CardPanelModeRules.IsNotificationSizedHud(_hudKind))
-					{
-						hudSpringVector = new SpringVector(_metrics.NotificationWidth, _metrics.NotificationHeight);
-					}
-					else
-					{
-						hudSpringVector = UsesSideHud
-							? new SpringVector(_metrics.SideCompactWidth, _metrics.SideHudHeight)
-							: new SpringVector(_metrics.HudWidth, _metrics.HudHeight);
-					}
-					_panelBoundsSpring.SetTarget(hudSpringVector);
-					ResetCompactArtAnimators();
-					break;
-				}
+				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Hud(_metrics, _hudKind, _sidePlacement));
+				ResetCompactArtAnimators();
+				break;
 			case IslandMode.Overlay:
-				_panelBoundsSpring.SetTarget(new SpringVector(_overlayStripWidth, _metrics.OverlayHeight));
+				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Overlay(_metrics, _overlayStripWidth));
 				ResetCompactArtAnimators();
 				break;
 			case IslandMode.Hidden:
-				_panelBoundsSpring.SetTarget(OrientSpringVectorForSidePlacement(_metrics.SlimWidth, 0f, 0f, _metrics.SlimWidth));
+				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Hidden(_metrics, _sidePlacement));
 				ResetCompactArtAnimators();
 				break;
 			case IslandMode.Expanded:
-				_panelBoundsSpring.SetTarget(GetExpandedPanelSpringVector(CurrentPanel));
+				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Expanded(_metrics, CurrentPanel, ShelfRowCount, ActiveCaptureKind.HasValue, WidgetColumnCount, ShowTickerStrip));
 				_compactArtAnchorSpring.SetTarget(new SpringVector(_metrics.ExpandedArtInset, _metrics.ExpandedArtTop));
 				_compactArtSizeSpring.SetTarget(_metrics.ExpandedArtSize);
 				_compactArtRadiusSpring.SetTarget(_metrics.ExpandedArtRadius);
 				break;
 		}
-		bool hideTopOffset = mode is IslandMode.Slim or IslandMode.Hidden;
-		_topOffsetSpring.SetTarget((hideTopOffset || IsNotchShape) ? 0f : TopGap);
+		_topOffsetSpring.SetTarget(CardPanelSpringTargets.TopOffset(mode, _isNotchShape, TopGap));
 		_expandedProgressSpring.SetTarget(isExpanded ? 1f : 0f);
 		_slimProgressSpring.SetTarget((mode == IslandMode.Slim) ? 1f : 0f);
 		_hudProgressSpring.SetTarget((mode == IslandMode.Hud) ? 1f : 0f);
@@ -1019,31 +855,7 @@ public sealed class CardPanelController
 
 	public float GetPanelHeight(CardPanel panel)
 	{
-		return panel switch
-		{
-			CardPanel.Shelf => _metrics.ShelfHeight + (float)Math.Clamp(ShelfRowCount - _metrics.ShelfBaseRows, 0, _metrics.ShelfMaxRows - _metrics.ShelfBaseRows) * _metrics.ShelfRowStep,
-			CardPanel.Phone => _metrics.PhoneShareHeight,
-			CardPanel.Controls => _metrics.ControlsHeight,
-			CardPanel.Launcher => (!ActiveCaptureKind.HasValue) ? _metrics.LauncherHeight : _metrics.CapturesHeight,
-			CardPanel.Clipboard => _metrics.ClipboardHeight,
-			CardPanel.Notifications => _metrics.NotificationsHeight,
-			CardPanel.Tiles => _metrics.TilesHeight,
-			CardPanel.Widgets => ((WidgetColumnCount == 1) ? _metrics.WidgetsOneRowHeight : _metrics.WidgetsHeight) + (ShowTickerStrip ? _metrics.TickerStripHeight : 0f),
-			CardPanel.Call => _metrics.CallHeight,
-			CardPanel.Agents => _metrics.AgentsHeight,
-			CardPanel.Proxy => _metrics.ProxyHeight,
-			CardPanel.Media => _metrics.MusicHeight,
-			_ => _metrics.ExpandedHeight,
-		};
-	}
-
-	private SpringVector OrientSpringVectorForSidePlacement(float horizontalWidth, float horizontalHeight, float sideWidth, float sideHeight)
-	{
-		if (!IsSidePlacement)
-		{
-			return new SpringVector(horizontalWidth, horizontalHeight);
-		}
-		return new SpringVector(sideWidth, sideHeight);
+		return CardPanelSpringTargets.GetPanelHeight(_metrics, panel, ShelfRowCount, ActiveCaptureKind.HasValue, WidgetColumnCount, ShowTickerStrip);
 	}
 
 	public bool UsesSideHud => IsSidePlacement
@@ -1051,48 +863,14 @@ public sealed class CardPanelController
 
 	private SpringVector GetCompactSpringVector()
 	{
-		return IsSidePlacement
-			? new SpringVector(_metrics.SideCompactWidth, PrimaryActivity == IslandActivity.Media ? _metrics.SideCompactHeight : _metrics.SideActivityHeight)
-			: new SpringVector(GetCompactPillWidth(), _metrics.CompactHeight);
-	}
-
-	private float GetCompactPillWidth()
-	{
-		if (PrimaryActivity == IslandActivity.Media && HasMediaSession)
-		{
-			return TitleInPill ? _metrics.CompactTitleWidth : _metrics.CompactWidth;
-		}
-		switch (PrimaryActivity)
-		{
-			case IslandActivity.FocusTimer:
-				return _metrics.TimerPillWidth;
-			case IslandActivity.Download:
-			case IslandActivity.Export:
-				return _metrics.DownloadPillWidth;
-			case IslandActivity.Call:
-				return _metrics.ActivityPillWidth;
-			case IslandActivity.Recording:
-				return _metrics.RecordingPillWidth;
-			case IslandActivity.Agent:
-				return _metrics.AgentPillWidth;
-		}
-		return _metrics.TimerPillWidth;
+		return CardPanelSpringTargets.Compact(_metrics, _sidePlacement, HasMediaSession, PrimaryActivity, _titleInPill);
 	}
 
 	private void ResetCompactArtAnimators()
 	{
-		_compactArtAnchorSpring.SetTarget(GetCompactArtAnchorSpringVector());
+		_compactArtAnchorSpring.SetTarget(CardPanelSpringTargets.CompactArtAnchor(_metrics, _sidePlacement, CompactArtworkInset));
 		_compactArtSizeSpring.SetTarget(_metrics.CompactArtSize);
 		_compactArtRadiusSpring.SetTarget(_metrics.CompactArtRadius);
-	}
-
-	private SpringVector GetCompactArtAnchorSpringVector()
-	{
-		if (!IsSidePlacement)
-		{
-			return new SpringVector(CompactArtworkInset, (_metrics.CompactHeight - _metrics.CompactArtSize) / 2f);
-		}
-		return new SpringVector((_metrics.SideCompactWidth - _metrics.CompactArtSize) / 2f, (_metrics.SideCompactWidth - _metrics.CompactArtSize) / 2f);
 	}
 
 	public float CompactArtworkInset => RevealGeometry.ClampStart(_metrics.CompactArtInset, RevealGeometry.ComputeReveal(_metrics.CompactHeight, 0f, _metrics.ExpandedRadius, false, CornerRoundness), _metrics.CompactArtRadius * Math.Clamp(CornerRoundness, 0f, 1f));
@@ -1110,8 +888,7 @@ public sealed class CardPanelController
 		_compactArtRadiusSpring.Step(deltaSeconds);
 		_attentionPulseSpring.Step(deltaSeconds);
 		_panelSwitchProgressSpring.Step(deltaSeconds);
-		_captureSelectionSpring.Step(deltaSeconds);
-		_captureScrollSpring.Step(deltaSeconds);
+		_captureSelection.Step(deltaSeconds);
 		_presenceSpring.Step(deltaSeconds);
 		if (_attentionPulseSpring.IsSettled && _attentionPulseSpring.Target > 1f)
 		{
@@ -1152,8 +929,7 @@ public sealed class CardPanelController
 		_compactArtRadiusSpring.SnapTo(_compactArtRadiusSpring.Target);
 		_attentionPulseSpring.SnapTo(1f);
 		_panelSwitchProgressSpring.SnapTo(1f);
-		_captureSelectionSpring.SnapTo(_captureSelectionSpring.Target);
-		_captureScrollSpring.SnapTo(_captureScrollSpring.Target);
+		_captureSelection.SnapToTargets();
 		_presenceSpring.SnapTo(_presenceSpring.Target);
 	}
 }
