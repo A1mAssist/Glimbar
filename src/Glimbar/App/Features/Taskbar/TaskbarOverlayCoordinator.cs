@@ -58,20 +58,12 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	private readonly Action _disposeTaskbarPreview;
 	private readonly Action _restoreNotificationCenterPosition;
 	private readonly Action _applyTaskbarAutoHide;
-	private readonly Action<string> _launchTaskbarAppByName;
-	private readonly Action<TaskbarPress> _handleTaskbarClick;
-	private readonly Action<TaskbarOverlayController, TaskbarSlot> _activateTaskbarSlot;
-	private readonly Func<TaskbarOverlayController, TaskbarSlot, bool> _isTaskbarAppRunning;
+	private readonly TaskbarInputCoordinator _taskbarInput;
 	private readonly Action<TaskbarOverlayController> _bindTaskbarOrdering;
-	private readonly Action<int, int> _reorderTaskbarPins;
-	private readonly Action<TaskbarSlot> _unpinTaskbarSlot;
-	private readonly Action<IReadOnlyList<string>, int> _pinDroppedTaskbarApps;
 	private readonly Action<TaskbarOverlayController, TaskbarPress, int> _handleQuickVolumeWheel;
-	private readonly Action _syncTaskbarNumberKeys;
 	private readonly Action _beginWatchingTaskbarPins;
 	private readonly Action _stopWatchingTaskbarPins;
 	private readonly Action<double> _refreshTaskbarPins;
-	private readonly Action _disableTaskbarNumberKeyboardHook;
 	private readonly Action<double> _reconcileExpectedWindows;
 	private readonly Action<double> _trackStartLaunch;
 	private readonly Action _refreshOpenIconFlyout;
@@ -148,18 +140,10 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		Action disposeTaskbarPreview,
 		Action restoreNotificationCenterPosition,
 		Action applyTaskbarAutoHide,
-		Action<string> launchTaskbarAppByName,
-		Action<TaskbarPress> handleTaskbarClick,
-		Action<TaskbarOverlayController, TaskbarSlot> activateTaskbarSlot,
-		Func<TaskbarOverlayController, TaskbarSlot, bool> isTaskbarAppRunning,
+		TaskbarInputCoordinator taskbarInput,
 		Action<TaskbarOverlayController> bindTaskbarOrdering,
-		Action<int, int> reorderTaskbarPins,
-		Action<TaskbarSlot> unpinTaskbarSlot,
-		Action<IReadOnlyList<string>, int> pinDroppedTaskbarApps,
 		Action<TaskbarOverlayController, TaskbarPress, int> handleQuickVolumeWheel,
-		Action syncTaskbarNumberKeys,
 		Action beginWatchingTaskbarPins,
-		Action disableTaskbarNumberKeyboardHook,
 		Action stopWatchingTaskbarPins,
 		Action<double> refreshTaskbarPins,
 		Action<double> reconcileExpectedWindows,
@@ -207,18 +191,10 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		_disposeTaskbarPreview = disposeTaskbarPreview;
 		_restoreNotificationCenterPosition = restoreNotificationCenterPosition;
 		_applyTaskbarAutoHide = applyTaskbarAutoHide;
-		_launchTaskbarAppByName = launchTaskbarAppByName;
-		_handleTaskbarClick = handleTaskbarClick;
-		_activateTaskbarSlot = activateTaskbarSlot;
-		_isTaskbarAppRunning = isTaskbarAppRunning;
+		_taskbarInput = taskbarInput;
 		_bindTaskbarOrdering = bindTaskbarOrdering;
-		_reorderTaskbarPins = reorderTaskbarPins;
-		_unpinTaskbarSlot = unpinTaskbarSlot;
-		_pinDroppedTaskbarApps = pinDroppedTaskbarApps;
 		_handleQuickVolumeWheel = handleQuickVolumeWheel;
-		_syncTaskbarNumberKeys = syncTaskbarNumberKeys;
 		_beginWatchingTaskbarPins = beginWatchingTaskbarPins;
-		_disableTaskbarNumberKeyboardHook = disableTaskbarNumberKeyboardHook;
 		_stopWatchingTaskbarPins = stopWatchingTaskbarPins;
 		_refreshTaskbarPins = refreshTaskbarPins;
 		_reconcileExpectedWindows = reconcileExpectedWindows;
@@ -347,7 +323,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			overlay.SlotClicked += (TaskbarPress press) =>
 			{
 				_lastTaskbarOverlay = overlay;
-				_handleTaskbarClick(press);
+				_taskbarInput.HandleTaskbarClick(press);
 			};
 			overlay.SlotMouseWheel += (TaskbarPress wheelPress, int wheelDelta) =>
 			{
@@ -355,24 +331,24 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			};
 			overlay.DragHoverActivationRequested += (TaskbarSlot hoveredSlot) =>
 			{
-				_activateTaskbarSlot(overlay, hoveredSlot);
+				_taskbarInput.ActivateTaskbarSlot(overlay, hoveredSlot);
 			};
-			overlay.IsPinnedSlot = (TaskbarSlot runningSlot) => _isTaskbarAppRunning(overlay, runningSlot);
+			overlay.IsPinnedSlot = (TaskbarSlot runningSlot) => _taskbarInput.IsTaskbarAppRunning(overlay, runningSlot);
 			_bindTaskbarOrdering(overlay);
 			overlay.PinReorderRequested += (int fromIndex, int toIndex) =>
 			{
 				_lastTaskbarOverlay = overlay;
-				_reorderTaskbarPins(fromIndex, toIndex);
+				_taskbarInput.ReorderTaskbarPins(fromIndex, toIndex);
 			};
 			overlay.UnpinRequested += (TaskbarSlot unpinnedSlot) =>
 			{
 				_lastTaskbarOverlay = overlay;
-				_unpinTaskbarSlot(unpinnedSlot);
+				_taskbarInput.UnpinTaskbarSlot(unpinnedSlot);
 			};
 			overlay.FilesDropped += (IReadOnlyList<string> paths, int insertIndex) =>
 			{
 				_lastTaskbarOverlay = overlay;
-				_pinDroppedTaskbarApps(paths, insertIndex);
+				_taskbarInput.PinDroppedTaskbarApps(paths, insertIndex);
 			};
 			overlay.DisplayChanged += TickTaskbarGuard;
 			overlay.Window.CloseRequested = () =>
@@ -383,7 +359,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			overlay.Window.WorkAreaChanged += _taskbarWorkAreaBroker.OnWorkAreaChanged;
 			_lastTaskbarGuardHandle = TaskbarGuard.GetPrimaryTaskbarHandle();
 			_primaryTaskbarOverlay = overlay;
-			_syncTaskbarNumberKeys();
+			_taskbarInput.SyncTaskbarNumberKeys();
 			_taskbarAllMonitorsEnabled = _settings.TaskbarEveryScreen;
 			if (_taskbarAllMonitorsEnabled)
 			{
@@ -427,7 +403,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				overlay.SlotClicked += (TaskbarPress press) =>
 				{
 					_lastTaskbarOverlay = overlay;
-					_handleTaskbarClick(press);
+					_taskbarInput.HandleTaskbarClick(press);
 				};
 				overlay.SlotMouseWheel += (TaskbarPress wheelPress, int wheelDelta) =>
 				{
@@ -435,24 +411,24 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				};
 				overlay.DragHoverActivationRequested += (TaskbarSlot clickedSlot) =>
 				{
-					_activateTaskbarSlot(overlay, clickedSlot);
+					_taskbarInput.ActivateTaskbarSlot(overlay, clickedSlot);
 				};
-				overlay.IsPinnedSlot = (TaskbarSlot runningSlot) => _isTaskbarAppRunning(overlay, runningSlot);
+				overlay.IsPinnedSlot = (TaskbarSlot runningSlot) => _taskbarInput.IsTaskbarAppRunning(overlay, runningSlot);
 				_bindTaskbarOrdering(overlay);
 				overlay.PinReorderRequested += (int fromIndex, int toIndex) =>
 				{
 					_lastTaskbarOverlay = overlay;
-					_reorderTaskbarPins(fromIndex, toIndex);
+					_taskbarInput.ReorderTaskbarPins(fromIndex, toIndex);
 				};
 				overlay.UnpinRequested += (TaskbarSlot unpinnedSlot) =>
 				{
 					_lastTaskbarOverlay = overlay;
-					_unpinTaskbarSlot(unpinnedSlot);
+					_taskbarInput.UnpinTaskbarSlot(unpinnedSlot);
 				};
 				overlay.FilesDropped += (IReadOnlyList<string> items, int insertIndex) =>
 				{
 					_lastTaskbarOverlay = overlay;
-					_pinDroppedTaskbarApps(items, insertIndex);
+					_taskbarInput.PinDroppedTaskbarApps(items, insertIndex);
 				};
 				overlay.DisplayChanged += TickTaskbarGuard;
 				overlay.Window.CloseRequested = () =>
@@ -502,7 +478,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		{
 			_postToMainThread(() =>
 			{
-				_launchTaskbarAppByName(text);
+				_taskbarInput.LaunchTaskbarAppByName(text);
 			});
 		};
 		return newHost;
@@ -551,7 +527,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		_taskbarWorkAreaBroker.Release();
 		if (!_shouldUseCustomTaskbar())
 		{
-			_disableTaskbarNumberKeyboardHook();
+			_taskbarInput.DisableTaskbarNumberKeyboardHook();
 		}
 		_taskbarScene = null;
 		_barInputs = null;
@@ -619,7 +595,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			_hiddenTaskbarForegroundWindow = foregroundWindow;
 			_hiddenTaskbarForegroundBounds = foregroundBounds;
 			_hiddenTaskbarStartMenuOpen = startMenuOpen;
-			_syncTaskbarNumberKeys();
+			_taskbarInput.SyncTaskbarNumberKeys();
 			RefreshTaskbarPinsAndScreenMode(nowSeconds);
 			if (refreshLayout)
 				RecoverTaskbarDevices();
@@ -675,7 +651,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				return;
 			}
 
-			_syncTaskbarNumberKeys();
+			_taskbarInput.SyncTaskbarNumberKeys();
 			RefreshTaskbarPinsAndScreenMode(nowSeconds);
 			if (refreshLayout)
 				RecoverTaskbarDevices();
