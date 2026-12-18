@@ -14,7 +14,6 @@
       "IslandController.FlyoutSource.cs",
       "IslandController.Hotkeys.cs",
       "IslandController.OpenFlyout.cs",
-      "IslandController.PreviewTarget.cs",
       "IslandController.RenderLoop.cs",
       "IslandController.Settings.cs",
       "IslandController.Shutdown.cs",
@@ -32,8 +31,6 @@
       "IslandController.TaskbarMenu.cs",
       "IslandController.TaskbarOrdering.cs",
       "IslandController.TaskbarPins.cs",
-      "IslandController.TaskbarPreview.cs",
-      "IslandController.TaskbarScene.cs",
       "IslandController.TaskbarTooltips.cs",
       "IslandController.Tray.cs",
       "IslandController.TrayHover.cs",
@@ -66,9 +63,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 222,
-      "methods": 321,
-      "nonEmptyLines": 6846
+      "fields": 206,
+      "methods": 299,
+      "nonEmptyLines": 6341
     },
     "IslandRenderer": {
       "fields": 89,
