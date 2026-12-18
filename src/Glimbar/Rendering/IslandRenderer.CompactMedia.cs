@@ -11,15 +11,16 @@ namespace Glimbar.Rendering;
 public sealed partial class IslandRenderer
 {
 	private const int CompactVisualizerColumns = 6;
-	private const float VisualizerBarStride = 6f;
-	private const float VisualizerPixelStride = 5.5f;
-	private const float VisualizerBarWidth = 3f;
+	// Match the compact iOS waveform footprint: pitch ~0.10x pill height, tallest bar ~0.34x.
+	private const float VisualizerStride = 3.6f;
+	private const float VisualizerBarWidth = 1.6f;
 	// MRUWaveformView widens each capsule by 0.66 * amplitude as it rises.
 	private const float VisualizerBarWidthGrow = 0.66f;
-	private const float VisualizerMaxHeight = 20.5f;
+	private const float VisualizerMaxHeight = 12.4f;
+	private const float VisualizerPixelSize = 2f;
+	private const float VisualizerPixelGap = 1.2f;
 	private const float VisualizerSpringStiffness = 460f;
 	private const float VisualizerSpringDamping = 30f;
-	private float VisualizerStride => UseVisualizerBars ? VisualizerBarStride : VisualizerPixelStride;
 	private float CompactVisualizerWidth => CompactVisualizerColumns * VisualizerStride;
 	private readonly float[] _visualizerValues = new float[CompactVisualizerColumns];
 	private readonly float[] _visualizerVelocities = new float[CompactVisualizerColumns];
@@ -152,11 +153,10 @@ public sealed partial class IslandRenderer
 		bool unsettled = AdvanceVisualizerSpring(targets);
 		if (playing || unsettled)
 			RequestAnimationFrameIfMotionEnabled("DrawCompactVisualizer");
-		float stride = VisualizerStride;
 		_fillPaint.Color = (UseThemeVisualizerColor ? GetAccentColor() : GetMediaAccentColor()).WithAlpha((byte)(255f * opacity));
 		for (int column = 0; column < CompactVisualizerColumns; column++)
 		{
-			float left = right - (CompactVisualizerColumns - column) * stride;
+			float left = right - (CompactVisualizerColumns - column) * VisualizerStride;
 			float level = Math.Clamp(_visualizerValues[column], 0f, 1f);
 			if (UseVisualizerBars)
 			{
@@ -171,10 +171,12 @@ public sealed partial class IslandRenderer
 			}
 
 			int rows = Math.Clamp(1 + (int)MathF.Floor(level * 4f), 1, 4);
+			float stackHeight = rows * VisualizerPixelSize + (rows - 1) * VisualizerPixelGap;
+			float top = centerY - stackHeight * 0.5f;
 			for (int row = 0; row < rows; row++)
 			{
-				float top = centerY + 8.25f - (row + 1) * 3f - row * 1.5f;
-				canvas.DrawRect(SKRect.Create(left, top, 3f, 3f), _fillPaint);
+				float y = top + row * (VisualizerPixelSize + VisualizerPixelGap);
+				canvas.DrawRect(SKRect.Create(left, y, VisualizerPixelSize, VisualizerPixelSize), _fillPaint);
 			}
 		}
 	}

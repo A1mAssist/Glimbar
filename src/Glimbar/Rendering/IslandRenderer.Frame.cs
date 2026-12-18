@@ -21,6 +21,8 @@ public sealed partial class IslandRenderer
 		{
 			SyncCompanionWhileHidden(controller);
 			_hitRegions.Clear();
+			_hitIslandBounds = default;
+			_hitIslandUsesPath = false;
 			return;
 		}
 		bool previousLightSurface = _lightSurface;
@@ -80,6 +82,8 @@ public sealed partial class IslandRenderer
 		IconPainter.PixelSnap = (OpenScale == 1f) ? 0f : EdgeFadeMask.Evaluate(GetPanelExpansion(controller));
 		if (controller.Mode == IslandMode.Hidden && IsPathTooThin(islandBounds))
 		{
+			_hitIslandBounds = default;
+			_hitIslandUsesPath = false;
 			return;
 		}
 		float cornerRadius = controller.CornerRadius;
@@ -88,6 +92,9 @@ public sealed partial class IslandRenderer
 		SKPath? islandPath = notchFlare > 0.01f
 			? GetOrCreateIslandPath(ref _islandPath, ref _islandPathKey, pathBounds, cornerRadius, notchFlare, Side)
 			: null;
+		_hitIslandBounds = pathBounds;
+		_hitIslandRadius = cornerRadius;
+		_hitIslandUsesPath = islandPath is not null;
 		RegisterHit(IslandHit.Body, islandBounds);
 		IslandSurface islandSurface = ResolveIslandSurface(controller);
 		_clearSurface = islandSurface == IslandSurface.Clear;

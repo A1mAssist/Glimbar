@@ -242,6 +242,12 @@ public sealed partial class IslandRenderer : IDisposable
 
 	private (SKRect Rect, float Radius, float Flare, IslandSide Side) _islandPathKey;
 
+	private SKRect _hitIslandBounds;
+
+	private float _hitIslandRadius;
+
+	private bool _hitIslandUsesPath;
+
 	private (SKRect Rect, float Radius, float Flare, IslandSide Side) _innerEdgePathKey;
 
 	private readonly SKPaint _glassHighlightPaint = new SKPaint
