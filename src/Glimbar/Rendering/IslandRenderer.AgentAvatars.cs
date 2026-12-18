@@ -17,6 +17,16 @@ public sealed partial class IslandRenderer
 	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _claudeLogo = new(() => CreateAgentBrandGlyph(IconPaths.Claude));
 	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _openAiLogo = new(() => CreateAgentBrandGlyph(IconPaths.OpenAi));
 	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _antigravityLogo = new(() => CreateAgentBrandGlyph(IconPaths.Antigravity));
+	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _geminiLogo = new(() => CreateAgentBrandGlyph(IconPaths.Gemini));
+	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _copilotLogo = new(() => CreateAgentBrandGlyph(IconPaths.Copilot));
+	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _ohMyPiLogo = new(() => CreateAgentBrandGlyph(IconPaths.OhMyPi));
+	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _piLogo = new(() => CreateAgentBrandGlyph(IconPaths.Pi));
+	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _kikiLogo = new(() => CreateAgentBrandGlyph(IconPaths.Kiki));
+	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _kimiLogo = new(() => CreateAgentBrandGlyph(IconPaths.Kimi));
+	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _qwenLogo = new(() => CreateAgentBrandGlyph(IconPaths.Qwen));
+	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _deepSeekLogo = new(() => CreateAgentBrandGlyph(IconPaths.DeepSeek));
+	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _openCodeLogo = new(() => CreateAgentBrandGlyph(IconPaths.OpenCode));
+	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _zCodeLogo = new(() => CreateAgentBrandGlyph(IconPaths.ZCode));
 
 	private static (SKPath Path, SKRect Bounds) CreateAgentBrandGlyph(string pathData)
 	{
@@ -146,14 +156,20 @@ public sealed partial class IslandRenderer
 			AgentKind.Claude => _claudeLogo,
 			AgentKind.Codex => _openAiLogo,
 			AgentKind.Antigravity => _antigravityLogo,
+			AgentKind.Gemini => _geminiLogo,
+			AgentKind.Copilot => _copilotLogo,
+			AgentKind.OhMyPi => _ohMyPiLogo,
+			AgentKind.Pi => _piLogo,
+			AgentKind.Kiki => _kikiLogo,
+			AgentKind.KimiCode => _kimiLogo,
+			AgentKind.QwenCode => _qwenLogo,
+			AgentKind.DeepSeekHarness => _deepSeekLogo,
+			AgentKind.OpenCode => _openCodeLogo,
+			AgentKind.ZCode => _zCodeLogo,
 			_ => null
 		};
 		if (source is null)
 		{
-			if (GetAgentMonogram(kind) is { Length: > 0 } monogram)
-			{
-				DrawAgentMonogram(canvas, monogram, centerX, centerY, size, color);
-			}
 			return;
 		}
 		var (path, bounds) = source.Value;
@@ -175,32 +191,6 @@ public sealed partial class IslandRenderer
 		_fillPaint.Style = SKPaintStyle.Fill;
 		canvas.DrawPath(path, _fillPaint);
 		_fillPaint.Style = previousStyle;
-		canvas.Restore();
-	}
-
-	private static string GetAgentMonogram(AgentKind kind) => kind switch
-	{
-		AgentKind.OhMyPi => "π",
-		AgentKind.Pi => "Pi",
-		AgentKind.Kiki => "K",
-		AgentKind.Gemini => "G",
-		AgentKind.Copilot => "CP",
-		AgentKind.QwenCode => "Q",
-		AgentKind.KimiCode => "KC",
-		AgentKind.DeepSeekHarness => "D",
-		AgentKind.OpenCode => "OC",
-		AgentKind.ZCode => "Z",
-		_ => ""
-	};
-
-	private void DrawAgentMonogram(SKCanvas canvas, string monogram, float centerX, float centerY, float size, SKColor color)
-	{
-		float scale = size / 15f;
-		float horizontalScale = monogram.Length > 1 ? scale * 0.72f : scale;
-		_textPaint.Color = color;
-		canvas.Save();
-		canvas.Scale(horizontalScale, scale, centerX, centerY);
-		DrawText(canvas, monogram, centerX, centerY + 4.5f, SKTextAlign.Center, _bodyFont, _textPaint);
 		canvas.Restore();
 	}
 
