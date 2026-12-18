@@ -24,22 +24,7 @@ internal static partial class IslandWindowHost
 	internal static bool WidgetsLocked
 	{
 		get => _widgetsLocked;
-		set
-		{
-			if (_widgetsLocked == value)
-				return;
-			_widgetsLocked = value;
-			void RefreshChrome()
-			{
-				foreach (WidgetContextMenu context in _widgetContexts.Values)
-					context.ApplyChrome();
-			}
-			Dispatcher dispatcher = GetUiDispatcher();
-			if (dispatcher.CheckAccess())
-				RefreshChrome();
-			else
-				dispatcher.BeginInvoke(new Action(RefreshChrome));
-		}
+		set => _widgetsLocked = value;
 	}
 
 	public static void SyncDesktopWidgets(IReadOnlyList<DesktopWidget> widgets,

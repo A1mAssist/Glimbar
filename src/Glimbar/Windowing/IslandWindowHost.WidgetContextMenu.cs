@@ -38,9 +38,6 @@ internal static partial class IslandWindowHost
 		{
 			public PixelPoint StartCursor;
 			public NativeRect StartBounds;
-			public NativeRect WorkArea;
-			public int StartSize;
-			public double MonitorScale = 1.0;
 			public (int X, int Y) LastDelta = (int.MinValue, int.MinValue);
 		}
 
@@ -86,17 +83,9 @@ internal static partial class IslandWindowHost
 
 		public DesktopWidget? CurrentWidget;
 
-		public Border? GripVisual;
-
-		public bool IsHovering;
-
 		public bool IsResizing;
 
 		public bool IsDragging;
-
-		private bool _overGrip;
-
-		public double GripScale = 1.0;
 
 		private Hit? _pressedHit;
 		private DragSession? _drag;
@@ -108,53 +97,6 @@ internal static partial class IslandWindowHost
 		internal void UpdateWidgetState(DesktopWidget widget)
 		{
 			CurrentWidget = widget;
-		}
-
-		internal void AttachGripVisual(Border grip)
-		{
-			GripVisual = grip;
-			ApplyChrome();
-		}
-
-		internal void SetRenderDpiScale(double scale)
-		{
-			if (scale > 0.1)
-				GripScale = scale;
-		}
-
-		internal WidgetSurfaceChrome GetSurfaceChrome() =>
-			new(!IslandWindowHost.WidgetsLocked, IsResizing, GripScale);
-
-		internal void ApplyChrome()
-		{
-			if (GripVisual != null)
-			{
-				bool visible = !IslandWindowHost.WidgetsLocked;
-				GripVisual.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-				if (visible)
-				{
-					bool active = IsResizing;
-					GripVisual.Opacity = active ? 1.0 : (_overGrip ? 1.0 : (IsHovering ? 0.86 : 0.72));
-					GripVisual.Background = active
-						? CreateArgbBrush(8, 29, 54, 236)
-						: CreateArgbBrush(22, 24, 29, 192);
-					GripVisual.BorderBrush = active ? _accentBrush : CreateArgbBrush(255, 255, 255, 84);
-					if (GripVisual.Child is Canvas canvas)
-					{
-						foreach (UIElement child in canvas.Children)
-						{
-							if (child is Line line)
-								line.Stroke = active ? _accentBrush : Brushes.White;
-						}
-					}
-				}
-			}
-			if (IsStandaloneWidget)
-			{
-				nint handle = new WindowInteropHelper(WidgetWindow).Handle;
-				if (handle != 0 && _widgetSurfaces.TryGetValue(WidgetWindow, out LayeredWidgetSurface? surface))
-					surface.SetChrome(handle, GetSurfaceChrome());
-			}
 		}
 
 		internal void CommitMovedPosition(double x, double y)
@@ -174,7 +116,6 @@ internal static partial class IslandWindowHost
 		{
 			IslandWindowHost.SetClickThrough(WidgetWindow, false);
 			IslandWindowHost.EnableSoftwareRendering(WidgetWindow, IsStandaloneWidget);
-			ApplyChrome();
 		}
 
 		internal void OnWindowClosed(object? _, EventArgs e)
@@ -242,44 +183,22 @@ internal static partial class IslandWindowHost
 			}
 		}
 
-		private int ResolveCurrentSize()
-		{
-			WidgetTiles display = ResolveDisplayTile();
-			return WidgetSizeRules.ResolveSize(display, CurrentWidget?.Size, GetWidgetMenuSettings().DayClockSize);
-		}
-
-		private WidgetTiles ResolveDisplayTile()
-		{
-			if (!Enum.TryParse<WidgetTiles>(Kind, out WidgetTiles tile))
-				return WidgetTiles.None;
-			return WidgetTypeRules.ForDisplay(tile, IslandWindowHost.ClockStyle);
-		}
-
 		private void BeginResize()
 		{
 			nint handle = new WindowInteropHelper(WidgetWindow).Handle;
 			if (handle == 0 || !Win32NativeApi.GetWindowRect(handle, out NativeRect windowBounds) ||
 				!Win32NativeApi.GetCursorPos(out PixelPoint cursorPosition))
 				return;
-			nint monitor = Win32NativeApi.MonitorFromWindow(handle, Win32NativeApi.MonitorDefaultToNearest);
-			if (!TryGetMonitorWorkAreaDip(monitor, out _, out NativeRect workArea))
-				workArea = windowBounds;
 			_resize = new ResizeSession
 			{
 				StartCursor = cursorPosition,
-				StartBounds = windowBounds,
-				WorkArea = workArea,
-				StartSize = ResolveCurrentSize(),
-				MonitorScale = GetMonitorDpiScale(monitor)
+				StartBounds = windowBounds
 			};
-			GripScale = _resize.MonitorScale;
 			IsResizing = true;
-			_overlay = new WidgetDragOverlay();
 			WidgetWindow.Cursor = Cursors.SizeNWSE;
 			WidgetWindow.CaptureMouse();
 			StartGestureTimer();
 			OnResizeDrag(TileId, new ResizeDrag(windowBounds.Width, windowBounds.Height, 0.0, 0.0, true));
-			ApplyChrome();
 		}
 
 		private void UpdateResize()
@@ -293,21 +212,6 @@ internal static partial class IslandWindowHost
 			bool snap = !IsAltDown();
 			OnResizeDrag(TileId, new ResizeDrag(resize.StartBounds.Width, resize.StartBounds.Height,
 				resizeDelta.X, resizeDelta.Y, false, snap));
-			WidgetTiles display = ResolveDisplayTile();
-			int size = WidgetSizeRules.ScaleSizeByDelta(display, resize.StartSize, resize.StartBounds.Width,
-				resize.StartBounds.Height, resizeDelta.X, resizeDelta.Y, snap);
-			double ratio = Math.Max(0.05, size / (double)Math.Max(1, resize.StartSize));
-			int estimatedWidth = Math.Max(1, (int)Math.Round(resize.StartBounds.Width * ratio));
-			int estimatedHeight = Math.Max(1, (int)Math.Round(resize.StartBounds.Height * ratio));
-			var badgeBounds = new NativeRect
-			{
-				Left = resize.StartBounds.Left,
-				Top = resize.StartBounds.Top,
-				Right = resize.StartBounds.Left + estimatedWidth,
-				Bottom = resize.StartBounds.Top + estimatedHeight
-			};
-			_overlay ??= new WidgetDragOverlay();
-			_overlay.ShowSizeBadge(resize.WorkArea, badgeBounds, size, resize.MonitorScale);
 		}
 
 		private void EndResize(bool cancel)
@@ -325,12 +229,9 @@ internal static partial class IslandWindowHost
 			}
 			_resize = null;
 			IsResizing = false;
-			_overlay?.Dispose();
-			_overlay = null;
 			ReleaseWidgetCapture();
 			StopGestureTimerIfIdle();
 			IslandWindowHost.KeepWindowTopmost(WidgetWindow);
-			ApplyChrome();
 			if (!cancel)
 			{
 				GetUiDispatcher().BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
@@ -371,7 +272,6 @@ internal static partial class IslandWindowHost
 				_draggingWidgetWindow = WidgetWindow;
 				_overlay = new WidgetDragOverlay();
 				WidgetWindow.Cursor = Cursors.SizeAll;
-				ApplyChrome();
 			}
 
 			nint handle = new WindowInteropHelper(WidgetWindow).Handle;
@@ -463,7 +363,6 @@ internal static partial class IslandWindowHost
 			else if (!drag.Exceeded && commit && releasePoint is Point point && pressedHit is { } hit &&
 				hit.Kind != IslandHit.None && IslandWindowHost.HitTestTile(TileId, point) == hit)
 				OnHit(TileId, hit);
-			ApplyChrome();
 		}
 
 		private void EndWidgetScroll()
@@ -668,11 +567,6 @@ internal static partial class IslandWindowHost
 			}
 			bool overGrip = !IslandWindowHost.WidgetsLocked &&
 				IslandWindowHost.IsNearWidgetResizeCorner(WidgetWindow, position);
-			if (overGrip != _overGrip)
-			{
-				_overGrip = overGrip;
-				ApplyChrome();
-			}
 			Cursor cursor = overGrip ? Cursors.SizeNWSE
 				: (IslandWindowHost.HitTestTile(TileId, position).Kind != IslandHit.None ? Cursors.Hand : Cursors.Arrow);
 			WidgetWindow.Cursor = cursor;
@@ -680,17 +574,8 @@ internal static partial class IslandWindowHost
 				WidgetPositionChanged?.Invoke(TileId, (position.X, position.Y));
 		}
 
-		internal void OnMouseEnter(object sender, MouseEventArgs e)
-		{
-			IsHovering = true;
-			ApplyChrome();
-		}
-
 		internal void OnMouseLeave(object sender, MouseEventArgs e)
 		{
-			IsHovering = false;
-			_overGrip = false;
-			ApplyChrome();
 			WidgetPositionChanged?.Invoke(TileId, null);
 		}
 

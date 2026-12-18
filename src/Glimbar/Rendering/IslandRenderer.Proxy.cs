@@ -12,12 +12,19 @@ namespace Glimbar.Rendering;
 public sealed partial class IslandRenderer
 {
 	private const float ProxyNodeRowHeight = 28f;
-	private static readonly SKSize ProxyWidgetSize = new(272f, 208f);
+	private const float ProxyModeTransitionSeconds = 0.24f;
+	private static readonly SKSize ProxyWidgetSize = new(304f, 208f);
 	private SKRect _proxyScrollTrack;
+	private float _proxyModePosition = -1f;
+	private float _proxyModeStartPosition = -1f;
+	private int _proxyModeTargetIndex = -1;
+	private double _proxyModeTransitionStartedAt;
 
 	public int ProxyVisibleRows { get; private set; } = 3;
 
 	public int ProxyNodeCount { get; private set; }
+
+	internal bool ProxyModeAnimating { get; private set; }
 
 	internal static int ProxyWidgetNodeRows
 	{
@@ -32,6 +39,7 @@ public sealed partial class IslandRenderer
 	private void DrawProxyPanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
 		ProxySnapshot snapshot = content.Proxy ?? ProxySnapshot.Disabled;
+		ProxyModeAnimating = false;
 		ProxyNodeCount = snapshot.Nodes.Count;
 		ProxyVisibleRows = 3;
 		_proxyScrollTrack = default;
@@ -65,6 +73,7 @@ public sealed partial class IslandRenderer
 
 	private void DrawProxyWidget(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, SKPoint? pointer)
 	{
+		ProxyModeAnimating = false;
 		if (bounds.Height < 140f)
 		{
 			DrawCompactProxyWidget(canvas, bounds, opacity, content);
@@ -223,28 +232,76 @@ public sealed partial class IslandRenderer
 		const float inset = 3f;
 		const float gap = 3f;
 		float segmentWidth = (rect.Width - inset * 2f - gap * 2f) / 3f;
+		float segmentStride = segmentWidth + gap;
+		float segmentsLeft = rect.Left + inset;
 		ProxyMode[] modes = [ProxyMode.Rule, ProxyMode.Global, ProxyMode.Direct];
+		int selectedIndex = 0;
+		while (selectedIndex < modes.Length && modes[selectedIndex] != snapshot.Mode)
+			selectedIndex++;
+		if (selectedIndex >= modes.Length)
+			selectedIndex = 0;
+
+		// Timestamp-based so main panel and desktop widget frames share one smooth transition.
+		double now = _animationClock;
+		if (_proxyModePosition < 0f || _proxyModeTargetIndex < 0)
+		{
+			_proxyModePosition = _proxyModeStartPosition = selectedIndex;
+			_proxyModeTargetIndex = selectedIndex;
+			_proxyModeTransitionStartedAt = now;
+		}
+		else if (selectedIndex != _proxyModeTargetIndex)
+		{
+			_proxyModeStartPosition = _proxyModePosition;
+			_proxyModeTargetIndex = selectedIndex;
+			_proxyModeTransitionStartedAt = now;
+		}
+		float progress = ReduceMotion ? 1f
+			: (float)Math.Clamp((now - _proxyModeTransitionStartedAt) / ProxyModeTransitionSeconds, 0.0, 1.0);
+		float eased = 1f - MathF.Pow(1f - progress, 3f);
+		_proxyModePosition = _proxyModeStartPosition + (selectedIndex - _proxyModeStartPosition) * eased;
+		if (progress < 1f && MathF.Abs(_proxyModePosition - selectedIndex) > 0.001f)
+		{
+			ProxyModeAnimating = true;
+			if (!_renderingWidget) NeedsRedraw = true;
+		}
+		else
+		{
+			_proxyModePosition = selectedIndex;
+		}
+
+		Span<float> hovers = stackalloc float[modes.Length];
 		for (int index = 0; index < modes.Length; index++)
 		{
-			SKRect segment = SKRect.Create(rect.Left + inset + index * (segmentWidth + gap),
+			SKRect segment = SKRect.Create(segmentsLeft + index * segmentStride,
 				rect.Top + inset, segmentWidth, rect.Height - inset * 2f);
-			bool selected = snapshot.Mode == modes[index];
 			float hover = !snapshot.Busy ? GetHitAlpha(IslandHit.ProxyMode, IsPointInRect(pointer, segment), index) : 0f;
+			hovers[index] = hover;
+			if (index != selectedIndex && hover > 0.01f)
+			{
+				_fillPaint.Color = GetContrastColor().WithAlpha((byte)(20f * hover * opacity));
+				DrawRoundRect(canvas, segment, ScaleByPanelFactor(8f), _fillPaint);
+			}
+		}
+		SKRect pill = SKRect.Create(segmentsLeft + _proxyModePosition * segmentStride, rect.Top + inset,
+			segmentWidth, rect.Height - inset * 2f);
+		_fillPaint.Color = GetAccentColor().WithAlpha((byte)((54f + 14f * hovers[selectedIndex]) * opacity));
+		DrawRoundRect(canvas, pill, ScaleByPanelFactor(8f), _fillPaint);
+
+		for (int index = 0; index < modes.Length; index++)
+		{
+			SKRect segment = SKRect.Create(segmentsLeft + index * segmentStride,
+				rect.Top + inset, segmentWidth, rect.Height - inset * 2f);
+			float hover = hovers[index];
 			float press = !_renderingWidget && !snapshot.Busy ? GetHitScale(IslandHit.ProxyMode,
 				IsPressedHit(IslandHit.ProxyMode, pointer, segment, index), index) : 0f;
 			canvas.Save();
 			float scale = 1f - 0.04f * press;
 			canvas.Scale(scale, scale, segment.MidX, segment.MidY);
-			if (selected || hover > 0.01f)
-			{
-				_fillPaint.Color = selected
-					? GetAccentColor().WithAlpha((byte)((54f + 14f * hover) * opacity))
-					: GetContrastColor().WithAlpha((byte)(20f * hover * opacity));
-				DrawRoundRect(canvas, segment, ScaleByPanelFactor(8f), _fillPaint);
-			}
-			_textPaint.Color = selected
-				? GetForegroundColor().WithAlpha((byte)(255f * opacity))
-				: GetMutedTextColor((int)(154f + 52f * hover), opacity);
+			float weight = Math.Clamp(1f - MathF.Abs(index - _proxyModePosition), 0f, 1f);
+			SKColor muted = GetMutedTextColor((int)(154f + 52f * hover), opacity);
+			SKColor active = GetForegroundColor().WithAlpha((byte)(255f * opacity));
+			byte inkAlpha = (byte)Math.Clamp((int)MathF.Round(muted.Alpha + (active.Alpha - muted.Alpha) * weight), 0, 255);
+			_textPaint.Color = active.WithAlpha(inkAlpha);
 			DrawText(canvas, GetProxyModeName(modes[index]), segment.MidX, segment.MidY + 4f,
 				SKTextAlign.Center, _captionFont, _textPaint);
 			canvas.Restore();
@@ -261,15 +318,24 @@ public sealed partial class IslandRenderer
 		DrawRoundRect(canvas, rect, radius, _fillPaint);
 
 		const float pad = 9f;
-		const float gap = 6f;
-		float delayButtonWidth = Math.Clamp(rect.Width * 0.28f, 68f, 72f);
-		float listButtonWidth = Math.Clamp(rect.Width * 0.21f, 50f, 76f);
+		const float buttonGap = 6f;
+		const float textGap = 8f;
+		const float buttonPadX = 11f;
+		string delayLabel = snapshot.DelayTesting
+			? GlimbarLocalization.Translate("Testing…")
+			: GlimbarLocalization.Translate("Test delay");
+		string listLabel = GlimbarLocalization.Translate("Nodes");
+		// Fit button labels at their measured width; a fixed width would ellipsize short translations.
+		float delayButtonWidth = MathF.Ceiling(MathF.Max(
+			MeasureTextWidth(_captionFont, GlimbarLocalization.Translate("Test delay")),
+			MeasureTextWidth(_captionFont, GlimbarLocalization.Translate("Testing…")))) + buttonPadX * 2f;
+		float listButtonWidth = MathF.Ceiling(MeasureTextWidth(_captionFont, listLabel)) + buttonPadX * 2f;
 		SKRect listButton = SKRect.Create(rect.Right - pad - listButtonWidth, rect.Top + 6f,
 			listButtonWidth, rect.Height - 12f);
-		SKRect delayButton = SKRect.Create(listButton.Left - gap - delayButtonWidth, rect.Top + 6f,
+		SKRect delayButton = SKRect.Create(listButton.Left - buttonGap - delayButtonWidth, rect.Top + 6f,
 			delayButtonWidth, rect.Height - 12f);
 
-		float textRight = delayButton.Left - 8f;
+		float textRight = delayButton.Left - textGap;
 		string nodeName = snapshot.CurrentNode.Length > 0
 			? snapshot.CurrentNode
 			: GlimbarLocalization.Translate("No nodes available");
@@ -288,11 +354,8 @@ public sealed partial class IslandRenderer
 			rect.Left + pad, rect.Top + 30f, SKTextAlign.Left, _bodyFont, _textPaint);
 
 		bool canTest = !snapshot.Busy && snapshot.CurrentNode.Length > 0;
-		string delayLabel = snapshot.DelayTesting
-			? GlimbarLocalization.Translate("Testing…")
-			: GlimbarLocalization.Translate("Test delay");
 		DrawProxyButton(canvas, delayButton, delayLabel, IslandHit.ProxyDelay, 0, opacity, pointer, canTest, false);
-		DrawProxyButton(canvas, listButton, GlimbarLocalization.Translate("Nodes"), IslandHit.ProxyList, 0,
+		DrawProxyButton(canvas, listButton, listLabel, IslandHit.ProxyList, 0,
 			opacity, pointer, !snapshot.Busy, listOpen);
 	}
 

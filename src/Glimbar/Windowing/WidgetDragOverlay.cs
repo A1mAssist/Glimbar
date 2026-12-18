@@ -11,16 +11,11 @@ internal sealed class WidgetDragOverlay : IDisposable
 {
 	private OverlaySurface? _vertical;
 	private OverlaySurface? _horizontal;
-	private OverlaySurface? _badge;
 	private bool _hasGuideState;
 	private (int Left, int Top, int Right, int Bottom) _guideArea;
 	private double? _guideX;
 	private double? _guideY;
 	private double _guideScale;
-	private (int Left, int Top, int Right, int Bottom) _badgeWidget;
-	private (int Left, int Top, int Right, int Bottom) _badgeArea;
-	private int _badgePercent = int.MinValue;
-	private double _badgeScale;
 
 	public void ShowGuides(NativeRect workArea, double? guideX, double? guideY, double scale)
 	{
@@ -64,35 +59,6 @@ internal sealed class WidgetDragOverlay : IDisposable
 		}
 	}
 
-	public void ShowSizeBadge(NativeRect workArea, NativeRect widgetBounds, int percent, double scale)
-	{
-		var areaKey = (workArea.Left, workArea.Top, workArea.Right, workArea.Bottom);
-		var widgetKey = (widgetBounds.Left, widgetBounds.Top, widgetBounds.Right, widgetBounds.Bottom);
-		if (percent == _badgePercent && areaKey == _badgeArea && widgetKey == _badgeWidget &&
-			Math.Abs(scale - _badgeScale) < 0.001)
-			return;
-		_badgePercent = percent;
-		_badgeArea = areaKey;
-		_badgeWidget = widgetKey;
-		_badgeScale = scale;
-		_badge ??= new OverlaySurface();
-		float dipScale = (float)Math.Clamp(scale, 1.0, 4.0);
-		string text = percent.ToString() + "%";
-		using var font = new SKFont(SKTypeface.Default, 13f * dipScale);
-		float textWidth = font.MeasureText(text);
-		int width = (int)Math.Ceiling(textWidth + 20f * dipScale);
-		int height = (int)Math.Ceiling(28f * dipScale);
-		int gap = (int)Math.Ceiling(8f * dipScale);
-		int x = widgetBounds.Right - width;
-		int y = widgetBounds.Bottom + gap;
-		if (y + height > workArea.Bottom)
-			y = widgetBounds.Top - height - gap;
-		x = Math.Clamp(x, workArea.Left + 4, Math.Max(workArea.Left + 4, workArea.Right - width - 4));
-		y = Math.Clamp(y, workArea.Top + 4, Math.Max(workArea.Top + 4, workArea.Bottom - height - 4));
-		_badge.Render(x, y, width, height, canvas =>
-			DrawSizeBadge(canvas, width, height, text, font, dipScale));
-	}
-
 	internal static void DrawVerticalGuide(SKCanvas canvas, int width, int height, float dipScale)
 	{
 		float center = width / 2f;
@@ -131,49 +97,12 @@ internal sealed class WidgetDragOverlay : IDisposable
 		canvas.DrawLine(0, center, width, center, line);
 	}
 
-	internal static void DrawSizeBadge(SKCanvas canvas, int width, int height, string text, SKFont font, float dipScale)
-	{
-		SKRect bounds = SKRect.Create(width, height);
-		float radius = 10f * dipScale;
-		using var background = new SKPaint
-		{
-			IsAntialias = true,
-			Color = new SKColor(23, 24, 29, 240)
-		};
-		canvas.DrawRoundRect(bounds, radius, radius, background);
-		using var border = new SKPaint
-		{
-			IsAntialias = true,
-			Style = SKPaintStyle.Stroke,
-			StrokeWidth = Math.Max(1f, dipScale),
-			Color = new SKColor(10, 132, 255, 170)
-		};
-		float inset = border.StrokeWidth / 2f;
-		canvas.DrawRoundRect(SKRect.Inflate(bounds, -inset, -inset), Math.Max(0, radius - inset), Math.Max(0, radius - inset), border);
-		using var foreground = new SKPaint
-		{
-			IsAntialias = true,
-			Color = SKColors.White
-		};
-		SKFontMetrics metrics = font.Metrics;
-		float textHeight = metrics.Descent - metrics.Ascent;
-		float baseline = (height - textHeight) / 2f - metrics.Ascent;
-		canvas.DrawText(text, width / 2f, baseline, SKTextAlign.Center, font, foreground);
-	}
-
-	public void HideSizeBadge()
-	{
-		_badge?.Hide();
-	}
-
 	public void Dispose()
 	{
 		_vertical?.Dispose();
 		_horizontal?.Dispose();
-		_badge?.Dispose();
 		_vertical = null;
 		_horizontal = null;
-		_badge = null;
 	}
 
 	private sealed class OverlaySurface : IDisposable
@@ -251,7 +180,7 @@ internal sealed class WidgetDragOverlay : IDisposable
 			byte[] pixels = bitmap.Bytes;
 			Win32NativeApi.ShowWindow(_handle, 4);
 			Win32NativeApi.SetWindowPos(_handle, -1, x, y, width, height, 0x0004 | 0x0010);
-			_surface.Update(_handle, pixels, width, height, WidgetSurfaceChrome.Hidden);
+			_surface.Update(_handle, pixels, width, height);
 		}
 
 		public void Hide()

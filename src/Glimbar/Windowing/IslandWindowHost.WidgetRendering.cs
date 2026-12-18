@@ -52,7 +52,7 @@ internal static partial class IslandWindowHost
 		_pendingTilePictures.Flush((tile, picture) =>
 		{
 			if (!_widgetWindows.TryGetValue(tile, out var window)) return;
-			bool resized = ResizeWindowToPicture(window, picture, tile);
+			bool resized = ResizeWindowToPicture(window, picture);
 			RegisterTileWindow(tile, window);
 			ConstrainWidgetWindow(tile, window, commit: true);
 			if (resized)
@@ -165,10 +165,8 @@ internal static partial class IslandWindowHost
 		surface.Update(handle, pixels, width, height);
 	}
 
-	private static bool ResizeWindowToPicture(Window window, TilePicture picture, string? tile = null)
+	private static bool ResizeWindowToPicture(Window window, TilePicture picture)
 	{
-		WidgetContextMenu? context = tile != null && _widgetContexts.TryGetValue(tile, out WidgetContextMenu? contextValue)
-			? contextValue : null;
 		bool resized = false;
 		if (Math.Abs(window.Width - picture.WidthDip) > 0.5)
 		{
@@ -182,10 +180,7 @@ internal static partial class IslandWindowHost
 		}
 		if (_widgetSurfaces.TryGetValue(window, out LayeredWidgetSurface? surface))
 		{
-			if (picture.WidthDip > 0)
-				context?.SetRenderDpiScale(picture.Width / picture.WidthDip);
-			surface.Update(new WindowInteropHelper(window).Handle, picture.Pixels, picture.Width, picture.Height,
-				context?.GetSurfaceChrome() ?? WidgetSurfaceChrome.Hidden);
+			surface.Update(new WindowInteropHelper(window).Handle, picture.Pixels, picture.Width, picture.Height);
 			return resized;
 		}
 		WriteableBitmap? writeableBitmap = window.Tag as WriteableBitmap;
@@ -207,12 +202,6 @@ internal static partial class IslandWindowHost
 			RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
 			var grid = new Grid();
 			grid.Children.Add(image);
-			if (context != null)
-			{
-				Border grip = CreateWidgetGripVisual();
-				grid.Children.Add(grip);
-				context.AttachGripVisual(grip);
-			}
 			window.Content = grid;
 		}
 		else if (image != null)
@@ -222,43 +211,6 @@ internal static partial class IslandWindowHost
 		}
 		writeableBitmap.WritePixels(new Int32Rect(0, 0, picture.Width, picture.Height), picture.Pixels, picture.Width * 4, 0);
 		return resized;
-	}
-
-	private static Border CreateWidgetGripVisual()
-	{
-		var canvas = new Canvas { Width = 22.0, Height = 22.0, IsHitTestVisible = false };
-		canvas.Children.Add(new Line
-		{
-			X1 = 7.5, Y1 = 7.5, X2 = 15.5, Y2 = 15.5,
-			Stroke = Brushes.White, StrokeThickness = 1.6,
-			StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
-		});
-		canvas.Children.Add(new Line
-		{
-			X1 = 15.5, Y1 = 15.5, X2 = 10.2, Y2 = 15.5,
-			Stroke = Brushes.White, StrokeThickness = 1.6,
-			StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
-		});
-		canvas.Children.Add(new Line
-		{
-			X1 = 15.5, Y1 = 15.5, X2 = 15.5, Y2 = 10.2,
-			Stroke = Brushes.White, StrokeThickness = 1.6,
-			StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
-		});
-		return new Border
-		{
-			Width = 22.0,
-			Height = 22.0,
-			CornerRadius = new CornerRadius(7.0),
-			Background = CreateArgbBrush(22, 24, 29, 192),
-			BorderBrush = CreateArgbBrush(255, 255, 255, 84),
-			BorderThickness = new Thickness(1.0),
-			HorizontalAlignment = HorizontalAlignment.Right,
-			VerticalAlignment = VerticalAlignment.Bottom,
-			Margin = new Thickness(4.0),
-			IsHitTestVisible = false,
-			Child = canvas
-		};
 	}
 
 	private static void SetClickThrough(Window window, bool enabled)

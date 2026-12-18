@@ -69,7 +69,6 @@ internal static partial class IslandWindowHost
 		window.LostMouseCapture += interaction.OnLostMouseCapture;
 		window.MouseLeftButtonDown += interaction.OnMouseLeftButtonDown;
 		window.MouseMove += interaction.OnMouseMove;
-		window.MouseEnter += interaction.OnMouseEnter;
 		window.MouseLeave += interaction.OnMouseLeave;
 		window.MouseRightButtonUp += interaction.OnMouseRightButtonUp;
 		return window;

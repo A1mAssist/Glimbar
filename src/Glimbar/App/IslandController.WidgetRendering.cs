@@ -114,6 +114,13 @@ internal sealed partial class IslandController
 				if (onChange && !drawn) _widgetLastRenderedAt.Remove(key);
 				else _widgetLastRenderedAt[key] = nowSeconds;
 				if (onChange && drawn) continue;
+				if (drawn && tile == WidgetTiles.Proxy && window.Renderer.ProxyModeAnimating)
+				{
+					// Keep drawing the proxy widget every frame until the mode pill settles.
+					_widgetLastRenderedAt.Remove(key);
+					nextAt = Math.Min(nextAt, nowSeconds + GetScrollAwareFrameIntervalSeconds());
+					continue;
+				}
 			}
 			nextAt = Math.Min(nextAt, plan.NextAt);
 		}
