@@ -49,16 +49,9 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private readonly Dictionary<(string Text, SKFont Font, float Width, int MaxLines), string[]> _wrappedTextCache = new();
 
-	public float MaxCaptureScroll { get; private set; }
+	public float MaxCaptureScroll => _painters.Captures.MaxCaptureScroll;
 
-	public float CaptureRowStride { get; private set; } = 60f;
-
-	private static readonly (GlimbarIcon Icon, string Label, IslandHit Hit)[] CaptureActions = new (GlimbarIcon, string, IslandHit)[3]
-	{
-		(GlimbarIcon.Copy, "Copy", IslandHit.CaptureCopy),
-		(GlimbarIcon.Folder, "Folder", IslandHit.CaptureFolder),
-		(GlimbarIcon.ExternalLink, "Open", IslandHit.CaptureOpen)
-	};
+	public float CaptureRowStride => _painters.Captures.CaptureRowStride;
 
 	private readonly OrbitParticles _orbitParticles = new OrbitParticles();
 

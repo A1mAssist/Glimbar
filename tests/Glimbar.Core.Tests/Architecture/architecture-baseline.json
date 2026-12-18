@@ -191,7 +191,6 @@
       "IslandRenderer.AxisRect.cs",
       "IslandRenderer.BarFrame.cs",
       "IslandRenderer.Buttons.cs",
-      "IslandRenderer.Captures.cs",
       "IslandRenderer.Clipboard.cs",
       "IslandRenderer.ClipboardCards.cs",
       "IslandRenderer.ClipboardCompact.cs",
@@ -253,8 +252,8 @@
     },
     "IslandRenderer": {
       "fields": 313,
-      "methods": 517,
-      "nonEmptyLines": 10552
+      "methods": 504,
+      "nonEmptyLines": 10223
     }
   }
 }

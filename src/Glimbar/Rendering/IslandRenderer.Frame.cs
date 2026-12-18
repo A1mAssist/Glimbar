@@ -297,7 +297,9 @@ public sealed partial class IslandRenderer
 							if (captureKind.HasValue)
 							{
 								CaptureKind capture = captureKind.GetValueOrDefault();
-								DrawCapturePanel(canvas, panelBounds, controller.ExpandedOpacity, content, controller, capture);
+								var captureView = new Painters.CaptureViewState(controller.CaptureGridView, controller.CapturePosition,
+									controller.CaptureTargetIndex, controller.SelectedCaptureIndex, controller.CaptureScrollOffset, controller.CaptureScrollTarget);
+								_painters.Captures.DrawCapturePanel(canvas, panelBounds, controller.ExpandedOpacity, content, captureView, capture);
 							}
 							else
 							{

@@ -25,6 +25,7 @@ internal sealed class IslandPainters
 	internal ControlsPainter Controls { get; }
 	internal CallsPainter Calls { get; }
 	internal LiveActivitiesPainter LiveActivities { get; }
+	internal CapturesPainter Captures { get; }
 	internal NetworkWidgetPainter Network { get; }
 	internal CurrencyWidgetPainter Currency { get; }
 	internal BatteryWidgetPainter Battery { get; }
@@ -52,6 +53,7 @@ internal sealed class IslandPainters
 		Controls = new ControlsPainter(context);
 		Calls = new CallsPainter(context, Controls);
 		LiveActivities = new LiveActivitiesPainter(context, Agents);
+		Captures = new CapturesPainter(context);
 		Network = new NetworkWidgetPainter(context);
 		Currency = new CurrencyWidgetPainter(context);
 		Battery = new BatteryWidgetPainter(context);
@@ -76,6 +78,7 @@ internal sealed class IslandPainters
 		_lifecycle.Add(Controls);
 		_lifecycle.Add(Calls);
 		_lifecycle.Add(LiveActivities);
+		_lifecycle.Add(Captures);
 		_lifecycle.Add(Network);
 		_lifecycle.Add(Currency);
 		_lifecycle.Add(Battery);

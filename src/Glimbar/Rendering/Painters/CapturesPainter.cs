@@ -8,10 +8,21 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal readonly record struct CaptureViewState(bool GridView, float Position, int TargetIndex, int SelectedIndex, float ScrollOffset, float ScrollTarget);
+
+internal sealed class CapturesPainter(IIslandPaintContext context) : IslandPainterBase(context)
 {
+	private static readonly (GlimbarIcon Icon, string Label, IslandHit Hit)[] CaptureActions =
+	[
+		(GlimbarIcon.Copy, "Copy", IslandHit.CaptureCopy),
+		(GlimbarIcon.Folder, "Folder", IslandHit.CaptureFolder),
+		(GlimbarIcon.ExternalLink, "Open", IslandHit.CaptureOpen)
+	];
+	internal float MaxCaptureScroll { get; private set; }
+	internal float CaptureRowStride { get; private set; } = 60f;
+
 	private static string GetCaptureKindLabel(CaptureKind kind)
 	{
 		return kind switch
@@ -22,25 +33,25 @@ public sealed partial class IslandRenderer
 		};
 	}
 
-	private void DrawCapturePanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, CardPanelController controller, CaptureKind kind)
+	internal void DrawCapturePanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, CaptureViewState view, CaptureKind kind)
 	{
 		SKRect body = new SKRect(bounds.Left + 16f, bounds.Top + 28f, bounds.Right - 16f, bounds.Bottom - 12f);
 		IReadOnlyList<CaptureItem> captures = content.Launcher.Captures?.Invoke(kind) ?? Array.Empty<CaptureItem>();
-		DrawCaptureToolbar(canvas, body, kind, controller.CaptureGridView, opacity);
+		DrawCaptureToolbar(canvas, body, kind, view.GridView, opacity);
 		SKRect viewport = new SKRect(body.Left, body.Top + 24f + 6f, body.Right, body.Bottom - 38f);
 		if (captures.Count == 0)
 		{
 			DrawCaptureEmptyState(canvas, viewport, kind, opacity);
 		}
-		else if (controller.CaptureGridView)
+		else if (view.GridView)
 		{
-			DrawCaptureList(canvas, bounds, viewport, captures, content, controller, opacity);
+			DrawCaptureList(canvas, bounds, viewport, captures, content, view, opacity);
 		}
 		else
 		{
-			DrawCaptureGallery(canvas, bounds, viewport, captures, content, controller, opacity);
+			DrawCaptureGallery(canvas, bounds, viewport, captures, content, view, opacity);
 		}
-		DrawCaptureFooter(canvas, body, kind, captures.Count, controller, content.Launcher, opacity);
+		DrawCaptureFooter(canvas, body, kind, captures.Count, view, content.Launcher, opacity);
 	}
 
 	private void DrawCaptureToolbar(SKCanvas canvas, SKRect bounds, CaptureKind kind, bool gridView, float opacity)
@@ -93,9 +104,9 @@ public sealed partial class IslandRenderer
 		DrawText(canvas, GlimbarLocalization.Translate("Make one below and it shows up here."), bounds.MidX, bounds.MidY + 28f, SKTextAlign.Center, _bodyFont, _textPaint);
 	}
 
-	private void DrawCaptureGallery(SKCanvas canvas, SKRect panelBounds, SKRect viewport, IReadOnlyList<CaptureItem> captures, PanelContent content, CardPanelController controller, float opacity)
+	private void DrawCaptureGallery(SKCanvas canvas, SKRect panelBounds, SKRect viewport, IReadOnlyList<CaptureItem> captures, PanelContent content, CaptureViewState view, float opacity)
 	{
-		float position = controller.CapturePosition;
+		float position = view.Position;
 		float cardWidth = MathF.Min(212f, viewport.Width * 0.58f);
 		float cardHeight = MathF.Min(cardWidth * 9f / 16f, viewport.Height - 6f);
 		if (cardHeight < 12f)
@@ -114,25 +125,25 @@ public sealed partial class IslandRenderer
 				float centerX = viewport.MidX + placement.X * cardWidth;
 				float centerY = viewport.MidY;
 				float turnRadians = placement.Turn * 50f * MathF.PI / 180f;
-				bool isTarget = index == controller.CaptureTargetIndex;
+				bool isTarget = index == view.TargetIndex;
 				canvas.Save();
 				canvas.Translate(centerX, centerY);
 				canvas.Concat(new SKMatrix(MathF.Cos(turnRadians), 0f, 0f, 0f, 1f, 0f, MathF.Sin(turnRadians) / perspectiveDistance, 0f, 1f));
 				canvas.Scale(placement.Scale);
 				SKRect localBounds = SKRect.Create((0f - cardWidth) / 2f, (0f - cardHeight) / 2f, cardWidth, cardHeight);
-				DrawCaptureCard(canvas, localBounds, captures[index], content, opacity * placement.Alpha, isTarget && controller.SelectedCaptureIndex == index, true);
+				DrawCaptureCard(canvas, localBounds, captures[index], content, opacity * placement.Alpha, isTarget && view.SelectedIndex == index, true);
 				canvas.Restore();
 				float hitHalfWidth = cardWidth * placement.Scale * MathF.Max(MathF.Cos(turnRadians), 0.45f) / 2f;
 				SKRect hitBounds = new SKRect(centerX - hitHalfWidth, centerY - cardHeight * placement.Scale / 2f, centerX + hitHalfWidth, centerY + cardHeight * placement.Scale / 2f);
 				RegisterHit(IslandHit.CaptureCard, hitBounds, index);
-				if (isTarget && controller.SelectedCaptureIndex == index)
+				if (isTarget && view.SelectedIndex == index)
 				{
 					RegisterCaptureQuickActionHits(new SKRect(centerX - cardWidth / 2f, centerY - cardHeight / 2f, centerX + cardWidth / 2f, centerY + cardHeight / 2f), true);
 				}
 			}
 		}
 		canvas.Restore();
-		int targetIndex = Math.Clamp(controller.CaptureTargetIndex, 0, captures.Count - 1);
+		int targetIndex = Math.Clamp(view.TargetIndex, 0, captures.Count - 1);
 		if (targetIndex > 0)
 		{
 			DrawRoundIconButton(canvas, new SKPoint(viewport.Left + 14f, viewport.MidY), GlimbarIcon.ChevronLeft, IslandHit.CapturePrevious, opacity);
@@ -154,14 +165,14 @@ public sealed partial class IslandRenderer
 		RegisterHit(hit, SKRect.Create(center.X - 14f - 4f, center.Y - 14f - 4f, 36f, 36f));
 	}
 
-	private void DrawCaptureList(SKCanvas canvas, SKRect panelBounds, SKRect viewport, IReadOnlyList<CaptureItem> captures, PanelContent content, CardPanelController controller, float opacity)
+	private void DrawCaptureList(SKCanvas canvas, SKRect panelBounds, SKRect viewport, IReadOnlyList<CaptureItem> captures, PanelContent content, CaptureViewState view, float opacity)
 	{
 		float cardWidth = (viewport.Width - 18f) / 4f;
 		float cardHeight = cardWidth * 9f / 16f;
 		int rows = (captures.Count + 4 - 1) / 4;
 		CaptureRowStride = cardHeight + 6f;
 		MaxCaptureScroll = MathF.Max(0f, (float)rows * CaptureRowStride - 6f - viewport.Height);
-		float scroll = controller.CaptureScrollOffset;
+		float scroll = view.ScrollOffset;
 		canvas.Save();
 		canvas.ClipRect(viewport);
 		for (int index = 0; index < captures.Count; index++)
@@ -170,7 +181,7 @@ public sealed partial class IslandRenderer
 			if (!(top > viewport.Bottom) && !(top + cardHeight < viewport.Top))
 			{
 				SKRect cardBounds = SKRect.Create(viewport.Left + (float)(index % 4) * (cardWidth + 6f), top, cardWidth, cardHeight);
-				bool selected = controller.SelectedCaptureIndex == index;
+				bool selected = view.SelectedIndex == index;
 				DrawCaptureCard(canvas, cardBounds, captures[index], content, opacity, selected, false);
 				SKRect visibleBounds = SKRect.Intersect(cardBounds, viewport);
 				if (!visibleBounds.IsEmpty)
@@ -191,11 +202,11 @@ public sealed partial class IslandRenderer
 			float thumbTop = viewport.Top + (height - thumbHeight) * (Math.Clamp(scroll, 0f, MaxCaptureScroll) / MaxCaptureScroll);
 			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(64f * opacity));
 			DrawRoundRect(canvas, SKRect.Create(panelBounds.Right - 7f, thumbTop, 2f, thumbHeight), 1f, _fillPaint);
-			if (controller.CaptureScrollTarget > 0.5f)
+			if (view.ScrollTarget > 0.5f)
 			{
 				DrawRoundIconButton(canvas, new SKPoint(viewport.MidX, viewport.Top + 15f), GlimbarIcon.ChevronUp, IslandHit.CapturePrevious, opacity);
 			}
-			if (controller.CaptureScrollTarget < MaxCaptureScroll - 0.5f)
+			if (view.ScrollTarget < MaxCaptureScroll - 0.5f)
 			{
 				DrawRoundIconButton(canvas, new SKPoint(viewport.MidX, viewport.Bottom - 15f), GlimbarIcon.ChevronDown, IslandHit.CaptureNext, opacity);
 			}
@@ -284,15 +295,15 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawCaptureFooter(SKCanvas canvas, SKRect bounds, CaptureKind kind, int count, CardPanelController controller, LauncherState launcher, float opacity)
+	private void DrawCaptureFooter(SKCanvas canvas, SKRect bounds, CaptureKind kind, int count, CaptureViewState view, LauncherState launcher, float opacity)
 	{
 		float centerY = bounds.Bottom - 19f + 6f;
 		if (count > 0)
 		{
 			_textPaint.Color = GetMutedTextColor(128, opacity);
-			string countLabel = controller.CaptureGridView
+			string countLabel = view.GridView
 				? count.ToString()
-				: $"{Math.Clamp(controller.CaptureTargetIndex, 0, count - 1) + 1} / {count}";
+				: $"{Math.Clamp(view.TargetIndex, 0, count - 1) + 1} / {count}";
 			DrawText(canvas, countLabel, bounds.Left, centerY + 4f, SKTextAlign.Left, _monoCaptionFont, _textPaint);
 		}
 		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Folder, bounds.Right - 9f, centerY, 15f, GetForegroundColor().WithAlpha((byte)(179f * opacity)));
