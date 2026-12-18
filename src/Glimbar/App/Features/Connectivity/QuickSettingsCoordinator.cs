@@ -4,8 +4,10 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Windows.Input;
 using Glimbar.App.Features.Demo;
+using Glimbar.App.Features.Diagnostics;
 using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Core.Common;
@@ -41,18 +43,15 @@ internal sealed class QuickSettingsCoordinator
 	private readonly Action _invalidateIsland;
   private readonly HudCoordinator _hud;
   private readonly NotificationCoordinator _notifications;
+  private readonly TaskbarOverlayCoordinator _taskbarOverlays;
+	// These collaborators are built after this coordinator and read it back during construction, so they attach later.
+	private SystemStatsCoordinator _systemStats = null!;
+	private TaskbarSceneCoordinator _taskbarScenes = null!;
+	private TaskbarFlyoutCoordinator _taskbarFlyouts = null!;
+	private TaskbarMenuCoordinator _taskbarMenu = null!;
 	private readonly Action<Action> _post;
-	private readonly Func<bool> _isOverlayStripVisible;
-	private readonly Func<TaskbarOverlayController?> _activeTaskbarOverlay;
-	private readonly Func<TaskbarShellHost?> _taskbarShellHost;
-	private readonly Func<TaskbarOverlayController?, TaskbarScene?> _getTaskbarScene;
-	private readonly Action<TaskbarOverlayController?, SKRectI> _beginQuickSettingsPlacement;
-	private readonly Action<TaskbarOverlayController?, SKRectI> _beginNotificationCenterPlacement;
-	private readonly Action<List<TrayMenuItem>, Action<int>, PixelPoint> _showTaskbarPopupMenu;
-	private readonly Func<nint> _getOverlayForegroundWindow;
 	private readonly Action<nint?> _ensureTaskbarShellHost;
 	private readonly Func<nint> _getLoopForeignForegroundWindow;
-	private readonly Func<nint> _getPrimaryOverlayWindow;
 	private readonly Func<string> _foregroundProcessName;
 	private readonly float _hudSeconds;
 	private int? _nightLightStrength;
@@ -90,18 +89,10 @@ internal sealed class QuickSettingsCoordinator
 		Action invalidateIsland,
     HudCoordinator hud,
     NotificationCoordinator notifications,
+		TaskbarOverlayCoordinator taskbarOverlays,
 		Action<Action> post,
-		Func<bool> isOverlayStripVisible,
-		Func<TaskbarOverlayController?> activeTaskbarOverlay,
-		Func<TaskbarShellHost?> taskbarShellHost,
-		Func<TaskbarOverlayController?, TaskbarScene?> getTaskbarScene,
-		Action<TaskbarOverlayController?, SKRectI> beginQuickSettingsPlacement,
-		Action<TaskbarOverlayController?, SKRectI> beginNotificationCenterPlacement,
-		Action<List<TrayMenuItem>, Action<int>, PixelPoint> showTaskbarPopupMenu,
-		Func<nint> getOverlayForegroundWindow,
 		Action<nint?> ensureTaskbarShellHost,
 		Func<nint> getLoopForeignForegroundWindow,
-		Func<nint> getPrimaryOverlayWindow,
 		Func<string> foregroundProcessName,
 		float hudSeconds)
 	{
@@ -112,20 +103,24 @@ internal sealed class QuickSettingsCoordinator
 		_invalidateIsland = invalidateIsland;
     _hud = hud;
     _notifications = notifications;
+		_taskbarOverlays = taskbarOverlays;
 		_post = post;
-		_isOverlayStripVisible = isOverlayStripVisible;
-		_activeTaskbarOverlay = activeTaskbarOverlay;
-		_taskbarShellHost = taskbarShellHost;
-		_getTaskbarScene = getTaskbarScene;
-		_beginQuickSettingsPlacement = beginQuickSettingsPlacement;
-		_beginNotificationCenterPlacement = beginNotificationCenterPlacement;
-		_showTaskbarPopupMenu = showTaskbarPopupMenu;
-		_getOverlayForegroundWindow = getOverlayForegroundWindow;
 		_ensureTaskbarShellHost = ensureTaskbarShellHost;
 		_getLoopForeignForegroundWindow = getLoopForeignForegroundWindow;
-		_getPrimaryOverlayWindow = getPrimaryOverlayWindow;
 		_foregroundProcessName = foregroundProcessName;
 		_hudSeconds = hudSeconds;
+	}
+
+	internal void AttachCollaborators(
+		SystemStatsCoordinator systemStats,
+		TaskbarSceneCoordinator taskbarScenes,
+		TaskbarFlyoutCoordinator taskbarFlyouts,
+		TaskbarMenuCoordinator taskbarMenu)
+	{
+		_systemStats = systemStats;
+		_taskbarScenes = taskbarScenes;
+		_taskbarFlyouts = taskbarFlyouts;
+		_taskbarMenu = taskbarMenu;
 	}
 
 	internal bool NightLightEnabled => _nightLightEnabled;
@@ -222,7 +217,7 @@ internal sealed class QuickSettingsCoordinator
 				_keyboardLoadedLayouts = KeyboardLayoutService.GetLoadedLayouts();
 			}
 			nint foreground = _getLoopForeignForegroundWindow();
-			if (foreground == 0) foreground = _getPrimaryOverlayWindow();
+			if (foreground == 0) foreground = _taskbarOverlays.PrimaryOverlay?.LastPolledForegroundWindow ?? 0;
 			_keyboardLayoutId = KeyboardLayoutService.PollWindowLayout(
 				_keyboardLoadedLayouts.Length, foreground, _keyboardLayoutId);
 			_keyboardShowInputRegion = LanguageTag.HasRegionDistinction(_keyboardLayoutId, _keyboardLoadedLayouts);
@@ -263,7 +258,7 @@ internal sealed class QuickSettingsCoordinator
 	internal void CycleKeyboardLayout(bool modeClicked)
 	{
 		nint foregroundWindow = TaskbarActivator.GetForeignForegroundWindow();
-		if (foregroundWindow == 0) foregroundWindow = _getOverlayForegroundWindow();
+		if (foregroundWindow == 0) foregroundWindow = _taskbarOverlays.ActiveOverlay?.LastPolledForegroundWindow ?? 0;
 		_ensureTaskbarShellHost(foregroundWindow);
 		long[] array = KeyboardLayoutService.GetLoadedLayouts();
 		if (foregroundWindow != 0 && (modeClicked || array.Length == 1)
@@ -290,10 +285,10 @@ internal sealed class QuickSettingsCoordinator
 	internal void HandleQuickSettingsClick(TaskbarScene scene, TaskbarPress press)
 	{
 		bool rightButton = press.Button == TaskbarButton.Right;
-		TaskbarOverlayController? activeOverlay = _activeTaskbarOverlay();
+		TaskbarOverlayController? activeOverlay = _taskbarOverlays.ActiveOverlay;
 		if (!ShouldSendQuickIconClick(QuickPartLayout.UsesLegacyFlyouts(QuickSettingsWindowsBuild), press.Button))
 		{
-			_beginQuickSettingsPlacement(activeOverlay, press.SlotOnScreen);
+			_taskbarFlyouts.BeginQuickSettingsPlacement(activeOverlay, press.SlotOnScreen);
 			ShellPanelLauncher.OpenQuickSettings();
 			return;
 		}
@@ -305,7 +300,7 @@ internal sealed class QuickSettingsCoordinator
 			glyphLeft + geometry.GetGlyphWidth((int)part) * scale, slotBounds.Bottom));
 		if (rightButton)
 		{
-			_showTaskbarPopupMenu(BuildQuickSettingsContextMenuItems(part),
+			_taskbarMenu.ShowTaskbarPopupMenu(BuildQuickSettingsContextMenuItems(part),
 				command => HandleQuickSettingsContextMenuCommand(part, command),
 				new PixelPoint { X = press.Point.X, Y = press.Point.Y });
 			return;
@@ -313,15 +308,15 @@ internal sealed class QuickSettingsCoordinator
 		string settingsUri = QuickPartLayout.GetSettingsUri(part);
 		TaskbarOverlayController? placementBar = activeOverlay;
 		SKRectI placementSlot = press.SlotOnScreen;
-		_beginNotificationCenterPlacement(placementBar, placementSlot);
+		_taskbarFlyouts.BeginNotificationCenterPlacement(placementBar, placementSlot);
 		AppLogger.Log($"Taskbar: legacy quick action {part} starts notification-centre placement");
 		TaskbarActivator.AllowForegroundActivation();
-		TaskbarShellHost? shellHost = _taskbarShellHost();
+		TaskbarShellHost? shellHost = _taskbarOverlays.ShellHost;
 		Action openFallback = () =>
 		{
 			AppLogger.Log($"Taskbar: legacy quick action {part} fell back to {settingsUri} / Action Center");
 			// The tray-click probe waits two seconds, so re-arm the placement before the fallback opens Action Center.
-			_post(() => _beginNotificationCenterPlacement(placementBar, placementSlot));
+			_post(() => _taskbarFlyouts.BeginNotificationCenterPlacement(placementBar, placementSlot));
 			ShellPanelLauncher.OpenPanelOrNotificationCenter(settingsUri);
 		};
 		if (shellHost != null) shellHost.ClickQuickSettingsIcon(part, glyphBounds, MouseButton.Left, openFallback);
@@ -391,7 +386,7 @@ internal sealed class QuickSettingsCoordinator
 	internal void HandleQuickVolumeWheel(TaskbarOverlayController bar, TaskbarPress press, int delta)
 	{
 		if (press.Slot.Kind != TaskbarSlotKind.Quick) return;
-		TaskbarScene? scene = _getTaskbarScene(bar);
+		TaskbarScene? scene = _taskbarScenes.GetScene(bar);
 		if (scene is null) return;
 		if (HitTestQuickPart(scene, press, bar.IsVertical()).Part != QuickPart.Volume)
 		{
@@ -463,7 +458,7 @@ internal sealed class QuickSettingsCoordinator
 		if (lockChange.HasValue)
 		{
 			LockChange valueOrDefault = lockChange.GetValueOrDefault();
-			if (_settingsStore.Current.ShowLockKeysHud && !_isOverlayStripVisible())
+			if (_settingsStore.Current.ShowLockKeysHud && !_systemStats.IsOverlayStripVisible())
 			{
 				_lastLockChange = valueOrDefault;
         _hud.Show(HudKind.LockKey, _hudSeconds, "");

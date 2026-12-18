@@ -347,18 +347,10 @@ internal sealed class IslandRuntimeComposition
 			InvalidateIsland,
       hud,
       notifications,
+			_taskbarOverlays,
 			PostToMainThread,
-			() => systemStats!.IsOverlayStripVisible(),
-			() => ActiveTaskbarOverlay,
-			() => _taskbarShellHost,
-			bar => _taskbarScenes!.GetScene(bar),
-			(bar, bounds) => taskbarFlyouts!.BeginQuickSettingsPlacement(bar, bounds),
-			(bar, bounds) => taskbarFlyouts!.BeginNotificationCenterPlacement(bar, bounds),
-			(items, onSelected, anchorPoint) => taskbarMenu!.ShowTaskbarPopupMenu(items, onSelected, anchorPoint),
-			() => ActiveTaskbarOverlay?.LastPolledForegroundWindow ?? 0,
 			EnsureTaskbarShellHost,
 			GetLoopForeignForegroundWindow,
-			() => _primaryTaskbarOverlay?.LastPolledForegroundWindow ?? 0,
 			() => IslandWindow.ForegroundWatcher.ForegroundProcessName,
 			islandMetrics.HudSeconds);
 		_controlList = new ControlListCoordinator(
@@ -1004,6 +996,11 @@ internal sealed class IslandRuntimeComposition
       _media,
       audio,
       reminders);
+		quickSettings.AttachCollaborators(
+			systemStats,
+			_taskbarScenes,
+			taskbarFlyouts,
+			taskbarMenu);
 		backgroundServices = new BackgroundServicesCoordinator(
 			() => _settings,
 			() => _islandWindows,
