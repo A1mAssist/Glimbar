@@ -346,7 +346,7 @@ internal sealed partial class IslandController
 		}
 		bool suppressDrawers = fullscreen && !_loopCursorVisible;
 		LiquidMorphController.SuppressedByFullscreen = fullscreen;
-		_phoneDrawer?.SetSuspended(suppressDrawers);
+		_phoneShare.SetSuspended(suppressDrawers);
 		_lyricsDrawer?.SetSuspended(suppressDrawers);
 		diagnostics.WorkPhase(4);
 		return (nearby, open, refreshLayout);

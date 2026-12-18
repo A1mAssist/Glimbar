@@ -241,7 +241,7 @@ internal sealed partial class IslandController
 		_clipboardHistoryStore.SetCaptureEnabled(_settings.ClipboardEnabled);
 		_clipboardHistoryStore.AttachWindow(window.Overlay, PostToMainThread);
 		_clipboardHistoryStore.HistoryChanged += InvalidateIsland;
-		_clipboardHistoryStore.HistoryChanged += RefreshPhoneClipboard;
+		_clipboardHistoryStore.HistoryChanged += _phoneShare.RefreshClipboard;
 		_clipboardHistoryStore.ItemCopied += () =>
 		{
 			_clipboardScroll = 0f;

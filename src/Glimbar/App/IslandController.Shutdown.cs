@@ -96,7 +96,6 @@ internal sealed partial class IslandController
 		DisposeCardRecorder();
 		_notifyEndpoint.Dispose();
 		_priceTicker?.Dispose();
-		_phoneShareServer.Dispose();
-		_phoneDrawer?.Dispose();
+		_phoneShare.Dispose();
 	}
 }

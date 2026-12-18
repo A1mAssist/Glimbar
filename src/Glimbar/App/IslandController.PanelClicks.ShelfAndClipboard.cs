@@ -44,7 +44,7 @@ internal sealed partial class IslandController
 				break;
 			case IslandHit.ShelfToPhone:
 			case IslandHit.ShelfFromPhone:
-				OpenPhoneShare(window, hit.Kind == IslandHit.ShelfFromPhone, _uptimeStopwatch.Elapsed.TotalSeconds);
+				_phoneShare.Open(window, hit.Kind == IslandHit.ShelfFromPhone, _uptimeStopwatch.Elapsed.TotalSeconds);
 				break;
 		}
 	}

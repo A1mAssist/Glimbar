@@ -110,7 +110,7 @@ internal sealed partial class IslandController
 		if (captureSettings != _fpsCounterState)
 		{
 			_fpsCounterState = captureSettings;
-			_phoneDrawer?.SetGlassEffect(captureSettings.On, captureSettings.Fps);
+			_phoneShare.SetGlassEffect(captureSettings.On, captureSettings.Fps);
 		}
 
 		bool snapshotSettled = CaptureGlassSnapshot && _uptimeStopwatch.Elapsed.TotalSeconds > 10;

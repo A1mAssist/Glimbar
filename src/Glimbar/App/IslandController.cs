@@ -31,6 +31,7 @@ using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.App.Features.Proxy;
 using Glimbar.App.Features.Onboarding;
+using Glimbar.App.Features.PhoneShare;
 using Glimbar.App.Features.Updates;
 using Glimbar.Platform.Interop;
 using Glimbar.Widgets;
@@ -272,6 +273,7 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly ProxyCoordinator _proxyCoordinator;
 	private readonly OnboardingCoordinator _onboarding;
+	private readonly PhoneShareCoordinator _phoneShare;
 	private readonly UpdateCoordinator _updates;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
@@ -497,8 +499,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private PriceTicker? _priceTicker;
 
-	private readonly PhoneShareServer _phoneShareServer = new PhoneShareServer();
-
 	private readonly ExportFolderWatcher _exportFolderWatcher;
 
 	private readonly ScreenRecorder _screenRecorder;
@@ -548,8 +548,6 @@ internal sealed partial class IslandController : IDisposable
 	private double _nextEventRefreshAt;
 
 	private double _nextTileExpiryAt;
-
-	private double _phoneShareStartedAt;
 
 	private bool _nightLightEnabled;
 
@@ -638,20 +636,6 @@ internal sealed partial class IslandController : IDisposable
 	private double _lastHudNoticeArrivalAt = double.NegativeInfinity;
 
 	private double _noticeHoverStartedAt = -1.0;
-
-	private PhoneDrawerWidget? _phoneDrawer;
-
-	private bool _phoneReceiving;
-
-	private volatile PhoneViewSnapshot _phoneViewSnapshot = PhoneViewSnapshot.Empty;
-
-	private IslandWindow? _phoneShelfWindow;
-
-	private int _phoneViewVersion;
-
-	private static readonly Lazy<PhoneShareState> DemoPhoneState;
-
-	private volatile string[] _phoneClipboardProcesses = Array.Empty<string>();
 
 	private readonly StallRescuePolicy _stallRescuePolicy = new StallRescuePolicy(RestartHandoffService.RestartCount);
 
@@ -1042,6 +1026,27 @@ internal sealed partial class IslandController : IDisposable
 				InvalidateIsland();
 			},
 			() => _taskbarScene);
+		_phoneShare = new PhoneShareCoordinator(
+			() => _settings,
+			() => DemoMode,
+			() => _shelfItemsSnapshot,
+			() => _clipboardHistoryStore.Entries,
+			() => _clipboardHistoryStore.CurrentEntryKey,
+			_islandMetrics.ExpandedWidth,
+			OpenPath,
+			PostToMainThread,
+			InvalidateIsland,
+			ReplaceSettings,
+			(title, message, glyph) => ShowNotification(title, message, null, 0f, glyph),
+			drawer =>
+			{
+				AppSettings settings = Volatile.Read(ref _settings);
+				drawer.ApplyTheme(ThemePalette.Resolve(ResolveEffectiveSurface(settings), settings.Accent, settings.AccentCustom),
+					ComputeRevealWidth(settings, 0.6f));
+				drawer.SetGlassEffect(_fpsCounterState.On, _fpsCounterState.Fps);
+			},
+			path => _incomingPhoneFiles.Enqueue(path),
+			text => _incomingClipboardTexts.Enqueue(text));
 	}
 
 	static IslandController()
@@ -1051,7 +1056,6 @@ internal sealed partial class IslandController : IDisposable
 		AppLocations = new AppDirectories(Environment.GetFolderPath(Environment.SpecialFolder.Windows), AppContext.BaseDirectory, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
 		DemoRecording = Environment.GetEnvironmentVariable("GLIMBAR_DEMO_REC") == "1";
 		TraceMemory = Environment.GetEnvironmentVariable("GLIMBAR_MEM_DEBUG") == "1";
-		DemoPhoneState = new Lazy<PhoneShareState>(PhoneShareServer.CreateDemoState);
 		QuickSettingsWindowsBuild = ((Environment.GetEnvironmentVariable("GLIMBAR_TEST_WINDOWS10_QUICK") == "1") ? 19045 : Environment.OSVersion.Version.Build);
 		WindowTitleBuffer = new char[64];
 		WindowClassBuffer = new char[32];

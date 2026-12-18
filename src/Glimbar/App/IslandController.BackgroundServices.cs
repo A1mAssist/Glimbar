@@ -60,17 +60,7 @@ internal sealed partial class IslandController
 			_droppedFiles.Enqueue(droppedFilePath);
 			InvalidateIsland();
 		};
-		_phoneShareServer.StatusChanged += InvalidateIsland;
-		_phoneShareServer.FileReceived += (string phoneFilePath) =>
-		{
-			_incomingPhoneFiles.Enqueue(phoneFilePath);
-			InvalidateIsland();
-		};
-		_phoneShareServer.TextReceived += (string clipboardText) =>
-		{
-			_incomingClipboardTexts.Enqueue(clipboardText);
-			InvalidateIsland();
-		};
+		_phoneShare.Wire();
 		_shelfService.ItemsChanged += () =>
 		{
 			_shelfItemsSnapshot = _shelfService.Items.ToArray();
@@ -130,7 +120,7 @@ internal sealed partial class IslandController
 		TickDeviceControls(nowSeconds);
 		TickScriptTiles(nowSeconds);
 		DrainIncomingItems();
-		TickPhoneShare(nowSeconds);
+		_phoneShare.Tick(nowSeconds);
 	}
 
 	private void TickDeviceControls(double nowSeconds)

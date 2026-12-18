@@ -92,9 +92,9 @@ internal sealed partial class IslandController
 
 	private void ScheduleDemoPhoneShare()
 	{
-		PostDemoActionAfterDelay(2800, () => OpenPhoneShare(IslandWindow, false, _uptimeStopwatch.Elapsed.TotalSeconds));
+		PostDemoActionAfterDelay(2800, () => _phoneShare.Open(IslandWindow, false, _uptimeStopwatch.Elapsed.TotalSeconds));
 		if (Environment.GetEnvironmentVariable("GLIMBAR_DEMO_PHONE_ASK") == "1")
-			RunAfterDelay(4300, () => PhoneDrawerWidget.ShowCloseConfirm());
+			RunAfterDelay(4300, () => _phoneShare.ShowCloseConfirm());
 	}
 
 	internal static AppSettings WithDemoWidgets(AppSettings settings, string widgets)

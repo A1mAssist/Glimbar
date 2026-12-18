@@ -159,7 +159,7 @@ internal sealed partial class IslandController
 				break;
 			case TrayMenuPhoneShare:
 				_hiddenByUser = false;
-				OpenPhoneShare(IslandWindow, false, _uptimeStopwatch.Elapsed.TotalSeconds);
+				_phoneShare.Open(IslandWindow, false, _uptimeStopwatch.Elapsed.TotalSeconds);
 				break;
 			case TrayMenuUpdateRestart:
 				if (GlimbarUpdateService.PendingRestart is { } release)

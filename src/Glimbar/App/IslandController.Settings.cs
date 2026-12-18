@@ -143,7 +143,7 @@ internal sealed partial class IslandController
 		}
 		_taskbarPreviewController?.CardRenderer.RefreshLanguageFont();
 		_lyricsDrawer?.RequestRender();
-		_phoneDrawer?.RequestRender();
+		_phoneShare.RequestRender();
 	}
 
 	private ThemePalette ApplyThemeAndFonts(AppSettings settings, AppSettings? previous)
@@ -200,7 +200,7 @@ internal sealed partial class IslandController
 				Reminders = settings.Reminders
 			});
 		}
-		_phoneDrawer?.ApplyTheme(theme, ComputeRevealWidth(settings, 0.6f));
+		_phoneShare.ApplyTheme(theme, ComputeRevealWidth(settings, 0.6f));
 	}
 
 	private static void ApplyRendererPreferences(IslandRenderer renderer, AppSettings settings, ThemePalette theme)
@@ -297,7 +297,7 @@ internal sealed partial class IslandController
 		_clipboardHistoryStore.RetentionPeriod = TimeSpan.FromHours(Math.Clamp(settings.ClipboardKeepHours, 1, 720));
 		_clipboardHistoryStore.SetCaptureEnabled(settings.ClipboardEnabled);
 		if (settings.PhoneShareCopiedText != previous?.PhoneShareCopiedText || settings.PhoneShare != previous?.PhoneShare)
-			RefreshPhoneClipboard();
+			_phoneShare.RefreshClipboard();
 		_shelfService.IsDropEnabled = settings.ShelfEnabled;
 		_calendarSubscriptionService.SetSubscriptionSource(settings.CalendarIcsUrl);
 		IslandWindowHost.DayClockColor = DatePartFormatter.NormalizeColor(settings.DayClockColor);

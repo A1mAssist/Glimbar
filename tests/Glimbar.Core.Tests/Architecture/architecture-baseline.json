@@ -164,7 +164,6 @@
       "IslandController.PanelContent.cs",
       "IslandController.PanelContentCache.cs",
       "IslandController.Performance.cs",
-      "IslandController.PhoneShare.cs",
       "IslandController.PowerPlans.cs",
       "IslandController.PreviewTarget.cs",
       "IslandController.QuickSettings.cs",
@@ -312,9 +311,9 @@
       "nonEmptyLines": 18660
     },
     "IslandController": {
-      "fields": 588,
-      "methods": 740,
-      "nonEmptyLines": 15727
+      "fields": 580,
+      "methods": 728,
+      "nonEmptyLines": 15567
     },
     "IslandRenderer": {
       "fields": 454,

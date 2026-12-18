@@ -119,7 +119,7 @@ internal sealed partial class IslandController
 			Ticker: quotes,
 			TickerStatus: GetPanelTickerStatus(quotes),
 			Tiles: _tileBoard.Tiles,
-			Phone: DemoMode == "phone" ? DemoPhoneState.Value with { Receiving = _phoneReceiving } : GetPhoneShareState(),
+			Phone: DemoMode == "phone" ? _phoneShare.DemoState with { Receiving = _phoneShare.Receiving } : _phoneShare.GetShareState(),
 			Controls: controls,
 			Launcher: GetPanelLauncherState(),
 			Downloads: _downloadFolderWatcher.ActiveDownloads,
