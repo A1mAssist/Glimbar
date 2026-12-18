@@ -334,13 +334,11 @@ internal sealed class IslandRuntimeComposition
 			globalHotkeyService);
 		_widgets = new WidgetCoordinator(
 			_settingsStore,
-			() => _islandWindows,
+			_islandWindows,
 			PostToMainThread,
-			() => _redraw.Request(),
-			InvalidateIsland,
 			_settingsCoordinator,
 			focus,
-			active => ForEachCardPanel(panel => panel.SetFocusTimerActive(active)),
+			uptimeStopwatch,
 			WindowServices.Widgets,
 			WindowServices.TodoEditor,
 			WindowServices.TextEditor,
@@ -350,10 +348,7 @@ internal sealed class IslandRuntimeComposition
 			connectivityMonitor,
 			screenTimeTracker,
 			connectivity,
-			nowSeconds => panelSnapshot!.Build(nowSeconds),
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			_media,
-			visible => backgroundServices.SetPriceTickerPanelVisible(visible));
+			_media);
 		desktopWidgets = new DesktopWidgetCoordinator(
 			_settingsStore,
 			_islandWindows,
@@ -973,6 +968,7 @@ internal sealed class IslandRuntimeComposition
 		demo.AttachCollaborators(_display, settingsPreferences, _panelCoordinator, backgroundServices);
 		agents.AttachCollaborators(_display);
 		power.AttachCollaborators(_display);
+		_widgets.AttachCollaborators(_display, _frameLoop.Redraw, panelSnapshot, backgroundServices);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,

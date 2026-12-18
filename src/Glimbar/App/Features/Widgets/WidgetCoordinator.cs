@@ -4,8 +4,11 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
+using Glimbar.App.Features.Background;
 using Glimbar.App.Features.Connectivity;
+using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Focus;
+using Glimbar.App.Features.Panel;
 using Glimbar.App.Features.Media;
 using Glimbar.App.Features.Settings;
 using Glimbar.App.Runtime;
@@ -26,13 +29,11 @@ namespace Glimbar.App.Features.Widgets;
 internal sealed class WidgetCoordinator : IDisposable
 {
 	private readonly RuntimeSettingsStore _settingsStore;
-	private readonly Func<IReadOnlyList<IslandWindow>> _islandWindows;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly Action<Action> _postToMainThread;
-	private readonly Action _requestRedraw;
-	private readonly Action _invalidateIsland;
   private readonly SettingsCoordinator _settingsCoordinator;
   private readonly FocusTimerCoordinator _focusCoordinator;
-	private readonly Action<bool> _setFocusTimerActive;
+	private readonly Stopwatch _uptimeStopwatch;
 	private readonly WidgetWindowManager _widgets;
 	private readonly TodoEditorService _todoEditor;
 	private readonly TextEditorService _textEditor;
@@ -42,10 +43,11 @@ internal sealed class WidgetCoordinator : IDisposable
 	private readonly ConnectivityMonitor _connectivityMonitor;
 	private readonly ScreenTimeTracker _screenTimeTracker;
 	private readonly DeviceConnectivityCoordinator _connectivity;
-	private readonly Func<double, PanelContent> _buildPanelContent;
-	private readonly Func<double> _uptimeSeconds;
   private readonly MediaCoordinator _media;
-	private readonly Action<bool> _setTickerWidgetPanelVisible;
+	private DisplayCoordinator _display = null!;
+	private RedrawRequest _redraw = null!;
+	private PanelSnapshotCoordinator _panelSnapshot = null!;
+	private BackgroundServicesCoordinator _backgroundServices = null!;
 
 	private readonly ConcurrentQueue<string> _desktopWidgetInvalidationQueue = new ConcurrentQueue<string>();
 	private readonly WidgetCityCache _widgetCities = new WidgetCityCache();
@@ -70,13 +72,11 @@ internal sealed class WidgetCoordinator : IDisposable
 
 	internal WidgetCoordinator(
 		RuntimeSettingsStore settingsStore,
-		Func<IReadOnlyList<IslandWindow>> islandWindows,
+		IReadOnlyList<IslandWindow> islandWindows,
 		Action<Action> postToMainThread,
-		Action requestRedraw,
-		Action invalidateIsland,
     SettingsCoordinator settingsCoordinator,
     FocusTimerCoordinator focus,
-		Action<bool> setFocusTimerActive,
+		Stopwatch uptimeStopwatch,
 		WidgetWindowManager widgets,
 		TodoEditorService todoEditor,
 		TextEditorService textEditor,
@@ -86,19 +86,14 @@ internal sealed class WidgetCoordinator : IDisposable
 		ConnectivityMonitor connectivityMonitor,
 		ScreenTimeTracker screenTimeTracker,
 		DeviceConnectivityCoordinator connectivity,
-		Func<double, PanelContent> buildPanelContent,
-		Func<double> uptimeSeconds,
-    MediaCoordinator media,
-		Action<bool> setTickerWidgetPanelVisible)
+    MediaCoordinator media)
 	{
 		_settingsStore = settingsStore;
 		_islandWindows = islandWindows;
 		_postToMainThread = postToMainThread;
-		_requestRedraw = requestRedraw;
-		_invalidateIsland = invalidateIsland;
     _settingsCoordinator = settingsCoordinator;
     _focusCoordinator = focus;
-		_setFocusTimerActive = setFocusTimerActive;
+		_uptimeStopwatch = uptimeStopwatch;
 		_widgets = widgets;
 		_todoEditor = todoEditor;
 		_textEditor = textEditor;
@@ -108,10 +103,16 @@ internal sealed class WidgetCoordinator : IDisposable
 		_connectivityMonitor = connectivityMonitor;
 		_screenTimeTracker = screenTimeTracker;
 		_connectivity = connectivity;
-		_buildPanelContent = buildPanelContent;
-		_uptimeSeconds = uptimeSeconds;
     _media = media;
-		_setTickerWidgetPanelVisible = setTickerWidgetPanelVisible;
+	}
+
+	internal void AttachCollaborators(DisplayCoordinator display, RedrawRequest redraw,
+		PanelSnapshotCoordinator panelSnapshot, BackgroundServicesCoordinator backgroundServices)
+	{
+		_display = display;
+		_redraw = redraw;
+		_panelSnapshot = panelSnapshot;
+		_backgroundServices = backgroundServices;
 	}
 
 	internal float GetWidgetTileScale(IslandWindow window)
@@ -122,7 +123,7 @@ internal sealed class WidgetCoordinator : IDisposable
 	internal float GetWidgetPixelScale(string widgetName)
 	{
 		if (!_widgets.TryGetTileOrigin(widgetName, out (int, int) origin))
-			return GetWidgetTileScale(_islandWindows()[0]);
+			return GetWidgetTileScale(_islandWindows[0]);
 		nint monitorHandle = Win32NativeApi.MonitorFromPoint(new PixelPoint
 		{
 			X = origin.Item1 + 1,
@@ -136,7 +137,7 @@ internal sealed class WidgetCoordinator : IDisposable
 		_postToMainThread(() =>
 		{
 			callback();
-			_requestRedraw();
+			_redraw.Request();
 			InvalidateWidgetTileCache(WidgetTiles.Photos);
 		});
 	});
@@ -162,7 +163,7 @@ internal sealed class WidgetCoordinator : IDisposable
 
 	internal bool IsWidgetPanelVisible()
 	{
-		foreach (IslandWindow window in _islandWindows())
+		foreach (IslandWindow window in _islandWindows)
 		{
 			if (!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded
 				&& window.PanelController.CurrentPanel == CardPanel.Widgets)
@@ -187,7 +188,7 @@ internal sealed class WidgetCoordinator : IDisposable
 			_currencyRateService.SetEnabled((services & WidgetTiles.Currency) != 0);
 			_activeWidgetServices = services;
 		}
-		if ((services & (WidgetTiles.ScreenTime | WidgetTiles.PlayTime)) != 0 && _islandWindows().Count > 0)
+		if ((services & (WidgetTiles.ScreenTime | WidgetTiles.PlayTime)) != 0 && _islandWindows.Count > 0)
 		{
 			if (!_screenTimeTracker.IsSampleDue())
 				return;
@@ -195,7 +196,7 @@ internal sealed class WidgetCoordinator : IDisposable
 			bool gameActive = foregroundWatcher.ForegroundIsGame || IslandWindow.IsFullscreenOrGame;
 			if (!gameActive)
 			{
-				foreach (IslandWindow islandWindow in _islandWindows())
+				foreach (IslandWindow islandWindow in _islandWindows)
 				{
 					if (islandWindow.ForegroundWatcher.ForegroundIsGame)
 					{
@@ -214,7 +215,7 @@ internal sealed class WidgetCoordinator : IDisposable
 		}
 	}
 
-	private IslandWindow IslandWindow => _islandWindows()[0];
+	private IslandWindow IslandWindow => _islandWindows[0];
 
 	private IReadOnlyList<BluetoothDeviceInfo> CollectBluetoothDevices() => _connectivity.GetBatteryDevices();
 
@@ -287,7 +288,7 @@ internal sealed class WidgetCoordinator : IDisposable
 	internal void RefreshWidgetPanel(WidgetTiles desktopConfigured, WidgetTiles desktopVisible)
 	{
 		bool widgetPanelVisible = IsWidgetPanelVisible();
-		_setTickerWidgetPanelVisible(widgetPanelVisible);
+		_backgroundServices.SetPriceTickerPanelVisible(widgetPanelVisible);
 		var selected = _widgetSelection.Resolve(_settingsStore.Current).Flags;
 		var services = WidgetServices(selected, widgetPanelVisible, desktopConfigured,
 			desktopVisible, _calculator.IsOpen);
@@ -341,7 +342,7 @@ internal sealed class WidgetCoordinator : IDisposable
 				break;
 			case IslandHit.TimerReset:
         _focusCoordinator.Timer.Reset();
-				_setFocusTimerActive(false);
+				_display.ForEachCardPanel(panel => panel.SetFocusTimerActive(false));
 				InvalidateWidgetTileCache(WidgetTiles.Timer);
 				break;
 			case IslandHit.TimerShorter:
@@ -372,7 +373,7 @@ internal sealed class WidgetCoordinator : IDisposable
 				IslandWindow window = IslandWindow;
 				if (tile == WidgetTiles.Photos)
 					LoadPhotoIfDue();
-				preview.SetResult(window.Renderer.RenderWidgetPicture(tile, _buildPanelContent(_uptimeSeconds()),
+				preview.SetResult(window.Renderer.RenderWidgetPicture(tile, _panelSnapshot.Build(_uptimeStopwatch.Elapsed.TotalSeconds),
 					DateTimeOffset.Now, GetWidgetTileScale(window)));
 			}
 			catch (Exception exception)
@@ -513,7 +514,7 @@ internal sealed class WidgetCoordinator : IDisposable
 			if (NameTagStripper.StripTag(widget.Tile) == name) invalidations.Enqueue(widget.Tile);
 	}
 
-	private void InvalidateIsland() => _invalidateIsland();
+	private void InvalidateIsland() => _display.InvalidateIsland();
 
 	public void Dispose()
 	{
