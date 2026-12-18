@@ -120,11 +120,7 @@ internal sealed class IslandRuntimeComposition
 
 	private void EnsureTaskbarShellHost(nint? targetWindow = null)
 	{
-		nint? foregroundWindow = targetWindow ?? ActiveTaskbarOverlay?.LastPolledForegroundWindow;
-		if (!foregroundWindow.HasValue) return;
-		nint window = foregroundWindow.GetValueOrDefault();
-		if (window != 0 && !TaskbarActivator.IsMinimized(window))
-			TaskbarActivator.ActivateWindow(window);
+		_taskbarOverlays.EnsureShellHost(targetWindow);
 	}
 
 	private void Build()
@@ -267,14 +263,11 @@ internal sealed class IslandRuntimeComposition
 			connectivity,
 			power,
 			audio,
-			InvalidateIsland,
       hud,
       notifications,
 			_taskbarOverlays,
+			_islandWindows,
 			PostToMainThread,
-			EnsureTaskbarShellHost,
-			GetLoopForeignForegroundWindow,
-			() => IslandWindow.ForegroundWatcher.ForegroundProcessName,
 			islandMetrics.HudSeconds);
 		_controlList = new ControlListCoordinator(
 			connectivity,
@@ -991,6 +984,7 @@ internal sealed class IslandRuntimeComposition
 		updates.AttachCollaborators(_lifecycle, demo);
 		graphicsRecovery.AttachCollaborators(_wallpaper, _lifecycle);
 		_tray.AttachCollaborators(_display, _frameLoop.Redraw, _lifecycle);
+		quickSettings.AttachRuntime(_display, _frameLoop);
 		_display.AttachCollaborators(_frameLoop.Redraw, _panelClicks, _panelCoordinator, _lifecycle);
 		desktopWidgets.AttachCollaborators(_display, _panelClicks, panelSnapshot, cardRecorder);
 	}

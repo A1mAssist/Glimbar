@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows.Input;
+using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Demo;
 using Glimbar.App.Features.Diagnostics;
 using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Loop;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Runtime;
@@ -38,10 +40,10 @@ internal sealed class QuickSettingsCoordinator
 	private readonly DeviceConnectivityCoordinator _connectivity;
 	private readonly PowerCoordinator _power;
 	private readonly AudioCoordinator _audio;
-	private readonly Action _invalidateIsland;
   private readonly HudCoordinator _hud;
   private readonly NotificationCoordinator _notifications;
   private readonly TaskbarOverlayCoordinator _taskbarOverlays;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	// These collaborators are built after this coordinator and read it back during construction, so they attach later.
 	private SystemStatsCoordinator _systemStats = null!;
 	private TaskbarSceneCoordinator _taskbarScenes = null!;
@@ -49,9 +51,8 @@ internal sealed class QuickSettingsCoordinator
 	private TaskbarMenuCoordinator _taskbarMenu = null!;
 	private readonly KeyboardLayoutTracker _keyboard;
 	private readonly Action<Action> _post;
-	private readonly Action<nint?> _ensureTaskbarShellHost;
-	private readonly Func<nint> _getLoopForeignForegroundWindow;
-	private readonly Func<string> _foregroundProcessName;
+	private DisplayCoordinator _display = null!;
+	private FrameLoopCoordinator _frameLoop = null!;
 	private readonly float _hudSeconds;
 	private int? _nightLightStrength;
 	private bool _nightLightEnabled;
@@ -76,28 +77,22 @@ internal sealed class QuickSettingsCoordinator
 		DeviceConnectivityCoordinator connectivity,
 		PowerCoordinator power,
 		AudioCoordinator audio,
-		Action invalidateIsland,
     HudCoordinator hud,
     NotificationCoordinator notifications,
 		TaskbarOverlayCoordinator taskbarOverlays,
+		IReadOnlyList<IslandWindow> islandWindows,
 		Action<Action> post,
-		Action<nint?> ensureTaskbarShellHost,
-		Func<nint> getLoopForeignForegroundWindow,
-		Func<string> foregroundProcessName,
 		float hudSeconds)
 	{
 		_settingsStore = settingsStore;
 		_connectivity = connectivity;
 		_power = power;
 		_audio = audio;
-		_invalidateIsland = invalidateIsland;
     _hud = hud;
     _notifications = notifications;
 		_taskbarOverlays = taskbarOverlays;
+		_islandWindows = islandWindows;
 		_post = post;
-		_ensureTaskbarShellHost = ensureTaskbarShellHost;
-		_getLoopForeignForegroundWindow = getLoopForeignForegroundWindow;
-		_foregroundProcessName = foregroundProcessName;
 		_hudSeconds = hudSeconds;
 		_keyboard = new KeyboardLayoutTracker(GetKeyboardForegroundWindow);
 	}
@@ -112,6 +107,12 @@ internal sealed class QuickSettingsCoordinator
 		_taskbarScenes = taskbarScenes;
 		_taskbarFlyouts = taskbarFlyouts;
 		_taskbarMenu = taskbarMenu;
+	}
+
+	internal void AttachRuntime(DisplayCoordinator display, FrameLoopCoordinator frameLoop)
+	{
+		_display = display;
+		_frameLoop = frameLoop;
 	}
 
 	internal bool NightLightEnabled => _nightLightEnabled;
@@ -149,7 +150,7 @@ internal sealed class QuickSettingsCoordinator
 		if (NightLightService.Toggle() is bool nightLight)
 		{
 			_nightLightEnabled = nightLight;
-			_invalidateIsland();
+			_display.InvalidateIsland();
 		}
 	}
 
@@ -158,7 +159,7 @@ internal sealed class QuickSettingsCoordinator
 		if (FocusAssistController.ToggleFocusAssist() is bool focusAssist)
 		{
 			_controlsFocusAssist = focusAssist;
-			_invalidateIsland();
+			_display.InvalidateIsland();
 		}
 	}
 
@@ -170,7 +171,7 @@ internal sealed class QuickSettingsCoordinator
 			NightLightService.SetStrength(strengthPercent);
 			_nightLightStrength = strengthPercent;
 			_nightLightEnabled = true;
-			_invalidateIsland();
+			_display.InvalidateIsland();
 		}
 	}
 
@@ -188,7 +189,7 @@ internal sealed class QuickSettingsCoordinator
 
 	private nint GetKeyboardForegroundWindow()
 	{
-		nint foreground = _getLoopForeignForegroundWindow();
+		nint foreground = _frameLoop.GetLoopForeignForegroundWindow();
 		return foreground != 0 ? foreground : _taskbarOverlays.PrimaryOverlay?.LastPolledForegroundWindow ?? 0;
 	}
 
@@ -196,7 +197,7 @@ internal sealed class QuickSettingsCoordinator
 	{
 		nint foregroundWindow = TaskbarActivator.GetForeignForegroundWindow();
 		if (foregroundWindow == 0) foregroundWindow = _taskbarOverlays.ActiveOverlay?.LastPolledForegroundWindow ?? 0;
-		_ensureTaskbarShellHost(foregroundWindow);
+		_taskbarOverlays.EnsureShellHost(foregroundWindow);
 		_keyboard.Cycle(modeClicked, foregroundWindow);
 	}
 
@@ -329,7 +330,7 @@ internal sealed class QuickSettingsCoordinator
 		AppSettings settings = _settingsStore.Current;
 		if (!settings.ColorWorkWarning || nowSeconds < _nextNightLightWarningAt) return;
 		_nextNightLightWarningAt = nowSeconds + 2.0;
-		string text = _foregroundProcessName();
+		string text = _islandWindows[0].ForegroundWatcher.ForegroundProcessName;
 		if (!CreativeAppCatalog.IsCreativeApp(text))
 		{
 			_lastNightLightWarningApp = "";
@@ -347,7 +348,7 @@ internal sealed class QuickSettingsCoordinator
 			if (NightLightService.Toggle() is bool nightLightEnabled)
 			{
 				_nightLightEnabled = nightLightEnabled;
-				_invalidateIsland();
+				_display.InvalidateIsland();
 			}
 		};
     _notifications.Enqueue(notification, action);
@@ -402,7 +403,7 @@ internal sealed class QuickSettingsCoordinator
 		_nightLightEnabled = nightLightEnabled;
 		_focusAssistAvailable = focusAvailable;
 		_controlsFocusAssist = focusEnabled;
-		if (changed) _invalidateIsland();
+		if (changed) _display.InvalidateIsland();
 	}
 
 }

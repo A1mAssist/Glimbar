@@ -158,6 +158,15 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			overlay.CheckForAdapterChange();
 	}
 
+	internal void EnsureShellHost(nint? targetWindow = null)
+	{
+		nint? foregroundWindow = targetWindow ?? ActiveOverlay?.LastPolledForegroundWindow;
+		if (!foregroundWindow.HasValue) return;
+		nint window = foregroundWindow.GetValueOrDefault();
+		if (window != 0 && !TaskbarActivator.IsMinimized(window))
+			TaskbarActivator.ActivateWindow(window);
+	}
+
 	internal void ReleaseTaskbarWorkArea()
 	{
 		foreach (var overlay in GetTaskbarOverlays())
