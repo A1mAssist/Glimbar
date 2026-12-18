@@ -1,6 +1,7 @@
 using System;
 using Glimbar.Core.Agents;
 using Glimbar.Platform.Windows;
+using Glimbar.Rendering.Painters;
 using Glimbar.Scene;
 using SkiaSharp;
 
@@ -117,7 +118,7 @@ public sealed partial class IslandRenderer
 			DrawRoundRect(canvas, iconBounds, iconRadius, _fillPaint);
 			if (GetNoticeAgentKind(notification.Glyph) is AgentKind agentKind)
 			{
-				DrawAgentBrandGlyph(canvas, agentKind, iconBounds.MidX, iconBounds.MidY, iconSize * 0.54f, GetAgentKindColor(agentKind).WithAlpha(alpha));
+				_painters.Agents.DrawAgentBrandGlyph(canvas, agentKind, iconBounds.MidX, iconBounds.MidY, iconSize * 0.54f, AgentsPainter.GetAgentKindColor(agentKind).WithAlpha(alpha));
 			}
 			else if (notification.Glyph != NoticeGlyph.None)
 			{

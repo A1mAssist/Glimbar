@@ -59,6 +59,8 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 		Context.DrawCenteredSpacedText(canvas, text, x, y, font, spacing);
 	protected void DrawLeftAlignedSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing) =>
 		Context.DrawLeftAlignedSpacedText(canvas, text, x, y, font, spacing);
+	protected IReadOnlyList<string> WrapTextLines(string text, SKFont font, float maxWidth, int maxLines) =>
+		Context.WrapTextLines(text, font, maxWidth, maxLines);
 	protected void DrawText(SKCanvas canvas, string text, float x, float y, SKTextAlign alignment, SKFont font, SKPaint paint) =>
 		Context.DrawText(canvas, text, x, y, alignment, font, paint);
 	protected void DrawRoundRect(SKCanvas canvas, SKRect rect, float radius, SKPaint paint) =>
@@ -86,6 +88,12 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 			return;
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(46f * hover * opacity));
 		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(radius), _fillPaint);
+	}
+	protected void DrawRoundedOutline(SKCanvas canvas, SKRect bounds, float radius, float opacity)
+	{
+		_hairlineStrokePaint.StrokeWidth = 1f;
+		_hairlineStrokePaint.Color = GetForegroundColor().WithAlpha((byte)(46f * opacity));
+		DrawRoundRect(canvas, SKRect.Inflate(bounds, -0.5f, -0.5f), ScaleByPanelFactor(radius), _hairlineStrokePaint);
 	}
 
 	internal virtual void ResetCaches(bool releaseSurfaces)

@@ -256,7 +256,7 @@ public sealed partial class IslandRenderer
 					if (IsSideDocked())
 						DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Agent, content, nowSeconds);
 					else
-						DrawAgentPill(canvas, bounds, controller.CompactOpacity, content, nowSeconds);
+						_painters.Agents.DrawAgentPill(canvas, bounds, controller.CompactOpacity, content, nowSeconds);
 					break;
 			}
 		}
@@ -528,10 +528,10 @@ public sealed partial class IslandRenderer
 					{
 						float avatarSize = diameter * 0.64f;
 						SKRect avatar = SKRect.Create(centerX - avatarSize / 2f, centerY - avatarSize / 2f, avatarSize, avatarSize);
-						DrawAgentAvatar(canvas, avatar, agent, false, opacity, false);
+						_painters.Agents.DrawAgentAvatar(canvas, avatar, agent, false, opacity, false);
 						if (agent.State == AgentState.Working)
 						{
-							_fillPaint.Color = GetAgentStateColor(agent.State, opacity);
+							_fillPaint.Color = _painters.Agents.GetAgentStateColor(agent.State, opacity);
 							canvas.DrawCircle(centerX + diameter * 0.22f, centerY + diameter * 0.22f, diameter * 0.075f, _fillPaint);
 						}
 					}

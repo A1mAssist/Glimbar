@@ -207,7 +207,7 @@ public sealed partial class IslandRenderer
 					if (agent is not null)
 					{
 						float avatarSize = _metrics.CompactArtSize;
-						DrawAgentAvatar(canvas, SKRect.Create(midX - avatarSize / 2f, iconY - avatarSize / 2f, avatarSize, avatarSize), agent, false, opacity, false);
+						_painters.Agents.DrawAgentAvatar(canvas, SKRect.Create(midX - avatarSize / 2f, iconY - avatarSize / 2f, avatarSize, avatarSize), agent, false, opacity, false);
 					}
 					break;
 				}

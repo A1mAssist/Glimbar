@@ -70,7 +70,7 @@ public sealed partial class IslandRenderer
 	{
 		if (GetNoticeAgentKind(glyph) is AgentKind agentKind)
 		{
-			DrawAgentBrandGlyph(canvas, agentKind, x, y, size, color);
+			_painters.Agents.DrawAgentBrandGlyph(canvas, agentKind, x, y, size, color);
 			return;
 		}
 		GlimbarIcon? iconGlyph = glyph switch

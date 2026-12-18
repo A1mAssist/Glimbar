@@ -5,9 +5,9 @@ using Glimbar.Core.Protocol;
 using Glimbar.Scene;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class AgentsPainter
 {
 	private SKPathEffect? _agentUnknownDashEffect;
 	private SKShader? _agentRimShader;
@@ -34,7 +34,7 @@ public sealed partial class IslandRenderer
 		return (path, path.IsEmpty ? default : path.TightBounds);
 	}
 
-	private void DrawAgentAvatar(SKCanvas canvas, SKRect rect, AgentSession session, bool isCompact, float opacity, bool showCheck)
+	internal void DrawAgentAvatar(SKCanvas canvas, SKRect rect, AgentSession session, bool isCompact, float opacity, bool showCheck)
 	{
 		SKColor agentColor = GetAgentSessionColor(session);
 		float cornerRadius = rect.Width * 0.3f;
@@ -50,14 +50,12 @@ public sealed partial class IslandRenderer
 		DrawRoundRect(canvas, rect, ScaleByPanelFactor(cornerRadius), _fillPaint);
 		DrawAgentGlyph(canvas, session.Agent, rect.MidX, rect.MidY, agentColor, opacity, rect.Width / 26f, session.Label);
 		if (working)
-		{
 			DrawAgentWorkingRim(canvas, rect, agentColor, opacity);
-		}
 		if (session.State == AgentState.Unknown)
 		{
 			SKRect outlineBounds = SKRect.Inflate(rect, 2.5f, 2.5f);
 			float outlineRadius = ScaleByPanelFactor(cornerRadius + 2.5f);
-			_agentUnknownDashEffect ??= SKPathEffect.CreateDash(new float[2] { 3f, 3f }, 0f);
+			_agentUnknownDashEffect ??= SKPathEffect.CreateDash([3f, 3f], 0f);
 			_hairlineStrokePaint.StrokeWidth = 1.6f;
 			_hairlineStrokePaint.PathEffect = _agentUnknownDashEffect;
 			_hairlineStrokePaint.Color = GetForegroundColor().WithAlpha((byte)(80f * opacity));
@@ -70,9 +68,9 @@ public sealed partial class IslandRenderer
 			{
 				SKPoint dotCenter = new SKPoint(rect.Right - 0.5f, rect.Bottom - 0.5f);
 				float cutoutRadius = MathF.Max(3.6f, rect.Width * 0.16f);
-				_fillPaint.Color = BlendColor(Theme.Pill, GetContrastColor(), 0.06f).WithAlpha((byte)(255f * opacity));
+				_fillPaint.Color = IslandPaintColors.Blend(Theme.Pill, GetContrastColor(), 0.06f).WithAlpha((byte)(255f * opacity));
 				canvas.DrawCircle(dotCenter, cutoutRadius, _fillPaint);
-				_fillPaint.Color = ((session.State == AgentState.Waiting) ? _waitingAmber : _dangerRed).WithAlpha((byte)(255f * opacity));
+				_fillPaint.Color = (session.State == AgentState.Waiting ? IslandPaintColors.WaitingAmber : _dangerRed).WithAlpha((byte)(255f * opacity));
 				canvas.DrawCircle(dotCenter, cutoutRadius - 1.25f, _fillPaint);
 			}
 			return;
@@ -80,14 +78,14 @@ public sealed partial class IslandRenderer
 		SKStrokeCap previousCap = _hairlineStrokePaint.StrokeCap;
 		var (badgeColor, badgeGlyph) = session.State switch
 		{
-			AgentState.Waiting => (_waitingAmber, '!'),
+			AgentState.Waiting => (IslandPaintColors.WaitingAmber, '!'),
 			AgentState.Error => (_dangerRed, '!'),
-			_ => (!isCompact) ? (SKColors.Transparent, ' ') : (_successGreen, '✓'),
+			_ => !isCompact ? (SKColors.Transparent, ' ') : (_successGreen, '✓'),
 		};
 		if (badgeGlyph != ' ')
 		{
 			SKPoint badgeCenter = new SKPoint(rect.Right + 1f, rect.Bottom + 1f);
-			_fillPaint.Color = BlendColor(Theme.Pill, GetContrastColor(), 0.06f).WithAlpha((byte)(255f * opacity));
+			_fillPaint.Color = IslandPaintColors.Blend(Theme.Pill, GetContrastColor(), 0.06f).WithAlpha((byte)(255f * opacity));
 			canvas.DrawCircle(badgeCenter, 7.5f, _fillPaint);
 			_fillPaint.Color = badgeColor.WithAlpha((byte)(255f * opacity));
 			canvas.DrawCircle(badgeCenter, 6f, _fillPaint);
@@ -111,7 +109,7 @@ public sealed partial class IslandRenderer
 		const float stroke = 1.15f;
 		SKRect rim = SKRect.Inflate(rect, -inset, -inset);
 		float radius = MathF.Max(0.5f, ScaleByPanelFactor(rect.Width * 0.3f - inset));
-		SKColor baseColor = BlendColor(color, SKColors.White, 0.10f);
+		SKColor baseColor = IslandPaintColors.Blend(color, SKColors.White, 0.10f);
 		if (ReduceMotion)
 		{
 			_hairlineStrokePaint.StrokeWidth = stroke;
@@ -123,7 +121,7 @@ public sealed partial class IslandRenderer
 		SKColor key = color.WithAlpha((byte)Math.Clamp(opacity * 255f, 0f, 255f));
 		if (_agentRimShader is null || _agentRimKey != key)
 		{
-			SKColor peakColor = BlendColor(color, SKColors.White, 0.60f);
+			SKColor peakColor = IslandPaintColors.Blend(color, SKColors.White, 0.60f);
 			_agentRimColors[0] = baseColor.WithAlpha(scaled(85f));
 			_agentRimColors[1] = baseColor.WithAlpha(scaled(85f));
 			_agentRimColors[2] = peakColor.WithAlpha(scaled(255f));
@@ -149,7 +147,7 @@ public sealed partial class IslandRenderer
 		canvas.RestoreToCount(save);
 	}
 
-	private void DrawAgentBrandGlyph(SKCanvas canvas, AgentKind kind, float centerX, float centerY, float size, SKColor color)
+	internal void DrawAgentBrandGlyph(SKCanvas canvas, AgentKind kind, float centerX, float centerY, float size, SKColor color)
 	{
 		Lazy<(SKPath Path, SKRect Bounds)>? source = kind switch
 		{
@@ -169,19 +167,13 @@ public sealed partial class IslandRenderer
 			_ => null
 		};
 		if (source is null)
-		{
 			return;
-		}
 		var (path, bounds) = source.Value;
 		if (path.IsEmpty)
-		{
 			return;
-		}
 		float extent = MathF.Max(bounds.Width, bounds.Height);
 		if (extent <= 0f)
-		{
 			return;
-		}
 		canvas.Save();
 		canvas.Translate(centerX, centerY);
 		canvas.Scale(size / extent);
@@ -215,18 +207,26 @@ public sealed partial class IslandRenderer
 				DrawAgentBrandGlyph(canvas, kind, centerX, centerY, 14.5f * scale, ink);
 				break;
 			case AgentKind.Custom:
-				{
-					_textPaint.Color = ink;
-					string initial = ((label.Length > 0) ? StringInfo.GetNextTextElement(label).ToUpperInvariant() : "?");
-					canvas.Save();
-					canvas.Scale(scale, scale, centerX, centerY);
-					DrawText(canvas, initial, centerX, centerY + 5f, SKTextAlign.Center, _bodyFont, _textPaint);
-					canvas.Restore();
-					break;
-				}
+			{
+				_textPaint.Color = ink;
+				string initial = label.Length > 0 ? StringInfo.GetNextTextElement(label).ToUpperInvariant() : "?";
+				canvas.Save();
+				canvas.Scale(scale, scale, centerX, centerY);
+				DrawText(canvas, initial, centerX, centerY + 5f, SKTextAlign.Center, _bodyFont, _textPaint);
+				canvas.Restore();
+				break;
+			}
 			default:
 				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Zap, centerX, centerY, 14f * scale, ink, true);
 				break;
 		}
+	}
+
+	private void DisposeAvatarResources()
+	{
+		_agentRimShader?.Dispose();
+		_agentRimShader = null;
+		_agentUnknownDashEffect?.Dispose();
+		_agentUnknownDashEffect = null;
 	}
 }

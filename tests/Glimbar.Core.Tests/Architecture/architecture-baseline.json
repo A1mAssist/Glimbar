@@ -185,9 +185,6 @@
       "IslandController.cs"
     ],
     "IslandRenderer": [
-      "IslandRenderer.AgentAvatars.cs",
-      "IslandRenderer.AgentTranscript.cs",
-      "IslandRenderer.Agents.cs",
       "IslandRenderer.Ambience.cs",
       "IslandRenderer.AmbienceField.cs",
       "IslandRenderer.Animation.cs",
@@ -272,9 +269,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 381,
-      "methods": 667,
-      "nonEmptyLines": 14293
+      "fields": 358,
+      "methods": 628,
+      "nonEmptyLines": 13287
     }
   }
 }

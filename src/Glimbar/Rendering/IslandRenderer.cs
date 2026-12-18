@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Glimbar.Core.Integrations;
+using Glimbar.Core.Agents;
+using Glimbar.Core.Protocol;
 using Glimbar.Core.Rules;
 using Glimbar.Scene;
 using Glimbar.Platform.Windows;
@@ -34,51 +36,17 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private float _downloadProgress;
 
-	private static readonly SKColor _waitingAmber = new SKColor(byte.MaxValue, 179, 64);
+	private static readonly SKColor _waitingAmber = IslandPaintColors.WaitingAmber;
 
-	public int AgentCount { get; private set; }
+	public int AgentCount => _painters.Agents.AgentCount;
 
-	public int VisibleAgentRows { get; private set; } = 3;
+	public int VisibleAgentRows => _painters.Agents.VisibleAgentRows;
 
-	private static readonly SKColor _workingCyan = new SKColor(100, 210, byte.MaxValue);
+	private static readonly SKColor _workingCyan = IslandPaintColors.WorkingCyan;
 
-	private static readonly SKColor _claudeOrange = new SKColor(217, 119, 87);
+	internal static string GetAgentKindName(AgentKind kind) => AgentsPainter.GetAgentKindName(kind);
 
-	private static readonly SKColor _codexGreen = new SKColor(16, 163, 127);
-
-	private static readonly SKColor _customAgentPurple = new SKColor(191, 90, 242);
-
-	private static readonly SKColor _antigravityBlue = new SKColor(66, 133, 244);
-
-	private static readonly SKColor _ohMyPiRose = new SKColor(244, 114, 182);
-
-	private static readonly SKColor _piTeal = new SKColor(45, 212, 191);
-
-	private static readonly SKColor _kikiCoral = new SKColor(248, 113, 113);
-
-	private static readonly SKColor _deepSeekIndigo = new SKColor(77, 107, 254);
-
-	private static readonly SKColor _openCodeGold = new SKColor(230, 180, 80);
-
-	private static readonly SKColor _zCodeLavender = new SKColor(167, 139, 250);
-
-	private static readonly SKColor _geminiBlue = new SKColor(129, 140, 248);
-
-	private static readonly SKColor _copilotSlate = new SKColor(148, 163, 184);
-
-	private static readonly SKColor _qwenViolet = new SKColor(192, 132, 252);
-
-	private static readonly SKColor _kimiCodeSky = new SKColor(56, 189, 248);
-
-	private static readonly SKColor[] _customAgentPalette = new SKColor[6]
-	{
-		new SKColor(90, 200, 250),
-		new SKColor(byte.MaxValue, 159, 10),
-		new SKColor(48, 209, 88),
-		new SKColor(byte.MaxValue, 55, 95),
-		new SKColor(byte.MaxValue, 214, 10),
-		new SKColor(100, 210, byte.MaxValue)
-	};
+	internal static string GetAgentDisplayName(AgentSession session) => AgentsPainter.GetAgentDisplayName(session);
 
 	private readonly Dictionary<(string Text, SKFont Font, float Width, int MaxLines), string[]> _wrappedTextCache = new();
 
@@ -641,6 +609,8 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		DrawCenteredSpacedText(canvas, text, x, y, font, spacing);
 	void IIslandPaintContext.DrawLeftAlignedSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing) =>
 		DrawLeftAlignedSpacedText(canvas, text, x, y, font, spacing);
+	IReadOnlyList<string> IIslandPaintContext.WrapTextLines(string text, SKFont font, float maxWidth, int maxLines) =>
+		WrapTextLines(text, font, maxWidth, maxLines);
 	void IIslandPaintContext.RequestAnimationFrameIfMotionEnabled(string asker) =>
 		RequestAnimationFrameIfMotionEnabled(asker);
 	void IIslandPaintContext.ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => ClipRoundRect(canvas, rect, radius);

@@ -1,6 +1,7 @@
 using System;
 using Glimbar.Windowing;
 using Glimbar.Scene;
+using Glimbar.Rendering.Painters;
 using SkiaSharp;
 
 namespace Glimbar.Rendering;
@@ -20,20 +21,10 @@ public sealed partial class IslandRenderer
 		canvas.ClipRoundRect(_roundedClip, SKClipOperation.Intersect, antialias: true);
 	}
 
-	private static int GetPaletteSeed(string text)
-	{
-		int hash = 17;
-		foreach (char character in text)
-		{
-			hash = hash * 31 + character;
-		}
-		return hash;
-	}
+	private static int GetPaletteSeed(string text) => IslandPaintColors.PaletteSeed(text);
 
-	private static SKColor BlendColor(SKColor fromColor, SKColor toColor, float amount)
-	{
-		return new SKColor((byte)((float)(int)fromColor.Red + (float)(toColor.Red - fromColor.Red) * amount), (byte)((float)(int)fromColor.Green + (float)(toColor.Green - fromColor.Green) * amount), (byte)((float)(int)fromColor.Blue + (float)(toColor.Blue - fromColor.Blue) * amount), fromColor.Alpha);
-	}
+	private static SKColor BlendColor(SKColor fromColor, SKColor toColor, float amount) =>
+		IslandPaintColors.Blend(fromColor, toColor, amount);
 
 	private void DrawCloseIcon(SKCanvas canvas, float x, float y, float radius, SKColor fromColor)
 	{
