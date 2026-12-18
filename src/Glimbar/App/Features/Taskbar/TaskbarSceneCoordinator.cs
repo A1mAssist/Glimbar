@@ -80,6 +80,12 @@ internal sealed class TaskbarSceneCoordinator
 		return value;
 	}
 
+	internal void ClearArtwork()
+	{
+		if (PrimaryScene is { } scene) scene.Extras.Artwork = null;
+		foreach (var secondary in ScenesByOverlay.Values) secondary.Extras.Artwork = null;
+	}
+
 	private string BuildWindowHandleSignature(ShellState? shell, double nowSeconds, nint foregroundWindow)
 	{
     if (shell is null || _taskbarOverlays.SecondaryOverlays.Count == 0 || _taskbarOverlays.ProgressMode == 0)

@@ -330,26 +330,17 @@ internal sealed class IslandRuntimeComposition
 			_settingsCoordinator.OpenSettingsSection,
 			PostToMainThread);
 		_media = new MediaCoordinator(
-			() => _settings,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			() => _islandWindows,
+			_settingsStore,
+			uptimeStopwatch,
+			_islandWindows,
 			liquidMorph,
-			() => _redraw.Request(),
-			InvalidateIsland,
-			_settingsCoordinator.QueueSettingsEdit,
-			(snapshot, now) => idleFace!.UpdateMediaState(snapshot, now),
-			() =>
-			{
-				if (_taskbarScenes.PrimaryScene is { } scene) scene.Extras.Artwork = null;
-				foreach (var secondary in _taskbarScenes.ScenesByOverlay.Values) secondary.Extras.Artwork = null;
-			},
+			_settingsCoordinator,
+			_taskbarScenes,
 			panelState,
-			() => focus.IsActive(),
-			() => audio.VolumeSnapshot,
-			() => audio.QueueMuteToggle(),
-			ScheduleSettledRedraw,
-			() => notifications.GetHoveredNotice() is not null,
-			enabled => globalHotkeyService.SetDeleteHotkeyEnabled(enabled));
+			focus,
+			audio,
+			notifications,
+			globalHotkeyService);
 		_widgets = new WidgetCoordinator(
 			_settingsStore,
 			() => _islandWindows,
@@ -1007,6 +998,7 @@ internal sealed class IslandRuntimeComposition
 		capture.AttachCollaborators(_frameLoop.Redraw, _display);
 		reminders.AttachCollaborators(_display, _frameLoop.Redraw);
 		notifications.AttachCollaborators(_display, shelf, capture);
+		_media.AttachCollaborators(_display, _frameLoop.Redraw, idleFace, _panelCoordinator);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,

@@ -1,5 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using Glimbar.App.Features.Connectivity;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Focus;
+using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.Panel;
+using Glimbar.App.Features.Settings;
+using Glimbar.App.Features.Taskbar;
+using Glimbar.App.Features.Widgets;
+using Glimbar.App.Runtime;
 using Glimbar.Core.Activities;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Windows;
@@ -14,22 +24,21 @@ internal sealed partial class MediaCoordinator : IDisposable
 {
 	private static readonly bool DisableSourceBadge = Environment.GetEnvironmentVariable("GLIMBAR_NO_SOURCE_BADGE") == "1";
 
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<double> _elapsedSeconds;
-	private readonly Func<IReadOnlyList<IslandWindow>> _windows;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly Stopwatch _uptimeStopwatch;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly LiquidMorphService _liquidMorph;
-	private readonly Action _requestRedraw;
-	private readonly Action _invalidateIsland;
-	private readonly Action<Func<AppSettings, AppSettings>> _queueSettingsEdit;
-	private readonly Action<MediaSnapshot, double> _updateIdleMediaState;
-	private readonly Action _clearTaskbarArtwork;
+	private readonly SettingsCoordinator _settingsCoordinator;
+	private readonly TaskbarSceneCoordinator _taskbarScenes;
 	private readonly IslandPanelState _panelState;
-	private readonly Func<bool> _focusActive;
-	private readonly Func<VolumeSnapshot> _audioVolume;
-	private readonly Action _queueMuteToggle;
-	private readonly Action _scheduleSettledRedraw;
-	private readonly Func<bool> _hasHoveredNotice;
-	private readonly Action<bool> _setDeleteHotkeyEnabled;
+	private readonly FocusTimerCoordinator _focusCoordinator;
+	private readonly AudioCoordinator _audio;
+	private readonly NotificationCoordinator _notifications;
+	private readonly GlobalHotkeyService _globalHotkeys;
+	private DisplayCoordinator _display = null!;
+	private RedrawRequest _redraw = null!;
+	private IdleFaceCoordinator _idleFace = null!;
+	private PanelCoordinator _panelCoordinator = null!;
 
 	private readonly MediaSession _mediaSession = new MediaSession();
 	private readonly LyricsService _lyricsService = new LyricsService();
@@ -46,40 +55,40 @@ internal sealed partial class MediaCoordinator : IDisposable
 	private string _mediaTrackKey = "";
 
 	internal MediaCoordinator(
-		Func<AppSettings> settings,
-		Func<double> elapsedSeconds,
-		Func<IReadOnlyList<IslandWindow>> windows,
+		RuntimeSettingsStore settingsStore,
+		Stopwatch uptimeStopwatch,
+		IReadOnlyList<IslandWindow> islandWindows,
 		LiquidMorphService liquidMorph,
-		Action requestRedraw,
-		Action invalidateIsland,
-		Action<Func<AppSettings, AppSettings>> queueSettingsEdit,
-		Action<MediaSnapshot, double> updateIdleMediaState,
-		Action clearTaskbarArtwork,
+		SettingsCoordinator settingsCoordinator,
+		TaskbarSceneCoordinator taskbarScenes,
 		IslandPanelState panelState,
-		Func<bool> focusActive,
-		Func<VolumeSnapshot> audioVolume,
-		Action queueMuteToggle,
-		Action scheduleSettledRedraw,
-		Func<bool> hasHoveredNotice,
-		Action<bool> setDeleteHotkeyEnabled)
+		FocusTimerCoordinator focus,
+		AudioCoordinator audio,
+		NotificationCoordinator notifications,
+		GlobalHotkeyService globalHotkeys)
 	{
-		_settings = settings;
-		_elapsedSeconds = elapsedSeconds;
-		_windows = windows;
+		_settingsStore = settingsStore;
+		_uptimeStopwatch = uptimeStopwatch;
+		_islandWindows = islandWindows;
 		_liquidMorph = liquidMorph;
-		_requestRedraw = requestRedraw;
-		_invalidateIsland = invalidateIsland;
-		_queueSettingsEdit = queueSettingsEdit;
-		_updateIdleMediaState = updateIdleMediaState;
-		_clearTaskbarArtwork = clearTaskbarArtwork;
+		_settingsCoordinator = settingsCoordinator;
+		_taskbarScenes = taskbarScenes;
 		_panelState = panelState;
-		_focusActive = focusActive;
-		_audioVolume = audioVolume;
-		_queueMuteToggle = queueMuteToggle;
-		_scheduleSettledRedraw = scheduleSettledRedraw;
-		_hasHoveredNotice = hasHoveredNotice;
-		_setDeleteHotkeyEnabled = setDeleteHotkeyEnabled;
+		_focusCoordinator = focus;
+		_audio = audio;
+		_notifications = notifications;
+		_globalHotkeys = globalHotkeys;
 	}
+
+	internal void AttachCollaborators(DisplayCoordinator display, RedrawRequest redraw, IdleFaceCoordinator idleFace, PanelCoordinator panelCoordinator)
+	{
+		_display = display;
+		_redraw = redraw;
+		_idleFace = idleFace;
+		_panelCoordinator = panelCoordinator;
+	}
+
+	private void InvalidateIsland() => _display.InvalidateIsland();
 
 	internal MediaSession Session => _mediaSession;
 
@@ -91,15 +100,15 @@ internal sealed partial class MediaCoordinator : IDisposable
 
 	internal void Wire()
 	{
-		_mediaSession.SnapshotChanged += _invalidateIsland;
-		_lyricsService.LyricsChanged += _invalidateIsland;
+		_mediaSession.SnapshotChanged += InvalidateIsland;
+		_lyricsService.LyricsChanged += InvalidateIsland;
 		_ = _mediaSession.InitializeAsync();
 		_musicSessionMonitor.SaveTestSourceIconIfRequested();
 	}
 
 	internal void NoteMusicVolumeActivity()
 	{
-		_musicVolumeVisibleUntil = _elapsedSeconds() + 0.9;
+		_musicVolumeVisibleUntil = _uptimeStopwatch.Elapsed.TotalSeconds + 0.9;
 	}
 
 	// Only bridge gaps between real media sessions. A clean launch starts on the idle face.
@@ -119,9 +128,9 @@ internal sealed partial class MediaCoordinator : IDisposable
 	internal void TickSession()
 	{
 		MediaSnapshot snapshot = _mediaSession.Snapshot;
-		double nowSeconds = _elapsedSeconds();
+		double nowSeconds = _uptimeStopwatch.Elapsed.TotalSeconds;
 		bool available = _mediaPresence.Update(snapshot.HasSession, nowSeconds);
-		IReadOnlyList<IslandWindow> windows = _windows();
+		IReadOnlyList<IslandWindow> windows = _islandWindows;
 		foreach (IslandWindow window in windows)
 		{
 			bool playing = snapshot.HasSession && snapshot.IsPlaying;
@@ -134,7 +143,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 			window.PanelController.SetMediaSessionAvailable(available);
 			window.NeedsRedraw = true;
 		}
-		_updateIdleMediaState(snapshot, nowSeconds);
+		_idleFace.UpdateMediaState(snapshot, nowSeconds);
 		if (!ReferenceEquals(snapshot, _lastMediaSnapshot))
 		{
 			var previous = _lastMediaSnapshot;
@@ -157,7 +166,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 				}
 			}
 			_lastMediaTitle = trackKey;
-			_requestRedraw();
+			_redraw.Request();
 		}
 		try
 		{
@@ -171,11 +180,11 @@ internal sealed partial class MediaCoordinator : IDisposable
 		{
 			// Taskbars draw synchronously on this thread and share one extras object. Drop
 			// the borrowed reference even if rebuilding a bar fails during the next pass.
-			_clearTaskbarArtwork();
+			_taskbarScenes.ClearArtwork();
 			_mediaArtwork?.Dispose();
 			_mediaArtwork = artwork;
 			_lyricsDrawer?.SetArtwork(CloneImage(artwork));
-			_requestRedraw();
+			_redraw.Request();
 		}
 	}
 
@@ -183,7 +192,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 	{
 		bool mediaPanelVisible = _panelState.HasOpenMediaPanel();
 		bool compactVisualizerVisible = false;
-		IReadOnlyList<IslandWindow> windows = _windows();
+		IReadOnlyList<IslandWindow> windows = _islandWindows;
 		foreach (IslandWindow window in windows)
 		{
 			compactVisualizerVisible |= !window.IsHidden && !window.PanelController.ReduceMotion
@@ -191,7 +200,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 				&& window.PanelController.PrimaryActivity == IslandActivity.Media;
 		}
 		MediaSnapshot media = _mediaSession.Snapshot;
-		bool spectrumActive = compactVisualizerVisible && !_focusActive() && media.HasSession && media.IsPlaying;
+		bool spectrumActive = compactVisualizerVisible && !_focusCoordinator.IsActive() && media.HasSession && media.IsPlaying;
 		_audioSpectrumMonitor.Update(spectrumActive);
 		Span<float> spectrum = stackalloc float[AudioSpectrumMonitor.BandCount];
 		bool hasSpectrum = spectrumActive && _audioSpectrumMonitor.TryCopyBands(spectrum);
@@ -204,7 +213,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 		{
 			AppLogger.Log("Music app: " + exception.Message);
 		}
-		VolumeSnapshot audioVolume = _audioVolume();
+		VolumeSnapshot audioVolume = _audio.VolumeSnapshot;
 		if (mediaPanelVisible && audioVolume != _lastAudioOutputVolume)
 		{
 			_musicVolumeVisibleUntil = Math.Max(_musicVolumeVisibleUntil, nowSeconds + 0.9);
@@ -240,7 +249,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 				window.NeedsRedraw = true;
 			}
 		}
-		_setDeleteHotkeyEnabled(_hasHoveredNotice());
+		_globalHotkeys.SetDeleteHotkeyEnabled(_notifications.GetHoveredNotice() is not null);
 	}
 
 	private static SKImage? CloneImage(SKImage? image)

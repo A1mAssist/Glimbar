@@ -27,18 +27,18 @@ internal sealed partial class MediaCoordinator
 	private LyricsDrawerWidget CreateLyricsDrawer()
 	{
 		var drawer = new LyricsDrawerWidget(
-			() => new LyricsView(_mediaSession.Snapshot, _lyricsService.CurrentLyrics, _settings().ShowLyrics, _trustLyricsSource),
-			() => _queueSettingsEdit(settings => settings with { ShowLyrics = true }),
+			() => new LyricsView(_mediaSession.Snapshot, _lyricsService.CurrentLyrics, _settingsStore.Current.ShowLyrics, _trustLyricsSource),
+			() => _settingsCoordinator.QueueSettingsEdit(settings => settings with { ShowLyrics = true }),
 			fraction => _mediaSession.SeekToFraction(fraction),
 			_liquidMorph);
 		drawer.SetArtwork(CloneImage(_mediaArtwork));
-		drawer.Closed += _invalidateIsland;
+		drawer.Closed += InvalidateIsland;
 		return drawer;
 	}
 
 	private void ShowLyricsDrawer()
 	{
-		IReadOnlyList<IslandWindow> windows = _windows();
+		IReadOnlyList<IslandWindow> windows = _islandWindows;
 		foreach (IslandWindow window in windows)
 		{
 			window.CloseUntilPointerLeaves();
@@ -61,7 +61,7 @@ internal sealed partial class MediaCoordinator
 
 	private void UpdateLyricsForMedia(MediaSnapshot snapshot, string title)
 	{
-		bool enabled = _settings().ShowLyrics && snapshot.HasSession && snapshot.Title.Length > 0;
+		bool enabled = _settingsStore.Current.ShowLyrics && snapshot.HasSession && snapshot.Title.Length > 0;
 		var timing = enabled
 			? MediaSourceDetector.GetTimingMode(ShouldTrustLyricsSource(snapshot, title), snapshot.Timeline.HasDuration)
 			: LyricTimings.None;
@@ -92,7 +92,7 @@ internal sealed partial class MediaCoordinator
 			hasLyrics = lyrics.Key == _lyricsRequestKey && LyricsDocumentParser.IsUsable(lyrics.Sheet);
 		}
 		bool drawerOpen = _lyricsDrawer?.IsOpen() ?? false;
-		foreach (var window in _windows())
+		foreach (var window in _islandWindows)
 		{
 			var renderer = window.Renderer;
 			if (renderer.HasLyrics != hasLyrics || renderer.IsLyricsDrawerOpen != drawerOpen)

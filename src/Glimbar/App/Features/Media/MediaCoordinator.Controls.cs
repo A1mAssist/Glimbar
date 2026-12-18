@@ -26,8 +26,8 @@ internal sealed partial class MediaCoordinator
 				ShowLyricsDrawer();
 				break;
 			case IslandHit.MusicMute:
-				_queueMuteToggle();
-				_scheduleSettledRedraw();
+				_audio.QueueMuteToggle();
+				_panelCoordinator.ScheduleSettledRedraw();
 				break;
 			case IslandHit.MusicSource:
 				_musicSessionMonitor.ActivateSourceApp();
@@ -40,7 +40,7 @@ internal sealed partial class MediaCoordinator
 		// Animate the pressed button locally and prime every cover before the track can change.
 		window.Renderer.StartPressBounce(kind);
 		bool next = kind == IslandHit.Next;
-		foreach (var island in _windows())
+		foreach (var island in _islandWindows)
 			island.Renderer.BeginTrackTransition(next ? 1 : -1);
 
 		if (next)
