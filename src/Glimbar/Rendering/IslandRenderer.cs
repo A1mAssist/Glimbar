@@ -78,8 +78,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private static readonly SKColor _fallbackBackground = new SKColor(28, 28, 30);
 
-	[ThreadStatic]
-	private static bool _lightSurface;
+	private bool _lightSurface;
 
 	public bool ReduceMotion { get; set; }
 
@@ -792,7 +791,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 				hits.Add(new TileHit(hit, new SKRect(rect.Left * sizeScale, rect.Top * sizeScale,
 					rect.Right * sizeScale, rect.Bottom * sizeScale)));
 			}
-			IslandRenderer._lightSurface = previousLightSurface;
+			renderer._lightSurface = previousLightSurface;
 			renderer._renderingWidget = previousRenderingWidget;
 			renderer.Pointer = previousPointer;
 			renderer._animationClock = previousClock;

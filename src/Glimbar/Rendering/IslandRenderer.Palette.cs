@@ -6,13 +6,13 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
-	public static SKColor GetForegroundColor() => _lightSurface ? _fallbackBackground : LightInk;
-	public static SKColor GetInvertedForegroundColor() => _lightSurface ? LightInk : DarkInk;
-	private static SKColor GetContrastColor() => _lightSurface ? SKColors.Black : SKColors.White;
-	private static SKColor GetTrackTitleColor() => GetForegroundColor();
-	private static SKColor GetSecondaryTextColor() => GetForegroundColor().WithAlpha(153);
-	private static SKColor GetTrackBackgroundColor() => GetContrastColor().WithAlpha(51);
-	private static void ApplyThemePalette(ThemePalette theme) => _lightSurface = theme.LightSurface;
+	private SKColor GetForegroundColor() => _lightSurface ? _fallbackBackground : LightInk;
+	private SKColor GetInvertedForegroundColor() => _lightSurface ? LightInk : DarkInk;
+	private SKColor GetContrastColor() => _lightSurface ? SKColors.Black : SKColors.White;
+	private SKColor GetTrackTitleColor() => GetForegroundColor();
+	private SKColor GetSecondaryTextColor() => GetForegroundColor().WithAlpha(153);
+	private SKColor GetTrackBackgroundColor() => GetContrastColor().WithAlpha(51);
+	private void ApplyThemePalette(ThemePalette theme) => _lightSurface = theme.LightSurface;
 
 	private SKColor GetMutedTextColor(int alpha, float opacity)
 	{
