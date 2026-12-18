@@ -31,8 +31,6 @@ namespace Glimbar.App.Features.Connectivity;
 internal sealed class QuickSettingsCoordinator
 {
 	private const int QuickMenuPrimary = 1, QuickMenuSecondary = 2;
-	private const double LoadedLayoutsRefreshSeconds = 30.0;
-	private const double InputModeCachePollSeconds = 0.05;
 	private static readonly int QuickSettingsWindowsBuild = Environment.GetEnvironmentVariable("GLIMBAR_TEST_WINDOWS10_QUICK") == "1"
 		? 19045 : Environment.OSVersion.Version.Build;
 
@@ -49,6 +47,7 @@ internal sealed class QuickSettingsCoordinator
 	private TaskbarSceneCoordinator _taskbarScenes = null!;
 	private TaskbarFlyoutCoordinator _taskbarFlyouts = null!;
 	private TaskbarMenuCoordinator _taskbarMenu = null!;
+	private readonly KeyboardLayoutTracker _keyboard;
 	private readonly Action<Action> _post;
 	private readonly Action<nint?> _ensureTaskbarShellHost;
 	private readonly Func<nint> _getLoopForeignForegroundWindow;
@@ -68,18 +67,9 @@ internal sealed class QuickSettingsCoordinator
 	private LockChange _lastLockChange;
 	private string _lastNightLightWarningApp = "";
 	private double _nextNightLightWarningAt;
-	private ((long Keyboard, string Language) Key, string Text)? _keyboardLayoutCache;
 	private int _quickVolumeWheelRemainder;
 	private bool _focusAssistEnabled;
 	private double _focusAssistCheckedAt = double.NegativeInfinity;
-	private long _keyboardLayoutId;
-	private bool _keyboardShowInputRegion = true;
-	private bool? _keyboardInputChineseMode;
-	private double _keyboardLayoutCheckedAt = double.NegativeInfinity;
-	private long[] _keyboardLoadedLayouts = Array.Empty<long>();
-	private double _nextKeyboardLayoutsRefreshAt = double.NegativeInfinity;
-	private double _nextKeyboardModeCheckAt = double.NegativeInfinity;
-	private bool _keyboardIsMicrosoftPinyin;
 
 	internal QuickSettingsCoordinator(
 		RuntimeSettingsStore settingsStore,
@@ -109,6 +99,7 @@ internal sealed class QuickSettingsCoordinator
 		_getLoopForeignForegroundWindow = getLoopForeignForegroundWindow;
 		_foregroundProcessName = foregroundProcessName;
 		_hudSeconds = hudSeconds;
+		_keyboard = new KeyboardLayoutTracker(GetKeyboardForegroundWindow);
 	}
 
 	internal void AttachCollaborators(
@@ -191,68 +182,14 @@ internal sealed class QuickSettingsCoordinator
 	}
 
 	internal (long Layout, bool? ChineseMode, bool IsMicrosoftPinyin, bool ShowInputRegion) GetKeyboardSnapshot(double nowSeconds)
-	{
-		if (!_settingsStore.Current.TaskbarInputLanguage)
-		{
-			if (_keyboardLayoutCheckedAt != double.NegativeInfinity || _keyboardLayoutId != 0 ||
-				_keyboardShowInputRegion != true || _keyboardInputChineseMode != null ||
-				_nextKeyboardLayoutsRefreshAt != double.NegativeInfinity || _keyboardIsMicrosoftPinyin)
-			{
-				_keyboardLayoutCheckedAt = double.NegativeInfinity;
-				_nextKeyboardLayoutsRefreshAt = double.NegativeInfinity;
-				_nextKeyboardModeCheckAt = double.NegativeInfinity;
-				_keyboardLayoutId = 0;
-				_keyboardShowInputRegion = true;
-				_keyboardInputChineseMode = null;
-				_keyboardIsMicrosoftPinyin = false;
-			}
-			return (0L, null, false, true);
-		}
-		if (nowSeconds - _keyboardLayoutCheckedAt >= 0.25)
-		{
-			_keyboardLayoutCheckedAt = nowSeconds;
-			if (nowSeconds >= _nextKeyboardLayoutsRefreshAt)
-			{
-				_nextKeyboardLayoutsRefreshAt = nowSeconds + LoadedLayoutsRefreshSeconds;
-				_keyboardLoadedLayouts = KeyboardLayoutService.GetLoadedLayouts();
-			}
-			nint foreground = _getLoopForeignForegroundWindow();
-			if (foreground == 0) foreground = _taskbarOverlays.PrimaryOverlay?.LastPolledForegroundWindow ?? 0;
-			_keyboardLayoutId = KeyboardLayoutService.PollWindowLayout(
-				_keyboardLoadedLayouts.Length, foreground, _keyboardLayoutId);
-			_keyboardShowInputRegion = LanguageTag.HasRegionDistinction(_keyboardLayoutId, _keyboardLoadedLayouts);
-			_nextKeyboardModeCheckAt = nowSeconds;
-		}
+		=> _keyboard.Poll(nowSeconds, _settingsStore.Current.TaskbarInputLanguage);
 
-		// Only the Windows poll is throttled. Pick up a completed IME read shortly after it starts.
-		if (nowSeconds >= _nextKeyboardModeCheckAt)
-		{
-			_nextKeyboardModeCheckAt = nowSeconds + InputModeCachePollSeconds;
-			(_keyboardInputChineseMode, _keyboardIsMicrosoftPinyin) = KeyboardLayoutService.GetCachedInputMode(_keyboardLayoutId);
-		}
-		return (_keyboardLayoutId, _keyboardInputChineseMode, _keyboardIsMicrosoftPinyin, _keyboardShowInputRegion);
-	}
+	internal string? KeyboardLayoutName => _keyboard.LayoutName;
 
-	internal string? KeyboardLayoutName
+	private nint GetKeyboardForegroundWindow()
 	{
-		get
-		{
-			if (_keyboardLayoutId == 0L) return null;
-			var cacheKey = (_keyboardLayoutId, GlimbarLocalization.CurrentLanguage.Code);
-			if (_keyboardLayoutCache is { } cachedLayout && cachedLayout.Key == cacheKey)
-				return cachedLayout.Text;
-			string languageName;
-			try
-			{
-				languageName = GetCultureDisplayName(CultureInfo.GetCultureInfo((int)(_keyboardLayoutId & 0xFFFF)));
-			}
-			catch (CultureNotFoundException)
-			{
-				languageName = GlimbarLocalization.Translate("Input language");
-			}
-			_keyboardLayoutCache = (cacheKey, languageName);
-			return languageName;
-		}
+		nint foreground = _getLoopForeignForegroundWindow();
+		return foreground != 0 ? foreground : _taskbarOverlays.PrimaryOverlay?.LastPolledForegroundWindow ?? 0;
 	}
 
 	internal void CycleKeyboardLayout(bool modeClicked)
@@ -260,26 +197,7 @@ internal sealed class QuickSettingsCoordinator
 		nint foregroundWindow = TaskbarActivator.GetForeignForegroundWindow();
 		if (foregroundWindow == 0) foregroundWindow = _taskbarOverlays.ActiveOverlay?.LastPolledForegroundWindow ?? 0;
 		_ensureTaskbarShellHost(foregroundWindow);
-		long[] array = KeyboardLayoutService.GetLoadedLayouts();
-		if (foregroundWindow != 0 && (modeClicked || array.Length == 1)
-			&& LanguageTag.IsSimplifiedChineseLayout(KeyboardLayoutService.GetWindowLayout(foregroundWindow)))
-		{
-			if (KeyboardLayoutService.TryToggleChineseInputMode(foregroundWindow))
-			{
-				_keyboardLayoutCheckedAt = double.NegativeInfinity;
-				_nextKeyboardLayoutsRefreshAt = double.NegativeInfinity;
-			}
-			return;
-		}
-		if (foregroundWindow != 0 && array.Length >= 2)
-		{
-			long currentLayoutId = KeyboardLayoutService.GetWindowLayout(foregroundWindow);
-			long nextLayoutId = LanguageTag.NextId(array, currentLayoutId);
-			bool requestSent = KeyboardLayoutService.TryRequestLayoutChange(foregroundWindow, nextLayoutId);
-			_keyboardLayoutCheckedAt = double.NegativeInfinity;
-			_nextKeyboardLayoutsRefreshAt = double.NegativeInfinity;
-			AppLogger.Log($"Taskbar: input language 0x{currentLayoutId:X8} -> 0x{nextLayoutId:X8} for {TaskbarActivator.GetProcessName(foregroundWindow)}{(requestSent ? "" : " (not sent)")}");
-		}
+		_keyboard.Cycle(modeClicked, foregroundWindow);
 	}
 
 	internal void HandleQuickSettingsClick(TaskbarScene scene, TaskbarPress press)
@@ -487,21 +405,4 @@ internal sealed class QuickSettingsCoordinator
 		if (changed) _invalidateIsland();
 	}
 
-	private static string GetCultureDisplayName(CultureInfo culture)
-	{
-		CultureInfo currentUICulture = CultureInfo.CurrentUICulture;
-		try
-		{
-			CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(GlimbarLocalization.CurrentLanguage.Code);
-			return culture.DisplayName;
-		}
-		catch (CultureNotFoundException)
-		{
-			return culture.DisplayName;
-		}
-		finally
-		{
-			CultureInfo.CurrentUICulture = currentUICulture;
-		}
-	}
 }
