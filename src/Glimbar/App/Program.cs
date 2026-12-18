@@ -100,12 +100,14 @@ internal static class Program
 			WallpaperSafetyGuard.ClearRecovery();
 			CrashTrailReader.RemoveRunMarker();
 
-			bool pendingUpdate = GlimbarUpdateService.HasPendingApply;
+			bool pendingRestart = GlimbarUpdateService.HasPendingApply;
+			bool pendingExitApply = GlimbarUpdateService.HasPendingExitApply;
+			bool pendingUpdate = pendingRestart || pendingExitApply;
 			ManualResetEventSlim shutdownWatchdog = StartShutdownWatchdog(exitCode,
 				pendingUpdate ? UpdateShutdownWatchdogDelayMilliseconds : ShutdownWatchdogDelayMilliseconds);
 			controller.Dispose();
 			shutdownWatchdog.Set();
-			if (pendingUpdate)
+			if (pendingRestart)
 			{
 				if (GlimbarUpdateService.TryApplyPendingUpdate(out string? updateError))
 					return 0;
@@ -113,6 +115,8 @@ internal static class Program
 				NightLightService.CompleteShutdown(1);
 				return 1;
 			}
+			if (pendingExitApply && !GlimbarUpdateService.TryApplyPendingUpdateOnExit(out string? exitUpdateError))
+				AppLogger.Log("Update: not installed on exit: " + (exitUpdateError ?? "unknown error"));
 			NightLightService.CompleteShutdown(exitCode);
 			return exitCode;
 		}

@@ -69,14 +69,26 @@ internal static partial class IslandWindowHost
 		return text;
 	}
 
-	private static void BuildAboutPage(StackPanel panel, SettingsContext context)
+	private static void BuildAboutPage(StackPanel panel, Func<AppSettings> currentSettings,
+		Action<Func<AppSettings, AppSettings>> updateSettings, SettingsContext context)
 	{
 		string version = GetAppVersion();
 		bool managed = GlimbarUpdateService.IsManagedCopy;
+		AppSettings settings = currentSettings();
 		string installKey = !managed ? "Development build" : GlimbarUpdateService.IsPortable ? "Portable" : "Installed";
 		panel.Children.Add(BuildAboutHero(version, installKey));
 		panel.Children.Add(CreateSectionHeading("Updates"));
-		panel.Children.Add(BuildSettingsSection(BuildUpdateRow(context)));
+		Grid autoCheck = BuildToggleRow(Labels.AutoCheckForUpdates, settings.AutoCheckForUpdates, enabled =>
+		{
+			updateSettings(current => current with { AutoCheckForUpdates = enabled });
+			return enabled;
+		}, managed);
+		Grid autoUpdate = BuildToggleRow(Labels.AutoUpdate, settings.AutoUpdate, enabled =>
+		{
+			updateSettings(current => current with { AutoUpdate = enabled });
+			return enabled;
+		}, managed);
+		panel.Children.Add(BuildSettingsSection(autoCheck, autoUpdate, BuildUpdateRow(currentSettings, context)));
 		panel.Children.Add(CreateSectionHeading("System"));
 		panel.Children.Add(BuildSettingsSection(BuildAppDataRow()));
 		panel.Children.Add(CreateSectionHeading("Links"));
@@ -214,7 +226,7 @@ internal static partial class IslandWindowHost
 		return BuildSettingRow(setting, CreateTextButton(actionLabel, () => OpenUrl(url)));
 	}
 
-	private static Grid BuildUpdateRow(SettingsContext context)
+	private static Grid BuildUpdateRow(Func<AppSettings> currentSettings, SettingsContext context)
 	{
 		TextBlock status = CreateTextBlock("", _secondaryTextBrush, 12.0);
 		status.Margin = new Thickness(0.0, 3.0, 0.0, 0.0);
@@ -240,7 +252,10 @@ internal static partial class IslandWindowHost
 		void ShowReady(VelopackAsset release)
 		{
 			downloaded = release;
-			status.Text = GlimbarLocalization.TranslateFormat("Glimbar {0} is ready. Restart to finish updating.", release.Version.ToString());
+			string statusKey = currentSettings().AutoUpdate
+				? "Glimbar {0} is ready. It will install when you quit."
+				: "Glimbar {0} is ready. Restart to finish updating.";
+			status.Text = GlimbarLocalization.TranslateFormat(statusKey, release.Version.ToString());
 			SetAction("Restart and update", true);
 		}
 
@@ -267,6 +282,11 @@ internal static partial class IslandWindowHost
 				if (downloaded is not null && downloaded.Version >= update.TargetFullRelease.Version)
 				{
 					ShowReady(downloaded);
+					return;
+				}
+				if (currentSettings().AutoUpdate)
+				{
+					Download();
 					return;
 				}
 				status.Text = GlimbarLocalization.TranslateFormat("Glimbar {0} is available.", update.TargetFullRelease.Version.ToString());

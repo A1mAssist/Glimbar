@@ -128,7 +128,7 @@ internal static partial class IslandWindowHost
 					case "Tools": BuildToolSettings(port => _updateAgentPort?.Invoke(port)); break;
 					case "Keys": BuildHotkeySettings(); break;
 					case "Advanced": BuildAdvancedPage(GetOrCreatePanel(name), Current, Update); break;
-					case "About": BuildAboutPage(GetOrCreatePanel(name), Context); break;
+					case "About": BuildAboutPage(GetOrCreatePanel(name), () => Latest, Update, Context); break;
 					default: throw new ArgumentOutOfRangeException(nameof(name));
 				}
 				return _panels[name];

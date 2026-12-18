@@ -59,6 +59,10 @@ public sealed partial record AppSettings
 	public bool HasSeenWelcome { get; set; }
 	public bool HasSeenExclusiveHint { get; set; }
 
+	// Updates
+	public bool AutoCheckForUpdates { get; set; } = true;
+	public bool AutoUpdate { get; set; }
+
 	// Appearance and animation
 	public string Surface { get; set; } = ThemePalette.DefaultSurfaceKey;
 	public bool HasSeenReplayGlassBox { get; set; }

@@ -274,6 +274,8 @@ internal static partial class IslandWindowHost
 
 		page = "About";
 		Add(Labels.Version);
+		Add(Labels.AutoCheckForUpdates);
+		Add(Labels.AutoUpdate);
 		Add(Labels.Updates);
 		Add(Labels.AppData);
 		Add(Labels.GitHub);

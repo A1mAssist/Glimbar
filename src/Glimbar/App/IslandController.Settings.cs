@@ -122,6 +122,7 @@ internal sealed partial class IslandController
 		}
 		ApplyWindowLayoutChanges(settings, previous);
 		ApplyServicePreferences(settings, previous);
+		ApplyUpdateSettings(settings, previous);
 		ApplyIntegrationSettings(settings, previous);
 		ApplyReminderLayout();
 		ApplyHotkeySettings(settings, previous);
