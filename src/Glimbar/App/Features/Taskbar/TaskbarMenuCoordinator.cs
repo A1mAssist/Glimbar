@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Glimbar.App.Runtime;
+using Glimbar.Configuration;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Common;
 using Glimbar.Core.Taskbar;
@@ -12,18 +14,65 @@ using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.App;
+namespace Glimbar.App.Features.Taskbar;
 
-internal sealed partial class IslandController
+// Taskbar context menus, their open state and the app actions they invoke.
+internal sealed class TaskbarMenuCoordinator
 {
 	private const int TaskbarAppOpen = 1, TaskbarAppTogglePin = 2, TaskbarAppClose = 3;
 	private const int TaskbarAppEndTask = 6, TaskbarAppRunAsAdmin = 7, TaskbarAppReveal = 8;
 
-	private void HandleTaskbarSlotContextMenu(TaskbarScene scene, TaskbarSlot slot, SKPointI clickPoint)
+	private const int StartMenuInstalledApps = 1, StartMenuMobilityCentre = 2, StartMenuPowerOptions = 3;
+	private const int StartMenuEventViewer = 4, StartMenuSystem = 5, StartMenuDeviceManager = 6;
+	private const int StartMenuNetworkConnections = 7, StartMenuDiskManagement = 8, StartMenuComputerManagement = 9;
+	private const int StartMenuTerminal = 10, StartMenuAdminTerminal = 11, StartMenuTaskManager = 12;
+	private const int StartMenuWindowsSettings = 13, StartMenuFileExplorer = 14, StartMenuSearch = 15;
+	private const int StartMenuRun = 16, StartMenuPower = 17, StartMenuDesktop = 18;
+
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly TrayMenuService _trayMenu;
+	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
+	private readonly TaskbarLayoutCoordinator _taskbarLayout;
+	private readonly Action<string, nint> _trackExpectedWindow;
+	private readonly Action<string?> _resetTaskbarHover;
+	private readonly Action<Func<AppSettings, AppSettings>> _queueSettingsEdit;
+	private readonly Action<string, string> _openSettingsSection;
+	private readonly Action<Action> _postToMainThread;
+	private bool _taskbarMenuOpen;
+
+	internal TaskbarMenuCoordinator(
+		RuntimeSettingsStore settingsStore,
+		TrayMenuService trayMenu,
+		TaskbarOverlayCoordinator taskbarOverlays,
+		TaskbarLayoutCoordinator taskbarLayout,
+		Action<string, nint> trackExpectedWindow,
+		Action<string?> resetTaskbarHover,
+		Action<Func<AppSettings, AppSettings>> queueSettingsEdit,
+		Action<string, string> openSettingsSection,
+		Action<Action> postToMainThread)
+	{
+		_settingsStore = settingsStore;
+		_trayMenu = trayMenu;
+		_taskbarOverlays = taskbarOverlays;
+		_taskbarLayout = taskbarLayout;
+		_trackExpectedWindow = trackExpectedWindow;
+		_resetTaskbarHover = resetTaskbarHover;
+		_queueSettingsEdit = queueSettingsEdit;
+		_openSettingsSection = openSettingsSection;
+		_postToMainThread = postToMainThread;
+	}
+
+	internal bool IsOpen => _taskbarMenuOpen;
+
+	private TaskbarShellHost? ShellHost => _taskbarOverlays.ShellHost;
+	private TaskbarOverlayController? ActiveTaskbarOverlay => _taskbarOverlays.ActiveOverlay;
+	private nint GetTaskbarWindowHandle() => ActiveTaskbarOverlay?.GetMonitorHandle() ?? 0;
+
+	internal void HandleTaskbarSlotContextMenu(TaskbarScene scene, TaskbarSlot slot, SKPointI clickPoint)
 	{
 		var app = slot.Kind == TaskbarSlotKind.App && slot.Index < scene.Apps.Count ? scene.Apps[slot.Index] : null;
-		string? previewKey = app != null && ActiveTaskbarOverlay is { } bar ? BuildPreviewKey(bar, app.AppKey) : null;
-		ResetTaskbarHover(previewKey);
+		string? previewKey = app != null && ActiveTaskbarOverlay is { } bar ? TaskbarPreviewCoordinator.BuildPreviewKey(bar, app.AppKey) : null;
+		_resetTaskbarHover(previewKey);
 
 		if (slot.Kind == TaskbarSlotKind.Start)
 		{
@@ -39,7 +88,7 @@ internal sealed partial class IslandController
 		{
 			const int showSeconds = 1, dateTime = 2, taskManagerInClockMenu = 4, taskbarSettingsInClockMenu = 5;
 			ShowTaskbarPopupMenu([
-				new TrayMenuItem(showSeconds, GlimbarLocalization.Translate("Show seconds"), _settings.TaskbarClockSeconds),
+				new TrayMenuItem(showSeconds, GlimbarLocalization.Translate("Show seconds"), _settingsStore.Current.TaskbarClockSeconds),
 				TrayMenuItem.Separator,
 				new TrayMenuItem(dateTime, GlimbarLocalization.Translate("Adjust date and time")),
 				new TrayMenuItem(taskManagerInClockMenu, GlimbarLocalization.Translate("Task Manager")),
@@ -48,7 +97,7 @@ internal sealed partial class IslandController
 			{
 				if (command == showSeconds)
 				{
-					QueueSettingsEdit(settings => settings with { TaskbarClockSeconds = !settings.TaskbarClockSeconds });
+					_queueSettingsEdit(settings => settings with { TaskbarClockSeconds = !settings.TaskbarClockSeconds });
 				}
 				else if (command == dateTime)
 				{
@@ -60,7 +109,7 @@ internal sealed partial class IslandController
 				}
 				else if (command == taskbarSettingsInClockMenu)
 				{
-					OpenSettingsSection("Taskbar", "Glimbar taskbar");
+					_openSettingsSection("Taskbar", "Glimbar taskbar");
 				}
 			}, new PixelPoint { X = clickPoint.X, Y = clickPoint.Y });
 			return;
@@ -75,11 +124,11 @@ internal sealed partial class IslandController
 			if (command == taskManager)
 				TaskbarShellHost.StartApp("taskmgr.exe");
 			else if (command == taskbarSettings)
-				OpenSettingsSection("Taskbar", "Glimbar taskbar");
+				_openSettingsSection("Taskbar", "Glimbar taskbar");
 		}, new PixelPoint { X = clickPoint.X, Y = clickPoint.Y });
 	}
 
-	private void ShowTaskbarAppMenu(TaskbarApp app)
+	internal void ShowTaskbarAppMenu(TaskbarApp app)
 	{
 		PixelPoint anchorPoint = Win32NativeApi.GetCursorPos(out var cursor) ? cursor : default;
 		ShowTaskbarAppMenu(app, anchorPoint);
@@ -109,7 +158,7 @@ internal sealed partial class IslandController
 
 	private void ShowTaskbarAppMenu(TaskbarApp app, PixelPoint anchorPoint)
 	{
-		string? path = app.LaunchPath ?? _taskbarShellHost?.ShellState.Running.GetValueOrDefault(app.AppKey)?.LaunchPath;
+		string? path = app.LaunchPath ?? ShellHost?.ShellState.Running.GetValueOrDefault(app.AppKey)?.LaunchPath;
 		var items = BuildTaskbarAppMenuItems(app, path);
 		nint monitor = GetTaskbarWindowHandle();
 		ShowTaskbarPopupMenu(items, command =>
@@ -118,11 +167,11 @@ internal sealed partial class IslandController
 			{
 				case TaskbarAppOpen when path != null:
 					TaskbarShellHost.StartAppFromTaskbar(path, monitor);
-					_expectedWindows.Track(app.AppKey, monitor);
+					_trackExpectedWindow(app.AppKey, monitor);
 					break;
 				case TaskbarAppRunAsAdmin when path != null:
 					TaskbarShellHost.StartAppAsAdministrator(path);
-					_expectedWindows.Track(app.AppKey, monitor);
+					_trackExpectedWindow(app.AppKey, monitor);
 					break;
 				case TaskbarAppReveal when path != null:
 					ShellFileReveal.OpenFileLocation(path, app.Name);
@@ -135,16 +184,16 @@ internal sealed partial class IslandController
 					break;
 				case TaskbarAppClose:
 					foreach (var window in app.Windows)
-						_taskbarShellHost?.CloseTaskWindow(window.Handle);
+						ShellHost?.CloseTaskWindow(window.Handle);
 					break;
 			}
 		}, anchorPoint);
 	}
 
-	private bool TryActivateHiddenTaskbarApp(TaskbarApp app)
+	internal bool TryActivateHiddenTaskbarApp(TaskbarApp app)
 	{
 		nint monitor = GetTaskbarWindowHandle();
-		if (app.Windows.Count > 0 || _secondaryTaskbarOverlays.Count == 0 || monitor == 0 || _taskbarProgressMode == 0)
+		if (app.Windows.Count > 0 || _taskbarOverlays.SecondaryOverlays.Count == 0 || monitor == 0 || _taskbarOverlays.ProgressMode == 0)
 			return false;
 
 		var window = SelectHiddenTaskbarWindow(GetTaskbarWindowsForApp(app.AppKey));
@@ -158,25 +207,18 @@ internal sealed partial class IslandController
 		return true;
 	}
 
-	private List<TaskWindow> GetTaskbarWindowsForApp(string appKey) =>
-		(_taskbarShellHost?.ShellState.Windows ?? Array.Empty<TaskWindow>())
+	internal List<TaskWindow> GetTaskbarWindowsForApp(string appKey) =>
+		(ShellHost?.ShellState.Windows ?? Array.Empty<TaskWindow>())
 			.Where(window => ResolveWindowProcessName(window) == appKey).ToList();
 
 	internal static TaskWindow? SelectHiddenTaskbarWindow(IReadOnlyList<TaskWindow> windows) =>
 		windows.FirstOrDefault(window => window.IsActive) ?? windows.FirstOrDefault();
 
-	private string ResolveWindowProcessName(TaskWindow window)
+	internal string ResolveWindowProcessName(TaskWindow window)
 	{
-		var aliases = GetStartMenuLaunchMap(GetBarPins(), _taskbarShellHost?.ShellState);
+		var aliases = _taskbarLayout.GetStartMenuLaunchMap(_taskbarLayout.GetBarPins(), ShellHost?.ShellState);
 		return TrayAppResolver.NormalizeAppKey(aliases.TryGetValue(window.AppKey, out var alias) ? alias : window.AppKey);
 	}
-
-	private const int StartMenuInstalledApps = 1, StartMenuMobilityCentre = 2, StartMenuPowerOptions = 3;
-	private const int StartMenuEventViewer = 4, StartMenuSystem = 5, StartMenuDeviceManager = 6;
-	private const int StartMenuNetworkConnections = 7, StartMenuDiskManagement = 8, StartMenuComputerManagement = 9;
-	private const int StartMenuTerminal = 10, StartMenuAdminTerminal = 11, StartMenuTaskManager = 12;
-	private const int StartMenuWindowsSettings = 13, StartMenuFileExplorer = 14, StartMenuSearch = 15;
-	private const int StartMenuRun = 16, StartMenuPower = 17, StartMenuDesktop = 18;
 
 	internal static IReadOnlyList<TrayMenuItem> BuildWindowsTaskbarStartMenuItems() =>
 	[
@@ -206,7 +248,7 @@ internal sealed partial class IslandController
 		PixelPoint anchor = new() { X = clickPoint.X, Y = clickPoint.Y };
 		SetTaskbarMenuOpen(true);
 		var items = BuildWindowsTaskbarStartMenuItems();
-		void ExecuteCommand(int command, PixelRect? selectedRow) => PostToMainThread(() =>
+		void ExecuteCommand(int command, PixelRect? selectedRow) => _postToMainThread(() =>
 		{
 			if (command == StartMenuPower && selectedRow is { } row)
 			{
@@ -238,11 +280,13 @@ internal sealed partial class IslandController
 		});
 		var clearOf = ActiveTaskbarOverlay?.StripScreenBounds is { } bounds
 			? (bounds.Left, bounds.Top, bounds.Right, bounds.Bottom) : ((int Left, int Top, int Right, int Bottom)?)null;
-		UiDispatcher.Post(() => WindowServices.TrayMenu.ShowTrayMenu(_settings, items,
+		UiDispatcher.Post(() => _trayMenu.ShowTrayMenu(Settings, items,
 			command => ExecuteCommand(command, null), clearOf: clearOf, anchorPoint: anchor,
 			onCommandAtItem: (command, row) => ExecuteCommand(command, row),
-			dismissed: () => PostToMainThread(() => SetTaskbarMenuOpen(false))));
+			dismissed: () => _postToMainThread(() => SetTaskbarMenuOpen(false))));
 	}
+
+	private AppSettings Settings => _settingsStore.Current;
 
 	private void ShowWindowsPowerMenu(PixelRect opener)
 	{
@@ -257,9 +301,9 @@ internal sealed partial class IslandController
 			new(restart, GlimbarLocalization.Translate("Restart")),
 			new(shutDown, GlimbarLocalization.Translate("Shut down"))
 		};
-		UiDispatcher.Post(() => WindowServices.TrayMenu.ShowTrayMenu(_settings, items, command =>
+		UiDispatcher.Post(() => _trayMenu.ShowTrayMenu(Settings, items, command =>
 		{
-			PostToMainThread(() =>
+			_postToMainThread(() =>
 			{
 				SetTaskbarMenuOpen(false);
 				switch (command)
@@ -271,36 +315,36 @@ internal sealed partial class IslandController
 					case shutDown: PowerActionService.ShutDown(); break;
 				}
 			});
-		}, submenuOf: opener, dismissed: () => PostToMainThread(() => SetTaskbarMenuOpen(false))));
+		}, submenuOf: opener, dismissed: () => _postToMainThread(() => SetTaskbarMenuOpen(false))));
 	}
 
-	private void ShowTaskbarPopupMenu(List<TrayMenuItem> items, Action<int> onSelected, PixelPoint anchorPoint)
+	internal void ShowTaskbarPopupMenu(List<TrayMenuItem> items, Action<int> onSelected, PixelPoint anchorPoint)
 	{
-		var settings = _settings;
+		var settings = _settingsStore.Current;
 		SetTaskbarMenuOpen(true);
 		(int Left, int Top, int Right, int Bottom)? clearOf = ActiveTaskbarOverlay?.StripScreenBounds is { } bounds
 			? (bounds.Left, bounds.Top, bounds.Right, bounds.Bottom) : null;
-		UiDispatcher.Post(() => WindowServices.TrayMenu.ShowTrayMenu(settings, items,
-			command => PostToMainThread(() => { SetTaskbarMenuOpen(false); onSelected(command); }),
+		UiDispatcher.Post(() => _trayMenu.ShowTrayMenu(settings, items,
+			command => _postToMainThread(() => { SetTaskbarMenuOpen(false); onSelected(command); }),
 			clearOf: clearOf, anchorPoint: anchorPoint,
-			dismissed: () => PostToMainThread(() => SetTaskbarMenuOpen(false))));
+			dismissed: () => _postToMainThread(() => SetTaskbarMenuOpen(false))));
 	}
 
-	private void SetTaskbarMenuOpen(bool open)
+	internal void SetTaskbarMenuOpen(bool open)
 	{
 		_taskbarMenuOpen = open;
-		foreach (var bar in GetTaskbarOverlays())
+		foreach (var bar in _taskbarLayout.GetTaskbarOverlays())
 			bar.NeedsRedraw = true;
 	}
 
-	private void PinOrUnpinTaskbarApp(TaskbarApp app, string? launch)
+	internal void PinOrUnpinTaskbarApp(TaskbarApp app, string? launch)
 	{
 		if (app.IsPinned)
 		{
-			var paths = (_barPins?.Pins ?? Array.Empty<PinnedApp>())
+			var paths = (_taskbarLayout.CachedPins?.Pins ?? Array.Empty<PinnedApp>())
 				.Where(pin => pin.AppKey == app.AppKey)
 				.Select(pin => pin.LaunchPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-			MutateTaskbarPins(pins => pins.Where(pin => !paths.Contains(pin.Path)).ToList().AsReadOnly());
+			_taskbarLayout.MutateTaskbarPins(pins => pins.Where(pin => !paths.Contains(pin.Path)).ToList().AsReadOnly());
 			return;
 		}
 		if (launch == null)
@@ -309,6 +353,6 @@ internal sealed partial class IslandController
 		string name = launch.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase)
 			&& ShellItemResolver.GetDisplayName(launch) is { Length: > 0 } displayName ? displayName : app.Name;
 		string appKey = app.AppKey;
-		MutateTaskbarPins(pins => Array.AsReadOnly<TaskbarPin>([.. pins, new TaskbarPin(launch, name, appKey)]));
+		_taskbarLayout.MutateTaskbarPins(pins => Array.AsReadOnly<TaskbarPin>([.. pins, new TaskbarPin(launch, name, appKey)]));
 	}
 }
