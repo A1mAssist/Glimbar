@@ -7,9 +7,15 @@ using Glimbar.Scene;
 using Glimbar.Rendering;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Integrations;
+using Glimbar.App.Features.Agents;
+using Glimbar.App.Features.Capture;
 using Glimbar.App.Features.Clipboard;
 using Glimbar.App.Features.Connectivity;
+using Glimbar.App.Features.Demo;
+using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Media;
 using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.Proxy;
 using Glimbar.App.Features.Shelf;
 using Glimbar.Platform.Graphics;
 using Glimbar.Services.Integrations;
@@ -28,22 +34,19 @@ internal sealed class PanelCoordinator
 	private readonly Func<double> _elapsedSeconds;
 	private readonly Action _requestRedraw;
 	private readonly Action _invalidateIsland;
-	private readonly Action<double> _setMusicVolumeVisibleUntil;
+  private readonly MediaCoordinator _media;
 	private readonly NotificationCoordinator _notifications;
-	private readonly Action<float> _setNightLightStrength;
+  private readonly QuickSettingsCoordinator _quickSettings;
 	private readonly Action<IslandWindow> _setBrightnessDragWindow;
-	private readonly Func<bool> _isNotificationHud;
-	private readonly Func<IslandWindow, int, bool> _proxyHandleWheel;
-	private readonly Action _resetProxyNodeList;
-	private readonly Action<IslandWindow, float> _proxyScrollNodes;
-	private readonly Func<IslandWindow, int, bool> _scrollControlList;
-	private readonly Action<IslandWindow, CaptureKind, int> _accumulateCaptureWheel;
-	private readonly Action<int, int> _scrollAgentsPanel;
+  private readonly HudCoordinator _hud;
+  private readonly ProxyCoordinator _proxy;
+  private readonly ControlListCoordinator _controlList;
+  private readonly CaptureCoordinator _capture;
+  private readonly AgentsCoordinator _agents;
 	private readonly Func<bool> _hasTiles;
 	private readonly Action<bool> _setPanelsTilesEnabled;
 	private readonly Action<CardPanel> _selectIslandPanel;
-	private readonly Func<string?> _demoMode;
-	private readonly Action _setCallPreview;
+  private readonly DemoCoordinator _demo;
 	private readonly Action<double> _openIslandWithGrace;
 
 	private int _panelWheelRemainder;
@@ -62,22 +65,19 @@ internal sealed class PanelCoordinator
 		Func<double> elapsedSeconds,
 		Action requestRedraw,
 		Action invalidateIsland,
-		Action<double> setMusicVolumeVisibleUntil,
+    MediaCoordinator media,
 		NotificationCoordinator notifications,
-		Action<float> setNightLightStrength,
+    QuickSettingsCoordinator quickSettings,
 		Action<IslandWindow> setBrightnessDragWindow,
-		Func<bool> isNotificationHud,
-		Func<IslandWindow, int, bool> proxyHandleWheel,
-		Action resetProxyNodeList,
-		Action<IslandWindow, float> proxyScrollNodes,
-		Func<IslandWindow, int, bool> scrollControlList,
-		Action<IslandWindow, CaptureKind, int> accumulateCaptureWheel,
-		Action<int, int> scrollAgentsPanel,
+    HudCoordinator hud,
+    ProxyCoordinator proxy,
+    ControlListCoordinator controlList,
+    CaptureCoordinator capture,
+    AgentsCoordinator agents,
 		Func<bool> hasTiles,
 		Action<bool> setPanelsTilesEnabled,
 		Action<CardPanel> selectIslandPanel,
-		Func<string?> demoMode,
-		Action setCallPreview,
+    DemoCoordinator demo,
 		Action<double> openIslandWithGrace)
 	{
 		_settings = settings;
@@ -89,22 +89,19 @@ internal sealed class PanelCoordinator
 		_elapsedSeconds = elapsedSeconds;
 		_requestRedraw = requestRedraw;
 		_invalidateIsland = invalidateIsland;
-		_setMusicVolumeVisibleUntil = setMusicVolumeVisibleUntil;
+    _media = media;
 		_notifications = notifications;
-		_setNightLightStrength = setNightLightStrength;
+    _quickSettings = quickSettings;
 		_setBrightnessDragWindow = setBrightnessDragWindow;
-		_isNotificationHud = isNotificationHud;
-		_proxyHandleWheel = proxyHandleWheel;
-		_resetProxyNodeList = resetProxyNodeList;
-		_proxyScrollNodes = proxyScrollNodes;
-		_scrollControlList = scrollControlList;
-		_accumulateCaptureWheel = accumulateCaptureWheel;
-		_scrollAgentsPanel = scrollAgentsPanel;
+    _hud = hud;
+    _proxy = proxy;
+    _controlList = controlList;
+    _capture = capture;
+    _agents = agents;
 		_hasTiles = hasTiles;
 		_setPanelsTilesEnabled = setPanelsTilesEnabled;
 		_selectIslandPanel = selectIslandPanel;
-		_demoMode = demoMode;
-		_setCallPreview = setCallPreview;
+    _demo = demo;
 		_openIslandWithGrace = openIslandWithGrace;
 	}
 
@@ -123,7 +120,7 @@ internal sealed class PanelCoordinator
 		}
 		if (hit.Kind == IslandHit.ProxyScroll)
 		{
-			_proxyScrollNodes(window, y);
+      _proxy.ScrollNodes(window, y);
 			_invalidateIsland();
 			return;
 		}
@@ -140,7 +137,7 @@ internal sealed class PanelCoordinator
 		}
 		if (hit.Kind == IslandHit.NightLightStrength)
 		{
-			_setNightLightStrength(sliderValue);
+      _quickSettings.SetNightLightStrength(sliderValue);
 			return;
 		}
 		if (hit.Kind == IslandHit.BrightnessSlider)
@@ -158,7 +155,7 @@ internal sealed class PanelCoordinator
 
 	internal void ScheduleSettledRedraw()
 	{
-		_setMusicVolumeVisibleUntil(_elapsedSeconds() + 0.9);
+    _media.NoteMusicVolumeActivity();
 		foreach (IslandWindow item in _islandWindows)
 		{
 			item.NeedsRedraw = true;
@@ -177,7 +174,7 @@ internal sealed class PanelCoordinator
 		{
 			delta = -delta;
 		}
-		if (window.PanelController.Mode == IslandMode.Hud && _isNotificationHud())
+    if (window.PanelController.Mode == IslandMode.Hud && _hud.IsShowing(HudKind.Notification))
 		{
 			_notifications.HandleHudWheel(delta);
 			return;
@@ -208,17 +205,17 @@ internal sealed class PanelCoordinator
 			}
 			return;
 		}
-		if (_proxyHandleWheel(window, delta))
+    if (_proxy.HandleWheel(window, delta))
 		{
 			return;
 		}
-		if (_scrollControlList(window, delta))
+    if (_controlList.ScrollBy(window, delta))
 		{
 			return;
 		}
 		if (window.PanelController.CurrentPanel == CardPanel.Launcher && window.PanelController.ActiveCaptureKind is { } kind)
 		{
-			_accumulateCaptureWheel(window, kind, delta);
+      _capture.AccumulateWheel(window, kind, delta);
 		}
 		else if (!ScrollShelfOrClipboard(window, -delta / 120f))
 		{
@@ -237,13 +234,13 @@ internal sealed class PanelCoordinator
 				_panelWheelRemainder = 0;
 				if (window.PanelController.CurrentPanel == CardPanel.Agents && window.Renderer.AgentCount > window.Renderer.VisibleAgentRows)
 				{
-					_scrollAgentsPanel(direction, window.Renderer.AgentCount - window.Renderer.VisibleAgentRows);
+          _agents.ScrollPanel(direction, window.Renderer.AgentCount - window.Renderer.VisibleAgentRows);
 				}
 				else
 				{
 					window.PanelController.CyclePanel(direction);
 					if (window.PanelController.CurrentPanel != CardPanel.Proxy)
-						_resetProxyNodeList();
+            _proxy.ResetNodeList();
 					window.LogPanelAction($"the wheel turned it to the {window.PanelController.CurrentPanel} tab");
 				}
 			}
@@ -259,7 +256,7 @@ internal sealed class PanelCoordinator
 			{
 				delta = -delta;
 			}
-			if (window.PanelController.CurrentPanel == CardPanel.Proxy && _proxyHandleWheel(window, delta))
+      if (window.PanelController.CurrentPanel == CardPanel.Proxy && _proxy.HandleWheel(window, delta))
 			{
 				_requestRedraw();
 				return;
@@ -301,11 +298,11 @@ internal sealed class PanelCoordinator
 			_selectedHudNoticeIndex = -1;
 			_setPanelsTilesEnabled(_hasTiles());
 			_selectIslandPanel((CardPanel)selectedPanelIndex);
-			if (_demoMode() is "camera" or "call")
+      if (_demo.Mode is "camera" or "call")
 			{
-				_setCallPreview();
+        _audio.SetCallPreview(true);
 			}
-			if (_demoMode() != "timer")
+      if (_demo.Mode != "timer")
 			{
 				_openIslandWithGrace(_elapsedSeconds());
 			}

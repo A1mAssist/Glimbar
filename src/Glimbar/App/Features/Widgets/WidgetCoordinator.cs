@@ -5,6 +5,9 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using Glimbar.App.Features.Connectivity;
+using Glimbar.App.Features.Focus;
+using Glimbar.App.Features.Media;
+using Glimbar.App.Features.Settings;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Common;
 using Glimbar.Core.Formatting;
@@ -27,9 +30,8 @@ internal sealed class WidgetCoordinator : IDisposable
 	private readonly Action<Action> _postToMainThread;
 	private readonly Action _requestRedraw;
 	private readonly Action _invalidateIsland;
-	private readonly Action<string, string> _openSettings;
-	private readonly Action _toggleFocusTimer;
-	private readonly FocusTimer _focusTimer;
+  private readonly SettingsCoordinator _settingsCoordinator;
+  private readonly FocusTimerCoordinator _focusCoordinator;
 	private readonly Action<bool> _setFocusTimerActive;
 	private readonly WidgetWindowManager _widgets;
 	private readonly TodoEditorService _todoEditor;
@@ -42,7 +44,7 @@ internal sealed class WidgetCoordinator : IDisposable
 	private readonly DeviceConnectivityCoordinator _connectivity;
 	private readonly Func<double, PanelContent> _buildPanelContent;
 	private readonly Func<double> _uptimeSeconds;
-	private readonly Func<bool> _isMediaPlaying;
+  private readonly MediaCoordinator _media;
 	private readonly Action<bool> _setTickerWidgetPanelVisible;
 
 	private readonly ConcurrentQueue<string> _desktopWidgetInvalidationQueue = new ConcurrentQueue<string>();
@@ -72,9 +74,8 @@ internal sealed class WidgetCoordinator : IDisposable
 		Action<Action> postToMainThread,
 		Action requestRedraw,
 		Action invalidateIsland,
-		Action<string, string> openSettings,
-		Action toggleFocusTimer,
-		FocusTimer focusTimer,
+    SettingsCoordinator settingsCoordinator,
+    FocusTimerCoordinator focus,
 		Action<bool> setFocusTimerActive,
 		WidgetWindowManager widgets,
 		TodoEditorService todoEditor,
@@ -87,7 +88,7 @@ internal sealed class WidgetCoordinator : IDisposable
 		DeviceConnectivityCoordinator connectivity,
 		Func<double, PanelContent> buildPanelContent,
 		Func<double> uptimeSeconds,
-		Func<bool> isMediaPlaying,
+    MediaCoordinator media,
 		Action<bool> setTickerWidgetPanelVisible)
 	{
 		_settingsStore = settingsStore;
@@ -95,9 +96,8 @@ internal sealed class WidgetCoordinator : IDisposable
 		_postToMainThread = postToMainThread;
 		_requestRedraw = requestRedraw;
 		_invalidateIsland = invalidateIsland;
-		_openSettings = openSettings;
-		_toggleFocusTimer = toggleFocusTimer;
-		_focusTimer = focusTimer;
+    _settingsCoordinator = settingsCoordinator;
+    _focusCoordinator = focus;
 		_setFocusTimerActive = setFocusTimerActive;
 		_widgets = widgets;
 		_todoEditor = todoEditor;
@@ -110,7 +110,7 @@ internal sealed class WidgetCoordinator : IDisposable
 		_connectivity = connectivity;
 		_buildPanelContent = buildPanelContent;
 		_uptimeSeconds = uptimeSeconds;
-		_isMediaPlaying = isMediaPlaying;
+    _media = media;
 		_setTickerWidgetPanelVisible = setTickerWidgetPanelVisible;
 	}
 
@@ -206,7 +206,7 @@ internal sealed class WidgetCoordinator : IDisposable
 			}
 			if (!gameActive)
 				gameActive = GameProcessDetector.IsGameProcess(foregroundWatcher.ForegroundPid, foregroundWatcher.ForegroundProcessName);
-			_screenTimeTracker.SampleForegroundApp(foregroundWatcher.ForegroundProcessName, foregroundWatcher.ForegroundPid, gameActive, _isMediaPlaying());
+      _screenTimeTracker.SampleForegroundApp(foregroundWatcher.ForegroundProcessName, foregroundWatcher.ForegroundPid, gameActive, _media.Session.Snapshot.IsPlaying);
 		}
 		else
 		{
@@ -337,10 +337,10 @@ internal sealed class WidgetCoordinator : IDisposable
 		switch (kind)
 		{
 			case IslandHit.TimerToggle:
-				_toggleFocusTimer();
+        _focusCoordinator.Toggle();
 				break;
 			case IslandHit.TimerReset:
-				_focusTimer.Reset();
+        _focusCoordinator.Timer.Reset();
 				_setFocusTimerActive(false);
 				InvalidateWidgetTileCache(WidgetTiles.Timer);
 				break;
@@ -353,11 +353,11 @@ internal sealed class WidgetCoordinator : IDisposable
 
 	private void AdjustFocusDuration(bool roundUp)
 	{
-		if (_focusTimer.IsActive())
+    if (_focusCoordinator.Timer.IsActive())
 			return;
 
-		int minutes = FocusTimer.RoundMinutes(_focusTimer.FocusSeconds / 60, roundUp);
-		_focusTimer.FocusSeconds = minutes * 60;
+    int minutes = FocusTimer.RoundMinutes(_focusCoordinator.Timer.FocusSeconds / 60, roundUp);
+    _focusCoordinator.Timer.FocusSeconds = minutes * 60;
 		InvalidateWidgetTileCache(WidgetTiles.Timer);
 		_settingsStore.QueueEdit(settings => settings with { FocusMinutes = minutes });
 	}
@@ -472,7 +472,7 @@ internal sealed class WidgetCoordinator : IDisposable
 		string? photoPath = _photoFolderLoader?.CurrentPhotoPath;
 		if (photoPath == null)
 		{
-			_openSettings("Widgets", "Widgets");
+      _settingsCoordinator.OpenSettingsSection("Widgets", "Widgets");
 			return;
 		}
 		try

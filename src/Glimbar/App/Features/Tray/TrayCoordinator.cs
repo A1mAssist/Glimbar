@@ -4,6 +4,9 @@ using System.Linq;
 using Glimbar.App.Features.Focus;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.Reminders;
+using Glimbar.App.Features.Settings;
+using Glimbar.App.Features.Start;
+using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Taskbar;
@@ -35,17 +38,15 @@ internal sealed class TrayCoordinator
 	private readonly FocusTimerCoordinator _focus;
 	private readonly RemindersCoordinator _reminders;
 	private readonly NotificationCoordinator _notifications;
-	private readonly Action _openSettingsWindow;
+  private readonly SettingsCoordinator _settingsCoordinator;
 	private readonly Action<string> _requestShutdown;
-	private readonly Action<int> _launchPinnedApp;
+  private readonly StartCoordinator _start;
 	private readonly Action _requestRedraw;
-	private readonly Action<bool> _setTaskbarMenuOpen;
+  private readonly TaskbarMenuCoordinator _taskbarMenu;
 	private readonly Action<Action> _postToMainThread;
 	private readonly Action _showPhoneShare;
-	private readonly Func<TaskbarShellHost?> _getTaskbarShellHost;
-	private readonly Func<TaskbarOverlayController?, TaskbarScene?> _getTaskbarScene;
-	private readonly Func<TaskbarOverlayController?> _getPrimaryOverlay;
-	private readonly Func<IReadOnlyList<TaskbarOverlayController>> _getSecondaryOverlays;
+  private readonly TaskbarOverlayCoordinator _taskbarOverlays;
+  private readonly TaskbarSceneCoordinator _taskbarScenes;
 	private readonly TaskbarWorkAreaBroker _workAreaBroker;
 	private readonly TaskbarGuard _taskbarGuard;
 	private readonly TrayIconReader _trayIconReader;
@@ -63,17 +64,15 @@ internal sealed class TrayCoordinator
 		FocusTimerCoordinator focus,
 		RemindersCoordinator reminders,
 		NotificationCoordinator notifications,
-		Action openSettingsWindow,
+    SettingsCoordinator settingsCoordinator,
 		Action<string> requestShutdown,
-		Action<int> launchPinnedApp,
+    StartCoordinator start,
 		Action requestRedraw,
-		Action<bool> setTaskbarMenuOpen,
+    TaskbarMenuCoordinator taskbarMenu,
 		Action<Action> postToMainThread,
 		Action showPhoneShare,
-		Func<TaskbarShellHost?> getTaskbarShellHost,
-		Func<TaskbarOverlayController?, TaskbarScene?> getTaskbarScene,
-		Func<TaskbarOverlayController?> getPrimaryOverlay,
-		Func<IReadOnlyList<TaskbarOverlayController>> getSecondaryOverlays,
+    TaskbarOverlayCoordinator taskbarOverlays,
+    TaskbarSceneCoordinator taskbarScenes,
 		TaskbarWorkAreaBroker workAreaBroker,
 		TaskbarGuard taskbarGuard,
 		TrayIconReader trayIconReader,
@@ -86,17 +85,15 @@ internal sealed class TrayCoordinator
 		_focus = focus;
 		_reminders = reminders;
 		_notifications = notifications;
-		_openSettingsWindow = openSettingsWindow;
+    _settingsCoordinator = settingsCoordinator;
 		_requestShutdown = requestShutdown;
-		_launchPinnedApp = launchPinnedApp;
+    _start = start;
 		_requestRedraw = requestRedraw;
-		_setTaskbarMenuOpen = setTaskbarMenuOpen;
+    _taskbarMenu = taskbarMenu;
 		_postToMainThread = postToMainThread;
 		_showPhoneShare = showPhoneShare;
-		_getTaskbarShellHost = getTaskbarShellHost;
-		_getTaskbarScene = getTaskbarScene;
-		_getPrimaryOverlay = getPrimaryOverlay;
-		_getSecondaryOverlays = getSecondaryOverlays;
+    _taskbarOverlays = taskbarOverlays;
+    _taskbarScenes = taskbarScenes;
 		_workAreaBroker = workAreaBroker;
 		_taskbarGuard = taskbarGuard;
 		_trayIconReader = trayIconReader;
@@ -110,7 +107,7 @@ internal sealed class TrayCoordinator
 		switch (message)
 		{
 			case 514u:
-				_openSettingsWindow();
+        _settingsCoordinator.OpenSettingsWindow();
 				return;
 			case 123u:
 			case 517u:
@@ -130,11 +127,11 @@ internal sealed class TrayCoordinator
 	{
 		try
 		{
-			if (_getPrimaryOverlay() is { } primary)
+      if (_taskbarOverlays.PrimaryOverlay is { } primary)
 			{
 				primary.ReleaseAppBar();
 			}
-			foreach (TaskbarOverlayController item in _getSecondaryOverlays())
+      foreach (TaskbarOverlayController item in _taskbarOverlays.SecondaryOverlays)
 			{
 				item.ReleaseAppBar();
 			}
@@ -150,7 +147,7 @@ internal sealed class TrayCoordinator
 
 	internal void ApplyTaskbarAutoHide()
 	{
-		_taskbarGuard.ApplyAutoHideMode((_settingsStore.Current.HideTaskbar || _getPrimaryOverlay() != null)
+    _taskbarGuard.ApplyAutoHideMode((_settingsStore.Current.HideTaskbar || _taskbarOverlays.PrimaryOverlay != null)
 			? TaskbarGuard.TaskbarAutoHideMode.Hidden
 			: ((_settingsStore.Current.AutoHideTaskbarOnSide && _islandHasSideAnchor())
 				? TaskbarGuard.TaskbarAutoHideMode.AutoHide
@@ -159,7 +156,7 @@ internal sealed class TrayCoordinator
 
 	private void ShowTrayMenu()
 	{
-		_setTaskbarMenuOpen(true);
+    _taskbarMenu.SetTaskbarMenuOpen(true);
 		PixelPoint anchor = Win32NativeApi.GetCursorPos(out PixelPoint cursor) ? cursor : default;
 		List<TrayMenuItem> list = new List<TrayMenuItem>();
 		list.Add(new TrayMenuItem(TrayMenuNewReminder, GlimbarLocalization.Translate("New reminder…")));
@@ -201,7 +198,7 @@ internal sealed class TrayCoordinator
 				else
 					_postToMainThread(() => HandleOwnTrayMenuCommand(command));
 			},
-			dismissed: () => _postToMainThread(() => _setTaskbarMenuOpen(false))));
+      dismissed: () => _postToMainThread(() => _taskbarMenu.SetTaskbarMenuOpen(false))));
 	}
 
 	private List<TrayMenuItem> BuildTrayQuickLaunchItems()
@@ -223,24 +220,24 @@ internal sealed class TrayCoordinator
 		List<TrayMenuItem> items = BuildTrayQuickLaunchItems();
 		if (items.Count == 0)
 		{
-			_setTaskbarMenuOpen(false);
+      _taskbarMenu.SetTaskbarMenuOpen(false);
 			return;
 		}
-		_setTaskbarMenuOpen(true);
+    _taskbarMenu.SetTaskbarMenuOpen(true);
 		UiDispatcher.Post(() => _trayMenu.ShowTrayMenu(_settingsStore.Current, items,
 			command => _postToMainThread(() =>
 			{
-				_setTaskbarMenuOpen(false);
-				_launchPinnedApp(command - 1);
+        _taskbarMenu.SetTaskbarMenuOpen(false);
+        _start.LaunchPinnedApp(command - 1);
 				_requestRedraw();
 			}),
 			submenuOf: opener,
-			dismissed: () => _postToMainThread(() => _setTaskbarMenuOpen(false))));
+      dismissed: () => _postToMainThread(() => _taskbarMenu.SetTaskbarMenuOpen(false))));
 	}
 
 	private void HandleOwnTrayMenuCommand(int command)
 	{
-		_setTaskbarMenuOpen(false);
+    _taskbarMenu.SetTaskbarMenuOpen(false);
 		switch (command)
 		{
 			case TrayMenuNewReminder:
@@ -270,7 +267,7 @@ internal sealed class TrayCoordinator
 					null, 0f, NoticeGlyph.Warning);
 				break;
 			case TrayMenuSettings:
-				_openSettingsWindow();
+        _settingsCoordinator.OpenSettingsWindow();
 				break;
 			case TrayMenuQuit:
 				_requestShutdown("Quit from the tray menu");
@@ -300,7 +297,7 @@ internal sealed class TrayCoordinator
 		SKRectI iconBounds = default;
 		int slotIndex = bar.GetHoveredSlotIndex();
 		if (!menuOrFlyoutOpen && bar.IsVisibleOrRevealing() && slotIndex >= 0
-			&& _getTaskbarScene(bar) is { } scene)
+      && _taskbarScenes.GetScene(bar) is { } scene)
 		{
 			TaskbarSlot slot = bar.GetSlot(slotIndex);
 			if (slot.Kind == TaskbarSlotKind.Tray && slot.Index >= 0 && slot.Index < scene.Tray.Count)
@@ -383,7 +380,7 @@ internal sealed class TrayCoordinator
 
 	private void ApplyTrayHoverTransition(TrayHoverTransition transition)
 	{
-		TaskbarShellHost? shellHost = _getTaskbarShellHost();
+    TaskbarShellHost? shellHost = _taskbarOverlays.ShellHost;
 		if (shellHost == null)
 		{
 			return;

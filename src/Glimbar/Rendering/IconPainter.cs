@@ -173,6 +173,26 @@ internal static class IconPainter
 		DrawIconInBounds(canvas, icon, SKRect.Create(centerX - size / 2f, centerY - size / 2f, size, size), color, filled);
 	}
 
+	public static void DrawCenteredIconRotated(SKCanvas canvas, GlimbarIcon icon, float centerX, float centerY, float size, SKColor color, float degrees)
+	{
+		if (MathF.Abs(degrees) < 0.01f)
+		{
+			DrawCenteredIcon(canvas, icon, centerX, centerY, size, color);
+			return;
+		}
+		int save = canvas.Save();
+		try
+		{
+			// Rotated icons bypass the axis-aligned snapshot cache so each frame is drawn directly.
+			canvas.RotateDegrees(degrees, centerX, centerY);
+			DrawIconInBoundsDirect(canvas, icon, SKRect.Create(centerX - size / 2f, centerY - size / 2f, size, size), color, filled: false);
+		}
+		finally
+		{
+			canvas.RestoreToCount(save);
+		}
+	}
+
 	private static SKPath GetIconPath(GlimbarIcon icon, bool filled)
 	{
 		int index = ((int)icon << 1) | (filled ? 1 : 0);

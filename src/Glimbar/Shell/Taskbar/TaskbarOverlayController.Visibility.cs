@@ -178,6 +178,7 @@ internal sealed partial class TaskbarOverlayController
 	private void HideWindow()
 	{
 		_waitingForFirstFrame = false;
+    _taskbarRenderer.SnapTrayChevron(false);
 		_overlayWindow.SetVisible(false);
 		if (_backdropCapture != null)
 		{

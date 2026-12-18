@@ -124,6 +124,8 @@ internal sealed class TaskbarFlyoutCoordinator
 
 	internal bool HasOpenIconFlyout() => _openIconFlyoutCount > 0;
 
+  internal TaskbarOverlayController? TrayFlyoutBar => _openIconFlyout is { Kind: IconFlyoutKind.TrayIcons } flyout ? flyout.Bar : null;
+
 	private bool IsLiveOverlay(TaskbarOverlayController bar) =>
 		ReferenceEquals(bar, _getPrimaryOverlay()) || _getSecondaryOverlays().Contains(bar);
 

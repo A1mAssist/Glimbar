@@ -23,6 +23,7 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 	public bool NeedsRedraw { get; set; }
 	public bool IsPreviewOpen { get; set; }
 	public bool IsMenuOrFlyoutOpen { get; set; }
+	public bool IsTrayFlyoutOpen { get; set; }
 	public Func<TaskbarSlot, bool>? IsPinnedSlot { get; set; }
 	public nint LastOverlappingWindow { get; set; }
 	public nint LastPolledForegroundWindow { get; private set; }

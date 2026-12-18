@@ -103,22 +103,14 @@ internal sealed class IslandRuntimeComposition
 		return runtime;
 	}
 
-	private BarInputs UpdateBarInputs(double nowSeconds, out bool changed) => _taskbarScenes.UpdateBarInputs(nowSeconds, out changed);
 	private BarPins GetBarPins() => _taskbarLayout.GetBarPins();
-	internal TaskbarScene BuildTaskbarScene(BarInputs inputs) => _taskbarScenes.BuildTaskbarScene(inputs);
-	private List<TaskbarApp> BuildAppsForMonitor(BarInputs inputs, TaskbarOverlayController? bar) => _taskbarScenes.BuildAppsForMonitor(inputs, bar);
 
 	private static int IndexOfTaskbarApp(TaskbarScene scene, string appKey) => TaskbarPreviewCoordinator.IndexOfTaskbarApp(scene, appKey);
-	private void TickTaskbarPreview(double nowSeconds, float frameDeltaSeconds, bool hasOpenFlyout, ref bool anyWindowDirty) => _taskbarPreviews.TickTaskbarPreview(nowSeconds, frameDeltaSeconds, hasOpenFlyout, ref anyWindowDirty);
-	private bool IsTaskbarPreviewAnimating() => _taskbarPreviews.IsTaskbarPreviewAnimating();
-	private bool TickTaskbarPreviewController() => _taskbarPreviews.TickTaskbarPreviewController();
-	private void DisposeTaskbarPreview() => _taskbarPreviews.DisposeTaskbarPreview();
 	private void ResetTaskbarHover(string? title = null) => _taskbarPreviews.ResetTaskbarHover(title);
 
 	// Taskbar, tray and shutdown callers still use these members; the Start coordinators own them.
 	private PinnedAppLauncher _pinnedAppLauncher => _start.PinnedAppLauncher;
 
-	private void TrackStartLaunch(double nowSeconds) => _start.TrackStartLaunch(nowSeconds);
 	private void LaunchPinnedApp(int index) => _start.LaunchPinnedApp(index);
 	private void HandleGlobalHotkeyAction(string action) => _hotkeys.HandleGlobalHotkeyAction(action);
 
@@ -316,9 +308,6 @@ internal sealed class IslandRuntimeComposition
 			() => _loopCursorValid,
 			() => _loopForegroundWindow,
 			GetLoopForeignForegroundWindow,
-			() => taskbarMenu!.IsOpen,
-			() => _taskbarPreviews.Controller,
-			() => taskbarFlyouts!.HasOpenIconFlyout(),
 			IsOnBatteryPower,
 			() => performance!.GetMotionFrameStepIntervalSeconds(),
 			settings => cardRecorder!.ResolveEffectiveSurface(settings),
@@ -328,41 +317,7 @@ internal sealed class IslandRuntimeComposition
 			GetSideReservedHeight,
 			ShouldCaptureTaskbarGlass,
 			(rect, point) => rect.ContainsPoint(point.X, point.Y),
-			(bar, foregroundWindow) => taskbarFlyouts!.CheckTaskbarBarForeground(bar, foregroundWindow),
-			(now, foregroundWindow) => taskbarFlyouts!.UpdateFlyout(now, foregroundWindow),
-			() => _tray!.ReleaseAllTrayHover(),
-			(bar, open) => _tray!.RelayTrayHover(bar, open),
-			bar => _tray!.IsTrayPopupShown(bar),
-			DisposeTaskbarPreview,
-			() => taskbarFlyouts!.RestoreNotificationCenterPosition(),
-			() => _tray!.ApplyTaskbarAutoHide(),
-			taskbarInput.LaunchTaskbarAppByName,
-			taskbarInput.HandleTaskbarClick,
-			taskbarInput.ActivateTaskbarSlot,
-			taskbarInput.IsTaskbarAppRunning,
-			BindTaskbarOrdering,
-			taskbarInput.ReorderTaskbarPins,
-			taskbarInput.UnpinTaskbarSlot,
-			taskbarInput.PinDroppedTaskbarApps,
-			(bar, press, delta) => quickSettings!.HandleQuickVolumeWheel(bar, press, delta),
-			taskbarInput.SyncTaskbarNumberKeys,
-			() => _taskbarLayout!.BeginWatchingPins(),
-			taskbarInput.DisableTaskbarNumberKeyboardHook,
-			() => _taskbarLayout!.StopWatchingPins(),
-			now => _taskbarLayout!.RefreshTaskbarPins(now),
-			now => expectedWindows!.Reconcile(now),
-			TrackStartLaunch,
-			() => taskbarFlyouts!.RefreshOpenIconFlyout(),
-			BuildTaskbarScene,
-			BuildAppsForMonitor,
-			UpdateBarInputs,
-			(bar, slot, scene) => taskbarTooltips!.GetTaskbarSlotTooltip(bar, slot, scene),
-			TickTaskbarPreviewController,
-			TickTaskbarPreview,
-			IsTaskbarPreviewAnimating,
-			() => _taskbarPreviews.Controller?.ReapplyCaptureExclusion(),
-			HasTaskbarPointerInteraction,
-			() => _taskbarScenes!);
+			taskbarInput);
 		hud = new HudCoordinator(
 			() => _settings,
 			() => uptimeStopwatch.Elapsed.TotalSeconds,
@@ -531,9 +486,8 @@ internal sealed class IslandRuntimeComposition
 			PostToMainThread,
 			() => _redraw.Request(),
 			InvalidateIsland,
-			_settingsCoordinator.OpenSettingsSection,
-			focus.Toggle,
-			focus.Timer,
+			_settingsCoordinator,
+			focus,
 			active => ForEachCardPanel(panel => panel.SetFocusTimerActive(active)),
 			WindowServices.Widgets,
 			WindowServices.TodoEditor,
@@ -546,7 +500,7 @@ internal sealed class IslandRuntimeComposition
 			connectivity,
 			nowSeconds => panelSnapshot!.Build(nowSeconds),
 			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			() => _mediaSession.Snapshot.IsPlaying,
+			_media,
 			visible => backgroundServices.SetPriceTickerPanelVisible(visible));
 		desktopWidgets = new DesktopWidgetCoordinator(
 			_settingsStore,
@@ -554,17 +508,11 @@ internal sealed class IslandRuntimeComposition
 			PostToMainThread,
 			InvalidateIsland,
 			() => _display!.RedrawPrimaryIsland(),
-			_settingsCoordinator.OpenSettingsSection,
+			_settingsCoordinator,
 			hit => HandleIslandClick(IslandWindow, hit, 0f, 0f),
-			widgetName => _widgets.ShowDesktopWidgetLabelEditor(widgetName),
-			window => _widgets.GetWidgetTileScale(window),
-			widgetName => _widgets.GetWidgetPixelScale(widgetName),
-			widgetName => _widgets.InvalidateWidgetName(widgetName),
-			tile => _widgets.QueueTileInvalidation(tile),
-			onInvalidated => _widgets.DrainInvalidations(onInvalidated),
-			() => _mediaSession.Snapshot,
-			() => _mediaArtwork,
-			focus.Timer,
+			_widgets,
+			_media,
+			focus,
 			() => _display!.ChromaOnDesktopWidgets,
 			nowSeconds => panelSnapshot!.Build(nowSeconds),
 			() => uptimeStopwatch.Elapsed.TotalSeconds,
@@ -686,30 +634,23 @@ internal sealed class IslandRuntimeComposition
 			});
 		_taskbarPreviews = new TaskbarPreviewCoordinator(
 			() => _settings,
-			() => _primaryTaskbarOverlay,
-			_secondaryTaskbarOverlays,
-			() => ActiveTaskbarOverlay,
-			bar => _taskbarScenes.GetScene(bar),
+			_taskbarOverlays,
+			_taskbarScenes,
+			_taskbarLayout,
+			taskbarMenu,
+			taskbarInput,
+			altTabRing,
+			hud,
+			_media,
+			performance,
 			() => IslandWindow.PanelController.ReduceMotion,
 			() => IslandWindow.Overlay.Handle,
 			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			() => altTabRing.IsSelecting,
-			HasTaskbarDraggingPin,
-			() => taskbarMenu!.IsOpen,
 			HasVisibleFullscreenIsland,
 			HasForegroundFullscreenContent,
 			PostToMainThread,
 			InvalidateIsland,
-			hud.RunAfterDelay,
-			windowHandle => _taskbarShellHost?.CloseTaskWindow(windowHandle),
-			taskbarInput.ActivateTaskbarApp,
 			() => EnsureTaskbarShellHost(),
-			() => _mediaSession.Snapshot,
-			() => _mediaSession.SkipPrevious(),
-			() => _mediaSession.TogglePlayPause(),
-			() => _mediaSession.SkipNext(),
-			ShouldCaptureTaskbarGlass,
-			() => performance.GetMotionFrameStepIntervalSeconds(),
 			IsOnBatteryPower);
 		taskbarTooltips = new TaskbarTooltipCoordinator(
 			() => _settings,
@@ -1000,22 +941,19 @@ internal sealed class IslandRuntimeComposition
 			() => uptimeStopwatch.Elapsed.TotalSeconds,
 			() => _redraw.Request(),
 			InvalidateIsland,
-			_ => _media.NoteMusicVolumeActivity(),
+			_media,
 			notifications,
-			quickSettings.SetNightLightStrength,
+			quickSettings,
 			backgroundServices.SetBrightnessDragWindow,
-			() => hud.IsShowing(HudKind.Notification),
-			proxyCoordinator.HandleWheel,
-			proxyCoordinator.ResetNodeList,
-			proxyCoordinator.ScrollNodes,
-			_controlList.ScrollBy,
-			capture.AccumulateWheel,
-			agents.ScrollPanel,
+			hud,
+			proxyCoordinator,
+			_controlList,
+			capture,
+			agents,
 			() => backgroundServices.HasTiles,
 			enabled => ForEachCardPanel(cardPanel => cardPanel.SetTilesEnabled(enabled)),
 			panel => IslandWindow.PanelController.SelectPanel(panel),
-			() => demo.Mode,
-			() => audio.SetCallPreview(true),
+			demo,
 			seconds => IslandWindow.SetOpenWithGracePeriod(true, seconds, "the demo"));
 		var controlClicks = new PanelControlClickHandler(
 			_controlList,
@@ -1071,21 +1009,19 @@ internal sealed class IslandRuntimeComposition
 			focus,
 			reminders,
 			notifications,
-			_settingsCoordinator.OpenSettingsWindow,
+			_settingsCoordinator,
 			RequestShutdown,
-			LaunchPinnedApp,
+			_start,
 			() => _redraw.Request(),
-			taskbarMenu.SetTaskbarMenuOpen,
+			taskbarMenu,
 			PostToMainThread,
 			() =>
 			{
 				_display.HiddenByUser = false;
 				phoneShare.Open(IslandWindow, false, uptimeStopwatch.Elapsed.TotalSeconds);
 			},
-			() => _taskbarShellHost,
-			bar => _taskbarScenes.GetScene(bar),
-			() => _primaryTaskbarOverlay,
-			() => _secondaryTaskbarOverlays,
+			_taskbarOverlays,
+			_taskbarScenes,
 			_taskbarWorkAreaBroker,
 			taskbarGuard,
 			trayIconReader,
@@ -1116,6 +1052,17 @@ internal sealed class IslandRuntimeComposition
 			() => _secondaryTaskbarOverlays.Count,
 			taskbarMenu.ResolveWindowProcessName,
 			() => uptimeStopwatch.Elapsed.TotalSeconds);
+		_taskbarOverlays.AttachCollaborators(
+			quickSettings,
+			_taskbarLayout,
+			taskbarMenu,
+			_taskbarScenes,
+			_taskbarPreviews,
+			taskbarTooltips,
+			_tray,
+			taskbarFlyouts,
+			expectedWindows,
+			_start);
 		backgroundServices = new BackgroundServicesCoordinator(
 			() => _settings,
 			() => _islandWindows,
@@ -1277,23 +1224,14 @@ internal sealed class IslandRuntimeComposition
 			WindowServices,
 			liquidMorph,
 			_display,
-			_settingsCoordinator.CreateSettingsContext,
-			_settingsCoordinator.QueueSettingsEdit,
-			settingsPreferences.ApplySettings,
-			() => settingsPreferences.ApplyPendingSettings(shuttingDown: true),
-			settingsPreferences.RefreshLanguageFonts,
-			() => _frameLoop.Redraw.Request(),
-			HasOpenControlsPanel,
-			_settingsCoordinator.OpenSettingsWindow,
-			_settingsCoordinator.WarnUnsafeSurface,
-			_settingsCoordinator.WarnUnsafeWallpaper,
-			backgroundServices.WireBackgroundServices,
+			_settingsCoordinator,
+			settingsPreferences,
+			backgroundServices,
 			_frameLoop,
-			activity.ShowDownloadDoneHud,
-			taskbarInput.AttachWindow,
-			HandleGlobalHotkeyAction,
+			activity,
+			taskbarInput,
+			_hotkeys,
 			isLowEndHardware,
-			() => backgroundServices.PriceTicker,
 			_tray,
 			trayIconReader,
 			taskbarGuard,
@@ -1372,15 +1310,9 @@ internal sealed class IslandRuntimeComposition
 
 	private TaskbarOverlayList GetTaskbarOverlays() => _taskbarLayout.GetTaskbarOverlays();
 
-	private bool HasTaskbarPointerInteraction() => _taskbarLayout.HasTaskbarPointerInteraction();
-
-	private bool HasTaskbarDraggingPin() => _taskbarLayout.HasTaskbarDraggingPin();
-
 	private bool ShouldUseCustomTaskbar() => _taskbarLayout.ShouldUseCustomTaskbar();
 
 	private bool ShouldCaptureTaskbarGlass() => _taskbarLayout.ShouldCaptureTaskbarGlass();
-
-	private void BindTaskbarOrdering(TaskbarOverlayController overlay) => _taskbarLayout.BindTaskbarOrdering(overlay);
 
 	private void UpdateFlyoutTrayDrag(FlyoutDragEvent drag) => _taskbarLayout.UpdateFlyoutTrayDrag(drag);
 

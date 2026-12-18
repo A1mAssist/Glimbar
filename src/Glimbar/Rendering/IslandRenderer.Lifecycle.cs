@@ -39,8 +39,7 @@ public sealed partial class IslandRenderer
 		DisposeGlowMaskFilters();
 		_glowPaint.Dispose();
 		_glassHighlights.Dispose();
-		_surfaceShaderPaint?.Dispose();
-		ResetGlassSurfaceShader();
+		_glassSurfaces.Dispose();
 		_islandPaths.Dispose();
 		DisposeChromaCpuSurface();
 	}
