@@ -57,7 +57,7 @@ internal static class AgentHookBridges
 			pi.on("session_shutdown", (_event, ctx) => report("SessionEnd", ctx));
 		}
 		""";
-		return template.Replace("__ENDPOINT__", AgentHookInstaller.BuildAgentUrl(port, AgentKind.OhMyPi), StringComparison.Ordinal);
+		return template.Replace("__ENDPOINT__", AgentHookCommands.BuildAgentUrl(port, AgentKind.OhMyPi), StringComparison.Ordinal);
 	}
 
 	internal static string BuildPiBridge(int port)
@@ -126,7 +126,7 @@ internal static class AgentHookBridges
 			});
 		}
 		""";
-		return template.Replace("__ENDPOINT__", AgentHookInstaller.BuildAgentUrl(port, AgentKind.Pi), StringComparison.Ordinal);
+		return template.Replace("__ENDPOINT__", AgentHookCommands.BuildAgentUrl(port, AgentKind.Pi), StringComparison.Ordinal);
 	}
 
 	internal static string BuildDeepSeekBridge(int port)
@@ -200,7 +200,7 @@ internal static class AgentHookBridges
 			});
 		}
 		""";
-		return template.Replace("__ENDPOINT__", AgentHookInstaller.BuildAgentUrl(port, AgentKind.DeepSeekHarness), StringComparison.Ordinal);
+		return template.Replace("__ENDPOINT__", AgentHookCommands.BuildAgentUrl(port, AgentKind.DeepSeekHarness), StringComparison.Ordinal);
 	}
 
 	internal static string BuildOpenCodeBridge(int port)
@@ -305,7 +305,7 @@ internal static class AgentHookBridges
 			}
 		};
 		""";
-		return template.Replace("__ENDPOINT__", AgentHookInstaller.BuildAgentUrl(port, AgentKind.OpenCode), StringComparison.Ordinal);
+		return template.Replace("__ENDPOINT__", AgentHookCommands.BuildAgentUrl(port, AgentKind.OpenCode), StringComparison.Ordinal);
 	}
 
 	internal static bool IsManagedBridge(string text, AgentKind agent)
@@ -322,6 +322,6 @@ internal static class AgentHookBridges
 		};
 		return marker.Length > 0
 			&& text.StartsWith(marker, StringComparison.Ordinal)
-			&& text.Contains("/agent?source=" + AgentHookInstaller.GetAgentKey(agent), StringComparison.Ordinal);
+			&& text.Contains("/agent?source=" + AgentHookCommands.GetAgentKey(agent), StringComparison.Ordinal);
 	}
 }

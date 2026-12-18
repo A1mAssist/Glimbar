@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -96,7 +95,6 @@ public static class AgentHookInstaller
 
 	public const string AntigravityHookKey = "glimbar";
 
-	private const string AgentHost = "http://127.0.0.1:";
 	private const string DeepSeekBeginMarker = "# glimbar:deepseek:begin";
 	private const string DeepSeekEndMarker = "# glimbar:deepseek:end";
 	private const string KikiBeginMarker = "# glimbar:kiki:begin";
@@ -127,45 +125,12 @@ public static class AgentHookInstaller
 		Unsupported
 	}
 
-	public static string BuildAgentUrl(int port, AgentKind agent)
-	{
-		return $"{AgentHost}{port}/agent?source={GetAgentKey(agent)}";
-	}
+	public static string BuildAgentUrl(int port, AgentKind agent) => AgentHookCommands.BuildAgentUrl(port, agent);
 
 	// Only a candidate port. Callers must compare the entire entry with the generated template.
-	internal static bool TryReadPort(string value, out int port)
-	{
-		port = 0;
-		int host = value.IndexOf(AgentHost, StringComparison.Ordinal);
-		if (host < 0)
-			return false;
-		ReadOnlySpan<char> address = value.AsSpan(host + AgentHost.Length);
-		int slash = address.IndexOf('/');
-		return slash is > 0 and <= 5 && int.TryParse(address[..slash], NumberStyles.None, CultureInfo.InvariantCulture, out port)
-			&& port is > 0 and <= 65535;
-	}
+	internal static bool TryReadPort(string value, out int port) => AgentHookCommands.TryReadPort(value, out port);
 
-	public static string GetAgentKey(AgentKind agent)
-	{
-		return agent switch
-		{
-			AgentKind.Claude => "claude",
-			AgentKind.Codex => "codex",
-			AgentKind.Antigravity => "antigravity",
-			AgentKind.OhMyPi => "omp",
-			AgentKind.DeepSeekHarness => "deepseek",
-			AgentKind.OpenCode => "opencode",
-			AgentKind.ZCode => "zcode",
-			AgentKind.Pi => "pi",
-			AgentKind.Kiki => "kiki",
-			AgentKind.Gemini => "gemini",
-			AgentKind.Copilot => "copilot",
-			AgentKind.QwenCode => "qwen",
-			AgentKind.KimiCode => "kimicode",
-			AgentKind.Custom => "custom",
-			_ => "custom",
-		};
-	}
+	public static string GetAgentKey(AgentKind agent) => AgentHookCommands.GetAgentKey(agent);
 
 	private static string SerializeJson(JsonObject root, string originalText)
 	{
@@ -231,41 +196,15 @@ public static class AgentHookInstaller
 	public static string? RemoveZCodeHooks(string text) => EditZCodeJson(text, null);
 	public static bool HasZCodeHooks(string text) => HasZCodeHooksCore(text);
 
-	public static string BuildCodexCommand(int port)
-	{
-		return "curl.exe -s -m 2 --data-binary \"@-\" \"" + BuildAgentUrl(port, AgentKind.Codex) + "\"";
-	}
+	public static string BuildCodexCommand(int port) => AgentHookCommands.BuildCodexCommand(port);
 
-	public static string BuildAntigravityCommand(int port)
-	{
-		return "curl.exe -s -m 2 --data-binary \"@-\" \"" + BuildAgentUrl(port, AgentKind.Antigravity) + "\"";
-	}
+	public static string BuildAntigravityCommand(int port) => AgentHookCommands.BuildAntigravityCommand(port);
 
-	public static string BuildZCodeCommand(int port)
-	{
-		return "curl.exe -s -m 2 --data-binary \"@-\" \"" + BuildAgentUrl(port, AgentKind.ZCode) + "\"";
-	}
+	public static string BuildZCodeCommand(int port) => AgentHookCommands.BuildZCodeCommand(port);
 
-	public static string BuildGeminiCommand(int port)
-	{
-		return "curl.exe -s -m 2 --data-binary '@-' '" + BuildAgentUrl(port, AgentKind.Gemini) + "' 2>&1 | Out-Null; exit 0";
-	}
+	public static string BuildGeminiCommand(int port) => AgentHookCommands.BuildGeminiCommand(port);
 
-	private static string BuildSilentAgentCommand(int port, AgentKind agent)
-	{
-		return "curl.exe -s -m 2 --data-binary \"@-\" \"" + BuildAgentUrl(port, agent) + "\" >nul 2>nul || exit /b 0";
-	}
-
-	private static string BuildCmdAgentCommand(int port, AgentKind agent, string extraQuery = "")
-	{
-		string url = BuildAgentUrl(port, agent) + extraQuery;
-		return "curl.exe -s -m 2 --data-binary @- " + url.Replace("&", "^&", StringComparison.Ordinal) + " >nul 2>nul || exit /b 0";
-	}
-
-	public static string BuildKikiCommand(int port)
-	{
-		return BuildSilentAgentCommand(port, AgentKind.Kiki);
-	}
+	public static string BuildKikiCommand(int port) => AgentHookCommands.BuildSilentAgentCommand(port, AgentKind.Kiki);
 
 	public static string? AddKikiHooks(string text, int port)
 	{
@@ -291,7 +230,7 @@ public static class AgentHookInstaller
 		{
 			["type"] = "command",
 			["exec"] = "cmd.exe",
-			["args"] = new JsonArray("/d", "/s", "/c", BuildCmdAgentCommand(port, AgentKind.Copilot, "&event=" + eventName)),
+			["args"] = new JsonArray("/d", "/s", "/c", AgentHookCommands.BuildCmdAgentCommand(port, AgentKind.Copilot, "&event=" + eventName)),
 			["timeoutSec"] = 5
 		};
 	}
@@ -407,7 +346,7 @@ public static class AgentHookInstaller
 				["name"] = "glimbar",
 				["type"] = "command",
 				["command"] = "cmd.exe",
-				["args"] = new JsonArray("/d", "/s", "/c", BuildCmdAgentCommand(port, agent)),
+				["args"] = new JsonArray("/d", "/s", "/c", AgentHookCommands.BuildCmdAgentCommand(port, agent)),
 				["timeout"] = 3
 			};
 		}
@@ -840,7 +779,7 @@ public static class AgentHookInstaller
 	private static string BuildTomlHooksBlock(AgentKind agent, int port, bool v2Legacy, string newline, string beginMarker, string endMarker)
 	{
 		string header = v2Legacy ? "[[hooks.legacy]]" : "[[hooks]]";
-		string command = EscapeTomlBasicString(BuildSilentAgentCommand(port, agent));
+		string command = EscapeTomlBasicString(AgentHookCommands.BuildSilentAgentCommand(port, agent));
 		var builder = new StringBuilder();
 		builder.Append(beginMarker).Append(newline);
 		for (int index = 0; index < KikiHookEvents.Length; index++)
@@ -874,7 +813,7 @@ public static class AgentHookInstaller
 			return false;
 		if (!TryReadPort(normalized, out int port))
 			return false;
-		string commandLine = "command = \"" + EscapeTomlBasicString(BuildSilentAgentCommand(port, agent)) + "\"";
+		string commandLine = "command = \"" + EscapeTomlBasicString(AgentHookCommands.BuildSilentAgentCommand(port, agent)) + "\"";
 		const string eventPrefix = "event = \"";
 		string? header = null;
 		int state = 0;
