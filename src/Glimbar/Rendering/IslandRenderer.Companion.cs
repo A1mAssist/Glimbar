@@ -441,9 +441,12 @@ public sealed partial class IslandRenderer
 							foreground.WithAlpha((byte)(230f * opacity)));
 						break;
 					}
+					float artworkSize = MathF.Min(_metrics.CompactArtSize, diameter - 8f);
+					SKRect artworkBounds = SKRect.Create(centerX - artworkSize / 2f, centerY - artworkSize / 2f, artworkSize, artworkSize);
+					float artworkRadius = ScaleByPanelFactor(_metrics.CompactArtRadius);
 					canvas.Save();
-					ClipRoundRect(canvas, bounds, diameter / 2f);
-					canvas.DrawImage(cover, GetAspectFillRect(cover, bounds), _mipmapSampling,
+					ClipRoundRect(canvas, artworkBounds, artworkRadius);
+					canvas.DrawImage(cover, GetAspectFillRect(cover, artworkBounds), _mipmapSampling,
 						GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
 					canvas.Restore();
 					break;
