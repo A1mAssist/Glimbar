@@ -96,6 +96,10 @@ public sealed record IslandMetrics
 
 	public float AgentPillWidth { get; set; }
 
+	public float AgentPillArtSize { get; set; }
+
+	public float AgentPillArtInset { get; set; }
+
 	public float AgentsHeight { get; set; }
 
 	public float ProxyHeight { get; set; }
@@ -201,6 +205,8 @@ public sealed record IslandMetrics
 		this.DownloadPillWidth = 290f;
 		this.RecordingPillWidth = 250f;
 		this.AgentPillWidth = 290f;
+		this.AgentPillArtSize = 20f;
+		this.AgentPillArtInset = 8f;
 		this.AgentsHeight = 220f;
 		this.ProxyHeight = 244f;
 		this.TickerStripHeight = 30f;

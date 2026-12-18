@@ -89,8 +89,8 @@ internal sealed partial class AgentsPainter(IIslandPaintContext context) : Islan
 		if (lead is null)
 			return;
 		float midY = rect.MidY;
-		float avatarSize = _metrics.CompactArtSize;
-		SKRect avatar = SKRect.Create(rect.Left + _metrics.CompactArtInset, midY - avatarSize / 2f, avatarSize, avatarSize);
+		float avatarSize = _metrics.AgentPillArtSize;
+		SKRect avatar = SKRect.Create(rect.Left + _metrics.AgentPillArtInset, midY - avatarSize / 2f, avatarSize, avatarSize);
 		DrawAgentAvatar(canvas, avatar, lead, false, opacity, false);
 		float contentRight = rect.Right - 14f;
 		string elapsed = FormatShortDuration(panel.Now - lead.Since);
