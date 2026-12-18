@@ -487,12 +487,10 @@ internal sealed class IslandRuntimeComposition
 			PostToMainThread,
 			WindowServices.ReminderDialog);
 		updates = new UpdateCoordinator(
-			() => _settings,
-			() => _lifecycle!.ShutdownReason,
-			() => demo.Mode is not null,
-			PostToMainThread,
-			(title, body, action) => notifications.Show(title, body, action, 8f, NoticeGlyph.Download),
-			_settingsCoordinator.OpenSettingsSection);
+			_settingsStore,
+			notifications,
+			_settingsCoordinator,
+			PostToMainThread);
 		onboarding = new OnboardingCoordinator(
 			_settingsStore,
 			_settingsCoordinator,
@@ -1012,6 +1010,7 @@ internal sealed class IslandRuntimeComposition
 			_media,
 			altTabRing);
 		onboarding.AttachCollaborators(demo, _lifecycle);
+		updates.AttachCollaborators(_lifecycle, demo);
 		_display.AttachCollaborators(_frameLoop.Redraw, _panelClicks, _panelCoordinator, _lifecycle);
 		desktopWidgets.AttachCollaborators(_display, _panelClicks, panelSnapshot, cardRecorder);
 	}

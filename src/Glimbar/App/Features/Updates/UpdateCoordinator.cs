@@ -1,6 +1,12 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Glimbar.App.Features.Demo;
+using Glimbar.App.Features.Lifecycle;
+using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.Settings;
+using Glimbar.App.Runtime;
+using Glimbar.Scene;
 using Glimbar.Services.Updates;
 using Glimbar.Windowing;
 using Velopack;
@@ -12,12 +18,12 @@ internal sealed class UpdateCoordinator : IDisposable
 	private static readonly TimeSpan InitialCheckDelay = TimeSpan.FromSeconds(30);
 	private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(6);
 
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<string> _shutdownReason;
-	private readonly Func<bool> _isDemo;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly NotificationCoordinator _notifications;
+	private readonly SettingsCoordinator _settingsCoordinator;
 	private readonly Action<Action> _post;
-	private readonly Action<string, string, Action> _notify;
-	private readonly Action<string, string> _openSettings;
+	private LifecycleCoordinator _lifecycle = null!;
+	private DemoCoordinator _demo = null!;
 	private readonly object _gate = new();
 	private Timer? _timer;
 	private int _checkRunning;
@@ -27,19 +33,21 @@ internal sealed class UpdateCoordinator : IDisposable
 	private volatile bool _stopped;
 
 	internal UpdateCoordinator(
-		Func<AppSettings> settings,
-		Func<string> shutdownReason,
-		Func<bool> isDemo,
-		Action<Action> post,
-		Action<string, string, Action> notify,
-		Action<string, string> openSettings)
+		RuntimeSettingsStore settingsStore,
+		NotificationCoordinator notifications,
+		SettingsCoordinator settingsCoordinator,
+		Action<Action> post)
 	{
-		_settings = settings;
-		_shutdownReason = shutdownReason;
-		_isDemo = isDemo;
+		_settingsStore = settingsStore;
+		_notifications = notifications;
+		_settingsCoordinator = settingsCoordinator;
 		_post = post;
-		_notify = notify;
-		_openSettings = openSettings;
+	}
+
+	internal void AttachCollaborators(LifecycleCoordinator lifecycle, DemoCoordinator demo)
+	{
+		_lifecycle = lifecycle;
+		_demo = demo;
 	}
 
 	internal void Start()
@@ -74,7 +82,7 @@ internal sealed class UpdateCoordinator : IDisposable
 		{
 			if (_stopped)
 				return;
-			bool enabled = _settings().AutoCheckForUpdates && GlimbarUpdateService.IsManagedCopy;
+			bool enabled = _settingsStore.Current.AutoCheckForUpdates && GlimbarUpdateService.IsManagedCopy;
 			if (!enabled)
 			{
 				_timer?.Dispose();
@@ -91,7 +99,7 @@ internal sealed class UpdateCoordinator : IDisposable
 
 	private void BeginCheck()
 	{
-		if (_stopped || !_settings().AutoCheckForUpdates)
+		if (_stopped || !_settingsStore.Current.AutoCheckForUpdates)
 			return;
 		if (Interlocked.Exchange(ref _checkRunning, 1) != 0)
 			return;
@@ -103,7 +111,7 @@ internal sealed class UpdateCoordinator : IDisposable
 		try
 		{
 			UpdateInfo? update = await GlimbarUpdateService.CheckForUpdatesAsync().ConfigureAwait(false);
-			if (_stopped || !_settings().AutoCheckForUpdates)
+			if (_stopped || !_settingsStore.Current.AutoCheckForUpdates)
 				return;
 			VelopackAsset? downloaded = GlimbarUpdateService.PendingRestart;
 			bool readyToRestart = downloaded is not null &&
@@ -120,7 +128,7 @@ internal sealed class UpdateCoordinator : IDisposable
 				return;
 			}
 			string version = update.TargetFullRelease.Version.ToString();
-			if (!_settings().AutoUpdate)
+			if (!_settingsStore.Current.AutoUpdate)
 			{
 				_post(() => NotifyAvailable(version, readyToRestart: false));
 				return;
@@ -134,7 +142,7 @@ internal sealed class UpdateCoordinator : IDisposable
 			{
 				AppLogger.Log($"Update: downloading {version} in the background.");
 				await GlimbarUpdateService.DownloadAsync(update, static _ => { }, CancellationToken.None).ConfigureAwait(false);
-				if (_stopped || !_settings().AutoCheckForUpdates)
+				if (_stopped || !_settingsStore.Current.AutoCheckForUpdates)
 					return;
 				_post(() => NotifyAvailable(version, readyToRestart: true));
 			}
@@ -163,25 +171,27 @@ internal sealed class UpdateCoordinator : IDisposable
 		_notifiedReady = readyToRestart;
 		string body = readyToRestart
 			? GlimbarLocalization.TranslateFormat(
-				_settings().AutoUpdate
+				_settingsStore.Current.AutoUpdate
 					? "Glimbar {0} is ready. It will install when you quit."
 					: "Glimbar {0} is ready. Restart to finish updating.", version)
 			: GlimbarLocalization.TranslateFormat("Version {0} is ready. Open Settings to download it.", version);
 		AppLogger.Log($"Update: {version} available; shown as an island notice.");
-		_notify(
+		_notifications.Show(
 			GlimbarLocalization.Translate("Glimbar update available"),
 			body,
-			() => _openSettings("About", "Updates"));
+			() => _settingsCoordinator.OpenSettingsSection("About", "Updates"),
+			8f,
+			NoticeGlyph.Download);
 	}
 
 	internal void PrepareAutomaticUpdateOnExit()
 	{
-		AppSettings settings = _settings();
-		if (_isDemo() || !settings.AutoUpdate || !GlimbarUpdateService.IsManagedCopy)
+		AppSettings settings = _settingsStore.Current;
+		if (_demo.Mode is not null || !settings.AutoUpdate || !GlimbarUpdateService.IsManagedCopy)
 			return;
 		if (GlimbarUpdateService.HasPendingApply)
 			return;
-		string reason = _shutdownReason();
+		string reason = _lifecycle.ShutdownReason;
 		if (reason.Length == 0 ||
 			reason.Contains("restart", StringComparison.OrdinalIgnoreCase) ||
 			reason.Contains("rescue", StringComparison.OrdinalIgnoreCase) ||
