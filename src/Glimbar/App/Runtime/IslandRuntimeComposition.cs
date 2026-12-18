@@ -220,10 +220,8 @@ internal sealed class IslandRuntimeComposition
 			WindowServices.StartMenu,
 			taskbarInput);
 		hud = new HudCoordinator(
-			() => _settings,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			InvalidateIsland,
-			() => _redraw.Request(),
+			_settingsStore,
+			uptimeStopwatch,
 			PostToMainThread);
 		focus = new FocusTimerCoordinator(
 			() => uptimeStopwatch.Elapsed.TotalSeconds,
@@ -960,6 +958,7 @@ internal sealed class IslandRuntimeComposition
 		connectivity.AttachDisplay(_display);
 		proxyCoordinator.AttachCollaborators(_display, _frameLoop.Redraw);
 		_taskbarLayout.AttachCollaborators(cardRecorder, _taskbarScenes, taskbarFlyouts, _display);
+		hud.AttachCollaborators(_display, _frameLoop.Redraw);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,

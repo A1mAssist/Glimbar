@@ -1,17 +1,20 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Runtime;
 using Glimbar.Scene;
 
 namespace Glimbar.App.Features.Hud;
 
 internal sealed class HudCoordinator : IDisposable
 {
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<double> _elapsedSeconds;
-	private readonly Action _invalidateIsland;
-	private readonly Action _requestRedraw;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly Stopwatch _uptimeStopwatch;
 	private readonly Action<Action> _post;
+	private DisplayCoordinator _display = null!;
+	private RedrawRequest _redraw = null!;
 	private readonly HudLogWindow _hudLog = new();
 	private readonly List<Timer> _hudTimers = new();
 	private HudKind _hudKind;
@@ -20,17 +23,19 @@ internal sealed class HudCoordinator : IDisposable
 	private HudRequest? _hudRequest;
 
 	internal HudCoordinator(
-		Func<AppSettings> settings,
-		Func<double> elapsedSeconds,
-		Action invalidateIsland,
-		Action requestRedraw,
+		RuntimeSettingsStore settingsStore,
+		Stopwatch uptimeStopwatch,
 		Action<Action> post)
 	{
-		_settings = settings;
-		_elapsedSeconds = elapsedSeconds;
-		_invalidateIsland = invalidateIsland;
-		_requestRedraw = requestRedraw;
+		_settingsStore = settingsStore;
+		_uptimeStopwatch = uptimeStopwatch;
 		_post = post;
+	}
+
+	internal void AttachCollaborators(DisplayCoordinator display, RedrawRequest redraw)
+	{
+		_display = display;
+		_redraw = redraw;
 	}
 
 	internal HudKind Kind => _hudKind;
@@ -55,10 +60,10 @@ internal sealed class HudCoordinator : IDisposable
 	{
 		if (kind is not (HudKind.Volume or HudKind.Brightness))
 		{
-			scale = SettingValueCoercion.CoerceScale(scale, _settings().LongerNotices);
+			scale = SettingValueCoercion.CoerceScale(scale, _settingsStore.Current.LongerNotices);
 		}
 		Interlocked.Exchange(ref _hudRequest, new HudRequest(kind, scale, text));
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	internal void CommitRequest()
@@ -75,8 +80,8 @@ internal sealed class HudCoordinator : IDisposable
 
 		_hudKind = request.Kind;
 		_hudMessage = request.Message;
-		_hudVisibleUntil = _elapsedSeconds() + request.Seconds;
-		_requestRedraw();
+		_hudVisibleUntil = _uptimeStopwatch.Elapsed.TotalSeconds + request.Seconds;
+		_redraw.Request();
 	}
 
 	internal void ExtendVisibleUntil(double untilSeconds) =>
