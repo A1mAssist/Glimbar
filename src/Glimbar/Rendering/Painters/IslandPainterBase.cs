@@ -70,6 +70,10 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 		Context.GetOrCreateTextShape(text, font);
 	protected float GetAlignedTextLeft(float x, float width, SKTextAlign alignment) =>
 		Context.GetAlignedTextLeft(x, width, alignment);
+	protected float EaseValueTowardsTarget(float current, float target, float rate, float deltaSeconds) =>
+		Context.EaseValueTowardsTarget(current, target, rate, deltaSeconds);
+	protected bool IsAnimationPending(float current, float target) => Context.IsAnimationPending(current, target);
+	protected Hit PressedHit => Context.PressedHit;
 	protected void DrawText(SKCanvas canvas, string text, float x, float y, SKTextAlign alignment, SKFont font, SKPaint paint) =>
 		Context.DrawText(canvas, text, x, y, alignment, font, paint);
 	protected void DrawRoundRect(SKCanvas canvas, SKRect rect, float radius, SKPaint paint) =>

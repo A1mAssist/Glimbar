@@ -289,7 +289,7 @@ public sealed partial class IslandRenderer
 						_painters.Tiles.DrawPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
 					case CardPanel.Controls:
-						DrawControlsPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
+						_painters.Controls.DrawPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
 					case CardPanel.Launcher:
 						{

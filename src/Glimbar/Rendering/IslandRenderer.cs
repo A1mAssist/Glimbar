@@ -96,16 +96,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	public bool ClipboardList { get; set; }
 
-	private float _controlListExpansion;
-
-	private float _controlListOffset = float.NaN;
-
-	private ControlListKind _lastControlListKind;
-
-	private static readonly SKColor _nightLightOrange = IslandPaintColors.NightLightOrange;
-
-	private static readonly SKColor _focusPurple = new SKColor(191, 90, 242);
-
 	private static readonly SKColor _connectivityBlue = new SKColor(10, 132, byte.MaxValue);
 
 	private static readonly HashSet<IslandHit> VerticalSliders = new HashSet<IslandHit>
@@ -113,8 +103,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		IslandHit.BrightnessSlider,
 		IslandHit.VolumeSlider
 	};
-
-	private float _selectedPowerPlanPosition = -1f;
 
 	public static readonly SKColor LightInk = new SKColor(239, 237, 232);
 
@@ -256,8 +244,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	private static readonly SKColor _pinOrange = new SKColor(byte.MaxValue, 159, 10);
 
 	private static readonly SKColor _removeRed = new SKColor(byte.MaxValue, 69, 58);
-
-	private static readonly SKColor _batteryMediumYellow = new SKColor(byte.MaxValue, 214, 10);
 
 	private static readonly Lazy<SKImage?> WelcomeLogo = new(LoadWelcomeLogo);
 
@@ -530,7 +516,9 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private double _lastWidgetFrameAt = double.NegativeInfinity;
 
-	public (float Content, float Viewport) ControlListScrollMetrics { get; private set; }
+	public (float Content, float Viewport) ControlListScrollMetrics => _painters.Controls.ControlListScrollMetrics;
+
+	internal static SKColor GetBatteryColor(int percent, bool charging) => ControlsPainter.GetBatteryColor(percent, charging);
 	public GlassBackdrop? IslandBackdrop { get; set; }
 	public GlassBackdrop? WidgetBackdrop { get; set; }
 	public SKImage? MediaSourceIcon { get; set; }
@@ -591,6 +579,10 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		GetOrCreateTextShape(text, font);
 	float IIslandPaintContext.GetAlignedTextLeft(float x, float width, SKTextAlign alignment) =>
 		GetAlignedTextLeft(x, width, alignment);
+	float IIslandPaintContext.EaseValueTowardsTarget(float current, float target, float rate, float deltaSeconds) =>
+		EaseValueTowardsTarget(current, target, rate, deltaSeconds);
+	bool IIslandPaintContext.IsAnimationPending(float current, float target) => IsAnimationPending(current, target);
+	Hit IIslandPaintContext.PressedHit => PressedHit;
 	void IIslandPaintContext.RequestAnimationFrameIfMotionEnabled(string asker) =>
 		RequestAnimationFrameIfMotionEnabled(asker);
 	void IIslandPaintContext.ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => ClipRoundRect(canvas, rect, radius);

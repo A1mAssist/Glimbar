@@ -35,7 +35,7 @@ public sealed partial class IslandRenderer
 		float detailsLeft = mediaBounds.Right + 14f;
 		if (content.Picker.Kind != DevicePickerKind.None)
 		{
-			DrawDevicePicker(canvas, new SKRect(detailsLeft, panel.Top, panel.Right, panel.Bottom), content.Picker, opacity);
+			_painters.Controls.DrawDevicePicker(canvas, new SKRect(detailsLeft, panel.Top, panel.Right, panel.Bottom), content.Picker, opacity);
 			return;
 		}
 		SKRect details = new SKRect(detailsLeft, panel.Top, panel.Right, panel.Bottom);
@@ -58,9 +58,9 @@ public sealed partial class IslandRenderer
 			}
 		}
 		SKRect outputRow = SKRect.Create(detailsLeft, panel.Top + 44f, details.Width, 27f);
-		DrawAudioDeviceRow(canvas, outputRow, GlimbarIcon.Headphones, (content.OutputName.Length > 0) ? content.OutputName : GlimbarLocalization.Translate("Speaker"), _outputLevel, _workingCyan, IslandHit.CallOutput, IslandHit.CallTestSound, GlimbarLocalization.Translate("Test"), false, opacity, pointer);
+		_painters.Controls.DrawAudioDeviceRow(canvas, outputRow, GlimbarIcon.Headphones, (content.OutputName.Length > 0) ? content.OutputName : GlimbarLocalization.Translate("Speaker"), _outputLevel, _workingCyan, IslandHit.CallOutput, IslandHit.CallTestSound, GlimbarLocalization.Translate("Test"), false, opacity, pointer);
 		SKRect inputRow = SKRect.Create(detailsLeft, outputRow.Bottom + 6f, details.Width, 27f);
-		DrawAudioDeviceRow(canvas, inputRow, call.Muted ? GlimbarIcon.MicOff : GlimbarIcon.Mic, (content.InputName.Length > 0) ? content.InputName : GlimbarLocalization.Translate("Microphone"), _micLevel, _liveGreen, IslandHit.CallInput, IslandHit.CallTestMic, call.MicTest ? GlimbarLocalization.Translate("Listening") : GlimbarLocalization.Translate("Test"), call.MicTest, opacity, pointer);
+		_painters.Controls.DrawAudioDeviceRow(canvas, inputRow, call.Muted ? GlimbarIcon.MicOff : GlimbarIcon.Mic, (content.InputName.Length > 0) ? content.InputName : GlimbarLocalization.Translate("Microphone"), _micLevel, _liveGreen, IslandHit.CallInput, IslandHit.CallTestMic, call.MicTest ? GlimbarLocalization.Translate("Listening") : GlimbarLocalization.Translate("Test"), call.MicTest, opacity, pointer);
 		float actionY = panel.Bottom - 13f;
 		DrawCallActionButton(canvas, detailsLeft, actionY, GlimbarIcon.Camera, content.CallPreview ? GlimbarLocalization.Translate("Camera on") : GlimbarLocalization.Translate("Check camera"), content.CallPreview ? new SKColor?(GetForegroundColor()) : ((SKColor?)null), IslandHit.CallPreview, opacity, pointer);
 		if (call.MicTest)

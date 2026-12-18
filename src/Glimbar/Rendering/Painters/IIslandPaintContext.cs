@@ -37,6 +37,9 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	void DrawStackedStatusValue(SKCanvas canvas, SKRect bounds, string value, float opacity);
 	IslandRenderer.TextShape GetOrCreateTextShape(string text, SKFont font);
 	float GetAlignedTextLeft(float x, float width, SKTextAlign alignment);
+	float EaseValueTowardsTarget(float current, float target, float rate, float deltaSeconds);
+	bool IsAnimationPending(float current, float target);
+	Hit PressedHit { get; }
 	SKColor TilePositiveGreen { get; }
 	SKColor TileNegativeRed { get; }
 	void RequestAnimationFrameIfMotionEnabled(string asker);
