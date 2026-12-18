@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using Glimbar.App.Features.Display;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Security;
 using Glimbar.Platform;
@@ -26,29 +27,20 @@ internal sealed class AltTabRingCoordinator : IDisposable
 	private double _lastForegroundAt;
 	private double _lastDiagnosticAt = double.NegativeInfinity;
 
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<IReadOnlyList<IslandWindow>> _windows;
-	private readonly Func<ProcessRuleSet> _processRules;
-	private readonly Func<bool> _hasVisibleFullscreenIsland;
-	private readonly Func<bool> _hasForegroundFullscreenContent;
-	private readonly Action _invalidateIsland;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly IReadOnlyList<IslandWindow> _windows;
+	private DisplayCoordinator _display = null!;
 	private bool _disposed;
 
 	internal AltTabRingCoordinator(
-		Func<AppSettings> settings,
-		Func<IReadOnlyList<IslandWindow>> windows,
-		Func<ProcessRuleSet> processRules,
-		Func<bool> hasVisibleFullscreenIsland,
-		Func<bool> hasForegroundFullscreenContent,
-		Action invalidateIsland)
+		RuntimeSettingsStore settingsStore,
+		IReadOnlyList<IslandWindow> windows)
 	{
-		_settings = settings;
+		_settingsStore = settingsStore;
 		_windows = windows;
-		_processRules = processRules;
-		_hasVisibleFullscreenIsland = hasVisibleFullscreenIsland;
-		_hasForegroundFullscreenContent = hasForegroundFullscreenContent;
-		_invalidateIsland = invalidateIsland;
 	}
+
+	internal void AttachDisplay(DisplayCoordinator display) => _display = display;
 
 	internal bool HasPendingKeys => !_ringKeys.IsEmpty;
 	internal bool NeedsAnimationFrame => _controller?.NeedsAnimationFrame() ?? false;
@@ -58,8 +50,8 @@ internal sealed class AltTabRingCoordinator : IDisposable
 
 	internal void Tick(double nowSeconds, float deltaSeconds, nint foregroundWindow)
 	{
-		bool enabled = _settings().AltTabAnimation;
-		bool suppressed = _hasVisibleFullscreenIsland() || _hasForegroundFullscreenContent();
+		bool enabled = _settingsStore.Current.AltTabAnimation;
+		bool suppressed = _display.HasVisibleFullscreenIsland() || _display.HasForegroundFullscreenContent();
 		_ringAllowed = enabled && !suppressed;
 		RefreshLook(enabled, suppressed);
 		if (enabled && _hook == null)
@@ -67,7 +59,7 @@ internal sealed class AltTabRingCoordinator : IDisposable
 			_hook = new AltTabRingHook(ShouldShow, item =>
 			{
 				_ringKeys.Enqueue(item);
-				_invalidateIsland();
+				_display.InvalidateIsland();
 			});
 		}
 		if (!enabled && _hook != null)
@@ -112,9 +104,9 @@ internal sealed class AltTabRingCoordinator : IDisposable
 			_look = null;
 			return;
 		}
-		IReadOnlyList<IslandWindow> windows = _windows();
+		IReadOnlyList<IslandWindow> windows = _windows;
 		nint foreground = windows.Count == 0 ? 0 : windows[0].ForegroundWatcher.ForegroundHwnd;
-		ProcessRuleSet rules = _processRules();
+		ProcessRuleSet rules = _display.ProcessRuleSet;
 		RingLook? previous = _look;
 		if (previous == null || previous.Game != suppressed || previous.Front != foreground || previous.Rules != rules ||
 			!SameHosts(previous.Hosts, windows))
@@ -174,7 +166,7 @@ internal sealed class AltTabRingCoordinator : IDisposable
 		{
 			case RingKey.Open:
 			case RingKey.OpenBack:
-				controller.SwitcherStyle = SwitcherLayout.NormalizeStyle(_settings().AltTabStyle);
+				controller.SwitcherStyle = SwitcherLayout.NormalizeStyle(_settingsStore.Current.AltTabStyle);
 				controller.BeginSelection(nowSeconds, key == RingKey.OpenBack);
 				if (!controller.IsSelecting())
 					_hook?.ResetRingState();
@@ -209,7 +201,7 @@ internal sealed class AltTabRingCoordinator : IDisposable
 		if (nowSeconds - _lastDiagnosticAt < 60.0)
 			return;
 		_lastDiagnosticAt = nowSeconds;
-		IslandWindow? window = _windows().FirstOrDefault(candidate => candidate.IsFullscreenOrGame);
+		IslandWindow? window = _windows.FirstOrDefault(candidate => candidate.IsFullscreenOrGame);
 		if (window == null)
 		{
 			AppLogger.Log("Alt+Tab ring: Windows' own Alt+Tab (its switcher was still on the screen, or a game has only just gone)");

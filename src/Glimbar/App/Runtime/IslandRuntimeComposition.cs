@@ -366,12 +366,8 @@ internal sealed class IslandRuntimeComposition
 			calendarSubscriptionService);
 		StartupProfiler.RecordCheckpoint("App's fields made");
 		altTabRing = new AltTabRingCoordinator(
-			() => _settings,
-			() => _islandWindows,
-			() => _display!.ProcessRuleSet,
-			HasVisibleFullscreenIsland,
-			HasForegroundFullscreenContent,
-			InvalidateIsland);
+			_settingsStore,
+			_islandWindows);
 		memory = new MemoryCoordinator(
 			_settingsStore,
 			uptimeStopwatch,
@@ -942,6 +938,7 @@ internal sealed class IslandRuntimeComposition
 		systemStats.AttachIdleFace(idleFace);
 		memory.AttachCollaborators(_display, _cardWarmUp, _wallpaper);
 		desktopSnow.AttachDesktopWidgets(desktopWidgets);
+		altTabRing.AttachDisplay(_display);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,
