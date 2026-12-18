@@ -30,6 +30,7 @@ namespace Glimbar.App.Features.Connectivity;
 
 internal sealed class QuickSettingsCoordinator
 {
+	internal Glimbar.App.Features.Taskbar.TrayCardCoordinator? Cards { get; set; }
 	private const int QuickMenuPrimary = 1, QuickMenuSecondary = 2;
 	private static readonly int QuickSettingsWindowsBuild = Environment.GetEnvironmentVariable("GLIMBAR_TEST_WINDOWS10_QUICK") == "1"
 		? 19045 : Environment.OSVersion.Version.Build;
@@ -221,6 +222,11 @@ internal sealed class QuickSettingsCoordinator
 			_taskbarMenu.ShowTaskbarPopupMenu(BuildQuickSettingsContextMenuItems(part),
 				command => HandleQuickSettingsContextMenuCommand(part, command),
 				new PixelPoint { X = press.Point.X, Y = press.Point.Y });
+			return;
+		}
+		if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) && activeOverlay?.IsVertical() == false && Cards is { } cards && part is QuickPart.Volume or QuickPart.Network)
+		{
+			cards.ShowTrayCard(glyphBounds, part == QuickPart.Volume ? TrayCardKind.Sound : TrayCardKind.ControlCenter);
 			return;
 		}
 		string settingsUri = QuickPartLayout.GetSettingsUri(part);

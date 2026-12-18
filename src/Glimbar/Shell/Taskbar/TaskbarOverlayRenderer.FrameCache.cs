@@ -40,6 +40,8 @@ public sealed partial class TaskbarOverlayRenderer
 	private IReadOnlyDictionary<string, SKImage>? _staticLargeIcons;
 	private Func<string, AppBadge>? _staticAppBadgeOf;
 	private LanguageTag.LanguageTagValue? _staticInput;
+	private int _staticToasts;
+	private bool _staticFresh;
 	private bool _staticQuiet;
 	private bool _staticShowClockSeconds;
 	private bool[] _staticLoading = [];
@@ -80,7 +82,7 @@ public sealed partial class TaskbarOverlayRenderer
 			_staticIslandStyle != IsIslandStyle || !ReferenceEquals(_staticApps, scene.Apps) ||
 			!ReferenceEquals(_staticAppIcons, scene.AppIcons) || _staticQuick != scene.Quick ||
 			_staticExtras != scene.Extras || !ReferenceEquals(_staticLargeIcons, scene.LargeIcons) ||
-			_staticInput != scene.Input || _staticQuiet != scene.Quiet || _staticShowClockSeconds != scene.ShowClockSeconds)
+			_staticInput != scene.Input || _staticToasts != ToastCount || _staticFresh != FreshToast || _staticQuiet != scene.Quiet || _staticShowClockSeconds != scene.ShowClockSeconds)
 		{
 			return false;
 		}
@@ -220,6 +222,7 @@ public sealed partial class TaskbarOverlayRenderer
 		_staticLargeIcons = scene.LargeIcons;
 		_staticAppBadgeOf = scene.AppBadgeOf;
 		_staticInput = scene.Input;
+		_staticToasts = ToastCount; _staticFresh = FreshToast;
 		_staticQuiet = scene.Quiet;
 		_staticShowClockSeconds = scene.ShowClockSeconds;
 		RememberVisibleTray(scene.Tray);

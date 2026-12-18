@@ -350,6 +350,8 @@ internal sealed class IslandRuntimeComposition
 			GetLoopForeignForegroundWindow,
 			() => IslandWindow.ForegroundWatcher.ForegroundProcessName,
 			islandMetrics.HudSeconds);
+		_taskbarOverlays.Cards = quickSettings.Cards = new TrayCardCoordinator(_taskbarOverlays, audio, connectivity,
+ displayBrightnessController, calendarSubscriptionService, notifications, PostToMainThread, () => ActiveTaskbarOverlay?.ReduceMotion == true, () => _settings.NotificationsPanel);
 		_controlList = new ControlListCoordinator(
 			connectivity,
 			power,

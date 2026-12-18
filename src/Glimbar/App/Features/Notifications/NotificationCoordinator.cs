@@ -436,7 +436,8 @@ internal sealed class NotificationCoordinator : IDisposable
 		}
 	}
 
-	private static void ActivateNotice(NoticeEntry entry)
+	internal NoticeQueue Queue => _noticeQueue;
+	internal static void ActivateNotice(NoticeEntry entry)
 	{
 		if (entry.Action is { } onClick)
 			onClick();
