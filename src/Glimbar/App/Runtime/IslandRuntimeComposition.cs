@@ -231,6 +231,16 @@ internal sealed class IslandRuntimeComposition
 			_islandWindows,
 			PostToMainThread,
 			islandMetrics.HudSeconds);
+		_taskbarOverlays.Cards = quickSettings.Cards = new TrayCardCoordinator(
+			_taskbarOverlays,
+			audio,
+			connectivity,
+			displayBrightnessController,
+			calendarSubscriptionService,
+			notifications,
+			PostToMainThread,
+			() => _taskbarOverlays.ActiveOverlay?.ReduceMotion == true,
+			() => _settings.NotificationsPanel);
 		_controlList = new ControlListCoordinator(
 			connectivity,
 			power,

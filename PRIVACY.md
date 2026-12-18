@@ -85,3 +85,11 @@ Disable startup, disconnect configured agents while Glimbar is still available, 
 Deleting `%APPDATA%\Glimbar` after exit erases the application's saved preferences, history, web sessions, and caches in that folder. Captures, downloads, reports, an overridden web profile, and external agent files remain in their own locations. Remove those separately only if you no longer need them.
 
 For questions about data handling, contact [A1mAssist](https://github.com/A1mAssist). Use a public issue only for information you intend to publish. Update this policy whenever a change alters data storage or network behavior.
+
+## Windows 10 taskbar cards
+
+When the custom taskbar and notification panel are enabled, the bell checks current Windows notifications about every two seconds using existing listener access. It uses the count and most recent timestamp for the badge. Opening the card displays available notification text locally. The badge counts retained Windows notifications, not unread messages. Opening it clears the highlight only. Glimbar does not suppress Windows banners.
+
+Opening the clock requests read-only access to the selected day's Windows appointments and displays any matching entries already available from the configured calendar subscription. Windows can deny access.
+
+The control center queries nearby Wi-Fi networks, output devices, radio state and brightness locally. Windows handles credentials for new protected networks. The cards do not write notification text, appointments or network lists to a new cache or send them to an external service.

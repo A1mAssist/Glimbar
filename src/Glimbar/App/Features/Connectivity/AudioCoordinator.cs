@@ -134,6 +134,7 @@ internal sealed class AudioCoordinator : IDisposable
 
 	internal void QueueVolumeChange(float level, bool unmute = false) => _audioOutputService.QueueVolumeChange(level, unmute);
 
+	internal void QueueDefaultDeviceRefresh() => _audioOutputService.QueueDefaultDeviceRefresh();
 	internal void QueueMuteToggle() => _audioOutputService.QueueMuteToggle();
 
 	internal void RequestMuteToggle(string source) => _audioSessionMonitor.RequestMuteToggle(source);

@@ -439,6 +439,11 @@ internal sealed class TaskbarInputCoordinator
 					break;
 				case TaskbarSlotKind.Clock:
 				case TaskbarSlotKind.Bell:
+					if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) && TaskbarOverlays.Cards is { } cards && (slot.Kind == TaskbarSlotKind.Clock || cards.NotificationsEnabled) && TaskbarOverlays.ActiveOverlay?.IsVertical() == false)
+					{
+						cards.ShowTrayCard(press.SlotOnScreen, slot.Kind == TaskbarSlotKind.Clock ? TrayCardKind.Calendar : TrayCardKind.Notifications);
+						break;
+					}
 					TaskbarFlyouts.BeginNotificationCenterPlacement(TaskbarOverlays.ActiveOverlay, press.SlotOnScreen);
 					ShellPanelLauncher.OpenNotificationCenter();
 					break;
