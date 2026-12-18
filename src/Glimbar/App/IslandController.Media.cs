@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Glimbar.Core.Activities;
 using Glimbar.Core.Media;
 using Glimbar.Scene;
 using Glimbar.Rendering;
@@ -165,7 +166,8 @@ internal sealed partial class IslandController
 			{
 				foreach (IslandWindow window in _islandWindows)
 				{
-					if (window.PanelController.Mode == IslandMode.Compact)
+					if (window.PanelController.Mode == IslandMode.Compact
+						&& window.PanelController.PrimaryActivity == IslandActivity.Media)
 					{
 						window.PanelController.Pulse();
 					}
@@ -201,7 +203,9 @@ internal sealed partial class IslandController
 		bool compactVisualizerVisible = false;
 		foreach (IslandWindow window in _islandWindows)
 		{
-			compactVisualizerVisible |= !window.IsHidden && window.PanelController.Mode == IslandMode.Compact && !window.PanelController.ReduceMotion;
+			compactVisualizerVisible |= !window.IsHidden && !window.PanelController.ReduceMotion
+				&& window.PanelController.Mode == IslandMode.Compact
+				&& window.PanelController.PrimaryActivity == IslandActivity.Media;
 		}
 		try
 		{

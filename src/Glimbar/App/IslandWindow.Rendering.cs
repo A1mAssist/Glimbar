@@ -82,7 +82,7 @@ internal sealed partial class IslandWindow
 
 	private (int X, int Y, int W, int H) GetBackdropCrop()
 	{
-		var island = GetIslandScreenBounds();
+		var island = GetVisibleIslandScreenBounds();
 		int padding = (int)MathF.Ceiling(40f * Scale + 3f * DisplayColorFilter.BlurLook.Sigma);
 		return RectClip.ExpandAndClip((island.Left, island.Top, island.Right, island.Bottom),
 			(_leftPx, _topPx, _widthPx, _heightPx), padding, padding);
@@ -131,6 +131,15 @@ internal sealed partial class IslandWindow
 		var (rect, radius, notch, visible) = Renderer.GetWindowShape(PanelController, StageWidth);
 		var pixels = new SKRect(rect.Left * Scale, rect.Top * Scale, rect.Right * Scale, rect.Bottom * Scale);
 		_acrylic.UpdateShape(pixels, radius * Scale, notch, visible && !IsHidden, PanelController.Presence);
+		if (Renderer.TryGetCompanionWindowShape(out SKRect companion, out float companionRadius, out float companionOpacity))
+		{
+			SKRect companionPixels = new(companion.Left * Scale, companion.Top * Scale, companion.Right * Scale, companion.Bottom * Scale);
+			_acrylic.UpdateCompanionShape(companionPixels, companionRadius * Scale, !IsHidden, companionOpacity);
+		}
+		else
+		{
+			_acrylic.UpdateCompanionShape(default, 0f, visible: false, opacity: 0f);
+		}
 	}
 
 	public void RenderFrame(Action<SKCanvas> draw)
@@ -143,7 +152,7 @@ internal sealed partial class IslandWindow
 			if (now - _lastOcclusionCheckMs >= OcclusionIntervalMs)
 			{
 				_lastOcclusionCheckMs = now;
-				_suppressGlass = Overlay.IsBackdropCaptureRestricted(GetIslandScreenBounds());
+				_suppressGlass = Overlay.IsBackdropCaptureRestricted(GetVisibleIslandScreenBounds());
 			}
 			Renderer.WindowOrigin = new SKPointI(_leftPx, _topPx);
 		}

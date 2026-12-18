@@ -46,6 +46,8 @@ public sealed partial class IslandRenderer
 		_glassHighlightShader?.Dispose();
 		_islandPath?.Dispose();
 		_innerEdgePath?.Dispose();
+		_companionPath?.Dispose();
+		_companionEdgePath?.Dispose();
 		DisposeAlbumBackdropResources();
 		_transportPaint?.Dispose();
 		_playPauseIcon?.Dispose();

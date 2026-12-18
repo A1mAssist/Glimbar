@@ -18,25 +18,16 @@ internal sealed partial class IslandController
 		UpdateCurrentEventText(nowSeconds);
 		TickSystemServices(nowSeconds);
 		TickAgentSessions(nowSeconds);
-		LiveActivity liveActivity;
-		if (_settings.ShowCallActivity && _activeDurationTracker.IsSessionActive)
-		{
-			liveActivity = LiveActivity.Call;
-		}
-		else if (DemoRecording || IslandCapturePolicy.ShouldShowRecordingActivity(_screenRecorder.IsRecording(), IslandCapturePolicy.CanIncludeIslandInCapture(_captureInput.HideChosen, _captureInput.GlassReadsScreen)))
-		{
-			liveActivity = LiveActivity.Recording;
-		}
-		else if (HasNonIdleAgentSession())
-		{
-			liveActivity = LiveActivity.Agent;
-		}
-		else
-		{
-			liveActivity = (_exportFolderWatcher.HasActiveExports() ? LiveActivity.Export : ((_settings.ShowDownloadActivity && _downloadFolderWatcher.HasActiveDownloads()) ? LiveActivity.Download : LiveActivity.None));
-		}
+		bool callActive = _settings.ShowCallActivity && _activeDurationTracker.IsSessionActive;
+		bool recordingActive = DemoRecording || IslandCapturePolicy.ShouldShowRecordingActivity(_screenRecorder.IsRecording(), IslandCapturePolicy.CanIncludeIslandInCapture(_captureInput.HideChosen, _captureInput.GlassReadsScreen));
+		bool agentActive = HasNonIdleAgentSession();
+		bool exportActive = _exportFolderWatcher.HasActiveExports();
+		bool downloadActive = _settings.ShowDownloadActivity && _downloadFolderWatcher.HasActiveDownloads();
 		foreach (IslandWindow islandWindow in _islandWindows)
-			islandWindow.PanelController.SetLiveActivity(liveActivity);
+		{
+			if (islandWindow.PanelController.SetLiveActivities(callActive, recordingActive, agentActive, exportActive, downloadActive))
+				islandWindow.NeedsRedraw = true;
+		}
 		bool showCallPreview = _settings.CameraEnabled && _callPreview && _islandWindows.Any((IslandWindow expandedWindow) => !expandedWindow.IsHidden && expandedWindow.PanelController.Mode == IslandMode.Expanded && expandedWindow.PanelController.CurrentPanel == CardPanel.Call);
 		if (_callPreview && !_islandWindows.Any((IslandWindow callWindow) => callWindow.PanelController.CurrentPanel == CardPanel.Call && (callWindow.PanelController.Mode == IslandMode.Expanded || callWindow.PanelController.IsAnimating)))
 		{

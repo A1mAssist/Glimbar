@@ -14,6 +14,13 @@ internal sealed partial class IslandController
 			case IslandHit.Pet:
 				window.PokePet(_uptimeStopwatch.Elapsed.TotalSeconds);
 				break;
+			case IslandHit.Companion:
+				if (window.PanelController.SwapCompanion())
+				{
+					window.Renderer.StartPressBounce(IslandHit.Companion);
+					window.NeedsRedraw = true;
+				}
+				break;
 			case IslandHit.Tab:
 				window.PanelController.SelectPanel((CardPanel)hit.Index);
 				if ((CardPanel)hit.Index != CardPanel.Proxy)

@@ -10,7 +10,10 @@ public sealed partial class IslandRenderer
 	public Hit HitTest(float x, float y)
 	{
 		SKPoint point = ToPanelPoint(x, y);
-		if (_islandPath != null && !_islandPath.Contains(point.X, point.Y)) return Hit.None;
+		bool insideIsland = _islandPath != null && _islandPath.Contains(point.X, point.Y);
+		bool insideCompanion = IsPointInCompanion(point);
+		if (!insideIsland && !insideCompanion) return Hit.None;
+		if (insideCompanion && !insideIsland) return new Hit(IslandHit.Companion, 0);
 		Hit fallback = Hit.None;
 		// Later draws are on top. The body is only clickable through empty space.
 		for (int i = _hitRegions.Count - 1; i >= 0; i--)

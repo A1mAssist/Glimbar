@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Linq;
+using Glimbar.Core.Activities;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Widgets;
 using Glimbar.Platform;
@@ -505,7 +506,7 @@ internal sealed partial class IslandController
 			if (window.IsHidden || window.PanelController.ReduceMotion != side)
 				continue;
 			var controller = window.PanelController;
-			if (controller.Mode == IslandMode.Compact ||
+			if ((controller.Mode == IslandMode.Compact && controller.PrimaryActivity == IslandActivity.Media) ||
 				(controller.Mode == IslandMode.Expanded && controller.CurrentPanel == CardPanel.Media))
 				return true;
 		}

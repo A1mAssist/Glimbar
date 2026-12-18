@@ -40,18 +40,4 @@ public sealed partial class IslandRenderer
 		DrawText(canvas, label, bounds.Right - 14f, bounds.MidY + 4f, SKTextAlign.Right, _captionFont, _textPaint);
 	}
 
-	private void DrawCompactTimer(SKCanvas canvas, float right, float centerY, float opacity, PanelContent content)
-	{
-		FocusTimer timer = content.Timer;
-		string label = FocusTimer.FormatDuration(timer.GetRemaining(content.TimerNow));
-		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
-		DrawText(canvas, label, right - 2f, centerY + 4f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
-		float width = MeasureTextWidth(_monoCaptionFont, label);
-		DrawCircularTimerProgress(canvas, right - width - 12f, centerY, 7f, timer.GetProgress(content.TimerNow), opacity, timer.Phase == TimerPhase.Break);
-	}
-
-	private float MeasureCompactTimer(PanelContent content)
-	{
-		return 2f + MeasureTextWidth(_monoCaptionFont, FocusTimer.FormatDuration(content.Timer.GetRemaining(content.TimerNow))) + 12f + 7f;
-	}
 }
