@@ -46,17 +46,17 @@ internal sealed partial class IslandController
 			{
 				AppLogger.Log($"Volume: the pop-up is shown at {_audioOutputService.VolumeSnapshot.Level:P0}{(_audioOutputService.VolumeSnapshot.Muted ? ", muted" : "")}");
 			}
-			ShowHud(HudKind.Volume, _islandMetrics.HudSeconds, "");
+			_hud.Show(HudKind.Volume, _islandMetrics.HudSeconds, "");
 		}
 	}
 
 	private bool IsVolumeHudActive(double nowSeconds)
 	{
-		if (Volatile.Read(ref _hudRequest)?.Kind == HudKind.Volume)
+		if (_hud.HasPending(HudKind.Volume))
 			return true;
-		if (_hudKind != HudKind.Volume)
+		if (!_hud.IsShowing(HudKind.Volume))
 			return false;
-		if (_hudVisibleUntil > nowSeconds)
+		if (_hud.VisibleUntil > nowSeconds)
 			return true;
 		foreach (IslandWindow window in _islandWindows)
 		{

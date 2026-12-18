@@ -26,7 +26,7 @@ internal sealed partial class IslandController
 				_mediaSession.TogglePlayPause();
 				break;
 			case IslandActionCatalog.Timer:
-				ToggleFocusTimer();
+				_focus.Toggle();
 				break;
 			case IslandActionCatalog.Hide:
 				_hiddenByUser = !_hiddenByUser;
@@ -53,8 +53,8 @@ internal sealed partial class IslandController
 				_reminders.ShowNewReminderInput("");
 				break;
 			case "delete-hovered":
-				if (GetHoveredNotice() is { } hovered)
-					RemoveNotice(hovered);
+				if (_notifications.GetHoveredNotice() is { } hovered)
+					_notifications.RemoveNotice(hovered);
 				break;
 		}
 		InvalidateIsland();

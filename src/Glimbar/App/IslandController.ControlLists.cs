@@ -166,7 +166,7 @@ internal sealed partial class IslandController
 				if (nowSeconds >= valueOrDefault.Item4)
 				{
 					_pair = null;
-					ShowNotification(valueOrDefault.Item2, valueOrDefault.Item3 ? GlimbarLocalization.Translate("It did not connect. See that it is switched on and no more than a room away.") : GlimbarLocalization.Translate("It did not disconnect."), null, 0f, NoticeGlyph.Warning);
+					_notifications.Show(valueOrDefault.Item2, valueOrDefault.Item3 ? GlimbarLocalization.Translate("It did not connect. See that it is switched on and no more than a room away.") : GlimbarLocalization.Translate("It did not disconnect."), null, 0f, NoticeGlyph.Warning);
 					RebuildControlListRows();
 					return;
 				}

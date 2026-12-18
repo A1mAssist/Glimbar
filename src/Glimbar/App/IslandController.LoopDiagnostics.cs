@@ -108,7 +108,7 @@ internal sealed partial class IslandController
 				$" mem={GC.GetTotalMemory(false) / 1048576}MB quiet={now - app._lastInteractionAt:0}s overlay={window.PanelController.OverlayActive}" +
 				$" animating={window.PanelController.IsAnimating}/{window.Renderer.NeedsRedraw} live={(window.Renderer.NeedsAnimationFrame ? window.Renderer.AnimationRequester : "no")}" +
 				$" stats={app.NeedsSystemStats()} downloads={app._downloadFolderWatcher.NeedsPolling()}" +
-				$" call={app._activeDurationTracker.IsSessionActive} timer={app._focusTimer.IsRunning()} hidden={window.IsHidden}" +
+				$" call={app._activeDurationTracker.IsSessionActive} timer={app._focus.IsRunning()} hidden={window.IsHidden}" +
 				$" work={_workTotalMs / passes:0.000}ms/pass [{workPhases}]");
 			_workTotalMs = 0;
 			Array.Clear(_workPhaseMs);

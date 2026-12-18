@@ -160,7 +160,7 @@ internal sealed partial class IslandController
 			{
 				if (!switched)
 				{
-					ShowNotification(GlimbarLocalization.Translate("Audio"), GlimbarLocalization.TranslateFormat("Windows would not switch to {0}.", selectedDevice.Name), null, 0f, NoticeGlyph.Warning);
+					_notifications.Show(GlimbarLocalization.Translate("Audio"), GlimbarLocalization.TranslateFormat("Windows would not switch to {0}.", selectedDevice.Name), null, 0f, NoticeGlyph.Warning);
 				}
 				else if (picker.Kind == DevicePickerKind.Input)
 				{
@@ -181,8 +181,6 @@ internal sealed partial class IslandController
 			return;
 		}
 		NotificationItem notification = new NotificationItem(0u, GlimbarLocalization.Translate("Audio"), "", GlimbarLocalization.Translate("No other output"), GlimbarLocalization.Translate("Only one playback device is active."), null, NoticeGlyph.Audio, null, "", "");
-		_noticeQueue.Enqueue(notification);
-		EnqueueHudNotice(notification, null);
-		ShowHud(HudKind.Notification, _islandMetrics.HudSeconds, "");
+		_notifications.Publish(notification, null, _islandMetrics.HudSeconds);
 	}
 }

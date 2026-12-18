@@ -60,18 +60,17 @@ internal sealed partial class IslandController
 				break;
 
 			case IslandHit.Notification:
-				ActivateCurrentHudNotice();
+				_notifications.ActivateHudNotice();
 				break;
 			case IslandHit.NoticeItem or IslandHit.NoticeOpen or IslandHit.NoticeIcon or IslandHit.NoticeRemove
 				or IslandHit.NoticeStackPrevious or IslandHit.NoticeStackNext or IslandHit.NoticeStackCollapse:
-				HandleNoticeClick(window, hit);
+				_notifications.HandleClick(window, hit);
 				break;
 			case IslandHit.NoticeClear:
-				_selectedNotice = null;
-				_noticeQueue.Clear();
+				_notifications.Clear();
 				break;
 			case IslandHit.NoticeScrollbar:
-				HandleNoticeScrollbarClick(window, y);
+				_notifications.HandleScrollbarClick(window, y);
 				break;
 
 			case IslandHit.TimerToggle or IslandHit.TimerReset or IslandHit.TimerShorter or IslandHit.TimerLonger:
@@ -119,13 +118,6 @@ internal sealed partial class IslandController
 
 		// Stale rows and unhandled hits still need the post-click redraw.
 		_redraw.Request();
-	}
-
-	private void HandleNoticeScrollbarClick(IslandWindow window, float y)
-	{
-		if (_noticePressState?.Press != window.PressOrigin)
-			_noticeScrollOffset = window.Renderer.PageNoticeScroll(y, _noticeScrollOffset);
-		_noticePressState = null;
 	}
 
 	private void HandleCaptureShortcut(IslandWindow window, IslandHit kind)

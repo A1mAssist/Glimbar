@@ -42,8 +42,8 @@ internal sealed partial class IslandController
 	private void RunCaptureJob(CaptureKind kind, IslandCaptureInput input)
 	{
 		bool includeGlass = input.GlassReadsScreen && !input.HideChosen && Volatile.Read(in _requestedCapturePhase) == 0;
-		_showCaptureWarning = !includeGlass && IslandCapturePolicy.ShouldShowGlassCaptureWarning(input.HideChosen, input.GlassReadsScreen, _captureWarningShown);
-		_captureWarningShown |= _showCaptureWarning;
+		_notifications.CaptureWarning = !includeGlass && IslandCapturePolicy.ShouldShowGlassCaptureWarning(input.HideChosen, input.GlassReadsScreen, _captureWarningShown);
+		_captureWarningShown |= _notifications.CaptureWarning;
 		_ = Task.Run(() => RunCaptureAsync(kind, includeGlass));
 	}
 
@@ -74,7 +74,7 @@ internal sealed partial class IslandController
 			catch (Exception ex)
 			{
 				AppLogger.Log("Screenshot failed: " + ex.Message);
-				ShowNotification(GlimbarLocalization.Translate("Screenshot failed"), ex.Message, null, 0f, NoticeGlyph.Warning);
+				_notifications.Show(GlimbarLocalization.Translate("Screenshot failed"), ex.Message, null, 0f, NoticeGlyph.Warning);
 			}
 		}
 
@@ -108,13 +108,13 @@ internal sealed partial class IslandController
 		string text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Glimbar");
 		if (!_screenRecorder.TryStartRecording(text, out string recordingError))
 		{
-			ShowNotification(GlimbarLocalization.Translate("Recording"), recordingError, null, 0f, NoticeGlyph.Warning);
+			_notifications.Show(GlimbarLocalization.Translate("Recording"), recordingError, null, 0f, NoticeGlyph.Warning);
 		}
 		UpdatePerformanceBudget();
 		if (_screenRecorder.IsRecording() && IslandCapturePolicy.ShouldShowGlassCaptureWarning(_captureInput.HideChosen, _captureInput.GlassReadsScreen, _captureWarningShown))
 		{
 			_captureWarningShown = true;
-			ShowNotification(GlimbarLocalization.Translate("Recording"), GetCaptureGlassWarning(), null, 0f, NoticeGlyph.Warning);
+			_notifications.Show(GlimbarLocalization.Translate("Recording"), GetCaptureGlassWarning(), null, 0f, NoticeGlyph.Warning);
 		}
 	}
 

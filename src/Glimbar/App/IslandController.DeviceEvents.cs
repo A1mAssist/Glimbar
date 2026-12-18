@@ -17,14 +17,14 @@ internal sealed partial class IslandController
 			switch (powerEvent)
 			{
 				case PowerEvent.PluggedIn:
-					ShowHud(HudKind.Charging, _islandMetrics.BatteryHudSeconds, "");
+					_hud.Show(HudKind.Charging, _islandMetrics.BatteryHudSeconds, "");
 					break;
 				case PowerEvent.Unplugged:
-					ShowHud(HudKind.Unplugged, _islandMetrics.BatteryHudSeconds, "");
+					_hud.Show(HudKind.Unplugged, _islandMetrics.BatteryHudSeconds, "");
 					break;
 				case PowerEvent.LowBattery:
 				case PowerEvent.CriticalBattery:
-					ShowHud(HudKind.LowBattery, _islandMetrics.BatteryHudSeconds * 2f, "");
+					_hud.Show(HudKind.LowBattery, _islandMetrics.BatteryHudSeconds * 2f, "");
 					break;
 				default:
 					InvalidateIsland();
@@ -37,15 +37,15 @@ internal sealed partial class IslandController
 	{
 		if (bluetoothEvent != BluetoothEvent.BatteryChanged)
 		{
-			bool canNotify = _notificationRateLimiter.TryAcquire(device.Id, (double)Environment.TickCount64 / 1000.0);
-			if (_notificationRateLimiter.RateLimited)
+			var (canNotify, rateLimited) = _notifications.TryAcquireNotification(device.Id, (double)Environment.TickCount64 / 1000.0);
+			if (rateLimited)
 			{
 				AppLogger.Log($"Bluetooth: {device.Name} keeps connecting and disconnecting; its notices are left out until it has been still for {15.0:0} minutes");
 			}
 			if (canNotify && _settings.ShowBluetoothHud)
 			{
 				_connectedBluetoothDevice = device;
-				ShowHud((bluetoothEvent == BluetoothEvent.Connected) ? HudKind.DeviceConnected : HudKind.DeviceDisconnected, _islandMetrics.BatteryHudSeconds, "");
+				_hud.Show((bluetoothEvent == BluetoothEvent.Connected) ? HudKind.DeviceConnected : HudKind.DeviceDisconnected, _islandMetrics.BatteryHudSeconds, "");
 			}
 		}
 	}
@@ -54,9 +54,7 @@ internal sealed partial class IslandController
 	{
 		string? text = PowerModeService.CycleToNextMode();
 		NotificationItem notification = new NotificationItem(0u, GlimbarLocalization.Translate("Power"), "", text ?? GlimbarLocalization.Translate("Power mode unavailable"), (text == null) ? GlimbarLocalization.Translate("This PC has no power mode slider.") : GlimbarLocalization.Translate("Windows power mode"), null, NoticeGlyph.Power, null, "", "");
-		_noticeQueue.Enqueue(notification);
-		EnqueueHudNotice(notification, null);
-		ShowHud(HudKind.Notification, _islandMetrics.HudSeconds, "");
+		_notifications.Publish(notification, null, _islandMetrics.HudSeconds);
 	}
 
 	private (int Seconds, string Language, string Text) _batteryEstimate;
@@ -125,9 +123,7 @@ internal sealed partial class IslandController
 					InvalidateIsland();
 				}
 			};
-			_noticeQueue.Enqueue(notification, action);
-			EnqueueHudNotice(notification, action);
-			ShowHud(HudKind.Notification, 10f, "");
+			_notifications.Publish(notification, action, 10f);
 		}
 	}
 
@@ -158,7 +154,7 @@ internal sealed partial class IslandController
 			if (_settings.ShowLockKeysHud && !IsOverlayStripVisible())
 			{
 				_lastLockChange = valueOrDefault;
-				ShowHud(HudKind.LockKey, _islandMetrics.HudSeconds, "");
+				_hud.Show(HudKind.LockKey, _islandMetrics.HudSeconds, "");
 			}
 		}
 	}

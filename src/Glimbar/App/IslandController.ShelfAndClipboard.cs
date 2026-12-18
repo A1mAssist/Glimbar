@@ -111,7 +111,7 @@ internal sealed partial class IslandController
 							: $"{GlimbarLocalization.Translate("Files")}: {selectedPaths.Count}";
 						PostToMainThread(() =>
 						{
-							ShowNotification(GlimbarLocalization.Translate("Copied"), notificationLabel, null, 0f, NoticeGlyph.Files);
+							_notifications.Show(GlimbarLocalization.Translate("Copied"), notificationLabel, null, 0f, NoticeGlyph.Files);
 						});
 					}
 					catch (Exception exception) when (exception is ExternalException or IOException)
@@ -119,7 +119,7 @@ internal sealed partial class IslandController
 						AppLogger.Log("Copy shelf files: " + exception.Message);
 						PostToMainThread(() =>
 						{
-							ShowNotification(GlimbarLocalization.Translate("Could not copy"), exception.Message, null, 0f, NoticeGlyph.Warning);
+							_notifications.Show(GlimbarLocalization.Translate("Could not copy"), exception.Message, null, 0f, NoticeGlyph.Warning);
 						});
 					}
 				});
@@ -174,12 +174,12 @@ internal sealed partial class IslandController
 		ScreenColor? sampledColor = ScreenPixelSampler.GetColorAtCursor();
 		if (!sampledColor.HasValue)
 		{
-			ShowNotification(GlimbarLocalization.Translate("Colour"), GlimbarLocalization.Translate("That spot could not be read."), null, 0f, NoticeGlyph.Colour);
+			_notifications.Show(GlimbarLocalization.Translate("Colour"), GlimbarLocalization.Translate("That spot could not be read."), null, 0f, NoticeGlyph.Colour);
 			return;
 		}
 		ScreenColor copiedColor = (_screenColour = sampledColor.GetValueOrDefault());
 		_clipboardHistoryStore.TryCopyText(copiedColor.Hex);
-		ShowHud(HudKind.Color, _islandMetrics.HudSeconds + 1f, "");
+		_hud.Show(HudKind.Color, _islandMetrics.HudSeconds + 1f, "");
 	}
 
 	private void HandleMediaShelfItem(IReadOnlyList<ShelfItem> items)
@@ -198,7 +198,7 @@ internal sealed partial class IslandController
 			string text = await MediaFileClassifier.DescribeMediaFile(mediaItem.Path);
 			if (text.Length > 0)
 			{
-				ShowNotification(mediaItem.Name, text, null, 0f, NoticeGlyph.Media);
+				_notifications.Show(mediaItem.Name, text, null, 0f, NoticeGlyph.Media);
 			}
 		});
 	}

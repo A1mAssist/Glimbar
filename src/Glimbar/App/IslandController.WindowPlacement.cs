@@ -81,9 +81,9 @@ internal sealed partial class IslandController
 			AppSettings settings = _settings with { };
 			settings.HasSeenExclusiveHint = true;
 			_settingsStore.Replace(settings);
-			RunAfterDelay(800, () =>
+			_hud.RunAfterDelay(800, () =>
 			{
-				ShowNotification(GlimbarLocalization.Translate("Game strip not showing?"), GlimbarLocalization.Translate("Set the game to borderless or windowed fullscreen."), null, _islandMetrics.HudSeconds + 6f, NoticeGlyph.Warning);
+				_notifications.Show(GlimbarLocalization.Translate("Game strip not showing?"), GlimbarLocalization.Translate("Set the game to borderless or windowed fullscreen."), null, _islandMetrics.HudSeconds + 6f, NoticeGlyph.Warning);
 			});
 		}
 	}

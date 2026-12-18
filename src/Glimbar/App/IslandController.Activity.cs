@@ -97,7 +97,7 @@ internal sealed partial class IslandController
 			_mutedMicNoticeShown = true;
 			string text = ((micSnapshot.App.Length > 0) ? micSnapshot.App : GlimbarLocalization.Translate("An app"));
 			AppLogger.Log("Muted-mic notice: " + ((micSnapshot.App.Length > 0) ? micSnapshot.App : "an app") + " is listening to a muted mic");
-			ShowNotification(GlimbarLocalization.Translate("Your mic is muted"), GlimbarLocalization.TranslateFormat("{0} is listening but hears nothing. Click to unmute.", text), () =>
+			_notifications.Show(GlimbarLocalization.Translate("Your mic is muted"), GlimbarLocalization.TranslateFormat("{0} is listening but hears nothing. Click to unmute.", text), () =>
 			{
 				PostToMainThread(() =>
 				{
@@ -125,7 +125,7 @@ internal sealed partial class IslandController
 			AppLogger.Log("Microphone is now " + (micSnapshot.Muted ? "muted" : "live"));
 			if (_settings.ShowMicHud)
 			{
-				ShowHud(micSnapshot.Muted ? HudKind.MicMuted : HudKind.MicLive, _islandMetrics.HudSeconds, "");
+				_hud.Show(micSnapshot.Muted ? HudKind.MicMuted : HudKind.MicLive, _islandMetrics.HudSeconds, "");
 			}
 		}
 		InvalidateIsland();
@@ -135,7 +135,7 @@ internal sealed partial class IslandController
 	{
 		if (_settings.ShowDownloadActivity)
 		{
-			ShowHud(HudKind.DownloadDone, _islandMetrics.HudSeconds + 1f, name);
+			_hud.Show(HudKind.DownloadDone, _islandMetrics.HudSeconds + 1f, name);
 		}
 	}
 }

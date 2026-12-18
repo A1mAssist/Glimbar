@@ -340,7 +340,7 @@ internal sealed partial class IslandController
 	{
 		_taskbarPreviewController?.ClosePreviewWindow(windowHandle);
 		_taskbarShellHost?.CloseTaskWindow(windowHandle);
-		RunAfterDelay(3000, () =>
+		_hud.RunAfterDelay(3000, () =>
 		{
 			_taskbarPreviewController?.ResolvePreviewWindowClose(windowHandle);
 			InvalidateIsland();

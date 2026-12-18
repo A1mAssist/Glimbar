@@ -40,28 +40,15 @@ internal sealed partial class IslandController
 		switch (kind)
 		{
 			case IslandHit.TimerToggle:
-				ToggleFocusTimer();
+				_focus.Toggle();
 				break;
 			case IslandHit.TimerReset:
-				_focusTimer.Reset();
-				ForEachCardPanel(panel => panel.SetFocusTimerActive(false));
-				InvalidateWidgetTileCache(WidgetTiles.Timer);
+				_focus.Reset();
 				break;
 			case IslandHit.TimerShorter:
 			case IslandHit.TimerLonger:
-				AdjustFocusDuration(roundUp: kind == IslandHit.TimerLonger);
+				_focus.AdjustDuration(roundUp: kind == IslandHit.TimerLonger);
 				break;
 		}
-	}
-
-	private void AdjustFocusDuration(bool roundUp)
-	{
-		if (_focusTimer.IsActive())
-			return;
-
-		int minutes = FocusTimer.RoundMinutes(_focusTimer.FocusSeconds / 60, roundUp);
-		_focusTimer.FocusSeconds = minutes * 60;
-		InvalidateWidgetTileCache(WidgetTiles.Timer);
-		_pendingSettingsUpdates.Enqueue(settings => settings with { FocusMinutes = minutes });
 	}
 }

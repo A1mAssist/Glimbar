@@ -77,7 +77,7 @@ internal sealed partial class IslandController
 		if (!ReferenceEquals(shelfItems, _shelfItems))
 			_shelfItems = shelfItems;
 		EnsurePanelClipboardSnapshot();
-		var notices = _noticeGroups.Update(_noticeQueue.Snapshot);
+		var notices = _notifications.UpdatePanelNotices();
 		var events = GetPanelCalendarEvents(now);
 		bool fullscreen = false;
 		foreach (IslandWindow window in _islandWindows)
@@ -100,10 +100,10 @@ internal sealed partial class IslandController
 			ClipboardCurrent: _clipboardHistoryStore.CurrentEntryKey,
 			ClipboardCopied: nowSeconds < _clipboardFeedbackUntil ? _copiedClipboardText : null,
 			Notices: notices,
-			NoticesScroll: _noticeScrollOffset,
+			NoticesScroll: _notifications.ScrollOffset,
 			ShelfTabAvailable: _settings.ShelfEnabled,
 			PhoneTabAvailable: _settings.PhoneShare,
-			Timer: _focusTimer,
+			Timer: _focus.Timer,
 			TimerNow: nowSeconds,
 			Events: events,
 			CalendarStatus: GetPanelCalendarStatus(),
@@ -137,12 +137,12 @@ internal sealed partial class IslandController
 			ClipboardFilter: _clipFilter,
 			Snippets: _demo.Mode == "clipboard" && _settings.Snippets.Count == 0 ? DemoCoordinator.Snippets : _settings.Snippets,
 			Extras: BuildWidgetExtras(now),
-			NoticeOpen: _selectedNotice,
+			NoticeOpen: _notifications.SelectedNotice,
 			PrivacyApps: _settings.ShowPrivacyIndicator ? _privacyConsentMonitor.FilteredSensorUses : null,
 			Idle: GetPanelIdleShow(nowSeconds),
 			ShelfSelect: _shelfSelection,
-			NoticeFronts: _noticeGroups.Positions,
-			NoticeExpanded: _noticeGroups.Expanded,
+			NoticeFronts: _notifications.NoticeFronts,
+			NoticeExpanded: _notifications.NoticeExpanded,
 			FrameTimes: fullscreen && _settings.OverlayFrametime ? _fpsCounterPermission.FrameTimes : null,
 			DownloadFraction: GetDownloadFraction(nowSeconds),
 			Proxy: _demo.Mode == "proxy" ? ProxyCoordinator.CreateDemoSnapshot(nowSeconds) : _proxyCoordinator.Snapshot,

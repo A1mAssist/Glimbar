@@ -72,9 +72,9 @@ internal sealed partial class IslandController
 		List<TrayMenuItem> list = new List<TrayMenuItem>();
 		list.Add(new TrayMenuItem(TrayMenuNewReminder, GlimbarLocalization.Translate("New reminder…")));
 		string timerLabel;
-		if (_focusTimer.IsActive())
+		if (_focus.IsActive())
 		{
-			timerLabel = (_focusTimer.IsPaused ? GlimbarLocalization.Translate("Resume timer") : GlimbarLocalization.Translate("Pause timer"));
+			timerLabel = (_focus.IsPaused ? GlimbarLocalization.Translate("Resume timer") : GlimbarLocalization.Translate("Pause timer"));
 		}
 		else
 		{
@@ -155,7 +155,7 @@ internal sealed partial class IslandController
 				_reminders.ShowNewReminderInput("");
 				break;
 			case TrayMenuFocusTimer:
-				ToggleFocusTimer();
+				_focus.Toggle();
 				break;
 			case TrayMenuPhoneShare:
 				_hiddenByUser = false;
@@ -174,7 +174,7 @@ internal sealed partial class IslandController
 					RequestShutdown("restarting from the tray menu");
 					return;
 				}
-				ShowNotification(GlimbarLocalization.Translate("Restart Glimbar"),
+				_notifications.Show(GlimbarLocalization.Translate("Restart Glimbar"),
 					GlimbarLocalization.Translate("Could not restart Glimbar. Quit and open it again."),
 					null, 0f, NoticeGlyph.Warning);
 				break;

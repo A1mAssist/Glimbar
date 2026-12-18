@@ -133,7 +133,7 @@ internal sealed partial class IslandController
 		_ = _mediaSession.InitializeAsync();
 		WindowServices.Icons.WarmUpInstalledAppIconsFromKeptPins();
 		WindowServices.StartMenu.AppLauncher.WarmUpCatalog();
-		RunAfterDelay(IsLowEndHardware ? 15000 : 2500, () =>
+		_hud.RunAfterDelay(IsLowEndHardware ? 15000 : 2500, () =>
 		{
 			AppSettings settings = _settings;
 			if (settings.OwnStart)
@@ -144,7 +144,7 @@ internal sealed partial class IslandController
 			AppLogger.Log($"Low-end PC ({Environment.ProcessorCount} logical processors, {(double)System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824.0:0.0} GB): lighter background work");
 			ScreenCaptureService.QualityScale = 0.5;
 		}
-		RunAfterDelay(IsLowEndHardware ? 60000 : 8000, () =>
+		_hud.RunAfterDelay(IsLowEndHardware ? 60000 : 8000, () =>
 		{
 			FpsCounterPermission.StartPermissionCheck();
 			StartupRegistration.QueueStateRefresh();
@@ -187,7 +187,7 @@ internal sealed partial class IslandController
 			{
 				if (_settings.ShowBrightnessHud && !HasOpenControlsPanel())
 				{
-					ShowHud(HudKind.Brightness, _islandMetrics.HudSeconds, "");
+					_hud.Show(HudKind.Brightness, _islandMetrics.HudSeconds, "");
 				}
 			});
 		};
@@ -248,12 +248,10 @@ internal sealed partial class IslandController
 		{
 			_clipboardScroll = 0f;
 		};
-		_clipboardHistoryStore.ItemCopied += HandleClipboardCopied;
+		_clipboardHistoryStore.ItemCopied += _notifications.HandleClipboardCopied;
 		_clipboardHistoryStore.RetentionPeriod = TimeSpan.FromHours(Math.Clamp(_settings.ClipboardKeepHours, 1, 720));
 		_clipboardHistoryStore.HistorySize = Math.Clamp(_settings.ClipboardHistorySize, 3, 50);
 		_clipboardHistoryStore.Load();
-		_noticeQueue.NoticeEnqueued += () => _noticeScrollOffset = 0f;
-		_noticeQueue.Changed += InvalidateIsland;
 	}
 
 	private void SubscribeHotkeysAndWidgets(IslandWindow window)

@@ -15,12 +15,7 @@ internal sealed partial class IslandController
 	{
 		if (hit.Kind == IslandHit.NoticeScrollbar)
 		{
-			if (_noticePressState is not { } drag || drag.Press != window.PressOrigin)
-			{
-				drag = (window.PressOrigin, _noticeScrollOffset);
-				_noticePressState = drag;
-			}
-			_noticeScrollOffset = window.Renderer.DragNoticeScroll(drag.Press.Y, y, drag.From);
+			_notifications.DragScrollbar(window, y);
 			InvalidateIsland();
 			return;
 		}
@@ -75,9 +70,9 @@ internal sealed partial class IslandController
 		{
 			delta = -delta;
 		}
-		if (window.PanelController.Mode == IslandMode.Hud && _hudKind == HudKind.Notification)
+		if (window.PanelController.Mode == IslandMode.Hud && _hud.IsShowing(HudKind.Notification))
 		{
-			AccumulateNoticeWheel(delta);
+			_notifications.HandleHudWheel(delta);
 			return;
 		}
 		if (window.PanelController.Mode != IslandMode.Expanded)
@@ -124,7 +119,7 @@ internal sealed partial class IslandController
 			if (window.PanelController.CurrentPanel == CardPanel.Notifications && ScrollGeometry.CanScroll(contentHeight, viewportHeight))
 			{
 				_panelWheelRemainder = 0;
-				_noticeScrollOffset = ScrollGeometry.ScrollByWheel(_noticeScrollOffset, delta, 52f, contentHeight, viewportHeight);
+				_notifications.ScrollPanel(delta, contentHeight, viewportHeight);
 			}
 			else
 			{
@@ -162,7 +157,7 @@ internal sealed partial class IslandController
 				_redraw.Request();
 				return;
 			}
-			if (!ScrollNoticeGroup(window, delta) && ScrollShelfOrClipboard(window, (float)delta / 120f))
+			if (!_notifications.ScrollGroup(window, delta) && ScrollShelfOrClipboard(window, (float)delta / 120f))
 			{
 				_redraw.Request();
 			}

@@ -53,7 +53,7 @@ internal sealed partial class IslandController
 					if (!(_pair?.Key != device.Id))
 					{
 						_pair = null;
-						ShowNotification(device.Name, GlimbarLocalization.Translate("Windows would not do that for this device."), null, 0f, NoticeGlyph.Warning);
+						_notifications.Show(device.Name, GlimbarLocalization.Translate("Windows would not do that for this device."), null, 0f, NoticeGlyph.Warning);
 						RebuildControlListRows();
 					}
 				});

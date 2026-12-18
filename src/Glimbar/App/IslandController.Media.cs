@@ -211,7 +211,7 @@ internal sealed partial class IslandController
 				&& window.PanelController.PrimaryActivity == IslandActivity.Media;
 		}
 		MediaSnapshot media = _mediaSession.Snapshot;
-		bool spectrumActive = compactVisualizerVisible && !_focusTimer.IsActive() && media.HasSession && media.IsPlaying;
+		bool spectrumActive = compactVisualizerVisible && !_focus.IsActive() && media.HasSession && media.IsPlaying;
 		_audioSpectrumMonitor.Update(spectrumActive);
 		Span<float> spectrum = stackalloc float[AudioSpectrumMonitor.BandCount];
 		bool hasSpectrum = spectrumActive && _audioSpectrumMonitor.TryCopyBands(spectrum);
@@ -260,6 +260,6 @@ internal sealed partial class IslandController
 				window.NeedsRedraw = true;
 			}
 		}
-		_globalHotkeyService.SetDeleteHotkeyEnabled(GetHoveredNotice() is not null);
+		_globalHotkeyService.SetDeleteHotkeyEnabled(_notifications.GetHoveredNotice() is not null);
 	}
 }

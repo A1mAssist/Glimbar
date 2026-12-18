@@ -24,25 +24,25 @@ internal sealed partial class IslandController
 		_exportFolderWatcher.RefreshRequested += InvalidateIsland;
 		_exportFolderWatcher.ExportCompleted += (ExportDone export) =>
 		{
-			ShowNotification(GlimbarLocalization.Translate("Export done"), GlimbarLocalization.TranslateFormat("{0}, {1} in {2}", export.Name, PartialFileMonitor.FormatBytes(export.Bytes), GrowingFileMonitor.FormatDuration(export.Seconds)), null, 0f, NoticeGlyph.Media);
+			_notifications.Show(GlimbarLocalization.Translate("Export done"), GlimbarLocalization.TranslateFormat("{0}, {1} in {2}", export.Name, PartialFileMonitor.FormatBytes(export.Bytes), GrowingFileMonitor.FormatDuration(export.Seconds)), null, 0f, NoticeGlyph.Media);
 		};
 		_shelfService.ItemsAdded += HandleMediaShelfItem;
 		_shelfService.ItemsSkipped += (int itemCount) =>
 		{
-			ShowNotification(GlimbarLocalization.TranslateFormat("The shelf holds {0} files", 12), (itemCount == 1) ? GlimbarLocalization.Translate("1 file was left out.") : GlimbarLocalization.TranslateFormat("{0} files were left out.", itemCount), null, 0f, NoticeGlyph.Warning);
+			_notifications.Show(GlimbarLocalization.TranslateFormat("The shelf holds {0} files", 12), (itemCount == 1) ? GlimbarLocalization.Translate("1 file was left out.") : GlimbarLocalization.TranslateFormat("{0} files were left out.", itemCount), null, 0f, NoticeGlyph.Warning);
 		};
 		_screenRecorder.RecordingStateChanged += InvalidateIsland;
 		StartCaptureLibraryWatchers();
 		_screenRecorder.AudioWarning += (string recordingError) =>
 		{
-			ShowNotification(GlimbarLocalization.Translate("Recording"), recordingError, null, 0f, NoticeGlyph.Warning);
+			_notifications.Show(GlimbarLocalization.Translate("Recording"), recordingError, null, 0f, NoticeGlyph.Warning);
 		};
 		_screenRecorder.RecordingCompleted += (string recordingPath, string? error) =>
 		{
 			_captureLibraryWatcher.Refresh();
 			if (error != null)
 			{
-				ShowNotification(GlimbarLocalization.Translate("Recording failed"), error, null, 0f, NoticeGlyph.Warning);
+				_notifications.Show(GlimbarLocalization.Translate("Recording failed"), error, null, 0f, NoticeGlyph.Warning);
 			}
 			else
 			{
@@ -50,7 +50,7 @@ internal sealed partial class IslandController
 				InvalidateIsland();
 			}
 		};
-		_notifyEndpoint.NotificationRequested += HandleNotifyRequest;
+		_notifyEndpoint.NotificationRequested += _notifications.HandleNotifyRequest;
 		_agents.Wire(_notifyEndpoint);
 		_notifyEndpoint.TileReceived += HandleTilePayload;
 		_notifyEndpoint.ShelfPathReceived += (string droppedFilePath) =>
@@ -79,7 +79,7 @@ internal sealed partial class IslandController
 			{
 				_priceTicker = new PriceTicker();
 				_priceTicker.QuotesChanged += InvalidateIsland;
-				_priceTicker.AlertTriggered += symbol => ShowNotification(GlimbarLocalization.Translate("Price alert"), symbol, null, 0f, NoticeGlyph.Chart);
+				_priceTicker.AlertTriggered += symbol => _notifications.Show(GlimbarLocalization.Translate("Price alert"), symbol, null, 0f, NoticeGlyph.Chart);
 				_priceTicker.SetWidgetPanelVisible(IsWidgetPanelVisible());
 			}
 			_priceTicker.ConfigureSymbolsAndAlerts(expression);
@@ -99,9 +99,7 @@ internal sealed partial class IslandController
 			string message = payload.Detail.Length > 0 ? $"{payload.Value}, {payload.Detail}" : payload.Value;
 			var notification = new NotificationItem(0u, GlimbarLocalization.Translate("Script"), "", payload.Title,
 				message, null, NoticeGlyph.None, null, "", "");
-			_noticeQueue.Enqueue(notification);
-			EnqueueHudNotice(notification, null);
-			ShowHud(HudKind.Notification, 5f, "");
+			_notifications.Publish(notification, null, 5f);
 		}
 		InvalidateIsland();
 	}
@@ -210,22 +208,22 @@ internal sealed partial class IslandController
 		while (_incomingPhoneFiles.TryDequeue(out var path))
 		{
 			AddIncomingShelfFile(path);
-			ShowNotification(GlimbarLocalization.Translate("From your phone"),
+			_notifications.Show(GlimbarLocalization.Translate("From your phone"),
 				GlimbarLocalization.TranslateFormat("{0} is on the shelf", Path.GetFileName(path)), null, 0f, NoticeGlyph.Phone);
 		}
 		while (_pendingCaptureNotices.TryDequeue(out var notice))
-			ShowCaptureSavedNotice(notice.Path, notice.Kind, notice.Folder);
+			_notifications.ShowCaptureSaved(notice.Path, notice.Kind, notice.Folder);
 		while (_droppedFiles.TryDequeue(out var droppedPath))
 		{
 			AddIncomingShelfFile(droppedPath);
 			if (!MediaFileClassifier.IsMediaFile(droppedPath) || !_settings.MediaInfoOnDrop)
-				ShowNotification(GlimbarLocalization.Translate("On the shelf"), Path.GetFileName(droppedPath), null, 0f, NoticeGlyph.Files);
+				_notifications.Show(GlimbarLocalization.Translate("On the shelf"), Path.GetFileName(droppedPath), null, 0f, NoticeGlyph.Files);
 		}
 		while (_incomingClipboardTexts.TryDequeue(out var text))
 		{
 			if (!_clipboardHistoryStore.TryCopyText(text)) continue;
 			string preview = text.Length > 60 ? IslandRenderer.PreviewPrefix(text, 60) + "…" : text;
-			ShowNotification(GlimbarLocalization.Translate("From your phone"),
+			_notifications.Show(GlimbarLocalization.Translate("From your phone"),
 				GlimbarLocalization.TranslateFormat("On the clipboard: {0}", preview), null, 0f, NoticeGlyph.Phone);
 		}
 	}
