@@ -103,10 +103,7 @@ internal sealed class IslandRuntimeComposition
 		return runtime;
 	}
 
-	private BarInputs UpdateBarInputs(double nowSeconds, out bool changed) => _taskbarScenes.UpdateBarInputs(nowSeconds, out changed);
 	private BarPins GetBarPins() => _taskbarLayout.GetBarPins();
-	internal TaskbarScene BuildTaskbarScene(BarInputs inputs) => _taskbarScenes.BuildTaskbarScene(inputs);
-	private List<TaskbarApp> BuildAppsForMonitor(BarInputs inputs, TaskbarOverlayController? bar) => _taskbarScenes.BuildAppsForMonitor(inputs, bar);
 
 	private static int IndexOfTaskbarApp(TaskbarScene scene, string appKey) => TaskbarPreviewCoordinator.IndexOfTaskbarApp(scene, appKey);
 	private void ResetTaskbarHover(string? title = null) => _taskbarPreviews.ResetTaskbarHover(title);
@@ -320,11 +317,7 @@ internal sealed class IslandRuntimeComposition
 			GetSideReservedHeight,
 			ShouldCaptureTaskbarGlass,
 			(rect, point) => rect.ContainsPoint(point.X, point.Y),
-			taskbarInput,
-			BindTaskbarOrdering,
-			BuildTaskbarScene,
-			BuildAppsForMonitor,
-			UpdateBarInputs);
+			taskbarInput);
 		hud = new HudCoordinator(
 			() => _settings,
 			() => uptimeStopwatch.Elapsed.TotalSeconds,
@@ -1339,8 +1332,6 @@ internal sealed class IslandRuntimeComposition
 	private bool ShouldUseCustomTaskbar() => _taskbarLayout.ShouldUseCustomTaskbar();
 
 	private bool ShouldCaptureTaskbarGlass() => _taskbarLayout.ShouldCaptureTaskbarGlass();
-
-	private void BindTaskbarOrdering(TaskbarOverlayController overlay) => _taskbarLayout.BindTaskbarOrdering(overlay);
 
 	private void UpdateFlyoutTrayDrag(FlyoutDragEvent drag) => _taskbarLayout.UpdateFlyoutTrayDrag(drag);
 

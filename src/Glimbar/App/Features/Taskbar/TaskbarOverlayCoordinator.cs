@@ -23,9 +23,6 @@ using BarInputs = Glimbar.App.BarInputs;
 
 namespace Glimbar.App.Features.Taskbar;
 
-internal delegate BarInputs UpdateTaskbarBarInputs(double nowSeconds, out bool changed);
-internal delegate void TickTaskbarPreviewHandler(double nowSeconds, float frameDeltaSeconds, bool hasOpenFlyout, ref bool anyWindowDirty);
-
 internal sealed class TaskbarOverlayCoordinator : IDisposable
 {
 	private const double HiddenTaskbarMaintenanceSeconds = 1.0;
@@ -51,10 +48,6 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	private readonly Func<bool> _shouldCaptureTaskbarGlass;
 	private readonly Func<NativeRect, (int X, int Y), bool> _rectContainsPoint;
 	private readonly TaskbarInputCoordinator _taskbarInput;
-	private readonly Action<TaskbarOverlayController> _bindTaskbarOrdering;
-	private readonly Func<BarInputs, TaskbarScene> _buildTaskbarScene;
-	private readonly Func<BarInputs, TaskbarOverlayController?, List<TaskbarApp>> _buildAppsForMonitor;
-	private readonly UpdateTaskbarBarInputs _updateBarInputs;
 	// These collaborators are built later in composition and read the coordinator back lazily, so they attach after construction.
 	private QuickSettingsCoordinator _quickSettings = null!;
 	private TaskbarLayoutCoordinator _taskbarLayout = null!;
@@ -118,11 +111,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		Func<MonitorInfo, IslandSide, int> getSideReservedHeight,
 		Func<bool> shouldCaptureTaskbarGlass,
 		Func<NativeRect, (int X, int Y), bool> rectContainsPoint,
-		TaskbarInputCoordinator taskbarInput,
-		Action<TaskbarOverlayController> bindTaskbarOrdering,
-		Func<BarInputs, TaskbarScene> buildTaskbarScene,
-		Func<BarInputs, TaskbarOverlayController?, List<TaskbarApp>> buildAppsForMonitor,
-		UpdateTaskbarBarInputs updateBarInputs)
+		TaskbarInputCoordinator taskbarInput)
 	{
 		_settingsStore = settingsStore;
 		_nowSeconds = nowSeconds;
@@ -145,10 +134,6 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		_shouldCaptureTaskbarGlass = shouldCaptureTaskbarGlass;
 		_rectContainsPoint = rectContainsPoint;
 		_taskbarInput = taskbarInput;
-		_bindTaskbarOrdering = bindTaskbarOrdering;
-		_buildTaskbarScene = buildTaskbarScene;
-		_buildAppsForMonitor = buildAppsForMonitor;
-		_updateBarInputs = updateBarInputs;
 	}
 
 	internal void AttachCollaborators(
@@ -297,7 +282,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				_taskbarInput.ActivateTaskbarSlot(overlay, hoveredSlot);
 			};
 			overlay.IsPinnedSlot = (TaskbarSlot runningSlot) => _taskbarInput.IsTaskbarAppRunning(overlay, runningSlot);
-			_bindTaskbarOrdering(overlay);
+			_taskbarLayout.BindTaskbarOrdering(overlay);
 			overlay.PinReorderRequested += (int fromIndex, int toIndex) =>
 			{
 				_lastTaskbarOverlay = overlay;
@@ -377,7 +362,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 					_taskbarInput.ActivateTaskbarSlot(overlay, clickedSlot);
 				};
 				overlay.IsPinnedSlot = (TaskbarSlot runningSlot) => _taskbarInput.IsTaskbarAppRunning(overlay, runningSlot);
-				_bindTaskbarOrdering(overlay);
+				_taskbarLayout.BindTaskbarOrdering(overlay);
 				overlay.PinReorderRequested += (int fromIndex, int toIndex) =>
 				{
 					_lastTaskbarOverlay = overlay;
@@ -654,7 +639,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			if (HasVisibleTaskbarOverlay() || menuOrFlyoutOpen ||
 			_taskbarPreviews.Controller?.IsOpenOrOnScreen() == true || _taskbarPreviews.IsTaskbarPreviewAnimating())
 			{
-				inputs = _updateBarInputs(nowSeconds, out sceneChanged);
+				inputs = _scenes.UpdateBarInputs(nowSeconds, out sceneChanged);
 			}
 			diagnostics.WorkPhase(22);
 			if (sceneChanged && inputs is not null)
@@ -739,7 +724,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	private void RefreshTaskbarScenes(TaskbarOverlayController primary, BarInputs inputs)
 	{
 		bool reuseApps = TaskbarSceneCoordinator.CanReuseTaskbarApps(_barInputs, inputs);
-		TaskbarScene nextScene = _buildTaskbarScene(inputs);
+			TaskbarScene nextScene = _scenes.BuildTaskbarScene(inputs);
 		bool reuseLayout = TaskbarSceneCoordinator.CanReuseTaskbarLayout(_taskbarScene, nextScene);
 		_taskbarScene = nextScene;
 		if (reuseLayout)
@@ -755,7 +740,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		{
 			var apps = _taskbarProgressMode == TaskProgressVisibility.AllScreens ? _taskbarScene.Apps
 				: reuseApps && _taskbarScenesByOverlay.TryGetValue(bar, out var previous) ? previous.Apps
-				: _buildAppsForMonitor(inputs, bar);
+				: _scenes.BuildAppsForMonitor(inputs, bar);
 			var scene = _taskbarScene with { Apps = apps, Tray = Array.Empty<TrayIconState>() };
 			bool reuseBarLayout = _taskbarScenesByOverlay.TryGetValue(bar, out var oldScene) && TaskbarSceneCoordinator.CanReuseTaskbarLayout(oldScene, scene);
 			_taskbarScenesByOverlay[bar] = scene;
