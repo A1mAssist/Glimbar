@@ -583,16 +583,13 @@ internal sealed class IslandRuntimeComposition
 			notifications,
 			WindowServices.Settings);
 		shelf = new ShelfCoordinator(
-			() => _settings,
-			() => _islandWindows,
-			() => IslandWindow,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			() => _redraw.Request(),
+			_settingsStore,
+			_islandWindows,
+			uptimeStopwatch,
 			InvalidateIsland,
 			PostToMainThread,
-			notifications.Show,
-			(window, fromPhone, nowSeconds) => phoneShare!.Open(window, fromPhone, nowSeconds),
-			paths => shareSheetService.ShowShareSheet(paths));
+			notifications,
+			shareSheetService);
 		capture = new CaptureCoordinator(
 			() => _settings,
 			() => _islandWindows,
@@ -1029,6 +1026,7 @@ internal sealed class IslandRuntimeComposition
 			_wallpaper,
 			_widgets);
 		audio.AttachCollaborators(demo, _controlList, activity, _frameLoop.Redraw);
+		shelf.AttachCollaborators(_frameLoop.Redraw, phoneShare);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,

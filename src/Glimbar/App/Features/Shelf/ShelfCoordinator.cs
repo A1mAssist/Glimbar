@@ -1,11 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
+using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.PhoneShare;
+using Glimbar.App.Runtime;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Windows;
@@ -19,17 +23,17 @@ namespace Glimbar.App.Features.Shelf;
 
 internal sealed class ShelfCoordinator : IDisposable
 {
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<IReadOnlyList<IslandWindow>> _windows;
-	private readonly Func<IslandWindow> _primaryWindow;
-	private readonly Func<double> _uptimeSeconds;
-	private readonly Action _requestRedraw;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly IReadOnlyList<IslandWindow> _windows;
+	private readonly Stopwatch _uptimeStopwatch;
 	private readonly Action _invalidateIsland;
 	private readonly Action<Action> _postToMainThread;
-	private readonly Action<string, string, Action?, float, NoticeGlyph> _showNotification;
-	private readonly Action<IslandWindow, bool, double> _openPhoneShare;
-	private readonly Action<string[]> _showShareSheet;
+	private readonly NotificationCoordinator _notifications;
+	private readonly ShareSheetService _shareSheet;
 	private readonly Func<string, SKImage?> _thumbnailProvider;
+	// Built after this coordinator; shelf events only arrive once the runtime is wired.
+	private RedrawRequest _redraw = null!;
+	private PhoneShareCoordinator _phoneShare = null!;
 
 	private readonly ShelfService _service = new();
 	private readonly ShelfThumbnailCache _thumbnails = new();
@@ -42,28 +46,28 @@ internal sealed class ShelfCoordinator : IDisposable
 	private volatile ShelfSelection _selection = ShelfSelection.Empty;
 
 	internal ShelfCoordinator(
-		Func<AppSettings> settings,
-		Func<IReadOnlyList<IslandWindow>> windows,
-		Func<IslandWindow> primaryWindow,
-		Func<double> uptimeSeconds,
-		Action requestRedraw,
+		RuntimeSettingsStore settingsStore,
+		IReadOnlyList<IslandWindow> windows,
+		Stopwatch uptimeStopwatch,
 		Action invalidateIsland,
 		Action<Action> postToMainThread,
-		Action<string, string, Action?, float, NoticeGlyph> showNotification,
-		Action<IslandWindow, bool, double> openPhoneShare,
-		Action<string[]> showShareSheet)
+		NotificationCoordinator notifications,
+		ShareSheetService shareSheet)
 	{
-		_settings = settings;
+		_settingsStore = settingsStore;
 		_windows = windows;
-		_primaryWindow = primaryWindow;
-		_uptimeSeconds = uptimeSeconds;
-		_requestRedraw = requestRedraw;
+		_uptimeStopwatch = uptimeStopwatch;
 		_invalidateIsland = invalidateIsland;
 		_postToMainThread = postToMainThread;
-		_showNotification = showNotification;
-		_openPhoneShare = openPhoneShare;
-		_showShareSheet = showShareSheet;
+		_notifications = notifications;
+		_shareSheet = shareSheet;
 		_thumbnailProvider = _thumbnails.GetOrRequest;
+	}
+
+	internal void AttachCollaborators(RedrawRequest redraw, PhoneShareCoordinator phoneShare)
+	{
+		_redraw = redraw;
+		_phoneShare = phoneShare;
 	}
 
 	internal IReadOnlyList<ShelfItem> ItemsSnapshot => _itemsSnapshot;
@@ -97,11 +101,11 @@ internal sealed class ShelfCoordinator : IDisposable
 		_service.ItemsAdded += HandleMediaShelfItem;
 		_service.ItemsSkipped += (int itemCount) =>
 		{
-			_showNotification(GlimbarLocalization.TranslateFormat("The shelf holds {0} files", 12), (itemCount == 1) ? GlimbarLocalization.Translate("1 file was left out.") : GlimbarLocalization.TranslateFormat("{0} files were left out.", itemCount), null, 0f, NoticeGlyph.Warning);
+			_notifications.Show(GlimbarLocalization.TranslateFormat("The shelf holds {0} files", 12), (itemCount == 1) ? GlimbarLocalization.Translate("1 file was left out.") : GlimbarLocalization.TranslateFormat("{0} files were left out.", itemCount), null, 0f, NoticeGlyph.Warning);
 		};
 		_thumbnails.ThumbnailReady += () =>
 		{
-			_requestRedraw();
+			_redraw.Request();
 			_invalidateIsland();
 		};
 		_service.ItemsChanged += () =>
@@ -129,7 +133,7 @@ internal sealed class ShelfCoordinator : IDisposable
 			return;
 		}
 		bool shelfPanelStillActive = false;
-		foreach (IslandWindow window in _windows())
+		foreach (IslandWindow window in _windows)
 		{
 			if (window.PanelController.CurrentPanel == CardPanel.Shelf
 				&& (window.PanelController.Mode == IslandMode.Expanded || window.PanelController.IsAnimating))
@@ -187,7 +191,7 @@ internal sealed class ShelfCoordinator : IDisposable
 		while (_incomingPhoneFiles.TryDequeue(out var path))
 		{
 			AddIncomingFile(path);
-			_showNotification(GlimbarLocalization.Translate("From your phone"),
+			_notifications.Show(GlimbarLocalization.Translate("From your phone"),
 				GlimbarLocalization.TranslateFormat("{0} is on the shelf", Path.GetFileName(path)), null, 0f, NoticeGlyph.Phone);
 		}
 	}
@@ -197,8 +201,8 @@ internal sealed class ShelfCoordinator : IDisposable
 		while (_droppedFiles.TryDequeue(out var droppedPath))
 		{
 			AddIncomingFile(droppedPath);
-			if (!MediaFileClassifier.IsMediaFile(droppedPath) || !_settings().MediaInfoOnDrop)
-				_showNotification(GlimbarLocalization.Translate("On the shelf"), Path.GetFileName(droppedPath), null, 0f, NoticeGlyph.Files);
+			if (!MediaFileClassifier.IsMediaFile(droppedPath) || !_settingsStore.Current.MediaInfoOnDrop)
+				_notifications.Show(GlimbarLocalization.Translate("On the shelf"), Path.GetFileName(droppedPath), null, 0f, NoticeGlyph.Files);
 		}
 	}
 
@@ -230,13 +234,13 @@ internal sealed class ShelfCoordinator : IDisposable
 				_selection = _selection.ContainsAll(paths) ? _selection.ClearPaths() : _selection.WithPaths(paths);
 				break;
 			case IslandHit.ShelfShare:
-				_showShareSheet(_selection.Active
+				_shareSheet.ShowShareSheet(_selection.Active
 					? GetShelfPaths().Where(_selection.Contains).ToArray()
 					: GetShelfPaths());
 				break;
 			case IslandHit.ShelfToPhone:
 			case IslandHit.ShelfFromPhone:
-				_openPhoneShare(window, hit.Kind == IslandHit.ShelfFromPhone, _uptimeSeconds());
+				_phoneShare.Open(window, hit.Kind == IslandHit.ShelfFromPhone, _uptimeStopwatch.Elapsed.TotalSeconds);
 				break;
 		}
 	}
@@ -271,7 +275,7 @@ internal sealed class ShelfCoordinator : IDisposable
 							: $"{GlimbarLocalization.Translate("Files")}: {selectedPaths.Count}";
 						_postToMainThread(() =>
 						{
-							_showNotification(GlimbarLocalization.Translate("Copied"), notificationLabel, null, 0f, NoticeGlyph.Files);
+							_notifications.Show(GlimbarLocalization.Translate("Copied"), notificationLabel, null, 0f, NoticeGlyph.Files);
 						});
 					}
 					catch (Exception exception) when (exception is ExternalException or IOException)
@@ -279,7 +283,7 @@ internal sealed class ShelfCoordinator : IDisposable
 						AppLogger.Log("Copy shelf files: " + exception.Message);
 						_postToMainThread(() =>
 						{
-							_showNotification(GlimbarLocalization.Translate("Could not copy"), exception.Message, null, 0f, NoticeGlyph.Warning);
+							_notifications.Show(GlimbarLocalization.Translate("Could not copy"), exception.Message, null, 0f, NoticeGlyph.Warning);
 						});
 					}
 				});
@@ -293,7 +297,7 @@ internal sealed class ShelfCoordinator : IDisposable
 	{
 		if (update.Count != 0 && _pathsBeingAdded.Count <= 0)
 		{
-			OpenShelfPanel(_primaryWindow());
+			OpenShelfPanel(_windows[0]);
 			_invalidateIsland();
 		}
 	}
@@ -302,7 +306,7 @@ internal sealed class ShelfCoordinator : IDisposable
 	{
 		if (changed)
 		{
-			OpenShelfPanel(_primaryWindow());
+			OpenShelfPanel(_windows[0]);
 		}
 		_invalidateIsland();
 	}
@@ -349,7 +353,7 @@ internal sealed class ShelfCoordinator : IDisposable
 
 	private void HandleMediaShelfItem(IReadOnlyList<ShelfItem> items)
 	{
-		if (!_settings().MediaInfoOnDrop || items.Count > 1)
+		if (!_settingsStore.Current.MediaInfoOnDrop || items.Count > 1)
 		{
 			return;
 		}
@@ -363,7 +367,7 @@ internal sealed class ShelfCoordinator : IDisposable
 			string text = await MediaFileClassifier.DescribeMediaFile(mediaItem.Path);
 			if (text.Length > 0)
 			{
-				_showNotification(mediaItem.Name, text, null, 0f, NoticeGlyph.Media);
+				_notifications.Show(mediaItem.Name, text, null, 0f, NoticeGlyph.Media);
 			}
 		});
 	}
@@ -371,7 +375,7 @@ internal sealed class ShelfCoordinator : IDisposable
 	private void OpenShelfPanel(IslandWindow window)
 	{
 		window.PanelController.SelectPanel(CardPanel.Shelf);
-		window.SetOpenWithGracePeriod(true, _uptimeSeconds(), "the shelf");
+		window.SetOpenWithGracePeriod(true, _uptimeStopwatch.Elapsed.TotalSeconds, "the shelf");
 	}
 
 	public void Dispose()
