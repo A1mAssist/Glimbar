@@ -4,6 +4,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.App.Features.Demo;
+using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Notifications;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Core.Media.Lyrics;
@@ -25,14 +27,12 @@ internal sealed class AudioCoordinator : IDisposable
 	private readonly Action<Action> _post;
 	private readonly Action _invalidateIsland;
 	private readonly Action _requestRedraw;
-	private readonly Action<HudKind, float, string> _showHud;
-	private readonly Action<string, string, Action?, float, NoticeGlyph> _showNotification;
-	private readonly Action<NotificationItem, Action?> _enqueueNotice;
-	private readonly Action<NotificationItem, Action?> _enqueueHudNotice;
+  private readonly HudCoordinator _hud;
+  private readonly NotificationCoordinator _notifications;
 	private readonly Action<string> _openPath;
 	private readonly Func<CardPanel, bool> _isPanelVisible;
 	private readonly Func<CardPanel, bool> _isPanelExpanded;
-	private readonly Func<PrivacySnapshot> _privacySnapshot;
+  private readonly PrivacyConsentMonitor _privacyConsent;
 	private readonly Func<string?> _demoMode;
 	private readonly Func<bool> _hasOpenVolumeControl;
 	private readonly Action _closeControlList;
@@ -67,14 +67,12 @@ internal sealed class AudioCoordinator : IDisposable
 		Action<Action> post,
 		Action invalidateIsland,
 		Action requestRedraw,
-		Action<HudKind, float, string> showHud,
-		Action<string, string, Action?, float, NoticeGlyph> showNotification,
-		Action<NotificationItem, Action?> enqueueNotice,
-		Action<NotificationItem, Action?> enqueueHudNotice,
+    HudCoordinator hud,
+    NotificationCoordinator notifications,
 		Action<string> openPath,
 		Func<CardPanel, bool> isPanelVisible,
 		Func<CardPanel, bool> isPanelExpanded,
-		Func<PrivacySnapshot> privacySnapshot,
+    PrivacyConsentMonitor privacyConsent,
 		Func<string?> demoMode,
 		Func<bool> hasOpenVolumeControl,
 		Action closeControlList,
@@ -86,14 +84,12 @@ internal sealed class AudioCoordinator : IDisposable
 		_post = post;
 		_invalidateIsland = invalidateIsland;
 		_requestRedraw = requestRedraw;
-		_showHud = showHud;
-		_showNotification = showNotification;
-		_enqueueNotice = enqueueNotice;
-		_enqueueHudNotice = enqueueHudNotice;
+    _hud = hud;
+    _notifications = notifications;
 		_openPath = openPath;
 		_isPanelVisible = isPanelVisible;
 		_isPanelExpanded = isPanelExpanded;
-		_privacySnapshot = privacySnapshot;
+    _privacyConsent = privacyConsent;
 		_demoMode = demoMode;
 		_hasOpenVolumeControl = hasOpenVolumeControl;
 		_closeControlList = closeControlList;
@@ -158,7 +154,7 @@ internal sealed class AudioCoordinator : IDisposable
 	internal CallState BuildCallState(double nowSeconds, string currentEventRemaining)
 	{
 		MicSnapshot mic = _audioSessionMonitor.MicSnapshot;
-		PrivacySnapshot privacy = _privacySnapshot();
+    PrivacySnapshot privacy = _privacyConsent.Snapshot;
 		bool micMuted = DemoEnvironment.CallState.Length > 0 ? DemoEnvironment.CallState == "muted" : mic.Muted;
 		CallState callState = new CallState(_activeDurationTracker.IsSessionActive,
 			_activeDurationTracker.GetActiveDuration(nowSeconds), micMuted, currentEventRemaining,
@@ -288,9 +284,9 @@ internal sealed class AudioCoordinator : IDisposable
 			GlimbarLocalization.Translate("No other output"),
 			GlimbarLocalization.Translate("Only one playback device is active."),
 			null, NoticeGlyph.Audio, null, "", "");
-		_enqueueNotice(notification, null);
-		_enqueueHudNotice(notification, null);
-		_showHud(HudKind.Notification, _hudSeconds, "");
+    _notifications.Enqueue(notification, null);
+    _notifications.EnqueueHudNotice(notification, null);
+    _hud.Show(HudKind.Notification, _hudSeconds, "");
 	}
 
 	private void OnVolumePopupRequested() => _post(ShowVolumeHud);
@@ -365,7 +361,7 @@ internal sealed class AudioCoordinator : IDisposable
 				VolumeSnapshot volume = _audioOutputService.VolumeSnapshot;
 				AppLogger.Log($"Volume: the pop-up is shown at {volume.Level:P0}{(volume.Muted ? ", muted" : "")}");
 			}
-			_showHud(HudKind.Volume, _hudSeconds, "");
+      _hud.Show(HudKind.Volume, _hudSeconds, "");
 		}
 	}
 
@@ -441,7 +437,7 @@ internal sealed class AudioCoordinator : IDisposable
 			{
 				if (!switched)
 				{
-					_showNotification(GlimbarLocalization.Translate("Audio"),
+          _notifications.Show(GlimbarLocalization.Translate("Audio"),
 						GlimbarLocalization.TranslateFormat("Windows would not switch to {0}.", selectedDevice.Name),
 						null, 0f, NoticeGlyph.Warning);
 				}
@@ -460,7 +456,7 @@ internal sealed class AudioCoordinator : IDisposable
 		else if (_microphoneTest.TryStart()) _micTestUntil = _nowSeconds() + 12.0;
 		else
 		{
-			_showNotification(GlimbarLocalization.Translate("No microphone"),
+      _notifications.Show(GlimbarLocalization.Translate("No microphone"),
 				GlimbarLocalization.Translate("Windows has no microphone to listen to."),
 				null, 0f, NoticeGlyph.Warning);
 		}
