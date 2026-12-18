@@ -2,6 +2,29 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.0.5] - 2026-12-18
+
+### Added
+
+- Added proxy control as an island card and desktop widget for Clash Verge Rev, Clash Party, Clash Nyanpasu, and FlClash, with live connection status, traffic, modes, and node switching. Supported clients are detected automatically, with an optional fallback controller address and encrypted secret in Settings.
+- Added local integrations for Oh My Pi, Pi, Kiki, DeepSeek Harness, OpenCode, ZCode, Gemini CLI, GitHub Copilot CLI, Qwen Code, and Kimi Code through Glimbar-managed hooks, local extensions, or plugins. Codex sessions now show their thread titles, and working agent avatars receive a glass rim light.
+- Added primary and companion island activities, while notch mode keeps a single island activity. Capture cards can now be dragged out of the island to other apps.
+- Added a real six-band FFT spectrum to the compact media island, captured from Windows output through WASAPI loopback and driven by playback state.
+- Added Windows-style window peeking when hovering taskbar preview cards without activating the window, forwarding of tray hover previews, and animated tray icon reordering while dragging.
+- Added automatic update options: **Check for updates automatically** can be disabled without losing manual checks, and **Update automatically** downloads new versions in the background and installs them when you quit Glimbar instead of restarting mid-session.
+
+### Changed
+
+- Replaced the remaining default WPF controls and scrollbars with Glimbar's own styling.
+- Refined settings option rows, simplified the do-not-disturb taskbar icon, and kept agent action buttons inside card padding.
+- Made the compact media visualizer animation snappier.
+- Optimized rendering hot paths across the island, taskbar overlays, widgets, media, and glass effects.
+
+### Fixed
+
+- Fixed app window activation from agent cards and notifications, including packaged Codex windows.
+- Fixed the Settings close button hover highlight.
+
 ## [1.0.4] - 2026-12-17
 
 ### Added

@@ -10,14 +10,14 @@
   <a href="LICENSE"><img alt="License: AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-8B5CF6?style=flat-square"></a>
   <img alt="Windows 10 22H2 / Windows 11 x64" src="https://img.shields.io/badge/Windows-10%2022H2%20%2F%20Windows%2011%20x64-0078D4?style=flat-square">
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?style=flat-square">
-  <img alt="Version 1.0.4" src="https://img.shields.io/badge/version-1.0.4-8B5CF6?style=flat-square">
+  <img alt="Version 1.0.5" src="https://img.shields.io/badge/version-1.0.5-8B5CF6?style=flat-square">
 </p>
 
 <p align="center"><a href="README.zh-CN.md">简体中文</a> · English</p>
 
 Glimbar puts a compact, expandable island at the top of your screen. Keep track of what's playing, check notifications and live activities, and reach the controls you use throughout the day. An optional taskbar, app launcher, desktop widgets, and extensions let you build the rest of the workspace around it.
 
-**Current version: `1.0.4`.** Download the Windows x64 installer or portable package from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest), or build from source using the instructions below. Installed and portable copies use [Velopack](https://velopack.io/) to check GitHub Releases for updates and apply them from **Settings → About → Updates**.
+**Current version: `1.0.5`.** Download the Windows x64 installer or portable package from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest), or build from source using the instructions below. Installed and portable copies use [Velopack](https://velopack.io/) to check GitHub Releases for updates and apply them from **Settings → About → Updates**.
 
 <p align="center">
   <a href="#what-you-can-do">Features</a> ·
@@ -38,7 +38,7 @@ Glimbar puts a compact, expandable island at the top of your screen. Keep track 
 | **Taskbar and Start** | An optional custom taskbar with grouped windows, previews, tray icons, and an app launcher. Media controls and clock seconds have separate switches. |
 | **Search** | Find apps, Windows settings, recent files, and commands. Optional [Everything](https://www.voidtools.com/) integration adds indexed file results while retaining the existing search paths. |
 | **Files and clipboard** | Keep files on a shelf, use clipboard history, and share files with a phone through its browser on the same network. No companion app is required. |
-| **Widgets** | Clocks, weather, timers, system status, notes, and to-dos. Choose what appears in the island and on the desktop. |
+| **Widgets** | Clocks, weather, timers, system status, notes, to-dos, and proxy control. Choose what appears in the island and on the desktop. |
 | **Extensions** | Enable capture tools, performance monitoring, desktop visuals, online widgets, or AI agent activity when you need them. |
 
 The island can stay hidden until hovered. Under maximized windows it can stay visible, shrink to a thin strip, or hide until you point at its edge. An additional option lets music remain visible during playback. Interface language follows Windows by default, with English and Simplified Chinese available in Settings.
@@ -48,6 +48,7 @@ The island can stay hidden until hovered. Under maximized windows it can stay vi
 - **Music:** control the current Windows media session and optionally fetch lyrics.
 - **Capture center:** take screenshots, record your screen, and browse saved captures. Default shortcuts are `Ctrl+Alt+S` and `Ctrl+Alt+Shift+R`.
 - **AI agents:** connect Claude Code, Codex, Antigravity, Gemini CLI, GitHub Copilot CLI, Oh My Pi, Pi, Kiki, Kimi Code, Qwen Code, DeepSeek Harness, OpenCode, or ZCode, and add custom agents to show local activity. Connection installs Glimbar's managed hook, local extension, or plugin in the selected tool's configuration; see [Privacy](PRIVACY.md#agents-and-local-integrations).
+- **Proxy control:** view connection status, traffic, modes, and node switching for Clash Verge Rev, Clash Party, Clash Nyanpasu, and FlClash in an island card or desktop widget.
 - **Phone sharing:** open the generated link or QR code in the phone's browser. File transfer and clipboard sharing are separate controls; clipboard sharing is off by default.
 
 **Windows Notification Center mirroring is not included.** Glimbar displays its own notices, script and local-integration notifications, live activities, and previews.
@@ -68,17 +69,17 @@ These previews combine offscreen renders from the current application code with 
 
 ### Recommended: installer
 
-Download `Glimbar-1.0.4-win-Setup.exe` from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest). It installs Glimbar for your Windows user and creates Desktop and Start Menu shortcuts. The installer and the portable package below are self-contained x64 builds. The minimum and recommended validation baseline is **Windows 10 22H2 (build 19045)** or **Windows 11 x64**; you do not need to install .NET separately. Older Windows 10 builds, including the `19041` target-framework baseline, have not been fully validated.
+Download `Glimbar-1.0.5-win-Setup.exe` from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest). It installs Glimbar for your Windows user and creates Desktop and Start Menu shortcuts. The installer and the portable package below are self-contained x64 builds. The minimum and recommended validation baseline is **Windows 10 22H2 (build 19045)** or **Windows 11 x64**; you do not need to install .NET separately. Older Windows 10 builds, including the `19041` target-framework baseline, have not been fully validated.
 
 The current builds are unsigned, so Windows SmartScreen may ask for confirmation the first time you run them.
 
 ### Portable
 
-Download `Glimbar-1.0.4-win-Portable.zip`, extract it into its own empty folder (for example `D:\Apps\Glimbar`), and run `Glimbar.exe` there. Keep all files and subfolders together.
+Download `Glimbar-1.0.5-win-Portable.zip`, extract it into its own empty folder (for example `D:\Apps\Glimbar`), and run `Glimbar.exe` there. Keep all files and subfolders together.
 
 ### Updates
 
-Glimbar 1.0.4 uses Velopack to check GitHub Releases after startup and every few hours, and shows a notice on the island when a new version is available. Open **Settings → About → Updates** to check, download, and restart into a newer version. Glimbar downloads an update only after you choose **Download update** and restarts when you choose **Restart and update**. Each release includes the installer, portable archive, update packages, feed, and checksum list. See the [1.0.4 release notes](docs/release-notes/1.0.4.md).
+Glimbar 1.0.5 uses Velopack to check GitHub Releases after startup and every few hours, and shows a notice on the island when a new version is available. Open **Settings → About → Updates** to check, download, and restart into a newer version. Automatic checks can be turned off without disabling manual checks. With **Update automatically** enabled, new versions download in the background and install when you quit Glimbar; otherwise Glimbar downloads only after you choose **Download update** and restarts when you choose **Restart and update**. Each release includes the installer, portable archive, update packages, feed, and checksum list. See the [1.0.5 release notes](docs/release-notes/1.0.5.md).
 
 ### Windows 10 22H2 support and limitations
 

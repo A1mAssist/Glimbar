@@ -10,14 +10,14 @@
   <a href="LICENSE"><img alt="许可证：AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-8B5CF6?style=flat-square"></a>
   <img alt="Windows 10 22H2 / Windows 11 x64" src="https://img.shields.io/badge/Windows-10%2022H2%20%2F%20Windows%2011%20x64-0078D4?style=flat-square">
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?style=flat-square">
-  <img alt="版本 1.0.4" src="https://img.shields.io/badge/version-1.0.4-8B5CF6?style=flat-square">
+  <img alt="版本 1.0.5" src="https://img.shields.io/badge/version-1.0.5-8B5CF6?style=flat-square">
 </p>
 
 <p align="center">简体中文 · <a href="README.md">English</a></p>
 
 Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提供一个可以展开的灵动岛：看正在播放的音乐、查看通知和实时活动，也能随手调节日常控制。按需开启任务栏、应用启动器、桌面组件和扩展，把常用工具放到顺手的位置。
 
-**当前版本：`1.0.4`。** 从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 下载 Windows x64 安装程序或便携包，或按下方说明从源码构建。安装版和便携版使用 [Velopack](https://velopack.io/) 检查 GitHub Releases 更新，并可在 **设置 → 关于 → 更新** 中下载并重启安装。
+**当前版本：`1.0.5`。** 从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 下载 Windows x64 安装程序或便携包，或按下方说明从源码构建。安装版和便携版使用 [Velopack](https://velopack.io/) 检查 GitHub Releases 更新，并可在 **设置 → 关于 → 更新** 中下载并重启安装。
 
 <p align="center">
   <a href="#主要功能">主要功能</a> ·
@@ -38,7 +38,7 @@ Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提�
 | **任务栏与开始菜单** | 可选的自定义任务栏，支持窗口分组、预览、托盘和应用启动器；媒体控制、时钟显秒均有独立开关。 |
 | **应用与文件搜索** | 查找应用、Windows 设置、最近文件和命令。可选的 [Everything](https://www.voidtools.com/) 集成增加索引文件结果，同时保留原有搜索。 |
 | **文件与剪贴板** | 暂存文件、使用剪贴板历史；手机通过同一网络下的浏览器收发文件，无需安装配套 App。 |
-| **小组件** | 时钟、天气、计时器、系统状态、便笺和待办，可选择放在岛内或桌面。 |
+| **小组件** | 时钟、天气、计时器、系统状态、便笺、待办和代理控制，可选择放在岛内或桌面。 |
 | **功能扩展** | 按需开启捕获中心、性能监控、桌面视觉、联网组件与 AI 智能体活动。 |
 
 灵动岛可以只在鼠标悬停时显示。窗口最大化时，可选择继续显示、收成细条，或隐藏到指针靠近边缘再出现。也可另外开启「播放音乐时保持显示」。界面默认跟随 Windows 语言，设置中可选择简体中文或 English。
@@ -48,6 +48,7 @@ Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提�
 - **音乐：** 控制当前 Windows 媒体会话，按需联网获取歌词。
 - **捕获中心：** 截图、录屏并浏览保存内容，默认快捷键分别为 `Ctrl+Alt+S` 和 `Ctrl+Alt+Shift+R`。
 - **AI 智能体：** 连接 Claude Code、Codex、Antigravity、Gemini CLI、GitHub Copilot CLI、Oh My Pi、Pi、Kiki、Kimi Code、Qwen Code、DeepSeek Harness、OpenCode 或 ZCode，也可添加自定义智能体来显示本机活动。连接会在所选工具的配置中安装 Glimbar 托管的 Hook、本地扩展或插件，详见[隐私说明](PRIVACY.zh-CN.md#智能体与本机集成)。
+- **代理控制：** 在岛内卡片或桌面小组件中查看 Clash Verge Rev、Clash Party、Clash Nyanpasu 和 FlClash 的连接状态、流量、模式，并切换节点。
 - **手机分享：** 用手机浏览器打开生成的链接或扫描二维码；文件传输和剪贴板分享分别控制，剪贴板分享默认关闭。
 
 **不提供 Windows 通知中心镜像。** Glimbar 可显示自身通知、脚本与本地集成提交的通知、实时活动和预览。
@@ -68,17 +69,17 @@ Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提�
 
 ### 推荐：使用安装程序
 
-从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 下载 `Glimbar-1.0.4-win-Setup.exe`。它会把 Glimbar 安装到当前 Windows 用户，并创建桌面和开始菜单快捷方式。安装程序和下方便携包均为自包含 x64 构建，最低与推荐验证基线为 **Windows 10 22H2（build 19045）** 或 **Windows 11 x64**，无需单独安装 .NET。更旧的 Windows 10 构建（包括 `19041` 目标框架基线）尚未完成全量验证。
+从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 下载 `Glimbar-1.0.5-win-Setup.exe`。它会把 Glimbar 安装到当前 Windows 用户，并创建桌面和开始菜单快捷方式。安装程序和下方便携包均为自包含 x64 构建，最低与推荐验证基线为 **Windows 10 22H2（build 19045）** 或 **Windows 11 x64**，无需单独安装 .NET。更旧的 Windows 10 构建（包括 `19041` 目标框架基线）尚未完成全量验证。
 
 当前构建尚未签名，首次运行时 Windows SmartScreen 可能提示确认。
 
 ### 便携版
 
-下载 `Glimbar-1.0.4-win-Portable.zip`，解压到一个独立的空文件夹（例如 `D:\Apps\Glimbar`），再运行其中的 `Glimbar.exe`。请保留目录内的全部文件与子文件夹。
+下载 `Glimbar-1.0.5-win-Portable.zip`，解压到一个独立的空文件夹（例如 `D:\Apps\Glimbar`），再运行其中的 `Glimbar.exe`。请保留目录内的全部文件与子文件夹。
 
 ### 更新
 
-Glimbar 1.0.4 会在启动后及每隔几小时通过 Velopack 检查 GitHub Releases，发现新版本时会在灵动岛上显示通知。打开 **设置 → 关于 → 更新** 可检查、下载并重启到新版本。只有点击 **下载更新** 后才会下载，只有点击 **重启并更新** 后才会重启安装。每个 Release 附带安装程序、便携包、更新包、更新源和校验和列表。详见 [1.0.4 发布说明](docs/release-notes/1.0.4.md)。
+Glimbar 1.0.5 会在启动后及每隔几小时通过 Velopack 检查 GitHub Releases，发现新版本时会在灵动岛上显示通知。打开 **设置 → 关于 → 更新** 可检查、下载并重启到新版本。关闭**自动检查更新**后仍可手动检查；开启**自动更新**后，新版本会在后台下载并在退出 Glimbar 时安装，否则只有点击 **下载更新** 后才会下载，只有点击 **重启并更新** 后才会重启安装。每个 Release 附带安装程序、便携包、更新包、更新源和校验和列表。详见 [1.0.5 发布说明](docs/release-notes/1.0.5.md)。
 
 ### Windows 10 22H2 支持与限制
 
