@@ -2,6 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
+using Glimbar.App.Features.Clipboard;
+using Glimbar.App.Features.Connectivity;
+using Glimbar.App.Features.Focus;
+using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.Onboarding;
+using Glimbar.App.Features.Reminders;
+using Glimbar.App.Features.Settings;
+using Glimbar.App.Features.Shelf;
+using Glimbar.App.Features.Widgets;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Integrations;
 using Glimbar.Core.UiSupport;
@@ -30,104 +40,74 @@ internal sealed class DemoCoordinator : IDisposable
 	};
 
 	private readonly Func<AppSettings> _settings;
-	private readonly Action<AppSettings> _setSettings;
+  private readonly SettingsCoordinator _settingsCoordinator;
+  private readonly SettingsWindowService _settingsWindow;
 	private readonly Action<AppSettings, AppSettings?> _applySettings;
-	private readonly Action _markReminderLayout;
-	private readonly Action _openSettings;
-	private readonly Action<(string Page, string Section)?> _setPendingSettingsTarget;
-	private readonly Action _startTour;
-	private readonly Action<string> _showNewReminderInput;
-	private readonly Action<Reminder> _addReminder;
-	private readonly Action<bool> _setWidgetsTopmost;
-	private readonly Action _restoreDesktopWidgets;
+  private readonly RemindersCoordinator _reminders;
+  private readonly OnboardingCoordinator _onboarding;
+  private readonly WidgetWindowManager _widgetWindows;
+  private readonly DesktopWidgetCoordinator _desktopWidgets;
 	private readonly Action<Action<CardPanelController>> _forEachPanel;
-	private readonly Action _toggleFocusTimer;
+  private readonly FocusTimerCoordinator _focus;
 	private readonly Action _invalidateIsland;
 	private readonly Action<int> _selectHudNotice;
 	private readonly Action<double> _openPhoneShare;
 	private readonly Action _showPhoneCloseConfirm;
 	private readonly Func<double> _elapsedSeconds;
-	private readonly Action<IReadOnlyList<string>> _suppressShelfAdds;
-	private readonly Action<IReadOnlyList<string>> _releaseShelfAdds;
-	private readonly Action<IReadOnlyList<string>> _addShelfPaths;
-	private readonly Action<string[]> _seedClipboardTexts;
-	private readonly Action<string, int, int> _seedClipboardImage;
-	private readonly Action<string[]> _seedClipboardFiles;
-	private readonly Action<ClipFilter> _setClipFilter;
+  private readonly ShelfCoordinator _shelf;
+  private readonly ClipboardCoordinator _clipboard;
 	private readonly Action<IReadOnlyList<TilePayload>, DateTimeOffset> _upsertTiles;
-	private readonly Action<NotificationItem> _enqueueNotice;
-	private readonly Action<NotificationItem, Action?> _enqueueHudNotice;
-	private readonly Action<BluetoothDeviceInfo> _setConnectedBluetoothDevice;
-	private readonly Action<HudKind, float, string> _showHud;
-	private readonly Action<int, Action> _runAfterDelay;
+  private readonly NotificationCoordinator _notifications;
+  private readonly DeviceConnectivityCoordinator _connectivity;
+  private readonly HudCoordinator _hud;
 	private readonly Action<Action> _postToMainThread;
 	private Timer? _tourTimer;
 
 	internal DemoCoordinator(
 		Func<AppSettings> settings,
-		Action<AppSettings> setSettings,
+    SettingsCoordinator settingsCoordinator,
+    SettingsWindowService settingsWindow,
 		Action<AppSettings, AppSettings?> applySettings,
-		Action markReminderLayout,
-		Action openSettings,
-		Action<(string Page, string Section)?> setPendingSettingsTarget,
-		Action startTour,
-		Action<string> showNewReminderInput,
-		Action<Reminder> addReminder,
-		Action<bool> setWidgetsTopmost,
-		Action restoreDesktopWidgets,
+    RemindersCoordinator reminders,
+    OnboardingCoordinator onboarding,
+    WidgetWindowManager widgetWindows,
+    DesktopWidgetCoordinator desktopWidgets,
 		Action<Action<CardPanelController>> forEachPanel,
-		Action toggleFocusTimer,
+    FocusTimerCoordinator focus,
 		Action invalidateIsland,
 		Action<int> selectHudNotice,
 		Action<double> openPhoneShare,
 		Action showPhoneCloseConfirm,
 		Func<double> elapsedSeconds,
-		Action<IReadOnlyList<string>> suppressShelfAdds,
-		Action<IReadOnlyList<string>> releaseShelfAdds,
-		Action<IReadOnlyList<string>> addShelfPaths,
-		Action<string[]> seedClipboardTexts,
-		Action<string, int, int> seedClipboardImage,
-		Action<string[]> seedClipboardFiles,
-		Action<ClipFilter> setClipFilter,
+    ShelfCoordinator shelf,
+    ClipboardCoordinator clipboard,
 		Action<IReadOnlyList<TilePayload>, DateTimeOffset> upsertTiles,
-		Action<NotificationItem> enqueueNotice,
-		Action<NotificationItem, Action?> enqueueHudNotice,
-		Action<BluetoothDeviceInfo> setConnectedBluetoothDevice,
-		Action<HudKind, float, string> showHud,
-		Action<int, Action> runAfterDelay,
+    NotificationCoordinator notifications,
+    DeviceConnectivityCoordinator connectivity,
+    HudCoordinator hud,
 		Action<Action> postToMainThread)
 	{
 		_settings = settings;
-		_setSettings = setSettings;
+    _settingsCoordinator = settingsCoordinator;
+    _settingsWindow = settingsWindow;
 		_applySettings = applySettings;
-		_markReminderLayout = markReminderLayout;
-		_openSettings = openSettings;
-		_setPendingSettingsTarget = setPendingSettingsTarget;
-		_startTour = startTour;
-		_showNewReminderInput = showNewReminderInput;
-		_addReminder = addReminder;
-		_setWidgetsTopmost = setWidgetsTopmost;
-		_restoreDesktopWidgets = restoreDesktopWidgets;
+    _reminders = reminders;
+    _onboarding = onboarding;
+    _widgetWindows = widgetWindows;
+    _desktopWidgets = desktopWidgets;
 		_forEachPanel = forEachPanel;
-		_toggleFocusTimer = toggleFocusTimer;
+    _focus = focus;
 		_invalidateIsland = invalidateIsland;
 		_selectHudNotice = selectHudNotice;
 		_openPhoneShare = openPhoneShare;
 		_showPhoneCloseConfirm = showPhoneCloseConfirm;
 		_elapsedSeconds = elapsedSeconds;
-		_suppressShelfAdds = suppressShelfAdds;
-		_releaseShelfAdds = releaseShelfAdds;
-		_addShelfPaths = addShelfPaths;
-		_seedClipboardTexts = seedClipboardTexts;
-		_seedClipboardImage = seedClipboardImage;
-		_seedClipboardFiles = seedClipboardFiles;
-		_setClipFilter = setClipFilter;
+    _shelf = shelf;
+    _clipboard = clipboard;
 		_upsertTiles = upsertTiles;
-		_enqueueNotice = enqueueNotice;
-		_enqueueHudNotice = enqueueHudNotice;
-		_setConnectedBluetoothDevice = setConnectedBluetoothDevice;
-		_showHud = showHud;
-		_runAfterDelay = runAfterDelay;
+    _notifications = notifications;
+    _connectivity = connectivity;
+    _hud = hud;
 		_postToMainThread = postToMainThread;
 	}
 
@@ -150,10 +130,10 @@ internal sealed class DemoCoordinator : IDisposable
 				ScheduleSettings(target, delayMs);
 				return;
 			case "spotlight":
-				PostActionAfterDelay(6000, _startTour);
+				PostActionAfterDelay(6000, _onboarding.StartTour);
 				return;
 			case "reminder":
-				_runAfterDelay(WindowDelayMs, () => _showNewReminderInput("Call the framer about the prints"));
+				_hud.RunAfterDelay(WindowDelayMs, () => _reminders.ShowNewReminderInput("Call the framer about the prints"));
 				return;
 			case "customagent":
 				PostActionAfterDelay(800, EnableDemoAgent);
@@ -162,11 +142,11 @@ internal sealed class DemoCoordinator : IDisposable
 				PostActionAfterDelay(WindowDelayMs, ShowDesktopWidgets);
 				return;
 			case "newreminder":
-				PostActionAfterDelay(WindowDelayMs, () => _showNewReminderInput("Call the dentist"));
+				PostActionAfterDelay(WindowDelayMs, () => _reminders.ShowNewReminderInput("Call the dentist"));
 				return;
 			case "reminderfire":
 				PostActionAfterDelay(WindowDelayMs, () =>
-					_addReminder(new Reminder("", "Stand-up with the design team", DateTimeOffset.Now.AddSeconds(3))));
+					_reminders.AddReminder(new Reminder("", "Stand-up with the design team", DateTimeOffset.Now.AddSeconds(3))));
 				return;
 		}
 
@@ -177,7 +157,7 @@ internal sealed class DemoCoordinator : IDisposable
 	}
 
 	private void PostActionAfterDelay(int delayMs, Action action) =>
-		_runAfterDelay(delayMs, () => _postToMainThread(action));
+		_hud.RunAfterDelay(delayMs, () => _postToMainThread(action));
 
 	internal static ((string Page, string Section)? Target, int DelayMs) ParseSettings(string mode, string? page)
 	{
@@ -195,26 +175,26 @@ internal sealed class DemoCoordinator : IDisposable
 	private void ScheduleSettings((string Page, string Section)? target, int delayMs)
 	{
 		if (target.HasValue)
-			_setPendingSettingsTarget(target);
-		_runAfterDelay(delayMs, _openSettings);
+			_settingsWindow.PendingSettingsTarget = target;
+		_hud.RunAfterDelay(delayMs, _settingsCoordinator.OpenSettingsWindow);
 	}
 
 	private void EnableDemoAgent()
 	{
 		AppSettings previous = _settings();
 		AppSettings settings = previous with { AgentsEnabled = true, CustomAgents = ["Scout"] };
-		_setSettings(settings);
+		_settingsCoordinator.Store.Set(settings);
 		_applySettings(settings, previous);
 	}
 
 	private void ShowDesktopWidgets()
 	{
-		_setWidgetsTopmost(true);
-		_setSettings(_settings() with
+		_widgetWindows.UseWpfTopmostForWidgets = true;
+		_settingsCoordinator.Store.Set(_settings() with
 		{
 			DesktopWidgets = [new DesktopWidget("Clock", 160, 330), new DesktopWidget("Battery", 760, 330)]
 		});
-		_restoreDesktopWidgets();
+		_desktopWidgets.Restore();
 	}
 
 	internal static CardPanel? GetCardPanel(string mode) => mode switch
@@ -239,8 +219,8 @@ internal sealed class DemoCoordinator : IDisposable
 
 		if (mode == "widgets" && Environment.GetEnvironmentVariable("GLIMBAR_DEMO_WIDGETS") is { Length: > 0 } widgets)
 		{
-			_setSettings(WithDemoWidgets(_settings(), widgets));
-			_markReminderLayout();
+			_settingsCoordinator.Store.Set(WithDemoWidgets(_settings(), widgets));
+			_reminders.ApplyLayout();
 		}
 
 		AddShelfItems([
@@ -265,12 +245,12 @@ internal sealed class DemoCoordinator : IDisposable
 				SeedTiles();
 				break;
 			case "timer":
-				_toggleFocusTimer();
+				_focus.Toggle();
 				_forEachPanel(controller => controller.MaximizedWindowMode = MaximizedIslandMode.Visible);
 				break;
 		}
 
-		_runAfterDelay(GetCardDelayMs(Environment.GetEnvironmentVariable("GLIMBAR_DEMO_DELAY_MS")), () =>
+		_hud.RunAfterDelay(GetCardDelayMs(Environment.GetEnvironmentVariable("GLIMBAR_DEMO_DELAY_MS")), () =>
 		{
 			_selectHudNotice((int)panel);
 			_invalidateIsland();
@@ -298,7 +278,7 @@ internal sealed class DemoCoordinator : IDisposable
 	{
 		PostActionAfterDelay(2800, () => _openPhoneShare(_elapsedSeconds()));
 		if (Environment.GetEnvironmentVariable("GLIMBAR_DEMO_PHONE_ASK") == "1")
-			_runAfterDelay(4300, _showPhoneCloseConfirm);
+			_hud.RunAfterDelay(4300, _showPhoneCloseConfirm);
 	}
 
 	internal static AppSettings WithDemoWidgets(AppSettings settings, string widgets)
@@ -320,7 +300,7 @@ internal sealed class DemoCoordinator : IDisposable
 			"Sam", Message,
 			"Also, could you send the slides tonight? I want to check they open on the venue's laptop before we get there."
 		], "Messages");
-		_enqueueNotice(new NotificationItem(0, "Messages", "", message.Title, message.Body, null, NoticeGlyph.Message, message.Lines));
+		_notifications.Enqueue(new NotificationItem(0, "Messages", "", message.Title, message.Body, null, NoticeGlyph.Message, message.Lines));
 		Enqueue("Export done", "wedding_final_4k.mp4, 240.0 MB in 0:17", NoticeGlyph.Media);
 		Enqueue("Script", "142 tests, 38 s, passing", NoticeGlyph.Script, "Build main");
 		Enqueue("From your phone", "IMG_2041.jpg is on the shelf", NoticeGlyph.Phone);
@@ -329,7 +309,7 @@ internal sealed class DemoCoordinator : IDisposable
 		void Enqueue(string source, string body, NoticeGlyph glyph, string? title = null)
 		{
 			string app = GlimbarLocalization.Translate(source);
-			_enqueueNotice(new NotificationItem(0, app, "", title ?? app, body, null, glyph));
+			_notifications.Enqueue(new NotificationItem(0, app, "", title ?? app, body, null, glyph));
 		}
 	}
 
@@ -347,9 +327,9 @@ internal sealed class DemoCoordinator : IDisposable
 
 	private void AddShelfItems(IReadOnlyList<string> paths)
 	{
-		_suppressShelfAdds(paths);
-		_addShelfPaths(paths);
-		_runAfterDelay(400, () => _releaseShelfAdds(paths));
+		_shelf.AddPathsBeingAdded(paths);
+		_shelf.AddPaths(paths);
+		_hud.RunAfterDelay(400, () => _shelf.RemovePathsBeingAdded(paths));
 	}
 
 	private void SeedShelf()
@@ -370,12 +350,12 @@ internal sealed class DemoCoordinator : IDisposable
 	{
 		string path = Path.Combine(Path.GetTempPath(), "glimbar-demo.txt");
 		File.WriteAllText(path, "Hello from the shelf.");
-		_addShelfPaths([path]);
+		_shelf.AddPaths([path]);
 	}
 
 	private void SeedClipboard()
 	{
-		_seedClipboardTexts([
+		_clipboard.SeedTexts([
 			"https://example.org/notes",
 			"git switch -c island-reminders",
 			"#FF2D55",
@@ -385,15 +365,15 @@ internal sealed class DemoCoordinator : IDisposable
 		]);
 
 		string image = EnsureDemoImage(Path.GetTempPath(), "glimbar-demo-clip.png");
-		_seedClipboardImage(image, ImageSize, ImageSize);
+		_clipboard.SeedImage(image, ImageSize, ImageSize);
 		string folder = Path.Combine(Path.GetTempPath(), "Glimbar demo");
 		Directory.CreateDirectory(folder);
 		string invoice = EnsureDemoFile(folder, "Invoice October.pdf");
 		string photos = EnsureDemoFile(folder, "Holiday photos.zip");
-		_seedClipboardFiles([invoice]);
-		_seedClipboardFiles([image, invoice, photos]);
+		_clipboard.SeedFiles([invoice]);
+		_clipboard.SeedFiles([image, invoice, photos]);
 		if (Enum.TryParse<ClipFilter>(Environment.GetEnvironmentVariable("GLIMBAR_DEMO_CLIP_FILTER"), ignoreCase: true, out var filter))
-			_setClipFilter(filter);
+			_clipboard.SetFilter(filter);
 	}
 
 	private static string EnsureDemoFile(string folder, string name)
@@ -452,19 +432,19 @@ internal sealed class DemoCoordinator : IDisposable
 	private void ShowHud(HudKind kind)
 	{
 		if (kind == HudKind.DeviceConnected)
-			_setConnectedBluetoothDevice(new BluetoothDeviceInfo("demo", "Headphones", 82, true));
+			_connectivity.SetConnectedBluetoothDevice(new BluetoothDeviceInfo("demo", "Headphones", 82, true));
 		if (kind == HudKind.Notification)
-			_enqueueHudNotice(new NotificationItem(0, "Messages", "", "Sam", Message, null, NoticeGlyph.None), null);
+			_notifications.EnqueueHudNotice(new NotificationItem(0, "Messages", "", "Sam", Message, null, NoticeGlyph.None), null);
 
-		_runAfterDelay(2000, () => _showHud(kind, 6f, ""));
+		_hud.RunAfterDelay(2000, () => _hud.Show(kind, 6f, ""));
 	}
 
 	private void PlayHudTour()
 	{
-		_setConnectedBluetoothDevice(new BluetoothDeviceInfo("demo", "Headphones", 82, true));
-		_enqueueHudNotice(new NotificationItem(0, "Messages", "", "Sam", Message, null, NoticeGlyph.Message), null);
+		_connectivity.SetConnectedBluetoothDevice(new BluetoothDeviceInfo("demo", "Headphones", 82, true));
+		_notifications.EnqueueHudNotice(new NotificationItem(0, "Messages", "", "Sam", Message, null, NoticeGlyph.Message), null);
 
-		var tour = new DemoHudTour(_showHud);
+		var tour = new DemoHudTour(_hud.Show);
 		_tourTimer = new Timer(_ =>
 		{
 			if (tour.ShowNext() is int delayMs)
