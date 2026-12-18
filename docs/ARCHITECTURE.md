@@ -70,7 +70,19 @@ Program.Main                              App/Program.cs
 
 主循环的等待延迟规则在 [FrameScheduling.cs](../src/Glimbar.Core/Common/FrameScheduling.cs)，任务栏可见性规则在 [TaskbarOverlayVisibility.cs](../src/Glimbar.Core/Common/TaskbarOverlayVisibility.cs)。新增功能应增加协调器或 painter，并在组合根显式接线，不要重新引入全局静态状态或向旧的大类追加 partial。跨显示器共享的 `PanelContent` 每帧只构建一份，见 [PanelFrame.cs](../src/Glimbar/App/Features/Panel/PanelFrame.cs)。
 
-桌面组件由 [DesktopWidgetCoordinator.cs](../src/Glimbar/App/Features/Widgets/DesktopWidgetCoordinator.cs) 编排；布局与刷新状态在 [DesktopWidgetState.cs](../src/Glimbar/App/Features/Widgets/DesktopWidgetState.cs)，刷新策略在 [DesktopWidgetPolicy.cs](../src/Glimbar/App/Features/Widgets/DesktopWidgetPolicy.cs)，拖放定位规则在 [WidgetPlacementEngine.cs](../src/Glimbar.Core/Widgets/Data/WidgetPlacementEngine.cs)。设置环境变量 `GLIMBAR_LOOP_DEBUG=1` 后，日志会记录组件定时器唤醒、绘制和图片提交次数。
+桌面组件由 [DesktopWidgetCoordinator.cs](../src/Glimbar/App/Features/Widgets/DesktopWidgetCoordinator.cs) 负责渲染与调度；放置、拖放落点、缩放和排列由 [DesktopWidgetPlacementCoordinator.cs](../src/Glimbar/App/Features/Widgets/DesktopWidgetPlacementCoordinator.cs) 管理，动态壁纸背景帧、区域请求与图片释放由 [DesktopWidgetBackdropCache.cs](../src/Glimbar/App/Features/Widgets/DesktopWidgetBackdropCache.cs) 独占。布局与刷新状态在 [DesktopWidgetState.cs](../src/Glimbar/App/Features/Widgets/DesktopWidgetState.cs)，刷新策略在 [DesktopWidgetPolicy.cs](../src/Glimbar/App/Features/Widgets/DesktopWidgetPolicy.cs)，拖放定位规则在 [WidgetPlacementEngine.cs](../src/Glimbar.Core/Widgets/Data/WidgetPlacementEngine.cs)。设置环境变量 `GLIMBAR_LOOP_DEBUG=1` 后，日志会记录组件定时器唤醒、绘制和图片提交次数。
+
+## 职责所有权
+
+拆分以状态所有权为边界，不按行数横向切：
+
+- 录屏：[ScreenCaptureService.cs](../src/Glimbar.Platform/Platform/Graphics/ScreenCaptureService.cs) 只保留采集线程与调度；[DesktopDuplicationOutput.cs](../src/Glimbar.Platform/Platform/Graphics/DesktopDuplicationOutput.cs) 持有 D3D 输出与帧引用，[DesktopDuplicationCoordinator.cs](../src/Glimbar.Platform/Platform/Graphics/DesktopDuplicationCoordinator.cs) 管理共享输出表、单屏复制/恢复与崩溃计数，[GdiScreenCapture.cs](../src/Glimbar.Platform/Platform/Graphics/GdiScreenCapture.cs) 是 GDI 回退，[BlackFrameHold.cs](../src/Glimbar.Platform/Platform/Graphics/BlackFrameHold.cs) 管理黑帧保持计时。
+- 灯饰与雪堆：[LightGarlandPainter.cs](../src/Glimbar.Platform/Platform/Rendering/LightGarlandPainter.cs) 保持静态门面；`LightGarlandPainter.Bulbs.cs` / `.BulbAtlas.cs` 管理灯泡、光晕与图集缓存，`.WireAndLayout.cs` / `.Holly.cs` 管理灯线与冬青，`.SnowDriftGeometry.cs` / `.CornerSnowBankGeometry.cs` / `.SnowDrawing.cs` 管理雪堆几何、缓存和雪花。
+- 卡片面板：[CardPanelController.cs](../src/Glimbar/Rendering/CardPanelController.cs) 仍独占模式切换与整体动画推进；[CardPanelModeState.cs](../src/Glimbar/Rendering/CardPanelModeState.cs) / [CardPanelModeRules.cs](../src/Glimbar/Rendering/CardPanelModeRules.cs) 独立模式规则，[CaptureSelectionController.cs](../src/Glimbar/Rendering/CaptureSelectionController.cs) 独占截图选择与滚动弹簧，[CardPanelSpringTargets.cs](../src/Glimbar/Rendering/CardPanelSpringTargets.cs) 只做目标计算。
+- 剪贴板历史：[ClipboardHistoryStore.cs](../src/Glimbar/Services/Integrations/ClipboardHistoryStore.cs) 保留捕获状态机与 UI 回调；[ClipboardWin32Bridge.cs](../src/Glimbar/Services/Integrations/ClipboardWin32Bridge.cs) 管 Win32 消息/锁/重试，[ClipboardHistoryPersistence.cs](../src/Glimbar/Services/Integrations/ClipboardHistoryPersistence.cs) 管 DPAPI 与防抖保存，[ClipboardImageCodec.cs](../src/Glimbar/Services/Integrations/ClipboardImageCodec.cs) 管图片编解码；纯规则在 [ClipboardHistoryPolicy.cs](../src/Glimbar.Core/Clipboard/ClipboardHistoryPolicy.cs) 和 [ClipboardPngSize.cs](../src/Glimbar.Core/Clipboard/ClipboardPngSize.cs)。
+- 导览：[TourStageRenderer.cs](../src/Glimbar/Windowing/TourStageRenderer.cs) 保留字段所有权、步骤切换与卡片定位；`.Scene.cs`、`.Typography.cs`、`.DemoData.cs`、`.Window.cs` 分别承载场景绘制/命中、字体排版、演示数据和窗口输入生命周期。
+- 任务栏：[TaskbarOverlayHost.cs](../src/Glimbar/App/Features/Taskbar/TaskbarOverlayHost.cs) 独占主/副任务栏、TaskbarShellHost、重建与销毁；[TaskbarOverlayCoordinator.cs](../src/Glimbar/App/Features/Taskbar/TaskbarOverlayCoordinator.cs) 只负责帧驱动、可见性、场景刷新和提示渲染。
+- 主循环：[FrameLoopCoordinator.cs](../src/Glimbar/App/Features/Loop/FrameLoopCoordinator.cs) 保持单一有序编排器；等待时间规则只在 [FrameScheduling.cs](../src/Glimbar.Core/Common/FrameScheduling.cs)。
 
 循环计时、慢帧和内存诊断由 [PerformanceDiagnosticsCoordinator.cs](../src/Glimbar/App/Features/Diagnostics/PerformanceDiagnosticsCoordinator.cs) 与 `MemoryCoordinator` 记录；动态壁纸诊断另行报告进程私有内存、工作集和显存。诊断命令见[开发指南](DEVELOPMENT.zh-CN.md)。
 
@@ -91,16 +103,19 @@ Program.Main                              App/Program.cs
 | 便签和文字组件 | `Windowing/TextEditorService.cs` 负责编辑与延迟保存；`App/Features/Widgets/WidgetCoordinator.cs` 处理设置队列和点击 |
 | 待办 | `Windowing/TodoEditorService.cs` 处理录入、排序和容量；`WidgetCoordinator` 负责交互 |
 | 剪贴板片段 | `Windowing/SettingsWindowService.Settings.Snippets.cs` 与 `SettingsWindowService.SnippetEditor.cs` |
+| 剪贴板历史 | `Services/Integrations/ClipboardHistoryStore.cs` 编排；`ClipboardWin32Bridge.cs`、`ClipboardHistoryPersistence.cs`、`ClipboardImageCodec.cs` 分职责；纯规则在 Core 的 `Clipboard/` |
 | 欢迎页与引导 | `App/Features/Onboarding/OnboardingCoordinator.cs` 启动引导；`Windowing/WelcomeTourService.cs`、`WelcomeTourWindow.cs`、`TourStageRenderer.cs`、`TourStep.cs` 负责页面和舞台 |
 | 日期与时钟 | `Core/Formatting/WidgetTypeRules.cs` 解析款式；`Rendering/Painters/ClockWidgetPainter.cs` 绘制，`DatePartFormatter` 处理日期排版 |
 | 媒体进度条 | `Rendering/Painters/MediaPainter.Timeline.cs`、`MediaPainter.Controls.cs` |
 | 性能浮层 | `Rendering/Painters/PerformanceOverlayPainter.cs` 的 `GetOverlayReadout` 与 `DrawFrameGraph` |
 | 文件拖放 | `Windowing/OleDropRegistration.cs`；任务栏文件拖放规则在 `Core/Taskbar/` |
-| 任务栏 | `App/Features/Taskbar/TaskbarSceneCoordinator.cs` 生成场景，`TaskbarOverlayCoordinator.cs` 编排显示；`Shell/Taskbar/TaskbarOverlayRenderer.*.cs` 绘制，`TaskbarShellHost.*.cs` 处理系统事件 |
+| 任务栏 | `App/Features/Taskbar/TaskbarOverlayHost.cs` 管理 overlay 与 ShellHost 生命周期；`TaskbarOverlayCoordinator.cs` 驱动帧与场景刷新，`TaskbarSceneCoordinator.cs` 生成场景；`Shell/Taskbar/TaskbarOverlayRenderer.*.cs` 绘制，`TaskbarShellHost.*.cs` 处理系统事件 |
 | 托盘 | `App/Features/Tray/TrayCoordinator.cs` 与 `Shell/Taskbar/TaskbarShellHost.*.cs`；图标提取和恢复规则在 `Core/Taskbar/` |
 | 动态壁纸 | `App/Features/Wallpaper/WallpaperCoordinator.cs` 编排；`Shell/Taskbar/LiveWallpaperPlayer.*.cs` 解码与呈现，`Windowing/WallpaperSafetyGuard.cs` 记录异常恢复状态 |
 | 界面语言 | `Glimbar.Platform/Platform/Localization/GlimbarLocalization.cs` 与 `Glimbar.Platform/Localization/*.json`；`SettingsPreferencesCoordinator.RefreshLanguageFonts` 刷新字体 |
 | 图形资源 | `Rendering/IconPaths.cs`、`Rendering/ShaderSources.cs`、`Shell/Taskbar/VideoShaderBytecode.cs` |
+| 录屏与屏幕捕获 | `Glimbar.Platform/Platform/Graphics/ScreenCaptureService.cs` 调度采集；`DesktopDuplicationCoordinator.cs`、`DesktopDuplicationOutput.cs`、`GdiScreenCapture.cs`、`BlackFrameHold.cs` 分责 |
+| 节日装饰与雪堆 | `Glimbar.Platform/Platform/Rendering/LightGarlandPainter.*.cs`；静态门面保持 `LightGarlandPainter` 入口，灯泡/灯线/冬青/雪堆几何各自独立 |
 | 手机传输和脚本磁贴 | `Glimbar.Platform/Platform/Windows/PhoneShareServer.cs`、Core 的 `UiSupport/PhonePageResources.cs`、`TilePayload.cs`、`TileBoard.cs` |
 
 ## 保持数据格式与原生结构稳定
