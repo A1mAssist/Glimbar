@@ -33,12 +33,11 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	private readonly RuntimeSettingsStore _settingsStore;
 	private readonly Stopwatch _uptimeStopwatch;
-	private readonly Action<Action> _postToMainThread;
 	private readonly IReadOnlyList<IslandWindow> _islandWindows;
   private readonly StartMenuService _startMenu;
 	private readonly TaskbarInputCoordinator _taskbarInput;
+	private readonly TaskbarOverlayHost _taskbarOverlayHost;
 	// These collaborators are built later in composition and read the coordinator back lazily, so they attach after construction.
-	private QuickSettingsCoordinator _quickSettings = null!;
 	private TaskbarLayoutCoordinator _taskbarLayout = null!;
 	private TaskbarMenuCoordinator _taskbarMenu = null!;
 	private TaskbarSceneCoordinator _scenes = null!;
@@ -50,31 +49,12 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	private StartCoordinator _start = null!;
   private DisplayCoordinator _display = null!;
   private PerformanceDiagnosticsCoordinator _performance = null!;
-  private CardRecorderCoordinator _cardRecorder = null!;
 	private FrameLoopCoordinator _frameLoop = null!;
 
-	private TaskbarOverlayController? _primaryTaskbarOverlay;
-	private readonly List<TaskbarOverlayController> _secondaryTaskbarOverlays = new List<TaskbarOverlayController>();
 	private int _taskbarProgressMode;
-	private bool _taskbarAllMonitorsEnabled;
-	private bool _taskbarTopmost;
-	private IslandSide _taskbarSide = IslandSide.Bottom;
-	private IslandPosition _taskbarPosition;
-	private TaskbarOverlayController? _lastTaskbarOverlay;
-	private TaskbarShellHost? _taskbarShellHost;
-	private NetworkStatusMonitor? _networkStatusMonitor;
-	private volatile bool _taskbarNeedsRebuild;
 	private double _nextBarPlacementUpdateAt;
-	private readonly TaskbarWorkAreaBroker _taskbarWorkAreaBroker = new TaskbarWorkAreaBroker();
-	private readonly TaskbarShellServices _taskbarShellServices = new TaskbarShellServices();
 	private int _taskbarFrameErrorCount;
 	private int _taskbarPlacementErrorCount;
-	private double _nextTaskbarRebuildAt;
-	private readonly ScreenLayoutCache _taskbarScreenFacts = new ScreenLayoutCache();
-	private double _lastTaskbarGuardTick = double.NegativeInfinity;
-	private int _taskbarGuardChangeCount;
-	private nint _lastTaskbarGuardHandle;
-	private TaskbarShellHost? _retiredTaskbarShellHost;
 	private bool _hasRenderedPrimaryTaskbar;
 	private (int X, int Y)? _taskbarFlyoutPoint;
 	private double _nextHiddenTaskbarMaintenanceAt;
@@ -93,10 +73,17 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	{
 		_settingsStore = settingsStore;
 		_uptimeStopwatch = uptimeStopwatch;
-		_postToMainThread = postToMainThread;
 		_islandWindows = islandWindows;
     _startMenu = startMenu;
 		_taskbarInput = taskbarInput;
+		_taskbarOverlayHost = new TaskbarOverlayHost(
+			settingsStore,
+			uptimeStopwatch,
+			postToMainThread,
+			islandWindows,
+			taskbarInput,
+			InvalidateIsland,
+			ResetBarPlacements);
 	}
 
 	internal void AttachCollaborators(
@@ -114,7 +101,6 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
     PerformanceDiagnosticsCoordinator performance,
     CardRecorderCoordinator cardRecorder)
 	{
-		_quickSettings = quickSettings;
 		_taskbarLayout = taskbarLayout;
 		_taskbarMenu = taskbarMenu;
 		_scenes = taskbarScenes;
@@ -126,12 +112,20 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		_start = start;
     _display = display;
     _performance = performance;
-    _cardRecorder = cardRecorder;
+		_taskbarOverlayHost.AttachCollaborators(
+			quickSettings,
+			taskbarLayout,
+			taskbarScenes,
+			taskbarPreviews,
+			tray,
+			taskbarFlyouts,
+			cardRecorder);
 	}
 
 	internal void AttachFrameLoop(FrameLoopCoordinator frameLoop) => _frameLoop = frameLoop;
 
 	private void InvalidateIsland() => _display.InvalidateIsland();
+	private void ResetBarPlacements() => _barPlacements = null;
 
 	private AppSettings _settings => _settingsStore.Current;
 	private TaskbarSceneCoordinator TaskbarScenes => _scenes;
@@ -139,46 +133,23 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	private TaskbarScene? _taskbarScene { get => TaskbarScenes.PrimaryScene; set => TaskbarScenes.PrimaryScene = value; }
 	private BarInputs? _barInputs { get => TaskbarScenes.Inputs; set => TaskbarScenes.Inputs = value; }
 
-	internal TaskbarOverlayController? PrimaryOverlay => _primaryTaskbarOverlay;
-	internal List<TaskbarOverlayController> SecondaryOverlays => _secondaryTaskbarOverlays;
+	internal TaskbarOverlayController? PrimaryOverlay => _taskbarOverlayHost.PrimaryOverlay;
+	internal List<TaskbarOverlayController> SecondaryOverlays => _taskbarOverlayHost.SecondaryOverlays;
 	internal Dictionary<TaskbarOverlayController, TaskbarScene> ScenesByOverlay => TaskbarScenes.ScenesByOverlay;
 	internal TaskbarScene? Scene => TaskbarScenes.PrimaryScene;
 	internal BarInputs? BarInputs => TaskbarScenes.Inputs;
 	internal int ProgressMode => _taskbarProgressMode;
-	internal TaskbarShellHost? ShellHost => _taskbarShellHost;
-	internal NetworkStatusMonitor? NetworkStatusMonitor => _networkStatusMonitor;
-	internal TaskbarWorkAreaBroker WorkAreaBroker => _taskbarWorkAreaBroker;
-	internal TaskbarOverlayController? ActiveOverlay => _lastTaskbarOverlay ?? _primaryTaskbarOverlay;
+	internal TaskbarShellHost? ShellHost => _taskbarOverlayHost.ShellHost;
+	internal NetworkStatusMonitor? NetworkStatusMonitor => _taskbarOverlayHost.NetworkStatusMonitor;
+	internal TaskbarWorkAreaBroker WorkAreaBroker => _taskbarOverlayHost.WorkAreaBroker;
+	internal TaskbarOverlayController? ActiveOverlay => _taskbarOverlayHost.ActiveOverlay;
 	internal bool HasRenderedPrimaryTaskbar => _hasRenderedPrimaryTaskbar;
 	internal (int X, int Y)? FlyoutPoint => _taskbarFlyoutPoint;
 
-	internal void CheckForAdapterChange()
-	{
-		foreach (var overlay in GetTaskbarOverlays())
-			overlay.CheckForAdapterChange();
-	}
-
-	internal void EnsureShellHost(nint? targetWindow = null)
-	{
-		nint? foregroundWindow = targetWindow ?? ActiveOverlay?.LastPolledForegroundWindow;
-		if (!foregroundWindow.HasValue) return;
-		nint window = foregroundWindow.GetValueOrDefault();
-		if (window != 0 && !TaskbarActivator.IsMinimized(window))
-			TaskbarActivator.ActivateWindow(window);
-	}
-
-	internal void ReleaseTaskbarWorkArea()
-	{
-		foreach (var overlay in GetTaskbarOverlays())
-			overlay.ReleaseAppBar();
-		_taskbarWorkAreaBroker.Release();
-	}
-
-	public void Dispose()
-	{
-		TeardownTaskbarOverlays(false);
-		DisposeRetiredShellHost();
-	}
+	internal void CheckForAdapterChange() => _taskbarOverlayHost.CheckForAdapterChange();
+	internal void EnsureShellHost(nint? targetWindow = null) => _taskbarOverlayHost.EnsureShellHost(targetWindow);
+	internal void ReleaseTaskbarWorkArea() => _taskbarOverlayHost.ReleaseTaskbarWorkArea();
+	public void Dispose() => _taskbarOverlayHost.Dispose();
 
 	private void HandleTaskbarTickError(string operation, Exception error, double nowSeconds, ref int errorCount)
 	{
@@ -193,274 +164,25 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		}
 		AppLogger.Log("Taskbar: Glimbar's taskbar keeps failing; Windows' is back, and it is tried again in a minute");
 		_taskbarFrameErrorCount = (_taskbarPlacementErrorCount = 0);
-		_nextTaskbarRebuildAt = nowSeconds + 60.0;
-		try
-		{
-			TeardownTaskbarOverlays(false);
-		}
-		catch (Exception exception)
-		{
-			AppLogger.Log("Taskbar: taking it down: " + exception.Message);
-			_primaryTaskbarOverlay = null;
-			_taskbarShellHost = null;
-		}
+		_taskbarOverlayHost.BackOffAndTeardown(nowSeconds);
 	}
 
-	internal void TickTaskbarGuard()
+	internal void TickTaskbarGuard() => _taskbarOverlayHost.TickTaskbarGuard();
+	internal static List<ScreenFacts> CollectScreenFacts() => TaskbarOverlayHost.CollectScreenFacts();
+
+	internal TrayCardCoordinator? Cards
 	{
-		if (_primaryTaskbarOverlay == null || _taskbarNeedsRebuild || !_taskbarScreenFacts.IsUnchanged(CollectScreenFacts()))
-		{
-			_taskbarNeedsRebuild = true;
-			return;
-		}
-		foreach (TaskbarOverlayController item in GetTaskbarOverlays())
-		{
-			item.UpdateOverlayBounds();
-		}
-		_taskbarGuardChangeCount++;
-		double totalSeconds = _uptimeStopwatch.Elapsed.TotalSeconds;
-		if (!(totalSeconds - _lastTaskbarGuardTick < 60.0))
-		{
-			_lastTaskbarGuardTick = totalSeconds;
-			AppLogger.Log($"Taskbar: Windows announced a change of screens, and the screens are as they were ({_taskbarGuardChangeCount} since the last line); the taskbar stays up");
-			_taskbarGuardChangeCount = 0;
-		}
+		get => _taskbarOverlayHost.Cards;
+		set => _taskbarOverlayHost.Cards = value;
 	}
 
-	internal static List<ScreenFacts> CollectScreenFacts()
-	{
-		return Win32NativeApi.EnumerateMonitors().Select(monitor =>
-		{
-			var entry = monitor;
-			return new ScreenFacts(Win32NativeApi.GetMonitorDeviceName(in entry), entry.Bounds.Left, entry.Bounds.Top, entry.Bounds.Right, entry.Bounds.Bottom, (entry.Flags & 1) != 0, Win32NativeApi.GetMonitorDpi(in entry, 96u));
-		}).ToList();
-	}
-
-	private void RebuildTaskbarOverlays(double nowSeconds)
-	{
-		_taskbarNeedsRebuild = false;
-		_taskbarScreenFacts.Capture(CollectScreenFacts());
-		bool enabled = _taskbarLayout.ShouldUseCustomTaskbar();
-		TeardownTaskbarOverlays(keepShellHost: enabled);
-		if (!enabled)
-		{
-			return;
-		}
-		try
-		{
-			MonitorInfo primaryMonitor = Win32NativeApi.EnumerateMonitors().FirstOrDefault((MonitorInfo monitor) => (monitor.Flags & 1) != 0);
-			if (primaryMonitor.Size == 0)
-			{
-				_nextTaskbarRebuildAt = nowSeconds + 60.0;
-				return;
-			}
-			StartupProfiler.RecordMilestoneOnce("the bar is being built");
-			TaskbarOverlayController overlay = new TaskbarOverlayController
-			{
-				ReduceMotion = ShouldReduceTaskbarMotion()
-			};
-			_taskbarTopmost = _taskbarLayout.UsesIslandTaskbarStyle();
-			_taskbarSide = _taskbarLayout.Side;
-			_taskbarPosition = _settings.Position;
-			overlay.InitializeOverlay(primaryMonitor, _settings.TaskbarAutoHide, _taskbarTopmost, _taskbarSide, _taskbarLayout.GetSideReservedHeight(primaryMonitor, _taskbarSide));
-			overlay.TaskbarRenderer.Theme = ThemePalette.Resolve(_cardRecorder.ResolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom);
-			WireOverlay(overlay, primary: true);
-			_lastTaskbarGuardHandle = TaskbarGuard.GetPrimaryTaskbarHandle();
-			_primaryTaskbarOverlay = overlay;
-			_taskbarInput.SyncTaskbarNumberKeys();
-			_taskbarAllMonitorsEnabled = _settings.TaskbarEveryScreen;
-			if (_taskbarAllMonitorsEnabled)
-			{
-				CreateSecondaryTaskbarBars();
-			}
-			_taskbarLayout.BeginWatchingPins();
-			_tray.ApplyTaskbarAutoHide();
-			overlay.RefreshAppBar();
-			if (_networkStatusMonitor == null)
-			{
-				_networkStatusMonitor = new NetworkStatusMonitor();
-				_networkStatusMonitor.NetworkChanged += InvalidateIsland;
-			}
-			(_taskbarShellHost = GetOrCreateTaskbarShellHost((int)MathF.Round(24f * overlay.DpiScale))).SetTrayPlacement(overlay.StripScreenBounds, overlay.IslandSide);
-			_barInputs = null;
-			AppLogger.Log("Taskbar: Glimbar's taskbar is up");
-		}
-		catch (Exception exception)
-		{
-			_taskbarScreenFacts.Invalidate();
-			AppLogger.Log("Taskbar: Glimbar's taskbar could not start, Windows' stays for now: " + exception);
-			TeardownTaskbarOverlays(false);
-			_nextTaskbarRebuildAt = nowSeconds + 60.0;
-		}
-	}
-
-	private void WireOverlay(TaskbarOverlayController overlay, bool primary)
-	{
-		overlay.SlotClicked += (TaskbarPress press) =>
-		{
-			_lastTaskbarOverlay = overlay;
-			_taskbarInput.HandleTaskbarClick(press);
-		};
-		overlay.SlotMouseWheel += (TaskbarPress wheelPress, int wheelDelta) =>
-		{
-			_quickSettings.HandleQuickVolumeWheel(overlay, wheelPress, wheelDelta);
-		};
-		overlay.DragHoverActivationRequested += (TaskbarSlot slot) =>
-		{
-			_taskbarInput.ActivateTaskbarSlot(overlay, slot);
-		};
-		overlay.IsPinnedSlot = (TaskbarSlot runningSlot) => _taskbarInput.IsTaskbarAppRunning(overlay, runningSlot);
-		_taskbarLayout.BindTaskbarOrdering(overlay);
-		overlay.PinReorderRequested += (int fromIndex, int toIndex) =>
-		{
-			_lastTaskbarOverlay = overlay;
-			_taskbarInput.ReorderTaskbarPins(fromIndex, toIndex);
-		};
-		overlay.UnpinRequested += (TaskbarSlot unpinnedSlot) =>
-		{
-			_lastTaskbarOverlay = overlay;
-			_taskbarInput.UnpinTaskbarSlot(unpinnedSlot);
-		};
-		overlay.FilesDropped += (IReadOnlyList<string> paths, int insertIndex) =>
-		{
-			_lastTaskbarOverlay = overlay;
-			_taskbarInput.PinDroppedTaskbarApps(paths, insertIndex);
-		};
-		overlay.DisplayChanged += TickTaskbarGuard;
-		overlay.Window.CloseRequested = () =>
-		{
-			Win32NativeApi.PostMessage(_islandWindows[0].Overlay.Handle, 16u, 0, 0);
-		};
-		if (primary)
-		{
-			overlay.Window.TaskbarCreated += OnTaskbarGuardChanged;
-			overlay.Window.WorkAreaChanged += _taskbarWorkAreaBroker.OnWorkAreaChanged;
-		}
-	}
-
-	private void CreateSecondaryTaskbarBars()
-	{
-		foreach (MonitorInfo monitor in from candidate in Win32NativeApi.EnumerateMonitors()
-										where (candidate.Flags & 1) == 0
-										select candidate)
-		{
-			TaskbarOverlayController overlay = new TaskbarOverlayController
-			{
-				ReduceMotion = ShouldReduceTaskbarMotion()
-			};
-			try
-			{
-				overlay.InitializeOverlay(monitor, _settings.TaskbarAutoHide, _taskbarTopmost, _taskbarSide, _taskbarLayout.GetSideReservedHeight(monitor, _taskbarSide));
-				overlay.TaskbarRenderer.Theme = ThemePalette.Resolve(_cardRecorder.ResolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom);
-				WireOverlay(overlay, primary: false);
-				overlay.RefreshAppBar();
-				_secondaryTaskbarOverlays.Add(overlay);
-			}
-			catch (Exception exception)
-			{
-				_taskbarScreenFacts.Invalidate();
-				AppLogger.Log($"Taskbar: no bar on the screen at {monitor.Bounds.Left},{monitor.Bounds.Top}: {exception.Message}");
-				overlay.Dispose();
-			}
-		}
-		if (_secondaryTaskbarOverlays.Count > 0)
-		{
-			AppLogger.Log($"Taskbar: Glimbar's taskbar on {_secondaryTaskbarOverlays.Count} more screen(s)");
-		}
-	}
-
-	private void OnTaskbarGuardChanged()
-	{
-		nint primaryTaskbar = TaskbarGuard.GetPrimaryTaskbarHandle();
-		if (primaryTaskbar != _lastTaskbarGuardHandle)
-		{
-			_lastTaskbarGuardHandle = primaryTaskbar;
-			AppLogger.Log("Taskbar: Explorer restarted; Glimbar's taskbar is built again");
-			_taskbarNeedsRebuild = true;
-			_nextTaskbarRebuildAt = _uptimeStopwatch.Elapsed.TotalSeconds + 2.0;
-		}
-	}
-
-	private TaskbarShellHost GetOrCreateTaskbarShellHost(int heightPixels)
-	{
-		TaskbarShellHost? retiredHost = _retiredTaskbarShellHost;
-		if (retiredHost != null && retiredHost.GetIconSize() == heightPixels)
-		{
-			_retiredTaskbarShellHost = null;
-			retiredHost.ResumeShellIntegration();
-			return retiredHost;
-		}
-		TaskbarShellHost newHost = new TaskbarShellHost(heightPixels, _taskbarShellServices);
-		newHost.ShellStateChanged += InvalidateIsland;
-		newHost.TrayAppLaunchRequested += (string text) =>
-		{
-			_postToMainThread(() =>
-			{
-				_taskbarInput.LaunchTaskbarAppByName(text);
-			});
-		};
-		return newHost;
-	}
-
-	private void DisposeRetiredShellHost()
-	{
-		_retiredTaskbarShellHost?.Dispose();
-		_retiredTaskbarShellHost = null;
-	}
-
-	private void TeardownTaskbarOverlays(bool keepShellHost = false)
-	{
-		Cards?.Close();
-		_tray.ReleaseAllTrayHover();
-		if (!keepShellHost && _networkStatusMonitor is { } monitor)
-		{
-			monitor.NetworkChanged -= InvalidateIsland;
-			monitor.Dispose();
-			_networkStatusMonitor = null;
-		}
-		_taskbarPreviews.DisposeTaskbarPreview();
-		_taskbarLayout.StopWatchingPins();
-		if (keepShellHost && _taskbarShellHost != null)
-		{
-			DisposeRetiredShellHost();
-			_retiredTaskbarShellHost = _taskbarShellHost;
-			_retiredTaskbarShellHost.SuspendShellIntegration();
-		}
-		else
-		{
-			_taskbarShellHost?.Dispose();
-		}
-		_taskbarShellHost = null;
-		foreach (TaskbarOverlayController item in _secondaryTaskbarOverlays)
-		{
-			item.Dispose();
-		}
-		_secondaryTaskbarOverlays.Clear();
-		_taskbarScenesByOverlay.Clear();
-		_lastTaskbarOverlay = null;
-		_taskbarFlyouts.RestoreNotificationCenterPosition();
-		_primaryTaskbarOverlay?.Dispose();
-		_primaryTaskbarOverlay = null;
-		_barPlacements = null;
-		_taskbarShellServices.MinimizePlacement.SetMinimizeTargets(Array.Empty<BarPlacementCalculator.BarPlaces>());
-		_taskbarWorkAreaBroker.Release();
-		if (!_taskbarLayout.ShouldUseCustomTaskbar())
-		{
-			_taskbarInput.DisableTaskbarNumberKeyboardHook();
-		}
-		_taskbarScene = null;
-		_barInputs = null;
-	}
-
-	internal TrayCardCoordinator? Cards { get; set; }
-
-	internal TaskbarOverlayList GetTaskbarOverlays() => new(_primaryTaskbarOverlay, _secondaryTaskbarOverlays);
+	internal TaskbarOverlayList GetTaskbarOverlays() => _taskbarOverlayHost.GetTaskbarOverlays();
 
 	internal bool HasTaskbarOverlayWork(double nowSeconds) =>
-		_primaryTaskbarOverlay != null || (nowSeconds >= _nextTaskbarRebuildAt && NeedsTaskbarRebuild());
+		_taskbarOverlayHost.PrimaryOverlay != null || _taskbarOverlayHost.IsRebuildDue(nowSeconds);
 
 	internal bool NeedsTaskbarOverlayFrame(double nowSeconds) =>
-		HasActiveTaskbarContent() || (nowSeconds >= _nextTaskbarRebuildAt && NeedsTaskbarRebuild());
+		HasActiveTaskbarContent() || _taskbarOverlayHost.IsRebuildDue(nowSeconds);
 
 	internal bool NeedsHiddenTaskbarPointerPoll()
 	{
@@ -540,9 +262,9 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		Cards?.CheckBell(nowSeconds);
 		try
 		{
-			if (nowSeconds >= _nextTaskbarRebuildAt && NeedsTaskbarRebuild())
-				RebuildTaskbarOverlays(nowSeconds);
-			if (_primaryTaskbarOverlay is not { } primary)
+			if (_taskbarOverlayHost.IsRebuildDue(nowSeconds))
+				_taskbarOverlayHost.RebuildTaskbarOverlays(nowSeconds);
+			if (_taskbarOverlayHost.PrimaryOverlay is not { } primary)
 				return;
 			if (!HasActiveTaskbarContent() && !TickHiddenTaskbarFrame(nowSeconds, refreshLayout))
 			{
@@ -643,15 +365,6 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		return false;
 	}
 
-	private bool NeedsTaskbarRebuild()
-	{
-		if (_taskbarNeedsRebuild || _taskbarLayout.ShouldUseCustomTaskbar() != (_primaryTaskbarOverlay != null))
-			return true;
-		return _primaryTaskbarOverlay != null &&
-			(_taskbarAllMonitorsEnabled != _settings.TaskbarEveryScreen || _taskbarTopmost != _taskbarLayout.UsesIslandTaskbarStyle() ||
-			 _taskbarSide != _taskbarLayout.Side || (_taskbarSide != IslandSide.Bottom && _taskbarPosition != _settings.Position));
-	}
-
 	private void RefreshTaskbarPinsAndScreenMode(double nowSeconds)
 	{
 		_taskbarLayout.RefreshTaskbarPins(nowSeconds);
@@ -685,11 +398,11 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		else
 		{
 			primary.ApplyArrangement(primary.TaskbarRenderer.BuildArrangement(nextScene));
-			_taskbarShellHost?.SetTrayIconPlacements(primary.GetTrayIconPlacements(nextScene));
+			_taskbarOverlayHost.ShellHost?.SetTrayIconPlacements(primary.GetTrayIconPlacements(nextScene));
 		}
 		// A rebuild clears the secondary scenes during teardown. All live bars share
 		// the primary status and artwork. Only the app list can vary by monitor.
-		foreach (var bar in _secondaryTaskbarOverlays)
+		foreach (var bar in _taskbarOverlayHost.SecondaryOverlays)
 		{
 			var apps = _taskbarProgressMode == TaskProgressVisibility.AllScreens ? _taskbarScene.Apps
 				: reuseApps && _taskbarScenesByOverlay.TryGetValue(bar, out var previous) ? previous.Apps
@@ -710,38 +423,38 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	private void ApplyBarPlacements(double nowSeconds)
 	{
 		_nextBarPlacementUpdateAt = nowSeconds + 1.0;
-		if (_primaryTaskbarOverlay == null || _taskbarScene is null)
+		if (_taskbarOverlayHost.PrimaryOverlay is not { } primary || _taskbarScene is not { } scene)
 		{
-			_taskbarShellServices.MinimizePlacement.SetMinimizeTargets(Array.Empty<BarPlacementCalculator.BarPlaces>());
+			_taskbarOverlayHost.SetMinimizeTargets(Array.Empty<BarPlacementCalculator.BarPlaces>());
 			return;
 		}
 		var placements = _barPlacements ??= new BarPlacementCalculator.SnapshotBuilder();
 		placements.Begin();
-		placements.Add(_primaryTaskbarOverlay, _taskbarScene);
-		foreach (var bar in _secondaryTaskbarOverlays)
+		placements.Add(primary, scene);
+		foreach (var bar in _taskbarOverlayHost.SecondaryOverlays)
 		{
-			if (_taskbarScenesByOverlay.TryGetValue(bar, out var scene))
+			if (_taskbarScenesByOverlay.TryGetValue(bar, out var barScene))
 			{
-				placements.Add(bar, scene);
+				placements.Add(bar, barScene);
 			}
 		}
-		_taskbarShellServices.MinimizePlacement.SetMinimizeTargets(placements.Build());
+		_taskbarOverlayHost.SetMinimizeTargets(placements.Build());
 	}
 
 	internal bool UpdateTaskbarBars()
 	{
-		if (_primaryTaskbarOverlay == null || _taskbarScene is null)
+		if (_taskbarOverlayHost.PrimaryOverlay is not { } primary || _taskbarScene is not { } scene)
 		{
 			return false;
 		}
 		try
 		{
-			bool rendered = UpdateTaskbarBarTooltip(_primaryTaskbarOverlay, _taskbarScene);
-			foreach (var bar in _secondaryTaskbarOverlays)
+			bool rendered = UpdateTaskbarBarTooltip(primary, scene);
+			foreach (var bar in _taskbarOverlayHost.SecondaryOverlays)
 			{
-				if (_taskbarScenesByOverlay.TryGetValue(bar, out var scene))
+				if (_taskbarScenesByOverlay.TryGetValue(bar, out var barScene))
 				{
-					rendered |= UpdateTaskbarBarTooltip(bar, scene);
+					rendered |= UpdateTaskbarBarTooltip(bar, barScene);
 				}
 			}
 			rendered |= _taskbarPreviews.TickTaskbarPreviewController();
@@ -778,7 +491,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		{
 			return false;
 		}
-		if (bar == _primaryTaskbarOverlay)
+		if (bar == _taskbarOverlayHost.PrimaryOverlay)
 		{
 			_hasRenderedPrimaryTaskbar = true;
 		}
@@ -834,7 +547,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			obscuredByLocalWindow,
 			inFront,
 			kept,
-			bar == _primaryTaskbarOverlay,
+			bar == _taskbarOverlayHost.PrimaryOverlay,
 			hasVisibleIslandContent);
 	}
 }
