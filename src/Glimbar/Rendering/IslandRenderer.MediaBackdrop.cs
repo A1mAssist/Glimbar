@@ -310,6 +310,7 @@ public sealed partial class IslandRenderer
 		_tickerFadePaint?.Dispose();
 		_tickerFadeShader?.Dispose();
 		_agentUnknownDashEffect?.Dispose();
+		_agentRimShader?.Dispose();
 		_clipboardEmptyDashEffect?.Dispose();
 		ClearClipboardFileGradientShaders();
 		ClearNoticeIconGradientShaders();

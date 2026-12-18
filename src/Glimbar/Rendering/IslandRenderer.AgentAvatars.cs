@@ -10,6 +10,10 @@ namespace Glimbar.Rendering;
 public sealed partial class IslandRenderer
 {
 	private SKPathEffect? _agentUnknownDashEffect;
+	private SKShader? _agentRimShader;
+	private SKColor _agentRimKey;
+	private readonly SKColor[] _agentRimColors = new SKColor[5];
+	private static readonly float[] _agentRimPositions = [0f, 0.56f, 0.72f, 0.84f, 1f];
 	private static readonly Lazy<SKPath> _claudeLogoPath = new(() => SKPath.ParseSvgPathData(IconPaths.Claude) ?? new SKPath());
 	private static readonly Lazy<SKPath> _openAiLogoPath = new(() => SKPath.ParseSvgPathData(IconPaths.OpenAi) ?? new SKPath());
 	private static readonly Lazy<SKPath> _antigravityLogoPath = new(() => SKPath.ParseSvgPathData(IconPaths.Antigravity) ?? new SKPath());
@@ -19,15 +23,20 @@ public sealed partial class IslandRenderer
 		SKColor agentColor = GetAgentSessionColor(session);
 		float cornerRadius = rect.Width * 0.3f;
 		float tileAlpha = 48f;
-		if (session.State == AgentState.Working && !ReduceMotion)
+		bool working = session.State == AgentState.Working;
+		if (working && !ReduceMotion)
 		{
 			float breath = 0.5f + 0.5f * MathF.Sin((float)_animationClock * MathF.PI - MathF.PI / 2f);
-			tileAlpha = 44f + 24f * breath;
+			tileAlpha = 38f + 24f * breath;
 			RequestAnimationFrameIfMotionEnabled("DrawAgentAvatar");
 		}
 		_fillPaint.Color = agentColor.WithAlpha((byte)(tileAlpha * opacity));
 		DrawRoundRect(canvas, rect, ScaleByPanelFactor(cornerRadius), _fillPaint);
 		DrawAgentGlyph(canvas, session.Agent, rect.MidX, rect.MidY, agentColor, opacity, rect.Width / 26f, session.Label);
+		if (working)
+		{
+			DrawAgentWorkingRim(canvas, rect, agentColor, opacity);
+		}
 		if (session.State == AgentState.Unknown)
 		{
 			SKRect outlineBounds = SKRect.Inflate(rect, 2.5f, 2.5f);
@@ -78,6 +87,50 @@ public sealed partial class IslandRenderer
 			canvas.DrawPoint(badgeCenter.X, badgeCenter.Y + 3f, _hairlineStrokePaint);
 			_hairlineStrokePaint.StrokeCap = previousCap;
 		}
+	}
+
+	private void DrawAgentWorkingRim(SKCanvas canvas, SKRect rect, SKColor color, float opacity)
+	{
+		const float inset = 0.6f;
+		const float stroke = 1.15f;
+		SKRect rim = SKRect.Inflate(rect, -inset, -inset);
+		float radius = MathF.Max(0.5f, ScaleByPanelFactor(rect.Width * 0.3f - inset));
+		SKColor baseColor = BlendColor(color, SKColors.White, 0.10f);
+		if (ReduceMotion)
+		{
+			_hairlineStrokePaint.StrokeWidth = stroke;
+			_hairlineStrokePaint.Color = baseColor.WithAlpha((byte)Math.Clamp(120f * opacity, 0f, 255f));
+			canvas.DrawRoundRect(rim, radius, radius, _hairlineStrokePaint);
+			return;
+		}
+		byte scaled(float alpha) => (byte)Math.Clamp(alpha * opacity, 0f, 255f);
+		SKColor key = color.WithAlpha((byte)Math.Clamp(opacity * 255f, 0f, 255f));
+		if (_agentRimShader is null || _agentRimKey != key)
+		{
+			SKColor peakColor = BlendColor(color, SKColors.White, 0.60f);
+			_agentRimColors[0] = baseColor.WithAlpha(scaled(85f));
+			_agentRimColors[1] = baseColor.WithAlpha(scaled(85f));
+			_agentRimColors[2] = peakColor.WithAlpha(scaled(255f));
+			_agentRimColors[3] = baseColor.WithAlpha(scaled(150f));
+			_agentRimColors[4] = baseColor.WithAlpha(scaled(85f));
+			_agentRimShader?.Dispose();
+			_agentRimShader = SKShader.CreateSweepGradient(SKPoint.Empty, _agentRimColors, _agentRimPositions);
+			_agentRimKey = key;
+		}
+		float halfStroke = stroke * 0.5f;
+		using SKPathBuilder ringBuilder = new SKPathBuilder { FillType = SKPathFillType.EvenOdd };
+		ringBuilder.AddRoundRect(SKRect.Inflate(rim, halfStroke, halfStroke), radius + halfStroke, radius + halfStroke);
+		ringBuilder.AddRoundRect(SKRect.Inflate(rim, -halfStroke, -halfStroke), MathF.Max(0.5f, radius - halfStroke), MathF.Max(0.5f, radius - halfStroke));
+		using SKPath ring = ringBuilder.Detach();
+		int save = canvas.Save();
+		canvas.ClipPath(ring, SKClipOperation.Intersect, antialias: true);
+		canvas.Translate(rect.MidX, rect.MidY);
+		canvas.RotateDegrees((float)(_animationClock * 180.0 % 360.0));
+		_fillPaint.Color = SKColors.White;
+		_fillPaint.Shader = _agentRimShader;
+		canvas.DrawRect(-rect.Width, -rect.Width, rect.Width * 2f, rect.Width * 2f, _fillPaint);
+		_fillPaint.Shader = null;
+		canvas.RestoreToCount(save);
 	}
 
 	private void DrawAgentBrandGlyph(SKCanvas canvas, AgentKind kind, float centerX, float centerY, float size, SKColor color)
