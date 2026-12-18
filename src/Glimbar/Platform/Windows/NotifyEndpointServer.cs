@@ -259,13 +259,37 @@ internal sealed class NotifyEndpointServer : IDisposable
 		{
 			agentKind = AgentKind.Antigravity;
 		}
+		else if (sourceName == "omp")
+		{
+			agentKind = AgentKind.OhMyPi;
+		}
+		else if (sourceName == "deepseek")
+		{
+			agentKind = AgentKind.DeepSeekHarness;
+		}
+		else if (sourceName == "opencode")
+		{
+			agentKind = AgentKind.OpenCode;
+		}
+		else if (sourceName == "zcode")
+		{
+			agentKind = AgentKind.ZCode;
+		}
+		else if (sourceName == "pi")
+		{
+			agentKind = AgentKind.Pi;
+		}
+		else if (sourceName == "kiki")
+		{
+			agentKind = AgentKind.Kiki;
+		}
 		else
 		{
 			agentKind = ((!(sourceName == "custom")) ? ((AgentKind?)null) : new AgentKind?(AgentKind.Custom));
 		}
 		if (!agentKind.HasValue)
 		{
-			TryWriteResponse(response, 400, "source=claude|codex|antigravity|custom");
+			TryWriteResponse(response, 400, "source=claude|codex|antigravity|omp|deepseek|opencode|zcode|pi|kiki|custom");
 			return;
 		}
 		string agentName = request.QueryString["name"] ?? "";

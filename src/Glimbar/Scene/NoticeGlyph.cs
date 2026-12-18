@@ -19,5 +19,11 @@ public enum NoticeGlyph
 	Warning,
 	AgentClaude,
 	AgentCodex,
-	AgentAntigravity
+	AgentAntigravity,
+	AgentOhMyPi,
+	AgentDeepSeekHarness,
+	AgentOpenCode,
+	AgentZCode,
+	AgentPi,
+	AgentKiki
 }

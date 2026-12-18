@@ -102,6 +102,12 @@ public sealed partial class IslandRenderer
 		NoticeGlyph.AgentClaude => AgentKind.Claude,
 		NoticeGlyph.AgentCodex => AgentKind.Codex,
 		NoticeGlyph.AgentAntigravity => AgentKind.Antigravity,
+		NoticeGlyph.AgentOhMyPi => AgentKind.OhMyPi,
+		NoticeGlyph.AgentPi => AgentKind.Pi,
+		NoticeGlyph.AgentKiki => AgentKind.Kiki,
+		NoticeGlyph.AgentDeepSeekHarness => AgentKind.DeepSeekHarness,
+		NoticeGlyph.AgentOpenCode => AgentKind.OpenCode,
+		NoticeGlyph.AgentZCode => AgentKind.ZCode,
 		_ => null
 	};
 

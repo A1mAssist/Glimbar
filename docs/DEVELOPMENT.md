@@ -70,7 +70,7 @@ Follow settings from `SettingsStore` in [AppSettings.Persistence.cs](../src/Glim
 
 Set `GLIMBAR_LOOP_DEBUG=1` before startup to log loop timing and widget timer wakes/draws/submissions. In [IslandController.LoopDiagnostics.cs](../src/Glimbar/App/IslandController.LoopDiagnostics.cs), `mem=` comes from `GC.GetTotalMemory(false)` and describes managed memory. Widget scheduling is in [IslandController.WidgetRendering.cs](../src/Glimbar/App/IslandController.WidgetRendering.cs).
 
-The AI agents settings page offers Claude Code, Codex, Antigravity, and named custom agents. Connecting a built-in agent edits its own hook file and keeps an existing file as `.glimbar-backup`. These files are outside Glimbar's settings directory. See [Architecture navigation](ARCHITECTURE.md#ai-智能体配置) for paths and the local endpoint.
+The AI agents settings page offers Claude Code, Codex, Antigravity, Oh My Pi, Pi, Kiki, DeepSeek Harness, OpenCode, ZCode, and named custom agents. Connecting a built-in agent edits its own hook/config file or installs a marked local JS extension/plugin and keeps an existing config file as `.glimbar-backup`. These files are outside Glimbar's settings directory. See [Architecture navigation](ARCHITECTURE.md#ai-智能体配置) for paths and the local endpoint.
 
 ## Export icons
 

@@ -158,6 +158,12 @@ internal sealed partial class IslandController
 			AgentKind.Claude => NoticeGlyph.AgentClaude,
 			AgentKind.Codex => NoticeGlyph.AgentCodex,
 			AgentKind.Antigravity => NoticeGlyph.AgentAntigravity,
+			AgentKind.OhMyPi => NoticeGlyph.AgentOhMyPi,
+			AgentKind.Pi => NoticeGlyph.AgentPi,
+			AgentKind.Kiki => NoticeGlyph.AgentKiki,
+			AgentKind.DeepSeekHarness => NoticeGlyph.AgentDeepSeekHarness,
+			AgentKind.OpenCode => NoticeGlyph.AgentOpenCode,
+			AgentKind.ZCode => NoticeGlyph.AgentZCode,
 			_ => NoticeGlyph.Script,
 		};
 		string project = session.Project;

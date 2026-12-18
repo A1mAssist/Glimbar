@@ -18,6 +18,12 @@ public sealed partial class IslandRenderer
 			AgentKind.Claude => "Claude Code",
 			AgentKind.Codex => "Codex",
 			AgentKind.Antigravity => "Antigravity",
+			AgentKind.OhMyPi => "Oh My Pi",
+			AgentKind.Pi => "Pi",
+			AgentKind.Kiki => "Kiki",
+			AgentKind.DeepSeekHarness => "DeepSeek Harness",
+			AgentKind.OpenCode => "OpenCode",
+			AgentKind.ZCode => "ZCode",
 			AgentKind.Custom => GlimbarLocalization.Translate("Custom agent"),
 			_ => "Unknown",
 		};
@@ -158,11 +164,17 @@ public sealed partial class IslandRenderer
 	private void DrawAgentsEmptyState(SKCanvas canvas, SKRect bounds, bool connected, float opacity)
 	{
 		float iconsY = bounds.MidY - 18f;
-		AgentKind[] kinds = new AgentKind[3]
+		AgentKind[] kinds = new AgentKind[9]
 		{
 			AgentKind.Claude,
 			AgentKind.Codex,
-			AgentKind.Antigravity
+			AgentKind.Antigravity,
+			AgentKind.OhMyPi,
+			AgentKind.Pi,
+			AgentKind.Kiki,
+			AgentKind.DeepSeekHarness,
+			AgentKind.OpenCode,
+			AgentKind.ZCode
 		};
 		for (int index = 0; index < kinds.Length; index++)
 		{
@@ -175,7 +187,7 @@ public sealed partial class IslandRenderer
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
 		DrawText(canvas, GlimbarLocalization.Translate("No agents running"), bounds.MidX, iconsY + 36f, SKTextAlign.Center, _bodyFont, _textPaint);
 		_textPaint.Color = GetMutedTextColor(153, opacity);
-		string hint = (connected ? GlimbarLocalization.Translate("Start Claude Code, Codex or Antigravity and it shows up here.") : GlimbarLocalization.Translate("Open Settings > AI agents."));
+		string hint = (connected ? GlimbarLocalization.Translate("Start a connected agent and it shows up here.") : GlimbarLocalization.Translate("Open Settings > AI agents."));
 		DrawText(canvas, EllipsizeText(hint, _captionFont, bounds.Width), bounds.MidX, iconsY + 53f, SKTextAlign.Center, _captionFont, _textPaint);
 	}
 
@@ -255,6 +267,12 @@ public sealed partial class IslandRenderer
 			AgentKind.Claude => _claudeOrange,
 			AgentKind.Codex => _codexGreen,
 			AgentKind.Antigravity => _antigravityBlue,
+			AgentKind.OhMyPi => _ohMyPiRose,
+			AgentKind.Pi => _piTeal,
+			AgentKind.Kiki => _kikiCoral,
+			AgentKind.DeepSeekHarness => _deepSeekIndigo,
+			AgentKind.OpenCode => _openCodeGold,
+			AgentKind.ZCode => _zCodeLavender,
 			AgentKind.Custom => _customAgentPalette[0],
 			_ => _customAgentPurple,
 		};

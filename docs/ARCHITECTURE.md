@@ -62,15 +62,21 @@ Program.Main                              App/Program.cs
 
 ## AI 智能体配置
 
-`Windowing/IslandWindowHost.Settings.Agents.cs` 当前创建 Claude Code、Codex、Antigravity 连接卡片，并支持按名称添加自定义智能体。配置写入由 [AgentHookConfigurator.cs](../src/Glimbar/Shell/Taskbar/AgentHookConfigurator.cs) 处理；修改已有文件前会保留 `.glimbar-backup`，这些文件位于智能体自己的目录，并非都在 `%APPDATA%\Glimbar`。
+`Windowing/IslandWindowHost.Settings.Agents.cs` 当前创建 Claude Code、Codex、Antigravity、Oh My Pi、Pi、Kiki、DeepSeek Harness、OpenCode、ZCode 连接卡片，并支持按名称添加自定义智能体。配置写入由 [AgentHookConfigurator.cs](../src/Glimbar/Shell/Taskbar/AgentHookConfigurator.cs) 处理；修改已有配置文件前会保留 `.glimbar-backup`，这些文件位于智能体自己的目录，并非都在 `%APPDATA%\Glimbar`。
 
 | 智能体 | 配置路径 |
 | --- | --- |
 | Claude Code | `%USERPROFILE%\.claude\settings.json`，目录可由 `CLAUDE_CONFIG_DIR` 覆盖 |
 | Codex | `%USERPROFILE%\.codex\hooks.json`，目录可由 `CODEX_HOME` 覆盖 |
 | Antigravity | `%USERPROFILE%\.gemini\config\hooks.json` |
+| Oh My Pi | `%USERPROFILE%\.omp\agent\extensions\glimbar.js`；支持 `PI_CONFIG_DIR`、`PI_CODING_AGENT_DIR` 与 `OMP_PROFILE` / `PI_PROFILE` 命名配置 |
+| Pi | `%USERPROFILE%\.pi\agent\extensions\glimbar.js`；支持 `PI_CODING_AGENT_DIR`（含 `~`），与 Oh My Pi 是独立接入 |
+| Kiki | `%USERPROFILE%\.kiki\config.toml`，目录可由 `KIKI_HOME` 覆盖；在 legacy `[[hooks]]` 或 v2 `[[hooks.legacy]]` 中维护带标记的本地命令钩子 |
+| DeepSeek Harness | `$DSH_HOME\cordis.patch.yml` 的标记块，以及 `$DSH_HOME\glimbar\glimbar-agent.mjs` 本地 Cordis 插件（默认 `$DSH_HOME` 为 `%USERPROFILE%\.dsh`） |
+| OpenCode | 配置根目录的 `plugins\glimbar-agent.js`；配置根目录依次取 `OPENCODE_CONFIG_DIR`、`XDG_CONFIG_HOME\opencode` 或 `%USERPROFILE%\.config\opencode` |
+| ZCode | `%USERPROFILE%\.zcode\cli\config.json` |
 
-[NotifyEndpointServer.cs](../src/Glimbar/Platform/Windows/NotifyEndpointServer.cs) 只监听 `127.0.0.1`，默认端口为 `47823`，可由 `AppSettings.NotifyPort` 修改。智能体事件进入 `/agent?source=claude|codex|antigravity|custom`，由 `App/IslandController.AgentEvents.cs` 更新会话；自定义智能体还需匹配已添加名称。Claude Code、Codex 和 Antigravity 的配置分别由 `AgentHookInstaller` 的 JSON 编辑入口写入。
+[NotifyEndpointServer.cs](../src/Glimbar/Platform/Windows/NotifyEndpointServer.cs) 只监听 `127.0.0.1`，默认端口为 `47823`，可由 `AppSettings.NotifyPort` 修改。智能体事件进入 `/agent?source=claude|codex|antigravity|omp|deepseek|opencode|zcode|pi|kiki|custom`，由 `App/IslandController.AgentEvents.cs` 更新会话；自定义智能体还需匹配已添加名称。Claude Code、Codex、Antigravity、ZCode 与 Kiki 使用各自的配置文件钩子；Oh My Pi、OpenCode 与 Pi 写入独立托管的本地 JS 扩展/插件，DeepSeek Harness 在全局 YAML 补丁中维护标记块并加载本地插件。桥接只上报状态，不替用户批准工具调用，也不提供打字控制；Oh My Pi、Pi、Kiki、DeepSeek Harness、OpenCode 与 ZCode 的桥接没有可依赖的 transcript 路径，因此不生成对话预览。Pi 使用 `agent_settled` 判断最终完成，并用 `ui_prompt_start/end` 上报等待用户输入的阶段；Kiki 通过本地命令钩子转发标准事件，并在 Glimbar 不可达时仍以 0 退出，避免影响 Kiki 的提示、工具或停止流程。
 
 ## 其他常改模块
 

@@ -361,7 +361,7 @@ internal static partial class IslandWindowHost
 
 		// AI agents
 		public static readonly SettingText ShowAgents = new("Show AI agents",
-			"Show Claude Code, Codex, Antigravity and custom agents on the island.");
+			"Show Claude Code, Codex, Antigravity, Oh My Pi, DeepSeek Harness, OpenCode, ZCode, Pi, Kiki and custom agents on the island.");
 		public static readonly SettingText AgentNotifications = new("Tell me when one finishes",
 			"Notify also when an agent finishes without asking for input.");
 		public static readonly SettingText ClaudeCode = new("Claude Code",
@@ -370,6 +370,18 @@ internal static partial class IslandWindowHost
 			"Connect Codex through its hooks file; trust Glimbar once in /hooks.");
 		public static readonly SettingText Antigravity = new("Antigravity",
 			"Connect the Antigravity app and CLI through its hooks file.");
+		public static readonly SettingText OhMyPi = new("Oh My Pi",
+			"Connect Oh My Pi through its local extension.");
+		public static readonly SettingText Pi = new("Pi",
+			"Connect Pi through its local extension.");
+		public static readonly SettingText Kiki = new("Kiki",
+			"Connect Kiki through its local hooks configuration.");
+		public static readonly SettingText DeepSeekHarness = new("DeepSeek Harness",
+			"Connect DeepSeek Harness through a local plugin in its user patch.");
+		public static readonly SettingText OpenCode = new("OpenCode",
+			"Connect OpenCode through its local plugin folder.");
+		public static readonly SettingText ZCode = new("ZCode",
+			"Connect ZCode through its hooks configuration.");
 		public static readonly SettingText AddAnAgent = new("Add an agent",
 			"Type the name your scripts or agent will report under.");
 

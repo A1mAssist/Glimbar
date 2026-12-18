@@ -54,7 +54,13 @@ internal static partial class IslandWindowHost
 		[
 			BuildAgentConnectionCard(AgentKind.Claude, Labels.ClaudeCode, settings.NotifyPort, EnableConnectedAgents),
 			BuildAgentConnectionCard(AgentKind.Codex, Labels.Codex, settings.NotifyPort, EnableConnectedAgents),
-			BuildAgentConnectionCard(AgentKind.Antigravity, Labels.Antigravity, settings.NotifyPort, EnableConnectedAgents)
+			BuildAgentConnectionCard(AgentKind.Antigravity, Labels.Antigravity, settings.NotifyPort, EnableConnectedAgents),
+			BuildAgentConnectionCard(AgentKind.OhMyPi, Labels.OhMyPi, settings.NotifyPort, EnableConnectedAgents),
+			BuildAgentConnectionCard(AgentKind.Pi, Labels.Pi, settings.NotifyPort, EnableConnectedAgents),
+			BuildAgentConnectionCard(AgentKind.Kiki, Labels.Kiki, settings.NotifyPort, EnableConnectedAgents),
+			BuildAgentConnectionCard(AgentKind.DeepSeekHarness, Labels.DeepSeekHarness, settings.NotifyPort, EnableConnectedAgents),
+			BuildAgentConnectionCard(AgentKind.OpenCode, Labels.OpenCode, settings.NotifyPort, EnableConnectedAgents),
+			BuildAgentConnectionCard(AgentKind.ZCode, Labels.ZCode, settings.NotifyPort, EnableConnectedAgents)
 		];
 		panel.Children.Add(BuildSettingsSection(cards));
 		toggleGroup.DependentControls.Add(notifyDone);

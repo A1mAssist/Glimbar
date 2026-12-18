@@ -91,6 +91,10 @@ public sealed partial class IslandRenderer
 		};
 		if (source is null)
 		{
+			if (GetAgentMonogram(kind) is { Length: > 0 } monogram)
+			{
+				DrawAgentMonogram(canvas, monogram, centerX, centerY, size, color);
+			}
 			return;
 		}
 		SKPath path = source.Value;
@@ -116,6 +120,28 @@ public sealed partial class IslandRenderer
 		canvas.Restore();
 	}
 
+	private static string GetAgentMonogram(AgentKind kind) => kind switch
+	{
+		AgentKind.OhMyPi => "π",
+		AgentKind.Pi => "Pi",
+		AgentKind.Kiki => "K",
+		AgentKind.DeepSeekHarness => "D",
+		AgentKind.OpenCode => "OC",
+		AgentKind.ZCode => "Z",
+		_ => ""
+	};
+
+	private void DrawAgentMonogram(SKCanvas canvas, string monogram, float centerX, float centerY, float size, SKColor color)
+	{
+		float scale = size / 15f;
+		float horizontalScale = monogram.Length > 1 ? scale * 0.72f : scale;
+		_textPaint.Color = color;
+		canvas.Save();
+		canvas.Scale(horizontalScale, scale, centerX, centerY);
+		DrawText(canvas, monogram, centerX, centerY + 4.5f, SKTextAlign.Center, _bodyFont, _textPaint);
+		canvas.Restore();
+	}
+
 	private void DrawAgentGlyph(SKCanvas canvas, AgentKind kind, float centerX, float centerY, SKColor color, float opacity, float scale, string label = "")
 	{
 		SKColor ink = color.WithAlpha((byte)((float)(int)color.Alpha * opacity));
@@ -124,6 +150,12 @@ public sealed partial class IslandRenderer
 			case AgentKind.Claude:
 			case AgentKind.Codex:
 			case AgentKind.Antigravity:
+			case AgentKind.OhMyPi:
+			case AgentKind.Pi:
+			case AgentKind.Kiki:
+			case AgentKind.DeepSeekHarness:
+			case AgentKind.OpenCode:
+			case AgentKind.ZCode:
 				DrawAgentBrandGlyph(canvas, kind, centerX, centerY, 14.5f * scale, ink);
 				break;
 			case AgentKind.Custom:

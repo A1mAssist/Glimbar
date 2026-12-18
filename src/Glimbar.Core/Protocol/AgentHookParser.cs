@@ -37,6 +37,7 @@ public static class AgentHookParser
 				AgentKind.Claude => ParseClaudeSignal(root, pid),
 				AgentKind.Codex => ParseCodexSignal(root, pid),
 				AgentKind.Antigravity => ParseAntigravitySignal(root, pid),
+				AgentKind.OhMyPi or AgentKind.DeepSeekHarness or AgentKind.OpenCode or AgentKind.ZCode or AgentKind.Pi or AgentKind.Kiki => ParseBridgeSignal(agent, root, pid),
 				_ => null
 			};
 		}
@@ -166,6 +167,68 @@ public static class AgentHookParser
 		}
 
 		return root.TryGetProperty("invocationNum", out _) ? new(AgentSignalKind.Tool, "Thinking") : null;
+	}
+
+	private static AgentSignal? ParseBridgeSignal(AgentKind agent, JsonElement root, int? pid)
+	{
+		string sessionId = GetFirstString(root, "session_id", "sessionId", "thread_id", "threadId");
+		if (sessionId.Length == 0)
+			return null;
+		string eventName = GetFirstString(root, "hook_event_name", "hookEventName", "event");
+		string toolName = GetFirstString(root, "tool_name", "toolName");
+		JsonElement toolInput = GetFirstObject(root, "tool_input", "toolInput", "input");
+		HookEvent? hook = eventName.Replace("_", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal).ToLowerInvariant() switch
+		{
+			"sessionstart" => new(AgentSignalKind.Start),
+			"sessionend" => new(AgentSignalKind.End),
+			"userpromptsubmit" => new(AgentSignalKind.Prompt, "Thinking"),
+			"turnstarted" => new(AgentSignalKind.Prompt, "Thinking"),
+			"pretooluse" => new(AgentSignalKind.Tool, DescribeSharedTool(toolName, toolInput)),
+			"posttooluse" or "posttoolusefailure" => new(AgentSignalKind.Tool),
+			"permissionrequest" => new(AgentSignalKind.Waiting, FormatAllowPrompt(toolName)),
+			"permissionresult" => new(AgentSignalKind.Tool),
+			"inputrequested" => new(AgentSignalKind.Waiting, DescribeBridgeInput(GetFirstString(root, "detail", "title", "message"))),
+			"working" => new(AgentSignalKind.Tool),
+			"stop" => new(AgentSignalKind.Done),
+			"stopfailure" or "error" => new(AgentSignalKind.Error, DescribeBridgeError(GetFirstString(root, "error_message", "error", "message"))),
+			"interrupted" or "interrupt" or "idle" => new(AgentSignalKind.Idle),
+			_ => null
+		};
+		return hook?.ToSignal(agent, sessionId, GetFirstString(root, "cwd", "workspace", "folder"), pid);
+	}
+
+	private static string DescribeBridgeError(string error)
+	{
+		string normalized = error.ReplaceLineEndings(" ").Trim();
+		return normalized.Length > 0 ? $"Error: {normalized}" : "Stopped with an error";
+	}
+
+	private static string DescribeBridgeInput(string detail)
+	{
+		string normalized = detail.ReplaceLineEndings(" ").Trim();
+		return normalized.Length > 0 ? normalized : "Needs your input";
+	}
+
+	private static string GetFirstString(JsonElement root, params string[] names)
+	{
+		foreach (string name in names)
+		{
+			string value = GetString(root, name);
+			if (value.Length > 0)
+				return value;
+		}
+		return "";
+	}
+
+	private static JsonElement GetFirstObject(JsonElement root, params string[] names)
+	{
+		foreach (string name in names)
+		{
+			var value = GetObject(root, name);
+			if (value.ValueKind == JsonValueKind.Object)
+				return value;
+		}
+		return default;
 	}
 
 	private static string DescribeAntigravityToolCall(JsonElement toolCall)

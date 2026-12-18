@@ -5,5 +5,11 @@ public enum AgentKind
 	Claude,
 	Codex,
 	Antigravity,
-	Custom
+	Custom,
+	OhMyPi,
+	DeepSeekHarness,
+	OpenCode,
+	ZCode,
+	Pi,
+	Kiki
 }

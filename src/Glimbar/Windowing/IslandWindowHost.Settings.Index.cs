@@ -244,6 +244,12 @@ internal static partial class IslandWindowHost
 		Add(AgentConnectionText(AgentKind.Claude, Labels.ClaudeCode));
 		Add(AgentConnectionText(AgentKind.Codex, Labels.Codex));
 		Add(AgentConnectionText(AgentKind.Antigravity, Labels.Antigravity));
+		Add(AgentConnectionText(AgentKind.OhMyPi, Labels.OhMyPi));
+		Add(AgentConnectionText(AgentKind.Pi, Labels.Pi));
+		Add(AgentConnectionText(AgentKind.Kiki, Labels.Kiki));
+		Add(AgentConnectionText(AgentKind.DeepSeekHarness, Labels.DeepSeekHarness));
+		Add(AgentConnectionText(AgentKind.OpenCode, Labels.OpenCode));
+		Add(AgentConnectionText(AgentKind.ZCode, Labels.ZCode));
 		Add(Labels.AddAnAgent);
 		foreach (string name in settings.CustomAgents) Add(CustomAgentText(name, settings.NotifyPort));
 
