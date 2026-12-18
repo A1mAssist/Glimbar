@@ -14,6 +14,8 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
+	private TaskbarWindowPeek? _taskbarPreviewPeek;
+
 	private bool CanAttemptTaskbarPreview() => _settings.TaskbarPreviews && _primaryTaskbarOverlay != null
 		&& _uptimeStopwatch.Elapsed.TotalSeconds >= _previewRetryAt;
 
@@ -149,7 +151,8 @@ internal sealed partial class IslandController
 			GetMotionFrameStepIntervalSeconds(), false, _settings.Motion, IsOnBatteryPower()));
 
 		var windows = app.Windows.Select(window => new PreviewWindow(window.Handle,
-			window.Title.Length > 0 ? window.Title : app.Name, window.IsActive, TaskbarActivator.IsMinimized(window.Handle))).ToList();
+			window.Title.Length > 0 ? window.Title : app.Name, window.IsActive,
+			TaskbarActivator.IsMinimized(window.Handle) || _taskbarPreviewPeek?.IsHoldingMinimized(window.Handle) == true)).ToList();
 		var media = _mediaSession.Snapshot;
 		PreviewMediaControls? mediaControls = _settings.TaskbarMediaControls && media.HasSession
 			&& MediaMatchesTaskbarApp(app.AppKey, media.AppId)
@@ -215,6 +218,7 @@ internal sealed partial class IslandController
 
 	private TaskbarPreviewController CreateTaskbarPreviewController()
 	{
+		_taskbarPreviewPeek = new TaskbarWindowPeek();
 		var preview = new TaskbarPreviewController
 		{
 			OnCloseRequested = () => Win32NativeApi.PostMessage(IslandWindow.Overlay.Handle, 16u, 0, 0)
@@ -222,7 +226,17 @@ internal sealed partial class IslandController
 		preview.ActivationRequested += ActivatePreviewWindow;
 		preview.CloseRequested += HandlePreviewWindowClosed;
 		preview.MediaControlRequested += HandlePreviewMediaControl;
+		preview.PeekWindowChanged += HandlePreviewPeekWindowChanged;
 		return preview;
+	}
+
+	private void HandlePreviewPeekWindowChanged(nint windowHandle)
+	{
+		if (_taskbarPreviewPeek is not { } peek)
+			return;
+		peek.SetTarget(windowHandle);
+		if (windowHandle != 0)
+			_taskbarPreviewController?.BringOverlayToTop();
 	}
 
 	private void HandlePreviewMediaControl(PreviewAction action)
@@ -268,6 +282,8 @@ internal sealed partial class IslandController
 		_activePreviewTarget = null;
 		_taskbarPreviewController?.Dispose();
 		_taskbarPreviewController = null;
+		_taskbarPreviewPeek?.Dispose();
+		_taskbarPreviewPeek = null;
 		DisposeThumbnailCache();
 	}
 
@@ -313,6 +329,7 @@ internal sealed partial class IslandController
 
 	private void ActivatePreviewWindow(nint windowHandle)
 	{
+		_taskbarPreviewPeek?.Commit();
 		if (_hoverLabel.CurrentLabel is { } key)
 			_hoverLabel.SuppressLabel(key);
 		ClearTaskbarPreview(immediate: false);

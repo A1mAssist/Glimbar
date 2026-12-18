@@ -45,12 +45,18 @@ internal sealed class TaskbarPreviewController : IDisposable
 	private double _lastThumbnailUpdateSeconds;
 	private bool _captureEnabled;
 	private double _captureIntervalSeconds = 30.0;
+	private PreviewPointer _previewPointer;
+	private bool _previewRightToLeft;
+	private Action<SKCanvas>? _drawPreviewAction;
+	private nint _peekTarget;
 
 	public event Action<nint>? ActivationRequested;
 
 	public event Action<nint>? CloseRequested;
 
 	public event Action<PreviewAction>? MediaControlRequested;
+
+	public event Action<nint>? PeekWindowChanged;
 
 	public Action? OnCloseRequested { get; set; }
 
@@ -65,6 +71,12 @@ internal sealed class TaskbarPreviewController : IDisposable
 	public void RequestRedraw()
 	{
 		NeedsRedraw = true;
+	}
+
+	public void BringOverlayToTop()
+	{
+		if (_isOpen)
+			_overlayWindow?.BringToTop();
 	}
 
 	public bool IsFading() => IsOpenOrOnScreen() && _fadeProgress != (_isOpen ? 1f : 0f);
@@ -116,6 +128,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 		{
 			_isOpen = false;
 			_hoveredHit = _pressedHit = null;
+			UpdatePeekWindow();
 			_overlayWindow?.SetActivationEnabled(false);
 			_overlayWindow?.SetClickThrough(true);
 			NeedsRedraw = true;
@@ -243,9 +256,9 @@ internal sealed class TaskbarPreviewController : IDisposable
 			CardRenderer.ScreenOrigin = new SKPointI(_panelBounds.Left, _panelBounds.Top);
 			renderer.UseDisplayPixelGeometry = CardRenderer.CanUseDisplayPixelGeometry() && _fadeProgress >= 1f;
 			UpdateThumbnails(nowSeconds);
-			var pointer = new PreviewPointer(_hoveredHit, _pressedHit.HasValue);
-			renderer.RenderFrame(canvas => CardRenderer.DrawPreviewPanel(canvas, _scale, _panelLayout, _contents,
-				pointer, _fadeProgress, _request?.RightToLeft ?? false), null);
+			_previewPointer = new PreviewPointer(_hoveredHit, _pressedHit.HasValue);
+			_previewRightToLeft = _request?.RightToLeft ?? false;
+			renderer.RenderFrame(_drawPreviewAction ??= DrawPreviewFrame, null);
 			if (renderer.LastFrameSkipped)
 			{
 				NeedsRedraw = true;
@@ -264,6 +277,12 @@ internal sealed class TaskbarPreviewController : IDisposable
 		{
 			CardRenderer.Backdrop = null;
 		}
+	}
+
+	private void DrawPreviewFrame(SKCanvas canvas)
+	{
+		CardRenderer.DrawPreviewPanel(canvas, _scale, _panelLayout, _contents, _previewPointer,
+			_fadeProgress, _previewRightToLeft);
 	}
 
 	public bool ResetIfRendererLost()
@@ -389,6 +408,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 		_screenCapture?.SetBounds(_panelBounds.Left, _panelBounds.Top, _panelBounds.Width, _panelBounds.Height);
 		_hoveredHit = _pressedHit = null;
 		window.SetActivationEnabled(false);
+		UpdatePeekWindow();
 		if (oldClose.HasValue)
 			SetHoveredHit(HitTestCursor());
 		_lastThumbnailUpdateSeconds = double.MinValue;
@@ -666,6 +686,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 		_isOpen = _isOnScreen = false;
 		_fadeProgress = 0f;
 		_hoveredHit = _pressedHit = null;
+		UpdatePeekWindow();
 		_lastHiddenAtSeconds = double.MaxValue;
 	}
 
@@ -695,6 +716,21 @@ internal sealed class TaskbarPreviewController : IDisposable
 			_hoveredHit = hit;
 			NeedsRedraw = true;
 		}
+		UpdatePeekWindow();
+	}
+
+	private void UpdatePeekWindow()
+	{
+		nint handle = 0;
+		if (_isOpen && _hoveredHit is { } hit && _request is { } request
+			&& (uint)hit.Index < (uint)request.Windows.Count)
+		{
+			handle = request.Windows[hit.Index].Handle;
+		}
+		if (handle == _peekTarget)
+			return;
+		_peekTarget = handle;
+		PeekWindowChanged?.Invoke(handle);
 	}
 
 	private void UpdateHoverFromCursor()
