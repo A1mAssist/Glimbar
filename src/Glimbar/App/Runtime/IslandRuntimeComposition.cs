@@ -560,7 +560,7 @@ internal sealed class IslandRuntimeComposition
 			() => _wallpaper!.LastAction,
 			window => _primaryTaskbarOverlay is not null &&
 				taskbarFlyouts!.IsFlyoutOnMonitor(window.Monitor.Bounds),
-			_taskbarOverlays.ResetTaskbarOverlays,
+      _taskbarOverlays,
 			(captureGlass, snapshotSettled, cardShowing, atRest, now) =>
 				capture!.SyncCapturePolicy(captureGlass, snapshotSettled, cardShowing, atRest, now),
 			(on, fps) => phoneShare!.SetGlassEffect(on, fps),
@@ -568,8 +568,8 @@ internal sealed class IslandRuntimeComposition
 			() => _settings.DesktopWidgets.Count(widget => desktopWidgets.IsOnScreen(widget.Tile)),
 			() => _primaryTaskbarOverlay is { } bar && !bar.IsHidden(),
 			() => IslandWindow.PanelController.Mode,
-			message => memory.LogMemoryGrowth(message),
-			edit => _settingsCoordinator.Store.QueueEdit(edit),
+      memory,
+      _settingsCoordinator,
 			() =>
 			{
 				IslandWindow.CompositionRenderer.SimulateDeviceLoss();

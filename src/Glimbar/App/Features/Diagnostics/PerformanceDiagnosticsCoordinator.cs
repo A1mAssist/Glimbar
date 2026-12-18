@@ -11,6 +11,8 @@ using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.UiSupport;
 using Glimbar.Core.Wallpaper;
 using Glimbar.App.Features.Capture;
+using Glimbar.App.Features.Settings;
+using Glimbar.App.Features.Taskbar;
 using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
 using Glimbar.Windowing;
@@ -32,15 +34,15 @@ internal sealed class PerformanceDiagnosticsCoordinator
 	private readonly Func<double> _playingWallpaperFrameRate;
 	private readonly Func<WallpaperAction> _wallpaperAction;
 	private readonly Func<IslandWindow, bool> _isFlyoutOnMonitor;
-	private readonly Action _resetTaskbarOverlays;
+  private readonly TaskbarOverlayCoordinator _taskbarOverlays;
 	private readonly Action<bool, bool, bool, bool, double> _syncCapturePolicy;
 	private readonly Action<bool, double> _setPhoneShareGlassEffect;
 	private readonly bool _lowEndHardware;
 	private readonly Func<int> _visibleDesktopWidgets;
 	private readonly Func<bool> _taskbarShown;
 	private readonly Func<IslandMode> _islandMode;
-	private readonly Action<string> _logMemoryGrowth;
-	private readonly Action<Func<AppSettings, AppSettings>> _queueSettingsEdit;
+  private readonly MemoryCoordinator _memory;
+  private readonly SettingsCoordinator _settingsCoordinator;
 	private readonly Action _simulateDeviceLoss;
 	private readonly Func<LoopReportSample> _reportSample;
 	private readonly Func<bool, bool, bool, LoopSlowPassSample> _slowPassSample;
@@ -69,15 +71,15 @@ internal sealed class PerformanceDiagnosticsCoordinator
 		Func<double> playingWallpaperFrameRate,
 		Func<WallpaperAction> wallpaperAction,
 		Func<IslandWindow, bool> isFlyoutOnMonitor,
-		Action resetTaskbarOverlays,
+    TaskbarOverlayCoordinator taskbarOverlays,
 		Action<bool, bool, bool, bool, double> syncCapturePolicy,
 		Action<bool, double> setPhoneShareGlassEffect,
 		bool lowEndHardware,
 		Func<int> visibleDesktopWidgets,
 		Func<bool> taskbarShown,
 		Func<IslandMode> islandMode,
-		Action<string> logMemoryGrowth,
-		Action<Func<AppSettings, AppSettings>> queueSettingsEdit,
+    MemoryCoordinator memory,
+    SettingsCoordinator settingsCoordinator,
 		Action simulateDeviceLoss,
 		Func<LoopReportSample> reportSample,
 		Func<bool, bool, bool, LoopSlowPassSample> slowPassSample)
@@ -90,15 +92,15 @@ internal sealed class PerformanceDiagnosticsCoordinator
 		_playingWallpaperFrameRate = playingWallpaperFrameRate;
 		_wallpaperAction = wallpaperAction;
 		_isFlyoutOnMonitor = isFlyoutOnMonitor;
-		_resetTaskbarOverlays = resetTaskbarOverlays;
+    _taskbarOverlays = taskbarOverlays;
 		_syncCapturePolicy = syncCapturePolicy;
 		_setPhoneShareGlassEffect = setPhoneShareGlassEffect;
 		_lowEndHardware = lowEndHardware;
 		_visibleDesktopWidgets = visibleDesktopWidgets;
 		_taskbarShown = taskbarShown;
 		_islandMode = islandMode;
-		_logMemoryGrowth = logMemoryGrowth;
-		_queueSettingsEdit = queueSettingsEdit;
+    _memory = memory;
+    _settingsCoordinator = settingsCoordinator;
 		_simulateDeviceLoss = simulateDeviceLoss;
 		_reportSample = reportSample;
 		_slowPassSample = slowPassSample;
@@ -107,7 +109,7 @@ internal sealed class PerformanceDiagnosticsCoordinator
 	internal (bool On, double Fps) GlassCaptureState => (_fpsCounterState.On, _fpsCounterState.Fps);
 
 	internal LoopDiagnosticsTracker StartLoopDiagnostics(double nowSeconds) =>
-		new LoopDiagnosticsTracker(nowSeconds, _nowSeconds, _logMemoryGrowth, _queueSettingsEdit, _simulateDeviceLoss, _reportSample, _slowPassSample);
+    new LoopDiagnosticsTracker(nowSeconds, _nowSeconds, context => _memory.LogMemoryGrowth(context), _settingsCoordinator.Store.QueueEdit, _simulateDeviceLoss, _reportSample, _slowPassSample);
 
 	private bool ShouldCaptureIslandGlass() =>
 		ThemePalette.UsesGlassBlur(_settings().Surface) && !_cardRecorderActive();
@@ -207,12 +209,12 @@ internal sealed class PerformanceDiagnosticsCoordinator
 			AppLogger.Log(WindowCaptureService.IsWindowCaptureEnabled() ? "Glass: now in screenshots and recordings (window capture)" : "Glass: reads the screen again");
 			UiDispatcher.Post(CaptureExclusionState.RefreshExcludedWindowAffinities);
 			UiDispatcher.Post(GlimbarDrawerWindow.RefreshWindowDisplayAffinities);
-			_resetTaskbarOverlays();
+      _taskbarOverlays.ResetTaskbarOverlays();
 		}
 		if (CaptureExclusionState.SetHideFromCaptures(_settings().HideFromCaptures))
 		{
 			UiDispatcher.Post(GlimbarDrawerWindow.RefreshWindowDisplayAffinities);
-			_resetTaskbarOverlays();
+      _taskbarOverlays.ResetTaskbarOverlays();
 		}
 
 		_syncCapturePolicy(captureGlass, snapshotSettled, cardShowing, atRest, _nowSeconds());
