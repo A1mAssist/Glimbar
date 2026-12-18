@@ -81,16 +81,8 @@
       "IslandWindowHost.TrayMenu.cs",
       "IslandWindowHost.VisualEffects.cs",
       "IslandWindowHost.WeatherLocationPicker.cs",
-      "IslandWindowHost.WidgetContextMenu.cs",
-      "IslandWindowHost.WidgetDragPreview.cs",
-      "IslandWindowHost.WidgetInput.cs",
-      "IslandWindowHost.WidgetMenus.cs",
-      "IslandWindowHost.WidgetMonitors.cs",
-      "IslandWindowHost.WidgetRendering.cs",
       "IslandWindowHost.WidgetShelfSettings.cs",
-      "IslandWindowHost.WidgetStacking.cs",
       "IslandWindowHost.WidgetTextEditor.cs",
-      "IslandWindowHost.WidgetWindows.cs",
       "IslandWindowHost.WindowChrome.cs",
       "IslandWindowHost.WindowIcons.cs",
       "IslandWindowHost.WpfTheme.cs",
@@ -291,9 +283,9 @@
   },
   "metrics": {
     "IslandWindowHost": {
-      "fields": 148,
-      "methods": 414,
-      "nonEmptyLines": 16746
+      "fields": 124,
+      "methods": 377,
+      "nonEmptyLines": 15181
     },
     "IslandController": {
       "fields": 573,

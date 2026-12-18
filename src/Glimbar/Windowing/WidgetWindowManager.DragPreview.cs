@@ -8,9 +8,9 @@ using Glimbar.Rendering;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class WidgetWindowManager
 {
-	private static void ShowWidgetDragPreview(TilePicture picture, NativeRect origin, Action<double, double> onDrop)
+	private void ShowWidgetDragPreview(TilePicture picture, NativeRect origin, Action<double, double> onDrop)
 	{
 		double widthDip = picture.WidthDip;
 		double heightDip = picture.HeightDip;

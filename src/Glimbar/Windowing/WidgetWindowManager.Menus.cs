@@ -9,20 +9,20 @@ using Glimbar.Platform.Interop;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class WidgetWindowManager
 {
-	internal const int WidgetMenuEditText = 1;
-	internal const int WidgetMenuBigger = 2;
-	internal const int WidgetMenuSmaller = 3;
-	internal const int WidgetMenuColour = 4;
-	internal const int WidgetMenuStyle = 5;
-	internal const int WidgetMenuLock = 6;
-	internal const int WidgetMenuSettings = 7;
-	internal const int WidgetMenuRemove = 8;
-	internal const int WidgetMenuResetSize = 9;
-	internal const int WidgetMenuArrange = 10;
+	private const int WidgetMenuEditText = 1;
+	private const int WidgetMenuBigger = 2;
+	private const int WidgetMenuSmaller = 3;
+	private const int WidgetMenuColour = 4;
+	private const int WidgetMenuStyle = 5;
+	private const int WidgetMenuLock = 6;
+	private const int WidgetMenuSettings = 7;
+	private const int WidgetMenuRemove = 8;
+	private const int WidgetMenuResetSize = 9;
+	private const int WidgetMenuArrange = 10;
 
-	private static List<TrayMenuItem> BuildWidgetMenuItems(string kind, bool isScrollableWidget, bool widgetsLocked, string? style)
+	private List<TrayMenuItem> BuildWidgetMenuItems(string kind, bool isScrollableWidget, bool widgetsLocked, string? style)
 	{
 		var items = new List<TrayMenuItem>();
 		if (kind == "Text")
@@ -52,7 +52,7 @@ internal static partial class IslandWindowHost
 		return items;
 	}
 
-	private static List<TrayMenuItem> BuildWidgetStyleMenuItems(string? currentStyle)
+	private List<TrayMenuItem> BuildWidgetStyleMenuItems(string? currentStyle)
 	{
 		var items = new List<TrayMenuItem>(DatePartFormatter.StylePresets.Count);
 		for (int index = 0; index < DatePartFormatter.StylePresets.Count; index++)
@@ -63,9 +63,9 @@ internal static partial class IslandWindowHost
 		return items;
 	}
 
-	private static void ShowColorPickerFlyout(Action<string> onColorPicked)
+	private void ShowColorPickerFlyout(Action<string> onColorPicked)
 	{
-		string text = DatePartFormatter.ResolveHexColor(DayClockColor) ?? "#FFFFFF";
+		string text = DatePartFormatter.ResolveHexColor(_services.DayClockColor) ?? "#FFFFFF";
 		Window colorPicker = new Window
 		{
 			Title = GlimbarLocalization.Translate("Glimbar widget"),
@@ -79,15 +79,15 @@ internal static partial class IslandWindowHost
 			Topmost = true,
 			Content = new Border
 			{
-				Background = _windowSurfaceBrush,
-				BorderBrush = _controlBorderBrush,
+				Background = _services.WindowSurfaceBrush,
+				BorderBrush = _services.ControlBorderBrush,
 				BorderThickness = new Thickness(1.0),
 				CornerRadius = new CornerRadius(14.0),
 				Padding = new Thickness(16.0),
-				Child = new ColorWheelPicker(text, _primaryTextBrush, _bodyFontFamily, onColorPicked)
+				Child = new ColorWheelPicker(text, _services.PrimaryTextBrush, _services.BodyFontFamily, onColorPicked)
 			}
 		};
-		ApplyWindowThemeResources(colorPicker);
+		_services.ApplyWindowThemeResources(colorPicker);
 		colorPicker.Deactivated += delegate
 		{
 			colorPicker.Close();

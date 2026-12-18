@@ -12,11 +12,9 @@ using SkiaSharp;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class WidgetWindowManager
 {
-	internal static string ClockStyle { get; set; } = "world";
-
-	internal static Window CreateDesktopWidgetWindow(DesktopWidget widget, Action<DesktopWidget> onMove,
+	private Window CreateDesktopWidgetWindow(DesktopWidget widget, Action<DesktopWidget> onMove,
 		Action<string> onRemoveFromDesktop, Action<string, Hit> onHit, Action<string, int> onScroll,
 		Action<string, int> onCtrlScroll, Action<string, ResizeDrag> onResize, Action<string> onPickColor,
 		Action<string> onRestyle, Action<bool> onLockChanged, Action<string> onResetSize, Action<string> onArrange)
@@ -40,6 +38,8 @@ internal static partial class IslandWindowHost
 		string kind = NameTagStripper.StripTag(tile);
 		var interaction = new WidgetContextMenu
 		{
+			Owner = this,
+			Services = _services,
 			WidgetWindow = window,
 			TileId = tile,
 			Kind = kind,
@@ -74,12 +74,12 @@ internal static partial class IslandWindowHost
 		return window;
 	}
 
-	private static bool IsNearWidgetResizeCorner(Window window, Point point)
+	private bool IsNearWidgetResizeCorner(Window window, Point point)
 	{
 		return WidgetSizeRules.IsNearCorner(point.X, point.Y, window.ActualWidth, window.ActualHeight);
 	}
 
-	private static Hit HitTestTile(string tile, Point point)
+	private Hit HitTestTile(string tile, Point point)
 	{
 		if (!_tilePictures.TryGetValue(tile, out TilePicture? value))
 		{
@@ -88,7 +88,7 @@ internal static partial class IslandWindowHost
 		return value.HitTest(point.X, point.Y);
 	}
 
-	private static bool HitTestWidgetScroll(string tile, Point point, out IslandHit kind, out SKRect bounds)
+	private bool HitTestWidgetScroll(string tile, Point point, out IslandHit kind, out SKRect bounds)
 	{
 		kind = IslandHit.None;
 		bounds = default;
@@ -111,9 +111,9 @@ internal static partial class IslandWindowHost
 
 	private static int GetPrimaryMouseButtonKey() => Win32NativeApi.GetSystemMetrics(23) == 0 ? 1 : 2;
 
-	public static void BeginWidgetDrag(string tile, TilePicture picture, NativeRect startBounds, Action<double, double> onDrop)
+	public void BeginWidgetDrag(string tile, TilePicture picture, NativeRect startBounds, Action<double, double> onDrop)
 	{
-		QueueWidgetUpdate(() => GetUiDispatcher().BeginInvoke(new Action(() =>
+		QueueWidgetUpdate(() => _services.GetUiDispatcher().BeginInvoke(new Action(() =>
 		{
 			using (picture)
 				ShowWidgetDragPreview(picture, startBounds, onDrop);

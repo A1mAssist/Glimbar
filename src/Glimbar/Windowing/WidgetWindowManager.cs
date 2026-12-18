@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -15,25 +16,64 @@ using Glimbar.Rendering;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class WidgetWindowManager
 {
-	private static readonly Dictionary<string, WidgetContextMenu> _widgetContexts = new(StringComparer.Ordinal);
+	private readonly IWidgetWindowServices _services;
+	private readonly Dictionary<string, WidgetContextMenu> _widgetContexts = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, Window> _widgetWindows = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, TilePicture> _tilePictures = new(StringComparer.Ordinal);
+	private readonly PendingWidgetFrames _pendingTilePictures = new();
+	private readonly ConcurrentDictionary<string, (int X, int Y)> _tileOrigins = new(StringComparer.Ordinal);
+	private readonly ConcurrentDictionary<string, nint> _tileHandles = new(StringComparer.Ordinal);
+	private readonly (double X, double Y)[] _anchorFractions = new (double, double)[9]
+	{
+		(0.5, 0.5),
+		(0.14, 0.2),
+		(0.86, 0.2),
+		(0.14, 0.8),
+		(0.86, 0.8),
+		(0.5, 0.2),
+		(0.5, 0.8),
+		(0.14, 0.5),
+		(0.86, 0.5)
+	};
+	private readonly Dictionary<string, string> _tileLogSignatures = new(StringComparer.Ordinal);
+	private readonly Dictionary<Window, LayeredWidgetSurface> _widgetSurfaces = new();
+	private volatile bool _widgetsLocked;
+	private Window? _draggingWidgetWindow;
+	private volatile bool _widgetsHidden;
+	private bool _topmostPlacementHooked;
+	private bool _topmostLiftLogged;
+	private bool _topmostCorrectionLogged;
+	private bool _shellWatcherHooked;
+	private int _topmostLiftCount;
 
-	internal static Action? WidgetVisibilityChanged { get; set; }
+	public WidgetWindowManager(IWidgetWindowServices services)
+	{
+		_services = services;
+	}
 
-	internal static bool WidgetsLocked
+	internal Action<string, (double X, double Y)?>? WidgetPositionChanged { get; set; }
+
+	internal Action? WidgetVisibilityChanged { get; set; }
+
+	public bool UseWpfTopmostForWidgets { get; set; }
+
+	internal bool WidgetsLocked
 	{
 		get => _widgetsLocked;
 		set => _widgetsLocked = value;
 	}
 
-	public static void SyncDesktopWidgets(IReadOnlyList<DesktopWidget> widgets,
+	internal string ClockStyle { get; set; } = "world";
+
+	public void SyncDesktopWidgets(IReadOnlyList<DesktopWidget> widgets,
 		Action<DesktopWidget> onMenuAction, Action<string> onMenuOpen, Action<string, Hit> onHit,
 		Action<string, int> onScroll, Action<string, int> onCtrlScroll, Action<string, ResizeDrag> onResize,
 		Action<string> onRemove, Action<string> onSettings, Action<bool> onLockChanged,
 		Action<string> onResetSize, Action<string> onArrange)
 	{
-		GetUiDispatcher().BeginInvoke(() =>
+		_services.GetUiDispatcher().BeginInvoke(() =>
 		{
 			if (widgets.Count > 0)
 				StartupProfiler.RecordMilestoneOnce("the desktop widgets are being made");
@@ -71,7 +111,7 @@ internal static partial class IslandWindowHost
 		});
 	}
 
-	private static void CloseWidgetWindow(string tile)
+	private void CloseWidgetWindow(string tile)
 	{
 		_widgetWindows[tile].Close();
 		_widgetWindows.Remove(tile);
@@ -79,9 +119,10 @@ internal static partial class IslandWindowHost
 		_tilePictures.Remove(tile);
 		_tileOrigins.TryRemove(tile, out _);
 		_tileHandles.TryRemove(tile, out _);
+		_tileLogSignatures.Remove(tile);
 	}
 
-	private static void ShowWidgetWindow(Window window, DesktopWidget widget)
+	private void ShowWidgetWindow(Window window, DesktopWidget widget)
 	{
 		string tile = widget.Tile;
 		double left = SystemParameters.VirtualScreenLeft;
@@ -99,7 +140,7 @@ internal static partial class IslandWindowHost
 		RegisterTileWindow(tile, window);
 	}
 
-	private static void UpdateWidgetWindow(Window window, DesktopWidget widget)
+	private void UpdateWidgetWindow(Window window, DesktopWidget widget)
 	{
 		if (window == _draggingWidgetWindow)
 			return;
@@ -120,7 +161,7 @@ internal static partial class IslandWindowHost
 		}
 	}
 
-	private static void ConstrainWidgetWindow(string tile, Window window, bool commit)
+	private void ConstrainWidgetWindow(string tile, Window window, bool commit)
 	{
 		nint handle = new WindowInteropHelper(window).Handle;
 		if (handle == 0 || !Win32NativeApi.GetWindowRect(handle, out var bounds))
@@ -148,7 +189,7 @@ internal static partial class IslandWindowHost
 		context.CommitMovedPosition(x / scale, y / scale);
 	}
 
-	private static void RegisterTileWindow(string tile, Window window)
+	private void RegisterTileWindow(string tile, Window window)
 	{
 		nint handle = new WindowInteropHelper(window).Handle;
 		if (handle == 0)
@@ -162,10 +203,10 @@ internal static partial class IslandWindowHost
 		}
 	}
 
-	public static bool TryGetTileOrigin(string tile, out (int X, int Y) origin) =>
+	public bool TryGetTileOrigin(string tile, out (int X, int Y) origin) =>
 		_tileOrigins.TryGetValue(tile, out origin);
 
-	internal static bool IsTileVisible(string tile, ReadOnlySpan<NativeRect> fullscreenScreens)
+	internal bool IsTileVisible(string tile, ReadOnlySpan<NativeRect> fullscreenScreens)
 	{
 		if (!_tileHandles.TryGetValue(tile, out var handle) || !Win32NativeApi.IsWindowVisible(handle) ||
 			Win32NativeApi.IsIconic(handle) || !Win32NativeApi.GetWindowRect(handle, out var bounds) ||
@@ -185,15 +226,15 @@ internal static partial class IslandWindowHost
 		return false;
 	}
 
-	public static bool TryGetTileBounds(string tile, out NativeRect bounds)
+	public bool TryGetTileBounds(string tile, out NativeRect bounds)
 	{
 		bounds = default;
 		return _tileHandles.TryGetValue(tile, out var handle) && Win32NativeApi.GetWindowRect(handle, out bounds);
 	}
 
-	public static bool IsOwnedTileWindow(nint hWnd) => _tileHandles.Values.Contains(hWnd);
+	public bool IsOwnedTileWindow(nint hWnd) => _tileHandles.Values.Contains(hWnd);
 
-	public static List<(string Tile, nint Window, NativeRect Rect)> GetVisibleTileWindows()
+	public List<(string Tile, nint Window, NativeRect Rect)> GetVisibleTileWindows()
 	{
 		var windows = new List<(string, nint, NativeRect)>();
 		foreach (var (tile, handle) in _tileHandles)

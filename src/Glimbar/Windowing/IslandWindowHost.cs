@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -9,7 +8,10 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Glimbar.App;
 using Glimbar.Configuration;
+using Glimbar.Core.Clipboard;
 using Glimbar.Core.Taskbar.Model;
+using Glimbar.Core.Widgets;
+using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Interop;
 using Glimbar.Rendering;
 using Glimbar.Scene;
@@ -31,38 +33,34 @@ internal static partial class IslandWindowHost
 	private static readonly Dictionary<string, ImageSource?> _installedAppIconCache = new(StringComparer.OrdinalIgnoreCase);
 	private static Window? _messageDialogWindow;
 	private static readonly CalculatorService _calculatorService = new(new HostCalculatorServices());
-
-	private static readonly Dictionary<string, Window> _widgetWindows = new(StringComparer.Ordinal);
-	private static readonly Dictionary<string, TilePicture> _tilePictures = new(StringComparer.Ordinal);
-	private static readonly PendingWidgetFrames _pendingTilePictures = new();
-	private static readonly ConcurrentDictionary<string, (int X, int Y)> _tileOrigins = new(StringComparer.Ordinal);
-	private static readonly ConcurrentDictionary<string, nint> _tileHandles = new(StringComparer.Ordinal);
-	private static readonly (double X, double Y)[] _anchorFractions = new (double, double)[9]
+	private static readonly WidgetWindowManager _widgetWindowManager = new(new HostWidgetWindowServices());
+	internal static Action<string, (double X, double Y)?>? WidgetPositionChanged
 	{
-		(0.5, 0.5),
-		(0.14, 0.2),
-		(0.86, 0.2),
-		(0.14, 0.8),
-		(0.86, 0.8),
-		(0.5, 0.2),
-		(0.5, 0.8),
-		(0.14, 0.5),
-		(0.86, 0.5)
-	};
-	internal static Action<string, (double X, double Y)?>? WidgetPositionChanged { get; set; }
-	public static bool UseWpfTopmostForWidgets { get; set; }
-	private static volatile bool _widgetsLocked;
-	private static Window? _draggingWidgetWindow;
-	private static volatile bool _widgetsHidden;
-	private static readonly Dictionary<string, string> _tileLogSignatures = new(StringComparer.Ordinal);
+		get => _widgetWindowManager.WidgetPositionChanged;
+		set => _widgetWindowManager.WidgetPositionChanged = value;
+	}
+	internal static Action? WidgetVisibilityChanged
+	{
+		get => _widgetWindowManager.WidgetVisibilityChanged;
+		set => _widgetWindowManager.WidgetVisibilityChanged = value;
+	}
+	public static bool UseWpfTopmostForWidgets
+	{
+		get => _widgetWindowManager.UseWpfTopmostForWidgets;
+		set => _widgetWindowManager.UseWpfTopmostForWidgets = value;
+	}
+	internal static bool WidgetsLocked
+	{
+		get => _widgetWindowManager.WidgetsLocked;
+		set => _widgetWindowManager.WidgetsLocked = value;
+	}
+	internal static string ClockStyle
+	{
+		get => _widgetWindowManager.ClockStyle;
+		set => _widgetWindowManager.ClockStyle = value;
+	}
 	public static string DayClockColor { get; set; } = "white";
 	public static string DayClockStyle { get; set; } = "classic";
-	private static readonly Dictionary<Window, LayeredWidgetSurface> _widgetSurfaces = new();
-	private static bool _topmostPlacementHooked;
-	private static bool _topmostLiftLogged;
-	private static bool _topmostCorrectionLogged;
-	private static bool _shellWatcherHooked;
-	private static int _topmostLiftCount;
 
 	private static readonly PopupService _popupService = new(new HostPopupServices());
 	private static readonly Duration _hoverFadeInDuration = TimeSpan.FromMilliseconds(110L);
@@ -282,6 +280,68 @@ internal static partial class IslandWindowHost
 
 	internal static void CloseIconFlyout() => _popupService.CloseIconFlyout();
 
+	public static void SyncDesktopWidgets(IReadOnlyList<DesktopWidget> widgets,
+		Action<DesktopWidget> onMenuAction, Action<string> onMenuOpen, Action<string, Hit> onHit,
+		Action<string, int> onScroll, Action<string, int> onCtrlScroll, Action<string, ResizeDrag> onResize,
+		Action<string> onRemove, Action<string> onSettings, Action<bool> onLockChanged,
+		Action<string> onResetSize, Action<string> onArrange) =>
+		_widgetWindowManager.SyncDesktopWidgets(widgets, onMenuAction, onMenuOpen, onHit, onScroll,
+			onCtrlScroll, onResize, onRemove, onSettings, onLockChanged, onResetSize, onArrange);
+
+	public static bool TryGetTileOrigin(string tile, out (int X, int Y) origin) =>
+		_widgetWindowManager.TryGetTileOrigin(tile, out origin);
+
+	internal static bool IsTileVisible(string tile, ReadOnlySpan<NativeRect> fullscreenScreens) =>
+		_widgetWindowManager.IsTileVisible(tile, fullscreenScreens);
+
+	public static bool TryGetTileBounds(string tile, out NativeRect bounds) =>
+		_widgetWindowManager.TryGetTileBounds(tile, out bounds);
+
+	public static bool IsOwnedTileWindow(nint hWnd) => _widgetWindowManager.IsOwnedTileWindow(hWnd);
+
+	public static List<(string Tile, nint Window, NativeRect Rect)> GetVisibleTileWindows() =>
+		_widgetWindowManager.GetVisibleTileWindows();
+
+	public static void PublishTilePicture(string tile, TilePicture picture) =>
+		_widgetWindowManager.PublishTilePicture(tile, picture);
+
+	public static void BeginWidgetDrag(string tile, TilePicture picture, NativeRect startBounds, Action<double, double> onDrop) =>
+		_widgetWindowManager.BeginWidgetDrag(tile, picture, startBounds, onDrop);
+
+	public static void SetWidgetsHidden(bool hidden) => _widgetWindowManager.SetWidgetsHidden(hidden);
+
+	public static void RefreshWidgetTopmost() => _widgetWindowManager.RefreshWidgetTopmost();
+
+	internal static bool IsWindowHitTestable(nint hWnd) => _widgetWindowManager.IsWindowHitTestable(hWnd);
+
+	internal static double GetSystemDpiScaleValue() => _widgetWindowManager.GetSystemDpiScaleValue();
+
+	internal static double GetMonitorDpiScale(nint monitor) => _widgetWindowManager.GetMonitorDpiScale(monitor);
+
+	public static double GetDpiScaleInverse() => _widgetWindowManager.GetDpiScaleInverse();
+
+	public static nint GetMonitorHandleAt(double x, double y) => _widgetWindowManager.GetMonitorHandleAt(x, y);
+
+	internal static nint GetPrimaryMonitorHandle() => _widgetWindowManager.GetPrimaryMonitorHandle();
+
+	internal static bool TryGetMonitorWorkAreaDip(nint monitor, out WidgetRect area) =>
+		_widgetWindowManager.TryGetMonitorWorkAreaDip(monitor, out area);
+
+	internal static bool TryGetPrimaryWorkAreaDip(out WidgetRect area) =>
+		_widgetWindowManager.TryGetPrimaryWorkAreaDip(out area);
+
+	internal static bool TryGetTileRectDip(string tile, out WidgetRect rect) =>
+		_widgetWindowManager.TryGetTileRectDip(tile, out rect);
+
+	internal static bool TryGetWidgetWorkAreaDip(string tile, out WidgetRect area) =>
+		_widgetWindowManager.TryGetWidgetWorkAreaDip(tile, out area);
+
+	internal static (double Width, double Height) GetNominalWidgetSize(WidgetTiles tile, string? clockStyle = null,
+		int? sizePercent = null, int dayClockSize = WidgetSizeRules.DefaultTileSize) =>
+		_widgetWindowManager.GetNominalWidgetSize(tile, clockStyle, sizePercent, dayClockSize);
+
+	public static nint GetWidgetMonitor(DesktopWidget widget) => _widgetWindowManager.GetWidgetMonitor(widget);
+
 	private sealed class HostPopupServices : IPopupServices
 	{
 		public FontFamily BodyFontFamily => _bodyFontFamily;
@@ -295,5 +355,21 @@ internal static partial class IslandWindowHost
 			IslandWindowHost.ConfigureDialogWindow(window, content, radius, resizable, useLiquidGlass, useCustomCorners, transparentSurface);
 		public bool UseNativeWindowFrame() => IslandWindowHost.UseNativeWindowFrame();
 		public void ReportSlowHover(string operation, long elapsedMs) => IslandWindowHost.ReportSlowHover(operation, elapsedMs);
+	}
+
+	private sealed class HostWidgetWindowServices : IWidgetWindowServices
+	{
+		public Dispatcher GetUiDispatcher() => IslandWindowHost.GetUiDispatcher();
+		public AppSettings GetWidgetMenuSettings() => _settingsContextSnapshot?.Item1 ?? _pushedSettings ?? new AppSettings();
+		public string DayClockStyle => IslandWindowHost.DayClockStyle;
+		public string DayClockColor => IslandWindowHost.DayClockColor;
+		public Brush WindowSurfaceBrush => _windowSurfaceBrush;
+		public Brush ControlBorderBrush => _controlBorderBrush;
+		public Brush PrimaryTextBrush => _primaryTextBrush;
+		public FontFamily BodyFontFamily => _bodyFontFamily;
+		public void ApplyWindowThemeResources(Window window) => IslandWindowHost.ApplyWindowThemeResources(window);
+		public void ShowTrayMenu(AppSettings settings, IReadOnlyList<TrayMenuItem> items, Action<int> onCommand,
+			Action<int, PixelRect>? onCommandAtItem = null, PixelRect? submenuOf = null) =>
+			IslandWindowHost.ShowTrayMenu(settings, items, onCommand, onCommandAtItem: onCommandAtItem, submenuOf: submenuOf);
 	}
 }

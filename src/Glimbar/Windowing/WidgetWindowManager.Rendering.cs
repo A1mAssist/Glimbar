@@ -16,16 +16,16 @@ using Image = System.Windows.Controls.Image;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class WidgetWindowManager
 {
-	public static void PublishTilePicture(string tile, TilePicture picture)
+	public void PublishTilePicture(string tile, TilePicture picture)
 	{
 		if (_pendingTilePictures.Publish(tile, picture))
-			QueueWidgetUpdate(() => GetUiDispatcher().BeginInvoke(DispatcherPriority.Background, new Action(FlushPendingTilePictures)),
+			QueueWidgetUpdate(() => _services.GetUiDispatcher().BeginInvoke(DispatcherPriority.Background, new Action(FlushPendingTilePictures)),
 				() => _pendingTilePictures.Flush(static (_, _) => { }));
 	}
 
-	internal static void QueueWidgetUpdate(Func<DispatcherOperation> enqueue, Action discard)
+	private void QueueWidgetUpdate(Func<DispatcherOperation> enqueue, Action discard)
 	{
 		DispatcherOperation operation;
 		try
@@ -47,7 +47,7 @@ internal static partial class IslandWindowHost
 		void OnAborted(object? sender, EventArgs args) => Interlocked.Exchange(ref pending, null)?.Invoke();
 	}
 
-	private static void FlushPendingTilePictures()
+	private void FlushPendingTilePictures()
 	{
 		_pendingTilePictures.Flush((tile, picture) =>
 		{
@@ -69,7 +69,7 @@ internal static partial class IslandWindowHost
 		});
 	}
 
-	private static void LogWidgetHitRegions(string tile, Window window, TilePicture picture)
+	private void LogWidgetHitRegions(string tile, Window window, TilePicture picture)
 	{
 		if (!TaskbarActivator.LoopDebugEnabled)
 			return;
@@ -96,7 +96,7 @@ internal static partial class IslandWindowHost
 		}
 	}
 
-	private static void EnableSoftwareRendering(Window window, bool transparentPlaceholder)
+	private void EnableSoftwareRendering(Window window, bool transparentPlaceholder)
 	{
 		const int extendedStyle = -20;
 		const int layered = 0x80000;
@@ -165,7 +165,7 @@ internal static partial class IslandWindowHost
 		surface.Update(handle, pixels, width, height);
 	}
 
-	private static bool ResizeWindowToPicture(Window window, TilePicture picture)
+	private bool ResizeWindowToPicture(Window window, TilePicture picture)
 	{
 		bool resized = false;
 		if (Math.Abs(window.Width - picture.WidthDip) > 0.5)
@@ -213,7 +213,7 @@ internal static partial class IslandWindowHost
 		return resized;
 	}
 
-	private static void SetClickThrough(Window window, bool enabled)
+	private void SetClickThrough(Window window, bool enabled)
 	{
 		nint handle = new WindowInteropHelper(window).Handle;
 		long extendedStyle = Win32NativeApi.GetWindowLongPtr(handle, -20);

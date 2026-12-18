@@ -8,20 +8,20 @@ using Glimbar.Platform.Interop;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class WidgetWindowManager
 {
-	public static void SetWidgetsHidden(bool hidden)
+	public void SetWidgetsHidden(bool hidden)
 	{
 		if (_widgetsHidden != hidden)
 		{
 			_widgetsHidden = hidden;
-			GetUiDispatcher().BeginInvoke(new Action(UpdateTopmostWindows));
+			_services.GetUiDispatcher().BeginInvoke(new Action(UpdateTopmostWindows));
 		}
 	}
 
-	public static void RefreshWidgetTopmost()
+	public void RefreshWidgetTopmost()
 	{
-		GetUiDispatcher().BeginInvoke(DispatcherPriority.Background, (Action)(() =>
+		_services.GetUiDispatcher().BeginInvoke(DispatcherPriority.Background, (Action)(() =>
 		{
 			foreach (Window value in _widgetWindows.Values)
 			{
@@ -30,7 +30,7 @@ internal static partial class IslandWindowHost
 		}));
 	}
 
-	private static void KeepWindowTopmost(Window window)
+	private void KeepWindowTopmost(Window window)
 	{
 		if (UseWpfTopmostForWidgets)
 		{
@@ -55,7 +55,7 @@ internal static partial class IslandWindowHost
 		_topmostLiftLogged = true;
 	}
 
-	private static void UpdateTopmostWindows()
+	private void UpdateTopmostWindows()
 	{
 		if ((_widgetWindows.Count == 0 && !_widgetsHidden) || UseWpfTopmostForWidgets)
 		{
@@ -65,45 +65,46 @@ internal static partial class IslandWindowHost
 		if (!_topmostPlacementHooked)
 		{
 			_topmostPlacementHooked = true;
-			TopmostWindowPlacement.ShowDesktopChanged += (Action<bool>?)delegate
-			{
-				_topmostLiftLogged = false;
-				foreach (Window value in _widgetWindows.Values)
-				{
-					KeepWindowTopmost(value);
-				}
-				WidgetVisibilityChanged?.Invoke();
-			};
-			TopmostWindowPlacement.ShowDesktopTick += () =>
-			{
-				int correctedCount = 0;
-				foreach (Window widgetWindow in _widgetWindows.Values)
-				{
-					nint handle = new WindowInteropHelper(widgetWindow).Handle;
-					if (handle != 0 && !TopmostWindowPlacement.IsAboveDesktop(handle))
-					{
-						TopmostWindowPlacement.PlaceAboveDesktop(handle);
-						correctedCount++;
-					}
-				}
-				if (correctedCount > 0 && !_topmostCorrectionLogged)
-				{
-					AppLogger.Log($"Show desktop: {correctedCount} widget(s) were under the desktop again and went back over it");
-				}
-				_topmostCorrectionLogged |= correctedCount > 0;
-			};
-			TopmostWindowPlacement.ShowDesktopChanged += (bool isTopmostActive) =>
-			{
-				if (!isTopmostActive)
-				{
-					_topmostCorrectionLogged = false;
-				}
-			};
+			TopmostWindowPlacement.ShowDesktopChanged += OnShowDesktopChanged;
+			TopmostWindowPlacement.ShowDesktopTick += OnShowDesktopTick;
 		}
 		TopmostWindowPlacement.StartShowDesktopWatch();
 	}
 
-	private static void UpdateShellWatcher()
+	private void OnShowDesktopChanged(bool isTopmostActive)
+	{
+		_topmostLiftLogged = false;
+		foreach (Window value in _widgetWindows.Values)
+		{
+			KeepWindowTopmost(value);
+		}
+		WidgetVisibilityChanged?.Invoke();
+		if (!isTopmostActive)
+		{
+			_topmostCorrectionLogged = false;
+		}
+	}
+
+	private void OnShowDesktopTick()
+	{
+		int correctedCount = 0;
+		foreach (Window widgetWindow in _widgetWindows.Values)
+		{
+			nint handle = new WindowInteropHelper(widgetWindow).Handle;
+			if (handle != 0 && !TopmostWindowPlacement.IsAboveDesktop(handle))
+			{
+				TopmostWindowPlacement.PlaceAboveDesktop(handle);
+				correctedCount++;
+			}
+		}
+		if (correctedCount > 0 && !_topmostCorrectionLogged)
+		{
+			AppLogger.Log($"Show desktop: {correctedCount} widget(s) were under the desktop again and went back over it");
+		}
+		_topmostCorrectionLogged |= correctedCount > 0;
+	}
+
+	private void UpdateShellWatcher()
 	{
 		if (_widgetWindows.Count == 0 || UseWpfTopmostForWidgets)
 		{
@@ -118,7 +119,7 @@ internal static partial class IslandWindowHost
 		ShellWindowWatcher.Start();
 	}
 
-	private static void ScheduleWindowRefresh(nint hWnd)
+	private void ScheduleWindowRefresh(nint hWnd)
 	{
 		RefreshOwnedWindows(hWnd);
 		DispatcherTimer refreshTimer = new DispatcherTimer(DispatcherPriority.Background)
@@ -133,7 +134,7 @@ internal static partial class IslandWindowHost
 		refreshTimer.Start();
 	}
 
-	private static void RefreshOwnedWindows(nint hWnd)
+	private void RefreshOwnedWindows(nint hWnd)
 	{
 		if (TopmostWindowPlacement.IsShowDesktopActive || UseWpfTopmostForWidgets || !Win32NativeApi.IsWindowVisible(hWnd))
 		{
@@ -159,10 +160,10 @@ internal static partial class IslandWindowHost
 		}
 	}
 
-	private static bool IsWindowBelowWidget(nint widget, nint candidate) =>
+	private bool IsWindowBelowWidget(nint widget, nint candidate) =>
 		IsBelowInZOrder(widget, candidate, 4096);
 
-	private static bool IsBelowInZOrder(nint window, nint candidate, int limit)
+	private bool IsBelowInZOrder(nint window, nint candidate, int limit)
 	{
 		const uint nextWindow = 2;
 		for (int i = 0; i < limit; i++)
@@ -176,10 +177,10 @@ internal static partial class IslandWindowHost
 		return false;
 	}
 
-	internal static bool IsWindowHitTestable(nint hWnd) =>
+	internal bool IsWindowHitTestable(nint hWnd) =>
 		Win32NativeApi.GetWindowRect(hWnd, out var bounds) && IsWindowHitTestable(hWnd, bounds);
 
-	private static bool IsWindowHitTestable(nint hWnd, NativeRect bounds)
+	private bool IsWindowHitTestable(nint hWnd, NativeRect bounds)
 	{
 		Span<nint> samples = stackalloc nint[_anchorFractions.Length];
 		int sampleCount = 0;

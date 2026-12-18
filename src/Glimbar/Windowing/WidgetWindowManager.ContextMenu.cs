@@ -19,10 +19,14 @@ using SkiaSharp;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class WidgetWindowManager
 {
 	private sealed class WidgetContextMenu
 	{
+		public required WidgetWindowManager Owner;
+
+		public required IWidgetWindowServices Services;
+
 		private sealed class DragSession
 		{
 			public PixelPoint StartCursor;
@@ -114,8 +118,8 @@ internal static partial class IslandWindowHost
 
 		internal void OnSourceInitialized(object? _, EventArgs e)
 		{
-			IslandWindowHost.SetClickThrough(WidgetWindow, false);
-			IslandWindowHost.EnableSoftwareRendering(WidgetWindow, IsStandaloneWidget);
+			Owner.SetClickThrough(WidgetWindow, false);
+			Owner.EnableSoftwareRendering(WidgetWindow, IsStandaloneWidget);
 		}
 
 		internal void OnWindowClosed(object? _, EventArgs e)
@@ -126,16 +130,16 @@ internal static partial class IslandWindowHost
 			_drag = null;
 			_resize = null;
 			_pressedHit = null;
-			if (_widgetSurfaces.Remove(WidgetWindow, out LayeredWidgetSurface? value))
+			if (Owner._widgetSurfaces.Remove(WidgetWindow, out LayeredWidgetSurface? value))
 				value.Dispose();
-			_widgetContexts.Remove(TileId);
-			if (ReferenceEquals(_draggingWidgetWindow, WidgetWindow))
-				_draggingWidgetWindow = null;
+			Owner._widgetContexts.Remove(TileId);
+			if (ReferenceEquals(Owner._draggingWidgetWindow, WidgetWindow))
+				Owner._draggingWidgetWindow = null;
 		}
 
 		internal void OnWindowActivated(object? _, EventArgs e)
 		{
-			IslandWindowHost.KeepWindowTopmost(WidgetWindow);
+			Owner.KeepWindowTopmost(WidgetWindow);
 		}
 
 		internal void OnWindowStateChanged(object? _, EventArgs e)
@@ -143,14 +147,14 @@ internal static partial class IslandWindowHost
 			if (WidgetWindow.WindowState == WindowState.Minimized)
 			{
 				WidgetWindow.WindowState = WindowState.Normal;
-				IslandWindowHost.KeepWindowTopmost(WidgetWindow);
+				Owner.KeepWindowTopmost(WidgetWindow);
 			}
 		}
 
 		internal void OnMouseWheel(object sender, MouseWheelEventArgs e)
 		{
 			bool canResize = !IsScrollableWidget || Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
-			if (!WidgetPressGesture.CanClick(IslandWindowHost.WidgetsLocked, canResize))
+			if (!WidgetPressGesture.CanClick(Owner.WidgetsLocked, canResize))
 			{
 				PendingWheelDelta = 0;
 				return;
@@ -231,13 +235,13 @@ internal static partial class IslandWindowHost
 			IsResizing = false;
 			ReleaseWidgetCapture();
 			StopGestureTimerIfIdle();
-			IslandWindowHost.KeepWindowTopmost(WidgetWindow);
+			Owner.KeepWindowTopmost(WidgetWindow);
 			if (!cancel)
 			{
-				GetUiDispatcher().BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+				Services.GetUiDispatcher().BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
 				{
 					if (WidgetWindow.IsLoaded)
-						ConstrainWidgetWindow(TileId, WidgetWindow, commit: true);
+						Owner.ConstrainWidgetWindow(TileId, WidgetWindow, commit: true);
 				}));
 			}
 		}
@@ -259,7 +263,7 @@ internal static partial class IslandWindowHost
 				return;
 			int dx = cursor.X - drag.StartCursor.X;
 			int dy = cursor.Y - drag.StartCursor.Y;
-			double systemScale = GetSystemDpiScaleValue();
+			double systemScale = Owner.GetSystemDpiScaleValue();
 			if (!drag.Exceeded)
 			{
 				double thresholdX = SystemParameters.MinimumHorizontalDragDistance * systemScale;
@@ -269,7 +273,7 @@ internal static partial class IslandWindowHost
 				drag.Exceeded = true;
 				_pressedHit = null;
 				IsDragging = true;
-				_draggingWidgetWindow = WidgetWindow;
+				Owner._draggingWidgetWindow = WidgetWindow;
 				_overlay = new WidgetDragOverlay();
 				WidgetWindow.Cursor = Cursors.SizeAll;
 			}
@@ -278,7 +282,7 @@ internal static partial class IslandWindowHost
 			if (handle == 0 || !Win32NativeApi.GetWindowRect(handle, out NativeRect currentBounds))
 				return;
 			nint monitor = Win32NativeApi.MonitorFromPoint(cursor, Win32NativeApi.MonitorDefaultToNearest);
-			if (!TryGetMonitorWorkAreaDip(monitor, out WidgetRect workAreaDip, out NativeRect workAreaPx))
+			if (!Owner.TryGetMonitorWorkAreaDip(monitor, out WidgetRect workAreaDip, out NativeRect workAreaPx))
 				return;
 			if (drag.Monitor != monitor)
 			{
@@ -291,7 +295,7 @@ internal static partial class IslandWindowHost
 			double rawLeft = drag.StartBounds.Left / systemScale + dx / systemScale;
 			double rawTop = drag.StartBounds.Top / systemScale + dy / systemScale;
 			var others = new List<WidgetRect>();
-			foreach (var (tile, window) in _widgetWindows)
+			foreach (var (tile, window) in Owner._widgetWindows)
 			{
 				if (tile == TileId || ReferenceEquals(window, WidgetWindow))
 					continue;
@@ -304,7 +308,7 @@ internal static partial class IslandWindowHost
 					bounds.Width / systemScale, bounds.Height / systemScale));
 			}
 
-			double monitorScale = GetMonitorDpiScale(monitor);
+			double monitorScale = Owner.GetMonitorDpiScale(monitor);
 			double uiScale = monitorScale / systemScale;
 			bool snap = !IsAltDown();
 			WidgetSnapResult result = WidgetSnapEngine.SnapMove(
@@ -313,7 +317,7 @@ internal static partial class IslandWindowHost
 				releaseThreshold: WidgetSnapEngine.DefaultReleaseThreshold * uiScale,
 				gap: WidgetSnapEngine.DefaultGap * uiScale,
 				previous: drag.SnapState);
-			MoveWindowToPixels(WidgetWindow, result.Bounds.Left, result.Bounds.Top);
+			Owner.MoveWindowToPixels(WidgetWindow, result.Bounds.Left, result.Bounds.Top);
 			drag.SnapState = result.State;
 			drag.CurrentBounds = result.Bounds;
 			drag.HasPosition = true;
@@ -350,18 +354,18 @@ internal static partial class IslandWindowHost
 			var movedTo = drag.CurrentBounds;
 			_drag = null;
 			_pressedHit = null;
-			_draggingWidgetWindow = null;
+			Owner._draggingWidgetWindow = null;
 			IsDragging = false;
 			_overlay?.Dispose();
 			_overlay = null;
 			WidgetWindow.Cursor = Cursors.Arrow;
 			ReleaseWidgetCapture();
 			StopGestureTimerIfIdle();
-			IslandWindowHost.KeepWindowTopmost(WidgetWindow);
+			Owner.KeepWindowTopmost(WidgetWindow);
 			if (moved && commit)
 				CommitMovedPosition(movedTo.Left, movedTo.Top);
 			else if (!drag.Exceeded && commit && releasePoint is Point point && pressedHit is { } hit &&
-				hit.Kind != IslandHit.None && IslandWindowHost.HitTestTile(TileId, point) == hit)
+				hit.Kind != IslandHit.None && Owner.HitTestTile(TileId, point) == hit)
 				OnHit(TileId, hit);
 		}
 
@@ -457,7 +461,7 @@ internal static partial class IslandWindowHost
 
 		internal void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
 		{
-			if (IslandWindowHost.HitTestWidgetScroll(TileId, e.GetPosition(WidgetWindow),
+			if (Owner.HitTestWidgetScroll(TileId, e.GetPosition(WidgetWindow),
 				out IslandHit scrollHit, out SKRect scrollBounds))
 			{
 				ScrollHit = scrollHit;
@@ -468,15 +472,15 @@ internal static partial class IslandWindowHost
 				e.Handled = true;
 				return;
 			}
-			if (!IslandWindowHost.WidgetsLocked && IslandWindowHost.IsNearWidgetResizeCorner(WidgetWindow, e.GetPosition(WidgetWindow)))
+			if (!Owner.WidgetsLocked && Owner.IsNearWidgetResizeCorner(WidgetWindow, e.GetPosition(WidgetWindow)))
 			{
 				BeginResize();
 				e.Handled = true;
 				return;
 			}
-			Hit pressedHit = IslandWindowHost.HitTestTile(TileId, e.GetPosition(WidgetWindow));
+			Hit pressedHit = Owner.HitTestTile(TileId, e.GetPosition(WidgetWindow));
 			_pressedHit = pressedHit;
-			if (IslandWindowHost.WidgetsLocked)
+			if (Owner.WidgetsLocked)
 			{
 				if (pressedHit.Kind != IslandHit.None)
 					WidgetWindow.CaptureMouse();
@@ -511,7 +515,7 @@ internal static partial class IslandWindowHost
 			{
 				_pressedHit = null;
 				ReleaseWidgetCapture();
-				if (hit.Kind != IslandHit.None && IslandWindowHost.HitTestTile(TileId, e.GetPosition(WidgetWindow)) == hit &&
+				if (hit.Kind != IslandHit.None && Owner.HitTestTile(TileId, e.GetPosition(WidgetWindow)) == hit &&
 					WidgetPressGesture.ResolveGesture(true, true, false, false) == WidgetPress.Click)
 					OnHit(TileId, hit);
 			}
@@ -565,18 +569,18 @@ internal static partial class IslandWindowHost
 					EndDrag(commit: true, null);
 				return;
 			}
-			bool overGrip = !IslandWindowHost.WidgetsLocked &&
-				IslandWindowHost.IsNearWidgetResizeCorner(WidgetWindow, position);
+			bool overGrip = !Owner.WidgetsLocked &&
+				Owner.IsNearWidgetResizeCorner(WidgetWindow, position);
 			Cursor cursor = overGrip ? Cursors.SizeNWSE
-				: (IslandWindowHost.HitTestTile(TileId, position).Kind != IslandHit.None ? Cursors.Hand : Cursors.Arrow);
+				: (Owner.HitTestTile(TileId, position).Kind != IslandHit.None ? Cursors.Hand : Cursors.Arrow);
 			WidgetWindow.Cursor = cursor;
 			if (e.LeftButton == MouseButtonState.Released)
-				WidgetPositionChanged?.Invoke(TileId, (position.X, position.Y));
+				Owner.WidgetPositionChanged?.Invoke(TileId, (position.X, position.Y));
 		}
 
 		internal void OnMouseLeave(object sender, MouseEventArgs e)
 		{
-			WidgetPositionChanged?.Invoke(TileId, null);
+			Owner.WidgetPositionChanged?.Invoke(TileId, null);
 		}
 
 		internal void OnRemoveClick()
@@ -594,7 +598,7 @@ internal static partial class IslandWindowHost
 
 		internal void ResizeBySteps(int resizeSteps)
 		{
-			if (!IslandWindowHost.WidgetsLocked)
+			if (!Owner.WidgetsLocked)
 				OnResizeBySteps(TileId, resizeSteps);
 		}
 
@@ -606,10 +610,10 @@ internal static partial class IslandWindowHost
 		private void ShowMenu()
 		{
 			AppSettings settings = GetWidgetMenuSettings();
-			string? style = Kind == "Clock" ? IslandWindowHost.ClockStyle : null;
-			List<TrayMenuItem> items = IslandWindowHost.BuildWidgetMenuItems(Kind, IsScrollableWidget,
-				IslandWindowHost.WidgetsLocked, style);
-			IslandWindowHost.ShowTrayMenu(settings, items, command => RunCommand(command, null),
+			string? style = Kind == "Clock" ? Owner.ClockStyle : null;
+			List<TrayMenuItem> items = Owner.BuildWidgetMenuItems(Kind, IsScrollableWidget,
+				Owner.WidgetsLocked, style);
+			Services.ShowTrayMenu(settings, items, command => RunCommand(command, null),
 				onCommandAtItem: (command, row) => RunCommand(command, row));
 		}
 
@@ -617,37 +621,37 @@ internal static partial class IslandWindowHost
 		{
 			switch (command)
 			{
-				case IslandWindowHost.WidgetMenuEditText:
+				case WidgetMenuEditText:
 					EditWidgetText();
 					break;
-				case IslandWindowHost.WidgetMenuBigger:
+				case WidgetMenuBigger:
 					ResizeBySteps(1);
 					break;
-				case IslandWindowHost.WidgetMenuSmaller:
+				case WidgetMenuSmaller:
 					ResizeBySteps(-1);
 					break;
-				case IslandWindowHost.WidgetMenuResetSize:
-					if (!IslandWindowHost.WidgetsLocked)
+				case WidgetMenuResetSize:
+					if (!Owner.WidgetsLocked)
 						OnResetSize(TileId);
 					break;
-				case IslandWindowHost.WidgetMenuColour:
-					IslandWindowHost.ShowColorPickerFlyout(OnPickColor);
+				case WidgetMenuColour:
+					Owner.ShowColorPickerFlyout(OnPickColor);
 					break;
-				case IslandWindowHost.WidgetMenuStyle:
+				case WidgetMenuStyle:
 					if (row is { } opener)
 						ShowStyleSubmenu(opener);
 					break;
-				case IslandWindowHost.WidgetMenuArrange:
-					if (!IslandWindowHost.WidgetsLocked)
+				case WidgetMenuArrange:
+					if (!Owner.WidgetsLocked)
 						OnArrange(TileId);
 					break;
-				case IslandWindowHost.WidgetMenuLock:
-					OnLockChanged(!IslandWindowHost.WidgetsLocked);
+				case WidgetMenuLock:
+					OnLockChanged(!Owner.WidgetsLocked);
 					break;
-				case IslandWindowHost.WidgetMenuSettings:
+				case WidgetMenuSettings:
 					OnHit(TileId, new Hit(IslandHit.WidgetSettings));
 					break;
-				case IslandWindowHost.WidgetMenuRemove:
+				case WidgetMenuRemove:
 					OnRemoveClick();
 					break;
 			}
@@ -655,15 +659,14 @@ internal static partial class IslandWindowHost
 
 		private void ShowStyleSubmenu(PixelRect opener)
 		{
-			List<TrayMenuItem> items = IslandWindowHost.BuildWidgetStyleMenuItems(IslandWindowHost.DayClockStyle);
-			IslandWindowHost.ShowTrayMenu(GetWidgetMenuSettings(), items, command =>
+			List<TrayMenuItem> items = Owner.BuildWidgetStyleMenuItems(Services.DayClockStyle);
+			Services.ShowTrayMenu(GetWidgetMenuSettings(), items, command =>
 			{
 				if (command >= 1 && command <= DatePartFormatter.StylePresets.Count)
 					OnRestyle(DatePartFormatter.StylePresets[command - 1].Key);
 			}, submenuOf: opener);
 		}
 
-		private static AppSettings GetWidgetMenuSettings() =>
-			_settingsContextSnapshot?.Item1 ?? _pushedSettings ?? new AppSettings();
+		private AppSettings GetWidgetMenuSettings() => Services.GetWidgetMenuSettings();
 	}
 }

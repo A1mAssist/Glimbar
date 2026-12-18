@@ -9,9 +9,9 @@ using Glimbar.Platform.Interop;
 
 namespace Glimbar.Windowing;
 
-internal static partial class IslandWindowHost
+internal sealed partial class WidgetWindowManager
 {
-	private static double GetSystemDpiScale()
+	private double GetSystemDpiScale()
 	{
 		nint primary = Win32NativeApi.MonitorFromPoint(default(PixelPoint), 1u);
 		if (primary == 0 || Win32NativeApi.GetDpiForMonitor(primary, 0, out var dpi, out _) != 0 || dpi == 0)
@@ -21,23 +21,23 @@ internal static partial class IslandWindowHost
 		return dpi / 96.0;
 	}
 
-	internal static double GetSystemDpiScaleValue() => GetSystemDpiScale();
+	internal double GetSystemDpiScaleValue() => GetSystemDpiScale();
 
-	internal static double GetMonitorDpiScale(nint monitor)
+	internal double GetMonitorDpiScale(nint monitor)
 	{
 		if (monitor != 0 && Win32NativeApi.GetDpiForMonitor(monitor, 0, out uint dpi, out _) == 0 && dpi > 0)
 			return dpi / 96.0;
 		return GetSystemDpiScale();
 	}
 
-	private static void MoveWindowToPixels(Window window, double left, double top)
+	private void MoveWindowToPixels(Window window, double left, double top)
 	{
 		nint handle = new WindowInteropHelper(window).EnsureHandle();
 		double scale = GetSystemDpiScale();
 		Win32NativeApi.SetWindowPos(handle, 0, (int)Math.Round(left * scale), (int)Math.Round(top * scale), 0, 0, 21u);
 	}
 
-	private static (double X, double Y) GetWindowPosition(Window window)
+	private (double X, double Y) GetWindowPosition(Window window)
 	{
 		nint handle = new WindowInteropHelper(window).Handle;
 		if (handle == 0 || !Win32NativeApi.GetWindowRect(handle, out var bounds))
@@ -48,12 +48,12 @@ internal static partial class IslandWindowHost
 		return (bounds.Left / scale, bounds.Top / scale);
 	}
 
-	public static double GetDpiScaleInverse()
+	public double GetDpiScaleInverse()
 	{
 		return 1.0 / GetSystemDpiScale();
 	}
 
-	public static nint GetMonitorHandleAt(double x, double y)
+	public nint GetMonitorHandleAt(double x, double y)
 	{
 		double scale = GetSystemDpiScale();
 		return Win32NativeApi.MonitorFromPoint(new PixelPoint
@@ -63,10 +63,10 @@ internal static partial class IslandWindowHost
 		}, 2u);
 	}
 
-	internal static nint GetPrimaryMonitorHandle() =>
+	internal nint GetPrimaryMonitorHandle() =>
 		Win32NativeApi.MonitorFromPoint(default(PixelPoint), 1u);
 
-	internal static bool TryGetMonitorWorkAreaDip(nint monitor, out WidgetRect area, out NativeRect pixels)
+	internal bool TryGetMonitorWorkAreaDip(nint monitor, out WidgetRect area, out NativeRect pixels)
 	{
 		area = default;
 		pixels = default;
@@ -79,10 +79,10 @@ internal static partial class IslandWindowHost
 		return true;
 	}
 
-	internal static bool TryGetMonitorWorkAreaDip(nint monitor, out WidgetRect area) =>
+	internal bool TryGetMonitorWorkAreaDip(nint monitor, out WidgetRect area) =>
 		TryGetMonitorWorkAreaDip(monitor, out area, out _);
 
-	internal static bool TryGetPrimaryWorkAreaDip(out WidgetRect area)
+	internal bool TryGetPrimaryWorkAreaDip(out WidgetRect area)
 	{
 		nint primary = GetPrimaryMonitorHandle();
 		if (TryGetMonitorWorkAreaDip(primary, out area))
@@ -92,7 +92,7 @@ internal static partial class IslandWindowHost
 		return false;
 	}
 
-	internal static bool TryGetTileRectDip(string tile, out WidgetRect rect)
+	internal bool TryGetTileRectDip(string tile, out WidgetRect rect)
 	{
 		rect = default;
 		if (!TryGetTileBounds(tile, out NativeRect bounds))
@@ -102,7 +102,7 @@ internal static partial class IslandWindowHost
 		return true;
 	}
 
-	internal static bool TryGetWidgetWorkAreaDip(string tile, out WidgetRect area)
+	internal bool TryGetWidgetWorkAreaDip(string tile, out WidgetRect area)
 	{
 		area = default;
 		nint handle = 0;
@@ -121,7 +121,7 @@ internal static partial class IslandWindowHost
 		return TryGetMonitorWorkAreaDip(monitor, out area);
 	}
 
-	internal static (double Width, double Height) GetNominalWidgetSize(WidgetTiles tile, string? clockStyle = null,
+	internal (double Width, double Height) GetNominalWidgetSize(WidgetTiles tile, string? clockStyle = null,
 		int? sizePercent = null, int dayClockSize = WidgetSizeRules.DefaultTileSize)
 	{
 		WidgetTiles display = WidgetTypeRules.ForDisplay(tile, clockStyle);
@@ -129,7 +129,7 @@ internal static partial class IslandWindowHost
 		return WidgetLayoutEngine.EstimateSize(display, size, dayClockSize);
 	}
 
-	public static nint GetWidgetMonitor(DesktopWidget widget)
+	public nint GetWidgetMonitor(DesktopWidget widget)
 	{
 		if (!TryGetTileOrigin(widget.Tile, out var origin))
 		{
