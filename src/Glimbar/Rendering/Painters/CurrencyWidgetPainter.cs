@@ -6,9 +6,9 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class CurrencyWidgetPainter(IIslandPaintContext context) : WidgetPainterBase(context)
 {
 	private readonly record struct CurrencyRow(RateLine Line, string PairLabel, string RateText, string? ChangeText);
 
@@ -20,19 +20,19 @@ public sealed partial class IslandRenderer
 		public SKPoint LastPoint;
 	}
 
-	private SKPathBuilder? _currencySparklineBuilder;
-	private RatesSnapshot? _currencySource;
-	private CultureInfo? _currencyCulture;
-	private SKFont? _currencyCaptionFont;
-	private SKFont? _currencyMonoFont;
-	private readonly CurrencyRow[] _currencyRows = new CurrencyRow[3];
-	private int _currencyRowCount;
-	private float _currencyBaseSampleWidth;
-	private float _currencyMaxRateWidth;
-	private float _currencyChangeWidth;
-	private readonly CurrencySparklineCache[] _currencySparklines = new CurrencySparklineCache[3];
+	private SKPathBuilder? _sparklineBuilder;
+	private RatesSnapshot? _source;
+	private CultureInfo? _culture;
+	private SKFont? _captionFontRef;
+	private SKFont? _monoFontRef;
+	private readonly CurrencyRow[] _rows = new CurrencyRow[3];
+	private int _rowCount;
+	private float _baseSampleWidth;
+	private float _maxRateWidth;
+	private float _changeWidth;
+	private readonly CurrencySparklineCache[] _sparklines = new CurrencySparklineCache[3];
 
-	private void DrawCurrencyWidget(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras)
+	internal void Draw(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras)
 	{
 		RatesSnapshot rates = extras.Rates ?? RatesSnapshot.Empty;
 		if (rates.Lines.Count == 0)
@@ -48,19 +48,19 @@ public sealed partial class IslandRenderer
 			return;
 		}
 		CultureInfo culture = CultureInfo.CurrentCulture;
-		EnsureCurrencyRows(rates, culture);
+		EnsureRows(rates, culture);
 		float pairLeft = bounds.Left + 12f;
 		float changeRight = bounds.Right - 12f;
 		int rowCount = Math.Min(3, rates.Lines.Count);
 		float rowSpacing = MathF.Min(20f, (bounds.Height - 22f) / (float)Math.Max(1, rowCount - 1));
 		float firstRowY = ((rowCount == 1) ? bounds.MidY : (bounds.MidY - rowSpacing * (float)(rowCount - 1) / 2f));
-		float rateRight = changeRight - _currencyChangeWidth - 8f;
-		float chartLeft = pairLeft + _currencyBaseSampleWidth + 8f;
-		float chartRight = rateRight - _currencyMaxRateWidth - 8f;
+		float rateRight = changeRight - _changeWidth - 8f;
+		float chartLeft = pairLeft + _baseSampleWidth + 8f;
+		float chartRight = rateRight - _maxRateWidth - 8f;
 		for (int index = 0; index < rowCount; index++)
 		{
 			RateLine quote = rates.Lines[index];
-			CurrencyRow row = _currencyRows[index];
+			CurrencyRow row = _rows[index];
 			float rowY = firstRowY + (float)index * rowSpacing;
 			float baseline = rowY + 4f;
 			_textPaint.Color = GetMutedTextColor(176, opacity);
@@ -74,22 +74,22 @@ public sealed partial class IslandRenderer
 			DrawText(canvas, row.RateText, rateRight, baseline, SKTextAlign.Right, _monoCaptionFont, _textPaint);
 			if (chartRight - chartLeft > 20f)
 			{
-				DrawExchangeRateSparkline(canvas, index, new SKRect(chartLeft, rowY - 4f, chartRight, rowY + 4f), quote.Week, opacity);
+				DrawSparkline(canvas, index, new SKRect(chartLeft, rowY - 4f, chartRight, rowY + 4f), quote.Week, opacity);
 			}
 		}
 	}
 
-	private void EnsureCurrencyRows(RatesSnapshot rates, CultureInfo culture)
+	private void EnsureRows(RatesSnapshot rates, CultureInfo culture)
 	{
 		int rowCount = Math.Min(3, rates.Lines.Count);
-		bool matches = ReferenceEquals(_currencySource, rates) && ReferenceEquals(_currencyCulture, culture) &&
-			ReferenceEquals(_currencyCaptionFont, _captionFont) && ReferenceEquals(_currencyMonoFont, _monoCaptionFont) &&
-			_currencyRowCount == rowCount;
+		bool matches = ReferenceEquals(_source, rates) && ReferenceEquals(_culture, culture) &&
+			ReferenceEquals(_captionFontRef, _captionFont) && ReferenceEquals(_monoFontRef, _monoCaptionFont) &&
+			_rowCount == rowCount;
 		if (matches)
 		{
 			for (int index = 0; index < rowCount; index++)
 			{
-				if (!ReferenceEquals(_currencyRows[index].Line, rates.Lines[index]))
+				if (!ReferenceEquals(_rows[index].Line, rates.Lines[index]))
 				{
 					matches = false;
 					break;
@@ -100,11 +100,11 @@ public sealed partial class IslandRenderer
 		{
 			return;
 		}
-		_currencySource = rates;
-		_currencyCulture = culture;
-		_currencyCaptionFont = _captionFont;
-		_currencyMonoFont = _monoCaptionFont;
-		_currencyRowCount = rowCount;
+		_source = rates;
+		_culture = culture;
+		_captionFontRef = _captionFont;
+		_monoFontRef = _monoCaptionFont;
+		_rowCount = rowCount;
 		float maxRateWidth = 0f;
 		for (int index = 0; index < rowCount; index++)
 		{
@@ -115,17 +115,17 @@ public sealed partial class IslandRenderer
 			string? changeText = line.ChangePercent is double changePercent
 				? ((changePercent >= 0.0 ? "+" : "") + changePercent.ToString("0.00", culture) + "%")
 				: null;
-			_currencyRows[index] = new CurrencyRow(line, rates.Base + "→" + line.Code, rateText, changeText);
+			_rows[index] = new CurrencyRow(line, rates.Base + "→" + line.Code, rateText, changeText);
 			maxRateWidth = MathF.Max(maxRateWidth, MeasureTextWidth(_monoCaptionFont, rateText));
 		}
-		_currencyBaseSampleWidth = MeasureTextWidth(_captionFont, rates.Base + "→XXX");
-		_currencyMaxRateWidth = maxRateWidth;
-		_currencyChangeWidth = MeasureTextWidth(_captionFont, "+0.00%");
+		_baseSampleWidth = MeasureTextWidth(_captionFont, rates.Base + "→XXX");
+		_maxRateWidth = maxRateWidth;
+		_changeWidth = MeasureTextWidth(_captionFont, "+0.00%");
 	}
 
-	private void DrawExchangeRateSparkline(SKCanvas canvas, int index, SKRect bounds, IReadOnlyList<double> rates, float opacity)
+	private void DrawSparkline(SKCanvas canvas, int index, SKRect bounds, IReadOnlyList<double> rates, float opacity)
 	{
-		ref CurrencySparklineCache cache = ref _currencySparklines[index];
+		ref CurrencySparklineCache cache = ref _sparklines[index];
 		if (rates.Count < 2)
 		{
 			cache.Path?.Dispose();
@@ -144,7 +144,7 @@ public sealed partial class IslandRenderer
 				if (rate > maximum) maximum = rate;
 			}
 			double range = maximum - minimum;
-			var builder = _currencySparklineBuilder ??= new SKPathBuilder();
+			var builder = _sparklineBuilder ??= new SKPathBuilder();
 			builder.Reset();
 			for (int rateIndex = 0; rateIndex < rates.Count; rateIndex++)
 			{
@@ -172,14 +172,21 @@ public sealed partial class IslandRenderer
 		canvas.DrawCircle(cache.LastPoint, 1.6f, _fillPaint);
 	}
 
-	private void DisposeCurrencySparklines()
+	private void DisposeSparklines()
 	{
-		for (int index = 0; index < _currencySparklines.Length; index++)
+		for (int index = 0; index < _sparklines.Length; index++)
 		{
-			ref CurrencySparklineCache cache = ref _currencySparklines[index];
+			ref CurrencySparklineCache cache = ref _sparklines[index];
 			cache.Path?.Dispose();
 			cache.Path = null;
 			cache.Source = null;
 		}
+	}
+
+	internal override void DisposeResources()
+	{
+		DisposeSparklines();
+		_sparklineBuilder?.Dispose();
+		_sparklineBuilder = null;
 	}
 }

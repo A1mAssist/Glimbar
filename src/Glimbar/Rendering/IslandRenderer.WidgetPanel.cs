@@ -126,7 +126,7 @@ public sealed partial class IslandRenderer
 				_painters.Calculator.Draw(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Currency:
-				DrawCurrencyWidget(canvas, bounds, opacity, content.Extras);
+				_painters.Currency.Draw(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Website:
 				_painters.Network.DrawWebsiteStatus(canvas, bounds, opacity, content.Extras);

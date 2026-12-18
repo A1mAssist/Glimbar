@@ -15,6 +15,7 @@ internal sealed class IslandPainters
 	internal TextWidgetPainter Text { get; }
 	internal AppTimeWidgetPainter AppTime { get; }
 	internal NetworkWidgetPainter Network { get; }
+	internal CurrencyWidgetPainter Currency { get; }
 
 	internal IslandPainters(IIslandPaintContext context)
 	{
@@ -25,6 +26,7 @@ internal sealed class IslandPainters
 		Text = new TextWidgetPainter(context);
 		AppTime = new AppTimeWidgetPainter(context);
 		Network = new NetworkWidgetPainter(context);
+		Currency = new CurrencyWidgetPainter(context);
 		_lifecycle.Add(Note);
 		_lifecycle.Add(Todo);
 		_lifecycle.Add(Photo);
@@ -32,6 +34,7 @@ internal sealed class IslandPainters
 		_lifecycle.Add(Text);
 		_lifecycle.Add(AppTime);
 		_lifecycle.Add(Network);
+		_lifecycle.Add(Currency);
 	}
 
 	internal void ResetCaches(bool releaseSurfaces)

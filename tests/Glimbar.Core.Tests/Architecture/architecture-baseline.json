@@ -210,7 +210,6 @@
       "IslandRenderer.Companion.cs",
       "IslandRenderer.ControlLists.cs",
       "IslandRenderer.Controls.cs",
-      "IslandRenderer.CurrencyWidget.cs",
       "IslandRenderer.DayClock.cs",
       "IslandRenderer.EmberParticle.cs",
       "IslandRenderer.FileTypes.cs",
@@ -285,9 +284,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 440,
-      "methods": 742,
-      "nonEmptyLines": 16418
+      "fields": 429,
+      "methods": 737,
+      "nonEmptyLines": 16239
     }
   }
 }
