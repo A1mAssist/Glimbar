@@ -195,7 +195,7 @@ public sealed class CardPanelController
 
 	public IslandActivity CompanionActivity { get; private set; }
 
-	public int ActivityRevision => _activitySlots.Revision;
+	public int ActivityRevision { get; private set; }
 
 	public CardPanel CurrentPanel { get; private set; }
 
@@ -645,7 +645,7 @@ public sealed class CardPanelController
 
 	public bool SwapCompanion()
 	{
-		if (!_activitySlots.SwapCompanion())
+		if (_isNotchShape || !_activitySlots.SwapCompanion())
 			return false;
 		RefreshActivitySlots();
 		RecomputeMode();
@@ -666,11 +666,12 @@ public sealed class CardPanelController
 		bool frozen = _openRequested || Mode == IslandMode.Expanded;
 		_activitySlots.Refresh(frozen);
 		IslandActivity primary = _activitySlots.Primary;
-		IslandActivity companion = _activitySlots.Companion;
+		IslandActivity companion = _isNotchShape ? IslandActivity.None : _activitySlots.Companion;
 		if (PrimaryActivity == primary && CompanionActivity == companion)
 			return;
 		PrimaryActivity = primary;
 		CompanionActivity = companion;
+		ActivityRevision++;
 		if (Mode == IslandMode.Compact)
 		{
 			_panelBoundsSpring.SetTarget(GetCompactSpringVector());
