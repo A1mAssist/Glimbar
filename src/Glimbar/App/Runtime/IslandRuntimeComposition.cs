@@ -377,13 +377,10 @@ internal sealed class IslandRuntimeComposition
 			HasForegroundFullscreenContent,
 			InvalidateIsland);
 		memory = new MemoryCoordinator(
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			IsCardWarmUpActive,
-			() => _wallpaper!.LastAction,
-			() => _islandWindows.Count,
-			() => GetTaskbarOverlays().Count,
-			() => _settings.DesktopWidgets.Count,
-			InvalidateIsland,
+			_settingsStore,
+			uptimeStopwatch,
+			_islandWindows,
+			_taskbarLayout,
 			TraceRenderLoop);
 		systemStats = new SystemStatsCoordinator(
 			_settingsStore,
@@ -954,6 +951,7 @@ internal sealed class IslandRuntimeComposition
 		hud.AttachCollaborators(_display, _frameLoop.Redraw);
 		focus.AttachCollaborators(_display, _widgets);
 		systemStats.AttachIdleFace(idleFace);
+		memory.AttachCollaborators(_display, _cardWarmUp, _wallpaper);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,

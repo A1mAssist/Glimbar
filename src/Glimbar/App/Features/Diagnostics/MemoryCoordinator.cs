@@ -1,5 +1,12 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Panel;
+using Glimbar.App.Features.Taskbar;
+using Glimbar.App.Features.Wallpaper;
+using Glimbar.App.Runtime;
 using Glimbar.Core.UiSupport;
 using Glimbar.Core.Wallpaper;
 using Glimbar.Platform.Graphics;
@@ -14,15 +21,15 @@ internal sealed class MemoryCoordinator : IDisposable
 	private const long MemoryGrowthThresholdBytes = 16 * 1024 * 1024;
 	private static readonly bool TrackMemoryGrowth = ProcessMemoryReader.DebugEnabled;
 
-	private readonly Func<double> _nowSeconds;
-	private readonly Func<double, bool> _isCardWarmUpActive;
-	private readonly Func<WallpaperAction> _wallpaperAction;
-	private readonly Func<int> _islandCount;
-	private readonly Func<int> _taskbarOverlayCount;
-	private readonly Func<int> _desktopWidgetCount;
-	private readonly Action _invalidateIsland;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly Stopwatch _uptimeStopwatch;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
+	private readonly TaskbarLayoutCoordinator _taskbarLayout;
 	private readonly bool _traceRenderLoop;
 	private readonly FootprintLogThrottle _footprintLogThrottle = new FootprintLogThrottle();
+	private DisplayCoordinator _display = null!;
+	private CardWarmUpCoordinator _cardWarmUp = null!;
+	private WallpaperCoordinator _wallpaper = null!;
 
 	private volatile bool _settingsCleanupPending;
 	private bool _loggedCleanupDeferral;
@@ -35,23 +42,24 @@ internal sealed class MemoryCoordinator : IDisposable
 	private Func<string, bool>? _memoryDumpHandler;
 
 	internal MemoryCoordinator(
-		Func<double> nowSeconds,
-		Func<double, bool> isCardWarmUpActive,
-		Func<WallpaperAction> wallpaperAction,
-		Func<int> islandCount,
-		Func<int> taskbarOverlayCount,
-		Func<int> desktopWidgetCount,
-		Action invalidateIsland,
+		RuntimeSettingsStore settingsStore,
+		Stopwatch uptimeStopwatch,
+		IReadOnlyList<IslandWindow> islandWindows,
+		TaskbarLayoutCoordinator taskbarLayout,
 		bool traceRenderLoop)
 	{
-		_nowSeconds = nowSeconds;
-		_isCardWarmUpActive = isCardWarmUpActive;
-		_wallpaperAction = wallpaperAction;
-		_islandCount = islandCount;
-		_taskbarOverlayCount = taskbarOverlayCount;
-		_desktopWidgetCount = desktopWidgetCount;
-		_invalidateIsland = invalidateIsland;
+		_settingsStore = settingsStore;
+		_uptimeStopwatch = uptimeStopwatch;
+		_islandWindows = islandWindows;
+		_taskbarLayout = taskbarLayout;
 		_traceRenderLoop = traceRenderLoop;
+	}
+
+	internal void AttachCollaborators(DisplayCoordinator display, CardWarmUpCoordinator cardWarmUp, WallpaperCoordinator wallpaper)
+	{
+		_display = display;
+		_cardWarmUp = cardWarmUp;
+		_wallpaper = wallpaper;
 	}
 
 	internal bool CardWarmUpWindowReady
@@ -72,13 +80,13 @@ internal sealed class MemoryCoordinator : IDisposable
 		{
 			AppLogger.Log("Memory: Settings let go; a sweep at the next quiet moment");
 		}
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	internal void TickMemoryMaintenance(bool userActive)
 	{
-		double nowSeconds = _nowSeconds();
-		if (_isCardWarmUpActive(nowSeconds))
+		double nowSeconds = _uptimeStopwatch.Elapsed.TotalSeconds;
+		if (_cardWarmUp.IsActive(nowSeconds))
 			return;
 
 		double quietSeconds = nowSeconds - _lastInteractionAt;
@@ -171,7 +179,7 @@ internal sealed class MemoryCoordinator : IDisposable
 			double megabytes = BytesToMegabytes(ProcessMemoryReader.GetPrivateWorkingSetBytes());
 			if (_footprintLogThrottle.ShouldLogSpike(nowSeconds, megabytes))
 			{
-				AppLogger.Log($"Memory: {megabytes:0} MB, over {180.0:0} ({BytesToMegabytes(GC.GetTotalMemory(forceFullCollection: false)):0} MB of it Glimbar's own data); {_islandCount()} island(s), {_taskbarOverlayCount()} taskbar(s), {_desktopWidgetCount()} widget(s), live wallpaper {_wallpaperAction()}, {WindowCaptureService.GetActiveSessionCount()} window(s) behind the glass, quiet for {Math.Max(0.0, nowSeconds - _lastInteractionAt):0} s");
+				AppLogger.Log($"Memory: {megabytes:0} MB, over {180.0:0} ({BytesToMegabytes(GC.GetTotalMemory(forceFullCollection: false)):0} MB of it Glimbar's own data); {_islandWindows.Count} island(s), {_taskbarLayout.GetTaskbarOverlays().Count} taskbar(s), {_settingsStore.Current.DesktopWidgets.Count} widget(s), live wallpaper {_wallpaper.LastAction}, {WindowCaptureService.GetActiveSessionCount()} window(s) behind the glass, quiet for {Math.Max(0.0, nowSeconds - _lastInteractionAt):0} s");
 			}
 		}
 	}
