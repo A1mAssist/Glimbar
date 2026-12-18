@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Windows.Input;
 using Glimbar.App.Features.Demo;
+using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Notifications;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Core.Common;
@@ -37,9 +39,8 @@ internal sealed class QuickSettingsCoordinator
 	private readonly PowerCoordinator _power;
 	private readonly AudioCoordinator _audio;
 	private readonly Action _invalidateIsland;
-	private readonly Action<HudKind, float, string> _showHud;
-	private readonly Action<NotificationItem, Action?> _enqueueNotice;
-	private readonly Action<NotificationItem, Action?> _enqueueHudNotice;
+  private readonly HudCoordinator _hud;
+  private readonly NotificationCoordinator _notifications;
 	private readonly Action<Action> _post;
 	private readonly Func<bool> _isOverlayStripVisible;
 	private readonly Func<TaskbarOverlayController?> _activeTaskbarOverlay;
@@ -87,9 +88,8 @@ internal sealed class QuickSettingsCoordinator
 		PowerCoordinator power,
 		AudioCoordinator audio,
 		Action invalidateIsland,
-		Action<HudKind, float, string> showHud,
-		Action<NotificationItem, Action?> enqueueNotice,
-		Action<NotificationItem, Action?> enqueueHudNotice,
+    HudCoordinator hud,
+    NotificationCoordinator notifications,
 		Action<Action> post,
 		Func<bool> isOverlayStripVisible,
 		Func<TaskbarOverlayController?> activeTaskbarOverlay,
@@ -110,9 +110,8 @@ internal sealed class QuickSettingsCoordinator
 		_power = power;
 		_audio = audio;
 		_invalidateIsland = invalidateIsland;
-		_showHud = showHud;
-		_enqueueNotice = enqueueNotice;
-		_enqueueHudNotice = enqueueHudNotice;
+    _hud = hud;
+    _notifications = notifications;
 		_post = post;
 		_isOverlayStripVisible = isOverlayStripVisible;
 		_activeTaskbarOverlay = activeTaskbarOverlay;
@@ -438,9 +437,9 @@ internal sealed class QuickSettingsCoordinator
 				_invalidateIsland();
 			}
 		};
-		_enqueueNotice(notification, action);
-		_enqueueHudNotice(notification, action);
-		_showHud(HudKind.Notification, 10f, "");
+    _notifications.Enqueue(notification, action);
+    _notifications.EnqueueHudNotice(notification, action);
+    _hud.Show(HudKind.Notification, 10f, "");
 	}
 
 	internal void TickLockKeyState(double nowSeconds)
@@ -467,7 +466,7 @@ internal sealed class QuickSettingsCoordinator
 			if (_settingsStore.Current.ShowLockKeysHud && !_isOverlayStripVisible())
 			{
 				_lastLockChange = valueOrDefault;
-				_showHud(HudKind.LockKey, _hudSeconds, "");
+        _hud.Show(HudKind.LockKey, _hudSeconds, "");
 			}
 		}
 	}
