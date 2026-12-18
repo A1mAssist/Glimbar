@@ -16,13 +16,8 @@
       "IslandController.DisplayLayout.cs",
       "IslandController.ExpectedWindow.cs",
       "IslandController.FlyoutSource.cs",
-      "IslandController.GraphicsAdapter.cs",
-      "IslandController.GraphicsRecovery.cs",
       "IslandController.Hotkeys.cs",
-      "IslandController.LoopDiagnostics.cs",
-      "IslandController.Memory.cs",
       "IslandController.OpenFlyout.cs",
-      "IslandController.Performance.cs",
       "IslandController.PowerPlans.cs",
       "IslandController.PreviewTarget.cs",
       "IslandController.QuickSettings.cs",
@@ -33,7 +28,6 @@
       "IslandController.StartMenu.cs",
       "IslandController.Startup.cs",
       "IslandController.StartupSettings.cs",
-      "IslandController.SystemStats.cs",
       "IslandController.TaskbarActivation.cs",
       "IslandController.TaskbarFlyoutLayout.cs",
       "IslandController.TaskbarFlyouts.cs",
@@ -81,9 +75,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 319,
-      "methods": 414,
-      "nonEmptyLines": 8920
+      "fields": 290,
+      "methods": 384,
+      "nonEmptyLines": 8289
     },
     "IslandRenderer": {
       "fields": 89,

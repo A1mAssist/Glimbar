@@ -131,8 +131,8 @@ internal sealed partial class IslandController
 		if (fullRebuild)
 		{
 			TickTaskbarGuard();
-			RequestGraphicsAdapterRecheck();
-			_hoverRepeatGate.ArmRepeat(_uptimeStopwatch.Elapsed.TotalSeconds);
+			_graphicsRecovery.RequestGraphicsAdapterRecheck();
+			_graphicsRecovery.ArmRepeat(_uptimeStopwatch.Elapsed.TotalSeconds);
 			ScreenCaptureService.ResetCaptureBackends();
 			_taskbarGuard.NotifyDisplayChanged();
 		}

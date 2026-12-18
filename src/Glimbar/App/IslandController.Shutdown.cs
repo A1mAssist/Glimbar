@@ -40,7 +40,6 @@ internal sealed partial class IslandController
 		_wifiRadioController.Dispose();
 		_wifiService.Dispose();
 		_bluetoothAudioRouter.Dispose();
-		_fpsCounterPermission.Dispose();
 		_globalHotkeyService.Dispose();
 		_clipboard.Dispose();
 		_shelf.Dispose();
@@ -53,7 +52,9 @@ internal sealed partial class IslandController
 		_screenTimeTracker.SaveIfDirty();
 		_widgets.Dispose();
 		_desktopWidgets.Dispose();
-		_systemStatsReader.Dispose();
+		_systemStats.Dispose();
+		_memory.Dispose();
+		_graphicsRecovery.Dispose();
 		_notifications.Dispose();
 		_bluetoothDeviceService.Dispose();
 		_controllerBatteryService.Dispose();

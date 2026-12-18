@@ -148,7 +148,7 @@ internal sealed partial class IslandController
 			preview.RequestRedraw();
 		}
 		preview.ConfigureCapture(ShouldCaptureTaskbarGlass(), PerformanceBudget.ClampFrameInterval(
-			GetMotionFrameStepIntervalSeconds(), false, _settings.Motion, IsOnBatteryPower()));
+			_performance.GetMotionFrameStepIntervalSeconds(), false, _settings.Motion, IsOnBatteryPower()));
 
 		var windows = app.Windows.Select(window => new PreviewWindow(window.Handle,
 			window.Title.Length > 0 ? window.Title : app.Name, window.IsActive,

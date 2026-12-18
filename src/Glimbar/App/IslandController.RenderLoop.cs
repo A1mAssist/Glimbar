@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using Glimbar.Core.Activities;
+using Glimbar.App.Features.Diagnostics;
 using Glimbar.App.Features.Demo;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Widgets;
@@ -26,12 +27,11 @@ internal sealed partial class IslandController
 
 	private void RunRenderLoop()
 	{
-		HookGraphicsDeviceStall();
-		if (TrackMemoryGrowth)
-			D3D12CompositionRenderer.ShouldDumpMemory = message => LogMemoryGrowth($"{message} ({Environment.CurrentManagedThreadId})");
+		_graphicsRecovery.HookGraphicsDeviceStall();
+		_memory.HookRendererMemoryDump();
 
 		long previousFrame = Stopwatch.GetTimestamp();
-		var diagnostics = new LoopDiagnostics(_uptimeStopwatch.Elapsed.TotalSeconds);
+		LoopDiagnosticsTracker diagnostics = _performance.StartLoopDiagnostics(_uptimeStopwatch.Elapsed.TotalSeconds);
 		var panelFrame = new PanelFrame(BuildPanelContent);
 		int failures = 0;
 		while (_renderLoopRunning)
@@ -39,15 +39,15 @@ internal sealed partial class IslandController
 			try
 			{
 				diagnostics.BeginPass();
-				LogMemoryGrowth("the wait");
+				_memory.LogMemoryGrowth("the wait");
 				if (!IslandWindow.Overlay.ProcessPendingMessages())
 				{
 					RequestShutdown("Windows' quit message reached the loop");
 					break;
 				}
-				LogMemoryGrowth("the messages");
-				diagnostics.AfterMessages(this);
-				diagnostics.ApplyTestScenarios(this);
+				_memory.LogMemoryGrowth("the messages");
+				diagnostics.AfterMessages();
+				diagnostics.ApplyTestScenarios();
 				ProcessPendingWork();
 				diagnostics.WorkPhase(0);
 
@@ -67,7 +67,7 @@ internal sealed partial class IslandController
 					(_desktopSnow.ShouldRun() && !IslandWindow.PanelController.ReduceMotion);
 				bool active = redrawAll || visibleIsland || activeTaskbar || activeRing || activeSnow || _chromaActive;
 				bool desktopWidgetsConfigured = _desktopWidgets.NeedsRender;
-				bool statsVisibleNow = IsStatsStripVisible();
+				bool statsVisibleNow = _systemStats.IsStatsStripVisible();
 				bool periodicUpdate = NeedsPeriodicUpdate(statsVisibleNow);
 				double periodicRemaining = periodicUpdate ? Math.Max(0.0, _nextPeriodicFrameAt - now) : double.MaxValue;
 				bool periodicDue = periodicUpdate && periodicRemaining <= 0.0;
@@ -85,9 +85,9 @@ internal sealed partial class IslandController
 						_widgets.RefreshWidgetPanel(_desktopWidgets.ConfiguredTiles, _desktopWidgets.VisibleTiles);
 						SynchronizeFrameContent(now, diagnostics);
 						_desktopSnow.Tick(now);
-						TickMemoryMaintenance(false);
-						TickGraphicsAdapterWatcher(now);
-						CheckStallAndMemory(now);
+						_memory.TickMemoryMaintenance(false);
+						_graphicsRecovery.TickGraphicsAdapterWatcher(now);
+						_graphicsRecovery.CheckStallAndMemory(now);
 						if (_redraw.Consume())
 						{
 							redrawAll = true;
@@ -156,12 +156,12 @@ internal sealed partial class IslandController
 					TickTaskbarFrame(now, elapsed, refreshLayout, HasForegroundFullscreenContent(), ref nearby, diagnostics);
 				bool animating = islandAnimating | NeedsTaskbarAnimationFrame();
 				_altTabRing.Tick(now, elapsed, _loopForegroundWindow);
-				TickGraphicsAdapterWatcher(now);
+				_graphicsRecovery.TickGraphicsAdapterWatcher(now);
 				animating |= _altTabRing.NeedsAnimationFrame;
 				if (!refreshIsland && visibleIsland && HasImmediateIslandWork())
 					refreshIsland = true;
 				diagnostics.WorkPhase(10);
-				LogMemoryGrowth("the models, input and bar");
+				_memory.LogMemoryGrowth("the models, input and bar");
 				bool statsVisible = refreshIsland && SynchronizeFrameContent(now, diagnostics);
 				diagnostics.WorkPhase(11);
 				if (refreshIsland)
@@ -178,30 +178,30 @@ internal sealed partial class IslandController
 					? RenderIslands(now, battery, diagnostics, panelFrame, redrawAll)
 					: (visibleIsland, false, false);
 				diagnostics.WorkPhase(14);
-				LogMemoryGrowth("the island's pass");
+				_memory.LogMemoryGrowth("the island's pass");
 				bool drewTaskbar = UpdateTaskbarBars();
 				diagnostics.WorkPhase(15);
-				LogMemoryGrowth("the bar's frame");
+				_memory.LogMemoryGrowth("the bar's frame");
 				bool drewRing = _altTabRing.TryRenderFrame();
-				diagnostics.EndPass(this, drewIsland, drewTaskbar, drewRing);
+				diagnostics.EndPass(drewIsland, drewTaskbar, drewRing);
 				diagnostics.WorkPhase(16);
-				LogMemoryGrowth("the ring's frame");
+				_memory.LogMemoryGrowth("the ring's frame");
 				if (refreshIsland || activeSnow)
 					_desktopSnow.Tick(now);
-				LogMemoryGrowth("the snow");
-				CheckStallAndMemory(now);
+				_memory.LogMemoryGrowth("the snow");
+				_graphicsRecovery.CheckStallAndMemory(now);
 				diagnostics.WorkPhase(17);
 
 				if (PerformanceProfile.ShouldSkipFrame(visible || _chromaActive, animating))
 				{
-					TickMemoryMaintenance(false);
+					_memory.TickMemoryMaintenance(false);
 					OverlayWindow.WaitForMessages([], Math.Min(100u, _desktopSnow.GetFrameDelayMs(now)));
 					previousFrame = Stopwatch.GetTimestamp();
 				}
 				else
 				{
 					if (islandAnimating || open || HasTaskbarPointerInteraction())
-						_lastInteractionAt = now;
+						_memory.MarkInteraction(now);
 					if (animating)
 					{
 						// Active animations include presentation time in the next frame delta.
@@ -275,9 +275,9 @@ internal sealed partial class IslandController
 		_media.TickSession();
 	}
 
-	private void UpdateFrameServices(double now, LoopDiagnostics diagnostics)
+	private void UpdateFrameServices(double now, LoopDiagnosticsTracker diagnostics)
 	{
-		TickStallRescue(now);
+		_graphicsRecovery.TickStallRescue(now);
 		diagnostics.WorkPhase(18);
 		_focus.Tick(now);
 		diagnostics.WorkPhase(19);
@@ -289,7 +289,7 @@ internal sealed partial class IslandController
 			_redraw.Request();
 	}
 
-	private (bool Nearby, bool Open, bool RefreshLayout) UpdateWindowInteraction(double now, LoopDiagnostics diagnostics)
+	private (bool Nearby, bool Open, bool RefreshLayout) UpdateWindowInteraction(double now, LoopDiagnosticsTracker diagnostics)
 	{
 		SampleLoopInput();
 		_capture.RefreshScreenshotSession();
@@ -396,16 +396,16 @@ internal sealed partial class IslandController
 		return animating;
 	}
 
-	private bool SynchronizeFrameContent(double now, LoopDiagnostics diagnostics)
+	private bool SynchronizeFrameContent(double now, LoopDiagnosticsTracker diagnostics)
 	{
 		diagnostics.BeginSync();
 		_media.TickAudio(now);
-		diagnostics.Mark(this, "music");
-		bool readStats = NeedsSystemStats();
-		bool statsVisible = IsStatsStripVisible();
+		diagnostics.Mark("music");
+		bool readStats = _systemStats.NeedsSystemStats();
+		bool statsVisible = _systemStats.IsStatsStripVisible();
 		if (readStats)
 		{
-			_systemStatsReader.RequestSampleIfDue(statsVisible ? 0.1 : 0.9, NeedsGpuStats());
+			_systemStats.RequestSample(statsVisible);
 			foreach (var window in _islandWindows)
 			{
 				float width = window.Renderer.OverlayWidth;
@@ -413,23 +413,23 @@ internal sealed partial class IslandController
 					window.PanelController.SetOverlayWidth(Math.Clamp(width, 76f, window.AvailableStageWidth));
 			}
 		}
-		diagnostics.Mark(this, "stats");
-		UpdateSystemStats();
-		diagnostics.Mark(this, "fps");
+		diagnostics.Mark("stats");
+		_systemStats.UpdateSystemStats();
+		diagnostics.Mark("fps");
 		TickLiveActivity(now);
-		diagnostics.Mark(this, "activities");
+		diagnostics.Mark("activities");
 		_idleFace.UpdateText(now);
-		diagnostics.Mark(this, "idle face");
+		diagnostics.Mark("idle face");
 		PersistActiveCardPanel();
 		SurfaceSafetyGuard.UpdateHeartbeat();
 		WallpaperSafetyGuard.ExpireStalePlaybackStart();
-		LogPerformanceDiagnostics(now);
-		diagnostics.Mark(this, "the rest");
+		_performance.LogPerformanceDiagnostics(now);
+		diagnostics.Mark("the rest");
 		diagnostics.EndSync();
 		return statsVisible;
 	}
 
-	private (bool Visible, bool Drew, bool Skipped) RenderIslands(double now, bool battery, LoopDiagnostics diagnostics, PanelFrame panelFrame, bool redrawAll)
+	private (bool Visible, bool Drew, bool Skipped) RenderIslands(double now, bool battery, LoopDiagnosticsTracker diagnostics, PanelFrame panelFrame, bool redrawAll)
 	{
 		bool visible = false, drew = false, skipped = false;
 		foreach (var window in _islandWindows)
@@ -454,9 +454,9 @@ internal sealed partial class IslandController
 			panelFrame.EnsureContent();
 			long start = Stopwatch.GetTimestamp();
 			bool animating = window.PanelController.IsAnimating || window.Renderer.NeedsRedraw;
-			LogMemoryGrowth("before the island's frame");
+			_memory.LogMemoryGrowth("before the island's frame");
 			panelFrame.Present(window, media, _mediaArtwork, hud, clock);
-			LogMemoryGrowth("the island's frame");
+			_memory.LogMemoryGrowth("the island's frame");
 			if (window.CompositionRenderer.LastFrameSkipped)
 			{
 				skipped = true;
@@ -500,8 +500,8 @@ internal sealed partial class IslandController
 		{
 			double start = _uptimeStopwatch.Elapsed.TotalSeconds;
 			if (HasExpandedWindow())
-				_lastInteractionAt = start;
-			TickMemoryMaintenance(nearby);
+				_memory.MarkInteraction(start);
+			_memory.TickMemoryMaintenance(nearby);
 			double interval = GetRenderLoopAnimationIntervalSeconds();
 			if (_nextAnimatedFrameAt < start - interval)
 				_nextAnimatedFrameAt = start;
@@ -515,7 +515,7 @@ internal sealed partial class IslandController
 			return;
 		}
 
-		TickMemoryMaintenance(nearby);
+		_memory.TickMemoryMaintenance(nearby);
 		uint delay = FrameScheduling.IdleDelay(nearby, hudRemaining);
 		if (NeedsPeriodicUpdate(statsVisible))
 		{
@@ -539,7 +539,7 @@ internal sealed partial class IslandController
 
 	private bool NeedsPeriodicUpdate(bool statsVisible)
 	{
-		return statsVisible || _focus.IsRunning() || IsIdleOrStatsVisible() || _widgets.HasLiveWidgetPanel() ||
+		return statsVisible || _focus.IsRunning() || _systemStats.IsIdleOrStatsVisible() || _widgets.HasLiveWidgetPanel() ||
 			_agents.HasNonIdleAgentSession() || _activeDurationTracker.IsSessionActive || _downloadFolderWatcher.NeedsPolling() ||
 			_exportFolderWatcher.NeedsPolling() || _capture.IsRecording ||
 			DemoEnvironment.Recording || IsMediaVisibleOnVisibleWindow(true);

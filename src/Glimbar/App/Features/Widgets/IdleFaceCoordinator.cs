@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Agents.Activity;
+using Glimbar.Core.Diagnostics;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
@@ -22,7 +23,7 @@ internal sealed class IdleFaceCoordinator
 	private readonly PrivacyConsentMonitor _privacyConsentMonitor;
 	private readonly WeatherService _weatherService;
 	private readonly PowerStatusMonitor _powerStatusMonitor;
-	private readonly SystemStatsReader _systemStatsReader;
+	private readonly Func<StatsSnapshot> _currentStats;
 	private readonly CalendarSubscriptionService _calendarSubscriptionService;
 
 	private readonly record struct IdleFaceReading(IdleShow Show, PrivacySnapshot Privacy, CultureInfo Culture)
@@ -46,7 +47,7 @@ internal sealed class IdleFaceCoordinator
 		PrivacyConsentMonitor privacyConsentMonitor,
 		WeatherService weatherService,
 		PowerStatusMonitor powerStatusMonitor,
-		SystemStatsReader systemStatsReader,
+		Func<StatsSnapshot> currentStats,
 		CalendarSubscriptionService calendarSubscriptionService)
 	{
 		_settingsStore = settingsStore;
@@ -54,7 +55,7 @@ internal sealed class IdleFaceCoordinator
 		_privacyConsentMonitor = privacyConsentMonitor;
 		_weatherService = weatherService;
 		_powerStatusMonitor = powerStatusMonitor;
-		_systemStatsReader = systemStatsReader;
+		_currentStats = currentStats;
 		_calendarSubscriptionService = calendarSubscriptionService;
 	}
 
@@ -147,7 +148,7 @@ internal sealed class IdleFaceCoordinator
 					Battery = (power.HasBattery, power.Percent, power.IsCharging)
 				};
 			case IdleFaceKind.Computer:
-				var stats = _systemStatsReader.Current;
+				var stats = _currentStats();
 				return reading with { Stats = (MathF.Round(stats.Cpu, MidpointRounding.AwayFromZero), stats.CpuTemp,
 					MathF.Round(stats.Memory, MidpointRounding.AwayFromZero)) };
 			case IdleFaceKind.NextEvent:
