@@ -1,0 +1,237 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using Glimbar.App.Runtime;
+using Glimbar.Core.Security;
+using Glimbar.Platform;
+using Glimbar.Platform.Graphics;
+using Glimbar.Platform.Interop;
+using Glimbar.Scene;
+using Glimbar.Shell.Taskbar;
+using Glimbar.Windowing;
+
+namespace Glimbar.App.Features.AltTab;
+
+internal sealed class AltTabRingCoordinator : IDisposable
+{
+	private sealed record RingLook(IslandWindow[] Hosts, ProcessRuleSet Rules, bool Game, nint Front);
+
+	private AltTabRingHook? _hook;
+	private AltTabRingController? _controller;
+	private readonly ConcurrentQueue<RingKey> _ringKeys = new();
+	private bool _ringAllowed;
+	private volatile RingLook? _look;
+	private nint _lastForegroundWindow;
+	private double _lastForegroundAt;
+	private double _lastDiagnosticAt = double.NegativeInfinity;
+
+	private readonly Func<AppSettings> _settings;
+	private readonly Func<IReadOnlyList<IslandWindow>> _windows;
+	private readonly Func<ProcessRuleSet> _processRules;
+	private readonly Func<bool> _hasVisibleFullscreenIsland;
+	private readonly Func<bool> _hasForegroundFullscreenContent;
+	private readonly Action _invalidateIsland;
+	private bool _disposed;
+
+	internal AltTabRingCoordinator(
+		Func<AppSettings> settings,
+		Func<IReadOnlyList<IslandWindow>> windows,
+		Func<ProcessRuleSet> processRules,
+		Func<bool> hasVisibleFullscreenIsland,
+		Func<bool> hasForegroundFullscreenContent,
+		Action invalidateIsland)
+	{
+		_settings = settings;
+		_windows = windows;
+		_processRules = processRules;
+		_hasVisibleFullscreenIsland = hasVisibleFullscreenIsland;
+		_hasForegroundFullscreenContent = hasForegroundFullscreenContent;
+		_invalidateIsland = invalidateIsland;
+	}
+
+	internal bool HasPendingKeys => !_ringKeys.IsEmpty;
+	internal bool NeedsAnimationFrame => _controller?.NeedsAnimationFrame() ?? false;
+	internal bool IsVisible => _controller?.IsVisible() ?? false;
+	internal bool IsSelecting => _controller?.IsSelecting() == true;
+	internal string FrameTimings => _controller?.DescribeFrameTimings() ?? "no frame";
+
+	internal void Tick(double nowSeconds, float deltaSeconds, nint foregroundWindow)
+	{
+		bool enabled = _settings().AltTabAnimation;
+		bool suppressed = _hasVisibleFullscreenIsland() || _hasForegroundFullscreenContent();
+		_ringAllowed = enabled && !suppressed;
+		RefreshLook(enabled, suppressed);
+		if (enabled && _hook == null)
+		{
+			_hook = new AltTabRingHook(ShouldShow, item =>
+			{
+				_ringKeys.Enqueue(item);
+				_invalidateIsland();
+			});
+		}
+		if (!enabled && _hook != null)
+		{
+			_hook.Dispose();
+			_hook = null;
+			_controller?.CancelSelection();
+		}
+		while (_ringKeys.TryDequeue(out RingKey result))
+			HandleKey(result, nowSeconds);
+		if (enabled && _ringAllowed)
+		{
+			if (foregroundWindow != _lastForegroundWindow || nowSeconds - _lastForegroundAt >= 15.0)
+			{
+				_lastForegroundWindow = foregroundWindow;
+				_lastForegroundAt = nowSeconds;
+				GetOrCreateController().ScheduleForegroundCapture(foregroundWindow);
+			}
+		}
+		_controller?.AdvanceFrame(deltaSeconds, nowSeconds, foregroundWindow);
+	}
+
+	internal void CheckForAdapterChange() => _controller?.CheckForAdapterChange();
+
+	internal bool TryRenderFrame()
+	{
+		try
+		{
+			return _controller?.TryRenderFrame() ?? false;
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Alt+Tab ring: " + exception.Message);
+			return false;
+		}
+	}
+
+	private void RefreshLook(bool enabled, bool suppressed)
+	{
+		if (!enabled)
+		{
+			_look = null;
+			return;
+		}
+		IReadOnlyList<IslandWindow> windows = _windows();
+		nint foreground = windows.Count == 0 ? 0 : windows[0].ForegroundWatcher.ForegroundHwnd;
+		ProcessRuleSet rules = _processRules();
+		RingLook? previous = _look;
+		if (previous == null || previous.Game != suppressed || previous.Front != foreground || previous.Rules != rules ||
+			!SameHosts(previous.Hosts, windows))
+		{
+			_look = new RingLook(windows.ToArray(), rules, suppressed, foreground);
+		}
+	}
+
+	private static bool SameHosts(IslandWindow[] hosts, IReadOnlyList<IslandWindow> windows)
+	{
+		if (hosts.Length != windows.Count)
+			return false;
+		for (int index = 0; index < hosts.Length; index++)
+			if (!ReferenceEquals(hosts[index], windows[index]))
+				return false;
+		return true;
+	}
+
+	private bool ShouldShow()
+	{
+		RingLook? look = _look;
+		if (look is null)
+			return false;
+		if (TaskSwitcherDetector.IsTaskSwitcherOpen())
+			return false;
+		if (!look.Game && look.Front == Win32NativeApi.GetForegroundWindow() && look.Hosts.All(islandWindow => islandWindow.ForegroundWatcher.HasSettled()))
+			return true;
+		foreach (IslandWindow window in look.Hosts)
+			window.ForegroundWatcher.RefreshOcclusion(true);
+
+		return ScreenVisibilityRule.NeedsHideOnOtherScreens(false, look.Hosts.Select(window =>
+		{
+			ForegroundWindowWatcher watcher = window.ForegroundWatcher;
+			bool hide = watcher.CurrentOcclusion == Occlusion.Fullscreen || ProcessRuleMatcher.ShouldHide(ProcessRuleMatcher.Resolve(look.Rules, watcher), watcher);
+			return new AltTabScreen(hide, window.IsHidden, watcher.IsForegroundGameOrWindowOwner());
+		}));
+	}
+
+	private AltTabRingController GetOrCreateController()
+	{
+		if (_controller != null)
+			return _controller;
+		_controller = new AltTabRingController();
+		_controller.SelectionCompleted += windowHandle =>
+		{
+			_hook?.ResetRingState();
+			if (windowHandle != 0)
+				TaskbarActivator.ActivateWindow(windowHandle);
+		};
+		return _controller;
+	}
+
+	private void HandleKey(RingKey key, double nowSeconds)
+	{
+		AltTabRingController controller = GetOrCreateController();
+		switch (key)
+		{
+			case RingKey.Open:
+			case RingKey.OpenBack:
+				controller.SwitcherStyle = SwitcherLayout.NormalizeStyle(_settings().AltTabStyle);
+				controller.BeginSelection(nowSeconds, key == RingKey.OpenBack);
+				if (!controller.IsSelecting())
+					_hook?.ResetRingState();
+				break;
+			case RingKey.Next:
+				controller.MoveSelection(1);
+				break;
+			case RingKey.Previous:
+				controller.MoveSelection(-1);
+				break;
+			case RingKey.Cancel:
+				controller.CancelSelection();
+				break;
+			case RingKey.CloseChosen:
+				controller.CloseSelectedWindow();
+				break;
+			case RingKey.Passed:
+				LogDiagnostics(nowSeconds);
+				break;
+			case RingKey.Commit:
+				{
+					nint windowHandle = controller.CommitSelection();
+					if (windowHandle != 0)
+						TaskbarActivator.ActivateWindow(windowHandle);
+					break;
+				}
+		}
+	}
+
+	private void LogDiagnostics(double nowSeconds)
+	{
+		if (nowSeconds - _lastDiagnosticAt < 60.0)
+			return;
+		_lastDiagnosticAt = nowSeconds;
+		IslandWindow? window = _windows().FirstOrDefault(candidate => candidate.IsFullscreenOrGame);
+		if (window == null)
+		{
+			AppLogger.Log("Alt+Tab ring: Windows' own Alt+Tab (its switcher was still on the screen, or a game has only just gone)");
+			return;
+		}
+		ForegroundWindowWatcher watcher = window.ForegroundWatcher;
+		string value = window.CurrentOcclusion == Occlusion.Fullscreen ? "a fullscreen window" : "a game";
+		AppLogger.Log($"Alt+Tab ring: Windows' own Alt+Tab, {value} in front (active {watcher.ForegroundProcessName}{(watcher.ForegroundIsGame ? ", taken for a game" : "")}, over the island {(watcher.TopWindowProcessName.Length > 0 ? watcher.TopWindowProcessName : "nothing")}{(watcher.ExclusiveFullscreen ? ", Windows says fullscreen" : "")})");
+	}
+
+	public void Dispose()
+	{
+		if (_disposed)
+			return;
+		_disposed = true;
+		_hook?.Dispose();
+		_hook = null;
+		_controller?.Dispose();
+		_controller = null;
+		_look = null;
+		while (_ringKeys.TryDequeue(out _))
+		{
+		}
+	}
+}

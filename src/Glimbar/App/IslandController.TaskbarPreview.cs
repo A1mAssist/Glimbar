@@ -49,7 +49,7 @@ internal sealed partial class IslandController
 				_activePreviewTarget = null;
 
 			var hovered = GetHoveredPreviewTarget();
-			if (hasOpenFlyout || _ringController?.IsSelecting() == true || HasTaskbarDraggingPin())
+			if (hasOpenFlyout || _altTabRing.IsSelecting || HasTaskbarDraggingPin())
 			{
 				_hoverLabel.Reset();
 				hovered = null;

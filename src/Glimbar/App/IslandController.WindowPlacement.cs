@@ -7,6 +7,7 @@ using Glimbar.Scene;
 using Glimbar.Core.Security;
 using Glimbar.Platform.Graphics;
 using Glimbar.Core.UiSupport;
+using Glimbar.App.Runtime;
 
 namespace Glimbar.App;
 
@@ -26,30 +27,12 @@ internal sealed partial class IslandController
 		}
 	}
 
-	private static RuleBehaviour? ResolveProcessRule(ProcessRuleSet rules, ForegroundWindowWatcher watcher)
-	{
-		return rules.LookupForScreen(new ScreenApps(watcher.ForegroundProcessName, !watcher.IsForegroundDesktopOrOnAnotherMonitor(), watcher.ForegroundIsGame, watcher.OccludingProcessName));
-	}
-
-	private static bool ShouldHideForRule(RuleBehaviour? rule, ForegroundWindowWatcher watcher)
-	{
-		if (rule != RuleBehaviour.Game)
-		{
-			if (!rule.HasValue)
-			{
-				return watcher.ForegroundIsGame;
-			}
-			return false;
-		}
-		return true;
-	}
-
 	private void UpdateIslandPlacement(IslandWindow window, bool windowDragged)
 	{
 		Occlusion occlusion = window.CurrentOcclusion;
-		RuleBehaviour? ruleBehaviour = ResolveProcessRule(ProcessRuleSet, window.ForegroundWatcher);
+		RuleBehaviour? ruleBehaviour = ProcessRuleMatcher.Resolve(ProcessRuleSet, window.ForegroundWatcher);
 		bool isFullscreen = occlusion == Occlusion.Fullscreen;
-		window.IsFullscreenOrGame = isFullscreen || ShouldHideForRule(ruleBehaviour, window.ForegroundWatcher);
+		window.IsFullscreenOrGame = isFullscreen || ProcessRuleMatcher.ShouldHide(ruleBehaviour, window.ForegroundWatcher);
 		bool hasOverlayItems = OverlayStripMetrics.HasAnyItem(_settings.OverlayItems);
 		Placement placement = global::Glimbar.Core.Security.PlacementResolver.Resolve(new PlacementFacts(occlusion switch
 		{

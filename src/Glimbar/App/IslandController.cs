@@ -34,6 +34,7 @@ using Glimbar.App.Features.Onboarding;
 using Glimbar.App.Features.PhoneShare;
 using Glimbar.App.Features.Reminders;
 using Glimbar.App.Features.Updates;
+using Glimbar.App.Features.AltTab;
 using Glimbar.Platform.Interop;
 using Glimbar.Widgets;
 using AppDirectories = Glimbar.Core.UiSupport.WellKnownPlaces.WellKnownPlacesValue;
@@ -112,21 +113,7 @@ internal sealed partial class IslandController : IDisposable
 		["demo-4"] = "Write the release notes"
 	};
 
-	private AltTabRingHook? _ringHook;
-
-	private AltTabRingController? _ringController;
-
-	private readonly ConcurrentQueue<RingKey> _ringKeys = new ConcurrentQueue<RingKey>();
-
-	private bool _ringAllowed;
-
-	private volatile RingLook? _look;
-
-	private nint _lastRingForegroundWindow;
-
-	private double _lastRingForegroundAt;
-
-	private double _lastRingDiagnosticAt = double.NegativeInfinity;
+	private readonly AltTabRingCoordinator _altTabRing;
 
 	private readonly CaptureLibraryWatcher _captureLibraryWatcher = new CaptureLibraryWatcher();
 
@@ -955,6 +942,13 @@ internal sealed partial class IslandController : IDisposable
 	{
 		_settingsSaves = new SettingsSaveQueue(AppSettings.TrySave, OnSettingsSaveFailed); _snowSimulation = new SnowSimulation(() => WindowServices.Widgets.RefreshWidgetTopmost(), hwnd => WindowServices.Widgets.IsOwnedTileWindow(hwnd));
 		StartupProfiler.RecordCheckpoint("App's fields made");
+		_altTabRing = new AltTabRingCoordinator(
+			() => _settings,
+			() => _islandWindows,
+			() => ProcessRuleSet,
+			HasVisibleFullscreenIsland,
+			HasForegroundFullscreenContent,
+			InvalidateIsland);
 		_exportFolderWatcher = new ExportFolderWatcher(_uptimeStopwatch);
 		_screenRecorder = new ScreenRecorder(() => _uptimeStopwatch.Elapsed.TotalSeconds);
 		_proxyCoordinator = new ProxyCoordinator(

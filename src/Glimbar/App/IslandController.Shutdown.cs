@@ -83,6 +83,7 @@ internal sealed partial class IslandController
 		{
 			window.Dispose();
 		}
+		_altTabRing.Dispose();
 		_islandWindows.Clear();
 	}
 
