@@ -5,14 +5,17 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class FocusTimerPainter(IIslandPaintContext context) : WidgetPainterBase(context)
 {
-	private SKPaint? _focusTimerGlowPaint;
-	private SKMaskFilter? _focusTimerGlowFilter;
+	private SKPaint? _glowPaint;
+	private SKMaskFilter? _glowFilter;
+	private int _completedSessions = -1;
+	private double _celebrationStartedAt = double.NegativeInfinity;
+	private SKRect _celebrationBounds;
 
-	private void DrawFocusTimerWidget(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, SKPoint? pointer)
+	internal void Draw(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, SKPoint? pointer)
 	{
 		byte alpha = (byte)(255f * opacity);
 		FocusTimer timer = content.Timer;
@@ -28,17 +31,17 @@ public sealed partial class IslandRenderer
 		{
 			if (timer.IsRunning())
 			{
-				_focusTimerGlowFilter ??= SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 3.5f);
-				_focusTimerGlowPaint ??= new SKPaint
+				_glowFilter ??= SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 3.5f);
+				_glowPaint ??= new SKPaint
 				{
 					IsAntialias = true,
 					Style = SKPaintStyle.Stroke,
 					StrokeWidth = 5f,
 					StrokeCap = SKStrokeCap.Round,
-					MaskFilter = _focusTimerGlowFilter
+					MaskFilter = _glowFilter
 				};
-				_focusTimerGlowPaint.Color = accent.WithAlpha((byte)(153f * opacity));
-				canvas.DrawArc(oval, -90f, 360f * progress, useCenter: false, _focusTimerGlowPaint);
+				_glowPaint.Color = accent.WithAlpha((byte)(153f * opacity));
+				canvas.DrawArc(oval, -90f, 360f * progress, useCenter: false, _glowPaint);
 			}
 			_hairlineStrokePaint.Color = accent.WithAlpha(alpha);
 			_hairlineStrokePaint.StrokeCap = SKStrokeCap.Round;
@@ -90,12 +93,12 @@ public sealed partial class IslandRenderer
 		}
 		if (!_renderingWidget)
 		{
-			if (_completedFocusSessions >= 0 && timer.CompletedSessions > _completedFocusSessions && !ReduceMotion)
+			if (_completedSessions >= 0 && timer.CompletedSessions > _completedSessions && !ReduceMotion)
 			{
-				_focusCelebrationStart = _animationClock;
-				_focusCelebrationBounds = bounds;
+				_celebrationStartedAt = _animationClock;
+				_celebrationBounds = bounds;
 			}
-			_completedFocusSessions = timer.CompletedSessions;
+			_completedSessions = timer.CompletedSessions;
 		}
 	}
 
@@ -113,12 +116,12 @@ public sealed partial class IslandRenderer
 		RegisterHit(hit, hitBounds);
 	}
 
-	private void DrawFocusCompletionConfetti(SKCanvas canvas, float opacity)
+	internal void DrawCompletionConfetti(SKCanvas canvas, float opacity)
 	{
-		float elapsed = (float)(_animationClock - _focusCelebrationStart);
+		float elapsed = (float)(_animationClock - _celebrationStartedAt);
 		if (!(elapsed < 0f) && !(elapsed > 1.3f))
 		{
-			NeedsRedraw = true;
+			RequestRedraw();
 			SKColor[] colors = new SKColor[6]
 			{
 				GetAccentColor(),
@@ -128,7 +131,7 @@ public sealed partial class IslandRenderer
 				_seriesPurple,
 				GetForegroundColor()
 			};
-			SKPoint origin = new SKPoint(_focusCelebrationBounds.Left + 36f, _focusCelebrationBounds.MidY);
+			SKPoint origin = new SKPoint(_celebrationBounds.Left + 36f, _celebrationBounds.MidY);
 			float fade = 1f - MathF.Pow(elapsed / 1.3f, 2f);
 			for (int index = 0; index < 22; index++)
 			{
@@ -141,5 +144,13 @@ public sealed partial class IslandRenderer
 				canvas.DrawRect(SKRect.Create(x - size / 2f, y - size / 2f, size, size), _fillPaint);
 			}
 		}
+	}
+
+	internal override void DisposeResources()
+	{
+		_glowPaint?.Dispose();
+		_glowPaint = null;
+		_glowFilter?.Dispose();
+		_glowFilter = null;
 	}
 }

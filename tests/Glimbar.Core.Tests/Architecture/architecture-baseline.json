@@ -212,7 +212,6 @@
       "IslandRenderer.DayClock.cs",
       "IslandRenderer.EmberParticle.cs",
       "IslandRenderer.FileTypes.cs",
-      "IslandRenderer.FocusTimer.cs",
       "IslandRenderer.Fonts.cs",
       "IslandRenderer.Frame.cs",
       "IslandRenderer.Geometry.cs",
@@ -283,9 +282,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 427,
-      "methods": 733,
-      "nonEmptyLines": 16118
+      "fields": 422,
+      "methods": 730,
+      "nonEmptyLines": 15977
     }
   }
 }

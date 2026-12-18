@@ -63,7 +63,7 @@ public sealed partial class IslandRenderer
 		{
 			DrawTickerStrip(canvas, bounds, opacity, content);
 		}
-		DrawFocusCompletionConfetti(canvas, opacity);
+		_painters.FocusTimer.DrawCompletionConfetti(canvas, opacity);
 	}
 
 	private void DrawWidgetContent(SKCanvas canvas, WidgetTiles tile, SKRect bounds, float opacity, PanelContent content, DateTimeOffset now, SKPoint? pointer)
@@ -74,7 +74,7 @@ public sealed partial class IslandRenderer
 				DrawCalendarWidget(canvas, bounds, opacity, content, now);
 				break;
 			case WidgetTiles.Timer:
-				DrawFocusTimerWidget(canvas, bounds, opacity, content, pointer);
+				_painters.FocusTimer.Draw(canvas, bounds, opacity, content, pointer);
 				break;
 			case WidgetTiles.Weather:
 				DrawWeatherWidget(canvas, bounds, opacity, content.Weather);

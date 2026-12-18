@@ -17,6 +17,7 @@ internal sealed class IslandPainters
 	internal NetworkWidgetPainter Network { get; }
 	internal CurrencyWidgetPainter Currency { get; }
 	internal BatteryWidgetPainter Battery { get; }
+	internal FocusTimerPainter FocusTimer { get; }
 
 	internal IslandPainters(IIslandPaintContext context)
 	{
@@ -29,6 +30,7 @@ internal sealed class IslandPainters
 		Network = new NetworkWidgetPainter(context);
 		Currency = new CurrencyWidgetPainter(context);
 		Battery = new BatteryWidgetPainter(context);
+		FocusTimer = new FocusTimerPainter(context);
 		_lifecycle.Add(Note);
 		_lifecycle.Add(Todo);
 		_lifecycle.Add(Photo);
@@ -38,6 +40,7 @@ internal sealed class IslandPainters
 		_lifecycle.Add(Network);
 		_lifecycle.Add(Currency);
 		_lifecycle.Add(Battery);
+		_lifecycle.Add(FocusTimer);
 	}
 
 	internal void ResetCaches(bool releaseSurfaces)

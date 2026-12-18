@@ -13,6 +13,10 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	SKFont LargeTitleFont { get; }
 	SKColor RemoveRed { get; }
 	SKColor LiveGreen { get; }
+	SKColor PinOrange { get; }
+	SKColor SeriesBlue { get; }
+	SKColor SeriesPurple { get; }
+	SKColor InvertedForegroundColor { get; }
 	void ClipRoundRect(SKCanvas canvas, SKRect rect, float radius);
 	SKPaint GetSolidPaintForColor(SKColor color);
 	SKRect GetAspectFillRect(SKImage image, SKRect bounds);

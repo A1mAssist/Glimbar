@@ -25,6 +25,9 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 	protected SKColor _connectivityBlue => Context.ConnectivityBlue;
 	protected SKColor _removeRed => Context.RemoveRed;
 	protected SKColor _liveGreen => Context.LiveGreen;
+	protected SKColor _pinOrange => Context.PinOrange;
+	protected SKColor _seriesBlue => Context.SeriesBlue;
+	protected SKColor _seriesPurple => Context.SeriesPurple;
 	protected ThemePalette Theme => Context.Theme;
 	protected bool ReduceMotion => Context.ReduceMotion;
 	protected bool NetworkInBits => Context.NetworkInBits;
@@ -34,6 +37,7 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 	protected SKColor GetForegroundColor() => Context.ForegroundColor;
 	protected SKColor GetContrastColor() => Context.ContrastColor;
 	protected SKColor GetAccentColor() => Context.AccentColor;
+	protected SKColor GetInvertedForegroundColor() => Context.InvertedForegroundColor;
 	protected SKColor GetMutedTextColor(int alpha, float opacity) => Context.MutedTextColor(alpha, opacity);
 	protected float ScaleByPanelFactor(float radius) => Context.ScaleByPanelFactor(radius);
 	protected float MeasureTextWidth(SKFont font, string text) => Context.MeasureTextWidth(font, text);
@@ -54,6 +58,13 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 		Context.IsPressedHit(kind, pointer, bounds, index);
 	protected void RegisterHit(IslandHit kind, SKRect bounds, int index = 0) => Context.RegisterHit(kind, bounds, index);
 	protected void RequestRedraw() => Context.RequestRedraw();
+	protected void DrawHoverHighlight(SKCanvas canvas, SKRect bounds, float radius, float hover, float opacity)
+	{
+		if (hover <= 0.003f)
+			return;
+		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(46f * hover * opacity));
+		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(radius), _fillPaint);
+	}
 
 	internal virtual void ResetCaches(bool releaseSurfaces)
 	{

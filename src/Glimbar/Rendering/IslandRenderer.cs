@@ -620,12 +620,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private double _lastStatsSampleAt = double.NegativeInfinity;
 
-	private int _completedFocusSessions = -1;
-
-	private double _focusCelebrationStart = double.NegativeInfinity;
-
-	private SKRect _focusCelebrationBounds;
-
 	private float _tickerOffset;
 
 	private double _widgetPanelOpenedAt = double.NegativeInfinity;
@@ -660,6 +654,10 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	SKFont IIslandPaintContext.LargeTitleFont => _largeTitleFont;
 	SKColor IIslandPaintContext.RemoveRed => _removeRed;
 	SKColor IIslandPaintContext.LiveGreen => _liveGreen;
+	SKColor IIslandPaintContext.PinOrange => _pinOrange;
+	SKColor IIslandPaintContext.SeriesBlue => _seriesBlue;
+	SKColor IIslandPaintContext.SeriesPurple => _seriesPurple;
+	SKColor IIslandPaintContext.InvertedForegroundColor => GetInvertedForegroundColor();
 	void IIslandPaintContext.ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => ClipRoundRect(canvas, rect, radius);
 	SKPaint IIslandPaintContext.GetSolidPaintForColor(SKColor color) => GetSolidPaintForColor(color);
 	SKRect IIslandPaintContext.GetAspectFillRect(SKImage image, SKRect bounds) => GetAspectFillRect(image, bounds);
