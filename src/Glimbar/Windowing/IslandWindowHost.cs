@@ -94,6 +94,7 @@ internal static partial class IslandWindowHost
 	private static readonly WindowIconService _windowIconService = new();
 	private static readonly ThemeService _themeService = new(_windowIconService);
 	private static readonly WindowChromeService _windowChromeService = new(_themeService);
+	private static readonly WindowControlFactory _windowControlFactory = new(_themeService, _windowIconService);
 	private static (AppSettings, SettingsContext, Action<Func<AppSettings, AppSettings>>)? _settingsContextSnapshot;
 	private static Window? _settingsWindow;
 	private static ContentControl? _settingsContentHost;

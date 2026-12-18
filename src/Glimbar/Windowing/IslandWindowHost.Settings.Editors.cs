@@ -10,28 +10,7 @@ namespace Glimbar.Windowing;
 internal static partial class IslandWindowHost
 {
 	private static TextBox CreateTextBox(string text, double width = 200.0)
-	{
-		var textBox = new TextBox
-		{
-			Text = text,
-			Width = width,
-			Background = _rowSubtleBackgroundBrush,
-			Foreground = _primaryTextBrush,
-			BorderBrush = _controlBorderBrush,
-			BorderThickness = new Thickness(1.0),
-			Padding = new Thickness(8.0, 5.0, 8.0, 5.0),
-			FontFamily = _bodyFontFamily,
-			FontSize = 12.0,
-			CaretBrush = _primaryTextBrush,
-			SelectionBrush = _highlightBrush,
-			SelectionTextBrush = _onAccentTextBrush,
-			FocusVisualStyle = null,
-			VerticalAlignment = VerticalAlignment.Center,
-			Template = CreateTextBoxTemplate(8.0)
-		};
-		ApplyTextContextMenu(textBox);
-		return textBox;
-	}
+		=> _windowControlFactory.CreateTextBox(text, width);
 
 	private static Grid BuildTextFieldRow(SettingText setting, string initialText, Action<string> onChanged,
 		double width = 220, string actionLabel = "Save", Func<string, string?>? normalize = null)

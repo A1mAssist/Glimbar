@@ -123,68 +123,16 @@ internal static partial class IslandWindowHost
 	}
 
 	private static ComboBox CreateOptionComboBox(double width)
-	{
-		var comboBox = new ComboBox
-		{
-			Width = width,
-			FontFamily = _bodyFontFamily,
-			FontSize = 12.0,
-			Foreground = _primaryTextBrush,
-			Background = _rowSubtleBackgroundBrush,
-			BorderBrush = _controlBorderBrush,
-			VerticalAlignment = VerticalAlignment.Center,
-			FocusVisualStyle = null,
-			Template = CreateComboBoxTemplate(),
-			MaxDropDownHeight = 320.0,
-			ItemContainerStyle = new Style(typeof(ComboBoxItem))
-			{
-				Setters =
-				{
-					new Setter(Control.FontFamilyProperty, _bodyFontFamily),
-					new Setter(Control.BackgroundProperty, Brushes.Transparent),
-					new Setter(Control.PaddingProperty, new Thickness(10, 5, 10, 5)),
-					new Setter(Control.TemplateProperty, CreateComboBoxItemTemplate()),
-					new Setter(FrameworkElement.FocusVisualStyleProperty, null)
-				}
-			}
-		};
-		comboBox.Resources[typeof(ScrollBar)] = CreateScrollBarStyle();
-		return comboBox;
-	}
+		=> _windowControlFactory.CreateOptionComboBox(width);
 
 	private static ComboBox CreateOptionComboBox(IReadOnlyList<(string Key, string Label)> options, string selected, double width)
-	{
-		var comboBox = CreateOptionComboBox(width);
-		foreach (var (tag, content) in options)
-			comboBox.Items.Add(new ComboBoxItem { Content = content, Tag = tag });
-		SelectComboBoxValue(comboBox, selected);
-		return comboBox;
-	}
+		=> _windowControlFactory.CreateOptionComboBox(options, selected, width);
 
 	private static string GetComboBoxValue(ComboBox comboBox)
-	{
-		if (!(comboBox.SelectedItem is ComboBoxItem { Tag: string tag }))
-		{
-			return "";
-		}
-		return tag;
-	}
+		=> _windowControlFactory.GetComboBoxValue(comboBox);
 
 	private static void SelectComboBoxValue(ComboBox comboBox, string value)
-	{
-		for (int itemIndex = 0; itemIndex < comboBox.Items.Count; itemIndex++)
-		{
-			if (comboBox.Items[itemIndex] is ComboBoxItem { Tag: string tag } && tag == value)
-			{
-				comboBox.SelectedIndex = itemIndex;
-				return;
-			}
-		}
-		if (comboBox.SelectedIndex < 0 && comboBox.Items.Count > 0)
-		{
-			comboBox.SelectedIndex = 0;
-		}
-	}
+		=> _windowControlFactory.SelectComboBoxValue(comboBox, value);
 
 	private static Grid BuildComboBoxRow(SettingText setting, IReadOnlyList<(string Key, string Label)> options, string selectedKey, Action<string> onChanged)
 	{

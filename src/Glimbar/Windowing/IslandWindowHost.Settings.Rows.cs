@@ -412,17 +412,7 @@ internal static partial class IslandWindowHost
 	}
 
 	private static TextBlock CreateTextBlock(string text, Brush brush, double fontSize, FontWeight? fontWeight = null)
-	{
-		return new TextBlock
-		{
-			Text = GlimbarLocalization.Translate(text),
-			Foreground = brush,
-			FontSize = fontSize,
-			FontWeight = (fontWeight ?? FontWeights.Normal),
-			FontFamily = _bodyFontFamily,
-			TextWrapping = TextWrapping.Wrap
-		};
-	}
+		=> _windowControlFactory.CreateTextBlock(text, brush, fontSize, fontWeight);
 
 	private static UIElement CreateSettingsGroupHeader(string text, Button? back = null)
 	{
