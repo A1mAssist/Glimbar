@@ -11,6 +11,7 @@ using Glimbar.App.Features.Loop;
 using Glimbar.App.Features.Start;
 using Glimbar.App.Features.Tray;
 using Glimbar.App.Runtime;
+using Glimbar.Core.Common;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Core.UiSupport;
@@ -801,24 +802,33 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	{
 		var monitor = bar.MonitorBounds;
 		bool hasLocalWindow = false;
+		bool obscuredByLocalWindow = false;
 		foreach (var window in _islandWindows)
 		{
 			var bounds = window.Monitor.Bounds;
-			if (bounds.Left != monitor.Left || bounds.Top != monitor.Top || bounds.Right != monitor.Right || bounds.Bottom != monitor.Bottom)
+			if (!TaskbarOverlayVisibility.IsOnMonitor(
+				(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom),
+				(monitor.Left, monitor.Top, monitor.Right, monitor.Bottom)))
 				continue;
 			hasLocalWindow = true;
-			if (window.IsFullscreenOrGame && window.ForegroundWatcher.ShouldTrackFullscreenContent() &&
-				(window.CurrentOcclusion == Occlusion.Fullscreen || IsWindowObscuringTaskbarBar(bar, window.ForegroundWatcher.ForegroundBounds)))
-				return true;
+			var foreground = window.ForegroundWatcher.ForegroundBounds;
+			obscuredByLocalWindow |= TaskbarOverlayVisibility.IsWindowObscuring(
+				bar.Edge,
+				(monitor.Left, monitor.Top, monitor.Right, monitor.Bottom),
+				(foreground.Left, foreground.Top, foreground.Right, foreground.Bottom),
+				bar.GetExpandedThicknessPixels(),
+				window.IsFullscreenOrGame,
+				window.ForegroundWatcher.ShouldTrackFullscreenContent(),
+				window.CurrentOcclusion == Occlusion.Fullscreen);
 		}
-		if (hasLocalWindow) return false;
 
 		var (inFront, kept) = _taskbarFlyouts.CheckTaskbarBarForeground(bar, foregroundWindow);
-		return kept || (inFront && (bar != _primaryTaskbarOverlay || hasVisibleIslandContent));
-	}
-
-	private static bool IsWindowObscuringTaskbarBar(TaskbarOverlayController bar, NativeRect windowRect)
-	{
-		return global::Glimbar.Core.Common.WindowStatePredicate.IsDockedToEdge(bar.Edge, (Left: windowRect.Left, Top: windowRect.Top, Right: windowRect.Right, Bottom: windowRect.Bottom), (Left: bar.MonitorBounds.Left, Top: bar.MonitorBounds.Top, Right: bar.MonitorBounds.Right, Bottom: bar.MonitorBounds.Bottom), bar.GetExpandedThicknessPixels());
+		return TaskbarOverlayVisibility.IsBarVisible(
+			hasLocalWindow,
+			obscuredByLocalWindow,
+			inFront,
+			kept,
+			bar == _primaryTaskbarOverlay,
+			hasVisibleIslandContent);
 	}
 }
