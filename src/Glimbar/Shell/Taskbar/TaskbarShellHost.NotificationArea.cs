@@ -28,56 +28,9 @@ internal sealed partial class TaskbarShellHost
 {
 	private static int _trayIconCopyFailureLogged;
 
-	private static string GetTrayAnnouncementPath()
-	{
-		return Path.Combine(GlimbarAppDataPaths.RoamingDirectory, "tray-announced");
-	}
+	private double GetTrayStartDelay() => _services.GetTrayStartDelay();
 
-	private static double GetUnixTimeSeconds()
-	{
-		return (double)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
-	}
-
-	private static double GetTrayStartDelay()
-	{
-		lock (TrayAnnouncementLock)
-		{
-			if (!s_announcementLoaded)
-			{
-				s_announcementLoaded = true;
-				try
-				{
-					if (File.Exists(GetTrayAnnouncementPath()) && double.TryParse(File.ReadAllText(GetTrayAnnouncementPath()), NumberStyles.Float, CultureInfo.InvariantCulture, out var result))
-					{
-						s_lastAnnouncementSeconds = result;
-					}
-				}
-				catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-				{
-					AppLogger.Log("Taskbar: " + exception.Message);
-				}
-			}
-			return TrayLookPolicy.GetRemainingCooldownSeconds(GetUnixTimeSeconds(), s_lastAnnouncementSeconds, TaskbarMessageWindow.HasLivelyWindow());
-		}
-	}
-
-	private static void RecordTrayAnnouncement()
-	{
-		double announcedAt = GetUnixTimeSeconds();
-		lock (TrayAnnouncementLock)
-		{
-			s_lastAnnouncementSeconds = announcedAt;
-			s_announcementLoaded = true;
-		}
-		try
-		{
-			File.WriteAllText(GetTrayAnnouncementPath(), announcedAt.ToString("R", CultureInfo.InvariantCulture));
-		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-		{
-			AppLogger.Log("Taskbar: " + exception.Message);
-		}
-	}
+	private void RecordTrayAnnouncement() => _services.RecordTrayAnnouncement();
 
 	private void ScheduleNotificationAreaStart()
 	{
@@ -317,6 +270,15 @@ internal sealed partial class TaskbarShellHost
 			_suspended = true;
 			StopRefreshTimer();
 			InvokeTrayServiceCommand("Suspend");
+			if (ShellTasks != null)
+			{
+				ShellTasks.GroupedWindows.CollectionChanged -= OnTaskbarCollectionChanged;
+			}
+			if (_notificationArea != null)
+			{
+				_notificationArea.TrayIcons.CollectionChanged -= OnTaskbarCollectionChanged;
+			}
+			ClearSubscriptions();
 			if (_notificationArea != null)
 			{
 				AppLogger.Log($"Taskbar: tray paused; {TaskbarMessageWindow.NotifyTaskbarWindows(GetTrayWindowHandles())} apps told to show their icons in Windows' tray");
@@ -331,6 +293,15 @@ internal sealed partial class TaskbarShellHost
 			if (!_stopped)
 			{
 				_suspended = false;
+				if (ShellTasks != null)
+				{
+					ShellTasks.GroupedWindows.CollectionChanged += OnTaskbarCollectionChanged;
+				}
+				if (_notificationArea != null)
+				{
+					_notificationArea.TrayIcons.CollectionChanged += OnTaskbarCollectionChanged;
+				}
+				UpdateSubscriptions();
 				if (_notificationArea == null)
 				{
 					ScheduleNotificationAreaStart();

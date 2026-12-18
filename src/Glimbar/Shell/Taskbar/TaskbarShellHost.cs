@@ -22,11 +22,7 @@ namespace Glimbar.Shell.Taskbar;
 
 internal sealed partial class TaskbarShellHost : IDisposable
 {
-	private static readonly object DispatcherLock = new object();
-	private static Dispatcher? s_shellDispatcher;
-	private static Tasks? s_tasks;
-	private static TaskbandCallRelay? s_taskbandRelay;
-
+	private readonly TaskbarShellServices _services;
 	private readonly Dispatcher _dispatcher;
 	private readonly int _iconSize;
 	private NotificationArea? _notificationArea;
@@ -37,9 +33,6 @@ internal sealed partial class TaskbarShellHost : IDisposable
 	private volatile IReadOnlyList<PinnedApp> _pinnedApps = Array.Empty<PinnedApp>();
 	private volatile bool _pinsReceived;
 
-	private static readonly object TrayAnnouncementLock = new object();
-	private static double? s_lastAnnouncementSeconds;
-	private static bool s_announcementLoaded;
 	private TrayService? _trayService;
 	private DispatcherTimer? _trayStartTimer;
 	private (SKRectI Rect, IslandSide Edge)? _trayPlacement;
@@ -126,41 +119,17 @@ internal sealed partial class TaskbarShellHost : IDisposable
 	public event Action<string>? TrayAppLaunchRequested;
 	public ShellState ShellState => _state;
 
-	public TaskbarShellHost(int iconSize)
+	public TaskbarShellHost(int iconSize, TaskbarShellServices services)
 	{
 		_iconSize = iconSize;
-		_dispatcher = GetOrCreateShellDispatcher();
+		_services = services;
+		_dispatcher = services.Dispatcher;
 		_storeBadgeReader.Changed += OnStoreBadgesChanged;
 		_dispatcher.BeginInvoke(new Action(ScheduleShellInitialization));
 	}
 
-	private static Dispatcher GetOrCreateShellDispatcher()
-	{
-		lock (DispatcherLock)
-		{
-			if (s_shellDispatcher != null)
-			{
-				return s_shellDispatcher;
-			}
-			var ready = new TaskCompletionSource<Dispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
-			Thread thread = new Thread(() =>
-			{
-				Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
-				dispatcher.UnhandledException += static (_, unhandledException) =>
-				{
-					AppLogger.Log("Shell thread: " + unhandledException.Exception);
-					unhandledException.Handled = true;
-				};
-				ready.SetResult(dispatcher);
-				Dispatcher.Run();
-			});
-			thread.IsBackground = true;
-			thread.Name = "Glimbar shell";
-			thread.SetApartmentState(ApartmentState.STA);
-			thread.Start();
-			return s_shellDispatcher = ready.Task.GetAwaiter().GetResult();
-		}
-	}
+	private Tasks? ShellTasks => _services.Tasks;
+	private TaskbandCallRelay? TaskbandRelay => _services.TaskbandRelay;
 
 	private void ScheduleShellInitialization()
 	{
@@ -180,16 +149,7 @@ internal sealed partial class TaskbarShellHost : IDisposable
 		}
 		try
 		{
-			if (s_tasks == null)
-			{
-				s_tasks = CreateInitializedTasks();
-			}
-			if (s_taskbandRelay == null)
-			{
-				s_taskbandRelay = TaskbandCallRelay.Create();
-			}
-			s_taskbandRelay?.RefreshTaskband();
-			s_tasks.GroupedWindows.CollectionChanged += OnTaskbarCollectionChanged;
+			_services.InitializeShellIntegration().GroupedWindows.CollectionChanged += OnTaskbarCollectionChanged;
 			UpdateSubscriptions();
 			RefreshTaskbarWindowPlacement();
 			StartTrayVisibilityWatch();
@@ -206,13 +166,6 @@ internal sealed partial class TaskbarShellHost : IDisposable
 	public int GetIconSize()
 	{
 		return _iconSize;
-	}
-
-	private static Tasks CreateInitializedTasks()
-	{
-		Tasks tasks = new Tasks(new TasksService());
-		tasks.Initialize();
-		return tasks;
 	}
 
 	private void PostToShellDispatcher(Action callback, DispatcherPriority priority = DispatcherPriority.Normal)
@@ -267,9 +220,9 @@ internal sealed partial class TaskbarShellHost : IDisposable
 			watch.Dispose();
 		}
 		_trayVisibilityWatches.Clear();
-		if (s_tasks != null)
+		if (ShellTasks != null)
 		{
-			s_tasks.GroupedWindows.CollectionChanged -= OnTaskbarCollectionChanged;
+			ShellTasks.GroupedWindows.CollectionChanged -= OnTaskbarCollectionChanged;
 		}
 		if (_notificationArea != null)
 		{

@@ -22,8 +22,7 @@ public sealed partial class IslandRenderer
 		{
 			SyncCompanionWhileHidden(controller);
 			_hitRegions.Clear();
-			_hitIslandBounds = default;
-			_hitIslandUsesPath = false;
+			_islandPaths.ClearIslandShape();
 			return;
 		}
 		bool previousLightSurface = _lightSurface;
@@ -83,19 +82,13 @@ public sealed partial class IslandRenderer
 		IconPainter.PixelSnap = (OpenScale == 1f) ? 0f : EdgeFadeMask.Evaluate(GetPanelExpansion(controller));
 		if (controller.Mode == IslandMode.Hidden && IsPathTooThin(islandBounds))
 		{
-			_hitIslandBounds = default;
-			_hitIslandUsesPath = false;
+			_islandPaths.ClearIslandShape();
 			return;
 		}
 		float cornerRadius = controller.CornerRadius;
 		float notchFlare = GetNotchFlare(controller);
 		SKRect pathBounds = islandBounds;
-		SKPath? islandPath = notchFlare > 0.01f
-			? GetOrCreateIslandPath(ref _islandPath, ref _islandPathKey, pathBounds, cornerRadius, notchFlare, Side)
-			: null;
-		_hitIslandBounds = pathBounds;
-		_hitIslandRadius = cornerRadius;
-		_hitIslandUsesPath = islandPath is not null;
+		SKPath? islandPath = _islandPaths.UpdateIslandShape(pathBounds, cornerRadius, notchFlare, Side);
 		RegisterHit(IslandHit.Body, islandBounds);
 		IslandSurface islandSurface = ResolveIslandSurface(controller);
 		_clearSurface = islandSurface == IslandSurface.Clear;
@@ -145,9 +138,9 @@ public sealed partial class IslandRenderer
 			if (useGlass)
 			{
 				if (islandPath is null)
-					DrawRoundRect(canvas, pathBounds, cornerRadius, GetGlassHighlightPaint(pathBounds, false));
+					_glassHighlights.DrawRoundedRect(canvas, pathBounds, cornerRadius, Side);
 				else
-					DrawGlassHighlight(canvas, islandPath, pathBounds);
+					_glassHighlights.DrawPath(canvas, islandPath, pathBounds, Side);
 			}
 		}
 		bool roundedCompositeDrawn = false;
@@ -364,9 +357,7 @@ public sealed partial class IslandRenderer
 			: SKColors.White.WithAlpha((byte)((useGlass ? 46 : 20) * edgeStrength));
 		SKRect innerBounds = SKRect.Inflate(pathBounds, -0.5f, -0.5f);
 		float innerRadius = MathF.Max(0f, cornerRadius - 0.5f);
-		SKPath? path = notchFlare > 0.01f
-			? GetOrCreateIslandPath(ref _innerEdgePath, ref _innerEdgePathKey, innerBounds, innerRadius, notchFlare, Side)
-			: null;
+		SKPath? path = _islandPaths.GetInnerEdgePath(innerBounds, innerRadius, notchFlare, Side);
 		if (notchFlare > 0f)
 		{
 			float clipFlare = MathF.Min(notchFlare, ((IsSideDocked() ? islandBounds.Width : islandBounds.Height) - 1f) / 2f);

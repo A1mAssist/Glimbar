@@ -10,18 +10,10 @@ internal static class AppLogger
 	private static readonly LogFileBuffer Buffer = new(GlimbarAppDataPaths.LogFile);
 	private static int _drainScheduled;
 
-	public static Action<string>? Sink { get; set; }
-
 	static AppLogger() => AppDomain.CurrentDomain.ProcessExit += (_, _) => Flush();
 
 	public static void Log(string message)
 	{
-		if (Sink is { } sink)
-		{
-			sink(message);
-			return;
-		}
-
 		string line = string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {message}");
 		if (message.StartsWith("Fatal", StringComparison.Ordinal))
 		{

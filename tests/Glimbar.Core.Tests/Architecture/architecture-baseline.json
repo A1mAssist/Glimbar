@@ -18,7 +18,6 @@
       "IslandRenderer.SharedDrawing.cs",
       "IslandRenderer.StripWordKey.cs",
       "IslandRenderer.Surface.cs",
-      "IslandRenderer.TextLayout.cs",
       "IslandRenderer.TextShape.cs",
       "IslandRenderer.TextShaping.cs",
       "IslandRenderer.cs"
@@ -36,9 +35,9 @@
       "nonEmptyLines": 17
     },
     "IslandRenderer": {
-      "fields": 89,
-      "methods": 218,
-      "nonEmptyLines": 2753
+      "fields": 81,
+      "methods": 190,
+      "nonEmptyLines": 2407
     }
   }
 }

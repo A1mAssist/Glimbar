@@ -123,33 +123,9 @@ public sealed partial class IslandRenderer
 
 	private float ScaleByPanelFactor(float radius) => radius * _cornerRoundness;
 
-	private static SKPath GetOrCreateIslandPath(ref SKPath? path,
-		ref (SKRect Rect, float Radius, float Flare, IslandSide Side) madeFor,
-		SKRect bounds, float radius, float flare, IslandSide side)
-	{
-		if (path != null && madeFor == (bounds, radius, flare, side)) return path;
-		var updated = BuildIslandPath(bounds, radius, flare, side);
-		path?.Dispose();
-		path = updated;
-		madeFor = (bounds, radius, flare, side);
-		return path;
-	}
-
 	private bool IsPathTooThin(SKRect bounds)
 	{
 		return (IsSideDocked() ? bounds.Width : bounds.Height) < 0.75f;
-	}
-
-	private static SKPath BuildIslandPath(SKRect bounds, float radius, float flare, IslandSide side)
-	{
-		if (side == IslandSide.Top || flare <= 0.01f)
-		{
-			return BuildRoundedRectPath(bounds, radius, flare);
-		}
-		SKPath path = BuildRoundedRectPath(SKRect.Create(0f, 0f, bounds.Height, bounds.Width), radius, flare);
-		SKMatrix transform = (side == IslandSide.Left) ? new SKMatrix(0f, 1f, bounds.Left, 1f, 0f, bounds.Top, 0f, 0f, 1f) : new SKMatrix(0f, -1f, bounds.Right, 1f, 0f, bounds.Top, 0f, 0f, 1f);
-		path.Transform(in transform);
-		return path;
 	}
 
 	private float GetNotchFlare(CardPanelController controller)
@@ -162,33 +138,4 @@ public sealed partial class IslandRenderer
 		return _metrics.NotchFlare * flareAmount;
 	}
 
-	private static SKPath BuildRoundedRectPath(SKRect bounds, float radius, float flare)
-	{
-		using var path = new SKPathBuilder();
-		if (flare <= 0.01f)
-		{
-			path.AddRoundRect(bounds, radius, radius);
-			return path.Detach();
-		}
-		float left = bounds.Left;
-		float top = bounds.Top;
-		float right = bounds.Right;
-		float bottom = bounds.Bottom;
-		float cornerRadius = MathF.Min(radius, MathF.Min(bounds.Width, bounds.Height) / 2f);
-		float flareRadius = MathF.Min(flare, bounds.Height / 2f);
-		float flareDiameter = 2f * flareRadius;
-		float cornerDiameter = 2f * cornerRadius;
-		path.MoveTo(left - flareRadius, top - 4f);
-		path.LineTo(left - flareRadius, top);
-		path.ArcTo(new SKRect(left - flareDiameter, top, left, top + flareDiameter), -90f, 90f, forceMoveTo: false);
-		path.LineTo(left, bottom - cornerRadius);
-		path.ArcTo(new SKRect(left, bottom - cornerDiameter, left + cornerDiameter, bottom), 180f, -90f, forceMoveTo: false);
-		path.LineTo(right - cornerRadius, bottom);
-		path.ArcTo(new SKRect(right - cornerDiameter, bottom - cornerDiameter, right, bottom), 90f, -90f, forceMoveTo: false);
-		path.LineTo(right, top + flareRadius);
-		path.ArcTo(new SKRect(right, top, right + flareDiameter, top + flareDiameter), 180f, 90f, forceMoveTo: false);
-		path.LineTo(right + flareRadius, top - 4f);
-		path.Close();
-		return path.Detach();
-	}
 }

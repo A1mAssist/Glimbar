@@ -53,8 +53,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	internal static string GetAgentDisplayName(AgentSession session) => AgentsPainter.GetAgentDisplayName(session);
 
-	private readonly Dictionary<(string Text, SKFont Font, float Width, int MaxLines), string[]> _wrappedTextCache = new();
-
 	public float MaxCaptureScroll => _painters.Captures.MaxCaptureScroll;
 
 	public float CaptureRowStride => _painters.Captures.CaptureRowStride;
@@ -111,6 +109,8 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	private static readonly SKSamplingOptions _mipmapSampling = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear);
 
 	private readonly IslandMetrics _metrics;
+	private readonly IslandPathCache _islandPaths = new();
+	private readonly GlassHighlightCache _glassHighlights = new();
 
 	private readonly SKPaint _fillPaint = new SKPaint
 	{
@@ -174,29 +174,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	private float _cornerRoundness = 1f;
 
 	private readonly HashSet<(string Part, Type Error)> _reportedRenderErrors = new HashSet<(string, Type)>();
-
-	private SKPath? _islandPath;
-
-	private SKPath? _innerEdgePath;
-
-	private (SKRect Rect, float Radius, float Flare, IslandSide Side) _islandPathKey;
-
-	private SKRect _hitIslandBounds;
-
-	private float _hitIslandRadius;
-
-	private bool _hitIslandUsesPath;
-
-	private (SKRect Rect, float Radius, float Flare, IslandSide Side) _innerEdgePathKey;
-
-	private readonly SKPaint _glassHighlightPaint = new SKPaint
-	{
-		IsAntialias = true
-	};
-
-	private SKShader? _glassHighlightShader;
-
-	private (SKRect Rect, IslandSide Side) _glassHighlightKey;
 
 	public Hit PressedHit { get; set; } = Hit.None;
 
@@ -328,8 +305,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		set => _painters.Reminders.Subtitle = value;
 	}
 
-	private readonly Dictionary<(string Text, float Width, int Lines, SKFont Font), string[]> _previewTextCache = new();
-
 	public int VisibleClipboardUnits => _painters.Clipboard.VisibleClipboardUnits;
 
 	public int VisibleShelfSlots => _painters.Shelf.VisibleShelfSlots;
@@ -392,7 +367,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private readonly Dictionary<(string Text, SKFont Font), TextShape> _textShapeCache = new Dictionary<(string, SKFont), TextShape>();
 
-	private readonly Dictionary<(string Text, SKFont Font, float Width), string> _ellipsizedTextCache = new();
+	private readonly IslandTextLayout _textLayout;
 
 	private static readonly SKColor _tilePositiveGreen = new SKColor(52, 199, 89);
 
@@ -548,16 +523,16 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	SKColor IIslandPaintContext.TilePositiveGreen => _tilePositiveGreen;
 	SKColor IIslandPaintContext.TileNegativeRed => _tileNegativeRed;
 	string[] IIslandPaintContext.WrapPreviewText(string text, SKFont font, float width, int maxLines) =>
-		WrapPreviewText(text, font, width, maxLines);
-	float IIslandPaintContext.MeasureSpacedText(SKFont font, string text, float spacing) => MeasureSpacedText(font, text, spacing);
+		_textLayout.WrapPreviewText(text, font, width, maxLines);
+	float IIslandPaintContext.MeasureSpacedText(SKFont font, string text, float spacing) => _textLayout.MeasureSpacedText(font, text, spacing);
 	void IIslandPaintContext.DrawCenteredSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing) =>
-		DrawCenteredSpacedText(canvas, text, x, y, font, spacing);
+		_textLayout.DrawCenteredSpacedText(canvas, text, x, y, font, spacing, _textPaint);
 	void IIslandPaintContext.DrawLeftAlignedSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing) =>
-		DrawLeftAlignedSpacedText(canvas, text, x, y, font, spacing);
+		_textLayout.DrawLeftAlignedSpacedText(canvas, text, x, y, font, spacing, _textPaint);
 	int IIslandPaintContext.HitRegionCount => _hitRegions.Count;
 	void IIslandPaintContext.ClipHitRegions(int first, SKRect clip) => ClipHitRegions(first, clip);
 	IReadOnlyList<string> IIslandPaintContext.WrapTextLines(string text, SKFont font, float maxWidth, int maxLines) =>
-		WrapTextLines(text, font, maxWidth, maxLines);
+		_textLayout.WrapTextLines(text, font, maxWidth, maxLines);
 	IslandRenderer.TextShape IIslandPaintContext.GetOrCreateTextShape(string text, SKFont font) =>
 		GetOrCreateTextShape(text, font);
 	float IIslandPaintContext.GetAlignedTextLeft(float x, float width, SKTextAlign alignment) =>
@@ -597,7 +572,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		return shader != null && DrawShaderPath(canvas, path, bounds, radius, shader, deviceBounds, flarePixels);
 	}
 	void IIslandPaintContext.DrawGlassHighlight(SKCanvas canvas, SKPath path, SKRect bounds) =>
-		DrawGlassHighlight(canvas, path, bounds);
+		_glassHighlights.DrawPath(canvas, path, bounds, Side);
 	float IIslandPaintContext.GetGlassEdgeStrength(SKRect bounds) => GetGlassEdgeStrength(bounds);
 	void IIslandPaintContext.UseDarkSurface() => _lightSurface = false;
 	float IIslandPaintContext.GetPressBounce(IslandHit kind) => GetPressBounce(kind);
@@ -607,7 +582,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	void IIslandPaintContext.DrawMusicWidgetTile(SKCanvas canvas, SKRect bounds, float opacity, WidgetTiles tile) =>
 		DrawMusicWidgetTile(canvas, bounds, opacity, tile);
 	void IIslandPaintContext.DrawGlassHighlightRect(SKCanvas canvas, SKRect bounds, float radius, bool isWidget) =>
-		DrawGlassHighlightRect(canvas, bounds, radius, isWidget);
+		_glassHighlights.DrawRoundedRect(canvas, bounds, radius, isWidget ? IslandSide.Top : Side);
 	float IIslandPaintContext.DrawActionButton(SKCanvas canvas, float left, float centerY, string label, GlimbarIcon? icon, bool primary, IslandHit hit, float opacity, SKPoint? pointer) =>
 		DrawActionButton(canvas, left, centerY, label, icon, primary, hit, opacity, pointer);
 	float IIslandPaintContext.DrawIconButton(SKCanvas canvas, float left, float centerY, GlimbarIcon icon, IslandHit hit, float opacity, SKPoint? pointer, bool selected) =>
@@ -659,7 +634,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	SKColor IProxyPaintContext.MutedTextColor(int alpha, float opacity) => GetMutedTextColor(alpha, opacity);
 	float IProxyPaintContext.ScaleByPanelFactor(float radius) => ScaleByPanelFactor(radius);
 	float IProxyPaintContext.MeasureTextWidth(SKFont font, string text) => MeasureTextWidth(font, text);
-	string IProxyPaintContext.EllipsizeText(string text, SKFont font, float maxWidth) => EllipsizeText(text, font, maxWidth);
+	string IProxyPaintContext.EllipsizeText(string text, SKFont font, float maxWidth) => _textLayout.EllipsizeText(text, font, maxWidth);
 	void IProxyPaintContext.DrawText(SKCanvas canvas, string text, float x, float y, SKTextAlign alignment, SKFont font, SKPaint paint) =>
 		DrawText(canvas, text, x, y, alignment, font, paint);
 	void IProxyPaintContext.DrawRoundRect(SKCanvas canvas, SKRect rect, float radius, SKPaint paint) =>
@@ -857,6 +832,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	public IslandRenderer(IslandMetrics metrics)
 	{
 		_metrics = metrics;
+		_textLayout = new IslandTextLayout(MeasureTextWidth);
 		_painters = new IslandPainters(this);
 		ReloadFonts();
 		_edgePaint = new SKPaint
@@ -867,4 +843,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 			Color = new SKColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, 20)
 		};
 	}
+
+	internal static string PreviewPrefix(string text, int limit) => IslandTextLayout.PreviewPrefix(text, limit);
 }

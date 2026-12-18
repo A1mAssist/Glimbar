@@ -99,6 +99,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	private volatile bool _taskbarNeedsRebuild;
 	private double _nextBarPlacementUpdateAt;
 	private readonly TaskbarWorkAreaBroker _taskbarWorkAreaBroker = new TaskbarWorkAreaBroker();
+	private readonly TaskbarShellServices _taskbarShellServices = new TaskbarShellServices();
 	private int _taskbarFrameErrorCount;
 	private int _taskbarPlacementErrorCount;
 	private double _nextTaskbarRebuildAt;
@@ -495,7 +496,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			retiredHost.ResumeShellIntegration();
 			return retiredHost;
 		}
-		TaskbarShellHost newHost = new TaskbarShellHost(heightPixels);
+		TaskbarShellHost newHost = new TaskbarShellHost(heightPixels, _taskbarShellServices);
 		newHost.ShellStateChanged += _invalidateIsland;
 		newHost.TrayAppLaunchRequested += (string text) =>
 		{

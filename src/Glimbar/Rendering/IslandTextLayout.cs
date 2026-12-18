@@ -5,27 +5,37 @@ using SkiaSharp;
 
 namespace Glimbar.Rendering;
 
-public sealed partial class IslandRenderer
+internal sealed class IslandTextLayout
 {
 	private const int MaxEllipsizedTextCacheEntries = 512;
 	private const int MaxWrappedTextCacheEntries = 64;
 	private const int MaxPreviewTextCacheEntries = 256;
 	private const int MaxSpacedTextLayoutCacheEntries = 128;
 
+	private readonly Func<SKFont, string, float> _measureTextWidth;
+	private readonly Dictionary<(string Text, SKFont Font, float Width), string> _ellipsizedTextCache = new();
+	private readonly Dictionary<(string Text, SKFont Font, float Width, int MaxLines), string[]> _wrappedTextCache = new();
+	private readonly Dictionary<(string Text, float Width, int Lines, SKFont Font), string[]> _previewTextCache = new();
+	private readonly Dictionary<(string Text, SKFont Font), SpacedTextLayout> _spacedTextLayoutCache = new();
 	private readonly LruCacheIndex<(string Text, SKFont Font, float Width)> _ellipsizedTextLru = new();
 	private readonly LruCacheIndex<(string Text, SKFont Font, float Width, int MaxLines)> _wrappedTextLru = new();
 	private readonly LruCacheIndex<(string Text, float Width, int Lines, SKFont Font)> _previewTextLru = new();
-	private readonly Dictionary<(string Text, SKFont Font), SpacedTextLayout> _spacedTextLayoutCache = new();
 	private readonly LruCacheIndex<(string Text, SKFont Font)> _spacedTextLayoutLru = new();
 
-	private sealed class SpacedTextLayout(string[] elements, float[] widths, float width)
+	internal IslandTextLayout(Func<SKFont, string, float> measureTextWidth)
 	{
-		public string[] Elements { get; } = elements;
-		public float[] Widths { get; } = widths;
-		public float Width { get; } = width;
+		_measureTextWidth = measureTextWidth;
 	}
 
-	private string EllipsizeText(string text, SKFont font, float maxWidth)
+	internal void ClearCaches()
+	{
+		_ellipsizedTextCache.Clear();
+		_wrappedTextCache.Clear();
+		_previewTextCache.Clear();
+		_spacedTextLayoutCache.Clear();
+	}
+
+	internal string EllipsizeText(string text, SKFont font, float maxWidth)
 	{
 		if (string.IsNullOrEmpty(text)) return text;
 		var key = (text, font, maxWidth);
@@ -45,34 +55,7 @@ public sealed partial class IslandRenderer
 		return result;
 	}
 
-	private string EllipsizeTextCore(string text, SKFont font, float width)
-	{
-		const int limit = 240;
-		if (text.Length <= limit && MeasureTextWidth(font, text) <= width) return text;
-		float available = width - MeasureTextWidth(font, "…");
-		if (available < 0) return "";
-		int length = FitPrefix(text, font, available, limit);
-		return text[..length].TrimEnd() + "…";
-	}
-
-	// Keep boundaries on complete text elements, including emoji and combining marks.
-	private int FitPrefix(string text, SKFont font, float width, int limit)
-	{
-		var starts = StringInfo.ParseCombiningCharacters(text);
-		int low = 0, high = Math.Min(limit, starts.Length);
-		while (low < high)
-		{
-			int middle = (low + high + 1) / 2;
-			int end = middle == starts.Length ? text.Length : starts[middle];
-			if (end <= limit && MeasureTextWidth(font, text[..end]) <= width)
-				low = middle;
-			else
-				high = middle - 1;
-		}
-		return low == starts.Length ? text.Length : starts[low];
-	}
-
-	private IReadOnlyList<string> WrapTextLines(string text, SKFont font, float maxWidth, int maxLines)
+	internal IReadOnlyList<string> WrapTextLines(string text, SKFont font, float maxWidth, int maxLines)
 	{
 		var key = (text, font, maxWidth, maxLines);
 		if (_wrappedTextCache.TryGetValue(key, out var cached))
@@ -89,28 +72,6 @@ public sealed partial class IslandRenderer
 			_wrappedTextCache.Remove(evictedKey);
 		}
 		return lines;
-	}
-
-	internal string[] WrapTextLinesCore(string text, SKFont font, float maxWidth, int maxLines)
-	{
-		var lines = new List<string>();
-		string remaining = text.Trim();
-		while (remaining.Length > 0 && lines.Count < maxLines)
-		{
-			if (lines.Count == maxLines - 1 || MeasureTextWidth(font, remaining) <= maxWidth)
-			{
-				lines.Add(EllipsizeText(remaining, font, maxWidth));
-				break;
-			}
-			int end = FitPrefix(remaining, font, maxWidth, remaining.Length);
-			if (end == 0) end = StringInfo.GetNextTextElementLength(remaining);
-			int space = remaining.LastIndexOf(' ', Math.Min(end, remaining.Length - 1));
-			if (space > end / 2) end = space;
-			end = TextLineBreak.BeforePunctuation(remaining, 0, end);
-			lines.Add(remaining[..end].TrimEnd());
-			remaining = remaining[end..].TrimStart();
-		}
-		return lines.ToArray();
 	}
 
 	internal string[] WrapPreviewText(string text, SKFont font, float width, int maxLines)
@@ -131,14 +92,14 @@ public sealed partial class IslandRenderer
 			foreach (string word in paragraph.Split(' '))
 			{
 				string candidate = line.Length == 0 ? word : line + " " + word;
-				if (MeasureTextWidth(font, candidate) <= width)
+				if (_measureTextWidth(font, candidate) <= width)
 				{
 					line = candidate;
 					continue;
 				}
 				if (line.Length != 0) lines.Add(line);
 				line = word;
-				while (lines.Count <= maxLines && line.Length > 0 && MeasureTextWidth(font, line) > width)
+				while (lines.Count <= maxLines && line.Length > 0 && _measureTextWidth(font, line) > width)
 				{
 					int count = FitPrefix(line, font, width, line.Length);
 					if (count == 0) count = StringInfo.GetNextTextElementLength(line);
@@ -186,13 +147,72 @@ public sealed partial class IslandRenderer
 		return text[..end];
 	}
 
-	private void DrawCenteredSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing) =>
-		DrawLeftAlignedSpacedText(canvas, text, x - MeasureSpacedText(font, text, spacing) / 2f, y, font, spacing);
-
-	private float MeasureSpacedText(SKFont font, string text, float spacing)
+	internal float MeasureSpacedText(SKFont font, string text, float spacing)
 	{
 		SpacedTextLayout layout = GetOrCreateSpacedTextLayout(font, text);
 		return layout.Width + spacing * Math.Max(0, layout.Elements.Length - 1);
+	}
+
+	internal void DrawCenteredSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing, SKPaint textPaint) =>
+		DrawLeftAlignedSpacedText(canvas, text, x - MeasureSpacedText(font, text, spacing) / 2f, y, font, spacing, textPaint);
+
+	internal void DrawLeftAlignedSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing, SKPaint textPaint)
+	{
+		SpacedTextLayout layout = GetOrCreateSpacedTextLayout(font, text);
+		for (int index = 0; index < layout.Elements.Length; index++)
+		{
+			canvas.DrawText(layout.Elements[index], x, y, SKTextAlign.Left, font, textPaint);
+			x += layout.Widths[index] + spacing;
+		}
+	}
+
+	private string EllipsizeTextCore(string text, SKFont font, float width)
+	{
+		const int limit = 240;
+		if (text.Length <= limit && _measureTextWidth(font, text) <= width) return text;
+		float available = width - _measureTextWidth(font, "…");
+		if (available < 0) return "";
+		int length = FitPrefix(text, font, available, limit);
+		return text[..length].TrimEnd() + "…";
+	}
+
+	// Keep boundaries on complete text elements, including emoji and combining marks.
+	private int FitPrefix(string text, SKFont font, float width, int limit)
+	{
+		var starts = StringInfo.ParseCombiningCharacters(text);
+		int low = 0, high = Math.Min(limit, starts.Length);
+		while (low < high)
+		{
+			int middle = (low + high + 1) / 2;
+			int end = middle == starts.Length ? text.Length : starts[middle];
+			if (end <= limit && _measureTextWidth(font, text[..end]) <= width)
+				low = middle;
+			else
+				high = middle - 1;
+		}
+		return low == starts.Length ? text.Length : starts[low];
+	}
+
+	private string[] WrapTextLinesCore(string text, SKFont font, float maxWidth, int maxLines)
+	{
+		var lines = new List<string>();
+		string remaining = text.Trim();
+		while (remaining.Length > 0 && lines.Count < maxLines)
+		{
+			if (lines.Count == maxLines - 1 || _measureTextWidth(font, remaining) <= maxWidth)
+			{
+				lines.Add(EllipsizeText(remaining, font, maxWidth));
+				break;
+			}
+			int end = FitPrefix(remaining, font, maxWidth, remaining.Length);
+			if (end == 0) end = StringInfo.GetNextTextElementLength(remaining);
+			int space = remaining.LastIndexOf(' ', Math.Min(end, remaining.Length - 1));
+			if (space > end / 2) end = space;
+			end = TextLineBreak.BeforePunctuation(remaining, 0, end);
+			lines.Add(remaining[..end].TrimEnd());
+			remaining = remaining[end..].TrimStart();
+		}
+		return lines.ToArray();
 	}
 
 	private SpacedTextLayout GetOrCreateSpacedTextLayout(SKFont font, string text)
@@ -226,13 +246,10 @@ public sealed partial class IslandRenderer
 		return layout;
 	}
 
-	private void DrawLeftAlignedSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing)
+	private sealed class SpacedTextLayout(string[] elements, float[] widths, float width)
 	{
-		SpacedTextLayout layout = GetOrCreateSpacedTextLayout(font, text);
-		for (int index = 0; index < layout.Elements.Length; index++)
-		{
-			canvas.DrawText(layout.Elements[index], x, y, SKTextAlign.Left, font, _textPaint);
-			x += layout.Widths[index] + spacing;
-		}
+		internal string[] Elements { get; } = elements;
+		internal float[] Widths { get; } = widths;
+		internal float Width { get; } = width;
 	}
 }

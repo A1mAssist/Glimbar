@@ -10,9 +10,7 @@ public sealed partial class IslandRenderer
 	public Hit HitTest(float x, float y)
 	{
 		SKPoint point = ToPanelPoint(x, y);
-		bool insideIsland = _hitIslandUsesPath
-			? _islandPath != null && _islandPath.Contains(point.X, point.Y)
-			: IsPointInRoundedRect(point, _hitIslandBounds, _hitIslandRadius);
+		bool insideIsland = _islandPaths.Contains(point.X, point.Y);
 		bool insideCompanion = IsPointInCompanion(point);
 		if (!insideIsland && !insideCompanion) return Hit.None;
 		if (insideCompanion && !insideIsland) return new Hit(IslandHit.Companion, 0);
@@ -26,20 +24,6 @@ public sealed partial class IslandRenderer
 			fallback = hit;
 		}
 		return fallback;
-	}
-
-	private static bool IsPointInRoundedRect(SKPoint point, SKRect bounds, float radius)
-	{
-		if (bounds.IsEmpty || !bounds.Contains(point)) return false;
-		float r = MathF.Min(radius, MathF.Min(bounds.Width, bounds.Height) * 0.5f);
-		if (r <= 0.01f) return true;
-		float dx = 0f;
-		float dy = 0f;
-		if (point.X < bounds.Left + r) dx = bounds.Left + r - point.X;
-		else if (point.X > bounds.Right - r) dx = point.X - (bounds.Right - r);
-		if (point.Y < bounds.Top + r) dy = bounds.Top + r - point.Y;
-		else if (point.Y > bounds.Bottom - r) dy = point.Y - (bounds.Bottom - r);
-		return dx * dx + dy * dy <= r * r;
 	}
 
 	public double GetSeekFraction(float x)

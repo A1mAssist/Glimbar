@@ -100,7 +100,7 @@ internal sealed partial class TaskbarShellHost
 	{
 		if (!_stopped)
 		{
-			Tasks? tasks = s_tasks;
+			Tasks? tasks = ShellTasks;
 			if (tasks == null)
 			{
 				return null;

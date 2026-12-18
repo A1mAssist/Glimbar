@@ -42,11 +42,15 @@ internal sealed partial class TaskbarShellHost
 
 	private void OnTaskbarCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
 	{
+		if (_stopped || _suspended)
+		{
+			return;
+		}
 		if (_notificationArea != null && ReferenceEquals(sender, _notificationArea.TrayIcons))
 		{
 			_trayDirty = true;
 		}
-		else if (s_tasks != null && ReferenceEquals(sender, s_tasks.GroupedWindows))
+		else if (ShellTasks != null && ReferenceEquals(sender, ShellTasks.GroupedWindows))
 		{
 			_windowsDirty = true;
 		}
@@ -62,13 +66,13 @@ internal sealed partial class TaskbarShellHost
 
 	private void RefreshTaskbarWindowPlacement()
 	{
-		if (_stopped || s_tasks == null)
+		if (_stopped || ShellTasks == null)
 		{
 			return;
 		}
 		try
 		{
-			BarPlacementCalculator.UpdateWindowSet(s_tasks.GroupedWindows.Cast<ApplicationWindow>());
+			BarPlacementCalculator.UpdateWindowSet(ShellTasks.GroupedWindows.Cast<ApplicationWindow>());
 		}
 		catch (Exception exception)
 		{
@@ -257,7 +261,7 @@ internal sealed partial class TaskbarShellHost
 			_nextIconRetryAt = _iconRetryGate.NextRetryAtMs(nowUtc, nowMs);
 			_windowsDirty = true;
 		}
-		bool windowsScanned = _windowsDirty || s_tasks == null;
+		bool windowsScanned = _windowsDirty || ShellTasks == null;
 		bool trayScanned = _trayDirty || _notificationArea == null;
 		bool iconsChanged = _publishedIconVersion != _iconVersion;
 		bool pinsChanged = _publishedPins != _pinnedApps;
@@ -275,8 +279,8 @@ internal sealed partial class TaskbarShellHost
 		IReadOnlyDictionary<nint, SKImage> badges;
 		if (windowsScanned)
 		{
-			windows = s_tasks == null ? Array.Empty<TaskWindow>() : ReadTaskWindows(s_tasks);
-			badges = s_tasks == null ? EmptyWindowBadges : ReadWindowBadges(s_tasks);
+			windows = ShellTasks == null ? Array.Empty<TaskWindow>() : ReadTaskWindows(ShellTasks);
+			badges = ShellTasks == null ? EmptyWindowBadges : ReadWindowBadges(ShellTasks);
 			_windowsDirty = false;
 		}
 		else
@@ -288,7 +292,7 @@ internal sealed partial class TaskbarShellHost
 		{
 			_reconcileTrayDue = false;
 			ReconcileTrayIcons();
-			s_taskbandRelay?.RefreshTaskband();
+			TaskbandRelay?.RefreshTaskband();
 		}
 		IReadOnlyDictionary<string, AppBadge> appBadges;
 		if (badgeCheckDue)
@@ -321,7 +325,7 @@ internal sealed partial class TaskbarShellHost
 			IReadOnlyDictionary<string, SKImage>? largeIcons = iconsChanged || ReferenceEquals(previous, ShellState.Empty)
 				? CopyLoadedIcons(_largeIcons) : previous.LargeIcons;
 			IReadOnlyDictionary<string, RunningApp> running = windowsScanned || iconsChanged || pinsChanged || ReferenceEquals(previous, ShellState.Empty)
-				? (s_tasks == null ? new Dictionary<string, RunningApp>() : ReadRunningApps(s_tasks)) : previous.Running;
+				? (ShellTasks == null ? new Dictionary<string, RunningApp>() : ReadRunningApps(ShellTasks)) : previous.Running;
 			IReadOnlySet<string> loading = _pendingIcons.GetEntryCount() == 0 ? ShellState.EmptyIconKeys
 				: (!loadingChanged && previous.IconsLoading.Count > 0 ? previous.IconsLoading : _pendingIcons.Keys.ToHashSet());
 			_state = new ShellState(windows, tray, icons, running, loading, !_pinsReceived, badges, largeIcons, appBadges);
@@ -345,7 +349,7 @@ internal sealed partial class TaskbarShellHost
 
 	private void LogInitialIconLoad()
 	{
-		if (!_loggedInitialLoad && s_tasks != null && _pinsReceived)
+		if (!_loggedInitialLoad && ShellTasks != null && _pinsReceived)
 		{
 			_loggedInitialLoad = true;
 			AppLogger.Log($"Taskbar: every icon in {Stopwatch.GetElapsedTime(_startedAt).TotalMilliseconds:0} ms after the bar was made ({_diskIconCount} from the disk cache, {_shellIconCount} asked of Windows)");
@@ -583,14 +587,14 @@ internal sealed partial class TaskbarShellHost
 
 	private void UpdateSubscriptions()
 	{
-		if (_stopped)
+		if (_stopped || _suspended)
 		{
 			return;
 		}
 		HashSet<INotifyPropertyChanged> current = new HashSet<INotifyPropertyChanged>();
-		if (s_tasks != null)
+		if (ShellTasks != null)
 		{
-			foreach (object groupedWindow in s_tasks.GroupedWindows)
+			foreach (object groupedWindow in ShellTasks.GroupedWindows)
 			{
 				if (groupedWindow is INotifyPropertyChanged item)
 				{

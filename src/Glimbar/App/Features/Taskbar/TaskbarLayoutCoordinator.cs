@@ -33,6 +33,8 @@ internal sealed class TaskbarLayoutCoordinator
 	private (BarPins Pins, ShellState Shell, IReadOnlyDictionary<string, string> Aliases)? _startMenuLaunchMapCache;
 	private readonly HashSet<string> _resolvedPinCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 	private IReadOnlyDictionary<string, RunningApp>? _lastRunningApps;
+	private ulong _lastFavoritesHash;
+	private bool _hasFavoritesSnapshot;
 
 	internal TaskbarLayoutCoordinator(
 		RuntimeSettingsStore settingsStore,
@@ -78,7 +80,9 @@ internal sealed class TaskbarLayoutCoordinator
 		if (nowSeconds >= _nextTaskbarPinCheckAt)
 		{
 			_nextTaskbarPinCheckAt = nowSeconds + 5;
-			if (TaskbarPinStore.HasPinsChanged())
+			bool pinsChanged = TaskbarPinStore.HasPinsChanged(_lastFavoritesHash, _hasFavoritesSnapshot, out _lastFavoritesHash);
+			_hasFavoritesSnapshot = true;
+			if (pinsChanged)
 				_taskbarPinsDirty = true;
 		}
 		if (_taskbarPinsDirty)

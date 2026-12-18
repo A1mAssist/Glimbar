@@ -20,10 +20,6 @@ internal static class TaskbarPinStore
 
 	private const string _taskbandRegistryPath = "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Taskband";
 
-	private static ulong _lastFavoritesHash;
-
-	private static bool _hasSnapshot;
-
 	public static string GetWindowsTaskbarPinsDirectory()
 	{
 		return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar");
@@ -67,7 +63,7 @@ internal static class TaskbarPinStore
 		}
 	}
 
-	public static bool HasPinsChanged()
+	public static bool HasPinsChanged(ulong previousHash, bool hadPreviousSnapshot, out ulong currentHash)
 	{
 		byte[] favorites = ReadFavoritesBlob() ?? Array.Empty<byte>();
 		ulong favoritesHash = 14695981039346656037uL;
@@ -75,10 +71,8 @@ internal static class TaskbarPinStore
 		{
 			favoritesHash = (favoritesHash ^ number) * 1099511628211L;
 		}
-		bool changed = _hasSnapshot && favoritesHash != _lastFavoritesHash;
-		_lastFavoritesHash = favoritesHash;
-		_hasSnapshot = true;
-		return changed;
+		currentHash = favoritesHash;
+		return hadPreviousSnapshot && favoritesHash != previousHash;
 	}
 
 	public static string GetGlimbarPinsDirectory()

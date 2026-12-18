@@ -59,10 +59,7 @@ public sealed partial class IslandRenderer
 		_textGlyphFitCache.Clear();
 		_measuredTrackTitle = "";
 		_measuredTrackWidth = 0;
-		_ellipsizedTextCache.Clear();
-		_previewTextCache.Clear();
-		_wrappedTextCache.Clear();
-		_spacedTextLayoutCache.Clear();
+		_textLayout.ClearCaches();
 	}
 
 	private void DisposePanelFonts()
