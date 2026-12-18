@@ -109,16 +109,11 @@ internal sealed class IslandRuntimeComposition
 	private List<TaskbarApp> BuildAppsForMonitor(BarInputs inputs, TaskbarOverlayController? bar) => _taskbarScenes.BuildAppsForMonitor(inputs, bar);
 
 	private static int IndexOfTaskbarApp(TaskbarScene scene, string appKey) => TaskbarPreviewCoordinator.IndexOfTaskbarApp(scene, appKey);
-	private void TickTaskbarPreview(double nowSeconds, float frameDeltaSeconds, bool hasOpenFlyout, ref bool anyWindowDirty) => _taskbarPreviews.TickTaskbarPreview(nowSeconds, frameDeltaSeconds, hasOpenFlyout, ref anyWindowDirty);
-	private bool IsTaskbarPreviewAnimating() => _taskbarPreviews.IsTaskbarPreviewAnimating();
-	private bool TickTaskbarPreviewController() => _taskbarPreviews.TickTaskbarPreviewController();
-	private void DisposeTaskbarPreview() => _taskbarPreviews.DisposeTaskbarPreview();
 	private void ResetTaskbarHover(string? title = null) => _taskbarPreviews.ResetTaskbarHover(title);
 
 	// Taskbar, tray and shutdown callers still use these members; the Start coordinators own them.
 	private PinnedAppLauncher _pinnedAppLauncher => _start.PinnedAppLauncher;
 
-	private void TrackStartLaunch(double nowSeconds) => _start.TrackStartLaunch(nowSeconds);
 	private void LaunchPinnedApp(int index) => _start.LaunchPinnedApp(index);
 	private void HandleGlobalHotkeyAction(string action) => _hotkeys.HandleGlobalHotkeyAction(action);
 
@@ -316,9 +311,6 @@ internal sealed class IslandRuntimeComposition
 			() => _loopCursorValid,
 			() => _loopForegroundWindow,
 			GetLoopForeignForegroundWindow,
-			() => taskbarMenu!.IsOpen,
-			() => _taskbarPreviews.Controller,
-			() => taskbarFlyouts!.HasOpenIconFlyout(),
 			IsOnBatteryPower,
 			() => performance!.GetMotionFrameStepIntervalSeconds(),
 			settings => cardRecorder!.ResolveEffectiveSurface(settings),
@@ -328,33 +320,11 @@ internal sealed class IslandRuntimeComposition
 			GetSideReservedHeight,
 			ShouldCaptureTaskbarGlass,
 			(rect, point) => rect.ContainsPoint(point.X, point.Y),
-			(bar, foregroundWindow) => taskbarFlyouts!.CheckTaskbarBarForeground(bar, foregroundWindow),
-			(now, foregroundWindow) => taskbarFlyouts!.UpdateFlyout(now, foregroundWindow),
-			() => _tray!.ReleaseAllTrayHover(),
-			(bar, open) => _tray!.RelayTrayHover(bar, open),
-			bar => _tray!.IsTrayPopupShown(bar),
-			DisposeTaskbarPreview,
-			() => taskbarFlyouts!.RestoreNotificationCenterPosition(),
-			() => _tray!.ApplyTaskbarAutoHide(),
 			taskbarInput,
 			BindTaskbarOrdering,
-			(bar, press, delta) => quickSettings!.HandleQuickVolumeWheel(bar, press, delta),
-			() => _taskbarLayout!.BeginWatchingPins(),
-			() => _taskbarLayout!.StopWatchingPins(),
-			now => _taskbarLayout!.RefreshTaskbarPins(now),
-			now => expectedWindows!.Reconcile(now),
-			TrackStartLaunch,
-			() => taskbarFlyouts!.RefreshOpenIconFlyout(),
 			BuildTaskbarScene,
 			BuildAppsForMonitor,
-			UpdateBarInputs,
-			(bar, slot, scene) => taskbarTooltips!.GetTaskbarSlotTooltip(bar, slot, scene),
-			TickTaskbarPreviewController,
-			TickTaskbarPreview,
-			IsTaskbarPreviewAnimating,
-			() => _taskbarPreviews.Controller?.ReapplyCaptureExclusion(),
-			HasTaskbarPointerInteraction,
-			() => _taskbarScenes!);
+			UpdateBarInputs);
 		hud = new HudCoordinator(
 			() => _settings,
 			() => uptimeStopwatch.Elapsed.TotalSeconds,
@@ -1106,6 +1076,17 @@ internal sealed class IslandRuntimeComposition
 			() => _secondaryTaskbarOverlays.Count,
 			taskbarMenu.ResolveWindowProcessName,
 			() => uptimeStopwatch.Elapsed.TotalSeconds);
+		_taskbarOverlays.AttachCollaborators(
+			quickSettings,
+			_taskbarLayout,
+			taskbarMenu,
+			_taskbarScenes,
+			_taskbarPreviews,
+			taskbarTooltips,
+			_tray,
+			taskbarFlyouts,
+			expectedWindows,
+			_start);
 		backgroundServices = new BackgroundServicesCoordinator(
 			() => _settings,
 			() => _islandWindows,
@@ -1352,8 +1333,6 @@ internal sealed class IslandRuntimeComposition
 	private bool UsesIslandTaskbarStyle() => _taskbarLayout.UsesIslandTaskbarStyle();
 
 	private TaskbarOverlayList GetTaskbarOverlays() => _taskbarLayout.GetTaskbarOverlays();
-
-	private bool HasTaskbarPointerInteraction() => _taskbarLayout.HasTaskbarPointerInteraction();
 
 	private bool HasTaskbarDraggingPin() => _taskbarLayout.HasTaskbarDraggingPin();
 

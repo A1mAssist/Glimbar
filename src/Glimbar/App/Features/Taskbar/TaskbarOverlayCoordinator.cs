@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Diagnostics;
+using Glimbar.App.Features.Start;
+using Glimbar.App.Features.Tray;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
@@ -38,9 +41,6 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	private readonly Func<bool> _loopCursorValid;
 	private readonly Func<nint> _loopForegroundWindow;
 	private readonly Func<nint> _getLoopForeignForegroundWindow;
-	private readonly Func<bool> _isTaskbarMenuOpen;
-	private readonly Func<TaskbarPreviewController?> _taskbarPreviewController;
-	private readonly Func<bool> _hasOpenIconFlyout;
 	private readonly Func<bool> _isOnBatteryPower;
 	private readonly Func<double> _getMotionFrameStepIntervalSeconds;
 	private readonly Func<AppSettings, string> _resolveEffectiveSurface;
@@ -50,33 +50,22 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	private readonly Func<MonitorInfo, IslandSide, int> _getSideReservedHeight;
 	private readonly Func<bool> _shouldCaptureTaskbarGlass;
 	private readonly Func<NativeRect, (int X, int Y), bool> _rectContainsPoint;
-	private readonly Func<TaskbarOverlayController, nint, (bool InFront, bool Kept)> _checkBarForeground;
-	private readonly Func<double, nint, (int X, int Y)?> _updateTaskbarFlyout;
-	private readonly Action _releaseAllTrayHover;
-	private readonly Action<TaskbarOverlayController, bool> _relayTrayHover;
-	private readonly Func<TaskbarOverlayController, bool> _isTrayPopupShown;
-	private readonly Action _disposeTaskbarPreview;
-	private readonly Action _restoreNotificationCenterPosition;
-	private readonly Action _applyTaskbarAutoHide;
 	private readonly TaskbarInputCoordinator _taskbarInput;
 	private readonly Action<TaskbarOverlayController> _bindTaskbarOrdering;
-	private readonly Action<TaskbarOverlayController, TaskbarPress, int> _handleQuickVolumeWheel;
-	private readonly Action _beginWatchingTaskbarPins;
-	private readonly Action _stopWatchingTaskbarPins;
-	private readonly Action<double> _refreshTaskbarPins;
-	private readonly Action<double> _reconcileExpectedWindows;
-	private readonly Action<double> _trackStartLaunch;
-	private readonly Action _refreshOpenIconFlyout;
 	private readonly Func<BarInputs, TaskbarScene> _buildTaskbarScene;
 	private readonly Func<BarInputs, TaskbarOverlayController?, List<TaskbarApp>> _buildAppsForMonitor;
 	private readonly UpdateTaskbarBarInputs _updateBarInputs;
-	private readonly Func<TaskbarOverlayController, TaskbarSlot, TaskbarScene, string?> _getTaskbarSlotTooltip;
-	private readonly Func<bool> _tickTaskbarPreviewController;
-	private readonly TickTaskbarPreviewHandler _tickTaskbarPreview;
-	private readonly Func<bool> _isTaskbarPreviewAnimating;
-	private readonly Action _reapplyPreviewCaptureExclusion;
-	private readonly Func<bool> _hasTaskbarPointerInteraction;
-	private readonly Func<TaskbarSceneCoordinator> _getTaskbarScenes;
+	// These collaborators are built later in composition and read the coordinator back lazily, so they attach after construction.
+	private QuickSettingsCoordinator _quickSettings = null!;
+	private TaskbarLayoutCoordinator _taskbarLayout = null!;
+	private TaskbarMenuCoordinator _taskbarMenu = null!;
+	private TaskbarSceneCoordinator _scenes = null!;
+	private TaskbarPreviewCoordinator _taskbarPreviews = null!;
+	private TaskbarTooltipCoordinator _taskbarTooltips = null!;
+	private TrayCoordinator _tray = null!;
+	private TaskbarFlyoutCoordinator _taskbarFlyouts = null!;
+	private ExpectedWindowCoordinator _expectedWindows = null!;
+	private StartCoordinator _start = null!;
 
 	private TaskbarOverlayController? _primaryTaskbarOverlay;
 	private readonly List<TaskbarOverlayController> _secondaryTaskbarOverlays = new List<TaskbarOverlayController>();
@@ -120,9 +109,6 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		Func<bool> loopCursorValid,
 		Func<nint> loopForegroundWindow,
 		Func<nint> getLoopForeignForegroundWindow,
-		Func<bool> isTaskbarMenuOpen,
-		Func<TaskbarPreviewController?> taskbarPreviewController,
-		Func<bool> hasOpenIconFlyout,
 		Func<bool> isOnBatteryPower,
 		Func<double> getMotionFrameStepIntervalSeconds,
 		Func<AppSettings, string> resolveEffectiveSurface,
@@ -132,33 +118,11 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		Func<MonitorInfo, IslandSide, int> getSideReservedHeight,
 		Func<bool> shouldCaptureTaskbarGlass,
 		Func<NativeRect, (int X, int Y), bool> rectContainsPoint,
-		Func<TaskbarOverlayController, nint, (bool InFront, bool Kept)> checkBarForeground,
-		Func<double, nint, (int X, int Y)?> updateTaskbarFlyout,
-		Action releaseAllTrayHover,
-		Action<TaskbarOverlayController, bool> relayTrayHover,
-		Func<TaskbarOverlayController, bool> isTrayPopupShown,
-		Action disposeTaskbarPreview,
-		Action restoreNotificationCenterPosition,
-		Action applyTaskbarAutoHide,
 		TaskbarInputCoordinator taskbarInput,
 		Action<TaskbarOverlayController> bindTaskbarOrdering,
-		Action<TaskbarOverlayController, TaskbarPress, int> handleQuickVolumeWheel,
-		Action beginWatchingTaskbarPins,
-		Action stopWatchingTaskbarPins,
-		Action<double> refreshTaskbarPins,
-		Action<double> reconcileExpectedWindows,
-		Action<double> trackStartLaunch,
-		Action refreshOpenIconFlyout,
 		Func<BarInputs, TaskbarScene> buildTaskbarScene,
 		Func<BarInputs, TaskbarOverlayController?, List<TaskbarApp>> buildAppsForMonitor,
-		UpdateTaskbarBarInputs updateBarInputs,
-		Func<TaskbarOverlayController, TaskbarSlot, TaskbarScene, string?> getTaskbarSlotTooltip,
-		Func<bool> tickTaskbarPreviewController,
-		TickTaskbarPreviewHandler tickTaskbarPreview,
-		Func<bool> isTaskbarPreviewAnimating,
-		Action reapplyPreviewCaptureExclusion,
-		Func<bool> hasTaskbarPointerInteraction,
-		Func<TaskbarSceneCoordinator> getTaskbarScenes)
+		UpdateTaskbarBarInputs updateBarInputs)
 	{
 		_settingsStore = settingsStore;
 		_nowSeconds = nowSeconds;
@@ -171,9 +135,6 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		_loopCursorValid = loopCursorValid;
 		_loopForegroundWindow = loopForegroundWindow;
 		_getLoopForeignForegroundWindow = getLoopForeignForegroundWindow;
-		_isTaskbarMenuOpen = isTaskbarMenuOpen;
-		_taskbarPreviewController = taskbarPreviewController;
-		_hasOpenIconFlyout = hasOpenIconFlyout;
 		_isOnBatteryPower = isOnBatteryPower;
 		_getMotionFrameStepIntervalSeconds = getMotionFrameStepIntervalSeconds;
 		_resolveEffectiveSurface = resolveEffectiveSurface;
@@ -183,37 +144,39 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		_getSideReservedHeight = getSideReservedHeight;
 		_shouldCaptureTaskbarGlass = shouldCaptureTaskbarGlass;
 		_rectContainsPoint = rectContainsPoint;
-		_checkBarForeground = checkBarForeground;
-		_updateTaskbarFlyout = updateTaskbarFlyout;
-		_releaseAllTrayHover = releaseAllTrayHover;
-		_relayTrayHover = relayTrayHover;
-		_isTrayPopupShown = isTrayPopupShown;
-		_disposeTaskbarPreview = disposeTaskbarPreview;
-		_restoreNotificationCenterPosition = restoreNotificationCenterPosition;
-		_applyTaskbarAutoHide = applyTaskbarAutoHide;
 		_taskbarInput = taskbarInput;
 		_bindTaskbarOrdering = bindTaskbarOrdering;
-		_handleQuickVolumeWheel = handleQuickVolumeWheel;
-		_beginWatchingTaskbarPins = beginWatchingTaskbarPins;
-		_stopWatchingTaskbarPins = stopWatchingTaskbarPins;
-		_refreshTaskbarPins = refreshTaskbarPins;
-		_reconcileExpectedWindows = reconcileExpectedWindows;
-		_trackStartLaunch = trackStartLaunch;
-		_refreshOpenIconFlyout = refreshOpenIconFlyout;
 		_buildTaskbarScene = buildTaskbarScene;
 		_buildAppsForMonitor = buildAppsForMonitor;
 		_updateBarInputs = updateBarInputs;
-		_getTaskbarSlotTooltip = getTaskbarSlotTooltip;
-		_tickTaskbarPreviewController = tickTaskbarPreviewController;
-		_tickTaskbarPreview = tickTaskbarPreview;
-		_isTaskbarPreviewAnimating = isTaskbarPreviewAnimating;
-		_reapplyPreviewCaptureExclusion = reapplyPreviewCaptureExclusion;
-		_hasTaskbarPointerInteraction = hasTaskbarPointerInteraction;
-		_getTaskbarScenes = getTaskbarScenes;
+	}
+
+	internal void AttachCollaborators(
+		QuickSettingsCoordinator quickSettings,
+		TaskbarLayoutCoordinator taskbarLayout,
+		TaskbarMenuCoordinator taskbarMenu,
+		TaskbarSceneCoordinator taskbarScenes,
+		TaskbarPreviewCoordinator taskbarPreviews,
+		TaskbarTooltipCoordinator taskbarTooltips,
+		TrayCoordinator tray,
+		TaskbarFlyoutCoordinator taskbarFlyouts,
+		ExpectedWindowCoordinator expectedWindows,
+		StartCoordinator start)
+	{
+		_quickSettings = quickSettings;
+		_taskbarLayout = taskbarLayout;
+		_taskbarMenu = taskbarMenu;
+		_scenes = taskbarScenes;
+		_taskbarPreviews = taskbarPreviews;
+		_taskbarTooltips = taskbarTooltips;
+		_tray = tray;
+		_taskbarFlyouts = taskbarFlyouts;
+		_expectedWindows = expectedWindows;
+		_start = start;
 	}
 
 	private AppSettings _settings => _settingsStore.Current;
-	private TaskbarSceneCoordinator TaskbarScenes => _getTaskbarScenes();
+	private TaskbarSceneCoordinator TaskbarScenes => _scenes;
 	private Dictionary<TaskbarOverlayController, TaskbarScene> _taskbarScenesByOverlay => TaskbarScenes.ScenesByOverlay;
 	private TaskbarScene? _taskbarScene { get => TaskbarScenes.PrimaryScene; set => TaskbarScenes.PrimaryScene = value; }
 	private BarInputs? _barInputs { get => TaskbarScenes.Inputs; set => TaskbarScenes.Inputs = value; }
@@ -327,7 +290,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			};
 			overlay.SlotMouseWheel += (TaskbarPress wheelPress, int wheelDelta) =>
 			{
-				_handleQuickVolumeWheel(overlay, wheelPress, wheelDelta);
+				_quickSettings.HandleQuickVolumeWheel(overlay, wheelPress, wheelDelta);
 			};
 			overlay.DragHoverActivationRequested += (TaskbarSlot hoveredSlot) =>
 			{
@@ -365,8 +328,8 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			{
 				CreateSecondaryTaskbarBars();
 			}
-			_beginWatchingTaskbarPins();
-			_applyTaskbarAutoHide();
+			_taskbarLayout.BeginWatchingPins();
+			_tray.ApplyTaskbarAutoHide();
 			overlay.RefreshAppBar();
 			if (_networkStatusMonitor == null)
 			{
@@ -407,7 +370,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				};
 				overlay.SlotMouseWheel += (TaskbarPress wheelPress, int wheelDelta) =>
 				{
-					_handleQuickVolumeWheel(overlay, wheelPress, wheelDelta);
+					_quickSettings.HandleQuickVolumeWheel(overlay, wheelPress, wheelDelta);
 				};
 				overlay.DragHoverActivationRequested += (TaskbarSlot clickedSlot) =>
 				{
@@ -492,15 +455,15 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	private void TeardownTaskbarOverlays(bool keepShellHost = false)
 	{
-		_releaseAllTrayHover();
+		_tray.ReleaseAllTrayHover();
 		if (!keepShellHost && _networkStatusMonitor is { } monitor)
 		{
 			monitor.NetworkChanged -= _invalidateIsland;
 			monitor.Dispose();
 			_networkStatusMonitor = null;
 		}
-		_disposeTaskbarPreview();
-		_stopWatchingTaskbarPins();
+		_taskbarPreviews.DisposeTaskbarPreview();
+		_taskbarLayout.StopWatchingPins();
 		if (keepShellHost && _taskbarShellHost != null)
 		{
 			DisposeRetiredShellHost();
@@ -519,7 +482,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		_secondaryTaskbarOverlays.Clear();
 		_taskbarScenesByOverlay.Clear();
 		_lastTaskbarOverlay = null;
-		_restoreNotificationCenterPosition();
+		_taskbarFlyouts.RestoreNotificationCenterPosition();
 		_primaryTaskbarOverlay?.Dispose();
 		_primaryTaskbarOverlay = null;
 		_barPlacements = null;
@@ -599,12 +562,12 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			RefreshTaskbarPinsAndScreenMode(nowSeconds);
 			if (refreshLayout)
 				RecoverTaskbarDevices();
-			_reconcileExpectedWindows(nowSeconds);
-			_trackStartLaunch(nowSeconds);
+			_expectedWindows.Reconcile(nowSeconds);
+			_start.TrackStartLaunch(nowSeconds);
 
-			var flyout = _taskbarFlyoutPoint = _updateTaskbarFlyout(nowSeconds, foregroundWindow);
-			bool menuOrFlyoutOpen = _isTaskbarMenuOpen() || _hasOpenIconFlyout() || startMenuOpen;
-			bool previewOpen = _taskbarPreviewController()?.IsOpenOrOnScreen() == true;
+			var flyout = _taskbarFlyoutPoint = _taskbarFlyouts.UpdateFlyout(nowSeconds, foregroundWindow);
+			bool menuOrFlyoutOpen = _taskbarMenu.IsOpen || _taskbarFlyouts.HasOpenIconFlyout() || startMenuOpen;
+			bool previewOpen = _taskbarPreviews.Controller?.IsOpenOrOnScreen() == true;
 			bool ownOverlayForeground = HasOwnOverlayForeground();
 			foreach (var bar in GetTaskbarOverlays())
 			{
@@ -616,7 +579,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				bar.RefreshAppBarBounds();
 				bar.SetBackdropFrozen(flyoutOnMonitor);
 				bar.ConfigureDockSwell(_settings.TaskbarDock, _settings.TaskbarDockSize, _settings.TaskbarTrayDock);
-				_relayTrayHover(bar, menuOrFlyoutOpen || flyoutOnMonitor);
+				_tray.RelayTrayHover(bar, menuOrFlyoutOpen || flyoutOnMonitor);
 				if (bar.IsVisibleOrRevealing()) visible = true;
 			}
 		}
@@ -655,15 +618,15 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			RefreshTaskbarPinsAndScreenMode(nowSeconds);
 			if (refreshLayout)
 				RecoverTaskbarDevices();
-			_reconcileExpectedWindows(nowSeconds);
-			_trackStartLaunch(nowSeconds);
+			_expectedWindows.Reconcile(nowSeconds);
+			_start.TrackStartLaunch(nowSeconds);
 
 			nint foregroundWindow = _loopForegroundWindow();
 			nint foreignForegroundWindow = _getLoopForeignForegroundWindow();
-			var flyout = _taskbarFlyoutPoint = _updateTaskbarFlyout(nowSeconds, foregroundWindow);
+			var flyout = _taskbarFlyoutPoint = _taskbarFlyouts.UpdateFlyout(nowSeconds, foregroundWindow);
 			bool startMenuOpen = _isStartMenuOpen();
-			bool menuOrFlyoutOpen = _isTaskbarMenuOpen() || _hasOpenIconFlyout() || startMenuOpen;
-			bool previewOpen = _taskbarPreviewController()?.IsOpenOrOnScreen() == true;
+			bool menuOrFlyoutOpen = _taskbarMenu.IsOpen || _taskbarFlyouts.HasOpenIconFlyout() || startMenuOpen;
+			bool previewOpen = _taskbarPreviews.Controller?.IsOpenOrOnScreen() == true;
 			bool ownOverlayForeground = HasOwnOverlayForeground();
 			bool captureGlass = _shouldCaptureTaskbarGlass();
 			double captureInterval = _getMotionFrameStepIntervalSeconds();
@@ -682,14 +645,14 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 					bar.UpdateBackdropCapture(captureGlass, captureInterval, _settings.Motion, onBattery);
 				bar.SetBackdropFrozen(flyoutOnMonitor);
 				bar.ConfigureDockSwell(_settings.TaskbarDock, _settings.TaskbarDockSize, _settings.TaskbarTrayDock);
-				_relayTrayHover(bar, menuOrFlyoutOpen || flyoutOnMonitor);
+				_tray.RelayTrayHover(bar, menuOrFlyoutOpen || flyoutOnMonitor);
 			}
 			diagnostics.WorkPhase(7);
 
 			bool sceneChanged = false;
 			BarInputs? inputs = null;
 			if (HasVisibleTaskbarOverlay() || menuOrFlyoutOpen ||
-				_taskbarPreviewController()?.IsOpenOrOnScreen() == true || _isTaskbarPreviewAnimating())
+			_taskbarPreviews.Controller?.IsOpenOrOnScreen() == true || _taskbarPreviews.IsTaskbarPreviewAnimating())
 			{
 				inputs = _updateBarInputs(nowSeconds, out sceneChanged);
 			}
@@ -708,7 +671,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			}
 			if (sceneChanged || nowSeconds >= _nextBarPlacementUpdateAt)
 				ApplyBarPlacements(nowSeconds);
-			_tickTaskbarPreview(nowSeconds, frameDeltaSeconds, flyout.HasValue, ref anyWindowDirty);
+			_taskbarPreviews.TickTaskbarPreview(nowSeconds, frameDeltaSeconds, flyout.HasValue, ref anyWindowDirty);
 			diagnostics.WorkPhase(9);
 			_taskbarFrameErrorCount = 0;
 		}
@@ -728,9 +691,9 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	}
 
 	private bool HasActiveTaskbarContent() =>
-		HasVisibleTaskbarOverlay() || _isTaskbarMenuOpen() || _hasOpenIconFlyout() ||
-		_taskbarPreviewController()?.IsOpenOrOnScreen() == true || _isTaskbarPreviewAnimating() ||
-		_hasTaskbarPointerInteraction();
+		HasVisibleTaskbarOverlay() || _taskbarMenu.IsOpen || _taskbarFlyouts.HasOpenIconFlyout() ||
+		_taskbarPreviews.Controller?.IsOpenOrOnScreen() == true || _taskbarPreviews.IsTaskbarPreviewAnimating() ||
+		_taskbarLayout.HasTaskbarPointerInteraction();
 
 	private bool HasOwnOverlayForeground()
 	{
@@ -753,7 +716,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	private void RefreshTaskbarPinsAndScreenMode(double nowSeconds)
 	{
-		_refreshTaskbarPins(nowSeconds);
+		_taskbarLayout.RefreshTaskbarPins(nowSeconds);
 
 		int mode = _settings.TaskbarAppsOnOwnScreen ? TaskProgressVisibility.OwnScreenOnly : TaskProgressVisibility.AllScreens;
 		if (_taskbarProgressMode != mode)
@@ -801,7 +764,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			else
 				bar.ApplyArrangement(bar.TaskbarRenderer.BuildArrangement(scene));
 		}
-		_refreshOpenIconFlyout();
+		_taskbarFlyouts.RefreshOpenIconFlyout();
 		// A failed layout should be retried with the same inputs on the next frame.
 		_barInputs = inputs;
 	}
@@ -843,7 +806,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 					rendered |= UpdateTaskbarBarTooltip(bar, scene);
 				}
 			}
-			rendered |= _tickTaskbarPreviewController();
+			rendered |= _taskbarPreviews.TickTaskbarPreviewController();
 			_taskbarPlacementErrorCount = 0;
 			return rendered;
 		}
@@ -863,11 +826,11 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		string? label = null;
 		if (bar.IsPullingPinOffBar()) label = GlimbarLocalization.Translate("Unpin from taskbar");
 		else if (bar.IsDraggingFiles()) label = GlimbarLocalization.Translate("Pin to taskbar");
-		else if (bar.GetTooltipSlot() is { } slot && !_isTaskbarMenuOpen() && !_hasOpenIconFlyout())
+		else if (bar.GetTooltipSlot() is { } slot && !_taskbarMenu.IsOpen && !_taskbarFlyouts.HasOpenIconFlyout())
 		{
-			if (slot.Kind != TaskbarSlotKind.Tray || !_isTrayPopupShown(bar))
+			if (slot.Kind != TaskbarSlotKind.Tray || !_tray.IsTrayPopupShown(bar))
 			{
-				label = _getTaskbarSlotTooltip(bar, slot, scene);
+				label = _taskbarTooltips.GetTaskbarSlotTooltip(bar, slot, scene);
 			}
 		}
 		bar.RenderScene(scene, label);
@@ -887,7 +850,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	{
 		foreach (TaskbarOverlayController bar in GetTaskbarOverlays())
 			if (bar.NeedsAnimationFrame()) return true;
-		return _isTaskbarPreviewAnimating();
+		return _taskbarPreviews.IsTaskbarPreviewAnimating();
 	}
 
 	private bool ShouldReduceTaskbarMotion() => _islandWindows().Count > 0 && _islandWindow().PanelController.ReduceMotion;
@@ -898,7 +861,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		{
 			bar.RefreshCaptureExclusion();
 		}
-		_reapplyPreviewCaptureExclusion();
+		_taskbarPreviews.Controller?.ReapplyCaptureExclusion();
 	}
 
 	private bool IsTaskbarOverlayVisible(TaskbarOverlayController bar, bool hasVisibleIslandContent, nint foregroundWindow)
@@ -917,7 +880,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		}
 		if (hasLocalWindow) return false;
 
-		var (inFront, kept) = _checkBarForeground(bar, foregroundWindow);
+		var (inFront, kept) = _taskbarFlyouts.CheckTaskbarBarForeground(bar, foregroundWindow);
 		return kept || (inFront && (bar != _primaryTaskbarOverlay || hasVisibleIslandContent));
 	}
 
