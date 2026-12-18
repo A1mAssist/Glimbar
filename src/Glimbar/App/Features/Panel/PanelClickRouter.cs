@@ -1,18 +1,44 @@
+using System;
 using Glimbar.Core.Integrations;
 using Glimbar.Core.Widgets;
 using Glimbar.Rendering;
 using Glimbar.Scene;
 
-namespace Glimbar.App;
+namespace Glimbar.App.Features.Panel;
 
-internal sealed partial class IslandController
+internal sealed class PanelClickRouter(
+	PanelCoordinator input,
+	Func<double> elapsedSeconds,
+	Action requestRedraw,
+	Action resetProxyNodeList,
+	Action<IslandWindow, float> proxyScrollNodes,
+	Action<IslandWindow, Hit> proxyHandleClick,
+	Action<string, string> openSettingsSection,
+	Action<IslandWindow, IslandHit, float> handleMediaClick,
+	Action<IslandWindow, Hit> handleShelfClick,
+	Action<Hit> handleClipboardClick,
+	Action activateCurrentHudNotice,
+	Action<IslandWindow, Hit> handleNoticeClick,
+	Action clearNotices,
+	Action<IslandHit> handleTimerClick,
+	Action<Hit> handleWidgetClick,
+	Action<Hit> handleRemindersClick,
+	Action<IslandWindow, Hit> handleAgentsPanelHit,
+	Action<int> setPinnedAppSlot,
+	Action<IslandWindow, Hit> handleCapturePanelHit,
+	Action<Hit> handleControlClick,
+	Action<IslandWindow, Hit> handleCallClick,
+	Action<IslandWindow, CaptureKind> switchCaptureKind,
+	Func<bool> isRecording,
+	Action toggleScreenRecording,
+	Action<IslandWindow> openRecordingLauncher)
 {
-	private void HandleIslandClick(IslandWindow window, Hit hit, float x, float y)
+	internal void HandleIslandClick(IslandWindow window, Hit hit, float x, float y)
 	{
 		switch (hit.Kind)
 		{
 			case IslandHit.Pet:
-				window.PokePet(_uptimeStopwatch.Elapsed.TotalSeconds);
+				window.PokePet(elapsedSeconds());
 				break;
 			case IslandHit.Companion:
 				if (window.PanelController.SwapCompanion())
@@ -24,74 +50,73 @@ internal sealed partial class IslandController
 			case IslandHit.Tab:
 				window.PanelController.SelectPanel((CardPanel)hit.Index);
 				if ((CardPanel)hit.Index != CardPanel.Proxy)
-					_proxyCoordinator.ResetNodeList();
+					resetProxyNodeList();
 				window.LogPanelAction($"a click turned it to the {window.PanelController.CurrentPanel} tab");
 				break;
 			case IslandHit.WidgetSettings:
 				window.CloseUntilPointerLeaves();
-				OpenSettingsSection("Widgets", hit.Index == (int)WidgetTiles.Clock ? "Clock" : "Widgets");
+				openSettingsSection("Widgets", hit.Index == (int)WidgetTiles.Clock ? "Clock" : "Widgets");
 				break;
 			case IslandHit.PrivacyDot:
 				window.CloseUntilPointerLeaves();
-				OpenSettingsSection("Island", "Live activities");
+				openSettingsSection("Island", "Live activities");
 				break;
 
 			case IslandHit.MusicVolume or IslandHit.BrightnessSlider or IslandHit.VolumeSlider or IslandHit.NightLightStrength:
-				HandlePointerDrag(window, hit, x, y);
+				input.HandlePointerDrag(window, hit, x, y);
 				break;
 			case IslandHit.ProxyScroll:
-				_proxyCoordinator.ScrollNodes(window, y);
+				proxyScrollNodes(window, y);
 				break;
 			case IslandHit.PlayPause or IslandHit.Next or IslandHit.Previous or IslandHit.Progress
 				or IslandHit.Lyrics or IslandHit.MusicMute or IslandHit.MusicSource:
-				HandleMediaClick(window, hit.Kind, x);
+				handleMediaClick(window, hit.Kind, x);
 				break;
 			case IslandHit.StripPrevious or IslandHit.StripNext:
-				ScrollShelfOrClipboard(window, hit.Kind == IslandHit.StripPrevious ? -2f : 2f);
+				input.ScrollShelfOrClipboard(window, hit.Kind == IslandHit.StripPrevious ? -2f : 2f);
 				break;
 			case IslandHit.ShelfItem or IslandHit.ShelfRemove or IslandHit.ShelfClear or IslandHit.ShelfSelect
 				or IslandHit.ShelfSelectAll or IslandHit.ShelfShare or IslandHit.ShelfToPhone or IslandHit.ShelfFromPhone:
-				HandleShelfClick(window, hit);
+				handleShelfClick(window, hit);
 				break;
 			case IslandHit.ClipboardItem or IslandHit.ClipboardRemove or IslandHit.ClipboardPin or IslandHit.ClipboardText
 				or IslandHit.ClipboardClear or IslandHit.ClipboardFilter or IslandHit.ClipboardLayout
 				or IslandHit.ClipboardSnippet or IslandHit.SnippetItem or IslandHit.SnippetRemove:
-				HandleClipboardClick(hit);
+				handleClipboardClick(hit);
 				break;
 
 			case IslandHit.Notification:
-				ActivateCurrentHudNotice();
+				activateCurrentHudNotice();
 				break;
 			case IslandHit.NoticeItem or IslandHit.NoticeOpen or IslandHit.NoticeIcon or IslandHit.NoticeRemove
 				or IslandHit.NoticeStackPrevious or IslandHit.NoticeStackNext or IslandHit.NoticeStackCollapse:
-				HandleNoticeClick(window, hit);
+				handleNoticeClick(window, hit);
 				break;
 			case IslandHit.NoticeClear:
-				_selectedNotice = null;
-				_noticeQueue.Clear();
+				clearNotices();
 				break;
 			case IslandHit.NoticeScrollbar:
-				HandleNoticeScrollbarClick(window, y);
+				input.HandleNoticeScrollbarClick(window, y);
 				break;
 
 			case IslandHit.TimerToggle or IslandHit.TimerReset or IslandHit.TimerShorter or IslandHit.TimerLonger:
-				HandleTimerClick(hit.Kind);
+				handleTimerClick(hit.Kind);
 				break;
 			case IslandHit.RemindersOpen or IslandHit.RemindersClose or IslandHit.ReminderAdd or IslandHit.ReminderNew
 				or IslandHit.ReminderSnooze or IslandHit.ReminderDismiss or IslandHit.ReminderDone:
-				_reminders.HandleClick(hit);
+				handleRemindersClick(hit);
 				break;
 			case IslandHit.TodoToggle or IslandHit.TodoAdd or IslandHit.PhotoOpen or IslandHit.NoteOpen
 				or IslandHit.TextWidgetEdit or IslandHit.CalcOpen or IslandHit.SiteOpen:
-				HandleWidgetClick(hit);
+				handleWidgetClick(hit);
 				break;
 
 			case IslandHit.AgentPill or IslandHit.AgentRow or IslandHit.AgentsClear or IslandHit.AgentBack
 				or IslandHit.AgentReply or IslandHit.AgentStop or IslandHit.AgentNew or IslandHit.AgentTerminal:
-				_agents.HandlePanelHit(window, hit);
+				handleAgentsPanelHit(window, hit);
 				break;
 			case IslandHit.LaunchSlot:
-				SetPinnedAppSlot(hit.Index);
+				setPinnedAppSlot(hit.Index);
 				break;
 			case IslandHit.Screenshot or IslandHit.Snip or IslandHit.ScreenRecord or IslandHit.StopRecording:
 				HandleCaptureShortcut(window, hit.Kind);
@@ -99,33 +124,26 @@ internal sealed partial class IslandController
 			case IslandHit.CaptureBack or IslandHit.CaptureTab or IslandHit.CaptureGridToggle or IslandHit.CaptureCard
 				or IslandHit.CaptureCopy or IslandHit.CaptureFolder or IslandHit.CaptureOpen or IslandHit.CaptureTake
 				or IslandHit.CapturePrevious or IslandHit.CaptureNext:
-				HandleCapturePanelHit(window, hit);
+				handleCapturePanelHit(window, hit);
 				break;
 			case IslandHit.ControlMore or IslandHit.ControlListRow or IslandHit.ControlListClose or IslandHit.ControlListLink
 				or IslandHit.PowerPlanChip or IslandHit.PowerModeChip or IslandHit.NightLightToggle or IslandHit.FocusToggle
 				or IslandHit.MuteToggle or IslandHit.BluetoothToggle or IslandHit.WiFiToggle:
-				HandleControlClick(hit);
+				handleControlClick(hit);
 				break;
 			case IslandHit.MicToggle or IslandHit.CallOutput or IslandHit.CallInput or IslandHit.DevicePick
 				or IslandHit.DevicePickerClose or IslandHit.CallPreview or IslandHit.CallTestSound
 				or IslandHit.CallTestMic or IslandHit.CallJoin:
-				HandleCallClick(window, hit);
+				handleCallClick(window, hit);
 				break;
 			case IslandHit.ProxyMode or IslandHit.ProxyList or IslandHit.ProxyNode
 				or IslandHit.ProxyDelay or IslandHit.ProxyRetry or IslandHit.ProxySettings:
-				_proxyCoordinator.HandleClick(window, hit);
+				proxyHandleClick(window, hit);
 				break;
 		}
 
 		// Stale rows and unhandled hits still need the post-click redraw.
-		_redraw.Request();
-	}
-
-	private void HandleNoticeScrollbarClick(IslandWindow window, float y)
-	{
-		if (_noticePressState?.Press != window.PressOrigin)
-			_noticeScrollOffset = window.Renderer.PageNoticeScroll(y, _noticeScrollOffset);
-		_noticePressState = null;
+		requestRedraw();
 	}
 
 	private void HandleCaptureShortcut(IslandWindow window, IslandHit kind)
@@ -133,19 +151,19 @@ internal sealed partial class IslandController
 		switch (kind)
 		{
 			case IslandHit.Screenshot:
-				SwitchCaptureKind(window, CaptureKind.Screenshot);
+				switchCaptureKind(window, CaptureKind.Screenshot);
 				break;
 			case IslandHit.Snip:
-				SwitchCaptureKind(window, CaptureKind.Snip);
+				switchCaptureKind(window, CaptureKind.Snip);
 				break;
 			case IslandHit.ScreenRecord:
-				SwitchCaptureKind(window, CaptureKind.Recording);
+				switchCaptureKind(window, CaptureKind.Recording);
 				break;
 			case IslandHit.StopRecording:
-				if (_screenRecorder.IsRecording())
+				if (isRecording())
 				{
-					ToggleScreenRecording();
-					OpenRecordingLauncher(window);
+					toggleScreenRecording();
+					openRecordingLauncher(window);
 				}
 				break;
 		}

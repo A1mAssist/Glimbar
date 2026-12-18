@@ -7,6 +7,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.Core.Common;
+using Glimbar.Core.Formatting;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Windowing;
 using Glimbar.Core.Agents;
@@ -36,6 +37,7 @@ using Glimbar.App.Features.Updates;
 using Glimbar.App.Features.AltTab;
 using Glimbar.App.Features.Agents;
 using Glimbar.App.Features.Wallpaper;
+using Glimbar.App.Features.Panel;
 using Glimbar.App.Features.Demo;
 using Glimbar.App.Runtime;
 using Glimbar.Platform.Interop;
@@ -201,6 +203,10 @@ internal sealed partial class IslandController : IDisposable
 	private readonly DemoCoordinator _demo;
 	private readonly AgentsCoordinator _agents;
 	private readonly WallpaperCoordinator _wallpaper;
+	private readonly PanelCoordinator _panelCoordinator;
+	private readonly PanelClickRouter _panelClicks;
+	private readonly PanelContentCache _panelContent;
+	private readonly CardWarmUpCoordinator _cardWarmUp;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -223,8 +229,6 @@ internal sealed partial class IslandController : IDisposable
 	private readonly bool _profileSystemServices = StartupProfiler.RecordCheckpointAndContinue("screen time, lyrics, stats, fps, mic, sound check");
 
 	private readonly DownloadFolderWatcher _downloadFolderWatcher = new DownloadFolderWatcher();
-
-	private readonly StickyValue _stickyValue = new StickyValue();
 
 	private readonly PrivacyConsentMonitor _privacyConsentMonitor = new PrivacyConsentMonitor();
 
@@ -274,11 +278,7 @@ internal sealed partial class IslandController : IDisposable
 
 	private float _clipboardScroll;
 
-	private float _shelfScroll;
-
 	private volatile ShelfSelection _shelfSelection = global::Glimbar.Core.Widgets.Data.ShelfSelection.Empty;
-
-	private int _panelWheelRemainder;
 
 	private string? _copiedClipboardText;
 
@@ -289,8 +289,6 @@ internal sealed partial class IslandController : IDisposable
 	private float _noticeScrollOffset;
 
 	private NoticeEntry? _selectedNotice;
-
-	private (SKPoint Press, float From)? _noticePressState;
 
 	private readonly bool _profileActivityServices = StartupProfiler.RecordCheckpointAndContinue("downloads, privacy, camera, share, call, timer and the rest to here");
 
@@ -325,8 +323,6 @@ internal sealed partial class IslandController : IDisposable
 	private double _musicVolumeVisibleUntil = double.NegativeInfinity;
 
 	private VolumeSnapshot _lastAudioOutputVolume = new(-1f, false);
-
-	private int _musicWheelRemainder;
 
 	private string _lastMediaTitle = "";
 
@@ -734,15 +730,24 @@ internal sealed partial class IslandController : IDisposable
 
 	private static readonly bool TraceRenderLoop;
 
-	private readonly Dictionary<IslandWindow, CardWarmUpSession> _cardWarmUpSessions = new Dictionary<IslandWindow, CardWarmUpSession>();
+	private bool _cardWarmUpWindowReady
+	{
+		get => _cardWarmUp.WindowReady;
+		set => _cardWarmUp.WindowReady = value;
+	}
 
-	private bool _cardWarmUpComplete;
-
-	private bool _cardWarmUpStarted;
-
-	private volatile bool _cardWarmUpWindowReady;
-
-	private double _nextCardWarmUpCheckAt = double.PositiveInfinity;
+	private bool _panelWidgetExtrasValid;
+	private AppSettings? _panelWidgetExtrasSettings;
+	private TimeSpan _panelWidgetExtrasOffset;
+	private SKImage? _panelWidgetExtrasPhoto;
+	private string _panelWidgetExtrasPhotoStatus = "";
+	private IReadOnlyList<BluetoothDeviceInfo>? _panelWidgetExtrasDevices;
+	private RatesSnapshot? _panelWidgetExtrasRates;
+	private IReadOnlyList<SiteStatus>? _panelWidgetExtrasSites;
+	private PingStats? _panelWidgetExtrasPing;
+	private string _panelWidgetExtrasPingHost = "";
+	private AppTimeLog? _panelWidgetExtrasScreen;
+	private WidgetExtras _panelWidgetExtras;
 
 	private static readonly float _widgetBaseScale;
 
@@ -949,12 +954,255 @@ internal sealed partial class IslandController : IDisposable
 			HasForegroundFullscreenContent,
 			() => _hasRenderedIsland,
 			() => _primaryTaskbarOverlay is { } taskbar && !taskbar.IsHidden() && !_hasRenderedPrimaryTaskbar,
-			() => _cardWarmUpStarted,
+			() => IsCardWarmUpStarted,
 			TrimWorkingSet,
 			InvalidateIsland,
 			text => WindowServices.Settings.WallpaperStatusText = text,
 			TraceRenderLoop);
+		_panelContent = new PanelContentCache(
+			_clipboardHistoryStore,
+			_calendarSubscriptionService,
+			_shelfThumbnailCache,
+			_pinnedAppLauncher,
+			_screenRecorder,
+			_captureLibraryWatcher,
+			CreateDemoCalendarEvents);
+		_panelCoordinator = new PanelCoordinator(
+			() => _settings,
+			_islandWindows,
+			_shelfService,
+			_audioOutputService,
+			_displayBrightnessController,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			() => _redraw.Request(),
+			InvalidateIsland,
+			seconds => _musicVolumeVisibleUntil = seconds,
+			() => _noticeScrollOffset,
+			offset => _noticeScrollOffset = offset,
+			() => _clipboardScroll,
+			offset => _clipboardScroll = offset,
+			SetNightLightStrength,
+			window => _brightnessDragWindow = window,
+			() => _hudKind == HudKind.Notification,
+			AccumulateNoticeWheel,
+			ScrollNoticeGroup,
+			_proxyCoordinator.HandleWheel,
+			_proxyCoordinator.ResetNodeList,
+			_proxyCoordinator.ScrollNodes,
+			ScrollControlList,
+			AccumulateCaptureWheel,
+			_agents.ScrollPanel,
+			() => _selectedHudNoticeIndex,
+			index => _selectedHudNoticeIndex = index,
+			() => _tileBoard.Count > 0,
+			enabled => ForEachCardPanel(cardPanel => cardPanel.SetTilesEnabled(enabled)),
+			panel => IslandWindow.PanelController.SelectPanel(panel),
+			() => _demo.Mode,
+			() => { _callPreview = true; },
+			seconds => IslandWindow.SetOpenWithGracePeriod(true, seconds, "the demo"));
+		var controlClicks = new PanelControlClickHandler(
+			OpenControlList,
+			ActivateControlRow,
+			CloseControlList,
+			OpenControlSettings,
+			SelectPowerPlanRow,
+			enabled => _nightLightEnabled = enabled,
+			enabled => _controlsFocusAssist = enabled,
+			_audioOutputService.QueueMuteToggle,
+			_bluetoothRadioController.TogglePower,
+			_wifiRadioController.TogglePower,
+			text => _powerModeText = text,
+			ShowNotification,
+			InvalidateIsland);
+		var callClicks = new PanelCallClickHandler(
+			reason => _audioSessionMonitor.RequestMuteToggle(reason),
+			panel => _devicePickerCardPanel = panel,
+			ToggleDevicePicker,
+			SelectAudioDevice,
+			() => _devicePickerState = DevicePickerState.Empty,
+			() => _callPreview,
+			preview => _callPreview = preview,
+			InvalidateIsland,
+			() => _calendarEvents,
+			OpenPath,
+			_microphoneTest,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			until => _micTestUntil = until,
+			ShowNotification);
+		_panelClicks = new PanelClickRouter(
+			_panelCoordinator,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			() => _redraw.Request(),
+			_proxyCoordinator.ResetNodeList,
+			_proxyCoordinator.ScrollNodes,
+			_proxyCoordinator.HandleClick,
+			OpenSettingsSection,
+			HandleMediaClick,
+			HandleShelfClick,
+			HandleClipboardClick,
+			ActivateCurrentHudNotice,
+			HandleNoticeClick,
+			() => { _selectedNotice = null; _noticeQueue.Clear(); },
+			HandleTimerClick,
+			HandleWidgetClick,
+			hit => _reminders.HandleClick(hit),
+			_agents.HandlePanelHit,
+			SetPinnedAppSlot,
+			HandleCapturePanelHit,
+			controlClicks.HandleControlClick,
+			callClicks.HandleCallClick,
+			SwitchCaptureKind,
+			() => _screenRecorder.IsRecording(),
+			ToggleScreenRecording,
+			window => OpenRecordingLauncher(window));
+		_cardWarmUp = new CardWarmUpCoordinator(
+			() => _settings,
+			IsLowEndHardware,
+			IsWallpaperRevealBlocked,
+			() => _hudVisibleUntil,
+			_islandWindows,
+			CollectGarbageNow,
+			TrimWorkingSet,
+			GetEnabledWidgetTiles,
+			_islandMetrics,
+			BuildPanelContent,
+			() => new HudContent(_hudKind, _audioOutputService.VolumeSnapshot, _powerStatusMonitor.Snapshot,
+				_displayBrightnessController.Snapshot, _connectedBluetoothDevice, CurrentHudNotification, _hudMessage, _screenColour),
+			() => _mediaSession.Snapshot,
+			() => _mediaArtwork,
+			photosFolder => PhotoFolderLoader.LoadNextPhotoIfDue(true, photosFolder),
+			TraceRenderLoop);
 	}
+
+	private bool IsCardWarmUpStarted => _cardWarmUp.Started;
+
+	private bool IsWallpaperRevealBlocked(double nowSeconds) => _wallpaper.IsRevealBlocked(nowSeconds);
+
+	private PanelContent BuildPanelContent(double nowSeconds)
+	{
+		_proxyCoordinator.RefreshRelevance();
+		var now = DateTimeOffset.Now;
+		var shelfItems = _shelfService.Items;
+		if (!ReferenceEquals(shelfItems, _shelfItems))
+			_shelfItems = shelfItems;
+		_clipboardEntries = _panelContent.EnsureClipboardSnapshot(GetVisibleClipboardEntries(), _clipboardEntries);
+		var notices = _noticeGroups.Update(_noticeQueue.Snapshot);
+		_calendarEvents = _panelContent.GetCalendarEvents(now, _demo.Mode, _calendarEvents);
+		bool fullscreen = false;
+		foreach (IslandWindow window in _islandWindows)
+		{
+			if (window.IsFullscreenOrGame)
+			{
+				fullscreen = true;
+				break;
+			}
+		}
+		var call = BuildCallState(nowSeconds);
+		var quotes = _priceTicker?.GetQuotes() ?? Array.Empty<Quote>();
+		bool recording = _screenRecorder.IsRecording();
+		return _panelContent.Build(new PanelContentInputs
+		{
+			NowSeconds = nowSeconds,
+			Now = now,
+			Settings = _settings,
+			DemoMode = _demo.Mode,
+			Timer = _focusTimer,
+			ShelfItems = _shelfItems,
+			ShelfDragOver = _shelfService.IsDragOver,
+			ShelfScroll = _panelCoordinator.ShelfScroll,
+			ClipboardEntries = _clipboardEntries,
+			ClipboardScroll = _clipboardScroll,
+			ClipboardCurrent = _clipboardHistoryStore.CurrentEntryKey,
+			ClipboardCopied = nowSeconds < _clipboardFeedbackUntil ? _copiedClipboardText : null,
+			ClipboardFilter = _clipFilter,
+			Notices = notices,
+			NoticesScroll = _noticeScrollOffset,
+			NoticeFronts = _noticeGroups.Positions,
+			NoticeExpanded = _noticeGroups.Expanded,
+			SelectedNotice = _selectedNotice,
+			Events = _calendarEvents,
+			Weather = _weatherService.WeatherSnapshot,
+			Reminders = _reminders.GetPanelState(now),
+			Stats = _systemStatsReader.Current,
+			Widgets = GetEnabledWidgetTiles(_settings),
+			Fps = fullscreen ? _fpsCounterPermission.GetSmoothedFps() : null,
+			FrameTimes = fullscreen && _settings.OverlayFrametime ? _fpsCounterPermission.FrameTimes : null,
+			OverlayItems = _settings.OverlayItems,
+			Call = call,
+			RecordingActive = recording || DemoEnvironment.Recording,
+			RecordingStartedSeconds = recording ? _screenRecorder.StartTimeSeconds : 0,
+			Ticker = quotes,
+			PriceTicker = _priceTicker,
+			Tiles = _tileBoard.Tiles,
+			Phone = _demo.Mode == "phone" ? _phoneShare.DemoState with { Receiving = _phoneShare.Receiving } : _phoneShare.GetShareState(),
+			Controls = BuildControlsState(),
+			Downloads = _downloadFolderWatcher.ActiveDownloads,
+			DownloadsActive = _downloadFolderWatcher.HasActiveDownloads(),
+			TaskbarWindows = _taskbarShellHost?.ShellState.Windows,
+			Exports = _exportFolderWatcher.ActiveExports,
+			Privacy = _privacyConsentMonitor.Snapshot,
+			PrivacyApps = _privacyConsentMonitor.FilteredSensorUses,
+			CameraFrame = _cameraCaptureService.CameraFrame,
+			CameraState = _cameraCaptureService.State,
+			CallPreview = _callPreview,
+			Picker = _devicePickerState,
+			ControlListKind = _controlListKind,
+			ControlListRows = _controlDisplayRows,
+			ControlListMessage = _controlListMessage,
+			ControlListScroll = _controlListScroll,
+			Agents = _agents.GetPanelState(),
+			Extras = BuildWidgetExtras(now),
+			ShelfSelect = _shelfSelection,
+			Proxy = _demo.Mode == "proxy" ? ProxyCoordinator.CreateDemoSnapshot(nowSeconds) : _proxyCoordinator.Snapshot,
+			ProxyListOpen = _proxyCoordinator.NodeListOpen,
+			ProxyScroll = _proxyCoordinator.NodeScroll
+		});
+	}
+
+	private ControlsState BuildControlsState() => new(
+		Brightness: _displayBrightnessController.Snapshot,
+		Volume: _audioOutputService.VolumeSnapshot,
+		NightLight: _nightLightEnabled,
+		NightLightAvailable: _nightLightAvailable,
+		Bluetooth: _bluetoothRadioController.IsOn,
+		BluetoothAvailable: _bluetoothRadioController.IsAvailable,
+		WiFi: _wifiRadioController.IsOn,
+		WiFiAvailable: _wifiRadioController.IsAvailable,
+		FocusAssist: _controlsFocusAssist,
+		FocusAssistAvailable: _focusAssistAvailable,
+		Power: _powerStatusMonitor.Snapshot,
+		PowerMode: _powerModeText,
+		BatteryDetail: GetBatteryTimeText(),
+		Tiles: BuildControlTiles(),
+		OutputName: _audioOutputName,
+		InputName: _audioInputName,
+		Mic: _audioSessionMonitor.MicSnapshot,
+		NightLightStrength: _nightLightStrength,
+		Plans: _selectedPowerPlanRow);
+
+	private void HandleIslandClick(IslandWindow window, Hit hit, float x, float y) => _panelClicks.HandleIslandClick(window, hit, x, y);
+
+	private void HandlePointerDrag(IslandWindow window, Hit hit, float x, float y) => _panelCoordinator.HandlePointerDrag(window, hit, x, y);
+
+	private void HandleIslandMouseWheel(IslandWindow window, int delta) => _panelCoordinator.HandleIslandMouseWheel(window, delta);
+
+	private void HandleIslandWheelScroll(IslandWindow window, int delta) => _panelCoordinator.HandleIslandWheelScroll(window, delta);
+
+	private void ScheduleSettledRedraw() => _panelCoordinator.ScheduleSettledRedraw();
+
+	private void EnsureIslandOnTop(IslandWindow window) => PanelCoordinator.EnsureIslandOnTop(window);
+
+	private void OpenPendingCardPanel() => _panelCoordinator.OpenPendingCardPanel();
+
+	private bool IsCardWarmUpActive(double nowSeconds) => _cardWarmUp.IsActive(nowSeconds);
+
+	private void WarmUpCardPanels(double nowSeconds, bool anyWindowDirty, bool anyWindowBusy) => _cardWarmUp.WarmUpCardPanels(nowSeconds, anyWindowDirty, anyWindowBusy);
+
+	private void WarmUpSingleCardPanel(double nowSeconds, IslandWindow? window) => _cardWarmUp.WarmUpSingleCardPanel(nowSeconds, window);
+
+	private void ReleaseWarmUpSessions() => _cardWarmUp.Dispose();
+
+	private DateOnly? GetPanelCountdownDate(AppSettings settings) => _panelContent.GetCountdownDate(settings);
 
 	static IslandController()
 	{
