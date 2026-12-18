@@ -80,7 +80,7 @@ internal sealed partial class IslandController
 		var media = hasMusic ? _mediaSession.Snapshot : MediaSnapshot.Empty;
 		var musicState = hasMusic ? WidgetMusicState.From(media, _mediaArtwork) : default;
 		var musicChanged = hasMusic ? musicState.ChangesSince(_widgetMusic) : WidgetTiles.None;
-		bool timerRunning = IsDesktopWidgetVisible(WidgetTiles.Timer) && _focusTimer.IsRunning();
+		bool timerRunning = IsDesktopWidgetVisible(WidgetTiles.Timer) && _focus.IsRunning();
 		if (musicChanged == WidgetTiles.None && (!useLiveFrames || _freshDesktopWidgetBackdrops.Count == 0) &&
 			_desktopSchedule.CanWait(nowSeconds, _widgetLastRenderedAt.Count, timerRunning, _chromaOnDesktopWidgets))
 		{

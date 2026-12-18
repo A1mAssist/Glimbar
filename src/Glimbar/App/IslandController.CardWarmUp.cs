@@ -32,7 +32,7 @@ internal sealed partial class IslandController
 			return;
 		}
 		if (nowSeconds < (IsLowEndHardware ? 10 : 4) || IsWallpaperRevealBlocked(nowSeconds)
-			|| anyWindowDirty || anyWindowBusy || _hudVisibleUntil > nowSeconds
+			|| anyWindowDirty || anyWindowBusy || _hud.VisibleUntil > nowSeconds
 			|| _islandWindows.Any(window => window.CurrentOcclusion == Occlusion.Fullscreen)) return;
 
 		if (!_cardWarmUpStarted)
@@ -150,8 +150,8 @@ internal sealed partial class IslandController
 			var now = DateTimeOffset.Now;
 			var content = BuildPanelContent(nowSeconds);
 			if (step.WithSampleData) content = PopulateDemoPanelContent(content, now);
-			var hud = new HudContent(_hudKind, _audioOutputService.VolumeSnapshot, _powerStatusMonitor.Snapshot,
-				_displayBrightnessController.Snapshot, _connectedBluetoothDevice, CurrentHudNotification, _hudMessage, _screenColour);
+			var hud = new HudContent(_hud.Kind, _audioOutputService.VolumeSnapshot, _powerStatusMonitor.Snapshot,
+				_displayBrightnessController.Snapshot, _connectedBluetoothDevice, _notifications.CurrentHudNotification, _hud.Message, _screenColour);
 			var media = _mediaSession.Snapshot;
 			var renderer = session.Renderer;
 			using var frame = window.AcquireBackdropFrame();

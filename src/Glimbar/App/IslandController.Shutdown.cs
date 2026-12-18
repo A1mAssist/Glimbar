@@ -38,13 +38,7 @@ internal sealed partial class IslandController
 		}
 		_reminders.Dispose();
 		_demo.Dispose();
-		lock (_hudTimers)
-		{
-			foreach (Timer item in _hudTimers)
-			{
-				item.Dispose();
-			}
-		}
+		_hud.Dispose();
 		_cameraCaptureService.Dispose();
 		_downloadFolderWatcher.Dispose();
 		_privacyConsentMonitor.Dispose();
@@ -68,7 +62,7 @@ internal sealed partial class IslandController
 		_lyricsService.Dispose();
 		_lyricsDrawer?.Dispose();
 		_systemStatsReader.Dispose();
-		CurrentHudNotification?.Icon?.Dispose();
+		_notifications.Dispose();
 		_bluetoothDeviceService.Dispose();
 		_controllerBatteryService.Dispose();
 		_displayBrightnessController.Dispose();

@@ -65,7 +65,7 @@ internal sealed partial class IslandController
 		string mode = PowerModeService.ModeOptions[index].Name;
 		if (!PowerModeService.TrySetMode(mode))
 		{
-			ShowNotification(GlimbarLocalization.Translate("Power"), mode == "Best power efficiency"
+			_notifications.Show(GlimbarLocalization.Translate("Power"), mode == "Best power efficiency"
 				? GlimbarLocalization.Translate("Windows only allows that on battery.")
 				: GlimbarLocalization.Translate("Windows refused that mode."), null, 0f, NoticeGlyph.None);
 		}
@@ -115,7 +115,7 @@ internal sealed partial class IslandController
 		else if (_microphoneTest.TryStart())
 			_micTestUntil = _uptimeStopwatch.Elapsed.TotalSeconds + 12.0;
 		else
-			ShowNotification(GlimbarLocalization.Translate("No microphone"),
+			_notifications.Show(GlimbarLocalization.Translate("No microphone"),
 				GlimbarLocalization.Translate("Windows has no microphone to listen to."), null, 0f, NoticeGlyph.Warning);
 	}
 }

@@ -87,7 +87,7 @@ internal sealed partial class IslandController
 			{
 				PostToMainThread(() =>
 				{
-					ShowNotification(GlimbarLocalization.Translate("Power"), GlimbarLocalization.TranslateFormat("Windows would not switch to {0}.", plan.Name), null, 0f, NoticeGlyph.Warning);
+					_notifications.Show(GlimbarLocalization.Translate("Power"), GlimbarLocalization.TranslateFormat("Windows would not switch to {0}.", plan.Name), null, 0f, NoticeGlyph.Warning);
 					RefreshPowerPlans();
 				});
 			}

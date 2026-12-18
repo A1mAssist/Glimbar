@@ -243,7 +243,7 @@ internal sealed partial class IslandController
 				Clipboard.SetDataObject(dataObject, copy: true);
 				PostToMainThread(() =>
 				{
-					ShowNotification(GlimbarLocalization.Translate("Copied"), Path.GetFileName(item.Path), null, 0f, NoticeGlyph.Camera);
+					_notifications.Show(GlimbarLocalization.Translate("Copied"), Path.GetFileName(item.Path), null, 0f, NoticeGlyph.Camera);
 				});
 			}
 			catch (Exception exception) when (exception is COMException or IOException or NotSupportedException or UriFormatException)
@@ -251,7 +251,7 @@ internal sealed partial class IslandController
 				AppLogger.Log("Copy capture: " + exception.Message);
 				PostToMainThread(() =>
 				{
-					ShowNotification(GlimbarLocalization.Translate("Could not copy"), exception.Message, null, 0f, NoticeGlyph.Warning);
+					_notifications.Show(GlimbarLocalization.Translate("Could not copy"), exception.Message, null, 0f, NoticeGlyph.Warning);
 				});
 			}
 		});

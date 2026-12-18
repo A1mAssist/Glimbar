@@ -279,8 +279,7 @@ internal sealed partial class IslandController
 
 	private void ApplyServicePreferences(AppSettings settings, AppSettings? previous)
 	{
-		_focusTimer.FocusSeconds = Math.Max(60, settings.FocusMinutes * 60);
-		_focusTimer.BreakSeconds = Math.Max(60, settings.BreakMinutes * 60);
+		_focus.ApplySettings(settings);
 		_clipboardHistoryStore.HistorySize = Math.Clamp(settings.ClipboardHistorySize, 3, 50);
 		_clipboardHistoryStore.RetentionPeriod = TimeSpan.FromHours(Math.Clamp(settings.ClipboardKeepHours, 1, 720));
 		_clipboardHistoryStore.SetCaptureEnabled(settings.ClipboardEnabled);
@@ -351,7 +350,7 @@ internal sealed partial class IslandController
 
 	private void QueueSettingsSave() => _settingsStore.Save();
 
-	private void OnSettingsSaveFailed() => PostToMainThread(() => ShowNotification(
+	private void OnSettingsSaveFailed() => PostToMainThread(() => _notifications.Show(
 		GlimbarLocalization.Translate("Settings not saved"),
 		GlimbarLocalization.Translate("We'll try again automatically. Click to retry now."),
 		_settingsStore.RetrySave, 6f, NoticeGlyph.Warning));

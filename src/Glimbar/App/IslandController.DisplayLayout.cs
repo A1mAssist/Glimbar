@@ -89,8 +89,8 @@ internal sealed partial class IslandController
 			}
 		};
 		window.MouseWheel += HandleIslandMouseWheel;
-		window.NoticeSwiped += (_, direction) => SelectNotice(direction);
-		window.CanSwipeNotice = direction => _visibleHudNotices.CanMoveSelection(direction);
+		window.NoticeSwiped += (_, direction) => _notifications.Swipe(direction);
+		window.CanSwipeNotice = _notifications.CanMoveHudSelection;
 		window.HorizontalMouseWheel += HandleIslandWheelScroll;
 		window.ShelfItemDragStarted += (_, visibleIndex) =>
 		{
@@ -132,7 +132,7 @@ internal sealed partial class IslandController
 		var media = _mediaSession.Snapshot;
 		controller.SetMediaSessionAvailable(media.HasSession);
 		controller.SetMediaPlaying(media.HasSession && media.IsPlaying);
-		controller.SetFocusTimerActive(_focusTimer.IsActive());
+		controller.SetFocusTimerActive(_focus.IsActive());
 		controller.UpdateWidgetColumnCount(_reminders.WidgetColumnCount);
 		controller.SetTickerStripVisible(global::Glimbar.Core.Widgets.Data.PriceAlert.Parse(_settings.TickerSymbols).Symbols.Length > 0);
 	}

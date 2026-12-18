@@ -234,8 +234,9 @@ internal sealed partial class IslandController
 	{
 		StartupProfiler.RecordMilestoneOnce("the loop's first pass begins");
 		ApplyPendingSettings();
-		CommitHudRequest();
-		_noticeQueue.DisposeRetiredIcons(_isHudNoticeImage ??= IsHudNoticeImage);
+		_notifications.ProcessHudQueue();
+		_hud.CommitRequest();
+		_notifications.DisposeRetiredIcons();
 		_captureLibraryWatcher.ReleaseUnusedThumbnails();
 		_shelfThumbnailCache.DisposeRetiredImages();
 		OpenPendingCardPanel();
@@ -279,7 +280,7 @@ internal sealed partial class IslandController
 	{
 		TickStallRescue(now);
 		diagnostics.WorkPhase(18);
-		TickFocusTimer(now);
+		_focus.Tick(now);
 		diagnostics.WorkPhase(19);
 		TickLockKeyState(now);
 		diagnostics.WorkPhase(20);
@@ -373,24 +374,12 @@ internal sealed partial class IslandController
 
 	private double UpdateHudVisibility(double now, bool open)
 	{
-		if (open && _hudKind == HudKind.Notification && _hudVisibleUntil > now)
-		{
-			if (_noticeHoverStartedAt < 0)
-				_noticeHoverStartedAt = now;
-			if (now - Math.Max(_noticeHoverStartedAt, _lastHudNoticeSelectionAt) >= 0.5)
-				DismissNotifications();
-			else
-				_hudVisibleUntil = Math.Max(_hudVisibleUntil, now + 1);
-		}
-		else
-		{
-			_noticeHoverStartedAt = -1;
-		}
-		double remaining = _hudVisibleUntil - now;
-		bool notificationVisible = remaining > 0 && _hudKind == HudKind.Notification;
+		_notifications.UpdateHudHover(now, open);
+		double remaining = _hud.Remaining(now);
+		bool notificationVisible = remaining > 0 && _hud.IsShowing(HudKind.Notification);
 		foreach (var window in _islandWindows)
 		{
-			window.PanelController.UpdateHud(remaining > 0, _hudKind);
+			window.PanelController.UpdateHud(remaining > 0, _hud.Kind);
 			if (_notificationHudWasVisible && !notificationVisible && IdleFaceKind == IdleFaceKind.Pet && window.PetSession is not null)
 				window.NotifyPet(now);
 		}
@@ -464,11 +453,11 @@ internal sealed partial class IslandController
 
 			var media = _mediaSession.Snapshot;
 			var clock = DateTimeOffset.Now;
-			string message = _hudKind is HudKind.Charging or HudKind.Unplugged or HudKind.LowBattery
-				? GetBatteryTimeText() : _hudMessage;
-			var notices = _visibleHudNotices;
-			var hud = new HudContent(_hudKind, _audioOutputService.VolumeSnapshot, _powerStatusMonitor.Snapshot,
-				_displayBrightnessController.Snapshot, _connectedBluetoothDevice, notices.Current?.Item, message,
+			string message = _hud.Kind is HudKind.Charging or HudKind.Unplugged or HudKind.LowBattery
+				? GetBatteryTimeText() : _hud.Message;
+			var notices = _notifications.HudNotices;
+			var hud = new HudContent(_hud.Kind, _audioOutputService.VolumeSnapshot, _powerStatusMonitor.Snapshot,
+				_displayBrightnessController.Snapshot, _connectedBluetoothDevice, notices.Current, message,
 				_screenColour, _lastLockChange, notices.Index, notices.Count);
 			panelFrame.EnsureContent();
 			long start = Stopwatch.GetTimestamp();
@@ -558,7 +547,7 @@ internal sealed partial class IslandController
 
 	private bool NeedsPeriodicUpdate(bool statsVisible)
 	{
-		return statsVisible || _focusTimer.IsRunning() || IsIdleOrStatsVisible() || HasLiveWidgetPanel() ||
+		return statsVisible || _focus.IsRunning() || IsIdleOrStatsVisible() || HasLiveWidgetPanel() ||
 			_agents.HasNonIdleAgentSession() || _activeDurationTracker.IsSessionActive || _downloadFolderWatcher.NeedsPolling() ||
 			_exportFolderWatcher.NeedsPolling() || _screenRecorder.IsRecording() ||
 			DemoEnvironment.Recording || IsMediaVisibleOnVisibleWindow(true);
@@ -574,7 +563,7 @@ internal sealed partial class IslandController
 
 	private bool HasImmediateIslandWork()
 	{
-		if (_focusTimer.IsRunning() || _activeDurationTracker.IsSessionActive || IdleFaceKind == IdleFaceKind.Pet)
+		if (_focus.IsRunning() || _activeDurationTracker.IsSessionActive || IdleFaceKind == IdleFaceKind.Pet)
 			return true;
 		foreach (var window in _islandWindows)
 		{
@@ -637,9 +626,9 @@ internal sealed partial class IslandController
 	{
 		if (NeedsHiddenTaskbarPointerPoll())
 			return DormantTaskbarPollDelayMs;
-		if (_focusTimer.IsRunning())
+		if (_focus.IsRunning())
 			return DormantFocusTimerDelayMs;
-		double hudRemaining = _hudVisibleUntil - now;
+		double hudRemaining = _hud.Remaining(now);
 		if (hudRemaining > 0)
 			return FrameScheduling.LimitDelay(DormantIdleDelayMs, hudRemaining);
 		return DormantIdleDelayMs;

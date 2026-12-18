@@ -37,6 +37,9 @@ using Glimbar.App.Features.Updates;
 using Glimbar.App.Features.AltTab;
 using Glimbar.App.Features.Agents;
 using Glimbar.App.Features.Demo;
+using Glimbar.App.Features.Focus;
+using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Notifications;
 using Glimbar.App.Runtime;
 using Glimbar.Platform.Interop;
 using Glimbar.Widgets;
@@ -200,6 +203,9 @@ internal sealed partial class IslandController : IDisposable
 	private readonly UpdateCoordinator _updates;
 	private readonly DemoCoordinator _demo;
 	private readonly AgentsCoordinator _agents;
+	private readonly HudCoordinator _hud;
+	private readonly NotificationCoordinator _notifications;
+	private readonly FocusTimerCoordinator _focus;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -233,8 +239,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly ActiveDurationTracker _activeDurationTracker = new ActiveDurationTracker();
 
-	private readonly FocusTimer _focusTimer = new FocusTimer();
-
 	private readonly Stopwatch _uptimeStopwatch = Stopwatch.StartNew();
 
 	private AppSettings _settings => _settingsStore.Current;
@@ -252,18 +256,6 @@ internal sealed partial class IslandController : IDisposable
 	private double _nextAnimatedFrameAt;
 
 	private BluetoothDeviceInfo _connectedBluetoothDevice;
-
-	private readonly NotificationRateLimiter _notificationRateLimiter = new NotificationRateLimiter();
-
-	private HudKind _hudKind;
-
-	private string _hudMessage = "";
-
-	private double _hudVisibleUntil = -1.0;
-
-	private HudRequest? _hudRequest;
-
-	private readonly List<Timer> _hudTimers = new List<Timer>();
 
 	private double _hudDurationSeconds = 14.0;
 
@@ -285,17 +277,7 @@ internal sealed partial class IslandController : IDisposable
 
 	private ClipFilter _clipFilter;
 
-	private float _noticeScrollOffset;
-
-	private NoticeEntry? _selectedNotice;
-
-	private (SKPoint Press, float From)? _noticePressState;
-
 	private readonly bool _profileActivityServices = StartupProfiler.RecordCheckpointAndContinue("downloads, privacy, camera, share, call, timer and the rest to here");
-
-	private readonly NoticeQueue _noticeQueue = new NoticeQueue();
-
-	private readonly NoticeGroupState _noticeGroups = new();
 
 	private bool _hiddenByUser;
 
@@ -346,9 +328,6 @@ internal sealed partial class IslandController : IDisposable
 	private readonly ScreenLayoutCache _islandScreenFacts = new ScreenLayoutCache();
 
 	private VolumeKeyHook? _volumeKeyHook;
-
-	private readonly HudLogWindow _hudLog = new();
-
 
 	private readonly bool _profileMediaServices = StartupProfiler.RecordCheckpointAndContinue("music app, thumbnails and the rest to here");
 
@@ -416,8 +395,6 @@ internal sealed partial class IslandController : IDisposable
 	private CaptureKind? _lastCaptureKind;
 
 	private double _captureRequestedAt;
-
-	private volatile bool _showCaptureWarning;
 
 	private bool _captureWarningShown;
 
@@ -516,20 +493,6 @@ internal sealed partial class IslandController : IDisposable
 	private long _previousCaptureFrames;
 
 	private volatile int _selectedHudNoticeIndex = -1;
-
-	private readonly ConcurrentQueue<HudNotice> _pendingHudNotices = new ConcurrentQueue<HudNotice>();
-
-	private SelectableList<HudNotice> _visibleHudNotices = SelectableList<HudNotice>.Empty;
-
-	private int _hudWheelRemainder;
-
-	private double _lastHudNoticeSelectionAt = double.NegativeInfinity;
-
-	private Func<SKImage, bool>? _isHudNoticeImage;
-
-	private double _lastHudNoticeArrivalAt = double.NegativeInfinity;
-
-	private double _noticeHoverStartedAt = -1.0;
 
 	private readonly StallRescuePolicy _stallRescuePolicy = new StallRescuePolicy(RestartHandoffService.RestartCount);
 
@@ -853,8 +816,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly Dictionary<string, string> _desktopWidgetRenderSignatures = new Dictionary<string, string>(StringComparer.Ordinal);
 
-	private NotificationItem? CurrentHudNotification => Volatile.Read(in _visibleHudNotices).Current?.Item;
-
 	private TaskbarScene? ActiveTaskbarScene => GetTaskbarScene(ActiveTaskbarOverlay);
 
 	private TaskbarOverlayController? ActiveTaskbarOverlay => _lastTaskbarOverlay ?? _primaryTaskbarOverlay;
@@ -863,6 +824,32 @@ internal sealed partial class IslandController : IDisposable
 	{
 		DemoCoordinator demo = null!;
 		_settingsStore = new RuntimeSettingsStore(RuntimeSettingsStore.LoadStartupSettings(), OnSettingsSaveFailed);
+		_hud = new HudCoordinator(
+			() => _settings,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			InvalidateIsland,
+			() => _redraw.Request(),
+			PostToMainThread);
+		_focus = new FocusTimerCoordinator(
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			ForEachCardPanel,
+			InvalidateWidgetTileCache,
+			InvalidateIsland,
+			_hud.Show,
+			QueueSettingsEdit,
+			_islandMetrics.BatteryHudSeconds);
+		_notifications = new NotificationCoordinator(
+			() => _settings,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			_islandMetrics.HudSeconds,
+			_islandMetrics.NotificationSeconds,
+			() => _islandWindows,
+			_hud,
+			InvalidateIsland,
+			AddIncomingShelfFile,
+			() => OpenRecordingLauncher(IslandWindow),
+			GetCaptureGlassWarning,
+			PostToMainThread);
 		_snowSimulation = new SnowSimulation(() => WindowServices.Widgets.RefreshWidgetTopmost(), hwnd => WindowServices.Widgets.IsOwnedTileWindow(hwnd));
 		StartupProfiler.RecordCheckpoint("App's fields made");
 		_altTabRing = new AltTabRingCoordinator(
@@ -900,15 +887,11 @@ internal sealed partial class IslandController : IDisposable
 			columnCount => ForEachCardPanel(panel => panel.UpdateWidgetColumnCount(columnCount)),
 			QueueSettingsEdit,
 			PostToMainThread,
-			(title, message, glyph) => ShowNotification(title, message, null, 0f, glyph),
-			notification => _noticeQueue.Enqueue(notification),
-			(seconds, title) => ShowHud(HudKind.Reminder, seconds, title),
-			nowSeconds => _hudKind != HudKind.Reminder && _hudVisibleUntil <= nowSeconds && Volatile.Read(in _hudRequest) is null,
-			() =>
-			{
-				if (_hudKind == HudKind.Reminder)
-					_hudVisibleUntil = -1.0;
-			},
+			(title, message, glyph) => _notifications.Show(title, message, null, 0f, glyph),
+			notification => _notifications.Enqueue(notification),
+			(seconds, title) => _hud.Show(HudKind.Reminder, seconds, title),
+			nowSeconds => _hud.CanShowReminder(nowSeconds),
+			_hud.ClearReminder,
 			subtitle => _islandWindows.ForEach(window => window.Renderer.ReminderSubtitle = subtitle),
 			() => _redraw.Request(),
 			InvalidateIsland,
@@ -921,7 +904,7 @@ internal sealed partial class IslandController : IDisposable
 			() => _shutdownReason,
 			() => demo.Mode is not null,
 			PostToMainThread,
-			(title, body, action) => ShowNotification(title, body, action, 8f, NoticeGlyph.Download),
+			(title, body, action) => _notifications.Show(title, body, action, 8f, NoticeGlyph.Download),
 			OpenSettingsSection);
 		_onboarding = new OnboardingCoordinator(
 			() => _settings,
@@ -931,7 +914,7 @@ internal sealed partial class IslandController : IDisposable
 			{
 				_settingsStore.Replace(_settings with { HasSeenWelcome = true });
 			},
-			action => RunAfterDelay(1500, action),
+			action => _hud.RunAfterDelay(1500, action),
 			PostToMainThread,
 			CreateSettingsContext,
 			QueueSettingsEdit,
@@ -941,7 +924,7 @@ internal sealed partial class IslandController : IDisposable
 					window.SetHidden(true);
 				foreach (TaskbarOverlayController bar in GetTaskbarOverlays())
 					bar.SetTourHidden(true);
-				_hudVisibleUntil = 0.0;
+				_hud.Hide();
 			},
 			() =>
 			{
@@ -961,7 +944,7 @@ internal sealed partial class IslandController : IDisposable
 			PostToMainThread,
 			InvalidateIsland,
 			ReplaceSettings,
-			(title, message, glyph) => ShowNotification(title, message, null, 0f, glyph),
+			(title, message, glyph) => _notifications.Show(title, message, null, 0f, glyph),
 			drawer =>
 			{
 				AppSettings settings = _settingsStore.Current;
@@ -984,7 +967,7 @@ internal sealed partial class IslandController : IDisposable
 			on => WindowServices.Widgets.UseWpfTopmostForWidgets = on,
 			RestoreDesktopWidgets,
 			ForEachCardPanel,
-			ToggleFocusTimer,
+			_focus.Toggle,
 			InvalidateIsland,
 			index => _selectedHudNoticeIndex = index,
 			seconds => _phoneShare.Open(IslandWindow, false, seconds),
@@ -1002,11 +985,11 @@ internal sealed partial class IslandController : IDisposable
 				foreach (TilePayload tile in tiles)
 					_tileBoard = _tileBoard.Upsert(tile, now);
 			},
-			item => _noticeQueue.Enqueue(item),
-			(item, onClick) => EnqueueHudNotice(item, onClick),
+			item => _notifications.Enqueue(item),
+			(item, onClick) => _notifications.EnqueueHudNotice(item, onClick),
 			device => _connectedBluetoothDevice = device,
-			ShowHud,
-			RunAfterDelay,
+			_hud.Show,
+			_hud.RunAfterDelay,
 			PostToMainThread);
 		_demo = demo;
 		_agents = new AgentsCoordinator(
@@ -1016,9 +999,11 @@ internal sealed partial class IslandController : IDisposable
 			() => _islandMetrics.NotificationSeconds,
 			PostToMainThread,
 			InvalidateIsland,
-			(title, body, onClick, seconds, glyph) => ShowNotification(title, body, onClick, seconds, glyph),
+			(title, body, onClick, seconds, glyph) => _notifications.Show(title, body, onClick, seconds, glyph),
 			WindowServices.TextEditor.ShowTextInputDialog);
 	}
+
+	private static void OpenPath(string path) => NotificationCoordinator.OpenPath(path);
 
 	static IslandController()
 	{

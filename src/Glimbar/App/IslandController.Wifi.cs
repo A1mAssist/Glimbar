@@ -36,7 +36,7 @@ internal sealed partial class IslandController
 		if (!(_pair?.Key != networkKey))
 		{
 			_pair = null;
-			ShowNotification(networkKey, (message.Length > 0) ? message : GlimbarLocalization.Translate("It did not connect."), null, 0f, NoticeGlyph.Warning);
+			_notifications.Show(networkKey, (message.Length > 0) ? message : GlimbarLocalization.Translate("It did not connect."), null, 0f, NoticeGlyph.Warning);
 			RebuildControlListRows();
 		}
 	}

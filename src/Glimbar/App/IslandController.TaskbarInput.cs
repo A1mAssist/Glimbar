@@ -81,7 +81,7 @@ internal sealed partial class IslandController
 					}
 					else
 					{
-						ToggleFocusTimer();
+						_focus.Toggle();
 						EnsureTaskbarShellHost();
 					}
 					break;

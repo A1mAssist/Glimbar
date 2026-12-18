@@ -15,7 +15,7 @@ internal sealed partial class IslandController
 		}
 		else if (!PinnedAppLauncher.TryLaunch(slot))
 		{
-			ShowNotification(GlimbarLocalization.Translate("Could not open"), slot.Label, null, 0f, NoticeGlyph.Warning);
+			_notifications.Show(GlimbarLocalization.Translate("Could not open"), slot.Label, null, 0f, NoticeGlyph.Warning);
 		}
 	}
 
@@ -30,7 +30,7 @@ internal sealed partial class IslandController
 			}
 			if (!PinnedAppLauncher.TryLaunch(slot))
 			{
-				ShowNotification(GlimbarLocalization.Translate("Could not open"), slot.Label, null, 0f, NoticeGlyph.Warning);
+				_notifications.Show(GlimbarLocalization.Translate("Could not open"), slot.Label, null, 0f, NoticeGlyph.Warning);
 			}
 			return;
 		}

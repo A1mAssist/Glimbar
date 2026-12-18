@@ -77,7 +77,7 @@ internal sealed partial class IslandController
 		shell ??= ShellState.Empty;
 		long clockBucket = DateTime.Now.Ticks / (_settings.TaskbarClockSeconds
 			? TimeSpan.TicksPerSecond : TimeSpan.TicksPerMinute);
-		string? timer = _focusTimer.IsActive() ? _focusTimer.GetRemainingText(nowSeconds) : null;
+		string? timer = _focus.GetBarTimerText(nowSeconds);
 		var volume = _audioOutputService.VolumeSnapshot;
 		var power = _powerStatusMonitor.Snapshot;
 		var network = _networkStatusMonitor?.Snapshot ?? default;

@@ -22,22 +22,15 @@
       "IslandController.DisplayLayout.cs",
       "IslandController.ExpectedWindow.cs",
       "IslandController.FlyoutSource.cs",
-      "IslandController.FocusTimer.cs",
       "IslandController.GraphicsAdapter.cs",
       "IslandController.GraphicsRecovery.cs",
       "IslandController.Hotkeys.cs",
-      "IslandController.Hud.cs",
-      "IslandController.HudNotice.cs",
-      "IslandController.HudRequest.cs",
       "IslandController.IdleFace.cs",
       "IslandController.Input.cs",
       "IslandController.LiveWallpaper.cs",
       "IslandController.LoopDiagnostics.cs",
       "IslandController.Media.cs",
       "IslandController.Memory.cs",
-      "IslandController.NotificationHud.cs",
-      "IslandController.NotificationSources.cs",
-      "IslandController.Notifications.cs",
       "IslandController.OpenFlyout.cs",
       "IslandController.PanelClicks.Controls.cs",
       "IslandController.PanelClicks.Media.cs",
@@ -132,9 +125,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 525,
-      "methods": 637,
-      "nonEmptyLines": 13919
+      "fields": 508,
+      "methods": 610,
+      "nonEmptyLines": 13488
     },
     "IslandRenderer": {
       "fields": 246,

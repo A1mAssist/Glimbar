@@ -104,7 +104,7 @@ internal sealed partial class IslandController
 					if (copied)
 						ShowClipboardFeedback(text, 1.2);
 					else
-						ShowNotification(GlimbarLocalization.Translate("Could not copy"),
+						_notifications.Show(GlimbarLocalization.Translate("Could not copy"),
 							GlimbarLocalization.Translate("Couldn't copy this item. Try again."), glyph: NoticeGlyph.Warning);
 				});
 				break;
@@ -131,7 +131,7 @@ internal sealed partial class IslandController
 			PostToMainThread(() =>
 			{
 				if (text is null)
-					ShowNotification(GlimbarLocalization.Translate("No text found"),
+					_notifications.Show(GlimbarLocalization.Translate("No text found"),
 						GlimbarLocalization.Translate("Windows found no words in that picture."), null, 0f, NoticeGlyph.None);
 				else
 					CopyClipboardText(text, 2.4);
