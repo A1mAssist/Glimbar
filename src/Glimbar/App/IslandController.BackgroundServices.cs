@@ -51,9 +51,7 @@ internal sealed partial class IslandController
 			}
 		};
 		_notifyEndpoint.NotificationRequested += HandleNotifyRequest;
-		_notifyEndpoint.AgentHookReceived += HandleAgentHook;
-		_notifyEndpoint.CustomAgentHookReceived += HandleNamedAgentHook;
-		_notifyEndpoint.IsCustomAgentConfigured = (string agentName) => AgentNotifier.FindName(_settings.CustomAgents, agentName) != null;
+		_agents.Wire(_notifyEndpoint);
 		_notifyEndpoint.TileReceived += HandleTilePayload;
 		_notifyEndpoint.ShelfPathReceived += (string droppedFilePath) =>
 		{

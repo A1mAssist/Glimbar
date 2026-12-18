@@ -559,7 +559,7 @@ internal sealed partial class IslandController
 	private bool NeedsPeriodicUpdate(bool statsVisible)
 	{
 		return statsVisible || _focusTimer.IsRunning() || IsIdleOrStatsVisible() || HasLiveWidgetPanel() ||
-			HasNonIdleAgentSession() || _activeDurationTracker.IsSessionActive || _downloadFolderWatcher.NeedsPolling() ||
+			_agents.HasNonIdleAgentSession() || _activeDurationTracker.IsSessionActive || _downloadFolderWatcher.NeedsPolling() ||
 			_exportFolderWatcher.NeedsPolling() || _screenRecorder.IsRecording() ||
 			DemoEnvironment.Recording || IsMediaVisibleOnVisibleWindow(true);
 	}

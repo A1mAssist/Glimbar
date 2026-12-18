@@ -17,10 +17,10 @@ internal sealed partial class IslandController
 		WarnMicrophoneInUse();
 		UpdateCurrentEventText(nowSeconds);
 		TickSystemServices(nowSeconds);
-		TickAgentSessions(nowSeconds);
+		_agents.Tick(nowSeconds);
 		bool callActive = _settings.ShowCallActivity && _activeDurationTracker.IsSessionActive;
 		bool recordingActive = DemoEnvironment.Recording || IslandCapturePolicy.ShouldShowRecordingActivity(_screenRecorder.IsRecording(), IslandCapturePolicy.CanIncludeIslandInCapture(_captureInput.HideChosen, _captureInput.GlassReadsScreen));
-		bool agentActive = HasNonIdleAgentSession();
+		bool agentActive = _agents.HasNonIdleAgentSession();
 		bool exportActive = _exportFolderWatcher.HasActiveExports();
 		bool downloadActive = _settings.ShowDownloadActivity && _downloadFolderWatcher.HasActiveDownloads();
 		foreach (IslandWindow islandWindow in _islandWindows)
