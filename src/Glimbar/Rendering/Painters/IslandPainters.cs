@@ -14,6 +14,7 @@ internal sealed class IslandPainters
 	internal CalculatorWidgetPainter Calculator { get; }
 	internal TextWidgetPainter Text { get; }
 	internal AppTimeWidgetPainter AppTime { get; }
+	internal NetworkWidgetPainter Network { get; }
 
 	internal IslandPainters(IIslandPaintContext context)
 	{
@@ -23,12 +24,14 @@ internal sealed class IslandPainters
 		Calculator = new CalculatorWidgetPainter(context);
 		Text = new TextWidgetPainter(context);
 		AppTime = new AppTimeWidgetPainter(context);
+		Network = new NetworkWidgetPainter(context);
 		_lifecycle.Add(Note);
 		_lifecycle.Add(Todo);
 		_lifecycle.Add(Photo);
 		_lifecycle.Add(Calculator);
 		_lifecycle.Add(Text);
 		_lifecycle.Add(AppTime);
+		_lifecycle.Add(Network);
 	}
 
 	internal void ResetCaches(bool releaseSurfaces)

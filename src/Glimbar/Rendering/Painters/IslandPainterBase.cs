@@ -23,6 +23,7 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 	protected SKColor _warningOrange => Context.WarningOrange;
 	protected SKColor _dangerRed => Context.DangerRed;
 	protected SKColor _connectivityBlue => Context.ConnectivityBlue;
+	protected SKColor _removeRed => Context.RemoveRed;
 	protected ThemePalette Theme => Context.Theme;
 	protected bool ReduceMotion => Context.ReduceMotion;
 	protected bool NetworkInBits => Context.NetworkInBits;

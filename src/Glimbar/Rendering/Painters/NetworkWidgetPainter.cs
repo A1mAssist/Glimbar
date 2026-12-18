@@ -7,11 +7,11 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class NetworkWidgetPainter(IIslandPaintContext context) : WidgetPainterBase(context)
 {
-	private void DrawPingWidget(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras)
+	internal void DrawPing(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras)
 	{
 		PingStats ping = extras.Ping ?? global::Glimbar.Core.Widgets.Data.PingStats.Empty;
 		float left = bounds.Left + 12f;
@@ -30,7 +30,7 @@ public sealed partial class IslandRenderer
 		DrawText(canvas, (!ping.Last.HasValue) ? GlimbarLocalization.Translate("lost") : "ms", left + MeasureTextWidth(_monoTitleFont, latency) + 4f, bounds.Top + 31f, SKTextAlign.Left, _captionFont, _textPaint);
 		string summary = $"±{ping.Jitter.GetValueOrDefault():0}  ·  {ping.Loss:0}% {GlimbarLocalization.Translate("lost")}";
 		DrawText(canvas, summary, right, bounds.Top + 34f, SKTextAlign.Right, _captionFont, _textPaint);
-		SKRect chart = new SKRect(left, bounds.Bottom - 22f, right, bounds.Bottom - 7f);
+		SKRect chart = new(left, bounds.Bottom - 22f, right, bounds.Bottom - 7f);
 		IReadOnlyList<double?> samples = ping.Samples;
 		double chartMax = Math.Max(60.0, samples.Max() ?? 0.0);
 		float columnWidth = chart.Width / PingStats.MaxSamples;
@@ -51,7 +51,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawWebsiteStatusWidget(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras)
+	internal void DrawWebsiteStatus(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras)
 	{
 		IReadOnlyList<SiteStatus> sites = extras.Sites ?? Array.Empty<SiteStatus>();
 		if (sites.Count == 0)

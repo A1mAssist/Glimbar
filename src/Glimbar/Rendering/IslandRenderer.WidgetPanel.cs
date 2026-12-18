@@ -129,10 +129,10 @@ public sealed partial class IslandRenderer
 				DrawCurrencyWidget(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Website:
-				DrawWebsiteStatusWidget(canvas, bounds, opacity, content.Extras);
+				_painters.Network.DrawWebsiteStatus(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Ping:
-				DrawPingWidget(canvas, bounds, opacity, content.Extras);
+				_painters.Network.DrawPing(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.PlayTime:
 				_painters.AppTime.DrawGames(canvas, bounds, opacity, content.Extras);
