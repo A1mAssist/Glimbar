@@ -20,8 +20,7 @@ internal sealed partial class IslandController
 		_power.Dispose();
 		_audio.Dispose();
 		_trayIconReader.Dispose();
-		TeardownTaskbarOverlays(false);
-		DisposeRetiredShellHost();
+		_taskbarOverlays.Dispose();
 		try
 		{
 			_wallpaper.Dispose();

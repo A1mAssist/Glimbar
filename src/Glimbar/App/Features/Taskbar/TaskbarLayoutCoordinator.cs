@@ -61,6 +61,30 @@ internal sealed class TaskbarLayoutCoordinator
 	internal bool PinsDirty { get => _taskbarPinsDirty; set => _taskbarPinsDirty = value; }
 	internal double NextPinCheckAt { get => _nextTaskbarPinCheckAt; set => _nextTaskbarPinCheckAt = value; }
 
+	internal void BeginWatchingPins()
+	{
+		_taskbarPinWatcher = CreateTaskbarPinWatcher();
+		_taskbarPinsDirty = true;
+	}
+
+	internal void StopWatchingPins()
+	{
+		_taskbarPinWatcher?.Dispose();
+		_taskbarPinWatcher = null;
+	}
+
+	internal void RefreshTaskbarPins(double nowSeconds)
+	{
+		if (nowSeconds >= _nextTaskbarPinCheckAt)
+		{
+			_nextTaskbarPinCheckAt = nowSeconds + 5;
+			if (TaskbarPinStore.HasPinsChanged())
+				_taskbarPinsDirty = true;
+		}
+		if (_taskbarPinsDirty)
+			ReconcileTaskbarPins();
+	}
+
 	internal BarPins GetBarPins()
 	{
 		IReadOnlyList<TaskbarPin> source = _settingsStore.Current.TaskbarPins ?? LoadBarPins();

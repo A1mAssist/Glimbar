@@ -11,9 +11,7 @@
       "IslandController.Startup.cs",
       "IslandController.StartupSettings.cs",
       "IslandController.TaskbarActivation.cs",
-      "IslandController.TaskbarFrame.cs",
       "IslandController.TaskbarInput.cs",
-      "IslandController.TaskbarLifecycle.cs",
       "IslandController.TaskbarMenu.cs",
       "IslandController.TaskbarTooltips.cs"
     ],
@@ -44,9 +42,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 160,
-      "methods": 238,
-      "nonEmptyLines": 4443
+      "fields": 133,
+      "methods": 209,
+      "nonEmptyLines": 3820
     },
     "IslandRenderer": {
       "fields": 89,
