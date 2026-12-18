@@ -79,8 +79,9 @@ public sealed partial class IslandRenderer
 			return;
 		}
 		float midY = rect.MidY;
-		float avatarCenterX = rect.Left + 20f;
-		DrawAgentAvatar(canvas, SKRect.Create(avatarCenterX - 8f, midY - 8f, 16f, 16f), lead, false, opacity, false);
+		float avatarSize = _metrics.CompactArtSize;
+		SKRect avatar = SKRect.Create(rect.Left + _metrics.CompactArtInset, midY - avatarSize / 2f, avatarSize, avatarSize);
+		DrawAgentAvatar(canvas, avatar, lead, false, opacity, false);
 		float contentRight = rect.Right - 14f;
 		string elapsed = FormatShortDuration(panel.Now - lead.Since);
 		_textPaint.Color = GetMutedTextColor(153, opacity);
@@ -109,7 +110,7 @@ public sealed partial class IslandRenderer
 		{
 			contentRight -= 4f;
 		}
-		float textLeft = avatarCenterX + 17f;
+		float textLeft = avatar.Right + 8f;
 		string title = ((lead.Project.Length > 0) ? lead.Project : GetAgentDisplayName(lead));
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
 		string visibleTitle = EllipsizeText(title, _captionFont, MathF.Min(110f, contentRight - textLeft));

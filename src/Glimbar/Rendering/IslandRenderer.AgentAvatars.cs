@@ -14,9 +14,15 @@ public sealed partial class IslandRenderer
 	private SKColor _agentRimKey;
 	private readonly SKColor[] _agentRimColors = new SKColor[5];
 	private static readonly float[] _agentRimPositions = [0f, 0.56f, 0.72f, 0.84f, 1f];
-	private static readonly Lazy<SKPath> _claudeLogoPath = new(() => SKPath.ParseSvgPathData(IconPaths.Claude) ?? new SKPath());
-	private static readonly Lazy<SKPath> _openAiLogoPath = new(() => SKPath.ParseSvgPathData(IconPaths.OpenAi) ?? new SKPath());
-	private static readonly Lazy<SKPath> _antigravityLogoPath = new(() => SKPath.ParseSvgPathData(IconPaths.Antigravity) ?? new SKPath());
+	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _claudeLogo = new(() => CreateAgentBrandGlyph(IconPaths.Claude));
+	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _openAiLogo = new(() => CreateAgentBrandGlyph(IconPaths.OpenAi));
+	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _antigravityLogo = new(() => CreateAgentBrandGlyph(IconPaths.Antigravity));
+
+	private static (SKPath Path, SKRect Bounds) CreateAgentBrandGlyph(string pathData)
+	{
+		SKPath path = SKPath.ParseSvgPathData(pathData) ?? new SKPath();
+		return (path, path.IsEmpty ? default : path.TightBounds);
+	}
 
 	private void DrawAgentAvatar(SKCanvas canvas, SKRect rect, AgentSession session, bool isCompact, float opacity, bool showCheck)
 	{
@@ -135,11 +141,11 @@ public sealed partial class IslandRenderer
 
 	private void DrawAgentBrandGlyph(SKCanvas canvas, AgentKind kind, float centerX, float centerY, float size, SKColor color)
 	{
-		Lazy<SKPath>? source = kind switch
+		Lazy<(SKPath Path, SKRect Bounds)>? source = kind switch
 		{
-			AgentKind.Claude => _claudeLogoPath,
-			AgentKind.Codex => _openAiLogoPath,
-			AgentKind.Antigravity => _antigravityLogoPath,
+			AgentKind.Claude => _claudeLogo,
+			AgentKind.Codex => _openAiLogo,
+			AgentKind.Antigravity => _antigravityLogo,
 			_ => null
 		};
 		if (source is null)
@@ -150,12 +156,11 @@ public sealed partial class IslandRenderer
 			}
 			return;
 		}
-		SKPath path = source.Value;
+		var (path, bounds) = source.Value;
 		if (path.IsEmpty)
 		{
 			return;
 		}
-		SKRect bounds = path.Bounds;
 		float extent = MathF.Max(bounds.Width, bounds.Height);
 		if (extent <= 0f)
 		{

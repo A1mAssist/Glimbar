@@ -949,7 +949,7 @@ public sealed class CardPanelController
 			}
 			_preservePanelSelectionOnExpansion = false;
 		}
-		if (enteringExpanded && PrimaryActivity == IslandActivity.Agent && !HasMediaSession && AgentsEnabled && !preserveExplicitPanelSelection)
+		if (enteringExpanded && PrimaryActivity == IslandActivity.Agent && AgentsEnabled && !preserveExplicitPanelSelection)
 		{
 			CurrentPanel = CardPanel.Agents;
 		}
