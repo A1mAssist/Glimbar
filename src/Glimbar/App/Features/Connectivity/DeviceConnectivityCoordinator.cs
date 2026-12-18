@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Notifications;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Protocol;
 using Glimbar.Platform.Windows;
@@ -25,13 +29,12 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	private readonly RadioController _wifiRadioController = new(RadioKind.WiFi);
 	private readonly BatteryDeviceList _batteryDevices = new();
 	private readonly NotificationRateLimiter _notificationRateLimiter = new();
-	private readonly Func<double> _nowSeconds;
+	private readonly Stopwatch _uptimeStopwatch;
 	private readonly Action<Action> _post;
-	private readonly Action _invalidateIsland;
-	private readonly Action<string, string, NoticeGlyph> _notify;
-	private readonly Action<HudKind, float, string> _showHud;
-	private readonly Action<string> _openPath;
+	private readonly NotificationCoordinator _notifications;
+	private readonly HudCoordinator _hud;
 	private readonly float _batteryHudSeconds;
+	private DisplayCoordinator _display = null!;
 	private Func<ControlListKind> _activeListKind = static () => ControlListKind.None;
 	private WifiReading _wifiReading = new(WifiAccess.Looking, Array.Empty<WifiNetwork>());
 	private IReadOnlyList<PairedDevice> _pairedDevices = Array.Empty<PairedDevice>();
@@ -48,23 +51,23 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 
 	internal DeviceConnectivityCoordinator(
 		RuntimeSettingsStore settingsStore,
-		Func<double> nowSeconds,
+		Stopwatch uptimeStopwatch,
 		Action<Action> post,
-		Action invalidateIsland,
-		Action<string, string, NoticeGlyph> notify,
-		Action<HudKind, float, string> showHud,
-		Action<string> openPath,
+		NotificationCoordinator notifications,
+		HudCoordinator hud,
 		float batteryHudSeconds)
 	{
 		_settingsStore = settingsStore;
-		_nowSeconds = nowSeconds;
+		_uptimeStopwatch = uptimeStopwatch;
 		_post = post;
-		_invalidateIsland = invalidateIsland;
-		_notify = notify;
-		_showHud = showHud;
-		_openPath = openPath;
+		_notifications = notifications;
+		_hud = hud;
 		_batteryHudSeconds = batteryHudSeconds;
 	}
+
+	internal void AttachDisplay(DisplayCoordinator display) => _display = display;
+
+	private void InvalidateIsland() => _display.InvalidateIsland();
 
 	internal bool WifiOn => _wifiRadioController.IsOn;
 	internal bool WifiAvailable => _wifiRadioController.IsAvailable;
@@ -112,10 +115,10 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 		if (_pair.HasValue) return;
 		if (!network.Connected && !network.JoinsAtOnce)
 		{
-			_openPath("ms-availablenetworks:");
+			NotificationCoordinator.OpenPath("ms-availablenetworks:");
 			return;
 		}
-		_pair = new PendingPair(network.Name, network.Name, !network.Connected, _nowSeconds() + 20.3);
+		_pair = new PendingPair(network.Name, network.Name, !network.Connected, _uptimeStopwatch.Elapsed.TotalSeconds + 20.3);
 		if (network.Connected) _wifiService.Disconnect();
 		else _wifiService.Connect(network);
 		NotifyChanged();
@@ -125,7 +128,7 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	{
 		if (_pair.HasValue || !device.Switchable) return;
 		bool shouldConnect = !device.Connected;
-		_pair = new PendingPair(device.Id, device.Name, shouldConnect, _nowSeconds() + 20.3);
+		_pair = new PendingPair(device.Id, device.Name, shouldConnect, _uptimeStopwatch.Elapsed.TotalSeconds + 20.3);
 		NotifyChanged();
 		Task.Run(() =>
 		{
@@ -136,7 +139,7 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 					if (_pair is { } pending && pending.Key == device.Id)
 					{
 						_pair = null;
-						_notify(device.Name, GlimbarLocalization.Translate("Windows would not do that for this device."), NoticeGlyph.Warning);
+						_notifications.Show(device.Name, GlimbarLocalization.Translate("Windows would not do that for this device."), null, 0f, NoticeGlyph.Warning);
 						NotifyChanged();
 					}
 				});
@@ -177,9 +180,9 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 		if (_pair is { } pending && nowSeconds >= pending.Until)
 		{
 			_pair = null;
-			_notify(pending.Name, pending.Connect
+			_notifications.Show(pending.Name, pending.Connect
 				? GlimbarLocalization.Translate("It did not connect. See that it is switched on and no more than a room away.")
-				: GlimbarLocalization.Translate("It did not disconnect."), NoticeGlyph.Warning);
+				: GlimbarLocalization.Translate("It did not disconnect."), null, 0f, NoticeGlyph.Warning);
 			NotifyChanged();
 			return true;
 		}
@@ -189,7 +192,7 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	private void NotifyChanged()
 	{
 		Changed?.Invoke();
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	private void OnWifiReadingChanged(WifiReading reading) => _post(() => ApplyWifiReading(reading));
@@ -212,7 +215,7 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 			if (_pair is { } pending && pending.Key == networkKey)
 			{
 				_pair = null;
-				_notify(networkKey, message.Length > 0 ? message : GlimbarLocalization.Translate("It did not connect."), NoticeGlyph.Warning);
+				_notifications.Show(networkKey, message.Length > 0 ? message : GlimbarLocalization.Translate("It did not connect."), null, 0f, NoticeGlyph.Warning);
 				NotifyChanged();
 			}
 		});
@@ -243,14 +246,14 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 			if (canNotify && _settingsStore.Current.ShowBluetoothHud)
 			{
 				_connectedBluetoothDevice = device;
-				_showHud(bluetoothEvent == BluetoothEvent.Connected ? HudKind.DeviceConnected : HudKind.DeviceDisconnected,
+				_hud.Show(bluetoothEvent == BluetoothEvent.Connected ? HudKind.DeviceConnected : HudKind.DeviceDisconnected,
 					_batteryHudSeconds, "");
 			}
 		});
 
-	private void OnControllerBatteryChanged() => _post(_invalidateIsland);
+	private void OnControllerBatteryChanged() => _post(InvalidateIsland);
 
-	private void OnRadioStateChanged() => _post(_invalidateIsland);
+	private void OnRadioStateChanged() => _post(InvalidateIsland);
 
 	public void Dispose()
 	{

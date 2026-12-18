@@ -243,12 +243,10 @@ internal sealed class IslandRuntimeComposition
 			PostToMainThread);
 		connectivity = new DeviceConnectivityCoordinator(
 			_settingsStore,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
+			uptimeStopwatch,
 			PostToMainThread,
-			InvalidateIsland,
-			(title, body, glyph) => notifications.Show(title, body, null, 0f, glyph),
-			hud.Show,
-			OpenPath,
+			notifications,
+			hud,
 			islandMetrics.BatteryHudSeconds);
 		power = new PowerCoordinator(
 			_settingsStore,
@@ -969,6 +967,7 @@ internal sealed class IslandRuntimeComposition
 		agents.AttachCollaborators(_display);
 		power.AttachCollaborators(_display);
 		_widgets.AttachCollaborators(_display, _frameLoop.Redraw, panelSnapshot, backgroundServices);
+		connectivity.AttachDisplay(_display);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,
