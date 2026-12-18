@@ -209,13 +209,10 @@ public sealed partial class IslandRenderer
 	}
 
 	private SKPaint? _surfaceShaderPaint;
-	private ChromaCpuRasterizer? _chromaCpuRasterizer;
-	private SKBitmap? _chromaCpuBitmap;
+	private readonly ChromaCpuBitmapCache<ChromaCpuSurfaceKey> _chromaCpuSurface = new();
 	private SKBitmap? _chromaCpuMask;
 	private (SKRect Bounds, float Radius, float FlarePixels, IslandSide Side, bool HasPath,
 		int Left, int Top, int Width, int Height, SKMatrix Matrix)? _chromaCpuMaskKey;
-	private ChromaCpuSurfaceKey? _chromaCpuKey;
-	private float _chromaCpuTime = float.NaN;
 	private bool _chromaCpuTinted;
 	private bool _chromaCpuMasked;
 	private bool _chromaCpuTintApplied;
@@ -247,25 +244,21 @@ public sealed partial class IslandRenderer
 		var key = new ChromaCpuSurfaceKey(finish.Key, finish.Light, finish.Hold, deviceBounds,
 			radiusPixels, scale, flarePixels, edge, Side, rimWidth, left, top, width, height,
 			bakeTint ? _backdropPaletteVersion : 0, bakeTint, bakeTint ? tint : 0f);
-		if (_chromaCpuBitmap == null || _chromaCpuKey != key)
+		if (_chromaCpuSurface.Prepare(key, width, height))
 		{
-			_chromaCpuBitmap?.Dispose();
-			_chromaCpuBitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
-			_chromaCpuKey = key;
-			_chromaCpuTime = float.NaN;
 			_chromaCpuTinted = false;
 			_chromaCpuMasked = false;
 		}
+		SKBitmap bitmap = _chromaCpuSurface.Bitmap!;
 		bool pixelsChanged = false;
-		if (_chromaCpuTime != time)
+		if (_chromaCpuSurface.RenderedAt != time)
 		{
-			_chromaCpuRasterizer ??= new ChromaCpuRasterizer();
-			_chromaCpuRasterizer.RenderOpaque(finish, deviceBounds, radiusPixels, scale, rimWidth,
+			_chromaCpuSurface.Rasterizer.RenderOpaque(finish, deviceBounds, radiusPixels, scale, rimWidth,
 				flarePixels, edge, Side, ChromaPart.Whole, time, left, top, 1f,
-				width, height, _chromaCpuBitmap.GetPixels(), _chromaCpuBitmap.RowBytes);
+				width, height, bitmap.GetPixels(), bitmap.RowBytes);
 			_chromaCpuTinted = false;
 			_chromaCpuMasked = false;
-			_chromaCpuTime = time;
+			_chromaCpuSurface.MarkRendered(time);
 			pixelsChanged = true;
 		}
 		if (bakeTint && !_chromaCpuTinted &&
@@ -281,7 +274,7 @@ public sealed partial class IslandRenderer
 				_chromaCpuMaskKey = maskKey;
 				_chromaCpuMasked = false;
 			}
-			_chromaCpuMasked = ChromaCpuTint.Apply(_chromaCpuBitmap, _chromaTintBgra!, _chromaTintSnapshot!.Width,
+			_chromaCpuMasked = ChromaCpuTint.Apply(bitmap, _chromaTintBgra!, _chromaTintSnapshot!.Width,
 				tintOffsetX, tintOffsetY, _chromaCpuMask);
 			_chromaCpuTinted = true;
 			pixelsChanged = true;
@@ -289,7 +282,7 @@ public sealed partial class IslandRenderer
 		bool masked = bakeTint && _chromaCpuTinted && _chromaCpuMasked;
 		if (pixelsChanged)
 		{
-			_chromaCpuBitmap.NotifyPixelsChanged();
+			bitmap.NotifyPixelsChanged();
 		}
 
 		int save = canvas.Save();
@@ -303,7 +296,7 @@ public sealed partial class IslandRenderer
 					canvas.ClipPath(path, SKClipOperation.Intersect, antialias: true);
 			}
 			canvas.ResetMatrix();
-			canvas.DrawBitmap(_chromaCpuBitmap, left, top, new SKSamplingOptions(SKFilterMode.Nearest), null);
+			canvas.DrawBitmap(bitmap, left, top, new SKSamplingOptions(SKFilterMode.Nearest), null);
 			_chromaCpuTintApplied = masked;
 			return true;
 		}
@@ -315,13 +308,10 @@ public sealed partial class IslandRenderer
 
 	private void DisposeChromaCpuSurface()
 	{
-		_chromaCpuBitmap?.Dispose();
-		_chromaCpuBitmap = null;
+		_chromaCpuSurface.Dispose();
 		_chromaCpuMask?.Dispose();
 		_chromaCpuMask = null;
 		_chromaCpuMaskKey = null;
-		_chromaCpuKey = null;
-		_chromaCpuTime = float.NaN;
 		_chromaCpuTinted = false;
 		_chromaCpuMasked = false;
 		_chromaCpuTintApplied = false;
@@ -350,7 +340,7 @@ public sealed partial class IslandRenderer
 	{
 		offsetX = 0;
 		offsetY = 0;
-		if (_chromaCpuBitmap is null)
+		if (_chromaCpuSurface.Bitmap is null)
 		{
 			return false;
 		}

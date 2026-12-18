@@ -118,7 +118,7 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 	{
 		DisposeStaticFrame();
 		DisposeGarlandSnapshots();
-		DisposeChromaCpuBackdrop();
+		_chromaCpu.Dispose();
 		_outline?.Dispose();
 		_outlineBuilder.Dispose();
 		_artworkClip?.Dispose();

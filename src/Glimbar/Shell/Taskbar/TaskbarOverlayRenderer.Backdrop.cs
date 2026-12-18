@@ -14,10 +14,7 @@ public sealed partial class TaskbarOverlayRenderer
 	private readonly SKPathBuilder _outlineBuilder = new();
 	private SKPath? _outline;
 	private (SKRect Bar, bool Island, float SlotsLeft, float Extra, float? Peak, float Middle) _outlineKey;
-	private ChromaCpuRasterizer? _chromaCpuRasterizer;
-	private SKBitmap? _chromaCpuBitmap;
-	private ChromaCpuBackdropKey? _chromaCpuKey;
-	private float _chromaCpuTime = float.NaN;
+	private readonly ChromaCpuBitmapCache<ChromaCpuBackdropKey> _chromaCpu = new();
 
 	private readonly record struct ChromaCpuBackdropKey(
 		string FinishKey, float Light, float Hold, SKRect Bounds, float Radius, float Scale,
@@ -156,35 +153,21 @@ public sealed partial class TaskbarOverlayRenderer
 		float time = IslandClock.GetAnimationSeconds();
 		var key = new ChromaCpuBackdropKey(finish.Key, finish.Light, finish.Hold, shaderBounds, radius, scale,
 			flare, edgePosition, side, rim, left, top, width, height);
-		if (_chromaCpuBitmap == null || _chromaCpuKey != key)
+		_chromaCpu.Prepare(key, width, height);
+		SKBitmap bitmap = _chromaCpu.Bitmap!;
+		if (_chromaCpu.RenderedAt != time)
 		{
-			_chromaCpuBitmap?.Dispose();
-			_chromaCpuBitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
-			_chromaCpuKey = key;
-			_chromaCpuTime = float.NaN;
-		}
-		if (_chromaCpuTime != time)
-		{
-			_chromaCpuRasterizer ??= new ChromaCpuRasterizer();
-			_chromaCpuRasterizer.RenderOpaque(finish, shaderBounds, radius, scale, rim, flare, edgePosition,
+			_chromaCpu.Rasterizer.RenderOpaque(finish, shaderBounds, radius, scale, rim, flare, edgePosition,
 				side, ChromaPart.Whole, time, left, top, 1f, width, height,
-				_chromaCpuBitmap.GetPixels(), _chromaCpuBitmap.RowBytes);
-			_chromaCpuBitmap.NotifyPixelsChanged();
-			_chromaCpuTime = time;
+				bitmap.GetPixels(), bitmap.RowBytes);
+			bitmap.NotifyPixelsChanged();
+			_chromaCpu.MarkRendered(time);
 		}
 		using var restore = new CanvasState(canvas);
 		canvas.ClipPath(outline, SKClipOperation.Intersect, antialias: true);
 		canvas.ResetMatrix();
-		canvas.DrawBitmap(_chromaCpuBitmap, left, top, new SKSamplingOptions(SKFilterMode.Nearest), null);
+		canvas.DrawBitmap(bitmap, left, top, new SKSamplingOptions(SKFilterMode.Nearest), null);
 		return true;
-	}
-
-	private void DisposeChromaCpuBackdrop()
-	{
-		_chromaCpuBitmap?.Dispose();
-		_chromaCpuBitmap = null;
-		_chromaCpuKey = null;
-		_chromaCpuTime = float.NaN;
 	}
 
 	private float ExtendPastScreenEdge(ref SKRect bounds, float radius)
