@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Glimbar.App.Features.AltTab;
+using Glimbar.App.Features.Diagnostics;
+using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Media;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Security;
 using Glimbar.Core.Taskbar;
@@ -15,30 +19,23 @@ namespace Glimbar.App.Features.Taskbar;
 internal sealed class TaskbarPreviewCoordinator
 {
 	private readonly Func<AppSettings> _settings;
-	private readonly Func<TaskbarOverlayController?> _primaryTaskbarOverlay;
-	private readonly IReadOnlyList<TaskbarOverlayController> _secondaryTaskbarOverlays;
-	private readonly Func<TaskbarOverlayController?> _activeTaskbarOverlay;
-	private readonly Func<TaskbarOverlayController, TaskbarScene?> _getTaskbarScene;
+  private readonly TaskbarOverlayCoordinator _taskbarOverlays;
+  private readonly TaskbarSceneCoordinator _taskbarScenes;
+  private readonly TaskbarLayoutCoordinator _taskbarLayout;
+  private readonly TaskbarMenuCoordinator _taskbarMenu;
+  private readonly TaskbarInputCoordinator _taskbarInput;
+  private readonly AltTabRingCoordinator _altTabRing;
+  private readonly HudCoordinator _hud;
+  private readonly MediaCoordinator _media;
+  private readonly PerformanceDiagnosticsCoordinator _performance;
 	private readonly Func<bool> _reduceMotion;
 	private readonly Func<nint> _islandOverlayHandle;
 	private readonly Func<double> _uptimeSeconds;
-	private readonly Func<bool> _altTabSelecting;
-	private readonly Func<bool> _hasTaskbarDraggingPin;
-	private readonly Func<bool> _taskbarMenuOpen;
 	private readonly Func<bool> _hasVisibleFullscreenIsland;
 	private readonly Func<bool> _hasForegroundFullscreenContent;
 	private readonly Action<Action> _postToMainThread;
 	private readonly Action _invalidateIsland;
-	private readonly Action<int, Action> _runAfterDelay;
-	private readonly Action<nint> _closeTaskWindow;
-	private readonly Action<TaskbarApp> _activateTaskbarApp;
-	private readonly Action _ensureTaskbarShellHost;
-	private readonly Func<MediaSnapshot> _mediaSnapshot;
-	private readonly Action _skipPrevious;
-	private readonly Action _togglePlayPause;
-	private readonly Action _skipNext;
-	private readonly Func<bool> _shouldCaptureTaskbarGlass;
-	private readonly Func<double> _motionFrameStepSeconds;
+  private readonly Action _ensureTaskbarShellHost;
 	private readonly Func<bool> _isOnBatteryPower;
 
 	private readonly HysteresisLabel _hoverLabel = new();
@@ -51,57 +48,43 @@ internal sealed class TaskbarPreviewCoordinator
 
 	internal TaskbarPreviewCoordinator(
 		Func<AppSettings> settings,
-		Func<TaskbarOverlayController?> primaryTaskbarOverlay,
-		IReadOnlyList<TaskbarOverlayController> secondaryTaskbarOverlays,
-		Func<TaskbarOverlayController?> activeTaskbarOverlay,
-		Func<TaskbarOverlayController, TaskbarScene?> getTaskbarScene,
+    TaskbarOverlayCoordinator taskbarOverlays,
+    TaskbarSceneCoordinator taskbarScenes,
+    TaskbarLayoutCoordinator taskbarLayout,
+    TaskbarMenuCoordinator taskbarMenu,
+    TaskbarInputCoordinator taskbarInput,
+    AltTabRingCoordinator altTabRing,
+    HudCoordinator hud,
+    MediaCoordinator media,
+    PerformanceDiagnosticsCoordinator performance,
 		Func<bool> reduceMotion,
 		Func<nint> islandOverlayHandle,
 		Func<double> uptimeSeconds,
-		Func<bool> altTabSelecting,
-		Func<bool> hasTaskbarDraggingPin,
-		Func<bool> taskbarMenuOpen,
 		Func<bool> hasVisibleFullscreenIsland,
 		Func<bool> hasForegroundFullscreenContent,
 		Action<Action> postToMainThread,
 		Action invalidateIsland,
-		Action<int, Action> runAfterDelay,
-		Action<nint> closeTaskWindow,
-		Action<TaskbarApp> activateTaskbarApp,
-		Action ensureTaskbarShellHost,
-		Func<MediaSnapshot> mediaSnapshot,
-		Action skipPrevious,
-		Action togglePlayPause,
-		Action skipNext,
-		Func<bool> shouldCaptureTaskbarGlass,
-		Func<double> motionFrameStepSeconds,
+    Action ensureTaskbarShellHost,
 		Func<bool> isOnBatteryPower)
 	{
 		_settings = settings;
-		_primaryTaskbarOverlay = primaryTaskbarOverlay;
-		_secondaryTaskbarOverlays = secondaryTaskbarOverlays;
-		_activeTaskbarOverlay = activeTaskbarOverlay;
-		_getTaskbarScene = getTaskbarScene;
+    _taskbarOverlays = taskbarOverlays;
+    _taskbarScenes = taskbarScenes;
+    _taskbarLayout = taskbarLayout;
+    _taskbarMenu = taskbarMenu;
+    _taskbarInput = taskbarInput;
+    _altTabRing = altTabRing;
+    _hud = hud;
+    _media = media;
+    _performance = performance;
 		_reduceMotion = reduceMotion;
 		_islandOverlayHandle = islandOverlayHandle;
 		_uptimeSeconds = uptimeSeconds;
-		_altTabSelecting = altTabSelecting;
-		_hasTaskbarDraggingPin = hasTaskbarDraggingPin;
-		_taskbarMenuOpen = taskbarMenuOpen;
 		_hasVisibleFullscreenIsland = hasVisibleFullscreenIsland;
 		_hasForegroundFullscreenContent = hasForegroundFullscreenContent;
 		_postToMainThread = postToMainThread;
 		_invalidateIsland = invalidateIsland;
-		_runAfterDelay = runAfterDelay;
-		_closeTaskWindow = closeTaskWindow;
-		_activateTaskbarApp = activateTaskbarApp;
-		_ensureTaskbarShellHost = ensureTaskbarShellHost;
-		_mediaSnapshot = mediaSnapshot;
-		_skipPrevious = skipPrevious;
-		_togglePlayPause = togglePlayPause;
-		_skipNext = skipNext;
-		_shouldCaptureTaskbarGlass = shouldCaptureTaskbarGlass;
-		_motionFrameStepSeconds = motionFrameStepSeconds;
+    _ensureTaskbarShellHost = ensureTaskbarShellHost;
 		_isOnBatteryPower = isOnBatteryPower;
 	}
 
@@ -109,7 +92,7 @@ internal sealed class TaskbarPreviewCoordinator
 
 	internal PreviewTarget? ActiveTarget => _activePreviewTarget;
 
-	private bool CanAttemptTaskbarPreview() => _settings().TaskbarPreviews && _primaryTaskbarOverlay() != null
+  private bool CanAttemptTaskbarPreview() => _settings().TaskbarPreviews && _taskbarOverlays.PrimaryOverlay != null
 		&& _uptimeSeconds() >= _previewRetryAt;
 
 	internal static string BuildPreviewKey(TaskbarOverlayController bar, string appKey)
@@ -142,13 +125,13 @@ internal sealed class TaskbarPreviewCoordinator
 				_activePreviewTarget = null;
 
 			var hovered = GetHoveredPreviewTarget();
-			if (hasOpenFlyout || _altTabSelecting() || _hasTaskbarDraggingPin())
+      if (hasOpenFlyout || _altTabRing.IsSelecting || _taskbarLayout.HasTaskbarDraggingPin())
 			{
 				_hoverLabel.Reset();
 				hovered = null;
 			}
 
-			string? key = _taskbarMenuOpen()
+      string? key = _taskbarMenu.IsOpen
 				? _hoverLabel.ClearAndRestartDelay(nowSeconds)
 				: _hoverLabel.UpdateHover(nowSeconds, hovered?.Key, _taskbarPreviewController?.IsPointerOverPreview() ?? false);
 			UpdateTaskbarPreviewTarget(hovered, key);
@@ -214,7 +197,7 @@ internal sealed class TaskbarPreviewCoordinator
 
 			stop = true;
 			var slot = bar.GetSlot(slotIndex);
-			if (slot.Kind != TaskbarSlotKind.App || _getTaskbarScene(bar) is not { } scene || slot.Index >= scene.Apps.Count)
+      if (slot.Kind != TaskbarSlotKind.App || _taskbarScenes.GetScene(bar) is not { } scene || slot.Index >= scene.Apps.Count)
 				return null;
 
 			var app = scene.Apps[slot.Index];
@@ -222,13 +205,13 @@ internal sealed class TaskbarPreviewCoordinator
 				: new PreviewTarget(BuildPreviewKey(bar, app.AppKey), bar, app.AppKey, bar.GetPreviewAnchor(slotIndex));
 		}
 
-		if (_primaryTaskbarOverlay() is { } primary)
+    if (_taskbarOverlays.PrimaryOverlay is { } primary)
 		{
 			PreviewTarget? target = Check(primary, out bool stop);
 			if (stop)
 				return target;
 		}
-		foreach (var bar in _secondaryTaskbarOverlays)
+    foreach (var bar in _taskbarOverlays.SecondaryOverlays)
 		{
 			PreviewTarget? target = Check(bar, out bool stop);
 			if (stop)
@@ -239,9 +222,9 @@ internal sealed class TaskbarPreviewCoordinator
 
 	private bool IsTaskbarOverlay(TaskbarOverlayController bar)
 	{
-		if (ReferenceEquals(bar, _primaryTaskbarOverlay()))
+    if (ReferenceEquals(bar, _taskbarOverlays.PrimaryOverlay))
 			return true;
-		foreach (var overlay in _secondaryTaskbarOverlays)
+    foreach (var overlay in _taskbarOverlays.SecondaryOverlays)
 			if (ReferenceEquals(overlay, bar))
 				return true;
 		return false;
@@ -250,7 +233,7 @@ internal sealed class TaskbarPreviewCoordinator
 	private bool TryShowPreview(PreviewTarget target)
 	{
 		var bar = target.Bar;
-		if (bar.IsHidden() || !IsTaskbarOverlay(bar) || _getTaskbarScene(bar) is not { } scene)
+    if (bar.IsHidden() || !IsTaskbarOverlay(bar) || _taskbarScenes.GetScene(bar) is not { } scene)
 			return false;
 
 		int appIndex = IndexOfTaskbarApp(scene, target.AppKey);
@@ -266,13 +249,13 @@ internal sealed class TaskbarPreviewCoordinator
 			preview.RequestRedraw();
 		}
 		AppSettings settings = _settings();
-		preview.ConfigureCapture(_shouldCaptureTaskbarGlass(), PerformanceBudget.ClampFrameInterval(
-			_motionFrameStepSeconds(), false, settings.Motion, _isOnBatteryPower()));
+    preview.ConfigureCapture(_taskbarLayout.ShouldCaptureTaskbarGlass(), PerformanceBudget.ClampFrameInterval(
+      _performance.GetMotionFrameStepIntervalSeconds(), false, settings.Motion, _isOnBatteryPower()));
 
 		var windows = app.Windows.Select(window => new PreviewWindow(window.Handle,
 			window.Title.Length > 0 ? window.Title : app.Name, window.IsActive,
 			TaskbarActivator.IsMinimized(window.Handle) || _taskbarPreviewPeek?.IsHoldingMinimized(window.Handle) == true)).ToList();
-		var media = _mediaSnapshot();
+    var media = _media.Session.Snapshot;
 		PreviewMediaControls? mediaControls = media.HasSession
 			&& MediaMatchesTaskbarApp(app.AppKey, media.AppId)
 			? new PreviewMediaControls(media.IsPlaying, media.CanSkipPrevious, media.CanSkipNext)
@@ -364,13 +347,13 @@ internal sealed class TaskbarPreviewCoordinator
 		switch (action)
 		{
 			case PreviewAction.Previous:
-				_skipPrevious();
+        _media.Session.SkipPrevious();
 				break;
 			case PreviewAction.PlayPause:
-				_togglePlayPause();
+        _media.Session.TogglePlayPause();
 				break;
 			case PreviewAction.Next:
-				_skipNext();
+        _media.Session.SkipNext();
 				break;
 		}
 		_invalidateIsland();
@@ -388,9 +371,9 @@ internal sealed class TaskbarPreviewCoordinator
 
 	private void SetTaskbarPreviewHighlight(TaskbarOverlayController? owner, int appIndex)
 	{
-		if (_primaryTaskbarOverlay() is { } primary)
+    if (_taskbarOverlays.PrimaryOverlay is { } primary)
 			SetTaskbarPreviewHighlight(primary, owner, appIndex);
-		foreach (var bar in _secondaryTaskbarOverlays)
+    foreach (var bar in _taskbarOverlays.SecondaryOverlays)
 			SetTaskbarPreviewHighlight(bar, owner, appIndex);
 	}
 
@@ -420,16 +403,16 @@ internal sealed class TaskbarPreviewCoordinator
 
 	internal void HandleTaskbarAppHover(TaskbarApp app)
 	{
-		if (!CanAttemptTaskbarPreview() || _activeTaskbarOverlay() is not { } bar)
+    if (!CanAttemptTaskbarPreview() || _taskbarOverlays.ActiveOverlay is not { } bar)
 		{
-			_activateTaskbarApp(app);
+      _taskbarInput.ActivateTaskbarApp(app);
 			return;
 		}
 
 		string key = BuildPreviewKey(bar, app.AppKey);
 		if (app.Windows.Count > 1)
 		{
-			int slotIndex = bar.FindSlotForApp(IndexOfTaskbarApp(_getTaskbarScene(bar)!, app.AppKey));
+      int slotIndex = bar.FindSlotForApp(IndexOfTaskbarApp(_taskbarScenes.GetScene(bar)!, app.AppKey));
 			if (slotIndex >= 0)
 			{
 				if (_hoverLabel.ToggleForcedLabel(key, _uptimeSeconds()))
@@ -442,7 +425,7 @@ internal sealed class TaskbarPreviewCoordinator
 		}
 		_hoverLabel.SuppressLabel(key);
 		ClearTaskbarPreview(immediate: false);
-		_activateTaskbarApp(app);
+    _taskbarInput.ActivateTaskbarApp(app);
 	}
 
 	internal void ResetTaskbarHover(string? title = null)
@@ -464,8 +447,8 @@ internal sealed class TaskbarPreviewCoordinator
 	private void HandlePreviewWindowClosed(nint windowHandle)
 	{
 		_taskbarPreviewController?.ClosePreviewWindow(windowHandle);
-		_closeTaskWindow(windowHandle);
-		_runAfterDelay(3000, () =>
+    _taskbarOverlays.ShellHost?.CloseTaskWindow(windowHandle);
+    _hud.RunAfterDelay(3000, () =>
 		{
 			_taskbarPreviewController?.ResolvePreviewWindowClose(windowHandle);
 			_invalidateIsland();

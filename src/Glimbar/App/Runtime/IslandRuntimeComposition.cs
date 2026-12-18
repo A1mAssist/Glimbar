@@ -639,30 +639,23 @@ internal sealed class IslandRuntimeComposition
 			});
 		_taskbarPreviews = new TaskbarPreviewCoordinator(
 			() => _settings,
-			() => _primaryTaskbarOverlay,
-			_secondaryTaskbarOverlays,
-			() => ActiveTaskbarOverlay,
-			bar => _taskbarScenes.GetScene(bar),
+			_taskbarOverlays,
+			_taskbarScenes,
+			_taskbarLayout,
+			taskbarMenu,
+			taskbarInput,
+			altTabRing,
+			hud,
+			_media,
+			performance,
 			() => IslandWindow.PanelController.ReduceMotion,
 			() => IslandWindow.Overlay.Handle,
 			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			() => altTabRing.IsSelecting,
-			HasTaskbarDraggingPin,
-			() => taskbarMenu!.IsOpen,
 			HasVisibleFullscreenIsland,
 			HasForegroundFullscreenContent,
 			PostToMainThread,
 			InvalidateIsland,
-			hud.RunAfterDelay,
-			windowHandle => _taskbarShellHost?.CloseTaskWindow(windowHandle),
-			taskbarInput.ActivateTaskbarApp,
 			() => EnsureTaskbarShellHost(),
-			() => _mediaSession.Snapshot,
-			() => _mediaSession.SkipPrevious(),
-			() => _mediaSession.TogglePlayPause(),
-			() => _mediaSession.SkipNext(),
-			ShouldCaptureTaskbarGlass,
-			() => performance.GetMotionFrameStepIntervalSeconds(),
 			IsOnBatteryPower);
 		taskbarTooltips = new TaskbarTooltipCoordinator(
 			() => _settings,
@@ -1326,8 +1319,6 @@ internal sealed class IslandRuntimeComposition
 	private bool UsesIslandTaskbarStyle() => _taskbarLayout.UsesIslandTaskbarStyle();
 
 	private TaskbarOverlayList GetTaskbarOverlays() => _taskbarLayout.GetTaskbarOverlays();
-
-	private bool HasTaskbarDraggingPin() => _taskbarLayout.HasTaskbarDraggingPin();
 
 	private bool ShouldUseCustomTaskbar() => _taskbarLayout.ShouldUseCustomTaskbar();
 
