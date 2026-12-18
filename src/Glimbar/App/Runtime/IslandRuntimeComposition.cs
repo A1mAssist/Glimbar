@@ -110,13 +110,9 @@ internal sealed class IslandRuntimeComposition
 		var islandMetrics = IslandMetrics.Default;
 		IslandPanelState panelState = new(_islandWindows);
 		LiquidMorphService liquidMorph = new();
-		_ = StartupProfiler.RecordCheckpointAndContinue("fields begin");
 		var trayIconReader = new TrayIconReader();
 		var taskbarGuard = new TaskbarGuard();
-		_ = StartupProfiler.RecordCheckpointAndContinue("media, tray, audio, OSD, taskbar, power");
 		var displayBrightnessController = new DisplayBrightnessController();
-		_ = StartupProfiler.RecordCheckpointAndContinue("brightness, bluetooth, dongles, radios");
-		_ = StartupProfiler.RecordCheckpointAndContinue("notifications");
 		var globalHotkeyService = new GlobalHotkeyService();
 		var calendarSubscriptionService = new CalendarSubscriptionService();
 		var weatherService = new WeatherService();
@@ -159,15 +155,10 @@ internal sealed class IslandRuntimeComposition
 		BackgroundServicesCoordinator backgroundServices = null!;
 		LiveActivityCoordinator activity = null!;
 		SettingsPreferencesCoordinator settingsPreferences = null!;
-		_ = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 		var screenTimeTracker = new ScreenTimeTracker(Path.Combine(GlimbarAppDataPaths.RoamingDirectory, "screen-time.json"));
-		_ = StartupProfiler.RecordCheckpointAndContinue("screen time, lyrics, stats, fps, mic, sound check");
 		var privacyConsentMonitor = new PrivacyConsentMonitor();
 		var shareSheetService = new ShareSheetService();
 		var uptimeStopwatch = Stopwatch.StartNew();
-		_ = StartupProfiler.RecordCheckpointAndContinue("downloads, privacy, camera, share, call, timer and the rest to here");
-		_ = StartupProfiler.RecordCheckpointAndContinue("notices and widgets");
-		_ = StartupProfiler.RecordCheckpointAndContinue("music app, thumbnails and the rest to here");
 		_settingsCoordinator = new SettingsCoordinator(
 			RuntimeSettingsStore.LoadStartupSettings(),
 			_islandWindows,
@@ -324,7 +315,7 @@ internal sealed class IslandRuntimeComposition
 			weatherService,
 			power,
 			calendarSubscriptionService);
-		StartupProfiler.RecordCheckpoint("App's fields made");
+		StartupProfiler.RecordCheckpoint("runtime built");
 		altTabRing = new AltTabRingCoordinator(
 			_settingsStore,
 			_islandWindows);
