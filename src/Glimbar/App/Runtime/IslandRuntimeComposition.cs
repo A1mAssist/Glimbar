@@ -629,26 +629,15 @@ internal sealed class IslandRuntimeComposition
 			OpenPath,
 			path => shelf.AddIncomingFile(path));
 		phoneShare = new PhoneShareCoordinator(
-			() => _settings,
-			() => demo.Mode,
-			() => shelf.ItemsSnapshot,
-			() => clipboard.HistoryEntries,
-			() => clipboard.CurrentEntryKey,
+			_settingsCoordinator,
+			shelf,
+			clipboard,
+			notifications,
+			performance,
 			islandMetrics.ExpandedWidth,
 			liquidMorph,
-			OpenPath,
 			PostToMainThread,
-			InvalidateIsland,
-			settings => settingsPreferences!.ReplaceSettings(settings),
-			(title, message, glyph) => notifications.Show(title, message, null, 0f, glyph),
-			drawer =>
-			{
-				settingsPreferences!.ApplyPhoneDrawerTheme(drawer, _settingsCoordinator.Current);
-				(bool On, double Fps) glass = performance.GlassCaptureState;
-				drawer.SetGlassEffect(glass.On, glass.Fps);
-			},
-			path => shelf.EnqueuePhoneFile(path),
-			text => clipboard.EnqueueIncomingText(text));
+			InvalidateIsland);
 		demo = new DemoCoordinator(
 			() => _settings,
 			_settingsCoordinator,
@@ -1010,6 +999,7 @@ internal sealed class IslandRuntimeComposition
 			() => _frameLoop!.Redraw.Request(),
 			window => _lifecycle!.ApplyAccessibilitySettings(window),
 			backgroundServices);
+		phoneShare.AttachCollaborators(demo, settingsPreferences);
 		_frameLoop = new FrameLoopCoordinator(
 			_settingsStore,
 			_islandWindows,

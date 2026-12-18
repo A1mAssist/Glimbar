@@ -2,6 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using Glimbar.App.Features.Clipboard;
+using Glimbar.App.Features.Demo;
+using Glimbar.App.Features.Diagnostics;
+using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.Settings;
+using Glimbar.App.Features.Shelf;
 using Glimbar.Core.UiSupport;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Windows;
@@ -18,21 +24,18 @@ internal sealed class PhoneShareCoordinator : IDisposable
 {
 	private readonly PhoneShareServer _server = new();
 	private readonly Lazy<PhoneShareState> _demoState = new(PhoneShareServer.CreateDemoState);
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<string?> _demoMode;
-	private readonly Func<IReadOnlyList<ShelfItem>> _shelfItems;
-	private readonly Func<IReadOnlyList<ClipboardEntry>> _clipboardEntries;
-	private readonly Func<string?> _clipboardCurrent;
+	private readonly SettingsCoordinator _settingsCoordinator;
+	private readonly ShelfCoordinator _shelf;
+	private readonly ClipboardCoordinator _clipboard;
+	private readonly NotificationCoordinator _notifications;
+	private readonly PerformanceDiagnosticsCoordinator _performance;
 	private readonly float _expandedWidth;
 	private readonly LiquidMorphService _liquidMorph;
-	private readonly Action<string> _openPath;
 	private readonly Action<Action> _post;
 	private readonly Action _invalidateIsland;
-	private readonly Action<AppSettings> _replaceSettings;
-	private readonly Action<string, string, NoticeGlyph> _notify;
-	private readonly Action<PhoneDrawerWidget> _styleDrawer;
-	private readonly Action<string> _onFileReceived;
-	private readonly Action<string> _onTextReceived;
+	// Built later in composition; sharing is wired by the lifecycle after all are constructed.
+	private DemoCoordinator _demo = null!;
+	private SettingsPreferencesCoordinator _settingsPreferences = null!;
 	private PhoneDrawerWidget? _drawer;
 	private bool _receiving;
 	private volatile PhoneViewSnapshot _viewSnapshot = PhoneViewSnapshot.Empty;
@@ -43,37 +46,31 @@ internal sealed class PhoneShareCoordinator : IDisposable
 	private bool _wired;
 
 	internal PhoneShareCoordinator(
-		Func<AppSettings> settings,
-		Func<string?> demoMode,
-		Func<IReadOnlyList<ShelfItem>> shelfItems,
-		Func<IReadOnlyList<ClipboardEntry>> clipboardEntries,
-		Func<string?> clipboardCurrent,
+		SettingsCoordinator settingsCoordinator,
+		ShelfCoordinator shelf,
+		ClipboardCoordinator clipboard,
+		NotificationCoordinator notifications,
+		PerformanceDiagnosticsCoordinator performance,
 		float expandedWidth,
 		LiquidMorphService liquidMorph,
-		Action<string> openPath,
 		Action<Action> post,
-		Action invalidateIsland,
-		Action<AppSettings> replaceSettings,
-		Action<string, string, NoticeGlyph> notify,
-		Action<PhoneDrawerWidget> styleDrawer,
-		Action<string> onFileReceived,
-		Action<string> onTextReceived)
+		Action invalidateIsland)
 	{
-		_settings = settings;
-		_demoMode = demoMode;
-		_shelfItems = shelfItems;
-		_clipboardEntries = clipboardEntries;
-		_clipboardCurrent = clipboardCurrent;
+		_settingsCoordinator = settingsCoordinator;
+		_shelf = shelf;
+		_clipboard = clipboard;
+		_notifications = notifications;
+		_performance = performance;
 		_expandedWidth = expandedWidth;
 		_liquidMorph = liquidMorph;
-		_openPath = openPath;
 		_post = post;
 		_invalidateIsland = invalidateIsland;
-		_replaceSettings = replaceSettings;
-		_notify = notify;
-		_styleDrawer = styleDrawer;
-		_onFileReceived = onFileReceived;
-		_onTextReceived = onTextReceived;
+	}
+
+	internal void AttachCollaborators(DemoCoordinator demo, SettingsPreferencesCoordinator settingsPreferences)
+	{
+		_demo = demo;
+		_settingsPreferences = settingsPreferences;
 	}
 
 	internal bool Receiving => _receiving;
@@ -87,12 +84,12 @@ internal sealed class PhoneShareCoordinator : IDisposable
 		_server.StatusChanged += _invalidateIsland;
 		_server.FileReceived += path =>
 		{
-			_onFileReceived(path);
+			_shelf.EnqueuePhoneFile(path);
 			_invalidateIsland();
 		};
 		_server.TextReceived += text =>
 		{
-			_onTextReceived(text);
+			_clipboard.EnqueueIncomingText(text);
 			_invalidateIsland();
 		};
 	}
@@ -101,9 +98,11 @@ internal sealed class PhoneShareCoordinator : IDisposable
 	{
 		if (_drawer is { } existing)
 			return existing;
-		PhoneDrawerWidget drawer = new(() => _viewSnapshot, () => _openPath("ms-settings:network-status"),
+		PhoneDrawerWidget drawer = new(() => _viewSnapshot, () => NotificationCoordinator.OpenPath("ms-settings:network-status"),
 			ToggleSharing, _expandedWidth, _liquidMorph);
-		_styleDrawer(drawer);
+		_settingsPreferences.ApplyPhoneDrawerTheme(drawer, _settingsCoordinator.Current);
+		(bool On, double Fps) glass = _performance.GlassCaptureState;
+		drawer.SetGlassEffect(glass.On, glass.Fps);
 		drawer.Closed += () =>
 		{
 			if (!drawer.IsOpen())
@@ -126,7 +125,7 @@ internal sealed class PhoneShareCoordinator : IDisposable
 
 	internal PhoneShareState GetShareState()
 	{
-		AppSettings settings = _settings();
+		AppSettings settings = _settingsCoordinator.Current;
 		if (!_server.Active)
 			return PhoneShareState.Empty;
 		return new PhoneShareState(true, _server.Url, _server.QrModules, _server.Downloads, _server.Uploads,
@@ -135,7 +134,7 @@ internal sealed class PhoneShareCoordinator : IDisposable
 
 	internal PhonePageExtras GetPageExtras()
 	{
-		AppSettings settings = _settings();
+		AppSettings settings = _settingsCoordinator.Current;
 		SKColor color = ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom).Accent;
 		return new PhonePageExtras(Environment.MachineName, $"#{color.Red:X2}{color.Green:X2}{color.Blue:X2}",
 			settings.PhoneShare && settings.PhoneShareCopiedText ? _clipboardProcesses : null);
@@ -149,8 +148,8 @@ internal sealed class PhoneShareCoordinator : IDisposable
 
 	internal void RefreshClipboard()
 	{
-		AppSettings settings = _settings();
-		_clipboardProcesses = ClipboardSnapshot(settings, _server.Active, _clipboardEntries(), _clipboardCurrent());
+		AppSettings settings = _settingsCoordinator.Current;
+		_clipboardProcesses = ClipboardSnapshot(settings, _server.Active, _clipboard.HistoryEntries, _clipboard.CurrentEntryKey);
 	}
 
 	internal static string[] ClipboardSnapshot(AppSettings settings, bool active,
@@ -167,22 +166,22 @@ internal sealed class PhoneShareCoordinator : IDisposable
 	{
 		_post(() =>
 		{
-			AppSettings settings = _settings();
-			_replaceSettings(settings with { PhoneShareCopiedText = !settings.PhoneShareCopiedText });
+			AppSettings settings = _settingsCoordinator.Current;
+			_settingsPreferences.ReplaceSettings(settings with { PhoneShareCopiedText = !settings.PhoneShareCopiedText });
 			_viewSnapshot = GetViewSnapshot();
 			_drawer?.RequestRender();
 		});
 	}
 
-	private PhoneViewSnapshot GetViewSnapshot() => new(GetViewState(), _shelfItems());
+	private PhoneViewSnapshot GetViewSnapshot() => new(GetViewState(), _shelf.ItemsSnapshot);
 
 	private PhoneShareState GetViewState()
 	{
-		if (_demoMode() != "phone")
+		if (_demo.Mode != "phone")
 			return GetShareState();
 		PhoneShareState value = _demoState.Value;
 		value.Receiving = _receiving;
-		value.ClipboardOnPhone = _settings().PhoneShareCopiedText;
+		value.ClipboardOnPhone = _settingsCoordinator.Current.PhoneShareCopiedText;
 		return value;
 	}
 
@@ -190,12 +189,12 @@ internal sealed class PhoneShareCoordinator : IDisposable
 	{
 		_receiving = sharing;
 		Interlocked.Increment(ref _viewVersion);
-		if (!_server.Active && _demoMode() != "phone")
+		if (!_server.Active && _demo.Mode != "phone")
 		{
-			if (!_server.TryStart(() => _shelfItems(), GetPageExtras))
+			if (!_server.TryStart(() => _shelf.ItemsSnapshot, GetPageExtras))
 			{
-				_notify(GlimbarLocalization.Translate("Send to phone"),
-					GlimbarLocalization.Translate("No Wi-Fi or Ethernet network to share on."), NoticeGlyph.Phone);
+				_notifications.Show(GlimbarLocalization.Translate("Send to phone"),
+					GlimbarLocalization.Translate("No Wi-Fi or Ethernet network to share on."), null, 0f, NoticeGlyph.Phone);
 				return;
 			}
 			_startedAt = nowSeconds;
@@ -213,19 +212,19 @@ internal sealed class PhoneShareCoordinator : IDisposable
 
 	internal void Tick(double nowSeconds)
 	{
-		AppSettings settings = _settings();
+		AppSettings settings = _settingsCoordinator.Current;
 		if (_server.Active && (nowSeconds - _startedAt > 900.0 || !settings.PhoneShare))
 		{
 			bool expired = nowSeconds - _startedAt > 900.0;
 			Stop();
 			if (expired)
-				_notify(GlimbarLocalization.Translate("Send to phone"),
-					GlimbarLocalization.Translate("The code expired after 15 minutes."), NoticeGlyph.Phone);
+				_notifications.Show(GlimbarLocalization.Translate("Send to phone"),
+					GlimbarLocalization.Translate("The code expired after 15 minutes."), null, 0f, NoticeGlyph.Phone);
 		}
 		PhoneDrawerWidget? drawer = _drawer;
 		if (drawer == null)
 			return;
-		if (!_server.Active && _demoMode() != "phone")
+		if (!_server.Active && _demo.Mode != "phone")
 		{
 			if (drawer.IsOpen())
 				drawer.Close();
@@ -234,7 +233,7 @@ internal sealed class PhoneShareCoordinator : IDisposable
 		}
 		PhoneViewSnapshot previous = _viewSnapshot;
 		PhoneShareState state = GetViewState();
-		IReadOnlyList<ShelfItem> shelf = _shelfItems();
+		IReadOnlyList<ShelfItem> shelf = _shelf.ItemsSnapshot;
 		if (state != previous.State || shelf != previous.Shelf)
 		{
 			_viewSnapshot = new PhoneViewSnapshot(state, shelf);
