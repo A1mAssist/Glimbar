@@ -98,20 +98,16 @@
       "IslandController.cs"
     ],
     "IslandRenderer": [
-      "IslandRenderer.Ambience.cs",
-      "IslandRenderer.AmbienceField.cs",
       "IslandRenderer.Animation.cs",
       "IslandRenderer.AxisRect.cs",
       "IslandRenderer.BarFrame.cs",
       "IslandRenderer.Buttons.cs",
       "IslandRenderer.CompactMedia.cs",
       "IslandRenderer.Companion.cs",
-      "IslandRenderer.EmberParticle.cs",
       "IslandRenderer.FileTypes.cs",
       "IslandRenderer.Fonts.cs",
       "IslandRenderer.Frame.cs",
       "IslandRenderer.Geometry.cs",
-      "IslandRenderer.HeartProgress.cs",
       "IslandRenderer.HitTesting.cs",
       "IslandRenderer.Hud.cs",
       "IslandRenderer.Images.cs",
@@ -131,7 +127,6 @@
       "IslandRenderer.OpenNotice.cs",
       "IslandRenderer.Palette.cs",
       "IslandRenderer.PanelTabs.cs",
-      "IslandRenderer.ProgressStyles.cs",
       "IslandRenderer.SharedDrawing.cs",
       "IslandRenderer.Shelf.cs",
       "IslandRenderer.ShelfPreviews.cs",
@@ -158,9 +153,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 298,
-      "methods": 458,
-      "nonEmptyLines": 9091
+      "fields": 263,
+      "methods": 439,
+      "nonEmptyLines": 8365
     }
   }
 }

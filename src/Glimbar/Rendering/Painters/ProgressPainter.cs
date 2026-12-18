@@ -1,13 +1,29 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Threading;
 using Glimbar.Core.Media.Lyrics;
 using SkiaSharp;
+using BarFrame = Glimbar.Rendering.IslandRenderer.BarFrame;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class ProgressPainter(IIslandPaintContext context) : IslandPainterBase(context)
 {
+	private struct EmberParticle
+	{
+		public float OffsetX;
+
+		public float OffsetY;
+
+		public float VelocityX;
+
+		public float VelocityY;
+
+		public float RemainingLife;
+	}
+
+	private static readonly SKPath HeartPath = GetHeartPath();
 	private static readonly float[] CometGradientStops = [0f, 0.75f, 1f];
 	private static readonly float WaveAngularFrequency = MathF.PI / 10f;
 	private static readonly double WaveStepSin = Math.Sin(WaveAngularFrequency * 5f);
@@ -19,22 +35,59 @@ public sealed partial class IslandRenderer
 	private static readonly object WaveStrokeEffectLock = new();
 	private unsafe delegate SKShader? ToShaderWithData(SKRuntimeEffect effect, SKData? uniforms, SKObject[]? children, SKMatrix* localMatrix);
 	private static readonly ToShaderWithData? WaveToShaderWithData = CreateWaveToShaderWithData();
-	private SKPaint? _waveStrokePaint;
 	private readonly float[] _waveStrokeGeo = new float[4];
 	private readonly float[] _waveStrokeWave = new float[3];
 	private readonly float[] _waveStrokeStyle = new float[2];
 	private readonly float[] _waveStrokeTint = new float[4];
-	private SKRuntimeEffectUniforms? _waveStrokeUniforms;
 	private SKShader? _cometGradientShader;
 	private (float Left, float Head, SKColor Color, float Alpha) _cometGradientKey;
+	private readonly List<EmberParticle> _embers = new();
+	private float _emberSpawnProgress;
+	private string _progressShapeTitle = "";
+	private float[] _lyricWeights = Array.Empty<float>();
 
-	private void ClearCometGradientShader()
+	internal SKPaint? WaveStrokePaint { get; set; }
+
+	internal SKRuntimeEffectUniforms? WaveStrokeUniforms { get; set; }
+
+	private static SKPath GetHeartPath()
+	{
+		SKPath heartPath = SKPath.ParseSvgPathData("M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z");
+		SKMatrix transform = SKMatrix.CreateTranslation(-12f, -12f);
+		heartPath.Transform(in transform);
+		_ = heartPath.Bounds;
+		_ = heartPath.TightBounds;
+		return heartPath;
+	}
+
+	internal static void DrawHeart(SKCanvas canvas, SKPaint fillPaint, SKPaint hairlineStrokePaint,
+		float centerX, float centerY, float size, SKColor color, bool filled)
+	{
+		canvas.Save();
+		canvas.Translate(centerX, centerY);
+		canvas.Scale(size / 24f);
+		if (filled)
+		{
+			fillPaint.Shader = null;
+			fillPaint.Color = color;
+			canvas.DrawPath(HeartPath, fillPaint);
+		}
+		else
+		{
+			hairlineStrokePaint.StrokeWidth = 2.2f;
+			hairlineStrokePaint.Color = color;
+			canvas.DrawPath(HeartPath, hairlineStrokePaint);
+		}
+		canvas.Restore();
+	}
+
+	internal void ClearCometGradientShader()
 	{
 		_cometGradientShader?.Dispose();
 		_cometGradientShader = null;
 	}
 
-	private void DrawSimpleProgress(BarFrame frame)
+	internal void DrawSimpleProgress(BarFrame frame)
 	{
 		float height = 4f + 4f * frame.Hover;
 		DrawRoundedBar(frame.Canvas, frame.Left, frame.Cy - height / 2f, frame.Width, height, GetProgressTrackColor((byte)38, frame.Alpha));
@@ -45,11 +98,11 @@ public sealed partial class IslandRenderer
 	}
 
 #pragma warning disable CS0618 // SKPathBuilder cannot reuse a detached path without allocating per frame.
-	private void DrawWaveProgress(BarFrame frame)
+	internal void DrawWaveProgress(BarFrame frame, float playingAmount)
 	{
 		SKCanvas canvas = frame.Canvas;
 		float strokeWidth = 2.6f + 1.4f * frame.Hover;
-		float amplitude = 2.8f * _playingAmount;
+		float amplitude = 2.8f * playingAmount;
 		_hairlineStrokePaint.StrokeWidth = strokeWidth;
 		if (frame.Head + 7f < frame.Right)
 		{
@@ -164,7 +217,7 @@ public sealed partial class IslandRenderer
 		_waveStrokeTint[3] = color.Alpha / 255f;
 		SKRect rect = SKRect.Create(frame.Left - margin, frame.Cy - amplitude - margin,
 			frame.Head - frame.Left + margin * 2f, (amplitude + margin) * 2f);
-		SKRuntimeEffectUniforms uniforms = _waveStrokeUniforms ??= new SKRuntimeEffectUniforms(effect);
+		SKRuntimeEffectUniforms uniforms = WaveStrokeUniforms ??= new SKRuntimeEffectUniforms(effect);
 		uniforms["geo"] = _waveStrokeGeo;
 		uniforms["wave"] = _waveStrokeWave;
 		uniforms["style"] = _waveStrokeStyle;
@@ -178,15 +231,15 @@ public sealed partial class IslandRenderer
 		{
 			return false;
 		}
-		_waveStrokePaint ??= new SKPaint { IsAntialias = false };
-		_waveStrokePaint.Shader = shader;
+		SKPaint paint = WaveStrokePaint ??= new SKPaint { IsAntialias = false };
+		paint.Shader = shader;
 		try
 		{
-			canvas.DrawRect(rect, _waveStrokePaint);
+			canvas.DrawRect(rect, paint);
 		}
 		finally
 		{
-			_waveStrokePaint.Shader = null;
+			paint.Shader = null;
 		}
 		return true;
 	}
@@ -205,7 +258,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawPixelProgress(BarFrame frame)
+	internal void DrawPixelProgress(BarFrame frame, float playingAmount)
 	{
 		SKCanvas canvas = frame.Canvas;
 		int columnCount = (int)(frame.Width / 4.5f) + 1;
@@ -224,7 +277,7 @@ public sealed partial class IslandRenderer
 				headRows = rows;
 				continue;
 			}
-			float intensity = (played ? (0.62f + 0.38f * (0.5f + 0.5f * MathF.Sin(frame.Seconds * 5f - (float)index * 0.45f)) * _playingAmount + 0.2f * (1f - _playingAmount)) : (0.17f + hover * 0.3f));
+			float intensity = (played ? (0.62f + 0.38f * (0.5f + 0.5f * MathF.Sin(frame.Seconds * 5f - (float)index * 0.45f)) * playingAmount + 0.2f * (1f - playingAmount)) : (0.17f + hover * 0.3f));
 			_fillPaint.Color = (played ? frame.Color : GetContrastColor().WithAlpha((byte)(255f * frame.Alpha))).WithAlpha((byte)(Math.Clamp(intensity, 0f, 1f) * (played ? ((float)(int)frame.Color.Alpha) : (255f * frame.Alpha))));
 			for (int row = 0; row < rows; row++)
 			{
@@ -234,7 +287,7 @@ public sealed partial class IslandRenderer
 		if (headIndex >= 0)
 		{
 			float headLeft = frame.Left + (float)headIndex * 4.5f - 0.5f;
-			float glowSize = 7f + 4f * (0.5f + 0.5f * MathF.Sin(frame.Seconds * 4f)) * _playingAmount;
+			float glowSize = 7f + 4f * (0.5f + 0.5f * MathF.Sin(frame.Seconds * 4f)) * playingAmount;
 			SKPaint paint = GetGlowPaintForColor(glowSize / 2f, GetProgressGlowColor(frame));
 			for (int glowRow = 0; glowRow < headRows; glowRow++)
 			{
@@ -253,7 +306,7 @@ public sealed partial class IslandRenderer
 		return frame.Color.WithAlpha((byte)((float)(int)frame.Color.Alpha * frame.Alpha));
 	}
 
-	private void DrawCometProgress(BarFrame frame, bool playing)
+	internal void DrawCometProgress(BarFrame frame, bool playing, float playingAmount)
 	{
 		SKCanvas canvas = frame.Canvas;
 		float height = 3f + 3f * frame.Hover;
@@ -314,9 +367,9 @@ public sealed partial class IslandRenderer
 		}
 		if (!playing && _embers.Count > 0)
 		{
-			NeedsRedraw = true;
+			RequestRedraw();
 		}
-		float pulse = (ReduceMotion ? 0f : (MathF.Pow(MathF.Max(0f, MathF.Sin(frame.Seconds * MathF.PI * 2f)), 10f) * _playingAmount));
+		float pulse = (ReduceMotion ? 0f : (MathF.Pow(MathF.Max(0f, MathF.Sin(frame.Seconds * MathF.PI * 2f)), 10f) * playingAmount));
 		float radius = (3.4f + 1.6f * frame.Hover) * (1f + 0.3f * pulse);
 		float glowRadius = (10f + 8f * pulse) / 2f;
 		canvas.DrawCircle(frame.Head, frame.Cy, radius, GetGlowPaintForColor(glowRadius, GetProgressGlowColor(frame)));
@@ -325,7 +378,7 @@ public sealed partial class IslandRenderer
 		canvas.DrawCircle(frame.Head, frame.Cy, radius, _fillPaint);
 	}
 
-	private void DrawShapeProgress(BarFrame frame, string title)
+	internal void DrawShapeProgress(BarFrame frame, string title, float playingAmount)
 	{
 		if (_progressShapeTitle != title || _lyricWeights.Length != 96)
 		{
@@ -339,7 +392,7 @@ public sealed partial class IslandRenderer
 		{
 			float left = frame.Left + (float)index * spacing;
 			float centerX = left + barWidth / 2f;
-			float pulse = MathF.Max(0f, 1f - MathF.Abs(centerX - frame.Head) / 9f) * 0.4f * MathF.Abs(MathF.Sin(frame.Seconds * 9f + (float)index)) * _playingAmount;
+			float pulse = MathF.Max(0f, 1f - MathF.Abs(centerX - frame.Head) / 9f) * 0.4f * MathF.Abs(MathF.Sin(frame.Seconds * 9f + (float)index)) * playingAmount;
 			float height = MathF.Max(2.2f, (_lyricWeights[index] + pulse) * (12f + 4f * frame.Hover));
 			SKColor color;
 			if (centerX <= frame.Head)
@@ -352,5 +405,60 @@ public sealed partial class IslandRenderer
 			}
 			DrawRoundedBar(frame.Canvas, left, frame.Cy - height / 2f, barWidth, height, color);
 		}
+	}
+
+	internal void DrawHeartProgress(BarFrame frame, float playingAmount)
+	{
+		SKCanvas canvas = frame.Canvas;
+		int heartCount = Math.Max(2, (int)(frame.Width / 11f));
+		float spacing = frame.Width / (float)(heartCount - 1);
+		int playedCount = (int)MathF.Round(frame.Progress * (float)(heartCount - 1));
+		for (int index = 0; index < heartCount; index++)
+		{
+			float x = frame.Left + (float)index * spacing;
+			float hover = ((frame.HoverX >= 0f) ? (MathF.Exp(0f - MathF.Pow((x - frame.Left - frame.HoverX) / 16f, 2f)) * frame.Hover) : 0f);
+			bool played = index < playedCount;
+			float lift = (played ? (MathF.Sin(frame.Seconds * 4f - (float)index * 0.5f) * 1.4f * playingAmount) : 0f);
+			float scale = 1f + hover * 0.6f;
+			if (index == playedCount)
+			{
+				float pulse = 1f + 0.18f * MathF.Max(0f, MathF.Sin(frame.Seconds * 7.5f)) * playingAmount;
+				DrawHeart(canvas, _fillPaint, _hairlineStrokePaint, x, frame.Cy, 10.5f * pulse * scale,
+					GetForegroundColor().WithAlpha((byte)(255f * frame.Alpha)), true);
+			}
+			else if (played)
+			{
+				DrawHeart(canvas, _fillPaint, _hairlineStrokePaint, x, frame.Cy + lift, 7.5f * scale, frame.Color, true);
+			}
+			else
+			{
+				DrawHeart(canvas, _fillPaint, _hairlineStrokePaint, x, frame.Cy, 7.5f * scale,
+					GetProgressTrackColor((byte)(64f + 64f * hover), frame.Alpha), false);
+			}
+		}
+	}
+
+	private void DrawRoundedBar(SKCanvas canvas, float x, float y, float width, float height, SKColor color)
+	{
+		_fillPaint.Color = color;
+		_fillPaint.Shader = null;
+		float radius = MathF.Min(width, height) / 2f;
+		canvas.DrawRoundRect(SKRect.Create(x, y, width, height), radius, radius, _fillPaint);
+	}
+
+	private SKColor GetProgressTrackColor(byte alpha, float opacity)
+	{
+		return GetContrastColor().WithAlpha((byte)(alpha * opacity));
+	}
+
+	internal override void DisposeResources()
+	{
+		_wavePath?.Dispose();
+		_wavePath = null;
+		WaveStrokePaint?.Dispose();
+		WaveStrokePaint = null;
+		WaveStrokeUniforms?.Dispose();
+		WaveStrokeUniforms = null;
+		ClearCometGradientShader();
 	}
 }
