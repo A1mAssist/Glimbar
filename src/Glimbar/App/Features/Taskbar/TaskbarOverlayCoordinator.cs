@@ -526,12 +526,14 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 			var flyout = _taskbarFlyoutPoint = _taskbarFlyouts.UpdateFlyout(nowSeconds, foregroundWindow);
 			bool menuOrFlyoutOpen = _taskbarMenu.IsOpen || _taskbarFlyouts.HasOpenIconFlyout() || startMenuOpen;
+      TaskbarOverlayController? trayFlyoutBar = _taskbarFlyouts.TrayFlyoutBar;
 			bool previewOpen = _taskbarPreviews.Controller?.IsOpenOrOnScreen() == true;
 			bool ownOverlayForeground = HasOwnOverlayForeground();
 			foreach (var bar in GetTaskbarOverlays())
 			{
 				bool flyoutOnMonitor = flyout is { } point && _rectContainsPoint(bar.MonitorBounds, point);
 				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen;
+        bar.IsTrayFlyoutOpen = ReferenceEquals(trayFlyoutBar, bar);
 				bool keepBarForOverlay = startMenuOpen || (ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction()));
 				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, false, foregroundWindow) && !flyoutOnMonitor && !keepBarForOverlay);
 				bar.SetAutoHide(_settings.TaskbarAutoHide);
@@ -585,6 +587,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			var flyout = _taskbarFlyoutPoint = _taskbarFlyouts.UpdateFlyout(nowSeconds, foregroundWindow);
 			bool startMenuOpen = _isStartMenuOpen();
 			bool menuOrFlyoutOpen = _taskbarMenu.IsOpen || _taskbarFlyouts.HasOpenIconFlyout() || startMenuOpen;
+      TaskbarOverlayController? trayFlyoutBar = _taskbarFlyouts.TrayFlyoutBar;
 			bool previewOpen = _taskbarPreviews.Controller?.IsOpenOrOnScreen() == true;
 			bool ownOverlayForeground = HasOwnOverlayForeground();
 			bool captureGlass = _shouldCaptureTaskbarGlass();
@@ -595,6 +598,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			{
 				bool flyoutOnMonitor = flyout is { } point && _rectContainsPoint(bar.MonitorBounds, point);
 				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen;
+        bar.IsTrayFlyoutOpen = ReferenceEquals(trayFlyoutBar, bar);
 				anyWindowDirty |= bar.UpdatePointerInteraction(nowSeconds, refreshLayout, _loopCursorValid(), _loopCursor(), foreignForegroundWindow, foregroundWindow);
 				bool keepBarForOverlay = startMenuOpen || (ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction()));
 				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, hasVisibleIslandContent, foregroundWindow) && !flyoutOnMonitor && !keepBarForOverlay);

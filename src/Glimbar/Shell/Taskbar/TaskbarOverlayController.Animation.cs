@@ -37,7 +37,8 @@ internal sealed partial class TaskbarOverlayController
 	{
 		bool attention = !_hidden && !ReduceMotion && HasFlashingScene();
 		bool dragScaleMoving = !_dragScaleSpring.IsSettled || _dragSettleKey != null;
-		bool still = !_slotAnimation.IsMoving && !_swellMoving && !_garlandMoving && !attention && !dragScaleMoving;
+    bool trayChevronMoving = _taskbarRenderer.TrayChevronAnimating;
+    bool still = !_slotAnimation.IsMoving && !_swellMoving && !_garlandMoving && !attention && !dragScaleMoving && !trayChevronMoving;
 		if ((still || _hidden) && !_reveal.Moving)
 		{
 			return _waitingForFirstFrame;
@@ -252,6 +253,15 @@ internal sealed partial class TaskbarOverlayController
 		}
 	}
 
+  private void UpdateTrayChevron(float deltaSeconds)
+  {
+    _taskbarRenderer.ReduceMotion = ReduceMotion;
+    if (_taskbarRenderer.AdvanceTrayChevronAnimation(deltaSeconds, IsTrayFlyoutOpen))
+    {
+      NeedsRedraw = true;
+    }
+  }
+
 	public void AdvanceAnimations(float deltaSeconds, bool cursorValid, PixelPoint cursor)
 	{
 		_passCursorValid = cursorValid;
@@ -268,6 +278,7 @@ internal sealed partial class TaskbarOverlayController
 		UpdateDockSwell(deltaSeconds);
 		UpdateGarland(deltaSeconds);
 		UpdateAttention(deltaSeconds);
+    UpdateTrayChevron(deltaSeconds);
 		if (_waitingForFirstFrame && (_firstFrameWaitSeconds += deltaSeconds) >= FirstFrameTimeoutSeconds)
 		{
 			ShowWindow();

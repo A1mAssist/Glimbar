@@ -49,7 +49,7 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private bool CanUseStaticFrame(SKCanvas canvas, float dpiScale, TaskbarPointer pointer)
 	{
-		if (IsVertical || SlotAnimation is not null || pointer.Hover >= 0 || pointer.Pressed >= 0 ||
+    if (IsVertical || SlotAnimation is not null || TrayChevronAnimating || _trayChevronOpen || pointer.Hover >= 0 || pointer.Pressed >= 0 ||
 			pointer.Dragged >= 0 || pointer.Moved is not null || pointer.Swell is not null || pointer.DraggedTrayKey is not null || pointer.TrayHideTarget || pointer.TrayInsertX.HasValue ||
 			pointer.Label is { Length: > 0 } || Theme.Pill.Alpha != byte.MaxValue || Theme.Glass || Theme.Chroma is not null)
 		{

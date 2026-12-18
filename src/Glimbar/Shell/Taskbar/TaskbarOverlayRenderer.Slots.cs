@@ -166,7 +166,7 @@ public sealed partial class TaskbarOverlayRenderer
 				DrawTrayIcon(canvas, bounds, scene.Tray[slot.Index], scale);
 				break;
 			case TaskbarSlotKind.TrayMore:
-				IconPainter.DrawCenteredIcon(canvas, TrayChevron, bounds.MidX, bounds.MidY, 14f * scale, SecondaryColor);
+        IconPainter.DrawCenteredIconRotated(canvas, TrayChevron, bounds.MidX, bounds.MidY, 14f * scale, SecondaryColor, TrayChevronAngleDegrees);
 				break;
 			case TaskbarSlotKind.AppsMore:
 				DrawMoreDots(canvas, bounds);
