@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Shell.Taskbar;
@@ -8,35 +9,32 @@ namespace Glimbar.App.Features.Taskbar;
 
 internal sealed class ExpectedWindowCoordinator
 {
-	private readonly Func<IReadOnlyList<TaskWindow>> _getShellWindows;
-	private readonly Func<int> _getSecondaryOverlayCount;
-	private readonly Func<TaskWindow, string> _resolveProcessName;
-	private readonly Func<double> _nowSeconds;
+	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
+	private readonly TaskbarMenuCoordinator _taskbarMenu;
+	private readonly Stopwatch _uptimeStopwatch;
 	private readonly List<ExpectedWindow> _expectedWindows = new List<ExpectedWindow>();
 
 	private sealed record ExpectedWindow(string AppKey, nint Monitor, HashSet<nint> Known, double Until);
 
 	internal ExpectedWindowCoordinator(
-		Func<IReadOnlyList<TaskWindow>> getShellWindows,
-		Func<int> getSecondaryOverlayCount,
-		Func<TaskWindow, string> resolveProcessName,
-		Func<double> nowSeconds)
+		TaskbarOverlayCoordinator taskbarOverlays,
+		TaskbarMenuCoordinator taskbarMenu,
+		Stopwatch uptimeStopwatch)
 	{
-		_getShellWindows = getShellWindows;
-		_getSecondaryOverlayCount = getSecondaryOverlayCount;
-		_resolveProcessName = resolveProcessName;
-		_nowSeconds = nowSeconds;
+		_taskbarOverlays = taskbarOverlays;
+		_taskbarMenu = taskbarMenu;
+		_uptimeStopwatch = uptimeStopwatch;
 	}
 
 	internal void Track(string processName, nint shellWindowHandle)
 	{
-		if (shellWindowHandle == 0 || _getSecondaryOverlayCount() == 0)
+		if (shellWindowHandle == 0 || _taskbarOverlays.SecondaryOverlays.Count == 0)
 			return;
 
-		var known = _getShellWindows()
-			.Where(window => _resolveProcessName(window) == processName)
+		var known = (_taskbarOverlays.ShellHost?.ShellState.Windows ?? Array.Empty<TaskWindow>())
+			.Where(window => _taskbarMenu.ResolveWindowProcessName(window) == processName)
 			.Select(window => window.Handle).ToHashSet();
-		_expectedWindows.Add(new ExpectedWindow(processName, shellWindowHandle, known, _nowSeconds() + 10));
+		_expectedWindows.Add(new ExpectedWindow(processName, shellWindowHandle, known, _uptimeStopwatch.Elapsed.TotalSeconds + 10));
 	}
 
 	internal void Reconcile(double nowSeconds)
@@ -44,11 +42,11 @@ internal sealed class ExpectedWindowCoordinator
 		if (_expectedWindows.Count == 0)
 			return;
 
-		var windows = _getShellWindows();
+		var windows = _taskbarOverlays.ShellHost?.ShellState.Windows ?? Array.Empty<TaskWindow>();
 		for (int index = _expectedWindows.Count - 1; index >= 0; index--)
 		{
 			var expected = _expectedWindows[index];
-			var opened = windows.FirstOrDefault(window => _resolveProcessName(window) == expected.AppKey
+			var opened = windows.FirstOrDefault(window => _taskbarMenu.ResolveWindowProcessName(window) == expected.AppKey
 				&& !expected.Known.Contains(window.Handle));
 			if (opened != null && AltTabWindowOrderQuery.EnsureWindowOnMonitor(opened.Handle, expected.Monitor))
 			{

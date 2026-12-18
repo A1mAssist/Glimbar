@@ -697,10 +697,9 @@ internal sealed class IslandRuntimeComposition
 			PostToMainThread,
 			_taskbarWorkAreaBroker);
 		expectedWindows = new ExpectedWindowCoordinator(
-			() => _taskbarShellHost?.ShellState.Windows ?? Array.Empty<TaskWindow>(),
-			() => _secondaryTaskbarOverlays.Count,
-			taskbarMenu.ResolveWindowProcessName,
-			() => uptimeStopwatch.Elapsed.TotalSeconds);
+			_taskbarOverlays,
+			taskbarMenu,
+			uptimeStopwatch);
 		_taskbarOverlays.AttachCollaborators(
 			quickSettings,
 			_taskbarLayout,
