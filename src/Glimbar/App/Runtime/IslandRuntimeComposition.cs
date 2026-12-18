@@ -202,8 +202,7 @@ internal sealed class IslandRuntimeComposition
 			islandMetrics.HudSeconds,
 			islandMetrics.NotificationSeconds,
 			_islandWindows,
-			hud,
-			PostToMainThread);
+			hud);
 		connectivity = new DeviceConnectivityCoordinator(
 			_settingsStore,
 			uptimeStopwatch,
@@ -831,7 +830,7 @@ internal sealed class IslandRuntimeComposition
 		shelf.AttachCollaborators(_frameLoop, _display, phoneShare);
 		capture.AttachCollaborators(_frameLoop.Redraw, _display);
 		reminders.AttachCollaborators(_display, _frameLoop.Redraw);
-		notifications.AttachCollaborators(_display, shelf, capture);
+		notifications.AttachCollaborators(_display, _frameLoop, shelf, capture);
 		_media.AttachCollaborators(_display, _frameLoop.Redraw, idleFace, _panelCoordinator);
 		_cardWarmUp.AttachCollaborators(panelSnapshot, _frameLoop);
 		_wallpaper.AttachCollaborators(_display, _frameLoop, _cardWarmUp);

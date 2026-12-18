@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Glimbar.App.Features.Capture;
 using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Loop;
 using Glimbar.App.Features.Shelf;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Clipboard;
@@ -31,8 +32,8 @@ internal sealed class NotificationCoordinator : IDisposable
 	private readonly float _notificationSeconds;
 	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly HudCoordinator _hud;
-	private readonly Action<Action> _post;
 	private DisplayCoordinator _display = null!;
+	private FrameLoopCoordinator _frameLoop = null!;
 	private ShelfCoordinator _shelf = null!;
 	private CaptureCoordinator _capture = null!;
 	private readonly NotificationRateLimiter _notificationRateLimiter = new();
@@ -56,8 +57,7 @@ internal sealed class NotificationCoordinator : IDisposable
 		float hudSeconds,
 		float notificationSeconds,
 		IReadOnlyList<IslandWindow> islandWindows,
-		HudCoordinator hud,
-		Action<Action> post)
+		HudCoordinator hud)
 	{
 		_settingsStore = settingsStore;
 		_uptimeStopwatch = uptimeStopwatch;
@@ -65,13 +65,17 @@ internal sealed class NotificationCoordinator : IDisposable
 		_notificationSeconds = notificationSeconds;
 		_islandWindows = islandWindows;
 		_hud = hud;
-		_post = post;
 		_noticeQueue.NoticeEnqueued += () => _noticeScrollOffset = 0f;
 	}
 
-	internal void AttachCollaborators(DisplayCoordinator display, ShelfCoordinator shelf, CaptureCoordinator capture)
+	internal void AttachCollaborators(
+		DisplayCoordinator display,
+		FrameLoopCoordinator frameLoop,
+		ShelfCoordinator shelf,
+		CaptureCoordinator capture)
 	{
 		_display = display;
+		_frameLoop = frameLoop;
 		_shelf = shelf;
 		_capture = capture;
 		_noticeQueue.Changed += InvalidateIsland;
@@ -182,7 +186,7 @@ internal sealed class NotificationCoordinator : IDisposable
 
 	internal void HandleClipboardCopied()
 	{
-		_post(() =>
+		_frameLoop.Post(() =>
 		{
 			if (_settingsStore.Current.ClipboardCopiedPeek && !_islandWindows.Any(window => window.PanelController.Mode == IslandMode.Expanded))
 			{
