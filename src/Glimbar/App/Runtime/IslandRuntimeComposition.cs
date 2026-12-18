@@ -103,15 +103,12 @@ internal sealed class IslandRuntimeComposition
 		return runtime;
 	}
 
-	private BarPins GetBarPins() => _taskbarLayout.GetBarPins();
-
 	private void ResetTaskbarHover(string? title = null) => _taskbarPreviews.ResetTaskbarHover(title);
 
 	// Taskbar, tray and shutdown callers still use these members; the Start coordinators own them.
 	private PinnedAppLauncher _pinnedAppLauncher => _start.PinnedAppLauncher;
 
 	private void LaunchPinnedApp(int index) => _start.LaunchPinnedApp(index);
-	private void HandleGlobalHotkeyAction(string action) => _hotkeys.HandleGlobalHotkeyAction(action);
 
 	// Other domains still use these names through the controller; the Taskbar overlay coordinator owns them.
 	private TaskbarOverlayController? _primaryTaskbarOverlay => _taskbarOverlays.PrimaryOverlay;
@@ -886,7 +883,7 @@ internal sealed class IslandRuntimeComposition
 			notifications.HandleClick,
 			notifications.Clear,
 			HandleTimerClick,
-			HandleWidgetClick,
+			_widgets.HandleClick,
 			hit => reminders.HandleClick(hit),
 			agents.HandlePanelHit,
 			_start.SetPinnedAppSlot,
@@ -898,7 +895,7 @@ internal sealed class IslandRuntimeComposition
 		_cardWarmUp = new CardWarmUpCoordinator(
 			() => _settings,
 			isLowEndHardware,
-			IsWallpaperRevealBlocked,
+			_wallpaper.IsRevealBlocked,
 			() => hud.VisibleUntil,
 			_islandWindows,
 			memory.CollectGarbageNow,
@@ -1109,10 +1106,10 @@ internal sealed class IslandRuntimeComposition
 			uptimeStopwatch,
 			WindowServices.DragWatch,
 			RequestShutdown,
-			panelSnapshot.Build,
-			() => settingsPreferences.ApplyPendingSettings(),
-			now => activity.Tick(now),
-			_settingsCoordinator.PersistActiveCardPanel,
+			panelSnapshot,
+			settingsPreferences,
+			activity,
+			_settingsCoordinator,
 			altTabRing,
 			agents,
 			audio,
@@ -1210,8 +1207,6 @@ internal sealed class IslandRuntimeComposition
 	private static void OpenPath(string path) => NotificationCoordinator.OpenPath(path);
 	private bool IsCardWarmUpStarted => _cardWarmUp.Started;
 
-	private bool IsWallpaperRevealBlocked(double nowSeconds) => _wallpaper.IsRevealBlocked(nowSeconds);
-
 	private void HandleIslandClick(IslandWindow window, Hit hit, float x, float y) => _panelClicks.HandleIslandClick(window, hit, x, y);
 
 	private void HandlePointerDrag(IslandWindow window, Hit hit, float x, float y) => _panelCoordinator.HandlePointerDrag(window, hit, x, y);
@@ -1223,8 +1218,6 @@ internal sealed class IslandRuntimeComposition
 	private void ScheduleSettledRedraw() => _panelCoordinator.ScheduleSettledRedraw();
 
 	private bool IsCardWarmUpActive(double nowSeconds) => _cardWarmUp.IsActive(nowSeconds);
-
-	private void HandleWidgetClick(Hit hit) => _widgets.HandleClick(hit);
 
 	private void HandleTimerClick(IslandHit kind) => _widgets.HandleTimerClick(kind);
 

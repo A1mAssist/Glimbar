@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using Glimbar.Core.Activities;
+using Glimbar.App.Features.Activity;
 using Glimbar.App.Features.Agents;
 using Glimbar.App.Features.AltTab;
 using Glimbar.App.Features.Capture;
@@ -20,6 +21,7 @@ using Glimbar.App.Features.Onboarding;
 using Glimbar.App.Features.Panel;
 using Glimbar.App.Features.PhoneShare;
 using Glimbar.App.Features.Reminders;
+using Glimbar.App.Features.Settings;
 using Glimbar.App.Features.Shelf;
 using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Features.Tray;
@@ -54,10 +56,10 @@ internal sealed class FrameLoopCoordinator
 	private readonly Stopwatch _uptimeStopwatch;
 	private readonly WindowDragWatch _dragWatch;
 	private readonly Action<string> _requestShutdown;
-	private readonly Func<double, PanelContent> _buildPanelContent;
-	private readonly Action _applyPendingSettings;
-	private readonly Action<double> _tickLiveActivity;
-	private readonly Action _persistActiveCardPanel;
+	private readonly PanelSnapshotCoordinator _panelSnapshot;
+	private readonly SettingsPreferencesCoordinator _settingsPreferences;
+	private readonly LiveActivityCoordinator _activity;
+	private readonly SettingsCoordinator _settingsCoordinator;
 	private readonly AltTabRingCoordinator _altTabRing;
 	private readonly AgentsCoordinator _agents;
 	private readonly AudioCoordinator _audio;
@@ -120,10 +122,10 @@ internal sealed class FrameLoopCoordinator
 		Stopwatch uptimeStopwatch,
 		WindowDragWatch dragWatch,
 		Action<string> requestShutdown,
-		Func<double, PanelContent> buildPanelContent,
-		Action applyPendingSettings,
-		Action<double> tickLiveActivity,
-		Action persistActiveCardPanel,
+		PanelSnapshotCoordinator panelSnapshot,
+		SettingsPreferencesCoordinator settingsPreferences,
+		LiveActivityCoordinator activity,
+		SettingsCoordinator settingsCoordinator,
 		AltTabRingCoordinator altTabRing,
 		AgentsCoordinator agents,
 		AudioCoordinator audio,
@@ -166,10 +168,10 @@ internal sealed class FrameLoopCoordinator
 		_uptimeStopwatch = uptimeStopwatch;
 		_dragWatch = dragWatch;
 		_requestShutdown = requestShutdown;
-		_buildPanelContent = buildPanelContent;
-		_applyPendingSettings = applyPendingSettings;
-		_tickLiveActivity = tickLiveActivity;
-		_persistActiveCardPanel = persistActiveCardPanel;
+		_panelSnapshot = panelSnapshot;
+		_settingsPreferences = settingsPreferences;
+		_activity = activity;
+		_settingsCoordinator = settingsCoordinator;
 		_altTabRing = altTabRing;
 		_agents = agents;
 		_audio = audio;
@@ -229,7 +231,7 @@ internal sealed class FrameLoopCoordinator
 
 		long previousFrame = Stopwatch.GetTimestamp();
 		LoopDiagnosticsTracker diagnostics = _performance.StartLoopDiagnostics(_uptimeStopwatch.Elapsed.TotalSeconds);
-		var panelFrame = new PanelFrame(_buildPanelContent);
+		var panelFrame = new PanelFrame(_panelSnapshot.Build);
 		int failures = 0;
 		while (_renderLoopRunning)
 		{
@@ -429,7 +431,7 @@ internal sealed class FrameLoopCoordinator
 	private void ProcessPendingWork()
 	{
 		StartupProfiler.RecordMilestoneOnce("the loop's first pass begins");
-		_applyPendingSettings();
+		_settingsPreferences.ApplyPendingSettings();
 		_notifications.ProcessHudQueue();
 		_hud.CommitRequest();
 		_notifications.DisposeRetiredIcons();
@@ -599,11 +601,11 @@ internal sealed class FrameLoopCoordinator
 		diagnostics.Mark("stats");
 		_systemStats.UpdateSystemStats();
 		diagnostics.Mark("fps");
-		_tickLiveActivity(now);
+		_activity.Tick(now);
 		diagnostics.Mark("activities");
 		_idleFace.UpdateText(now);
 		diagnostics.Mark("idle face");
-		_persistActiveCardPanel();
+		_settingsCoordinator.PersistActiveCardPanel();
 		SurfaceSafetyGuard.UpdateHeartbeat();
 		WallpaperSafetyGuard.ExpireStalePlaybackStart();
 		_performance.LogPerformanceDiagnostics(now);
