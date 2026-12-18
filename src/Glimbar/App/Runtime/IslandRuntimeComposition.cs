@@ -433,12 +433,10 @@ internal sealed class IslandRuntimeComposition
 			PostToMainThread,
 			() => EnsureTaskbarShellHost());
 		taskbarTooltips = new TaskbarTooltipCoordinator(
-			() => _settings,
-			() => _mediaSession.Snapshot,
-			() => power.Snapshot.SecondsRemaining,
-			() => quickSettings.KeyboardLayoutName,
-			() => _taskbarPreviews.Controller,
-			() => _taskbarPreviews.ActiveTarget);
+			_settingsStore,
+			_media,
+			power,
+			quickSettings);
 		proxyCoordinator = new ProxyCoordinator(
 			panelState,
 			_widgets,
@@ -981,6 +979,7 @@ internal sealed class IslandRuntimeComposition
 		_tray.AttachCollaborators(_display, _frameLoop.Redraw, _lifecycle);
 		quickSettings.AttachRuntime(_display, _frameLoop);
 		taskbarMenu.AttachCollaborators(expectedWindows, _taskbarPreviews);
+		taskbarTooltips.AttachTaskbarPreviews(_taskbarPreviews);
 		_display.AttachCollaborators(_frameLoop.Redraw, _panelClicks, _panelCoordinator, _lifecycle);
 		desktopWidgets.AttachCollaborators(_display, _panelClicks, panelSnapshot, cardRecorder);
 	}

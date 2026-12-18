@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
 using Glimbar.App.Features.Connectivity;
+using Glimbar.App.Features.Media;
+using Glimbar.App.Runtime;
 using Glimbar.Configuration;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
@@ -14,28 +16,25 @@ namespace Glimbar.App.Features.Taskbar;
 // Tooltip labels and compact status strings shown by the taskbar and its app flyouts.
 internal sealed class TaskbarTooltipCoordinator
 {
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<MediaSnapshot> _mediaSnapshot;
-	private readonly Func<int> _batterySeconds;
-	private readonly Func<string?> _keyboardLayoutName;
-	private readonly Func<TaskbarPreviewController?> _taskbarPreviewController;
-	private readonly Func<PreviewTarget?> _activePreviewTarget;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly MediaCoordinator _media;
+	private readonly PowerCoordinator _power;
+	private readonly QuickSettingsCoordinator _quickSettings;
+	private TaskbarPreviewCoordinator _taskbarPreviews = null!;
 
 	internal TaskbarTooltipCoordinator(
-		Func<AppSettings> settings,
-		Func<MediaSnapshot> mediaSnapshot,
-		Func<int> batterySeconds,
-		Func<string?> keyboardLayoutName,
-		Func<TaskbarPreviewController?> taskbarPreviewController,
-		Func<PreviewTarget?> activePreviewTarget)
+		RuntimeSettingsStore settingsStore,
+		MediaCoordinator media,
+		PowerCoordinator power,
+		QuickSettingsCoordinator quickSettings)
 	{
-		_settings = settings;
-		_mediaSnapshot = mediaSnapshot;
-		_batterySeconds = batterySeconds;
-		_keyboardLayoutName = keyboardLayoutName;
-		_taskbarPreviewController = taskbarPreviewController;
-		_activePreviewTarget = activePreviewTarget;
+		_settingsStore = settingsStore;
+		_media = media;
+		_power = power;
+		_quickSettings = quickSettings;
 	}
+
+	internal void AttachTaskbarPreviews(TaskbarPreviewCoordinator taskbarPreviews) => _taskbarPreviews = taskbarPreviews;
 
 	internal string? GetTaskbarSlotTooltip(TaskbarOverlayController bar, TaskbarSlot slot, TaskbarScene scene)
 	{
@@ -44,15 +43,15 @@ internal sealed class TaskbarTooltipCoordinator
 			TaskbarSlotKind.Start => GlimbarLocalization.Translate("Start"),
 			TaskbarSlotKind.App when slot.Index < scene.Apps.Count => IsTaskbarPreviewShowing(bar, scene.Apps[slot.Index])
 				? null : GetTaskbarAppDisplayName(scene.Apps[slot.Index]),
-			TaskbarSlotKind.Extra when slot.Index == 0 => FormatTaskbarMediaTooltip(_mediaSnapshot()),
+			TaskbarSlotKind.Extra when slot.Index == 0 => FormatTaskbarMediaTooltip(_media.Session.Snapshot),
 			TaskbarSlotKind.Extra => GlimbarLocalization.Translate("Focus timer"),
 			TaskbarSlotKind.Tray when slot.Index < scene.Tray.Count => scene.Tray[slot.Index].Title,
 			TaskbarSlotKind.TrayMore => GlimbarLocalization.Translate("Show hidden icons"),
 			TaskbarSlotKind.AppsMore => GlimbarLocalization.Translate("More apps"),
-			TaskbarSlotKind.Quick => FormatQuickStatusTooltip(scene.Quick, _batterySeconds()),
+			TaskbarSlotKind.Quick => FormatQuickStatusTooltip(scene.Quick, _power.Snapshot.SecondsRemaining),
 			TaskbarSlotKind.Clock => scene.Now.ToString("D", CultureInfo.CurrentCulture),
 			TaskbarSlotKind.Bell => GlimbarLocalization.Translate("Notifications"),
-			TaskbarSlotKind.Input => _keyboardLayoutName(),
+			TaskbarSlotKind.Input => _quickSettings.KeyboardLayoutName,
 			TaskbarSlotKind.Desktop => GlimbarLocalization.Translate("Show desktop"),
 			_ => null
 		};
@@ -60,9 +59,9 @@ internal sealed class TaskbarTooltipCoordinator
 
 	private bool IsTaskbarPreviewShowing(TaskbarOverlayController bar, TaskbarApp app)
 	{
-		return _settings().TaskbarPreviews && app.IsRunning && app.Windows.Count > 0
-			&& _taskbarPreviewController()?.IsOpenOrOnScreen() == true
-			&& _activePreviewTarget() is { } target
+		return _settingsStore.Current.TaskbarPreviews && app.IsRunning && app.Windows.Count > 0
+			&& _taskbarPreviews.Controller?.IsOpenOrOnScreen() == true
+			&& _taskbarPreviews.ActiveTarget is { } target
 			&& ReferenceEquals(target.Bar, bar)
 			&& string.Equals(target.AppKey, app.AppKey, StringComparison.Ordinal);
 	}
