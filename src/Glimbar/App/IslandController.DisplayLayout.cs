@@ -56,6 +56,7 @@ internal sealed partial class IslandController
 			}
 			throw;
 		}
+		window.SetScreenshotSessionActive(_screenshotSessionActive);
 		_islandWindows.Add(window);
 		window.SetExcludedFromCapture(_captureExclusionEnabled);
 	}
@@ -66,6 +67,10 @@ internal sealed partial class IslandController
 		window.EnsurePetSession(IdleFaceCatalog.ParsePetKind(_settings.IdlePet));
 		window.ForegroundWatcher.ForegroundChanged += () =>
 		{
+			if (window.IsPrimary)
+			{
+				RefreshScreenshotSession(force: true);
+			}
 			if (_settings.DesktopWidgets.Count != 0) RequestWidgetVisibilityCheck();
 			else if (_primaryTaskbarOverlay != null) RedrawPrimaryIsland();
 		};

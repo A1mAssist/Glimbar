@@ -296,6 +296,7 @@ internal sealed partial class IslandController
 	private (bool Nearby, bool Open, bool RefreshLayout) UpdateWindowInteraction(double now, LoopDiagnostics diagnostics)
 	{
 		SampleLoopInput();
+		RefreshScreenshotSession();
 		int shelfRows = (_shelfService.Items.Count + 3) / 4;
 		bool nearby = false, open = false;
 		IslandWindow? warmUpTarget = null;

@@ -16,6 +16,7 @@ internal sealed partial class IslandWindow
 	private readonly CardLogWindow _cardLog = new();
 	private SKPoint? _lastPointer;
 	private bool _pointerNearby;
+	private bool _screenshotSessionActive;
 
 	public bool IsHeldOpen => _hover.IsHeldOpen;
 	public bool IsOpen => _hover.IsOpen;
@@ -25,8 +26,24 @@ internal sealed partial class IslandWindow
 	public void CloseUntilPointerLeaves() => _hover.CloseUntilPointerLeaves();
 	public void SetHeldOpen(bool hold) => _hover.SetHeldOpen(hold);
 	public void ReleaseOpenHold() => _hover.ReleaseOpenHold();
-	public void SetOpenWithGracePeriod(bool open, double now, string reason = "the app") =>
+	public void SetOpenWithGracePeriod(bool open, double now, string reason = "the app")
+	{
+		if (open && _screenshotSessionActive)
+		{
+			return;
+		}
 		_hover.SetOpenWithGracePeriod(open, now, reason);
+	}
+
+	public void SetScreenshotSessionActive(bool active)
+	{
+		if (_screenshotSessionActive == active)
+		{
+			return;
+		}
+		_screenshotSessionActive = active;
+		_hover.CloseUntilPointerLeaves();
+	}
 
 	private void ApplyOpenState(bool open, bool changed, string reason)
 	{
@@ -143,7 +160,8 @@ internal sealed partial class IslandWindow
 		UpdateCompanionPointer(companionHover ? point : null);
 		bool inside = _hover.Update(now, mode, overlay, allowHover && !windowDragged && zone.Contains(across, down), insideCompact,
 			visible, leftDown, moved, clickOutside,
-			canDragOpen: !_pressActive && !IsSideDocked && !windowDragged, suppressOpen: petHover || companionHover);
+			canDragOpen: !_pressActive && !IsSideDocked && !windowDragged,
+			suppressOpen: petHover || companionHover || _screenshotSessionActive);
 		SyncPointerInteractivity();
 		return inside;
 	}
