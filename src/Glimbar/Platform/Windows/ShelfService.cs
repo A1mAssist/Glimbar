@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using Glimbar.App;
 using Glimbar.Platform.Graphics;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Widgets;
@@ -135,7 +134,7 @@ internal sealed class ShelfService : IDisposable
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("Shelf open failed: " + exception.Message);
+			PlatformLog.Log("Shelf open failed: " + exception.Message);
 		}
 	}
 

@@ -73,7 +73,7 @@ internal sealed class WeatherService : IDisposable
 	internal WeatherService(HttpMessageHandler handler)
 	{
 		_client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
-		_client.DefaultRequestHeaders.UserAgent.ParseAdd(AppHttpHeaders.UserAgent);
+		_client.DefaultRequestHeaders.UserAgent.ParseAdd(PlatformHttpHeaders.UserAgent);
 		_timer = new Timer(state => _ = RefreshAsync(), null, Timeout.Infinite, Timeout.Infinite);
 	}
 
@@ -388,7 +388,7 @@ internal sealed class WeatherService : IDisposable
 	private static HttpClient CreateLocationClient()
 	{
 		var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-		client.DefaultRequestHeaders.UserAgent.ParseAdd(AppHttpHeaders.UserAgent);
+		client.DefaultRequestHeaders.UserAgent.ParseAdd(PlatformHttpHeaders.UserAgent);
 		return client;
 	}
 

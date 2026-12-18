@@ -166,7 +166,7 @@ internal static partial class VideoThumbnailExtractor
 	{
 		HttpClient httpClient = new HttpClient();
 		httpClient.Timeout = TimeSpan.FromSeconds(6L);
-		httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(AppHttpHeaders.UserAgent);
+		httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(PlatformHttpHeaders.UserAgent);
 		return httpClient;
 	}
 }

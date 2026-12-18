@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading.Tasks;
-using Glimbar.App;
 using Glimbar.Rendering;
 using Glimbar.Windowing;
 using SkiaSharp;
@@ -145,7 +144,7 @@ internal static class LiquidMorphController
 				}
 				catch (Exception exception)
 				{
-					AppLogger.Log("Liquid morph frame: " + exception.Message);
+					PlatformLog.Log("Liquid morph frame: " + exception.Message);
 					Complete();
 					LiquidMorphController.HandleRenderFailure(exception);
 					return;
@@ -204,7 +203,7 @@ internal static class LiquidMorphController
 				}
 				catch (Exception exception)
 				{
-					AppLogger.Log("Liquid morph hide: " + exception.Message);
+					PlatformLog.Log("Liquid morph hide: " + exception.Message);
 				}
 				_rendering = _running;
 			}
@@ -499,7 +498,7 @@ internal static class LiquidMorphController
 
 	private static void HandleRenderFailure(Exception exception)
 	{
-		AppLogger.Log("Liquid morph: " + exception.Message);
+		PlatformLog.Log("Liquid morph: " + exception.Message);
 		_renderer?.Dispose();
 		_renderer = null;
 		_rendering = false;

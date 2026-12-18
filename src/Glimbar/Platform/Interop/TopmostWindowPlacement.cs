@@ -2,7 +2,6 @@ using System;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using System.Windows.Threading;
-using Glimbar.App;
 using Glimbar.Windowing;
 
 namespace Glimbar.Platform.Interop;
@@ -165,7 +164,7 @@ internal static class TopmostWindowPlacement
 			{
 				_pollTimer.Start();
 			}
-			AppLogger.Log("Show desktop watch: on (focus hook " + ((_foregroundHook != 0) ? "set" : "refused") + ")");
+			PlatformLog.Log("Show desktop watch: on (focus hook " + ((_foregroundHook != 0) ? "set" : "refused") + ")");
 		}
 	}
 
@@ -210,7 +209,7 @@ internal static class TopmostWindowPlacement
 		if (showDesktopActive != IsShowDesktopActive)
 		{
 			IsShowDesktopActive = showDesktopActive;
-			AppLogger.Log(showDesktopActive ? "Show desktop is on: the desktop widgets come in front of the desktop" : "Show desktop is off: the desktop widgets go back under the windows");
+			PlatformLog.Log(showDesktopActive ? "Show desktop is on: the desktop widgets come in front of the desktop" : "Show desktop is off: the desktop widgets go back under the windows");
 			ShowDesktopChanged?.Invoke(showDesktopActive);
 		}
 	}

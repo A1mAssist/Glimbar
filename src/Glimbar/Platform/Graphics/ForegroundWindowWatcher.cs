@@ -4,7 +4,6 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Glimbar.Core.Common;
-using Glimbar.App;
 using Glimbar.Windowing;
 using Glimbar.Platform.Interop;
 
@@ -251,7 +250,7 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log($"Foreground watch, event 0x{eventId:X4}: {exception}");
+			PlatformLog.Log($"Foreground watch, event 0x{eventId:X4}: {exception}");
 		}
 	}
 
@@ -281,7 +280,7 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("Foreground watch, settle pass: " + exception);
+			PlatformLog.Log("Foreground watch, settle pass: " + exception);
 		}
 		if (Interlocked.Decrement(ref _pendingCallbacks) > 0)
 		{
@@ -388,7 +387,7 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 		}
 		if (description != null)
 		{
-			AppLogger.Log($"Island {occlusion}: {description}");
+			PlatformLog.Log($"Island {occlusion}: {description}");
 		}
 		OcclusionChanged?.Invoke(occlusion);
 	}

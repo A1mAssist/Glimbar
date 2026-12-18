@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using Glimbar.App;
 using Glimbar.Windowing;
 using Glimbar.Core.Media.Lyrics;
 using SkiaSharp;
@@ -265,7 +264,7 @@ internal sealed class SnowRenderer : IDisposable
 		bool covered = !HasVisibleDesktopSample();
 		if (covered != IsCovered && TaskbarActivator.LoopDebugEnabled)
 		{
-			AppLogger.Log($"Desktop snow: the screen at ({ScreenBounds.Left},{ScreenBounds.Top}) is {(covered ? "covered: no frames" : "showing: snowing")}");
+			PlatformLog.Log($"Desktop snow: the screen at ({ScreenBounds.Left},{ScreenBounds.Top}) is {(covered ? "covered: no frames" : "showing: snowing")}");
 		}
 		IsCovered = covered;
 	}
@@ -732,7 +731,7 @@ internal sealed class SnowRenderer : IDisposable
 		}
 		catch (Exception exception) when (!_renderer.IsDeviceLost())
 		{
-			AppLogger.Log("Desktop snow: a widget's lights could not be made (" + exception.Message + "); it goes without");
+			PlatformLog.Log("Desktop snow: a widget's lights could not be made (" + exception.Message + "); it goes without");
 		}
 	}
 

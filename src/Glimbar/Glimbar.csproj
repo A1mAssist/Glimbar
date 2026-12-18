@@ -29,8 +29,6 @@
     <RootNamespace />
   </PropertyGroup>
   <ItemGroup>
-    <None Remove="Glimbar.Localization.strings.en.json" />
-    <None Remove="Glimbar.Localization.strings.zh-Hans.json" />
     <None Remove="Glimbar.Assets.logo-128.png" />
     <None Remove="Glimbar.Assets.preview.passionfruit.jpg" />
     <None Remove="Glimbar.Assets.preview.whisper-my-name.jpg" />
@@ -40,8 +38,6 @@
     <None Remove="Glimbar.Assets.preview.vogue.jpg" />
     <None Remove="Glimbar.Assets.effects.chroma.ps" />
     <None Remove="Glimbar.Assets.effects.chromablack.ps" />
-    <EmbeddedResource Include="Glimbar.Localization.strings.en.json" LogicalName="Glimbar.Localization.strings.en.json" />
-    <EmbeddedResource Include="Glimbar.Localization.strings.zh-Hans.json" LogicalName="Glimbar.Localization.strings.zh-Hans.json" />
     <EmbeddedResource Include="Glimbar.Assets.logo-128.png" LogicalName="Glimbar.Assets.logo-128.png" />
     <EmbeddedResource Include="Glimbar.Assets.preview.passionfruit.jpg" LogicalName="Glimbar.Assets.preview.passionfruit.jpg" />
     <EmbeddedResource Include="Glimbar.Assets.preview.whisper-my-name.jpg" LogicalName="Glimbar.Assets.preview.whisper-my-name.jpg" />
@@ -53,6 +49,7 @@
     <EmbeddedResource Include="Glimbar.Assets.effects.chromablack.ps" LogicalName="Glimbar.Assets.effects.chromablack.ps" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Glimbar.Platform\Glimbar.Platform.csproj" />
     <ProjectReference Include="..\Glimbar.Core\Glimbar.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
@@ -75,11 +72,6 @@
     <PackageReference Include="QRCoder" />
     <PackageReference Include="System.Management" />
     <PackageReference Include="Velopack" />
-  </ItemGroup>
-  <ItemGroup>
-    <EmbeddedResource Update="Glimbar.Localization.strings.*.json">
-      <WithCulture>false</WithCulture>
-    </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>
     <None Update="Assets\Fonts\**\*"

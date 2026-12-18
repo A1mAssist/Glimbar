@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using Glimbar.App;
 using Glimbar.Platform.Interop;
 using Glimbar.Scene;
 using Glimbar.Windowing;
@@ -58,7 +57,7 @@ internal sealed class SnowSimulation : IDisposable
 			if (_renderers.Count > 0)
 			{
 				DisposeRenderers();
-				AppLogger.Log(enabled ? "Desktop snow: stopped after repeated drawing failures" : "Desktop snow: stopped");
+				PlatformLog.Log(enabled ? "Desktop snow: stopped after repeated drawing failures" : "Desktop snow: stopped");
 			}
 			IsAnimating = false;
 			return;
@@ -132,13 +131,13 @@ internal sealed class SnowSimulation : IDisposable
 					_renderFailures++;
 					target.HasRenderFailure = true;
 					_lastMonitorRefreshSeconds = double.NegativeInfinity;
-					AppLogger.Log($"Desktop snow: drawing failed ({_renderFailures} of {3}): {exception.Message}");
+					PlatformLog.Log($"Desktop snow: drawing failed ({_renderFailures} of {3}): {exception.Message}");
 				}
 			}
 			if (TaskbarActivator.LoopDebugEnabled && nowSeconds - _lastDebugLogSeconds >= 10.0)
 			{
 				_lastDebugLogSeconds = nowSeconds;
-				AppLogger.Log("Desktop snow: " + string.Join("; ", _renderers.Select((SnowRenderer renderer) => renderer.DescribeFrame())));
+				PlatformLog.Log("Desktop snow: " + string.Join("; ", _renderers.Select((SnowRenderer renderer) => renderer.DescribeFrame())));
 			}
 		}
 	}
@@ -210,12 +209,12 @@ internal sealed class SnowSimulation : IDisposable
 				try
 				{
 					_renderers.Add(new SnowRenderer(screen, _random));
-					AppLogger.Log($"Desktop snow: falling on the screen at ({screen.Left},{screen.Top})-({screen.Right},{screen.Bottom})");
+					PlatformLog.Log($"Desktop snow: falling on the screen at ({screen.Left},{screen.Top})-({screen.Right},{screen.Bottom})");
 				}
 				catch (Exception exception)
 				{
 					_renderFailures++;
-					AppLogger.Log($"Desktop snow: no window for the screen at ({screen.Left},{screen.Top}): {exception.Message}");
+					PlatformLog.Log($"Desktop snow: no window for the screen at ({screen.Left},{screen.Top}): {exception.Message}");
 				}
 			}
 		}

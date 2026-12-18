@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Glimbar.Platform</AssemblyName>
+    <RootNamespace />
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <LangVersion>14.0</LangVersion>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Glimbar.Core\Glimbar.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Glimbar.Core.Agents.Activity" />
+    <Using Include="Glimbar.Platform" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Localization\Glimbar.Localization.strings.en.json" LogicalName="Glimbar.Localization.strings.en.json">
+      <WithCulture>false</WithCulture>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Localization\Glimbar.Localization.strings.zh-Hans.json" LogicalName="Glimbar.Localization.strings.zh-Hans.json">
+      <WithCulture>false</WithCulture>
+    </EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="HarfBuzzSharp" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.Direct3D.Vortice" />
+    <PackageReference Include="SkiaSharp.HarfBuzz" />
+    <PackageReference Include="Vortice.Direct3D11" />
+    <PackageReference Include="Vortice.Direct3D12" />
+    <PackageReference Include="Vortice.DirectComposition" />
+    <PackageReference Include="Vortice.DirectX" />
+    <PackageReference Include="Vortice.DXGI" />
+    <PackageReference Include="Vortice.Mathematics" />
+    <PackageReference Include="Vortice.MediaFoundation" />
+    <PackageReference Include="NAudio.Core" />
+    <PackageReference Include="NAudio.Wasapi" />
+    <PackageReference Include="QRCoder" />
+    <PackageReference Include="System.Management" />
+    <PackageReference Include="Velopack" />
+  </ItemGroup>
+</Project>

@@ -6,7 +6,6 @@ using System.Text;
 using System.Threading;
 using System.Windows.Automation;
 using Glimbar.Core.Common;
-using Glimbar.App;
 using Glimbar.Core.Taskbar;
 
 namespace Glimbar.Platform.Interop;
@@ -162,7 +161,7 @@ internal sealed class TaskbarFlyoutWatcher
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("Taskbar: watching for Windows' box: " + exception.Message);
+			PlatformLog.Log("Taskbar: watching for Windows' box: " + exception.Message);
 		}
 		finally
 		{
@@ -198,7 +197,7 @@ internal sealed class TaskbarFlyoutWatcher
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("Taskbar: Windows' box: " + exception.Message);
+			PlatformLog.Log("Taskbar: Windows' box: " + exception.Message);
 		}
 	}
 
@@ -243,7 +242,7 @@ internal sealed class TaskbarFlyoutWatcher
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("Taskbar: Windows' box: " + exception.Message);
+			PlatformLog.Log("Taskbar: Windows' box: " + exception.Message);
 		}
 		long elapsedMs = Environment.TickCount64 - _pollStartedAt;
 		if (elapsedMs > PollTimeoutMs || (!hasPendingDialogs && elapsedMs > 1000))
@@ -277,7 +276,7 @@ internal sealed class TaskbarFlyoutWatcher
 			if (_closeRequests.Add(dialog) && ++_closedCount <= MaxLoggedClosures)
 			{
 				string detail = content.Length > 0 ? "" : ", by its title: its text could not be read";
-				AppLogger.Log($"Taskbar: closed Windows' box \"only one auto-hide toolbar per side\" (the main screen changed), {now - firstSeen} ms after it was seen{detail}; {_closedCount} so far");
+				PlatformLog.Log($"Taskbar: closed Windows' box \"only one auto-hide toolbar per side\" (the main screen changed), {now - firstSeen} ms after it was seen{detail}; {_closedCount} so far");
 			}
 		}
 		return false;

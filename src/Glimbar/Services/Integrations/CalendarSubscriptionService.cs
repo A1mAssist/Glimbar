@@ -64,7 +64,7 @@ internal sealed class CalendarSubscriptionService : IDisposable
 	public CalendarSubscriptionService()
 	{
 		_timer = new Timer(state => { _ = RefreshAsync(); }, null, Timeout.Infinite, Timeout.Infinite);
-		_client.DefaultRequestHeaders.UserAgent.ParseAdd(AppHttpHeaders.UserAgent);
+		_client.DefaultRequestHeaders.UserAgent.ParseAdd(PlatformHttpHeaders.UserAgent);
 	}
 
 	public void SetSubscriptionSource(string source)

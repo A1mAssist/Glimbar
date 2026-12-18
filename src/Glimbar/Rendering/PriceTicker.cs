@@ -41,7 +41,7 @@ internal sealed class PriceTicker : IDisposable
 	internal PriceTicker(HttpMessageHandler handler, TimeProvider clock)
 	{
 		_client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
-		_client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 " + AppHttpHeaders.UserAgent);
+		_client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 " + PlatformHttpHeaders.UserAgent);
 		_clock = clock;
 		_timer = clock.CreateTimer(state => _ = RefreshQuotesAsync(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
 		SystemEvents.SessionSwitch += OnSessionSwitch;

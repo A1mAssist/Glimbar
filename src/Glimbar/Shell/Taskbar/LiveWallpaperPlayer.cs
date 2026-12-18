@@ -15,6 +15,7 @@ using Vortice.DirectComposition;
 using Vortice.MediaFoundation;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
+using Glimbar.Platform;
 
 namespace Glimbar.Shell.Taskbar;
 
@@ -83,7 +84,11 @@ internal sealed partial class LiveWallpaperPlayer : IDisposable
 
 	public (long Rendered, long Dropped, double Jitter) PresentationStatistics => (Rendered: Interlocked.Read(in _renderedFrames), Dropped: Interlocked.Read(in _droppedFrames), Jitter: Volatile.Read(in _peakJitterMs));
 
-	public static Action<string>? DiagnosticSink { get; set; }
+	public static Action<string>? DiagnosticSink
+	{
+		get => PlatformLog.DiagnosticSink;
+		set => PlatformLog.DiagnosticSink = value;
+	}
 
 	public (int InHand, double NextDueSeconds, bool Decoding) DecoderStatistics
 	{

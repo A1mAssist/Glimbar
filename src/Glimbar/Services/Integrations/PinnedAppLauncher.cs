@@ -6,7 +6,6 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using Glimbar.App;
 using Glimbar.Core.Taskbar.Model;
 using SkiaSharp;
 using Glimbar.Platform.Graphics;
@@ -98,7 +97,7 @@ internal sealed class PinnedAppLauncher : IDisposable
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("Launch failed for " + slot.Path + ": " + exception.Message);
+			PlatformLog.Log("Launch failed for " + slot.Path + ": " + exception.Message);
 			return false;
 		}
 	}
@@ -186,7 +185,7 @@ internal sealed class PinnedAppLauncher : IDisposable
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("No icon for " + path + ": " + exception.Message);
+			PlatformLog.Log("No icon for " + path + ": " + exception.Message);
 			return null;
 		}
 		finally

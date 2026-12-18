@@ -164,7 +164,7 @@ internal sealed class TaskbarGuard : IDisposable
 			}
 			if (mode != _autoHideMode)
 			{
-				AppLogger.Log($"Taskbar: {_autoHideMode} -> {mode}");
+				PlatformLog.Log($"Taskbar: {_autoHideMode} -> {mode}");
 			}
 			if (_autoHideMode == TaskbarAutoHideMode.Hidden && mode != TaskbarAutoHideMode.Hidden)
 			{
@@ -203,7 +203,7 @@ internal sealed class TaskbarGuard : IDisposable
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("Taskbar: " + exception.Message);
+			PlatformLog.Log("Taskbar: " + exception.Message);
 		}
 	}
 
@@ -287,7 +287,7 @@ internal sealed class TaskbarGuard : IDisposable
 		}
 		_restorationHoldActive = false;
 		SignalSessionEnd(false);
-		AppLogger.Log("Taskbar: the session did not end; the taskbar follows the settings again");
+		PlatformLog.Log("Taskbar: the session did not end; the taskbar follows the settings again");
 		return false;
 	}
 
@@ -295,7 +295,7 @@ internal sealed class TaskbarGuard : IDisposable
 	{
 		if (!_restorationHoldActive)
 		{
-			AppLogger.Log("Taskbar: the session is ending; Windows' taskbar is put back and stays so, its note kept for the next start");
+			PlatformLog.Log("Taskbar: the session is ending; Windows' taskbar is put back and stays so, its note kept for the next start");
 		}
 		_restorationHoldActive = true;
 		_holdStartedAt = Environment.TickCount64;
@@ -306,7 +306,7 @@ internal sealed class TaskbarGuard : IDisposable
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("Taskbar at the session's end: " + exception.Message);
+			PlatformLog.Log("Taskbar at the session's end: " + exception.Message);
 		}
 	}
 
@@ -314,7 +314,7 @@ internal sealed class TaskbarGuard : IDisposable
 	{
 		if (!_restorationHoldActive)
 		{
-			AppLogger.Log(isAutoHide ? "Taskbar: Windows is removing Glimbar; Windows' taskbar is put back and stays so" : "Taskbar: Windows is updating Glimbar; Windows' taskbar is put back until Glimbar starts again");
+			PlatformLog.Log(isAutoHide ? "Taskbar: Windows is removing Glimbar; Windows' taskbar is put back and stays so" : "Taskbar: Windows is updating Glimbar; Windows' taskbar is put back until Glimbar starts again");
 		}
 		_restorationHoldActive = true;
 		_holdStartedAt = Environment.TickCount64;
@@ -324,7 +324,7 @@ internal sealed class TaskbarGuard : IDisposable
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("Taskbar as the package changes: " + exception.Message);
+			PlatformLog.Log("Taskbar as the package changes: " + exception.Message);
 		}
 	}
 
@@ -332,7 +332,7 @@ internal sealed class TaskbarGuard : IDisposable
 	{
 		if (_restorationHoldActive)
 		{
-			AppLogger.Log("Taskbar: the session goes on; the taskbar follows the settings again");
+			PlatformLog.Log("Taskbar: the session goes on; the taskbar follows the settings again");
 		}
 		_restorationHoldActive = false;
 		SignalSessionEnd(false);
@@ -360,7 +360,7 @@ internal sealed class TaskbarGuard : IDisposable
 		}
 		catch (Exception exception) when (exception is UnauthorizedAccessException || exception is IOException || exception is WaitHandleCannotBeOpenedException)
 		{
-			AppLogger.Log("Taskbar: the guard could not be told of the session's end: " + exception.Message);
+			PlatformLog.Log("Taskbar: the guard could not be told of the session's end: " + exception.Message);
 		}
 	}
 
@@ -381,7 +381,7 @@ internal sealed class TaskbarGuard : IDisposable
 			_putBackPreference = TaskbarPutBackPreference.ResolveRestoreState(savedState, currentState);
 			if (savedState is int previousState && previousState != currentState)
 			{
-				AppLogger.Log($"Taskbar: Windows says {currentState}, but a note says it was {previousState} before a Glimbar changed it: {previousState} is what goes back");
+				PlatformLog.Log($"Taskbar: Windows says {currentState}, but a note says it was {previousState} before a Glimbar changed it: {previousState} is what goes back");
 			}
 			TaskbarStateStore.SaveState(_putBackPreference.Value);
 			_restorePending = false;
@@ -390,7 +390,7 @@ internal sealed class TaskbarGuard : IDisposable
 		}
 		if (!_missingTaskbarLogged && !queryFailed)
 		{
-			AppLogger.Log("Taskbar: Windows has no taskbar of its own right now; nothing is changed until it has");
+			PlatformLog.Log("Taskbar: Windows has no taskbar of its own right now; nothing is changed until it has");
 		}
 		_missingTaskbarLogged = !queryFailed;
 		return false;
@@ -417,7 +417,7 @@ internal sealed class TaskbarGuard : IDisposable
 		else
 		{
 			_restorePending = true;
-			AppLogger.Log("Taskbar: Windows has no taskbar of its own to set back right now, or it did not answer; its note is kept");
+			PlatformLog.Log("Taskbar: Windows has no taskbar of its own to set back right now, or it did not answer; its note is kept");
 		}
 	}
 
@@ -440,7 +440,7 @@ internal sealed class TaskbarGuard : IDisposable
 			BringTaskbarsToTop();
 			if (showOnly)
 			{
-				AppLogger.Log("Taskbar: shown, hiding itself (no window moves), " + context);
+				PlatformLog.Log("Taskbar: shown, hiding itself (no window moves), " + context);
 				return;
 			}
 			if (TaskbarStateStore.ReadSavedState() is int savedState)
@@ -448,29 +448,29 @@ internal sealed class TaskbarGuard : IDisposable
 				if (!SetAutoHideState(savedState, true))
 				{
 					_restorePending = true;
-					AppLogger.Log("Taskbar: Windows has no taskbar of its own to set back yet, or it did not answer; its note is kept (" + context + ")");
+					PlatformLog.Log("Taskbar: Windows has no taskbar of its own to set back yet, or it did not answer; its note is kept (" + context + ")");
 					return;
 				}
 				_restorePending = false;
 				NotifyTaskbarHidden();
 				if (TaskbarPutBackPreference.ShouldKeepSavedState(restoreReason))
 				{
-					AppLogger.Log("Taskbar: put back as it was " + context + "; its note is kept for the next start");
+					PlatformLog.Log("Taskbar: put back as it was " + context + "; its note is kept for the next start");
 					return;
 				}
 				TaskbarStateStore.DeleteSavedState();
-				AppLogger.Log("Taskbar: put back as it was " + context);
+				PlatformLog.Log("Taskbar: put back as it was " + context);
 			}
 			else
 			{
 				_restorePending = false;
 				TaskbarStateStore.DeleteSavedState();
-				AppLogger.Log("Taskbar: a note of Windows' taskbar setting lay about but held no state; Windows' taskbar is shown, its setting left as Windows has it (" + context + ")");
+				PlatformLog.Log("Taskbar: a note of Windows' taskbar setting lay about but held no state; Windows' taskbar is shown, its setting left as Windows has it (" + context + ")");
 			}
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("Taskbar: recovery: " + exception.Message);
+			PlatformLog.Log("Taskbar: recovery: " + exception.Message);
 		}
 	}
 
@@ -501,7 +501,7 @@ internal sealed class TaskbarGuard : IDisposable
 		}
 		catch (Exception exception) when (exception is Win32Exception || exception is InvalidOperationException)
 		{
-			AppLogger.Log("Taskbar: the guard did not start: " + exception.Message);
+			PlatformLog.Log("Taskbar: the guard did not start: " + exception.Message);
 		}
 	}
 
@@ -518,11 +518,11 @@ internal sealed class TaskbarGuard : IDisposable
 		}
 		catch (Exception exception) when (exception is UnauthorizedAccessException || exception is IOException || exception is WaitHandleCannotBeOpenedException)
 		{
-			AppLogger.Log("Taskbar guard: no signal for the session's end could be made: " + exception.Message);
+			PlatformLog.Log("Taskbar guard: no signal for the session's end could be made: " + exception.Message);
 		}
 		if (WaitForApplicationExit(processId) is int exitCode && exitCode != 0 && CrashTrailReader.IsRunMarkerForProcess(processId))
 		{
-			AppLogger.Log($"Fatal (seen by the taskbar guard): Glimbar {processId} ended without closing, exit code {CrashDumpWriter.FormatExitCode(exitCode)}");
+			PlatformLog.Log($"Fatal (seen by the taskbar guard): Glimbar {processId} ended without closing, exit code {CrashDumpWriter.FormatExitCode(exitCode)}");
 		}
 		if (Mutex.TryOpenExisting(Program.SingleInstanceMutexName, out Mutex? instanceMutex))
 		{
@@ -554,7 +554,7 @@ internal sealed class TaskbarGuard : IDisposable
 			}
 			catch (Win32Exception error)
 			{
-				AppLogger.Log($"Taskbar guard: could not open the process handle early ({error.NativeErrorCode}), retrying at wait.");
+				PlatformLog.Log($"Taskbar guard: could not open the process handle early ({error.NativeErrorCode}), retrying at wait.");
 			}
 			Win32NativeApi.EmptyWorkingSet(Win32NativeApi.GetCurrentProcess());
 			WatchMainProcess(process, processId);
@@ -564,7 +564,7 @@ internal sealed class TaskbarGuard : IDisposable
 			}
 			catch (Exception error) when (error is InvalidOperationException or Win32Exception)
 			{
-				AppLogger.Log("Taskbar guard: Glimbar's exit code could not be read: " + error.Message);
+				PlatformLog.Log("Taskbar guard: Glimbar's exit code could not be read: " + error.Message);
 				return null;
 			}
 		}
@@ -595,7 +595,7 @@ internal sealed class TaskbarGuard : IDisposable
 			else if (!isHung & wasHung)
 			{
 				wasHung = false;
-				AppLogger.Log("Taskbar guard: Glimbar responds again and takes the taskbar back");
+				PlatformLog.Log("Taskbar guard: Glimbar responds again and takes the taskbar back");
 			}
 		}
 	}
@@ -608,7 +608,7 @@ internal sealed class TaskbarGuard : IDisposable
 		}
 		catch (Exception exception) when (exception is UnauthorizedAccessException || exception is IOException || exception is WaitHandleCannotBeOpenedException)
 		{
-			AppLogger.Log("Taskbar guard: no signal for a stall could be made: " + exception.Message);
+			PlatformLog.Log("Taskbar guard: no signal for a stall could be made: " + exception.Message);
 			return null;
 		}
 	}
@@ -621,7 +621,7 @@ internal sealed class TaskbarGuard : IDisposable
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("Taskbar guard: the stall could not be looked at: " + exception.Message);
+			PlatformLog.Log("Taskbar guard: the stall could not be looked at: " + exception.Message);
 		}
 	}
 
@@ -688,7 +688,7 @@ internal sealed class TaskbarGuard : IDisposable
 		nint taskbar = FindTaskbarWindow();
 		if (taskbar != 0 && SendMessageTimeoutW(taskbar, 26u, 0, "TraySettings", AbortIfHung, ShellMessageTimeoutMs, out var _) == 0)
 		{
-			AppLogger.Log("Taskbar: Explorer did not take the notice to write its taskbar's setting (it is busy); the registry may keep an older one");
+			PlatformLog.Log("Taskbar: Explorer did not take the notice to write its taskbar's setting (it is busy); the registry may keep an older one");
 		}
 	}
 
@@ -778,7 +778,7 @@ internal sealed class TaskbarGuard : IDisposable
 		{
 			SetWindowPos(taskbar, _hwndTopmost, 0, 0, 0, 0, NoResize | NoMove | NoActivate | AsyncWindowPosition);
 		}
-		AppLogger.Log("Taskbar: Windows' taskbar is back on top of the windows");
+		PlatformLog.Log("Taskbar: Windows' taskbar is back on top of the windows");
 	}
 
 	private static bool TryApplyEmptyRegion(nint hwnd)
@@ -800,7 +800,7 @@ internal sealed class TaskbarGuard : IDisposable
 		{
 			return true;
 		}
-		AppLogger.Log("Taskbar: Windows refused to clip its taskbar; it is hidden only");
+		PlatformLog.Log("Taskbar: Windows refused to clip its taskbar; it is hidden only");
 		return false;
 	}
 
@@ -854,7 +854,7 @@ internal sealed class TaskbarGuard : IDisposable
 		{
 			if (!UnhookWinEvent(_taskbarShowHook))
 			{
-				AppLogger.Log("Taskbar: Windows kept the watch on Explorer; it stays, doing nothing while the taskbar shows");
+				PlatformLog.Log("Taskbar: Windows kept the watch on Explorer; it stays, doing nothing while the taskbar shows");
 				return;
 			}
 			_taskbarShowHook = 0;
@@ -874,7 +874,7 @@ internal sealed class TaskbarGuard : IDisposable
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("Taskbar: hiding it again: " + exception.Message);
+			PlatformLog.Log("Taskbar: hiding it again: " + exception.Message);
 		}
 	}
 

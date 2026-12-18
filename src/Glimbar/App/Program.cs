@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using Glimbar.Platform;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
@@ -20,6 +21,8 @@ internal static class Program
 	[STAThread]
 	internal static int Main(string[] arguments)
 	{
+		PlatformLog.Sink = AppLogger.Log;
+		PlatformLog.FlushSink = AppLogger.Flush;
 		StartupProfiler.RecordCheckpoint("Main");
 		// Velopack hooks run before normal startup. Keep this before command parsing and the single-instance mutex.
 		VelopackApp.Build()

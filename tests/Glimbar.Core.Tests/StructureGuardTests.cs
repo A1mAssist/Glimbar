@@ -52,6 +52,28 @@ public sealed class StructureGuardTests
 		Assert.DoesNotContain("PackageReference", project, StringComparison.OrdinalIgnoreCase);
 	}
 
+	[Fact]
+	public void PlatformProjectOnlyReferencesCoreAndHasNoUiFrameworkDependency()
+	{
+		string root = FindRepositoryRoot();
+		string project = File.ReadAllText(Path.Combine(root, "src", "Glimbar.Platform", "Glimbar.Platform.csproj"));
+		string references = string.Join(" ", Regex.Matches(project, @"<ProjectReference\s+Include=""([^""]+)""")
+			.Select(match => Path.GetFileNameWithoutExtension(match.Groups[1].Value.Replace('\\', '/'))));
+		Assert.Equal("Glimbar.Core", references);
+		Assert.DoesNotContain("<UseWPF>true", project, StringComparison.OrdinalIgnoreCase);
+		Assert.DoesNotContain("<UseWindowsForms>true", project, StringComparison.OrdinalIgnoreCase);
+		Assert.DoesNotContain("ManagedShell", project, StringComparison.OrdinalIgnoreCase);
+		foreach (string file in Directory.EnumerateFiles(Path.Combine(root, "src", "Glimbar.Platform"), "*.cs", SearchOption.AllDirectories))
+		{
+			string source = File.ReadAllText(file);
+			Assert.DoesNotContain("System.Windows.Interop", source, StringComparison.Ordinal);
+			Assert.DoesNotContain("System.Windows.Threading", source, StringComparison.Ordinal);
+			Assert.DoesNotContain("System.Windows.Controls", source, StringComparison.Ordinal);
+			Assert.DoesNotContain("System.Windows.Automation", source, StringComparison.Ordinal);
+			Assert.DoesNotContain("using Glimbar.App", source, StringComparison.Ordinal);
+		}
+	}
+
 	private static List<string> LegacyFiles(string root, string className)
 	{
 		return Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)

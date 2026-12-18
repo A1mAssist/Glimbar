@@ -6,7 +6,6 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
-using Glimbar.App;
 using Glimbar.Windowing;
 using NAudio.CoreAudioApi;
 using Glimbar.Core.Media.Lyrics;
@@ -137,7 +136,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("Music app: " + exception.Message);
+			PlatformLog.Log("Music app: " + exception.Message);
 		}
 	}
 
@@ -169,7 +168,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 			}
 			catch (Exception error)
 			{
-				AppLogger.Log("Music session scan: " + error.Message);
+				PlatformLog.Log("Music session scan: " + error.Message);
 			}
 		}
 	}
@@ -214,7 +213,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("Music app sessions: " + exception.Message);
+			PlatformLog.Log("Music app sessions: " + exception.Message);
 		}
 		string processPath = ((matchedSessions.Count > 0 && processes.TryGetValue(matchedSessions[0].Pid, out var processInfo)) ? processInfo.Path : "");
 		SKImage? icon = ResolveSourceIcon(sourceId, processPath);
@@ -280,7 +279,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 			}
 			catch (Exception exception)
 			{
-				AppLogger.Log("Music app icon: " + exception.Message);
+				PlatformLog.Log("Music app icon: " + exception.Message);
 			}
 		});
 		thread.IsBackground = true;
@@ -311,7 +310,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 				File.WriteAllBytes(outputPath, png.ToArray());
 			}
 			string result = sourceIcon is null ? "none" : $"{sourceIcon.Width}x{sourceIcon.Height}, saved {outputPath}";
-			AppLogger.Log($"Test: source badge for {testSourceId}: {result}");
+			PlatformLog.Log($"Test: source badge for {testSourceId}: {result}");
 		});
 	}
 
@@ -379,7 +378,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 			}
 			catch (Exception exception)
 			{
-				AppLogger.Log("Music app release: " + exception.Message);
+				PlatformLog.Log("Music app release: " + exception.Message);
 			}
 		}
 	}

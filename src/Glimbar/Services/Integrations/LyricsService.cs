@@ -84,7 +84,7 @@ internal sealed class LyricsService : IDisposable
 
 	public LyricsService()
 	{
-		_httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(AppHttpHeaders.UserAgent);
+		_httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(PlatformHttpHeaders.UserAgent);
 	}
 
 	public void SetEnabled(bool enabled)
