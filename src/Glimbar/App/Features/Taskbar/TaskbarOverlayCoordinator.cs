@@ -516,6 +516,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	private void TeardownTaskbarOverlays(bool keepShellHost = false)
 	{
+		Cards?.Close();
 		_releaseAllTrayHover();
 		if (!keepShellHost && _networkStatusMonitor is { } monitor)
 		{
@@ -557,9 +558,10 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		_barInputs = null;
 	}
 
-	private OverlayList GetTaskbarOverlays() => new(_primaryTaskbarOverlay, _secondaryTaskbarOverlays);
+	internal TrayCardCoordinator? Cards { get; set; }
+	internal OverlayList GetTaskbarOverlays() => new(_primaryTaskbarOverlay, _secondaryTaskbarOverlays);
 
-	private readonly struct OverlayList(TaskbarOverlayController? primary, List<TaskbarOverlayController> secondary)
+	internal readonly struct OverlayList(TaskbarOverlayController? primary, List<TaskbarOverlayController> secondary)
 	{
 		public int Count => secondary.Count + (primary != null ? 1 : 0);
 		public Enumerator GetEnumerator() => new(primary, secondary);
@@ -633,8 +635,8 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			foreach (var bar in GetTaskbarOverlays())
 			{
 				bool flyoutOnMonitor = flyout is { } point && _rectContainsPoint(bar.MonitorBounds, point);
-				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen;
-				bool keepBarForOverlay = startMenuOpen || (ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction()));
+				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen || Cards?.IsOpenOn(bar) == true;
+				bool keepBarForOverlay = Cards?.IsOpenOn(bar) == true || startMenuOpen || (ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction()));
 				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, false, foregroundWindow) && !flyoutOnMonitor && !keepBarForOverlay);
 				bar.SetAutoHide(_settings.TaskbarAutoHide);
 				bar.RefreshAppBarBounds();
@@ -663,6 +665,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	internal void TickTaskbarFrame(double nowSeconds, float frameDeltaSeconds, bool refreshLayout, bool hasVisibleIslandContent, ref bool anyWindowDirty, LoopDiagnosticsTracker diagnostics)
 	{
+		Cards?.CheckBell(nowSeconds);
 		try
 		{
 			if (nowSeconds >= _nextTaskbarRebuildAt && NeedsTaskbarRebuild())
@@ -696,9 +699,9 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			foreach (var bar in GetTaskbarOverlays())
 			{
 				bool flyoutOnMonitor = flyout is { } point && _rectContainsPoint(bar.MonitorBounds, point);
-				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen;
+				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen || Cards?.IsOpenOn(bar) == true;
 				anyWindowDirty |= bar.UpdatePointerInteraction(nowSeconds, refreshLayout, _loopCursorValid(), _loopCursor(), foreignForegroundWindow, foregroundWindow);
-				bool keepBarForOverlay = startMenuOpen || (ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction()));
+				bool keepBarForOverlay = Cards?.IsOpenOn(bar) == true || startMenuOpen || (ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction()));
 				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, hasVisibleIslandContent, foregroundWindow) && !flyoutOnMonitor && !keepBarForOverlay);
 				bar.SetAutoHide(_settings.TaskbarAutoHide);
 				bar.RefreshAppBarBounds();
@@ -894,6 +897,8 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				label = _getTaskbarSlotTooltip(bar, slot, scene);
 			}
 		}
+		bar.TaskbarRenderer.ToastCount = Cards?.ToastCount ?? 0;
+		bar.TaskbarRenderer.FreshToast = Cards?.FreshToast ?? false;
 		bar.RenderScene(scene, label);
 		if (bar.WasLastFrameSkipped())
 		{

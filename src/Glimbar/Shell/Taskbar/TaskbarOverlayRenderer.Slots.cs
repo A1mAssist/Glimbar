@@ -13,6 +13,8 @@ public sealed partial class TaskbarOverlayRenderer
 {
 	internal TaskbarSlotAnimation? SlotAnimation { get; set; }
 	private readonly SKPaint _slotFade = new();
+	internal int ToastCount { get; set; }
+	internal bool FreshToast { get; set; }
 	private SKPath? _bellGlyphPath;
 	private SKPath? _quietGlyphPath;
 	private SKPaint? _dragFadePaint;
@@ -182,6 +184,16 @@ public sealed partial class TaskbarOverlayRenderer
 				break;
 			case TaskbarSlotKind.Bell:
 				DrawNotificationBell(canvas, bounds, scene.Quiet, scale);
+				if (ToastCount > 0)
+				{
+					string label = ToastCount > 99 ? "99+" : ToastCount.ToString();
+					float width = MeasureText(label, _badgeFont) + 6f;
+					float x = bounds.Right - width / 2 + 1f, y = bounds.MidY - 9f;
+					var box = SKRect.Create(x - width / 2, y - 7f, width, 14f);
+					if (FreshToast) canvas.DrawCircle(x, y, width * .65f, Fill(new SKColor(255, 96, 85, 65)));
+					canvas.DrawRoundRect(box, 7f, 7f, Fill(FreshToast ? new SKColor(232, 60, 66) : new SKColor(53, 106, 193)));
+					DrawText(canvas, label, x, y + _badgeFont.Size * .36f, _badgeFont, SKColors.White);
+				}
 				break;
 		}
 	}
