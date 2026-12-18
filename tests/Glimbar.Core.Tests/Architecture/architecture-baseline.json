@@ -2,8 +2,6 @@
   "partialFiles": {
     "IslandWindowHost": [],
     "IslandController": [
-      "IslandController.Activity.cs",
-      "IslandController.BackgroundServices.cs",
       "IslandController.cs",
       "IslandController.Settings.cs"
     ],
@@ -34,9 +32,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 93,
-      "methods": 129,
-      "nonEmptyLines": 2140
+      "fields": 81,
+      "methods": 117,
+      "nonEmptyLines": 1856
     },
     "IslandRenderer": {
       "fields": 89,

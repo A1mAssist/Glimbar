@@ -36,6 +36,8 @@ using Glimbar.App.Features.Reminders;
 using Glimbar.App.Features.Updates;
 using Glimbar.App.Features.AltTab;
 using Glimbar.App.Features.Agents;
+using Glimbar.App.Features.Activity;
+using Glimbar.App.Features.Background;
 using Glimbar.App.Features.Diagnostics;
 using Glimbar.App.Features.Wallpaper;
 using Glimbar.App.Features.Panel;
@@ -148,6 +150,8 @@ internal sealed partial class IslandController : IDisposable
 	private readonly TaskbarInputCoordinator _taskbarInput;
 	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
 	private readonly FrameLoopCoordinator _frameLoop;
+	private readonly BackgroundServicesCoordinator _backgroundServices = null!;
+	private readonly LiveActivityCoordinator _activity = null!;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -157,11 +161,7 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly bool _profileSystemServices = StartupProfiler.RecordCheckpointAndContinue("screen time, lyrics, stats, fps, mic, sound check");
 
-	private readonly DownloadFolderWatcher _downloadFolderWatcher = new DownloadFolderWatcher();
-
 	private readonly PrivacyConsentMonitor _privacyConsentMonitor = new PrivacyConsentMonitor();
-
-	private readonly CameraCaptureService _cameraCaptureService = new CameraCaptureService();
 
 	private readonly ShareSheetService _shareSheetService = new ShareSheetService();
 
@@ -175,6 +175,17 @@ internal sealed partial class IslandController : IDisposable
 	private LyricsDrawerWidget? _lyricsDrawer => _media.LyricsDrawer;
 	private SKImage? _mediaArtwork => _media.Artwork;
 	private int _mediaArtworkVersion => _media.ArtworkVersion;
+
+	// Temporary forwarding to BackgroundServicesCoordinator and LiveActivityCoordinator for callers in Startup, Settings, RenderLoop and Shutdown.
+	private ExportFolderWatcher _exportFolderWatcher => _backgroundServices.ExportWatcher;
+	private NotifyEndpointServer _notifyEndpoint => _backgroundServices.NotifyEndpoint;
+	private PriceTicker? _priceTicker => _backgroundServices.PriceTicker;
+	private DownloadFolderWatcher _downloadFolderWatcher => _activity.Downloads;
+	private CameraCaptureService _cameraCaptureService => _activity.Camera;
+	private void WireBackgroundServices() => _backgroundServices.WireBackgroundServices();
+	private void ApplyIntegrationSettings(AppSettings settings, AppSettings? previous) => _backgroundServices.ApplyIntegrationSettings(settings, previous);
+	private void TickLiveActivity(double nowSeconds) => _activity.Tick(nowSeconds);
+	private void ShowDownloadDoneHud(string name) => _activity.ShowDownloadDoneHud(name);
 
 	// Temporary runtime bridges for other taskbar owners while they move off IslandController state.
 	private TaskbarScene? _taskbarScene { get => _taskbarScenes.PrimaryScene; set => _taskbarScenes.PrimaryScene = value; }
@@ -235,8 +246,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private bool _hiddenByUser;
 
-	private bool? _previousMicMuted;
-
 	private readonly bool _profileNoticeServices = StartupProfiler.RecordCheckpointAndContinue("notices and widgets");
 
 	private readonly bool _profileMediaServices = StartupProfiler.RecordCheckpointAndContinue("music app, thumbnails and the rest to here");
@@ -244,28 +253,6 @@ internal sealed partial class IslandController : IDisposable
 	private CardPanel _lastCardPanel;
 
 	private readonly RuntimeSettingsStore _settingsStore;
-
-	private bool _mutedMicNoticeShown;
-
-	private readonly NotifyEndpointServer _notifyEndpoint = new NotifyEndpointServer();
-
-	private PriceTicker? _priceTicker;
-
-	private readonly ExportFolderWatcher _exportFolderWatcher;
-
-	private readonly object _tileBoardLock = new object();
-
-	private volatile TileBoard _tileBoard = TileBoard.Empty;
-
-	private string _currentEventRemaining = "";
-
-	private double _nextEventRefreshAt;
-
-	private double _nextTileExpiryAt;
-
-	private double _nextBrightnessRefreshAt;
-
-	private IslandWindow? _brightnessDragWindow;
 
 	private volatile int _selectedHudNoticeIndex = -1;
 
@@ -338,16 +325,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private static bool IsMediaPanelOpen(IslandWindow window) =>
 		!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == CardPanel.Media;
-
-	private bool IsVolumeHudActive(double nowSeconds)
-	{
-		if (_hud.HasPending(HudKind.Volume)) return true;
-		if (_hud.Kind == HudKind.Volume && _hud.VisibleUntil > nowSeconds) return true;
-		foreach (IslandWindow window in _islandWindows)
-			if (window.PanelController.HudProgress > 0.001f)
-				return true;
-		return false;
-	}
 
 	private void CloseControlListIfOpen() => _controlList.CloseIfOpen();
 
@@ -456,7 +433,7 @@ internal sealed partial class IslandController : IDisposable
 			() => _islandWindows,
 			_hud,
 			InvalidateIsland,
-			AddIncomingShelfFile,
+			path => _shelf!.AddIncomingFile(path),
 			() => _capture!.OpenRecordingLauncher(IslandWindow),
 			CaptureCoordinator.GetCaptureGlassWarning,
 			PostToMainThread);
@@ -498,7 +475,7 @@ internal sealed partial class IslandController : IDisposable
 			() => demo.Mode,
 			HasOpenVolumeControl,
 			CloseControlListIfOpen,
-			HandleMicMuteChanged,
+			() => _activity.HandleMicMuteChanged(),
 			_islandMetrics.HudSeconds);
 		_quickSettings = new QuickSettingsCoordinator(
 			_settingsStore,
@@ -615,7 +592,7 @@ internal sealed partial class IslandController : IDisposable
 			BuildPanelContent,
 			() => _uptimeStopwatch.Elapsed.TotalSeconds,
 			() => _mediaSession.Snapshot.IsPlaying,
-			visible => _priceTicker?.SetWidgetPanelVisible(visible));
+			visible => _backgroundServices.SetPriceTickerPanelVisible(visible));
 		_desktopWidgets = new DesktopWidgetCoordinator(
 			_settingsStore,
 			() => _islandWindows,
@@ -667,7 +644,6 @@ internal sealed partial class IslandController : IDisposable
 			HasVisibleFullscreenIsland,
 			HasForegroundFullscreenContent,
 			InvalidateIsland);
-		_exportFolderWatcher = new ExportFolderWatcher(_uptimeStopwatch);
 		_memory = new MemoryCoordinator(
 			() => _uptimeStopwatch.Elapsed.TotalSeconds,
 			IsCardWarmUpActive,
@@ -737,7 +713,7 @@ internal sealed partial class IslandController : IDisposable
 					RendererNeedsAnimationFrame: window.Renderer.NeedsAnimationFrame,
 					AnimationRequester: window.Renderer.AnimationRequester,
 					StatsNeeded: _systemStats.NeedsSystemStats(),
-					DownloadsPolling: _downloadFolderWatcher.NeedsPolling(),
+					DownloadsPolling: _activity.NeedsDownloadPolling(),
 					ActiveDuration: _audio.IsCallSessionActive,
 					FocusTimerRunning: _focus.IsRunning(),
 					IslandHidden: window.IsHidden,
@@ -947,11 +923,7 @@ internal sealed partial class IslandController : IDisposable
 			(path, width, height) => _clipboard.SeedImage(path, width, height),
 			paths => _clipboard.SeedFiles(paths),
 			filter => _clipboard.SetFilter(filter),
-			(tiles, now) =>
-			{
-				foreach (TilePayload tile in tiles)
-					_tileBoard = _tileBoard.Upsert(tile, now);
-			},
+			_backgroundServices.UpsertTiles,
 			item => _notifications.Enqueue(item),
 			(item, onClick) => _notifications.EnqueueHudNotice(item, onClick),
 			device => _connectivity.SetConnectedBluetoothDevice(device),
@@ -1079,7 +1051,7 @@ internal sealed partial class IslandController : IDisposable
 			_ => _media.NoteMusicVolumeActivity(),
 			_notifications,
 			_quickSettings.SetNightLightStrength,
-			window => _brightnessDragWindow = window,
+			_backgroundServices.SetBrightnessDragWindow,
 			() => _hud.IsShowing(HudKind.Notification),
 			_proxyCoordinator.HandleWheel,
 			_proxyCoordinator.ResetNodeList,
@@ -1089,7 +1061,7 @@ internal sealed partial class IslandController : IDisposable
 			_agents.ScrollPanel,
 			() => _selectedHudNoticeIndex,
 			index => _selectedHudNoticeIndex = index,
-			() => _tileBoard.Count > 0,
+			() => _backgroundServices.HasTiles,
 			enabled => ForEachCardPanel(cardPanel => cardPanel.SetTilesEnabled(enabled)),
 			panel => IslandWindow.PanelController.SelectPanel(panel),
 			() => _demo.Mode,
@@ -1194,6 +1166,50 @@ internal sealed partial class IslandController : IDisposable
 			() => _secondaryTaskbarOverlays.Count,
 			_taskbarMenu.ResolveWindowProcessName,
 			() => _uptimeStopwatch.Elapsed.TotalSeconds);
+		_backgroundServices = new BackgroundServicesCoordinator(
+			() => _settings,
+			() => _islandWindows,
+			_uptimeStopwatch,
+			_audio,
+			_cardRecorder,
+			_performance,
+			_wallpaper,
+			_quickSettings,
+			_controlList,
+			_clipboard,
+			_phoneShare,
+			_shelf,
+			_capture,
+			_proxyCoordinator,
+			_media,
+			_agents,
+			_notifications,
+			_reminders,
+			_start.PinnedAppLauncher,
+			_hud,
+			_displayBrightnessController,
+			_calendarSubscriptionService,
+			_display.ForEachCardPanel,
+			IsCardPanelExpanded,
+			HasOpenControlsPanel,
+			IsControlsPanelOpen,
+			_widgets.IsWidgetPanelVisible,
+			InvalidateIsland);
+		_activity = new LiveActivityCoordinator(
+			() => _settings,
+			() => _islandWindows,
+			_audio,
+			_agents,
+			_backgroundServices,
+			_notifications,
+			_hud,
+			_shelf,
+			_capture,
+			_privacyConsentMonitor,
+			PostToMainThread,
+			InvalidateIsland,
+			_islandMetrics.NotificationSeconds,
+			_islandMetrics.HudSeconds);
 		_frameLoop = new FrameLoopCoordinator(
 			_settingsStore,
 			_islandWindows,
@@ -1334,8 +1350,8 @@ internal sealed partial class IslandController : IDisposable
 				break;
 			}
 		}
-		var call = _audio.BuildCallState(nowSeconds, _currentEventRemaining);
-		var quotes = _priceTicker?.GetQuotes() ?? Array.Empty<Quote>();
+		var call = _audio.BuildCallState(nowSeconds, _backgroundServices.CurrentEventRemaining);
+		var quotes = _backgroundServices.PriceTicker?.GetQuotes() ?? Array.Empty<Quote>();
 		bool recording = _capture.IsRecording;
 		return _panelContent.Build(new PanelContentInputs
 		{
@@ -1369,18 +1385,18 @@ internal sealed partial class IslandController : IDisposable
 			RecordingActive = recording || DemoEnvironment.Recording,
 			RecordingStartedSeconds = recording ? _capture.RecordingStartTimeSeconds : 0,
 			Ticker = quotes,
-			PriceTicker = _priceTicker,
-			Tiles = _tileBoard.Tiles,
+			PriceTicker = _backgroundServices.PriceTicker,
+			Tiles = _backgroundServices.Tiles,
 			Phone = _demo.Mode == "phone" ? _phoneShare.DemoState with { Receiving = _phoneShare.Receiving } : _phoneShare.GetShareState(),
 			Controls = BuildControlsState(),
-			Downloads = _downloadFolderWatcher.ActiveDownloads,
-			DownloadsActive = _downloadFolderWatcher.HasActiveDownloads(),
+			Downloads = _activity.ActiveDownloads,
+			DownloadsActive = _activity.HasActiveDownloads(),
 			TaskbarWindows = _taskbarShellHost?.ShellState.Windows,
-			Exports = _exportFolderWatcher.ActiveExports,
+			Exports = _backgroundServices.ActiveExports,
 			Privacy = _privacyConsentMonitor.Snapshot,
 			PrivacyApps = _settings.ShowPrivacyIndicator ? _privacyConsentMonitor.FilteredSensorUses : null,
-			CameraFrame = _cameraCaptureService.CameraFrame,
-			CameraState = _cameraCaptureService.State,
+			CameraFrame = _activity.CameraFrame,
+			CameraState = _activity.CameraState,
 			CallPreview = _audio.CallPreview,
 			Picker = _audio.Picker,
 			ControlListKind = _controlList.Kind,
