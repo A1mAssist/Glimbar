@@ -573,17 +573,15 @@ internal sealed class IslandRuntimeComposition
 			PostToMainThread,
 			(settings, onContinueWithoutCapture, onCaptureReady) => WindowServices.Dialogs.ShowBorderlessCapturePrompt(settings, onContinueWithoutCapture, onCaptureReady));
 		clipboard = new ClipboardCoordinator(
-			() => _settings,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			() => _islandWindows,
+			_settingsStore,
+			uptimeStopwatch,
+			_islandWindows,
 			islandMetrics.HudSeconds,
 			InvalidateIsland,
-			() => phoneShare!.RefreshClipboard(),
 			PostToMainThread,
-			hud.Show,
-			notifications.Show,
-			_settingsStore.QueueEdit,
-			snippets => WindowServices.Settings.RefreshClipboardSnippets(snippets));
+			hud,
+			notifications,
+			WindowServices.Settings);
 		shelf = new ShelfCoordinator(
 			() => _settings,
 			() => _islandWindows,
@@ -620,6 +618,7 @@ internal sealed class IslandRuntimeComposition
 			liquidMorph,
 			PostToMainThread,
 			InvalidateIsland);
+		clipboard.AttachCollaborators(phoneShare);
 		demo = new DemoCoordinator(
 			() => _settings,
 			_settingsCoordinator,

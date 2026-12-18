@@ -1,12 +1,17 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.PhoneShare;
+using Glimbar.App.Runtime;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Integrations;
 using Glimbar.Core.Widgets.Data;
@@ -19,17 +24,17 @@ namespace Glimbar.App.Features.Clipboard;
 
 internal sealed class ClipboardCoordinator : IDisposable
 {
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<double> _uptimeSeconds;
-	private readonly Func<IReadOnlyList<IslandWindow>> _windows;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly Stopwatch _uptimeStopwatch;
+	private readonly IReadOnlyList<IslandWindow> _windows;
 	private readonly float _hudSeconds;
 	private readonly Action _invalidateIsland;
-	private readonly Action _refreshPhoneClipboard;
 	private readonly Action<Action> _postToMainThread;
-	private readonly Action<HudKind, float, string> _showHud;
-	private readonly Action<string, string, Action?, float, NoticeGlyph> _showNotification;
-	private readonly Action<Func<AppSettings, AppSettings>> _queueSettingsEdit;
-	private readonly Action<IReadOnlyList<Snippet>> _refreshClipboardSnippets;
+	private readonly HudCoordinator _hud;
+	private readonly NotificationCoordinator _notifications;
+	private readonly SettingsWindowService _settingsWindow;
+	// Built after clipboard because it reads clipboard history; clipboard is wired at runtime.
+	private PhoneShareCoordinator _phoneShare = null!;
 
 	private readonly ClipboardHistoryStore _store = new();
 	private readonly ConcurrentQueue<string> _incomingTexts = new();
@@ -44,30 +49,28 @@ internal sealed class ClipboardCoordinator : IDisposable
 	private double _nextPruneAt;
 
 	internal ClipboardCoordinator(
-		Func<AppSettings> settings,
-		Func<double> uptimeSeconds,
-		Func<IReadOnlyList<IslandWindow>> windows,
+		RuntimeSettingsStore settingsStore,
+		Stopwatch uptimeStopwatch,
+		IReadOnlyList<IslandWindow> windows,
 		float hudSeconds,
 		Action invalidateIsland,
-		Action refreshPhoneClipboard,
 		Action<Action> postToMainThread,
-		Action<HudKind, float, string> showHud,
-		Action<string, string, Action?, float, NoticeGlyph> showNotification,
-		Action<Func<AppSettings, AppSettings>> queueSettingsEdit,
-		Action<IReadOnlyList<Snippet>> refreshClipboardSnippets)
+		HudCoordinator hud,
+		NotificationCoordinator notifications,
+		SettingsWindowService settingsWindow)
 	{
-		_settings = settings;
-		_uptimeSeconds = uptimeSeconds;
+		_settingsStore = settingsStore;
+		_uptimeStopwatch = uptimeStopwatch;
 		_windows = windows;
 		_hudSeconds = hudSeconds;
 		_invalidateIsland = invalidateIsland;
-		_refreshPhoneClipboard = refreshPhoneClipboard;
 		_postToMainThread = postToMainThread;
-		_showHud = showHud;
-		_showNotification = showNotification;
-		_queueSettingsEdit = queueSettingsEdit;
-		_refreshClipboardSnippets = refreshClipboardSnippets;
+		_hud = hud;
+		_notifications = notifications;
+		_settingsWindow = settingsWindow;
 	}
+
+	internal void AttachCollaborators(PhoneShareCoordinator phoneShare) => _phoneShare = phoneShare;
 
 	internal IReadOnlyList<ClipboardEntry> Entries => _entries;
 
@@ -85,17 +88,17 @@ internal sealed class ClipboardCoordinator : IDisposable
 
 	internal void AttachWindow(IslandWindow window)
 	{
-		_store.SetCaptureEnabled(_settings().ClipboardEnabled);
+		_store.SetCaptureEnabled(_settingsStore.Current.ClipboardEnabled);
 		_store.AttachWindow(window.Overlay, _postToMainThread);
 		_store.HistoryChanged += _invalidateIsland;
-		_store.HistoryChanged += _refreshPhoneClipboard;
+		_store.HistoryChanged += _phoneShare.RefreshClipboard;
 		_store.ItemCopied += () =>
 		{
 			_scroll = 0f;
 		};
 		_store.ItemCopied += HandleClipboardCopied;
-		_store.RetentionPeriod = TimeSpan.FromHours(Math.Clamp(_settings().ClipboardKeepHours, 1, 720));
-		_store.HistorySize = Math.Clamp(_settings().ClipboardHistorySize, 3, 50);
+		_store.RetentionPeriod = TimeSpan.FromHours(Math.Clamp(_settingsStore.Current.ClipboardKeepHours, 1, 720));
+		_store.HistorySize = Math.Clamp(_settingsStore.Current.ClipboardHistorySize, 3, 50);
 		_store.Load();
 	}
 
@@ -168,7 +171,7 @@ internal sealed class ClipboardCoordinator : IDisposable
 		{
 			if (!_store.TryCopyText(text)) continue;
 			string preview = text.Length > 60 ? IslandRenderer.PreviewPrefix(text, 60) + "…" : text;
-			_showNotification(GlimbarLocalization.Translate("From your phone"),
+			_notifications.Show(GlimbarLocalization.Translate("From your phone"),
 				GlimbarLocalization.TranslateFormat("On the clipboard: {0}", preview), null, 0f, NoticeGlyph.Phone);
 		}
 	}
@@ -199,11 +202,11 @@ internal sealed class ClipboardCoordinator : IDisposable
 				break;
 			case IslandHit.ClipboardLayout:
 				_scroll = 0f;
-				_queueSettingsEdit(settings => settings with { ClipboardList = !settings.ClipboardList });
+				_settingsStore.QueueEdit(settings => settings with { ClipboardList = !settings.ClipboardList });
 				break;
 			case IslandHit.SnippetItem:
-				if (hit.Index < _settings().Snippets.Count)
-					CopyClipboardText(_settings().Snippets[hit.Index].Text, 1.2);
+				if (hit.Index < _settingsStore.Current.Snippets.Count)
+					CopyClipboardText(_settingsStore.Current.Snippets[hit.Index].Text, 1.2);
 				break;
 			case IslandHit.SnippetRemove:
 				RemoveSnippet(hit.Index);
@@ -228,7 +231,7 @@ internal sealed class ClipboardCoordinator : IDisposable
 					if (copied)
 						ShowClipboardFeedback(text, 1.2);
 					else
-						_showNotification(GlimbarLocalization.Translate("Could not copy"),
+						_notifications.Show(GlimbarLocalization.Translate("Could not copy"),
 							GlimbarLocalization.Translate("Couldn't copy this item. Try again."), null, 0f, NoticeGlyph.Warning);
 				});
 				break;
@@ -274,7 +277,7 @@ internal sealed class ClipboardCoordinator : IDisposable
 
 	private void RemoveSnippet(int index)
 	{
-		if (index < _settings().Snippets.Count)
+		if (index < _settingsStore.Current.Snippets.Count)
 			UpdateSnippets(snippets => snippets.Where((_, position) => position != index).ToArray());
 	}
 
@@ -300,10 +303,10 @@ internal sealed class ClipboardCoordinator : IDisposable
 
 	private void UpdateSnippets(Func<IReadOnlyList<Snippet>, IReadOnlyList<Snippet>> update)
 	{
-		_queueSettingsEdit((AppSettings appSettings) =>
+		_settingsStore.QueueEdit((AppSettings appSettings) =>
 		{
 			IReadOnlyList<Snippet> readOnlyList = update(appSettings.Snippets);
-			_refreshClipboardSnippets(readOnlyList);
+			_settingsWindow.RefreshClipboardSnippets(readOnlyList);
 			return appSettings with { Snippets = readOnlyList };
 		});
 		_invalidateIsland();
@@ -317,7 +320,7 @@ internal sealed class ClipboardCoordinator : IDisposable
 			_postToMainThread(() =>
 			{
 				if (text is null)
-					_showNotification(GlimbarLocalization.Translate("No text found"),
+					_notifications.Show(GlimbarLocalization.Translate("No text found"),
 						GlimbarLocalization.Translate("Windows found no words in that picture."), null, 0f, NoticeGlyph.None);
 				else
 					CopyClipboardText(text, 2.4);
@@ -334,7 +337,7 @@ internal sealed class ClipboardCoordinator : IDisposable
 	private void ShowClipboardFeedback(string text, double seconds)
 	{
 		_copiedText = text;
-		_feedbackUntil = _uptimeSeconds() + seconds;
+		_feedbackUntil = _uptimeStopwatch.Elapsed.TotalSeconds + seconds;
 	}
 
 	internal void PickScreenColour()
@@ -342,21 +345,21 @@ internal sealed class ClipboardCoordinator : IDisposable
 		ScreenColor? sampledColor = ScreenPixelSampler.GetColorAtCursor();
 		if (!sampledColor.HasValue)
 		{
-			_showNotification(GlimbarLocalization.Translate("Colour"), GlimbarLocalization.Translate("That spot could not be read."), null, 0f, NoticeGlyph.Colour);
+			_notifications.Show(GlimbarLocalization.Translate("Colour"), GlimbarLocalization.Translate("That spot could not be read."), null, 0f, NoticeGlyph.Colour);
 			return;
 		}
 		ScreenColor copiedColor = (_screenColour = sampledColor.GetValueOrDefault());
 		_store.TryCopyText(copiedColor.Hex);
-		_showHud(HudKind.Color, _hudSeconds + 1f, "");
+		_hud.Show(HudKind.Color, _hudSeconds + 1f, "");
 	}
 
 	private void HandleClipboardCopied()
 	{
 		_postToMainThread(() =>
 		{
-			if (_settings().ClipboardCopiedPeek && !_windows().Any((IslandWindow islandWindow) => islandWindow.PanelController.Mode == IslandMode.Expanded))
+			if (_settingsStore.Current.ClipboardCopiedPeek && !_windows.Any((IslandWindow islandWindow) => islandWindow.PanelController.Mode == IslandMode.Expanded))
 			{
-				_showHud(HudKind.Copied, 1.2f, GlimbarLocalization.Translate("Copied"));
+				_hud.Show(HudKind.Copied, 1.2f, GlimbarLocalization.Translate("Copied"));
 			}
 		});
 	}
