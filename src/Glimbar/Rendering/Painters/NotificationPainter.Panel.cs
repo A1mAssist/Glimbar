@@ -8,16 +8,27 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class NotificationPainter
 {
 	private const float NoticeGap = 7f;
 	private const float NoticeHeaderHeight = 22f;
 	private const float NoticeCardHeight = 44f;
 	private readonly record struct NoticeLayout(NoticeRow Row, NoticeEntry Entry, float Top, float Height,
 		float StackDepth, OpenNotice? Details, int Number);
+	private readonly record struct OpenNotice(IReadOnlyList<string> Title, IReadOnlyList<string> Body, float Height);
 	private readonly List<NoticeLayout> _noticeLayout = [];
+	private readonly HashSet<NoticeEntry> _collapsedNoticeStacks = new HashSet<NoticeEntry>(ReferenceEqualityComparer.Instance);
+	private readonly Dictionary<string, (NoticeEntry Shown, int Position, double Since, int Direction)> _noticeStackTransitions = new Dictionary<string, (NoticeEntry, int, double, int)>(StringComparer.Ordinal);
+	private double _lastNoticeFrameTime = double.NegativeInfinity;
+	private DateTimeOffset _lastNoticeViewTime = DateTimeOffset.MinValue;
+	private DateTimeOffset _noticesSeenThrough = DateTimeOffset.MinValue;
+	private float _animatedNoticeScroll = float.NaN;
+	private readonly Dictionary<NoticeEntry, float> _noticeHeights = new Dictionary<NoticeEntry, float>(ReferenceEqualityComparer.Instance);
+	private readonly HashSet<NoticeEntry> _truncatedNotices = new HashSet<NoticeEntry>(ReferenceEqualityComparer.Instance);
+	private float _noticeViewportWidth;
+	private SKRect _noticeScrollTrack;
 
 	internal void DrawNoticePanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
@@ -64,7 +75,7 @@ public sealed partial class IslandRenderer
 				DrawNoticeRow(canvas, rect, viewport, layout, opacity, pointer);
 			}
 			if (scrollable)
-				_painters.Scrolling.DrawVerticalEdgeFade(canvas, clip, offset > 1, offset < ScrollGeometry.GetScrollRange(height, viewport.Height) - 1);
+				_scrolling.DrawVerticalEdgeFade(canvas, clip, offset > 1, offset < ScrollGeometry.GetScrollRange(height, viewport.Height) - 1);
 		}
 		finally
 		{
@@ -157,7 +168,7 @@ public sealed partial class IslandRenderer
 		if (ReduceMotion || previous.Direction == 0) return (0, 1);
 		float progress = Math.Clamp((float)((_animationClock - previous.Since) / 0.22f), 0, 1);
 		if (progress >= 1) return (0, 1);
-		NeedsRedraw = true;
+		RequestRedraw();
 		float remaining = (1 - progress) * (1 - progress) * (1 - progress);
 		return (previous.Direction * 18 * remaining, 1 - 0.65f * remaining);
 	}
