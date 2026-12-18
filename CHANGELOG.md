@@ -2,6 +2,29 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.0.7] - 2026-12-19
+
+### Added
+
+- Added Windows 10 horizontal taskbar cards for Control Center, output devices, calendar, and notifications, with mouse and Escape dismissal and calendar lunar-date and ISO-week support. Windows 11 and vertical-taskbar routing remain unchanged.
+- Recognized active third-party screenshot tools so the island stays closed while a capture overlay is open and waits for the pointer to leave before reappearing.
+
+### Changed
+
+- Improved screen recording with higher adaptive bitrate scaling, the Windows 11 capture border turned off, smoother audio limiting, and diagnostics for hardware encoders, delivered frame rate, queued samples, and backpressure.
+- Switched release packages to framework-dependent builds: Setup installs the .NET 10 Desktop Runtime when missing, while the portable archive requires it to be installed already.
+- Switched the virtualized launcher list to pixel scrolling.
+- Used official brand icons for every supported AI agent, tightened the compact agent pill avatar, and gave companion media artwork breathing room.
+- Animated the tray chevron rotation when its flyout opens.
+- Split major coordinators, renderers, capture backends, and clipboard services into focused ownership units for maintainability.
+
+### Fixed
+
+- Asked missing tray apps to register their icon again before restoring it, and refreshed live Explorer tray state after recovery so stale, duplicate, or inert tray entries are dropped.
+- Ended AI agent sessions when their process exits or its PID is reused, so finished sessions no longer stay marked as working.
+- Fixed restarts and exits hanging while applying Velopack updates.
+- Fixed z-order flicker while peeking taskbar preview windows.
+
 ## [1.0.6] - 2026-12-18
 
 ### Changed
