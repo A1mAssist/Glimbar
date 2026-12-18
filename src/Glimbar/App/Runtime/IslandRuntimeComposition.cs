@@ -116,7 +116,6 @@ internal sealed class IslandRuntimeComposition
 	// Other domains still use these names through the controller; the Taskbar overlay coordinator owns them.
 	private TaskbarOverlayController? _primaryTaskbarOverlay => _taskbarOverlays.PrimaryOverlay;
 	private List<TaskbarOverlayController> _secondaryTaskbarOverlays => _taskbarOverlays.SecondaryOverlays;
-	private int _taskbarProgressMode => _taskbarOverlays.ProgressMode;
 	private TaskbarShellHost? _taskbarShellHost => _taskbarOverlays.ShellHost;
 	private TaskbarWorkAreaBroker _taskbarWorkAreaBroker => _taskbarOverlays.WorkAreaBroker;
 
@@ -270,24 +269,9 @@ internal sealed class IslandRuntimeComposition
 			(settings, onSave, initialText, onClosed) => reminders!.ShowReminderEditor(settings, onSave, initialText, onClosed));
 		taskbarInput = new TaskbarInputCoordinator(
 			() => _settings,
-			() => _taskbarOverlays!,
-			() => _taskbarScenes!,
-			() => _taskbarLayout!,
-			() => taskbarFlyouts!,
-			() => _start!,
-			() => quickSettings!,
 			PostToMainThread,
 			() => IslandWindow.Overlay.Handle,
-			() => EnsureTaskbarShellHost(),
-			() => _mediaSession.TogglePlayPause(),
-			() => focus!.Toggle(),
-			app => _taskbarPreviews!.HandleTaskbarAppHover(app),
-			app => taskbarMenu!.TryActivateHiddenTaskbarApp(app),
-			key => taskbarMenu!.GetTaskbarWindowsForApp(key),
-			(scene, slot, clickPoint) => taskbarMenu!.HandleTaskbarSlotContextMenu(scene, slot, clickPoint),
-			(items, onSelected, anchorPoint) => taskbarMenu!.ShowTaskbarPopupMenu(items, onSelected, anchorPoint),
-			(app, launch) => taskbarMenu!.PinOrUnpinTaskbarApp(app, launch),
-			(appKey, monitor) => expectedWindows!.Track(appKey, monitor));
+      () => EnsureTaskbarShellHost());
 		_taskbarOverlays = new TaskbarOverlayCoordinator(
 			_settingsStore,
 			() => uptimeStopwatch.Elapsed.TotalSeconds,
@@ -1009,6 +993,18 @@ internal sealed class IslandRuntimeComposition
 			_display,
 			performance,
 			cardRecorder);
+    taskbarInput.AttachCollaborators(
+      _taskbarOverlays,
+      _taskbarScenes,
+      _taskbarLayout,
+      taskbarFlyouts,
+      taskbarMenu,
+      _taskbarPreviews,
+      expectedWindows,
+      _start,
+      quickSettings,
+      _media,
+      focus);
 		backgroundServices = new BackgroundServicesCoordinator(
 			() => _settings,
 			() => _islandWindows,

@@ -7,6 +7,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Glimbar.App.Features.Connectivity;
+using Glimbar.App.Features.Focus;
+using Glimbar.App.Features.Media;
 using Glimbar.App.Features.Start;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
@@ -28,24 +30,21 @@ internal sealed class TaskbarInputCoordinator
 	private const int MaxActivationRetries = 40;
 
 	private readonly Func<AppSettings> _settings;
-	private readonly Func<TaskbarOverlayCoordinator> _getTaskbarOverlays;
-	private readonly Func<TaskbarSceneCoordinator> _getTaskbarScenes;
-	private readonly Func<TaskbarLayoutCoordinator> _getTaskbarLayout;
-	private readonly Func<TaskbarFlyoutCoordinator> _getTaskbarFlyouts;
-	private readonly Func<StartCoordinator> _getStart;
-	private readonly Func<QuickSettingsCoordinator> _getQuickSettings;
 	private readonly Action<Action> _postToMainThread;
 	private readonly Func<nint> _overlayHandle;
 	private readonly Action _ensureTaskbarShellHost;
-	private readonly Action _toggleMediaPlayPause;
-	private readonly Action _toggleFocusTimer;
-	private readonly Action<TaskbarApp> _handleTaskbarAppHover;
-	private readonly Func<TaskbarApp, bool> _tryActivateHiddenTaskbarApp;
-	private readonly Func<string, List<TaskWindow>> _getTaskbarWindowsForApp;
-	private readonly Action<TaskbarScene, TaskbarSlot, SKPointI> _handleTaskbarSlotContextMenu;
-	private readonly Action<List<TrayMenuItem>, Action<int>, PixelPoint> _showTaskbarPopupMenu;
-	private readonly Action<TaskbarApp, string?> _pinOrUnpinTaskbarApp;
-	private readonly Action<string, nint> _trackExpectedWindow;
+  // These collaborators are built later in composition and only reach back into input lazily, so they attach after construction.
+  private TaskbarOverlayCoordinator _taskbarOverlays = null!;
+  private TaskbarSceneCoordinator _taskbarScenes = null!;
+  private TaskbarLayoutCoordinator _taskbarLayout = null!;
+  private TaskbarFlyoutCoordinator _taskbarFlyouts = null!;
+  private TaskbarMenuCoordinator _taskbarMenu = null!;
+  private TaskbarPreviewCoordinator _taskbarPreviews = null!;
+  private ExpectedWindowCoordinator _expectedWindows = null!;
+  private StartCoordinator _start = null!;
+  private QuickSettingsCoordinator _quickSettings = null!;
+  private MediaCoordinator _media = null!;
+  private FocusTimerCoordinator _focus = null!;
 
 	private string _lastTaskbarLaunchName = "";
 	private long _lastTaskbarLaunchTicks;
@@ -59,52 +58,48 @@ internal sealed class TaskbarInputCoordinator
 
 	internal TaskbarInputCoordinator(
 		Func<AppSettings> settings,
-		Func<TaskbarOverlayCoordinator> taskbarOverlays,
-		Func<TaskbarSceneCoordinator> taskbarScenes,
-		Func<TaskbarLayoutCoordinator> taskbarLayout,
-		Func<TaskbarFlyoutCoordinator> taskbarFlyouts,
-		Func<StartCoordinator> start,
-		Func<QuickSettingsCoordinator> quickSettings,
 		Action<Action> postToMainThread,
 		Func<nint> overlayHandle,
-		Action ensureTaskbarShellHost,
-		Action toggleMediaPlayPause,
-		Action toggleFocusTimer,
-		Action<TaskbarApp> handleTaskbarAppHover,
-		Func<TaskbarApp, bool> tryActivateHiddenTaskbarApp,
-		Func<string, List<TaskWindow>> getTaskbarWindowsForApp,
-		Action<TaskbarScene, TaskbarSlot, SKPointI> handleTaskbarSlotContextMenu,
-		Action<List<TrayMenuItem>, Action<int>, PixelPoint> showTaskbarPopupMenu,
-		Action<TaskbarApp, string?> pinOrUnpinTaskbarApp,
-		Action<string, nint> trackExpectedWindow)
+    Action ensureTaskbarShellHost)
 	{
 		_settings = settings;
-		_getTaskbarOverlays = taskbarOverlays;
-		_getTaskbarScenes = taskbarScenes;
-		_getTaskbarLayout = taskbarLayout;
-		_getTaskbarFlyouts = taskbarFlyouts;
-		_getStart = start;
-		_getQuickSettings = quickSettings;
 		_postToMainThread = postToMainThread;
 		_overlayHandle = overlayHandle;
 		_ensureTaskbarShellHost = ensureTaskbarShellHost;
-		_toggleMediaPlayPause = toggleMediaPlayPause;
-		_toggleFocusTimer = toggleFocusTimer;
-		_handleTaskbarAppHover = handleTaskbarAppHover;
-		_tryActivateHiddenTaskbarApp = tryActivateHiddenTaskbarApp;
-		_getTaskbarWindowsForApp = getTaskbarWindowsForApp;
-		_handleTaskbarSlotContextMenu = handleTaskbarSlotContextMenu;
-		_showTaskbarPopupMenu = showTaskbarPopupMenu;
-		_pinOrUnpinTaskbarApp = pinOrUnpinTaskbarApp;
-		_trackExpectedWindow = trackExpectedWindow;
 	}
 
-	private TaskbarOverlayCoordinator TaskbarOverlays => _getTaskbarOverlays();
-	private TaskbarSceneCoordinator TaskbarScenes => _getTaskbarScenes();
-	private TaskbarLayoutCoordinator TaskbarLayout => _getTaskbarLayout();
-	private TaskbarFlyoutCoordinator TaskbarFlyouts => _getTaskbarFlyouts();
-	private StartCoordinator Start => _getStart();
-	private QuickSettingsCoordinator QuickSettings => _getQuickSettings();
+  internal void AttachCollaborators(
+    TaskbarOverlayCoordinator taskbarOverlays,
+    TaskbarSceneCoordinator taskbarScenes,
+    TaskbarLayoutCoordinator taskbarLayout,
+    TaskbarFlyoutCoordinator taskbarFlyouts,
+    TaskbarMenuCoordinator taskbarMenu,
+    TaskbarPreviewCoordinator taskbarPreviews,
+    ExpectedWindowCoordinator expectedWindows,
+    StartCoordinator start,
+    QuickSettingsCoordinator quickSettings,
+    MediaCoordinator media,
+    FocusTimerCoordinator focus)
+  {
+    _taskbarOverlays = taskbarOverlays;
+    _taskbarScenes = taskbarScenes;
+    _taskbarLayout = taskbarLayout;
+    _taskbarFlyouts = taskbarFlyouts;
+    _taskbarMenu = taskbarMenu;
+    _taskbarPreviews = taskbarPreviews;
+    _expectedWindows = expectedWindows;
+    _start = start;
+    _quickSettings = quickSettings;
+    _media = media;
+    _focus = focus;
+  }
+
+  private TaskbarOverlayCoordinator TaskbarOverlays => _taskbarOverlays;
+  private TaskbarSceneCoordinator TaskbarScenes => _taskbarScenes;
+  private TaskbarLayoutCoordinator TaskbarLayout => _taskbarLayout;
+  private TaskbarFlyoutCoordinator TaskbarFlyouts => _taskbarFlyouts;
+  private StartCoordinator Start => _start;
+  private QuickSettingsCoordinator QuickSettings => _quickSettings;
 	private TaskbarScene? ActiveTaskbarScene => TaskbarScenes.GetScene(TaskbarOverlays.ActiveOverlay);
 
 	internal bool NumberKeyWindowHooked => Volatile.Read(ref _taskbarNumberKeyWindowHooked);
@@ -161,7 +156,7 @@ internal sealed class TaskbarInputCoordinator
 
 	internal void ActivateTaskbarApp(TaskbarApp app)
 	{
-		if (!_tryActivateHiddenTaskbarApp(app))
+		if (!_taskbarMenu.TryActivateHiddenTaskbarApp(app))
 		{
 			ExecuteTaskbarAppAction(app, TaskbarOverlays.ActiveOverlay?.ForegroundBeforePress ?? 0, GetTaskbarWindowHandle(), "click");
 		}
@@ -190,7 +185,7 @@ internal sealed class TaskbarInputCoordinator
 		{
 			case TaskbarAppActionKind.Launch when app.LaunchPath is { } path:
 				TaskbarShellHost.StartAppFromTaskbar(path, shellHostWindow);
-				_trackExpectedWindow(app.AppKey, shellHostWindow);
+				_expectedWindows.Track(app.AppKey, shellHostWindow);
 				break;
 			case TaskbarAppActionKind.Activate:
 				TaskbarActivator.ActivateWindow(action.Window);
@@ -344,7 +339,7 @@ internal sealed class TaskbarInputCoordinator
 		Start.PendingLaunch = null;
 		if (app.Windows.Count == 0)
 		{
-			var windows = _getTaskbarWindowsForApp(app.AppKey);
+			var windows = _taskbarMenu.GetTaskbarWindowsForApp(app.AppKey);
 			if (windows.Count > 0)
 				app = app with { Windows = windows };
 		}
@@ -409,7 +404,7 @@ internal sealed class TaskbarInputCoordinator
 			}
 			if (press.Button == TaskbarButton.Right && !SlotUsesNativeRightClick(slot.Kind))
 			{
-				_handleTaskbarSlotContextMenu(scene, slot, press.Point);
+					_taskbarMenu.HandleTaskbarSlotContextMenu(scene, slot, press.Point);
 				return;
 			}
 			switch (slot.Kind)
@@ -420,18 +415,18 @@ internal sealed class TaskbarInputCoordinator
 				case TaskbarSlotKind.App:
 					if (slot.Index < scene.Apps.Count)
 					{
-						_handleTaskbarAppHover(scene.Apps[slot.Index]);
+						_taskbarPreviews.HandleTaskbarAppHover(scene.Apps[slot.Index]);
 					}
 					break;
 				case TaskbarSlotKind.Extra:
 					if (slot.Index == 0)
 					{
-						_toggleMediaPlayPause();
+						_media.Session.TogglePlayPause();
 						_ensureTaskbarShellHost();
 					}
 					else
 					{
-						_toggleFocusTimer();
+						_focus.Toggle();
 						_ensureTaskbarShellHost();
 					}
 					break;
@@ -468,7 +463,7 @@ internal sealed class TaskbarInputCoordinator
 	private void ShowInputIndicatorContextMenu(SKPointI clickPoint)
 	{
 		const int languagePreferences = 1;
-		_showTaskbarPopupMenu(
+		_taskbarMenu.ShowTaskbarPopupMenu(
 		[
 			new TrayMenuItem(languagePreferences, GlimbarLocalization.Translate("Language preferences"))
 		], command =>
@@ -549,7 +544,7 @@ internal sealed class TaskbarInputCoordinator
 			if (app.IsPinned)
 			{
 				AppLogger.Log("Taskbar: pin " + app.Name + " dragged off the bar: unpinned");
-				_pinOrUnpinTaskbarApp(app, null);
+				_taskbarMenu.PinOrUnpinTaskbarApp(app, null);
 				_ensureTaskbarShellHost();
 			}
 		}
