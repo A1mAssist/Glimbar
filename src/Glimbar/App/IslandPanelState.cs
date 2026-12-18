@@ -54,6 +54,14 @@ internal sealed class IslandPanelState
 		return false;
 	}
 
+	internal bool HasOpenPanel()
+	{
+		foreach (IslandWindow window in _windows)
+			if (window.PanelController.Mode == IslandMode.Expanded || window.PanelController.IsFadingOutPanel)
+				return true;
+		return false;
+	}
+
 	internal static bool IsControlsPanelOpen(IslandWindow window) =>
 		!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == CardPanel.Controls;
 

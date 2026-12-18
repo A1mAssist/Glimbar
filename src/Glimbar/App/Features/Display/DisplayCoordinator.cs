@@ -646,6 +646,12 @@ internal sealed class DisplayCoordinator
 		}
 	}
 
+	internal void SetReminderSubtitle(string subtitle)
+	{
+		foreach (IslandWindow window in _islandWindows)
+			window.Renderer.ReminderSubtitle = subtitle;
+	}
+
 	internal void InvalidateIsland()
 	{
 		_redraw.Request();

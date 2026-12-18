@@ -531,15 +531,9 @@ internal sealed class IslandRuntimeComposition
 			_widgets,
 			notifications,
 			hud,
-			columnCount => ForEachCardPanel(panel => panel.UpdateWidgetColumnCount(columnCount)),
+			panelState,
 			PostToMainThread,
-			subtitle => _islandWindows.ForEach(window => window.Renderer.ReminderSubtitle = subtitle),
-			() => _redraw.Request(),
-			InvalidateIsland,
-			() => _display!.HiddenByUser = false,
-			() => ForEachCardPanel(panel => panel.SetForceSlim(false)),
-			() => _islandWindows.Exists(window => window.PanelController.Mode == IslandMode.Expanded || window.PanelController.IsFadingOutPanel),
-			WindowServices.ReminderDialog.ShowReminderEditor);
+			WindowServices.ReminderDialog);
 		updates = new UpdateCoordinator(
 			() => _settings,
 			() => _lifecycle!.ShutdownReason,
@@ -1018,6 +1012,7 @@ internal sealed class IslandRuntimeComposition
 		audio.AttachCollaborators(demo, _controlList, activity, _frameLoop.Redraw);
 		shelf.AttachCollaborators(_frameLoop.Redraw, phoneShare);
 		capture.AttachCollaborators(_frameLoop.Redraw, _display);
+		reminders.AttachCollaborators(_display, _frameLoop.Redraw);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,
