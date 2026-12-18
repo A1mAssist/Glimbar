@@ -62,7 +62,6 @@
       "IslandWindowHost.SettingsWindowState.cs",
       "IslandWindowHost.SnippetEditor.cs",
       "IslandWindowHost.StartMenu.cs",
-      "IslandWindowHost.StartMenuPage.cs",
       "IslandWindowHost.SymbolListEditor.cs",
       "IslandWindowHost.TextEditors.cs",
       "IslandWindowHost.Theme.cs",

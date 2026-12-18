@@ -87,6 +87,8 @@ internal static partial class IslandWindowHost
 	private static readonly MessageDialogService _messageDialogService = new(_uiThreadService, _themeService, _windowChromeService,
 		_windowIconService, _windowControlFactory, () => _settingsWindow);
 	private static readonly TrayMenuService _trayMenuService = new(_themeService, _windowChromeService, _popupService, _windowControlFactory);
+	private static readonly StartMenuService _startMenuService = new(_uiThreadService, _themeService, _windowIconService,
+		_windowChromeService, _popupService, _windowControlFactory, _trayMenuService, _installedAppService, ReportSlowHover);
 	private static (AppSettings, SettingsContext, Action<Func<AppSettings, AppSettings>>)? _settingsContextSnapshot;
 	private static Window? _settingsWindow;
 	private static ContentControl? _settingsContentHost;
@@ -162,7 +164,6 @@ internal static partial class IslandWindowHost
 	private static ToggleSwitch? _liveWallpaperToggle;
 	private static Action? _widgetPreviewRefreshAction;
 
-	private static IReadOnlyList<SettingsPage>? _settingsPages;
 	private static readonly WelcomeTourService _welcomeTourService = new(new HostWelcomeTourServices());
 
 	public static (string Page, string Section)? PendingSettingsTarget { get; set; }
