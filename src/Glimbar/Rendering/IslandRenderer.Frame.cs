@@ -201,7 +201,7 @@ public sealed partial class IslandRenderer
 		UpdateHudSparkleStart(controller, hud);
 		if (controller.Mode == IslandMode.Overlay || (controller.Mode != IslandMode.Expanded && controller.OverlayActive && controller.HudProgress < 0.999f))
 		{
-			DrawPerformanceOverlay(canvas, islandBounds, controller, content, now, stageWidth - _metrics.StagePadding * 2f);
+			_painters.Overlay.Draw(canvas, islandBounds, controller.HudProgress, content, now, stageWidth - _metrics.StagePadding * 2f);
 		}
 		else
 		{

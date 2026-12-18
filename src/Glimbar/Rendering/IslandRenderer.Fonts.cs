@@ -17,7 +17,6 @@ public sealed partial class IslandRenderer
 		_titleShaper?.Dispose();
 		_titleShaper = null;
 		ClearTextShapeCache();
-		ClearGlyphAtlasCache();
 		ClearFontAndLayoutCaches();
 		DisposePanelFonts();
 		ResetTileCaches(false);
@@ -60,7 +59,6 @@ public sealed partial class IslandRenderer
 		_textGlyphFitCache.Clear();
 		_measuredTrackTitle = "";
 		_measuredTrackWidth = 0;
-		_overlayLayout = null;
 		_ellipsizedTextCache.Clear();
 		_previewTextCache.Clear();
 		_wrappedTextCache.Clear();

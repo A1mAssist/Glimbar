@@ -29,8 +29,6 @@ public sealed partial class IslandRenderer
 	{
 		_painters.DisposeResources();
 		ClearTextShapeCache();
-		ClearGlyphAtlasCache();
-		DisposeFrameGraphResources();
 		ClearFontAndLayoutCaches();
 		_titleShaper?.Dispose();
 		_titleShaper = null;

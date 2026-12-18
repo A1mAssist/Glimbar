@@ -11,9 +11,9 @@ using Glimbar.Platform.Windows;
 using Glimbar.Scene;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class PerformanceOverlayPainter(IIslandPaintContext context) : IslandPainterBase(context)
 {
 	private readonly record struct OverlayLayoutKey(OverlayItem Items, bool Bars, float AvailableWidth,
 		bool CpuTemperature, bool GpuTemperature, bool Fahrenheit, bool Bits, TimeFormatMode Clock);
@@ -29,11 +29,27 @@ public sealed partial class IslandRenderer
 		public float? Fps;
 	}
 
+	private static readonly DateTimeOffset MorningClockSample = new(2000, 1, 1, 11, 58, 0, TimeSpan.Zero);
+	private static readonly DateTimeOffset EveningClockSample = new(2000, 1, 1, 23, 58, 0, TimeSpan.Zero);
+	private readonly SKImageFilter _overlayTextShadow = SKImageFilter.CreateDropShadow(0f, 0f, 3f, 3f,
+		SKColors.Black.WithAlpha(176), SKImageFilter.CreateDropShadow(0f, 0.5f, 0.9f, 0.9f, SKColors.Black.WithAlpha(byte.MaxValue)));
+	private readonly SKPaint _frameGraphStrokePaint = new()
+	{
+		IsAntialias = true,
+		Style = SKPaintStyle.Stroke,
+		StrokeJoin = SKStrokeJoin.Round,
+		StrokeCap = SKStrokeCap.Round
+	};
+	private readonly SKPathBuilder _frameGraphPath = new();
+	private readonly WpfStallDetector _temperatureAvailability = new();
 	private OverlayLayout? _overlayLayout;
+	private StatsSnapshot _lastOverlayStats = StatsSnapshot.Empty;
+
+	internal StripPlan OverlayStripPlan { get; private set; }
+	internal float OverlayWidth { get; private set; }
 
 	private void MeasureOverlayLayout(OverlayLayout layout, OverlayLayoutKey key, CultureInfo culture)
 	{
-		// The strip trims against worst-case temperatures, then lays out just the visible readings.
 		StripPlan plan = OverlayStripMetrics.PlanStrip(key.Items, key.Bars,
 			item => MeasureOverlayItemWidth(item, true, true), key.AvailableWidth);
 		float MeasureVisible(OverlayItem item) => MeasureOverlayItemWidth(item, key.CpuTemperature, key.GpuTemperature);
@@ -41,7 +57,8 @@ public sealed partial class IslandRenderer
 		for (int i = 0; i < layout.Widths.Length; i++)
 		{
 			var item = OverlayStripMetrics.DisplayOrder[i];
-			if (plan.Items.HasFlag(item)) layout.Widths[i] = MeasureVisible(item);
+			if (plan.Items.HasFlag(item))
+				layout.Widths[i] = MeasureVisible(item);
 		}
 		layout.Key = key;
 		layout.Culture = culture;
@@ -49,21 +66,19 @@ public sealed partial class IslandRenderer
 		layout.Stats = null;
 	}
 
-	private void DrawPerformanceOverlay(SKCanvas canvas, SKRect bounds, CardPanelController controller, PanelContent content, DateTimeOffset now, float availableWidth)
+	internal void Draw(SKCanvas canvas, SKRect bounds, float hudProgress, PanelContent content, DateTimeOffset now, float availableWidth)
 	{
-		float opacity = 1f - controller.HudProgress;
+		float opacity = 1f - hudProgress;
 		if (opacity <= 0.001f)
-		{
 			return;
-		}
 		StatsSnapshot statsSnapshot = content.Stats;
 		if (!statsSnapshot.Equals(StatsSnapshot.Empty) && !statsSnapshot.Equals(_lastOverlayStats))
 		{
 			_lastOverlayStats = statsSnapshot;
-			TemperatureAvailability.Record(statsSnapshot.CpuTemp.HasValue, statsSnapshot.GpuTemp.HasValue);
+			_temperatureAvailability.Record(statsSnapshot.CpuTemp.HasValue, statsSnapshot.GpuTemp.HasValue);
 		}
 		var key = new OverlayLayoutKey(content.OverlayItems, OverlayBars, availableWidth,
-			TemperatureAvailability.ShouldReserveCpuTemperatureWidth(), TemperatureAvailability.ShouldReserveGpuTemperatureWidth(),
+			_temperatureAvailability.ShouldReserveCpuTemperatureWidth(), _temperatureAvailability.ShouldReserveGpuTemperatureWidth(),
 			StatsFahrenheit, NetworkInBits, TimeFormatSetting.TimeFormatMode);
 		var culture = CultureInfo.CurrentCulture;
 		var layout = _overlayLayout ??= new OverlayLayout();
@@ -74,9 +89,7 @@ public sealed partial class IslandRenderer
 		OverlayStripPlan = plan;
 		OverlayWidth = width;
 		if (!OverlayStripMetrics.HasAnyItem(plan.Items))
-		{
 			return;
-		}
 		float left = Side switch
 		{
 			IslandSide.Left => bounds.Left,
@@ -86,22 +99,18 @@ public sealed partial class IslandRenderer
 		float midY = bounds.MidY;
 		float cursorX = left + 14f;
 		canvas.Save();
-		canvas.ClipRect(_clearSurface ? SKRect.Inflate(bounds, 4f, 4f) : bounds);
-		if (_clearSurface)
-		{
-			_textPaint.ImageFilter = OverlayTextShadow;
-		}
-		bool useCache = _clearSurface && opacity >= 0.999f;
+		canvas.ClipRect(ClearSurface ? SKRect.Inflate(bounds, 4f, 4f) : bounds);
+		if (ClearSurface)
+			_textPaint.ImageFilter = _overlayTextShadow;
+		bool useCache = ClearSurface && opacity >= 0.999f;
 		_glyphFrameNumber++;
-		byte unitAlpha = (byte)(_clearSurface ? 208 : 153);
+		byte unitAlpha = (byte)(ClearSurface ? 208 : 153);
 		bool statsChanged = layout.Stats != statsSnapshot;
 		for (int index = 0; index < layout.Widths.Length; index++)
 		{
 			OverlayItem overlayItem = OverlayStripMetrics.DisplayOrder[index];
 			if ((plan.Items & overlayItem) == 0)
-			{
 				continue;
-			}
 			bool showBar = plan.Bars && OverlayStripMetrics.IsMetricItem(overlayItem);
 			float itemRight = cursorX + layout.Widths[index] + (showBar ? 30f : 0f);
 			switch (overlayItem)
@@ -111,7 +120,7 @@ public sealed partial class IslandRenderer
 					break;
 				case OverlayItem.Clock:
 					_textPaint.Color = GetForegroundColor().WithAlpha((byte)(240f * opacity));
-					DrawOverlayText(canvas, global::Glimbar.Core.Formatting.TimeFormatSetting.FormatTime(now), itemRight, midY + 4f, SKTextAlign.Right, _monoCaptionFont, useCache);
+					DrawOverlayText(canvas, TimeFormatSetting.FormatTime(now), itemRight, midY + 4f, SKTextAlign.Right, _monoCaptionFont, useCache);
 					break;
 				default:
 					if (statsChanged || (overlayItem == OverlayItem.Fps && layout.Fps != content.Fps))
@@ -149,7 +158,7 @@ public sealed partial class IslandRenderer
 			OverlayItem.Ram => MeasureOverlayLabelWidth("RAM") + MeasureTextWidth(_monoCaptionFont, "100%"),
 			OverlayItem.Network => MeasureOverlayLabelWidth("↓") + MeasureTextWidth(_monoCaptionFont, TransferRateFormatter.FormatRate(104857600.0, NetworkInBits)),
 			OverlayItem.Upload => MeasureOverlayLabelWidth("↑") + MeasureTextWidth(_monoCaptionFont, TransferRateFormatter.FormatRate(104857600.0, NetworkInBits)),
-			OverlayItem.Clock => MathF.Max(MeasureTextWidth(_monoCaptionFont, global::Glimbar.Core.Formatting.TimeFormatSetting.FormatTime(MorningClockSample)), MeasureTextWidth(_monoCaptionFont, global::Glimbar.Core.Formatting.TimeFormatSetting.FormatTime(EveningClockSample))),
+			OverlayItem.Clock => MathF.Max(MeasureTextWidth(_monoCaptionFont, TimeFormatSetting.FormatTime(MorningClockSample)), MeasureTextWidth(_monoCaptionFont, TimeFormatSetting.FormatTime(EveningClockSample))),
 			_ => 0f,
 		};
 	}
@@ -169,35 +178,40 @@ public sealed partial class IslandRenderer
 		};
 	}
 
-	private string FormatUtilizationAndTemperature(float utilization, float? temperature)
-	{
-		return temperature is float degrees
+	private string FormatUtilizationAndTemperature(float utilization, float? temperature) =>
+		temperature is float degrees
 			? $"{utilization:0}% {WeatherValueConverter.FormatTemperature(degrees, StatsFahrenheit)}"
 			: $"{utilization:0}%";
-	}
 
-	private float MeasureFrameTimeWidth()
-	{
-		return 62f + MeasureTextWidth(_monoCaptionFont, "99.9") + MeasureTextWidth(_captionFont, " ms");
-	}
+	private float MeasureOverlayLabelWidth(string label) => MeasureTextWidth(_captionFont, label) + 4f;
+
+	private float MeasureFrameTimeWidth() =>
+		62f + MeasureTextWidth(_monoCaptionFont, "99.9") + MeasureTextWidth(_captionFont, " ms");
 
 	private static string FormatFrameTimeValue(FrameTimeGraph? graph)
 	{
 		if (graph is not null)
-		{
-			if (graph.LatestMs < 99.95f)
-			{
-				return $"{graph.LatestMs:0.0}";
-			}
-			return $"{Math.Min(graph.LatestMs, 9999f):0}";
-		}
+			return graph.LatestMs < 99.95f ? $"{graph.LatestMs:0.0}" : $"{Math.Min(graph.LatestMs, 9999f):0}";
 		return "–";
+	}
+
+	private void DrawUsageBar(SKCanvas canvas, float left, float right, float centerY, float fraction, float opacity, bool unavailable)
+	{
+		SKRect rect = new(left, centerY - 2f, right, centerY + 2f);
+		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(51f * opacity));
+		DrawRoundRect(canvas, rect, 2f, _fillPaint);
+		if (!unavailable && !(fraction <= 0.005f))
+		{
+			SKColor color = fraction > 0.9f ? _removeRed : fraction > 0.7f ? _pinOrange : GetAccentColor();
+			_fillPaint.Color = color.WithAlpha((byte)(255f * opacity));
+			DrawRoundRect(canvas, new SKRect(left, rect.Top, left + rect.Width * Math.Clamp(fraction, 0f, 1f), rect.Bottom), 2f, _fillPaint);
+		}
 	}
 
 	private void DrawFrameGraph(SKCanvas canvas, float left, float centerY, FrameTimeGraph? graph, float opacity, byte unitAlpha, bool useCache)
 	{
 		float bottom = centerY + 7f;
-		_frameGraphStrokePaint.ImageFilter = (_clearSurface ? OverlayTextShadow : null);
+		_frameGraphStrokePaint.ImageFilter = ClearSurface ? _overlayTextShadow : null;
 		_frameGraphStrokePaint.StrokeWidth = 1f;
 		_frameGraphStrokePaint.Color = GetMutedTextColor(64, opacity);
 		canvas.DrawLine(left, bottom, left + 56f, bottom, _frameGraphStrokePaint);
@@ -219,13 +233,9 @@ public sealed partial class IslandRenderer
 					float x = left + (float)index * spacing;
 					float y = bottom - graph.ValueAt(index) * 14f;
 					if (connected)
-					{
 						_frameGraphPath.LineTo(x, y);
-					}
 					else
-					{
 						_frameGraphPath.MoveTo(x, y);
-					}
 					connected = true;
 				}
 				_frameGraphStrokePaint.StrokeWidth = 1.25f;
@@ -246,9 +256,13 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DisposeFrameGraphResources()
+	internal override void ResetCaches(bool releaseSurfaces) => ClearGlyphAtlasCache();
+
+	internal override void DisposeResources()
 	{
+		ClearGlyphAtlasCache();
 		_frameGraphStrokePaint.Dispose();
 		_frameGraphPath.Dispose();
+		_overlayTextShadow.Dispose();
 	}
 }

@@ -22,6 +22,8 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	SKColor InvertedForegroundColor { get; }
 	bool StatsFahrenheit { get; }
 	IslandSide Side { get; }
+	bool OverlayBars { get; }
+	bool ClearSurface { get; }
 	IslandMetrics Metrics { get; }
 	float FrameDeltaSeconds { get; }
 	SKPoint? PanelPointer { get; }
@@ -33,6 +35,8 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	void DrawLeftAlignedSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing);
 	IReadOnlyList<string> WrapTextLines(string text, SKFont font, float maxWidth, int maxLines);
 	void DrawStackedStatusValue(SKCanvas canvas, SKRect bounds, string value, float opacity);
+	IslandRenderer.TextShape GetOrCreateTextShape(string text, SKFont font);
+	float GetAlignedTextLeft(float x, float width, SKTextAlign alignment);
 	SKColor TilePositiveGreen { get; }
 	SKColor TileNegativeRed { get; }
 	void RequestAnimationFrameIfMotionEnabled(string asker);

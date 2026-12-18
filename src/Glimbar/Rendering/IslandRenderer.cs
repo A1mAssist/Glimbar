@@ -247,16 +247,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private CardPanel _animatedPanel;
 
-	private readonly SKPaint _frameGraphStrokePaint = new SKPaint
-	{
-		IsAntialias = true,
-		Style = SKPaintStyle.Stroke,
-		StrokeJoin = SKStrokeJoin.Round,
-		StrokeCap = SKStrokeCap.Round
-	};
-
-	private readonly SKPathBuilder _frameGraphPath = new();
-
 	public SKPointI WindowOrigin { get; set; }
 
 	private static readonly SKColor _notificationBlue = new SKColor(10, 132, byte.MaxValue);
@@ -459,18 +449,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private static SKColor TranslucentWhite => IslandPaintColors.TranslucentWhite;
 
-	public StripPlan OverlayStripPlan { get; private set; }
-
-	private static readonly WpfStallDetector TemperatureAvailability = new WpfStallDetector();
-
-	private static StatsSnapshot _lastOverlayStats = StatsSnapshot.Empty;
-
-	private static readonly DateTimeOffset MorningClockSample = new DateTimeOffset(2000, 1, 1, 11, 58, 0, TimeSpan.Zero);
-
-	private static readonly DateTimeOffset EveningClockSample = new DateTimeOffset(2000, 1, 1, 23, 58, 0, TimeSpan.Zero);
-
-	private static readonly SKImageFilter OverlayTextShadow = SKImageFilter.CreateDropShadow(0f, 0f, 3f, 3f, SKColors.Black.WithAlpha(176), SKImageFilter.CreateDropShadow(0f, 0.5f, 0.9f, 0.9f, SKColors.Black.WithAlpha(byte.MaxValue)));
-
 	public static readonly IReadOnlyList<int> QuickReminderMinutes = RemindersPainter.QuickReminderMinutes;
 
 	public string ReminderSubtitle
@@ -492,12 +470,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	public int VisibleClipboardUnits { get; private set; } = 3;
 
 	public int VisibleShelfSlots { get; private set; } = 4;
-
-	private readonly Dictionary<StripWordKey, GlyphAtlasEntry> _glyphAtlasCache = new Dictionary<StripWordKey, GlyphAtlasEntry>();
-
-	private nint _glyphContextHandle;
-
-	private long _glyphFrameNumber;
 
 	private SKFont _titleFont;
 
@@ -570,7 +542,9 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	public GlassBackdrop? IslandBackdrop { get; set; }
 	public GlassBackdrop? WidgetBackdrop { get; set; }
 	public SKImage? MediaSourceIcon { get; set; }
-	public float OverlayWidth { get; private set; }
+	public StripPlan OverlayStripPlan => _painters.Overlay.OverlayStripPlan;
+
+	public float OverlayWidth => _painters.Overlay.OverlayWidth;
 	public bool HighContrast { get; set; }
 	public SKPoint? Pointer { get; set; }
 	public float OpenScale { get; set; } = 1f;
@@ -601,6 +575,8 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	SKColor IIslandPaintContext.InvertedForegroundColor => GetInvertedForegroundColor();
 	bool IIslandPaintContext.StatsFahrenheit => StatsFahrenheit;
 	IslandSide IIslandPaintContext.Side => Side;
+	bool IIslandPaintContext.OverlayBars => OverlayBars;
+	bool IIslandPaintContext.ClearSurface => _clearSurface;
 	IslandMetrics IIslandPaintContext.Metrics => _metrics;
 	float IIslandPaintContext.FrameDeltaSeconds => _frameDeltaSeconds;
 	SKPoint? IIslandPaintContext.PanelPointer => GetPanelPointer();
@@ -619,6 +595,10 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		WrapTextLines(text, font, maxWidth, maxLines);
 	void IIslandPaintContext.DrawStackedStatusValue(SKCanvas canvas, SKRect bounds, string value, float opacity) =>
 		DrawStackedStatusValue(canvas, bounds, value, opacity);
+	IslandRenderer.TextShape IIslandPaintContext.GetOrCreateTextShape(string text, SKFont font) =>
+		GetOrCreateTextShape(text, font);
+	float IIslandPaintContext.GetAlignedTextLeft(float x, float width, SKTextAlign alignment) =>
+		GetAlignedTextLeft(x, width, alignment);
 	void IIslandPaintContext.RequestAnimationFrameIfMotionEnabled(string asker) =>
 		RequestAnimationFrameIfMotionEnabled(asker);
 	void IIslandPaintContext.ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => ClipRoundRect(canvas, rect, radius);

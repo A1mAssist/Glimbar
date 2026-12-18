@@ -35,6 +35,8 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 	protected bool NetworkInBits => Context.NetworkInBits;
 	protected bool StatsFahrenheit => Context.StatsFahrenheit;
 	protected IslandSide Side => Context.Side;
+	protected bool OverlayBars => Context.OverlayBars;
+	protected bool ClearSurface => Context.ClearSurface;
 	protected IslandMetrics _metrics => Context.Metrics;
 	protected float _frameDeltaSeconds => Context.FrameDeltaSeconds;
 	protected SKColor _tilePositiveGreen => Context.TilePositiveGreen;
@@ -64,6 +66,10 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 		Context.WrapTextLines(text, font, maxWidth, maxLines);
 	protected void DrawStackedStatusValue(SKCanvas canvas, SKRect bounds, string value, float opacity) =>
 		Context.DrawStackedStatusValue(canvas, bounds, value, opacity);
+	protected IslandRenderer.TextShape GetOrCreateTextShape(string text, SKFont font) =>
+		Context.GetOrCreateTextShape(text, font);
+	protected float GetAlignedTextLeft(float x, float width, SKTextAlign alignment) =>
+		Context.GetAlignedTextLeft(x, width, alignment);
 	protected void DrawText(SKCanvas canvas, string text, float x, float y, SKTextAlign alignment, SKFont font, SKPaint paint) =>
 		Context.DrawText(canvas, text, x, y, alignment, font, paint);
 	protected void DrawRoundRect(SKCanvas canvas, SKRect rect, float radius, SKPaint paint) =>

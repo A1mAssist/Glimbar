@@ -40,29 +40,4 @@ public sealed partial class IslandRenderer
 		return $"{(int)age.TotalDays}d";
 	}
 
-	private void DrawUsageBar(SKCanvas canvas, float left, float right, float centerY, float fraction, float opacity, bool unavailable)
-	{
-		SKRect rect = new SKRect(left, centerY - 2f, right, centerY + 2f);
-		_fillPaint.Color = GetTrackBackgroundColor().WithAlpha((byte)(51f * opacity));
-		DrawRoundRect(canvas, rect, 2f, _fillPaint);
-		if (!unavailable && !(fraction <= 0.005f))
-		{
-			SKColor color;
-			if (fraction > 0.9f)
-			{
-				color = _removeRed;
-			}
-			else
-			{
-				color = ((fraction > 0.7f) ? _pinOrange : GetAccentColor());
-			}
-			_fillPaint.Color = color.WithAlpha((byte)(255f * opacity));
-			DrawRoundRect(canvas, new SKRect(left, rect.Top, left + rect.Width * Math.Clamp(fraction, 0f, 1f), rect.Bottom), 2f, _fillPaint);
-		}
-	}
-
-	private float MeasureOverlayLabelWidth(string label)
-	{
-		return MeasureTextWidth(_captionFont, label) + 4f;
-	}
 }

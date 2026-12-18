@@ -208,7 +208,6 @@
       "IslandRenderer.Fonts.cs",
       "IslandRenderer.Frame.cs",
       "IslandRenderer.Geometry.cs",
-      "IslandRenderer.GlyphAtlasEntry.cs",
       "IslandRenderer.HeartProgress.cs",
       "IslandRenderer.HitTesting.cs",
       "IslandRenderer.Hud.cs",
@@ -228,10 +227,8 @@
       "IslandRenderer.NoticeScroll.cs",
       "IslandRenderer.NotificationHud.cs",
       "IslandRenderer.OpenNotice.cs",
-      "IslandRenderer.OverlayGlyphs.cs",
       "IslandRenderer.Palette.cs",
       "IslandRenderer.PanelTabs.cs",
-      "IslandRenderer.PerformanceOverlay.cs",
       "IslandRenderer.PowerControls.cs",
       "IslandRenderer.Privacy.cs",
       "IslandRenderer.ProgressStyles.cs",
@@ -265,9 +262,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 341,
-      "methods": 597,
-      "nonEmptyLines": 12588
+      "fields": 330,
+      "methods": 580,
+      "nonEmptyLines": 12170
     }
   }
 }
