@@ -309,7 +309,7 @@ public sealed partial class IslandRenderer
 						DrawAgentsPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
 					case CardPanel.Proxy:
-						_proxyPainter.DrawPanel(canvas, panelBounds, controller.ExpandedOpacity,
+						_painters.Proxy.DrawPanel(canvas, panelBounds, controller.ExpandedOpacity,
 							content.Proxy, content.ProxyListOpen, content.ProxyScroll, GetPanelPointer(), this);
 						break;
 					case CardPanel.Phone:

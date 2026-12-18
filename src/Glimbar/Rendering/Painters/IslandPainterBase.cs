@@ -1,0 +1,52 @@
+using System.Runtime.CompilerServices;
+using Glimbar.Scene;
+using SkiaSharp;
+
+namespace Glimbar.Rendering.Painters;
+
+internal abstract class IslandPainterBase(IIslandPaintContext context)
+{
+	protected IIslandPaintContext Context { get; } = context;
+
+	protected SKPaint _fillPaint => Context.FillPaint;
+	protected SKPaint _textPaint => Context.TextPaint;
+	protected SKPaint _hairlineStrokePaint => Context.HairlineStrokePaint;
+	protected SKFont _bodyFont => Context.BodyFont;
+	protected SKFont _captionFont => Context.CaptionFont;
+	protected SKFont _monoCaptionFont => Context.MonoCaptionFont;
+	protected SKColor _successGreen => Context.SuccessGreen;
+	protected SKColor _warningOrange => Context.WarningOrange;
+	protected SKColor _dangerRed => Context.DangerRed;
+	protected SKColor _connectivityBlue => Context.ConnectivityBlue;
+	protected bool ReduceMotion => Context.ReduceMotion;
+	protected bool NetworkInBits => Context.NetworkInBits;
+	protected bool _renderingWidget => Context.RenderingWidget;
+	protected double _animationClock => Context.AnimationClock;
+
+	protected SKColor GetForegroundColor() => Context.ForegroundColor;
+	protected SKColor GetContrastColor() => Context.ContrastColor;
+	protected SKColor GetAccentColor() => Context.AccentColor;
+	protected SKColor GetMutedTextColor(int alpha, float opacity) => Context.MutedTextColor(alpha, opacity);
+	protected float ScaleByPanelFactor(float radius) => Context.ScaleByPanelFactor(radius);
+	protected float MeasureTextWidth(SKFont font, string text) => Context.MeasureTextWidth(font, text);
+	protected string EllipsizeText(string text, SKFont font, float maxWidth) => Context.EllipsizeText(text, font, maxWidth);
+	protected void DrawText(SKCanvas canvas, string text, float x, float y, SKTextAlign alignment, SKFont font, SKPaint paint) =>
+		Context.DrawText(canvas, text, x, y, alignment, font, paint);
+	protected void DrawRoundRect(SKCanvas canvas, SKRect rect, float radius, SKPaint paint) =>
+		Context.DrawRoundRect(canvas, rect, radius, paint);
+	protected bool IsPointInRect(SKPoint? pointer, SKRect bounds) => Context.IsPointInRect(pointer, bounds);
+	protected float GetHitAlpha(IslandHit kind, bool hovered, int index = 0) => Context.GetHitAlpha(kind, hovered, index);
+	protected float GetHitScale(IslandHit kind, bool pressed, int index = 0) => Context.GetHitScale(kind, pressed, index);
+	protected bool IsPressedHit(IslandHit kind, SKPoint? pointer, SKRect bounds, int index = 0) =>
+		Context.IsPressedHit(kind, pointer, bounds, index);
+	protected void RegisterHit(IslandHit kind, SKRect bounds, int index = 0) => Context.RegisterHit(kind, bounds, index);
+	protected void RequestRedraw() => Context.RequestRedraw();
+
+	internal virtual void ResetCaches(bool releaseSurfaces)
+	{
+	}
+
+	internal virtual void DisposeResources()
+	{
+	}
+}

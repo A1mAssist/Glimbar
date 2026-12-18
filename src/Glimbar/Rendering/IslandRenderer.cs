@@ -16,9 +16,9 @@ using Glimbar.Rendering.Painters;
 
 namespace Glimbar.Rendering;
 
-public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
+public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 {
-	private readonly ProxyPainter _proxyPainter = new();
+	private readonly IslandPainters _painters;
 
 	private static readonly SKColor _successGreen = new SKColor(52, 199, 89);
 
@@ -664,13 +664,13 @@ public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
 	public bool NeedsRedraw { get; private set; }
 	public string AnimationRequester { get; private set; } = "";
 	public (float Content, float Viewport) NoticeScrollMetrics { get; private set; }
-	public int ProxyVisibleRows => _proxyPainter.VisibleRows;
-	public int ProxyNodeCount => _proxyPainter.NodeCount;
-	internal bool ProxyModeAnimating => _proxyPainter.ModeAnimating;
+	public int ProxyVisibleRows => _painters.Proxy.VisibleRows;
+	public int ProxyNodeCount => _painters.Proxy.NodeCount;
+	internal bool ProxyModeAnimating => _painters.Proxy.ModeAnimating;
 	internal static int ProxyWidgetNodeRows => ProxyPainter.WidgetNodeRows;
 
 	public int ProxyScrollOffset(float pointerY, int currentOffset) =>
-		_proxyPainter.ScrollOffset(ToPanelPoint(0f, pointerY).Y, currentOffset);
+		_painters.Proxy.ScrollOffset(ToPanelPoint(0f, pointerY).Y, currentOffset);
 
 	SKPaint IProxyPaintContext.FillPaint => _fillPaint;
 	SKPaint IProxyPaintContext.TextPaint => _textPaint;
@@ -709,6 +709,7 @@ public sealed partial class IslandRenderer : IDisposable, IProxyPaintContext
 	public IslandRenderer(IslandMetrics metrics)
 	{
 		_metrics = metrics;
+		_painters = new IslandPainters(this);
 		ReloadFonts();
 		_edgePaint = new SKPaint
 		{

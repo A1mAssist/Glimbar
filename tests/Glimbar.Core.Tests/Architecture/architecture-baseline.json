@@ -237,7 +237,6 @@
       "IslandRenderer.MediaTimeline.cs",
       "IslandRenderer.MusicWidgets.cs",
       "IslandRenderer.NetworkWidgets.cs",
-      "IslandRenderer.NoteWidget.cs",
       "IslandRenderer.NoticeActions.cs",
       "IslandRenderer.NoticeCard.cs",
       "IslandRenderer.NoticeIcons.cs",
@@ -293,8 +292,8 @@
     },
     "IslandRenderer": {
       "fields": 447,
-      "methods": 765,
-      "nonEmptyLines": 16937
+      "methods": 762,
+      "nonEmptyLines": 16889
     }
   }
 }

@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using Glimbar.Rendering.Painters;
 
 namespace Glimbar.Rendering;
 
@@ -26,6 +27,7 @@ public sealed partial class IslandRenderer
 
 	public void Dispose()
 	{
+		_painters.DisposeResources();
 		ClearTextShapeCache();
 		ClearGlyphAtlasCache();
 		DisposeFrameGraphResources();

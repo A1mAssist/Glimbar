@@ -117,7 +117,7 @@ public sealed partial class IslandRenderer
 				DrawTextWidget(canvas, bounds, opacity, content.Extras.Words);
 				break;
 			case WidgetTiles.Note:
-				DrawNoteWidget(canvas, bounds, opacity, content.Extras);
+				_painters.Note.Draw(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Countdown:
 				DrawCountdownWidget(canvas, bounds, opacity, content.Extras, now);
@@ -156,7 +156,7 @@ public sealed partial class IslandRenderer
 				DrawRecordWidget(canvas, bounds, opacity);
 				break;
 			case WidgetTiles.Proxy:
-				_proxyPainter.DrawWidget(canvas, bounds, opacity, content.Proxy,
+				_painters.Proxy.DrawWidget(canvas, bounds, opacity, content.Proxy,
 					content.ProxyListOpen, content.ProxyScroll, pointer, this);
 				break;
 			default:
