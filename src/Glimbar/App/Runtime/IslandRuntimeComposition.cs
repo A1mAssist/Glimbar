@@ -185,18 +185,10 @@ internal sealed class IslandRuntimeComposition
 			RuntimeSettingsStore.LoadStartupSettings(),
 			_islandWindows,
 			PostToMainThread,
-			InvalidateIsland,
 			WindowServices.Settings,
 			WindowServices.Dialogs,
 			privacyConsentMonitor,
-			globalHotkeyService,
-			action => PostToMainThread(() =>
-			{
-				// The settings window has just minimized. Use the same actions as the island's capture library.
-				if (action == IslandActionCatalog.Screenshot) capture!.BeginCapture(IslandWindow, Glimbar.Core.Integrations.CaptureKind.Screenshot);
-				else if (action == IslandActionCatalog.ScreenRecord) capture!.BeginCapture(IslandWindow, Glimbar.Core.Integrations.CaptureKind.Recording);
-			}),
-			() => RequestShutdown("installing an update"));
+			globalHotkeyService);
 		taskbarInput = new TaskbarInputCoordinator(
 			() => _settings,
 			PostToMainThread,
@@ -975,6 +967,7 @@ internal sealed class IslandRuntimeComposition
 		quickSettings.AttachRuntime(_display, _frameLoop);
 		taskbarMenu.AttachCollaborators(expectedWindows, _taskbarPreviews);
 		taskbarTooltips.AttachTaskbarPreviews(_taskbarPreviews);
+		_settingsCoordinator.AttachRuntime(_display, capture, _lifecycle);
 		_display.AttachCollaborators(_frameLoop.Redraw, _panelClicks, _panelCoordinator, _lifecycle);
 		desktopWidgets.AttachCollaborators(_display, _panelClicks, panelSnapshot, cardRecorder);
 	}

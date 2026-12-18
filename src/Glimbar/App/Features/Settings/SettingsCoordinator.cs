@@ -3,8 +3,11 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Glimbar.App.Features.Capture;
 using Glimbar.App.Features.Clipboard;
 using Glimbar.App.Features.Connectivity;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Lifecycle;
 using Glimbar.App.Features.Media;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.Onboarding;
@@ -12,6 +15,7 @@ using Glimbar.App.Features.Reminders;
 using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Agents.Activity;
+using Glimbar.Core.Integrations;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Interop;
@@ -28,14 +32,14 @@ internal sealed class SettingsCoordinator
 	private readonly RuntimeSettingsStore _settingsStore;
 	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly Action<Action> _postToMainThread;
-	private readonly Action _invalidateIsland;
 	private readonly SettingsWindowService _settingsWindow;
 	private readonly MessageDialogService _dialogs;
 	private readonly PrivacyConsentMonitor _privacyConsentMonitor;
   private readonly GlobalHotkeyService _globalHotkeyService;
-	private readonly Action<string> _runCaptureAction;
-	private readonly Action _requestUpdateRestart;
   // These collaborators are built later in composition and only read settings lazily, so they attach after construction.
+  private DisplayCoordinator _display = null!;
+  private CaptureCoordinator _capture = null!;
+  private LifecycleCoordinator _lifecycle = null!;
   private NotificationCoordinator _notifications = null!;
   private WidgetCoordinator _widgets = null!;
   private DesktopWidgetCoordinator _desktopWidgets = null!;
@@ -50,24 +54,25 @@ internal sealed class SettingsCoordinator
 		AppSettings initialSettings,
 		IReadOnlyList<IslandWindow> islandWindows,
 		Action<Action> postToMainThread,
-		Action invalidateIsland,
 		SettingsWindowService settingsWindow,
 		MessageDialogService dialogs,
 		PrivacyConsentMonitor privacyConsentMonitor,
-    GlobalHotkeyService globalHotkeyService,
-		Action<string> runCaptureAction,
-    Action requestUpdateRestart)
+    GlobalHotkeyService globalHotkeyService)
 	{
 		_islandWindows = islandWindows;
 		_postToMainThread = postToMainThread;
-		_invalidateIsland = invalidateIsland;
 		_settingsWindow = settingsWindow;
 		_dialogs = dialogs;
 		_privacyConsentMonitor = privacyConsentMonitor;
     _globalHotkeyService = globalHotkeyService;
-		_runCaptureAction = runCaptureAction;
-		_requestUpdateRestart = requestUpdateRestart;
 		_settingsStore = new RuntimeSettingsStore(initialSettings, OnSettingsSaveFailed);
+	}
+
+	internal void AttachRuntime(DisplayCoordinator display, CaptureCoordinator capture, LifecycleCoordinator lifecycle)
+	{
+		_display = display;
+		_capture = capture;
+		_lifecycle = lifecycle;
 	}
 
   internal void AttachCollaborators(
@@ -109,8 +114,12 @@ internal sealed class SettingsCoordinator
 		isVolumeFlyoutHidden: () => _audio.HasVolumeFlyout)
 	{
 		ArrangeDesktopWidgets = () => _postToMainThread(() => _desktopWidgets.Arrange(null)),
-		RunCaptureAction = _runCaptureAction,
-		RequestUpdateRestart = _requestUpdateRestart,
+		RunCaptureAction = action => _postToMainThread(() =>
+		{
+			if (action == IslandActionCatalog.Screenshot) _capture.BeginCapture(_islandWindows[0], CaptureKind.Screenshot);
+			else if (action == IslandActionCatalog.ScreenRecord) _capture.BeginCapture(_islandWindows[0], CaptureKind.Recording);
+		}),
+		RequestUpdateRestart = () => _lifecycle.RequestShutdown("installing an update"),
 		ClearClipboardHistory = () => _postToMainThread(() => _clipboard.ClearAll()),
 		StartTour = () => _postToMainThread(_onboarding.StartTour),
 		HotkeyRegistrations = () => _globalHotkeyService.RegistrationResults,
@@ -138,7 +147,7 @@ internal sealed class SettingsCoordinator
 	internal void QueueSettingsEdit(Func<AppSettings, AppSettings> edit)
 	{
 		_settingsStore.QueueEdit(edit);
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	internal static AppSettings? DrainSettingsEdits(AppSettings current, ConcurrentQueue<Func<AppSettings, AppSettings>> edits)
