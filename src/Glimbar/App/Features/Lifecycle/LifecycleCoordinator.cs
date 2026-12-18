@@ -5,8 +5,10 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using Glimbar.App.Features.Activity;
 using Glimbar.App.Features.Agents;
 using Glimbar.App.Features.AltTab;
+using Glimbar.App.Features.Background;
 using Glimbar.App.Features.Capture;
 using Glimbar.App.Features.Clipboard;
 using Glimbar.App.Features.Connectivity;
@@ -23,6 +25,8 @@ using Glimbar.App.Features.PhoneShare;
 using Glimbar.App.Features.Proxy;
 using Glimbar.App.Features.Reminders;
 using Glimbar.App.Features.Shelf;
+using Glimbar.App.Features.Settings;
+using Glimbar.App.Features.Start;
 using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Features.Tray;
 using Glimbar.App.Features.Updates;
@@ -50,23 +54,14 @@ internal sealed class LifecycleCoordinator : IDisposable
 	private readonly WindowServiceComposition _windowServices;
 	private readonly LiquidMorphService _liquidMorph;
 	private readonly DisplayCoordinator _display;
-	private readonly Func<SettingsContext> _createSettingsContext;
-	private readonly Action<Func<AppSettings, AppSettings>> _queueSettingsEdit;
-	private readonly Action<AppSettings, AppSettings?> _applySettings;
-	private readonly Action _applyPendingSettingsOnShutdown;
-	private readonly Action<AppSettings> _refreshLanguageFonts;
-	private readonly Action _requestRedraw;
-	private readonly Func<bool> _hasOpenControlsPanel;
-	private readonly Action _openSettingsWindow;
-	private readonly Action _warnUnsafeSurface;
-	private readonly Action _warnUnsafeWallpaper;
-	private readonly Action _wireBackgroundServices;
+	private readonly SettingsCoordinator _settingsCoordinator;
+	private readonly SettingsPreferencesCoordinator _settingsPreferences;
+	private readonly BackgroundServicesCoordinator _backgroundServices;
 	private readonly FrameLoopCoordinator _frameLoop;
-	private readonly Action<string> _showDownloadDoneHud;
-	private readonly Action<IslandWindow> _attachTaskbarInput;
-	private readonly Action<string> _handleGlobalHotkeyAction;
+	private readonly LiveActivityCoordinator _activity;
+	private readonly TaskbarInputCoordinator _taskbarInput;
+	private readonly HotkeyCoordinator _hotkeys;
 	private readonly bool _isLowEndHardware;
-	private readonly Func<PriceTicker?> _priceTicker;
 
 	private readonly TrayCoordinator _tray;
 	private readonly TrayIconReader _trayIconReader;
@@ -126,23 +121,14 @@ internal sealed class LifecycleCoordinator : IDisposable
 		WindowServiceComposition windowServices,
 		LiquidMorphService liquidMorph,
 		DisplayCoordinator display,
-		Func<SettingsContext> createSettingsContext,
-		Action<Func<AppSettings, AppSettings>> queueSettingsEdit,
-		Action<AppSettings, AppSettings?> applySettings,
-		Action applyPendingSettingsOnShutdown,
-		Action<AppSettings> refreshLanguageFonts,
-		Action requestRedraw,
-		Func<bool> hasOpenControlsPanel,
-		Action openSettingsWindow,
-		Action warnUnsafeSurface,
-		Action warnUnsafeWallpaper,
-		Action wireBackgroundServices,
+		SettingsCoordinator settingsCoordinator,
+		SettingsPreferencesCoordinator settingsPreferences,
+		BackgroundServicesCoordinator backgroundServices,
 		FrameLoopCoordinator frameLoop,
-		Action<string> showDownloadDoneHud,
-		Action<IslandWindow> attachTaskbarInput,
-		Action<string> handleGlobalHotkeyAction,
+		LiveActivityCoordinator activity,
+		TaskbarInputCoordinator taskbarInput,
+		HotkeyCoordinator hotkeys,
 		bool isLowEndHardware,
-		Func<PriceTicker?> priceTicker,
 		TrayCoordinator tray,
 		TrayIconReader trayIconReader,
 		TaskbarGuard taskbarGuard,
@@ -197,23 +183,14 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_windowServices = windowServices;
 		_liquidMorph = liquidMorph;
 		_display = display;
-		_createSettingsContext = createSettingsContext;
-		_queueSettingsEdit = queueSettingsEdit;
-		_applySettings = applySettings;
-		_applyPendingSettingsOnShutdown = applyPendingSettingsOnShutdown;
-		_refreshLanguageFonts = refreshLanguageFonts;
-		_requestRedraw = requestRedraw;
-		_hasOpenControlsPanel = hasOpenControlsPanel;
-		_openSettingsWindow = openSettingsWindow;
-		_warnUnsafeSurface = warnUnsafeSurface;
-		_warnUnsafeWallpaper = warnUnsafeWallpaper;
-		_wireBackgroundServices = wireBackgroundServices;
+		_settingsCoordinator = settingsCoordinator;
+		_settingsPreferences = settingsPreferences;
+		_backgroundServices = backgroundServices;
 		_frameLoop = frameLoop;
-		_showDownloadDoneHud = showDownloadDoneHud;
-		_attachTaskbarInput = attachTaskbarInput;
-		_handleGlobalHotkeyAction = handleGlobalHotkeyAction;
+		_activity = activity;
+		_taskbarInput = taskbarInput;
+		_hotkeys = hotkeys;
 		_isLowEndHardware = isLowEndHardware;
-		_priceTicker = priceTicker;
 		_tray = tray;
 		_trayIconReader = trayIconReader;
 		_taskbarGuard = taskbarGuard;
@@ -299,17 +276,17 @@ internal sealed class LifecycleCoordinator : IDisposable
 		StartShelfAndClipboard(window);
 		SubscribeHotkeysAndWidgets(window);
 		StartPrivacyAndSharing(window);
-		_wireBackgroundServices();
+		_backgroundServices.WireBackgroundServices();
 		_cardRecorder.Subscribe();
-		_applySettings(_settings, null);
+		_settingsPreferences.ApplySettings(_settings, null);
 		StartupRegistration.RepairStartupPath();
 		if (OpenSettingsOnStartup)
 		{
-			_openSettingsWindow();
+			_settingsCoordinator.OpenSettingsWindow();
 		}
 		_onboarding.InitializeFirstRun();
-		_warnUnsafeSurface();
-		_warnUnsafeWallpaper();
+		_settingsCoordinator.WarnUnsafeSurface();
+		_settingsCoordinator.WarnUnsafeWallpaper();
 		_demo.Run();
 		_updates.Start();
 		_frameLoop.Run();
@@ -406,7 +383,8 @@ internal sealed class LifecycleCoordinator : IDisposable
 			WindowsStartPinsStore.WarmUp(_windowServices.Icons.PrewarmInstalledAppIcons);
 			PostToMainThread(() =>
 			{
-				_windowServices.Settings.PreloadSettingsWindow(_settings, _createSettingsContext(), _queueSettingsEdit);
+				_windowServices.Settings.PreloadSettingsWindow(_settings,
+					_settingsCoordinator.CreateSettingsContext(), _settingsCoordinator.QueueSettingsEdit);
 			});
 			_windowServices.Settings.WindowReleased += () =>
 			{
@@ -423,7 +401,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		{
 			PostToMainThread(() =>
 			{
-				if (_settings.ShowBrightnessHud && !_hasOpenControlsPanel())
+				if (_settings.ShowBrightnessHud && !HasOpenControlsPanel())
 				{
 					_hud.Show(HudKind.Brightness, _islandMetrics.HudSeconds, "");
 				}
@@ -456,8 +434,8 @@ internal sealed class LifecycleCoordinator : IDisposable
 	private void SubscribeHotkeysAndWidgets(IslandWindow window)
 	{
 		_globalHotkeyService.AttachWindow(window.Overlay);
-		_attachTaskbarInput(window);
-		_globalHotkeyService.HotkeyPressed += _handleGlobalHotkeyAction;
+		_taskbarInput.AttachWindow(window);
+		_globalHotkeyService.HotkeyPressed += _hotkeys.HandleGlobalHotkeyAction;
 		_calendarSubscriptionService.CalendarChanged += _display.InvalidateIsland;
 		_weatherService.WeatherChanged += _display.InvalidateIsland;
 		_connectivityMonitor.PingStatsChanged += _display.InvalidateIsland;
@@ -481,7 +459,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_privacyConsentMonitor.StartMonitoring();
 		_privacyConsentMonitor.UpdateMicrophoneActivity(_audio.MicSnapshot.InUse, _audio.GetMicrophoneAppIds());
 		_downloadFolderWatcher.RefreshRequested += _display.InvalidateIsland;
-		_downloadFolderWatcher.DownloadCompleted += _showDownloadDoneHud;
+		_downloadFolderWatcher.DownloadCompleted += _activity.ShowDownloadDoneHud;
 		_downloadFolderWatcher.StartWatching();
 		_cameraCaptureService.Changed += _display.InvalidateIsland;
 		_shareSheetService.InitializeForWindow(window.Overlay.Handle);
@@ -564,7 +542,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 				CultureInfo.CurrentCulture.ClearCachedData();
 				if (GlimbarLocalization.RefreshSystemLanguage(_settings.Language))
 				{
-					_refreshLanguageFonts(_settings);
+					_settingsPreferences.RefreshLanguageFonts(_settings);
 					_desktopWidgets.InvalidateRenderCache();
 					_windowServices.Settings.RefreshSettingsWindow();
 				}
@@ -578,15 +556,26 @@ internal sealed class LifecycleCoordinator : IDisposable
 				ApplyAccessibilitySettings(window);
 			}
 			DisplayPixelGeometry.InvalidateCache();
-			_requestRedraw();
+			_frameLoop.Redraw.Request();
 		});
+	}
+
+	private bool HasOpenControlsPanel()
+	{
+		foreach (IslandWindow window in _islandWindows)
+		{
+			if (!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded
+				&& window.PanelController.CurrentPanel == CardPanel.Controls)
+				return true;
+		}
+		return false;
 	}
 
 	public void Dispose()
 	{
 		_updates.Stop();
 		_agents.Dispose();
-		_applyPendingSettingsOnShutdown();
+		_settingsPreferences.ApplyPendingSettings(shuttingDown: true);
 		_settingsStore.Dispose(); _windowServices.Dispose();
 		SystemEvents.UserPreferenceChanged -= HandleUserPreferenceChanged;
 		DisposeBackgroundServices();
@@ -648,7 +637,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_exportFolderWatcher.Dispose();
 		_cardRecorder.Dispose();
 		_notifyEndpoint.Dispose();
-		_priceTicker()?.Dispose();
+		_backgroundServices.PriceTicker?.Dispose();
 		_phoneShare.Dispose();
 	}
 }
