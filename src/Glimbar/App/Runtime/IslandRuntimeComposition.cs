@@ -295,20 +295,11 @@ internal sealed class IslandRuntimeComposition
 			PostToMainThread,
 			() => _islandWindows,
 			() => IslandWindow,
-			() => WindowServices.StartMenu.IsOpen,
+			WindowServices.StartMenu,
 			() => _loopCursor,
 			() => _loopCursorValid,
 			() => _loopForegroundWindow,
 			GetLoopForeignForegroundWindow,
-			IsOnBatteryPower,
-			() => performance!.GetMotionFrameStepIntervalSeconds(),
-			settings => cardRecorder!.ResolveEffectiveSurface(settings),
-			ShouldUseCustomTaskbar,
-			UsesIslandTaskbarStyle,
-			() => IslandSide,
-			GetSideReservedHeight,
-			ShouldCaptureTaskbarGlass,
-			(rect, point) => rect.ContainsPoint(point.X, point.Y),
 			taskbarInput);
 		hud = new HudCoordinator(
 			() => _settings,
@@ -1014,7 +1005,10 @@ internal sealed class IslandRuntimeComposition
 			_tray,
 			taskbarFlyouts,
 			expectedWindows,
-			_start);
+			_start,
+			_display,
+			performance,
+			cardRecorder);
 		backgroundServices = new BackgroundServicesCoordinator(
 			() => _settings,
 			() => _islandWindows,
@@ -1254,17 +1248,7 @@ internal sealed class IslandRuntimeComposition
 
 	private void HandleTimerClick(IslandHit kind) => _widgets.HandleTimerClick(kind);
 
-	private IslandSide IslandSide => _taskbarLayout.Side;
-
-	private int GetSideReservedHeight(MonitorInfo monitor, IslandSide side) => _taskbarLayout.GetSideReservedHeight(monitor, side);
-
-	private bool UsesIslandTaskbarStyle() => _taskbarLayout.UsesIslandTaskbarStyle();
-
 	private TaskbarOverlayList GetTaskbarOverlays() => _taskbarLayout.GetTaskbarOverlays();
-
-	private bool ShouldUseCustomTaskbar() => _taskbarLayout.ShouldUseCustomTaskbar();
-
-	private bool ShouldCaptureTaskbarGlass() => _taskbarLayout.ShouldCaptureTaskbarGlass();
 
 	internal static IReadOnlyList<TrayIconState> ArrangeTrayIcons(IReadOnlyList<TrayIconState> icons, bool all,
 		IReadOnlyList<string> order, IReadOnlyDictionary<string, bool> visibility) =>
