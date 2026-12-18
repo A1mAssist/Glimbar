@@ -17,7 +17,6 @@
       "IslandWindowHost.LauncherSlots.cs",
       "IslandWindowHost.MessageDialogs.cs",
       "IslandWindowHost.MusicSourceFilterEditor.cs",
-      "IslandWindowHost.ReminderEditor.cs",
       "IslandWindowHost.Reminders.cs",
       "IslandWindowHost.RunningApps.cs",
       "IslandWindowHost.SensorPrivacySettings.cs",

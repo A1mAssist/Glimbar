@@ -275,7 +275,7 @@ internal static partial class IslandWindowHost
 					}
 					SetSaveButtonEnabled(save, !string.IsNullOrWhiteSpace(editor.Text));
 					if (!accepted)
-						ShowInformationDialog(Latest, "Reminders", ReminderListFullMessage);
+						ShowInformationDialog(Latest, "Reminders", ReminderDialogService.ReminderListFullMessage);
 				});
 			}
 

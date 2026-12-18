@@ -231,7 +231,7 @@ internal sealed class RemindersCoordinator : IDisposable
 	}
 
 	private void ShowReminderListFull() => _notify(GlimbarLocalization.Translate("Reminders"),
-		GlimbarLocalization.Translate(IslandWindowHost.ReminderListFullMessage), NoticeGlyph.Warning);
+		GlimbarLocalization.Translate(ReminderDialogService.ReminderListFullMessage), NoticeGlyph.Warning);
 
 	private void PersistReminders()
 	{

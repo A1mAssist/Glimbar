@@ -62,8 +62,6 @@ internal static partial class IslandWindowHost
 	private static readonly Duration _hoverFadeInDuration = TimeSpan.FromMilliseconds(110L);
 	private static readonly Duration _hoverFadeOutDuration = TimeSpan.FromMilliseconds(170L);
 
-	private static Window? _reminderEditorWindow;
-
 	private static readonly TimeSpan _buttonTextResetInterval = TimeSpan.FromSeconds(2L);
 
 	private static Grid? _lyricStyleRow;
@@ -79,6 +77,8 @@ internal static partial class IslandWindowHost
 	private static readonly TextEditorService _textEditorService = new(_uiThreadService, _themeService, _windowChromeService,
 		_windowIconService, _windowControlFactory);
 	private static readonly TodoEditorService _todoEditorService = new(_uiThreadService, _themeService, _windowChromeService,
+		_windowIconService, _windowControlFactory);
+	private static readonly ReminderDialogService _reminderDialogService = new(_uiThreadService, _themeService, _windowChromeService,
 		_windowIconService, _windowControlFactory);
 	private static readonly InstalledAppService _installedAppService = new();
 	private static readonly RunningAppService _runningAppService = new();
