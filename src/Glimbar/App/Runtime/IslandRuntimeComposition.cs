@@ -105,7 +105,6 @@ internal sealed class IslandRuntimeComposition
 
 	private BarPins GetBarPins() => _taskbarLayout.GetBarPins();
 
-	private static int IndexOfTaskbarApp(TaskbarScene scene, string appKey) => TaskbarPreviewCoordinator.IndexOfTaskbarApp(scene, appKey);
 	private void ResetTaskbarHover(string? title = null) => _taskbarPreviews.ResetTaskbarHover(title);
 
 	// Taskbar, tray and shutdown callers still use these members; the Start coordinators own them.
@@ -1023,21 +1022,13 @@ internal sealed class IslandRuntimeComposition
 		taskbarFlyouts = new TaskbarFlyoutCoordinator(
 			_settingsStore,
 			WindowServices.Popups,
-			() => ActiveTaskbarOverlay,
-			() => _taskbarShellHost,
-			bar => _taskbarScenes.GetScene(bar),
-			() => _primaryTaskbarOverlay,
-			() => _secondaryTaskbarOverlays,
-			taskbarInput.GetTaskbarWindowHandle,
-			IndexOfTaskbarApp,
-			TaskbarTooltipCoordinator.GetTaskbarAppDisplayName,
-			taskbarMenu.ShowTaskbarAppMenu,
-			taskbarMenu.TryActivateHiddenTaskbarApp,
-			(app, foregroundWindow, shellHostWindow, actionLabel) => taskbarInput.ExecuteTaskbarAppAction(app, foregroundWindow, shellHostWindow, actionLabel),
-			() => ResetTaskbarHover((string?)null),
-			UpdateFlyoutTrayDrag,
-			_tray.RelayFlyoutTrayHover,
-			_tray.ResetFlyoutTrayHover,
+      _taskbarOverlays,
+      _taskbarScenes,
+      taskbarInput,
+      taskbarMenu,
+      _taskbarPreviews,
+      _taskbarLayout,
+      _tray,
 			PostToMainThread,
 			_taskbarWorkAreaBroker);
 		expectedWindows = new ExpectedWindowCoordinator(
@@ -1306,8 +1297,6 @@ internal sealed class IslandRuntimeComposition
 	private bool ShouldUseCustomTaskbar() => _taskbarLayout.ShouldUseCustomTaskbar();
 
 	private bool ShouldCaptureTaskbarGlass() => _taskbarLayout.ShouldCaptureTaskbarGlass();
-
-	private void UpdateFlyoutTrayDrag(FlyoutDragEvent drag) => _taskbarLayout.UpdateFlyoutTrayDrag(drag);
 
 	internal static IReadOnlyList<TrayIconState> ArrangeTrayIcons(IReadOnlyList<TrayIconState> icons, bool all,
 		IReadOnlyList<string> order, IReadOnlyDictionary<string, bool> visibility) =>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Input;
 using Glimbar.App.Runtime;
+using Glimbar.App.Features.Tray;
 using Glimbar.Configuration;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
@@ -18,21 +19,13 @@ internal sealed class TaskbarFlyoutCoordinator
 {
 	private readonly RuntimeSettingsStore _settingsStore;
 	private readonly PopupService _popups;
-	private readonly Func<TaskbarOverlayController?> _activeTaskbarOverlay;
-	private readonly Func<TaskbarShellHost?> _getTaskbarShellHost;
-	private readonly Func<TaskbarOverlayController?, TaskbarScene?> _getTaskbarScene;
-	private readonly Func<TaskbarOverlayController?> _getPrimaryOverlay;
-	private readonly Func<IReadOnlyList<TaskbarOverlayController>> _getSecondaryOverlays;
-	private readonly Func<nint> _getTaskbarWindowHandle;
-	private readonly Func<TaskbarScene, string, int> _indexOfTaskbarApp;
-	private readonly Func<TaskbarApp, string> _getTaskbarAppDisplayName;
-	private readonly Action<TaskbarApp> _showTaskbarAppMenu;
-	private readonly Func<TaskbarApp, bool> _tryActivateHiddenTaskbarApp;
-	private readonly Action<TaskbarApp, nint, nint, string> _executeTaskbarAppAction;
-	private readonly Action _resetTaskbarHover;
-	private readonly Action<FlyoutDragEvent> _flyoutTrayDrag;
-	private readonly Action<FlyoutHover> _relayFlyoutTrayHover;
-	private readonly Action _resetFlyoutTrayHover;
+  private readonly TaskbarOverlayCoordinator _taskbarOverlays;
+  private readonly TaskbarSceneCoordinator _taskbarScenes;
+  private readonly TaskbarInputCoordinator _taskbarInput;
+  private readonly TaskbarMenuCoordinator _taskbarMenu;
+  private readonly TaskbarPreviewCoordinator _taskbarPreviews;
+  private readonly TaskbarLayoutCoordinator _taskbarLayout;
+  private readonly TrayCoordinator _tray;
 	private readonly Action<Action> _postToMainThread;
 	private readonly TaskbarWorkAreaBroker _workAreaBroker;
 
@@ -81,41 +74,25 @@ internal sealed class TaskbarFlyoutCoordinator
 	internal TaskbarFlyoutCoordinator(
 		RuntimeSettingsStore settingsStore,
 		PopupService popups,
-		Func<TaskbarOverlayController?> activeTaskbarOverlay,
-		Func<TaskbarShellHost?> getTaskbarShellHost,
-		Func<TaskbarOverlayController?, TaskbarScene?> getTaskbarScene,
-		Func<TaskbarOverlayController?> getPrimaryOverlay,
-		Func<IReadOnlyList<TaskbarOverlayController>> getSecondaryOverlays,
-		Func<nint> getTaskbarWindowHandle,
-		Func<TaskbarScene, string, int> indexOfTaskbarApp,
-		Func<TaskbarApp, string> getTaskbarAppDisplayName,
-		Action<TaskbarApp> showTaskbarAppMenu,
-		Func<TaskbarApp, bool> tryActivateHiddenTaskbarApp,
-		Action<TaskbarApp, nint, nint, string> executeTaskbarAppAction,
-		Action resetTaskbarHover,
-		Action<FlyoutDragEvent> flyoutTrayDrag,
-		Action<FlyoutHover> relayFlyoutTrayHover,
-		Action resetFlyoutTrayHover,
+    TaskbarOverlayCoordinator taskbarOverlays,
+    TaskbarSceneCoordinator taskbarScenes,
+    TaskbarInputCoordinator taskbarInput,
+    TaskbarMenuCoordinator taskbarMenu,
+    TaskbarPreviewCoordinator taskbarPreviews,
+    TaskbarLayoutCoordinator taskbarLayout,
+    TrayCoordinator tray,
 		Action<Action> postToMainThread,
 		TaskbarWorkAreaBroker workAreaBroker)
 	{
 		_settingsStore = settingsStore;
 		_popups = popups;
-		_activeTaskbarOverlay = activeTaskbarOverlay;
-		_getTaskbarShellHost = getTaskbarShellHost;
-		_getTaskbarScene = getTaskbarScene;
-		_getPrimaryOverlay = getPrimaryOverlay;
-		_getSecondaryOverlays = getSecondaryOverlays;
-		_getTaskbarWindowHandle = getTaskbarWindowHandle;
-		_indexOfTaskbarApp = indexOfTaskbarApp;
-		_getTaskbarAppDisplayName = getTaskbarAppDisplayName;
-		_showTaskbarAppMenu = showTaskbarAppMenu;
-		_tryActivateHiddenTaskbarApp = tryActivateHiddenTaskbarApp;
-		_executeTaskbarAppAction = executeTaskbarAppAction;
-		_resetTaskbarHover = resetTaskbarHover;
-		_flyoutTrayDrag = flyoutTrayDrag;
-		_relayFlyoutTrayHover = relayFlyoutTrayHover;
-		_resetFlyoutTrayHover = resetFlyoutTrayHover;
+    _taskbarOverlays = taskbarOverlays;
+    _taskbarScenes = taskbarScenes;
+    _taskbarInput = taskbarInput;
+    _taskbarMenu = taskbarMenu;
+    _taskbarPreviews = taskbarPreviews;
+    _taskbarLayout = taskbarLayout;
+    _tray = tray;
 		_postToMainThread = postToMainThread;
 		_workAreaBroker = workAreaBroker;
 	}
@@ -127,15 +104,15 @@ internal sealed class TaskbarFlyoutCoordinator
   internal TaskbarOverlayController? TrayFlyoutBar => _openIconFlyout is { Kind: IconFlyoutKind.TrayIcons } flyout ? flyout.Bar : null;
 
 	private bool IsLiveOverlay(TaskbarOverlayController bar) =>
-		ReferenceEquals(bar, _getPrimaryOverlay()) || _getSecondaryOverlays().Contains(bar);
+    ReferenceEquals(bar, _taskbarOverlays.PrimaryOverlay) || _taskbarOverlays.SecondaryOverlays.Contains(bar);
 
 	private void RequestOverlayRedraw()
 	{
-		if (_getPrimaryOverlay() is { } primary)
+    if (_taskbarOverlays.PrimaryOverlay is { } primary)
 		{
 			primary.NeedsRedraw = true;
 		}
-		foreach (TaskbarOverlayController overlay in _getSecondaryOverlays())
+    foreach (TaskbarOverlayController overlay in _taskbarOverlays.SecondaryOverlays)
 		{
 			overlay.NeedsRedraw = true;
 		}
@@ -155,7 +132,7 @@ internal sealed class TaskbarFlyoutCoordinator
 
 	internal void ShowTrayIconFlyout(TaskbarScene scene, TaskbarPress press)
 	{
-		if (_activeTaskbarOverlay() is not { } bar) return;
+    if (_taskbarOverlays.ActiveOverlay is not { } bar) return;
 		var sources = BuildTrayFlyoutSources(bar, scene);
 		ShowIconFlyout(bar, press, IconFlyoutKind.TrayIcons, sources, 16f, click =>
 		{
@@ -164,11 +141,11 @@ internal sealed class TaskbarFlyoutCoordinator
 			if (click.Down)
 			{
 				if (click.RightButton)
-					_popups.ArmTrayIconMenuGuard(FindTrayIconProcessId(_getTaskbarScene(bar), scene, click.Key));
+          _popups.ArmTrayIconMenuGuard(FindTrayIconProcessId(_taskbarScenes.GetScene(bar), scene, click.Key));
 				else
 					_popups.DisarmTrayIconMenuGuard();
 			}
-			_getTaskbarShellHost()?.DispatchTrayMouseButton(click.Key, button, click.Down, new SKRectI(cell.Left, cell.Top, cell.Right, cell.Bottom));
+      _taskbarOverlays.ShellHost?.DispatchTrayMouseButton(click.Key, button, click.Down, new SKRectI(cell.Left, cell.Top, cell.Right, cell.Bottom));
 		});
 	}
 
@@ -186,23 +163,23 @@ internal sealed class TaskbarFlyoutCoordinator
 
 	internal void ShowAppIconFlyout(TaskbarScene scene, TaskbarPress press)
 	{
-		if (_activeTaskbarOverlay() is not { } bar) return;
-		var owner = _getTaskbarWindowHandle();
+    if (_taskbarOverlays.ActiveOverlay is not { } bar) return;
+    var owner = _taskbarInput.GetTaskbarWindowHandle();
 		ShowIconFlyout(bar, press, IconFlyoutKind.Apps, BuildAppFlyoutSources(bar, scene), 24f, click =>
 		{
-			if (click.Down || _getTaskbarScene(bar) is not { } current) return;
-			int index = _indexOfTaskbarApp(current, click.Key);
+      if (click.Down || _taskbarScenes.GetScene(bar) is not { } current) return;
+      int index = TaskbarPreviewCoordinator.IndexOfTaskbarApp(current, click.Key);
 			if (index < 0) return;
 
 			var app = current.Apps[index];
 			if (click.RightButton)
 			{
 				UiDispatcher.Post(_popups.CloseIconFlyout);
-				_showTaskbarAppMenu(app);
+        _taskbarMenu.ShowTaskbarAppMenu(app);
 			}
-			else if (!_tryActivateHiddenTaskbarApp(app))
+      else if (!_taskbarMenu.TryActivateHiddenTaskbarApp(app))
 			{
-				_executeTaskbarAppAction(app, click.Front, owner, "click in the apps pop-up");
+        _taskbarInput.ExecuteTaskbarAppAction(app, click.Front, owner, "click in the apps pop-up");
 			}
 		});
 	}
@@ -216,7 +193,7 @@ internal sealed class TaskbarFlyoutCoordinator
 	private List<FlyoutSource> BuildAppFlyoutSources(TaskbarOverlayController bar, TaskbarScene scene) =>
 		GetOverflowIndices(bar, TaskbarSlotKind.App, scene.Apps.Count)
 			.Select(index => scene.Apps[index])
-			.Select(app => new FlyoutSource(app.AppKey, _getTaskbarAppDisplayName(app), scene.AppIcons.GetValueOrDefault(app.AppKey), app.IsRunning))
+      .Select(app => new FlyoutSource(app.AppKey, TaskbarTooltipCoordinator.GetTaskbarAppDisplayName(app), scene.AppIcons.GetValueOrDefault(app.AppKey), app.IsRunning))
 			.ToList();
 
 	private static List<FlyoutIcon> BuildFlyoutIcons(TaskbarOverlayController bar, IconFlyoutKind kind, IReadOnlyList<FlyoutSource> sources)
@@ -241,7 +218,7 @@ internal sealed class TaskbarFlyoutCoordinator
 	{
 		if (!HasOpenIconFlyout() || _openIconFlyout is not { } flyout || !IsLiveOverlay(flyout.Bar))
 			return;
-		if (_getTaskbarScene(flyout.Bar) is not { } scene) return;
+    if (_taskbarScenes.GetScene(flyout.Bar) is not { } scene) return;
 
 		var sources = flyout.Kind == IconFlyoutKind.TrayIcons
 			? BuildTrayFlyoutSources(flyout.Bar, scene)
@@ -262,7 +239,7 @@ internal sealed class TaskbarFlyoutCoordinator
 		var slot = press.SlotOnScreen;
 		var owner = bar.Window.Handle;
 		var timing = OpenTiming.CaptureNow();
-		_resetTaskbarHover();
+    _taskbarPreviews.ResetTaskbarHover();
 		_openIconFlyoutCount++;
 		_openIconFlyout = new OpenFlyout(bar, kind, sources);
 		RequestOverlayRedraw();
@@ -272,8 +249,8 @@ internal sealed class TaskbarFlyoutCoordinator
 		UiDispatcher.Post(() => _popups.ShowIconFlyout(settings, kind, icons, iconScale,
 			(strip.Left, strip.Top, strip.Right, strip.Bottom), (slot.Left, slot.Top, slot.Right, slot.Bottom),
 			owner, timing, click => _postToMainThread(() => onPress(click)), () => _postToMainThread(OnIconFlyoutClosed),
-			kind == IconFlyoutKind.TrayIcons ? drag => _postToMainThread(() => _flyoutTrayDrag(drag)) : null,
-			kind == IconFlyoutKind.TrayIcons ? hover => _postToMainThread(() => _relayFlyoutTrayHover(hover)) : null));
+      kind == IconFlyoutKind.TrayIcons ? drag => _postToMainThread(() => _taskbarLayout.UpdateFlyoutTrayDrag(drag)) : null,
+      kind == IconFlyoutKind.TrayIcons ? hover => _postToMainThread(() => _tray.RelayFlyoutTrayHover(hover)) : null));
 	}
 
 	private void OnIconFlyoutClosed()
@@ -282,7 +259,7 @@ internal sealed class TaskbarFlyoutCoordinator
 		if (_openIconFlyoutCount == 0)
 		{
 			_openIconFlyout = null;
-			_resetFlyoutTrayHover();
+      _tray.ResetFlyoutTrayHover();
 		}
 		RequestOverlayRedraw();
 	}
@@ -329,7 +306,7 @@ internal sealed class TaskbarFlyoutCoordinator
 	{
 		_taskbarExclusionRects.Clear();
 		bool anyFullscreen = false;
-		if (_getPrimaryOverlay() is { } primary)
+    if (_taskbarOverlays.PrimaryOverlay is { } primary)
 		{
 			if (primary.UsesHorizontalAutoHide())
 			{
@@ -337,7 +314,7 @@ internal sealed class TaskbarFlyoutCoordinator
 			}
 			anyFullscreen |= primary.IsFullscreen();
 		}
-		foreach (TaskbarOverlayController item in _getSecondaryOverlays())
+    foreach (TaskbarOverlayController item in _taskbarOverlays.SecondaryOverlays)
 		{
 			if (item.UsesHorizontalAutoHide())
 			{
