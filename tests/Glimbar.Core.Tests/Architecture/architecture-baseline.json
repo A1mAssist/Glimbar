@@ -35,8 +35,8 @@
     },
     "IslandRenderer": {
       "fields": 60,
-      "methods": 161,
-      "nonEmptyLines": 1870
+      "methods": 158,
+      "nonEmptyLines": 1867
     }
   }
 }
