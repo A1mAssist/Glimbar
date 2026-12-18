@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Glimbar.App.Features.Capture;
+using Glimbar.App.Features.Display;
 using Glimbar.App.Runtime;
 using Glimbar.Configuration;
 using Glimbar.Core.Taskbar.Model;
@@ -16,14 +18,13 @@ namespace Glimbar.App.Features.Taskbar;
 internal sealed class TaskbarLayoutCoordinator
 {
 	private readonly RuntimeSettingsStore _settingsStore;
-	private readonly Func<IReadOnlyList<IslandWindow>> _islandWindows;
-	private readonly Func<bool> _cardRecorderActive;
-	private readonly Func<TaskbarOverlayController?> _primaryOverlay;
-	private readonly Func<List<TaskbarOverlayController>> _secondaryOverlays;
-	private readonly Func<TaskbarOverlayController?, TaskbarScene?> _getTaskbarScene;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
+	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
 	private readonly PopupService _popups;
-	private readonly Func<TaskbarOverlayController?> _openTrayFlyoutBar;
-	private readonly Action _invalidateIsland;
+	private CardRecorderCoordinator _cardRecorder = null!;
+	private TaskbarSceneCoordinator _taskbarScenes = null!;
+	private TaskbarFlyoutCoordinator _taskbarFlyouts = null!;
+	private DisplayCoordinator _display = null!;
 
 	private string? _trayDragId;
 	private BarPins? _barPins;
@@ -38,24 +39,23 @@ internal sealed class TaskbarLayoutCoordinator
 
 	internal TaskbarLayoutCoordinator(
 		RuntimeSettingsStore settingsStore,
-		Func<IReadOnlyList<IslandWindow>> islandWindows,
-		Func<bool> cardRecorderActive,
-		Func<TaskbarOverlayController?> primaryOverlay,
-		Func<List<TaskbarOverlayController>> secondaryOverlays,
-		Func<TaskbarOverlayController?, TaskbarScene?> getTaskbarScene,
-		PopupService popups,
-		Func<TaskbarOverlayController?> openTrayFlyoutBar,
-		Action invalidateIsland)
+		IReadOnlyList<IslandWindow> islandWindows,
+		TaskbarOverlayCoordinator taskbarOverlays,
+		PopupService popups)
 	{
 		_settingsStore = settingsStore;
 		_islandWindows = islandWindows;
-		_cardRecorderActive = cardRecorderActive;
-		_primaryOverlay = primaryOverlay;
-		_secondaryOverlays = secondaryOverlays;
-		_getTaskbarScene = getTaskbarScene;
+		_taskbarOverlays = taskbarOverlays;
 		_popups = popups;
-		_openTrayFlyoutBar = openTrayFlyoutBar;
-		_invalidateIsland = invalidateIsland;
+	}
+
+	internal void AttachCollaborators(CardRecorderCoordinator cardRecorder, TaskbarSceneCoordinator taskbarScenes,
+		TaskbarFlyoutCoordinator taskbarFlyouts, DisplayCoordinator display)
+	{
+		_cardRecorder = cardRecorder;
+		_taskbarScenes = taskbarScenes;
+		_taskbarFlyouts = taskbarFlyouts;
+		_display = display;
 	}
 
 	internal BarPins? CachedPins { get => _barPins; set => _barPins = value; }
@@ -124,7 +124,7 @@ internal sealed class TaskbarLayoutCoordinator
 			return 0;
 		}
 		int reservedHeight = 0;
-		foreach (IslandWindow window in _islandWindows())
+		foreach (IslandWindow window in _islandWindows)
 		{
 			if (window.Monitor.Bounds.Left == monitor.Bounds.Left && window.Monitor.Bounds.Top == monitor.Bounds.Top)
 			{
@@ -144,7 +144,7 @@ internal sealed class TaskbarLayoutCoordinator
 		return _settingsStore.Current.TaskbarStyle == "island";
 	}
 
-	internal TaskbarOverlayList GetTaskbarOverlays() => new(_primaryOverlay(), _secondaryOverlays());
+	internal TaskbarOverlayList GetTaskbarOverlays() => new(_taskbarOverlays.PrimaryOverlay, _taskbarOverlays.SecondaryOverlays);
 
 	internal bool HasTaskbarPointerInteraction()
 	{
@@ -173,7 +173,7 @@ internal sealed class TaskbarLayoutCoordinator
 	{
 		if (ThemePalette.UsesGlassBlur(_settingsStore.Current.Surface) || _settingsStore.Current.Surface == "acrylic")
 		{
-			return !_cardRecorderActive();
+			return !_cardRecorder.Active;
 		}
 		return false;
 	}
@@ -225,7 +225,7 @@ internal sealed class TaskbarLayoutCoordinator
 
 	internal void UpdateFlyoutTrayDrag(FlyoutDragEvent drag)
 	{
-		if (_openTrayFlyoutBar() is not { } flyoutBar) return;
+		if (_taskbarFlyouts.TrayFlyoutBar is not { } flyoutBar) return;
 		if (drag.Phase == FlyoutDragPhase.Start)
 		{
 			_trayDragId = drag.Key;
@@ -261,14 +261,14 @@ internal sealed class TaskbarLayoutCoordinator
 
 	private void SetTrayIconVisibility(TaskbarOverlayController bar, string id, bool shown)
 	{
-		if (_getTaskbarScene(bar)?.Tray.FirstOrDefault(icon => icon.Id == id) is not { } source) return;
+		if (_taskbarScenes.GetScene(bar)?.Tray.FirstOrDefault(icon => icon.Id == id) is not { } source) return;
 		_settingsStore.PendingEdits.Enqueue(settings =>
 		{
 			var visibility = new Dictionary<string, bool>(settings.TaskbarTrayVisibility, StringComparer.OrdinalIgnoreCase)
 			{ [source.PreferenceKey] = shown };
 			return settings with { TaskbarTrayVisibility = visibility };
 		});
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	internal static IReadOnlyList<TrayIconState> ArrangeTrayIcons(IReadOnlyList<TrayIconState> icons, bool all,
@@ -282,7 +282,7 @@ internal sealed class TaskbarLayoutCoordinator
 
 	private void MoveTaskbarApp(TaskbarOverlayController bar, string key, string? beforeKey)
 	{
-		if (_getTaskbarScene(bar) is not { } scene || !scene.Apps.Any(app => app.AppKey == key)) return;
+		if (_taskbarScenes.GetScene(bar) is not { } scene || !scene.Apps.Any(app => app.AppKey == key)) return;
 		string[] current = scene.Apps.Select(app => app.AppKey).ToArray();
 		_settingsStore.PendingEdits.Enqueue(settings =>
 		{
@@ -294,12 +294,12 @@ internal sealed class TaskbarLayoutCoordinator
 					TaskbarPinStore.GetFirstPinnedAppKey, order)
 			};
 		});
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	private void MoveTrayIcon(TaskbarOverlayController bar, string id, bool? shown, string? beforeId)
 	{
-		if (_getTaskbarScene(bar) is not { } scene || scene.Tray.FirstOrDefault(icon => icon.Id == id) is not { } source) return;
+		if (_taskbarScenes.GetScene(bar) is not { } scene || scene.Tray.FirstOrDefault(icon => icon.Id == id) is not { } source) return;
 		string? beforeKey = beforeId == null ? null : scene.Tray.FirstOrDefault(icon => icon.Id == beforeId)?.PreferenceKey;
 		if (beforeId != null && beforeKey == null) return;
 		string[] current = scene.Tray.Select(icon => icon.PreferenceKey).ToArray();
@@ -314,7 +314,7 @@ internal sealed class TaskbarLayoutCoordinator
 				TaskbarTrayVisibility = visibility
 			};
 		});
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	internal IReadOnlyDictionary<string, string> GetStartMenuLaunchMap(BarPins pins, ShellState? shell)
@@ -378,7 +378,7 @@ internal sealed class TaskbarLayoutCoordinator
 			}
 			return appSettings;
 		});
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	internal FileSystemWatcher? CreateTaskbarPinWatcher()
@@ -394,14 +394,14 @@ internal sealed class TaskbarLayoutCoordinator
 			FileSystemEventHandler value = delegate
 			{
 				_taskbarPinsDirty = true;
-				_invalidateIsland();
+				_display.InvalidateIsland();
 			};
 			fileSystemWatcher.Created += value;
 			fileSystemWatcher.Deleted += value;
 			fileSystemWatcher.Renamed += delegate
 			{
 				_taskbarPinsDirty = true;
-				_invalidateIsland();
+				_display.InvalidateIsland();
 			};
 			fileSystemWatcher.EnableRaisingEvents = true;
 			return fileSystemWatcher;
@@ -514,7 +514,7 @@ internal sealed class TaskbarLayoutCoordinator
 	internal void MutateTaskbarPins(Func<IReadOnlyList<TaskbarPin>, IReadOnlyList<TaskbarPin>> mutate)
 	{
 		_settingsStore.PendingEdits.Enqueue(current => current with { TaskbarPins = mutate(current.TaskbarPins ?? TaskbarPinStore.ReadPins()) });
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 }
 

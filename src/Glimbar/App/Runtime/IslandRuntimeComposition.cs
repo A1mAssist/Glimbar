@@ -300,14 +300,9 @@ internal sealed class IslandRuntimeComposition
 		connectivity.AttachListContext(() => _controlList.Kind);
 		_taskbarLayout = new TaskbarLayoutCoordinator(
 			_settingsStore,
-			() => _islandWindows,
-			() => cardRecorder!.Active,
-			() => _primaryTaskbarOverlay,
-			() => _secondaryTaskbarOverlays,
-			bar => _taskbarScenes.GetScene(bar),
-			WindowServices.Popups,
-			() => taskbarFlyouts.OpenIconFlyout is { Kind: IconFlyoutKind.TrayIcons } flyout ? flyout.Bar : null,
-			InvalidateIsland);
+			_islandWindows,
+			_taskbarOverlays,
+			WindowServices.Popups);
 		taskbarMenu = new TaskbarMenuCoordinator(
 			_settingsStore,
 			WindowServices.TrayMenu,
@@ -964,6 +959,7 @@ internal sealed class IslandRuntimeComposition
 		_widgets.AttachCollaborators(_display, _frameLoop.Redraw, panelSnapshot, backgroundServices);
 		connectivity.AttachDisplay(_display);
 		proxyCoordinator.AttachCollaborators(_display, _frameLoop.Redraw);
+		_taskbarLayout.AttachCollaborators(cardRecorder, _taskbarScenes, taskbarFlyouts, _display);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,
