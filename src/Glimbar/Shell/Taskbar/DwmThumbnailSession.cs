@@ -45,6 +45,8 @@ internal sealed class DwmThumbnailSession : IDisposable
 	private const int ExtendedFrameBounds = 9;
 	private const double SourceBoundsRefreshSeconds = 0.5;
 	private const double RetryDelaySeconds = 0.5;
+	// Windows draws a thin system border inside the extended frame; DWM thumbnails include it.
+	internal const int FrameBorderInset = 2;
 
 	internal readonly record struct ThumbnailUpdateState(NativeRect Destination, NativeRect? Source,
 		byte Opacity, bool SourceMinimized);
@@ -168,12 +170,14 @@ internal sealed class DwmThumbnailSession : IDisposable
 		{
 			return null;
 		}
+		int insetX = Math.Min(FrameBorderInset, Math.Max(0, (frame.Width - 2) / 2));
+		int insetY = Math.Min(FrameBorderInset, Math.Max(0, (frame.Height - 2) / 2));
 		var crop = new NativeRect
 		{
-			Left = frame.Left - bounds.Left,
-			Top = frame.Top - bounds.Top,
-			Right = frame.Right - bounds.Left,
-			Bottom = frame.Bottom - bounds.Top
+			Left = frame.Left - bounds.Left + insetX,
+			Top = frame.Top - bounds.Top + insetY,
+			Right = frame.Right - bounds.Left - insetX,
+			Bottom = frame.Bottom - bounds.Top - insetY
 		};
 		return crop.Right > crop.Left && crop.Bottom > crop.Top ? crop : null;
 	}

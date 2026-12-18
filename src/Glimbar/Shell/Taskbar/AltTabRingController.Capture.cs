@@ -82,7 +82,7 @@ internal sealed partial class AltTabRingController
 	[DllImport("gdi32.dll", EntryPoint = "BitBlt")]
 	private static extern bool BitBlt(nint destinationDc, int x, int y, int width, int height, nint sourceDc, int sourceX, int sourceY, uint rasterOperation);
 
-	internal static SKImage? CaptureWindowImage(nint windowHandle, int maxWidth = 720)
+	internal static SKImage? CaptureWindowImage(nint windowHandle, int maxWidth = 720, int frameInset = 0)
 	{
 		if (!Win32NativeApi.GetWindowRect(windowHandle, out NativeRect bounds) || bounds.Width < 8 || bounds.Height < 8)
 		{
@@ -117,6 +117,12 @@ internal sealed partial class AltTabRingController
 			if (DwmGetWindowAttribute(windowHandle, ExtendedFrameBounds, out var frame, Marshal.SizeOf<NativeRect>()) == 0 && frame.Width > 0)
 			{
 				crop = SKRectI.Intersect(crop, SKRectI.Create(frame.Left - bounds.Left, frame.Top - bounds.Top, frame.Width, frame.Height));
+			}
+			if (frameInset > 0)
+			{
+				int insetX = Math.Min(frameInset, Math.Max(0, (crop.Width - 2) / 2));
+				int insetY = Math.Min(frameInset, Math.Max(0, (crop.Height - 2) / 2));
+				crop = SKRectI.Create(crop.Left + insetX, crop.Top + insetY, crop.Width - 2 * insetX, crop.Height - 2 * insetY);
 			}
 			float scale = MathF.Min(1f, (float)maxWidth / (float)crop.Width);
 			int targetWidth = Math.Max(1, (int)((float)crop.Width * scale));

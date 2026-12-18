@@ -150,7 +150,7 @@ internal sealed class TaskbarThumbnailCache
 			if ((!foregroundOnly || Win32NativeApi.GetForegroundWindow() == hwnd)
 				&& ShellWin32Interop.IsWindow(hwnd) && !Win32NativeApi.IsIconic(hwnd) && Win32NativeApi.IsWindowVisible(hwnd))
 			{
-				picture = AltTabRingController.CaptureWindowImage(hwnd, CaptureMaxWidth);
+				picture = AltTabRingController.CaptureWindowImage(hwnd, CaptureMaxWidth, DwmThumbnailSession.FrameBorderInset);
 				if (picture != null && AltTabRingController.IsNearlyUniformImage(picture))
 				{
 					picture.Dispose();
