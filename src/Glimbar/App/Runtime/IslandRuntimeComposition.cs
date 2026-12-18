@@ -554,32 +554,16 @@ internal sealed class IslandRuntimeComposition
 			(title, body, action) => notifications.Show(title, body, action, 8f, NoticeGlyph.Download),
 			_settingsCoordinator.OpenSettingsSection);
 		onboarding = new OnboardingCoordinator(
-			() => _settings,
-			() => OpenSettingsOnStartup,
-			() => demo.Mode,
-			() =>
-			{
-				_settingsStore.Replace(_settings with { HasSeenWelcome = true });
-			},
-			action => hud.RunAfterDelay(1500, action),
+			_settingsStore,
+			_settingsCoordinator,
+			hud,
+			_islandWindows,
+			_taskbarLayout,
+			_taskbarScenes,
 			PostToMainThread,
-			_settingsCoordinator.CreateSettingsContext,
-			_settingsCoordinator.QueueSettingsEdit,
-			() =>
-			{
-				foreach (IslandWindow window in _islandWindows)
-					window.SetHidden(true);
-				foreach (TaskbarOverlayController bar in GetTaskbarOverlays())
-					bar.SetTourHidden(true);
-				hud.Hide();
-			},
-			() =>
-			{
-				foreach (TaskbarOverlayController bar in GetTaskbarOverlays())
-					bar.SetTourHidden(false);
-				InvalidateIsland();
-			},
-			() => _taskbarScenes.PrimaryScene, WindowServices.WelcomeTour, WindowServices.Settings);
+			InvalidateIsland,
+			WindowServices.WelcomeTour,
+			WindowServices.Settings);
 		cardRecorder = new CardRecorderCoordinator(
 			() => _settings,
 			() => _islandWindows,
@@ -1101,6 +1085,7 @@ internal sealed class IslandRuntimeComposition
 			_cardWarmUp,
 			_media,
 			altTabRing);
+		onboarding.AttachCollaborators(demo, _lifecycle);
 		_display.AttachCollaborators(_frameLoop.Redraw, _panelClicks, _panelCoordinator, _lifecycle);
 	}
 

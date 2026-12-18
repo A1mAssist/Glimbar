@@ -1,54 +1,61 @@
 using System;
 using System.Collections.Generic;
+using Glimbar.App.Features.Demo;
+using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Lifecycle;
+using Glimbar.App.Features.Settings;
+using Glimbar.App.Features.Taskbar;
+using Glimbar.App.Runtime;
+using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
 
 namespace Glimbar.App.Features.Onboarding;
 
 internal sealed class OnboardingCoordinator
 {
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<bool> _openSettingsOnStartup;
-	private readonly Func<string?> _demoMode;
-	private readonly Action _markWelcomeSeen;
-	private readonly Action<Action> _runAfterDelay;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly SettingsCoordinator _settingsCoordinator;
+	private readonly HudCoordinator _hud;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
+	private readonly TaskbarLayoutCoordinator _taskbarLayout;
+	private readonly TaskbarSceneCoordinator _taskbarScenes;
 	private readonly Action<Action> _post;
-	private readonly Func<SettingsContext> _createSettingsContext;
-	private readonly Action<Func<AppSettings, AppSettings>> _queueSettingsEdit;
-	private readonly Action _beginTour;
-	private readonly Action _endTour;
-	private readonly Func<Glimbar.Shell.Taskbar.TaskbarScene?> _taskbarScene;
+	private readonly Action _invalidateIsland;
 	private readonly WelcomeTourService _welcomeTour;
 	private readonly SettingsWindowService _settingsWindow;
+	// Built after this coordinator; onboarding only runs once the lifecycle starts.
+	private DemoCoordinator _demo = null!;
+	private LifecycleCoordinator _lifecycle = null!;
 	private bool _cardOpenedDuringOnboarding;
 
 	internal OnboardingCoordinator(
-		Func<AppSettings> settings,
-		Func<bool> openSettingsOnStartup,
-		Func<string?> demoMode,
-		Action markWelcomeSeen,
-		Action<Action> runAfterDelay,
+		RuntimeSettingsStore settingsStore,
+		SettingsCoordinator settingsCoordinator,
+		HudCoordinator hud,
+		IReadOnlyList<IslandWindow> islandWindows,
+		TaskbarLayoutCoordinator taskbarLayout,
+		TaskbarSceneCoordinator taskbarScenes,
 		Action<Action> post,
-		Func<SettingsContext> createSettingsContext,
-		Action<Func<AppSettings, AppSettings>> queueSettingsEdit,
-		Action beginTour,
-		Action endTour,
-		Func<Glimbar.Shell.Taskbar.TaskbarScene?> taskbarScene,
+		Action invalidateIsland,
 		WelcomeTourService welcomeTour,
 		SettingsWindowService settingsWindow)
 	{
-		_settings = settings;
-		_openSettingsOnStartup = openSettingsOnStartup;
-		_demoMode = demoMode;
-		_markWelcomeSeen = markWelcomeSeen;
-		_runAfterDelay = runAfterDelay;
+		_settingsStore = settingsStore;
+		_settingsCoordinator = settingsCoordinator;
+		_hud = hud;
+		_islandWindows = islandWindows;
+		_taskbarLayout = taskbarLayout;
+		_taskbarScenes = taskbarScenes;
 		_post = post;
-		_createSettingsContext = createSettingsContext;
-		_queueSettingsEdit = queueSettingsEdit;
-		_beginTour = beginTour;
-		_endTour = endTour;
-		_taskbarScene = taskbarScene;
+		_invalidateIsland = invalidateIsland;
 		_welcomeTour = welcomeTour;
 		_settingsWindow = settingsWindow;
+	}
+
+	internal void AttachCollaborators(DemoCoordinator demo, LifecycleCoordinator lifecycle)
+	{
+		_demo = demo;
+		_lifecycle = lifecycle;
 	}
 
 	internal bool TourActive { get; private set; }
@@ -60,17 +67,17 @@ internal sealed class OnboardingCoordinator
 
 	internal void InitializeFirstRun()
 	{
-		AppSettings settings = _settings();
-		if (!ShouldOfferWelcome(settings.HasSeenWelcome, _openSettingsOnStartup(), _demoMode()))
+		AppSettings settings = _settingsStore.Current;
+		if (!ShouldOfferWelcome(settings.HasSeenWelcome, _lifecycle.OpenSettingsOnStartup, _demo.Mode))
 			return;
-		_markWelcomeSeen();
-		_runAfterDelay(ShowWelcome);
+		_settingsStore.Replace(settings with { HasSeenWelcome = true });
+		_hud.RunAfterDelay(1500, ShowWelcome);
 	}
 
 	private void ShowWelcome()
 	{
 		_cardOpenedDuringOnboarding = false;
-		_welcomeTour.ShowWelcomeTour(_settings(), _createSettingsContext(), _queueSettingsEdit,
+		_welcomeTour.ShowWelcomeTour(_settingsStore.Current, _settingsCoordinator.CreateSettingsContext(), _settingsCoordinator.QueueSettingsEdit,
 			() => _cardOpenedDuringOnboarding, completed =>
 			{
 				AppLogger.Log(completed ? "Welcome: completed." : "Welcome: closed.");
@@ -83,7 +90,10 @@ internal sealed class OnboardingCoordinator
 	{
 		_settingsWindow.CloseSettingsForTour();
 		TourActive = true;
-		_beginTour();
+		foreach (IslandWindow window in _islandWindows)
+			window.SetHidden(true);
+		SetTaskbarTourHidden(true);
+		_hud.Hide();
 		List<TourStep> steps = new List<TourStep>
 		{
 			new TourStep(TourArtworkKind.CompactIsland, "This is Glimbar",
@@ -99,11 +109,18 @@ internal sealed class OnboardingCoordinator
 			new TourStep(TourArtworkKind.TaskbarTray, "Settings live here",
 				"Right-click the Glimbar icon next to the clock for settings, and to take this tour again.")
 		};
-		_welcomeTour.ShowTourOverlay(_settings(), steps, _taskbarScene(), () =>
+		_welcomeTour.ShowTourOverlay(_settingsStore.Current, steps, _taskbarScenes.PrimaryScene, () =>
 		{
 			TourActive = false;
-			_endTour();
+			SetTaskbarTourHidden(false);
+			_invalidateIsland();
 			_post(() => AppLogger.Log("Tour: done."));
 		});
+	}
+
+	private void SetTaskbarTourHidden(bool hidden)
+	{
+		foreach (TaskbarOverlayController bar in _taskbarLayout.GetTaskbarOverlays())
+			bar.SetTourHidden(hidden);
 	}
 }
