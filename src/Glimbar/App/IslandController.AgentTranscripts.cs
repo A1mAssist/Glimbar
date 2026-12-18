@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Glimbar.Core.Agents;
 using Glimbar.Rendering;
 using Glimbar.Core.Protocol;
 
@@ -24,7 +25,8 @@ internal sealed partial class IslandController
 				continue;
 			}
 			(string, double) tuple = (_transcriptTitlesByPath.TryGetValue(transcriptPath, out (string, double) value) ? value : ("", double.NegativeInfinity));
-			if (nowSeconds - tuple.Item2 < ((tuple.Item1.Length > 0) ? 30.0 : 3.0))
+			bool codex = item.Agent == AgentKind.Codex;
+			if (nowSeconds - tuple.Item2 < (codex ? 3.0 : ((tuple.Item1.Length > 0) ? 30.0 : 3.0)))
 			{
 				continue;
 			}
@@ -34,11 +36,14 @@ internal sealed partial class IslandController
 			{
 				try
 				{
-					string sessionName = TextFilePreviewReader.ReadSessionName(transcriptPath);
-					PostToMainThread(() =>
+					string sessionName = codex ? CodexThreadTitles.Find(item.SessionId) : TextFilePreviewReader.ReadSessionName(transcriptPath);
+					if (sessionName != tuple.Item1)
 					{
-						UpdateAgentTranscriptTitle(transcriptPath, sessionName, nowSeconds);
-					});
+						PostToMainThread(() =>
+						{
+							UpdateAgentTranscriptTitle(transcriptPath, sessionName, nowSeconds);
+						});
+					}
 				}
 				catch (Exception exception) when (exception is FileNotFoundException || exception is DirectoryNotFoundException)
 				{
