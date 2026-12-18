@@ -453,9 +453,8 @@ internal sealed class IslandRuntimeComposition
 			_settingsCoordinator,
 			_islandWindows,
 			_taskbarOverlays,
-			InvalidateIsland,
 			PostToMainThread,
-			(settings, onContinueWithoutCapture, onCaptureReady) => WindowServices.Dialogs.ShowBorderlessCapturePrompt(settings, onContinueWithoutCapture, onCaptureReady));
+			WindowServices.Dialogs);
 		clipboard = new ClipboardCoordinator(
 			_settingsStore,
 			uptimeStopwatch,
@@ -828,7 +827,7 @@ internal sealed class IslandRuntimeComposition
 			window => _lifecycle!.ApplyAccessibilitySettings(window),
 			backgroundServices);
 		phoneShare.AttachCollaborators(demo, settingsPreferences);
-		cardRecorder.AttachCollaborators(settingsPreferences);
+		cardRecorder.AttachCollaborators(settingsPreferences, _display);
 		_frameLoop = new FrameLoopCoordinator(
 			_settingsStore,
 			_islandWindows,

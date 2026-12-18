@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Settings;
 using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Runtime;
@@ -18,11 +19,11 @@ internal sealed class CardRecorderCoordinator : IDisposable
 	private readonly SettingsCoordinator _settingsCoordinator;
 	private readonly IReadOnlyList<IslandWindow> _windows;
 	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
-	private readonly Action _invalidateIsland;
+	private readonly MessageDialogService _dialogs;
 	private readonly Action<Action> _postToMainThread;
-	private readonly Action<AppSettings, Action, Action> _showBorderlessCapturePrompt;
 	// Built later in composition; recorder monitoring starts from the frame loop.
 	private SettingsPreferencesCoordinator _settingsPreferences = null!;
+	private DisplayCoordinator _display = null!;
 
 	private readonly CardRecorderService _recorder = new();
 	private bool _cardRecorderActive;
@@ -36,21 +37,22 @@ internal sealed class CardRecorderCoordinator : IDisposable
 		SettingsCoordinator settingsCoordinator,
 		IReadOnlyList<IslandWindow> windows,
 		TaskbarOverlayCoordinator taskbarOverlays,
-		Action invalidateIsland,
 		Action<Action> postToMainThread,
-		Action<AppSettings, Action, Action> showBorderlessCapturePrompt)
+		MessageDialogService dialogs)
 	{
 		_settingsStore = settingsStore;
 		_settingsCoordinator = settingsCoordinator;
 		_windows = windows;
 		_taskbarOverlays = taskbarOverlays;
-		_invalidateIsland = invalidateIsland;
+		_dialogs = dialogs;
 		_postToMainThread = postToMainThread;
-		_showBorderlessCapturePrompt = showBorderlessCapturePrompt;
 	}
 
-	internal void AttachCollaborators(SettingsPreferencesCoordinator settingsPreferences) =>
+	internal void AttachCollaborators(SettingsPreferencesCoordinator settingsPreferences, DisplayCoordinator display)
+	{
 		_settingsPreferences = settingsPreferences;
+		_display = display;
+	}
 
 	internal bool Active => _cardRecorderActive;
 
@@ -85,7 +87,7 @@ internal sealed class CardRecorderCoordinator : IDisposable
 			{
 				UiDispatcher.Post(CaptureExclusionState.RefreshExcludedWindowAffinities);
 			}
-			_invalidateIsland();
+			_display.InvalidateIsland();
 		}
 	}
 
@@ -136,7 +138,7 @@ internal sealed class CardRecorderCoordinator : IDisposable
 		}
 		_settingsPreferences.ApplyThemeToSurfaces(_settingsStore.Current);
 		AppLogger.Log(recorderActive ? ("Card recorder: it records; Glass shows Pure black until it stops (" + _recorder.DescribeRecordingIndicators() + ")") : "Card recorder: it stopped; Glass is back");
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	private void OfferInstantReplay(bool recordingActive)
@@ -153,7 +155,7 @@ internal sealed class CardRecorderCoordinator : IDisposable
 			return settings;
 		});
 		AppLogger.Log("Card recorder: Instant Replay is on with Glass; the box offers another look");
-		_showBorderlessCapturePrompt(_settingsStore.Current, () =>
+		_dialogs.ShowBorderlessCapturePrompt(_settingsStore.Current, () =>
 		{
 			_postToMainThread(() =>
 			{
