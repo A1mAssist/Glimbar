@@ -449,7 +449,8 @@ public sealed partial class IslandRenderer
 							foreground.WithAlpha((byte)(230f * opacity)));
 						break;
 					}
-					float artworkSize = MathF.Min(_metrics.CompactArtSize, diameter - 8f);
+					// A circular companion needs more optical inset than the pill's left cap.
+					float artworkSize = MathF.Min(_metrics.CompactArtSize, diameter * 0.6f);
 					SKRect artworkBounds = SKRect.Create(centerX - artworkSize / 2f, centerY - artworkSize / 2f, artworkSize, artworkSize);
 					float artworkRadius = ScaleByPanelFactor(_metrics.CompactArtRadius);
 					canvas.Save();
