@@ -10,6 +10,7 @@ using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Focus;
 using Glimbar.App.Features.Media;
 using Glimbar.App.Features.Start;
+using Glimbar.App.Runtime;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
@@ -29,10 +30,9 @@ internal sealed class TaskbarInputCoordinator
 	private const int ActivationRetryDelayMs = 50;
 	private const int MaxActivationRetries = 40;
 
-	private readonly Func<AppSettings> _settings;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly Action<Action> _postToMainThread;
-	private readonly Func<nint> _overlayHandle;
-	private readonly Action _ensureTaskbarShellHost;
   // These collaborators are built later in composition and only reach back into input lazily, so they attach after construction.
   private TaskbarOverlayCoordinator _taskbarOverlays = null!;
   private TaskbarSceneCoordinator _taskbarScenes = null!;
@@ -57,15 +57,13 @@ internal sealed class TaskbarInputCoordinator
 	private TaskbarNumberKeyHook? _taskbarNumberKeyHook;
 
 	internal TaskbarInputCoordinator(
-		Func<AppSettings> settings,
-		Action<Action> postToMainThread,
-		Func<nint> overlayHandle,
-    Action ensureTaskbarShellHost)
+		RuntimeSettingsStore settingsStore,
+		IReadOnlyList<IslandWindow> islandWindows,
+		Action<Action> postToMainThread)
 	{
-		_settings = settings;
+		_settingsStore = settingsStore;
+		_islandWindows = islandWindows;
 		_postToMainThread = postToMainThread;
-		_overlayHandle = overlayHandle;
-		_ensureTaskbarShellHost = ensureTaskbarShellHost;
 	}
 
   internal void AttachCollaborators(
@@ -218,7 +216,7 @@ internal sealed class TaskbarInputCoordinator
 
 	internal void SyncTaskbarNumberKeys()
 	{
-		_taskbarNumberKeysEnabled = TaskbarNumberKeyNavigation.ShouldEnableNumberKeys(_settings().TaskbarNumberKeys, TaskbarOverlays.PrimaryOverlay != null);
+		_taskbarNumberKeysEnabled = TaskbarNumberKeyNavigation.ShouldEnableNumberKeys(_settingsStore.Current.TaskbarNumberKeys, TaskbarOverlays.PrimaryOverlay != null);
 		Start.StartMenuClickTrackingEnabled = Start.CanShowStartMenuOverlay();
 		bool enabled = _taskbarNumberKeysEnabled || Start.StartMenuClickTrackingEnabled;
 		if (enabled == _taskbarHookActive)
@@ -251,7 +249,7 @@ internal sealed class TaskbarInputCoordinator
 		{
 			return;
 		}
-		nint handle = _overlayHandle();
+		nint handle = _islandWindows[0].Overlay.Handle;
 		if (!enabled)
 		{
 			Win32NativeApi.UnregisterHotKey(handle, TaskbarHotKeyId);
@@ -422,12 +420,12 @@ internal sealed class TaskbarInputCoordinator
 					if (slot.Index == 0)
 					{
 						_media.Session.TogglePlayPause();
-						_ensureTaskbarShellHost();
+						TaskbarOverlays.EnsureShellHost();
 					}
 					else
 					{
 						_focus.Toggle();
-						_ensureTaskbarShellHost();
+						TaskbarOverlays.EnsureShellHost();
 					}
 					break;
 				case TaskbarSlotKind.TrayMore:
@@ -531,7 +529,7 @@ internal sealed class TaskbarInputCoordinator
 										   where app.IsPinned
 										   select app).ElementAt(from).Name} moved from place {from + 1} to {toIndex + 1}");
 			TaskbarLayout.MutateTaskbarPins((IReadOnlyList<TaskbarPin> pins) => global::Glimbar.Core.Taskbar.Model.TaskbarSlotSorter.OrderByKeySequence(pins, TaskbarPinStore.GetFirstPinnedAppKey, reorderedKeys));
-			_ensureTaskbarShellHost();
+			TaskbarOverlays.EnsureShellHost();
 		}
 	}
 
@@ -545,7 +543,7 @@ internal sealed class TaskbarInputCoordinator
 			{
 				AppLogger.Log("Taskbar: pin " + app.Name + " dragged off the bar: unpinned");
 				_taskbarMenu.PinOrUnpinTaskbarApp(app, null);
-				_ensureTaskbarShellHost();
+				TaskbarOverlays.EnsureShellHost();
 			}
 		}
 	}

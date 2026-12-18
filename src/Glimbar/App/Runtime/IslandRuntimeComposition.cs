@@ -190,10 +190,9 @@ internal sealed class IslandRuntimeComposition
 			privacyConsentMonitor,
 			globalHotkeyService);
 		taskbarInput = new TaskbarInputCoordinator(
-			() => _settings,
-			PostToMainThread,
-			() => IslandWindow.Overlay.Handle,
-      () => EnsureTaskbarShellHost());
+			_settingsStore,
+			_islandWindows,
+			PostToMainThread);
 		_taskbarOverlays = new TaskbarOverlayCoordinator(
 			_settingsStore,
 			uptimeStopwatch,
