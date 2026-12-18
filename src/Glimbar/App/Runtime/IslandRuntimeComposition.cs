@@ -578,27 +578,22 @@ internal sealed class IslandRuntimeComposition
 			InvalidateIsland);
 		clipboard.AttachCollaborators(phoneShare);
 		demo = new DemoCoordinator(
-			() => _settings,
+			_settingsStore,
 			_settingsCoordinator,
 			WindowServices.Settings,
-			(settings, previous) => settingsPreferences!.ApplySettings(settings, previous),
 			reminders,
 			onboarding,
 			WindowServices.Widgets,
 			desktopWidgets,
-			ForEachCardPanel,
 			focus,
-			InvalidateIsland,
-			index => _panelCoordinator!.SelectedHudNoticeIndex = index,
-			seconds => phoneShare.Open(IslandWindow, false, seconds),
-			() => phoneShare.ShowCloseConfirm(),
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
+			uptimeStopwatch,
+			_islandWindows,
 			shelf,
 			clipboard,
-			backgroundServices.UpsertTiles,
 			notifications,
 			connectivity,
 			hud,
+			phoneShare,
 			PostToMainThread);
 		agents = new AgentsCoordinator(
 			() => _settings,
@@ -979,6 +974,7 @@ internal sealed class IslandRuntimeComposition
 		_wallpaper.AttachCollaborators(_display, _frameLoop, _cardWarmUp);
 		_taskbarOverlays.AttachFrameLoop(_frameLoop);
 		_panelCoordinator.AttachCollaborators(_display, _frameLoop.Redraw, backgroundServices);
+		demo.AttachCollaborators(_display, settingsPreferences, _panelCoordinator, backgroundServices);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,

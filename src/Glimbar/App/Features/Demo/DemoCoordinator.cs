@@ -1,17 +1,23 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
+using Glimbar.App.Features.Background;
 using Glimbar.App.Features.Clipboard;
 using Glimbar.App.Features.Connectivity;
+using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Focus;
 using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.Onboarding;
+using Glimbar.App.Features.Panel;
+using Glimbar.App.Features.PhoneShare;
 using Glimbar.App.Features.Reminders;
 using Glimbar.App.Features.Settings;
 using Glimbar.App.Features.Shelf;
 using Glimbar.App.Features.Widgets;
+using Glimbar.App.Runtime;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Integrations;
 using Glimbar.Core.UiSupport;
@@ -39,76 +45,74 @@ internal sealed class DemoCoordinator : IDisposable
 		new Snippet("Standup link", "https://meet.example.org/standup")
 	};
 
-	private readonly Func<AppSettings> _settings;
+	private readonly RuntimeSettingsStore _settingsStore;
   private readonly SettingsCoordinator _settingsCoordinator;
   private readonly SettingsWindowService _settingsWindow;
-	private readonly Action<AppSettings, AppSettings?> _applySettings;
   private readonly RemindersCoordinator _reminders;
   private readonly OnboardingCoordinator _onboarding;
   private readonly WidgetWindowManager _widgetWindows;
   private readonly DesktopWidgetCoordinator _desktopWidgets;
-	private readonly Action<Action<CardPanelController>> _forEachPanel;
   private readonly FocusTimerCoordinator _focus;
-	private readonly Action _invalidateIsland;
-	private readonly Action<int> _selectHudNotice;
-	private readonly Action<double> _openPhoneShare;
-	private readonly Action _showPhoneCloseConfirm;
-	private readonly Func<double> _elapsedSeconds;
+	private readonly Stopwatch _uptimeStopwatch;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
   private readonly ShelfCoordinator _shelf;
   private readonly ClipboardCoordinator _clipboard;
-	private readonly Action<IReadOnlyList<TilePayload>, DateTimeOffset> _upsertTiles;
   private readonly NotificationCoordinator _notifications;
   private readonly DeviceConnectivityCoordinator _connectivity;
   private readonly HudCoordinator _hud;
+  private readonly PhoneShareCoordinator _phoneShare;
 	private readonly Action<Action> _postToMainThread;
+	private DisplayCoordinator _display = null!;
+	private SettingsPreferencesCoordinator _settingsPreferences = null!;
+	private PanelCoordinator _panelCoordinator = null!;
+	private BackgroundServicesCoordinator _backgroundServices = null!;
 	private Timer? _tourTimer;
 
 	internal DemoCoordinator(
-		Func<AppSettings> settings,
+		RuntimeSettingsStore settingsStore,
     SettingsCoordinator settingsCoordinator,
     SettingsWindowService settingsWindow,
-		Action<AppSettings, AppSettings?> applySettings,
     RemindersCoordinator reminders,
     OnboardingCoordinator onboarding,
     WidgetWindowManager widgetWindows,
     DesktopWidgetCoordinator desktopWidgets,
-		Action<Action<CardPanelController>> forEachPanel,
     FocusTimerCoordinator focus,
-		Action invalidateIsland,
-		Action<int> selectHudNotice,
-		Action<double> openPhoneShare,
-		Action showPhoneCloseConfirm,
-		Func<double> elapsedSeconds,
+		Stopwatch uptimeStopwatch,
+		IReadOnlyList<IslandWindow> islandWindows,
     ShelfCoordinator shelf,
     ClipboardCoordinator clipboard,
-		Action<IReadOnlyList<TilePayload>, DateTimeOffset> upsertTiles,
     NotificationCoordinator notifications,
     DeviceConnectivityCoordinator connectivity,
     HudCoordinator hud,
+    PhoneShareCoordinator phoneShare,
 		Action<Action> postToMainThread)
 	{
-		_settings = settings;
+		_settingsStore = settingsStore;
     _settingsCoordinator = settingsCoordinator;
     _settingsWindow = settingsWindow;
-		_applySettings = applySettings;
     _reminders = reminders;
     _onboarding = onboarding;
     _widgetWindows = widgetWindows;
     _desktopWidgets = desktopWidgets;
-		_forEachPanel = forEachPanel;
     _focus = focus;
-		_invalidateIsland = invalidateIsland;
-		_selectHudNotice = selectHudNotice;
-		_openPhoneShare = openPhoneShare;
-		_showPhoneCloseConfirm = showPhoneCloseConfirm;
-		_elapsedSeconds = elapsedSeconds;
+		_uptimeStopwatch = uptimeStopwatch;
+		_islandWindows = islandWindows;
     _shelf = shelf;
     _clipboard = clipboard;
-		_upsertTiles = upsertTiles;
     _notifications = notifications;
     _connectivity = connectivity;
     _hud = hud;
+    _phoneShare = phoneShare;
 		_postToMainThread = postToMainThread;
+	}
+
+	internal void AttachCollaborators(DisplayCoordinator display, SettingsPreferencesCoordinator settingsPreferences,
+		PanelCoordinator panelCoordinator, BackgroundServicesCoordinator backgroundServices)
+	{
+		_display = display;
+		_settingsPreferences = settingsPreferences;
+		_panelCoordinator = panelCoordinator;
+		_backgroundServices = backgroundServices;
 	}
 
 	internal string? Mode { get; set; }
@@ -181,16 +185,16 @@ internal sealed class DemoCoordinator : IDisposable
 
 	private void EnableDemoAgent()
 	{
-		AppSettings previous = _settings();
+		AppSettings previous = _settingsStore.Current;
 		AppSettings settings = previous with { AgentsEnabled = true, CustomAgents = ["Scout"] };
 		_settingsCoordinator.Store.Set(settings);
-		_applySettings(settings, previous);
+		_settingsPreferences.ApplySettings(settings, previous);
 	}
 
 	private void ShowDesktopWidgets()
 	{
 		_widgetWindows.UseWpfTopmostForWidgets = true;
-		_settingsCoordinator.Store.Set(_settings() with
+		_settingsCoordinator.Store.Set(_settingsStore.Current with
 		{
 			DesktopWidgets = [new DesktopWidget("Clock", 160, 330), new DesktopWidget("Battery", 760, 330)]
 		});
@@ -215,11 +219,11 @@ internal sealed class DemoCoordinator : IDisposable
 	private void RunCard(string mode, CardPanel panel)
 	{
 		foreach (var (delayMs, tab) in GetTabSwitches(mode, Environment.GetEnvironmentVariable))
-			PostActionAfterDelay(delayMs, () => _forEachPanel(controller => controller.SelectPanel(tab)));
+			PostActionAfterDelay(delayMs, () => _display.ForEachCardPanel(controller => controller.SelectPanel(tab)));
 
 		if (mode == "widgets" && Environment.GetEnvironmentVariable("GLIMBAR_DEMO_WIDGETS") is { Length: > 0 } widgets)
 		{
-			_settingsCoordinator.Store.Set(WithDemoWidgets(_settings(), widgets));
+			_settingsCoordinator.Store.Set(WithDemoWidgets(_settingsStore.Current, widgets));
 			_reminders.ApplyLayout();
 		}
 
@@ -246,14 +250,14 @@ internal sealed class DemoCoordinator : IDisposable
 				break;
 			case "timer":
 				_focus.Toggle();
-				_forEachPanel(controller => controller.MaximizedWindowMode = MaximizedIslandMode.Visible);
+				_display.ForEachCardPanel(controller => controller.MaximizedWindowMode = MaximizedIslandMode.Visible);
 				break;
 		}
 
 		_hud.RunAfterDelay(GetCardDelayMs(Environment.GetEnvironmentVariable("GLIMBAR_DEMO_DELAY_MS")), () =>
 		{
-			_selectHudNotice((int)panel);
-			_invalidateIsland();
+			_panelCoordinator.SelectedHudNoticeIndex = (int)panel;
+			_display.InvalidateIsland();
 		});
 		if (mode == "phone")
 			SchedulePhoneShare();
@@ -276,9 +280,9 @@ internal sealed class DemoCoordinator : IDisposable
 
 	private void SchedulePhoneShare()
 	{
-		PostActionAfterDelay(2800, () => _openPhoneShare(_elapsedSeconds()));
+		PostActionAfterDelay(2800, () => _phoneShare.Open(_islandWindows[0], false, _uptimeStopwatch.Elapsed.TotalSeconds));
 		if (Environment.GetEnvironmentVariable("GLIMBAR_DEMO_PHONE_ASK") == "1")
-			_hud.RunAfterDelay(4300, _showPhoneCloseConfirm);
+			_hud.RunAfterDelay(4300, _phoneShare.ShowCloseConfirm);
 	}
 
 	internal static AppSettings WithDemoWidgets(AppSettings settings, string widgets)
@@ -322,7 +326,7 @@ internal sealed class DemoCoordinator : IDisposable
 			new("errors", "Errors 5xx", "0.4%", "last 5 min", null, TileState.Warn, 600, false, false),
 			new("queue", "Render queue", "12", "oldest 4 min", null, TileState.Bad, 600, false, false)
 		];
-		_upsertTiles(tiles, DateTimeOffset.Now);
+		_backgroundServices.UpsertTiles(tiles, DateTimeOffset.Now);
 	}
 
 	private void AddShelfItems(IReadOnlyList<string> paths)
