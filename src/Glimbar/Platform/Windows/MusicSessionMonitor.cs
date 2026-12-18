@@ -46,7 +46,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 
 	private const double ScanIntervalSeconds = 5.0;
 
-	private const double PeakReadIntervalSeconds = 0.1;
+	private const double PeakReadIntervalSeconds = 1.0 / 30.0;
 
 	private readonly object _gate = new object();
 	private readonly Func<string, MusicSourceSnapshot> _scanSessions;

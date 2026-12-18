@@ -40,17 +40,17 @@ public sealed partial class IslandRenderer
 	private float GetVisualizerLevel(int column, double nowSeconds, bool hasSessionMeter)
 	{
 		if (ReduceMotion) return 0.45f + 0.15f * (column % 2);
-		double phase = nowSeconds * (1.6 + column * 0.37) + column * 1.3;
-		float swing = 0.5f + 0.5f * (float)(Math.Sin(phase) * Math.Cos(phase * 0.53));
+		double phase = nowSeconds * (5.6 + column * 0.9) + column * 1.7;
+		float swing = 0.5f + 0.5f * (float)(Math.Sin(phase) * Math.Cos(phase * 0.47));
 		if (hasSessionMeter)
 		{
 			if (_visualizerLevel <= 0f) return 0f;
-			float columnGain = 0.62f + 0.20f * column;
-			return Math.Clamp(_visualizerLevel * columnGain * (0.28f + 0.72f * swing), 0f, 1f);
+			float columnGain = 0.64f + 0.12f * column;
+			return Math.Clamp(_visualizerLevel * columnGain * (0.12f + 0.88f * swing), 0f, 1f);
 		}
 		// No per-app meter for this source (store apps, some web players):
 		// keep a gentle scripted motion instead of a dead indicator.
-		return 0.30f + 0.30f * swing;
+		return 0.18f + 0.54f * swing;
 	}
 
 	// Core Audio's MasterPeakValue is linear amplitude; normal music rarely approaches 1.
@@ -68,8 +68,8 @@ public sealed partial class IslandRenderer
 		{
 			return target;
 		}
-		// Keep the attack crisp while shortening the release tail so beats separate clearly.
-		float rate = target > current ? 45f : 8f;
+		// Snap to transients and release quickly enough that beats separate clearly.
+		float rate = target > current ? 85f : 18f;
 		return current + (target - current) * (1f - MathF.Exp(-_frameDeltaSeconds * rate));
 	}
 
@@ -89,7 +89,7 @@ public sealed partial class IslandRenderer
 			float level = playing ? GetVisualizerLevel(column, nowSeconds, MediaMeterAvailable) : 0f;
 			if (UseVisualizerBars)
 			{
-				float halfHeight = (3f + 16f * level) / 2f;
+				float halfHeight = (2.5f + 18f * level) / 2f;
 				var bar = new SKRect(left, centerY - halfHeight, left + 3f, centerY + halfHeight);
 				canvas.DrawRoundRect(bar, 1.5f, 1.5f, _fillPaint);
 				continue;
