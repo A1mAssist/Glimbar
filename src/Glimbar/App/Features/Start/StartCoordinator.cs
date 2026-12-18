@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.Settings;
 using Glimbar.App.Features.Taskbar;
+using Glimbar.App.Runtime;
 using Glimbar.Configuration;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
@@ -20,8 +22,8 @@ namespace Glimbar.App.Features.Start;
 
 internal sealed class StartCoordinator
 {
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<double> _uptimeSeconds;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly Stopwatch _uptimeStopwatch;
 	private readonly Action<Action> _postToMainThread;
   private readonly TaskbarOverlayCoordinator _taskbarOverlays;
   private readonly TaskbarInputCoordinator _taskbarInput;
@@ -40,8 +42,8 @@ internal sealed class StartCoordinator
 	private long _startMenuClickTick = -1L;
 
 	internal StartCoordinator(
-		Func<AppSettings> settings,
-		Func<double> uptimeSeconds,
+		RuntimeSettingsStore settingsStore,
+		Stopwatch uptimeStopwatch,
 		Action<Action> postToMainThread,
     TaskbarOverlayCoordinator taskbarOverlays,
     TaskbarInputCoordinator taskbarInput,
@@ -53,8 +55,8 @@ internal sealed class StartCoordinator
     ApplicationPickerService applicationPicker,
     IReadOnlyList<IslandWindow> windows)
 	{
-		_settings = settings;
-		_uptimeSeconds = uptimeSeconds;
+		_settingsStore = settingsStore;
+		_uptimeStopwatch = uptimeStopwatch;
 		_postToMainThread = postToMainThread;
     _taskbarOverlays = taskbarOverlays;
     _taskbarInput = taskbarInput;
@@ -95,7 +97,7 @@ internal sealed class StartCoordinator
 	{
     nint monitor = _taskbarInput.GetTaskbarWindowHandle();
 		StartMenuOpenRoute route = StartMenuController.PlanStartMenuOpen(
-			_settings().OwnStart,
+			_settingsStore.Current.OwnStart,
       _taskbarOverlays.PrimaryOverlay != null,
       _taskbarOverlays.SecondaryOverlays.Count,
 			monitor,
@@ -118,7 +120,7 @@ internal sealed class StartCoordinator
 		if (route == StartMenuOpenRoute.Windows10Fallback)
 		{
 			StartMenuController.OpenWindows10Fallback(
-				_settings().OwnStart,
+				_settingsStore.Current.OwnStart,
 				key => KeyboardInputSender.TrySendChord(key),
 				AppLogger.Log);
 			return;
@@ -130,7 +132,7 @@ internal sealed class StartCoordinator
 		}
 
     var known = TaskbarWindows().Select(window => window.Handle).ToHashSet();
-		var launch = new StartLaunch(monitor, known, foreground, _uptimeSeconds());
+		var launch = new StartLaunch(monitor, known, foreground, _uptimeStopwatch.Elapsed.TotalSeconds);
 		_pendingStartLaunch = launch;
 		Task.Run(() =>
 		{
@@ -178,7 +180,7 @@ internal sealed class StartCoordinator
 		}
 	}
 
-  internal bool CanShowStartMenuOverlay() => _settings().OwnStart && _taskbarOverlays.PrimaryOverlay != null;
+  internal bool CanShowStartMenuOverlay() => _settingsStore.Current.OwnStart && _taskbarOverlays.PrimaryOverlay != null;
 
 	internal bool TryShowStartMenuFromTaskbarClick()
 	{
@@ -226,7 +228,7 @@ internal sealed class StartCoordinator
 			ScreenBottom = screen.Bottom
 		};
 		var actions = CreateStartMenuActions();
-		var settings = _settings();
+		var settings = _settingsStore.Current;
 		var timing = new OpenTiming(clickTickCount, Environment.TickCount64);
     UiDispatcher.Post(() => _startMenu.Toggle(settings, anchor, actions, timing));
 	}
@@ -242,7 +244,7 @@ internal sealed class StartCoordinator
       savePins: pins => _postToMainThread(() => _settingsCoordinator.QueueSettingsEdit(settings => settings with { StartPins = pins })),
 			power: action => _postToMainThread(() => ExecuteStartPowerAction(action)),
 			openFileLocation: ShellFileReveal.OpenFileLocation,
-      uninstall: target => _dialogs.ConfirmStoreAppUninstall(_settings(), target, () => Launch("ms-settings:appsfeatures")))
+      uninstall: target => _dialogs.ConfirmStoreAppUninstall(_settingsStore.Current, target, () => Launch("ms-settings:appsfeatures")))
 		;
 	}
 
@@ -308,7 +310,7 @@ internal sealed class StartCoordinator
 		{
 			window.CloseUntilPointerLeaves();
 		}
-    _applicationPicker.ShowAppSlotPicker(_settings(), GlimbarLocalization.TranslateFormat("Slot {0}", index + 1), (string selectedPath) =>
+    _applicationPicker.ShowAppSlotPicker(_settingsStore.Current, GlimbarLocalization.TranslateFormat("Slot {0}", index + 1), (string selectedPath) =>
 		{
       _settingsCoordinator.QueueSettingsEdit((AppSettings appSettings) =>
 			{

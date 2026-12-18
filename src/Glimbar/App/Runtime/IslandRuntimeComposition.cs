@@ -529,8 +529,8 @@ internal sealed class IslandRuntimeComposition
 			WindowServices.Settings,
 			TraceRenderLoop);
 		_start = new StartCoordinator(
-			() => _settings,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
+			_settingsStore,
+			uptimeStopwatch,
 			PostToMainThread,
       _taskbarOverlays,
       taskbarInput,
