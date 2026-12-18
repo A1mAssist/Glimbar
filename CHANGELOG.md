@@ -2,6 +2,24 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.0.6] - 2026-12-18
+
+### Changed
+
+- Animated the proxy widget mode switch and sized mode buttons from their translated labels so text is no longer clipped.
+- Normalized the compact media spectrum bands and aligned the compact visualizer.
+- Compact media artwork now flips between the current and next track, and companion media artwork matches the compact island.
+- Removed the legacy widget resize grip and size badge.
+
+### Fixed
+
+- Fixed the island overlay swallowing clicks outside its interactive area and corrected island hit testing.
+- Fixed taskbar preview cards not peeking their window on hover, and made preview media controls independent of the taskbar pill.
+- Trimmed the system window border from taskbar preview thumbnails, removing the white edge around windows.
+- Kept the taskbar visible while the Start menu is open.
+- Recovered Codex completion when the Stop hook is missed, so finished sessions no longer stay marked as working.
+- Fixed agent panel priority and aligned brand avatars.
+
 ## [1.0.5] - 2026-12-18
 
 ### Added
