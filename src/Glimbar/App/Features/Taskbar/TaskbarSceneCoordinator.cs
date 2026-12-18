@@ -10,7 +10,7 @@ using Glimbar.Services.Integrations;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
 using SkiaSharp;
-using BarInputs = Glimbar.App.IslandController.BarInputs;
+using BarInputs = Glimbar.App.BarInputs;
 using BarPins = Glimbar.App.IslandController.BarPins;
 
 namespace Glimbar.App.Features.Taskbar;
