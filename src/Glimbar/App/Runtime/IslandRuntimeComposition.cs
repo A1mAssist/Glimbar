@@ -240,16 +240,12 @@ internal sealed class IslandRuntimeComposition
 			_settingsCoordinator.QueueSettingsEdit,
 			islandMetrics.BatteryHudSeconds);
 		notifications = new NotificationCoordinator(
-			() => _settings,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
+			_settingsStore,
+			uptimeStopwatch,
 			islandMetrics.HudSeconds,
 			islandMetrics.NotificationSeconds,
-			() => _islandWindows,
+			_islandWindows,
 			hud,
-			InvalidateIsland,
-			path => shelf!.AddIncomingFile(path),
-			() => capture!.OpenRecordingLauncher(IslandWindow),
-			CaptureCoordinator.GetCaptureGlassWarning,
 			PostToMainThread);
 		connectivity = new DeviceConnectivityCoordinator(
 			_settingsStore,
@@ -1013,6 +1009,7 @@ internal sealed class IslandRuntimeComposition
 		shelf.AttachCollaborators(_frameLoop.Redraw, phoneShare);
 		capture.AttachCollaborators(_frameLoop.Redraw, _display);
 		reminders.AttachCollaborators(_display, _frameLoop.Redraw);
+		notifications.AttachCollaborators(_display, shelf, capture);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,

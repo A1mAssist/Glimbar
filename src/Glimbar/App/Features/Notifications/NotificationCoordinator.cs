@@ -5,7 +5,11 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Glimbar.App.Features.Capture;
+using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Shelf;
+using Glimbar.App.Runtime;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Protocol;
@@ -21,17 +25,16 @@ namespace Glimbar.App.Features.Notifications;
 
 internal sealed class NotificationCoordinator : IDisposable
 {
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<double> _elapsedSeconds;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly Stopwatch _uptimeStopwatch;
 	private readonly float _hudSeconds;
 	private readonly float _notificationSeconds;
-	private readonly Func<IReadOnlyList<IslandWindow>> _windows;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly HudCoordinator _hud;
-	private readonly Action _invalidateIsland;
-	private readonly Action<string> _addIncomingShelfFile;
-	private readonly Func<bool> _openRecordingLauncher;
-	private readonly Func<string> _getCaptureGlassWarning;
 	private readonly Action<Action> _post;
+	private DisplayCoordinator _display = null!;
+	private ShelfCoordinator _shelf = null!;
+	private CaptureCoordinator _capture = null!;
 	private readonly NotificationRateLimiter _notificationRateLimiter = new();
 	private readonly NoticeQueue _noticeQueue = new();
 	private readonly NoticeGroupState _noticeGroups = new();
@@ -48,32 +51,33 @@ internal sealed class NotificationCoordinator : IDisposable
 	private volatile bool _showCaptureWarning;
 
 	internal NotificationCoordinator(
-		Func<AppSettings> settings,
-		Func<double> elapsedSeconds,
+		RuntimeSettingsStore settingsStore,
+		Stopwatch uptimeStopwatch,
 		float hudSeconds,
 		float notificationSeconds,
-		Func<IReadOnlyList<IslandWindow>> windows,
+		IReadOnlyList<IslandWindow> islandWindows,
 		HudCoordinator hud,
-		Action invalidateIsland,
-		Action<string> addIncomingShelfFile,
-		Func<bool> openRecordingLauncher,
-		Func<string> getCaptureGlassWarning,
 		Action<Action> post)
 	{
-		_settings = settings;
-		_elapsedSeconds = elapsedSeconds;
+		_settingsStore = settingsStore;
+		_uptimeStopwatch = uptimeStopwatch;
 		_hudSeconds = hudSeconds;
 		_notificationSeconds = notificationSeconds;
-		_windows = windows;
+		_islandWindows = islandWindows;
 		_hud = hud;
-		_invalidateIsland = invalidateIsland;
-		_addIncomingShelfFile = addIncomingShelfFile;
-		_openRecordingLauncher = openRecordingLauncher;
-		_getCaptureGlassWarning = getCaptureGlassWarning;
 		_post = post;
 		_noticeQueue.NoticeEnqueued += () => _noticeScrollOffset = 0f;
-		_noticeQueue.Changed += _invalidateIsland;
 	}
+
+	internal void AttachCollaborators(DisplayCoordinator display, ShelfCoordinator shelf, CaptureCoordinator capture)
+	{
+		_display = display;
+		_shelf = shelf;
+		_capture = capture;
+		_noticeQueue.Changed += InvalidateIsland;
+	}
+
+	private void InvalidateIsland() => _display.InvalidateIsland();
 
 	internal readonly record struct HudNoticeSnapshot(NotificationItem? Current, int Index, int Count);
 
@@ -129,11 +133,11 @@ internal sealed class NotificationCoordinator : IDisposable
 
 	internal void ShowCaptureSaved(string path, string label, string folder)
 	{
-		if (_settings().CapturesToShelf)
+		if (_settingsStore.Current.CapturesToShelf)
 		{
-			_addIncomingShelfFile(path);
+			_shelf.AddIncomingFile(path);
 		}
-		if (folder == "Videos\\Glimbar" && _openRecordingLauncher())
+		if (folder == "Videos\\Glimbar" && _capture.OpenRecordingLauncher(_islandWindows[0]))
 		{
 			return;
 		}
@@ -145,7 +149,7 @@ internal sealed class NotificationCoordinator : IDisposable
 		Task.Run(async () =>
 		{
 			string text = await MediaFileClassifier.DescribeMediaFile(path);
-			string savedMessage = showGlassWarning ? _getCaptureGlassWarning() : text.Length > 0
+			string savedMessage = showGlassWarning ? CaptureCoordinator.GetCaptureGlassWarning() : text.Length > 0
 				? GlimbarLocalization.TranslateFormat("{0}, in {1}. Click to open.", text, folder)
 				: GlimbarLocalization.TranslateFormat("In {0}. Click to open.", folder);
 			Show(GlimbarLocalization.TranslateFormat("{0} saved", GlimbarLocalization.Translate(label)), savedMessage, () =>
@@ -180,7 +184,7 @@ internal sealed class NotificationCoordinator : IDisposable
 	{
 		_post(() =>
 		{
-			if (_settings().ClipboardCopiedPeek && !_windows().Any(window => window.PanelController.Mode == IslandMode.Expanded))
+			if (_settingsStore.Current.ClipboardCopiedPeek && !_islandWindows.Any(window => window.PanelController.Mode == IslandMode.Expanded))
 			{
 				_hud.Show(HudKind.Copied, 1.2f, GlimbarLocalization.Translate("Copied"));
 			}
@@ -191,7 +195,7 @@ internal sealed class NotificationCoordinator : IDisposable
 
 	internal NoticeEntry? GetHoveredNotice()
 	{
-		foreach (var window in _windows())
+		foreach (var window in _islandWindows)
 		{
 			var hit = GetNoticeHit(window);
 			if (hit.Kind is IslandHit.NoticeItem or IslandHit.NoticeRemove or IslandHit.NoticeOpen or IslandHit.NoticeIcon
@@ -285,12 +289,12 @@ internal sealed class NotificationCoordinator : IDisposable
 
 	internal void ProcessHudQueue()
 	{
-		double now = _elapsedSeconds();
+		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
 		double sinceLast = now - _lastHudNoticeArrivalAt;
 		if (_pendingHudNotices.IsEmpty)
 		{
 			if (_visibleHudNotices.Count > 0 && _hud.VisibleUntil <= now && sinceLast > 1 &&
-				_windows().All(window => window.PanelController.HudProgress < 0.001f))
+				_islandWindows.All(window => window.PanelController.HudProgress < 0.001f))
 				Volatile.Write(ref _visibleHudNotices, SelectableList<HudNotice>.Empty);
 			return;
 		}
@@ -331,7 +335,7 @@ internal sealed class NotificationCoordinator : IDisposable
 
 	internal void ActivateHudNotice()
 	{
-		double now = _elapsedSeconds();
+		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
 		var visible = Volatile.Read(in _visibleHudNotices);
 		if (_hud.VisibleUntil <= now || visible.Current is not { } notice)
 			return;
@@ -364,7 +368,7 @@ internal sealed class NotificationCoordinator : IDisposable
 		if (_noticeGroups.Move(entry, steps))
 		{
 			_selectedNotice = null;
-			_invalidateIsland();
+			_display.InvalidateIsland();
 		}
 	}
 
@@ -373,19 +377,19 @@ internal sealed class NotificationCoordinator : IDisposable
 		_hud.DismissNotification();
 		_noticeHoverStartedAt = -1.0;
 		AppLogger.Log("Notice: the pointer rested on it; opening the card");
-		foreach (IslandWindow item in _windows())
+		foreach (IslandWindow item in _islandWindows)
 		{
 			if (item.IsOpen)
 			{
 				item.PanelController.SelectPanel(CardPanel.Notifications);
 			}
 		}
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	private void AccumulateNoticeWheel(int delta)
 	{
-		if (_elapsedSeconds() - _lastHudNoticeSelectionAt < 0.22)
+		if (_uptimeStopwatch.Elapsed.TotalSeconds - _lastHudNoticeSelectionAt < 0.22)
 		{
 			_hudWheelRemainder = 0;
 			return;
@@ -397,7 +401,7 @@ internal sealed class NotificationCoordinator : IDisposable
 
 	private void SelectNotice(int direction)
 	{
-		double now = _elapsedSeconds();
+		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
 		if (!_hud.IsNotificationVisible(now)) return;
 
 		var selected = _visibleHudNotices.MoveSelection(direction);
@@ -406,9 +410,9 @@ internal sealed class NotificationCoordinator : IDisposable
 		Volatile.Write(ref _visibleHudNotices, selected);
 		_lastHudNoticeSelectionAt = now;
 		_hudWheelRemainder = 0;
-		float duration = SettingValueCoercion.CoerceScale(_notificationSeconds, _settings().LongerNotices);
+		float duration = SettingValueCoercion.CoerceScale(_notificationSeconds, _settingsStore.Current.LongerNotices);
 		_hud.ExtendVisibleUntil(now + duration);
-		_invalidateIsland();
+		_display.InvalidateIsland();
 	}
 
 	private bool IsHudNoticeImage(SKImage image) =>
