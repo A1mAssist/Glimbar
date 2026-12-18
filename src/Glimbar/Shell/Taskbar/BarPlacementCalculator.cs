@@ -12,7 +12,7 @@ using SkiaSharp;
 
 namespace Glimbar.Shell.Taskbar;
 
-internal static class BarPlacementCalculator
+internal sealed class BarPlacementCalculator
 {
 	internal sealed record BarPlaces
 	{
@@ -33,13 +33,13 @@ internal static class BarPlacementCalculator
 		}
 	}
 
-	private static volatile IReadOnlyList<BarPlaces> _barPlaces = Array.Empty<BarPlaces>();
+	private volatile IReadOnlyList<BarPlaces> _barPlaces = Array.Empty<BarPlaces>();
 
-	private static readonly HashSet<ApplicationWindow> _knownWindows = new HashSet<ApplicationWindow>();
+	private readonly HashSet<ApplicationWindow> _knownWindows = new HashSet<ApplicationWindow>();
 
-	private static int _placementLogCount;
+	private int _placementLogCount;
 
-	public static void SetMinimizeTargets(IReadOnlyList<BarPlaces> places)
+	public void SetMinimizeTargets(IReadOnlyList<BarPlaces> places)
 	{
 		_barPlaces = places;
 	}
@@ -120,7 +120,7 @@ internal static class BarPlacementCalculator
 		}
 	}
 
-	public static void UpdateWindowSet(IEnumerable<ApplicationWindow> windows)
+	public void UpdateWindowSet(IEnumerable<ApplicationWindow> windows)
 	{
 		HashSet<ApplicationWindow> currentWindows = windows.ToHashSet();
 		ApplicationWindow[] removedWindows = _knownWindows.Where((ApplicationWindow window) => !currentWindows.Contains(window)).ToArray();
@@ -141,7 +141,7 @@ internal static class BarPlacementCalculator
 		}
 	}
 
-	private static void ApplyMinimizePlacement(nint hwnd, ref NativeMethods.ShortRect targetRect)
+	private void ApplyMinimizePlacement(nint hwnd, ref NativeMethods.ShortRect targetRect)
 	{
 		if (FindPlaceForWindow(hwnd) is { } bounds)
 		{
@@ -154,7 +154,7 @@ internal static class BarPlacementCalculator
 		}
 	}
 
-	internal static SKRectI? FindPlaceForWindow(nint hwnd)
+	internal SKRectI? FindPlaceForWindow(nint hwnd)
 	{
 		IReadOnlyList<BarPlaces> barPlaces = _barPlaces;
 		if (barPlaces.Count == 0)

@@ -22,6 +22,8 @@ internal sealed class TaskbarShellServices
 	private double? _lastAnnouncementSeconds;
 	private bool _announcementLoaded;
 
+	internal BarPlacementCalculator MinimizePlacement { get; } = new();
+
 	internal Dispatcher Dispatcher
 	{
 		get

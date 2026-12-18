@@ -72,7 +72,7 @@ internal sealed partial class TaskbarShellHost
 		}
 		try
 		{
-			BarPlacementCalculator.UpdateWindowSet(ShellTasks.GroupedWindows.Cast<ApplicationWindow>());
+			_services.MinimizePlacement.UpdateWindowSet(ShellTasks.GroupedWindows.Cast<ApplicationWindow>());
 		}
 		catch (Exception exception)
 		{

@@ -547,7 +547,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		_primaryTaskbarOverlay?.Dispose();
 		_primaryTaskbarOverlay = null;
 		_barPlacements = null;
-		BarPlacementCalculator.SetMinimizeTargets(Array.Empty<BarPlacementCalculator.BarPlaces>());
+		_taskbarShellServices.MinimizePlacement.SetMinimizeTargets(Array.Empty<BarPlacementCalculator.BarPlaces>());
 		_taskbarWorkAreaBroker.Release();
 		if (!_shouldUseCustomTaskbar())
 		{
@@ -835,7 +835,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		_nextBarPlacementUpdateAt = nowSeconds + 1.0;
 		if (_primaryTaskbarOverlay == null || _taskbarScene is null)
 		{
-			BarPlacementCalculator.SetMinimizeTargets(Array.Empty<BarPlacementCalculator.BarPlaces>());
+			_taskbarShellServices.MinimizePlacement.SetMinimizeTargets(Array.Empty<BarPlacementCalculator.BarPlaces>());
 			return;
 		}
 		var placements = _barPlacements ??= new BarPlacementCalculator.SnapshotBuilder();
@@ -848,7 +848,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				placements.Add(bar, scene);
 			}
 		}
-		BarPlacementCalculator.SetMinimizeTargets(placements.Build());
+		_taskbarShellServices.MinimizePlacement.SetMinimizeTargets(placements.Build());
 	}
 
 	internal bool UpdateTaskbarBars()
