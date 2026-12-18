@@ -56,7 +56,7 @@ public sealed partial class IslandRenderer
 			DrawText(canvas, EllipsizeText(projectSuffix, _captionFont, projectWidth), textLeft + 15f + MeasureTextWidth(_captionFont, visibleStatus), top + 25.5f, SKTextAlign.Left, _captionFont, _textPaint);
 		}
 		float bodyTop = top + 38f;
-		float bodyBottom = rect.Bottom - 46f;
+		float bodyBottom = rect.Bottom - 50f;
 		IReadOnlyList<AgentStep> steps = summary?.Steps ?? Array.Empty<AgentStep>();
 		float transcriptRight = ((steps.Count > 0) ? (headerRect.Left + MathF.Round(headerRect.Width * 0.6f)) : headerRect.Right);
 		float cursorY = bodyTop;
@@ -193,14 +193,65 @@ public sealed partial class IslandRenderer
 				actions.Add((hasHostApp ? GlimbarIcon.ExternalLink : GlimbarIcon.Terminal, hasHostApp ? GlimbarLocalization.TranslateFormat("Open {0}", hostApp) : GlimbarLocalization.Translate("Terminal"), IslandHit.AgentTerminal, isWaiting));
 			}
 		}
-		float[] buttonWidths = actions.Select(action => 32f + MeasureTextWidth(_captionFont, action.Label) + 12f).ToArray();
+		if (actions.Count == 0)
+		{
+			return;
+		}
+		float buttonGap = 8f;
+		float leftPadding = 12f;
+		float iconGap = 6f;
+		float rightPadding = 12f;
+		float ButtonWidth(float textWidth) => leftPadding + 14f + iconGap + rightPadding + textWidth;
+		float ButtonsWidth(float[] widths) => widths.Sum() + buttonGap * (actions.Count - 1);
+		float[] textWidths = actions.Select(action => MeasureTextWidth(_captionFont, action.Label)).ToArray();
+		float[] buttonWidths = textWidths.Select(ButtonWidth).ToArray();
+		if (ButtonsWidth(buttonWidths) > footerRect.Width)
+		{
+			buttonGap = 6f;
+			leftPadding = 10f;
+			iconGap = 4f;
+			rightPadding = 10f;
+			buttonWidths = textWidths.Select(ButtonWidth).ToArray();
+		}
+		string[] buttonLabels = actions.Select(action => action.Label).ToArray();
+		float buttonsWidth = ButtonsWidth(buttonWidths);
+		if (buttonsWidth > footerRect.Width)
+		{
+			float chrome = actions.Count * (leftPadding + 14f + iconGap + rightPadding) + buttonGap * (actions.Count - 1);
+			float textSpace = MathF.Max(0f, footerRect.Width - chrome);
+			float remainingText = textSpace;
+			float textCap = 0f;
+			float[] sortedWidths = textWidths.OrderBy(width => width).ToArray();
+			for (int index = 0; index < sortedWidths.Length; index++)
+			{
+				float share = remainingText / (sortedWidths.Length - index);
+				textCap = share;
+				if (sortedWidths[index] > share)
+				{
+					break;
+				}
+				remainingText -= sortedWidths[index];
+			}
+			buttonLabels = actions.Select((action, index) =>
+				textWidths[index] <= textCap ? action.Label : EllipsizeText(action.Label, _captionFont, textCap)).ToArray();
+			buttonWidths = buttonLabels.Select(label => ButtonWidth(MeasureTextWidth(_captionFont, label))).ToArray();
+			buttonsWidth = ButtonsWidth(buttonWidths);
+		}
 		string hint = (((isExpanded != false) & isWaiting)
 			? (hasHostApp ? GlimbarLocalization.TranslateFormat("Answer it in {0}.", hostApp) : GlimbarLocalization.Translate("Answer it in its terminal."))
 			: "");
-		float hintWidth = ((hint.Length > 0) ? MathF.Min(MeasureTextWidth(_captionFont, hint), footerRect.Width - buttonWidths.Sum() - 16f) : 0f);
-		float barWidth = buttonWidths.Sum() + 8f * (float)Math.Max(0, actions.Count - 1) + ((hintWidth > 0f) ? (hintWidth + 14f) : 0f);
-		float left = footerRect.MidX - barWidth / 2f;
-		float top = rect.Bottom - 12f - 26f;
+		float hintWidth = 0f;
+		if (hint.Length > 0)
+		{
+			float availableHint = footerRect.Width - buttonsWidth - 14f;
+			if (availableHint > 0f)
+			{
+				hintWidth = MathF.Min(MeasureTextWidth(_captionFont, hint), availableHint);
+			}
+		}
+		float barWidth = buttonsWidth + ((hintWidth > 0f) ? (hintWidth + 14f) : 0f);
+		float left = footerRect.Left + MathF.Max(0f, (footerRect.Width - barWidth) / 2f);
+		float top = rect.Bottom - 16f - 26f;
 		if (hintWidth > 0f)
 		{
 			_textPaint.Color = GetMutedTextColor(128, opacity);
@@ -222,14 +273,14 @@ public sealed partial class IslandRenderer
 				DrawRoundedOutline(canvas, button, 13f, opacity * buttonOpacity);
 			}
 			SKColor ink = (primary ? GetInvertedForegroundColor() : GetForegroundColor()).WithAlpha((byte)((float)(primary ? 255 : 230) * opacity * buttonOpacity));
-			IconPainter.DrawCenteredIcon(canvas, icon, button.Left + 12f + 7f, button.MidY, 14f, ink);
+			IconPainter.DrawCenteredIcon(canvas, icon, button.Left + leftPadding + 7f, button.MidY, 14f, ink);
 			_textPaint.Color = ink;
-			DrawText(canvas, label, button.Left + 12f + 14f + 6f, button.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
+			DrawText(canvas, buttonLabels[index], button.Left + leftPadding + 14f + iconGap, button.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
 			if (isExpanded.HasValue || hit == IslandHit.AgentTerminal)
 			{
 				RegisterHit(hit, button);
 			}
-			left += buttonWidths[index] + 8f;
+			left += buttonWidths[index] + buttonGap;
 		}
 	}
 
