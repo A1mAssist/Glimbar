@@ -421,8 +421,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		};
 		TaskbarGuard.RestoreSavedTaskbarState("after the last run ended without doing so");
 		_tray.ApplyTaskbarAutoHide();
-		RunTestHang();
-		RunTestSlowSound();
+		LifecycleTestHooks.Arm(PostToMainThread, _audio);
 	}
 
 	private void StartShelfAndClipboard(IslandWindow window)
@@ -467,58 +466,6 @@ internal sealed class LifecycleCoordinator : IDisposable
 		{
 			islandWindow.Renderer.ShareSheetAvailable = _shareSheetService.IsAvailable;
 		}
-	}
-
-	private void RunTestHang()
-	{
-		if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_HANG") != "1")
-		{
-			return;
-		}
-		AppLogger.Log("Test: the loop stops for 20 s in 15 s (GLIMBAR_TEST_HANG=1)");
-		Task.Delay(TimeSpan.FromSeconds(15L)).ContinueWith(delegate
-		{
-			PostToMainThread(() =>
-			{
-				AppLogger.Log("Test: the loop stops now");
-				Thread.Sleep(TimeSpan.FromSeconds(20L));
-				AppLogger.Log("Test: the loop runs again");
-			});
-		}, TaskScheduler.Default);
-	}
-
-	private void RunTestSlowSound()
-	{
-		if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_SLOW_SOUND") != "1")
-		{
-			return;
-		}
-		AppLogger.Log("Test: the sound thread is held for 9 s in 15 s (GLIMBAR_TEST_SLOW_SOUND=1)");
-		Task.Delay(TimeSpan.FromSeconds(15L)).ContinueWith(task =>
-		{
-			SoundDispatcher.Instance.Enqueue("the test hold", () =>
-			{
-				Thread.Sleep(TimeSpan.FromSeconds(9L));
-			});
-			for (int delaySeconds = 1; delaySeconds <= 9; delaySeconds++)
-			{
-				int second = delaySeconds;
-				_ = Task.Delay(TimeSpan.FromSeconds(second)).ContinueWith(delegate
-				{
-					PostToMainThread(() =>
-					{
-						long timestamp = Stopwatch.GetTimestamp();
-						_audio.PollPeakLevel();
-						_audio.GetLatestMicPeakLevel();
-						if (second == 1)
-						{
-							_audio.QueueVolumeChange(_audio.VolumeSnapshot.Level);
-						}
-						AppLogger.Log($"Test: the loop ran {second} s into the hold; its sound asks took {Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds:0.0} ms");
-					});
-				}, TaskScheduler.Default);
-			}
-		}, TaskScheduler.Default);
 	}
 
 	internal void ApplyAccessibilitySettings(IslandWindow window)
