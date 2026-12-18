@@ -2,6 +2,21 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.0.8] - 2026-12-19
+
+### Added
+
+- Added an **Update source** setting with **Automatic** (default), **GitHub**, and **Gitee** choices. Automatic mode queries both hosts in parallel, selects the newer release (preferring Gitee on a tie), and retries the other source if a download fails.
+- Added a public Gitee release mirror for stable builds. It mirrors `main`, release tags, release notes, and the seven verified release assets from GitHub without rebuilding.
+
+### Fixed
+
+- Fixed update checks failing with HTTP 403 when GitHub's anonymous REST API quota is exhausted. GitHub updates now read the public `releases.win.json` feed directly, and Gitee downloads use `.partial` files with length and SHA-256 verification before replacing the final package.
+
+### Notes
+
+- Glimbar 1.0.6 and 1.0.7 still use the legacy GitHub updater. After upgrading to 1.0.8, the update-source selector and dual-source fallback are active.
+
 ## [1.0.7] - 2026-12-19
 
 ### Added
