@@ -10,6 +10,7 @@ using Glimbar.Core.UiSupport;
 using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
 using Glimbar.Windowing;
+using Glimbar.App.Features.Capture;
 using SkiaSharp;
 
 namespace Glimbar.App;
@@ -17,7 +18,7 @@ namespace Glimbar.App;
 internal sealed partial class IslandController
 {
 	private bool ShouldCaptureIslandGlass() =>
-		ThemePalette.UsesGlassBlur(_settings.Surface) && !_cardRecorderActive;
+		ThemePalette.UsesGlassBlur(_settings.Surface) && !_cardRecorder.Active;
 
 	private void DetectOverlayModules(double nowSeconds)
 	{
@@ -83,7 +84,7 @@ internal sealed partial class IslandController
 	private void UpdatePerformanceBudget()
 	{
 		bool captureGlass = ShouldCaptureIslandGlass();
-		bool freezeGlass = captureGlass && CaptureGlassSnapshot && _uptimeStopwatch.Elapsed.TotalSeconds > 8;
+		bool freezeGlass = captureGlass && CaptureCoordinator.CaptureGlassSnapshot && _uptimeStopwatch.Elapsed.TotalSeconds > 8;
 		bool onBattery = IsOnBatteryPower();
 		double playingWallpaperFrameRate = GetPlayingWallpaperFrameRate();
 		double motionStepInterval = GetMotionFrameStepIntervalSeconds(onBattery, playingWallpaperFrameRate);
@@ -112,7 +113,7 @@ internal sealed partial class IslandController
 			_phoneShare.SetGlassEffect(captureSettings.On, captureSettings.Fps);
 		}
 
-		bool snapshotSettled = CaptureGlassSnapshot && _uptimeStopwatch.Elapsed.TotalSeconds > 10;
+		bool snapshotSettled = CaptureCoordinator.CaptureGlassSnapshot && _uptimeStopwatch.Elapsed.TotalSeconds > 10;
 		if (WindowCaptureService.SetGlassInRecordingsEnabled(_settings.GlassInRecordings && BorderlessCapturePermission.IsAccessGranted()))
 		{
 			AppLogger.Log(WindowCaptureService.IsWindowCaptureEnabled() ? "Glass: now in screenshots and recordings (window capture)" : "Glass: reads the screen again");
@@ -126,30 +127,7 @@ internal sealed partial class IslandController
 			ResetTaskbarOverlays();
 		}
 
-		bool includeInScreenshot = SyncScreenshotKeyHook(captureGlass);
-		var input = new IslandCaptureInput(
-			HideChosen: _settings.HideFromCaptures,
-			GlassReadsScreen: captureGlass && !snapshotSettled && !WindowCaptureService.IsWindowCaptureEnabled(),
-			OwnShotActive: Volatile.Read(in _captureInProgress) > 0,
-			OwnRecording: _screenRecorder.IsRecording(),
-			CardShowing: cardShowing,
-			AtRest: atRest,
-			Now: _uptimeStopwatch.Elapsed.TotalSeconds);
-		_captureState = IslandCapturePolicy.UpdateCaptureState(_captureState, in input);
-		_captureInput = input;
-		bool excludeFromCapture = IslandCapturePolicy.ShouldExcludeFromCapture(_captureState, in input) && !includeInScreenshot;
-		if (excludeFromCapture != _captureExclusionEnabled)
-		{
-			_captureExclusionEnabled = excludeFromCapture;
-			foreach (IslandWindow window in _islandWindows)
-				window.SetExcludedFromCapture(excludeFromCapture);
-		}
-		PublishScreenshotHookState();
-		if (_lastCaptureKind is { } captureKind && IslandCapturePolicy.CanProceedWithCapture(_captureState, in input, _captureRequestedAt))
-		{
-			_lastCaptureKind = null;
-			RunCaptureJob(captureKind, input);
-		}
+		_capture.SyncCapturePolicy(captureGlass, snapshotSettled, cardShowing, atRest, _uptimeStopwatch.Elapsed.TotalSeconds);
 	}
 
 	private void LogPerformanceDiagnostics(double nowSeconds)

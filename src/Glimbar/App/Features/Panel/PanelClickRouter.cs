@@ -28,10 +28,7 @@ internal sealed class PanelClickRouter(
 	Action<IslandWindow, Hit> handleCapturePanelHit,
 	Action<Hit> handleControlClick,
 	Action<IslandWindow, Hit> handleCallClick,
-	Action<IslandWindow, CaptureKind> switchCaptureKind,
-	Func<bool> isRecording,
-	Action toggleScreenRecording,
-	Action<IslandWindow> openRecordingLauncher)
+	Action<IslandWindow, IslandHit> handleCaptureShortcut)
 {
 	internal void HandleIslandClick(IslandWindow window, Hit hit, float x, float y)
 	{
@@ -119,7 +116,7 @@ internal sealed class PanelClickRouter(
 				setPinnedAppSlot(hit.Index);
 				break;
 			case IslandHit.Screenshot or IslandHit.Snip or IslandHit.ScreenRecord or IslandHit.StopRecording:
-				HandleCaptureShortcut(window, hit.Kind);
+				handleCaptureShortcut(window, hit.Kind);
 				break;
 			case IslandHit.CaptureBack or IslandHit.CaptureTab or IslandHit.CaptureGridToggle or IslandHit.CaptureCard
 				or IslandHit.CaptureCopy or IslandHit.CaptureFolder or IslandHit.CaptureOpen or IslandHit.CaptureTake
@@ -146,26 +143,4 @@ internal sealed class PanelClickRouter(
 		requestRedraw();
 	}
 
-	private void HandleCaptureShortcut(IslandWindow window, IslandHit kind)
-	{
-		switch (kind)
-		{
-			case IslandHit.Screenshot:
-				switchCaptureKind(window, CaptureKind.Screenshot);
-				break;
-			case IslandHit.Snip:
-				switchCaptureKind(window, CaptureKind.Snip);
-				break;
-			case IslandHit.ScreenRecord:
-				switchCaptureKind(window, CaptureKind.Recording);
-				break;
-			case IslandHit.StopRecording:
-				if (isRecording())
-				{
-					toggleScreenRecording();
-					openRecordingLauncher(window);
-				}
-				break;
-		}
-	}
 }

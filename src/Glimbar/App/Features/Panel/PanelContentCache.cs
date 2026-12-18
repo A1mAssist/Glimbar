@@ -1,8 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using Glimbar.App.Features.Demo;
+using Glimbar.App.Features.Capture;
+using Glimbar.App.Features.Shelf;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Formatting;
@@ -21,19 +22,12 @@ namespace Glimbar.App.Features.Panel;
 
 internal sealed class PanelContentCache
 {
-	private readonly ClipboardHistoryStore _clipboardHistoryStore;
 	private readonly CalendarSubscriptionService _calendarSubscriptionService;
-	private readonly ShelfThumbnailCache _shelfThumbnailCache;
 	private readonly PinnedAppLauncher _pinnedAppLauncher;
-	private readonly ScreenRecorder _screenRecorder;
-	private readonly CaptureLibraryWatcher _captureLibraryWatcher;
+	private readonly CaptureCoordinator _capture;
+	private readonly ShelfCoordinator _shelf;
 	private readonly Func<IReadOnlyList<CalendarEvent>> _createDemoCalendarEvents;
 	private readonly StickyValue _stickyValue = new StickyValue();
-
-	// ClipboardHistoryStore mutates its list in place; HistoryChanged is the cheap
-	// invalidation signal that avoids comparing every entry on each rendered frame.
-	private bool _panelClipboardSnapshotSubscribed;
-	private int _panelClipboardSnapshotStale = 1;
 
 	private IReadOnlyList<CalendarEvent>? _panelCalendarSource;
 	private DateTimeOffset _panelCalendarComputedAt;
@@ -83,40 +77,20 @@ internal sealed class PanelContentCache
 
 	private Func<CaptureKind, IReadOnlyList<CaptureItem>>? _captureItems;
 	private Func<string, SKImage?>? _captureThumbnail;
-	private Func<string, SKImage?>? _shelfThumbnail;
 
 	internal PanelContentCache(
-		ClipboardHistoryStore clipboardHistoryStore,
 		CalendarSubscriptionService calendarSubscriptionService,
-		ShelfThumbnailCache shelfThumbnailCache,
 		PinnedAppLauncher pinnedAppLauncher,
-		ScreenRecorder screenRecorder,
-		CaptureLibraryWatcher captureLibraryWatcher,
+		CaptureCoordinator capture,
+		ShelfCoordinator shelf,
 		Func<IReadOnlyList<CalendarEvent>> createDemoCalendarEvents)
 	{
-		_clipboardHistoryStore = clipboardHistoryStore;
 		_calendarSubscriptionService = calendarSubscriptionService;
-		_shelfThumbnailCache = shelfThumbnailCache;
 		_pinnedAppLauncher = pinnedAppLauncher;
-		_screenRecorder = screenRecorder;
-		_captureLibraryWatcher = captureLibraryWatcher;
+		_capture = capture;
+		_shelf = shelf;
 		_createDemoCalendarEvents = createDemoCalendarEvents;
 	}
-
-	internal IReadOnlyList<ClipboardEntry> EnsureClipboardSnapshot(IReadOnlyList<ClipboardEntry> source, IReadOnlyList<ClipboardEntry> previous)
-	{
-		if (!_panelClipboardSnapshotSubscribed)
-		{
-			_panelClipboardSnapshotSubscribed = true;
-			_clipboardHistoryStore.HistoryChanged += MarkPanelClipboardSnapshotStale;
-		}
-		bool stale = Interlocked.Exchange(ref _panelClipboardSnapshotStale, 0) != 0;
-		if (stale || previous.Count != source.Count)
-			return SnapshotItems(source, previous);
-		return previous;
-	}
-
-	private void MarkPanelClipboardSnapshotStale() => Volatile.Write(ref _panelClipboardSnapshotStale, 1);
 
 	internal IReadOnlyList<CalendarEvent> GetCalendarEvents(DateTimeOffset now, string? demoMode, IReadOnlyList<CalendarEvent> previous)
 	{
@@ -262,10 +236,10 @@ internal sealed class PanelContentCache
 	private LauncherState GetLauncherState()
 	{
 		var slots = _pinnedAppLauncher.Slots;
-		bool recording = _screenRecorder.IsRecording();
+		bool recording = _capture.IsRecording;
 		bool supported = ScreenRecorder.IsCaptureSupported();
-		var captures = _captureItems ??= _captureLibraryWatcher.GetCaptures;
-		var thumbnail = _captureThumbnail ??= _captureLibraryWatcher.GetOrQueueThumbnail;
+		var captures = _captureItems ??= _capture.GetCaptures;
+		var thumbnail = _captureThumbnail ??= _capture.GetOrQueueThumbnail;
 		if (_panelLauncherValid && ReferenceEquals(slots, _panelLauncherSlots)
 			&& recording == _panelLauncherRecording && supported == _panelLauncherRecordingSupported
 			&& ReferenceEquals(captures, _panelLauncherCaptures) && ReferenceEquals(thumbnail, _panelLauncherThumbnail))
@@ -330,7 +304,7 @@ internal sealed class PanelContentCache
 			Picker: inputs.Picker,
 			ControlList: GetControlListState(inputs.ControlListKind, inputs.ControlListRows, inputs.ControlListMessage, inputs.ControlListScroll),
 			Agents: inputs.Agents,
-			ShelfThumbnail: _shelfThumbnail ??= _shelfThumbnailCache.GetOrRequest,
+			ShelfThumbnail: _shelf.ThumbnailProvider,
 			ShelfScroll: Math.Clamp(inputs.ShelfScroll, 0f, Math.Max(0, inputs.ShelfItems.Count - 1)),
 			ClipboardFilter: inputs.ClipboardFilter,
 			Snippets: inputs.DemoMode == "clipboard" && inputs.Settings.Snippets.Count == 0 ? DemoCoordinator.Snippets : inputs.Settings.Snippets,

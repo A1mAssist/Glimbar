@@ -41,13 +41,13 @@ internal sealed partial class IslandController
 				ShowPowerModeNotice();
 				break;
 			case IslandActionCatalog.ColorPick:
-				PickScreenColour();
+				_clipboard.PickScreenColour();
 				break;
 			case IslandActionCatalog.Screenshot:
-				TakeScreenshot();
+				_capture.TakeScreenshot();
 				break;
 			case IslandActionCatalog.ScreenRecord:
-				ToggleScreenRecording();
+				_capture.ToggleScreenRecording();
 				break;
 			case IslandActionCatalog.NewReminder:
 				_reminders.ShowNewReminderInput("");

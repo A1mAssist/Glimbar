@@ -7,7 +7,9 @@ using Glimbar.Scene;
 using Glimbar.Rendering;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Integrations;
+using Glimbar.App.Features.Clipboard;
 using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.Shelf;
 using Glimbar.Platform.Graphics;
 using Glimbar.Services.Integrations;
 using SkiaSharp;
@@ -18,7 +20,8 @@ internal sealed class PanelCoordinator
 {
 	private readonly Func<AppSettings> _settings;
 	private readonly IReadOnlyList<IslandWindow> _islandWindows;
-	private readonly ShelfService _shelfService;
+	private readonly ShelfCoordinator _shelf;
+	private readonly ClipboardCoordinator _clipboard;
 	private readonly AudioOutputService _audioOutputService;
 	private readonly DisplayBrightnessController _displayBrightnessController;
 	private readonly Func<double> _elapsedSeconds;
@@ -26,8 +29,6 @@ internal sealed class PanelCoordinator
 	private readonly Action _invalidateIsland;
 	private readonly Action<double> _setMusicVolumeVisibleUntil;
 	private readonly NotificationCoordinator _notifications;
-	private readonly Func<float> _getClipboardScroll;
-	private readonly Action<float> _setClipboardScroll;
 	private readonly Action<float> _setNightLightStrength;
 	private readonly Action<IslandWindow> _setBrightnessDragWindow;
 	private readonly Func<bool> _isNotificationHud;
@@ -48,12 +49,12 @@ internal sealed class PanelCoordinator
 
 	private int _panelWheelRemainder;
 	private int _musicWheelRemainder;
-	private float _shelfScroll;
 
 	internal PanelCoordinator(
 		Func<AppSettings> settings,
 		IReadOnlyList<IslandWindow> islandWindows,
-		ShelfService shelfService,
+		ShelfCoordinator shelf,
+		ClipboardCoordinator clipboard,
 		AudioOutputService audioOutputService,
 		DisplayBrightnessController displayBrightnessController,
 		Func<double> elapsedSeconds,
@@ -61,8 +62,6 @@ internal sealed class PanelCoordinator
 		Action invalidateIsland,
 		Action<double> setMusicVolumeVisibleUntil,
 		NotificationCoordinator notifications,
-		Func<float> clipboardScroll,
-		Action<float> setClipboardScroll,
 		Action<float> setNightLightStrength,
 		Action<IslandWindow> setBrightnessDragWindow,
 		Func<bool> isNotificationHud,
@@ -83,7 +82,8 @@ internal sealed class PanelCoordinator
 	{
 		_settings = settings;
 		_islandWindows = islandWindows;
-		_shelfService = shelfService;
+		_shelf = shelf;
+		_clipboard = clipboard;
 		_audioOutputService = audioOutputService;
 		_displayBrightnessController = displayBrightnessController;
 		_elapsedSeconds = elapsedSeconds;
@@ -91,8 +91,6 @@ internal sealed class PanelCoordinator
 		_invalidateIsland = invalidateIsland;
 		_setMusicVolumeVisibleUntil = setMusicVolumeVisibleUntil;
 		_notifications = notifications;
-		_getClipboardScroll = clipboardScroll;
-		_setClipboardScroll = setClipboardScroll;
 		_setNightLightStrength = setNightLightStrength;
 		_setBrightnessDragWindow = setBrightnessDragWindow;
 		_isNotificationHud = isNotificationHud;
@@ -114,8 +112,7 @@ internal sealed class PanelCoordinator
 
 	internal float ShelfScroll
 	{
-		get => _shelfScroll;
-		set => _shelfScroll = value;
+		get => _shelf.PanelScroll;
 	}
 
 	internal void HandlePointerDrag(IslandWindow window, Hit hit, float x, float y)
@@ -278,24 +275,12 @@ internal sealed class PanelCoordinator
 
 	internal bool ScrollShelfOrClipboard(IslandWindow window, float delta)
 	{
-		switch (window.PanelController.CurrentPanel)
+		return window.PanelController.CurrentPanel switch
 		{
-			case CardPanel.Shelf:
-				if (_shelfService.Items.Count > window.Renderer.VisibleShelfSlots)
-				{
-					_shelfScroll = Math.Clamp(_shelfScroll + delta, 0f, _shelfService.Items.Count - window.Renderer.VisibleShelfSlots);
-					return true;
-				}
-				break;
-			case CardPanel.Clipboard:
-				if (window.Renderer.ClipboardScrollUnitCount > window.Renderer.VisibleClipboardUnits)
-				{
-					_setClipboardScroll(Math.Clamp(_getClipboardScroll() + delta, 0f, window.Renderer.ClipboardScrollUnitCount - window.Renderer.VisibleClipboardUnits));
-					return true;
-				}
-				break;
-		}
-		return false;
+			CardPanel.Shelf => _shelf.Scroll(window, delta),
+			CardPanel.Clipboard => _clipboard.Scroll(window, delta),
+			_ => false
+		};
 	}
 
 	internal static void EnsureIslandOnTop(IslandWindow window)

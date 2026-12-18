@@ -49,8 +49,8 @@ internal sealed partial class IslandController
 		_bluetoothAudioRouter.Dispose();
 		_fpsCounterPermission.Dispose();
 		_globalHotkeyService.Dispose();
-		_clipboardHistoryStore.Dispose();
-		_shelfService.Dispose();
+		_clipboard.Dispose();
+		_shelf.Dispose();
 		_calendarSubscriptionService.Dispose();
 		_weatherService.Dispose();
 		_connectivityMonitor.Dispose();
@@ -67,7 +67,6 @@ internal sealed partial class IslandController
 		_powerStatusMonitor.Dispose();
 		_audioOutputService.Dispose();
 		SoundDispatcher.Instance.Shutdown(1000);
-		_shelfThumbnailCache.Dispose();
 		ReleaseWarmUpSessions();
 		_media.Dispose();
 		foreach (IslandWindow window in _islandWindows)
@@ -81,11 +80,10 @@ internal sealed partial class IslandController
 	private void DisposeBackgroundServices()
 	{
 		_microphoneTest.Dispose();
-		_screenRecorder.Dispose();
+		_capture.Dispose();
 		_pinnedAppLauncher.Dispose();
-		_captureLibraryWatcher.Dispose();
 		_exportFolderWatcher.Dispose();
-		DisposeCardRecorder();
+		_cardRecorder.Dispose();
 		_notifyEndpoint.Dispose();
 		_priceTicker?.Dispose();
 		_phoneShare.Dispose();

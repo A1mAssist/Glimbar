@@ -98,7 +98,7 @@ internal sealed partial class IslandController
 	{
 		if (ThemePalette.UsesGlassBlur(_settings.Surface) || _settings.Surface == "acrylic")
 		{
-			return !_cardRecorderActive;
+			return !_cardRecorder.Active;
 		}
 		return false;
 	}

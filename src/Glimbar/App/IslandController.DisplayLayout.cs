@@ -56,9 +56,9 @@ internal sealed partial class IslandController
 			}
 			throw;
 		}
-		window.SetScreenshotSessionActive(_screenshotSessionActive);
+		window.SetScreenshotSessionActive(_capture.ScreenshotSessionActive);
 		_islandWindows.Add(window);
-		window.SetExcludedFromCapture(_captureExclusionEnabled);
+		window.SetExcludedFromCapture(_capture.CaptureExclusionEnabled);
 	}
 
 	private void InitializeIslandWindow(IslandWindow window)
@@ -69,7 +69,7 @@ internal sealed partial class IslandController
 		{
 			if (window.IsPrimary)
 			{
-				RefreshScreenshotSession(force: true);
+				_capture.RefreshScreenshotSession(force: true);
 			}
 			if (_settings.DesktopWidgets.Count != 0) RequestWidgetVisibilityCheck();
 			else if (_primaryTaskbarOverlay != null) RedrawPrimaryIsland();
@@ -92,24 +92,13 @@ internal sealed partial class IslandController
 		window.NoticeSwiped += (_, direction) => _notifications.Swipe(direction);
 		window.CanSwipeNotice = _notifications.CanMoveHudSelection;
 		window.HorizontalMouseWheel += HandleIslandWheelScroll;
-		window.ShelfItemDragStarted += (_, visibleIndex) =>
-		{
-			int index = MapShelfIndex(visibleIndex);
-			if (index >= 0)
-				ShelfService.StartDrag(_shelfSelection.VisiblePaths(GetShelfPaths(), _shelfService.Items[index].Path));
-		};
-		window.CaptureCardDragStarted += (sourceWindow, index) =>
-		{
-			if (sourceWindow.PanelController.ActiveCaptureKind is not { } kind) return;
-			var captures = _captureLibraryWatcher.GetCaptures(kind);
-			if ((uint)index < (uint)captures.Count)
-				ShelfService.StartDrag([captures[index].Path]);
-		};
+		window.ShelfItemDragStarted += (_, visibleIndex) => _shelf.StartItemDrag(visibleIndex);
+		window.CaptureCardDragStarted += (sourceWindow, index) => _capture.StartCardDrag(sourceWindow.PanelController.ActiveCaptureKind, index);
 		window.WidgetDragStarted += PlaceDesktopWidget;
 		window.RightClicked += target =>
 		{
-			if (!TrySelectCaptureCard(target) && !HandleControlsPanelHit(target))
-				HandleShelfItemClick(target);
+			if (!_capture.TrySelectCaptureCard(target) && !HandleControlsPanelHit(target))
+				_shelf.HandleItemClick(target);
 		};
 		window.CanLongPress = IsControlListHit;
 		window.HitLongPressed += (_, hit) => OpenControlList(MapIslandHitToControlListKind(hit.Kind));
