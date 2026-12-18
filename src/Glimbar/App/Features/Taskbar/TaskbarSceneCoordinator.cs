@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Glimbar.App.Features.Connectivity;
+using Glimbar.App.Features.Focus;
 using Glimbar.Core.Common;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
@@ -20,21 +22,16 @@ internal sealed class TaskbarSceneCoordinator
 	private const double WindowScreenRefreshSeconds = 2.0;
 
 	private readonly Func<AppSettings> _settings;
-	private readonly Func<TaskbarShellHost?> _taskbarShellHost;
-	private readonly Func<TaskbarOverlayController?> _primaryTaskbarOverlay;
-	private readonly IReadOnlyList<TaskbarOverlayController> _secondaryTaskbarOverlays;
-	private readonly Func<int> _taskbarProgressMode;
+  private readonly TaskbarOverlayCoordinator _taskbarOverlays;
 	private readonly Action<BarPins, ShellState> _resolvePinCommands;
 	private readonly Func<nint> _loopForegroundWindow;
 	private readonly Func<MediaSnapshot> _mediaSnapshot;
 	private readonly Func<int> _artworkVersion;
 	private readonly Func<SKImage?> _artwork;
-	private readonly Func<double, string?> _getBarTimerText;
-	private readonly Func<double, bool> _isFocusAssistEnabled;
-	private readonly Func<double, (long Layout, bool? ChineseMode, bool IsMicrosoftPinyin, bool ShowInputRegion)> _getKeyboardSnapshot;
-	private readonly Func<VolumeSnapshot> _audioVolume;
-	private readonly Func<PowerSnapshot> _powerSnapshot;
-	private readonly Func<NetworkSnapshot> _networkSnapshot;
+  private readonly FocusTimerCoordinator _focus;
+  private readonly QuickSettingsCoordinator _quickSettings;
+  private readonly AudioCoordinator _audio;
+  private readonly PowerCoordinator _power;
 	private readonly Func<BarPins> _getBarPins;
 	private readonly Func<BarPins, ShellState, IReadOnlyDictionary<string, string>> _getStartMenuLaunchMap;
 	private readonly Func<IReadOnlyList<TrayIconState>, bool, IReadOnlyList<string>, IReadOnlyDictionary<string, bool>, IReadOnlyList<TrayIconState>> _arrangeTrayIcons;
@@ -48,41 +45,31 @@ internal sealed class TaskbarSceneCoordinator
 
 	internal TaskbarSceneCoordinator(
 		Func<AppSettings> settings,
-		Func<TaskbarShellHost?> taskbarShellHost,
-		Func<TaskbarOverlayController?> primaryTaskbarOverlay,
-		IReadOnlyList<TaskbarOverlayController> secondaryTaskbarOverlays,
-		Func<int> taskbarProgressMode,
+    TaskbarOverlayCoordinator taskbarOverlays,
 		Action<BarPins, ShellState> resolvePinCommands,
 		Func<nint> loopForegroundWindow,
 		Func<MediaSnapshot> mediaSnapshot,
 		Func<int> artworkVersion,
 		Func<SKImage?> artwork,
-		Func<double, string?> getBarTimerText,
-		Func<double, bool> isFocusAssistEnabled,
-		Func<double, (long Layout, bool? ChineseMode, bool IsMicrosoftPinyin, bool ShowInputRegion)> getKeyboardSnapshot,
-		Func<VolumeSnapshot> audioVolume,
-		Func<PowerSnapshot> powerSnapshot,
-		Func<NetworkSnapshot> networkSnapshot,
+    FocusTimerCoordinator focus,
+    QuickSettingsCoordinator quickSettings,
+    AudioCoordinator audio,
+    PowerCoordinator power,
 		Func<BarPins> getBarPins,
 		Func<BarPins, ShellState, IReadOnlyDictionary<string, string>> getStartMenuLaunchMap,
 		Func<IReadOnlyList<TrayIconState>, bool, IReadOnlyList<string>, IReadOnlyDictionary<string, bool>, IReadOnlyList<TrayIconState>> arrangeTrayIcons)
 	{
 		_settings = settings;
-		_taskbarShellHost = taskbarShellHost;
-		_primaryTaskbarOverlay = primaryTaskbarOverlay;
-		_secondaryTaskbarOverlays = secondaryTaskbarOverlays;
-		_taskbarProgressMode = taskbarProgressMode;
+    _taskbarOverlays = taskbarOverlays;
 		_resolvePinCommands = resolvePinCommands;
 		_loopForegroundWindow = loopForegroundWindow;
 		_mediaSnapshot = mediaSnapshot;
 		_artworkVersion = artworkVersion;
 		_artwork = artwork;
-		_getBarTimerText = getBarTimerText;
-		_isFocusAssistEnabled = isFocusAssistEnabled;
-		_getKeyboardSnapshot = getKeyboardSnapshot;
-		_audioVolume = audioVolume;
-		_powerSnapshot = powerSnapshot;
-		_networkSnapshot = networkSnapshot;
+    _focus = focus;
+    _quickSettings = quickSettings;
+    _audio = audio;
+    _power = power;
 		_getBarPins = getBarPins;
 		_getStartMenuLaunchMap = getStartMenuLaunchMap;
 		_arrangeTrayIcons = arrangeTrayIcons;
@@ -105,7 +92,7 @@ internal sealed class TaskbarSceneCoordinator
 
 	private string BuildWindowHandleSignature(ShellState? shell, double nowSeconds, nint foregroundWindow)
 	{
-		if (shell is null || _secondaryTaskbarOverlays.Count == 0 || _taskbarProgressMode() == 0)
+    if (shell is null || _taskbarOverlays.SecondaryOverlays.Count == 0 || _taskbarOverlays.ProgressMode == 0)
 		{
 			return "";
 		}
@@ -141,7 +128,7 @@ internal sealed class TaskbarSceneCoordinator
 	}
 
 	internal BarInputs UpdateBarInputs(double nowSeconds, out bool changed) =>
-		CaptureBarInputs(nowSeconds, _getKeyboardSnapshot(nowSeconds), out changed);
+    CaptureBarInputs(nowSeconds, _quickSettings.GetKeyboardSnapshot(nowSeconds), out changed);
 
 	private BarInputs CaptureBarInputs(double nowSeconds,
 		(long Layout, bool? ChineseMode, bool IsMicrosoftPinyin, bool ShowInputRegion) keyboard, out bool changed)
@@ -149,7 +136,7 @@ internal sealed class TaskbarSceneCoordinator
 		AppSettings settings = _settings();
 		var media = _mediaSnapshot();
 		var pins = _getBarPins();
-		TaskbarShellHost? shellHost = _taskbarShellHost();
+    TaskbarShellHost? shellHost = _taskbarOverlays.ShellHost;
 		shellHost?.SetPinnedApps(pins.Pins);
 		var shell = shellHost?.ShellState;
 		if (shell is not null)
@@ -159,12 +146,12 @@ internal sealed class TaskbarSceneCoordinator
 		shell ??= ShellState.Empty;
 		long clockBucket = DateTime.Now.Ticks / (settings.TaskbarClockSeconds
 			? TimeSpan.TicksPerSecond : TimeSpan.TicksPerMinute);
-		string? timer = _getBarTimerText(nowSeconds);
-		var volume = _audioVolume();
-		var power = _powerSnapshot();
-		var network = _networkSnapshot();
+    string? timer = _focus.GetBarTimerText(nowSeconds);
+    var volume = _audio.VolumeSnapshot;
+    var power = _power.Snapshot;
+    var network = _taskbarOverlays.NetworkStatusMonitor?.Snapshot ?? default;
 		bool allTray = settings.TaskbarAllTrayIcons;
-		bool quiet = _isFocusAssistEnabled(nowSeconds);
+    bool quiet = _quickSettings.IsFocusAssistEnabled(nowSeconds);
 		if (Inputs is { } previous && previous.WindowScreens == windowScreens && previous.Shell == shell &&
 			ReferenceEquals(previous.AppOrder, settings.TaskbarAppOrder) &&
 			ReferenceEquals(previous.TrayOrder, settings.TaskbarTrayOrder) &&
@@ -246,16 +233,16 @@ internal sealed class TaskbarSceneCoordinator
 
 	internal List<TaskbarApp> BuildAppsForMonitor(BarInputs inputs, TaskbarOverlayController? bar)
 	{
-		bool primary = bar == null || bar == _primaryTaskbarOverlay();
-		bool filter = _secondaryTaskbarOverlays.Count > 0 && _taskbarProgressMode() != TaskProgressVisibility.AllScreens;
-		nint monitor = filter ? (bar ?? _primaryTaskbarOverlay())?.GetMonitorHandle() ?? 0 : 0;
+    bool primary = bar == null || bar == _taskbarOverlays.PrimaryOverlay;
+    bool filter = _taskbarOverlays.SecondaryOverlays.Count > 0 && _taskbarOverlays.ProgressMode != TaskProgressVisibility.AllScreens;
+    nint monitor = filter ? (bar ?? _taskbarOverlays.PrimaryOverlay)?.GetMonitorHandle() ?? 0 : 0;
 		var aliases = _getStartMenuLaunchMap(inputs.Pins, inputs.Shell);
 		var windows = new List<TaskWindow>(inputs.Shell.Windows.Count);
 		for (int i = 0; i < inputs.Shell.Windows.Count; i++)
 		{
 			var window = inputs.Shell.Windows[i];
 			// BuildWindowHandleSignature sampled this same window list for every monitor.
-			if (filter && !TaskProgressVisibility.ShouldShowOnScreen(_taskbarProgressMode(), primary, _windowScreenHandles[i] == monitor))
+      if (filter && !TaskProgressVisibility.ShouldShowOnScreen(_taskbarOverlays.ProgressMode, primary, _windowScreenHandles[i] == monitor))
 				continue;
 
 			windows.Add(aliases.TryGetValue(window.AppKey, out var key) ? window with { AppKey = key } : window);
