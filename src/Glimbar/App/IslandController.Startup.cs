@@ -48,7 +48,7 @@ internal sealed partial class IslandController
 		{
 			OpenSettingsWindow();
 		}
-		InitializeFirstRunSettings();
+		_onboarding.InitializeFirstRun();
 		WarnUnsafeSurface();
 		WarnUnsafeWallpaper();
 		RunDemoScenario();

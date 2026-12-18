@@ -315,7 +315,7 @@ internal sealed partial class IslandController
 			window.PanelController.SetShelfRowCount(shelfRows);
 			UpdateIslandPlacement(window, windowDragged);
 			window.SettlePresentation();
-			if (_tourActive)
+			if (_onboarding.TourActive)
 			{
 				window.SetHidden(true);
 			}
@@ -329,7 +329,7 @@ internal sealed partial class IslandController
 					warmUpTarget ??= window;
 				open |= window.IsOpen;
 				if (window.IsOpen)
-					_cardOpenedDuringOnboarding = true;
+					_onboarding.MarkCardOpenedDuringOnboarding();
 			}
 			diagnostics.WorkPhase(3);
 		}

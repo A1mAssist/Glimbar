@@ -43,7 +43,7 @@ internal sealed partial class IslandController
 		}),
 		RequestUpdateRestart = () => RequestShutdown("installing an update"),
 		ClearClipboardHistory = () => PostToMainThread(() => _clipboardHistoryStore.ClearAll()),
-		StartTour = () => PostToMainThread(StartOnboardingTour),
+		StartTour = () => PostToMainThread(_onboarding.StartTour),
 		HotkeyRegistrations = () => _globalHotkeyService.RegistrationResults
 	};
 

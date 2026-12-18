@@ -155,7 +155,6 @@
       "IslandController.NotificationHud.cs",
       "IslandController.NotificationSources.cs",
       "IslandController.Notifications.cs",
-      "IslandController.Onboarding.cs",
       "IslandController.OpenFlyout.cs",
       "IslandController.PanelClicks.Controls.cs",
       "IslandController.PanelClicks.Media.cs",
@@ -313,9 +312,9 @@
       "nonEmptyLines": 18660
     },
     "IslandController": {
-      "fields": 589,
-      "methods": 744,
-      "nonEmptyLines": 15767
+      "fields": 588,
+      "methods": 740,
+      "nonEmptyLines": 15727
     },
     "IslandRenderer": {
       "fields": 454,

@@ -30,6 +30,7 @@ using Glimbar.Core.UiSupport;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.App.Features.Proxy;
+using Glimbar.App.Features.Onboarding;
 using Glimbar.App.Features.Updates;
 using Glimbar.Platform.Interop;
 using Glimbar.Widgets;
@@ -270,6 +271,7 @@ internal sealed partial class IslandController : IDisposable
 	private readonly CurrencyRateService _currencyRateService = new CurrencyRateService();
 
 	private readonly ProxyCoordinator _proxyCoordinator;
+	private readonly OnboardingCoordinator _onboarding;
 	private readonly UpdateCoordinator _updates;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
@@ -455,8 +457,6 @@ internal sealed partial class IslandController : IDisposable
 	private CardPanel _lastCardPanel;
 
 	private readonly SettingsSaveQueue _settingsSaves;
-
-	private volatile bool _cardOpenedDuringOnboarding;
 
 	private MediaPresence _mediaPresence;
 
@@ -1014,6 +1014,34 @@ internal sealed partial class IslandController : IDisposable
 			PostToMainThread,
 			(title, body, action) => ShowNotification(title, body, action, 8f, NoticeGlyph.Download),
 			OpenSettingsSection);
+		_onboarding = new OnboardingCoordinator(
+			() => _settings,
+			() => OpenSettingsOnStartup,
+			() => DemoMode,
+			() =>
+			{
+				_settings = _settings with { HasSeenWelcome = true };
+				QueueSettingsSave();
+			},
+			action => RunAfterDelay(1500, action),
+			PostToMainThread,
+			CreateSettingsContext,
+			QueueSettingsEdit,
+			() =>
+			{
+				foreach (IslandWindow window in _islandWindows)
+					window.SetHidden(true);
+				foreach (TaskbarOverlayController bar in GetTaskbarOverlays())
+					bar.SetTourHidden(true);
+				_hudVisibleUntil = 0.0;
+			},
+			() =>
+			{
+				foreach (TaskbarOverlayController bar in GetTaskbarOverlays())
+					bar.SetTourHidden(false);
+				InvalidateIsland();
+			},
+			() => _taskbarScene);
 	}
 
 	static IslandController()
