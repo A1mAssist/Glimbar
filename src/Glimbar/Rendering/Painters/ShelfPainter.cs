@@ -8,18 +8,25 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class ShelfPainter(IIslandPaintContext context, ScrollingPainter scrolling) : IslandPainterBase(context)
 {
+	private readonly ScrollingPainter _scrolling = scrolling;
 	private static readonly SKPath ShelfDocumentPath = CreateShelfPlaceholderPath(
 		new SKPoint[] { new(-14f, -20f), new(6f, -20f), new(14f, -12f), new(14f, 18f), new(-14f, 18f) });
 	private static readonly SKPath ShelfFolderPath = CreateShelfPlaceholderPath(
 		new SKPoint[] { new(-17f, -12f), new(-5f, -12f), new(-1f, -8f), new(17f, -8f), new(17f, 14f), new(-17f, 14f) });
 	private SKPathEffect? _shelfEmptyDashEffect;
 	private SKPathEffect? _shelfDropDashEffect;
+	private readonly List<(SKRect Rect, int Index)> _shelfHitRegions = new();
+	private float _shelfScrollOffset = float.NaN;
 
-	private void DrawShelfPanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
+	internal bool ShareSheetAvailable { get; set; }
+
+	internal int VisibleShelfSlots { get; private set; } = 4;
+
+	internal void DrawPanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
 		SKPoint? pointer = GetPanelPointer();
 		SKRect panelBounds = new SKRect(bounds.Left + 16f, bounds.Top + 28f - 2f, bounds.Right - 16f, bounds.Bottom - 12f);
@@ -73,11 +80,11 @@ public sealed partial class IslandRenderer
 		}
 		if (fadeEdges)
 		{
-			_painters.Scrolling.ApplyHorizontalEdgeFade(canvas, clipBounds, scrollOffset > 1f, canScrollRight);
+			_scrolling.ApplyHorizontalEdgeFade(canvas, clipBounds, scrollOffset > 1f, canScrollRight);
 			canvas.Restore();
 		}
 		canvas.Restore();
-		_painters.Scrolling.DrawStripNavigation(canvas, new SKRect(stripBounds.Left, stripBounds.Top, stripBounds.Right, stripBounds.Top + 64f), scrollOffset > 1f, canScrollRight, opacity, pointer);
+		_scrolling.DrawStripNavigation(canvas, new SKRect(stripBounds.Left, stripBounds.Top, stripBounds.Right, stripBounds.Top + 64f), scrollOffset > 1f, canScrollRight, opacity, pointer);
 		if (content.ShelfDragOver)
 		{
 			float dragPulse = (ReduceMotion ? 1f : (0.6f + 0.4f * MathF.Sin((float)_animationClock * 5.2f)));
@@ -106,22 +113,22 @@ public sealed partial class IslandRenderer
 		float buttonRight = bounds.Right;
 		if (items.Count > 0)
 		{
-			buttonRight = DrawIconButton(canvas, buttonRight - 24f, centerY, GlimbarIcon.Trash, IslandHit.ShelfClear, opacity, pointer) - 2f;
+			buttonRight = Context.DrawIconButton(canvas, buttonRight - 24f, centerY, GlimbarIcon.Trash, IslandHit.ShelfClear, opacity, pointer) - 2f;
 		}
 		if (items.Count > 0 && ShareSheetAvailable)
 		{
-			buttonRight = DrawIconButton(canvas, buttonRight - 24f, centerY, GlimbarIcon.Upload, IslandHit.ShelfShare, opacity, pointer) - 2f;
+			buttonRight = Context.DrawIconButton(canvas, buttonRight - 24f, centerY, GlimbarIcon.Upload, IslandHit.ShelfShare, opacity, pointer) - 2f;
 		}
 		if (items.Count > 1)
 		{
-			buttonRight = DrawIconButton(canvas, buttonRight - 24f, centerY, GlimbarIcon.ListChecks, IslandHit.ShelfSelect, opacity, pointer) - 2f;
+			buttonRight = Context.DrawIconButton(canvas, buttonRight - 24f, centerY, GlimbarIcon.ListChecks, IslandHit.ShelfSelect, opacity, pointer) - 2f;
 		}
 		if (content.PhoneTabAvailable)
 		{
 			bool receivingFromPhone = content.Phone.Active && content.Phone.Receiving;
-			buttonRight = DrawIconButton(canvas, buttonRight - 24f, centerY, GlimbarIcon.Download, IslandHit.ShelfFromPhone, opacity, pointer, receivingFromPhone) - 6f;
+			buttonRight = Context.DrawIconButton(canvas, buttonRight - 24f, centerY, GlimbarIcon.Download, IslandHit.ShelfFromPhone, opacity, pointer, receivingFromPhone) - 6f;
 			string sendLabel = GlimbarLocalization.Translate("Send to phone");
-			DrawActionButton(canvas, buttonRight - (MeasureTextWidth(_captionFont, sendLabel) + 38f), centerY, sendLabel, GlimbarIcon.Smartphone, !receivingFromPhone, IslandHit.ShelfToPhone, opacity, pointer);
+			Context.DrawActionButton(canvas, buttonRight - (MeasureTextWidth(_captionFont, sendLabel) + 38f), centerY, sendLabel, GlimbarIcon.Smartphone, !receivingFromPhone, IslandHit.ShelfToPhone, opacity, pointer);
 		}
 	}
 
@@ -130,17 +137,17 @@ public sealed partial class IslandRenderer
 		int selectedCount = Enumerable.Count(items, (ShelfItem shelfItem) => selection.Contains(shelfItem.Path));
 		string doneLabel = GlimbarLocalization.Translate("Done");
 		float buttonLeft = bounds.Right - (MeasureTextWidth(_captionFont, doneLabel) + 22f);
-		DrawActionButton(canvas, buttonLeft, centerY, doneLabel, null, true, IslandHit.ShelfSelect, opacity, pointer);
+		Context.DrawActionButton(canvas, buttonLeft, centerY, doneLabel, null, true, IslandHit.ShelfSelect, opacity, pointer);
 		string toggleAllLabel = ((selectedCount == items.Count) ? GlimbarLocalization.Translate("None") : GlimbarLocalization.Translate("All"));
 		buttonLeft -= MeasureTextWidth(_captionFont, toggleAllLabel) + 22f + 6f;
-		DrawActionButton(canvas, buttonLeft, centerY, toggleAllLabel, null, false, IslandHit.ShelfSelectAll, opacity, pointer);
+		Context.DrawActionButton(canvas, buttonLeft, centerY, toggleAllLabel, null, false, IslandHit.ShelfSelectAll, opacity, pointer);
 		buttonLeft -= 4f;
 		if (selectedCount > 0)
 		{
-			buttonLeft = DrawIconButton(canvas, buttonLeft - 24f, centerY, GlimbarIcon.Trash, IslandHit.ShelfClear, opacity, pointer) - 2f;
+			buttonLeft = Context.DrawIconButton(canvas, buttonLeft - 24f, centerY, GlimbarIcon.Trash, IslandHit.ShelfClear, opacity, pointer) - 2f;
 			if (ShareSheetAvailable)
 			{
-				buttonLeft = DrawIconButton(canvas, buttonLeft - 24f, centerY, GlimbarIcon.Upload, IslandHit.ShelfShare, opacity, pointer) - 2f;
+				buttonLeft = Context.DrawIconButton(canvas, buttonLeft - 24f, centerY, GlimbarIcon.Upload, IslandHit.ShelfShare, opacity, pointer) - 2f;
 			}
 		}
 		string title = GlimbarLocalization.Translate("Shelf");
@@ -284,7 +291,7 @@ public sealed partial class IslandRenderer
 		canvas.Translate(0f, -3f * hoverAlpha);
 		canvas.Scale(previewScale, previewScale, previewBounds.MidX, previewBounds.MidY);
 		SKImage? previewImage = shelfItem.IsDirectory ? null : thumbnail?.Invoke(shelfItem.Path);
-		GlimbarIcon fileIcon = GetFileTypeIcon(shelfItem);
+		GlimbarIcon fileIcon = IslandFileTypeStyles.GetIcon(shelfItem);
 		if (shelfItem.IsDirectory)
 		{
 			DrawShelfFolderPreview(canvas, previewBounds, opacity, hoverAlpha);
@@ -371,5 +378,18 @@ public sealed partial class IslandRenderer
 			return EllipsizeText(fileName, font, maxWidth);
 		}
 		return EllipsizeText(fileName.Substring(0, fileName.Length - length), font, maxWidth - MeasureTextWidth(font, extension)) + extension;
+	}
+
+	internal override void DisposeResources()
+	{
+		_shelfEmptyDashEffect?.Dispose();
+		_shelfEmptyDashEffect = null;
+		_shelfDropDashEffect?.Dispose();
+		_shelfDropDashEffect = null;
+		_imagePathPaint?.Dispose();
+		_imagePathPaint = null;
+		_shelfPreviewBuilder?.Dispose();
+		_shelfPreviewBuilder = null;
+		ClearShelfPreviewShaders();
 	}
 }

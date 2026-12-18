@@ -271,7 +271,7 @@ public sealed partial class IslandRenderer
 				switch (controller.CurrentPanel)
 				{
 					case CardPanel.Shelf:
-						DrawShelfPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
+						_painters.Shelf.DrawPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
 					case CardPanel.Clipboard:
 						_painters.Clipboard.DrawClipboardPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
@@ -280,7 +280,7 @@ public sealed partial class IslandRenderer
 						DrawNoticePanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
 					case CardPanel.Widgets:
-						DrawWidgetsPanel(canvas, panelBounds, controller.ExpandedOpacity, content, now);
+						_painters.Widget.DrawWidgetsPanel(canvas, panelBounds, controller.ExpandedOpacity, content, now);
 						break;
 					case CardPanel.Call:
 						_painters.Calls.DrawCallPanel(canvas, panelBounds, controller.ExpandedOpacity, content);

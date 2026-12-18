@@ -1,11 +1,12 @@
 using System.Collections.Generic;
+using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Windows;
 using Glimbar.Scene;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class ShelfPainter
 {
 	private SKPaint? _imagePathPaint;
 	private SKPathBuilder? _shelfPreviewBuilder;
@@ -41,7 +42,7 @@ public sealed partial class IslandRenderer
 		{
 			if (_shelfImageShaders.Count >= 32) ClearShelfPreviewShaders();
 			SKMatrix localMatrix = SKMatrix.CreateScaleTranslation(imageBounds.Width / (float)image.Width, imageBounds.Height / (float)image.Height, imageBounds.Left, imageBounds.Top);
-			shader = image.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, _mipmapSampling, localMatrix);
+			shader = image.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, MipmapSampling, localMatrix);
 			_shelfImageShaders[key] = shader;
 		}
 		return shader;
@@ -131,7 +132,7 @@ public sealed partial class IslandRenderer
 		_fillPaint.Shader = sweepShader;
 		canvas.DrawCircle(center, discRadius - 2f, _fillPaint);
 		_fillPaint.Shader = null;
-		SKColor labelColor = GetFileTypeGradient(audio).From;
+		SKColor labelColor = IslandFileTypeStyles.GetGradient(audio).From;
 		_fillPaint.Color = labelColor.WithAlpha((byte)(255f * opacity));
 		canvas.DrawCircle(center, discRadius * 0.36f, _fillPaint);
 		_fillPaint.Color = SKColors.Black.WithAlpha((byte)(255f * opacity));
@@ -182,7 +183,7 @@ public sealed partial class IslandRenderer
 		builder.Close();
 		using SKPath document = builder.Detach();
 		DrawCardShadow(canvas, pageBounds, 4f, opacity, hover);
-		SKColor fileColor = GetFileTypeGradient(shelfItem).From;
+		SKColor fileColor = IslandFileTypeStyles.GetGradient(shelfItem).From;
 		if (page != null)
 		{
 			FillPathWithImage(canvas, document, page, pageBounds, opacity);
@@ -206,7 +207,7 @@ public sealed partial class IslandRenderer
 		builder.LineTo(pageBounds.Right, pageBounds.Top + 12f);
 		builder.Close();
 		using SKPath fold = builder.Detach();
-		_fillPaint.Color = BlendColor(fileColor, SKColors.White, 0.35f).WithAlpha((byte)(255f * opacity));
+		_fillPaint.Color = IslandPaintColors.Blend(fileColor, SKColors.White, 0.35f).WithAlpha((byte)(255f * opacity));
 		canvas.DrawPath(fold, _fillPaint);
 		string extension = shelfItem.Extension.ToUpperInvariant();
 		if (extension.Length > 4)

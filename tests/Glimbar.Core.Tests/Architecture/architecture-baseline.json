@@ -107,7 +107,6 @@
       "IslandRenderer.CompactMedia.cs",
       "IslandRenderer.Companion.cs",
       "IslandRenderer.EmberParticle.cs",
-      "IslandRenderer.FileTypes.cs",
       "IslandRenderer.Fonts.cs",
       "IslandRenderer.Frame.cs",
       "IslandRenderer.Geometry.cs",
@@ -133,16 +132,11 @@
       "IslandRenderer.PanelTabs.cs",
       "IslandRenderer.ProgressStyles.cs",
       "IslandRenderer.SharedDrawing.cs",
-      "IslandRenderer.Shelf.cs",
-      "IslandRenderer.ShelfPreviews.cs",
       "IslandRenderer.StripWordKey.cs",
       "IslandRenderer.Surface.cs",
       "IslandRenderer.TextLayout.cs",
       "IslandRenderer.TextShape.cs",
       "IslandRenderer.TextShaping.cs",
-      "IslandRenderer.WidgetBackdrops.cs",
-      "IslandRenderer.WidgetPanel.cs",
-      "IslandRenderer.WidgetPictures.cs",
       "IslandRenderer.cs"
     ]
   },
@@ -158,9 +152,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 298,
-      "methods": 458,
-      "nonEmptyLines": 9091
+      "fields": 277,
+      "methods": 409,
+      "nonEmptyLines": 7948
     }
   }
 }

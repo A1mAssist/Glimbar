@@ -27,6 +27,7 @@ internal sealed class IslandPainters
 	internal LiveActivitiesPainter LiveActivities { get; }
 	internal CapturesPainter Captures { get; }
 	internal ScrollingPainter Scrolling { get; }
+	internal ShelfPainter Shelf { get; }
 	internal ClipboardPainter Clipboard { get; }
 	internal NetworkWidgetPainter Network { get; }
 	internal CurrencyWidgetPainter Currency { get; }
@@ -35,6 +36,7 @@ internal sealed class IslandPainters
 	internal StatsWidgetPainter Stats { get; }
 	internal RemindersPainter Reminders { get; }
 	internal TickerPainter Ticker { get; }
+	internal WidgetPainter Widget { get; }
 
 	internal IslandPainters(IIslandPaintContext context)
 	{
@@ -57,6 +59,7 @@ internal sealed class IslandPainters
 		LiveActivities = new LiveActivitiesPainter(context, Agents);
 		Captures = new CapturesPainter(context);
 		Scrolling = new ScrollingPainter(context);
+		Shelf = new ShelfPainter(context, Scrolling);
 		Clipboard = new ClipboardPainter(context, Scrolling);
 		Network = new NetworkWidgetPainter(context);
 		Currency = new CurrencyWidgetPainter(context);
@@ -65,6 +68,7 @@ internal sealed class IslandPainters
 		Stats = new StatsWidgetPainter(context);
 		Reminders = new RemindersPainter(context);
 		Ticker = new TickerPainter(context);
+		Widget = new WidgetPainter(context, this);
 		_lifecycle.Add(Note);
 		_lifecycle.Add(Todo);
 		_lifecycle.Add(Photo);
@@ -84,6 +88,7 @@ internal sealed class IslandPainters
 		_lifecycle.Add(LiveActivities);
 		_lifecycle.Add(Captures);
 		_lifecycle.Add(Scrolling);
+		_lifecycle.Add(Shelf);
 		_lifecycle.Add(Clipboard);
 		_lifecycle.Add(Network);
 		_lifecycle.Add(Currency);
@@ -92,6 +97,7 @@ internal sealed class IslandPainters
 		_lifecycle.Add(Stats);
 		_lifecycle.Add(Reminders);
 		_lifecycle.Add(Ticker);
+		_lifecycle.Add(Widget);
 	}
 
 	internal void ResetCaches(bool releaseSurfaces)

@@ -71,10 +71,7 @@ public sealed partial class IslandRenderer
 		_recordSheen?.Dispose();
 		_recordLabel?.Dispose();
 		_wavePath?.Dispose();
-		ClearWidgetSurfaceCache();
-		ClearChromaImageCache();
 		DisposeChromaCpuSurface();
-		ResetTileCaches(true);
 		if (_previousTrackPath.IsValueCreated)
 		{
 			_previousTrackPath.Value.Dispose();

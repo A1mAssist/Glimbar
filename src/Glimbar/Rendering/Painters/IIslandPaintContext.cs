@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using Glimbar.Core.Widgets;
 using Glimbar.Platform.Graphics;
+using Glimbar.Platform.Windows;
 using Glimbar.Scene;
 using SkiaSharp;
 
@@ -52,4 +54,9 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	bool CanRenderWithTypeface(string text, SKFont font);
 	TilePicture? RenderTileToReusableSurface(ref SKSurface? surface, float width, float height, float scale,
 		Action<SKCanvas> draw);
+	IDisposable BeginWidgetTileRender(double animationClock, List<TileHit> hits, float sizeScale);
+	void DrawMusicWidgetTile(SKCanvas canvas, SKRect bounds, float opacity, WidgetTiles tile);
+	void DrawGlassHighlightRect(SKCanvas canvas, SKRect bounds, float radius, bool isWidget = false);
+	float DrawActionButton(SKCanvas canvas, float left, float centerY, string label, GlimbarIcon? icon, bool primary, IslandHit hit, float opacity, SKPoint? pointer);
+	float DrawIconButton(SKCanvas canvas, float left, float centerY, GlimbarIcon icon, IslandHit hit, float opacity, SKPoint? pointer, bool selected = false);
 }
