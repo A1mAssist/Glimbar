@@ -191,7 +191,6 @@
       "IslandRenderer.AxisRect.cs",
       "IslandRenderer.BarFrame.cs",
       "IslandRenderer.Buttons.cs",
-      "IslandRenderer.Calls.cs",
       "IslandRenderer.Captures.cs",
       "IslandRenderer.Clipboard.cs",
       "IslandRenderer.ClipboardCards.cs",
@@ -210,7 +209,6 @@
       "IslandRenderer.Hud.cs",
       "IslandRenderer.Images.cs",
       "IslandRenderer.Lifecycle.cs",
-      "IslandRenderer.LiveActivities.cs",
       "IslandRenderer.MediaArtwork.cs",
       "IslandRenderer.MediaBackdrop.cs",
       "IslandRenderer.MediaControls.cs",
@@ -226,7 +224,6 @@
       "IslandRenderer.OpenNotice.cs",
       "IslandRenderer.Palette.cs",
       "IslandRenderer.PanelTabs.cs",
-      "IslandRenderer.Privacy.cs",
       "IslandRenderer.ProgressStyles.cs",
       "IslandRenderer.Scrolling.cs",
       "IslandRenderer.SharedDrawing.cs",
@@ -237,7 +234,6 @@
       "IslandRenderer.TextLayout.cs",
       "IslandRenderer.TextShape.cs",
       "IslandRenderer.TextShaping.cs",
-      "IslandRenderer.TimerPills.cs",
       "IslandRenderer.WidgetBackdrops.cs",
       "IslandRenderer.WidgetPanel.cs",
       "IslandRenderer.WidgetPictures.cs",
@@ -256,9 +252,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 318,
-      "methods": 547,
-      "nonEmptyLines": 11229
+      "fields": 313,
+      "methods": 517,
+      "nonEmptyLines": 10552
     }
   }
 }

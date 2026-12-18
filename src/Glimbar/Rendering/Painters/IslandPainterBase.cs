@@ -10,6 +10,7 @@ namespace Glimbar.Rendering.Painters;
 internal abstract class IslandPainterBase(IIslandPaintContext context)
 {
 	protected IIslandPaintContext Context { get; } = context;
+	protected static readonly SKSamplingOptions MipmapSampling = new(SKFilterMode.Linear, SKMipmapMode.Linear);
 
 	protected SKPaint _fillPaint => Context.FillPaint;
 	protected SKPaint _textPaint => Context.TextPaint;
@@ -64,8 +65,20 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 		Context.DrawLeftAlignedSpacedText(canvas, text, x, y, font, spacing);
 	protected IReadOnlyList<string> WrapTextLines(string text, SKFont font, float maxWidth, int maxLines) =>
 		Context.WrapTextLines(text, font, maxWidth, maxLines);
-	protected void DrawStackedStatusValue(SKCanvas canvas, SKRect bounds, string value, float opacity) =>
-		Context.DrawStackedStatusValue(canvas, bounds, value, opacity);
+	protected void DrawStackedStatusValue(SKCanvas canvas, SKRect bounds, string value, float opacity)
+	{
+		int separator = value.LastIndexOf(':');
+		string primary = separator > 0 ? value[..separator] : value;
+		string secondary = separator > 0 ? value[(separator + 1)..] : "";
+		float baseline = bounds.MidY + 4f;
+		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
+		DrawText(canvas, primary, bounds.MidX, baseline - 2f, SKTextAlign.Center, _monoCaptionFont, _textPaint);
+		if (secondary.Length != 0)
+		{
+			_textPaint.Color = GetMutedTextColor(153, opacity);
+			DrawText(canvas, secondary, bounds.MidX, baseline + 13f, SKTextAlign.Center, _monoCaptionFont, _textPaint);
+		}
+	}
 	protected IslandRenderer.TextShape GetOrCreateTextShape(string text, SKFont font) =>
 		Context.GetOrCreateTextShape(text, font);
 	protected float GetAlignedTextLeft(float x, float width, SKTextAlign alignment) =>

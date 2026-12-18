@@ -4,14 +4,14 @@ using Glimbar.Core.Widgets;
 using SkiaSharp;
 using Glimbar.Core.Widgets.Data;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class LiveActivitiesPainter
 {
-	private void DrawCircularTimerProgress(SKCanvas canvas, float x, float y, float radius, float progress, float opacity, bool onBreak)
+	internal void DrawCircularTimerProgress(SKCanvas canvas, float x, float y, float radius, float progress, float opacity, bool onBreak)
 	{
 		_hairlineStrokePaint.StrokeWidth = 3f;
-		_hairlineStrokePaint.Color = GetTrackBackgroundColor().WithAlpha((byte)(51f * opacity));
+		_hairlineStrokePaint.Color = GetContrastColor().WithAlpha((byte)(51f * opacity));
 		canvas.DrawCircle(x, y, radius, _hairlineStrokePaint);
 		if (progress > 0.001f)
 		{
@@ -20,7 +20,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawTimerPill(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
+	internal void DrawTimerPill(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
 		FocusTimer timer = content.Timer;
 		float x = bounds.Left + 18f;

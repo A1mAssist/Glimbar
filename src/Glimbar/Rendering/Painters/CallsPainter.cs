@@ -8,11 +8,17 @@ using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class CallsPainter(IIslandPaintContext context, ControlsPainter controls) : IslandPainterBase(context)
 {
-	private void DrawCallPanel(SKCanvas canvas, SKRect rect, float opacity, PanelContent content)
+	private readonly ControlsPainter _controls = controls;
+	private float _micLevel;
+	private float _outputLevel;
+	private SKImage? _cameraFrameImage;
+	private long _cameraFrameId = -1L;
+
+	internal void DrawCallPanel(SKCanvas canvas, SKRect rect, float opacity, PanelContent content)
 	{
 		SKRect panel = new SKRect(rect.Left + 16f, rect.Top + 28f, rect.Right - 16f, rect.Bottom - 12f);
 		CallState call = content.Call;
@@ -35,7 +41,7 @@ public sealed partial class IslandRenderer
 		float detailsLeft = mediaBounds.Right + 14f;
 		if (content.Picker.Kind != DevicePickerKind.None)
 		{
-			_painters.Controls.DrawDevicePicker(canvas, new SKRect(detailsLeft, panel.Top, panel.Right, panel.Bottom), content.Picker, opacity);
+			_controls.DrawDevicePicker(canvas, new SKRect(detailsLeft, panel.Top, panel.Right, panel.Bottom), content.Picker, opacity);
 			return;
 		}
 		SKRect details = new SKRect(detailsLeft, panel.Top, panel.Right, panel.Bottom);
@@ -58,9 +64,9 @@ public sealed partial class IslandRenderer
 			}
 		}
 		SKRect outputRow = SKRect.Create(detailsLeft, panel.Top + 44f, details.Width, 27f);
-		_painters.Controls.DrawAudioDeviceRow(canvas, outputRow, GlimbarIcon.Headphones, (content.OutputName.Length > 0) ? content.OutputName : GlimbarLocalization.Translate("Speaker"), _outputLevel, _workingCyan, IslandHit.CallOutput, IslandHit.CallTestSound, GlimbarLocalization.Translate("Test"), false, opacity, pointer);
+		_controls.DrawAudioDeviceRow(canvas, outputRow, GlimbarIcon.Headphones, (content.OutputName.Length > 0) ? content.OutputName : GlimbarLocalization.Translate("Speaker"), _outputLevel, IslandPaintColors.WorkingCyan, IslandHit.CallOutput, IslandHit.CallTestSound, GlimbarLocalization.Translate("Test"), false, opacity, pointer);
 		SKRect inputRow = SKRect.Create(detailsLeft, outputRow.Bottom + 6f, details.Width, 27f);
-		_painters.Controls.DrawAudioDeviceRow(canvas, inputRow, call.Muted ? GlimbarIcon.MicOff : GlimbarIcon.Mic, (content.InputName.Length > 0) ? content.InputName : GlimbarLocalization.Translate("Microphone"), _micLevel, _liveGreen, IslandHit.CallInput, IslandHit.CallTestMic, call.MicTest ? GlimbarLocalization.Translate("Listening") : GlimbarLocalization.Translate("Test"), call.MicTest, opacity, pointer);
+		_controls.DrawAudioDeviceRow(canvas, inputRow, call.Muted ? GlimbarIcon.MicOff : GlimbarIcon.Mic, (content.InputName.Length > 0) ? content.InputName : GlimbarLocalization.Translate("Microphone"), _micLevel, _liveGreen, IslandHit.CallInput, IslandHit.CallTestMic, call.MicTest ? GlimbarLocalization.Translate("Listening") : GlimbarLocalization.Translate("Test"), call.MicTest, opacity, pointer);
 		float actionY = panel.Bottom - 13f;
 		DrawCallActionButton(canvas, detailsLeft, actionY, GlimbarIcon.Camera, content.CallPreview ? GlimbarLocalization.Translate("Camera on") : GlimbarLocalization.Translate("Check camera"), content.CallPreview ? new SKColor?(GetForegroundColor()) : ((SKColor?)null), IslandHit.CallPreview, opacity, pointer);
 		if (call.MicTest)
@@ -164,10 +170,10 @@ public sealed partial class IslandRenderer
 			if (active)
 			{
 				SKRect badge = SKRect.Create(detailLeft, micBadge.Top + 25f, MeasureTextWidth(_captionFont, label) + 26f, 15f);
-				_fillPaint.Color = _waitingAmber.WithAlpha((byte)(38f * opacity));
+				_fillPaint.Color = IslandPaintColors.WaitingAmber.WithAlpha((byte)(38f * opacity));
 				DrawRoundRect(canvas, badge, ScaleByPanelFactor(7.5f), _fillPaint);
-				IconPainter.DrawCenteredIcon(canvas, icon, badge.Left + 9f, badge.MidY, 9f, _waitingAmber.WithAlpha(alpha));
-				_textPaint.Color = _waitingAmber.WithAlpha(alpha);
+				IconPainter.DrawCenteredIcon(canvas, icon, badge.Left + 9f, badge.MidY, 9f, IslandPaintColors.WaitingAmber.WithAlpha(alpha));
+				_textPaint.Color = IslandPaintColors.WaitingAmber.WithAlpha(alpha);
 				DrawText(canvas, label, badge.Left + 17f, badge.MidY + 3.5f, SKTextAlign.Left, _captionFont, _textPaint);
 				detailLeft = badge.Right + 5f;
 			}
@@ -209,7 +215,7 @@ public sealed partial class IslandRenderer
 			canvas.Save();
 			float scale = 1f - 0.06f * press;
 			canvas.Scale(scale, scale, joinButton.MidX, joinButton.MidY);
-			_fillPaint.Color = BlendColor(_liveGreen, SKColors.White, 0.12f * hover).WithAlpha((byte)(255f * opacity));
+			_fillPaint.Color = IslandPaintColors.Blend(_liveGreen, SKColors.White, 0.12f * hover).WithAlpha((byte)(255f * opacity));
 			DrawRoundRect(canvas, joinButton, ScaleByPanelFactor(14f), _fillPaint);
 			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Video, joinButton.Left + 15f, joinButton.MidY, 13f, GetInvertedForegroundColor().WithAlpha((byte)(255f * opacity)));
 			_textPaint.Color = GetInvertedForegroundColor().WithAlpha((byte)(255f * opacity));
@@ -270,7 +276,7 @@ public sealed partial class IslandRenderer
 		canvas.Scale(-1f, 1f);
 		canvas.Translate(0f - frameBounds.MidX, 0f - frameBounds.MidY);
 		_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
-		canvas.DrawImage(frame, frameBounds, _mipmapSampling, _fillPaint);
+		canvas.DrawImage(frame, frameBounds, MipmapSampling, _fillPaint);
 		canvas.Restore();
 		_fillPaint.Color = GetForegroundColor();
 	}
@@ -331,5 +337,12 @@ public sealed partial class IslandRenderer
 		canvas.Restore();
 		RegisterHit(action, bounds);
 		return bounds.Right;
+	}
+
+	internal override void DisposeResources()
+	{
+		_cameraFrameImage?.Dispose();
+		_cameraFrameImage = null;
+		_cameraFrameId = -1L;
 	}
 }

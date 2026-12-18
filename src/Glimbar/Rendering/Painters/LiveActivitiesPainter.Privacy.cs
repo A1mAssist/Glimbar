@@ -6,11 +6,11 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class LiveActivitiesPainter
 {
-	private void DrawPrivacyDot(SKCanvas canvas, SKRect bounds, float opacity, PrivacySnapshot privacy)
+	internal void DrawPrivacyDot(SKCanvas canvas, SKRect bounds, float opacity, PrivacySnapshot privacy)
 	{
 		if (privacy.Any)
 		{
@@ -19,7 +19,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawPrivacyRow(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
+	internal void DrawPrivacyRow(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, float tabStripLeft)
 	{
 		PrivacySnapshot privacySnapshot = content.Privacy;
 		if (!privacySnapshot.Any || opacity < 0.01f)
@@ -28,7 +28,7 @@ public sealed partial class IslandRenderer
 		}
 		float centerY = bounds.Top + _metrics.TabsTop + _metrics.TabSize / 2f;
 		float centerX = bounds.Left + 22f;
-		if (!(centerX + _metrics.TabSpacing / 2f > _tabStripLeft))
+		if (!(centerX + _metrics.TabSpacing / 2f > tabStripLeft))
 		{
 			bool cameraOrScreen = privacySnapshot.Camera || privacySnapshot.Screen;
 			_fillPaint.Color = (cameraOrScreen ? _dangerRed : _warningOrange).WithAlpha((byte)(240f * opacity));

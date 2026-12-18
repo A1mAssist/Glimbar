@@ -261,7 +261,7 @@ public sealed partial class IslandRenderer
 		if (controller.Mode == IslandMode.Idle && controller.CompactOpacity > 0.001f
 			&& (controller.PrimaryActivity == IslandActivity.None || controller.IsIdleFaceVisible))
 		{
-			DrawPrivacyDot(canvas, IsSideDocked() ? SKRect.Create(islandBounds.Left, islandBounds.Bottom - islandBounds.Width, islandBounds.Width + 12f - islandBounds.Width / 2f, islandBounds.Width) : islandBounds, controller.CompactOpacity, content.Privacy);
+			_painters.LiveActivities.DrawPrivacyDot(canvas, IsSideDocked() ? SKRect.Create(islandBounds.Left, islandBounds.Bottom - islandBounds.Width, islandBounds.Width + 12f - islandBounds.Width / 2f, islandBounds.Width) : islandBounds, controller.CompactOpacity, content.Privacy);
 		}
 		if (drawPanel)
 		{
@@ -283,7 +283,7 @@ public sealed partial class IslandRenderer
 						DrawWidgetsPanel(canvas, panelBounds, controller.ExpandedOpacity, content, now);
 						break;
 					case CardPanel.Call:
-						DrawCallPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
+						_painters.Calls.DrawCallPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
 					case CardPanel.Tiles:
 						_painters.Tiles.DrawPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
@@ -325,7 +325,7 @@ public sealed partial class IslandRenderer
 				canvas.RestoreToCount(panelSaveCount);
 			}
 			DrawPanelTabs(canvas, panelBounds, controller, controller.ExpandedOpacity, content.Launcher.Recording);
-			DrawPrivacyRow(canvas, panelBounds, controller.ExpandedOpacity, content);
+			_painters.LiveActivities.DrawPrivacyRow(canvas, panelBounds, controller.ExpandedOpacity, content, _tabStripLeft);
 			if (!isExpanded)
 			{
 				_hitRegions.RemoveRange(hitsBeforePanel, _hitRegions.Count - hitsBeforePanel);

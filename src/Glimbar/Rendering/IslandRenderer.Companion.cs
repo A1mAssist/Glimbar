@@ -224,37 +224,37 @@ public sealed partial class IslandRenderer
 					break;
 				case IslandActivity.FocusTimer:
 					if (IsSideDocked())
-						DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.None, content, nowSeconds);
+						_painters.LiveActivities.DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.None, content, nowSeconds);
 					else
-						DrawTimerPill(canvas, bounds, controller.CompactOpacity, content);
+						_painters.LiveActivities.DrawTimerPill(canvas, bounds, controller.CompactOpacity, content);
 					break;
 				case IslandActivity.Call:
 					if (IsSideDocked())
-						DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Call, content, nowSeconds);
+						_painters.LiveActivities.DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Call, content, nowSeconds);
 					else
-						DrawCallStatusRow(canvas, bounds, controller.CompactOpacity, content);
+						_painters.LiveActivities.DrawCallStatusRow(canvas, bounds, controller.CompactOpacity, content);
 					break;
 				case IslandActivity.Recording:
 					if (IsSideDocked())
-						DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Recording, content, nowSeconds);
+						_painters.LiveActivities.DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Recording, content, nowSeconds);
 					else
-						DrawRecordingStatusRow(canvas, bounds, controller.CompactOpacity, content, nowSeconds);
+						_painters.LiveActivities.DrawRecordingStatusRow(canvas, bounds, controller.CompactOpacity, content, nowSeconds);
 					break;
 				case IslandActivity.Download:
 					if (IsSideDocked())
-						DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Download, content, nowSeconds);
+						_painters.LiveActivities.DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Download, content, nowSeconds);
 					else
-						DrawDownloadStatusRow(canvas, bounds, controller.CompactOpacity, content, nowSeconds);
+						_painters.LiveActivities.DrawDownloadStatusRow(canvas, bounds, controller.CompactOpacity, content, nowSeconds);
 					break;
 				case IslandActivity.Export:
 					if (IsSideDocked())
-						DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Export, content, nowSeconds);
+						_painters.LiveActivities.DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Export, content, nowSeconds);
 					else
-						DrawExportStatusRow(canvas, bounds, controller.CompactOpacity, content);
+						_painters.LiveActivities.DrawExportStatusRow(canvas, bounds, controller.CompactOpacity, content);
 					break;
 				case IslandActivity.Agent:
 					if (IsSideDocked())
-						DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Agent, content, nowSeconds);
+						_painters.LiveActivities.DrawSideLiveActivity(canvas, bounds, controller.CompactOpacity, LiveActivity.Agent, content, nowSeconds);
 					else
 						_painters.Agents.DrawAgentPill(canvas, bounds, controller.CompactOpacity, content, nowSeconds);
 					break;
@@ -464,7 +464,7 @@ public sealed partial class IslandRenderer
 			case IslandActivity.FocusTimer:
 				{
 					FocusTimer timer = content.Timer;
-					DrawCircularTimerProgress(canvas, centerX, centerY, diameter / 2f - 3.2f,
+					_painters.LiveActivities.DrawCircularTimerProgress(canvas, centerX, centerY, diameter / 2f - 3.2f,
 						timer.GetProgress(content.TimerNow), opacity, timer.Phase == TimerPhase.Break);
 					IconPainter.DrawCenteredIcon(canvas, timer.IsPaused ? GlimbarIcon.Pause : GlimbarIcon.Timer,
 						centerX, centerY, diameter * 0.36f, foreground);

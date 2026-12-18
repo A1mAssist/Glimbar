@@ -23,6 +23,8 @@ internal sealed class IslandPainters
 	internal PerformanceOverlayPainter Overlay { get; }
 	internal TilesPainter Tiles { get; }
 	internal ControlsPainter Controls { get; }
+	internal CallsPainter Calls { get; }
+	internal LiveActivitiesPainter LiveActivities { get; }
 	internal NetworkWidgetPainter Network { get; }
 	internal CurrencyWidgetPainter Currency { get; }
 	internal BatteryWidgetPainter Battery { get; }
@@ -48,6 +50,8 @@ internal sealed class IslandPainters
 		Overlay = new PerformanceOverlayPainter(context);
 		Tiles = new TilesPainter(context);
 		Controls = new ControlsPainter(context);
+		Calls = new CallsPainter(context, Controls);
+		LiveActivities = new LiveActivitiesPainter(context, Agents);
 		Network = new NetworkWidgetPainter(context);
 		Currency = new CurrencyWidgetPainter(context);
 		Battery = new BatteryWidgetPainter(context);
@@ -70,6 +74,8 @@ internal sealed class IslandPainters
 		_lifecycle.Add(Overlay);
 		_lifecycle.Add(Tiles);
 		_lifecycle.Add(Controls);
+		_lifecycle.Add(Calls);
+		_lifecycle.Add(LiveActivities);
 		_lifecycle.Add(Network);
 		_lifecycle.Add(Currency);
 		_lifecycle.Add(Battery);

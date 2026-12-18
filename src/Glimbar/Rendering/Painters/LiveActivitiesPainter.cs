@@ -9,11 +9,14 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class LiveActivitiesPainter(IIslandPaintContext context, AgentsPainter agents) : IslandPainterBase(context)
 {
-	private void DrawCallStatusRow(SKCanvas canvas, SKRect rect, float opacity, PanelContent content)
+	private readonly AgentsPainter _agents = agents;
+	private float _downloadProgress;
+
+	internal void DrawCallStatusRow(SKCanvas canvas, SKRect rect, float opacity, PanelContent content)
 	{
 		CallState call = content.Call;
 		float micX = rect.Left + 20f;
@@ -36,7 +39,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawRecordingStatusRow(SKCanvas canvas, SKRect rect, float opacity, PanelContent content, double nowSeconds)
+	internal void DrawRecordingStatusRow(SKCanvas canvas, SKRect rect, float opacity, PanelContent content, double nowSeconds)
 	{
 		RecordingActivity recording = content.Recording;
 		float dotX = rect.Left + 20f;
@@ -53,7 +56,7 @@ public sealed partial class IslandRenderer
 		DrawText(canvas, elapsed, dotX + 12f + labelWidth + 8f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
 	}
 
-	private void DrawDownloadStatusRow(SKCanvas canvas, SKRect rect, float opacity, PanelContent content, double nowSeconds)
+	internal void DrawDownloadStatusRow(SKCanvas canvas, SKRect rect, float opacity, PanelContent content, double nowSeconds)
 	{
 		if (content.Downloads.Count == 0) return;
 
@@ -84,9 +87,9 @@ public sealed partial class IslandRenderer
 
 	private void DrawDownloadProgressBar(SKCanvas canvas, SKRect bounds, float opacity, float? fraction, bool stalled, double nowSeconds)
 	{
-		AxisRect track = new() { Bounds = bounds, IsVertical = bounds.Height > bounds.Width };
+		IslandRenderer.AxisRect track = new() { Bounds = bounds, IsVertical = bounds.Height > bounds.Width };
 		float length = MathF.Max(bounds.Width, bounds.Height);
-		_fillPaint.Color = GetTrackBackgroundColor().WithAlpha((byte)(51f * opacity));
+		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(51f * opacity));
 		canvas.DrawRoundRect(bounds, 1.5f, 1.5f, _fillPaint);
 		_fillPaint.Color = GetAccentColor().WithAlpha((byte)(255f * opacity));
 		if (fraction is float progress)
@@ -131,12 +134,12 @@ public sealed partial class IslandRenderer
 		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Download, x, y, radius * 2.1f, GetAccentColor().WithAlpha((byte)(240f * opacity)));
 	}
 
-	private void DrawMicIcon(SKCanvas canvas, float x, float y, float radius, bool muted, float opacity)
+	internal void DrawMicIcon(SKCanvas canvas, float x, float y, float radius, bool muted, float opacity)
 	{
 		IconPainter.DrawCenteredIcon(canvas, muted ? GlimbarIcon.MicOff : GlimbarIcon.Mic, x, y, radius * 2.1f, (muted ? _dangerRed : _successGreen).WithAlpha((byte)(240f * opacity)));
 	}
 
-	private void DrawExportStatusRow(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
+	internal void DrawExportStatusRow(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
 		if (content.Exports.Count == 0) return;
 
@@ -165,7 +168,7 @@ public sealed partial class IslandRenderer
 		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Video, x, y, radius * 2.1f, GetAccentColor().WithAlpha((byte)(240f * opacity)));
 	}
 
-	private void DrawSideLiveActivity(SKCanvas canvas, SKRect bounds, float opacity, LiveActivity activity, PanelContent content, double nowSeconds)
+	internal void DrawSideLiveActivity(SKCanvas canvas, SKRect bounds, float opacity, LiveActivity activity, PanelContent content, double nowSeconds)
 	{
 		float midX = bounds.MidX;
 		float iconY = bounds.Top + bounds.Width / 2f;
@@ -207,7 +210,7 @@ public sealed partial class IslandRenderer
 					if (agent is not null)
 					{
 						float avatarSize = _metrics.CompactArtSize;
-						_painters.Agents.DrawAgentAvatar(canvas, SKRect.Create(midX - avatarSize / 2f, iconY - avatarSize / 2f, avatarSize, avatarSize), agent, false, opacity, false);
+						_agents.DrawAgentAvatar(canvas, SKRect.Create(midX - avatarSize / 2f, iconY - avatarSize / 2f, avatarSize, avatarSize), agent, false, opacity, false);
 					}
 					break;
 				}
@@ -222,22 +225,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawStackedStatusValue(SKCanvas canvas, SKRect bounds, string value, float opacity)
-	{
-		int separator = value.LastIndexOf(':');
-		string primary = separator > 0 ? value[..separator] : value;
-		string secondary = separator > 0 ? value[(separator + 1)..] : "";
-		float baseline = bounds.MidY + 4f;
-		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
-		DrawText(canvas, primary, bounds.MidX, baseline - 2f, SKTextAlign.Center, _monoCaptionFont, _textPaint);
-		if (secondary.Length != 0)
-		{
-			_textPaint.Color = GetMutedTextColor(153, opacity);
-			DrawText(canvas, secondary, bounds.MidX, baseline + 13f, SKTextAlign.Center, _monoCaptionFont, _textPaint);
-		}
-	}
-
-	internal static SKRect GetActivitySegmentBounds(float start, float length, ref AxisRect track)
+	internal static SKRect GetActivitySegmentBounds(float start, float length, ref IslandRenderer.AxisRect track)
 	{
 		SKRect bounds = track.Bounds;
 		return track.IsVertical

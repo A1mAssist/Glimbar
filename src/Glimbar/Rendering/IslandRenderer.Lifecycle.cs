@@ -83,7 +83,6 @@ public sealed partial class IslandRenderer
 		{
 			_nextTrackPath.Value.Dispose();
 		}
-		_cameraFrameImage?.Dispose();
 		_ownedArtwork?.Dispose();
 		_ownedArtwork = null;
 		_outgoingFlipArtwork?.Dispose();

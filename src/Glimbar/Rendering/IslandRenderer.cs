@@ -28,13 +28,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private static readonly SKColor _warningOrange = new SKColor(byte.MaxValue, 159, 10);
 
-	private SKImage? _cameraFrameImage;
-
-	private long _cameraFrameId = -1L;
-
 	public bool ShareSheetAvailable { get; set; }
-
-	private float _downloadProgress;
 
 	private static readonly SKColor _waitingAmber = IslandPaintColors.WaitingAmber;
 
@@ -54,10 +48,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	internal static string GetAgentDisplayName(AgentSession session) => AgentsPainter.GetAgentDisplayName(session);
 
 	private readonly Dictionary<(string Text, SKFont Font, float Width, int MaxLines), string[]> _wrappedTextCache = new();
-
-	private float _micLevel;
-
-	private float _outputLevel;
 
 	public float MaxCaptureScroll { get; private set; }
 
@@ -573,8 +563,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		DrawLeftAlignedSpacedText(canvas, text, x, y, font, spacing);
 	IReadOnlyList<string> IIslandPaintContext.WrapTextLines(string text, SKFont font, float maxWidth, int maxLines) =>
 		WrapTextLines(text, font, maxWidth, maxLines);
-	void IIslandPaintContext.DrawStackedStatusValue(SKCanvas canvas, SKRect bounds, string value, float opacity) =>
-		DrawStackedStatusValue(canvas, bounds, value, opacity);
 	IslandRenderer.TextShape IIslandPaintContext.GetOrCreateTextShape(string text, SKFont font) =>
 		GetOrCreateTextShape(text, font);
 	float IIslandPaintContext.GetAlignedTextLeft(float x, float width, SKTextAlign alignment) =>
