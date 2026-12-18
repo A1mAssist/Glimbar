@@ -5,7 +5,6 @@
       "IslandController.Activity.cs",
       "IslandController.BackgroundServices.cs",
       "IslandController.cs",
-      "IslandController.RenderLoop.cs",
       "IslandController.Settings.cs",
       "IslandController.Shutdown.cs",
       "IslandController.Startup.cs",
@@ -40,9 +39,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 126,
-      "methods": 195,
-      "nonEmptyLines": 3477
+      "fields": 106,
+      "methods": 176,
+      "nonEmptyLines": 2932
     },
     "IslandRenderer": {
       "fields": 89,

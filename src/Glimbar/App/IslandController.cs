@@ -52,6 +52,7 @@ using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.Start;
 using Glimbar.App.Features.Widgets;
 using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Loop;
 using Glimbar.App.Runtime;
 using Glimbar.Configuration;
 using Glimbar.Platform.Interop;
@@ -66,8 +67,6 @@ internal sealed partial class IslandController : IDisposable
 	private readonly AltTabRingCoordinator _altTabRing;
 
 	internal static readonly bool IsLowEndHardware = Environment.GetEnvironmentVariable("GLIMBAR_LOW_END") == "1" || global::Glimbar.Core.Media.Lyrics.HardwareCapabilityGate.IsAllowed(Environment.ProcessorCount, System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
-
-	private double _nextPeriodicFrameAt;
 
 	private readonly IslandMetrics _islandMetrics = IslandMetrics.Default;
 
@@ -146,6 +145,7 @@ internal sealed partial class IslandController : IDisposable
 	private readonly ExpectedWindowCoordinator _expectedWindows;
 	private readonly DisplayCoordinator _display;
 	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
+	private readonly FrameLoopCoordinator _frameLoop;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -230,10 +230,6 @@ internal sealed partial class IslandController : IDisposable
 	private NetworkStatusMonitor? _networkStatusMonitor => _taskbarOverlays.NetworkStatusMonitor;
 	private TaskbarWorkAreaBroker _taskbarWorkAreaBroker => _taskbarOverlays.WorkAreaBroker;
 
-	private readonly ConcurrentQueue<Action> _pendingUiActions = new ConcurrentQueue<Action>();
-
-	private double _nextAnimatedFrameAt;
-
 	private readonly bool _profileActivityServices = StartupProfiler.RecordCheckpointAndContinue("downloads, privacy, camera, share, call, timer and the rest to here");
 
 	private bool _hiddenByUser;
@@ -242,17 +238,11 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly bool _profileNoticeServices = StartupProfiler.RecordCheckpointAndContinue("notices and widgets");
 
-	private readonly RedrawRequest _redraw = new();
-
-	private volatile bool _renderLoopRunning = true;
-
 	private string _shutdownReason = "";
 
 	public bool OpenSettingsOnStartup { get; set; }
 
 	private readonly bool _profileMediaServices = StartupProfiler.RecordCheckpointAndContinue("music app, thumbnails and the rest to here");
-
-	private double _nextLayoutRefreshAt;
 
 	private CardPanel _lastCardPanel;
 
@@ -299,24 +289,6 @@ internal sealed partial class IslandController : IDisposable
 	private int _startMenuActivationRetries;
 
 	private TaskbarNumberKeyHook? _taskbarNumberKeyHook;
-
-	private PixelPoint _loopCursor;
-
-	private bool _loopCursorValid;
-
-	private bool _loopLeftDown;
-
-	private bool _loopCursorVisible;
-
-	private nint _loopForegroundWindow;
-
-	private nint _loopForeignForegroundWindow;
-
-	private bool _loopForeignForegroundResolved;
-
-	private bool _hasRenderedIsland;
-
-	private static readonly bool TraceRenderLoop;
 
 	private bool _cardWarmUpWindowReady
 	{
@@ -1231,6 +1203,51 @@ internal sealed partial class IslandController : IDisposable
 			() => _secondaryTaskbarOverlays.Count,
 			_taskbarMenu.ResolveWindowProcessName,
 			() => _uptimeStopwatch.Elapsed.TotalSeconds);
+		_frameLoop = new FrameLoopCoordinator(
+			_settingsStore,
+			_islandWindows,
+			_uptimeStopwatch,
+			WindowServices.DragWatch,
+			RequestShutdown,
+			BuildPanelContent,
+			() => ApplyPendingSettings(),
+			TickLiveActivity,
+			PersistActiveCardPanel,
+			_altTabRing,
+			_agents,
+			_audio,
+			_cardWarmUp,
+			_capture,
+			_clipboard,
+			_connectivity,
+			_desktopSnow,
+			_desktopWidgets,
+			_display,
+			_displayBrightnessController,
+			_downloadFolderWatcher,
+			_exportFolderWatcher,
+			_focus,
+			_graphicsRecovery,
+			_hud,
+			_idleFace,
+			_media,
+			_memory,
+			_notifications,
+			_onboarding,
+			_panelCoordinator,
+			_performance,
+			_phoneShare,
+			_power,
+			_quickSettings,
+			_reminders,
+			_shelf,
+			_systemStats,
+			_taskbarFlyouts,
+			_taskbarLayout,
+			_taskbarOverlays,
+			_tray,
+			_wallpaper,
+			_widgets);
 	}
 
 	private static void OpenPath(string path) => NotificationCoordinator.OpenPath(path);
@@ -1432,6 +1449,23 @@ internal sealed partial class IslandController : IDisposable
 
 	private bool _chromaOnIslandOrBar => _display.ChromaOnIslandOrBar;
 
+	// Temporary forwards while other domains still reach render-loop state through the controller.
+	private RedrawRequest _redraw => _frameLoop.Redraw;
+
+	private ConcurrentQueue<Action> _pendingUiActions => _frameLoop.PendingUiActions;
+
+	private PixelPoint _loopCursor => _frameLoop.Cursor;
+
+	private bool _loopCursorValid => _frameLoop.CursorValid;
+
+	private nint _loopForegroundWindow => _frameLoop.ForegroundWindow;
+
+	private nint GetLoopForeignForegroundWindow() => _frameLoop.GetLoopForeignForegroundWindow();
+
+	private bool _hasRenderedIsland => _frameLoop.HasRenderedIsland;
+
+	private static bool TraceRenderLoop => FrameLoopCoordinator.TraceRenderLoop;
+
 	private bool _displayRebuildPending
 	{
 		get => _display.DisplayRebuildPending;
@@ -1515,8 +1549,4 @@ internal sealed partial class IslandController : IDisposable
 		_display.InvalidateIsland();
 	}
 
-	static IslandController()
-	{
-		TraceRenderLoop = Environment.GetEnvironmentVariable("GLIMBAR_LOOP_DEBUG") == "1";
-	}
 }
