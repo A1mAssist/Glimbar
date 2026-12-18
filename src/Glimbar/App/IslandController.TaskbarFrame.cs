@@ -17,6 +17,7 @@ internal sealed partial class IslandController
 	private double _nextHiddenTaskbarMaintenanceAt;
 	private nint _hiddenTaskbarForegroundWindow;
 	private NativeRect _hiddenTaskbarForegroundBounds;
+	private bool _hiddenTaskbarStartMenuOpen;
 
 	private bool HasVisibleTaskbarOverlay()
 	{
@@ -57,11 +58,14 @@ internal sealed partial class IslandController
 			foregroundBounds.Top != _hiddenTaskbarForegroundBounds.Top ||
 			foregroundBounds.Right != _hiddenTaskbarForegroundBounds.Right ||
 			foregroundBounds.Bottom != _hiddenTaskbarForegroundBounds.Bottom;
-		if (nowSeconds >= _nextHiddenTaskbarMaintenanceAt || foregroundChanged)
+		bool startMenuOpen = IslandWindowHost.IsStartMenuOpen;
+		bool startMenuChanged = startMenuOpen != _hiddenTaskbarStartMenuOpen;
+		if (nowSeconds >= _nextHiddenTaskbarMaintenanceAt || foregroundChanged || startMenuChanged)
 		{
 			_nextHiddenTaskbarMaintenanceAt = nowSeconds + HiddenTaskbarMaintenanceSeconds;
 			_hiddenTaskbarForegroundWindow = foregroundWindow;
 			_hiddenTaskbarForegroundBounds = foregroundBounds;
+			_hiddenTaskbarStartMenuOpen = startMenuOpen;
 			SyncTaskbarNumberKeys();
 			RefreshTaskbarPinsAndScreenMode(nowSeconds);
 			if (refreshLayout)
@@ -71,14 +75,14 @@ internal sealed partial class IslandController
 
 			var flyout = _taskbarFlyoutPoint = GetTaskbarFlyoutAnchor(foregroundWindow);
 			UpdateTaskbarFlyoutExclusion(nowSeconds, flyout);
-			bool menuOrFlyoutOpen = _taskbarMenuOpen || HasOpenIconFlyout();
+			bool menuOrFlyoutOpen = _taskbarMenuOpen || HasOpenIconFlyout() || startMenuOpen;
 			bool previewOpen = _taskbarPreviewController?.IsOpenOrOnScreen() == true;
 			bool ownOverlayForeground = HasOwnOverlayForeground();
 			foreach (var bar in GetTaskbarOverlays())
 			{
 				bool flyoutOnMonitor = flyout is { } point && RectContainsPoint(bar.MonitorBounds, point);
 				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen;
-				bool keepBarForOverlay = ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction());
+				bool keepBarForOverlay = startMenuOpen || (ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction()));
 				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, false, foregroundWindow) && !flyoutOnMonitor && !keepBarForOverlay);
 				bar.SetAutoHide(_settings.TaskbarAutoHide);
 				bar.RefreshAppBarBounds();
@@ -130,7 +134,8 @@ internal sealed partial class IslandController
 			nint foreignForegroundWindow = GetLoopForeignForegroundWindow();
 			var flyout = _taskbarFlyoutPoint = GetTaskbarFlyoutAnchor(foregroundWindow);
 			UpdateTaskbarFlyoutExclusion(nowSeconds, flyout);
-			bool menuOrFlyoutOpen = _taskbarMenuOpen || HasOpenIconFlyout();
+			bool startMenuOpen = IslandWindowHost.IsStartMenuOpen;
+			bool menuOrFlyoutOpen = _taskbarMenuOpen || HasOpenIconFlyout() || startMenuOpen;
 			bool previewOpen = _taskbarPreviewController?.IsOpenOrOnScreen() == true;
 			bool ownOverlayForeground = HasOwnOverlayForeground();
 			bool captureGlass = ShouldCaptureTaskbarGlass();
@@ -142,7 +147,7 @@ internal sealed partial class IslandController
 				bool flyoutOnMonitor = flyout is { } point && RectContainsPoint(bar.MonitorBounds, point);
 				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen;
 				anyWindowDirty |= bar.UpdatePointerInteraction(nowSeconds, refreshLayout, _loopCursorValid, _loopCursor, foreignForegroundWindow, foregroundWindow);
-				bool keepBarForOverlay = ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction());
+				bool keepBarForOverlay = startMenuOpen || (ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction()));
 				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, hasVisibleIslandContent, foregroundWindow) && !flyoutOnMonitor && !keepBarForOverlay);
 				bar.SetAutoHide(_settings.TaskbarAutoHide);
 				bar.RefreshAppBarBounds();
