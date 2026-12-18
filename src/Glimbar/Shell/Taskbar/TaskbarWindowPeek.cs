@@ -17,10 +17,15 @@ internal sealed class TaskbarWindowPeek : IDisposable
 	private const uint SwpNoActivate = 0x0010u;
 	private const uint SwpNoOwnerZOrder = 0x0200u;
 	private const uint SwpAsyncWindowPos = 0x4000u;
+	private const int ExtendedStyle = -20;
+	private const long TopmostStyle = 0x8L;
+	private static readonly nint HwndTopmost = -1;
+	private static readonly nint HwndNotTopmost = -2;
 
 	private nint _handle;
 	private nint _originalAbove;
 	private bool _wasMinimized;
+	private bool _wasTopmost;
 	private bool _active;
 
 	public bool IsHoldingMinimized(nint handle) => _active && _wasMinimized && handle == _handle;
@@ -38,12 +43,24 @@ internal sealed class TaskbarWindowPeek : IDisposable
 
 		_handle = handle;
 		_wasMinimized = Win32NativeApi.IsIconic(handle);
-		_originalAbove = Win32NativeApi.GetWindow(handle, GwHwndPrev);
+		_wasTopmost = IsTopmostWindow(handle);
+		nint above = Win32NativeApi.GetWindow(handle, GwHwndPrev);
+		_originalAbove = above != 0 && (_wasTopmost || !IsTopmostWindow(above)) ? above : 0;
 		_active = true;
 		if (_wasMinimized)
 			Win32NativeApi.ShowWindowAsync(handle, SwShowNoActivate);
-		Win32NativeApi.SetWindowPos(handle, 0, 0, 0, 0, 0,
-			SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder | SwpAsyncWindowPos);
+		uint flags = SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder | SwpAsyncWindowPos;
+		if (_wasTopmost)
+		{
+			Win32NativeApi.SetWindowPos(handle, HwndTopmost, 0, 0, 0, 0, flags);
+		}
+		else
+		{
+			// A background process's plain HWND_TOP can stay behind the foreground window.
+			// The topmost round-trip promotes it to the top of the normal band.
+			Win32NativeApi.SetWindowPos(handle, HwndTopmost, 0, 0, 0, 0, flags);
+			Win32NativeApi.SetWindowPos(handle, HwndNotTopmost, 0, 0, 0, 0, flags);
+		}
 	}
 
 	public void Restore()
@@ -56,6 +73,7 @@ internal sealed class TaskbarWindowPeek : IDisposable
 
 		nint handle = _handle;
 		bool wasMinimized = _wasMinimized;
+		bool wasTopmost = _wasTopmost;
 		nint originalAbove = _originalAbove;
 		Commit();
 		if (handle == 0 || !ShellWin32Interop.IsWindow(handle))
@@ -64,8 +82,10 @@ internal sealed class TaskbarWindowPeek : IDisposable
 			return;
 		if (originalAbove != 0 && !ShellWin32Interop.IsWindow(originalAbove))
 			originalAbove = 0;
-		Win32NativeApi.SetWindowPos(handle, originalAbove, 0, 0, 0, 0,
-			SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder | SwpAsyncWindowPos);
+		uint flags = SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder | SwpAsyncWindowPos;
+		Win32NativeApi.SetWindowPos(handle, wasTopmost ? HwndTopmost : HwndNotTopmost, 0, 0, 0, 0, flags);
+		if (originalAbove != 0)
+			Win32NativeApi.SetWindowPos(handle, originalAbove, 0, 0, 0, 0, flags);
 		if (wasMinimized)
 			Win32NativeApi.ShowWindowAsync(handle, SwShowMinNoActive);
 	}
@@ -76,7 +96,11 @@ internal sealed class TaskbarWindowPeek : IDisposable
 		_handle = 0;
 		_originalAbove = 0;
 		_wasMinimized = false;
+		_wasTopmost = false;
 	}
+
+	private static bool IsTopmostWindow(nint handle) =>
+		((long)Win32NativeApi.GetWindowLongPtr(handle, ExtendedStyle) & TopmostStyle) != 0;
 
 	public void Dispose() => Restore();
 }

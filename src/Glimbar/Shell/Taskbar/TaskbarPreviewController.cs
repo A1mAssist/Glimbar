@@ -409,8 +409,8 @@ internal sealed class TaskbarPreviewController : IDisposable
 		_hoveredHit = _pressedHit = null;
 		window.SetActivationEnabled(false);
 		UpdatePeekWindow();
-		if (oldClose.HasValue)
-			SetHoveredHit(HitTestCursor());
+		// Relayout can happen while the pointer rests on a card; restore hover so peek re-arms.
+		SetHoveredHit(HitTestCursor());
 		_lastThumbnailUpdateSeconds = double.MinValue;
 		if (TaskbarActivator.LoopDebugEnabled)
 		{
