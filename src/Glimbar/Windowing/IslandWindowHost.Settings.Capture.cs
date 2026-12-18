@@ -65,48 +65,6 @@ internal static partial class IslandWindowHost
 		}
 	}
 
-	public static void ShowBorderlessCapturePrompt(AppSettings settings, Action onContinueWithoutCapture, Action onCaptureReady)
-	{
-		GetUiDispatcher().BeginInvoke((Func<Task>)(async () =>
-		{
-			Window? activeDialog = _messageDialogWindow;
-			if (activeDialog != null)
-			{
-				activeDialog.Closed += delegate
-				{
-					ShowBorderlessCapturePrompt(settings, onContinueWithoutCapture, onCaptureReady);
-				};
-			}
-			else
-			{
-				ApplyThemeSettings(settings);
-				if (BorderlessCapturePermission.IsSupported())
-				{
-					if (ShowBlockingMessageDialog("Glass and NVIDIA Instant Replay", "NVIDIA Instant Replay is on. Glimbar can keep Glass while it runs, and show the island in your recordings, if Windows lets it see the windows behind the island without a border. Windows asks you once.", "Allow", "Not now"))
-					{
-						bool permissionGranted = BorderlessCapturePermission.IsAccessGranted();
-						if (!permissionGranted)
-						{
-							permissionGranted = await BorderlessCapturePermission.RequestAccessAsync();
-						}
-						if (permissionGranted)
-						{
-							onCaptureReady();
-						}
-						else if (ShowBlockingMessageDialog("Glass in screenshots and recordings", "Windows did not allow Glimbar to capture windows without a border. You can allow it in Windows Settings, under Privacy & security, Screenshot borders.", "Open Windows Settings", "OK"))
-						{
-							BorderlessCapturePermission.OpenPrivacySettings();
-						}
-					}
-				}
-				else if (ShowBlockingMessageDialog("Glass and NVIDIA Instant Replay", "NVIDIA Instant Replay is on. While it runs, Glass can't show what's behind the island, so Glimbar uses Pure black instead. To use Glass, turn off Instant Replay in the NVIDIA overlay (Alt+Z), or choose another look.", "Choose another look", "OK"))
-				{
-					onContinueWithoutCapture();
-				}
-			}
-		}));
-	}
-
 	private static StackPanel BuildScreenshotHideSetting(AppSettings settings, Action<Func<AppSettings, AppSettings>> update)
 	{
 		ToggleSwitch hideFromCapturesToggle = new ToggleSwitch(settings.HideFromCaptures)

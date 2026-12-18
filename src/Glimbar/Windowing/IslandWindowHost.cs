@@ -31,7 +31,6 @@ internal static partial class IslandWindowHost
 	private static Window? _appSlotPickerWindow;
 	private static IReadOnlyList<InstalledApp>? _installedApps;
 	private static readonly Dictionary<string, ImageSource?> _installedAppIconCache = new(StringComparer.OrdinalIgnoreCase);
-	private static Window? _messageDialogWindow;
 	private static readonly CalculatorService _calculatorService = new(new HostCalculatorServices());
 	private static readonly WidgetWindowManager _widgetWindowManager = new(new HostWidgetWindowServices());
 	internal static Action<string, (double X, double Y)?>? WidgetPositionChanged
@@ -95,6 +94,8 @@ internal static partial class IslandWindowHost
 	private static readonly ThemeService _themeService = new(_windowIconService);
 	private static readonly WindowChromeService _windowChromeService = new(_themeService);
 	private static readonly WindowControlFactory _windowControlFactory = new(_themeService, _windowIconService);
+	private static readonly MessageDialogService _messageDialogService = new(_uiThreadService, _themeService, _windowChromeService,
+		_windowIconService, _windowControlFactory, () => _settingsWindow);
 	private static (AppSettings, SettingsContext, Action<Func<AppSettings, AppSettings>>)? _settingsContextSnapshot;
 	private static Window? _settingsWindow;
 	private static ContentControl? _settingsContentHost;
