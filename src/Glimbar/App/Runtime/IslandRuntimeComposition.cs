@@ -591,20 +591,16 @@ internal sealed class IslandRuntimeComposition
 			notifications,
 			shareSheetService);
 		capture = new CaptureCoordinator(
-			() => _settings,
-			() => _islandWindows,
-			() => IslandWindow,
-			HasVisibleFullscreenIsland,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
+			_settingsStore,
+			_islandWindows,
+			uptimeStopwatch,
 			islandMetrics.HudSeconds,
-			() => _redraw.Request(),
 			InvalidateIsland,
-			_taskbarOverlays.ResetTaskbarOverlays,
-			() => performance!.UpdatePerformanceBudget(),
+			_taskbarOverlays,
+			performance,
 			PostToMainThread,
-			notifications.Show,
-			OpenPath,
-			path => shelf.AddIncomingFile(path));
+			notifications,
+			shelf);
 		phoneShare = new PhoneShareCoordinator(
 			_settingsCoordinator,
 			shelf,
@@ -1027,6 +1023,7 @@ internal sealed class IslandRuntimeComposition
 			_widgets);
 		audio.AttachCollaborators(demo, _controlList, activity, _frameLoop.Redraw);
 		shelf.AttachCollaborators(_frameLoop.Redraw, phoneShare);
+		capture.AttachCollaborators(_frameLoop.Redraw, _display);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,

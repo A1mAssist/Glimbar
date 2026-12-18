@@ -10,6 +10,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media.Imaging;
+using Glimbar.App.Features.Diagnostics;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.Shelf;
+using Glimbar.App.Features.Taskbar;
+using Glimbar.App.Runtime;
 using Glimbar.Windowing;
 using Glimbar.Scene;
 using Glimbar.Rendering;
@@ -28,20 +34,19 @@ internal sealed class CaptureCoordinator : IDisposable
 {
 	internal static readonly bool CaptureGlassSnapshot = Environment.GetEnvironmentVariable("GLIMBAR_GLASS_SNAPSHOT") == "1";
 
-	private readonly Func<AppSettings> _settings;
-	private readonly Func<IReadOnlyList<IslandWindow>> _windows;
-	private readonly Func<IslandWindow> _primaryWindow;
-	private readonly Func<bool> _hasVisibleFullscreenIsland;
-	private readonly Func<double> _uptimeSeconds;
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly IReadOnlyList<IslandWindow> _windows;
+	private readonly Stopwatch _uptimeStopwatch;
 	private readonly float _hudSeconds;
-	private readonly Action _requestRedraw;
 	private readonly Action _invalidateIsland;
-	private readonly Action _resetTaskbarOverlays;
-	private readonly Action _updatePerformanceBudget;
+	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
+	private readonly PerformanceDiagnosticsCoordinator _performance;
 	private readonly Action<Action> _postToMainThread;
-	private readonly Action<string, string, Action?, float, NoticeGlyph> _showNotification;
-	private readonly Action<string> _openPath;
-	private readonly Action<string> _addShelfFile;
+	private readonly NotificationCoordinator _notifications;
+	private readonly ShelfCoordinator _shelf;
+	// Built after this coordinator; capture callbacks only run once the lifecycle starts.
+	private RedrawRequest _redraw = null!;
+	private DisplayCoordinator _display = null!;
 
 	private readonly CaptureLibraryWatcher _captureLibraryWatcher = new();
 	private readonly ScreenRecorder _screenRecorder;
@@ -65,36 +70,34 @@ internal sealed class CaptureCoordinator : IDisposable
 	private string _screenshotSessionDescription = "";
 
 	internal CaptureCoordinator(
-		Func<AppSettings> settings,
-		Func<IReadOnlyList<IslandWindow>> windows,
-		Func<IslandWindow> primaryWindow,
-		Func<bool> hasVisibleFullscreenIsland,
-		Func<double> uptimeSeconds,
+		RuntimeSettingsStore settingsStore,
+		IReadOnlyList<IslandWindow> windows,
+		Stopwatch uptimeStopwatch,
 		float hudSeconds,
-		Action requestRedraw,
 		Action invalidateIsland,
-		Action resetTaskbarOverlays,
-		Action updatePerformanceBudget,
+		TaskbarOverlayCoordinator taskbarOverlays,
+		PerformanceDiagnosticsCoordinator performance,
 		Action<Action> postToMainThread,
-		Action<string, string, Action?, float, NoticeGlyph> showNotification,
-		Action<string> openPath,
-		Action<string> addShelfFile)
+		NotificationCoordinator notifications,
+		ShelfCoordinator shelf)
 	{
-		_settings = settings;
+		_settingsStore = settingsStore;
 		_windows = windows;
-		_primaryWindow = primaryWindow;
-		_hasVisibleFullscreenIsland = hasVisibleFullscreenIsland;
-		_uptimeSeconds = uptimeSeconds;
+		_uptimeStopwatch = uptimeStopwatch;
 		_hudSeconds = hudSeconds;
-		_requestRedraw = requestRedraw;
 		_invalidateIsland = invalidateIsland;
-		_resetTaskbarOverlays = resetTaskbarOverlays;
-		_updatePerformanceBudget = updatePerformanceBudget;
+		_taskbarOverlays = taskbarOverlays;
+		_performance = performance;
 		_postToMainThread = postToMainThread;
-		_showNotification = showNotification;
-		_openPath = openPath;
-		_addShelfFile = addShelfFile;
-		_screenRecorder = new ScreenRecorder(uptimeSeconds);
+		_notifications = notifications;
+		_shelf = shelf;
+		_screenRecorder = new ScreenRecorder(() => _uptimeStopwatch.Elapsed.TotalSeconds);
+	}
+
+	internal void AttachCollaborators(RedrawRequest redraw, DisplayCoordinator display)
+	{
+		_redraw = redraw;
+		_display = display;
 	}
 
 	internal bool IsRecording => _screenRecorder.IsRecording();
@@ -123,14 +126,14 @@ internal sealed class CaptureCoordinator : IDisposable
 		StartCaptureLibraryWatchers();
 		_screenRecorder.AudioWarning += (string recordingError) =>
 		{
-			_showNotification(GlimbarLocalization.Translate("Recording"), recordingError, null, 0f, NoticeGlyph.Warning);
+			_notifications.Show(GlimbarLocalization.Translate("Recording"), recordingError, null, 0f, NoticeGlyph.Warning);
 		};
 		_screenRecorder.RecordingCompleted += (string recordingPath, string? error) =>
 		{
 			_captureLibraryWatcher.Refresh();
 			if (error != null)
 			{
-				_showNotification(GlimbarLocalization.Translate("Recording failed"), error, null, 0f, NoticeGlyph.Warning);
+				_notifications.Show(GlimbarLocalization.Translate("Recording failed"), error, null, 0f, NoticeGlyph.Warning);
 			}
 			else
 			{
@@ -153,14 +156,14 @@ internal sealed class CaptureCoordinator : IDisposable
 		_captureLibraryWatcher.SetInProgressPathProvider(() => _screenRecorder.IsRecording() ? _screenRecorder.OutputPath : null);
 		_captureLibraryWatcher.Changed += () =>
 		{
-			_requestRedraw();
+			_redraw.Request();
 			_invalidateIsland();
 		};
 		_captureLibraryWatcher.FilesChanged += () =>
 		{
 			_postToMainThread(() =>
 			{
-				foreach (IslandWindow item in _windows())
+				foreach (IslandWindow item in _windows)
 				{
 					CaptureKind? captureKind = item.PanelController.ActiveCaptureKind;
 					if (captureKind.HasValue)
@@ -190,7 +193,7 @@ internal sealed class CaptureCoordinator : IDisposable
 				}
 				window.PanelController.SetCaptureTarget(hit.Index, count);
 				window.PanelController.SelectCapture(hit.Index);
-				_requestRedraw();
+				_redraw.Request();
 				_invalidateIsland();
 				return true;
 			}
@@ -208,9 +211,9 @@ internal sealed class CaptureCoordinator : IDisposable
 		window.PanelController.OpenCaptures(CaptureKind.Recording);
 		if (!window.IsOpen)
 		{
-			window.SetOpenWithGracePeriod(true, _uptimeSeconds(), "a recording that ended (its Recordings screen)");
+			window.SetOpenWithGracePeriod(true, _uptimeStopwatch.Elapsed.TotalSeconds, "a recording that ended (its Recordings screen)");
 		}
-		_requestRedraw();
+		_redraw.Request();
 		_invalidateIsland();
 		return true;
 	}
@@ -321,7 +324,7 @@ internal sealed class CaptureCoordinator : IDisposable
 					}
 					else
 					{
-						_openPath(selectedCapture.Path);
+						NotificationCoordinator.OpenPath(selectedCapture.Path);
 					}
 				}
 				break;
@@ -329,7 +332,7 @@ internal sealed class CaptureCoordinator : IDisposable
 				BeginCapture(window, valueOrDefault);
 				break;
 		}
-		_requestRedraw();
+		_redraw.Request();
 	}
 
 	internal void BeginCapture(IslandWindow window, CaptureKind kind)
@@ -387,7 +390,7 @@ internal sealed class CaptureCoordinator : IDisposable
 	{
 		bool includeInScreenshot = SyncScreenshotKeyHook(captureGlass);
 		var input = new IslandCaptureInput(
-			HideChosen: _settings().HideFromCaptures,
+			HideChosen: _settingsStore.Current.HideFromCaptures,
 			GlassReadsScreen: captureGlass && !snapshotSettled && !WindowCaptureService.IsWindowCaptureEnabled(),
 			OwnShotActive: Volatile.Read(in _captureInProgress) > 0,
 			OwnRecording: _screenRecorder.IsRecording(),
@@ -400,7 +403,7 @@ internal sealed class CaptureCoordinator : IDisposable
 		if (excludeFromCapture != _captureExclusionEnabled)
 		{
 			_captureExclusionEnabled = excludeFromCapture;
-			foreach (IslandWindow window in _windows())
+			foreach (IslandWindow window in _windows)
 				window.SetExcludedFromCapture(excludeFromCapture);
 		}
 		PublishScreenshotHookState();
@@ -429,7 +432,7 @@ internal sealed class CaptureCoordinator : IDisposable
 			AppLogger.Log($"Screenshot session: ended ({_screenshotSessionDescription}); waiting for the pointer to leave");
 			_screenshotSessionDescription = "";
 		}
-		foreach (IslandWindow window in _windows())
+		foreach (IslandWindow window in _windows)
 		{
 			window.SetScreenshotSessionActive(active);
 		}
@@ -441,13 +444,13 @@ internal sealed class CaptureCoordinator : IDisposable
 		{
 			return;
 		}
-		foreach (IslandWindow item in _windows())
+		foreach (IslandWindow item in _windows)
 		{
 			item.CloseUntilPointerLeaves();
 		}
 		_lastCaptureKind = kind;
-		_captureRequestedAt = _uptimeSeconds();
-		_updatePerformanceBudget();
+		_captureRequestedAt = _uptimeStopwatch.Elapsed.TotalSeconds;
+		_performance.UpdatePerformanceBudget();
 		_invalidateIsland();
 		Task.Delay(TimeSpan.FromSeconds(1.55)).ContinueWith(delegate
 		{
@@ -490,7 +493,7 @@ internal sealed class CaptureCoordinator : IDisposable
 			catch (Exception ex)
 			{
 				AppLogger.Log("Screenshot failed: " + ex.Message);
-				_showNotification(GlimbarLocalization.Translate("Screenshot failed"), ex.Message, null, 0f, NoticeGlyph.Warning);
+				_notifications.Show(GlimbarLocalization.Translate("Screenshot failed"), ex.Message, null, 0f, NoticeGlyph.Warning);
 			}
 		}
 
@@ -524,25 +527,25 @@ internal sealed class CaptureCoordinator : IDisposable
 		string text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Glimbar");
 		if (!_screenRecorder.TryStartRecording(text, out string recordingError))
 		{
-			_showNotification(GlimbarLocalization.Translate("Recording"), recordingError, null, 0f, NoticeGlyph.Warning);
+			_notifications.Show(GlimbarLocalization.Translate("Recording"), recordingError, null, 0f, NoticeGlyph.Warning);
 		}
-		_updatePerformanceBudget();
+		_performance.UpdatePerformanceBudget();
 		if (_screenRecorder.IsRecording() && IslandCapturePolicy.ShouldShowGlassCaptureWarning(_captureInput.HideChosen, _captureInput.GlassReadsScreen, _captureWarningShown))
 		{
 			_captureWarningShown = true;
-			_showNotification(GlimbarLocalization.Translate("Recording"), GetCaptureGlassWarning(), null, 0f, NoticeGlyph.Warning);
+			_notifications.Show(GlimbarLocalization.Translate("Recording"), GetCaptureGlassWarning(), null, 0f, NoticeGlyph.Warning);
 		}
 	}
 
 	private bool SyncScreenshotKeyHook(bool enabled)
 	{
-		bool includeInScreenshot = (_currentCapturePhase = Volatile.Read(in _requestedCapturePhase)) == 2 && !_settings().HideFromCaptures;
+		bool includeInScreenshot = (_currentCapturePhase = Volatile.Read(in _requestedCapturePhase)) == 2 && !_settingsStore.Current.HideFromCaptures;
 		if (CaptureExclusionState.SetScreenshotActive(includeInScreenshot))
 		{
-			_resetTaskbarOverlays();
+			_taskbarOverlays.ResetTaskbarOverlays();
 			UiDispatcher.Post(CaptureExclusionState.RefreshExcludedWindowAffinities);
 		}
-		_screenshotHookEnabled = enabled && !WindowCaptureService.IsWindowCaptureEnabled() && !_settings().HideFromCaptures && !_hasVisibleFullscreenIsland() && !CaptureGlassSnapshot;
+		_screenshotHookEnabled = enabled && !WindowCaptureService.IsWindowCaptureEnabled() && !_settingsStore.Current.HideFromCaptures && !_display.HasVisibleFullscreenIsland() && !CaptureGlassSnapshot;
 		if (_screenshotHookEnabled && _screenshotKeyHook == null)
 		{
 			_screenshotKeyHook = new ScreenshotKeyHook(() => _screenshotHookEnabled && Volatile.Read(in _requestedCapturePhase) == 0, TriggerScreenshotCapture);
@@ -618,11 +621,11 @@ internal sealed class CaptureCoordinator : IDisposable
 
 	private void ShowCaptureSavedNotice(string path, string label, string folder)
 	{
-		if (_settings().CapturesToShelf)
+		if (_settingsStore.Current.CapturesToShelf)
 		{
-			_addShelfFile(path);
+			_shelf.AddIncomingFile(path);
 		}
-		if (folder == "Videos\\Glimbar" && OpenRecordingLauncher(_primaryWindow()))
+		if (folder == "Videos\\Glimbar" && OpenRecordingLauncher(_windows[0]))
 		{
 			return;
 		}
@@ -637,9 +640,9 @@ internal sealed class CaptureCoordinator : IDisposable
 			string savedMessage = showGlassWarning ? GetCaptureGlassWarning() : text.Length > 0
 				? GlimbarLocalization.TranslateFormat("{0}, in {1}. Click to open.", text, folder)
 				: GlimbarLocalization.TranslateFormat("In {0}. Click to open.", folder);
-			_showNotification(GlimbarLocalization.TranslateFormat("{0} saved", GlimbarLocalization.Translate(label)), savedMessage, () =>
+			_notifications.Show(GlimbarLocalization.TranslateFormat("{0} saved", GlimbarLocalization.Translate(label)), savedMessage, () =>
 			{
-				_openPath(path);
+				NotificationCoordinator.OpenPath(path);
 			}, _hudSeconds + 4f, NoticeGlyph.Camera);
 		});
 	}
@@ -665,7 +668,7 @@ internal sealed class CaptureCoordinator : IDisposable
 				System.Windows.Clipboard.SetDataObject(dataObject, copy: true);
 				_postToMainThread(() =>
 				{
-					_showNotification(GlimbarLocalization.Translate("Copied"), Path.GetFileName(item.Path), null, 0f, NoticeGlyph.Camera);
+					_notifications.Show(GlimbarLocalization.Translate("Copied"), Path.GetFileName(item.Path), null, 0f, NoticeGlyph.Camera);
 				});
 			}
 			catch (Exception exception) when (exception is COMException or IOException or NotSupportedException or UriFormatException)
@@ -673,7 +676,7 @@ internal sealed class CaptureCoordinator : IDisposable
 				AppLogger.Log("Copy capture: " + exception.Message);
 				_postToMainThread(() =>
 				{
-					_showNotification(GlimbarLocalization.Translate("Could not copy"), exception.Message, null, 0f, NoticeGlyph.Warning);
+					_notifications.Show(GlimbarLocalization.Translate("Could not copy"), exception.Message, null, 0f, NoticeGlyph.Warning);
 				});
 			}
 		});
