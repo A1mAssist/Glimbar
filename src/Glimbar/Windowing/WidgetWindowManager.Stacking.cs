@@ -108,15 +108,15 @@ internal sealed partial class WidgetWindowManager
 	{
 		if (_widgetWindows.Count == 0 || UseWpfTopmostForWidgets)
 		{
-			ShellWindowWatcher.Stop();
+			_shellWatcher.Stop();
 			return;
 		}
 		if (!_shellWatcherHooked)
 		{
 			_shellWatcherHooked = true;
-			ShellWindowWatcher.WindowShown += ScheduleWindowRefresh;
+			_shellWatcher.WindowShown += ScheduleWindowRefresh;
 		}
-		ShellWindowWatcher.Start();
+		_shellWatcher.Start();
 	}
 
 	private void ScheduleWindowRefresh(nint hWnd)

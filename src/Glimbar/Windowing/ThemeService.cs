@@ -42,6 +42,8 @@ internal sealed partial class ThemeService
 	private bool _lightSurface;
 	private double _uiScale = 1.0;
 	private ChromaFinish? _chromaFinish;
+	private ToggleTheme _toggleTheme = ToggleTheme.CreateDefault();
+	private CompactSliderTheme _compactSliderTheme = CompactSliderTheme.CreateDefault();
 
 	internal ThemeService(WindowIconService iconService)
 	{
@@ -75,6 +77,8 @@ internal sealed partial class ThemeService
 	internal bool LightSurface => _lightSurface;
 	internal double UiScale => _uiScale;
 	internal ChromaFinish? ChromaFinish => _chromaFinish;
+	internal ToggleTheme ToggleTheme => _toggleTheme;
+	internal CompactSliderTheme CompactSliderTheme => _compactSliderTheme;
 
 	internal void ApplyThemeSettings(AppSettings settings)
 	{
@@ -139,8 +143,16 @@ internal sealed partial class ThemeService
 		_rowSelectedBackgroundBrush = OverlayBrush((byte)(lightSurface ? 20 : 26));
 		_rowSubtleBackgroundBrush = OverlayBrush(8);
 		_rowBorderBrush = OverlayBrush((byte)(lightSurface ? 31 : 38));
-		ToggleSwitch.ApplyTheme(lightSurface);
-		CompactSlider.SetDarkTheme(lightSurface);
+		_toggleTheme = _toggleTheme with
+		{
+			UncheckedBorder = ToggleTheme.CreateBrush((byte)(lightSurface ? 199 : 58), (byte)(lightSurface ? 198 : 58), (byte)(lightSurface ? 194 : 64)),
+			UncheckedThumb = ToggleTheme.CreateBrush((byte)(lightSurface ? 142 : 125), (byte)(lightSurface ? 140 : 123), (byte)(lightSurface ? 136 : 118))
+		};
+		Color sliderOverlay = lightSurface ? Colors.Black : Color.FromRgb(239, 237, 232);
+		Brush sliderTrack = CreateArgbBrush(sliderOverlay.R, sliderOverlay.G, sliderOverlay.B, 36);
+		Pen sliderThumb = new(CreateRgbBrush((byte)(lightSurface ? 255 : 12), (byte)(lightSurface ? 255 : 12), (byte)(lightSurface ? 255 : 14)), 3.0);
+		sliderThumb.Freeze();
+		_compactSliderTheme = _compactSliderTheme with { Track = sliderTrack, ThumbPen = sliderThumb };
 		_lightSurface = lightSurface;
 	}
 
@@ -151,8 +163,18 @@ internal sealed partial class ThemeService
 		_onAccentTextBrush = _themeBackgroundBrush;
 		_toggleOnTrackBrush = (_lightSurface ? CreateRgbBrush(58, 58, 60) : CreateRgbBrush(220, 217, 210));
 		_toggleOnTextBrush = _themeBackgroundBrush;
-		ToggleSwitch.ApplyAccentColors(_themeForegroundColor, _themeBackgroundColor);
-		CompactSlider.SetAccentColor(_themeForegroundColor);
+		bool lightAccentThumb = 0.299 * _themeForegroundColor.R + 0.587 * _themeForegroundColor.G + 0.114 * _themeForegroundColor.B > 150.0;
+		_toggleTheme = _toggleTheme with
+		{
+			CheckedTrack = CreateRgbBrush(_themeForegroundColor.R, _themeForegroundColor.G, _themeForegroundColor.B),
+			CheckedThumb = lightAccentThumb
+				? CreateRgbBrush(_themeBackgroundColor.R, _themeBackgroundColor.G, _themeBackgroundColor.B)
+				: Brushes.White
+		};
+		_compactSliderTheme = _compactSliderTheme with
+		{
+			Accent = CreateRgbBrush(_themeForegroundColor.R, _themeForegroundColor.G, _themeForegroundColor.B)
+		};
 	}
 
 	internal Color ResolveThemeColor(string theme, string colorKey, string? customAccent = null)

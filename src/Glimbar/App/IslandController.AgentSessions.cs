@@ -271,7 +271,7 @@ internal sealed partial class IslandController
 			return;
 
 		string description = GetAgentReplyPreview(_activeAgentSummary?.Reply);
-		IslandWindowHost.ShowTextInputDialog(_settings, IslandRenderer.GetAgentDisplayName(session), description, reply =>
+		WindowServices.TextEditor.ShowTextInputDialog(_settings, IslandRenderer.GetAgentDisplayName(session), description, reply =>
 			PostToMainThread(() =>
 			{
 				// The original session may have started asking a question while the dialog was open.

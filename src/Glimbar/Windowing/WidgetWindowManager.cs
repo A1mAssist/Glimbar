@@ -16,9 +16,10 @@ using Glimbar.Rendering;
 
 namespace Glimbar.Windowing;
 
-internal sealed partial class WidgetWindowManager
+internal sealed partial class WidgetWindowManager : IWidgetPlacementService
 {
 	private readonly IWidgetWindowServices _services;
+	private readonly ShellWindowWatcher _shellWatcher = new();
 	private readonly Dictionary<string, WidgetContextMenu> _widgetContexts = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, Window> _widgetWindows = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, TilePicture> _tilePictures = new(StringComparer.Ordinal);
@@ -66,6 +67,10 @@ internal sealed partial class WidgetWindowManager
 	}
 
 	internal string ClockStyle { get; set; } = "world";
+
+	public string DayClockColor { get; set; } = "white";
+
+	public string DayClockStyle { get; set; } = "classic";
 
 	public void SyncDesktopWidgets(IReadOnlyList<DesktopWidget> widgets,
 		Action<DesktopWidget> onMenuAction, Action<string> onMenuOpen, Action<string, Hit> onHit,

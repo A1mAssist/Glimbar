@@ -73,7 +73,7 @@ internal sealed partial class IslandController
 		{
 			_powerRowOverride = "plans";
 			_pendingSettingsUpdates.Enqueue(current => current with { PowerRow = "plans" });
-			IslandWindowHost.SelectPowerPlanRow("plans");
+			WindowServices.Settings.SelectPowerPlanRow("plans");
 		}
 		RebuildPowerPlanRow();
 		if (_controlListKind == ControlListKind.PowerPlans)

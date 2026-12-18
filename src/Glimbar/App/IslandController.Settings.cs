@@ -57,13 +57,13 @@ internal sealed partial class IslandController
 
 	private void OpenSettingsSection(string section, string item)
 	{
-		IslandWindowHost.PendingSettingsTarget = (section, item);
+		WindowServices.Settings.PendingSettingsTarget = (section, item);
 		OpenSettingsWindow();
 	}
 
 	private void OpenSettingsWindow()
 	{
-		IslandWindowHost.ShowSettingsWindow(_settings, CreateSettingsContext(), QueueSettingsEdit);
+		WindowServices.Settings.ShowSettingsWindow(_settings, CreateSettingsContext(), QueueSettingsEdit);
 	}
 
 	private void QueueSettingsEdit(Func<AppSettings, AppSettings> edit)
@@ -97,7 +97,7 @@ internal sealed partial class IslandController
 		QueueSettingsSave();
 		if (shuttingDown) return;
 		ApplySettings(updated, previous);
-		IslandWindowHost.PushSettings(updated);
+		WindowServices.Settings.PushSettings(updated);
 	}
 
 	private float ComputeRevealWidth(AppSettings settings, float scale)
@@ -187,7 +187,7 @@ internal sealed partial class IslandController
 		TimeFormatSetting.TimeFormatMode = TimeFormatSetting.ParseMode(settings.TimeFormat);
 		WeatherStyleSetting.Style = WeatherStyleSetting.ParseStyle(settings.WeatherLook);
 		// The window thread needs the face before it creates the initial placeholder and menu.
-		IslandWindowHost.ClockStyle = WidgetTypeRules.NormalizeClockStyle(settings.ClockStyle);
+		WindowServices.Widgets.ClockStyle = WidgetTypeRules.NormalizeClockStyle(settings.ClockStyle);
 		if (previous is null || settings.DesktopWidgets != previous.DesktopWidgets)
 		{
 			RestoreDesktopWidgets();
@@ -195,7 +195,7 @@ internal sealed partial class IslandController
 		InvalidateDesktopWidgetRenderCache();
 		if (previous is not null && (settings.Todos != previous.Todos || settings.DesktopWidgets != previous.DesktopWidgets || settings.Reminders != previous.Reminders))
 		{
-			IslandWindowHost.RefreshSettingsSnapshot(snapshot => snapshot with
+			WindowServices.Settings.RefreshSettingsSnapshot(snapshot => snapshot with
 			{
 				Todos = settings.Todos,
 				DesktopWidgets = settings.DesktopWidgets,
@@ -302,9 +302,9 @@ internal sealed partial class IslandController
 			_phoneShare.RefreshClipboard();
 		_shelfService.IsDropEnabled = settings.ShelfEnabled;
 		_calendarSubscriptionService.SetSubscriptionSource(settings.CalendarIcsUrl);
-		IslandWindowHost.DayClockColor = DatePartFormatter.NormalizeColor(settings.DayClockColor);
-		IslandWindowHost.DayClockStyle = DatePartFormatter.NormalizeStyle(settings.DayClockStyle);
-		IslandWindowHost.WidgetsLocked = settings.LockDesktopWidgets;
+		WindowServices.Widgets.DayClockColor = DatePartFormatter.NormalizeColor(settings.DayClockColor);
+		WindowServices.Widgets.DayClockStyle = DatePartFormatter.NormalizeStyle(settings.DayClockStyle);
+		WindowServices.Widgets.WidgetsLocked = settings.LockDesktopWidgets;
 		_weatherService.SetAirQualityEnabled(IsWidgetEnabled(settings, WidgetTiles.Air));
 		_connectivityMonitor.Host = settings.PingHost;
 		if (settings.SitesWatch != previous?.SitesWatch)
@@ -342,7 +342,7 @@ internal sealed partial class IslandController
 		if (previous is null || !settings.Hotkeys.SequenceEqual(previous.Hotkeys))
 		{
 			var results = _globalHotkeyService.RegisterHotkeys(ActiveHotkeys(settings));
-			IslandWindowHost.RefreshHotkeyRegistrationResults(results);
+			WindowServices.Settings.RefreshHotkeyRegistrationResults(results);
 		}
 	}
 
@@ -375,7 +375,7 @@ internal sealed partial class IslandController
 	{
 		if (SurfaceSafetyGuard.ConsumeLastFailure() != null)
 		{
-			IslandWindowHost.ShowInformationDialog(_settings, "Back to Black", "Glimbar closed while using a see-through surface, so it's back to Black. You can try it again in Settings > Appearance.");
+			WindowServices.Dialogs.ShowInformationDialog(_settings, "Back to Black", "Glimbar closed while using a see-through surface, so it's back to Black. You can try it again in Settings > Appearance.");
 		}
 	}
 
@@ -383,7 +383,7 @@ internal sealed partial class IslandController
 	{
 		if (WallpaperSafetyGuard.DisabledAfterCrash)
 		{
-			IslandWindowHost.ShowInformationDialog(_settings, GlimbarLocalization.Translate("Live wallpaper turned off"),
+			WindowServices.Dialogs.ShowInformationDialog(_settings, GlimbarLocalization.Translate("Live wallpaper turned off"),
 				GlimbarLocalization.Translate("Glimbar closed while starting the wallpaper. If you use the NVIDIA overlay, disable Game Filters and Photo Mode in the NVIDIA app. Try again in Settings > Desktop visuals."));
 		}
 	}
@@ -394,6 +394,6 @@ internal sealed partial class IslandController
 		_settings = settings;
 		QueueSettingsSave();
 		ApplySettings(settings, previous);
-		IslandWindowHost.PushSettings(settings);
+		WindowServices.Settings.PushSettings(settings);
 	}
 }

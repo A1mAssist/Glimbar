@@ -38,7 +38,7 @@ internal sealed partial class IslandController
 		{
 			window.CloseUntilPointerLeaves();
 		}
-		IslandWindowHost.ShowAppSlotPicker(_settings, GlimbarLocalization.TranslateFormat("Slot {0}", index + 1), (string selectedPath) =>
+		WindowServices.ApplicationPicker.ShowAppSlotPicker(_settings, GlimbarLocalization.TranslateFormat("Slot {0}", index + 1), (string selectedPath) =>
 		{
 			_pendingSettingsUpdates.Enqueue((AppSettings appSettings) =>
 			{

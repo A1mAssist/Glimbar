@@ -12,20 +12,8 @@ namespace Glimbar.Windowing;
 
 internal sealed class ToggleSwitch : ToggleButton
 {
-	private static Brush _checkedTrackBrush = CreateBrush(10, 132, byte.MaxValue);
-
-	private static readonly Brush _uncheckedTrackBrush = Brushes.Transparent;
-
-	private static Brush _uncheckedBorderBrush = CreateBrush(58, 58, 64);
-
-	private static Effect? _checkedGlowEffect;
-
-	private static Brush _checkedThumbBrush = Brushes.White;
-
-	private static Brush _uncheckedThumbBrush = CreateBrush(125, 123, 118);
-
 	private static readonly Duration _thumbAnimationDuration = new Duration(TimeSpan.FromMilliseconds(160L));
-	[ThreadStatic] private static ControlTemplate? _template;
+	private readonly ToggleTheme _theme;
 
 	private const double ThumbTravel = 20.0;
 
@@ -39,21 +27,9 @@ internal sealed class ToggleSwitch : ToggleButton
 
 	public event Action<bool>? Toggled;
 
-	public static void ApplyTheme(bool isDark)
+	public ToggleSwitch(bool isChecked, ToggleTheme? theme = null)
 	{
-		_uncheckedBorderBrush = (isDark ? CreateBrush(199, 198, 194) : CreateBrush(58, 58, 64));
-		_uncheckedThumbBrush = (isDark ? CreateBrush(142, 140, 136) : CreateBrush(125, 123, 118));
-	}
-
-	public static void ApplyAccentColors(Color accentColor, Color contrastColor)
-	{
-		_checkedTrackBrush = CreateBrush(accentColor.R, accentColor.G, accentColor.B);
-		_checkedGlowEffect = null;
-		_checkedThumbBrush = ((0.299 * (double)(int)accentColor.R + 0.587 * (double)(int)accentColor.G + 0.114 * (double)(int)accentColor.B > 150.0) ? CreateBrush(contrastColor.R, contrastColor.G, contrastColor.B) : Brushes.White);
-	}
-
-	public ToggleSwitch(bool isChecked)
-	{
+		_theme = theme ?? ToggleTheme.CreateDefault();
 		Width = 46.0;
 		Height = 26.0;
 		Cursor = Cursors.Hand;
@@ -61,7 +37,7 @@ internal sealed class ToggleSwitch : ToggleButton
 		BorderThickness = new Thickness(0.0);
 		Focusable = true;
 		IsChecked = isChecked;
-		Template = _template ??= CreateSwitchTemplate();
+		Template = CreateSwitchTemplate();
 		Checked += delegate
 		{
 			HandleToggled(true);
@@ -111,13 +87,13 @@ internal sealed class ToggleSwitch : ToggleButton
 	{
 		if (_trackBorder != null)
 		{
-			_trackBorder.Background = (isChecked ? _checkedTrackBrush : _uncheckedTrackBrush);
-			_trackBorder.BorderBrush = (isChecked ? _checkedTrackBrush : _uncheckedBorderBrush);
-			_trackBorder.Effect = (isChecked ? _checkedGlowEffect : null);
+			_trackBorder.Background = (isChecked ? _theme.CheckedTrack : Brushes.Transparent);
+			_trackBorder.BorderBrush = (isChecked ? _theme.CheckedTrack : _theme.UncheckedBorder);
+			_trackBorder.Effect = null;
 		}
 		if (_thumb != null)
 		{
-			_thumb.Fill = (isChecked ? _checkedThumbBrush : _uncheckedThumbBrush);
+			_thumb.Fill = (isChecked ? _theme.CheckedThumb : _theme.UncheckedThumb);
 		}
 		if (_thumbTransform != null)
 		{
@@ -150,7 +126,7 @@ internal sealed class ToggleSwitch : ToggleButton
 		knob.SetValue(FrameworkElement.MarginProperty, new Thickness(3.0, 0.0, 0.0, 0.0));
 		FrameworkElementFactory track = new FrameworkElementFactory(typeof(Border), "Track");
 		track.SetValue(Border.CornerRadiusProperty, new CornerRadius(13.0));
-		track.SetValue(Border.BackgroundProperty, _uncheckedTrackBrush);
+		track.SetValue(Border.BackgroundProperty, Brushes.Transparent);
 		// OnApplyTemplate applies the current theme to this switch's own parts.
 		track.SetValue(Border.BorderThicknessProperty, new Thickness(1.0));
 		track.AppendChild(knob);
@@ -158,12 +134,5 @@ internal sealed class ToggleSwitch : ToggleButton
 		{
 			VisualTree = track
 		};
-	}
-
-	private static Brush CreateBrush(byte red, byte green, byte blue)
-	{
-		SolidColorBrush brush = new SolidColorBrush(Color.FromRgb(red, green, blue));
-		brush.Freeze();
-		return brush;
 	}
 }

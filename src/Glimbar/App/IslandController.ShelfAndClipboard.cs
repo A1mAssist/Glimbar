@@ -163,7 +163,7 @@ internal sealed partial class IslandController
 		_pendingSettingsUpdates.Enqueue((AppSettings appSettings) =>
 		{
 			IReadOnlyList<Snippet> readOnlyList = update(appSettings.Snippets);
-			IslandWindowHost.RefreshClipboardSnippets(readOnlyList);
+			WindowServices.Settings.RefreshClipboardSnippets(readOnlyList);
 			return appSettings with { Snippets = readOnlyList };
 		});
 		InvalidateIsland();

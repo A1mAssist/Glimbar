@@ -12,6 +12,8 @@ namespace Glimbar.Platform.Graphics;
 
 internal sealed class SnowRenderer : IDisposable
 {
+	private readonly Func<nint, bool>? _isOwnedTileWindow;
+
 	private struct SnowPileCell
 	{
 		public float X;
@@ -200,8 +202,9 @@ internal sealed class SnowRenderer : IDisposable
 
 	public double LastVisibilityCheckSeconds { get; private set; } = double.NegativeInfinity;
 
-	public SnowRenderer(NativeRect screenBounds, Random random)
+	public SnowRenderer(NativeRect screenBounds, Random random, Func<nint, bool>? isOwnedTileWindow = null)
 	{
+		_isOwnedTileWindow = isOwnedTileWindow;
 		this.ScreenBounds = screenBounds;
 		_drawFrameAction = DrawFrameCanvas;
 		_screenWidth = screenBounds.Right - screenBounds.Left;
@@ -275,7 +278,7 @@ internal sealed class SnowRenderer : IDisposable
 		{
 			for (int loopIndex = 0; loopIndex < 4; loopIndex++)
 			{
-				if (SnowSimulation.IsDesktopOrWidgetWindow(Win32NativeApi.GetAncestor(Win32NativeApi.WindowFromPoint(new PixelPoint
+				if (IsDesktopOrWidgetWindow(Win32NativeApi.GetAncestor(Win32NativeApi.WindowFromPoint(new PixelPoint
 				{
 					X = ScreenBounds.Left + (int)((double)_screenWidth * ((double)loopIndex + 0.5) / 4.0),
 					Y = ScreenBounds.Top + (int)((double)_screenHeight * ((double)index + 0.5) / 4.0)
@@ -286,6 +289,18 @@ internal sealed class SnowRenderer : IDisposable
 			}
 		}
 		return false;
+	}
+
+	private bool IsDesktopOrWidgetWindow(nint hwnd)
+	{
+		if (hwnd == 0)
+			return false;
+		if (_isOwnedTileWindow?.Invoke(hwnd) == true)
+			return true;
+		char[] classBuffer = new char[32];
+		int length = Win32NativeApi.GetClassName(hwnd, classBuffer, classBuffer.Length);
+		ReadOnlySpan<char> className = classBuffer.AsSpan(0, Math.Max(0, length));
+		return className.SequenceEqual("Progman") || className.SequenceEqual("WorkerW");
 	}
 
 	public bool UpdateSimulation(float deltaSeconds, float timeSeconds, IReadOnlyList<SnowLedge> ledges, IReadOnlyList<SnowBar> bars, PixelPoint? cursorPosition, Vector2 cursorVelocity, Random random, bool reduceMotion)
@@ -335,7 +350,7 @@ internal sealed class SnowRenderer : IDisposable
 			PixelPoint position = screenCursor.GetValueOrDefault();
 			if (position.X >= ScreenBounds.Left && position.X < ScreenBounds.Right && position.Y >= ScreenBounds.Top && position.Y < ScreenBounds.Bottom)
 			{
-				if (!SnowSimulation.IsDesktopOrWidgetWindow(Win32NativeApi.GetAncestor(Win32NativeApi.WindowFromPoint(position), 2u)))
+				if (!IsDesktopOrWidgetWindow(Win32NativeApi.GetAncestor(Win32NativeApi.WindowFromPoint(position), 2u)))
 				{
 					return null;
 				}

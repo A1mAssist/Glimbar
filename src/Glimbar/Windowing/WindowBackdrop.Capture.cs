@@ -91,7 +91,7 @@ internal sealed partial class WindowBackdrop
 			{
 				return null;
 			}
-			if (IslandWindowHost.ShowGarland)
+			if (_showGarland())
 			{
 				DrawGarland(surface.Canvas, bounds, scale);
 			}

@@ -15,12 +15,15 @@ namespace Glimbar.Windowing;
 internal sealed partial class WindowChromeService : IDisposable
 {
 	private readonly ThemeService _theme;
+	private readonly Func<nint, bool> _isWindowHitTestable;
+	private readonly ChromaShaderService _chromaShaders = new();
 	private readonly RoutedEventHandler _loadedHandler;
 	private bool _loadedClassHandlerRegistered;
 
-	internal WindowChromeService(ThemeService theme)
+	internal WindowChromeService(ThemeService theme, Func<nint, bool>? isWindowHitTestable = null)
 	{
 		_theme = theme;
+		_isWindowHitTestable = isWindowHitTestable ?? (_ => false);
 		_loadedHandler = OnElementLoaded;
 	}
 
@@ -126,16 +129,16 @@ internal sealed partial class WindowChromeService : IDisposable
 		};
 		if (_theme.ChromaFinish is { } finish)
 		{
-			ChromaWindowHost.Attach(border, finish, 8.0);
+			ChromaWindowHost.Attach(border, finish, 8.0, _isWindowHitTestable, _chromaShaders);
 		}
 		window.Content = border;
 		if (useCustomCorners)
 		{
-			WindowBackdrop.AttachWithCornerRadius(window, border, 0.0, _theme.GetSurfaceColor(), _theme.GlassEnabled, 8.0);
+			WindowBackdrop.AttachWithCornerRadius(window, border, 0.0, _theme.GetSurfaceColor(), _theme.GlassEnabled, 8.0, () => _theme.ShowGarland);
 		}
 		else
 		{
-			WindowBackdrop.Attach(window, border, 0.0, _theme.GetSurfaceColor(), _theme.GlassEnabled, useLiquidGlass);
+			WindowBackdrop.Attach(window, border, 0.0, _theme.GetSurfaceColor(), _theme.GlassEnabled, useLiquidGlass, () => _theme.ShowGarland);
 		}
 		WindowChrome.SetWindowChrome(window, new WindowChrome
 		{
@@ -215,9 +218,9 @@ internal sealed partial class WindowChromeService : IDisposable
 	{
 		PrepareFramelessWindow(window, transparent: true);
 		var border = CreateWindowBorder(content, radius, showBorder: true);
-		WindowBackdrop.Attach(window, border, 10, _theme.GetSurfaceColor(), _theme.GlassEnabled);
+		WindowBackdrop.Attach(window, border, 10, _theme.GetSurfaceColor(), _theme.GlassEnabled, showGarland: () => _theme.ShowGarland);
 		if (_theme.ChromaFinish is { } finish)
-			ChromaWindowHost.Attach(border, finish, radius);
+			ChromaWindowHost.Attach(border, finish, radius, _isWindowHitTestable, _chromaShaders);
 		window.Content = WrapWindowShadow(window, border, content, radius);
 		if (resizable)
 		{
@@ -246,9 +249,9 @@ internal sealed partial class WindowChromeService : IDisposable
 		});
 		var border = CreateWindowBorder(content, radius, showBorder: !useCustomCorners);
 		if (useCustomCorners)
-			WindowBackdrop.AttachWithCornerRadius(window, border, 10, _theme.GetSurfaceColor(), true, radius);
+			WindowBackdrop.AttachWithCornerRadius(window, border, 10, _theme.GetSurfaceColor(), true, radius, () => _theme.ShowGarland);
 		else
-			WindowBackdrop.Attach(window, border, 10, _theme.GetSurfaceColor(), true, useLiquidGlass);
+			WindowBackdrop.Attach(window, border, 10, _theme.GetSurfaceColor(), true, useLiquidGlass, () => _theme.ShowGarland);
 
 		var root = new Grid { Children = { WrapWindowShadow(window, border, content, radius) } };
 		if (resizable)

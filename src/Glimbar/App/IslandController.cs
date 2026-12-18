@@ -41,7 +41,7 @@ using AppDirectories = Glimbar.Core.UiSupport.WellKnownPlaces.WellKnownPlacesVal
 namespace Glimbar.App;
 
 internal sealed partial class IslandController : IDisposable
-{
+{ private WindowServiceComposition WindowServices { get; } = new();
 	private (AgentKind Agent, string SessionId)? _activeAgentKey;
 
 	private AgentSession? _activeAgentSession;
@@ -641,7 +641,7 @@ internal sealed partial class IslandController : IDisposable
 
 	private ScreenshotKeyHook? _screenshotKeyHook;
 
-	private readonly SnowSimulation _snowSimulation = new SnowSimulation();
+	private readonly SnowSimulation _snowSimulation;
 
 	private StartLaunch? _pendingStartLaunch;
 
@@ -953,7 +953,7 @@ internal sealed partial class IslandController : IDisposable
 
 	public IslandController()
 	{
-		_settingsSaves = new SettingsSaveQueue(AppSettings.TrySave, OnSettingsSaveFailed);
+		_settingsSaves = new SettingsSaveQueue(AppSettings.TrySave, OnSettingsSaveFailed); _snowSimulation = new SnowSimulation(() => WindowServices.Widgets.RefreshWidgetTopmost(), hwnd => WindowServices.Widgets.IsOwnedTileWindow(hwnd));
 		StartupProfiler.RecordCheckpoint("App's fields made");
 		_exportFolderWatcher = new ExportFolderWatcher(_uptimeStopwatch);
 		_screenRecorder = new ScreenRecorder(() => _uptimeStopwatch.Elapsed.TotalSeconds);
@@ -998,7 +998,7 @@ internal sealed partial class IslandController : IDisposable
 			() => _hiddenByUser = false,
 			() => ForEachCardPanel(panel => panel.SetForceSlim(false)),
 			() => _islandWindows.Exists(window => window.PanelController.Mode == IslandMode.Expanded || window.PanelController.IsFadingOutPanel),
-			IslandWindowHost.ShowReminderEditor);
+			WindowServices.ReminderDialog.ShowReminderEditor);
 		_updates = new UpdateCoordinator(
 			() => _settings,
 			() => _shutdownReason,
@@ -1033,7 +1033,7 @@ internal sealed partial class IslandController : IDisposable
 					bar.SetTourHidden(false);
 				InvalidateIsland();
 			},
-			() => _taskbarScene);
+			() => _taskbarScene, WindowServices.WelcomeTour, WindowServices.Settings);
 		_phoneShare = new PhoneShareCoordinator(
 			() => _settings,
 			() => DemoMode,

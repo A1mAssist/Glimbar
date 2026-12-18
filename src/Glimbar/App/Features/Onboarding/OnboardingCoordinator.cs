@@ -17,6 +17,8 @@ internal sealed class OnboardingCoordinator
 	private readonly Action _beginTour;
 	private readonly Action _endTour;
 	private readonly Func<Glimbar.Shell.Taskbar.TaskbarScene?> _taskbarScene;
+	private readonly WelcomeTourService _welcomeTour;
+	private readonly SettingsWindowService _settingsWindow;
 	private bool _cardOpenedDuringOnboarding;
 
 	internal OnboardingCoordinator(
@@ -30,7 +32,9 @@ internal sealed class OnboardingCoordinator
 		Action<Func<AppSettings, AppSettings>> queueSettingsEdit,
 		Action beginTour,
 		Action endTour,
-		Func<Glimbar.Shell.Taskbar.TaskbarScene?> taskbarScene)
+		Func<Glimbar.Shell.Taskbar.TaskbarScene?> taskbarScene,
+		WelcomeTourService welcomeTour,
+		SettingsWindowService settingsWindow)
 	{
 		_settings = settings;
 		_openSettingsOnStartup = openSettingsOnStartup;
@@ -43,6 +47,8 @@ internal sealed class OnboardingCoordinator
 		_beginTour = beginTour;
 		_endTour = endTour;
 		_taskbarScene = taskbarScene;
+		_welcomeTour = welcomeTour;
+		_settingsWindow = settingsWindow;
 	}
 
 	internal bool TourActive { get; private set; }
@@ -64,7 +70,7 @@ internal sealed class OnboardingCoordinator
 	private void ShowWelcome()
 	{
 		_cardOpenedDuringOnboarding = false;
-		IslandWindowHost.ShowWelcomeTour(_settings(), _createSettingsContext(), _queueSettingsEdit,
+		_welcomeTour.ShowWelcomeTour(_settings(), _createSettingsContext(), _queueSettingsEdit,
 			() => _cardOpenedDuringOnboarding, completed =>
 			{
 				AppLogger.Log(completed ? "Welcome: completed." : "Welcome: closed.");
@@ -75,7 +81,7 @@ internal sealed class OnboardingCoordinator
 
 	internal void StartTour()
 	{
-		IslandWindowHost.CloseSettingsForTour();
+		_settingsWindow.CloseSettingsForTour();
 		TourActive = true;
 		_beginTour();
 		List<TourStep> steps = new List<TourStep>
@@ -93,7 +99,7 @@ internal sealed class OnboardingCoordinator
 			new TourStep(TourArtworkKind.TaskbarTray, "Settings live here",
 				"Right-click the Glimbar icon next to the clock for settings, and to take this tour again.")
 		};
-		IslandWindowHost.ShowTourOverlay(_settings(), steps, _taskbarScene(), () =>
+		_welcomeTour.ShowTourOverlay(_settings(), steps, _taskbarScene(), () =>
 		{
 			TourActive = false;
 			_endTour();

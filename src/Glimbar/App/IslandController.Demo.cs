@@ -72,7 +72,7 @@ internal sealed partial class IslandController
 	private void ScheduleDemoSettings((string Page, string Section)? target, int delayMs)
 	{
 		if (target.HasValue)
-			IslandWindowHost.PendingSettingsTarget = target;
+			WindowServices.Settings.PendingSettingsTarget = target;
 		RunAfterDelay(delayMs, OpenSettingsWindow);
 	}
 
@@ -85,7 +85,7 @@ internal sealed partial class IslandController
 
 	private void ShowDemoDesktopWidgets()
 	{
-		IslandWindowHost.UseWpfTopmostForWidgets = true;
+		WindowServices.Widgets.UseWpfTopmostForWidgets = true;
 		_settings = _settings with
 		{
 			DesktopWidgets = [new DesktopWidget("Clock", 160, 330), new DesktopWidget("Battery", 760, 330)]

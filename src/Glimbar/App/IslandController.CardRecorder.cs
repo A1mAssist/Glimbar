@@ -108,7 +108,7 @@ internal sealed partial class IslandController
 			return settings;
 		});
 		AppLogger.Log("Card recorder: Instant Replay is on with Glass; the box offers another look");
-		IslandWindowHost.ShowBorderlessCapturePrompt(_settings, () =>
+		WindowServices.Dialogs.ShowBorderlessCapturePrompt(_settings, () =>
 		{
 			PostToMainThread(() =>
 			{

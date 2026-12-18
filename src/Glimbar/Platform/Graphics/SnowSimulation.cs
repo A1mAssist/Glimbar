@@ -22,6 +22,10 @@ internal sealed class SnowSimulation : IDisposable
 
 	private readonly List<SnowRenderer> _renderers = new List<SnowRenderer>();
 
+	private readonly Action _refreshWidgetTopmost;
+
+	private readonly Func<nint, bool> _isOwnedTileWindow;
+
 	private readonly Random _random = new Random();
 
 	private double _lastMonitorRefreshSeconds = double.NegativeInfinity;
@@ -42,8 +46,11 @@ internal sealed class SnowSimulation : IDisposable
 
 	public bool IsAnimating { get; private set; }
 
-	[ThreadStatic]
-	private static char[]? _windowClassBuffer;
+	public SnowSimulation(Action refreshWidgetTopmost, Func<nint, bool> isOwnedTileWindow)
+	{
+		_refreshWidgetTopmost = refreshWidgetTopmost;
+		_isOwnedTileWindow = isOwnedTileWindow;
+	}
 
 	public double GetNextFrameTimeSeconds()
 	{
@@ -94,7 +101,7 @@ internal sealed class SnowSimulation : IDisposable
 			{
 				overlay.NeedsTopmostRefresh = false;
 			}
-			IslandWindowHost.RefreshWidgetTopmost();
+			_refreshWidgetTopmost();
 		}
 		IsAnimating = anyVisible && !reduceMotion;
 		if (!anyVisible || (reduceMotion && !visibilityChecked))
@@ -208,7 +215,7 @@ internal sealed class SnowSimulation : IDisposable
 			{
 				try
 				{
-					_renderers.Add(new SnowRenderer(screen, _random));
+					_renderers.Add(new SnowRenderer(screen, _random, _isOwnedTileWindow));
 					PlatformLog.Log($"Desktop snow: falling on the screen at ({screen.Left},{screen.Top})-({screen.Right},{screen.Bottom})");
 				}
 				catch (Exception exception)
@@ -245,24 +252,4 @@ internal sealed class SnowSimulation : IDisposable
 		DisposeRenderers();
 	}
 
-	internal static bool IsDesktopOrWidgetWindow(nint hwnd)
-	{
-		if (hwnd == 0)
-		{
-			return false;
-		}
-		if (IslandWindowHost.IsOwnedTileWindow(hwnd))
-		{
-			return true;
-		}
-		char[] classBuffer = GetWindowClassBuffer();
-		int length = Win32NativeApi.GetClassName(hwnd, classBuffer, classBuffer.Length);
-		ReadOnlySpan<char> className = classBuffer.AsSpan(0, Math.Max(0, length));
-		return className.SequenceEqual("Progman") || className.SequenceEqual("WorkerW");
-	}
-
-	private static char[] GetWindowClassBuffer()
-	{
-		return _windowClassBuffer ?? (_windowClassBuffer = new char[32]);
-	}
 }

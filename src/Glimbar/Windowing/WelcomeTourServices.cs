@@ -23,6 +23,7 @@ internal interface IWelcomeTourServices
 	Brush PrimaryTextBrush { get; }
 	Brush SecondaryTextBrush { get; }
 	Brush RowBorderBrush { get; }
+	ToggleTheme ToggleTheme { get; }
 	void ApplyThemeSettings(AppSettings settings);
 	void ActivateWindow(Window window);
 	UIElement CreateDraggableSettingsRow(string title);

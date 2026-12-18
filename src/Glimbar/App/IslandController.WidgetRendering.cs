@@ -62,7 +62,7 @@ internal sealed partial class IslandController
 
 	private void RenderDesktopWidgets(double nowSeconds, PanelFrame panelFrame)
 	{
-		IslandWindowHost.WidgetPositionChanged ??= TrackDesktopWidgetPosition;
+		WindowServices.Widgets.WidgetPositionChanged ??= TrackDesktopWidgetPosition;
 		DrainWidgetInvalidations();
 		if (TraceRenderLoop) ReportWidgetActivity(nowSeconds);
 		if (_desktopLayout.Visible == WidgetTiles.None || _islandWindows.Count == 0)
@@ -216,7 +216,7 @@ internal sealed partial class IslandController
 			}
 			float widgetScale = WidgetSizeRules.ScaleForPercent(tile, _widgetBaseScale,
 				widget.Size ?? WidgetSizeRules.DefaultTileSize);
-			if (_desktopWidgetGlassBackdrop is { } wallpaper && IslandWindowHost.TryGetTileOrigin(key, out var origin))
+			if (_desktopWidgetGlassBackdrop is { } wallpaper && WindowServices.Widgets.TryGetTileOrigin(key, out var origin))
 			{
 				var size = MeasureWidgetTile(window, tile);
 				float pixels = scale * widgetScale;
@@ -276,7 +276,7 @@ internal sealed partial class IslandController
 
 	private void SubmitWidgetPicture(string key, TilePicture picture)
 	{
-		IslandWindowHost.PublishTilePicture(key, picture);
+		WindowServices.Widgets.PublishTilePicture(key, picture);
 		if (TraceRenderLoop) _widgetSubmissions++;
 	}
 
@@ -288,7 +288,7 @@ internal sealed partial class IslandController
 			string key = widget.Key;
 			var tile = widget.Tile;
 			if (tile == WidgetTiles.None || WidgetTypeRules.IsStandalone(tile) || !IsDesktopWidgetOnScreen(key) ||
-				!IslandWindowHost.TryGetTileOrigin(key, out var origin)) continue;
+				!WindowServices.Widgets.TryGetTileOrigin(key, out var origin)) continue;
 			var size = MeasureWidgetTile(host, tile);
 			float scale = _widgetRenderScaleByWidget[key] * WidgetSizeRules.ScaleForPercent(tile, _widgetBaseScale,
 				widget.Size ?? WidgetSizeRules.DefaultTileSize);
@@ -376,8 +376,8 @@ internal sealed partial class IslandController
 
 	private void DisposeWidgetServices()
 	{
-		IslandWindowHost.WidgetVisibilityChanged -= RequestWidgetVisibilityCheck;
-		IslandWindowHost.WidgetPositionChanged -= TrackDesktopWidgetPosition;
+		WindowServices.Widgets.WidgetVisibilityChanged -= RequestWidgetVisibilityCheck;
+		WindowServices.Widgets.WidgetPositionChanged -= TrackDesktopWidgetPosition;
 		WallpaperGlassService.OnBackdropChanged -= RedrawPrimaryIsland;
 		WallpaperFrameService.OnFramesReady -= RedrawPrimaryIsland;
 		_widgetRefreshTimer?.Dispose();

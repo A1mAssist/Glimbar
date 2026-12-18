@@ -50,7 +50,7 @@ internal sealed class WelcomeTourWindow
 		_isTourCompleted = isTourCompleted;
 		_backButton = CreateTourButton("Back", false);
 		_nextButton = CreateTourButton("Next", true);
-		_startupToggle = new ToggleSwitch(true) { VerticalAlignment = VerticalAlignment.Center };
+		_startupToggle = new ToggleSwitch(true, _services.ToggleTheme) { VerticalAlignment = VerticalAlignment.Center };
 		_startupFeedback = CreateStartupFeedback();
 		_pageIndicators = new StackPanel
 		{
@@ -163,7 +163,7 @@ internal sealed class WelcomeTourWindow
 		_backButton.Content = GlimbarLocalization.Translate("Back");
 		_startupFeedback.Text = GlimbarLocalization.Translate(StartupFailureMessage);
 		_startupToggle.Toggled -= OnStartupToggled;
-		_startupToggle = new ToggleSwitch(_startupToggle.IsOn) { VerticalAlignment = VerticalAlignment.Center };
+		_startupToggle = new ToggleSwitch(_startupToggle.IsOn, _services.ToggleTheme) { VerticalAlignment = VerticalAlignment.Center };
 		PopulateWelcomePages();
 		OnTourProgressTick(null, EventArgs.Empty);
 	}

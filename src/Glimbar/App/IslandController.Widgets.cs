@@ -25,7 +25,7 @@ internal sealed partial class IslandController
 
 	private float GetWidgetPixelScale(string widgetName)
 	{
-		if (!IslandWindowHost.TryGetTileOrigin(widgetName, out (int, int) origin))
+		if (!WindowServices.Widgets.TryGetTileOrigin(widgetName, out (int, int) origin))
 		{
 			return GetWidgetTileScale(IslandWindow);
 		}
@@ -114,7 +114,7 @@ internal sealed partial class IslandController
 		foreach (ref readonly var item in _desktopLayout.Items)
 		{
 			string key = item.Key;
-			bool visible = IslandWindowHost.IsTileVisible(key, fullscreen[..count]);
+			bool visible = WindowServices.Widgets.IsTileVisible(key, fullscreen[..count]);
 			_desktopWidgetVisibilityCache[key] = (now, visible);
 			if (!UpdateWidgetDisplay(key, visible ? GetWidgetPixelScale(key) : null, _hiddenDesktopWidgets, _widgetRenderScaleByWidget))
 				continue;
@@ -273,7 +273,7 @@ internal sealed partial class IslandController
 		_priceTicker?.SetWidgetPanelVisible(widgetPanelVisible);
 		var selected = _widgetSelection.Resolve(_settings).Flags;
 		var services = WidgetServices(selected, widgetPanelVisible, _desktopLayout.Configured,
-			_desktopLayout.Visible, IslandWindowHost.IsCalculatorOpen);
+			_desktopLayout.Visible, WindowServices.Calculator.IsOpen);
 		RefreshWidgetServiceStates(services);
 		if ((services & WidgetTiles.Photos) != 0)
 		{

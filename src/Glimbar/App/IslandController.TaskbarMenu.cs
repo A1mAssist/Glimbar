@@ -269,7 +269,7 @@ internal sealed partial class IslandController
 		});
 		var clearOf = ActiveTaskbarOverlay?.StripScreenBounds is { } bounds
 			? (bounds.Left, bounds.Top, bounds.Right, bounds.Bottom) : ((int Left, int Top, int Right, int Bottom)?)null;
-		UiDispatcher.Post(() => IslandWindowHost.ShowTrayMenu(_settings, items,
+		UiDispatcher.Post(() => WindowServices.TrayMenu.ShowTrayMenu(_settings, items,
 			command => ExecuteCommand(command, null), clearOf: clearOf, anchorPoint: anchor,
 			onCommandAtItem: (command, row) => ExecuteCommand(command, row),
 			dismissed: () => PostToMainThread(() => SetTaskbarMenuOpen(false))));
@@ -288,7 +288,7 @@ internal sealed partial class IslandController
 			new(restart, GlimbarLocalization.Translate("Restart")),
 			new(shutDown, GlimbarLocalization.Translate("Shut down"))
 		};
-		UiDispatcher.Post(() => IslandWindowHost.ShowTrayMenu(_settings, items, command =>
+		UiDispatcher.Post(() => WindowServices.TrayMenu.ShowTrayMenu(_settings, items, command =>
 		{
 			PostToMainThread(() =>
 			{
@@ -311,7 +311,7 @@ internal sealed partial class IslandController
 		SetTaskbarMenuOpen(true);
 		(int Left, int Top, int Right, int Bottom)? clearOf = ActiveTaskbarOverlay?.StripScreenBounds is { } bounds
 			? (bounds.Left, bounds.Top, bounds.Right, bounds.Bottom) : null;
-		UiDispatcher.Post(() => IslandWindowHost.ShowTrayMenu(settings, items,
+		UiDispatcher.Post(() => WindowServices.TrayMenu.ShowTrayMenu(settings, items,
 			command => PostToMainThread(() => { SetTaskbarMenuOpen(false); onSelected(command); }),
 			clearOf: clearOf, anchorPoint: anchorPoint,
 			dismissed: () => PostToMainThread(() => SetTaskbarMenuOpen(false))));

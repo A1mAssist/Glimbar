@@ -307,7 +307,7 @@ internal sealed partial class IslandController
 			ApplyTaskbarAutoHide();
 		}
 		bool windowDragged = _islandWindows.Count > 0 &&
-			WindowDragWatch.Shared.IsWindowBeingDragged(_loopLeftDown, Environment.TickCount64);
+			WindowServices.DragWatch.IsWindowBeingDragged(_loopLeftDown, Environment.TickCount64);
 		foreach (var window in _islandWindows)
 		{
 			window.ForegroundWatcher.PollForOcclusionChanges();

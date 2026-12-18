@@ -14,15 +14,15 @@ namespace Glimbar.Windowing;
 
 internal static class ChromaWindowHost
 {
-	public static void Attach(Border hostBorder, ChromaFinish finish, double radius)
+	public static void Attach(Border hostBorder, ChromaFinish finish, double radius, Func<nint, bool> isWindowHitTestable, ChromaShaderService shaders)
 	{
-		var host = new SurfaceHost(hostBorder, finish.WithExtendedHold(), radius);
+		var host = new SurfaceHost(hostBorder, finish.WithExtendedHold(), radius, isWindowHitTestable, shaders);
 		hostBorder.Loaded += host.OnLoaded;
 		hostBorder.Unloaded += host.OnUnloaded;
 		hostBorder.SizeChanged += host.OnSizeChanged;
 	}
 
-	private sealed class SurfaceHost(Border border, ChromaFinish finish, double radius)
+	private sealed class SurfaceHost(Border border, ChromaFinish finish, double radius, Func<nint, bool> isWindowHitTestable, ChromaShaderService shaders)
 	{
 		private readonly Rectangle _overlay = ChromaWindowSurface.CreateOverlayRectangle(border);
 		private DispatcherTimer? _resizeTimer;
@@ -117,7 +117,7 @@ internal static class ChromaWindowHost
 				_drawnSize = (width, height, dpi.DpiScaleX);
 				if (_window != null)
 				{
-					_surface ??= new ChromaWindowSurface(_window, border, _overlay, finish);
+					_surface ??= new ChromaWindowSurface(_window, border, _overlay, finish, isWindowHitTestable, shaders);
 					_surface.UpdateSurface(brush, width, height, scaledRadius, dpi.DpiScaleX);
 				}
 				if (TaskbarActivator.LoopDebugEnabled)

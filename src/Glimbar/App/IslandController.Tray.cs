@@ -99,7 +99,7 @@ internal sealed partial class IslandController
 			list.Add(new TrayMenuItem(TrayMenuRestart, GlimbarLocalization.Translate("Restart Glimbar")));
 		list.Add(new TrayMenuItem(TrayMenuSettings, GlimbarLocalization.Translate("Settings…")));
 		list.Add(new TrayMenuItem(TrayMenuQuit, GlimbarLocalization.Translate("Quit Glimbar")));
-		UiDispatcher.Post(() => IslandWindowHost.ShowTrayMenu(_settings, list,
+		UiDispatcher.Post(() => WindowServices.TrayMenu.ShowTrayMenu(_settings, list,
 			command => PostToMainThread(() => HandleOwnTrayMenuCommand(command)),
 			anchorPoint: anchor,
 			onCommandAtItem: (command, row) =>
@@ -135,7 +135,7 @@ internal sealed partial class IslandController
 			return;
 		}
 		SetTaskbarMenuOpen(true);
-		UiDispatcher.Post(() => IslandWindowHost.ShowTrayMenu(_settings, items,
+		UiDispatcher.Post(() => WindowServices.TrayMenu.ShowTrayMenu(_settings, items,
 			command => PostToMainThread(() =>
 			{
 				SetTaskbarMenuOpen(false);

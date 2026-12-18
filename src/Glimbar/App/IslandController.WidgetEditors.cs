@@ -23,7 +23,7 @@ internal sealed partial class IslandController
 
 	private void ShowTodoListEditor()
 	{
-		IslandWindowHost.ShowTodoEditor(_settings, () => _settings.Todos, MutateTodoList);
+		WindowServices.TodoEditor.ShowTodoEditor(_settings, () => _settings.Todos, MutateTodoList);
 	}
 
 	private void MutateTodoList(Func<IReadOnlyList<TodoItem>, IReadOnlyList<TodoItem>> mutate)
@@ -34,7 +34,7 @@ internal sealed partial class IslandController
 
 	private void ShowNoteEditor()
 	{
-		IslandWindowHost.ShowMultilineTextEditor(_settings, () => _settings.NoteText, (string noteText) =>
+		WindowServices.TextEditor.ShowMultilineTextEditor(_settings, () => _settings.NoteText, (string noteText) =>
 		{
 			_pendingSettingsUpdates.Enqueue(current => current with { NoteText = noteText });
 			InvalidateWidgetTileCache(WidgetTiles.Note);
@@ -44,7 +44,7 @@ internal sealed partial class IslandController
 
 	private void ShowDesktopWidgetLabelEditor(string? widgetName)
 	{
-		IslandWindowHost.ShowSingleLineTextEditor(_settings, () => GetDesktopWidgetLabel(widgetName), text =>
+		WindowServices.TextEditor.ShowSingleLineTextEditor(_settings, () => GetDesktopWidgetLabel(widgetName), text =>
 		{
 			string label = LabelTextNormalizer.Normalize(text);
 			_pendingSettingsUpdates.Enqueue(current => current with
@@ -66,7 +66,7 @@ internal sealed partial class IslandController
 
 	private void ShowCalculatorEditor()
 	{
-		IslandWindowHost.ShowCalculatorEditor(_settings, _settings.CalcLine,
+		WindowServices.Calculator.Show(_settings, _settings.CalcLine,
 			(from, to) => _currencyRateService.Snapshot.GetExchangeRate(from, to), SaveCalculation);
 	}
 

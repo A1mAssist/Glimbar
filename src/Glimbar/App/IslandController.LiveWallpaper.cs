@@ -148,7 +148,7 @@ internal sealed partial class IslandController
 				: _liveWallpaperPlayer == null ? "no player" : "the player has no frame yet";
 			AppLogger.Log($"Live wallpaper: no picture 10 s after it was due ({reason})");
 		}
-		IslandWindowHost.WallpaperStatusText = BuildWallpaperStatusText(reasonCode, (_wallpaperPlayingSince >= 0.0) ? (nowSeconds - _wallpaperPlayingSince) : 0.0);
+		WindowServices.Settings.WallpaperStatusText = BuildWallpaperStatusText(reasonCode, (_wallpaperPlayingSince >= 0.0) ? (nowSeconds - _wallpaperPlayingSince) : 0.0);
 	}
 
 	private void UpdateWallpaperVisibility(WallpaperWhy why, double playingSeconds)

@@ -1,9 +1,7 @@
-using System;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Media3D;
-using Glimbar.App;
 using Glimbar.Rendering;
 using SkiaSharp;
 
@@ -20,12 +18,6 @@ internal sealed class ChromaShaderEffect : ShaderEffect
 	public static readonly DependencyProperty TimeProperty = RegisterConstant(nameof(Time), 20.0, 4);
 	public static readonly DependencyProperty HoldProperty = RegisterConstant("Hold", 1.0, 5);
 
-	private static (PixelShader Light, PixelShader Dark)? _shaders;
-	private static bool _shaderRejected;
-	private static bool _shaderUnavailable;
-
-	public static event Action? PixelShaderFailed;
-
 	public double Time
 	{
 		get => (double)GetValue(TimeProperty);
@@ -36,7 +28,7 @@ internal sealed class ChromaShaderEffect : ShaderEffect
 		DependencyProperty.Register(name, typeof(T), typeof(ChromaShaderEffect),
 			new UIPropertyMetadata(defaultValue, PixelShaderConstantCallback(register)));
 
-	private ChromaShaderEffect(PixelShader shader, ChromaFinish finish)
+	internal ChromaShaderEffect(PixelShader shader, ChromaFinish finish)
 	{
 		PixelShader = shader;
 		SetValue(HoldProperty, (double)finish.Hold);
@@ -47,56 +39,6 @@ internal sealed class ChromaShaderEffect : ShaderEffect
 		UpdateShaderValue(ScaleProperty);
 		UpdateShaderValue(TimeProperty);
 		UpdateShaderValue(HoldProperty);
-	}
-
-	public static ChromaShaderEffect? Create(ChromaFinish finish)
-	{
-		if (_shaderRejected || _shaderUnavailable || (RenderCapability.Tier >> 16) == 0 || !RenderCapability.IsPixelShaderVersionSupported(3, 0))
-		{
-			return null;
-		}
-
-		if (_shaders is null)
-		{
-			try
-			{
-				_shaders = (LoadPixelShader("chroma"), LoadPixelShader("chromablack"));
-				PixelShader.InvalidPixelShaderEncountered += OnInvalidPixelShader;
-			}
-			catch (Exception exception)
-			{
-				_shaderUnavailable = true;
-				AppLogger.Log($"Chroma: pixel shaders could not be loaded; Glimbar's windows keep still pictures. {exception.Message}");
-				PixelShaderFailed?.Invoke();
-				return null;
-			}
-		}
-
-		var shaders = _shaders.Value;
-		return new ChromaShaderEffect(finish.Light > 0.5f ? shaders.Light : shaders.Dark, finish);
-	}
-
-	private static void OnInvalidPixelShader(object? sender, EventArgs args)
-	{
-		if (_shaderRejected)
-		{
-			return;
-		}
-
-		_shaderRejected = true;
-		AppLogger.Log("Chroma: this graphics card refused the liquid's shader; Glimbar's windows keep it as a still picture.");
-		PixelShaderFailed?.Invoke();
-	}
-
-	private static PixelShader LoadPixelShader(string shaderName)
-	{
-		string resourceName = $"Glimbar.Assets.effects.{shaderName}.ps";
-		using var stream = typeof(ChromaShaderEffect).Assembly.GetManifestResourceStream(resourceName)
-			?? throw new InvalidOperationException($"The shader {shaderName} is not in Glimbar.");
-		var shader = new PixelShader { ShaderRenderMode = ShaderRenderMode.HardwareOnly };
-		shader.SetStreamSource(stream);
-		shader.Freeze();
-		return shader;
 	}
 
 	public void UpdateShaderParameters(double width, double height, double radius, double scale)

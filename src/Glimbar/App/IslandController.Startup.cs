@@ -18,7 +18,7 @@ internal sealed partial class IslandController
 	private void RequestShutdown(string text)
 	{
 		Interlocked.CompareExchange(ref _shutdownReason, text, "");
-		IslandWindowHost.SkipSettingsPreload = true;
+		WindowServices.Settings.SkipSettingsPreload = true;
 		_renderLoopRunning = false;
 	}
 
@@ -129,13 +129,13 @@ internal sealed partial class IslandController
 	{
 		_mediaSession.SnapshotChanged += InvalidateIsland;
 		_ = _mediaSession.InitializeAsync();
-		IslandWindowHost.WarmUpInstalledAppIconsFromKeptPins();
-		IslandWindowHost.AppLauncher.WarmUpCatalog();
+		WindowServices.Icons.WarmUpInstalledAppIconsFromKeptPins();
+		WindowServices.StartMenu.AppLauncher.WarmUpCatalog();
 		RunAfterDelay(IsLowEndHardware ? 15000 : 2500, () =>
 		{
 			AppSettings settings = _settings;
 			if (settings.OwnStart)
-				UiDispatcher.Post(() => IslandWindowHost.PrewarmStartMenu(settings));
+				UiDispatcher.Post(() => WindowServices.StartMenu.Prewarm(settings));
 		});
 		if (IsLowEndHardware)
 		{
@@ -146,12 +146,12 @@ internal sealed partial class IslandController
 		{
 			FpsCounterPermission.StartPermissionCheck();
 			StartupRegistration.QueueStateRefresh();
-			WindowsStartPinsStore.WarmUp(IslandWindowHost.PrewarmInstalledAppIcons);
+			WindowsStartPinsStore.WarmUp(WindowServices.Icons.PrewarmInstalledAppIcons);
 			PostToMainThread(() =>
 			{
-				IslandWindowHost.PreloadSettingsWindow(_settings, CreateSettingsContext(), QueueSettingsEdit);
+				WindowServices.Settings.PreloadSettingsWindow(_settings, CreateSettingsContext(), QueueSettingsEdit);
 			});
-			IslandWindowHost.WindowReleased += () =>
+			WindowServices.Settings.WindowReleased += () =>
 			{
 				_loggedCleanupDeferral = false;
 				_settingsCleanupPending = true;

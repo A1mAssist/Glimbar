@@ -63,7 +63,7 @@ internal sealed partial class WidgetWindowManager
 		}, 2u);
 	}
 
-	internal nint GetPrimaryMonitorHandle() =>
+	public nint GetPrimaryMonitorHandle() =>
 		Win32NativeApi.MonitorFromPoint(default(PixelPoint), 1u);
 
 	internal bool TryGetMonitorWorkAreaDip(nint monitor, out WidgetRect area, out NativeRect pixels)
@@ -82,7 +82,7 @@ internal sealed partial class WidgetWindowManager
 	internal bool TryGetMonitorWorkAreaDip(nint monitor, out WidgetRect area) =>
 		TryGetMonitorWorkAreaDip(monitor, out area, out _);
 
-	internal bool TryGetPrimaryWorkAreaDip(out WidgetRect area)
+	public bool TryGetPrimaryWorkAreaDip(out WidgetRect area)
 	{
 		nint primary = GetPrimaryMonitorHandle();
 		if (TryGetMonitorWorkAreaDip(primary, out area))
@@ -92,7 +92,7 @@ internal sealed partial class WidgetWindowManager
 		return false;
 	}
 
-	internal bool TryGetTileRectDip(string tile, out WidgetRect rect)
+	public bool TryGetTileRectDip(string tile, out WidgetRect rect)
 	{
 		rect = default;
 		if (!TryGetTileBounds(tile, out NativeRect bounds))
@@ -121,7 +121,7 @@ internal sealed partial class WidgetWindowManager
 		return TryGetMonitorWorkAreaDip(monitor, out area);
 	}
 
-	internal (double Width, double Height) GetNominalWidgetSize(WidgetTiles tile, string? clockStyle = null,
+	public (double Width, double Height) GetNominalWidgetSize(WidgetTiles tile, string? clockStyle = null,
 		int? sizePercent = null, int dayClockSize = WidgetSizeRules.DefaultTileSize)
 	{
 		WidgetTiles display = WidgetTypeRules.ForDisplay(tile, clockStyle);

@@ -49,19 +49,19 @@ internal sealed partial class IslandController
 		if (picture is null) return;
 
 		string name = tile.ToString();
-		IslandWindowHost.BeginWidgetDrag(name, picture, window.GetIslandScreenBounds(), (x, y) =>
+		WindowServices.Widgets.BeginWidgetDrag(name, picture, window.GetIslandScreenBounds(), (x, y) =>
 		{
 			_pendingSettingsUpdates.Enqueue(settings => PlaceWidgetOnMonitor(settings, name, x, y));
 			InvalidateIsland();
 		});
 	}
 
-	internal static AppSettings PlaceWidgetOnMonitor(AppSettings settings, string name, double x, double y)
+	internal AppSettings PlaceWidgetOnMonitor(AppSettings settings, string name, double x, double y)
 	{
 		var newSize = EstimateWidgetRect(settings, new DesktopWidget(name, x, y));
-		nint targetMonitor = IslandWindowHost.GetMonitorHandleAt(
+		nint targetMonitor = WindowServices.Widgets.GetMonitorHandleAt(
 			x + newSize.Width / 2.0, y + newSize.Height / 2.0);
-		bool OnMonitor(DesktopWidget widget) => IslandWindowHost.GetWidgetMonitor(widget) == targetMonitor;
+		bool OnMonitor(DesktopWidget widget) => WindowServices.Widgets.GetWidgetMonitor(widget) == targetMonitor;
 		var existing = settings.DesktopWidgets.FirstOrDefault(widget =>
 			NameTagStripper.StripTag(widget.Tile) == name && OnMonitor(widget));
 		string key = existing?.Tile ?? NameTagStripper.MakeUnique(settings.DesktopWidgets.Select(widget => widget.Tile), name);
@@ -70,11 +70,11 @@ internal sealed partial class IslandController
 		WidgetRect placedRect = existing == null ? newSize : GetWidgetRect(settings, existing);
 		if (!(settings.LockDesktopWidgets && existing != null))
 		{
-			nint monitor = IslandWindowHost.GetMonitorHandleAt(
+			nint monitor = WindowServices.Widgets.GetMonitorHandleAt(
 				position.X + placedRect.Width / 2.0, position.Y + placedRect.Height / 2.0);
-			if (!IslandWindowHost.TryGetMonitorWorkAreaDip(monitor, out WidgetRect workArea))
-				IslandWindowHost.TryGetPrimaryWorkAreaDip(out workArea);
-			double uiScale = IslandWindowHost.GetMonitorDpiScale(monitor) / IslandWindowHost.GetSystemDpiScaleValue();
+			if (!WindowServices.Widgets.TryGetMonitorWorkAreaDip(monitor, out WidgetRect workArea))
+				WindowServices.Widgets.TryGetPrimaryWorkAreaDip(out workArea);
+			double uiScale = WindowServices.Widgets.GetMonitorDpiScale(monitor) / WindowServices.Widgets.GetSystemDpiScaleValue();
 			var others = new List<WidgetRect>();
 			foreach (DesktopWidget widget in settings.DesktopWidgets)
 			{
@@ -112,8 +112,8 @@ internal sealed partial class IslandController
 
 	private void RestoreDesktopWidgets()
 	{
-		IslandWindowHost.WidgetVisibilityChanged = RequestWidgetVisibilityCheck;
-		IslandWindowHost.SyncDesktopWidgets(_settings.DesktopWidgets,
+		WindowServices.Widgets.WidgetVisibilityChanged = RequestWidgetVisibilityCheck;
+		WindowServices.Widgets.SyncDesktopWidgets(_settings.DesktopWidgets,
 			widget =>
 			{
 				_pendingSettingsUpdates.Enqueue(settings => settings with
@@ -251,9 +251,9 @@ internal sealed partial class IslandController
 	private void ResizeDesktopWidget(string widgetName, int delta)
 	{
 		if (delta == 0 || !Enum.TryParse<WidgetTiles>(NameTagStripper.StripTag(widgetName), out var tile)) return;
-		bool hasBounds = IslandWindowHost.TryGetTileBounds(widgetName, out var bounds);
-		bool hasWorkArea = IslandWindowHost.TryGetWidgetWorkAreaDip(widgetName, out WidgetRect workArea);
-		double systemScale = IslandWindowHost.GetSystemDpiScaleValue();
+		bool hasBounds = WindowServices.Widgets.TryGetTileBounds(widgetName, out var bounds);
+		bool hasWorkArea = WindowServices.Widgets.TryGetWidgetWorkAreaDip(widgetName, out WidgetRect workArea);
+		double systemScale = WindowServices.Widgets.GetSystemDpiScaleValue();
 		_pendingSettingsUpdates.Enqueue(settings =>
 		{
 			var display = WidgetTypeRules.ForDisplay(tile, settings.ClockStyle);
@@ -275,9 +275,9 @@ internal sealed partial class IslandController
 	private void ResetDesktopWidgetSize(string widgetName)
 	{
 		if (!Enum.TryParse<WidgetTiles>(NameTagStripper.StripTag(widgetName), out var tile)) return;
-		bool hasBounds = IslandWindowHost.TryGetTileBounds(widgetName, out var bounds);
-		bool hasWorkArea = IslandWindowHost.TryGetWidgetWorkAreaDip(widgetName, out WidgetRect workArea);
-		double systemScale = IslandWindowHost.GetSystemDpiScaleValue();
+		bool hasBounds = WindowServices.Widgets.TryGetTileBounds(widgetName, out var bounds);
+		bool hasWorkArea = WindowServices.Widgets.TryGetWidgetWorkAreaDip(widgetName, out WidgetRect workArea);
+		double systemScale = WindowServices.Widgets.GetSystemDpiScaleValue();
 		_pendingSettingsUpdates.Enqueue(settings =>
 		{
 			var display = WidgetTypeRules.ForDisplay(tile, settings.ClockStyle);
@@ -307,17 +307,17 @@ internal sealed partial class IslandController
 				rects[widget.Tile] = GetWidgetRect(settings, widget);
 			nint? anchorMonitor = null;
 			if (anchorTile != null && rects.TryGetValue(anchorTile, out WidgetRect anchorRect))
-				anchorMonitor = IslandWindowHost.GetMonitorHandleAt(anchorRect.CenterX, anchorRect.CenterY);
+				anchorMonitor = WindowServices.Widgets.GetMonitorHandleAt(anchorRect.CenterX, anchorRect.CenterY);
 			var positions = new Dictionary<string, WidgetLayoutPosition>(StringComparer.Ordinal);
 			foreach (var group in rects.GroupBy(item =>
-				IslandWindowHost.GetMonitorHandleAt(item.Value.CenterX, item.Value.CenterY)))
+				WindowServices.Widgets.GetMonitorHandleAt(item.Value.CenterX, item.Value.CenterY)))
 			{
 				if (anchorMonitor.HasValue && group.Key != anchorMonitor.Value)
 					continue;
-				if (!IslandWindowHost.TryGetMonitorWorkAreaDip(group.Key, out WidgetRect area))
+				if (!WindowServices.Widgets.TryGetMonitorWorkAreaDip(group.Key, out WidgetRect area))
 					continue;
 				var items = group.Select(item => new WidgetLayoutItem(item.Key, item.Value.Width, item.Value.Height)).ToList();
-				double uiScale = IslandWindowHost.GetMonitorDpiScale(group.Key) / IslandWindowHost.GetSystemDpiScaleValue();
+				double uiScale = WindowServices.Widgets.GetMonitorDpiScale(group.Key) / WindowServices.Widgets.GetSystemDpiScaleValue();
 				foreach (WidgetLayoutPosition position in WidgetLayoutEngine.Arrange(area, items,
 					WidgetLayoutEngine.DefaultMargin * uiScale, WidgetLayoutEngine.DefaultGap * uiScale))
 					positions[position.Key] = position;
@@ -353,21 +353,21 @@ internal sealed partial class IslandController
 		return widget with { Size = size, X = x, Y = y };
 	}
 
-	private static WidgetRect GetWidgetRect(AppSettings settings, DesktopWidget widget)
+	private WidgetRect GetWidgetRect(AppSettings settings, DesktopWidget widget)
 	{
-		if (IslandWindowHost.TryGetTileRectDip(widget.Tile, out WidgetRect actual) &&
+		if (WindowServices.Widgets.TryGetTileRectDip(widget.Tile, out WidgetRect actual) &&
 			actual.Width > 1 && actual.Height > 1)
 			return actual;
 		return EstimateWidgetRect(settings, widget);
 	}
 
-	private static WidgetRect EstimateWidgetRect(AppSettings settings, DesktopWidget widget)
+	private WidgetRect EstimateWidgetRect(AppSettings settings, DesktopWidget widget)
 	{
 		if (!Enum.TryParse<WidgetTiles>(NameTagStripper.StripTag(widget.Tile), out WidgetTiles tile))
 			return new WidgetRect(widget.X, widget.Y, 225.0, 90.0);
 		WidgetTiles display = WidgetTypeRules.ForDisplay(tile, settings.ClockStyle);
 		int size = WidgetSizeRules.ResolveSize(display, widget.Size, settings.DayClockSize);
-		var (width, height) = IslandWindowHost.GetNominalWidgetSize(display, settings.ClockStyle, size, settings.DayClockSize);
+		var (width, height) = WindowServices.Widgets.GetNominalWidgetSize(display, settings.ClockStyle, size, settings.DayClockSize);
 		return new WidgetRect(widget.X, widget.Y, width, height);
 	}
 }

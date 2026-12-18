@@ -423,7 +423,7 @@ internal sealed partial class IslandSurfaceHost : Border
 
 	private double ElapsedSeconds => _clock.Elapsed.TotalSeconds;
 
-	public IslandSurfaceHost(AppSettings settings)
+	public IslandSurfaceHost(AppSettings settings, Brush borderBrush)
 	{
 		_settings = settings;
 		EnsurePreviewPet();
@@ -432,7 +432,7 @@ internal sealed partial class IslandSurfaceHost : Border
 		Height = 210;
 		CornerRadius = new CornerRadius(14);
 		BorderThickness = new Thickness(1);
-		BorderBrush = IslandWindowHost.ControlBorderBrush;
+		BorderBrush = borderBrush;
 		ClipToBounds = true;
 		Cursor = Cursors.Arrow;
 		_modeToggle = new SurfaceModeToggle(GlimbarLocalization.Translate("Resting"), GlimbarLocalization.Translate("Open"), OnModeChanged, GetToggleAnimationDurationMs)

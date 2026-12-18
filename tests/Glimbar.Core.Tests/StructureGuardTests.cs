@@ -8,6 +8,12 @@ public sealed class StructureGuardTests
 {
 	private static readonly string[] LegacyClasses = ["IslandWindowHost", "IslandController", "IslandRenderer"];
 
+	private static readonly Dictionary<string, string[]> LegacyMutableWindowStatics = new()
+	{
+		["SurfaceSafetyGuard.cs"] = ["_state", "_recoveryPending", "_nextHeartbeatMs"],
+		["WallpaperSafetyGuard.cs"] = ["_state", "_startupPending"]
+	};
+
 	[Fact]
 	public void LegacyClassesCannotGainNewPartialFiles()
 	{
@@ -72,6 +78,39 @@ public sealed class StructureGuardTests
 			Assert.DoesNotContain("System.Windows.Automation", source, StringComparison.Ordinal);
 			Assert.DoesNotContain("using Glimbar.App", source, StringComparison.Ordinal);
 		}
+	}
+
+	[Fact]
+	public void IslandWindowHostTypeIsGone()
+	{
+		string root = FindRepositoryRoot();
+		foreach (string file in Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories))
+		{
+			string source = File.ReadAllText(file);
+			Assert.DoesNotContain("IslandWindowHost", source, StringComparison.Ordinal);
+		}
+	}
+
+	[Fact]
+	public void WindowingCannotGainMutableStaticFields()
+	{
+		string root = FindRepositoryRoot();
+		Regex declaration = new(@"^[ \t]*(?:\[[^\]]+\][ \t]*)*(?:private|internal|public|protected)[ \t]+static[ \t]+(?!readonly\b|extern\b|event\b|class\b|partial\b|void\b|async\b)(?:volatile[ \t]+)?(?:[A-Za-z_][\w<>,\?\.\[\] \t]*[ \t]+|\([^)]*\)\??[ \t]+)([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?:=(?!>)|;)", RegexOptions.Multiline);
+		List<string> violations = [];
+		foreach (string file in Directory.EnumerateFiles(Path.Combine(root, "src", "Glimbar", "Windowing"), "*.cs", SearchOption.TopDirectoryOnly))
+		{
+			string name = Path.GetFileName(file);
+			foreach (Match match in declaration.Matches(File.ReadAllText(file)))
+			{
+				string field = match.Groups[1].Value;
+				if (LegacyMutableWindowStatics.TryGetValue(name, out string[]? allowed) && allowed.Contains(field, StringComparer.Ordinal))
+				{
+					continue;
+				}
+				violations.Add($"{name}: {field}");
+			}
+		}
+		Assert.True(violations.Count == 0, "Windowing gained mutable static fields: " + string.Join(", ", violations));
 	}
 
 	private static List<string> LegacyFiles(string root, string className)

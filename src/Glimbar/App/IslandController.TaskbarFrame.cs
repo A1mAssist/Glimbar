@@ -58,7 +58,7 @@ internal sealed partial class IslandController
 			foregroundBounds.Top != _hiddenTaskbarForegroundBounds.Top ||
 			foregroundBounds.Right != _hiddenTaskbarForegroundBounds.Right ||
 			foregroundBounds.Bottom != _hiddenTaskbarForegroundBounds.Bottom;
-		bool startMenuOpen = IslandWindowHost.IsStartMenuOpen;
+		bool startMenuOpen = WindowServices.StartMenu.IsOpen;
 		bool startMenuChanged = startMenuOpen != _hiddenTaskbarStartMenuOpen;
 		if (nowSeconds >= _nextHiddenTaskbarMaintenanceAt || foregroundChanged || startMenuChanged)
 		{
@@ -134,7 +134,7 @@ internal sealed partial class IslandController
 			nint foreignForegroundWindow = GetLoopForeignForegroundWindow();
 			var flyout = _taskbarFlyoutPoint = GetTaskbarFlyoutAnchor(foregroundWindow);
 			UpdateTaskbarFlyoutExclusion(nowSeconds, flyout);
-			bool startMenuOpen = IslandWindowHost.IsStartMenuOpen;
+			bool startMenuOpen = WindowServices.StartMenu.IsOpen;
 			bool menuOrFlyoutOpen = _taskbarMenuOpen || HasOpenIconFlyout() || startMenuOpen;
 			bool previewOpen = _taskbarPreviewController?.IsOpenOrOnScreen() == true;
 			bool ownOverlayForeground = HasOwnOverlayForeground();

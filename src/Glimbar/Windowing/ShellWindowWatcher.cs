@@ -4,7 +4,7 @@ using Glimbar.App;
 
 namespace Glimbar.Windowing;
 
-internal static class ShellWindowWatcher
+internal sealed class ShellWindowWatcher
 {
 	private const uint ObjectShowEvent = 0x8002;
 	private const uint SkipOwnProcess = 0x0002;
@@ -15,22 +15,27 @@ internal static class ShellWindowWatcher
 	private const int TopmostStyle = 0x0008;
 	private const int ToolWindowStyle = 0x0080;
 
-	private static nint _hookHandle;
-	private static readonly Win32NativeApi.WinEventProc ShowCallback = OnWindowShown;
+	private readonly Win32NativeApi.WinEventProc _showCallback;
+	private nint _hookHandle;
 
-	public static event Action<nint>? WindowShown;
+	public ShellWindowWatcher()
+	{
+		_showCallback = OnWindowShown;
+	}
 
-	public static void Start()
+	public event Action<nint>? WindowShown;
+
+	public void Start()
 	{
 		if (_hookHandle != 0)
 		{
 			return;
 		}
-		_hookHandle = Win32NativeApi.SetWinEventHook(ObjectShowEvent, ObjectShowEvent, 0, ShowCallback, 0, 0, SkipOwnProcess);
+		_hookHandle = Win32NativeApi.SetWinEventHook(ObjectShowEvent, ObjectShowEvent, 0, _showCallback, 0, 0, SkipOwnProcess);
 		AppLogger.Log($"Window watch: on (show hook {(_hookHandle != 0 ? "set" : "refused")})");
 	}
 
-	public static void Stop()
+	public void Stop()
 	{
 		if (_hookHandle != 0)
 		{
@@ -39,7 +44,7 @@ internal static class ShellWindowWatcher
 		}
 	}
 
-	private static void OnWindowShown(nint hookHandle, uint eventType, nint windowHandle, int objectId,
+	private void OnWindowShown(nint hookHandle, uint eventType, nint windowHandle, int objectId,
 		int childId, uint eventThreadId, uint eventTime)
 	{
 		if (objectId == WindowObjectId && childId == ChildIdSelf && IsTrackableWindow(windowHandle))

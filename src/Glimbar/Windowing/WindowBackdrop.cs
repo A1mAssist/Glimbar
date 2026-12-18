@@ -83,6 +83,7 @@ internal sealed partial class WindowBackdrop
 	private readonly bool _isCompact;
 	private readonly bool _useLiquidGlass;
 	private readonly double _cornerRadius;
+	private readonly Func<bool> _showGarland;
 
 	private WriteableBitmap? _bitmap;
 	private ImageBrush? _imageBrush;
@@ -105,7 +106,7 @@ internal sealed partial class WindowBackdrop
 	private byte[]? _recycleBuffer;
 
 	private WindowBackdrop(Window window, Border targetBorder, double inset, Color tintColor,
-		bool isCompact, bool useLiquidGlass, double cornerRadius)
+		bool isCompact, bool useLiquidGlass, double cornerRadius, Func<bool> showGarland)
 	{
 		_window = window;
 		_targetBorder = targetBorder;
@@ -114,24 +115,25 @@ internal sealed partial class WindowBackdrop
 		_isCompact = isCompact;
 		_useLiquidGlass = useLiquidGlass;
 		_cornerRadius = cornerRadius;
+		_showGarland = showGarland;
 		_captureRegion = useLiquidGlass
 			? new WindowCaptureRegion(64, IdleFrameRate)
 			: new WindowCaptureRegion(0, IdleFrameRate, isCompact ? 3.5f : 16f, true, isCompact ? 0.5f : 0.25f);
 	}
 
 	// Keep the existing named arguments. The first flag enables capture, the second selects compact blur.
-	public static void Attach(Window window, Border targetBorder, double inset, Color tintColor, bool isCompact, bool useLiquidGlass = false)
+	public static void Attach(Window window, Border targetBorder, double inset, Color tintColor, bool isCompact, bool useLiquidGlass = false, Func<bool>? showGarland = null)
 	{
-		AttachCore(window, targetBorder, inset, tintColor, enabled: isCompact, compactBlur: useLiquidGlass, liquidRadius: null);
+		AttachCore(window, targetBorder, inset, tintColor, enabled: isCompact, compactBlur: useLiquidGlass, liquidRadius: null, showGarland);
 	}
 
-	public static void AttachWithCornerRadius(Window window, Border targetBorder, double inset, Color tintColor, bool isCompact, double cornerRadius)
+	public static void AttachWithCornerRadius(Window window, Border targetBorder, double inset, Color tintColor, bool isCompact, double cornerRadius, Func<bool>? showGarland = null)
 	{
-		AttachCore(window, targetBorder, inset, tintColor, enabled: isCompact, compactBlur: false, liquidRadius: cornerRadius);
+		AttachCore(window, targetBorder, inset, tintColor, enabled: isCompact, compactBlur: false, liquidRadius: cornerRadius, showGarland);
 	}
 
 	private static void AttachCore(Window window, Border targetBorder, double inset, Color tintColor,
-		bool enabled, bool compactBlur, double? liquidRadius)
+		bool enabled, bool compactBlur, double? liquidRadius, Func<bool>? showGarland)
 	{
 		if (!enabled)
 		{
@@ -140,7 +142,7 @@ internal sealed partial class WindowBackdrop
 		try
 		{
 			var backdrop = new WindowBackdrop(window, targetBorder, inset, tintColor, compactBlur,
-				liquidRadius.HasValue, liquidRadius.GetValueOrDefault());
+				liquidRadius.HasValue, liquidRadius.GetValueOrDefault(), showGarland ?? (() => false));
 			Backdrops.AddOrUpdate(window, backdrop);
 			window.SourceInitialized += backdrop.OnSourceInitialized;
 			window.IsVisibleChanged += backdrop.OnVisibilityChanged;

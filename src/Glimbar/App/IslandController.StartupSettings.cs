@@ -124,7 +124,7 @@ internal sealed partial class IslandController
 				{
 					RefreshLanguageFonts(_settings);
 					InvalidateDesktopWidgetRenderCache();
-					IslandWindowHost.RefreshSettingsWindow();
+					WindowServices.Settings.RefreshSettingsWindow();
 				}
 				foreach (IslandWindow item in _islandWindows)
 				{

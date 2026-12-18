@@ -28,6 +28,8 @@ internal sealed class ChromaWindowSurface
 	private readonly Window _window;
 	private readonly DispatcherTimer _renderTimer;
 	private readonly Rectangle _overlayRectangle;
+	private readonly Func<nint, bool> _isWindowHitTestable;
+	private readonly ChromaShaderService _shaders;
 	private ChromaShaderEffect? _shaderEffect;
 	private ChromaSurfaceFrame? _surfaceFrame;
 	private (int Width, int Height, double Radius, double Scale) _surfaceSize;
@@ -35,19 +37,22 @@ internal sealed class ChromaWindowSurface
 	private bool _isAnimating;
 	private bool _disposed;
 
-	public ChromaWindowSurface(Window window, Border hostBorder, Rectangle overlayRectangle, ChromaFinish finish)
+	public ChromaWindowSurface(Window window, Border hostBorder, Rectangle overlayRectangle, ChromaFinish finish,
+		Func<nint, bool> isWindowHitTestable, ChromaShaderService shaders)
 	{
 		_window = window;
 		_hostBorder = hostBorder;
 		_overlayRectangle = overlayRectangle;
 		_finish = finish;
+		_isWindowHitTestable = isWindowHitTestable;
+		_shaders = shaders;
 		_renderTimer = new DispatcherTimer(DispatcherPriority.Render, hostBorder.Dispatcher);
 		_renderTimer.Tick += OnRenderTick;
 		window.IsVisibleChanged += OnVisibilityChanged;
 		window.StateChanged += OnWindowChanged;
 		window.LocationChanged += OnWindowChanged;
 		window.Closed += OnClosed;
-		ChromaShaderEffect.PixelShaderFailed += OnShaderFailed;
+		_shaders.PixelShaderFailed += OnShaderFailed;
 	}
 
 	public void UpdateSurface(ImageBrush imageBrush, int width, int height, double radius, double scale)
@@ -57,7 +62,7 @@ internal sealed class ChromaWindowSurface
 		_surfaceFrame = null;
 		if (CanUsePixelShader())
 		{
-			_shaderEffect ??= ChromaShaderEffect.Create(_finish);
+			_shaderEffect ??= _shaders.Create(_finish);
 			if (_shaderEffect != null)
 			{
 				_shaderEffect.UpdateShaderParameters(width, height, radius, scale);
@@ -113,7 +118,7 @@ internal sealed class ChromaWindowSurface
 		_shaderEffect = null;
 		_overlayRectangle.Effect = null;
 		_overlayRectangle.Fill = null;
-		ChromaShaderEffect.PixelShaderFailed -= OnShaderFailed;
+		_shaders.PixelShaderFailed -= OnShaderFailed;
 		_window.IsVisibleChanged -= OnVisibilityChanged;
 		_window.StateChanged -= OnWindowChanged;
 		_window.LocationChanged -= OnWindowChanged;
@@ -176,7 +181,7 @@ internal sealed class ChromaWindowSurface
 		{
 			_lastAnimationCheckMs = now;
 			_isAnimating = !IslandClock.IsPaused() && !SystemActionService.IsSessionLocked() &&
-				!IslandWindowHost.IsWindowHitTestable(new WindowInteropHelper(_window).Handle);
+				!_isWindowHitTestable(new WindowInteropHelper(_window).Handle);
 			TimeSpan interval = _isAnimating
 				? TimeSpan.FromSeconds(FrameIntervalSeconds)
 				: TimeSpan.FromMilliseconds(AnimationCheckIntervalMs);

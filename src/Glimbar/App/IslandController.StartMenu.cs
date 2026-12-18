@@ -153,7 +153,7 @@ internal sealed partial class IslandController
 		var actions = CreateStartMenuActions();
 		var settings = _settings;
 		var timing = new OpenTiming(clickTickCount, Environment.TickCount64);
-		UiDispatcher.Post(() => IslandWindowHost.ToggleStartMenu(settings, anchor, actions, timing));
+		UiDispatcher.Post(() => WindowServices.StartMenu.Toggle(settings, anchor, actions, timing));
 	}
 
 	private StartActions CreateStartMenuActions()
@@ -167,7 +167,7 @@ internal sealed partial class IslandController
 			savePins: pins => PostToMainThread(() => QueueSettingsEdit(settings => settings with { StartPins = pins })),
 			power: action => PostToMainThread(() => ExecuteStartPowerAction(action)),
 			openFileLocation: ShellFileReveal.OpenFileLocation,
-			uninstall: target => IslandWindowHost.ConfirmStoreAppUninstall(_settings, target, () => Launch("ms-settings:appsfeatures")))
+			uninstall: target => WindowServices.Dialogs.ConfirmStoreAppUninstall(_settings, target, () => Launch("ms-settings:appsfeatures")))
 		;
 	}
 

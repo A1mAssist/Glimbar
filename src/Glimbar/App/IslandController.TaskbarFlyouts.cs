@@ -37,9 +37,9 @@ internal sealed partial class IslandController
 			if (click.Down)
 			{
 				if (click.RightButton)
-					IslandWindowHost.ArmTrayIconMenuGuard(FindTrayIconProcessId(GetTaskbarScene(bar), scene, click.Key));
+					WindowServices.Popups.ArmTrayIconMenuGuard(FindTrayIconProcessId(GetTaskbarScene(bar), scene, click.Key));
 				else
-					IslandWindowHost.DisarmTrayIconMenuGuard();
+					WindowServices.Popups.DisarmTrayIconMenuGuard();
 			}
 			_taskbarShellHost?.DispatchTrayMouseButton(click.Key, button, click.Down, new SKRectI(cell.Left, cell.Top, cell.Right, cell.Bottom));
 		});
@@ -70,7 +70,7 @@ internal sealed partial class IslandController
 			var app = current.Apps[index];
 			if (click.RightButton)
 			{
-				UiDispatcher.Post(IslandWindowHost.CloseIconFlyout);
+				UiDispatcher.Post(WindowServices.Popups.CloseIconFlyout);
 				ShowTaskbarAppMenu(app);
 			}
 			else if (!TryActivateHiddenTaskbarApp(app))
@@ -123,7 +123,7 @@ internal sealed partial class IslandController
 
 		var icons = BuildFlyoutIcons(flyout.Bar, flyout.Kind, sources);
 		_openIconFlyout = flyout with { Shown = sources };
-		UiDispatcher.Post(() => IslandWindowHost.UpdateIconFlyout(flyout.Kind, icons));
+		UiDispatcher.Post(() => WindowServices.Popups.UpdateIconFlyout(flyout.Kind, icons));
 	}
 
 	private void ShowIconFlyout(TaskbarOverlayController bar, TaskbarPress press, IconFlyoutKind kind,
@@ -142,7 +142,7 @@ internal sealed partial class IslandController
 
 		string label = kind == IconFlyoutKind.Apps ? "apps" : "tray icons";
 		AppLogger.Log($"Taskbar: the {label} pop-up asked for with {icons.Count} icon(s)");
-		UiDispatcher.Post(() => IslandWindowHost.ShowIconFlyout(settings, kind, icons, iconScale,
+		UiDispatcher.Post(() => WindowServices.Popups.ShowIconFlyout(settings, kind, icons, iconScale,
 			(strip.Left, strip.Top, strip.Right, strip.Bottom), (slot.Left, slot.Top, slot.Right, slot.Bottom),
 			owner, timing, click => PostToMainThread(() => onPress(click)), () => PostToMainThread(OnIconFlyoutClosed),
 			kind == IconFlyoutKind.TrayIcons ? drag => PostToMainThread(() => UpdateFlyoutTrayDrag(drag)) : null,

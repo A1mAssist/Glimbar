@@ -1,0 +1,195 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace Glimbar.Windowing;
+
+internal sealed partial class SettingsWindowService
+{
+	internal Grid BuildToggleRow(SettingText setting, bool initialValue, Func<bool, bool> onToggle, bool enabled = true)
+	{
+		ToggleSwitch toggleSwitch = new ToggleSwitch(initialValue, _themeService.ToggleTheme)
+		{
+			VerticalAlignment = VerticalAlignment.Center,
+			IsEnabled = enabled
+		};
+		toggleSwitch.Toggled += (bool requestedState) =>
+		{
+			bool appliedState = onToggle(requestedState);
+			if (appliedState != requestedState)
+			{
+				toggleSwitch.SetChecked(appliedState, true);
+			}
+		};
+		return BuildSettingRow(setting, toggleSwitch, enabled);
+	}
+
+	private void SetToggleChecked(DependencyObject root, bool isChecked)
+	{
+		foreach (DependencyObject item in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+		{
+			if (item is ToggleSwitch toggle)
+			{
+				toggle.SetChecked(isChecked, true);
+				break;
+			}
+			SetToggleChecked(item, isChecked);
+		}
+	}
+
+	private bool SelectToggleByTag(DependencyObject root, string tag)
+	{
+		foreach (DependencyObject item in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+		{
+			if (item is ToggleButton { Tag: string toggleTag } toggleButton && toggleTag == tag)
+			{
+				toggleButton.IsChecked = true;
+				return true;
+			}
+			if (SelectToggleByTag(item, tag))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private bool SetColorSwatch(DependencyObject root, string tag, Color color)
+	{
+		foreach (DependencyObject item in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+		{
+			if (item is ToggleButton { Tag: string toggleTag } toggleButton && toggleTag == tag)
+			{
+				toggleButton.Background = new SolidColorBrush(color);
+				return true;
+			}
+			if (SetColorSwatch(item, tag, color))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private Grid BuildOptionRow(SettingText setting, IReadOnlyList<(string Key, string Label)> options, string selected, Action<string> onSelected,
+		double maxWidth = 300.0, Func<string, string>? optionHelp = null, TextBlock? feedback = null)
+	{
+		TextBlock? hint = null;
+		string initialHelp = optionHelp?.Invoke(selected) ?? "";
+		if (initialHelp.Length > 0)
+		{
+			hint = CreateTextBlock(initialHelp, _secondaryTextBrush, 11.5);
+			hint.LineHeight = 17.0;
+			hint.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+		}
+		Border buttons = BuildOptionButtons(options, selected, choice =>
+		{
+			onSelected(choice);
+			if (optionHelp == null || hint == null) return;
+			string help = optionHelp(choice);
+			hint.Text = GlimbarLocalization.Translate(help);
+			hint.Visibility = help.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+		}, maxWidth);
+		return BuildSettingRow(setting, buttons, true, feedback, hint);
+	}
+
+	private Border BuildOptionButtons(IReadOnlyList<(string Key, string Label)> options, string selected, Action<string> onSelected, double maxWidth = 300.0)
+	{
+		OptionButtonStrip optionStrip = new(this, options, selected, onSelected, maxWidth);
+		WrapPanel buttonPanel = optionStrip.ButtonPanel;
+		Border buttonGroup = new Border
+		{
+			BorderBrush = _controlBorderBrush,
+			BorderThickness = new Thickness(1.0),
+			CornerRadius = new CornerRadius(17.0),
+			Padding = new Thickness(2.0),
+			Child = optionStrip,
+			VerticalAlignment = VerticalAlignment.Center,
+			Tag = "fit-content-when-stacked"
+		};
+		buttonPanel.SizeChanged += delegate
+		{
+			double rowHeight = (buttonPanel.Children.Count > 0 && buttonPanel.Children[0] is FrameworkElement first
+				? first.ActualHeight + 2.0 : 0.0);
+			buttonGroup.CornerRadius = new CornerRadius((rowHeight > 0.0 && buttonPanel.ActualHeight > rowHeight * 1.5) ? 14 : 17);
+		};
+		return buttonGroup;
+	}
+
+	internal Grid BuildComboBoxRow(SettingText setting, IReadOnlyList<(string Key, string Label)> options, string selectedKey, Action<string> onChanged)
+	{
+		var comboBox = CreateOptionComboBox(options, selectedKey, 200);
+		comboBox.SelectionChanged += delegate
+		{
+			if (comboBox.SelectedItem is ComboBoxItem { Tag: string newKey } && newKey != selectedKey)
+			{
+				selectedKey = newKey;
+				onChanged(newKey);
+			}
+		};
+		return BuildSettingRow(setting, comboBox, true);
+	}
+
+	private Grid BuildColorOptionRow(SettingText setting, IReadOnlyList<(string Key, string Label)> options, string selected, Func<string, Color> resolveColor, Action<string> onSelected)
+	{
+		WrapPanel wrapPanel = new WrapPanel
+		{
+			Orientation = Orientation.Horizontal,
+			VerticalAlignment = VerticalAlignment.Center,
+			MaxWidth = 300.0
+		};
+		List<ToggleButton> colorButtons = new List<ToggleButton>();
+		var template = CreateColorSwatchTemplate();
+		string selectedColor = selected;
+		foreach (var option in options)
+		{
+			string key = option.Key;
+			string label = option.Label;
+			ToggleButton toggleButton = new ToggleButton
+			{
+				IsChecked = (key == selected),
+				Tag = key,
+				Width = 30.0,
+				Height = 30.0,
+				Margin = new Thickness(0.0, 0.0, 6.0, 0.0),
+				Cursor = Cursors.Hand,
+				ToolTip = GlimbarLocalization.Translate(label),
+				Background = new SolidColorBrush(resolveColor(key)),
+				Template = template
+			};
+			AutomationProperties.SetName(toggleButton, GlimbarLocalization.Translate(label));
+			toggleButton.Checked += (object obj, RoutedEventArgs routedEvent) =>
+			{
+				ToggleButton selectedButton = (ToggleButton)obj;
+				foreach (ToggleButton otherButton in colorButtons)
+				{
+					if (otherButton != selectedButton)
+					{
+						otherButton.IsChecked = false;
+					}
+				}
+				if (!((string)selectedButton.Tag == selectedColor))
+				{
+					selectedColor = (string)selectedButton.Tag;
+					onSelected(selectedColor);
+				}
+			};
+			toggleButton.Unchecked += (object obj, RoutedEventArgs routedEvent) =>
+			{
+				if (colorButtons.All((ToggleButton candidate) => candidate.IsChecked != true))
+				{
+					((ToggleButton)obj).IsChecked = true;
+				}
+			};
+			colorButtons.Add(toggleButton);
+			wrapPanel.Children.Add(toggleButton);
+		}
+		return BuildSettingRow(setting, wrapPanel, true);
+	}
+}

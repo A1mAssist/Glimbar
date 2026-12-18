@@ -11,7 +11,7 @@ internal sealed partial class IslandController
 	{
 		_updates.Stop();
 		ApplyPendingSettings(shuttingDown: true);
-		_settingsSaves.Dispose();
+		_settingsSaves.Dispose(); WindowServices.Dispose();
 		SystemEvents.UserPreferenceChanged -= HandleUserPreferenceChanged;
 		DisposeBackgroundServices();
 		_trayIconReader.Dispose();

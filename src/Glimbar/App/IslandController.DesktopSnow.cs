@@ -26,7 +26,7 @@ internal sealed partial class IslandController
 	private void TickSnow(double nowSeconds)
 	{
 		bool shouldRun = ShouldRunDesktopSnow();
-		IslandWindowHost.SetWidgetsHidden(shouldRun && !SnowRenderer.SkipWidgetTrackingForTesting);
+		WindowServices.Widgets.SetWidgetsHidden(shouldRun && !SnowRenderer.SkipWidgetTrackingForTesting);
 		try
 		{
 			_snowSimulation.Tick(shouldRun, _islandWindows.Count > 0 && IslandWindow.PanelController.ReduceMotion, nowSeconds,
@@ -40,7 +40,7 @@ internal sealed partial class IslandController
 
 	private IReadOnlyList<SnowLedge> BuildSnowLedges()
 	{
-		List<(string Tile, nint Window, NativeRect Rect)> tileWindows = IslandWindowHost.GetVisibleTileWindows();
+		List<(string Tile, nint Window, NativeRect Rect)> tileWindows = WindowServices.Widgets.GetVisibleTileWindows();
 		List<SnowLedge> ledges = new List<SnowLedge>(tileWindows.Count);
 		foreach (var (tile, windowHandle, tileBounds) in tileWindows)
 		{

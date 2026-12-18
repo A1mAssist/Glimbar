@@ -21,30 +21,23 @@ internal sealed class WindowDragWatch
 
 	private readonly Func<bool> _inMoveSizeLoop;
 	private readonly Func<(nint Window, NativeRect Rect)> _readForeground;
-	private static readonly Win32NativeApi.WinEventProc s_moveSizeCallback;
-	private static readonly nint s_moveSizeHook;
-	private static int s_moveSizeActive;
-	private static long s_lastMoveSizeFallbackAt;
-	private static long s_lastMoveSizeValidationAt;
+	private readonly Win32NativeApi.WinEventProc _moveSizeCallback;
+	private readonly nint _moveSizeHook;
+	private int _moveSizeActive;
+	private long _lastMoveSizeFallbackAt;
+	private long _lastMoveSizeValidationAt;
 	private nint _trackedWindow;
 	private NativeRect _trackedRect;
 	private long? _lastSampleAt;
 	private bool _movedDuringPress;
 
-	// Used from the render loop only.
-	public static readonly WindowDragWatch Shared = new(IsAnyWindowInMoveSizeLoop, ReadForegroundWindow);
-
-	static WindowDragWatch()
+	internal WindowDragWatch()
 	{
-		s_moveSizeCallback = OnMoveSizeEvent;
-		s_moveSizeHook = Win32NativeApi.SetWinEventHook(MoveSizeStartEvent, MoveSizeEndEvent, 0,
-			s_moveSizeCallback, 0u, 0u, OutOfContext | SkipOwnProcess);
-	}
-
-	public WindowDragWatch(Func<bool> inMoveSizeLoop, Func<(nint Window, NativeRect Rect)> readForeground)
-	{
-		_inMoveSizeLoop = inMoveSizeLoop;
-		_readForeground = readForeground;
+		_inMoveSizeLoop = IsAnyWindowInMoveSizeLoop;
+		_readForeground = ReadForegroundWindow;
+		_moveSizeCallback = OnMoveSizeEvent;
+		_moveSizeHook = Win32NativeApi.SetWinEventHook(MoveSizeStartEvent, MoveSizeEndEvent, 0,
+			_moveSizeCallback, 0u, 0u, OutOfContext | SkipOwnProcess);
 	}
 
 	// Call on every pointer update: a released button starts the next press from scratch.
@@ -52,8 +45,8 @@ internal sealed class WindowDragWatch
 	{
 		if (!leftDown)
 		{
-			Volatile.Write(ref s_moveSizeActive, 0);
-			Volatile.Write(ref s_lastMoveSizeFallbackAt, long.MinValue / 2);
+			Volatile.Write(ref _moveSizeActive, 0);
+			Volatile.Write(ref _lastMoveSizeFallbackAt, long.MinValue / 2);
 			_trackedWindow = 0;
 			_movedDuringPress = false;
 			_lastSampleAt = null;
@@ -91,42 +84,42 @@ internal sealed class WindowDragWatch
 		return (window, rect);
 	}
 
-	private static void OnMoveSizeEvent(nint hook, uint eventType, nint window, int objectId, int childId,
+	private void OnMoveSizeEvent(nint hook, uint eventType, nint window, int objectId, int childId,
 		uint threadId, uint eventTime)
 	{
 		if (eventType == MoveSizeStartEvent)
 		{
-			Volatile.Write(ref s_lastMoveSizeValidationAt, Environment.TickCount64);
-			Volatile.Write(ref s_moveSizeActive, 1);
+			Volatile.Write(ref _lastMoveSizeValidationAt, Environment.TickCount64);
+			Volatile.Write(ref _moveSizeActive, 1);
 		}
 		else
 		{
-			Volatile.Write(ref s_moveSizeActive, 0);
+			Volatile.Write(ref _moveSizeActive, 0);
 		}
 	}
 
-	private static bool IsAnyWindowInMoveSizeLoop()
+	private bool IsAnyWindowInMoveSizeLoop()
 	{
 		long now = Environment.TickCount64;
-		if (Volatile.Read(ref s_moveSizeActive) != 0)
+		if (Volatile.Read(ref _moveSizeActive) != 0)
 		{
-			if (s_moveSizeHook == 0 || now - Volatile.Read(ref s_lastMoveSizeValidationAt) < MoveSizeValidationIntervalMilliseconds)
+			if (_moveSizeHook == 0 || now - Volatile.Read(ref _lastMoveSizeValidationAt) < MoveSizeValidationIntervalMilliseconds)
 				return true;
-			Volatile.Write(ref s_lastMoveSizeValidationAt, now);
+			Volatile.Write(ref _lastMoveSizeValidationAt, now);
 			bool moving = ScanThreadsInMoveSizeLoop();
 			if (!moving)
-				Volatile.Write(ref s_moveSizeActive, 0);
+				Volatile.Write(ref _moveSizeActive, 0);
 			return moving;
 		}
-		if (s_moveSizeHook != 0 && now - Volatile.Read(ref s_lastMoveSizeFallbackAt) < MoveSizeFallbackIntervalMilliseconds)
+		if (_moveSizeHook != 0 && now - Volatile.Read(ref _lastMoveSizeFallbackAt) < MoveSizeFallbackIntervalMilliseconds)
 			return false;
-		Volatile.Write(ref s_lastMoveSizeFallbackAt, now);
+		Volatile.Write(ref _lastMoveSizeFallbackAt, now);
 		bool fallbackMoving = ScanThreadsInMoveSizeLoop();
-		if (s_moveSizeHook != 0)
+		if (_moveSizeHook != 0)
 		{
-			Volatile.Write(ref s_moveSizeActive, fallbackMoving ? 1 : 0);
+			Volatile.Write(ref _moveSizeActive, fallbackMoving ? 1 : 0);
 			if (fallbackMoving)
-				Volatile.Write(ref s_lastMoveSizeValidationAt, now);
+				Volatile.Write(ref _lastMoveSizeValidationAt, now);
 		}
 		return fallbackMoving;
 	}
