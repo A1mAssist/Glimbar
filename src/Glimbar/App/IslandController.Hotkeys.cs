@@ -50,7 +50,7 @@ internal sealed partial class IslandController
 				ToggleScreenRecording();
 				break;
 			case IslandActionCatalog.NewReminder:
-				ShowNewReminderInput("");
+				_reminders.ShowNewReminderInput("");
 				break;
 			case "delete-hovered":
 				if (GetHoveredNotice() is { } hovered)

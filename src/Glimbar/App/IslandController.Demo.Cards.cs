@@ -36,7 +36,7 @@ internal sealed partial class IslandController
 		if (mode == "widgets" && Environment.GetEnvironmentVariable("GLIMBAR_DEMO_WIDGETS") is { Length: > 0 } widgets)
 		{
 			_settings = WithDemoWidgets(_settings, widgets);
-			ApplyReminderLayout();
+			_reminders.ApplyLayout();
 		}
 
 		AddDemoShelfItems([

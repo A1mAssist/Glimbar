@@ -44,7 +44,9 @@ internal sealed partial class IslandController
 		RequestUpdateRestart = () => RequestShutdown("installing an update"),
 		ClearClipboardHistory = () => PostToMainThread(() => _clipboardHistoryStore.ClearAll()),
 		StartTour = () => PostToMainThread(_onboarding.StartTour),
-		HotkeyRegistrations = () => _globalHotkeyService.RegistrationResults
+		HotkeyRegistrations = () => _globalHotkeyService.RegistrationResults,
+		AddReminder = _reminders.AddToSettings,
+		ShowReminderEditor = _reminders.ShowReminderEditor
 	};
 
 	private IReadOnlyList<string> GetPrivacyApps()
@@ -124,7 +126,7 @@ internal sealed partial class IslandController
 		ApplyServicePreferences(settings, previous);
 		_updates.ApplySettings(settings, previous);
 		ApplyIntegrationSettings(settings, previous);
-		ApplyReminderLayout();
+		_reminders.ApplyLayout();
 		ApplyHotkeySettings(settings, previous);
 		_redraw.Request();
 	}

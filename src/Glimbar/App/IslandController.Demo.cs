@@ -28,7 +28,7 @@ internal sealed partial class IslandController
 				PostDemoActionAfterDelay(6000, _onboarding.StartTour);
 				return;
 			case "reminder":
-				RunAfterDelay(DemoWindowDelayMs, () => ShowNewReminderInput("Call the framer about the prints"));
+				RunAfterDelay(DemoWindowDelayMs, () => _reminders.ShowNewReminderInput("Call the framer about the prints"));
 				return;
 			case "customagent":
 				PostDemoActionAfterDelay(800, EnableDemoAgent);
@@ -37,11 +37,11 @@ internal sealed partial class IslandController
 				PostDemoActionAfterDelay(DemoWindowDelayMs, ShowDemoDesktopWidgets);
 				return;
 			case "newreminder":
-				PostDemoActionAfterDelay(DemoWindowDelayMs, () => ShowNewReminderInput("Call the dentist"));
+				PostDemoActionAfterDelay(DemoWindowDelayMs, () => _reminders.ShowNewReminderInput("Call the dentist"));
 				return;
 			case "reminderfire":
 				PostDemoActionAfterDelay(DemoWindowDelayMs, () =>
-					AddReminder(new Reminder("", "Stand-up with the design team", DateTimeOffset.Now.AddSeconds(3))));
+					_reminders.AddReminder(new Reminder("", "Stand-up with the design team", DateTimeOffset.Now.AddSeconds(3))));
 				return;
 		}
 

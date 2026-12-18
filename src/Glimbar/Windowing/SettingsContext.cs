@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Glimbar.App;
 using Glimbar.Core.Widgets;
+using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Interop;
 using Glimbar.Rendering;
 using Glimbar.Services.Integrations;
@@ -45,6 +47,10 @@ internal sealed record SettingsContext
 	public Func<IReadOnlyList<string>>? PrivacyApps { get; set; }
 
 	public Func<bool>? IsVolumeFlyoutHidden { get; set; }
+
+	public Func<AppSettings, Reminder, AppSettings>? AddReminder { get; init; }
+
+	public Action<AppSettings, Action<Reminder>, string, Action?>? ShowReminderEditor { get; init; }
 
 	public SettingsContext(
 		bool isPackaged,

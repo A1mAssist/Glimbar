@@ -79,7 +79,7 @@ internal sealed partial class IslandController
 				break;
 			case IslandHit.RemindersOpen or IslandHit.RemindersClose or IslandHit.ReminderAdd or IslandHit.ReminderNew
 				or IslandHit.ReminderSnooze or IslandHit.ReminderDismiss or IslandHit.ReminderDone:
-				HandleReminderClick(hit);
+				_reminders.HandleClick(hit);
 				break;
 			case IslandHit.TodoToggle or IslandHit.TodoAdd or IslandHit.PhotoOpen or IslandHit.NoteOpen
 				or IslandHit.TextWidgetEdit or IslandHit.CalcOpen or IslandHit.SiteOpen:

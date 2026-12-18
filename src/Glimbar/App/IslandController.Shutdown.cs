@@ -35,7 +35,7 @@ internal sealed partial class IslandController
 		{
 			AppLogger.Log("Desktop snow: " + snowError.Message);
 		}
-		_reminderTimer?.Dispose();
+		_reminders.Dispose();
 		lock (_hudTimers)
 		{
 			foreach (Timer item in _hudTimers)

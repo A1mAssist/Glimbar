@@ -152,7 +152,7 @@ internal sealed partial class IslandController
 		switch (command)
 		{
 			case TrayMenuNewReminder:
-				ShowNewReminderInput("");
+				_reminders.ShowNewReminderInput("");
 				break;
 			case TrayMenuFocusTimer:
 				ToggleFocusTimer();

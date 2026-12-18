@@ -276,11 +276,7 @@ internal sealed partial class IslandController
 		{
 			_pinnedAppLauncher.SetPinnedApps(settings.LaunchApps);
 		}
-		if (!settings.Reminders.SequenceEqual(_reminderStore.Reminders))
-		{
-			_reminderStore.ReplaceAll(settings.Reminders);
-			ScheduleNextReminder();
-		}
+		_reminders.ApplySettings(settings);
 		if (previous is null || settings.ExportFolders != previous.ExportFolders)
 		{
 			_exportFolderWatcher.SetWatchFolders(settings.ExportFolders.Split(new char[3] { '\n', '\r', ';' }, StringSplitOptions.RemoveEmptyEntries));

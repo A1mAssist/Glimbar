@@ -260,7 +260,7 @@ internal static partial class IslandWindowHost
 				bool accepted = false;
 				_commit(CreateVersionedSettingsUpdate(current =>
 				{
-					var updated = current.WithAddedReminder(reminder);
+					var updated = Context.AddReminder?.Invoke(current, reminder) ?? current;
 					accepted = !ReferenceEquals(updated, current);
 					return updated;
 				}));
@@ -290,7 +290,7 @@ internal static partial class IslandWindowHost
 				if (reminder is null)
 					return;
 				if (confirm)
-					ShowReminderEditor(Latest, chosen => Save(chosen, input), reminder.Text);
+					Context.ShowReminderEditor?.Invoke(Latest, chosen => Save(chosen, input), reminder.Text, null);
 				else
 					Save(reminder, input);
 			}

@@ -35,39 +35,6 @@ internal sealed partial class IslandController
 		}
 	}
 
-	private void HandleReminderClick(Hit hit)
-	{
-		switch (hit.Kind)
-		{
-			case IslandHit.RemindersOpen:
-			case IslandHit.RemindersClose:
-				SetRemindersExpanded(hit.Kind == IslandHit.RemindersOpen);
-				break;
-			case IslandHit.ReminderAdd:
-				AddQuickReminder(IslandRenderer.QuickReminderMinutes[hit.Index]);
-				break;
-			case IslandHit.ReminderNew:
-				ShowNewReminderInput("");
-				break;
-			case IslandHit.ReminderSnooze:
-			case IslandHit.ReminderDismiss:
-				DismissReminderHud(snooze: hit.Kind == IslandHit.ReminderSnooze);
-				break;
-			case IslandHit.ReminderDone:
-				CompletePanelReminder(hit.Index);
-				break;
-		}
-	}
-
-	private void CompletePanelReminder(int index)
-	{
-		if (index < 0 || index >= _panelReminders.Count || !_reminderStore.RemoveById(_panelReminders[index].Id))
-			return;
-
-		PersistReminders();
-		ScheduleNextReminder();
-	}
-
 	private void HandleTimerClick(IslandHit kind)
 	{
 		switch (kind)

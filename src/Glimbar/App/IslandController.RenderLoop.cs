@@ -282,7 +282,7 @@ internal sealed partial class IslandController
 		diagnostics.WorkPhase(19);
 		TickLockKeyState(now);
 		diagnostics.WorkPhase(20);
-		TickReminders(now);
+		_reminders.Tick(now);
 		diagnostics.WorkPhase(21);
 		if (_copiedClipboardText != null)
 		{

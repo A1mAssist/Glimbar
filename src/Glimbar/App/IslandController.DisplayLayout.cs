@@ -133,7 +133,7 @@ internal sealed partial class IslandController
 		controller.SetMediaSessionAvailable(media.HasSession);
 		controller.SetMediaPlaying(media.HasSession && media.IsPlaying);
 		controller.SetFocusTimerActive(_focusTimer.IsActive());
-		controller.UpdateWidgetColumnCount(_remindersExpanded ? 2 : global::Glimbar.Core.Widgets.Data.WidgetArrangementBuilder.GetColumnCountForList(GetEnabledWidgetTiles(_settings)));
+		controller.UpdateWidgetColumnCount(_reminders.WidgetColumnCount);
 		controller.SetTickerStripVisible(global::Glimbar.Core.Widgets.Data.PriceAlert.Parse(_settings.TickerSymbols).Symbols.Length > 0);
 	}
 

@@ -78,8 +78,6 @@ internal sealed partial class IslandController
 		EnsurePanelClipboardSnapshot();
 		var notices = _noticeGroups.Update(_noticeQueue.Snapshot);
 		var events = GetPanelCalendarEvents(now);
-		_panelReminders = SnapshotItems(_reminderStore.Reminders, _panelReminders);
-
 		bool fullscreen = false;
 		foreach (IslandWindow window in _islandWindows)
 		{
@@ -109,7 +107,7 @@ internal sealed partial class IslandController
 			Events: events,
 			CalendarStatus: GetPanelCalendarStatus(),
 			Weather: _weatherService.WeatherSnapshot,
-			Reminders: new RemindersState(_panelReminders, _remindersExpanded, now),
+			Reminders: _reminders.GetPanelState(now),
 			Stats: _systemStatsReader.Current,
 			Widgets: GetEnabledWidgetTiles(_settings),
 			Fps: fullscreen ? _fpsCounterPermission.GetSmoothedFps() : null,

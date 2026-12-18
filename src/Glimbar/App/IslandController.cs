@@ -32,6 +32,7 @@ using Glimbar.Core.Widgets.Data;
 using Glimbar.App.Features.Proxy;
 using Glimbar.App.Features.Onboarding;
 using Glimbar.App.Features.PhoneShare;
+using Glimbar.App.Features.Reminders;
 using Glimbar.App.Features.Updates;
 using Glimbar.Platform.Interop;
 using Glimbar.Widgets;
@@ -272,6 +273,7 @@ internal sealed partial class IslandController : IDisposable
 	private readonly CurrencyRateService _currencyRateService = new CurrencyRateService();
 
 	private readonly ProxyCoordinator _proxyCoordinator;
+	private readonly RemindersCoordinator _reminders;
 	private readonly OnboardingCoordinator _onboarding;
 	private readonly PhoneShareCoordinator _phoneShare;
 	private readonly UpdateCoordinator _updates;
@@ -436,20 +438,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly bool _profileMediaServices = StartupProfiler.RecordCheckpointAndContinue("music app, thumbnails and the rest to here");
 
-	private readonly ReminderStore _reminderStore = new ReminderStore();
-
-	private bool _remindersExpanded;
-
-	private Timer? _reminderTimer;
-
-	private static readonly TimeSpan ReminderSnoozeDuration = TimeSpan.FromMinutes(10L);
-
-	private double _reminderDismissAt = -1.0;
-
-	private double _reminderRevealUntil = -1.0;
-
-	private IReadOnlyList<Reminder> _reminderHudReminders = Array.Empty<Reminder>();
-
 	private double _nextLayoutRefreshAt;
 
 	private ProcessRuleSet _processRuleSet = global::Glimbar.Core.Security.ProcessRuleSet.Empty;
@@ -484,8 +472,6 @@ internal sealed partial class IslandController : IDisposable
 	private IReadOnlyList<ClipboardEntry> _clipboardEntries = Array.Empty<ClipboardEntry>();
 
 	private IReadOnlyList<ShelfItem> _shelfItems = Array.Empty<ShelfItem>();
-
-	private IReadOnlyList<Reminder> _panelReminders = Array.Empty<Reminder>();
 
 	private bool _mutedMicNoticeShown;
 
@@ -991,6 +977,28 @@ internal sealed partial class IslandController : IDisposable
 			},
 			OpenSettingsSection,
 			() => _redraw.Request());
+		_reminders = new RemindersCoordinator(
+			() => _settings,
+			GetEnabledWidgetTiles,
+			columnCount => ForEachCardPanel(panel => panel.UpdateWidgetColumnCount(columnCount)),
+			QueueSettingsEdit,
+			PostToMainThread,
+			(title, message, glyph) => ShowNotification(title, message, null, 0f, glyph),
+			notification => _noticeQueue.Enqueue(notification),
+			(seconds, title) => ShowHud(HudKind.Reminder, seconds, title),
+			nowSeconds => _hudKind != HudKind.Reminder && _hudVisibleUntil <= nowSeconds && Volatile.Read(in _hudRequest) is null,
+			() =>
+			{
+				if (_hudKind == HudKind.Reminder)
+					_hudVisibleUntil = -1.0;
+			},
+			subtitle => _islandWindows.ForEach(window => window.Renderer.ReminderSubtitle = subtitle),
+			() => _redraw.Request(),
+			InvalidateIsland,
+			() => _hiddenByUser = false,
+			() => ForEachCardPanel(panel => panel.SetForceSlim(false)),
+			() => _islandWindows.Exists(window => window.PanelController.Mode == IslandMode.Expanded || window.PanelController.IsFadingOutPanel),
+			IslandWindowHost.ShowReminderEditor);
 		_updates = new UpdateCoordinator(
 			() => _settings,
 			() => _shutdownReason,

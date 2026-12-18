@@ -153,7 +153,6 @@
       "IslandController.PowerPlans.cs",
       "IslandController.PreviewTarget.cs",
       "IslandController.QuickSettings.cs",
-      "IslandController.Reminders.cs",
       "IslandController.RenderLoop.cs",
       "IslandController.RingLook.cs",
       "IslandController.ScreenCapture.cs",
@@ -297,9 +296,9 @@
       "nonEmptyLines": 16746
     },
     "IslandController": {
-      "fields": 580,
-      "methods": 728,
-      "nonEmptyLines": 15567
+      "fields": 573,
+      "methods": 713,
+      "nonEmptyLines": 15330
     },
     "IslandRenderer": {
       "fields": 454,
