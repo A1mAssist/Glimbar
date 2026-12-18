@@ -145,8 +145,37 @@ internal sealed partial class IslandWindow
 		Bottom = _topPx + (int)MathF.Round(bounds.Bottom * Scale)
 	};
 
-	public NativeRect GetCompactScreenBounds() => ToScreenRect(GetCompactBounds());
+	public NativeRect GetCompactScreenBounds()
+	{
+		SKRect bounds = GetCompactBounds();
+		if (PanelController.Mode == IslandMode.Compact)
+		{
+			SKRect primary = Renderer.GetIslandBounds(PanelController, StageWidth);
+			bounds = new SKRect(MathF.Min(bounds.Left, primary.Left), MathF.Min(bounds.Top, primary.Top),
+				MathF.Max(bounds.Right, primary.Right), MathF.Max(bounds.Bottom, primary.Bottom));
+		}
+		SKRect companion = Renderer.GetCompanionBounds(PanelController, StageWidth);
+		if (!companion.IsEmpty)
+		{
+			bounds = new SKRect(MathF.Min(bounds.Left, companion.Left), MathF.Min(bounds.Top, companion.Top),
+				MathF.Max(bounds.Right, companion.Right), MathF.Max(bounds.Bottom, companion.Bottom));
+		}
+		return ToScreenRect(bounds);
+	}
 	public NativeRect GetIslandScreenBounds() => ToScreenRect(Renderer.GetIslandBounds(PanelController, StageWidth));
+
+	private NativeRect GetVisibleIslandScreenBounds()
+	{
+		NativeRect bounds = GetIslandScreenBounds();
+		if (!Renderer.TryGetCompanionWindowShape(out SKRect companion, out _, out _))
+			return bounds;
+		NativeRect other = ToScreenRect(companion);
+		bounds.Left = Math.Min(bounds.Left, other.Left);
+		bounds.Top = Math.Min(bounds.Top, other.Top);
+		bounds.Right = Math.Max(bounds.Right, other.Right);
+		bounds.Bottom = Math.Max(bounds.Bottom, other.Bottom);
+		return bounds;
+	}
 
 	private const double SnapFlyoutCheckIntervalSeconds = 0.05;
 	private double _nextSnapFlyoutCheckAt;
@@ -163,7 +192,7 @@ internal sealed partial class IslandWindow
 		if (now >= _nextSnapFlyoutCheckAt)
 		{
 			_nextSnapFlyoutCheckAt = now + SnapFlyoutCheckIntervalSeconds;
-			_snapHostOverhead = SnapFlyoutDetector.Overlaps(GetIslandScreenBounds());
+			_snapHostOverhead = SnapFlyoutDetector.Overlaps(GetVisibleIslandScreenBounds());
 		}
 		bool previous = SnapFlyoutOverhead;
 		SnapFlyoutOverhead = _snapHostOverhead && (previous || windowDragged);
@@ -197,6 +226,7 @@ internal sealed partial class IslandWindow
 			ApplyPendingBounds();
 		_glassCapture?.SetBounds(_leftPx, _topPx, _widthPx, _heightPx);
 		PanelController.SnapToTargets();
+		Renderer.SyncCompanionWhileHidden(PanelController);
 		UpdateOcclusionWatch();
 		NeedsRedraw = true;
 	}

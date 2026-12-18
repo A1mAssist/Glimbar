@@ -41,11 +41,19 @@ internal sealed class AcrylicWindowTarget : IDisposable
 
 	private readonly DesktopWindowTarget _windowTarget;
 
+	private readonly ContainerVisual _containerVisual;
+
 	private readonly SpriteVisual _spriteVisual;
+
+	private readonly SpriteVisual _companionVisual;
 
 	private readonly CompositionRoundedRectangleGeometry _clipGeometry;
 
+	private readonly CompositionRoundedRectangleGeometry _companionClipGeometry;
+
 	private (Vector2 Offset, Vector2 Size, float Radius, bool Visible, float Opacity) _lastShape = (Offset: default, Size: default, Radius: -1f, Visible: false, Opacity: -1f);
+
+	private (Vector2 Offset, Vector2 Size, float Radius, bool Visible, float Opacity) _lastCompanionShape = (Offset: default, Size: default, Radius: -1f, Visible: false, Opacity: -1f);
 
 	public static bool IsSupported()
 	{
@@ -73,12 +81,23 @@ internal sealed class AcrylicWindowTarget : IDisposable
 		{
 			Marshal.Release(targetPointer);
 		}
+		_containerVisual = _compositor.CreateContainerVisual();
+		CompositionBrush backdropBrush = IsTestModeEnabled()
+			? _compositor.CreateColorBrush(Color.FromArgb(144, byte.MaxValue, 48, 48))
+			: _compositor.CreateHostBackdropBrush();
 		_spriteVisual = _compositor.CreateSpriteVisual();
-		_spriteVisual.Brush = (IsTestModeEnabled() ? ((CompositionBrush)_compositor.CreateColorBrush(Color.FromArgb(144, byte.MaxValue, 48, 48))) : ((CompositionBrush)_compositor.CreateHostBackdropBrush()));
+		_spriteVisual.Brush = backdropBrush;
 		_clipGeometry = _compositor.CreateRoundedRectangleGeometry();
 		_spriteVisual.Clip = _compositor.CreateGeometricClip(_clipGeometry);
 		_spriteVisual.IsVisible = false;
-		_windowTarget.Root = _spriteVisual;
+		_companionVisual = _compositor.CreateSpriteVisual();
+		_companionVisual.Brush = backdropBrush;
+		_companionClipGeometry = _compositor.CreateRoundedRectangleGeometry();
+		_companionVisual.Clip = _compositor.CreateGeometricClip(_companionClipGeometry);
+		_companionVisual.IsVisible = false;
+		_containerVisual.Children.InsertAtTop(_spriteVisual);
+		_containerVisual.Children.InsertAtTop(_companionVisual);
+		_windowTarget.Root = _containerVisual;
 	}
 
 	public static AcrylicWindowTarget? TryCreate(nint hwnd)
@@ -110,26 +129,38 @@ internal sealed class AcrylicWindowTarget : IDisposable
 
 	public void UpdateShape(SKRect bounds, float cornerRadius, bool isNotch, bool visible, float opacity = 1f)
 	{
+		UpdateVisual(_spriteVisual, _clipGeometry, bounds, cornerRadius, isNotch, visible, opacity, ref _lastShape);
+	}
+
+	public void UpdateCompanionShape(SKRect bounds, float cornerRadius, bool visible, float opacity = 1f)
+	{
+		UpdateVisual(_companionVisual, _companionClipGeometry, bounds, cornerRadius, false, visible, opacity, ref _lastCompanionShape);
+	}
+
+	private static void UpdateVisual(SpriteVisual visual, CompositionRoundedRectangleGeometry geometry,
+		SKRect bounds, float cornerRadius, bool isNotch, bool visible, float opacity,
+		ref (Vector2 Offset, Vector2 Size, float Radius, bool Visible, float Opacity) lastShape)
+	{
 		float top = isNotch ? bounds.Top - cornerRadius : bounds.Top;
 		Vector2 offset = new(MathF.Round(bounds.Left), MathF.Round(top));
 		Vector2 size = new(MathF.Round(bounds.Width), MathF.Round(bounds.Bottom - top));
 		float radius = MathF.Round(cornerRadius * 2f) / 2f;
 		opacity = Math.Clamp(opacity, 0f, 1f);
 		visible &= size.X >= 1f && size.Y >= 1f && opacity > 0.001f;
-		if ((offset, size, radius, visible, opacity) == _lastShape)
+		if ((offset, size, radius, visible, opacity) == lastShape)
 		{
 			return;
 		}
 
-		_lastShape = (offset, size, radius, visible, opacity);
-		_spriteVisual.IsVisible = visible;
-		_spriteVisual.Opacity = opacity;
+		lastShape = (offset, size, radius, visible, opacity);
+		visual.IsVisible = visible;
+		visual.Opacity = opacity;
 		if (visible)
 		{
-			_spriteVisual.Offset = new Vector3(offset, 0f);
-			_spriteVisual.Size = size;
-			_clipGeometry.Size = size;
-			_clipGeometry.CornerRadius = new Vector2(radius, radius);
+			visual.Offset = new Vector3(offset, 0f);
+			visual.Size = size;
+			geometry.Size = size;
+			geometry.CornerRadius = new Vector2(radius, radius);
 		}
 	}
 
@@ -139,7 +170,10 @@ internal sealed class AcrylicWindowTarget : IDisposable
 		{
 			_windowTarget.Root = null;
 			_spriteVisual.Dispose();
+			_companionVisual.Dispose();
 			_clipGeometry.Dispose();
+			_companionClipGeometry.Dispose();
+			_containerVisual.Dispose();
 			_windowTarget.Dispose();
 			_compositor.Dispose();
 		}

@@ -34,6 +34,15 @@ public sealed partial class IslandRenderer
 		};
 	}
 
+	private static SKRect ScaleRectAbout(SKRect bounds, SKPoint origin, float scale)
+	{
+		if (scale == 1f)
+			return bounds;
+		float Zoom(float value, float center) => center + (value - center) * scale;
+		return new SKRect(Zoom(bounds.Left, origin.X), Zoom(bounds.Top, origin.Y),
+			Zoom(bounds.Right, origin.X), Zoom(bounds.Bottom, origin.Y));
+	}
+
 	private SKRect GetPanelRect(SKRect bounds, CardPanelController controller)
 	{
 		// Reveal the panel through the animated island without reflowing controls on every frame.
@@ -49,12 +58,7 @@ public sealed partial class IslandRenderer
 	public SKRect GetIslandBounds(CardPanelController controller, float stageWidth)
 	{
 		SKRect bounds = GetUnscaledIslandBounds(controller, stageWidth);
-		float scale = GetCardScale(controller);
-		if (scale == 1f) return bounds;
-		SKPoint origin = GetZoomOrigin(bounds, stageWidth);
-		float Zoom(float value, float center) => center + (value - center) * scale;
-		return new SKRect(Zoom(bounds.Left, origin.X), Zoom(bounds.Top, origin.Y),
-			Zoom(bounds.Right, origin.X), Zoom(bounds.Bottom, origin.Y));
+		return ScaleRectAbout(bounds, GetZoomOrigin(bounds, stageWidth), GetCardScale(controller));
 	}
 
 	public SKRect GetCompactBounds(float width, float height, float gap, float stageWidth)
@@ -78,13 +82,43 @@ public sealed partial class IslandRenderer
 		float width = controller.Width * controller.PulseScale;
 		float height = controller.Height * controller.PulseScale;
 		float gap = controller.IsNotchShape && controller.TopOffset < 1f ? 0f : controller.TopOffset;
-		if (!IsSideDocked()) return SKRect.Create((stageWidth - width) / 2f, gap, width, height);
+		float companionShift = GetCompanionShift();
+		if (!IsSideDocked()) return SKRect.Create((stageWidth - width) / 2f - companionShift, gap, width, height);
 		// The canvas zooms around the side's midpoint. Clamp the visible height, then undo the zoom for layout.
 		float scaledHeight = height * GetCardScale(controller);
-		float top = IslandEdgeGeometry.ClampPosition(SideCenterY, scaledHeight, StageHeight, _metrics.SideMargin)
+		float top = IslandEdgeGeometry.ClampPosition(SideCenterY - companionShift, scaledHeight, StageHeight, _metrics.SideMargin)
 			+ (scaledHeight - height) / 2f;
 		float left = Side == IslandSide.Left ? StagePadding + gap : stageWidth - StagePadding - gap - width;
 		return SKRect.Create(left, top, width, height);
+	}
+
+	private float CompanionDiameter => IsSideDocked() ? _metrics.SideCompactWidth : _metrics.CompactHeight;
+
+	private SKRect GetCompanionDockBounds(SKRect primaryBounds)
+	{
+		float diameter = CompanionDiameter;
+		return IsSideDocked()
+			? SKRect.Create(primaryBounds.MidX - diameter / 2f, primaryBounds.Bottom + CompanionGap, diameter, diameter)
+			: SKRect.Create(primaryBounds.Right + CompanionGap, primaryBounds.MidY - diameter / 2f, diameter, diameter);
+	}
+
+	public SKRect GetCompanionBounds(CardPanelController controller, float stageWidth)
+	{
+		if (controller.Mode != IslandMode.Compact || controller.CompanionActivity == Glimbar.Core.Activities.IslandActivity.None)
+			return default;
+		SKRect primary = GetUnscaledIslandBounds(controller, stageWidth);
+		return ScaleRectAbout(GetCompanionDockBounds(primary), GetZoomOrigin(primary, stageWidth), GetCardScale(controller));
+	}
+
+	public bool TryGetCompanionWindowShape(out SKRect bounds, out float radius, out float opacity)
+	{
+		bounds = _companionVisualBounds;
+		bool visible = _companionVisualVisible && bounds.Width > 1f && bounds.Height > 1f && _companionVisualOpacity > 0.01f;
+		if (visible)
+			bounds = ScaleRectAbout(bounds, _zoomOrigin, _zoomScale);
+		radius = MathF.Min(bounds.Width, bounds.Height) / 2f;
+		opacity = _companionVisualOpacity;
+		return visible;
 	}
 
 	private float ScaleByPanelFactor(float radius) => radius * _cornerRoundness;

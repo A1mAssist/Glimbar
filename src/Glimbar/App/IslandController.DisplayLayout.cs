@@ -75,6 +75,14 @@ internal sealed partial class IslandController
 		};
 		window.HitClicked += HandleIslandClick;
 		window.HitDragged += HandlePointerDrag;
+		window.CompactActivityDismissed += (target, activity) =>
+		{
+			if (target.PanelController.DismissActivity(activity))
+			{
+				target.NeedsRedraw = true;
+				_redraw.Request();
+			}
+		};
 		window.MouseWheel += HandleIslandMouseWheel;
 		window.NoticeSwiped += (_, direction) => SelectNotice(direction);
 		window.CanSwipeNotice = direction => _visibleHudNotices.CanMoveSelection(direction);

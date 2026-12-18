@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Glimbar.Core.Activities;
 using Glimbar.Core.Integrations;
 using Glimbar.Scene;
 using Glimbar.Core.Media.Lyrics;
@@ -16,8 +17,8 @@ internal readonly record struct CardPanelModeState(
 	MaximizedIslandMode MaximizedWindowMode,
 	bool HasMediaSession,
 	bool AnimateIdleFace,
-	bool FocusTimerActive,
-	LiveActivity CurrentLiveActivity,
+	IslandActivity PrimaryActivity,
+	IslandActivity CompanionActivity,
 	bool OverlayActive,
 	bool AllowExpansionWithoutMedia,
 	bool ShowMediaWhenHidden = false,
@@ -57,8 +58,10 @@ internal static class CardPanelModeRules
 			return IslandMode.Hud;
 		}
 
-		bool mediaPlaying = state.ShowMediaWhenHidden && state.MediaPlaying;
-		if (state.HiddenUntilHover && state.CurrentLiveActivity == LiveActivity.None && !mediaPlaying)
+		bool mediaPlaying = state.ShowMediaWhenHidden && state.HasMediaSession && state.MediaPlaying
+			&& (state.PrimaryActivity == IslandActivity.Media || state.CompanionActivity == IslandActivity.Media);
+		bool liveActivity = IsLiveActivity(state.PrimaryActivity) || IsLiveActivity(state.CompanionActivity);
+		if (state.HiddenUntilHover && !liveActivity && !mediaPlaying)
 		{
 			return IslandMode.Hidden;
 		}
@@ -72,12 +75,15 @@ internal static class CardPanelModeRules
 			return IslandMode.Hidden;
 		}
 
-		return state.HasMediaSession && !IsIdleFaceVisible(state)
-			|| state.FocusTimerActive
-			|| state.CurrentLiveActivity != LiveActivity.None
-			|| mediaPlaying
+		return state.PrimaryActivity != IslandActivity.None && !IsIdleFaceVisible(state) || mediaPlaying
 			? IslandMode.Compact
 			: IslandMode.Idle;
+	}
+
+	private static bool IsLiveActivity(IslandActivity activity)
+	{
+		return activity is IslandActivity.Call or IslandActivity.Recording or IslandActivity.Download
+			or IslandActivity.Export or IslandActivity.Agent;
 	}
 
 	public static bool IsExpansionBlockingHud(HudKind hudKind)
@@ -98,8 +104,8 @@ internal static class CardPanelModeRules
 	{
 		return state.AnimateIdleFace
 			&& state.HasMediaSession
-			&& state.CurrentLiveActivity == LiveActivity.None
-			&& !state.FocusTimerActive;
+			&& state.PrimaryActivity == IslandActivity.Media
+			&& state.CompanionActivity == IslandActivity.None;
 	}
 }
 
@@ -178,7 +184,18 @@ public sealed class CardPanelController
 
 	public bool OverlayActive { get; private set; }
 
-	public LiveActivity CurrentLiveActivity { get; private set; }
+	private readonly ActivitySlotCoordinator _activitySlots = new();
+	private bool _liveCall;
+	private bool _liveRecording;
+	private bool _liveAgent;
+	private bool _liveExport;
+	private bool _liveDownload;
+
+	public IslandActivity PrimaryActivity { get; private set; }
+
+	public IslandActivity CompanionActivity { get; private set; }
+
+	public int ActivityRevision { get; private set; }
 
 	public CardPanel CurrentPanel { get; private set; }
 
@@ -311,8 +328,8 @@ public sealed class CardPanelController
 			MaximizedWindowMode: MaximizedWindowMode,
 			HasMediaSession: HasMediaSession,
 			AnimateIdleFace: AnimateIdleFace,
-			FocusTimerActive: FocusTimerActive,
-			CurrentLiveActivity: CurrentLiveActivity,
+			PrimaryActivity: PrimaryActivity,
+			CompanionActivity: CompanionActivity,
 			OverlayActive: OverlayActive,
 			AllowExpansionWithoutMedia: CanExpand,
 			ShowMediaWhenHidden: _showMediaWhenHidden,
@@ -558,13 +575,14 @@ public sealed class CardPanelController
 
 	public bool CanExpand => HasMediaSession || AllowExpansionWithoutMedia;
 
-	public void SetMediaSessionAvailable(bool available)
+	public bool SetMediaSessionAvailable(bool available)
 	{
 		if (HasMediaSession == available)
 		{
-			return;
+			return false;
 		}
 		HasMediaSession = available;
+		_activitySlots.SetActive(IslandActivity.Media, available);
 		if (!available && CurrentPanel == CardPanel.Media && AllowExpansionWithoutMedia)
 		{
 			SwitchPanel(CardPanel.Widgets);
@@ -580,7 +598,9 @@ public sealed class CardPanelController
 				_restoreMediaPanelAfterCollapse = true;
 			}
 		}
+		RefreshActivitySlots();
 		RecomputeMode();
+		return true;
 	}
 
 	public void SetAnimateIdleFace(bool enabled)
@@ -592,25 +612,72 @@ public sealed class CardPanelController
 		}
 	}
 
-	public void SetFocusTimerActive(bool active)
+	public bool SetFocusTimerActive(bool active)
 	{
-		if (FocusTimerActive != active)
-		{
-			FocusTimerActive = active;
-			RecomputeMode();
-		}
+		if (FocusTimerActive == active)
+			return false;
+		FocusTimerActive = active;
+		_activitySlots.SetActive(IslandActivity.FocusTimer, active);
+		RefreshActivitySlots();
+		RecomputeMode();
+		return true;
 	}
 
-	public void SetLiveActivity(LiveActivity activity)
+	public bool SetLiveActivities(bool call, bool recording, bool agent, bool export, bool download)
 	{
-		if (CurrentLiveActivity != activity)
+		if (_liveCall == call && _liveRecording == recording && _liveAgent == agent &&
+			_liveExport == export && _liveDownload == download)
+			return false;
+		_liveCall = call;
+		_liveRecording = recording;
+		_liveAgent = agent;
+		_liveExport = export;
+		_liveDownload = download;
+		_activitySlots.SetActive(IslandActivity.Download, download);
+		_activitySlots.SetActive(IslandActivity.Export, export);
+		_activitySlots.SetActive(IslandActivity.Agent, agent);
+		_activitySlots.SetActive(IslandActivity.Recording, recording);
+		_activitySlots.SetActive(IslandActivity.Call, call);
+		RefreshActivitySlots();
+		RecomputeMode();
+		return true;
+	}
+
+	public bool SwapCompanion()
+	{
+		if (_isNotchShape || !_activitySlots.SwapCompanion())
+			return false;
+		RefreshActivitySlots();
+		RecomputeMode();
+		return true;
+	}
+
+	public bool DismissActivity(IslandActivity activity)
+	{
+		if (!_activitySlots.Dismiss(activity))
+			return false;
+		RefreshActivitySlots();
+		RecomputeMode();
+		return true;
+	}
+
+	private void RefreshActivitySlots()
+	{
+		bool frozen = _openRequested || Mode == IslandMode.Expanded;
+		_activitySlots.Refresh(frozen);
+		IslandActivity primary = _activitySlots.Primary;
+		IslandActivity companion = _isNotchShape ? IslandActivity.None : _activitySlots.Companion;
+		if (PrimaryActivity == primary && CompanionActivity == companion)
+			return;
+		PrimaryActivity = primary;
+		CompanionActivity = companion;
+		ActivityRevision++;
+		if (Mode == IslandMode.Compact)
 		{
-			CurrentLiveActivity = activity;
-			IslandMode islandMode = Mode;
-			RecomputeMode();
-			if (islandMode == Mode && Mode == IslandMode.Compact)
+			_panelBoundsSpring.SetTarget(GetCompactSpringVector());
+			if (primary == IslandActivity.Media)
 			{
-				ApplyMode(IslandMode.Compact);
+				ResetCompactArtAnimators();
 			}
 		}
 	}
@@ -882,11 +949,12 @@ public sealed class CardPanelController
 			}
 			_preservePanelSelectionOnExpansion = false;
 		}
-		if (enteringExpanded && CurrentLiveActivity == LiveActivity.Agent && !HasMediaSession && AgentsEnabled && !preserveExplicitPanelSelection)
+		if (enteringExpanded && PrimaryActivity == IslandActivity.Agent && !HasMediaSession && AgentsEnabled && !preserveExplicitPanelSelection)
 		{
 			CurrentPanel = CardPanel.Agents;
 		}
 		Mode = mode;
+		RefreshActivitySlots();
 		SpringSpec springSpec = (isExpanded && !ReduceMotion) ? SpringSpec.Expanded : SpringSpec.Default;
 		_panelBoundsSpring.SetSpec(springSpec);
 		_compactArtAnchorSpring.SetSpec(springSpec);
@@ -984,26 +1052,28 @@ public sealed class CardPanelController
 	private SpringVector GetCompactSpringVector()
 	{
 		return IsSidePlacement
-			? new SpringVector(_metrics.SideCompactWidth, HasMediaSession ? _metrics.SideCompactHeight : _metrics.SideActivityHeight)
+			? new SpringVector(_metrics.SideCompactWidth, PrimaryActivity == IslandActivity.Media ? _metrics.SideCompactHeight : _metrics.SideActivityHeight)
 			: new SpringVector(GetCompactPillWidth(), _metrics.CompactHeight);
 	}
 
 	private float GetCompactPillWidth()
 	{
-		if (HasMediaSession)
+		if (PrimaryActivity == IslandActivity.Media && HasMediaSession)
 		{
 			return TitleInPill ? _metrics.CompactTitleWidth : _metrics.CompactWidth;
 		}
-		switch (CurrentLiveActivity)
+		switch (PrimaryActivity)
 		{
-			case LiveActivity.Download:
-			case LiveActivity.Export:
+			case IslandActivity.FocusTimer:
+				return _metrics.TimerPillWidth;
+			case IslandActivity.Download:
+			case IslandActivity.Export:
 				return _metrics.DownloadPillWidth;
-			case LiveActivity.Call:
+			case IslandActivity.Call:
 				return _metrics.ActivityPillWidth;
-			case LiveActivity.Recording:
+			case IslandActivity.Recording:
 				return _metrics.RecordingPillWidth;
-			case LiveActivity.Agent:
+			case IslandActivity.Agent:
 				return _metrics.AgentPillWidth;
 		}
 		return _metrics.TimerPillWidth;

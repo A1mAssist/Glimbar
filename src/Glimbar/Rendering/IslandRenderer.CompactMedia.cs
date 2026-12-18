@@ -47,20 +47,12 @@ public sealed partial class IslandRenderer
 		}
 		float opacity = controller.CompactOpacity;
 		float right = bounds.Right - _metrics.CompactArtInset - 4f;
-		bool timerActive = content.Timer.IsActive();
 		if (controller.TitleInPill)
 		{
-			float indicatorWidth = timerActive ? MeasureCompactTimer(content) : CompactVisualizerWidth;
+			float indicatorWidth = CompactVisualizerWidth;
 			DrawCompactTrackTitle(canvas, bounds, media, opacity, controller.CompactArtworkInset, right - indicatorWidth - 10f);
 		}
-		if (timerActive)
-		{
-			DrawCompactTimer(canvas, right, bounds.MidY, opacity, content);
-		}
-		else
-		{
-			DrawCompactVisualizer(canvas, right, bounds.MidY, opacity, media.IsPlaying, nowSeconds);
-		}
+		DrawCompactVisualizer(canvas, right, bounds.MidY, opacity, media.IsPlaying, nowSeconds);
 	}
 
 	private void BuildVisualizerTargets(Span<float> targets, bool playing, double nowSeconds)
@@ -214,12 +206,6 @@ public sealed partial class IslandRenderer
 		float opacity = controller.CompactOpacity;
 		float midX = bounds.MidX;
 		float indicatorY = bounds.Bottom - bounds.Width / 2f - 4f;
-		if (content.Timer.IsActive())
-		{
-			DrawStackedStatusValue(canvas, bounds, FocusTimer.FormatDuration(content.Timer.GetRemaining(content.TimerNow)), opacity);
-			DrawCircularTimerProgress(canvas, midX, indicatorY, 8f, content.Timer.GetProgress(content.TimerNow), opacity, content.Timer.Phase == TimerPhase.Break);
-			return;
-		}
 		var track = new SKRect(midX - 1f, bounds.Top + bounds.Width + 6f, midX + 1f, indicatorY - 22f);
 		if (media.Timeline.HasDuration && track.Height > 8f)
 		{

@@ -29,11 +29,7 @@ internal sealed partial class IslandController
 
 	private bool ShouldShowIdleFace(IslandWindow window)
 	{
-		if (!window.IsHidden && window.PanelController.Mode == IslandMode.Idle && window.PanelController.CurrentLiveActivity == LiveActivity.None)
-		{
-			return !_focusTimer.IsActive();
-		}
-		return false;
+		return !window.IsHidden && window.PanelController.Mode == IslandMode.Idle;
 	}
 
 	private bool HasVisibleIdleFace()

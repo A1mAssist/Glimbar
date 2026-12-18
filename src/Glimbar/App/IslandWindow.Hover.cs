@@ -1,4 +1,5 @@
 using System;
+using Glimbar.Core.Activities;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Platform.Interop;
 using Glimbar.Scene;
@@ -39,7 +40,9 @@ internal sealed partial class IslandWindow
 	private void SyncPointerInteractivity()
 	{
 		bool interactivePet = !IsOpen && PanelController.Mode == IslandMode.Idle && Renderer.PetHitAvailable;
-		Overlay.SetClickThrough(!IsOpen && !interactivePet);
+		bool interactiveCompanion = !IsOpen && PanelController.Mode == IslandMode.Compact
+			&& PanelController.CompanionActivity != IslandActivity.None;
+		Overlay.SetClickThrough(!IsOpen && !interactivePet && !interactiveCompanion);
 	}
 
 	private void UpdatePetHover(double now, bool hovered, float pointX, float pointY)
@@ -75,6 +78,21 @@ internal sealed partial class IslandWindow
 		return new StageRect(MathF.Min(startAcross, endAcross), MathF.Min(startDown, endDown), MathF.Max(startAcross, endAcross), MathF.Max(startDown, endDown));
 	}
 
+	private static StageRect UnionHoverBounds(StageRect first, StageRect second) => new(
+		MathF.Min(first.Left, second.Left), MathF.Min(first.Top, second.Top),
+		MathF.Max(first.Right, second.Right), MathF.Max(first.Bottom, second.Bottom));
+
+	private void UpdateCompanionPointer(SKPoint? point)
+	{
+		SKPoint? next = !IsOpen && PanelController.Mode == IslandMode.Compact && point is { } candidate
+			&& Renderer.HitTest(candidate.X, candidate.Y).Kind == IslandHit.Companion
+			? candidate : null;
+		if (Renderer.CompanionPointer == next)
+			return;
+		Renderer.CompanionPointer = next;
+		NeedsRedraw = true;
+	}
+
 	public bool UpdatePointer(double now, out bool nearby, bool cursorValid, PixelPoint cursor, bool leftDown, bool cursorVisible, bool windowDragged)
 	{
 		nearby = false;
@@ -82,6 +100,7 @@ internal sealed partial class IslandWindow
 		if (!cursorValid)
 		{
 			UpdatePetHover(now, false, 0f, 0f);
+			UpdateCompanionPointer(null);
 			SyncPointerInteractivity();
 			return false;
 		}
@@ -92,6 +111,13 @@ internal sealed partial class IslandWindow
 		var (across, down) = ToEdgeCoordinates(point.X, point.Y);
 		var island = ToHoverBounds(Renderer.GetIslandBounds(PanelController, StageWidth));
 		var compact = ToHoverBounds(GetCompactBounds());
+		SKRect companionBounds = Renderer.GetCompanionBounds(PanelController, StageWidth);
+		if (!companionBounds.IsEmpty)
+		{
+			StageRect companion = ToHoverBounds(companionBounds);
+			island = UnionHoverBounds(island, companion);
+			compact = UnionHoverBounds(compact, companion);
+		}
 		var mode = PanelController.Mode;
 		bool overlay = PanelController.OverlayActive;
 		bool maximizedHidden = PanelController.IsCovered && PanelController.MaximizedWindowMode == MaximizedIslandMode.Hidden;
@@ -113,9 +139,11 @@ internal sealed partial class IslandWindow
 		_lastPointer = point;
 		bool petHover = !IsOpen && mode == IslandMode.Idle && Renderer.HitTest(point.X, point.Y).Kind == IslandHit.Pet;
 		UpdatePetHover(now, petHover, point.X, point.Y);
+		bool companionHover = !IsOpen && mode == IslandMode.Compact && Renderer.HitTest(point.X, point.Y).Kind == IslandHit.Companion;
+		UpdateCompanionPointer(companionHover ? point : null);
 		bool inside = _hover.Update(now, mode, overlay, allowHover && !windowDragged && zone.Contains(across, down), insideCompact,
 			visible, leftDown, moved, clickOutside,
-			canDragOpen: !_pressActive && !IsSideDocked && !windowDragged, suppressOpen: petHover);
+			canDragOpen: !_pressActive && !IsSideDocked && !windowDragged, suppressOpen: petHover || companionHover);
 		SyncPointerInteractivity();
 		return inside;
 	}

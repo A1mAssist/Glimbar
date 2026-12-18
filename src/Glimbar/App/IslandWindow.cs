@@ -179,6 +179,8 @@ internal sealed partial class IslandWindow : IDisposable
 		{
 			_overlayShown = true;
 			IsHidden = false;
+			if (PanelController.Presence > 0.999f)
+				Renderer.SyncCompanionWhileHidden(PanelController);
 			Overlay.SetVisible(true);
 		}
 		Overlay.BringToTop();
@@ -187,6 +189,7 @@ internal sealed partial class IslandWindow : IDisposable
 
 	private void HideOverlay()
 	{
+		Renderer.SyncCompanionWhileHidden(PanelController);
 		IsHidden = true;
 		if (_overlayShown)
 		{

@@ -1,4 +1,5 @@
 using System;
+using Glimbar.Core.Activities;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Widgets;
 using Glimbar.Platform.Interop;
@@ -25,6 +26,7 @@ internal sealed partial class IslandWindow
 	public event Action<IslandWindow, Hit, float, float>? HitDragged;
 	public event Action<IslandWindow, Hit>? HitLongPressed;
 	public event Action<IslandWindow>? RightClicked;
+	public event Action<IslandWindow, IslandActivity>? CompactActivityDismissed;
 	public event Action<IslandWindow, int>? MouseWheel;
 	public event Action<IslandWindow, int>? HorizontalMouseWheel;
 	public event Action<IslandWindow, int>? NoticeSwiped;
@@ -44,7 +46,19 @@ internal sealed partial class IslandWindow
 			if (!RequiresPointerCapture(_pressedHit.Kind))
 				CancelPress();
 		};
-		Overlay.RightClicked += () => RightClicked?.Invoke(this);
+		Overlay.RightClicked += () =>
+		{
+			if (!IsOpen && PanelController.Mode == IslandMode.Compact)
+			{
+				Hit hit = GetPointerHit();
+				if (hit.Kind == IslandHit.Companion && PanelController.CompanionActivity != IslandActivity.None)
+				{
+					CompactActivityDismissed?.Invoke(this, PanelController.CompanionActivity);
+					return;
+				}
+			}
+			RightClicked?.Invoke(this);
+		};
 		Overlay.UseMouseWheelHook = true;
 		Overlay.MouseWheel += delta => MouseWheel?.Invoke(this, delta);
 		Overlay.HorizontalMouseWheel += delta => HorizontalMouseWheel?.Invoke(this, delta);
@@ -56,7 +70,8 @@ internal sealed partial class IslandWindow
 		IslandHit hit = Renderer.HitTest(x / Scale, y / Scale).Kind;
 		if (IsOpen && PanelController.Mode == IslandMode.Expanded)
 			return hit is not (IslandHit.None or IslandHit.Body);
-		return !IsOpen && PanelController.Mode == IslandMode.Idle && hit == IslandHit.Pet;
+		return !IsOpen && ((PanelController.Mode == IslandMode.Idle && hit == IslandHit.Pet)
+			|| (PanelController.Mode == IslandMode.Compact && hit == IslandHit.Companion));
 	}
 
 	public bool HitTestClient(int x, int y) => GetClientHit(x, y) != Hit.None;
@@ -66,6 +81,10 @@ internal sealed partial class IslandWindow
 		Hit hit = Renderer.HitTest(x / Scale, y / Scale);
 		if (!IsOpen && PanelController.Mode == IslandMode.Idle)
 			return hit.Kind == IslandHit.Pet ? hit : Hit.None;
+		// The resting pill stays click-through; only its companion is a click target.
+		if (!IsOpen && PanelController.Mode == IslandMode.Compact
+			&& PanelController.CompanionActivity != IslandActivity.None && hit.Kind != IslandHit.Companion)
+			return Hit.None;
 		// Keep the empty part of the expanded media card click-through.
 		return hit.Kind == IslandHit.Body && PanelController.Mode == IslandMode.Expanded && PanelController.CurrentPanel == CardPanel.Media
 			? Hit.None : hit;
@@ -117,7 +136,7 @@ internal sealed partial class IslandWindow
 	internal static bool RequiresPointerCapture(IslandHit kind) => kind is
 		IslandHit.Progress or IslandHit.BrightnessSlider or IslandHit.VolumeSlider or
 		IslandHit.NightLightStrength or IslandHit.MusicVolume or IslandHit.NoticeScrollbar or
-		IslandHit.ProxyScroll;
+		IslandHit.ProxyScroll or IslandHit.Companion;
 
 	private void CancelPress()
 	{
@@ -189,6 +208,10 @@ internal sealed partial class IslandWindow
 			case IslandHit.CaptureCard when distance >= 4f:
 				CancelPress();
 				CaptureCardDragStarted?.Invoke(this, hit.Index);
+				break;
+			case IslandHit.Companion when distance >= 18f:
+				CancelPress();
+				CompactActivityDismissed?.Invoke(this, PanelController.CompanionActivity);
 				break;
 			default:
 				if (RequiresPointerCapture(hit.Kind))
