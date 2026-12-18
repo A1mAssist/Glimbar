@@ -52,10 +52,6 @@ public sealed partial class IslandRenderer
 		_artworkSnapshot = null;
 		_artworkSnapshotKey = null;
 		_artworkSnapshotPendingKey = null;
-		_companionPath?.Dispose();
-		_companionPath = null;
-		_companionEdgePath?.Dispose();
-		_companionEdgePath = null;
 		DisposeAlbumBackdropResources();
 		_transportPaint?.Dispose();
 		_playPauseIcon?.Dispose();

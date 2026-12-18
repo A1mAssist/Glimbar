@@ -5,6 +5,7 @@ using Glimbar.Core.Integrations;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Rules;
 using Glimbar.Core.Widgets;
+using Glimbar.Rendering.Painters;
 using Glimbar.Scene;
 using Glimbar.Services.Integrations;
 using SkiaSharp;
@@ -16,7 +17,7 @@ public sealed partial class IslandRenderer
 	public void DrawFrame(SKCanvas canvas, float deviceScale, float stageWidth, CardPanelController controller, MediaSnapshot media, SKImage? artwork, HudContent hud, PanelContent content, DateTimeOffset now, double nowSeconds)
 	{
 		float presence = controller.Presence;
-		ResetCompanionHit();
+		_painters.Companion.ResetHit();
 		if (presence <= 0.001f)
 		{
 			SyncCompanionWhileHidden(controller);
@@ -108,18 +109,18 @@ public sealed partial class IslandRenderer
 		bool isExpanded = controller.Mode == IslandMode.Expanded;
 		bool drawPanel = (isExpanded || controller.IsFadingOutPanel) && controller.ExpandedOpacity > 0.001f;
 		SKRect panelBounds = drawPanel ? GetPanelRect(islandBounds, controller) : default;
-		IslandActivity shownPrimary = _slotPrimaryShown;
-		IslandActivity previousPrimary = _previousSlotPrimary;
-		float slotMorph = GetSlotMorphProgress();
+		IslandActivity shownPrimary = _painters.Companion.PrimaryShown;
+		IslandActivity previousPrimary = _painters.Companion.PreviousPrimary;
+		float slotMorph = _painters.Companion.GetSlotMorphProgress();
 		bool primaryMedia = controller.PrimaryActivity == IslandActivity.Media && media.HasSession;
 		bool expandedMedia = drawPanel && controller.CurrentPanel == CardPanel.Media && media.HasSession;
 		bool companionMedia = controller.CompanionActivity == IslandActivity.Media
-			|| _slotCompanionShown == IslandActivity.Media
+			|| _painters.Companion.CompanionShown == IslandActivity.Media
 			|| (slotMorph < 0.999f && previousPrimary == IslandActivity.Media);
 		bool primaryTransition = previousPrimary != shownPrimary && slotMorph < 0.999f;
 		float mediaPrimaryWeight = shownPrimary == IslandActivity.Media
-			? (primaryTransition ? SlotInWeight(slotMorph) : 1f)
-			: (primaryTransition && previousPrimary == IslandActivity.Media ? SlotOutWeight(slotMorph) : 0f);
+			? (primaryTransition ? CompanionPainter.SlotInWeight(slotMorph) : 1f)
+			: (primaryTransition && previousPrimary == IslandActivity.Media ? CompanionPainter.SlotOutWeight(slotMorph) : 0f);
 		bool showMedia = expandedMedia || (controller.Mode != IslandMode.Expanded && mediaPrimaryWeight > 0.001f);
 		bool mediaBranch = media.HasSession && controller.HudProgress < 0.999f
 			&& controller.Mode != IslandMode.Overlay
@@ -198,7 +199,7 @@ public sealed partial class IslandRenderer
 		{
 			DrawThemeAmbience(canvas, islandBounds, controller.Expansion, cornerRadius, coveredByAlbum);
 		}
-		UpdateHudSparkleStart(controller, hud);
+		_painters.Hud.UpdateSparkleStart(controller.HudProgress, hud);
 		if (controller.Mode == IslandMode.Overlay || (controller.Mode != IslandMode.Expanded && controller.OverlayActive && controller.HudProgress < 0.999f))
 		{
 			_painters.Overlay.Draw(canvas, islandBounds, controller.HudProgress, content, now, stageWidth - _metrics.StagePadding * 2f);
@@ -247,11 +248,11 @@ public sealed partial class IslandRenderer
 				if (primaryTransition)
 				{
 					bool previousIdleFace = previousPrimary == IslandActivity.Media
-						&& _previousSlotCompanion == IslandActivity.None
+						&& _painters.Companion.PreviousCompanion == IslandActivity.None
 						&& controller.HasMediaSession && controller.AnimateIdleFace;
-					DrawPrimaryCompactLayer(canvas, islandBounds, controller, previousPrimary, SlotOutWeight(slotMorph), media, artwork, content, now, nowSeconds, registerHits: false, mediaIdleFace: previousIdleFace);
+					DrawPrimaryCompactLayer(canvas, islandBounds, controller, previousPrimary, CompanionPainter.SlotOutWeight(slotMorph), media, artwork, content, now, nowSeconds, registerHits: false, mediaIdleFace: previousIdleFace);
 				}
-				float newWeight = primaryTransition ? SlotInWeight(slotMorph) : 1f;
+				float newWeight = primaryTransition ? CompanionPainter.SlotInWeight(slotMorph) : 1f;
 				if (!primaryTransition || shownPrimary != previousPrimary)
 				{
 					DrawPrimaryCompactLayer(canvas, islandBounds, controller, shownPrimary, newWeight, media, artwork, content, now, nowSeconds, registerHits: true, mediaIdleFace: controller.IsIdleFaceVisible);
@@ -327,7 +328,7 @@ public sealed partial class IslandRenderer
 				canvas.RestoreToCount(panelSaveCount);
 			}
 			DrawPanelTabs(canvas, panelBounds, controller, controller.ExpandedOpacity, content.Launcher.Recording);
-			_painters.LiveActivities.DrawPrivacyRow(canvas, panelBounds, controller.ExpandedOpacity, content, _tabStripLeft);
+			_painters.LiveActivities.DrawPrivacyRow(canvas, panelBounds, controller.ExpandedOpacity, content, _painters.PanelTabs.TabStripLeft);
 			if (!isExpanded)
 			{
 				_hitRegions.RemoveRange(hitsBeforePanel, _hitRegions.Count - hitsBeforePanel);
@@ -338,7 +339,7 @@ public sealed partial class IslandRenderer
 			int hudSaveCount = canvas.Save();
 			try
 			{
-				DrawHud(canvas, islandBounds, controller.HudProgress, hud);
+				_painters.Hud.Draw(canvas, islandBounds, controller.HudProgress, hud);
 			}
 			catch (Exception ex2)
 			{
@@ -352,7 +353,7 @@ public sealed partial class IslandRenderer
 		canvas.Restore();
 		if (_clearSurface)
 		{
-			DrawHudSparkles(canvas, islandBounds);
+			_painters.Hud.DrawSparkles(canvas, islandBounds);
 			return;
 		}
 		float edgeStrength = (useGlass ? (GetGlassEdgeStrength(islandBounds) * ((IsSideDocked() && IslandBackdrop is not null) ? 0.4f : 1f)) : 1f);
@@ -391,7 +392,7 @@ public sealed partial class IslandRenderer
 		{
 			DrawGarlandFinish(canvas, islandBounds, cornerRadius, notchFlare);
 		}
-		DrawHudSparkles(canvas, islandBounds);
+		_painters.Hud.DrawSparkles(canvas, islandBounds);
 		DrawCompanion(canvas, islandBounds, controller, artwork, content, nowSeconds);
 	}
 

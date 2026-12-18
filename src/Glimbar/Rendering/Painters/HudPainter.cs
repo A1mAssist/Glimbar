@@ -8,11 +8,23 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class HudPainter(
+	IIslandPaintContext context,
+	RemindersPainter reminders,
+	LiveActivitiesPainter liveActivities) : IslandPainterBase(context)
 {
-	private void DrawHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)
+	private static readonly Lazy<SKImage?> WelcomeLogo = new(LoadWelcomeLogo);
+	private static readonly SKPath SparklePath = CreateSparklePath();
+	private static readonly SKColor NotificationBlue = new(10, 132, byte.MaxValue);
+	private readonly RemindersPainter _reminders = reminders;
+	private readonly LiveActivitiesPainter _liveActivities = liveActivities;
+	private SKPathBuilder? _bluetoothIconBuilder;
+	private double _sparkleStartedAt = double.NegativeInfinity;
+	private bool _wasSparkling;
+
+	internal void Draw(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)
 	{
 		switch (hud.Kind)
 		{
@@ -35,13 +47,13 @@ public sealed partial class IslandRenderer
 				DrawBluetoothHud(canvas, bounds, opacity, hud);
 				break;
 			case HudKind.Notification:
-				DrawNotificationHud(canvas, bounds, opacity, hud);
+				Context.DrawNotificationHudContent(canvas, bounds, opacity, hud);
 				break;
 			case HudKind.Welcome:
 				DrawWelcomeCard(canvas, bounds, opacity);
 				break;
 			case HudKind.Reminder:
-				_painters.Reminders.DrawHud(canvas, bounds, opacity, hud);
+				_reminders.DrawHud(canvas, bounds, opacity, hud);
 				break;
 			case HudKind.TimerDone:
 			case HudKind.Copied:
@@ -66,7 +78,7 @@ public sealed partial class IslandRenderer
 
 	private void DrawLevelHud(SKCanvas canvas, SKRect bounds, float opacity, GlimbarIcon icon, float level)
 	{
-		if (IsSideDocked() && bounds.Height > bounds.Width)
+		if (Side != IslandSide.Top && bounds.Height > bounds.Width)
 		{
 			DrawSideLevelHud(canvas, bounds, opacity, icon, level);
 			return;
@@ -87,7 +99,7 @@ public sealed partial class IslandRenderer
 	{
 		try
 		{
-			using Stream? stream = typeof(IslandRenderer).Assembly.GetManifestResourceStream("Glimbar.Assets.logo-128.png");
+			using Stream? stream = typeof(HudPainter).Assembly.GetManifestResourceStream("Glimbar.Assets.logo-128.png");
 			if (stream == null)
 			{
 				return null;
@@ -109,7 +121,7 @@ public sealed partial class IslandRenderer
 		SKImage? logo = WelcomeLogo.Value;
 		if (logo != null)
 		{
-			canvas.DrawImage(logo, logoBounds, _mipmapSampling, GetSolidPaintForColor(GetForegroundColor().WithAlpha(alpha)));
+			canvas.DrawImage(logo, logoBounds, MipmapSampling, GetSolidPaintForColor(GetForegroundColor().WithAlpha(alpha)));
 		}
 		float textLeft = logoBounds.Right + 12f;
 		float textWidth = bounds.Right - 18f - textLeft;
@@ -138,7 +150,7 @@ public sealed partial class IslandRenderer
 	{
 		float midY = bounds.MidY;
 		float iconX = bounds.Left + 24f;
-		_painters.LiveActivities.DrawMicIcon(canvas, iconX, midY, 11f, muted, opacity);
+		_liveActivities.DrawMicIcon(canvas, iconX, midY, 11f, muted, opacity);
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
 		DrawText(canvas, muted ? GlimbarLocalization.Translate("Microphone muted") : GlimbarLocalization.Translate("Microphone on"), iconX + 20f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
 	}
@@ -183,7 +195,7 @@ public sealed partial class IslandRenderer
 		byte alpha = (byte)(255f * opacity);
 		float midY = bounds.MidY;
 		bool connected = hud.Kind == HudKind.DeviceConnected;
-		DrawBluetoothIcon(canvas, bounds.Left + 24f, midY, 1f, (connected ? _notificationBlue : GetForegroundColor()).WithAlpha(alpha));
+		DrawBluetoothIcon(canvas, bounds.Left + 24f, midY, 1f, (connected ? NotificationBlue : GetForegroundColor()).WithAlpha(alpha));
 		float right = bounds.Right - 16f;
 		float left = bounds.Left + 46f;
 		string label = connected ? hud.Device.Name : hud.Device.Name + "  disconnected";
@@ -276,9 +288,9 @@ public sealed partial class IslandRenderer
 		DrawText(canvas, EllipsizeText($"rgb({color.R},{color.G},{color.B})", _captionFont, bounds.Right - 22f - labelWidth - textLeft), textLeft, midY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
 	}
 
-	private void UpdateHudSparkleStart(CardPanelController controller, HudContent hud)
+	internal void UpdateSparkleStart(float hudProgress, HudContent hud)
 	{
-		bool sparkling = controller.HudProgress > 0.05f && hud.Kind is HudKind.TimerDone or HudKind.Reminder;
+		bool sparkling = hudProgress > 0.05f && hud.Kind is HudKind.TimerDone or HudKind.Reminder;
 		if (sparkling && !_wasSparkling)
 		{
 			_sparkleStartedAt = _animationClock;
@@ -286,14 +298,14 @@ public sealed partial class IslandRenderer
 		_wasSparkling = sparkling;
 	}
 
-	private void DrawHudSparkles(SKCanvas canvas, SKRect bounds)
+	internal void DrawSparkles(SKCanvas canvas, SKRect bounds)
 	{
 		float elapsed = (float)(_animationClock - _sparkleStartedAt);
 		if (ReduceMotion || elapsed < 0f || elapsed > 1.8f)
 		{
 			return;
 		}
-		NeedsRedraw = true;
+		RequestRedraw();
 		for (int index = 0; index < 12; index++)
 		{
 			float jitter = GetParticleRandomFraction(index * 7 + 3);
@@ -314,5 +326,65 @@ public sealed partial class IslandRenderer
 				DrawSparkle(canvas, x, y + (1f - progress) * 3f, (3f + 4f * GetParticleRandomFraction(index * 5 + 1)) * intensity, color);
 			}
 		}
+	}
+
+	private SKColor GetTrackBackgroundColor() => GetContrastColor().WithAlpha(51);
+
+	private static SKColor GetBatteryColor(int percent, bool charging) => ControlsPainter.GetBatteryColor(percent, charging);
+
+	private void DrawBluetoothIcon(SKCanvas canvas, float x, float y, float scale, SKColor color)
+	{
+		_hairlineStrokePaint.StrokeWidth = 1.6f;
+		_hairlineStrokePaint.Color = color;
+		var builder = _bluetoothIconBuilder ??= new SKPathBuilder();
+		builder.Reset();
+		builder.MoveTo(x - 4f * scale, y - 4.5f * scale);
+		builder.LineTo(x + 4f * scale, y + 4f * scale);
+		builder.LineTo(x, y + 8f * scale);
+		builder.LineTo(x, y - 8f * scale);
+		builder.LineTo(x + 4f * scale, y - 4f * scale);
+		builder.LineTo(x - 4f * scale, y + 4.5f * scale);
+		using SKPath path = builder.Detach();
+		canvas.DrawPath(path, _hairlineStrokePaint);
+	}
+
+	private static float GetParticleRandomFraction(int seed)
+	{
+		int hash = seed * -1640531535;
+		int mixed = (hash ^ (hash >>> 15)) * -2048144777;
+		return (float)(uint)((mixed ^ (mixed >>> 13)) & 0xFFFFFF) / 16777216f;
+	}
+
+	private void DrawSparkle(SKCanvas canvas, float x, float y, float radius, SKColor color)
+	{
+		if (radius < 0.3f)
+		{
+			return;
+		}
+		canvas.Save();
+		canvas.Translate(x, y);
+		canvas.Scale(radius);
+		_fillPaint.Shader = null;
+		_fillPaint.Color = color;
+		canvas.DrawPath(SparklePath, _fillPaint);
+		canvas.Restore();
+	}
+
+	private static SKPath CreateSparklePath()
+	{
+		using var builder = new SKPathBuilder();
+		builder.MoveTo(0f, -1f);
+		builder.QuadTo(0.28f, -0.28f, 1f, 0f);
+		builder.QuadTo(0.28f, 0.28f, 0f, 1f);
+		builder.QuadTo(-0.28f, 0.28f, -1f, 0f);
+		builder.QuadTo(-0.28f, -0.28f, 0f, -1f);
+		builder.Close();
+		return builder.Detach();
+	}
+
+	internal override void DisposeResources()
+	{
+		_bluetoothIconBuilder?.Dispose();
+		_bluetoothIconBuilder = null;
 	}
 }

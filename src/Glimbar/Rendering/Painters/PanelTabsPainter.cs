@@ -3,23 +3,48 @@ using Glimbar.Core.Media.Lyrics;
 using Glimbar.Scene;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class PanelTabsPainter(IIslandPaintContext context) : IslandPainterBase(context)
 {
+	internal readonly record struct TabStripKey(
+		SKRect Bounds,
+		uint VisibleMask,
+		CardPanel Selected,
+		float TabSize,
+		float CenterY,
+		SKColor Foreground,
+		SKColor Accent,
+		int InactiveAlpha,
+		float Opacity,
+		SKMatrix Matrix);
+
+	private readonly CardPanel[] _visibleTabs = new CardPanel[16];
 	private SKImage? _tabStripSnapshot;
 	private SKRectI _tabStripSnapshotBounds;
-	private (SKRect Bounds, uint VisibleMask, CardPanel Selected, float TabSize, float CenterY,
-		SKColor Foreground, SKColor Accent, int InactiveAlpha, float Opacity, SKMatrix Matrix)? _tabStripSnapshotKey;
+	private TabStripKey? _tabStripSnapshotKey;
+	private float _tabStripLeft;
 
-	private void DrawPanelTabs(SKCanvas canvas, SKRect bounds, CardPanelController controller, float opacity, bool recording)
+	internal float TabStripLeft => _tabStripLeft;
+	internal SKImage? Snapshot
+	{
+		get => _tabStripSnapshot;
+		set => _tabStripSnapshot = value;
+	}
+	internal TabStripKey? SnapshotKey
+	{
+		get => _tabStripSnapshotKey;
+		set => _tabStripSnapshotKey = value;
+	}
+
+	internal void Draw(SKCanvas canvas, SKRect bounds, CardPanel[] order, uint availableMask,
+		CardPanel selectedPanel, float opacity, bool recording)
 	{
 		_tabStripLeft = bounds.MidX;
 		int tabCount = 0;
-		CardPanel[] order = CardPanelController.TabOrder;
 		foreach (CardPanel cardPanel in order)
 		{
-			if (controller.IsPanelAvailable(cardPanel))
+			if ((availableMask & (1u << (int)cardPanel)) != 0)
 			{
 				_visibleTabs[tabCount++] = cardPanel;
 			}
@@ -50,7 +75,7 @@ public sealed partial class IslandRenderer
 			RegisterHit(IslandHit.StopRecording, HitBounds(stopX));
 		}
 		else if (opacity >= 0.999f &&
-			TryDrawTabStripSnapshot(canvas, bounds, tabs, tabCount, controller.CurrentPanel, spacing, firstX, centerY, tabSize, opacity))
+			TryDrawTabStripSnapshot(canvas, bounds, tabs, tabCount, selectedPanel, spacing, firstX, centerY, tabSize, opacity))
 		{
 			for (int index = 0; index < tabCount; index++)
 			{
@@ -61,7 +86,7 @@ public sealed partial class IslandRenderer
 		for (int index = 0; index < tabCount; index++)
 		{
 			float tabX = firstX + index * spacing;
-			bool selected = tabs[index] == controller.CurrentPanel;
+			bool selected = tabs[index] == selectedPanel;
 			SKColor iconColor = GetForegroundColor().WithAlpha((byte)((float)(selected ? 255 : GetInactiveTabAlpha()) * opacity));
 			DrawCardPanelIcon(canvas, tabs[index], tabX, centerY, tabSize, iconColor);
 			if (selected)
@@ -86,7 +111,7 @@ public sealed partial class IslandRenderer
 		SKColor foreground = GetForegroundColor();
 		SKColor accent = GetAccentColor();
 		int inactiveAlpha = GetInactiveTabAlpha();
-		var key = (bounds, visibleMask, selectedPanel, tabSize, centerY, foreground, accent, inactiveAlpha, opacity, matrix);
+		var key = new TabStripKey(bounds, visibleMask, selectedPanel, tabSize, centerY, foreground, accent, inactiveAlpha, opacity, matrix);
 		if (_tabStripSnapshot == null || _tabStripSnapshotKey != key)
 		{
 			_tabStripSnapshot?.Dispose();
@@ -222,4 +247,10 @@ public sealed partial class IslandRenderer
 		return 102;
 	}
 
+	internal override void DisposeResources()
+	{
+		_tabStripSnapshot?.Dispose();
+		_tabStripSnapshot = null;
+		_tabStripSnapshotKey = null;
+	}
 }

@@ -2,11 +2,11 @@ using System;
 using Glimbar.Scene;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class ControlsChromePainter(IIslandPaintContext context) : IslandPainterBase(context)
 {
-	private float DrawActionButton(SKCanvas canvas, float left, float centerY, string label, GlimbarIcon? icon, bool primary, IslandHit hit, float opacity, SKPoint? pointer)
+	internal float DrawActionButton(SKCanvas canvas, float left, float centerY, string label, GlimbarIcon? icon, bool primary, IslandHit hit, float opacity, SKPoint? pointer)
 	{
 		float width = MeasureTextWidth(_captionFont, label) + ((!icon.HasValue) ? 22f : 38f);
 		SKRect buttonBounds = SKRect.Create(left, centerY - 12f, width, 24f);
@@ -31,7 +31,7 @@ public sealed partial class IslandRenderer
 		return buttonBounds.Right;
 	}
 
-	private float DrawIconButton(SKCanvas canvas, float left, float centerY, GlimbarIcon icon, IslandHit hit, float opacity, SKPoint? pointer, bool selected = false)
+	internal float DrawIconButton(SKCanvas canvas, float left, float centerY, GlimbarIcon icon, IslandHit hit, float opacity, SKPoint? pointer, bool selected = false)
 	{
 		SKRect buttonBounds = SKRect.Create(left, centerY - 12f, 24f, 24f);
 		float hover = GetHitAlpha(hit, IsPointInRect(pointer, buttonBounds));
@@ -54,7 +54,7 @@ public sealed partial class IslandRenderer
 		return buttonBounds.Left;
 	}
 
-	private void DrawPillButton(SKCanvas canvas, SKRect bounds, string label, bool primary, bool enabled, IslandHit hit, float opacity)
+	internal void DrawPillButton(SKCanvas canvas, SKRect bounds, string label, bool primary, bool enabled, IslandHit hit, float opacity)
 	{
 		DrawPillButtonBackground(canvas, bounds, label, primary, enabled ? 1f : 0.35f, opacity);
 		if (enabled)
@@ -79,19 +79,9 @@ public sealed partial class IslandRenderer
 		DrawText(canvas, label, bounds.MidX, bounds.MidY + 4f, SKTextAlign.Center, _captionFont, _textPaint);
 	}
 
-	private void DrawRoundedOutline(SKCanvas canvas, SKRect bounds, float radius, float opacity)
-	{
-		_hairlineStrokePaint.StrokeWidth = 1f;
-		_hairlineStrokePaint.Color = GetForegroundColor().WithAlpha((byte)(46f * opacity));
-		DrawRoundRect(canvas, SKRect.Inflate(bounds, -0.5f, -0.5f), ScaleByPanelFactor(radius), _hairlineStrokePaint);
-	}
+	internal void DrawButtonOutline(SKCanvas canvas, SKRect bounds, float radius, float opacity) =>
+		DrawRoundedOutline(canvas, bounds, radius, opacity);
 
-	private void DrawHoverHighlight(SKCanvas canvas, SKRect bounds, float radius, float hover, float opacity)
-	{
-		if (!(hover <= 0.003f))
-		{
-			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(46f * hover * opacity));
-			DrawRoundRect(canvas, bounds, ScaleByPanelFactor(radius), _fillPaint);
-		}
-	}
+	internal void DrawButtonHoverHighlight(SKCanvas canvas, SKRect bounds, float radius, float hover, float opacity) =>
+		DrawHoverHighlight(canvas, bounds, radius, hover, opacity);
 }
