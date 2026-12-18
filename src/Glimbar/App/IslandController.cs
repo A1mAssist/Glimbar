@@ -49,6 +49,7 @@ using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Media;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.Widgets;
+using Glimbar.App.Features.Display;
 using Glimbar.App.Runtime;
 using Glimbar.Platform.Interop;
 using Glimbar.Widgets;
@@ -59,18 +60,6 @@ internal sealed partial class IslandController : IDisposable
 { private WindowServiceComposition WindowServices { get; } = new();
 
 	private readonly AltTabRingCoordinator _altTabRing;
-
-	private bool _chromaActive;
-
-	private bool _chromaOnIslandOrBar;
-
-	private bool _chromaOnDesktopWidgets;
-
-	private double _nextChromaFrameAt;
-
-	private double _nextChromaPauseCheckAt;
-
-	private bool _chromaPaused;
 
 	internal static readonly bool IsLowEndHardware = Environment.GetEnvironmentVariable("GLIMBAR_LOW_END") == "1" || global::Glimbar.Core.Media.Lyrics.HardwareCapabilityGate.IsAllowed(Environment.ProcessorCount, System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
 
@@ -141,6 +130,7 @@ internal sealed partial class IslandController : IDisposable
 	private readonly AudioCoordinator _audio;
 	private readonly QuickSettingsCoordinator _quickSettings;
 	private readonly ControlListCoordinator _controlList;
+	private readonly DisplayCoordinator _display;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -173,19 +163,11 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly ConcurrentQueue<Action> _pendingUiActions = new ConcurrentQueue<Action>();
 
-	private bool _displayRebuildPending;
-
-	private double _monitorRecheckAt = -1.0;
-
 	private double _nextAnimatedFrameAt;
 
 	private readonly bool _profileActivityServices = StartupProfiler.RecordCheckpointAndContinue("downloads, privacy, camera, share, call, timer and the rest to here");
 
 	private bool _hiddenByUser;
-
-	private bool _fullscreenHintActive;
-
-	private bool _exclusiveHintShown;
 
 	private bool? _previousMicMuted;
 
@@ -199,21 +181,9 @@ internal sealed partial class IslandController : IDisposable
 
 	public bool OpenSettingsOnStartup { get; set; }
 
-	private double _displayRebuildAt;
-
-	private double _displayRetryDelay;
-
-	private int _displayRebuildFailures;
-
-	private readonly ScreenLayoutCache _islandScreenFacts = new ScreenLayoutCache();
-
 	private readonly bool _profileMediaServices = StartupProfiler.RecordCheckpointAndContinue("music app, thumbnails and the rest to here");
 
 	private double _nextLayoutRefreshAt;
-
-	private ProcessRuleSet _processRuleSet = global::Glimbar.Core.Security.ProcessRuleSet.Empty;
-
-	private IReadOnlyList<AppRule>? _appRules;
 
 	private CardPanel _lastCardPanel;
 
@@ -642,7 +612,7 @@ internal sealed partial class IslandController : IDisposable
 			() => _islandWindows,
 			PostToMainThread,
 			InvalidateIsland,
-			RedrawPrimaryIsland,
+			() => _display!.RedrawPrimaryIsland(),
 			OpenSettingsSection,
 			hit => HandleIslandClick(IslandWindow, hit, 0f, 0f),
 			widgetName => _widgets.ShowDesktopWidgetLabelEditor(widgetName),
@@ -654,7 +624,7 @@ internal sealed partial class IslandController : IDisposable
 			() => _mediaSession.Snapshot,
 			() => _mediaArtwork,
 			_focus.Timer,
-			() => _chromaOnDesktopWidgets,
+			() => _display!.ChromaOnDesktopWidgets,
 			BuildPanelContent,
 			() => _uptimeStopwatch.Elapsed.TotalSeconds,
 			GetScrollAwareFrameIntervalSeconds,
@@ -684,7 +654,7 @@ internal sealed partial class IslandController : IDisposable
 		_altTabRing = new AltTabRingCoordinator(
 			() => _settings,
 			() => _islandWindows,
-			() => ProcessRuleSet,
+			() => _display!.ProcessRuleSet,
 			HasVisibleFullscreenIsland,
 			HasForegroundFullscreenContent,
 			InvalidateIsland);
@@ -966,6 +936,45 @@ internal sealed partial class IslandController : IDisposable
 			InvalidateIsland,
 			text => WindowServices.Settings.WallpaperStatusText = text,
 			TraceRenderLoop);
+		_display = new DisplayCoordinator(
+			_settingsStore,
+			_islandWindows,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			_islandMetrics,
+			() => _hiddenByUser,
+			panel => _lastCardPanel = panel,
+			() => _primaryTaskbarOverlay != null,
+			action =>
+			{
+				foreach (TaskbarOverlayController overlay in GetTaskbarOverlays()) action(overlay);
+			},
+			TickTaskbarGuard,
+			_taskbarGuard.NotifyDisplayChanged,
+			_displayBrightnessController,
+			_graphicsRecovery,
+			_desktopWidgets,
+			_systemStats,
+			_power,
+			_notifications,
+			_hud,
+			_capture,
+			_shelf,
+			_controlList,
+			_reminders,
+			_focus,
+			_demo,
+			_media,
+			() => _shareSheetService.IsAvailable,
+			() => _redraw.Request(),
+			HandleIslandClick,
+			HandlePointerDrag,
+			HandleIslandMouseWheel,
+			HandleIslandWheelScroll,
+			ResolveEffectiveSurface,
+			ApplyRendererPreferences,
+			ApplyPanelGeometry,
+			ApplyAccessibilitySettings,
+			CollectScreenFacts);
 		_panelContent = new PanelContentCache(
 			_calendarSubscriptionService,
 			_pinnedAppLauncher,
@@ -1180,6 +1189,94 @@ internal sealed partial class IslandController : IDisposable
 	private void HandleWidgetClick(Hit hit) => _widgets.HandleClick(hit);
 
 	private void HandleTimerClick(IslandHit kind) => _widgets.HandleTimerClick(kind);
+
+	// Temporary runtime forwarders for untouched partials; DisplayCoordinator owns this state and behavior.
+	private bool _chromaActive => _display.ChromaActive;
+
+	private bool _chromaOnIslandOrBar => _display.ChromaOnIslandOrBar;
+
+	private bool _displayRebuildPending
+	{
+		get => _display.DisplayRebuildPending;
+		set => _display.DisplayRebuildPending = value;
+	}
+
+	private double _displayRebuildAt
+	{
+		get => _display.DisplayRebuildAt;
+		set => _display.DisplayRebuildAt = value;
+	}
+
+	private double _monitorRecheckAt
+	{
+		get => _display.MonitorRecheckAt;
+		set => _display.MonitorRecheckAt = value;
+	}
+
+	private double GetAnimationClockFrameIntervalSeconds()
+	{
+		return _display.GetAnimationClockFrameIntervalSeconds();
+	}
+
+	private void TickAnimationClock(double nowSeconds)
+	{
+		_display.TickAnimationClock(nowSeconds);
+	}
+
+	private double GetScrollAwareFrameIntervalSeconds()
+	{
+		return _display.GetScrollAwareFrameIntervalSeconds();
+	}
+
+	private bool HasVisibleFullscreenIsland()
+	{
+		return _display.HasVisibleFullscreenIsland();
+	}
+
+	private bool HasForegroundFullscreenContent()
+	{
+		return _display.HasForegroundFullscreenContent();
+	}
+
+	private bool IsOnBatteryPower()
+	{
+		return _display.IsOnBatteryPower();
+	}
+
+	private void UpdateIslandPlacement(IslandWindow window, bool windowDragged)
+	{
+		_display.UpdateIslandPlacement(window, windowDragged);
+	}
+
+	private static float ComputeOverlayStripWidth(AppSettings settings, IslandWindow window)
+	{
+		return DisplayCoordinator.ComputeOverlayStripWidth(settings, window);
+	}
+
+	private void CreateIslandWindows()
+	{
+		_display.CreateIslandWindows();
+	}
+
+	private void RebuildIslandLayout(bool fullRebuild = true)
+	{
+		_display.RebuildIslandLayout(fullRebuild);
+	}
+
+	private void CheckPrimaryMonitorBounds()
+	{
+		_display.CheckPrimaryMonitorBounds();
+	}
+
+	private void ForEachCardPanel(Action<CardPanelController> action)
+	{
+		_display.ForEachCardPanel(action);
+	}
+
+	private void InvalidateIsland()
+	{
+		_display.InvalidateIsland();
+	}
 
 	static IslandController()
 	{

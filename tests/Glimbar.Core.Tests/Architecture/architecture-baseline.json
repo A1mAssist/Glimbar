@@ -3,13 +3,11 @@
     "IslandWindowHost": [],
     "IslandController": [
       "IslandController.Activity.cs",
-      "IslandController.AnimationClock.cs",
       "IslandController.AppLauncher.cs",
       "IslandController.BackgroundServices.cs",
       "IslandController.BarInputs.cs",
       "IslandController.BarPins.cs",
       "IslandController.cs",
-      "IslandController.DisplayLayout.cs",
       "IslandController.ExpectedWindow.cs",
       "IslandController.FlyoutSource.cs",
       "IslandController.Hotkeys.cs",
@@ -36,8 +34,7 @@
       "IslandController.TaskbarScene.cs",
       "IslandController.TaskbarTooltips.cs",
       "IslandController.Tray.cs",
-      "IslandController.TrayHover.cs",
-      "IslandController.WindowPlacement.cs"
+      "IslandController.TrayHover.cs"
     ],
     "IslandRenderer": [
       "IslandRenderer.Animation.cs",
@@ -66,9 +63,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 222,
-      "methods": 321,
-      "nonEmptyLines": 6846
+      "fields": 206,
+      "methods": 312,
+      "nonEmptyLines": 6455
     },
     "IslandRenderer": {
       "fields": 89,
