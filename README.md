@@ -69,13 +69,13 @@ These previews combine offscreen renders from the current application code with 
 
 ### Recommended: installer
 
-Download `Glimbar-1.0.6-win-Setup.exe` from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest). It installs Glimbar for your Windows user and creates Desktop and Start Menu shortcuts. The installer and the portable package below are self-contained x64 builds. The minimum and recommended validation baseline is **Windows 10 22H2 (build 19045)** or **Windows 11 x64**; you do not need to install .NET separately. Older Windows 10 builds, including the `19041` target-framework baseline, have not been fully validated.
+Download `Glimbar-1.0.6-win-Setup.exe` from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest). It installs Glimbar for your Windows user and creates Desktop and Start Menu shortcuts. Setup installs the .NET 10 Desktop Runtime first when it is missing. The minimum and recommended validation baseline is **Windows 10 22H2 (build 19045)** or **Windows 11 x64**. Older Windows 10 builds, including the `19041` target-framework baseline, have not been fully validated.
 
 The current builds are unsigned, so Windows SmartScreen may ask for confirmation the first time you run them.
 
 ### Portable
 
-Download `Glimbar-1.0.6-win-Portable.zip`, extract it into its own empty folder (for example `D:\Apps\Glimbar`), and run `Glimbar.exe` there. Keep all files and subfolders together.
+Download `Glimbar-1.0.6-win-Portable.zip`, extract it into its own empty folder (for example `D:\Apps\Glimbar`), and run `Glimbar.exe` there. Keep all files and subfolders together. Portable releases are framework-dependent and require the .NET 10 Desktop Runtime to be installed already; if it is missing, install the runtime or use Setup.
 
 ### Updates
 
@@ -105,7 +105,7 @@ dotnet build ./Glimbar.sln -c Release --artifacts-path $artifacts
 & (Join-Path $artifacts 'bin/Glimbar/release/Glimbar.exe') --settings
 ```
 
-Keep the complete build output directory together: the application uses native libraries, fonts, and other resources beside the executable. A source build requires the .NET 10 Desktop Runtime; the SDK includes it on the development machine. See the [development guide](docs/DEVELOPMENT.md) for a self-contained publish command.
+Keep the complete build output directory together: the application uses native libraries, fonts, and other resources beside the executable. A source build requires the .NET 10 Desktop Runtime; the SDK includes it on the development machine. See the [development guide](docs/DEVELOPMENT.md) for release packaging.
 
 ### First launch
 
@@ -140,6 +140,6 @@ Glimbar uses **C# 14, .NET 10, WPF, SkiaSharp/HarfBuzz, Direct3D 12, and DirectC
 
 Glimbar is licensed under the **[GNU Affero General Public License v3.0](LICENSE), `AGPL-3.0-only`**. Copyright (c) 2026 A1mAssist. Contributions are accepted under the same license.
 
-Bundled components retain their own terms: [Sora](src/Glimbar/Assets/Fonts/OFL-Sora.txt), [IBM Plex Mono](src/Glimbar/Assets/Fonts/OFL-IBMPlexMono.txt), [Remix Icon](src/Glimbar/Assets/Fonts/RemixIcon-License.txt), and the [Everything SDK](src/Glimbar/Assets/Everything/License.txt). Packages also include [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) and the [licenses](licenses) directory, covering ManagedShell (Apache-2.0), MIT-licensed libraries such as Velopack, NAudio, QRCoder, SkiaSharp and HarfBuzzSharp, and the self-contained .NET Runtime.
+Bundled components retain their own terms: [Sora](src/Glimbar/Assets/Fonts/OFL-Sora.txt), [IBM Plex Mono](src/Glimbar/Assets/Fonts/OFL-IBMPlexMono.txt), [Remix Icon](src/Glimbar/Assets/Fonts/RemixIcon-License.txt), and the [Everything SDK](src/Glimbar/Assets/Everything/License.txt). Packages also include [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) and the [licenses](licenses) directory, covering ManagedShell (Apache-2.0), MIT-licensed libraries such as Velopack, NAudio, QRCoder, SkiaSharp and HarfBuzzSharp, and the .NET Runtime notices.
 
 <p align="center">Made with ❤ in C# by <a href="https://github.com/A1mAssist">A1mAssist</a>.</p>

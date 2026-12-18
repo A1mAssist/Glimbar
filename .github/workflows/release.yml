@@ -66,7 +66,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $output | Out-Null
 
           Write-Host "Publishing Glimbar $version"
-          dotnet publish .\src\Glimbar\Glimbar.csproj -c Release -r win-x64 --self-contained true `
+          dotnet publish .\src\Glimbar\Glimbar.csproj -c Release -r win-x64 --self-contained false `
               "-p:Version=$version" -p:DebugType=None -p:DebugSymbols=false -o $publish
           if ($LASTEXITCODE -ne 0) {
               throw "dotnet publish failed with exit code $LASTEXITCODE."
@@ -91,6 +91,7 @@ jobs:
               '--outputDir', $output,
               '--channel', 'win',
               '--runtime', 'win-x64',
+              '--framework', 'net10.0-x64-desktop',
               '--instLocation', 'PerUser',
               '--instLicense', (Join-Path $env:GITHUB_WORKSPACE 'LICENSE')
           )

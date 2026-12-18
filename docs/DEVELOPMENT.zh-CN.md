@@ -80,12 +80,12 @@ AI 智能体设置页提供 Claude Code、Codex、Antigravity、Gemini CLI、Git
 
 发布版本只有一个来源：[Directory.Build.props](../Directory.Build.props) 中的 `<Version>`。发布工作流、`vpk` 1.2.161 和两个工程都读取这一值。
 
-推送与 `Directory.Build.props` 完全一致的 `vX.Y.Z` 标签会触发 [`.github/workflows/release.yml`](../.github/workflows/release.yml)。工作流安装 Velopack CLI `1.2.161`，生成自包含 Windows x64 发布目录，运行 `vpk pack`，把安装程序和便携包重命名为带版本号的文件，并同步更新 `assets.win.json`，使 `vpk upload github` 按新文件名上传；随后核对 `releases.win.json` 中完整包哈希，写入 `SHA256SUMS.txt`，将结果上传为工作流产物，并发布 GitHub Release 与更新源；同时附加 `SHA256SUMS.txt` 与 `assets.win.json`。手动触发只打包并上传工作流产物，不创建 GitHub Release。
+推送与 `Directory.Build.props` 完全一致的 `vX.Y.Z` 标签会触发 [`.github/workflows/release.yml`](../.github/workflows/release.yml)。工作流安装 Velopack CLI `1.2.161`，生成框架依赖的 Windows x64 发布目录，运行 `vpk pack` 并把 `net10.0-x64-desktop` 声明为运行时依赖，把安装程序和便携包重命名为带版本号的文件，并同步更新 `assets.win.json`，使 `vpk upload github` 按新文件名上传；随后核对 `releases.win.json` 中完整包哈希，写入 `SHA256SUMS.txt`，将结果上传为工作流产物，并发布 GitHub Release 与更新源；同时附加 `SHA256SUMS.txt` 与 `assets.win.json`。手动触发只打包并上传工作流产物，不创建 GitHub Release。
 
 发布输出包含：
 
-- `Glimbar-<版本>-win-Setup.exe`：每用户 Velopack 安装程序，创建桌面与开始菜单快捷方式。
-- `Glimbar-<版本>-win-Portable.zip`：带有自身 Velopack 更新状态的便携版。
+- `Glimbar-<版本>-win-Setup.exe`：每用户 Velopack 安装程序，创建桌面与开始菜单快捷方式；缺少 .NET 10 Desktop Runtime 时会先安装运行时。
+- `Glimbar-<版本>-win-Portable.zip`：框架依赖的便携版，带有自身 Velopack 更新状态；机器需要预先安装 .NET 10 Desktop Runtime。
 - `Glimbar-<版本>-full.nupkg`：供 Velopack 使用的更新包。
 - `releases.win.json`、`assets.win.json` 与 `RELEASES`：Velopack 要求的固定名称更新源和资产清单。
 - `SHA256SUMS.txt`：其余所有生成文件的 SHA-256 校验和。

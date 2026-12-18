@@ -69,13 +69,13 @@ Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提�
 
 ### 推荐：使用安装程序
 
-从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 下载 `Glimbar-1.0.6-win-Setup.exe`。它会把 Glimbar 安装到当前 Windows 用户，并创建桌面和开始菜单快捷方式。安装程序和下方便携包均为自包含 x64 构建，最低与推荐验证基线为 **Windows 10 22H2（build 19045）** 或 **Windows 11 x64**，无需单独安装 .NET。更旧的 Windows 10 构建（包括 `19041` 目标框架基线）尚未完成全量验证。
+从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 下载 `Glimbar-1.0.6-win-Setup.exe`。它会把 Glimbar 安装到当前 Windows 用户，并创建桌面和开始菜单快捷方式。缺少 .NET 10 Desktop Runtime 时，安装程序会先安装运行时。最低与推荐验证基线为 **Windows 10 22H2（build 19045）** 或 **Windows 11 x64**。更旧的 Windows 10 构建（包括 `19041` 目标框架基线）尚未完成全量验证。
 
 当前构建尚未签名，首次运行时 Windows SmartScreen 可能提示确认。
 
 ### 便携版
 
-下载 `Glimbar-1.0.6-win-Portable.zip`，解压到一个独立的空文件夹（例如 `D:\Apps\Glimbar`），再运行其中的 `Glimbar.exe`。请保留目录内的全部文件与子文件夹。
+下载 `Glimbar-1.0.6-win-Portable.zip`，解压到一个独立的空文件夹（例如 `D:\Apps\Glimbar`），再运行其中的 `Glimbar.exe`。请保留目录内的全部文件与子文件夹。便携版是框架依赖构建，需要预先安装 .NET 10 Desktop Runtime；缺少运行时请先安装，或改用安装程序。
 
 ### 更新
 
@@ -105,7 +105,7 @@ dotnet build ./Glimbar.sln -c Release --artifacts-path $artifacts
 & (Join-Path $artifacts 'bin/Glimbar/release/Glimbar.exe') --settings
 ```
 
-运行与分发时请保留完整输出目录，原生库、字体与其他资源需要和程序一起保留。普通源码构建需要 .NET 10 Desktop Runtime，开发机安装 SDK 后已具备；自包含发布命令见[开发指南](docs/DEVELOPMENT.zh-CN.md)。
+运行与分发时请保留完整输出目录，原生库、字体与其他资源需要和程序一起保留。普通源码构建需要 .NET 10 Desktop Runtime，开发机安装 SDK 后已具备；发布打包流程见[开发指南](docs/DEVELOPMENT.zh-CN.md)。
 
 ### 第一次打开
 
@@ -139,6 +139,6 @@ dotnet build ./Glimbar.sln -c Release --artifacts-path $artifacts
 
 Glimbar 使用 **[GNU Affero General Public License v3.0](LICENSE)，`AGPL-3.0-only`**。Copyright (c) 2026 A1mAssist。提交的贡献采用相同许可证。
 
-随附组件保留各自许可：[Sora](src/Glimbar/Assets/Fonts/OFL-Sora.txt)、[IBM Plex Mono](src/Glimbar/Assets/Fonts/OFL-IBMPlexMono.txt)、[Remix Icon](src/Glimbar/Assets/Fonts/RemixIcon-License.txt) 与 [Everything SDK](src/Glimbar/Assets/Everything/License.txt)。发布包还附带 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) 和 [licenses](licenses) 目录，涵盖 ManagedShell（Apache-2.0）、Velopack、NAudio、QRCoder、SkiaSharp、HarfBuzzSharp 等 MIT 依赖，以及自包含 .NET 运行时的许可声明。
+随附组件保留各自许可：[Sora](src/Glimbar/Assets/Fonts/OFL-Sora.txt)、[IBM Plex Mono](src/Glimbar/Assets/Fonts/OFL-IBMPlexMono.txt)、[Remix Icon](src/Glimbar/Assets/Fonts/RemixIcon-License.txt) 与 [Everything SDK](src/Glimbar/Assets/Everything/License.txt)。发布包还附带 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) 和 [licenses](licenses) 目录，涵盖 ManagedShell（Apache-2.0）、Velopack、NAudio、QRCoder、SkiaSharp、HarfBuzzSharp 等 MIT 依赖，以及 .NET 运行时的许可声明。
 
 <p align="center">Made with ❤ in C# by <a href="https://github.com/A1mAssist">A1mAssist</a>.</p>

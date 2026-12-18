@@ -9,8 +9,8 @@ Additional license files shipped with Glimbar:
 - licenses/Apache-2.0.txt: Apache License, Version 2.0.
 - licenses/dotnet/LICENSE.txt: MIT license and copyright for the .NET Runtime
   and Windows Desktop Runtime.
-- licenses/dotnet/THIRD-PARTY-NOTICES.txt: third-party notices for the .NET
-  Runtime redistributed with the self-contained package.
+- licenses/dotnet/THIRD-PARTY-NOTICES.txt: third-party notices for the
+  Microsoft .NET Runtime required by Glimbar.
 - Assets/Fonts/OFL-Sora.txt, Assets/Fonts/OFL-IBMPlexMono.txt and
   Assets/Fonts/RemixIcon-License.txt: font and icon licenses.
 - Everything-License.txt: Everything SDK license.
@@ -99,8 +99,9 @@ ManagedShell 0.0.374
 .NET Runtime
 ------------
 
-Self-contained Glimbar packages include Microsoft .NET Runtime and Windows
-Desktop Runtime 10.0.10. Their MIT license is in licenses/dotnet/LICENSE.txt,
-and the .NET Runtime third-party notices are in
+Installed Glimbar packages require Microsoft .NET Runtime and Windows Desktop
+Runtime 10.0.10. Setup bootstraps the Desktop Runtime when it is missing.
+Their MIT license is in licenses/dotnet/LICENSE.txt, and the .NET Runtime
+third-party notices are in
 licenses/dotnet/THIRD-PARTY-NOTICES.txt.
 

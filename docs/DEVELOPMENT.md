@@ -80,12 +80,12 @@ The editable SVG masters are the [main mark](../src/Glimbar/Assets/Branding/Glim
 
 The release version has one source: `<Version>` in [Directory.Build.props](../Directory.Build.props). The release workflow, `vpk` 1.2.161, and both projects read the same value.
 
-Pushing a `vX.Y.Z` tag that matches `Directory.Build.props` runs [`.github/workflows/release.yml`](../.github/workflows/release.yml). The workflow installs Velopack CLI `1.2.161`, generates a self-contained Windows x64 payload, runs `vpk pack`, renames the installer and portable archive to include the version, updates `assets.win.json` so `vpk upload github` uploads those versioned names, verifies the full package hash in `releases.win.json`, writes `SHA256SUMS.txt`, uploads the outputs as workflow artifacts, and publishes the GitHub Release and update feed. It also attaches `SHA256SUMS.txt` and `assets.win.json`. A manual workflow run only packs and uploads workflow artifacts; it does not create a GitHub Release.
+Pushing a `vX.Y.Z` tag that matches `Directory.Build.props` runs [`.github/workflows/release.yml`](../.github/workflows/release.yml). The workflow installs Velopack CLI `1.2.161`, generates a framework-dependent Windows x64 payload, runs `vpk pack` with `net10.0-x64-desktop` as its runtime requirement, renames the installer and portable archive to include the version, updates `assets.win.json` so `vpk upload github` uploads those versioned names, verifies the full package hash in `releases.win.json`, writes `SHA256SUMS.txt`, uploads the outputs as workflow artifacts, and publishes the GitHub Release and update feed. It also attaches `SHA256SUMS.txt` and `assets.win.json`. A manual workflow run only packs and uploads workflow artifacts; it does not create a GitHub Release.
 
 The release output contains:
 
-- `Glimbar-<version>-win-Setup.exe`: per-user Velopack installer with Desktop and Start Menu shortcuts.
-- `Glimbar-<version>-win-Portable.zip`: portable copy with its own Velopack update state.
+- `Glimbar-<version>-win-Setup.exe`: per-user Velopack installer with Desktop and Start Menu shortcuts; it installs the .NET 10 Desktop Runtime first when missing.
+- `Glimbar-<version>-win-Portable.zip`: framework-dependent portable copy with its own Velopack update state; the machine must already have the .NET 10 Desktop Runtime.
 - `Glimbar-<version>-full.nupkg`: update package consumed by Velopack.
 - `releases.win.json`, `assets.win.json`, and `RELEASES`: fixed-name update feed and asset manifests required by Velopack.
 - `SHA256SUMS.txt`: SHA-256 checksums for every other generated file.
