@@ -435,6 +435,14 @@ public sealed partial class IslandRenderer
 			case IslandActivity.Media:
 				{
 					SKImage? cover = _ownedArtwork ?? artwork;
+					if (!ReduceMotion)
+					{
+						double elapsed = _animationClock - _trackTransitionStart;
+						if (_trackTransitionDirection != 0 && elapsed >= 0.0 && elapsed < 0.44)
+						{
+							cover = elapsed < 0.18 ? _outgoingFlipArtwork : (_ownedArtwork ?? artwork);
+						}
+					}
 					if (cover is null)
 					{
 						IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Music, centerX, centerY, diameter * 0.42f,
@@ -445,6 +453,7 @@ public sealed partial class IslandRenderer
 					SKRect artworkBounds = SKRect.Create(centerX - artworkSize / 2f, centerY - artworkSize / 2f, artworkSize, artworkSize);
 					float artworkRadius = ScaleByPanelFactor(_metrics.CompactArtRadius);
 					canvas.Save();
+					ApplyTrackFlipTransform(canvas, artworkBounds, GetTrackFlipAngle());
 					ClipRoundRect(canvas, artworkBounds, artworkRadius);
 					canvas.DrawImage(cover, GetAspectFillRect(cover, artworkBounds), _mipmapSampling,
 						GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));

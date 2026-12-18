@@ -35,7 +35,7 @@ public sealed partial class IslandRenderer
 	{
 		_fallbackArtwork = artwork is null ? MediaSourceIcon : null;
 		bool expanded = controller.ExpandedOpacity > 0.001f;
-		UpdateTrackIdentity(media, expanded);
+		UpdateTrackIdentity(media);
 		SyncAlbumArtwork(artwork);
 		float deltaSeconds = _frameDeltaSeconds;
 		bool backdropAnimating = UpdateBackdropPalette(deltaSeconds);
@@ -68,8 +68,14 @@ public sealed partial class IslandRenderer
 		}
 		bool albumColorsPending = _albumTextColor != targetText || _albumAccentColor != targetAccent;
 		bool visualizerColorPending = !UseThemeVisualizerColor && _albumAccentColor != targetAccent;
+		bool flipping = IsTrackFlipActive();
+		if (flipping)
+		{
+			RequestAnimationFrameIfMotionEnabled("TrackFlip");
+		}
 		if (backdropAnimating
 			|| visualizerColorPending
+			|| flipping
 			|| (expanded && (IsAnimationPending(_playingAmount, playing)
 				|| IsAnimationPending(_pausedAmount, paused)
 				|| IsAnimationPending(_albumBackgroundAmount, background)
@@ -80,11 +86,11 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void UpdateTrackIdentity(MediaSnapshot media, bool expanded)
+	private void UpdateTrackIdentity(MediaSnapshot media)
 	{
 		if (!_hasLastTrack || media.AppId != _lastMediaAppId || media.Title != _lastTrackTitle || media.Artist != _lastTrackArtist)
 		{
-			if (_hasLastTrack && expanded && !ReduceMotion)
+			if (_hasLastTrack && !ReduceMotion)
 			{
 				_trackTransitionStart = _animationClock;
 				_trackTransitionDirection = _animationClock - _trackChangeRequestedAt < 4.0 ? _requestedTrackDirection : 1;
@@ -404,17 +410,36 @@ public sealed partial class IslandRenderer
 	private void ApplyAlbumArtworkTransform(SKCanvas canvas, SKRect bounds, CardPanelController controller)
 	{
 		float expansion = ((controller.CurrentPanel == CardPanel.Media) ? controller.ExpandedOpacity : 0f);
-		if (!(expansion <= 0.001f))
+		float angle = GetTrackFlipAngle();
+		if (expansion <= 0.001f && angle == 0f)
 		{
-			float scale = 1f - 0.14f * (1f - _playingAmount) * expansion;
-			float angle = GetTrackFlipAngle() * expansion;
+			return;
+		}
+		ApplyTrackFlipTransform(canvas, bounds, angle);
+		float scale = 1f - 0.14f * (1f - _playingAmount) * expansion;
+		if (scale != 1f)
+		{
 			float midX = bounds.MidX;
 			float midY = bounds.MidY;
-			float radians = angle * MathF.PI / 180f;
-			SKMatrix matrix = new SKMatrix(MathF.Cos(radians), 0f, 0f, 0f, 1f, 0f, (0f - MathF.Sin(radians)) / 260f, 0f, 1f);
-			canvas.Concat(SKMatrix.CreateTranslation(midX, midY).PreConcat(matrix).PreConcat(SKMatrix.CreateScale(scale, scale))
+			canvas.Concat(SKMatrix.CreateTranslation(midX, midY).PreConcat(SKMatrix.CreateScale(scale, scale))
 				.PreConcat(SKMatrix.CreateTranslation(0f - midX, 0f - midY)));
 		}
+	}
+
+	private void ApplyTrackFlipTransform(SKCanvas canvas, SKRect bounds, float angle)
+	{
+		if (angle == 0f)
+		{
+			return;
+		}
+		float midX = bounds.MidX;
+		float midY = bounds.MidY;
+		float radians = angle * MathF.PI / 180f;
+		// The old fixed depth was tuned for the 74px expanded cover.
+		float depth = MathF.Max(1f, 260f * bounds.Width / _metrics.ExpandedArtSize);
+		SKMatrix matrix = new SKMatrix(MathF.Cos(radians), 0f, 0f, 0f, 1f, 0f, (0f - MathF.Sin(radians)) / depth, 0f, 1f);
+		canvas.Concat(SKMatrix.CreateTranslation(midX, midY).PreConcat(matrix)
+			.PreConcat(SKMatrix.CreateTranslation(0f - midX, 0f - midY)));
 	}
 
 	private float GetPausedArtworkDimming(CardPanelController controller)
