@@ -52,6 +52,8 @@ using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
 using Glimbar.Platform.Interop;
 using Glimbar.Widgets;
+using Glimbar.App.Features.Taskbar;
+using Glimbar.App.Features.Tray;
 
 namespace Glimbar.App;
 
@@ -141,6 +143,9 @@ internal sealed partial class IslandController : IDisposable
 	private readonly AudioCoordinator _audio;
 	private readonly QuickSettingsCoordinator _quickSettings;
 	private readonly ControlListCoordinator _controlList;
+	private readonly TrayCoordinator _tray;
+	private readonly TaskbarFlyoutCoordinator _taskbarFlyouts;
+	private readonly ExpectedWindowCoordinator _expectedWindows;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -271,8 +276,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private int _startMenuActivationRetries;
 
-	private readonly List<ExpectedWindow> _expectedTaskbarWindows = new List<ExpectedWindow>();
-
 	private bool _taskbarMenuOpen;
 
 	private TaskbarOverlayController? _primaryTaskbarOverlay;
@@ -315,35 +318,7 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly TaskbarWorkAreaBroker _taskbarWorkAreaBroker = new TaskbarWorkAreaBroker();
 
-	private readonly List<(NativeRect Screen, int Height)> _taskbarExclusionRects = new List<(NativeRect, int)>();
-
-	private readonly List<(NativeRect Screen, int Height)> _appliedTaskbarExclusionRects = new List<(NativeRect, int)>();
-
-	private bool _taskbarExclusionStateReady;
-
-	private bool _taskbarExclusionForce;
-
-	private double _nextTaskbarExclusionCheckAt;
-
 	private TaskbarNumberKeyHook? _taskbarNumberKeyHook;
-
-	private nint _lastTaskbarForegroundWindow;
-
-	private bool _taskbarFlyoutVisible;
-
-	private (int X, int Y)? _taskbarFlyoutAnchor;
-
-	private long _taskbarFlyoutAnchorAt;
-
-	private readonly TaskbarWindowPlacer _quickSettingsWindowPlacer = new TaskbarWindowPlacer("Quick settings", "quick slot", (nint windowHandle) => IsWindowTitleMatch(windowHandle, "ControlCenterWindow"), true);
-
-	private readonly TaskbarWindowPlacer _notificationCenterWindowPlacer = new TaskbarWindowPlacer("Notification centre", "clock or bell", (nint windowHandle) => IsWindowTitleMatch(windowHandle, "Windows.UI.Core.CoreWindow") && TaskbarActivator.GetProcessName(windowHandle).Equals("ShellExperienceHost", StringComparison.OrdinalIgnoreCase), false, true);
-
-	private static readonly char[] WindowTitleBuffer;
-
-	private (int X, int Y)? _taskbarFlyoutPoint;
-
-	private static readonly char[] WindowClassBuffer;
 
 	private int _taskbarFrameErrorCount;
 
@@ -384,10 +359,6 @@ internal sealed partial class IslandController : IDisposable
 	private readonly HashSet<string> _resolvedPinCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 	private IReadOnlyDictionary<string, RunningApp>? _lastRunningApps;
-
-	private int _openIconFlyoutCount;
-
-	private OpenFlyout? _openIconFlyout;
 
 	private readonly HysteresisLabel _hoverLabel = new HysteresisLabel();
 
@@ -575,8 +546,8 @@ internal sealed partial class IslandController : IDisposable
 			() => ActiveTaskbarOverlay,
 			() => _taskbarShellHost,
 			GetTaskbarScene,
-			(bar, bounds) => _quickSettingsWindowPlacer.BeginPlacement(bar, bounds),
-			(bar, bounds) => _notificationCenterWindowPlacer.BeginPlacement(bar, bounds),
+			(bar, bounds) => _taskbarFlyouts!.BeginQuickSettingsPlacement(bar, bounds),
+			(bar, bounds) => _taskbarFlyouts!.BeginNotificationCenterPlacement(bar, bounds),
 			ShowTaskbarPopupMenu,
 			() => ActiveTaskbarOverlay?.LastPolledForegroundWindow ?? 0,
 			EnsureTaskbarShellHost,
@@ -727,8 +698,8 @@ internal sealed partial class IslandController : IDisposable
 			() => _cardRecorder!.Active,
 			() => _wallpaper!.PlayingFrameRate,
 			() => _wallpaper!.LastAction,
-			window => _primaryTaskbarOverlay is not null && _taskbarFlyoutPoint is { } flyout &&
-				RectContainsPoint(window.Monitor.Bounds, flyout),
+			window => _primaryTaskbarOverlay is not null &&
+				_taskbarFlyouts!.IsFlyoutOnMonitor(window.Monitor.Bounds),
 			ResetTaskbarOverlays,
 			(captureGlass, snapshotSettled, cardShowing, atRest, now) =>
 				_capture!.SyncCapturePolicy(captureGlass, snapshotSettled, cardShowing, atRest, now),
@@ -1048,6 +1019,58 @@ internal sealed partial class IslandController : IDisposable
 			() => _mediaArtwork,
 			_ => _widgets.LoadPhotoIfDue(),
 			TraceRenderLoop);
+		_tray = new TrayCoordinator(
+			_settingsStore,
+			WindowServices.TrayMenu,
+			_pinnedAppLauncher,
+			_focus,
+			_reminders,
+			_notifications,
+			OpenSettingsWindow,
+			RequestShutdown,
+			LaunchPinnedApp,
+			() => _redraw.Request(),
+			SetTaskbarMenuOpen,
+			PostToMainThread,
+			() =>
+			{
+				_hiddenByUser = false;
+				_phoneShare.Open(IslandWindow, false, _uptimeStopwatch.Elapsed.TotalSeconds);
+			},
+			() => _taskbarShellHost,
+			GetTaskbarScene,
+			() => _primaryTaskbarOverlay,
+			() => _secondaryTaskbarOverlays,
+			_taskbarWorkAreaBroker,
+			_taskbarGuard,
+			_trayIconReader,
+			() => _islandWindows.Any(islandWindow => islandWindow.HasSideAnchor),
+			HasForegroundFullscreenContent);
+		_taskbarFlyouts = new TaskbarFlyoutCoordinator(
+			_settingsStore,
+			WindowServices.Popups,
+			() => ActiveTaskbarOverlay,
+			() => _taskbarShellHost,
+			GetTaskbarScene,
+			() => _primaryTaskbarOverlay,
+			() => _secondaryTaskbarOverlays,
+			GetTaskbarWindowHandle,
+			IndexOfTaskbarApp,
+			GetTaskbarAppDisplayName,
+			app => ShowTaskbarAppMenu(app),
+			TryActivateHiddenTaskbarApp,
+			(app, foregroundWindow, shellHostWindow, actionLabel) => ExecuteTaskbarAppAction(app, foregroundWindow, shellHostWindow, actionLabel),
+			() => ResetTaskbarHover((string?)null),
+			UpdateFlyoutTrayDrag,
+			_tray.RelayFlyoutTrayHover,
+			_tray.ResetFlyoutTrayHover,
+			PostToMainThread,
+			_taskbarWorkAreaBroker);
+		_expectedWindows = new ExpectedWindowCoordinator(
+			() => _taskbarShellHost?.ShellState.Windows ?? Array.Empty<TaskWindow>(),
+			() => _secondaryTaskbarOverlays.Count,
+			ResolveWindowProcessName,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds);
 	}
 
 	private static void OpenPath(string path) => NotificationCoordinator.OpenPath(path);
@@ -1181,10 +1204,13 @@ internal sealed partial class IslandController : IDisposable
 
 	private void HandleTimerClick(IslandHit kind) => _widgets.HandleTimerClick(kind);
 
+	// Temporary forwarding: TaskbarOrdering's tray drag and StartupExceptionHandlers still reach these through the controller.
+	private TaskbarFlyoutCoordinator.OpenFlyout? _openIconFlyout => _taskbarFlyouts.OpenIconFlyout;
+
+	public void RestoreTaskbarAndRemoveTrayIcon() => _tray.RestoreTaskbarAndRemoveTrayIcon();
+
 	static IslandController()
 	{
-		WindowTitleBuffer = new char[64];
-		WindowClassBuffer = new char[32];
 		TraceRenderLoop = Environment.GetEnvironmentVariable("GLIMBAR_LOOP_DEBUG") == "1";
 	}
 }

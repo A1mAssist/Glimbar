@@ -86,17 +86,17 @@ internal sealed partial class IslandController
 					}
 					break;
 				case TaskbarSlotKind.TrayMore:
-					ShowTrayIconFlyout(scene, press);
+					_taskbarFlyouts.ShowTrayIconFlyout(scene, press);
 					break;
 				case TaskbarSlotKind.AppsMore:
-					ShowAppIconFlyout(scene, press);
+					_taskbarFlyouts.ShowAppIconFlyout(scene, press);
 					break;
 				case TaskbarSlotKind.Quick:
 					_quickSettings.HandleQuickSettingsClick(scene, press);
 					break;
 				case TaskbarSlotKind.Clock:
 				case TaskbarSlotKind.Bell:
-					_notificationCenterWindowPlacer.BeginPlacement(ActiveTaskbarOverlay, press.SlotOnScreen);
+					_taskbarFlyouts.BeginNotificationCenterPlacement(ActiveTaskbarOverlay, press.SlotOnScreen);
 					ShellPanelLauncher.OpenNotificationCenter();
 					break;
 				case TaskbarSlotKind.Input:

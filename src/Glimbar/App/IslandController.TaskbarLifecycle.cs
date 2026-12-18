@@ -144,7 +144,7 @@ internal sealed partial class IslandController
 			}
 			_taskbarPinWatcher = CreateTaskbarPinWatcher();
 			_taskbarPinsDirty = true;
-			ApplyTaskbarAutoHide();
+			_tray.ApplyTaskbarAutoHide();
 			overlay.RefreshAppBar();
 			if (_networkStatusMonitor == null)
 			{
@@ -270,7 +270,7 @@ internal sealed partial class IslandController
 
 	private void TeardownTaskbarOverlays(bool keepShellHost = false)
 	{
-		ReleaseAllTrayHover();
+		_tray.ReleaseAllTrayHover();
 		if (!keepShellHost && _networkStatusMonitor is { } monitor)
 		{
 			monitor.NetworkChanged -= InvalidateIsland;
@@ -298,7 +298,7 @@ internal sealed partial class IslandController
 		_secondaryTaskbarOverlays.Clear();
 		_taskbarScenesByOverlay.Clear();
 		_lastTaskbarOverlay = null;
-		_notificationCenterWindowPlacer.RestoreOriginalPosition();
+		_taskbarFlyouts.RestoreNotificationCenterPosition();
 		_primaryTaskbarOverlay?.Dispose();
 		_primaryTaskbarOverlay = null;
 		_barPlacements = null;

@@ -130,7 +130,7 @@ internal sealed partial class IslandController
 					delay = Math.Min(delay, _idleFace.GetFrameDelayMs(now));
 					delay = Math.Min(delay, _idleFace.GetMediaDelayMs(now));
 					delay = Math.Min(delay, _desktopSnow.GetFrameDelayMs(now));
-					if (IsFlyoutRegionAdjustmentActive())
+					if (_taskbarFlyouts.IsFlyoutRegionAdjustmentActive())
 						delay = Math.Min(delay, 30u);
 					OverlayWindow.WaitForMessages([], delay);
 					previousFrame = Stopwatch.GetTimestamp();
@@ -286,7 +286,7 @@ internal sealed partial class IslandController
 		if (refreshLayout)
 		{
 			_nextLayoutRefreshAt = now + 0.5;
-			ApplyTaskbarAutoHide();
+			_tray.ApplyTaskbarAutoHide();
 		}
 		bool windowDragged = _islandWindows.Count > 0 &&
 			WindowServices.DragWatch.IsWindowBeingDragged(_loopLeftDown, Environment.TickCount64);
@@ -518,7 +518,7 @@ internal sealed partial class IslandController
 		delay = Math.Min(delay, _idleFace.GetFrameDelayMs(now));
 		delay = Math.Min(delay, _idleFace.GetMediaDelayMs(now));
 		delay = Math.Min(delay, _desktopSnow.GetFrameDelayMs(now));
-		if (IsFlyoutRegionAdjustmentActive())
+		if (_taskbarFlyouts.IsFlyoutRegionAdjustmentActive())
 			delay = Math.Min(delay, 30u);
 		OverlayWindow.WaitForMessages([], delay);
 	}
