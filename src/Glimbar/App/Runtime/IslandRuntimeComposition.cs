@@ -740,21 +740,15 @@ internal sealed class IslandRuntimeComposition
 				index => index >= 0 && index < panelSnapshot!.CalendarEvents.Count ? panelSnapshot.CalendarEvents[index].Link : null),
 			capture.HandleShortcut);
 		_cardWarmUp = new CardWarmUpCoordinator(
-			() => _settings,
+			_settingsStore,
 			isLowEndHardware,
-			_wallpaper.IsRevealBlocked,
-			() => hud.VisibleUntil,
+			_wallpaper,
+			hud,
 			_islandWindows,
-			memory.CollectGarbageNow,
-			memory.TrimWorkingSet,
-			_widgets.GetEnabledWidgetTiles,
+			memory,
+			_widgets,
 			islandMetrics,
-			nowSeconds => panelSnapshot!.Build(nowSeconds),
-			() => new HudContent(hud.Kind, audio.VolumeSnapshot, power.Snapshot,
-				displayBrightnessController.Snapshot, connectivity.ConnectedBluetoothDevice, notifications.CurrentHudNotification, hud.Message, clipboard.ScreenColour),
-			() => _mediaSession.Snapshot,
-			() => _mediaArtwork,
-			_ => _widgets.LoadPhotoIfDue(),
+			_media,
 			TraceRenderLoop);
 		_tray = new TrayCoordinator(
 			_settingsStore,
@@ -999,6 +993,7 @@ internal sealed class IslandRuntimeComposition
 		reminders.AttachCollaborators(_display, _frameLoop.Redraw);
 		notifications.AttachCollaborators(_display, shelf, capture);
 		_media.AttachCollaborators(_display, _frameLoop.Redraw, idleFace, _panelCoordinator);
+		_cardWarmUp.AttachCollaborators(panelSnapshot, _frameLoop);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,

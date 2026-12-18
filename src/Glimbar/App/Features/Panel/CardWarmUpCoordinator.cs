@@ -2,6 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using Glimbar.App.Features.Diagnostics;
+using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Loop;
+using Glimbar.App.Features.Media;
+using Glimbar.App.Features.Wallpaper;
+using Glimbar.App.Features.Widgets;
+using Glimbar.App.Runtime;
 using Glimbar.Core.Widgets;
 using Glimbar.Platform;
 using Glimbar.Scene;
@@ -16,21 +23,18 @@ namespace Glimbar.App.Features.Panel;
 
 internal sealed class CardWarmUpCoordinator : IDisposable
 {
-	private readonly Func<AppSettings> _settings;
+	private readonly RuntimeSettingsStore _settingsStore;
 	private readonly bool _isLowEndHardware;
-	private readonly Func<double, bool> _isWallpaperRevealBlocked;
-	private readonly Func<double> _hudVisibleUntil;
+	private readonly WallpaperCoordinator _wallpaper;
+	private readonly HudCoordinator _hud;
 	private readonly IReadOnlyList<IslandWindow> _islandWindows;
-	private readonly Action<double> _collectGarbageNow;
-	private readonly Action _trimWorkingSet;
-	private readonly Func<AppSettings, IReadOnlyList<WidgetTiles>> _enabledWidgets;
+	private readonly MemoryCoordinator _memory;
+	private readonly WidgetCoordinator _widgets;
 	private readonly IslandMetrics _islandMetrics;
-	private readonly Func<double, PanelContent> _buildPanelContent;
-	private readonly Func<HudContent> _buildHudContent;
-	private readonly Func<MediaSnapshot> _mediaSnapshot;
-	private readonly Func<SKImage?> _mediaArtwork;
-	private readonly Action<string> _loadNextPhotoIfDue;
+	private readonly MediaCoordinator _media;
 	private readonly bool _traceRenderLoop;
+	private PanelSnapshotCoordinator _panelSnapshot = null!;
+	private FrameLoopCoordinator _frameLoop = null!;
 
 	private readonly Dictionary<IslandWindow, CardWarmUpSession> _sessions = new Dictionary<IslandWindow, CardWarmUpSession>();
 	private bool _complete;
@@ -39,37 +43,33 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 	private double _nextCheckAt = double.PositiveInfinity;
 
 	internal CardWarmUpCoordinator(
-		Func<AppSettings> settings,
+		RuntimeSettingsStore settingsStore,
 		bool isLowEndHardware,
-		Func<double, bool> isWallpaperRevealBlocked,
-		Func<double> hudVisibleUntil,
+		WallpaperCoordinator wallpaper,
+		HudCoordinator hud,
 		IReadOnlyList<IslandWindow> islandWindows,
-		Action<double> collectGarbageNow,
-		Action trimWorkingSet,
-		Func<AppSettings, IReadOnlyList<WidgetTiles>> enabledWidgets,
+		MemoryCoordinator memory,
+		WidgetCoordinator widgets,
 		IslandMetrics islandMetrics,
-		Func<double, PanelContent> buildPanelContent,
-		Func<HudContent> buildHudContent,
-		Func<MediaSnapshot> mediaSnapshot,
-		Func<SKImage?> mediaArtwork,
-		Action<string> loadNextPhotoIfDue,
+		MediaCoordinator media,
 		bool traceRenderLoop)
 	{
-		_settings = settings;
+		_settingsStore = settingsStore;
 		_isLowEndHardware = isLowEndHardware;
-		_isWallpaperRevealBlocked = isWallpaperRevealBlocked;
-		_hudVisibleUntil = hudVisibleUntil;
+		_wallpaper = wallpaper;
+		_hud = hud;
 		_islandWindows = islandWindows;
-		_collectGarbageNow = collectGarbageNow;
-		_trimWorkingSet = trimWorkingSet;
-		_enabledWidgets = enabledWidgets;
+		_memory = memory;
+		_widgets = widgets;
 		_islandMetrics = islandMetrics;
-		_buildPanelContent = buildPanelContent;
-		_buildHudContent = buildHudContent;
-		_mediaSnapshot = mediaSnapshot;
-		_mediaArtwork = mediaArtwork;
-		_loadNextPhotoIfDue = loadNextPhotoIfDue;
+		_media = media;
 		_traceRenderLoop = traceRenderLoop;
+	}
+
+	internal void AttachCollaborators(PanelSnapshotCoordinator panelSnapshot, FrameLoopCoordinator frameLoop)
+	{
+		_panelSnapshot = panelSnapshot;
+		_frameLoop = frameLoop;
 	}
 
 	internal bool Started => _started;
@@ -96,15 +96,15 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 			AppLogger.Log("Warm-up: given up; tabs not drawn ahead are drawn when first opened");
 			return;
 		}
-		if (nowSeconds < (_isLowEndHardware ? 10 : 4) || _isWallpaperRevealBlocked(nowSeconds)
-			|| anyWindowDirty || anyWindowBusy || _hudVisibleUntil() > nowSeconds
+		if (nowSeconds < (_isLowEndHardware ? 10 : 4) || _wallpaper.IsRevealBlocked(nowSeconds)
+			|| anyWindowDirty || anyWindowBusy || _hud.VisibleUntil > nowSeconds
 			|| _islandWindows.Any(window => window.CurrentOcclusion == Occlusion.Fullscreen)) return;
 
 		if (!_started)
 		{
 			_started = true;
 			if (_traceRenderLoop) AppLogger.Log("Memory: swept before the warm-up");
-			_collectGarbageNow(nowSeconds);
+			_memory.CollectGarbageNow(nowSeconds);
 			return;
 		}
 		foreach (var removed in _sessions.Keys.Where(window => !_islandWindows.Contains(window)).ToList())
@@ -141,7 +141,7 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 		if (!_complete) return;
 		ReleaseWarmUpSessions();
 		AppLogger.Log("Warm-up: every tab drawn once ahead of the first hover");
-		_trimWorkingSet();
+		_memory.TrimWorkingSet();
 		_nextCheckAt = nowSeconds + 1;
 	}
 
@@ -159,7 +159,7 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 		if (busy && nowSeconds < _nextCheckAt + 5) return;
 		_nextCheckAt = double.PositiveInfinity;
 		if (busy) return;
-		_trimWorkingSet();
+		_memory.TrimWorkingSet();
 		if (_traceRenderLoop) AppLogger.Log("Memory: handed back at startup, the start has settled");
 	}
 
@@ -197,10 +197,10 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 	private CardWarmUpSession CreateCardWarmUpSession(IslandWindow window)
 	{
 		var steps = PlanCardWarmUp(CardPanelController.TabOrder.Where(window.PanelController.IsPanelAvailable));
-		AppSettings settings = _settings();
-		if (_enabledWidgets(settings).Contains(WidgetTiles.Photos))
+		AppSettings settings = _settingsStore.Current;
+		if (_widgets.GetEnabledWidgetTiles(settings).Contains(WidgetTiles.Photos))
 		{
-			_loadNextPhotoIfDue(settings.PhotosFolder);
+			_widgets.LoadPhotoIfDue();
 		}
 		return new CardWarmUpSession(window.CompositionRenderer.DeviceGeneration, window.Renderer.CreateWarmUpRenderer(), steps);
 	}
@@ -214,11 +214,11 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 			var open = CreateWarmUpPanel(window.PanelController, step.Panel, animate: false);
 			var opening = CreateWarmUpPanel(window.PanelController, step.Panel, animate: true);
 			var now = DateTimeOffset.Now;
-			var content = _buildPanelContent(nowSeconds);
+			var content = _panelSnapshot.Build(nowSeconds);
 			if (step.WithSampleData) content = PopulateDemoPanelContent(content, now);
-			var hud = _buildHudContent();
-			var media = _mediaSnapshot();
-			SKImage? artwork = _mediaArtwork();
+			var hud = _frameLoop.BuildHudContent();
+			var media = _media.Session.Snapshot;
+			SKImage? artwork = _media.Artwork;
 			var renderer = session.Renderer;
 			using var frame = window.AcquireBackdropFrame();
 			try

@@ -630,12 +630,7 @@ internal sealed class FrameLoopCoordinator
 
 			var media = _media.Session.Snapshot;
 			var clock = DateTimeOffset.Now;
-			string message = _hud.Kind is HudKind.Charging or HudKind.Unplugged or HudKind.LowBattery
-				? _power.BatteryDetail : _hud.Message;
-			var notices = _notifications.HudNotices;
-			var hud = new HudContent(_hud.Kind, _audio.VolumeSnapshot, _power.Snapshot,
-				_displayBrightnessController.Snapshot, _connectivity.ConnectedBluetoothDevice, notices.Current, message,
-				_clipboard.ScreenColour, _quickSettings.LastLockChange, notices.Index, notices.Count);
+			var hud = BuildHudContent();
 			panelFrame.EnsureContent();
 			long start = Stopwatch.GetTimestamp();
 			bool animating = window.PanelController.IsAnimating || window.Renderer.NeedsRedraw;
@@ -809,5 +804,15 @@ internal sealed class FrameLoopCoordinator
 		if (hudRemaining > 0)
 			return FrameScheduling.LimitDelay(DormantIdleDelayMs, hudRemaining);
 		return DormantIdleDelayMs;
+	}
+
+	internal HudContent BuildHudContent()
+	{
+		string message = _hud.Kind is HudKind.Charging or HudKind.Unplugged or HudKind.LowBattery
+			? _power.BatteryDetail : _hud.Message;
+		var notices = _notifications.HudNotices;
+		return new HudContent(_hud.Kind, _audio.VolumeSnapshot, _power.Snapshot,
+			_displayBrightnessController.Snapshot, _connectivity.ConnectedBluetoothDevice, notices.Current, message,
+			_clipboard.ScreenColour, _quickSettings.LastLockChange, notices.Index, notices.Count);
 	}
 }
