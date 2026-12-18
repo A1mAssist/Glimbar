@@ -505,14 +505,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private static readonly SKColor _tileNegativeRed = new SKColor(byte.MaxValue, 69, 58);
 
-	private static readonly SKColor _tileGoodGreen = new SKColor(76, 217, 100);
-
-	private static readonly SKColor _tileWarnAmber = new SKColor(byte.MaxValue, 184, 46);
-
-	private static readonly SKColor _tileBadRed = new SKColor(byte.MaxValue, 90, 90);
-
-	private readonly Dictionary<string, (string Before, string Now, double At)> _tileTextTransitions = new Dictionary<string, (string, string, double)>();
-
 	private static readonly SKColor _youtubeRed = new SKColor(byte.MaxValue, 0, 51);
 
 	private static readonly SKColor _spotifyGreen = new SKColor(30, 215, 96);

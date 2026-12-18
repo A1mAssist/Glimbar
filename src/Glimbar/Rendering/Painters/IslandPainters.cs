@@ -21,6 +21,7 @@ internal sealed class IslandPainters
 	internal IdlePainter Idle { get; }
 	internal LauncherPainter Launcher { get; }
 	internal PerformanceOverlayPainter Overlay { get; }
+	internal TilesPainter Tiles { get; }
 	internal NetworkWidgetPainter Network { get; }
 	internal CurrencyWidgetPainter Currency { get; }
 	internal BatteryWidgetPainter Battery { get; }
@@ -44,6 +45,7 @@ internal sealed class IslandPainters
 		Idle = new IdlePainter(context);
 		Launcher = new LauncherPainter(context);
 		Overlay = new PerformanceOverlayPainter(context);
+		Tiles = new TilesPainter(context);
 		Network = new NetworkWidgetPainter(context);
 		Currency = new CurrencyWidgetPainter(context);
 		Battery = new BatteryWidgetPainter(context);
@@ -64,6 +66,7 @@ internal sealed class IslandPainters
 		_lifecycle.Add(Idle);
 		_lifecycle.Add(Launcher);
 		_lifecycle.Add(Overlay);
+		_lifecycle.Add(Tiles);
 		_lifecycle.Add(Network);
 		_lifecycle.Add(Currency);
 		_lifecycle.Add(Battery);

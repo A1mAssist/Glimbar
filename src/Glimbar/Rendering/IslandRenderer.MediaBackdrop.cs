@@ -785,7 +785,6 @@ public sealed partial class IslandRenderer
 		_clipboardEmptyDashEffect?.Dispose();
 		ClearClipboardFileGradientShaders();
 		ClearNoticeIconGradientShaders();
-		ClearTileShaders();
 		ClearShelfPreviewShaders();
 		ClearCometGradientShader();
 	}
