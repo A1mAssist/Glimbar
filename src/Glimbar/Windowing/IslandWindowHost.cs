@@ -85,6 +85,7 @@ internal static partial class IslandWindowHost
 		_windowChromeService, _windowIconService, _windowControlFactory, _installedAppService, _runningAppService);
 	private static readonly MessageDialogService _messageDialogService = new(_uiThreadService, _themeService, _windowChromeService,
 		_windowIconService, _windowControlFactory, () => _settingsWindow);
+	private static readonly TrayMenuService _trayMenuService = new(_themeService, _windowChromeService, _popupService, _windowControlFactory);
 	private static (AppSettings, SettingsContext, Action<Func<AppSettings, AppSettings>>)? _settingsContextSnapshot;
 	private static Window? _settingsWindow;
 	private static ContentControl? _settingsContentHost;

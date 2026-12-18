@@ -13,7 +13,6 @@
       "IslandWindowHost.GeneralSettingsPage.cs",
       "IslandWindowHost.GlassCaptureSetting.cs",
       "IslandWindowHost.HotkeyBindingEditor.cs",
-      "IslandWindowHost.HoverTextChip.cs",
       "IslandWindowHost.LauncherSlotRow.cs",
       "IslandWindowHost.LauncherSlots.cs",
       "IslandWindowHost.MessageDialogs.cs",
