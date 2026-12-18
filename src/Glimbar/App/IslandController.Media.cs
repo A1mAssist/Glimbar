@@ -7,6 +7,7 @@ using Glimbar.Rendering;
 using Glimbar.Core.Media.Lyrics;
 using SkiaSharp;
 using Glimbar.Platform.Graphics;
+using Glimbar.Platform.Windows;
 using Glimbar.Services.Integrations;
 using Glimbar.Widgets;
 
@@ -14,6 +15,8 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
+	private readonly AudioSpectrumMonitor _audioSpectrumMonitor = new AudioSpectrumMonitor();
+
 	private LyricsDrawerWidget LyricsDrawerWidget => _lyricsDrawer ??= CreateLyricsDrawer();
 
 	private LyricsDrawerWidget CreateLyricsDrawer()
@@ -203,10 +206,15 @@ internal sealed partial class IslandController
 		{
 			compactVisualizerVisible |= !window.IsHidden && window.PanelController.Mode == IslandMode.Compact && !window.PanelController.ReduceMotion;
 		}
+		MediaSnapshot media = _mediaSession.Snapshot;
+		bool spectrumActive = compactVisualizerVisible && !_focusTimer.IsActive() && media.HasSession && media.IsPlaying;
+		_audioSpectrumMonitor.Update(spectrumActive);
+		Span<float> spectrum = stackalloc float[AudioSpectrumMonitor.BandCount];
+		bool hasSpectrum = spectrumActive && _audioSpectrumMonitor.TryCopyBands(spectrum);
 		try
 		{
-			_musicSessionMonitor.UpdateSource(_mediaSession.Snapshot.HasSession ? _mediaSession.Snapshot.AppId : "",
-				mediaPanelVisible, nowSeconds, wantPeak: compactVisualizerVisible);
+			_musicSessionMonitor.UpdateSource(media.HasSession ? media.AppId : "",
+				mediaPanelVisible, nowSeconds, wantPeak: compactVisualizerVisible && !hasSpectrum);
 		}
 		catch (Exception exception)
 		{
@@ -236,6 +244,10 @@ internal sealed partial class IslandController
 				window.NeedsRedraw = true;
 			}
 			window.Renderer.MediaMeterAvailable = _musicSessionMonitor.Available;
+			if (hasSpectrum)
+				window.Renderer.SetMediaSpectrum(spectrum);
+			else
+				window.Renderer.ClearMediaSpectrum();
 			window.Renderer.MediaSourceIcon = (DisableSourceBadge ? null : _musicSessionMonitor.SourceIcon);
 			SKPoint? pointer = window.GetExpandedPointer();
 			if (pointer != window.Renderer.Pointer)

@@ -75,6 +75,7 @@ internal sealed partial class IslandController
 		SoundDispatcher.Instance.Shutdown(1000);
 		_mediaSession.Dispose();
 		_musicSessionMonitor.Dispose();
+		_audioSpectrumMonitor.Dispose();
 		_shelfThumbnailCache.Dispose();
 		ReleaseWarmUpSessions();
 		_mediaArtwork?.Dispose();

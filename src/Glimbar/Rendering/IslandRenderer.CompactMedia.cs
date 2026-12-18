@@ -10,7 +10,33 @@ namespace Glimbar.Rendering;
 
 public sealed partial class IslandRenderer
 {
-	private float _visualizerLevel;
+	private const int CompactVisualizerColumns = 6;
+	private const float VisualizerBarStride = 6f;
+	private const float VisualizerPixelStride = 5.5f;
+	private const float VisualizerBarWidth = 3f;
+	// MRUWaveformView widens each capsule by 0.66 * amplitude as it rises.
+	private const float VisualizerBarWidthGrow = 0.66f;
+	private const float VisualizerMaxHeight = 20.5f;
+	private const float VisualizerSpringStiffness = 460f;
+	private const float VisualizerSpringDamping = 30f;
+	private float VisualizerStride => UseVisualizerBars ? VisualizerBarStride : VisualizerPixelStride;
+	private float CompactVisualizerWidth => CompactVisualizerColumns * VisualizerStride;
+	private readonly float[] _visualizerValues = new float[CompactVisualizerColumns];
+	private readonly float[] _visualizerVelocities = new float[CompactVisualizerColumns];
+	private readonly float[] _mediaSpectrum = new float[CompactVisualizerColumns];
+	private bool _mediaSpectrumAvailable;
+
+	public void SetMediaSpectrum(ReadOnlySpan<float> bands)
+	{
+		int count = Math.Min(bands.Length, CompactVisualizerColumns);
+		for (int column = 0; column < count; column++)
+			_mediaSpectrum[column] = Math.Clamp(bands[column], 0f, 1f);
+		for (int column = count; column < CompactVisualizerColumns; column++)
+			_mediaSpectrum[column] = 0f;
+		_mediaSpectrumAvailable = true;
+	}
+
+	public void ClearMediaSpectrum() => _mediaSpectrumAvailable = false;
 
 	private void DrawCompactMedia(SKCanvas canvas, SKRect bounds, CardPanelController controller, MediaSnapshot media, PanelContent content, double nowSeconds)
 	{
@@ -24,7 +50,7 @@ public sealed partial class IslandRenderer
 		bool timerActive = content.Timer.IsActive();
 		if (controller.TitleInPill)
 		{
-			float indicatorWidth = timerActive ? MeasureCompactTimer(content) : 24f;
+			float indicatorWidth = timerActive ? MeasureCompactTimer(content) : CompactVisualizerWidth;
 			DrawCompactTrackTitle(canvas, bounds, media, opacity, controller.CompactArtworkInset, right - indicatorWidth - 10f);
 		}
 		if (timerActive)
@@ -37,61 +63,118 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private float GetVisualizerLevel(int column, double nowSeconds, bool hasSessionMeter)
+	private void BuildVisualizerTargets(Span<float> targets, bool playing, double nowSeconds)
 	{
-		if (ReduceMotion) return 0.45f + 0.15f * (column % 2);
-		double phase = nowSeconds * (5.6 + column * 0.9) + column * 1.7;
-		float swing = 0.5f + 0.5f * (float)(Math.Sin(phase) * Math.Cos(phase * 0.47));
-		if (hasSessionMeter)
+		if (ReduceMotion)
 		{
-			if (_visualizerLevel <= 0f) return 0f;
-			float columnGain = 0.64f + 0.12f * column;
-			return Math.Clamp(_visualizerLevel * columnGain * (0.12f + 0.88f * swing), 0f, 1f);
+			for (int column = 0; column < CompactVisualizerColumns; column++)
+				targets[column] = playing ? 0.45f + 0.15f * (column & 1) : 0f;
+			return;
 		}
-		// No per-app meter for this source (store apps, some web players):
-		// keep a gentle scripted motion instead of a dead indicator.
-		return 0.18f + 0.54f * swing;
+		if (!playing)
+		{
+			targets.Clear();
+			return;
+		}
+		if (_mediaSpectrumAvailable)
+		{
+			for (int column = 0; column < CompactVisualizerColumns; column++)
+				targets[column] = _mediaSpectrum[column];
+			return;
+		}
+		// Settings/tour previews and the brief capture-startup window have no
+		// FFT frames yet; keep the old level-driven motion until real bands land.
+		float master = MediaMeterAvailable
+			? ShapeVisualizerPeak(MediaLevel)
+			: 0.55f + 0.25f * MathF.Sin((float)nowSeconds * 2.3f);
+		for (int column = 0; column < CompactVisualizerColumns; column++)
+		{
+			double phase = nowSeconds * (4.6 + column * 0.41) + column * 1.37;
+			double counter = column * 2.11 - nowSeconds * (8.7 - column * 0.27);
+			float pulse = 0.5f + 0.5f * (float)Math.Sin(phase);
+			float ripple = 0.5f + 0.5f * (float)Math.Sin(counter);
+			float wave = MathF.Pow(pulse, 2.2f) * (0.55f + 0.45f * ripple);
+			float gain = 0.74f + 0.26f * column / (CompactVisualizerColumns - 1);
+			targets[column] = Math.Clamp(master * gain * (0.12f + 0.88f * wave), 0f, 1f);
+		}
 	}
 
 	// Core Audio's MasterPeakValue is linear amplitude; normal music rarely approaches 1.
-	// Compress the low end so a small four-column indicator still shows useful movement.
+	// Compress the low end so a small six-column indicator still shows useful movement.
 	private static float ShapeVisualizerPeak(float peak)
 	{
 		peak = Math.Clamp(peak, 0f, 1f);
 		return 1f - MathF.Exp(-4f * peak);
 	}
 
-	private float SmoothVisualizerLevel(float current, float target)
+	private bool AdvanceVisualizerSpring(ReadOnlySpan<float> targets)
 	{
-		target = Math.Clamp(target, 0f, 1f);
 		if (ReduceMotion)
 		{
-			return target;
+			for (int column = 0; column < CompactVisualizerColumns; column++)
+			{
+				_visualizerValues[column] = targets[column];
+				_visualizerVelocities[column] = 0f;
+			}
+			return false;
 		}
-		// Snap to transients and release quickly enough that beats separate clearly.
-		float rate = target > current ? 85f : 18f;
-		return current + (target - current) * (1f - MathF.Exp(-_frameDeltaSeconds * rate));
+		float deltaSeconds = _frameDeltaSeconds;
+		if (deltaSeconds > 0f)
+		{
+			int steps = Math.Clamp((int)MathF.Ceiling(deltaSeconds * 90f), 1, 6);
+			float step = deltaSeconds / steps;
+			for (int substep = 0; substep < steps; substep++)
+			{
+				for (int column = 0; column < CompactVisualizerColumns; column++)
+				{
+					float value = _visualizerValues[column];
+					float velocity = _visualizerVelocities[column];
+					float acceleration = VisualizerSpringStiffness * (targets[column] - value)
+						- VisualizerSpringDamping * velocity;
+					velocity += acceleration * step;
+					value += velocity * step;
+					_visualizerValues[column] = value;
+					_visualizerVelocities[column] = velocity;
+				}
+			}
+		}
+		bool unsettled = false;
+		for (int column = 0; column < CompactVisualizerColumns; column++)
+		{
+			if (MathF.Abs(_visualizerValues[column] - targets[column]) > 0.003f
+				|| MathF.Abs(_visualizerVelocities[column]) > 0.02f)
+			{
+				unsettled = true;
+				continue;
+			}
+			_visualizerValues[column] = targets[column];
+			_visualizerVelocities[column] = 0f;
+		}
+		return unsettled;
 	}
 
 	private void DrawCompactVisualizer(SKCanvas canvas, float right, float centerY, float opacity, bool playing, double nowSeconds)
 	{
-		const int columns = 4;
-		_visualizerLevel = SmoothVisualizerLevel(_visualizerLevel, playing ? ShapeVisualizerPeak(MediaLevel) : 0f);
-		if (playing && _visualizerLevel > 0.004f)
-		{
+		Span<float> targets = stackalloc float[CompactVisualizerColumns];
+		BuildVisualizerTargets(targets, playing, nowSeconds);
+		bool unsettled = AdvanceVisualizerSpring(targets);
+		if (playing || unsettled)
 			RequestAnimationFrameIfMotionEnabled("DrawCompactVisualizer");
-		}
-		float stride = UseVisualizerBars ? 6f : 5.5f;
+		float stride = VisualizerStride;
 		_fillPaint.Color = (UseThemeVisualizerColor ? GetAccentColor() : GetMediaAccentColor()).WithAlpha((byte)(255f * opacity));
-		for (int column = 0; column < columns; column++)
+		for (int column = 0; column < CompactVisualizerColumns; column++)
 		{
-			float left = right - (columns - column) * stride;
-			float level = playing ? GetVisualizerLevel(column, nowSeconds, MediaMeterAvailable) : 0f;
+			float left = right - (CompactVisualizerColumns - column) * stride;
+			float level = Math.Clamp(_visualizerValues[column], 0f, 1f);
 			if (UseVisualizerBars)
 			{
-				float halfHeight = (2.5f + 18f * level) / 2f;
-				var bar = new SKRect(left, centerY - halfHeight, left + 3f, centerY + halfHeight);
-				canvas.DrawRoundRect(bar, 1.5f, 1.5f, _fillPaint);
+				float centerX = left + VisualizerBarWidth * 0.5f;
+				float width = VisualizerBarWidth + VisualizerBarWidthGrow * level;
+				float height = MathF.Max(level * VisualizerMaxHeight, VisualizerBarWidth);
+				float halfWidth = width * 0.5f;
+				float halfHeight = height * 0.5f;
+				var bar = new SKRect(centerX - halfWidth, centerY - halfHeight, centerX + halfWidth, centerY + halfHeight);
+				canvas.DrawRoundRect(bar, halfWidth, halfWidth, _fillPaint);
 				continue;
 			}
 
