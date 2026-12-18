@@ -48,6 +48,7 @@ using Glimbar.App.Features.Focus;
 using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Media;
 using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
 using Glimbar.Platform.Interop;
@@ -141,6 +142,8 @@ internal sealed partial class IslandController : IDisposable
 	private readonly AudioCoordinator _audio;
 	private readonly QuickSettingsCoordinator _quickSettings;
 	private readonly ControlListCoordinator _controlList;
+	private readonly TaskbarSceneCoordinator _taskbarScenes;
+	private readonly TaskbarPreviewCoordinator _taskbarPreviews;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -168,6 +171,30 @@ internal sealed partial class IslandController : IDisposable
 	private LyricsDrawerWidget? _lyricsDrawer => _media.LyricsDrawer;
 	private SKImage? _mediaArtwork => _media.Artwork;
 	private int _mediaArtworkVersion => _media.ArtworkVersion;
+
+	// Temporary runtime bridges for other taskbar owners while they move off IslandController state.
+	private TaskbarScene? _taskbarScene { get => _taskbarScenes.PrimaryScene; set => _taskbarScenes.PrimaryScene = value; }
+	private BarInputs? _barInputs { get => _taskbarScenes.Inputs; set => _taskbarScenes.Inputs = value; }
+	private Dictionary<TaskbarOverlayController, TaskbarScene> _taskbarScenesByOverlay => _taskbarScenes.ScenesByOverlay;
+	private BarPins? _barPins => _taskbarScenes.Pins;
+	private TaskbarPreviewController? _taskbarPreviewController => _taskbarPreviews.Controller;
+	private PreviewTarget? _activePreviewTarget => _taskbarPreviews.ActiveTarget;
+
+	private BarInputs UpdateBarInputs(double nowSeconds, out bool changed) => _taskbarScenes.UpdateBarInputs(nowSeconds, out changed);
+	private BarPins GetBarPins() => _taskbarScenes.GetBarPins();
+	internal static bool CanReuseTaskbarApps(BarInputs? previous, BarInputs next) => TaskbarSceneCoordinator.CanReuseTaskbarApps(previous, next);
+	internal static bool CanReuseTaskbarLayout(TaskbarScene? previous, TaskbarScene next) => TaskbarSceneCoordinator.CanReuseTaskbarLayout(previous, next);
+	internal TaskbarScene BuildTaskbarScene(BarInputs inputs) => _taskbarScenes.BuildTaskbarScene(inputs);
+	private List<TaskbarApp> BuildAppsForMonitor(BarInputs inputs, TaskbarOverlayController? bar) => _taskbarScenes.BuildAppsForMonitor(inputs, bar);
+
+	private static string BuildPreviewKey(TaskbarOverlayController bar, string appKey) => TaskbarPreviewCoordinator.BuildPreviewKey(bar, appKey);
+	private static int IndexOfTaskbarApp(TaskbarScene scene, string appKey) => TaskbarPreviewCoordinator.IndexOfTaskbarApp(scene, appKey);
+	private void TickTaskbarPreview(double nowSeconds, float frameDeltaSeconds, bool hasOpenFlyout, ref bool anyWindowDirty) => _taskbarPreviews.TickTaskbarPreview(nowSeconds, frameDeltaSeconds, hasOpenFlyout, ref anyWindowDirty);
+	private bool IsTaskbarPreviewAnimating() => _taskbarPreviews.IsTaskbarPreviewAnimating();
+	private bool TickTaskbarPreviewController() => _taskbarPreviews.TickTaskbarPreviewController();
+	private void DisposeTaskbarPreview() => _taskbarPreviews.DisposeTaskbarPreview();
+	private void HandleTaskbarAppHover(TaskbarApp app) => _taskbarPreviews.HandleTaskbarAppHover(app);
+	private void ResetTaskbarHover(string? title = null) => _taskbarPreviews.ResetTaskbarHover(title);
 
 	private ConcurrentQueue<Func<AppSettings, AppSettings>> _pendingSettingsUpdates => _settingsStore.PendingEdits;
 
@@ -279,8 +306,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly List<TaskbarOverlayController> _secondaryTaskbarOverlays = new List<TaskbarOverlayController>();
 
-	private readonly Dictionary<TaskbarOverlayController, TaskbarScene> _taskbarScenesByOverlay = new Dictionary<TaskbarOverlayController, TaskbarScene>();
-
 	private int _taskbarProgressMode;
 
 	private bool _taskbarAllMonitorsEnabled;
@@ -299,17 +324,11 @@ internal sealed partial class IslandController : IDisposable
 
 	private volatile bool _taskbarNeedsRebuild;
 
-	private BarPins? _barPins;
-
 	private FileSystemWatcher? _taskbarPinWatcher;
 
 	private volatile bool _taskbarPinsDirty = true;
 
 	private double _nextTaskbarPinCheckAt;
-
-	private TaskbarScene? _taskbarScene;
-
-	private BarInputs? _barInputs;
 
 	private double _nextBarPlacementUpdateAt;
 
@@ -375,10 +394,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private bool _loopForeignForegroundResolved;
 
-	private IReadOnlyList<TaskWindow>? _windowScreenSignatureSource;
-
-	private double _nextWindowScreenCheckAt;
-
 	private (BarPins Pins, ShellState Shell, IReadOnlyDictionary<string, string> Aliases)? _startMenuLaunchMapCache;
 
 	private readonly HashSet<string> _resolvedPinCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -388,18 +403,6 @@ internal sealed partial class IslandController : IDisposable
 	private int _openIconFlyoutCount;
 
 	private OpenFlyout? _openIconFlyout;
-
-	private readonly HysteresisLabel _hoverLabel = new HysteresisLabel();
-
-	private TaskbarPreviewController? _taskbarPreviewController;
-
-	private TaskbarThumbnailCache? _taskbarThumbnailCache;
-
-	private PreviewTarget? _activePreviewTarget;
-
-	private int _previewErrorCount;
-
-	private double _previewRetryAt;
 
 	private bool _hasRenderedIsland;
 
@@ -593,6 +596,26 @@ internal sealed partial class IslandController : IDisposable
 			OpenPath,
 			_audio.CloseDevicePicker,
 			() => _uptimeStopwatch.Elapsed.TotalSeconds);
+		_taskbarScenes = new TaskbarSceneCoordinator(
+			() => _settings,
+			() => _taskbarShellHost,
+			() => _primaryTaskbarOverlay,
+			_secondaryTaskbarOverlays,
+			() => _taskbarProgressMode,
+			ResolvePinCommands,
+			() => _loopForegroundWindow,
+			() => _mediaSession.Snapshot,
+			() => _mediaArtworkVersion,
+			() => _mediaArtwork,
+			now => _focus.GetBarTimerText(now),
+			now => _quickSettings.IsFocusAssistEnabled(now),
+			now => _quickSettings.GetKeyboardSnapshot(now),
+			() => _audio.VolumeSnapshot,
+			() => _power.Snapshot,
+			() => _networkStatusMonitor?.Snapshot ?? default,
+			update => _pendingSettingsUpdates.Enqueue(update),
+			GetStartMenuLaunchMap,
+			ArrangeTrayIcons);
 		_connectivity.AttachListContext(() => _controlList.Kind);
 		_media = new MediaCoordinator(
 			() => _settings,
@@ -604,8 +627,8 @@ internal sealed partial class IslandController : IDisposable
 			(snapshot, now) => _idleFace!.UpdateMediaState(snapshot, now),
 			() =>
 			{
-				if (_taskbarScene is { } scene) scene.Extras.Artwork = null;
-				foreach (var secondary in _taskbarScenesByOverlay.Values) secondary.Extras.Artwork = null;
+				if (_taskbarScenes.PrimaryScene is { } scene) scene.Extras.Artwork = null;
+				foreach (var secondary in _taskbarScenes.ScenesByOverlay.Values) secondary.Extras.Artwork = null;
 			},
 			HasOpenMediaPanel,
 			() => _focus.IsActive(),
@@ -774,6 +797,33 @@ internal sealed partial class IslandController : IDisposable
 					Panel: window.PanelController.CurrentPanel.ToString(),
 					Mode: window.PanelController.Mode.ToString());
 			});
+		_taskbarPreviews = new TaskbarPreviewCoordinator(
+			() => _settings,
+			() => _primaryTaskbarOverlay,
+			_secondaryTaskbarOverlays,
+			() => ActiveTaskbarOverlay,
+			GetTaskbarScene,
+			() => IslandWindow.PanelController.ReduceMotion,
+			() => IslandWindow.Overlay.Handle,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			() => _altTabRing.IsSelecting,
+			HasTaskbarDraggingPin,
+			() => _taskbarMenuOpen,
+			HasVisibleFullscreenIsland,
+			HasForegroundFullscreenContent,
+			PostToMainThread,
+			InvalidateIsland,
+			_hud.RunAfterDelay,
+			windowHandle => _taskbarShellHost?.CloseTaskWindow(windowHandle),
+			ActivateTaskbarApp,
+			() => EnsureTaskbarShellHost(),
+			() => _mediaSession.Snapshot,
+			() => _mediaSession.SkipPrevious(),
+			() => _mediaSession.TogglePlayPause(),
+			() => _mediaSession.SkipNext(),
+			ShouldCaptureTaskbarGlass,
+			() => _performance.GetMotionFrameStepIntervalSeconds(),
+			IsOnBatteryPower);
 		_proxyCoordinator = new ProxyCoordinator(
 			() => new ProxySurfaceState(
 				IsCardPanelVisible(CardPanel.Proxy),
@@ -837,7 +887,7 @@ internal sealed partial class IslandController : IDisposable
 					bar.SetTourHidden(false);
 				InvalidateIsland();
 			},
-			() => _taskbarScene, WindowServices.WelcomeTour, WindowServices.Settings);
+			() => _taskbarScenes.PrimaryScene, WindowServices.WelcomeTour, WindowServices.Settings);
 		_cardRecorder = new CardRecorderCoordinator(
 			() => _settings,
 			() => _islandWindows,
