@@ -41,7 +41,7 @@ public sealed partial class IslandRenderer
 				DrawWelcomeCard(canvas, bounds, opacity);
 				break;
 			case HudKind.Reminder:
-				DrawReminderHud(canvas, bounds, opacity, hud);
+				_painters.Reminders.DrawHud(canvas, bounds, opacity, hud);
 				break;
 			case HudKind.TimerDone:
 			case HudKind.Copied:

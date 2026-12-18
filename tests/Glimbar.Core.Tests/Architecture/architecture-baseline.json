@@ -248,7 +248,6 @@
       "IslandRenderer.PowerControls.cs",
       "IslandRenderer.Privacy.cs",
       "IslandRenderer.ProgressStyles.cs",
-      "IslandRenderer.Reminders.cs",
       "IslandRenderer.Scrolling.cs",
       "IslandRenderer.SharedDrawing.cs",
       "IslandRenderer.Shelf.cs",
@@ -281,9 +280,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 407,
-      "methods": 725,
-      "nonEmptyLines": 15769
+      "fields": 406,
+      "methods": 719,
+      "nonEmptyLines": 15620
     }
   }
 }

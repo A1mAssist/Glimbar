@@ -19,6 +19,7 @@ internal sealed class IslandPainters
 	internal BatteryWidgetPainter Battery { get; }
 	internal FocusTimerPainter FocusTimer { get; }
 	internal StatsWidgetPainter Stats { get; }
+	internal RemindersPainter Reminders { get; }
 
 	internal IslandPainters(IIslandPaintContext context)
 	{
@@ -33,6 +34,7 @@ internal sealed class IslandPainters
 		Battery = new BatteryWidgetPainter(context);
 		FocusTimer = new FocusTimerPainter(context);
 		Stats = new StatsWidgetPainter(context);
+		Reminders = new RemindersPainter(context);
 		_lifecycle.Add(Note);
 		_lifecycle.Add(Todo);
 		_lifecycle.Add(Photo);
@@ -44,6 +46,7 @@ internal sealed class IslandPainters
 		_lifecycle.Add(Battery);
 		_lifecycle.Add(FocusTimer);
 		_lifecycle.Add(Stats);
+		_lifecycle.Add(Reminders);
 	}
 
 	internal void ResetCaches(bool releaseSurfaces)

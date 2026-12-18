@@ -506,9 +506,9 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		new SKColor(94, 92, 230)
 	};
 
-	private static readonly SKColor SubtleWhite = new SKColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, 20);
+	private static SKColor SubtleWhite => IslandPaintColors.SubtleWhite;
 
-	private static readonly SKColor TranslucentWhite = new SKColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, 31);
+	private static SKColor TranslucentWhite => IslandPaintColors.TranslucentWhite;
 
 	public StripPlan OverlayStripPlan { get; private set; }
 
@@ -522,9 +522,13 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private static readonly SKImageFilter OverlayTextShadow = SKImageFilter.CreateDropShadow(0f, 0f, 3f, 3f, SKColors.Black.WithAlpha(176), SKImageFilter.CreateDropShadow(0f, 0.5f, 0.9f, 0.9f, SKColors.Black.WithAlpha(byte.MaxValue)));
 
-	public static readonly IReadOnlyList<int> QuickReminderMinutes = Array.AsReadOnly<int>(new int[3] { 15, 60, -1 });
+	public static readonly IReadOnlyList<int> QuickReminderMinutes = RemindersPainter.QuickReminderMinutes;
 
-	public string ReminderSubtitle { get; set; } = "";
+	public string ReminderSubtitle
+	{
+		get => _painters.Reminders.Subtitle;
+		set => _painters.Reminders.Subtitle = value;
+	}
 
 	private readonly Dictionary<(long Ticks, int Length), ClipboardContentMatch> _clipboardMatchCache = new Dictionary<(long, int), ClipboardContentMatch>();
 
@@ -641,6 +645,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	SKFont IIslandPaintContext.MonoTitleFont => _monoTitleFont;
 	SKFont IIslandPaintContext.MonoBodyFont => _monoBodyFont;
 	SKFont IIslandPaintContext.LargeTitleFont => _largeTitleFont;
+	SKFont IIslandPaintContext.TitleFont => _titleFont;
 	SKColor IIslandPaintContext.RemoveRed => _removeRed;
 	SKColor IIslandPaintContext.LiveGreen => _liveGreen;
 	SKColor IIslandPaintContext.PinOrange => _pinOrange;
@@ -648,6 +653,11 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	SKColor IIslandPaintContext.SeriesPurple => _seriesPurple;
 	SKColor IIslandPaintContext.InvertedForegroundColor => GetInvertedForegroundColor();
 	bool IIslandPaintContext.StatsFahrenheit => StatsFahrenheit;
+	SKPoint? IIslandPaintContext.PanelPointer => GetPanelPointer();
+	SKColor IIslandPaintContext.SubtleWhite => SubtleWhite;
+	SKColor IIslandPaintContext.TranslucentWhite => TranslucentWhite;
+	string[] IIslandPaintContext.WrapPreviewText(string text, SKFont font, float width, int maxLines) =>
+		WrapPreviewText(text, font, width, maxLines);
 	void IIslandPaintContext.ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => ClipRoundRect(canvas, rect, radius);
 	SKPaint IIslandPaintContext.GetSolidPaintForColor(SKColor color) => GetSolidPaintForColor(color);
 	SKRect IIslandPaintContext.GetAspectFillRect(SKImage image, SKRect bounds) => GetAspectFillRect(image, bounds);

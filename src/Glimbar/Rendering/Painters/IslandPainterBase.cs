@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
@@ -15,6 +16,7 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 	protected SKPaint _hairlineStrokePaint => Context.HairlineStrokePaint;
 	protected SKFont _bodyFont => Context.BodyFont;
 	protected SKFont _captionFont => Context.CaptionFont;
+	protected SKFont _titleFont => Context.TitleFont;
 	protected SKFont _monoCaptionFont => Context.MonoCaptionFont;
 	protected SKFont _monoTitleFont => Context.MonoTitleFont;
 	protected SKFont _monoBodyFont => Context.MonoBodyFont;
@@ -32,6 +34,8 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 	protected bool ReduceMotion => Context.ReduceMotion;
 	protected bool NetworkInBits => Context.NetworkInBits;
 	protected bool StatsFahrenheit => Context.StatsFahrenheit;
+	protected SKColor _subtleWhite => Context.SubtleWhite;
+	protected SKColor _translucentWhite => Context.TranslucentWhite;
 	protected bool _renderingWidget => Context.RenderingWidget;
 	protected double _animationClock => Context.AnimationClock;
 
@@ -43,6 +47,8 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 	protected float ScaleByPanelFactor(float radius) => Context.ScaleByPanelFactor(radius);
 	protected float MeasureTextWidth(SKFont font, string text) => Context.MeasureTextWidth(font, text);
 	protected string EllipsizeText(string text, SKFont font, float maxWidth) => Context.EllipsizeText(text, font, maxWidth);
+	protected string[] WrapPreviewText(string text, SKFont font, float width, int maxLines) =>
+		Context.WrapPreviewText(text, font, width, maxLines);
 	protected void DrawText(SKCanvas canvas, string text, float x, float y, SKTextAlign alignment, SKFont font, SKPaint paint) =>
 		Context.DrawText(canvas, text, x, y, alignment, font, paint);
 	protected void DrawRoundRect(SKCanvas canvas, SKRect rect, float radius, SKPaint paint) =>
@@ -59,6 +65,7 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 		Context.IsPressedHit(kind, pointer, bounds, index);
 	protected void RegisterHit(IslandHit kind, SKRect bounds, int index = 0) => Context.RegisterHit(kind, bounds, index);
 	protected void RequestRedraw() => Context.RequestRedraw();
+	protected SKPoint? GetPanelPointer() => Context.PanelPointer;
 	protected void DrawHoverHighlight(SKCanvas canvas, SKRect bounds, float radius, float hover, float opacity)
 	{
 		if (hover <= 0.003f)

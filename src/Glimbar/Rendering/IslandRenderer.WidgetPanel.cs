@@ -37,7 +37,7 @@ public sealed partial class IslandRenderer
 	{
 		if (content.Reminders.Open)
 		{
-			DrawRemindersPanel(canvas, bounds, new SKRect(bounds.Left + 16f, bounds.Top + 28f, bounds.Right - 16f, bounds.Bottom - 12f), opacity, content.Reminders);
+			_painters.Reminders.DrawPanel(canvas, bounds, new SKRect(bounds.Left + 16f, bounds.Top + 28f, bounds.Right - 16f, bounds.Bottom - 12f), opacity, content.Reminders);
 			return;
 		}
 		float tickerHeight = ((content.Ticker.Count > 0 || content.TickerStatus.Length > 0) ? _metrics.TickerStripHeight : 0f);
@@ -58,7 +58,7 @@ public sealed partial class IslandRenderer
 			RegisterHit(IslandHit.WidgetSettings, tileBounds, (int)slot.Tile);
 			DrawWidgetContent(canvas, slot.Tile, tileBounds, opacity, content, now, pointer);
 		}
-		DrawRemindersDial(canvas, arrangement.DialX, arrangement.DialY, opacity, content.Reminders);
+		_painters.Reminders.DrawDial(canvas, arrangement.DialX, arrangement.DialY, opacity, content.Reminders);
 		if (tickerHeight > 0f)
 		{
 			DrawTickerStrip(canvas, bounds, opacity, content);

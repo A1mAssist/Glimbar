@@ -1,20 +1,25 @@
 using System;
+using System.Collections.Generic;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class RemindersPainter(IIslandPaintContext context) : IslandPainterBase(context)
 {
-	private void DrawRemindersDial(SKCanvas canvas, float centerX, float centerY, float opacity, RemindersState reminders)
+	internal static readonly IReadOnlyList<int> QuickReminderMinutes = Array.AsReadOnly<int>([15, 60, -1]);
+
+	internal string Subtitle { get; set; } = "";
+
+	internal void DrawDial(SKCanvas canvas, float centerX, float centerY, float opacity, RemindersState reminders)
 	{
 		byte alpha = (byte)(255f * opacity);
 		_fillPaint.Color = Theme.Pill.WithAlpha(alpha);
 		canvas.DrawCircle(centerX, centerY, 21f, _fillPaint);
-		_fillPaint.Color = SubtleWhite.WithAlpha((byte)(31f * opacity));
+		_fillPaint.Color = _subtleWhite.WithAlpha((byte)(31f * opacity));
 		canvas.DrawCircle(centerX, centerY, 19.5f, _fillPaint);
 		_hairlineStrokePaint.StrokeWidth = 1.2f;
 		_hairlineStrokePaint.Color = ((reminders.Items.Count > 0) ? GetAccentColor() : GetForegroundColor()).WithAlpha((byte)((float)((reminders.Items.Count > 0) ? 204 : 51) * opacity));
@@ -42,7 +47,7 @@ public sealed partial class IslandRenderer
 		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bell, centerX, centerY, 15f, GetForegroundColor().WithAlpha((byte)(204f * opacity)));
 	}
 
-	private void DrawRemindersPanel(SKCanvas canvas, SKRect panelBounds, SKRect inset, float opacity, RemindersState reminders)
+	internal void DrawPanel(SKCanvas canvas, SKRect panelBounds, SKRect inset, float opacity, RemindersState reminders)
 	{
 		byte alpha = (byte)(255f * opacity);
 		_textPaint.Color = GetForegroundColor().WithAlpha(alpha);
@@ -65,9 +70,9 @@ public sealed partial class IslandRenderer
 		{
 			Reminder reminder = reminders.Items[index];
 			SKRect rect = SKRect.Create(inset.Left, listTop + (float)index * 24f, inset.Width, 21f);
-			_fillPaint.Color = SubtleWhite.WithAlpha((byte)(20f * opacity));
+			_fillPaint.Color = _subtleWhite.WithAlpha((byte)(20f * opacity));
 			DrawRoundRect(canvas, rect, ScaleByPanelFactor(8f), _fillPaint);
-			string due = FormatReminderDueTime(reminder.EffectiveDue, reminders.Now);
+			string due = FormatDueTime(reminder.EffectiveDue, reminders.Now);
 			float dueWidth = MeasureTextWidth(_captionFont, due);
 			_textPaint.Color = ((reminder.EffectiveDue - reminders.Now < TimeSpan.FromMinutes(15L)) ? GetAccentColor() : GetForegroundColor()).WithAlpha(alpha);
 			DrawText(canvas, due, rect.Left + 10f, rect.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
@@ -106,7 +111,7 @@ public sealed partial class IslandRenderer
 			SKRect quickButton = SKRect.Create(quickLeft, controlsTop, width, 22f);
 			if (!(quickButton.Right > inset.Right))
 			{
-				_fillPaint.Color = TranslucentWhite.WithAlpha((byte)(38f * opacity));
+				_fillPaint.Color = _translucentWhite.WithAlpha((byte)(38f * opacity));
 				DrawRoundRect(canvas, quickButton, ScaleByPanelFactor(11f), _fillPaint);
 				_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
 				DrawText(canvas, quickLabel, quickButton.MidX, quickButton.MidY + 4f, SKTextAlign.Center, _captionFont, _textPaint);
@@ -118,7 +123,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawReminderHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)
+	internal void DrawHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)
 	{
 		byte alpha = (byte)(255f * opacity);
 		SKPoint? pointer = GetPanelPointer();
@@ -138,7 +143,7 @@ public sealed partial class IslandRenderer
 			DrawText(canvas, lines[lineIndex], textLeft, baseline + (float)lineIndex * 17f, SKTextAlign.Left, _titleFont, _textPaint);
 		}
 		_textPaint.Color = GetMutedTextColor(153, opacity);
-		DrawText(canvas, EllipsizeText((ReminderSubtitle.Length > 0) ? ReminderSubtitle : GlimbarLocalization.Translate("Reminder"), _bodyFont, textWidth), textLeft, baseline + (float)(lines.Length - 1) * 17f + 18f, SKTextAlign.Left, _bodyFont, _textPaint);
+		DrawText(canvas, EllipsizeText((Subtitle.Length > 0) ? Subtitle : GlimbarLocalization.Translate("Reminder"), _bodyFont, textWidth), textLeft, baseline + (float)(lines.Length - 1) * 17f + 18f, SKTextAlign.Left, _bodyFont, _textPaint);
 	}
 
 	private SKRect DrawReminderActionButton(SKCanvas canvas, string label, float right, float centerY, IslandHit hit, bool primary, float opacity, SKPoint? pointer)
@@ -154,7 +159,7 @@ public sealed partial class IslandRenderer
 		return bounds;
 	}
 
-	private static string FormatReminderDueTime(DateTimeOffset dueAt, DateTimeOffset now)
+	private static string FormatDueTime(DateTimeOffset dueAt, DateTimeOffset now)
 	{
 		TimeSpan timeSpan = dueAt - now;
 		if (timeSpan < TimeSpan.FromHours(1))
