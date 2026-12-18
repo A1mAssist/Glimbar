@@ -19,7 +19,6 @@
       "IslandRenderer.StripWordKey.cs",
       "IslandRenderer.Surface.cs",
       "IslandRenderer.TextShape.cs",
-      "IslandRenderer.TextShaping.cs",
       "IslandRenderer.cs"
     ]
   },
@@ -35,9 +34,9 @@
       "nonEmptyLines": 17
     },
     "IslandRenderer": {
-      "fields": 81,
-      "methods": 190,
-      "nonEmptyLines": 2407
+      "fields": 69,
+      "methods": 169,
+      "nonEmptyLines": 2142
     }
   }
 }

@@ -11,7 +11,6 @@ using Glimbar.Core.Rules;
 using Glimbar.Scene;
 using Glimbar.Platform.Windows;
 using SkiaSharp;
-using SkiaSharp.HarfBuzz;
 using Glimbar.Core.Clipboard;
 using Glimbar.Platform.Graphics;
 using Glimbar.Services.Integrations;
@@ -339,34 +338,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private void ResetTileCaches(bool releaseSurfaces) => _painters.Widget.ResetTileCaches(releaseSurfaces);
 
-	private SKFont _titleFont;
-
-	private SKFont _bodyFont;
-
-	private SKFont _captionFont;
-
-	private SKFont _largeTitleFont;
-
-	private SKShaper? _titleShaper;
-
-	private bool _requiresShaping;
-
-	private readonly Dictionary<(int Codepoint, string Family, int Weight), SKTypeface?> _typefaceCache = new();
-
-	private readonly Dictionary<(string Family, int Weight, float Size), SKFont> _fontCache = new Dictionary<(string, int, float), SKFont>();
-
-	private readonly Dictionary<SKTypeface, SKShaper> _shaperCache = new Dictionary<SKTypeface, SKShaper>();
-
-	private readonly Dictionary<(string Text, SKTypeface Face), bool> _textGlyphFitCache = new Dictionary<(string, SKTypeface), bool>();
-
-	private SKFont _monoCaptionFont;
-
-	private SKFont _monoTitleFont;
-
-	private SKFont _monoBodyFont;
-
-	private readonly Dictionary<(string Text, SKFont Font), TextShape> _textShapeCache = new Dictionary<(string, SKFont), TextShape>();
-
+	private readonly IslandTextResources _textResources;
 	private readonly IslandTextLayout _textLayout;
 
 	private static readonly SKColor _tilePositiveGreen = new SKColor(52, 199, 89);
@@ -501,10 +473,10 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	private void ClearNoticeIconGradientShaders() => _painters.Notification.ClearNoticeIconGradientShaders();
 
 	ThemePalette IIslandPaintContext.Theme => Theme;
-	SKFont IIslandPaintContext.MonoTitleFont => _monoTitleFont;
-	SKFont IIslandPaintContext.MonoBodyFont => _monoBodyFont;
-	SKFont IIslandPaintContext.LargeTitleFont => _largeTitleFont;
-	SKFont IIslandPaintContext.TitleFont => _titleFont;
+	SKFont IIslandPaintContext.MonoTitleFont => _textResources.MonoTitleFont;
+	SKFont IIslandPaintContext.MonoBodyFont => _textResources.MonoBodyFont;
+	SKFont IIslandPaintContext.LargeTitleFont => _textResources.LargeTitleFont;
+	SKFont IIslandPaintContext.TitleFont => _textResources.TitleFont;
 	SKColor IIslandPaintContext.RemoveRed => _removeRed;
 	SKColor IIslandPaintContext.LiveGreen => _liveGreen;
 	SKColor IIslandPaintContext.PinOrange => _pinOrange;
@@ -534,9 +506,9 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	IReadOnlyList<string> IIslandPaintContext.WrapTextLines(string text, SKFont font, float maxWidth, int maxLines) =>
 		_textLayout.WrapTextLines(text, font, maxWidth, maxLines);
 	IslandRenderer.TextShape IIslandPaintContext.GetOrCreateTextShape(string text, SKFont font) =>
-		GetOrCreateTextShape(text, font);
+		_textResources.GetOrCreateTextShape(text, font);
 	float IIslandPaintContext.GetAlignedTextLeft(float x, float width, SKTextAlign alignment) =>
-		GetAlignedTextLeft(x, width, alignment);
+		IslandTextResources.GetAlignedTextLeft(x, width, alignment);
 	float IIslandPaintContext.EaseValueTowardsTarget(float current, float target, float rate, float deltaSeconds) =>
 		EaseValueTowardsTarget(current, target, rate, deltaSeconds);
 	bool IIslandPaintContext.IsAnimationPending(float current, float target) => IsAnimationPending(current, target);
@@ -548,7 +520,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	SKRect IIslandPaintContext.GetAspectFillRect(SKImage image, SKRect bounds) => GetAspectFillRect(image, bounds);
 	SKColor IIslandPaintContext.GetIconTint(SKImage? image, SKColor color) => GetIconTint(image, color);
 	SKPaint IIslandPaintContext.GetGlowPaintForColor(float blurRadius, SKColor color) => GetGlowPaintForColor(blurRadius, color);
-	bool IIslandPaintContext.CanRenderWithTypeface(string text, SKFont font) => CanRenderWithTypeface(text, font);
+	bool IIslandPaintContext.CanRenderWithTypeface(string text, SKFont font) => _textResources.CanRenderWithTypeface(text, font);
 	TilePicture? IIslandPaintContext.RenderTileToReusableSurface(ref SKSurface? surface, float width, float height,
 		float scale, Action<SKCanvas> draw) => RenderTileToReusableSurface(ref surface, width, height, scale, draw);
 	void IIslandPaintContext.DrawNotificationHudContent(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud) =>
@@ -616,9 +588,9 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	SKPaint IProxyPaintContext.FillPaint => _fillPaint;
 	SKPaint IProxyPaintContext.TextPaint => _textPaint;
 	SKPaint IProxyPaintContext.HairlineStrokePaint => _hairlineStrokePaint;
-	SKFont IProxyPaintContext.CaptionFont => _captionFont;
-	SKFont IProxyPaintContext.BodyFont => _bodyFont;
-	SKFont IProxyPaintContext.MonoCaptionFont => _monoCaptionFont;
+	SKFont IProxyPaintContext.CaptionFont => _textResources.CaptionFont;
+	SKFont IProxyPaintContext.BodyFont => _textResources.BodyFont;
+	SKFont IProxyPaintContext.MonoCaptionFont => _textResources.MonoCaptionFont;
 	SKColor IProxyPaintContext.SuccessGreen => _successGreen;
 	SKColor IProxyPaintContext.WarningOrange => _warningOrange;
 	SKColor IProxyPaintContext.DangerRed => _dangerRed;
@@ -633,10 +605,10 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	SKColor IProxyPaintContext.MutedTextColor(int alpha, float opacity) => GetMutedTextColor(alpha, opacity);
 	float IProxyPaintContext.ScaleByPanelFactor(float radius) => ScaleByPanelFactor(radius);
-	float IProxyPaintContext.MeasureTextWidth(SKFont font, string text) => MeasureTextWidth(font, text);
+	float IProxyPaintContext.MeasureTextWidth(SKFont font, string text) => _textResources.MeasureTextWidth(font, text);
 	string IProxyPaintContext.EllipsizeText(string text, SKFont font, float maxWidth) => _textLayout.EllipsizeText(text, font, maxWidth);
 	void IProxyPaintContext.DrawText(SKCanvas canvas, string text, float x, float y, SKTextAlign alignment, SKFont font, SKPaint paint) =>
-		DrawText(canvas, text, x, y, alignment, font, paint);
+		_textResources.DrawText(canvas, text, x, y, alignment, font, paint);
 	void IProxyPaintContext.DrawRoundRect(SKCanvas canvas, SKRect rect, float radius, SKPaint paint) =>
 		DrawRoundRect(canvas, rect, radius, paint);
 	bool IProxyPaintContext.IsPointInRect(SKPoint? pointer, SKRect bounds) => IsPointInRect(pointer, bounds);
@@ -832,7 +804,8 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	public IslandRenderer(IslandMetrics metrics)
 	{
 		_metrics = metrics;
-		_textLayout = new IslandTextLayout(MeasureTextWidth);
+		_textResources = new IslandTextResources();
+		_textLayout = new IslandTextLayout(_textResources.MeasureTextWidth);
 		_painters = new IslandPainters(this);
 		ReloadFonts();
 		_edgePaint = new SKPaint

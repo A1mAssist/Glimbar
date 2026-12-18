@@ -27,11 +27,8 @@ public sealed partial class IslandRenderer
 	public void Dispose()
 	{
 		_painters.DisposeResources();
-		ClearTextShapeCache();
-		ClearFontAndLayoutCaches();
-		_titleShaper?.Dispose();
-		_titleShaper = null;
-		DisposePanelFonts();
+		_textResources.Dispose();
+		DisposeMediaFonts();
 		_roundedClip?.Dispose();
 		_fillPaint.Dispose();
 		_edgePaint.Dispose();
