@@ -766,21 +766,9 @@ public sealed partial class IslandRenderer
 		_expandedMediaChromeSnapshot = null;
 		_expandedMediaChromeSnapshotKey = null;
 		_expandedMediaChromePendingKey = null;
-		_widgetFlowPaint?.Dispose();
-		_widgetFlowSurfacePaint?.Dispose();
-		_widgetFlowSurface?.Dispose();
-		_widgetAcrylicPaint?.Dispose();
-		_widgetAcrylicFilter?.Dispose();
-		_imagePathPaint?.Dispose();
-		_shelfPreviewBuilder?.Dispose();
-		_shelfEmptyDashEffect?.Dispose();
-		_shelfEmptyDashEffect = null;
-		_shelfDropDashEffect?.Dispose();
-		_shelfDropDashEffect = null;
 		_bluetoothIconBuilder?.Dispose();
 		DisposePeachGlowShaders();
 		ClearNoticeIconGradientShaders();
-		ClearShelfPreviewShaders();
 		ClearCometGradientShader();
 	}
 }

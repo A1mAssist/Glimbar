@@ -7,6 +7,7 @@ using Glimbar.Core.Integrations;
 using Glimbar.Core.Agents;
 using Glimbar.Core.Protocol;
 using Glimbar.Core.Rules;
+using Glimbar.Core.Widgets;
 using Glimbar.Scene;
 using Glimbar.Platform.Windows;
 using SkiaSharp;
@@ -29,7 +30,11 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private static readonly SKColor _warningOrange = new SKColor(byte.MaxValue, 159, 10);
 
-	public bool ShareSheetAvailable { get; set; }
+	public bool ShareSheetAvailable
+	{
+		get => _painters.Shelf.ShareSheetAvailable;
+		set => _painters.Shelf.ShareSheetAvailable = value;
+	}
 
 	private static readonly SKColor _waitingAmber = IslandPaintColors.WaitingAmber;
 
@@ -205,13 +210,11 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private bool _renderingWidget;
 
-	private DesktopView? _desktopView;
-
-	private readonly Dictionary<(int Width, int Height, SKPixelGeometry Stripes), SKSurface> _stripedSurfaceCache = new Dictionary<(int, int, SKPixelGeometry), SKSurface>();
-
-	public SKPointI WidgetOrigin { get; set; }
-
-	private readonly Dictionary<(string Finish, float Left, float Top, float Right, float Bottom, float Radius, float Scale), SKImage> _chromaImageCache = new Dictionary<(string, float, float, float, float, float, float), SKImage>();
+	public SKPointI WidgetOrigin
+	{
+		get => _painters.Widget.WidgetOrigin;
+		set => _painters.Widget.WidgetOrigin = value;
+	}
 
 	public bool UseAlbumBackground { get; set; } = true;
 
@@ -351,13 +354,39 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private readonly Dictionary<(string Text, float Width, int Lines, SKFont Font), string[]> _previewTextCache = new();
 
-	private readonly List<(SKRect Rect, int Index)> _shelfHitRegions = new List<(SKRect, int)>();
-
-	private float _shelfScrollOffset = float.NaN;
-
 	public int VisibleClipboardUnits => _painters.Clipboard.VisibleClipboardUnits;
 
-	public int VisibleShelfSlots { get; private set; } = 4;
+	public int VisibleShelfSlots => _painters.Shelf.VisibleShelfSlots;
+
+	public SKSize GetDefaultWidgetSize() => _painters.Widget.GetDefaultWidgetSize();
+
+	public SKSize GetWidgetSize(WidgetTiles tile, int todoCount) => _painters.Widget.GetWidgetSize(tile, todoCount);
+
+	public TilePicture? RenderTextPicture(string text, float pixelScale, int sizePercent) =>
+		_painters.Text.RenderPicture(text, pixelScale, sizePercent);
+
+	public TilePicture? RenderAnalogClockPicture(DateTimeOffset now, float deviceScale, int sizePercent, string inkColor) =>
+		_painters.Clock.RenderAnalogClockPicture(now, deviceScale, sizePercent, inkColor);
+
+	public TilePicture? RenderDayClockPicture(DateTimeOffset now, float deviceScale, int sizePercent, string inkColor, string style = "classic") =>
+		_painters.Calendar.RenderDayClockPicture(now, deviceScale, sizePercent, inkColor, style);
+
+	public static string GetWeatherPictureKey(WeatherSnapshot weather) => WeatherPainter.GetWeatherPictureKey(weather);
+
+	public TilePicture? RenderWeatherPicture(WeatherSnapshot weather, float deviceScale, int sizePercent, string inkColor) =>
+		_painters.Weather.RenderWeatherPicture(weather, deviceScale, sizePercent, inkColor);
+
+	public TilePicture? RenderWidgetPicture(WidgetTiles tile, PanelContent content, DateTimeOffset now,
+		float pixelScale, float sizeScale = 1f, DesktopView? desktop = null) =>
+		_painters.Widget.RenderWidgetPicture(tile, content, now, pixelScale, sizeScale, desktop);
+
+	internal static SKSize? GetMusicWidgetTileSize(WidgetTiles tile) => GetMusicWidgetSize(tile);
+
+	private static TilePicture? RenderTileToReusableSurface(ref SKSurface? surface, float width, float height,
+		float scale, Action<SKCanvas> draw) =>
+		WidgetPainter.RenderTileSurface(ref surface, width, height, scale, draw);
+
+	private void ResetTileCaches(bool releaseSurfaces) => _painters.Widget.ResetTileCaches(releaseSurfaces);
 
 	private SKFont _titleFont;
 
@@ -414,15 +443,15 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private static readonly SKColor _seriesPurple = new SKColor(191, 90, 242);
 
-	private double _widgetPanelOpenedAt = double.NegativeInfinity;
-
-	private double _lastWidgetFrameAt = double.NegativeInfinity;
-
 	public (float Content, float Viewport) ControlListScrollMetrics => _painters.Controls.ControlListScrollMetrics;
 
 	internal static SKColor GetBatteryColor(int percent, bool charging) => ControlsPainter.GetBatteryColor(percent, charging);
 	public GlassBackdrop? IslandBackdrop { get; set; }
-	public GlassBackdrop? WidgetBackdrop { get; set; }
+	public GlassBackdrop? WidgetBackdrop
+	{
+		get => _painters.Widget.WidgetBackdrop;
+		set => _painters.Widget.WidgetBackdrop = value;
+	}
 	public SKImage? MediaSourceIcon { get; set; }
 	public StripPlan OverlayStripPlan => _painters.Overlay.OverlayStripPlan;
 
@@ -547,6 +576,16 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	void IIslandPaintContext.UseDarkSurface() => _lightSurface = false;
 	float IIslandPaintContext.GetPressBounce(IslandHit kind) => GetPressBounce(kind);
 	void IIslandPaintContext.RequestAnimationFrame(string asker) => RequestAnimationFrame(asker);
+	IDisposable IIslandPaintContext.BeginWidgetTileRender(double animationClock, List<TileHit> hits, float sizeScale) =>
+		BeginWidgetTileRender(animationClock, hits, sizeScale);
+	void IIslandPaintContext.DrawMusicWidgetTile(SKCanvas canvas, SKRect bounds, float opacity, WidgetTiles tile) =>
+		DrawMusicWidgetTile(canvas, bounds, opacity, tile);
+	void IIslandPaintContext.DrawGlassHighlightRect(SKCanvas canvas, SKRect bounds, float radius, bool isWidget) =>
+		DrawGlassHighlightRect(canvas, bounds, radius, isWidget);
+	float IIslandPaintContext.DrawActionButton(SKCanvas canvas, float left, float centerY, string label, GlimbarIcon? icon, bool primary, IslandHit hit, float opacity, SKPoint? pointer) =>
+		DrawActionButton(canvas, left, centerY, label, icon, primary, hit, opacity, pointer);
+	float IIslandPaintContext.DrawIconButton(SKCanvas canvas, float left, float centerY, GlimbarIcon icon, IslandHit hit, float opacity, SKPoint? pointer, bool selected) =>
+		DrawIconButton(canvas, left, centerY, icon, hit, opacity, pointer, selected);
 	SKPaint IProxyPaintContext.FillPaint => _fillPaint;
 	SKPaint IProxyPaintContext.TextPaint => _textPaint;
 	SKPaint IProxyPaintContext.HairlineStrokePaint => _hairlineStrokePaint;
@@ -717,6 +756,51 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private void DrawHoverHighlight(SKCanvas canvas, SKRect bounds, float radius, float hover, float opacity) =>
 		_painters.ControlsChrome.DrawButtonHoverHighlight(canvas, bounds, radius, hover, opacity);
+
+	private IDisposable BeginWidgetTileRender(double animationClock, List<TileHit> hits, float sizeScale)
+	{
+		bool previousLightSurface = _lightSurface;
+		bool previousRenderingWidget = _renderingWidget;
+		SKPoint? previousPointer = Pointer;
+		double previousClock = _animationClock;
+		int firstHit = _hitRegions.Count;
+		ApplyThemePalette(Theme);
+		Pointer = null;
+		_renderingWidget = true;
+		_animationClock = Math.Max(previousClock, animationClock);
+		return new WidgetTileRenderScope(this, previousLightSurface, previousRenderingWidget, previousPointer,
+			previousClock, firstHit, hits, sizeScale);
+	}
+
+	private void DrawMusicWidgetTile(SKCanvas canvas, SKRect bounds, float opacity, WidgetTiles tile)
+	{
+		if (tile == WidgetTiles.MusicCover) DrawCoverWidget(canvas, bounds, opacity);
+		else DrawRecordWidget(canvas, bounds, opacity);
+	}
+
+	private sealed class WidgetTileRenderScope(IslandRenderer renderer, bool previousLightSurface, bool previousRenderingWidget,
+		SKPoint? previousPointer, double previousClock, int firstHit, List<TileHit> hits, float sizeScale) : IDisposable
+	{
+		private bool _disposed;
+
+		public void Dispose()
+		{
+			if (_disposed) return;
+			_disposed = true;
+			for (int i = firstHit; i < renderer._hitRegions.Count; i++)
+			{
+				var (hit, rect) = renderer._hitRegions[i];
+				hits.Add(new TileHit(hit, new SKRect(rect.Left * sizeScale, rect.Top * sizeScale,
+					rect.Right * sizeScale, rect.Bottom * sizeScale)));
+			}
+			IslandRenderer._lightSurface = previousLightSurface;
+			renderer._renderingWidget = previousRenderingWidget;
+			renderer.Pointer = previousPointer;
+			renderer._animationClock = previousClock;
+			if (renderer._hitRegions.Count > firstHit)
+				renderer._hitRegions.RemoveRange(firstHit, renderer._hitRegions.Count - firstHit);
+		}
+	}
 
 	public IslandRenderer(IslandMetrics metrics)
 	{

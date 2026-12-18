@@ -5,9 +5,9 @@ using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class WidgetPainter
 {
 	private SKPaint? _widgetShadowPaint, _backgroundCopyPaint;
 	private SKPaint? _widgetFlowPaint;
@@ -21,6 +21,7 @@ public sealed partial class IslandRenderer
 	private readonly record struct WidgetBackground(uint ImageId, SKPointI Origin, float Scale, float Luminance,
 		SKRect Bounds, float PixelScale, float Roundness, SKColor Tint, float BlurTint, bool Acrylic, bool CpuLens);
 	private readonly Dictionary<SKPointI, (WidgetBackground Key, SKImage? Image)> _widgetBackgrounds = new();
+	private readonly Dictionary<(string Finish, float Left, float Top, float Right, float Bottom, float Radius, float Scale), SKImage> _chromaImageCache = new();
 
 	private void PaintWidgetBase(SKSurface surface, SKImageInfo info, SKRect bounds, float scale)
 	{
@@ -37,7 +38,7 @@ public sealed partial class IslandRenderer
 		// Each wallpaper frame is immutable. Cache only the background, never content or hits.
 		// Wait for the same frame twice so live wallpapers don't allocate a snapshot per draw.
 		var key = new WidgetBackground(source.Image.UniqueId, source.Origin, source.Scale, source.Luminance,
-			bounds, scale, _cornerRoundness, Theme.Pill, DisplayColorFilter.BlurLook.Tint, Theme.Acrylic, LiquidGlassShader.UseGlassLensRenderer);
+			bounds, scale, ScaleByPanelFactor(1f), Theme.Pill, DisplayColorFilter.BlurLook.Tint, Theme.Acrylic, LiquidGlassShader.UseGlassLensRenderer);
 		bool found = _widgetBackgrounds.TryGetValue(WidgetOrigin, out var cached);
 		bool repeated = found && cached.Key == key;
 		if (repeated && cached.Image != null && cached.Image.Width == info.Width && cached.Image.Height == info.Height)
@@ -74,9 +75,9 @@ public sealed partial class IslandRenderer
 		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(16f), _fillPaint);
 		if (Theme.Glass)
 		{
-			DrawGlassHighlightRect(canvas, bounds, ScaleByPanelFactor(16f), true);
+			Context.DrawGlassHighlightRect(canvas, bounds, ScaleByPanelFactor(16f), true);
 		}
-		_fillPaint.Color = SubtleWhite;
+		_fillPaint.Color = _subtleWhite;
 		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(16f), _fillPaint);
 	}
 
@@ -178,17 +179,17 @@ public sealed partial class IslandRenderer
 		}
 		using (flowImage)
 		{
-		canvas.Save();
-		canvas.ResetMatrix();
-		canvas.Translate(pixelLeft, pixelTop);
-		using SKShader flowShader = flowImage.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, new SKSamplingOptions(SKFilterMode.Linear), SKMatrix.CreateScale(downsampleFactor, downsampleFactor));
-		_widgetFlowPaint ??= new SKPaint { IsAntialias = true };
-		_widgetFlowPaint.Shader = flowShader;
-		DrawRoundRect(canvas, localBounds, MathF.Min(radius, MathF.Min(localBounds.Width, localBounds.Height) / 2f), _widgetFlowPaint);
-		_widgetFlowPaint.Shader = null;
-		canvas.DrawImage(rimImage, 0f, 0f, SKSamplingOptions.Default);
-		canvas.Restore();
-		return true;
+			canvas.Save();
+			canvas.ResetMatrix();
+			canvas.Translate(pixelLeft, pixelTop);
+			using SKShader flowShader = flowImage.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, new SKSamplingOptions(SKFilterMode.Linear), SKMatrix.CreateScale(downsampleFactor, downsampleFactor));
+			_widgetFlowPaint ??= new SKPaint { IsAntialias = true };
+			_widgetFlowPaint.Shader = flowShader;
+			DrawRoundRect(canvas, localBounds, MathF.Min(radius, MathF.Min(localBounds.Width, localBounds.Height) / 2f), _widgetFlowPaint);
+			_widgetFlowPaint.Shader = null;
+			canvas.DrawImage(rimImage, 0f, 0f, SKSamplingOptions.Default);
+			canvas.Restore();
+			return true;
 		}
 	}
 
@@ -222,7 +223,7 @@ public sealed partial class IslandRenderer
 		return widgetImage;
 	}
 
-	private void ClearChromaImageCache()
+	internal void ClearChromaImageCache()
 	{
 		foreach (SKImage image in _chromaImageCache.Values)
 		{
@@ -279,7 +280,7 @@ public sealed partial class IslandRenderer
 		_fillPaint.Color = tint.WithAlpha((byte)Math.Min(224, tint.Alpha + (int)(48f * brightnessBoost)));
 		DrawRoundRect(canvas, deviceBounds, radius, _fillPaint);
 		canvas.Restore();
-		DrawGlassHighlightRect(canvas, bounds, ScaleByPanelFactor(16f), true);
+		Context.DrawGlassHighlightRect(canvas, bounds, ScaleByPanelFactor(16f), true);
 		return true;
 	}
 

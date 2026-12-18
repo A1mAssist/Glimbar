@@ -27,6 +27,7 @@ internal sealed class IslandPainters
 	internal LiveActivitiesPainter LiveActivities { get; }
 	internal CapturesPainter Captures { get; }
 	internal ScrollingPainter Scrolling { get; }
+	internal ShelfPainter Shelf { get; }
 	internal ClipboardPainter Clipboard { get; }
 	internal NotificationPainter Notification { get; }
 	internal NetworkWidgetPainter Network { get; }
@@ -42,6 +43,7 @@ internal sealed class IslandPainters
 	internal ControlsChromePainter ControlsChrome { get; }
 	internal PanelTabsPainter PanelTabs { get; }
 	internal CompanionPainter Companion { get; }
+	internal WidgetPainter Widget { get; }
 
 	internal IslandPainters(IIslandPaintContext context)
 	{
@@ -64,6 +66,7 @@ internal sealed class IslandPainters
 		LiveActivities = new LiveActivitiesPainter(context, Agents);
 		Captures = new CapturesPainter(context);
 		Scrolling = new ScrollingPainter(context);
+		Shelf = new ShelfPainter(context, Scrolling);
 		Clipboard = new ClipboardPainter(context, Scrolling);
 		Notification = new NotificationPainter(context, Scrolling, Agents);
 		Network = new NetworkWidgetPainter(context);
@@ -79,6 +82,7 @@ internal sealed class IslandPainters
 		ControlsChrome = new ControlsChromePainter(context);
 		PanelTabs = new PanelTabsPainter(context);
 		Companion = new CompanionPainter(context, Agents, Idle, LiveActivities);
+		Widget = new WidgetPainter(context, this);
 		_lifecycle.Add(Note);
 		_lifecycle.Add(Todo);
 		_lifecycle.Add(Photo);
@@ -98,6 +102,7 @@ internal sealed class IslandPainters
 		_lifecycle.Add(LiveActivities);
 		_lifecycle.Add(Captures);
 		_lifecycle.Add(Scrolling);
+		_lifecycle.Add(Shelf);
 		_lifecycle.Add(Clipboard);
 		_lifecycle.Add(Notification);
 		_lifecycle.Add(Network);
@@ -113,6 +118,7 @@ internal sealed class IslandPainters
 		_lifecycle.Add(ControlsChrome);
 		_lifecycle.Add(PanelTabs);
 		_lifecycle.Add(Companion);
+		_lifecycle.Add(Widget);
 	}
 
 	internal void ResetCaches(bool releaseSurfaces)
