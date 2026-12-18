@@ -6,9 +6,9 @@ using Glimbar.Scene;
 using Glimbar.Services.Integrations;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class MediaPainter
 {
 	private const int CompactVisualizerColumns = 6;
 	// Match the compact iOS waveform footprint: pitch ~0.10x pill height, tallest bar ~0.34x.
@@ -39,19 +39,19 @@ public sealed partial class IslandRenderer
 
 	public void ClearMediaSpectrum() => _mediaSpectrumAvailable = false;
 
-	private void DrawCompactMedia(SKCanvas canvas, SKRect bounds, CardPanelController controller, MediaSnapshot media, PanelContent content, double nowSeconds)
+	internal void DrawCompactMedia(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, MediaSnapshot media, PanelContent content, double nowSeconds)
 	{
 		if (IsSideDocked())
 		{
-			DrawSideCompactMedia(canvas, bounds, controller, media, content, nowSeconds);
+			DrawSideCompactMedia(canvas, bounds, panel, media, content, nowSeconds);
 			return;
 		}
-		float opacity = controller.CompactOpacity;
+		float opacity = panel.CompactOpacity;
 		float right = bounds.Right - _metrics.CompactArtInset - 4f;
-		if (controller.TitleInPill)
+		if (panel.TitleInPill)
 		{
 			float indicatorWidth = CompactVisualizerWidth;
-			DrawCompactTrackTitle(canvas, bounds, media, opacity, controller.CompactArtworkInset, right - indicatorWidth - 10f);
+			DrawCompactTrackTitle(canvas, bounds, media, opacity, panel.CompactArtworkInset, right - indicatorWidth - 10f);
 		}
 		DrawCompactVisualizer(canvas, right, bounds.MidY, opacity, media.IsPlaying, nowSeconds);
 	}
@@ -203,15 +203,15 @@ public sealed partial class IslandRenderer
 		DrawText(canvas, media.Artist, left + titleWidth + labelGap, baseline, SKTextAlign.Left, _bodyFont, _textPaint);
 	}
 
-	private void DrawSideCompactMedia(SKCanvas canvas, SKRect bounds, CardPanelController controller, MediaSnapshot media, PanelContent content, double nowSeconds)
+	private void DrawSideCompactMedia(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, MediaSnapshot media, PanelContent content, double nowSeconds)
 	{
-		float opacity = controller.CompactOpacity;
+		float opacity = panel.CompactOpacity;
 		float midX = bounds.MidX;
 		float indicatorY = bounds.Bottom - bounds.Width / 2f - 4f;
 		var track = new SKRect(midX - 1f, bounds.Top + bounds.Width + 6f, midX + 1f, indicatorY - 22f);
 		if (media.Timeline.HasDuration && track.Height > 8f)
 		{
-			_fillPaint.Color = GetTrackBackgroundColor().WithAlpha((byte)(51f * opacity));
+			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(51f * opacity));
 			canvas.DrawRoundRect(track, 1f, 1f, _fillPaint);
 			float progress = (float)media.Timeline.GetProgress(DateTimeOffset.Now);
 			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(208f * opacity));

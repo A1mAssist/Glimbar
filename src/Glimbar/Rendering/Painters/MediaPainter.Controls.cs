@@ -4,9 +4,9 @@ using Glimbar.Scene;
 using SkiaSharp;
 using Glimbar.Services.Integrations;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class MediaPainter
 {
 	private SKPathBuilder? _bluetoothIconBuilder;
 	private SKImage? _volumeSnapshot;
@@ -16,7 +16,7 @@ public sealed partial class IslandRenderer
 	private (SKRect Bounds, float Level, GlimbarIcon Icon, SKColor Foreground, SKColor Contrast,
 		SKMatrix Matrix)? _volumePendingKey;
 
-	private void DrawMediaVolumeControls(SKCanvas canvas, SKRect bounds, MediaSnapshot media, float opacity, SKPoint? pointer)
+	internal void DrawMediaVolumeControls(SKCanvas canvas, SKRect bounds, MediaSnapshot media, float opacity, SKPoint? pointer)
 	{
 		MusicVolume musicVolume = MusicVolume;
 		bool showLyrics = media.HasSession && (HasLyrics || IsLyricsDrawerOpen);
@@ -90,11 +90,11 @@ public sealed partial class IslandRenderer
 		}
 		if (showLabel)
 		{
-			RequestAnimationFrame("DrawMusicVolume");
+			Context.RequestAnimationFrame("DrawMusicVolume");
 		}
 	}
 
-	private void DrawMediaVolumeControlsStatic(SKCanvas canvas, SKRect bounds, MediaSnapshot media, float opacity)
+	internal void DrawMediaVolumeControlsStatic(SKCanvas canvas, SKRect bounds, MediaSnapshot media, float opacity)
 	{
 		MusicVolume musicVolume = MusicVolume;
 		bool showLyrics = media.HasSession && (HasLyrics || IsLyricsDrawerOpen);
@@ -226,7 +226,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawSeekTooltip(SKCanvas canvas, string text, float x, float y, float opacity)
+	internal void DrawSeekTooltip(SKCanvas canvas, string text, float x, float y, float opacity)
 	{
 		float width = MeasureTextWidth(_monoCaptionFont, text) + 12f;
 		SKRect rect = new SKRect(x - width / 2f, y - 17f, x + width / 2f, y);
@@ -249,7 +249,7 @@ public sealed partial class IslandRenderer
 		canvas.DrawLine(x - 4f, y + 0.6f, x + 1.5f, y + 0.6f, _hairlineStrokePaint);
 	}
 
-	private void DrawBluetoothIcon(SKCanvas canvas, float x, float y, float scale, SKColor color)
+	internal void DrawBluetoothIcon(SKCanvas canvas, float x, float y, float scale, SKColor color)
 	{
 		_hairlineStrokePaint.StrokeWidth = 1.6f;
 		_hairlineStrokePaint.Color = color;
@@ -263,5 +263,15 @@ public sealed partial class IslandRenderer
 		builder.LineTo(x - 4f * scale, y + 4.5f * scale);
 		using SKPath path = builder.Detach();
 		canvas.DrawPath(path, _hairlineStrokePaint);
+	}
+
+	private void DisposeControlsResources()
+	{
+		_volumeSnapshot?.Dispose();
+		_volumeSnapshot = null;
+		_volumeSnapshotKey = null;
+		_volumePendingKey = null;
+		_bluetoothIconBuilder?.Dispose();
+		_bluetoothIconBuilder = null;
 	}
 }

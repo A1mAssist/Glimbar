@@ -7,10 +7,15 @@ using SkiaSharp;
 using Glimbar.Services.Integrations;
 using Glimbar.Core.Widgets.Data;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class MediaPainter
 {
+	private MediaSnapshot _mediaSnapshot = MediaSnapshot.Empty;
+	private SKImage? _widgetArtwork;
+	private float _recordAngle;
+	private SKFont? _mediaTitleFont;
+	private SKFont? _mediaCaptionFont;
 	private static readonly float[] MusicOverlayGradientStops = [0f, 1f];
 	private readonly SKColor[] _musicGradientColors = new SKColor[2];
 	private SKPaint? _recordSheen;
@@ -23,13 +28,19 @@ public sealed partial class IslandRenderer
 	private SKPath? _recordLabel;
 	private float _recordLabelRadius;
 
-	public void SetMediaSnapshot(MediaSnapshot media, SKImage? artwork)
+	internal SKFont? MediaTitleFont
 	{
-		_mediaSnapshot = media;
-		_widgetArtwork = artwork;
+		get => _mediaTitleFont;
+		set => _mediaTitleFont = value;
 	}
 
-	private static SKSize? GetMusicWidgetSize(WidgetTiles tile)
+	internal SKFont? MediaCaptionFont
+	{
+		get => _mediaCaptionFont;
+		set => _mediaCaptionFont = value;
+	}
+
+	internal static SKSize? GetMusicWidgetSize(WidgetTiles tile)
 	{
 		return tile switch
 		{
@@ -88,7 +99,7 @@ public sealed partial class IslandRenderer
 		DrawText(canvas, EllipsizeText(GlimbarLocalization.Translate("Nothing playing"), _captionFont, bounds.Width - 24f), bounds.MidX, bounds.MidY + 18f, SKTextAlign.Center, _captionFont, _textPaint);
 	}
 
-	private void DrawCoverWidget(SKCanvas canvas, SKRect bounds, float opacity)
+	internal void DrawCoverWidget(SKCanvas canvas, SKRect bounds, float opacity)
 	{
 		MediaSnapshot media = _mediaSnapshot;
 		if (!media.HasSession)
@@ -102,7 +113,7 @@ public sealed partial class IslandRenderer
 		SKImage? artwork = _widgetArtwork;
 		if (artwork != null)
 		{
-			canvas.DrawImage(artwork, GetAspectFillRect(artwork, bounds), _mipmapSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
+			canvas.DrawImage(artwork, GetAspectFillRect(artwork, bounds), MipmapSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
 		}
 		else
 		{
@@ -165,7 +176,7 @@ public sealed partial class IslandRenderer
 		DrawPlaybackControls(canvas, bounds.MidX, bounds.Top + rows.ButtonsY, rows.Gap, rows.Glyph, media, SKColors.White.WithAlpha((byte)(255f * opacity)), opacity);
 	}
 
-	private void DrawRecordWidget(SKCanvas canvas, SKRect bounds, float opacity)
+	internal void DrawRecordWidget(SKCanvas canvas, SKRect bounds, float opacity)
 	{
 		MediaSnapshot media = _mediaSnapshot;
 		if (!media.HasSession)
@@ -219,7 +230,7 @@ public sealed partial class IslandRenderer
 			SKImage? artwork = _widgetArtwork;
 			if (artwork != null)
 			{
-				canvas.DrawImage(artwork, GetAspectFillRect(artwork, labelBounds), _mipmapSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
+				canvas.DrawImage(artwork, GetAspectFillRect(artwork, labelBounds), MipmapSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
 			}
 			else
 			{
@@ -245,5 +256,23 @@ public sealed partial class IslandRenderer
 			_recordSheenKey = (center, opacity);
 		}
 		canvas.DrawCircle(center, radius, _recordSheen);
+	}
+
+	private void DisposeMusicWidgetResources()
+	{
+		_musicGradientPaint?.Dispose();
+		_musicGradientPaint = null;
+		_musicCoverShader?.Dispose();
+		_musicCoverShader = null;
+		_musicOverlayShader?.Dispose();
+		_musicOverlayShader = null;
+		_recordSheen?.Dispose();
+		_recordSheen = null;
+		_recordLabel?.Dispose();
+		_recordLabel = null;
+		_mediaTitleFont?.Dispose();
+		_mediaTitleFont = null;
+		_mediaCaptionFont?.Dispose();
+		_mediaCaptionFont = null;
 	}
 }

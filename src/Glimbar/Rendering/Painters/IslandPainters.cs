@@ -44,6 +44,7 @@ internal sealed class IslandPainters
 	internal PanelTabsPainter PanelTabs { get; }
 	internal CompanionPainter Companion { get; }
 	internal WidgetPainter Widget { get; }
+	internal MediaPainter Media { get; }
 
 	internal IslandPainters(IIslandPaintContext context)
 	{
@@ -83,6 +84,7 @@ internal sealed class IslandPainters
 		PanelTabs = new PanelTabsPainter(context);
 		Companion = new CompanionPainter(context, Agents, Idle, LiveActivities);
 		Widget = new WidgetPainter(context, this);
+		Media = new MediaPainter(context);
 		_lifecycle.Add(Note);
 		_lifecycle.Add(Todo);
 		_lifecycle.Add(Photo);
@@ -119,6 +121,7 @@ internal sealed class IslandPainters
 		_lifecycle.Add(PanelTabs);
 		_lifecycle.Add(Companion);
 		_lifecycle.Add(Widget);
+		_lifecycle.Add(Media);
 	}
 
 	internal void ResetCaches(bool releaseSurfaces)

@@ -1,4 +1,3 @@
-using System.Threading.Tasks;
 using Glimbar.Rendering.Painters;
 
 namespace Glimbar.Rendering;
@@ -48,39 +47,6 @@ public sealed partial class IslandRenderer
 		_glassHighlightShader?.Dispose();
 		_islandPath?.Dispose();
 		_innerEdgePath?.Dispose();
-		_artworkSnapshot?.Dispose();
-		_artworkSnapshot = null;
-		_artworkSnapshotKey = null;
-		_artworkSnapshotPendingKey = null;
-		DisposeAlbumBackdropResources();
-		_transportPaint?.Dispose();
-		_playPauseIcon?.Dispose();
-		_titleFadePaint?.Dispose();
-		_titleFadeShader?.Dispose();
-		_titleFadeShader = null;
-		_recordSheen?.Dispose();
-		_recordLabel?.Dispose();
 		DisposeChromaCpuSurface();
-		if (_previousTrackPath.IsValueCreated)
-		{
-			_previousTrackPath.Value.Dispose();
-		}
-		if (_nextTrackPath.IsValueCreated)
-		{
-			_nextTrackPath.Value.Dispose();
-		}
-		_ownedArtwork?.Dispose();
-		_ownedArtwork = null;
-		_outgoingFlipArtwork?.Dispose();
-		_outgoingFlipArtwork = null;
-		_musicCardArtwork?.Dispose();
-		_artworkTask?.ContinueWith((Task<MusicCardArtwork> artworkTask) =>
-		{
-			if (artworkTask.Status == TaskStatus.RanToCompletion)
-			{
-				artworkTask.Result.Dispose();
-			}
-		}, TaskScheduler.Default);
-		_artworkTask = null;
 	}
 }

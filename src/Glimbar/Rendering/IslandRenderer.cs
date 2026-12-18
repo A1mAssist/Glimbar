@@ -5,9 +5,9 @@ using System.Threading.Tasks;
 using Glimbar.Core.Activities;
 using Glimbar.Core.Integrations;
 using Glimbar.Core.Agents;
+using Glimbar.Core.Widgets;
 using Glimbar.Core.Protocol;
 using Glimbar.Core.Rules;
-using Glimbar.Core.Widgets;
 using Glimbar.Scene;
 using Glimbar.Platform.Windows;
 using SkiaSharp;
@@ -88,9 +88,17 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	public bool UseCpuChroma { get; set; }
 
-	public bool UseVisualizerBars { get; set; }
+	public bool UseVisualizerBars
+	{
+		get => _painters.Media.UseVisualizerBars;
+		set => _painters.Media.UseVisualizerBars = value;
+	}
 
-	public bool UseThemeVisualizerColor { get; set; }
+	public bool UseThemeVisualizerColor
+	{
+		get => _painters.Media.UseThemeVisualizerColor;
+		set => _painters.Media.UseThemeVisualizerColor = value;
+	}
 
 	public bool NetworkInBits { get; set; }
 
@@ -141,9 +149,17 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	public ThemePalette Theme { get; set; } = ThemePalette.Resolve("black", "white");
 
-	public bool IsLyricsDrawerOpen { get; set; }
+	public bool IsLyricsDrawerOpen
+	{
+		get => _painters.Media.IsLyricsDrawerOpen;
+		set => _painters.Media.IsLyricsDrawerOpen = value;
+	}
 
-	public bool HasLyrics { get; set; }
+	public bool HasLyrics
+	{
+		get => _painters.Media.HasLyrics;
+		set => _painters.Media.HasLyrics = value;
+	}
 
 	private float _zoomScale = 1f;
 
@@ -216,129 +232,89 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		set => _painters.Widget.WidgetOrigin = value;
 	}
 
-	public bool UseAlbumBackground { get; set; } = true;
+	public bool UseAlbumBackground
+	{
+		get => _painters.Media.UseAlbumBackground;
+		set => _painters.Media.UseAlbumBackground = value;
+	}
 
-	public string ProgressBarStyle { get; set; } = "simple";
+	public string ProgressBarStyle
+	{
+		get => _painters.Media.ProgressBarStyle;
+		set => _painters.Media.ProgressBarStyle = value;
+	}
 
-	public MusicVolume MusicVolume { get; set; }
+	public MusicVolume MusicVolume
+	{
+		get => _painters.Media.MusicVolume;
+		set => _painters.Media.MusicVolume = value;
+	}
 
 	// Whether the media source exposes a real audio meter. When false, the
 	// compact visualizer falls back to its gentle scripted motion.
-	public bool MediaMeterAvailable { get; set; }
+	public bool MediaMeterAvailable
+	{
+		get => _painters.Media.MediaMeterAvailable;
+		set => _painters.Media.MediaMeterAvailable = value;
+	}
 
 	// Session-level peak of the media source, 0..1. The compact visualizer
 	// turns this into bar heights; previews keep their scripted levels.
-	public float MediaLevel { get; set; }
-
-	private int _requestedTrackDirection = 1;
-
-	private double _trackChangeRequestedAt = double.NegativeInfinity;
+	public float MediaLevel
+	{
+		get => _painters.Media.MediaLevel;
+		set => _painters.Media.MediaLevel = value;
+	}
 
 	private readonly Dictionary<IslandHit, double> _hitAnimationTimes = new Dictionary<IslandHit, double>();
 
-	private float _pausedAmount;
-
-	private float _playingAmount = 1f;
-
-	private float _albumBackgroundAmount = 1f;
-
-	private double _trackPlaybackSeconds;
-
-	private string _lastMediaAppId = "";
-
-	private string _lastTrackTitle = "";
-
-	private string _lastTrackArtist = "";
-
-	private bool _hasLastTrack;
-
-	private SKImage? _fallbackArtwork;
-
-	private string _displayedTrackTitle = "";
-
-	private string _displayedTrackArtist = "";
-
-	private double _trackTransitionStart = double.NegativeInfinity;
-
-	private int _trackTransitionDirection = 1;
-
-	private SKImage? _ownedArtwork;
-
-	private SKImage? _outgoingFlipArtwork;
-
-	private SKImage? _lastArtwork;
-
-	private MusicCardArtwork? _musicCardArtwork;
-
-	private Task<MusicCardArtwork>? _artworkTask;
-
-	private SKColor _albumTextColor = GetForegroundColor().WithAlpha(153);
-
-	private SKColor _albumAccentColor = SKColors.White;
-
-	private bool _albumColorsInitialized;
-
-	private string _measuredTrackTitle = "";
-
-	private float _measuredTrackWidth;
-
-	private readonly SKPaint _whiteOverlayPaint = new SKPaint();
-
-	private SKShader? _albumHorizontalGradient;
-
-	private SKShader? _albumBottomGradient;
-
-	private SKRect _albumGradientBounds;
-
-	private readonly Lazy<SKPath> _previousTrackPath = new Lazy<SKPath>(() => SKPath.ParseSvgPathData("M11 12 20 5.5v13zM2.5 12 11 5.5v13z"));
-
-	private readonly Lazy<SKPath> _nextTrackPath = new Lazy<SKPath>(() => SKPath.ParseSvgPathData("M13 12 4 5.5v13zM21.5 12 13 5.5v13z"));
-
-	private static readonly SKPoint[][] PauseIconPoints = new SKPoint[2][]
+	private string _measuredTrackTitle
 	{
-		new SKPoint[4]
-		{
-			new SKPoint(6f, 4.5f),
-			new SKPoint(10.5f, 4.5f),
-			new SKPoint(10.5f, 19.5f),
-			new SKPoint(6f, 19.5f)
-		},
-		new SKPoint[4]
-		{
-			new SKPoint(13.5f, 4.5f),
-			new SKPoint(18f, 4.5f),
-			new SKPoint(18f, 19.5f),
-			new SKPoint(13.5f, 19.5f)
-		}
-	};
+		get => _painters.Media.MeasuredTrackTitle;
+		set => _painters.Media.MeasuredTrackTitle = value;
+	}
 
-	private static readonly SKPoint[][] PlayIconPoints = new SKPoint[2][]
+	private float _measuredTrackWidth
 	{
-		new SKPoint[4]
-		{
-			new SKPoint(6.5f, 3.8f),
-			new SKPoint(13f, 7.9f),
-			new SKPoint(13f, 16.1f),
-			new SKPoint(6.5f, 20.2f)
-		},
-		new SKPoint[4]
-		{
-			new SKPoint(13f, 7.9f),
-			new SKPoint(20f, 12f),
-			new SKPoint(20f, 12f),
-			new SKPoint(13f, 16.1f)
-		}
-	};
+		get => _painters.Media.MeasuredTrackWidth;
+		set => _painters.Media.MeasuredTrackWidth = value;
+	}
 
-	private MediaSnapshot _mediaSnapshot = MediaSnapshot.Empty;
+	private SKFont? _mediaTitleFont
+	{
+		get => _painters.Media.MediaTitleFont;
+		set => _painters.Media.MediaTitleFont = value;
+	}
 
-	private SKImage? _widgetArtwork;
+	private SKFont? _mediaCaptionFont
+	{
+		get => _painters.Media.MediaCaptionFont;
+		set => _painters.Media.MediaCaptionFont = value;
+	}
 
-	private float _recordAngle;
-
-	private SKFont? _mediaTitleFont;
-
-	private SKFont? _mediaCaptionFont;
+	private float _playingAmount => _painters.Media.PlayingAmount;
+	private float _albumBackgroundAmount => _painters.Media.AlbumBackgroundAmount;
+	private SKImage? _ownedArtwork => _painters.Media.OwnedArtwork;
+	private SKImage? _outgoingFlipArtwork => _painters.Media.OutgoingFlipArtwork;
+	private double _trackTransitionStart => _painters.Media.TrackTransitionStart;
+	private int _trackTransitionDirection => _painters.Media.TrackTransitionDirection;
+	private MusicCardArtwork? _musicCardArtwork => _painters.Media.MusicCardArtwork;
+	private bool _backdropPaletteInitialized => _painters.Media.BackdropPaletteInitialized;
+	private float _backdropReveal => _painters.Media.BackdropReveal;
+	private int _backdropPaletteVersion => _painters.Media.BackdropPaletteVersion;
+	private SKBitmap? _chromaTintSnapshot => _painters.Media.ChromaTintSnapshot;
+	private SKRectI _chromaTintSnapshotBounds => _painters.Media.ChromaTintSnapshotBounds;
+	private (SKRect Bounds, int PaletteVersion, float Tint, SKMatrix Matrix)? _chromaTintSnapshotKey => _painters.Media.ChromaTintSnapshotKey;
+	private float[]? _chromaTintBgra
+	{
+		get => _painters.Media.ChromaTintBgra;
+		set => _painters.Media.ChromaTintBgra = value;
+	}
+	private (SKRect Bounds, int PaletteVersion, float Tint, SKMatrix Matrix)? _chromaTintBgraKey
+	{
+		get => _painters.Media.ChromaTintBgraKey;
+		set => _painters.Media.ChromaTintBgraKey = value;
+	}
 
 	private static SKColor SubtleWhite => IslandPaintColors.SubtleWhite;
 
@@ -452,8 +428,58 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		get => _painters.Widget.WidgetBackdrop;
 		set => _painters.Widget.WidgetBackdrop = value;
 	}
-	public SKImage? MediaSourceIcon { get; set; }
+	public SKImage? MediaSourceIcon
+	{
+		get => _painters.Media.MediaSourceIcon;
+		set => _painters.Media.MediaSourceIcon = value;
+	}
 	public StripPlan OverlayStripPlan => _painters.Overlay.OverlayStripPlan;
+
+	public void SetMediaSpectrum(ReadOnlySpan<float> bands) => _painters.Media.SetMediaSpectrum(bands);
+	public void ClearMediaSpectrum() => _painters.Media.ClearMediaSpectrum();
+	public void BeginTrackTransition(int direction) => _painters.Media.BeginTrackTransition(direction);
+	public void SetMediaSnapshot(MediaSnapshot media, SKImage? artwork) => _painters.Media.SetMediaSnapshot(media, artwork);
+
+	private MediaPaintState CreateMediaPaintState(CardPanelController controller)
+	{
+		var artworkAnchor = controller.ArtworkAnchor;
+		return new MediaPaintState(controller.Mode, controller.CurrentPanel, controller.CompactOpacity,
+			controller.ExpandedOpacity, controller.TitleInPill, controller.CompactArtworkInset,
+			new SKPoint(artworkAnchor.X, artworkAnchor.Y), controller.ArtworkSize, controller.ArtworkRadius,
+			GetNotchFlare(controller), _cornerRoundness, _lightSurface);
+	}
+
+	private void DrawCompactMedia(SKCanvas canvas, SKRect bounds, CardPanelController controller,
+		MediaSnapshot media, PanelContent content, double nowSeconds) =>
+		_painters.Media.DrawCompactMedia(canvas, bounds, CreateMediaPaintState(controller), media, content, nowSeconds);
+
+	private void ApplyTrackFlipTransform(SKCanvas canvas, SKRect bounds, float angle) =>
+		_painters.Media.ApplyTrackFlipTransform(canvas, bounds, angle);
+
+	private float GetTrackFlipAngle() => _painters.Media.GetTrackFlipAngle();
+
+	private void DrawCoverWidget(SKCanvas canvas, SKRect bounds, float opacity) =>
+		_painters.Media.DrawCoverWidget(canvas, bounds, opacity);
+
+	private void DrawRecordWidget(SKCanvas canvas, SKRect bounds, float opacity) =>
+		_painters.Media.DrawRecordWidget(canvas, bounds, opacity);
+
+	private static SKSize? GetMusicWidgetSize(WidgetTiles tile) => MediaPainter.GetMusicWidgetSize(tile);
+
+	private void DrawBluetoothIcon(SKCanvas canvas, float x, float y, float scale, SKColor color) =>
+		_painters.Media.DrawBluetoothIcon(canvas, x, y, scale, color);
+
+	private void EnsureAlbumFieldShaders(SKRect bounds, CardPanelController controller) =>
+		_painters.Media.EnsureAlbumFieldShaders(bounds, CreateMediaPaintState(controller));
+
+	private void EnsureChromaTintShader(SKRect bounds, float tint) =>
+		_painters.Media.EnsureChromaTintShader(bounds, tint);
+
+	internal void DrawRoundedBar(SKCanvas canvas, float x, float y, float width, float height, SKColor color) =>
+		_painters.Media.DrawRoundedBar(canvas, x, y, width, height, color);
+
+	private SKColor GetProgressTrackColor(byte alpha, float opacity) =>
+		_painters.Media.GetProgressTrackColor(alpha, opacity);
 
 	public float OverlayWidth => _painters.Overlay.OverlayWidth;
 	public bool HighContrast { get; set; }
@@ -586,6 +612,32 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		DrawActionButton(canvas, left, centerY, label, icon, primary, hit, opacity, pointer);
 	float IIslandPaintContext.DrawIconButton(SKCanvas canvas, float left, float centerY, GlimbarIcon icon, IslandHit hit, float opacity, SKPoint? pointer, bool selected) =>
 		DrawIconButton(canvas, left, centerY, icon, hit, opacity, pointer, selected);
+	void IIslandPaintContext.DrawProgressStyle(BarFrame frame, string style, string title, bool playing)
+	{
+		switch (style)
+		{
+			case "pixels": DrawPixelProgress(frame); break;
+			case "comet": DrawCometProgress(frame, playing); break;
+			case "shape": DrawShapeProgress(frame, title); break;
+			case "simple": DrawSimpleProgress(frame); break;
+			case "hearts": DrawHeartProgress(frame); break;
+			default: DrawWaveProgress(frame); break;
+		}
+	}
+	bool IIslandPaintContext.IsHitAnimationIdle(IslandHit kind)
+	{
+		if (_hoverAmounts.TryGetValue((kind, 0), out float hover) && hover > 0.001f)
+			return false;
+		if (_pressAmounts.TryGetValue((kind, 0), out float press) && press > 0.001f)
+			return false;
+		if (!ReduceMotion && _hitAnimationTimes.TryGetValue(kind, out double startedAt))
+		{
+			float elapsed = (float)(_animationClock - startedAt);
+			if (elapsed is >= 0f and <= 0.45f)
+				return false;
+		}
+		return true;
+	}
 	SKPaint IProxyPaintContext.FillPaint => _fillPaint;
 	SKPaint IProxyPaintContext.TextPaint => _textPaint;
 	SKPaint IProxyPaintContext.HairlineStrokePaint => _hairlineStrokePaint;

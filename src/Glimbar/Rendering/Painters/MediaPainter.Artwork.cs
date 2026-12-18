@@ -6,17 +6,48 @@ using Glimbar.Scene;
 using Glimbar.Services.Integrations;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class MediaPainter
 {
+	private int _requestedTrackDirection = 1;
+	private double _trackChangeRequestedAt = double.NegativeInfinity;
+	private float _pausedAmount;
+	private float _playingAmount = 1f;
+	private float _albumBackgroundAmount = 1f;
+	private double _trackPlaybackSeconds;
+	private string _lastMediaAppId = "";
+	private string _lastTrackTitle = "";
+	private string _lastTrackArtist = "";
+	private bool _hasLastTrack;
+	private SKImage? _fallbackArtwork;
+	private string _displayedTrackTitle = "";
+	private string _displayedTrackArtist = "";
+	private double _trackTransitionStart = double.NegativeInfinity;
+	private int _trackTransitionDirection = 1;
+	private SKImage? _ownedArtwork;
+	private SKImage? _outgoingFlipArtwork;
+	private SKImage? _lastArtwork;
+	private MusicCardArtwork? _musicCardArtwork;
+	private Task<MusicCardArtwork>? _artworkTask;
+	private SKColor _albumTextColor = new SKColor(239, 237, 232, 153);
+	private SKColor _albumAccentColor = SKColors.White;
+	private bool _albumColorsInitialized;
 	private SKImage? _artworkSnapshot;
 	private SKRectI _artworkSnapshotBounds;
 	private int _artworkGeneration;
 	private (SKRect Bounds, float Radius, SKMatrix Matrix, int Generation)? _artworkSnapshotKey;
 	private (SKRect Bounds, float Radius, SKMatrix Matrix, int Generation)? _artworkSnapshotPendingKey;
 
-	public void BeginTrackTransition(int direction)
+	internal float PlayingAmount => _playingAmount;
+	internal float AlbumBackgroundAmount => _albumBackgroundAmount;
+	internal SKImage? OwnedArtwork => _ownedArtwork;
+	internal SKImage? OutgoingFlipArtwork => _outgoingFlipArtwork;
+	internal double TrackTransitionStart => _trackTransitionStart;
+	internal int TrackTransitionDirection => _trackTransitionDirection;
+	internal MusicCardArtwork? MusicCardArtwork => _musicCardArtwork;
+
+	internal void BeginTrackTransition(int direction)
 	{
 		_requestedTrackDirection = direction;
 		_trackChangeRequestedAt = _animationClock;
@@ -31,10 +62,12 @@ public sealed partial class IslandRenderer
 		return _albumAccentColor;
 	}
 
-	private void UpdateMediaAppearance(CardPanelController controller, MediaSnapshot media, SKImage? artwork)
+	internal void UpdateMediaAppearance(MediaSnapshot media, SKImage? artwork, in MediaPaintState panel)
 	{
+		_lightSurface = panel.LightSurface;
+		_cornerRoundness = panel.CornerRoundness;
 		_fallbackArtwork = artwork is null ? MediaSourceIcon : null;
-		bool expanded = controller.ExpandedOpacity > 0.001f;
+		bool expanded = panel.ExpandedOpacity > 0.001f;
 		UpdateTrackIdentity(media);
 		SyncAlbumArtwork(artwork);
 		float deltaSeconds = _frameDeltaSeconds;
@@ -82,7 +115,7 @@ public sealed partial class IslandRenderer
 				|| albumColorsPending
 				|| _animationClock - _trackTransitionStart < 0.52)))
 		{
-			NeedsRedraw = true;
+			RequestRedraw();
 		}
 	}
 
@@ -124,19 +157,19 @@ public sealed partial class IslandRenderer
 		SKColor accent = new(tint.Strong.R, tint.Strong.G, tint.Strong.B);
 		if (UseAlbumBackground)
 		{
-			text = BlendColor(text, GetForegroundColor(), 0.5f);
+			text = IslandPaintColors.Blend(text, GetForegroundColor(), 0.5f);
 		}
 		if (_lightSurface)
 		{
-			text = BlendColor(text, GetForegroundColor(), 0.6f);
+			text = IslandPaintColors.Blend(text, GetForegroundColor(), 0.6f);
 			if (Theme.Chroma is not null)
 			{
-				accent = BlendColor(accent, GetForegroundColor(), 0.6f);
+				accent = IslandPaintColors.Blend(accent, GetForegroundColor(), 0.6f);
 			}
 			else if ((accent.Red * 299 + accent.Green * 587 + accent.Blue * 114) / 1000 > 150)
 			{
 				// Cover accents are shaped for a dark pill; darken bright ones on white surfaces.
-				accent = BlendColor(accent, GetForegroundColor(), 0.5f);
+				accent = IslandPaintColors.Blend(accent, GetForegroundColor(), 0.5f);
 			}
 		}
 		return (text, accent);
@@ -197,19 +230,19 @@ public sealed partial class IslandRenderer
 		}
 		if (_artworkTask != null)
 		{
-			RequestAnimationFrame("SyncLook");
+			Context.RequestAnimationFrame("SyncLook");
 		}
 	}
 
-	private void DrawArtwork(SKCanvas canvas, SKRect bounds, CardPanelController controller, SKImage? artwork, float opacity)
+	internal void DrawArtwork(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, SKImage? artwork, float opacity)
 	{
 		if (_mediaCompositeApplied && opacity >= 0.999f)
 		{
 			return;
 		}
-		float size = controller.ArtworkSize;
-		SKRect artworkBounds = GetAlbumArtworkBounds(bounds, controller);
-		float radius = ScaleByPanelFactor(controller.ArtworkRadius);
+		float size = panel.ArtworkSize;
+		SKRect artworkBounds = GetAlbumArtworkBounds(bounds, panel);
+		float radius = ScaleByPanelFactor(panel.ArtworkRadius);
 		SKImage? displayedArtwork = artwork;
 		if (!ReduceMotion)
 		{
@@ -228,9 +261,9 @@ public sealed partial class IslandRenderer
 			displayedArtwork = _ownedArtwork;
 		}
 		canvas.Save();
-		ApplyAlbumArtworkTransform(canvas, artworkBounds, controller);
+		ApplyAlbumArtworkTransform(canvas, artworkBounds, panel);
 		if (displayedArtwork is not null && ReferenceEquals(displayedArtwork, _ownedArtwork)
-			&& TryDrawArtworkSnapshot(canvas, artworkBounds, radius, opacity, controller))
+			&& TryDrawArtworkSnapshot(canvas, artworkBounds, radius, opacity, panel))
 		{
 			canvas.Restore();
 			return;
@@ -244,7 +277,7 @@ public sealed partial class IslandRenderer
 			{
 				float iconSize = MathF.Round(size * 0.56f);
 				SKRect dest = SKRect.Create(artworkBounds.MidX - iconSize / 2f, artworkBounds.MidY - iconSize / 2f, iconSize, iconSize);
-				canvas.DrawImage(fallbackIcon, dest, _mipmapSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
+				canvas.DrawImage(fallbackIcon, dest, MipmapSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
 			}
 			canvas.Restore();
 			return;
@@ -252,13 +285,13 @@ public sealed partial class IslandRenderer
 		ClipRoundRect(canvas, artworkBounds, radius);
 		if (opacity < 0.999f)
 		{
-			canvas.DrawImage(displayedArtwork, GetAspectFillRect(displayedArtwork, artworkBounds), _mipmapSampling, GetSolidPaintForColor(GetForegroundColor().WithAlpha((byte)(255f * opacity))));
+			canvas.DrawImage(displayedArtwork, GetAspectFillRect(displayedArtwork, artworkBounds), MipmapSampling, GetSolidPaintForColor(GetForegroundColor().WithAlpha((byte)(255f * opacity))));
 		}
 		else
 		{
-			canvas.DrawImage(displayedArtwork, GetAspectFillRect(displayedArtwork, artworkBounds), _mipmapSampling);
+			canvas.DrawImage(displayedArtwork, GetAspectFillRect(displayedArtwork, artworkBounds), MipmapSampling);
 		}
-		float dimming = GetPausedArtworkDimming(controller);
+		float dimming = GetPausedArtworkDimming(panel);
 		if (dimming > 0.003f)
 		{
 			_fillPaint.Color = SKColors.Black.WithAlpha((byte)(255f * dimming * opacity));
@@ -267,12 +300,12 @@ public sealed partial class IslandRenderer
 		canvas.Restore();
 	}
 
-	private bool TryDrawArtworkSnapshot(SKCanvas canvas, SKRect artworkBounds, float radius, float opacity, CardPanelController controller)
+	private bool TryDrawArtworkSnapshot(SKCanvas canvas, SKRect artworkBounds, float radius, float opacity, in MediaPaintState panel)
 	{
-		bool expanded = controller.ExpandedOpacity > 0.001f;
+		bool expanded = panel.ExpandedOpacity > 0.001f;
 		bool stable = opacity == 1f && !IsTrackFlipActive()
-			&& GetPausedArtworkDimming(controller) <= 0.003f
-			&& (!expanded || (controller.CurrentPanel == CardPanel.Media && controller.ExpandedOpacity >= 0.999f
+			&& GetPausedArtworkDimming(panel) <= 0.003f
+			&& (!expanded || (panel.CurrentPanel == CardPanel.Media && panel.ExpandedOpacity >= 0.999f
 				&& MathF.Abs(_playingAmount - 1f) <= 0.001f));
 		if (!stable)
 		{
@@ -343,7 +376,7 @@ public sealed partial class IslandRenderer
 	{
 		canvas.Save();
 		ClipRoundRect(canvas, artworkBounds, radius);
-		canvas.DrawImage(artwork, GetAspectFillRect(artwork, artworkBounds), _mipmapSampling);
+		canvas.DrawImage(artwork, GetAspectFillRect(artwork, artworkBounds), MipmapSampling);
 		canvas.Restore();
 	}
 
@@ -391,7 +424,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private bool IsTrackFlipActive()
+	internal bool IsTrackFlipActive()
 	{
 		if (ReduceMotion || _trackTransitionDirection == 0)
 		{
@@ -401,15 +434,15 @@ public sealed partial class IslandRenderer
 		return elapsed >= 0.0 && elapsed < 0.44;
 	}
 
-	private static SKRect GetAlbumArtworkBounds(SKRect bounds, CardPanelController controller)
+	internal static SKRect GetAlbumArtworkBounds(SKRect bounds, in MediaPaintState panel)
 	{
-		SpringVector springVector = controller.ArtworkAnchor;
-		return SKRect.Create(bounds.Left + springVector.X, bounds.Top + springVector.Y, controller.ArtworkSize, controller.ArtworkSize);
+		return SKRect.Create(bounds.Left + panel.ArtworkAnchor.X, bounds.Top + panel.ArtworkAnchor.Y,
+			panel.ArtworkSize, panel.ArtworkSize);
 	}
 
-	private void ApplyAlbumArtworkTransform(SKCanvas canvas, SKRect bounds, CardPanelController controller)
+	private void ApplyAlbumArtworkTransform(SKCanvas canvas, SKRect bounds, in MediaPaintState panel)
 	{
-		float expansion = ((controller.CurrentPanel == CardPanel.Media) ? controller.ExpandedOpacity : 0f);
+		float expansion = ((panel.CurrentPanel == CardPanel.Media) ? panel.ExpandedOpacity : 0f);
 		float angle = GetTrackFlipAngle();
 		if (expansion <= 0.001f && angle == 0f)
 		{
@@ -426,7 +459,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void ApplyTrackFlipTransform(SKCanvas canvas, SKRect bounds, float angle)
+	internal void ApplyTrackFlipTransform(SKCanvas canvas, SKRect bounds, float angle)
 	{
 		if (angle == 0f)
 		{
@@ -442,16 +475,16 @@ public sealed partial class IslandRenderer
 			.PreConcat(SKMatrix.CreateTranslation(0f - midX, 0f - midY)));
 	}
 
-	private float GetPausedArtworkDimming(CardPanelController controller)
+	internal float GetPausedArtworkDimming(in MediaPaintState panel)
 	{
-		if (controller.CurrentPanel != CardPanel.Media)
+		if (panel.CurrentPanel != CardPanel.Media)
 		{
 			return 0f;
 		}
-		return 0.45f * (1f - _playingAmount) * controller.ExpandedOpacity;
+		return 0.45f * (1f - _playingAmount) * panel.ExpandedOpacity;
 	}
 
-	private float GetTrackFlipAngle()
+	internal float GetTrackFlipAngle()
 	{
 		double elapsed = _animationClock - _trackTransitionStart;
 		if (elapsed < 0.0 || elapsed >= 0.44)
@@ -471,5 +504,27 @@ public sealed partial class IslandRenderer
 	{
 		float offset = progress - 1f;
 		return 1f + 2.1f * offset * offset * offset + 1.1f * offset * offset;
+	}
+
+	private void DisposeArtworkResources()
+	{
+		_artworkSnapshot?.Dispose();
+		_artworkSnapshot = null;
+		_artworkSnapshotKey = null;
+		_artworkSnapshotPendingKey = null;
+		_ownedArtwork?.Dispose();
+		_ownedArtwork = null;
+		_outgoingFlipArtwork?.Dispose();
+		_outgoingFlipArtwork = null;
+		_musicCardArtwork?.Dispose();
+		_musicCardArtwork = null;
+		_artworkTask?.ContinueWith((Task<MusicCardArtwork> artworkTask) =>
+		{
+			if (artworkTask.Status == TaskStatus.RanToCompletion)
+			{
+				artworkTask.Result.Dispose();
+			}
+		}, TaskScheduler.Default);
+		_artworkTask = null;
 	}
 }

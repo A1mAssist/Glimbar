@@ -127,11 +127,12 @@ public sealed partial class IslandRenderer
 			&& !(controller.Mode != IslandMode.Expanded && controller.OverlayActive && controller.HudProgress < 0.999f)
 			&& (expandedMedia || (controller.Mode != IslandMode.Expanded && mediaPrimaryWeight > 0.001f));
 		bool showIdleFace = primaryMedia && controller.IsIdleFaceVisible && content.Idle.Face != IdleFaceKind.Empty;
+		MediaPaintState mediaState = CreateMediaPaintState(controller);
 		if (media.HasSession && (mediaBranch || primaryMedia || expandedMedia || companionMedia || shownPrimary == IslandActivity.Media))
 		{
-			UpdateMediaAppearance(controller, media, artwork);
+			_painters.Media.UpdateMediaAppearance(media, artwork, mediaState);
 		}
-		bool coveredByAlbum = mediaBranch && !primaryTransition && IsAlbumBackdropOpaque(controller, showMedia, showIdleFace);
+		bool coveredByAlbum = mediaBranch && !primaryTransition && _painters.Media.IsAlbumBackdropOpaque(mediaState, showMedia, showIdleFace);
 		_chromaCpuTintApplied = false;
 		if (!coveredByAlbum && !_clearSurface && (!useGlass || !TryDrawLiquidGlassSurface(canvas, islandPath, pathBounds, cornerRadius, notchFlare)) &&
 			(chromaFinish is null || !TryDrawChromaSurface(canvas, islandPath, pathBounds, cornerRadius, notchFlare, chromaFinish, controller, showMedia, showIdleFace, mediaBranch)))
@@ -155,11 +156,11 @@ public sealed partial class IslandRenderer
 		bool chromaClipSkipped = false;
 		bool stableTopMedia = islandPath is null && !IsSideDocked() && mediaBranch && showMedia &&
 			!controller.IsFadingOutPanel && controller.Presence >= 0.999f &&
-			controller.HudProgress <= 0.001f && !showIdleFace && !IsTrackFlipActive();
+			controller.HudProgress <= 0.001f && !showIdleFace && !_painters.Media.IsTrackFlipActive();
 		bool stableExpandedMedia = drawPanel && controller.Mode == IslandMode.Expanded &&
 			controller.CurrentPanel == CardPanel.Media && controller.ExpandedOpacity >= 0.999f &&
 			controller.CompactOpacity <= 0.001f && controller.Expansion >= 0.999f &&
-			_playingAmount >= 0.999f && GetPausedArtworkDimming(controller) <= 0.003f && !primaryTransition;
+			_painters.Media.PlayingAmount >= 0.999f && _painters.Media.GetPausedArtworkDimming(mediaState) <= 0.003f && !primaryTransition;
 		bool stableCompactMedia = !drawPanel && controller.Mode == IslandMode.Compact &&
 			controller.CurrentPanel == CardPanel.Media && controller.Expansion <= 0.001f &&
 			controller.CompactOpacity >= 0.999f && !primaryTransition;
@@ -167,20 +168,20 @@ public sealed partial class IslandRenderer
 		{
 			if (coveredByAlbum && stableExpandedMedia)
 			{
-				roundedCompositeDrawn = TryDrawRoundedMediaComposite(canvas, islandBounds, controller, cornerRadius);
+				roundedCompositeDrawn = _painters.Media.TryDrawRoundedMediaComposite(canvas, islandBounds, mediaState, cornerRadius);
 			}
 			else if (coveredByAlbum && stableCompactMedia)
 			{
-				roundedAlbumDrawn = TryDrawRoundedAlbumSnapshot(canvas, islandBounds, controller, cornerRadius);
+				roundedAlbumDrawn = _painters.Media.TryDrawRoundedAlbumSnapshot(canvas, islandBounds, mediaState, cornerRadius);
 			}
 			else if (!coveredByAlbum && (stableExpandedMedia || stableCompactMedia) &&
-				!useGlass && chromaFinish is null && !_clearSurface && _albumBackgroundAmount <= 0.001f &&
+				!useGlass && chromaFinish is null && !_clearSurface && _painters.Media.AlbumBackgroundAmount <= 0.001f &&
 				Theme.Name is "black" or "pureblack" or "purewhite" or "graphite")
 			{
 				plainClipSkipped = true;
 			}
 			else if (canvas.Context == null && chromaFinish is not null && stableExpandedMedia &&
-				(_chromaCpuTintApplied || !_backdropPaletteInitialized || _musicCardArtwork is null))
+				(_chromaCpuTintApplied || !_painters.Media.BackdropPaletteInitialized || _painters.Media.MusicCardArtwork is null))
 			{
 				chromaClipSkipped = true;
 			}
@@ -211,15 +212,15 @@ public sealed partial class IslandRenderer
 				float artworkOpacity = FadeWeight.Compute(showIdleFace, expandedMedia, showMedia, controller.Expansion, controller.CompactOpacity, controller.HudProgress);
 				if (roundedCompositeDrawn)
 				{
-					_mediaCompositeApplied = true;
+					_painters.Media.MediaCompositeApplied = true;
 				}
 				else if (roundedAlbumDrawn || plainClipSkipped)
 				{
-					_mediaCompositeApplied = false;
+					_painters.Media.MediaCompositeApplied = false;
 				}
 				else if (expandedMedia)
 				{
-					DrawAlbumBackdrop(canvas, islandBounds, controller, true, showIdleFace);
+					_painters.Media.DrawAlbumBackdrop(canvas, islandBounds, mediaState, true, showIdleFace, _chromaCpuTintApplied);
 				}
 				else if (mediaPrimaryWeight > 0.001f && controller.CompactOpacity > 0.001f)
 				{
@@ -229,18 +230,19 @@ public sealed partial class IslandRenderer
 						_presenceLayerPaint.Color = new SKColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, (byte)Math.Clamp((int)MathF.Round(mediaPrimaryWeight * 255f), 0, 255));
 						canvas.SaveLayer(_presenceLayerPaint);
 					}
-					DrawAlbumBackdrop(canvas, islandBounds, controller, false, showIdleFace);
+					_painters.Media.DrawAlbumBackdrop(canvas, islandBounds, mediaState, false, showIdleFace, _chromaCpuTintApplied);
 					canvas.RestoreToCount(backdropSave);
 				}
 				if (artworkOpacity > 0.001f)
 				{
 					float visibleArtwork = expandedMedia ? artworkOpacity : artworkOpacity * mediaPrimaryWeight;
 					if (visibleArtwork > 0.001f)
-						DrawArtwork(canvas, islandBounds, controller, artwork, visibleArtwork);
+						_painters.Media.DrawArtwork(canvas, islandBounds, mediaState, artwork, visibleArtwork);
 				}
 				if (expandedMedia)
 				{
-					DrawExpandedMedia(canvas, panelBounds, GetAlbumArtworkBounds(islandBounds, controller), controller.ExpandedOpacity, media, now);
+					_painters.Media.DrawExpandedMedia(canvas, panelBounds,
+						MediaPainter.GetAlbumArtworkBounds(islandBounds, mediaState), controller.ExpandedOpacity, media, now);
 				}
 			}
 			if (controller.CompactOpacity > 0.001f && controller.HudProgress < 0.999f)

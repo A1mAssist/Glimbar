@@ -4,10 +4,48 @@ using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class MediaPainter
 {
+	private string _measuredTrackTitle = "";
+	private float _measuredTrackWidth;
+	private readonly Lazy<SKPath> _previousTrackPath = new Lazy<SKPath>(() => SKPath.ParseSvgPathData("M11 12 20 5.5v13zM2.5 12 11 5.5v13z"));
+	private readonly Lazy<SKPath> _nextTrackPath = new Lazy<SKPath>(() => SKPath.ParseSvgPathData("M13 12 4 5.5v13zM21.5 12 13 5.5v13z"));
+	private static readonly SKPoint[][] PauseIconPoints = new SKPoint[2][]
+	{
+		new SKPoint[4]
+		{
+			new SKPoint(6f, 4.5f),
+			new SKPoint(10.5f, 4.5f),
+			new SKPoint(10.5f, 19.5f),
+			new SKPoint(6f, 19.5f)
+		},
+		new SKPoint[4]
+		{
+			new SKPoint(13.5f, 4.5f),
+			new SKPoint(18f, 4.5f),
+			new SKPoint(18f, 19.5f),
+			new SKPoint(13.5f, 19.5f)
+		}
+	};
+	private static readonly SKPoint[][] PlayIconPoints = new SKPoint[2][]
+	{
+		new SKPoint[4]
+		{
+			new SKPoint(6.5f, 3.8f),
+			new SKPoint(13f, 7.9f),
+			new SKPoint(13f, 16.1f),
+			new SKPoint(6.5f, 20.2f)
+		},
+		new SKPoint[4]
+		{
+			new SKPoint(13f, 7.9f),
+			new SKPoint(20f, 12f),
+			new SKPoint(20f, 12f),
+			new SKPoint(13f, 16.1f)
+		}
+	};
 	private SKPaint? _transportPaint;
 	private SKPath? _playPauseIcon;
 	private SKPathBuilder? _playPauseBuilder;
@@ -38,7 +76,19 @@ public sealed partial class IslandRenderer
 	private ExpandedMediaChromeKey? _expandedMediaChromeSnapshotKey;
 	private ExpandedMediaChromeKey? _expandedMediaChromePendingKey;
 
-	private void DrawExpandedMedia(SKCanvas canvas, SKRect bounds, SKRect artworkBounds, float opacity, MediaSnapshot media, DateTimeOffset now)
+	internal string MeasuredTrackTitle
+	{
+		get => _measuredTrackTitle;
+		set => _measuredTrackTitle = value;
+	}
+
+	internal float MeasuredTrackWidth
+	{
+		get => _measuredTrackWidth;
+		set => _measuredTrackWidth = value;
+	}
+
+	internal void DrawExpandedMedia(SKCanvas canvas, SKRect bounds, SKRect artworkBounds, float opacity, MediaSnapshot media, DateTimeOffset now)
 	{
 		SKPoint? pointer = GetPanelPointer();
 		RegisterHit(IslandHit.MusicSource, artworkBounds);
@@ -103,7 +153,7 @@ public sealed partial class IslandRenderer
 		DrawRoundRect(canvas, rect, ScaleByPanelFactor(8f * scale), _fillPaint);
 		if (sourceIcon != null)
 		{
-			canvas.DrawImage(sourceIcon, SKRect.Inflate(rect, -3f * scale, -3f * scale), _mipmapSampling,
+			canvas.DrawImage(sourceIcon, SKRect.Inflate(rect, -3f * scale, -3f * scale), MipmapSampling,
 				GetSolidPaintForColor(SKColors.White.WithAlpha(alpha)));
 		}
 		else
@@ -166,7 +216,7 @@ public sealed partial class IslandRenderer
 		SKImage? sourceIcon = MediaSourceIcon;
 		if (sourceIcon != null)
 		{
-			target.DrawImage(sourceIcon, SKRect.Inflate(rect, -3f * scale, -3f * scale), _mipmapSampling,
+			target.DrawImage(sourceIcon, SKRect.Inflate(rect, -3f * scale, -3f * scale), MipmapSampling,
 				GetSolidPaintForColor(iconColor));
 		}
 		else
@@ -216,7 +266,7 @@ public sealed partial class IslandRenderer
 			_measuredTrackTitle = title;
 			_measuredTrackWidth = MeasureTextWidth(_titleFont, title);
 		}
-		SKColor titleColor = GetTrackTitleColor().WithAlpha((byte)(255f * opacity));
+		SKColor titleColor = GetForegroundColor().WithAlpha((byte)(255f * opacity));
 		SKColor artistColor = _albumTextColor.WithAlpha((byte)(_albumTextColor.Alpha * opacity));
 		_textPaint.Color = titleColor;
 		DrawScrollingTrackTitle(canvas, title, left, bounds.Top + 60f + offset, width);
@@ -238,21 +288,6 @@ public sealed partial class IslandRenderer
 			SKTextAlign.Left, _bodyFont, _textPaint);
 	}
 
-	private bool IsHitAnimationIdle(IslandHit kind)
-	{
-		if (_hoverAmounts.TryGetValue((kind, 0), out float hover) && hover > 0.001f)
-			return false;
-		if (_pressAmounts.TryGetValue((kind, 0), out float press) && press > 0.001f)
-			return false;
-		if (!ReduceMotion && _hitAnimationTimes.TryGetValue(kind, out double startedAt))
-		{
-			float elapsed = (float)(_animationClock - startedAt);
-			if (elapsed is >= 0f and <= 0.45f)
-				return false;
-		}
-		return true;
-	}
-
 	private bool IsExpandedMediaChromeStatic(SKRect bounds, MediaSnapshot media, SKPoint? pointer)
 	{
 		float playingTarget = media.IsPlaying ? 1f : 0f;
@@ -266,8 +301,8 @@ public sealed partial class IslandRenderer
 		SKRect nextButton = SKRect.Create(playPauseButton.Right + 4f, transportCenterY - 18f, 36f, 36f);
 		if (IsPointInRect(pointer, previousButton) || IsPointInRect(pointer, playPauseButton) ||
 			IsPointInRect(pointer, nextButton) ||
-			!IsHitAnimationIdle(IslandHit.Previous) || !IsHitAnimationIdle(IslandHit.PlayPause) ||
-			!IsHitAnimationIdle(IslandHit.Next))
+			!Context.IsHitAnimationIdle(IslandHit.Previous) || !Context.IsHitAnimationIdle(IslandHit.PlayPause) ||
+			!Context.IsHitAnimationIdle(IslandHit.Next))
 			return false;
 		MusicVolume volume = MusicVolume;
 		bool showLyrics = media.HasSession && (HasLyrics || IsLyricsDrawerOpen);
@@ -279,7 +314,7 @@ public sealed partial class IslandRenderer
 			if (showLyrics)
 			{
 				SKRect lyricsButton = SKRect.Create(left, centerY - 11f, 24f, 22f);
-				if (IsPointInRect(pointer, lyricsButton) || !IsHitAnimationIdle(IslandHit.Lyrics))
+				if (IsPointInRect(pointer, lyricsButton) || !Context.IsHitAnimationIdle(IslandHit.Lyrics))
 					return false;
 				left = lyricsButton.Right + 10f;
 			}
@@ -290,7 +325,7 @@ public sealed partial class IslandRenderer
 				SKRect sliderHit = new SKRect(slider.Left - 7f, centerY - 9f, slider.Right + 7f, centerY + 9f);
 				if (IsPointInRect(pointer, SKRect.Inflate(muteButton, 3f, 2f)) ||
 					IsPointInRect(pointer, sliderHit) ||
-					!IsHitAnimationIdle(IslandHit.MusicMute) || !IsHitAnimationIdle(IslandHit.MusicVolume) ||
+					!Context.IsHitAnimationIdle(IslandHit.MusicMute) || !Context.IsHitAnimationIdle(IslandHit.MusicVolume) ||
 					PressedHit.Kind == IslandHit.MusicVolume || volume.ShownUntil > _animationClock)
 					return false;
 			}
@@ -527,7 +562,7 @@ public sealed partial class IslandRenderer
 		SKRect playPauseButton = SKRect.Create(previousButton.Right + 4f, centerY - 24f, 48f, 48f);
 		SKRect nextButton = SKRect.Create(playPauseButton.Right + 4f, centerY - 18f, 36f, 36f);
 		float hover = GetHitAlpha(IslandHit.PlayPause, IsPointInRect(pointer, playPauseButton));
-		float press = GetHitScale(IslandHit.PlayPause, IsPressedHit(IslandHit.PlayPause, pointer, playPauseButton) || GetPressBounce(IslandHit.PlayPause) > 0.3f);
+		float press = GetHitScale(IslandHit.PlayPause, IsPressedHit(IslandHit.PlayPause, pointer, playPauseButton) || Context.GetPressBounce(IslandHit.PlayPause) > 0.3f);
 		if (opacity >= 0.999f && hover <= 0.001f && press <= 0.001f &&
 			IsSkipButtonIdle(previousButton, IslandHit.Previous, media.CanSkipPrevious, pointer) &&
 			IsSkipButtonIdle(nextButton, IslandHit.Next, media.CanSkipNext, pointer) &&
@@ -552,7 +587,7 @@ public sealed partial class IslandRenderer
 	private bool IsSkipButtonIdle(SKRect bounds, IslandHit hit, bool enabled, SKPoint? pointer)
 	{
 		float hover = enabled ? GetHitAlpha(hit, IsPointInRect(pointer, bounds)) : GetHitAlpha(hit, false);
-		return hover <= 0.001f && GetPressBounce(hit) == 0f;
+		return hover <= 0.001f && Context.GetPressBounce(hit) == 0f;
 	}
 
 	private void DrawTransportControlsStatic(SKCanvas canvas, SKRect bounds, MediaSnapshot media, float opacity)
@@ -645,7 +680,7 @@ public sealed partial class IslandRenderer
 	private void DrawSkipButton(SKCanvas canvas, SKRect bounds, IslandHit hit, bool enabled, int direction, float opacity, SKPoint? pointer)
 	{
 		float hover = (enabled ? GetHitAlpha(hit, IsPointInRect(pointer, bounds)) : GetHitAlpha(hit, false));
-		float bounce = GetPressBounce(hit) * 7f * (float)direction;
+		float bounce = Context.GetPressBounce(hit) * 7f * (float)direction;
 		DrawSkipButtonVisual(canvas, bounds, enabled, direction, opacity, hover, bounce);
 		RegisterHit(hit, bounds);
 	}
@@ -716,5 +751,35 @@ public sealed partial class IslandRenderer
 			builder.Close();
 		}
 		return builder.Detach();
+	}
+
+	private void DisposePlaybackResources()
+	{
+		_transportPaint?.Dispose();
+		_transportPaint = null;
+		_playPauseIcon?.Dispose();
+		_playPauseIcon = null;
+		_playPauseBuilder?.Dispose();
+		_playPauseBuilder = null;
+		_titleFadePaint?.Dispose();
+		_titleFadePaint = null;
+		_titleFadeShader?.Dispose();
+		_titleFadeShader = null;
+		_mediaBadgeSnapshot?.Dispose();
+		_mediaBadgeSnapshot = null;
+		_mediaBadgeSnapshotKey = null;
+		_mediaBadgePendingKey = null;
+		_transportSnapshot?.Dispose();
+		_transportSnapshot = null;
+		_transportSnapshotKey = null;
+		_transportPendingKey = null;
+		_expandedMediaChromeSnapshot?.Dispose();
+		_expandedMediaChromeSnapshot = null;
+		_expandedMediaChromeSnapshotKey = null;
+		_expandedMediaChromePendingKey = null;
+		if (_previousTrackPath.IsValueCreated)
+			_previousTrackPath.Value.Dispose();
+		if (_nextTrackPath.IsValueCreated)
+			_nextTrackPath.Value.Dispose();
 	}
 }

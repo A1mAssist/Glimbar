@@ -4,10 +4,11 @@ using Glimbar.Scene;
 using Glimbar.Core.Media.Lyrics;
 using SkiaSharp;
 using Glimbar.Services.Integrations;
+using BarFrame = Glimbar.Rendering.IslandRenderer.BarFrame;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class MediaPainter
 {
 	private struct TimelineLabel
 	{
@@ -50,15 +51,7 @@ public sealed partial class IslandRenderer
 		SKColor color = _albumAccentColor.WithAlpha((byte)(255f * opacity));
 		float seconds = (ReduceMotion ? 0f : ((float)_animationClock));
 		BarFrame frame = new BarFrame(canvas, left, width, centerY, progress, head, color, seconds, hover, hoverX, opacity);
-		switch (LyricStyleCatalog.NormalizeStyle(ProgressBarStyle))
-		{
-			case "pixels": DrawPixelProgress(frame); break;
-			case "comet": DrawCometProgress(frame, media.IsPlaying); break;
-			case "shape": DrawShapeProgress(frame, media.Title); break;
-			case "simple": DrawSimpleProgress(frame); break;
-			case "hearts": DrawHeartProgress(frame); break;
-			default: DrawWaveProgress(frame); break;
-		}
+		Context.DrawProgressStyle(frame, LyricStyleCatalog.NormalizeStyle(ProgressBarStyle), media.Title, media.IsPlaying);
 		_textPaint.Color = GetMutedTextColor(160, opacity);
 		TimeSpan elapsed = ((dragging && timeline.HasDuration) ? (timeline.Duration * progress) : position);
 		DrawText(canvas, _elapsedLabel.Format(elapsed), left, bounds.Top + 153f, SKTextAlign.Left, _monoCaptionFont, _textPaint);
@@ -81,8 +74,9 @@ public sealed partial class IslandRenderer
 		canvas.DrawRoundRect(SKRect.Create(x, y, width, height), radius, radius, _fillPaint);
 	}
 
-	private SKColor GetProgressTrackColor(byte alpha, float opacity)
+	internal SKColor GetProgressTrackColor(byte alpha, float opacity)
 	{
 		return GetContrastColor().WithAlpha((byte)(alpha * opacity));
 	}
+
 }

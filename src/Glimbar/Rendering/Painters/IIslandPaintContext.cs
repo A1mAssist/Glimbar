@@ -67,4 +67,6 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	void DrawGlassHighlightRect(SKCanvas canvas, SKRect bounds, float radius, bool isWidget = false);
 	float DrawActionButton(SKCanvas canvas, float left, float centerY, string label, GlimbarIcon? icon, bool primary, IslandHit hit, float opacity, SKPoint? pointer);
 	float DrawIconButton(SKCanvas canvas, float left, float centerY, GlimbarIcon icon, IslandHit hit, float opacity, SKPoint? pointer, bool selected = false);
+	void DrawProgressStyle(IslandRenderer.BarFrame frame, string style, string title, bool playing);
+	bool IsHitAnimationIdle(IslandHit kind);
 }
