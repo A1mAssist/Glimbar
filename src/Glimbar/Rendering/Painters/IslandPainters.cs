@@ -28,6 +28,7 @@ internal sealed class IslandPainters
 	internal CapturesPainter Captures { get; }
 	internal ScrollingPainter Scrolling { get; }
 	internal ClipboardPainter Clipboard { get; }
+	internal NotificationPainter Notification { get; }
 	internal NetworkWidgetPainter Network { get; }
 	internal CurrencyWidgetPainter Currency { get; }
 	internal BatteryWidgetPainter Battery { get; }
@@ -58,6 +59,7 @@ internal sealed class IslandPainters
 		Captures = new CapturesPainter(context);
 		Scrolling = new ScrollingPainter(context);
 		Clipboard = new ClipboardPainter(context, Scrolling);
+		Notification = new NotificationPainter(context, Scrolling, Agents);
 		Network = new NetworkWidgetPainter(context);
 		Currency = new CurrencyWidgetPainter(context);
 		Battery = new BatteryWidgetPainter(context);
@@ -85,6 +87,7 @@ internal sealed class IslandPainters
 		_lifecycle.Add(Captures);
 		_lifecycle.Add(Scrolling);
 		_lifecycle.Add(Clipboard);
+		_lifecycle.Add(Notification);
 		_lifecycle.Add(Network);
 		_lifecycle.Add(Currency);
 		_lifecycle.Add(Battery);

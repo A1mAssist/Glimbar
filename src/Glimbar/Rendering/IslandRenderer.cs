@@ -214,12 +214,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private static readonly Lazy<SKImage?> WelcomeLogo = new(LoadWelcomeLogo);
 
-	private NotificationItem? _previousNotification;
-
-	private int _previousNotificationIndex;
-
-	private float _notificationSlide;
-
 	private readonly ConditionalWeakTable<SKImage, StrongBox<SKColor>> _imageTintCache = new ConditionalWeakTable<SKImage, StrongBox<SKColor>>();
 
 	private bool _renderingWidget;
@@ -364,40 +358,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private SKFont? _mediaCaptionFont;
 
-	private readonly HashSet<NoticeEntry> _collapsedNoticeStacks = new HashSet<NoticeEntry>(ReferenceEqualityComparer.Instance);
-
-	private readonly Dictionary<string, (NoticeEntry Shown, int Position, double Since, int Direction)> _noticeStackTransitions = new Dictionary<string, (NoticeEntry, int, double, int)>(StringComparer.Ordinal);
-
-	public bool NoticeClockTime { get; set; }
-
-	private double _lastNoticeFrameTime = double.NegativeInfinity;
-
-	private DateTimeOffset _lastNoticeViewTime = DateTimeOffset.MinValue;
-
-	private DateTimeOffset _noticesSeenThrough = DateTimeOffset.MinValue;
-
-	private float _animatedNoticeScroll = float.NaN;
-
-	private readonly Dictionary<NoticeEntry, float> _noticeHeights = new Dictionary<NoticeEntry, float>(ReferenceEqualityComparer.Instance);
-
-	private readonly HashSet<NoticeEntry> _truncatedNotices = new HashSet<NoticeEntry>(ReferenceEqualityComparer.Instance);
-
-	private float _noticeViewportWidth;
-
-	private SKRect _noticeScrollTrack;
-
-	private static readonly SKColor[] NoticeIconPalette = new SKColor[8]
-	{
-		new SKColor(10, 132, byte.MaxValue),
-		new SKColor(48, 209, 88),
-		new SKColor(byte.MaxValue, 159, 10),
-		new SKColor(191, 90, 242),
-		new SKColor(byte.MaxValue, 55, 95),
-		new SKColor(100, 210, byte.MaxValue),
-		new SKColor(byte.MaxValue, 214, 10),
-		new SKColor(94, 92, 230)
-	};
-
 	private static SKColor SubtleWhite => IslandPaintColors.SubtleWhite;
 
 	private static SKColor TranslucentWhite => IslandPaintColors.TranslucentWhite;
@@ -496,7 +456,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	public StripBackground OverlayBackground { get; set; }
 	public bool NeedsRedraw { get; private set; }
 	public string AnimationRequester { get; private set; } = "";
-	public (float Content, float Viewport) NoticeScrollMetrics { get; private set; }
+	public (float Content, float Viewport) NoticeScrollMetrics => _painters.Notification.NoticeScrollMetrics;
 	public int ProxyVisibleRows => _painters.Proxy.VisibleRows;
 	public int ProxyNodeCount => _painters.Proxy.NodeCount;
 	internal bool ProxyModeAnimating => _painters.Proxy.ModeAnimating;
@@ -504,6 +464,32 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	public int ProxyScrollOffset(float pointerY, int currentOffset) =>
 		_painters.Proxy.ScrollOffset(ToPanelPoint(0f, pointerY).Y, currentOffset);
+
+	public bool NoticeClockTime
+	{
+		get => _painters.Notification.NoticeClockTime;
+		set => _painters.Notification.NoticeClockTime = value;
+	}
+
+	public bool HasTruncatedNoticeText(NoticeEntry entry) => _painters.Notification.HasTruncatedNoticeText(entry);
+
+	public bool IsCollapsedNoticeStack(NoticeEntry entry) => _painters.Notification.IsCollapsedNoticeStack(entry);
+
+	public float? GetExpandedNoticeOffset(NoticeEntry entry, float offset) => _painters.Notification.GetExpandedNoticeOffset(entry, offset);
+
+	public float DragNoticeScroll(float pressY, float pointerY, float initialOffset) =>
+		_painters.Notification.DragNoticeScroll(ToPanelDistance(pointerY - pressY), initialOffset);
+
+	public float PageNoticeScroll(float pointerY, float currentOffset) =>
+		_painters.Notification.PageNoticeScroll(ToPanelPoint(0f, pointerY).Y, currentOffset);
+
+	internal void DrawNoticePanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content) =>
+		_painters.Notification.DrawNoticePanel(canvas, bounds, opacity, content);
+
+	private void DrawNotificationHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud) =>
+		_painters.Notification.DrawNotificationHud(canvas, bounds, opacity, hud);
+
+	private void ClearNoticeIconGradientShaders() => _painters.Notification.ClearNoticeIconGradientShaders();
 
 	ThemePalette IIslandPaintContext.Theme => Theme;
 	SKFont IIslandPaintContext.MonoTitleFont => _monoTitleFont;

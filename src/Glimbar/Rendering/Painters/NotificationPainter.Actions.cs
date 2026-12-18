@@ -1,11 +1,11 @@
-using Glimbar.Windowing;
-using Glimbar.Scene;
 using Glimbar.Platform.Windows;
+using Glimbar.Scene;
+using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class NotificationPainter
 {
 	private void DrawNoticeHeader(SKCanvas canvas, SKRect bounds, SKRect viewport, NoticeEntry entry, int index, int count, float opacity, SKPoint? pointer)
 	{
@@ -116,7 +116,7 @@ public sealed partial class IslandRenderer
 			canvas.Save();
 			float scale = 1f - 0.04f * press;
 			canvas.Scale(scale, scale, button.MidX, button.MidY);
-			_fillPaint.Color = BlendColor(Theme.Pill, GetContrastColor(), 0.16f + 0.08f * hover).WithAlpha((byte)(255f * opacity));
+			_fillPaint.Color = IslandPaintColors.Blend(Theme.Pill, GetContrastColor(), 0.16f + 0.08f * hover).WithAlpha((byte)(255f * opacity));
 			DrawRoundRect(canvas, button, ScaleByPanelFactor(button.Height / 2f), _fillPaint);
 			_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
 			DrawText(canvas, label, button.MidX, button.MidY + 4f, SKTextAlign.Center, _captionFont, _textPaint);

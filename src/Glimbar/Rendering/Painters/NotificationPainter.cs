@@ -1,15 +1,26 @@
 using System;
+using System.Collections.Generic;
 using Glimbar.Core.Agents;
 using Glimbar.Platform.Windows;
-using Glimbar.Rendering.Painters;
 using Glimbar.Scene;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class NotificationPainter(IIslandPaintContext context, ScrollingPainter scrolling, AgentsPainter agents) : IslandPainterBase(context)
 {
-	private void DrawNotificationHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)
+	private readonly ScrollingPainter _scrolling = scrolling;
+	private readonly AgentsPainter _agents = agents;
+	private readonly Dictionary<(SKRect Bounds, SKColor Top, SKColor Bottom), SKShader> _noticeIconGradientShaders = new();
+	private NotificationItem? _previousNotification;
+	private int _previousNotificationIndex;
+	private float _notificationSlide;
+
+	internal bool NoticeClockTime { get; set; }
+
+	internal (float Content, float Viewport) NoticeScrollMetrics { get; private set; }
+
+	internal void DrawNotificationHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)
 	{
 		NotificationItem? notification = hud.Notification;
 		if (notification is null)
@@ -48,7 +59,7 @@ public sealed partial class IslandRenderer
 		_notificationSlide = EaseValueTowardsTarget(_notificationSlide, 0f, 16f, deltaSeconds);
 		if (MathF.Abs(_notificationSlide) > 0.01f)
 		{
-			NeedsRedraw = true;
+			RequestRedraw();
 		}
 		else
 		{
@@ -109,7 +120,7 @@ public sealed partial class IslandRenderer
 		{
 			canvas.Save();
 			ClipRoundRect(canvas, iconBounds, iconRadius);
-			canvas.DrawImage(notification.Icon, GetAspectFillRect(notification.Icon, iconBounds), _mipmapSampling, GetSolidPaintForColor(GetForegroundColor().WithAlpha(alpha)));
+			canvas.DrawImage(notification.Icon, GetAspectFillRect(notification.Icon, iconBounds), MipmapSampling, GetSolidPaintForColor(GetForegroundColor().WithAlpha(alpha)));
 			canvas.Restore();
 		}
 		else
@@ -118,7 +129,7 @@ public sealed partial class IslandRenderer
 			DrawRoundRect(canvas, iconBounds, iconRadius, _fillPaint);
 			if (GetNoticeAgentKind(notification.Glyph) is AgentKind agentKind)
 			{
-				_painters.Agents.DrawAgentBrandGlyph(canvas, agentKind, iconBounds.MidX, iconBounds.MidY, iconSize * 0.54f, AgentsPainter.GetAgentKindColor(agentKind).WithAlpha(alpha));
+				_agents.DrawAgentBrandGlyph(canvas, agentKind, iconBounds.MidX, iconBounds.MidY, iconSize * 0.54f, AgentsPainter.GetAgentKindColor(agentKind).WithAlpha(alpha));
 			}
 			else if (notification.Glyph != NoticeGlyph.None)
 			{
@@ -157,4 +168,6 @@ public sealed partial class IslandRenderer
 		DrawText(canvas, actionLabel, left, baseline, SKTextAlign.Left, _captionFont, _textPaint);
 		RegisterHit(hit, SKRect.Create(left - 8f, panelBounds.Bottom - 20f, actionWidth + 16f, 18f));
 	}
+
+	internal override void DisposeResources() => ClearNoticeIconGradientShaders();
 }

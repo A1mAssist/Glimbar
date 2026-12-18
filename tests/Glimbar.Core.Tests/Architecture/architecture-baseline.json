@@ -122,13 +122,6 @@
       "IslandRenderer.MediaPlayback.cs",
       "IslandRenderer.MediaTimeline.cs",
       "IslandRenderer.MusicWidgets.cs",
-      "IslandRenderer.NoticeActions.cs",
-      "IslandRenderer.NoticeCard.cs",
-      "IslandRenderer.NoticeIcons.cs",
-      "IslandRenderer.NoticePanel.cs",
-      "IslandRenderer.NoticeScroll.cs",
-      "IslandRenderer.NotificationHud.cs",
-      "IslandRenderer.OpenNotice.cs",
       "IslandRenderer.Palette.cs",
       "IslandRenderer.PanelTabs.cs",
       "IslandRenderer.ProgressStyles.cs",
@@ -158,9 +151,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 298,
-      "methods": 458,
-      "nonEmptyLines": 9091
+      "fields": 281,
+      "methods": 425,
+      "nonEmptyLines": 8282
     }
   }
 }

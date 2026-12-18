@@ -1,13 +1,13 @@
 using System.Collections.Generic;
-using Glimbar.Scene;
-using Glimbar.Platform.Windows;
-using Glimbar.Core.Media.Lyrics;
-using SkiaSharp;
 using Glimbar.Core.Clipboard;
+using Glimbar.Core.Media.Lyrics;
+using Glimbar.Platform.Windows;
+using Glimbar.Scene;
+using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class NotificationPainter
 {
 	private static IReadOnlyList<NoticeRow> BuildNoticeRows(PanelContent content)
 	{
@@ -35,11 +35,11 @@ public sealed partial class IslandRenderer
 		RegisterHit(IslandHit.NoticeScrollbar, hit);
 	}
 
-	public bool HasTruncatedNoticeText(NoticeEntry entry) => _truncatedNotices.Contains(entry);
+	internal bool HasTruncatedNoticeText(NoticeEntry entry) => _truncatedNotices.Contains(entry);
 
-	public bool IsCollapsedNoticeStack(NoticeEntry entry) => _collapsedNoticeStacks.Contains(entry);
+	internal bool IsCollapsedNoticeStack(NoticeEntry entry) => _collapsedNoticeStacks.Contains(entry);
 
-	public float? GetExpandedNoticeOffset(NoticeEntry entry, float offset)
+	internal float? GetExpandedNoticeOffset(NoticeEntry entry, float offset)
 	{
 		float viewport = NoticeScrollMetrics.Viewport;
 		float top = 0, selectedTop = -1, selectedBottom = 0;
@@ -58,20 +58,19 @@ public sealed partial class IslandRenderer
 		return selectedTop < 0 ? null : ScrollGeometry.EnsureVisible(offset, selectedTop, selectedBottom, top - NoticeGap, viewport);
 	}
 
-	public float DragNoticeScroll(float pressY, float pointerY, float initialOffset)
+	internal float DragNoticeScroll(float distance, float initialOffset)
 	{
 		var (content, viewport) = NoticeScrollMetrics;
-		float distance = ToPanelDistance(pointerY - pressY);
 		return ScrollGeometry.ApplyDrag(initialOffset, distance, content, viewport, _noticeScrollTrack.Height, 18f);
 	}
 
-	public float PageNoticeScroll(float pointerY, float currentOffset)
+	internal float PageNoticeScroll(float panelY, float currentOffset)
 	{
 		if (_noticeScrollTrack.IsEmpty)
 			return currentOffset;
 
 		var (content, viewport) = NoticeScrollMetrics;
-		float y = ToPanelPoint(0, pointerY).Y - _noticeScrollTrack.Top;
+		float y = panelY - _noticeScrollTrack.Top;
 		var thumb = ScrollGeometry.GetThumb(currentOffset, content, viewport, _noticeScrollTrack.Height, 18f);
 		if (y < thumb.Start || y > thumb.Start + thumb.Length)
 			return ScrollGeometry.Page(currentOffset, y > thumb.Start, content, viewport);
