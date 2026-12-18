@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -7,6 +8,7 @@ using Glimbar.App.Features.Capture;
 using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Diagnostics;
 using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Loop;
 using Glimbar.App.Features.Start;
 using Glimbar.App.Features.Tray;
 using Glimbar.App.Runtime;
@@ -30,16 +32,10 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	private const double HiddenTaskbarMaintenanceSeconds = 1.0;
 
 	private readonly RuntimeSettingsStore _settingsStore;
-	private readonly Func<double> _nowSeconds;
-	private readonly Action _invalidateIsland;
+	private readonly Stopwatch _uptimeStopwatch;
 	private readonly Action<Action> _postToMainThread;
-	private readonly Func<IReadOnlyList<IslandWindow>> _islandWindows;
-	private readonly Func<IslandWindow> _islandWindow;
+	private readonly IReadOnlyList<IslandWindow> _islandWindows;
   private readonly StartMenuService _startMenu;
-	private readonly Func<PixelPoint> _loopCursor;
-	private readonly Func<bool> _loopCursorValid;
-	private readonly Func<nint> _loopForegroundWindow;
-	private readonly Func<nint> _getLoopForeignForegroundWindow;
 	private readonly TaskbarInputCoordinator _taskbarInput;
 	// These collaborators are built later in composition and read the coordinator back lazily, so they attach after construction.
 	private QuickSettingsCoordinator _quickSettings = null!;
@@ -55,6 +51,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
   private DisplayCoordinator _display = null!;
   private PerformanceDiagnosticsCoordinator _performance = null!;
   private CardRecorderCoordinator _cardRecorder = null!;
+	private FrameLoopCoordinator _frameLoop = null!;
 
 	private TaskbarOverlayController? _primaryTaskbarOverlay;
 	private readonly List<TaskbarOverlayController> _secondaryTaskbarOverlays = new List<TaskbarOverlayController>();
@@ -88,29 +85,17 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	internal TaskbarOverlayCoordinator(
 		RuntimeSettingsStore settingsStore,
-		Func<double> nowSeconds,
-		Action invalidateIsland,
+		Stopwatch uptimeStopwatch,
 		Action<Action> postToMainThread,
-		Func<IReadOnlyList<IslandWindow>> islandWindows,
-		Func<IslandWindow> islandWindow,
+		IReadOnlyList<IslandWindow> islandWindows,
     StartMenuService startMenu,
-		Func<PixelPoint> loopCursor,
-		Func<bool> loopCursorValid,
-		Func<nint> loopForegroundWindow,
-		Func<nint> getLoopForeignForegroundWindow,
 		TaskbarInputCoordinator taskbarInput)
 	{
 		_settingsStore = settingsStore;
-		_nowSeconds = nowSeconds;
-		_invalidateIsland = invalidateIsland;
+		_uptimeStopwatch = uptimeStopwatch;
 		_postToMainThread = postToMainThread;
 		_islandWindows = islandWindows;
-		_islandWindow = islandWindow;
     _startMenu = startMenu;
-		_loopCursor = loopCursor;
-		_loopCursorValid = loopCursorValid;
-		_loopForegroundWindow = loopForegroundWindow;
-		_getLoopForeignForegroundWindow = getLoopForeignForegroundWindow;
 		_taskbarInput = taskbarInput;
 	}
 
@@ -143,6 +128,10 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
     _performance = performance;
     _cardRecorder = cardRecorder;
 	}
+
+	internal void AttachFrameLoop(FrameLoopCoordinator frameLoop) => _frameLoop = frameLoop;
+
+	private void InvalidateIsland() => _display.InvalidateIsland();
 
 	private AppSettings _settings => _settingsStore.Current;
 	private TaskbarSceneCoordinator TaskbarScenes => _scenes;
@@ -214,7 +203,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			item.UpdateOverlayBounds();
 		}
 		_taskbarGuardChangeCount++;
-		double totalSeconds = _nowSeconds();
+		double totalSeconds = _uptimeStopwatch.Elapsed.TotalSeconds;
 		if (!(totalSeconds - _lastTaskbarGuardTick < 60.0))
 		{
 			_lastTaskbarGuardTick = totalSeconds;
@@ -275,7 +264,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			if (_networkStatusMonitor == null)
 			{
 				_networkStatusMonitor = new NetworkStatusMonitor();
-				_networkStatusMonitor.NetworkChanged += _invalidateIsland;
+				_networkStatusMonitor.NetworkChanged += InvalidateIsland;
 			}
 			(_taskbarShellHost = GetOrCreateTaskbarShellHost((int)MathF.Round(24f * overlay.DpiScale))).SetTrayPlacement(overlay.StripScreenBounds, overlay.IslandSide);
 			_barInputs = null;
@@ -325,7 +314,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		overlay.DisplayChanged += TickTaskbarGuard;
 		overlay.Window.CloseRequested = () =>
 		{
-			Win32NativeApi.PostMessage(_islandWindow().Overlay.Handle, 16u, 0, 0);
+			Win32NativeApi.PostMessage(_islandWindows[0].Overlay.Handle, 16u, 0, 0);
 		};
 		if (primary)
 		{
@@ -373,7 +362,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			_lastTaskbarGuardHandle = primaryTaskbar;
 			AppLogger.Log("Taskbar: Explorer restarted; Glimbar's taskbar is built again");
 			_taskbarNeedsRebuild = true;
-			_nextTaskbarRebuildAt = _nowSeconds() + 2.0;
+			_nextTaskbarRebuildAt = _uptimeStopwatch.Elapsed.TotalSeconds + 2.0;
 		}
 	}
 
@@ -387,7 +376,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			return retiredHost;
 		}
 		TaskbarShellHost newHost = new TaskbarShellHost(heightPixels, _taskbarShellServices);
-		newHost.ShellStateChanged += _invalidateIsland;
+		newHost.ShellStateChanged += InvalidateIsland;
 		newHost.TrayAppLaunchRequested += (string text) =>
 		{
 			_postToMainThread(() =>
@@ -409,7 +398,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		_tray.ReleaseAllTrayHover();
 		if (!keepShellHost && _networkStatusMonitor is { } monitor)
 		{
-			monitor.NetworkChanged -= _invalidateIsland;
+			monitor.NetworkChanged -= InvalidateIsland;
 			monitor.Dispose();
 			_networkStatusMonitor = null;
 		}
@@ -493,9 +482,9 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	internal bool TickHiddenTaskbarFrame(double nowSeconds, bool refreshLayout)
 	{
 		bool visible = false;
-		nint foregroundWindow = _loopForegroundWindow();
-		NativeRect foregroundBounds = _islandWindows().Count > 0
-			? _islandWindow().ForegroundWatcher.ForegroundBounds : default;
+		nint foregroundWindow = _frameLoop.ForegroundWindow;
+		NativeRect foregroundBounds = _islandWindows.Count > 0
+			? _islandWindows[0].ForegroundWatcher.ForegroundBounds : default;
 		bool foregroundChanged = foregroundWindow != _hiddenTaskbarForegroundWindow ||
 			foregroundBounds.Left != _hiddenTaskbarForegroundBounds.Left ||
 			foregroundBounds.Top != _hiddenTaskbarForegroundBounds.Top ||
@@ -544,9 +533,9 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				visible = true;
 				continue;
 			}
-			if (bar.IsFullscreen() || !_settings.TaskbarAutoHide || !_loopCursorValid())
+			if (bar.IsFullscreen() || !_settings.TaskbarAutoHide || !_frameLoop.CursorValid)
 				continue;
-			bar.UpdatePointerInteraction(nowSeconds, false, _loopCursorValid(), _loopCursor(), _getLoopForeignForegroundWindow(), foregroundWindow);
+			bar.UpdatePointerInteraction(nowSeconds, false, _frameLoop.CursorValid, _frameLoop.Cursor, _frameLoop.GetLoopForeignForegroundWindow(), foregroundWindow);
 			if (bar.IsVisibleOrRevealing() || bar.HasPointerInteraction())
 				visible = true;
 		}
@@ -574,8 +563,8 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			_expectedWindows.Reconcile(nowSeconds);
 			_start.TrackStartLaunch(nowSeconds);
 
-			nint foregroundWindow = _loopForegroundWindow();
-			nint foreignForegroundWindow = _getLoopForeignForegroundWindow();
+			nint foregroundWindow = _frameLoop.ForegroundWindow;
+			nint foreignForegroundWindow = _frameLoop.GetLoopForeignForegroundWindow();
 			var flyout = _taskbarFlyoutPoint = _taskbarFlyouts.UpdateFlyout(nowSeconds, foregroundWindow);
 			bool startMenuOpen = _startMenu.IsOpen;
 			bool menuOrFlyoutOpen = _taskbarMenu.IsOpen || _taskbarFlyouts.HasOpenIconFlyout() || startMenuOpen;
@@ -591,7 +580,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				bool flyoutOnMonitor = flyout is { } point && bar.MonitorBounds.ContainsPoint(point.X, point.Y);
 				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen;
         bar.IsTrayFlyoutOpen = ReferenceEquals(trayFlyoutBar, bar);
-				anyWindowDirty |= bar.UpdatePointerInteraction(nowSeconds, refreshLayout, _loopCursorValid(), _loopCursor(), foreignForegroundWindow, foregroundWindow);
+				anyWindowDirty |= bar.UpdatePointerInteraction(nowSeconds, refreshLayout, _frameLoop.CursorValid, _frameLoop.Cursor, foreignForegroundWindow, foregroundWindow);
 				bool keepBarForOverlay = startMenuOpen || (ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction()));
 				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, hasVisibleIslandContent, foregroundWindow) && !flyoutOnMonitor && !keepBarForOverlay);
 				bar.SetAutoHide(_settings.TaskbarAutoHide);
@@ -622,7 +611,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			{
 				bar.ReduceMotion = reduceMotion;
 				if (bar.IsVisibleOrRevealing() || bar.NeedsAnimationFrame() || bar.HasPointerInteraction())
-					bar.AdvanceAnimations(frameDeltaSeconds * animationSpeed, _loopCursorValid(), _loopCursor());
+					bar.AdvanceAnimations(frameDeltaSeconds * animationSpeed, _frameLoop.CursorValid, _frameLoop.Cursor);
 			}
 			if (sceneChanged || nowSeconds >= _nextBarPlacementUpdateAt)
 				ApplyBarPlacements(nowSeconds);
@@ -652,7 +641,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	private bool HasOwnOverlayForeground()
 	{
-		foreach (IslandWindow window in _islandWindows())
+		foreach (IslandWindow window in _islandWindows)
 		{
 			if (window.ForegroundWatcher.OwnOverlayForeground)
 				return true;
@@ -686,7 +675,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		foreach (var bar in GetTaskbarOverlays())
 		{
 			if (!bar.TryRecoverLostDevice()) continue;
-			foreach (var window in _islandWindows())
+			foreach (var window in _islandWindows)
 				window.NeedsRedraw = true;
 		}
 	}
@@ -767,7 +756,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		}
 		catch (Exception exception)
 		{
-			HandleTaskbarTickError("frame", exception, _nowSeconds(), ref _taskbarPlacementErrorCount);
+			HandleTaskbarTickError("frame", exception, _uptimeStopwatch.Elapsed.TotalSeconds, ref _taskbarPlacementErrorCount);
 			return false;
 		}
 	}
@@ -808,7 +797,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		return _taskbarPreviews.IsTaskbarPreviewAnimating();
 	}
 
-	private bool ShouldReduceTaskbarMotion() => _islandWindows().Count > 0 && _islandWindow().PanelController.ReduceMotion;
+	private bool ShouldReduceTaskbarMotion() => _islandWindows.Count > 0 && _islandWindows[0].PanelController.ReduceMotion;
 
 	internal void ResetTaskbarOverlays()
 	{
@@ -823,7 +812,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	{
 		var monitor = bar.MonitorBounds;
 		bool hasLocalWindow = false;
-		foreach (var window in _islandWindows())
+		foreach (var window in _islandWindows)
 		{
 			var bounds = window.Monitor.Bounds;
 			if (bounds.Left != monitor.Left || bounds.Top != monitor.Top || bounds.Right != monitor.Right || bounds.Bottom != monitor.Bottom)

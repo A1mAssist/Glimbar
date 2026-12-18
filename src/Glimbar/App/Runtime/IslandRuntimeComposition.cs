@@ -214,16 +214,10 @@ internal sealed class IslandRuntimeComposition
       () => EnsureTaskbarShellHost());
 		_taskbarOverlays = new TaskbarOverlayCoordinator(
 			_settingsStore,
-			() => uptimeStopwatch.Elapsed.TotalSeconds,
-			InvalidateIsland,
+			uptimeStopwatch,
 			PostToMainThread,
-			() => _islandWindows,
-			() => IslandWindow,
+			_islandWindows,
 			WindowServices.StartMenu,
-			() => _loopCursor,
-			() => _loopCursorValid,
-			() => _loopForegroundWindow,
-			GetLoopForeignForegroundWindow,
 			taskbarInput);
 		hud = new HudCoordinator(
 			() => _settings,
@@ -990,6 +984,7 @@ internal sealed class IslandRuntimeComposition
 		_media.AttachCollaborators(_display, _frameLoop.Redraw, idleFace, _panelCoordinator);
 		_cardWarmUp.AttachCollaborators(panelSnapshot, _frameLoop);
 		_wallpaper.AttachCollaborators(_display, _frameLoop, _cardWarmUp);
+		_taskbarOverlays.AttachFrameLoop(_frameLoop);
 
 		_lifecycle = new LifecycleCoordinator(
 			_settingsStore,
