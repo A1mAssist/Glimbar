@@ -19,7 +19,7 @@ internal sealed partial class IslandController
 	{
 		Interlocked.CompareExchange(ref _shutdownReason, text, "");
 		WindowServices.Settings.SkipSettingsPreload = true;
-		_renderLoopRunning = false;
+		_frameLoop.Stop();
 	}
 
 	internal void ConfigureDemo(string? demoMode) => _demo.Mode = demoMode;
@@ -55,7 +55,7 @@ internal sealed partial class IslandController
 		WarnUnsafeWallpaper();
 		_demo.Run();
 		_updates.Start();
-		RunRenderLoop();
+		_frameLoop.Run();
 		_updates.PrepareAutomaticUpdateOnExit();
 		AppLogger.Log("Glimbar ends: " + ((_shutdownReason.Length > 0) ? _shutdownReason : "the loop stopped with no reason given"));
 		return 0;

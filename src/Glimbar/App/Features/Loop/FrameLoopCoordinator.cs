@@ -1,9 +1,31 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using Glimbar.Core.Activities;
-using Glimbar.App.Features.Diagnostics;
+using Glimbar.App.Features.Agents;
+using Glimbar.App.Features.AltTab;
+using Glimbar.App.Features.Capture;
+using Glimbar.App.Features.Clipboard;
+using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Demo;
+using Glimbar.App.Features.Diagnostics;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Focus;
+using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Media;
+using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.Onboarding;
+using Glimbar.App.Features.Panel;
+using Glimbar.App.Features.PhoneShare;
+using Glimbar.App.Features.Reminders;
+using Glimbar.App.Features.Shelf;
+using Glimbar.App.Features.Taskbar;
+using Glimbar.App.Features.Tray;
+using Glimbar.App.Features.Wallpaper;
+using Glimbar.App.Features.Widgets;
+using Glimbar.App.Runtime;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Widgets;
 using Glimbar.Platform;
@@ -12,27 +34,193 @@ using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
 using Glimbar.Scene;
+using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
 
-namespace Glimbar.App;
+namespace Glimbar.App.Features.Loop;
 
-internal sealed partial class IslandController
+internal sealed class FrameLoopCoordinator
 {
 	private const double DormantMaintenanceSeconds = 1.0;
 	private const uint DormantTaskbarPollDelayMs = 100u;
 	private const uint DormantFocusTimerDelayMs = 250u;
 	private const uint DormantIdleDelayMs = 1000u;
+
+	internal static readonly bool TraceRenderLoop = Environment.GetEnvironmentVariable("GLIMBAR_LOOP_DEBUG") == "1";
+
+	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly List<IslandWindow> _islandWindows;
+	private readonly Stopwatch _uptimeStopwatch;
+	private readonly WindowDragWatch _dragWatch;
+	private readonly Action<string> _requestShutdown;
+	private readonly Func<double, PanelContent> _buildPanelContent;
+	private readonly Action _applyPendingSettings;
+	private readonly Action<double> _tickLiveActivity;
+	private readonly Action _persistActiveCardPanel;
+	private readonly AltTabRingCoordinator _altTabRing;
+	private readonly AgentsCoordinator _agents;
+	private readonly AudioCoordinator _audio;
+	private readonly CardWarmUpCoordinator _cardWarmUp;
+	private readonly CaptureCoordinator _capture;
+	private readonly ClipboardCoordinator _clipboard;
+	private readonly DeviceConnectivityCoordinator _connectivity;
+	private readonly DesktopSnowCoordinator _desktopSnow;
+	private readonly DesktopWidgetCoordinator _desktopWidgets;
+	private readonly DisplayCoordinator _display;
+	private readonly DisplayBrightnessController _displayBrightnessController;
+	private readonly DownloadFolderWatcher _downloadFolderWatcher;
+	private readonly ExportFolderWatcher _exportFolderWatcher;
+	private readonly FocusTimerCoordinator _focus;
+	private readonly GraphicsRecoveryCoordinator _graphicsRecovery;
+	private readonly HudCoordinator _hud;
+	private readonly IdleFaceCoordinator _idleFace;
+	private readonly MediaCoordinator _media;
+	private readonly MemoryCoordinator _memory;
+	private readonly NotificationCoordinator _notifications;
+	private readonly OnboardingCoordinator _onboarding;
+	private readonly PanelCoordinator _panelCoordinator;
+	private readonly PerformanceDiagnosticsCoordinator _performance;
+	private readonly PhoneShareCoordinator _phoneShare;
+	private readonly PowerCoordinator _power;
+	private readonly QuickSettingsCoordinator _quickSettings;
+	private readonly RemindersCoordinator _reminders;
+	private readonly ShelfCoordinator _shelf;
+	private readonly SystemStatsCoordinator _systemStats;
+	private readonly TaskbarFlyoutCoordinator _taskbarFlyouts;
+	private readonly TaskbarLayoutCoordinator _taskbarLayout;
+	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
+	private readonly TrayCoordinator _tray;
+	private readonly WallpaperCoordinator _wallpaper;
+	private readonly WidgetCoordinator _widgets;
+
+	private readonly ConcurrentQueue<Action> _pendingUiActions = new ConcurrentQueue<Action>();
+	private readonly RedrawRequest _redraw = new();
+	private volatile bool _renderLoopRunning = true;
+	private double _nextAnimatedFrameAt;
+	private double _nextPeriodicFrameAt;
+	private double _nextLayoutRefreshAt;
 	private double _nextDormantMaintenanceAt;
 	private double _nextVisibleMaintenanceAt;
+	private PixelPoint _loopCursor;
+	private bool _loopCursorValid;
+	private bool _loopLeftDown;
+	private bool _loopCursorVisible;
+	private nint _loopForegroundWindow;
+	private nint _loopForeignForegroundWindow;
+	private bool _loopForeignForegroundResolved;
+	private bool _hasRenderedIsland;
 
-	private void RunRenderLoop()
+	private AppSettings _settings => _settingsStore.Current;
+
+	internal FrameLoopCoordinator(
+		RuntimeSettingsStore settingsStore,
+		List<IslandWindow> islandWindows,
+		Stopwatch uptimeStopwatch,
+		WindowDragWatch dragWatch,
+		Action<string> requestShutdown,
+		Func<double, PanelContent> buildPanelContent,
+		Action applyPendingSettings,
+		Action<double> tickLiveActivity,
+		Action persistActiveCardPanel,
+		AltTabRingCoordinator altTabRing,
+		AgentsCoordinator agents,
+		AudioCoordinator audio,
+		CardWarmUpCoordinator cardWarmUp,
+		CaptureCoordinator capture,
+		ClipboardCoordinator clipboard,
+		DeviceConnectivityCoordinator connectivity,
+		DesktopSnowCoordinator desktopSnow,
+		DesktopWidgetCoordinator desktopWidgets,
+		DisplayCoordinator display,
+		DisplayBrightnessController displayBrightnessController,
+		DownloadFolderWatcher downloadFolderWatcher,
+		ExportFolderWatcher exportFolderWatcher,
+		FocusTimerCoordinator focus,
+		GraphicsRecoveryCoordinator graphicsRecovery,
+		HudCoordinator hud,
+		IdleFaceCoordinator idleFace,
+		MediaCoordinator media,
+		MemoryCoordinator memory,
+		NotificationCoordinator notifications,
+		OnboardingCoordinator onboarding,
+		PanelCoordinator panelCoordinator,
+		PerformanceDiagnosticsCoordinator performance,
+		PhoneShareCoordinator phoneShare,
+		PowerCoordinator power,
+		QuickSettingsCoordinator quickSettings,
+		RemindersCoordinator reminders,
+		ShelfCoordinator shelf,
+		SystemStatsCoordinator systemStats,
+		TaskbarFlyoutCoordinator taskbarFlyouts,
+		TaskbarLayoutCoordinator taskbarLayout,
+		TaskbarOverlayCoordinator taskbarOverlays,
+		TrayCoordinator tray,
+		WallpaperCoordinator wallpaper,
+		WidgetCoordinator widgets)
+	{
+		_settingsStore = settingsStore;
+		_islandWindows = islandWindows;
+		_uptimeStopwatch = uptimeStopwatch;
+		_dragWatch = dragWatch;
+		_requestShutdown = requestShutdown;
+		_buildPanelContent = buildPanelContent;
+		_applyPendingSettings = applyPendingSettings;
+		_tickLiveActivity = tickLiveActivity;
+		_persistActiveCardPanel = persistActiveCardPanel;
+		_altTabRing = altTabRing;
+		_agents = agents;
+		_audio = audio;
+		_cardWarmUp = cardWarmUp;
+		_capture = capture;
+		_clipboard = clipboard;
+		_connectivity = connectivity;
+		_desktopSnow = desktopSnow;
+		_desktopWidgets = desktopWidgets;
+		_display = display;
+		_displayBrightnessController = displayBrightnessController;
+		_downloadFolderWatcher = downloadFolderWatcher;
+		_exportFolderWatcher = exportFolderWatcher;
+		_focus = focus;
+		_graphicsRecovery = graphicsRecovery;
+		_hud = hud;
+		_idleFace = idleFace;
+		_media = media;
+		_memory = memory;
+		_notifications = notifications;
+		_onboarding = onboarding;
+		_panelCoordinator = panelCoordinator;
+		_performance = performance;
+		_phoneShare = phoneShare;
+		_power = power;
+		_quickSettings = quickSettings;
+		_reminders = reminders;
+		_shelf = shelf;
+		_systemStats = systemStats;
+		_taskbarFlyouts = taskbarFlyouts;
+		_taskbarLayout = taskbarLayout;
+		_taskbarOverlays = taskbarOverlays;
+		_tray = tray;
+		_wallpaper = wallpaper;
+		_widgets = widgets;
+	}
+
+	internal RedrawRequest Redraw => _redraw;
+	internal ConcurrentQueue<Action> PendingUiActions => _pendingUiActions;
+	internal PixelPoint Cursor => _loopCursor;
+	internal bool CursorValid => _loopCursorValid;
+	internal nint ForegroundWindow => _loopForegroundWindow;
+	internal bool HasRenderedIsland => _hasRenderedIsland;
+
+	internal void Stop() => _renderLoopRunning = false;
+
+	internal void Run()
 	{
 		_graphicsRecovery.HookGraphicsDeviceStall();
 		_memory.HookRendererMemoryDump();
 
 		long previousFrame = Stopwatch.GetTimestamp();
 		LoopDiagnosticsTracker diagnostics = _performance.StartLoopDiagnostics(_uptimeStopwatch.Elapsed.TotalSeconds);
-		var panelFrame = new PanelFrame(BuildPanelContent);
+		var panelFrame = new PanelFrame(_buildPanelContent);
 		int failures = 0;
 		while (_renderLoopRunning)
 		{
@@ -40,9 +228,9 @@ internal sealed partial class IslandController
 			{
 				diagnostics.BeginPass();
 				_memory.LogMemoryGrowth("the wait");
-				if (!IslandWindow.Overlay.ProcessPendingMessages())
+				if (!_islandWindows[0].Overlay.ProcessPendingMessages())
 				{
-					RequestShutdown("Windows' quit message reached the loop");
+					_requestShutdown("Windows' quit message reached the loop");
 					break;
 				}
 				_memory.LogMemoryGrowth("the messages");
@@ -57,15 +245,15 @@ internal sealed partial class IslandController
 				var (nearby, open, refreshLayout) = UpdateWindowInteraction(now, diagnostics);
 				_desktopWidgets.RefreshVisibility(now);
 				double hudRemaining = UpdateHudVisibility(now, open);
-				TickAnimationClock(now);
+				_display.TickAnimationClock(now);
 
 				bool redrawAll = _redraw.Consume();
 				bool visibleIsland = HasVisibleIslandWindow();
 				bool activeTaskbar = _taskbarOverlays.NeedsTaskbarOverlayFrame(now);
 				bool activeRing = _altTabRing.IsVisible || _altTabRing.NeedsAnimationFrame || _altTabRing.HasPendingKeys;
 				bool activeSnow = _desktopSnow.IsAnimating ||
-					(_desktopSnow.ShouldRun() && !IslandWindow.PanelController.ReduceMotion);
-				bool active = redrawAll || visibleIsland || activeTaskbar || activeRing || activeSnow || _chromaActive;
+					(_desktopSnow.ShouldRun() && !_islandWindows[0].PanelController.ReduceMotion);
+				bool active = redrawAll || visibleIsland || activeTaskbar || activeRing || activeSnow || _display.ChromaActive;
 				bool desktopWidgetsConfigured = _desktopWidgets.NeedsRender;
 				bool statsVisibleNow = _systemStats.IsStatsStripVisible();
 				bool periodicUpdate = NeedsPeriodicUpdate(statsVisibleNow);
@@ -73,9 +261,9 @@ internal sealed partial class IslandController
 				bool periodicDue = periodicUpdate && periodicRemaining <= 0.0;
 				bool dormantDue = now >= _nextDormantMaintenanceAt;
 				bool refreshIsland = visibleIsland
-					? redrawAll || activeRing || _chromaActive || hudRemaining > 0 ||
+					? redrawAll || activeRing || _display.ChromaActive || hudRemaining > 0 ||
 						HasImmediateIslandWork() || now >= _nextVisibleMaintenanceAt || periodicDue || _idleFace.IsTextDue(now)
-					: redrawAll || dormantDue || activeRing || _chromaActive;
+					: redrawAll || dormantDue || activeRing || _display.ChromaActive;
 
 				if (!active)
 				{
@@ -149,11 +337,11 @@ internal sealed partial class IslandController
 				long timestamp = Stopwatch.GetTimestamp();
 				float elapsed = (float)Stopwatch.GetElapsedTime(previousFrame, timestamp).TotalSeconds;
 				previousFrame = timestamp;
-				bool battery = IsOnBatteryPower();
+				bool battery = _display.IsOnBatteryPower();
 				bool islandAnimating = refreshIsland && visibleIsland && AdvanceIslandAnimations(elapsed, battery);
 				diagnostics.WorkPhase(5);
 				if (_taskbarOverlays.HasTaskbarOverlayWork(now))
-					_taskbarOverlays.TickTaskbarFrame(now, elapsed, refreshLayout, HasForegroundFullscreenContent(), ref nearby, diagnostics);
+					_taskbarOverlays.TickTaskbarFrame(now, elapsed, refreshLayout, _display.HasForegroundFullscreenContent(), ref nearby, diagnostics);
 				bool animating = islandAnimating | _taskbarOverlays.NeedsTaskbarAnimationFrame();
 				_altTabRing.Tick(now, elapsed, _loopForegroundWindow);
 				_graphicsRecovery.TickGraphicsAdapterWatcher(now);
@@ -192,7 +380,7 @@ internal sealed partial class IslandController
 				_graphicsRecovery.CheckStallAndMemory(now);
 				diagnostics.WorkPhase(17);
 
-				if (PerformanceProfile.ShouldSkipFrame(visible || _chromaActive, animating))
+				if (PerformanceProfile.ShouldSkipFrame(visible || _display.ChromaActive, animating))
 				{
 					_memory.TickMemoryMaintenance(false);
 					OverlayWindow.WaitForMessages([], Math.Min(100u, _desktopSnow.GetFrameDelayMs(now)));
@@ -200,7 +388,7 @@ internal sealed partial class IslandController
 				}
 				else
 				{
-					if (islandAnimating || open || HasTaskbarPointerInteraction())
+					if (islandAnimating || open || _taskbarLayout.HasTaskbarPointerInteraction())
 						_memory.MarkInteraction(now);
 					if (animating)
 					{
@@ -232,13 +420,13 @@ internal sealed partial class IslandController
 	private void ProcessPendingWork()
 	{
 		StartupProfiler.RecordMilestoneOnce("the loop's first pass begins");
-		ApplyPendingSettings();
+		_applyPendingSettings();
 		_notifications.ProcessHudQueue();
 		_hud.CommitRequest();
 		_notifications.DisposeRetiredIcons();
 		_capture.ReleaseUnusedThumbnails();
 		_shelf.ReleaseRetiredImages();
-		OpenPendingCardPanel();
+		_panelCoordinator.OpenPendingCardPanel();
 		while (_pendingUiActions.TryDequeue(out var action))
 		{
 			try { action(); }
@@ -246,16 +434,16 @@ internal sealed partial class IslandController
 		}
 
 		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
-		if (_displayRebuildPending && now >= _displayRebuildAt)
+		if (_display.DisplayRebuildPending && now >= _display.DisplayRebuildAt)
 		{
-			_displayRebuildPending = false;
-			RebuildIslandLayout(true);
-			_monitorRecheckAt = _uptimeStopwatch.Elapsed.TotalSeconds + 1.5;
+			_display.DisplayRebuildPending = false;
+			_display.RebuildIslandLayout(true);
+			_display.MonitorRecheckAt = _uptimeStopwatch.Elapsed.TotalSeconds + 1.5;
 		}
-		else if (_monitorRecheckAt >= 0 && now >= _monitorRecheckAt)
+		else if (_display.MonitorRecheckAt >= 0 && now >= _display.MonitorRecheckAt)
 		{
-			_monitorRecheckAt = -1;
-			CheckPrimaryMonitorBounds();
+			_display.MonitorRecheckAt = -1;
+			_display.CheckPrimaryMonitorBounds();
 		}
 		_audio.ProcessPendingAudioChanges();
 		_media.TickSession();
@@ -289,13 +477,13 @@ internal sealed partial class IslandController
 			_tray.ApplyTaskbarAutoHide();
 		}
 		bool windowDragged = _islandWindows.Count > 0 &&
-			WindowServices.DragWatch.IsWindowBeingDragged(_loopLeftDown, Environment.TickCount64);
+			_dragWatch.IsWindowBeingDragged(_loopLeftDown, Environment.TickCount64);
 		foreach (var window in _islandWindows)
 		{
 			window.ForegroundWatcher.PollForOcclusionChanges();
 			diagnostics.WorkPhase(2);
 			window.PanelController.SetShelfRowCount(shelfRows);
-			UpdateIslandPlacement(window, windowDragged);
+			_display.UpdateIslandPlacement(window, windowDragged);
 			window.SettlePresentation();
 			if (_onboarding.TourActive)
 			{
@@ -304,7 +492,7 @@ internal sealed partial class IslandController
 			if (!window.IsHidden && !window.IsSnapSuppressed)
 			{
 				if (refreshLayout)
-					EnsureIslandOnTop(window);
+					PanelCoordinator.EnsureIslandOnTop(window);
 				window.UpdatePointer(now, out bool pointerNearby, _loopCursorValid, _loopCursor, _loopLeftDown, _loopCursorVisible, windowDragged);
 				nearby |= pointerNearby;
 				if (pointerNearby || window.IsOpen)
@@ -315,8 +503,8 @@ internal sealed partial class IslandController
 			}
 			diagnostics.WorkPhase(3);
 		}
-		WarmUpCardPanels(now, nearby, open);
-		WarmUpSingleCardPanel(now, warmUpTarget);
+		_cardWarmUp.WarmUpCardPanels(now, nearby, open);
+		_cardWarmUp.WarmUpSingleCardPanel(now, warmUpTarget);
 		bool fullscreen = false;
 		foreach (IslandWindow window in _islandWindows)
 		{
@@ -329,7 +517,7 @@ internal sealed partial class IslandController
 		bool suppressDrawers = fullscreen && !_loopCursorVisible;
 		LiquidMorphController.SuppressedByFullscreen = fullscreen;
 		_phoneShare.SetSuspended(suppressDrawers);
-		_lyricsDrawer?.SetSuspended(suppressDrawers);
+		_media.LyricsDrawer?.SetSuspended(suppressDrawers);
 		diagnostics.WorkPhase(4);
 		return (nearby, open, refreshLayout);
 	}
@@ -342,7 +530,7 @@ internal sealed partial class IslandController
 		_loopForeignForegroundResolved = false;
 	}
 
-	private nint GetLoopForeignForegroundWindow()
+	internal nint GetLoopForeignForegroundWindow()
 	{
 		if (!_loopForeignForegroundResolved)
 		{
@@ -402,11 +590,11 @@ internal sealed partial class IslandController
 		diagnostics.Mark("stats");
 		_systemStats.UpdateSystemStats();
 		diagnostics.Mark("fps");
-		TickLiveActivity(now);
+		_tickLiveActivity(now);
 		diagnostics.Mark("activities");
 		_idleFace.UpdateText(now);
 		diagnostics.Mark("idle face");
-		PersistActiveCardPanel();
+		_persistActiveCardPanel();
 		SurfaceSafetyGuard.UpdateHeartbeat();
 		WallpaperSafetyGuard.ExpireStalePlaybackStart();
 		_performance.LogPerformanceDiagnostics(now);
@@ -429,7 +617,7 @@ internal sealed partial class IslandController
 			if (!window.PanelController.IsAnimating && !window.Renderer.NeedsRedraw && !redrawAll && !window.NeedsRedraw)
 				continue;
 
-			var media = _mediaSession.Snapshot;
+			var media = _media.Session.Snapshot;
 			var clock = DateTimeOffset.Now;
 			string message = _hud.Kind is HudKind.Charging or HudKind.Unplugged or HudKind.LowBattery
 				? _power.BatteryDetail : _hud.Message;
@@ -441,7 +629,7 @@ internal sealed partial class IslandController
 			long start = Stopwatch.GetTimestamp();
 			bool animating = window.PanelController.IsAnimating || window.Renderer.NeedsRedraw;
 			_memory.LogMemoryGrowth("before the island's frame");
-			panelFrame.Present(window, media, _mediaArtwork, hud, clock);
+			panelFrame.Present(window, media, _media.Artwork, hud, clock);
 			_memory.LogMemoryGrowth("the island's frame");
 			if (window.CompositionRenderer.LastFrameSkipped)
 			{
@@ -456,7 +644,7 @@ internal sealed partial class IslandController
 				ObserveFrameRate(window, frameMs, battery);
 			_hasRenderedIsland = true;
 			StartupProfiler.RecordMilestoneOnce("the island's first frame");
-			if (window == IslandWindow)
+			if (window == _islandWindows[0])
 			{
 				LiquidMorphController.SetIslandBounds(window.GetIslandScreenBounds());
 				LiquidMorphController.SetIslandWindowHandle(window.Overlay.Handle);
@@ -482,7 +670,7 @@ internal sealed partial class IslandController
 
 	private void WaitForNextUpdate(double now, bool nearby, bool statsVisible, double hudRemaining)
 	{
-		if (_chromaActive || IsMediaVisibleOnVisibleWindow(false) || HasAnimatingVisibleWindow())
+		if (_display.ChromaActive || IsMediaVisibleOnVisibleWindow(false) || HasAnimatingVisibleWindow())
 		{
 			double start = _uptimeStopwatch.Elapsed.TotalSeconds;
 			if (HasExpandedWindow())
@@ -555,7 +743,7 @@ internal sealed partial class IslandController
 
 	private bool IsMediaVisibleOnVisibleWindow(bool side)
 	{
-		if (!_mediaSession.Snapshot.IsPlaying)
+		if (!_media.Session.Snapshot.IsPlaying)
 			return false;
 		foreach (var window in _islandWindows)
 		{
@@ -573,11 +761,11 @@ internal sealed partial class IslandController
 	{
 		if (!IsMediaVisibleOnVisibleWindow(false) && !HasAnimatingVisibleWindow())
 		{
-			if (!_chromaActive || _chromaOnIslandOrBar)
-				return GetAnimationClockFrameIntervalSeconds();
+			if (!_display.ChromaActive || _display.ChromaOnIslandOrBar)
+				return _display.GetAnimationClockFrameIntervalSeconds();
 			return 1.0 / 12.0;
 		}
-		return GetScrollAwareFrameIntervalSeconds();
+		return _display.GetScrollAwareFrameIntervalSeconds();
 	}
 
 	private bool HasAnimatingVisibleWindow()
@@ -602,7 +790,7 @@ internal sealed partial class IslandController
 
 	private uint GetDormantWaitDelay(double now)
 	{
-			if (_taskbarOverlays.NeedsHiddenTaskbarPointerPoll())
+		if (_taskbarOverlays.NeedsHiddenTaskbarPointerPoll())
 			return DormantTaskbarPollDelayMs;
 		if (_focus.IsRunning())
 			return DormantFocusTimerDelayMs;
