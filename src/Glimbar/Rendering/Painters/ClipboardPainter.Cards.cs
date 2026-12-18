@@ -7,9 +7,9 @@ using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class ClipboardPainter
 {
 	private void DrawClipboardCard(SKCanvas canvas, SKRect rect, ClipboardEntry entry, int index, float opacity, SKPoint? pointer, Func<string, SKImage?>? thumbnail, bool isCurrent, bool wasCopied, bool isSnippet)
 	{
@@ -19,7 +19,7 @@ public sealed partial class IslandRenderer
 		RegisterHit(IslandHit.ClipboardItem, rect, index);
 		ClipboardContentMatch match = GetClipboardContentMatch(entry);
 		(SKColor tint, GlimbarIcon icon, string badge) = entry.IsImage
-			? (_clipboardImageGreen, GlimbarIcon.Image, GlimbarLocalization.Translate("Image"))
+			? (_liveGreen, GlimbarIcon.Image, GlimbarLocalization.Translate("Image"))
 			: entry.Files is { Count: > 0 } files ? GetClipboardFileBadge(files, entry.Folders) : GetClipboardTextBadge(match);
 		DrawClipboardTypeBadge(canvas, rect, hover, press, tint, icon, badge, opacity);
 		float headerY = rect.Top + 11f;
@@ -46,7 +46,7 @@ public sealed partial class IslandRenderer
 			}
 			if (isSnippet)
 			{
-				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bookmark, badgeX, headerY, 10f, _pinnedMint.WithAlpha((byte)(255f * badgeOpacity)), true);
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bookmark, badgeX, headerY, 10f, PinnedMint.WithAlpha((byte)(255f * badgeOpacity)), true);
 			}
 		}
 		SKRect body = new(rect.Left + 9f, rect.Top + 29f, rect.Right - 9f, rect.Bottom - 20f);
@@ -96,7 +96,7 @@ public sealed partial class IslandRenderer
 			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Pin, pinButton.MidX, pinButton.MidY, 12f, (entry.Pinned ? _pinOrange : GetForegroundColor()).WithAlpha((byte)((entry.Pinned ? (255f * hover) : (192f * actionOpacity)) * opacity)), entry.Pinned);
 			if (canSaveSnippet)
 			{
-				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bookmark, snippetButton.MidX, snippetButton.MidY, 12f, (isSnippet ? _pinnedMint : GetForegroundColor()).WithAlpha((byte)((isSnippet ? (255f * hover) : (192f * actionOpacity)) * opacity)), isSnippet);
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bookmark, snippetButton.MidX, snippetButton.MidY, 12f, (isSnippet ? PinnedMint : GetForegroundColor()).WithAlpha((byte)((isSnippet ? (255f * hover) : (192f * actionOpacity)) * opacity)), isSnippet);
 			}
 		}
 		if (pointerInside)
@@ -122,7 +122,7 @@ public sealed partial class IslandRenderer
 		RegisterHit(IslandHit.SnippetItem, bounds, index);
 		string title = snippet.Name.Trim();
 		if (title.Length == 0) title = ClipboardCaptureFilter.BuildSnippetLabel(snippet.Text);
-		DrawClipboardTypeBadge(canvas, bounds, hover, press, _pinnedMint, GlimbarIcon.Bookmark, EllipsizeText(title, _captionFont, bounds.Width - 32f), opacity);
+		DrawClipboardTypeBadge(canvas, bounds, hover, press, PinnedMint, GlimbarIcon.Bookmark, EllipsizeText(title, _captionFont, bounds.Width - 32f), opacity);
 		SKRect body = new SKRect(bounds.Left + 9f, bounds.Top + 29f, bounds.Right - 9f, bounds.Bottom - 20f);
 		string[] lines = WrapPreviewText(GetSnippetText(snippet), _captionFont, body.Width, 5);
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
@@ -156,7 +156,7 @@ public sealed partial class IslandRenderer
 		{
 			DrawCardShadow(canvas, bounds, 14f, opacity * hover, hover);
 		}
-		_fillPaint.Color = BlendColor(Theme.Pill, GetContrastColor(), 0.07f + 0.03f * hover).WithAlpha((byte)(255f * opacity));
+		_fillPaint.Color = IslandPaintColors.Blend(Theme.Pill, GetContrastColor(), 0.07f + 0.03f * hover).WithAlpha((byte)(255f * opacity));
 		DrawRoundRect(canvas, bounds, radius, _fillPaint);
 		canvas.Save();
 		ClipRoundRect(canvas, bounds, radius);

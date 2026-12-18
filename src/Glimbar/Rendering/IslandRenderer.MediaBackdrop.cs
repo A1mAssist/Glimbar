@@ -778,12 +778,7 @@ public sealed partial class IslandRenderer
 		_shelfDropDashEffect?.Dispose();
 		_shelfDropDashEffect = null;
 		_bluetoothIconBuilder?.Dispose();
-		_edgeFadePaint?.Dispose();
-		_horizontalEdgeFadeShader?.Dispose();
-		_verticalEdgeFadeShader?.Dispose();
 		DisposePeachGlowShaders();
-		_clipboardEmptyDashEffect?.Dispose();
-		ClearClipboardFileGradientShaders();
 		ClearNoticeIconGradientShaders();
 		ClearShelfPreviewShaders();
 		ClearCometGradientShader();

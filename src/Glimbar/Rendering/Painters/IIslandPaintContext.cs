@@ -33,6 +33,8 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	float MeasureSpacedText(SKFont font, string text, float spacing);
 	void DrawCenteredSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing);
 	void DrawLeftAlignedSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing);
+	int HitRegionCount { get; }
+	void ClipHitRegions(int first, SKRect clip);
 	IReadOnlyList<string> WrapTextLines(string text, SKFont font, float maxWidth, int maxLines);
 	IslandRenderer.TextShape GetOrCreateTextShape(string text, SKFont font);
 	float GetAlignedTextLeft(float x, float width, SKTextAlign alignment);

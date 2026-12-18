@@ -73,11 +73,11 @@ public sealed partial class IslandRenderer
 		}
 		if (fadeEdges)
 		{
-			ApplyHorizontalEdgeFade(canvas, clipBounds, scrollOffset > 1f, canScrollRight);
+			_painters.Scrolling.ApplyHorizontalEdgeFade(canvas, clipBounds, scrollOffset > 1f, canScrollRight);
 			canvas.Restore();
 		}
 		canvas.Restore();
-		DrawStripNavigation(canvas, new SKRect(stripBounds.Left, stripBounds.Top, stripBounds.Right, stripBounds.Top + 64f), scrollOffset > 1f, canScrollRight, opacity, pointer);
+		_painters.Scrolling.DrawStripNavigation(canvas, new SKRect(stripBounds.Left, stripBounds.Top, stripBounds.Right, stripBounds.Top + 64f), scrollOffset > 1f, canScrollRight, opacity, pointer);
 		if (content.ShelfDragOver)
 		{
 			float dragPulse = (ReduceMotion ? 1f : (0.6f + 0.4f * MathF.Sin((float)_animationClock * 5.2f)));

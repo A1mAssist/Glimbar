@@ -8,9 +8,9 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class ClipboardPainter
 {
 	private readonly Dictionary<(SKRect Bounds, SKColor Start, SKColor End), SKShader> _clipboardFileGradientShaders = new();
 
@@ -43,7 +43,7 @@ public sealed partial class IslandRenderer
 	{
 		if (paths.Count > 1)
 		{
-			return (Tint: _clipboardWarningOrange, Icon: GlimbarIcon.Copy, Word: GlimbarLocalization.Translate("Files"));
+			return (Tint: _warningOrange, Icon: GlimbarIcon.Copy, Word: GlimbarLocalization.Translate("Files"));
 		}
 		ShelfItem shelfItem = GetClipboardFileInfo(paths[0], folders);
 		if (shelfItem.IsDirectory)
@@ -52,9 +52,9 @@ public sealed partial class IslandRenderer
 		}
 		if (ClipboardCaptureFilter.IsImageFile(paths[0]))
 		{
-			return (Tint: _clipboardImageGreen, Icon: GlimbarIcon.Image, Word: GlimbarLocalization.Translate("Image"));
+			return (Tint: _liveGreen, Icon: GlimbarIcon.Image, Word: GlimbarLocalization.Translate("Image"));
 		}
-		return (Tint: _clipboardWarningOrange, Icon: GetFileTypeIcon(shelfItem), Word: GlimbarLocalization.Translate("File"));
+		return (Tint: _warningOrange, Icon: IslandFileTypeStyles.GetIcon(shelfItem), Word: GlimbarLocalization.Translate("File"));
 	}
 
 	private ShelfItem GetClipboardFileInfo(string filePath, IReadOnlyList<string>? folders)
@@ -123,24 +123,24 @@ public sealed partial class IslandRenderer
 		float radius = ScaleByPanelFactor(7f);
 		if (stacked)
 		{
-			_fillPaint.Color = BlendColor(Theme.Pill, GetContrastColor(), 0.08f).WithAlpha((byte)(255f * opacity));
+			_fillPaint.Color = IslandPaintColors.Blend(Theme.Pill, GetContrastColor(), 0.08f).WithAlpha((byte)(255f * opacity));
 			DrawRoundRect(canvas, SKRect.Inflate(bounds, 2f, 2f), ScaleByPanelFactor(9f), _fillPaint);
 		}
 		if (picture != null)
 		{
 			canvas.Save();
 			ClipRoundRect(canvas, bounds, radius);
-			canvas.DrawImage(picture, GetAspectFillRect(picture, bounds), _mipmapSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
+			canvas.DrawImage(picture, GetAspectFillRect(picture, bounds), MipmapSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
 			canvas.Restore();
 			return;
 		}
-		var (startColor, endColor) = GetFileTypeGradient(item);
+		var (startColor, endColor) = IslandFileTypeStyles.GetGradient(item);
 		SKShader gradient = GetClipboardFileGradient(bounds, startColor.WithAlpha((byte)(255f * opacity)), endColor.WithAlpha((byte)(255f * opacity)));
 		_fillPaint.Color = SKColors.White;
 		_fillPaint.Shader = gradient;
 		DrawRoundRect(canvas, bounds, radius, _fillPaint);
 		_fillPaint.Shader = null;
-		IconPainter.DrawCenteredIcon(canvas, GetFileTypeIcon(item), bounds.MidX, bounds.MidY, bounds.Width * 0.5f, SKColors.White.WithAlpha((byte)(240f * opacity)));
+		IconPainter.DrawCenteredIcon(canvas, IslandFileTypeStyles.GetIcon(item), bounds.MidX, bounds.MidY, bounds.Width * 0.5f, SKColors.White.WithAlpha((byte)(240f * opacity)));
 	}
 
 	private void DrawImageThumbnail(SKCanvas canvas, SKRect bounds, SKImage? image, float opacity)
@@ -156,7 +156,7 @@ public sealed partial class IslandRenderer
 		{
 			canvas.Save();
 			canvas.ClipRect(imageBounds);
-			canvas.DrawImage(image, GetAspectFillRect(image, imageBounds), _mipmapSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
+			canvas.DrawImage(image, GetAspectFillRect(image, imageBounds), MipmapSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
 			canvas.Restore();
 		}
 	}

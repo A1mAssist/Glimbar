@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
+using Glimbar.Windowing;
 using SkiaSharp;
 
 namespace Glimbar.Rendering.Painters;
@@ -105,6 +106,25 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 	protected bool IsPressedHit(IslandHit kind, SKPoint? pointer, SKRect bounds, int index = 0) =>
 		Context.IsPressedHit(kind, pointer, bounds, index);
 	protected void RegisterHit(IslandHit kind, SKRect bounds, int index = 0) => Context.RegisterHit(kind, bounds, index);
+	protected int HitRegionCount => Context.HitRegionCount;
+	protected void ClipHitRegions(int first, SKRect clip) => Context.ClipHitRegions(first, clip);
+	protected float AnimateScrollOffset(ref float currentValue, float targetValue)
+	{
+		if (float.IsNaN(currentValue) || ReduceMotion)
+		{
+			currentValue = targetValue;
+		}
+		currentValue = EaseValueTowardsTarget(currentValue, targetValue, 14f, _frameDeltaSeconds);
+		if (IsAnimationPending(currentValue, targetValue))
+		{
+			RequestRedraw();
+		}
+		else
+		{
+			currentValue = targetValue;
+		}
+		return currentValue;
+	}
 	protected void RequestRedraw() => Context.RequestRedraw();
 	protected void RequestAnimationFrameIfMotionEnabled([CallerMemberName] string asker = "") =>
 		Context.RequestAnimationFrameIfMotionEnabled(asker);
@@ -121,6 +141,24 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 		_hairlineStrokePaint.StrokeWidth = 1f;
 		_hairlineStrokePaint.Color = GetForegroundColor().WithAlpha((byte)(46f * opacity));
 		DrawRoundRect(canvas, SKRect.Inflate(bounds, -0.5f, -0.5f), ScaleByPanelFactor(radius), _hairlineStrokePaint);
+	}
+	protected void DrawCardShadow(SKCanvas canvas, SKRect bounds, float radius, float opacity, float hover)
+	{
+		SKPaint paint = GetGlowPaintForColor(3f + 3f * hover, SKColors.Black.WithAlpha((byte)((112f + 48f * hover) * opacity)));
+		DrawRoundRect(canvas, SKRect.Create(bounds.Left + 2f, bounds.Top + 3f + 2f * hover, bounds.Width - 4f, bounds.Height),
+			ScaleByPanelFactor(radius), paint);
+	}
+	protected void DrawCloseIcon(SKCanvas canvas, float x, float y, float radius, SKColor fromColor)
+	{
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.X, x, y, radius * 3.6f, fromColor);
+	}
+	protected static string FormatRelativeTime(DateTimeOffset time)
+	{
+		TimeSpan age = DateTimeOffset.Now - time;
+		if (age.TotalMinutes < 1) return GlimbarLocalization.Translate("now");
+		if (age.TotalHours < 1) return $"{(int)age.TotalMinutes}m";
+		if (age.TotalDays < 1) return $"{(int)age.TotalHours}h";
+		return $"{(int)age.TotalDays}d";
 	}
 
 	internal virtual void ResetCaches(bool releaseSurfaces)

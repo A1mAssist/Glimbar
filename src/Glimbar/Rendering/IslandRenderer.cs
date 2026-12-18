@@ -55,29 +55,13 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private readonly OrbitParticles _orbitParticles = new OrbitParticles();
 
-	private static readonly SKColor _clipboardWarningOrange = new SKColor(byte.MaxValue, 159, 10);
+	public int ClipboardScrollUnitCount => _painters.Clipboard.ClipboardScrollUnitCount;
 
-	private static readonly SKColor _clipboardImageGreen = new SKColor(48, 209, 88);
-
-	private static readonly SKColor _pinnedMint = new SKColor(99, 230, 190);
-
-	private readonly List<int> _visibleClipboardIndices = new List<int>();
-
-	private readonly int[] _clipboardFilterCounts = new int[ClipboardCaptureFilter.All.Count];
-
-	private readonly Dictionary<string, ShelfItem> _shelfItemCache = new Dictionary<string, ShelfItem>();
-
-	private ClipFilter _lastClipboardFilter;
-
-	public int ClipboardScrollUnitCount { get; private set; }
-
-	private readonly ConditionalWeakTable<ClipboardEntry, ClipboardTextCache> _clipboardTextCaches = new ConditionalWeakTable<ClipboardEntry, ClipboardTextCache>();
-
-	private readonly ConditionalWeakTable<Snippet, string> _snippetTextCaches = new ConditionalWeakTable<Snippet, string>();
-
-	private ClipboardEntry[] _previousClipboardEntries = Array.Empty<ClipboardEntry>();
-
-	public bool ClipboardList { get; set; }
+	public bool ClipboardList
+	{
+		get => _painters.Clipboard.ClipboardList;
+		set => _painters.Clipboard.ClipboardList = value;
+	}
 
 	private static readonly SKColor _connectivityBlue = new SKColor(10, 132, byte.MaxValue);
 
@@ -426,17 +410,13 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		set => _painters.Reminders.Subtitle = value;
 	}
 
-	private readonly Dictionary<(long Ticks, int Length), ClipboardContentMatch> _clipboardMatchCache = new Dictionary<(long, int), ClipboardContentMatch>();
-
 	private readonly Dictionary<(string Text, float Width, int Lines, SKFont Font), string[]> _previewTextCache = new();
 
 	private readonly List<(SKRect Rect, int Index)> _shelfHitRegions = new List<(SKRect, int)>();
 
 	private float _shelfScrollOffset = float.NaN;
 
-	private float _clipboardScrollOffset = float.NaN;
-
-	public int VisibleClipboardUnits { get; private set; } = 3;
+	public int VisibleClipboardUnits => _painters.Clipboard.VisibleClipboardUnits;
 
 	public int VisibleShelfSlots { get; private set; } = 4;
 
@@ -554,6 +534,8 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		DrawCenteredSpacedText(canvas, text, x, y, font, spacing);
 	void IIslandPaintContext.DrawLeftAlignedSpacedText(SKCanvas canvas, string text, float x, float y, SKFont font, float spacing) =>
 		DrawLeftAlignedSpacedText(canvas, text, x, y, font, spacing);
+	int IIslandPaintContext.HitRegionCount => _hitRegions.Count;
+	void IIslandPaintContext.ClipHitRegions(int first, SKRect clip) => ClipHitRegions(first, clip);
 	IReadOnlyList<string> IIslandPaintContext.WrapTextLines(string text, SKFont font, float maxWidth, int maxLines) =>
 		WrapTextLines(text, font, maxWidth, maxLines);
 	IslandRenderer.TextShape IIslandPaintContext.GetOrCreateTextShape(string text, SKFont font) =>

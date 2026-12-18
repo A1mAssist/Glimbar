@@ -274,7 +274,7 @@ public sealed partial class IslandRenderer
 						DrawShelfPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
 					case CardPanel.Clipboard:
-						DrawClipboardPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
+						_painters.Clipboard.DrawClipboardPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
 					case CardPanel.Notifications:
 						DrawNoticePanel(canvas, panelBounds, controller.ExpandedOpacity, content);

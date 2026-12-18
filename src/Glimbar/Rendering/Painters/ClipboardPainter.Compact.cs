@@ -9,9 +9,9 @@ using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class ClipboardPainter
 {
 	private void DrawCompactClipboardGrid(SKCanvas canvas, SKRect rect, PanelContent content, IReadOnlyList<ClipboardEntry> entries, IReadOnlyList<Snippet> snippets, ClipFilter filter, float opacity, SKPoint? pointer)
 	{
@@ -27,7 +27,7 @@ public sealed partial class IslandRenderer
 		canvas.Save();
 		canvas.ClipRect(clipBounds);
 		canvas.SaveLayer(clipBounds, null);
-		int firstCardHit = _hitRegions.Count;
+		int firstCardHit = HitRegionCount;
 		if (!IsPointInRect(pointer, clipBounds)) pointer = null;
 		for (int slot = 0; slot < _visibleClipboardIndices.Count; slot++)
 		{
@@ -47,7 +47,7 @@ public sealed partial class IslandRenderer
 			DrawClipboardCardCompact(canvas, cardBounds, entry, sourceIndex, opacity, pointer, content.ShelfThumbnail, entry.Text == content.ClipboardCurrent, entry.Text == content.ClipboardCopied, !entry.IsImage && !entry.IsFiles && snippets.Any((Snippet snippet) => snippet.Text == entry.Text));
 		}
 		ClipHitRegions(firstCardHit, clipBounds);
-		DrawClipboardDivider(canvas, clipBounds, scrollY > 1f, canScrollDown);
+		_scrolling.DrawVerticalEdgeFade(canvas, clipBounds, scrollY > 1f, canScrollDown);
 		canvas.Restore();
 		canvas.Restore();
 	}
@@ -57,7 +57,7 @@ public sealed partial class IslandRenderer
 		canvas.Save();
 		float scale = 1f - 0.03f * press;
 		canvas.Scale(scale, scale, bounds.MidX, bounds.MidY);
-		_fillPaint.Color = BlendColor(Theme.Pill, GetContrastColor(), 0.07f + 0.04f * hover).WithAlpha((byte)(255f * opacity));
+		_fillPaint.Color = IslandPaintColors.Blend(Theme.Pill, GetContrastColor(), 0.07f + 0.04f * hover).WithAlpha((byte)(255f * opacity));
 		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(10f), _fillPaint);
 	}
 
@@ -68,7 +68,7 @@ public sealed partial class IslandRenderer
 		{
 			canvas.Save();
 			ClipRoundRect(canvas, bounds, radius);
-			canvas.DrawImage(picture, GetAspectFillRect(picture, bounds), _mipmapSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
+			canvas.DrawImage(picture, GetAspectFillRect(picture, bounds), MipmapSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
 			canvas.Restore();
 			return;
 		}
@@ -88,7 +88,7 @@ public sealed partial class IslandRenderer
 		RegisterHit(IslandHit.ClipboardItem, bounds, index);
 		ClipboardContentMatch match = ((entry.IsImage || entry.IsFiles) ? default(ClipboardContentMatch) : GetClipboardContentMatch(entry));
 		(SKColor tint, GlimbarIcon icon, string badge) = entry.IsImage
-			? (_clipboardImageGreen, GlimbarIcon.Image, GlimbarLocalization.Translate("Image"))
+			? (_liveGreen, GlimbarIcon.Image, GlimbarLocalization.Translate("Image"))
 			: entry.Files is { Count: > 0 } files ? GetClipboardFileBadge(files, entry.Folders) : GetClipboardTextBadge(match);
 		DrawClipboardRoundedBackground(canvas, bounds, hover, press, opacity);
 		SKRect iconBounds = SKRect.Create(bounds.Left + 6f, bounds.MidY - 12f, 24f, 24f);
@@ -189,7 +189,7 @@ public sealed partial class IslandRenderer
 		if (canSaveSnippet)
 		{
 			DrawHoverHighlight(canvas, snippetBounds, 7f, GetHitAlpha(IslandHit.ClipboardSnippet, IsPointInRect(pointer, snippetBounds), index), opacity);
-			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bookmark, snippetBounds.MidX, snippetBounds.MidY, 12f, (isSnippet ? _pinnedMint : GetForegroundColor()).WithAlpha((byte)((isSnippet ? 255f : (192f * visibility)) * opacity)), isSnippet);
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bookmark, snippetBounds.MidX, snippetBounds.MidY, 12f, (isSnippet ? PinnedMint : GetForegroundColor()).WithAlpha((byte)((isSnippet ? 255f : (192f * visibility)) * opacity)), isSnippet);
 		}
 		if (hovered)
 		{
@@ -210,7 +210,7 @@ public sealed partial class IslandRenderer
 		RegisterHit(IslandHit.SnippetItem, bounds, index);
 		DrawClipboardRoundedBackground(canvas, bounds, hover, press, opacity);
 		SKRect iconBounds = SKRect.Create(bounds.Left + 6f, bounds.MidY - 12f, 24f, 24f);
-		DrawCompactClipboardIcon(canvas, iconBounds, _pinnedMint, GlimbarIcon.Bookmark, null, null, opacity);
+		DrawCompactClipboardIcon(canvas, iconBounds, PinnedMint, GlimbarIcon.Bookmark, null, null, opacity);
 		bool showRemove = hovered || hover > 0.02f;
 		float textLeft = iconBounds.Right + 8f;
 		float textWidth = Math.Max(10f, bounds.Right - 8f - (showRemove ? 28f : 0f) - textLeft);

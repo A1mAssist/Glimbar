@@ -2,20 +2,37 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Integrations;
+using Glimbar.Platform.Windows;
 using Glimbar.Scene;
 using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed partial class ClipboardPainter(IIslandPaintContext context, ScrollingPainter scrolling) : IslandPainterBase(context)
 {
+	private readonly ScrollingPainter _scrolling = scrolling;
+	private static readonly SKColor PinnedMint = new SKColor(99, 230, 190);
+	private readonly List<int> _visibleClipboardIndices = new List<int>();
+	private readonly int[] _clipboardFilterCounts = new int[ClipboardCaptureFilter.All.Count];
+	private readonly Dictionary<string, ShelfItem> _shelfItemCache = new Dictionary<string, ShelfItem>();
+	private ClipFilter _lastClipboardFilter;
+	private readonly ConditionalWeakTable<ClipboardEntry, ClipboardTextCache> _clipboardTextCaches = new ConditionalWeakTable<ClipboardEntry, ClipboardTextCache>();
+	private readonly ConditionalWeakTable<Snippet, string> _snippetTextCaches = new ConditionalWeakTable<Snippet, string>();
+	private ClipboardEntry[] _previousClipboardEntries = Array.Empty<ClipboardEntry>();
+	private readonly Dictionary<(long Ticks, int Length), ClipboardContentMatch> _clipboardMatchCache = new Dictionary<(long, int), ClipboardContentMatch>();
+	private float _clipboardScrollOffset = float.NaN;
 	private SKPathEffect? _clipboardEmptyDashEffect;
 
-	private void DrawClipboardPanel(SKCanvas canvas, SKRect rect, float opacity, PanelContent content)
+	internal int ClipboardScrollUnitCount { get; private set; }
+	internal int VisibleClipboardUnits { get; private set; } = 3;
+	internal bool ClipboardList { get; set; }
+
+	internal void DrawClipboardPanel(SKCanvas canvas, SKRect rect, float opacity, PanelContent content)
 	{
 		SKPoint? pointer = GetPanelPointer();
 		SKRect body = new SKRect(rect.Left + 16f, rect.Top + 28f - 2f, rect.Right - 16f, rect.Bottom - 12f);
@@ -76,7 +93,7 @@ public sealed partial class IslandRenderer
 		canvas.Save();
 		canvas.ClipRect(clipBounds);
 		canvas.SaveLayer(clipBounds, null);
-		int firstCardHit = _hitRegions.Count;
+		int firstCardHit = HitRegionCount;
 		SKPoint? cardPointer = IsPointInRect(pointer, clipBounds) ? pointer : null;
 		for (int column = 0; column < _visibleClipboardIndices.Count; column++)
 		{
@@ -96,10 +113,10 @@ public sealed partial class IslandRenderer
 			DrawClipboardCard(canvas, cardBounds, entry, sourceIndex, opacity, cardPointer, content.ShelfThumbnail, entry.Text == content.ClipboardCurrent, entry.Text == content.ClipboardCopied, !entry.IsImage && !entry.IsFiles && snippets.Any((Snippet snippet) => snippet.Text == entry.Text));
 		}
 		ClipHitRegions(firstCardHit, clipBounds);
-		ApplyHorizontalEdgeFade(canvas, clipBounds, scrollX > 1f, canScrollRight);
+		_scrolling.ApplyHorizontalEdgeFade(canvas, clipBounds, scrollX > 1f, canScrollRight);
 		canvas.Restore();
 		canvas.Restore();
-		DrawStripNavigation(canvas, viewport, scrollX > 1f, canScrollRight, opacity, pointer);
+		_scrolling.DrawStripNavigation(canvas, viewport, scrollX > 1f, canScrollRight, opacity, pointer);
 	}
 
 	private void DrawClipboardFilterBar(SKCanvas canvas, float left, float right, float centerY, IReadOnlyList<ClipboardEntry> entries, ClipFilter filter, float opacity, SKPoint? pointer)
@@ -224,7 +241,7 @@ public sealed partial class IslandRenderer
 		SKRect button = SKRect.Create(right - buttonWidth, centerY - 11f, buttonWidth, 22f);
 		float hover = GetHitAlpha(IslandHit.ClipboardClear, IsPointInRect(pointer, button));
 		DrawHoverHighlight(canvas, button, 8f, hover * 0.6f, opacity);
-		_textPaint.Color = BlendColor(GetForegroundColor().WithAlpha(160), _removeRed, hover).WithAlpha((byte)((160f + 95f * hover) * opacity));
+		_textPaint.Color = IslandPaintColors.Blend(GetForegroundColor().WithAlpha(160), _removeRed, hover).WithAlpha((byte)((160f + 95f * hover) * opacity));
 		DrawText(canvas, label, button.MidX, centerY + 4f, SKTextAlign.Center, _captionFont, _textPaint);
 		RegisterHit(IslandHit.ClipboardClear, button);
 	}
@@ -335,5 +352,18 @@ public sealed partial class IslandRenderer
 		DrawHoverHighlight(canvas, button, 8f, hover, opacity);
 		IconPainter.DrawCenteredIcon(canvas, ClipboardList ? GlimbarIcon.GalleryHorizontal : GlimbarIcon.LayoutGrid, button.MidX, button.MidY, 14f, GetForegroundColor().WithAlpha((byte)((168f + 80f * hover) * opacity)));
 		RegisterHit(IslandHit.ClipboardLayout, button);
+	}
+
+	internal sealed class ClipboardTextCache(string text)
+	{
+		public string TrimmedText { get; } = text;
+		public string? PathAndQuery { get; set; }
+	}
+
+	internal override void DisposeResources()
+	{
+		_clipboardEmptyDashEffect?.Dispose();
+		_clipboardEmptyDashEffect = null;
+		ClearClipboardFileGradientShaders();
 	}
 }
