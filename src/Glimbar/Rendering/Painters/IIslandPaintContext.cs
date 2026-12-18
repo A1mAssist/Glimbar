@@ -1,4 +1,5 @@
 using Glimbar.Platform.Graphics;
+using SkiaSharp;
 
 namespace Glimbar.Rendering.Painters;
 
@@ -6,4 +7,7 @@ namespace Glimbar.Rendering.Painters;
 internal interface IIslandPaintContext : IProxyPaintContext
 {
 	ThemePalette Theme { get; }
+	void ClipRoundRect(SKCanvas canvas, SKRect rect, float radius);
+	SKPaint GetSolidPaintForColor(SKColor color);
+	SKRect GetAspectFillRect(SKImage image, SKRect bounds);
 }

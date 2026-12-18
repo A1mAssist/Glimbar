@@ -10,13 +10,16 @@ internal sealed class IslandPainters
 	internal ProxyPainter Proxy { get; } = new();
 	internal NoteWidgetPainter Note { get; }
 	internal TodoWidgetPainter Todo { get; }
+	internal PhotoWidgetPainter Photo { get; }
 
 	internal IslandPainters(IIslandPaintContext context)
 	{
 		Note = new NoteWidgetPainter(context);
 		Todo = new TodoWidgetPainter(context);
+		Photo = new PhotoWidgetPainter(context);
 		_lifecycle.Add(Note);
 		_lifecycle.Add(Todo);
+		_lifecycle.Add(Photo);
 	}
 
 	internal void ResetCaches(bool releaseSurfaces)

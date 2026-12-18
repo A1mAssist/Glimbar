@@ -3,11 +3,16 @@ using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class PhotoWidgetPainter(IIslandPaintContext context) : WidgetPainterBase(context)
 {
-	private void DrawPhotoWidget(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras)
+	private static readonly SKSamplingOptions LinearSampling = new(SKFilterMode.Linear, SKMipmapMode.None);
+	private readonly SKImage?[] _imageCache = new SKImage[2];
+	private readonly (SKImage? Source, int Width, int Height, float Radius)[] _sourceSizes =
+		new (SKImage?, int, int, float)[2];
+
+	internal void Draw(SKCanvas canvas, SKRect bounds, float opacity, WidgetExtras extras)
 	{
 		SKImage? photo = extras.Photo;
 		if (photo == null)
@@ -18,23 +23,23 @@ public sealed partial class IslandRenderer
 			DrawText(canvas, EllipsizeText(status, _captionFont, bounds.Width - 20f), bounds.MidX, bounds.MidY + 16f, SKTextAlign.Center, _captionFont, _textPaint);
 			return;
 		}
-		SKImage? thumbnail = GetOrCreatePhotoThumbnail(photo, bounds, canvas.TotalMatrix.ScaleX);
+		SKImage? thumbnail = GetOrCreateThumbnail(photo, bounds, canvas.TotalMatrix.ScaleX);
 		if (thumbnail != null)
 		{
-			canvas.DrawImage(thumbnail, bounds, _linearSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
+			canvas.DrawImage(thumbnail, bounds, LinearSampling, GetSolidPaintForColor(SKColors.White.WithAlpha((byte)(255f * opacity))));
 		}
 		RegisterHit(IslandHit.PhotoOpen, bounds, 64);
 	}
 
-	private SKImage? GetOrCreatePhotoThumbnail(SKImage image, SKRect bounds, float deviceScale)
+	private SKImage? GetOrCreateThumbnail(SKImage image, SKRect bounds, float deviceScale)
 	{
 		int cacheIndex = (_renderingWidget ? 1 : 0);
 		int width = Math.Max(32, (int)MathF.Ceiling(bounds.Width * deviceScale / 32f) * 32);
 		int height = Math.Max(32, (int)MathF.Ceiling(bounds.Height * deviceScale / 32f) * 32);
 		float radius = ScaleByPanelFactor(16f * width / bounds.Width);
 		var key = (image, width, height, radius);
-		SKImage? cachedImage = _artworkImageCache[cacheIndex];
-		if (cachedImage != null && _artworkSourceSizes[cacheIndex] == key)
+		SKImage? cachedImage = _imageCache[cacheIndex];
+		if (cachedImage != null && _sourceSizes[cacheIndex] == key)
 		{
 			return cachedImage;
 		}
@@ -48,19 +53,24 @@ public sealed partial class IslandRenderer
 		canvas.Clear(SKColors.Transparent);
 		ClipRoundRect(canvas, target, radius);
 		canvas.DrawImage(image, GetAspectFillRect(image, target), new SKSamplingOptions(SKCubicResampler.Mitchell));
-		_artworkImageCache[cacheIndex]?.Dispose();
-		_artworkImageCache[cacheIndex] = surface.Snapshot();
-		_artworkSourceSizes[cacheIndex] = key;
-		return _artworkImageCache[cacheIndex];
+		_imageCache[cacheIndex]?.Dispose();
+		_imageCache[cacheIndex] = surface.Snapshot();
+		_sourceSizes[cacheIndex] = key;
+		return _imageCache[cacheIndex];
 	}
 
-	private void ClearPhotoThumbnailCache()
+	private void ClearCache()
 	{
-		for (int index = 0; index < _artworkImageCache.Length; index++)
+		for (int index = 0; index < _imageCache.Length; index++)
 		{
-			_artworkImageCache[index]?.Dispose();
-			_artworkImageCache[index] = null;
-			_artworkSourceSizes[index] = default;
+			_imageCache[index]?.Dispose();
+			_imageCache[index] = null;
+			_sourceSizes[index] = default;
 		}
+	}
+
+	internal override void DisposeResources()
+	{
+		ClearCache();
 	}
 }

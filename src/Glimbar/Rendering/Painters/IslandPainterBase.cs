@@ -36,6 +36,9 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 		Context.DrawText(canvas, text, x, y, alignment, font, paint);
 	protected void DrawRoundRect(SKCanvas canvas, SKRect rect, float radius, SKPaint paint) =>
 		Context.DrawRoundRect(canvas, rect, radius, paint);
+	protected void ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => Context.ClipRoundRect(canvas, rect, radius);
+	protected SKPaint GetSolidPaintForColor(SKColor color) => Context.GetSolidPaintForColor(color);
+	protected SKRect GetAspectFillRect(SKImage image, SKRect bounds) => Context.GetAspectFillRect(image, bounds);
 	protected bool IsPointInRect(SKPoint? pointer, SKRect bounds) => Context.IsPointInRect(pointer, bounds);
 	protected float GetHitAlpha(IslandHit kind, bool hovered, int index = 0) => Context.GetHitAlpha(kind, hovered, index);
 	protected float GetHitScale(IslandHit kind, bool pressed, int index = 0) => Context.GetHitScale(kind, pressed, index);

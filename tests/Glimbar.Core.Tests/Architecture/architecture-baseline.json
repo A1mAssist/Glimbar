@@ -249,7 +249,6 @@
       "IslandRenderer.PanelTabs.cs",
       "IslandRenderer.PerformanceOverlay.cs",
       "IslandRenderer.PetArt.cs",
-      "IslandRenderer.PhotoWidget.cs",
       "IslandRenderer.PlainWeather.cs",
       "IslandRenderer.PlainWeatherLines.cs",
       "IslandRenderer.PowerControls.cs",
@@ -290,9 +289,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 447,
-      "methods": 759,
-      "nonEmptyLines": 16775
+      "fields": 445,
+      "methods": 755,
+      "nonEmptyLines": 16712
     }
   }
 }

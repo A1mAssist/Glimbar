@@ -76,7 +76,6 @@ public sealed partial class IslandRenderer
 		DisposePetSpritePaths();
 		if (_sparklines != null)
 			foreach (var chart in _sparklines) chart.Dispose();
-		ClearPhotoThumbnailCache();
 		ClearWidgetSurfaceCache();
 		ClearChromaImageCache();
 		DisposeChromaCpuSurface();

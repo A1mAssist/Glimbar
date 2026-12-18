@@ -99,7 +99,7 @@ public sealed partial class IslandRenderer
 				_painters.Todo.Draw(canvas, bounds, opacity, content.Extras, pointer, _desktopView);
 				break;
 			case WidgetTiles.Photos:
-				DrawPhotoWidget(canvas, bounds, opacity, content.Extras);
+				_painters.Photo.Draw(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Battery:
 				DrawBatteryWidget(canvas, bounds, opacity, content, pointer);

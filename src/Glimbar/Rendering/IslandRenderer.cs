@@ -336,12 +336,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private DesktopView? _desktopView;
 
-	private static readonly SKSamplingOptions _linearSampling = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None);
-
-	private readonly SKImage?[] _artworkImageCache = new SKImage[2];
-
-	private readonly (SKImage? Source, int Width, int Height, float Radius)[] _artworkSourceSizes = new (SKImage?, int, int, float)[2];
-
 	private readonly Dictionary<(int Width, int Height, SKPixelGeometry Stripes), SKSurface> _stripedSurfaceCache = new Dictionary<(int, int, SKPixelGeometry), SKSurface>();
 
 	public SKPointI WidgetOrigin { get; set; }
@@ -673,6 +667,9 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		_painters.Proxy.ScrollOffset(ToPanelPoint(0f, pointerY).Y, currentOffset);
 
 	ThemePalette IIslandPaintContext.Theme => Theme;
+	void IIslandPaintContext.ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => ClipRoundRect(canvas, rect, radius);
+	SKPaint IIslandPaintContext.GetSolidPaintForColor(SKColor color) => GetSolidPaintForColor(color);
+	SKRect IIslandPaintContext.GetAspectFillRect(SKImage image, SKRect bounds) => GetAspectFillRect(image, bounds);
 	SKPaint IProxyPaintContext.FillPaint => _fillPaint;
 	SKPaint IProxyPaintContext.TextPaint => _textPaint;
 	SKPaint IProxyPaintContext.HairlineStrokePaint => _hairlineStrokePaint;
