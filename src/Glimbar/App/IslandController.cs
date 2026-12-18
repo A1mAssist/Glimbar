@@ -53,6 +53,7 @@ using Glimbar.App.Features.Start;
 using Glimbar.App.Features.Widgets;
 using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Loop;
+using Glimbar.App.Features.Lifecycle;
 using Glimbar.App.Runtime;
 using Glimbar.Configuration;
 using Glimbar.Platform.Interop;
@@ -66,6 +67,8 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly AltTabRingCoordinator _altTabRing;
 
+	private readonly LifecycleCoordinator _lifecycle;
+
 	internal static readonly bool IsLowEndHardware = Environment.GetEnvironmentVariable("GLIMBAR_LOW_END") == "1" || global::Glimbar.Core.Media.Lyrics.HardwareCapabilityGate.IsAllowed(Environment.ProcessorCount, System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
 
 	private readonly IslandMetrics _islandMetrics = IslandMetrics.Default;
@@ -77,8 +80,6 @@ internal sealed partial class IslandController : IDisposable
 	private readonly TrayIconReader _trayIconReader = new TrayIconReader();
 
 	private readonly TaskbarGuard _taskbarGuard = new TaskbarGuard();
-
-	private PackageChangeMonitor? _packageChangeMonitor;
 
 	private readonly bool _profileShellServices = StartupProfiler.RecordCheckpointAndContinue("media, tray, audio, OSD, taskbar, power");
 
@@ -237,10 +238,6 @@ internal sealed partial class IslandController : IDisposable
 	private bool? _previousMicMuted;
 
 	private readonly bool _profileNoticeServices = StartupProfiler.RecordCheckpointAndContinue("notices and widgets");
-
-	private string _shutdownReason = "";
-
-	public bool OpenSettingsOnStartup { get; set; }
 
 	private readonly bool _profileMediaServices = StartupProfiler.RecordCheckpointAndContinue("music app, thumbnails and the rest to here");
 
@@ -822,7 +819,7 @@ internal sealed partial class IslandController : IDisposable
 			WindowServices.ReminderDialog.ShowReminderEditor);
 		_updates = new UpdateCoordinator(
 			() => _settings,
-			() => _shutdownReason,
+			() => _lifecycle!.ShutdownReason,
 			() => demo.Mode is not null,
 			PostToMainThread,
 			(title, body, action) => _notifications.Show(title, body, action, 8f, NoticeGlyph.Download),
@@ -1242,6 +1239,77 @@ internal sealed partial class IslandController : IDisposable
 			_tray,
 			_wallpaper,
 			_widgets);
+
+		_lifecycle = new LifecycleCoordinator(
+			_settingsStore,
+			_islandWindows,
+			_islandMetrics,
+			WindowServices,
+			_display,
+			CreateSettingsContext,
+			QueueSettingsEdit,
+			ApplySettings,
+			() => ApplyPendingSettings(shuttingDown: true),
+			RefreshLanguageFonts,
+			() => _redraw.Request(),
+			HasOpenControlsPanel,
+			OpenSettingsWindow,
+			WarnUnsafeSurface,
+			WarnUnsafeWallpaper,
+			WireBackgroundServices,
+			_frameLoop,
+			ShowDownloadDoneHud,
+			_taskbarInput.AttachWindow,
+			HandleGlobalHotkeyAction,
+			IsLowEndHardware,
+			() => _priceTicker,
+			_tray,
+			_trayIconReader,
+			_taskbarGuard,
+			_power,
+			_audio,
+			_connectivity,
+			_displayBrightnessController,
+			_hud,
+			_shelf,
+			_clipboard,
+			_globalHotkeyService,
+			_calendarSubscriptionService,
+			_weatherService,
+			_connectivityMonitor,
+			_websiteWidgetService,
+			_currencyRateService,
+			_widgets,
+			_privacyConsentMonitor,
+			_downloadFolderWatcher,
+			_cameraCaptureService,
+			_shareSheetService,
+			_memory,
+			_updates,
+			_agents,
+			_onboarding,
+			_demo,
+			_cardRecorder,
+			_taskbarLayout,
+			_taskbarOverlays,
+			_controlList,
+			_wallpaper,
+			_desktopSnow,
+			_reminders,
+			_capture,
+			_pinnedAppLauncher,
+			_exportFolderWatcher,
+			_notifyEndpoint,
+			_phoneShare,
+			_proxyCoordinator,
+			_screenTimeTracker,
+			_desktopWidgets,
+			_systemStats,
+			_graphicsRecovery,
+			_notifications,
+			_cardWarmUp,
+			_media,
+			_altTabRing);
 	}
 
 	private static void OpenPath(string path) => NotificationCoordinator.OpenPath(path);
@@ -1423,6 +1491,23 @@ internal sealed partial class IslandController : IDisposable
 	private TaskbarFlyoutCoordinator.OpenFlyout? _openIconFlyout => _taskbarFlyouts.OpenIconFlyout;
 
 	public void RestoreTaskbarAndRemoveTrayIcon() => _tray.RestoreTaskbarAndRemoveTrayIcon();
+
+	// Temporary runtime forwards for untouched partials; LifecycleCoordinator owns startup and shutdown.
+	private IslandWindow IslandWindow => _islandWindows[0];
+
+	public bool OpenSettingsOnStartup { get => _lifecycle.OpenSettingsOnStartup; set => _lifecycle.OpenSettingsOnStartup = value; }
+
+	public int Run() => _lifecycle.Run();
+
+	public void Dispose() => _lifecycle.Dispose();
+
+	private void RequestShutdown(string text) => _lifecycle.RequestShutdown(text);
+
+	private void PostToMainThread(Action action) => _lifecycle.PostToMainThread(action);
+
+	private void ApplyAccessibilitySettings(IslandWindow window) => _lifecycle.ApplyAccessibilitySettings(window);
+
+	internal void ConfigureDemo(string? demoMode) => _lifecycle.ConfigureDemo(demoMode);
 
 	// Temporary runtime forwarders for untouched partials; DisplayCoordinator owns this state and behavior.
 	private bool _chromaActive => _display.ChromaActive;

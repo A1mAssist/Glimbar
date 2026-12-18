@@ -211,6 +211,12 @@ internal sealed class FrameLoopCoordinator
 	internal nint ForegroundWindow => _loopForegroundWindow;
 	internal bool HasRenderedIsland => _hasRenderedIsland;
 
+	internal void Post(Action action)
+	{
+		_pendingUiActions.Enqueue(action);
+		_display.InvalidateIsland();
+	}
+
 	internal void Stop() => _renderLoopRunning = false;
 
 	internal void Run()
