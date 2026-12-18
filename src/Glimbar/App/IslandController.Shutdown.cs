@@ -59,8 +59,6 @@ internal sealed partial class IslandController
 		_proxyCoordinator.Dispose();
 		_screenTimeTracker.SaveIfDirty();
 		DisposeWidgetServices();
-		_lyricsService.Dispose();
-		_lyricsDrawer?.Dispose();
 		_systemStatsReader.Dispose();
 		_notifications.Dispose();
 		_bluetoothDeviceService.Dispose();
@@ -69,12 +67,9 @@ internal sealed partial class IslandController
 		_powerStatusMonitor.Dispose();
 		_audioOutputService.Dispose();
 		SoundDispatcher.Instance.Shutdown(1000);
-		_mediaSession.Dispose();
-		_musicSessionMonitor.Dispose();
-		_audioSpectrumMonitor.Dispose();
 		_shelfThumbnailCache.Dispose();
 		ReleaseWarmUpSessions();
-		_mediaArtwork?.Dispose();
+		_media.Dispose();
 		foreach (IslandWindow window in _islandWindows)
 		{
 			window.Dispose();

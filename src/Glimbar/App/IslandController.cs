@@ -39,6 +39,7 @@ using Glimbar.App.Features.Wallpaper;
 using Glimbar.App.Features.Demo;
 using Glimbar.App.Features.Focus;
 using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Media;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Runtime;
 using Glimbar.Platform.Interop;
@@ -150,8 +151,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly bool _profileStart = StartupProfiler.RecordCheckpointAndContinue("fields begin");
 
-	private readonly MediaSession _mediaSession = new MediaSession();
-
 	private readonly TrayIconReader _trayIconReader = new TrayIconReader();
 
 	private readonly AudioOutputService _audioOutputService = new AudioOutputService();
@@ -207,12 +206,11 @@ internal sealed partial class IslandController : IDisposable
 	private readonly HudCoordinator _hud;
 	private readonly NotificationCoordinator _notifications;
 	private readonly FocusTimerCoordinator _focus;
+	private readonly MediaCoordinator _media;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
 	private readonly ScreenTimeTracker _screenTimeTracker = new ScreenTimeTracker(Path.Combine(GlimbarAppDataPaths.RoamingDirectory, "screen-time.json"));
-
-	private readonly LyricsService _lyricsService = new LyricsService();
 
 	private readonly SystemStatsReader _systemStatsReader = new SystemStatsReader();
 
@@ -244,7 +242,12 @@ internal sealed partial class IslandController : IDisposable
 
 	private AppSettings _settings => _settingsStore.Current;
 
-	private static readonly bool DisableSourceBadge = Environment.GetEnvironmentVariable("GLIMBAR_NO_SOURCE_BADGE") == "1";
+	// Other domains still use these names through the controller; the Media coordinator owns them.
+	private MediaSession _mediaSession => _media.Session;
+	private LyricsService _lyricsService => _media.Lyrics;
+	private LyricsDrawerWidget? _lyricsDrawer => _media.LyricsDrawer;
+	private SKImage? _mediaArtwork => _media.Artwork;
+	private int _mediaArtworkVersion => _media.ArtworkVersion;
 
 	private ConcurrentQueue<Func<AppSettings, AppSettings>> _pendingSettingsUpdates => _settingsStore.PendingEdits;
 
@@ -294,23 +297,11 @@ internal sealed partial class IslandController : IDisposable
 
 	private bool? _previousMicMuted;
 
-	private SKImage? _mediaArtwork;
-
-	private int _mediaArtworkVersion;
-
 	private readonly bool _profileNoticeServices = StartupProfiler.RecordCheckpointAndContinue("notices and widgets");
-
-	private readonly MusicSessionMonitor _musicSessionMonitor = new MusicSessionMonitor();
 
 	private readonly ShelfThumbnailCache _shelfThumbnailCache = new ShelfThumbnailCache();
 
-	private double _musicVolumeVisibleUntil = double.NegativeInfinity;
-
-	private VolumeSnapshot _lastAudioOutputVolume = new(-1f, false);
-
 	private int _musicWheelRemainder;
-
-	private string _lastMediaTitle = "";
 
 	private readonly RedrawRequest _redraw = new();
 
@@ -341,25 +332,6 @@ internal sealed partial class IslandController : IDisposable
 	private CardPanel _lastCardPanel;
 
 	private readonly RuntimeSettingsStore _settingsStore;
-
-	private MediaPresence _mediaPresence;
-
-	private LyricsDrawerWidget? _lyricsDrawer;
-
-	private string? _lyricsTitle;
-
-	private string _lyricsAlbum = "";
-
-
-	private volatile bool _trustLyricsSource = true;
-
-	private string _lastLyricsTrack = "";
-
-	private TimeSpan _lastLyricsDuration;
-
-	private MediaSnapshot? _lastMediaSnapshot;
-
-	private string _mediaTrackKey = "";
 
 	private double _lastCleanupDiagnosticAt = double.NegativeInfinity;
 
@@ -776,6 +748,26 @@ internal sealed partial class IslandController : IDisposable
 			GetCaptureGlassWarning,
 			PostToMainThread);
 		_snowSimulation = new SnowSimulation(() => WindowServices.Widgets.RefreshWidgetTopmost(), hwnd => WindowServices.Widgets.IsOwnedTileWindow(hwnd));
+		_media = new MediaCoordinator(
+			() => _settings,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			() => _islandWindows,
+			() => _redraw.Request(),
+			InvalidateIsland,
+			QueueSettingsEdit,
+			UpdateIdleMediaState,
+			() =>
+			{
+				if (_taskbarScene is { } scene) scene.Extras.Artwork = null;
+				foreach (var secondary in _taskbarScenesByOverlay.Values) secondary.Extras.Artwork = null;
+			},
+			HasOpenMediaPanel,
+			() => _focus.IsActive(),
+			() => _audioOutputService.VolumeSnapshot,
+			() => _audioOutputService.QueueMuteToggle(),
+			ScheduleSettledRedraw,
+			() => _notifications.GetHoveredNotice() is not null,
+			enabled => _globalHotkeyService.SetDeleteHotkeyEnabled(enabled));
 		StartupProfiler.RecordCheckpoint("App's fields made");
 		_altTabRing = new AltTabRingCoordinator(
 			() => _settings,

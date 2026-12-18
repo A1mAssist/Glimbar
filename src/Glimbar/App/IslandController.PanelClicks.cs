@@ -44,7 +44,7 @@ internal sealed partial class IslandController
 				break;
 			case IslandHit.PlayPause or IslandHit.Next or IslandHit.Previous or IslandHit.Progress
 				or IslandHit.Lyrics or IslandHit.MusicMute or IslandHit.MusicSource:
-				HandleMediaClick(window, hit.Kind, x);
+				_media.HandleClick(window, hit.Kind, x);
 				break;
 			case IslandHit.StripPrevious or IslandHit.StripNext:
 				ScrollShelfOrClipboard(window, hit.Kind == IslandHit.StripPrevious ? -2f : 2f);

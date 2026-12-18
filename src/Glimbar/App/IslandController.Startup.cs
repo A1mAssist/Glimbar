@@ -129,8 +129,6 @@ internal sealed partial class IslandController
 
 	private void StartMediaAndScheduleWarmUp()
 	{
-		_mediaSession.SnapshotChanged += InvalidateIsland;
-		_ = _mediaSession.InitializeAsync();
 		WindowServices.Icons.WarmUpInstalledAppIconsFromKeptPins();
 		WindowServices.StartMenu.AppLauncher.WarmUpCatalog();
 		_hud.RunAfterDelay(IsLowEndHardware ? 15000 : 2500, () =>
@@ -227,7 +225,6 @@ internal sealed partial class IslandController
 		ApplyTaskbarAutoHide();
 		RunTestHang();
 		RunTestSlowSound();
-		_musicSessionMonitor.SaveTestSourceIconIfRequested();
 	}
 
 	private void StartShelfAndClipboard(IslandWindow window)
@@ -272,7 +269,6 @@ internal sealed partial class IslandController
 			InvalidateWidgetTileCache(WidgetTiles.Currency);
 			InvalidateIsland();
 		});
-		_lyricsService.LyricsChanged += InvalidateIsland;
 		SystemEvents.UserPreferenceChanged += HandleUserPreferenceChanged;
 	}
 

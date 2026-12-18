@@ -56,7 +56,7 @@ internal sealed partial class IslandController
 
 	private void ScheduleSettledRedraw()
 	{
-		_musicVolumeVisibleUntil = _uptimeStopwatch.Elapsed.TotalSeconds + 0.9;
+		_media.NoteMusicVolumeActivity();
 		foreach (IslandWindow item in _islandWindows)
 		{
 			item.NeedsRedraw = true;

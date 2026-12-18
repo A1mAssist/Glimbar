@@ -273,7 +273,7 @@ internal sealed partial class IslandController
 			_audioRefreshRequested = false;
 			_audioSessionMonitor.DispatchPendingRefresh();
 		}
-		TickMediaSession();
+		_media.TickSession();
 	}
 
 	private void UpdateFrameServices(double now, LoopDiagnostics diagnostics)
@@ -407,7 +407,7 @@ internal sealed partial class IslandController
 	private bool SynchronizeFrameContent(double now, LoopDiagnostics diagnostics)
 	{
 		diagnostics.BeginSync();
-		TickMediaAudio(now);
+		_media.TickAudio(now);
 		diagnostics.Mark(this, "music");
 		bool readStats = NeedsSystemStats();
 		bool statsVisible = IsStatsStripVisible();

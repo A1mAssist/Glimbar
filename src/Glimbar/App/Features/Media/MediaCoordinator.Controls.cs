@@ -1,12 +1,11 @@
-using System.Linq;
 using Glimbar.Rendering;
 using Glimbar.Scene;
 
-namespace Glimbar.App;
+namespace Glimbar.App.Features.Media;
 
-internal sealed partial class IslandController
+internal sealed partial class MediaCoordinator
 {
-	private void HandleMediaClick(IslandWindow window, IslandHit kind, float x)
+	internal void HandleClick(IslandWindow window, IslandHit kind, float x)
 	{
 		switch (kind)
 		{
@@ -16,7 +15,7 @@ internal sealed partial class IslandController
 				break;
 			case IslandHit.Next:
 			case IslandHit.Previous:
-				SkipMediaTrack(window, kind);
+				SkipTrack(window, kind);
 				break;
 			case IslandHit.Progress:
 				double position = window.Renderer.GetSeekFraction(x);
@@ -27,8 +26,8 @@ internal sealed partial class IslandController
 				ShowLyricsDrawer();
 				break;
 			case IslandHit.MusicMute:
-				_audioOutputService.QueueMuteToggle();
-				ScheduleSettledRedraw();
+				_queueMuteToggle();
+				_scheduleSettledRedraw();
 				break;
 			case IslandHit.MusicSource:
 				_musicSessionMonitor.ActivateSourceApp();
@@ -36,12 +35,12 @@ internal sealed partial class IslandController
 		}
 	}
 
-	private void SkipMediaTrack(IslandWindow window, IslandHit kind)
+	private void SkipTrack(IslandWindow window, IslandHit kind)
 	{
 		// Animate the pressed button locally and prime every cover before the track can change.
 		window.Renderer.StartPressBounce(kind);
 		bool next = kind == IslandHit.Next;
-		foreach (var island in _islandWindows)
+		foreach (var island in _windows())
 			island.Renderer.BeginTrackTransition(next ? 1 : -1);
 
 		if (next)
