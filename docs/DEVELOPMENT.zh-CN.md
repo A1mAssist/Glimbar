@@ -74,13 +74,7 @@ AI 智能体设置页提供 Claude Code、Codex、Antigravity、Oh My Pi、Pi、
 
 ## 导出应用图标
 
-仓库中的 [Export-Icons.ps1](branding/Export-Icons.ps1) 使用带 librsvg 的 ImageMagick 7。脚本先重新生成 `src/Glimbar/Glimbar.Assets.logo-128.png` 和 `src/Glimbar/app.ico`，再按需将导出文件复制到指定目录。导出后重新构建。
-
-```powershell
-.\docs\branding\Export-Icons.ps1 -OutputDirectory (Join-Path $artifacts 'branding')
-```
-
-可编辑母版：[主图标](../src/Glimbar/Assets/Branding/Glimbar.svg)和[小尺寸图标](../src/Glimbar/Assets/Branding/tray/Glimbar.svg)。ICO 中 20 像素及以下的帧使用小尺寸母版。
+可编辑的 SVG 母版是[主图标](../src/Glimbar/Assets/Branding/Glimbar.svg)和[小尺寸图标](../src/Glimbar/Assets/Branding/tray/Glimbar.svg)。`src/Glimbar/Glimbar.Assets.logo-128.png` 和 `src/Glimbar/app.ico` 由维护者用带 librsvg 的 ImageMagick 7 在本地从母版离线导出；ICO 中 20 像素及以下的帧使用小尺寸母版。替换图标后重新构建。
 
 ## 发布 Velopack 版本
 

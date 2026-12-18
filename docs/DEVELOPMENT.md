@@ -74,13 +74,7 @@ The AI agents settings page offers Claude Code, Codex, Antigravity, Oh My Pi, Pi
 
 ## Export icons
 
-The checked-in [Export-Icons.ps1](branding/Export-Icons.ps1) uses ImageMagick 7 with librsvg. It regenerates `src/Glimbar/Glimbar.Assets.logo-128.png` and `src/Glimbar/app.ico`, then optionally copies exports to the requested directory. Rebuild after exporting.
-
-```powershell
-.\docs\branding\Export-Icons.ps1 -OutputDirectory (Join-Path $artifacts 'branding')
-```
-
-Editable masters: [main mark](../src/Glimbar/Assets/Branding/Glimbar.svg) and [small-size mark](../src/Glimbar/Assets/Branding/tray/Glimbar.svg). The script uses the small-size master for ICO frames of 20 pixels and below.
+The editable SVG masters are the [main mark](../src/Glimbar/Assets/Branding/Glimbar.svg) and [small-size mark](../src/Glimbar/Assets/Branding/tray/Glimbar.svg). `src/Glimbar/Glimbar.Assets.logo-128.png` and `src/Glimbar/app.ico` are generated offline from them by the maintainer with ImageMagick 7 (librsvg); ICO frames of 20 pixels and below use the small-size master. Rebuild after replacing the icons.
 
 ## Publish a Velopack release
 
