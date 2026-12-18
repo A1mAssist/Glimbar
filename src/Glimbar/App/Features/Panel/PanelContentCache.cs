@@ -64,9 +64,6 @@ internal sealed class PanelContentCache
 	private float? _panelTaskProgress;
 	private bool _panelTaskProgressValid;
 
-	private AppSettings? _panelCountdownSettings;
-	private DateOnly? _panelCountdownDate;
-
 	private bool _panelLauncherValid;
 	private IReadOnlyList<LaunchSlot>? _panelLauncherSlots;
 	private bool _panelLauncherRecording;
@@ -221,16 +218,6 @@ internal sealed class PanelContentCache
 			_panelTaskProgressValid = true;
 		}
 		return _panelTaskProgress;
-	}
-
-	internal DateOnly? GetCountdownDate(AppSettings settings)
-	{
-		if (!ReferenceEquals(settings, _panelCountdownSettings))
-		{
-			_panelCountdownSettings = settings;
-			_panelCountdownDate = IsoDate.TryParse(settings.CountdownDate);
-		}
-		return _panelCountdownDate;
 	}
 
 	private LauncherState GetLauncherState()

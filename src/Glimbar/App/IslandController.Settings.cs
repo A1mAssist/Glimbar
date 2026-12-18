@@ -29,13 +29,13 @@ internal sealed partial class IslandController
 		hasFpsPermission: FpsCounterPermission.IsPerformanceLoggingUser,
 		isFpsGroupMember: FpsCounterPermission.TryGetPermission,
 		grantFpsPermission: FpsCounterPermission.GrantPermission,
-		widgetPreview: RenderWidgetTileAsync,
-		clearDesktopWidgets: () => PostToMainThread(ClearDesktopWidgets),
+		widgetPreview: _widgets.RenderWidgetTileAsync,
+		clearDesktopWidgets: () => PostToMainThread(_desktopWidgets.ClearDesktopWidgets),
 		mediaApps: _mediaSession.GetSeenAppIds,
 		privacyApps: GetPrivacyApps,
 		isVolumeFlyoutHidden: () => _volumeFlyoutHider.HasFlyout())
 	{
-		ArrangeDesktopWidgets = () => PostToMainThread(() => ArrangeDesktopWidgets(null)),
+		ArrangeDesktopWidgets = () => PostToMainThread(() => _desktopWidgets.Arrange(null)),
 		RunCaptureAction = action => PostToMainThread(() =>
 		{
 			// The settings window has just minimized. Use the same actions as the island's capture library.
@@ -180,7 +180,7 @@ internal sealed partial class IslandController
 			window.SetAcrylicEnabled(palette.Acrylic);
 			window.NeedsRedraw = true;
 		}
-		InvalidateDesktopWidgetRenderCache();
+		_desktopWidgets.InvalidateRenderCache();
 		_redraw.Request();
 	}
 
@@ -200,9 +200,9 @@ internal sealed partial class IslandController
 		WindowServices.Widgets.ClockStyle = WidgetTypeRules.NormalizeClockStyle(settings.ClockStyle);
 		if (previous is null || settings.DesktopWidgets != previous.DesktopWidgets)
 		{
-			RestoreDesktopWidgets();
+			_desktopWidgets.Restore();
 		}
-		InvalidateDesktopWidgetRenderCache();
+		_desktopWidgets.InvalidateRenderCache();
 		if (previous is not null && (settings.Todos != previous.Todos || settings.DesktopWidgets != previous.DesktopWidgets || settings.Reminders != previous.Reminders))
 		{
 			WindowServices.Settings.RefreshSettingsSnapshot(snapshot => snapshot with
@@ -312,13 +312,13 @@ internal sealed partial class IslandController
 		WindowServices.Widgets.DayClockColor = DatePartFormatter.NormalizeColor(settings.DayClockColor);
 		WindowServices.Widgets.DayClockStyle = DatePartFormatter.NormalizeStyle(settings.DayClockStyle);
 		WindowServices.Widgets.WidgetsLocked = settings.LockDesktopWidgets;
-		_weatherService.SetAirQualityEnabled(IsWidgetEnabled(settings, WidgetTiles.Air));
+		_weatherService.SetAirQualityEnabled(_widgets.IsWidgetEnabled(settings, WidgetTiles.Air));
 		_connectivityMonitor.Host = settings.PingHost;
 		if (settings.SitesWatch != previous?.SitesWatch)
 			_websiteWidgetService.SetSites(TextLinkParser.FindLinks(settings.SitesWatch));
 		if (settings.CurrencyWatch != previous?.CurrencyWatch)
 			_currencyRateService.Configure(settings.CurrencyWatch);
-		bool weatherEnabled = HasWeatherOrIdleFace(settings);
+		bool weatherEnabled = _widgets.HasWeatherOrIdleFace(settings);
 		string location = weatherEnabled ? settings.WeatherLocation : "";
 		if (weatherEnabled && string.IsNullOrWhiteSpace(location))
 			_weatherService.ConfigureAutomatic(settings.WeatherFahrenheit);
@@ -326,9 +326,9 @@ internal sealed partial class IslandController
 			_weatherService.Configure(location, settings.WeatherLatitude, settings.WeatherLongitude, settings.WeatherFahrenheit);
 		_lyricsService.SetEnabled(settings.ShowLyrics);
 		bool proxyEnabled = _demo.Mode != "proxy" &&
-			(settings.ProxyPanel || IsWidgetEnabled(settings, WidgetTiles.Proxy));
+			(settings.ProxyPanel || _widgets.IsWidgetEnabled(settings, WidgetTiles.Proxy));
 		bool proxyWasEnabled = previous is not null && _demo.Mode != "proxy" &&
-			(previous.ProxyPanel || IsWidgetEnabled(previous, WidgetTiles.Proxy));
+			(previous.ProxyPanel || _widgets.IsWidgetEnabled(previous, WidgetTiles.Proxy));
 		if (previous is null || settings.ProxyPanel != previous.ProxyPanel
 			|| proxyEnabled != proxyWasEnabled
 			|| settings.ProxyController != previous.ProxyController

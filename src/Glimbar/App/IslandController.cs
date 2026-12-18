@@ -46,6 +46,7 @@ using Glimbar.App.Features.Focus;
 using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Media;
 using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
 using Glimbar.Platform.Interop;
 using Glimbar.Widgets;
@@ -200,6 +201,10 @@ internal sealed partial class IslandController : IDisposable
 	private readonly CardRecorderCoordinator _cardRecorder;
 	private readonly ShelfCoordinator _shelf;
 	private readonly ClipboardCoordinator _clipboard;
+	private readonly WidgetCoordinator _widgets;
+	private readonly DesktopWidgetCoordinator _desktopWidgets;
+	private readonly DesktopSnowCoordinator _desktopSnow;
+	private readonly IdleFaceCoordinator _idleFace;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -314,8 +319,6 @@ internal sealed partial class IslandController : IDisposable
 
 	private long _lastProcessMemoryBytes;
 
-	private double _idleMediaStartedAt = -1.0;
-
 	private readonly NotifyEndpointServer _notifyEndpoint = new NotifyEndpointServer();
 
 	private PriceTicker? _priceTicker;
@@ -409,8 +412,6 @@ internal sealed partial class IslandController : IDisposable
 	private readonly HoverRepeatGate _hoverRepeatGate = new HoverRepeatGate();
 
 	private readonly FootprintLogThrottle _footprintLogThrottle = new FootprintLogThrottle();
-
-	private readonly SnowSimulation _snowSimulation;
 
 	private StartLaunch? _pendingStartLaunch;
 
@@ -600,53 +601,6 @@ internal sealed partial class IslandController : IDisposable
 		set => _cardWarmUp.WindowReady = value;
 	}
 
-	private bool _panelWidgetExtrasValid;
-	private AppSettings? _panelWidgetExtrasSettings;
-	private TimeSpan _panelWidgetExtrasOffset;
-	private SKImage? _panelWidgetExtrasPhoto;
-	private string _panelWidgetExtrasPhotoStatus = "";
-	private IReadOnlyList<BluetoothDeviceInfo>? _panelWidgetExtrasDevices;
-	private RatesSnapshot? _panelWidgetExtrasRates;
-	private IReadOnlyList<SiteStatus>? _panelWidgetExtrasSites;
-	private PingStats? _panelWidgetExtrasPing;
-	private string _panelWidgetExtrasPingHost = "";
-	private AppTimeLog? _panelWidgetExtrasScreen;
-	private WidgetExtras _panelWidgetExtras;
-
-	private static readonly float _widgetBaseScale;
-
-	private readonly Dictionary<string, float> _widgetRenderScaleByWidget = new Dictionary<string, float>(StringComparer.Ordinal);
-
-	private PhotoFolderLoader? _photoFolderLoader;
-
-	private Timer? _widgetRefreshTimer;
-
-	private readonly Dictionary<string, double> _widgetLastRenderedAt = new Dictionary<string, double>(StringComparer.Ordinal);
-
-	private GlassBackdrop? _desktopWidgetGlassBackdrop;
-
-	private readonly Dictionary<string, GlassBackdrop> _desktopWidgetBackdrops = new Dictionary<string, GlassBackdrop>(StringComparer.Ordinal);
-
-	private readonly HashSet<string> _freshDesktopWidgetBackdrops = new HashSet<string>(StringComparer.Ordinal);
-
-	private readonly Dictionary<string, (double At, bool Seen)> _desktopWidgetVisibilityCache = new Dictionary<string, (double, bool)>(StringComparer.Ordinal);
-
-	private readonly HashSet<string> _hiddenDesktopWidgets = new HashSet<string>(StringComparer.Ordinal);
-
-	private readonly Dictionary<string, int> _desktopWidgetRowCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-
-	private readonly Dictionary<string, int> _desktopWidgetResizeSizes = new Dictionary<string, int>(StringComparer.Ordinal);
-
-	private readonly Dictionary<string, string> _desktopWidgetContentSignatures = new Dictionary<string, string>(StringComparer.Ordinal);
-
-	private bool _widgetMediaPlaying;
-
-	private readonly ConcurrentDictionary<string, SKPoint> _desktopWidgetPressPositions = new ConcurrentDictionary<string, SKPoint>();
-
-	private readonly ConcurrentQueue<string> _desktopWidgetInvalidationQueue = new ConcurrentQueue<string>();
-
-	private readonly Dictionary<string, string> _desktopWidgetRenderSignatures = new Dictionary<string, string>(StringComparer.Ordinal);
-
 	private TaskbarScene? ActiveTaskbarScene => GetTaskbarScene(ActiveTaskbarOverlay);
 
 	private TaskbarOverlayController? ActiveTaskbarOverlay => _lastTaskbarOverlay ?? _primaryTaskbarOverlay;
@@ -664,7 +618,7 @@ internal sealed partial class IslandController : IDisposable
 		_focus = new FocusTimerCoordinator(
 			() => _uptimeStopwatch.Elapsed.TotalSeconds,
 			ForEachCardPanel,
-			InvalidateWidgetTileCache,
+			tile => _widgets!.InvalidateWidgetTileCache(tile),
 			InvalidateIsland,
 			_hud.Show,
 			QueueSettingsEdit,
@@ -681,7 +635,6 @@ internal sealed partial class IslandController : IDisposable
 			() => _capture!.OpenRecordingLauncher(IslandWindow),
 			CaptureCoordinator.GetCaptureGlassWarning,
 			PostToMainThread);
-		_snowSimulation = new SnowSimulation(() => WindowServices.Widgets.RefreshWidgetTopmost(), hwnd => WindowServices.Widgets.IsOwnedTileWindow(hwnd));
 		_media = new MediaCoordinator(
 			() => _settings,
 			() => _uptimeStopwatch.Elapsed.TotalSeconds,
@@ -689,7 +642,7 @@ internal sealed partial class IslandController : IDisposable
 			() => _redraw.Request(),
 			InvalidateIsland,
 			QueueSettingsEdit,
-			UpdateIdleMediaState,
+			(snapshot, now) => _idleFace!.UpdateMediaState(snapshot, now),
 			() =>
 			{
 				if (_taskbarScene is { } scene) scene.Extras.Artwork = null;
@@ -702,6 +655,73 @@ internal sealed partial class IslandController : IDisposable
 			ScheduleSettledRedraw,
 			() => _notifications.GetHoveredNotice() is not null,
 			enabled => _globalHotkeyService.SetDeleteHotkeyEnabled(enabled));
+		_widgets = new WidgetCoordinator(
+			_settingsStore,
+			() => _islandWindows,
+			PostToMainThread,
+			() => _redraw.Request(),
+			InvalidateIsland,
+			OpenSettingsSection,
+			_focus.Toggle,
+			_focus.Timer,
+			active => ForEachCardPanel(panel => panel.SetFocusTimerActive(active)),
+			WindowServices.Widgets,
+			WindowServices.TodoEditor,
+			WindowServices.TextEditor,
+			WindowServices.Calculator,
+			_currencyRateService,
+			_websiteWidgetService,
+			_connectivityMonitor,
+			_screenTimeTracker,
+			_bluetoothDeviceService,
+			_controllerBatteryService,
+			BuildPanelContent,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			() => _mediaSession.Snapshot.IsPlaying,
+			visible => _priceTicker?.SetWidgetPanelVisible(visible));
+		_desktopWidgets = new DesktopWidgetCoordinator(
+			_settingsStore,
+			() => _islandWindows,
+			PostToMainThread,
+			InvalidateIsland,
+			RedrawPrimaryIsland,
+			OpenSettingsSection,
+			hit => HandleIslandClick(IslandWindow, hit, 0f, 0f),
+			widgetName => _widgets.ShowDesktopWidgetLabelEditor(widgetName),
+			window => _widgets.GetWidgetTileScale(window),
+			widgetName => _widgets.GetWidgetPixelScale(widgetName),
+			widgetName => _widgets.InvalidateWidgetName(widgetName),
+			tile => _widgets.QueueTileInvalidation(tile),
+			onInvalidated => _widgets.DrainInvalidations(onInvalidated),
+			() => _mediaSession.Snapshot,
+			() => _mediaArtwork,
+			_focus.Timer,
+			() => _chromaOnDesktopWidgets,
+			BuildPanelContent,
+			() => _uptimeStopwatch.Elapsed.TotalSeconds,
+			GetScrollAwareFrameIntervalSeconds,
+			ResolveEffectiveSurface,
+			_weatherService,
+			WindowServices.Widgets,
+			TraceRenderLoop);
+		_desktopSnow = new DesktopSnowCoordinator(
+			_settingsStore,
+			() => _islandWindows,
+			WindowServices.Widgets,
+			action =>
+			{
+				foreach (TaskbarOverlayController overlay in GetTaskbarOverlays()) action(overlay);
+			},
+			tile => _desktopWidgets.GetDesktopWidgetSizeScale(tile),
+			widgetName => _widgets.GetWidgetPixelScale(widgetName));
+		_idleFace = new IdleFaceCoordinator(
+			_settingsStore,
+			() => _islandWindows,
+			_privacyConsentMonitor,
+			_weatherService,
+			_powerStatusMonitor,
+			_systemStatsReader,
+			_calendarSubscriptionService);
 		StartupProfiler.RecordCheckpoint("App's fields made");
 		_altTabRing = new AltTabRingCoordinator(
 			() => _settings,
@@ -714,26 +734,18 @@ internal sealed partial class IslandController : IDisposable
 		_proxyCoordinator = new ProxyCoordinator(
 			() => new ProxySurfaceState(
 				IsCardPanelVisible(CardPanel.Proxy),
-				IsWidgetPanelVisible() && (_widgetSelection.Resolve(_settings).Flags & WidgetTiles.Proxy) != 0,
-				(_desktopLayout.Visible & WidgetTiles.Proxy) != 0),
+				_widgets.IsWidgetPanelVisibleFor(WidgetTiles.Proxy),
+				_desktopWidgets.IsVisible(WidgetTiles.Proxy)),
 			PostToMainThread,
 			InvalidateIsland,
-			widgetName =>
-			{
-				_desktopSchedule = default;
-				_desktopWidgetInvalidationQueue.Enqueue(widgetName);
-				InvalidateIsland();
-			},
-			() =>
-			{
-				QueueWidgetRefresh(_settings.DesktopWidgets, WidgetTiles.Proxy, _desktopWidgetInvalidationQueue);
-				_desktopSchedule = default;
-			},
+			widgetName => _desktopWidgets.InvalidateWidget(widgetName),
+			() => _desktopWidgets.QueueTileRefresh(WidgetTiles.Proxy),
 			OpenSettingsSection,
 			() => _redraw.Request());
+		_desktopWidgets.AttachProxy(_proxyCoordinator);
 		_reminders = new RemindersCoordinator(
 			() => _settings,
-			GetEnabledWidgetTiles,
+			_widgets.GetEnabledWidgetTiles,
 			columnCount => ForEachCardPanel(panel => panel.UpdateWidgetColumnCount(columnCount)),
 			QueueSettingsEdit,
 			PostToMainThread,
@@ -863,7 +875,7 @@ internal sealed partial class IslandController : IDisposable
 			text => _reminders.ShowNewReminderInput(text),
 			reminder => _reminders.AddReminder(reminder),
 			on => WindowServices.Widgets.UseWpfTopmostForWidgets = on,
-			RestoreDesktopWidgets,
+			_desktopWidgets.Restore,
 			ForEachCardPanel,
 			_focus.Toggle,
 			InvalidateIsland,
@@ -1005,14 +1017,14 @@ internal sealed partial class IslandController : IDisposable
 			_islandWindows,
 			CollectGarbageNow,
 			TrimWorkingSet,
-			GetEnabledWidgetTiles,
+			_widgets.GetEnabledWidgetTiles,
 			_islandMetrics,
 			BuildPanelContent,
 			() => new HudContent(_hud.Kind, _audioOutputService.VolumeSnapshot, _powerStatusMonitor.Snapshot,
 				_displayBrightnessController.Snapshot, _connectedBluetoothDevice, _notifications.CurrentHudNotification, _hud.Message, _clipboard.ScreenColour),
 			() => _mediaSession.Snapshot,
 			() => _mediaArtwork,
-			photosFolder => PhotoFolderLoader.LoadNextPhotoIfDue(true, photosFolder),
+			_ => _widgets.LoadPhotoIfDue(),
 			TraceRenderLoop);
 	}
 
@@ -1065,7 +1077,7 @@ internal sealed partial class IslandController : IDisposable
 			Weather = _weatherService.WeatherSnapshot,
 			Reminders = _reminders.GetPanelState(now),
 			Stats = _systemStatsReader.Current,
-			Widgets = GetEnabledWidgetTiles(_settings),
+			Widgets = _widgets.GetEnabledWidgetTiles(_settings),
 			Fps = fullscreen ? _fpsCounterPermission.GetSmoothedFps() : null,
 			FrameTimes = fullscreen && _settings.OverlayFrametime ? _fpsCounterPermission.FrameTimes : null,
 			OverlayItems = _settings.OverlayItems,
@@ -1092,7 +1104,7 @@ internal sealed partial class IslandController : IDisposable
 			ControlListMessage = _controlListMessage,
 			ControlListScroll = _controlListScroll,
 			Agents = _agents.GetPanelState(),
-			Extras = BuildWidgetExtras(now),
+			Extras = _widgets.BuildWidgetExtras(now),
 			ShelfSelect = _shelf.Selection,
 			Proxy = _demo.Mode == "proxy" ? ProxyCoordinator.CreateDemoSnapshot(nowSeconds) : _proxyCoordinator.Snapshot,
 			ProxyListOpen = _proxyCoordinator.NodeListOpen,
@@ -1143,7 +1155,9 @@ internal sealed partial class IslandController : IDisposable
 
 	private void ReleaseWarmUpSessions() => _cardWarmUp.Dispose();
 
-	private DateOnly? GetPanelCountdownDate(AppSettings settings) => _panelContent.GetCountdownDate(settings);
+	private void HandleWidgetClick(Hit hit) => _widgets.HandleClick(hit);
+
+	private void HandleTimerClick(IslandHit kind) => _widgets.HandleTimerClick(kind);
 
 	static IslandController()
 	{
@@ -1153,6 +1167,5 @@ internal sealed partial class IslandController : IDisposable
 		WindowTitleBuffer = new char[64];
 		WindowClassBuffer = new char[32];
 		TraceRenderLoop = Environment.GetEnvironmentVariable("GLIMBAR_LOOP_DEBUG") == "1";
-		_widgetBaseScale = ((float.TryParse(Environment.GetEnvironmentVariable("GLIMBAR_DESKTOP_ZOOM"), NumberStyles.Float, CultureInfo.InvariantCulture, out var result) && result > 0.5f && result < 4f) ? result : 1.25f);
 	}
 }

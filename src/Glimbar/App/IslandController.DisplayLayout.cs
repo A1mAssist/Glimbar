@@ -71,12 +71,12 @@ internal sealed partial class IslandController
 			{
 				_capture.RefreshScreenshotSession(force: true);
 			}
-			if (_settings.DesktopWidgets.Count != 0) RequestWidgetVisibilityCheck();
+			if (_settings.DesktopWidgets.Count != 0) _desktopWidgets.RequestWidgetVisibilityCheck();
 			else if (_primaryTaskbarOverlay != null) RedrawPrimaryIsland();
 		};
 		window.ForegroundWatcher.OcclusionChanged += _ =>
 		{
-			if (_settings.DesktopWidgets.Count != 0) RequestWidgetVisibilityCheck();
+			if (_settings.DesktopWidgets.Count != 0) _desktopWidgets.RequestWidgetVisibilityCheck();
 		};
 		window.HitClicked += HandleIslandClick;
 		window.HitDragged += HandlePointerDrag;
@@ -94,7 +94,7 @@ internal sealed partial class IslandController
 		window.HorizontalMouseWheel += HandleIslandWheelScroll;
 		window.ShelfItemDragStarted += (_, visibleIndex) => _shelf.StartItemDrag(visibleIndex);
 		window.CaptureCardDragStarted += (sourceWindow, index) => _capture.StartCardDrag(sourceWindow.PanelController.ActiveCaptureKind, index);
-		window.WidgetDragStarted += PlaceDesktopWidget;
+		window.WidgetDragStarted += _desktopWidgets.PlaceDesktopWidget;
 		window.RightClicked += target =>
 		{
 			if (!_capture.TrySelectCaptureCard(target) && !HandleControlsPanelHit(target))
@@ -136,7 +136,7 @@ internal sealed partial class IslandController
 			ScreenCaptureService.ResetCaptureBackends();
 			_taskbarGuard.NotifyDisplayChanged();
 		}
-		RestoreDesktopWidgets();
+		_desktopWidgets.Restore();
 		try
 		{
 			_displayBrightnessController.ScanMonitors(true);
@@ -189,7 +189,7 @@ internal sealed partial class IslandController
 		}
 		finally
 		{
-			_nextWidgetVisibilityCheckAt = 0;
+			_desktopWidgets.ResetVisibilityCheck();
 			_redraw.Request();
 		}
 	}

@@ -243,12 +243,12 @@ internal sealed partial class IslandController
 		_connectivityMonitor.PingStatsChanged += InvalidateIsland;
 		_websiteWidgetService.SitesChanged += () =>
 		{
-			InvalidateWidgetTileCache(WidgetTiles.Website);
+			_widgets.InvalidateWidgetTileCache(WidgetTiles.Website);
 			InvalidateIsland();
 		};
 		_currencyRateService.RatesChanged += () => PostToMainThread(() =>
 		{
-			InvalidateWidgetTileCache(WidgetTiles.Currency);
+			_widgets.InvalidateWidgetTileCache(WidgetTiles.Currency);
 			InvalidateIsland();
 		});
 		SystemEvents.UserPreferenceChanged += HandleUserPreferenceChanged;

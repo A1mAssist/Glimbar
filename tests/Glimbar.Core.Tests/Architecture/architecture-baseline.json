@@ -12,8 +12,6 @@
       "IslandController.Bluetooth.cs",
       "IslandController.CallAndAudio.cs",
       "IslandController.ControlLists.cs",
-      "IslandController.DesktopSnow.cs",
-      "IslandController.DesktopWidgets.cs",
       "IslandController.DeviceEvents.cs",
       "IslandController.DisplayLayout.cs",
       "IslandController.ExpectedWindow.cs",
@@ -21,11 +19,9 @@
       "IslandController.GraphicsAdapter.cs",
       "IslandController.GraphicsRecovery.cs",
       "IslandController.Hotkeys.cs",
-      "IslandController.IdleFace.cs",
       "IslandController.LoopDiagnostics.cs",
       "IslandController.Memory.cs",
       "IslandController.OpenFlyout.cs",
-      "IslandController.PanelClicks.Widgets.cs",
       "IslandController.Performance.cs",
       "IslandController.PowerPlans.cs",
       "IslandController.PreviewTarget.cs",
@@ -54,11 +50,6 @@
       "IslandController.Tray.cs",
       "IslandController.TrayHover.cs",
       "IslandController.Volume.cs",
-      "IslandController.WidgetEditors.cs",
-      "IslandController.WidgetLayout.cs",
-      "IslandController.WidgetRendering.cs",
-      "IslandController.WidgetSizing.cs",
-      "IslandController.Widgets.cs",
       "IslandController.Wifi.cs",
       "IslandController.WindowPlacement.cs",
       "IslandController.cs"
@@ -90,9 +81,9 @@
       "nonEmptyLines": 0
     },
     "IslandController": {
-      "fields": 366,
-      "methods": 502,
-      "nonEmptyLines": 10537
+      "fields": 319,
+      "methods": 414,
+      "nonEmptyLines": 8920
     },
     "IslandRenderer": {
       "fields": 89,
