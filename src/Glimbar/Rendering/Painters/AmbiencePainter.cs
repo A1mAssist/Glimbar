@@ -2,10 +2,25 @@ using System;
 using System.Collections.Generic;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class AmbiencePainter(IIslandPaintContext context) : IslandPainterBase(context)
 {
+	private record struct AmbienceField(float Left, float Top, float Width, float Span, float Bottom, float Time)
+	{
+		public float GetParticleVerticalOffset(float startFraction, float speed) =>
+			(startFraction * Span + Time * speed) % Span;
+
+		public float GetParticleHorizontalPosition(float startFraction, float offset)
+		{
+			float period = Width + 20f;
+			float wrapped = (startFraction * Width + offset) % period;
+			return Left + (wrapped + Width + 20f) % period - 10f;
+		}
+
+		public bool IsOutsideVerticalBounds(float y) => y > Bottom + 10f || y < Top - 14f;
+	}
+
 	private static readonly SKPath SparklePath = CreateSparklePath();
 	private static readonly float[] PeachGlowStops = [0f, 0.65f, 1f];
 	private const int MaxCachedPeachGlowShaders = 2048;
@@ -21,8 +36,9 @@ public sealed partial class IslandRenderer
 	private (SKRect Bounds, float Radius, float Flare, float Height)? _garlandSnowKey;
 	private LightGarlandPainter.CornerSnowBankGeometry? _garlandCornerSnowGeometry;
 	private (SKRect Bounds, float Radius, float BankHeight, float BankWidth)? _garlandCornerSnowKey;
+	private readonly OrbitParticles _orbitParticles = new OrbitParticles();
 
-	private void DrawThemeAmbience(SKCanvas canvas, SKRect bounds, float expansion, float cornerRadius, bool coveredByOpaqueContent = false)
+	internal void DrawThemeAmbience(SKCanvas canvas, SKRect bounds, float expansion, float cornerRadius, bool coveredByOpaqueContent = false)
 	{
 		if (expansion < 0.05f) return;
 		if (ReduceMotion)
@@ -95,7 +111,8 @@ public sealed partial class IslandRenderer
 				float x = field.GetParticleHorizontalPosition(GetParticleRandomFraction(i * 19 + 2), MathF.Sin(field.Time * 0.9f + i * 1.7f) * 10f);
 				float fadeIn = MathF.Min(1f, riseDistance / 40f);
 				float size = 9f + 6f * GetParticleRandomFraction(i * 7 + 9);
-				DrawHeart(canvas, x, y, size, new SKColor(byte.MaxValue, 143, 177, (byte)(140f * opacity * fadeIn)), true);
+				ProgressPainter.DrawHeart(canvas, _fillPaint, _hairlineStrokePaint, x, y, size,
+					new SKColor(byte.MaxValue, 143, 177, (byte)(140f * opacity * fadeIn)), true);
 			}
 		}
 	}
@@ -152,7 +169,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DisposePeachGlowShaders()
+	internal void DisposePeachGlowShaders()
 	{
 		foreach (SKShader shader in _peachGlowShaders.Values)
 		{
@@ -182,14 +199,14 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private static float GetParticleRandomFraction(int seed)
+	internal static float GetParticleRandomFraction(int seed)
 	{
 		int hash = seed * -1640531535;
 		int mixed = (hash ^ (hash >>> 15)) * -2048144777;
 		return (float)(uint)((mixed ^ (mixed >>> 13)) & 0xFFFFFF) / 16777216f;
 	}
 
-	private void DrawGarlandFinish(SKCanvas canvas, SKRect bounds, float cornerRadius, float notchFlare)
+	internal void DrawGarlandFinish(SKCanvas canvas, SKRect bounds, float cornerRadius, float notchFlare)
 	{
 		if (bounds.Width < 40f || bounds.Height < 8f)
 		{
@@ -291,7 +308,7 @@ public sealed partial class IslandRenderer
 		LightGarlandPainter.DrawHolly(canvas, new SKPoint(bounds.Left + 22f, bounds.Top + 19f), 15f, -12f, false, opacity, opacity >= 0.999f);
 	}
 
-	private void DrawSparkle(SKCanvas canvas, float x, float y, float radius, SKColor color)
+	internal void DrawSparkle(SKCanvas canvas, float x, float y, float radius, SKColor color)
 	{
 		if (radius < 0.3f)
 		{
@@ -316,5 +333,16 @@ public sealed partial class IslandRenderer
 		builder.QuadTo(-0.28f, -0.28f, 0f, -1f);
 		builder.Close();
 		return builder.Detach();
+	}
+
+	internal override void DisposeResources()
+	{
+		DisposePeachGlowShaders();
+		_garlandWirePath?.Dispose();
+		_garlandWirePath = null;
+		_garlandSnowGeometry?.Dispose();
+		_garlandSnowGeometry = null;
+		_garlandCornerSnowGeometry?.Dispose();
+		_garlandCornerSnowGeometry = null;
 	}
 }

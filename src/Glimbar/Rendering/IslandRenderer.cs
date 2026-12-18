@@ -53,8 +53,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	public float CaptureRowStride => _painters.Captures.CaptureRowStride;
 
-	private readonly OrbitParticles _orbitParticles = new OrbitParticles();
-
 	public int ClipboardScrollUnitCount => _painters.Clipboard.ClipboardScrollUnitCount;
 
 	public bool ClipboardList
@@ -181,8 +179,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	private readonly CardPanel[] _visibleTabs = new CardPanel[CardPanelController.TabOrder.Length];
 
 	private float _tabStripLeft;
-
-	private static readonly SKPath HeartPath = GetHeartPath();
 
 	private double _sparkleStartedAt = double.NegativeInfinity;
 
@@ -339,14 +335,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 			new SKPoint(13f, 16.1f)
 		}
 	};
-
-	private readonly List<EmberParticle> _embers = new List<EmberParticle>();
-
-	private float _emberSpawnProgress;
-
-	private string _progressShapeTitle = "";
-
-	private float[] _lyricWeights = Array.Empty<float>();
 
 	private MediaSnapshot _mediaSnapshot = MediaSnapshot.Empty;
 
@@ -575,6 +563,45 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		IsPressedHit(kind, pointer, bounds, index);
 	void IProxyPaintContext.RegisterHit(IslandHit kind, SKRect bounds, int index) => RegisterHit(kind, bounds, index);
 	void IProxyPaintContext.RequestRedraw() => NeedsRedraw = true;
+
+	private SKPaint? _waveStrokePaint
+	{
+		get => _painters.Progress.WaveStrokePaint;
+		set => _painters.Progress.WaveStrokePaint = value;
+	}
+
+	private SKRuntimeEffectUniforms? _waveStrokeUniforms
+	{
+		get => _painters.Progress.WaveStrokeUniforms;
+		set => _painters.Progress.WaveStrokeUniforms = value;
+	}
+
+	private void DrawThemeAmbience(SKCanvas canvas, SKRect bounds, float expansion, float cornerRadius, bool coveredByOpaqueContent = false) =>
+		_painters.Ambience.DrawThemeAmbience(canvas, bounds, expansion, cornerRadius, coveredByOpaqueContent);
+
+	private void DrawGarlandFinish(SKCanvas canvas, SKRect bounds, float cornerRadius, float notchFlare) =>
+		_painters.Ambience.DrawGarlandFinish(canvas, bounds, cornerRadius, notchFlare);
+
+	private void DrawSparkle(SKCanvas canvas, float x, float y, float radius, SKColor color) =>
+		_painters.Ambience.DrawSparkle(canvas, x, y, radius, color);
+
+	private static float GetParticleRandomFraction(int seed) => AmbiencePainter.GetParticleRandomFraction(seed);
+
+	private void DisposePeachGlowShaders() => _painters.Ambience.DisposePeachGlowShaders();
+
+	private void DrawSimpleProgress(BarFrame frame) => _painters.Progress.DrawSimpleProgress(frame);
+
+	private void DrawWaveProgress(BarFrame frame) => _painters.Progress.DrawWaveProgress(frame, _playingAmount);
+
+	private void DrawPixelProgress(BarFrame frame) => _painters.Progress.DrawPixelProgress(frame, _playingAmount);
+
+	private void DrawCometProgress(BarFrame frame, bool playing) => _painters.Progress.DrawCometProgress(frame, playing, _playingAmount);
+
+	private void DrawShapeProgress(BarFrame frame, string title) => _painters.Progress.DrawShapeProgress(frame, title, _playingAmount);
+
+	private void DrawHeartProgress(BarFrame frame) => _painters.Progress.DrawHeartProgress(frame, _playingAmount);
+
+	private void ClearCometGradientShader() => _painters.Progress.ClearCometGradientShader();
 
 	public IslandRenderer(IslandMetrics metrics)
 	{

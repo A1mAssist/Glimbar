@@ -48,12 +48,6 @@ public sealed partial class IslandRenderer
 		_glassHighlightShader?.Dispose();
 		_islandPath?.Dispose();
 		_innerEdgePath?.Dispose();
-		_garlandWirePath?.Dispose();
-		_garlandWirePath = null;
-		_garlandSnowGeometry?.Dispose();
-		_garlandSnowGeometry = null;
-		_garlandCornerSnowGeometry?.Dispose();
-		_garlandCornerSnowGeometry = null;
 		_artworkSnapshot?.Dispose();
 		_artworkSnapshot = null;
 		_artworkSnapshotKey = null;
@@ -70,7 +64,6 @@ public sealed partial class IslandRenderer
 		_titleFadeShader = null;
 		_recordSheen?.Dispose();
 		_recordLabel?.Dispose();
-		_wavePath?.Dispose();
 		ClearWidgetSurfaceCache();
 		ClearChromaImageCache();
 		DisposeChromaCpuSurface();
