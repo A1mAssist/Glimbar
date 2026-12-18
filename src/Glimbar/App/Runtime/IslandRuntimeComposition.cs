@@ -246,27 +246,17 @@ internal sealed class IslandRuntimeComposition
 			_islandWindows,
 			PostToMainThread,
 			InvalidateIsland,
-			(title, body, onClick, seconds, glyph) => notifications!.Show(title, body, onClick, seconds, glyph),
 			WindowServices.Settings,
 			WindowServices.Dialogs,
 			privacyConsentMonitor,
-			tile => _widgets!.RenderWidgetTileAsync(tile),
-			() => PostToMainThread(desktopWidgets!.ClearDesktopWidgets),
-			() => PostToMainThread(() => desktopWidgets!.Arrange(null)),
+			globalHotkeyService,
 			action => PostToMainThread(() =>
 			{
 				// The settings window has just minimized. Use the same actions as the island's capture library.
 				if (action == IslandActionCatalog.Screenshot) capture!.BeginCapture(IslandWindow, Glimbar.Core.Integrations.CaptureKind.Screenshot);
 				else if (action == IslandActionCatalog.ScreenRecord) capture!.BeginCapture(IslandWindow, Glimbar.Core.Integrations.CaptureKind.Recording);
 			}),
-			() => RequestShutdown("installing an update"),
-			() => PostToMainThread(() => clipboard!.ClearAll()),
-			() => PostToMainThread(onboarding!.StartTour),
-			() => globalHotkeyService.RegistrationResults,
-			() => _media!.Session.GetSeenAppIds(),
-			() => audio!.HasVolumeFlyout,
-			(settings, reminder) => reminders!.AddToSettings(settings, reminder),
-			(settings, onSave, initialText, onClosed) => reminders!.ShowReminderEditor(settings, onSave, initialText, onClosed));
+			() => RequestShutdown("installing an update"));
 		taskbarInput = new TaskbarInputCoordinator(
 			() => _settings,
 			PostToMainThread,
@@ -1005,6 +995,15 @@ internal sealed class IslandRuntimeComposition
       quickSettings,
       _media,
       focus);
+    _settingsCoordinator.AttachCollaborators(
+      notifications,
+      _widgets,
+      desktopWidgets,
+      clipboard,
+      onboarding,
+      _media,
+      audio,
+      reminders);
 		backgroundServices = new BackgroundServicesCoordinator(
 			() => _settings,
 			() => _islandWindows,

@@ -3,6 +3,13 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Glimbar.App.Features.Clipboard;
+using Glimbar.App.Features.Connectivity;
+using Glimbar.App.Features.Media;
+using Glimbar.App.Features.Notifications;
+using Glimbar.App.Features.Onboarding;
+using Glimbar.App.Features.Reminders;
+using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Core.Widgets;
@@ -22,22 +29,21 @@ internal sealed class SettingsCoordinator
 	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly Action<Action> _postToMainThread;
 	private readonly Action _invalidateIsland;
-	private readonly Action<string, string, Action?, float, NoticeGlyph> _showNotification;
 	private readonly SettingsWindowService _settingsWindow;
 	private readonly MessageDialogService _dialogs;
 	private readonly PrivacyConsentMonitor _privacyConsentMonitor;
-	private readonly Func<WidgetTiles, Task<TilePicture?>> _widgetPreview;
-	private readonly Action _clearDesktopWidgets;
-	private readonly Action _arrangeDesktopWidgets;
+  private readonly GlobalHotkeyService _globalHotkeyService;
 	private readonly Action<string> _runCaptureAction;
 	private readonly Action _requestUpdateRestart;
-	private readonly Action _clearClipboardHistory;
-	private readonly Action _startTour;
-	private readonly Func<IReadOnlyDictionary<string, HotkeyRegistrationResult>> _hotkeyRegistrations;
-	private readonly Func<IReadOnlyList<string>> _mediaApps;
-	private readonly Func<bool> _isVolumeFlyoutHidden;
-	private readonly Func<AppSettings, Reminder, AppSettings> _addReminder;
-	private readonly Action<AppSettings, Action<Reminder>, string, Action?> _showReminderEditor;
+  // These collaborators are built later in composition and only read settings lazily, so they attach after construction.
+  private NotificationCoordinator _notifications = null!;
+  private WidgetCoordinator _widgets = null!;
+  private DesktopWidgetCoordinator _desktopWidgets = null!;
+  private ClipboardCoordinator _clipboard = null!;
+  private OnboardingCoordinator _onboarding = null!;
+  private MediaCoordinator _media = null!;
+  private AudioCoordinator _audio = null!;
+  private RemindersCoordinator _reminders = null!;
 	private CardPanel _lastCardPanel;
 
 	internal SettingsCoordinator(
@@ -45,44 +51,44 @@ internal sealed class SettingsCoordinator
 		IReadOnlyList<IslandWindow> islandWindows,
 		Action<Action> postToMainThread,
 		Action invalidateIsland,
-		Action<string, string, Action?, float, NoticeGlyph> showNotification,
 		SettingsWindowService settingsWindow,
 		MessageDialogService dialogs,
 		PrivacyConsentMonitor privacyConsentMonitor,
-		Func<WidgetTiles, Task<TilePicture?>> widgetPreview,
-		Action clearDesktopWidgets,
-		Action arrangeDesktopWidgets,
+    GlobalHotkeyService globalHotkeyService,
 		Action<string> runCaptureAction,
-		Action requestUpdateRestart,
-		Action clearClipboardHistory,
-		Action startTour,
-		Func<IReadOnlyDictionary<string, HotkeyRegistrationResult>> hotkeyRegistrations,
-		Func<IReadOnlyList<string>> mediaApps,
-		Func<bool> isVolumeFlyoutHidden,
-		Func<AppSettings, Reminder, AppSettings> addReminder,
-		Action<AppSettings, Action<Reminder>, string, Action?> showReminderEditor)
+    Action requestUpdateRestart)
 	{
 		_islandWindows = islandWindows;
 		_postToMainThread = postToMainThread;
 		_invalidateIsland = invalidateIsland;
-		_showNotification = showNotification;
 		_settingsWindow = settingsWindow;
 		_dialogs = dialogs;
 		_privacyConsentMonitor = privacyConsentMonitor;
-		_widgetPreview = widgetPreview;
-		_clearDesktopWidgets = clearDesktopWidgets;
-		_arrangeDesktopWidgets = arrangeDesktopWidgets;
+    _globalHotkeyService = globalHotkeyService;
 		_runCaptureAction = runCaptureAction;
 		_requestUpdateRestart = requestUpdateRestart;
-		_clearClipboardHistory = clearClipboardHistory;
-		_startTour = startTour;
-		_hotkeyRegistrations = hotkeyRegistrations;
-		_mediaApps = mediaApps;
-		_isVolumeFlyoutHidden = isVolumeFlyoutHidden;
-		_addReminder = addReminder;
-		_showReminderEditor = showReminderEditor;
 		_settingsStore = new RuntimeSettingsStore(initialSettings, OnSettingsSaveFailed);
 	}
+
+  internal void AttachCollaborators(
+    NotificationCoordinator notifications,
+    WidgetCoordinator widgets,
+    DesktopWidgetCoordinator desktopWidgets,
+    ClipboardCoordinator clipboard,
+    OnboardingCoordinator onboarding,
+    MediaCoordinator media,
+    AudioCoordinator audio,
+    RemindersCoordinator reminders)
+  {
+    _notifications = notifications;
+    _widgets = widgets;
+    _desktopWidgets = desktopWidgets;
+    _clipboard = clipboard;
+    _onboarding = onboarding;
+    _media = media;
+    _audio = audio;
+    _reminders = reminders;
+  }
 
 	internal AppSettings Current => _settingsStore.Current;
 
@@ -96,20 +102,20 @@ internal sealed class SettingsCoordinator
 		hasFpsPermission: FpsCounterPermission.IsPerformanceLoggingUser,
 		isFpsGroupMember: FpsCounterPermission.TryGetPermission,
 		grantFpsPermission: FpsCounterPermission.GrantPermission,
-		widgetPreview: _widgetPreview,
-		clearDesktopWidgets: _clearDesktopWidgets,
-		mediaApps: _mediaApps,
+		widgetPreview: _widgets.RenderWidgetTileAsync,
+		clearDesktopWidgets: () => _postToMainThread(_desktopWidgets.ClearDesktopWidgets),
+		mediaApps: () => _media.Session.GetSeenAppIds(),
 		privacyApps: GetPrivacyApps,
-		isVolumeFlyoutHidden: _isVolumeFlyoutHidden)
+		isVolumeFlyoutHidden: () => _audio.HasVolumeFlyout)
 	{
-		ArrangeDesktopWidgets = _arrangeDesktopWidgets,
+		ArrangeDesktopWidgets = () => _postToMainThread(() => _desktopWidgets.Arrange(null)),
 		RunCaptureAction = _runCaptureAction,
 		RequestUpdateRestart = _requestUpdateRestart,
-		ClearClipboardHistory = _clearClipboardHistory,
-		StartTour = _startTour,
-		HotkeyRegistrations = _hotkeyRegistrations,
-		AddReminder = _addReminder,
-		ShowReminderEditor = _showReminderEditor
+		ClearClipboardHistory = () => _postToMainThread(() => _clipboard.ClearAll()),
+		StartTour = () => _postToMainThread(_onboarding.StartTour),
+		HotkeyRegistrations = () => _globalHotkeyService.RegistrationResults,
+		AddReminder = (settings, reminder) => _reminders.AddToSettings(settings, reminder),
+		ShowReminderEditor = (settings, onSave, initialText, onClosed) => _reminders.ShowReminderEditor(settings, onSave, initialText, onClosed)
 	};
 
 	private IReadOnlyList<string> GetPrivacyApps()
@@ -159,7 +165,7 @@ internal sealed class SettingsCoordinator
 
 	internal void QueueSettingsSave() => _settingsStore.Save();
 
-	private void OnSettingsSaveFailed() => _postToMainThread(() => _showNotification(
+	private void OnSettingsSaveFailed() => _postToMainThread(() => _notifications.Show(
 		GlimbarLocalization.Translate("Settings not saved"),
 		GlimbarLocalization.Translate("We'll try again automatically. Click to retry now."),
 		_settingsStore.RetrySave, 6f, NoticeGlyph.Warning));
