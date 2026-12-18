@@ -659,6 +659,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	SKFont IIslandPaintContext.MonoBodyFont => _monoBodyFont;
 	SKFont IIslandPaintContext.LargeTitleFont => _largeTitleFont;
 	SKColor IIslandPaintContext.RemoveRed => _removeRed;
+	SKColor IIslandPaintContext.LiveGreen => _liveGreen;
 	void IIslandPaintContext.ClipRoundRect(SKCanvas canvas, SKRect rect, float radius) => ClipRoundRect(canvas, rect, radius);
 	SKPaint IIslandPaintContext.GetSolidPaintForColor(SKColor color) => GetSolidPaintForColor(color);
 	SKRect IIslandPaintContext.GetAspectFillRect(SKImage image, SKRect bounds) => GetAspectFillRect(image, bounds);

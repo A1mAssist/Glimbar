@@ -102,7 +102,7 @@ public sealed partial class IslandRenderer
 				_painters.Photo.Draw(canvas, bounds, opacity, content.Extras);
 				break;
 			case WidgetTiles.Battery:
-				DrawBatteryWidget(canvas, bounds, opacity, content, pointer);
+				_painters.Battery.Draw(canvas, bounds, opacity, content, pointer);
 				break;
 			case WidgetTiles.DayClock:
 				DrawDayClockWidget(canvas, bounds, opacity, now);

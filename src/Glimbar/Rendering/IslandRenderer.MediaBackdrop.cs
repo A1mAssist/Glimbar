@@ -783,7 +783,6 @@ public sealed partial class IslandRenderer
 		_shelfDropDashEffect?.Dispose();
 		_shelfDropDashEffect = null;
 		_moonBuilder?.Dispose();
-		_batteryArcBuilder?.Dispose();
 		_bluetoothIconBuilder?.Dispose();
 		_edgeFadePaint?.Dispose();
 		_horizontalEdgeFadeShader?.Dispose();

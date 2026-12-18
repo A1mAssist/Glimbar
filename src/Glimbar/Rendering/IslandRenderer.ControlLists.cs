@@ -163,7 +163,7 @@ public sealed partial class IslandRenderer
 			_ => GlimbarIcon.Wifi,
 		},
 		ControlListKind.PowerPlans => row.Active ? GlimbarIcon.Check : GlimbarIcon.Zap,
-		_ => GetBatteryDeviceIcon(row.Device),
+		_ => Painters.BatteryWidgetPainter.GetBatteryDeviceIcon(row.Device),
 	};
 
 	private void DrawNightLightPanel(SKCanvas canvas, SKRect bounds, ControlsState controls, float opacity, SKPoint? pointer)

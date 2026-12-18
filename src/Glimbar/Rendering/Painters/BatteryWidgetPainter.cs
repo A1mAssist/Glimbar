@@ -7,17 +7,17 @@ using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
 using SkiaSharp;
 
-namespace Glimbar.Rendering;
+namespace Glimbar.Rendering.Painters;
 
-public sealed partial class IslandRenderer
+internal sealed class BatteryWidgetPainter(IIslandPaintContext context) : WidgetPainterBase(context)
 {
-	private SKPathBuilder? _batteryArcBuilder;
-	private readonly List<(GlimbarIcon Icon, string Name, int Percent, bool Charging)> _batteryEntries = new(6);
-	private readonly SKPoint[] _batteryCenters = new SKPoint[6];
+	private SKPathBuilder? _arcBuilder;
+	private readonly List<(GlimbarIcon Icon, string Name, int Percent, bool Charging)> _entries = new(6);
+	private readonly SKPoint[] _centers = new SKPoint[6];
 
-	private void DrawBatteryWidget(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, SKPoint? pointer)
+	internal void Draw(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, SKPoint? pointer)
 	{
-		List<(GlimbarIcon Icon, string Name, int Percent, bool Charging)> batteries = _batteryEntries;
+		List<(GlimbarIcon Icon, string Name, int Percent, bool Charging)> batteries = _entries;
 		batteries.Clear();
 		PowerSnapshot power = content.Controls.Power;
 		if (power.HasBattery)
@@ -44,7 +44,7 @@ public sealed partial class IslandRenderer
 		float cellWidth = grid.Width / 3f;
 		float cellHeight = grid.Height / (float)rowCount;
 		float ringRadius = MathF.Min(15f, MathF.Min(cellWidth, cellHeight) * 0.36f);
-		SKPoint[] centers = _batteryCenters;
+		SKPoint[] centers = _centers;
 		int? hoveredIndex = null;
 		for (int slot = 0; slot < visibleCount; slot++)
 		{
@@ -73,7 +73,7 @@ public sealed partial class IslandRenderer
 			if (sweepDegrees > 0f)
 			{
 				_hairlineStrokePaint.Color = ringColor.WithAlpha((byte)(230f * deviceOpacity));
-				var builder = _batteryArcBuilder ??= new SKPathBuilder();
+				var builder = _arcBuilder ??= new SKPathBuilder();
 				builder.Reset();
 				builder.AddArc(new SKRect(centerX - ringRadius, centerY - ringRadius, centerX + ringRadius, centerY + ringRadius), -90f, sweepDegrees);
 				using SKPath chargeArc = builder.Detach();
@@ -111,7 +111,7 @@ public sealed partial class IslandRenderer
 		return GlimbarIcon.Headphones;
 	}
 
-	private static GlimbarIcon GetBatteryDeviceIcon(BatteryDevice device)
+	internal static GlimbarIcon GetBatteryDeviceIcon(BatteryDevice device)
 	{
 		return device switch
 		{
@@ -122,5 +122,11 @@ public sealed partial class IslandRenderer
 			BatteryDevice.Audio => GlimbarIcon.Headphones,
 			_ => GlimbarIcon.Bluetooth,
 		};
+	}
+
+	internal override void DisposeResources()
+	{
+		_arcBuilder?.Dispose();
+		_arcBuilder = null;
 	}
 }

@@ -195,7 +195,6 @@
       "IslandRenderer.AudioDevices.cs",
       "IslandRenderer.AxisRect.cs",
       "IslandRenderer.BarFrame.cs",
-      "IslandRenderer.BatteryWidget.cs",
       "IslandRenderer.Buttons.cs",
       "IslandRenderer.CalendarWidgets.cs",
       "IslandRenderer.Calls.cs",
@@ -284,9 +283,9 @@
       "nonEmptyLines": 15330
     },
     "IslandRenderer": {
-      "fields": 429,
-      "methods": 737,
-      "nonEmptyLines": 16239
+      "fields": 427,
+      "methods": 733,
+      "nonEmptyLines": 16118
     }
   }
 }
