@@ -270,9 +270,6 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 			RegisterHit(hit, new SKRect(left - 7f, centerY - 14f, right + 7f, centerY + 14f));
 	}
 
-	private void DrawSunIcon(SKCanvas canvas, float x, float y, float opacity) =>
-		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Sun, x, y, 18f, GetForegroundColor().WithAlpha((byte)(255f * opacity)));
-
 	private void DrawVolumeStatusIcon(SKCanvas canvas, float left, float y, bool muted, float level, float opacity)
 	{
 		GlimbarIcon icon = muted ? GlimbarIcon.VolumeX : level > 0.66f ? GlimbarIcon.Volume

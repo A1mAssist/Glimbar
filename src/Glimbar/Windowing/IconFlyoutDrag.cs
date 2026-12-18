@@ -60,8 +60,6 @@ internal sealed class IconFlyoutDrag
 		return order;
 	}
 
-	private Border BorderOf(string key) => _cells[key].Cell;
-
 	private void ClearHighlight()
 	{
 		if (_highlightedCell == null) return;

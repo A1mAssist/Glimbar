@@ -21,8 +21,6 @@ public sealed partial class IslandRenderer
 		canvas.ClipRoundRect(_roundedClip, SKClipOperation.Intersect, antialias: true);
 	}
 
-	private static int GetPaletteSeed(string text) => IslandPaintColors.PaletteSeed(text);
-
 	private static SKColor BlendColor(SKColor fromColor, SKColor toColor, float amount) =>
 		IslandPaintColors.Blend(fromColor, toColor, amount);
 

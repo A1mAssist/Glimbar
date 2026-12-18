@@ -9,8 +9,6 @@ public sealed partial class IslandRenderer
 	private SKColor GetForegroundColor() => _lightSurface ? _fallbackBackground : LightInk;
 	private SKColor GetInvertedForegroundColor() => _lightSurface ? LightInk : DarkInk;
 	private SKColor GetContrastColor() => _lightSurface ? SKColors.Black : SKColors.White;
-	private SKColor GetTrackTitleColor() => GetForegroundColor();
-	private SKColor GetSecondaryTextColor() => GetForegroundColor().WithAlpha(153);
 	private SKColor GetTrackBackgroundColor() => GetContrastColor().WithAlpha(51);
 	private void ApplyThemePalette(ThemePalette theme) => _lightSurface = theme.LightSurface;
 

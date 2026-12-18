@@ -14,9 +14,6 @@ namespace Glimbar.Windowing;
 
 internal sealed partial class SettingsWindowService
 {
-	private bool IsSideEdge(IslandPosition position) =>
-		position is IslandPosition.LeftEdge or IslandPosition.RightEdge;
-
 	private void ConstrainSettingsWindow(Window window)
 	{
 		Rect workArea = SystemParameters.WorkArea;
