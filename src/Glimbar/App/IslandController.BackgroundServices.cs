@@ -19,8 +19,6 @@ namespace Glimbar.App;
 
 internal sealed partial class IslandController
 {
-	private volatile bool _proxySurfaceRelevant;
-
 	private void WireBackgroundServices()
 	{
 		_exportFolderWatcher.RefreshRequested += InvalidateIsland;
@@ -77,33 +75,8 @@ internal sealed partial class IslandController
 		{
 			_shelfItemsSnapshot = _shelfService.Items.ToArray();
 		};
-		_proxyControlService.Changed += () =>
-		{
-			if (!_proxySurfaceRelevant)
-				return;
-			PostToMainThread(() =>
-			{
-				bool panelVisible = IsCardPanelVisible(CardPanel.Proxy);
-				bool widgetPanelVisible = IsWidgetPanelVisible() &&
-					(_widgetSelection.Resolve(_settings).Flags & WidgetTiles.Proxy) != 0;
-				bool desktopProxy = (_desktopLayout.Visible & WidgetTiles.Proxy) != 0;
-				_proxySurfaceRelevant = panelVisible || widgetPanelVisible || desktopProxy;
-				if (!_proxySurfaceRelevant)
-					return;
-				if (desktopProxy)
-				{
-					QueueWidgetRefresh(_settings.DesktopWidgets, WidgetTiles.Proxy, _desktopWidgetInvalidationQueue);
-					_desktopSchedule = default;
-				}
-				InvalidateIsland();
-			});
-		};
+		_proxyCoordinator.Wire();
 	}
-
-	private bool IsProxySurfaceRelevant() =>
-		IsCardPanelVisible(CardPanel.Proxy) ||
-		(IsWidgetPanelVisible() && (_widgetSelection.Resolve(_settings).Flags & WidgetTiles.Proxy) != 0) ||
-		(_desktopLayout.Visible & WidgetTiles.Proxy) != 0;
 
 	private void ConfigurePriceTicker(string expression)
 	{

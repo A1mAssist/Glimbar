@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
+using Glimbar.App.Features.Proxy;
 using Glimbar.Windowing;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Formatting;
@@ -210,7 +211,7 @@ internal sealed partial class IslandController
 		{
 			if (tile == WidgetTiles.Proxy)
 			{
-				DesktopProxyState proxy = GetDesktopProxyState(key);
+				ProxyDesktopViewState proxy = _proxyCoordinator.GetDesktopState(key);
 				content = content with { ProxyListOpen = proxy.ListOpen, ProxyScroll = proxy.Scroll };
 			}
 			float widgetScale = WidgetSizeRules.ScaleForPercent(tile, _widgetBaseScale,

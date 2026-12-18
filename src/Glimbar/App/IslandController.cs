@@ -27,7 +27,9 @@ using Glimbar.Platform.Graphics;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Services.Integrations;
 using Glimbar.Core.UiSupport;
+using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
+using Glimbar.App.Features.Proxy;
 using Glimbar.Platform.Interop;
 using Glimbar.Widgets;
 using AppDirectories = Glimbar.Core.UiSupport.WellKnownPlaces.WellKnownPlacesValue;
@@ -266,7 +268,7 @@ internal sealed partial class IslandController : IDisposable
 
 	private readonly CurrencyRateService _currencyRateService = new CurrencyRateService();
 
-	private readonly ProxyControlService _proxyControlService = new ProxyControlService();
+	private readonly ProxyCoordinator _proxyCoordinator;
 
 	private readonly bool _profileWidgetServices = StartupProfiler.RecordCheckpointAndContinue("shelf, clipboard, hotkeys, calendar, weather, ping, sites, rates");
 
@@ -983,6 +985,26 @@ internal sealed partial class IslandController : IDisposable
 		StartupProfiler.RecordCheckpoint("App's fields made");
 		_exportFolderWatcher = new ExportFolderWatcher(_uptimeStopwatch);
 		_screenRecorder = new ScreenRecorder(() => _uptimeStopwatch.Elapsed.TotalSeconds);
+		_proxyCoordinator = new ProxyCoordinator(
+			() => new ProxySurfaceState(
+				IsCardPanelVisible(CardPanel.Proxy),
+				IsWidgetPanelVisible() && (_widgetSelection.Resolve(_settings).Flags & WidgetTiles.Proxy) != 0,
+				(_desktopLayout.Visible & WidgetTiles.Proxy) != 0),
+			PostToMainThread,
+			InvalidateIsland,
+			widgetName =>
+			{
+				_desktopSchedule = default;
+				_desktopWidgetInvalidationQueue.Enqueue(widgetName);
+				InvalidateIsland();
+			},
+			() =>
+			{
+				QueueWidgetRefresh(_settings.DesktopWidgets, WidgetTiles.Proxy, _desktopWidgetInvalidationQueue);
+				_desktopSchedule = default;
+			},
+			OpenSettingsSection,
+			() => _redraw.Request());
 	}
 
 	static IslandController()

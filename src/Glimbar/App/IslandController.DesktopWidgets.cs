@@ -168,12 +168,8 @@ internal sealed partial class IslandController
 
 	private void HandleDesktopWidgetHit(string widgetName, Hit hit)
 	{
-		if (hit.Kind is IslandHit.ProxyMode or IslandHit.ProxyList or IslandHit.ProxyNode
-			or IslandHit.ProxyDelay or IslandHit.ProxyRetry or IslandHit.ProxySettings or IslandHit.ProxyScroll)
-		{
-			HandleDesktopProxyHit(widgetName, hit);
+		if (_proxyCoordinator.HandleDesktopHit(widgetName, hit))
 			return;
-		}
 		if (_islandWindows.Count == 0)
 		{
 			return;
@@ -243,7 +239,7 @@ internal sealed partial class IslandController
 		}
 		else if (NameTagStripper.StripTag(widgetName) == nameof(WidgetTiles.Proxy))
 		{
-			if (!HandleDesktopProxyWheel(widgetName, delta))
+			if (!_proxyCoordinator.HandleDesktopWheel(widgetName, delta))
 				ResizeDesktopWidget(widgetName, delta);
 		}
 		else

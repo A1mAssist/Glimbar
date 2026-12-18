@@ -95,7 +95,7 @@ internal sealed partial class IslandController
 		bool requested = Interlocked.Exchange(ref _widgetVisibilityChanged, 0) != 0;
 		var previous = _desktopLayout.Items;
 		bool changed = _desktopLayout.Update(_settings.DesktopWidgets, _settings.TextWidgetText, _settings.ClockStyle);
-		_proxySurfaceRelevant = IsProxySurfaceRelevant();
+		_proxyCoordinator.RefreshRelevance();
 		// RestoreDesktopWidgets resets the probe time when a replacement list already synced.
 		if (changed && _nextWidgetVisibilityCheckAt != 0 && _desktopLayout.InvalidateEdits(previous, _widgetLastRenderedAt))
 			RestoreDesktopWidgets();
@@ -125,7 +125,7 @@ internal sealed partial class IslandController
 		if (changed)
 		{
 			_desktopLayout.UpdateVisibility(_desktopWidgetVisibilityCache);
-			_proxySurfaceRelevant = IsProxySurfaceRelevant();
+			_proxyCoordinator.RefreshRelevance();
 			_desktopSchedule = default;
 		}
 		if (changed || requested) InvalidateWidgetRegions();

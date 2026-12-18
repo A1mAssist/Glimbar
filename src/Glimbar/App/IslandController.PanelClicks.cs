@@ -24,10 +24,7 @@ internal sealed partial class IslandController
 			case IslandHit.Tab:
 				window.PanelController.SelectPanel((CardPanel)hit.Index);
 				if ((CardPanel)hit.Index != CardPanel.Proxy)
-				{
-					_proxyNodeListOpen = false;
-					_proxyNodeScroll = 0;
-				}
+					_proxyCoordinator.ResetNodeList();
 				window.LogPanelAction($"a click turned it to the {window.PanelController.CurrentPanel} tab");
 				break;
 			case IslandHit.WidgetSettings:
@@ -43,7 +40,7 @@ internal sealed partial class IslandController
 				HandlePointerDrag(window, hit, x, y);
 				break;
 			case IslandHit.ProxyScroll:
-				_proxyNodeScroll = window.Renderer.ProxyScrollOffset(y, _proxyNodeScroll);
+				_proxyCoordinator.ScrollNodes(window, y);
 				break;
 			case IslandHit.PlayPause or IslandHit.Next or IslandHit.Previous or IslandHit.Progress
 				or IslandHit.Lyrics or IslandHit.MusicMute or IslandHit.MusicSource:
@@ -116,7 +113,7 @@ internal sealed partial class IslandController
 				break;
 			case IslandHit.ProxyMode or IslandHit.ProxyList or IslandHit.ProxyNode
 				or IslandHit.ProxyDelay or IslandHit.ProxyRetry or IslandHit.ProxySettings:
-				HandleProxyClick(window, hit);
+				_proxyCoordinator.HandleClick(window, hit);
 				break;
 		}
 

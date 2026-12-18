@@ -170,7 +170,6 @@
       "IslandController.PhoneShare.cs",
       "IslandController.PowerPlans.cs",
       "IslandController.PreviewTarget.cs",
-      "IslandController.Proxy.cs",
       "IslandController.QuickSettings.cs",
       "IslandController.Reminders.cs",
       "IslandController.RenderLoop.cs",
@@ -317,9 +316,9 @@
       "nonEmptyLines": 18865
     },
     "IslandController": {
-      "fields": 602,
-      "methods": 761,
-      "nonEmptyLines": 16124
+      "fields": 597,
+      "methods": 752,
+      "nonEmptyLines": 15916
     },
     "IslandRenderer": {
       "fields": 454,

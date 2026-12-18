@@ -1,4 +1,5 @@
 using System;
+using Glimbar.App.Features.Proxy;
 using System.Collections.Generic;
 using System.Linq;
 using Glimbar.Core.Clipboard;
@@ -68,7 +69,7 @@ internal sealed partial class IslandController
 
 	private PanelContent BuildPanelContent(double nowSeconds)
 	{
-		_proxySurfaceRelevant = IsProxySurfaceRelevant();
+		_proxyCoordinator.RefreshRelevance();
 		var now = DateTimeOffset.Now;
 		// The input handlers index these same snapshots until the next frame.
 		var shelfItems = _shelfService.Items;
@@ -145,9 +146,9 @@ internal sealed partial class IslandController
 			NoticeExpanded: _noticeGroups.Expanded,
 			FrameTimes: fullscreen && _settings.OverlayFrametime ? _fpsCounterPermission.FrameTimes : null,
 			DownloadFraction: GetDownloadFraction(nowSeconds),
-			Proxy: DemoMode == "proxy" ? CreateDemoProxySnapshot(nowSeconds) : _proxyControlService.Snapshot,
-			ProxyListOpen: _proxyNodeListOpen,
-			ProxyScroll: _proxyNodeScroll);
+			Proxy: DemoMode == "proxy" ? ProxyCoordinator.CreateDemoSnapshot(nowSeconds) : _proxyCoordinator.Snapshot,
+			ProxyListOpen: _proxyCoordinator.NodeListOpen,
+			ProxyScroll: _proxyCoordinator.NodeScroll);
 	}
 
 	private ControlsState BuildControlsState() => new(

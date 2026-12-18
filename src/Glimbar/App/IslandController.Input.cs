@@ -26,7 +26,7 @@ internal sealed partial class IslandController
 		}
 		if (hit.Kind == IslandHit.ProxyScroll)
 		{
-			_proxyNodeScroll = window.Renderer.ProxyScrollOffset(y, _proxyNodeScroll);
+			_proxyCoordinator.ScrollNodes(window, y);
 			InvalidateIsland();
 			return;
 		}
@@ -106,7 +106,7 @@ internal sealed partial class IslandController
 			}
 			return;
 		}
-		if (HandleProxyWheel(window, delta))
+		if (_proxyCoordinator.HandleWheel(window, delta))
 		{
 			return;
 		}
@@ -141,10 +141,7 @@ internal sealed partial class IslandController
 				{
 					window.PanelController.CyclePanel(direction);
 					if (window.PanelController.CurrentPanel != CardPanel.Proxy)
-					{
-						_proxyNodeListOpen = false;
-						_proxyNodeScroll = 0;
-					}
+						_proxyCoordinator.ResetNodeList();
 					window.LogPanelAction($"the wheel turned it to the {window.PanelController.CurrentPanel} tab");
 				}
 			}
@@ -160,7 +157,7 @@ internal sealed partial class IslandController
 			{
 				delta = -delta;
 			}
-			if (window.PanelController.CurrentPanel == CardPanel.Proxy && HandleProxyWheel(window, delta))
+			if (window.PanelController.CurrentPanel == CardPanel.Proxy && _proxyCoordinator.HandleWheel(window, delta))
 			{
 				_redraw.Request();
 				return;

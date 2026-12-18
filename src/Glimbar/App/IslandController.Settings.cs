@@ -325,7 +325,7 @@ internal sealed partial class IslandController
 			|| settings.ProxyController != previous.ProxyController
 			|| settings.ProxySecretProtected != previous.ProxySecretProtected)
 		{
-			_proxyControlService.Configure(proxyEnabled, settings.ProxyController,
+			_proxyCoordinator.Configure(proxyEnabled, settings.ProxyController,
 				proxyEnabled ? DpapiStringProtector.Unprotect(settings.ProxySecretProtected) : "");
 		}
 	}
