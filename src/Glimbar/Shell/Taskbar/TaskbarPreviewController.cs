@@ -79,6 +79,8 @@ internal sealed class TaskbarPreviewController : IDisposable
 			_overlayWindow?.BringToTop();
 	}
 
+	public nint OverlayHandle => _overlayWindow?.Handle ?? 0;
+
 	public bool IsFading() => IsOpenOrOnScreen() && _fadeProgress != (_isOpen ? 1f : 0f);
 
 	public bool IsOpenOrOnScreen() => _isOpen || _isOnScreen;

@@ -353,9 +353,10 @@ internal sealed class TaskbarPreviewCoordinator
 	{
 		if (_taskbarPreviewPeek is not { } peek)
 			return;
-		peek.SetTarget(windowHandle);
+		var preview = _taskbarPreviewController;
+		peek.SetTarget(windowHandle, preview?.OverlayHandle ?? 0);
 		if (windowHandle != 0)
-			_taskbarPreviewController?.BringOverlayToTop();
+			preview?.BringOverlayToTop();
 	}
 
 	private void HandlePreviewMediaControl(PreviewAction action)
