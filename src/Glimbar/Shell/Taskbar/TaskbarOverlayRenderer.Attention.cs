@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using Glimbar.Core.Taskbar.Model;
 using SkiaSharp;
 
 namespace Glimbar.Shell.Taskbar;
@@ -11,30 +13,62 @@ public sealed partial class TaskbarOverlayRenderer
 	private const float AttentionStartPhase = 0.25f;
 	private const float AttentionReducedMotionPulse = 0.82f;
 	private const float AttentionAttackSeconds = 0.22f;
+	private const float AttentionReleaseSeconds = 0.26f;
+	private const float AttentionHoldSeconds = 1.1f;
 	private const float MaxAnimationStepSeconds = 0.05f;
 	private float _attentionPhase = AttentionStartPhase;
 	private float _attentionEnvelope;
+	private float _attentionHold;
 	private bool _attentionActive;
+	private readonly HashSet<string> _attentionAppKeys = new(StringComparer.Ordinal);
 
 	public bool ReduceMotion { get; set; }
 
+	internal bool AttentionAnimating => _attentionActive || _attentionEnvelope > 0f;
+
 	internal bool AdvanceAttentionAnimation(float deltaSeconds, bool active)
 	{
-		if (!active || ReduceMotion)
+		if (ReduceMotion)
 		{
-			bool changed = _attentionActive;
+			bool changed = AttentionAnimating;
 			ResetAttentionAnimation();
 			return changed;
 		}
-		if (!_attentionActive)
+		float dt = Math.Min(MathF.Max(deltaSeconds, 0f), MaxAnimationStepSeconds);
+		if (active)
 		{
+			if (!_attentionActive && _attentionEnvelope <= 0f)
+			{
+				_attentionPhase = AttentionStartPhase;
+			}
 			_attentionActive = true;
-			_attentionPhase = AttentionStartPhase;
-			_attentionEnvelope = 0f;
-			return true;
+			_attentionHold = AttentionHoldSeconds;
+			_attentionEnvelope = Math.Min(1f, _attentionEnvelope + dt / AttentionAttackSeconds);
 		}
-		_attentionEnvelope = Math.Clamp(
-			_attentionEnvelope + Math.Min(MathF.Max(deltaSeconds, 0f), MaxAnimationStepSeconds) / AttentionAttackSeconds, 0f, 1f);
+		else if (_attentionActive || _attentionEnvelope > 0f)
+		{
+			// Windows sends FLASH/REDRAW in pairs for every blink. Keep the same
+			// attention episode alive through the brief gaps so the breathing
+			// continues instead of restarting from the wave peak each blink.
+			_attentionActive = false;
+			if (_attentionHold > 0f)
+			{
+				_attentionHold = Math.Max(0f, _attentionHold - dt);
+			}
+			else
+			{
+				_attentionEnvelope = Math.Max(0f, _attentionEnvelope - dt / AttentionReleaseSeconds);
+			}
+			if (_attentionEnvelope <= 0f)
+			{
+				ResetAttentionAnimation();
+				return true;
+			}
+		}
+		else
+		{
+			return false;
+		}
 		if (deltaSeconds > 0f)
 		{
 			_attentionPhase = (_attentionPhase + deltaSeconds * AttentionPulseRate) % 1f;
@@ -47,7 +81,23 @@ public sealed partial class TaskbarOverlayRenderer
 		_attentionActive = false;
 		_attentionPhase = AttentionStartPhase;
 		_attentionEnvelope = 0f;
+		_attentionHold = 0f;
+		_attentionAppKeys.Clear();
 	}
+
+	internal void RememberFlashingApps(TaskbarScene scene)
+	{
+		_attentionAppKeys.Clear();
+		for (int index = 0; index < scene.Apps.Count; index++)
+		{
+			if (scene.Apps[index].IsFlashing)
+			{
+				_attentionAppKeys.Add(scene.Apps[index].AppKey);
+			}
+		}
+	}
+
+	internal bool IsAttentionApp(TaskbarApp app) => _attentionEnvelope > 0f && _attentionAppKeys.Contains(app.AppKey);
 
 	private static bool HasFlashingApp(TaskbarScene scene)
 	{

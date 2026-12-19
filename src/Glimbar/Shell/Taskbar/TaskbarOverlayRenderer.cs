@@ -78,11 +78,12 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 		var raisedBar = new SKRect(bar.Left, bar.Top - peakLift, bar.Right, bar.Bottom);
 		bool showGarland = LightGarlandPainter.IsChristmasTheme(Theme);
 		bool hasFlashingApp = HasFlashingApp(scene);
-		if (!hasFlashingApp)
+		if (hasFlashingApp)
 		{
-			ResetAttentionAnimation();
+			RememberFlashingApps(scene);
 		}
-		if (!showGarland && !hasFlashingApp && TryDrawStaticFrame(canvas, dpiScale, layoutWidth, layoutHeight, barWidth, scene, layout,
+		bool attentionAnimating = hasFlashingApp || AttentionAnimating;
+		if (!showGarland && !attentionAnimating && TryDrawStaticFrame(canvas, dpiScale, layoutWidth, layoutHeight, barWidth, scene, layout,
 			pointer, bar, raisedBar, slotsLeft, outline))
 		{
 			if (pointer.Label is { Length: > 0 } staticLabel)

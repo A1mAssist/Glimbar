@@ -21,7 +21,7 @@ public sealed partial class TaskbarOverlayRenderer
 	{
 		var normalBounds = SKRect.Create(bounds.MidX - AppIconSize / 2f, bounds.MidY - AppIconSize / 2f - 2f, AppIconSize, AppIconSize);
 		bool enlarged = scale > 1f;
-		bool flashing = app.IsFlashing;
+		bool flashing = app.IsFlashing || IsAttentionApp(app);
 		float attentionPulse = flashing ? GetAttentionPulse() : 0f;
 		float breathe = 1f + 0.06f * attentionPulse;
 		float size = AppIconSize * scale * breathe;

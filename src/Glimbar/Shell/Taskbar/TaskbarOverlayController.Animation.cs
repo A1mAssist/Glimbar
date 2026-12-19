@@ -41,7 +41,7 @@ internal sealed partial class TaskbarOverlayController
 
 	private bool NeedsRenderAnimationFrame()
 	{
-		bool attention = !_hidden && !ReduceMotion && HasFlashingScene();
+		bool attention = !_hidden && !ReduceMotion && (HasFlashingScene() || _taskbarRenderer.AttentionAnimating);
 		bool dragScaleMoving = !_dragScaleSpring.IsSettled || _dragSettleKey != null;
 		return _slotAnimation.IsMoving || _swellMoving || _garlandMoving || attention || dragScaleMoving ||
 			_taskbarRenderer.TrayChevronAnimating || _taskbarRenderer.VolumeGlyphAnimating;
