@@ -34,9 +34,13 @@ public record struct AccentPalette(RgbColor Fill, RgbColor Text, RgbColor HoverF
 	{
 		RgbColor candidate = color;
 		int step = 1;
-		while (ColorMath.GetContrastRatio(candidate, background) < 4.5 && step <= 20)
+		// Move away from the background towards the ink that reads well on it: white on a
+		// dark surface, black on a light one. Blending toward white unconditionally turned
+		// every accent into white on the light themes, where it had no contrast at all.
+		RgbColor ink = GetContrastTextColor(background);
+		while (ColorMath.GetContrastRatio(candidate, background) < _minContrast && step <= 20)
 		{
-			candidate = ColorMath.Blend(color, White, (double)step * 0.05);
+			candidate = ColorMath.Blend(color, ink, (double)step * 0.05);
 			step++;
 		}
 		return candidate;
