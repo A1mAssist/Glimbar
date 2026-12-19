@@ -2,6 +2,25 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.1.2] - 2026-12-20
+
+### Changed
+
+- Track changes now show the new title and artist immediately without waiting for artwork, and keep the text and artwork from the same track.
+- Staged the speaker glyph through muted and one-, two-, and three-wave states.
+- Removed repeated expanded-media snapshot rebuilds to keep the music card smoother.
+- Smoothed the taskbar's app-attention animation across system flash toggles.
+
+### Fixed
+
+- Restored native Windows minimize and restore animations so they land on the correct Glimbar taskbar button instead of following the hidden Explorer taskbar.
+- Restored pinned taskbar icons and notification-area tray icons on startup and refresh, and handled tray callbacks inside Glimbar instead of blocking on Explorer.
+- Fixed dark square corner artifacts around animated island surfaces.
+- Fixed taskbar preview peeking from card borders and media controls; peeking now starts only over the preview picture, and stale thumbnails no longer keep the wrong crop.
+- Fixed custom taskbar icons not matching the icon a window publishes, including WinRAR custom icons.
+- Recovered stale Windows 11 media sessions and fixed the compact media pill's artwork-inset measurement.
+- Fixed the settings preview-mode toggle thumb alignment and accent-text contrast on light themes.
+
 ## [1.1.1] - 2026-12-19
 
 ### Added
