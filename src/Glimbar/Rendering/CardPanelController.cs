@@ -319,6 +319,13 @@ public sealed class CardPanelController
 			if (_panelBoundsSpring.Target != target)
 			{
 				_panelBoundsSpring.SetTarget(target);
+				if (_titleInPill)
+				{
+					// The hug width is the label's measured width, not a transition: take it at once
+					// so a new title and artist show on the same frame instead of waiting for the
+					// spring to grow enough room for them.
+					_panelBoundsSpring.SnapX(target.X);
+				}
 			}
 		}
 		return true;

@@ -35,6 +35,8 @@ public sealed class TwoAxisSpring
 		_y.SnapTo(target.Y);
 	}
 
+	public void SnapX(float value) => _x.SnapTo(value);
+
 	public SpringVector Step(float deltaSeconds)
 	{
 		_x.Step(deltaSeconds);
