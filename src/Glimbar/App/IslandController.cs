@@ -13,7 +13,7 @@ internal sealed class IslandController : IDisposable
 		set => _runtime.OpenSettingsOnStartup = value;
 	}
 
-	internal void OpenSettingsFromExternalLaunch() => _runtime.OpenSettingsFromExternalLaunch();
+	internal void OpenSettingsFromExternalLaunch(bool openSettings, Action acknowledged) => _runtime.OpenSettingsFromExternalLaunch(openSettings, acknowledged);
 
 	internal void ConfigureDemo(string? demoMode) => _runtime.ConfigureDemo(demoMode);
 

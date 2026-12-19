@@ -297,6 +297,18 @@ internal sealed partial class AppLauncherPanel
 
 		public void Close()
 		{
+			if (!_window.Dispatcher.CheckAccess())
+			{
+				try
+				{
+					_window.Dispatcher.BeginInvoke(DispatcherPriority.Send, (Action)Close);
+				}
+				catch (InvalidOperationException)
+				{
+					// The WPF dispatcher is already shutting down.
+				}
+				return;
+			}
 			DetachRendering();
 			_isHiding = false;
 			IsOpen = false;

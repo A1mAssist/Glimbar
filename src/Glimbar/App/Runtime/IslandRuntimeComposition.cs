@@ -928,7 +928,18 @@ internal sealed class IslandRuntimeComposition
 
 	internal void Dispose() => _lifecycle.Dispose();
 
-	internal void OpenSettingsFromExternalLaunch() => _settingsCoordinator.OpenSettingsFromExternalLaunch();
+	internal void OpenSettingsFromExternalLaunch(bool openSettings, Action acknowledged) => _lifecycle.PostToMainThread(() =>
+	{
+		try
+		{
+			if (openSettings)
+				_settingsCoordinator.OpenSettingsWindow();
+		}
+		finally
+		{
+			acknowledged();
+		}
+	});
 
 	private void RequestShutdown(string text) => _lifecycle.RequestShutdown(text);
 

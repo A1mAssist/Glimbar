@@ -1,5 +1,7 @@
 using System;
+using System.Diagnostics;
 using System.Threading;
+using Glimbar.Core.Common;
 using Glimbar.Platform;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
@@ -15,8 +17,7 @@ namespace Glimbar.App;
 internal static class Program
 {
 	internal const string SingleInstanceMutexName = "Local\\Glimbar.SingleInstance";
-	private const int ShutdownWatchdogDelayMilliseconds = 5_000;
-	private const int UpdateShutdownWatchdogDelayMilliseconds = 30_000;
+	private const int ShutdownWatchdogDelayMilliseconds = 8_000;
 
 	[STAThread]
 	internal static int Main(string[] arguments)
@@ -49,18 +50,16 @@ internal static class Program
 
 		if (!createdNew)
 		{
-			if (activateExisting)
+			ExistingInstanceAnswer answer = SingleInstanceActivationService.RequestExistingInstance(activateExisting, 2500);
+			if (answer == ExistingInstanceAnswer.Acknowledged)
 			{
-				bool notified = SingleInstanceActivationService.NotifyExistingInstance();
-				AppLogger.Log(notified
+				AppLogger.Log(activateExisting
 					? "Another desktop instance is already running; asked it to open Settings."
-					: "Another desktop instance is already running, but could not be asked to open Settings.");
+					: "Another desktop instance answered; leaving it running.");
+				return 0;
 			}
-			else
-			{
-				AppLogger.Log("Another desktop instance is already running; exiting.");
-			}
-			return 0;
+			if (!SingleInstanceRecovery.TryTakeOver(singleInstanceMutex, answer))
+				return 0;
 		}
 
 		StartupProfiler.RecordCheckpoint("single instance checked");
@@ -91,7 +90,9 @@ internal static class Program
 
 			var controller = new IslandController();
 			exceptionHandlers.AttachController(controller);
-			activation.Start(controller.OpenSettingsFromExternalLaunch);
+			activation.Start(
+				acknowledged => controller.OpenSettingsFromExternalLaunch(true, acknowledged),
+				acknowledged => controller.OpenSettingsFromExternalLaunch(false, acknowledged));
 			StartupProfiler.RecordCheckpoint("App made");
 
 			controller.ConfigureDemo(StartupCommandLine.GetDemoMode(arguments));
@@ -105,11 +106,22 @@ internal static class Program
 
 			bool pendingRestart = GlimbarUpdateService.HasPendingApply;
 			bool pendingExitApply = GlimbarUpdateService.HasPendingExitApply;
-			bool pendingUpdate = pendingRestart || pendingExitApply;
-			ManualResetEventSlim shutdownWatchdog = StartShutdownWatchdog(exitCode,
-				pendingUpdate ? UpdateShutdownWatchdogDelayMilliseconds : ShutdownWatchdogDelayMilliseconds);
-			controller.Dispose();
-			shutdownWatchdog.Set();
+			ManualResetEventSlim shutdownWatchdog = StartShutdownWatchdog(ShutdownWatchdogDelayMilliseconds);
+			try
+			{
+				controller.Dispose();
+			}
+			catch (Exception cleanupError)
+			{
+				// A cleanup failure must not open a modal crash dialog and keep the single-instance lock alive.
+				AppLogger.Log("Shutdown cleanup failed: " + cleanupError);
+				exceptionHandlers.TryRestoreShellAfterCrash();
+				AppLogger.Flush();
+			}
+			finally
+			{
+				shutdownWatchdog.Set();
+			}
 			if (pendingRestart)
 			{
 				if (GlimbarUpdateService.TryApplyPendingUpdate(out string? updateError))
@@ -162,7 +174,7 @@ internal static class Program
 		};
 	}
 
-	private static ManualResetEventSlim StartShutdownWatchdog(int exitCode, int delayMilliseconds)
+	private static ManualResetEventSlim StartShutdownWatchdog(int delayMilliseconds)
 	{
 		var cancellation = new ManualResetEventSlim(false);
 		var shutdownWatchdog = new Thread(() =>
@@ -170,7 +182,8 @@ internal static class Program
 			if (cancellation.Wait(delayMilliseconds))
 				return;
 			AppLogger.Log("Shutdown did not finish in time; exiting anyway.");
-			Environment.Exit(exitCode);
+			AppLogger.Flush();
+			Process.GetCurrentProcess().Kill();
 		})
 		{
 			IsBackground = true,
