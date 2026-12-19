@@ -485,6 +485,7 @@ internal sealed partial class TaskbarShellHost
 
 	private List<TrayIconState> ReadTrayIcons(NotificationArea area)
 	{
+		DropRestoredIconsReplacedByLive(area);
 		List<TrayIconState> icons = new List<TrayIconState>(area.TrayIcons.Count);
 		foreach (NotifyIcon trayIcon in area.TrayIcons)
 		{

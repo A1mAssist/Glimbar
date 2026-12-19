@@ -49,13 +49,40 @@ public sealed class TrayRecoveryTests
 	{
 		TrayRecoveryWindow[] windows =
 		[
-			new(0x100, 100, "Chrome_WidgetWin_1", true),
-			new(0x101, 200, "Chrome_WidgetWin_0", false),
-			new(0x102, 100, "Chrome_WidgetWin_0", false),
-			new(0x103, 100, "Chrome_WidgetWin_0", true)
+			new(0x100, 100, "Chrome_WidgetWin_1", "Spotify", true),
+			new(0x101, 200, "Chrome_WidgetWin_0", "", false),
+			new(0x102, 100, "Chrome_WidgetWin_0", "", false),
+			new(0x103, 100, "Chrome_WidgetWin_0", "", true)
 		];
 
-		Assert.Equal(0x102, TrayRecoveryFallbackPolicy.SelectOwnerWindow(windows));
+		Assert.Equal(0x100, TrayRecoveryFallbackPolicy.SelectOwnerWindow(windows));
+	}
+
+	[Fact]
+	public void FallbackDoesNotGuessBetweenMultipleChromiumMainWindows()
+	{
+		TrayRecoveryWindow[] windows =
+		[
+			new(0x100, 100, "Chrome_WidgetWin_1", "QQ", true),
+			new(0x101, 100, "Chrome_WidgetWin_1", "QQ", true),
+			new(0x102, 100, "Chrome_WidgetWin_0", "", false)
+		];
+
+		Assert.Equal(0, TrayRecoveryFallbackPolicy.SelectOwnerWindow(windows));
+	}
+
+	[Fact]
+	public void RememberedWindowWinsWhileItStillBelongsToTheRunningApp()
+	{
+		TrayRecoveryWindow[] windows =
+		[
+			new(0x100, 100, "Chrome_WidgetWin_1", "QQ", true),
+			new(0x101, 100, "Chrome_WidgetWin_1", "QQ", true),
+			new(0x103, 100, "Chrome_WidgetWin_0", "", false)
+		];
+
+		Assert.Equal(0x103, TrayRecoveryFallbackPolicy.SelectOwnerWindow(windows, 0x103));
+		Assert.Equal(0, TrayRecoveryFallbackPolicy.SelectOwnerWindow(windows, 0x999));
 	}
 
 	[Fact]
@@ -63,10 +90,26 @@ public sealed class TrayRecoveryTests
 	{
 		TrayRecoveryWindow[] windows =
 		[
-			new(0x200, 100, "MainWindow", true),
-			new(0x201, 100, "HiddenWindow", false)
+			new(0x200, 100, "MainWindow", "Main", true),
+			new(0x201, 100, "HiddenWindow", "", false)
 		];
 
 		Assert.Equal(0, TrayRecoveryFallbackPolicy.SelectOwnerWindow(windows));
+	}
+
+	[Fact]
+	public void ClickSettingsRememberTheOwnerWindowAndReadOldFiles()
+	{
+		Dictionary<string, TrayClick> oldSettings = TrayIconCache.ParseClickSettings(["file:spotify.exe|0|57344|3"]);
+		TrayClick oldClick = Assert.Single(oldSettings).Value;
+		Assert.Equal(new TrayClick(57344, 3), oldClick);
+
+		Dictionary<string, TrayClick> settings = new()
+		{
+			["file:spotify.exe|0"] = new TrayClick(57344, 3, 0x160932)
+		};
+		IReadOnlyList<string> lines = TrayIconCache.SerializeClickSettings(settings);
+		TrayClick roundTripped = Assert.Single(TrayIconCache.ParseClickSettings(lines)).Value;
+		Assert.Equal(new TrayClick(57344, 3, 0x160932), roundTripped);
 	}
 }

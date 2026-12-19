@@ -41,23 +41,65 @@ public static class TrayIconCache
 		Dictionary<string, TrayClick> clicks = new Dictionary<string, TrayClick>(StringComparer.OrdinalIgnoreCase);
 		foreach (string line in lines)
 		{
-			int versionSeparator = line.LastIndexOf('|');
-			int messageSeparator = ((versionSeparator > 0) ? line.LastIndexOf('|', versionSeparator - 1) : (-1));
-			if (messageSeparator > 0
-				&& uint.TryParse(line.AsSpan(messageSeparator + 1, versionSeparator - messageSeparator - 1), NumberStyles.None, CultureInfo.InvariantCulture, out var message)
-				&& uint.TryParse(line.AsSpan(versionSeparator + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var version)
-				&& IsValidCallbackMessage(message) && version <= 4)
+			if (TryParseClickSetting(line, out string key, out TrayClick click))
 			{
-				clicks[line.Substring(0, messageSeparator)] = new TrayClick(message, version);
+				clicks[key] = click;
 			}
 		}
 		return clicks;
 	}
 
+	private static bool TryParseClickSetting(string line, out string key, out TrayClick click)
+	{
+		key = "";
+		click = default;
+		int end = line.LastIndexOf('|');
+		if (end <= 0)
+		{
+			return false;
+		}
+		// Current format: key|message|version|window. Older files stop at version.
+		if (ulong.TryParse(line.AsSpan(end + 1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong window)
+			&& TryReadPreviousField(line, end, out int versionSeparator, out string versionText)
+			&& uint.TryParse(versionText, NumberStyles.None, CultureInfo.InvariantCulture, out uint versionWithWindow)
+			&& versionWithWindow <= 4
+			&& TryReadPreviousField(line, versionSeparator, out int messageSeparator, out string messageTextWithWindow)
+			&& uint.TryParse(messageTextWithWindow, NumberStyles.None, CultureInfo.InvariantCulture, out uint messageWithWindow)
+			&& IsValidCallbackMessage(messageWithWindow))
+		{
+			key = line.Substring(0, messageSeparator);
+			click = new TrayClick(messageWithWindow, versionWithWindow, (nint)window);
+			return true;
+		}
+		if (uint.TryParse(line.AsSpan(end + 1), NumberStyles.None, CultureInfo.InvariantCulture, out uint version)
+			&& version <= 4
+			&& TryReadPreviousField(line, end, out int oldMessageSeparator, out string messageText)
+			&& uint.TryParse(messageText, NumberStyles.None, CultureInfo.InvariantCulture, out uint message)
+			&& IsValidCallbackMessage(message))
+		{
+			key = line.Substring(0, oldMessageSeparator);
+			click = new TrayClick(message, version);
+			return true;
+		}
+		return false;
+	}
+
+	private static bool TryReadPreviousField(string line, int separator, out int previousSeparator, out string field)
+	{
+		previousSeparator = separator > 0 ? line.LastIndexOf('|', separator - 1) : -1;
+		if (previousSeparator < 0)
+		{
+			field = "";
+			return false;
+		}
+		field = line.Substring(previousSeparator + 1, separator - previousSeparator - 1);
+		return true;
+	}
+
 	public static IReadOnlyList<string> SerializeClickSettings(IReadOnlyCollection<KeyValuePair<string, TrayClick>> learned)
 	{
 		return learned.Skip(Math.Max(0, learned.Count - MaxLearnedEntries))
-			.Select(entry => string.Create(CultureInfo.InvariantCulture, $"{entry.Key}|{entry.Value.Message}|{entry.Value.Version}"))
+			.Select(entry => string.Create(CultureInfo.InvariantCulture, $"{entry.Key}|{entry.Value.Message}|{entry.Value.Version}|{entry.Value.Window:X}"))
 			.ToList();
 	}
 }

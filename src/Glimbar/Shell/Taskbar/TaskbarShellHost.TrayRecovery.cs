@@ -420,6 +420,64 @@ internal sealed partial class TaskbarShellHost
 		return false;
 	}
 
+	private void DropRestoredIconsReplacedByLive(NotificationArea area)
+	{
+		if (_restoredTrayIcons.Count == 0)
+		{
+			return;
+		}
+		Dictionary<string, nint>? liveWindowsByPath = null;
+		foreach (NotifyIcon icon in area.TrayIcons)
+		{
+			if (_restoredTrayIcons.Contains(icon))
+			{
+				continue;
+			}
+			string executablePath = GetLiveIconExecutablePath(icon);
+			if (executablePath.Length > 0)
+			{
+				(liveWindowsByPath ??= new Dictionary<string, nint>(StringComparer.OrdinalIgnoreCase)).TryAdd(executablePath, icon.HWnd);
+			}
+		}
+		if (liveWindowsByPath == null)
+		{
+			return;
+		}
+		List<NotifyIcon>? superseded = null;
+		foreach (NotifyIcon restored in _restoredTrayIcons)
+		{
+			string executablePath = HiddenTrayIconResolver.NormalizeExecutablePath(restored.Path);
+			if (executablePath.Length > 0 && liveWindowsByPath.ContainsKey(executablePath))
+			{
+				(superseded ??= new List<NotifyIcon>()).Add(restored);
+			}
+		}
+		if (superseded == null)
+		{
+			return;
+		}
+		foreach (NotifyIcon restored in superseded)
+		{
+			string executablePath = HiddenTrayIconResolver.NormalizeExecutablePath(restored.Path);
+			liveWindowsByPath.TryGetValue(executablePath, out nint liveWindow);
+			area.TrayIcons.Remove(restored);
+			_restoredTrayIcons.Remove(restored);
+			_trayReregisterTimes.Remove(restored.HWnd);
+			AppLogger.Log($"Taskbar: dropped restored tray icon of {GetDisplayFileName(restored.Path)} because its live icon came back (window=0x{restored.HWnd:X} -> 0x{liveWindow:X})");
+		}
+	}
+
+	private static string GetLiveIconExecutablePath(NotifyIcon icon)
+	{
+		int processId = 0;
+		if (icon.HWnd != 0 && Win32NativeApi.GetWindowThreadProcessId(icon.HWnd, out uint ownerProcessId) != 0)
+		{
+			processId = (int)ownerProcessId;
+		}
+		string executablePath = processId > 0 ? HiddenTrayIconResolver.GetCanonicalProcessExecutablePath(processId) : "";
+		return executablePath.Length > 0 ? executablePath : HiddenTrayIconResolver.NormalizeExecutablePath(icon.Path);
+	}
+
 	private static string DescribeTrayHistory(MissedIcon missed)
 	{
 		TrayRecord record = missed.Record;

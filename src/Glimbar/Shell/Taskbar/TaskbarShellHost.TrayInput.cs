@@ -35,7 +35,7 @@ internal sealed partial class TaskbarShellHost
 				return;
 			}
 
-			TrayClick clickBehavior = new TrayClick(icon.CallbackMessage, icon.Version);
+			TrayClick clickBehavior = new TrayClick(icon.CallbackMessage, icon.Version, icon.HWnd);
 			if (TrayIconCache.ResolveClickBehavior(SettingsByIconKey, iconKey) == clickBehavior)
 			{
 				return;
