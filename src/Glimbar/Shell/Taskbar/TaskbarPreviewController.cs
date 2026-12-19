@@ -724,10 +724,15 @@ internal sealed class TaskbarPreviewController : IDisposable
 	private void UpdatePeekWindow()
 	{
 		nint handle = 0;
-		if (_isOpen && _hoveredHit is { } hit && _request is { } request
+		if (_isOpen && _hoveredHit is { } hit && _request is { } request && _overlayWindow is { } window
+			&& Win32NativeApi.GetCursorPos(out PixelPoint point)
 			&& (uint)hit.Index < (uint)request.Windows.Count)
 		{
-			handle = request.Windows[hit.Index].Handle;
+			Win32NativeApi.ScreenToClient(window.Handle, ref point);
+			float x = point.X / _scale;
+			float y = point.Y / _scale - TaskbarPreviewCardRenderer.GetSlideOffset(_fadeProgress);
+			if (GridLayout.IsOverPicture(_panelLayout, hit, x, y))
+				handle = request.Windows[hit.Index].Handle;
 		}
 		if (handle == _peekTarget)
 			return;

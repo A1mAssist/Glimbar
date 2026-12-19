@@ -265,6 +265,13 @@ public static class GridLayout
 		return null;
 	}
 
+	public static bool IsOverPicture(PreviewPanel panel, PreviewHit? hit, float x, float y)
+	{
+		return hit is { Action: PreviewAction.Card } card
+			&& (uint)card.Index < (uint)panel.Cards.Count
+			&& panel.Cards[card.Index].Picture.Contains(x, y);
+	}
+
 	private static float MeasureRows(IReadOnlyList<(float Width, float Height)> cards, int perRow, int shown = -1)
 	{
 		if (shown < 0) shown = cards.Count;
