@@ -104,6 +104,8 @@ internal sealed partial class IslandSurfaceHost : Border
 				CornerRadius = new CornerRadius(10),
 				IsHitTestVisible = false,
 				RenderTransform = _thumbOffset,
+				HorizontalAlignment = HorizontalAlignment.Left,
+				VerticalAlignment = VerticalAlignment.Top,
 				Visibility = Visibility.Collapsed
 			};
 			_restingButton = CreateButton(restingText, _restingForeground);
