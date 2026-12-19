@@ -278,7 +278,7 @@ internal sealed class CompanionPainter(
 
 	internal void Draw(SKCanvas canvas, SKRect primaryBounds, IslandMode mode, float islandPresence,
 		IslandActivity companionActivity, IslandSurface surface, PanelContent content, double nowSeconds,
-		SKPoint? panelPointer, ArtworkTransition artworkTransition)
+		SKPoint? panelPointer, ArtworkTransition artworkTransition, float expansion)
 	{
 		ResetHit();
 		float presence = _companionPresenceSpring.Position;
@@ -405,9 +405,9 @@ internal sealed class CompanionPainter(
 				}
 
 				float edgeStrength = Context.GetGlassEdgeStrength(bounds);
-				_edgePaint.Color = Theme.Edge is { } edge && (useGlass || !Theme.Glass)
-					? edge.WithAlpha((byte)((useGlass ? 102 : 76) * edgeStrength))
-					: SKColors.White.WithAlpha((byte)((useGlass ? 46 : 20) * edgeStrength));
+				_edgePaint.Color = IslandKeyline.ResolveDisplayed(Theme, useGlass, surface == IslandSurface.Theme && Theme.LightSurface, edgeStrength, expansion, content,
+					oldActivity, newActivity, oldActivity != IslandActivity.None && oldActivity != newActivity, GetSlotMorphProgress());
+				_edgePaint.StrokeWidth = IslandKeyline.StrokeWidth;
 				SKRect edgeBounds = SKRect.Inflate(bounds, -0.5f, -0.5f);
 				SKPath edgePath = GetOrCreateCompanionPath(ref _companionEdgePath, ref _companionEdgePathKey, edgeBounds, MathF.Max(0f, radius - 0.5f));
 				canvas.DrawPath(edgePath, _edgePaint);
@@ -467,10 +467,8 @@ internal sealed class CompanionPainter(
 			case IslandActivity.FocusTimer:
 				{
 					FocusTimer timer = content.Timer;
-					_liveActivities.DrawCircularTimerProgress(canvas, centerX, centerY, diameter / 2f - 3.2f,
-						timer.GetProgress(content.TimerNow), opacity, timer.Phase == TimerPhase.Break);
 					IconPainter.DrawCenteredIcon(canvas, timer.IsPaused ? GlimbarIcon.Pause : GlimbarIcon.Timer,
-						centerX, centerY, diameter * 0.36f, foreground);
+						centerX, centerY, diameter * 0.46f, foreground);
 					break;
 				}
 			case IslandActivity.Call:

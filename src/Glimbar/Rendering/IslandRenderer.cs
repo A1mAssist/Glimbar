@@ -726,7 +726,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		_painters.Companion.Draw(canvas, primaryBounds, controller.Mode, controller.Presence,
 			controller.CompanionActivity, ResolveIslandSurface(controller), content, nowSeconds, pointer,
 			new CompanionPainter.ArtworkTransition(artwork, _ownedArtwork, _outgoingFlipArtwork,
-				_trackTransitionStart, _trackTransitionDirection));
+				_trackTransitionStart, _trackTransitionDirection), controller.Expansion);
 	}
 
 	private void DrawPanelTabs(SKCanvas canvas, SKRect bounds, CardPanelController controller, float opacity, bool recording)

@@ -1,0 +1,92 @@
+using System;
+using Glimbar.Core.Activities;
+using Glimbar.Core.Agents;
+using Glimbar.Core.Widgets;
+using Glimbar.Platform.Graphics;
+using SkiaSharp;
+
+namespace Glimbar.Rendering.Painters;
+
+// The 3x capture measures about 4.7 px for both keylines; 2 logical px reads at that weight under Windows DPI scaling.
+internal static class IslandKeyline
+{
+	internal const float StrokeWidth = 2f;
+
+	private const byte NeutralAlpha = 42;
+	private const byte NeutralGlassAlpha = 58;
+	private const byte TintAlpha = 56;
+
+	private static readonly SKColor SuccessColor = new(48, 209, 88);
+	private static readonly SKColor DangerColor = new(255, 69, 58);
+
+	internal static SKColor ResolveDisplayed(ThemePalette theme, bool useGlass, bool lightSurface, float edgeStrength, float expansion,
+		PanelContent content, IslandActivity previousActivity, IslandActivity currentActivity, bool transitioning, float morph)
+	{
+		ActivityKeylineTone current = ResolveTone(currentActivity, content);
+		SKColor currentColor = ResolveColor(current, theme, useGlass, lightSurface, edgeStrength, expansion);
+		if (!transitioning)
+			return currentColor;
+
+		ActivityKeylineTone previous = ResolveTone(previousActivity, content);
+		if (previous == current)
+			return currentColor;
+		SKColor previousColor = ResolveColor(previous, theme, useGlass, lightSurface, edgeStrength, expansion);
+		float oldWeight = CompanionPainter.SlotOutWeight(morph);
+		float newWeight = CompanionPainter.SlotInWeight(morph);
+		if (current == ActivityKeylineTone.None)
+			return Mix(currentColor, previousColor, oldWeight);
+		if (previous == ActivityKeylineTone.None)
+			return Mix(previousColor, currentColor, newWeight);
+		float total = oldWeight + newWeight;
+		return total <= 0.001f ? currentColor : Mix(previousColor, currentColor, newWeight / total);
+	}
+
+	internal static ActivityKeylineTone ResolveTone(IslandActivity activity, PanelContent content)
+	{
+		AgentState agentState = content.Agents.Lead?.State ?? AgentState.Unknown;
+		bool downloadStalled = content.Downloads.Count > 0 && content.Downloads[0].IsStalled;
+		return ActivityKeylineRules.Resolve(activity,
+			timerOnBreak: content.Timer.Phase == TimerPhase.Break,
+			callMuted: content.Call.Muted,
+			downloadStalled: downloadStalled,
+			agentWaiting: agentState == AgentState.Waiting,
+			agentError: agentState == AgentState.Error,
+			agentWorking: agentState == AgentState.Working,
+			agentDone: agentState == AgentState.Done);
+	}
+
+	private static SKColor ResolveColor(ActivityKeylineTone tone, ThemePalette theme, bool useGlass, bool lightSurface,
+		float edgeStrength, float expansion)
+	{
+		SKColor baseEdge = theme.Edge is { } edge && (useGlass || !theme.Glass)
+			? edge.WithAlpha((byte)((useGlass ? 102 : 76) * edgeStrength))
+			: SKColors.White.WithAlpha((byte)((useGlass ? 46 : 20) * edgeStrength));
+		if (tone == ActivityKeylineTone.None)
+			return baseEdge;
+
+		SKColor neutral = lightSurface
+			? SKColors.Black.WithAlpha((byte)(NeutralAlpha * edgeStrength))
+			: SKColors.White.WithAlpha((byte)((useGlass ? NeutralGlassAlpha : NeutralAlpha) * edgeStrength));
+		if (tone == ActivityKeylineTone.Neutral)
+			return neutral;
+
+		SKColor tint = (tone switch
+		{
+			ActivityKeylineTone.Accent => theme.Accent,
+			ActivityKeylineTone.Success => SuccessColor,
+			ActivityKeylineTone.Warning => IslandPaintColors.WaitingAmber,
+			ActivityKeylineTone.Danger => DangerColor,
+			ActivityKeylineTone.Working => IslandPaintColors.WorkingCyan,
+			_ => theme.Accent
+		}).WithAlpha((byte)(TintAlpha * edgeStrength));
+		// Opening washes the accent back to the neutral keyline; closing restores it.
+		return Mix(tint, neutral, Math.Clamp(expansion, 0f, 1f));
+	}
+
+	private static SKColor Mix(SKColor from, SKColor to, float amount)
+	{
+		amount = Math.Clamp(amount, 0f, 1f);
+		byte Channel(byte start, byte end) => (byte)Math.Clamp((int)MathF.Round(start + (end - start) * amount), 0, 255);
+		return new SKColor(Channel(from.Red, to.Red), Channel(from.Green, to.Green), Channel(from.Blue, to.Blue), Channel(from.Alpha, to.Alpha));
+	}
+}
