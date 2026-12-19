@@ -13,7 +13,7 @@ public sealed partial class TaskbarOverlayRenderer
 {
 	private const float StatusStroke = 1.4f;
 	private static readonly float[] WifiArcRadii = [3.4f, 5.8f, 8.2f];
-	private static readonly float[] VolumeArcRadii = [4.3f, 7.2f];
+	private static readonly float[] VolumeArcRadii = [4.0f, 6.6f, 9.2f];
 	private SKRoundRect? _artworkClip;
 	private SKPath? _volumePath;
 	private readonly VolumeGlyphTransition _volumeGlyph = new();
@@ -24,7 +24,7 @@ public sealed partial class TaskbarOverlayRenderer
 	private readonly record struct QuickSlotCacheKey(
 		QuickStatus Status, bool Vertical, bool LightSurface, bool Chroma, SKColor Pill,
 		float SlotWidth, float Height, float RenderScale, float ScaleBucket,
-		float VolumeSilent, float VolumeHigh, int FontEpoch);
+		float VolumeSilent, float VolumeHigh, float VolumeTop, int FontEpoch);
 	private SKImage? _quickSlotImage;
 	private QuickSlotCacheKey? _quickSlotKey;
 
@@ -80,7 +80,7 @@ public sealed partial class TaskbarOverlayRenderer
 		}
 		float bucket = Math.Clamp(MathF.Ceiling(MathF.Max(1f, scale) * 10f) / 10f, 1f, 1.7f);
 		var key = new QuickSlotCacheKey(status, IsVertical, _lightSurface, _hasChroma, Theme.Pill,
-			slotWidth, bounds.Height, _renderScale, bucket, _volumeGlyph.SilentAmount, _volumeGlyph.HighAmount, _fontEpoch);
+			slotWidth, bounds.Height, _renderScale, bucket, _volumeGlyph.SilentAmount, _volumeGlyph.HighAmount, _volumeGlyph.TopAmount, _fontEpoch);
 		if (_quickSlotImage is null || _quickSlotKey != key)
 		{
 			_quickSlotImage?.Dispose();
@@ -187,11 +187,11 @@ public sealed partial class TaskbarOverlayRenderer
 		if (silent > 0.003f)
 		{
 			PrepareStatusStroke(StatusColor.WithAlpha((byte)MathF.Round(StatusColor.Alpha * silent)));
-			float scale = 0.78f + 0.22f * silent;
-			float dx = 4.6f * scale;
-			float dy = 2.7f * scale;
-			canvas.DrawLine(centerX + 4f - dx, centerY - dy, centerX + 4f + dx, centerY + dy, _strokePaint);
-			canvas.DrawLine(centerX + 4f + dx, centerY - dy, centerX + 4f - dx, centerY + dy, _strokePaint);
+			float scale = 0.8f + 0.2f * silent;
+			float arm = 2.75f * scale;
+			float x = centerX + 4.3f;
+			canvas.DrawLine(x - arm, centerY - arm, x + arm, centerY + arm, _strokePaint);
+			canvas.DrawLine(x + arm, centerY - arm, x - arm, centerY + arm, _strokePaint);
 		}
 		float audible = 1f - silent;
 		if (audible <= 0.003f)
@@ -204,6 +204,12 @@ public sealed partial class TaskbarOverlayRenderer
 		if (secondWave > 0.003f)
 		{
 			DrawWave(canvas, centerX, centerY, VolumeArcRadii[1] * (0.7f + 0.3f * high), secondWave);
+		}
+		float top = _volumeGlyph.TopAmount;
+		float thirdWave = audible * top;
+		if (thirdWave > 0.003f)
+		{
+			DrawWave(canvas, centerX, centerY, VolumeArcRadii[2] * (0.7f + 0.3f * top), thirdWave);
 		}
 	}
 

@@ -53,6 +53,11 @@ internal static class TaskbarMessageWindow
 		StringBuilder buffer = new StringBuilder(256);
 		EnumWindows((nint windowHandle, nint callbackData) =>
 		{
+			buffer.Clear();
+			if (GetClassName(windowHandle, buffer, buffer.Capacity) > 0 && buffer.ToString() is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+			{
+				return true;
+			}
 			if (!IsLivelyMessageWindow(windowHandle, buffer))
 			{
 				recipients.Add(windowHandle);

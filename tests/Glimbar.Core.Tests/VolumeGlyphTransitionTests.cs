@@ -14,6 +14,33 @@ public sealed class VolumeGlyphTransitionTests
 		Assert.False(VolumeGlyphTransition.IsHigh(0.2f, false));
 		Assert.True(VolumeGlyphTransition.IsHigh(0.5f, false));
 		Assert.False(VolumeGlyphTransition.IsHigh(0.8f, true));
+		Assert.False(VolumeGlyphTransition.IsTop(0.5f, false));
+		Assert.True(VolumeGlyphTransition.IsTop(0.8f, false));
+		Assert.False(VolumeGlyphTransition.IsTop(0.8f, true));
+	}
+
+	[Fact]
+	public void TopWaveAnimatesIndependentlyAboveTwoThirds()
+	{
+		var glyph = new VolumeGlyphTransition();
+		glyph.Advance(0.016f, 0.5f, false, snap: true);
+		Assert.Equal(1f, glyph.HighAmount);
+		Assert.Equal(0f, glyph.TopAmount);
+
+		glyph.Advance(0.016f, 0.8f, false, snap: false);
+		Assert.InRange(glyph.TopAmount, 0.001f, 0.999f);
+		Assert.True(glyph.IsAnimating);
+
+		for (int step = 0; step < 80; step++)
+		{
+			glyph.Advance(0.016f, 0.8f, false, snap: false);
+		}
+		Assert.Equal(1f, glyph.TopAmount);
+		Assert.False(glyph.IsAnimating);
+
+		glyph.Advance(0.016f, 0.5f, false, snap: true);
+		Assert.Equal(1f, glyph.HighAmount);
+		Assert.Equal(0f, glyph.TopAmount);
 	}
 
 	[Fact]

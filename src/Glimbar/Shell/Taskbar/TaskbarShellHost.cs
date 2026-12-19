@@ -158,6 +158,10 @@ internal sealed partial class TaskbarShellHost : IDisposable
 		try
 		{
 			_services.InitializeShellIntegration().GroupedWindows.CollectionChanged += OnTaskbarCollectionChanged;
+			// Tasks enumerated the windows that were already open while it started, before its
+			// collection could be watched. The refresh that ran ahead of Tasks saw none of them
+			// and cleared the window flag, so read the window list again now that it exists.
+			_windowsDirty = true;
 			UpdateSubscriptions();
 			RefreshTaskbarWindowPlacement();
 			StartTrayVisibilityWatch();

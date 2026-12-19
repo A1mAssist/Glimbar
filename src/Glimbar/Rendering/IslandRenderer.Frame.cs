@@ -183,8 +183,7 @@ public sealed partial class IslandRenderer
 		canvas.Save();
 		if (!skipOuterClip)
 		{
-			if (islandPath is null)
-				ClipRoundRect(canvas, pathBounds, cornerRadius);
+			if (islandPath is null) RoundedClipMask.BeginLayer(canvas, pathBounds);
 			else
 				canvas.ClipPath(islandPath, SKClipOperation.Intersect, antialias: true);
 		}
@@ -345,6 +344,7 @@ public sealed partial class IslandRenderer
 				canvas.RestoreToCount(hudSaveCount);
 			}
 		}
+		if (!skipOuterClip && islandPath is null) RoundedClipMask.EndLayer(canvas, pathBounds, cornerRadius); // same AA outline as ClipRoundRect, without Ganesh's per-frame clip mask
 		canvas.Restore();
 		if (_clearSurface)
 		{

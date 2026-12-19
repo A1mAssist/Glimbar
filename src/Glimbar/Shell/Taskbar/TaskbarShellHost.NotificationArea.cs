@@ -27,6 +27,9 @@ namespace Glimbar.Shell.Taskbar;
 internal sealed partial class TaskbarShellHost
 {
 	private static int _trayIconCopyFailureLogged;
+	private SystrayDelegate? _trayWindowTrayCallback;
+	private IconDataDelegate? _trayWindowIconCallback;
+	private WndProcDelegate? _trayWindowProc;
 
 	private double GetTrayStartDelay() => _services.GetTrayStartDelay();
 
@@ -142,11 +145,12 @@ internal sealed partial class TaskbarShellHost
 					return ImportExplorerTrayIcon(area, rawReceiveTrayIcon, message, data);
 				};
 				InvokeInstanceMethod(explorerTrayService, "SetSystrayCallback", receiveExplorerTrayIcon);
-				InvokeInstanceMethod(explorerTrayService, "Run");
 			}
 
 			if (_trayService != null)
 			{
+				_trayWindowTrayCallback = receiveTrayIcon;
+				_trayWindowIconCallback = resolveIconLocation;
 				InvokeInstanceMethod(_trayService, "SetSystrayCallback", receiveTrayIcon);
 				InvokeInstanceMethod(_trayService, "SetIconDataCallback", resolveIconLocation);
 				object? handleResult = InvokeInstanceMethod(_trayService, "Initialize");
@@ -156,7 +160,10 @@ internal sealed partial class TaskbarShellHost
 				MethodInfo handleSetter = handleProperty.GetSetMethod(nonPublic: true)
 					?? throw new MissingMethodException(typeof(NotificationArea).FullName, "set_Handle");
 				handleSetter.Invoke(area, new object[] { handle });
-				InvokeInstanceMethod(_trayService, "Run");
+				InstallTrayWindowProc(handle);
+				ResumeTrayService();
+				int notifiedCount = TaskbarMessageWindow.BroadcastTaskbarCreated();
+				AppLogger.Log($"Taskbar: tray is up; {notifiedCount} windows told");
 			}
 
 			ShellServiceObject shellServiceObject = new ShellServiceObject();
@@ -430,11 +437,129 @@ internal sealed partial class TaskbarShellHost
 		}
 		try
 		{
+			if (command == "Resume")
+			{
+				ResumeTrayService();
+				return;
+			}
 			typeof(TrayService).GetMethod(command, BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(_trayService, null);
 		}
 		catch (Exception exception)
 		{
 			AppLogger.Log("Taskbar: tray " + command + ": " + exception.Message);
+		}
+	}
+
+	private void ResumeTrayService()
+	{
+		if (_trayService == null)
+		{
+			return;
+		}
+		// ManagedShell's Resume synchronously repositions Explorer's taskbar, which can
+		// deadlock the shell thread while Explorer is busy. Its monitor keeps our own
+		// Shell_TrayWnd on top without touching Explorer's window.
+		InvokeInstanceMethod(_trayService, "MakeTrayTopmost");
+		if (typeof(TrayService).GetField("trayMonitor", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(_trayService) is DispatcherTimer monitor)
+		{
+			monitor.Start();
+		}
+	}
+
+	private void InstallTrayWindowProc(nint trayWindow)
+	{
+		_trayWindowProc ??= TrayShellWindowProc;
+		nint procPointer = Marshal.GetFunctionPointerForDelegate(_trayWindowProc);
+		if (trayWindow != 0)
+		{
+			Win32NativeApi.SetWindowLongPtr(trayWindow, -4, procPointer);
+		}
+		if (typeof(TrayService).GetField("HwndNotify", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(_trayService) is nint notifyWindow && notifyWindow != 0)
+		{
+			Win32NativeApi.SetWindowLongPtr(notifyWindow, -4, procPointer);
+		}
+	}
+
+	private nint TrayShellWindowProc(nint hWnd, int msg, nint wParam, nint lParam)
+	{
+		try
+		{
+			if (msg == 0x004A && lParam != 0)
+			{
+				COPYDATASTRUCT copy = Marshal.PtrToStructure<COPYDATASTRUCT>(lParam);
+				switch ((int)copy.dwData)
+				{
+					case 1 when copy.lpData != 0 && _trayWindowTrayCallback != null:
+					{
+						SHELLTRAYDATA tray = Marshal.PtrToStructure<SHELLTRAYDATA>(copy.lpData);
+						_trayWindowTrayCallback(tray.dwMessage, new SafeNotifyIconData(tray.nid));
+						return 1;
+					}
+					case 3 when copy.lpData != 0:
+					{
+						WINNOTIFYICONIDENTIFIER icon = Marshal.PtrToStructure<WINNOTIFYICONIDENTIFIER>(copy.lpData);
+						return _trayWindowIconCallback?.Invoke(icon.dwMessage, icon.hWnd, icon.uID, icon.guidItem) ?? 0;
+					}
+					case 0:
+						return HandleTrayAppBarMessage(copy, wParam);
+				}
+				return 0;
+			}
+			return Win32NativeApi.DefWindowProc(hWnd, (uint)msg, wParam, lParam);
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Taskbar: tray window message: " + exception.Message);
+			return 0;
+		}
+	}
+
+	private nint HandleTrayAppBarMessage(COPYDATASTRUCT copy, nint senderWindow)
+	{
+		if (copy.lpData == 0 || copy.cbData != Marshal.SizeOf<APPBARMSGDATAV3>() || _trayService == null)
+		{
+			return ForwardTrayAppBarMessage(copy, senderWindow);
+		}
+		AppBarMessageDelegate? handler = typeof(TrayService).GetField("appBarMessageDelegate", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(_trayService) as AppBarMessageDelegate;
+		if (handler == null)
+		{
+			return ForwardTrayAppBarMessage(copy, senderWindow);
+		}
+		APPBARMSGDATAV3 data = Marshal.PtrToStructure<APPBARMSGDATAV3>(copy.lpData);
+		if (data.abd.cbSize != Marshal.SizeOf<APPBARDATAV2>())
+		{
+			return ForwardTrayAppBarMessage(copy, senderWindow);
+		}
+		bool handled = false;
+		nint result = handler(data, ref handled);
+		return handled ? result : ForwardTrayAppBarMessage(copy, senderWindow);
+	}
+
+	private nint ForwardTrayAppBarMessage(COPYDATASTRUCT copy, nint senderWindow)
+	{
+		nint explorerTaskbar = 0;
+		for (nint window = Win32NativeApi.FindWindowEx(0, 0, "Shell_TrayWnd", null); window != 0; window = Win32NativeApi.FindWindowEx(0, window, "Shell_TrayWnd", null))
+		{
+			if (!IsOwnWindow(window))
+			{
+				explorerTaskbar = window;
+				break;
+			}
+		}
+		if (explorerTaskbar == 0)
+		{
+			return 0;
+		}
+		nint copyPointer = Marshal.AllocHGlobal(Marshal.SizeOf<COPYDATASTRUCT>());
+		try
+		{
+			Marshal.StructureToPtr(copy, copyPointer, false);
+			// Bounded relay for unhandled AppBar messages only; tray notifications never go to Explorer.
+			return ShellWin32Interop.SendMessageTimeoutW(explorerTaskbar, 0x004A, senderWindow, copyPointer, 3u, 250u, out nint result) != 0 ? result : 0;
+		}
+		finally
+		{
+			Marshal.FreeHGlobal(copyPointer);
 		}
 	}
 
@@ -480,6 +605,9 @@ internal sealed partial class TaskbarShellHost
 				(serviceField.GetValue(area) as IDisposable)?.Dispose();
 				destroyWindows.Invoke(_trayService, null);
 				AppLogger.Log($"Taskbar: tray let go; {notifiedCount} apps told to show their icons in Windows' tray");
+				_trayWindowTrayCallback = null;
+				_trayWindowIconCallback = null;
+				_trayWindowProc = null;
 				return;
 			}
 		}
@@ -488,6 +616,9 @@ internal sealed partial class TaskbarShellHost
 			AppLogger.Log("Taskbar: letting the tray go quietly: " + exception.Message);
 		}
 		area.Dispose();
+		_trayWindowTrayCallback = null;
+		_trayWindowIconCallback = null;
+		_trayWindowProc = null;
 		RecordTrayAnnouncement();
 	}
 }
