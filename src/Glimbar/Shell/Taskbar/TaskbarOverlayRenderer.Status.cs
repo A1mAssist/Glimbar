@@ -174,18 +174,21 @@ public sealed partial class TaskbarOverlayRenderer
 		_strokePaint.IsAntialias = true;
 	}
 
-	private void DrawTimer(SKCanvas canvas, SKRect bounds, string timer)
+	private void DrawTimer(SKCanvas canvas, SKRect bounds, string timer, bool paused)
 	{
+		SKColor iconColor = paused ? SecondaryColor : Theme.Accent;
+		SKColor textColor = paused ? SecondaryColor : PrimaryColor;
+		GlimbarIcon icon = paused ? GlimbarIcon.Pause : GlimbarIcon.Timer;
 		if (IsVertical)
 		{
-			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Timer, bounds.MidX, bounds.MidY - 9f, TimerIconSize, Theme.Accent);
-			DrawText(canvas, timer, bounds.MidX, bounds.MidY + 14f, _timerFont, PrimaryColor);
+			IconPainter.DrawCenteredIcon(canvas, icon, bounds.MidX, bounds.MidY - 9f, TimerIconSize, iconColor);
+			DrawText(canvas, timer, bounds.MidX, bounds.MidY + 14f, _timerFont, textColor);
 			return;
 		}
 		float left = bounds.Left + TextInset;
-		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Timer, left + TimerIconSize / 2f, bounds.MidY, TimerIconSize, Theme.Accent);
+		IconPainter.DrawCenteredIcon(canvas, icon, left + TimerIconSize / 2f, bounds.MidY, TimerIconSize, iconColor);
 		DrawText(canvas, timer, left + TimerIconSize + TimerTextGap, bounds.MidY + _timerFont.Size * 0.36f,
-			_timerFont, PrimaryColor, SKTextAlign.Left);
+			_timerFont, textColor, SKTextAlign.Left);
 	}
 
 	private void DrawMedia(SKCanvas canvas, SKRect bounds, TaskbarExtras extras)

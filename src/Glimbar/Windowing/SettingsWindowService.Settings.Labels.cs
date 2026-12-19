@@ -168,6 +168,9 @@ internal sealed partial class SettingsWindowService
 			"Show the active keyboard and input-mode controls.");
 		public static readonly SettingText TaskbarMediaControls = new("Media controls",
 			"Show playback controls on the taskbar when media is active.");
+		public static readonly SettingText TaskbarFocusTimer = new("Focus timer",
+			"Show the running focus timer on the taskbar.",
+			"Left-click to pause or resume; right-click to reset or hide it.");
 		public static readonly SettingText TaskbarClockSeconds = new("Show seconds",
 			"Show seconds in the taskbar clock.");
 		public static readonly SettingText GlimbarStart = new("Glimbar Start",

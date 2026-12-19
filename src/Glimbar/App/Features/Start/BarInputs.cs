@@ -17,6 +17,7 @@ internal sealed record BarInputs
 	public bool Playing { get; set; }
 	public int Artwork { get; set; }
 	public string? Timer { get; set; }
+	public bool TimerPaused { get; set; }
 	public VolumeSnapshot Volume { get; set; }
 	public PowerSnapshot Power { get; set; }
 	public NetworkSnapshot Network { get; set; }
@@ -38,7 +39,7 @@ internal sealed record BarInputs
 		int artwork, string? timer, VolumeSnapshot volume, PowerSnapshot power, NetworkSnapshot network,
 		bool allTray, long inputKeyboard = 0L, bool quiet = false,
 		bool? chineseInputMode = null, bool showMediaControls = true, bool showClockSeconds = false,
-		bool isMicrosoftPinyin = false, bool showInputRegion = true)
+		bool isMicrosoftPinyin = false, bool showInputRegion = true, bool timerPaused = false)
 	{
 		WindowScreens = windowScreens;
 		Shell = shell;
@@ -48,6 +49,7 @@ internal sealed record BarInputs
 		Playing = playing;
 		Artwork = artwork;
 		Timer = timer;
+		TimerPaused = timerPaused;
 		Volume = volume;
 		Power = power;
 		Network = network;

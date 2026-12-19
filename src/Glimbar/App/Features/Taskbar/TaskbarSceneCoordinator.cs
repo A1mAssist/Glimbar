@@ -142,7 +142,8 @@ internal sealed class TaskbarSceneCoordinator
 		shell ??= ShellState.Empty;
 		long clockBucket = DateTime.Now.Ticks / (settings.TaskbarClockSeconds
 			? TimeSpan.TicksPerSecond : TimeSpan.TicksPerMinute);
-    string? timer = _focus.GetBarTimerText(nowSeconds);
+		string? timer = settings.TaskbarFocusTimer ? _focus.GetBarTimerText(nowSeconds) : null;
+		bool timerPaused = timer is not null && _focus.IsPaused;
     var volume = _audio.VolumeSnapshot;
     var power = _power.Snapshot;
     var network = _taskbarOverlays.NetworkStatusMonitor?.Snapshot ?? default;
@@ -154,7 +155,7 @@ internal sealed class TaskbarSceneCoordinator
 			ReferenceEquals(previous.TrayVisibility, settings.TaskbarTrayVisibility) &&
 			previous.Pins == pins && previous.Minute == clockBucket && previous.Music == media.HasSession &&
 			previous.Playing == media.IsPlaying && previous.Artwork == _media.ArtworkVersion &&
-			previous.Timer == timer && previous.Volume == volume && previous.Power == power &&
+			previous.Timer == timer && previous.TimerPaused == timerPaused && previous.Volume == volume && previous.Power == power &&
 			previous.Network == network && previous.AllTray == allTray &&
 			previous.Keyboard == keyboard &&
 			previous.ShowMediaControls == settings.TaskbarMediaControls &&
@@ -169,7 +170,7 @@ internal sealed class TaskbarSceneCoordinator
 		return new BarInputs(windowScreens, shell, pins, clockBucket, media.HasSession, media.IsPlaying,
 			_media.ArtworkVersion, timer, volume, power, network, allTray, keyboard.Layout, quiet,
 			keyboard.ChineseMode, settings.TaskbarMediaControls, settings.TaskbarClockSeconds,
-			isMicrosoftPinyin: keyboard.IsMicrosoftPinyin, showInputRegion: keyboard.ShowInputRegion)
+			isMicrosoftPinyin: keyboard.IsMicrosoftPinyin, showInputRegion: keyboard.ShowInputRegion, timerPaused: timerPaused)
 		{ AppOrder = settings.TaskbarAppOrder, TrayOrder = settings.TaskbarTrayOrder, TrayVisibility = settings.TaskbarTrayVisibility };
 	}
 
@@ -207,7 +208,7 @@ internal sealed class TaskbarSceneCoordinator
 		var quick = new QuickStatus(inputs.Network, inputs.Volume.Level, inputs.Volume.Muted,
 			inputs.Power.HasBattery, inputs.Power.Percent, inputs.Power.IsCharging, inputs.Power.OnAc);
 		var extras = new TaskbarExtras(inputs.ShowMediaControls && inputs.Music,
-			inputs.Playing, _media.Artwork, inputs.Timer);
+			inputs.Playing, _media.Artwork, inputs.Timer, inputs.TimerPaused);
 		if (Inputs is { } old && PrimaryScene is { } scene && ReferenceEquals(shell, old.Shell) &&
 			ReferenceEquals(inputs.TrayOrder, old.TrayOrder) && ReferenceEquals(inputs.TrayVisibility, old.TrayVisibility) &&
 			inputs.AllTray == old.AllTray && inputs.Keyboard == old.Keyboard &&

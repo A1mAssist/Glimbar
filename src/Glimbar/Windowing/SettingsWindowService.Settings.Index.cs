@@ -120,6 +120,7 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.TaskbarPosition);
 		Add(Labels.KeyboardLanguage);
 		Add(Labels.TaskbarMediaControls);
+		Add(Labels.TaskbarFocusTimer);
 		Add(Labels.TaskbarClockSeconds);
 		Add(Labels.GlimbarStart);
 		Add(Labels.GlimbarTaskbar);

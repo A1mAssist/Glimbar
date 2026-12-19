@@ -90,6 +90,8 @@ internal sealed partial class SettingsWindowService
 				Current.TaskbarInputLanguage, Toggle((state, enabled) => state with { TaskbarInputLanguage = enabled }));
 			var taskbarMediaControls = BuildToggleRow(Labels.TaskbarMediaControls,
 				Current.TaskbarMediaControls, Toggle((state, enabled) => state with { TaskbarMediaControls = enabled }));
+			var taskbarFocusTimer = BuildToggleRow(Labels.TaskbarFocusTimer,
+				Current.TaskbarFocusTimer, Toggle((state, enabled) => state with { TaskbarFocusTimer = enabled }));
 			var taskbarClockSeconds = BuildToggleRow(Labels.TaskbarClockSeconds,
 				Current.TaskbarClockSeconds, Toggle((state, enabled) => state with { TaskbarClockSeconds = enabled }));
 			TextBlock ownStartNote = CreateTextBlock(
@@ -131,6 +133,7 @@ internal sealed partial class SettingsWindowService
 				Apply(numberKeys, customTaskbarEnabled);
 				Apply(keyboardLanguage, customTaskbarEnabled);
 				Apply(taskbarMediaControls, customTaskbarEnabled);
+				Apply(taskbarFocusTimer, customTaskbarEnabled);
 				Apply(taskbarClockSeconds, customTaskbarEnabled);
 				Apply(ownStart, customTaskbarEnabled);
 				Apply(style, customTaskbarEnabled);
@@ -176,7 +179,7 @@ internal sealed partial class SettingsWindowService
 
 			taskbar.Children.Add(CreateSectionHeading("Glimbar taskbar"));
 			taskbar.Children.Add(BuildSettingsSection(customTaskbar, style, position, everyScreen, appsOnOwnScreen,
-				hideOverMaximizedWindows, taskbarMediaControls, taskbarClockSeconds, keyboardLanguage, ownStart));
+				hideOverMaximizedWindows, taskbarMediaControls, taskbarFocusTimer, taskbarClockSeconds, keyboardLanguage, ownStart));
 			taskbar.Children.Add(CreateSectionHeading("Dock and previews"));
 			taskbar.Children.Add(BuildSettingsSection(dockEffect, dockTray, dockSize, windowPreviews, numberKeys));
 			taskbar.Children.Add(CreateSectionHeading("System tray"));

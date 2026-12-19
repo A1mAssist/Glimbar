@@ -1752,5 +1752,9 @@
   "Gemini CLI isn't set up on this PC yet: run gemini once, then connect.": "这台电脑上还没有配置 Gemini CLI：请先运行一次 gemini，再连接。",
   "GitHub Copilot CLI isn't set up on this PC yet: run copilot once, then connect.": "这台电脑上还没有配置 GitHub Copilot CLI：请先运行一次 copilot，再连接。",
   "Qwen Code isn't set up on this PC yet: run qwen once, then connect.": "这台电脑上还没有配置 Qwen Code：请先运行一次 qwen，再连接。",
-  "Kimi Code isn't set up on this PC yet: run kimi once, then connect.": "这台电脑上还没有配置 Kimi Code：请先运行一次 kimi，再连接。"
+  "Kimi Code isn't set up on this PC yet: run kimi once, then connect.": "这台电脑上还没有配置 Kimi Code：请先运行一次 kimi，再连接。",
+  "Show the running focus timer on the taskbar.": "在专注计时器运行时将其显示在任务栏上。",
+  "Left-click to pause or resume; right-click to reset or hide it.": "左键单击暂停或继续，右键单击可重置或隐藏。",
+  "Reset timer": "重置计时器",
+  "Hide focus timer": "隐藏专注计时器"
 }

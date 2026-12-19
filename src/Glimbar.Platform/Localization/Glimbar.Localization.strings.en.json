@@ -1752,5 +1752,9 @@
   "Gemini CLI isn't set up on this PC yet: run gemini once, then connect.": "Gemini CLI isn't set up on this PC yet: run gemini once, then connect.",
   "GitHub Copilot CLI isn't set up on this PC yet: run copilot once, then connect.": "GitHub Copilot CLI isn't set up on this PC yet: run copilot once, then connect.",
   "Qwen Code isn't set up on this PC yet: run qwen once, then connect.": "Qwen Code isn't set up on this PC yet: run qwen once, then connect.",
-  "Kimi Code isn't set up on this PC yet: run kimi once, then connect.": "Kimi Code isn't set up on this PC yet: run kimi once, then connect."
+  "Kimi Code isn't set up on this PC yet: run kimi once, then connect.": "Kimi Code isn't set up on this PC yet: run kimi once, then connect.",
+  "Show the running focus timer on the taskbar.": "Show the running focus timer on the taskbar.",
+  "Left-click to pause or resume; right-click to reset or hide it.": "Left-click to pause or resume; right-click to reset or hide it.",
+  "Reset timer": "Reset timer",
+  "Hide focus timer": "Hide focus timer"
 }

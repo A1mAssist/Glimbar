@@ -118,6 +118,7 @@ public sealed partial record AppSettings
 	public int TaskbarDockSize { get; set; } = 140;
 	public bool TaskbarPreviews { get; set; } = true;
 	public bool TaskbarMediaControls { get; set; } = true;
+	public bool TaskbarFocusTimer { get; set; }
 	public bool TaskbarClockSeconds { get; set; }
 	public bool AltTabAnimation { get; set; }
 	public string AltTabStyle { get; set; } = "ring";

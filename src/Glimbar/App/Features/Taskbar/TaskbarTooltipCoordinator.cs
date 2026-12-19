@@ -44,7 +44,9 @@ internal sealed class TaskbarTooltipCoordinator
 			TaskbarSlotKind.App when slot.Index < scene.Apps.Count => IsTaskbarPreviewShowing(bar, scene.Apps[slot.Index])
 				? null : GetTaskbarAppDisplayName(scene.Apps[slot.Index]),
 			TaskbarSlotKind.Extra when slot.Index == 0 => FormatTaskbarMediaTooltip(_media.Session.Snapshot),
-			TaskbarSlotKind.Extra => GlimbarLocalization.Translate("Focus timer"),
+			TaskbarSlotKind.Extra => scene.Extras.TimerPaused
+				? GlimbarLocalization.Translate("Focus timer") + " · " + GlimbarLocalization.Translate("paused")
+				: GlimbarLocalization.Translate("Focus timer"),
 			TaskbarSlotKind.Tray when slot.Index < scene.Tray.Count => scene.Tray[slot.Index].Title,
 			TaskbarSlotKind.TrayMore => GlimbarLocalization.Translate("Show hidden icons"),
 			TaskbarSlotKind.AppsMore => GlimbarLocalization.Translate("More apps"),

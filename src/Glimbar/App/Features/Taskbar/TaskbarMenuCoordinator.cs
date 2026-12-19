@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Glimbar.App.Features.Settings;
+using Glimbar.App.Features.Focus;
 using Glimbar.App.Runtime;
 using Glimbar.Configuration;
 using Glimbar.Core.Clipboard;
@@ -35,6 +36,7 @@ internal sealed class TaskbarMenuCoordinator
 	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
 	private readonly TaskbarLayoutCoordinator _taskbarLayout;
 	private readonly SettingsCoordinator _settingsCoordinator;
+	private readonly FocusTimerCoordinator _focus;
 	private readonly Action<Action> _postToMainThread;
 	private ExpectedWindowCoordinator _expectedWindows = null!;
 	private TaskbarPreviewCoordinator _taskbarPreviews = null!;
@@ -46,6 +48,7 @@ internal sealed class TaskbarMenuCoordinator
 		TaskbarOverlayCoordinator taskbarOverlays,
 		TaskbarLayoutCoordinator taskbarLayout,
 		SettingsCoordinator settingsCoordinator,
+		FocusTimerCoordinator focus,
 		Action<Action> postToMainThread)
 	{
 		_settingsStore = settingsStore;
@@ -53,6 +56,7 @@ internal sealed class TaskbarMenuCoordinator
 		_taskbarOverlays = taskbarOverlays;
 		_taskbarLayout = taskbarLayout;
 		_settingsCoordinator = settingsCoordinator;
+		_focus = focus;
 		_postToMainThread = postToMainThread;
 	}
 
@@ -111,6 +115,25 @@ internal sealed class TaskbarMenuCoordinator
 				{
 					_settingsCoordinator.OpenSettingsSection("Taskbar", "Glimbar taskbar");
 				}
+			}, new PixelPoint { X = clickPoint.X, Y = clickPoint.Y });
+			return;
+		}
+		if (slot.Kind == TaskbarSlotKind.Extra && slot.Index != 0)
+		{
+			const int toggleTimer = 1, resetTimer = 2, hideTimer = 3;
+			ShowTaskbarPopupMenu([
+				new TrayMenuItem(toggleTimer, GlimbarLocalization.Translate(_focus.IsPaused ? "Resume timer" : "Pause timer")),
+				new TrayMenuItem(resetTimer, GlimbarLocalization.Translate("Reset timer")),
+				TrayMenuItem.Separator,
+				new TrayMenuItem(hideTimer, GlimbarLocalization.Translate("Hide focus timer"))
+			], command =>
+			{
+				if (command == toggleTimer)
+					_focus.Toggle();
+				else if (command == resetTimer)
+					_focus.Reset();
+				else if (command == hideTimer)
+					_settingsCoordinator.QueueSettingsEdit(settings => settings with { TaskbarFocusTimer = false });
 			}, new PixelPoint { X = clickPoint.X, Y = clickPoint.Y });
 			return;
 		}

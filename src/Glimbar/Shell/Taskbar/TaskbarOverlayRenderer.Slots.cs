@@ -162,7 +162,7 @@ public sealed partial class TaskbarOverlayRenderer
 				DrawMedia(canvas, bounds, scene.Extras);
 				break;
 			case TaskbarSlotKind.Extra:
-				DrawTimer(canvas, bounds, scene.Extras.Timer ?? string.Empty);
+				DrawTimer(canvas, bounds, scene.Extras.Timer ?? string.Empty, scene.Extras.TimerPaused);
 				break;
 			case TaskbarSlotKind.Tray:
 				DrawTrayIcon(canvas, bounds, scene.Tray[slot.Index], scale);

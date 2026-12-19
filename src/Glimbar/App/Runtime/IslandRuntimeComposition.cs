@@ -269,6 +269,7 @@ internal sealed class IslandRuntimeComposition
 			_taskbarOverlays,
 			_taskbarLayout,
 			_settingsCoordinator,
+			focus,
 			PostToMainThread);
 		_media = new MediaCoordinator(
 			_settingsStore,
