@@ -29,6 +29,7 @@ public sealed partial class TaskbarOverlayRenderer
 	private SKFont _badgeFont = CreateTextFont(SKFontStyleWeight.SemiBold, 10.5f);
 	private (DateTime Now, CultureInfo Culture, string Format, string Time, string Date) _clock;
 	private (string Label, float Limit, string Text, float Width) _pointerLabel;
+	private int _fontEpoch;
 
 	// WinUI's default ToolTip MaxWidth. Windows tooltips wrap at this width instead of ellipsizing.
 	internal const float TooltipMaxWidth = 320f;
@@ -36,6 +37,7 @@ public sealed partial class TaskbarOverlayRenderer
 	public void RefreshLanguageFonts()
 	{
 		DisposeStaticFrame();
+		_fontEpoch++;
 		_pointerLabel = default;
 		_primaryFont.Dispose();
 		_secondaryFont.Dispose();

@@ -39,11 +39,14 @@ internal sealed partial class MediaPainter
 
 	public void ClearMediaSpectrum() => _mediaSpectrumAvailable = false;
 
-	internal float MeasureCompactPillWidth(MediaSnapshot media)
+	internal static float MeasureCompactPillWidth(IIslandPaintContext context, MediaSnapshot media)
 	{
-		CompactMediaPillLayout layout = CreateCompactPillLayout(_metrics.CompactArtInset);
-		float titleWidth = string.IsNullOrEmpty(media.Title) ? 0f : MeasureTextWidth(_bodyFont, media.Title);
-		float artistWidth = string.IsNullOrEmpty(media.Artist) ? 0f : MeasureTextWidth(_bodyFont, media.Artist);
+		IslandMetrics metrics = context.Metrics;
+		var layout = new CompactMediaPillLayout(metrics.CompactArtInset, metrics.CompactArtSize,
+			CompactVisualizerColumns * VisualizerStride, metrics.CompactArtInset + 4f, metrics.CompactTitleWidth);
+		SKFont bodyFont = context.BodyFont;
+		float titleWidth = string.IsNullOrEmpty(media.Title) ? 0f : context.MeasureTextWidth(bodyFont, media.Title);
+		float artistWidth = string.IsNullOrEmpty(media.Artist) ? 0f : context.MeasureTextWidth(bodyFont, media.Artist);
 		return layout.DesiredWidth(titleWidth, artistWidth);
 	}
 
@@ -62,7 +65,7 @@ internal sealed partial class MediaPainter
 		float right = bounds.Right - _metrics.CompactArtInset - 4f;
 		if (panel.TitleInPill)
 		{
-			DrawCompactTrackTitle(canvas, bounds, media, opacity, panel.CompactArtworkInset);
+			DrawCompactTrackTitle(canvas, bounds, media, opacity, panel.CompactArtworkInset, panel.CompactTitleWidth);
 		}
 		DrawCompactVisualizer(canvas, right, bounds.MidY, opacity, media.IsPlaying, nowSeconds);
 	}
@@ -192,11 +195,12 @@ internal sealed partial class MediaPainter
 		}
 	}
 
-	private void DrawCompactTrackTitle(SKCanvas canvas, SKRect bounds, MediaSnapshot media, float opacity, float artworkInset)
+	private void DrawCompactTrackTitle(SKCanvas canvas, SKRect bounds, MediaSnapshot media, float opacity, float artworkInset,
+		float compactTitleWidth)
 	{
 		if (media.Title.Length == 0) return;
 		CompactMediaPillLayout layout = CreateCompactPillLayout(artworkInset);
-		float availableWidth = layout.AvailableTextWidth(bounds.Width);
+		float availableWidth = layout.AvailableTextWidth(bounds.Width, compactTitleWidth);
 		if (availableWidth < CompactMediaPillLayout.MinimumLabelWidth) return;
 
 		string title = EllipsizeText(media.Title, _bodyFont, availableWidth);

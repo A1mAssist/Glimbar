@@ -170,7 +170,9 @@ internal sealed partial class TaskbarOverlayController
 	{
 		if (!_hidden)
 		{
-			return ContainsBarPoint(x, y, GetBarBounds(), GetDockSwell());
+			int revealOffset = _reveal.GetFadedHeight(GetRevealTravelPixels());
+			var (dx, dy) = TaskbarRevealGeometry.GetLayoutHitOffsetDip(revealOffset, DpiScale, Edge);
+			return ContainsBarPoint(x - dx, y - dy, GetBarBounds(), GetDockSwell());
 		}
 		return false;
 	}
@@ -197,10 +199,6 @@ internal sealed partial class TaskbarOverlayController
 		{
 			hoveredIndex = -1;
 		}
-		if (_dockSwellEnabled)
-		{
-			_swellMoving = true;
-		}
 		if (hoveredIndex != _hoveredSlotIndex)
 		{
 			_hoveredSlotIndex = hoveredIndex;
@@ -220,6 +218,7 @@ internal sealed partial class TaskbarOverlayController
 			_pinDrag = null;
 			_trayPreview = null;
 			_tooltipReady = false;
+			_swellMoving = false;
 			if (hadPinDrag) EndPinDragScale(pinKey);
 			NeedsRedraw = true;
 		}

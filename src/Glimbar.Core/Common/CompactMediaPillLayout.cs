@@ -18,6 +18,9 @@ public readonly record struct CompactMediaPillLayout(
 
 	public float AvailableTextWidth(float pillWidth) => MathF.Max(0f, pillWidth - FixedWidth);
 
+	public float AvailableTextWidth(float animatedPillWidth, float settledPillWidth) =>
+		AvailableTextWidth(MathF.Min(animatedPillWidth, settledPillWidth));
+
 	public float TextCenterX(float pillLeft, float pillWidth)
 	{
 		float artworkRight = pillLeft + ArtworkInset + ArtworkSize;

@@ -24,9 +24,11 @@ internal sealed partial class ClipboardPainter
 		bool canScrollDown = (float)rowCount * rowStride - 6f - scrollY > rect.Height + 1f;
 		float columnWidth = (rect.Width - 8f) / 2f;
 		SKRect clipBounds = new SKRect(rect.Left - 4f, rect.Top - 4f, rect.Right + 4f, rect.Bottom + 2f);
+		bool fadeEdges = scrollY > 1f || canScrollDown;
 		canvas.Save();
 		canvas.ClipRect(clipBounds);
-		canvas.SaveLayer(clipBounds, null);
+		if (fadeEdges)
+			canvas.SaveLayer(clipBounds, null);
 		int firstCardHit = HitRegionCount;
 		if (!IsPointInRect(pointer, clipBounds)) pointer = null;
 		for (int slot = 0; slot < _visibleClipboardIndices.Count; slot++)
@@ -44,11 +46,14 @@ internal sealed partial class ClipboardPainter
 				continue;
 			}
 			ClipboardEntry entry = entries[sourceIndex];
-			DrawClipboardCardCompact(canvas, cardBounds, entry, sourceIndex, opacity, pointer, content.ShelfThumbnail, entry.Text == content.ClipboardCurrent, entry.Text == content.ClipboardCopied, !entry.IsImage && !entry.IsFiles && snippets.Any((Snippet snippet) => snippet.Text == entry.Text));
+			DrawClipboardCardCompact(canvas, cardBounds, entry, sourceIndex, opacity, pointer, content.ShelfThumbnail, entry.Text == content.ClipboardCurrent, entry.Text == content.ClipboardCopied, !entry.IsImage && !entry.IsFiles && _snippetTexts.Contains(entry.Text));
 		}
 		ClipHitRegions(firstCardHit, clipBounds);
-		_scrolling.DrawVerticalEdgeFade(canvas, clipBounds, scrollY > 1f, canScrollDown);
-		canvas.Restore();
+		if (fadeEdges)
+		{
+			_scrolling.DrawVerticalEdgeFade(canvas, clipBounds, scrollY > 1f, canScrollDown);
+			canvas.Restore();
+		}
 		canvas.Restore();
 	}
 

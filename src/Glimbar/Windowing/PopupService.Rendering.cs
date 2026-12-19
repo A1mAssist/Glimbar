@@ -79,7 +79,7 @@ internal sealed partial class PopupService
 
 	private int[]? CaptureWindowPixels(Window window, PixelRect bounds)
 	{
-		if (!_services.UseNativeWindowFrame() || bounds.Width is <= 0 or > 4096 || bounds.Height is <= 0 or > 4096 ||
+		if (!_services.UseNativeWindowFrame() || window.AllowsTransparency || bounds.Width is <= 0 or > 4096 || bounds.Height is <= 0 or > 4096 ||
 			window.ActualWidth <= 0 || window.ActualHeight <= 0)
 			return null;
 

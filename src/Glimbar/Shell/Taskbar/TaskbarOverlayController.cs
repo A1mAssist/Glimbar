@@ -45,7 +45,7 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 	public OverlayWindow Window => _overlayWindow;
 	public TaskbarOverlayRenderer TaskbarRenderer => _taskbarRenderer;
 
-	public bool WasLastFrameSkipped() => _renderer.LastFrameSkipped;
+	public bool WasLastFrameSkipped() => _lastRenderSkippedForReveal || _renderer.LastFrameSkipped;
 
 	public bool IsVisibleOrRevealing() => !_hidden || !_reveal.Gone;
 
@@ -112,6 +112,9 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 		_overlayWindow.AppBarMessage += HandleAppBarMessage;
 		RefreshAppBar();
 		_renderer.Initialize(_overlayWindow.Handle, GetWindowWidthPixels(), GetWindowHeightPixels());
+		_compositionReveal = true;
+		_appliedRevealGeneration = -1;
+		_appliedRevealTransform = System.Numerics.Matrix3x2.Identity;
 		_fileDropTarget = new TaskbarFileDropTarget(_overlayWindow.Handle);
 		_fileDropTarget.FilesDropped += HandleFilesDropped;
 		_reveal = ReduceMotion ? BarReveal.CreateFullyShown() : BarReveal.RevealStart;

@@ -14,6 +14,10 @@ internal sealed class AgentTranscriptTracker
 {
 	private readonly record struct TranscriptTitleCache(string Name, double CheckedAt, long Length, long ModifiedTicks);
 
+	private readonly record struct TranscriptStatCache(long Length, long ModifiedTicks, double CheckedAt);
+
+	private const double TranscriptStatMaxAgeSeconds = 1.0;
+
 	private readonly Func<AgentSession?> _activeSession;
 	private readonly Func<AgentSessionCollection> _sessions;
 	private readonly Action<Action> _post;
@@ -28,6 +32,8 @@ internal sealed class AgentTranscriptTracker
 	private readonly Dictionary<string, (long Length, long ModifiedTicks)> _codexCompletionChecks = new Dictionary<string, (long, long)>();
 	private double _nextCodexCompletionCheckAt;
 	private volatile bool _checkingCodexCompletion;
+	private readonly CodexTranscriptTailReader _codexCompletion = new CodexTranscriptTailReader();
+	private readonly Dictionary<string, TranscriptStatCache> _transcriptStats = new Dictionary<string, TranscriptStatCache>(StringComparer.OrdinalIgnoreCase);
 
 	private string _lastTranscriptPath = "";
 	private long _lastTranscriptLength = -1;
@@ -86,20 +92,8 @@ internal sealed class AgentTranscriptTracker
 			return;
 
 		_lastTranscriptCheckAt = nowSeconds;
-		long length;
-		long writeTicks;
-		try
-		{
-			var file = new FileInfo(path);
-			if (!file.Exists)
-				return;
-			length = file.Length;
-			writeTicks = file.LastWriteTimeUtc.Ticks;
-		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-		{
+		if (!TryGetTranscriptStat(path, nowSeconds, out long length, out long writeTicks))
 			return;
-		}
 		if (path == _lastTranscriptPath && length == _lastTranscriptLength && writeTicks == _lastTranscriptWriteTicks)
 			return;
 
@@ -148,20 +142,8 @@ internal sealed class AgentTranscriptTracker
 			{
 				continue;
 			}
-			long length;
-			long modifiedTicks;
-			try
-			{
-				var file = new FileInfo(path);
-				if (!file.Exists)
-					continue;
-				length = file.Length;
-				modifiedTicks = file.LastWriteTimeUtc.Ticks;
-			}
-			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-			{
+			if (!TryGetTranscriptStat(path, nowSeconds, out long length, out long modifiedTicks))
 				continue;
-			}
 			if (_codexCompletionChecks.TryGetValue(path, out var seen) && seen.Length == length && seen.ModifiedTicks == modifiedTicks)
 				continue;
 			_codexCompletionChecks[path] = (length, modifiedTicks);
@@ -172,7 +154,7 @@ internal sealed class AgentTranscriptTracker
 				bool finished = false;
 				try
 				{
-					finished = CodexTranscriptCompletion.HasFinishedTurn(path, observed.LastEvent);
+					finished = _codexCompletion.HasFinishedTurn(path, length, modifiedTicks, observed.LastEvent);
 				}
 				finally
 				{
@@ -198,6 +180,41 @@ internal sealed class AgentTranscriptTracker
 			});
 			return;
 		}
+	}
+
+	private bool TryGetTranscriptStat(string path, double nowSeconds, out long length, out long modifiedTicks)
+	{
+		if (_transcriptStats.TryGetValue(path, out TranscriptStatCache cached)
+			&& nowSeconds >= cached.CheckedAt && nowSeconds - cached.CheckedAt < TranscriptStatMaxAgeSeconds)
+		{
+			length = cached.Length;
+			modifiedTicks = cached.ModifiedTicks;
+			return true;
+		}
+		try
+		{
+			var file = new FileInfo(path);
+			if (!file.Exists)
+			{
+				_transcriptStats.Remove(path);
+				length = 0;
+				modifiedTicks = 0;
+				return false;
+			}
+			length = file.Length;
+			modifiedTicks = file.LastWriteTimeUtc.Ticks;
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+		{
+			_transcriptStats.Remove(path);
+			length = 0;
+			modifiedTicks = 0;
+			return false;
+		}
+		if (_transcriptStats.Count >= 64)
+			_transcriptStats.Clear();
+		_transcriptStats[path] = new TranscriptStatCache(length, modifiedTicks, nowSeconds);
+		return true;
 	}
 
 	internal void RefreshTitles(double nowSeconds)

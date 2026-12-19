@@ -63,6 +63,15 @@ internal sealed class PerformanceDiagnosticsCoordinator
 	private int _previousGen0Collections;
 	private int _previousGen2Collections;
 	private long _previousCaptureFrames;
+	private bool[]? _budgetBackdropFrozen;
+	private bool _budgetInitialized;
+	private AppSettings? _budgetSettings;
+	private bool _budgetCaptureGlass;
+	private bool _budgetFreezeGlass;
+	private bool _budgetOnBattery;
+	private bool _budgetGlassInRecordings;
+	private double _budgetWallpaperFrameRate;
+	private double _budgetMotionStepInterval;
 
 	static PerformanceDiagnosticsCoordinator()
 	{
@@ -83,6 +92,7 @@ internal sealed class PerformanceDiagnosticsCoordinator
 		AltTabRingCoordinator altTabRing)
 	{
 		_islandWindows = islandWindows;
+		_budgetBackdropFrozen = new bool[islandWindows.Count];
 		_uptimeStopwatch = uptimeStopwatch;
 		_lowEndHardware = lowEndHardware;
     _taskbarOverlays = taskbarOverlays;
@@ -223,49 +233,86 @@ internal sealed class PerformanceDiagnosticsCoordinator
 
 	internal void UpdatePerformanceBudget()
 	{
+		AppSettings settings = _settings;
 		bool captureGlass = ShouldCaptureIslandGlass();
 		bool freezeGlass = captureGlass && CaptureCoordinator.CaptureGlassSnapshot && _uptimeStopwatch.Elapsed.TotalSeconds > 8;
 		bool onBattery = _display.IsOnBatteryPower();
 		double playingWallpaperFrameRate = _wallpaper.PlayingFrameRate;
 		double motionStepInterval = GetMotionFrameStepIntervalSeconds(onBattery, playingWallpaperFrameRate);
-		ScreenCaptureService.QualityScale = PerformanceBudget.GetQualityScale(_lowEndHardware, _settings.Motion, onBattery);
-		WallpaperFrameService.FrameIntervalMs = PerformanceBudget.GetFrameCap(_settings.Motion, onBattery, _lowEndHardware);
-		ScreenCaptureService.WallpaperFrameIntervalMs = PerformanceBudget.GetTargetFrameRate(_settings.Motion, onBattery, _lowEndHardware, playingWallpaperFrameRate);
 		bool cardShowing = false;
 		bool atRest = true;
-		foreach (IslandWindow window in _islandWindows)
+		bool backdropChanged = !_budgetInitialized || _budgetBackdropFrozen is null || _budgetBackdropFrozen.Length != _islandWindows.Count;
+		bool hasPrimaryOverlay = _taskbarOverlays.PrimaryOverlay is not null;
+		for (int index = 0; index < _islandWindows.Count; index++)
 		{
-			window.UpdateGlassCapture(captureGlass, motionStepInterval, freezeGlass, _settings.Motion, onBattery);
-			bool flyoutOnMonitor = _taskbarOverlays.PrimaryOverlay is not null
-				&& _taskbarFlyouts.IsFlyoutOnMonitor(window.Monitor.Bounds);
-			window.SetBackdropFrozen(flyoutOnMonitor);
+			IslandWindow window = _islandWindows[index];
+			bool flyoutOnMonitor = hasPrimaryOverlay && _taskbarFlyouts.IsFlyoutOnMonitor(window.Monitor.Bounds);
+			if (_budgetBackdropFrozen is null || index >= _budgetBackdropFrozen.Length || _budgetBackdropFrozen[index] != flyoutOnMonitor)
+				backdropChanged = true;
 			if (!window.IsHidden && (window.PanelController.Mode == IslandMode.Expanded || window.PanelController.Expansion > 0.01f))
 				cardShowing = true;
 			if (!window.IsHidden && (window.PanelController.Mode == IslandMode.Expanded || window.PanelController.IsAnimating))
 				atRest = false;
 		}
 
-		WindowCaptureRegion.FreezeGlass = freezeGlass;
-		var captureSettings = (On: captureGlass, Fps: motionStepInterval, Frozen: freezeGlass);
-		if (captureSettings != _fpsCounterState)
+		bool glassInputsChanged = !_budgetInitialized || !ReferenceEquals(_budgetSettings, settings)
+			|| _budgetCaptureGlass != captureGlass || _budgetFreezeGlass != freezeGlass
+			|| _budgetOnBattery != onBattery || _budgetWallpaperFrameRate != playingWallpaperFrameRate
+			|| _budgetMotionStepInterval != motionStepInterval;
+		if (glassInputsChanged)
 		{
-			_fpsCounterState = captureSettings;
-			_phoneShare.SetGlassEffect(captureSettings.On, captureSettings.Fps);
+			ScreenCaptureService.QualityScale = PerformanceBudget.GetQualityScale(_lowEndHardware, settings.Motion, onBattery);
+			WallpaperFrameService.FrameIntervalMs = PerformanceBudget.GetFrameCap(settings.Motion, onBattery, _lowEndHardware);
+			ScreenCaptureService.WallpaperFrameIntervalMs = PerformanceBudget.GetTargetFrameRate(settings.Motion, onBattery, _lowEndHardware, playingWallpaperFrameRate);
+			foreach (IslandWindow window in _islandWindows)
+				window.UpdateGlassCapture(captureGlass, motionStepInterval, freezeGlass, settings.Motion, onBattery);
+			WindowCaptureRegion.FreezeGlass = freezeGlass;
+			var captureSettings = (On: captureGlass, Fps: motionStepInterval, Frozen: freezeGlass);
+			if (captureSettings != _fpsCounterState)
+			{
+				_fpsCounterState = captureSettings;
+				_phoneShare.SetGlassEffect(captureSettings.On, captureSettings.Fps);
+			}
+			_budgetSettings = settings;
+			_budgetCaptureGlass = captureGlass;
+			_budgetFreezeGlass = freezeGlass;
+			_budgetOnBattery = onBattery;
+			_budgetWallpaperFrameRate = playingWallpaperFrameRate;
+			_budgetMotionStepInterval = motionStepInterval;
+		}
+		if (backdropChanged)
+		{
+			_budgetBackdropFrozen ??= new bool[_islandWindows.Count];
+			if (_budgetBackdropFrozen.Length != _islandWindows.Count)
+				_budgetBackdropFrozen = new bool[_islandWindows.Count];
+			for (int index = 0; index < _islandWindows.Count; index++)
+			{
+				IslandWindow window = _islandWindows[index];
+				bool flyoutOnMonitor = hasPrimaryOverlay && _taskbarFlyouts.IsFlyoutOnMonitor(window.Monitor.Bounds);
+				_budgetBackdropFrozen[index] = flyoutOnMonitor;
+				window.SetBackdropFrozen(flyoutOnMonitor);
+			}
 		}
 
 		bool snapshotSettled = CaptureCoordinator.CaptureGlassSnapshot && _uptimeStopwatch.Elapsed.TotalSeconds > 10;
-		if (WindowCaptureService.SetGlassInRecordingsEnabled(_settings.GlassInRecordings && BorderlessCapturePermission.IsAccessGranted()))
+		bool glassInRecordings = settings.GlassInRecordings && BorderlessCapturePermission.IsAccessGranted();
+		if (!_budgetInitialized || _budgetGlassInRecordings != glassInRecordings)
 		{
-			AppLogger.Log(WindowCaptureService.IsWindowCaptureEnabled() ? "Glass: now in screenshots and recordings (window capture)" : "Glass: reads the screen again");
-			UiDispatcher.Post(CaptureExclusionState.RefreshExcludedWindowAffinities);
-			UiDispatcher.Post(GlimbarDrawerWindow.RefreshWindowDisplayAffinities);
-      _taskbarOverlays.ResetTaskbarOverlays();
+			_budgetGlassInRecordings = glassInRecordings;
+			if (WindowCaptureService.SetGlassInRecordingsEnabled(glassInRecordings))
+			{
+				AppLogger.Log(WindowCaptureService.IsWindowCaptureEnabled() ? "Glass: now in screenshots and recordings (window capture)" : "Glass: reads the screen again");
+				UiDispatcher.Post(CaptureExclusionState.RefreshExcludedWindowAffinities);
+				UiDispatcher.Post(GlimbarDrawerWindow.RefreshWindowDisplayAffinities);
+				_taskbarOverlays.ResetTaskbarOverlays();
+			}
 		}
-		if (CaptureExclusionState.SetHideFromCaptures(_settings.HideFromCaptures))
+		if (CaptureExclusionState.SetHideFromCaptures(settings.HideFromCaptures))
 		{
 			UiDispatcher.Post(GlimbarDrawerWindow.RefreshWindowDisplayAffinities);
-      _taskbarOverlays.ResetTaskbarOverlays();
+			_taskbarOverlays.ResetTaskbarOverlays();
 		}
+		_budgetInitialized = true;
 
 		_capture.SyncCapturePolicy(captureGlass, snapshotSettled, cardShowing, atRest, _uptimeStopwatch.Elapsed.TotalSeconds);
 	}

@@ -84,6 +84,27 @@ public sealed class CompactMediaPillLayoutTests
 	}
 
 	[Fact]
+	public void AnimatedExpansionDoesNotRevealTextHiddenAtTheCompactWidth()
+	{
+		CompactMediaPillLayout layout = Layout;
+		float compactWidth = layout.DesiredWidth(measuredTitleWidth: 150f, measuredArtistWidth: 100f);
+		float compactAvailable = layout.AvailableTextWidth(compactWidth);
+		float expandedAvailable = layout.AvailableTextWidth(animatedPillWidth: 400f, settledPillWidth: compactWidth);
+
+		Assert.True(layout.TryResolveTextWidth(150f, 100f, compactAvailable, titleComplete: true,
+			out _, out bool showArtistAtRest));
+		Assert.False(showArtistAtRest);
+		Assert.Equal(compactAvailable, expandedAvailable, precision: 2);
+		Assert.True(layout.TryResolveTextWidth(150f, 100f, expandedAvailable, titleComplete: true,
+			out _, out bool showArtistWhileOpening));
+		Assert.False(showArtistWhileOpening);
+		// The old live-width check would have admitted the artist during the expanded transition.
+		Assert.True(layout.TryResolveTextWidth(150f, 100f, layout.AvailableTextWidth(400f), titleComplete: true,
+			out _, out bool showArtistAtExpandedWidth));
+		Assert.True(showArtistAtExpandedWidth);
+	}
+
+	[Fact]
 	public void MissingTitleFallsBackToTheCompactMinimum()
 	{
 		CompactMediaPillLayout layout = Layout;

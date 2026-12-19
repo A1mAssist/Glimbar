@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-using Glimbar.Core.Clipboard;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Platform.Windows;
 using Glimbar.Scene;
@@ -9,14 +7,6 @@ namespace Glimbar.Rendering.Painters;
 
 internal sealed partial class NotificationPainter
 {
-	private static IReadOnlyList<NoticeRow> BuildNoticeRows(PanelContent content)
-	{
-		var keys = new string[content.Notices.Count];
-		for (int i = 0; i < keys.Length; i++)
-			keys[i] = content.Notices[i].GroupKey;
-		return NoticeRowBuilder.Build(keys, content.NoticeFronts, content.NoticeExpanded);
-	}
-
 	private void DrawNoticeScrollbar(SKCanvas canvas, SKRect bounds, float offset, float contentHeight, float opacity, SKPoint? pointer, bool dragging)
 	{
 		_noticeScrollTrack = new SKRect(bounds.Right + 5f, bounds.Top + 4f, bounds.Right + 8f, bounds.Bottom - 4f);

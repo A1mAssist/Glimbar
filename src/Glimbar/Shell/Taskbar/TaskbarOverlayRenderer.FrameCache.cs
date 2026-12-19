@@ -12,6 +12,7 @@ namespace Glimbar.Shell.Taskbar;
 public sealed partial class TaskbarOverlayRenderer
 {
 	private SKImage? _staticFrame;
+	private SKImage? _staticBackdrop;
 	private nint _staticFrameContext;
 	private float _staticDpiScale;
 	private float _staticLayoutWidth;
@@ -29,6 +30,7 @@ public sealed partial class TaskbarOverlayRenderer
 	private SKColor? _staticThemeEdge;
 	private IslandSide _staticEdge;
 	private bool _staticIslandStyle;
+	private bool _staticLightSurface;
 	private IReadOnlyList<TaskbarApp>? _staticApps;
 	private IReadOnlyDictionary<string, SKImage>? _staticAppIcons;
 	private IReadOnlyList<TrayIconState>? _staticTray;
@@ -51,9 +53,13 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private bool CanUseStaticFrame(SKCanvas canvas, float dpiScale, TaskbarPointer pointer)
 	{
-    if (IsVertical || SlotAnimation is not null || TrayChevronAnimating || _trayChevronOpen || VolumeGlyphAnimating || pointer.Hover >= 0 || pointer.Pressed >= 0 ||
-			pointer.Dragged >= 0 || pointer.Moved is not null || pointer.Swell is not null || pointer.DraggedTrayKey is not null || pointer.TrayHideTarget || pointer.TrayInsertX.HasValue ||
-			pointer.Label is { Length: > 0 } || Theme.Pill.Alpha != byte.MaxValue || Theme.Glass || Theme.Chroma is not null)
+		var conditions = new TaskbarFrameCacheConditions(
+			IsVertical, SlotAnimation is not null, TrayChevronAnimating, _trayChevronOpen, VolumeGlyphAnimating,
+			pointer.Hover, pointer.Pressed, pointer.Label is { Length: > 0 }, pointer.Dragged, pointer.Moved is not null,
+			pointer.DraggedTraySlot, pointer.DraggedTrayKey is not null, pointer.TrayHideTarget,
+			pointer.TrayInsertX.HasValue, pointer.PullsOff, pointer.Swell is not null,
+			Theme.Pill.Alpha == byte.MaxValue, Theme.Glass, Theme.Chroma is not null);
+		if (!TaskbarFrameCachePolicy.AllowsStaticFrame(conditions))
 		{
 			return false;
 		}
@@ -73,13 +79,15 @@ public sealed partial class TaskbarOverlayRenderer
 	private bool MatchesStaticFrame(GRRecordingContext context, float dpiScale, TaskbarScene scene,
 		TaskbarArrangement layout, float layoutWidth, float layoutHeight, float barWidth, int left, int top, int width, int height)
 	{
-		if (_staticFrame is null || _staticFrameContext != context.Handle || !_staticFrame.IsValid(context) ||
+		if (_staticFrame is null || _staticBackdrop is null || _staticFrameContext != context.Handle ||
+			!_staticFrame.IsValid(context) || !_staticBackdrop.IsValid(context) ||
 			_staticDpiScale != dpiScale || _staticLayoutWidth != layoutWidth || _staticLayoutHeight != layoutHeight ||
 			_staticBarWidth != barWidth || _staticLeft != left || _staticTop != top || _staticWidth != width ||
 			_staticHeight != height || !ReferenceEquals(_staticLayout, layout) ||
 			_staticThemeName != Theme.Name || _staticPill != Theme.Pill || _staticGlass != Theme.Glass ||
 			_staticAccent != Theme.Accent || _staticThemeEdge != Theme.Edge || _staticEdge != Edge ||
-			_staticIslandStyle != IsIslandStyle || !ReferenceEquals(_staticApps, scene.Apps) ||
+			_staticIslandStyle != IsIslandStyle || _staticLightSurface != _lightSurface ||
+			!ReferenceEquals(_staticApps, scene.Apps) ||
 			!ReferenceEquals(_staticAppIcons, scene.AppIcons) || _staticQuick != scene.Quick ||
 			_staticExtras != scene.Extras || !ReferenceEquals(_staticLargeIcons, scene.LargeIcons) ||
 			_staticInput != scene.Input || _staticToasts != ToastCount || _staticFresh != FreshToast || _staticQuiet != scene.Quiet || _staticShowClockSeconds != scene.ShowClockSeconds)
@@ -212,6 +220,7 @@ public sealed partial class TaskbarOverlayRenderer
 		_staticThemeEdge = Theme.Edge;
 		_staticEdge = Edge;
 		_staticIslandStyle = IsIslandStyle;
+		_staticLightSurface = _lightSurface;
 		_staticApps = scene.Apps;
 		_staticAppIcons = scene.AppIcons;
 		_staticTray = scene.Tray;
@@ -265,14 +274,21 @@ public sealed partial class TaskbarOverlayRenderer
 			target.Scale(dpiScale);
 			DrawBackdrop(target, outline, raisedBar, bar);
 			DrawOutline(target, outline, raisedBar, dpiScale);
+			_staticBackdrop = surface.Snapshot();
+			if (_staticBackdrop is null)
+			{
+				return false;
+			}
 			using (new CanvasState(target))
 			{
 				target.ClipPath(outline, SKClipOperation.Intersect, antialias: true);
-				DrawSlots(target, scene, layout, pointer, bar, slotsLeft, swell: null, skipClock: true);
+				DrawSlots(target, scene, layout, TaskbarPointer.None, bar, slotsLeft, swell: null, skipClock: true);
 			}
 			_staticFrame = surface.Snapshot();
 			if (_staticFrame == null)
 			{
+				_staticBackdrop.Dispose();
+				_staticBackdrop = null;
 				return false;
 			}
 			RememberStaticFrameInputs(context, dpiScale, scene, layout, layoutWidth, layoutHeight, barWidth, left, top, width, height);
@@ -287,9 +303,56 @@ public sealed partial class TaskbarOverlayRenderer
 		using (new CanvasState(canvas))
 		{
 			canvas.ClipPath(outline, SKClipOperation.Intersect, antialias: true);
+			int hover = pointer.Hover;
+			bool highlight = pointer.Dragged < 0 && hover >= 0 && hover < layout.Slots.Count &&
+				pointer.Moved is null && !pointer.TrayHideTarget;
+			if (highlight && layout.Slots[hover].Slot.Kind == TaskbarSlotKind.Clock)
+			{
+				DrawSlotHighlight(canvas, GetStaticSlotBounds(layout, hover, bar, slotsLeft), hover == pointer.Pressed);
+			}
+			else if (highlight)
+			{
+				DrawStaticHoverSlot(canvas, scene, layout, pointer, bar, slotsLeft, hover, dpiScale, left, top);
+			}
 			DrawClockSlot(canvas, scene, layout, bar, slotsLeft);
 		}
 		return true;
+	}
+
+	private static SKRect GetStaticSlotBounds(TaskbarArrangement layout, int index, SKRect bar, float slotsLeft)
+	{
+		PlacedSlot placed = layout.Slots[index];
+		float left = slotsLeft + placed.X;
+		return new SKRect(left, bar.Top, left + placed.Slot.Width, bar.Bottom);
+	}
+
+	private void DrawStaticHoverSlot(SKCanvas canvas, TaskbarScene scene, TaskbarArrangement layout, TaskbarPointer pointer,
+		SKRect bar, float slotsLeft, int hover, float dpiScale, int frameLeft, int frameTop)
+	{
+		SKRect bounds = GetStaticSlotBounds(layout, hover, bar, slotsLeft);
+		if (_staticBackdrop is { } backdrop)
+		{
+			var source = new SKRect(
+				MathF.Floor(bounds.Left * dpiScale) - frameLeft,
+				MathF.Floor(bounds.Top * dpiScale) - frameTop,
+				MathF.Ceiling(bounds.Right * dpiScale) - frameLeft,
+				MathF.Ceiling(bounds.Bottom * dpiScale) - frameTop);
+			source.Left = Math.Clamp(source.Left, 0f, backdrop.Width);
+			source.Top = Math.Clamp(source.Top, 0f, backdrop.Height);
+			source.Right = Math.Clamp(source.Right, source.Left, backdrop.Width);
+			source.Bottom = Math.Clamp(source.Bottom, source.Top, backdrop.Height);
+			if (source.Width > 0f && source.Height > 0f)
+			{
+				var destination = new SKRect(
+					(frameLeft + source.Left) / dpiScale,
+					(frameTop + source.Top) / dpiScale,
+					(frameLeft + source.Right) / dpiScale,
+					(frameTop + source.Bottom) / dpiScale);
+				canvas.DrawImage(backdrop, source, destination, new SKSamplingOptions(SKFilterMode.Nearest));
+			}
+		}
+		DrawSlotHighlight(canvas, bounds, hover == pointer.Pressed);
+		DrawSlot(canvas, layout.Slots[hover].Slot, bounds, scene, 1f);
 	}
 
 	private void DrawClockSlot(SKCanvas canvas, TaskbarScene scene, TaskbarArrangement layout, SKRect bar, float slotsLeft)
@@ -301,8 +364,7 @@ public sealed partial class TaskbarOverlayRenderer
 			{
 				continue;
 			}
-			float left = slotsLeft + placed.X;
-			var bounds = new SKRect(left, bar.Top, left + placed.Slot.Width, bar.Bottom);
+			SKRect bounds = GetStaticSlotBounds(layout, index, bar, slotsLeft);
 			DrawClock(canvas, bounds, scene.Now, scene.ShowClockSeconds);
 			return;
 		}
@@ -312,6 +374,8 @@ public sealed partial class TaskbarOverlayRenderer
 	{
 		_staticFrame?.Dispose();
 		_staticFrame = null;
+		_staticBackdrop?.Dispose();
+		_staticBackdrop = null;
 		_staticFrameContext = 0;
 		_staticLayout = null;
 	}

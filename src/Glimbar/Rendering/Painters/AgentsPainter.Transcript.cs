@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Glimbar.Core.Agents;
 using Glimbar.Core.Protocol;
 using Glimbar.Scene;
@@ -11,6 +10,30 @@ namespace Glimbar.Rendering.Painters;
 
 internal sealed partial class AgentsPainter
 {
+	private readonly record struct AgentAction(GlimbarIcon Icon, string Label, IslandHit Hit, bool Primary, bool TrackHit);
+	internal readonly record struct ActionBarKey(
+		AgentKind Agent, string SessionKey, AgentState State, int? Pid, bool? IsExpanded, string HostApp,
+		float FooterWidth, SKFont CaptionFont, string Language);
+	private sealed class ActionBarLayout(
+		AgentAction[] actions, string[] labels, float[] buttonWidths, string hint, float hintWidth,
+		float buttonGap, float leftPadding, float iconGap, float buttonOpacity, float barWidth)
+	{
+		internal AgentAction[] Actions { get; } = actions;
+		internal string[] Labels { get; } = labels;
+		internal float[] ButtonWidths { get; } = buttonWidths;
+		internal string Hint { get; } = hint;
+		internal float HintWidth { get; } = hintWidth;
+		internal float ButtonGap { get; } = buttonGap;
+		internal float LeftPadding { get; } = leftPadding;
+		internal float IconGap { get; } = iconGap;
+		internal float ButtonOpacity { get; } = buttonOpacity;
+		internal float BarWidth { get; } = barWidth;
+	}
+
+	private ActionBarLayout? _actionBarLayout;
+	private ActionBarKey _actionBarKey;
+	private bool _actionBarKeyValid;
+
 	private void DrawAgentTranscript(SKCanvas canvas, SKRect rect, SKRect headerRect, AgentSession session, AgentsPanelState state, float opacity)
 	{
 		AgentSummary? summary = state.Summary;
@@ -115,21 +138,22 @@ internal sealed partial class AgentsPainter
 	private void DrawAgentSteps(SKCanvas canvas, SKRect rect, IReadOnlyList<AgentStep> steps, bool isWorking, SKColor color, float opacity)
 	{
 		int rowCapacity = Math.Max(1, (int)((rect.Height + 2f) / 15f));
-		List<AgentStep> visibleSteps = steps.Skip(Math.Max(0, steps.Count - rowCapacity)).ToList();
+		int visibleCount = Math.Min(rowCapacity, steps.Count);
+		int firstVisible = steps.Count - visibleCount;
 		float iconX = rect.Left + 6f;
 		float firstY = rect.Top + 7.5f;
-		float lastY = firstY + (float)(visibleSteps.Count - 1) * 15f;
-		if (visibleSteps.Count > 1)
+		float lastY = firstY + (float)(visibleCount - 1) * 15f;
+		if (visibleCount > 1)
 		{
 			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(24f * opacity));
 			canvas.DrawRect(SKRect.Create(iconX - 0.5f, firstY, 1f, lastY - firstY), _fillPaint);
 		}
-		for (int index = 0; index < visibleSteps.Count; index++)
+		for (int index = 0; index < visibleCount; index++)
 		{
-			AgentStep step = visibleSteps[index];
-			bool isLatest = index == visibleSteps.Count - 1;
+			AgentStep step = steps[firstVisible + index];
+			bool isLatest = index == visibleCount - 1;
 			float centerY = firstY + (float)index * 15f;
-			float stepOpacity = isLatest ? 1f : 0.45f + 0.4f * (float)index / (float)Math.Max(1, visibleSteps.Count - 1);
+			float stepOpacity = isLatest ? 1f : 0.45f + 0.4f * (float)index / (float)Math.Max(1, visibleCount - 1);
 			_fillPaint.Color = IslandPaintColors.Blend(Theme.Pill, GetContrastColor(), 0.05f).WithAlpha((byte)(255f * opacity));
 			canvas.DrawCircle(iconX, centerY, 6.5f, _fillPaint);
 			float pulse = (isLatest & isWorking) && !ReduceMotion
@@ -151,54 +175,113 @@ internal sealed partial class AgentsPainter
 
 	private void DrawAgentActionBar(SKCanvas canvas, SKRect rect, SKRect footerRect, AgentSession session, bool? isExpanded, string hostApp, float opacity)
 	{
+		ActionBarLayout layout = GetActionBarLayout(session, isExpanded, hostApp, footerRect.Width);
+		if (layout.Actions.Length == 0)
+			return;
+		float left = footerRect.Left + MathF.Max(0f, (footerRect.Width - layout.BarWidth) / 2f);
+		float top = rect.Bottom - 16f - 26f;
+		if (layout.HintWidth > 0f)
+		{
+			_textPaint.Color = GetMutedTextColor(128, opacity);
+			DrawText(canvas, layout.Hint, left, top + 13f + 4f, SKTextAlign.Left, _captionFont, _textPaint);
+			left += layout.HintWidth + 14f;
+		}
+		for (int index = 0; index < layout.Actions.Length; index++)
+		{
+			AgentAction action = layout.Actions[index];
+			SKRect button = SKRect.Create(left, top, layout.ButtonWidths[index], 26f);
+			if (action.Primary)
+			{
+				_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity * layout.ButtonOpacity));
+				DrawRoundRect(canvas, button, ScaleByPanelFactor(13f), _fillPaint);
+			}
+			else
+			{
+				DrawRoundedOutline(canvas, button, 13f, opacity * layout.ButtonOpacity);
+			}
+			SKColor ink = (action.Primary ? GetInvertedForegroundColor() : GetForegroundColor()).WithAlpha((byte)((float)(action.Primary ? 255 : 230) * opacity * layout.ButtonOpacity));
+			IconPainter.DrawCenteredIcon(canvas, action.Icon, button.Left + layout.LeftPadding + 7f, button.MidY, 14f, ink);
+			_textPaint.Color = ink;
+			DrawText(canvas, layout.Labels[index], button.Left + layout.LeftPadding + 14f + layout.IconGap, button.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
+			if (action.TrackHit)
+				RegisterHit(action.Hit, button);
+			left += layout.ButtonWidths[index] + layout.ButtonGap;
+		}
+	}
+
+	private ActionBarLayout GetActionBarLayout(AgentSession session, bool? isExpanded, string hostApp, float footerWidth)
+	{
+		ActionBarKey key = new(session.Agent, session.Key, session.State, session.Pid, isExpanded, hostApp,
+			footerWidth, _captionFont, GlimbarLocalization.CurrentLanguage.Code);
+		if (_actionBarLayout is not null && _actionBarKeyValid && _actionBarKey == key)
+			return _actionBarLayout;
+		ActionBarLayout layout = BuildActionBarLayout(session, isExpanded, hostApp, footerWidth);
+		_actionBarLayout = layout;
+		_actionBarKey = key;
+		_actionBarKeyValid = true;
+		return layout;
+	}
+
+	private ActionBarLayout BuildActionBarLayout(AgentSession session, bool? isExpanded, string hostApp, float footerWidth)
+	{
 		bool isWaiting = session.State == AgentState.Waiting;
 		bool hasHostApp = hostApp.Length > 0;
-		List<(GlimbarIcon Icon, string Label, IslandHit Hit, bool Primary)> actions = [];
+		List<AgentAction> actions = [];
 		if (isExpanded != false)
 		{
 			if (!isWaiting)
-				actions.Add((GlimbarIcon.Reply, GlimbarLocalization.Translate("Reply"), IslandHit.AgentReply, true));
+				actions.Add(new(GlimbarIcon.Reply, GlimbarLocalization.Translate("Reply"), IslandHit.AgentReply, true, false));
 			bool canStop = AgentCommandCatalog.IsSupportedAgent(session.Agent) &&
 				session.State is AgentState.Working or AgentState.Waiting or AgentState.Unknown;
 			if (canStop)
-				actions.Add((GlimbarIcon.Square, GlimbarLocalization.Translate("Stop"), IslandHit.AgentStop, false));
+				actions.Add(new(GlimbarIcon.Square, GlimbarLocalization.Translate("Stop"), IslandHit.AgentStop, false, false));
 			if (!isWaiting && AgentCommandCatalog.GetLaunchCommand(session.Agent) != null)
-				actions.Add((GlimbarIcon.SquarePen, GlimbarLocalization.Translate("New chat"), IslandHit.AgentNew, false));
+				actions.Add(new(GlimbarIcon.SquarePen, GlimbarLocalization.Translate("New chat"), IslandHit.AgentNew, false, false));
 		}
 		if (session.Pid.HasValue || session.Agent != AgentKind.Custom)
 		{
 			if (isExpanded == false)
-				actions.Add((GlimbarIcon.ExternalLink, hasHostApp ? GlimbarLocalization.TranslateFormat("Open {0}", hostApp) : GlimbarLocalization.Translate("Open its window"), IslandHit.AgentTerminal, true));
+				actions.Add(new(GlimbarIcon.ExternalLink, hasHostApp ? GlimbarLocalization.TranslateFormat("Open {0}", hostApp) : GlimbarLocalization.Translate("Open its window"), IslandHit.AgentTerminal, true, false));
 			else
-				actions.Add((hasHostApp ? GlimbarIcon.ExternalLink : GlimbarIcon.Terminal, hasHostApp ? GlimbarLocalization.TranslateFormat("Open {0}", hostApp) : GlimbarLocalization.Translate("Terminal"), IslandHit.AgentTerminal, isWaiting));
+				actions.Add(new(hasHostApp ? GlimbarIcon.ExternalLink : GlimbarIcon.Terminal, hasHostApp ? GlimbarLocalization.TranslateFormat("Open {0}", hostApp) : GlimbarLocalization.Translate("Terminal"), IslandHit.AgentTerminal, isWaiting, false));
 		}
-		if (actions.Count == 0)
-			return;
+		int actionCount = actions.Count;
+		if (actionCount == 0)
+			return new ActionBarLayout([], [], [], "", 0f, 8f, 12f, 6f, 1f, 0f);
+
 		float buttonGap = 8f;
 		float leftPadding = 12f;
 		float iconGap = 6f;
 		float rightPadding = 12f;
-		float ButtonWidth(float textWidth) => leftPadding + 14f + iconGap + rightPadding + textWidth;
-		float ButtonsWidth(float[] widths) => widths.Sum() + buttonGap * (actions.Count - 1);
-		float[] textWidths = actions.Select(action => MeasureTextWidth(_captionFont, action.Label)).ToArray();
-		float[] buttonWidths = textWidths.Select(ButtonWidth).ToArray();
-		if (ButtonsWidth(buttonWidths) > footerRect.Width)
+		float[] textWidths = new float[actionCount];
+		float[] buttonWidths = new float[actionCount];
+		for (int index = 0; index < actionCount; index++)
+			textWidths[index] = MeasureTextWidth(_captionFont, actions[index].Label);
+		for (int index = 0; index < actionCount; index++)
+			buttonWidths[index] = ActionButtonWidth(textWidths[index], leftPadding, iconGap, rightPadding);
+		float buttonsWidth = ActionButtonsWidth(buttonWidths, buttonGap);
+		if (buttonsWidth > footerWidth)
 		{
 			buttonGap = 6f;
 			leftPadding = 10f;
 			iconGap = 4f;
 			rightPadding = 10f;
-			buttonWidths = textWidths.Select(ButtonWidth).ToArray();
+			for (int index = 0; index < actionCount; index++)
+				buttonWidths[index] = ActionButtonWidth(textWidths[index], leftPadding, iconGap, rightPadding);
+			buttonsWidth = ActionButtonsWidth(buttonWidths, buttonGap);
 		}
-		string[] buttonLabels = actions.Select(action => action.Label).ToArray();
-		float buttonsWidth = ButtonsWidth(buttonWidths);
-		if (buttonsWidth > footerRect.Width)
+		string[] buttonLabels = new string[actionCount];
+		for (int index = 0; index < actionCount; index++)
+			buttonLabels[index] = actions[index].Label;
+		if (buttonsWidth > footerWidth)
 		{
-			float chrome = actions.Count * (leftPadding + 14f + iconGap + rightPadding) + buttonGap * (actions.Count - 1);
-			float textSpace = MathF.Max(0f, footerRect.Width - chrome);
+			float chrome = actionCount * (leftPadding + 14f + iconGap + rightPadding) + buttonGap * (actionCount - 1);
+			float textSpace = MathF.Max(0f, footerWidth - chrome);
 			float remainingText = textSpace;
 			float textCap = 0f;
-			float[] sortedWidths = textWidths.OrderBy(width => width).ToArray();
+			float[] sortedWidths = new float[actionCount];
+			Array.Copy(textWidths, sortedWidths, actionCount);
+			Array.Sort(sortedWidths);
 			for (int index = 0; index < sortedWidths.Length; index++)
 			{
 				float share = remainingText / (sortedWidths.Length - index);
@@ -207,52 +290,49 @@ internal sealed partial class AgentsPainter
 					break;
 				remainingText -= sortedWidths[index];
 			}
-			buttonLabels = actions.Select((action, index) =>
-				textWidths[index] <= textCap ? action.Label : EllipsizeText(action.Label, _captionFont, textCap)).ToArray();
-			buttonWidths = buttonLabels.Select(label => ButtonWidth(MeasureTextWidth(_captionFont, label))).ToArray();
-			buttonsWidth = ButtonsWidth(buttonWidths);
+			for (int index = 0; index < actionCount; index++)
+			{
+				if (textWidths[index] > textCap)
+					buttonLabels[index] = EllipsizeText(actions[index].Label, _captionFont, textCap);
+				buttonWidths[index] = ActionButtonWidth(MeasureTextWidth(_captionFont, buttonLabels[index]), leftPadding, iconGap, rightPadding);
+			}
+			buttonsWidth = ActionButtonsWidth(buttonWidths, buttonGap);
 		}
 		string hint = (isExpanded != false) & isWaiting
 			? (hasHostApp ? GlimbarLocalization.TranslateFormat("Answer it in {0}.", hostApp) : GlimbarLocalization.Translate("Answer it in its terminal."))
 			: "";
 		float hintWidth = 0f;
+		string hintLabel = "";
 		if (hint.Length > 0)
 		{
-			float availableHint = footerRect.Width - buttonsWidth - 14f;
+			float availableHint = footerWidth - buttonsWidth - 14f;
 			if (availableHint > 0f)
+			{
 				hintWidth = MathF.Min(MeasureTextWidth(_captionFont, hint), availableHint);
+				hintLabel = EllipsizeText(hint, _captionFont, hintWidth);
+			}
 		}
 		float barWidth = buttonsWidth + (hintWidth > 0f ? hintWidth + 14f : 0f);
-		float left = footerRect.Left + MathF.Max(0f, (footerRect.Width - barWidth) / 2f);
-		float top = rect.Bottom - 16f - 26f;
-		if (hintWidth > 0f)
+		AgentAction[] actionArray = new AgentAction[actionCount];
+		for (int index = 0; index < actionCount; index++)
 		{
-			_textPaint.Color = GetMutedTextColor(128, opacity);
-			DrawText(canvas, EllipsizeText(hint, _captionFont, hintWidth), left, top + 13f + 4f, SKTextAlign.Left, _captionFont, _textPaint);
-			left += hintWidth + 14f;
+			AgentAction action = actions[index];
+			actionArray[index] = action with { TrackHit = isExpanded.HasValue || action.Hit == IslandHit.AgentTerminal };
 		}
 		float buttonOpacity = !isExpanded.HasValue ? 0.5f : 1f;
-		for (int index = 0; index < actions.Count; index++)
-		{
-			var (icon, label, hit, primary) = actions[index];
-			SKRect button = SKRect.Create(left, top, buttonWidths[index], 26f);
-			if (primary)
-			{
-				_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity * buttonOpacity));
-				DrawRoundRect(canvas, button, ScaleByPanelFactor(13f), _fillPaint);
-			}
-			else
-			{
-				DrawRoundedOutline(canvas, button, 13f, opacity * buttonOpacity);
-			}
-			SKColor ink = (primary ? GetInvertedForegroundColor() : GetForegroundColor()).WithAlpha((byte)((float)(primary ? 255 : 230) * opacity * buttonOpacity));
-			IconPainter.DrawCenteredIcon(canvas, icon, button.Left + leftPadding + 7f, button.MidY, 14f, ink);
-			_textPaint.Color = ink;
-			DrawText(canvas, buttonLabels[index], button.Left + leftPadding + 14f + iconGap, button.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
-			if (isExpanded.HasValue || hit == IslandHit.AgentTerminal)
-				RegisterHit(hit, button);
-			left += buttonWidths[index] + buttonGap;
-		}
+		return new ActionBarLayout(actionArray, buttonLabels, buttonWidths, hintLabel, hintWidth,
+			buttonGap, leftPadding, iconGap, buttonOpacity, barWidth);
+	}
+
+	private static float ActionButtonWidth(float textWidth, float leftPadding, float iconGap, float rightPadding) =>
+		leftPadding + 14f + iconGap + rightPadding + textWidth;
+
+	private static float ActionButtonsWidth(float[] widths, float gap)
+	{
+		float total = 0f;
+		for (int index = 0; index < widths.Length; index++)
+			total += widths[index];
+		return total + gap * (widths.Length - 1);
 	}
 
 	private static string FormatAgentActivity(AgentActivityMetrics? activity)

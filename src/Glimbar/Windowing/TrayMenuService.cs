@@ -4,10 +4,8 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Shell;
 using System.Windows.Shapes;
 using Glimbar.App;
 using Glimbar.Platform.Interop;
@@ -83,21 +81,11 @@ internal sealed class TrayMenuService
 		Size cardSize = MeasureTrayMenuCard(border);
 		trayWindow.Width = cardSize.Width;
 		trayWindow.Height = cardSize.Height;
-		_chrome.ConfigureDialogWindow(trayWindow, border, TrayMenuCornerRadius, false, false, false);
-		WindowChrome? chrome = WindowChrome.GetWindowChrome(trayWindow);
-		if (chrome != null)
-		{
-			// WindowChrome passes this value as the ellipse diameter to CreateRoundRectRgn.
-			double menuScale = Math.Max(1.0, trayWindow.Width / cardSize.Width);
-			chrome.CornerRadius = new CornerRadius(TrayMenuCornerRadius * 2.0 * menuScale);
-		}
+		_chrome.ConfigureTransparentPopup(trayWindow, border);
 		trayWindow.SourceInitialized += delegate
 		{
 			_popup.SetToolWindowStyles(trayWindow);
-			_popup.SetWindowDarkMode(trayWindow, false);
-			UseCustomTrayMenuFrame(trayWindow);
 			_popup.ForceSoftwareRendering(trayWindow);
-			WindowBackdrop.Reattach(trayWindow);
 		};
 		trayWindow.Closed += delegate
 		{
@@ -127,19 +115,6 @@ internal sealed class TrayMenuService
 		card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
 		return new Size(Math.Max(1.0, Math.Ceiling(card.DesiredSize.Width)),
 			Math.Max(1.0, Math.Ceiling(card.DesiredSize.Height)));
-	}
-
-	private void UseCustomTrayMenuFrame(Window window)
-	{
-		if (!_chrome.UseNativeWindowFrame())
-		{
-			return;
-		}
-		nint handle = new WindowInteropHelper(window).Handle;
-		int borderColor = unchecked((int)0xFFFFFFFE);
-		WindowChromeService.SetDwmAttribute(handle, 34, ref borderColor, 4);
-		int cornerPreference = 1;
-		WindowChromeService.SetDwmAttribute(handle, 33, ref cornerPreference, 4);
 	}
 
 	internal void ShowSettingsMenu(AppSettings settings, FrameworkElement opener, IReadOnlyList<TrayMenuItem> items, Action<int> onCommand)

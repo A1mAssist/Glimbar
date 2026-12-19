@@ -432,12 +432,16 @@ internal sealed partial class AgentsPainter(IIslandPaintContext context) : Islan
 
 	internal override void ResetCaches(bool releaseSurfaces)
 	{
+		_actionBarLayout = null;
+		_actionBarKeyValid = false;
 		if (releaseSurfaces)
 			DisposeResources();
 	}
 
 	internal override void DisposeResources()
 	{
+		_actionBarLayout = null;
+		_actionBarKeyValid = false;
 		_agentHighlightShader?.Dispose();
 		_agentHighlightShader = null;
 		DisposeAvatarResources();

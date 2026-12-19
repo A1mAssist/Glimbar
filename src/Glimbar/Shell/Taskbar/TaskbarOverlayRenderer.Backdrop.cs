@@ -1,5 +1,6 @@
 using System;
 using Glimbar.Core.Common;
+using Glimbar.Platform.Graphics;
 using Glimbar.Rendering;
 using Glimbar.Scene;
 using SkiaSharp;
@@ -15,10 +16,17 @@ public sealed partial class TaskbarOverlayRenderer
 	private SKPath? _outline;
 	private (SKRect Bar, bool Island, float SlotsLeft, float Extra, float? Peak, float Middle) _outlineKey;
 	private readonly ChromaCpuBitmapCache<ChromaCpuBackdropKey> _chromaCpu = new();
+	private SKShader? _backdropShader;
+	private BackdropShaderKey? _backdropShaderKey;
 
 	private readonly record struct ChromaCpuBackdropKey(
 		string FinishKey, float Light, float Hold, SKRect Bounds, float Radius, float Scale,
 		float Flare, float Edge, IslandSide Side, float Rim, int Left, int Top, int Width, int Height);
+
+	private readonly record struct BackdropShaderKey(
+		bool Chroma, nint Context, SKRect Bounds, SKRect BasePixels, float Radius, float Scale, float Flare,
+		float EdgePosition, IslandSide Side, float Rim, SKColor Pill, string? FinishKey, float Light, float Hold,
+		long ImageId, SKPointI ImageOrigin, float ImageScale, float Luminance, SKPointI WindowOrigin, long TimeBucket);
 
 	private float GetCornerRadius(SKRect bar)
 	{
@@ -112,7 +120,7 @@ public sealed partial class TaskbarOverlayRenderer
 			{
 				return;
 			}
-			using SKShader? shader = CreateBackdropShader(shaderBounds, basePixels, radius, scale, flare, edgePosition);
+			SKShader? shader = GetBackdropShader(canvas, shaderBounds, basePixels, radius, scale, flare, edgePosition);
 			if (shader != null)
 			{
 				using var restore = new CanvasState(canvas);
@@ -210,6 +218,45 @@ public sealed partial class TaskbarOverlayRenderer
 		float rim = ChromaShader.GetRimWidth(basePixels, scale);
 		return ChromaShader.CreateShader(finish, bounds, radius, scale, flare, edgePosition,
 			IsIslandStyle ? IslandSide.Top : attachedEdge, rim);
+	}
+
+	private SKShader? GetBackdropShader(SKCanvas canvas, SKRect bounds, SKRect basePixels, float radius, float scale,
+		float flare, float edgePosition)
+	{
+		IslandSide attachedEdge = IsVertical ? Edge : IslandSide.Bottom;
+		GlassBackdrop? backdrop = Theme.Glass ? Backdrop : null;
+		ChromaFinish? finish = Theme.Chroma;
+		IslandSide side = finish is not null
+			? (IsIslandStyle ? IslandSide.Top : attachedEdge)
+			: (IsIslandStyle ? IslandSide.Bottom : attachedEdge);
+		float rim = finish is not null ? ChromaShader.GetRimWidth(basePixels, scale) : 0f;
+		double interval = Math.Clamp(IslandClock.FrameIntervalSeconds, 1.0 / 120.0, 1.0 / 15.0);
+		long timeBucket = finish is not null
+			? (long)Math.Floor(IslandClock.GetAnimationSeconds() / interval)
+			: 0L;
+		var key = new BackdropShaderKey(
+			finish is not null,
+			canvas.Context?.Handle ?? 0,
+			bounds, basePixels, radius, scale, flare, edgePosition, side, rim, Theme.Pill,
+			finish?.Key, finish?.Light ?? 0f, finish?.Hold ?? 0f,
+			backdrop?.Image.UniqueId ?? 0L, backdrop?.Origin ?? default, backdrop?.Scale ?? 0f,
+			backdrop?.Luminance ?? 0f, ScreenOrigin, timeBucket);
+		if (_backdropShader is not null && _backdropShaderKey == key)
+		{
+			return _backdropShader;
+		}
+		SKShader? shader = CreateBackdropShader(bounds, basePixels, radius, scale, flare, edgePosition);
+		_backdropShader?.Dispose();
+		_backdropShader = shader;
+		_backdropShaderKey = key;
+		return shader;
+	}
+
+	private void DisposeBackdropShader()
+	{
+		_backdropShader?.Dispose();
+		_backdropShader = null;
+		_backdropShaderKey = null;
 	}
 
 	private void DrawOutline(SKCanvas canvas, SKPath outline, SKRect raisedBar, float dpiScale)

@@ -40,7 +40,7 @@ internal sealed class ProgressPainter(IIslandPaintContext context) : IslandPaint
 	private readonly float[] _waveStrokeStyle = new float[2];
 	private readonly float[] _waveStrokeTint = new float[4];
 	private SKShader? _cometGradientShader;
-	private (float Left, float Head, SKColor Color, float Alpha) _cometGradientKey;
+	private (SKColor Color, float Alpha) _cometGradientKey;
 	private readonly List<EmberParticle> _embers = new();
 	private float _emberSpawnProgress;
 	private string _progressShapeTitle = "";
@@ -85,6 +85,7 @@ internal sealed class ProgressPainter(IIslandPaintContext context) : IslandPaint
 	{
 		_cometGradientShader?.Dispose();
 		_cometGradientShader = null;
+		_cometGradientKey = default;
 	}
 
 	internal void DrawSimpleProgress(BarFrame frame)
@@ -313,21 +314,34 @@ internal sealed class ProgressPainter(IIslandPaintContext context) : IslandPaint
 		DrawRoundedBar(canvas, frame.Left, frame.Cy - height / 2f, frame.Width, height, GetProgressTrackColor((byte)31, frame.Alpha));
 		if (frame.Head > frame.Left + 1f)
 		{
-			var key = (frame.Left, frame.Head, frame.Color, frame.Alpha);
+			// Opacity stays in the key: modulating paint alpha changes 8-bit gradient rounding.
+			var key = (frame.Color, frame.Alpha);
 			if (_cometGradientShader is null || _cometGradientKey != key)
 			{
 				_cometGradientShader?.Dispose();
 				_cometGradientColors[0] = frame.Color.WithAlpha((byte)(20f * frame.Alpha));
 				_cometGradientColors[1] = frame.Color.WithAlpha((byte)(144f * frame.Alpha));
 				_cometGradientColors[2] = frame.Color;
-				_cometGradientShader = SKShader.CreateLinearGradient(new SKPoint(frame.Left, 0f), new SKPoint(frame.Head, 0f),
+				_cometGradientShader = SKShader.CreateLinearGradient(new SKPoint(0f, 0f), new SKPoint(1f, 0f),
 					_cometGradientColors, CometGradientStops, SKShaderTileMode.Clamp);
 				_cometGradientKey = key;
 			}
+			float width = frame.Head - frame.Left;
+			SKRect fillBounds = new(frame.Left, frame.Cy - height / 2f, frame.Head, frame.Cy + height / 2f);
 			_fillPaint.Color = SKColors.White;
 			_fillPaint.Shader = _cometGradientShader;
-			canvas.DrawRoundRect(new SKRect(frame.Left, frame.Cy - height / 2f, frame.Head, frame.Cy + height / 2f), height / 2f, height / 2f, _fillPaint);
-			_fillPaint.Shader = null;
+			int saved = canvas.Save();
+			try
+			{
+				canvas.Translate(frame.Left, 0f);
+				canvas.Scale(width, 1f);
+				canvas.DrawRoundRect(SKRect.Create(0f, fillBounds.Top, 1f, height), height / 2f / width, height / 2f, _fillPaint);
+			}
+			finally
+			{
+				_fillPaint.Shader = null;
+				canvas.RestoreToCount(saved);
+			}
 		}
 		float deltaSeconds = _frameDeltaSeconds;
 		if (playing && !ReduceMotion)

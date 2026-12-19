@@ -17,8 +17,37 @@ internal sealed partial class NotificationPainter
 	private const float NoticeCardHeight = 44f;
 	private readonly record struct NoticeLayout(NoticeRow Row, NoticeEntry Entry, float Top, float Height,
 		float StackDepth, OpenNotice? Details, int Number);
+	private readonly record struct NoticeLayoutTemplate(NoticeRow Row, NoticeEntry Entry, float TargetHeight,
+		float StackDepth, OpenNotice? Details, int Number);
 	private readonly record struct OpenNotice(IReadOnlyList<string> Title, IReadOnlyList<string> Body, float Height);
+	internal readonly record struct NoticeLayoutKey(
+		IReadOnlyList<NoticeEntry> Entries, int EntryCount, NoticeEntry? OpenEntry, string? OpenTimeLabel,
+		float Width, float Height, bool ReduceMotion, bool ClockTime,
+		SKFont BodyFont, SKFont CaptionFont, SKFont MonoFont, string Language)
+	{
+		internal bool Matches(in NoticeLayoutKey other) =>
+			ReferenceEquals(Entries, other.Entries) && EntryCount == other.EntryCount &&
+			ReferenceEquals(OpenEntry, other.OpenEntry) &&
+			string.Equals(OpenTimeLabel, other.OpenTimeLabel, StringComparison.Ordinal) &&
+			Width == other.Width && Height == other.Height &&
+			ReduceMotion == other.ReduceMotion && ClockTime == other.ClockTime &&
+			ReferenceEquals(BodyFont, other.BodyFont) && ReferenceEquals(CaptionFont, other.CaptionFont) &&
+			ReferenceEquals(MonoFont, other.MonoFont) &&
+			string.Equals(Language, other.Language, StringComparison.Ordinal);
+	}
+	internal readonly record struct NoticeCountKey(
+		IReadOnlyList<NoticeEntry> Entries, int EntryCount, DateTimeOffset SeenThrough, string Language)
+	{
+		internal bool Matches(in NoticeCountKey other) =>
+			ReferenceEquals(Entries, other.Entries) && EntryCount == other.EntryCount &&
+			SeenThrough == other.SeenThrough &&
+			string.Equals(Language, other.Language, StringComparison.Ordinal);
+	}
 	private readonly List<NoticeLayout> _noticeLayout = [];
+	private readonly List<NoticeLayoutTemplate> _noticeLayoutTemplates = [];
+	private readonly List<string> _noticeRowKeys = [];
+	private readonly List<int> _noticeRowFronts = [];
+	private readonly List<bool> _noticeRowExpanded = [];
 	private readonly HashSet<NoticeEntry> _collapsedNoticeStacks = new HashSet<NoticeEntry>(ReferenceEqualityComparer.Instance);
 	private readonly Dictionary<string, (NoticeEntry Shown, int Position, double Since, int Direction)> _noticeStackTransitions = new Dictionary<string, (NoticeEntry, int, double, int)>(StringComparer.Ordinal);
 	private double _lastNoticeFrameTime = double.NegativeInfinity;
@@ -29,6 +58,14 @@ internal sealed partial class NotificationPainter
 	private readonly HashSet<NoticeEntry> _truncatedNotices = new HashSet<NoticeEntry>(ReferenceEqualityComparer.Instance);
 	private float _noticeViewportWidth;
 	private SKRect _noticeScrollTrack;
+	private bool _noticeLayoutValid;
+	private bool _noticeLayoutMeasured;
+	private bool _noticeLayoutAnimating;
+	private NoticeLayoutKey _noticeLayoutKey;
+	private float _noticeLayoutContentHeight;
+	private bool _noticeCountValid;
+	private NoticeCountKey _noticeCountKey;
+	private string _noticeCountText = "";
 
 	internal void DrawNoticePanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
@@ -41,12 +78,15 @@ internal sealed partial class NotificationPainter
 		}
 		_lastNoticeFrameTime = _animationClock;
 		_lastNoticeViewTime = DateTimeOffset.Now;
-		_noticeLayout.Clear();
 		_truncatedNotices.Clear();
 		_collapsedNoticeStacks.Clear();
 		_noticeScrollTrack = SKRect.Empty;
 		if (content.Notices.Count == 0)
 		{
+			_noticeLayout.Clear();
+			_noticeLayoutValid = false;
+			_noticeLayoutMeasured = false;
+			_noticeLayoutAnimating = false;
 			NoticeScrollMetrics = default;
 			_noticeHeights.Clear();
 			_noticeStackTransitions.Clear();
@@ -99,27 +139,69 @@ internal sealed partial class NotificationPainter
 	private float MeasureNoticeLayout(PanelContent content, SKRect viewport)
 	{
 		_noticeViewportWidth = viewport.Width;
-		var rows = BuildNoticeRows(content);
-		float top = 0, targetHeight = 0;
-		int number = 0;
-		foreach (var row in rows)
+		NoticeLayoutKey layoutKey = GetNoticeLayoutKey(content, viewport);
+		if (!NoticeLayoutMatches(in layoutKey, content))
+			RebuildNoticeLayout(content, viewport, in layoutKey);
+		if (!_noticeLayoutMeasured || _noticeLayoutAnimating)
+			LayoutNoticeRows();
+		return _noticeLayoutContentHeight;
+	}
+
+	private bool NoticeLayoutMatches(in NoticeLayoutKey layoutKey, PanelContent content)
+	{
+		if (!_noticeLayoutValid || !_noticeLayoutKey.Matches(in layoutKey))
 		{
-			var entry = content.Notices[row.Index];
+			return false;
+		}
+		for (int index = 0; index < content.Notices.Count; index++)
+		{
+			NoticeEntry entry = content.Notices[index];
+			string key = entry.GroupKey;
+			if (!string.Equals(_noticeRowKeys[index], key, StringComparison.Ordinal))
+				return false;
+			int front = content.NoticeFronts is not null && content.NoticeFronts.TryGetValue(key, out int position) ? position : 0;
+			bool expanded = content.NoticeExpanded?.Contains(key) ?? false;
+			if (front != _noticeRowFronts[index] || expanded != _noticeRowExpanded[index])
+				return false;
+		}
+		return true;
+	}
+
+	private NoticeLayoutKey GetNoticeLayoutKey(PanelContent content, SKRect viewport) =>
+		// The formatted time label width affects wrapped detail lines and changes at minute boundaries.
+		new(content.Notices, content.Notices.Count, content.NoticeOpen,
+			content.NoticeOpen is { } open ? FormatNoticeTime(open.At) : null,
+			viewport.Width, viewport.Height, ReduceMotion, NoticeClockTime,
+			_bodyFont, _captionFont, _monoCaptionFont, GlimbarLocalization.CurrentLanguage.Code);
+
+	private void RebuildNoticeLayout(PanelContent content, SKRect viewport, in NoticeLayoutKey layoutKey)
+	{
+		_noticeRowKeys.Clear();
+		_noticeRowFronts.Clear();
+		_noticeRowExpanded.Clear();
+		for (int index = 0; index < content.Notices.Count; index++)
+		{
+			string key = content.Notices[index].GroupKey;
+			_noticeRowKeys.Add(key);
+			_noticeRowFronts.Add(content.NoticeFronts is not null && content.NoticeFronts.TryGetValue(key, out int position) ? position : 0);
+			_noticeRowExpanded.Add(content.NoticeExpanded?.Contains(key) ?? false);
+		}
+		IReadOnlyList<NoticeRow> rows = NoticeRowBuilder.Build(_noticeRowKeys, content.NoticeFronts, content.NoticeExpanded);
+		_noticeLayoutTemplates.Clear();
+		int number = 0;
+		foreach (NoticeRow row in rows)
+		{
+			NoticeEntry entry = content.Notices[row.Index];
 			OpenNotice? details = !row.Header && ReferenceEquals(entry, content.NoticeOpen)
 				? MeasureOpenNotice(entry, viewport.Width, viewport.Height) : null;
 			float target = row.Header ? NoticeHeaderHeight : details?.Height ?? NoticeCardHeight;
-			float height = row.Header ? target : AnimateNoticeHeight(entry, target);
 			float depth = row.Header ? 0 : row.More switch { 0 => 0, 1 => 4, _ => 7 };
 			if (!row.Header) number++;
-			_noticeLayout.Add(new(row, entry, top, height, depth, details, number));
-			top += height + depth + NoticeGap;
-			targetHeight += target + depth + NoticeGap;
+			_noticeLayoutTemplates.Add(new(row, entry, target, depth, details, number));
 		}
-		// Drag geometry uses final heights so the thumb stays under the pointer during expansion.
-		NoticeScrollMetrics = (targetHeight - NoticeGap, viewport.Height);
 		if (_noticeHeights.Count > rows.Count * 2)
 		{
-			var active = new HashSet<NoticeEntry>(_noticeLayout.Select(item => item.Entry), ReferenceEqualityComparer.Instance);
+			var active = new HashSet<NoticeEntry>(_noticeLayoutTemplates.Select(item => item.Entry), ReferenceEqualityComparer.Instance);
 			foreach (var entry in _noticeHeights.Keys.Where(entry => !active.Contains(entry)).ToArray())
 				_noticeHeights.Remove(entry);
 		}
@@ -129,7 +211,32 @@ internal sealed partial class NotificationPainter
 			foreach (var key in _noticeStackTransitions.Keys.Where(key => !keys.Contains(key)).ToArray())
 				_noticeStackTransitions.Remove(key);
 		}
-		return top - NoticeGap;
+		_noticeLayoutKey = layoutKey;
+		_noticeLayoutValid = true;
+		_noticeLayoutMeasured = false;
+		_noticeLayoutAnimating = false;
+	}
+
+	private void LayoutNoticeRows()
+	{
+		_noticeLayout.Clear();
+		float top = 0f;
+		float targetHeight = 0f;
+		bool animating = false;
+		foreach (NoticeLayoutTemplate template in _noticeLayoutTemplates)
+		{
+			float height = template.Row.Header ? template.TargetHeight : AnimateNoticeHeight(template.Entry, template.TargetHeight);
+			if (!template.Row.Header && MathF.Abs(height - template.TargetHeight) > 0.01f)
+				animating = true;
+			_noticeLayout.Add(new(template.Row, template.Entry, top, height, template.StackDepth, template.Details, template.Number));
+			top += height + template.StackDepth + NoticeGap;
+			targetHeight += template.TargetHeight + template.StackDepth + NoticeGap;
+		}
+		// Drag geometry uses final heights so the thumb stays under the pointer during expansion.
+		_noticeLayoutContentHeight = top - NoticeGap;
+		NoticeScrollMetrics = (targetHeight - NoticeGap, _noticeLayoutKey.Height);
+		_noticeLayoutAnimating = animating;
+		_noticeLayoutMeasured = true;
 	}
 
 	private void DrawNoticeRow(SKCanvas canvas, SKRect rect, SKRect viewport, NoticeLayout layout, float opacity, SKPoint? pointer)
@@ -195,10 +302,34 @@ internal sealed partial class NotificationPainter
 
 	private string FormatNoticeCount(IReadOnlyList<NoticeEntry> entries)
 	{
-		int unread = entries.Count(entry => entry.At > _noticesSeenThrough);
+		NoticeCountKey key = new(entries, entries.Count, _noticesSeenThrough, GlimbarLocalization.CurrentLanguage.Code);
+		if (_noticeCountValid && _noticeCountKey.Matches(in key))
+		{
+			return _noticeCountText;
+		}
+		int unread = 0;
+		for (int index = 0; index < entries.Count; index++)
+			if (entries[index].At > _noticesSeenThrough)
+				unread++;
+		string text;
 		if (entries.Count == 1)
-			return GlimbarLocalization.Translate(unread > 0 ? "1 notice · 1 new" : "1 notice");
-		return unread > 0 ? GlimbarLocalization.TranslateFormat("{0} notices · {1} new", entries.Count, unread)
-			: GlimbarLocalization.TranslateFormat("{0} notices", entries.Count);
+			text = GlimbarLocalization.Translate(unread > 0 ? "1 notice · 1 new" : "1 notice");
+		else
+			text = unread > 0 ? GlimbarLocalization.TranslateFormat("{0} notices · {1} new", entries.Count, unread)
+				: GlimbarLocalization.TranslateFormat("{0} notices", entries.Count);
+		_noticeCountKey = key;
+		_noticeCountText = text;
+		_noticeCountValid = true;
+		return text;
+	}
+
+	private void InvalidateNoticeCaches()
+	{
+		_noticeLayoutValid = false;
+		_noticeLayoutMeasured = false;
+		_noticeLayoutAnimating = false;
+		_noticeLayout.Clear();
+		_noticeLayoutTemplates.Clear();
+		_noticeCountValid = false;
 	}
 }

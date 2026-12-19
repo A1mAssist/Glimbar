@@ -57,6 +57,22 @@ internal sealed class LogitechHidBatteryReader
 
 		foreach (var device in interfaces)
 		{
+			DateTime probeNow = DateTime.UtcNow;
+			bool needsWork = false;
+			// Cached slots are refreshed every pass. Opening the channel is skipped only when
+			// every slot is uncached and still cooling down from a failed probe.
+			foreach (byte slot in DeviceSlots)
+			{
+				var key = (device.Path, slot);
+				if (_batteriesBySlot.ContainsKey(key)
+					|| !(_nextProbeAt.TryGetValue(key, out DateTime retryAt) && probeNow < retryAt))
+				{
+					needsWork = true;
+					break;
+				}
+			}
+			if (!needsWork)
+				continue;
 			using var channel = DeviceFileChannel.TryOpen(device.Path, Math.Max(device.InputLength, HidppProtocol.ReportLength));
 			if (channel == null)
 				continue;

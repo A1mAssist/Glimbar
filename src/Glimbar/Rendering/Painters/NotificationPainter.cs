@@ -169,5 +169,16 @@ internal sealed partial class NotificationPainter(IIslandPaintContext context, S
 		RegisterHit(hit, SKRect.Create(left - 8f, panelBounds.Bottom - 20f, actionWidth + 16f, 18f));
 	}
 
-	internal override void DisposeResources() => ClearNoticeIconGradientShaders();
+	internal override void ResetCaches(bool releaseSurfaces)
+	{
+		InvalidateNoticeCaches();
+		if (releaseSurfaces)
+			DisposeResources();
+	}
+
+	internal override void DisposeResources()
+	{
+		InvalidateNoticeCaches();
+		ClearNoticeIconGradientShaders();
+	}
 }

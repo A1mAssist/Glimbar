@@ -12,6 +12,7 @@ internal readonly record struct MediaPaintState(
 	float ExpandedOpacity,
 	bool TitleInPill,
 	float CompactArtworkInset,
+	float CompactTitleWidth,
 	SKPoint ArtworkAnchor,
 	float ArtworkSize,
 	float ArtworkRadius,

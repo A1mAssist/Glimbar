@@ -16,6 +16,9 @@ namespace Glimbar.App.Features.AltTab;
 
 internal sealed class AltTabRingCoordinator : IDisposable
 {
+	private const double RecentRingUseSeconds = 120.0;
+	private const int AltKey = 18;
+
 	private sealed record RingLook(IslandWindow[] Hosts, ProcessRuleSet Rules, bool Game, nint Front);
 
 	private AltTabRingHook? _hook;
@@ -25,6 +28,7 @@ internal sealed class AltTabRingCoordinator : IDisposable
 	private volatile RingLook? _look;
 	private nint _lastForegroundWindow;
 	private double _lastForegroundAt;
+	private double _lastRingUseAt = double.NegativeInfinity;
 	private double _lastDiagnosticAt = double.NegativeInfinity;
 
 	private readonly RuntimeSettingsStore _settingsStore;
@@ -69,10 +73,15 @@ internal sealed class AltTabRingCoordinator : IDisposable
 			_controller?.CancelSelection();
 		}
 		while (_ringKeys.TryDequeue(out RingKey result))
+		{
+			_lastRingUseAt = nowSeconds;
 			HandleKey(result, nowSeconds);
+		}
 		if (enabled && _ringAllowed)
 		{
-			if (foregroundWindow != _lastForegroundWindow || nowSeconds - _lastForegroundAt >= 15.0)
+			bool altHeld = (Win32NativeApi.GetAsyncKeyState(AltKey) & 0x8000) != 0;
+			bool recentlyUsed = nowSeconds - _lastRingUseAt <= RecentRingUseSeconds;
+			if ((altHeld || recentlyUsed) && (foregroundWindow != _lastForegroundWindow || nowSeconds - _lastForegroundAt >= 15.0))
 			{
 				_lastForegroundWindow = foregroundWindow;
 				_lastForegroundAt = nowSeconds;

@@ -19,6 +19,7 @@ using Glimbar.App.Features.Settings;
 using Glimbar.App.Features.Shelf;
 using Glimbar.App.Features.Wallpaper;
 using Glimbar.App.Features.Widgets;
+using Glimbar.Core.Common;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.UiSupport;
 using Glimbar.Core.Widgets.Data;
@@ -33,6 +34,8 @@ namespace Glimbar.App.Features.Background;
 
 internal sealed class BackgroundServicesCoordinator : IDisposable
 {
+	private const double BackgroundMaintenanceSeconds = 0.25;
+
 	private readonly SettingsCoordinator _settingsCoordinator;
 	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly AudioCoordinator _audio;
@@ -59,6 +62,7 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 	private readonly IslandPanelState _panelState;
 	private readonly Action _invalidateIsland;
 	private readonly ExportFolderWatcher _exportFolderWatcher;
+	private readonly MaintenanceCadence _maintenance = new(BackgroundMaintenanceSeconds);
 	private readonly NotifyEndpointServer _notifyEndpoint = new NotifyEndpointServer();
 	private PriceTicker? _priceTicker;
 	private readonly object _tileBoardLock = new object();
@@ -232,18 +236,25 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 		}
 	}
 
-	internal void TickSystemServices(double nowSeconds)
+	internal void TickSystemServices(double nowSeconds, bool invalidated = false)
 	{
+		// Recording safety, volume HUD timing and queued notices stay on every loop pass.
 		_cardRecorder.Tick(nowSeconds);
 		_audio.TickBackground(nowSeconds, IsVolumeHudActive(nowSeconds));
-		_performance.UpdatePerformanceBudget();
-		_performance.DetectOverlayModules(nowSeconds);
-		_wallpaper.Tick(nowSeconds);
-		_quickSettings.WarnCreativeAppNightLight(nowSeconds);
-		TickDeviceControls(nowSeconds);
-		TickScriptTiles(nowSeconds);
 		DrainIncomingItems();
-		_phoneShare.Tick(nowSeconds);
+		bool maintenanceDue = _maintenance.Consume(nowSeconds, invalidated);
+		bool controlsOpen = _panelState.HasOpenControlsPanel();
+		if (maintenanceDue || controlsOpen || _panelState.IsExpanded(CardPanel.Call))
+			TickDeviceControls(nowSeconds);
+		if (maintenanceDue)
+		{
+			_performance.UpdatePerformanceBudget();
+			_performance.DetectOverlayModules(nowSeconds);
+			_wallpaper.Tick(nowSeconds);
+			_quickSettings.WarnCreativeAppNightLight(nowSeconds);
+			TickScriptTiles(nowSeconds);
+			_phoneShare.Tick(nowSeconds);
+		}
 	}
 
 	internal void UpdateCurrentEventText(double nowSeconds)

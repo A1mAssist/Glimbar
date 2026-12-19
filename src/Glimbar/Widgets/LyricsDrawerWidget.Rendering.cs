@@ -156,24 +156,26 @@ internal sealed partial class LyricsDrawerWidget
 		SetActiveRefresh(_nextAdvanceAtSeconds > 0.0 && !view.Media.IsPlaying);
 		_strokePaint.StrokeWidth = 1f * scale;
 		_strokePaint.Color = new SKColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, 31);
-		canvas.DrawRoundRect(new SKRoundRect(SKRect.Inflate(frame.Card, -0.5f, -0.5f), radius - 0.5f), _strokePaint);
+		using SKRoundRect borderRect = new(SKRect.Inflate(frame.Card, -0.5f, -0.5f), radius - 0.5f);
+		canvas.DrawRoundRect(borderRect, _strokePaint);
 	}
 
 	private void DrawHeader(SKCanvas canvas, LyricsDrawerFrame frame, LyricsView view)
 	{
 		float scale = frame.Scale;
 		MediaSnapshot media = view.Media;
+		using SKRoundRect artRect = new(frame.Art, 10f * scale);
 		if (_artwork != null)
 		{
 			canvas.Save();
-			canvas.ClipRoundRect(new SKRoundRect(frame.Art, 10f * scale), SKClipOperation.Intersect, antialias: true);
+			canvas.ClipRoundRect(artRect, SKClipOperation.Intersect, antialias: true);
 			ImagePainter.DrawCropped(canvas, _artwork, frame.Art, new SKSamplingOptions(SKFilterMode.Linear), _imagePaint);
 			canvas.Restore();
 		}
 		else
 		{
 			_surfacePaint.Color = new SKColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, 26);
-			canvas.DrawRoundRect(new SKRoundRect(frame.Art, 10f * scale), _surfacePaint);
+			canvas.DrawRoundRect(artRect, _surfacePaint);
 		}
 		float textLeft = frame.Art.Right + 12f * scale;
 		float textRight = frame.Close.Left - 10f * scale;
@@ -220,7 +222,8 @@ internal sealed partial class LyricsDrawerWidget
 		SKRect button = frame.TurnOn;
 		button.Offset(0f, Math.Max(0, lines.Length - 2) * 18f * scale);
 		_surfacePaint.Color = ((_hoveredPart == LyricsDrawerPart.TurnOn) ? _accentColor : _accentColor.WithAlpha(224));
-		canvas.DrawRoundRect(new SKRoundRect(button, button.Height / 2f), _surfacePaint);
+		using SKRoundRect buttonRect = new(button, button.Height / 2f);
+		canvas.DrawRoundRect(buttonRect, _surfacePaint);
 		_textPaint.Color = ((GetBrightness(_accentColor) > 0.6f) ? new SKColor(16, 16, 18) : SKColors.White);
 		using SKFont buttonFont = new SKFont(BoldTypeface, 13f * scale);
 		_textShaper.DrawText(canvas, GlimbarLocalization.Translate("Turn on lyrics"), button.MidX, button.MidY + 4.5f * scale, SKTextAlign.Center, buttonFont, _textPaint);
@@ -345,10 +348,12 @@ internal sealed partial class LyricsDrawerWidget
 		{
 			float progress = (float)media.Timeline.GetProgress(DateTimeOffset.Now);
 			_surfacePaint.Color = new SKColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, 38);
-			canvas.DrawRoundRect(new SKRoundRect(frame.Bar, frame.Bar.Height / 2f), _surfacePaint);
+			using SKRoundRect trackRect = new(frame.Bar, frame.Bar.Height / 2f);
+			canvas.DrawRoundRect(trackRect, _surfacePaint);
 			SKRect filledBar = new SKRect(frame.Bar.Left, frame.Bar.Top, frame.Bar.Left + frame.Bar.Width * progress, frame.Bar.Bottom);
 			_surfacePaint.Color = _accentColor;
-			canvas.DrawRoundRect(new SKRoundRect(filledBar, frame.Bar.Height / 2f), _surfacePaint);
+			using SKRoundRect filledRect = new(filledBar, frame.Bar.Height / 2f);
+			canvas.DrawRoundRect(filledRect, _surfacePaint);
 		}
 	}
 

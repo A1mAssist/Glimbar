@@ -1,6 +1,7 @@
 using System;
 using Glimbar.Core.Common;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
 using Glimbar.Rendering;
 using Glimbar.Windowing;
@@ -35,16 +36,15 @@ internal sealed partial class TaskbarOverlayController
 
 	public bool NeedsAnimationFrame()
 	{
+		return NeedsRenderAnimationFrame() || _reveal.Moving || _waitingForFirstFrame;
+	}
+
+	private bool NeedsRenderAnimationFrame()
+	{
 		bool attention = !_hidden && !ReduceMotion && HasFlashingScene();
 		bool dragScaleMoving = !_dragScaleSpring.IsSettled || _dragSettleKey != null;
-    bool trayChevronMoving = _taskbarRenderer.TrayChevronAnimating;
-    bool volumeGlyphMoving = _taskbarRenderer.VolumeGlyphAnimating;
-    bool still = !_slotAnimation.IsMoving && !_swellMoving && !_garlandMoving && !attention && !dragScaleMoving && !trayChevronMoving && !volumeGlyphMoving;
-		if ((still || _hidden) && !_reveal.Moving)
-		{
-			return _waitingForFirstFrame;
-		}
-		return true;
+		return _slotAnimation.IsMoving || _swellMoving || _garlandMoving || attention || dragScaleMoving ||
+			_taskbarRenderer.TrayChevronAnimating || _taskbarRenderer.VolumeGlyphAnimating;
 	}
 
 	private bool HasFlashingScene()
@@ -72,9 +72,10 @@ internal sealed partial class TaskbarOverlayController
 			_dockTrayEnabled = trayEnabled;
 			if (!enabled)
 			{
-				_swellAmount = 0f;
+				ResetDockSwell();
 			}
 			_cachedSwell = null;
+			_swellKey = default;
 			if (_pinDrag != null)
 			{
 				_dragScaleSpring.Spec = DragExpandSpec;
@@ -136,7 +137,7 @@ internal sealed partial class TaskbarOverlayController
 
 	private DockSwell? GetDockSwell()
 	{
-		if (!_dockSwellEnabled || _pinDrag != null || _trayDrag != null || _trayPreview != null
+		if (!_dockSwellEnabled || _hidden || _reveal.Moving || _pinDrag != null || _trayDrag != null || _trayPreview != null
 			|| _dragSettleKey != null || !(_swellAmount > SwellThreshold) || _layout.Slots.Count <= 0)
 		{
 			return null;
@@ -181,9 +182,14 @@ internal sealed partial class TaskbarOverlayController
 		{
 			return;
 		}
+		if (TaskbarSwellPolicy.ShouldSnapToNeutral(_dockSwellEnabled, _hidden, _reveal.Moving))
+		{
+			ResetDockSwell();
+			return;
+		}
 		float targetAmount = 0f;
-		if (!_hidden && _pinDrag == null && _trayDrag == null && _trayPreview == null
-			&& _dragSettleKey == null && _passCursorValid)
+		if (TaskbarSwellPolicy.CanFollowPointer(_dockSwellEnabled, _hidden, _reveal.Moving, _pinDrag != null,
+			_trayDrag != null, _trayPreview != null, _dragSettleKey != null, _passCursorValid))
 		{
 			PixelPoint cursor = _passCursor;
 			var (x, y) = ScreenToLayout(cursor.X, cursor.Y);
@@ -210,6 +216,21 @@ internal sealed partial class TaskbarOverlayController
 		if (MathF.Abs(_swellAmount - _lastDrawnSwell.Amount) > 0.0005f || MathF.Abs(_swellCenter - _lastDrawnSwell.X) > 0.02f)
 		{
 			_lastDrawnSwell = (Amount: _swellAmount, X: _swellCenter);
+			NeedsRedraw = true;
+		}
+	}
+
+	private void ResetDockSwell()
+	{
+		bool changed = _swellAmount != 0f || _swellCenter != 0f || _swellMoving || _lastDrawnSwell != (0f, 0f);
+		_swellAmount = 0f;
+		_swellCenter = 0f;
+		_swellMoving = false;
+		_lastDrawnSwell = (0f, 0f);
+		_cachedSwell = null;
+		_swellKey = default;
+		if (changed)
+		{
 			NeedsRedraw = true;
 		}
 	}
@@ -295,10 +316,14 @@ internal sealed partial class TaskbarOverlayController
 		if (_reveal.Moving && !_waitingForFirstFrame)
 		{
 			_reveal = _reveal.Advance(deltaSeconds);
-			NeedsRedraw = true;
+			ApplyRevealTransform();
 			if (_hidden && _reveal.Gone)
 			{
 				HideWindow();
+			}
+			if (!_compositionReveal)
+			{
+				NeedsRedraw = true;
 			}
 		}
 	}

@@ -18,7 +18,7 @@ internal sealed class CalendarWidgetPainter(IIslandPaintContext context) : Widge
 {
 	private readonly SKColor[] _calendarDayGradientColors = new SKColor[2];
 	private SKShader? _calendarDayGradientShader;
-	private (SKRect Track, float Fraction, SKColor Start, SKColor End) _calendarDayGradientKey;
+	private (SKColor Tone, float Opacity) _calendarDayGradientKey;
 	private SKFont? _dayClockFont;
 	private SKFont? _dayClockCaptionFont;
 	private float _dayClockFontScale = -1f;
@@ -270,21 +270,37 @@ internal sealed class CalendarWidgetPainter(IIslandPaintContext context) : Widge
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(20f * opacity));
 		DrawRoundRect(canvas, dayTrack, 1.25f, _fillPaint);
 		float dayFraction = (float)Math.Clamp(now.TimeOfDay.TotalHours / 24.0, 0.0, 1.0);
-		SKColor dayStart = GetForegroundColor().WithAlpha((byte)(48f * opacity));
-		SKColor dayEnd = GetForegroundColor().WithAlpha((byte)(208f * opacity));
-		var dayKey = (dayTrack, dayFraction, dayStart, dayEnd);
+		SKColor dayTone = GetForegroundColor().WithAlpha(byte.MaxValue);
+		// Opacity stays in the key: modulating paint alpha changes 8-bit gradient rounding.
+		var dayKey = (dayTone, opacity);
 		if (_calendarDayGradientShader is null || _calendarDayGradientKey != dayKey)
 		{
 			_calendarDayGradientShader?.Dispose();
-			_calendarDayGradientColors[0] = dayStart;
-			_calendarDayGradientColors[1] = dayEnd;
-			_calendarDayGradientShader = SKShader.CreateLinearGradient(new SKPoint(dayTrack.Left, 0f), new SKPoint(dayTrack.Left + dayTrack.Width * dayFraction + 0.01f, 0f), _calendarDayGradientColors, SKShaderTileMode.Clamp);
+			_calendarDayGradientColors[0] = dayTone.WithAlpha((byte)(48f * opacity));
+			_calendarDayGradientColors[1] = dayTone.WithAlpha((byte)(208f * opacity));
+			_calendarDayGradientShader = SKShader.CreateLinearGradient(new SKPoint(0f, 0f), new SKPoint(1f, 0f), _calendarDayGradientColors, SKShaderTileMode.Clamp);
 			_calendarDayGradientKey = dayKey;
 		}
-		_fillPaint.Color = SKColors.White;
-		_fillPaint.Shader = _calendarDayGradientShader;
-		DrawRoundRect(canvas, new SKRect(dayTrack.Left, dayTrack.Top, dayTrack.Left + dayTrack.Width * dayFraction, dayTrack.Bottom), 1.25f, _fillPaint);
-		_fillPaint.Shader = null;
+		float fillWidth = dayTrack.Width * dayFraction;
+		if (fillWidth > 0f)
+		{
+			float gradientWidth = fillWidth + 0.01f;
+			_fillPaint.Color = SKColors.White;
+			_fillPaint.Shader = _calendarDayGradientShader;
+			int saved = canvas.Save();
+			try
+			{
+				canvas.Translate(dayTrack.Left, 0f);
+				canvas.Scale(gradientWidth, 1f);
+				canvas.DrawRoundRect(SKRect.Create(0f, dayTrack.Top, fillWidth / gradientWidth, dayTrack.Height),
+					1.25f / gradientWidth, 1.25f, _fillPaint);
+			}
+			finally
+			{
+				_fillPaint.Shader = null;
+				canvas.RestoreToCount(saved);
+			}
+		}
 		float eventBaseline = bounds.Bottom - 16f;
 		CalendarEvent firstEvent = content.Events[0];
 		bool inProgress = !firstEvent.AllDay && firstEvent.Start <= now && firstEvent.End > now;

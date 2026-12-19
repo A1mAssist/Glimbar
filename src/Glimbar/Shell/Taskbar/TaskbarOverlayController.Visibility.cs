@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Glimbar.App;
 using Glimbar.Core.Common;
+using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
 using Glimbar.Windowing;
 using SkiaSharp;
@@ -146,6 +147,7 @@ internal sealed partial class TaskbarOverlayController
 		bool animate = !ReduceMotion && !_fullscreen && !_tourHidden;
 		if (hide)
 		{
+			ResetDockSwell();
 			if (_trayDrag != null || _pinDrag != null) CancelPointerGesture();
 			else ClearPointerState();
 			_reveal = _reveal.StartHiding(animate && !_waitingForFirstFrame);
@@ -160,6 +162,7 @@ internal sealed partial class TaskbarOverlayController
 		}
 		else
 		{
+			ResetDockSwell();
 			bool wasGone = _reveal.Gone;
 			_reveal = _reveal.StartShowing(animate);
 			if (wasGone)
@@ -194,7 +197,8 @@ internal sealed partial class TaskbarOverlayController
 
 	private int GetRevealTravelPixels()
 	{
-		return Math.Min(IsVertical() ? GetWindowWidthPixels() : GetWindowHeightPixels(), _stripThicknessPixels + (int)MathF.Ceiling(RevealPaddingDip * DpiScale));
+		return TaskbarRevealGeometry.GetTravelPixels(IsVertical() ? GetWindowWidthPixels() : GetWindowHeightPixels(),
+			_stripThicknessPixels, DpiScale, RevealPaddingDip);
 	}
 
 	private void UpdateAutoHide(PixelPoint cursor, double now, nint foreground)

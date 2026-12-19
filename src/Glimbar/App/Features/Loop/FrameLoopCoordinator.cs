@@ -110,6 +110,15 @@ internal sealed class FrameLoopCoordinator
 	private nint _loopForeignForegroundWindow;
 	private bool _loopForeignForegroundResolved;
 	private bool _hasRenderedIsland;
+	private volatile bool _maintenanceDirty = true;
+	private AppSettings? _lastMaintenanceSettings;
+	private nint _lastMaintenanceForegroundWindow;
+	private PowerSnapshot _lastMaintenancePower;
+	private VolumeSnapshot _lastMaintenanceVolume;
+	private MicSnapshot _lastMaintenanceMic;
+	private BluetoothDeviceInfo _lastMaintenanceBluetooth;
+	private string _lastOutputName = "";
+	private string _lastInputName = "";
 
 	private AppSettings _settings => _settingsStore.Current;
 
@@ -226,6 +235,8 @@ internal sealed class FrameLoopCoordinator
 	{
 		_graphicsRecovery.HookGraphicsDeviceStall();
 		_memory.HookRendererMemoryDump();
+		foreach (IslandWindow window in _islandWindows)
+			window.ForegroundWatcher.ForegroundChanged += InvalidateMaintenanceFromForeground;
 
 		long previousFrame = Stopwatch.GetTimestamp();
 		LoopDiagnosticsTracker diagnostics = _performance.StartLoopDiagnostics(_uptimeStopwatch.Elapsed.TotalSeconds);
@@ -255,6 +266,7 @@ internal sealed class FrameLoopCoordinator
 				_desktopWidgets.RefreshVisibility(now);
 				double hudRemaining = UpdateHudVisibility(now, open);
 				_display.TickAnimationClock(now);
+				bool maintenanceInvalidated = ConsumeMaintenanceInvalidation();
 
 				bool redrawAll = _redraw.Consume();
 				bool visibleIsland = HasVisibleIslandWindow();
@@ -268,10 +280,10 @@ internal sealed class FrameLoopCoordinator
 				bool periodicUpdate = NeedsPeriodicUpdate(statsVisibleNow);
 				double periodicRemaining = periodicUpdate ? Math.Max(0.0, _nextPeriodicFrameAt - now) : double.MaxValue;
 				bool periodicDue = periodicUpdate && periodicRemaining <= 0.0;
-				bool dormantDue = now >= _nextDormantMaintenanceAt;
+				bool dormantDue = maintenanceInvalidated || now >= _nextDormantMaintenanceAt;
 				bool refreshIsland = visibleIsland
 					? redrawAll || activeRing || _display.ChromaActive || hudRemaining > 0 ||
-						HasImmediateIslandWork() || now >= _nextVisibleMaintenanceAt || periodicDue || _idleFace.IsTextDue(now)
+						HasImmediateIslandWork() || maintenanceInvalidated || now >= _nextVisibleMaintenanceAt || periodicDue || _idleFace.IsTextDue(now)
 					: redrawAll || dormantDue || activeRing || _display.ChromaActive;
 
 				if (!active)
@@ -280,7 +292,7 @@ internal sealed class FrameLoopCoordinator
 					{
 						_nextDormantMaintenanceAt = now + DormantMaintenanceSeconds;
 						_widgets.RefreshWidgetPanel(_desktopWidgets.ConfiguredTiles, _desktopWidgets.VisibleTiles);
-						SynchronizeFrameContent(now, diagnostics);
+						SynchronizeFrameContent(now, diagnostics, maintenanceInvalidated);
 						_desktopSnow.Tick(now);
 						_memory.TickMemoryMaintenance(false);
 						_graphicsRecovery.TickGraphicsAdapterWatcher(now);
@@ -358,7 +370,7 @@ internal sealed class FrameLoopCoordinator
 					refreshIsland = true;
 				diagnostics.WorkPhase(10);
 				_memory.LogMemoryGrowth("the models, input and bar");
-				bool statsVisible = refreshIsland && SynchronizeFrameContent(now, diagnostics);
+				bool statsVisible = refreshIsland && SynchronizeFrameContent(now, diagnostics, maintenanceInvalidated);
 				diagnostics.WorkPhase(11);
 				if (refreshIsland)
 					_wallpaper.LogStartupOnce(now);
@@ -437,6 +449,7 @@ internal sealed class FrameLoopCoordinator
 		_panelCoordinator.OpenPendingCardPanel();
 		while (_pendingUiActions.TryDequeue(out var action))
 		{
+			_maintenanceDirty = true;
 			try { action(); }
 			catch (Exception error) { AppLogger.Log("Loop work: " + error); }
 		}
@@ -535,7 +548,46 @@ internal sealed class FrameLoopCoordinator
 		_loopCursorValid = Win32NativeApi.TryGetCursor(out _loopCursor, out _loopCursorVisible);
 		_loopLeftDown = (Win32NativeApi.GetAsyncKeyState(1) & 0x8000) != 0;
 		_loopForegroundWindow = Win32NativeApi.GetForegroundWindow();
+		ScreenshotSessionDetector.ObserveForeground(_loopForegroundWindow);
 		_loopForeignForegroundResolved = false;
+	}
+
+	private bool ConsumeMaintenanceInvalidation()
+	{
+		AppSettings settings = _settings;
+		PowerSnapshot power = _power.Snapshot;
+		VolumeSnapshot volume = _audio.VolumeSnapshot;
+		MicSnapshot mic = _audio.MicSnapshot;
+		BluetoothDeviceInfo bluetooth = _connectivity.ConnectedBluetoothDevice;
+		string outputName = _audio.OutputName;
+		string inputName = _audio.InputName;
+		bool changed = _maintenanceDirty || _lastMaintenanceSettings is null
+			|| !ReferenceEquals(_lastMaintenanceSettings, settings)
+			|| _lastMaintenanceForegroundWindow != _loopForegroundWindow
+			|| _lastMaintenancePower != power
+			|| _lastMaintenanceVolume != volume
+			|| _lastMaintenanceMic != mic
+			|| _lastMaintenanceBluetooth != bluetooth
+			|| _lastOutputName != outputName
+			|| _lastInputName != inputName;
+		if (!changed)
+			return false;
+		_lastMaintenanceSettings = settings;
+		_lastMaintenanceForegroundWindow = _loopForegroundWindow;
+		_lastMaintenancePower = power;
+		_lastMaintenanceVolume = volume;
+		_lastMaintenanceMic = mic;
+		_lastMaintenanceBluetooth = bluetooth;
+		_lastOutputName = outputName;
+		_lastInputName = inputName;
+		_maintenanceDirty = false;
+		return true;
+	}
+
+	private void InvalidateMaintenanceFromForeground()
+	{
+		_maintenanceDirty = true;
+		_islandWindows[0].Overlay.PostWakeMessage();
 	}
 
 	internal nint GetLoopForeignForegroundWindow()
@@ -578,7 +630,7 @@ internal sealed class FrameLoopCoordinator
 		return animating;
 	}
 
-	private bool SynchronizeFrameContent(double now, LoopDiagnosticsTracker diagnostics)
+	private bool SynchronizeFrameContent(double now, LoopDiagnosticsTracker diagnostics, bool maintenanceInvalidated)
 	{
 		diagnostics.BeginSync();
 		_media.TickAudio(now);
@@ -598,7 +650,7 @@ internal sealed class FrameLoopCoordinator
 		diagnostics.Mark("stats");
 		_systemStats.UpdateSystemStats();
 		diagnostics.Mark("fps");
-		_activity.Tick(now);
+		_activity.Tick(now, maintenanceInvalidated);
 		diagnostics.Mark("activities");
 		_idleFace.UpdateText(now);
 		diagnostics.Mark("idle face");

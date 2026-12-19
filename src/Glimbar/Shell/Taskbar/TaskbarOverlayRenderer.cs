@@ -85,6 +85,10 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 		if (!showGarland && !hasFlashingApp && TryDrawStaticFrame(canvas, dpiScale, layoutWidth, layoutHeight, barWidth, scene, layout,
 			pointer, bar, raisedBar, slotsLeft, outline))
 		{
+			if (pointer.Label is { Length: > 0 } staticLabel)
+			{
+				DrawPointerLabel(canvas, staticLabel, pointer.LabelX, raisedBar.Top, layoutWidth);
+			}
 			return;
 		}
 		DrawBackdrop(canvas, outline, raisedBar, bar);
@@ -118,6 +122,8 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 	{
 		DisposeStaticFrame();
 		DisposeGarlandSnapshots();
+		DisposeBackdropShader();
+		DisposeQuickSlotCache();
 		_chromaCpu.Dispose();
 		_outline?.Dispose();
 		_outlineBuilder.Dispose();

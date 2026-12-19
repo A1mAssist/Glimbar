@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Numerics;
 using Glimbar.App;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Common;
@@ -29,6 +30,11 @@ internal sealed partial class TaskbarOverlayController
 	private long _nextGlassDumpTick;
 	private long _nextDeviceRecoveryTick;
 	private int _deviceRecoveryFailures;
+	private bool _compositionReveal = true;
+	private bool _compositionRevealFailureLogged;
+	private Matrix3x2 _appliedRevealTransform = Matrix3x2.Identity;
+	private int _appliedRevealGeneration = -1;
+	private bool _lastRenderSkippedForReveal;
 
 	private void HandleBackdropChanged()
 	{
@@ -136,12 +142,26 @@ internal sealed partial class TaskbarOverlayController
 
 	public void RenderScene(TaskbarScene scene, string? label)
 	{
+		bool needsRedraw = NeedsRedraw;
 		NeedsRedraw = false;
 		if (!IsVisibleOrRevealing())
 		{
 			return;
 		}
-		int revealOffset = _reveal.GetFadedHeight(GetRevealTravelPixels());
+		if (!needsRedraw && !NeedsRenderAnimationFrame() && !_waitingForFirstFrame && _compositionReveal)
+		{
+			// Reveal movement lives on the composition visual; only a content change needs a new frame.
+			ApplyRevealTransform();
+			if (!NeedsRedraw)
+			{
+				_lastRenderSkippedForReveal = true;
+				return;
+			}
+		}
+		_lastRenderSkippedForReveal = false;
+		ApplyRevealTransform();
+		NeedsRedraw = false;
+		int revealOffset = _compositionReveal ? 0 : _reveal.GetFadedHeight(GetRevealTravelPixels());
 		using CapturedFrame frame = _backdropCapture?.AcquireFrame() ?? default(CapturedFrame);
 		_taskbarRenderer.Backdrop = frame.Backdrop;
 		_taskbarRenderer.ScreenOrigin = new SKPointI(_windowLeft, _windowTop);
@@ -312,6 +332,9 @@ internal sealed partial class TaskbarOverlayController
 		try
 		{
 			_renderer.RecreateDevice();
+			_compositionReveal = true;
+			_appliedRevealGeneration = -1;
+			_appliedRevealTransform = Matrix3x2.Identity;
 			string text;
 			if (_deviceRecoveryFailures <= 0)
 			{
@@ -330,6 +353,50 @@ internal sealed partial class TaskbarOverlayController
 			{
 				AppLogger.Log($"Taskbar graphics device not back yet ({_deviceRecoveryFailures} tries): " + exception.Message);
 			}
+		}
+	}
+
+	private void ApplyRevealTransform(bool force = false)
+	{
+		if (!_compositionReveal)
+		{
+			return;
+		}
+		int offset = _reveal.GetFadedHeight(GetRevealTravelPixels());
+		var (dx, dy) = TaskbarRevealGeometry.GetTranslationPixels(offset, Edge);
+		Matrix3x2 transform = dx == 0f && dy == 0f ? Matrix3x2.Identity : Matrix3x2.CreateTranslation(dx, dy);
+		int generation = _renderer.DeviceGeneration;
+		if (!force && generation == _appliedRevealGeneration && transform == _appliedRevealTransform)
+		{
+			return;
+		}
+		try
+		{
+			_renderer.IDCompositionVisual2.SetTransform(transform);
+			_renderer.CommitComposition();
+			_appliedRevealTransform = transform;
+			_appliedRevealGeneration = generation;
+		}
+		catch (Exception exception)
+		{
+			_compositionReveal = false;
+			_appliedRevealTransform = Matrix3x2.Identity;
+			_appliedRevealGeneration = -1;
+			try
+			{
+				_renderer.IDCompositionVisual2.SetTransform(Matrix3x2.Identity);
+				_renderer.CommitComposition();
+			}
+			catch
+			{
+				// Device recovery rebuilds the visual with an identity transform.
+			}
+			if (!_compositionRevealFailureLogged)
+			{
+				_compositionRevealFailureLogged = true;
+				AppLogger.Log("Taskbar reveal: moving the bar with frames instead: " + exception.Message);
+			}
+			NeedsRedraw = true;
 		}
 	}
 

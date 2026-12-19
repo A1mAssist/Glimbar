@@ -16,7 +16,7 @@ internal sealed class TilesPainter(IIslandPaintContext context) : IslandPainterB
 	private readonly SKColor[] _tileShineColors = new SKColor[5];
 	private readonly float[] _tileShineStops = new float[5];
 	private readonly Dictionary<(SKRect Bounds, SKColor Start, SKColor End), SKShader> _tileCornerGlowShaders = new();
-	private readonly Dictionary<(SKRect Bounds, SKColor Color), SKShader> _tileProgressShaders = new();
+	private readonly Dictionary<SKColor, SKShader> _tileProgressShaders = new();
 	private readonly Dictionary<string, (string Before, string Now, double At)> _tileTextTransitions = new();
 
 	private SKShader GetTileCornerGlow(SKRect bounds, SKColor start, SKColor end)
@@ -31,15 +31,15 @@ internal sealed class TilesPainter(IIslandPaintContext context) : IslandPainterB
 		return shader;
 	}
 
-	private SKShader GetTileProgressShader(SKRect bounds, SKColor color)
+	private SKShader GetTileProgressShader(SKColor color)
 	{
-		var key = (bounds, color);
-		if (_tileProgressShaders.TryGetValue(key, out SKShader? shader))
+		if (_tileProgressShaders.TryGetValue(color, out SKShader? shader))
 			return shader;
-		if (_tileProgressShaders.Count >= 32)
+		if (_tileProgressShaders.Count >= 16)
 			ClearTileShaders();
-		shader = SKShader.CreateLinearGradient(new SKPoint(bounds.Left, 0f), new SKPoint(bounds.Right, 0f), new SKColor[2] { color, color }, SKShaderTileMode.Clamp);
-		_tileProgressShaders[key] = shader;
+		shader = SKShader.CreateLinearGradient(new SKPoint(0f, 0f), new SKPoint(1f, 0f),
+			[color, color], SKShaderTileMode.Clamp);
+		_tileProgressShaders[color] = shader;
 		return shader;
 	}
 
@@ -164,7 +164,7 @@ internal sealed class TilesPainter(IIslandPaintContext context) : IslandPainterB
 		else
 		{
 			_fillPaint.Color = GetContrastColor().WithAlpha(alpha);
-			_fillPaint.Shader = GetTileProgressShader(fillBounds, stateColor);
+			_fillPaint.Shader = GetTileProgressShader(stateColor);
 			canvas.DrawRoundRect(fillBounds, radius, radius, _fillPaint);
 			_fillPaint.Shader = null;
 		}

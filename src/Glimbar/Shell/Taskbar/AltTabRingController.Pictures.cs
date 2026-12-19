@@ -24,6 +24,9 @@ internal sealed partial class AltTabRingController
 	private volatile bool _hasRetiredPictures;
 	private readonly List<nint> _pictureOrder;
 	private const int ForegroundCaptureDelayMilliseconds = 700;
+	private nint _lastForegroundCaptureHandle;
+	private int _lastForegroundCaptureWidth;
+	private int _lastForegroundCaptureHeight;
 
 	private void StartPictureRefreshWorker()
 	{
@@ -181,6 +184,19 @@ internal sealed partial class AltTabRingController
 		{
 			return;
 		}
+		if (Win32NativeApi.IsIconic(windowHandle) || !Win32NativeApi.IsWindowVisible(windowHandle)
+			|| !Win32NativeApi.GetWindowRect(windowHandle, out NativeRect bounds) || bounds.Width <= 0 || bounds.Height <= 0)
+		{
+			return;
+		}
+		if (windowHandle == _lastForegroundCaptureHandle
+			&& bounds.Width == _lastForegroundCaptureWidth && bounds.Height == _lastForegroundCaptureHeight)
+		{
+			return;
+		}
+		_lastForegroundCaptureHandle = windowHandle;
+		_lastForegroundCaptureWidth = bounds.Width;
+		_lastForegroundCaptureHeight = bounds.Height;
 		Task.Run(async () =>
 		{
 			try

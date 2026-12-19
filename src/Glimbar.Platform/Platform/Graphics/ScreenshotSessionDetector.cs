@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using Glimbar.Core.Common;
 using Glimbar.Core.Security;
 using Glimbar.Platform.Interop;
 using Glimbar.Windowing;
@@ -17,31 +18,41 @@ internal static class ScreenshotSessionDetector
 	private const int DwmCloakedAttribute = 14;
 	private const uint MonitorDefaultToNearest = 2;
 	private const int CoverageTolerance = 2;
-	private static readonly long ScanIntervalTicks = Stopwatch.Frequency / 5;
 	private static readonly string _windowsDirectoryPrefix =
 		Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.Windows)).TrimEnd(Path.DirectorySeparatorChar)
 		+ Path.DirectorySeparatorChar;
-	private static long _lastScanTicks;
+	private static readonly ScreenshotSessionCadence _cadence = new();
 	private static bool _lastActive;
 	private static string _lastDescription = "";
+	private static nint _foregroundWindow;
+	private static bool _foregroundObserved;
+
+	public static void ObserveForeground(nint foregroundWindow)
+	{
+		double nowSeconds = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+		if (_cadence.ObserveForeground(nowSeconds, foregroundWindow))
+		{
+			_foregroundWindow = foregroundWindow;
+			_foregroundObserved = true;
+		}
+	}
 
 	public static bool TryGetActive(bool force, out string description)
 	{
-		long timestamp = Stopwatch.GetTimestamp();
-		if (!force && timestamp - _lastScanTicks < ScanIntervalTicks)
+		double nowSeconds = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+		nint foregroundWindow = force || !_foregroundObserved ? Win32NativeApi.GetForegroundWindow() : _foregroundWindow;
+		if (!_cadence.TryBeginScan(nowSeconds, force, foregroundWindow))
 		{
 			description = _lastDescription;
 			return _lastActive;
 		}
-		_lastScanTicks = timestamp;
-		_lastActive = TryFindActive(out _lastDescription);
+		_lastActive = TryFindActive(foregroundWindow, out _lastDescription);
 		description = _lastDescription;
 		return _lastActive;
 	}
 
-	private static bool TryFindActive(out string description)
+	private static bool TryFindActive(nint foregroundWindow, out string description)
 	{
-		nint foregroundWindow = Win32NativeApi.GetForegroundWindow();
 		if (foregroundWindow == 0)
 		{
 			description = "";

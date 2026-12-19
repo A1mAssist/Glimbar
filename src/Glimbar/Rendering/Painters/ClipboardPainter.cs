@@ -15,9 +15,21 @@ namespace Glimbar.Rendering.Painters;
 
 internal sealed partial class ClipboardPainter(IIslandPaintContext context, ScrollingPainter scrolling) : IslandPainterBase(context)
 {
+	internal readonly record struct ClipboardIndexKey(
+		IReadOnlyList<ClipboardEntry> Entries, IReadOnlyList<Snippet> Snippets, ClipFilter Filter,
+		int EntryCount, int SnippetCount)
+	{
+		internal bool Matches(in ClipboardIndexKey other) =>
+			ReferenceEquals(Entries, other.Entries) && ReferenceEquals(Snippets, other.Snippets) &&
+			Filter == other.Filter && EntryCount == other.EntryCount && SnippetCount == other.SnippetCount;
+	}
+
 	private readonly ScrollingPainter _scrolling = scrolling;
 	private static readonly SKColor PinnedMint = new SKColor(99, 230, 190);
 	private readonly List<int> _visibleClipboardIndices = new List<int>();
+	private readonly HashSet<string> _snippetTexts = new HashSet<string>(StringComparer.Ordinal);
+	private ClipboardIndexKey _visibleIndexKey;
+	private bool _visibleIndexKeyValid;
 	private readonly int[] _clipboardFilterCounts = new int[ClipboardCaptureFilter.All.Count];
 	private readonly Dictionary<string, ShelfItem> _shelfItemCache = new Dictionary<string, ShelfItem>();
 	private ClipFilter _lastClipboardFilter;
@@ -52,6 +64,73 @@ internal sealed partial class ClipboardPainter(IIslandPaintContext context, Scro
 			_lastClipboardFilter = filter;
 			_clipboardScrollOffset = float.NaN;
 		}
+		EnsureVisibleClipboardIndices(entries, snippets, filter);
+		ClipboardScrollUnitCount = _visibleClipboardIndices.Count;
+		if (_visibleClipboardIndices.Count == 0)
+		{
+			DrawClipboardEmptyState(canvas, viewport, filter, entries.Count == 0, opacity);
+			return;
+		}
+		if (ClipboardList)
+		{
+			DrawCompactClipboardGrid(canvas, viewport, content, entries, snippets, filter, opacity, pointer);
+			return;
+		}
+		const float cardStride = 122f;
+		VisibleClipboardUnits = Math.Max(1, (int)((viewport.Width + 10f) / cardStride));
+		float targetColumn = Math.Clamp(content.ClipboardScroll, 0f, Math.Max(0, _visibleClipboardIndices.Count - VisibleClipboardUnits));
+		float scrollX = AnimateScrollOffset(ref _clipboardScrollOffset, targetColumn * cardStride);
+		bool canScrollRight = (float)_visibleClipboardIndices.Count * cardStride - 10f - scrollX > viewport.Width + 1f;
+		SKRect clipBounds = new SKRect(viewport.Left - 4f, viewport.Top - 6f, viewport.Right + 4f, viewport.Bottom + 2f);
+		bool fadeEdges = scrollX > 1f || canScrollRight;
+		canvas.Save();
+		canvas.ClipRect(clipBounds);
+		if (fadeEdges)
+			canvas.SaveLayer(clipBounds, null);
+		int firstCardHit = HitRegionCount;
+		SKPoint? cardPointer = IsPointInRect(pointer, clipBounds) ? pointer : null;
+		for (int column = 0; column < _visibleClipboardIndices.Count; column++)
+		{
+			float cardLeft = viewport.Left + (float)column * cardStride - scrollX;
+			if (cardLeft > viewport.Right || cardLeft + 112f < viewport.Left)
+			{
+				continue;
+			}
+			SKRect cardBounds = SKRect.Create(cardLeft, viewport.Top, 112f, viewport.Height);
+			int sourceIndex = _visibleClipboardIndices[column];
+			if (filter == ClipFilter.Snippets)
+			{
+				DrawSnippetCard(canvas, cardBounds, snippets[sourceIndex], sourceIndex, opacity, cardPointer, snippets[sourceIndex].Text == content.ClipboardCopied);
+				continue;
+			}
+			ClipboardEntry entry = entries[sourceIndex];
+			DrawClipboardCard(canvas, cardBounds, entry, sourceIndex, opacity, cardPointer, content.ShelfThumbnail, entry.Text == content.ClipboardCurrent, entry.Text == content.ClipboardCopied, !entry.IsImage && !entry.IsFiles && _snippetTexts.Contains(entry.Text));
+		}
+		ClipHitRegions(firstCardHit, clipBounds);
+		if (fadeEdges)
+		{
+			_scrolling.ApplyHorizontalEdgeFade(canvas, clipBounds, scrollX > 1f, canScrollRight);
+			canvas.Restore();
+		}
+		canvas.Restore();
+		_scrolling.DrawStripNavigation(canvas, viewport, scrollX > 1f, canScrollRight, opacity, pointer);
+	}
+
+	private void EnsureVisibleClipboardIndices(IReadOnlyList<ClipboardEntry> entries, IReadOnlyList<Snippet> snippets, ClipFilter filter)
+	{
+		ClipboardIndexKey key = new(entries, snippets, filter, entries.Count, snippets.Count);
+		if (_visibleIndexKeyValid && _visibleIndexKey.Matches(in key))
+			return;
+		_visibleIndexKey = key;
+		_visibleIndexKeyValid = true;
+		_snippetTexts.Clear();
+		for (int snippetIndex = 0; snippetIndex < snippets.Count; snippetIndex++)
+		{
+			if (snippets[snippetIndex].Text is { } text)
+			{
+				_snippetTexts.Add(text);
+			}
+		}
 		_visibleClipboardIndices.Clear();
 		if (filter == ClipFilter.Snippets)
 		{
@@ -73,50 +152,6 @@ internal sealed partial class ClipboardPainter(IIslandPaintContext context, Scro
 				}
 			}
 		}
-		ClipboardScrollUnitCount = _visibleClipboardIndices.Count;
-		if (_visibleClipboardIndices.Count == 0)
-		{
-			DrawClipboardEmptyState(canvas, viewport, filter, entries.Count == 0, opacity);
-			return;
-		}
-		if (ClipboardList)
-		{
-			DrawCompactClipboardGrid(canvas, viewport, content, entries, snippets, filter, opacity, pointer);
-			return;
-		}
-		const float cardStride = 122f;
-		VisibleClipboardUnits = Math.Max(1, (int)((viewport.Width + 10f) / cardStride));
-		float targetColumn = Math.Clamp(content.ClipboardScroll, 0f, Math.Max(0, _visibleClipboardIndices.Count - VisibleClipboardUnits));
-		float scrollX = AnimateScrollOffset(ref _clipboardScrollOffset, targetColumn * cardStride);
-		bool canScrollRight = (float)_visibleClipboardIndices.Count * cardStride - 10f - scrollX > viewport.Width + 1f;
-		SKRect clipBounds = new SKRect(viewport.Left - 4f, viewport.Top - 6f, viewport.Right + 4f, viewport.Bottom + 2f);
-		canvas.Save();
-		canvas.ClipRect(clipBounds);
-		canvas.SaveLayer(clipBounds, null);
-		int firstCardHit = HitRegionCount;
-		SKPoint? cardPointer = IsPointInRect(pointer, clipBounds) ? pointer : null;
-		for (int column = 0; column < _visibleClipboardIndices.Count; column++)
-		{
-			float cardLeft = viewport.Left + (float)column * cardStride - scrollX;
-			if (cardLeft > viewport.Right || cardLeft + 112f < viewport.Left)
-			{
-				continue;
-			}
-			SKRect cardBounds = SKRect.Create(cardLeft, viewport.Top, 112f, viewport.Height);
-			int sourceIndex = _visibleClipboardIndices[column];
-			if (filter == ClipFilter.Snippets)
-			{
-				DrawSnippetCard(canvas, cardBounds, snippets[sourceIndex], sourceIndex, opacity, cardPointer, snippets[sourceIndex].Text == content.ClipboardCopied);
-				continue;
-			}
-			ClipboardEntry entry = entries[sourceIndex];
-			DrawClipboardCard(canvas, cardBounds, entry, sourceIndex, opacity, cardPointer, content.ShelfThumbnail, entry.Text == content.ClipboardCurrent, entry.Text == content.ClipboardCopied, !entry.IsImage && !entry.IsFiles && snippets.Any((Snippet snippet) => snippet.Text == entry.Text));
-		}
-		ClipHitRegions(firstCardHit, clipBounds);
-		_scrolling.ApplyHorizontalEdgeFade(canvas, clipBounds, scrollX > 1f, canScrollRight);
-		canvas.Restore();
-		canvas.Restore();
-		_scrolling.DrawStripNavigation(canvas, viewport, scrollX > 1f, canScrollRight, opacity, pointer);
 	}
 
 	private void DrawClipboardFilterBar(SKCanvas canvas, float left, float right, float centerY, IReadOnlyList<ClipboardEntry> entries, ClipFilter filter, float opacity, SKPoint? pointer)

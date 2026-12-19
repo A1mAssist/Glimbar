@@ -10,6 +10,7 @@ using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.Shelf;
 using Glimbar.App.Runtime;
+using Glimbar.Core.Common;
 using Glimbar.Platform.Windows;
 using Glimbar.Scene;
 using Glimbar.Services;
@@ -20,6 +21,8 @@ namespace Glimbar.App.Features.Activity;
 
 internal sealed class LiveActivityCoordinator
 {
+	private const double BackgroundMaintenanceSeconds = 0.25;
+
 	private readonly RuntimeSettingsStore _settingsStore;
 	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly AudioCoordinator _audio;
@@ -36,6 +39,7 @@ internal sealed class LiveActivityCoordinator
 	private readonly float _hudSeconds;
 	private readonly DownloadFolderWatcher _downloadFolderWatcher = new DownloadFolderWatcher();
 	private readonly CameraCaptureService _cameraCaptureService = new CameraCaptureService();
+	private readonly MaintenanceCadence _maintenance = new(BackgroundMaintenanceSeconds);
 	private bool? _previousMicMuted;
 	private bool _mutedMicNoticeShown;
 
@@ -85,15 +89,19 @@ internal sealed class LiveActivityCoordinator
 
 	internal bool NeedsDownloadPolling() => _downloadFolderWatcher.NeedsPolling();
 
-	internal void Tick(double nowSeconds)
+	internal void Tick(double nowSeconds, bool invalidated = false)
 	{
-		_downloadFolderWatcher.PollDownloads();
-		_backgroundServices.PollExports();
 		_audio.ObserveCallActivity(nowSeconds);
 		WarnMicrophoneInUse();
-		_backgroundServices.UpdateCurrentEventText(nowSeconds);
-		_backgroundServices.TickSystemServices(nowSeconds);
-		_agents.Tick(nowSeconds);
+		_backgroundServices.TickSystemServices(nowSeconds, invalidated);
+		bool maintenanceDue = _maintenance.Consume(nowSeconds, invalidated);
+		if (maintenanceDue)
+		{
+			_downloadFolderWatcher.PollDownloads();
+			_backgroundServices.PollExports();
+			_backgroundServices.UpdateCurrentEventText(nowSeconds);
+			_agents.Tick(nowSeconds);
+		}
 		bool callActive = _settingsStore.Current.ShowCallActivity && _audio.IsCallSessionActive;
 		bool recordingActive = DemoEnvironment.Recording || _capture.IsRecordingActivityVisible;
 		bool agentActive = _agents.HasNonIdleAgentSession();

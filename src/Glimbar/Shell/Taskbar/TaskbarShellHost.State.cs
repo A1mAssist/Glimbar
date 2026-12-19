@@ -23,8 +23,9 @@ namespace Glimbar.Shell.Taskbar;
 internal sealed partial class TaskbarShellHost
 {
 	private const long FullShellRefreshIntervalMs = 300000L;
-	private const long TrayReconcileIntervalMs = 30000L;
-	private const long TrayVisibilityWatchIntervalMs = 60000L;
+	// Tray collection changes and the registry watch drive refreshes; these are fallbacks.
+	private const long TrayReconcileIntervalMs = 300000L;
+	private const long TrayVisibilityWatchIntervalMs = 300000L;
 	private const long TrayVisibilityFallbackIntervalMs = 5000L;
 	private const int MetadataCacheLimit = 512;
 	private const int ChangeDelayMilliseconds = 40;
@@ -49,6 +50,7 @@ internal sealed partial class TaskbarShellHost
 		if (_notificationArea != null && ReferenceEquals(sender, _notificationArea.TrayIcons))
 		{
 			_trayDirty = true;
+			_reconcileTrayDue = true;
 		}
 		else if (ShellTasks != null && ReferenceEquals(sender, ShellTasks.GroupedWindows))
 		{

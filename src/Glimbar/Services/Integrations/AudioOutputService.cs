@@ -49,7 +49,7 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 
 	private int _scanIntervalMilliseconds = _activeScanIntervalMilliseconds;
 
-	private List<MMDevice> _devices = new List<MMDevice>();
+	private List<OutputEndpoint> _devices = new List<OutputEndpoint>();
 
 	private readonly HashSet<string> _knownDeviceIds = new HashSet<string>();
 
@@ -63,7 +63,7 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 
 	private readonly Dictionary<string, float> _peakLevels = new Dictionary<string, float>();
 
-	private MMDevice? _playingDevice;
+	private OutputEndpoint? _playingDevice;
 
 	private double _nextScanAt;
 
@@ -82,6 +82,64 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 	private LogKindStat _popupLogStat = LogKindStat.Create(10.0);
 
 	private volatile string _defaultDeviceName = "the default output";
+
+	private string _defaultDeviceId = "";
+
+	// NAudio asks Windows for the device id and name properties on every read; keep them once per endpoint.
+	private sealed class OutputEndpoint
+	{
+		private string? _friendlyName;
+
+		private string? _deviceFriendlyName;
+
+		public MMDevice Device { get; }
+
+		public string Id { get; }
+
+		public OutputEndpoint(MMDevice device)
+		{
+			Device = device;
+			Id = device.ID;
+		}
+
+		public string FriendlyName
+		{
+			get
+			{
+				if (_friendlyName is null)
+				{
+					try
+					{
+						_friendlyName = Device.FriendlyName;
+					}
+					catch (Exception)
+					{
+						return "another output";
+					}
+				}
+				return _friendlyName;
+			}
+		}
+
+		public string? DeviceFriendlyName
+		{
+			get
+			{
+				if (_deviceFriendlyName is null)
+				{
+					try
+					{
+						_deviceFriendlyName = Device.DeviceFriendlyName;
+					}
+					catch (Exception)
+					{
+						return null;
+					}
+				}
+				return _deviceFriendlyName;
+			}
+		}
+	}
 
 	public event Action? VolumePopupRequested;
 
@@ -149,6 +207,7 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 				_defaultDevice = _deviceEnumerator?.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
 				if (_defaultDevice == null)
 				{
+					_defaultDeviceId = "";
 					return;
 				}
 				AudioEndpointVolume audioEndpointVolume = _defaultDevice.AudioEndpointVolume;
@@ -157,6 +216,7 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 				_defaultDeviceName = GetFriendlyName(_defaultDevice);
 				_playingDevice = null;
 				string deviceId = _defaultDevice.ID;
+				_defaultDeviceId = deviceId;
 				VolumeReading reading = ReadVolume(_defaultDevice);
 				lock (_readoutLock)
 				{
@@ -277,7 +337,7 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 			}
 			try
 			{
-				return (_playingDevice ?? _defaultDevice)?.AudioMeterInformation.MasterPeakValue ?? 0f;
+				return (_playingDevice?.Device ?? _defaultDevice)?.AudioMeterInformation.MasterPeakValue ?? 0f;
 			}
 			catch (Exception)
 			{
@@ -320,7 +380,8 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 		{
 			try
 			{
-				MMDevice? targetDevice = _playingDevice ?? _defaultDevice;
+				OutputEndpoint? playing = _playingDevice;
+				MMDevice? targetDevice = playing?.Device ?? _defaultDevice;
 				if (targetDevice != null)
 				{
 					targetDevice.AudioEndpointVolume.NotificationGuid = _notificationGuid;
@@ -329,7 +390,7 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 					{
 						targetDevice.AudioEndpointVolume.Mute = false;
 					}
-					if (targetDevice != _defaultDevice)
+					if (playing != null)
 					{
 						ApplyPlayingDevice(targetDevice);
 					}
@@ -357,12 +418,13 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 		{
 			try
 			{
-				MMDevice? targetDevice = _playingDevice ?? _defaultDevice;
+				OutputEndpoint? playing = _playingDevice;
+				MMDevice? targetDevice = playing?.Device ?? _defaultDevice;
 				if (targetDevice != null)
 				{
 					targetDevice.AudioEndpointVolume.NotificationGuid = _notificationGuid;
 					targetDevice.AudioEndpointVolume.Mute = !targetDevice.AudioEndpointVolume.Mute;
-					if (targetDevice != _defaultDevice)
+					if (playing != null)
 					{
 						ApplyPlayingDevice(targetDevice);
 					}
@@ -390,17 +452,26 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 		{
 			return;
 		}
+		if (Interlocked.Exchange(ref _deviceScanInProgress, 1) != 0)
+		{
+			return;
+		}
 		_nextScanAt = nowSeconds + Volatile.Read(ref _scanIntervalMilliseconds) / 1000.0;
-		if (Interlocked.Exchange(ref _deviceScanInProgress, 1) == 0)
-			QueueDeviceScan(nowSeconds, keepShowingDefault);
+		QueueDeviceScan(nowSeconds, keepShowingDefault);
 	}
 
 	private void QueueDeviceScan(double nowSeconds, bool keepShowingDefault)
 	{
 		SoundDispatcher.Instance.Enqueue("a look at the outputs", () =>
 		{
-			Volatile.Write(ref _deviceScanInProgress, 0);
-			RefreshDevices(nowSeconds, keepShowingDefault);
+			try
+			{
+				RefreshDevices(nowSeconds, keepShowingDefault);
+			}
+			finally
+			{
+				Volatile.Write(ref _deviceScanInProgress, 0);
+			}
 		});
 	}
 
@@ -422,25 +493,26 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 				{
 					ReloadDeviceList(nowSeconds, nowSeconds >= _nextDeviceRefreshAt);
 				}
-				string defaultDeviceId = _defaultDevice.ID;
+				string defaultDeviceId = _defaultDeviceId;
 				Dictionary<string, float> peakLevels = _peakLevels;
 				peakLevels.Clear();
 				bool anyAudible = false;
-				foreach (MMDevice endpoint in _devices)
+				foreach (OutputEndpoint endpoint in _devices)
 				{
+					string endpointId = endpoint.Id;
 					try
 					{
-						peakLevels[endpoint.ID] = endpoint.AudioMeterInformation.MasterPeakValue;
+						peakLevels[endpointId] = endpoint.Device.AudioMeterInformation.MasterPeakValue;
 					}
 					catch (Exception)
 					{
-						_knownDeviceIds.Add(endpoint.ID);
+						_knownDeviceIds.Add(endpointId);
 						_needsDeviceRefresh = true;
 						continue;
 					}
-					if (peakLevels[endpoint.ID] > 0.001f)
+					if (peakLevels[endpointId] > 0.001f)
 					{
-						_lastAudibleAt[endpoint.ID] = nowSeconds;
+						_lastAudibleAt[endpointId] = nowSeconds;
 						anyAudible = true;
 					}
 				}
@@ -459,15 +531,15 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 				Volatile.Write(ref _scanIntervalMilliseconds,
 					(int)Math.Round((keepShowingDefault || recentlyAudible ? _activeScanIntervalSeconds : _quietScanIntervalSeconds) * 1000.0));
 				string? selectedId = ChooseDevice(defaultDeviceId, peakLevels, nowSeconds);
-				MMDevice? selected = FindDeviceById(selectedId);
+				OutputEndpoint? selected = FindDeviceById(selectedId);
 				if (selected == _playingDevice)
 				{
 					if (_playingDevice is { } playing)
 					{
-						VolumeReading reading = ReadVolume(playing);
+						VolumeReading reading = ReadVolume(playing.Device);
 						ApplyReadoutChange(readout => readout.ApplyTargetReading(reading, keepShowingDefault), "the playing output looked at", loggedReadout =>
 						{
-							string name = GetFriendlyName(playing);
+							string name = playing.FriendlyName;
 							return (Kind: "read-" + name, Line: $"\"{name}\" (the output that plays) was changed by a program or Windows: {FormatVolume(loggedReadout.Target)} -> {FormatVolume(reading)}");
 						});
 					}
@@ -475,9 +547,9 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 				else
 				{
 					_playingDevice = selected;
-					AppLogger.Log(selected is null ? "Volume: the slider moves the default output again" : $"Volume: the default output is quiet and \"{GetFriendlyName(selected)}\" plays; the slider moves that one");
-					string? playingId = selected?.ID;
-					VolumeReading reading = ReadVolume(selected ?? _defaultDevice);
+					AppLogger.Log(selected is null ? "Volume: the slider moves the default output again" : $"Volume: the default output is quiet and \"{selected.FriendlyName}\" plays; the slider moves that one");
+					string? playingId = selected?.Id;
+					VolumeReading reading = ReadVolume(selected?.Device ?? _defaultDevice);
 					ApplyReadoutChange(readout => readout.SelectTargetOutput(playingId, reading), "the slider took up another output");
 				}
 			}
@@ -519,12 +591,12 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 		string? candidateId;
 		while (true)
 		{
-			candidateId = MicrophoneDetector.ChooseDevice(defaultId, _lastAudibleAt, levels, _playingDevice?.ID, nowSeconds, _rejectedDeviceIds);
+			candidateId = MicrophoneDetector.ChooseDevice(defaultId, _lastAudibleAt, levels, _playingDevice?.Id, nowSeconds, _rejectedDeviceIds);
 			if (candidateId == null || !_reportedDeviceIds.Add(candidateId))
 			{
 				return candidateId;
 			}
-			MMDevice? candidate = FindDeviceById(candidateId);
+			OutputEndpoint? candidate = FindDeviceById(candidateId);
 			if (candidate == null || !IsMicrophoneOutput(candidate))
 			{
 				break;
@@ -548,22 +620,23 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 		{
 			return;
 		}
-		Dictionary<string, MMDevice> reusableDevices = (force ? new Dictionary<string, MMDevice>() : _devices.Where((MMDevice device) => !_knownDeviceIds.Contains(device.ID)).ToDictionary((MMDevice device) => device.ID));
-		List<MMDevice> activeDevices = new List<MMDevice>();
+		Dictionary<string, OutputEndpoint> reusableDevices = (force ? new Dictionary<string, OutputEndpoint>() : _devices.Where((OutputEndpoint device) => !_knownDeviceIds.Contains(device.Id)).ToDictionary((OutputEndpoint device) => device.Id));
+		List<OutputEndpoint> activeDevices = new List<OutputEndpoint>();
 		foreach (MMDevice endpoint in _deviceEnumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
 		{
-			if (!reusableDevices.Remove(endpoint.ID, out var existingDevice))
+			OutputEndpoint fresh = new OutputEndpoint(endpoint);
+			if (!reusableDevices.Remove(fresh.Id, out var existingDevice))
 			{
-				activeDevices.Add(endpoint);
+				activeDevices.Add(fresh);
 				continue;
 			}
 			DisposeDevice(endpoint);
 			activeDevices.Add(existingDevice);
 		}
-		string? playingDeviceId = _playingDevice?.ID;
-		foreach (MMDevice removedDevice in _devices.Except(activeDevices))
+		string? playingDeviceId = _playingDevice?.Id;
+		foreach (OutputEndpoint removedDevice in _devices.Except(activeDevices))
 		{
-			DisposeDevice(removedDevice);
+			DisposeDevice(removedDevice.Device);
 		}
 		_devices = activeDevices;
 		_playingDevice = FindDeviceById(playingDeviceId);
@@ -571,15 +644,15 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 		_nextDeviceRefreshAt = nowSeconds + 300.0;
 	}
 
-	private MMDevice? FindDeviceById(string? deviceId)
+	private OutputEndpoint? FindDeviceById(string? deviceId)
 	{
 		if (deviceId is null)
 		{
 			return null;
 		}
-		foreach (MMDevice device in _devices)
+		foreach (OutputEndpoint device in _devices)
 		{
-			if (device.ID == deviceId)
+			if (device.Id == deviceId)
 			{
 				return device;
 			}
@@ -587,23 +660,15 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 		return null;
 	}
 
-	private bool IsMicrophoneOutput(MMDevice device)
+	private bool IsMicrophoneOutput(OutputEndpoint device)
 	{
-		string text = GetFriendlyName(device);
-		string? deviceName;
-		try
-		{
-			deviceName = device.DeviceFriendlyName;
-		}
-		catch (Exception)
-		{
-			deviceName = null;
-		}
+		string text = device.FriendlyName;
+		string? deviceName = device.DeviceFriendlyName;
 		if (!MicrophoneDetector.IsMicrophone(text, deviceName))
 		{
 			return false;
 		}
-		if (_reportedMicrophoneIds.Add(device.ID))
+		if (_reportedMicrophoneIds.Add(device.Id))
 		{
 			AppLogger.Log("Volume: \"" + text + "\" carries a microphone; it never takes the slider");
 		}
@@ -681,11 +746,11 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 					_defaultDevice.AudioEndpointVolume.OnVolumeNotification -= OnVolumeNotification;
 					_defaultDevice.Dispose();
 				}
-				foreach (MMDevice item in _devices)
+				foreach (OutputEndpoint item in _devices)
 				{
-					DisposeDevice(item);
+					DisposeDevice(item.Device);
 				}
-				_devices = new List<MMDevice>();
+				_devices = new List<OutputEndpoint>();
 				_playingDevice = null;
 				_deviceEnumerator?.UnregisterEndpointNotificationCallback(this);
 				_deviceEnumerator?.Dispose();

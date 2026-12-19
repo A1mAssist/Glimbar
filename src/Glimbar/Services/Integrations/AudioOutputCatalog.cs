@@ -93,7 +93,9 @@ internal static class AudioOutputCatalog
 			{
 				using (endpoint)
 				{
-					devices.Add(new AudioOutput(endpoint.ID, StripDeviceSuffix(endpoint.FriendlyName), endpoint.ID == defaultId, endpoint.FriendlyName));
+					string id = endpoint.ID;
+					string friendlyName = endpoint.FriendlyName;
+					devices.Add(new AudioOutput(id, StripDeviceSuffix(friendlyName), id == defaultId, friendlyName));
 				}
 			}
 			return devices.OrderBy((AudioOutput output) => output.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();

@@ -23,8 +23,8 @@ internal sealed class AmbiencePainter(IIslandPaintContext context) : IslandPaint
 
 	private static readonly SKPath SparklePath = CreateSparklePath();
 	private static readonly float[] PeachGlowStops = [0f, 0.65f, 1f];
-	private const int MaxCachedPeachGlowShaders = 2048;
-	private readonly Dictionary<(float Radius, SKColor Color, byte Alpha), SKShader> _peachGlowShaders = new();
+	private const int MaxCachedPeachGlowShaders = 64;
+	private readonly Dictionary<(float Radius, SKColor Color), SKShader> _peachGlowShaders = new();
 	private SKRect _garlandAnchorBounds;
 	private float _garlandAnchorRadius;
 	private float _garlandAnchorFlare;
@@ -143,20 +143,20 @@ internal sealed class AmbiencePainter(IIslandPaintContext context) : IslandPaint
 				float radius = 18f + 16f * GetParticleRandomFraction(i * 23 + 7);
 				SKColor color = GetParticleRandomFraction(i * 2 + 9) > 0.5f ? new SKColor(255, 179, 138) : new SKColor(255, 214, 168);
 				byte alpha = (byte)((68f + 24f * MathF.Sin(field.Time * 0.7f + i * 1.3f)) * opacity);
-				if (!_peachGlowShaders.TryGetValue((radius, color, alpha), out SKShader? shader))
+				if (!_peachGlowShaders.TryGetValue((radius, color), out SKShader? shader))
 				{
 					if (_peachGlowShaders.Count >= MaxCachedPeachGlowShaders)
 						DisposePeachGlowShaders();
 					shader = SKShader.CreateRadialGradient(SKPoint.Empty, radius,
-						[color.WithAlpha(alpha), color.WithAlpha((byte)(alpha / 3)), color.WithAlpha(0)],
+						[color, color.WithAlpha((byte)(color.Alpha / 3)), color.WithAlpha(0)],
 						PeachGlowStops, SKShaderTileMode.Clamp);
-					_peachGlowShaders[(radius, color, alpha)] = shader;
+					_peachGlowShaders[(radius, color)] = shader;
 				}
 				int saveCount = canvas.Save();
 				try
 				{
 					canvas.Translate(x, y);
-					_fillPaint.Color = SKColors.White;
+					_fillPaint.Color = SKColors.White.WithAlpha(alpha);
 					_fillPaint.Shader = shader;
 					canvas.DrawCircle(0f, 0f, radius, _fillPaint);
 				}

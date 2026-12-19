@@ -149,7 +149,12 @@ internal sealed partial class TaskbarShellHost
 			bool ownsPrimaryTray = OwnsPrimaryTrayWindow();
 			bool imported = !ownsPrimaryTray && ImportExplorerTrayIconsNow();
 			_explorerTrayRefreshAttempt = ownsPrimaryTray || imported ? 0 : Math.Min(_explorerTrayRefreshAttempt + 1, 5);
-			ScheduleExplorerTrayRefresh(TimeSpan.FromSeconds(TrayExplorerRefreshPolicy.GetNextDelaySeconds(_explorerTrayRefreshAttempt)));
+			// A self-owned tray needs no polling; the Explorer import path still refreshes every 2 s.
+			double? nextDelaySeconds = TrayExplorerRefreshPolicy.GetNextDelaySeconds(ownsPrimaryTray, imported, _explorerTrayRefreshAttempt);
+			if (nextDelaySeconds.HasValue)
+			{
+				ScheduleExplorerTrayRefresh(TimeSpan.FromSeconds(nextDelaySeconds.Value));
+			}
 		};
 		_explorerTrayRefreshTimer.Start();
 	}

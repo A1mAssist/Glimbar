@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Glimbar.App;
+using Glimbar.Core.Devices;
 using Glimbar.Platform.Interop;
+using Windows.Devices.Enumeration;
 
 namespace Glimbar.Services.Integrations;
 
@@ -11,9 +13,9 @@ public sealed partial class ControllerBatteryService : IDisposable
 {
 	private const string _razerVendorId = "1532";
 
-	private static readonly TimeSpan _initialDelay = TimeSpan.FromSeconds(8L);
+	private const string _hidInterfaceSelector = "System.Devices.InterfaceClassGuid:=\"{4d1e55b2-f16f-11cf-88cb-001111000030}\" AND System.Devices.InterfaceEnabled:=System.StructuredQueryType.Boolean#True";
 
-	private static readonly TimeSpan _scanInterval = TimeSpan.FromMinutes(2L);
+	private static readonly TimeSpan _initialDelay = TimeSpan.FromSeconds(8L);
 
 	private static readonly TimeSpan _staleProbeAge = TimeSpan.FromMinutes(30L);
 
@@ -25,6 +27,12 @@ public sealed partial class ControllerBatteryService : IDisposable
 
 	private IReadOnlyList<BluetoothDeviceInfo> _lastDevices = Array.Empty<BluetoothDeviceInfo>();
 
+	private DeviceWatcher? _deviceWatcher;
+	private DateTime _nextScheduledScanAt = DateTime.MaxValue;
+	private DateTime? _requestedScanAt;
+	private double _lastScanStartedSeconds = double.NegativeInfinity;
+	private double _lastScanCompletedSeconds = double.NegativeInfinity;
+	private double _lastViewerSeconds = double.NegativeInfinity;
 	private bool _started;
 	private bool _stopped;
 
@@ -36,6 +44,15 @@ public sealed partial class ControllerBatteryService : IDisposable
 	{
 		lock (_gate)
 		{
+			if (_started && !_stopped)
+			{
+				double now = NowSeconds;
+				if (ControllerBatteryScanPolicy.ShouldRefreshForViewer(now, _lastViewerSeconds, _lastScanCompletedSeconds))
+				{
+					RequestScanLocked(DateTime.UtcNow);
+				}
+				_lastViewerSeconds = now;
+			}
 			return _lastDevices;
 		}
 	}
@@ -47,41 +64,125 @@ public sealed partial class ControllerBatteryService : IDisposable
 		lock (_gate)
 		{
 			if (_started || _stopped) return;
-			new Thread(() => WorkerLoop(initialDelay, scan))
+			_started = true;
+			_nextScheduledScanAt = DateTime.UtcNow + initialDelay;
+			new Thread(() => WorkerLoop(scan))
 			{
 				IsBackground = true,
 				Name = "Dongle batteries"
 			}.Start();
-			_started = true;
+		}
+		StartDeviceWatcher();
+	}
+
+	private void StartDeviceWatcher()
+	{
+		try
+		{
+			DeviceWatcher? watcher = DeviceInformation.CreateWatcher(_hidInterfaceSelector);
+			watcher.Added += (_, _) => RequestScanFromDeviceEvent();
+			watcher.Removed += (_, _) => RequestScanFromDeviceEvent();
+			lock (_gate)
+			{
+				if (_stopped)
+				{
+					watcher = null;
+				}
+				else
+				{
+					_deviceWatcher = watcher;
+				}
+			}
+			watcher?.Start();
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Controller batteries: device watch: " + exception.Message);
 		}
 	}
 
-	private void WorkerLoop(TimeSpan delay, Func<IReadOnlyList<BluetoothDeviceInfo>> scan)
+	private void RequestScanFromDeviceEvent()
 	{
+		lock (_gate)
+		{
+			// The watcher reports every interface once at startup; the first scan
+			// already covers those, so only real changes after it starts count.
+			if (_stopped || !_started || _lastScanStartedSeconds == double.NegativeInfinity) return;
+			_requestedScanAt = DateTime.UtcNow + TimeSpan.FromSeconds(ControllerBatteryScanPolicy.DeviceEventCoalesceSeconds);
+			Monitor.PulseAll(_gate);
+		}
+	}
+
+	private void RequestScanLocked(DateTime dueAtUtc)
+	{
+		if (_requestedScanAt is null || dueAtUtc < _requestedScanAt.Value)
+		{
+			_requestedScanAt = dueAtUtc;
+			Monitor.PulseAll(_gate);
+		}
+	}
+
+	private static double NowSeconds => (double)Environment.TickCount64 / 1000.0;
+
+	private void WorkerLoop(Func<IReadOnlyList<BluetoothDeviceInfo>> scan)
+	{
+		int emptyScans = 0;
 		while (true)
 		{
 			lock (_gate)
 			{
-				if (!_stopped) Monitor.Wait(_gate, delay);
+				while (!_stopped)
+				{
+					DateTime due = _nextScheduledScanAt;
+					bool byRequest = false;
+					if (_requestedScanAt is DateTime requested && requested < due)
+					{
+						due = requested;
+						byRequest = true;
+					}
+					TimeSpan wait = due - DateTime.UtcNow;
+					if (wait <= TimeSpan.Zero)
+					{
+						if (byRequest)
+							_requestedScanAt = null;
+						break;
+					}
+					Monitor.Wait(_gate, wait);
+				}
 				if (_stopped) return;
 			}
-			delay = _scanInterval;
+			lock (_gate)
+			{
+				_lastScanStartedSeconds = NowSeconds;
+			}
 			try
 			{
 				var devices = scan();
 				lock (_gate)
 				{
 					if (_stopped) return;
-					if (_lastDevices.SequenceEqual(devices)) continue;
-					_lastDevices = devices;
-					// Keep publication and notification atomic with Dispose so no callback can
-					// begin after shutdown has returned. Scanning itself stays outside the lock.
-					DevicesChanged?.Invoke();
+					_lastScanCompletedSeconds = NowSeconds;
+					if (!_lastDevices.SequenceEqual(devices))
+					{
+						_lastDevices = devices;
+						// Keep publication and notification atomic with Dispose so no callback can
+						// begin after shutdown has returned. Scanning itself stays outside the lock.
+						DevicesChanged?.Invoke();
+					}
+					emptyScans = devices.Count > 0 ? 0 : Math.Min(emptyScans + 1, 100);
+					_nextScheduledScanAt = DateTime.UtcNow + TimeSpan.FromSeconds(ControllerBatteryScanPolicy.GetNextDelaySeconds(devices.Count, emptyScans));
 				}
 			}
 			catch (Exception exception)
 			{
 				AppLogger.Log("Dongle batteries: " + exception.Message);
+				lock (_gate)
+				{
+					if (_stopped) return;
+					_lastScanCompletedSeconds = NowSeconds;
+					emptyScans = Math.Min(emptyScans + 1, 100);
+					_nextScheduledScanAt = DateTime.UtcNow + TimeSpan.FromSeconds(ControllerBatteryScanPolicy.GetNextDelaySeconds(0, emptyScans));
+				}
 			}
 		}
 	}
@@ -140,12 +241,26 @@ public sealed partial class ControllerBatteryService : IDisposable
 
 	public void Dispose()
 	{
-		// A hardware read may outlast shutdown. Wake an idle worker and let an
-		// in-flight scan finish without waiting for it or publishing its result.
+		DeviceWatcher? watcher;
 		lock (_gate)
 		{
+			// A hardware read may outlast shutdown. Wake an idle worker and let an
+			// in-flight scan finish without waiting for it or publishing its result.
 			_stopped = true;
+			watcher = _deviceWatcher;
+			_deviceWatcher = null;
 			Monitor.PulseAll(_gate);
+		}
+		if (watcher != null)
+		{
+			try
+			{
+				watcher.Stop();
+			}
+			catch (Exception exception)
+			{
+				AppLogger.Log("Controller batteries: device watch stop: " + exception.Message);
+			}
 		}
 	}
 }

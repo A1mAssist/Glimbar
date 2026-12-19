@@ -385,13 +385,12 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	public void ClearMediaSpectrum() => _painters.Media.ClearMediaSpectrum();
 	public void BeginTrackTransition(int direction) => _painters.Media.BeginTrackTransition(direction);
 	public void SetMediaSnapshot(MediaSnapshot media, SKImage? artwork) => _painters.Media.SetMediaSnapshot(media, artwork);
-	internal float MeasureCompactMediaWidth(MediaSnapshot media) => _painters.Media.MeasureCompactPillWidth(media);
 
 	private MediaPaintState CreateMediaPaintState(CardPanelController controller)
 	{
 		var artworkAnchor = controller.ArtworkAnchor;
 		return new MediaPaintState(controller.Mode, controller.CurrentPanel, controller.CompactOpacity,
-			controller.ExpandedOpacity, controller.TitleInPill, controller.CompactArtworkInset,
+			controller.ExpandedOpacity, controller.TitleInPill, controller.CompactArtworkInset, controller.CompactMediaTitleWidth,
 			new SKPoint(artworkAnchor.X, artworkAnchor.Y), controller.ArtworkSize, controller.ArtworkRadius,
 			GetNotchFlare(controller), _cornerRoundness, _lightSurface);
 	}

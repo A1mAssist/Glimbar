@@ -30,9 +30,6 @@ internal sealed partial class WindowChromeService : IDisposable
 	[DllImport("dwmapi.dll", EntryPoint = "DwmSetWindowAttribute")]
 	private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int valueSize);
 
-	internal static int SetDwmAttribute(nint hwnd, int attribute, ref int value, int valueSize) =>
-		DwmSetWindowAttribute(hwnd, attribute, ref value, valueSize);
-
 	internal void TryDragWindow(Window window)
 	{
 		try
@@ -51,18 +48,7 @@ internal sealed partial class WindowChromeService : IDisposable
 
 	internal void ConfigureDialogWindow(Window window, FrameworkElement content, double radius, bool resizable, bool useLiquidGlass = false, bool useCustomCorners = false, bool transparentSurface = false)
 	{
-		_theme.ApplyWindowThemeResources(window);
-		window.UseLayoutRounding = true;
-		window.SnapsToDevicePixels = true;
-		window.ResizeMode = (resizable ? ResizeMode.CanResize : ResizeMode.NoResize);
-		double scale = ClampWindowScale(window, _theme.UiScale);
-		TextOptions.SetTextFormattingMode(window, TextFormattingMode.Ideal);
-		TextOptions.SetTextRenderingMode(window, TextRenderingMode.ClearType);
-		if (scale > 1.001)
-		{
-			content.LayoutTransform = new ScaleTransform(scale, scale);
-			ApplyWindowScale(window, scale);
-		}
+		PrepareDialogWindow(window, content, resizable);
 		if (transparentSurface)
 		{
 			// A WPF-drawn card keeps the frame, border, shadow and page in one visual,
@@ -81,6 +67,33 @@ internal sealed partial class WindowChromeService : IDisposable
 		else
 		{
 			ConfigureTransparentWindow(window, content, radius, resizable);
+		}
+	}
+
+	internal void ConfigureTransparentPopup(Window window, FrameworkElement content)
+	{
+		PrepareDialogWindow(window, content, resizable: false);
+		EnsureLoadedClassHandler();
+		window.ContentRendered += (_, _) => EnableClearType(window);
+		window.WindowStyle = WindowStyle.None;
+		window.AllowsTransparency = true;
+		window.Background = Brushes.Transparent;
+		window.Content = content;
+	}
+
+	private void PrepareDialogWindow(Window window, FrameworkElement content, bool resizable)
+	{
+		_theme.ApplyWindowThemeResources(window);
+		window.UseLayoutRounding = true;
+		window.SnapsToDevicePixels = true;
+		window.ResizeMode = (resizable ? ResizeMode.CanResize : ResizeMode.NoResize);
+		double scale = ClampWindowScale(window, _theme.UiScale);
+		TextOptions.SetTextFormattingMode(window, TextFormattingMode.Ideal);
+		TextOptions.SetTextRenderingMode(window, TextRenderingMode.ClearType);
+		if (scale > 1.001)
+		{
+			content.LayoutTransform = new ScaleTransform(scale, scale);
+			ApplyWindowScale(window, scale);
 		}
 	}
 

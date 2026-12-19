@@ -5,8 +5,7 @@ namespace Glimbar.Shell.Taskbar;
 
 public sealed partial class TaskbarOverlayRenderer
 {
-	private static readonly float[] AttentionGlowStops = [0f, 1f];
-	private readonly SKColor[] _attentionGlowColors = new SKColor[2];
+	private static readonly Lazy<SKImage?> AttentionGlowImage = new(CreateAttentionGlowImage);
 	private SKPaint? _attentionGlowPaint;
 	private const float AttentionPulseRate = 0.4f;
 	private const float AttentionStartPhase = 0.25f;
@@ -86,24 +85,37 @@ public sealed partial class TaskbarOverlayRenderer
 	{
 		// A soft amber bloom behind the icon makes the pulse feel like light
 		// coming from the app rather than a rectangle flashing at it.
+		if (AttentionGlowImage.Value is not { } glow)
+		{
+			return;
+		}
 		float center = iconBounds.MidX;
 		float middle = iconBounds.MidY;
 		float radius = iconBounds.Width * (0.9f + 0.35f * pulse);
-		_attentionGlowColors[0] = AttentionColor.WithAlpha((byte)MathF.Round(46f * pulse));
-		_attentionGlowColors[1] = AttentionColor.WithAlpha(0);
-		var gradient = SKShader.CreateRadialGradient(
-			new SKPoint(center, middle),
-			radius,
-			_attentionGlowColors,
-			AttentionGlowStops,
-			SKShaderTileMode.Clamp);
-		using (gradient)
+		_attentionGlowPaint ??= new SKPaint { IsAntialias = true };
+		_attentionGlowPaint.Color = SKColors.White.WithAlpha((byte)MathF.Round(46f * pulse));
+		var area = SKRect.Create(center - radius, middle - radius, radius * 2f, radius * 2f);
+		canvas.DrawImage(glow, area, new SKSamplingOptions(SKFilterMode.Linear), _attentionGlowPaint);
+	}
+
+	private static SKImage? CreateAttentionGlowImage()
+	{
+		const int size = 128;
+		using SKSurface? surface = SKSurface.Create(new SKImageInfo(size, size, SKColorType.Bgra8888, SKAlphaType.Premul));
+		if (surface == null)
 		{
-			_attentionGlowPaint ??= new SKPaint { IsAntialias = true };
-			_attentionGlowPaint.Shader = gradient;
-			var area = SKRect.Create(center - radius, middle - radius, radius * 2f, radius * 2f);
-			canvas.DrawRect(area, _attentionGlowPaint);
-			_attentionGlowPaint.Shader = null;
+			return null;
 		}
+		SKCanvas canvas = surface.Canvas;
+		canvas.Clear(SKColors.Transparent);
+		using SKShader shader = SKShader.CreateRadialGradient(
+			new SKPoint(size / 2f, size / 2f),
+			size / 2f,
+			[AttentionColor.WithAlpha(255), AttentionColor.WithAlpha(0)],
+			[0f, 1f],
+			SKShaderTileMode.Clamp);
+		using var paint = new SKPaint { IsAntialias = true, Shader = shader };
+		canvas.DrawRect(SKRect.Create(0f, 0f, size, size), paint);
+		return surface.Snapshot();
 	}
 }

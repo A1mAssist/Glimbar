@@ -21,6 +21,12 @@ public sealed partial class TaskbarOverlayRenderer
 	private bool _volumeTargetMuted;
 	private int _batteryLabelPercent = int.MinValue;
 	private string _batteryLabel = "";
+	private readonly record struct QuickSlotCacheKey(
+		QuickStatus Status, bool Vertical, bool LightSurface, bool Chroma, SKColor Pill,
+		float SlotWidth, float Height, float RenderScale, float ScaleBucket,
+		float VolumeSilent, float VolumeHigh, int FontEpoch);
+	private SKImage? _quickSlotImage;
+	private QuickSlotCacheKey? _quickSlotKey;
 
 	private SKColor StatusColor => _lightSurface ? new SKColor(28, 28, 30) : SKColors.White;
 
@@ -55,14 +61,67 @@ public sealed partial class TaskbarOverlayRenderer
 	{
 		if (!(slotWidth > 0f) || bounds.Width <= slotWidth + 0.01f)
 		{
-			DrawQuickStatus(canvas, bounds, status);
+			DrawQuickSlotContent(canvas, SKRect.Create(bounds.MidX - slotWidth / 2f, bounds.Top, slotWidth, bounds.Height), status, slotWidth, 1f);
 			return;
 		}
 		float scale = bounds.Width / slotWidth;
 		using var restore = new CanvasState(canvas);
 		canvas.Scale(scale, scale, bounds.MidX, bounds.MidY);
 		var content = SKRect.Create(bounds.MidX - slotWidth / 2f, bounds.Top, slotWidth, bounds.Height);
-		DrawQuickStatus(canvas, content, status);
+		DrawQuickSlotContent(canvas, content, status, slotWidth, scale);
+	}
+
+	private void DrawQuickSlotContent(SKCanvas canvas, SKRect bounds, QuickStatus status, float slotWidth, float scale)
+	{
+		if (slotWidth <= 0f || !(bounds.Height > 0f) || _volumeGlyph.IsAnimating)
+		{
+			DrawQuickStatus(canvas, bounds, status);
+			return;
+		}
+		float bucket = Math.Clamp(MathF.Ceiling(MathF.Max(1f, scale) * 10f) / 10f, 1f, 1.7f);
+		var key = new QuickSlotCacheKey(status, IsVertical, _lightSurface, _hasChroma, Theme.Pill,
+			slotWidth, bounds.Height, _renderScale, bucket, _volumeGlyph.SilentAmount, _volumeGlyph.HighAmount, _fontEpoch);
+		if (_quickSlotImage is null || _quickSlotKey != key)
+		{
+			_quickSlotImage?.Dispose();
+			_quickSlotImage = null;
+			_quickSlotKey = key;
+			_quickSlotImage = RenderQuickSlotImage(status, slotWidth, bounds.Height, bucket);
+		}
+		if (_quickSlotImage is null)
+		{
+			DrawQuickStatus(canvas, bounds, status);
+			return;
+		}
+		canvas.DrawImage(_quickSlotImage, bounds, new SKSamplingOptions(SKFilterMode.Linear), null);
+	}
+
+	private SKImage? RenderQuickSlotImage(QuickStatus status, float slotWidth, float height, float bucket)
+	{
+		float pixelScale = MathF.Max(0.1f, _renderScale * bucket);
+		int width = Math.Max(1, (int)MathF.Ceiling(slotWidth * pixelScale));
+		int pixelHeight = Math.Max(1, (int)MathF.Ceiling(height * pixelScale));
+		if (width > 4096 || pixelHeight > 4096)
+		{
+			return null;
+		}
+		using SKSurface? surface = SKSurface.Create(new SKImageInfo(width, pixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul));
+		if (surface is null)
+		{
+			return null;
+		}
+		SKCanvas target = surface.Canvas;
+		target.Clear(SKColors.Transparent);
+		target.Scale(pixelScale);
+		DrawQuickStatus(target, SKRect.Create(0f, 0f, slotWidth, height), status);
+		return surface.Snapshot();
+	}
+
+	private void DisposeQuickSlotCache()
+	{
+		_quickSlotImage?.Dispose();
+		_quickSlotImage = null;
+		_quickSlotKey = null;
 	}
 
 	private void DrawNetworkStatus(SKCanvas canvas, float centerX, float centerY, NetworkSnapshot network, SKColor color)
