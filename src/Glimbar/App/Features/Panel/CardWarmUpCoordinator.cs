@@ -276,6 +276,7 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 		copy.SetTilesEnabled(source.TilesEnabled);
 		copy.SetMediaSessionAvailable(source.HasMediaSession);
 		copy.SetMediaPlaying(source.IsMediaPlaying);
+		copy.SetCompactMediaTitleWidth(source.CompactMediaTitleWidth);
 		copy.SetTickerStripVisible(source.ShowTickerStrip);
 		copy.UpdateWidgetColumnCount(source.WidgetColumnCount);
 		copy.SetShelfRowCount(source.ShelfRowCount);

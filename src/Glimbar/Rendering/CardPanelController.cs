@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Glimbar.Core.Activities;
+using Glimbar.Core.Common;
 using Glimbar.Core.Integrations;
 using Glimbar.Scene;
 using Glimbar.Core.Media.Lyrics;
@@ -127,6 +128,8 @@ public sealed class CardPanelController
 	private float? _idleWidthOverride;
 
 	private bool _titleInPill;
+
+	private float? _compactMediaTitleWidth;
 
 	public bool AllowExpansionWithoutMedia { get; set; } = true;
 
@@ -290,6 +293,8 @@ public sealed class CardPanelController
 
 	public bool TitleInPill => _titleInPill;
 
+	public float CompactMediaTitleWidth => _compactMediaTitleWidth ?? _metrics.CompactTitleWidth;
+
 	public void SetTitleInPill(bool enabled)
 	{
 		if (_titleInPill != enabled)
@@ -297,6 +302,24 @@ public sealed class CardPanelController
 			_titleInPill = enabled;
 			RecomputeMode();
 		}
+	}
+
+	public bool SetCompactMediaTitleWidth(float width)
+	{
+		if (!float.IsFinite(width)) return false;
+		float minimum = MathF.Min(CompactMediaPillLayout.MinimumWidth, _metrics.CompactTitleWidth);
+		float clamped = Math.Clamp(width, minimum, _metrics.CompactTitleWidth);
+		if (_compactMediaTitleWidth is float current && MathF.Abs(current - clamped) < 0.01f) return false;
+		_compactMediaTitleWidth = clamped;
+		if (Mode == IslandMode.Compact)
+		{
+			SpringVector target = GetCompactSpringVector();
+			if (_panelBoundsSpring.Target != target)
+			{
+				_panelBoundsSpring.SetTarget(target);
+			}
+		}
+		return true;
 	}
 
 	public bool IsPanelAvailable(CardPanel panel)
@@ -863,7 +886,7 @@ public sealed class CardPanelController
 
 	private SpringVector GetCompactSpringVector()
 	{
-		return CardPanelSpringTargets.Compact(_metrics, _sidePlacement, HasMediaSession, PrimaryActivity, _titleInPill);
+		return CardPanelSpringTargets.Compact(_metrics, _sidePlacement, HasMediaSession, PrimaryActivity, _titleInPill, _compactMediaTitleWidth);
 	}
 
 	private void ResetCompactArtAnimators()

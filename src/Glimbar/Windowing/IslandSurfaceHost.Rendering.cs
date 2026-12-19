@@ -302,6 +302,7 @@ internal sealed partial class IslandSurfaceHost
 		Song track = PreviewTracks[_trackIndex];
 		DateTimeOffset timestamp = DateTimeOffset.Now;
 		MediaSnapshot media = GetPreviewMedia(track, timestamp);
+		_cardPanels.SetCompactMediaTitleWidth(renderer.MeasureCompactMediaWidth(media));
 		if (PreviewPetActive && _previewPet != null)
 		{
 			PetPose pose = _previewPet.Update(now, !renderer.ReduceMotion);

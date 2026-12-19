@@ -39,6 +39,18 @@ internal sealed partial class MediaPainter
 
 	public void ClearMediaSpectrum() => _mediaSpectrumAvailable = false;
 
+	internal float MeasureCompactPillWidth(MediaSnapshot media)
+	{
+		CompactMediaPillLayout layout = CreateCompactPillLayout(_metrics.CompactArtInset);
+		float titleWidth = string.IsNullOrEmpty(media.Title) ? 0f : MeasureTextWidth(_bodyFont, media.Title);
+		float artistWidth = string.IsNullOrEmpty(media.Artist) ? 0f : MeasureTextWidth(_bodyFont, media.Artist);
+		return layout.DesiredWidth(titleWidth, artistWidth);
+	}
+
+	private CompactMediaPillLayout CreateCompactPillLayout(float artworkInset) =>
+		new(artworkInset, _metrics.CompactArtSize, CompactVisualizerWidth,
+			_metrics.CompactArtInset + 4f, _metrics.CompactTitleWidth);
+
 	internal void DrawCompactMedia(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, MediaSnapshot media, PanelContent content, double nowSeconds)
 	{
 		if (IsSideDocked())
@@ -50,8 +62,7 @@ internal sealed partial class MediaPainter
 		float right = bounds.Right - _metrics.CompactArtInset - 4f;
 		if (panel.TitleInPill)
 		{
-			float indicatorWidth = CompactVisualizerWidth;
-			DrawCompactTrackTitle(canvas, bounds, media, opacity, panel.CompactArtworkInset, right - indicatorWidth - 10f);
+			DrawCompactTrackTitle(canvas, bounds, media, opacity, panel.CompactArtworkInset);
 		}
 		DrawCompactVisualizer(canvas, right, bounds.MidY, opacity, media.IsPlaying, nowSeconds);
 	}
@@ -181,26 +192,28 @@ internal sealed partial class MediaPainter
 		}
 	}
 
-	private void DrawCompactTrackTitle(SKCanvas canvas, SKRect bounds, MediaSnapshot media, float opacity, float artworkInset, float right)
+	private void DrawCompactTrackTitle(SKCanvas canvas, SKRect bounds, MediaSnapshot media, float opacity, float artworkInset)
 	{
-		const float minimumLabelWidth = 36f;
-		const float labelGap = 7f;
-		float left = bounds.Left + artworkInset + _metrics.CompactArtSize + 8f;
-		float availableWidth = right - left;
-		if (availableWidth < minimumLabelWidth || media.Title.Length == 0) return;
+		if (media.Title.Length == 0) return;
+		CompactMediaPillLayout layout = CreateCompactPillLayout(artworkInset);
+		float availableWidth = layout.AvailableTextWidth(bounds.Width);
+		if (availableWidth < CompactMediaPillLayout.MinimumLabelWidth) return;
+
+		string title = EllipsizeText(media.Title, _bodyFont, availableWidth);
+		float titleWidth = MeasureTextWidth(_bodyFont, title);
+		float artistWidth = media.Artist.Length == 0 ? 0f : MeasureTextWidth(_bodyFont, media.Artist);
+		if (!layout.TryResolveTextWidth(titleWidth, artistWidth, availableWidth, title == media.Title,
+			out float textWidth, out bool showArtist)) return;
 
 		SKFontMetrics metrics = _bodyFont.Metrics;
 		float baseline = bounds.MidY + TextWidthEstimator.EstimateWidth(media.Title, _bodyFont.Size, metrics.CapHeight, metrics.XHeight);
-		string title = EllipsizeText(media.Title, _bodyFont, availableWidth);
+		float textLeft = layout.TextCenterX(bounds.Left, bounds.Width) - textWidth * 0.5f;
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(240f * opacity));
-		DrawText(canvas, title, left, baseline, SKTextAlign.Left, _bodyFont, _textPaint);
-		if (media.Artist.Length == 0 || title != media.Title) return;
-
-		float titleWidth = MeasureTextWidth(_bodyFont, title);
-		float artistWidth = availableWidth - titleWidth - labelGap;
-		if (artistWidth < MeasureTextWidth(_bodyFont, media.Artist)) return;
+		DrawText(canvas, title, textLeft, baseline, SKTextAlign.Left, _bodyFont, _textPaint);
+		if (!showArtist) return;
 		_textPaint.Color = GetMutedTextColor(140, opacity);
-		DrawText(canvas, media.Artist, left + titleWidth + labelGap, baseline, SKTextAlign.Left, _bodyFont, _textPaint);
+		DrawText(canvas, media.Artist, textLeft + titleWidth + CompactMediaPillLayout.LabelGap, baseline,
+			SKTextAlign.Left, _bodyFont, _textPaint);
 	}
 
 	private void DrawSideCompactMedia(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, MediaSnapshot media, PanelContent content, double nowSeconds)

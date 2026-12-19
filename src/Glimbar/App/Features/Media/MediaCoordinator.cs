@@ -154,15 +154,24 @@ internal sealed partial class MediaCoordinator : IDisposable
 		string trackKey = _mediaTrackKey;
 		if (trackKey != _lastMediaTitle)
 		{
-			if (_lastMediaTitle.Length > 0 && snapshot.HasSession)
+			float compactWidth = 0f;
+			bool hasCompactWidth = false;
+			foreach (IslandWindow window in windows)
 			{
-				foreach (IslandWindow window in windows)
+				if (!hasCompactWidth)
 				{
-					if (window.PanelController.Mode == IslandMode.Compact
-						&& window.PanelController.PrimaryActivity == IslandActivity.Media)
-					{
-						window.PanelController.Pulse();
-					}
+					compactWidth = window.Renderer.MeasureCompactMediaWidth(snapshot);
+					hasCompactWidth = true;
+				}
+				if (window.PanelController.SetCompactMediaTitleWidth(compactWidth))
+				{
+					window.NeedsRedraw = true;
+				}
+				if (_lastMediaTitle.Length > 0 && snapshot.HasSession
+					&& window.PanelController.Mode == IslandMode.Compact
+					&& window.PanelController.PrimaryActivity == IslandActivity.Media)
+				{
+					window.PanelController.Pulse();
 				}
 			}
 			_lastMediaTitle = trackKey;

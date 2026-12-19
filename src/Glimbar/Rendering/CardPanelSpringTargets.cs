@@ -29,11 +29,12 @@ internal static class CardPanelSpringTargets
 		bool sidePlacement,
 		bool hasMediaSession,
 		IslandActivity primaryActivity,
-		bool titleInPill)
+		bool titleInPill,
+		float? compactMediaTitleWidth = null)
 	{
 		return sidePlacement
 			? new SpringVector(metrics.SideCompactWidth, primaryActivity == IslandActivity.Media ? metrics.SideCompactHeight : metrics.SideActivityHeight)
-			: new SpringVector(GetCompactPillWidth(metrics, hasMediaSession, primaryActivity, titleInPill), metrics.CompactHeight);
+			: new SpringVector(GetCompactPillWidth(metrics, hasMediaSession, primaryActivity, titleInPill, compactMediaTitleWidth), metrics.CompactHeight);
 	}
 
 	public static SpringVector Slim(IslandMetrics metrics, bool sidePlacement)
@@ -114,11 +115,12 @@ internal static class CardPanelSpringTargets
 			: new SpringVector(horizontalWidth, horizontalHeight);
 	}
 
-	private static float GetCompactPillWidth(IslandMetrics metrics, bool hasMediaSession, IslandActivity primaryActivity, bool titleInPill)
+	private static float GetCompactPillWidth(IslandMetrics metrics, bool hasMediaSession, IslandActivity primaryActivity,
+		bool titleInPill, float? compactMediaTitleWidth)
 	{
 		if (primaryActivity == IslandActivity.Media && hasMediaSession)
 		{
-			return titleInPill ? metrics.CompactTitleWidth : metrics.CompactWidth;
+			return titleInPill ? compactMediaTitleWidth ?? metrics.CompactTitleWidth : metrics.CompactWidth;
 		}
 		switch (primaryActivity)
 		{

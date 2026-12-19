@@ -452,15 +452,17 @@ internal sealed class DisplayCoordinator
 		_lifecycle.ApplyAccessibilitySettings(window);
 		SettingsPreferencesCoordinator.ApplyPanelGeometry(window.PanelController, _settings);
 		SettingsPreferencesCoordinator.ApplyPanelAvailability(window.PanelController, _settings, _demo.Mode == "agents", _demo.Mode == "proxy");
-		InitializePanelState(window.PanelController);
+		InitializePanelState(window);
 	}
 
-	private void InitializePanelState(CardPanelController controller)
+	private void InitializePanelState(IslandWindow window)
 	{
+		CardPanelController controller = window.PanelController;
 		CardPanel lastPanel = (Enum.TryParse<CardPanel>(_settings.LastPanel, out var result) ? result : CardPanel.Media);
     _settingsCoordinator.TrackActiveCardPanel(lastPanel);
 		controller.LastPanel = lastPanel;
 		var media = _media.Session.Snapshot;
+		controller.SetCompactMediaTitleWidth(window.Renderer.MeasureCompactMediaWidth(media));
 		controller.SetMediaSessionAvailable(media.HasSession);
 		controller.SetMediaPlaying(media.HasSession && media.IsPlaying);
 		controller.SetFocusTimerActive(_focus.IsActive());
