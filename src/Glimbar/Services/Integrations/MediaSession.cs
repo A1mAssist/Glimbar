@@ -108,12 +108,6 @@ public sealed partial class MediaSession : IDisposable
 
 	public async Task InitializeAsync()
 	{
-		if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
-		{
-			await ConnectAsync();
-			return;
-		}
-
 		Task connection;
 		lock (_attachedSessions)
 		{
@@ -124,12 +118,13 @@ public sealed partial class MediaSession : IDisposable
 		await connection.ConfigureAwait(false);
 	}
 
-	// Windows 10 can keep returning a paused session after playback moves to another
-	// app. Keep the event subscriptions, but periodically check a fresh session list.
+	// A player session can turn into a stale wrapper (frozen timeline, no more change
+	// events) on Windows 10 and 11 alike. Keep the event subscriptions, but periodically
+	// sample a fresh manager and re-adopt when its sessions disagree with the card.
 	private async Task MonitorWindows10Async(Task connection, CancellationToken stop)
 	{
 		await connection.ConfigureAwait(false);
-		TimeSpan interval = TimeSpan.FromSeconds(3);
+		TimeSpan interval = TimeSpan.FromMilliseconds(200);
 		TimeSpan retry = TimeSpan.FromSeconds(30);
 		TimeSpan delay = _sessionManager == null ? retry : interval;
 		while (!stop.IsCancellationRequested)

@@ -202,7 +202,10 @@ internal sealed partial class MediaPainter
 	{
 		if (media.Title.Length == 0) return;
 		CompactMediaPillLayout layout = CreateCompactPillLayout(artworkInset);
-		float availableWidth = layout.AvailableTextWidth(bounds.Width, compactTitleWidth);
+		// Lay the label out for the pill's settled width. While the pill is still springing to it,
+		// clipping trims both lines evenly instead of letting the title appear first and the
+		// artist trail a frame behind.
+		float availableWidth = layout.AvailableTextWidth(compactTitleWidth);
 		if (availableWidth < CompactMediaPillLayout.MinimumLabelWidth) return;
 
 		string title = EllipsizeText(media.Title, _bodyFont, availableWidth);

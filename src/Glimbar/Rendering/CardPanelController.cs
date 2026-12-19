@@ -315,20 +315,23 @@ public sealed class CardPanelController
 		_compactMediaTitleWidth = clamped;
 		if (Mode == IslandMode.Compact)
 		{
-			SpringVector target = GetCompactSpringVector();
-			if (_panelBoundsSpring.Target != target)
-			{
-				_panelBoundsSpring.SetTarget(target);
-				if (_titleInPill)
-				{
-					// The hug width is the label's measured width, not a transition: take it at once
-					// so a new title and artist show on the same frame instead of waiting for the
-					// spring to grow enough room for them.
-					_panelBoundsSpring.SnapX(target.X);
-				}
-			}
+			ApplyCompactBoundsTarget();
 		}
 		return true;
+	}
+
+	private void ApplyCompactBoundsTarget()
+	{
+		SpringVector target = GetCompactSpringVector();
+		if (_panelBoundsSpring.Target == target) return;
+		_panelBoundsSpring.SetTarget(target);
+		if (_titleInPill)
+		{
+			// The hug width is the label's measured width, not a transition: take it at once
+			// so a new title and artist show on the same frame instead of waiting for the
+			// spring to grow enough room for them. Mode transitions keep their spring.
+			_panelBoundsSpring.SnapX(target.X);
+		}
 	}
 
 	public bool IsPanelAvailable(CardPanel panel)
@@ -802,9 +805,9 @@ public sealed class CardPanelController
 		{
 			ApplyMode(targetMode);
 		}
-		else if (targetMode == IslandMode.Compact && _panelBoundsSpring.Target != GetCompactSpringVector())
+		else if (targetMode == IslandMode.Compact)
 		{
-			_panelBoundsSpring.SetTarget(GetCompactSpringVector());
+			ApplyCompactBoundsTarget();
 		}
 	}
 
