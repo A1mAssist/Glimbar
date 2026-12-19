@@ -25,11 +25,19 @@ internal sealed partial class MediaPainter
 	private SKShader? _albumFieldKeyShader;
 	private SKShader? _albumFieldCounterShader;
 	private SKRect _albumFieldBounds;
+	private SKRect _albumFieldArtworkBounds;
 	private int _backdropPaletteVersion;
 	private int _albumFieldPaletteVersion;
 	private bool _albumFieldBuilt;
 	private SKImage? _albumFieldSnapshot;
 	private SKRectI _albumFieldSnapshotBounds;
+	private readonly record struct TransitionBackdropKey(
+		SKRect Bounds, SKRect OverlayBounds, SKRect ArtworkBounds, int PaletteVersion,
+		MediaBackdropTone Tone, bool Light, float Scale);
+	private SKImage? _transitionBackdropSnapshot;
+	private SKRect _transitionBackdropDestination;
+	private TransitionBackdropKey? _transitionBackdropSnapshotKey;
+	private TransitionBackdropKey? _transitionBackdropPendingKey;
 	private SKImage? _mediaComposite;
 	private (SKImage Album, SKImage Artwork, int Generation, SKRect ArtworkBounds, float Radius)? _mediaCompositeKey;
 	private bool _mediaCompositeApplied;
@@ -57,6 +65,7 @@ internal sealed partial class MediaPainter
 	private readonly SKColor[] _albumFieldBaseColors = new SKColor[5];
 	private static readonly float[] AlbumFieldPositions = [0f, 0.24f, 0.5f, 0.76f, 1f];
 
+	internal float RenderScale { get; set; } = 1f;
 	internal bool BackdropPaletteInitialized => _backdropPaletteInitialized;
 	internal float BackdropReveal => _backdropReveal;
 	internal int BackdropPaletteVersion => _backdropPaletteVersion;
@@ -172,7 +181,7 @@ internal sealed partial class MediaPainter
 	}
 
 	internal void DrawAlbumBackdrop(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, bool showMedia,
-		bool showIdleFace = false, bool chromaCpuTintApplied = false)
+		bool showIdleFace = false, bool chromaCpuTintApplied = false, bool settled = false)
 	{
 		_mediaCompositeApplied = false;
 		if (_musicCardArtwork == null || !_backdropPaletteInitialized)
@@ -201,20 +210,112 @@ internal sealed partial class MediaPainter
 		SKRect overlayBounds = IsSideDocked()
 			? SKRect.Inflate(bounds, flare + 6f, flare + 2f)
 			: new SKRect(bounds.Left - flare - 2f, bounds.Top - 6f, bounds.Right + flare + 2f, bounds.Bottom);
-		EnsureAlbumFieldShaders(bounds, panel);
 		float compactWeight = compact / (expanded + compact + 0.0001f);
 		bool stable = opacity == 1f && _albumBackgroundAmount == 1f && _backdropReveal == 1f &&
 			_backdropPalette == _backdropTarget;
+		if (!settled && showMedia)
+		{
+			// The fixed expanded snapshot must not be mistaken for the live layer
+			// when the settled rounded composite is rebuilt.
+			DisposeAlbumFieldSnapshot();
+			_albumFieldPendingKey = null;
+			if (TryDrawTransitionBackdrop(canvas, bounds, overlayBounds, panel, opacity))
+				return;
+		}
+		EnsureAlbumFieldShaders(bounds, panel);
 		bool raster = canvas.Context == null;
-		if (stable && TryDrawAlbumFieldSnapshot(canvas, bounds, panel, overlayBounds, compactWeight))
+		if (settled && stable && TryDrawAlbumFieldSnapshot(canvas, bounds, panel, overlayBounds, compactWeight))
 		{
 			return;
 		}
-		if (!stable)
+		if (!settled || !stable)
 		{
 			_albumFieldPendingKey = null;
 		}
 		DrawAlbumBackdropCore(canvas, bounds, overlayBounds, opacity, compactWeight, raster);
+	}
+
+	private bool TryDrawTransitionBackdrop(SKCanvas canvas, SKRect bounds, SKRect overlayBounds,
+		in MediaPaintState panel, float opacity)
+	{
+		if (Theme.Chroma is not null || IsSideDocked() || _albumBackgroundAmount < 0.999f ||
+			_backdropReveal < 0.999f || _backdropPalette != _backdropTarget)
+		{
+			_transitionBackdropPendingKey = null;
+			return false;
+		}
+		MediaPaintState expandedPanel = panel with
+		{
+			Mode = IslandMode.Expanded,
+			CurrentPanel = CardPanel.Media,
+			CompactOpacity = 0f,
+			ExpandedOpacity = 1f,
+			ArtworkAnchor = new SKPoint(_metrics.ExpandedArtInset, _metrics.ExpandedArtTop),
+			ArtworkSize = _metrics.ExpandedArtSize,
+			ArtworkRadius = _metrics.ExpandedArtRadius
+		};
+		SKRect artworkBounds = GetAlbumArtworkBounds(bounds, expandedPanel);
+		float scale = MathF.Max(1f, RenderScale);
+		var key = new TransitionBackdropKey(bounds, overlayBounds, artworkBounds, _backdropPaletteVersion,
+			_backdropTone, _lightSurface, scale);
+		if (_transitionBackdropSnapshot is not null && _transitionBackdropSnapshotKey == key)
+		{
+			DrawTransitionBackdropSnapshot(canvas, opacity);
+			return true;
+		}
+		if (_transitionBackdropSnapshot is not null)
+		{
+			_transitionBackdropSnapshot.Dispose();
+			_transitionBackdropSnapshot = null;
+			_transitionBackdropSnapshotKey = null;
+			_transitionBackdropDestination = default;
+		}
+		if (_transitionBackdropPendingKey != key)
+		{
+			_transitionBackdropPendingKey = key;
+			return false;
+		}
+		int left = (int)MathF.Floor(overlayBounds.Left * scale);
+		int top = (int)MathF.Floor(overlayBounds.Top * scale);
+		int right = (int)MathF.Ceiling(overlayBounds.Right * scale);
+		int bottom = (int)MathF.Ceiling(overlayBounds.Bottom * scale);
+		int width = right - left;
+		int height = bottom - top;
+		if (width <= 0 || height <= 0 || width > 4096 || height > 2048 || (long)width * height > 4_000_000)
+		{
+			_transitionBackdropPendingKey = null;
+			return false;
+		}
+		EnsureAlbumFieldShaders(bounds, expandedPanel);
+		using SKSurface? surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque));
+		if (surface == null)
+		{
+			_transitionBackdropPendingKey = null;
+			return false;
+		}
+		SKCanvas target = surface.Canvas;
+		target.Scale(scale);
+		target.Translate(-left / scale, -top / scale);
+		DrawAlbumBackdropCore(target, bounds, overlayBounds, 1f, 0f, rasterBottom: true);
+		SKImage? image = surface.Snapshot();
+		if (image == null)
+		{
+			_transitionBackdropPendingKey = null;
+			return false;
+		}
+		_transitionBackdropSnapshot = image;
+		_transitionBackdropDestination = new SKRect(left / scale, top / scale, right / scale, bottom / scale);
+		_transitionBackdropSnapshotKey = key;
+		_transitionBackdropPendingKey = null;
+		DrawTransitionBackdropSnapshot(canvas, opacity);
+		return true;
+	}
+
+	private void DrawTransitionBackdropSnapshot(SKCanvas canvas, float opacity)
+	{
+		byte alpha = (byte)Math.Clamp((int)MathF.Round(255f * opacity), 0, 255);
+		canvas.DrawImage(_transitionBackdropSnapshot!, _transitionBackdropDestination, MipmapSampling,
+			GetSolidPaintForColor(SKColors.White.WithAlpha(alpha)));
 	}
 
 	private bool TryDrawAlbumFieldSnapshot(SKCanvas canvas, SKRect bounds, in MediaPaintState panel,
@@ -236,12 +337,7 @@ internal sealed partial class MediaPainter
 		}
 		if (_albumFieldSnapshot != null)
 		{
-			DisposeMediaComposite();
-			DisposeRoundedAlbumSnapshot();
-			_albumFieldSnapshot.Dispose();
-			_albumFieldSnapshot = null;
-			_albumFieldSnapshotKey = null;
-			_albumFieldSnapshotBounds = default;
+			DisposeAlbumFieldSnapshot();
 		}
 		// Let changing geometry and palettes use the direct path; building a new
 		// surface every animation frame costs more than the draws it replaces.
@@ -470,6 +566,17 @@ internal sealed partial class MediaPainter
 		DisposeRoundedMediaComposite();
 	}
 
+	private void DisposeAlbumFieldSnapshot()
+	{
+		DisposeMediaComposite();
+		DisposeRoundedAlbumSnapshot();
+		_albumFieldSnapshot?.Dispose();
+		_albumFieldSnapshot = null;
+		_albumFieldSnapshotBounds = default;
+		_albumFieldSnapshotKey = null;
+		_albumFieldPendingKey = null;
+	}
+
 	private void DisposeRoundedMediaComposite()
 	{
 		_roundedMediaComposite?.Dispose();
@@ -535,7 +642,9 @@ internal sealed partial class MediaPainter
 
 	internal void EnsureAlbumFieldShaders(SKRect bounds, in MediaPaintState panel)
 	{
-		if (_albumFieldBuilt && _albumFieldBounds == bounds && _albumFieldPaletteVersion == _backdropPaletteVersion)
+		SKRect cover = GetAlbumArtworkBounds(bounds, panel);
+		if (_albumFieldBuilt && _albumFieldBounds == bounds && _albumFieldArtworkBounds == cover &&
+			_albumFieldPaletteVersion == _backdropPaletteVersion)
 		{
 			return;
 		}
@@ -554,7 +663,6 @@ internal sealed partial class MediaPainter
 		if (_backdropTone != MediaBackdropTone.Chroma)
 		{
 			bool light = _backdropTone == MediaBackdropTone.Light;
-			SKRect cover = GetAlbumArtworkBounds(bounds, panel);
 			SKPoint keyCenter = cover.IsEmpty
 				? new SKPoint(bounds.Left + bounds.Width * 0.18f, bounds.Top + bounds.Height * 0.42f)
 				: new SKPoint(cover.MidX, cover.MidY);
@@ -577,6 +685,7 @@ internal sealed partial class MediaPainter
 		}
 
 		_albumFieldBounds = bounds;
+		_albumFieldArtworkBounds = cover;
 		_albumFieldPaletteVersion = _backdropPaletteVersion;
 		_albumFieldBuilt = true;
 	}
@@ -758,6 +867,11 @@ internal sealed partial class MediaPainter
 		_albumFieldSnapshotBounds = default;
 		_albumFieldSnapshotKey = null;
 		_albumFieldPendingKey = null;
+		_transitionBackdropSnapshot?.Dispose();
+		_transitionBackdropSnapshot = null;
+		_transitionBackdropSnapshotKey = null;
+		_transitionBackdropPendingKey = null;
+		_transitionBackdropDestination = default;
 		_albumHorizontalGradient?.Dispose();
 		_albumBottomGradient?.Dispose();
 		DisposeAlbumFieldShaders();

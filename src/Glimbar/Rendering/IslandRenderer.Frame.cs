@@ -56,7 +56,7 @@ public sealed partial class IslandRenderer
 	private void DrawIslandFrame(SKCanvas canvas, float deviceScale, float stageWidth, CardPanelController controller, MediaSnapshot media, SKImage? artwork, HudContent hud, PanelContent content, DateTimeOffset now, double nowSeconds)
 	{
 		AdvanceCompanionAnimation(controller);
-		canvas.Scale(deviceScale);
+		_painters.Media.RenderScale = deviceScale * MathF.Max(1f, OpenScale); canvas.Scale(deviceScale);
 		SKRect islandBounds = GetUnscaledIslandBounds(controller, stageWidth);
 		float presence = controller.Presence;
 		if (presence < 0.999f)
@@ -213,7 +213,7 @@ public sealed partial class IslandRenderer
 				}
 				else if (expandedMedia)
 				{
-					_painters.Media.DrawAlbumBackdrop(canvas, islandBounds, mediaState, true, showIdleFace, _chromaCpuTintApplied);
+					_painters.Media.DrawAlbumBackdrop(canvas, IsSideDocked() ? islandBounds : panelBounds, mediaState, true, showIdleFace, _chromaCpuTintApplied, stableExpandedMedia);
 				}
 				else if (mediaPrimaryWeight > 0.001f && controller.CompactOpacity > 0.001f)
 				{
@@ -223,7 +223,7 @@ public sealed partial class IslandRenderer
 						_presenceLayerPaint.Color = new SKColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, (byte)Math.Clamp((int)MathF.Round(mediaPrimaryWeight * 255f), 0, 255));
 						canvas.SaveLayer(_presenceLayerPaint);
 					}
-					_painters.Media.DrawAlbumBackdrop(canvas, islandBounds, mediaState, false, showIdleFace, _chromaCpuTintApplied);
+					_painters.Media.DrawAlbumBackdrop(canvas, islandBounds, mediaState, false, showIdleFace, _chromaCpuTintApplied, stableCompactMedia);
 					canvas.RestoreToCount(backdropSave);
 				}
 				if (artworkOpacity > 0.001f)
