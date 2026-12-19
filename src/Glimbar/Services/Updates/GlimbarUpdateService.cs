@@ -62,49 +62,33 @@ internal static class GlimbarUpdateService
 
 	public static void RequestApplyOnExit(VelopackAsset release) => Volatile.Write(ref _pendingExitApply, release);
 
-	public static bool TryApplyPendingUpdate(out string? error)
+	// Starts Update.exe (which waits for this process to exit) before shutdown cleanup runs.
+	// If cleanup throws, hangs, or the watchdog kills the process, the update still installs.
+	public static bool TryArmPendingUpdate(bool restart, out string? error)
 	{
 		error = null;
-		VelopackAsset? release = Interlocked.Exchange(ref _pendingApply, null);
+		VelopackAsset? release = restart
+			? Interlocked.Exchange(ref _pendingApply, null)
+			: Interlocked.Exchange(ref _pendingExitApply, null);
 		if (release is null) return false;
 		try
 		{
-			AppLogger.Log($"Update: applying {release.Version} and restarting.");
+			AppLogger.Log(restart
+				? $"Update: handing {release.Version} to the updater; Glimbar will restart after it exits."
+				: $"Update: handing {release.Version} to the updater for install after exit.");
 			AppLogger.Flush();
-			Manager.Value.WaitExitThenApplyUpdates(release, silent: false, restart: true);
-			TerminateForUpdate();
+			Manager.Value.WaitExitThenApplyUpdates(release, silent: !restart, restart: restart);
 			return true;
 		}
 		catch (Exception exception)
 		{
-			AppLogger.Log("Update: could not apply: " + exception);
+			AppLogger.Log((restart ? "Update: could not apply: " : "Update: could not apply on exit: ") + exception);
 			error = exception.Message;
 			return false;
 		}
 	}
 
-	public static bool TryApplyPendingUpdateOnExit(out string? error)
-	{
-		error = null;
-		VelopackAsset? release = Interlocked.Exchange(ref _pendingExitApply, null);
-		if (release is null) return false;
-		try
-		{
-			AppLogger.Log($"Update: applying {release.Version} on exit.");
-			AppLogger.Flush();
-			Manager.Value.WaitExitThenApplyUpdates(release, silent: true, restart: false);
-			TerminateForUpdate();
-			return true;
-		}
-		catch (Exception exception)
-		{
-			AppLogger.Log("Update: could not apply on exit: " + exception);
-			error = exception.Message;
-			return false;
-		}
-	}
-
-	private static void TerminateForUpdate()
+	public static void TerminateForUpdate()
 	{
 		// Velopack's ApplyUpdatesAndRestart ends with Environment.Exit, which can hang in this process's shutdown hooks.
 		if (!Win32NativeApi.TerminateProcess(Win32NativeApi.GetCurrentProcess(), 0))
@@ -123,7 +107,7 @@ internal static class GlimbarUpdateService
 	{
 		public void Log(VelopackLogLevel logLevel, string? message, Exception? exception)
 		{
-			if (logLevel < VelopackLogLevel.Warning) return;
+			if (logLevel < VelopackLogLevel.Information) return;
 			string detail = exception is null ? message ?? "" : $"{message ?? ""} ({exception.Message})";
 			AppLogger.Log($"Velopack {logLevel}: {detail}");
 		}

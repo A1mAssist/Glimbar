@@ -284,8 +284,26 @@ internal sealed partial class SettingsWindowService : IDisposable
 	public void Dispose()
 	{
 		_windowRenderingService.RecoveryRequested -= RecoverSettingsWindowAfterRenderingFailure;
-		_settingsCloseTimer?.Stop();
+		DispatcherTimer? closeTimer = _settingsCloseTimer;
 		_settingsCloseTimer = null;
+		if (closeTimer is not null)
+		{
+			if (closeTimer.Dispatcher.CheckAccess())
+			{
+				closeTimer.Stop();
+			}
+			else
+			{
+				try
+				{
+					closeTimer.Dispatcher.BeginInvoke(DispatcherPriority.Send, (Action)closeTimer.Stop);
+				}
+				catch (InvalidOperationException)
+				{
+					// The settings dispatcher is already shutting down.
+				}
+			}
+		}
 		_httpClient.Dispose();
 	}
 }

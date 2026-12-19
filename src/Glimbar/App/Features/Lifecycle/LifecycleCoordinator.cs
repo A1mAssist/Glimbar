@@ -104,6 +104,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 	private readonly AltTabRingCoordinator _altTabRing;
 
 	private string _shutdownReason = "";
+	private int _sessionEnded;
 
 	internal LifecycleCoordinator(
 		RuntimeSettingsStore settingsStore,
@@ -220,6 +221,8 @@ internal sealed class LifecycleCoordinator : IDisposable
 
 	internal string ShutdownReason => _shutdownReason;
 
+	internal bool SessionEnded => Volatile.Read(ref _sessionEnded) != 0;
+
 	internal void ConfigureDemo(string? demoMode) => _demo.Mode = demoMode;
 
 	internal void RequestShutdown(string text)
@@ -296,6 +299,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		window.Overlay.PowerBroadcast += _power.RefreshStatus;
 		window.Overlay.SessionEnded += () =>
 		{
+			Interlocked.Exchange(ref _sessionEnded, 1);
 			AppLogger.Log("Glimbar ends: Windows is ending the session (sign out, restart or shut down)");
 			AppLogger.Flush();
 		};

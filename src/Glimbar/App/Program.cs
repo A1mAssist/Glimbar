@@ -106,6 +106,9 @@ internal static class Program
 
 			bool pendingRestart = GlimbarUpdateService.HasPendingApply;
 			bool pendingExitApply = GlimbarUpdateService.HasPendingExitApply;
+			bool updating = pendingRestart || pendingExitApply;
+			string? updateError = null;
+			bool updateArmed = updating && GlimbarUpdateService.TryArmPendingUpdate(pendingRestart, out updateError);
 			ManualResetEventSlim shutdownWatchdog = StartShutdownWatchdog(ShutdownWatchdogDelayMilliseconds);
 			try
 			{
@@ -122,16 +125,27 @@ internal static class Program
 			{
 				shutdownWatchdog.Set();
 			}
+			if (updateArmed)
+			{
+				AppLogger.Flush();
+				try
+				{
+					GlimbarUpdateService.TerminateForUpdate();
+				}
+				catch (Exception terminateError)
+				{
+					AppLogger.Log("Update: could not terminate for the updater; exiting normally: " + terminateError.Message);
+				}
+				return 0;
+			}
 			if (pendingRestart)
 			{
-				if (GlimbarUpdateService.TryApplyPendingUpdate(out string? updateError))
-					return 0;
 				ReportUpdateFailure(updateError);
 				NightLightService.CompleteShutdown(1);
 				return 1;
 			}
-			if (pendingExitApply && !GlimbarUpdateService.TryApplyPendingUpdateOnExit(out string? exitUpdateError))
-				AppLogger.Log("Update: not installed on exit: " + (exitUpdateError ?? "unknown error"));
+			if (pendingExitApply)
+				AppLogger.Log("Update: not installed on exit: " + (updateError ?? "unknown error"));
 			NightLightService.CompleteShutdown(exitCode);
 			return exitCode;
 		}

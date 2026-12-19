@@ -6,6 +6,7 @@ using Glimbar.App.Features.Lifecycle;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.Settings;
 using Glimbar.App.Runtime;
+using Glimbar.Core.Updates;
 using Glimbar.Scene;
 using Glimbar.Services.Updates;
 using Glimbar.Windowing;
@@ -113,7 +114,22 @@ internal sealed class UpdateCoordinator : IDisposable
 	{
 		try
 		{
-			UpdateInfo? update = await GlimbarUpdateService.CheckForUpdatesAsync().ConfigureAwait(false);
+			UpdateInfo? update;
+			try
+			{
+				update = await GlimbarUpdateService.CheckForUpdatesAsync().ConfigureAwait(false);
+			}
+			catch (Exception exception)
+			{
+				VelopackAsset? pending = GlimbarUpdateService.PendingRestart;
+				if (pending is null)
+					throw;
+				AppLogger.Log("Update check: remote check failed; offering the downloaded update instead: " + exception.Message);
+				if (_stopped || !_settingsStore.Current.AutoCheckForUpdates)
+					return;
+				_post(() => NotifyAvailable(pending.Version.ToString(), readyToRestart: true));
+				return;
+			}
 			if (_stopped || !_settingsStore.Current.AutoCheckForUpdates)
 				return;
 			VelopackAsset? downloaded = GlimbarUpdateService.PendingRestart;
@@ -178,7 +194,9 @@ internal sealed class UpdateCoordinator : IDisposable
 					? "Glimbar {0} is ready. It will install when you quit."
 					: "Glimbar {0} is ready. Restart to finish updating.", version)
 			: GlimbarLocalization.TranslateFormat("Version {0} is ready. Open Settings to download it.", version);
-		AppLogger.Log($"Update: {version} available; shown as an island notice.");
+		AppLogger.Log(readyToRestart
+			? $"Update: {version} is downloaded and ready; shown as an island notice."
+			: $"Update: {version} available; shown as an island notice.");
 		_notifications.Show(
 			GlimbarLocalization.Translate("Glimbar update available"),
 			body,
@@ -189,16 +207,13 @@ internal sealed class UpdateCoordinator : IDisposable
 
 	internal void PrepareAutomaticUpdateOnExit()
 	{
-		AppSettings settings = _settingsStore.Current;
-		if (_demo.Mode is not null || !settings.AutoUpdate || !GlimbarUpdateService.IsManagedCopy)
-			return;
-		if (GlimbarUpdateService.HasPendingApply)
-			return;
-		string reason = _lifecycle.ShutdownReason;
-		if (reason.Length == 0 ||
-			reason.Contains("restart", StringComparison.OrdinalIgnoreCase) ||
-			reason.Contains("rescue", StringComparison.OrdinalIgnoreCase) ||
-			reason.Contains("installing an update", StringComparison.OrdinalIgnoreCase))
+		if (!UpdateExitRules.ShouldApplyOnExit(
+				_demo.Mode is not null,
+				_settingsStore.Current.AutoUpdate,
+				GlimbarUpdateService.IsManagedCopy,
+				GlimbarUpdateService.HasPendingApply,
+				_lifecycle.ShutdownReason,
+				_lifecycle.SessionEnded))
 			return;
 		if (GlimbarUpdateService.PendingRestart is { } release)
 			GlimbarUpdateService.RequestApplyOnExit(release);
