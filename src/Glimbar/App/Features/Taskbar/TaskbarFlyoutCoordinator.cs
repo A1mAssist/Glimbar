@@ -233,6 +233,14 @@ internal sealed class TaskbarFlyoutCoordinator
 	private void ShowIconFlyout(TaskbarOverlayController bar, TaskbarPress press, IconFlyoutKind kind,
 		List<FlyoutSource> sources, float iconScale, Action<FlyoutPress> onPress)
 	{
+		string label = kind == IconFlyoutKind.Apps ? "apps" : "tray icons";
+		if (_openIconFlyout is { } open && open.Kind == kind && ReferenceEquals(open.Bar, bar))
+		{
+			AppLogger.Log($"Taskbar: the {label} pop-up toggled closed");
+			UiDispatcher.Post(_popups.CloseIconFlyout);
+			return;
+		}
+
 		var settings = _settingsStore.Current;
 		var icons = BuildFlyoutIcons(bar, kind, sources);
 		var strip = bar.StripScreenBounds;
@@ -244,7 +252,6 @@ internal sealed class TaskbarFlyoutCoordinator
 		_openIconFlyout = new OpenFlyout(bar, kind, sources);
 		RequestOverlayRedraw();
 
-		string label = kind == IconFlyoutKind.Apps ? "apps" : "tray icons";
 		AppLogger.Log($"Taskbar: the {label} pop-up asked for with {icons.Count} icon(s)");
 		UiDispatcher.Post(() => _popups.ShowIconFlyout(settings, kind, icons, iconScale,
 			(strip.Left, strip.Top, strip.Right, strip.Bottom), (slot.Left, slot.Top, slot.Right, slot.Bottom),
