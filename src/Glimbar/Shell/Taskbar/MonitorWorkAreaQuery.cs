@@ -26,9 +26,9 @@ internal static class MonitorWorkAreaQuery
 
 	private const uint _restoreToMaximizedFlag = 2u;
 
-	public static (float Width, float Height) GetWorkAreaSize(nint hwnd)
+	public static (float Width, float Height) GetWorkAreaSize(nint hwnd, bool minimized = false)
 	{
-		if (Win32NativeApi.IsIconic(hwnd))
+		if (minimized || Win32NativeApi.IsIconic(hwnd))
 		{
 			return GetMinimizedWindowSize(hwnd);
 		}

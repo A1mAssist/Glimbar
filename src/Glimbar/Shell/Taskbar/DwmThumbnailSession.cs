@@ -29,13 +29,9 @@ internal sealed class DwmThumbnailSession : IDisposable
 
 	private nint _destinationWindow;
 	private ThumbnailUpdateState? _lastAppliedState;
-	private NativeRect? _sourceFrameBounds;
-	private double _sourceBoundsCheckedAt = double.NegativeInfinity;
 	private double _retryAfterSeconds;
 	private nint _retrySourceWindow;
 	private nint _retryDestinationWindow;
-	private bool _lastSourceMinimized;
-	private bool _hasSourceMinimized;
 
 	private const uint DestinationRectFlag = 1u;
 	private const uint SourceRectFlag = 2u;
@@ -43,10 +39,10 @@ internal sealed class DwmThumbnailSession : IDisposable
 	private const uint VisibleFlag = 8u;
 	private const uint SourceClientAreaOnlyFlag = 16u;
 	private const int ExtendedFrameBounds = 9;
-	private const double SourceBoundsRefreshSeconds = 0.5;
 	private const double RetryDelaySeconds = 0.5;
 	// Windows draws a thin system border inside the extended frame; DWM thumbnails include it.
 	internal const int FrameBorderInset = 2;
+	private const int FrameSizeTolerance = 48;
 
 	internal readonly record struct ThumbnailUpdateState(NativeRect Destination, NativeRect? Source,
 		byte Opacity, bool SourceMinimized);
@@ -87,22 +83,13 @@ internal sealed class DwmThumbnailSession : IDisposable
 			_sourceWindow = sourceWindow;
 			_destinationWindow = destinationWindow;
 			_lastAppliedState = null;
-			_sourceBoundsCheckedAt = double.NegativeInfinity;
-			_hasSourceMinimized = false;
 		}
 
 		bool useFrameSource = cropToFrame && !sourceMinimized;
-		if (!_hasSourceMinimized || _lastSourceMinimized != sourceMinimized
-			|| nowSeconds - _sourceBoundsCheckedAt >= SourceBoundsRefreshSeconds)
-		{
-			_sourceFrameBounds = useFrameSource ? GetSourceFrameBounds(sourceWindow) : null;
-			_sourceBoundsCheckedAt = nowSeconds;
-			_lastSourceMinimized = sourceMinimized;
-			_hasSourceMinimized = true;
-		}
-
+		// Query on every update: a 0.5 s cache kept cropping a restored/maximized/fullscreened
+		// window with its old size, which DWM stretched into a top-left zoom.
 		var state = new ThumbnailUpdateState(destinationBounds,
-			useFrameSource ? _sourceFrameBounds : null, opacity, sourceMinimized);
+			useFrameSource ? GetSourceFrameBounds(sourceWindow) : null, opacity, sourceMinimized);
 		if (!NeedsPropertyUpdate(_lastAppliedState, state))
 		{
 			return true;
@@ -150,9 +137,6 @@ internal sealed class DwmThumbnailSession : IDisposable
 		_sourceWindow = 0;
 		_destinationWindow = 0;
 		_lastAppliedState = null;
-		_sourceFrameBounds = null;
-		_sourceBoundsCheckedAt = double.NegativeInfinity;
-		_hasSourceMinimized = false;
 		_retryAfterSeconds = 0;
 		_retrySourceWindow = 0;
 		_retryDestinationWindow = 0;
@@ -165,8 +149,15 @@ internal sealed class DwmThumbnailSession : IDisposable
 
 	private static NativeRect? GetSourceFrameBounds(nint sourceWindow)
 	{
-		if (!Win32NativeApi.GetWindowRect(sourceWindow, out NativeRect bounds)
+		if (!Win32NativeApi.GetWindowRect(sourceWindow, out NativeRect bounds) || bounds.Width <= 0 || bounds.Height <= 0
 			|| DwmGetWindowAttribute(sourceWindow, ExtendedFrameBounds, out var frame, Marshal.SizeOf<NativeRect>()) != 0)
+		{
+			return null;
+		}
+		// A minimized or mid-transition window can briefly report a frame from another state.
+		// Falling back to the whole-window source is better than magnifying a stale crop.
+		if (Math.Abs(frame.Width - bounds.Width) > FrameSizeTolerance
+			|| Math.Abs(frame.Height - bounds.Height) > FrameSizeTolerance)
 		{
 			return null;
 		}
@@ -174,10 +165,10 @@ internal sealed class DwmThumbnailSession : IDisposable
 		int insetY = Math.Min(FrameBorderInset, Math.Max(0, (frame.Height - 2) / 2));
 		var crop = new NativeRect
 		{
-			Left = frame.Left - bounds.Left + insetX,
-			Top = frame.Top - bounds.Top + insetY,
-			Right = frame.Right - bounds.Left - insetX,
-			Bottom = frame.Bottom - bounds.Top - insetY
+			Left = Math.Clamp(frame.Left - bounds.Left + insetX, 0, bounds.Width),
+			Top = Math.Clamp(frame.Top - bounds.Top + insetY, 0, bounds.Height),
+			Right = Math.Clamp(frame.Right - bounds.Left - insetX, 0, bounds.Width),
+			Bottom = Math.Clamp(frame.Bottom - bounds.Top - insetY, 0, bounds.Height)
 		};
 		return crop.Right > crop.Left && crop.Bottom > crop.Top ? crop : null;
 	}

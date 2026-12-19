@@ -332,7 +332,8 @@ internal sealed class TaskbarPreviewController : IDisposable
 	{
 		if (before.Count != after.Count) return false;
 		for (int i = 0; i < before.Count; i++)
-			if (before[i].Handle != after[i].Handle || before[i].Minimized != after[i].Minimized)
+			if (before[i].Handle != after[i].Handle || before[i].Minimized != after[i].Minimized
+				|| before[i].WorkAreaWidth != after[i].WorkAreaWidth || before[i].WorkAreaHeight != after[i].WorkAreaHeight)
 				return false;
 		return true;
 	}
@@ -385,7 +386,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 			? ToPanelRect(_panelLayout.Cards[closingIndex].Close) : null;
 		_scale = request.Scale;
 		var sizes = request.Windows
-			.Select(window => ScaleFromPixels(MonitorWorkAreaQuery.GetWorkAreaSize(window.Handle)))
+			.Select(window => ScaleFromPixels((window.WorkAreaWidth, window.WorkAreaHeight)))
 			.ToList();
 		_panelLayout = LayoutCards(request, sizes);
 		BuildContents(request, requestPictures: true);

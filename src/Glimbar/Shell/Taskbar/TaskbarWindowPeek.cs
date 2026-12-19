@@ -46,19 +46,14 @@ internal sealed class TaskbarWindowPeek : IDisposable
 		_wasMinimized = Win32NativeApi.IsIconic(handle);
 		_wasTopmost = IsTopmostWindow(handle);
 		nint above = Win32NativeApi.GetWindow(handle, GwHwndPrev);
-		_originalAbove = above != 0 && (_wasTopmost || !IsTopmostWindow(above)) ? above : 0;
+		_originalAbove = above != 0 && IsTopmostWindow(above) == _wasTopmost ? above : 0;
 		_active = true;
 		if (_wasMinimized)
 			Win32NativeApi.ShowWindowAsync(handle, SwShowNoActivate);
 		uint flags = SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder;
-		// Insert directly behind the always-on-top preview so the target never covers it.
+		// Put the target in the topmost band directly behind the always-on-top preview.
+		// Demoting it here would leave it under a topmost fullscreen app, invisible.
 		Win32NativeApi.SetWindowPos(handle, behind, 0, 0, 0, 0, flags);
-		if (!_wasTopmost)
-		{
-			// Inserting behind a topmost window marks the target topmost too; demote it
-			// synchronously so it stays above ordinary windows but below all overlays.
-			Win32NativeApi.SetWindowPos(handle, HwndNotTopmost, 0, 0, 0, 0, flags);
-		}
 	}
 
 	public void Restore()
@@ -97,11 +92,18 @@ internal sealed class TaskbarWindowPeek : IDisposable
 
 	public void Commit()
 	{
+		nint handle = _handle;
+		bool wasTopmost = _wasTopmost;
 		_active = false;
 		_handle = 0;
 		_originalAbove = 0;
 		_wasMinimized = false;
 		_wasTopmost = false;
+		if (!wasTopmost && handle != 0 && ShellWin32Interop.IsWindow(handle))
+		{
+			uint flags = SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder;
+			Win32NativeApi.SetWindowPos(handle, HwndNotTopmost, 0, 0, 0, 0, flags);
+		}
 	}
 
 	private static bool IsTopmostWindow(nint handle) =>
