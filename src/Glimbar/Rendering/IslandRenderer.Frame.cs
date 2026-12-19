@@ -152,7 +152,7 @@ public sealed partial class IslandRenderer
 			controller.HudProgress <= 0.001f && !showIdleFace && !_painters.Media.IsTrackFlipActive();
 		bool stableExpandedMedia = drawPanel && controller.Mode == IslandMode.Expanded &&
 			controller.CurrentPanel == CardPanel.Media && controller.ExpandedOpacity >= 0.999f &&
-			controller.CompactOpacity <= 0.001f && controller.Expansion >= 0.999f &&
+			controller.CompactOpacity <= 0.001f && controller.Expansion >= 0.999f && !controller.IsAnimating &&
 			_painters.Media.PlayingAmount >= 0.999f && _painters.Media.GetPausedArtworkDimming(mediaState) <= 0.003f && !primaryTransition;
 		bool stableCompactMedia = !drawPanel && controller.Mode == IslandMode.Compact &&
 			controller.CurrentPanel == CardPanel.Media && controller.Expansion <= 0.001f &&
@@ -213,7 +213,7 @@ public sealed partial class IslandRenderer
 				}
 				else if (expandedMedia)
 				{
-					_painters.Media.DrawAlbumBackdrop(canvas, IsSideDocked() ? islandBounds : panelBounds, mediaState, true, showIdleFace, _chromaCpuTintApplied, stableExpandedMedia);
+					_painters.Media.DrawAlbumBackdrop(canvas, panelBounds, mediaState, true, showIdleFace, _chromaCpuTintApplied, stableExpandedMedia);
 				}
 				else if (mediaPrimaryWeight > 0.001f && controller.CompactOpacity > 0.001f)
 				{

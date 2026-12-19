@@ -11,6 +11,7 @@ internal sealed partial class MediaPainter
 {
 	private SKPathBuilder? _bluetoothIconBuilder;
 	private readonly VolumeGlyphTransition _volumeGlyph = new();
+	private bool _volumeGlyphInitialized;
 	private SKImage? _volumeSnapshot;
 	private SKRectI _volumeSnapshotBounds;
 	private (SKRect Bounds, float Level, bool Muted, GlimbarIcon Icon, SKColor Foreground, SKColor Contrast,

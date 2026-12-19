@@ -256,7 +256,7 @@ internal sealed partial class MediaPainter
 		};
 		SKRect artworkBounds = GetAlbumArtworkBounds(bounds, expandedPanel);
 		float scale = MathF.Max(1f, RenderScale);
-		var key = new TransitionBackdropKey(bounds, overlayBounds, artworkBounds, _backdropPaletteVersion,
+		var key = new TransitionBackdropKey(SnapshotRect(bounds), SnapshotRect(overlayBounds), SnapshotRect(artworkBounds), _backdropPaletteVersion,
 			_backdropTone, _lightSurface, scale);
 		if (_transitionBackdropSnapshot is not null && _transitionBackdropSnapshotKey == key)
 		{
@@ -322,7 +322,7 @@ internal sealed partial class MediaPainter
 		SKRect overlayBounds, float compactWeight)
 	{
 		SKMatrix matrix = canvas.TotalMatrix;
-		var key = (bounds, overlayBounds, matrix, _backdropPaletteVersion, _backdropTone, _lightSurface, compactWeight);
+		var key = (SnapshotRect(bounds), SnapshotRect(overlayBounds), matrix, _backdropPaletteVersion, _backdropTone, _lightSurface, compactWeight);
 		if (_albumFieldSnapshot != null && _albumFieldSnapshotKey == key)
 		{
 			if (TryDrawMediaComposite(canvas, bounds, panel, matrix))
@@ -497,7 +497,7 @@ internal sealed partial class MediaPainter
 			? SKRect.Inflate(bounds, flare + 6f, flare + 2f)
 			: new SKRect(bounds.Left - flare - 2f, bounds.Top - 6f, bounds.Right + flare + 2f, bounds.Bottom);
 		float compactWeight = compact / (compact + 0.0001f);
-		var key = (bounds, overlayBounds, matrix, _backdropPaletteVersion, _backdropTone, _lightSurface, compactWeight);
+		var key = (SnapshotRect(bounds), SnapshotRect(overlayBounds), matrix, _backdropPaletteVersion, _backdropTone, _lightSurface, compactWeight);
 		if (_albumFieldSnapshotKey != key)
 		{
 			return false;
@@ -837,6 +837,12 @@ internal sealed partial class MediaPainter
 	}
 
 	private static float AlbumFadeTop(SKRect bounds) => bounds.Bottom - bounds.Height * 0.45f;
+
+	private static float SnapshotCoordinate(float value) => MathF.Round(value * 64f) / 64f;
+
+	private static SKRect SnapshotRect(SKRect bounds) =>
+		new(SnapshotCoordinate(bounds.Left), SnapshotCoordinate(bounds.Top),
+			SnapshotCoordinate(bounds.Right), SnapshotCoordinate(bounds.Bottom));
 
 	private void EnsureAlbumGradients(SKRect bounds)
 	{

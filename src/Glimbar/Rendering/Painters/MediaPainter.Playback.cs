@@ -67,17 +67,17 @@ internal sealed partial class MediaPainter
 	private (SKRect Bounds, SKColor Foreground, float Paused, bool CanPrevious, bool CanNext,
 		SKMatrix Matrix)? _transportPendingKey;
 	private readonly record struct ExpandedMediaChromeKey(
-		SKRect Bounds, SKRect ArtworkBounds, float TitleLeft, float Width, string Title, string Artist,
+		float BoundsWidth, float BoundsHeight, float TitleLeft, float Width, string Title, string Artist,
 		bool IncludeTitle, SKColor Foreground, SKColor Contrast, SKColor Accent, SKColor MediaAccent,
 		SKColor AlbumText, SKColor Pill, bool LightSurface, float CornerRoundness, float PlayingAmount,
-		float PausedAmount, bool CanSkipPrevious, bool CanSkipNext, bool DrawBadge, SKImage? MediaSourceIcon,
-		MusicVolume Volume, bool ShowLyrics, bool IsLyricsDrawerOpen, bool ReduceMotion, SKMatrix Matrix);
+		float PausedAmount, bool CanSkipPrevious, bool CanSkipNext, MusicVolume Volume, bool ShowLyrics,
+		bool IsLyricsDrawerOpen, bool ReduceMotion, float Scale);
 	private SKImage? _expandedMediaChromeSnapshot;
-	private SKRectI _expandedMediaChromeSnapshotBounds;
+	private SKRect _expandedMediaChromeSnapshotDestination;
 	private ExpandedMediaChromeKey? _expandedMediaChromeSnapshotKey;
 	private ExpandedMediaChromeKey? _expandedMediaChromePendingKey;
 	private readonly record struct ExpandedMediaControlsKey(
-		SKRect Bounds, SKColor Foreground, SKColor Contrast, SKColor Accent, float PlayingAmount,
+		float BoundsWidth, float BoundsHeight, SKColor Foreground, SKColor Contrast, SKColor Accent, float PlayingAmount,
 		float PausedAmount, bool CanSkipPrevious, bool CanSkipNext, MusicVolume Volume, bool ShowLyrics,
 		bool IsLyricsDrawerOpen, bool ReduceMotion, float CornerRoundness, bool LightSurface, float Scale);
 	private SKImage? _expandedMediaControlsSnapshot;
@@ -100,8 +100,9 @@ internal sealed partial class MediaPainter
 	internal void DrawExpandedMedia(SKCanvas canvas, SKRect bounds, SKRect artworkBounds, float opacity, MediaSnapshot media, DateTimeOffset now)
 	{
 		MusicVolume musicVolume = MusicVolume;
-		_volumeGlyph.Advance(_frameDeltaSeconds, Math.Clamp(musicVolume.Level, 0f, 1f), musicVolume.Muted,
-			ReduceMotion || _renderingWidget);
+		bool snapGlyph = ReduceMotion || _renderingWidget || !_volumeGlyphInitialized;
+		_volumeGlyph.Advance(_frameDeltaSeconds, Math.Clamp(musicVolume.Level, 0f, 1f), musicVolume.Muted, snapGlyph);
+		_volumeGlyphInitialized = true;
 		if (_volumeGlyph.IsAnimating)
 		{
 			RequestAnimationFrameIfMotionEnabled("DrawMusicVolumeGlyph");
@@ -109,16 +110,16 @@ internal sealed partial class MediaPainter
 		SKPoint? pointer = GetPanelPointer();
 		RegisterHit(IslandHit.MusicSource, artworkBounds);
 		// When revealing from the right, the cover travels through the transport buttons.
-		float titleLeft = MathF.Max(bounds.Left + 112f, artworkBounds.Right + 16f);
-		float available = GetTransportLeft(bounds) - titleLeft;
-		if (available > 0f && TryDrawExpandedMediaChrome(canvas, bounds, artworkBounds, opacity, titleLeft, available - 6f, media, pointer))
+		float titleLeft = bounds.Left + ExpandedMediaTitleLeft;
+		float available = bounds.Width - 146f - ExpandedMediaTitleLeft;
+		DrawMediaSourceBadge(canvas, artworkBounds, opacity);
+		if (available > 0f && TryDrawExpandedMediaChrome(canvas, bounds, opacity, titleLeft, available - 6f, media, pointer))
 		{
 			DrawMediaTimeline(canvas, bounds, media, now, opacity, pointer);
 			RegisterExpandedMediaVolumeHits(bounds, media);
 			return;
 		}
 		bool cachedControls = available >= 16f && TryDrawExpandedMediaControlsSnapshot(canvas, bounds, media, opacity, pointer);
-		DrawMediaSourceBadge(canvas, artworkBounds, opacity);
 		if (available > 0f)
 		{
 			if (!cachedControls)
@@ -131,6 +132,9 @@ internal sealed partial class MediaPainter
 		else
 			DrawMediaVolumeControls(canvas, bounds, media, opacity, pointer);
 	}
+
+	private float ExpandedMediaTitleLeft =>
+		MathF.Max(112f, _metrics.ExpandedArtInset + _metrics.ExpandedArtSize + 16f);
 
 	private void DrawMediaSourceBadge(SKCanvas canvas, SKRect bounds, float opacity)
 	{
@@ -356,12 +360,10 @@ internal sealed partial class MediaPainter
 		return true;
 	}
 
-	private bool TryDrawExpandedMediaChrome(SKCanvas canvas, SKRect bounds, SKRect artworkBounds, float opacity,
+	private bool TryDrawExpandedMediaChrome(SKCanvas canvas, SKRect bounds, float opacity,
 		float titleLeft, float width, MediaSnapshot media, SKPoint? pointer)
 	{
-		if (canvas.Context == null)
-			return false;
-		if (opacity < 0.999999f || width < 22f)
+		if (opacity <= 0.001f || width < 22f)
 			return false;
 		var (outgoing, offset, fade) = TrackTransition((float)(_animationClock - _trackTransitionStart));
 		if (outgoing || offset != 0f || fade < 0.999999f || !IsExpandedMediaChromeStatic(bounds, media, pointer))
@@ -376,11 +378,12 @@ internal sealed partial class MediaPainter
 		}
 		bool includeTitle = _measuredTrackWidth <= width || ReduceMotion;
 		SKColor foreground = GetForegroundColor();
-		var key = new ExpandedMediaChromeKey(bounds, artworkBounds, titleLeft, width, title, artist, includeTitle,
+		float localTitleLeft = ExpandedMediaTitleLeft;
+		var key = new ExpandedMediaChromeKey(bounds.Width, bounds.Height, localTitleLeft, width, title, artist, includeTitle,
 			foreground, GetContrastColor(), GetAccentColor(), GetMediaAccentColor(), _albumTextColor, Theme.Pill,
 			_lightSurface, _cornerRoundness, _playingAmount, _pausedAmount, media.CanSkipPrevious, media.CanSkipNext,
-			_fallbackArtwork == null, MediaSourceIcon, MusicVolume,
-			media.HasSession && (HasLyrics || IsLyricsDrawerOpen), IsLyricsDrawerOpen, ReduceMotion, canvas.TotalMatrix);
+			MusicVolume, media.HasSession && (HasLyrics || IsLyricsDrawerOpen), IsLyricsDrawerOpen, ReduceMotion,
+			MathF.Max(1f, RenderScale));
 		if (_expandedMediaChromeSnapshot == null || _expandedMediaChromeSnapshotKey != key)
 		{
 			_expandedMediaChromeSnapshot?.Dispose();
@@ -391,23 +394,13 @@ internal sealed partial class MediaPainter
 				_expandedMediaChromePendingKey = key;
 				return false;
 			}
-			if (!BuildExpandedMediaChromeSnapshot(canvas, bounds, media, key, title, artist, titleLeft, width, includeTitle))
+			if (!BuildExpandedMediaChromeSnapshot(canvas, bounds, media, key, title, artist, localTitleLeft, width, includeTitle))
 			{
 				_expandedMediaChromePendingKey = null;
 				return false;
 			}
 		}
-		int save = canvas.Save();
-		try
-		{
-			canvas.ResetMatrix();
-			canvas.DrawImage(_expandedMediaChromeSnapshot!, _expandedMediaChromeSnapshotBounds.Left,
-				_expandedMediaChromeSnapshotBounds.Top, new SKSamplingOptions(SKFilterMode.Nearest));
-		}
-		finally
-		{
-			canvas.RestoreToCount(save);
-		}
+		DrawExpandedMediaChromeSnapshot(canvas, bounds, opacity);
 		if (!includeTitle)
 		{
 			_textPaint.Color = foreground;
@@ -421,11 +414,12 @@ internal sealed partial class MediaPainter
 	private bool BuildExpandedMediaChromeSnapshot(SKCanvas canvas, SKRect bounds, MediaSnapshot media,
 		ExpandedMediaChromeKey key, string title, string artist, float titleLeft, float width, bool includeTitle)
 	{
-		SKRect device = key.Matrix.MapRect(SKRect.Inflate(bounds, 12f, 12f));
-		int left = (int)MathF.Floor(device.Left);
-		int top = (int)MathF.Floor(device.Top);
-		int right = (int)MathF.Ceiling(device.Right);
-		int bottom = (int)MathF.Ceiling(device.Bottom);
+		float scale = key.Scale;
+		SKRect local = SKRect.Inflate(new SKRect(0f, 0f, bounds.Width, bounds.Height), 12f, 12f);
+		int left = (int)MathF.Floor(local.Left * scale);
+		int top = (int)MathF.Floor(local.Top * scale);
+		int right = (int)MathF.Ceiling(local.Right * scale);
+		int bottom = (int)MathF.Ceiling(local.Bottom * scale);
 		int snapshotWidth = right - left;
 		int snapshotHeight = bottom - top;
 		if (snapshotWidth <= 0 || snapshotHeight <= 0 || snapshotWidth > 4096 || snapshotHeight > 2048 ||
@@ -433,41 +427,43 @@ internal sealed partial class MediaPainter
 		{
 			return false;
 		}
-		GRRecordingContext? context = canvas.Context;
-		if (context is null || context.IsAbandoned)
-		{
-			return false;
-		}
 		SKImageInfo info = new(snapshotWidth, snapshotHeight, SKColorType.Bgra8888, SKAlphaType.Premul);
 		using SKSurfaceProperties properties = new(SKPixelGeometry.Unknown);
-		using SKSurface? surface = SKSurface.Create(context, budgeted: true, info, properties);
+		using SKSurface? surface = canvas.Context is { IsAbandoned: false } context
+			? SKSurface.Create(context, budgeted: true, info, properties)
+			: SKSurface.Create(info);
 		if (surface == null)
 		{
 			return false;
 		}
 		SKCanvas target = surface.Canvas;
 		target.Clear(SKColors.Transparent);
-		target.Translate(-left, -top);
-		target.Concat(key.Matrix);
-		if (_fallbackArtwork == null)
-		{
-			float scale = GetMediaSourceBadgeScale(key.ArtworkBounds);
-			DrawMediaSourceBadgeDirect(target, GetMediaSourceBadgeRect(key.ArtworkBounds, scale), scale, 1f);
-		}
-		DrawTransportControlsStatic(target, bounds, media, 1f);
-		DrawTrackTextContents(target, bounds.Top, titleLeft, width, title, artist,
+		target.Scale(scale);
+		target.Translate(-left / scale, -top / scale);
+		SKRect localBounds = new(0f, 0f, bounds.Width, bounds.Height);
+		DrawTransportControlsStatic(target, localBounds, media, 1f);
+		DrawTrackTextContents(target, 0f, titleLeft, width, title, artist,
 			key.Foreground, key.AlbumText, includeTitle);
-		DrawMediaVolumeControlsStatic(target, bounds, media, 1f);
+		DrawMediaVolumeControlsStatic(target, localBounds, media, 1f);
 		SKImage? image = surface.Snapshot();
 		if (image == null)
 		{
 			return false;
 		}
 		_expandedMediaChromeSnapshot = image;
-		_expandedMediaChromeSnapshotBounds = new SKRectI(left, top, right, bottom);
+		_expandedMediaChromeSnapshotDestination = new SKRect(left / scale, top / scale, right / scale, bottom / scale);
 		_expandedMediaChromeSnapshotKey = key;
 		_expandedMediaChromePendingKey = null;
 		return true;
+	}
+
+	private void DrawExpandedMediaChromeSnapshot(SKCanvas canvas, SKRect bounds, float opacity)
+	{
+		byte alpha = (byte)Math.Clamp((int)MathF.Round(255f * opacity), 0, 255);
+		SKRect destination = _expandedMediaChromeSnapshotDestination;
+		destination.Offset(bounds.Left, bounds.Top);
+		canvas.DrawImage(_expandedMediaChromeSnapshot!, destination, MipmapSampling,
+			GetSolidPaintForColor(SKColors.White.WithAlpha(alpha)));
 	}
 
 	private bool TryDrawExpandedMediaControlsSnapshot(SKCanvas canvas, SKRect bounds, MediaSnapshot media,
@@ -477,12 +473,12 @@ internal sealed partial class MediaPainter
 			return false;
 		bool showLyrics = media.HasSession && (HasLyrics || IsLyricsDrawerOpen);
 		float scale = MathF.Max(1f, RenderScale);
-		var key = new ExpandedMediaControlsKey(bounds, GetForegroundColor(), GetContrastColor(), GetAccentColor(),
+		var key = new ExpandedMediaControlsKey(bounds.Width, bounds.Height, GetForegroundColor(), GetContrastColor(), GetAccentColor(),
 			_playingAmount, _pausedAmount, media.CanSkipPrevious, media.CanSkipNext, MusicVolume, showLyrics,
 			IsLyricsDrawerOpen, ReduceMotion, _cornerRoundness, _lightSurface, scale);
 		if (_expandedMediaControlsSnapshot != null && _expandedMediaControlsSnapshotKey == key)
 		{
-			DrawExpandedMediaControlsSnapshot(canvas, opacity);
+			DrawExpandedMediaControlsSnapshot(canvas, bounds, opacity);
 			return true;
 		}
 		if (_expandedMediaControlsSnapshot != null)
@@ -497,7 +493,7 @@ internal sealed partial class MediaPainter
 			_expandedMediaControlsPendingKey = key;
 			return false;
 		}
-		SKRect local = SKRect.Inflate(bounds, 12f, 12f);
+		SKRect local = SKRect.Inflate(new SKRect(0f, 0f, bounds.Width, bounds.Height), 12f, 12f);
 		int left = (int)MathF.Floor(local.Left * scale);
 		int top = (int)MathF.Floor(local.Top * scale);
 		int right = (int)MathF.Ceiling(local.Right * scale);
@@ -520,8 +516,9 @@ internal sealed partial class MediaPainter
 		target.Clear(SKColors.Transparent);
 		target.Scale(scale);
 		target.Translate(-left / scale, -top / scale);
-		DrawTransportControlsStatic(target, bounds, media, 1f);
-		DrawMediaVolumeControlsStatic(target, bounds, media, 1f);
+		SKRect localBounds = new(0f, 0f, bounds.Width, bounds.Height);
+		DrawTransportControlsStatic(target, localBounds, media, 1f);
+		DrawMediaVolumeControlsStatic(target, localBounds, media, 1f);
 		SKImage? image = surface.Snapshot();
 		if (image == null)
 			return false;
@@ -529,14 +526,16 @@ internal sealed partial class MediaPainter
 		_expandedMediaControlsSnapshotDestination = new SKRect(left / scale, top / scale, right / scale, bottom / scale);
 		_expandedMediaControlsSnapshotKey = key;
 		_expandedMediaControlsPendingKey = null;
-		DrawExpandedMediaControlsSnapshot(canvas, opacity);
+		DrawExpandedMediaControlsSnapshot(canvas, bounds, opacity);
 		return true;
 	}
 
-	private void DrawExpandedMediaControlsSnapshot(SKCanvas canvas, float opacity)
+	private void DrawExpandedMediaControlsSnapshot(SKCanvas canvas, SKRect bounds, float opacity)
 	{
 		byte alpha = (byte)Math.Clamp((int)MathF.Round(255f * opacity), 0, 255);
-		canvas.DrawImage(_expandedMediaControlsSnapshot!, _expandedMediaControlsSnapshotDestination, MipmapSampling,
+		SKRect destination = _expandedMediaControlsSnapshotDestination;
+		destination.Offset(bounds.Left, bounds.Top);
+		canvas.DrawImage(_expandedMediaControlsSnapshot!, destination, MipmapSampling,
 			GetSolidPaintForColor(SKColors.White.WithAlpha(alpha)));
 	}
 

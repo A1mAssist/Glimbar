@@ -10,6 +10,7 @@ using Glimbar.App.Features.Wallpaper;
 using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Widgets;
+using Glimbar.Core.Activities;
 using Glimbar.Platform;
 using Glimbar.Scene;
 using Glimbar.Services;
@@ -191,6 +192,8 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 		var priority = available.Where(panel => panel is CardPanel.Media or CardPanel.Widgets).Order().ToArray();
 		var steps = new Queue<WarmUpStep>(priority.Concat(available.Except(priority)).Select(panel => new WarmUpStep(panel, false)));
 		if (available.Contains(CardPanel.Widgets)) steps.Enqueue(new WarmUpStep(CardPanel.Widgets, true));
+		// A second pass lands on the real renderer's warmed media caches instead of rebuilding them on first hover.
+		if (available.Contains(CardPanel.Media)) steps.Enqueue(new WarmUpStep(CardPanel.Media, false));
 		return steps;
 	}
 
@@ -219,8 +222,13 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 			var hud = _frameLoop.BuildHudContent();
 			var media = _media.Session.Snapshot;
 			SKImage? artwork = _media.Artwork;
-			var renderer = session.Renderer;
+			bool warmLiveMedia = step.Panel == CardPanel.Media && media.HasSession && artwork is not null
+				&& window.PanelController.PrimaryActivity == IslandActivity.Media
+				&& window.PanelController.CompanionActivity == IslandActivity.None;
+			var renderer = warmLiveMedia ? window.Renderer : session.Renderer;
 			using var frame = window.AcquireBackdropFrame();
+			SKPoint? previousPointer = renderer.Pointer;
+			double openingAt = warmLiveMedia ? nowSeconds : nowSeconds + 0.05;
 			try
 			{
 				renderer.IslandBackdrop = frame.Backdrop;
@@ -229,13 +237,17 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 				{
 					renderer.Pointer = null;
 					renderer.DrawFrame(canvas, window.Scale, window.StageWidth, open, media, artwork, hud, content, now, nowSeconds);
-					renderer.Pointer = new SKPoint(window.StageWidth / 2f, 70f);
-					renderer.DrawFrame(canvas, window.Scale, window.StageWidth, opening, media, artwork, hud, content, now, nowSeconds + 0.05);
+					if (!warmLiveMedia)
+						renderer.Pointer = new SKPoint(window.StageWidth / 2f, 70f);
+					renderer.DrawFrame(canvas, window.Scale, window.StageWidth, opening, media, artwork, hud, content, now, openingAt);
 				});
 			}
 			finally
 			{
 				renderer.IslandBackdrop = null;
+				renderer.Pointer = previousPointer;
+				if (warmLiveMedia)
+					window.NeedsRedraw = true;
 			}
 			if (_traceRenderLoop)
 			{
@@ -257,6 +269,7 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 		copy.SetNotchShape(source.IsNotchShape);
 		copy.SetCornerRoundness(source.CornerRoundness);
 		copy.SetTopGap(source.TopGap);
+		copy.SetSidePlacement(source.IsSidePlacement);
 		copy.ReduceMotion = source.ReduceMotion;
 		copy.AgentsEnabled = source.AgentsEnabled;
 		copy.ProxyEnabled = source.ProxyEnabled;
