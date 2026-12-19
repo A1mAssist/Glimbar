@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -20,7 +21,10 @@ internal sealed partial class IslandSurfaceHost
 	private static readonly SKSamplingOptions NearestBackdropSampling = new(SKFilterMode.Nearest);
 	private SKImage? _backdrop;
 	private SKPaint? _backdropCopyPaint;
-	private float _backdropScale;
+	private Task<SKImage?>? _backdropTask;
+	private (int Width, int Height, float DpiScale)? _backdropRequested;
+	private (int Width, int Height, float DpiScale)? _backdropReady;
+	private readonly Task<SKImage?>?[] _coverTasks = new Task<SKImage?>?[PreviewTracks.Length];
 	private GlassBackdrop? _previewGlassBackdrop;
 	private SKSurface? _surface;
 	private nint _surfaceBuffer;
@@ -29,21 +33,136 @@ internal sealed partial class IslandSurfaceHost
 
 	private bool EnsureBackdrop(int width, int height, float dpiScale)
 	{
-		if (_backdrop != null && _backdrop.Width == width && _backdrop.Height == height && _backdropScale == dpiScale)
+		var request = (width, height, dpiScale);
+		if (_backdropReady == request)
+		{
+			return false;
+		}
+		if (_backdropTask == null || _backdropRequested != request)
+		{
+			Task<SKImage?>? previousTask = _backdropTask;
+			_backdropTask = null;
+			_backdropRequested = null;
+			DiscardImageTask(previousTask);
+			bool hadBackdrop = _backdrop != null;
+			_previewGlassBackdrop = null;
+			_backdrop?.Dispose();
+			_backdrop = null;
+			_backdropReady = null;
+			_backdropRequested = request;
+			_backdropTask = Task.Run(() =>
+			{
+				try
+				{
+					return CreatePreviewBackdrop(width, height, dpiScale: dpiScale);
+				}
+				catch (Exception exception)
+				{
+					AppLogger.Log("Preview wallpaper: " + exception.Message);
+					return (SKImage?)null;
+				}
+			});
+			return hadBackdrop;
+		}
+		if (!_backdropTask.IsCompleted)
+		{
+			return false;
+		}
+		Task<SKImage?> completedTask = _backdropTask;
+		_backdropTask = null;
+		_backdropRequested = null;
+		_backdropReady = request;
+		SKImage? image = completedTask.Status == TaskStatus.RanToCompletion ? completedTask.Result : null;
+		if (image == null)
 		{
 			return false;
 		}
 		_previewGlassBackdrop = null;
-		_backdrop?.Dispose();
-		_backdrop = null;
-		_backdrop = CreatePreviewBackdrop(width, height, dpiScale: dpiScale);
-		_backdropScale = dpiScale;
-		if (_backdrop != null)
-		{
-			_previewGlassBackdrop = new GlassBackdrop(_backdrop, new SKPointI(0, 0),
-				EstimatePreviewLuminance(_backdrop), 1f);
-		}
+		_backdrop = image;
+		_previewGlassBackdrop = new GlassBackdrop(_backdrop, new SKPointI(0, 0),
+			EstimatePreviewLuminance(_backdrop), 1f);
 		return true;
+	}
+
+	private bool HasPendingPreviewAssets
+	{
+		get
+		{
+			if (_backdropTask != null)
+			{
+				return true;
+			}
+			for (int index = 0; index < _coverTasks.Length; index++)
+			{
+				if (_coverTasks[index] != null)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+	}
+
+	private void StartPreviewCoverPreload()
+	{
+		for (int index = 0; index < PreviewTracks.Length; index++)
+		{
+			int trackIndex = index;
+			_coverTasks[trackIndex] ??= Task.Run(() => CreatePreviewCoverThumbnail(trackIndex));
+		}
+	}
+
+	private bool AdoptReadyPreviewCovers()
+	{
+		bool currentTrackReady = false;
+		for (int index = 0; index < _coverTasks.Length; index++)
+		{
+			Task<SKImage?>? task = _coverTasks[index];
+			if (task == null || !task.IsCompleted)
+			{
+				continue;
+			}
+			_coverTasks[index] = null;
+			SKImage? cover = task.Status == TaskStatus.RanToCompletion ? task.Result : null;
+			if (cover == null)
+			{
+				continue;
+			}
+			_albumCovers[index]?.Dispose();
+			_albumCovers[index] = cover;
+			currentTrackReady |= index == _trackIndex;
+		}
+		return currentTrackReady;
+	}
+
+	private void DiscardPendingPreviewAssets()
+	{
+		Task<SKImage?>? backdropTask = _backdropTask;
+		_backdropTask = null;
+		_backdropRequested = null;
+		_backdropReady = null;
+		DiscardImageTask(backdropTask);
+		for (int index = 0; index < _coverTasks.Length; index++)
+		{
+			Task<SKImage?>? coverTask = _coverTasks[index];
+			_coverTasks[index] = null;
+			DiscardImageTask(coverTask);
+		}
+	}
+
+	private static void DiscardImageTask(Task<SKImage?>? task)
+	{
+		if (task == null)
+		{
+			return;
+		}
+		_ = task.ContinueWith(static completed =>
+		{
+			if (completed.Status == TaskStatus.RanToCompletion)
+			{
+				completed.Result?.Dispose();
+			}
+		}, TaskScheduler.Default);
 	}
 
 	private void PaintBackdrop(SKCanvas canvas, int width, int height, float dpiScale)
@@ -203,7 +322,7 @@ internal sealed partial class IslandSurfaceHost
 			try
 			{
 				canvas.Translate(_islandLeft, 0f);
-				var artwork = _albumCovers[_trackIndex] ??= CreatePreviewCover(_trackIndex);
+				var artwork = _albumCovers[_trackIndex];
 				renderer.DrawFrame(canvas, _renderScale, IslandWidth, _cardPanels, media, artwork,
 					default, _previewContent, timestamp, now);
 			}

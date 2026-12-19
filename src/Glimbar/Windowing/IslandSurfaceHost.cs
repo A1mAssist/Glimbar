@@ -403,8 +403,6 @@ internal sealed partial class IslandSurfaceHost : Border
 	private bool _forceFullFrame = true;
 	private bool _isActive;
 	private bool _isUnloading;
-	private bool _hasBeenVisible;
-	private bool _leftPreview;
 	private Window? _owner;
 	private double _minimizedAt = double.NaN;
 
@@ -427,6 +425,7 @@ internal sealed partial class IslandSurfaceHost : Border
 	{
 		_settings = settings;
 		EnsurePreviewPet();
+		StartPreviewCoverPreload();
 		_cardPanels = new CardPanelController(_metrics);
 		_cardPanels.SetMediaSessionAvailable(true);
 		Height = 210;
@@ -590,23 +589,7 @@ internal sealed partial class IslandSurfaceHost : Border
 		SetActive(visible && !minimized);
 	}
 
-	private void OnVisibilityChanged(object sender, DependencyPropertyChangedEventArgs args)
-	{
-		if (IsVisible)
-		{
-			if (_leftPreview)
-			{
-				RandomizePreviewTrack();
-			}
-			_hasBeenVisible = true;
-			_leftPreview = false;
-		}
-		else if (_hasBeenVisible)
-		{
-			_leftPreview = true;
-		}
-		UpdateActivity();
-	}
+	private void OnVisibilityChanged(object sender, DependencyPropertyChangedEventArgs args) => UpdateActivity();
 
 	private void OnSizeChanged(object sender, SizeChangedEventArgs args)
 	{
@@ -702,6 +685,7 @@ internal sealed partial class IslandSurfaceHost : Border
 
 	private void DisposeRenderer()
 	{
+		DiscardPendingPreviewAssets();
 		ReleaseSurfaceBitmap(clearImage: true);
 		_previewGlassBackdrop = null;
 		_backdrop?.Dispose();
@@ -749,6 +733,10 @@ internal sealed partial class IslandSurfaceHost : Border
 			{
 				AdvancePlayback(elapsed);
 			}
+			if (AdoptReadyPreviewCovers())
+			{
+				_forceFullFrame = true;
+			}
 
 			IslandRenderer renderer = GetRenderer();
 			UpdateHoverState(renderer, now);
@@ -779,7 +767,7 @@ internal sealed partial class IslandSurfaceHost : Border
 			return false;
 		}
 		return _forceFullFrame || _cardPanels.IsAnimating || renderer.NeedsRedraw ||
-			((_isPlaying || renderer.NeedsAnimationFrame || (PreviewPetActive && !renderer.ReduceMotion)) && elapsed >= SlowFrameIntervalSeconds);
+			((_isPlaying || renderer.NeedsAnimationFrame || (PreviewPetActive && !renderer.ReduceMotion) || HasPendingPreviewAssets) && elapsed >= SlowFrameIntervalSeconds);
 	}
 
 	private void UpdateHoverState(IslandRenderer renderer, double now)
@@ -824,14 +812,6 @@ internal sealed partial class IslandSurfaceHost : Border
 		_renderer?.BeginTrackTransition(delta);
 		_trackIndex = (_trackIndex + delta + PreviewTracks.Length) % PreviewTracks.Length;
 		_playbackSeconds = 0;
-		InvalidateSurface();
-	}
-
-	private void RandomizePreviewTrack()
-	{
-		_trackIndex = Random.Shared.Next(PreviewTracks.Length);
-		_playbackSeconds = PreviewStartSeconds;
-		_renderer?.BeginTrackTransition(0);
 		InvalidateSurface();
 	}
 

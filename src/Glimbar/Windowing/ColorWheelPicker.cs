@@ -17,8 +17,10 @@ internal sealed class ColorWheelPicker : StackPanel
 	private const double WheelRadius = WheelDiameter / 2.0;
 	private const double KnobSize = 16;
 	private const double TrackHeight = 14;
+	private static readonly Lazy<WriteableBitmap> SharedWheelBitmap = new(CreateWheelBitmap);
 
 	private readonly Action<string> _onColorChanged;
+	private readonly Image _wheelImage;
 	private readonly Ellipse _valueOverlay;
 	private readonly Ellipse _wheelKnob;
 	private readonly Border _valueTrack;
@@ -39,8 +41,8 @@ internal sealed class ColorWheelPicker : StackPanel
 			Background = Brushes.Transparent,
 			Cursor = Cursors.Cross
 		};
-		var image = new Image { Width = WheelDiameter, Height = WheelDiameter, Source = CreateWheelBitmap() };
-		RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+		_wheelImage = new Image { Width = WheelDiameter, Height = WheelDiameter };
+		RenderOptions.SetBitmapScalingMode(_wheelImage, BitmapScalingMode.HighQuality);
 		_valueOverlay = new Ellipse
 		{
 			Width = WheelDiameter,
@@ -57,7 +59,7 @@ internal sealed class ColorWheelPicker : StackPanel
 			IsHitTestVisible = false,
 			Effect = new DropShadowEffect { BlurRadius = 3, ShadowDepth = 0, Opacity = 0.7 }
 		};
-		wheel.Children.Add(image);
+		wheel.Children.Add(_wheelImage);
 		wheel.Children.Add(_valueOverlay);
 		wheel.Children.Add(_wheelKnob);
 		AttachDragHandlers(wheel, UpdateFromWheelPoint);
@@ -94,6 +96,13 @@ internal sealed class ColorWheelPicker : StackPanel
 		valueSlider.Children.Add(_valueKnob);
 		AttachDragHandlers(valueSlider, UpdateFromValuePoint);
 		Children.Add(valueSlider);
+		IsVisibleChanged += (_, _) =>
+		{
+			if (IsVisible)
+			{
+				_wheelImage.Source ??= SharedWheelBitmap.Value;
+			}
+		};
 
 		_hexLabel = new TextBlock
 		{

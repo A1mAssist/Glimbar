@@ -155,4 +155,69 @@ internal sealed partial class IslandSurfaceHost
 		using SKData data = SKData.Create(stream);
 		return SKImage.FromEncodedData(data);
 	}
+
+	internal static SKImage? CreatePreviewCoverThumbnail(int index)
+	{
+		const int coverSize = 256;
+		if ((uint)index >= (uint)PreviewTracks.Length)
+		{
+			return null;
+		}
+		try
+		{
+			using Stream? stream = typeof(IslandSurfaceHost).Assembly.GetManifestResourceStream(PreviewTracks[index].CoverResource);
+			if (stream == null)
+			{
+				return null;
+			}
+			using SKData data = SKData.Create(stream);
+			using SKCodec? codec = SKCodec.Create(data);
+			if (codec == null)
+			{
+				return null;
+			}
+			SKImageInfo sourceInfo = codec.Info;
+			if (sourceInfo.Width <= 0 || sourceInfo.Height <= 0)
+			{
+				return null;
+			}
+			float decodeScale = MathF.Min(1f, (float)coverSize / MathF.Min(sourceInfo.Width, sourceInfo.Height));
+			SKSizeI decodedSize = decodeScale < 0.999f
+				? codec.GetScaledDimensions(decodeScale)
+				: new SKSizeI(sourceInfo.Width, sourceInfo.Height);
+			if (decodedSize.Width <= 0 || decodedSize.Height <= 0)
+			{
+				return null;
+			}
+			SKImageInfo decodedInfo = new(decodedSize.Width, decodedSize.Height,
+				SKColorType.Bgra8888, SKAlphaType.Premul);
+			using SKBitmap bitmap = new();
+			if (!bitmap.TryAllocPixels(decodedInfo) ||
+				codec.GetPixels(decodedInfo, bitmap.GetPixels()) != SKCodecResult.Success)
+			{
+				return null;
+			}
+			bitmap.SetImmutable();
+			using SKImage? decoded = SKImage.FromBitmap(bitmap);
+			using SKSurface? surface = SKSurface.Create(new SKImageInfo(coverSize, coverSize,
+				SKColorType.Bgra8888, SKAlphaType.Premul));
+			if (decoded == null || surface == null)
+			{
+				return null;
+			}
+			surface.Canvas.Clear(SKColors.Transparent);
+			float fillScale = MathF.Max((float)coverSize / decoded.Width, (float)coverSize / decoded.Height);
+			float drawWidth = decoded.Width * fillScale;
+			float drawHeight = decoded.Height * fillScale;
+			surface.Canvas.DrawImage(decoded,
+				SKRect.Create((coverSize - drawWidth) * 0.5f, (coverSize - drawHeight) * 0.5f, drawWidth, drawHeight),
+				new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+			return surface.Snapshot();
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Preview cover: " + exception.Message);
+			return null;
+		}
+	}
 }
