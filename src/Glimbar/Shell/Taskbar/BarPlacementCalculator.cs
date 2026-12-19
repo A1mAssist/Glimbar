@@ -37,8 +37,6 @@ internal sealed class BarPlacementCalculator
 
 	private readonly HashSet<ApplicationWindow> _knownWindows = new HashSet<ApplicationWindow>();
 
-	private int _placementLogCount;
-
 	public void SetMinimizeTargets(IReadOnlyList<BarPlaces> places)
 	{
 		_barPlaces = places;
@@ -146,11 +144,6 @@ internal sealed class BarPlacementCalculator
 		if (FindPlaceForWindow(hwnd) is { } bounds)
 		{
 			targetRect = new NativeMethods.ShortRect(ToShort(bounds.Left), ToShort(bounds.Top), ToShort(bounds.Right), ToShort(bounds.Bottom));
-			if (_placementLogCount < 3)
-			{
-				_placementLogCount++;
-				AppLogger.Log($"Taskbar: a window minimizes to its place on the bar ({bounds})");
-			}
 		}
 	}
 

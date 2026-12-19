@@ -19,6 +19,7 @@ internal sealed class TaskbarShellServices
 	private Dispatcher? _dispatcher;
 	private Tasks? _tasks;
 	private TaskbandCallRelay? _taskbandRelay;
+	private TaskbarMinimizeAnimationHook? _minimizeAnimationHook;
 	private double? _lastAnnouncementSeconds;
 	private bool _announcementLoaded;
 
@@ -70,6 +71,14 @@ internal sealed class TaskbarShellServices
 		if (_taskbandRelay == null)
 		{
 			_taskbandRelay = TaskbandCallRelay.Create();
+		}
+		if (_minimizeAnimationHook == null)
+		{
+			_minimizeAnimationHook = new TaskbarMinimizeAnimationHook(MinimizePlacement);
+		}
+		else
+		{
+			_minimizeAnimationHook.AnswerLast();
 		}
 		_taskbandRelay?.RefreshTaskband();
 		return _tasks;
