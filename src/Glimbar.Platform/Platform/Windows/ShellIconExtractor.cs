@@ -219,6 +219,11 @@ internal static class ShellIconExtractor
 		return false;
 	}
 
+	internal static SKImage? ConvertIconBitmap(nint bitmapHandle, int maxWidth, int maxHeight)
+	{
+		return ConvertBitmap(bitmapHandle, maxWidth, maxHeight, isIcon: true, out _, out _);
+	}
+
 	private static byte[]? GetBlankIconPixels(int size)
 	{
 		lock (CacheLock)

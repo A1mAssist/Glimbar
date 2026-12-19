@@ -410,7 +410,14 @@ internal sealed partial class TaskbarShellHost
 		{
 			string key = GetAppKey(groupedWindow);
 			if (NeedsAppIcon(key))
-				EnsureAppIcon(key, ResolveIconSource(groupedWindow));
+			{
+				string? iconSource = ResolveIconSource(groupedWindow);
+				bool shellEntry = iconSource != null && iconSource.StartsWith("shell:", StringComparison.OrdinalIgnoreCase);
+				if (shellEntry || !TryUseWindowIcon(key, groupedWindow))
+				{
+					EnsureAppIcon(key, iconSource);
+				}
+			}
 			windows.Add(new TaskWindow(groupedWindow.Handle, key, groupedWindow.Title ?? "", groupedWindow.State == ApplicationWindow.WindowState.Active, groupedWindow.IsMinimized, groupedWindow.State == ApplicationWindow.WindowState.Flashing, TaskProgress.FromShellProgress((int)groupedWindow.ProgressState, groupedWindow.ProgressValue)));
 		}
 		if (TraceActiveWindow)

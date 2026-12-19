@@ -6,6 +6,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Threading;
+using ManagedShell.WindowsTasks;
 using Glimbar.App;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
@@ -66,6 +67,28 @@ internal sealed partial class TaskbarShellHost
 		{
 			_pendingIcons.TryAdd(key, source);
 		}
+	}
+
+	/// <summary>
+	/// Windows draws the icon a window publishes for itself (WinRAR shows its archive theme icon this way);
+	/// the executable's shell icon is only its fallback. Packaged app entries keep the shell lookup because
+	/// their package logo is not exposed through WM_GETICON.
+	/// </summary>
+	private bool TryUseWindowIcon(string key, ApplicationWindow window)
+	{
+		SKImage? small = WindowIconExtractor.GetWindowIcon(window.Handle, _iconSize);
+		if (small == null)
+		{
+			return false;
+		}
+		SKImage? large = WindowIconExtractor.GetWindowIcon(window.Handle, GetLargeIconSize());
+		_iconRetryGate.Clear(key, large: false);
+		_iconRetryGate.Clear(key, large: true);
+		_icons[key] = small;
+		_largeIcons[key] = large ?? small;
+		_iconVersion++;
+		AppLogger.Log($"Taskbar: {GetAppDisplayName(window)} draws the icon its window publishes ({small.Width} px)");
+		return true;
 	}
 
 	private static SKImage? LoadCachedIcon(string source, int size)
