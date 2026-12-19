@@ -71,6 +71,7 @@ internal enum GlimbarIcon
 	Pip,
 	Radio,
 	AppWindow,
+	Island,
 	Palette,
 	Type,
 	Rocket,

@@ -103,7 +103,7 @@ internal sealed partial class WindowIconService
 		"Extensions" => GlimbarIcon.Puzzle,
 		"Taskbar" => GlimbarIcon.PanelBottom,
 		"Widgets" => GlimbarIcon.Gauge,
-		"Island" => GlimbarIcon.AppWindow,
+		"Island" => GlimbarIcon.Island,
 		"Panels" => GlimbarIcon.LayoutGrid,
 		"Gaming" => GlimbarIcon.Gamepad,
 		"Wallpaper" => GlimbarIcon.Image,

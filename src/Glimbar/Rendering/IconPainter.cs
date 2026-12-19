@@ -215,6 +215,10 @@ internal static class IconPainter
 
 	private static SKPath BuildIconPath(GlimbarIcon icon, bool filled)
 	{
+		if (icon == GlimbarIcon.Island)
+		{
+			return BuildIslandIconPath(filled);
+		}
 		if (icon == GlimbarIcon.Bell)
 		{
 			using SKPath? bell = SegoeFluentGlyphPaths.TryGetRinger();
@@ -247,5 +251,22 @@ internal static class IconPainter
 		SKPath path = builder.Detach();
 		path.Transform(SKMatrix.CreateTranslation(0f, -font.Metrics.Ascent));
 		return path;
+	}
+
+	private static SKPath BuildIslandIconPath(bool filled)
+	{
+		const float radius = 5f;
+		using SKPathBuilder builder = new SKPathBuilder { FillType = SKPathFillType.EvenOdd };
+		builder.AddRoundRect(new SKRect(2f, 7f, 22f, 17f), radius, radius);
+		if (filled)
+		{
+			builder.AddCircle(15.8f, 12f, 1.2f);
+		}
+		else
+		{
+			builder.AddRoundRect(new SKRect(3.8f, 8.8f, 20.2f, 15.2f), radius - 1.8f, radius - 1.8f);
+			builder.AddCircle(15.8f, 12f, 1.05f);
+		}
+		return builder.Detach();
 	}
 }

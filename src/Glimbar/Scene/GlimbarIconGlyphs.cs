@@ -77,6 +77,7 @@ internal static class GlimbarIconGlyphs
 		(GlimbarIcon.Pip, 0xEFF2, 0xEFF1),
 		(GlimbarIcon.Radio, 0xF052, 0xF051),
 		(GlimbarIcon.AppWindow, 0xF2C6, 0xF2C5),
+		(GlimbarIcon.Island, 0x0000, 0x0000),
 		(GlimbarIcon.Palette, 0xEFC5, 0xEFC4),
 		(GlimbarIcon.Type, 0xF1D3, 0xF1D2),
 		(GlimbarIcon.Rocket, 0xF096, 0xF095),
