@@ -16,7 +16,7 @@ internal sealed partial class TourStageRenderer
 		canvas.Clear(new SKColor(0, 0, 0, 184));
 		DateTimeOffset timestamp = DateTimeOffset.Now;
 		MediaSnapshot media = CreateMedia(timestamp);
-		_panels.SetCompactMediaTitleWidth(_island.MeasureCompactMediaWidth(media));
+		_panels.SetCompactMediaTitleWidth(_island.MeasureCompactMediaWidth(media, _panels.CompactArtworkInset));
 		PanelContent content = CreateContent(_kind, timestamp);
 		_island.UseCpuChroma = _composition.UsesSoftwareAdapter || D3D12CompositionRenderer.IsSoftwareRenderingForced();
 		_island.MediaLevel = 0.42f + 0.34f * MathF.Sin((float)now * 2.3f);

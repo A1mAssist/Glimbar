@@ -462,7 +462,7 @@ internal sealed class DisplayCoordinator
     _settingsCoordinator.TrackActiveCardPanel(lastPanel);
 		controller.LastPanel = lastPanel;
 		var media = _media.Session.Snapshot;
-		controller.SetCompactMediaTitleWidth(window.Renderer.MeasureCompactMediaWidth(media));
+		controller.SetCompactMediaTitleWidth(window.Renderer.MeasureCompactMediaWidth(media, controller.CompactArtworkInset));
 		controller.SetMediaSessionAvailable(media.HasSession);
 		controller.SetMediaPlaying(media.HasSession && media.IsPlaying);
 		controller.SetFocusTimerActive(_focus.IsActive());

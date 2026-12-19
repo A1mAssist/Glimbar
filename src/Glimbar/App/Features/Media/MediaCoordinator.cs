@@ -160,7 +160,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 			{
 				if (!hasCompactWidth)
 				{
-					compactWidth = window.Renderer.MeasureCompactMediaWidth(snapshot);
+					compactWidth = window.Renderer.MeasureCompactMediaWidth(snapshot, window.PanelController.CompactArtworkInset);
 					hasCompactWidth = true;
 				}
 				if (window.PanelController.SetCompactMediaTitleWidth(compactWidth))

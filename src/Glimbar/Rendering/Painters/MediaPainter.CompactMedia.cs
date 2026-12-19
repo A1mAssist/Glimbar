@@ -39,10 +39,12 @@ internal sealed partial class MediaPainter
 
 	public void ClearMediaSpectrum() => _mediaSpectrumAvailable = false;
 
-	internal static float MeasureCompactPillWidth(IIslandPaintContext context, MediaSnapshot media)
+	internal static float MeasureCompactPillWidth(IIslandPaintContext context, MediaSnapshot media, float artworkInset)
 	{
 		IslandMetrics metrics = context.Metrics;
-		var layout = new CompactMediaPillLayout(metrics.CompactArtInset, metrics.CompactArtSize,
+		// The drawn inset is widened by rounded corners (CardPanelController.CompactArtworkInset),
+		// so measuring with the bare metric value would claim text room that is not there.
+		var layout = new CompactMediaPillLayout(artworkInset, metrics.CompactArtSize,
 			CompactVisualizerColumns * VisualizerStride, metrics.CompactArtInset + 4f, metrics.CompactTitleWidth);
 		SKFont bodyFont = context.BodyFont;
 		float titleWidth = string.IsNullOrEmpty(media.Title) ? 0f : context.MeasureTextWidth(bodyFont, media.Title);

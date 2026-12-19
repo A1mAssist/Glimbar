@@ -307,7 +307,9 @@ public sealed class CardPanelController
 	public bool SetCompactMediaTitleWidth(float width)
 	{
 		if (!float.IsFinite(width)) return false;
-		float minimum = MathF.Min(CompactMediaPillLayout.MinimumWidth, _metrics.CompactTitleWidth);
+		// A titled pill never shrinks below the ordinary closed-island width; otherwise a
+		// short title would make the island look like it is collapsing as the title appears.
+		float minimum = MathF.Min(_metrics.CompactWidth, _metrics.CompactTitleWidth);
 		float clamped = Math.Clamp(width, minimum, _metrics.CompactTitleWidth);
 		if (_compactMediaTitleWidth is float current && MathF.Abs(current - clamped) < 0.01f) return false;
 		_compactMediaTitleWidth = clamped;
