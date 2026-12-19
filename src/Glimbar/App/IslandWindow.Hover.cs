@@ -43,6 +43,11 @@ internal sealed partial class IslandWindow
 		}
 		_screenshotSessionActive = active;
 		_hover.CloseUntilPointerLeaves();
+		// The capture overlay owns the screen for this session; stay under it instead of resurfacing on top.
+		if (active)
+			HideOverlay();
+		else
+			TryPresentOverlay();
 	}
 
 	private void ApplyOpenState(bool open, bool changed, string reason)

@@ -167,7 +167,7 @@ internal sealed partial class IslandWindow : IDisposable
 
 	private void TryPresentOverlay()
 	{
-		if (_hiddenByPlacement)
+		if (_hiddenByPlacement || _screenshotSessionActive)
 			return;
 		if (_snapSuppressed)
 		{
