@@ -7,10 +7,14 @@ using SkiaSharp;
 
 namespace Glimbar.Rendering.Painters;
 
-// The 3x capture measures about 4.7 px for both keylines; 2 logical px reads at that weight under Windows DPI scaling.
+// The 3x reference has a ~4.6 px inner rim on a ~120 px island (~3.9% of height, ~0.9% of width).
+// Glimbar's compact pill is wider (212x36 DIP), so a full 2 DIP inside the shape matches the visual weight
+// and stays a crisp 3 physical pixels at 150% DPI instead of bleeding half its width onto the desktop.
 internal static class IslandKeyline
 {
 	internal const float StrokeWidth = 2f;
+
+	internal const float Inset = StrokeWidth / 2f;
 
 	private const byte NeutralAlpha = 42;
 	private const byte NeutralGlassAlpha = 58;

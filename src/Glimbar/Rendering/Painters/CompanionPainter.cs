@@ -408,8 +408,8 @@ internal sealed class CompanionPainter(
 				_edgePaint.Color = IslandKeyline.ResolveDisplayed(Theme, useGlass, surface == IslandSurface.Theme && Theme.LightSurface, edgeStrength, expansion, content,
 					oldActivity, newActivity, oldActivity != IslandActivity.None && oldActivity != newActivity, GetSlotMorphProgress());
 				_edgePaint.StrokeWidth = IslandKeyline.StrokeWidth;
-				SKRect edgeBounds = SKRect.Inflate(bounds, -0.5f, -0.5f);
-				SKPath edgePath = GetOrCreateCompanionPath(ref _companionEdgePath, ref _companionEdgePathKey, edgeBounds, MathF.Max(0f, radius - 0.5f));
+				SKRect edgeBounds = SKRect.Inflate(bounds, -IslandKeyline.Inset, -IslandKeyline.Inset);
+				SKPath edgePath = GetOrCreateCompanionPath(ref _companionEdgePath, ref _companionEdgePathKey, edgeBounds, MathF.Max(0f, radius - IslandKeyline.Inset));
 				canvas.DrawPath(edgePath, _edgePaint);
 			}
 			finally
