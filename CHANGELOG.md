@@ -2,6 +2,19 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.1.0] - 2026-12-19
+
+### Fixed
+
+- Made automatic updates install reliably: the downloaded package is now handed to Velopack's updater before shutdown cleanup runs, so cleanup errors, stalls, or the shutdown watchdog can no longer block an update.
+- Skipped exit-time automatic updates while Windows is signing out or shutting down.
+- Offered a downloaded update as ready when the remote update check fails, instead of requiring a successful online check.
+- Made settings close-timer shutdown dispatcher-safe so it cannot abort the rest of cleanup, and added Velopack information logs plus clearer ready-versus-available update log messages.
+
+### Notes
+
+- Glimbar 1.0.8 can crash during shutdown before applying an update. Install 1.1.0 manually once from 1.0.8; 1.0.9 and newer update normally.
+
 ## [1.0.9] - 2026-12-19
 
 ### Added
