@@ -168,11 +168,19 @@ public sealed partial class MediaSession
 			}
 			GlobalSystemMediaTransportControlsSessionMediaProperties? properties = await session.TryGetMediaPropertiesAsync().AsTask().WaitAsync(_commandTimeout);
 			if (_disposed || !ReferenceEquals(session, _currentSession)) return;
+			IRandomAccessStreamReference? thumbnail = properties?.Thumbnail;
+			byte[]? artwork = thumbnail is null ? null : await ReadThumbnailBytes(thumbnail);
+			if (_disposed || !ReferenceEquals(session, _currentSession)) return;
 			string appId = session.SourceAppUserModelId ?? "";
 			string title = properties?.Title ?? "";
 			string artist = properties?.Artist ?? "";
 			string album = properties?.AlbumTitle ?? "";
-			bool textChanged;
+			artwork = VideoThumbnailExtractor.GetOrRequestThumbnail(appId, title, artwork, ScheduleRefresh) ?? artwork;
+			// Only this single refresh worker publishes bytes. Decode outside the lock;
+			// a player switch or shutdown may still discard the result before publication.
+			bool artworkChanged = !ArtworkMatches(ArtworkBytes, artwork);
+			if (artworkChanged && artwork != null) decoded = DecodeThumbnail(artwork);
+			bool snapshotChanged;
 			lock (_snapshotLock)
 			{
 				if (_disposed || !ReferenceEquals(session, _currentSession))
@@ -187,49 +195,25 @@ public sealed partial class MediaSession
 				{
 					ScheduleRetries();
 				}
-				var previous = Snapshot;
-				Snapshot = sameTrack && previous.AppId == appId && previous.Album == album
-					? ApplyClock(previous, clock)
-					: new MediaSnapshot(true, clock.IsPlaying, title, artist, appId, clock.Timeline, clock.CanSeek, clock.CanSkipNext, clock.CanSkipPrevious, _artworkVersion, album);
-				textChanged = !ReferenceEquals(previous, Snapshot);
-				_snapshotSession = session;
-			}
-			// The player has already switched by the time its properties arrive. Publish the new
-			// title and clock now instead of waiting for the cover below: the flip animation is
-			// anchored to the first frame that sees a changed snapshot.
-			if (textChanged) SnapshotChanged?.Invoke();
-			LogMediaClock("text");
-
-			IRandomAccessStreamReference? thumbnail = properties?.Thumbnail;
-			byte[]? artwork = thumbnail is null ? null : await ReadThumbnailBytes(thumbnail);
-			if (_disposed || !ReferenceEquals(session, _currentSession)) return;
-			artwork = VideoThumbnailExtractor.GetOrRequestThumbnail(appId, title, artwork, ScheduleRefresh) ?? artwork;
-			// Only this single refresh worker publishes bytes. Decode outside the lock;
-			// a player switch or shutdown may still discard the result before publication.
-			bool artworkChanged = !ArtworkMatches(ArtworkBytes, artwork);
-			if (artworkChanged && artwork != null) decoded = DecodeThumbnail(artwork);
-			bool artworkPublished = false;
-			lock (_snapshotLock)
-			{
-				if (_disposed || !ReferenceEquals(session, _currentSession))
-				{
-					return;
-				}
 				if (artworkChanged)
 				{
 					StoreArtwork(decoded, artwork);
 					decoded = null;
-					Snapshot = Snapshot with { ArtworkVersion = _artworkVersion };
-					artworkPublished = true;
 				}
+				var previous = Snapshot;
+				Snapshot = sameTrack && !artworkChanged && previous.AppId == appId && previous.Album == album
+					? ApplyClock(previous, clock)
+					: new MediaSnapshot(true, clock.IsPlaying, title, artist, appId, clock.Timeline, clock.CanSeek, clock.CanSkipNext, clock.CanSkipPrevious, _artworkVersion, album);
+				snapshotChanged = !ReferenceEquals(previous, Snapshot);
+				_snapshotSession = session;
 			}
-			if (artworkPublished) SnapshotChanged?.Invoke();
-			LogMediaClock("artwork");
+			LogMediaClock("full");
 			int staleReads = Interlocked.Exchange(ref _staleTitleReads, 0);
 			if (staleReads >= 3)
 			{
 				AppLogger.Log($"Media refresh: the player answered after refusing {staleReads} reads ({_lastArtworkTitle})");
 			}
+			if (snapshotChanged) SnapshotChanged?.Invoke();
 		}
 		catch (TimeoutException)
 		{
