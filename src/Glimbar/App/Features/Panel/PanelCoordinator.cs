@@ -124,7 +124,7 @@ internal sealed class PanelCoordinator
 		}
 		if (hit.Kind == IslandHit.MusicVolume)
 		{
-			_audio.QueueVolumeChange(sliderValue);
+			_audio.QueueVolumeChange(sliderValue, true);
 			ScheduleSettledRedraw();
 			return;
 		}
@@ -141,7 +141,7 @@ internal sealed class PanelCoordinator
 		}
 		else
 		{
-			_audio.QueueVolumeChange(sliderValue);
+			_audio.QueueVolumeChange(sliderValue, true);
 		}
 		_display.InvalidateIsland();
 	}
@@ -180,7 +180,7 @@ internal sealed class PanelCoordinator
 		{
 			_musicWheelRemainder += delta;
 			VolumeSnapshot volume = _audio.VolumeSnapshot;
-			float level = volume.Muted ? 0f : volume.Level;
+			float level = Math.Clamp(volume.Level, 0f, 1f);
 			bool unmute = false;
 			bool changed = false;
 			while (Math.Abs(_musicWheelRemainder) >= 120)

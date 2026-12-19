@@ -326,6 +326,10 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			foreach (var bar in GetTaskbarOverlays())
 			{
 				bar.ReduceMotion = reduceMotion;
+				TaskbarScene? barScene = ReferenceEquals(bar, primary) ? _taskbarScene
+					: _taskbarScenesByOverlay.TryGetValue(bar, out TaskbarScene? secondaryScene) ? secondaryScene : null;
+				if (barScene is { } scene)
+					bar.TaskbarRenderer.SetVolumeGlyphTarget(scene.Quick.Volume, scene.Quick.Muted);
 				if (bar.IsVisibleOrRevealing() || bar.NeedsAnimationFrame() || bar.HasPointerInteraction())
 					bar.AdvanceAnimations(frameDeltaSeconds * animationSpeed, _frameLoop.CursorValid, _frameLoop.Cursor);
 			}

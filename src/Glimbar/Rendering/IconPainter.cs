@@ -59,7 +59,7 @@ internal static class IconPainter
 		DrawIconInBoundsDirect(canvas, icon, bounds, color, filled);
 	}
 
-	private static void DrawIconInBoundsDirect(SKCanvas canvas, GlimbarIcon icon, SKRect bounds, SKColor color, bool filled, SKMatrix? snapMatrix = null)
+	internal static void DrawIconInBoundsDirect(SKCanvas canvas, GlimbarIcon icon, SKRect bounds, SKColor color, bool filled = false, SKMatrix? snapMatrix = null)
 	{
 		SKPath path = GetIconPath(icon, filled);
 		float size = MathF.Min(bounds.Width, bounds.Height);

@@ -1,4 +1,5 @@
 using System;
+using Glimbar.Core.Media;
 using Glimbar.Scene;
 using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
@@ -98,6 +99,13 @@ internal sealed partial class MediaPainter
 
 	internal void DrawExpandedMedia(SKCanvas canvas, SKRect bounds, SKRect artworkBounds, float opacity, MediaSnapshot media, DateTimeOffset now)
 	{
+		MusicVolume musicVolume = MusicVolume;
+		_volumeGlyph.Advance(_frameDeltaSeconds, Math.Clamp(musicVolume.Level, 0f, 1f), musicVolume.Muted,
+			ReduceMotion || _renderingWidget);
+		if (_volumeGlyph.IsAnimating)
+		{
+			RequestAnimationFrameIfMotionEnabled("DrawMusicVolumeGlyph");
+		}
 		SKPoint? pointer = GetPanelPointer();
 		RegisterHit(IslandHit.MusicSource, artworkBounds);
 		// When revealing from the right, the cover travels through the transport buttons.
@@ -303,6 +311,8 @@ internal sealed partial class MediaPainter
 
 	private bool IsExpandedMediaChromeStatic(SKRect bounds, MediaSnapshot media, SKPoint? pointer)
 	{
+		if (_volumeGlyph.IsAnimating)
+			return false;
 		float playingTarget = media.IsPlaying ? 1f : 0f;
 		float pausedTarget = media.IsPlaying ? 0f : 1f;
 		if (IsAnimationPending(_playingAmount, playingTarget) ||

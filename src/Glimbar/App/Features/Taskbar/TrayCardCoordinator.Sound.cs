@@ -42,6 +42,8 @@ internal sealed partial class TrayCardCoordinator
 			Margin = new Thickness(0, 8, 0, 12)
 		};
 		var mute = Tap(L("静音", "Mute"), () => audioService.QueueMuteToggle());
+		var speaker = new TraySpeakerGlyph(17, Ink("A9D6FF"), Ink("FF9B9B"));
+		mute.Child = speaker;
 		DockPanel.SetDock(mute, Dock.Left);
 		controls.Children.Add(mute);
 		mute.ToolTip = L("切换静音", "Toggle mute");
@@ -74,11 +76,7 @@ internal sealed partial class TrayCardCoordinator
 				level.Value = vol.Level * 100;
 			syncing = false;
 			pct.Text = Math.Round(level.Value) + "%";
-			var speaker = (TextBlock)mute.Child;
-			speaker.FontFamily = new FontFamily("Segoe MDL2 Assets");
-			speaker.FontSize = 17;
-			speaker.Text = vol.Muted ? "\uE74F" : "\uE767";
-			speaker.Foreground = vol.Muted ? Ink("FF9B9B") : Ink("A9D6FF");
+			speaker.SetMuted(vol.Muted, !reduceMotion() && SystemParameters.ClientAreaAnimation);
 			if (tick++ % 10 != 0 || busy)
 				return;
 			busy = true;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Glimbar.Core.Formatting;
+using Glimbar.Core.Media;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Widgets;
 using Glimbar.Platform.Graphics;
@@ -22,6 +23,7 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 	private float _controlListOffset = float.NaN;
 	private ControlListKind _lastControlListKind;
 	private float _selectedPowerPlanPosition = -1f;
+	private readonly VolumeGlyphTransition _volumeGlyph = new();
 
 	[StructLayout(LayoutKind.Auto)]
 	private struct TileGridLayout
@@ -43,6 +45,11 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 		SKRect panel = new(bounds.Left + 16f, bounds.Top + 28f, bounds.Right - 16f, bounds.Bottom - 12f);
 		ControlsState state = content.Controls;
 		SKPoint? pointer = GetPanelPointer();
+		VolumeSnapshot currentVolume = state.Volume;
+		_volumeGlyph.Advance(_frameDeltaSeconds, Math.Clamp(currentVolume.Level, 0f, 1f), currentVolume.Muted,
+			ReduceMotion || _renderingWidget);
+		if (_volumeGlyph.IsAnimating)
+			RequestAnimationFrameIfMotionEnabled("ControlsVolumeGlyph");
 		bool listOpen = content.ControlList.Kind != ControlListKind.None;
 		float target = listOpen ? 1f : 0f;
 		_controlListExpansion = ReduceMotion || _renderingWidget
@@ -61,10 +68,9 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 		SKRect volumeBounds = SKRect.Create(brightnessBounds.Right + gap, panel.Top, sliderWidth, sliderHeight);
 		float volume = Math.Clamp(state.Volume.Level, 0f, 1f);
 		bool muted = state.Volume.Muted;
-		GlimbarIcon volumeIcon = muted || volume <= 0.01f ? GlimbarIcon.VolumeX
-			: volume > 0.5f ? GlimbarIcon.Volume : GlimbarIcon.Volume1;
 		string volumeLabel = muted ? GlimbarLocalization.Translate("Muted") : $"{(int)MathF.Round(volume * 100f)}%";
-		DrawSliderControl(canvas, volumeBounds, IslandHit.VolumeSlider, volume, true, muted, volumeIcon, volumeLabel, opacity, pointer);
+		DrawSliderControl(canvas, volumeBounds, IslandHit.VolumeSlider, volume, true, muted, GlimbarIcon.Volume1,
+			volumeLabel, opacity, pointer, _volumeGlyph);
 		float gridLeft = volumeBounds.Right + gap;
 		float chipsTop = panel.Top + gridHeight + gap;
 		if (listOpen)
@@ -121,7 +127,8 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 				break;
 			case ControlTile.Mute:
 				DrawControlToggleTile(canvas, rect, GlimbarLocalization.Translate("Mute"), GlimbarLocalization.Translate(state.Volume.Muted ? "Muted" : "Sound on"),
-					state.Volume.Muted ? GlimbarIcon.VolumeX : GlimbarIcon.Volume, _removeRed, state.Volume.Muted, true, IslandHit.MuteToggle, opacity, pointer);
+					state.Volume.Muted ? GlimbarIcon.VolumeX : GlimbarIcon.Volume, _removeRed, state.Volume.Muted, true, IslandHit.MuteToggle, opacity, pointer,
+					volumeGlyph: _volumeGlyph);
 				break;
 			case ControlTile.Battery:
 				DrawPowerStatus(canvas, rect, state, opacity);
@@ -149,7 +156,8 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 	}
 
 	private void DrawSliderControl(SKCanvas canvas, SKRect rect, IslandHit hit, float value, bool isEnabled,
-		bool isMuted, GlimbarIcon icon, string label, float opacity, SKPoint? pointer)
+		bool isMuted, GlimbarIcon icon, string label, float opacity, SKPoint? pointer,
+		VolumeGlyphTransition? volumeGlyph = null)
 	{
 		float hoverAlpha = isEnabled ? GetHitAlpha(hit, PressedHit.Kind == hit || IsPointInRect(pointer, rect)) : 0f;
 		float enabledOpacity = isEnabled ? 1f : 0.35f;
@@ -187,14 +195,18 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 
 		void DrawSliderIconAndLabel(SKColor color)
 		{
-			IconPainter.DrawCenteredIcon(canvas, icon, rect.MidX, rect.Bottom - 17f, 18f, color.WithAlpha((byte)(255f * opacity * enabledOpacity)));
+			if (volumeGlyph != null)
+				VolumeGlyphPainter.Draw(canvas, volumeGlyph, rect.MidX, rect.Bottom - 17f, 18f, color.WithAlpha((byte)(255f * opacity * enabledOpacity)));
+			else
+				IconPainter.DrawCenteredIcon(canvas, icon, rect.MidX, rect.Bottom - 17f, 18f, color.WithAlpha((byte)(255f * opacity * enabledOpacity)));
 			_textPaint.Color = color.WithAlpha((byte)(240f * opacity * enabledOpacity));
 			DrawText(canvas, label, rect.MidX, rect.Top + 19f, SKTextAlign.Center, labelFont, _textPaint);
 		}
 	}
 
 	private void DrawControlToggleTile(SKCanvas canvas, SKRect rect, string title, string detail, GlimbarIcon icon,
-		SKColor color, bool isOn, bool isEnabled, IslandHit hit, float opacity, SKPoint? pointer, ControlListKind kind = ControlListKind.None)
+		SKColor color, bool isOn, bool isEnabled, IslandHit hit, float opacity, SKPoint? pointer, ControlListKind kind = ControlListKind.None,
+		VolumeGlyphTransition? volumeGlyph = null)
 	{
 		float hover = isEnabled ? GetHitAlpha(hit, IsPointInRect(pointer, rect)) : 0f;
 		float press = isEnabled ? GetHitScale(hit, IsPressedHit(hit, pointer, rect)) : 0f;
@@ -214,8 +226,11 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 		_fillPaint.Color = isOn ? color.WithAlpha((byte)(255f * opacity * enabledOpacity))
 			: GetContrastColor().WithAlpha((byte)(26f * opacity * enabledOpacity));
 		canvas.DrawCircle(center, 11.5f, _fillPaint);
-		IconPainter.DrawCenteredIcon(canvas, icon, center.X, center.Y, 13f,
-			(isOn ? SKColors.White : GetForegroundColor()).WithAlpha((byte)(255f * opacity * enabledOpacity)));
+		SKColor iconColor = (isOn ? SKColors.White : GetForegroundColor()).WithAlpha((byte)(255f * opacity * enabledOpacity));
+		if (volumeGlyph != null)
+			VolumeGlyphPainter.Draw(canvas, volumeGlyph, center.X, center.Y, 13f, iconColor);
+		else
+			IconPainter.DrawCenteredIcon(canvas, icon, center.X, center.Y, 13f, iconColor);
 		float textWidth = rect.Width - 16f;
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(240f * opacity * enabledOpacity));
 		DrawText(canvas, EllipsizeText(title, _captionFont, textWidth), rect.Left + 9f, rect.Bottom - 17f, SKTextAlign.Left, _captionFont, _textPaint);
@@ -272,8 +287,8 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 
 	private void DrawVolumeStatusIcon(SKCanvas canvas, float left, float y, bool muted, float level, float opacity)
 	{
-		GlimbarIcon icon = muted ? GlimbarIcon.VolumeX : level > 0.66f ? GlimbarIcon.Volume
-			: level > 0.01f ? GlimbarIcon.Volume1 : GlimbarIcon.VolumeX;
+		GlimbarIcon icon = VolumeGlyphTransition.IsSilent(level, muted) ? GlimbarIcon.VolumeX
+			: VolumeGlyphTransition.IsHigh(level, muted) ? GlimbarIcon.Volume : GlimbarIcon.Volume1;
 		IconPainter.DrawCenteredIcon(canvas, icon, left + 7f, y, 18f, GetForegroundColor().WithAlpha((byte)(255f * opacity)));
 	}
 

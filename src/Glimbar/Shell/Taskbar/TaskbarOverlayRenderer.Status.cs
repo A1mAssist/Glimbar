@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Glimbar.Core.Media;
 using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
 using Glimbar.Scene;
@@ -15,6 +16,9 @@ public sealed partial class TaskbarOverlayRenderer
 	private static readonly float[] VolumeArcRadii = [4.3f, 7.2f];
 	private SKRoundRect? _artworkClip;
 	private SKPath? _volumePath;
+	private readonly VolumeGlyphTransition _volumeGlyph = new();
+	private float _volumeTargetLevel;
+	private bool _volumeTargetMuted;
 	private int _batteryLabelPercent = int.MinValue;
 	private string _batteryLabel = "";
 
@@ -120,23 +124,35 @@ public sealed partial class TaskbarOverlayRenderer
 #pragma warning restore CS0618
 		canvas.DrawPath(speaker, _strokePaint);
 
-		if (muted)
+		float silent = _volumeGlyph.SilentWeight;
+		if (silent > 0.003f)
 		{
-			canvas.DrawLine(centerX + 1.7f, centerY - 2.7f, centerX + 6.3f, centerY + 2.7f, _strokePaint);
-			canvas.DrawLine(centerX + 6.3f, centerY - 2.7f, centerX + 1.7f, centerY + 2.7f, _strokePaint);
+			PrepareStatusStroke(StatusColor.WithAlpha((byte)MathF.Round(StatusColor.Alpha * silent)));
+			float scale = 0.78f + 0.22f * silent;
+			float dx = 4.6f * scale;
+			float dy = 2.7f * scale;
+			canvas.DrawLine(centerX + 4f - dx, centerY - dy, centerX + 4f + dx, centerY + dy, _strokePaint);
+			canvas.DrawLine(centerX + 4f + dx, centerY - dy, centerX + 4f - dx, centerY + dy, _strokePaint);
+		}
+		float audible = 1f - silent;
+		if (audible <= 0.003f)
+		{
 			return;
 		}
-		if (volume <= 0.001f)
+		float high = _volumeGlyph.HighAmount;
+		DrawWave(canvas, centerX, centerY, VolumeArcRadii[0] * (0.78f + 0.22f * audible), audible);
+		float secondWave = audible * high;
+		if (secondWave > 0.003f)
 		{
-			return;
+			DrawWave(canvas, centerX, centerY, VolumeArcRadii[1] * (0.7f + 0.3f * high), secondWave);
 		}
-		int waves = volume < 0.34f ? 1 : 2;
-		for (int index = 0; index < waves; index++)
-		{
-			float radius = VolumeArcRadii[index];
-			canvas.DrawArc(SKRect.Create(centerX - radius + 0.2f, centerY - radius, 2f * radius, 2f * radius),
-				-47f, 94f, false, _strokePaint);
-		}
+	}
+
+	private void DrawWave(SKCanvas canvas, float centerX, float centerY, float radius, float weight)
+	{
+		PrepareStatusStroke(StatusColor.WithAlpha((byte)MathF.Round(StatusColor.Alpha * Math.Clamp(weight, 0f, 1f))));
+		canvas.DrawArc(SKRect.Create(centerX - radius + 0.2f, centerY - radius, 2f * radius, 2f * radius),
+			-47f, 94f, false, _strokePaint);
 	}
 
 	private void DrawBatteryStatus(SKCanvas canvas, SKRect bounds, SKPoint center, QuickStatus status)

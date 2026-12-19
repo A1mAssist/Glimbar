@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using Glimbar.App;
+using Glimbar.Core.Media;
 using Glimbar.Core.Input;
 using Glimbar.Core.UiSupport;
 using Glimbar.Core.Widgets.Data;
@@ -21,6 +22,7 @@ internal sealed class HudPainter(
 	private readonly RemindersPainter _reminders = reminders;
 	private readonly LiveActivitiesPainter _liveActivities = liveActivities;
 	private SKPathBuilder? _bluetoothIconBuilder;
+	private readonly VolumeGlyphTransition _volumeGlyph = new();
 	private double _sparkleStartedAt = double.NegativeInfinity;
 	private bool _wasSparkling;
 
@@ -29,14 +31,13 @@ internal sealed class HudPainter(
 		switch (hud.Kind)
 		{
 			case HudKind.Volume:
-				float volume = hud.Volume.Muted ? 0f : Math.Clamp(hud.Volume.Level, 0f, 1f);
-				GlimbarIcon speaker = volume switch
+				float volume = Math.Clamp(hud.Volume.Level, 0f, 1f);
+				_volumeGlyph.Advance(_frameDeltaSeconds, volume, hud.Volume.Muted, ReduceMotion || _renderingWidget);
+				if (_volumeGlyph.IsAnimating)
 				{
-					> 0.66f => GlimbarIcon.Volume,
-					> 0.01f => GlimbarIcon.Volume1,
-					_ => GlimbarIcon.VolumeX
-				};
-				DrawLevelHud(canvas, bounds, opacity, speaker, volume);
+					RequestAnimationFrameIfMotionEnabled("DrawVolumeHudGlyph");
+				}
+				DrawLevelHud(canvas, bounds, opacity, GlimbarIcon.Volume1, volume, _volumeGlyph);
 				break;
 			case HudKind.Brightness:
 				float brightness = Math.Clamp(hud.Brightness.Percent, 0, 100) / 100f;
@@ -78,14 +79,27 @@ internal sealed class HudPainter(
 
 	private void DrawLevelHud(SKCanvas canvas, SKRect bounds, float opacity, GlimbarIcon icon, float level)
 	{
+		DrawLevelHud(canvas, bounds, opacity, icon, level, null);
+	}
+
+	private void DrawLevelHud(SKCanvas canvas, SKRect bounds, float opacity, GlimbarIcon icon, float level,
+		VolumeGlyphTransition? volumeGlyph)
+	{
 		if (Side != IslandSide.Top && bounds.Height > bounds.Width)
 		{
-			DrawSideLevelHud(canvas, bounds, opacity, icon, level);
+			DrawSideLevelHud(canvas, bounds, opacity, icon, level, volumeGlyph);
 			return;
 		}
 
 		float iconX = bounds.Left + (icon == GlimbarIcon.Sun ? 27f : 25f);
-		IconPainter.DrawCenteredIcon(canvas, icon, iconX, bounds.MidY, 22f, GetForegroundColor().WithAlpha((byte)(255f * opacity)));
+		if (volumeGlyph != null)
+		{
+			VolumeGlyphPainter.Draw(canvas, volumeGlyph, iconX, bounds.MidY, 22f, GetForegroundColor().WithAlpha((byte)(255f * opacity)));
+		}
+		else
+		{
+			IconPainter.DrawCenteredIcon(canvas, icon, iconX, bounds.MidY, 22f, GetForegroundColor().WithAlpha((byte)(255f * opacity)));
+		}
 		var track = new SKRect(bounds.Left + 50f, bounds.MidY - 3f, bounds.Right - 16f, bounds.MidY + 3f);
 		_fillPaint.Color = GetTrackBackgroundColor().WithAlpha((byte)(51f * opacity));
 		canvas.DrawRoundRect(track, 3f, 3f, _fillPaint);
@@ -249,11 +263,19 @@ internal sealed class HudPainter(
 		DrawText(canvas, percentText, bounds.Right - 16f, midY + 5f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
 	}
 
-	private void DrawSideLevelHud(SKCanvas canvas, SKRect bounds, float opacity, GlimbarIcon icon, float level)
+	private void DrawSideLevelHud(SKCanvas canvas, SKRect bounds, float opacity, GlimbarIcon icon, float level,
+		VolumeGlyphTransition? volumeGlyph)
 	{
 		byte alpha = (byte)(255f * opacity);
 		float midX = bounds.MidX;
-		IconPainter.DrawCenteredIcon(canvas, icon, midX, bounds.Top + bounds.Width / 2f, 18f, GetForegroundColor().WithAlpha(alpha));
+		if (volumeGlyph != null)
+		{
+			VolumeGlyphPainter.Draw(canvas, volumeGlyph, midX, bounds.Top + bounds.Width / 2f, 18f, GetForegroundColor().WithAlpha(alpha));
+		}
+		else
+		{
+			IconPainter.DrawCenteredIcon(canvas, icon, midX, bounds.Top + bounds.Width / 2f, 18f, GetForegroundColor().WithAlpha(alpha));
+		}
 		SKRect rect = new SKRect(midX - 3f, bounds.Top + bounds.Width, midX + 3f, bounds.Bottom - bounds.Width / 2f + 2f);
 		_fillPaint.Color = GetTrackBackgroundColor().WithAlpha((byte)(51f * opacity));
 		canvas.DrawRoundRect(rect, 3f, 3f, _fillPaint);

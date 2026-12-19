@@ -1,4 +1,5 @@
 using System;
+using Glimbar.Core.Media;
 using Glimbar.Windowing;
 using Glimbar.Scene;
 using SkiaSharp;
@@ -9,11 +10,12 @@ namespace Glimbar.Rendering.Painters;
 internal sealed partial class MediaPainter
 {
 	private SKPathBuilder? _bluetoothIconBuilder;
+	private readonly VolumeGlyphTransition _volumeGlyph = new();
 	private SKImage? _volumeSnapshot;
 	private SKRectI _volumeSnapshotBounds;
-	private (SKRect Bounds, float Level, GlimbarIcon Icon, SKColor Foreground, SKColor Contrast,
+	private (SKRect Bounds, float Level, bool Muted, GlimbarIcon Icon, SKColor Foreground, SKColor Contrast,
 		SKMatrix Matrix)? _volumeSnapshotKey;
-	private (SKRect Bounds, float Level, GlimbarIcon Icon, SKColor Foreground, SKColor Contrast,
+	private (SKRect Bounds, float Level, bool Muted, GlimbarIcon Icon, SKColor Foreground, SKColor Contrast,
 		SKMatrix Matrix)? _volumePendingKey;
 
 	internal void DrawMediaVolumeControls(SKCanvas canvas, SKRect bounds, MediaSnapshot media, float opacity, SKPoint? pointer)
@@ -46,17 +48,10 @@ internal sealed partial class MediaPainter
 		}
 		SKRect muteButton = SKRect.Create(left, centerY - 9f, 18f, 18f);
 		SKRect slider = new SKRect(left + 24f, centerY - 7f, left + 108f, centerY + 7f);
-		float level = (musicVolume.Muted ? 0f : Math.Clamp(musicVolume.Level, 0f, 1f));
+		float level = Math.Clamp(musicVolume.Level, 0f, 1f);
 		float muteHover = GetHitAlpha(IslandHit.MusicMute, IsPointInRect(pointer, SKRect.Inflate(muteButton, 3f, 2f)));
-		GlimbarIcon volumeIcon;
-		if (level <= 0.001f)
-		{
-			volumeIcon = GlimbarIcon.VolumeX;
-		}
-		else
-		{
-			volumeIcon = ((level > 0.5f) ? GlimbarIcon.Volume : GlimbarIcon.Volume1);
-		}
+		GlimbarIcon volumeIcon = VolumeGlyphTransition.IsSilent(level, musicVolume.Muted) ? GlimbarIcon.VolumeX
+			: VolumeGlyphTransition.IsHigh(level, musicVolume.Muted) ? GlimbarIcon.Volume : GlimbarIcon.Volume1;
 		RegisterHit(IslandHit.MusicMute, SKRect.Inflate(muteButton, 3f, 2f));
 		SKRect sliderHit = new SKRect(slider.Left - 7f, centerY - 9f, slider.Right + 7f, centerY + 9f);
 		bool dragging = PressedHit.Kind == IslandHit.MusicVolume;
@@ -64,18 +59,22 @@ internal sealed partial class MediaPainter
 		RegisterHit(IslandHit.MusicVolume, sliderHit);
 		bool showLabel = dragging || musicVolume.ShownUntil > _animationClock;
 		if (opacity >= 0.999f && !showLyrics && !showLabel && muteHover <= 0.001f && volumeHover <= 0.001f &&
-			TryDrawVolumeSnapshot(canvas, bounds, centerY, left, level, volumeIcon))
+			!_volumeGlyph.IsAnimating &&
+			TryDrawVolumeSnapshot(canvas, bounds, centerY, left, level, musicVolume.Muted, volumeIcon))
 		{
 			return;
 		}
-		IconPainter.DrawCenteredIcon(canvas, volumeIcon, muteButton.MidX, muteButton.MidY, 15f, GetForegroundColor().WithAlpha((byte)((176f + 79f * muteHover) * opacity)));
+		VolumeGlyphPainter.Draw(canvas, _volumeGlyph, muteButton.MidX, muteButton.MidY, 15f,
+			GetForegroundColor().WithAlpha((byte)((176f + 79f * muteHover) * opacity)));
 		float thickness = 3f + 3f * volumeHover;
 		SKRect track = new SKRect(slider.Left, centerY - thickness / 2f, slider.Right, centerY + thickness / 2f);
 		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(38f * opacity));
 		DrawRoundRect(canvas, track, thickness / 2f, _fillPaint);
 		if (level > 0f)
 		{
-			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
+			_fillPaint.Color = musicVolume.Muted
+				? GetContrastColor().WithAlpha((byte)(85f * opacity))
+				: GetForegroundColor().WithAlpha((byte)(255f * opacity));
 			DrawRoundRect(canvas, new SKRect(track.Left, track.Top, track.Left + MathF.Max(thickness, track.Width * level), track.Bottom), thickness / 2f, _fillPaint);
 		}
 		float labelOpacity = GetHitAlpha(IslandHit.None, showLabel);
@@ -119,10 +118,9 @@ internal sealed partial class MediaPainter
 			return;
 		SKRect muteButton = SKRect.Create(left, centerY - 9f, 18f, 18f);
 		SKRect slider = new SKRect(left + 24f, centerY - 7f, left + 108f, centerY + 7f);
-		float level = musicVolume.Muted ? 0f : Math.Clamp(musicVolume.Level, 0f, 1f);
-		GlimbarIcon volumeIcon = level <= 0.001f
-			? GlimbarIcon.VolumeX
-			: level > 0.5f ? GlimbarIcon.Volume : GlimbarIcon.Volume1;
+		float level = Math.Clamp(musicVolume.Level, 0f, 1f);
+		GlimbarIcon volumeIcon = VolumeGlyphTransition.IsSilent(level, musicVolume.Muted) ? GlimbarIcon.VolumeX
+			: VolumeGlyphTransition.IsHigh(level, musicVolume.Muted) ? GlimbarIcon.Volume : GlimbarIcon.Volume1;
 		IconPainter.DrawCenteredIcon(canvas, volumeIcon, muteButton.MidX, muteButton.MidY, 15f,
 			GetForegroundColor().WithAlpha((byte)(176f * opacity)));
 		const float thickness = 3f;
@@ -131,14 +129,16 @@ internal sealed partial class MediaPainter
 		DrawRoundRect(canvas, track, thickness / 2f, _fillPaint);
 		if (level > 0f)
 		{
-			_fillPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
+			_fillPaint.Color = musicVolume.Muted
+				? GetContrastColor().WithAlpha((byte)(85f * opacity))
+				: GetForegroundColor().WithAlpha((byte)(255f * opacity));
 			DrawRoundRect(canvas, new SKRect(track.Left, track.Top,
 				track.Left + MathF.Max(thickness, track.Width * level), track.Bottom), thickness / 2f, _fillPaint);
 		}
 	}
 
 	private bool TryDrawVolumeSnapshot(SKCanvas canvas, SKRect bounds, float centerY, float left,
-		float level, GlimbarIcon volumeIcon)
+		float level, bool muted, GlimbarIcon volumeIcon)
 	{
 		if (canvas.Context != null)
 		{
@@ -147,7 +147,7 @@ internal sealed partial class MediaPainter
 		SKColor foreground = GetForegroundColor();
 		SKColor contrast = GetContrastColor();
 		SKMatrix matrix = canvas.TotalMatrix;
-		var key = (bounds, level, volumeIcon, foreground, contrast, matrix);
+		var key = (bounds, level, muted, volumeIcon, foreground, contrast, matrix);
 		if (_volumeSnapshot != null && _volumeSnapshotKey == key)
 		{
 			DrawVolumeSnapshot(canvas);
@@ -195,7 +195,7 @@ internal sealed partial class MediaPainter
 		DrawRoundRect(target, track, thickness / 2f, _fillPaint);
 		if (level > 0f)
 		{
-			_fillPaint.Color = foreground;
+			_fillPaint.Color = muted ? contrast.WithAlpha(85) : foreground;
 			DrawRoundRect(target, new SKRect(track.Left, track.Top, track.Left + MathF.Max(thickness, track.Width * level), track.Bottom), thickness / 2f, _fillPaint);
 		}
 		SKImage? image = surface.Snapshot();

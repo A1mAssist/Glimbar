@@ -936,7 +936,7 @@ internal sealed partial class IslandSurfaceHost : Border
 	{
 		if (_cardPanels.Mode == IslandMode.Expanded)
 		{
-			SetVolume(LyricStyleCatalog.QuantizeLevel(_isMuted ? 0f : _volume, mouseWheelEvent.Delta));
+			SetVolume(LyricStyleCatalog.QuantizeLevel(_volume, mouseWheelEvent.Delta));
 			InvalidateSurface();
 			mouseWheelEvent.Handled = true;
 		}

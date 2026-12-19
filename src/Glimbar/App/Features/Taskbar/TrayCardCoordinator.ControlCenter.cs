@@ -139,7 +139,17 @@ internal sealed partial class TrayCardCoordinator
 		void Meter(bool display)
 		{
 			var line = new DockPanel();
-			var symbol = Glyph(display ? "\uE706" : "\uE767");
+			FrameworkElement symbol;
+			TraySpeakerGlyph? speaker = null;
+			if (display)
+			{
+				symbol = Glyph("\uE706");
+			}
+			else
+			{
+				speaker = new TraySpeakerGlyph(16, white, white);
+				symbol = speaker;
+			}
 			symbol.Width = 24;
 			symbol.Cursor = Cursors.Hand;
 			symbol.ToolTip = display ? L("显示设置", "Display settings") : L("静音或恢复", "Toggle mute");
@@ -175,7 +185,7 @@ internal sealed partial class TrayCardCoordinator
 				s.IsEnabled = !display || light.Available;
 				s.Value = display ? light.Percent : vol.Level * 100;
 				if (!display)
-					symbol.Text = vol.Muted ? "\uE74F" : "\uE767";
+					speaker!.SetMuted(vol.Muted, !reduceMotion() && SystemParameters.ClientAreaAnimation);
 				amount.Text = s.IsEnabled ? Math.Round(s.Value) + "%" : "—";
 				updating = false;
 			}
