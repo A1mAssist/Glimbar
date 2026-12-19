@@ -43,4 +43,30 @@ public sealed class TrayRecoveryTests
 		TrayRecoveryRejection rejection = Assert.Single(selection.Rejections);
 		Assert.Equal(TrayRecoverySkipReason.AlreadyLive, rejection.Reason);
 	}
+
+	[Fact]
+	public void FallbackChoosesTheChromiumTrayWindowInsteadOfTheGpuProcessWindow()
+	{
+		TrayRecoveryWindow[] windows =
+		[
+			new(0x100, 100, "Chrome_WidgetWin_1", true),
+			new(0x101, 200, "Chrome_WidgetWin_0", false),
+			new(0x102, 100, "Chrome_WidgetWin_0", false),
+			new(0x103, 100, "Chrome_WidgetWin_0", true)
+		];
+
+		Assert.Equal(0x102, TrayRecoveryFallbackPolicy.SelectOwnerWindow(windows));
+	}
+
+	[Fact]
+	public void FallbackDoesNotGuessBetweenOrdinaryWindows()
+	{
+		TrayRecoveryWindow[] windows =
+		[
+			new(0x200, 100, "MainWindow", true),
+			new(0x201, 100, "HiddenWindow", false)
+		];
+
+		Assert.Equal(0, TrayRecoveryFallbackPolicy.SelectOwnerWindow(windows));
+	}
 }

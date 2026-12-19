@@ -48,7 +48,8 @@ internal static class HiddenTrayIconResolver
 
 	private static int _legacyTrayHistoryNoticeLogged;
 
-	public static IReadOnlyList<MissedIcon> FindMissingTrayIcons(IReadOnlyList<TrayLiveIcon> liveIcons, Func<string, TrayClick?> resolveClick)
+	public static IReadOnlyList<MissedIcon> FindMissingTrayIcons(IReadOnlyList<TrayLiveIcon> liveIcons,
+		Func<string, TrayClick?> resolveClick, Func<string, bool> hasLearnedClick)
 	{
 		List<TrayRecord> records = ReadTrayRecords();
 		if (records.Count == 0)
@@ -159,6 +160,11 @@ internal static class HiddenTrayIconResolver
 				LogReRegisteredIfNeeded(candidate, nudgeAttempted);
 				LogCandidateKept(candidate);
 				missingIcons.Add(new MissedIcon(candidate, foundWindow));
+			}
+			else if (hasLearnedClick(trayRecord.Key) && SelectFallbackOwnerWindow(ownerWindows) is var fallbackWindow && fallbackWindow != 0)
+			{
+				LogCandidateRestoredFromSnapshot(candidate, fallbackWindow);
+				missingIcons.Add(new MissedIcon(candidate, fallbackWindow));
 			}
 			else if (queryCount <= MaxIconQueries)
 			{
@@ -341,6 +347,31 @@ internal static class HiddenTrayIconResolver
 	{
 		string suffix = askedToRegister ? " even after TaskbarCreated was sent to its verified windows" : "";
 		AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeRecord(candidate.Record, candidate.ExecutablePath)}: Windows' tray no longer holds that icon for its owner window{suffix}");
+	}
+
+	private static void LogCandidateRestoredFromSnapshot(TrayRecoveryCandidate candidate, nint ownerWindow)
+	{
+		string guid = candidate.Record.Id == Guid.Empty ? "none" : candidate.Record.Id.ToString("D");
+		AppLogger.Log($"Taskbar: restoring {Path.GetFileName(candidate.ExecutablePath)} from its remembered tray icon because the running app did not register again (path={candidate.ExecutablePath}, UID={candidate.Record.Number}, GUID={guid}, window=0x{ownerWindow:X}, callback=0x{candidate.Click.Message:X})");
+	}
+
+	private static nint SelectFallbackOwnerWindow(IReadOnlyList<nint> ownerWindows)
+	{
+		List<TrayRecoveryWindow> windows = new(ownerWindows.Count);
+		char[] className = new char[128];
+		foreach (nint ownerWindow in ownerWindows)
+		{
+			if (Win32NativeApi.GetWindowThreadProcessId(ownerWindow, out uint processId) == 0 || processId == 0)
+			{
+				continue;
+			}
+			int length = Win32NativeApi.GetClassName(ownerWindow, className, className.Length);
+			string name = length > 0 ? new string(className, 0, length) : "";
+			bool hasArea = Win32NativeApi.GetWindowRect(ownerWindow, out NativeRect rect)
+				&& (rect.Right > rect.Left || rect.Bottom > rect.Top);
+			windows.Add(new TrayRecoveryWindow(ownerWindow, (int)processId, name, hasArea));
+		}
+		return TrayRecoveryFallbackPolicy.SelectOwnerWindow(windows);
 	}
 
 	private static string DescribeRecord(TrayRecord record, string executablePath)

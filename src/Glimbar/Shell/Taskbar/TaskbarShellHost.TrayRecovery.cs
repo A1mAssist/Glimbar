@@ -271,7 +271,8 @@ internal sealed partial class TaskbarShellHost
 			{
 				IReadOnlyList<MissedIcon> missing = HiddenTrayIconResolver.FindMissingTrayIcons(
 					liveIcons,
-					(string iconKey) => TrayIconCache.ResolveClickBehavior(clickSettings, iconKey));
+					(string iconKey) => TrayIconCache.ResolveClickBehavior(clickSettings, iconKey),
+					(string iconKey) => clickSettings.ContainsKey(iconKey));
 				if (missing.Count > 0)
 				{
 					PostToShellDispatcher(() => RestoreMissingTrayIcons(missing));
