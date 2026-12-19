@@ -111,7 +111,7 @@ internal sealed class PanelTabsPainter(IIslandPaintContext context) : IslandPain
 		SKColor foreground = GetForegroundColor();
 		SKColor accent = GetAccentColor();
 		int inactiveAlpha = GetInactiveTabAlpha();
-		var key = new TabStripKey(bounds, visibleMask, selectedPanel, tabSize, centerY, foreground, accent, inactiveAlpha, opacity, matrix);
+		var key = new TabStripKey(SnapshotBounds(bounds), visibleMask, selectedPanel, tabSize, centerY, foreground, accent, inactiveAlpha, opacity, matrix);
 		if (_tabStripSnapshot == null || _tabStripSnapshotKey != key)
 		{
 			_tabStripSnapshot?.Dispose();
@@ -246,6 +246,13 @@ internal sealed class PanelTabsPainter(IIslandPaintContext context) : IslandPain
 		}
 		return 102;
 	}
+
+	// Spring settle leaves sub-pixel float noise in the layout rect (249.99997 vs 250).
+	// The tab strip is built from the same rect every frame, so quantize the key the same way
+	// the album snapshots do and keep one cached image instead of rebuilding on every jitter.
+	private static SKRect SnapshotBounds(SKRect bounds) =>
+		new(MathF.Round(bounds.Left * 64f) / 64f, MathF.Round(bounds.Top * 64f) / 64f,
+			MathF.Round(bounds.Right * 64f) / 64f, MathF.Round(bounds.Bottom * 64f) / 64f);
 
 	internal override void DisposeResources()
 	{

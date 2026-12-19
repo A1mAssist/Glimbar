@@ -12,6 +12,9 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 {
 	protected IIslandPaintContext Context { get; } = context;
 	protected static readonly SKSamplingOptions MipmapSampling = new(SKFilterMode.Linear, SKMipmapMode.Linear);
+	// Device-pixel snapshots are drawn at their own scale, so bilinear is exact and
+	// avoids building a mip chain for every full-panel snapshot.
+	protected static readonly SKSamplingOptions SnapshotSampling = new(SKFilterMode.Linear);
 
 	protected SKPaint _fillPaint => Context.FillPaint;
 	protected SKPaint _textPaint => Context.TextPaint;

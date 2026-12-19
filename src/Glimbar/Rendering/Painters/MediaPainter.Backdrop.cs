@@ -215,14 +215,11 @@ internal sealed partial class MediaPainter
 			_backdropPalette == _backdropTarget;
 		if (!settled && showMedia)
 		{
-			// The fixed expanded snapshot must not be mistaken for the live layer
-			// when the settled rounded composite is rebuilt.
-			DisposeAlbumFieldSnapshot();
 			_albumFieldPendingKey = null;
 			if (TryDrawTransitionBackdrop(canvas, bounds, overlayBounds, panel, opacity))
 				return;
 		}
-		EnsureAlbumFieldShaders(bounds, panel);
+		EnsureAlbumFieldShaders(bounds, showMedia ? ExpandedDrawPanel(panel) : panel);
 		bool raster = canvas.Context == null;
 		if (settled && stable && TryDrawAlbumFieldSnapshot(canvas, bounds, panel, overlayBounds, compactWeight))
 		{
@@ -244,16 +241,7 @@ internal sealed partial class MediaPainter
 			_transitionBackdropPendingKey = null;
 			return false;
 		}
-		MediaPaintState expandedPanel = panel with
-		{
-			Mode = IslandMode.Expanded,
-			CurrentPanel = CardPanel.Media,
-			CompactOpacity = 0f,
-			ExpandedOpacity = 1f,
-			ArtworkAnchor = new SKPoint(_metrics.ExpandedArtInset, _metrics.ExpandedArtTop),
-			ArtworkSize = _metrics.ExpandedArtSize,
-			ArtworkRadius = _metrics.ExpandedArtRadius
-		};
+		MediaPaintState expandedPanel = ExpandedDrawPanel(panel);
 		SKRect artworkBounds = GetAlbumArtworkBounds(bounds, expandedPanel);
 		float scale = MathF.Max(1f, RenderScale);
 		var key = new TransitionBackdropKey(SnapshotRect(bounds), SnapshotRect(overlayBounds), SnapshotRect(artworkBounds), _backdropPaletteVersion,
@@ -314,9 +302,22 @@ internal sealed partial class MediaPainter
 	private void DrawTransitionBackdropSnapshot(SKCanvas canvas, float opacity)
 	{
 		byte alpha = (byte)Math.Clamp((int)MathF.Round(255f * opacity), 0, 255);
-		canvas.DrawImage(_transitionBackdropSnapshot!, _transitionBackdropDestination, MipmapSampling,
+		canvas.DrawImage(_transitionBackdropSnapshot!, _transitionBackdropDestination, SnapshotDrawSampling(canvas),
 			GetSolidPaintForColor(SKColors.White.WithAlpha(alpha)));
 	}
+
+	// The expanded backdrop field is drawn from the final artwork geometry so the
+	// gradients stay put while the artwork and panel springs are still settling.
+	private MediaPaintState ExpandedDrawPanel(in MediaPaintState panel) => panel with
+	{
+		Mode = IslandMode.Expanded,
+		CurrentPanel = CardPanel.Media,
+		CompactOpacity = 0f,
+		ExpandedOpacity = 1f,
+		ArtworkAnchor = new SKPoint(_metrics.ExpandedArtInset, _metrics.ExpandedArtTop),
+		ArtworkSize = _metrics.ExpandedArtSize,
+		ArtworkRadius = _metrics.ExpandedArtRadius
+	};
 
 	private bool TryDrawAlbumFieldSnapshot(SKCanvas canvas, SKRect bounds, in MediaPaintState panel,
 		SKRect overlayBounds, float compactWeight)
@@ -325,19 +326,42 @@ internal sealed partial class MediaPainter
 		var key = (SnapshotRect(bounds), SnapshotRect(overlayBounds), matrix, _backdropPaletteVersion, _backdropTone, _lightSurface, compactWeight);
 		if (_albumFieldSnapshot != null && _albumFieldSnapshotKey == key)
 		{
-			if (TryDrawMediaComposite(canvas, bounds, panel, matrix))
-			{
-				_mediaCompositeApplied = true;
-			}
-			else
-			{
-				DrawAlbumFieldSnapshot(canvas);
-			}
-			return true;
+			return DrawAlbumFieldSnapshotOrComposite(canvas, bounds, panel, matrix);
 		}
 		if (_albumFieldSnapshot != null)
 		{
 			DisposeAlbumFieldSnapshot();
+		}
+		// The animation's transition snapshot is drawn with the same core (opacity 1,
+		// no compact weight), so a settled expanded frame can adopt its pixels instead
+		// of rasterising the whole gradient field a second time.
+		if (_albumFieldSnapshot == null && compactWeight == 0f && _transitionBackdropSnapshot != null &&
+			_transitionBackdropSnapshotKey is { } transitionKey &&
+			transitionKey.Bounds == SnapshotRect(bounds) && transitionKey.OverlayBounds == SnapshotRect(overlayBounds) &&
+			transitionKey.PaletteVersion == _backdropPaletteVersion && transitionKey.Tone == _backdropTone &&
+			transitionKey.Light == _lightSurface &&
+			matrix.SkewX == 0f && matrix.SkewY == 0f && matrix.TransX == 0f && matrix.TransY == 0f &&
+			MathF.Abs(matrix.ScaleX - transitionKey.Scale) < 0.001f && MathF.Abs(matrix.ScaleY - transitionKey.Scale) < 0.001f)
+		{
+			SKRect destination = _transitionBackdropDestination;
+			int adoptLeft = (int)MathF.Round(destination.Left * transitionKey.Scale);
+			int adoptTop = (int)MathF.Round(destination.Top * transitionKey.Scale);
+			int adoptWidth = (int)MathF.Round(destination.Width * transitionKey.Scale);
+			int adoptHeight = (int)MathF.Round(destination.Height * transitionKey.Scale);
+			if (adoptWidth == _transitionBackdropSnapshot.Width && adoptHeight == _transitionBackdropSnapshot.Height)
+			{
+				_albumFieldSnapshot = _transitionBackdropSnapshot;
+				_albumFieldSnapshotBounds = new SKRectI(adoptLeft, adoptTop, adoptLeft + adoptWidth, adoptTop + adoptHeight);
+				_albumFieldSnapshotKey = key;
+				_albumFieldPendingKey = null;
+				_transitionBackdropSnapshot = null;
+				_transitionBackdropSnapshotKey = null;
+				_transitionBackdropDestination = default;
+			}
+		}
+		if (_albumFieldSnapshot != null && _albumFieldSnapshotKey == key)
+		{
+			return DrawAlbumFieldSnapshotOrComposite(canvas, bounds, panel, matrix);
 		}
 		// Let changing geometry and palettes use the direct path; building a new
 		// surface every animation frame costs more than the draws it replaces.
@@ -382,6 +406,19 @@ internal sealed partial class MediaPainter
 			_albumFieldPendingKey = null;
 		}
 		DrawAlbumFieldSnapshot(canvas);
+		return true;
+	}
+
+	private bool DrawAlbumFieldSnapshotOrComposite(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, SKMatrix matrix)
+	{
+		if (TryDrawMediaComposite(canvas, bounds, panel, matrix))
+		{
+			_mediaCompositeApplied = true;
+		}
+		else
+		{
+			DrawAlbumFieldSnapshot(canvas);
+		}
 		return true;
 	}
 

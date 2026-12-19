@@ -379,7 +379,8 @@ internal sealed partial class MediaPainter
 		bool includeTitle = _measuredTrackWidth <= width || ReduceMotion;
 		SKColor foreground = GetForegroundColor();
 		float localTitleLeft = ExpandedMediaTitleLeft;
-		var key = new ExpandedMediaChromeKey(bounds.Width, bounds.Height, localTitleLeft, width, title, artist, includeTitle,
+		var key = new ExpandedMediaChromeKey(SnapshotCoordinate(bounds.Width), SnapshotCoordinate(bounds.Height),
+			SnapshotCoordinate(localTitleLeft), SnapshotCoordinate(width), title, artist, includeTitle,
 			foreground, GetContrastColor(), GetAccentColor(), GetMediaAccentColor(), _albumTextColor, Theme.Pill,
 			_lightSurface, _cornerRoundness, _playingAmount, _pausedAmount, media.CanSkipPrevious, media.CanSkipNext,
 			MusicVolume, media.HasSession && (HasLyrics || IsLyricsDrawerOpen), IsLyricsDrawerOpen, ReduceMotion,
@@ -462,7 +463,7 @@ internal sealed partial class MediaPainter
 		byte alpha = (byte)Math.Clamp((int)MathF.Round(255f * opacity), 0, 255);
 		SKRect destination = _expandedMediaChromeSnapshotDestination;
 		destination.Offset(bounds.Left, bounds.Top);
-		canvas.DrawImage(_expandedMediaChromeSnapshot!, destination, MipmapSampling,
+		canvas.DrawImage(_expandedMediaChromeSnapshot!, destination, SnapshotDrawSampling(canvas),
 			GetSolidPaintForColor(SKColors.White.WithAlpha(alpha)));
 	}
 
@@ -473,7 +474,8 @@ internal sealed partial class MediaPainter
 			return false;
 		bool showLyrics = media.HasSession && (HasLyrics || IsLyricsDrawerOpen);
 		float scale = MathF.Max(1f, RenderScale);
-		var key = new ExpandedMediaControlsKey(bounds.Width, bounds.Height, GetForegroundColor(), GetContrastColor(), GetAccentColor(),
+		var key = new ExpandedMediaControlsKey(SnapshotCoordinate(bounds.Width), SnapshotCoordinate(bounds.Height),
+			GetForegroundColor(), GetContrastColor(), GetAccentColor(),
 			_playingAmount, _pausedAmount, media.CanSkipPrevious, media.CanSkipNext, MusicVolume, showLyrics,
 			IsLyricsDrawerOpen, ReduceMotion, _cornerRoundness, _lightSurface, scale);
 		if (_expandedMediaControlsSnapshot != null && _expandedMediaControlsSnapshotKey == key)
@@ -535,8 +537,19 @@ internal sealed partial class MediaPainter
 		byte alpha = (byte)Math.Clamp((int)MathF.Round(255f * opacity), 0, 255);
 		SKRect destination = _expandedMediaControlsSnapshotDestination;
 		destination.Offset(bounds.Left, bounds.Top);
-		canvas.DrawImage(_expandedMediaControlsSnapshot!, destination, MipmapSampling,
+		canvas.DrawImage(_expandedMediaControlsSnapshot!, destination, SnapshotDrawSampling(canvas),
 			GetSolidPaintForColor(SKColors.White.WithAlpha(alpha)));
+	}
+
+	// One device pixel per snapshot pixel is an exact blit; only pay for a mip chain
+	// when the open-size zoom actually scales the snapshot down.
+	private SKSamplingOptions SnapshotDrawSampling(SKCanvas canvas)
+	{
+		SKMatrix matrix = canvas.TotalMatrix;
+		float scale = MathF.Max(1f, RenderScale);
+		return MathF.Abs(matrix.ScaleX - scale) < 0.01f && MathF.Abs(matrix.ScaleY - scale) < 0.01f
+			? SnapshotSampling
+			: MipmapSampling;
 	}
 
 	private void RegisterExpandedMediaTransportHits(SKRect bounds)
