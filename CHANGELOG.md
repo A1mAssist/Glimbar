@@ -2,6 +2,26 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.0.9] - 2026-12-19
+
+### Added
+
+- Added activity keylines to the Dynamic Island: media uses a neutral rim, while timers, calls, recording, downloads, exports, and AI agents use status or accent colors, and the rim fades toward neutral when the island expands.
+- Added an optional taskbar focus timer with left-click pause/resume and a right-click menu to reset or hide it.
+
+### Changed
+
+- Smoothed the media island's expand and collapse transitions.
+- Settings preview now picks one track per preview session, keeps it while switching pages, preloads artwork in the background, and builds the color wheel only when needed.
+- Renamed the Chinese installed-build badge from 已安装 to 安装版.
+
+### Fixed
+
+- Fixed third-party screenshot overlays being covered by the island: Glimbar hides during an active capture session and waits for the pointer to leave before showing again.
+- Fixed taskbar preview peeking triggering from card borders and media controls; peeking now starts only over the preview picture.
+- Fixed shutdown hangs and stale background instances blocking startup by recovering the single-instance lock from unresponsive or stale desktop processes.
+- Restored Chromium-based tray icons such as Spotify from saved snapshots on their real owner window, remembered the last live HWND, and removed restored duplicates as soon as the app registers a live icon again.
+
 ## [1.0.8] - 2026-12-19
 
 ### Added
