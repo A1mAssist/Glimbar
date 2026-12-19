@@ -2,6 +2,26 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.1.1] - 2026-12-19
+
+### Added
+
+- Added smooth speaker glyph transitions across the island, HUD, quick settings, and taskbar sound cards.
+
+### Changed
+
+- Reduced runtime overhead across island rendering, taskbar overlays, background maintenance, screenshot detection, controller battery polling, and agent transcript tracking; added rendering cache and maintenance cadence regression tests.
+- Compact media pills now hug their centered track title and include the artist only when both fit, while keeping that layout stable during hover, expand/collapse, and track-change animations.
+- Smoothed expanded media transitions with stable cached layers.
+- Kept the island activity keyline fully inside the island outline.
+- Settings navigation now uses a dedicated island icon.
+
+### Fixed
+
+- Removed the opaque dark plate visible behind the tray context menu during its pop-in animation.
+- Preserved the volume level while muted so adjusting volume or unmuting no longer loses the previous level.
+- Fixed the taskbar dock magnification being clipped by the resting taskbar frame.
+
 ## [1.1.0] - 2026-12-19
 
 ### Fixed
