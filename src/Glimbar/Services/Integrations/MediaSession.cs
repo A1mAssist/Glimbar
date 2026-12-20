@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.App;
@@ -66,6 +67,8 @@ public sealed partial class MediaSession : IDisposable
 	private int _artworkRefreshSeen;
 
 	private long _artworkRetryNotBefore;
+
+	private long _optimisticSkipUntil;
 
 	private readonly object _artworkLoadLock = new object();
 
@@ -309,13 +312,22 @@ public sealed partial class MediaSession : IDisposable
 	private MediaSnapshot? BeginOptimisticSkip()
 	{
 		MediaSnapshot? previous;
+		bool changed = false;
 		lock (_snapshotLock)
 		{
-			previous = Snapshot;
-			if (!previous.HasSession) return null;
-			Snapshot = ResetTimelineForSkip(previous, DateTimeOffset.UtcNow);
+			MediaSnapshot current = Snapshot;
+			if (!current.HasSession) return null;
+			bool alreadyPending = IsOptimisticSkipPending();
+			previous = alreadyPending ? null : current;
+			if (!alreadyPending)
+			{
+				Snapshot = ResetTimelineForSkip(current, DateTimeOffset.UtcNow);
+				changed = true;
+			}
+			_optimisticSkipUntil = Stopwatch.GetTimestamp() +
+				(long)(Stopwatch.Frequency * 1.5);
 		}
-		SnapshotChanged?.Invoke();
+		if (changed) SnapshotChanged?.Invoke();
 		return previous;
 	}
 
@@ -326,6 +338,12 @@ public sealed partial class MediaSession : IDisposable
 		timeline.LastUpdated = now;
 		return previous with { Timeline = timeline };
 	}
+
+	private bool IsOptimisticSkipPending() =>
+		_optimisticSkipUntil != 0 && Stopwatch.GetTimestamp() < _optimisticSkipUntil;
+
+	internal static MediaClock HoldOptimisticSkipClock(MediaSnapshot previous, MediaClock clock) =>
+		new(previous.IsPlaying, previous.Timeline, clock.CanSeek, clock.CanSkipNext, clock.CanSkipPrevious);
 
 	public void SeekToFraction(double fraction)
 	{
@@ -398,11 +416,11 @@ public sealed partial class MediaSession : IDisposable
 
 	private void RestoreTimelineAfterRefusedSkip(MediaSnapshot? previous)
 	{
-		if (previous is null) return;
 		bool restored = false;
 		lock (_snapshotLock)
 		{
-			if (Snapshot.HasSession && Snapshot.AppId == previous.AppId &&
+			_optimisticSkipUntil = 0;
+			if (previous is not null && Snapshot.HasSession && Snapshot.AppId == previous.AppId &&
 				Snapshot.Title == previous.Title && Snapshot.Artist == previous.Artist &&
 				Snapshot.Timeline.Position == TimeSpan.Zero &&
 				Snapshot.Timeline.Duration == previous.Timeline.Duration)

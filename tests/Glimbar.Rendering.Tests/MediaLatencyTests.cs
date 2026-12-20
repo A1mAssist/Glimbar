@@ -68,6 +68,25 @@ public sealed class MediaLatencyTests
 		Assert.Equal(4, reset.ArtworkVersion);
 	}
 
+	[Fact]
+	public void PendingSkipKeepsTheOptimisticTimelineWhileControlsCanStillUpdate()
+	{
+		DateTimeOffset now = new(2026, 12, 20, 22, 0, 0, TimeSpan.FromHours(8));
+		LyricMediaTimeline optimistic = new(TimeSpan.Zero, TimeSpan.FromSeconds(241), now, true);
+		var previous = new MediaSnapshot(true, true, "Song", "Artist", "Spotify.exe",
+			optimistic, true, true, true, 4, "Album");
+		MediaSession.MediaClock oldPlayerClock = new(false,
+			new LyricMediaTimeline(TimeSpan.FromSeconds(84), TimeSpan.FromSeconds(241), now, false),
+			true, false, false);
+
+		MediaSession.MediaClock held = MediaSession.HoldOptimisticSkipClock(previous, oldPlayerClock);
+
+		Assert.Equal(optimistic, held.Timeline);
+		Assert.True(held.IsPlaying);
+		Assert.False(held.CanSkipNext);
+		Assert.False(held.CanSkipPrevious);
+	}
+
 	[Theory]
 	[InlineData(true, false, 1.0, true)]
 	[InlineData(true, true, 0.1, false)]

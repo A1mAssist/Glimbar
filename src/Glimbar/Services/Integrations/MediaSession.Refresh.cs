@@ -52,6 +52,7 @@ public sealed partial class MediaSession
 					return;
 				}
 				MediaClock clock = ReadMediaClock(session, true);
+				if (IsOptimisticSkipPending()) clock = HoldOptimisticSkipClock(previous, clock);
 				if (previous.Timeline.HasDuration && clock.Timeline.HasDuration && TransitionTimings.HasElapsedEnough(previous.Timeline.Duration, clock.Timeline.Duration))
 				{
 					int staleReads = Volatile.Read(in _staleTitleReads);
@@ -222,7 +223,9 @@ public sealed partial class MediaSession
 				bool sameTrack = previous.HasSession && previous.AppId == appId &&
 					previous.Title == title && previous.Artist == artist && previous.Album == album;
 				resyncTrackWrapper = IsTrackIdentityChange(previous, appId, title, artist);
+				if (resyncTrackWrapper) _optimisticSkipUntil = 0;
 				MediaClock clock = ReadMediaClock(session, sameTrack);
+				if (sameTrack && IsOptimisticSkipPending()) clock = HoldOptimisticSkipClock(previous, clock);
 				if (_disposed || !ReferenceEquals(session, _currentSession) ||
 					!RefreshResultIsCurrent(refreshGeneration, Volatile.Read(ref _refreshGeneration), token.IsCancellationRequested))
 				{
