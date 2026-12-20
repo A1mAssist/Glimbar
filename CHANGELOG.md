@@ -2,6 +2,20 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.1.5] - 2026-12-20
+
+### Changed
+
+- Media track changes now publish the new title, artist, playback state, and timeline immediately while album art loads asynchronously; the cover flip starts once the matching artwork is ready.
+- Skip and play/pause actions optimistically update the island timeline, playback state, and compact visualizer immediately, then reconcile with the player without stale timeline reports overwriting pending transitions.
+- Kept the compact media visualizer warm and snapped it to current audio bands when playback starts after a gap, removing the first-frame visualizer delay.
+- Fullscreen, covered, and maximized hidden cards now keep their full width and unfold downward when opening, and retract upward when closing instead of morphing through a compact island.
+
+### Fixed
+
+- Stopped media-session recovery probes from replacing a healthy Windows media wrapper during normal track, timeline, or control updates.
+- Resynced the media wrapper after real track changes and kept external track metadata and timelines fresh while artwork and player state settle.
+
 ## [1.1.4] - 2026-12-20
 
 ### Fixed
