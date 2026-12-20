@@ -141,6 +141,7 @@ public sealed partial class MediaSession : IDisposable
 		TimeSpan delay = _sessionManager == null ? _managerRetryInterval : _sessionCheckInterval;
 		DateTimeOffset nextManagerConnect = DateTimeOffset.MinValue;
 		DateTimeOffset nextMetadataRefresh = _clock.GetUtcNow() + _metadataReconcileInterval;
+		DateTimeOffset nextManagerProbe = _clock.GetUtcNow() + _managerProbeInterval;
 		while (!stop.IsCancellationRequested)
 		{
 			try
@@ -174,6 +175,7 @@ public sealed partial class MediaSession : IDisposable
 					Volatile.Write(ref _managerUnhealthy, 0);
 					nextManagerConnect = DateTimeOffset.MinValue;
 					nextMetadataRefresh = _clock.GetUtcNow() + _metadataReconcileInterval;
+					nextManagerProbe = _clock.GetUtcNow() + _managerProbeInterval;
 					delay = _sessionCheckInterval;
 					continue;
 				}
@@ -188,6 +190,12 @@ public sealed partial class MediaSession : IDisposable
 				{
 					nextMetadataRefresh = _clock.GetUtcNow() + _metadataReconcileInterval;
 					if (_currentSession != null) ScheduleRefresh();
+				}
+				if (now >= nextManagerProbe)
+				{
+					nextManagerProbe = now + _managerProbeInterval;
+					await ProbeSessionManagerAsync().ConfigureAwait(false);
+					if (stop.IsCancellationRequested || _disposed) return;
 				}
 				delay = _sessionCheckInterval;
 			}
@@ -295,6 +303,11 @@ public sealed partial class MediaSession : IDisposable
 				if (!(await command(session).AsTask().WaitAsync(_commandTimeout)))
 				{
 					refused?.Invoke();
+				}
+				else
+				{
+					await Task.Delay(500).ConfigureAwait(false);
+					RequestSessionRecoveryCheck();
 				}
 			}
 			catch (TimeoutException)
@@ -407,6 +420,7 @@ public sealed partial class MediaSession : IDisposable
 		{
 			NormalizeStaleTitleReads();
 			ScheduleRefresh(refreshArtwork: true);
+			RequestSessionRecoveryCheck();
 		}
 	}
 

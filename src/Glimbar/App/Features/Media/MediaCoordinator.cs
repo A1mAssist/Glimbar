@@ -53,6 +53,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 	private MediaPresence _mediaPresence;
 	private MediaSnapshot? _lastMediaSnapshot;
 	private string _mediaTrackKey = "";
+	private bool _wasMediaPanelVisible;
 
 	internal MediaCoordinator(
 		RuntimeSettingsStore settingsStore,
@@ -200,6 +201,8 @@ internal sealed partial class MediaCoordinator : IDisposable
 	internal void TickAudio(double nowSeconds)
 	{
 		bool mediaPanelVisible = _panelState.HasOpenMediaPanel();
+		if (mediaPanelVisible && !_wasMediaPanelVisible) _mediaSession.RequestSessionRecoveryCheck();
+		_wasMediaPanelVisible = mediaPanelVisible;
 		bool compactVisualizerVisible = false;
 		IReadOnlyList<IslandWindow> windows = _islandWindows;
 		foreach (IslandWindow window in windows)
