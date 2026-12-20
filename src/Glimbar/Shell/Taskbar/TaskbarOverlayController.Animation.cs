@@ -13,6 +13,7 @@ internal sealed partial class TaskbarOverlayController
 {
 	private readonly SpringState _widthSpring;
 	private readonly SpringState _dragScaleSpring = new(SpringSpec.FromResponse(0.26f, 0.8f), 1f);
+	private readonly TaskbarReorderAnimation _dragReorderAnimation = new();
 	private static readonly SpringSpec DragExpandSpec = SpringSpec.FromResponse(0.26f, 0.8f);
 	private static readonly SpringSpec DragSettleSpec = SpringSpec.Quick;
 	private DockSwell? _dragSwell;
@@ -44,7 +45,7 @@ internal sealed partial class TaskbarOverlayController
 		bool attention = !_hidden && !ReduceMotion && (HasFlashingScene() || _taskbarRenderer.AttentionAnimating);
 		bool dragScaleMoving = !_dragScaleSpring.IsSettled || _dragSettleKey != null;
 		return _slotAnimation.IsMoving || _swellMoving || _garlandMoving || attention || dragScaleMoving ||
-			_taskbarRenderer.TrayChevronAnimating || _taskbarRenderer.VolumeGlyphAnimating;
+			_dragReorderAnimation.IsMoving || _taskbarRenderer.TrayChevronAnimating || _taskbarRenderer.VolumeGlyphAnimating;
 	}
 
 	private bool HasFlashingScene()
@@ -304,6 +305,8 @@ internal sealed partial class TaskbarOverlayController
 			NeedsRedraw = true;
 		}
 		UpdatePinDragScale(deltaSeconds);
+		if (_dragReorderAnimation.Advance(deltaSeconds, ReduceMotion)) NeedsRedraw = true;
+		if (_dragReorderAnimation.ClearIfSettled(_pinDrag != null)) NeedsRedraw = true;
 		UpdateDockSwell(deltaSeconds);
 		UpdateGarland(deltaSeconds);
 		UpdateAttention(deltaSeconds);

@@ -88,7 +88,7 @@ internal sealed partial class TaskbarOverlayController
 	private bool IsCaptureIdle()
 	{
 		if (!_hidden && !HasPointerInteraction() && _pinDrag == null && _dragSettleKey == null &&
-			_dragScaleSpring.IsSettled && _swellAmount < 0.001f && !_slotAnimation.IsMoving)
+			_dragScaleSpring.IsSettled && _swellAmount < 0.001f && !_slotAnimation.IsMoving && !_dragReorderAnimation.IsMoving)
 		{
 			return Environment.TickCount64 >= _fullCaptureUntil;
 		}
@@ -168,9 +168,14 @@ internal sealed partial class TaskbarOverlayController
 		SaveGlassBackdrop(frame.Backdrop);
 		int hover = _hoveredSlotIndex >= 0 || _previewSlotIndex >= _layout.Slots.Count ? _hoveredSlotIndex : _previewSlotIndex;
 		var offsets = _pinDrag?.GetOffsets(_layout);
+		if (_dragReorderAnimation.GetOffsets(_layout) is { } shifted)
+		{
+			if (offsets == null) offsets = shifted;
+			else foreach (var pair in shifted) offsets[pair.Key] = pair.Value;
+		}
 		int dragged = _pinDrag != null && _pressedSlotIndex >= 0 && _pressedSlotIndex < _layout.Slots.Count
 			? _pressedSlotIndex : -1;
-		IReadOnlyDictionary<int, float>? moved = offsets;
+		Dictionary<int, float>? moved = offsets;
 		float draggedScale = dragged >= 0 ? MathF.Max(1f, _dragScaleSpring.Position) : 1f;
 		if (_pinDrag == null && _dragSettleKey is { Length: > 0 } settleKey)
 		{
@@ -179,7 +184,8 @@ internal sealed partial class TaskbarOverlayController
 				TaskbarSlot slot = _layout.Slots[index].Slot;
 				if (slot.Kind != TaskbarSlotKind.App || slot.Key != settleKey) continue;
 				dragged = index;
-				moved = new Dictionary<int, float> { [index] = _layout.Slots[index].X };
+				moved ??= new Dictionary<int, float>();
+				moved[index] = _layout.Slots[index].X;
 				draggedScale = MathF.Max(1f, _dragScaleSpring.Position);
 				break;
 			}

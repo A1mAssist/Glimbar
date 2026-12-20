@@ -42,7 +42,11 @@ internal sealed partial class TaskbarOverlayController
 		_pressedSlotIndex = -1;
 		_hoveredSlotIndex = -1;
 		_tooltipReady = false;
-		if (hadPinDrag) EndPinDragScale(pinKey);
+		if (hadPinDrag)
+		{
+			_dragReorderAnimation.ReturnToLayout(_layout, ReduceMotion);
+			EndPinDragScale(pinKey);
+		}
 		if (!active) return;
 		OverlayWindow.ReleaseMouseCapture();
 		if (trayDrag != null)

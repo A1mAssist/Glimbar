@@ -152,6 +152,7 @@ internal sealed partial class TaskbarOverlayController
 			{
 				_pressedSlotIndex = -1;
 				_pinDrag = null;
+				_dragReorderAnimation.ReturnToLayout(layout, ReduceMotion);
 				EndPinDragScale(null);
 			}
 		}
@@ -162,6 +163,7 @@ internal sealed partial class TaskbarOverlayController
 		if (_pinDrag != null && (pressed is null || _pressedSlotIndex < 0))
 		{
 			_pinDrag = null;
+			_dragReorderAnimation.ReturnToLayout(layout, ReduceMotion);
 			EndPinDragScale(null);
 		}
 		if (_hoveredSlotIndex >= 0 && hoveredIndex < 0)
@@ -177,7 +179,7 @@ internal sealed partial class TaskbarOverlayController
 		}
 		_previewSlotIndex = previewIndex;
 
-		if (_lastRenderedScene is null || ReduceMotion || _pinDrag != null || _dragSettleKey != null)
+		if (_lastRenderedScene is null || ReduceMotion || _pinDrag != null || _dragSettleKey != null || _dragReorderAnimation.WaitingForLayout)
 		{
 			_slotAnimation.SnapTo(layout);
 			_widthSpring.SnapTo(1f);
@@ -192,6 +194,8 @@ internal sealed partial class TaskbarOverlayController
 			}
 			_layout = _slotAnimation.GetLayout();
 		}
+		if (_pinDrag != null) _dragReorderAnimation.SetTargets(layout, _pinDrag.GetOffsets(layout), _pressedSlotIndex, ReduceMotion);
+		else _dragReorderAnimation.RetargetIfWaiting(layout, ReduceMotion);
 		NeedsRedraw = true;
 		if (TaskbarActivator.LoopDebugEnabled && layout.Slots.Count > 0)
 		{

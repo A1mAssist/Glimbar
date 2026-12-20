@@ -212,14 +212,18 @@ internal sealed partial class TaskbarOverlayController
 	{
 		if (_hoveredSlotIndex >= 0 || _pressedSlotIndex >= 0 || _pinDrag != null || _trayPreview != null)
 		{
-			bool hadPinDrag = _pinDrag != null;
+			var drag = _pinDrag;
 			string? pinKey = GetDraggedSlotKey();
 			_hoveredSlotIndex = _pressedSlotIndex = -1;
 			_pinDrag = null;
 			_trayPreview = null;
 			_tooltipReady = false;
 			_swellMoving = false;
-			if (hadPinDrag) EndPinDragScale(pinKey);
+			if (drag != null)
+			{
+				_dragReorderAnimation.ReturnToLayout(_layout, ReduceMotion);
+				EndPinDragScale(pinKey);
+			}
 			NeedsRedraw = true;
 		}
 	}
@@ -284,10 +288,12 @@ internal sealed partial class TaskbarOverlayController
 			_hoveredSlotIndex = -1;
 			_tooltipReady = false;
 			_hoverStartedAt = double.MaxValue;
+			_dragReorderAnimation.Begin(_layout, _pinDrag.GetOffsets(_layout), _pressedSlotIndex);
 			BeginPinDragScale();
 		}
 		_pinDrag.Move(_layout, layoutX, IsPinnedSlot?.Invoke(_layout.Slots[_pressedSlotIndex].Slot) == true
 			? GetBarBounds().Top - y : 0f);
+		_dragReorderAnimation.SetTargets(_layout, _pinDrag.GetOffsets(_layout), _pressedSlotIndex, ReduceMotion);
 		NeedsRedraw = true;
 		return true;
 	}
@@ -327,7 +333,9 @@ internal sealed partial class TaskbarOverlayController
 				return null;
 			}
 			var drag = new PinnedSlotDrag();
-			return drag.TryRemap(layout, pressedIndex, isPinned) ? drag : null;
+			if (!drag.TryRemap(layout, pressedIndex, isPinned)) return null;
+			drag.TargetRank = drag.SourceRank;
+			return drag;
 		}
 
 		internal bool TryRemap(TaskbarArrangement layout, int pressedIndex, Func<TaskbarSlot, bool>? isPinned)
@@ -351,7 +359,7 @@ internal sealed partial class TaskbarOverlayController
 			TargetRank = PullsOff ? SourceRank : TaskbarSlotSorter.FindNearestSlotRank(layout, _pinnedSlots, layoutX);
 		}
 
-		internal IReadOnlyDictionary<int, float> GetOffsets(TaskbarArrangement layout)
+		internal Dictionary<int, float> GetOffsets(TaskbarArrangement layout)
 		{
 			int pressedIndex = _pinnedSlots[SourceRank];
 			var order = TaskbarSlotSorter.MoveItem(_pinnedSlots, SourceRank, TargetRank);
@@ -385,6 +393,7 @@ internal sealed partial class TaskbarOverlayController
 			_pressedSlotIndex = -1;
 			if (_pinDrag != null)
 			{
+				_dragReorderAnimation.ReturnToLayout(_layout, ReduceMotion);
 				_pinDrag = null;
 				EndPinDragScale(null);
 			}
@@ -416,6 +425,7 @@ internal sealed partial class TaskbarOverlayController
 			_pressedSlotIndex = _hoveredSlotIndex;
 			if (_pinDrag != null)
 			{
+				_dragReorderAnimation.ReturnToLayout(_layout, ReduceMotion);
 				_pinDrag = null;
 				EndPinDragScale(null);
 			}
@@ -434,7 +444,13 @@ internal sealed partial class TaskbarOverlayController
 			string? pinKey = GetDraggedSlotKey();
 			_pressedSlotIndex = -1;
 			_pinDrag = null;
-			if (drag != null) EndPinDragScale(pinKey);
+			if (drag != null)
+			{
+				bool reorders = !drag.PullsOff && drag.SourceRank != drag.TargetRank;
+				if (reorders) _dragReorderAnimation.WaitForLayout();
+				else _dragReorderAnimation.ReturnToLayout(_layout, ReduceMotion);
+				EndPinDragScale(pinKey);
+			}
 			OverlayWindow.ReleaseMouseCapture();
 			if (drag != null)
 			{
