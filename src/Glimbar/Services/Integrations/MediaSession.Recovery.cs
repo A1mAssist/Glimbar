@@ -16,6 +16,7 @@ public sealed partial class MediaSession
 
 	private int _recoveryCheckRunning;
 	private long _lastManagerProbeTicks;
+	private int _trackBoundaryResyncVersion;
 
 	internal void RequestSessionRecoveryCheck()
 	{
@@ -82,6 +83,40 @@ public sealed partial class MediaSession
 	internal static bool RecoveryBasisChanged(int generationAtStart, int currentGeneration, bool refreshPending, int refreshScheduled)
 	{
 		return refreshPending || refreshScheduled != 0 || generationAtStart != currentGeneration;
+	}
+
+	// A wrapper can keep returning fresh metadata after its timeline has frozen.
+	// Re-adopt a newly requested manager around each real track boundary so the
+	// progress bar reads playback state and duration from a live wrapper.
+	private void ScheduleTrackBoundaryResync()
+	{
+		int version = Interlocked.Increment(ref _trackBoundaryResyncVersion);
+		_ = Task.Run(() => ResyncTrackBoundaryAsync(version));
+	}
+
+	private async Task ResyncTrackBoundaryAsync(int version)
+	{
+		try
+		{
+			await Task.Delay(120).ConfigureAwait(false);
+			if (_disposed || version != Volatile.Read(ref _trackBoundaryResyncVersion)) return;
+			GlobalSystemMediaTransportControlsSessionManager sample = await GlobalSystemMediaTransportControlsSessionManager
+				.RequestAsync().AsTask().WaitAsync(_commandTimeout).ConfigureAwait(false);
+			if (_disposed || version != Volatile.Read(ref _trackBoundaryResyncVersion)) return;
+			lock (_attachedSessions)
+			{
+				if (_disposed || version != Volatile.Read(ref _trackBoundaryResyncVersion)) return;
+				AdoptManager(sample);
+			}
+		}
+		catch (TimeoutException)
+		{
+			if (!_disposed) AppLogger.Log("Media track resync: Windows did not answer; keeping the current session");
+		}
+		catch (Exception exception)
+		{
+			if (!_disposed) AppLogger.Log("Media track resync failed: " + exception.Message);
+		}
 	}
 
 	private bool NeedsRecovery(

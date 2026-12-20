@@ -526,6 +526,7 @@ public sealed partial class MediaSession : IDisposable
 			_disposed = true;
 			_currentSession = null;
 			_snapshotSession = null;
+			Interlocked.Increment(ref _trackBoundaryResyncVersion);
 			foreach (var timer in _trackRetries) timer?.Dispose();
 			_errorRetry?.Dispose();
 			_currentSessionPollTimer?.Dispose();

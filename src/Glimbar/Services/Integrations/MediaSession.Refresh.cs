@@ -209,6 +209,7 @@ public sealed partial class MediaSession
 			string album = properties?.AlbumTitle ?? "";
 			int artworkRefreshVersion = Volatile.Read(ref _artworkRefreshVersion);
 			bool requestArtwork = false;
+			bool resyncTrackWrapper = false;
 			bool snapshotChanged;
 			lock (_snapshotLock)
 			{
@@ -220,6 +221,7 @@ public sealed partial class MediaSession
 				MediaSnapshot previous = Snapshot;
 				bool sameTrack = previous.HasSession && previous.AppId == appId &&
 					previous.Title == title && previous.Artist == artist && previous.Album == album;
+				resyncTrackWrapper = IsTrackIdentityChange(previous, appId, title, artist);
 				MediaClock clock = ReadMediaClock(session, sameTrack);
 				if (_disposed || !ReferenceEquals(session, _currentSession) ||
 					!RefreshResultIsCurrent(refreshGeneration, Volatile.Read(ref _refreshGeneration), token.IsCancellationRequested))
@@ -268,6 +270,7 @@ public sealed partial class MediaSession
 			{
 				StartArtworkLoad(session, thumbnail, appId, title, artist, album, artworkRefreshVersion);
 			}
+			if (resyncTrackWrapper) ScheduleTrackBoundaryResync();
 			if (snapshotChanged) SnapshotChanged?.Invoke();
 		}
 		catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -300,6 +303,9 @@ public sealed partial class MediaSession
 
 	internal static bool ShouldReadArtwork(bool sameTrack, int artworkVersion, int seenVersion, bool coolingDown) =>
 		!sameTrack || (artworkVersion != seenVersion && !coolingDown);
+
+	internal static bool IsTrackIdentityChange(MediaSnapshot previous, string appId, string title, string artist) =>
+		!previous.HasSession || previous.AppId != appId || previous.Title != title || previous.Artist != artist;
 
 	private void StartArtworkLoad(
 		GlobalSystemMediaTransportControlsSession session,

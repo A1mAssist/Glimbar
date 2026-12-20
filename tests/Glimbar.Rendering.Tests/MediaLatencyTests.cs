@@ -37,6 +37,18 @@ public sealed class MediaLatencyTests
 		Assert.Equal(expected, MediaSession.ShouldReadArtwork(sameTrack, artworkVersion, seenVersion, coolingDown));
 	}
 
+	[Fact]
+	public void WrapperResyncTriggersOnlyWhenTheDisplayedTrackIdentityChanges()
+	{
+		var previous = new MediaSnapshot(true, true, "Song", "Artist", "Spotify.exe",
+			default, true, true, true, 1, "Album");
+
+		Assert.False(MediaSession.IsTrackIdentityChange(previous, "Spotify.exe", "Song", "Artist"));
+		Assert.True(MediaSession.IsTrackIdentityChange(previous, "Spotify.exe", "Next", "Artist"));
+		Assert.True(MediaSession.IsTrackIdentityChange(previous, "Spotify.exe", "Song", "Other"));
+		Assert.True(MediaSession.IsTrackIdentityChange(MediaSnapshot.Empty, "Spotify.exe", "Song", "Artist"));
+	}
+
 	[Theory]
 	[InlineData(true, false, 1.0, true)]
 	[InlineData(true, true, 0.1, false)]
