@@ -1,8 +1,6 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Reflection;
-using System.Runtime.InteropServices;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Graphics;
 
@@ -62,14 +60,6 @@ internal static class ShellPanelLauncher
 		}
 	}
 
-	public static void ToggleDesktop()
-	{
-		if (!TryToggleDesktop())
-		{
-			KeyboardInputSender.TrySendMarkedChord(91, 68);
-		}
-	}
-
 	private static bool TryLaunchUri(string uri)
 	{
 		if (Environment.GetEnvironmentVariable(TestPanelModeVariable) == "record")
@@ -92,35 +82,4 @@ internal static class ShellPanelLauncher
 		}
 	}
 
-	private static bool TryToggleDesktop()
-	{
-		object? shell = null;
-		try
-		{
-			Type? typeFromProgID = Type.GetTypeFromProgID("Shell.Application");
-			if (typeFromProgID is null)
-			{
-				return false;
-			}
-			shell = Activator.CreateInstance(typeFromProgID);
-			if (shell == null)
-			{
-				return false;
-			}
-			typeFromProgID.InvokeMember("ToggleDesktop", BindingFlags.InvokeMethod, null, shell, null);
-			return true;
-		}
-		catch (Exception exception) when (exception is COMException || exception is TargetInvocationException || exception is MissingMethodException || exception is InvalidCastException)
-		{
-			PlatformLog.Log("Shell panels: the shell's ToggleDesktop was not taken (" + exception.Message + "); Win+D is pressed instead");
-			return false;
-		}
-		finally
-		{
-			if (shell != null && Marshal.IsComObject(shell))
-			{
-				Marshal.ReleaseComObject(shell);
-			}
-		}
-	}
 }

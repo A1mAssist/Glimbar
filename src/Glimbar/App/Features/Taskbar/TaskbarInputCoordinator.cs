@@ -218,7 +218,7 @@ internal sealed class TaskbarInputCoordinator
 	{
 		_taskbarNumberKeysEnabled = TaskbarNumberKeyNavigation.ShouldEnableNumberKeys(_settingsStore.Current.TaskbarNumberKeys, TaskbarOverlays.PrimaryOverlay != null);
 		Start.StartMenuClickTrackingEnabled = Start.CanShowStartMenuOverlay();
-		bool enabled = _taskbarNumberKeysEnabled || Start.StartMenuClickTrackingEnabled;
+		bool enabled = _taskbarNumberKeysEnabled || Start.StartMenuClickTrackingEnabled || TaskbarOverlays.PrimaryOverlay != null;
 		if (enabled == _taskbarHookActive)
 			return;
 
@@ -226,7 +226,7 @@ internal sealed class TaskbarInputCoordinator
 		SetTaskbarNumberKeyHook(enabled);
 		if (enabled)
 		{
-			_taskbarNumberKeyHook ??= new TaskbarNumberKeyHook(HandleTaskbarNumberKey, Start.TryShowStartMenuFromTaskbarClick);
+			_taskbarNumberKeyHook ??= new TaskbarNumberKeyHook(HandleTaskbarNumberKey, Start.TryShowStartMenuFromTaskbarClick, HandleShowDesktopShortcut);
 		}
 		else
 		{
@@ -241,6 +241,21 @@ internal sealed class TaskbarInputCoordinator
 		SetTaskbarNumberKeyHook(false);
 		_taskbarNumberKeyHook?.Dispose();
 		_taskbarNumberKeyHook = null;
+	}
+
+	private bool HandleShowDesktopShortcut()
+	{
+		if (!_taskbarHookActive)
+		{
+			return false;
+		}
+		_postToMainThread(ToggleDesktopFromShortcut);
+		return true;
+	}
+
+	private void ToggleDesktopFromShortcut()
+	{
+		TaskbarDesktopMinimizer.ToggleDesktop();
 	}
 
 	private void SetTaskbarNumberKeyHook(bool enabled)
@@ -356,11 +371,6 @@ internal sealed class TaskbarInputCoordinator
 		return foregroundSamples < 2 && retryCount < MaxActivationRetries;
 	}
 
-	private IEnumerable<TaskWindow> EnumerateTaskWindows()
-	{
-		return (TaskbarScenes.PrimaryScene?.Apps ?? Array.Empty<TaskbarApp>()).Concat(TaskbarScenes.ScenesByOverlay.Values.SelectMany(taskbarScene => taskbarScene.Apps)).SelectMany(taskbarApp => taskbarApp.Windows);
-	}
-
 	internal static bool InputClickTogglesMode(global::Glimbar.Core.Common.LanguageTag.LanguageTagValue? input,
 		float clickX, float slotMidX)
 	{
@@ -454,7 +464,7 @@ internal sealed class TaskbarInputCoordinator
 						QuickSettings.CycleKeyboardLayout(InputClickTogglesMode(scene.Input, press.Point.X, press.SlotOnScreen.MidX));
 					break;
 				case TaskbarSlotKind.Desktop:
-					TaskbarDesktopMinimizer.MinimizeFullscreenWindows(EnumerateTaskWindows());
+					TaskbarDesktopMinimizer.ToggleDesktop();
 					break;
 				case TaskbarSlotKind.Divider:
 				case TaskbarSlotKind.Tray:
@@ -499,7 +509,7 @@ internal sealed class TaskbarInputCoordinator
 				break;
 			case TaskbarSlotKind.Desktop:
 				AppLogger.Log("Taskbar: a drag held over the desktop button: the desktop shows");
-				TaskbarDesktopMinimizer.MinimizeFullscreenWindows(EnumerateTaskWindows());
+				TaskbarDesktopMinimizer.ToggleDesktop();
 				break;
 		}
 	}

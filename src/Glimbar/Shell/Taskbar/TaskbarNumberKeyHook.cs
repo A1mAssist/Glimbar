@@ -47,6 +47,8 @@ internal sealed class TaskbarNumberKeyHook : IDisposable
 
 	private const int VkControl = 17;
 
+	private const int VkD = 68;
+
 	public static volatile ushort _numberKeyCode = 232;
 
 	public static readonly ushort[] _numberKeyVirtualKeys = new ushort[9] { 232, 151, 152, 153, 154, 136, 137, 216, 217 };
@@ -71,9 +73,9 @@ internal sealed class TaskbarNumberKeyHook : IDisposable
 
 	private nint _hookHandle;
 
-	public TaskbarNumberKeyHook(Func<int, bool> onNumberKey, Func<bool>? startKey = null)
+	public TaskbarNumberKeyHook(Func<int, bool> onNumberKey, Func<bool>? startKey = null, Func<bool>? toggleDesktop = null)
 	{
-		_shortcuts = new ShortcutHandler(onNumberKey, startKey, IsKeyDown, static () => KeyboardInputSender.TrySendMarkedChord(_numberKeyCode));
+		_shortcuts = new ShortcutHandler(onNumberKey, startKey, IsKeyDown, static () => KeyboardInputSender.TrySendMarkedChord(_numberKeyCode), toggleDesktop);
 		_startKeyActive = startKey;
 		_keyboardProc = KeyboardHookProc;
 		_hookThread = new Thread(HookThreadMain)
@@ -138,7 +140,7 @@ internal sealed class TaskbarNumberKeyHook : IDisposable
 	}
 
 	internal sealed class ShortcutHandler(Func<int, bool> activateSlot, Func<bool>? openSearch,
-		Func<int, bool> isPressed, Action suppressWindowsKey)
+		Func<int, bool> isPressed, Action suppressWindowsKey, Func<bool>? toggleDesktop)
 	{
 		private readonly HashSet<uint> _heldKeys = new();
 
@@ -148,11 +150,35 @@ internal sealed class TaskbarNumberKeyHook : IDisposable
 			{
 				return _heldKeys.Remove(keyCode);
 			}
-			if (!isKeyDown || (!TaskbarNumberKeyNavigation.IsDigitKey(keyCode) && !SearchShortcutKey.IsSearchKey(keyCode)))
+			if (!isKeyDown)
 			{
 				return false;
 			}
 
+			if (keyCode == VkD)
+			{
+				bool windowsKeyDown = isPressed(VkLeftWindows) || isPressed(VkRightWindows);
+				if (!windowsKeyDown)
+				{
+					_heldKeys.Remove(keyCode);
+					return false;
+				}
+				if (_heldKeys.Contains(keyCode))
+				{
+					return true;
+				}
+				if (isPressed(VkShift) || isPressed(VkControl) || isPressed(VkAlt) || toggleDesktop?.Invoke() != true)
+				{
+					return false;
+				}
+				_heldKeys.Add(keyCode);
+				suppressWindowsKey();
+				return true;
+			}
+			if (!TaskbarNumberKeyNavigation.IsDigitKey(keyCode) && !SearchShortcutKey.IsSearchKey(keyCode))
+			{
+				return false;
+			}
 			bool windowsDown = isPressed(VkLeftWindows) || isPressed(VkRightWindows);
 			if (!windowsDown)
 			{

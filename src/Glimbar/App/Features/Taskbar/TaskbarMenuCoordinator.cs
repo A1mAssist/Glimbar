@@ -298,7 +298,7 @@ internal sealed class TaskbarMenuCoordinator
 				case StartMenuFileExplorer: TaskbarShellHost.StartApp("explorer.exe"); break;
 				case StartMenuSearch: KeyboardInputSender.TrySendChord(91, 83); break;
 				case StartMenuRun: KeyboardInputSender.TrySendChord(91, 82); break;
-				case StartMenuDesktop: ShellPanelLauncher.ToggleDesktop(); break;
+				case StartMenuDesktop: TaskbarDesktopMinimizer.ToggleDesktop(); break;
 			}
 		});
 		var clearOf = ActiveTaskbarOverlay?.StripScreenBounds is { } bounds
