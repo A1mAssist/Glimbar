@@ -144,3 +144,9 @@ Glimbar 使用 **[GNU Affero General Public License v3.0](LICENSE)，`AGPL-3.0-o
 随附组件保留各自许可：[Sora](src/Glimbar/Assets/Fonts/OFL-Sora.txt)、[IBM Plex Mono](src/Glimbar/Assets/Fonts/OFL-IBMPlexMono.txt)、[Remix Icon](src/Glimbar/Assets/Fonts/RemixIcon-License.txt) 与 [Everything SDK](src/Glimbar/Assets/Everything/License.txt)。发布包还附带 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) 和 [licenses](licenses) 目录，涵盖 ManagedShell（Apache-2.0）、Velopack、NAudio、QRCoder、SkiaSharp、HarfBuzzSharp 等 MIT 依赖，以及 .NET 运行时的许可声明。
 
 <p align="center">Made with ❤ in C# by <a href="https://github.com/A1mAssist">A1mAssist</a>.</p>
+
+## AI 用量
+
+<p align="center">
+  <img src="docs/images/ai-usage-dark.svg" width="560" alt="AI usage: $2,425.01* (* if billed at full API rate)">
+</p>
