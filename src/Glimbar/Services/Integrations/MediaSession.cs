@@ -55,6 +55,22 @@ public sealed partial class MediaSession : IDisposable
 
 	private volatile bool _refreshPending;
 
+	private int _artworkRefreshVersion;
+
+	private int _artworkRefreshSeen;
+
+	private int _refreshFailures;
+
+	private int _managerUnhealthy;
+
+	private const int _managerFailureLimit = 3;
+
+	private static readonly TimeSpan _sessionCheckInterval = TimeSpan.FromSeconds(3);
+
+	private static readonly TimeSpan _metadataReconcileInterval = TimeSpan.FromSeconds(15);
+
+	private static readonly TimeSpan _managerRetryInterval = TimeSpan.FromSeconds(30);
+
 	private TimeSpan _timelineStart;
 
 	private GlobalSystemMediaTransportControlsSession? _snapshotSession;
@@ -122,18 +138,43 @@ public sealed partial class MediaSession : IDisposable
 	private async Task MonitorWindows10Async(Task connection, CancellationToken stop)
 	{
 		await connection.ConfigureAwait(false);
-		TimeSpan interval = TimeSpan.FromSeconds(3);
-		TimeSpan retry = TimeSpan.FromSeconds(30);
-		TimeSpan delay = _sessionManager == null ? retry : interval;
+		TimeSpan delay = _sessionManager == null ? _managerRetryInterval : _sessionCheckInterval;
+		DateTimeOffset nextManagerConnect = DateTimeOffset.MinValue;
+		DateTimeOffset nextMetadataRefresh = _clock.GetUtcNow() + _metadataReconcileInterval;
 		while (!stop.IsCancellationRequested)
 		{
 			try
 			{
 				await Task.Delay(delay, _clock, stop).ConfigureAwait(false);
-				if (_sessionManager == null)
+				if (stop.IsCancellationRequested || _disposed) return;
+
+				DateTimeOffset now = _clock.GetUtcNow();
+				bool reconnect;
+				lock (_attachedSessions)
 				{
+					if (_disposed) return;
+					reconnect = _sessionManager == null || Volatile.Read(ref _managerUnhealthy) != 0;
+					if (reconnect && _sessionManager != null) DetachManager();
+				}
+				if (reconnect)
+				{
+					if (now < nextManagerConnect)
+					{
+						delay = nextManagerConnect - now;
+						continue;
+					}
 					await ConnectAsync().ConfigureAwait(false);
-					delay = _sessionManager == null ? retry : interval;
+					if (_sessionManager == null)
+					{
+						nextManagerConnect = _clock.GetUtcNow() + _managerRetryInterval;
+						delay = _managerRetryInterval;
+						continue;
+					}
+					Interlocked.Exchange(ref _refreshFailures, 0);
+					Volatile.Write(ref _managerUnhealthy, 0);
+					nextManagerConnect = DateTimeOffset.MinValue;
+					nextMetadataRefresh = _clock.GetUtcNow() + _metadataReconcileInterval;
+					delay = _sessionCheckInterval;
 					continue;
 				}
 
@@ -143,8 +184,12 @@ public sealed partial class MediaSession : IDisposable
 					AdoptManager(manager);
 				}
 				if (stop.IsCancellationRequested || _disposed) return;
-				ScheduleRefresh();
-				delay = interval;
+				if (_clock.GetUtcNow() >= nextMetadataRefresh)
+				{
+					nextMetadataRefresh = _clock.GetUtcNow() + _metadataReconcileInterval;
+					if (_currentSession != null) ScheduleRefresh();
+				}
+				delay = _sessionCheckInterval;
 			}
 			catch (OperationCanceledException) when (stop.IsCancellationRequested)
 			{
@@ -153,7 +198,9 @@ public sealed partial class MediaSession : IDisposable
 			catch (Exception exception)
 			{
 				if (_disposed) return;
-				delay = retry;
+				Volatile.Write(ref _managerUnhealthy, 1);
+				nextManagerConnect = _clock.GetUtcNow() + _managerRetryInterval;
+				delay = _managerRetryInterval;
 				AppLogger.Log("Media session check failed: " + exception.Message);
 			}
 		}
@@ -359,7 +406,7 @@ public sealed partial class MediaSession : IDisposable
 		if (IsCurrentSession(session))
 		{
 			NormalizeStaleTitleReads();
-			ScheduleRefresh();
+			ScheduleRefresh(refreshArtwork: true);
 		}
 	}
 

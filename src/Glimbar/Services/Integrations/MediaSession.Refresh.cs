@@ -113,12 +113,13 @@ public sealed partial class MediaSession
 		return new MediaClock(isPlaying, timeline, canSeek, canSkipNext, canSkipPrevious);
 	}
 
-	private void ScheduleRefresh()
+	private void ScheduleRefresh(bool refreshArtwork = false)
 	{
 		if (_disposed)
 		{
 			return;
 		}
+		if (refreshArtwork) Interlocked.Increment(ref _artworkRefreshVersion);
 		_refreshPending = true;
 		if (Interlocked.CompareExchange(ref _refreshScheduled, 1, 0) != 0)
 		{
@@ -148,6 +149,7 @@ public sealed partial class MediaSession
 	private async Task RefreshSnapshotAsync()
 	{
 		SKImage? decoded = null;
+		int artworkRefreshVersion = Volatile.Read(ref _artworkRefreshVersion);
 		try
 		{
 			GlobalSystemMediaTransportControlsSession? session = _currentSession;
@@ -169,13 +171,25 @@ public sealed partial class MediaSession
 			GlobalSystemMediaTransportControlsSessionMediaProperties? properties = await session.TryGetMediaPropertiesAsync().AsTask().WaitAsync(_commandTimeout);
 			if (_disposed || !ReferenceEquals(session, _currentSession)) return;
 			IRandomAccessStreamReference? thumbnail = properties?.Thumbnail;
-			byte[]? artwork = thumbnail is null ? null : await ReadThumbnailBytes(thumbnail);
-			if (_disposed || !ReferenceEquals(session, _currentSession)) return;
 			string appId = session.SourceAppUserModelId ?? "";
 			string title = properties?.Title ?? "";
 			string artist = properties?.Artist ?? "";
 			string album = properties?.AlbumTitle ?? "";
-			artwork = VideoThumbnailExtractor.GetOrRequestThumbnail(appId, title, artwork, ScheduleRefresh) ?? artwork;
+			bool sameTrack;
+			lock (_snapshotLock)
+			{
+				sameTrack = Snapshot.HasSession && Snapshot.AppId == appId &&
+					Snapshot.Title == title && Snapshot.Artist == artist && Snapshot.Album == album;
+			}
+			byte[]? artwork = ArtworkBytes;
+			bool readArtwork = !sameTrack || artwork == null || artworkRefreshVersion != Volatile.Read(ref _artworkRefreshSeen);
+			if (readArtwork)
+			{
+				artwork = thumbnail is null ? null : await ReadThumbnailBytes(thumbnail);
+				if (_disposed || !ReferenceEquals(session, _currentSession)) return;
+				artwork = VideoThumbnailExtractor.GetOrRequestThumbnail(appId, title, artwork, () => ScheduleRefresh(refreshArtwork: true)) ?? artwork;
+			}
+			bool artworkReadIncomplete = readArtwork && thumbnail != null && artwork == null;
 			// Only this single refresh worker publishes bytes. Decode outside the lock;
 			// a player switch or shutdown may still discard the result before publication.
 			bool artworkChanged = !ArtworkMatches(ArtworkBytes, artwork);
@@ -187,8 +201,6 @@ public sealed partial class MediaSession
 				{
 					return;
 				}
-				bool sameTrack = Snapshot.HasSession && Snapshot.AppId == appId &&
-					Snapshot.Title == title && Snapshot.Artist == artist && Snapshot.Album == album;
 				MediaClock clock = ReadMediaClock(session, sameTrack);
 				_errorRetry?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
 				if (!sameTrack)
@@ -207,6 +219,9 @@ public sealed partial class MediaSession
 				snapshotChanged = !ReferenceEquals(previous, Snapshot);
 				_snapshotSession = session;
 			}
+			if (!artworkReadIncomplete) Volatile.Write(ref _artworkRefreshSeen, artworkRefreshVersion);
+			Interlocked.Exchange(ref _refreshFailures, 0);
+			Volatile.Write(ref _managerUnhealthy, 0);
 			LogMediaClock("full");
 			int staleReads = Interlocked.Exchange(ref _staleTitleReads, 0);
 			if (staleReads >= 3)
@@ -217,11 +232,13 @@ public sealed partial class MediaSession
 		}
 		catch (TimeoutException)
 		{
+			MarkRefreshFailure();
 			AppLogger.Log("Media refresh: the player did not answer in time; asking again shortly");
 			ScheduleErrorRetry(_timelineClockTolerance);
 		}
 		catch (Exception exception)
 		{
+			MarkRefreshFailure();
 			int staleReads = Interlocked.Increment(ref _staleTitleReads);
 			_lastArtworkTitle = $"{exception.GetType().Name} 0x{exception.HResult:X8} {exception.Message}".Trim();
 			if (staleReads == 20)
@@ -237,6 +254,12 @@ public sealed partial class MediaSession
 		{
 			decoded?.Dispose();
 		}
+	}
+
+	private void MarkRefreshFailure()
+	{
+		if (Interlocked.Increment(ref _refreshFailures) >= _managerFailureLimit)
+			Volatile.Write(ref _managerUnhealthy, 1);
 	}
 
 	private void ScheduleRetries() => ScheduleTrackRetries(2);

@@ -120,10 +120,9 @@ internal sealed class MemoryCoordinator : IDisposable
 		if (_traceRenderLoop)
 		{
 			string reason = settingsSweep ? "Settings let go" : startupSweep ? "startup" : "every ten minutes";
-			AppLogger.Log($"Memory: swept ({reason}), quiet {quietSeconds:0} s");
+			AppLogger.Log($"Memory: handed back idle pages ({reason}), quiet {quietSeconds:0} s");
 		}
-		CollectGarbageNow(nowSeconds);
-		_cardWarmUpWindowReady = true;
+		CompleteMaintenanceSweep(nowSeconds);
 	}
 
 	internal void TrimWorkingSet()
@@ -132,14 +131,25 @@ internal sealed class MemoryCoordinator : IDisposable
 		_cardWarmUpWindowReady = true;
 	}
 
-	internal void CollectGarbageNow(double nowSeconds)
+	internal void CollectBeforeWarmUp(double nowSeconds)
+	{
+		ScheduleNextMaintenance(nowSeconds);
+		GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+		Win32NativeApi.EmptyWorkingSet(Win32NativeApi.GetCurrentProcess());
+	}
+
+	private void CompleteMaintenanceSweep(double nowSeconds)
+	{
+		ScheduleNextMaintenance(nowSeconds);
+		TrimWorkingSet();
+	}
+
+	private void ScheduleNextMaintenance(double nowSeconds)
 	{
 		_nextIdleTrimAt = nowSeconds + IdleTrimIntervalSeconds;
 		_settingsCleanupPending = false;
 		_loggedCleanupDeferral = false;
 		_nextSweepAt = nowSeconds + MemorySweepIntervalSeconds;
-		GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
-		Win32NativeApi.EmptyWorkingSet(Win32NativeApi.GetCurrentProcess());
 	}
 
 	internal bool LogMemoryGrowth(string context)

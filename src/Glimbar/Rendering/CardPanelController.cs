@@ -65,6 +65,8 @@ public sealed class CardPanelController
 
 	private bool _forceSlim;
 
+	private bool _fullscreen;
+
 	private CardPanel _pendingPanel;
 
 	private bool _panelSwitchPending;
@@ -630,6 +632,11 @@ public sealed class CardPanelController
 		}
 	}
 
+	public void SetFullscreen(bool fullscreen)
+	{
+		_fullscreen = fullscreen;
+	}
+
 	public void SetTickerStripVisible(bool visible)
 	{
 		if (ShowTickerStrip != visible)
@@ -876,7 +883,12 @@ public sealed class CardPanelController
 				ResetCompactArtAnimators();
 				break;
 			case IslandMode.Expanded:
-				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Expanded(_metrics, CurrentPanel, ShelfRowCount, ActiveCaptureKind.HasValue, WidgetColumnCount, ShowTickerStrip));
+				SpringVector expanded = CardPanelSpringTargets.Expanded(_metrics, CurrentPanel, ShelfRowCount, ActiveCaptureKind.HasValue, WidgetColumnCount, ShowTickerStrip);
+				_panelBoundsSpring.SetTarget(expanded);
+				// In fullscreen the closed state is a slim strip or hidden outline, not the
+				// normal compact pill. Starting an expanded card from that geometry only
+				// animates an empty small outline before the real card appears.
+				if (enteringExpanded && _fullscreen) _panelBoundsSpring.SnapTo(expanded);
 				_compactArtAnchorSpring.SetTarget(new SpringVector(_metrics.ExpandedArtInset, _metrics.ExpandedArtTop));
 				_compactArtSizeSpring.SetTarget(_metrics.ExpandedArtSize);
 				_compactArtRadiusSpring.SetTarget(_metrics.ExpandedArtRadius);

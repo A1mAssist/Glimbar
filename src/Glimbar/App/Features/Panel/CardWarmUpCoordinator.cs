@@ -105,7 +105,7 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 		{
 			_started = true;
 			if (_traceRenderLoop) AppLogger.Log("Memory: swept before the warm-up");
-			_memory.CollectGarbageNow(nowSeconds);
+			_memory.CollectBeforeWarmUp(nowSeconds);
 			return;
 		}
 		foreach (var removed in _sessions.Keys.Where(window => !_islandWindows.Contains(window)).ToList())

@@ -312,6 +312,7 @@ internal sealed class DisplayCoordinator
 		{
 			overlayActive = hasOverlayItems;
 		}
+		window.PanelController.SetFullscreen(isFullscreen);
 		window.PanelController.SetOverlayActive(overlayActive);
 		window.UpdateOverlayPlacement(overlayActive, _settings, _uptimeStopwatch.Elapsed.TotalSeconds, isFullscreen);
 		window.SetBackdropSuspended(!global::Glimbar.Core.Media.Lyrics.IslandSurfaceMapper.IsGlassActive(global::Glimbar.Core.Media.Lyrics.IslandSurfaceMapper.ParseBackground(_settings.GameStripBackground), overlayActive, window.IsFullscreenOrGame));
