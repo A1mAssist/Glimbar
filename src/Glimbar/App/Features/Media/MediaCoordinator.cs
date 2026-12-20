@@ -203,6 +203,9 @@ internal sealed partial class MediaCoordinator : IDisposable
 		bool mediaPanelVisible = _panelState.HasOpenMediaPanel();
 		if (mediaPanelVisible && !_wasMediaPanelVisible) _mediaSession.RequestSessionRecoveryCheck();
 		_wasMediaPanelVisible = mediaPanelVisible;
+		MediaSnapshot media = _mediaSession.Snapshot;
+		bool mediaPlaying = media.HasSession && media.IsPlaying;
+		_audioSpectrumMonitor.Update(mediaPlaying);
 		bool compactVisualizerVisible = false;
 		IReadOnlyList<IslandWindow> windows = _islandWindows;
 		foreach (IslandWindow window in windows)
@@ -211,9 +214,9 @@ internal sealed partial class MediaCoordinator : IDisposable
 				&& window.PanelController.Mode == IslandMode.Compact
 				&& window.PanelController.PrimaryActivity == IslandActivity.Media;
 		}
-		MediaSnapshot media = _mediaSession.Snapshot;
-		bool spectrumActive = compactVisualizerVisible && !_focusCoordinator.IsActive() && media.HasSession && media.IsPlaying;
-		_audioSpectrumMonitor.Update(spectrumActive);
+		// Keep renderer bands warm while the card is open so the first compact frame
+		// already has real levels instead of waiting one tick for a fresh FFT packet.
+		bool spectrumActive = !_focusCoordinator.IsActive() && mediaPlaying;
 		Span<float> spectrum = stackalloc float[AudioSpectrumMonitor.BandCount];
 		bool hasSpectrum = spectrumActive && _audioSpectrumMonitor.TryCopyBands(spectrum);
 		try

@@ -26,6 +26,8 @@ internal sealed partial class MediaPainter
 	private readonly float[] _visualizerVelocities = new float[CompactVisualizerColumns];
 	private readonly float[] _mediaSpectrum = new float[CompactVisualizerColumns];
 	private bool _mediaSpectrumAvailable;
+	private bool _visualizerWasPlaying;
+	private double _visualizerLastDrawnAt = double.NegativeInfinity;
 
 	public void SetMediaSpectrum(ReadOnlySpan<float> bands)
 	{
@@ -166,7 +168,10 @@ internal sealed partial class MediaPainter
 	{
 		Span<float> targets = stackalloc float[CompactVisualizerColumns];
 		BuildVisualizerTargets(targets, playing, nowSeconds);
-		bool unsettled = AdvanceVisualizerSpring(targets);
+		bool snapStart = ShouldSnapVisualizer(playing, _visualizerWasPlaying, nowSeconds, _visualizerLastDrawnAt);
+		_visualizerWasPlaying = playing;
+		_visualizerLastDrawnAt = nowSeconds;
+		bool unsettled = snapStart ? SnapVisualizerTargets(targets) : AdvanceVisualizerSpring(targets);
 		if (playing || unsettled)
 			RequestAnimationFrameIfMotionEnabled("DrawCompactVisualizer");
 		_fillPaint.Color = (UseThemeVisualizerColor ? GetAccentColor() : GetMediaAccentColor()).WithAlpha((byte)(255f * opacity));
@@ -195,6 +200,19 @@ internal sealed partial class MediaPainter
 				canvas.DrawRect(SKRect.Create(left, y, VisualizerPixelSize, VisualizerPixelSize), _fillPaint);
 			}
 		}
+	}
+
+	internal static bool ShouldSnapVisualizer(bool playing, bool wasPlaying, double nowSeconds, double lastDrawSeconds) =>
+		playing && (!wasPlaying || nowSeconds - lastDrawSeconds > 0.35);
+
+	private bool SnapVisualizerTargets(ReadOnlySpan<float> targets)
+	{
+		for (int column = 0; column < CompactVisualizerColumns; column++)
+		{
+			_visualizerValues[column] = Math.Clamp(targets[column], 0f, 1f);
+			_visualizerVelocities[column] = 0f;
+		}
+		return false;
 	}
 
 	private void DrawCompactTrackTitle(SKCanvas canvas, SKRect bounds, MediaSnapshot media, float opacity, float artworkInset,

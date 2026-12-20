@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.App;
 using SkiaSharp;
@@ -36,26 +37,30 @@ public sealed partial class MediaSession
 		}
 	}
 
-	private static async Task<byte[]?> ReadThumbnailBytes(IRandomAccessStreamReference reference)
+	private static async Task<byte[]?> ReadThumbnailBytes(IRandomAccessStreamReference reference, CancellationToken token)
 	{
 		for (int attempt = 0; attempt < 2; attempt++)
 		{
 			try
 			{
-				using IRandomAccessStreamWithContentType thumbnailStream = await reference.OpenReadAsync().AsTask().WaitAsync(_commandTimeout);
+				using IRandomAccessStreamWithContentType thumbnailStream = await reference.OpenReadAsync().AsTask().WaitAsync(_commandTimeout, token);
 				using Stream stream = thumbnailStream.AsStreamForRead();
 				using MemoryStream buffer = new MemoryStream();
-				await stream.CopyToAsync(buffer).WaitAsync(_commandTimeout);
+				await stream.CopyToAsync(buffer, token).WaitAsync(_commandTimeout, token);
 				if (buffer.Length == 0L)
 				{
 					throw new IOException("empty thumbnail stream");
 				}
 				return buffer.ToArray();
 			}
+			catch (OperationCanceledException) when (token.IsCancellationRequested)
+			{
+				throw;
+			}
 			catch (Exception exception) when (attempt == 0)
 			{
 				AppLogger.Log("Thumbnail retry: " + exception.Message);
-				await Task.Delay(200);
+				await Task.Delay(200, token);
 			}
 			catch (Exception readError)
 			{

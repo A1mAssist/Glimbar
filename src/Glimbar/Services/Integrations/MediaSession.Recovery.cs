@@ -49,8 +49,7 @@ public sealed partial class MediaSession
 			GlobalSystemMediaTransportControlsSessionManager sample = await GlobalSystemMediaTransportControlsSessionManager
 				.RequestAsync().AsTask().WaitAsync(_commandTimeout).ConfigureAwait(false);
 			if (_disposed) return;
-			using var timeout = new CancellationTokenSource(_commandTimeout);
-			if (!await NeedsRecoveryAsync(sample, manager, timeout.Token).ConfigureAwait(false)) return;
+			if (!NeedsRecovery(sample, manager)) return;
 
 			bool replaced = false;
 			lock (_attachedSessions)
@@ -85,10 +84,9 @@ public sealed partial class MediaSession
 		return refreshPending || refreshScheduled != 0 || generationAtStart != currentGeneration;
 	}
 
-	private async Task<bool> NeedsRecoveryAsync(
+	private bool NeedsRecovery(
 		GlobalSystemMediaTransportControlsSessionManager sample,
-		GlobalSystemMediaTransportControlsSessionManager manager,
-		CancellationToken token)
+		GlobalSystemMediaTransportControlsSessionManager manager)
 	{
 		var fresh = new List<GlobalSystemMediaTransportControlsSession>(sample.GetSessions());
 		IReadOnlyList<GlobalSystemMediaTransportControlsSession> previous;
@@ -114,71 +112,38 @@ public sealed partial class MediaSession
 		}
 		if (!string.Equals(freshCurrentAppId, previousCurrentAppId, StringComparison.OrdinalIgnoreCase)) return true;
 
-		var remaining = new List<SessionFacts>(previous.Count);
-		foreach (var item in previous) remaining.Add(ReadSessionFacts(item));
-		var snapshot = Snapshot;
-		var matching = new List<GlobalSystemMediaTransportControlsSession>();
-		foreach (var session in fresh)
-		{
-			var facts = ReadSessionFacts(session);
-			if (!remaining.Remove(facts)) return true;
-			if (string.Equals(session.SourceAppUserModelId, snapshot.AppId, StringComparison.OrdinalIgnoreCase))
-				matching.Add(session);
-		}
-		if (matching.Count == 0) return snapshot.HasSession;
-		if (!snapshot.HasSession) return true;
-		if (!snapshot.IsPlaying && matching.Exists(session => ReadSessionFacts(session).State == PlaybackState.Playing))
-			return true;
-		foreach (var session in matching)
-		{
-			if (!await SessionDriftsAsync(session, snapshot, token).ConfigureAwait(false))
-				return false;
-		}
-		return true;
+		var previousFacts = new List<SessionFacts>(previous.Count);
+		foreach (var item in previous) previousFacts.Add(ReadSessionFacts(item));
+		var freshFacts = new List<SessionFacts>(fresh.Count);
+		foreach (var item in fresh) freshFacts.Add(ReadSessionFacts(item));
+		if (SessionStatesDrift(previousFacts, freshFacts)) return true;
+		return SnapshotStateDrifts(freshFacts, Snapshot);
 	}
 
-	private static async Task<bool> SessionDriftsAsync(
-		GlobalSystemMediaTransportControlsSession session,
-		MediaSnapshot snapshot,
-		CancellationToken token)
+	internal static bool SessionStatesDrift(IReadOnlyList<SessionFacts> previous, IReadOnlyList<SessionFacts> fresh)
 	{
-		SessionFacts facts = ReadSessionFacts(session);
-		if ((facts.State == PlaybackState.Playing) != snapshot.IsPlaying) return true;
-		GlobalSystemMediaTransportControlsSessionMediaProperties? properties =
-			await session.TryGetMediaPropertiesAsync().AsTask(token).WaitAsync(token).ConfigureAwait(false);
-		if (properties == null) return false;
-		GlobalSystemMediaTransportControlsSessionTimelineProperties? timeline = session.GetTimelineProperties();
-		return SessionDataDrifts(facts, properties.Title, properties.Artist, properties.AlbumTitle,
-			timeline is not null,
-			timeline?.StartTime ?? TimeSpan.Zero,
-			timeline?.EndTime ?? TimeSpan.Zero,
-			timeline?.Position ?? TimeSpan.Zero,
-			timeline?.LastUpdatedTime ?? default,
-			snapshot);
+		if (previous.Count != fresh.Count) return true;
+		var remaining = new List<SessionFacts>(previous);
+		foreach (SessionFacts fact in fresh)
+		{
+			int index = remaining.FindIndex(candidate =>
+				string.Equals(candidate.Id, fact.Id, StringComparison.OrdinalIgnoreCase) && candidate.State == fact.State);
+			if (index < 0) return true;
+			remaining.RemoveAt(index);
+		}
+		return remaining.Count != 0;
 	}
 
-	internal static bool SessionDataDrifts(
-		SessionFacts facts,
-		string? title,
-		string? artist,
-		string? album,
-		bool hasTimeline,
-		TimeSpan timelineStart,
-		TimeSpan timelineEnd,
-		TimeSpan timelinePosition,
-		DateTimeOffset timelineUpdated,
-		MediaSnapshot snapshot)
+	internal static bool SnapshotStateDrifts(IReadOnlyList<SessionFacts> fresh, MediaSnapshot snapshot)
 	{
-		if ((facts.State == PlaybackState.Playing) != snapshot.IsPlaying) return true;
-		if (title is null) return false;
-		if (snapshot.Title != title || snapshot.Artist != artist || snapshot.Album != album) return true;
-		if (!hasTimeline) return false;
-		TimeSpan duration = timelineEnd - timelineStart;
-		if (duration <= TimeSpan.Zero) return false;
-		if (duration != snapshot.Timeline.Duration) return true;
-		if (timelineUpdated <= snapshot.Timeline.LastUpdated) return false;
-		TimeSpan freshPosition = timelinePosition - timelineStart;
-		TimeSpan shownPosition = snapshot.Timeline.GetPosition(timelineUpdated);
-		return (freshPosition - shownPosition).Duration() > TimeSpan.FromSeconds(1);
+		if (!snapshot.HasSession) return false;
+		bool matched = false;
+		foreach (SessionFacts fact in fresh)
+		{
+			if (!string.Equals(fact.Id, snapshot.AppId, StringComparison.OrdinalIgnoreCase)) continue;
+			matched = true;
+			if ((fact.State == PlaybackState.Playing) != snapshot.IsPlaying) return true;
+		}
+		return !matched;
 	}
 }

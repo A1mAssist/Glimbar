@@ -26,9 +26,11 @@ public sealed record MediaSnapshot
 
 	public string Album { get; set; }
 
+	public bool ArtworkPending { get; set; }
+
 	public static readonly MediaSnapshot Empty = new MediaSnapshot(false, false, "", "", "", LyricMediaTimeline.Empty, false, false, false, 0, "");
 
-	public MediaSnapshot(bool hasSession, bool isPlaying, string title, string artist, string appId, LyricMediaTimeline timeline, bool canSeek, bool canSkipNext, bool canSkipPrevious, int artworkVersion, string album = "")
+	public MediaSnapshot(bool hasSession, bool isPlaying, string title, string artist, string appId, LyricMediaTimeline timeline, bool canSeek, bool canSkipNext, bool canSkipPrevious, int artworkVersion, string album = "", bool artworkPending = false)
 	{
 		this.HasSession = hasSession;
 		this.IsPlaying = isPlaying;
@@ -41,6 +43,7 @@ public sealed record MediaSnapshot
 		this.CanSkipPrevious = canSkipPrevious;
 		this.ArtworkVersion = artworkVersion;
 		this.Album = album;
+		this.ArtworkPending = artworkPending;
 	}
 
 	public void Deconstruct(

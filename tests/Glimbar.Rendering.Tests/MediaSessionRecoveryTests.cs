@@ -14,62 +14,86 @@ public sealed class MediaSessionRecoveryTests
 		new(true, isPlaying, title, "Drake", "Spotify.exe",
 			new LyricMediaTimeline(position, duration, Now, isPlaying), true, true, true, 1, "More Life");
 
-	private static bool Drifts(
-		MediaSnapshot snapshot,
-		PlaybackState state = PlaybackState.Playing,
-		string? title = "Passionfruit",
-		string? artist = "Drake",
-		string? album = "More Life",
-		TimeSpan? position = null,
-		TimeSpan? duration = null,
-		DateTimeOffset? updated = null) =>
-		MediaSession.SessionDataDrifts(
-			new SessionFacts("Spotify.exe", state, true, true, true),
-			title, artist, album, true,
-			TimeSpan.Zero,
-			duration ?? TimeSpan.FromSeconds(297),
-			position ?? TimeSpan.FromSeconds(19),
-			updated ?? Now.AddSeconds(1),
-			snapshot);
-
 	[Fact]
-	public void MatchingPlayingSessionDoesNotDrift()
+	public void MetadataTrackAndTimelineChangesDoNotLookLikeSessionStateDrift()
 	{
-		MediaSnapshot snapshot = Snapshot(true, "Passionfruit", TimeSpan.FromSeconds(19), TimeSpan.FromSeconds(297));
+		var previous = new[]
+		{
+			new SessionFacts("Spotify.exe", PlaybackState.Playing, true, true, true)
+		};
+		var fresh = new[]
+		{
+			new SessionFacts("Spotify.exe", PlaybackState.Playing, true, false, true)
+		};
 
-		Assert.False(Drifts(snapshot, updated: Now));
+		Assert.False(MediaSession.SessionStatesDrift(previous, fresh));
 	}
 
 	[Fact]
-	public void PlayingSessionRecoversPausedSnapshot()
+	public void SessionPlaybackStateChangeStillLooksLikeStateDrift()
 	{
-		MediaSnapshot snapshot = Snapshot(false, "Passionfruit", TimeSpan.FromSeconds(19), TimeSpan.FromSeconds(297));
+		var previous = new[]
+		{
+			new SessionFacts("Spotify.exe", PlaybackState.Playing, true, true, true)
+		};
+		var fresh = new[]
+		{
+			new SessionFacts("Spotify.exe", PlaybackState.Paused, true, true, true)
+		};
 
-		Assert.True(Drifts(snapshot));
+		Assert.True(MediaSession.SessionStatesDrift(previous, fresh));
 	}
 
 	[Fact]
-	public void PausedSessionRecoversPlayingSnapshot()
+	public void AddedOrRemovedSessionStillLooksLikeStateDrift()
 	{
-		MediaSnapshot snapshot = Snapshot(true, "Passionfruit", TimeSpan.FromSeconds(19), TimeSpan.FromSeconds(297));
+		var previous = new[]
+		{
+			new SessionFacts("Spotify.exe", PlaybackState.Playing, true, true, true)
+		};
+		var fresh = new[]
+		{
+			new SessionFacts("Spotify.exe", PlaybackState.Playing, true, true, true),
+			new SessionFacts("Chrome.exe", PlaybackState.Playing, true, true, true)
+		};
 
-		Assert.True(Drifts(snapshot, state: PlaybackState.Paused));
+		Assert.True(MediaSession.SessionStatesDrift(previous, fresh));
 	}
 
 	[Fact]
-	public void ChangedTrackRequiresRecovery()
+	public void SnapshotPlaybackMismatchRequiresRecovery()
 	{
-		MediaSnapshot snapshot = Snapshot(true, "Passionfruit", TimeSpan.FromSeconds(19), TimeSpan.FromSeconds(297));
+		var fresh = new[]
+		{
+			new SessionFacts("Spotify.exe", PlaybackState.Playing, true, true, true)
+		};
 
-		Assert.True(Drifts(snapshot, title: "Hotline Bling"));
+		Assert.True(MediaSession.SnapshotStateDrifts(fresh, Snapshot(false, "Passionfruit", TimeSpan.FromSeconds(19), TimeSpan.FromSeconds(297))));
 	}
 
 	[Fact]
-	public void TimelineDriftBeyondOneSecondRequiresRecovery()
+	public void MatchingSnapshotPlaybackStateDoesNotRequireRecovery()
 	{
-		MediaSnapshot snapshot = Snapshot(true, "Passionfruit", TimeSpan.FromSeconds(19), TimeSpan.FromSeconds(297));
+		var fresh = new[]
+		{
+			new SessionFacts("Spotify.exe", PlaybackState.Playing, true, true, true)
+		};
 
-		Assert.True(Drifts(snapshot, position: TimeSpan.FromSeconds(25), updated: Now.AddSeconds(4)));
+		Assert.False(MediaSession.SnapshotStateDrifts(fresh, Snapshot(true, "Hotline Bling", TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(221))));
+	}
+
+	[Fact]
+	public void TimelineUpdatesKeepArtworkPendingUntilCoverArrives()
+	{
+		LyricMediaTimeline timeline = new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(200), Now, true);
+		var snapshot = new MediaSnapshot(true, true, "Passionfruit", "Drake", "Spotify.exe", timeline,
+			true, true, true, 3, "More Life", artworkPending: true);
+		MediaSession.MediaClock clock = new(true, timeline, true, true, true);
+
+		MediaSnapshot next = MediaSession.ApplyClock(snapshot, clock);
+
+		Assert.True(next.ArtworkPending);
+		Assert.Equal(3, next.ArtworkVersion);
 	}
 
 	[Fact]

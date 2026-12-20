@@ -57,9 +57,31 @@ public sealed partial class MediaSession : IDisposable
 
 	private int _refreshGeneration;
 
+	private readonly object _refreshGate = new object();
+
+	private CancellationTokenSource? _refreshStop;
+
 	private int _artworkRefreshVersion;
 
 	private int _artworkRefreshSeen;
+
+	private readonly object _artworkLoadLock = new object();
+
+	private CancellationTokenSource? _artworkLoadStop;
+
+	private GlobalSystemMediaTransportControlsSession? _artworkLoadSession;
+
+	private int _artworkLoadVersion;
+
+	private bool _artworkLoadRunning;
+
+	private string _artworkLoadAppId = "";
+
+	private string _artworkLoadTitle = "";
+
+	private string _artworkLoadArtist = "";
+
+	private string _artworkLoadAlbum = "";
 
 	private int _refreshFailures;
 
@@ -94,6 +116,15 @@ public sealed partial class MediaSession : IDisposable
 	private volatile bool _disposed;
 
 	private static readonly TimeSpan _commandTimeout = TimeSpan.FromSeconds(3L);
+
+	// Relative intervals: sample at 50, 130, 240 and 380 ms after a skip command.
+	private static readonly TimeSpan[] _trackFollowUps =
+	{
+		TimeSpan.FromMilliseconds(50),
+		TimeSpan.FromMilliseconds(80),
+		TimeSpan.FromMilliseconds(110),
+		TimeSpan.FromMilliseconds(140)
+	};
 
 	private static readonly bool _traceEnabled = Environment.GetEnvironmentVariable("GLIMBAR_MEDIA_DEBUG") == "1";
 
@@ -253,12 +284,12 @@ public sealed partial class MediaSession : IDisposable
 
 	public void SkipNext()
 	{
-		RunSessionCommand((GlobalSystemMediaTransportControlsSession session) => session.TrySkipNextAsync());
+		RunSessionCommand((GlobalSystemMediaTransportControlsSession session) => session.TrySkipNextAsync(), followTrackChange: true);
 	}
 
 	public void SkipPrevious()
 	{
-		RunSessionCommand((GlobalSystemMediaTransportControlsSession session) => session.TrySkipPreviousAsync());
+		RunSessionCommand((GlobalSystemMediaTransportControlsSession session) => session.TrySkipPreviousAsync(), followTrackChange: true);
 	}
 
 	public void SeekToFraction(double fraction)
@@ -291,7 +322,10 @@ public sealed partial class MediaSession : IDisposable
 		});
 	}
 
-	private void RunSessionCommand(Func<GlobalSystemMediaTransportControlsSession, IAsyncOperation<bool>> command, Action? refused = null)
+	private void RunSessionCommand(
+		Func<GlobalSystemMediaTransportControlsSession, IAsyncOperation<bool>> command,
+		Action? refused = null,
+		bool followTrackChange = false)
 	{
 		GlobalSystemMediaTransportControlsSession? session = _currentSession;
 		if (session is null)
@@ -308,8 +342,9 @@ public sealed partial class MediaSession : IDisposable
 				}
 				else
 				{
-					await Task.Delay(500).ConfigureAwait(false);
-					RequestSessionRecoveryCheck();
+					ScheduleRefresh(invalidateCurrent: true);
+					_ = DelayedSessionRecoveryCheckAsync(this);
+					if (followTrackChange) await FollowTrackChangeAsync().ConfigureAwait(false);
 				}
 			}
 			catch (TimeoutException)
@@ -321,6 +356,26 @@ public sealed partial class MediaSession : IDisposable
 				AppLogger.Log("Media command failed: " + exception.Message);
 			}
 		});
+	}
+
+	private static async Task DelayedSessionRecoveryCheckAsync(MediaSession session)
+	{
+		await Task.Delay(500).ConfigureAwait(false);
+		if (!session._disposed) session.RequestSessionRecoveryCheck();
+	}
+
+	private async Task FollowTrackChangeAsync()
+	{
+		MediaSnapshot initial = Snapshot;
+		foreach (TimeSpan delay in _trackFollowUps)
+		{
+			await Task.Delay(delay).ConfigureAwait(false);
+			if (_disposed) return;
+			ScheduleRefresh();
+			MediaSnapshot current = Snapshot;
+			if (current.AppId != initial.AppId || current.Title != initial.Title || current.Artist != initial.Artist)
+				return;
+		}
 	}
 
 	// Manager ownership, event subscriptions and player selection share one gate.
@@ -409,7 +464,7 @@ public sealed partial class MediaSession : IDisposable
 			if (session is null || !ReferenceEquals(session, _currentSession) || !ReferenceEquals(session, _snapshotSession))
 			{
 				_currentSession = session;
-				ScheduleRefresh();
+				ScheduleRefresh(invalidateCurrent: true);
 				return;
 			}
 		}
@@ -421,7 +476,7 @@ public sealed partial class MediaSession : IDisposable
 		if (IsCurrentSession(session))
 		{
 			NormalizeStaleTitleReads();
-			ScheduleRefresh(refreshArtwork: true);
+			ScheduleRefresh(refreshArtwork: true, invalidateCurrent: true);
 		}
 	}
 
@@ -456,6 +511,14 @@ public sealed partial class MediaSession : IDisposable
 			_errorRetry?.Dispose();
 		}
 		_monitorStop.Cancel();
+		lock (_refreshGate)
+		{
+			_refreshStop?.Cancel();
+		}
+		lock (_artworkLoadLock)
+		{
+			_artworkLoadStop?.Cancel();
+		}
 		lock (_attachedSessions)
 		{
 			DetachManager();

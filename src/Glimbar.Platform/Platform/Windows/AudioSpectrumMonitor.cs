@@ -9,10 +9,9 @@ using NAudio.Wave;
 namespace Glimbar.Platform.Windows;
 
 /// <summary>
-/// Captures the Windows output mix through WASAPI loopback while the compact
-/// waveform is visible and playing, and publishes six FFT-derived bands.
-/// Capture runs on its own worker and stops completely whenever the waveform
-/// is hidden, paused or motion is reduced.
+/// Captures the Windows output mix through WASAPI loopback while media is
+/// playing, and publishes six FFT-derived bands. Capture runs on its own worker,
+/// survives brief track-switch gaps, and stops after playback or requests cease.
 /// </summary>
 internal sealed class AudioSpectrumMonitor : IDisposable
 {
@@ -23,6 +22,7 @@ internal sealed class AudioSpectrumMonitor : IDisposable
 	private const double StaleDataSeconds = 1.0;
 	private const double RetryDelaySeconds = 1.5;
 	private const double IdleTimeoutSeconds = 1.5;
+	private const double ActiveGraceSeconds = 0.45;
 	private static readonly Guid IeeeFloatSubFormat = new("00000003-0000-0010-8000-00aa00389b71");
 
 	private readonly object _gate = new();
@@ -38,6 +38,7 @@ internal sealed class AudioSpectrumMonitor : IDisposable
 	private int _decodeErrorLogged;
 	private long _lastPublishTimestamp;
 	private long _lastRequestTimestamp;
+	private long _activeUntilTimestamp;
 	private long _nextStartTimestamp;
 	private int _generation;
 
@@ -48,10 +49,12 @@ internal sealed class AudioSpectrumMonitor : IDisposable
 		{
 			if (_disposed) return;
 			bool changed = active != _desiredActive;
-			_desiredActive = active;
 			if (active)
 			{
-				_lastRequestTimestamp = Stopwatch.GetTimestamp();
+				long now = Stopwatch.GetTimestamp();
+				_lastRequestTimestamp = now;
+				_activeUntilTimestamp = now + (long)(Stopwatch.Frequency * ActiveGraceSeconds);
+				_desiredActive = true;
 				if (_idleStopped)
 				{
 					_idleStopped = false;
@@ -75,6 +78,7 @@ internal sealed class AudioSpectrumMonitor : IDisposable
 			}
 			else if (changed)
 			{
+				_desiredActive = false;
 				signal = true;
 			}
 		}
@@ -104,10 +108,13 @@ internal sealed class AudioSpectrumMonitor : IDisposable
 			lock (_gate)
 			{
 				disposed = _disposed;
+				long now = Stopwatch.GetTimestamp();
 				if (_desiredActive && _lastRequestTimestamp != 0
 					&& Stopwatch.GetElapsedTime(_lastRequestTimestamp).TotalSeconds > IdleTimeoutSeconds)
+				{
 					_idleStopped = true;
-				active = _desiredActive && !_idleStopped;
+				}
+				active = !_idleStopped && (_desiredActive || now < _activeUntilTimestamp);
 			}
 			if (disposed) break;
 			if (!active)
@@ -153,7 +160,7 @@ internal sealed class AudioSpectrumMonitor : IDisposable
 					continue;
 				}
 			}
-			_wake.WaitOne(250);
+			_wake.WaitOne(_desiredActive ? 250 : 50);
 		}
 		StopCapture(ref capture);
 	}

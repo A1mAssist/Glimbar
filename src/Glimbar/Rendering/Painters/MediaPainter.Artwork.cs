@@ -33,6 +33,7 @@ internal sealed partial class MediaPainter
 	private SKColor _albumTextColor = new SKColor(239, 237, 232, 153);
 	private SKColor _albumAccentColor = SKColors.White;
 	private bool _albumColorsInitialized;
+	private bool _trackArtworkPending;
 	private SKImage? _artworkSnapshot;
 	private SKRectI _artworkSnapshotBounds;
 	private int _artworkGeneration;
@@ -121,18 +122,25 @@ internal sealed partial class MediaPainter
 
 	private void UpdateTrackIdentity(MediaSnapshot media)
 	{
-		if (!_hasLastTrack || media.AppId != _lastMediaAppId || media.Title != _lastTrackTitle || media.Artist != _lastTrackArtist)
+		_trackArtworkPending = media.ArtworkPending;
+		bool changed = !_hasLastTrack || media.AppId != _lastMediaAppId || media.Title != _lastTrackTitle || media.Artist != _lastTrackArtist;
+		if (changed)
 		{
 			if (_hasLastTrack && !ReduceMotion)
 			{
-				_trackTransitionStart = _animationClock;
-				_trackTransitionDirection = _animationClock - _trackChangeRequestedAt < 4.0 ? _requestedTrackDirection : 1;
-				if (_trackTransitionDirection != 0)
-				{
-					BeginFlipArtwork();
-				}
+				BeginTrackFlip();
 			}
-			_trackChangeRequestedAt = double.NegativeInfinity;
+			else
+			{
+				if (ReduceMotion)
+				{
+					_ownedArtwork?.Dispose();
+					_ownedArtwork = null;
+					ClearOutgoingFlipArtwork();
+					_artworkGeneration++;
+				}
+				_trackChangeRequestedAt = double.NegativeInfinity;
+			}
 			_trackPlaybackSeconds = 0.0;
 			_lastMediaAppId = media.AppId;
 			_lastTrackTitle = media.Title;
@@ -145,6 +153,15 @@ internal sealed partial class MediaPainter
 			_displayedTrackTitle = media.Title;
 			_displayedTrackArtist = media.Artist;
 		}
+	}
+
+	private void BeginTrackFlip()
+	{
+		_trackTransitionStart = _animationClock;
+		_trackTransitionDirection = _animationClock - _trackChangeRequestedAt < 4.0 ? _requestedTrackDirection : 1;
+		if (_trackTransitionDirection != 0)
+			BeginFlipArtwork();
+		_trackChangeRequestedAt = double.NegativeInfinity;
 	}
 
 	private (SKColor Text, SKColor Accent) ResolveAlbumColors(AlbumTint? albumTint)
@@ -209,7 +226,7 @@ internal sealed partial class MediaPainter
 				}
 			}
 		}
-		else if (_ownedArtwork == null && image != null)
+		else if (_ownedArtwork == null && image != null && !_trackArtworkPending)
 		{
 			_ownedArtwork = CloneOwnedArtwork(image);
 			_artworkGeneration++;
@@ -243,13 +260,17 @@ internal sealed partial class MediaPainter
 		float size = panel.ArtworkSize;
 		SKRect artworkBounds = GetAlbumArtworkBounds(bounds, panel);
 		float radius = ScaleByPanelFactor(panel.ArtworkRadius);
-		SKImage? displayedArtwork = artwork;
+		SKImage? displayedArtwork = _trackArtworkPending && _ownedArtwork == null ? null : artwork;
 		if (!ReduceMotion)
 		{
 			double elapsed = _animationClock - _trackTransitionStart;
 			if (_trackTransitionDirection != 0 && elapsed >= 0.0 && elapsed < 0.44)
 			{
-				displayedArtwork = elapsed < 0.18 ? _outgoingFlipArtwork : (_ownedArtwork ?? artwork);
+				displayedArtwork = elapsed < 0.18 ? _outgoingFlipArtwork : (_ownedArtwork ?? (_trackArtworkPending ? null : artwork));
+			}
+			else if (_trackArtworkPending && _ownedArtwork == null)
+			{
+				displayedArtwork = null;
 			}
 			else if (_ownedArtwork != null)
 			{
@@ -508,6 +529,7 @@ internal sealed partial class MediaPainter
 
 	private void DisposeArtworkResources()
 	{
+		_trackArtworkPending = false;
 		_artworkSnapshot?.Dispose();
 		_artworkSnapshot = null;
 		_artworkSnapshotKey = null;
