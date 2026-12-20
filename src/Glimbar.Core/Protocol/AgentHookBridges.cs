@@ -5,10 +5,57 @@ namespace Glimbar.Core.Protocol;
 
 internal static class AgentHookBridges
 {
+	private const string JsHttpTransport = """
+		import http from "node:http";
+		import https from "node:https";
+		function postToGlimbar(endpoint, body) {
+			return new Promise((resolve) => {
+				let timer;
+				let settled = false;
+				const finish = () => {
+					if (settled) return;
+					settled = true;
+					if (timer !== undefined) clearTimeout(timer);
+					resolve();
+				};
+				try {
+					const target = new URL(endpoint);
+					const transport = target.protocol === "https:" ? https : http;
+					const request = transport.request({
+						protocol: target.protocol,
+						hostname: target.hostname,
+						port: target.port || (target.protocol === "https:" ? 443 : 80),
+						path: target.pathname + target.search,
+						method: "POST",
+						headers: {
+							"content-type": "application/json",
+							"content-length": Buffer.byteLength(body),
+						},
+					}, (response) => {
+						response.on("end", finish);
+						response.on("error", finish);
+						response.resume();
+					});
+					timer = setTimeout(() => {
+						request.destroy();
+						finish();
+					}, 1500);
+					if (typeof timer.unref === "function") timer.unref();
+					request.on("error", finish);
+					request.on("close", finish);
+					request.end(body);
+				} catch {
+					finish();
+				}
+			});
+		}
+		""";
+
 	internal static string BuildOhMyPiBridge(int port)
 	{
 		const string template = """
 		/* glimbar-agent:omp:managed */
+		__TRANSPORT__
 		const endpoint = "__ENDPOINT__";
 		let lastSessionId = "";
 		function pickToolInput(input) {
@@ -24,12 +71,7 @@ internal static class AgentHookBridges
 				const sessionId = String(sessionIdOverride || ctx?.sessionManager?.getSessionId?.() || "");
 				if (!sessionId) return Promise.resolve();
 				const body = JSON.stringify({ hook_event_name: name, session_id: sessionId, cwd: String(ctx?.cwd ?? ""), ...extra });
-				const controller = new AbortController();
-				const timer = setTimeout(() => controller.abort(), 1500);
-				if (typeof timer.unref === "function") timer.unref();
-				return fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body, signal: controller.signal })
-					.catch(() => {})
-					.finally(() => clearTimeout(timer));
+				return postToGlimbar(endpoint, body);
 			} catch {
 				return Promise.resolve();
 			}
@@ -57,13 +99,15 @@ internal static class AgentHookBridges
 			pi.on("session_shutdown", (_event, ctx) => report("SessionEnd", ctx));
 		}
 		""";
-		return template.Replace("__ENDPOINT__", AgentHookCommands.BuildAgentUrl(port, AgentKind.OhMyPi), StringComparison.Ordinal);
+		return template.Replace("__ENDPOINT__", AgentHookCommands.BuildAgentUrl(port, AgentKind.OhMyPi), StringComparison.Ordinal)
+			.Replace("__TRANSPORT__", JsHttpTransport, StringComparison.Ordinal);
 	}
 
 	internal static string BuildPiBridge(int port)
 	{
 		const string template = """
 		/* glimbar-agent:pi:managed */
+		__TRANSPORT__
 		const endpoint = "__ENDPOINT__";
 		let lastOutcome = "";
 		function pickToolInput(input) {
@@ -80,12 +124,7 @@ internal static class AgentHookBridges
 				if (!sessionId) return Promise.resolve();
 				const cwd = String(ctx?.cwd ?? ctx?.sessionManager?.getCwd?.() ?? "");
 				const body = JSON.stringify({ hook_event_name: name, session_id: sessionId, cwd, ...extra });
-				const controller = new AbortController();
-				const timer = setTimeout(() => controller.abort(), 1500);
-				if (typeof timer.unref === "function") timer.unref();
-				return fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body, signal: controller.signal })
-					.catch(() => {})
-					.finally(() => clearTimeout(timer));
+				return postToGlimbar(endpoint, body);
 			} catch {
 				return Promise.resolve();
 			}
@@ -126,13 +165,15 @@ internal static class AgentHookBridges
 			});
 		}
 		""";
-		return template.Replace("__ENDPOINT__", AgentHookCommands.BuildAgentUrl(port, AgentKind.Pi), StringComparison.Ordinal);
+		return template.Replace("__ENDPOINT__", AgentHookCommands.BuildAgentUrl(port, AgentKind.Pi), StringComparison.Ordinal)
+			.Replace("__TRANSPORT__", JsHttpTransport, StringComparison.Ordinal);
 	}
 
 	internal static string BuildDeepSeekBridge(int port)
 	{
 		const string template = """
 		/* glimbar-agent:deepseek:managed */
+		__TRANSPORT__
 		const defaultEndpoint = "__ENDPOINT__";
 		export const name = "glimbar-agent";
 		export function apply(ctx, config) {
@@ -156,12 +197,7 @@ internal static class AgentHookBridges
 						cwd = String(ctx.workingDirectory?.get?.(agent.session) ?? agent?.session?.header?.cwd ?? "");
 					} catch {}
 					const body = JSON.stringify({ hook_event_name: event, session_id: sessionId, cwd, ...extra });
-					const controller = new AbortController();
-					const timer = setTimeout(() => controller.abort(), 1500);
-					if (typeof timer.unref === "function") timer.unref();
-					void fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body, signal: controller.signal })
-						.catch(() => {})
-						.finally(() => clearTimeout(timer));
+					void postToGlimbar(endpoint, body);
 				} catch {}
 			};
 			const on = (event, handler) => {
@@ -200,13 +236,15 @@ internal static class AgentHookBridges
 			});
 		}
 		""";
-		return template.Replace("__ENDPOINT__", AgentHookCommands.BuildAgentUrl(port, AgentKind.DeepSeekHarness), StringComparison.Ordinal);
+		return template.Replace("__ENDPOINT__", AgentHookCommands.BuildAgentUrl(port, AgentKind.DeepSeekHarness), StringComparison.Ordinal)
+			.Replace("__TRANSPORT__", JsHttpTransport, StringComparison.Ordinal);
 	}
 
 	internal static string BuildOpenCodeBridge(int port)
 	{
 		const string template = """
 		/* glimbar-agent:opencode:managed */
+		__TRANSPORT__
 		const endpoint = "__ENDPOINT__";
 		const sessionCwds = new Map();
 		const pendingPermissions = new Map();
@@ -228,12 +266,7 @@ internal static class AgentHookBridges
 						if (!id) return;
 						const cwd = String(sessionCwds.get(id) ?? fallbackCwd ?? "");
 						const body = JSON.stringify({ hook_event_name: name, session_id: id, cwd, ...extra });
-						const controller = new AbortController();
-						const timer = setTimeout(() => controller.abort(), 1500);
-						if (typeof timer.unref === "function") timer.unref();
-						void fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body, signal: controller.signal })
-							.catch(() => {})
-							.finally(() => clearTimeout(timer));
+						void postToGlimbar(endpoint, body);
 					} catch {}
 				};
 				const registrations = [];
@@ -305,7 +338,8 @@ internal static class AgentHookBridges
 			}
 		};
 		""";
-		return template.Replace("__ENDPOINT__", AgentHookCommands.BuildAgentUrl(port, AgentKind.OpenCode), StringComparison.Ordinal);
+		return template.Replace("__ENDPOINT__", AgentHookCommands.BuildAgentUrl(port, AgentKind.OpenCode), StringComparison.Ordinal)
+			.Replace("__TRANSPORT__", JsHttpTransport, StringComparison.Ordinal);
 	}
 
 	internal static bool IsManagedBridge(string text, AgentKind agent)
