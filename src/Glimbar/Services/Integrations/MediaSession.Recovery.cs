@@ -33,6 +33,8 @@ public sealed partial class MediaSession
 		}
 		try
 		{
+			int refreshGeneration = Volatile.Read(ref _refreshGeneration);
+			if (RecoveryBasisChanged(refreshGeneration, refreshGeneration, _refreshPending, Volatile.Read(ref _refreshScheduled))) return;
 			GlobalSystemMediaTransportControlsSessionManager? manager;
 			lock (_attachedSessions)
 			{
@@ -53,7 +55,8 @@ public sealed partial class MediaSession
 			bool replaced = false;
 			lock (_attachedSessions)
 			{
-				if (_disposed || !ReferenceEquals(_sessionManager, manager)) return;
+				if (_disposed || !ReferenceEquals(_sessionManager, manager)
+					|| RecoveryBasisChanged(refreshGeneration, Volatile.Read(ref _refreshGeneration), _refreshPending, Volatile.Read(ref _refreshScheduled))) return;
 				AdoptManager(sample);
 				replaced = true;
 			}
@@ -75,6 +78,11 @@ public sealed partial class MediaSession
 		{
 			Volatile.Write(ref _recoveryCheckRunning, 0);
 		}
+	}
+
+	internal static bool RecoveryBasisChanged(int generationAtStart, int currentGeneration, bool refreshPending, int refreshScheduled)
+	{
+		return refreshPending || refreshScheduled != 0 || generationAtStart != currentGeneration;
 	}
 
 	private async Task<bool> NeedsRecoveryAsync(

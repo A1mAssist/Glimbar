@@ -55,6 +55,8 @@ public sealed partial class MediaSession : IDisposable
 
 	private volatile bool _refreshPending;
 
+	private int _refreshGeneration;
+
 	private int _artworkRefreshVersion;
 
 	private int _artworkRefreshSeen;
@@ -186,16 +188,16 @@ public sealed partial class MediaSession : IDisposable
 					AdoptManager(manager);
 				}
 				if (stop.IsCancellationRequested || _disposed) return;
-				if (_clock.GetUtcNow() >= nextMetadataRefresh)
-				{
-					nextMetadataRefresh = _clock.GetUtcNow() + _metadataReconcileInterval;
-					if (_currentSession != null) ScheduleRefresh();
-				}
 				if (now >= nextManagerProbe)
 				{
 					nextManagerProbe = now + _managerProbeInterval;
 					await ProbeSessionManagerAsync().ConfigureAwait(false);
 					if (stop.IsCancellationRequested || _disposed) return;
+				}
+				if (_clock.GetUtcNow() >= nextMetadataRefresh)
+				{
+					nextMetadataRefresh = _clock.GetUtcNow() + _metadataReconcileInterval;
+					if (_currentSession != null) ScheduleRefresh();
 				}
 				delay = _sessionCheckInterval;
 			}
@@ -420,7 +422,6 @@ public sealed partial class MediaSession : IDisposable
 		{
 			NormalizeStaleTitleReads();
 			ScheduleRefresh(refreshArtwork: true);
-			RequestSessionRecoveryCheck();
 		}
 	}
 

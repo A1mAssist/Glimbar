@@ -71,4 +71,13 @@ public sealed class MediaSessionRecoveryTests
 
 		Assert.True(Drifts(snapshot, position: TimeSpan.FromSeconds(25), updated: Now.AddSeconds(4)));
 	}
+
+	[Fact]
+	public void RecoveryIsDeferredWhileRefreshIsPendingOrStartedLater()
+	{
+		Assert.False(MediaSession.RecoveryBasisChanged(4, 4, refreshPending: false, refreshScheduled: 0));
+		Assert.True(MediaSession.RecoveryBasisChanged(4, 4, refreshPending: true, refreshScheduled: 0));
+		Assert.True(MediaSession.RecoveryBasisChanged(4, 4, refreshPending: false, refreshScheduled: 1));
+		Assert.True(MediaSession.RecoveryBasisChanged(4, 5, refreshPending: false, refreshScheduled: 0));
+	}
 }

@@ -119,6 +119,7 @@ public sealed partial class MediaSession
 		{
 			return;
 		}
+		Interlocked.Increment(ref _refreshGeneration);
 		if (refreshArtwork) Interlocked.Increment(ref _artworkRefreshVersion);
 		_refreshPending = true;
 		if (Interlocked.CompareExchange(ref _refreshScheduled, 1, 0) != 0)
