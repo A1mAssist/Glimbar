@@ -14,7 +14,6 @@ public sealed class CardPanelFullscreenExpansionTests
 	public void FullscreenCardStartsAtItsFinalSizeEvenAfterReopen(IslandMode closedMode)
 	{
 		var controller = new CardPanelController(new IslandMetrics());
-		controller.SetFullscreen(true);
 		switch (closedMode)
 		{
 			case IslandMode.Slim:
@@ -36,10 +35,13 @@ public sealed class CardPanelFullscreenExpansionTests
 			Assert.Equal(IslandMode.Expanded, controller.Mode);
 			SpringVector target = controller.PanelLayoutSize;
 			Assert.Equal(target.X, controller.Width, precision: 3);
-			Assert.Equal(target.Y, controller.Height, precision: 3);
+			Assert.True(controller.Height < target.Y);
+			float startHeight = controller.Height;
+			Assert.True(controller.IsExpandedRevealAnimating);
+			Assert.Equal(1f, controller.ExpandedOpacity);
 			controller.AdvanceAnimations(1f / 60f);
 			Assert.Equal(target.X, controller.Width, precision: 3);
-			Assert.Equal(target.Y, controller.Height, precision: 3);
+			Assert.True(controller.Height > startHeight);
 
 			controller.SetOpenRequested(false);
 			controller.SnapToTargets();
@@ -51,8 +53,8 @@ public sealed class CardPanelFullscreenExpansionTests
 	public void NormalCompactExpansionStillAnimatesFromTheClosedPill()
 	{
 		var controller = new CardPanelController(new IslandMetrics());
-		controller.SetForceSlim(true);
 		controller.SnapToTargets();
+		Assert.Equal(IslandMode.Idle, controller.Mode);
 
 		controller.SetOpenRequested(true);
 
@@ -68,7 +70,6 @@ public sealed class CardPanelFullscreenExpansionTests
 	public void FullscreenCardDoesNotFlashCompactLayerWhileClosing()
 	{
 		var controller = new CardPanelController(new IslandMetrics());
-		controller.SetFullscreen(true);
 		controller.MaximizedWindowMode = MaximizedIslandMode.Hidden;
 		controller.SetCovered(true);
 		controller.SnapToTargets();
@@ -89,6 +90,45 @@ public sealed class CardPanelFullscreenExpansionTests
 		}
 		Assert.True(maxCompactOpacity <= 0.0001f, $"compact layer reached {maxCompactOpacity:0.000} while closing");
 		Assert.Equal(IslandMode.Hidden, controller.Mode);
+	}
+
+	[Fact]
+	public void CoveredMaximizedHiddenCardRetractsFromBottomWithoutShrinkingToCompact()
+	{
+		var controller = new CardPanelController(new IslandMetrics());
+		controller.MaximizedWindowMode = MaximizedIslandMode.Hidden;
+		controller.SetCovered(true);
+		controller.SnapToTargets();
+		Assert.Equal(IslandMode.Hidden, controller.Mode);
+
+		controller.SetOpenRequested(true);
+		controller.SnapToTargets();
+		Assert.Equal(IslandMode.Expanded, controller.Mode);
+		SpringVector expanded = controller.PanelLayoutSize;
+
+		controller.SetOpenRequested(false);
+		Assert.Equal(IslandMode.Hidden, controller.Mode);
+		Assert.True(controller.IsHiddenCollapseAnimating);
+		float previousHeight = expanded.Y;
+		bool sawRetract = false;
+		for (int frame = 0; frame < 300; frame++)
+		{
+			if (controller.IsHiddenCollapseAnimating)
+			{
+				Assert.Equal(expanded.X, controller.Width, precision: 2);
+				Assert.True(controller.Height <= previousHeight + 0.001f);
+				sawRetract |= controller.Height < previousHeight - 0.1f;
+				previousHeight = controller.Height;
+				Assert.Equal(0f, controller.CompactOpacity);
+				Assert.Equal(1f, controller.ExpandedOpacity);
+			}
+			controller.AdvanceAnimations(1f / 60f);
+		}
+		Assert.True(sawRetract);
+		Assert.False(controller.IsHiddenCollapseAnimating);
+		Assert.Equal(IslandMode.Hidden, controller.Mode);
+		Assert.Equal(96f, controller.Width, precision: 2);
+		Assert.Equal(0f, controller.Height, precision: 2);
 	}
 
 	[Fact]

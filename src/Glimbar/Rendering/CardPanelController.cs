@@ -65,9 +65,13 @@ public sealed class CardPanelController
 
 	private bool _forceSlim;
 
-	private bool _fullscreen;
-
 	private bool _suppressCompactLayer;
+
+	private bool _holdHiddenCollapse;
+
+	private SpringVector _heldCollapseTarget;
+
+	private bool _unfoldExpandedReveal;
 
 	private CardPanel _pendingPanel;
 
@@ -452,7 +456,13 @@ public sealed class CardPanelController
 		? 0f
 		: (1f - Math.Clamp(Expansion / 0.3f, 0f, 1f)) * (1f - SlimProgress) * (1f - HudProgress);
 
-	public float ExpandedOpacity => Math.Clamp((Expansion - 0.3f) / 0.5f, 0f, 1f) * Math.Clamp(_panelSwitchProgressSpring.Position, 0f, 1f);
+	public float ExpandedOpacity => _holdHiddenCollapse || _unfoldExpandedReveal
+		? 1f
+		: Math.Clamp((Expansion - 0.3f) / 0.5f, 0f, 1f) * Math.Clamp(_panelSwitchProgressSpring.Position, 0f, 1f);
+
+	public bool IsHiddenCollapseAnimating => _holdHiddenCollapse;
+
+	public bool IsExpandedRevealAnimating => _unfoldExpandedReveal;
 
 	public SpringVector ArtworkAnchor => _compactArtAnchorSpring.Position;
 
@@ -499,6 +509,8 @@ public sealed class CardPanelController
 		&& ExpandedOpacity > 0.001f;
 
 	public bool IsCollapsingNonMediaPanel => Mode != IslandMode.Expanded && CurrentPanel != CardPanel.Media && Expansion >= RevealVisibilityThreshold;
+
+	private static bool IsCompactClosedMode(IslandMode mode) => mode is IslandMode.Compact or IslandMode.Idle;
 
 	public bool CanExpand => HasMediaSession || AllowExpansionWithoutMedia;
 
@@ -634,11 +646,6 @@ public sealed class CardPanelController
 			_forceSlim = enabled;
 			RecomputeMode();
 		}
-	}
-
-	public void SetFullscreen(bool fullscreen)
-	{
-		_fullscreen = fullscreen;
 	}
 
 	public void SetTickerStripVisible(bool visible)
@@ -831,20 +838,36 @@ public sealed class CardPanelController
 		bool leavingExpanded = !isExpanded && wasExpanded;
 		if (enteringExpanded)
 		{
-			_suppressCompactLayer = _fullscreen && previousMode is not (IslandMode.Compact or IslandMode.Idle);
+			_holdHiddenCollapse = false;
+			_unfoldExpandedReveal = !IsCompactClosedMode(previousMode) && !ReduceMotion;
+			_suppressCompactLayer = !IsCompactClosedMode(previousMode);
 		}
 		else if (leavingExpanded)
 		{
-			_suppressCompactLayer = _fullscreen && mode is not (IslandMode.Compact or IslandMode.Idle);
+			_unfoldExpandedReveal = false;
+			_suppressCompactLayer = !IsCompactClosedMode(mode);
+			_holdHiddenCollapse = mode == IslandMode.Hidden && Expansion > 0.5f;
 		}
-		else if (mode is IslandMode.Compact or IslandMode.Idle)
+		else if (IsCompactClosedMode(mode))
 		{
 			_suppressCompactLayer = false;
+			_holdHiddenCollapse = false;
+			_unfoldExpandedReveal = false;
+		}
+		else if (_holdHiddenCollapse && mode != IslandMode.Hidden)
+		{
+			_holdHiddenCollapse = false;
+		}
+		else if (_unfoldExpandedReveal && mode != IslandMode.Expanded)
+		{
+			_unfoldExpandedReveal = false;
 		}
 		if (leavingExpanded)
 		{
 			LastPanel = RequestedPanel;
 			LastExpandedSize = _panelBoundsSpring.Target;
+			if (_holdHiddenCollapse)
+				_heldCollapseTarget = new SpringVector(LastExpandedSize.X, 0f);
 			_panelSwitchPending = false;
 			_panelSwitchProgressSpring.SetTarget(1f);
 		}
@@ -896,16 +919,21 @@ public sealed class CardPanelController
 				ResetCompactArtAnimators();
 				break;
 			case IslandMode.Hidden:
-				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Hidden(_metrics, _sidePlacement));
+				_panelBoundsSpring.SetTarget(_holdHiddenCollapse
+					? _heldCollapseTarget
+					: CardPanelSpringTargets.Hidden(_metrics, _sidePlacement));
 				ResetCompactArtAnimators();
 				break;
 			case IslandMode.Expanded:
 				SpringVector expanded = CardPanelSpringTargets.Expanded(_metrics, CurrentPanel, ShelfRowCount, ActiveCaptureKind.HasValue, WidgetColumnCount, ShowTickerStrip);
+				if (enteringExpanded && !IsCompactClosedMode(previousMode) && !ReduceMotion)
+				{
+					// Hidden, slim and overlay states are not the compact pill. Keep the full card
+					// width and unfold its height from the top instead of morphing through a small pill.
+					float startHeight = Math.Clamp(_panelBoundsSpring.Position.Y, 0f, expanded.Y);
+					_panelBoundsSpring.SnapTo(new SpringVector(expanded.X, startHeight));
+				}
 				_panelBoundsSpring.SetTarget(expanded);
-				// In fullscreen the closed state is a slim strip or hidden outline, not the
-				// normal compact pill. Starting an expanded card from that geometry only
-				// animates an empty small outline before the real card appears.
-				if (enteringExpanded && _fullscreen) _panelBoundsSpring.SnapTo(expanded);
 				_compactArtAnchorSpring.SetTarget(new SpringVector(_metrics.ExpandedArtInset, _metrics.ExpandedArtTop));
 				_compactArtSizeSpring.SetTarget(_metrics.ExpandedArtSize);
 				_compactArtRadiusSpring.SetTarget(_metrics.ExpandedArtRadius);
@@ -954,6 +982,16 @@ public sealed class CardPanelController
 		_panelSwitchProgressSpring.Step(deltaSeconds);
 		_captureSelection.Step(deltaSeconds);
 		_presenceSpring.Step(deltaSeconds);
+		if (_unfoldExpandedReveal && Mode == IslandMode.Expanded && _panelBoundsSpring.IsSettled && _expandedProgressSpring.IsSettled)
+		{
+			_unfoldExpandedReveal = false;
+		}
+		if (_holdHiddenCollapse && Mode == IslandMode.Hidden && _panelBoundsSpring.Position.Y <= 0.75f)
+		{
+			_holdHiddenCollapse = false;
+			_expandedProgressSpring.SnapTo(0f);
+			_panelBoundsSpring.SnapTo(CardPanelSpringTargets.Hidden(_metrics, _sidePlacement));
+		}
 		if (_attentionPulseSpring.IsSettled && _attentionPulseSpring.Target > 1f)
 		{
 			_attentionPulseSpring.SetTarget(1f);
@@ -983,6 +1021,12 @@ public sealed class CardPanelController
 	{
 		if (_panelSwitchPending)
 			CommitPanelSwitch();
+		_unfoldExpandedReveal = false;
+		if (_holdHiddenCollapse)
+		{
+			_holdHiddenCollapse = false;
+			_panelBoundsSpring.SnapTo(CardPanelSpringTargets.Hidden(_metrics, _sidePlacement));
+		}
 		_panelBoundsSpring.SnapTo(_panelBoundsSpring.Target);
 		_topOffsetSpring.SnapTo(_topOffsetSpring.Target);
 		_expandedProgressSpring.SnapTo(_expandedProgressSpring.Target);
