@@ -87,22 +87,45 @@ public sealed class MediaLatencyTests
 		Assert.False(held.CanSkipPrevious);
 	}
 
-	[Theory]
-	[InlineData(false, 0.3, 241, 83, true)]
-	[InlineData(true, 84, 241, 83, true)]
-	[InlineData(true, 0.3, 241, 83, false)]
-	[InlineData(true, 1.2, 241, 3, false)]
-	[InlineData(true, 5, 241, 6, true)]
-	[InlineData(true, 0.3, 0, 83, true)]
-	public void PendingSkipIgnoresStaleTimelineUntilItRewindsForTheNewTrack(
-		bool trackChanged, double freshSeconds, double durationSeconds, double oldPositionSeconds, bool expectedHold)
+	[Fact]
+	public void PendingPlaybackKeepsTheOptimisticStateWhileControlsCanStillUpdate()
 	{
 		DateTimeOffset now = new(2026, 12, 20, 22, 0, 0, TimeSpan.FromHours(8));
+		LyricMediaTimeline paused = new(TimeSpan.FromSeconds(42), TimeSpan.FromSeconds(241), now, false);
+		var previous = new MediaSnapshot(true, false, "Song", "Artist", "Spotify.exe",
+			paused, true, true, false, 4, "Album");
+		MediaSession.MediaClock playerClock = new(true,
+			new LyricMediaTimeline(TimeSpan.FromSeconds(42), TimeSpan.FromSeconds(241), now, true),
+			true, false, true);
+
+		MediaSession.MediaClock held = MediaSession.HoldOptimisticPlaybackClock(previous, playerClock);
+
+		Assert.False(held.IsPlaying);
+		Assert.Equal(paused, held.Timeline);
+		Assert.True(held.CanSeek);
+		Assert.False(held.CanSkipNext);
+		Assert.True(held.CanSkipPrevious);
+	}
+
+	[Theory]
+	[InlineData(0.2, 0, 0.3, 241, false)]
+	[InlineData(0.8, 0, 0.3, 241, false)]
+	[InlineData(0.81, 0, 0.3, 241, true)]
+	[InlineData(0.2, 2, 0.3, 241, true)]
+	[InlineData(50, 0, 0.3, 241, true)]
+	[InlineData(0.2, 0, 0.3, 0, true)]
+	[InlineData(0, 0, 0, 241, false)]
+	public void PendingSkipHoldsAnyTimelineAheadOfTheLocalZeroBasedClock(
+		double freshSeconds, double reportAgeSeconds, double elapsedSeconds, double durationSeconds, bool expectedHold)
+	{
+		DateTimeOffset now = new(2026, 12, 20, 22, 0, 0, TimeSpan.FromHours(8));
+		var optimistic = new LyricMediaTimeline(TimeSpan.Zero, TimeSpan.FromSeconds(241),
+			now.AddSeconds(-elapsedSeconds), true);
 		var fresh = new LyricMediaTimeline(TimeSpan.FromSeconds(freshSeconds),
-			TimeSpan.FromSeconds(durationSeconds), now, true);
+			TimeSpan.FromSeconds(durationSeconds), now.AddSeconds(-reportAgeSeconds), true);
 
 		Assert.Equal(expectedHold, MediaSession.ShouldHoldOptimisticSkip(
-			trackChanged, fresh, TimeSpan.FromSeconds(oldPositionSeconds)));
+			fresh, optimistic, now));
 	}
 
 	[Theory]

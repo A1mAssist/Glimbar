@@ -70,9 +70,19 @@ public sealed partial class MediaSession : IDisposable
 
 	private long _optimisticSkipUntil;
 
-	private TimeSpan _optimisticSkipOldPosition;
+	private int _optimisticSkipVersion;
 
-	private bool _optimisticSkipTrackChanged;
+	private MediaSnapshot? _optimisticSkipRollback;
+
+	private long _optimisticPlaybackUntil;
+
+	private bool _optimisticPlaybackExpected;
+
+	private int _optimisticPlaybackVersion;
+
+	private int _optimisticPlaybackSkipVersion;
+
+	private MediaSnapshot? _optimisticPlaybackRollback;
 
 	private readonly object _artworkLoadLock = new object();
 
@@ -294,7 +304,11 @@ public sealed partial class MediaSession : IDisposable
 
 	public void TogglePlayPause()
 	{
-		RunSessionCommand((GlobalSystemMediaTransportControlsSession session) => session.TryTogglePlayPauseAsync());
+		int version = BeginOptimisticPlayPause();
+		Action? refused = version == 0 ? null : () => RestorePlaybackAfterRefused(version);
+		Action? accepted = version == 0 ? null : () => ExtendOptimisticPlayback(version);
+		RunSessionCommand((GlobalSystemMediaTransportControlsSession session) => session.TryTogglePlayPauseAsync(),
+			refused: refused, accepted: accepted);
 	}
 
 	public void SkipNext()
@@ -309,33 +323,33 @@ public sealed partial class MediaSession : IDisposable
 
 	private void SkipTrack(Func<GlobalSystemMediaTransportControlsSession, IAsyncOperation<bool>> command)
 	{
-		MediaSnapshot? rollback = BeginOptimisticSkip();
-		RunSessionCommand(command, followTrackChange: true, refusedTimeline: rollback);
+		int version = BeginOptimisticSkip();
+		Action? refused = version == 0 ? null : () => RestoreTimelineAfterRefusedSkip(version);
+		Action? accepted = version == 0 ? null : () => ExtendOptimisticSkip(version);
+		RunSessionCommand(command, refused: refused, followTrackChange: true, accepted: accepted);
 	}
 
-	private MediaSnapshot? BeginOptimisticSkip()
+	private int BeginOptimisticSkip()
 	{
-		MediaSnapshot? previous;
 		bool changed = false;
 		DateTimeOffset now = DateTimeOffset.UtcNow;
+		int version;
 		lock (_snapshotLock)
 		{
 			MediaSnapshot current = Snapshot;
-			if (!current.HasSession) return null;
+			if (!current.HasSession) return 0;
 			bool alreadyPending = IsOptimisticSkipPending();
-			previous = alreadyPending ? null : current;
+			version = ++_optimisticSkipVersion;
 			if (!alreadyPending)
 			{
-				_optimisticSkipOldPosition = current.Timeline.GetPosition(now);
+				_optimisticSkipRollback = current;
 				Snapshot = ResetTimelineForSkip(current, now);
 				changed = true;
 			}
-			_optimisticSkipTrackChanged = false;
-			_optimisticSkipUntil = Stopwatch.GetTimestamp() +
-				(long)(Stopwatch.Frequency * 1.5);
+			_optimisticSkipUntil = OptimisticDeadline(_commandTimeout);
 		}
 		if (changed) SnapshotChanged?.Invoke();
-		return previous;
+		return version;
 	}
 
 	internal static MediaSnapshot ResetTimelineForSkip(MediaSnapshot previous, DateTimeOffset now)
@@ -349,15 +363,51 @@ public sealed partial class MediaSession : IDisposable
 	private bool IsOptimisticSkipPending() =>
 		_optimisticSkipUntil != 0 && Stopwatch.GetTimestamp() < _optimisticSkipUntil;
 
+	private int BeginOptimisticPlayPause()
+	{
+		int version;
+		lock (_snapshotLock)
+		{
+			MediaSnapshot previous = Snapshot;
+			if (!previous.HasSession) return 0;
+			DateTimeOffset now = DateTimeOffset.UtcNow;
+			bool next = !previous.IsPlaying;
+			LyricMediaTimeline timeline = previous.Timeline;
+			timeline.Position = previous.Timeline.GetPosition(now);
+			timeline.LastUpdated = now;
+			timeline.IsPlaying = next;
+			Snapshot = previous with { IsPlaying = next, Timeline = timeline };
+			version = ++_optimisticPlaybackVersion;
+			_optimisticPlaybackRollback = previous;
+			_optimisticPlaybackSkipVersion = _optimisticSkipVersion;
+			_optimisticPlaybackExpected = next;
+			_optimisticPlaybackUntil = OptimisticDeadline(_commandTimeout);
+		}
+		SnapshotChanged?.Invoke();
+		return version;
+	}
+
+	private bool IsOptimisticPlaybackPending() =>
+		_optimisticPlaybackUntil != 0 && Stopwatch.GetTimestamp() < _optimisticPlaybackUntil;
+
+	private static long OptimisticDeadline(TimeSpan duration) =>
+		Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency * duration.TotalSeconds);
+
 	internal static MediaClock HoldOptimisticSkipClock(MediaSnapshot previous, MediaClock clock) =>
 		new(previous.IsPlaying, previous.Timeline, clock.CanSeek, clock.CanSkipNext, clock.CanSkipPrevious);
 
-	internal static bool ShouldHoldOptimisticSkip(bool trackChanged, LyricMediaTimeline fresh, TimeSpan oldPosition)
+	internal static MediaClock HoldOptimisticPlaybackClock(MediaSnapshot previous, MediaClock clock)
 	{
-		if (!trackChanged || !fresh.HasDuration) return true;
-		TimeSpan position = fresh.Position;
-		return !(position <= TimeSpan.FromSeconds(2) ||
-			oldPosition - position >= TimeSpan.FromSeconds(2));
+		LyricMediaTimeline timeline = previous.Timeline;
+		timeline.IsPlaying = previous.IsPlaying;
+		return new MediaClock(previous.IsPlaying, timeline, clock.CanSeek, clock.CanSkipNext, clock.CanSkipPrevious);
+	}
+
+	internal static bool ShouldHoldOptimisticSkip(LyricMediaTimeline fresh, LyricMediaTimeline optimistic, DateTimeOffset now)
+	{
+		if (!fresh.HasDuration) return true;
+		TimeSpan allowed = optimistic.GetPosition(now) + TimeSpan.FromMilliseconds(500);
+		return fresh.GetPosition(now) > allowed;
 	}
 
 	public void SeekToFraction(double fraction)
@@ -394,12 +444,12 @@ public sealed partial class MediaSession : IDisposable
 		Func<GlobalSystemMediaTransportControlsSession, IAsyncOperation<bool>> command,
 		Action? refused = null,
 		bool followTrackChange = false,
-		MediaSnapshot? refusedTimeline = null)
+		Action? accepted = null)
 	{
 		GlobalSystemMediaTransportControlsSession? session = _currentSession;
 		if (session is null)
 		{
-			RestoreTimelineAfterRefusedSkip(refusedTimeline);
+			refused?.Invoke();
 			return;
 		}
 		Task.Run(async () =>
@@ -409,10 +459,11 @@ public sealed partial class MediaSession : IDisposable
 				if (!(await command(session).AsTask().WaitAsync(_commandTimeout)))
 				{
 					refused?.Invoke();
-					RestoreTimelineAfterRefusedSkip(refusedTimeline);
+					ScheduleRefresh(invalidateCurrent: true);
 				}
 				else
 				{
+					accepted?.Invoke();
 					ScheduleRefresh(invalidateCurrent: true);
 					_ = DelayedSessionRecoveryCheckAsync(this);
 					if (followTrackChange) await FollowTrackChangeAsync().ConfigureAwait(false);
@@ -421,27 +472,87 @@ public sealed partial class MediaSession : IDisposable
 			catch (TimeoutException)
 			{
 				AppLogger.Log("Media command: the player did not answer in time");
+				refused?.Invoke();
+				ScheduleRefresh(invalidateCurrent: true);
 			}
 			catch (Exception exception)
 			{
 				AppLogger.Log("Media command failed: " + exception.Message);
+				refused?.Invoke();
+				ScheduleRefresh(invalidateCurrent: true);
 			}
 		});
 	}
 
-	private void RestoreTimelineAfterRefusedSkip(MediaSnapshot? previous)
+	private void ExtendOptimisticSkip(int version)
+	{
+		lock (_snapshotLock)
+		{
+			if (version == _optimisticSkipVersion && IsOptimisticSkipPending())
+				_optimisticSkipUntil = Math.Max(_optimisticSkipUntil,
+					OptimisticDeadline(TimeSpan.FromSeconds(1.5)));
+		}
+	}
+
+	private void ClearOptimisticSkip()
+	{
+		_optimisticSkipUntil = 0;
+		_optimisticSkipRollback = null;
+	}
+
+	private void RestoreTimelineAfterRefusedSkip(int version)
 	{
 		bool restored = false;
 		lock (_snapshotLock)
 		{
-			_optimisticSkipUntil = 0;
-			_optimisticSkipTrackChanged = false;
+			if (version != _optimisticSkipVersion) return;
+			MediaSnapshot? previous = _optimisticSkipRollback;
+			ClearOptimisticSkip();
 			if (previous is not null && Snapshot.HasSession && Snapshot.AppId == previous.AppId &&
 				Snapshot.Title == previous.Title && Snapshot.Artist == previous.Artist &&
-				Snapshot.Timeline.Position == TimeSpan.Zero &&
 				Snapshot.Timeline.Duration == previous.Timeline.Duration)
 			{
-				Snapshot = previous;
+				DateTimeOffset now = DateTimeOffset.UtcNow;
+				bool playing = Snapshot.IsPlaying;
+				LyricMediaTimeline timeline = previous.Timeline;
+				timeline.Position = previous.Timeline.GetPosition(now);
+				timeline.LastUpdated = now;
+				timeline.IsPlaying = playing;
+				Snapshot = Snapshot with { Timeline = timeline };
+				restored = true;
+			}
+		}
+		if (restored) SnapshotChanged?.Invoke();
+	}
+
+	private void ExtendOptimisticPlayback(int version)
+	{
+		lock (_snapshotLock)
+		{
+			if (version == _optimisticPlaybackVersion && IsOptimisticPlaybackPending())
+				_optimisticPlaybackUntil = Math.Max(_optimisticPlaybackUntil,
+					OptimisticDeadline(TimeSpan.FromSeconds(1.5)));
+		}
+	}
+
+	private void RestorePlaybackAfterRefused(int version)
+	{
+		bool restored = false;
+		lock (_snapshotLock)
+		{
+			if (version != _optimisticPlaybackVersion) return;
+			MediaSnapshot? previous = _optimisticPlaybackRollback;
+			_optimisticPlaybackUntil = 0;
+			_optimisticPlaybackRollback = null;
+			if (previous is not null && Snapshot.HasSession)
+			{
+				DateTimeOffset now = DateTimeOffset.UtcNow;
+				LyricMediaTimeline timeline = _optimisticSkipVersion == _optimisticPlaybackSkipVersion
+					? previous.Timeline : Snapshot.Timeline;
+				timeline.Position = timeline.GetPosition(now);
+				timeline.LastUpdated = now;
+				timeline.IsPlaying = previous.IsPlaying;
+				Snapshot = Snapshot with { IsPlaying = previous.IsPlaying, Timeline = timeline };
 				restored = true;
 			}
 		}

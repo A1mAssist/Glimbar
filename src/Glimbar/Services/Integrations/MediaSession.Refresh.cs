@@ -51,14 +51,8 @@ public sealed partial class MediaSession
 				{
 					return;
 				}
-				MediaClock clock = ReadMediaClock(session, true);
-				if (IsOptimisticSkipPending())
-				{
-					if (ShouldHoldOptimisticSkip(_optimisticSkipTrackChanged, clock.Timeline, _optimisticSkipOldPosition))
-						clock = HoldOptimisticSkipClock(previous, clock);
-					else
-						_optimisticSkipUntil = 0;
-				}
+				MediaClock clock = ReadMediaClock(session, !IsOptimisticSkipPending());
+				clock = ReconcileOptimisticClock(previous, clock, DateTimeOffset.UtcNow);
 				if (previous.Timeline.HasDuration && clock.Timeline.HasDuration && TransitionTimings.HasElapsedEnough(previous.Timeline.Duration, clock.Timeline.Duration))
 				{
 					int staleReads = Volatile.Read(in _staleTitleReads);
@@ -96,6 +90,31 @@ public sealed partial class MediaSession
 		return new MediaSnapshot(previous.HasSession, clock.IsPlaying, previous.Title, previous.Artist, previous.AppId,
 			next, clock.CanSeek, clock.CanSkipNext, clock.CanSkipPrevious, previous.ArtworkVersion, previous.Album,
 			previous.ArtworkPending);
+	}
+
+	private MediaClock ReconcileOptimisticClock(MediaSnapshot previous, MediaClock clock, DateTimeOffset now)
+	{
+		bool playerIsPlaying = clock.IsPlaying;
+		if (IsOptimisticSkipPending())
+		{
+			if (ShouldHoldOptimisticSkip(clock.Timeline, previous.Timeline, now))
+				clock = HoldOptimisticSkipClock(previous, clock);
+			else
+				ClearOptimisticSkip();
+		}
+		if (IsOptimisticPlaybackPending())
+		{
+			if (playerIsPlaying == _optimisticPlaybackExpected)
+			{
+				_optimisticPlaybackUntil = 0;
+				_optimisticPlaybackRollback = null;
+			}
+			else
+			{
+				clock = HoldOptimisticPlaybackClock(previous, clock);
+			}
+		}
+		return clock;
 	}
 
 	private MediaClock ReadMediaClock(GlobalSystemMediaTransportControlsSession session, bool reuseTimeline)
@@ -229,15 +248,8 @@ public sealed partial class MediaSession
 				bool sameTrack = previous.HasSession && previous.AppId == appId &&
 					previous.Title == title && previous.Artist == artist && previous.Album == album;
 				resyncTrackWrapper = IsTrackIdentityChange(previous, appId, title, artist);
-				if (resyncTrackWrapper) _optimisticSkipTrackChanged = true;
-				MediaClock clock = ReadMediaClock(session, sameTrack);
-				if (IsOptimisticSkipPending())
-				{
-					if (ShouldHoldOptimisticSkip(_optimisticSkipTrackChanged, clock.Timeline, _optimisticSkipOldPosition))
-						clock = HoldOptimisticSkipClock(previous, clock);
-					else
-						_optimisticSkipUntil = 0;
-				}
+				MediaClock clock = ReadMediaClock(session, sameTrack && !IsOptimisticSkipPending());
+				clock = ReconcileOptimisticClock(previous, clock, DateTimeOffset.UtcNow);
 				if (_disposed || !ReferenceEquals(session, _currentSession) ||
 					!RefreshResultIsCurrent(refreshGeneration, Volatile.Read(ref _refreshGeneration), token.IsCancellationRequested))
 				{
