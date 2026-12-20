@@ -471,7 +471,7 @@
   "No agents running": "没有正在运行的智能体",
   "Open Settings > Extensions > AI agents.": "请前往「设置 → 扩展 → AI 智能体」连接智能体。",
   "You": "你",
-  "Its messages are not saved, so there is nothing to show.": "它的消息不会被保存，所以没有可显示的内容。",
+  "Glimbar did not receive any message content to show.": "Glimbar 没收到可展示的消息内容。",
   "Nothing said yet in this conversation.": "此对话中还没有任何发言。",
   "Reply": "回复",
   "New chat": "新聊天",

@@ -95,7 +95,7 @@ internal sealed partial class AgentsPainter
 		if (!string.IsNullOrEmpty(reply))
 			message = reply;
 		else if (summary is null && session.Transcript.Length == 0)
-			message = GlimbarLocalization.Translate("Its messages are not saved, so there is nothing to show.");
+			message = GlimbarLocalization.Translate("Glimbar did not receive any message content to show.");
 		else if (session.State is AgentState.Working or AgentState.Waiting)
 			message = GetAgentStatusText(session);
 		else
