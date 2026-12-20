@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -145,6 +146,23 @@ internal sealed partial class TaskbarShellHost
 	private static bool IsExplorer(string? path)
 	{
 		return string.Equals(path, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), StringComparison.OrdinalIgnoreCase);
+	}
+
+	internal static PinnedApp? FindPinnedApp(IReadOnlyList<PinnedApp> pinnedApps, string appKey)
+	{
+		for (int index = 0; index < pinnedApps.Count; index++)
+		{
+			if (string.Equals(pinnedApps[index].AppKey, appKey, StringComparison.OrdinalIgnoreCase))
+			{
+				return pinnedApps[index];
+			}
+		}
+		return null;
+	}
+
+	internal static bool CanUseWindowPublishedIcon(string? iconSource, PinnedApp? pinned)
+	{
+		return pinned is null && iconSource?.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) != true;
 	}
 
 	private string? ResolveIconSource(ApplicationWindow window)

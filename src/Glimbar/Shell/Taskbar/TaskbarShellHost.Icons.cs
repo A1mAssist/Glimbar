@@ -70,9 +70,8 @@ internal sealed partial class TaskbarShellHost
 	}
 
 	/// <summary>
-	/// Windows draws the icon a window publishes for itself (WinRAR shows its archive theme icon this way);
-	/// the executable's shell icon is only its fallback. Packaged app entries keep the shell lookup because
-	/// their package logo is not exposed through WM_GETICON.
+	/// Unpinned file-backed windows can publish a per-window icon (WinRAR shows its archive theme icon this way).
+	/// Pinned apps keep their pinned shortcut icon and Shell entries keep their Shell lookup instead.
 	/// </summary>
 	private bool TryUseWindowIcon(string key, ApplicationWindow window)
 	{

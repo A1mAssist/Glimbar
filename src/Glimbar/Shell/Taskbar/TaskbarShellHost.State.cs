@@ -88,6 +88,7 @@ internal sealed partial class TaskbarShellHost
 		{
 			_pinnedApps = pinnedApps;
 			_pinsReceived = true;
+			_windowsDirty = true;
 			PostToShellDispatcher(RefreshShellState);
 		}
 	}
@@ -409,11 +410,11 @@ internal sealed partial class TaskbarShellHost
 		foreach (ApplicationWindow groupedWindow in tasks.GroupedWindows)
 		{
 			string key = GetAppKey(groupedWindow);
-			if (NeedsAppIcon(key))
+			if (NeedsAppIcon(key) && _pinsReceived)
 			{
-				string? iconSource = ResolveIconSource(groupedWindow);
-				bool shellEntry = iconSource != null && iconSource.StartsWith("shell:", StringComparison.OrdinalIgnoreCase);
-				if (shellEntry || !TryUseWindowIcon(key, groupedWindow))
+				PinnedApp? pinned = FindPinnedApp(_pinnedApps, key);
+				string? iconSource = pinned?.LaunchPath ?? ResolveIconSource(groupedWindow);
+				if (!CanUseWindowPublishedIcon(iconSource, pinned) || !TryUseWindowIcon(key, groupedWindow))
 				{
 					EnsureAppIcon(key, iconSource);
 				}

@@ -6,9 +6,8 @@ namespace Glimbar.Platform.Windows;
 
 /// <summary>
 /// Reads the icon a window sets for itself: WM_GETICON, its window class icon, then WM_QUERYDRAGICON.
-/// Windows draws that icon on the window's taskbar button and Alt+Tab card and only falls back to the
-/// executable's shell icon when the window has none of its own. Apps such as WinRAR publish their
-/// archive theme icon this way, so the executable alone is not the icon Windows shows.
+/// Unpinned apps such as WinRAR publish their archive theme icon this way. Pinned apps use their
+/// pinned shortcut icon and Shell entries use their Shell icon instead of these window-local handles.
 /// </summary>
 internal static class WindowIconExtractor
 {
