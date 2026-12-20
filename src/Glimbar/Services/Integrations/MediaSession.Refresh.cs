@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.App;
@@ -121,7 +122,11 @@ public sealed partial class MediaSession
 			return;
 		}
 		if (invalidateCurrent) Interlocked.Increment(ref _refreshGeneration);
-		if (refreshArtwork) Interlocked.Increment(ref _artworkRefreshVersion);
+		if (refreshArtwork)
+		{
+			Interlocked.Increment(ref _artworkRefreshVersion);
+			Volatile.Write(ref _artworkRetryNotBefore, 0);
+		}
 		_refreshPending = true;
 		if (invalidateCurrent)
 		{
@@ -226,7 +231,9 @@ public sealed partial class MediaSession
 				{
 					ScheduleRetries();
 				}
-				bool readArtwork = !sameTrack || artworkRefreshVersion != Volatile.Read(ref _artworkRefreshSeen);
+				bool artworkCooldown = Stopwatch.GetTimestamp() < Volatile.Read(ref _artworkRetryNotBefore);
+				bool readArtwork = ShouldReadArtwork(sameTrack, artworkRefreshVersion,
+					Volatile.Read(ref _artworkRefreshSeen), artworkCooldown);
 				bool artworkPending = previous.ArtworkPending;
 				if (readArtwork)
 				{
@@ -290,6 +297,9 @@ public sealed partial class MediaSession
 
 	internal static bool RefreshResultIsCurrent(int startedGeneration, int currentGeneration, bool cancelled) =>
 		!cancelled && startedGeneration == currentGeneration;
+
+	internal static bool ShouldReadArtwork(bool sameTrack, int artworkVersion, int seenVersion, bool coolingDown) =>
+		!sameTrack || (artworkVersion != seenVersion && !coolingDown);
 
 	private void StartArtworkLoad(
 		GlobalSystemMediaTransportControlsSession session,
@@ -363,6 +373,8 @@ public sealed partial class MediaSession
 						Snapshot = Snapshot with { ArtworkVersion = _artworkVersion, ArtworkPending = false };
 						snapshotUpdated = true;
 					}
+					Volatile.Write(ref _artworkRetryNotBefore,
+						Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency * TransitionTimings.RefreshDelays[0].TotalSeconds));
 					ScheduleErrorRetry(TransitionTimings.RefreshDelays[0]);
 				}
 			}
@@ -381,6 +393,8 @@ public sealed partial class MediaSession
 					Snapshot = Snapshot with { ArtworkVersion = _artworkVersion, ArtworkPending = false };
 					snapshotUpdated = true;
 				}
+				Volatile.Write(ref _artworkRetryNotBefore,
+					Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency * TransitionTimings.RefreshDelays[0].TotalSeconds));
 				ScheduleErrorRetry(TransitionTimings.RefreshDelays[0]);
 			}
 			finally

@@ -15,6 +15,29 @@ public sealed class MediaLatencyTests
 	}
 
 	[Theory]
+	[InlineData(true, 0, false, 0, true)]
+	[InlineData(false, 0, false, 0, false)]
+	[InlineData(true, 1, false, 0, false)]
+	[InlineData(true, 0, true, 0, false)]
+	[InlineData(true, 0, false, 1, false)]
+	public void CurrentSessionPollSkipsWhileRefreshOrBackoffIsActive(
+		bool hasSession, int scheduled, bool pending, int failures, bool expected)
+	{
+		Assert.Equal(expected, MediaSession.CanPollCurrentSession(hasSession, scheduled, pending, failures));
+	}
+
+	[Theory]
+	[InlineData(false, 2, 2, true, true)]
+	[InlineData(true, 2, 2, false, false)]
+	[InlineData(true, 2, 1, true, false)]
+	[InlineData(true, 2, 1, false, true)]
+	public void ArtworkRetryWaitsForCooldownUnlessTrackChanges(
+		bool sameTrack, int artworkVersion, int seenVersion, bool coolingDown, bool expected)
+	{
+		Assert.Equal(expected, MediaSession.ShouldReadArtwork(sameTrack, artworkVersion, seenVersion, coolingDown));
+	}
+
+	[Theory]
 	[InlineData(true, false, 1.0, true)]
 	[InlineData(true, true, 0.1, false)]
 	[InlineData(true, true, 0.5, true)]

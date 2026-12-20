@@ -65,6 +65,8 @@ public sealed partial class MediaSession : IDisposable
 
 	private int _artworkRefreshSeen;
 
+	private long _artworkRetryNotBefore;
+
 	private readonly object _artworkLoadLock = new object();
 
 	private CancellationTokenSource? _artworkLoadStop;
@@ -147,8 +149,11 @@ public sealed partial class MediaSession : IDisposable
 	private readonly TimeProvider _clock;
 	private readonly ITimer?[] _trackRetries = new ITimer?[TransitionTimings.RefreshDelays.Count];
 	private ITimer? _errorRetry;
+	private ITimer? _currentSessionPollTimer;
 	private readonly CancellationTokenSource _monitorStop = new();
 	private Task? _monitorTask;
+
+	private static readonly TimeSpan _currentSessionPollInterval = TimeSpan.FromMilliseconds(200);
 
 	public MediaSession() : this(TimeProvider.System) { }
 
@@ -160,6 +165,9 @@ public sealed partial class MediaSession : IDisposable
 		lock (_attachedSessions)
 		{
 			if (_disposed || _monitorTask != null) return;
+			_currentSessionPollTimer ??= _clock.CreateTimer(
+				static state => ((MediaSession)state!).PollCurrentSession(),
+				this, _currentSessionPollInterval, _currentSessionPollInterval);
 			connection = Task.Run(ConnectAsync);
 			_monitorTask = MonitorWindows10Async(connection, _monitorStop.Token);
 		}
@@ -366,17 +374,28 @@ public sealed partial class MediaSession : IDisposable
 
 	private async Task FollowTrackChangeAsync()
 	{
-		MediaSnapshot initial = Snapshot;
 		foreach (TimeSpan delay in _trackFollowUps)
 		{
 			await Task.Delay(delay).ConfigureAwait(false);
 			if (_disposed) return;
 			ScheduleRefresh();
-			MediaSnapshot current = Snapshot;
-			if (current.AppId != initial.AppId || current.Title != initial.Title || current.Artist != initial.Artist)
-				return;
 		}
 	}
+
+	// Windows 11 players often update their session data without raising a property event.
+	// Poll only the selected session; the expensive manager lookup stays on its slow cadence.
+	private void PollCurrentSession()
+	{
+		if (!CanPollCurrentSession(_currentSession is not null, Volatile.Read(ref _refreshScheduled),
+			_refreshPending, Volatile.Read(ref _refreshFailures)))
+		{
+			return;
+		}
+		ScheduleRefresh();
+	}
+
+	internal static bool CanPollCurrentSession(bool hasSession, int refreshScheduled, bool refreshPending, int refreshFailures) =>
+		hasSession && refreshScheduled == 0 && !refreshPending && refreshFailures == 0;
 
 	// Manager ownership, event subscriptions and player selection share one gate.
 	private void AdoptManager(GlobalSystemMediaTransportControlsSessionManager manager)
@@ -509,6 +528,8 @@ public sealed partial class MediaSession : IDisposable
 			_snapshotSession = null;
 			foreach (var timer in _trackRetries) timer?.Dispose();
 			_errorRetry?.Dispose();
+			_currentSessionPollTimer?.Dispose();
+			_currentSessionPollTimer = null;
 		}
 		_monitorStop.Cancel();
 		lock (_refreshGate)
