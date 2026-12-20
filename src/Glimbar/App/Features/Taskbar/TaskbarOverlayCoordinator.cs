@@ -228,7 +228,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			foreach (var bar in GetTaskbarOverlays())
 			{
 				bool flyoutOnMonitor = flyout is { } point && bar.MonitorBounds.ContainsPoint(point.X, point.Y);
-				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen || Cards?.IsOpenOn(bar) == true;
+				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen || flyoutOnMonitor || Cards?.IsOpenOn(bar) == true;
 				bar.IsTrayFlyoutOpen = ReferenceEquals(trayFlyoutBar, bar);
 				bool keepBarForOverlay = Cards?.IsOpenOn(bar) == true || startMenuOpen || (ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction()));
 				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, false, foregroundWindow) && !flyoutOnMonitor && !keepBarForOverlay);
@@ -294,7 +294,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			foreach (var bar in GetTaskbarOverlays())
 			{
 				bool flyoutOnMonitor = flyout is { } point && bar.MonitorBounds.ContainsPoint(point.X, point.Y);
-				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen || Cards?.IsOpenOn(bar) == true;
+				bar.IsMenuOrFlyoutOpen = menuOrFlyoutOpen || flyoutOnMonitor || Cards?.IsOpenOn(bar) == true;
 				bar.IsTrayFlyoutOpen = ReferenceEquals(trayFlyoutBar, bar);
 				anyWindowDirty |= bar.UpdatePointerInteraction(nowSeconds, refreshLayout, _frameLoop.CursorValid, _frameLoop.Cursor, foreignForegroundWindow, foregroundWindow);
 				bool keepBarForOverlay = Cards?.IsOpenOn(bar) == true || startMenuOpen || (ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction()));
