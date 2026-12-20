@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -23,6 +24,7 @@ namespace Glimbar.Shell.Taskbar;
 internal sealed partial class TaskbarShellHost
 {
 	private const long FullShellRefreshIntervalMs = 300000L;
+	private const long WindowLivenessCheckIntervalMs = 1000L;
 	// Tray collection changes and the registry watch drive refreshes; these are fallbacks.
 	private const long TrayReconcileIntervalMs = 300000L;
 	private const long TrayVisibilityWatchIntervalMs = 300000L;
@@ -34,6 +36,7 @@ internal sealed partial class TaskbarShellHost
 	private bool _trayDirty = true;
 	private bool _reconcileTrayDue = true;
 	private long _nextFullShellRefreshAt;
+	private long _nextWindowLivenessCheckAt;
 	private long _nextTrayReconcileAt;
 	private long _nextIconRetryAt = long.MaxValue;
 	private long _refreshDueAt = long.MaxValue;
@@ -138,6 +141,7 @@ internal sealed partial class TaskbarShellHost
 	private long ComputeNextRefreshAt(long nowMs)
 	{
 		long nextAt = Math.Min(_nextTrayReconcileAt, _nextFullShellRefreshAt);
+		nextAt = Math.Min(nextAt, _nextWindowLivenessCheckAt);
 		long trayVisibilityDue = _lastTrayVisibilityRefreshMs + (_trayVisibilityWatchAvailable ? TrayVisibilityWatchIntervalMs : TrayVisibilityFallbackIntervalMs);
 		nextAt = Math.Min(nextAt, trayVisibilityDue);
 		nextAt = Math.Min(nextAt, _storeBadgeReader.NextCheckAtMs);
@@ -239,6 +243,14 @@ internal sealed partial class TaskbarShellHost
 	private void RefreshShellStateCore()
 	{
 		long nowMs = Environment.TickCount64;
+		if (nowMs >= _nextWindowLivenessCheckAt)
+		{
+			_nextWindowLivenessCheckAt = nowMs + WindowLivenessCheckIntervalMs;
+			if (RemoveClosedTaskWindows())
+			{
+				_windowsDirty = true;
+			}
+		}
 		if (nowMs >= _nextTrayReconcileAt)
 		{
 			_nextTrayReconcileAt = nowMs + TrayReconcileIntervalMs;
@@ -348,6 +360,64 @@ internal sealed partial class TaskbarShellHost
 		{
 			RefreshCachedIcons();
 		}
+	}
+
+	private bool RemoveClosedTaskWindows()
+	{
+		Tasks? tasks = ShellTasks;
+		if (tasks == null || tasks.GroupedWindows.SourceCollection is not ObservableCollection<ApplicationWindow> windows || windows.Count == 0)
+		{
+			return false;
+		}
+		try
+		{
+			List<ApplicationWindow>? stale = null;
+			foreach (ApplicationWindow window in windows)
+			{
+				nint handle = window.Handle;
+				bool windowExists = handle != 0 && ShellWin32Interop.IsWindow(handle);
+				uint? processId = windowExists ? window.ProcId : null;
+				uint ownerProcessId = 0;
+				if (processId is > 0)
+				{
+					Win32NativeApi.GetWindowThreadProcessId(handle, out ownerProcessId);
+				}
+				if (IsStaleTaskWindow(handle, processId, windowExists, ownerProcessId))
+				{
+					(stale ??= new List<ApplicationWindow>()).Add(window);
+				}
+			}
+			if (stale == null)
+			{
+				return false;
+			}
+			foreach (ApplicationWindow window in stale)
+			{
+				windows.Remove(window);
+			}
+			UpdateSubscriptions();
+			RefreshTaskbarWindowPlacement();
+			foreach (ApplicationWindow window in stale)
+			{
+				window.Dispose();
+			}
+			AppLogger.Log($"Taskbar: dropped {stale.Count} closed window(s) ManagedShell left behind");
+			return true;
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Taskbar: checking closed windows: " + exception.Message);
+			return false;
+		}
+	}
+
+	internal static bool IsStaleTaskWindow(nint handle, uint? processId, bool windowExists, uint ownerProcessId)
+	{
+		if (handle == 0 || !windowExists)
+		{
+			return true;
+		}
+		return processId is uint expected && expected != 0 && ownerProcessId != expected;
 	}
 
 	private void LogInitialIconLoad()
