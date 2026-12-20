@@ -67,6 +67,8 @@ public sealed class CardPanelController
 
 	private bool _fullscreen;
 
+	private bool _suppressCompactLayer;
+
 	private CardPanel _pendingPanel;
 
 	private bool _panelSwitchPending;
@@ -446,7 +448,9 @@ public sealed class CardPanelController
 	public bool UsesLargeHud => CardPanelModeRules.IsNotificationSizedHud(_hudKind)
 			|| _hudKind == HudKind.Reminder;
 
-	public float CompactOpacity => (1f - Math.Clamp(Expansion / 0.3f, 0f, 1f)) * (1f - SlimProgress) * (1f - HudProgress);
+	public float CompactOpacity => _suppressCompactLayer
+		? 0f
+		: (1f - Math.Clamp(Expansion / 0.3f, 0f, 1f)) * (1f - SlimProgress) * (1f - HudProgress);
 
 	public float ExpandedOpacity => Math.Clamp((Expansion - 0.3f) / 0.5f, 0f, 1f) * Math.Clamp(_panelSwitchProgressSpring.Position, 0f, 1f);
 
@@ -820,10 +824,23 @@ public sealed class CardPanelController
 
 	private void ApplyMode(IslandMode mode)
 	{
+		IslandMode previousMode = Mode;
 		bool wasExpanded = Mode == IslandMode.Expanded;
 		bool isExpanded = mode == IslandMode.Expanded;
 		bool enteringExpanded = isExpanded && !wasExpanded;
 		bool leavingExpanded = !isExpanded && wasExpanded;
+		if (enteringExpanded)
+		{
+			_suppressCompactLayer = _fullscreen && previousMode is not (IslandMode.Compact or IslandMode.Idle);
+		}
+		else if (leavingExpanded)
+		{
+			_suppressCompactLayer = _fullscreen && mode is not (IslandMode.Compact or IslandMode.Idle);
+		}
+		else if (mode is IslandMode.Compact or IslandMode.Idle)
+		{
+			_suppressCompactLayer = false;
+		}
 		if (leavingExpanded)
 		{
 			LastPanel = RequestedPanel;

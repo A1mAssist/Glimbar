@@ -63,4 +63,60 @@ public sealed class CardPanelFullscreenExpansionTests
 		Assert.True(controller.Width < target.X);
 		Assert.True(controller.Height < target.Y);
 	}
+
+	[Fact]
+	public void FullscreenCardDoesNotFlashCompactLayerWhileClosing()
+	{
+		var controller = new CardPanelController(new IslandMetrics());
+		controller.SetFullscreen(true);
+		controller.MaximizedWindowMode = MaximizedIslandMode.Hidden;
+		controller.SetCovered(true);
+		controller.SnapToTargets();
+		Assert.Equal(IslandMode.Hidden, controller.Mode);
+
+		controller.SetOpenRequested(true);
+		AdvanceUntilSettled(controller);
+		Assert.Equal(IslandMode.Expanded, controller.Mode);
+		Assert.Equal(0f, controller.CompactOpacity);
+
+		controller.SetOpenRequested(false);
+		Assert.Equal(IslandMode.Hidden, controller.Mode);
+		float maxCompactOpacity = 0f;
+		for (int frame = 0; frame < 300; frame++)
+		{
+			controller.AdvanceAnimations(1f / 60f);
+			maxCompactOpacity = MathF.Max(maxCompactOpacity, controller.CompactOpacity);
+		}
+		Assert.True(maxCompactOpacity <= 0.0001f, $"compact layer reached {maxCompactOpacity:0.000} while closing");
+		Assert.Equal(IslandMode.Hidden, controller.Mode);
+	}
+
+	[Fact]
+	public void NormalCardStillCrossfadesIntoCompactLayerWhileClosing()
+	{
+		var controller = new CardPanelController(new IslandMetrics());
+		controller.SnapToTargets();
+		controller.SetOpenRequested(true);
+		AdvanceUntilSettled(controller);
+		Assert.Equal(IslandMode.Expanded, controller.Mode);
+
+		controller.SetOpenRequested(false);
+		float maxCompactOpacity = 0f;
+		for (int frame = 0; frame < 300; frame++)
+		{
+			controller.AdvanceAnimations(1f / 60f);
+			maxCompactOpacity = MathF.Max(maxCompactOpacity, controller.CompactOpacity);
+		}
+		Assert.True(maxCompactOpacity > 0.5f, $"compact layer only reached {maxCompactOpacity:0.000}");
+		Assert.Equal(IslandMode.Idle, controller.Mode);
+	}
+
+	private static void AdvanceUntilSettled(CardPanelController controller)
+	{
+		for (int frame = 0; frame < 300 && controller.IsAnimating; frame++)
+		{
+			controller.AdvanceAnimations(1f / 60f);
+		}
+		Assert.False(controller.IsAnimating);
+	}
 }
