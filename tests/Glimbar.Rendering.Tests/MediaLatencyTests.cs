@@ -88,6 +88,24 @@ public sealed class MediaLatencyTests
 	}
 
 	[Theory]
+	[InlineData(false, 0.3, 241, 83, true)]
+	[InlineData(true, 84, 241, 83, true)]
+	[InlineData(true, 0.3, 241, 83, false)]
+	[InlineData(true, 1.2, 241, 3, false)]
+	[InlineData(true, 5, 241, 6, true)]
+	[InlineData(true, 0.3, 0, 83, true)]
+	public void PendingSkipIgnoresStaleTimelineUntilItRewindsForTheNewTrack(
+		bool trackChanged, double freshSeconds, double durationSeconds, double oldPositionSeconds, bool expectedHold)
+	{
+		DateTimeOffset now = new(2026, 12, 20, 22, 0, 0, TimeSpan.FromHours(8));
+		var fresh = new LyricMediaTimeline(TimeSpan.FromSeconds(freshSeconds),
+			TimeSpan.FromSeconds(durationSeconds), now, true);
+
+		Assert.Equal(expectedHold, MediaSession.ShouldHoldOptimisticSkip(
+			trackChanged, fresh, TimeSpan.FromSeconds(oldPositionSeconds)));
+	}
+
+	[Theory]
 	[InlineData(true, false, 1.0, true)]
 	[InlineData(true, true, 0.1, false)]
 	[InlineData(true, true, 0.5, true)]

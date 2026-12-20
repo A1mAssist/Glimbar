@@ -70,6 +70,10 @@ public sealed partial class MediaSession : IDisposable
 
 	private long _optimisticSkipUntil;
 
+	private TimeSpan _optimisticSkipOldPosition;
+
+	private bool _optimisticSkipTrackChanged;
+
 	private readonly object _artworkLoadLock = new object();
 
 	private CancellationTokenSource? _artworkLoadStop;
@@ -313,6 +317,7 @@ public sealed partial class MediaSession : IDisposable
 	{
 		MediaSnapshot? previous;
 		bool changed = false;
+		DateTimeOffset now = DateTimeOffset.UtcNow;
 		lock (_snapshotLock)
 		{
 			MediaSnapshot current = Snapshot;
@@ -321,9 +326,11 @@ public sealed partial class MediaSession : IDisposable
 			previous = alreadyPending ? null : current;
 			if (!alreadyPending)
 			{
-				Snapshot = ResetTimelineForSkip(current, DateTimeOffset.UtcNow);
+				_optimisticSkipOldPosition = current.Timeline.GetPosition(now);
+				Snapshot = ResetTimelineForSkip(current, now);
 				changed = true;
 			}
+			_optimisticSkipTrackChanged = false;
 			_optimisticSkipUntil = Stopwatch.GetTimestamp() +
 				(long)(Stopwatch.Frequency * 1.5);
 		}
@@ -344,6 +351,14 @@ public sealed partial class MediaSession : IDisposable
 
 	internal static MediaClock HoldOptimisticSkipClock(MediaSnapshot previous, MediaClock clock) =>
 		new(previous.IsPlaying, previous.Timeline, clock.CanSeek, clock.CanSkipNext, clock.CanSkipPrevious);
+
+	internal static bool ShouldHoldOptimisticSkip(bool trackChanged, LyricMediaTimeline fresh, TimeSpan oldPosition)
+	{
+		if (!trackChanged || !fresh.HasDuration) return true;
+		TimeSpan position = fresh.Position;
+		return !(position <= TimeSpan.FromSeconds(2) ||
+			oldPosition - position >= TimeSpan.FromSeconds(2));
+	}
 
 	public void SeekToFraction(double fraction)
 	{
@@ -420,6 +435,7 @@ public sealed partial class MediaSession : IDisposable
 		lock (_snapshotLock)
 		{
 			_optimisticSkipUntil = 0;
+			_optimisticSkipTrackChanged = false;
 			if (previous is not null && Snapshot.HasSession && Snapshot.AppId == previous.AppId &&
 				Snapshot.Title == previous.Title && Snapshot.Artist == previous.Artist &&
 				Snapshot.Timeline.Position == TimeSpan.Zero &&
