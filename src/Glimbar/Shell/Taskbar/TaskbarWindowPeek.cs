@@ -51,8 +51,9 @@ internal sealed class TaskbarWindowPeek : IDisposable
 		if (_wasMinimized)
 			Win32NativeApi.ShowWindowAsync(handle, SwShowNoActivate);
 		uint flags = SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder;
-		// Put the target in the topmost band directly behind the always-on-top preview.
-		// Demoting it here would leave it under a topmost fullscreen app, invisible.
+		// Inserting behind a topmost window does not promote the target; promote it
+		// explicitly, then slot it directly below the preview.
+		Win32NativeApi.SetWindowPos(handle, HwndTopmost, 0, 0, 0, 0, flags);
 		Win32NativeApi.SetWindowPos(handle, behind, 0, 0, 0, 0, flags);
 	}
 
