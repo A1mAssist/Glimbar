@@ -2,6 +2,24 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.1.3] - 2026-12-20
+
+### Changed
+
+- Reduced media polling to a lightweight heartbeat with less frequent full metadata and artwork checks, stopped reopening unchanged artwork streams, and added a cooldown before rebuilding repeatedly failing media managers.
+- Removed blocking runtime Gen2 garbage collections, keeping a single collection before warm-up.
+- Made fullscreen island expansion start directly at its final card geometry instead of briefly passing through a smaller shape.
+- Animated taskbar icons with spring motion while pinned icons are reordered, settling smoothly on drop or cancel.
+- Clarified the missing agent transcript notice to say Glimbar did not receive any message content to display.
+- Switched generated DeepSeek Harness, Oh My Pi, Pi, and OpenCode bridges to native Node HTTP/HTTPS requests without browser fetch headers.
+
+### Fixed
+
+- Kept the taskbar visible while Windows system panels and menus are open over a fullscreen window.
+- Fixed taskbar preview peeking above fullscreen windows.
+- Reused the Windows media session manager and released its subscriptions to prevent leaks that could remove the Spotify media integration and tray icon.
+- Fixed local agent bridge events being rejected with HTTP 403 when Node fetch sent browser-like request headers.
+
 ## [1.1.2] - 2026-12-20
 
 ### Changed
