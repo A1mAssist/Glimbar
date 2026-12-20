@@ -1,3 +1,4 @@
+using Glimbar.Core.Media.Lyrics;
 using Glimbar.Rendering.Painters;
 using Glimbar.Services.Integrations;
 using Xunit;
@@ -47,6 +48,24 @@ public sealed class MediaLatencyTests
 		Assert.True(MediaSession.IsTrackIdentityChange(previous, "Spotify.exe", "Next", "Artist"));
 		Assert.True(MediaSession.IsTrackIdentityChange(previous, "Spotify.exe", "Song", "Other"));
 		Assert.True(MediaSession.IsTrackIdentityChange(MediaSnapshot.Empty, "Spotify.exe", "Song", "Artist"));
+	}
+
+	[Fact]
+	public void SkipResetsTheTimelineImmediatelyWithoutDroppingTrackMetadata()
+	{
+		DateTimeOffset now = new(2026, 12, 20, 22, 0, 0, TimeSpan.FromHours(8));
+		LyricMediaTimeline timeline = new(TimeSpan.FromSeconds(83), TimeSpan.FromSeconds(241), now.AddSeconds(-2), true);
+		var previous = new MediaSnapshot(true, true, "Song", "Artist", "Spotify.exe",
+			timeline, true, true, true, 4, "Album");
+
+		MediaSnapshot reset = MediaSession.ResetTimelineForSkip(previous, now);
+
+		Assert.Equal(TimeSpan.Zero, reset.Timeline.Position);
+		Assert.Equal(now, reset.Timeline.LastUpdated);
+		Assert.Equal(timeline.Duration, reset.Timeline.Duration);
+		Assert.Equal("Song", reset.Title);
+		Assert.Equal("Artist", reset.Artist);
+		Assert.Equal(4, reset.ArtworkVersion);
 	}
 
 	[Theory]

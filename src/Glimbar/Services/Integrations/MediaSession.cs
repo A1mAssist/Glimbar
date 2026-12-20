@@ -292,12 +292,39 @@ public sealed partial class MediaSession : IDisposable
 
 	public void SkipNext()
 	{
-		RunSessionCommand((GlobalSystemMediaTransportControlsSession session) => session.TrySkipNextAsync(), followTrackChange: true);
+		SkipTrack((GlobalSystemMediaTransportControlsSession session) => session.TrySkipNextAsync());
 	}
 
 	public void SkipPrevious()
 	{
-		RunSessionCommand((GlobalSystemMediaTransportControlsSession session) => session.TrySkipPreviousAsync(), followTrackChange: true);
+		SkipTrack((GlobalSystemMediaTransportControlsSession session) => session.TrySkipPreviousAsync());
+	}
+
+	private void SkipTrack(Func<GlobalSystemMediaTransportControlsSession, IAsyncOperation<bool>> command)
+	{
+		MediaSnapshot? rollback = BeginOptimisticSkip();
+		RunSessionCommand(command, followTrackChange: true, refusedTimeline: rollback);
+	}
+
+	private MediaSnapshot? BeginOptimisticSkip()
+	{
+		MediaSnapshot? previous;
+		lock (_snapshotLock)
+		{
+			previous = Snapshot;
+			if (!previous.HasSession) return null;
+			Snapshot = ResetTimelineForSkip(previous, DateTimeOffset.UtcNow);
+		}
+		SnapshotChanged?.Invoke();
+		return previous;
+	}
+
+	internal static MediaSnapshot ResetTimelineForSkip(MediaSnapshot previous, DateTimeOffset now)
+	{
+		LyricMediaTimeline timeline = previous.Timeline;
+		timeline.Position = TimeSpan.Zero;
+		timeline.LastUpdated = now;
+		return previous with { Timeline = timeline };
 	}
 
 	public void SeekToFraction(double fraction)
@@ -333,11 +360,13 @@ public sealed partial class MediaSession : IDisposable
 	private void RunSessionCommand(
 		Func<GlobalSystemMediaTransportControlsSession, IAsyncOperation<bool>> command,
 		Action? refused = null,
-		bool followTrackChange = false)
+		bool followTrackChange = false,
+		MediaSnapshot? refusedTimeline = null)
 	{
 		GlobalSystemMediaTransportControlsSession? session = _currentSession;
 		if (session is null)
 		{
+			RestoreTimelineAfterRefusedSkip(refusedTimeline);
 			return;
 		}
 		Task.Run(async () =>
@@ -347,6 +376,7 @@ public sealed partial class MediaSession : IDisposable
 				if (!(await command(session).AsTask().WaitAsync(_commandTimeout)))
 				{
 					refused?.Invoke();
+					RestoreTimelineAfterRefusedSkip(refusedTimeline);
 				}
 				else
 				{
@@ -364,6 +394,24 @@ public sealed partial class MediaSession : IDisposable
 				AppLogger.Log("Media command failed: " + exception.Message);
 			}
 		});
+	}
+
+	private void RestoreTimelineAfterRefusedSkip(MediaSnapshot? previous)
+	{
+		if (previous is null) return;
+		bool restored = false;
+		lock (_snapshotLock)
+		{
+			if (Snapshot.HasSession && Snapshot.AppId == previous.AppId &&
+				Snapshot.Title == previous.Title && Snapshot.Artist == previous.Artist &&
+				Snapshot.Timeline.Position == TimeSpan.Zero &&
+				Snapshot.Timeline.Duration == previous.Timeline.Duration)
+			{
+				Snapshot = previous;
+				restored = true;
+			}
+		}
+		if (restored) SnapshotChanged?.Invoke();
 	}
 
 	private static async Task DelayedSessionRecoveryCheckAsync(MediaSession session)
