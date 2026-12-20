@@ -2,6 +2,15 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.1.4] - 2026-12-20
+
+### Fixed
+
+- Prevented closed apps from leaving ghost buttons in the taskbar by removing destroyed or reused window handles from ManagedShell's window list.
+- Kept pinned taskbar apps on their pinned icons and Shell entries on their Shell icons; only unpinned file-backed windows use their published custom icon, preserving File Explorer and WinRAR icons correctly.
+- Recovered media playback state when Windows returned a stale session wrapper that still reported track metadata but stopped updating playback state.
+- Restored Show Desktop from the taskbar and taskbar menu, and restored the Win+D shortcut, when the custom taskbar is active.
+
 ## [1.1.3] - 2026-12-20
 
 ### Changed
