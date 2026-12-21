@@ -83,7 +83,39 @@ public sealed class AgentHookInstallerTests
 	public void GeneratedUrlsAndCommandsKeepTheirPortAndAgent()
 	{
 		Assert.Equal("http://127.0.0.1:5555/agent?source=claude", AgentHookInstaller.BuildAgentUrl(5555, Core.Agents.AgentKind.Claude));
-		Assert.Contains("127.0.0.1:5555/agent?source=codex", AgentHookInstaller.BuildCodexCommand(5555), StringComparison.Ordinal);
+		string codexCommand = AgentHookInstaller.BuildCodexCommand(5555);
+		Assert.Contains("127.0.0.1:5555/agent?source=codex", codexCommand, StringComparison.Ordinal);
+		Assert.EndsWith("; exit 0;", codexCommand, StringComparison.Ordinal);
 		Assert.Contains("codex", AgentHookInstaller.BuildAgentUrl(5555, Core.Agents.AgentKind.Codex), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void LegacyCodexCurlHookIsUpgradedInPlace()
+	{
+		const string legacyCommand = "curl.exe -s -m 2 --data-binary \"@-\" \"http://127.0.0.1:5555/agent?source=codex\"";
+		string original = """
+		{
+		  "hooks": {
+		    "PreToolUse": [
+		      { "matcher": "*", "hooks": [ { "type": "command", "command": "curl.exe -s -m 2 --data-binary \"@-\" \"http://127.0.0.1:5555/agent?source=codex\"", "timeout": 3 } ] },
+		      { "matcher": "*", "hooks": [ { "type": "command", "command": "echo keep-me", "timeout": 3 } ] }
+		    ]
+		  }
+		}
+		""";
+		Assert.True(AgentHookInstaller.HasCodexHooks(original));
+		string? migrated = AgentHookInstaller.AddCodexHooks(original, 5555);
+		Assert.NotNull(migrated);
+		Assert.Equal(migrated, AgentHookInstaller.AddCodexHooks(migrated!, 5555));
+		Assert.Contains("echo keep-me", migrated, StringComparison.Ordinal);
+		using JsonDocument document = JsonDocument.Parse(migrated!);
+		JsonElement hooks = document.RootElement.GetProperty("hooks").GetProperty("PreToolUse");
+		JsonElement[] commands = hooks.EnumerateArray().SelectMany(group => group.GetProperty("hooks").EnumerateArray()).ToArray();
+		Assert.Contains(commands, hook => hook.GetProperty("command").GetString() == AgentHookInstaller.BuildCodexCommand(5555));
+		Assert.Contains(commands, hook => hook.GetProperty("command").GetString() == "echo keep-me");
+		Assert.DoesNotContain(commands, hook => hook.GetProperty("command").GetString() == legacyCommand);
+
+		string custom = original.Replace("\"timeout\": 3", "\"timeout\": 4", StringComparison.Ordinal);
+		Assert.False(AgentHookInstaller.HasCodexHooks(custom));
 	}
 }

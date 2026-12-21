@@ -93,6 +93,11 @@ internal static class AgentHookStandardJson
 		return new JsonObject { ["type"] = "command", ["command"] = command, ["timeout"] = 3 };
 	}
 
+	private static JsonObject CreateLegacyCodexHook(int port)
+	{
+		return new JsonObject { ["type"] = "command", ["command"] = AgentHookCommands.BuildLegacyCodexCommand(port), ["timeout"] = 3 };
+	}
+
 	private static JsonObject CreateAntigravityBlock(int port)
 	{
 		return new JsonObject
@@ -125,8 +130,10 @@ internal static class AgentHookStandardJson
 			if (hook[field] is not JsonValue target || !target.TryGetValue(out value))
 				return false;
 		}
-		return value != null && AgentHookCommands.TryReadPort(value, out port) && HasIntegerTimeout(hook)
-			&& JsonNode.DeepEquals(hook, CreateHook(agent, port));
+		if (value == null || !AgentHookCommands.TryReadPort(value, out port) || !HasIntegerTimeout(hook))
+			return false;
+		return JsonNode.DeepEquals(hook, CreateHook(agent, port))
+			|| (agent == AgentKind.Codex && JsonNode.DeepEquals(hook, CreateLegacyCodexHook(port)));
 	}
 
 	// DeepEquals alone treats 3.0 and 3 as the same number.

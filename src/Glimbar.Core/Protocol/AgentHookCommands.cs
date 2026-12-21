@@ -50,6 +50,12 @@ internal static class AgentHookCommands
 
 	internal static string BuildCodexCommand(int port)
 	{
+		// Codex appends its own PowerShell exit wrapper; the trailing semicolon and exit keep an offline endpoint silent.
+		return BuildLegacyCodexCommand(port) + "; exit 0;";
+	}
+
+	internal static string BuildLegacyCodexCommand(int port)
+	{
 		return "curl.exe -s -m 2 --data-binary \"@-\" \"" + BuildAgentUrl(port, AgentKind.Codex) + "\"";
 	}
 
