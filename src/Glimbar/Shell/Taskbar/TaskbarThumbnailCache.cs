@@ -25,6 +25,8 @@ internal sealed class TaskbarThumbnailCache
 
 	private const int MaxCachedWindows = 8;
 	private const int CaptureMaxWidth = 480;
+	private const int VisibleChannelLevel = 24;
+	private const int MinimumVisiblePercent = 2;
 	private const double ForegroundSettleSeconds = 0.7;
 	private const double ForegroundRefreshIntervalSeconds = 15.0;
 	private readonly Dictionary<nint, SKImage> _imagesByWindow = new();
@@ -151,7 +153,7 @@ internal sealed class TaskbarThumbnailCache
 				&& ShellWin32Interop.IsWindow(hwnd) && !Win32NativeApi.IsIconic(hwnd) && Win32NativeApi.IsWindowVisible(hwnd))
 			{
 				picture = AltTabRingController.CaptureWindowImage(hwnd, CaptureMaxWidth, DwmThumbnailSession.FrameBorderInset);
-				if (picture != null && AltTabRingController.IsNearlyUniformImage(picture))
+				if (picture != null && (AltTabRingController.IsNearlyUniformImage(picture) || IsMostlyBlankImage(picture)))
 				{
 					picture.Dispose();
 					picture = null;
@@ -247,6 +249,27 @@ internal sealed class TaskbarThumbnailCache
 		return ((ulong)Win32NativeApi.GetWindowLongPtr(hwnd, -20) & 0x200000UL) != 0
 			&& Win32NativeApi.GetWindowThreadProcessId(hwnd, out var processId) != 0
 			&& processId != (uint)Environment.ProcessId;
+	}
+
+	// PrintWindow on a DirectComposition window that has not painted yet can return a black client
+	// area with only the rounded frame highlights drawn. Sparse grid sampling misses those corners,
+	// so count every pixel: a real window shows far more than a sliver of visible content.
+	internal static bool IsMostlyBlankImage(SKImage image)
+	{
+		using SKPixmap pixels = image.PeekPixels();
+		if (pixels == null)
+			return false;
+		long visible = 0;
+		for (int y = 0; y < pixels.Height; y++)
+		{
+			for (int x = 0; x < pixels.Width; x++)
+			{
+				SKColor color = pixels.GetPixelColor(x, y);
+				if (Math.Max(color.Red, Math.Max(color.Green, color.Blue)) >= VisibleChannelLevel)
+					visible++;
+			}
+		}
+		return visible * 100 < (long)pixels.Width * pixels.Height * MinimumVisiblePercent;
 	}
 
 	private static uint GetLastInputTick()

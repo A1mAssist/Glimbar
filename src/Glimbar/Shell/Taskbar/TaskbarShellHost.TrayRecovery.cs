@@ -346,20 +346,20 @@ internal sealed partial class TaskbarShellHost
 				AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeTrayHistory(missed)}: a live tray item already owns that identity");
 				continue;
 			}
-			BitmapFrame? bitmapFrame = DecodeTrayIcon(record);
+			BitmapFrame? bitmapFrame = DecodeRestoredTrayIcon(record, missed.ExecutablePath, out string iconSource);
 			if (bitmapFrame != null)
 			{
 				string guid = record.Id == Guid.Empty ? "none" : record.Id.ToString("D");
 				if (existing != null)
 				{
 					ApplyRestoredTrayIcon(existing, window, record, click, missed.ExecutablePath, bitmapFrame);
-					AppLogger.Log($"Taskbar: the tray icon of {GetDisplayFileName(missed.ExecutablePath)} was refreshed from Windows' tray history (path={missed.ExecutablePath}, UID={record.Number}, GUID={guid}, snapshot=yes, callback=0x{click.Message:X})");
+					AppLogger.Log($"Taskbar: the tray icon of {GetDisplayFileName(missed.ExecutablePath)} was refreshed from Windows' tray history (path={missed.ExecutablePath}, UID={record.Number}, GUID={guid}, snapshot=yes, icon={iconSource}, callback=0x{click.Message:X})");
 				}
 				else
 				{
 					NotifyIcon icon = new NotifyIcon(notificationArea, window);
 					ApplyRestoredTrayIcon(icon, window, record, click, missed.ExecutablePath, bitmapFrame);
-					AppLogger.Log($"Taskbar: the tray icon of {GetDisplayFileName(missed.ExecutablePath)} was in Windows' tray only; restored with clicks (path={missed.ExecutablePath}, UID={record.Number}, GUID={guid}, snapshot=yes, callback=0x{click.Message:X}, historyRecords={missed.Candidate.HistoryRecordCount}, deduplicated={missed.Candidate.HistoryRecordCount > 1})");
+					AppLogger.Log($"Taskbar: the tray icon of {GetDisplayFileName(missed.ExecutablePath)} was in Windows' tray only; restored with clicks (path={missed.ExecutablePath}, UID={record.Number}, GUID={guid}, snapshot=yes, icon={iconSource}, callback=0x{click.Message:X}, historyRecords={missed.Candidate.HistoryRecordCount}, deduplicated={missed.Candidate.HistoryRecordCount > 1})");
 					notificationArea.TrayIcons.Add(icon);
 				}
 			}
@@ -490,19 +490,34 @@ internal sealed partial class TaskbarShellHost
 		return $"\"{missed.ExecutablePath}\" (UID={record.Number}, GUID={guid}, snapshot={(record.Picture is { Length: > 0 } ? "yes" : "no")}, historyRecords={missed.Candidate.HistoryRecordCount}, deduplicated={missed.Candidate.HistoryRecordCount > 1})";
 	}
 
-	private static BitmapFrame? DecodeTrayIcon(TrayRecord record)
+	private BitmapFrame? DecodeRestoredTrayIcon(TrayRecord record, string executablePath, out string iconSource)
+	{
+		byte[]? kept = _trayIconPictures.Find(record.Key, executablePath);
+		if (kept != null)
+		{
+			BitmapFrame? cached = DecodeTrayPicture(kept, "Glimbar's kept picture of " + record.ProcessName + "'s tray icon could not be read");
+			if (cached != null)
+			{
+				iconSource = "cache";
+				return cached;
+			}
+		}
+		iconSource = "snapshot";
+		return DecodeTrayPicture(record.Picture, "Windows' picture of " + record.ProcessName + "'s tray icon could not be read");
+	}
+
+	private static BitmapFrame? DecodeTrayPicture(byte[]? picture, string failureMessage)
 	{
 		try
 		{
-			byte[] picture = record.Picture ?? throw new ArgumentNullException("buffer");
-			using MemoryStream bitmapStream = new MemoryStream(picture);
+			using MemoryStream bitmapStream = new MemoryStream(picture ?? throw new ArgumentNullException("buffer"));
 			BitmapFrame bitmapFrame = BitmapFrame.Create(bitmapStream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
 			bitmapFrame.Freeze();
 			return bitmapFrame;
 		}
 		catch (Exception exception) when (exception is NotSupportedException or FileFormatException or ArgumentException or IOException or COMException)
 		{
-			AppLogger.Log("Taskbar: Windows' picture of " + record.ProcessName + "'s tray icon could not be read: " + exception.Message);
+			AppLogger.Log("Taskbar: " + failureMessage + ": " + exception.Message);
 			return null;
 		}
 	}

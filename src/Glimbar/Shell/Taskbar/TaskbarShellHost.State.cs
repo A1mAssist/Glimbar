@@ -603,6 +603,8 @@ internal sealed partial class TaskbarShellHost
 			{
 				trayProcessId = cachedProcess.ProcessId;
 			}
+			if (image != null && !_restoredTrayIcons.Contains(trayIcon))
+				_trayIconPictures.RememberLive(trayIcon, image, trayProcessId);
 			icons.Add(new TrayIconState(GetTrayIconId(trayIcon), TrayIconTitleResolver.Resolve(trayIcon.Title, trayIcon.Path), image, visible, trayProcessId) { PreferenceKey = key });
 		}
 		TrayIconVisibilityReader.SortByWindowsOrder(icons, _trayVisibility.OrderByKey, static icon => icon.PreferenceKey);
