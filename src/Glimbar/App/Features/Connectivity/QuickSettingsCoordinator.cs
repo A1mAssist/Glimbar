@@ -417,10 +417,11 @@ internal sealed class QuickSettingsCoordinator
 		// The taskbar already shows the input language while it is on screen; only announce in the island when it is hidden.
 		bool showHud = hudEnabled && !_taskbarOverlays.HasVisibleTaskbarOverlay();
 		if (_lastInputSwitch is { } previous && showHud && InputSwitchNotice.TryDescribe(previous, state, layoutName, cultureKnown,
-			sameWindow && sameForeground, out string text))
+			sameWindow && sameForeground, out InputSwitchDescription notice))
 		{
-			AppLogger.Log($"Input switch: {text}; layout 0x{previous.LayoutId:X8}->0x{state.LayoutId:X8}, mode {previous.ChineseMode?.ToString() ?? "?"}->{state.ChineseMode?.ToString() ?? "?"} (raw {snapshot.ChineseMode?.ToString() ?? "?"}, fresh {snapshot.ModeFresh}), window 0x{snapshot.Window:X}, sameWindow={sameWindow}, sameForeground={sameForeground}");
-			_hud.Show(HudKind.InputSwitch, _hudSeconds, text);
+			string logText = notice.Badge.Length > 0 && notice.Text.Length > 0 ? notice.Badge + " · " + notice.Text : notice.Badge + notice.Text;
+			AppLogger.Log($"Input switch: {logText}; layout 0x{previous.LayoutId:X8}->0x{state.LayoutId:X8}, mode {previous.ChineseMode?.ToString() ?? "?"}->{state.ChineseMode?.ToString() ?? "?"} (raw {snapshot.ChineseMode?.ToString() ?? "?"}, fresh {snapshot.ModeFresh}), window 0x{snapshot.Window:X}, sameWindow={sameWindow}, sameForeground={sameForeground}");
+			_hud.Show(HudKind.InputSwitch, _hudSeconds, notice.Text, notice.Badge);
 		}
 		_lastInputSwitch = state;
 		_lastInputSwitchWindow = snapshot.Window;

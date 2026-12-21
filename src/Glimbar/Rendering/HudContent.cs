@@ -30,6 +30,8 @@ public record struct HudContent(HudKind kind, VolumeSnapshot volume, PowerSnapsh
 
 	public int StackCount { get; set; } = stackCount;
 
+	public string InputBadge { get; set; } = "";
+
 	public void Deconstruct(
 		out HudKind kind,
 		out VolumeSnapshot volume,

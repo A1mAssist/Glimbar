@@ -36,7 +36,7 @@ internal sealed partial class AgentsPainter
 
 	internal void DrawAgentAvatar(SKCanvas canvas, SKRect rect, AgentSession session, bool isCompact, float opacity, bool showCheck)
 	{
-		SKColor agentColor = GetAgentSessionColor(session);
+		SKColor agentColor = ResolveAgentColorForTheme(GetAgentSessionColor(session));
 		float cornerRadius = rect.Width * 0.3f;
 		float tileAlpha = 48f;
 		bool working = session.State == AgentState.Working;
@@ -149,6 +149,7 @@ internal sealed partial class AgentsPainter
 
 	internal void DrawAgentBrandGlyph(SKCanvas canvas, AgentKind kind, float centerX, float centerY, float size, SKColor color)
 	{
+		color = ResolveAgentColorForTheme(color);
 		Lazy<(SKPath Path, SKRect Bounds)>? source = kind switch
 		{
 			AgentKind.Claude => _claudeLogo,
@@ -188,6 +189,7 @@ internal sealed partial class AgentsPainter
 
 	private void DrawAgentGlyph(SKCanvas canvas, AgentKind kind, float centerX, float centerY, SKColor color, float opacity, float scale, string label = "")
 	{
+		color = ResolveAgentColorForTheme(color);
 		SKColor ink = color.WithAlpha((byte)((float)(int)color.Alpha * opacity));
 		switch (kind)
 		{

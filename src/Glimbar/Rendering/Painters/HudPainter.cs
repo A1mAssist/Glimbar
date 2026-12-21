@@ -78,7 +78,7 @@ internal sealed class HudPainter(
 				DrawUsbHud(canvas, bounds, opacity, hud.Message);
 				break;
 			case HudKind.InputSwitch:
-				DrawInputSwitchHud(canvas, bounds, opacity, hud.Message);
+				DrawInputSwitchHud(canvas, bounds, opacity, hud);
 				break;
 			default:
 				DrawBatteryHud(canvas, bounds, opacity, hud);
@@ -237,14 +237,36 @@ internal sealed class HudPainter(
 		DrawText(canvas, EllipsizeText(message, _bodyFont, bounds.Right - 16f - (iconX + 20f)), iconX + 20f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
 	}
 
-	private void DrawInputSwitchHud(SKCanvas canvas, SKRect bounds, float opacity, string message)
+	private void DrawInputSwitchHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)
 	{
 		byte alpha = (byte)(255f * opacity);
 		float midY = bounds.MidY;
 		float iconX = bounds.Left + 24f;
-		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Type, iconX, midY, 20f, GetAccentColor().WithAlpha(alpha));
+		if (hud.InputBadge.Length == 0)
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Type, iconX, midY, 20f, GetAccentColor().WithAlpha(alpha));
+		else
+			DrawInputBadge(canvas, iconX, midY, hud.InputBadge, alpha);
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
-		DrawText(canvas, EllipsizeText(message, _bodyFont, bounds.Right - 16f - (iconX + 20f)), iconX + 20f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
+		DrawText(canvas, EllipsizeText(hud.Message, _bodyFont, bounds.Right - 16f - (iconX + 20f)), iconX + 20f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
+	}
+
+	private void DrawInputBadge(SKCanvas canvas, float centerX, float centerY, string badge, byte alpha)
+	{
+		const float size = 20.2f;
+		SKRect bounds = SKRect.Create(centerX - size / 2f, centerY - size / 2f, size, size);
+		SKColor accent = GetAccentColor();
+		_hairlineStrokePaint.StrokeWidth = 1.8f;
+		_hairlineStrokePaint.Color = accent.WithAlpha(alpha);
+		canvas.DrawRect(bounds, _hairlineStrokePaint);
+
+		// Reuse the 16px title face at badge sizes instead of allocating fonts per frame.
+		float scale = badge.Length == 1 ? 0.78f : 0.44f;
+		_textPaint.Color = accent.WithAlpha(alpha);
+		canvas.Save();
+		canvas.Translate(centerX, centerY);
+		canvas.Scale(scale, scale);
+		DrawText(canvas, badge, 0f, 6f, SKTextAlign.Center, _titleFont, _textPaint);
+		canvas.Restore();
 	}
 
 	private void DrawBluetoothHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)

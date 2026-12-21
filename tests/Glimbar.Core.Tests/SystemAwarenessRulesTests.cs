@@ -49,10 +49,12 @@ public sealed class SystemAwarenessRulesTests
 	{
 		var start = new InputSwitchState(0x08040804, false, true);
 		var mode = new InputSwitchState(0x08040804, true, true);
-		Assert.True(InputSwitchNotice.TryDescribe(start, mode, "Chinese (Simplified, China)", true, true, out string modeText));
-		Assert.Equal("中 · Chinese (Simplified, China)", modeText);
-		Assert.True(InputSwitchNotice.TryDescribe(mode, start, "微软拼音", true, true, out string imeModeText));
-		Assert.Equal("英 · 微软拼音", imeModeText);
+		Assert.True(InputSwitchNotice.TryDescribe(start, mode, "Chinese (Simplified, China)", true, true, out var modeNotice));
+		Assert.Equal("Chinese (Simplified, China)", modeNotice.Text);
+		Assert.Equal("中", modeNotice.Badge);
+		Assert.True(InputSwitchNotice.TryDescribe(mode, start, "微软拼音", true, true, out var imeModeNotice));
+		Assert.Equal("微软拼音", imeModeNotice.Text);
+		Assert.Equal("英", imeModeNotice.Badge);
 		Assert.False(InputSwitchNotice.TryDescribe(start, start, "Chinese (Simplified, China)", true, true, out _));
 		Assert.False(InputSwitchNotice.TryDescribe(start, mode, "Chinese (Simplified, China)", true, false, out _));
 		var unknown = new InputSwitchState(0x08040804, null, true);
@@ -60,8 +62,30 @@ public sealed class SystemAwarenessRulesTests
 		Assert.False(InputSwitchNotice.TryDescribe(unknown, start, "微软拼音", true, true, out _));
 		Assert.False(InputSwitchNotice.TryDescribe(mode, unknown, "微软拼音", true, true, out _));
 		var other = new InputSwitchState(0x04090409, null, false);
-		Assert.True(InputSwitchNotice.TryDescribe(mode, other, "English (United States)", true, true, out string layoutText));
-		Assert.Equal("English (United States)", layoutText);
+		Assert.True(InputSwitchNotice.TryDescribe(mode, other, "English (United States)", true, true, out var layoutNotice));
+		Assert.Equal("English (United States)", layoutNotice.Text);
+		Assert.Equal("ENG", layoutNotice.Badge);
+	}
+
+	[Fact]
+	public void InputSwitchBadgeUsesLanguageCodeAndLeavesUnknownChineseModeForFallback()
+	{
+		var english = new InputSwitchState(0x04090409, null, false);
+		var japanese = new InputSwitchState(0x04110411, null, false);
+		Assert.True(InputSwitchNotice.TryDescribe(english, japanese, "Japanese (Japan)", true, true, out var japaneseNotice));
+		Assert.Equal("Japanese (Japan)", japaneseNotice.Text);
+		Assert.Equal("JPN", japaneseNotice.Badge);
+
+		var chinesePending = new InputSwitchState(0x08040804, null, true);
+		Assert.True(InputSwitchNotice.TryDescribe(english, chinesePending, "微软拼音", true, true, out var pendingNotice));
+		Assert.Equal("微软拼音", pendingNotice.Text);
+		Assert.Equal("", pendingNotice.Badge);
+
+		var bareMode = new InputSwitchState(0x08040804, true, true);
+		var modeOff = new InputSwitchState(0x08040804, false, true);
+		Assert.True(InputSwitchNotice.TryDescribe(modeOff, bareMode, "", false, true, out var bareNotice));
+		Assert.Equal("", bareNotice.Text);
+		Assert.Equal("中", bareNotice.Badge);
 	}
 
 	[Fact]

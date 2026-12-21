@@ -12,19 +12,19 @@ namespace Glimbar.Rendering.Painters;
 internal sealed partial class AgentsPainter(IIslandPaintContext context) : IslandPainterBase(context)
 {
 	private static readonly SKColor _claudeOrange = new(217, 119, 87);
-	private static readonly SKColor _codexGreen = new(16, 163, 127);
+	private static readonly SKColor _codexWhite = new(255, 255, 255);
 	private static readonly SKColor _customAgentPurple = new(191, 90, 242);
-	private static readonly SKColor _antigravityBlue = new(66, 133, 244);
-	private static readonly SKColor _ohMyPiRose = new(244, 114, 182);
-	private static readonly SKColor _piTeal = new(45, 212, 191);
-	private static readonly SKColor _kikiCoral = new(248, 113, 113);
+	private static readonly SKColor _antigravityBlue = new(49, 134, 255);
+	private static readonly SKColor _ohMyPiMagenta = new(248, 79, 204);
+	private static readonly SKColor _piCoral = new(228, 138, 122);
+	private static readonly SKColor _kikiRust = new(200, 64, 26);
 	private static readonly SKColor _deepSeekIndigo = new(77, 107, 254);
-	private static readonly SKColor _openCodeGold = new(230, 180, 80);
-	private static readonly SKColor _zCodeLavender = new(167, 139, 250);
-	private static readonly SKColor _geminiBlue = new(129, 140, 248);
-	private static readonly SKColor _copilotSlate = new(148, 163, 184);
-	private static readonly SKColor _qwenViolet = new(192, 132, 252);
-	private static readonly SKColor _kimiCodeSky = new(56, 189, 248);
+	private static readonly SKColor _openCodeMono = new(241, 236, 236);
+	private static readonly SKColor _zCodeWhite = new(255, 255, 255);
+	private static readonly SKColor _geminiBlue = new(71, 150, 228);
+	private static readonly SKColor _copilotGreen = new(15, 191, 62);
+	private static readonly SKColor _qwenBlue = new(8, 45, 255);
+	private static readonly SKColor _kimiCodeBlue = new(10, 122, 255);
 	private static readonly SKColor[] _customAgentPalette =
 	[
 		new(90, 200, 250),
@@ -193,7 +193,7 @@ internal sealed partial class AgentsPainter(IIslandPaintContext context) : Islan
 		for (int index = 0; index < kinds.Length; index++)
 		{
 			SKRect iconBounds = SKRect.Create(left + (float)index * spacing, iconsY - 14f, 28f, 28f);
-			SKColor agentColor = GetAgentKindColor(kinds[index]);
+			SKColor agentColor = ResolveAgentColorForTheme(GetAgentKindColor(kinds[index]));
 			_fillPaint.Color = agentColor.WithAlpha((byte)(36f * opacity));
 			DrawRoundRect(canvas, iconBounds, ScaleByPanelFactor(8.5f), _fillPaint);
 			DrawAgentGlyph(canvas, kinds[index], iconBounds.MidX, iconBounds.MidY, agentColor.WithAlpha(176), opacity, 1f, "");
@@ -267,21 +267,27 @@ internal sealed partial class AgentsPainter(IIslandPaintContext context) : Islan
 	internal static SKColor GetAgentKindColor(AgentKind kind) => kind switch
 	{
 		AgentKind.Claude => _claudeOrange,
-		AgentKind.Codex => _codexGreen,
+		AgentKind.Codex => _codexWhite,
 		AgentKind.Antigravity => _antigravityBlue,
-		AgentKind.OhMyPi => _ohMyPiRose,
-		AgentKind.Pi => _piTeal,
-		AgentKind.Kiki => _kikiCoral,
+		AgentKind.OhMyPi => _ohMyPiMagenta,
+		AgentKind.Pi => _piCoral,
+		AgentKind.Kiki => _kikiRust,
 		AgentKind.Gemini => _geminiBlue,
-		AgentKind.Copilot => _copilotSlate,
-		AgentKind.QwenCode => _qwenViolet,
-		AgentKind.KimiCode => _kimiCodeSky,
+		AgentKind.Copilot => _copilotGreen,
+		AgentKind.QwenCode => _qwenBlue,
+		AgentKind.KimiCode => _kimiCodeBlue,
 		AgentKind.DeepSeekHarness => _deepSeekIndigo,
-		AgentKind.OpenCode => _openCodeGold,
-		AgentKind.ZCode => _zCodeLavender,
+		AgentKind.OpenCode => _openCodeMono,
+		AgentKind.ZCode => _zCodeWhite,
 		AgentKind.Custom => _customAgentPalette[0],
 		_ => _customAgentPurple,
 	};
+
+	// Monochrome marks flip to dark ink on the pure-white surface.
+	private SKColor ResolveAgentColorForTheme(SKColor color) =>
+		Theme.LightSurface && color.Red >= 235 && color.Green >= 235 && color.Blue >= 235
+			? GetForegroundColor().WithAlpha(color.Alpha)
+			: color;
 
 	private static SKColor GetAgentSessionColor(AgentSession session)
 	{

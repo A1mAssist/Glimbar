@@ -19,6 +19,7 @@ internal sealed class HudCoordinator : IDisposable
 	private readonly List<Timer> _hudTimers = new();
 	private HudKind _hudKind;
 	private string _hudMessage = "";
+	private string _hudInputBadge = "";
 	private double _hudVisibleUntil = -1.0;
 	private HudRequest? _hudRequest;
 
@@ -42,6 +43,8 @@ internal sealed class HudCoordinator : IDisposable
 
 	internal string Message => _hudMessage;
 
+	internal string InputBadge => _hudInputBadge;
+
 	internal double VisibleUntil => _hudVisibleUntil;
 
 	internal bool HasPending(HudKind kind) => Volatile.Read(ref _hudRequest)?.Kind == kind;
@@ -56,13 +59,15 @@ internal sealed class HudCoordinator : IDisposable
 	internal bool CanShowReminder(double nowSeconds) =>
 		_hudKind != HudKind.Reminder && _hudVisibleUntil <= nowSeconds && Volatile.Read(ref _hudRequest) is null;
 
-	internal void Show(HudKind kind, float scale, string text = "")
+	internal void Show(HudKind kind, float scale, string text = "") => Show(kind, scale, text, "");
+
+	internal void Show(HudKind kind, float scale, string text, string inputBadge)
 	{
 		if (kind is not (HudKind.Volume or HudKind.Brightness))
 		{
 			scale = SettingValueCoercion.CoerceScale(scale, _settingsStore.Current.LongerNotices);
 		}
-		Interlocked.Exchange(ref _hudRequest, new HudRequest(kind, scale, text));
+		Interlocked.Exchange(ref _hudRequest, new HudRequest(kind, scale, text, inputBadge));
 		_display.InvalidateIsland();
 	}
 
@@ -80,6 +85,7 @@ internal sealed class HudCoordinator : IDisposable
 
 		_hudKind = request.Kind;
 		_hudMessage = request.Message;
+		_hudInputBadge = request.InputBadge;
 		_hudVisibleUntil = _uptimeStopwatch.Elapsed.TotalSeconds + request.Seconds;
 		_redraw.Request();
 	}
@@ -145,5 +151,5 @@ internal sealed class HudCoordinator : IDisposable
 		}
 	}
 
-	private sealed record HudRequest(HudKind Kind, float Seconds, string Message);
+	private sealed record HudRequest(HudKind Kind, float Seconds, string Message, string InputBadge);
 }

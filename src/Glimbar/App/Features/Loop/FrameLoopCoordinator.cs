@@ -914,6 +914,9 @@ internal sealed class FrameLoopCoordinator
 		var notices = _notifications.HudNotices;
 		return new HudContent(_hud.Kind, _audio.VolumeSnapshot, _power.Snapshot,
 			_displayBrightnessController.Snapshot, _connectivity.ConnectedBluetoothDevice, notices.Current, message,
-			_clipboard.ScreenColour, _quickSettings.LastLockChange, notices.Index, notices.Count);
+			_clipboard.ScreenColour, _quickSettings.LastLockChange, notices.Index, notices.Count)
+		{
+			InputBadge = _hud.InputBadge
+		};
 	}
 }
