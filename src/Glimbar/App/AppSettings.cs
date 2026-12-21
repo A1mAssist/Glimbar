@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Diagnostics;
+using Glimbar.Core.Motion;
 using Glimbar.Core.UiSupport;
 using Glimbar.Core.Updates;
 using Glimbar.Core.Widgets;
@@ -42,6 +43,9 @@ public sealed partial record AppSettings
 	public bool ShowBatteryHud { get; set; } = true;
 	public bool ShowBluetoothHud { get; set; } = true;
 	public bool ShowLockKeysHud { get; set; } = true;
+	public bool ShowPeripheralLowBatteryHud { get; set; } = true;
+	public bool ShowUsbHud { get; set; } = true;
+	public bool ShowInputSwitchHud { get; set; } = true;
 	public bool ProcessorDrawing { get; set; }
 	public bool CardDrawing { get; set; }
 
@@ -57,6 +61,13 @@ public sealed partial record AppSettings
 
 	// Notifications and onboarding
 	public bool NoticeClockTime { get; set; }
+	public bool WindowsNotificationMirror { get; set; }
+	public bool WindowsNotificationTakeover { get; set; }
+	public bool WindowsNotificationHideBody { get; set; }
+	public IReadOnlyList<string> WindowsNotificationBlockedApps { get; set; } = [];
+	public bool NotificationsInFullscreen { get; set; }
+	// Reads only the taskbar flashing state, so it works without Windows notification permission.
+	public bool TaskbarFlashAlerts { get; set; } = true;
 	public bool HasSeenWelcome { get; set; }
 	public bool HasSeenExclusiveHint { get; set; }
 
@@ -103,9 +114,13 @@ public sealed partial record AppSettings
 	public int EdgeMargin { get; set; } = 24;
 	public int TopGap { get; set; } = DefaultTopGap;
 	public float TopGapDip => Math.Clamp(TopGap, MinTopGap, MaxTopGap);
+	public int HorizontalPosition { get; set; } = 50;
+	public int HorizontalPositionPercent => Math.Clamp(HorizontalPosition, 0, 100);
 	public int SidePosition { get; set; } = 50;
 	public int SidePositionPercent => Math.Clamp(SidePosition, 0, 100);
 	public bool AllMonitors { get; set; }
+	public IReadOnlyDictionary<string, IslandMonitorPlacement> MonitorPlacements { get; set; }
+		= new Dictionary<string, IslandMonitorPlacement>(StringComparer.OrdinalIgnoreCase);
 
 	// Taskbar and Start
 	public bool HideTaskbar { get; set; }
@@ -138,6 +153,11 @@ public sealed partial record AppSettings
 	// Display, interaction and media
 	public string Monitor { get; set; } = "";
 	public int HoverDelayMs { get; set; } = 150;
+	public int SlimHoverDelayMs { get; set; } = 400;
+	public int OverlayHoverDelayMs { get; set; } = 600;
+	public bool MinimalStrip { get; set; }
+	public bool OledPixelShift { get; set; }
+	public bool AvoidWindowControls { get; set; } = true;
 	public bool HiddenUntilHover { get; set; }
 	public bool ShowMediaWhenHidden { get; set; }
 	public bool ReverseIslandScroll { get; set; }

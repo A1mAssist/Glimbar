@@ -92,6 +92,8 @@ internal static class SystemActionService
 
 	private const int WtsSessionStateLock = 0;
 
+	private const int WtsInfoExLevel = 1;
+
 	private const int SessionFlagsOffset = 16;
 
 	private const uint WtsCurrentSession = uint.MaxValue;
@@ -200,17 +202,17 @@ internal static class SystemActionService
 
 	public static bool IsSessionLocked()
 	{
-		if (!WTSQuerySessionInformationW(0, uint.MaxValue, 25, out var sessionInfo, out var sessionInfoBytes))
+		if (!WTSQuerySessionInformationW(0, WtsCurrentSession, WtsSessionInfoEx, out var sessionInfo, out var sessionInfoBytes))
 		{
 			return false;
 		}
 		try
 		{
-			if (sessionInfoBytes < 20 || Marshal.ReadInt32(sessionInfo) != 1)
+			if (sessionInfoBytes < 20 || Marshal.ReadInt32(sessionInfo) != WtsInfoExLevel)
 			{
 				return false;
 			}
-			return Marshal.ReadInt32(sessionInfo, 16) == 0;
+			return Marshal.ReadInt32(sessionInfo, SessionFlagsOffset) == WtsSessionStateLock;
 		}
 		finally
 		{

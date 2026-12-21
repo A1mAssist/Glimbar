@@ -7,6 +7,10 @@ namespace Glimbar.Platform.Interop;
 
 internal sealed class GpuTemperatureReader : IDisposable
 {
+	internal readonly record struct GpuAdapterPerformance(float? TemperatureCelsius, float? PowerPercent, int? FanRpm);
+
+	private readonly record struct AdapterState(uint Handle, long Luid, long DedicatedVideoMemory);
+
 	public struct GpuAdapterLuid
 	{
 		public uint LowPart;
@@ -64,7 +68,7 @@ internal sealed class GpuTemperatureReader : IDisposable
 
 	private const int AdapterPerformanceData = 62;
 
-	private readonly List<(uint Handle, long Luid)> _adapters = new List<(uint, long)>();
+	private readonly List<AdapterState> _adapters = new List<AdapterState>();
 
 	private bool _initialized;
 
@@ -81,20 +85,71 @@ internal sealed class GpuTemperatureReader : IDisposable
 			foreach (var adapter in _adapters)
 			{
 				if (adapter.Luid == requestedLuid)
-					return ReadTemperature(adapter.Handle);
+					return TryQueryPerformance(adapter.Handle, out var requestedPerformance, out _) ? requestedPerformance.TemperatureTenths : 0uL;
 			}
 		}
 		ulong maxTemperature = 0uL;
 		foreach (var adapter in _adapters)
 		{
-			maxTemperature = Math.Max(maxTemperature, ReadTemperature(adapter.Handle));
+			if (TryQueryPerformance(adapter.Handle, out var performance, out _))
+				maxTemperature = Math.Max(maxTemperature, performance.TemperatureTenths);
 		}
 		return maxTemperature;
 	}
 
-	private ulong ReadTemperature(uint adapterHandle)
+	public GpuAdapterPerformance ReadPerformance(long? adapterLuid = null)
 	{
-		GpuAdapterPerfData performance = default;
+		if (!_initialized)
+			OpenAdapters();
+		GpuAdapterPerfData? selected = null;
+		foreach (AdapterState adapter in _adapters)
+		{
+			if (adapterLuid is long requested && adapter.Luid != requested)
+				continue;
+			if (!TryQueryPerformance(adapter.Handle, out GpuAdapterPerfData performance, out _))
+				continue;
+			if (adapterLuid is long)
+				return DecodePerformance(performance);
+			if (selected is null || performance.TemperatureTenths > selected.Value.TemperatureTenths)
+				selected = performance;
+		}
+		return selected is { } value ? DecodePerformance(value) : default;
+	}
+
+	public long? ReadDedicatedMemoryBytes(long? adapterLuid = null)
+	{
+		if (!_initialized)
+			OpenAdapters();
+		if (adapterLuid is long requested)
+		{
+			foreach (AdapterState adapter in _adapters)
+			{
+				if (adapter.Luid == requested)
+					return adapter.DedicatedVideoMemory > 0 ? adapter.DedicatedVideoMemory : null;
+			}
+			return null;
+		}
+		long capacity = 0;
+		foreach (AdapterState adapter in _adapters)
+			capacity = Math.Max(capacity, adapter.DedicatedVideoMemory);
+		return capacity > 0 ? capacity : null;
+	}
+
+	private static GpuAdapterPerformance DecodePerformance(in GpuAdapterPerfData performance)
+	{
+		float? temperature = performance.TemperatureTenths is > 0u and <= 1500u
+			? performance.TemperatureTenths / 10f : null;
+		// D3DKMT_ADAPTER_PERFDATA reports power in tenths of a percentage.
+		float? power = performance.Power is > 0u and <= 1000u
+			? performance.Power / 10f : null;
+		int? fan = performance.FanRpm is > 0u and <= 20000u
+			? (int)performance.FanRpm : null;
+		return new GpuAdapterPerformance(temperature, power, fan);
+	}
+
+	private bool TryQueryPerformance(uint adapterHandle, out GpuAdapterPerfData performance, out int status)
+	{
+		performance = default;
 		int size = Marshal.SizeOf<GpuAdapterPerfData>();
 		nint buffer = Marshal.AllocHGlobal(size);
 		try
@@ -107,16 +162,25 @@ internal sealed class GpuTemperatureReader : IDisposable
 				Data = buffer,
 				Size = (uint)size
 			};
-			int status = D3DKMTQueryAdapterInfo(ref query);
+			status = D3DKMTQueryAdapterInfo(ref query);
 			if (status == 0)
 			{
 				performance = Marshal.PtrToStructure<GpuAdapterPerfData>(buffer);
 			}
 			if (_reportedAdapters.Add(adapterHandle))
 			{
-				PlatformLog.Log($"GPU temperature: adapter {adapterHandle} (LUID 0x{_adapters.Find(((uint Handle, long Luid) adapter) => adapter.Handle == adapterHandle).Luid:X}) answers 0x{status:X8}, {(double)performance.TemperatureTenths / 10.0:0.0} °C, fan {performance.FanRpm} rpm");
+				long luid = 0;
+				foreach (AdapterState adapter in _adapters)
+				{
+					if (adapter.Handle == adapterHandle)
+					{
+						luid = adapter.Luid;
+						break;
+					}
+				}
+				PlatformLog.Log($"GPU sensor: adapter {adapterHandle} (LUID 0x{luid:X}) answers 0x{status:X8}, {(double)performance.TemperatureTenths / 10.0:0.0} °C, power {performance.Power / 10.0:0.0}%, fan {performance.FanRpm} rpm");
 			}
-			return (status == 0) ? performance.TemperatureTenths : 0u;
+			return status == 0;
 		}
 		finally
 		{
@@ -149,7 +213,7 @@ internal sealed class GpuTemperatureReader : IDisposable
 						long adapterLuid = (long)(((ulong)(uint)description.Luid.HighPart << 32) | description.Luid.LowPart);
 						if (D3DKMTOpenAdapterFromLuid(ref openRequest) == 0)
 						{
-							_adapters.Add((openRequest.Handle, adapterLuid));
+							_adapters.Add(new AdapterState(openRequest.Handle, adapterLuid, (long)description.DedicatedVideoMemory));
 						}
 					}
 				}

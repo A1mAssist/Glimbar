@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using Glimbar.App;
+using Glimbar.Core.Motion;
 using Glimbar.Core.UiSupport;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Windows;

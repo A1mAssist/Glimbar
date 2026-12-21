@@ -4,7 +4,8 @@ using System.Linq;
 namespace Glimbar.Platform.Interop;
 
 // Accessed under KeyboardLayoutService.InputModeSync. A focus change does not
-// publish an empty intermediate state while its asynchronous read is pending.
+// publish an empty intermediate state while its asynchronous read is pending;
+// ModeFresh tells the HUD whether the visible mode was observed for this target.
 internal sealed class KeyboardInputModeCache
 {
 	private const long ValidMilliseconds = 1500;
@@ -12,6 +13,7 @@ internal sealed class KeyboardInputModeCache
 	private readonly Dictionary<(nint Window, long Layout), (bool Mode, long Expires)> _modes = new();
 	private readonly Dictionary<long, bool> _profiles = new();
 	private (nint Window, long Layout) _target;
+	private (nint Window, long Layout) _modeTarget;
 	private bool? _mode;
 	private long _expires;
 	private Request? _pendingRead;
@@ -28,11 +30,13 @@ internal sealed class KeyboardInputModeCache
 		{
 			_mode = cached.Mode;
 			_expires = cached.Expires;
+			_modeTarget = _target;
 		}
 		else if (previousLayout != layout)
 		{
 			_mode = null;
 			_expires = 0;
+			_modeTarget = default;
 		}
 	}
 
@@ -57,15 +61,19 @@ internal sealed class KeyboardInputModeCache
 		if (mode is { } knownMode) StoreMode(knownMode, now);
 	}
 
-	internal (bool? ChineseMode, bool IsMicrosoftPinyin) Get(long layout, long now) =>
-		_target.Layout == layout
-			? (now < _expires ? _mode : null, _profiles.TryGetValue(layout, out bool pinyin) && pinyin)
-			: default;
+	internal (bool? ChineseMode, bool IsMicrosoftPinyin, bool ModeFresh, nint TargetWindow) Get(long layout, long now)
+	{
+		if (_target.Layout != layout) return default;
+		bool valid = now < _expires;
+		bool fresh = valid && _mode.HasValue && _modeTarget == _target;
+		return (valid ? _mode : null, _profiles.TryGetValue(layout, out bool pinyin) && pinyin, fresh, _target.Window);
+	}
 
 	private void StoreMode(bool mode, long now)
 	{
 		_mode = mode;
 		_expires = now + ValidMilliseconds;
+		_modeTarget = _target;
 		if (_modes.Count >= MaxCachedTargets && !_modes.ContainsKey(_target))
 			_modes.Remove(_modes.MinBy(pair => pair.Value.Expires).Key);
 		_modes[_target] = (mode, _expires);

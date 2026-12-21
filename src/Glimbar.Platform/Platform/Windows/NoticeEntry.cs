@@ -1,16 +1,26 @@
 using System;
+using System.Collections.Generic;
+using Glimbar.Core.Notifications;
 
 namespace Glimbar.Platform.Windows;
 
+public sealed record NoticeAction(string Id, string LabelKey, Action Invoke);
+
 public sealed record NoticeEntry
 {
-	internal string GroupKey => Item.AppName.Length > 0 ? Item.AppName : Item.Title;
+	internal string GroupKey => NotificationSourceKeys.GroupKey(Item.SourceKey, Item.AppUserModelId, Item.AppName, Item.Title);
 
 	public NotificationItem Item { get; set; }
 
 	public DateTimeOffset At { get; set; }
 
 	public Action? Action { get; set; }
+
+	public IReadOnlyList<NoticeAction>? Actions { get; set; }
+
+	public bool Read { get; set; }
+
+	public double? SnoozedUntilSeconds { get; set; }
 
 	public NoticeEntry(NotificationItem item, DateTimeOffset at, Action? action)
 	{

@@ -61,8 +61,6 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 
 	private readonly Dictionary<string, double> _lastAudibleAt = new Dictionary<string, double>();
 
-	private readonly Dictionary<string, float> _peakLevels = new Dictionary<string, float>();
-
 	private OutputEndpoint? _playingDevice;
 
 	private double _nextScanAt;
@@ -481,40 +479,64 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 		{
 			return;
 		}
+		OutputEndpoint[] endpoints;
+		string defaultDeviceId;
 		lock (_deviceLock)
 		{
+			if (_deviceEnumerator == null || _defaultDevice == null)
+			{
+				return;
+			}
 			try
 			{
-				if (_deviceEnumerator == null || _defaultDevice == null)
-				{
-					return;
-				}
 				if (_needsDeviceRefresh || nowSeconds >= _nextDeviceRefreshAt)
 				{
 					ReloadDeviceList(nowSeconds, nowSeconds >= _nextDeviceRefreshAt);
 				}
-				string defaultDeviceId = _defaultDeviceId;
-				Dictionary<string, float> peakLevels = _peakLevels;
-				peakLevels.Clear();
-				bool anyAudible = false;
-				foreach (OutputEndpoint endpoint in _devices)
+				endpoints = _devices.ToArray();
+				defaultDeviceId = _defaultDeviceId;
+			}
+			catch (Exception scanError)
+			{
+				AppLogger.Log("Volume: the outputs could not be listed: " + scanError.Message);
+				_playingDevice = null;
+				RestoreDefaultReadout();
+				return;
+			}
+		}
+		// Reading every endpoint's meter may talk to audio drivers; keep it outside the lock
+		// that volume writes and default-device rebinding need.
+		Dictionary<string, float> peakLevels = new Dictionary<string, float>(endpoints.Length);
+		bool anyAudible = false;
+		foreach (OutputEndpoint endpoint in endpoints)
+		{
+			string endpointId = endpoint.Id;
+			try
+			{
+				float peak = endpoint.Device.AudioMeterInformation.MasterPeakValue;
+				peakLevels[endpointId] = peak;
+				if (peak > _audiblePeakThreshold)
+					anyAudible = true;
+			}
+			catch (Exception)
+			{
+				lock (_deviceLock)
 				{
-					string endpointId = endpoint.Id;
-					try
-					{
-						peakLevels[endpointId] = endpoint.Device.AudioMeterInformation.MasterPeakValue;
-					}
-					catch (Exception)
-					{
-						_knownDeviceIds.Add(endpointId);
-						_needsDeviceRefresh = true;
-						continue;
-					}
-					if (peakLevels[endpointId] > 0.001f)
-					{
-						_lastAudibleAt[endpointId] = nowSeconds;
-						anyAudible = true;
-					}
+					_knownDeviceIds.Add(endpointId);
+					_needsDeviceRefresh = true;
+				}
+			}
+		}
+		lock (_deviceLock)
+		{
+			if (_disposed || _deviceEnumerator == null || _defaultDevice == null)
+				return;
+			try
+			{
+				foreach (KeyValuePair<string, float> level in peakLevels)
+				{
+					if (level.Value > _audiblePeakThreshold)
+						_lastAudibleAt[level.Key] = nowSeconds;
 				}
 				bool recentlyAudible = anyAudible;
 				if (!recentlyAudible)
@@ -739,25 +761,53 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 	{
 		lock (_deviceLock)
 		{
-			try
+			if (_defaultDevice != null)
 			{
-				if (_defaultDevice != null)
+				try
 				{
 					_defaultDevice.AudioEndpointVolume.OnVolumeNotification -= OnVolumeNotification;
+				}
+				catch (Exception error)
+				{
+					AppLogger.Log($"Audio output unsubscribe incomplete (0x{error.HResult:X8}).");
+				}
+				try
+				{
 					_defaultDevice.Dispose();
 				}
-				foreach (OutputEndpoint item in _devices)
+				catch (Exception error)
+				{
+					AppLogger.Log($"Audio output default device release incomplete (0x{error.HResult:X8}).");
+				}
+			}
+			foreach (OutputEndpoint item in _devices)
+			{
+				try
 				{
 					DisposeDevice(item.Device);
 				}
-				_devices = new List<OutputEndpoint>();
-				_playingDevice = null;
+				catch (Exception error)
+				{
+					AppLogger.Log($"Audio output endpoint release incomplete (0x{error.HResult:X8}).");
+				}
+			}
+			_devices = new List<OutputEndpoint>();
+			_playingDevice = null;
+			try
+			{
 				_deviceEnumerator?.UnregisterEndpointNotificationCallback(this);
+			}
+			catch (Exception error)
+			{
+				AppLogger.Log($"Audio output callback release incomplete (0x{error.HResult:X8}).");
+			}
+			try
+			{
 				_deviceEnumerator?.Dispose();
 			}
 			catch (Exception error)
 			{
-				AppLogger.Log($"Audio output shutdown incomplete (0x{error.HResult:X8}).");
+				AppLogger.Log($"Audio output enumerator release incomplete (0x{error.HResult:X8}).");
 			}
 		}
 	}

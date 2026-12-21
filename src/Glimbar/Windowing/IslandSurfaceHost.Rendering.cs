@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Glimbar.App;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Motion;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Graphics;
@@ -278,7 +279,7 @@ internal sealed partial class IslandSurfaceHost
 			IslandSide.Right => width - (IslandWidth - renderer.StagePadding) * _renderScale,
 			_ => GetTopIslandLeft(width, previewScale, size, openScale)
 		};
-		_cardPanels.SetSidePlacement(renderer.Side != IslandSide.Top);
+		_cardPanels.SetSidePlacement(renderer.Side is IslandSide.Left or IslandSide.Right);
 		renderer.StageHeight = availableHeight / _renderScale;
 		renderer.SideCenterY = renderer.StageHeight * IslandWindow.GetSidePositionPercent(_settings, edge) / 100f;
 		SKRect islandBounds = renderer.GetIslandBounds(_cardPanels, IslandWidth);
@@ -395,7 +396,7 @@ internal sealed partial class IslandSurfaceHost
 		{
 			IslandPosition.Left => edge,
 			IslandPosition.Right => width - edge,
-			_ => width / 2f
+			_ => width * _settings.HorizontalPositionPercent / 100f
 		};
 		float halfOpenWidth = halfWidth * openScale * _renderScale;
 		center = Math.Clamp(center, halfOpenWidth, Math.Max(halfOpenWidth, width - halfOpenWidth));

@@ -1,4 +1,4 @@
-namespace Glimbar;
+namespace Glimbar.Core.Motion;
 
 public enum IslandPosition
 {
@@ -6,5 +6,6 @@ public enum IslandPosition
 	Left,
 	Right,
 	LeftEdge,
-	RightEdge
+	RightEdge,
+	Bottom
 }

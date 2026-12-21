@@ -16,9 +16,13 @@ internal sealed class KeyboardLayoutTracker
 	private readonly Func<nint> _getForegroundWindow;
 	private long[] _loadedLayouts = Array.Empty<long>();
 	private ((long Keyboard, string Language) Key, string Text)? _nameCache;
+	private ((long Keyboard, bool IsPinyin, string Language) Key, string Text)? _imeNameCache;
 	private long _layoutId;
 	private bool _showInputRegion = true;
 	private bool? _inputChineseMode;
+	private bool _modeFresh;
+	private nint _targetWindow;
+	private nint _foregroundWindow;
 	private double _layoutCheckedAt = double.NegativeInfinity;
 	private double _nextLayoutsRefreshAt = double.NegativeInfinity;
 	private double _nextModeCheckAt = double.NegativeInfinity;
@@ -32,21 +36,23 @@ internal sealed class KeyboardLayoutTracker
 	internal (long Layout, bool? ChineseMode, bool IsMicrosoftPinyin, bool ShowInputRegion) Poll(double nowSeconds, bool inputLanguageEnabled)
 	{
 		if (!inputLanguageEnabled)
-		{
-			if (_layoutCheckedAt != double.NegativeInfinity || _layoutId != 0 ||
-				_showInputRegion != true || _inputChineseMode != null ||
-				_nextLayoutsRefreshAt != double.NegativeInfinity || _isMicrosoftPinyin)
-			{
-				_layoutCheckedAt = double.NegativeInfinity;
-				_nextLayoutsRefreshAt = double.NegativeInfinity;
-				_nextModeCheckAt = double.NegativeInfinity;
-				_layoutId = 0;
-				_showInputRegion = true;
-				_inputChineseMode = null;
-				_isMicrosoftPinyin = false;
-			}
 			return (0L, null, false, true);
-		}
+		var snapshot = PollCore(nowSeconds);
+		return (snapshot.Layout, snapshot.ChineseMode, snapshot.IsMicrosoftPinyin, snapshot.ShowInputRegion);
+	}
+
+	// The switch capsule keeps tracking even when the taskbar's own indicator is off.
+	internal (long Layout, bool? ChineseMode, bool IsMicrosoftPinyin, bool ShowInputRegion, nint Window, bool ModeFresh, nint ForegroundWindow) PollForHud(double nowSeconds) =>
+		PollCore(nowSeconds);
+
+	internal void InvalidateFromEvent()
+	{
+		_layoutCheckedAt = double.NegativeInfinity;
+		_nextModeCheckAt = double.NegativeInfinity;
+	}
+
+	private (long Layout, bool? ChineseMode, bool IsMicrosoftPinyin, bool ShowInputRegion, nint Window, bool ModeFresh, nint ForegroundWindow) PollCore(double nowSeconds)
+	{
 		if (nowSeconds - _layoutCheckedAt >= 0.25)
 		{
 			_layoutCheckedAt = nowSeconds;
@@ -55,8 +61,10 @@ internal sealed class KeyboardLayoutTracker
 				_nextLayoutsRefreshAt = nowSeconds + LoadedLayoutsRefreshSeconds;
 				_loadedLayouts = KeyboardLayoutService.GetLoadedLayouts();
 			}
+			nint foregroundWindow = _getForegroundWindow();
+			_foregroundWindow = foregroundWindow;
 			_layoutId = KeyboardLayoutService.PollWindowLayout(
-				_loadedLayouts.Length, _getForegroundWindow(), _layoutId);
+				_loadedLayouts.Length, foregroundWindow, _layoutId);
 			_showInputRegion = LanguageTag.HasRegionDistinction(_layoutId, _loadedLayouts);
 			_nextModeCheckAt = nowSeconds;
 		}
@@ -65,9 +73,9 @@ internal sealed class KeyboardLayoutTracker
 		if (nowSeconds >= _nextModeCheckAt)
 		{
 			_nextModeCheckAt = nowSeconds + InputModeCachePollSeconds;
-			(_inputChineseMode, _isMicrosoftPinyin) = KeyboardLayoutService.GetCachedInputMode(_layoutId);
+			(_inputChineseMode, _isMicrosoftPinyin, _modeFresh, _targetWindow) = KeyboardLayoutService.GetCachedInputMode(_layoutId);
 		}
-		return (_layoutId, _inputChineseMode, _isMicrosoftPinyin, _showInputRegion);
+		return (_layoutId, _inputChineseMode, _isMicrosoftPinyin, _showInputRegion, _targetWindow, _modeFresh, _foregroundWindow);
 	}
 
 	internal string? LayoutName
@@ -89,6 +97,30 @@ internal sealed class KeyboardLayoutTracker
 			}
 			_nameCache = (cacheKey, languageName);
 			return languageName;
+		}
+	}
+
+	internal string? InputMethodName
+	{
+		get
+		{
+			if (_layoutId == 0L) return null;
+			var cacheKey = (_layoutId, _isMicrosoftPinyin, GlimbarLocalization.CurrentLanguage.Code);
+			if (_imeNameCache is { } cached && cached.Key == cacheKey)
+				return cached.Text;
+			string text;
+			string description = KeyboardLayoutService.GetLayoutDescription(_layoutId);
+			if (LanguageTag.IsSimplifiedChineseLayout(_layoutId))
+			{
+				if (_isMicrosoftPinyin || KeyboardLayoutService.IsMicrosoftPinyinDescription(description))
+					text = GlimbarLocalization.Translate("Microsoft Pinyin");
+				else
+					text = description.Length > 0 ? description : LayoutName ?? "";
+			}
+			else
+				text = LayoutName ?? "";
+			_imeNameCache = (cacheKey, text);
+			return text;
 		}
 	}
 

@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using Glimbar.Platform.Windows;
 using Glimbar.Scene;
 using Glimbar.Windowing;
@@ -103,16 +105,34 @@ internal sealed partial class NotificationPainter
 			baseline += 15f;
 		}
 		SKRect footer = SKRect.Create(left, bounds.Top + details.Height - 8f - 20f, bounds.Right - 10f - left, 20f);
-		bool canOpen = CanOpenNotice(entry);
-		float buttonWidth = 0f;
-		if (canOpen)
+		IReadOnlyList<NoticeAction> actions = entry.Actions
+			?? (CanOpenNotice(entry) && entry.Action is { } open
+				? [new NoticeAction("open", "Open", open)]
+				: Array.Empty<NoticeAction>());
+		const float gap = 4f;
+		float padding = 10f;
+		float totalWidth = -gap;
+		foreach (NoticeAction action in actions)
+			totalWidth += MeasureTextWidth(_captionFont, GlimbarLocalization.Translate(action.LabelKey)) + padding * 2f + gap;
+		if (totalWidth > footer.Width && actions.Count > 0)
 		{
-			string label = GlimbarLocalization.Translate("Open");
-			buttonWidth = MeasureTextWidth(_captionFont, label) + 20f;
-			SKRect button = new SKRect(footer.Right - buttonWidth, footer.Top, footer.Right, footer.Bottom);
+			padding = 6f;
+			totalWidth = -gap;
+			foreach (NoticeAction action in actions)
+				totalWidth += MeasureTextWidth(_captionFont, GlimbarLocalization.Translate(action.LabelKey)) + padding * 2f + gap;
+		}
+		float x = MathF.Max(footer.Left, footer.Right - totalWidth);
+		foreach (NoticeAction action in actions)
+		{
+			string label = GlimbarLocalization.Translate(action.LabelKey);
+			float buttonWidth = MeasureTextWidth(_captionFont, label) + padding * 2f;
+			SKRect button = new SKRect(x, footer.Top, x + buttonWidth, footer.Bottom);
 			SKRect visible = SKRect.Intersect(button, viewport);
-			float hover = GetHitAlpha(IslandHit.NoticeOpen, !visible.IsEmpty && IsPointInRect(pointer, visible), index);
-			float press = GetHitScale(IslandHit.NoticeOpen, IsPressedHit(IslandHit.NoticeOpen, pointer, button, index), index);
+			IslandHit? hitKind = NoticeActionHit(action.Id);
+			float hover = hitKind is { } hoverKind && !visible.IsEmpty
+				? GetHitAlpha(hoverKind, IsPointInRect(pointer, visible), index) : 0f;
+			float press = hitKind is { } pressKind && !visible.IsEmpty
+				? GetHitScale(pressKind, IsPressedHit(pressKind, pointer, button, index), index) : 0f;
 			canvas.Save();
 			float scale = 1f - 0.04f * press;
 			canvas.Scale(scale, scale, button.MidX, button.MidY);
@@ -121,13 +141,18 @@ internal sealed partial class NotificationPainter
 			_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
 			DrawText(canvas, label, button.MidX, button.MidY + 4f, SKTextAlign.Center, _captionFont, _textPaint);
 			canvas.Restore();
-			if (!visible.IsEmpty)
-			{
-				RegisterHit(IslandHit.NoticeOpen, visible, index);
-			}
+			if (hitKind is { } kind && !visible.IsEmpty)
+				RegisterHit(kind, visible, index);
+			x += buttonWidth + gap;
 		}
-		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.ChevronUp, footer.Right - buttonWidth - (canOpen ? 14f : 6f), footer.MidY, 12f, GetForegroundColor().WithAlpha((byte)(128f * opacity)));
-		_textPaint.Color = GetMutedTextColor(128, opacity);
-		DrawText(canvas, EllipsizeText(entry.Item.AppName, _captionFont, footer.Width - buttonWidth - 30f), left, footer.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
 	}
+
+	private static IslandHit? NoticeActionHit(string id) => id switch
+	{
+		"open" => IslandHit.NoticeOpen,
+		"read" => IslandHit.NoticeRead,
+		"snooze" => IslandHit.NoticeSnooze,
+		"remove" => IslandHit.NoticeRemove,
+		_ => null
+	};
 }

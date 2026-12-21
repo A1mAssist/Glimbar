@@ -86,6 +86,7 @@ internal sealed class PanelClickRouter(
 				activateCurrentHudNotice();
 				break;
 			case IslandHit.NoticeItem or IslandHit.NoticeOpen or IslandHit.NoticeIcon or IslandHit.NoticeRemove
+				or IslandHit.NoticeRead or IslandHit.NoticeSnooze
 				or IslandHit.NoticeStackPrevious or IslandHit.NoticeStackNext or IslandHit.NoticeStackCollapse:
 				handleNoticeClick(window, hit);
 				break;

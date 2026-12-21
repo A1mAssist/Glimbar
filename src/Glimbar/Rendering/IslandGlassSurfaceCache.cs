@@ -106,7 +106,7 @@ internal sealed class IslandGlassSurfaceCache : IDisposable
 
 	private bool CaptureSnapshot(SKCanvas canvas, SnapshotKey key)
 	{
-		SKRect drawRect = key.Side != IslandSide.Top
+		SKRect drawRect = key.Side is IslandSide.Left or IslandSide.Right
 			? SKRect.Inflate(key.Bounds, 2f, 2f + key.Flare)
 			: SKRect.Inflate(key.Bounds, 2f + key.Flare, 2f);
 		int left = (int)MathF.Floor(drawRect.Left);

@@ -14,6 +14,7 @@ using Glimbar.App.Runtime;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Core.Common;
 using Glimbar.Core.Formatting;
+using Glimbar.Core.Input;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Core.UiSupport;
@@ -51,6 +52,11 @@ internal sealed class QuickSettingsCoordinator
 	private TaskbarFlyoutCoordinator _taskbarFlyouts = null!;
 	private TaskbarMenuCoordinator _taskbarMenu = null!;
 	private readonly KeyboardLayoutTracker _keyboard;
+	private readonly InputLanguageWatcher _inputWatcher;
+	private LockKeyHook? _lockKeyHook;
+	private InputSwitchState? _lastInputSwitch;
+	private nint _lastInputSwitchWindow;
+	private nint _lastInputSwitchForegroundWindow;
 	private readonly Action<Action> _post;
 	private DisplayCoordinator _display = null!;
 	private FrameLoopCoordinator _frameLoop = null!;
@@ -96,6 +102,8 @@ internal sealed class QuickSettingsCoordinator
 		_post = post;
 		_hudSeconds = hudSeconds;
 		_keyboard = new KeyboardLayoutTracker(GetKeyboardForegroundWindow);
+		_inputWatcher = new InputLanguageWatcher();
+		_inputWatcher.Changed += () => _post(() => _keyboard.InvalidateFromEvent());
 	}
 
 	internal void AttachCollaborators(
@@ -364,8 +372,63 @@ internal sealed class QuickSettingsCoordinator
 
 	internal void TickLockKeyState(double nowSeconds)
 	{
-		if (nowSeconds < _nextLockKeyCheckAt) return;
-		_nextLockKeyCheckAt = nowSeconds + 0.1;
+		SyncLockKeyHook();
+		if (nowSeconds >= _nextLockKeyCheckAt)
+		{
+			_nextLockKeyCheckAt = nowSeconds + 1.0;
+			PollLockKeys();
+		}
+		CheckInputSwitch(nowSeconds);
+	}
+
+	private void SyncLockKeyHook()
+	{
+		bool shouldHook = _settingsStore.Current.ShowLockKeysHud;
+		if (shouldHook == (_lockKeyHook != null)) return;
+		if (shouldHook)
+		{
+			_lockKeyHook = new LockKeyHook(() => _hud.RunAfterDelay(30, PollLockKeys));
+			return;
+		}
+		_lockKeyHook?.Dispose();
+		_lockKeyHook = null;
+	}
+
+	private void CheckInputSwitch(double nowSeconds)
+	{
+		AppSettings settings = _settingsStore.Current;
+		bool hudEnabled = settings.ShowInputSwitchHud;
+		if (!hudEnabled && !settings.TaskbarInputLanguage)
+		{
+			_lastInputSwitch = null;
+			_lastInputSwitchWindow = 0;
+			_lastInputSwitchForegroundWindow = 0;
+			return;
+		}
+		var snapshot = _keyboard.PollForHud(nowSeconds);
+		if (snapshot.Layout == 0) return;
+		// A mode inherited from the previous window is only display continuity; the HUD
+		// baseline treats it as unknown until a read lands for this window.
+		var state = new InputSwitchState(snapshot.Layout, snapshot.ModeFresh ? snapshot.ChineseMode : null, snapshot.IsMicrosoftPinyin);
+		string layoutName = _keyboard.InputMethodName ?? "";
+		bool cultureKnown = layoutName.Length > 0 && layoutName != GlimbarLocalization.Translate("Input language");
+		bool sameWindow = snapshot.Window != 0 && snapshot.Window == _lastInputSwitchWindow;
+		bool sameForeground = snapshot.ForegroundWindow != 0 && snapshot.ForegroundWindow == _lastInputSwitchForegroundWindow;
+		// The taskbar already shows the input language while it is on screen; only announce in the island when it is hidden.
+		bool showHud = hudEnabled && !_taskbarOverlays.HasVisibleTaskbarOverlay();
+		if (_lastInputSwitch is { } previous && showHud && InputSwitchNotice.TryDescribe(previous, state, layoutName, cultureKnown,
+			sameWindow && sameForeground, out string text))
+		{
+			AppLogger.Log($"Input switch: {text}; layout 0x{previous.LayoutId:X8}->0x{state.LayoutId:X8}, mode {previous.ChineseMode?.ToString() ?? "?"}->{state.ChineseMode?.ToString() ?? "?"} (raw {snapshot.ChineseMode?.ToString() ?? "?"}, fresh {snapshot.ModeFresh}), window 0x{snapshot.Window:X}, sameWindow={sameWindow}, sameForeground={sameForeground}");
+			_hud.Show(HudKind.InputSwitch, _hudSeconds, text);
+		}
+		_lastInputSwitch = state;
+		_lastInputSwitchWindow = snapshot.Window;
+		_lastInputSwitchForegroundWindow = snapshot.ForegroundWindow;
+	}
+
+	private void PollLockKeys()
+	{
 		LockState lockState;
 		if (Win32NativeApi.GetKeyboardState(_keyboardStateBuffer))
 		{
@@ -386,7 +449,7 @@ internal sealed class QuickSettingsCoordinator
 			if (_settingsStore.Current.ShowLockKeysHud && !_systemStats.IsOverlayStripVisible())
 			{
 				_lastLockChange = valueOrDefault;
-        _hud.Show(HudKind.LockKey, _hudSeconds, "");
+				_hud.Show(HudKind.LockKey, _hudSeconds, "");
 			}
 		}
 	}

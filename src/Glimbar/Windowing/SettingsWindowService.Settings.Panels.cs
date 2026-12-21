@@ -25,16 +25,18 @@ internal sealed partial class SettingsWindowService
 					Current.MeetingCountdown, Toggle((state, enabled) => state with { MeetingCountdown = enabled }))));
 		}
 
-		private void BuildNotificationAndClipboardSettings()
+		private void BuildNotificationSettings()
 		{
-			var panel = GetOrCreatePanel("Panels");
-			panel.Children.Add(CreateSectionHeading("Notifications"));
+			var panel = GetOrCreatePanel("Notifications");
+			panel.Children.Add(CreateSectionHeading("On the island"));
 			panel.Children.Add(BuildSettingsSection(
 				BuildToggleRow(Labels.NotificationsTab,
 					Current.NotificationsPanel, Toggle((state, enabled) => state with { NotificationsPanel = enabled })),
 				BuildToggleRow(Labels.ClockTimes,
-					Current.NoticeClockTime, Toggle((state, enabled) => state with { NoticeClockTime = enabled }))));
-			BuildClipboardSettings();
+					Current.NoticeClockTime, Toggle((state, enabled) => state with { NoticeClockTime = enabled })),
+				BuildToggleRow(Labels.NotificationsInFullscreen,
+					Current.NotificationsInFullscreen, Toggle((state, enabled) => state with { NotificationsInFullscreen = enabled }))));
+			BuildWindowsNotificationSettings(panel);
 		}
 
 		private void BuildClipboardSettings()

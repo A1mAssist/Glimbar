@@ -29,4 +29,11 @@ public sealed class ControllerBatteryScanPolicyTests
 		Assert.False(ControllerBatteryScanPolicy.ShouldRefreshForViewer(100.0, 99.9, 50.0));
 		Assert.False(ControllerBatteryScanPolicy.ShouldRefreshForViewer(100.0, 90.0, 90.0));
 	}
+
+	[Fact]
+	public void EmptyScheduledSweepsSleepWhenNoViewerIsLooking()
+	{
+		Assert.True(ControllerBatteryScanPolicy.ViewerIdleSeconds < ControllerBatteryScanPolicy.IdleIntervalSeconds);
+		Assert.True(ControllerBatteryScanPolicy.ViewerIdleSeconds > ControllerBatteryScanPolicy.ViewerRefreshGapSeconds);
+	}
 }

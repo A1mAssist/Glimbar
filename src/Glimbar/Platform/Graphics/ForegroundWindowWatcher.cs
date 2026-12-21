@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -66,6 +67,8 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 
 	private long _lastShellStateTicks;
 
+	private long _lastOrderEventTicks;
+
 	private bool _coveredSticky;
 
 	private nint _foregroundHwnd;
@@ -82,6 +85,14 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 
 	private string _cachedProcessName = "";
 
+	private string _cachedExecutablePath = "";
+
+	private string _cachedWindowClass = "";
+
+	private string _cachedPublisher = "";
+
+	private readonly Dictionary<string, string> _publisherByPath = new(StringComparer.OrdinalIgnoreCase);
+
 	public Occlusion CurrentOcclusion { get; private set; }
 
 	public bool ExclusiveFullscreen { get; private set; }
@@ -92,11 +103,29 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 
 	public string OccludingProcessName { get; private set; } = "";
 
+	public string OccludingExecutablePath { get; private set; } = "";
+
+	public string OccludingWindowClass { get; private set; } = "";
+
+	public string OccludingPublisher { get; private set; } = "";
+
 	private string _occludingWindowProcessName = "";
+
+	private string _occludingWindowExecutablePath = "";
+
+	private string _occludingWindowClass = "";
+
+	private string _occludingWindowPublisher = "";
 
 	private bool _alwaysOnTop;
 
 	public string ForegroundProcessName { get; private set; } = "";
+
+	public string ForegroundExecutablePath { get; private set; } = "";
+
+	public string ForegroundWindowClass { get; private set; } = "";
+
+	public string ForegroundPublisher { get; private set; } = "";
 
 	public int ForegroundPid { get; private set; }
 
@@ -119,6 +148,8 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 	public event Action<Occlusion>? OcclusionChanged;
 
 	public event Action? ForegroundChanged;
+
+	public event Action? TopmostOrderChanged;
 
 	private const uint MoveSizeEnd = 11u;
 
@@ -196,11 +227,12 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 	{
 		_winEventProc = OnWinEvent;
 		_debounceTimer = new Timer(OnDebounceTick, null, -1, -1);
-		_winEventHooks = new nint[3]
+		_winEventHooks = new nint[4]
 		{
 			HookWinEvent(3u, 3u),
 			HookWinEvent(11u, 11u),
-			HookWinEvent(22u, 23u)
+			HookWinEvent(22u, 23u),
+			HookWinEvent(0x8002u, 0x8004u)
 		};
 	}
 
@@ -235,18 +267,32 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 
 	private void OnWinEvent(nint hook, uint eventId, nint hwnd, int objectId, int childId, uint threadId, uint time)
 	{
-		if (objectId != 0 || !IsWindowChangeEvent(eventId))
+		if (objectId != 0)
 		{
 			return;
 		}
+		bool orderEvent = eventId is >= 0x8002u and <= 0x8004u;
+		if (!orderEvent && !IsWindowChangeEvent(eventId))
+			return;
 		try
 		{
-			if (eventId == 3)
+			if (orderEvent)
 			{
-				ForegroundChanged?.Invoke();
+				if (hwnd == 0 || GetAncestor(hwnd, 2u) != hwnd)
+					return;
+				long timestamp = Stopwatch.GetTimestamp();
+				if (timestamp - _lastOrderEventTicks < _eventCoalesceTicks)
+					return;
+				_lastOrderEventTicks = timestamp;
+				TopmostOrderChanged?.Invoke();
+				return;
 			}
+			if (eventId == 3)
+				ForegroundChanged?.Invoke();
 			RefreshOcclusion(false);
 			ScheduleForegroundRefresh();
+			if (eventId is 3 or 11 or 22 or 23)
+				TopmostOrderChanged?.Invoke();
 		}
 		catch (Exception exception)
 		{
@@ -351,6 +397,10 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 	private void SetPopupWindow(nint hwnd, in NativeRect rect, string title)
 	{
 		_occludingWindowProcessName = title;
+		var identity = ReadWindowIdentity(hwnd);
+		_occludingWindowExecutablePath = identity.ExecutablePath;
+		_occludingWindowClass = identity.WindowClass;
+		_occludingWindowPublisher = identity.Publisher;
 		_popupHwnd = hwnd;
 		_popupRect = rect;
 	}
@@ -369,12 +419,24 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 			_lastEventTicks = timestamp;
 			string previousTopProcess = TopWindowProcessName;
 			string previousForegroundProcess = ForegroundProcessName;
+			string previousForegroundPath = ForegroundExecutablePath;
+			string previousForegroundClass = ForegroundWindowClass;
+			string previousForegroundPublisher = ForegroundPublisher;
 			string previousOccludingProcess = OccludingProcessName;
+			string previousOccludingPath = OccludingExecutablePath;
+			string previousOccludingClass = OccludingWindowClass;
+			string previousOccludingPublisher = OccludingPublisher;
 			bool previousOwnOverlayForeground = _ownOverlayForeground;
 			bool previousFullscreenBehindOwnOverlay = _fullscreenBehindOwnOverlay;
 			occlusion = RecomputeOcclusion();
 			OccludingProcessName = _occludingWindowProcessName;
+			OccludingExecutablePath = _occludingWindowExecutablePath;
+			OccludingWindowClass = _occludingWindowClass;
+			OccludingPublisher = _occludingWindowPublisher;
 			if (occlusion == CurrentOcclusion && previousTopProcess == TopWindowProcessName && previousForegroundProcess == ForegroundProcessName && previousOccludingProcess == OccludingProcessName
+				&& previousForegroundPath == ForegroundExecutablePath && previousForegroundClass == ForegroundWindowClass
+				&& previousForegroundPublisher == ForegroundPublisher && previousOccludingPath == OccludingExecutablePath
+				&& previousOccludingClass == OccludingWindowClass && previousOccludingPublisher == OccludingPublisher
 				&& previousOwnOverlayForeground == _ownOverlayForeground && previousFullscreenBehindOwnOverlay == _fullscreenBehindOwnOverlay)
 			{
 				return;
@@ -396,6 +458,9 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 	{
 		_coveredSticky = false;
 		_occludingWindowProcessName = "";
+		_occludingWindowExecutablePath = "";
+		_occludingWindowClass = "";
+		_occludingWindowPublisher = "";
 		_popupHwnd = 0;
 		nint foregroundWindow = Win32NativeApi.GetForegroundWindow();
 		Win32NativeApi.GetWindowRect(foregroundWindow, out NativeRect bounds);
@@ -404,7 +469,11 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 		ForegroundBounds = bounds;
 		_lastShellNotificationState = GetShellNotificationState();
 		ExclusiveFullscreen = _lastShellNotificationState == 3 && IsOnPrimaryMonitor(foregroundWindow);
-		ForegroundProcessName = GetProcessNameForWindow(foregroundWindow);
+		var foregroundIdentity = ReadWindowIdentity(foregroundWindow);
+		ForegroundProcessName = foregroundIdentity.ProcessName;
+		ForegroundExecutablePath = foregroundIdentity.ExecutablePath;
+		ForegroundWindowClass = foregroundIdentity.WindowClass;
+		ForegroundPublisher = foregroundIdentity.Publisher;
 		Win32NativeApi.GetWindowThreadProcessId(foregroundWindow, out var foregroundProcessId);
 		ForegroundPid = (int)foregroundProcessId;
 		_ownOverlayForeground = IsOwnOverlayWindow(foregroundWindow);
@@ -728,21 +797,32 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 
 	private string GetProcessNameForWindow(nint hwnd)
 	{
+		return ReadWindowIdentity(hwnd).ProcessName;
+	}
+
+	private (string ProcessName, string ExecutablePath, string WindowClass, string Publisher) ReadWindowIdentity(nint hwnd)
+	{
 		if (hwnd == _cachedProcessHwnd)
-		{
-			return _cachedProcessName;
-		}
+			return (_cachedProcessName, _cachedExecutablePath, _cachedWindowClass, _cachedPublisher);
 		_cachedProcessHwnd = hwnd;
 		_cachedProcessName = "";
+		_cachedExecutablePath = "";
+		_cachedWindowClass = "";
+		_cachedPublisher = "";
+		if (hwnd == 0)
+			return ("", "", "", "");
+		_cachedWindowClass = ReadWindowClass(hwnd).ToString();
 		try
 		{
 			Win32NativeApi.GetWindowThreadProcessId(hwnd, out var processId);
 			if (processId != 0)
 			{
 				string imagePath = GameProcessDetector.QueryProcessImagePath((int)processId);
+				_cachedExecutablePath = imagePath;
 				if (imagePath.Length > 0)
 				{
 					_cachedProcessName = Path.GetFileNameWithoutExtension(imagePath).ToLowerInvariant();
+					_cachedPublisher = ReadPublisher(imagePath);
 				}
 				else
 				{
@@ -754,9 +834,26 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 		catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or UnauthorizedAccessException)
 		{
 			// The process may exit or deny access after we obtained its window handle.
-			return string.Empty;
 		}
-		return _cachedProcessName;
+		return (_cachedProcessName, _cachedExecutablePath, _cachedWindowClass, _cachedPublisher);
+	}
+
+	private string ReadPublisher(string imagePath)
+	{
+		if (_publisherByPath.TryGetValue(imagePath, out string? cached))
+			return cached;
+		string publisher = "";
+		try
+		{
+			publisher = (FileVersionInfo.GetVersionInfo(imagePath).CompanyName ?? "").Trim();
+		}
+		catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+		{
+		}
+		if (_publisherByPath.Count >= 128)
+			_publisherByPath.Clear();
+		_publisherByPath[imagePath] = publisher;
+		return publisher;
 	}
 
 	private bool IsOnPrimaryMonitor(nint hwnd)
@@ -844,4 +941,7 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 		_debounceTimer.Dispose();
 		System.GC.KeepAlive(_winEventProc);
 	}
+
+	[DllImport("user32.dll", EntryPoint = "GetAncestor")]
+	private static extern nint GetAncestor(nint hwnd, uint flags);
 }

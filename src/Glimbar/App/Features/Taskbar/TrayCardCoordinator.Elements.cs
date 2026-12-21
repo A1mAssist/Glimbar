@@ -76,7 +76,7 @@ internal sealed partial class TrayCardCoordinator
 		};
 		return b;
 	}
-	private static void Row(StackPanel list,bool audio,string title, string detail, Action? open = null, Action? remove = null)
+	private static void Row(StackPanel list,bool audio,string title, string detail, Action? open = null, Action? remove = null, ImageSource? icon = null)
 	{
 		var content = new StackPanel();
 		var header = new DockPanel();
@@ -85,6 +85,20 @@ internal sealed partial class TrayCardCoordinator
 			var x = Tap("×", remove);
 			DockPanel.SetDock(x, Dock.Right);
 			header.Children.Add(x);
+		}
+		if (icon != null)
+		{
+			var picture = new Image
+			{
+				Source = icon,
+				Width = 22,
+				Height = 22,
+				Margin = new Thickness(0, 0, 8, 0),
+				VerticalAlignment = VerticalAlignment.Center,
+				Stretch = Stretch.Uniform
+			};
+			DockPanel.SetDock(picture, Dock.Left);
+			header.Children.Add(picture);
 		}
 
 		var caption = Label(title, 13, true);
@@ -110,7 +124,7 @@ internal sealed partial class TrayCardCoordinator
 		if (audio && detail.Length > 0)
 		{
 			row.Background = Ink("263F61");
-			((TextBlock)header.Children[0]).Foreground = Ink("A9D6FF");
+			caption.Foreground = Ink("A9D6FF");
 		}
 
 		if (open != null)

@@ -38,7 +38,10 @@ public sealed class BluetoothDeviceService : IDisposable
 	private static readonly TimeSpan _batteryRefreshInterval = TimeSpan.FromMinutes(2L);
 
 	private readonly Dictionary<string, BluetoothDeviceInfo> _devicesById = new Dictionary<string, BluetoothDeviceInfo>();
+	private readonly Dictionary<string, BluetoothDeviceInfo> _lastKnownById = new Dictionary<string, BluetoothDeviceInfo>();
 	private volatile IReadOnlyList<BluetoothDeviceInfo>? _connectedDevices;
+	private volatile IReadOnlyList<BluetoothDeviceInfo>? _lastKnownDevices;
+	private volatile IReadOnlyList<BluetoothDeviceInfo>? _batterySnapshot;
 
 	private readonly UnknownDeviceDirectory _strangerDirectory = new UnknownDeviceDirectory();
 
@@ -92,7 +95,43 @@ public sealed class BluetoothDeviceService : IDisposable
 	private void StoreDeviceLocked(BluetoothDeviceInfo device)
 	{
 		_devicesById[device.Id] = device;
+		_lastKnownById.Remove(device.Id);
 		_connectedDevices = null;
+		_lastKnownDevices = null;
+		_batterySnapshot = null;
+	}
+
+	/// <summary>Devices that dropped off, with the last battery reading the service saw.</summary>
+	public IReadOnlyList<BluetoothDeviceInfo> GetLastKnownDevices()
+	{
+		if (_lastKnownDevices is { } snapshot)
+			return snapshot;
+		lock (_syncRoot)
+		{
+			if (_lastKnownById.Count == 0)
+				return _lastKnownDevices = Array.Empty<BluetoothDeviceInfo>();
+			return _lastKnownDevices = Array.AsReadOnly(_lastKnownById.Values.Where(device => !_devicesById.ContainsKey(device.Id)).ToArray());
+		}
+	}
+
+	/// <summary>Connected devices plus last-known readings for devices that dropped off.</summary>
+	public IReadOnlyList<BluetoothDeviceInfo> GetBatteryDevicesSnapshot()
+	{
+		if (_batterySnapshot is { } snapshot)
+			return snapshot;
+		lock (_syncRoot)
+		{
+			if (_batterySnapshot is { } cached)
+				return cached;
+			var items = new List<BluetoothDeviceInfo>(_devicesById.Count + _lastKnownById.Count);
+			items.AddRange(_devicesById.Values);
+			foreach (BluetoothDeviceInfo device in _lastKnownById.Values)
+			{
+				if (!_devicesById.ContainsKey(device.Id))
+					items.Add(device);
+			}
+			return _batterySnapshot = Array.AsReadOnly(items.ToArray());
+		}
 	}
 
 	public void StartMonitoring()
@@ -404,7 +443,9 @@ public sealed class BluetoothDeviceService : IDisposable
 					}
 					else
 					{
-						GattReadResult reading = await characteristics.Characteristics[0].ReadValueAsync(BluetoothCacheMode.Uncached);
+						// GattCharacteristic has no Dispose in the WinRT projection; the service owns the native handles.
+						GattCharacteristic characteristic = characteristics.Characteristics[0];
+						GattReadResult reading = await characteristic.ReadValueAsync(BluetoothCacheMode.Uncached);
 						if (reading.Status == GattCommunicationStatus.Success && reading.Value.Length >= 1)
 						{
 							using var reader = DataReader.FromBuffer(reading.Value);
@@ -520,7 +561,21 @@ public sealed class BluetoothDeviceService : IDisposable
 			{
 				return;
 			}
+			if (_lastKnownById.Count >= 16 && !_lastKnownById.ContainsKey(deviceId))
+			{
+				string oldest = "";
+				foreach (string knownId in _lastKnownById.Keys)
+				{
+					oldest = knownId;
+					break;
+				}
+				if (oldest.Length > 0)
+					_lastKnownById.Remove(oldest);
+			}
+			_lastKnownById[deviceId] = value with { Stale = true };
 			_connectedDevices = null;
+			_lastKnownDevices = null;
+			_batterySnapshot = null;
 			if (IsInitialEnumerationPending())
 			{
 				return;

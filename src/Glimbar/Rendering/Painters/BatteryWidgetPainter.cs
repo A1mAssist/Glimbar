@@ -12,23 +12,23 @@ namespace Glimbar.Rendering.Painters;
 internal sealed class BatteryWidgetPainter(IIslandPaintContext context) : WidgetPainterBase(context)
 {
 	private SKPathBuilder? _arcBuilder;
-	private readonly List<(GlimbarIcon Icon, string Name, int Percent, bool Charging)> _entries = new(6);
+	private readonly List<(GlimbarIcon Icon, string Name, int Percent, bool Charging, bool Stale)> _entries = new(6);
 	private readonly SKPoint[] _centers = new SKPoint[6];
 
 	internal void Draw(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, SKPoint? pointer)
 	{
-		List<(GlimbarIcon Icon, string Name, int Percent, bool Charging)> batteries = _entries;
+		List<(GlimbarIcon Icon, string Name, int Percent, bool Charging, bool Stale)> batteries = _entries;
 		batteries.Clear();
 		PowerSnapshot power = content.Controls.Power;
 		if (power.HasBattery)
 		{
-			batteries.Add((GlimbarIcon.Monitor, GlimbarLocalization.Translate("This PC"), power.Percent, power.IsCharging));
+			batteries.Add((GlimbarIcon.Monitor, GlimbarLocalization.Translate("This PC"), power.Percent, power.IsCharging, false));
 		}
 		foreach (BluetoothDeviceInfo device in content.Extras.Devices ?? Array.Empty<BluetoothDeviceInfo>())
 		{
 			if (device.BatteryPercent is int batteryPercent)
 			{
-				batteries.Add((GetBluetoothDeviceIcon(device), device.Name, batteryPercent, device.Charging));
+				batteries.Add((GetBluetoothDeviceIcon(device), device.Name, batteryPercent, device.Charging, device.Stale));
 			}
 		}
 		if (batteries.Count == 0)
@@ -61,10 +61,10 @@ internal sealed class BatteryWidgetPainter(IIslandPaintContext context) : Widget
 		_hairlineStrokePaint.StrokeCap = SKStrokeCap.Round;
 		for (int index = 0; index < visibleCount; index++)
 		{
-			var (icon, _, percent, charging) = batteries[index];
+			var (icon, _, percent, charging, stale) = batteries[index];
 			float centerX = centers[index].X;
 			float centerY = centers[index].Y;
-			float deviceOpacity = opacity * (hoveredIndex.HasValue && hoveredIndex != index ? 0.4f : 1f);
+			float deviceOpacity = opacity * (hoveredIndex.HasValue && hoveredIndex != index ? 0.4f : 1f) * (stale ? 0.45f : 1f);
 			bool lowBattery = percent <= 20 && !charging;
 			SKColor ringColor = charging ? _liveGreen : lowBattery ? _removeRed : GetForegroundColor();
 			_hairlineStrokePaint.Color = GetContrastColor().WithAlpha((byte)(34f * deviceOpacity));
@@ -94,8 +94,9 @@ internal sealed class BatteryWidgetPainter(IIslandPaintContext context) : Widget
 		_hairlineStrokePaint.StrokeCap = previousCap;
 		if (hoveredIndex is int selectedIndex)
 		{
-			var (_, deviceName, hoveredPercent, _) = batteries[selectedIndex];
+			var (_, deviceName, hoveredPercent, _, stale) = batteries[selectedIndex];
 			string percentSuffix = $" · {hoveredPercent}%";
+			if (stale) percentSuffix += " · " + GlimbarLocalization.Translate("Last known");
 			string label = EllipsizeText(deviceName, _captionFont, bounds.Width - 20f - MeasureTextWidth(_captionFont, percentSuffix)) + percentSuffix;
 			_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
 			DrawText(canvas, label, bounds.MidX, bounds.Bottom - 10f - 3f, SKTextAlign.Center, _captionFont, _textPaint);

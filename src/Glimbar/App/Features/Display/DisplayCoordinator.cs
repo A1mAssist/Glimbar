@@ -20,6 +20,7 @@ using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Formatting;
+using Glimbar.Core.Motion;
 using Glimbar.Core.Rules;
 using Glimbar.Core.Security;
 using Glimbar.Core.UiSupport;
@@ -84,7 +85,7 @@ internal sealed class DisplayCoordinator
 	private double _monitorRecheckAt = -1.0;
 	private readonly ScreenLayoutCache _islandScreenFacts = new ScreenLayoutCache();
 
-	private ProcessRuleSet _processRuleSet = global::Glimbar.Core.Security.ProcessRuleSet.Empty;
+	private AppRuleSet _appRuleSet = AppRuleSet.Empty;
 	private IReadOnlyList<AppRule>? _appRules;
 	private bool _fullscreenHintActive;
 	private bool _exclusiveHintShown;
@@ -186,7 +187,7 @@ internal sealed class DisplayCoordinator
 		set => _monitorRecheckAt = value;
 	}
 
-	internal ProcessRuleSet ProcessRuleSet
+	internal AppRuleSet AppRuleSet
 	{
 		get
 		{
@@ -194,9 +195,11 @@ internal sealed class DisplayCoordinator
 			if (rules != _appRules)
 			{
 				_appRules = rules;
-				_processRuleSet = new ProcessRuleSet(rules.Select(rule => ((string?)rule.Process, (RuleBehaviour)rule.Behaviour)));
+				_appRuleSet = new AppRuleSet(rules.Select(rule => new AppRuleCriteria(
+					rule.Process, (RuleBehaviour)rule.Behaviour, rule.ExecutablePath, rule.Publisher,
+					rule.WindowClass, rule.MonitorId)));
 			}
-			return _processRuleSet;
+			return _appRuleSet;
 		}
 	}
 
@@ -297,7 +300,9 @@ internal sealed class DisplayCoordinator
 	internal void UpdateIslandPlacement(IslandWindow window, bool windowDragged)
 	{
 		Occlusion occlusion = window.CurrentOcclusion;
-		RuleBehaviour? ruleBehaviour = ProcessRuleMatcher.Resolve(ProcessRuleSet, window.ForegroundWatcher);
+		string monitorDevice = Win32NativeApi.GetMonitorDeviceName(window.Monitor);
+		RuleBehaviour? ruleBehaviour = ProcessRuleMatcher.Resolve(AppRuleSet, window.ForegroundWatcher,
+			monitorDevice);
 		bool isFullscreen = occlusion == Occlusion.Fullscreen;
 		window.IsFullscreenOrGame = isFullscreen || ProcessRuleMatcher.ShouldHide(ruleBehaviour, window.ForegroundWatcher);
 		bool hasOverlayItems = OverlayStripMetrics.HasAnyItem(_settings.OverlayItems);
@@ -321,10 +326,17 @@ internal sealed class DisplayCoordinator
 			window.NeedsRedraw = true;
 		}
 		window.PanelController.SetForceSlim(placement.ForceSlim);
-		window.PanelController.SetCovered(placement.Covered);
+		// "Always slim strip" behaves like a resting covered state: HUDs, the game overlay,
+		// hidden-until-hover and the fullscreen hide path keep their existing precedence.
+		window.PanelController.SetCovered(placement.Covered || _settings.MinimalStrip);
 		bool snapFlyoutOverhead = window.UpdateSnapFlyoutOverhead(windowDragged, _uptimeStopwatch.Elapsed.TotalSeconds);
 		window.SetHidden(placement.Hide);
 		window.SetSnapSuppressed(snapFlyoutOverhead);
+		window.ApplyHoverSettings(_settings.HoverDelayMs, _settings.SlimHoverDelayMs, _settings.OverlayHoverDelayMs);
+		window.SetControlAvoidanceActive(_settings.AvoidWindowControls && !placement.Hide && !window.IsSnapSuppressed
+			&& window.Renderer.Side == IslandSide.Top && !window.PanelController.IsNotchShape);
+		if (window.SyncRestingPlacement(_settings, windowDragged, _uptimeStopwatch.Elapsed.TotalSeconds))
+			window.Reposition(window.Monitor, _settings.ForMonitor(monitorDevice));
 		if (placement.Hide)
 			_fullscreenHintActive = false;
 		else
@@ -403,7 +415,7 @@ internal sealed class DisplayCoordinator
 
 	private void InitializeIslandWindow(IslandWindow window)
 	{
-		window.Initialize(_settings);
+		window.Initialize(_settings.ForMonitor(Win32NativeApi.GetMonitorDeviceName(window.Monitor)));
 		window.EnsurePetSession(IdleFaceCatalog.ParsePetKind(_settings.IdlePet));
 		window.ForegroundWatcher.ForegroundChanged += () =>
 		{
@@ -448,7 +460,8 @@ internal sealed class DisplayCoordinator
 		SettingsPreferencesCoordinator.ApplyRendererPreferences(window.Renderer, _settings, theme);
 		window.SetAcrylicEnabled(window.Renderer.Theme.Acrylic);
     window.Renderer.ShareSheetAvailable = _shareSheet.IsAvailable;
-		window.HoverDelay = global::Glimbar.Core.Media.Lyrics.HoverDelays.FromMilliseconds(_settings.HoverDelayMs);
+		window.SetHoverDelays(global::Glimbar.Core.Media.Lyrics.HoverDelays.FromMilliseconds(
+			_settings.HoverDelayMs, _settings.SlimHoverDelayMs, _settings.OverlayHoverDelayMs));
 		_lifecycle.ApplyAccessibilitySettings(window);
 		SettingsPreferencesCoordinator.ApplyPanelGeometry(window.PanelController, _settings);
 		SettingsPreferencesCoordinator.ApplyPanelAvailability(window.PanelController, _settings, _demo.Mode == "agents", _demo.Mode == "proxy");
@@ -495,35 +508,43 @@ internal sealed class DisplayCoordinator
 			{
 				AppLogger.Log($"Display changed: the island's screen is {monitorBounds.Right - monitorBounds.Left}x{monitorBounds.Bottom - monitorBounds.Top} at ({monitorBounds.Left},{monitorBounds.Top}), {list.Count} screen(s)");
 			}
-			_islandWindows[0].Reposition(list[monitorIndex], _settings);
+			_islandWindows[0].Reposition(list[monitorIndex], SettingsForMonitor(list[monitorIndex], _settings));
 			_displayBrightnessController.SetTargetMonitor(Win32NativeApi.GetMonitorDeviceName(_islandWindows[0].Monitor));
 			List<ScreenFacts> screenFacts = TaskbarOverlayCoordinator.CollectScreenFacts();
-			if (!fullRebuild || !_islandScreenFacts.IsUnchanged(screenFacts) || !PinAppsToTaskbar(list, monitorIndex))
+			_islandScreenFacts.Invalidate();
+			var remaining = new List<IslandWindow>(_islandWindows.Skip(1));
+			bool allWindowsReady = true;
+			if (_settings.AllMonitors)
 			{
-				_islandScreenFacts.Invalidate();
-				foreach (IslandWindow item in _islandWindows.Skip(1))
+				for (int otherIndex = 0; otherIndex < list.Count; otherIndex++)
 				{
-					item.Dispose();
-				}
-				_islandWindows.RemoveRange(1, _islandWindows.Count - 1);
-				bool allWindowsAdded = true;
-				if (_settings.AllMonitors)
-				{
-					for (int otherIndex = 0; otherIndex < list.Count; otherIndex++)
+					if (otherIndex == monitorIndex)
+						continue;
+					string key = MonitorKey(list[otherIndex]);
+					int match = remaining.FindIndex(item => MonitorKey(item.Monitor) == key);
+					if (match >= 0)
 					{
-						if (otherIndex != monitorIndex)
-						{
-							allWindowsAdded &= TryAddIslandWindow(list[otherIndex]);
-						}
+						IslandWindow existing = remaining[match];
+						remaining.RemoveAt(match);
+						existing.Reposition(list[otherIndex], SettingsForMonitor(list[otherIndex], _settings));
+					}
+					else
+					{
+						allWindowsReady &= TryAddIslandWindow(list[otherIndex]);
 					}
 				}
-				if (!allWindowsAdded)
-				{
-					RecordDisplayRebuildFailure((Exception?)null);
-					return;
-				}
-				_islandScreenFacts.Capture(screenFacts);
 			}
+			if (!allWindowsReady)
+			{
+				RecordDisplayRebuildFailure((Exception?)null);
+				return;
+			}
+			foreach (IslandWindow stale in remaining)
+			{
+				stale.Dispose();
+				_islandWindows.Remove(stale);
+			}
+			_islandScreenFacts.Capture(screenFacts);
 			_displayRebuildFailures = 0;
 			_displayRetryDelay = 0.0;
 		}
@@ -538,28 +559,14 @@ internal sealed class DisplayCoordinator
 		}
 	}
 
-	private bool PinAppsToTaskbar(IReadOnlyList<MonitorInfo> paths, int index)
+	private static string MonitorKey(MonitorInfo monitor)
 	{
-		List<IslandWindow> list = _islandWindows.Skip(1).ToList();
-		ILookup<string, MonitorInfo>? secondaryMonitors = (_settings.AllMonitors ? paths.Where((MonitorInfo _, int monitorIndex) => monitorIndex != index).ToLookup((MonitorInfo monitor) => Win32NativeApi.GetMonitorDeviceName(in monitor)) : null);
-		if (list.Count != (secondaryMonitors?.Sum((IGrouping<string, MonitorInfo> source) => source.Count()) ?? 0))
-		{
-			return false;
-		}
-		if (secondaryMonitors == null)
-		{
-			return true;
-		}
-		if (!list.All((IslandWindow islandWindow) => secondaryMonitors[Win32NativeApi.GetMonitorDeviceName(islandWindow.Monitor)].Count() == 1))
-		{
-			return false;
-		}
-		foreach (IslandWindow item in list)
-		{
-			item.Reposition(secondaryMonitors[Win32NativeApi.GetMonitorDeviceName(item.Monitor)].Single(), _settings);
-		}
-		return true;
+		string device = Win32NativeApi.GetMonitorDeviceName(monitor);
+		return device.Length != 0 ? device : $"{monitor.Bounds.Left},{monitor.Bounds.Top},{monitor.Bounds.Width},{monitor.Bounds.Height}";
 	}
+
+	private static AppSettings SettingsForMonitor(MonitorInfo monitor, AppSettings settings) =>
+		settings.ForMonitor(Win32NativeApi.GetMonitorDeviceName(monitor));
 
 	internal void CheckPrimaryMonitorBounds()
 	{

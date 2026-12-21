@@ -68,6 +68,7 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.Size);
 		Add(Labels.OpenSize);
 		Add(Labels.Motion, aliases: OptionAliases(Labels.MotionOptionHelp, "fluid", "balanced", "saver"));
+		Add(Labels.OledPixelShift);
 		Add(Labels.Visualizer);
 		Add(Labels.VisualizerColor);
 		Add(Labels.Corners);
@@ -83,10 +84,17 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.EdgeMargin);
 		Add(Labels.HeightOnTheSide);
 		Add(Labels.Monitor);
+		Add(Labels.AdjustScreen);
+		Add(Labels.ScreenLayout, aliases: OptionAliases(Labels.ScreenLayoutOptionHelp, "follow", "custom"));
 		Add(Labels.Position);
+		Add(Labels.HorizontalPosition);
+		Add(Labels.MinimalStrip);
+		Add(Labels.AvoidWindowControls);
 		Add(Labels.HiddenUntilHover);
 		Add(Labels.ShowMediaWhenHidden);
 		Add(Labels.OpenDelay);
+		Add(Labels.SlimOpenDelay);
+		Add(Labels.OverlayOpenDelay);
 		Add(Labels.ReverseScrolling);
 		Add(Labels.AnimationSpeed);
 		Add(Labels.Volume);
@@ -94,6 +102,9 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.Brightness);
 		Add(Labels.Battery);
 		Add(Labels.BluetoothDevices);
+		Add(Labels.PeripheralLowBattery);
+		Add(Labels.UsbDevices);
+		Add(Labels.InputSwitcher);
 		Add(Labels.CapsLockAndNumLock);
 		Add(Labels.SensorIndicator);
 		Add(Labels.IgnoreTheseApps);
@@ -127,9 +138,18 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.AltTabStyle, aliases: OptionAliases(Labels.AltTabStyleOptionHelp, "ring", "fan", "flip"));
 		Add(Labels.CustomAltTabAnimation);
 
-		page = "Panels";
+		page = "Notifications";
 		Add(Labels.NotificationsTab);
 		Add(Labels.ClockTimes);
+		Add(Labels.NotificationsInFullscreen);
+		Add(Labels.WindowsNotificationMirror);
+		Add(Labels.WindowsNotificationTakeover);
+		Add(Labels.WindowsNotificationAccess);
+		Add(Labels.WindowsNotificationHideBody);
+		Add(Labels.WindowsNotificationApps);
+		Add(Labels.TaskbarFlashAlerts);
+
+		page = "Panels";
 		Add(Labels.FilesTab);
 		Add(Labels.SendToPhone);
 		Add(Labels.CopiedTextOnThePhone);

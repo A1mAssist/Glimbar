@@ -17,10 +17,14 @@ internal sealed class IslandHoverState
 	private bool _wasLeftButtonDown;
 	private bool _pressedInsideCompact;
 	private bool _pointerEntered;
+	private double? _nextDeadline;
 
 	public HoverDelays Delays { get; set; } = HoverDelays.FromMilliseconds(HoverDelays.DefaultDelayMilliseconds);
+	public bool ReduceMotion { get; set; }
 	public bool IsOpen { get; private set; }
 	public bool IsHeldOpen { get; private set; }
+	public bool IsPointerEngaged => IsOpen || IsHeldOpen || _hoverStartedAt.HasValue;
+	public double? NextDeadline => _nextDeadline;
 	public event Action<bool, bool, string>? OpenRequested;
 
 	public void SetOpen(bool open, string reason)
@@ -28,6 +32,7 @@ internal sealed class IslandHoverState
 		bool changed = open != IsOpen;
 		IsOpen = open;
 		_leaveStartedAt = null;
+		_nextDeadline = null;
 		OpenRequested?.Invoke(open, changed, reason);
 	}
 
@@ -66,6 +71,7 @@ internal sealed class IslandHoverState
 		_wasLeftButtonDown = false;
 		_pressedInsideCompact = false;
 		_pointerEntered = false;
+		_nextDeadline = null;
 		if (wasOpen)
 			SetOpen(false, reason);
 	}
@@ -79,8 +85,9 @@ internal sealed class IslandHoverState
 	}
 
 	public bool Update(double now, IslandMode mode, bool overlay, bool inside, bool insideCompact,
-		bool visible, bool leftDown, bool moved, bool clickOutside, bool canDragOpen, bool suppressOpen = false)
+		bool visible, bool leftDown, bool clickOutside, bool canDragOpen, bool suppressOpen = false)
 	{
+		_nextDeadline = null;
 		if (leftDown && !_wasLeftButtonDown)
 		{
 			_pressedInsideCompact = insideCompact;
@@ -111,9 +118,9 @@ internal sealed class IslandHoverState
 		}
 
 		_leaveStartedAt = null;
-		if (suppressOpen && !IsOpen)
+		if (!IsOpen && suppressOpen)
 			_hoverStartedAt = null;
-		if (!IsOpen && ((moved && overlay) || (leftDown && _pressedInsideCompact)))
+		if (!IsOpen && leftDown && _pressedInsideCompact)
 			_hoverStartedAt = now;
 		_hoverStartedAt ??= now;
 		double delay = overlay ? Delays.Overlay : mode switch
@@ -122,8 +129,14 @@ internal sealed class IslandHoverState
 			IslandMode.Slim => Delays.Slim,
 			_ => Delays.Normal
 		};
-		if (!IsOpen && !suppressOpen && !_waitForExit && now - _hoverStartedAt.Value >= delay)
-			SetOpen(true, visible ? "the pointer rested on it" : "a hidden pointer rested on it");
+		if (!IsOpen && !suppressOpen && !_waitForExit)
+		{
+			double dueAt = _hoverStartedAt.Value + delay;
+			if (now >= dueAt)
+				SetOpen(true, visible ? "the pointer rested on it" : "a hidden pointer rested on it");
+			else
+				_nextDeadline = dueAt;
+		}
 		if (IsOpen)
 			_pointerEntered = true;
 		return true;
@@ -136,11 +149,15 @@ internal sealed class IslandHoverState
 		if (!IsOpen || IsHeldOpen || (!_pointerEntered && now < _keepOpenUntil))
 		{
 			_leaveStartedAt = null;
+			_nextDeadline = null;
 			return;
 		}
 		_leaveStartedAt ??= now;
-		if (!HoverDelays.HasSettled(_leaveStartedAt.Value, now, overlay || !visible))
+		if (!HoverDelays.HasSettled(_leaveStartedAt.Value, now, overlay || !visible || ReduceMotion, ReduceMotion))
+		{
+			_nextDeadline = _leaveStartedAt.Value + HoverDelays.SettleDelaySeconds;
 			return;
+		}
 		SetOpen(false, !visible ? "the pointer was hidden" :
 			overlay ? "the pointer left it over a game" : "the pointer left it");
 		_keepOpenUntil = null;

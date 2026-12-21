@@ -69,7 +69,9 @@ internal static class KeyboardLayoutService
 		uint threadId = hwnd != 0 ? GetWindowThreadProcessId(hwnd, out _) : 0;
 		long layout = (long)GetKeyboardLayout(threadId);
 		bool chinese = LanguageTag.IsSimplifiedChineseLayout(layout);
-		nint focusedWindow = chinese && threadId != 0 ? GetFocusedWindow(threadId) : 0;
+		// The focus target is the HUD's window identity, so it must stay the same across
+		// layout switches on one focused control; only focus moves change it.
+		nint focusedWindow = threadId != 0 ? GetFocusedWindow(threadId) : 0;
 		if (focusedWindow == 0)
 			focusedWindow = hwnd;
 
@@ -85,12 +87,15 @@ internal static class KeyboardLayoutService
 		return layout;
 	}
 
-	public static (bool? ChineseMode, bool IsMicrosoftPinyin) GetCachedInputMode(long layout)
+	public static (bool? ChineseMode, bool IsMicrosoftPinyin, bool ModeFresh, nint TargetWindow) GetCachedInputMode(long layout)
 	{
-		if (!LanguageTag.IsSimplifiedChineseLayout(layout))
-			return default;
 		lock (InputModeSync)
-			return InputModes.Get(layout, Environment.TickCount64);
+		{
+			var cached = InputModes.Get(layout, Environment.TickCount64);
+			return LanguageTag.IsSimplifiedChineseLayout(layout)
+				? cached
+				: (null, false, false, cached.TargetWindow);
+		}
 	}
 
 	public static bool TryToggleChineseInputMode(nint hwnd)
@@ -118,6 +123,16 @@ internal static class KeyboardLayoutService
 		!string.IsNullOrWhiteSpace(description) &&
 		(description.Contains("Microsoft Pinyin", StringComparison.OrdinalIgnoreCase) ||
 		 description.Contains("微软拼音", StringComparison.Ordinal));
+
+	public static string GetLayoutDescription(long layout)
+	{
+		if (layout == 0L)
+			return "";
+		var description = new StringBuilder(InputDescriptionCapacity);
+		return ImmGetDescription((nint)layout, description, (uint)description.Capacity) > 0
+			? description.ToString().Trim()
+			: "";
+	}
 
 	internal static bool IsMicrosoftPinyinProfile(long layout, ushort language, Guid classId, Guid profileId) =>
 		LanguageTag.IsSimplifiedChineseLayout(layout) && (ushort)layout == language &&

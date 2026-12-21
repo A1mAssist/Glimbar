@@ -238,7 +238,6 @@ internal sealed class IslandRuntimeComposition
 			displayBrightnessController,
 			calendarSubscriptionService,
 			notifications,
-			PostToMainThread,
 			() => _taskbarOverlays.ActiveOverlay?.ReduceMotion == true,
 			() => _settings.NotificationsPanel);
 		_controlList = new ControlListCoordinator(
@@ -833,6 +832,7 @@ internal sealed class IslandRuntimeComposition
 		capture.AttachCollaborators(_frameLoop.Redraw, _display);
 		reminders.AttachCollaborators(_display, _frameLoop.Redraw);
 		notifications.AttachCollaborators(_display, _frameLoop, shelf, capture);
+		notifications.AttachTaskbarWindows(() => _taskbarOverlays.ShellHost?.ShellState.Windows);
 		_media.AttachCollaborators(_display, _frameLoop.Redraw, idleFace, _panelCoordinator);
 		_cardWarmUp.AttachCollaborators(panelSnapshot, _frameLoop);
 		_wallpaper.AttachCollaborators(_display, _frameLoop, _cardWarmUp);

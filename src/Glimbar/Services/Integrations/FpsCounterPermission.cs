@@ -49,6 +49,7 @@ internal sealed class FpsCounterPermission : IDisposable
 	private nint _traceProperties;
 
 	private Thread? _traceThread;
+	private bool _traceThreadAbandoned;
 
 	private int _eventCount;
 
@@ -85,6 +86,8 @@ internal sealed class FpsCounterPermission : IDisposable
 	private int _familyRefreshInProgress;
 
 	private double _nextEnableAttemptSeconds;
+
+	private bool _permissionLogged;
 
 	private static readonly bool _traceEnabled = Environment.GetEnvironmentVariable("GLIMBAR_FPS_DEBUG") == "1";
 
@@ -336,6 +339,11 @@ internal sealed class FpsCounterPermission : IDisposable
 		_nextEnableAttemptSeconds = totalSeconds + 5.0;
 		if (!IsPerformanceLoggingUser())
 		{
+			if (!_permissionLogged)
+			{
+				_permissionLogged = true;
+				AppLogger.Log($"FPS: this account is not in the \"{GetPerformanceLogGroupName()}\" group, so frame rates stay hidden; the Settings page explains how to grant it");
+			}
 			_monitor.RequirePermission();
 			return;
 		}
@@ -393,9 +401,18 @@ internal sealed class FpsCounterPermission : IDisposable
 		_presentCount = 0;
 		_traceLogThrottle = 0;
 		ulong sessionId = _traceSessionId;
+		_traceThreadAbandoned = false;
 		_traceThread = new Thread(() =>
 		{
-			GpuTraceSession.ProcessTrace(new ulong[1] { sessionId }, 1u, 0, 0);
+			try
+			{
+				GpuTraceSession.ProcessTrace(new ulong[1] { sessionId }, 1u, 0, 0);
+			}
+			finally
+			{
+				// Keep this instance and its callback delegate alive as long as ProcessTrace can still call it.
+				GC.KeepAlive(this);
+			}
 		})
 		{
 			IsBackground = true,
@@ -512,13 +529,18 @@ internal sealed class FpsCounterPermission : IDisposable
 		_traceThread = null;
 		if (waitForThread && thread is not null)
 		{
-			thread.Join(2000);
+			if (!thread.Join(2000))
+				_traceThreadAbandoned = true;
 		}
-		if (_traceProperties != 0)
+		else if (thread is not null)
+		{
+			_traceThreadAbandoned = true;
+		}
+		if (_traceProperties != 0 && !_traceThreadAbandoned)
 		{
 			Marshal.FreeHGlobal(_traceProperties);
+			_traceProperties = 0;
 		}
-		_traceProperties = 0;
 	}
 
 	public void Dispose()

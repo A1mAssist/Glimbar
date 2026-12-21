@@ -66,12 +66,8 @@ public sealed partial class IslandRenderer
 			float presenceScale = 0.94f + 0.06f * presence;
 			canvas.Scale(presenceScale, presenceScale, presenceOrigin.X, presenceOrigin.Y);
 			float retreat = (1f - presence) * 4f;
-			canvas.Translate(Side switch
-			{
-				IslandSide.Left => -retreat,
-				IslandSide.Right => retreat,
-				_ => 0f
-			}, Side == IslandSide.Top ? -retreat : 0f);
+			canvas.Translate(Side == IslandSide.Left ? -retreat : Side == IslandSide.Right ? retreat : 0f,
+				Side == IslandSide.Top ? -retreat : Side == IslandSide.Bottom ? retreat : 0f);
 		}
 		_zoomScale = GetCardScale(controller);
 		_zoomOrigin = GetZoomOrigin(islandBounds, stageWidth);
@@ -380,7 +376,7 @@ public sealed partial class IslandRenderer
 			else
 				canvas.DrawPath(path, _edgePaint);
 		}
-		if (LightGarlandPainter.IsChristmasTheme(Theme) && islandSurface == IslandSurface.Theme && !IsSideDocked())
+		if (LightGarlandPainter.IsChristmasTheme(Theme) && islandSurface == IslandSurface.Theme && Side != IslandSide.Bottom && !IsSideDocked())
 		{
 			DrawGarlandFinish(canvas, islandBounds, cornerRadius, notchFlare);
 		}

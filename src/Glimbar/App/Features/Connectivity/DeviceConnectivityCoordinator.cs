@@ -7,6 +7,7 @@ using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Runtime;
+using Glimbar.Core.Devices;
 using Glimbar.Core.Protocol;
 using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
@@ -28,6 +29,8 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	private readonly RadioController _bluetoothRadioController = new(RadioKind.Bluetooth);
 	private readonly RadioController _wifiRadioController = new(RadioKind.WiFi);
 	private readonly BatteryDeviceList _batteryDevices = new();
+	private readonly PeripheralBatteryAlertPolicy _batteryAlerts = new();
+	private UsbDeviceWatcher? _usbWatcher;
 	private readonly NotificationRateLimiter _notificationRateLimiter = new();
 	private readonly Stopwatch _uptimeStopwatch;
 	private readonly Action<Action> _post;
@@ -98,10 +101,12 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 		_controllerBatteryService.StartMonitoring();
 		_bluetoothRadioController.StartMonitoring();
 		_wifiRadioController.StartMonitoring();
+		_usbWatcher = new UsbDeviceWatcher();
+		_usbWatcher.VolumeChanged += OnUsbVolumeChanged;
 	}
 
 	internal IReadOnlyList<BluetoothDeviceInfo> GetBatteryDevices() =>
-		_batteryDevices.Resolve(_bluetoothDeviceService.GetConnectedDevices(), _controllerBatteryService.GetDevices());
+		_batteryDevices.Resolve(_bluetoothDeviceService.GetBatteryDevicesSnapshot(), _controllerBatteryService.GetDevices());
 
 	internal void ToggleWifiPower() => _wifiRadioController.TogglePower();
 
@@ -237,21 +242,49 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	private void OnBluetoothDeviceChanged(BluetoothEvent bluetoothEvent, BluetoothDeviceInfo device) =>
 		_post(() =>
 		{
-			if (bluetoothEvent == BluetoothEvent.BatteryChanged) return;
-			bool canNotify = _notificationRateLimiter.TryAcquire(device.Id, Environment.TickCount64 / 1000.0);
-			if (_notificationRateLimiter.RateLimited)
+			if (bluetoothEvent != BluetoothEvent.BatteryChanged)
 			{
-				AppLogger.Log($"Bluetooth: {device.Name} keeps connecting and disconnecting; its notices are left out until it has been still for {15.0:0} minutes");
+				bool canNotify = _notificationRateLimiter.TryAcquire(device.Id, Environment.TickCount64 / 1000.0);
+				if (_notificationRateLimiter.RateLimited)
+				{
+					AppLogger.Log($"Bluetooth: {device.Name} keeps connecting and disconnecting; its notices are left out until it has been still for {15.0:0} minutes");
+				}
+				if (canNotify && _settingsStore.Current.ShowBluetoothHud)
+				{
+					_connectedBluetoothDevice = device;
+					_hud.Show(bluetoothEvent == BluetoothEvent.Connected ? HudKind.DeviceConnected : HudKind.DeviceDisconnected,
+						_batteryHudSeconds, "");
+				}
 			}
-			if (canNotify && _settingsStore.Current.ShowBluetoothHud)
-			{
-				_connectedBluetoothDevice = device;
-				_hud.Show(bluetoothEvent == BluetoothEvent.Connected ? HudKind.DeviceConnected : HudKind.DeviceDisconnected,
-					_batteryHudSeconds, "");
-			}
+			EvaluatePeripheralBatteryAlerts();
 		});
 
-	private void OnControllerBatteryChanged() => _post(InvalidateIsland);
+	private void OnControllerBatteryChanged() =>
+		_post(() =>
+		{
+			InvalidateIsland();
+			EvaluatePeripheralBatteryAlerts();
+		});
+
+	private void EvaluatePeripheralBatteryAlerts()
+	{
+		if (!_settingsStore.Current.ShowPeripheralLowBatteryHud) return;
+		foreach (BluetoothDeviceInfo device in GetBatteryDevices())
+		{
+			if (device.Stale || !device.BatteryPercent.HasValue) continue;
+			if (!_batteryAlerts.Observe(device.Id, device.BatteryPercent, device.Charging)) continue;
+			_hud.Show(HudKind.PeripheralLowBattery, _batteryHudSeconds * 1.5f, $"{device.Name} · {device.BatteryPercent}%");
+		}
+	}
+
+	private void OnUsbVolumeChanged(string text) =>
+		_post(() =>
+		{
+			if (_settingsStore.Current.ShowUsbHud)
+			{
+				_hud.Show(HudKind.UsbDevice, _batteryHudSeconds, text);
+			}
+		});
 
 	private void OnRadioStateChanged() => _post(InvalidateIsland);
 
@@ -271,6 +304,12 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 		}
 		_bluetoothRadioController.Dispose();
 		_wifiRadioController.Dispose();
+		if (_usbWatcher is { } usbWatcher)
+		{
+			_usbWatcher = null;
+			usbWatcher.VolumeChanged -= OnUsbVolumeChanged;
+			usbWatcher.Dispose();
+		}
 		_wifiService.Dispose();
 		_bluetoothAudioRouter.Dispose();
 		_bluetoothDeviceService.Dispose();

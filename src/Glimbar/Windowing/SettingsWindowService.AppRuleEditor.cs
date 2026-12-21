@@ -98,19 +98,60 @@ internal sealed partial class SettingsWindowService
 		internal StackPanel BuildRuleRow(AppRule rule, int index, IReadOnlyList<ProcessRunningApp> runningApps)
 		{
 			var grid = _owner.CreateSettingRowGrid();
-			var (name, icon) = _owner._runningAppService.ResolveRunningApp(rule.Process, runningApps);
+			string displayId = SettingsWindowService.GetAppRuleDisplayId(rule);
+			var (name, icon) = _owner._runningAppService.ResolveRunningApp(displayId, runningApps);
 			var badge = _owner.CreateBadge("Not saved");
 			badge.Visibility = IsUnsavedRule(rule) ? Visibility.Visible : Visibility.Collapsed;
-			grid.Children.Add(_owner.BuildAppRuleRow(name, rule.Process, icon, badge, false));
+			grid.Children.Add(_owner.BuildAppRuleRow(name, displayId, icon, badge, false));
 
 			var description = _owner.CreateTextBlock(_owner.GetBehaviourDescription(rule.Behaviour), _owner._secondaryTextBrush, 11.5);
 			description.Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
 			var options = _owner.BuildOptionButtons(_owner._appBehaviourOptions, rule.Behaviour.ToString(), ChangeBehaviour, 460.0);
 			options.HorizontalAlignment = HorizontalAlignment.Left;
+			var advanced = new StackPanel
+			{
+				Margin = new Thickness(0.0, 8.0, 0.0, 0.0),
+				Visibility = HasMatchDetails(rule) ? Visibility.Visible : Visibility.Collapsed
+			};
+			var detailsButton = _owner.CreateTextButton(
+				advanced.Visibility == Visibility.Visible ? "Hide details" : "Match details", () => { });
+			detailsButton.Click += (_, _) =>
+			{
+				bool show = advanced.Visibility != Visibility.Visible;
+				advanced.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+				detailsButton.Content = GlimbarLocalization.Translate(show ? "Hide details" : "Match details");
+			};
+			detailsButton.HorizontalAlignment = HorizontalAlignment.Left;
+			detailsButton.Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+			void AddMatchField(string label, string value, Func<AppRule, string, AppRule> apply)
+			{
+				var line = new StackPanel
+				{
+					Orientation = Orientation.Horizontal,
+					Margin = new Thickness(0.0, 4.0, 0.0, 0.0)
+				};
+				TextBlock caption = _owner.CreateTextBlock(GlimbarLocalization.Translate(label), _owner._secondaryTextBrush, 11.5);
+				caption.Width = 112.0;
+				caption.VerticalAlignment = VerticalAlignment.Center;
+				TextBox box = _owner.CreateTextBox(value ?? "", 300.0);
+				box.TextChanged += (_, _) =>
+				{
+					rule = apply(rule, box.Text.Trim());
+					badge.Visibility = IsUnsavedRule(rule) ? Visibility.Visible : Visibility.Collapsed;
+					SetDraftRules(_owner.ReplaceRule(DraftRules, index, rule), rebuildRows: false);
+				};
+				line.Children.Add(caption);
+				line.Children.Add(box);
+				advanced.Children.Add(line);
+			}
+			AddMatchField("Executable path", rule.ExecutablePath, (value, text) => value with { ExecutablePath = text });
+			AddMatchField("Publisher", rule.Publisher, (value, text) => value with { Publisher = text });
+			AddMatchField("Window class", rule.WindowClass, (value, text) => value with { WindowClass = text });
+			AddMatchField("Monitor ID", rule.MonitorId, (value, text) => value with { MonitorId = text });
 			var controls = new StackPanel
 			{
 				Margin = new Thickness(0.0, 10.0, 0.0, 0.0),
-				Children = { options, description }
+				Children = { options, description, detailsButton, advanced }
 			};
 			Grid.SetRow(controls, 1);
 			Grid.SetColumnSpan(controls, 2);
@@ -127,13 +168,18 @@ internal sealed partial class SettingsWindowService
 				badge.Visibility = IsUnsavedRule(rule) ? Visibility.Visible : Visibility.Collapsed;
 				SetDraftRules(_owner.ReplaceRule(DraftRules, index, rule), rebuildRows: false);
 			}
+
+			static bool HasMatchDetails(AppRule value) =>
+				!string.IsNullOrWhiteSpace(value.ExecutablePath) || !string.IsNullOrWhiteSpace(value.Publisher)
+				|| !string.IsNullOrWhiteSpace(value.WindowClass) || !string.IsNullOrWhiteSpace(value.MonitorId);
 		}
 
 		internal StackPanel BuildRemovedRuleRow(AppRule removed, IReadOnlyList<ProcessRunningApp> runningApps)
 		{
 			var grid = _owner.CreateSettingRowGrid();
-			var (name, icon) = _owner._runningAppService.ResolveRunningApp(removed.Process, runningApps);
-			var row = _owner.BuildAppRuleRow(name, removed.Process, icon, _owner.CreateBadge("Removed, not saved"), true);
+			string displayId = SettingsWindowService.GetAppRuleDisplayId(removed);
+			var (name, icon) = _owner._runningAppService.ResolveRunningApp(displayId, runningApps);
+			var row = _owner.BuildAppRuleRow(name, displayId, icon, _owner.CreateBadge("Removed, not saved"), true);
 			row.Opacity = 0.6;
 			grid.Children.Add(row);
 			var undo = _owner.CreateTextButton("Undo", () =>
@@ -150,14 +196,14 @@ internal sealed partial class SettingsWindowService
 
 		internal void AddRuleForProcess(string process)
 		{
-			bool MatchesProcess(AppRule rule) => string.Equals(rule.Process, process, StringComparison.OrdinalIgnoreCase);
-			if (DraftRules.Any(MatchesProcess))
+			var candidate = new AppRule(process, AppBehaviour.Hide);
+			if (DraftRules.Any(rule => _owner.IsSameAppRule(rule, candidate))
+				|| SavedRules.Any(rule => _owner.IsSameAppRule(rule, candidate)))
 			{
 				SetStatusMessage(GlimbarLocalization.TranslateFormat("{0} has a rule already: change it above.", _owner._runningAppService.GetRunningAppName(process)));
 				return;
 			}
-			var added = SavedRules.FirstOrDefault(MatchesProcess) ?? new AppRule(process, AppBehaviour.Hide);
-			SetDraftRules(Array.AsReadOnly<AppRule>([.. DraftRules, added]));
+			SetDraftRules(Array.AsReadOnly<AppRule>([.. DraftRules, candidate]));
 		}
 	}
 }

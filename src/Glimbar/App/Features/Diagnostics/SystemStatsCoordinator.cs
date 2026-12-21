@@ -22,8 +22,11 @@ internal sealed class SystemStatsCoordinator : IDisposable
 	private readonly WidgetCoordinator _widgets;
 	private readonly MediaCoordinator _media;
 	private readonly SystemStatsReader _systemStatsReader = new SystemStatsReader();
+	private readonly DisplayPowerMonitor _displayPower = new DisplayPowerMonitor();
 	private readonly FpsCounterPermission _fpsCounterPermission = new FpsCounterPermission();
 	private readonly IdleFaceCoordinator _idleFace;
+	private long _nextSessionCheckAt;
+	private bool _sessionLocked;
 
 	internal SystemStatsCoordinator(
 		RuntimeSettingsStore settingsStore,
@@ -49,11 +52,18 @@ internal sealed class SystemStatsCoordinator : IDisposable
 
 	internal void RequestSample(bool statsVisible)
 	{
+		if (IsSamplingPaused())
+			return;
 		_systemStatsReader.RequestSampleIfDue(statsVisible ? 0.1 : 0.9, NeedsGpuStats());
 	}
 
 	internal void UpdateSystemStats()
 	{
+		if (IsSamplingPaused())
+		{
+			_fpsCounterPermission.Stop();
+			return;
+		}
 		ForegroundWindowWatcher? foregroundWatcher = null;
 		foreach (IslandWindow islandWindow in _islandWindows)
 		{
@@ -74,6 +84,19 @@ internal sealed class SystemStatsCoordinator : IDisposable
 		_fpsCounterPermission.SetFrameTimeGraphEnabled(settings.OverlayFrametime);
 		_fpsCounterPermission.EnsureTraceSession();
 		_fpsCounterPermission.Tick();
+	}
+
+	private bool IsSamplingPaused()
+	{
+		if (_displayPower.IsDisplayOff)
+			return true;
+		long now = Environment.TickCount64;
+		if (now >= _nextSessionCheckAt)
+		{
+			_nextSessionCheckAt = now + 500;
+			_sessionLocked = SystemActionService.IsSessionLocked();
+		}
+		return _sessionLocked;
 	}
 
 	internal bool IsOverlayStripVisible()
@@ -184,5 +207,6 @@ internal sealed class SystemStatsCoordinator : IDisposable
 	{
 		_fpsCounterPermission.Dispose();
 		_systemStatsReader.Dispose();
+		_displayPower.Dispose();
 	}
 }

@@ -12,7 +12,7 @@ public static class IslandEdgeGeometry
 
 	public static IslandEdge AdjustEdge(IslandEdge edge, PixelRect rect, IReadOnlyList<PixelRect> neighbors)
 	{
-		if (edge == IslandEdge.Top)
+		if (edge is IslandEdge.Top or IslandEdge.Bottom)
 			return edge;
 
 		foreach (PixelRect neighbor in neighbors)
@@ -35,6 +35,17 @@ public static class IslandEdgeGeometry
 		int y = Math.Clamp(centreY - height / 2, rect.Top, Math.Max(rect.Top, rect.Bottom - height));
 		int x = edge == IslandEdge.Left ? rect.Left - inset : rect.Right - width + inset;
 		return (x, y, centreY - y);
+	}
+
+	public static (int X, int Y, int CentreX) GetHorizontalAnchor(
+		IslandEdge edge, PixelRect rect, int width, int height, int inset, int horizontalPercent)
+	{
+		int centreX = rect.Left + (int)Math.Round(rect.Width * Math.Clamp(horizontalPercent, 0, 100) / 100.0);
+		int minX = rect.Left + inset;
+		int maxX = Math.Max(minX, rect.Right - inset - width);
+		int x = Math.Clamp(centreX - width / 2, minX, maxX);
+		int y = edge == IslandEdge.Bottom ? rect.Bottom - inset - height : rect.Top + inset;
+		return (x, y, centreX - x);
 	}
 
 	public static float ClampPosition(float position, float size, float extent, float margin) =>

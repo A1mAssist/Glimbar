@@ -36,6 +36,7 @@ using Glimbar.App.Runtime;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Widgets;
 using Glimbar.Platform.Graphics;
+using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
 using Glimbar.Scene;
@@ -105,6 +106,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 
 	private string _shutdownReason = "";
 	private int _sessionEnded;
+	private BrightnessKeyHook? _brightnessKeyHook;
 
 	internal LifecycleCoordinator(
 		RuntimeSettingsStore settingsStore,
@@ -364,8 +366,20 @@ internal sealed class LifecycleCoordinator : IDisposable
 		};
 		_displayBrightnessController.SetTargetMonitor(Win32NativeApi.GetMonitorDeviceName(_islandWindows[0].Monitor));
 		_displayBrightnessController.Initialize();
+		_brightnessKeyHook = new BrightnessKeyHook(OnBrightnessKey);
 		_connectivity.StartMonitoring();
 	}
+
+	private void OnBrightnessKey(bool increase) =>
+		PostToMainThread(() =>
+		{
+			if (!_displayBrightnessController.HandleBrightnessKey(increase))
+				return;
+			if (_settings.ShowBrightnessHud && !_panelState.HasOpenControlsPanel())
+				_hud.Show(HudKind.Brightness, _islandMetrics.HudSeconds, "");
+			else
+				_display.InvalidateIsland();
+		});
 
 	private void StartShellIntegrations(IslandWindow window)
 	{
@@ -474,6 +488,8 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_connectivity.Dispose();
 		_power.Dispose();
 		_audio.Dispose();
+		_brightnessKeyHook?.Dispose();
+		_brightnessKeyHook = null;
 		_tray.DisposeTrayIconReader();
 		_taskbarOverlays.Dispose();
 		try

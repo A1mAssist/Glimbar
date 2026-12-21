@@ -1,6 +1,8 @@
 using Brush = System.Windows.Media.Brush;
+using System.Collections.Generic;
 using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Notifications;
+using Glimbar.Core.Notifications;
 using Glimbar.Core.Taskbar;
 using Glimbar.Platform.Windows;
 using Glimbar.Services.Integrations;
@@ -17,6 +19,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.Windows;
 using System;
@@ -28,20 +31,71 @@ namespace Glimbar.App.Features.Taskbar;
 
 internal sealed partial class TrayCardCoordinator
 {
+	private static readonly Dictionary<string, ImageSource?> _notificationIconCache = new(StringComparer.OrdinalIgnoreCase);
+
+	private static ImageSource? NotificationIcon(SystemNotificationRecord toast)
+	{
+		string key = toast.AppUserModelId + "\n" + toast.PackageFamilyName + "\n" + toast.Program;
+		if (_notificationIconCache.TryGetValue(key, out ImageSource? cached))
+			return cached;
+		ImageSource? image = null;
+		if (SystemNotificationIconResolver.LoadPng(toast.AppUserModelId, toast.PackageFamilyName, toast.Program) is { } png)
+		{
+			try
+			{
+				using MemoryStream stream = new(png);
+				BitmapImage bitmap = new();
+				bitmap.BeginInit();
+				bitmap.CacheOption = BitmapCacheOption.OnLoad;
+				bitmap.StreamSource = stream;
+				bitmap.EndInit();
+				bitmap.Freeze();
+				image = bitmap;
+			}
+			catch (Exception)
+			{
+				image = null;
+			}
+		}
+		_notificationIconCache[key] = image;
+		return image;
+	}
+
 	private void BuildNotifications(W w, StackPanel body, StackPanel list, ScrollViewer scroll, DispatcherTimer timer)
 	{
-		var toasts = new System.Collections.Generic.List<(string Caption, string Detail)>();
-		string access = L("正在读取系统通知…", "Loading notifications…");
-		bool busy = false;
 		void Notices()
 		{
 			list.Children.Clear();
-			foreach (var item in toasts)
-				Row(list, false, item.Caption, item.Detail);
-			if (access.Length > 0)
-				list.Children.Add(Label(access, 12));
+			foreach (SystemNotificationRecord toast in notices.WindowsNotificationRecords.OrderByDescending(item => item.CreationTimeUtcTicks))
+			{
+				string app = toast.AppName.Length > 0 ? toast.AppName : toast.AppUserModelId;
+				string stamp = new DateTimeOffset(toast.CreationTimeUtcTicks, TimeSpan.Zero).LocalDateTime.ToString("MM/dd HH:mm");
+				string content = notices.WindowsNotificationHideBody
+					? ""
+					: (toast.Title.Length > 0 && !string.Equals(toast.Title, app, StringComparison.Ordinal) ? toast.Title + "\n" : "") + toast.Body;
+				SystemNotificationRecord captured = toast;
+				Row(list, false, app + "  ·  " + stamp, content, () =>
+				{
+					w.Close();
+					SystemNotificationLauncher.TryOpen(captured.AppUserModelId, captured.PackageFamilyName, captured.Program);
+				}, icon: NotificationIcon(toast));
+			}
+			switch (notices.WindowsNotificationAccessStatus)
+			{
+				case SystemNotificationAccessStatus.Denied:
+					list.Children.Add(Label(L("未获 Windows 通知读取权限", "Windows notification access is off"), 12));
+					break;
+				case SystemNotificationAccessStatus.Unspecified:
+					list.Children.Add(Label(L("尚未允许读取 Windows 通知", "Windows notifications are not allowed yet"), 12));
+					break;
+				case SystemNotificationAccessStatus.Unavailable:
+					list.Children.Add(Label(L("Windows 通知暂不可用", "Windows notifications unavailable"), 12));
+					break;
+			}
 			foreach (var n in notices.Queue.Snapshot.OrderByDescending(n => n.At))
 			{
+				if (n.Item.Source == NotificationSourceKind.System)
+					continue;
 				var m = n.Item;
 				Row(list, false, m.AppName + "  ·  " + n.At.LocalDateTime.ToString("HH:mm"), (m.Title == m.AppName ? "" : m.Title + "\n") + m.Body, () =>
 				{
@@ -54,69 +108,6 @@ internal sealed partial class TrayCardCoordinator
 				list.Children.Add(Label(L("暂无新通知", "No notifications")));
 		}
 
-		void SyncNotices()
-		{
-			if (busy)
-				return;
-			busy = true;
-			_ = Task.Run(async () =>
-			{
-				var rows = new System.Collections.Generic.List<(string, string)>();
-				string error = "";
-				long newest = 0;
-				try
-				{
-					var listener = UserNotificationListener.Current;
-					if (listener.GetAccessStatus() != UserNotificationListenerAccessStatus.Allowed)
-						error = L("未获 Windows 通知读取权限", "Windows notification access is off");
-					else
-					{
-						var data = await listener.GetNotificationsAsync(Windows.UI.Notifications.NotificationKinds.Toast).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
-						foreach (var item in data.OrderByDescending(t => t.CreationTime))
-						{
-							newest = Math.Max(newest, item.CreationTime.UtcTicks);
-							string app = "Windows", content = "";
-							try
-							{
-								app = item.AppInfo.DisplayInfo.DisplayName;
-							}
-							catch (Exception)
-							{
-							}
-
-							try
-							{
-								content = string.Join("\n", item.Notification.Visual.Bindings.SelectMany(b => b.GetTextElements()).Select(t => t.Text).Distinct());
-							}
-							catch (Exception)
-							{
-							}
-
-							rows.Add((app + "  ·  " + item.CreationTime.LocalDateTime.ToString("MM/dd HH:mm"), content));
-						}
-					}
-				}
-				catch (Exception)
-				{
-					error = L("Windows 通知暂不可用", "Windows notifications unavailable");
-				}
-
-				_ = w.Dispatcher.BeginInvoke(new Action(() =>
-				{
-					busy = false;
-					if (_trayCard != w)
-						return;
-					if (error == "")
-						SetBell(rows.Count, newest);
-					if (error == access && rows.SequenceEqual(toasts))
-						return;
-					access = error;
-					toasts = rows;
-					Notices();
-				}));
-			});
-		}
-
 		void Refresh() => w.Dispatcher.BeginInvoke(new Action(() =>
 		{
 			if (w.IsVisible)
@@ -125,9 +116,18 @@ internal sealed partial class TrayCardCoordinator
 		body.Children.Add(Label(L("通知中心", "Notifications"), 18, true));
 		body.Children.Add(scroll);
 		Notices();
+		notices.RequestWindowsNotificationPoll();
 		notices.Queue.Changed += Refresh;
-		SyncNotices();
-		timer.Tick += (_, _) => SyncNotices();
-		w.Closed += (_, _) => notices.Queue.Changed -= Refresh;
+		notices.WindowsNotificationsChanged += Refresh;
+		timer.Tick += (_, _) =>
+		{
+			notices.RequestWindowsNotificationPoll();
+			Notices();
+		};
+		w.Closed += (_, _) =>
+		{
+			notices.Queue.Changed -= Refresh;
+			notices.WindowsNotificationsChanged -= Refresh;
+		};
 	}
 }

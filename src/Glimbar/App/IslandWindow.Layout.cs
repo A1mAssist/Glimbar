@@ -3,6 +3,7 @@ using System.Globalization;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Motion;
+using Glimbar.Core.Rules;
 using Glimbar.Core.UiSupport;
 using Glimbar.Scene;
 using Glimbar.Windowing;
@@ -19,12 +20,18 @@ internal sealed partial class IslandWindow
 	private double _lastOverlayAt = double.NegativeInfinity;
 	private (int X, int Y, int Width, int Height)? _pendingBounds;
 	private long _resizeRequestedAtMs;
+	private readonly IslandPixelShiftClock _pixelShiftClock = new();
+	private int _baseLeftPx, _baseTopPx;
+	private int _horizontalMinPx, _horizontalMaxPx;
+	private bool _controlAvoidanceActive;
+	private const float PointerWakeMarginDip = 160f;
 
 	public float Scale { get; private set; } = 1f;
 	public float StageWidth { get; private set; }
 	public float AvailableStageWidth => StageWidth - 2 * _metrics.StagePadding;
 	public float TopGap { get; private set; } = AppSettings.DefaultTopGap;
-	public bool IsSideDocked => Renderer.Side != IslandSide.Top;
+	public bool IsSideDocked => Renderer.Side is IslandSide.Left or IslandSide.Right;
+	public bool IsBottomDocked => Renderer.Side == IslandSide.Bottom;
 	public bool HasSideAnchor { get; private set; }
 
 	private void CalculatePlacement(AppSettings settings)
@@ -47,6 +54,8 @@ internal sealed partial class IslandWindow
 		PanelController.SetSidePlacement(IsSideDocked);
 		if (IsSideDocked)
 			PlaceOnSide(settings, edge, contentWidth + TopGap, openScale);
+		else if (edge == IslandEdge.Bottom)
+			PlaceOnBottom(settings, contentWidth, expandedWidth, openScale);
 		else
 			PlaceOnTop(settings, contentWidth, expandedWidth, openScale);
 	}
@@ -57,6 +66,7 @@ internal sealed partial class IslandWindow
 		float height = TopGap + _metrics.MaxExpandedHeight * openScale + _metrics.StagePadding;
 		_widthPx = (int)MathF.Ceiling(StageWidth * Scale);
 		_heightPx = (int)MathF.Ceiling(height * Scale);
+		Renderer.StageHeight = height;
 		int extra = (int)MathF.Round((contentWidth - expandedWidth) * Scale / 2f);
 		int margin = (int)((settings.EdgeMargin - _metrics.StagePadding) * Scale);
 		int padding = (int)(_metrics.StagePadding * Scale);
@@ -65,10 +75,34 @@ internal sealed partial class IslandWindow
 		{
 			IslandPosition.Left => bounds.Left + margin - extra,
 			IslandPosition.Right => bounds.Right - _widthPx - margin + extra,
-			_ => bounds.Left + (bounds.Width - _widthPx) / 2
+			_ => (int)Math.Round(bounds.Left + bounds.Width * settings.HorizontalPositionPercent / 100.0 - _widthPx / 2.0)
 		};
 		_leftPx = Math.Clamp(left, bounds.Left - padding, Math.Max(bounds.Left, bounds.Right - _widthPx + padding));
 		_topPx = bounds.Top;
+		_baseLeftPx = _leftPx;
+		_baseTopPx = _topPx;
+		_horizontalMinPx = bounds.Left - padding;
+		_horizontalMaxPx = Math.Max(bounds.Left, bounds.Right - _widthPx + padding);
+		ApplyPlacementOffsets(settings);
+	}
+
+	private void PlaceOnBottom(AppSettings settings, float contentWidth, float expandedWidth, float openScale)
+	{
+		StageWidth = contentWidth + 2 * _metrics.StagePadding;
+		float height = TopGap + _metrics.MaxExpandedHeight * openScale + _metrics.StagePadding;
+		_widthPx = (int)MathF.Ceiling(StageWidth * Scale);
+		_heightPx = (int)MathF.Ceiling(height * Scale);
+		Renderer.StageHeight = height;
+		var work = Monitor.WorkArea;
+		int padding = (int)(_metrics.StagePadding * Scale);
+		int left = (int)Math.Round(work.Left + work.Width * settings.HorizontalPositionPercent / 100.0 - _widthPx / 2.0);
+		_baseLeftPx = Math.Clamp(left, work.Left - padding, Math.Max(work.Left, work.Right - _widthPx + padding));
+		_baseTopPx = work.Bottom - _heightPx;
+		_leftPx = _baseLeftPx;
+		_topPx = _baseTopPx;
+		_horizontalMinPx = work.Left - padding;
+		_horizontalMaxPx = Math.Max(work.Left, work.Right - _widthPx + padding);
+		ApplyPlacementOffsets(settings);
 	}
 
 	private void PlaceOnSide(AppSettings settings, IslandEdge edge, float width, float openScale)
@@ -81,8 +115,106 @@ internal sealed partial class IslandWindow
 			(int)(_metrics.StagePadding * Scale), GetSidePositionPercent(settings, edge));
 		_leftPx = anchor.X;
 		_topPx = anchor.Y;
+		_baseLeftPx = _leftPx;
+		_baseTopPx = _topPx;
 		Renderer.SideCenterY = anchor.CentreY / Scale;
 		Renderer.StageHeight = height;
+		ApplyPlacementOffsets(settings);
+	}
+
+	private void ApplyPlacementOffsets(AppSettings settings)
+	{
+		int pixelShift = settings.OledPixelShift && !PanelController.IsNotchShape ? _pixelShiftClock.Offset : 0;
+		if (!IsSideDocked)
+		{
+			int left = _baseLeftPx;
+			if (settings.AvoidWindowControls && !PanelController.IsNotchShape && Renderer.Side == IslandSide.Top)
+			{
+				SKRect compact = GetCompactBounds();
+				if (PanelController.Mode is IslandMode.Idle or IslandMode.Compact or IslandMode.Slim)
+				{
+					SKRect current = Renderer.GetIslandBounds(PanelController, StageWidth);
+					if (current.Width > 1f && current.Height > 1f && current.Width <= StageWidth - 2f * _metrics.StagePadding + 1f)
+						compact = current;
+					SKRect companion = Renderer.GetCompanionBounds(PanelController, StageWidth);
+					if (!companion.IsEmpty)
+					{
+						float unionLeft = MathF.Min(compact.Left, companion.Left);
+						float unionTop = MathF.Min(compact.Top, companion.Top);
+						float unionRight = MathF.Max(compact.Right, companion.Right);
+						float unionBottom = MathF.Max(compact.Bottom, companion.Bottom);
+						if (unionRight - unionLeft <= StageWidth + 1f)
+							compact = new SKRect(unionLeft, unionTop, unionRight, unionBottom);
+					}
+				}
+				int islandLeftInWindow = (int)MathF.Round(compact.Left * Scale);
+				int islandWidth = Math.Max(1, (int)MathF.Round(compact.Width * Scale));
+				int islandHeight = Math.Max(1, (int)MathF.Round(compact.Height * Scale));
+				int islandTop = _baseTopPx + (int)MathF.Round(compact.Top * Scale);
+				int gap = Math.Max(1, (int)MathF.Round(IslandControlAvoidance.DefaultGapPixels * Scale));
+				left = IslandControlAvoidance.FindLeft(_baseLeftPx, islandLeftInWindow, islandTop,
+					islandWidth, islandHeight, _windowControls.Rects,
+					_horizontalMinPx, _horizontalMaxPx, gap);
+			}
+			_leftPx = Math.Clamp(left + pixelShift, _horizontalMinPx, _horizontalMaxPx);
+			_topPx = _baseTopPx;
+			return;
+		}
+		_leftPx = _baseLeftPx;
+		int minTop = Monitor.WorkArea.Top;
+		int maxTop = Math.Max(minTop, Monitor.WorkArea.Bottom - _heightPx);
+		_topPx = Math.Clamp(_baseTopPx + pixelShift, minTop, maxTop);
+	}
+
+	public void SetControlAvoidanceActive(bool active)
+	{
+		if (_controlAvoidanceActive == active)
+			return;
+		_controlAvoidanceActive = active;
+		_windowControls.SetActive(active);
+	}
+
+	private bool RefreshPlacementOffsets(AppSettings settings)
+	{
+		int left = _leftPx;
+		int top = _topPx;
+		ApplyPlacementOffsets(settings);
+		return left != _leftPx || top != _topPx;
+	}
+
+	// Window-control scans arrive from a background thread and may land while the card is opening,
+	// expanding or being dragged. Keep the current offset then (so Reposition cannot snap a running
+	// spring) and apply the newest layout once the island has come fully to rest.
+	public bool SyncRestingPlacement(AppSettings settings, bool windowDragged, double now)
+	{
+		bool resting = IsRestingForPlacement(windowDragged);
+		if (!settings.OledPixelShift || PanelController.IsNotchShape)
+			_pixelShiftClock.Reset();
+		else
+			_pixelShiftClock.Advance(now, resting);
+		return resting && RefreshPlacementOffsets(settings);
+	}
+
+	private bool IsRestingForPlacement(bool windowDragged) =>
+		!IsHidden && !IsSnapSuppressed && !windowDragged && !_pressActive && !_hover.IsPointerEngaged
+		&& !PanelController.IsAnimating && PanelController.Presence > 0.999f
+		&& PanelController.Mode is IslandMode.Idle or IslandMode.Compact or IslandMode.Slim;
+
+	public PixelRect GetPointerWakeBounds()
+	{
+		NativeRect compact = GetCompactScreenBounds();
+		NativeRect visible = GetVisibleIslandScreenBounds();
+		int left = Math.Min(compact.Left, visible.Left);
+		int top = Math.Min(compact.Top, visible.Top);
+		int right = Math.Max(compact.Right, visible.Right);
+		int bottom = Math.Max(compact.Bottom, visible.Bottom);
+		int margin = (int)MathF.Ceiling(PointerWakeMarginDip * Scale);
+		var screen = Monitor.Bounds;
+		left = Math.Max(screen.Left, left - margin);
+		top = Math.Max(screen.Top, top - margin);
+		right = Math.Min(screen.Right, right + margin);
+		bottom = Math.Min(screen.Bottom, bottom + margin);
+		return new PixelRect(left, top, Math.Max(1, right - left), Math.Max(1, bottom - top));
 	}
 
 	internal static bool SharesTaskbarEdge(AppSettings settings, IslandEdge edge) =>
@@ -100,6 +232,7 @@ internal sealed partial class IslandWindow
 	{
 		IslandEdge.Left => IslandSide.Left,
 		IslandEdge.Right => IslandSide.Right,
+		IslandEdge.Bottom => IslandSide.Bottom,
 		_ => IslandSide.Top
 	};
 
@@ -107,13 +240,14 @@ internal sealed partial class IslandWindow
 	{
 		IslandPosition.LeftEdge => IslandEdge.Left,
 		IslandPosition.RightEdge => IslandEdge.Right,
+		IslandPosition.Bottom => IslandEdge.Bottom,
 		_ => IslandEdge.Top
 	};
 
 	private IslandEdge ResolveMonitorEdge(IslandPosition position)
 	{
 		var edge = GetRequestedEdge(position);
-		if (edge == IslandEdge.Top)
+		if (edge is IslandEdge.Top or IslandEdge.Bottom)
 			return edge;
 		var screens = Win32NativeApi.EnumerateMonitors().ConvertAll(screen => ToPixelRect(screen.Bounds));
 		return IslandEdgeGeometry.AdjustEdge(edge, ToPixelRect(Monitor.Bounds), screens);
@@ -130,7 +264,7 @@ internal sealed partial class IslandWindow
 			return;
 		_forceTopPlacement = forceTop;
 		if (HasSideAnchor)
-			Reposition(Monitor, settings);
+			Reposition(Monitor, settings.ForMonitor(Win32NativeApi.GetMonitorDeviceName(Monitor)));
 	}
 
 	private SKRect GetCompactBounds() => IsSideDocked
@@ -228,6 +362,8 @@ internal sealed partial class IslandWindow
 		PanelController.SnapToTargets();
 		Renderer.SyncCompanionWhileHidden(PanelController);
 		UpdateOcclusionWatch();
+		if (_controlAvoidanceActive)
+			_windowControls.RequestScan();
 		NeedsRedraw = true;
 	}
 

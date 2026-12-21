@@ -105,6 +105,7 @@ internal sealed partial class WindowIconService
 		"Widgets" => GlimbarIcon.Gauge,
 		"Island" => GlimbarIcon.Island,
 		"Panels" => GlimbarIcon.LayoutGrid,
+		"Notifications" => GlimbarIcon.Bell,
 		"Gaming" => GlimbarIcon.Gamepad,
 		"Wallpaper" => GlimbarIcon.Image,
 		"AI agents" => GlimbarIcon.Terminal,

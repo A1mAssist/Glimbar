@@ -18,7 +18,13 @@ internal sealed partial class IslandWindow
 	private ScreenCaptureService? _glassCapture;
 	private (int X, int Y, int W, int H)? _glassCrop;
 	private bool _glassCropSet;
-	private bool _glassCaptureFailed;
+	private long _glassCaptureRetryAtMs;
+	private int _glassCaptureFailures;
+	private bool _glassCaptureWanted;
+	private double _glassCaptureTargetFps;
+	private bool _glassCapturePaused;
+	private string _glassCaptureProfile = "";
+	private bool _glassCaptureOnBattery;
 	private bool _suspendBackdrop;
 	private bool _freezeBackdrop;
 	private bool _suppressGlass;
@@ -32,7 +38,19 @@ internal sealed partial class IslandWindow
 	public bool HasUnexpectedDeviceError => DeviceRecoveryAttempts > 0 && !StallRescuePolicy.IsRescueException(_lastDeviceError);
 	public bool HasGlassCapture => _glassCapture != null;
 	public CapturedFrame AcquireBackdropFrame() => _glassCapture?.AcquireFrame() ?? default;
-	public void SetBackdropSuspended(bool suspended) => _suspendBackdrop = suspended;
+	public void SetBackdropSuspended(bool suspended)
+	{
+		if (_suspendBackdrop == suspended)
+			return;
+		_suspendBackdrop = suspended;
+		RefreshGlassCaptureState();
+	}
+
+	private void RefreshGlassCaptureState()
+	{
+		if (_glassCaptureWanted)
+			UpdateGlassCapture(true, _glassCaptureTargetFps, _glassCapturePaused, _glassCaptureProfile, _glassCaptureOnBattery);
+	}
 
 	public void SetBackdropFrozen(bool frozen)
 	{
@@ -45,6 +63,9 @@ internal sealed partial class IslandWindow
 	{
 		if (!enabled)
 		{
+			_glassCaptureWanted = false;
+			_glassCaptureFailures = 0;
+			_glassCaptureRetryAtMs = 0;
 			if (_glassCapture != null)
 			{
 				_glassCapture.Dispose();
@@ -56,9 +77,15 @@ internal sealed partial class IslandWindow
 			}
 			return;
 		}
+		_glassCaptureWanted = true;
+		_glassCaptureTargetFps = targetFps;
+		_glassCapturePaused = paused;
+		_glassCaptureProfile = profile;
+		_glassCaptureOnBattery = onBattery;
 		if (_glassCapture == null)
 		{
-			if (Overlay.Handle == 0 || _glassCaptureFailed)
+			long now = Environment.TickCount64;
+			if (Overlay.Handle == 0 || now < _glassCaptureRetryAtMs)
 				return;
 			try
 			{
@@ -70,11 +97,16 @@ internal sealed partial class IslandWindow
 				_glassCrop = null;
 				_glassCropSet = false;
 				_glassCapture.BackdropChanged += RequestFrame;
+				_glassCaptureFailures = 0;
+				NeedsRedraw = true;
 			}
 			catch (Exception error)
 			{
-				_glassCaptureFailed = true;
-				AppLogger.Log("Liquid Glass could not start, the island keeps the plain tint: " + error.Message);
+				_glassCaptureFailures++;
+				int retryDelayMs = Math.Min(30_000, 1000 << Math.Min(_glassCaptureFailures - 1, 5));
+				_glassCaptureRetryAtMs = now + retryDelayMs;
+				if (_glassCaptureFailures == 1 || _glassCaptureFailures % 5 == 0)
+					AppLogger.Log($"Liquid Glass could not start ({_glassCaptureFailures} tries), trying again in {retryDelayMs / 1000} s: {error.Message}");
 				return;
 			}
 		}
@@ -92,6 +124,13 @@ internal sealed partial class IslandWindow
 		}
 	}
 
+	public void RetryGlassCaptureIfDue()
+	{
+		if (!_glassCaptureWanted || _glassCapture != null || Environment.TickCount64 < _glassCaptureRetryAtMs)
+			return;
+		UpdateGlassCapture(true, _glassCaptureTargetFps, _glassCapturePaused, _glassCaptureProfile, _glassCaptureOnBattery);
+	}
+
 	private (int X, int Y, int W, int H) GetBackdropCrop()
 	{
 		var island = GetVisibleIslandScreenBounds();
@@ -103,7 +142,7 @@ internal sealed partial class IslandWindow
 	private bool CanCropBackdrop()
 	{
 		long now = Environment.TickCount64;
-		bool stable = !_pointerNearby && !IsOpen && !PanelController.IsAnimating && !Renderer.NeedsRedraw &&
+		bool stable = !_pointerOnSurface && !IsOpen && !PanelController.IsAnimating && !Renderer.NeedsRedraw &&
 			PanelController.Mode is IslandMode.Idle or IslandMode.Compact or IslandMode.Slim;
 		if (!stable)
 			_useFullBackdropUntilMs = now + BackdropCooldownMs;
@@ -117,15 +156,19 @@ internal sealed partial class IslandWindow
 		if (enabled)
 		{
 			_acrylic = AcrylicWindowTarget.TryCreate(Overlay.Handle);
+			if (_acrylic == null)
+				FallbackFromAcrylic();
 			try
 			{
-				UpdateAcrylicShape();
+				if (_acrylic != null)
+					UpdateAcrylicShape();
 			}
 			catch (Exception error)
 			{
 				AppLogger.Log("Acrylic could not follow the island, the island keeps the plain tint: " + error.Message);
 				_acrylic?.Dispose();
 				_acrylic = null;
+				FallbackFromAcrylic();
 			}
 		}
 		else
@@ -136,13 +179,22 @@ internal sealed partial class IslandWindow
 		NeedsRedraw = true;
 	}
 
+	private void FallbackFromAcrylic()
+	{
+		if (!Renderer.Theme.Acrylic)
+			return;
+		ThemePalette previous = Renderer.Theme;
+		Renderer.Theme = new ThemePalette(ThemePalette.DefaultSurfaceKey, new SKColor(11, 11, 12),
+			false, previous.Accent, previous.Edge);
+	}
+
 	private void UpdateAcrylicShape()
 	{
 		if (_acrylic == null)
 			return;
 		var (rect, radius, notch, visible) = Renderer.GetWindowShape(PanelController, StageWidth);
 		var pixels = new SKRect(rect.Left * Scale, rect.Top * Scale, rect.Right * Scale, rect.Bottom * Scale);
-		_acrylic.UpdateShape(pixels, radius * Scale, notch, visible && !IsHidden, PanelController.Presence);
+		_acrylic.UpdateShape(pixels, radius * Scale, notch, visible && !IsHidden, PanelController.Presence, Renderer.Side);
 		if (Renderer.TryGetCompanionWindowShape(out SKRect companion, out float companionRadius, out float companionOpacity))
 		{
 			SKRect companionPixels = new(companion.Left * Scale, companion.Top * Scale, companion.Right * Scale, companion.Bottom * Scale);
@@ -151,6 +203,13 @@ internal sealed partial class IslandWindow
 		else
 		{
 			_acrylic.UpdateCompanionShape(default, 0f, visible: false, opacity: 0f);
+		}
+		if (!_acrylic.IsHealthy)
+		{
+			_acrylic.Dispose();
+			_acrylic = null;
+			FallbackFromAcrylic();
+			NeedsRedraw = true;
 		}
 	}
 

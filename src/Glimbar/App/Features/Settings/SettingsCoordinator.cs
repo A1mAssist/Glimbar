@@ -16,6 +16,7 @@ using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Core.Integrations;
+using Glimbar.Core.Notifications;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Interop;
@@ -113,6 +114,9 @@ internal sealed class SettingsCoordinator
 		privacyApps: GetPrivacyApps,
 		isVolumeFlyoutHidden: () => _audio.HasVolumeFlyout)
 	{
+		WindowsNotificationAccess = () => _notifications is null ? SystemNotificationAccessStatus.Unspecified : _notifications.RefreshWindowsNotificationAccess(),
+		RequestWindowsNotificationAccess = () => _notifications is null ? Task.FromResult(SystemNotificationAccessStatus.Unavailable) : _notifications.RequestWindowsNotificationAccessAsync(),
+		WindowsNotificationApps = () => _notifications is null ? Array.Empty<SystemNotificationApp>() : _notifications.GetWindowsNotificationApps(),
 		ArrangeDesktopWidgets = () => _postToMainThread(() => _desktopWidgets.Arrange(null)),
 		RunCaptureAction = action => _postToMainThread(() =>
 		{

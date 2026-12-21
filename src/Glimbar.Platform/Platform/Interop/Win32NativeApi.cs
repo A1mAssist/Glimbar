@@ -605,6 +605,33 @@ internal static class Win32NativeApi
 	[DllImport("pdh.dll", EntryPoint = "PdhGetFormattedCounterArrayW")]
 	public static extern uint PdhGetFormattedCounterArray(nint query, uint counterType, ref uint bufferSize, out uint itemCount, nint buffer);
 
+	[StructLayout(LayoutKind.Explicit, Size = 16)]
+	private struct PdhFormattedCounterValue
+	{
+		[FieldOffset(0)]
+		public uint Status;
+
+		[FieldOffset(8)]
+		public double DoubleValue;
+	}
+
+	[DllImport("pdh.dll", EntryPoint = "PdhGetFormattedCounterValue")]
+	private static extern uint PdhGetFormattedCounterValue(nint counter, uint format, out uint counterType, out PdhFormattedCounterValue value);
+
+	public static bool TryReadPdhCounter(nint counter, out double value)
+	{
+		value = 0.0;
+		if (counter == 0)
+			return false;
+		const uint formatDoubleNoCap = 0x200u | 0x8000u;
+		if (PdhGetFormattedCounterValue(counter, formatDoubleNoCap, out _, out PdhFormattedCounterValue result) != 0)
+			return false;
+		if (result.Status > 1u || !double.IsFinite(result.DoubleValue))
+			return false;
+		value = result.DoubleValue;
+		return true;
+	}
+
 	[DllImport("pdh.dll", EntryPoint = "PdhCloseQuery")]
 	public static extern uint PdhCloseQuery(nint query);
 

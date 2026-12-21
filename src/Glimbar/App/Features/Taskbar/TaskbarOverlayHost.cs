@@ -6,6 +6,7 @@ using Glimbar.App.Features.Capture;
 using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Tray;
 using Glimbar.App.Runtime;
+using Glimbar.Core.Motion;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Core.UiSupport;
 using Glimbar.Platform.Graphics;

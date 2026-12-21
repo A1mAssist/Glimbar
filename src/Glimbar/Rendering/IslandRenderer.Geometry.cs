@@ -19,10 +19,7 @@ public sealed partial class IslandRenderer
 
 	public float StagePadding => _metrics.StagePadding;
 
-	private bool IsSideDocked()
-	{
-		return Side != IslandSide.Top;
-	}
+	private bool IsSideDocked() => Side is IslandSide.Left or IslandSide.Right;
 
 	private SKPoint GetZoomOrigin(SKRect bounds, float stageWidth)
 	{
@@ -30,6 +27,7 @@ public sealed partial class IslandRenderer
 		{
 			IslandSide.Left => new SKPoint(bounds.Left, bounds.MidY),
 			IslandSide.Right => new SKPoint(bounds.Right, bounds.MidY),
+			IslandSide.Bottom => new SKPoint(bounds.MidX, bounds.Bottom),
 			_ => new SKPoint(stageWidth / 2f, bounds.Top),
 		};
 	}
@@ -51,6 +49,7 @@ public sealed partial class IslandRenderer
 		{
 			IslandSide.Left => SKRect.Create(bounds.Left, bounds.MidY - size.Y / 2f, size.X, size.Y),
 			IslandSide.Right => SKRect.Create(bounds.Right - size.X, bounds.MidY - size.Y / 2f, size.X, size.Y),
+			IslandSide.Bottom => SKRect.Create(bounds.MidX - size.X / 2f, bounds.Bottom - size.Y, size.X, size.Y),
 			_ => SKRect.Create(bounds.MidX - size.X / 2f, bounds.Top, size.X, size.Y),
 		};
 	}
@@ -63,7 +62,7 @@ public sealed partial class IslandRenderer
 
 	public SKRect GetCompactBounds(float width, float height, float gap, float stageWidth)
 	{
-		if (!IsSideDocked()) return SKRect.Create((stageWidth - width) / 2f, 0f, width, gap + height);
+		if (!IsSideDocked()) return SKRect.Create((stageWidth - width) / 2f, Side == IslandSide.Bottom ? StageHeight - gap - height : 0f, width, gap + height);
 		float top = IslandEdgeGeometry.ClampPosition(SideCenterY, height, StageHeight, _metrics.SideMargin);
 		float left = Side == IslandSide.Left ? StagePadding : stageWidth - StagePadding - gap - width;
 		return SKRect.Create(left, top, gap + width, height);
@@ -83,7 +82,7 @@ public sealed partial class IslandRenderer
 		float height = controller.Height * controller.PulseScale;
 		float gap = controller.IsNotchShape && controller.TopOffset < 1f ? 0f : controller.TopOffset;
 		float companionShift = GetCompanionShift();
-		if (!IsSideDocked()) return SKRect.Create((stageWidth - width) / 2f - companionShift, gap, width, height);
+		if (!IsSideDocked()) return SKRect.Create((stageWidth - width) / 2f - companionShift, Side == IslandSide.Bottom ? StageHeight - gap - height : gap, width, height);
 		// The canvas zooms around the side's midpoint. Clamp the visible height, then undo the zoom for layout.
 		float scaledHeight = height * GetCardScale(controller);
 		float top = IslandEdgeGeometry.ClampPosition(SideCenterY - companionShift, scaledHeight, StageHeight, _metrics.SideMargin)

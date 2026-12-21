@@ -347,7 +347,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		}
 	}
 
-	private bool HasVisibleTaskbarOverlay()
+	internal bool HasVisibleTaskbarOverlay()
 	{
 		foreach (var bar in GetTaskbarOverlays())
 			if (bar.IsVisibleOrRevealing()) return true;

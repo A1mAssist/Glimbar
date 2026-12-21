@@ -126,22 +126,30 @@ internal sealed class DdcBrightnessController : IDisposable
 		}
 	}
 
-	public void SetBrightness(string screen, int percent)
+	public bool SetBrightness(string screen, int percent)
 	{
+		bool applied = false;
 		lock (_syncRoot)
 		{
 			if (_disposed)
 			{
-				return;
+				return false;
 			}
 			foreach (var (screenName, handle, minimum, maximum) in _monitors)
 			{
-				if (ScreenNameEquals(screenName, screen) && !SetMonitorBrightness(handle, minimum + (uint)Math.Round((double)((maximum - minimum) * Math.Clamp(percent, 0, 100)) / 100.0)))
+				if (!ScreenNameEquals(screenName, screen))
+					continue;
+				if (SetMonitorBrightness(handle, minimum + (uint)Math.Round((double)((maximum - minimum) * Math.Clamp(percent, 0, 100)) / 100.0)))
+				{
+					applied = true;
+				}
+				else
 				{
 					AppLogger.Log("DDC/CI brightness not set on " + screen);
 				}
 			}
 		}
+		return applied;
 	}
 
 	private static bool TryGetMonitorBrightness(nint monitor, out uint min, out uint current, out uint max)

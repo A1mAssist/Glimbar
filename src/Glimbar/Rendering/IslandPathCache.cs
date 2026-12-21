@@ -70,6 +70,13 @@ internal sealed class IslandPathCache : IDisposable
 	{
 		if (side == IslandSide.Top || flare <= 0.01f)
 			return BuildRoundedRectPath(bounds, radius, flare);
+		if (side == IslandSide.Bottom)
+		{
+			SKPath bottomPath = BuildRoundedRectPath(SKRect.Create(0f, 0f, bounds.Width, bounds.Height), radius, flare);
+			SKMatrix mirror = new(1f, 0f, bounds.Left, 0f, -1f, bounds.Bottom, 0f, 0f, 1f);
+			bottomPath.Transform(in mirror);
+			return bottomPath;
+		}
 		SKPath path = BuildRoundedRectPath(SKRect.Create(0f, 0f, bounds.Height, bounds.Width), radius, flare);
 		SKMatrix transform = side == IslandSide.Left
 			? new SKMatrix(0f, 1f, bounds.Left, 1f, 0f, bounds.Top, 0f, 0f, 1f)

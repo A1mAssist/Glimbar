@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using Glimbar.App;
 using Glimbar.Core.Devices;
+using Glimbar.Core.Protocol;
 using Glimbar.Platform.Interop;
 using Windows.Devices.Enumeration;
 
@@ -66,11 +67,13 @@ public sealed partial class ControllerBatteryService : IDisposable
 			if (_started || _stopped) return;
 			_started = true;
 			_nextScheduledScanAt = DateTime.UtcNow + initialDelay;
-			new Thread(() => WorkerLoop(scan))
+			var worker = new Thread(() => WorkerLoop(scan))
 			{
 				IsBackground = true,
-				Name = "Dongle batteries"
-			}.Start();
+				Name = "Dongle batteries",
+				Priority = ThreadPriority.BelowNormal,
+			};
+			worker.Start();
 		}
 		StartDeviceWatcher();
 	}
@@ -144,7 +147,17 @@ public sealed partial class ControllerBatteryService : IDisposable
 					if (wait <= TimeSpan.Zero)
 					{
 						if (byRequest)
+						{
 							_requestedScanAt = null;
+						}
+						else if (_lastScanStartedSeconds != double.NegativeInfinity && _lastDevices.Count == 0
+							&& NowSeconds - _lastViewerSeconds >= ControllerBatteryScanPolicy.ViewerIdleSeconds)
+						{
+							// Nothing is connected and nobody is looking at batteries: skip the sweep
+							// until someone opens the battery view or a device arrives.
+							_nextScheduledScanAt = DateTime.UtcNow + TimeSpan.FromSeconds(ControllerBatteryScanPolicy.IdleIntervalSeconds);
+							continue;
+						}
 						break;
 					}
 					Monitor.Wait(_gate, wait);
@@ -190,7 +203,7 @@ public sealed partial class ControllerBatteryService : IDisposable
 	private IReadOnlyList<BluetoothDeviceInfo> ScanControllers()
 	{
 		List<HidInterface> dongles = (from entry in HidDeviceService.EnumerateVendorInterfaces(_razerVendorId)
-									  where entry.FeatureLength == 91
+									  where entry.FeatureLength == RazerReportCodec.ReportLength && RazerPeripheralCatalog.TryResolve(entry.Path, out _)
 									  select entry).ToList();
 		foreach (string missingPath in _dongleStates.Keys.Except(dongles.Select((HidInterface hidInterface) => hidInterface.Path)).ToList())
 		{
@@ -198,12 +211,15 @@ public sealed partial class ControllerBatteryService : IDisposable
 		}
 		foreach (HidInterface dongle in dongles)
 		{
+			if (!RazerPeripheralCatalog.TryResolve(dongle.Path, out RazerPeripheralCatalog.Entry razer))
+			{
+				continue;
+			}
 			if (!_dongleStates.TryGetValue(dongle.Path, out BatteryProbeState? probe))
 			{
 				probe = new BatteryProbeState
 				{
-					_name = NormalizeDeviceName(dongle.Product),
-					_deviceKind = ClassifyHidDevice(dongle)
+					_entry = razer
 				};
 				_dongleStates[dongle.Path] = probe;
 			}
@@ -218,7 +234,7 @@ public sealed partial class ControllerBatteryService : IDisposable
 				int? percent = batteryStateEntry.Value._batteryPercent;
 				return percent.HasValue && now - batteryStateEntry.Value._lastProbeAt < _staleProbeAge;
 			})
-											 select new BluetoothDeviceInfo("dongle:" + entry.Key, entry.Value._name, entry.Value._batteryPercent, false, entry.Value._deviceKind, entry.Value._charging)).ToList();
+											 select new BluetoothDeviceInfo("dongle:" + entry.Key, entry.Value._entry.Name, entry.Value._batteryPercent, false, entry.Value._entry.Kind, entry.Value._charging)).ToList();
 		devices.AddRange(ReadWindowsGameControllers());
 		try
 		{

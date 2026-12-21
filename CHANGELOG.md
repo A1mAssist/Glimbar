@@ -2,6 +2,35 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [Unreleased]
+
+### Added
+
+- Opt-in Windows notification mirroring on the island: one shared, permission-gated listener feeds the island notices, the Win10 taskbar card, and the bell badge. Notifications keep a stable identity, update and retract in place, open their app on click, and can be marked read, snoozed for 10 minutes, or removed (which also clears them from Windows). Focus Assist, lock screen, fullscreen apps, and hidden windows keep alerts quiet; bodies can be hidden and apps blocked individually. Mirrored notices show the app's real icon (falling back to the message glyph when no icon can be resolved). An optional **Take over Windows notifications** mode holds Windows' Do Not Disturb on while mirroring, shows each new toast on the island, then removes that toast from Windows' notification center and restores the previous Do Not Disturb profile when turned off or when Glimbar quits.
+- Content-free "new message" island alerts when WeChat, WeCom, Feishu, or DingTalk flashes its taskbar button; no chat content is read.
+- Independent **New message alerts** toggle; it only reads the taskbar flashing state and works without Windows notification access.
+- Event-driven power plug/unplug, low-battery HUD for Bluetooth and controller peripherals, USB attach/remove HUD, input-language switch capsule, brightness-key and lock-key HUDs, DDC brightness follow-up for external monitors.
+- Performance stats for VRAM, disk activity, per-process top lists, GPU power and fan speed, honest "unavailable" states, and an optional per-player audio-spectrum target with automatic fallback to the system mix.
+- Bottom island placement sits above the taskbar.
+- Per-monitor island placements: with **All monitors** enabled, each screen can follow the global layout or keep its own position and edge; the override survives monitor reconnect.
+- Always-minimal thin strip, OLED pixel shift, separately configurable hover delays, window and browser-tab close-button avoidance, and event-driven topmost recovery.
+- Expanded app rules matching executable path, publisher, window class, and monitor, with the most specific rule winning and a match-details editor.
+
+### Changed
+
+- Display changes reuse existing island windows in place instead of recreating them, preserving expanded state, pet sessions, and glass capture.
+- Notification delivery goes through one queue and rate limiter; stacked HUD indicators are used for consecutive notices, and new arrivals no longer scroll the notification list back to the top.
+- Glass capture is clipped to the island while the pointer is actually inside it and retries with backoff instead of disabling itself for the session.
+- Windows 10 falls back to a working acrylic surface for island glass, and peripheral battery entries stay visible as stale when devices disconnect.
+- Windows notifications and new-message alerts now have their own **Notifications** page in Settings; island placement settings are split into Placement, Visibility, and Hover & motion sections, with clearer descriptions for the new options.
+- The input-switch capsule keeps showing the input method name (for example "中 · 微软拼音") when toggling between Chinese and English mode, not only the mode character, and now appears only while the taskbar isn't on screen.
+
+### Fixed
+
+- Battery and controller sampling backs off when the battery panel is hidden or the session is locked, and controller sampling runs at lower priority.
+- Radio failures are logged instead of silently hiding the Bluetooth button, and the FPS permission requirement is explained where it is needed.
+- Razer Blade laptop keyboard interfaces are no longer mistaken for low-battery peripherals, so the laptop no longer pops a "Razer Blade · 0%" alert at startup; its battery stays on Windows power status. One-off low readings from real peripherals are also ignored until a second sample confirms them.
+
 ## [1.1.5] - 2026-12-20
 
 ### Changed

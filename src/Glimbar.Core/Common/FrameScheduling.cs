@@ -25,11 +25,14 @@ public static class FrameScheduling
 		uint idleFaceDelay,
 		uint idleFaceMediaDelay,
 		uint snowDelay,
-		bool flyoutAdjusting)
+		bool flyoutAdjusting,
+		double? interactionRemaining = null)
 	{
 		uint delay = IdleDelay(pointerNearby, hudRemaining);
 		if (periodicRemaining is double periodic)
 			delay = LimitDelay(delay, periodic);
+		if (interactionRemaining is double interaction)
+			delay = LimitDelay(delay, interaction);
 		if (hiddenTaskbarPoll)
 			delay = Math.Min(delay, DormantTaskbarPollDelayMs);
 		delay = Math.Min(delay, idleFaceDelay);

@@ -2,12 +2,16 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Windows.Devices.Radios;
+using Windows.Foundation;
 
 namespace Glimbar.Platform.Windows;
 
 internal sealed class RadioController(RadioKind radioKind) : IDisposable
 {
 	private Radio? _radio;
+	private TypedEventHandler<Radio, object>? _stateChangedHandler;
+	private readonly object _gate = new();
+	private bool _disposed;
 
 	public bool IsAvailable { get; private set; }
 
@@ -21,20 +25,41 @@ internal sealed class RadioController(RadioKind radioKind) : IDisposable
 		{
 			try
 			{
-				if (await Radio.RequestAccessAsync() != RadioAccessStatus.Allowed)
+				RadioAccessStatus access = await Radio.RequestAccessAsync();
+				if (_disposed)
 					return;
+				if (access != RadioAccessStatus.Allowed)
+				{
+					PlatformLog.Log($"{radioKind} radio unavailable: Windows did not allow access ({access})");
+					return;
+				}
 
-				_radio = (await Radio.GetRadiosAsync()).FirstOrDefault(radio => radio.Kind == radioKind);
-				if (_radio is not { } current)
+				Radio? found = (await Radio.GetRadiosAsync()).FirstOrDefault(radio => radio.Kind == radioKind);
+				if (_disposed)
 					return;
+				if (found is not { } current)
+				{
+					PlatformLog.Log($"{radioKind} radio unavailable: Windows reports no such radio on this PC");
+					return;
+				}
 
 				IsOn = current.State == RadioState.On;
 				IsAvailable = true;
-				current.StateChanged += (changedRadio, _) =>
+				TypedEventHandler<Radio, object> handler = (changedRadio, _) =>
 				{
+					if (_disposed)
+						return;
 					IsOn = changedRadio.State == RadioState.On;
 					RadioStateChanged?.Invoke();
 				};
+				lock (_gate)
+				{
+					if (_disposed)
+						return;
+					current.StateChanged += handler;
+					_stateChangedHandler = handler;
+					_radio = current;
+				}
 				RadioStateChanged?.Invoke();
 			}
 			catch (Exception exception)
@@ -66,6 +91,19 @@ internal sealed class RadioController(RadioKind radioKind) : IDisposable
 
 	public void Dispose()
 	{
-		_radio = null;
+		Radio? radio;
+		TypedEventHandler<Radio, object>? handler;
+		lock (_gate)
+		{
+			if (_disposed)
+				return;
+			_disposed = true;
+			radio = _radio;
+			handler = _stateChangedHandler;
+			_radio = null;
+			_stateChangedHandler = null;
+		}
+		if (radio is not null && handler is not null)
+			radio.StateChanged -= handler;
 	}
 }

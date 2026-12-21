@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Glimbar.App;
+using Glimbar.Core.Notifications;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Interop;
@@ -17,6 +18,12 @@ internal sealed record SettingsContext
 	public Func<bool> IsStartupEnabled { get; set; }
 
 	public Func<bool, StartupChangeResult> SetStartup { get; set; }
+
+	public Func<SystemNotificationAccessStatus>? WindowsNotificationAccess { get; set; }
+
+	public Func<Task<SystemNotificationAccessStatus>>? RequestWindowsNotificationAccess { get; init; }
+
+	public Func<IReadOnlyList<SystemNotificationApp>>? WindowsNotificationApps { get; set; }
 
 	public int MonitorCount { get; set; }
 

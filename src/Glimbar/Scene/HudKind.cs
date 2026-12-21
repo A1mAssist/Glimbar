@@ -18,5 +18,8 @@ public enum HudKind
 	DownloadDone,
 	Color,
 	Reminder,
-	LockKey
+	LockKey,
+	PeripheralLowBattery,
+	UsbDevice,
+	InputSwitch
 }

@@ -18,7 +18,7 @@ internal sealed partial class IdlePainter(IIslandPaintContext context) : IslandP
 
 	internal void DrawIdleFace(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, DateTimeOffset now)
 	{
-		if (Side != IslandSide.Top)
+		if (Side is IslandSide.Left or IslandSide.Right)
 			DrawSideIdleFace(canvas, bounds, opacity, content, now);
 		else
 			DrawTopIdleFace(canvas, bounds, opacity, content, now);

@@ -108,6 +108,7 @@ internal static class LiquidGlassShader
 					{
 						IslandSide.Left => (-0.85f, -0.55f),
 						IslandSide.Right => (0.85f, -0.55f),
+						IslandSide.Bottom => (0.55f, 0.85f),
 						_ => (-0.55f, -0.85f),
 					};
 					builder.Uniforms["light"] = lightUniforms;

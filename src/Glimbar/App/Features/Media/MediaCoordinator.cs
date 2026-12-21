@@ -54,6 +54,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 	private MediaSnapshot? _lastMediaSnapshot;
 	private string _mediaTrackKey = "";
 	private bool _wasMediaPanelVisible;
+	private IReadOnlyList<int>? _lastSpectrumProcessIds;
 
 	internal MediaCoordinator(
 		RuntimeSettingsStore settingsStore,
@@ -223,6 +224,12 @@ internal sealed partial class MediaCoordinator : IDisposable
 		{
 			_musicSessionMonitor.UpdateSource(media.HasSession ? media.AppId : "",
 				mediaPanelVisible, nowSeconds, wantPeak: compactVisualizerVisible && !hasSpectrum);
+			IReadOnlyList<int> targetProcessIds = _musicSessionMonitor.ActiveProcessIds;
+			if (!ReferenceEquals(targetProcessIds, _lastSpectrumProcessIds))
+			{
+				_lastSpectrumProcessIds = targetProcessIds;
+				_audioSpectrumMonitor.SetTargetProcessIds(targetProcessIds);
+			}
 		}
 		catch (Exception exception)
 		{

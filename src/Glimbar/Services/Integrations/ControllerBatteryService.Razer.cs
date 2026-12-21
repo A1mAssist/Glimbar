@@ -1,8 +1,8 @@
 using System;
 using System.Threading;
 using Glimbar.App;
-using Glimbar.Core.Protocol;
 using Glimbar.Core.Devices;
+using Glimbar.Core.Protocol;
 using Glimbar.Platform.Interop;
 
 namespace Glimbar.Services.Integrations;
@@ -11,11 +11,7 @@ public sealed partial class ControllerBatteryService
 {
 	internal sealed class BatteryProbeState
 	{
-		public required string _name;
-
-		public required BatteryDevice _deviceKind;
-
-		public byte? _transactionId;
+		public required RazerPeripheralCatalog.Entry _entry;
 
 		public bool _probeStarted;
 
@@ -26,119 +22,93 @@ public sealed partial class ControllerBatteryService
 		public DateTime _lastProbeAt;
 	}
 
-	private const int MaxStatusPolls = 8;
+	// Mirrors OpenSynapse's Razer feature transport: reissue a rejected or silent request,
+	// keep polling while the device reports busy, and only accept a reply that echoes the
+	// request with a valid checksum.
+	private const int MaxQueryAttempts = 3;
 
-	private const int StatusPollIntervalMs = 50;
+	private const int MaxReadPolls = 10;
+
+	private const int ReadPollDelayMs = 5;
+
+	private const int QueryRetryDelayMs = 10;
 
 	private void ProbeRazerDongle(string devicePath, BatteryProbeState state)
 	{
-		byte[] transactionIds = state._transactionId is byte knownId ? [knownId] : RazerReportCodec.FallbackTransactionIds;
-		int unsupportedCount = 0;
-		foreach (byte transactionId in transactionIds)
+		RazerAnswer? batteryReply = SendRazerRequest(devicePath, state._entry.TransactionId, RazerReportCodec.BatteryLevelCommand);
+		if (!batteryReply.HasValue)
 		{
-			RazerAnswer? batteryReply = SendRazerRequest(devicePath, transactionId, 128);
-			if (!batteryReply.HasValue)
-			{
-				continue;
-			}
-			switch (batteryReply.Value.Status)
-			{
-				case RazerStatus.Done:
-					{
-						bool firstReading = !state._batteryPercent.HasValue;
-						state._transactionId = transactionId;
-						state._batteryPercent = RazerReportCodec.GetBatteryPercent(batteryReply.Value);
-						state._lastProbeAt = DateTime.UtcNow;
-						RazerAnswer? chargingReply = SendRazerRequest(devicePath, transactionId, 132);
-						if (chargingReply.HasValue)
-						{
-							RazerAnswer chargeStatus = chargingReply.GetValueOrDefault();
-							if (chargeStatus.Status == RazerStatus.Done)
-							{
-								state._charging = RazerReportCodec.IsCharging(chargeStatus);
-							}
-						}
-						if (firstReading)
-						{
-							AppLogger.Log($"Dongle batteries: {state._name} answers (Razer, id 0x{transactionId:X2}): {state._batteryPercent}%{(state._charging ? ", charging" : "")}");
-						}
-						return;
-					}
-				case RazerStatus.TimedOut:
-					{
-						state._transactionId ??= transactionId;
-						return;
-					}
-				case RazerStatus.NotSupported:
-					unsupportedCount++;
-					break;
-			}
+			return;
 		}
-		if (unsupportedCount == transactionIds.Length && !state._transactionId.HasValue)
+		RazerAnswer reply = batteryReply.Value;
+		if (reply.Status == RazerStatus.NotSupported)
 		{
 			state._probeStarted = true;
-			AppLogger.Log("Dongle batteries: " + state._name + " has no battery to read");
+			AppLogger.Log("Dongle batteries: " + state._entry.Name + " has no battery to read");
+			return;
+		}
+		if (reply.Status != RazerStatus.Done)
+		{
+			// The mouse is asleep or the receiver is busy; keep the last reading and retry on the next sweep.
+			return;
+		}
+		bool firstReading = !state._batteryPercent.HasValue;
+		state._batteryPercent = RazerReportCodec.GetBatteryPercent(reply);
+		state._lastProbeAt = DateTime.UtcNow;
+		if (state._entry.SupportsCharging)
+		{
+			RazerAnswer? chargingReply = SendRazerRequest(devicePath, state._entry.TransactionId, RazerReportCodec.ChargingStatusCommand);
+			if (chargingReply is { Status: RazerStatus.Done } chargeStatus)
+			{
+				state._charging = RazerReportCodec.IsCharging(chargeStatus);
+			}
+		}
+		if (firstReading)
+		{
+			AppLogger.Log($"Dongle batteries: {state._entry.Name} answers (Razer, id 0x{state._entry.TransactionId:X2}): {state._batteryPercent}%{(state._charging ? ", charging" : "")}");
 		}
 	}
 
 	private static RazerAnswer? SendRazerRequest(string devicePath, byte transactionId, byte command)
 	{
-		byte[] response = new byte[91];
-		if (!HidDeviceService.TryExchangeFeatureReport(devicePath, RazerReportCodec.CreateRequest(transactionId, 7, command, 2), response))
+		byte[] request = RazerReportCodec.CreateRequest(transactionId, 2, RazerReportCodec.BatteryCommandClass, command);
+		byte[] response = new byte[RazerReportCodec.ReportLength];
+		for (int attempt = 0; attempt < MaxQueryAttempts; attempt++)
 		{
-			return null;
-		}
-		for (int index = 0; index < MaxStatusPolls; index++)
-		{
-			if (response[1] != 1)
+			if (attempt > 0)
 			{
-				break;
+				Thread.Sleep(QueryRetryDelayMs);
 			}
-			Thread.Sleep(StatusPollIntervalMs);
-			if (!HidDeviceService.TryReadFeatureReport(devicePath, response))
+			if (!HidDeviceService.TryExchangeFeatureReport(devicePath, request, response))
 			{
 				return null;
 			}
-		}
-		return RazerReportCodec.TryParseAnswer(response);
-	}
-
-	private static BatteryDevice ClassifyHidDevice(HidInterface device)
-	{
-		ushort usagePage = device.UsagePage;
-		ushort usage = device.Usage;
-		if (usagePage == 1)
-		{
-			switch (usage)
+			for (int poll = 0; poll < MaxReadPolls; poll++)
 			{
-				case 2:
-					return BatteryDevice.Mouse;
-				case 6:
-					return BatteryDevice.Keyboard;
-				case 4:
-				case 5:
-					return BatteryDevice.Controller;
+				if (poll > 0)
+				{
+					Thread.Sleep(ReadPollDelayMs);
+					if (!HidDeviceService.TryReadFeatureReport(devicePath, response))
+					{
+						return null;
+					}
+				}
+				if (!RazerReportCodec.MatchesResponse(request, response))
+				{
+					continue;
+				}
+				RazerStatus status = (RazerStatus)response[1];
+				if (status == RazerStatus.Busy)
+				{
+					continue;
+				}
+				if (status is RazerStatus.Done or RazerStatus.NotSupported)
+				{
+					return RazerReportCodec.TryParseAnswer(response);
+				}
+				break;
 			}
 		}
-		return BatteryDevice.Other;
-	}
-
-	private static string NormalizeDeviceName(string name)
-	{
-		string deviceName = name.Trim();
-		string[] suffixes = new string[3]
-		{
-			" Dongle",
-			" Receiver",
-			" Wireless Receiver"
-		};
-		foreach (string suffix in suffixes)
-		{
-			if (deviceName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-			{
-				deviceName = deviceName[..^suffix.Length];
-			}
-		}
-		return deviceName.Length == 0 ? "Razer device" : deviceName;
+		return null;
 	}
 }

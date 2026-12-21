@@ -52,6 +52,8 @@ internal sealed class MusicSessionMonitor : IDisposable
 
 	private MusicSourceSnapshot _snapshot = MusicSourceSnapshot.Empty;
 
+	private IReadOnlyList<int> _activeProcessIds = Array.Empty<int>();
+
 	private readonly Dictionary<string, SKImage?> _sourceIcons = new(StringComparer.OrdinalIgnoreCase);
 
 	private bool _scanning;
@@ -75,6 +77,15 @@ internal sealed class MusicSessionMonitor : IDisposable
 
 	public SKImage? SourceIcon { get; private set; }
 
+	public IReadOnlyList<int> ActiveProcessIds
+	{
+		get
+		{
+			lock (_gate)
+				return _activeProcessIds;
+		}
+	}
+
 	public MusicSessionMonitor() => _scanSessions = ScanSessions;
 
 	internal MusicSessionMonitor(Func<string, MusicSourceSnapshot> scanSessions) => _scanSessions = scanSessions;
@@ -83,7 +94,8 @@ internal sealed class MusicSessionMonitor : IDisposable
 	{
 		if (_disposed) return;
 		bool sourceChanged = !string.Equals(sourceId, _sourceId, StringComparison.OrdinalIgnoreCase);
-		if (sourceChanged || (mediaPanelVisible && nowSeconds - _lastScan >= ScanIntervalSeconds))
+		// wantPeak also means the compact visualizer is visible without live bands, which must recover after a player restart even when the card is closed.
+		if (sourceChanged || ((mediaPanelVisible || wantPeak) && nowSeconds - _lastScan >= ScanIntervalSeconds))
 		{
 			MusicSourceSnapshot? previous = null;
 			lock (_gate)
@@ -110,11 +122,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 
 	public void ActivateSourceApp()
 	{
-		int[] processIds;
-		lock (_gate)
-		{
-			processIds = _snapshot.Sessions.Select(session => session.Pid).ToArray();
-		}
+		IReadOnlyList<int> processIds = ActiveProcessIds;
 		foreach (int processId in processIds)
 		{
 			if (AgentWindowActivator.TryActivateAppWindow(processId))
@@ -179,6 +187,9 @@ internal sealed class MusicSessionMonitor : IDisposable
 		_snapshot = replacement;
 		Available = replacement.Sessions.Count > 0;
 		SourceIcon = replacement.Icon;
+		_activeProcessIds = replacement.Sessions.Count == 0
+			? Array.Empty<int>()
+			: replacement.Sessions.Select(session => session.Pid).Where(pid => pid > 0).Distinct().ToArray();
 		ReadSessionPeak();
 		return previous;
 	}

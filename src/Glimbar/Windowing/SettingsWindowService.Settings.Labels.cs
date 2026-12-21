@@ -58,6 +58,8 @@ internal sealed partial class SettingsWindowService
 			"Scale the open card; the resting pill stays the same.");
 		public static readonly SettingText Motion = new("Motion",
 			"Balance motion smoothness against power use.");
+		public static readonly SettingText OledPixelShift = new("OLED pixel shift",
+			"Shift the island a few pixels now and then to help prevent burn-in on OLED screens.");
 		public static readonly SettingText Visualizer = new("Visualizer",
 			"Pick pixel bars or smooth bars beside the artwork.");
 		public static readonly SettingText VisualizerColor = new("Visualizer colour",
@@ -87,8 +89,14 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText Monitor = new("Monitor",
 			"Choose which screen shows the island.",
 			"Every screen gives each display its own island. If a selected screen is unplugged, the island moves to the main display.");
+		public static readonly SettingText AdjustScreen = new("Screen to adjust",
+			"Choose which screen's layout to edit when the island is on every screen.");
+		public static readonly SettingText ScreenLayout = new("This screen's layout",
+			"Follow the global placement, or give this screen its own position and edge.");
 		public static readonly SettingText Position = new("Position",
-			"Choose the top edge or the left or right side.");
+			"Choose the top or bottom edge, or a side of the screen.");
+		public static readonly SettingText HorizontalPosition = new("Horizontal position",
+			"Placement along the top or bottom edge.");
 		public static readonly SettingText HiddenUntilHover = new("Hidden until hover",
 			"Show the island only when you point at its edge.",
 			"Volume, notifications, reminders and active calls or recordings still show.");
@@ -96,6 +104,14 @@ internal sealed partial class SettingsWindowService
 			"Keep the island visible while music plays in hover-only mode.");
 		public static readonly SettingText OpenDelay = new("Open delay",
 			"Wait before opening while the pointer rests on the island; waits a little longer over browser tabs and games.");
+		public static readonly SettingText MinimalStrip = new("Always slim strip",
+			"Show the island as a thin strip while nothing is active; point at it to open.");
+		public static readonly SettingText AvoidWindowControls = new("Avoid window buttons",
+			"Move the island aside when it would cover a window's close button or a browser tab's close button.");
+		public static readonly SettingText SlimOpenDelay = new("Slim strip delay",
+			"Wait before opening from the slim strip.");
+		public static readonly SettingText OverlayOpenDelay = new("Overlay delay",
+			"Wait before opening the performance strip when the pointer rests on it.");
 		public static readonly SettingText ReverseScrolling = new("Reverse scrolling on the island",
 			"Reverse wheel scrolling on the island's tabs, lists and volume. Use this if Windows or your mouse software already reverses the wheel.");
 		public static readonly SettingText AnimationSpeed = new("Animation speed",
@@ -109,6 +125,12 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText Battery = new("Battery", "Charging, unplugged and low battery.");
 		public static readonly SettingText BluetoothDevices = new("Bluetooth devices",
 			"Show Bluetooth connections and reported battery levels.");
+		public static readonly SettingText PeripheralLowBattery = new("Device battery alerts",
+			"Show a readout when a connected controller, keyboard or mouse battery runs low.");
+		public static readonly SettingText UsbDevices = new("USB drives",
+			"Show a readout when a USB drive is plugged in or removed.");
+		public static readonly SettingText InputSwitcher = new("Input switcher",
+			"Show a brief capsule with the language mode and input method name when the keyboard language or input method changes and the taskbar isn't on screen.");
 		public static readonly SettingText CapsLockAndNumLock = new("Caps Lock and Num Lock",
 			"Show Caps Lock, Num Lock and Scroll Lock changes.");
 		public static readonly SettingText SensorIndicator = new("Sensor indicator",
@@ -189,6 +211,26 @@ internal sealed partial class SettingsWindowService
 			"Keep the last 24 alerts, exports and other activity in a Notifications tab.");
 		public static readonly SettingText ClockTimes = new("Clock times",
 			"Show notification clock times instead of elapsed time.");
+		public static readonly SettingText NotificationsInFullscreen = new("Show notifications in full screen",
+			"Let notifications and new-message alerts pop over full-screen apps. When off, they still go to the island and its notification list but stay quiet.");
+		public static readonly SettingText WindowsNotificationMirror = new("Show Windows notifications on the island",
+			"Show notifications from Windows apps on the island and in its notification list. Use the app list below to mute any app.",
+			"Only read after you allow notification access in Windows. Nothing is saved to disk or sent anywhere.");
+		public static readonly SettingText WindowsNotificationTakeover = new("Take over Windows notifications",
+			"Uses Windows' Do not disturb to hide its own banners while Glimbar shows notifications on the island, then removes each new one from Windows' notification center. The previous Do not disturb state is restored when turned off or Glimbar quits.",
+			"While Do not disturb is on, Windows also mutes notification sounds, and priority alerts such as alarms and calls can still come through.");
+		public static readonly SettingText WindowsNotificationAccess = new("Allow Glimbar to read Windows notifications",
+			"Glimbar reads them only after you allow access in Windows.");
+		public static readonly SettingText WindowsNotificationHideBody = new("Hide notification text",
+			"Show only the app and title in island pop-ups and the notification list, without the message text.",
+			"Windows' own notification center still shows the full text.");
+		public static readonly SettingText TaskbarFlashAlerts = new("New message alerts",
+			"Show a short \"new message\" alert when WeChat, WeCom, Feishu or DingTalk flashes on the taskbar.",
+			"Reads only whether the taskbar button is flashing. Chat messages are never read, and notification access is not needed.");
+		public static readonly SettingText WindowsNotificationApps = new("Apps that can notify you",
+			"Switch off an app to hide its mirrored Windows notifications and new-message alerts.");
+		public static readonly SettingText WindowsNotificationNoApps = new("No apps found yet",
+			"Apps appear here after Glimbar has read a notification from them.");
 		public static readonly SettingText FilesTab = new("Files tab",
 			"Keep dropped files in a Files tab until Glimbar quits. Drag them into an app or send them to your phone.");
 		public static readonly SettingText CapturesOnTheShelf = new("Captures on the shelf",
@@ -514,6 +556,13 @@ internal sealed partial class SettingsWindowService
 			"github" => "Use GitHub Releases only.",
 			"gitee" => "Use Gitee Releases only.",
 			_ => "Check GitHub and Gitee together, use the newer version, prefer Gitee on a tie, and switch sources if a download fails."
+		};
+
+		public static string ScreenLayoutOptionHelp(string choice) => choice switch
+		{
+			"follow" => "Use the global placement on this screen.",
+			"custom" => "Keep a separate position for this screen.",
+			_ => ""
 		};
 	}
 }

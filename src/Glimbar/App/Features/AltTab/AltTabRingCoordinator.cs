@@ -19,7 +19,7 @@ internal sealed class AltTabRingCoordinator : IDisposable
 	private const double RecentRingUseSeconds = 120.0;
 	private const int AltKey = 18;
 
-	private sealed record RingLook(IslandWindow[] Hosts, ProcessRuleSet Rules, bool Game, nint Front);
+	private sealed record RingLook(IslandWindow[] Hosts, AppRuleSet Rules, bool Game, nint Front);
 
 	private AltTabRingHook? _hook;
 	private AltTabRingController? _controller;
@@ -115,7 +115,7 @@ internal sealed class AltTabRingCoordinator : IDisposable
 		}
 		IReadOnlyList<IslandWindow> windows = _windows;
 		nint foreground = windows.Count == 0 ? 0 : windows[0].ForegroundWatcher.ForegroundHwnd;
-		ProcessRuleSet rules = _display.ProcessRuleSet;
+		AppRuleSet rules = _display.AppRuleSet;
 		RingLook? previous = _look;
 		if (previous == null || previous.Game != suppressed || previous.Front != foreground || previous.Rules != rules ||
 			!SameHosts(previous.Hosts, windows))
@@ -149,7 +149,8 @@ internal sealed class AltTabRingCoordinator : IDisposable
 		return ScreenVisibilityRule.NeedsHideOnOtherScreens(false, look.Hosts.Select(window =>
 		{
 			ForegroundWindowWatcher watcher = window.ForegroundWatcher;
-			bool hide = watcher.CurrentOcclusion == Occlusion.Fullscreen || ProcessRuleMatcher.ShouldHide(ProcessRuleMatcher.Resolve(look.Rules, watcher), watcher);
+			bool hide = watcher.CurrentOcclusion == Occlusion.Fullscreen || ProcessRuleMatcher.ShouldHide(
+				ProcessRuleMatcher.Resolve(look.Rules, watcher, Win32NativeApi.GetMonitorDeviceName(window.Monitor)), watcher);
 			return new AltTabScreen(hide, window.IsHidden, watcher.IsForegroundGameOrWindowOwner());
 		}));
 	}

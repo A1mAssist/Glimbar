@@ -16,6 +16,9 @@ public static class ControllerBatteryScanPolicy
 
 	public const double ViewerRefreshMinScanAgeSeconds = 15.0;
 
+	/// <summary>Empty scheduled sweeps keep their cadence while someone looked recently or a device event asked.</summary>
+	public const double ViewerIdleSeconds = 120.0;
+
 	public static double GetNextDelaySeconds(int deviceCount, int consecutiveEmptyScans)
 	{
 		if (deviceCount > 0)

@@ -309,7 +309,7 @@ internal sealed partial class NotificationPainter
 		}
 		int unread = 0;
 		for (int index = 0; index < entries.Count; index++)
-			if (entries[index].At > _noticesSeenThrough)
+			if (!entries[index].Read && entries[index].At > _noticesSeenThrough)
 				unread++;
 		string text;
 		if (entries.Count == 1)

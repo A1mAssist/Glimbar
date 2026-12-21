@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using Glimbar.Core.Clipboard;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Windowing;
 using Glimbar.Core.Security;
 using Glimbar.Platform.Graphics;
+using Glimbar.Platform.Windows;
 
 namespace Glimbar.Platform.Interop;
 
@@ -115,15 +117,24 @@ internal sealed class OverlayWindow : IDisposable
 
 	private readonly HashSet<nint> _loggedCaptureRestrictedWindows = new HashSet<nint>();
 
-	private nint _lastTopmostWindow;
+	private const int RaiseRetryDebounceMs = 250;
+	private const int RaiseBackoffLimitMs = 4000;
+	private const int RaiseBackoffShiftLimit = 4;
+	private const int RaiseMaxAttemptsPerEpisode = 4;
+	private const int RaiseEpisodePauseMs = 60_000;
+	private const int RaiseEpisodeResetMs = 30_000;
+	private const int MaxTrackedRaiseWindows = 16;
+	private readonly Dictionary<nint, RaiseThrottle> _raiseThrottles = new();
 
-	private long _raiseWindowStartedAt;
+	private sealed class RaiseThrottle
+	{
+		public long LastAttemptAt;
+		public long PausedUntil;
+		public int Attempts;
+		public int Pauses;
+	}
 
-	private int _raiseAttempts;
-
-	private const int MaxRaiseAttempts = 20;
-
-	private const int RaiseWindowSeconds = 60;
+	private MouseMoveWake? _pointerWake;
 
 	private bool _activationEnabled;
 
@@ -225,6 +236,29 @@ internal sealed class OverlayWindow : IDisposable
 	{
 		Win32NativeApi.SetWindowPos(Handle, Win32NativeApi.TopmostWindow, 0, 0, 0, 0, 531u);
 	}
+
+	public void SetGlobalMouseInput(bool enabled)
+	{
+		if (Handle == 0 || (enabled ? _pointerWake != null : _pointerWake == null))
+			return;
+		if (!enabled)
+		{
+			MouseMoveWake? wake = _pointerWake;
+			_pointerWake = null;
+			wake?.Dispose();
+			return;
+		}
+		var candidate = new MouseMoveWake(Handle);
+		if (candidate.Start())
+			_pointerWake = candidate;
+		else
+		{
+			candidate.Dispose();
+			PlatformLog.Log("Input: pointer wake is unavailable; pointer polling remains.");
+		}
+	}
+
+	public void SetPointerWakeRegions(PixelRect[] regions) => _pointerWake?.SetRegions(regions);
 
 	public bool ShouldBringToTop(int targetProcessId = 0)
 	{
@@ -360,19 +394,31 @@ internal sealed class OverlayWindow : IDisposable
 	private bool CanRaiseAboveWindow(nint hwnd)
 	{
 		long tickCount = Environment.TickCount64;
-		if (hwnd != _lastTopmostWindow || tickCount - _raiseWindowStartedAt > RaiseWindowSeconds * 1000)
+		if (!_raiseThrottles.TryGetValue(hwnd, out RaiseThrottle? state))
 		{
-			_lastTopmostWindow = hwnd;
-			_raiseWindowStartedAt = tickCount;
-			_raiseAttempts = 0;
+			if (_raiseThrottles.Count >= MaxTrackedRaiseWindows)
+				_raiseThrottles.Clear();
+			_raiseThrottles[hwnd] = new RaiseThrottle { LastAttemptAt = tickCount, Attempts = 1 };
+			return true;
 		}
-		if (_raiseAttempts >= MaxRaiseAttempts)
-		{
+		if (tickCount < state.PausedUntil)
 			return false;
-		}
-		if (++_raiseAttempts == MaxRaiseAttempts)
+		if (state.Attempts > 0 && tickCount - state.LastAttemptAt >= RaiseEpisodeResetMs)
+			state.Attempts = 0;
+		long delay = state.Attempts == 0
+			? 0
+			: Math.Min(RaiseBackoffLimitMs, (long)RaiseRetryDebounceMs << Math.Min(state.Attempts - 1, RaiseBackoffShiftLimit));
+		if (tickCount - state.LastAttemptAt < delay)
+			return false;
+		state.LastAttemptAt = tickCount;
+		state.Attempts++;
+		if (state.Attempts >= RaiseMaxAttemptsPerEpisode)
 		{
-			PlatformLog.Log("An always-on-top window (" + ReadWindowClass(hwnd) + ") keeps coming back over the island; leaving it there for a while.");
+			state.Attempts = 0;
+			state.PausedUntil = tickCount + RaiseEpisodePauseMs;
+			state.Pauses++;
+			if (state.Pauses == 1 || state.Pauses % 5 == 0)
+				PlatformLog.Log("An always-on-top window (" + ReadWindowClass(hwnd) + ") keeps covering the island; pausing raises for " + RaiseEpisodePauseMs / 1000 + " s.");
 		}
 		return true;
 	}
@@ -678,6 +724,7 @@ internal sealed class OverlayWindow : IDisposable
 
 	public void Dispose()
 	{
+		SetGlobalMouseInput(false);
 		if (Handle != 0)
 		{
 			nint hwnd = Handle;
@@ -689,4 +736,5 @@ internal sealed class OverlayWindow : IDisposable
 			Handle = (nint)0;
 		}
 	}
+
 }

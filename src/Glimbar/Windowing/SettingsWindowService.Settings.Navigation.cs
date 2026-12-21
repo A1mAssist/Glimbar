@@ -37,7 +37,7 @@ internal sealed partial class SettingsWindowService
 
 		private static readonly (string Label, string[] Pages)[] NavigationGroups =
 		[
-			("Essentials", ["General", "Appearance", "Island", "Taskbar", "Panels", "Widgets"]),
+			("Essentials", ["General", "Appearance", "Island", "Taskbar", "Notifications", "Panels", "Widgets"]),
 			("Features", ["Capture center", "AI agents", "Wallpaper", "Online widgets", "Gaming", "Tools"]),
 			("System", ["Accessibility", "Keys", "Advanced", "About"])
 		];

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using Glimbar.Core.Activities;
+using Glimbar.Core.Clipboard;
 using Glimbar.Core.Common;
 using Glimbar.App.Features.Activity;
 using Glimbar.App.Features.Agents;
@@ -119,6 +120,7 @@ internal sealed class FrameLoopCoordinator
 	private BluetoothDeviceInfo _lastMaintenanceBluetooth;
 	private string _lastOutputName = "";
 	private string _lastInputName = "";
+	private PixelRect[] _pointerWakeRegions = [];
 
 	private AppSettings _settings => _settingsStore.Current;
 
@@ -339,7 +341,8 @@ internal sealed class FrameLoopCoordinator
 						_idleFace.GetFrameDelayMs(now),
 						_idleFace.GetMediaDelayMs(now),
 						_desktopSnow.GetFrameDelayMs(now),
-						_taskbarFlyouts.IsFlyoutRegionAdjustmentActive());
+						_taskbarFlyouts.IsFlyoutRegionAdjustmentActive(),
+						NextHoverRemaining(now));
 					OverlayWindow.WaitForMessages([], delay);
 					previousFrame = Stopwatch.GetTimestamp();
 					failures = 0;
@@ -506,13 +509,16 @@ internal sealed class FrameLoopCoordinator
 			window.PanelController.SetShelfRowCount(shelfRows);
 			_display.UpdateIslandPlacement(window, windowDragged);
 			window.SettlePresentation();
+			if (!window.IsHidden)
+				window.RetryGlassCaptureIfDue();
 			if (_onboarding.TourActive)
 			{
 				window.SetHidden(true);
 			}
+			bool topmostCheck = !window.IsHidden && window.ConsumeTopmostCheckRequest();
 			if (!window.IsHidden && !window.IsSnapSuppressed)
 			{
-				if (refreshLayout)
+				if (refreshLayout || topmostCheck)
 					PanelCoordinator.EnsureIslandOnTop(window);
 				window.UpdatePointer(now, out bool pointerNearby, _loopCursorValid, _loopCursor, _loopLeftDown, _loopCursorVisible, windowDragged);
 				nearby |= pointerNearby;
@@ -524,6 +530,7 @@ internal sealed class FrameLoopCoordinator
 			}
 			diagnostics.WorkPhase(3);
 		}
+		UpdatePointerWakeRegions();
 		_cardWarmUp.WarmUpCardPanels(now, nearby, open);
 		_cardWarmUp.WarmUpSingleCardPanel(now, warmUpTarget);
 		bool fullscreen = false;
@@ -766,7 +773,8 @@ internal sealed class FrameLoopCoordinator
 			_idleFace.GetFrameDelayMs(now),
 			_idleFace.GetMediaDelayMs(now),
 			_desktopSnow.GetFrameDelayMs(now),
-			_taskbarFlyouts.IsFlyoutRegionAdjustmentActive());
+			_taskbarFlyouts.IsFlyoutRegionAdjustmentActive(),
+			NextHoverRemaining(now));
 		OverlayWindow.WaitForMessages([], delay);
 	}
 
@@ -776,6 +784,50 @@ internal sealed class FrameLoopCoordinator
 			_agents.HasNonIdleAgentSession() || _audio.IsCallSessionActive || _downloadFolderWatcher.NeedsPolling() ||
 			_exportFolderWatcher.NeedsPolling() || _capture.IsRecording ||
 			DemoEnvironment.Recording || IsMediaVisibleOnVisibleWindow(true);
+	}
+
+	private double? NextHoverRemaining(double now)
+	{
+		double? remaining = null;
+		foreach (IslandWindow window in _islandWindows)
+		{
+			if (window.IsHidden)
+				continue;
+			if (window.GetHoverRemainingSeconds(now) is not double value)
+				continue;
+			remaining = remaining is double current ? Math.Min(current, value) : value;
+		}
+		return remaining;
+	}
+
+	// Raw mouse input is handled by a small worker that only wakes the render loop when the
+	// pointer moves in or near an island. The normal idle poll still covers entry while stationary.
+	private void UpdatePointerWakeRegions()
+	{
+		if (_islandWindows.Count == 0)
+			return;
+		int count = 0;
+		bool changed = false;
+		foreach (IslandWindow window in _islandWindows)
+		{
+			if (window.IsHidden)
+				continue;
+			PixelRect bounds = window.GetPointerWakeBounds();
+			if (count >= _pointerWakeRegions.Length || !_pointerWakeRegions[count].Equals(bounds))
+				changed = true;
+			count++;
+		}
+		if (count != _pointerWakeRegions.Length)
+			changed = true;
+		if (!changed)
+			return;
+		var regions = new PixelRect[count];
+		int index = 0;
+		foreach (IslandWindow window in _islandWindows)
+			if (!window.IsHidden)
+				regions[index++] = window.GetPointerWakeBounds();
+		_pointerWakeRegions = regions;
+		_islandWindows[0].Overlay.SetPointerWakeRegions(regions);
 	}
 
 	private bool HasVisibleIslandWindow()

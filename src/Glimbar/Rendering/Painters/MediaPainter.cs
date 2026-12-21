@@ -36,7 +36,7 @@ internal sealed partial class MediaPainter(IIslandPaintContext context) : Island
 	internal bool IsLyricsDrawerOpen { get; set; }
 	internal SKImage? MediaSourceIcon { get; set; }
 
-	internal bool IsSideDocked() => Side != IslandSide.Top;
+	internal bool IsSideDocked() => Side is IslandSide.Left or IslandSide.Right;
 
 	internal void SetMediaSnapshot(MediaSnapshot media, SKImage? artwork)
 	{

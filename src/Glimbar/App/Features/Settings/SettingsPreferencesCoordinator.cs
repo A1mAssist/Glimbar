@@ -361,7 +361,11 @@ internal sealed class SettingsPreferencesCoordinator
 		if (!widthChanged && settings.GamerOverlay == previous.GamerOverlay) return;
 		foreach (var window in _islandWindows)
 		{
-			if (widthChanged) window.Reposition(window.Monitor, settings);
+			if (widthChanged)
+			{
+				window.Reposition(window.Monitor,
+					settings.ForMonitor(Win32NativeApi.GetMonitorDeviceName(window.Monitor)));
+			}
 			window.PanelController.SetOverlayWidth(DisplayCoordinator.ComputeOverlayStripWidth(settings, window));
 		}
 	}
@@ -370,6 +374,8 @@ internal sealed class SettingsPreferencesCoordinator
 		settings.Position != previous.Position || settings.EdgeMargin != previous.EdgeMargin ||
 		settings.TopGap != previous.TopGap || settings.AllMonitors != previous.AllMonitors ||
 		settings.Monitor != previous.Monitor || settings.SidePosition != previous.SidePosition ||
+		settings.HorizontalPosition != previous.HorizontalPosition ||
+		!ReferenceEquals(settings.MonitorPlacements, previous.MonitorPlacements) ||
 		settings.Size != previous.Size || settings.OpenSize != previous.OpenSize ||
 		settings.TaskbarPosition != previous.TaskbarPosition || settings.CustomTaskbar != previous.CustomTaskbar;
 

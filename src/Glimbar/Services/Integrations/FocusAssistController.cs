@@ -18,9 +18,9 @@ internal static class FocusAssistController
 		int SetUserSelectedProfile([MarshalAs(UnmanagedType.LPWStr)] string profileId);
 	}
 
-	public const string _profileUnrestricted = "Microsoft.QuietHoursProfile.Unrestricted";
+	public const string UnrestrictedProfile = "Microsoft.QuietHoursProfile.Unrestricted";
 
-	public const string _profilePriorityOnly = "Microsoft.QuietHoursProfile.PriorityOnly";
+	public const string PriorityOnlyProfile = "Microsoft.QuietHoursProfile.PriorityOnly";
 
 	private static readonly Guid _quietHoursProfileClsid = new Guid("f53321fa-34f8-4b7f-b9a3-361877cb94cf");
 
@@ -47,28 +47,65 @@ internal static class FocusAssistController
 
 	public static bool IsFocusAssistEnabled() => ReadFocusAssistMode() is > 0;
 
-	public static bool? ToggleFocusAssist()
+	public static string? ReadFocusAssistProfile()
 	{
-		bool enable = !IsFocusAssistEnabled();
+		object? instance = null;
 		try
 		{
 			Type? profileType = Type.GetTypeFromCLSID(_quietHoursProfileClsid);
-			if (profileType is null || Activator.CreateInstance(profileType) is not IQuietHoursProfile profile)
-			{
+			if (profileType is null || (instance = Activator.CreateInstance(profileType)) is not IQuietHoursProfile profile)
 				return null;
-			}
-			int result = profile.SetUserSelectedProfile(enable ? _profilePriorityOnly : _profileUnrestricted);
+			int result = profile.GetUserSelectedProfile(out string? profileId);
 			if (result < 0)
 			{
-				AppLogger.Log($"Focus assist: put_UserSelectedProfile failed 0x{result:X8}");
+				AppLogger.Log($"Focus assist: GetUserSelectedProfile failed 0x{result:X8}");
 				return null;
 			}
-			return enable;
+			return string.IsNullOrWhiteSpace(profileId) ? null : profileId;
 		}
 		catch (Exception exception) when (exception is COMException or InvalidCastException or MissingMethodException)
 		{
 			AppLogger.Log("Focus assist: " + exception.Message);
 			return null;
 		}
+		finally
+		{
+			if (instance is not null && Marshal.IsComObject(instance))
+				Marshal.FinalReleaseComObject(instance);
+		}
+	}
+
+	public static bool TrySetFocusAssistProfile(string profileId)
+	{
+		object? instance = null;
+		try
+		{
+			Type? profileType = Type.GetTypeFromCLSID(_quietHoursProfileClsid);
+			if (profileType is null || (instance = Activator.CreateInstance(profileType)) is not IQuietHoursProfile profile)
+				return false;
+			int result = profile.SetUserSelectedProfile(profileId);
+			if (result < 0)
+			{
+				AppLogger.Log($"Focus assist: SetUserSelectedProfile failed 0x{result:X8}");
+				return false;
+			}
+			return true;
+		}
+		catch (Exception exception) when (exception is COMException or InvalidCastException or MissingMethodException)
+		{
+			AppLogger.Log("Focus assist: " + exception.Message);
+			return false;
+		}
+		finally
+		{
+			if (instance is not null && Marshal.IsComObject(instance))
+				Marshal.FinalReleaseComObject(instance);
+		}
+	}
+
+	public static bool? ToggleFocusAssist()
+	{
+		bool enable = !IsFocusAssistEnabled();
+		return TrySetFocusAssistProfile(enable ? PriorityOnlyProfile : UnrestrictedProfile) ? enable : null;
 	}
 }

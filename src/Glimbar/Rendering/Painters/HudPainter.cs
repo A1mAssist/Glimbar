@@ -71,6 +71,15 @@ internal sealed class HudPainter(
 			case HudKind.LockKey:
 				DrawLockKeyHud(canvas, bounds, opacity, hud.Lock);
 				break;
+			case HudKind.PeripheralLowBattery:
+				DrawPeripheralLowBatteryHud(canvas, bounds, opacity, hud.Message);
+				break;
+			case HudKind.UsbDevice:
+				DrawUsbHud(canvas, bounds, opacity, hud.Message);
+				break;
+			case HudKind.InputSwitch:
+				DrawInputSwitchHud(canvas, bounds, opacity, hud.Message);
+				break;
 			default:
 				DrawBatteryHud(canvas, bounds, opacity, hud);
 				break;
@@ -85,7 +94,7 @@ internal sealed class HudPainter(
 	private void DrawLevelHud(SKCanvas canvas, SKRect bounds, float opacity, GlimbarIcon icon, float level,
 		VolumeGlyphTransition? volumeGlyph)
 	{
-		if (Side != IslandSide.Top && bounds.Height > bounds.Width)
+		if (Side is IslandSide.Left or IslandSide.Right && bounds.Height > bounds.Width)
 		{
 			DrawSideLevelHud(canvas, bounds, opacity, icon, level, volumeGlyph);
 			return;
@@ -202,6 +211,40 @@ internal sealed class HudPainter(
 			_hairlineStrokePaint.Color = GetForegroundColor().WithAlpha((byte)(102f * opacity));
 			canvas.DrawCircle(indicatorX, midY, 3.5f, _hairlineStrokePaint);
 		}
+	}
+
+	private void DrawPeripheralLowBatteryHud(SKCanvas canvas, SKRect bounds, float opacity, string message)
+	{
+		byte alpha = (byte)(255f * opacity);
+		float midY = bounds.MidY;
+		float iconX = bounds.Left + 24f;
+		SKColor warning = ControlsPainter.GetBatteryColor(10, false);
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Battery, iconX, midY, 22f, warning.WithAlpha(alpha));
+		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
+		DrawText(canvas, EllipsizeText(message, _bodyFont, bounds.Right - 16f - (iconX + 20f)), iconX + 20f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
+	}
+
+	private void DrawUsbHud(SKCanvas canvas, SKRect bounds, float opacity, string message)
+	{
+		byte alpha = (byte)(255f * opacity);
+		float midY = bounds.MidY;
+		float iconX = bounds.Left + 24f;
+		_fillPaint.Color = GetAccentColor().WithAlpha(alpha);
+		canvas.DrawRoundRect(SKRect.Create(iconX - 9f, midY - 6f, 18f, 12f), 3f, 3f, _fillPaint);
+		_fillPaint.Color = Theme.Pill.WithAlpha(alpha);
+		canvas.DrawRect(SKRect.Create(iconX + 3f, midY - 2.5f, 3.5f, 5f), _fillPaint);
+		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
+		DrawText(canvas, EllipsizeText(message, _bodyFont, bounds.Right - 16f - (iconX + 20f)), iconX + 20f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
+	}
+
+	private void DrawInputSwitchHud(SKCanvas canvas, SKRect bounds, float opacity, string message)
+	{
+		byte alpha = (byte)(255f * opacity);
+		float midY = bounds.MidY;
+		float iconX = bounds.Left + 24f;
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Type, iconX, midY, 20f, GetAccentColor().WithAlpha(alpha));
+		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
+		DrawText(canvas, EllipsizeText(message, _bodyFont, bounds.Right - 16f - (iconX + 20f)), iconX + 20f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
 	}
 
 	private void DrawBluetoothHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)

@@ -14,13 +14,30 @@ internal sealed partial class IslandWindow
 	private readonly IslandHoverState _hover = new();
 	private readonly CursorConfinementHistory _cursorConfinement = new();
 	private readonly CardLogWindow _cardLog = new();
-	private SKPoint? _lastPointer;
-	private bool _pointerNearby;
+	private bool _pointerOnSurface;
 	private bool _screenshotSessionActive;
 
 	public bool IsHeldOpen => _hover.IsHeldOpen;
 	public bool IsOpen => _hover.IsOpen;
-	public HoverDelays HoverDelay { get => _hover.Delays; set => _hover.Delays = value; }
+	public HoverDelays HoverDelay
+	{
+		get => _hover.Delays;
+		set => _hover.Delays = _hover.Delays with { Normal = value.Normal };
+	}
+
+	public void SetHoverDelays(HoverDelays delays) => _hover.Delays = delays;
+
+	public void ApplyHoverSettings(int normalMilliseconds, int slimMilliseconds, int overlayMilliseconds)
+	{
+		HoverDelays next = HoverDelays.FromMilliseconds(normalMilliseconds, slimMilliseconds, overlayMilliseconds);
+		if (_hover.Delays == next)
+			return;
+		_hover.Delays = next;
+		NeedsRedraw = true;
+	}
+
+	public double? GetHoverRemainingSeconds(double now) =>
+		_hover.NextDeadline is double deadline ? Math.Max(0, deadline - now) : null;
 
 	public void SetOpen(bool open) => _hover.SetOpen(open, open ? "opened by the app" : "closed by the app");
 	public void CloseUntilPointerLeaves() => _hover.CloseUntilPointerLeaves();
@@ -90,6 +107,7 @@ internal sealed partial class IslandWindow
 	{
 		IslandSide.Left => (y, x - _metrics.StagePadding),
 		IslandSide.Right => (y, StageWidth - _metrics.StagePadding - x),
+		IslandSide.Bottom => (x, Renderer.StageHeight - y),
 		_ => (x, y)
 	};
 
@@ -121,6 +139,7 @@ internal sealed partial class IslandWindow
 		CheckLongPress();
 		if (!cursorValid)
 		{
+			_pointerOnSurface = false;
 			UpdatePetHover(now, false, 0f, 0f);
 			UpdateCompanionPointer(null);
 			SyncPointerInteractivity();
@@ -142,29 +161,27 @@ internal sealed partial class IslandWindow
 		}
 		var mode = PanelController.Mode;
 		bool overlay = PanelController.OverlayActive;
+		_hover.ReduceMotion = PanelController.ReduceMotion;
 		bool maximizedHidden = PanelController.IsCovered && PanelController.MaximizedWindowMode == MaximizedIslandMode.Hidden;
 		StageRect? strip = (PanelController.HiddenUntilHover || maximizedHidden) && (mode == IslandMode.Hidden || IsOpen)
 			? new StageRect(compact.Left, 0f, compact.Right, _metrics.HiddenHoverHeight) : null;
 		var zone = new HoverZone(island, IsOpen, _metrics.HoverSlack,
 			mode == IslandMode.Slim ? _metrics.SlimHoverHeight : null, strip);
 		nearby = down < island.Bottom + ProximityDip && across > island.Left - ProximityDip && across < island.Right + ProximityDip;
-		_pointerNearby = nearby;
-
 		bool visible = cursorVisible;
 		bool allowHover = visible || HasReleasedGameCursor() || (IsOpen && !overlay);
 		bool insideCompact = across >= compact.Left && across <= compact.Right && down >= 0 && down <= compact.Bottom;
 		// A window dragged past the island is not a file drag, so it must not open the card.
 		windowDragged = !_pressActive && windowDragged;
 		bool clickOutside = leftDown && IsOpen && mode == IslandMode.Expanded && !HitTestClient(clientX, clientY);
-		bool moved = _lastPointer is { } last &&
-			MathF.Max(MathF.Abs(point.X - last.X), MathF.Abs(point.Y - last.Y)) > _metrics.OverlayRestSlackDip;
-		_lastPointer = point;
-		bool petHover = !IsOpen && mode == IslandMode.Idle && Renderer.HitTest(point.X, point.Y).Kind == IslandHit.Pet;
+		IslandHit pointerHit = Renderer.HitTest(point.X, point.Y).Kind;
+		_pointerOnSurface = pointerHit != IslandHit.None;
+		bool petHover = !IsOpen && mode == IslandMode.Idle && pointerHit == IslandHit.Pet;
 		UpdatePetHover(now, petHover, point.X, point.Y);
-		bool companionHover = !IsOpen && mode == IslandMode.Compact && Renderer.HitTest(point.X, point.Y).Kind == IslandHit.Companion;
+		bool companionHover = !IsOpen && mode == IslandMode.Compact && pointerHit == IslandHit.Companion;
 		UpdateCompanionPointer(companionHover ? point : null);
 		bool inside = _hover.Update(now, mode, overlay, allowHover && !windowDragged && zone.Contains(across, down), insideCompact,
-			visible, leftDown, moved, clickOutside,
+			visible, leftDown, clickOutside,
 			canDragOpen: !_pressActive && !IsSideDocked && !windowDragged,
 			suppressOpen: petHover || companionHover || _screenshotSessionActive);
 		SyncPointerInteractivity();

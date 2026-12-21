@@ -71,6 +71,7 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 	private double _nextEventRefreshAt;
 	private double _nextTileExpiryAt;
 	private double _nextBrightnessRefreshAt;
+	private double _nextBrightnessIdleRefreshAt;
 	private IslandWindow? _brightnessDragWindow;
 
 	internal BackgroundServicesCoordinator(
@@ -337,6 +338,21 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 			if (nowSeconds >= _nextBrightnessRefreshAt)
 			{
 				_nextBrightnessRefreshAt = nowSeconds + 3;
+				_displayBrightnessController.RefreshBrightnessIfDue();
+			}
+		}
+		else
+		{
+			if (_brightnessDragWindow != null)
+			{
+				_brightnessDragWindow = null;
+				if (_islandWindows.Count > 0)
+					_displayBrightnessController.SetTargetMonitor(Win32NativeApi.GetMonitorDeviceName(_islandWindows[0].Monitor));
+			}
+			// External monitors have no brightness event; a slow check catches their own buttons.
+			if (nowSeconds >= _nextBrightnessIdleRefreshAt)
+			{
+				_nextBrightnessIdleRefreshAt = nowSeconds + 15;
 				_displayBrightnessController.RefreshBrightnessIfDue();
 			}
 		}

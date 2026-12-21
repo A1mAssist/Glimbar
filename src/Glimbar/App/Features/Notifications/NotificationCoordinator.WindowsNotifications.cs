@@ -1,0 +1,638 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Glimbar.Core.Clipboard;
+using Glimbar.Core.Notifications;
+using Glimbar.Core.Taskbar.Model;
+using Glimbar.Platform.Graphics;
+using Glimbar.Platform.Windows;
+using Glimbar.Scene;
+using Glimbar.Services.Integrations;
+using Glimbar.Windowing;
+
+namespace Glimbar.App.Features.Notifications;
+
+internal sealed partial class NotificationCoordinator
+{
+	private const double WindowsAccessCheckSeconds = 2.0;
+
+	private readonly SystemNotificationFeed _windowsFeed = new();
+	private readonly SystemNotificationMirrorRules _windowsMirror = new();
+	private readonly Dictionary<string, SystemNotificationRecord> _mirroredRecords = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, SystemNotificationRecord> _takeoverRetained = new(StringComparer.Ordinal);
+	private readonly Lock _windowsAppsGate = new();
+	private readonly Dictionary<string, string> _windowsApps = new(StringComparer.OrdinalIgnoreCase);
+	private readonly TaskbarFlashNoticeRules _flashRules = new();
+	private readonly ConcurrentQueue<string> _flashImages = new();
+	private readonly ConcurrentQueue<MirrorDismissal> _mirrorDismissals = new();
+	private TaskbarFlashWatcher? _flashWatcher;
+	private Func<IReadOnlyList<TaskWindow>?>? _taskbarWindows;
+	private SystemNotificationRecord[] _visibleWindowsRecords = [];
+	private int _windowsAccessValue = (int)SystemNotificationAccessStatus.Unspecified;
+	private int _windowsSummaryCount;
+	private long _windowsSummaryNewest;
+	private int _summaryVersion = -1;
+	private IReadOnlyList<string> _summaryBlocked = [];
+	private IReadOnlyList<string> _mirrorAppliedBlocked = [];
+	private IReadOnlyList<string> _flashBlocked = [];
+	private int _mirrorAppliedVersion = -1;
+	private int _windowsForcePoll;
+	private int _flashSequence;
+	private bool _mirrorActiveState;
+	private volatile bool _flashActiveState;
+	private bool _mirrorHideBody;
+	private string? _takeoverRestoreProfile;
+	private bool _takeoverDesired;
+	private bool _takeoverApplied;
+	private bool _summaryDirty = true;
+	private double _nextWindowsAccessCheckAt;
+	private double _nextFlashWatcherAttemptAt;
+
+	internal event Action? WindowsNotificationsChanged;
+
+	internal SystemNotificationAccessStatus WindowsNotificationAccessStatus =>
+		(SystemNotificationAccessStatus)Volatile.Read(ref _windowsAccessValue);
+
+	internal int WindowsNotificationCount => Volatile.Read(ref _windowsSummaryCount);
+
+	internal long WindowsNotificationNewestTicks => Interlocked.Read(ref _windowsSummaryNewest);
+
+	internal IReadOnlyList<SystemNotificationRecord> WindowsNotificationRecords => Volatile.Read(ref _visibleWindowsRecords);
+
+	internal bool WindowsNotificationHideBody => _settingsStore.Current.WindowsNotificationHideBody;
+
+	internal void AttachTaskbarWindows(Func<IReadOnlyList<TaskWindow>?>? source) => _taskbarWindows = source;
+
+	internal SystemNotificationAccessStatus RefreshWindowsNotificationAccess()
+	{
+		SystemNotificationAccessStatus status = _windowsFeed.GetAccessStatus();
+		SetWindowsNotificationAccess(status);
+		return status;
+	}
+
+	// Must start on the UI thread: WinRT shows the consent prompt for the calling window.
+	internal async Task<SystemNotificationAccessStatus> RequestWindowsNotificationAccessAsync()
+	{
+		SystemNotificationAccessStatus status = await _windowsFeed.RequestAccessAsync();
+		SetWindowsNotificationAccess(status);
+		Interlocked.Exchange(ref _windowsForcePoll, 1);
+		return status;
+	}
+
+	internal IReadOnlyList<SystemNotificationApp> GetWindowsNotificationApps()
+	{
+		lock (_windowsAppsGate)
+		{
+			var apps = new List<SystemNotificationApp>(_windowsApps.Count);
+			foreach (var pair in _windowsApps)
+				apps.Add(new SystemNotificationApp(pair.Key, pair.Value));
+			apps.Sort((left, right) =>
+			{
+				int byName = string.Compare(left.DisplayName, right.DisplayName, StringComparison.OrdinalIgnoreCase);
+				return byName != 0 ? byName : string.Compare(left.AppUserModelId, right.AppUserModelId, StringComparison.OrdinalIgnoreCase);
+			});
+			return apps;
+		}
+	}
+
+	internal void RequestWindowsNotificationPoll(bool force = false)
+	{
+		if (WindowsNotificationAccessStatus != SystemNotificationAccessStatus.Allowed)
+			return;
+		_windowsFeed.RequestPoll(_uptimeStopwatch.Elapsed.TotalSeconds, force);
+	}
+
+	private void SetWindowsNotificationAccess(SystemNotificationAccessStatus status)
+	{
+		SystemNotificationAccessStatus previous = WindowsNotificationAccessStatus;
+		if (previous == status)
+			return;
+		Volatile.Write(ref _windowsAccessValue, (int)status);
+		_summaryVersion = -1;
+		if (status != SystemNotificationAccessStatus.Allowed)
+		{
+			ClearSummary();
+			WindowsNotificationsChanged?.Invoke();
+		}
+	}
+
+	private void ClearSummary()
+	{
+		_summaryVersion = -1;
+		Volatile.Write(ref _windowsSummaryCount, 0);
+		Interlocked.Exchange(ref _windowsSummaryNewest, 0);
+		Volatile.Write(ref _visibleWindowsRecords, Array.Empty<SystemNotificationRecord>());
+	}
+
+	private void SetMirrorActive(bool active)
+	{
+		_mirrorActiveState = active;
+		if (active)
+		{
+			_windowsMirror.Reset();
+			_mirroredRecords.Clear();
+			_takeoverRetained.Clear();
+			_windowsFeed.Reset();
+			_mirrorAppliedVersion = -1;
+			_mirrorAppliedBlocked = CopyList(_settingsStore.Current.WindowsNotificationBlockedApps);
+			_mirrorHideBody = _settingsStore.Current.WindowsNotificationHideBody;
+			_summaryBlocked = [];
+			_summaryDirty = true;
+			ClearSummary();
+			Interlocked.Exchange(ref _windowsForcePoll, 1);
+		}
+		else
+		{
+			foreach (string key in _mirroredRecords.Keys.ToArray())
+				_noticeQueue.RemoveBySourceKey(key);
+			_mirroredRecords.Clear();
+			_takeoverRetained.Clear();
+			_summaryDirty = true;
+			_windowsMirror.Reset();
+			_mirrorAppliedVersion = -1;
+			ScrubActiveHud();
+		}
+	}
+
+	private void SetFlashActive(bool active)
+	{
+		if (_flashActiveState == active && (active == (_flashWatcher is not null)))
+			return;
+		_flashActiveState = active;
+		if (active)
+		{
+			EnsureFlashWatcher();
+			return;
+		}
+		DisposeFlashWatcher();
+		while (_flashImages.TryDequeue(out _))
+		{
+		}
+	}
+
+	private void EnsureFlashWatcher()
+	{
+		if (!_flashActiveState || _flashWatcher is not null)
+			return;
+		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
+		if (now < _nextFlashWatcherAttemptAt)
+			return;
+		try
+		{
+			_flashWatcher = new TaskbarFlashWatcher();
+			_flashWatcher.AppFlashing += OnFlashImage;
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Taskbar flash watcher unavailable: " + exception.Message);
+			_flashWatcher = null;
+			_nextFlashWatcherAttemptAt = now + 30.0;
+		}
+	}
+
+	private void OnFlashImage(string imagePath)
+	{
+		if (!_flashActiveState || _flashImages.Count >= 64)
+			return;
+		_flashImages.Enqueue(imagePath);
+	}
+
+	private void DisposeFlashWatcher()
+	{
+		TaskbarFlashWatcher? watcher = _flashWatcher;
+		_flashWatcher = null;
+		if (watcher is null)
+			return;
+		watcher.AppFlashing -= OnFlashImage;
+		watcher.Dispose();
+	}
+
+	private void DisposeWindowsNotifications()
+	{
+		_flashActiveState = false;
+		DisposeFlashWatcher();
+		_takeoverDesired = false;
+		RestoreTakeoverFocusAssist();
+	}
+
+	private void UpdateTakeoverFocusAssist(bool wanted)
+	{
+		if (wanted == _takeoverDesired)
+			return;
+		_takeoverDesired = wanted;
+		if (!wanted)
+		{
+			RestoreTakeoverFocusAssist();
+			return;
+		}
+		if (_takeoverApplied)
+			return;
+		if (FocusAssistController.ReadFocusAssistMode() is null)
+		{
+			AppLogger.Log("Windows notifications: takeover skipped because Focus assist is unavailable");
+			return;
+		}
+		string original = FocusAssistController.ReadFocusAssistProfile()
+			?? (FocusAssistController.IsFocusAssistEnabled()
+				? FocusAssistController.PriorityOnlyProfile
+				: FocusAssistController.UnrestrictedProfile);
+		if (!FocusAssistController.TrySetFocusAssistProfile(FocusAssistController.PriorityOnlyProfile))
+		{
+			AppLogger.Log("Windows notifications: takeover could not turn on Focus assist");
+			return;
+		}
+		_takeoverRestoreProfile = original;
+		_takeoverApplied = true;
+		AppLogger.Log("Windows notifications: takeover is on and Focus assist is held on");
+	}
+
+	private void RestoreTakeoverFocusAssist()
+	{
+		if (!_takeoverApplied)
+			return;
+		_takeoverApplied = false;
+		string? original = _takeoverRestoreProfile;
+		_takeoverRestoreProfile = null;
+		if (original is null)
+			return;
+		bool restored = FocusAssistController.TrySetFocusAssistProfile(original);
+		AppLogger.Log("Windows notifications: " + (restored ? "restored the previous Focus assist profile" : "could not restore the previous Focus assist profile"));
+	}
+
+	private void TickWindowsNotifications()
+	{
+		try
+		{
+			DrainMirrorDismissals();
+			double now = _uptimeStopwatch.Elapsed.TotalSeconds;
+			if (now >= _nextWindowsAccessCheckAt)
+			{
+				_nextWindowsAccessCheckAt = now + WindowsAccessCheckSeconds;
+				SetWindowsNotificationAccess(_windowsFeed.GetAccessStatus());
+			}
+			var settings = _settingsStore.Current;
+			bool allowed = WindowsNotificationAccessStatus == SystemNotificationAccessStatus.Allowed;
+			bool wanted = allowed && settings.WindowsNotificationMirror;
+			if (wanted != _mirrorActiveState)
+				SetMirrorActive(wanted);
+			UpdateTakeoverFocusAssist(wanted && settings.WindowsNotificationTakeover);
+			// Taskbar flash alerts read the taskbar state or ShellHook, not WinRT, so they do not depend on notification permission.
+			bool flashWanted = settings.TaskbarFlashAlerts;
+			if (flashWanted != _flashActiveState)
+				SetFlashActive(flashWanted);
+			else if (flashWanted)
+				EnsureFlashWatcher();
+			bool forcePoll = Interlocked.Exchange(ref _windowsForcePoll, 0) != 0;
+			if (allowed)
+				_windowsFeed.RequestPoll(now, forcePoll);
+			if (flashWanted)
+				TickTaskbarFlashes(now);
+			if (!allowed || !_windowsFeed.HasSnapshot)
+				return;
+
+			(IReadOnlyList<SystemNotificationRecord> snapshot, int version) = _windowsFeed.ReadSnapshot();
+			IReadOnlyList<string> blocked = settings.WindowsNotificationBlockedApps;
+			RemoveBlockedFlashAlerts(blocked);
+			if (!SameList(blocked, _summaryBlocked))
+			{
+				_summaryBlocked = CopyList(blocked);
+				_summaryVersion = -1;
+			}
+			if (version != _summaryVersion || _summaryDirty)
+			{
+				UpdateSummary(snapshot, blocked);
+				_summaryVersion = version;
+				_summaryDirty = false;
+				WindowsNotificationsChanged?.Invoke();
+			}
+			if (!wanted)
+				return;
+			if (!SameList(blocked, _mirrorAppliedBlocked) || version != _mirrorAppliedVersion)
+			{
+				_mirrorAppliedBlocked = CopyList(blocked);
+				_mirrorAppliedVersion = version;
+				ApplyWindowsSnapshot(snapshot, blocked);
+			}
+			bool hide = settings.WindowsNotificationHideBody;
+			if (hide != _mirrorHideBody)
+			{
+				_mirrorHideBody = hide;
+				RefreshMirroredItems();
+			}
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Windows notifications: " + exception.GetType().Name + ": " + exception.Message);
+		}
+	}
+
+	private void UpdateSummary(IReadOnlyList<SystemNotificationRecord> snapshot, IReadOnlyList<string> blockedApps)
+	{
+		var visible = new List<SystemNotificationRecord>();
+		int count = 0;
+		long newest = 0;
+		lock (_windowsAppsGate)
+		{
+			var seen = new HashSet<string>(StringComparer.Ordinal);
+			void Consider(SystemNotificationRecord record)
+			{
+				if (!SystemNotificationMirrorRules.IsValid(record))
+					return;
+				if (!seen.Add(record.SourceKey))
+					return;
+				string aumid = record.AppUserModelId.Trim();
+				string name = record.AppName.Trim();
+				if (name.Length > 0)
+					_windowsApps[aumid] = name;
+				else if (!_windowsApps.ContainsKey(aumid))
+					_windowsApps[aumid] = aumid;
+				if (SystemNotificationApps.IsBlocked(blockedApps, aumid))
+					return;
+				visible.Add(record);
+				count++;
+				if (record.CreationTimeUtcTicks > newest)
+					newest = record.CreationTimeUtcTicks;
+			}
+			foreach (SystemNotificationRecord record in snapshot)
+				Consider(record);
+			foreach (var pair in _takeoverRetained)
+				Consider(pair.Value);
+		}
+		Volatile.Write(ref _visibleWindowsRecords, visible.ToArray());
+		Volatile.Write(ref _windowsSummaryCount, count);
+		Interlocked.Exchange(ref _windowsSummaryNewest, newest);
+	}
+
+	private void ApplyWindowsSnapshot(IReadOnlyList<SystemNotificationRecord> snapshot, IReadOnlyList<string> blockedApps)
+	{
+		foreach (var pair in _takeoverRetained.ToArray())
+		{
+			if (!SystemNotificationApps.IsBlocked(blockedApps, pair.Value.AppUserModelId))
+				continue;
+			_takeoverRetained.Remove(pair.Key);
+			_mirroredRecords.Remove(pair.Key);
+			_noticeQueue.RemoveBySourceKey(pair.Key);
+			_summaryDirty = true;
+		}
+		IReadOnlyList<SystemNotificationChange> changes = _windowsMirror.Apply(snapshot, blockedApps);
+		if (changes.Count == 0)
+			return;
+		bool? hudAllowed = null;
+		foreach (SystemNotificationChange change in changes)
+		{
+			string key = change.SourceKey;
+			switch (change.Kind)
+			{
+			case SystemNotificationChangeKind.Removed:
+				_mirroredRecords.Remove(key);
+				_takeoverRetained.Remove(key);
+				_noticeQueue.RemoveBySourceKey(key);
+				_summaryDirty = true;
+				break;
+			case SystemNotificationChangeKind.Updated:
+				_mirroredRecords[key] = change.Record;
+				if (_takeoverRetained.ContainsKey(key))
+				{
+					_takeoverRetained[key] = change.Record;
+					_summaryDirty = true;
+				}
+				_noticeQueue.Upsert(BuildMirroredItem(change.Record), CreateOpenAction(change.Record));
+				break;
+			default:
+				_mirroredRecords[key] = change.Record;
+				NotificationItem item = BuildMirroredItem(change.Record);
+				Action action = CreateOpenAction(change.Record);
+				if (!_noticeQueue.Upsert(item, action))
+					break;
+				AppLogger.Log("Windows notifications: mirrored a new toast");
+				hudAllowed ??= WindowsAlertHudAllowed(NotificationSourceKind.System);
+				if (hudAllowed == true)
+				{
+					EnqueueHudNotice(item, action, true);
+					_hud.Show(HudKind.Notification, _hudSeconds, "");
+					if (_takeoverApplied)
+						RetainAfterTakeoverRemoval(key, change.Record);
+				}
+				else if (_takeoverApplied)
+				{
+					AppLogger.Log($"Windows notifications: kept a new toast in Windows (island hidden={AllIslandsHidden()}, full screen={_islandWindows.Any(window => window.IsFullscreenOrGame)}, focus assist={FocusAssistController.IsFocusAssistEnabled()}, show in full screen={_settingsStore.Current.NotificationsInFullscreen})");
+				}
+				break;
+			}
+		}
+		ScrubActiveHud();
+	}
+
+	private void RetainAfterTakeoverRemoval(string key, SystemNotificationRecord record)
+	{
+		_takeoverRetained[key] = record;
+		_mirroredRecords[key] = record;
+		_windowsMirror.Dismiss(key);
+		_summaryDirty = true;
+		AppLogger.Log("Windows notifications: mirrored a toast and removing it from Windows' notification center");
+		_ = RemoveFromWindowsAsync(record.Id);
+	}
+
+	private async Task RemoveFromWindowsAsync(uint id)
+	{
+		try
+		{
+			if (!await _windowsFeed.RemoveAsync(id).ConfigureAwait(false))
+				AppLogger.Log("Windows notifications: Windows refused to remove a mirrored toast");
+		}
+		catch (Exception exception)
+		{
+			AppLogger.Log("Windows notifications: removing a mirrored toast failed: " + exception.Message);
+		}
+	}
+
+	private NotificationItem BuildMirroredItem(SystemNotificationRecord record)
+	{
+		string appName = record.AppName.Length > 0 ? record.AppName : record.AppUserModelId;
+		string title = record.Title.Length > 0 ? record.Title : appName;
+		string body = _settingsStore.Current.WindowsNotificationHideBody ? "" : record.Body;
+		return new NotificationItem(record.Id, appName, record.AppUserModelId, title, body, SystemNotificationIconResolver.LoadIcon(record.AppUserModelId, record.PackageFamilyName, record.Program), NoticeGlyph.Message, null, record.PackageFamilyName, record.Program)
+		{
+			Source = NotificationSourceKind.System,
+			SourceKey = record.SourceKey
+		};
+	}
+
+	private static Action CreateOpenAction(SystemNotificationRecord record) =>
+		() => SystemNotificationLauncher.TryOpen(record.AppUserModelId, record.PackageFamilyName, record.Program);
+
+	private void RefreshMirroredItems()
+	{
+		foreach (var pair in _mirroredRecords.ToArray())
+			_noticeQueue.Upsert(BuildMirroredItem(pair.Value), CreateOpenAction(pair.Value));
+		ScrubActiveHud();
+	}
+
+	// Hide-body changes, mirror shutdown, retractions and app blocking must also reach toasts that are already on screen.
+	private void ScrubActiveHud()
+	{
+		SelectableList<HudNotice> visible = Volatile.Read(in _visibleHudNotices);
+		if (visible.Count == 0)
+			return;
+		IReadOnlyList<string> blocked = _settingsStore.Current.WindowsNotificationBlockedApps;
+		HudNotice? selected = visible.Current;
+		var kept = new List<HudNotice>(visible.Count);
+		bool changed = false;
+		foreach (HudNotice notice in visible.Items)
+		{
+			NotificationItem item = notice.Item;
+			if (item.Source == NotificationSourceKind.System)
+			{
+				if (!_mirrorActiveState || item.SourceKey.Length == 0 || !_mirroredRecords.TryGetValue(item.SourceKey, out SystemNotificationRecord? record))
+				{
+					changed = true;
+					continue;
+				}
+				kept.Add(new HudNotice(BuildMirroredItem(record), CreateOpenAction(record), notice.Stacks));
+				changed = true;
+				continue;
+			}
+			if (item.Source == NotificationSourceKind.AppAlert && IsBlockedFlashAlert(item.SourceKey, blocked))
+			{
+				changed = true;
+				continue;
+			}
+			kept.Add(notice);
+		}
+		if (!changed)
+			return;
+		if (kept.Count == 0)
+		{
+			Volatile.Write(ref _visibleHudNotices, SelectableList<HudNotice>.Empty);
+			return;
+		}
+		int index = selected is null ? 0 : kept.FindIndex(candidate => ReferenceEquals(candidate, selected)
+			|| (selected.Item.SourceKey.Length > 0 && string.Equals(candidate.Item.SourceKey, selected.Item.SourceKey, StringComparison.Ordinal)));
+		if (index < 0)
+			index = Math.Min(visible.Index, kept.Count - 1);
+		Volatile.Write(ref _visibleHudNotices, new SelectableList<HudNotice>(kept, index));
+	}
+
+	private void RemoveBlockedFlashAlerts(IReadOnlyList<string> blocked)
+	{
+		if (SameList(blocked, _flashBlocked))
+			return;
+		_flashBlocked = CopyList(blocked);
+		foreach (NoticeEntry entry in _noticeQueue.Snapshot)
+			if (entry.Item.Source == NotificationSourceKind.AppAlert && IsBlockedFlashAlert(entry.Item.SourceKey, blocked))
+				_noticeQueue.RemoveBySourceKey(entry.Item.SourceKey);
+		ScrubActiveHud();
+	}
+
+	private static bool IsBlockedFlashAlert(string sourceKey, IReadOnlyList<string> blocked)
+	{
+		if (string.IsNullOrEmpty(sourceKey) || !sourceKey.StartsWith(NotificationSourceKeys.AppAlertPrefix, StringComparison.Ordinal))
+			return false;
+		string identity = NotificationSourceKeys.GroupPrefix(sourceKey)[NotificationSourceKeys.AppAlertPrefix.Length..];
+		TaskbarFlashApp app = TaskbarFlashApps.Classify(identity);
+		return TaskbarFlashApps.IsBlocked(app, blocked);
+	}
+
+	private void ForgetNoticeEntry(NoticeEntry entry)
+	{
+		if (entry.Item.Source != NotificationSourceKind.System || entry.Item.SourceKey.Length == 0)
+			return;
+		_mirrorDismissals.Enqueue(new MirrorDismissal(entry.Item.SourceKey, entry.Item.Id, entry.Item.AppUserModelId));
+	}
+
+	private void DrainMirrorDismissals()
+	{
+		while (_mirrorDismissals.TryDequeue(out MirrorDismissal dismissal))
+		{
+			if (!_mirroredRecords.TryGetValue(dismissal.SourceKey, out SystemNotificationRecord? record) || record is null)
+				continue;
+			if (record.Id != dismissal.Id || !string.Equals(record.AppUserModelId, dismissal.AppUserModelId, StringComparison.OrdinalIgnoreCase))
+				continue;
+			_mirroredRecords.Remove(dismissal.SourceKey);
+			if (_takeoverRetained.Remove(dismissal.SourceKey))
+				_summaryDirty = true;
+			_windowsMirror.Dismiss(dismissal.SourceKey);
+			_ = _windowsFeed.RemoveAsync(record.Id);
+		}
+	}
+
+	private bool WindowsAlertHudAllowed(NotificationSourceKind source) =>
+		NotificationDeliveryPolicy.ShouldShowHud(
+			source,
+			FocusAssistController.IsFocusAssistEnabled(),
+			_takeoverApplied,
+			SystemActionService.IsSessionLocked(),
+			_islandWindows.Any(window => window.IsFullscreenOrGame),
+			_settingsStore.Current.NotificationsInFullscreen,
+			AllIslandsHidden());
+
+	private void TickTaskbarFlashes(double now)
+	{
+		IReadOnlyList<TaskWindow>? windows = _taskbarWindows?.Invoke();
+		if (windows is not null)
+		{
+			while (_flashImages.TryDequeue(out _))
+			{
+			}
+			var flashing = new List<TaskbarFlashApp>();
+			foreach (TaskWindow window in windows)
+			{
+				if (!window.IsFlashing)
+					continue;
+				TaskbarFlashApp app = TaskbarFlashApps.Classify(window.AppKey);
+				if (app != TaskbarFlashApp.None)
+					flashing.Add(app);
+			}
+			foreach (TaskbarFlashApp app in _flashRules.Observe(flashing, now))
+				PublishFlashAlert(app);
+			return;
+		}
+		while (_flashImages.TryDequeue(out string? image))
+		{
+			TaskbarFlashApp app = TaskbarFlashApps.Classify(image);
+			if (app != TaskbarFlashApp.None && _flashRules.ObserveHook(app, now))
+				PublishFlashAlert(app);
+		}
+	}
+
+	private void PublishFlashAlert(TaskbarFlashApp app)
+	{
+		if (TaskbarFlashApps.IsBlocked(app, _settingsStore.Current.WindowsNotificationBlockedApps))
+			return;
+		string identity = TaskbarFlashApps.DisplayNameKey(app);
+		string appName = GlimbarLocalization.Translate(identity);
+		string body = GlimbarLocalization.Translate("New message");
+		uint sequence = unchecked((uint)Interlocked.Increment(ref _flashSequence));
+		NotificationItem item = new NotificationItem(0u, appName, "", appName, body, null, NoticeGlyph.Message, null, "", "")
+		{
+			Source = NotificationSourceKind.AppAlert,
+			SourceKey = NotificationSourceKeys.ForAppAlert(TaskbarFlashApps.IdentityKey(app), sequence)
+		};
+		if (!_noticeQueue.Upsert(item, null))
+			return;
+		if (!WindowsAlertHudAllowed(NotificationSourceKind.AppAlert))
+			return;
+		EnqueueHudNotice(item, null, true);
+		_hud.Show(HudKind.Notification, _hudSeconds, "");
+	}
+
+	private static bool SameList(IReadOnlyList<string> left, IReadOnlyList<string> right)
+	{
+		if (ReferenceEquals(left, right))
+			return true;
+		if (left.Count != right.Count)
+			return false;
+		for (int index = 0; index < left.Count; index++)
+			if (!string.Equals(left[index], right[index], StringComparison.OrdinalIgnoreCase))
+				return false;
+		return true;
+	}
+
+	private static IReadOnlyList<string> CopyList(IReadOnlyList<string>? list) =>
+		list is null || list.Count == 0 ? Array.Empty<string>() : list.ToArray();
+
+	private readonly record struct MirrorDismissal(string SourceKey, uint Id, string AppUserModelId);
+}

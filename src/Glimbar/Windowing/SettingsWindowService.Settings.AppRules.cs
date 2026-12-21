@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -30,7 +31,7 @@ internal sealed partial class SettingsWindowService
 			rulesEditor.RuleStatusLabel = CreateTextBlock("", _accentTextBrush, 12.0, FontWeights.SemiBold);
 			rulesEditor.SaveButton = CreateSaveButton("Save");
 		}
-		rulesEditor.SavedRules = rules.Where(rule => rule.Process.Length > 0).ToArray();
+		rulesEditor.SavedRules = rules.Where(HasAppRuleTarget).ToArray();
 		rulesEditor.DraftRules = rulesEditor.SavedRules;
 		rulesEditor.RuleStatusLabel.Margin = new Thickness(16.0, 0.0, 16.0, 12.0);
 		rulesEditor.RuleStatusLabel.Visibility = Visibility.Collapsed;
@@ -38,13 +39,14 @@ internal sealed partial class SettingsWindowService
 		TextBlock textBlock = CreateTextBlock("Pick an app and what the island does while it is in front, then press Save.", _secondaryTextBrush, 11.5);
 		Button addRule = CreateTextButton("Add rule", () => pickApp(process =>
 		{
-			bool MatchesProcess(AppRule rule) => string.Equals(rule.Process, process, StringComparison.OrdinalIgnoreCase);
-			if (rulesEditor.DraftRules.Any(MatchesProcess))
+			var candidate = new AppRule(process, AppBehaviour.Hide);
+			if (rulesEditor.DraftRules.Any(rule => IsSameAppRule(rule, candidate))
+				|| rulesEditor.SavedRules.Any(rule => IsSameAppRule(rule, candidate)))
 			{
 				rulesEditor.SetStatusMessage(GlimbarLocalization.TranslateFormat("{0} has a rule already: change it above.", _runningAppService.GetRunningAppName(process)));
 				return;
 			}
-			var added = rulesEditor.SavedRules.FirstOrDefault(MatchesProcess) ?? new AppRule(process, AppBehaviour.Hide);
+			var added = candidate;
 			rulesEditor.SetDraftRules(Array.AsReadOnly<AppRule>([.. rulesEditor.DraftRules, added]));
 		}));
 		rulesEditor.SaveButton.Margin = new Thickness(8.0, 0.0, 0.0, 0.0);
@@ -110,9 +112,23 @@ internal sealed partial class SettingsWindowService
 		return stackPanel;
 	}
 
-	private bool IsSameAppRule(AppRule left, AppRule right)
+	internal static bool HasAppRuleTarget(AppRule rule) =>
+		!string.IsNullOrWhiteSpace(rule.Process) || !string.IsNullOrWhiteSpace(rule.ExecutablePath)
+		|| !string.IsNullOrWhiteSpace(rule.Publisher) || !string.IsNullOrWhiteSpace(rule.WindowClass)
+		|| !string.IsNullOrWhiteSpace(rule.MonitorId);
+
+	internal static string GetAppRuleDisplayId(AppRule rule) =>
+		!string.IsNullOrWhiteSpace(rule.Process)
+			? rule.Process
+			: Path.GetFileNameWithoutExtension(rule.ExecutablePath ?? "");
+
+	internal bool IsSameAppRule(AppRule left, AppRule right)
 	{
-		return string.Equals(left.Process, right.Process, StringComparison.OrdinalIgnoreCase);
+		return string.Equals(left.Process ?? "", right.Process ?? "", StringComparison.OrdinalIgnoreCase)
+			&& string.Equals(left.ExecutablePath ?? "", right.ExecutablePath ?? "", StringComparison.OrdinalIgnoreCase)
+			&& string.Equals(left.Publisher ?? "", right.Publisher ?? "", StringComparison.OrdinalIgnoreCase)
+			&& string.Equals(left.WindowClass ?? "", right.WindowClass ?? "", StringComparison.OrdinalIgnoreCase)
+			&& string.Equals(left.MonitorId ?? "", right.MonitorId ?? "", StringComparison.OrdinalIgnoreCase);
 	}
 
 	private string DescribeRuleChanges(IReadOnlyList<AppRule> oldRules, IReadOnlyList<AppRule> newRules, Func<string, string> resolveName)
@@ -121,13 +137,21 @@ internal sealed partial class SettingsWindowService
 		AppRule[] removedRules = oldRules.Where((AppRule rule) => !newRules.Any((AppRule candidate) => IsSameAppRule(candidate, rule))).ToArray();
 		if (addedOrUpdatedRules.Length == 1 && removedRules.Length == 0)
 		{
-			return GlimbarLocalization.TranslateFormat("Saved. Over {0}: {1}.", resolveName(addedOrUpdatedRules[0].Process), GlimbarLocalization.Translate(GetBehaviourLabel(addedOrUpdatedRules[0].Behaviour)));
+			return GlimbarLocalization.TranslateFormat("Saved. Over {0}: {1}.", DescribeRuleTarget(addedOrUpdatedRules[0], resolveName), GlimbarLocalization.Translate(GetBehaviourLabel(addedOrUpdatedRules[0].Behaviour)));
 		}
 		if (addedOrUpdatedRules.Length == 0 && removedRules.Length == 1)
 		{
-			return GlimbarLocalization.TranslateFormat("Saved. {0} has no rule now.", resolveName(removedRules[0].Process));
+			return GlimbarLocalization.TranslateFormat("Saved. {0} has no rule now.", DescribeRuleTarget(removedRules[0], resolveName));
 		}
 		return GlimbarLocalization.TranslateFormat("Saved {0} changes. Your rules work now.", addedOrUpdatedRules.Length + removedRules.Length);
+	}
+
+	private static string DescribeRuleTarget(AppRule rule, Func<string, string> resolveName)
+	{
+		string displayId = GetAppRuleDisplayId(rule);
+		if (displayId.Length == 0)
+			return "this rule";
+		return !string.IsNullOrWhiteSpace(rule.Process) ? resolveName(rule.Process) : displayId;
 	}
 
 	private string GetBehaviourLabel(AppBehaviour behaviour)

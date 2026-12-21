@@ -13,6 +13,7 @@ using Glimbar.App.Features.Shelf;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Notifications;
 using Glimbar.Core.Protocol;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Windows;
@@ -24,8 +25,9 @@ using SkiaSharp;
 
 namespace Glimbar.App.Features.Notifications;
 
-internal sealed class NotificationCoordinator : IDisposable
+internal sealed partial class NotificationCoordinator : IDisposable
 {
+	private const double SnoozeSeconds = 600.0;
 	private readonly RuntimeSettingsStore _settingsStore;
 	private readonly Stopwatch _uptimeStopwatch;
 	private readonly float _hudSeconds;
@@ -65,7 +67,7 @@ internal sealed class NotificationCoordinator : IDisposable
 		_notificationSeconds = notificationSeconds;
 		_islandWindows = islandWindows;
 		_hud = hud;
-		_noticeQueue.NoticeEnqueued += () => _noticeScrollOffset = 0f;
+		_noticeQueue.NoticeEnqueued += OnNoticeInserted;
 	}
 
 	internal void AttachCollaborators(
@@ -86,6 +88,20 @@ internal sealed class NotificationCoordinator : IDisposable
 	internal readonly record struct HudNoticeSnapshot(NotificationItem? Current, int Index, int Count);
 
 	internal float ScrollOffset => _noticeScrollOffset;
+
+	// A new row is inserted on top. If the reader has scrolled into older rows, move the offset with
+	// them instead of jumping back to the top; 44 DIP card + 7 DIP gap in NotificationPainter.Panel.
+	private void OnNoticeInserted()
+	{
+		if (_noticeScrollOffset <= 0.5f)
+		{
+			_noticeScrollOffset = 0f;
+			return;
+		}
+		_noticeScrollOffset += 51f;
+	}
+
+	private bool AllIslandsHidden() => _islandWindows.Count == 0 || _islandWindows.All(window => window.IsHidden);
 
 	internal NoticeEntry? SelectedNotice => _selectedNotice;
 
@@ -119,12 +135,20 @@ internal sealed class NotificationCoordinator : IDisposable
 	internal void Enqueue(NotificationItem notification, Action? onClick = null) =>
 		_noticeQueue.Enqueue(notification, onClick);
 
-	internal void EnqueueHudNotice(NotificationItem notification, Action? onClick, bool stacks = false) =>
-		_pendingHudNotices.Enqueue(new HudNotice(notification, onClick, stacks));
-
-	internal void Publish(NotificationItem notification, Action? onClick, float seconds, bool stacks = false)
+	internal void EnqueueHudNotice(NotificationItem notification, Action? onClick, bool stacks = true)
 	{
-		Enqueue(notification, onClick);
+		if (AllIslandsHidden())
+			return;
+		_pendingHudNotices.Enqueue(new HudNotice(notification, onClick, stacks));
+	}
+
+	internal void Publish(NotificationItem notification, Action? onClick, float seconds, bool stacks = true)
+	{
+		// Same SourceKey means this notice is only being refreshed in place: keep its place and do not pop again.
+		if (!_noticeQueue.Upsert(notification, onClick))
+			return;
+		if (AllIslandsHidden())
+			return;
 		EnqueueHudNotice(notification, onClick, stacks);
 		_hud.Show(HudKind.Notification, seconds, "");
 	}
@@ -180,7 +204,16 @@ internal sealed class NotificationCoordinator : IDisposable
 
 	internal void HandleNotifyRequest(NotifyRequest request)
 	{
-		NotificationItem notification = new NotificationItem(0u, GlimbarLocalization.Translate("Script"), "", request.Title, request.Body, null, NoticeGlyph.Script, null, "", "");
+		if (!_notificationRateLimiter.TryAcquire("notify-script", _uptimeStopwatch.Elapsed.TotalSeconds))
+		{
+			if (_notificationRateLimiter.RateLimited)
+				AppLogger.Log("Notify endpoint: rate limited");
+			return;
+		}
+		NotificationItem notification = new NotificationItem(0u, GlimbarLocalization.Translate("Script"), "", request.Title, request.Body, null, NoticeGlyph.Script, null, "", "")
+		{
+			Source = NotificationSourceKind.Script
+		};
 		Publish(notification, null, request.Seconds);
 	}
 
@@ -195,14 +228,34 @@ internal sealed class NotificationCoordinator : IDisposable
 		});
 	}
 
-	internal IReadOnlyList<NoticeEntry> UpdatePanelNotices() => _noticeGroups.Update(_noticeQueue.Snapshot);
+	internal IReadOnlyList<NoticeEntry> UpdatePanelNotices()
+	{
+		IReadOnlyList<NoticeEntry> snapshot = _noticeQueue.Snapshot;
+		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
+		bool hasSnoozed = false;
+		foreach (NoticeEntry entry in snapshot)
+		{
+			if (entry.SnoozedUntilSeconds is { } until && until > now)
+			{
+				hasSnoozed = true;
+				break;
+			}
+		}
+		IReadOnlyList<NoticeEntry> visible = hasSnoozed
+			? snapshot.Where(entry => entry.SnoozedUntilSeconds is not { } until || until <= now).ToArray()
+			: snapshot;
+		foreach (NoticeEntry entry in visible)
+			EnsureNoticeActions(entry);
+		return _noticeGroups.Update(visible);
+	}
 
 	internal NoticeEntry? GetHoveredNotice()
 	{
 		foreach (var window in _islandWindows)
 		{
 			var hit = GetNoticeHit(window);
-			if (hit.Kind is IslandHit.NoticeItem or IslandHit.NoticeRemove or IslandHit.NoticeOpen or IslandHit.NoticeIcon
+			if (hit.Kind is IslandHit.NoticeItem or IslandHit.NoticeRemove or IslandHit.NoticeOpen
+				or IslandHit.NoticeRead or IslandHit.NoticeSnooze or IslandHit.NoticeIcon
 				&& _noticeGroups.At(hit.Index) is { } entry)
 				return entry;
 		}
@@ -235,6 +288,12 @@ internal sealed class NotificationCoordinator : IDisposable
 			case IslandHit.NoticeOpen:
 				ActivateNotice(entry);
 				break;
+			case IslandHit.NoticeRead:
+				RunNoticeAction(entry, "read");
+				break;
+			case IslandHit.NoticeSnooze:
+				RunNoticeAction(entry, "snooze");
+				break;
 			case IslandHit.NoticeRemove:
 				RemoveNotice(entry);
 				break;
@@ -253,12 +312,58 @@ internal sealed class NotificationCoordinator : IDisposable
 	{
 		if (ReferenceEquals(entry, _selectedNotice))
 			_selectedNotice = null;
+		ForgetNoticeEntry(entry);
 		_noticeQueue.Remove(entry);
+	}
+
+	private void EnsureNoticeActions(NoticeEntry entry)
+	{
+		if (entry.Actions is not null)
+			return;
+		var actions = new List<NoticeAction>(4);
+		if (entry.Action is { } open)
+			actions.Add(new NoticeAction("open", "Open", open));
+		if (!entry.Read)
+			actions.Add(new NoticeAction("read", "Read", () => MarkNoticeRead(entry)));
+		actions.Add(new NoticeAction("snooze", "Snooze 10m", () => SnoozeNotice(entry)));
+		actions.Add(new NoticeAction("remove", "Remove", () => RemoveNotice(entry)));
+		entry.Actions = actions;
+	}
+
+	private void MarkNoticeRead(NoticeEntry entry)
+	{
+		entry.Read = true;
+		entry.Actions = null;
+		_noticeQueue.Refresh();
+	}
+
+	private void SnoozeNotice(NoticeEntry entry)
+	{
+		if (ReferenceEquals(entry, _selectedNotice))
+			_selectedNotice = null;
+		entry.SnoozedUntilSeconds = _uptimeStopwatch.Elapsed.TotalSeconds + SnoozeSeconds;
+		entry.Actions = null;
+		_noticeQueue.Refresh();
+	}
+
+	private static void RunNoticeAction(NoticeEntry entry, string id)
+	{
+		if (entry.Actions is not { } actions)
+			return;
+		foreach (NoticeAction action in actions)
+		{
+			if (!string.Equals(action.Id, id, StringComparison.Ordinal))
+				continue;
+			action.Invoke();
+			return;
+		}
 	}
 
 	internal void Clear()
 	{
 		_selectedNotice = null;
+		foreach (NoticeEntry entry in _noticeQueue.Snapshot)
+			ForgetNoticeEntry(entry);
 		_noticeQueue.Clear();
 	}
 
@@ -293,7 +398,26 @@ internal sealed class NotificationCoordinator : IDisposable
 
 	internal void ProcessHudQueue()
 	{
+		TickWindowsNotifications();
 		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
+		bool wokeSnoozed = false;
+		bool canShowHud = !AllIslandsHidden();
+		foreach (NoticeEntry entry in _noticeQueue.Snapshot)
+		{
+			if (entry.SnoozedUntilSeconds is not { } until || until > now)
+				continue;
+			if (!canShowHud)
+				continue;
+			entry.SnoozedUntilSeconds = null;
+			entry.Actions = null;
+			_pendingHudNotices.Enqueue(new HudNotice(entry.Item, entry.Action, true));
+			wokeSnoozed = true;
+		}
+		if (wokeSnoozed)
+		{
+			_noticeQueue.Refresh();
+			_hud.Show(HudKind.Notification, _hudSeconds, "");
+		}
 		double sinceLast = now - _lastHudNoticeArrivalAt;
 		if (_pendingHudNotices.IsEmpty)
 		{
@@ -355,6 +479,7 @@ internal sealed class NotificationCoordinator : IDisposable
 
 	public void Dispose()
 	{
+		DisposeWindowsNotifications();
 		CurrentHudNotification?.Icon?.Dispose();
 	}
 

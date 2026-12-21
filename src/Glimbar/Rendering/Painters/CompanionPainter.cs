@@ -79,7 +79,7 @@ internal sealed class CompanionPainter(
 	internal float VisualOpacity => _companionVisualOpacity;
 	internal bool VisualVisible => _companionVisualVisible;
 
-	private float CompanionDiameter => Side != IslandSide.Top ? _metrics.SideCompactWidth : _metrics.CompactHeight;
+	private float CompanionDiameter => Side is IslandSide.Left or IslandSide.Right ? _metrics.SideCompactWidth : _metrics.CompactHeight;
 
 	internal float GetShift()
 	{
@@ -231,37 +231,37 @@ internal sealed class CompanionPainter(
 						drawMedia(canvas, bounds);
 					break;
 				case IslandActivity.FocusTimer:
-					if (Side != IslandSide.Top)
+					if (Side is IslandSide.Left or IslandSide.Right)
 						_liveActivities.DrawSideLiveActivity(canvas, bounds, compactOpacity, LiveActivity.None, content, nowSeconds);
 					else
 						_liveActivities.DrawTimerPill(canvas, bounds, compactOpacity, content);
 					break;
 				case IslandActivity.Call:
-					if (Side != IslandSide.Top)
+					if (Side is IslandSide.Left or IslandSide.Right)
 						_liveActivities.DrawSideLiveActivity(canvas, bounds, compactOpacity, LiveActivity.Call, content, nowSeconds);
 					else
 						_liveActivities.DrawCallStatusRow(canvas, bounds, compactOpacity, content);
 					break;
 				case IslandActivity.Recording:
-					if (Side != IslandSide.Top)
+					if (Side is IslandSide.Left or IslandSide.Right)
 						_liveActivities.DrawSideLiveActivity(canvas, bounds, compactOpacity, LiveActivity.Recording, content, nowSeconds);
 					else
 						_liveActivities.DrawRecordingStatusRow(canvas, bounds, compactOpacity, content, nowSeconds);
 					break;
 				case IslandActivity.Download:
-					if (Side != IslandSide.Top)
+					if (Side is IslandSide.Left or IslandSide.Right)
 						_liveActivities.DrawSideLiveActivity(canvas, bounds, compactOpacity, LiveActivity.Download, content, nowSeconds);
 					else
 						_liveActivities.DrawDownloadStatusRow(canvas, bounds, compactOpacity, content, nowSeconds);
 					break;
 				case IslandActivity.Export:
-					if (Side != IslandSide.Top)
+					if (Side is IslandSide.Left or IslandSide.Right)
 						_liveActivities.DrawSideLiveActivity(canvas, bounds, compactOpacity, LiveActivity.Export, content, nowSeconds);
 					else
 						_liveActivities.DrawExportStatusRow(canvas, bounds, compactOpacity, content);
 					break;
 				case IslandActivity.Agent:
-					if (Side != IslandSide.Top)
+					if (Side is IslandSide.Left or IslandSide.Right)
 						_liveActivities.DrawSideLiveActivity(canvas, bounds, compactOpacity, LiveActivity.Agent, content, nowSeconds);
 					else
 						_agents.DrawAgentPill(canvas, bounds, compactOpacity, content, nowSeconds);
@@ -296,7 +296,7 @@ internal sealed class CompanionPainter(
 		if (compact)
 		{
 			_companionRestBounds = rest;
-			tuck = Side != IslandSide.Top
+			tuck = Side is IslandSide.Left or IslandSide.Right
 				? new SKPoint(primaryBounds.MidX, primaryBounds.Bottom - diameter * 0.3f)
 				: new SKPoint(primaryBounds.Right - diameter * 0.3f, primaryBounds.MidY);
 			_companionTuckPoint = tuck;
@@ -304,7 +304,7 @@ internal sealed class CompanionPainter(
 		else if (_companionRestBounds.IsEmpty)
 		{
 			_companionRestBounds = rest;
-			tuck = Side != IslandSide.Top
+			tuck = Side is IslandSide.Left or IslandSide.Right
 				? new SKPoint(primaryBounds.MidX, primaryBounds.Bottom - diameter * 0.3f)
 				: new SKPoint(primaryBounds.Right - diameter * 0.3f, primaryBounds.MidY);
 			_companionTuckPoint = tuck;
@@ -386,14 +386,16 @@ internal sealed class CompanionPainter(
 					if (oldActivity != IslandActivity.None && oldActivity != newActivity)
 					{
 						canvas.Save();
-						canvas.Translate(Side != IslandSide.Top ? 0f : -3f * (1f - morph), Side != IslandSide.Top ? -3f * (1f - morph) : 0f);
+						bool vertical = Side is IslandSide.Left or IslandSide.Right;
+						canvas.Translate(vertical ? 0f : -3f * (1f - morph), vertical ? -3f * (1f - morph) : 0f);
 						DrawCompanionContent(canvas, bounds, oldActivity, SlotOutWeight(morph), artworkTransition, content, nowSeconds);
 						canvas.Restore();
 					}
 					if (newActivity != IslandActivity.None)
 					{
 						canvas.Save();
-						canvas.Translate(Side != IslandSide.Top ? 0f : 3f * (1f - morph), Side != IslandSide.Top ? 3f * (1f - morph) : 0f);
+						bool vertical = Side is IslandSide.Left or IslandSide.Right;
+						canvas.Translate(vertical ? 0f : 3f * (1f - morph), vertical ? 3f * (1f - morph) : 0f);
 						float newWeight = oldActivity != IslandActivity.None && oldActivity != newActivity ? SlotInWeight(morph) : 1f;
 						DrawCompanionContent(canvas, bounds, newActivity, newWeight, artworkTransition, content, nowSeconds);
 						canvas.Restore();
@@ -550,7 +552,7 @@ internal sealed class CompanionPainter(
 	private SKRect GetCompanionDockBounds(SKRect primaryBounds)
 	{
 		float diameter = CompanionDiameter;
-		return Side != IslandSide.Top
+		return Side is IslandSide.Left or IslandSide.Right
 			? SKRect.Create(primaryBounds.MidX - diameter / 2f, primaryBounds.Bottom + CompanionGap, diameter, diameter)
 			: SKRect.Create(primaryBounds.Right + CompanionGap, primaryBounds.MidY - diameter / 2f, diameter, diameter);
 	}

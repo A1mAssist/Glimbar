@@ -277,6 +277,7 @@ public sealed partial class IslandRenderer
 		{
 			IslandSide.Left => deviceBounds.Left,
 			IslandSide.Right => deviceBounds.Right,
+			IslandSide.Bottom => deviceBounds.Bottom,
 			_ => deviceBounds.Top,
 		};
 		if (!hasFlare) return (deviceBounds, scaleX, radiusPixels, 0f, edge);
@@ -287,6 +288,7 @@ public sealed partial class IslandRenderer
 		{
 			IslandSide.Left => new SKRect(deviceBounds.Left - radiusPixels, deviceBounds.Top, deviceBounds.Right, deviceBounds.Bottom),
 			IslandSide.Right => new SKRect(deviceBounds.Left, deviceBounds.Top, deviceBounds.Right + radiusPixels, deviceBounds.Bottom),
+			IslandSide.Bottom => new SKRect(deviceBounds.Left, deviceBounds.Top, deviceBounds.Right, deviceBounds.Bottom + radiusPixels),
 			_ => new SKRect(deviceBounds.Left, deviceBounds.Top - radiusPixels, deviceBounds.Right, deviceBounds.Bottom),
 		};
 		return (shaderBounds, scaleX, radiusPixels, flarePixels, edge);

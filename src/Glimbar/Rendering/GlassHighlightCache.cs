@@ -29,9 +29,10 @@ internal sealed class GlassHighlightCache : IDisposable
 			{
 				IslandSide.Left => (new SKPoint(bounds.Left, bounds.Top), new SKPoint(bounds.Left + bounds.Width * 0.55f, bounds.Top)),
 				IslandSide.Right => (new SKPoint(bounds.Right, bounds.Top), new SKPoint(bounds.Right - bounds.Width * 0.55f, bounds.Top)),
+				IslandSide.Bottom => (new SKPoint(bounds.Left, bounds.Bottom), new SKPoint(bounds.Left, bounds.Bottom - bounds.Height * 0.55f)),
 				_ => (new SKPoint(bounds.Left, bounds.Top), new SKPoint(bounds.Left, bounds.Top + bounds.Height * 0.55f)),
 			};
-			float thickness = side == IslandSide.Top ? bounds.Height : bounds.Width;
+			float thickness = side is IslandSide.Left or IslandSide.Right ? bounds.Width : bounds.Height;
 			byte alpha = (byte)(38f * Math.Clamp((thickness - 4f) / 16f, 0.2f, 1f));
 			_shader = SKShader.CreateLinearGradient(start, end, new SKColor[2]
 			{

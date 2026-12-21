@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Glimbar.Core.Clipboard;
+using Glimbar.Core.Notifications;
 using Glimbar.Scene;
 using SkiaSharp;
 
@@ -26,6 +27,11 @@ public sealed record NotificationItem
 	public string PackageFamilyName { get; set; }
 
 	public string Program { get; set; }
+
+	public NotificationSourceKind Source { get; init; } = NotificationSourceKind.Internal;
+
+	// Stable identity for notices that may be updated in place (for example one Windows toast).
+	public string SourceKey { get; init; } = "";
 
 	public NotificationItem(uint id, string appName, string appUserModelId, string title, string body, SKImage? icon, NoticeGlyph glyph = NoticeGlyph.None, IReadOnlyList<string>? lines = null, string packageFamilyName = "", string program = "")
 	{

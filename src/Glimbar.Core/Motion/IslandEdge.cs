@@ -4,5 +4,6 @@ public enum IslandEdge
 {
 	Top,
 	Left,
-	Right
+	Right,
+	Bottom
 }

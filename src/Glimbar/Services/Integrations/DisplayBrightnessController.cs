@@ -48,6 +48,12 @@ public sealed class DisplayBrightnessController : IDisposable
 
 	private long _lastSetTicks;
 
+	private readonly object _wmiMethodLock = new object();
+
+	private ManagementObject? _wmiMethod;
+
+	private ManagementObjectCollection? _wmiMethods;
+
 	private const long _eventThrottleMs = 800L;
 
 	private BrightnessTarget CurrentTarget
@@ -290,7 +296,8 @@ public sealed class DisplayBrightnessController : IDisposable
 		{
 			if (target.Screen is { } screen)
 			{
-				_ddcController?.SetBrightness(screen, percent);
+				if (_ddcController is { } ddc && !ddc.SetBrightness(screen, percent))
+					return;
 			}
 			Snapshot = new BrightnessSnapshot(true, percent);
 		}
@@ -302,28 +309,70 @@ public sealed class DisplayBrightnessController : IDisposable
 			}
 			try
 			{
-				using ManagementObjectSearcher managementObjectSearcher = new ManagementObjectSearcher("root\\WMI", "SELECT * FROM WmiMonitorBrightnessMethods");
-				using ManagementObjectCollection.ManagementObjectEnumerator managementObjectEnumerator = managementObjectSearcher.Get().GetEnumerator();
-				if (managementObjectEnumerator.MoveNext())
+				if (SetWmiBrightness(percent))
 				{
-					ManagementObject managementObject = (ManagementObject)managementObjectEnumerator.Current;
-					using (managementObject)
-					{
-						managementObject.InvokeMethod("WmiSetBrightness", new object[2]
-						{
-							1u,
-							(byte)percent
-						});
-					}
 					Volatile.Write(ref _panelBrightness, percent);
 					Snapshot = new BrightnessSnapshot(true, percent);
 				}
 			}
 			catch (Exception exception)
 			{
+				ResetWmiMethod();
 				AppLogger.Log("Set brightness failed: " + exception.Message);
 			}
 		}
+	}
+
+	// The WMI method object answers every brightness change; building it per key press is pure overhead.
+	private bool SetWmiBrightness(int percent)
+	{
+		lock (_wmiMethodLock)
+		{
+			if (_wmiMethod == null)
+			{
+				ManagementObjectSearcher searcher = new ManagementObjectSearcher("root\\WMI", "SELECT * FROM WmiMonitorBrightnessMethods");
+				ManagementObjectCollection collection = searcher.Get();
+				ManagementObjectCollection.ManagementObjectEnumerator enumerator = collection.GetEnumerator();
+				if (!enumerator.MoveNext())
+				{
+					collection.Dispose();
+					searcher.Dispose();
+					return false;
+				}
+				_wmiMethod = (ManagementObject)enumerator.Current;
+				_wmiMethods = collection;
+				searcher.Dispose();
+			}
+			_wmiMethod.InvokeMethod("WmiSetBrightness", new object[2]
+			{
+				1u,
+				(byte)percent
+			});
+			return true;
+		}
+	}
+
+	private void ResetWmiMethod()
+	{
+		lock (_wmiMethodLock)
+		{
+			_wmiMethod?.Dispose();
+			_wmiMethods?.Dispose();
+			_wmiMethod = null;
+			_wmiMethods = null;
+		}
+	}
+
+	/// <summary>Steps a DDC/CI monitor's brightness for a brightness key. Returns false when the built-in panel (Windows itself) owns the key.</summary>
+	public bool HandleBrightnessKey(bool increase)
+	{
+		if (CurrentTarget.Way != BrightnessWay.Monitor)
+			return false;
+		int current = Snapshot.Available ? Snapshot.Percent : 50;
+		int next = BrightnessKeyLevel.Apply(current, increase);
+		if (next != current)
+			QueueBrightnessChange(next);
+		return true;
 	}
 
 	private static int? ReadPanelBrightness()
@@ -354,6 +403,7 @@ public sealed class DisplayBrightnessController : IDisposable
 			AppLogger.Log($"Brightness watcher stop failed (0x{error.HResult:X8}). Disposing the watcher.");
 		}
 		_brightnessWatcher?.Dispose();
+		ResetWmiMethod();
 		Interlocked.Exchange(ref _ddcController, null)?.Dispose();
 	}
 }

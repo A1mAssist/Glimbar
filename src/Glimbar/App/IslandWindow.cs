@@ -17,6 +17,8 @@ internal sealed partial class IslandWindow : IDisposable
 	private bool _hiddenByPlacement;
 	private bool _snapSuppressed;
 	private bool _overlayShown = true;
+	private volatile bool _topmostCheckRequested;
+	private readonly IslandWindowControlAvoidance _windowControls = new();
 
 	public OverlayWindow Overlay { get; } = new();
 	public D3D12CompositionRenderer CompositionRenderer { get; } = new()
@@ -84,6 +86,12 @@ internal sealed partial class IslandWindow : IDisposable
 	{
 		CalculatePlacement(settings);
 		Overlay.Create(_leftPx, _topPx, _widthPx, _heightPx);
+		if (IsPrimary)
+			Overlay.SetGlobalMouseInput(true);
+		_windowControls.Attach(Overlay.Handle, () => Overlay.PostWakeMessage());
+		ForegroundWatcher.ForegroundChanged += _windowControls.RequestScan;
+		ForegroundWatcher.TopmostOrderChanged += _windowControls.RequestScan;
+		ForegroundWatcher.TopmostOrderChanged += RequestTopmostCheck;
 		BindPointerEvents();
 		CompositionRenderer.Initialize(Overlay.Handle, _widthPx, _heightPx);
 		RefreshRate = Win32NativeApi.GetWindowRefreshRate(Overlay.Handle);
@@ -94,6 +102,20 @@ internal sealed partial class IslandWindow : IDisposable
 		};
 		UpdateOcclusionWatch();
 		PanelController.SnapToTargets();
+	}
+
+	public void RequestTopmostCheck()
+	{
+		_topmostCheckRequested = true;
+		Overlay.PostWakeMessage();
+	}
+
+	public bool ConsumeTopmostCheckRequest()
+	{
+		if (!_topmostCheckRequested)
+			return false;
+		_topmostCheckRequested = false;
+		return true;
 	}
 
 	private void RequestFrame()
@@ -110,6 +132,9 @@ internal sealed partial class IslandWindow : IDisposable
 		_hiddenByPlacement = hidden;
 		if (hidden)
 		{
+			_hover.Cancel("the island was hidden");
+			_pointerOnSurface = false;
+			Overlay.SetClickThrough(true);
 			PanelController.SnapPresence(_snapSuppressed ? 0f : 1f);
 			ApplyPendingBounds();
 			HideOverlay();
@@ -118,6 +143,7 @@ internal sealed partial class IslandWindow : IDisposable
 		{
 			TryPresentOverlay();
 		}
+		RefreshGlassCaptureState();
 	}
 
 	// Windows' snap flyout sits right over the island while a window is dragged to the top.
@@ -131,8 +157,7 @@ internal sealed partial class IslandWindow : IDisposable
 		if (suppressed)
 		{
 			_hover.Cancel("Windows' snap overlay came over it");
-			_lastPointer = null;
-			_pointerNearby = false;
+			_pointerOnSurface = false;
 			Overlay.SetClickThrough(true);
 			PanelController.SetSnapOccluded(true);
 			if (_hiddenByPlacement || !_overlayShown)
@@ -203,6 +228,7 @@ internal sealed partial class IslandWindow : IDisposable
 
 	public void Dispose()
 	{
+		_windowControls.Dispose();
 		_acrylic?.Dispose();
 		_acrylic = null;
 		_glassCapture?.Dispose();

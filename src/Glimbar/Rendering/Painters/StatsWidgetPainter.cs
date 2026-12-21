@@ -29,21 +29,33 @@ internal sealed class StatsWidgetPainter(IIslandPaintContext context) : WidgetPa
 	private readonly string?[] _statsTemperatureTexts = new string?[3];
 	private string _statsDownloadText = "";
 	private string _statsUploadText = "";
+	private string _statsDiskText = "";
+	private string _statsVramText = "";
+	private string _statsGpuPerfText = "";
+	private string _statsTopProcessText = "";
 
 	internal void Draw(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content)
 	{
 		StatsSnapshot stats = content.Stats;
 		EnsureTexts(stats);
-		ReadOnlySpan<float?> usageValues = [stats.Cpu, stats.Gpu, stats.Memory];
+		ReadOnlySpan<float?> usageValues = [
+			stats.CpuAvailable ? stats.Cpu : null,
+			stats.GpuAvailable ? stats.Gpu : null,
+			stats.MemoryAvailable ? stats.Memory : null
+		];
 		ReadOnlySpan<float?> temperatures = [stats.CpuTemp, stats.GpuTemp, null];
 		ReadOnlySpan<SKColor> seriesColors = [GetAccentColor(), _seriesPurple, _pinOrange];
 		UpdateHistory(usageValues);
 		bool showTemperatures = stats.CpuTemp.HasValue || stats.GpuTemp.HasValue;
+		bool showSecondary = stats.Unavailable != global::Glimbar.Core.Diagnostics.StatsUnavailable.None ||
+			stats.GpuMemoryUsedGb.HasValue || stats.DiskReadBytesPerSec.HasValue ||
+			stats.GpuPowerPercent.HasValue || stats.GpuFanRpm.HasValue || stats.TopProcess.HasValue;
 		float labelLeft = bounds.Left + 12f;
 		float chartLeft = labelLeft + 30f;
 		float chartRight = bounds.Right - (showTemperatures ? 74f : 46f);
-		float rowHeight = MathF.Min(15f, (bounds.Height - 12f) / 4f);
-		float firstRowY = bounds.Top + (bounds.Height - rowHeight * 4f) / 2f + rowHeight * 0.6f;
+		int rowCount = showSecondary ? 6 : 4;
+		float rowHeight = MathF.Min(15f, (bounds.Height - (showSecondary ? 8f : 12f)) / rowCount);
+		float firstRowY = bounds.Top + (bounds.Height - rowHeight * rowCount) / 2f + rowHeight * 0.6f;
 		for (int seriesIndex = 0; seriesIndex < 3; seriesIndex++)
 		{
 			float rowY = firstRowY + (float)seriesIndex * rowHeight;
@@ -79,7 +91,16 @@ internal sealed class StatsWidgetPainter(IIslandPaintContext context) : WidgetPa
 			}
 		}
 		_textPaint.Color = GetMutedTextColor(153, opacity);
-		DrawNetworkRates(canvas, labelLeft, bounds.Right - 12f, firstRowY + 3f * rowHeight + 4f);
+		if (showSecondary)
+		{
+			DrawNetworkAndDiskRates(canvas, labelLeft, bounds.Right - 12f, firstRowY + 3f * rowHeight + 1f);
+			DrawVramAndGpuPerformance(canvas, labelLeft, bounds.Right - 12f, firstRowY + 4f * rowHeight + 1f);
+			DrawTopProcess(canvas, labelLeft, bounds.Right - 12f, firstRowY + 5f * rowHeight + 1f);
+		}
+		else
+		{
+			DrawLegacyNetworkRates(canvas, labelLeft, bounds.Right - 12f, firstRowY + 3f * rowHeight + 4f);
+		}
 	}
 
 	private void EnsureTexts(StatsSnapshot stats)
@@ -97,7 +118,11 @@ internal sealed class StatsWidgetPainter(IIslandPaintContext context) : WidgetPa
 		_statsTextBits = NetworkInBits;
 		_statsCulture = culture;
 		_statsLanguage = language;
-		ReadOnlySpan<float?> usage = [stats.Cpu, stats.Gpu, stats.Memory];
+		ReadOnlySpan<float?> usage = [
+			stats.CpuAvailable ? stats.Cpu : null,
+			stats.GpuAvailable ? stats.Gpu : null,
+			stats.MemoryAvailable ? stats.Memory : null
+		];
 		ReadOnlySpan<float?> temperatures = [stats.CpuTemp, stats.GpuTemp, null];
 		for (int index = 0; index < 3; index++)
 		{
@@ -108,9 +133,40 @@ internal sealed class StatsWidgetPainter(IIslandPaintContext context) : WidgetPa
 		}
 		_statsDownloadText = "↓ " + TransferRateFormatter.FormatRate(stats.DownBytesPerSec, NetworkInBits);
 		_statsUploadText = "↑ " + TransferRateFormatter.FormatRate(stats.UpBytesPerSec, NetworkInBits);
+		_statsDiskText = stats.DiskAvailable && stats.DiskReadBytesPerSec is double diskRead && stats.DiskWriteBytesPerSec is double diskWrite
+			? $"DISK ↓ {TransferRateFormatter.FormatRate(diskRead, NetworkInBits)} ↑ {TransferRateFormatter.FormatRate(diskWrite, NetworkInBits)}"
+			: "DISK n/a";
+		_statsVramText = stats.GpuMemoryAvailable && stats.GpuMemoryUsedGb is double vramUsed
+			? stats.GpuMemoryTotalGb is double vramTotal
+				? $"VRAM {vramUsed:0.0}/{vramTotal:0.0}G"
+				: $"VRAM {vramUsed:0.0}G"
+			: "VRAM n/a";
+		string powerText = stats.GpuPerformanceAvailable && stats.GpuPowerPercent is float power ? $"P {power:0}%" : "";
+		string fanText = stats.GpuPerformanceAvailable && stats.GpuFanRpm is int fan ? $"F {fan}rpm" : "";
+		_statsGpuPerfText = powerText.Length > 0 || fanText.Length > 0
+			? (powerText.Length > 0 && fanText.Length > 0 ? powerText + " · " + fanText : powerText + fanText)
+			: "GPU perf n/a";
+		_statsTopProcessText = stats.ProcessesAvailable && stats.TopProcess is { } top
+			? $"TOP {top.Name} {top.CpuPercent:0}% {FormatProcessMemory(top.WorkingSetBytes)}"
+			: "TOP n/a";
 	}
 
-	private void DrawNetworkRates(SKCanvas canvas, float left, float right, float top)
+	private void DrawNetworkAndDiskRates(SKCanvas canvas, float left, float right, float top)
+	{
+		string networkText = _statsDownloadText + "  " + _statsUploadText;
+		string diskText = _statsDiskText;
+		float availableWidth = right - left;
+		float combinedWidth = MeasureTextWidth(_monoCaptionFont, networkText) + 10f + MeasureTextWidth(_monoCaptionFont, diskText);
+		float scale = ((combinedWidth > availableWidth && combinedWidth > 0f) ? (availableWidth / combinedWidth) : 1f);
+		canvas.Save();
+		canvas.Translate(left, top);
+		canvas.Scale(scale);
+		DrawText(canvas, networkText, 0f, 0f, SKTextAlign.Left, _monoCaptionFont, _textPaint);
+		DrawText(canvas, diskText, availableWidth / scale, 0f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
+		canvas.Restore();
+	}
+
+	private void DrawLegacyNetworkRates(SKCanvas canvas, float left, float right, float top)
 	{
 		string downloadText = _statsDownloadText;
 		string uploadText = _statsUploadText;
@@ -123,6 +179,33 @@ internal sealed class StatsWidgetPainter(IIslandPaintContext context) : WidgetPa
 		DrawText(canvas, downloadText, 0f, 0f, SKTextAlign.Left, _monoCaptionFont, _textPaint);
 		DrawText(canvas, uploadText, availableWidth / scale, 0f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
 		canvas.Restore();
+	}
+
+	private void DrawVramAndGpuPerformance(SKCanvas canvas, float left, float right, float top)
+	{
+		float vramWidth = MeasureTextWidth(_monoCaptionFont, _statsVramText);
+		DrawText(canvas, _statsVramText, left, top, SKTextAlign.Left, _monoCaptionFont, _textPaint);
+		float perfLeft = left + vramWidth + 10f;
+		float perfWidth = right - perfLeft;
+		if (perfWidth < 48f)
+			return;
+		string perfText = EllipsizeText(_statsGpuPerfText, _monoCaptionFont, perfWidth);
+		DrawText(canvas, perfText, right, top, SKTextAlign.Right, _monoCaptionFont, _textPaint);
+	}
+
+	private void DrawTopProcess(SKCanvas canvas, float left, float right, float top)
+	{
+		string processText = EllipsizeText(_statsTopProcessText, _monoCaptionFont, MathF.Max(0f, right - left));
+		DrawText(canvas, processText, left, top, SKTextAlign.Left, _monoCaptionFont, _textPaint);
+	}
+
+	private static string FormatProcessMemory(long bytes)
+	{
+		if (bytes <= 0)
+			return "";
+		if (bytes >= 1024L * 1024 * 1024)
+			return $"{bytes / (1024.0 * 1024 * 1024):0.0}G";
+		return $"{bytes / (1024.0 * 1024):0}M";
 	}
 
 	private void UpdateHistory(ReadOnlySpan<float?> values)

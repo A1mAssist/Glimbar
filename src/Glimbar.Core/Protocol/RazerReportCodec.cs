@@ -13,15 +13,14 @@ public static class RazerReportCodec
 
 	public const byte ChargingStatusCommand = 132;
 
-	public static readonly byte[] FallbackTransactionIds = new byte[3] { 31, 255, 63 };
-
-	public static byte[] CreateRequest(byte commandClass, byte commandId, byte subCommand, byte dataSize = 2)
+	public static byte[] CreateRequest(byte transactionId, byte dataSize, byte commandClass, byte commandId, ReadOnlySpan<byte> arguments = default)
 	{
-		byte[] array = new byte[91];
-		array[2] = commandClass;
+		byte[] array = new byte[ReportLength];
+		array[2] = transactionId;
 		array[6] = dataSize;
-		array[7] = commandId;
-		array[8] = subCommand;
+		array[7] = commandClass;
+		array[8] = commandId;
+		arguments.CopyTo(array.AsSpan(9));
 		array[89] = ComputeChecksum(array);
 		return array;
 	}
@@ -36,6 +35,29 @@ public static class RazerReportCodec
 		return number;
 	}
 
+	// Some firmware folds the transaction id into the reply checksum.
+	private static bool IsAcceptedChecksum(ReadOnlySpan<byte> report)
+	{
+		if (report.Length != ReportLength) return false;
+		if (report[89] == ComputeChecksum(report)) return true;
+		byte checksum = report[2];
+		for (int index = 3; index < 89; index++)
+		{
+			checksum ^= report[index];
+		}
+		return report[89] == checksum;
+	}
+
+	/// <summary>A reply only counts when it carries a valid checksum and echoes this request's transaction, class and command.</summary>
+	public static bool MatchesResponse(ReadOnlySpan<byte> request, ReadOnlySpan<byte> response)
+	{
+		return request.Length == ReportLength && response.Length == ReportLength
+			&& (response[2] == request[2] || request[2] == 255)
+			&& response[3] == request[3] && response[4] == request[4]
+			&& response[7] == request[7] && response[8] == request[8]
+			&& IsAcceptedChecksum(response);
+	}
+
 	public static RazerAnswer? TryParseAnswer(ReadOnlySpan<byte> report)
 	{
 		if (report.Length < 91)
@@ -47,7 +69,8 @@ public static class RazerReportCodec
 
 	public static int GetBatteryPercent(RazerAnswer answer)
 	{
-		return (int)Math.Round((double)(answer.Arguments[1] * 100) / 255.0);
+		// Same truncating scale OpenSynapse uses for Razer's 0..255 raw battery value.
+		return answer.Arguments[1] * 100 / 255;
 	}
 
 	public static bool IsCharging(RazerAnswer answer)

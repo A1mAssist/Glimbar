@@ -4,6 +4,7 @@ using System.Linq;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Motion;
 using Glimbar.Core.Updates;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Windowing;
@@ -53,6 +54,13 @@ public sealed partial record AppSettings
 			MaximizedWindowMode = maximizedWindowMode,
 			SlimWhenCovered = maximizedWindowMode == MaximizedIslandMode.Slim,
 			SettingsSchema = CurrentSettingsSchema,
+			SlimHoverDelayMs = Math.Clamp(SlimHoverDelayMs, 0, 1500),
+			OverlayHoverDelayMs = Math.Clamp(OverlayHoverDelayMs, 0, 1500),
+			HorizontalPosition = Math.Clamp(HorizontalPosition, 0, 100),
+			SidePosition = Math.Clamp(SidePosition, 0, 100),
+			MonitorPlacements = IslandPlacementResolver.NormalizeOverrides(MonitorPlacements),
+			WindowsNotificationBlockedApps = FilterOrFallback(WindowsNotificationBlockedApps, defaults.WindowsNotificationBlockedApps, HasText),
+			WindowsNotificationTakeover = WindowsNotificationMirror && WindowsNotificationTakeover,
 			MediaSourceMode = AppDisplayNameMap.NormalizeFilterMode(MediaSourceMode),
 			MediaSourceApps = FilterOrFallback(MediaSourceApps, defaults.MediaSourceApps, HasText),
 			PrivacyIgnoredApps = FilterOrFallback(PrivacyIgnoredApps, defaults.PrivacyIgnoredApps, HasText),
@@ -72,7 +80,9 @@ public sealed partial record AppSettings
 			// Null selects the four defaults. An empty list selects no widgets.
 			ChosenWidgets = ChosenWidgets is null ? null : FilterOrFallback(ChosenWidgets, Array.Empty<string>()),
 			DesktopWidgets = FilterOrFallback(DesktopWidgets, defaults.DesktopWidgets, static widget => widget.Tile is not null),
-			AppRules = FilterOrFallback(AppRules, defaults.AppRules, static rule => HasText(rule.Process)),
+			AppRules = FilterOrFallback(AppRules, defaults.AppRules, static rule =>
+				HasText(rule.Process) || HasText(rule.ExecutablePath) || HasText(rule.Publisher)
+				|| HasText(rule.WindowClass) || HasText(rule.MonitorId)),
 
 			Snippets = FilterOrFallback(Snippets, defaults.Snippets, static snippet => snippet.Text is not null)
 				.Select(static snippet => snippet.Name is null ? snippet with { Name = string.Empty } : snippet)

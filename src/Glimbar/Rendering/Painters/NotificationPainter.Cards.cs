@@ -54,7 +54,7 @@ internal sealed partial class NotificationPainter
 		DrawNoticeIcon(canvas, icon, entry.Item, opacity);
 		if (CanOpenNotice(entry) && !visible.IsEmpty)
 			DrawNoticeIconAction(canvas, icon, viewport, row.Index, opacity, pointer);
-		if (entry.At > _noticesSeenThrough)
+		if (!entry.Read && entry.At > _noticesSeenThrough)
 		{
 			_fillPaint.Color = Theme.Pill.WithAlpha(alpha);
 			canvas.DrawCircle(icon.Right - 1, icon.Top + 1, 5.5f, _fillPaint);

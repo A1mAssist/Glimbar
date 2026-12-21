@@ -80,6 +80,8 @@ internal sealed partial class SettingsWindowService
 			var motion = BuildOptionRow(Labels.Motion,
 				[("fluid", "Fluid"), ("balanced", "Balanced"), ("saver", "Battery saver")], Current.Motion,
 				choice => Update(current => current with { Motion = choice }), optionHelp: Labels.MotionOptionHelp);
+			var oledPixelShift = BuildToggleRow(Labels.OledPixelShift,
+				Current.OledPixelShift, Toggle((state, enabled) => state with { OledPixelShift = enabled }));
 			var visualizer = BuildOptionRow(Labels.Visualizer,
 				[("pixels", "Pixels"), ("bars", "Bars")], Current.Visualizer,
 				choice => Update(current => current with { Visualizer = choice }));
@@ -94,7 +96,7 @@ internal sealed partial class SettingsWindowService
 			panel.Children.Add(CreateSectionHeading("Shape and size"));
 			panel.Children.Add(BuildSettingsSection(shape, gap, restingFace, pet, petColor, petName, size, openSize, corners));
 			panel.Children.Add(CreateSectionHeading("Motion and visualizer"));
-			panel.Children.Add(BuildSettingsSection(motion, visualizer, visualizerColor));
+			panel.Children.Add(BuildSettingsSection(motion, oledPixelShift, visualizer, visualizerColor));
 			panel.Children.Add(CreateSectionHeading("Surface and colour"));
 			panel.Children.Add(BuildSettingsSection(_surfaceRow, blur, accentRow, _customAccentRow));
 		}

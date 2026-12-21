@@ -166,14 +166,18 @@ internal sealed partial class PerformanceOverlayPainter(IIslandPaintContext cont
 	internal (string Label, string Value, float? Level) GetOverlayReadout(OverlayItem metric, PanelContent content, StatsSnapshot stats)
 	{
 		bool hasStats = !stats.Equals(StatsSnapshot.Empty);
+		bool cpuAvailable = hasStats && stats.CpuAvailable;
+		bool gpuAvailable = hasStats && stats.GpuAvailable && stats.Gpu is float;
+		bool memoryAvailable = hasStats && stats.MemoryAvailable;
+		bool networkAvailable = hasStats && stats.NetworkAvailable;
 		return metric switch
 		{
 			OverlayItem.Fps => ("FPS", content.Fps?.ToString("0") ?? "–", null),
-			OverlayItem.Cpu => ("CPU", hasStats ? FormatUtilizationAndTemperature(stats.Cpu, stats.CpuTemp) : "–", hasStats ? stats.Cpu : null),
-			OverlayItem.Gpu => ("GPU", stats.Gpu is float gpu ? FormatUtilizationAndTemperature(gpu, stats.GpuTemp) : "–", stats.Gpu),
-			OverlayItem.Ram => ("RAM", hasStats ? $"{stats.Memory:0}%" : "–", hasStats ? stats.Memory : null),
-			OverlayItem.Network => ("↓", hasStats ? TransferRateFormatter.FormatRate(stats.DownBytesPerSec, NetworkInBits) : "–", null),
-			OverlayItem.Upload => ("↑", hasStats ? TransferRateFormatter.FormatRate(stats.UpBytesPerSec, NetworkInBits) : "–", null),
+			OverlayItem.Cpu => ("CPU", cpuAvailable ? FormatUtilizationAndTemperature(stats.Cpu, stats.CpuTemp) : "–", cpuAvailable ? stats.Cpu : null),
+			OverlayItem.Gpu => ("GPU", gpuAvailable ? FormatUtilizationAndTemperature(stats.Gpu.GetValueOrDefault(), stats.GpuTemp) : "–", gpuAvailable ? stats.Gpu : null),
+			OverlayItem.Ram => ("RAM", memoryAvailable ? $"{stats.Memory:0}%" : "–", memoryAvailable ? stats.Memory : null),
+			OverlayItem.Network => ("↓", networkAvailable ? TransferRateFormatter.FormatRate(stats.DownBytesPerSec, NetworkInBits) : "–", null),
+			OverlayItem.Upload => ("↑", networkAvailable ? TransferRateFormatter.FormatRate(stats.UpBytesPerSec, NetworkInBits) : "–", null),
 			_ => ("", "", null),
 		};
 	}

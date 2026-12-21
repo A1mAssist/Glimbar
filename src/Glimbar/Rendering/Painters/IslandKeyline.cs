@@ -64,7 +64,7 @@ internal static class IslandKeyline
 	{
 		SKColor baseEdge = theme.Edge is { } edge && (useGlass || !theme.Glass)
 			? edge.WithAlpha((byte)((useGlass ? 102 : 76) * edgeStrength))
-			: SKColors.White.WithAlpha((byte)((useGlass ? 46 : 20) * edgeStrength));
+			: (lightSurface ? SKColors.Black : SKColors.White).WithAlpha((byte)((useGlass ? NeutralGlassAlpha : NeutralAlpha) * edgeStrength));
 		if (tone == ActivityKeylineTone.None)
 			return baseEdge;
 

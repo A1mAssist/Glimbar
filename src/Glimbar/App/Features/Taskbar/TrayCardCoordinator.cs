@@ -31,15 +31,13 @@ internal enum TrayCardKind
 	ControlCenter
 }
 
-internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator overlays, AudioCoordinator audioService, DeviceConnectivityCoordinator devices, DisplayBrightnessController brightness, CalendarSubscriptionService calendar, NotificationCoordinator notices, Action<Action> post, Func<bool> reduceMotion, Func<bool> notificationsEnabled)
+internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator overlays, AudioCoordinator audioService, DeviceConnectivityCoordinator devices, DisplayBrightnessController brightness, CalendarSubscriptionService calendar, NotificationCoordinator notices, Func<bool> reduceMotion, Func<bool> notificationsEnabled)
 {
 	internal int ToastCount => _toastCount;
 	internal bool FreshToast => _freshToast;
 
 	private int _toastCount;
 	private bool _freshToast;
-	private double _nextBellCheck;
-	private bool _checkingBell;
 	private long _latestToast;
 	private bool _bellInitialized;
 	private void SetBell(int count, long newest)
@@ -69,38 +67,11 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 			return;
 		}
 
-		if (_checkingBell || now < _nextBellCheck || (_trayCard != null && _cardKind == TrayCardKind.Notifications))
+		if (_trayCard != null && _cardKind == TrayCardKind.Notifications)
 			return;
-		_nextBellCheck = now + 2;
-		_checkingBell = true;
-		_ = Task.Run(async () =>
-		{
-			int count = -1;
-			long newest = 0;
-			try
-			{
-				var source = UserNotificationListener.Current;
-				if (source.GetAccessStatus() == UserNotificationListenerAccessStatus.Allowed)
-				{
-					var all = await source.GetNotificationsAsync(Windows.UI.Notifications.NotificationKinds.Toast).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
-					count = all.Count;
-					foreach (var t in all)
-						newest = Math.Max(newest, t.CreationTime.UtcTicks);
-				}
-				else
-					count = 0;
-			}
-			catch (Exception)
-			{
-			}
-
-			post(() =>
-			{
-				_checkingBell = false;
-				if (count >= 0 && notificationsEnabled() && (_trayCard == null || _cardKind != TrayCardKind.Notifications))
-					SetBell(count, newest);
-			});
-		});
+		// The shared feed is polled at most every two seconds; the bell only mirrors its latest count.
+		notices.RequestWindowsNotificationPoll();
+		SetBell(notices.WindowsNotificationCount, notices.WindowsNotificationNewestTicks);
 	}
 
 	internal bool NotificationsEnabled => notificationsEnabled();
