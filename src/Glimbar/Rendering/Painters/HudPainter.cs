@@ -16,6 +16,12 @@ internal sealed class HudPainter(
 	RemindersPainter reminders,
 	LiveActivitiesPainter liveActivities) : IslandPainterBase(context)
 {
+	private const float HudSidePadding = 16f;
+	private const float HudIconCenter = 24f;
+	private const float HudTextLeft = 44f;
+	private const float InputBadgeSize = 20.2f;
+	private const float InputBadgeGap = 10f;
+
 	private static readonly Lazy<SKImage?> WelcomeLogo = new(LoadWelcomeLogo);
 	private static readonly SKPath SparklePath = CreateSparklePath();
 	private static readonly SKColor NotificationBlue = new(10, 132, byte.MaxValue);
@@ -172,10 +178,12 @@ internal sealed class HudPainter(
 	private void DrawMicMutedHud(SKCanvas canvas, SKRect bounds, float opacity, bool muted)
 	{
 		float midY = bounds.MidY;
-		float iconX = bounds.Left + 24f;
+		float iconX = bounds.Left + HudIconCenter;
 		_liveActivities.DrawMicIcon(canvas, iconX, midY, 11f, muted, opacity);
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
-		DrawText(canvas, muted ? GlimbarLocalization.Translate("Microphone muted") : GlimbarLocalization.Translate("Microphone on"), iconX + 20f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
+		DrawText(canvas, GlimbarLocalization.Translate("Microphone"), bounds.Left + HudTextLeft, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
+		_textPaint.Color = (muted ? _dangerRed : _successGreen).WithAlpha((byte)(255f * opacity));
+		DrawText(canvas, GlimbarLocalization.Translate(muted ? "Muted" : "Live"), bounds.Right - HudSidePadding, midY + 5f, SKTextAlign.Right, _bodyFont, _textPaint);
 	}
 
 	private void DrawLockKeyHud(SKCanvas canvas, SKRect bounds, float opacity, LockChange change)
@@ -241,19 +249,23 @@ internal sealed class HudPainter(
 	{
 		byte alpha = (byte)(255f * opacity);
 		float midY = bounds.MidY;
-		float iconX = bounds.Left + 24f;
-		if (hud.InputBadge.Length == 0)
-			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Type, iconX, midY, 20f, GetAccentColor().WithAlpha(alpha));
-		else
-			DrawInputBadge(canvas, iconX, midY, hud.InputBadge, alpha);
+		float iconX = bounds.Left + HudIconCenter;
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Keyboard, iconX, midY, 20f,
+			GetForegroundColor().WithAlpha((byte)(230f * opacity)));
+		bool hasBadge = hud.InputBadge.Length > 0;
+		float textLeft = bounds.Left + HudTextLeft;
+		float textRight = bounds.Right - HudSidePadding;
+		if (hasBadge)
+			textRight -= InputBadgeSize + InputBadgeGap;
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
-		DrawText(canvas, EllipsizeText(hud.Message, _bodyFont, bounds.Right - 16f - (iconX + 20f)), iconX + 20f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
+		DrawText(canvas, EllipsizeText(hud.Message, _bodyFont, textRight - textLeft), textLeft, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
+		if (hasBadge)
+			DrawInputBadge(canvas, bounds.Right - HudSidePadding - InputBadgeSize / 2f, midY, hud.InputBadge, alpha);
 	}
 
 	private void DrawInputBadge(SKCanvas canvas, float centerX, float centerY, string badge, byte alpha)
 	{
-		const float size = 20.2f;
-		SKRect bounds = SKRect.Create(centerX - size / 2f, centerY - size / 2f, size, size);
+		SKRect bounds = SKRect.Create(centerX - InputBadgeSize / 2f, centerY - InputBadgeSize / 2f, InputBadgeSize, InputBadgeSize);
 		SKColor accent = GetAccentColor();
 		_hairlineStrokePaint.StrokeWidth = 1.8f;
 		_hairlineStrokePaint.Color = accent.WithAlpha(alpha);
