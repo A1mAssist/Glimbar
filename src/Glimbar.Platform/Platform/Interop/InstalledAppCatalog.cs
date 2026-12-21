@@ -123,6 +123,7 @@ internal static class InstalledAppCatalog
 
 	public static nint LoadIconHandle(string shellPath)
 	{
+		shellPath = StartMenuPinPath.Expand(shellPath);
 		ShellFileInfo fileInfo = default;
 		nint itemIdList = ParseShellPath(shellPath);
 		if (itemIdList == 0)

@@ -59,6 +59,7 @@ internal sealed partial class TaskbarShellHost
 	{
 		try
 		{
+			path = StartMenuPinPath.Expand(path);
 			string arguments = "";
 			if (AppLaunchPathResolver.GetSquirrelFallbackCommand(path, File.Exists) is { } replacement)
 			{

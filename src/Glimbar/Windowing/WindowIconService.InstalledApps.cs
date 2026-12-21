@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
 using Glimbar.Services.Integrations;
 
@@ -17,6 +18,7 @@ internal sealed partial class WindowIconService
 
 	internal ImageSource? GetAppIcon(string appPath)
 	{
+		appPath = StartMenuPinPath.Expand(appPath);
 		if (TryGetInstalledAppIcon(appPath, out ImageSource? value))
 		{
 			return value;

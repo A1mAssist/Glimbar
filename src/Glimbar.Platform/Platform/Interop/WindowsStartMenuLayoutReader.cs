@@ -64,7 +64,7 @@ internal static class WindowsStartMenuLayoutReader
 				continue;
 			}
 
-			string linkPath = Environment.ExpandEnvironmentVariables(pin.Value);
+			string linkPath = StartMenuPinPath.Expand(pin.Value);
 			StartFolderShortcut? shortcut = shortcuts.FirstOrDefault(item => string.Equals(item.Path, linkPath, StringComparison.OrdinalIgnoreCase));
 			resolved.Add(new InstalledApp(shortcut?.Name ?? Path.GetFileNameWithoutExtension(linkPath), linkPath));
 		}

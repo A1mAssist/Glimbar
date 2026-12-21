@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Brushes = System.Windows.Media.Brushes;
+using Glimbar.Core.Taskbar.Model;
 
 namespace Glimbar.Windowing;
 
@@ -14,6 +15,7 @@ internal sealed partial class AppLauncherPanel
 {
 		private FrameworkElement CreateAppTile(string appId, double size)
 		{
+			appId = StartMenuPinPath.Expand(appId);
 			var image = new System.Windows.Controls.Image { Width = size, Height = size };
 			RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
 			var tile = new Grid { Width = size, Height = size, Children = { image } };

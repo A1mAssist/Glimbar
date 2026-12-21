@@ -56,7 +56,7 @@ internal sealed partial class AppLauncherPanel
 		{
 			StackPanel stackPanel = new StackPanel
 			{
-				Width = 80.0
+				Width = 92.0
 			};
 			icon.HorizontalAlignment = HorizontalAlignment.Center;
 			stackPanel.Children.Add(icon);

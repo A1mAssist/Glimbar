@@ -110,7 +110,10 @@ internal static class WindowsStartPinsStore
 			if (kept.Layout.Pins.Any(pin => pin is null || pin.Value.Length == 0) ||
 				kept.Apps.Any(app => app is null || string.IsNullOrEmpty(app.Name) || string.IsNullOrEmpty(app.ShellPath)))
 				return null;
-			return new KeptStartPins(new WindowsStartMenuPinSnapshot(true, kept.Layout.Pins), kept.Apps);
+			IReadOnlyList<InstalledApp> apps = kept.Apps
+				.Select(app => new InstalledApp(app.Name, StartMenuPinPath.Expand(app.ShellPath)))
+				.ToArray();
+			return new KeptStartPins(new WindowsStartMenuPinSnapshot(true, kept.Layout.Pins), apps);
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException
 			or NotSupportedException or ArgumentException)
