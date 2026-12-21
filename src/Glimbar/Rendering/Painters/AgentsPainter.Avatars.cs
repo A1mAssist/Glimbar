@@ -14,6 +14,7 @@ internal sealed partial class AgentsPainter
 	private SKColor _agentRimKey;
 	private readonly SKColor[] _agentRimColors = new SKColor[5];
 	private static readonly float[] _agentRimPositions = [0f, 0.56f, 0.72f, 0.84f, 1f];
+	private const float _kikiStrokeWidth = 1.8f;
 	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _claudeLogo = new(() => CreateAgentBrandGlyph(IconPaths.Claude));
 	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _openAiLogo = new(() => CreateAgentBrandGlyph(IconPaths.OpenAi));
 	private static readonly Lazy<(SKPath Path, SKRect Bounds)> _antigravityLogo = new(() => CreateAgentBrandGlyph(IconPaths.Antigravity));
@@ -172,7 +173,8 @@ internal sealed partial class AgentsPainter
 		var (path, bounds) = source.Value;
 		if (path.IsEmpty)
 			return;
-		float extent = MathF.Max(bounds.Width, bounds.Height);
+		float strokeWidth = kind == AgentKind.Kiki ? _kikiStrokeWidth : 0f;
+		float extent = MathF.Max(bounds.Width, bounds.Height) + strokeWidth;
 		if (extent <= 0f)
 			return;
 		canvas.Save();
@@ -180,10 +182,26 @@ internal sealed partial class AgentsPainter
 		canvas.Scale(size / extent);
 		canvas.Translate(-bounds.MidX, -bounds.MidY);
 		SKPaintStyle previousStyle = _fillPaint.Style;
+		float previousStrokeWidth = _fillPaint.StrokeWidth;
+		SKStrokeJoin previousStrokeJoin = _fillPaint.StrokeJoin;
+		SKStrokeCap previousStrokeCap = _fillPaint.StrokeCap;
 		_fillPaint.Color = color;
-		_fillPaint.Style = SKPaintStyle.Fill;
+		if (strokeWidth > 0f)
+		{
+			_fillPaint.Style = SKPaintStyle.Stroke;
+			_fillPaint.StrokeWidth = strokeWidth;
+			_fillPaint.StrokeJoin = SKStrokeJoin.Round;
+			_fillPaint.StrokeCap = SKStrokeCap.Round;
+		}
+		else
+		{
+			_fillPaint.Style = SKPaintStyle.Fill;
+		}
 		canvas.DrawPath(path, _fillPaint);
 		_fillPaint.Style = previousStyle;
+		_fillPaint.StrokeWidth = previousStrokeWidth;
+		_fillPaint.StrokeJoin = previousStrokeJoin;
+		_fillPaint.StrokeCap = previousStrokeCap;
 		canvas.Restore();
 	}
 

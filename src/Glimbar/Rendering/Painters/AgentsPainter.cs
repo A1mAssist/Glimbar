@@ -17,7 +17,7 @@ internal sealed partial class AgentsPainter(IIslandPaintContext context) : Islan
 	private static readonly SKColor _antigravityBlue = new(49, 134, 255);
 	private static readonly SKColor _ohMyPiMagenta = new(248, 79, 204);
 	private static readonly SKColor _piCoral = new(228, 138, 122);
-	private static readonly SKColor _kikiRust = new(200, 64, 26);
+	private static readonly SKColor _kikiVermilion = new(200, 64, 26);
 	private static readonly SKColor _deepSeekIndigo = new(77, 107, 254);
 	private static readonly SKColor _openCodeMono = new(241, 236, 236);
 	private static readonly SKColor _zCodeWhite = new(255, 255, 255);
@@ -271,7 +271,7 @@ internal sealed partial class AgentsPainter(IIslandPaintContext context) : Islan
 		AgentKind.Antigravity => _antigravityBlue,
 		AgentKind.OhMyPi => _ohMyPiMagenta,
 		AgentKind.Pi => _piCoral,
-		AgentKind.Kiki => _kikiRust,
+		AgentKind.Kiki => _kikiVermilion,
 		AgentKind.Gemini => _geminiBlue,
 		AgentKind.Copilot => _copilotGreen,
 		AgentKind.QwenCode => _qwenBlue,
