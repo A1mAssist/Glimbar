@@ -2,12 +2,12 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
-## [Unreleased]
+## [1.1.6] - 2026-12-21
 
 ### Added
 
 - Opt-in Windows notification mirroring on the island: one shared, permission-gated listener feeds the island notices, the Win10 taskbar card, and the bell badge. Notifications keep a stable identity, update and retract in place, open their app on click, and can be marked read, snoozed for 10 minutes, or removed (which also clears them from Windows). Focus Assist, lock screen, fullscreen apps, and hidden windows keep alerts quiet; bodies can be hidden and apps blocked individually. Mirrored notices show the app's real icon (falling back to the message glyph when no icon can be resolved). An optional **Take over Windows notifications** mode holds Windows' Do Not Disturb on while mirroring, shows each new toast on the island, then removes that toast from Windows' notification center and restores the previous Do Not Disturb profile when turned off or when Glimbar quits.
-- Content-free "new message" island alerts when a supported chat app flashes its taskbar button (WeChat, WeCom, Feishu, DingTalk, WhatsApp, Telegram, Discord, Slack, Signal, Messenger, Microsoft Teams, LINE, Viber, Zalo, KakaoTalk, Element); no chat content is read and the alert uses the app's real icon. When the same app also sends a mirrored Windows toast, the richer toast takes precedence and the flash-only alert is suppressed.
+- Content-free "new message" island alerts when a supported chat app flashes its taskbar button (WeChat, WeCom, Feishu, DingTalk, WhatsApp, Telegram, Discord, Slack, Signal, Messenger, Microsoft Teams, LINE, Viber, Zalo, KakaoTalk, Element); no chat content is read and the alert uses the app's real icon. When the same app also sends a mirrored Windows toast, the richer toast takes precedence and the flash-only alert is suppressed. Deduplication is event-driven: a pending flash alert is cancelled as soon as the matching Windows toast arrives.
 - Independent **New message alerts** toggle; it only reads the taskbar flashing state and works without Windows notification access.
 - Event-driven power plug/unplug, low-battery HUD for Bluetooth and controller peripherals, USB attach/remove HUD, input-language switch capsule, brightness-key and lock-key HUDs, DDC brightness follow-up for external monitors.
 - Performance stats for VRAM, disk activity, per-process top lists, GPU power and fan speed, honest "unavailable" states, and an optional per-player audio-spectrum target with automatic fallback to the system mix.
@@ -23,13 +23,23 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 - Glass capture is clipped to the island while the pointer is actually inside it and retries with backoff instead of disabling itself for the session.
 - Windows 10 falls back to a working acrylic surface for island glass, and peripheral battery entries stay visible as stale when devices disconnect.
 - Windows notifications and new-message alerts now have their own **Notifications** page in Settings; island placement settings are split into Placement, Visibility, and Hover & motion sections, with clearer descriptions for the new options.
-- The input-switch capsule keeps showing the input method name (for example "中 · 微软拼音") when toggling between Chinese and English mode, not only the mode character, and now appears only while the taskbar isn't on screen.
+- Input-switch HUDs show the input method name alongside a neutral Chinese/English mode glyph, center the text, and use the neutral foreground instead of accent-colored badge text. The capsule appears only while the taskbar is off screen, and the island keyline stays neutral for the HUD's lifetime.
+- Balanced microphone and input-switch HUD spacing and alignment.
+- Updated Kiki to the official paper-crane brand mark.
+- Recalibrated agent avatar colors and made working-agent island keylines use the active theme accent.
+- Windows notification mirroring ignores desktop toasts from an app already reporting through a connected Glimbar agent bridge, avoiding duplicate agent-completion alerts.
 
 ### Fixed
 
 - Battery and controller sampling backs off when the battery panel is hidden or the session is locked, and controller sampling runs at lower priority.
 - Radio failures are logged instead of silently hiding the Bluetooth button, and the FPS permission requirement is explained where it is needed.
 - Razer Blade laptop keyboard interfaces are no longer mistaken for low-battery peripherals, so the laptop no longer pops a "Razer Blade · 0%" alert at startup; its battery stays on Windows power status. One-off low readings from real peripherals are also ignored until a second sample confirms them.
+- Dismissing a HUD over compact media no longer briefly reveals another compact state during the exit animation.
+- Prevented the input-switch HUD from showing the Chinese layout name without its Chinese/English mode indicator while Windows is still reporting the new mode.
+- Recognized and upgraded previously installed managed Codex curl hooks in place, while leaving custom hooks untouched; newly written Codex hooks now exit cleanly when the local endpoint is offline.
+- Glimbar now remembers pictures from live tray icon updates and prefers them over Windows' saved history when restoring a missing tray icon. Once an app has shown its active icon, later recovery keeps it instead of reverting to an old snapshot such as QQ's gray logged-out penguin.
+- Rejected mostly blank taskbar preview captures, including black client areas with only frame highlights drawn, so a stale empty thumbnail is no longer cached.
+- Corrected Start menu shortcut path handling and pinned-app labels.
 
 ## [1.1.5] - 2026-12-20
 

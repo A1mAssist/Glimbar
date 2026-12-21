@@ -10,14 +10,14 @@
   <a href="LICENSE"><img alt="License: AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-8B5CF6?style=flat-square"></a>
   <img alt="Windows 10 22H2 / Windows 11 x64" src="https://img.shields.io/badge/Windows-10%2022H2%20%2F%20Windows%2011%20x64-0078D4?style=flat-square">
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?style=flat-square">
-  <img alt="Version 1.1.5" src="https://img.shields.io/badge/version-1.1.5-8B5CF6?style=flat-square">
+  <img alt="Version 1.1.6" src="https://img.shields.io/badge/version-1.1.6-8B5CF6?style=flat-square">
 </p>
 
 <p align="center"><a href="README.zh-CN.md">简体中文</a> · English</p>
 
 Glimbar puts a compact, expandable island at the top of your screen. Keep track of what's playing, check notifications and live activities, and reach the controls you use throughout the day. An optional taskbar, app launcher, desktop widgets, and extensions let you build the rest of the workspace around it.
 
-**Current version: `1.1.5`.** Download the Windows x64 installer or portable package from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) or the [Gitee mirror](https://gitee.com/A1mAssist/Glimbar/releases), or build from source using the instructions below. Installed and portable copies use [Velopack](https://velopack.io/) to check for updates and apply them from **Settings → About → Updates**.
+**Current version: `1.1.6`.** Download the Windows x64 installer or portable package from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) or the [Gitee mirror](https://gitee.com/A1mAssist/Glimbar/releases), or build from source using the instructions below. Installed and portable copies use [Velopack](https://velopack.io/) to check for updates and apply them from **Settings → About → Updates**.
 
 <p align="center">
   <a href="#what-you-can-do">Features</a> ·
@@ -72,19 +72,19 @@ These previews combine offscreen renders from the current application code with 
 
 ### Recommended: installer
 
-Download `Glimbar-1.1.5-win-Setup.exe` from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) or the [Gitee mirror](https://gitee.com/A1mAssist/Glimbar/releases). It installs Glimbar for your Windows user and creates Desktop and Start Menu shortcuts. Setup installs the .NET 10 Desktop Runtime first when it is missing. The minimum and recommended validation baseline is **Windows 10 22H2 (build 19045)** or **Windows 11 x64**. Older Windows 10 builds, including the `19041` target-framework baseline, have not been fully validated.
+Download `Glimbar-1.1.6-win-Setup.exe` from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) or the [Gitee mirror](https://gitee.com/A1mAssist/Glimbar/releases). It installs Glimbar for your Windows user and creates Desktop and Start Menu shortcuts. Setup installs the .NET 10 Desktop Runtime first when it is missing. The minimum and recommended validation baseline is **Windows 10 22H2 (build 19045)** or **Windows 11 x64**. Older Windows 10 builds, including the `19041` target-framework baseline, have not been fully validated.
 
 The current builds are unsigned, so Windows SmartScreen may ask for confirmation the first time you run them.
 
 ### Portable
 
-Download `Glimbar-1.1.5-win-Portable.zip` from either release host, extract it into its own empty folder (for example `D:\Apps\Glimbar`), and run `Glimbar.exe` there. Keep all files and subfolders together. Portable releases are framework-dependent and require the .NET 10 Desktop Runtime to be installed already; if it is missing, install the runtime or use Setup.
+Download `Glimbar-1.1.6-win-Portable.zip` from either release host, extract it into its own empty folder (for example `D:\Apps\Glimbar`), and run `Glimbar.exe` there. Keep all files and subfolders together. Portable releases are framework-dependent and require the .NET 10 Desktop Runtime to be installed already; if it is missing, install the runtime or use Setup.
 
 ### Updates
 
-Glimbar uses Velopack to check for updates after startup and every few hours, and shows a notice on the island when a new version is available. Open **Settings → About → Updates** to choose the update source — **Automatic** (default), **GitHub**, or **Gitee** — and to check, download, and restart into a newer version. Automatic queries Gitee and GitHub in parallel, uses the newer release (Gitee when the versions match), and falls back to the other source if a download fails. GitHub uses the public release feed directly instead of GitHub's rate-limited REST API; Gitee mirrors stable releases from the verified GitHub assets. Automatic checks can be turned off without disabling manual checks. With **Update automatically** enabled, new versions download in the background and install when you quit Glimbar; otherwise Glimbar downloads only after you choose **Download update** and restarts when you choose **Restart and update**. Each release includes the installer, portable archive, update packages, feed, and checksum list. See the [1.1.5 release notes](docs/release-notes/1.1.5.md).
+Glimbar uses Velopack to check for updates after startup and every few hours, and shows a notice on the island when a new version is available. Open **Settings → About → Updates** to choose the update source — **Automatic** (default), **GitHub**, or **Gitee** — and to check, download, and restart into a newer version. Automatic queries Gitee and GitHub in parallel, uses the newer release (Gitee when the versions match), and falls back to the other source if a download fails. GitHub uses the public release feed directly instead of GitHub's rate-limited REST API; Gitee mirrors stable releases from the verified GitHub assets. Automatic checks can be turned off without disabling manual checks. With **Update automatically** enabled, new versions download in the background and install when you quit Glimbar; otherwise Glimbar downloads only after you choose **Download update** and restarts when you choose **Restart and update**. Each release includes the installer, portable archive, update packages, feed, and checksum list. See the [1.1.6 release notes](docs/release-notes/1.1.6.md).
 
-Updating from 1.1.4, 1.1.3, 1.1.2, or 1.1.1: use **Settings → About → Updates** or the island update notice to install 1.1.5 from either source. With Agents enabled, the first launch rewrites previously installed managed agent bridges; restart or reload DeepSeek Harness or another affected agent host so it picks up the rewritten bridge. Glimbar 1.0.8 can fail during shutdown before applying an automatic update; if that happens, install `Glimbar-1.1.5-win-Setup.exe` manually once, then automatic updates work normally. Glimbar 1.0.6 and 1.0.7 still use the legacy GitHub updater to discover 1.0.8 first; after 1.0.8 is installed, the update-source selector and dual-source fallback are active.
+Updating from 1.1.5 or earlier: use **Settings → About → Updates** or the island update notice to install 1.1.6 from either source. With Agents enabled, the first launch rewrites previously installed managed agent hooks, including upgrading the legacy Codex curl form in place; restart or reload Codex, DeepSeek Harness, or another affected agent host so it picks up the updated hook. Glimbar 1.0.8 can fail during shutdown before applying an automatic update; if that happens, install `Glimbar-1.1.6-win-Setup.exe` manually once, then automatic updates work normally. Glimbar 1.0.6 and 1.0.7 still use the legacy GitHub updater to discover 1.0.8 first; after 1.0.8 is installed, the update-source selector and dual-source fallback are active.
 
 ### Windows 10 22H2 support and limitations
 
