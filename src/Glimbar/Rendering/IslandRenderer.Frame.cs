@@ -110,11 +110,14 @@ public sealed partial class IslandRenderer
 		float mediaPrimaryWeight = shownPrimary == IslandActivity.Media
 			? (primaryTransition ? CompanionPainter.SlotInWeight(slotMorph) : 1f)
 			: (primaryTransition && previousPrimary == IslandActivity.Media ? CompanionPainter.SlotOutWeight(slotMorph) : 0f);
-		bool showMedia = expandedMedia || (controller.Mode != IslandMode.Expanded && mediaPrimaryWeight > 0.001f);
+		bool compactMediaVisible = controller.Mode != IslandMode.Expanded
+			&& mediaPrimaryWeight > 0.001f
+			&& controller.CompactOpacity > 0.001f;
+		bool showMedia = expandedMedia || compactMediaVisible;
 		bool mediaBranch = media.HasSession && controller.HudProgress < 0.999f
 			&& controller.Mode != IslandMode.Overlay
 			&& !(controller.Mode != IslandMode.Expanded && controller.OverlayActive && controller.HudProgress < 0.999f)
-			&& (expandedMedia || (controller.Mode != IslandMode.Expanded && mediaPrimaryWeight > 0.001f));
+			&& (expandedMedia || compactMediaVisible);
 		bool showIdleFace = primaryMedia && controller.IsIdleFaceVisible && content.Idle.Face != IdleFaceKind.Empty;
 		MediaPaintState mediaState = CreateMediaPaintState(controller);
 		if (media.HasSession && (mediaBranch || primaryMedia || expandedMedia || companionMedia || shownPrimary == IslandActivity.Media))

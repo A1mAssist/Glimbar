@@ -836,6 +836,8 @@ public sealed class CardPanelController
 		bool isExpanded = mode == IslandMode.Expanded;
 		bool enteringExpanded = isExpanded && !wasExpanded;
 		bool leavingExpanded = !isExpanded && wasExpanded;
+		bool enteringHud = mode == IslandMode.Hud && previousMode != IslandMode.Hud;
+		bool leavingHud = previousMode == IslandMode.Hud && mode != IslandMode.Hud;
 		if (enteringExpanded)
 		{
 			_holdHiddenCollapse = false;
@@ -861,6 +863,15 @@ public sealed class CardPanelController
 		else if (_unfoldExpandedReveal && mode != IslandMode.Expanded)
 		{
 			_unfoldExpandedReveal = false;
+		}
+		if (enteringHud)
+		{
+			// HUDs crossfade over the compact layer only when that is the state they return to.
+			_suppressCompactLayer = !IsCompactClosedMode(previousMode);
+		}
+		else if (leavingHud && !IsCompactClosedMode(mode))
+		{
+			_suppressCompactLayer = true;
 		}
 		if (leavingExpanded)
 		{
