@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Glimbar.Core.Agents;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Notifications;
 using Glimbar.Core.Taskbar.Model;
@@ -11,6 +12,7 @@ using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Windows;
 using Glimbar.Scene;
 using Glimbar.Services.Integrations;
+using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
 
 namespace Glimbar.App.Features.Notifications;
@@ -28,6 +30,7 @@ internal sealed partial class NotificationCoordinator
 	private readonly TaskbarFlashNoticeRules _flashRules = new();
 	private readonly ConcurrentQueue<string> _flashImages = new();
 	private readonly ConcurrentQueue<MirrorDismissal> _mirrorDismissals = new();
+	private readonly HashSet<string> _ignoredAgentToastKeys = new(StringComparer.Ordinal);
 	private TaskbarFlashWatcher? _flashWatcher;
 	private Func<IReadOnlyList<TaskWindow>?>? _taskbarWindows;
 	private SystemNotificationRecord[] _visibleWindowsRecords = [];
@@ -294,6 +297,7 @@ internal sealed partial class NotificationCoordinator
 				return;
 
 			(IReadOnlyList<SystemNotificationRecord> snapshot, int version) = _windowsFeed.ReadSnapshot();
+			snapshot = DropConnectedAgentToasts(snapshot);
 			IReadOnlyList<string> blocked = settings.WindowsNotificationBlockedApps;
 			RemoveBlockedFlashAlerts(blocked);
 			if (!SameList(blocked, _summaryBlocked))
@@ -327,6 +331,47 @@ internal sealed partial class NotificationCoordinator
 		{
 			AppLogger.Log("Windows notifications: " + exception.GetType().Name + ": " + exception.Message);
 		}
+	}
+
+	// Desktop agents that are already connected to Glimbar announce through Glimbar itself; their own Windows toasts are duplicates.
+	private IReadOnlyList<SystemNotificationRecord> DropConnectedAgentToasts(IReadOnlyList<SystemNotificationRecord> snapshot)
+	{
+		if (snapshot.Count == 0)
+			return snapshot;
+		Dictionary<AgentKind, bool>? connected = null;
+		List<SystemNotificationRecord>? kept = null;
+		for (int index = 0; index < snapshot.Count; index++)
+		{
+			SystemNotificationRecord record = snapshot[index];
+			bool drop = false;
+			AgentKind? agent = AgentNotificationApps.Classify(record.AppUserModelId, record.PackageFamilyName, record.Program);
+			if (agent is { } kind)
+			{
+				connected ??= [];
+				if (!connected.TryGetValue(kind, out bool isConnected))
+				{
+					isConnected = _settingsStore.Current.AgentsEnabled && AgentHookConfigurator.HasConfiguredHooks(kind);
+					connected[kind] = isConnected;
+				}
+				drop = isConnected;
+			}
+			if (!drop)
+			{
+				kept?.Add(record);
+				continue;
+			}
+			if (kept is null)
+			{
+				kept = new List<SystemNotificationRecord>(snapshot.Count);
+				for (int previous = 0; previous < index; previous++)
+					kept.Add(snapshot[previous]);
+			}
+			if (!_ignoredAgentToastKeys.Add(record.SourceKey))
+				continue;
+			if (_windowsMirror.IsBaselined)
+				AppLogger.Log($"Windows notifications: ignored a toast from a connected {agent} agent ({record.AppUserModelId})");
+		}
+		return kept ?? snapshot;
 	}
 
 	private void UpdateSummary(IReadOnlyList<SystemNotificationRecord> snapshot, IReadOnlyList<string> blockedApps)
