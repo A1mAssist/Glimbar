@@ -89,6 +89,23 @@ public sealed class SystemAwarenessRulesTests
 	}
 
 	[Fact]
+	public void InputSwitchWaitsForChineseModeBeforeShowingLayoutChange()
+	{
+		var english = new InputSwitchState(0x04090409, null, false);
+		var chinesePending = new InputSwitchState(0x08040804, null, true);
+		var chinese = new InputSwitchState(0x08040804, true, true);
+
+		Assert.True(InputSwitchNotice.IsAwaitingChineseMode(english, chinesePending, true));
+		Assert.False(InputSwitchNotice.IsAwaitingChineseMode(english, chinesePending, false));
+		Assert.False(InputSwitchNotice.IsAwaitingChineseMode(english, chinese, true));
+		Assert.False(InputSwitchNotice.IsAwaitingChineseMode(chinesePending, chinesePending, true));
+
+		Assert.True(InputSwitchNotice.TryDescribe(english, chinese, "微软拼音", true, true, out var readyNotice));
+		Assert.Equal("微软拼音", readyNotice.Text);
+		Assert.Equal("中", readyNotice.Badge);
+	}
+
+	[Fact]
 	public void BrightnessKeyStepsStayWithinRange()
 	{
 		Assert.Equal(60, BrightnessKeyLevel.Apply(50, true));

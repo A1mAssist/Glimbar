@@ -351,7 +351,9 @@ public sealed partial class IslandRenderer
 			return;
 		}
 		float edgeStrength = (useGlass ? (GetGlassEdgeStrength(islandBounds) * ((IsSideDocked() && IslandBackdrop is not null) ? 0.4f : 1f)) : 1f);
-		_edgePaint.Color = IslandKeyline.ResolveDisplayed(Theme, useGlass, _lightSurface, edgeStrength, controller.Expansion, content, previousPrimary, shownPrimary, primaryTransition, slotMorph);
+		float neutralHudWeight = IslandKeyline.NeutralWeight(hud.Kind, controller.HudProgress);
+		_edgePaint.Color = IslandKeyline.ResolveDisplayed(Theme, useGlass, _lightSurface, edgeStrength, controller.Expansion, content,
+			previousPrimary, shownPrimary, primaryTransition, slotMorph, neutralHudWeight);
 		_edgePaint.StrokeWidth = IslandKeyline.StrokeWidth;
 		SKRect innerBounds = SKRect.Inflate(pathBounds, -IslandKeyline.Inset, -IslandKeyline.Inset);
 		float innerRadius = MathF.Max(0f, cornerRadius - IslandKeyline.Inset);

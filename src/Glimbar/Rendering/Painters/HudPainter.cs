@@ -19,7 +19,7 @@ internal sealed class HudPainter(
 	private const float HudSidePadding = 16f;
 	private const float HudIconCenter = 24f;
 	private const float HudTextLeft = 44f;
-	private const float InputBadgeSize = 20.2f;
+	private const float InputBadgeIconSize = 16f;
 	private const float InputBadgeGap = 10f;
 
 	private static readonly Lazy<SKImage?> WelcomeLogo = new(LoadWelcomeLogo);
@@ -252,34 +252,28 @@ internal sealed class HudPainter(
 		float iconX = bounds.Left + HudIconCenter;
 		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Keyboard, iconX, midY, 20f,
 			GetForegroundColor().WithAlpha((byte)(230f * opacity)));
-		bool hasBadge = hud.InputBadge.Length > 0;
+		GlimbarIcon? badgeIcon = GetInputBadgeIcon(hud.InputBadge);
 		float textLeft = bounds.Left + HudTextLeft;
 		float textRight = bounds.Right - HudSidePadding;
-		if (hasBadge)
-			textRight -= InputBadgeSize + InputBadgeGap;
+		if (badgeIcon.HasValue)
+			textRight -= InputBadgeIconSize + InputBadgeGap;
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
-		DrawText(canvas, EllipsizeText(hud.Message, _bodyFont, textRight - textLeft), textLeft, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
-		if (hasBadge)
-			DrawInputBadge(canvas, bounds.Right - HudSidePadding - InputBadgeSize / 2f, midY, hud.InputBadge, alpha);
+		DrawText(canvas, EllipsizeText(hud.Message, _bodyFont, textRight - textLeft), (textLeft + textRight) / 2f, midY + 5f,
+			SKTextAlign.Center, _bodyFont, _textPaint);
+		if (badgeIcon is { } icon)
+		{
+			IconPainter.DrawCenteredIcon(canvas, icon, bounds.Right - HudSidePadding - InputBadgeIconSize / 2f, midY,
+				InputBadgeIconSize, GetForegroundColor().WithAlpha((byte)(230f * opacity)));
+		}
 	}
 
-	private void DrawInputBadge(SKCanvas canvas, float centerX, float centerY, string badge, byte alpha)
+	private static GlimbarIcon? GetInputBadgeIcon(string badge) => badge switch
 	{
-		SKRect bounds = SKRect.Create(centerX - InputBadgeSize / 2f, centerY - InputBadgeSize / 2f, InputBadgeSize, InputBadgeSize);
-		SKColor accent = GetAccentColor();
-		_hairlineStrokePaint.StrokeWidth = 1.8f;
-		_hairlineStrokePaint.Color = accent.WithAlpha(alpha);
-		canvas.DrawRect(bounds, _hairlineStrokePaint);
-
-		// Reuse the 16px title face at badge sizes instead of allocating fonts per frame.
-		float scale = badge.Length == 1 ? 0.78f : 0.44f;
-		_textPaint.Color = accent.WithAlpha(alpha);
-		canvas.Save();
-		canvas.Translate(centerX, centerY);
-		canvas.Scale(scale, scale);
-		DrawText(canvas, badge, 0f, 6f, SKTextAlign.Center, _titleFont, _textPaint);
-		canvas.Restore();
-	}
+		"中" => GlimbarIcon.PinyinInput,
+		"英" or "ENG" => GlimbarIcon.EnglishInput,
+		"" => null,
+		_ => GlimbarIcon.InputMethod
+	};
 
 	private void DrawBluetoothHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)
 	{

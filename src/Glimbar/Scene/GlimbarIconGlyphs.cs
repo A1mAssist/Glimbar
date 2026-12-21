@@ -118,6 +118,9 @@ internal static class GlimbarIconGlyphs
 		(GlimbarIcon.Activity, 0xF035, 0xF034),
 		(GlimbarIcon.Pencil, 0xEFE0, 0xEFDF),
 		(GlimbarIcon.ListChecks, 0xF1E8, 0xF1E7),
-		(GlimbarIcon.LogOut, 0xEEDA, 0xEED9)
+		(GlimbarIcon.LogOut, 0xEEDA, 0xEED9),
+		(GlimbarIcon.PinyinInput, 0xF001, 0xF001),
+		(GlimbarIcon.EnglishInput, 0xEC9B, 0xEC9B),
+		(GlimbarIcon.InputMethod, 0xEE60, 0xEE5F)
 	];
 }

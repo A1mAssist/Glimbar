@@ -3,6 +3,7 @@ using Glimbar.Core.Activities;
 using Glimbar.Core.Agents;
 using Glimbar.Core.Widgets;
 using Glimbar.Platform.Graphics;
+using Glimbar.Scene;
 using SkiaSharp;
 
 namespace Glimbar.Rendering.Painters;
@@ -23,7 +24,22 @@ internal static class IslandKeyline
 	private static readonly SKColor SuccessColor = new(48, 209, 88);
 	private static readonly SKColor DangerColor = new(255, 69, 58);
 
+	internal static float NeutralWeight(HudKind kind, float hudProgress) =>
+		kind == HudKind.InputSwitch && hudProgress > 0.001f ? 1f : 0f;
+
 	internal static SKColor ResolveDisplayed(ThemePalette theme, bool useGlass, bool lightSurface, float edgeStrength, float expansion,
+		PanelContent content, IslandActivity previousActivity, IslandActivity currentActivity, bool transitioning, float morph,
+		float neutralHudWeight = 0f)
+	{
+		SKColor color = ResolveActivityColor(theme, useGlass, lightSurface, edgeStrength, expansion, content,
+			previousActivity, currentActivity, transitioning, morph);
+		if (neutralHudWeight <= 0f)
+			return color;
+		SKColor neutral = ResolveColor(ActivityKeylineTone.Neutral, theme, useGlass, lightSurface, edgeStrength, expansion);
+		return Mix(color, neutral, neutralHudWeight);
+	}
+
+	private static SKColor ResolveActivityColor(ThemePalette theme, bool useGlass, bool lightSurface, float edgeStrength, float expansion,
 		PanelContent content, IslandActivity previousActivity, IslandActivity currentActivity, bool transitioning, float morph)
 	{
 		ActivityKeylineTone current = ResolveTone(currentActivity, content);

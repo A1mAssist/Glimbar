@@ -57,6 +57,9 @@ internal sealed class QuickSettingsCoordinator
 	private InputSwitchState? _lastInputSwitch;
 	private nint _lastInputSwitchWindow;
 	private nint _lastInputSwitchForegroundWindow;
+	private const double InputModeReadWaitSeconds = 0.35;
+	private long _inputModePendingLayout;
+	private double _inputModePendingSince;
 	private readonly Action<Action> _post;
 	private DisplayCoordinator _display = null!;
 	private FrameLoopCoordinator _frameLoop = null!;
@@ -403,6 +406,7 @@ internal sealed class QuickSettingsCoordinator
 			_lastInputSwitch = null;
 			_lastInputSwitchWindow = 0;
 			_lastInputSwitchForegroundWindow = 0;
+			_inputModePendingLayout = 0;
 			return;
 		}
 		var snapshot = _keyboard.PollForHud(nowSeconds);
@@ -416,12 +420,33 @@ internal sealed class QuickSettingsCoordinator
 		bool sameForeground = snapshot.ForegroundWindow != 0 && snapshot.ForegroundWindow == _lastInputSwitchForegroundWindow;
 		// The taskbar already shows the input language while it is on screen; only announce in the island when it is hidden.
 		bool showHud = hudEnabled && !_taskbarOverlays.HasVisibleTaskbarOverlay();
-		if (_lastInputSwitch is { } previous && showHud && InputSwitchNotice.TryDescribe(previous, state, layoutName, cultureKnown,
-			sameWindow && sameForeground, out InputSwitchDescription notice))
+		bool sameContext = sameWindow && sameForeground;
+		if (_lastInputSwitch is { } previous && showHud)
 		{
-			string logText = notice.Badge.Length > 0 && notice.Text.Length > 0 ? notice.Badge + " · " + notice.Text : notice.Badge + notice.Text;
-			AppLogger.Log($"Input switch: {logText}; layout 0x{previous.LayoutId:X8}->0x{state.LayoutId:X8}, mode {previous.ChineseMode?.ToString() ?? "?"}->{state.ChineseMode?.ToString() ?? "?"} (raw {snapshot.ChineseMode?.ToString() ?? "?"}, fresh {snapshot.ModeFresh}), window 0x{snapshot.Window:X}, sameWindow={sameWindow}, sameForeground={sameForeground}");
-			_hud.Show(HudKind.InputSwitch, _hudSeconds, notice.Text, notice.Badge);
+			if (InputSwitchNotice.IsAwaitingChineseMode(previous, state, sameContext))
+			{
+				if (_inputModePendingLayout != state.LayoutId)
+				{
+					_inputModePendingLayout = state.LayoutId;
+					_inputModePendingSince = nowSeconds;
+				}
+				if (nowSeconds - _inputModePendingSince < InputModeReadWaitSeconds)
+					return;
+			}
+			else
+			{
+				_inputModePendingLayout = 0;
+			}
+			if (InputSwitchNotice.TryDescribe(previous, state, layoutName, cultureKnown, sameContext, out InputSwitchDescription notice))
+			{
+				string logText = notice.Badge.Length > 0 && notice.Text.Length > 0 ? notice.Badge + " · " + notice.Text : notice.Badge + notice.Text;
+				AppLogger.Log($"Input switch: {logText}; layout 0x{previous.LayoutId:X8}->0x{state.LayoutId:X8}, mode {previous.ChineseMode?.ToString() ?? "?"}->{state.ChineseMode?.ToString() ?? "?"} (raw {snapshot.ChineseMode?.ToString() ?? "?"}, fresh {snapshot.ModeFresh}), window 0x{snapshot.Window:X}, sameWindow={sameWindow}, sameForeground={sameForeground}");
+				_hud.Show(HudKind.InputSwitch, _hudSeconds, notice.Text, notice.Badge);
+			}
+		}
+		else
+		{
+			_inputModePendingLayout = 0;
 		}
 		_lastInputSwitch = state;
 		_lastInputSwitchWindow = snapshot.Window;

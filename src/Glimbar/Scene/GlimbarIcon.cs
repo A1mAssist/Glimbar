@@ -112,5 +112,8 @@ internal enum GlimbarIcon
 	Activity,
 	Pencil,
 	ListChecks,
-	LogOut
+	LogOut,
+	PinyinInput,
+	EnglishInput,
+	InputMethod
 }

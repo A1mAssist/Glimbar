@@ -8,6 +8,10 @@ public readonly record struct InputSwitchDescription(string Text, string Badge);
 
 public static class InputSwitchNotice
 {
+	public static bool IsAwaitingChineseMode(InputSwitchState previous, InputSwitchState current, bool sameWindow) =>
+		sameWindow && current.LayoutId != 0 && current.LayoutId != previous.LayoutId &&
+		LanguageTag.IsSimplifiedChineseLayout(current.LayoutId) && !current.ChineseMode.HasValue;
+
 	public static bool TryDescribe(InputSwitchState previous, InputSwitchState current, string layoutName, bool cultureKnown,
 		bool sameWindow, out InputSwitchDescription description)
 	{
