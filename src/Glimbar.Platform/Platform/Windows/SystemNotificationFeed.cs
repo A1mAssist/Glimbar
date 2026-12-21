@@ -21,6 +21,8 @@ internal sealed class SystemNotificationFeed
 	private volatile bool _hasSnapshot;
 	private int _version;
 	private bool _inFlight;
+	private bool _pollAgain;
+	private int _completedPolls;
 	private double _nextPollSeconds = double.NegativeInfinity;
 
 	public int Version => Volatile.Read(ref _version);
@@ -29,11 +31,12 @@ internal sealed class SystemNotificationFeed
 
 	public IReadOnlyList<SystemNotificationRecord> Snapshot => _snapshot;
 
-	// Snapshot and version must come from the same publication; reading them separately can pair an old list with a new version.
-	public (IReadOnlyList<SystemNotificationRecord> Records, int Version) ReadSnapshot()
+	// Snapshot, version and completed-poll count must come from the same publication, so callers can
+	// tell whether a forced read is included in the snapshot they are about to apply.
+	public (IReadOnlyList<SystemNotificationRecord> Records, int Version, int Polls) ReadSnapshot()
 	{
 		lock (_gate)
-			return (_snapshot, Volatile.Read(ref _version));
+			return (_snapshot, Volatile.Read(ref _version), _completedPolls);
 	}
 
 	public SystemNotificationAccessStatus GetAccessStatus() => _reader.GetAccessStatus();
@@ -53,6 +56,38 @@ internal sealed class SystemNotificationFeed
 			_nextPollSeconds = nowSeconds + PollIntervalSeconds;
 			_inFlight = true;
 		}
+		StartPoll();
+	}
+
+	// Returns the completion count of a snapshot read that starts after this call, even when a
+	// regular poll was already in flight (one extra read is queued behind it).
+	public int RequestFreshPoll(double nowSeconds)
+	{
+		bool start;
+		int target;
+		lock (_gate)
+		{
+			_nextPollSeconds = nowSeconds + PollIntervalSeconds;
+			if (_inFlight)
+			{
+				_pollAgain = true;
+				target = _completedPolls + 2;
+				start = false;
+			}
+			else
+			{
+				_inFlight = true;
+				target = _completedPolls + 1;
+				start = true;
+			}
+		}
+		if (start)
+			StartPoll();
+		return target;
+	}
+
+	private void StartPoll()
+	{
 		_ = Task.Run(async () =>
 		{
 			IReadOnlyList<SystemNotificationRecord>? snapshot = null;
@@ -63,17 +98,26 @@ internal sealed class SystemNotificationFeed
 			catch (Exception)
 			{
 			}
+			bool again;
 			lock (_gate)
 			{
 				_inFlight = false;
-				if (snapshot is null)
-					return;
-				if (_hasSnapshot && _snapshot.SequenceEqual(snapshot))
-					return;
-				_snapshot = snapshot;
-				_hasSnapshot = true;
-				Interlocked.Increment(ref _version);
+				Interlocked.Increment(ref _completedPolls);
+				if (snapshot is not null && (!_hasSnapshot || !_snapshot.SequenceEqual(snapshot)))
+				{
+					_snapshot = snapshot;
+					_hasSnapshot = true;
+					Interlocked.Increment(ref _version);
+				}
+				again = _pollAgain;
+				if (again)
+				{
+					_pollAgain = false;
+					_inFlight = true;
+				}
 			}
+			if (again)
+				StartPoll();
 		});
 	}
 

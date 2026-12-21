@@ -14,14 +14,14 @@ public readonly record struct PendingFlashAlert(TaskbarFlashApp App, string? Hin
 
 /// <summary>
 /// A mirrored Windows toast carries real message content, so it takes precedence over the
-/// content-free taskbar flash alert. A flash is held briefly because Windows notifications are
-/// polled; a matching toast cancels it, otherwise the flash alert is published as a fallback.
+/// content-free taskbar flash alert. The coordinator holds a flash only while it forces a fresh
+/// Windows notification read; a matching toast cancels it, otherwise the flash is published.
 /// </summary>
 public sealed class TaskbarFlashDeduplicator
 {
-	public const double ToastGraceSeconds = 3.0;
+	public const double ToastCoincidenceSeconds = 3.0;
 
-	private readonly Dictionary<TaskbarFlashApp, (double DueAt, string? Hint)> _pending = new();
+	private readonly Dictionary<TaskbarFlashApp, (double StartedAt, string? Hint)> _pending = new();
 	private readonly Dictionary<TaskbarFlashApp, double> _lastToastAt = new();
 
 	public TaskbarFlashDecision FlashObserved(TaskbarFlashApp app, string? hint, double nowSeconds, bool toastMirrorActive)
@@ -33,12 +33,12 @@ public sealed class TaskbarFlashDeduplicator
 			_pending.Remove(app);
 			return TaskbarFlashDecision.PublishNow;
 		}
-		if (_lastToastAt.TryGetValue(app, out double lastToast) && nowSeconds - lastToast <= ToastGraceSeconds)
+		if (_lastToastAt.TryGetValue(app, out double lastToast) && nowSeconds - lastToast <= ToastCoincidenceSeconds)
 		{
 			_pending.Remove(app);
 			return TaskbarFlashDecision.Ignore;
 		}
-		_pending[app] = (nowSeconds + ToastGraceSeconds, hint);
+		_pending[app] = (nowSeconds, hint);
 		return TaskbarFlashDecision.WaitForToast;
 	}
 
@@ -50,21 +50,32 @@ public sealed class TaskbarFlashDeduplicator
 		return _pending.Remove(app);
 	}
 
-	public IReadOnlyList<PendingFlashAlert> TakeDue(double nowSeconds)
+	public IReadOnlyList<PendingFlashAlert> TakePending()
 	{
-		List<PendingFlashAlert>? due = null;
+		if (_pending.Count == 0)
+			return Array.Empty<PendingFlashAlert>();
+		var pending = new List<PendingFlashAlert>(_pending.Count);
+		foreach (var pair in _pending)
+			pending.Add(new PendingFlashAlert(pair.Key, pair.Value.Hint));
+		_pending.Clear();
+		return pending;
+	}
+
+	public IReadOnlyList<PendingFlashAlert> TakeExpired(double nowSeconds, double maxWaitSeconds)
+	{
+		List<PendingFlashAlert>? expired = null;
 		foreach (var pair in _pending)
 		{
-			if (pair.Value.DueAt > nowSeconds)
+			if (nowSeconds - pair.Value.StartedAt < maxWaitSeconds)
 				continue;
-			due ??= [];
-			due.Add(new PendingFlashAlert(pair.Key, pair.Value.Hint));
+			expired ??= [];
+			expired.Add(new PendingFlashAlert(pair.Key, pair.Value.Hint));
 		}
-		if (due is null)
+		if (expired is null)
 			return Array.Empty<PendingFlashAlert>();
-		foreach (PendingFlashAlert alert in due)
+		foreach (PendingFlashAlert alert in expired)
 			_pending.Remove(alert.App);
-		return due;
+		return expired;
 	}
 
 	public void ClearPending() => _pending.Clear();

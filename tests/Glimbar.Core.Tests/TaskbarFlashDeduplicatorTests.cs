@@ -6,27 +6,25 @@ namespace Glimbar.Core.Tests;
 public sealed class TaskbarFlashDeduplicatorTests
 {
 	[Fact]
-	public void ATaskbarFlashWaitsForAPendingWindowsToast()
+	public void AMatchingWindowsToastCancelsThePendingFlash()
 	{
 		var dedup = new TaskbarFlashDeduplicator();
 
 		Assert.Equal(TaskbarFlashDecision.WaitForToast, dedup.FlashObserved(TaskbarFlashApp.Slack, "slack.exe", 10.0, toastMirrorActive: true));
-		Assert.Empty(dedup.TakeDue(12.9));
-		Assert.True(dedup.ToastObserved(TaskbarFlashApp.Slack, 11.0));
-		Assert.Empty(dedup.TakeDue(20.0));
+		Assert.True(dedup.ToastObserved(TaskbarFlashApp.Slack, 10.1));
+		Assert.Empty(dedup.TakePending());
 	}
 
 	[Fact]
-	public void AWaitedFlashIsPublishedWhenNoToastArrives()
+	public void APendingFlashIsPublishedWhenTheFreshToastReadFindsNothing()
 	{
 		var dedup = new TaskbarFlashDeduplicator();
 
 		Assert.Equal(TaskbarFlashDecision.WaitForToast, dedup.FlashObserved(TaskbarFlashApp.Telegram, @"C:\Telegram\Telegram.exe", 10.0, toastMirrorActive: true));
-		Assert.Empty(dedup.TakeDue(12.99));
-		PendingFlashAlert alert = Assert.Single(dedup.TakeDue(13.0));
+		PendingFlashAlert alert = Assert.Single(dedup.TakePending());
 		Assert.Equal(TaskbarFlashApp.Telegram, alert.App);
 		Assert.Equal(@"C:\Telegram\Telegram.exe", alert.Hint);
-		Assert.Empty(dedup.TakeDue(20.0));
+		Assert.Empty(dedup.TakePending());
 	}
 
 	[Fact]
@@ -36,7 +34,7 @@ public sealed class TaskbarFlashDeduplicatorTests
 
 		Assert.False(dedup.ToastObserved(TaskbarFlashApp.Discord, 5.0));
 		Assert.Equal(TaskbarFlashDecision.Ignore, dedup.FlashObserved(TaskbarFlashApp.Discord, "Discord.exe", 6.0, toastMirrorActive: true));
-		Assert.Empty(dedup.TakeDue(20.0));
+		Assert.Empty(dedup.TakePending());
 		Assert.Equal(TaskbarFlashDecision.WaitForToast, dedup.FlashObserved(TaskbarFlashApp.Discord, "Discord.exe", 8.1, toastMirrorActive: true));
 	}
 
@@ -46,8 +44,8 @@ public sealed class TaskbarFlashDeduplicatorTests
 		var dedup = new TaskbarFlashDeduplicator();
 
 		Assert.Equal(TaskbarFlashDecision.WaitForToast, dedup.FlashObserved(TaskbarFlashApp.WhatsApp, "WhatsApp.exe", 10.0, toastMirrorActive: true));
-		Assert.False(dedup.ToastObserved(TaskbarFlashApp.Telegram, 11.0));
-		Assert.Equal(TaskbarFlashApp.WhatsApp, Assert.Single(dedup.TakeDue(13.0)).App);
+		Assert.False(dedup.ToastObserved(TaskbarFlashApp.Telegram, 10.1));
+		Assert.Equal(TaskbarFlashApp.WhatsApp, Assert.Single(dedup.TakePending()).App);
 	}
 
 	[Fact]
@@ -56,7 +54,7 @@ public sealed class TaskbarFlashDeduplicatorTests
 		var dedup = new TaskbarFlashDeduplicator();
 
 		Assert.Equal(TaskbarFlashDecision.PublishNow, dedup.FlashObserved(TaskbarFlashApp.Messenger, "Messenger.exe", 10.0, toastMirrorActive: false));
-		Assert.Empty(dedup.TakeDue(20.0));
+		Assert.Empty(dedup.TakePending());
 	}
 
 	[Fact]
@@ -66,7 +64,29 @@ public sealed class TaskbarFlashDeduplicatorTests
 
 		dedup.FlashObserved(TaskbarFlashApp.Teams, "ms-teams.exe", 10.0, toastMirrorActive: true);
 		dedup.ClearPending();
-		Assert.Empty(dedup.TakeDue(20.0));
+		Assert.Empty(dedup.TakePending());
+	}
+
+	[Fact]
+	public void StuckToastReadsFallBackAfterTheMaximumWait()
+	{
+		var dedup = new TaskbarFlashDeduplicator();
+
+		dedup.FlashObserved(TaskbarFlashApp.Line, "LINE.exe", 10.0, toastMirrorActive: true);
+		Assert.Empty(dedup.TakeExpired(15.9, 6.0));
+		Assert.Equal(TaskbarFlashApp.Line, Assert.Single(dedup.TakeExpired(16.0, 6.0)).App);
+	}
+
+	[Fact]
+	public void ResetForgetsRecentToastsAndPendingAlerts()
+	{
+		var dedup = new TaskbarFlashDeduplicator();
+
+		dedup.ToastObserved(TaskbarFlashApp.Viber, 5.0);
+		dedup.FlashObserved(TaskbarFlashApp.Zalo, "Zalo.exe", 6.0, toastMirrorActive: true);
+		dedup.Reset();
+		Assert.Empty(dedup.TakePending());
+		Assert.Equal(TaskbarFlashDecision.WaitForToast, dedup.FlashObserved(TaskbarFlashApp.Viber, "Viber.exe", 6.0, toastMirrorActive: true));
 	}
 
 	[Theory]

@@ -21,6 +21,7 @@ namespace Glimbar.App.Features.Notifications;
 internal sealed partial class NotificationCoordinator
 {
 	private const double WindowsAccessCheckSeconds = 2.0;
+	private const double FlashPollFallbackSeconds = 6.0;
 
 	private readonly SystemNotificationFeed _windowsFeed = new();
 	private readonly SystemNotificationMirrorRules _windowsMirror = new();
@@ -33,6 +34,7 @@ internal sealed partial class NotificationCoordinator
 	private readonly ConcurrentQueue<string> _flashImages = new();
 	private readonly ConcurrentQueue<MirrorDismissal> _mirrorDismissals = new();
 	private readonly HashSet<string> _ignoredAgentToastKeys = new(StringComparer.Ordinal);
+	private int _flashPollTarget = -1;
 	private TaskbarFlashWatcher? _flashWatcher;
 	private Func<IReadOnlyList<TaskWindow>?>? _taskbarWindows;
 	private SystemNotificationRecord[] _visibleWindowsRecords = [];
@@ -139,6 +141,7 @@ internal sealed partial class NotificationCoordinator
 		{
 			_windowsMirror.Reset();
 			_flashDedup.Reset();
+			_flashPollTarget = -1;
 			_mirroredRecords.Clear();
 			_takeoverRetained.Clear();
 			_windowsFeed.Reset();
@@ -222,6 +225,7 @@ internal sealed partial class NotificationCoordinator
 		_flashActiveState = false;
 		DisposeFlashWatcher();
 		_flashDedup.Reset();
+		_flashPollTarget = -1;
 		_takeoverDesired = false;
 		RestoreTakeoverFocusAssist();
 	}
@@ -296,9 +300,11 @@ internal sealed partial class NotificationCoordinator
 			bool forcePoll = Interlocked.Exchange(ref _windowsForcePoll, 0) != 0;
 			if (allowed)
 				_windowsFeed.RequestPoll(now, forcePoll);
+			int pollsSeen = -1;
 			if (allowed && _windowsFeed.HasSnapshot)
 			{
-				(IReadOnlyList<SystemNotificationRecord> snapshot, int version) = _windowsFeed.ReadSnapshot();
+				(IReadOnlyList<SystemNotificationRecord> snapshot, int version, int polls) = _windowsFeed.ReadSnapshot();
+				pollsSeen = polls;
 				snapshot = DropConnectedAgentToasts(snapshot);
 				IReadOnlyList<string> blocked = settings.WindowsNotificationBlockedApps;
 				RemoveBlockedFlashAlerts(blocked);
@@ -332,7 +338,7 @@ internal sealed partial class NotificationCoordinator
 			}
 			// Toasts are applied first so a pending flash coalesces with one that arrived in this tick.
 			if (flashWanted)
-				TickTaskbarFlashes(now, allowed && wanted);
+				TickTaskbarFlashes(now, allowed && wanted, pollsSeen);
 		}
 		catch (Exception exception)
 		{
@@ -632,7 +638,9 @@ internal sealed partial class NotificationCoordinator
 			_settingsStore.Current.NotificationsInFullscreen,
 			AllIslandsHidden());
 
-	private void TickTaskbarFlashes(double now, bool toastMirrorActive)
+	// pollsSeen comes from the same locked read as the mirrored snapshot: a forced read that finished
+	// after this tick's snapshot was taken must wait one more tick so its toast can cancel the flash.
+	private void TickTaskbarFlashes(double now, bool toastMirrorActive, int pollsSeen)
 	{
 		IReadOnlyList<TaskWindow>? windows = _taskbarWindows?.Invoke();
 		if (windows is not null)
@@ -666,16 +674,34 @@ internal sealed partial class NotificationCoordinator
 					ObserveTaskbarFlash(app, image, now, toastMirrorActive);
 			}
 		}
-		foreach (PendingFlashAlert alert in _flashDedup.TakeDue(now))
-			PublishFlashAlert(alert.App, alert.Hint);
+		if (!toastMirrorActive)
+		{
+			_flashPollTarget = -1;
+			PublishPendingFlashAlerts(_flashDedup.TakePending());
+		}
+		else if (_flashPollTarget >= 0 && pollsSeen >= _flashPollTarget)
+		{
+			_flashPollTarget = -1;
+			PublishPendingFlashAlerts(_flashDedup.TakePending());
+		}
+		PublishPendingFlashAlerts(_flashDedup.TakeExpired(now, FlashPollFallbackSeconds));
 	}
 
 	private void ObserveTaskbarFlash(TaskbarFlashApp app, string? hint, double now, bool toastMirrorActive)
 	{
 		if (TaskbarFlashApps.IsBlocked(app, _settingsStore.Current.WindowsNotificationBlockedApps))
 			return;
-		if (_flashDedup.FlashObserved(app, hint, now, toastMirrorActive) == TaskbarFlashDecision.PublishNow)
+		TaskbarFlashDecision decision = _flashDedup.FlashObserved(app, hint, now, toastMirrorActive);
+		if (decision == TaskbarFlashDecision.PublishNow)
 			PublishFlashAlert(app, hint);
+		else if (decision == TaskbarFlashDecision.WaitForToast)
+			_flashPollTarget = _windowsFeed.RequestFreshPoll(now);
+	}
+
+	private void PublishPendingFlashAlerts(IReadOnlyList<PendingFlashAlert> pending)
+	{
+		foreach (PendingFlashAlert alert in pending)
+			PublishFlashAlert(alert.App, alert.Hint);
 	}
 
 	private void PublishFlashAlert(TaskbarFlashApp app, string? hint)
