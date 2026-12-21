@@ -14,6 +14,7 @@ using Glimbar.Scene;
 using Glimbar.Services.Integrations;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
+using SkiaSharp;
 
 namespace Glimbar.App.Features.Notifications;
 
@@ -28,6 +29,7 @@ internal sealed partial class NotificationCoordinator
 	private readonly Lock _windowsAppsGate = new();
 	private readonly Dictionary<string, string> _windowsApps = new(StringComparer.OrdinalIgnoreCase);
 	private readonly TaskbarFlashNoticeRules _flashRules = new();
+	private readonly TaskbarFlashDeduplicator _flashDedup = new();
 	private readonly ConcurrentQueue<string> _flashImages = new();
 	private readonly ConcurrentQueue<MirrorDismissal> _mirrorDismissals = new();
 	private readonly HashSet<string> _ignoredAgentToastKeys = new(StringComparer.Ordinal);
@@ -136,6 +138,7 @@ internal sealed partial class NotificationCoordinator
 		if (active)
 		{
 			_windowsMirror.Reset();
+			_flashDedup.Reset();
 			_mirroredRecords.Clear();
 			_takeoverRetained.Clear();
 			_windowsFeed.Reset();
@@ -171,6 +174,7 @@ internal sealed partial class NotificationCoordinator
 			return;
 		}
 		DisposeFlashWatcher();
+		_flashDedup.ClearPending();
 		while (_flashImages.TryDequeue(out _))
 		{
 		}
@@ -217,6 +221,7 @@ internal sealed partial class NotificationCoordinator
 	{
 		_flashActiveState = false;
 		DisposeFlashWatcher();
+		_flashDedup.Reset();
 		_takeoverDesired = false;
 		RestoreTakeoverFocusAssist();
 	}
@@ -291,41 +296,43 @@ internal sealed partial class NotificationCoordinator
 			bool forcePoll = Interlocked.Exchange(ref _windowsForcePoll, 0) != 0;
 			if (allowed)
 				_windowsFeed.RequestPoll(now, forcePoll);
+			if (allowed && _windowsFeed.HasSnapshot)
+			{
+				(IReadOnlyList<SystemNotificationRecord> snapshot, int version) = _windowsFeed.ReadSnapshot();
+				snapshot = DropConnectedAgentToasts(snapshot);
+				IReadOnlyList<string> blocked = settings.WindowsNotificationBlockedApps;
+				RemoveBlockedFlashAlerts(blocked);
+				if (!SameList(blocked, _summaryBlocked))
+				{
+					_summaryBlocked = CopyList(blocked);
+					_summaryVersion = -1;
+				}
+				if (version != _summaryVersion || _summaryDirty)
+				{
+					UpdateSummary(snapshot, blocked);
+					_summaryVersion = version;
+					_summaryDirty = false;
+					WindowsNotificationsChanged?.Invoke();
+				}
+				if (wanted)
+				{
+					if (!SameList(blocked, _mirrorAppliedBlocked) || version != _mirrorAppliedVersion)
+					{
+						_mirrorAppliedBlocked = CopyList(blocked);
+						_mirrorAppliedVersion = version;
+						ApplyWindowsSnapshot(snapshot, blocked);
+					}
+					bool hide = settings.WindowsNotificationHideBody;
+					if (hide != _mirrorHideBody)
+					{
+						_mirrorHideBody = hide;
+						RefreshMirroredItems();
+					}
+				}
+			}
+			// Toasts are applied first so a pending flash coalesces with one that arrived in this tick.
 			if (flashWanted)
-				TickTaskbarFlashes(now);
-			if (!allowed || !_windowsFeed.HasSnapshot)
-				return;
-
-			(IReadOnlyList<SystemNotificationRecord> snapshot, int version) = _windowsFeed.ReadSnapshot();
-			snapshot = DropConnectedAgentToasts(snapshot);
-			IReadOnlyList<string> blocked = settings.WindowsNotificationBlockedApps;
-			RemoveBlockedFlashAlerts(blocked);
-			if (!SameList(blocked, _summaryBlocked))
-			{
-				_summaryBlocked = CopyList(blocked);
-				_summaryVersion = -1;
-			}
-			if (version != _summaryVersion || _summaryDirty)
-			{
-				UpdateSummary(snapshot, blocked);
-				_summaryVersion = version;
-				_summaryDirty = false;
-				WindowsNotificationsChanged?.Invoke();
-			}
-			if (!wanted)
-				return;
-			if (!SameList(blocked, _mirrorAppliedBlocked) || version != _mirrorAppliedVersion)
-			{
-				_mirrorAppliedBlocked = CopyList(blocked);
-				_mirrorAppliedVersion = version;
-				ApplyWindowsSnapshot(snapshot, blocked);
-			}
-			bool hide = settings.WindowsNotificationHideBody;
-			if (hide != _mirrorHideBody)
-			{
-				_mirrorHideBody = hide;
-				RefreshMirroredItems();
-			}
+				TickTaskbarFlashes(now, allowed && wanted);
 		}
 		catch (Exception exception)
 		{
@@ -445,6 +452,7 @@ internal sealed partial class NotificationCoordinator
 					_summaryDirty = true;
 				}
 				_noticeQueue.Upsert(BuildMirroredItem(change.Record), CreateOpenAction(change.Record));
+				NoteWindowsToast(change.Record);
 				break;
 			default:
 				_mirroredRecords[key] = change.Record;
@@ -452,6 +460,7 @@ internal sealed partial class NotificationCoordinator
 				Action action = CreateOpenAction(change.Record);
 				if (!_noticeQueue.Upsert(item, action))
 					break;
+				NoteWindowsToast(change.Record);
 				AppLogger.Log("Windows notifications: mirrored a new toast");
 				hudAllowed ??= WindowsAlertHudAllowed(NotificationSourceKind.System);
 				if (hudAllowed == true)
@@ -469,6 +478,15 @@ internal sealed partial class NotificationCoordinator
 			}
 		}
 		ScrubActiveHud();
+	}
+
+	private void NoteWindowsToast(SystemNotificationRecord record)
+	{
+		TaskbarFlashApp app = TaskbarFlashApps.ClassifyToast(record.AppUserModelId, record.AppName);
+		if (app == TaskbarFlashApp.None)
+			return;
+		if (_flashDedup.ToastObserved(app, _uptimeStopwatch.Elapsed.TotalSeconds))
+			AppLogger.Log($"Windows notifications: dropped the pending new-message alert for {app} because a Windows toast arrived");
 	}
 
 	private void RetainAfterTakeoverRemoval(string key, SystemNotificationRecord record)
@@ -614,7 +632,7 @@ internal sealed partial class NotificationCoordinator
 			_settingsStore.Current.NotificationsInFullscreen,
 			AllIslandsHidden());
 
-	private void TickTaskbarFlashes(double now)
+	private void TickTaskbarFlashes(double now, bool toastMirrorActive)
 	{
 		IReadOnlyList<TaskWindow>? windows = _taskbarWindows?.Invoke();
 		if (windows is not null)
@@ -623,27 +641,44 @@ internal sealed partial class NotificationCoordinator
 			{
 			}
 			var flashing = new List<TaskbarFlashApp>();
+			var hints = new Dictionary<TaskbarFlashApp, string>();
 			foreach (TaskWindow window in windows)
 			{
 				if (!window.IsFlashing)
 					continue;
 				TaskbarFlashApp app = TaskbarFlashApps.Classify(window.AppKey);
 				if (app != TaskbarFlashApp.None)
+				{
 					flashing.Add(app);
+					if (!string.IsNullOrWhiteSpace(window.AppKey))
+						hints.TryAdd(app, window.AppKey);
+				}
 			}
 			foreach (TaskbarFlashApp app in _flashRules.Observe(flashing, now))
-				PublishFlashAlert(app);
-			return;
+				ObserveTaskbarFlash(app, hints.GetValueOrDefault(app), now, toastMirrorActive);
 		}
-		while (_flashImages.TryDequeue(out string? image))
+		else
 		{
-			TaskbarFlashApp app = TaskbarFlashApps.Classify(image);
-			if (app != TaskbarFlashApp.None && _flashRules.ObserveHook(app, now))
-				PublishFlashAlert(app);
+			while (_flashImages.TryDequeue(out string? image))
+			{
+				TaskbarFlashApp app = TaskbarFlashApps.Classify(image);
+				if (app != TaskbarFlashApp.None && _flashRules.ObserveHook(app, now))
+					ObserveTaskbarFlash(app, image, now, toastMirrorActive);
+			}
 		}
+		foreach (PendingFlashAlert alert in _flashDedup.TakeDue(now))
+			PublishFlashAlert(alert.App, alert.Hint);
 	}
 
-	private void PublishFlashAlert(TaskbarFlashApp app)
+	private void ObserveTaskbarFlash(TaskbarFlashApp app, string? hint, double now, bool toastMirrorActive)
+	{
+		if (TaskbarFlashApps.IsBlocked(app, _settingsStore.Current.WindowsNotificationBlockedApps))
+			return;
+		if (_flashDedup.FlashObserved(app, hint, now, toastMirrorActive) == TaskbarFlashDecision.PublishNow)
+			PublishFlashAlert(app, hint);
+	}
+
+	private void PublishFlashAlert(TaskbarFlashApp app, string? hint)
 	{
 		if (TaskbarFlashApps.IsBlocked(app, _settingsStore.Current.WindowsNotificationBlockedApps))
 			return;
@@ -651,7 +686,7 @@ internal sealed partial class NotificationCoordinator
 		string appName = GlimbarLocalization.Translate(identity);
 		string body = GlimbarLocalization.Translate("New message");
 		uint sequence = unchecked((uint)Interlocked.Increment(ref _flashSequence));
-		NotificationItem item = new NotificationItem(0u, appName, "", appName, body, null, NoticeGlyph.Message, null, "", "")
+		NotificationItem item = new NotificationItem(0u, appName, "", appName, body, LoadFlashIcon(app, hint), NoticeGlyph.Message, null, "", "")
 		{
 			Source = NotificationSourceKind.AppAlert,
 			SourceKey = NotificationSourceKeys.ForAppAlert(TaskbarFlashApps.IdentityKey(app), sequence)
@@ -662,6 +697,18 @@ internal sealed partial class NotificationCoordinator
 			return;
 		EnqueueHudNotice(item, null, true);
 		_hud.Show(HudKind.Notification, _hudSeconds, "");
+	}
+
+	private static SKImage? LoadFlashIcon(TaskbarFlashApp app, string? hint)
+	{
+		if (!string.IsNullOrWhiteSpace(hint) && SystemNotificationIconResolver.LoadIcon(hint) is { } hinted)
+			return hinted;
+		foreach (string processName in TaskbarFlashApps.ProcessNames(app))
+		{
+			if (SystemNotificationIconResolver.LoadIcon(processName) is { } icon)
+				return icon;
+		}
+		return null;
 	}
 
 	private static bool SameList(IReadOnlyList<string> left, IReadOnlyList<string> right)

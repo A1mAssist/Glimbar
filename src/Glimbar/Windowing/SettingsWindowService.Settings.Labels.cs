@@ -225,7 +225,7 @@ internal sealed partial class SettingsWindowService
 			"Show only the app and title in island pop-ups and the notification list, without the message text.",
 			"Windows' own notification center still shows the full text.");
 		public static readonly SettingText TaskbarFlashAlerts = new("New message alerts",
-			"Show a short \"new message\" alert when WeChat, WeCom, Feishu or DingTalk flashes on the taskbar.",
+			"Show a short \"new message\" alert when a chat app flashes on the taskbar, such as WeChat, Telegram, WhatsApp, Discord or Slack.",
 			"Reads only whether the taskbar button is flashing. Chat messages are never read, and notification access is not needed.");
 		public static readonly SettingText WindowsNotificationApps = new("Apps that can notify you",
 			"Switch off an app to hide its mirrored Windows notifications and new-message alerts.");

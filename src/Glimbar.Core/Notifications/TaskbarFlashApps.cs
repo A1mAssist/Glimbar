@@ -9,11 +9,53 @@ public enum TaskbarFlashApp
 	WeChat,
 	WeCom,
 	Feishu,
-	DingTalk
+	DingTalk,
+	WhatsApp,
+	Telegram,
+	Discord,
+	Slack,
+	Signal,
+	Messenger,
+	Teams,
+	Line,
+	Viber,
+	Zalo,
+	KakaoTalk,
+	Element
 }
 
 public static class TaskbarFlashApps
 {
+	private sealed record Definition(
+		TaskbarFlashApp App,
+		string DisplayNameKey,
+		string IdentityKey,
+		string[] ExecutableNames,
+		string[] IdentityFragments,
+		string[] ExactIdentifiers);
+
+	private static readonly Definition[] Definitions =
+	[
+		new(TaskbarFlashApp.WeChat, "WeChat", "wechat", ["Weixin", "WeChat"], ["weixin", "wechat"], ["微信"]),
+		new(TaskbarFlashApp.WeCom, "WeCom", "wecom", ["WXWork", "WeCom"], ["wxwork", "wecom"], ["企业微信"]),
+		new(TaskbarFlashApp.Feishu, "Feishu", "feishu", ["Feishu", "Lark"], ["feishu", "lark"], ["飞书"]),
+		new(TaskbarFlashApp.DingTalk, "DingTalk", "dingtalk", ["DingTalk", "DingTalkLauncher", "Dingding"], ["dingtalk", "dingding"], ["钉钉"]),
+		new(TaskbarFlashApp.WhatsApp, "WhatsApp", "whatsapp", ["WhatsApp.Root", "WhatsApp"], ["whatsapp"], []),
+		new(TaskbarFlashApp.Telegram, "Telegram", "telegram", ["Telegram"], ["telegram"], []),
+		new(TaskbarFlashApp.Discord, "Discord", "discord", ["Discord", "DiscordPTB", "DiscordCanary"], ["discord"], []),
+		new(TaskbarFlashApp.Slack, "Slack", "slack", ["Slack"], ["slack"], []),
+		new(TaskbarFlashApp.Signal, "Signal", "signal", ["Signal"], ["signal"], []),
+		new(TaskbarFlashApp.Messenger, "Messenger", "messenger", ["Messenger"], ["messenger"], []),
+		new(TaskbarFlashApp.Teams, "Microsoft Teams", "teams", ["ms-teams", "Teams"], ["msteams", "ms-teams", "microsoft teams"], ["teams"]),
+		new(TaskbarFlashApp.Line, "LINE", "line", ["LINE"], ["linecorp", "line-desktop", "line_desktop", "naver.line"], ["line"]),
+		new(TaskbarFlashApp.Viber, "Viber", "viber", ["Viber"], ["viber"], []),
+		new(TaskbarFlashApp.Zalo, "Zalo", "zalo", ["Zalo"], ["zalo"], []),
+		new(TaskbarFlashApp.KakaoTalk, "KakaoTalk", "kakaotalk", ["KakaoTalk"], ["kakaotalk"], []),
+		new(TaskbarFlashApp.Element, "Element", "element", ["Element"], ["element.io", "im.riot", "element-desktop", "element_desktop"], ["element"])
+	];
+
+	private static readonly Dictionary<string, TaskbarFlashApp> ExecutableIndex = BuildExecutableIndex();
+
 	public static TaskbarFlashApp Classify(string? appKeyOrPath)
 	{
 		if (string.IsNullOrWhiteSpace(appKeyOrPath))
@@ -24,55 +66,40 @@ public static class TaskbarFlashApps
 		if (slash >= 0 && slash < value.Length - 1)
 			file = value[(slash + 1)..];
 		if (file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+			return ExecutableIndex.TryGetValue(file, out TaskbarFlashApp executableApp) ? executableApp : TaskbarFlashApp.None;
+
+		string lower = value.ToLowerInvariant();
+		foreach (Definition definition in Definitions)
 		{
-			switch (file.ToLowerInvariant())
+			foreach (string exact in definition.ExactIdentifiers)
 			{
-			case "wechat.exe":
-			case "weixin.exe":
-				return TaskbarFlashApp.WeChat;
-			case "wxwork.exe":
-			case "wecom.exe":
-				return TaskbarFlashApp.WeCom;
-			case "feishu.exe":
-			case "lark.exe":
-				return TaskbarFlashApp.Feishu;
-			case "dingtalk.exe":
-			case "dingtalklauncher.exe":
-			case "dingding.exe":
-				return TaskbarFlashApp.DingTalk;
-			default:
-				return TaskbarFlashApp.None;
+				if (lower == exact)
+					return definition.App;
 			}
 		}
-		string lower = value.ToLowerInvariant();
-		if (lower.Contains("wxwork", StringComparison.Ordinal) || lower.Contains("wecom", StringComparison.Ordinal))
-			return TaskbarFlashApp.WeCom;
-		if (lower.Contains("dingtalk", StringComparison.Ordinal) || lower.Contains("dingding", StringComparison.Ordinal))
-			return TaskbarFlashApp.DingTalk;
-		if (lower.Contains("feishu", StringComparison.Ordinal) || lower.Contains("lark", StringComparison.Ordinal))
-			return TaskbarFlashApp.Feishu;
-		if (lower.Contains("weixin", StringComparison.Ordinal) || lower.Contains("wechat", StringComparison.Ordinal))
-			return TaskbarFlashApp.WeChat;
+		foreach (Definition definition in Definitions)
+		{
+			foreach (string fragment in definition.IdentityFragments)
+			{
+				if (lower.Contains(fragment, StringComparison.Ordinal))
+					return definition.App;
+			}
+		}
 		return TaskbarFlashApp.None;
 	}
 
-	public static string DisplayNameKey(TaskbarFlashApp app) => app switch
+	public static TaskbarFlashApp ClassifyToast(string? appUserModelId, string? appName)
 	{
-		TaskbarFlashApp.WeChat => "WeChat",
-		TaskbarFlashApp.WeCom => "WeCom",
-		TaskbarFlashApp.Feishu => "Feishu",
-		TaskbarFlashApp.DingTalk => "DingTalk",
-		_ => ""
-	};
+		TaskbarFlashApp app = Classify(appUserModelId);
+		return app != TaskbarFlashApp.None ? app : Classify(appName);
+	}
 
-	public static string IdentityKey(TaskbarFlashApp app) => app switch
-	{
-		TaskbarFlashApp.WeChat => "wechat",
-		TaskbarFlashApp.WeCom => "wecom",
-		TaskbarFlashApp.Feishu => "feishu",
-		TaskbarFlashApp.DingTalk => "dingtalk",
-		_ => ""
-	};
+	public static string DisplayNameKey(TaskbarFlashApp app) => Find(app)?.DisplayNameKey ?? "";
+
+	public static string IdentityKey(TaskbarFlashApp app) => Find(app)?.IdentityKey ?? "";
+
+	/// <summary>Executable names (without extension) that a running flash-alert app may use, for icon lookup.</summary>
+	public static IReadOnlyList<string> ProcessNames(TaskbarFlashApp app) => Find(app)?.ExecutableNames ?? [];
 
 	/// <summary>Reuses the Windows notification block list: any entry that names the app (exe, path or AUMID) blocks its flash alert.</summary>
 	public static bool IsBlocked(TaskbarFlashApp app, IReadOnlyCollection<string>? blockedApps)
@@ -83,5 +110,24 @@ public static class TaskbarFlashApps
 			if (!string.IsNullOrWhiteSpace(entry) && Classify(entry) == app)
 				return true;
 		return false;
+	}
+
+	private static Definition? Find(TaskbarFlashApp app)
+	{
+		if (app == TaskbarFlashApp.None)
+			return null;
+		foreach (Definition definition in Definitions)
+			if (definition.App == app)
+				return definition;
+		return null;
+	}
+
+	private static Dictionary<string, TaskbarFlashApp> BuildExecutableIndex()
+	{
+		var index = new Dictionary<string, TaskbarFlashApp>(StringComparer.OrdinalIgnoreCase);
+		foreach (Definition definition in Definitions)
+			foreach (string executableName in definition.ExecutableNames)
+				index[executableName + ".exe"] = definition.App;
+		return index;
 	}
 }
