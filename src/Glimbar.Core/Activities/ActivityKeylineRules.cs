@@ -7,8 +7,7 @@ public enum ActivityKeylineTone
 	Accent,
 	Success,
 	Warning,
-	Danger,
-	Working
+	Danger
 }
 
 public static class ActivityKeylineRules
@@ -34,7 +33,7 @@ public static class ActivityKeylineRules
 			IslandActivity.Export => ActivityKeylineTone.Accent,
 			IslandActivity.Agent => agentError ? ActivityKeylineTone.Danger
 				: agentWaiting ? ActivityKeylineTone.Warning
-				: agentWorking ? ActivityKeylineTone.Working
+				: agentWorking ? ActivityKeylineTone.Accent
 				: agentDone ? ActivityKeylineTone.Success
 				: ActivityKeylineTone.Neutral,
 			_ => ActivityKeylineTone.None

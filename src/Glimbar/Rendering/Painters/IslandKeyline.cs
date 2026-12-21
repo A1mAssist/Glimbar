@@ -80,7 +80,6 @@ internal static class IslandKeyline
 			ActivityKeylineTone.Success => SuccessColor,
 			ActivityKeylineTone.Warning => IslandPaintColors.WaitingAmber,
 			ActivityKeylineTone.Danger => DangerColor,
-			ActivityKeylineTone.Working => IslandPaintColors.WorkingCyan,
 			_ => theme.Accent
 		}).WithAlpha((byte)(TintAlpha * edgeStrength));
 		// Opening washes the accent back to the neutral keyline; closing restores it.
