@@ -115,5 +115,8 @@ internal enum GlimbarIcon
 	LogOut,
 	PinyinInput,
 	EnglishInput,
-	InputMethod
+	InputMethod,
+	ShieldCheck,
+	Unpin,
+	CloseLarge
 }

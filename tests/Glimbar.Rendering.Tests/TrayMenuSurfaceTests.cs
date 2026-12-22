@@ -2,6 +2,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Glimbar.App;
+using Glimbar.App.Features.Taskbar;
+using Glimbar.Core.Taskbar.Model;
+using Glimbar.Scene;
 using Glimbar.Windowing;
 using Xunit;
 
@@ -9,6 +12,24 @@ namespace Glimbar.Tests;
 
 public sealed class TrayMenuSurfaceTests
 {
+	[Fact]
+	public void AppMenuIconsFollowTheAvailableActionsAndPinState()
+	{
+		const string path = @"C:\Apps\Editor.exe";
+		var window = new TaskWindow(1, "editor", "Editor", true, false, false);
+		var app = new TaskbarApp("editor", "Editor", path, [window], false);
+		var running = TaskbarMenuCoordinator.BuildTaskbarAppMenuItems(app, path);
+		Assert.Equal(new GlimbarIcon?[] {
+			GlimbarIcon.AppWindow, GlimbarIcon.ShieldCheck, GlimbarIcon.Folder, GlimbarIcon.Pin,
+			null, GlimbarIcon.CloseLarge, GlimbarIcon.Square
+		}, running.Select(item => item.Icon));
+		Assert.True(running[4].IsSeparator);
+
+		var pinned = app with { IsPinned = true, Windows = [], LaunchPath = @"shell:AppsFolder\Example!App" };
+		var closed = TaskbarMenuCoordinator.BuildTaskbarAppMenuItems(pinned, pinned.LaunchPath);
+		Assert.Equal(new GlimbarIcon?[] { GlimbarIcon.ExternalLink, GlimbarIcon.Unpin }, closed.Select(item => item.Icon));
+	}
+
 	[Fact]
 	public void PopupSurfaceIsTransparentAndAnimatesTheWholeCard()
 	{

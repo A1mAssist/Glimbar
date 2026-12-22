@@ -1,3 +1,5 @@
+using Glimbar.Scene;
+
 namespace Glimbar.Platform.Interop;
 
 internal sealed record TrayMenuItem
@@ -16,9 +18,12 @@ internal sealed record TrayMenuItem
 
 	public bool HasSubmenu { get; set; }
 
+	public GlimbarIcon? Icon { get; }
+
 	public static readonly TrayMenuItem Separator = new TrayMenuItem(0, "");
 
-	public TrayMenuItem(int id, string text, bool? @checked = null, bool enabled = true, string? shortcut = null, bool hasSubmenu = false)
+	public TrayMenuItem(int id, string text, bool? @checked = null, bool enabled = true, string? shortcut = null,
+		bool hasSubmenu = false, GlimbarIcon? icon = null)
 	{
 		this.Id = id;
 		this.Text = text;
@@ -27,6 +32,7 @@ internal sealed record TrayMenuItem
 		this.Enabled = enabled;
 		this.Shortcut = shortcut ?? "";
 		this.HasSubmenu = hasSubmenu;
+		this.Icon = icon;
 	}
 
 	public bool IsSeparator => Text.Length == 0;

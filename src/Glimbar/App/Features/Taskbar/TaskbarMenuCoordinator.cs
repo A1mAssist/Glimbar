@@ -162,19 +162,21 @@ internal sealed class TaskbarMenuCoordinator
 		var items = new List<TrayMenuItem>();
 		if (path != null)
 		{
-			items.Add(new TrayMenuItem(TaskbarAppOpen, GlimbarLocalization.Translate(app.IsRunning ? "New window" : "Open")));
+			items.Add(new TrayMenuItem(TaskbarAppOpen, GlimbarLocalization.Translate(app.IsRunning ? "New window" : "Open"),
+				icon: app.IsRunning ? GlimbarIcon.AppWindow : GlimbarIcon.ExternalLink));
 			if (LaunchTargetClassifier.CanRunAsAdministrator(path))
-				items.Add(new TrayMenuItem(TaskbarAppRunAsAdmin, GlimbarLocalization.Translate("Run as administrator")));
+				items.Add(new TrayMenuItem(TaskbarAppRunAsAdmin, GlimbarLocalization.Translate("Run as administrator"), icon: GlimbarIcon.ShieldCheck));
 			if (AppTargetResolver.IsResolvableTarget(path))
-				items.Add(new TrayMenuItem(TaskbarAppReveal, GlimbarLocalization.Translate("Open file location")));
+				items.Add(new TrayMenuItem(TaskbarAppReveal, GlimbarLocalization.Translate("Open file location"), icon: GlimbarIcon.Folder));
 		}
 		items.Add(new TrayMenuItem(TaskbarAppTogglePin, GlimbarLocalization.Translate(app.IsPinned ? "Unpin from taskbar" : "Pin to taskbar"),
-			enabled: app.IsPinned || path != null));
+			enabled: app.IsPinned || path != null, icon: app.IsPinned ? GlimbarIcon.Unpin : GlimbarIcon.Pin));
 		if (app.IsRunning)
 		{
 			items.Add(TrayMenuItem.Separator);
-			items.Add(new TrayMenuItem(TaskbarAppClose, GlimbarLocalization.Translate(app.Windows.Count > 1 ? "Close all windows" : "Close window")));
-			items.Add(new TrayMenuItem(TaskbarAppEndTask, GlimbarLocalization.Translate("End task")));
+			items.Add(new TrayMenuItem(TaskbarAppClose, GlimbarLocalization.Translate(app.Windows.Count > 1 ? "Close all windows" : "Close window"),
+				icon: GlimbarIcon.CloseLarge));
+			items.Add(new TrayMenuItem(TaskbarAppEndTask, GlimbarLocalization.Translate("End task"), icon: GlimbarIcon.Square));
 		}
 		return items;
 	}

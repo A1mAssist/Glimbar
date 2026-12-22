@@ -240,6 +240,17 @@ internal sealed class TrayMenuService
 			Grid.SetColumn(checkMark, 2);
 			content.Children.Add(checkMark);
 		}
+		if (item.Icon is { } glyph)
+		{
+			var icon = _controls.CreateGlimbarIconShape(glyph, 16.0,
+				item.Enabled ? _theme.SecondaryTextBrush : _theme.MutedTextBrush, filled: glyph == GlimbarIcon.Square);
+			icon.Margin = new Thickness(0, 0, 9, 0);
+			icon.RenderTransform = menuButton.TextOffset;
+			icon.IsHitTestVisible = false;
+			Grid.SetColumn(icon, content.ColumnDefinitions.Count);
+			content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+			content.Children.Add(icon);
+		}
 		int textColumn = content.ColumnDefinitions.Count;
 		content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
 		Grid.SetColumn(accentBar, 0);
