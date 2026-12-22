@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.App;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Media.NetEase;
 using SkiaSharp;
 using Windows.Foundation;
 using Windows.Media.Control;
@@ -41,6 +42,10 @@ public sealed partial class MediaSession : IDisposable
 	private GlobalSystemMediaTransportControlsSessionManager? _sessionManager;
 
 	private volatile GlobalSystemMediaTransportControlsSession? _currentSession;
+
+	private readonly NetEaseMediaSource _netease;
+
+	private volatile bool _neteaseFallbackSelected;
 
 	private PlayHistory _playHistory = PlayHistory.Empty;
 
@@ -88,7 +93,7 @@ public sealed partial class MediaSession : IDisposable
 
 	private CancellationTokenSource? _artworkLoadStop;
 
-	private GlobalSystemMediaTransportControlsSession? _artworkLoadSession;
+	private object? _artworkLoadOwner;
 
 	private int _artworkLoadVersion;
 
@@ -174,7 +179,11 @@ public sealed partial class MediaSession : IDisposable
 
 	public MediaSession() : this(TimeProvider.System) { }
 
-	internal MediaSession(TimeProvider clock) => _clock = clock;
+	internal MediaSession(TimeProvider clock)
+	{
+		_clock = clock;
+		_netease = new NetEaseMediaSource(clock);
+	}
 
 	public async Task InitializeAsync()
 	{
@@ -182,6 +191,8 @@ public sealed partial class MediaSession : IDisposable
 		lock (_attachedSessions)
 		{
 			if (_disposed || _monitorTask != null) return;
+			_netease.Changed += OnNeteaseChanged;
+			_netease.Start();
 			_currentSessionPollTimer ??= _clock.CreateTimer(
 				static state => ((MediaSession)state!).PollCurrentSession(),
 				this, _currentSessionPollInterval, _currentSessionPollInterval);
@@ -304,20 +315,36 @@ public sealed partial class MediaSession : IDisposable
 
 	public void TogglePlayPause()
 	{
+		bool netease = _neteaseFallbackSelected;
 		int version = BeginOptimisticPlayPause();
 		Action? refused = version == 0 ? null : () => RestorePlaybackAfterRefused(version);
 		Action? accepted = version == 0 ? null : () => ExtendOptimisticPlayback(version);
+		if (netease)
+		{
+			RunNeteaseCommand(NetEaseMediaCommand.TogglePlayPause, refused, accepted);
+			return;
+		}
 		RunSessionCommand((GlobalSystemMediaTransportControlsSession session) => session.TryTogglePlayPauseAsync(),
 			refused: refused, accepted: accepted);
 	}
 
 	public void SkipNext()
 	{
+		if (_neteaseFallbackSelected)
+		{
+			SkipNeteaseTrack(next: true);
+			return;
+		}
 		SkipTrack((GlobalSystemMediaTransportControlsSession session) => session.TrySkipNextAsync());
 	}
 
 	public void SkipPrevious()
 	{
+		if (_neteaseFallbackSelected)
+		{
+			SkipNeteaseTrack(next: false);
+			return;
+		}
 		SkipTrack((GlobalSystemMediaTransportControlsSession session) => session.TrySkipPreviousAsync());
 	}
 
@@ -668,17 +695,37 @@ public sealed partial class MediaSession : IDisposable
 		catch (Exception error) { AppLogger.Log("Media unsubscribe failed: " + error.Message); }
 	}
 
-	private void SetCurrentSession(GlobalSystemMediaTransportControlsSession? session)
+	private void SetCurrentSource(GlobalSystemMediaTransportControlsSession? session, bool useNetease)
 	{
+		bool fallback = useNetease && session is null;
+		if (fallback)
+		{
+			lock (_snapshotLock)
+			{
+				if (_disposed) return;
+				_neteaseFallbackSelected = true;
+				_currentSession = null;
+			}
+			PublishNeteaseSnapshot(_clock.GetUtcNow());
+			return;
+		}
+		bool schedule = false;
 		lock (_snapshotLock)
 		{
 			if (_disposed) return;
-			if (session is null || !ReferenceEquals(session, _currentSession) || !ReferenceEquals(session, _snapshotSession))
+			if (_neteaseFallbackSelected || session is null ||
+				!ReferenceEquals(session, _currentSession) || !ReferenceEquals(session, _snapshotSession))
 			{
+				_neteaseFallbackSelected = false;
 				_currentSession = session;
-				ScheduleRefresh(invalidateCurrent: true);
-				return;
+				schedule = true;
 			}
+		}
+		if (schedule)
+		{
+			ResetNeteaseArtworkState();
+			ScheduleRefresh(invalidateCurrent: true);
+			return;
 		}
 		RefreshSnapshot();
 	}
@@ -726,6 +773,8 @@ public sealed partial class MediaSession : IDisposable
 			_currentSessionPollTimer = null;
 		}
 		_monitorStop.Cancel();
+		_netease.Changed -= OnNeteaseChanged;
+		_netease.Dispose();
 		lock (_refreshGate)
 		{
 			_refreshStop?.Cancel();

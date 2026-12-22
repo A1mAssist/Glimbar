@@ -5,12 +5,15 @@ using System.Threading.Tasks;
 using Glimbar.App;
 using Glimbar.Core.Media;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Media.NetEase;
 using Windows.Media.Control;
 
 namespace Glimbar.Services.Integrations;
 
 public sealed partial class MediaSession
 {
+	private readonly record struct SourceCandidate(GlobalSystemMediaTransportControlsSession? Session, bool UseNetease, SessionFacts Facts);
+
 	public void SetSourceFilter(string mode, IReadOnlyList<string> apps)
 	{
 		MediaSourceFilter nextFilter = new MediaSourceFilter(AppDisplayNameMap.NormalizeFilterMode(mode), apps);
@@ -48,20 +51,23 @@ public sealed partial class MediaSession
 		{
 			// Select the exact wrappers that own the playback and timeline handlers.
 			IReadOnlyList<GlobalSystemMediaTransportControlsSession> sessions = _attachedSessions;
-			if (sessions.Count == 0)
-			{
-				LogSessionChanges(Array.Empty<SessionSeen>(), Array.Empty<SessionSeen>(), null);
-				SetCurrentSession(null);
-				return;
-			}
 			if (_demoTitleFilter.Length > 0)
 			{
-				SetCurrentSession(FindDemoSession(sessions));
+				SetCurrentSource(FindDemoSession(sessions), false);
 				return;
 			}
 			MediaSourceFilter filter = _sourceFilter;
-			List<GlobalSystemMediaTransportControlsSession> candidates = new List<GlobalSystemMediaTransportControlsSession>(sessions.Count);
+			List<SourceCandidate> candidates = new List<SourceCandidate>(sessions.Count + 1);
 			List<SessionSeen> excluded = new List<SessionSeen>();
+			NetEasePlaybackSnapshot? netease = _netease.GetSnapshot(_clock.GetUtcNow());
+			if (netease is not null)
+			{
+				lock (_seenAppIds)
+				{
+					_seenAppIds.Add(NetEaseMediaSource.AppId);
+				}
+			}
+			bool useNetease = netease is not null;
 			foreach (GlobalSystemMediaTransportControlsSession session in sessions)
 			{
 				string appId = session.SourceAppUserModelId ?? "";
@@ -72,19 +78,33 @@ public sealed partial class MediaSession
 						_seenAppIds.Add(appId);
 					}
 				}
-				if (AppDisplayNameMap.MatchesFilter(filter.Mode, filter.Apps, appId))
+				SessionFacts sessionFacts = ReadSessionFacts(session);
+				if (!AppDisplayNameMap.MatchesFilter(filter.Mode, filter.Apps, appId))
 				{
-					candidates.Add(session);
+					excluded.Add(new SessionSeen(appId, sessionFacts.State));
+				}
+				else if (!(useNetease && NetEaseMediaSource.IsNetEaseAppId(appId)))
+				{
+					candidates.Add(new SourceCandidate(session, false, sessionFacts));
+				}
+			}
+			if (useNetease)
+			{
+				PlaybackState state = netease!.IsPlaying ? PlaybackState.Playing : PlaybackState.Paused;
+				SessionFacts fallbackFacts = new SessionFacts(NetEaseMediaSource.AppId, state, netease.Duration > TimeSpan.Zero, true, true);
+				if (AppDisplayNameMap.MatchesFilter(filter.Mode, filter.Apps, NetEaseMediaSource.AppId))
+				{
+					candidates.Add(new SourceCandidate(null, true, fallbackFacts));
 				}
 				else
 				{
-					excluded.Add(new SessionSeen(appId, ReadSessionFacts(session).State));
+					excluded.Add(new SessionSeen(NetEaseMediaSource.AppId, state));
 				}
 			}
 			if (candidates.Count == 0)
 			{
 				LogSessionChanges(Array.Empty<SessionSeen>(), excluded, null);
-				SetCurrentSession(null);
+				SetCurrentSource(null, false);
 				return;
 			}
 			string currentAppId;
@@ -96,18 +116,28 @@ public sealed partial class MediaSession
 			{
 				currentAppId = "";
 			}
+			string preferredAppId = useNetease && NetEaseMediaSource.IsNetEaseAppId(currentAppId)
+				? NetEaseMediaSource.AppId : currentAppId;
 			SessionFacts[] facts = new SessionFacts[candidates.Count];
 			for (int index = 0; index < candidates.Count; index++)
 			{
-				facts[index] = ReadSessionFacts(candidates[index]);
+				facts[index] = candidates[index].Facts;
 			}
 			DateTime utcNow = DateTime.UtcNow;
-			PlayHistory history = _playHistory.Update(facts, currentAppId, utcNow);
+			PlayHistory history = _playHistory.Update(facts, preferredAppId, utcNow);
 			_playHistory = history;
-			int selectedIndex = SessionPicker.Select(facts, currentAppId, history.Last, history.GetResumeAppId(utcNow));
+			int selectedIndex = SessionPicker.Select(facts, preferredAppId, history.Last, history.GetResumeAppId(utcNow));
 			var included = facts.Select(fact => new SessionSeen(fact.Id, fact.State)).ToList();
 			LogSessionChanges(included.AsReadOnly(), excluded, (selectedIndex >= 0) ? facts[selectedIndex].Id : null);
-			SetCurrentSession((selectedIndex >= 0) ? candidates[selectedIndex] : null);
+			if (selectedIndex >= 0)
+			{
+				SourceCandidate selected = candidates[selectedIndex];
+				SetCurrentSource(selected.Session, selected.UseNetease);
+			}
+			else
+			{
+				SetCurrentSource(null, false);
+			}
 		}
 		catch (Exception exception)
 		{

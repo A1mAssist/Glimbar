@@ -21,6 +21,7 @@ public static class AppDisplayNameMap
 		["brave"] = "Brave",
 		["vlc"] = "VLC",
 		["foobar2000"] = "foobar2000",
+		["cloudmusic"] = "NetEase Cloud Music",
 		["microsoft.zunemusic"] = "Media Player",
 		["microsoft.zunevideo"] = "Movies & TV",
 		["applemusic"] = "Apple Music"

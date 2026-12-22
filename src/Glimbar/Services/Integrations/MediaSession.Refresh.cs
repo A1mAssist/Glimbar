@@ -37,6 +37,11 @@ public sealed partial class MediaSession
 		{
 			return;
 		}
+		if (_neteaseFallbackSelected)
+		{
+			PublishNeteaseSnapshot(_clock.GetUtcNow());
+			return;
+		}
 		GlobalSystemMediaTransportControlsSession? session = _currentSession;
 		if (session is null)
 		{
@@ -147,6 +152,11 @@ public sealed partial class MediaSession
 		{
 			return;
 		}
+		if (_neteaseFallbackSelected)
+		{
+			ScheduleNeteasePublish();
+			return;
+		}
 		if (invalidateCurrent) Interlocked.Increment(ref _refreshGeneration);
 		if (refreshArtwork)
 		{
@@ -205,6 +215,10 @@ public sealed partial class MediaSession
 	private async Task RefreshSnapshotAsync(CancellationToken token)
 	{
 		int refreshGeneration = Volatile.Read(ref _refreshGeneration);
+		if (_neteaseFallbackSelected)
+		{
+			return;
+		}
 		try
 		{
 			GlobalSystemMediaTransportControlsSession? session = _currentSession;
@@ -212,7 +226,7 @@ public sealed partial class MediaSession
 			{
 				lock (_snapshotLock)
 				{
-					if (_disposed || _currentSession != null ||
+					if (_disposed || _currentSession != null || _neteaseFallbackSelected ||
 						!RefreshResultIsCurrent(refreshGeneration, Volatile.Read(ref _refreshGeneration), token.IsCancellationRequested)) return;
 					foreach (var timer in _trackRetries) timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
 					_errorRetry?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -343,12 +357,25 @@ public sealed partial class MediaSession
 		string album,
 		int artworkRefreshVersion)
 	{
+		StartArtworkLoad((object)session, token => ReadThumbnailBytes(thumbnail, token),
+			appId, title, artist, album, artworkRefreshVersion);
+	}
+
+	private void StartArtworkLoad(
+		object owner,
+		Func<CancellationToken, Task<byte[]?>> readArtwork,
+		string appId,
+		string title,
+		string artist,
+		string album,
+		int artworkRefreshVersion)
+	{
 		CancellationTokenSource stop;
 		lock (_artworkLoadLock)
 		{
 			if (_disposed) return;
 			if (_artworkLoadRunning && _artworkLoadVersion == artworkRefreshVersion &&
-				ReferenceEquals(_artworkLoadSession, session) &&
+				ReferenceEquals(_artworkLoadOwner, owner) &&
 				_artworkLoadAppId == appId && _artworkLoadTitle == title &&
 				_artworkLoadArtist == artist && _artworkLoadAlbum == album)
 			{
@@ -358,7 +385,7 @@ public sealed partial class MediaSession
 			stop = new CancellationTokenSource();
 			_artworkLoadStop = stop;
 			_artworkLoadVersion = artworkRefreshVersion;
-			_artworkLoadSession = session;
+			_artworkLoadOwner = owner;
 			_artworkLoadRunning = true;
 			_artworkLoadAppId = appId;
 			_artworkLoadTitle = title;
@@ -372,8 +399,12 @@ public sealed partial class MediaSession
 			bool notify = false;
 			try
 			{
-				byte[]? artwork = await ReadThumbnailBytes(thumbnail, stop.Token).ConfigureAwait(false);
-				if (stop.IsCancellationRequested || _disposed || !ReferenceEquals(session, _currentSession)) return;
+				byte[]? artwork = await readArtwork(stop.Token).ConfigureAwait(false);
+				if (stop.IsCancellationRequested || _disposed) return;
+				lock (_snapshotLock)
+				{
+					if (!IsArtworkOwnerCurrent(owner)) return;
+				}
 				if (artwork is not null)
 				{
 					artwork = VideoThumbnailExtractor.GetOrRequestThumbnail(appId, title, artwork,
@@ -386,7 +417,7 @@ public sealed partial class MediaSession
 					if (artworkChanged) decoded = DecodeThumbnail(artwork);
 					lock (_snapshotLock)
 					{
-						if (!ArtworkTargetCurrent(session, appId, title, artist, album, stop)) return;
+						if (!ArtworkTargetCurrent(owner, appId, title, artist, album, stop)) return;
 						if (artworkChanged)
 						{
 							StoreArtwork(decoded, artwork);
@@ -394,6 +425,14 @@ public sealed partial class MediaSession
 						}
 						Snapshot = Snapshot with { ArtworkVersion = _artworkVersion, ArtworkPending = false };
 						Volatile.Write(ref _artworkRefreshSeen, artworkRefreshVersion);
+						if (owner is NetEaseArtworkRequest netEaseRequest)
+						{
+							_neteaseArtworkLoadedUrl = netEaseRequest.Url;
+							if (_neteaseArtworkInFlightUrl == netEaseRequest.Url)
+							{
+								_neteaseArtworkInFlightUrl = "";
+							}
+						}
 						snapshotUpdated = true;
 					}
 				}
@@ -401,9 +440,10 @@ public sealed partial class MediaSession
 				{
 					lock (_snapshotLock)
 					{
-						if (!ArtworkTargetCurrent(session, appId, title, artist, album, stop)) return;
+						if (!ArtworkTargetCurrent(owner, appId, title, artist, album, stop)) return;
 						if (!ArtworkMatches(ArtworkBytes, null)) StoreArtwork(null, null);
 						Snapshot = Snapshot with { ArtworkVersion = _artworkVersion, ArtworkPending = false };
+						ClearNeteaseArtworkRequest(owner);
 						snapshotUpdated = true;
 					}
 					Volatile.Write(ref _artworkRetryNotBefore,
@@ -421,9 +461,10 @@ public sealed partial class MediaSession
 				AppLogger.Log("Thumbnail refresh failed: " + exception.Message);
 				lock (_snapshotLock)
 				{
-					if (!ArtworkTargetCurrent(session, appId, title, artist, album, stop)) return;
+					if (!ArtworkTargetCurrent(owner, appId, title, artist, album, stop)) return;
 					if (!ArtworkMatches(ArtworkBytes, null)) StoreArtwork(null, null);
 					Snapshot = Snapshot with { ArtworkVersion = _artworkVersion, ArtworkPending = false };
+					ClearNeteaseArtworkRequest(owner);
 					snapshotUpdated = true;
 				}
 				Volatile.Write(ref _artworkRetryNotBefore,
@@ -439,7 +480,7 @@ public sealed partial class MediaSession
 					if (ReferenceEquals(_artworkLoadStop, stop))
 					{
 						_artworkLoadStop = null;
-						_artworkLoadSession = null;
+						_artworkLoadOwner = null;
 						_artworkLoadRunning = false;
 						_artworkLoadAppId = "";
 						_artworkLoadTitle = "";
@@ -464,15 +505,36 @@ public sealed partial class MediaSession
 	}
 
 	private bool ArtworkTargetCurrent(
-		GlobalSystemMediaTransportControlsSession session,
+		object owner,
 		string appId,
 		string title,
 		string artist,
 		string album,
 		CancellationTokenSource stop) =>
-		!_disposed && !stop.IsCancellationRequested && ReferenceEquals(session, _currentSession) &&
+		!_disposed && !stop.IsCancellationRequested && IsArtworkOwnerCurrent(owner) &&
 		Snapshot.HasSession && Snapshot.AppId == appId && Snapshot.Title == title &&
 		Snapshot.Artist == artist && Snapshot.Album == album;
+
+	private bool IsArtworkOwnerCurrent(object owner)
+	{
+		if (owner is GlobalSystemMediaTransportControlsSession session)
+		{
+			return !_neteaseFallbackSelected && ReferenceEquals(session, _currentSession);
+		}
+		if (owner is NetEaseArtworkRequest netEaseRequest)
+		{
+			return _neteaseFallbackSelected && _neteaseArtworkInFlightUrl == netEaseRequest.Url;
+		}
+		return false;
+	}
+
+	private void ClearNeteaseArtworkRequest(object owner)
+	{
+		if (owner is NetEaseArtworkRequest netEaseRequest && _neteaseArtworkInFlightUrl == netEaseRequest.Url)
+		{
+			_neteaseArtworkInFlightUrl = "";
+		}
+	}
 
 	private void MarkRefreshFailure()
 	{

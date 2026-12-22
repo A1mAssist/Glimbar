@@ -76,6 +76,10 @@ Microsoft.Windows.SDK.NET and WinRT.Runtime
 Velopack 1.2.161
   Copyright (c) Velopack Ltd. All rights reserved.
 
+Daozai (xiaotang-daozai), NetEase Cloud Music local-log playback compatibility
+  https://github.com/Renly1994/xiaotang-daozai
+  Copyright (c) 2026 小唐的Token and Daozai contributors.
+
 Vortice.Direct2D1 3.8.3
 Vortice.Direct3D11 3.8.3
 Vortice.Direct3D12 3.8.3
