@@ -29,6 +29,7 @@ internal sealed class HudPainter(
 	private readonly LiveActivitiesPainter _liveActivities = liveActivities;
 	private SKPathBuilder? _bluetoothIconBuilder;
 	private readonly VolumeGlyphTransition _volumeGlyph = new();
+	private float _displayedLevel = float.NaN;
 	private double _sparkleStartedAt = double.NegativeInfinity;
 	private bool _wasSparkling;
 
@@ -92,14 +93,20 @@ internal sealed class HudPainter(
 		}
 	}
 
-	private void DrawLevelHud(SKCanvas canvas, SKRect bounds, float opacity, GlimbarIcon icon, float level)
+	private void DrawLevelHud(SKCanvas canvas, SKRect bounds, float opacity, GlimbarIcon icon, float target,
+		VolumeGlyphTransition? volumeGlyph = null)
 	{
-		DrawLevelHud(canvas, bounds, opacity, icon, level, null);
-	}
+		float level = float.IsNaN(_displayedLevel) || _renderingWidget || _displayedLevel == target
+			? target : EaseIndicator(_displayedLevel, target);
+		if (MathF.Abs(level - target) > 0.001f)
+		{
+			RequestAnimationFrameIfMotionEnabled();
+			RequestRedraw();
+		}
+		else
+			level = target;
+		_displayedLevel = level;
 
-	private void DrawLevelHud(SKCanvas canvas, SKRect bounds, float opacity, GlimbarIcon icon, float level,
-		VolumeGlyphTransition? volumeGlyph)
-	{
 		if (Side is IslandSide.Left or IslandSide.Right && bounds.Height > bounds.Width)
 		{
 			DrawSideLevelHud(canvas, bounds, opacity, icon, level, volumeGlyph);
@@ -381,9 +388,11 @@ internal sealed class HudPainter(
 		DrawText(canvas, EllipsizeText($"rgb({color.R},{color.G},{color.B})", _captionFont, bounds.Right - 22f - labelWidth - textLeft), textLeft, midY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
 	}
 
-	internal void UpdateSparkleStart(float hudProgress, HudContent hud)
+	internal void UpdateAnimation(float hudProgress, HudKind kind)
 	{
-		bool sparkling = hudProgress > 0.05f && hud.Kind is HudKind.TimerDone or HudKind.Reminder;
+		if (hudProgress <= 0.001f || kind is not (HudKind.Volume or HudKind.Brightness))
+			_displayedLevel = float.NaN;
+		bool sparkling = hudProgress > 0.05f && kind is HudKind.TimerDone or HudKind.Reminder;
 		if (sparkling && !_wasSparkling)
 		{
 			_sparkleStartedAt = _animationClock;

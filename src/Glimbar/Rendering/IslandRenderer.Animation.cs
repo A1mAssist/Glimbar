@@ -1,7 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
 using Glimbar.Scene;
-using SkiaSharp;
 
 namespace Glimbar.Rendering;
 
@@ -53,25 +52,6 @@ public sealed partial class IslandRenderer
 	private static bool IsAnimationPending(float current, float target)
 	{
 		return MathF.Abs(current - target) > 0.004f;
-	}
-
-	private static SKColor EaseColorTowardsTarget(SKColor color, SKColor target, float amount)
-	{
-		return new SKColor(EaseColorChannel(color.Red, target.Red, amount), EaseColorChannel(color.Green, target.Green, amount), EaseColorChannel(color.Blue, target.Blue, amount), EaseColorChannel(color.Alpha, target.Alpha, amount));
-	}
-
-	private static byte EaseColorChannel(byte current, byte target, float amount)
-	{
-		if (current == target)
-		{
-			return target;
-		}
-		int next = (int)MathF.Round((float)(int)current + (float)(target - current) * amount);
-		if (next == current)
-		{
-			next += Math.Sign(target - current);
-		}
-		return (byte)Math.Clamp(next, 0, 255);
 	}
 
 	private float AnimateScrollOffset(ref float currentValue, float targetValue)

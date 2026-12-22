@@ -61,6 +61,7 @@ internal sealed class CompanionPainter(
 	private IslandActivity _previousSlotCompanion = IslandActivity.None;
 	private double _slotMorphStartedAt = double.NegativeInfinity;
 	private bool _slotMorphWaiting;
+	private SKColor? _agentKeylineColor;
 	private SKRect _companionRestBounds;
 	private SKPoint _companionTuckPoint;
 	private SKRect _companionVisualBounds;
@@ -135,12 +136,38 @@ internal sealed class CompanionPainter(
 		_slotCompanionShown = state.CompanionActivity;
 		_previousSlotPrimary = IslandActivity.None;
 		_previousSlotCompanion = IslandActivity.None;
+		_agentKeylineColor = null;
 		_slotMorphStartedAt = double.NegativeInfinity;
 		_slotMorphWaiting = false;
 		_activityRevision = state.ActivityRevision;
 		_companionRestBounds = default;
 		_companionTuckPoint = default;
 		ResetHit();
+	}
+
+	// Both slots show the same lead. Advance its tint only once, even during a swap.
+	internal SKColor? UpdateAgentKeyline(in AgentsPanelState panel)
+	{
+		if (PrimaryShown != IslandActivity.Agent && CompanionShown != IslandActivity.Agent)
+		{
+			if (_agentKeylineColor.HasValue && GetSlotMorphProgress() >= 0.999f)
+				_agentKeylineColor = null;
+			return _agentKeylineColor;
+		}
+		if (panel.Lead is not { } lead)
+			return _agentKeylineColor = null;
+
+		SKColor target = _agents.GetAvatarColor(lead);
+		if (ReduceMotion || _agentKeylineColor is not { } current || current == target)
+			return _agentKeylineColor = target;
+
+		_agentKeylineColor = EaseColorTowardsTarget(current, target, EaseIndicator(0f, 1f));
+		if (_agentKeylineColor != target)
+		{
+			RequestAnimationFrameIfMotionEnabled();
+			RequestRedraw();
+		}
+		return _agentKeylineColor;
 	}
 
 	internal void AdvanceAnimation(FrameState state)
@@ -407,8 +434,9 @@ internal sealed class CompanionPainter(
 				}
 
 				float edgeStrength = Context.GetGlassEdgeStrength(bounds);
-				_edgePaint.Color = IslandKeyline.ResolveDisplayed(Theme, useGlass, surface == IslandSurface.Theme && Theme.LightSurface, edgeStrength, expansion, content,
-					oldActivity, newActivity, oldActivity != IslandActivity.None && oldActivity != newActivity, GetSlotMorphProgress());
+				var keyline = new IslandKeyline(Theme, useGlass, surface == IslandSurface.Theme && Theme.LightSurface, edgeStrength, expansion, _agentKeylineColor);
+				_edgePaint.Color = keyline.ResolveDisplayed(content, oldActivity, newActivity,
+					oldActivity != IslandActivity.None && oldActivity != newActivity, GetSlotMorphProgress());
 				_edgePaint.StrokeWidth = IslandKeyline.StrokeWidth;
 				SKRect edgeBounds = SKRect.Inflate(bounds, -IslandKeyline.Inset, -IslandKeyline.Inset);
 				SKPath edgePath = GetOrCreateCompanionPath(ref _companionEdgePath, ref _companionEdgePathKey, edgeBounds, MathF.Max(0f, radius - IslandKeyline.Inset));

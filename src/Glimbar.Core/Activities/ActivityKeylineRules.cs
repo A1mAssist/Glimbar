@@ -7,7 +7,8 @@ public enum ActivityKeylineTone
 	Accent,
 	Success,
 	Warning,
-	Danger
+	Danger,
+	AgentBrand
 }
 
 public static class ActivityKeylineRules
@@ -16,11 +17,7 @@ public static class ActivityKeylineRules
 		IslandActivity activity,
 		bool timerOnBreak = false,
 		bool callMuted = false,
-		bool downloadStalled = false,
-		bool agentWaiting = false,
-		bool agentError = false,
-		bool agentWorking = false,
-		bool agentDone = false)
+		bool downloadStalled = false)
 	{
 		return activity switch
 		{
@@ -31,11 +28,7 @@ public static class ActivityKeylineRules
 			IslandActivity.Recording => ActivityKeylineTone.Danger,
 			IslandActivity.Download => downloadStalled ? ActivityKeylineTone.Warning : ActivityKeylineTone.Accent,
 			IslandActivity.Export => ActivityKeylineTone.Accent,
-			IslandActivity.Agent => agentError ? ActivityKeylineTone.Danger
-				: agentWaiting ? ActivityKeylineTone.Warning
-				: agentWorking ? ActivityKeylineTone.Accent
-				: agentDone ? ActivityKeylineTone.Success
-				: ActivityKeylineTone.Neutral,
+			IslandActivity.Agent => ActivityKeylineTone.AgentBrand,
 			_ => ActivityKeylineTone.None
 		};
 	}

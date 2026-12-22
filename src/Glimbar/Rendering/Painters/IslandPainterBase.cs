@@ -90,6 +90,23 @@ internal abstract class IslandPainterBase(IIslandPaintContext context)
 	protected float EaseValueTowardsTarget(float current, float target, float rate, float deltaSeconds) =>
 		Context.EaseValueTowardsTarget(current, target, rate, deltaSeconds);
 	protected bool IsAnimationPending(float current, float target) => Context.IsAnimationPending(current, target);
+	// Don't spend the whole transition on the first frame after an idle interval.
+	protected float EaseIndicator(float current, float target) =>
+		EaseValueTowardsTarget(current, target, 18f, MathF.Min(_frameDeltaSeconds, 1f / 30f));
+	protected static SKColor EaseColorTowardsTarget(SKColor color, SKColor target, float amount) =>
+		new(EaseColorChannel(color.Red, target.Red, amount), EaseColorChannel(color.Green, target.Green, amount),
+			EaseColorChannel(color.Blue, target.Blue, amount), EaseColorChannel(color.Alpha, target.Alpha, amount));
+
+	private static byte EaseColorChannel(byte current, byte target, float amount)
+	{
+		if (current == target)
+			return current;
+		int next = (int)MathF.Round(current + (target - current) * amount);
+		if (next == current)
+			next += Math.Sign(target - current);
+		return (byte)Math.Clamp(next, 0, 255);
+	}
+
 	protected Hit PressedHit => Context.PressedHit;
 	protected void DrawText(SKCanvas canvas, string text, float x, float y, SKTextAlign alignment, SKFont font, SKPaint paint) =>
 		Context.DrawText(canvas, text, x, y, alignment, font, paint);

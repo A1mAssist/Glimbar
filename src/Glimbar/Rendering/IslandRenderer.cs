@@ -691,8 +691,11 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 			CompanionActivity: controller.CompanionActivity,
 			ActivityRevision: controller.ActivityRevision);
 
-	internal void SyncCompanionWhileHidden(CardPanelController controller) =>
+	internal void SyncCompanionWhileHidden(CardPanelController controller)
+	{
 		_painters.Companion.SyncWhileHidden(CreateCompanionFrameState(controller));
+		_painters.Hud.UpdateAnimation(0f, default);
+	}
 
 	private void AdvanceCompanionAnimation(CardPanelController controller) =>
 		_painters.Companion.AdvanceAnimation(CreateCompanionFrameState(controller));

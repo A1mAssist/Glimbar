@@ -35,9 +35,11 @@ internal sealed partial class AgentsPainter
 		return (path, path.IsEmpty ? default : path.TightBounds);
 	}
 
+	internal SKColor GetAvatarColor(AgentSession session) => ResolveAgentColorForTheme(GetAgentSessionColor(session));
+
 	internal void DrawAgentAvatar(SKCanvas canvas, SKRect rect, AgentSession session, bool isCompact, float opacity, bool showCheck)
 	{
-		SKColor agentColor = ResolveAgentColorForTheme(GetAgentSessionColor(session));
+		SKColor agentColor = GetAvatarColor(session);
 		float cornerRadius = rect.Width * 0.3f;
 		float tileAlpha = 48f;
 		bool working = session.State == AgentState.Working;

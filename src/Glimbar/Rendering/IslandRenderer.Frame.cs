@@ -56,6 +56,7 @@ public sealed partial class IslandRenderer
 	private void DrawIslandFrame(SKCanvas canvas, float deviceScale, float stageWidth, CardPanelController controller, MediaSnapshot media, SKImage? artwork, HudContent hud, PanelContent content, DateTimeOffset now, double nowSeconds)
 	{
 		AdvanceCompanionAnimation(controller);
+		_painters.Hud.UpdateAnimation(controller.HudProgress, hud.Kind);
 		_painters.Media.RenderScale = deviceScale * MathF.Max(1f, OpenScale); canvas.Scale(deviceScale);
 		SKRect islandBounds = GetUnscaledIslandBounds(controller, stageWidth);
 		float presence = controller.Presence;
@@ -191,7 +192,6 @@ public sealed partial class IslandRenderer
 		{
 			DrawThemeAmbience(canvas, islandBounds, controller.Expansion, cornerRadius, coveredByAlbum);
 		}
-		_painters.Hud.UpdateSparkleStart(controller.HudProgress, hud);
 		if (controller.Mode == IslandMode.Overlay || (controller.Mode != IslandMode.Expanded && controller.OverlayActive && controller.HudProgress < 0.999f))
 		{
 			_painters.Overlay.Draw(canvas, islandBounds, controller.HudProgress, content, now, stageWidth - _metrics.StagePadding * 2f);
@@ -351,8 +351,9 @@ public sealed partial class IslandRenderer
 			return;
 		}
 		float edgeStrength = (useGlass ? (GetGlassEdgeStrength(islandBounds) * ((IsSideDocked() && IslandBackdrop is not null) ? 0.4f : 1f)) : 1f);
-		_edgePaint.Color = IslandKeyline.ResolveDisplayed(Theme, useGlass, _lightSurface, edgeStrength, controller.Expansion, content,
-			previousPrimary, shownPrimary, primaryTransition, slotMorph, IslandKeyline.NeutralWeight(hud.Kind, controller.HudProgress));
+		var keyline = new IslandKeyline(Theme, useGlass, _lightSurface, edgeStrength, controller.Expansion, _painters.Companion.UpdateAgentKeyline(content.Agents));
+		_edgePaint.Color = keyline.ResolveDisplayed(content, previousPrimary, shownPrimary, primaryTransition, slotMorph,
+			IslandKeyline.NeutralWeight(hud.Kind, controller.HudProgress));
 		_edgePaint.StrokeWidth = IslandKeyline.StrokeWidth;
 		SKRect innerBounds = SKRect.Inflate(pathBounds, -IslandKeyline.Inset, -IslandKeyline.Inset);
 		float innerRadius = MathF.Max(0f, cornerRadius - IslandKeyline.Inset);

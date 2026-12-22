@@ -30,9 +30,10 @@ public sealed class InputMethodIconTests
 	public void InputSwitchHudFadesAccentKeylineToNeutral()
 	{
 		ThemePalette theme = ThemePalette.Resolve("black", "white");
-		SKColor tinted = IslandKeyline.ResolveDisplayed(theme, false, false, 1f, 0f, PanelContent.Empty,
+		var keyline = new IslandKeyline(theme, false, false, 1f, 0f, null);
+		SKColor tinted = keyline.ResolveDisplayed(PanelContent.Empty,
 			IslandActivity.FocusTimer, IslandActivity.FocusTimer, false, 0f, 0f);
-		SKColor neutral = IslandKeyline.ResolveDisplayed(theme, false, false, 1f, 0f, PanelContent.Empty,
+		SKColor neutral = keyline.ResolveDisplayed(PanelContent.Empty,
 			IslandActivity.FocusTimer, IslandActivity.FocusTimer, false, 0f, 1f);
 
 		Assert.Equal(theme.Accent.WithAlpha(56), tinted);
