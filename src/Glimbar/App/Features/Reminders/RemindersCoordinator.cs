@@ -71,7 +71,16 @@ internal sealed class RemindersCoordinator : IDisposable
 
 	internal int WidgetColumnCount => _remindersExpanded ? 2 : WidgetArrangementBuilder.GetColumnCountForList(_widgets.GetEnabledWidgetTiles(_settingsCoordinator.Current));
 
-	internal void ApplyLayout() => _display.ForEachCardPanel(panel => panel.UpdateWidgetColumnCount(WidgetColumnCount));
+	internal void ApplyLayout()
+	{
+		int columns = WidgetColumnCount;
+		bool canShowStats = !_remindersExpanded && _widgets.GetEnabledWidgetTiles(_settingsCoordinator.Current).Contains(WidgetTiles.Stats);
+		_display.ForEachCardPanel(panel =>
+		{
+			if (!canShowStats) panel.SetStatsDetailsOpen(false);
+			panel.UpdateWidgetColumnCount(columns);
+		});
+	}
 
 	internal bool IsRevealingAt(double nowSeconds) => nowSeconds < Math.Min(_reminderDismissAt, _reminderRevealUntil);
 

@@ -200,7 +200,9 @@ public sealed class CardPanelController
 
 	public int ShelfRowCount { get; private set; }
 
-	public int WidgetColumnCount { get; private set; } = 2;
+	private int _widgetColumnCount = 2;
+	public int WidgetColumnCount => Mode == IslandMode.Expanded && StatsDetailsOpen ? 2 : _widgetColumnCount;
+	internal bool StatsDetailsOpen { get; private set; }
 
 	public float AnimationSpeedMultiplier { get; set; } = 1f;
 
@@ -377,6 +379,7 @@ public sealed class CardPanelController
 	{
 		if (CurrentPanel != panel)
 		{
+			StatsDetailsOpen = false;
 			CurrentPanel = panel;
 			if (Mode == IslandMode.Expanded)
 			{
@@ -727,11 +730,19 @@ public sealed class CardPanelController
 		}
 	}
 
+	internal void SetStatsDetailsOpen(bool open)
+	{
+		if (StatsDetailsOpen == open || Mode != IslandMode.Expanded || CurrentPanel != CardPanel.Widgets)
+			return;
+		StatsDetailsOpen = open;
+		ApplyMode(IslandMode.Expanded);
+	}
+
 	public void UpdateWidgetColumnCount(int columnCount)
 	{
-		if (WidgetColumnCount != columnCount)
+		if (_widgetColumnCount != columnCount)
 		{
-			WidgetColumnCount = columnCount;
+			_widgetColumnCount = columnCount;
 			if (Mode == IslandMode.Expanded && CurrentPanel == CardPanel.Widgets)
 			{
 				ApplyMode(IslandMode.Expanded);
@@ -889,6 +900,8 @@ public sealed class CardPanelController
 		bool preserveExplicitPanelSelection = _preservePanelSelectionOnExpansion;
 		if (enteringExpanded)
 		{
+			// Keep the last detail frame during collapse, but always reopen on the grid.
+			StatsDetailsOpen = false;
 			_restoreMediaPanelAfterCollapse = false;
 			if (!preserveExplicitPanelSelection || !IsPanelAvailable(CurrentPanel))
 			{

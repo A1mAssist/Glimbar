@@ -274,7 +274,7 @@ public sealed partial class IslandRenderer
 						DrawNoticePanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
 					case CardPanel.Widgets:
-						_painters.Widget.DrawWidgetsPanel(canvas, panelBounds, controller.ExpandedOpacity, content, now);
+						_painters.Widget.DrawWidgetsPanel(canvas, panelBounds, controller.ExpandedOpacity, content, now, controller.StatsDetailsOpen);
 						break;
 					case CardPanel.Call:
 						_painters.Calls.DrawCallPanel(canvas, panelBounds, controller.ExpandedOpacity, content);

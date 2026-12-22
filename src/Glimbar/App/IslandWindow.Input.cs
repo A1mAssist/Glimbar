@@ -208,7 +208,7 @@ internal sealed partial class IslandWindow
 					ControlListDragged?.Invoke(this, Renderer.ToPanelDistance(y - previous));
 				}
 				break;
-			case IslandHit.WidgetSettings or IslandHit.PhotoOpen when hit.Index > 0 && distance >= 8f:
+			case IslandHit.WidgetSettings or IslandHit.PhotoOpen or IslandHit.StatsOpen when hit.Index > 0 && distance >= 8f:
 				CancelPress();
 				WidgetDragStarted?.Invoke(this, (WidgetTiles)hit.Index);
 				break;

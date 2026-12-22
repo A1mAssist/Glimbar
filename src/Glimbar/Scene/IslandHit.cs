@@ -125,5 +125,7 @@ public enum IslandHit
 	ProxyScroll,
 	Companion,
 	NoticeRead,
-	NoticeSnooze
+	NoticeSnooze,
+	StatsOpen,
+	StatsBack
 }

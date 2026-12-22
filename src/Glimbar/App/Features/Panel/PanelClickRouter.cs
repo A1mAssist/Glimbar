@@ -50,6 +50,9 @@ internal sealed class PanelClickRouter(
 					resetProxyNodeList();
 				window.LogPanelAction($"a click turned it to the {window.PanelController.CurrentPanel} tab");
 				break;
+			case IslandHit.StatsOpen or IslandHit.StatsBack:
+				window.PanelController.SetStatsDetailsOpen(hit.Kind == IslandHit.StatsOpen);
+				break;
 			case IslandHit.WidgetSettings:
 				window.CloseUntilPointerLeaves();
 				openSettingsSection("Widgets", hit.Index == (int)WidgetTiles.Clock ? "Clock" : "Widgets");

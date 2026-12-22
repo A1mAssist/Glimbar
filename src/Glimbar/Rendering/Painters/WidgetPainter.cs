@@ -44,14 +44,27 @@ internal sealed partial class WidgetPainter(IIslandPaintContext context, IslandP
 		return _widgetArrangement;
 	}
 
-	internal void DrawWidgetsPanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, DateTimeOffset now)
+	internal void DrawWidgetsPanel(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, DateTimeOffset now, bool statsDetailsOpen)
 	{
 		if (content.Reminders.Open)
 		{
 			_painters.Reminders.DrawPanel(canvas, bounds, new SKRect(bounds.Left + 16f, bounds.Top + 28f, bounds.Right - 16f, bounds.Bottom - 12f), opacity, content.Reminders);
 			return;
 		}
-		float tickerHeight = ((content.Ticker.Count > 0 || content.TickerStatus.Length > 0) ? Context.Metrics.TickerStripHeight : 0f);
+		if (statsDetailsOpen)
+		{
+			var inset = SKRect.Create(bounds.Left + 16f, bounds.Top + 28f, bounds.Width - 32f, _metrics.WidgetsHeight - 40f);
+			_painters.Stats.Draw(canvas, inset, opacity, content, details: true);
+		}
+		else
+			DrawWidgetGrid(canvas, bounds, opacity, content, now);
+		if (content.Ticker.Count > 0 || content.TickerStatus.Length > 0)
+			_painters.Ticker.Draw(canvas, bounds, opacity, content);
+		_painters.FocusTimer.DrawCompletionConfetti(canvas, opacity);
+	}
+
+	private void DrawWidgetGrid(SKCanvas canvas, SKRect bounds, float opacity, PanelContent content, DateTimeOffset now)
+	{
 		WidgetArrangement arrangement = GetWidgetArrangement(content.Widgets, bounds);
 		SKPoint? pointer = GetPanelPointer();
 		if (_animationClock - _lastWidgetFrameAt > 0.5)
@@ -63,18 +76,14 @@ internal sealed partial class WidgetPainter(IIslandPaintContext context, IslandP
 		{
 			WidgetSlot slot = arrangement.Slots[i];
 			SKRect tileBounds = SKRect.Create(slot.Box.X, slot.Box.Y, slot.Box.Width, slot.Box.Height);
-			float hoverAlpha = GetHitAlpha(IslandHit.WidgetSettings, IsPointInRect(pointer, tileBounds), (int)slot.Tile);
+			var hit = slot.Tile == WidgetTiles.Stats ? IslandHit.StatsOpen : IslandHit.WidgetSettings;
+			float hoverAlpha = GetHitAlpha(hit, IsPointInRect(pointer, tileBounds), (int)slot.Tile);
 			_fillPaint.Color = _subtleWhite.WithAlpha((byte)((20f + 10f * hoverAlpha) * opacity));
 			DrawRoundRect(canvas, tileBounds, ScaleByPanelFactor(16f), _fillPaint);
-			RegisterHit(IslandHit.WidgetSettings, tileBounds, (int)slot.Tile);
+			RegisterHit(hit, tileBounds, (int)slot.Tile);
 			DrawWidgetContent(canvas, slot.Tile, tileBounds, opacity, content, now, pointer);
 		}
 		_painters.Reminders.DrawDial(canvas, arrangement.DialX, arrangement.DialY, opacity, content.Reminders);
-		if (tickerHeight > 0f)
-		{
-			_painters.Ticker.Draw(canvas, bounds, opacity, content);
-		}
-		_painters.FocusTimer.DrawCompletionConfetti(canvas, opacity);
 	}
 
 	private void DrawWidgetContent(SKCanvas canvas, WidgetTiles tile, SKRect bounds, float opacity, PanelContent content, DateTimeOffset now, SKPoint? pointer)
