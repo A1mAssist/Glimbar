@@ -272,6 +272,12 @@ public static class GridLayout
 			&& panel.Cards[card.Index].Picture.Contains(x, y);
 	}
 
+	public static int? HitTestPicture(PreviewPanel panel, float x, float y)
+	{
+		PreviewHit? hit = HitTest(panel, x, y);
+		return IsOverPicture(panel, hit, x, y) ? hit!.Value.Index : null;
+	}
+
 	private static float MeasureRows(IReadOnlyList<(float Width, float Height)> cards, int perRow, int shown = -1)
 	{
 		if (shown < 0) shown = cards.Count;

@@ -37,6 +37,7 @@ internal sealed class TaskbarPreviewCoordinator
 	private DisplayCoordinator _display = null!;
 
 	private readonly HysteresisLabel _hoverLabel = new();
+	private readonly Dictionary<nint, bool> _previewMinimized = new();
 	private TaskbarWindowPeek? _taskbarPreviewPeek;
 	private TaskbarPreviewController? _taskbarPreviewController;
 	private TaskbarThumbnailCache? _taskbarThumbnailCache;
@@ -72,6 +73,7 @@ internal sealed class TaskbarPreviewCoordinator
 		_uptimeStopwatch = uptimeStopwatch;
 		_islandWindows = islandWindows;
 		_postToMainThread = postToMainThread;
+		_taskbarPreviewPeek = new TaskbarWindowPeek();
 	}
 
 	internal void AttachDisplay(DisplayCoordinator display) => _display = display;
@@ -92,6 +94,7 @@ internal sealed class TaskbarPreviewCoordinator
 	{
 		try
 		{
+			_taskbarPreviewPeek?.Maintain();
 			if (!CanAttemptTaskbarPreview())
 			{
 				_hoverLabel.Reset();
@@ -110,7 +113,11 @@ internal sealed class TaskbarPreviewCoordinator
 			_taskbarThumbnailCache.Update(nowSeconds, _taskbarPreviewController?.IsOpenOrOnScreen() ?? false,
 				_display.HasVisibleFullscreenIsland() || _display.HasForegroundFullscreenContent());
 			if (_taskbarPreviewController?.ResetIfRendererLost() == true)
+			{
 				_activePreviewTarget = null;
+				_previewMinimized.Clear();
+				SetTaskbarPreviewHighlight(null, -1);
+			}
 
 			var hovered = GetHoveredPreviewTarget();
       if (hasOpenFlyout || _altTabRing.IsSelecting || _taskbarLayout.HasTaskbarDraggingPin())
@@ -147,7 +154,10 @@ internal sealed class TaskbarPreviewCoordinator
 		{
 			// Hysteresis can keep the previous key while the pointer moves between slots.
 			if (key != _activePreviewTarget?.Key)
+			{
+				_previewMinimized.Clear();
 				_activePreviewTarget = key == hovered?.Key ? hovered : null;
+			}
 			if (_activePreviewTarget != null && TryShowPreview(_activePreviewTarget))
 				return;
 
@@ -242,7 +252,7 @@ internal sealed class TaskbarPreviewCoordinator
 
 		var windows = app.Windows.Select(window => new PreviewWindow(window.Handle,
 			window.Title.Length > 0 ? window.Title : app.Name, window.IsActive,
-			TaskbarActivator.IsMinimized(window.Handle) || _taskbarPreviewPeek?.IsHoldingMinimized(window.Handle) == true)).ToList();
+			GetPreviewMinimized(window.Handle))).ToList();
     var media = _media.Session.Snapshot;
 		PreviewMediaControls? mediaControls = media.HasSession
 			&& MediaMatchesTaskbarApp(app.AppKey, media.AppId)
@@ -256,6 +266,20 @@ internal sealed class TaskbarPreviewCoordinator
 			scene.LargeIcons?.GetValueOrDefault(app.AppKey), GlimbarLocalization.CurrentLanguage.RightToLeft, mediaControls));
 		SetTaskbarPreviewHighlight(bar, appIndex);
 		return true;
+	}
+
+	private bool GetPreviewMinimized(nint handle)
+	{
+		if (_taskbarPreviewPeek is { } peek && peek.IsBusyWith(handle))
+		{
+			if (_previewMinimized.TryGetValue(handle, out bool known))
+				return known;
+			return peek.IsHoldingMinimized(handle) || peek.IsPendingMinimized(handle)
+				|| TaskbarActivator.IsMinimized(handle);
+		}
+		bool minimized = TaskbarActivator.IsMinimized(handle);
+		_previewMinimized[handle] = minimized;
+		return minimized;
 	}
 
 	internal static bool MediaMatchesTaskbarApp(string appKey, string mediaAppId)
@@ -308,7 +332,7 @@ internal sealed class TaskbarPreviewCoordinator
 
 	private TaskbarPreviewController CreateTaskbarPreviewController()
 	{
-		_taskbarPreviewPeek = new TaskbarWindowPeek();
+		_taskbarPreviewPeek ??= new TaskbarWindowPeek();
 		var preview = new TaskbarPreviewController
 		{
 			OnCloseRequested = () => Win32NativeApi.PostMessage(_islandWindows[0].Overlay.Handle, 16u, 0, 0)
@@ -320,14 +344,14 @@ internal sealed class TaskbarPreviewCoordinator
 		return preview;
 	}
 
-	private void HandlePreviewPeekWindowChanged(nint windowHandle)
+	private bool HandlePreviewPeekWindowChanged(nint windowHandle)
 	{
 		if (_taskbarPreviewPeek is not { } peek)
-			return;
+			return false;
 		var preview = _taskbarPreviewController;
 		if (windowHandle != 0)
 			preview?.BringOverlayToTop();
-		peek.SetTarget(windowHandle, preview?.OverlayHandle ?? 0);
+		return peek.SetTarget(windowHandle, preview?.OverlayHandle ?? 0);
 	}
 
 	private void HandlePreviewMediaControl(PreviewAction action)
@@ -350,6 +374,7 @@ internal sealed class TaskbarPreviewCoordinator
 	private void ClearTaskbarPreview(bool immediate)
 	{
 		_taskbarPreviewController?.HidePreview(immediate);
+		_previewMinimized.Clear();
 		if (_activePreviewTarget == null)
 			return;
 
@@ -376,6 +401,7 @@ internal sealed class TaskbarPreviewCoordinator
 	{
 		_hoverLabel.Reset();
 		_activePreviewTarget = null;
+		_previewMinimized.Clear();
 		_taskbarPreviewController?.Dispose();
 		_taskbarPreviewController = null;
 		_taskbarPreviewPeek?.Dispose();

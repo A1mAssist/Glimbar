@@ -56,7 +56,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 
 	public event Action<PreviewAction>? MediaControlRequested;
 
-	public event Action<nint>? PeekWindowChanged;
+	public Func<nint, bool>? PeekWindowChanged;
 
 	public Action? OnCloseRequested { get; set; }
 
@@ -121,6 +121,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 			_overlayWindow?.SetClickThrough(false);
 			_screenCapture?.SetPaused(false);
 			NeedsRedraw = true;
+			UpdatePeekWindow();
 		}
 	}
 
@@ -181,7 +182,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 	{
 		if (!_isOpen || !_isOnScreen || _request is not { } request)
 			return false;
-		return _pressedHit.HasValue || (Win32NativeApi.GetCursorPos(out PixelPoint point)
+		return (_pressedHit.HasValue && IsPrimaryButtonDown()) || (Win32NativeApi.GetCursorPos(out PixelPoint point)
 			&& IsOverPanelOrAnchor(request, _panelBounds, _scale, point.X, point.Y));
 	}
 
@@ -238,6 +239,19 @@ internal sealed class TaskbarPreviewController : IDisposable
 		if (!_isOpen && _isOnScreen && _fadeProgress <= 0f)
 		{
 			HideOverlay(nowSeconds);
+		}
+		if (_pressedHit.HasValue && !IsPrimaryButtonDown())
+		{
+			HandlePointerButton(pressed: false);
+		}
+		if (_isOpen && _isOnScreen && _overlayWindow != null)
+		{
+			// The cards move during the slide-in animation even when the pointer is still.
+			SetHoveredHit(HitTestCursor());
+		}
+		else
+		{
+			UpdatePeekWindow();
 		}
 		if (_isOpen && _isOnScreen && nowSeconds - _lastThumbnailUpdateSeconds >= ThumbnailRefreshIntervalSeconds)
 		{
@@ -409,10 +423,8 @@ internal sealed class TaskbarPreviewController : IDisposable
 		}
 		window.SetBounds(_panelBounds.Left, _panelBounds.Top, _panelBounds.Width, _panelBounds.Height);
 		_screenCapture?.SetBounds(_panelBounds.Left, _panelBounds.Top, _panelBounds.Width, _panelBounds.Height);
-		_hoveredHit = _pressedHit = null;
-		window.SetActivationEnabled(false);
-		UpdatePeekWindow();
-		// Relayout can happen while the pointer rests on a card; restore hover so peek re-arms.
+		_pressedHit = null;
+		// Update hover once against the new geometry; never bounce the active peek through zero.
 		SetHoveredHit(HitTestCursor());
 		_lastThumbnailUpdateSeconds = double.MinValue;
 		if (TaskbarActivator.LoopDebugEnabled)
@@ -574,6 +586,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 			window.HitTest = (x, y) => _isOpen && IsInsidePanel(x, y);
 			window.MouseMoved += UpdateHoverFromCursor;
 			window.MouseLeft += ClearHoverWhenNotPressed;
+			window.MouseCaptureLost += CancelPointerPress;
 			window.LeftButtonChanged += HandlePointerButton;
 			window.CloseRequested = () => OnCloseRequested?.Invoke();
 			renderer.Initialize(window.Handle, _panelBounds.Width, _panelBounds.Height);
@@ -635,6 +648,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 		window.SetVisible(true);
 		window.BringToTop();
 		_isOnScreen = true;
+		SetHoveredHit(HitTestCursor());
 		if (TaskbarActivator.LoopDebugEnabled)
 		{
 			AppLogger.Log("Taskbar previews: on screen");
@@ -664,6 +678,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 		_lastHiddenAtSeconds = nowSeconds;
 		_request = null;
 		_screenCapture?.SetPaused(true);
+		UpdatePeekWindow();
 	}
 
 	private void DisposeResources()
@@ -693,12 +708,30 @@ internal sealed class TaskbarPreviewController : IDisposable
 		_lastHiddenAtSeconds = double.MaxValue;
 	}
 
-	private bool IsInsidePanel(int x, int y) =>
-		x >= 0 && y >= 0 && x < _panelLayout.Width * _scale && y < _panelLayout.Height * _scale;
+	private bool IsInsidePanel(int x, int y) => IsInsidePanel(_panelLayout, _scale, _fadeProgress, x, y);
+
+	internal static bool IsInsidePanel(PreviewPanel panel, float scale, float fadeProgress, int x, int y)
+	{
+		float slide = TaskbarPreviewCardRenderer.GetSlideOffset(fadeProgress) * scale;
+		return x >= 0 && y >= slide && x < panel.Width * scale && y < (panel.Height * scale) + slide;
+	}
 
 	private PreviewHit? HitTestPoint(PixelPoint point)
 	{
 		return GridLayout.HitTest(_panelLayout, point.X / _scale, point.Y / _scale - TaskbarPreviewCardRenderer.GetSlideOffset(_fadeProgress));
+	}
+
+	internal static nint PickPeekHandle(PreviewPanel panel, IReadOnlyList<PreviewWindow>? windows, float scale,
+		float fadeProgress, int clientX, int clientY)
+	{
+		if (windows is null || scale <= 0f)
+			return 0;
+		float x = clientX / scale;
+		float y = clientY / scale - TaskbarPreviewCardRenderer.GetSlideOffset(fadeProgress);
+		int? index = GridLayout.HitTestPicture(panel, x, y);
+		return index is int picture && (uint)picture < (uint)windows.Count
+			? windows[picture].Handle
+			: 0;
 	}
 
 	private PreviewHit? HitTestCursor()
@@ -713,7 +746,6 @@ internal sealed class TaskbarPreviewController : IDisposable
 
 	private void SetHoveredHit(PreviewHit? hit)
 	{
-		_overlayWindow?.SetActivationEnabled(hit is { Action: PreviewAction.Card });
 		if (hit != _hoveredHit)
 		{
 			_hoveredHit = hit;
@@ -725,20 +757,16 @@ internal sealed class TaskbarPreviewController : IDisposable
 	private void UpdatePeekWindow()
 	{
 		nint handle = 0;
-		if (_isOpen && _hoveredHit is { } hit && _request is { } request && _overlayWindow is { } window
-			&& Win32NativeApi.GetCursorPos(out PixelPoint point)
-			&& (uint)hit.Index < (uint)request.Windows.Count)
+		if (_isOpen && _isOnScreen && _request is { } request && _overlayWindow is { } window
+			&& Win32NativeApi.GetCursorPos(out PixelPoint point))
 		{
 			Win32NativeApi.ScreenToClient(window.Handle, ref point);
-			float x = point.X / _scale;
-			float y = point.Y / _scale - TaskbarPreviewCardRenderer.GetSlideOffset(_fadeProgress);
-			if (GridLayout.IsOverPicture(_panelLayout, hit, x, y))
-				handle = request.Windows[hit.Index].Handle;
+			handle = PickPeekHandle(_panelLayout, request.Windows, _scale, _fadeProgress, point.X, point.Y);
 		}
 		if (handle == _peekTarget)
 			return;
-		_peekTarget = handle;
-		PeekWindowChanged?.Invoke(handle);
+		bool accepted = PeekWindowChanged?.Invoke(handle) ?? true;
+		_peekTarget = accepted ? handle : 0;
 	}
 
 	private void UpdateHoverFromCursor()
@@ -753,6 +781,17 @@ internal sealed class TaskbarPreviewController : IDisposable
 	{
 		if (_pressedHit is null) SetHoveredHit(null);
 	}
+
+	private void CancelPointerPress()
+	{
+		if (_pressedHit is null)
+			return;
+		_pressedHit = null;
+		SetHoveredHit(_isOpen ? HitTestCursor() : null);
+		NeedsRedraw = true;
+	}
+
+	private static bool IsPrimaryButtonDown() => (Win32NativeApi.GetAsyncKeyState(1) & 0x8000) != 0;
 
 	private void HandlePointerButton(bool pressed)
 	{
@@ -771,13 +810,11 @@ internal sealed class TaskbarPreviewController : IDisposable
 					: "no card";
 				AppLogger.Log($"Taskbar previews: button down on {target}, front now={TaskbarActivator.GetProcessName(Win32NativeApi.GetForegroundWindow())} 0x{Win32NativeApi.GetForegroundWindow():X}");
 			}
-			if (_pressedHit.HasValue) window.CaptureMouse();
 		}
 		else
 		{
 			var pressedHit = _pressedHit;
 			_pressedHit = null;
-			OverlayWindow.ReleaseMouseCapture();
 			var releasedHit = HitTestCursor();
 			SetHoveredHit(releasedHit);
 			if (pressedHit is { } hit && releasedHit == hit && hit.Index < request.Windows.Count)
