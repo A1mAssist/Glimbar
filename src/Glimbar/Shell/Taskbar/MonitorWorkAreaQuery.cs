@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using Glimbar.Platform.Interop;
 using Glimbar.Windowing;
+using SkiaSharp;
 
 namespace Glimbar.Shell.Taskbar;
 
@@ -22,63 +23,93 @@ internal static class MonitorWorkAreaQuery
 		public NativeRect _normalPosition;
 	}
 
-	private const int _extendedFrameBoundsAttribute = 9;
-
-	private const uint _restoreToMaximizedFlag = 2u;
+	private const uint RestoreToMaximized = 2;
+	private const long ToolWindow = 0x80;
 
 	public static (float Width, float Height) GetWorkAreaSize(nint hwnd, bool minimized = false)
 	{
 		if (minimized || Win32NativeApi.IsIconic(hwnd))
 		{
-			return GetMinimizedWindowSize(hwnd);
+			var restored = GetRestoredBounds(hwnd, sizeOnly: true);
+			return (restored.Width, restored.Height);
 		}
-		if (DwmGetWindowAttribute(hwnd, _extendedFrameBoundsAttribute, out var bounds, Marshal.SizeOf<NativeRect>()) == 0 && bounds.Width > 0 && bounds.Height > 0)
-		{
-			return (Width: bounds.Width, Height: bounds.Height);
-		}
-		if (!Win32NativeApi.GetWindowRect(hwnd, out NativeRect windowBounds))
-		{
-			return (Width: 0f, Height: 0f);
-		}
-		return (Width: Math.Max(1, windowBounds.Width), Height: Math.Max(1, windowBounds.Height));
+		if (TryGetFrame(hwnd, out var rect) || Win32NativeApi.GetWindowRect(hwnd, out rect))
+			return (Math.Max(1, rect.Width), Math.Max(1, rect.Height));
+		return default;
 	}
 
-	public static bool IsMinimizedOffscreen(nint hwnd)
+	public static bool IsMinimizedOffscreen(nint hwnd) =>
+		Win32NativeApi.IsIconic(hwnd) && (Win32NativeApi.GetWindowLongPtr(hwnd, -20) & ShellWin32Interop.WsExNoRedirectionBitmap) != 0;
+
+	private static bool TryGetFrame(nint hwnd, out NativeRect frame) =>
+		Win32NativeApi.DwmGetWindowAttributeRect(hwnd, ShellWin32Interop.DwmwaExtendedFrameBounds, out frame, Marshal.SizeOf<NativeRect>()) == 0
+		&& frame.Width > 0 && frame.Height > 0;
+
+	internal static SKRectI GetPeekBounds(nint hwnd, bool minimized, int sourceWidth, int sourceHeight)
 	{
-		if (Win32NativeApi.IsIconic(hwnd))
-		{
-			return ((ulong)Win32NativeApi.GetWindowLongPtr(hwnd, -20) & 0x200000uL) != 0;
-		}
-		return false;
+		if (minimized)
+			return FitSource(GetRestoredBounds(hwnd, sizeOnly: false), sourceWidth, sourceHeight, restored: true);
+		if (!Win32NativeApi.GetWindowRect(hwnd, out var rect) || rect.Width <= 0 || rect.Height <= 0)
+			return default;
+		// Some applications include invisible resize margins in their DWM surface, others do not.
+		if ((sourceWidth != rect.Width || sourceHeight != rect.Height) && TryGetFrame(hwnd, out var frame)
+			&& (sourceWidth == 0 || (sourceWidth == frame.Width && sourceHeight == frame.Height)))
+			rect = frame;
+		return FitSource(ToRect(rect), sourceWidth, sourceHeight);
 	}
 
-	private static (float Width, float Height) GetMinimizedWindowSize(nint hwnd)
+	internal static SKRectI FitSource(SKRectI bounds, int width, int height, bool restored = false)
 	{
-		var placement = new WorkAreaWindowPlacement
-		{
-			_length = (uint)Marshal.SizeOf<WorkAreaWindowPlacement>()
-		};
+		if (width <= 0 || height <= 0 || bounds.Width <= 0 || bounds.Height <= 0)
+			return bounds;
+		int dx = bounds.Width - width, dy = bounds.Height - height;
+		if (dx == 0 && dy == 0)
+			return bounds;
+		// Normal placement includes invisible resize margins. The bottom margin matches the sides;
+		// a standard caption has no top margin, while custom frames can have one.
+		if (restored && dx is >= 0 and <= DwmThumbnailSession.FrameSizeTolerance
+			&& dy is >= 0 and <= DwmThumbnailSession.FrameSizeTolerance)
+			return SKRectI.Create(bounds.Left + dx / 2, bounds.Top + Math.Max(0, dy - dx / 2), width, height);
+
+		// A monitor or DPI change can leave the last DWM frame at the previous aspect ratio.
+		double scale = Math.Min((double)bounds.Width / width, (double)bounds.Height / height);
+		int w = Math.Max(1, (int)Math.Round(width * scale));
+		int h = Math.Max(1, (int)Math.Round(height * scale));
+		return SKRectI.Create(bounds.Left + (bounds.Width - w) / 2, bounds.Top + (bounds.Height - h) / 2, w, h);
+	}
+
+	private static SKRectI GetRestoredBounds(nint hwnd, bool sizeOnly)
+	{
+		var placement = new WorkAreaWindowPlacement { _length = (uint)Marshal.SizeOf<WorkAreaWindowPlacement>() };
 		if (!GetWindowPlacement(hwnd, ref placement))
-		{
-			return (Width: 0f, Height: 0f);
-		}
-		if ((placement._flags & _restoreToMaximizedFlag) != 0)
-		{
-			MonitorInfo monitorInfo = new MonitorInfo
-			{
-				Size = (uint)Marshal.SizeOf<MonitorInfo>()
-			};
-			if (Win32NativeApi.GetMonitorInfo(Win32NativeApi.MonitorFromWindow(hwnd, 2u), ref monitorInfo) && monitorInfo.WorkArea.Width > 0)
-			{
-				return (Width: monitorInfo.WorkArea.Width, Height: monitorInfo.WorkArea.Height);
-			}
-		}
-		return (Width: Math.Max(1, placement._normalPosition.Width), Height: Math.Max(1, placement._normalPosition.Height));
+			return default;
+		var normal = ToRect(placement._normalPosition);
+		bool maximized = (placement._flags & RestoreToMaximized) != 0;
+		if (sizeOnly && !maximized)
+			return normal;
+		var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+		if (!Win32NativeApi.GetMonitorInfo(Win32NativeApi.MonitorFromWindow(hwnd, 2u), ref info))
+			return normal;
+		return RestoredBounds(normal, ToRect(info.Bounds), ToRect(info.WorkArea), maximized,
+			(Win32NativeApi.GetWindowLongPtr(hwnd, -20) & ToolWindow) != 0);
 	}
+
+	internal static SKRectI RestoredBounds(SKRectI normal, SKRectI monitor, SKRectI work, bool maximized, bool toolWindow)
+	{
+		if (work.Width <= 0 || work.Height <= 0)
+			return normal;
+		if (maximized)
+			return work;
+		// WINDOWPLACEMENT uses workspace coordinates except for tool windows.
+		if (!toolWindow)
+			normal.Offset(work.Left - monitor.Left, work.Top - monitor.Top);
+		if (SKRectI.Intersect(normal, monitor).IsEmpty)
+			return SKRectI.Create(work.Left, work.Top, normal.Width, normal.Height);
+		return normal;
+	}
+
+	private static SKRectI ToRect(NativeRect rect) => new(rect.Left, rect.Top, rect.Right, rect.Bottom);
 
 	[DllImport("user32.dll", EntryPoint = "GetWindowPlacement")]
 	private static extern bool GetWindowPlacement(nint hwnd, ref WorkAreaWindowPlacement placement);
-
-	[DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
-	private static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out NativeRect value, int valueSize);
 }

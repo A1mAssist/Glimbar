@@ -29,7 +29,7 @@ internal sealed class TaskbarThumbnailCache
 	private const int MinimumVisiblePercent = 2;
 	private const double ForegroundSettleSeconds = 0.7;
 	private const double ForegroundRefreshIntervalSeconds = 15.0;
-	private readonly Dictionary<nint, SKImage> _imagesByWindow = new();
+	private readonly Dictionary<nint, (uint Owner, SKImage Image)> _imagesByWindow = new();
 	private readonly List<nint> _windowOrder = new();
 	private readonly List<SKImage> _retiredImages = new();
 
@@ -53,7 +53,13 @@ internal sealed class TaskbarThumbnailCache
 
 	public SKImage? GetImage(nint hwnd)
 	{
-		return _imagesByWindow.GetValueOrDefault(hwnd);
+		if (!_imagesByWindow.TryGetValue(hwnd, out var cached))
+			return null;
+		if (Win32NativeApi.GetWindowThreadProcessId(hwnd, out var owner) != 0 && owner == cached.Owner)
+			return cached.Image;
+		// A reused HWND must not show another process's last frame.
+		Evict(hwnd);
+		return null;
 	}
 
 	public void Update(double nowSeconds, bool keepAlive, bool suppressForegroundCapture)
@@ -95,7 +101,7 @@ internal sealed class TaskbarThumbnailCache
 
 	public void RequestCapture(nint hwnd)
 	{
-		if (_disposed || hwnd == 0 || _imagesByWindow.ContainsKey(hwnd)
+		if (_disposed || hwnd == 0 || GetImage(hwnd) != null
 			|| Win32NativeApi.IsIconic(hwnd) || !Win32NativeApi.IsWindowVisible(hwnd)
 			|| Win32NativeApi.GetWindowThreadProcessId(hwnd, out var processId) == 0
 			|| processId == (uint)Environment.ProcessId)
@@ -147,10 +153,12 @@ internal sealed class TaskbarThumbnailCache
 	private void CaptureWindow(nint hwnd, bool foregroundOnly)
 	{
 		SKImage? picture = null;
+		uint owner = 0;
 		try
 		{
 			if ((!foregroundOnly || Win32NativeApi.GetForegroundWindow() == hwnd)
-				&& ShellWin32Interop.IsWindow(hwnd) && !Win32NativeApi.IsIconic(hwnd) && Win32NativeApi.IsWindowVisible(hwnd))
+				&& Win32NativeApi.GetWindowThreadProcessId(hwnd, out owner) != 0 && owner != (uint)Environment.ProcessId
+				&& !Win32NativeApi.IsIconic(hwnd) && Win32NativeApi.IsWindowVisible(hwnd))
 			{
 				picture = AltTabRingController.CaptureWindowImage(hwnd, CaptureMaxWidth, DwmThumbnailSession.FrameBorderInset);
 				if (picture != null && (AltTabRingController.IsNearlyUniformImage(picture) || IsMostlyBlankImage(picture)))
@@ -173,19 +181,13 @@ internal sealed class TaskbarThumbnailCache
 				StartNextCapture();
 				return;
 			}
-			if (_disposed)
+			if (_disposed || Win32NativeApi.GetWindowThreadProcessId(hwnd, out var current) == 0 || current != owner)
 			{
 				picture.Dispose();
 				StartNextCapture();
 				return;
 			}
-			if (!ShellWin32Interop.IsWindow(hwnd))
-			{
-				picture.Dispose();
-				StartNextCapture();
-				return;
-			}
-			Store(hwnd, picture);
+			Store(hwnd, owner, picture);
 			if (TaskbarActivator.LoopDebugEnabled)
 			{
 				AppLogger.Log($"Taskbar previews: kept a picture of 0x{hwnd:X} ({picture.Width}x{picture.Height})");
@@ -201,20 +203,17 @@ internal sealed class TaskbarThumbnailCache
 		_captureQueue.Clear();
 		_pendingCaptureHandles.Clear();
 		_foregroundOnlyCaptureHandles.Clear();
-		_retiredImages.AddRange(_imagesByWindow.Values);
+		foreach (var cached in _imagesByWindow.Values)
+			_retiredImages.Add(cached.Image);
 		_imagesByWindow.Clear();
 		_windowOrder.Clear();
 		DisposeRetiredImages();
 	}
 
-	private void Store(nint hwnd, SKImage image)
+	private void Store(nint hwnd, uint owner, SKImage image)
 	{
-		if (_imagesByWindow.Remove(hwnd, out SKImage? value))
-		{
-			_retiredImages.Add(value);
-		}
-		_windowOrder.Remove(hwnd);
-		_imagesByWindow[hwnd] = image;
+		Evict(hwnd);
+		_imagesByWindow[hwnd] = (owner, image);
 		_windowOrder.Add(hwnd);
 		foreach (nint closedWindow in _windowOrder.Where(window => !ShellWin32Interop.IsWindow(window)).ToArray())
 		{
@@ -228,9 +227,9 @@ internal sealed class TaskbarThumbnailCache
 
 	private void Evict(nint hwnd)
 	{
-		if (_imagesByWindow.Remove(hwnd, out SKImage? value))
+		if (_imagesByWindow.Remove(hwnd, out var value))
 		{
-			_retiredImages.Add(value);
+			_retiredImages.Add(value.Image);
 		}
 		_windowOrder.Remove(hwnd);
 	}

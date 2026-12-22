@@ -3,7 +3,7 @@ using Glimbar.Windowing;
 
 namespace Glimbar.Shell.Taskbar;
 
-internal interface ITaskbarWindowPeekApi
+internal interface ILegacyPeekRecoveryApi
 {
 	bool IsWindow(nint handle);
 	bool IsWindowVisible(nint handle);
@@ -16,7 +16,7 @@ internal interface ITaskbarWindowPeekApi
 	bool ShowWindowAsync(nint handle, int command);
 }
 
-internal sealed class Win32TaskbarWindowPeekApi : ITaskbarWindowPeekApi
+internal sealed class Win32LegacyPeekRecoveryApi : ILegacyPeekRecoveryApi
 {
 	private const long TopmostStyle = 0x8L;
 	private const int ExtendedStyle = -20;
@@ -36,7 +36,7 @@ internal sealed class Win32TaskbarWindowPeekApi : ITaskbarWindowPeekApi
 	public bool TryGetProcessId(nint handle, out uint processId) =>
 		Win32NativeApi.GetWindowThreadProcessId(handle, out processId) != 0;
 
-	public nint GetWindowAbove(nint handle) => Win32NativeApi.GetWindow(handle, TaskbarWindowPeek.GwHwndPrev);
+	public nint GetWindowAbove(nint handle) => Win32NativeApi.GetWindow(handle, 3u);
 
 	public bool SetWindowPos(nint handle, nint insertAfter, uint flags) =>
 		Win32NativeApi.SetWindowPos(handle, insertAfter, 0, 0, 0, 0, flags);

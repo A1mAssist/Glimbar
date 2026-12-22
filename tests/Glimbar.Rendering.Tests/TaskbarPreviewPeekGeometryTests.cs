@@ -17,27 +17,40 @@ public sealed class TaskbarPreviewPeekGeometryTests
 		int nearTop = (int)MathF.Floor(picture.Top) + 3;
 		int nearBottom = (int)MathF.Floor(picture.Bottom) + 3;
 
-		Assert.Equal(0x123, TaskbarPreviewController.PickPeekHandle(Panel, Windows, 1f, 1f,
-			(int)MidX(picture), nearTop));
-		Assert.Equal(0, TaskbarPreviewController.PickPeekHandle(Panel, Windows, 1f, 0f,
-			(int)MidX(picture), nearTop));
-		Assert.Equal(0x123, TaskbarPreviewController.PickPeekHandle(Panel, Windows, 1f, 0f,
-			(int)MidX(picture), nearBottom));
-		Assert.Equal(0, TaskbarPreviewController.PickPeekHandle(Panel, Windows, 1f, 1f,
-			(int)MidX(picture), nearBottom));
+		Assert.Equal(0x123, TaskbarPreviewController.HitTestPointer(Panel, Windows, 1f, 1f,
+			(int)MidX(picture), nearTop).Peek);
+		Assert.Equal(0, TaskbarPreviewController.HitTestPointer(Panel, Windows, 1f, 0f,
+			(int)MidX(picture), nearTop).Peek);
+		Assert.Equal(0x123, TaskbarPreviewController.HitTestPointer(Panel, Windows, 1f, 0f,
+			(int)MidX(picture), nearBottom).Peek);
+		Assert.Equal(0, TaskbarPreviewController.HitTestPointer(Panel, Windows, 1f, 1f,
+			(int)MidX(picture), nearBottom).Peek);
 	}
 
-	[Fact]
-	public void PeekUsesScaledClientPixelsAndRejectsNonPictureAreas()
+	[Theory]
+	[InlineData(1.0f)]
+	[InlineData(1.25f)]
+	[InlineData(1.5f)]
+	[InlineData(2.0f)]
+	public void PeekUsesScaledClientPixelsAndRejectsNonPictureAreas(float scale)
 	{
 		PreviewCard card = Assert.Single(Panel.Cards);
-		float scale = 1.5f;
-		Assert.Equal(0x123, TaskbarPreviewController.PickPeekHandle(Panel, Windows, scale, 1f,
-			(int)MathF.Round(MidX(card.Picture) * scale), (int)MathF.Round(MidY(card.Picture) * scale)));
-		Assert.Equal(0, TaskbarPreviewController.PickPeekHandle(Panel, Windows, scale, 1f,
-			(int)MathF.Round(MidX(card.Title) * scale), (int)MathF.Round(MidY(card.Title) * scale)));
-		Assert.Equal(0, TaskbarPreviewController.PickPeekHandle(Panel, Windows, scale, 1f,
-			(int)MathF.Round(MidX(card.PlayPause) * scale), (int)MathF.Round(MidY(card.PlayPause) * scale)));
+		Assert.Equal(0x123, TaskbarPreviewController.HitTestPointer(Panel, Windows, scale, 1f,
+			(int)MathF.Round(MidX(card.Picture) * scale), (int)MathF.Round(MidY(card.Picture) * scale)).Peek);
+		Assert.Equal(0, TaskbarPreviewController.HitTestPointer(Panel, Windows, scale, 1f,
+			(int)MathF.Round(MidX(card.Title) * scale), (int)MathF.Round(MidY(card.Title) * scale)).Peek);
+		foreach (var (area, action) in new[] { (card.Close, PreviewAction.Close), (card.Previous, PreviewAction.Previous),
+			(card.PlayPause, PreviewAction.PlayPause), (card.Next, PreviewAction.Next) })
+		{
+			var (hit, peek) = TaskbarPreviewController.HitTestPointer(Panel, Windows, scale, 1f,
+				(int)MathF.Round(MidX(area) * scale), (int)MathF.Round(MidY(area) * scale));
+			Assert.Equal(action, hit?.Action);
+			Assert.Equal(0, peek);
+		}
+		var border = TaskbarPreviewController.HitTestPointer(Panel, Windows, scale, 1f,
+			(int)(MidX(card.Card) * scale), (int)((card.Card.Bottom - 1f) * scale));
+		Assert.Equal(PreviewAction.Card, border.Hit?.Action);
+		Assert.Equal(0, border.Peek);
 	}
 
 	private static float MidX(PreviewRect rect) => rect.Left + rect.Width / 2f;

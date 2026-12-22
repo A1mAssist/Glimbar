@@ -1,4 +1,5 @@
 using System;
+using System.Drawing;
 using System.Runtime.InteropServices;
 using Glimbar.Windowing;
 
@@ -42,7 +43,7 @@ internal sealed class DwmThumbnailSession : IDisposable
 	private const double RetryDelaySeconds = 0.5;
 	// Windows draws a thin system border inside the extended frame; DWM thumbnails include it.
 	internal const int FrameBorderInset = 2;
-	private const int FrameSizeTolerance = 48;
+	internal const int FrameSizeTolerance = 48;
 
 	internal readonly record struct ThumbnailUpdateState(NativeRect Destination, NativeRect? Source,
 		byte Opacity, bool SourceMinimized);
@@ -62,28 +63,8 @@ internal sealed class DwmThumbnailSession : IDisposable
 	public bool TryUpdateThumbnail(nint destinationWindow, nint sourceWindow, NativeRect destinationBounds,
 		byte opacity, bool sourceMinimized, double nowSeconds, bool cropToFrame = true)
 	{
-		LastAttemptFailed = false;
-		if (IsRegistered() && (sourceWindow != _sourceWindow || destinationWindow != _destinationWindow))
-		{
-			ReleaseThumbnail();
-		}
-		if (!IsRegistered())
-		{
-			if (_retrySourceWindow == sourceWindow && _retryDestinationWindow == destinationWindow
-				&& nowSeconds < _retryAfterSeconds)
-			{
-				return false;
-			}
-			if (DwmRegisterThumbnail(destinationWindow, sourceWindow, out var thumbnail) != 0 || thumbnail == 0)
-			{
-				ScheduleRetry(sourceWindow, destinationWindow, nowSeconds);
-				return false;
-			}
-			_thumbnailHandle = thumbnail;
-			_sourceWindow = sourceWindow;
-			_destinationWindow = destinationWindow;
-			_lastAppliedState = null;
-		}
+		if (!EnsureRegistered(destinationWindow, sourceWindow, nowSeconds))
+			return false;
 
 		bool useFrameSource = cropToFrame && !sourceMinimized;
 		// Query on every update: a 0.5 s cache kept cropping a restored/maximized/fullscreened
@@ -115,8 +96,43 @@ internal sealed class DwmThumbnailSession : IDisposable
 		}
 		ReleaseThumbnail();
 		ScheduleRetry(sourceWindow, destinationWindow, nowSeconds);
-		LastAttemptFailed = true;
 		return false;
+	}
+
+	internal bool TryGetSourceSize(nint destinationWindow, nint sourceWindow, out int width, out int height)
+	{
+		width = height = 0;
+		if (!EnsureRegistered(destinationWindow, sourceWindow, Environment.TickCount64 / 1000d)
+			|| DwmQueryThumbnailSourceSize(_thumbnailHandle, out var size) != 0 || size.Width <= 0 || size.Height <= 0)
+			return false;
+		(width, height) = (size.Width, size.Height);
+		return true;
+	}
+
+	private bool EnsureRegistered(nint destinationWindow, nint sourceWindow, double nowSeconds)
+	{
+		LastAttemptFailed = false;
+		if (IsRegistered() && (sourceWindow != _sourceWindow || destinationWindow != _destinationWindow))
+		{
+			ReleaseThumbnail();
+		}
+		if (IsRegistered())
+			return true;
+		if (_retrySourceWindow == sourceWindow && _retryDestinationWindow == destinationWindow
+			&& nowSeconds < _retryAfterSeconds)
+		{
+			return false;
+		}
+		if (DwmRegisterThumbnail(destinationWindow, sourceWindow, out var thumbnail) != 0 || thumbnail == 0)
+		{
+			ScheduleRetry(sourceWindow, destinationWindow, nowSeconds);
+			return false;
+		}
+		_thumbnailHandle = thumbnail;
+		_sourceWindow = sourceWindow;
+		_destinationWindow = destinationWindow;
+		_lastAppliedState = null;
+		return true;
 	}
 
 	private void ScheduleRetry(nint sourceWindow, nint destinationWindow, double nowSeconds)
@@ -175,6 +191,9 @@ internal sealed class DwmThumbnailSession : IDisposable
 
 	[DllImport("dwmapi.dll", EntryPoint = "DwmRegisterThumbnail")]
 	private static extern int DwmRegisterThumbnail(nint destinationWindow, nint sourceWindow, out nint thumbnail);
+
+	[DllImport("dwmapi.dll")]
+	private static extern int DwmQueryThumbnailSourceSize(nint thumbnail, out Size size);
 
 	[DllImport("dwmapi.dll", EntryPoint = "DwmUnregisterThumbnail")]
 	private static extern int DwmUnregisterThumbnail(nint thumbnail);

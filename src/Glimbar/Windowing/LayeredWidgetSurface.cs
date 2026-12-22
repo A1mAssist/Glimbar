@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using Glimbar.App;
 using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
+using SkiaSharp;
 
 namespace Glimbar.Windowing;
 
@@ -53,6 +54,15 @@ internal sealed class LayeredWidgetSurface : IDisposable
 			return false;
 		Marshal.Copy(pixels, 0, _pixelBuffer, length);
 		return PresentLayeredWindow(hWnd);
+	}
+
+	internal bool UpdateImage(nint hWnd, SKImage image, int width, int height)
+	{
+		if (hWnd == 0 || width <= 0 || height <= 0 || !EnsureSurface(width, height))
+			return false;
+		var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+		using var pixels = new SKPixmap(info, _pixelBuffer, info.RowBytes);
+		return image.ScalePixels(pixels, new SKSamplingOptions(SKFilterMode.Linear)) && PresentLayeredWindow(hWnd);
 	}
 
 	public void UpdateWindow(nint hWnd)
