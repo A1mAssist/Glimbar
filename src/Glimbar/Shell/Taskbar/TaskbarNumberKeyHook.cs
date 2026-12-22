@@ -49,6 +49,10 @@ internal sealed class TaskbarNumberKeyHook : IDisposable
 
 	private const int VkD = 68;
 
+	private const uint LowerIntegrityInjected = 0x02u;
+
+	private const uint Injected = 0x10u;
+
 	public static volatile ushort _numberKeyCode = 232;
 
 	public static readonly ushort[] _numberKeyVirtualKeys = new ushort[9] { 232, 151, 152, 153, 154, 136, 137, 216, 217 };
@@ -117,7 +121,8 @@ internal sealed class TaskbarNumberKeyHook : IDisposable
 		{
 			try
 			{
-				if (Marshal.ReadIntPtr(lParam, 16) == 1313886286)
+				uint inputFlags = (uint)Marshal.ReadInt32(lParam, 8);
+				if (IsInjectedInput(Marshal.ReadIntPtr(lParam, 16), inputFlags))
 				{
 					return CallNextHookEx(0, code, wParam, lParam);
 				}
@@ -137,6 +142,11 @@ internal sealed class TaskbarNumberKeyHook : IDisposable
 			}
 		}
 		return CallNextHookEx(0, code, wParam, lParam);
+	}
+
+	internal static bool IsInjectedInput(nint extraInfo, uint flags)
+	{
+		return extraInfo == KeyboardInputSender.ReplayMarker || (flags & (Injected | LowerIntegrityInjected)) != 0;
 	}
 
 	internal sealed class ShortcutHandler(Func<int, bool> activateSlot, Func<bool>? openSearch,

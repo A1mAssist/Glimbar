@@ -72,4 +72,13 @@ public sealed class TaskbarDesktopToggleTests
 		Assert.False(handler.HandleKey(68, isKeyDown: true, isKeyUp: false));
 		Assert.Equal(0, toggles);
 	}
+
+	[Fact]
+	public void InjectedShortcutsAreLeftForWindows()
+	{
+		Assert.False(TaskbarNumberKeyHook.IsInjectedInput(0, 0));
+		Assert.True(TaskbarNumberKeyHook.IsInjectedInput(0, 0x10));
+		Assert.True(TaskbarNumberKeyHook.IsInjectedInput(0, 0x02));
+		Assert.True(TaskbarNumberKeyHook.IsInjectedInput(1313886286, 0));
+	}
 }
