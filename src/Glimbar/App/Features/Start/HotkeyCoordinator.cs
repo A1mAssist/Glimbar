@@ -28,6 +28,7 @@ internal sealed class HotkeyCoordinator
 	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly Stopwatch _uptimeStopwatch;
 	private readonly Action _invalidateIsland;
+	private readonly Action _toggleTaskView;
 	// Built after this coordinator; hotkeys are only wired once the lifecycle runs.
 	private DisplayCoordinator _display = null!;
 
@@ -43,7 +44,8 @@ internal sealed class HotkeyCoordinator
 		NotificationCoordinator notifications,
 		IReadOnlyList<IslandWindow> islandWindows,
 		Stopwatch uptimeStopwatch,
-		Action invalidateIsland)
+		Action invalidateIsland,
+		Action toggleTaskView)
 	{
 		_start = start;
 		_media = media;
@@ -57,6 +59,7 @@ internal sealed class HotkeyCoordinator
 		_islandWindows = islandWindows;
 		_uptimeStopwatch = uptimeStopwatch;
 		_invalidateIsland = invalidateIsland;
+		_toggleTaskView = toggleTaskView;
 	}
 
 	internal void AttachDisplay(DisplayCoordinator display) => _display = display;
@@ -70,6 +73,9 @@ internal sealed class HotkeyCoordinator
 		}
 		switch (action)
 		{
+			case IslandActionCatalog.TaskView:
+				_toggleTaskView();
+				return;
 			case IslandActionCatalog.ToggleCard:
 				if (_display.HiddenByUser)
 				{

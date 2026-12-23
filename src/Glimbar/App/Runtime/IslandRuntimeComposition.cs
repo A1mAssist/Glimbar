@@ -77,6 +77,7 @@ internal sealed class IslandRuntimeComposition
 	private TaskbarPreviewCoordinator _taskbarPreviews = null!;
 	private StartCoordinator _start = null!;
 	private HotkeyCoordinator _hotkeys = null!;
+	private TaskViewCoordinator _taskView = null!;
 	private TaskbarLayoutCoordinator _taskbarLayout = null!;
 	private TaskbarOverlayCoordinator _taskbarOverlays = null!;
 	private DisplayCoordinator _display = null!;
@@ -328,7 +329,7 @@ internal sealed class IslandRuntimeComposition
 		StartupProfiler.RecordCheckpoint("runtime built");
 		altTabRing = new AltTabRingCoordinator(
 			_settingsStore,
-			_islandWindows);
+			_islandWindows, () => _taskView.IsShowing);
 		memory = new MemoryCoordinator(
 			_settingsStore,
 			uptimeStopwatch,
@@ -496,6 +497,8 @@ internal sealed class IslandRuntimeComposition
       WindowServices.Dialogs,
       WindowServices.ApplicationPicker,
       _islandWindows);
+		_taskView = new TaskViewCoordinator(taskbarInput, altTabRing,
+			_start.ToggleLaunchpad, PostToMainThread, uptimeStopwatch, WindowServices.Settings.ReportTouchpadFailure);
 		_hotkeys = new HotkeyCoordinator(
 			_start,
 			_media,
@@ -508,7 +511,8 @@ internal sealed class IslandRuntimeComposition
 			notifications,
 			_islandWindows,
 			uptimeStopwatch,
-			InvalidateIsland);
+			InvalidateIsland,
+			_taskView.Toggle);
 
 		_display = new DisplayCoordinator(
 			_settingsStore,
@@ -669,7 +673,8 @@ internal sealed class IslandRuntimeComposition
       onboarding,
       _media,
       audio,
-      reminders);
+      reminders,
+      _start.ToggleLaunchpad);
 		quickSettings.AttachCollaborators(
 			systemStats,
 			_taskbarScenes,
@@ -779,6 +784,7 @@ internal sealed class IslandRuntimeComposition
 			_display,
 			_taskbarLayout,
 			_taskbarPreviews,
+			_taskView,
 			backgroundServices);
 		cardRecorder.AttachCollaborators(settingsPreferences, _display);
 		_frameLoop = new FrameLoopCoordinator(
@@ -926,7 +932,11 @@ internal sealed class IslandRuntimeComposition
 
 	internal int Run() => _lifecycle.Run();
 
-	internal void Dispose() => _lifecycle.Dispose();
+	internal void Dispose()
+	{
+		try { _taskView.Dispose(); }
+		finally { _lifecycle.Dispose(); }
+	}
 
 	internal void OpenSettingsFromExternalLaunch(bool openSettings, Action acknowledged) => _lifecycle.PostToMainThread(() =>
 	{

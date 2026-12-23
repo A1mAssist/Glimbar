@@ -102,6 +102,7 @@ internal sealed partial class WindowIconService
 		"General" => GlimbarIcon.Sliders,
 		"Extensions" => GlimbarIcon.Puzzle,
 		"Taskbar" => GlimbarIcon.PanelBottom,
+		"Launchpad" => GlimbarIcon.Rocket,
 		"Widgets" => GlimbarIcon.Gauge,
 		"Island" => GlimbarIcon.Island,
 		"Panels" => GlimbarIcon.LayoutGrid,

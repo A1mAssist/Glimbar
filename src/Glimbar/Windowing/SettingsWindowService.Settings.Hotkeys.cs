@@ -26,6 +26,7 @@ internal sealed partial class SettingsWindowService
 		var hotkeyEditor = new HotkeyBindingEditor
 		{
 			Owner = this,
+			Command = action,
 			PendingBinding = hotkey,
 			OnBindingChanged = gesture =>
 			{
@@ -58,7 +59,7 @@ internal sealed partial class SettingsWindowService
 		string message = state switch
 		{
 			_ when action == IslandActionCatalog.Launchpad && !Latest.LaunchpadEnabled =>
-				GlimbarLocalization.Translate("Turn on Launchpad under Card & tabs to use this shortcut."),
+				GlimbarLocalization.Translate("Turn on Launchpad to use this shortcut."),
 			HotkeyRegistrationState.Duplicate => GlimbarLocalization.Translate("Not registered: another Glimbar action uses this shortcut."),
 			HotkeyRegistrationState.Unavailable => GlimbarLocalization.Translate("Not registered: another app is using this shortcut."),
 			HotkeyRegistrationState.Invalid => GlimbarLocalization.Translate("Not registered: this shortcut is not supported."),

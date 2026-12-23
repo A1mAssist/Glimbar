@@ -90,6 +90,7 @@ internal sealed class VolumeFlyoutHider : IDisposable
 	private const int NoActivate = 134217728;
 
 	private const uint FlyoutBand = 18u;
+	private const string XamlHost = "XamlExplorerHostIslandWindow";
 
 	private const int MaxFlyoutWidth = 1200;
 
@@ -206,7 +207,7 @@ internal sealed class VolumeFlyoutHider : IDisposable
 			{
 				return;
 			}
-			foreach (var (hwnd, _) in _flyouts)
+			foreach (var (hwnd, xaml) in _flyouts)
 			{
 				if (!IsWindow(hwnd))
 				{
@@ -214,7 +215,8 @@ internal sealed class VolumeFlyoutHider : IDisposable
 				}
 				else if (NeedsParking(hwnd))
 				{
-					ParkOffscreen(hwnd);
+					if (StillFlyout(hwnd, xaml)) ParkOffscreen(hwnd);
+					else lostWindow = true;
 				}
 			}
 			if ((_flyouts.Count > 0 && !lostWindow && _flyouts.Any(flyout => flyout.Xaml)) || !WindowScanGuard.CanRetryScan(_failedScans))
@@ -272,7 +274,7 @@ internal sealed class VolumeFlyoutHider : IDisposable
 			_enabled = false;
 			foreach (var (hwnd, isXaml) in _flyouts)
 			{
-				if (IsWindow(hwnd))
+				if (StillFlyout(hwnd, isXaml))
 				{
 					ShowWindowAsync(hwnd, RestoreWindow);
 					if (isXaml)
@@ -288,6 +290,7 @@ internal sealed class VolumeFlyoutHider : IDisposable
 
 	private void HideAndTrackFlyouts(List<(nint Window, bool Xaml)> found)
 	{
+		found.RemoveAll(item => !StillFlyout(item.Window, item.Xaml));
 		foreach (var (hwnd, _) in found)
 		{
 			if (NeedsParking(hwnd))
@@ -383,32 +386,40 @@ internal sealed class VolumeFlyoutHider : IDisposable
 
 	private static nint FindXamlFlyout()
 	{
-		GetWindowThreadProcessId(GetShellWindow(), out uint explorerId);
+		uint explorerId = GetExplorerProcessId();
 		nint window = 0;
-		while ((window = FindWindowExW(0, window, "XamlExplorerHostIslandWindow", null)) != 0)
-		{
-			GetWindowThreadProcessId(window, out uint ownerId);
-			if (explorerId != 0 && ownerId != explorerId)
-				continue;
-			int style = GetWindowLongW(window, ExtendedStyle);
-			if ((style & Topmost) == 0 || (style & NoActivate) == 0)
-				continue;
-
-			if (ReadWindowBand(window) is uint band)
-			{
-				if (band != FlyoutBand)
-					continue;
-			}
-			else if (!GetWindowRect(window, out NativeRect bounds) ||
-				bounds.Right - bounds.Left is <= 0 or > MaxFlyoutWidth ||
-				bounds.Bottom - bounds.Top is <= 0 or > MaxFlyoutHeight)
-			{
-				continue;
-			}
-			return window;
-		}
+		while ((window = FindWindowExW(0, window, XamlHost, null)) != 0)
+			if (IsXamlFlyout(window, explorerId)) return window;
 		return 0;
 	}
+
+	private static bool StillFlyout(nint window, bool xaml)
+	{
+		var name = new char[64];
+		int length = Win32NativeApi.GetClassName(window, name, name.Length);
+		return name.AsSpan(0, length).SequenceEqual(xaml ? XamlHost : "NativeHWNDHost") &&
+			(xaml ? IsXamlFlyout(window, GetExplorerProcessId()) : FindWindowExW(window, 0, "DirectUIHWND", "") != 0);
+	}
+
+	private static bool IsXamlFlyout(nint window, uint explorerId)
+	{
+		if (explorerId == 0 || GetWindowThreadProcessId(window, out uint ownerId) == 0 || ownerId != explorerId)
+			return false;
+		NativeRect bounds;
+		if (IsIconic(window))
+		{
+			var placement = new WindowPlacement { Size = Marshal.SizeOf<WindowPlacement>() };
+			if (!GetWindowPlacement(window, ref placement)) return false;
+			bounds = placement.NormalBounds;
+		}
+		else if (!GetWindowRect(window, out bounds)) return false;
+		return MatchesFlyout(GetWindowLongW(window, ExtendedStyle), ReadWindowBand(window), bounds);
+	}
+
+	// Explorer also hosts Task View in this class. A matching band never overrides the size guard.
+	internal static bool MatchesFlyout(int style, uint? band, NativeRect bounds) =>
+		(style & (Topmost | NoActivate)) == (Topmost | NoActivate) && band is null or FlyoutBand &&
+		bounds.Width is > 0 and <= MaxFlyoutWidth && bounds.Height is > 0 and <= MaxFlyoutHeight;
 
 	internal static uint? ReadWindowBand(nint hwnd)
 	{

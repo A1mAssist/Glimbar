@@ -116,8 +116,7 @@ internal sealed partial class SettingsWindowService
 				}
 			};
 			var ownStart = BuildSettingRow(Labels.GlimbarStart, ownStartToggle, feedback: ownStartNote);
-			var launchpad = BuildToggleRow(Labels.LaunchpadOnTaskbar,
-				Current.LaunchpadOnTaskbar, Toggle((state, enabled) => state with { LaunchpadOnTaskbar = enabled }));
+			var launchpad = BuildLaunchpadTaskbarRow();
 			TextBlock windowsTaskbarNote = AddRowNote(hideWindowsTaskbar,
 				"Turn off Glimbar taskbar to change Windows' taskbar.", Current.CustomTaskbar);
 			autoHideNote = AddRowNote(autoHideOnSide,
@@ -138,8 +137,7 @@ internal sealed partial class SettingsWindowService
 				Apply(taskbarFocusTimer, customTaskbarEnabled);
 				Apply(taskbarClockSeconds, customTaskbarEnabled);
 				Apply(ownStart, customTaskbarEnabled);
-				Apply(launchpad, customTaskbarEnabled && Latest.LaunchpadEnabled,
-					customTaskbarEnabled ? "Turn on Launchpad to use this." : customReason);
+				RefreshLaunchpadTaskbarRow(launchpad);
 				Apply(style, customTaskbarEnabled);
 				Apply(position, customTaskbarEnabled);
 				Apply(hideWindowsTaskbar, !customTaskbarEnabled, windowsReason);
@@ -192,6 +190,7 @@ internal sealed partial class SettingsWindowService
 			taskbar.Children.Add(CreateSectionHeading("Windows' taskbar"));
 			taskbar.Children.Add(BuildSettingsSection(hideWindowsTaskbar, autoHideOnSide));
 			BuildAltTabSettings();
+			BuildTaskViewSettings(taskbar);
 		}
 
 		private void BuildAltTabSettings()

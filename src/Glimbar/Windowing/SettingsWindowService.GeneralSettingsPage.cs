@@ -119,6 +119,7 @@ internal sealed partial class SettingsWindowService
 						BuildBatterySettings();
 						break;
 					case "Taskbar": BuildTaskbarSettings(() => _refreshPlacement?.Invoke()); break;
+					case "Launchpad": BuildLaunchpadSettings(); break;
 					case "Notifications": BuildNotificationSettings(); break;
 					case "Panels":
 						BuildClipboardSettings();

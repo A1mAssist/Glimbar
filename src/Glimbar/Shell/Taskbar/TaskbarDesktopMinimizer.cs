@@ -24,8 +24,6 @@ internal static class TaskbarDesktopMinimizer
 
 	private static readonly Dictionary<nint, uint> _minimizedWindows = new();
 
-	private static readonly char[] WindowClassBuffer = new char[64];
-
 	public static void ToggleDesktop()
 	{
 		try
@@ -75,10 +73,11 @@ internal static class TaskbarDesktopMinimizer
 		return true;
 	}
 
-	private static bool IsDesktopShellWindow(nint window)
+	internal static bool IsDesktopShellWindow(nint window)
 	{
-		int length = Win32NativeApi.GetClassName(window, WindowClassBuffer, WindowClassBuffer.Length);
-		ReadOnlySpan<char> className = WindowClassBuffer.AsSpan(0, Math.Clamp(length, 0, WindowClassBuffer.Length));
+		var buffer = new char[64];
+		int length = Win32NativeApi.GetClassName(window, buffer, buffer.Length);
+		ReadOnlySpan<char> className = buffer.AsSpan(0, Math.Clamp(length, 0, buffer.Length));
 		return className.SequenceEqual("Progman")
 			|| className.SequenceEqual("WorkerW")
 			|| className.SequenceEqual("Shell_TrayWnd")

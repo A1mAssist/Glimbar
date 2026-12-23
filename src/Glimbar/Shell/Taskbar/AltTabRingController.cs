@@ -40,6 +40,7 @@ internal sealed partial class AltTabRingController : IDisposable
 	private double _openedAt;
 	private float _targetIndex;
 	private float _animatedIndex;
+	private bool _followingSwipe;
 	private float _opacity;
 	private float _dpiScale;
 	private bool _needsRedraw;
@@ -93,7 +94,7 @@ internal sealed partial class AltTabRingController : IDisposable
 
 	public bool IsVisible() => _visible;
 
-	public bool NeedsAnimationFrame() => _visible && (MathF.Abs(_targetIndex - _animatedIndex) > 0.001f
+	public bool NeedsAnimationFrame() => _visible && ((!_followingSwipe && MathF.Abs(_targetIndex - _animatedIndex) > 0.001f)
 		|| MathF.Abs((_selecting ? 1f : 0f) - _opacity) > 0.002f || _picturesChanged);
 
 	public void BeginSelection(double nowSeconds, bool backwards)
@@ -129,6 +130,13 @@ internal sealed partial class AltTabRingController : IDisposable
 			_targetIndex += offset;
 			SetNeedsRedraw(true);
 		}
+	}
+
+	internal void FollowSwipe(double progress)
+	{
+		_followingSwipe = true;
+		_animatedIndex = _targetIndex * (float)Math.Clamp(progress, 0, 1);
+		SetNeedsRedraw(true);
 	}
 
 	public nint CommitSelection()
@@ -187,6 +195,7 @@ internal sealed partial class AltTabRingController : IDisposable
 			NotifyWinEvent(SwitchEndEvent, _window.Handle, ClientObject, SelfChild);
 		}
 		_switchEventActive = false;
+		_followingSwipe = false;
 		_selecting = false;
 		_refreshCancellation?.Cancel();
 		if (_visible)
@@ -200,7 +209,7 @@ internal sealed partial class AltTabRingController : IDisposable
 	{
 		_windowOrder.PollForegroundWindow(foregroundWindow);
 		DisposeRetiredPictures();
-		if (_selecting && !_visible && nowSeconds - _openedAt >= ShowDelaySeconds)
+		if (_selecting && !_visible && (_followingSwipe || nowSeconds - _openedAt >= ShowDelaySeconds))
 		{
 			_window.SetClickThrough(false);
 			_window.SetVisible(true);
@@ -213,7 +222,8 @@ internal sealed partial class AltTabRingController : IDisposable
 		}
 		float previousIndex = _animatedIndex;
 		float previousOpacity = _opacity;
-		_animatedIndex += (_targetIndex - _animatedIndex) * (1f - MathF.Exp((0f - deltaSeconds) * RotationRate));
+		if (!_followingSwipe)
+			_animatedIndex += (_targetIndex - _animatedIndex) * (1f - MathF.Exp((0f - deltaSeconds) * RotationRate));
 		if (MathF.Abs(_targetIndex - _animatedIndex) < 0.001f)
 		{
 			_animatedIndex = _targetIndex;

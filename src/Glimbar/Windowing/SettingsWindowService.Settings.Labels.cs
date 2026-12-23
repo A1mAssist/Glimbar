@@ -197,7 +197,6 @@ internal sealed partial class SettingsWindowService
 			"Show seconds in the taskbar clock.");
 		public static readonly SettingText GlimbarStart = new("Glimbar Start",
 			"Open Glimbar Start from the Start button or Windows key.");
-		public static readonly SettingText LaunchpadOnTaskbar = new("Show Launchpad on the taskbar");
 		public static readonly SettingText GlimbarTaskbar = new("Glimbar taskbar",
 			"Replace Windows' taskbar with Glimbar on the main screen.",
 			"Windows' taskbar returns when you turn this off or quit Glimbar.");
@@ -206,6 +205,23 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText CustomAltTabAnimation = new("Custom Alt+Tab animation",
 			"Use a custom Alt+Tab window switcher.",
 			"Hold Alt, press Tab to move, release Alt to switch, Esc to cancel, or click a window. Off restores Windows' Alt+Tab; games are never interrupted.");
+		public static readonly SettingText TaskView = new("Win+Tab opens Glimbar task view",
+			"A separate shortcut under Keys works even with both switches off.");
+		public static readonly SettingText TouchpadGestures = new("Touchpad gestures",
+			"Choose actions for three- and four-finger swipes and taps.");
+		public static readonly SettingText WindowsTouchpad = new("Enable gestures by group",
+			"Set three- or four-finger Swipes or Taps to “Nothing” in Windows. Disable the whole group, not just one direction.",
+			"After turning gestures off, you can restore them in Windows.");
+
+		// Launchpad
+		public static readonly SettingText Launchpad = new("Enable Launchpad",
+			"Browse apps in full screen. Search by name or pinyin initials.");
+		public static readonly SettingText OrganizeApps = new("Organize apps",
+			"Drag apps to rearrange them, or drag one onto another to create a folder.");
+		public static readonly SettingText LaunchpadShortcut = new("Keyboard shortcut");
+		public static readonly SettingText LaunchpadOnTaskbar = new("Show Launchpad on the taskbar");
+		public static readonly SettingText LaunchpadGestures = new("Touchpad gestures",
+			"Assign Launchpad to a three- or four-finger swipe or tap.");
 
 		// Panels
 		public static readonly SettingText NotificationsTab = new("Notifications tab",
@@ -258,8 +274,6 @@ internal sealed partial class SettingsWindowService
 			"Add brightness, volume, connectivity and power controls to the card.");
 		public static readonly SettingText PowerButtons = new("Power buttons",
 			"Choose which power controls appear below the quick switches.");
-		public static readonly SettingText Launchpad = new("Launchpad",
-			"Browse and search apps in full screen. Change the default Ctrl+Alt+Space shortcut under Keys.");
 		public static readonly SettingText LauncherTab = new("Launcher tab",
 			"Add capture buttons and six app launcher slots to the card.",
 			"Six slots: pick any app from your Start menu, or a file, folder or shortcut. An empty slot in the card opens the same list.");

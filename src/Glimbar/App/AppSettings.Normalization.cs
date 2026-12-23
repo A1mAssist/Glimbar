@@ -8,6 +8,7 @@ using Glimbar.Core.Motion;
 using Glimbar.Core.Security;
 using Glimbar.Core.Updates;
 using Glimbar.Core.Widgets.Data;
+using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
 using static Glimbar.Core.UiSupport.FileListPolicy;
 
@@ -96,7 +97,8 @@ public sealed partial record AppSettings
 				.Select(static reminder => reminder.Text is null ? reminder with { Text = string.Empty } : reminder)
 				.ToArray(),
 			Hotkeys = FilterOrFallback(Hotkeys, defaults.Hotkeys, static key => key.Action is not null && !IsRemovedHotkey(key.Action))
-				.Select(static key => key.Gesture is null ? key with { Gesture = string.Empty } : key)
+				.Select(static key => key.Gesture is null || IslandActionCatalog.IsReservedTaskViewShortcut(key.Action, key.Gesture)
+					? key with { Gesture = string.Empty } : key)
 				.ToArray(),
 			// A launcher's position is its slot, so a null path must leave the slot in place.
 			LaunchApps = LaunchApps?.Select(static path => path ?? string.Empty).ToArray() ?? defaults.LaunchApps,

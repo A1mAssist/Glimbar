@@ -492,6 +492,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_brightnessKeyHook = null;
 		_tray.DisposeTrayIconReader();
 		_taskbarOverlays.Dispose();
+		_taskbarInput.DisableTaskbarNumberKeyboardHook();
 		try
 		{
 			_wallpaper.Dispose();

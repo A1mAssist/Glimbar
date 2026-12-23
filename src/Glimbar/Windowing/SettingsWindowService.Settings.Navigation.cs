@@ -37,20 +37,18 @@ internal sealed partial class SettingsWindowService
 
 		private static readonly (string Label, string[] Pages)[] NavigationGroups =
 		[
-			("Essentials", ["General", "Appearance", "Island", "Taskbar", "Notifications", "Panels", "Widgets"]),
+			("Essentials", ["General", "Appearance", "Island", "Taskbar", "Launchpad", "Notifications", "Panels", "Widgets"]),
 			("Features", ["Capture center", "AI agents", "Wallpaper", "Online widgets", "Gaming", "Tools"]),
 			("System", ["Accessibility", "Keys", "Advanced", "About"])
 		];
 		private static readonly string[] PageOrder = NavigationGroups.SelectMany(group => group.Pages).ToArray();
 
-		private const double NavigationRowHeight = 31.0;
-		private const double NavigationRowSpacing = 1.0;
+		private const double NavigationRowHeight = 30.0;
 		private const double NavigationGroupHeight = 24.0;
 		private const double NavigationHighlightDurationMs = 220.0;
 		private const double PageTransitionDurationMs = 190.0;
 		private const double PageTransitionOffset = 14.0;
 		private readonly List<(string Name, Button Button)> _navigation = [];
-		private readonly Dictionary<string, double> _navigationOffsets = new(StringComparer.Ordinal);
 		private TranslateTransform _navigationHighlightTransform = new();
 		private Border? _navigationHighlight;
 		private int _navigationHighlightIndex = -1;
@@ -75,7 +73,6 @@ internal sealed partial class SettingsWindowService
 		private void ResetSettingsNavigationState()
 		{
 			_navigation.Clear();
-			_navigationOffsets.Clear();
 			_navigationHighlightTransform = new TranslateTransform();
 			_navigationHighlight = null;
 			_navigationHighlightIndex = -1;
@@ -166,13 +163,16 @@ internal sealed partial class SettingsWindowService
 			};
 			buttons.Children.Add(_navigationHighlight);
 			var rows = new StackPanel();
+			// Use the arranged position: rounding each row at fractional DPI adds up down the sidebar.
+			rows.SizeChanged += (_, _) =>
+			{
+				if (_navigationHighlightIndex >= 0) UpdateNavigationHighlight(_navigationHighlightIndex, animate: false);
+			};
 			buttons.Children.Add(rows);
 			var template = CreateCompactButtonTemplate();
-			double rowTop = 0.0;
 			foreach (var (groupLabel, pages) in NavigationGroups)
 			{
 				rows.Children.Add(CreateNavigationGroupLabel(groupLabel));
-				rowTop += NavigationGroupHeight;
 				foreach (string name in pages)
 				{
 					var label = CreateNavigationRow(name);
@@ -182,7 +182,6 @@ internal sealed partial class SettingsWindowService
 						HorizontalContentAlignment = HorizontalAlignment.Stretch,
 						Height = NavigationRowHeight,
 						Padding = new Thickness(12, 0, 12, 0),
-						Margin = new Thickness(0, 0, 0, NavigationRowSpacing),
 						Background = Brushes.Transparent,
 						Foreground = _secondaryTextBrush,
 						BorderThickness = new Thickness(0),
@@ -194,9 +193,7 @@ internal sealed partial class SettingsWindowService
 					AutomationProperties.SetName(button, GlimbarLocalization.Translate(SettingsPageNavigationKey(name)));
 					button.Click += (_, _) => SelectPage(name);
 					_navigation.Add((name, button));
-					_navigationOffsets[name] = rowTop;
 					rows.Children.Add(button);
-					rowTop += NavigationRowHeight + NavigationRowSpacing;
 				}
 			}
 
@@ -254,14 +251,19 @@ internal sealed partial class SettingsWindowService
 				SelectPage(page);
 				return;
 			}
-			SelectPage(match.Page);
+			GoToSetting(match.Page, match.Title, match.Description);
+		}
+
+		private void GoToSetting(string page, string title, string? description = null)
+		{
+			SelectPage(page);
 			// Titles can repeat on one page. A just-committed draft can also change an agent's URL.
 			FrameworkElement? target = null;
 			foreach (var entry in _settingsSearchEntries)
 			{
-				if (entry.Page != match.Page || entry.Title != match.Title || entry.Row.Visibility != Visibility.Visible) continue;
+				if (entry.Page != page || entry.Title != title || entry.Row.Visibility != Visibility.Visible) continue;
 				target ??= entry.Row;
-				if (entry.Description != match.Description) continue;
+				if (description != null && entry.Description != description) continue;
 				target = entry.Row;
 				break;
 			}
@@ -299,7 +301,7 @@ internal sealed partial class SettingsWindowService
 			_selectedPage = page;
 		}
 
-		private void UpdateNavigationHighlight(int index)
+		private void UpdateNavigationHighlight(int index, bool animate = true)
 		{
 			if (_navigationHighlight is not { } highlight) return;
 			if (index < 0)
@@ -309,11 +311,9 @@ internal sealed partial class SettingsWindowService
 				highlight.Visibility = Visibility.Collapsed;
 				return;
 			}
-			double target = _navigationOffsets.TryGetValue(_navigation[index].Name, out double offset)
-				? offset
-				: index * (NavigationRowHeight + NavigationRowSpacing);
+			double target = VisualTreeHelper.GetOffset(_navigation[index].Button).Y;
 			highlight.Visibility = Visibility.Visible;
-			double duration = _navigationHighlightIndex >= 0 && Math.Abs(_navigationHighlightTransform.Y - target) > 0.5
+			double duration = animate && _navigationHighlightIndex >= 0 && Math.Abs(_navigationHighlightTransform.Y - target) > 0.5
 				? GetSettingsAnimationDurationMs(NavigationHighlightDurationMs) : 0.0;
 			if (duration > 0.0)
 			{

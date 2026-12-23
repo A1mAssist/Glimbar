@@ -134,10 +134,20 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.TaskbarFocusTimer);
 		Add(Labels.TaskbarClockSeconds);
 		Add(Labels.GlimbarStart);
-		Add(Labels.LaunchpadOnTaskbar);
 		Add(Labels.GlimbarTaskbar);
 		Add(Labels.AltTabStyle, aliases: OptionAliases(Labels.AltTabStyleOptionHelp, "ring", "fan", "flip"));
 		Add(Labels.CustomAltTabAnimation);
+		Add(Labels.TaskView, Actions("Task view", "Win+Tab", "Win Tab"));
+		Add(Labels.TouchpadGestures, Actions("Three fingers", "Four fingers", "Swipe up", "Swipe down", "Swipe left", "Swipe right",
+			"Tap", "Switch windows", "Switch desktops", "Show desktop") + "\nTrackpad\n3-finger\n4-finger\nThree-finger\nFour-finger\n触摸板");
+		Add(Labels.WindowsTouchpad, Actions("Open Windows settings", "Touchpad"));
+
+		page = "Launchpad";
+		Add(Labels.Launchpad, Actions("Launchpad"));
+		Add(Labels.OrganizeApps, Actions("Open Launchpad"));
+		Add(Labels.LaunchpadShortcut, Actions("Change shortcut"));
+		Add(Labels.LaunchpadOnTaskbar);
+		Add(Labels.LaunchpadGestures, Actions("Set up gestures"));
 
 		page = "Notifications";
 		Add(Labels.NotificationsTab);
@@ -161,7 +171,6 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.HoursToKeepThem);
 		Add(Labels.ControlsTab);
 		Add(Labels.PowerButtons, aliases: OptionAliases(Labels.PowerButtonsOptionHelp, "auto", "modes", "plans"));
-		Add(Labels.Launchpad);
 		Add(Labels.LauncherTab);
 		Add(Labels.ProxyTab);
 		Add(Labels.ProxyController);

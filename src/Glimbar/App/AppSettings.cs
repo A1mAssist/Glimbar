@@ -9,6 +9,7 @@ using Glimbar.Core.Updates;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Graphics;
+using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
 
 namespace Glimbar.App;
@@ -137,6 +138,10 @@ public sealed partial record AppSettings
 	public bool TaskbarClockSeconds { get; set; }
 	public bool AltTabAnimation { get; set; }
 	public string AltTabStyle { get; set; } = "ring";
+	[JsonConverter(typeof(OptInConverter))]
+	public bool TaskViewEnabled { get; set; }
+	[JsonConverter(typeof(OptInConverter))]
+	public bool TouchpadGestures { get; set; }
 	public IReadOnlyList<TaskbarPin>? TaskbarPins { get; set; }
 	public IReadOnlyList<string> TaskbarAppOrder { get; set; } = [];
 	public IReadOnlyList<string> TaskbarTrayOrder { get; set; } = [];
@@ -225,6 +230,7 @@ public sealed partial record AppSettings
 	[
 		new HotkeyBinding("toggle-card", "Ctrl+Alt+N"),
 		new HotkeyBinding("launchpad", "Ctrl+Alt+Space"),
+		new HotkeyBinding(IslandActionCatalog.TaskView, ""),
 		new HotkeyBinding("play-pause", "Ctrl+Alt+P"),
 		new HotkeyBinding("timer", "Ctrl+Alt+T"),
 		new HotkeyBinding("hide", "Ctrl+Alt+H"),

@@ -47,6 +47,8 @@ internal sealed record SettingsContext
 
 	public Action? StartTour { get; init; }
 
+	public Action? OpenLaunchpad { get; init; }
+
 	public Func<IReadOnlyDictionary<string, HotkeyRegistrationResult>>? HotkeyRegistrations { get; init; }
 
 	public Func<IReadOnlyList<string>>? MediaApps { get; set; }

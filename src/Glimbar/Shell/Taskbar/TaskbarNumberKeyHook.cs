@@ -49,6 +49,8 @@ internal sealed class TaskbarNumberKeyHook : IDisposable
 
 	private const int VkD = 68;
 
+	private const int VkTab = 9;
+
 	private const uint LowerIntegrityInjected = 0x02u;
 
 	private const uint Injected = 0x10u;
@@ -77,9 +79,11 @@ internal sealed class TaskbarNumberKeyHook : IDisposable
 
 	private nint _hookHandle;
 
-	public TaskbarNumberKeyHook(Func<int, bool> onNumberKey, Func<bool>? startKey = null, Func<bool>? toggleDesktop = null)
+	public TaskbarNumberKeyHook(Func<int, bool> onNumberKey, Func<bool>? startKey = null,
+		Func<bool>? toggleDesktop = null, Func<bool>? toggleTaskView = null)
 	{
-		_shortcuts = new ShortcutHandler(onNumberKey, startKey, IsKeyDown, static () => KeyboardInputSender.TrySendMarkedChord(_numberKeyCode), toggleDesktop);
+		_shortcuts = new ShortcutHandler(onNumberKey, startKey, IsKeyDown,
+			static () => KeyboardInputSender.TrySendMarkedChord(_numberKeyCode), toggleDesktop, toggleTaskView);
 		_startKeyActive = startKey;
 		_keyboardProc = KeyboardHookProc;
 		_hookThread = new Thread(HookThreadMain)
@@ -122,8 +126,12 @@ internal sealed class TaskbarNumberKeyHook : IDisposable
 			try
 			{
 				uint inputFlags = (uint)Marshal.ReadInt32(lParam, 8);
-				if (IsInjectedInput(Marshal.ReadIntPtr(lParam, 16), inputFlags))
+				nint extra = Marshal.ReadIntPtr(lParam, 16);
+				if (IsInjectedInput(extra, inputFlags))
 				{
+					// A physical Win key around a driver-generated Tab is a chord, not a Start tap.
+					if (extra != KeyboardInputSender.ReplayMarker && wParam is WmKeyDown or WmSysKeyDown)
+						_windowsKeyTapDetector.CancelTap();
 					return CallNextHookEx(0, code, wParam, lParam);
 				}
 				uint keyCode = (uint)Marshal.ReadInt32(lParam);
@@ -150,7 +158,7 @@ internal sealed class TaskbarNumberKeyHook : IDisposable
 	}
 
 	internal sealed class ShortcutHandler(Func<int, bool> activateSlot, Func<bool>? openSearch,
-		Func<int, bool> isPressed, Action suppressWindowsKey, Func<bool>? toggleDesktop)
+		Func<int, bool> isPressed, Action suppressWindowsKey, Func<bool>? toggleDesktop, Func<bool>? toggleTaskView = null)
 	{
 		private readonly HashSet<uint> _heldKeys = new();
 
@@ -165,27 +173,7 @@ internal sealed class TaskbarNumberKeyHook : IDisposable
 				return false;
 			}
 
-			if (keyCode == VkD)
-			{
-				bool windowsKeyDown = isPressed(VkLeftWindows) || isPressed(VkRightWindows);
-				if (!windowsKeyDown)
-				{
-					_heldKeys.Remove(keyCode);
-					return false;
-				}
-				if (_heldKeys.Contains(keyCode))
-				{
-					return true;
-				}
-				if (isPressed(VkShift) || isPressed(VkControl) || isPressed(VkAlt) || toggleDesktop?.Invoke() != true)
-				{
-					return false;
-				}
-				_heldKeys.Add(keyCode);
-				suppressWindowsKey();
-				return true;
-			}
-			if (!TaskbarNumberKeyNavigation.IsDigitKey(keyCode) && !SearchShortcutKey.IsSearchKey(keyCode))
+			if (keyCode is not (VkD or VkTab) && !TaskbarNumberKeyNavigation.IsDigitKey(keyCode) && !SearchShortcutKey.IsSearchKey(keyCode))
 			{
 				return false;
 			}
@@ -203,9 +191,13 @@ internal sealed class TaskbarNumberKeyHook : IDisposable
 			bool shift = isPressed(VkShift);
 			bool control = isPressed(VkControl);
 			bool alt = isPressed(VkAlt);
-			bool handled = SearchShortcutKey.MatchesWindowsSearchShortcut(keyCode, windowsDown, shift, control, alt)
-				? openSearch?.Invoke() == true
-				: TaskbarNumberKeyNavigation.GetShortcutSlotIndex(keyCode, windowsDown, shift, control, alt) is int slot && activateSlot(slot);
+			bool handled = keyCode switch
+			{
+				VkD => !shift && !control && !alt && toggleDesktop?.Invoke() == true,
+				VkTab => !shift && !control && !alt && toggleTaskView?.Invoke() == true,
+				_ when SearchShortcutKey.MatchesWindowsSearchShortcut(keyCode, windowsDown, shift, control, alt) => openSearch?.Invoke() == true,
+				_ => TaskbarNumberKeyNavigation.GetShortcutSlotIndex(keyCode, windowsDown, shift, control, alt) is int slot && activateSlot(slot)
+			};
 			if (!handled)
 			{
 				return false;

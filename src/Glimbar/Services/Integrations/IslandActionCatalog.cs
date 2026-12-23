@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Glimbar.Core.Security;
 
 namespace Glimbar.Services.Integrations;
 
@@ -9,6 +10,7 @@ public static class IslandActionCatalog
 {
 	public const string ToggleCard = "toggle-card";
 	public const string Launchpad = "launchpad";
+	public const string TaskView = "task-view";
 	public const string PlayPause = "play-pause";
 	public const string Timer = "timer";
 	public const string Hide = "hide";
@@ -26,10 +28,16 @@ public static class IslandActionCatalog
 	public const string LaunchSlot5 = "launch-slot-5";
 	public const string LaunchSlot6 = "launch-slot-6";
 
+	// Win+Tab belongs to the separate opt-in switch, never the global task-view binding.
+	internal static bool IsReservedTaskViewShortcut(string action, string gesture) =>
+		action == TaskView && HotkeyGesture.TryParse(gesture, out var parsed)
+		&& parsed is { Modifiers: HotkeyGesture.WinModifier, VirtualKey: 0x09 };
+
 	public static readonly IReadOnlyList<(string Key, string Label)> HotkeyActions =
 	[
 		(ToggleCard, "Open or close the island"),
 		(Launchpad, "Open or close Launchpad"),
+		(TaskView, "Open Glimbar task view"),
 		(PlayPause, "Play / pause"),
 		(Timer, "Start, pause or resume the timer"),
 		(Hide, "Hide or show Glimbar"),

@@ -55,6 +55,7 @@ internal sealed class TaskbarInputCoordinator
 	private bool _startMenuEscapeSent;
 	private int _startMenuActivationRetries;
 	private TaskbarNumberKeyHook? _taskbarNumberKeyHook;
+	private volatile Func<bool>? _taskViewShortcut;
 
 	internal TaskbarInputCoordinator(
 		RuntimeSettingsStore settingsStore,
@@ -224,9 +225,22 @@ internal sealed class TaskbarInputCoordinator
 
 		_taskbarHookActive = enabled;
 		SetTaskbarNumberKeyHook(enabled);
-		if (enabled)
+		SyncKeyboardHook();
+	}
+
+	internal void SetTaskViewShortcut(Func<bool>? shortcut)
+	{
+		_taskViewShortcut = shortcut;
+		SyncKeyboardHook();
+	}
+
+	private void SyncKeyboardHook()
+	{
+		if (_taskbarHookActive || _taskViewShortcut != null)
 		{
-			_taskbarNumberKeyHook ??= new TaskbarNumberKeyHook(HandleTaskbarNumberKey, Start.TryShowStartMenuFromTaskbarClick, HandleShowDesktopShortcut);
+			_taskbarNumberKeyHook ??= new TaskbarNumberKeyHook(HandleTaskbarNumberKey,
+				() => _taskbarHookActive && Start.TryShowStartMenuFromTaskbarClick(), HandleShowDesktopShortcut,
+				() => _taskViewShortcut?.Invoke() == true);
 		}
 		else
 		{
@@ -239,8 +253,7 @@ internal sealed class TaskbarInputCoordinator
 	{
 		_taskbarHookActive = false;
 		SetTaskbarNumberKeyHook(false);
-		_taskbarNumberKeyHook?.Dispose();
-		_taskbarNumberKeyHook = null;
+		SyncKeyboardHook();
 	}
 
 	private bool HandleShowDesktopShortcut()

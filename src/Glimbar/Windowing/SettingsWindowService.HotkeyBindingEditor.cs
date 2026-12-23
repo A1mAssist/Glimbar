@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Glimbar.Core.Security;
+using Glimbar.Services.Integrations;
 
 namespace Glimbar.Windowing;
 
@@ -11,6 +12,8 @@ internal sealed partial class SettingsWindowService
 	private sealed class HotkeyBindingEditor
 	{
 		internal required SettingsWindowService Owner;
+
+		public required string Command;
 
 		public required TextBox BindingBox;
 
@@ -129,7 +132,11 @@ internal sealed partial class SettingsWindowService
 				return;
 			}
 			string shortcutText = modifiers + "+" + HotkeyGesture.FormatKey((uint)KeyInterop.VirtualKeyFromKey(key));
-			if (!HotkeyGesture.TryParse(shortcutText, out _))
+			if (IslandActionCatalog.IsReservedTaskViewShortcut(Command, shortcutText))
+			{
+				BindingBox.Text = GlimbarLocalization.Translate("Win+Tab: see Taskbar");
+			}
+			else if (!HotkeyGesture.TryParse(shortcutText, out _))
 			{
 				BindingBox.Text = GlimbarLocalization.Translate("That key cannot be bound");
 			}

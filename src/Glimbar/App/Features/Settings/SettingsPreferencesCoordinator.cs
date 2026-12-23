@@ -71,6 +71,7 @@ internal sealed class SettingsPreferencesCoordinator
 	private readonly DisplayCoordinator _display;
 	private readonly TaskbarLayoutCoordinator _taskbarLayout;
 	private readonly TaskbarPreviewCoordinator _taskbarPreviews;
+	private readonly TaskViewCoordinator _taskView;
 	private readonly BackgroundServicesCoordinator _backgroundServices;
 	// Built after this coordinator; preferences are applied once the runtime starts.
 	private FrameLoopCoordinator _frameLoop = null!;
@@ -109,6 +110,7 @@ internal sealed class SettingsPreferencesCoordinator
 		DisplayCoordinator display,
 		TaskbarLayoutCoordinator taskbarLayout,
 		TaskbarPreviewCoordinator taskbarPreviews,
+		TaskViewCoordinator taskView,
 		BackgroundServicesCoordinator backgroundServices)
 	{
 		_settings = settings;
@@ -143,6 +145,7 @@ internal sealed class SettingsPreferencesCoordinator
 		_display = display;
 		_taskbarLayout = taskbarLayout;
 		_taskbarPreviews = taskbarPreviews;
+		_taskView = taskView;
 		_backgroundServices = backgroundServices;
 	}
 
@@ -191,6 +194,7 @@ internal sealed class SettingsPreferencesCoordinator
 		_backgroundServices.ApplyIntegrationSettings(settings, previous);
 		_reminders.ApplyLayout();
 		ApplyHotkeySettings(settings, previous);
+		_taskView.ApplySettings(settings, previous);
 		_frameLoop.Redraw.Request();
 	}
 

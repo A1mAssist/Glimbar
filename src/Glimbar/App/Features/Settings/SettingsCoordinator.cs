@@ -49,6 +49,7 @@ internal sealed class SettingsCoordinator
   private MediaCoordinator _media = null!;
   private AudioCoordinator _audio = null!;
   private RemindersCoordinator _reminders = null!;
+  private Action _toggleLaunchpad = null!;
 	private CardPanel _lastCardPanel;
 
 	internal SettingsCoordinator(
@@ -84,7 +85,8 @@ internal sealed class SettingsCoordinator
     OnboardingCoordinator onboarding,
     MediaCoordinator media,
     AudioCoordinator audio,
-    RemindersCoordinator reminders)
+    RemindersCoordinator reminders,
+    Action toggleLaunchpad)
   {
     _notifications = notifications;
     _widgets = widgets;
@@ -94,6 +96,7 @@ internal sealed class SettingsCoordinator
     _media = media;
     _audio = audio;
     _reminders = reminders;
+    _toggleLaunchpad = toggleLaunchpad;
   }
 
 	internal AppSettings Current => _settingsStore.Current;
@@ -126,6 +129,7 @@ internal sealed class SettingsCoordinator
 		RequestUpdateRestart = () => _lifecycle.RequestShutdown("installing an update"),
 		ClearClipboardHistory = () => _postToMainThread(() => _clipboard.ClearAll()),
 		StartTour = () => _postToMainThread(_onboarding.StartTour),
+		OpenLaunchpad = () => _postToMainThread(_toggleLaunchpad),
 		HotkeyRegistrations = () => _globalHotkeyService.RegistrationResults,
 		AddReminder = (settings, reminder) => _reminders.AddToSettings(settings, reminder),
 		ShowReminderEditor = (settings, onSave, initialText, onClosed) => _reminders.ShowReminderEditor(settings, onSave, initialText, onClosed)

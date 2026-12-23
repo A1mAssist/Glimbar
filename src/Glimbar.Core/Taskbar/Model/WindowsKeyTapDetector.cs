@@ -14,6 +14,8 @@ public sealed class WindowsKeyTapDetector
 
 	private long _lastTapTime;
 
+	public void CancelTap() => _tapCandidate = false;
+
 	public uint ProcessKeyEvent(uint keyCode, bool isKeyDown, bool isKeyUp, long timestampMs = 0L)
 	{
 		if (keyCode is LeftWindowsKey or RightWindowsKey)

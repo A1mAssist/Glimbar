@@ -5,6 +5,7 @@ using System.Linq;
 using Glimbar.App.Features.Display;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Security;
+using Glimbar.Core.Input;
 using Glimbar.Platform;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
@@ -32,28 +33,62 @@ internal sealed class AltTabRingCoordinator : IDisposable
 	private double _lastDiagnosticAt = double.NegativeInfinity;
 
 	private readonly RuntimeSettingsStore _settingsStore;
+	private readonly Func<bool> _taskViewShowing;
+	internal bool TaskViewShowing => _taskViewShowing();
 	private readonly IReadOnlyList<IslandWindow> _windows;
 	private DisplayCoordinator _display = null!;
 	private bool _disposed;
+	private bool _swiping;
 
 	internal AltTabRingCoordinator(
 		RuntimeSettingsStore settingsStore,
-		IReadOnlyList<IslandWindow> windows)
+		IReadOnlyList<IslandWindow> windows, Func<bool> taskViewShowing)
 	{
+		_taskViewShowing = taskViewShowing;
 		_settingsStore = settingsStore;
 		_windows = windows;
 	}
 
 	internal void AttachDisplay(DisplayCoordinator display) => _display = display;
 
-	internal bool HasPendingKeys => !_ringKeys.IsEmpty;
+	internal bool HasPendingKeys => !_ringKeys.IsEmpty || _swiping;
 	internal bool NeedsAnimationFrame => _controller?.NeedsAnimationFrame() ?? false;
 	internal bool IsVisible => _controller?.IsVisible() ?? false;
 	internal bool IsSelecting => _controller?.IsSelecting() == true;
 	internal string FrameTimings => _controller?.DescribeFrameTimings() ?? "no frame";
 
+	internal void Swipe(TouchpadGesture gesture, double nowSeconds)
+	{
+		if (_disposed || (!_swiping && (gesture.Phase == TouchpadPhase.Cancel || IsSelecting)))
+			return;
+		if (!_swiping)
+		{
+			if (TaskSwitcherDetector.IsTaskSwitcherOpen()) return;
+			var controller = GetOrCreateController();
+			controller.SwitcherStyle = SwitcherLayout.NormalizeStyle(_settingsStore.Current.AltTabStyle);
+			controller.BeginSelection(nowSeconds, gesture.Direction == TouchpadDirection.Right);
+			_swiping = controller.IsSelecting();
+			if (!_swiping) return;
+		}
+		if (gesture.Phase != TouchpadPhase.Update)
+		{
+			_swiping = false;
+			HandleKey(gesture.Phase == TouchpadPhase.Commit ? RingKey.Commit : RingKey.Cancel, nowSeconds);
+		}
+		else _controller!.FollowSwipe(gesture.Progress);
+		_display.InvalidateIsland();
+	}
+
+	internal void CancelSwipe()
+	{
+		if (!_swiping) return;
+		_swiping = false;
+		_controller?.CancelSelection();
+	}
+
 	internal void Tick(double nowSeconds, float deltaSeconds, nint foregroundWindow)
 	{
+		if (_swiping && TaskViewShowing) CancelSwipe();
 		bool enabled = _settingsStore.Current.AltTabAnimation;
 		bool suppressed = _display.HasVisibleFullscreenIsland() || _display.HasForegroundFullscreenContent();
 		_ringAllowed = enabled && !suppressed;
@@ -70,10 +105,11 @@ internal sealed class AltTabRingCoordinator : IDisposable
 		{
 			_hook.Dispose();
 			_hook = null;
-			_controller?.CancelSelection();
+			if (!_swiping) _controller?.CancelSelection();
 		}
 		while (_ringKeys.TryDequeue(out RingKey result))
 		{
+			if (result is RingKey.Open or RingKey.OpenBack) CancelSwipe();
 			_lastRingUseAt = nowSeconds;
 			HandleKey(result, nowSeconds);
 		}
@@ -137,7 +173,7 @@ internal sealed class AltTabRingCoordinator : IDisposable
 	private bool ShouldShow()
 	{
 		RingLook? look = _look;
-		if (look is null)
+		if (look is null || TaskViewShowing)
 			return false;
 		if (TaskSwitcherDetector.IsTaskSwitcherOpen())
 			return false;
@@ -162,6 +198,7 @@ internal sealed class AltTabRingCoordinator : IDisposable
 		_controller = new AltTabRingController();
 		_controller.SelectionCompleted += windowHandle =>
 		{
+			_swiping = false;
 			_hook?.ResetRingState();
 			if (windowHandle != 0)
 				TaskbarActivator.ActivateWindow(windowHandle);

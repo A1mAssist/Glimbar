@@ -80,7 +80,7 @@ internal sealed class TaskbarPreviewCoordinator
 
 	internal PreviewTarget? ActiveTarget => _activePreviewTarget;
 
-  private bool CanAttemptTaskbarPreview() => _settingsStore.Current.TaskbarPreviews && _taskbarOverlays.PrimaryOverlay != null
+	private bool CanAttemptTaskbarPreview() => !_altTabRing.TaskViewShowing && _settingsStore.Current.TaskbarPreviews && _taskbarOverlays.PrimaryOverlay != null
 		&& _uptimeStopwatch.Elapsed.TotalSeconds >= _previewRetryAt;
 
 	internal static string BuildPreviewKey(TaskbarOverlayController bar, string appKey)
