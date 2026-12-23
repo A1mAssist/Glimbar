@@ -2,6 +2,18 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.1.8] - 2026-12-23
+
+### Added
+
+- The guided tour now showcases Launchpad and Task View in dedicated animated scenes, using installed app icons where available, while the welcome wizard stays at its original three pages.
+
+### Fixed
+
+- Notification settings now enable, dim, and reset takeover and body-hiding controls with notification access, mirroring, and Focus Assist state. Blocked-app lists only show installed or running apps, including saved blocks when the app returns.
+- Codex hooks configured with the shorter one-second timeout are recognized as Glimbar-managed hooks, updated in place when the port changes, and removed without duplicates.
+- Unavailable settings rows now disable the whole row instead of leaving a dim but clickable control.
+
 ## [1.1.7] - 2026-12-23
 
 ### Added
