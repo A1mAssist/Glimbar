@@ -10,14 +10,14 @@
   <a href="LICENSE"><img alt="许可证：AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-8B5CF6?style=flat-square"></a>
   <img alt="Windows 10 22H2 / Windows 11 x64" src="https://img.shields.io/badge/Windows-10%2022H2%20%2F%20Windows%2011%20x64-0078D4?style=flat-square">
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?style=flat-square">
-  <img alt="版本 1.1.6" src="https://img.shields.io/badge/version-1.1.6-8B5CF6?style=flat-square">
+  <img alt="版本 1.1.7" src="https://img.shields.io/badge/version-1.1.7-8B5CF6?style=flat-square">
 </p>
 
 <p align="center">简体中文 · <a href="README.md">English</a></p>
 
 Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提供一个可以展开的灵动岛：看正在播放的音乐、查看通知和实时活动，也能随手调节日常控制。按需开启任务栏、应用启动器、桌面组件和扩展，把常用工具放到顺手的位置。
 
-**当前版本：`1.1.6`。** 从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 或 [Gitee 镜像](https://gitee.com/A1mAssist/Glimbar/releases) 下载 Windows x64 安装程序或便携包，或按下方说明从源码构建。安装版和便携版使用 [Velopack](https://velopack.io/) 检查更新，并可在 **设置 → 关于 → 更新** 中下载并重启安装。
+**当前版本：`1.1.7`。** 从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 或 [Gitee 镜像](https://gitee.com/A1mAssist/Glimbar/releases) 下载 Windows x64 安装程序或便携包，或按下方说明从源码构建。安装版和便携版使用 [Velopack](https://velopack.io/) 检查更新，并可在 **设置 → 关于 → 更新** 中下载并重启安装。
 
 <p align="center">
   <a href="#主要功能">主要功能</a> ·
@@ -37,6 +37,7 @@ Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提�
 | **休息宠物** | 在休息中的灵动岛上选择猫、狗、兔子、狐狸或熊猫，搭配七种毛色并可起名字。宠物会坐着、走动、张望、打盹，也会响应点击、悬停和通知；设置页可实时预览。 |
 | **任务栏与开始菜单** | 可选的自定义任务栏，支持窗口分组、预览、托盘和应用启动器；媒体控制、时钟显秒均有独立开关。 |
 | **启动台** | 按 `Ctrl+Alt+Space` 全屏浏览应用，无需开启自定义任务栏。输入名称或拼音首字母即可搜索，把一个应用拖到另一个上就能创建文件夹。在 **设置 → 启动台** 可直接打开启动台、显示任务栏按钮，或设置快捷键和手势。 |
+| **任务视图与手势** | 按屏幕查看窗口，自定义精确式触摸板的三指、四指操作。在 **设置 → 任务栏 → 任务视图与手势** 中可分别开启手势和 Win+Tab 接管。 |
 | **应用与文件搜索** | 查找应用、Windows 设置、最近文件和命令。可选的 [Everything](https://www.voidtools.com/) 集成增加索引文件结果，同时保留原有搜索。 |
 | **文件与剪贴板** | 暂存文件、使用剪贴板历史；手机通过同一网络下的浏览器收发文件，无需安装配套 App。 |
 | **小组件** | 时钟、天气、计时器、系统状态、便笺、待办和代理控制，可选择放在岛内或桌面。 |
@@ -46,7 +47,7 @@ Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提�
 
 ### 把常用工具接进来
 
-- **音乐：** 控制当前 Windows 媒体会话，按需联网获取歌词。
+- **音乐：** 控制当前 Windows 媒体会话，按需联网获取歌词。Windows 未显示网易云音乐的曲目时，Glimbar 也可从桌面客户端的本地日志和队列读取播放信息。歌曲信息与封面的获取方式见[网络请求](PRIVACY.zh-CN.md#网络请求)。
 - **捕获中心：** 截图、录屏并浏览保存内容，默认快捷键分别为 `Ctrl+Alt+S` 和 `Ctrl+Alt+Shift+R`。
 - **AI 智能体：** 连接 Claude Code、Codex、Antigravity、Gemini CLI、GitHub Copilot CLI、Oh My Pi、Pi、Kiki、Kimi Code、Qwen Code、DeepSeek Harness、OpenCode 或 ZCode，也可添加自定义智能体来显示本机活动。连接会在所选工具的配置中安装 Glimbar 托管的 Hook、本地扩展或插件，详见[隐私说明](PRIVACY.zh-CN.md#智能体与本机集成)。
 - **代理控制：** 在岛内卡片或桌面小组件中查看 Clash Verge Rev、Clash Party、Clash Nyanpasu 和 FlClash 的连接状态、流量、模式，并切换节点。
@@ -76,21 +77,23 @@ Glimbar（简体中文界面显示为「Glimbar 浮光」）在屏幕顶部提�
 
 ### 推荐：使用安装程序
 
-从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 或 [Gitee 镜像](https://gitee.com/A1mAssist/Glimbar/releases) 下载 `Glimbar-1.1.6-win-Setup.exe`。它会把 Glimbar 安装到当前 Windows 用户，并创建桌面和开始菜单快捷方式。缺少 .NET 10 Desktop Runtime 时，安装程序会先安装运行时。最低与推荐验证基线为 **Windows 10 22H2（build 19045）** 或 **Windows 11 x64**。更旧的 Windows 10 构建（包括 `19041` 目标框架基线）尚未完成全量验证。
+从 [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) 或 [Gitee 镜像](https://gitee.com/A1mAssist/Glimbar/releases) 下载 `Glimbar-1.1.7-win-Setup.exe`。它会把 Glimbar 安装到当前 Windows 用户，并创建桌面和开始菜单快捷方式。缺少 .NET 10 Desktop Runtime 时，安装程序会先安装运行时。最低与推荐验证基线为 **Windows 10 22H2（build 19045）** 或 **Windows 11 x64**。更旧的 Windows 10 构建（包括 `19041` 目标框架基线）尚未完成全量验证。
 
 当前构建尚未签名，首次运行时 Windows SmartScreen 可能提示确认。
 
 ### 便携版
 
-从任一发布源下载 `Glimbar-1.1.6-win-Portable.zip`，解压到一个独立的空文件夹（例如 `D:\Apps\Glimbar`），再运行其中的 `Glimbar.exe`。请保留目录内的全部文件与子文件夹。便携版是框架依赖构建，需要预先安装 .NET 10 Desktop Runtime；缺少运行时请先安装，或改用安装程序。
+从任一发布源下载 `Glimbar-1.1.7-win-Portable.zip`，解压到一个独立的空文件夹（例如 `D:\Apps\Glimbar`），再运行其中的 `Glimbar.exe`。请保留目录内的全部文件与子文件夹。便携版是框架依赖构建，需要预先安装 .NET 10 Desktop Runtime；缺少运行时请先安装，或改用安装程序。
 
 ### 更新
 
-Glimbar 会在启动后及每隔几小时通过 Velopack 检查更新，发现新版本时会在灵动岛上显示通知。打开 **设置 → 关于 → 更新** 可选择更新源——**自动**（默认）、**GitHub** 或 **Gitee**——并检查、下载、重启到新版本。自动模式会并行查询 Gitee 与 GitHub，选择版本更高者（版本相同时优先 Gitee），下载失败时切换另一个源。GitHub 直接读取公开 release feed，不依赖限额较低的 GitHub REST API；Gitee 镜像的是经校验的 GitHub 正式版产物，不会重新构建。关闭**自动检查更新**后仍可手动检查；开启**自动更新**后，新版本会在后台下载并在退出 Glimbar 时安装，否则只有点击 **下载更新** 后才会下载，只有点击 **重启并更新** 后才会重启安装。每个 Release 附带安装程序、便携包、更新包、更新源和校验和列表。详见 [1.1.6 发布说明](docs/release-notes/1.1.6.md)。
+Glimbar 会在启动后及每隔几小时通过 Velopack 检查更新，发现新版本时会在灵动岛上显示通知。打开 **设置 → 关于 → 更新** 可选择更新源——**自动**（默认）、**GitHub** 或 **Gitee**——并检查、下载、重启到新版本。自动模式会并行查询 Gitee 与 GitHub，选择版本更高者（版本相同时优先 Gitee），下载失败时切换另一个源。GitHub 直接读取公开 release feed，不依赖限额较低的 GitHub REST API；Gitee 镜像的是经校验的 GitHub 正式版产物，不会重新构建。关闭**自动检查更新**后仍可手动检查；开启**自动更新**后，新版本会在后台下载并在退出 Glimbar 时安装，否则只有点击 **下载更新** 后才会下载，只有点击 **重启并更新** 后才会重启安装。每个 Release 附带安装程序、便携包、更新包、更新源和校验和列表。详见 [1.1.7 发布说明](docs/release-notes/1.1.7.md)。
 
-从 1.1.5 或更早版本升级：在 **设置 → 关于 → 更新** 中检查更新，或等待灵动岛的更新通知，即可从任一源安装 1.1.6。启用 Agents 时，首次启动会重写此前安装的托管代理钩子，包括将旧版 Codex curl hook 原地升级；请重启或重新加载 Codex、DeepSeek Harness 等受影响的代理宿主，让它们使用更新后的钩子。1.0.8 在退出应用自动更新时可能在清理阶段崩溃并中断安装；遇到这种情况，手动安装一次 `Glimbar-1.1.6-win-Setup.exe`，之后自动更新即可正常使用。1.0.6 和 1.0.7 仍使用旧版 GitHub 更新器来发现 1.0.8；安装 1.0.8 后，更新源选择和双源自动回退正式生效。
+**升级到 1.1.7：** 打开 **设置 → 关于 → 更新**，或点击灵动岛的更新通知。如果旧版关闭后仍占用安装目录，请重启 Windows，再运行 `Glimbar-1.1.7-win-Setup.exe`。原有设置保存在 `%APPDATA%\Glimbar`。
 
-### 任务视图与触控板手势（开发版）
+从 1.1.5 或更早版本升级且已启用 Agents 时，首次启动会刷新托管钩子，包括旧版 Codex curl 钩子。请重启或重新加载 Codex、DeepSeek Harness 等受影响的智能体宿主。若 1.0.8 在退出时未能安装更新，请手动运行一次安装程序。1.0.6 和 1.0.7 仍使用旧版 GitHub 更新器，从 1.0.8 起才支持选择更新源和双源自动回退。
+
+### 任务视图与触控板手势
 
 在 **设置 → 任务栏 → 任务视图与手势** 中，Win+Tab 和触控板手势可以独立开启，默认均关闭。想保留系统 Win+Tab，可以在 **快捷键** 中单独绑定 **打开 Glimbar 任务视图**。每块屏幕显示自己的窗口，点击预览切换，点击 × 关闭窗口，按 Esc 返回。兼容的 Windows 11 版本还支持新建、重命名、切换和删除虚拟桌面，以及将窗口拖到其他桌面。右上角始终保留 Windows 任务视图入口。
 

@@ -2,6 +2,28 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.1.7] - 2026-12-23
+
+### Added
+
+- Full-screen Launchpad with a dedicated Settings page, paged app grid, keyboard navigation, search by name or pinyin initials, and drag-and-drop folders. Use **Add app** to find an installed app or enter a file path. The default shortcut is `Ctrl+Alt+Space`, unless another Glimbar action already uses it.
+- Optional Task View with per-monitor window previews and a shortcut independent of Win+Tab. Compatible Windows 11 builds also support managing virtual desktops and dragging windows between them.
+- Configurable three- and four-finger swipes and taps on Precision Touchpads. The settings page shows whether Windows or Glimbar handles each group. Win+Tab replacement and gestures are separate and off by default.
+- NetEase Cloud Music playback detection from the desktop player's local log and queue, with track details, artwork, play/pause and track switching even when Windows has no usable media session.
+
+### Changed
+
+- Launchpad follows horizontal scrolling and responds immediately when scrolling reverses. Search reuses indexed names, matching tiles and pending icon loads.
+- Reduced taskbar redraws, icon conversion work and repeated notification checks. Optimized Start search and wallpaper crop detection.
+- The system stats widget now shows three rows. Click it for hardware details. Taskbar context menus use icons that reflect the current action.
+- Agent island outlines follow avatar colors. Volume and brightness indicators animate as their levels change.
+
+### Fixed
+
+- Taskbar Peek uses a non-activating overlay instead of making other apps topmost. Only the thumbnail image triggers Peek, not its border or playback controls.
+- The taskbar shortcut hook ignores injected keystrokes so it does not intercept shortcuts synthesized by gesture handlers.
+- After cleanup, the desktop app now uses the same direct exit as an update, preventing a late shutdown hang from leaving the app and its taskbar guard running.
+
 ## [1.1.6] - 2026-12-21
 
 ### Added
