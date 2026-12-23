@@ -94,7 +94,7 @@ internal static class ShellIconExtractor
 	private static extern int GetObject(nint gdiObject, int size, out NativeBitmap value);
 
 	[DllImport("gdi32.dll", EntryPoint = "GetDIBits")]
-	private static extern int GetDIBits(nint hdc, nint bitmap, uint startScanLine, uint scanLineCount, byte[] bits, ref IconBitmapInfoHeader bitmapInfo, uint usage);
+	private static extern int GetDIBits(nint hdc, nint bitmap, uint startScanLine, uint scanLineCount, nint bits, ref IconBitmapInfoHeader bitmapInfo, uint usage);
 
 	[DllImport("gdi32.dll", EntryPoint = "DeleteObject")]
 	private static extern bool DeleteObject(nint gdiObject);
@@ -176,10 +176,12 @@ internal static class ShellIconExtractor
 		int requestedSize = 0;
 		for (int index = 0; index < IconScaleFactors.Length; index++)
 		{
-			requestedSize = Math.Min(MaxIconSize, outputSize * IconScaleFactors[index]);
 			bool lastAttempt = index == IconScaleFactors.Length - 1;
+			int size = Math.Min(MaxIconSize, outputSize * IconScaleFactors[index]);
+			if (!lastAttempt && index > 0 && size == requestedSize) continue;
+			requestedSize = size;
 			icon = ExtractShellImage(path, outputSize, outputSize, IconOnly, requestedSize, true, out square, out bool hasTransparentBorder, !lastAttempt);
-			if (!hasTransparentBorder | lastAttempt)
+			if (!hasTransparentBorder || lastAttempt)
 			{
 				break;
 			}
@@ -346,11 +348,14 @@ internal static class ShellIconExtractor
 			Planes = 1,
 			BitCount = 32
 		};
-		byte[] pixels = new byte[width * height * 4];
+		// Read into Skia storage; a 256px shell icon otherwise pins a 256 KiB array on the LOH.
+		using var dib = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
+		Span<byte> pixels = dib.GetPixelSpan();
+		pixels.Clear(); // A partial GetDIBits read must leave the other rows transparent.
 		nint screenDc = GetDC(0);
 		try
 		{
-			if (GetDIBits(screenDc, bitmapHandle, 0u, (uint)height, pixels, ref header, 0u) == 0)
+			if (GetDIBits(screenDc, bitmapHandle, 0u, (uint)height, dib.GetPixels(), ref header, 0u) == 0)
 			{
 				return null;
 			}
@@ -374,14 +379,13 @@ internal static class ShellIconExtractor
 				return null;
 			}
 			var (left, top, side) = WallpaperCropDetector.DetectCrop(pixels, width, height);
-			byte[] croppedPixels = new byte[side * side * 4];
 			for (int index = 0; index < side; index++)
 			{
-				Array.Copy(pixels, ((top + index) * width + left) * 4, croppedPixels, index * side * 4, side * 4);
+				pixels.Slice(((top + index) * width + left) * 4, side * 4).CopyTo(pixels[(index * side * 4)..]);
 			}
 			height = side;
 			width = side;
-			pixels = croppedPixels;
+			pixels = pixels[..(side * side * 4)];
 		}
 		if (isIcon && TaskbarIconSpecReader.HasOpaqueBorder(pixels, width, height))
 		{
@@ -394,68 +398,54 @@ internal static class ShellIconExtractor
 		{
 			targetSize = new SKSizeI(width, height);
 		}
-		SKSamplingOptions sampling = (isIcon ? new SKSamplingOptions(SKCubicResampler.Mitchell) : new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
-		GCHandle pinnedPixels = GCHandle.Alloc(pixels, GCHandleType.Pinned);
-		try
+		if (isIcon && alphaType == SKAlphaType.Premul && !hasTransparentBorder)
+			return DownsampleIcon(dib, targetSize);
+		using var source = new SKPixmap(info, dib.GetPixels(), info.RowBytes);
+		if (isIcon)
 		{
-			using SKPixmap source = new SKPixmap(info, pinnedPixels.AddrOfPinnedObject(), width * 4);
-			if (isIcon)
-			{
-				return DownsampleIcon(source, targetSize);
-			}
-			using SKBitmap scaledBitmap = new SKBitmap(new SKImageInfo(targetSize.Width, targetSize.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
-			if (!source.ScalePixels(scaledBitmap.PeekPixels(), sampling))
-			{
-				return null;
-			}
-			return SKImage.FromBitmap(scaledBitmap);
+			using var converted = new SKBitmap(info.WithAlphaType(SKAlphaType.Premul));
+			using var convertedPixels = converted.PeekPixels();
+			return source.ReadPixels(convertedPixels) ? DownsampleIcon(converted, targetSize) : null;
 		}
-		finally
-		{
-			pinnedPixels.Free();
-		}
+		using var scaledBitmap = new SKBitmap(new SKImageInfo(targetSize.Width, targetSize.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
+		using var destination = scaledBitmap.PeekPixels();
+		if (!source.ScalePixels(destination, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear)))
+			return null;
+		scaledBitmap.SetImmutable();
+		return SKImage.FromBitmap(scaledBitmap);
 	}
 
-	private static SKImage? DownsampleIcon(SKPixmap source, SKSizeI targetSize)
+	private static SKImage? DownsampleIcon(SKBitmap source, SKSizeI targetSize)
 	{
-		SKBitmap current = new SKBitmap(new SKImageInfo(source.Width, source.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
+		SKBitmap current = source;
 		try
 		{
-			if (!source.ReadPixels(current.PeekPixels()))
+			while (current.Width != targetSize.Width || current.Height != targetSize.Height)
 			{
-				return null;
-			}
-			while (current.Width / 2 >= targetSize.Width && current.Height / 2 >= targetSize.Height && current.Width > targetSize.Width)
-			{
-				SKBitmap halfSize = new SKBitmap(new SKImageInfo(current.Width / 2, current.Height / 2, SKColorType.Bgra8888, SKAlphaType.Premul));
-				if (!current.PeekPixels().ScalePixels(halfSize.PeekPixels(), new SKSamplingOptions(SKFilterMode.Linear)))
+				bool halve = current.Width / 2 >= targetSize.Width && current.Height / 2 >= targetSize.Height && current.Width > targetSize.Width;
+				var size = halve ? new SKSizeI(current.Width / 2, current.Height / 2) : targetSize;
+				var sampling = halve ? new SKSamplingOptions(SKFilterMode.Linear) : new SKSamplingOptions(SKCubicResampler.Mitchell);
+				var next = new SKBitmap(new SKImageInfo(size.Width, size.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
+				using var from = current.PeekPixels();
+				using var to = next.PeekPixels();
+				if (!from.ScalePixels(to, sampling))
 				{
-					halfSize.Dispose();
+					next.Dispose();
 					return null;
 				}
-				current.Dispose();
-				current = halfSize;
+				if (current != source) current.Dispose();
+				current = next;
 			}
-			if (current.Width != targetSize.Width || current.Height != targetSize.Height)
-			{
-				SKBitmap finalBitmap = new SKBitmap(new SKImageInfo(targetSize.Width, targetSize.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
-				if (!current.PeekPixels().ScalePixels(finalBitmap.PeekPixels(), new SKSamplingOptions(SKCubicResampler.Mitchell)))
-				{
-					finalBitmap.Dispose();
-					return null;
-				}
-				current.Dispose();
-				current = finalBitmap;
-			}
+			current.SetImmutable();
 			return SKImage.FromBitmap(current);
 		}
 		finally
 		{
-			current.Dispose();
+			if (current != source) current.Dispose();
 		}
 	}
 
-	private static bool HasEmptyAlphaChannel(byte[] pixels)
+	private static bool HasEmptyAlphaChannel(ReadOnlySpan<byte> pixels)
 	{
 		for (int index = 3; index < pixels.Length; index += 4)
 		{
@@ -467,7 +457,7 @@ internal static class ShellIconExtractor
 		return true;
 	}
 
-	private static bool HasUnpremultipliedColor(byte[] pixels)
+	private static bool HasUnpremultipliedColor(ReadOnlySpan<byte> pixels)
 	{
 		for (int index = 0; index < pixels.Length; index += 4)
 		{

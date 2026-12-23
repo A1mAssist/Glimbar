@@ -73,6 +73,33 @@ public sealed class TaskbarLaunchpadTests
 	}
 
 	[Fact]
+	public void FlashingAppsKeepSeparateLiveSlotsThroughTheBlinkGap()
+	{
+		using var renderer = new TaskbarOverlayRenderer();
+		var scene = Scene() with { ShowLaunchpad = true };
+		scene.Apps = Enumerable.Range(0, 6).Select(i => new TaskbarApp($"app{i}", "App", null,
+			[new TaskWindow(i + 1, $"app{i}", "App", false, false, i is 0 or 5)], true)).ToArray();
+		var layout = renderer.BuildArrangement(scene);
+		var live = new bool[layout.Slots.Count];
+		renderer.AdvanceAttentionAnimation(0.04f, true);
+		Assert.True(renderer.RememberFlashingApps(scene));
+		Assert.True(renderer.UpdateAttentionSlots(scene, layout, live));
+		Assert.Equal([2, 3, 7, 8], Enumerable.Range(0, live.Length).Where(i => live[i]));
+		foreach (var app in scene.Apps) app.Windows[0].IsFlashing = false;
+		renderer.AdvanceAttentionAnimation(0.04f, false);
+		Assert.False(renderer.RememberFlashingApps(scene));
+		Assert.False(renderer.UpdateAttentionSlots(scene, layout, live));
+		using var bitmap = new SKBitmap(72, 16);
+		using var badge = SKImage.FromBitmap(bitmap);
+		scene.BadgeOf = handle => handle == 4 ? badge : null;
+		Assert.True(renderer.UpdateAttentionSlots(scene, layout, live));
+		Assert.True(live[5]);
+		for (int i = 0; i < 40; i++) renderer.AdvanceAttentionAnimation(0.05f, false);
+		Assert.True(renderer.UpdateAttentionSlots(scene, layout, live));
+		Assert.DoesNotContain(true, live);
+	}
+
+	[Fact]
 	public void LaunchpadFadesInAndLosesItsHitTargetAsSoonAsItIsHidden()
 	{
 		using var renderer = new TaskbarOverlayRenderer();

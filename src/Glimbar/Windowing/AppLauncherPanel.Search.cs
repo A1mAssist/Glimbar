@@ -27,6 +27,9 @@ internal sealed partial class AppLauncherPanel
 		private const double DetailsPanelWidth = 236.0;
 		private const char LeftToRightMark = '\u200e';
 		private bool _searchSelectionUserMoved;
+		private IReadOnlyList<InstalledApp>? _indexedApps;
+		private IReadOnlyList<StartFolderShortcut>? _indexedShortcuts;
+		private AppNameMatcher.Entry<InstalledApp>[] _searchIndex = [];
 
 		private void BuildSearchResults(bool preserveSelection = false)
 		{
@@ -55,7 +58,13 @@ internal sealed partial class AppLauncherPanel
 			ClearSelectedRowVisual();
 			_rows.Clear();
 			_rowIndex = -1;
-			var apps = AppNameMatcher.SearchByRelevance(_apps.Concat(GetFilteredStartMenuApps()), app => app.Name, query, app => app.ShellPath)
+			if (!ReferenceEquals(_indexedApps, _apps) || !ReferenceEquals(_indexedShortcuts, _folderShortcuts))
+			{
+				_searchIndex = AppNameMatcher.Prepare(_apps.Concat(GetFilteredStartMenuApps()), app => app.Name, app => app.ShellPath).ToArray();
+				_indexedApps = _apps;
+				_indexedShortcuts = _folderShortcuts;
+			}
+			var apps = AppNameMatcher.SearchByRelevance(_searchIndex, query)
 				.Take(MaxAppResults).Select(CreateInstalledAppEntry).ToList();
 			var pages = SettingsPageIndex.FindPages(_settingsPages ?? Array.Empty<SettingsPage>(), query).Select(CreateSettingsPageEntry).ToList();
 			var recentMatches = _recentFiles.Where(file => AppNameMatcher.ContainsIgnoreCase(file.Name, query)).Take(MaxFileResults).ToList();

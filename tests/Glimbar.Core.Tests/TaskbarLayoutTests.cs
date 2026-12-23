@@ -8,6 +8,18 @@ namespace Glimbar.Core.Tests;
 public sealed class TaskbarLayoutTests
 {
 	[Fact]
+	public void GroupReadsActivityAndProgressFromEveryWindow()
+	{
+		var app = new TaskbarApp("app", "App", null, [], true);
+		Assert.False(app.IsFlashing || app.IsActive);
+		Assert.Equal(TaskProgress.None, app.Progress);
+		app.Windows = [new(1, "app", "A", false, true, false, TaskProgress.FromShellProgress(2, 500)),
+			new(2, "app", "B", true, false, true, TaskProgress.FromShellProgress(4, 100))];
+		Assert.True(app.IsFlashing && app.IsActive);
+		Assert.Equal(app.Windows[1].Progress, app.Progress);
+	}
+
+	[Fact]
 	public void NearActiveSlotRespectsToggleAndSmallRadius()
 	{
 		Assert.False(TaskbarHitTester.IsNearActiveSlot(-1, 0, 0f, 0f, true));

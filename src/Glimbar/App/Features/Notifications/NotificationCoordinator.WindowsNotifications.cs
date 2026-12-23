@@ -33,10 +33,11 @@ internal sealed partial class NotificationCoordinator
 	private readonly TaskbarFlashDeduplicator _flashDedup = new();
 	private readonly ConcurrentQueue<string> _flashImages = new();
 	private readonly ConcurrentQueue<MirrorDismissal> _mirrorDismissals = new();
-	private readonly HashSet<string> _ignoredAgentToastKeys = new(StringComparer.Ordinal);
+	private HashSet<string>? _ignoredAgentToastKeys;
 	private int _flashPollTarget = -1;
 	private TaskbarFlashWatcher? _flashWatcher;
 	private Func<IReadOnlyList<TaskWindow>?>? _taskbarWindows;
+	private IReadOnlyList<TaskWindow>? _lastFlashWindows;
 	private SystemNotificationRecord[] _visibleWindowsRecords = [];
 	private int _windowsAccessValue = (int)SystemNotificationAccessStatus.Unspecified;
 	private int _windowsSummaryCount;
@@ -171,6 +172,7 @@ internal sealed partial class NotificationCoordinator
 		if (_flashActiveState == active && (active == (_flashWatcher is not null)))
 			return;
 		_flashActiveState = active;
+		_lastFlashWindows = null;
 		if (active)
 		{
 			EnsureFlashWatcher();
@@ -305,36 +307,7 @@ internal sealed partial class NotificationCoordinator
 			{
 				(IReadOnlyList<SystemNotificationRecord> snapshot, int version, int polls) = _windowsFeed.ReadSnapshot();
 				pollsSeen = polls;
-				snapshot = DropConnectedAgentToasts(snapshot);
-				IReadOnlyList<string> blocked = settings.WindowsNotificationBlockedApps;
-				RemoveBlockedFlashAlerts(blocked);
-				if (!SameList(blocked, _summaryBlocked))
-				{
-					_summaryBlocked = CopyList(blocked);
-					_summaryVersion = -1;
-				}
-				if (version != _summaryVersion || _summaryDirty)
-				{
-					UpdateSummary(snapshot, blocked);
-					_summaryVersion = version;
-					_summaryDirty = false;
-					WindowsNotificationsChanged?.Invoke();
-				}
-				if (wanted)
-				{
-					if (!SameList(blocked, _mirrorAppliedBlocked) || version != _mirrorAppliedVersion)
-					{
-						_mirrorAppliedBlocked = CopyList(blocked);
-						_mirrorAppliedVersion = version;
-						ApplyWindowsSnapshot(snapshot, blocked);
-					}
-					bool hide = settings.WindowsNotificationHideBody;
-					if (hide != _mirrorHideBody)
-					{
-						_mirrorHideBody = hide;
-						RefreshMirroredItems();
-					}
-				}
+				ApplyWindowsFeed(snapshot, version, wanted);
 			}
 			// Toasts are applied first so a pending flash coalesces with one that arrived in this tick.
 			if (flashWanted)
@@ -346,11 +319,42 @@ internal sealed partial class NotificationCoordinator
 		}
 	}
 
+	internal void ApplyWindowsFeed(IReadOnlyList<SystemNotificationRecord> snapshot, int version, bool mirror)
+	{
+		var settings = _settingsStore.Current;
+		var blocked = settings.WindowsNotificationBlockedApps;
+		RemoveBlockedFlashAlerts(blocked);
+		bool blockedChanged = !SameList(blocked, _summaryBlocked);
+		bool rebuildSummary = _summaryDirty || version != _summaryVersion || blockedChanged;
+		bool applyMirror = mirror && (version != _mirrorAppliedVersion || !SameList(blocked, _mirrorAppliedBlocked));
+		// Hook detection reads configuration files. Only filter when a consumer will use the result.
+		if (rebuildSummary || applyMirror)
+			snapshot = DropConnectedAgentToasts(snapshot);
+		if (rebuildSummary)
+		{
+			UpdateSummary(snapshot, blocked);
+			if (blockedChanged) _summaryBlocked = CopyList(blocked);
+			_summaryVersion = version;
+			_summaryDirty = false;
+			WindowsNotificationsChanged?.Invoke();
+		}
+		if (applyMirror)
+		{
+			_mirrorAppliedBlocked = CopyList(blocked);
+			_mirrorAppliedVersion = version;
+			ApplyWindowsSnapshot(snapshot, blocked);
+		}
+		if (mirror && settings.WindowsNotificationHideBody != _mirrorHideBody)
+		{
+			_mirrorHideBody = settings.WindowsNotificationHideBody;
+			RefreshMirroredItems();
+		}
+	}
+
 	// Desktop agents that are already connected to Glimbar announce through Glimbar itself; their own Windows toasts are duplicates.
 	private IReadOnlyList<SystemNotificationRecord> DropConnectedAgentToasts(IReadOnlyList<SystemNotificationRecord> snapshot)
 	{
-		if (snapshot.Count == 0)
-			return snapshot;
+		HashSet<string>? ignored = null;
 		Dictionary<AgentKind, bool>? connected = null;
 		List<SystemNotificationRecord>? kept = null;
 		for (int index = 0; index < snapshot.Count; index++)
@@ -379,11 +383,11 @@ internal sealed partial class NotificationCoordinator
 				for (int previous = 0; previous < index; previous++)
 					kept.Add(snapshot[previous]);
 			}
-			if (!_ignoredAgentToastKeys.Add(record.SourceKey))
-				continue;
-			if (_windowsMirror.IsBaselined)
+			string key = record.SourceKey;
+			if ((ignored ??= new(StringComparer.Ordinal)).Add(key) && _windowsMirror.IsBaselined && _ignoredAgentToastKeys?.Contains(key) != true)
 				AppLogger.Log($"Windows notifications: ignored a toast from a connected {agent} agent ({record.AppUserModelId})");
 		}
+		_ignoredAgentToastKeys = ignored;
 		return kept ?? snapshot;
 	}
 
@@ -648,22 +652,9 @@ internal sealed partial class NotificationCoordinator
 			while (_flashImages.TryDequeue(out _))
 			{
 			}
-			var flashing = new List<TaskbarFlashApp>();
-			var hints = new Dictionary<TaskbarFlashApp, string>();
-			foreach (TaskWindow window in windows)
-			{
-				if (!window.IsFlashing)
-					continue;
-				TaskbarFlashApp app = TaskbarFlashApps.Classify(window.AppKey);
-				if (app != TaskbarFlashApp.None)
-				{
-					flashing.Add(app);
-					if (!string.IsNullOrWhiteSpace(window.AppKey))
-						hints.TryAdd(app, window.AppKey);
-				}
-			}
-			foreach (TaskbarFlashApp app in _flashRules.Observe(flashing, now))
-				ObserveTaskbarFlash(app, hints.GetValueOrDefault(app), now, toastMirrorActive);
+			// ShellState publishes a new window list on each scan. A repeat cannot have a rising edge.
+			if (!ReferenceEquals(windows, _lastFlashWindows))
+				ObserveWindowFlashes(windows, now, toastMirrorActive);
 		}
 		else
 		{
@@ -674,6 +665,7 @@ internal sealed partial class NotificationCoordinator
 					ObserveTaskbarFlash(app, image, now, toastMirrorActive);
 			}
 		}
+		_lastFlashWindows = windows;
 		if (!toastMirrorActive)
 		{
 			_flashPollTarget = -1;
@@ -685,6 +677,22 @@ internal sealed partial class NotificationCoordinator
 			PublishPendingFlashAlerts(_flashDedup.TakePending());
 		}
 		PublishPendingFlashAlerts(_flashDedup.TakeExpired(now, FlashPollFallbackSeconds));
+	}
+
+	private void ObserveWindowFlashes(IReadOnlyList<TaskWindow> windows, double now, bool toastMirrorActive)
+	{
+		var flashing = new List<TaskbarFlashApp>();
+		var hints = new Dictionary<TaskbarFlashApp, string>();
+		foreach (TaskWindow window in windows)
+		{
+			if (!window.IsFlashing)
+				continue;
+			TaskbarFlashApp app = TaskbarFlashApps.Classify(window.AppKey);
+			if (app != TaskbarFlashApp.None && hints.TryAdd(app, window.AppKey))
+				flashing.Add(app);
+		}
+		foreach (TaskbarFlashApp app in _flashRules.Observe(flashing, now))
+			ObserveTaskbarFlash(app, hints[app], now, toastMirrorActive);
 	}
 
 	private void ObserveTaskbarFlash(TaskbarFlashApp app, string? hint, double now, bool toastMirrorActive)

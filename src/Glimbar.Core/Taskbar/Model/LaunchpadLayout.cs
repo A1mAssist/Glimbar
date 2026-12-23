@@ -52,30 +52,38 @@ public static class LaunchpadLayout
 
 	public static IReadOnlyList<string> Search(IReadOnlyList<string> items, IReadOnlyDictionary<string, string> names, string query)
 	{
-		query = query.Trim();
-		if (query.Length == 0)
-			return items;
+		return string.IsNullOrWhiteSpace(query) ? items : new SearchIndex(items, names).Find(query);
+	}
 
-		var paths = items.SelectMany(PinnedFolderLayout.ExpandPin).Where(names.ContainsKey).ToArray();
-		if (!query.Any(char.IsLetterOrDigit))
-			return paths.Where(path => AppNameMatcher.ContainsIgnoreCase(names[path], query)).ToArray();
+	internal sealed class SearchIndex(IReadOnlyList<string> items, IReadOnlyDictionary<string, string> names)
+	{
+		private readonly AppNameMatcher.Entry<string>[] _apps = AppNameMatcher.Prepare(
+			items.SelectMany(PinnedFolderLayout.ExpandPin).Where(names.ContainsKey), path => names[path], path => path).ToArray();
+		private (string Path, string Initials)[]? _initials;
 
-		var matches = AppNameMatcher.SearchByRelevance(paths, path => names[path], query, path => path);
-		string key = string.Concat(query.Where(c => !char.IsWhiteSpace(c)));
-		if (key.Length < AppNameMatcher.MinAcronymLength || !key.All(char.IsAsciiLetterOrDigit))
-			return matches.ToArray();
-
-		// An exact initialism (wx → 微信) beats an executable prefix (WXWork.exe).
-		List<string> exact = [], partial = [];
-		foreach (string path in paths)
+		internal IReadOnlyList<string> Find(string query)
 		{
-			string initials = ChineseInitials(names[path]);
-			if (initials.Equals(key, StringComparison.OrdinalIgnoreCase))
-				exact.Add(path);
-			else if (initials.Contains(key, StringComparison.OrdinalIgnoreCase))
-				partial.Add(path);
+			query = query.Trim();
+			if (!query.Any(char.IsLetterOrDigit))
+				return _apps.Where(app => AppNameMatcher.ContainsIgnoreCase(app.Name, query)).Select(app => app.App).ToArray();
+
+			var matches = AppNameMatcher.SearchByRelevance(_apps, query);
+			string key = string.Concat(query.Where(c => !char.IsWhiteSpace(c)));
+			if (key.Length < AppNameMatcher.MinAcronymLength || !key.All(char.IsAsciiLetterOrDigit))
+				return matches.ToArray();
+
+			// An exact initialism (wx → 微信) beats an executable prefix (WXWork.exe).
+			_initials ??= _apps.Select(app => (app.App, ChineseInitials(app.Name))).Where(pair => pair.Item2.Length > 0).ToArray();
+			List<string> exact = [], partial = [];
+			foreach (var (path, initials) in _initials)
+			{
+				if (initials.Equals(key, StringComparison.OrdinalIgnoreCase))
+					exact.Add(path);
+				else if (initials.Contains(key, StringComparison.OrdinalIgnoreCase))
+					partial.Add(path);
+			}
+			return exact.Concat(matches).Concat(partial).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 		}
-		return exact.Concat(matches).Concat(partial).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 	}
 
 	private static string ChineseInitials(string name)

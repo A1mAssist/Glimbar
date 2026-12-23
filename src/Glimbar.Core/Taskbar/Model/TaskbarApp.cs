@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Glimbar.Core.Taskbar.Model;
 
@@ -27,9 +26,25 @@ public sealed record TaskbarApp
 
 	public bool IsRunning => Windows.Count > 0;
 
-	public bool IsActive => Windows.Any((TaskWindow window) => window.IsActive);
+	public bool IsActive
+	{
+		get
+		{
+			for (int i = 0; i < Windows.Count; i++)
+				if (Windows[i].IsActive) return true;
+			return false;
+		}
+	}
 
-	public bool IsFlashing => Windows.Any((TaskWindow window) => window.IsFlashing);
+	public bool IsFlashing
+	{
+		get
+		{
+			for (int i = 0; i < Windows.Count; i++)
+				if (Windows[i].IsFlashing) return true;
+			return false;
+		}
+	}
 
 	public TaskProgress Progress => TaskProgress.AggregateWindowProgress(Windows);
 

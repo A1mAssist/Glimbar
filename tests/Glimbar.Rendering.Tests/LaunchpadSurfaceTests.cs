@@ -262,6 +262,16 @@ public sealed class LaunchpadSurfaceTests
 		search.Text = "absent";
 		Layout();
 		Assert.Empty(Tiles().Children);
+		search.Text = "tool 2";
+		Layout();
+		var tool = Tiles().Children.OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Tool 21");
+		Assert.NotEqual(0, tool.Tag);
+		await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+		search.Text = "tool 21";
+		Layout();
+		Assert.Same(tool, FirstTile());
+		Assert.Equal(0, tool.Tag);
+		Assert.Equal("Tool 21", tool.ToolTip);
 		KeyPress(Key.Escape);
 		Assert.Equal(pageSize, FirstTile().Tag);
 		Assert.Same(accent, ((Border)((Button)Tiles().Children[1]).Content).BorderBrush);
@@ -294,6 +304,11 @@ public sealed class LaunchpadSurfaceTests
 		search.Text = "wx";
 		Layout();
 		Assert.Equal("微信", AutomationProperties.GetName(FirstTile()));
+		var match = FirstTile();
+		search.Text = "WX ";
+		Layout();
+		Assert.Same(match, FirstTile());
+		Assert.Equal("微信", FirstTile().ToolTip);
 		Assert.Same(accent, ((Border)FirstTile().Content).BorderBrush);
 		KeyPress(Key.Escape);
 		Assert.Equal(2, Tiles().Children.Count);
@@ -305,9 +320,21 @@ public sealed class LaunchpadSurfaceTests
 		search.Text = "absent";
 		KeyPress(Key.Enter);
 		Assert.Null(opened);
-		search.Text = "wx";
-		KeyPress(Key.Enter);
-		Assert.Equal(apps[1].ShellPath, opened);
+		if (reduceMotion)
+		{
+			search.Text = "tool 2";
+			Layout();
+			search.Text = "tool 21";
+			Layout();
+			FirstTile().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+			Assert.Equal(apps[21].ShellPath, opened);
+		}
+		else
+		{
+			search.Text = "wx";
+			KeyPress(Key.Enter);
+			Assert.Equal(apps[1].ShellPath, opened);
+		}
 		Assert.True(window.Dismissing);
 	}
 

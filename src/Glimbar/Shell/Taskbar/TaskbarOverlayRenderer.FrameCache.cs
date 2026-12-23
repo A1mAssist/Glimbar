@@ -48,6 +48,8 @@ public sealed partial class TaskbarOverlayRenderer
 	private bool _staticShowClockSeconds;
 	private bool[] _staticLoading = [];
 	private bool[] _staticFlashing = [];
+	private bool[] _liveSlots = [];
+	private (string Time, string Date)? _attentionClock;
 	private SKImage?[] _staticWindowBadges = [];
 	private AppBadge[] _staticAppBadges = [];
 
@@ -79,8 +81,8 @@ public sealed partial class TaskbarOverlayRenderer
 	private bool MatchesStaticFrame(GRRecordingContext context, float dpiScale, TaskbarScene scene,
 		TaskbarArrangement layout, float layoutWidth, float layoutHeight, float barWidth, int left, int top, int width, int height)
 	{
-		if (_staticFrame is null || _staticBackdrop is null || _staticFrameContext != context.Handle ||
-			!_staticFrame.IsValid(context) || !_staticBackdrop.IsValid(context) ||
+		if (_staticFrame is null || _staticFrameContext != context.Handle ||
+			!_staticFrame.IsValid(context) || _staticBackdrop?.IsValid(context) == false ||
 			_staticDpiScale != dpiScale || _staticLayoutWidth != layoutWidth || _staticLayoutHeight != layoutHeight ||
 			_staticBarWidth != barWidth || _staticLeft != left || _staticTop != top || _staticWidth != width ||
 			_staticHeight != height || !ReferenceEquals(_staticLayout, layout) ||
@@ -238,9 +240,31 @@ public sealed partial class TaskbarOverlayRenderer
 		RememberRenderedAppState(scene);
 	}
 
+	internal bool UpdateAttentionSlots(TaskbarScene scene, TaskbarArrangement layout, Span<bool> live)
+	{
+		// The glow paints over earlier slots, but under the next slot and any wide badges to its right.
+		bool previous = false, any = false, changed = false;
+		for (int i = 0; i < layout.Slots.Count; i++)
+		{
+			TaskbarSlot slot = layout.Slots[i].Slot;
+			bool flashing = false, redraw = previous;
+			if (slot.Kind == TaskbarSlotKind.App)
+			{
+				TaskbarApp app = scene.Apps[slot.Index];
+				flashing = app.IsFlashing || IsAttentionApp(app);
+				redraw = flashing || previous || (any && GetPreferredWindowBadge(app, scene) is { } badge && badge.Width > 2 * badge.Height);
+			}
+			changed |= live[i] != redraw;
+			live[i] = redraw;
+			previous = flashing;
+			any |= flashing;
+		}
+		return changed;
+	}
+
 	private bool TryDrawStaticFrame(SKCanvas canvas, float dpiScale, float layoutWidth, float layoutHeight,
 		float barWidth, TaskbarScene scene, TaskbarArrangement layout, TaskbarPointer pointer, SKRect bar,
-		SKRect raisedBar, float slotsLeft, SKPath outline)
+		SKRect raisedBar, float slotsLeft, SKPath outline, bool attentionAnimating)
 	{
 		if (!CanUseStaticFrame(canvas, dpiScale, pointer))
 		{
@@ -251,6 +275,17 @@ public sealed partial class TaskbarOverlayRenderer
 		int top = (int)MathF.Floor((bar.Top - 2f) * dpiScale);
 		int right = (int)MathF.Ceiling((bar.Right + FlareRadius + 2f) * dpiScale);
 		int bottom = (int)MathF.Ceiling((bar.Bottom + 2f) * dpiScale);
+		int canvasWidth = (int)MathF.Round(layoutWidth * dpiScale);
+		int canvasHeight = (int)MathF.Round(layoutHeight * dpiScale);
+		if (attentionAnimating)
+		{
+			// Preserve the live outline's raster origin and bottom clip at fractional DPI.
+			if (canvas.TotalMatrix.TransX != 0 || canvas.TotalMatrix.TransY != 0 || canvasWidth > 8192 || canvasHeight > 2048) return false;
+			left = Math.Max(0, left);
+			top = Math.Max(0, top);
+			right = Math.Min(right, canvasWidth);
+			bottom = Math.Min(bottom, canvasHeight);
+		}
 		int width = right - left;
 		int height = bottom - top;
 		if (width <= 0 || height <= 0 || width > 8192 || height > 2048)
@@ -258,10 +293,15 @@ public sealed partial class TaskbarOverlayRenderer
 			return false;
 		}
 
-		if (!MatchesStaticFrame(context, dpiScale, scene, layout, layoutWidth, layoutHeight, barWidth, left, top, width, height))
+		if (attentionAnimating && _liveSlots.Length != layout.Slots.Count) _liveSlots = new bool[layout.Slots.Count];
+		(string Time, string Date)? clock = attentionAnimating ? GetClockText(scene.Now, scene.ShowClockSeconds) : null;
+		if ((attentionAnimating && UpdateAttentionSlots(scene, layout, _liveSlots)) || clock != _attentionClock ||
+			!MatchesStaticFrame(context, dpiScale, scene, layout, layoutWidth, layoutHeight, barWidth, left, top, width, height))
 		{
 			DisposeStaticFrame();
-			SKImageInfo info = new(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+			_attentionClock = clock;
+			SKImageInfo info = new(attentionAnimating ? canvasWidth : width, attentionAnimating ? canvasHeight : height,
+				SKColorType.Bgra8888, SKAlphaType.Premul);
 			using var properties = new SKSurfaceProperties(DisplayPixelGeometry.Current);
 			using SKSurface? surface = SKSurface.Create(context, budgeted: true, info, properties);
 			if (surface == null)
@@ -270,24 +310,24 @@ public sealed partial class TaskbarOverlayRenderer
 			}
 			SKCanvas target = surface.Canvas;
 			target.Clear(SKColors.Transparent);
-			target.Translate(-left, -top);
+			if (!attentionAnimating) target.Translate(-left, -top);
 			target.Scale(dpiScale);
 			DrawBackdrop(target, outline, raisedBar, bar);
 			DrawOutline(target, outline, raisedBar, dpiScale);
-			_staticBackdrop = surface.Snapshot();
-			if (_staticBackdrop is null)
+			if (!attentionAnimating)
 			{
-				return false;
+				_staticBackdrop = surface.Snapshot();
+				if (_staticBackdrop is null) return false;
 			}
 			using (new CanvasState(target))
 			{
 				target.ClipPath(outline, SKClipOperation.Intersect, antialias: true);
-				DrawSlots(target, scene, layout, TaskbarPointer.None, bar, slotsLeft, swell: null, skipClock: true);
+				DrawSlots(target, scene, layout, TaskbarPointer.None, bar, slotsLeft, swell: null, cacheStatic: true);
 			}
-			_staticFrame = surface.Snapshot();
+			_staticFrame = attentionAnimating ? surface.Snapshot(new SKRectI(left, top, right, bottom)) : surface.Snapshot();
 			if (_staticFrame == null)
 			{
-				_staticBackdrop.Dispose();
+				_staticBackdrop?.Dispose();
 				_staticBackdrop = null;
 				return false;
 			}
@@ -314,7 +354,12 @@ public sealed partial class TaskbarOverlayRenderer
 			{
 				DrawStaticHoverSlot(canvas, scene, layout, pointer, bar, slotsLeft, hover, dpiScale, left, top);
 			}
-			DrawClockSlot(canvas, scene, layout, bar, slotsLeft);
+			if (attentionAnimating)
+			{
+				for (int i = 0; i < _liveSlots.Length; i++)
+					if (_liveSlots[i]) DrawSlot(canvas, layout.Slots[i].Slot, GetStaticSlotBounds(layout, i, bar, slotsLeft), scene, 1f);
+			}
+			else DrawClockSlot(canvas, scene, layout, bar, slotsLeft);
 		}
 		return true;
 	}

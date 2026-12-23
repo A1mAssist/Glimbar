@@ -136,7 +136,8 @@ public static class SettingsPageIndex
 			return Array.Empty<SettingsPage>();
 		}
 
-		string firstTerm = AppNameMatcher.Tokenize(query).FirstOrDefault() ?? query;
+		string[] prefixes = AppNameMatcher.Tokenize(query).ToArray();
+		string firstTerm = prefixes.FirstOrDefault() ?? query;
 		string normalizedQuery = NormalizeSearchText(query);
 		string settingsName = normalizedQuery.EndsWith(SettingsSuffix, StringComparison.Ordinal)
 			? normalizedQuery : normalizedQuery + SettingsSuffix;
@@ -169,13 +170,13 @@ public static class SettingsPageIndex
 				return (MatchKind.ExactKeyword, 0);
 			}
 
-			var nameTokens = AppNameMatcher.Tokenize(page.Name).ToList();
-			if (AppNameMatcher.MatchesAllTokenPrefixes(nameTokens, query))
+			var nameTokens = AppNameMatcher.Tokenize(page.Name).ToArray();
+			if (AppNameMatcher.MatchesAllTokenPrefixes(nameTokens, prefixes))
 			{
 				return (MatchKind.NameTokens, 0);
 			}
-			var keywordTokens = page.Keywords.SelectMany(AppNameMatcher.Tokenize).ToList();
-			if (AppNameMatcher.MatchesAllTokenPrefixes(nameTokens.Concat(keywordTokens), query))
+			var keywordTokens = page.Keywords.SelectMany(AppNameMatcher.Tokenize).ToArray();
+			if (AppNameMatcher.MatchesAllTokenPrefixes([.. nameTokens, .. keywordTokens], prefixes))
 			{
 				int hits = keywordTokens.Count(token => AppNameMatcher.StartsWithIgnoreCase(token, firstTerm));
 				return (MatchKind.NameAndKeywordTokens, hits);

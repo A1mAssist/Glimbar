@@ -53,7 +53,7 @@ public static class WallpaperCropDetector
 	{
 		if (width >= _minimumSide && height >= _minimumSide)
 		{
-			return bgra.Length >= width * height * 4;
+			return bgra.Length / 4 >= (long)width * height;
 		}
 		return false;
 	}
@@ -61,43 +61,29 @@ public static class WallpaperCropDetector
 	private static int MeasureBorderDepth(ReadOnlySpan<byte> bgra, int width, int height)
 	{
 		int maxDepth = Math.Max(3, Math.Min(width, height) / 12);
-		int[] opaqueCounts = new int[maxDepth + 1];
-		int[] transparentCounts = new int[maxDepth + 1];
-		int[] sampleCounts = new int[maxDepth + 1];
-		for (int y = 0; y < height; y++)
+		// Walk each ring once. Most icons fail the outer-ring test; never scan their interior.
+		for (int depth = 0; depth <= maxDepth; depth++)
 		{
-			for (int x = 0; x < width; x++)
+			int right = width - 1 - depth, bottom = height - 1 - depth;
+			int opaque = 0, transparent = 0;
+			void Count(byte alpha)
 			{
-				int depth = Math.Min(Math.Min(x, y), Math.Min(width - 1 - x, height - 1 - y));
-				if (depth <= maxDepth)
-				{
-					byte alpha = bgra[(y * width + x) * 4 + 3];
-					sampleCounts[depth]++;
-					if (alpha > _opaqueAlpha)
-					{
-						opaqueCounts[depth]++;
-					}
-					if (alpha <= _transparentAlpha)
-					{
-						transparentCounts[depth]++;
-					}
-				}
+				if (alpha > _opaqueAlpha) opaque++;
+				if (alpha <= _transparentAlpha) transparent++;
 			}
-		}
-		if ((double)opaqueCounts[0] < (double)sampleCounts[0] * _opaqueCoverage)
-		{
-			return -1;
-		}
-		for (int depthIndex = 1; depthIndex <= maxDepth; depthIndex++)
-		{
-			if ((double)transparentCounts[depthIndex] >= (double)sampleCounts[depthIndex] * _opaqueCoverage)
+			for (int x = depth; x <= right; x++)
 			{
-				return depthIndex;
+				Count(bgra[(depth * width + x) * 4 + 3]);
+				Count(bgra[(bottom * width + x) * 4 + 3]);
 			}
-			if ((double)opaqueCounts[depthIndex] < (double)sampleCounts[depthIndex] * _opaqueCoverage)
+			for (int y = depth + 1; y < bottom; y++)
 			{
-				return -1;
+				Count(bgra[(y * width + depth) * 4 + 3]);
+				Count(bgra[(y * width + right) * 4 + 3]);
 			}
+			double required = 2 * (right - depth + bottom - depth) * _opaqueCoverage;
+			if (depth > 0 && transparent >= required) return depth;
+			if (opaque < required) return -1;
 		}
 		return -1;
 	}

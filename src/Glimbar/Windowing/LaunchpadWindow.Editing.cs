@@ -25,6 +25,7 @@ internal sealed partial class LaunchpadWindow
 	private void Save(IReadOnlyList<string> items, int select)
 	{
 		_items = items;
+		_searchIndex = null;
 		if (Searching) _beforeSearch = (0, -1);
 		_save(items);
 		Refresh(select);

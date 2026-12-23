@@ -98,33 +98,15 @@ internal sealed class SystemNotificationReader
 	{
 		uint id = item.Id;
 		long creationTicks = item.CreationTime.UtcTicks;
-		string appUserModelId = "";
-		string appName = "";
-		string packageFamilyName = "";
-		try
-		{
-			appUserModelId = item.AppInfo?.AppUserModelId ?? "";
-		}
-		catch (Exception)
-		{
-		}
-		try
-		{
-			appName = item.AppInfo?.DisplayInfo?.DisplayName ?? "";
-		}
-		catch (Exception)
-		{
-		}
-		try
-		{
-			packageFamilyName = item.AppInfo?.PackageFamilyName ?? "";
-		}
-		catch (Exception)
-		{
-		}
-		appUserModelId = appUserModelId.Trim();
+		var info = item.AppInfo;
+		string appUserModelId = info?.AppUserModelId?.Trim() ?? "";
 		if (appUserModelId.Length == 0)
 			return null;
+		string appName = "", packageFamilyName = "";
+		try { appName = info?.DisplayInfo?.DisplayName?.Trim() ?? ""; }
+		catch (Exception) { }
+		try { packageFamilyName = info?.PackageFamilyName?.Trim() ?? ""; }
+		catch (Exception) { }
 
 		var lines = new List<string>();
 		try
@@ -139,7 +121,7 @@ internal sealed class SystemNotificationReader
 		string body = lines.Count > 1 ? string.Join("\n", lines.Skip(1)) : "";
 		if (title.Length == 0 && body.Length == 0)
 			return null;
-		return new SystemNotificationRecord(id, creationTicks, appUserModelId, appName.Trim(), title, body, packageFamilyName.Trim(), "");
+		return new SystemNotificationRecord(id, creationTicks, appUserModelId, appName, title, body, packageFamilyName, "");
 	}
 
 	private static SystemNotificationAccessStatus Map(UserNotificationListenerAccessStatus status) => status switch

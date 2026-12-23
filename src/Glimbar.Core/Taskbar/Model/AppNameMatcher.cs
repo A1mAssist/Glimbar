@@ -18,49 +18,50 @@ public static partial class AppNameMatcher
 
 	public const int MinAcronymLength = 2;
 
-	public static IEnumerable<T> SearchByRelevance<T>(IEnumerable<T> apps, Func<T, string> getName, string searchText, Func<T, string?>? path = null)
-	{
-		string query = searchText.Trim();
-		if (query.Length == 0)
-		{
-			return Array.Empty<T>();
-		}
+	internal readonly record struct Entry<T>(T App, string Name, string? Stem, string Acronym, string[] Tokens);
 
-		int Rank(T app)
+	internal static IEnumerable<Entry<T>> Prepare<T>(IEnumerable<T> apps, Func<T, string> getName, Func<T, string?>? path)
+	{
+		foreach (T app in apps)
 		{
 			string name = getName(app);
-			if (StartsWithIgnoreCase(name, query)
-				|| (path is not null && GetExecutableStem(path(app))?.StartsWith(query, StringComparison.OrdinalIgnoreCase) == true)
-				|| MatchesAcronym(name, query))
-			{
+			yield return new(app, name, GetExecutableStem(path?.Invoke(app)), BuildAcronym(name), Tokenize(name).ToArray());
+		}
+	}
+
+	public static IEnumerable<T> SearchByRelevance<T>(IEnumerable<T> apps, Func<T, string> getName, string searchText, Func<T, string?>? path = null) =>
+		SearchByRelevance(Prepare(apps, getName, path), searchText);
+
+	internal static IEnumerable<T> SearchByRelevance<T>(IEnumerable<Entry<T>> apps, string searchText)
+	{
+		string query = searchText.Trim();
+		if (query.Length == 0) return [];
+
+		string[] prefixes = Tokenize(query).ToArray();
+		bool acronym = query.Length >= MinAcronymLength && !query.Any(char.IsWhiteSpace);
+		int Rank(Entry<T> entry)
+		{
+			if (StartsWithIgnoreCase(entry.Name, query)
+				|| entry.Stem?.StartsWith(query, StringComparison.OrdinalIgnoreCase) == true
+				|| (acronym && StartsWithIgnoreCase(entry.Acronym, query)))
 				return 0;
-			}
-			if (MatchesAllTokenPrefixes(Tokenize(name), query))
-			{
-				return 1;
-			}
-			return ContainsIgnoreCase(name, query) ? 2 : -1;
+			if (MatchesAllTokenPrefixes(entry.Tokens, prefixes)) return 1;
+			return ContainsIgnoreCase(entry.Name, query) ? 2 : -1;
 		}
 
-		return apps.Select(app => (App: app, Rank: Rank(app)))
+		return apps.Select(entry => (entry.App, entry.Name, Rank: Rank(entry)))
 			.Where(match => match.Rank >= 0)
 			.OrderBy(match => match.Rank)
-			.ThenBy(match => getName(match.App), StringComparer.CurrentCultureIgnoreCase)
+			.ThenBy(match => match.Name, StringComparer.CurrentCultureIgnoreCase)
 			.Select(match => match.App);
 	}
 
 	public static string? GetExecutableStem(string? path)
 	{
-		if (string.IsNullOrEmpty(path) || path.Contains('!'))
-		{
-			return null;
-		}
-		string fileName = path.Substring(path.LastIndexOfAny(new char[2] { '\\', '/' }) + 1);
-		if (fileName.Length <= 4 || !fileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-		{
-			return null;
-		}
-		return fileName.Substring(0, fileName.Length - 4);
+		if (string.IsNullOrEmpty(path) || path.Contains('!')) return null;
+		var fileName = path.AsSpan()[(path.AsSpan().LastIndexOfAny('\\', '/') + 1)..];
+		if (fileName.Length <= 4 || !fileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return null;
+		return fileName[..^4].ToString();
 	}
 
 	public static string BuildAcronym(string name)
@@ -81,43 +82,30 @@ public static partial class AppNameMatcher
 		return acronym.ToString();
 	}
 
-	public static IEnumerable<string> Tokenize(string name)
-	{
-		return from token in name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).SelectMany((string input) => TokenSeparator.Split(input))
-			   where token.Length > 0
-			   select token;
-	}
+	public static IEnumerable<string> Tokenize(string name) => TokenSeparator.Split(name).Where(token => token.Length > 0);
 
-	public static bool MatchesAllTokenPrefixes(IEnumerable<string> tokens, string query)
-	{
-		IReadOnlyCollection<string> nameTokens = (tokens as IReadOnlyCollection<string>) ?? tokens.ToList();
-		return Tokenize(query).All((string prefix) => nameTokens.Any((string token) => StartsWithIgnoreCase(token, prefix)));
-	}
+	public static bool MatchesAllTokenPrefixes(IEnumerable<string> tokens, string query) =>
+		MatchesAllTokenPrefixes(tokens as string[] ?? tokens.ToArray(), Tokenize(query).ToArray());
 
-	private static bool MatchesAcronym(string name, string token)
+	internal static bool MatchesAllTokenPrefixes(ReadOnlySpan<string> tokens, ReadOnlySpan<string> prefixes)
 	{
-		if (token.Length >= 2 && !token.Any(char.IsWhiteSpace))
+		foreach (string prefix in prefixes)
 		{
-			return StartsWithIgnoreCase(BuildAcronym(name), token);
-		}
-		return false;
-	}
-
-	public static bool ContainsIgnoreCase(string text, string value)
-	{
-		if (!text.Contains(value, StringComparison.CurrentCultureIgnoreCase))
-		{
-			return text.Contains(value, StringComparison.OrdinalIgnoreCase);
+			bool found = false;
+			foreach (string token in tokens)
+			{
+				if (!StartsWithIgnoreCase(token, prefix)) continue;
+				found = true;
+				break;
+			}
+			if (!found) return false;
 		}
 		return true;
 	}
 
-	public static bool StartsWithIgnoreCase(string text, string prefix)
-	{
-		if (!text.StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase))
-		{
-			return text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
-		}
-		return true;
-	}
+	public static bool ContainsIgnoreCase(string text, string value) =>
+		text.Contains(value, StringComparison.OrdinalIgnoreCase) || text.Contains(value, StringComparison.CurrentCultureIgnoreCase);
+
+	public static bool StartsWithIgnoreCase(string text, string prefix) =>
+		text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || text.StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase);
 }

@@ -34,6 +34,8 @@ public sealed class LaunchpadLayoutTests
 	[InlineData("信", "chat")]
 	[InlineData("wy y", "music")]
 	[InlineData("vsc", "editor")]
+	[InlineData("STU—Co", "editor")]
+	[InlineData("co\tvis", "editor")]
 	[InlineData(" paint ", @"C:\Tools\Paint.exe")]
 	[InlineData("++", "notepad")]
 	public void SearchFindsAppsAcrossFolders(string query, string expected)
@@ -53,5 +55,16 @@ public sealed class LaunchpadLayoutTests
 	{
 		var names = new Dictionary<string, string> { ["WXWork.exe"] = "企业微信", ["chat"] = "微信" };
 		Assert.Equal(["chat", "WXWork.exe"], LaunchpadLayout.Search(["WXWork.exe", "chat"], names, "wx"));
+	}
+
+	[Fact]
+	public void SearchPreservesPrefixTokenSubstringOrderAndSettingsKeywordMatches()
+	{
+		string[] names = ["Decode", "Editor Code", "Code Studio", "Cobalt"];
+		Assert.Equal(["Code Studio", "Editor Code", "Decode"], AppNameMatcher.SearchByRelevance(names, name => name, "code"));
+		Assert.Empty(AppNameMatcher.SearchByRelevance(names, name => name, "   "));
+		var page = new SettingsPage("Input devices", "devices", ["keyboard"]);
+		Assert.Equal([page], SettingsPageIndex.FindPages([page], "key inp"));
+		Assert.Empty(SettingsPageIndex.FindPages([page], "key out"));
 	}
 }

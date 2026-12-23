@@ -45,6 +45,8 @@ internal sealed partial class LaunchpadWindow : Window
 	private readonly HashSet<string> _manual = new(StringComparer.OrdinalIgnoreCase);
 	private IReadOnlyList<string> _items;
 	private IReadOnlyList<string> _results = [];
+	private LaunchpadLayout.SearchIndex? _searchIndex;
+	private Dictionary<string, Border>? _failedSearchIcons;
 	private UniformGrid _tiles = new();
 	private int _folder = -1;
 	private int _selection = -1;
@@ -113,6 +115,7 @@ internal sealed partial class LaunchpadWindow : Window
 		_content.Children.Add(_dots);
 		_content.Children.Add(_add);
 		_content.SizeChanged += (_, _) => RenderPage();
+		DpiChanged += (_, _) => _searchIndex = null;
 		_surface.MouseLeftButtonDown += (_, e) => { if (e.OriginalSource == _surface) Back(clearSearch: false); };
 		PreviewKeyDown += OnKey;
 		PreviewMouseWheel += OnWheel;
@@ -205,6 +208,7 @@ internal sealed partial class LaunchpadWindow : Window
 			foreach (string path in found) AddManual(path);
 		}
 		_items = LaunchpadLayout.Merge(_items, _names.Keys.ToArray());
+		_searchIndex = null;
 		_loading = false;
 		_add.IsEnabled = true;
 		Refresh();
@@ -214,17 +218,42 @@ internal sealed partial class LaunchpadWindow : Window
 	{
 		if (_loading) return;
 		EndDrag();
-		if (Searching) _beforeSearch ??= (_page, _selection);
+		bool searching = Searching;
+		bool refining = searching && _beforeSearch != null && _searchIndex != null && _page == 0 &&
+			!_pan.HasAnimatedProperties && !_strip.HasAnimatedProperties;
+		if (searching) _beforeSearch ??= (_page, _selection);
 		_page = 0;
-		if (!Searching && _beforeSearch is { } origin)
+		if (!searching && _beforeSearch is { } origin)
 		{
 			(_page, select) = origin;
 			_beforeSearch = null;
 		}
-		_results = InFolder ? StartFolder.ParseEntry(_items[_folder])!.Apps : LaunchpadLayout.Search(_items, _names, _search.Text);
-		_selection = Math.Min(select < 0 && Searching ? 0 : select, _results.Count - 1);
+		var results = searching ? (_searchIndex ??= new(_items, _names)).Find(_search.Text)
+			: InFolder ? StartFolder.ParseEntry(_items[_folder])!.Apps : _items;
+		_selection = Math.Min(select < 0 && searching ? 0 : select, results.Count - 1);
 		_wheelCarry = 0;
-		RenderPage();
+		Dictionary<string, Button>? reusable = null;
+		if (refining && _tiles.Children.Count > 0)
+		{
+			// Retry just the failed requests, without rebuilding successful tiles or freezing a fallback icon.
+			if (_failedSearchIcons is { } failed)
+			{
+				_failedSearchIcons = null;
+				foreach (var (path, host) in failed)
+					if (host.IsDescendantOf(_strip) && results.Contains(path)) _ = FillIconAsync(host, path, host.Width);
+			}
+			if (_results.SequenceEqual(results))
+			{
+				UpdateHighlights();
+				return;
+			}
+			// Reuse only tiles for the same path, including their in-flight icon requests.
+			reusable = new(StringComparer.Ordinal);
+			foreach (Button tile in _tiles.Children) reusable[_results[(int)tile.Tag]] = tile;
+			_tiles.Children.Clear();
+		}
+		_results = results;
+		RenderPage(reusable);
 	}
 
 	private void Open(int index)

@@ -85,31 +85,22 @@ public sealed partial class TaskbarOverlayRenderer
 		_attentionAppKeys.Clear();
 	}
 
-	internal void RememberFlashingApps(TaskbarScene scene)
+	internal bool RememberFlashingApps(TaskbarScene scene)
 	{
-		_attentionAppKeys.Clear();
+		// Keep the last set through the gaps between Windows' flash events.
+		bool found = false;
 		for (int index = 0; index < scene.Apps.Count; index++)
 		{
-			if (scene.Apps[index].IsFlashing)
-			{
-				_attentionAppKeys.Add(scene.Apps[index].AppKey);
-			}
+			TaskbarApp app = scene.Apps[index];
+			if (!app.IsFlashing) continue;
+			if (!found) _attentionAppKeys.Clear();
+			found = true;
+			_attentionAppKeys.Add(app.AppKey);
 		}
+		return found;
 	}
 
 	internal bool IsAttentionApp(TaskbarApp app) => _attentionEnvelope > 0f && _attentionAppKeys.Contains(app.AppKey);
-
-	private static bool HasFlashingApp(TaskbarScene scene)
-	{
-		for (int index = 0; index < scene.Apps.Count; index++)
-		{
-			if (scene.Apps[index].IsFlashing)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
 
 	private float GetAttentionPulse()
 	{

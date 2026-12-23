@@ -27,9 +27,9 @@ public record struct TaskProgress(TaskProgressKind Kind, float Fraction)
 	public static TaskProgress AggregateWindowProgress(IReadOnlyList<TaskWindow> windows)
 	{
 		TaskProgress result = None;
-		foreach (var window in windows)
+		for (int i = 0; i < windows.Count; i++)
 		{
-			var progress = window.Progress;
+			var progress = windows[i].Progress;
 			if (progress.Kind > result.Kind || (progress.Kind == result.Kind && progress.Fraction < result.Fraction))
 				result = progress;
 		}

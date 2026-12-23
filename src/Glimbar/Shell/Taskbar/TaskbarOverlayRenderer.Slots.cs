@@ -20,7 +20,7 @@ public sealed partial class TaskbarOverlayRenderer
 	private SKPaint? _dragFadePaint;
 
 	private void DrawSlots(SKCanvas canvas, TaskbarScene scene, TaskbarArrangement layout, TaskbarPointer pointer,
-		SKRect bar, float slotsLeft, DockSwell? swell, bool skipClock = false)
+		SKRect bar, float slotsLeft, DockSwell? swell, bool cacheStatic = false)
 	{
 		// Paint retired icons behind their neighbours. They have no live hit targets.
 		if (SlotAnimation is { } transition)
@@ -41,7 +41,7 @@ public sealed partial class TaskbarOverlayRenderer
 			}
 
 			PlacedSlot placed = layout.Slots[index];
-			if (skipClock && placed.Slot.Kind == TaskbarSlotKind.Clock)
+			if (cacheStatic && (_attentionClock is null ? placed.Slot.Kind == TaskbarSlotKind.Clock : _liveSlots[index]))
 			{
 				continue;
 			}

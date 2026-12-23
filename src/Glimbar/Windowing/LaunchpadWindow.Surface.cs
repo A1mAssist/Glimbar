@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -114,7 +115,7 @@ internal sealed partial class LaunchpadWindow
 		return header;
 	}
 
-	private void RenderPage()
+	private void RenderPage(Dictionary<string, Button>? reusable = null)
 	{
 		double width = _content.ActualWidth, height = _content.ActualHeight;
 		if (width < 1 || height < 1) return;
@@ -128,6 +129,7 @@ internal sealed partial class LaunchpadWindow
 		_add.Margin = new Thickness(0, 0, Math.Max(15, width * 0.043), footer - _add.Height / 2);
 		if (_loading) return;
 
+		_failedSearchIcons = null;
 		_status.Visibility = _results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 		_status.Text = Translate(Searching ? "No matches" : "No apps found yet");
 		_add.Visibility = InFolder ? Visibility.Collapsed : Visibility.Visible;
@@ -153,7 +155,7 @@ internal sealed partial class LaunchpadWindow
 		_pan.BeginAnimation(TranslateTransform.XProperty, null);
 		_pan.X = -_stride * _page;
 		AddPage(_tiles, _page);
-		FillPage(_tiles, PageSize);
+		FillPage(_tiles, PageSize, reusable);
 		UpdateHighlights();
 		DrawDots(pages);
 		_pageHost.Margin = new Thickness(0, gridTop, 0, 0);
@@ -182,7 +184,7 @@ internal sealed partial class LaunchpadWindow
 		return added;
 	}
 
-	private bool FillPage(UniformGrid grid, int batch)
+	private bool FillPage(UniformGrid grid, int batch, Dictionary<string, Button>? reusable = null)
 	{
 		int first = (int)grid.Tag * PageSize;
 		int last = Math.Min(first + PageSize, _results.Count);
@@ -190,7 +192,14 @@ internal sealed partial class LaunchpadWindow
 		double dx = _strip.Width / grid.Columns, dy = _strip.Height / grid.Rows;
 		double size = Math.Clamp(Math.Round(Math.Min(dx * 0.5, dy * 0.52)), 36, 96);
 		for (int i = start; i < Math.Min(last, start + batch); i++)
-			grid.Children.Add(BuildTile(i, dx, dy, size));
+		{
+			if (reusable != null && reusable.Remove(_results[i], out var tile))
+			{
+				tile.Tag = i;
+				grid.Children.Add(tile);
+			}
+			else grid.Children.Add(BuildTile(i, dx, dy, size));
+		}
 		if (grid == _tiles) _catalog.PrioritizeIcons(_results.Skip(first).Take(PageSize));
 		return start < last;
 	}
@@ -269,6 +278,9 @@ internal sealed partial class LaunchpadWindow
 		double first = Math.Min(position, _page) - 2, last = Math.Max(position, _page) + 2;
 		for (int i = _strip.Children.Count - 1; i >= 0; i--)
 			if (_strip.Children[i] is UniformGrid { Tag: int index } && (index < first || index > last)) _strip.Children.RemoveAt(i);
+		if (_failedSearchIcons != null)
+			foreach (var (path, host) in _failedSearchIcons)
+				if (!host.IsDescendantOf(_strip)) _failedSearchIcons.Remove(path);
 	}
 
 	private void DrawDots(int pages)
@@ -359,7 +371,7 @@ internal sealed partial class LaunchpadWindow
 		};
 		AutomationProperties.SetName(tile, name);
 		ToolTipService.SetInitialShowDelay(tile, 920);
-		tile.Click += (_, _) => Open(index);
+		tile.Click += (_, _) => Open((int)tile.Tag);
 		tile.PreviewMouseLeftButtonDown += (_, e) =>
 		{
 			e.Handled = true;
@@ -411,7 +423,7 @@ internal sealed partial class LaunchpadWindow
 	{
 		var pixels = (int)Math.Ceiling(size * VisualTreeHelper.GetDpi(this).DpiScaleX * _controls.Theme.UiScale);
 		var pending = _catalog.GetIconAsync(path, pixels);
-		if (!pending.IsCompleted)
+		if (!pending.IsCompleted && host.Child == null)
 		{
 			if (_icons.TryGetInstalledAppIcon(path, out var small) && small != null)
 				host.Child = new Image { Source = small };
@@ -419,6 +431,7 @@ internal sealed partial class LaunchpadWindow
 		}
 		var source = await pending;
 		if (_closed) return;
+		if (source == null && Searching && host.IsDescendantOf(_strip)) (_failedSearchIcons ??= [])[path] = host;
 		if (source != null)
 		{
 			host.Background = null;
