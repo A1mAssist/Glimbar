@@ -63,6 +63,7 @@ public sealed class LaunchpadSurfaceTests
 		string? opened = null;
 		var window = new LaunchpadWindow(settings, catalog, icons, controls, menu, path => opened = path,
 			items => settings.LaunchpadItems = items);
+		var hwnd = new WindowInteropHelper(window).EnsureHandle();
 		var root = (Grid)window.Content;
 		var size = new Size(1024, 576);
 		void Layout()
@@ -79,6 +80,11 @@ public sealed class LaunchpadSurfaceTests
 		void Wheel(int delta)
 		{
 			window.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 1, delta) { RoutedEvent = Mouse.PreviewMouseWheelEvent });
+			Layout();
+		}
+		void HorizontalWheel(int delta)
+		{
+			Win32NativeApi.SendMessage(hwnd, 0x020E, delta << 16, 0);
 			Layout();
 		}
 		UniformGrid Tiles() => Descendants<UniformGrid>(root).First(t => t.IsHitTestVisible);
@@ -111,6 +117,21 @@ public sealed class LaunchpadSurfaceTests
 		Assert.InRange(pageSize, 3, 22);
 		Assert.Equal(apps.Length - pageSize, next.Children.Count);
 		double homeX = home.TranslatePoint(new Point(), root).X;
+		double stride = next.TranslatePoint(new Point(), root).X - homeX;
+		Wheel(-60);
+		HorizontalWheel(-120);
+		Assert.Same(home, Tiles());
+		HorizontalWheel(30);
+		Assert.Equal(homeX - (reduceMotion ? 0 : stride / 4), home.TranslatePoint(new Point(), root).X, 1);
+		HorizontalWheel(90);
+		Assert.Same(next, Tiles());
+		Assert.Equal(homeX, next.TranslatePoint(new Point(), root).X, 1);
+		HorizontalWheel(-60);
+		Assert.Same(reduceMotion ? next : home, Tiles());
+		HorizontalWheel(-60);
+		Assert.Same(home, Tiles());
+		Assert.Equal(homeX, home.TranslatePoint(new Point(), root).X, 1);
+
 		Wheel(-60);
 		Assert.Equal(0, FirstTile().Tag);
 		Wheel(-60);
@@ -123,6 +144,19 @@ public sealed class LaunchpadSurfaceTests
 		Assert.Same(home, Tiles());
 		Assert.Equal(homeX, home.TranslatePoint(new Point(), root).X, 1);
 		Assert.Equal(0, FirstTile().Tag);
+
+		// Reverse two notches before the first animation frame, with three pages available.
+		size = new Size(720, 435);
+		Layout();
+		int compactPage = Tiles().Columns * Tiles().Rows;
+		HorizontalWheel(120);
+		HorizontalWheel(120);
+		Assert.Equal(2 * compactPage, FirstTile().Tag);
+		HorizontalWheel(-120);
+		Assert.Equal(reduceMotion ? compactPage : 0, FirstTile().Tag);
+		KeyPress(Key.PageUp);
+		size = new Size(1024, 576);
+		Layout();
 
 		KeyPress(Key.PageDown);
 		KeyPress(Key.Right);

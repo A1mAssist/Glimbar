@@ -206,27 +206,37 @@ internal sealed partial class LaunchpadWindow
 			_warmQueued = false;
 			if (_closed || Dismissing) return;
 			if (_strip.Children.Count > 7) TrimPages();
-			if (Warm(_page + 1) || Warm(_page - 1)) QueueWarmup();
-		}, DispatcherPriority.ContextIdle);
+			if (Warm(_page + 1) || Warm(_page - 1) || Warm(_page + 2) || Warm(_page - 2)) QueueWarmup();
+		}, DispatcherPriority.Background);
 
 		bool Warm(int page) => page >= 0 && page * PageSize < _results.Count && FillPage(GetPage(page), 4);
 	}
 
-	private void ShowPage(int page)
+	private void ShowPage(int page, double? scrollPosition = null)
 	{
 		int previous = _page;
-		_tiles.IsHitTestVisible = false;
-		_page = page;
-		_tiles = GetPage(page);
-		FillPage(_tiles, PageSize);
-		_tiles.IsHitTestVisible = true;
-		UpdateHighlights();
-		DrawDots((_results.Count + PageSize - 1) / PageSize);
+		if (page != previous)
+		{
+			_tiles.IsHitTestVisible = false;
+			_page = page;
+			_tiles = GetPage(page);
+			FillPage(_tiles, PageSize);
+			_tiles.IsHitTestVisible = true;
+			UpdateHighlights();
+			DrawDots((_results.Count + PageSize - 1) / PageSize);
+			QueueWarmup();
+		}
 
 		// Move the entire strip from its current presentation position, including mid-swipe reversals.
 		double from = _pan.X, to = -page * _stride;
+		if (scrollPosition is double offset)
+		{
+			from = -offset * _stride;
+			if (offset != page) FillPage(GetPage(page + Math.Sign(offset - page)), PageSize);
+		}
+		bool moving = _pan.HasAnimatedProperties;
 		_pan.BeginAnimation(TranslateTransform.XProperty, null);
-		bool jump = Math.Abs(page - previous) > 1;
+		bool jump = Math.Abs(page - previous) > 1 && Math.Abs(from - to) > _stride;
 		if (!_animate || _ghost != null || jump || Math.Abs(from - to) < 1)
 		{
 			_pan.X = to;
@@ -236,19 +246,21 @@ internal sealed partial class LaunchpadWindow
 		else
 		{
 			_pan.X = from;
-			var slide = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(240))
+			var slide = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(moving ? 150 : 200))
 			{
-				AccelerationRatio = Math.Abs(from + previous * _stride) < 1 ? 0.14 : 0,
-				DecelerationRatio = 0.72
+				BeginTime = TimeSpan.FromMilliseconds(scrollPosition.HasValue ? 85 : 0),
+				DecelerationRatio = 0.8
 			};
 			slide.Completed += (_, _) =>
 			{
 				// A replaced clock can finish while a later wheel gesture is still moving.
-				if (page == _page && Math.Abs(_pan.X - to) < 1) TrimPages();
+				if (page != _page || Math.Abs(_pan.X - to) >= 1) return;
+				_pan.X = to;
+				_pan.BeginAnimation(TranslateTransform.XProperty, null);
+				TrimPages();
 			};
 			_pan.BeginAnimation(TranslateTransform.XProperty, slide);
 		}
-		QueueWarmup();
 	}
 
 	private void TrimPages()
@@ -411,9 +423,8 @@ internal sealed partial class LaunchpadWindow
 		if (source != null)
 		{
 			host.Background = null;
-			var image = new Image { Source = source, Stretch = Stretch.Uniform };
-			RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-			host.Child = image;
+			// The catalog already scales icons to the requested device pixels.
+			host.Child = new Image { Source = source, Stretch = Stretch.Uniform };
 		}
 		else if (host.Child == null && _names.TryGetValue(path, out var name))
 		{

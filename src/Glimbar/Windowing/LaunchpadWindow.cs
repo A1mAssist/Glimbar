@@ -51,6 +51,7 @@ internal sealed partial class LaunchpadWindow : Window
 	private int _page;
 	private (int Page, int Selection)? _beforeSearch;
 	private int _wheelCarry;
+	private bool _horizontalWheel;
 	private nint _previousWindow;
 	private bool _picking;
 	private bool _loading = true;
@@ -116,6 +117,7 @@ internal sealed partial class LaunchpadWindow : Window
 		_surface.MouseLeftButtonDown += (_, e) => { if (e.OriginalSource == _surface) Back(clearSearch: false); };
 		PreviewKeyDown += OnKey;
 		PreviewMouseWheel += OnWheel;
+		SourceInitialized += (_, _) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(OnWheelMessage);
 		PreviewMouseRightButtonUp += OnMenu;
 		PreviewMouseMove += OnDrag;
 		PreviewMouseLeftButtonUp += OnRelease;
@@ -302,19 +304,49 @@ internal sealed partial class LaunchpadWindow : Window
 		e.Handled = true;
 	}
 
-	private void OnWheel(object sender, MouseWheelEventArgs e)
+	private void OnWheel(object sender, MouseWheelEventArgs e) => e.Handled = ScrollPages(e.Delta, horizontal: false);
+
+	private nint OnWheelMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
 	{
-		if (_menu != null || _rename != null || _loading || (_press != null && _ghost == null)) return;
-		(int steps, _wheelCarry) = WheelStepAccumulator.Accumulate(_wheelCarry, e.Delta);
-		if (steps != 0) ChangePage(_page + Math.Sign(steps));
-		e.Handled = true;
+		// WPF only forwards vertical wheels. WM_MOUSEHWHEEL is positive to the right.
+		if (message == 0x020E) handled = ScrollPages(-(short)(wParam >> 16), horizontal: true);
+		return 0;
 	}
 
-	private void ChangePage(int page, bool keyboard = false)
+	private bool ScrollPages(int delta, bool horizontal)
 	{
-		if (PageSize < 1 || page < 0 || page == _page || page * PageSize >= _results.Count) return;
-		_selection = keyboard || Searching ? page * PageSize : -1;
-		ShowPage(page);
+		if (Dismissing || _menu != null || _rename != null || _loading || (_press != null && _ghost == null)) return false;
+		if (PageSize < 1 || _results.Count <= PageSize || delta == 0) return true;
+		if (_horizontalWheel != horizontal) _wheelCarry = 0;
+		_horizontalWheel = horizontal;
+		double position = -_pan.X / _stride;
+		const double notch = WheelStepAccumulator.WheelDeltaPerStep;
+		if (horizontal && _animate && _ghost == null && Math.Abs(delta) < notch)
+		{
+			// Follow precision scrolling directly, then snap only after the last packet.
+			double next = Math.Clamp(position - delta / notch, 0, (_results.Count - 1) / PageSize);
+			int nearest = (int)(delta < 0 ? Math.Floor(next + 0.5) : Math.Ceiling(next - 0.5));
+			ChangePage(nearest, scrollPosition: next);
+			return true;
+		}
+
+		(int steps, _wheelCarry) = WheelStepAccumulator.Accumulate(_wheelCarry, delta);
+		int direction = Math.Sign(steps);
+		if (direction == 0) return true;
+		// On reversal, don't keep travelling toward pages that have not reached the screen.
+		int page = _page + direction;
+		if (direction * (page - position) < 0)
+			page = (int)(direction > 0 ? Math.Ceiling(position) : Math.Floor(position));
+		ChangePage(page);
+		return true;
+	}
+
+	private void ChangePage(int page, bool keyboard = false, double? scrollPosition = null)
+	{
+		if (PageSize < 1 || page < 0 || page * PageSize >= _results.Count) return;
+		if (page != _page) _selection = keyboard || Searching ? page * PageSize : -1;
+		else if (scrollPosition == null) return;
+		ShowPage(page, scrollPosition);
 	}
 
 	private void Select(int index)
