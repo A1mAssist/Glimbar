@@ -3,7 +3,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.App;
 using Glimbar.Core.Updates;
-using Glimbar.Windowing;
 using Velopack;
 using Velopack.Locators;
 using Velopack.Logging;
@@ -85,15 +84,6 @@ internal static class GlimbarUpdateService
 			AppLogger.Log((restart ? "Update: could not apply: " : "Update: could not apply on exit: ") + exception);
 			error = exception.Message;
 			return false;
-		}
-	}
-
-	public static void TerminateForUpdate()
-	{
-		// Velopack's ApplyUpdatesAndRestart ends with Environment.Exit, which can hang in this process's shutdown hooks.
-		if (!Win32NativeApi.TerminateProcess(Win32NativeApi.GetCurrentProcess(), 0))
-		{
-			throw new InvalidOperationException("Windows did not terminate the process for the update.");
 		}
 	}
 

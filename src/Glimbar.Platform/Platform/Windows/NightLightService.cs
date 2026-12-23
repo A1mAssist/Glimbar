@@ -606,15 +606,19 @@ internal static class NightLightService
 		}
 	}
 
-	public static void CompleteShutdown(int exitCode)
+	internal static void WaitForPendingChanges()
+	{
+		if (!_exitWatcherStarted) return;
+		long remainingGraceMs = Interlocked.Read(in _lastPipeActivityTicks) + ShutdownGraceMs - Environment.TickCount64;
+		if (remainingGraceMs > 0)
+			Thread.Sleep((int)remainingGraceMs);
+	}
+
+	private static void CompleteShutdown(int exitCode)
 	{
 		if (_exitWatcherStarted)
 		{
-			long remainingGraceMs = Interlocked.Read(in _lastPipeActivityTicks) + ShutdownGraceMs - Environment.TickCount64;
-			if (remainingGraceMs > 0)
-			{
-				Thread.Sleep((int)remainingGraceMs);
-			}
+			WaitForPendingChanges();
 			PlatformLog.Flush();
 			Win32NativeApi.TerminateProcess(Win32NativeApi.GetCurrentProcess(), (uint)exitCode);
 		}

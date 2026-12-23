@@ -63,9 +63,22 @@ internal static class Program
 		}
 
 		StartupProfiler.RecordCheckpoint("single instance checked");
-		using SingleInstanceActivationService activation = new();
-		PrepareInteractiveStartup();
-		return RunInteractiveApplication(arguments, activation);
+		int exitCode;
+		using (SingleInstanceActivationService activation = new())
+		{
+			PrepareInteractiveStartup();
+			exitCode = RunInteractiveApplication(arguments, activation);
+		}
+		return FinishDesktopShutdown(exitCode);
+	}
+
+	private static int FinishDesktopShutdown(int exitCode)
+	{
+		// Native teardown can hang after Main returns, leaving the guard and updater waiting forever.
+		AppLogger.Flush();
+		if (!Win32NativeApi.TerminateProcess(Win32NativeApi.GetCurrentProcess(), (uint)exitCode))
+			AppLogger.Log("Shutdown: Windows declined direct exit; returning normally.");
+		return exitCode;
 	}
 
 	private static void PrepareInteractiveStartup()
@@ -126,27 +139,15 @@ internal static class Program
 				shutdownWatchdog.Set();
 			}
 			if (updateArmed)
-			{
-				AppLogger.Flush();
-				try
-				{
-					GlimbarUpdateService.TerminateForUpdate();
-				}
-				catch (Exception terminateError)
-				{
-					AppLogger.Log("Update: could not terminate for the updater; exiting normally: " + terminateError.Message);
-				}
 				return 0;
-			}
 			if (pendingRestart)
 			{
 				ReportUpdateFailure(updateError);
-				NightLightService.CompleteShutdown(1);
-				return 1;
+				exitCode = 1;
 			}
-			if (pendingExitApply)
+			else if (pendingExitApply)
 				AppLogger.Log("Update: not installed on exit: " + (updateError ?? "unknown error"));
-			NightLightService.CompleteShutdown(exitCode);
+			NightLightService.WaitForPendingChanges();
 			return exitCode;
 		}
 		catch (Exception exception)
