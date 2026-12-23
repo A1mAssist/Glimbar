@@ -20,7 +20,7 @@ public static class TaskbarLayoutMetrics
 
 	public static bool IsDockableKind(TaskbarSlotKind kind, bool includeSystemTray = true)
 	{
-		if (kind is TaskbarSlotKind.Start or TaskbarSlotKind.App)
+		if (kind is TaskbarSlotKind.Start or TaskbarSlotKind.Launchpad or TaskbarSlotKind.App)
 			return true;
 		return includeSystemTray && kind is TaskbarSlotKind.Tray or TaskbarSlotKind.TrayMore
 			or TaskbarSlotKind.Input or TaskbarSlotKind.Quick

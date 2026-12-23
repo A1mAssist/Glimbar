@@ -36,6 +36,7 @@ Glimbar puts a compact, expandable island at the top of your screen. Keep track 
 | **Dynamic island** | Media playback, Glimbar notices and local-integration notifications, live activities, and volume, brightness, and battery feedback in a compact capsule. Expand it for controls and widgets. |
 | **Resting pets** | Choose a cat, dog, bunny, fox, or panda for the resting island, with seven coat colours and an optional name. Pets sit, wander, look around, nap, and react to clicks, hover, and notices; Settings shows a live preview. |
 | **Taskbar and Start** | An optional custom taskbar with grouped windows, previews, tray icons, and an app launcher. Media controls and clock seconds have separate switches. |
+| **Launchpad** | Press `Ctrl+Alt+Space` to open the full-screen app grid, even with the custom taskbar off. Type a name or pinyin initials to search, or drag one app onto another to create a folder. |
 | **Search** | Find apps, Windows settings, recent files, and commands. Optional [Everything](https://www.voidtools.com/) integration adds indexed file results while retaining the existing search paths. |
 | **Files and clipboard** | Keep files on a shelf, use clipboard history, and share files with a phone through its browser on the same network. No companion app is required. |
 | **Widgets** | Clocks, weather, timers, system status, notes, to-dos, and proxy control. Choose what appears in the island and on the desktop. |

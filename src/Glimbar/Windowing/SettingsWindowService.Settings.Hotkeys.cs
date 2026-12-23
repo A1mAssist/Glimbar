@@ -21,7 +21,7 @@ internal sealed partial class SettingsWindowService
 		TextBlock status = CreateTextBlock("", _accentTextBrush, 11.5, FontWeights.SemiBold);
 		status.Margin = new Thickness(0.0, 4.0, 0.0, 0.0);
 		status.TextWrapping = TextWrapping.Wrap;
-		ApplyHotkeyStatus(status, registrationState);
+		ApplyHotkeyStatus(status, action, registrationState);
 		_hotkeyStatusLabels[action] = status;
 		var hotkeyEditor = new HotkeyBindingEditor
 		{
@@ -29,7 +29,7 @@ internal sealed partial class SettingsWindowService
 			PendingBinding = hotkey,
 			OnBindingChanged = gesture =>
 			{
-				ApplyHotkeyStatus(status, HotkeyRegistrationState.Unset);
+				ApplyHotkeyStatus(status, action, HotkeyRegistrationState.Unset);
 				onChanged(gesture);
 			},
 			ReadModifiers = readModifiers ?? (() => Keyboard.Modifiers),
@@ -53,10 +53,12 @@ internal sealed partial class SettingsWindowService
 		return BuildSettingRow(title, "", BuildInlineEditorWithSave(hotkeyEditor.BindingBox, hotkeyEditor.SaveButton), true, status);
 	}
 
-	private void ApplyHotkeyStatus(TextBlock status, HotkeyRegistrationState state)
+	private void ApplyHotkeyStatus(TextBlock status, string action, HotkeyRegistrationState state)
 	{
 		string message = state switch
 		{
+			_ when action == IslandActionCatalog.Launchpad && !Latest.LaunchpadEnabled =>
+				GlimbarLocalization.Translate("Turn on Launchpad under Card & tabs to use this shortcut."),
 			HotkeyRegistrationState.Duplicate => GlimbarLocalization.Translate("Not registered: another Glimbar action uses this shortcut."),
 			HotkeyRegistrationState.Unavailable => GlimbarLocalization.Translate("Not registered: another app is using this shortcut."),
 			HotkeyRegistrationState.Invalid => GlimbarLocalization.Translate("Not registered: this shortcut is not supported."),
@@ -77,7 +79,7 @@ internal sealed partial class SettingsWindowService
 			foreach (HotkeyRegistrationResult result in snapshot)
 			{
 				if (_hotkeyStatusLabels.TryGetValue(result.Action, out TextBlock? status))
-					ApplyHotkeyStatus(status, result.State);
+					ApplyHotkeyStatus(status, result.Action, result.State);
 			}
 		}));
 	}

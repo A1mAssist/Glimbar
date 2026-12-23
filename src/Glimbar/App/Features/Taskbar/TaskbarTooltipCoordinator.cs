@@ -41,6 +41,7 @@ internal sealed class TaskbarTooltipCoordinator
 		return slot.Kind switch
 		{
 			TaskbarSlotKind.Start => GlimbarLocalization.Translate("Start"),
+			TaskbarSlotKind.Launchpad => GlimbarLocalization.Translate("Launchpad"),
 			TaskbarSlotKind.App when slot.Index < scene.Apps.Count => IsTaskbarPreviewShowing(bar, scene.Apps[slot.Index])
 				? null : GetTaskbarAppDisplayName(scene.Apps[slot.Index]),
 			TaskbarSlotKind.Extra when slot.Index == 0 => FormatTaskbarMediaTooltip(_media.Session.Snapshot),

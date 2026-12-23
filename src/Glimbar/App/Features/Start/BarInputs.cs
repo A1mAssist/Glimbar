@@ -30,6 +30,7 @@ internal sealed record BarInputs
 		(InputKeyboard, ChineseInputMode, IsMicrosoftPinyin, ShowInputRegion);
 	public bool ShowMediaControls { get; set; }
 	public bool ShowClockSeconds { get; set; }
+	public bool ShowLaunchpad { get; init; }
 	public bool Quiet { get; set; }
 	public IReadOnlyList<string> AppOrder { get; init; } = [];
 	public IReadOnlyList<string> TrayOrder { get; init; } = [];

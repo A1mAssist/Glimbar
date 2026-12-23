@@ -94,6 +94,8 @@ internal sealed partial class SettingsWindowService
 			var panel = GetOrCreatePanel("Panels");
 			panel.Children.Add(CreateSectionHeading("Launcher"));
 			panel.Children.Add(BuildSettingsSection(
+				BuildToggleRow(Labels.Launchpad,
+					Current.LaunchpadEnabled, Toggle((state, enabled) => state with { LaunchpadEnabled = enabled })),
 				BuildToggleRow(Labels.LauncherTab,
 					Current.LauncherPanel, Toggle((state, enabled) => state with { LauncherPanel = enabled }))));
 			UIElement[] slots = Enumerable.Range(0, 6).Select(index => BuildLauncherSlotRow(index,

@@ -5,6 +5,7 @@ using Glimbar.Core.Clipboard;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Motion;
+using Glimbar.Core.Security;
 using Glimbar.Core.Updates;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Windowing;
@@ -99,6 +100,7 @@ public sealed partial record AppSettings
 				.ToArray(),
 			// A launcher's position is its slot, so a null path must leave the slot in place.
 			LaunchApps = LaunchApps?.Select(static path => path ?? string.Empty).ToArray() ?? defaults.LaunchApps,
+			LaunchpadItems = FilterOrFallback(LaunchpadItems, defaults.LaunchpadItems, HasText),
 
 			NotifyPort = ClampPort(NotifyPort, defaults.NotifyPort),
 			ExportFolders = ExportFolders ?? defaults.ExportFolders,
@@ -120,6 +122,14 @@ public sealed partial record AppSettings
 		var missing = new AppSettings().Hotkeys.Where(key => !actions.Contains(key.Action)).ToArray();
 		if (missing.Length == 0)
 			return this;
+
+		// An existing shortcut takes priority: registering a duplicate would disable both actions.
+		for (int i = 0; i < missing.Length; i++)
+		{
+			if (HotkeyGesture.TryParse(missing[i].Gesture, out var gesture)
+				&& Hotkeys.Any(key => HotkeyGesture.TryParse(key.Gesture, out var used) && used == gesture))
+				missing[i] = missing[i] with { Gesture = string.Empty };
+		}
 
 		onMissing?.Invoke(missing);
 

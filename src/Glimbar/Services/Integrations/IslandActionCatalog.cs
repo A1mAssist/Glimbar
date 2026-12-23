@@ -8,6 +8,7 @@ namespace Glimbar.Services.Integrations;
 public static class IslandActionCatalog
 {
 	public const string ToggleCard = "toggle-card";
+	public const string Launchpad = "launchpad";
 	public const string PlayPause = "play-pause";
 	public const string Timer = "timer";
 	public const string Hide = "hide";
@@ -28,6 +29,7 @@ public static class IslandActionCatalog
 	public static readonly IReadOnlyList<(string Key, string Label)> HotkeyActions =
 	[
 		(ToggleCard, "Open or close the island"),
+		(Launchpad, "Open or close Launchpad"),
 		(PlayPause, "Play / pause"),
 		(Timer, "Start, pause or resume the timer"),
 		(Hide, "Hide or show Glimbar"),

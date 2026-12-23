@@ -153,7 +153,10 @@ public sealed partial class TaskbarOverlayRenderer
 		switch (slot.Kind)
 		{
 			case TaskbarSlotKind.Start:
-				DrawStartButton(canvas, bounds, scale);
+				DrawGridButton(canvas, bounds, scale, count: 2, tile: 8f, gap: 1.6f, radius: 1.4f);
+				break;
+			case TaskbarSlotKind.Launchpad:
+				DrawGridButton(canvas, bounds, scale, count: 3, tile: 4f, gap: 2.5f, radius: 2f);
 				break;
 			case TaskbarSlotKind.App:
 				DrawAppSlot(canvas, bounds, scene.Apps[slot.Index], scene, scale);
@@ -238,25 +241,24 @@ public sealed partial class TaskbarOverlayRenderer
 		canvas.DrawRoundRect(highlight, 10f, 10f, paint);
 	}
 
-	private void DrawStartButton(SKCanvas canvas, SKRect bounds, float scale)
+	private void DrawGridButton(SKCanvas canvas, SKRect bounds, float scale, int count, float tile, float gap, float radius)
 	{
+		float halfSize = (count * tile + (count - 1) * gap) / 2f;
 		if (scale > 1f)
 		{
 			canvas.Save();
-			canvas.Scale(scale, scale, bounds.MidX, bounds.MidY + 8.8f);
+			canvas.Scale(scale, scale, bounds.MidX, bounds.MidY + halfSize);
 		}
-		const float tile = 8f;
-		const float gap = 1.6f;
-		float left = bounds.MidX - tile - gap / 2f;
-		float top = bounds.MidY - tile - gap / 2f;
+		float left = bounds.MidX - halfSize;
+		float top = bounds.MidY - halfSize;
 		var paint = Fill(PrimaryColor);
-		for (int row = 0; row < 2; row++)
+		for (int row = 0; row < count; row++)
 		{
-			for (int column = 0; column < 2; column++)
+			for (int column = 0; column < count; column++)
 			{
 				float x = left + column * (tile + gap);
 				float y = top + row * (tile + gap);
-				canvas.DrawRoundRect(SKRect.Create(x, y, tile, tile), 1.4f, 1.4f, paint);
+				canvas.DrawRoundRect(SKRect.Create(x, y, tile, tile), radius, radius, paint);
 			}
 		}
 		if (scale > 1f)

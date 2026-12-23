@@ -34,6 +34,8 @@ public sealed record TaskbarScene
 
 	public bool ShowClockSeconds { get; set; }
 
+	public bool ShowLaunchpad { get; init; }
+
 	public TaskbarScene(IReadOnlyList<TaskbarApp> apps, IReadOnlyDictionary<string, SKImage> appIcons, IReadOnlyList<TrayIconState> tray, QuickStatus quick, TaskbarExtras extras, DateTime now, Func<string, bool> iconLoading, Func<nint, SKImage?>? badgeOf = null, IReadOnlyDictionary<string, SKImage>? largeIcons = null, Func<string, AppBadge>? appBadgeOf = null, global::Glimbar.Core.Common.LanguageTag.LanguageTagValue? input = null, bool quiet = false)
 	{
 		this.Apps = apps;

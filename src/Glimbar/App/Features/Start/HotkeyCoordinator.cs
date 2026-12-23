@@ -81,6 +81,9 @@ internal sealed class HotkeyCoordinator
 					window.SetOpenWithGracePeriod(!window.IsOpen, _uptimeStopwatch.Elapsed.TotalSeconds, "the card's hotkey");
 				}
 				break;
+			case IslandActionCatalog.Launchpad:
+				_start.ToggleLaunchpad();
+				return;
 			case IslandActionCatalog.PlayPause:
 				_media.Session.TogglePlayPause();
 				break;

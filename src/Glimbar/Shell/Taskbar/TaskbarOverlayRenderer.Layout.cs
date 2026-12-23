@@ -67,8 +67,12 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private IReadOnlyList<TaskbarSlot> BuildSlots(TaskbarScene scene)
 	{
-		// Six fixed slots, plus optional media, timer and input slots.
-		var slots = new List<TaskbarSlot>(scene.Apps.Count + scene.Tray.Count + 9) { new(TaskbarSlotKind.Start, AppSlotWidth) };
+		// Six fixed slots, plus optional Launchpad, media, timer and input slots.
+		var slots = new List<TaskbarSlot>(scene.Apps.Count + scene.Tray.Count + 10) { new(TaskbarSlotKind.Start, AppSlotWidth) };
+		if (scene.ShowLaunchpad)
+		{
+			slots.Add(new TaskbarSlot(TaskbarSlotKind.Launchpad, AppSlotWidth));
+		}
 		for (int index = 0; index < scene.Apps.Count; index++)
 		{
 			slots.Add(new TaskbarSlot(TaskbarSlotKind.App, AppSlotWidth, index, scene.Apps[index].AppKey));

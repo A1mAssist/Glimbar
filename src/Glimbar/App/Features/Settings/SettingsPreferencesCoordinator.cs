@@ -419,12 +419,14 @@ internal sealed class SettingsPreferencesCoordinator
 
 	internal static IEnumerable<HotkeyBinding> ActiveHotkeys(AppSettings settings)
 	{
-		return settings.Hotkeys;
+		return settings.LaunchpadEnabled ? settings.Hotkeys : settings.Hotkeys.Select(static key =>
+			key.Action == IslandActionCatalog.Launchpad ? key with { Gesture = string.Empty } : key);
 	}
 
 	private void ApplyHotkeySettings(AppSettings settings, AppSettings? previous)
 	{
-		if (previous is null || !settings.Hotkeys.SequenceEqual(previous.Hotkeys))
+		if (previous is null || settings.LaunchpadEnabled != previous.LaunchpadEnabled
+			|| !settings.Hotkeys.SequenceEqual(previous.Hotkeys))
 		{
 			var results = _globalHotkeyService.RegisterHotkeys(ActiveHotkeys(settings));
 			_settingsWindow.RefreshHotkeyRegistrationResults(results);

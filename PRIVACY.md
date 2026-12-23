@@ -2,7 +2,7 @@
 
 [简体中文](PRIVACY.zh-CN.md) · English
 
-Last updated: December 19, 2026.
+Last updated: December 23, 2026.
 
 Glimbar is maintained by [A1mAssist](https://github.com/A1mAssist). It processes desktop information to display the island, taskbar, widgets, and selected integrations. There is no Glimbar account or cloud-sync service. Settings and history are stored locally; online features make the requests described below. Application logs and diagnostic reports are not automatically uploaded to the maintainer.
 
@@ -12,6 +12,7 @@ Glimbar is maintained by [A1mAssist](https://github.com/A1mAssist). It processes
 |---|---|
 | Media sessions | Read the current player, title, artist, artwork, timeline, and playback state to display and control music. Optional lyrics requests send track metadata to LRCLIB. |
 | Windows and apps | Read running windows, titles, executable paths, app icons, Start entries, tray state, and input language for taskbar, search, previews, and keyboard indicators. |
+| Launchpad | Searches your local app list and processes the blurred desktop background in memory. Glimbar does not save search terms or desktop images from Launchpad. Turn it off in Settings → Card & tabs → Launchpad. |
 | Notifications | Windows notification mirroring is opt-in: Glimbar asks for notification access, and reads app identity, title, body, and timestamps only after you allow it. Notification text is processed in memory to show the island, taskbar card, and bell badge; it is not written to logs, settings, history files, or sent anywhere. You can hide bodies or block apps. Taskbar-flash alerts for WeChat, WeCom, Feishu, and DingTalk read only whether a taskbar button is flashing. Local integrations can also submit notices. |
 | Clipboard and files | Clipboard history is off on new installations and starts capturing only after you turn it on. It can store copied text, file references, and images. Turning it off pauses new captures without deleting saved items; use Clear clipboard history to remove them. The file shelf and search process selected paths and file metadata. Everything queries use the installed local Everything application. |
 | Widgets and settings | Save preferences, notes, to-dos, timers, manually chosen locations, web addresses, and integration settings. Automatic location coordinates are kept in memory for the current run and are not written to settings. Some settings can contain service tokens or private URLs. |
@@ -25,7 +26,7 @@ Unpackaged builds primarily use `%APPDATA%\Glimbar`:
 
 | Location | Contents |
 |---|---|
-| `settings.json` | Preferences and configured integrations. |
+| `settings.json` | Preferences and configured integrations. Editing the Launchpad layout saves app paths or IDs, their order, and folder names. |
 | `glimbar.log`, `glimbar.log.old`, `crashes/` | Local logs and crash data. |
 | `clipboard.dat`, `clipboard-images/` | Clipboard history and saved PNG images. Text history is protected with Windows DPAPI; the image files are stored separately. |
 | `webicons/`, `start-pins.json`, safety-state files | Cached site icons, launcher pins, and recovery state. |

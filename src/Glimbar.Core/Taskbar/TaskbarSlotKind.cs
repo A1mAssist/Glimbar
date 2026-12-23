@@ -13,5 +13,6 @@ public enum TaskbarSlotKind
 	Bell,
 	Desktop,
 	AppsMore,
-	Input
+	Input,
+	Launchpad
 }

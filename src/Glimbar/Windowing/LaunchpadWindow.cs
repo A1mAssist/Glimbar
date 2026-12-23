@@ -1,0 +1,327 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using Glimbar.App;
+using Glimbar.Core.Clipboard;
+using Glimbar.Core.Taskbar.Model;
+using Glimbar.Scene;
+using static Glimbar.Windowing.GlimbarLocalization;
+
+namespace Glimbar.Windowing;
+
+internal sealed partial class LaunchpadWindow : Window
+{
+	private readonly LaunchpadCatalog _catalog;
+	private readonly WindowIconService _icons;
+	private readonly WindowControlFactory _controls;
+	private readonly TrayMenuService _menus;
+	private readonly Action<string> _launch;
+	private readonly Action<IReadOnlyList<string>> _save;
+	private readonly bool _animate;
+	private readonly bool _contrast;
+	private readonly Brush _accent;
+	private readonly Brush _selectionFill;
+	private readonly Brush _panelFill;
+	private readonly Brush _edge;
+	private readonly Grid _surface = new() { Background = Brushes.Transparent, ClipToBounds = true };
+	private readonly Grid _content = new();
+	private readonly Grid _pageHost = new();
+	private readonly StackPanel _dots = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+	private readonly TextBlock _status = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+	private readonly TextBox _search;
+	private readonly Border _header;
+	private readonly Button _add;
+	private readonly Dictionary<string, string> _names = new(StringComparer.OrdinalIgnoreCase);
+	private readonly HashSet<string> _manual = new(StringComparer.OrdinalIgnoreCase);
+	private IReadOnlyList<string> _items;
+	private IReadOnlyList<string> _results = [];
+	private UniformGrid _tiles = new();
+	private int _folder = -1;
+	private int _selection = -1;
+	private int _page;
+	private (int Page, int Selection)? _beforeSearch;
+	private int _wheelCarry;
+	private nint _previousWindow;
+	private bool _picking;
+	private bool _loading = true;
+	private bool _closed;
+	internal bool Dismissing { get; private set; }
+	private int PageSize => _tiles.Columns * _tiles.Rows;
+	private bool Searching => !string.IsNullOrWhiteSpace(_search.Text);
+	private bool InFolder => _folder >= 0 && !Searching;
+
+	internal LaunchpadWindow(AppSettings settings, LaunchpadCatalog catalog, WindowIconService icons, WindowControlFactory controls,
+		TrayMenuService menus, Action<string> launch, Action<IReadOnlyList<string>> save)
+	{
+		_catalog = catalog;
+		_icons = icons;
+		_controls = controls;
+		_menus = menus;
+		_launch = launch;
+		_save = save;
+		_items = settings.LaunchpadItems;
+		_animate = !SettingValueCoercion.CoerceBool(settings.ReduceMotion, AccessibilitySettings.AreAnimationsDisabled());
+		_contrast = SettingValueCoercion.CoerceBool(settings.HigherContrast, AccessibilitySettings.IsHighContrastEnabled());
+		Title = Translate("Launchpad");
+		WindowStyle = WindowStyle.None;
+		ResizeMode = ResizeMode.NoResize;
+		AllowsTransparency = true;
+		Background = Brushes.Transparent;
+		Topmost = true;
+		ShowInTaskbar = false;
+		WindowStartupLocation = WindowStartupLocation.Manual;
+		UseLayoutRounding = true;
+		var theme = controls.Theme;
+		FontFamily = theme.BodyFontFamily;
+		Foreground = _contrast ? (theme.LightSurface ? Brushes.Black : Brushes.White) : theme.PrimaryTextBrush;
+		Resources[typeof(ToolTip)] = theme.CreateToolTipStyle();
+		_accent = _contrast ? Foreground : theme.AccentTextBrush;
+		_edge = _contrast ? Foreground : theme.ControlBorderBrush;
+		var selection = ((SolidColorBrush)_accent).Color;
+		_selectionFill = ThemeService.CreateArgbBrush(selection.R, selection.G, selection.B, 42);
+		var paper = theme.ThemeBackgroundColor;
+		_panelFill = theme.LightSurface && !_contrast
+			? ThemeService.CreateArgbBrush(paper.R, paper.G, paper.B, 106)
+			: theme.RowSelectedBackgroundBrush;
+		Content = _surface;
+		_content.LayoutTransform = new ScaleTransform(theme.UiScale, theme.UiScale);
+		BuildBackdrop(settings.Surface);
+		_surface.Children.Add(_content);
+		_search = CreateInput(16);
+		_header = BuildHeader();
+		_add = IconButton(GlimbarIcon.Plus, "Add app", PickApps);
+		_add.HorizontalAlignment = HorizontalAlignment.Right;
+		_add.VerticalAlignment = VerticalAlignment.Bottom;
+		_add.Opacity = _contrast ? 1 : 0.76;
+		_add.IsEnabled = false;
+		_status.Text = Translate("Loading your apps…");
+		_status.IsHitTestVisible = false;
+		_status.FontSize = 17;
+		_content.Children.Add(_pageHost);
+		_content.Children.Add(_status);
+		_content.Children.Add(_header);
+		_content.Children.Add(_dots);
+		_content.Children.Add(_add);
+		_content.SizeChanged += (_, _) => RenderPage();
+		_surface.MouseLeftButtonDown += (_, e) => { if (e.OriginalSource == _surface) Back(clearSearch: false); };
+		PreviewKeyDown += OnKey;
+		PreviewMouseWheel += OnWheel;
+		PreviewMouseRightButtonUp += OnMenu;
+		PreviewMouseMove += OnDrag;
+		PreviewMouseLeftButtonUp += OnRelease;
+		LostMouseCapture += (_, _) => { if (!IsMouseCaptured) EndDrag(); };
+		Deactivated += (_, _) => Dispatcher.InvokeAsync(() =>
+		{
+			if (!_picking && !IsActive && IsVisible) Dismiss(restore: false);
+		}, DispatcherPriority.Input);
+		Closed += (_, _) => { _closed = true; EndDrag(); };
+	}
+
+	internal void Present()
+	{
+		_previousWindow = Win32NativeApi.GetForegroundWindow();
+		Win32NativeApi.GetCursorPos(out var cursor);
+		if (Win32NativeApi.GetMonitorAtPoint(cursor.X, cursor.Y) is not { Bounds: var bounds })
+		{
+			Close();
+			return;
+		}
+		var hwnd = new WindowInteropHelper(this).EnsureHandle();
+		Win32NativeApi.SetWindowLongPtr(hwnd, -20, Win32NativeApi.GetWindowLongPtr(hwnd, -20) | 0x80);
+		WindowBackdrop.Reattach(this);
+		if (!Win32NativeApi.SetWindowPos(hwnd, Win32NativeApi.TopmostWindow, bounds.Left, bounds.Top, bounds.Width, bounds.Height, 16u))
+		{
+			AppLogger.Log("Launchpad: could not position the window on the current display.");
+			Close();
+			return;
+		}
+		if (_animate)
+		{
+			_surface.BeginAnimation(OpacityProperty, Tween(0, 1, 150));
+			var zoom = new ScaleTransform();
+			_content.RenderTransform = zoom;
+			_content.RenderTransformOrigin = new Point(0.5, 0.5);
+			var grow = Tween(0.966, 1, 195);
+			zoom.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+			zoom.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+		}
+		Show();
+		if (ShowActivated)
+		{
+			if (!IsActive) Activate();
+			_search.Focus();
+		}
+		_ = LoadAppsAsync();
+	}
+
+	private static DoubleAnimation Tween(double from, double to, int ms) => new(from, to, TimeSpan.FromMilliseconds(ms))
+	{
+		EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+	};
+
+	internal void Dismiss(bool restore = true)
+	{
+		if (Dismissing || _closed || _picking) return;
+		Dismissing = true;
+		EndDrag();
+		if (restore && IsActive && _previousWindow != 0 && Win32NativeApi.IsWindowVisible(_previousWindow))
+			Win32NativeApi.SetForegroundWindow(_previousWindow);
+		if (!_animate || !restore || !IsVisible)
+		{
+			Close();
+			return;
+		}
+		IsHitTestVisible = false;
+		var fade = Tween(_surface.Opacity, 0, 108);
+		fade.Completed += (_, _) => { if (!_closed) Close(); };
+		_surface.BeginAnimation(OpacityProperty, fade);
+	}
+
+	private static bool IsLocalApp(string path) => Path.IsPathFullyQualified(path) && path[1] == ':' &&
+		(path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) && File.Exists(path);
+
+	internal async Task LoadAppsAsync()
+	{
+		var apps = await _catalog.GetAppsAsync();
+		if (_closed) return;
+		foreach (var app in apps)
+			_names.TryAdd(app.ShellPath, app.Name);
+		var extra = _items.SelectMany(PinnedFolderLayout.ExpandPin).Where(path => !_names.ContainsKey(path)).ToArray();
+		if (extra.Length > 0)
+		{
+			var found = await Task.Run(() => extra.Where(IsLocalApp).ToArray());
+			if (_closed) return;
+			foreach (string path in found) AddManual(path);
+		}
+		_items = LaunchpadLayout.Merge(_items, _names.Keys.ToArray());
+		_loading = false;
+		_add.IsEnabled = true;
+		Refresh();
+	}
+
+	private void Refresh(int select = -1)
+	{
+		if (_loading) return;
+		EndDrag();
+		if (Searching) _beforeSearch ??= (_page, _selection);
+		_page = 0;
+		if (!Searching && _beforeSearch is { } origin)
+		{
+			(_page, select) = origin;
+			_beforeSearch = null;
+		}
+		_results = InFolder ? StartFolder.ParseEntry(_items[_folder])!.Apps : LaunchpadLayout.Search(_items, _names, _search.Text);
+		_selection = Math.Min(select < 0 && Searching ? 0 : select, _results.Count - 1);
+		_wheelCarry = 0;
+		RenderPage();
+	}
+
+	private void Open(int index)
+	{
+		if (Dismissing || index < 0 || index >= _results.Count) return;
+		string entry = _results[index];
+		if (StartFolder.HasFolderPrefix(entry))
+		{
+			_folder = index;
+			Refresh();
+			_search.Focus();
+			return;
+		}
+		Dismiss(restore: false);
+		_launch(entry);
+	}
+
+	private void Back(bool clearSearch = true)
+	{
+		if (_press != null) EndDrag();
+		else if (_menu != null) CloseMenu();
+		else if (_rename != null) FinishRename(cancel: true);
+		else if (_search.Text.Length != 0 && clearSearch) _search.Clear();
+		else if (InFolder)
+		{
+			int index = _folder;
+			_folder = -1;
+			Refresh(index);
+		}
+		else Dismiss();
+	}
+
+	private void OnKey(object sender, KeyEventArgs e)
+	{
+		if (e.Key == Key.ImeProcessed || Dismissing) return;
+		if (e.Key == Key.Escape)
+		{
+			e.Handled = true;
+			Back();
+			return;
+		}
+		if (_rename != null)
+		{
+			if (e.Key == Key.Enter) { e.Handled = true; FinishRename(cancel: false); }
+			return;
+		}
+		if (_menu != null)
+		{
+			CloseMenu();
+			if (e.Key == Key.Enter) { e.Handled = true; return; }
+		}
+		if (_press != null || _loading) return;
+		if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.O)
+		{
+			e.Handled = true;
+			PickApps();
+			return;
+		}
+		if (Keyboard.Modifiers != ModifierKeys.None) return;
+		int offset = e.Key switch
+		{
+			Key.Left => -1, Key.Right => 1,
+			Key.Up => -_tiles.Columns, Key.Down => _tiles.Columns,
+			_ => 0
+		};
+		if (offset != 0)
+		{
+			int index = _selection < 0 ? _page * PageSize : _selection + offset;
+			Select(index);
+		}
+		else if (e.Key == Key.Enter && !e.IsRepeat) Open(_selection);
+		else if (e.Key is Key.PageUp or Key.PageDown) ChangePage(_page + (e.Key == Key.PageUp ? -1 : 1), keyboard: true);
+		else if (e.Key == Key.F2 && !Searching) BeginRename(InFolder ? _folder : _selection);
+		else if (e.Key == Key.Delete && InFolder && _selection >= 0) MoveOut(_results[_selection]);
+		else return;
+		e.Handled = true;
+	}
+
+	private void OnWheel(object sender, MouseWheelEventArgs e)
+	{
+		if (_menu != null || _rename != null || _loading || (_press != null && _ghost == null)) return;
+		(int steps, _wheelCarry) = WheelStepAccumulator.Accumulate(_wheelCarry, e.Delta);
+		if (steps != 0) ChangePage(_page + Math.Sign(steps));
+		e.Handled = true;
+	}
+
+	private void ChangePage(int page, bool keyboard = false)
+	{
+		if (PageSize < 1 || page < 0 || page == _page || page * PageSize >= _results.Count) return;
+		_selection = keyboard || Searching ? page * PageSize : -1;
+		ShowPage(page);
+	}
+
+	private void Select(int index)
+	{
+		if (_results.Count == 0 || PageSize < 1) return;
+		_selection = Math.Clamp(index, 0, _results.Count - 1);
+		if (_selection / PageSize != _page) ShowPage(_selection / PageSize);
+		else UpdateHighlights();
+	}
+}

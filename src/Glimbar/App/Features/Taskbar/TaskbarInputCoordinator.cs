@@ -420,6 +420,9 @@ internal sealed class TaskbarInputCoordinator
 				case TaskbarSlotKind.Start:
 					Start.OpenStartMenu();
 					break;
+				case TaskbarSlotKind.Launchpad:
+					Start.ToggleLaunchpad();
+					break;
 				case TaskbarSlotKind.App:
 					if (slot.Index < scene.Apps.Count)
 					{

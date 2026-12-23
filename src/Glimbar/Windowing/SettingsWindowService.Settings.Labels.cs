@@ -197,6 +197,7 @@ internal sealed partial class SettingsWindowService
 			"Show seconds in the taskbar clock.");
 		public static readonly SettingText GlimbarStart = new("Glimbar Start",
 			"Open Glimbar Start from the Start button or Windows key.");
+		public static readonly SettingText LaunchpadOnTaskbar = new("Show Launchpad on the taskbar");
 		public static readonly SettingText GlimbarTaskbar = new("Glimbar taskbar",
 			"Replace Windows' taskbar with Glimbar on the main screen.",
 			"Windows' taskbar returns when you turn this off or quit Glimbar.");
@@ -257,6 +258,8 @@ internal sealed partial class SettingsWindowService
 			"Add brightness, volume, connectivity and power controls to the card.");
 		public static readonly SettingText PowerButtons = new("Power buttons",
 			"Choose which power controls appear below the quick switches.");
+		public static readonly SettingText Launchpad = new("Launchpad",
+			"Browse and search apps in full screen. Change the default Ctrl+Alt+Space shortcut under Keys.");
 		public static readonly SettingText LauncherTab = new("Launcher tab",
 			"Add capture buttons and six app launcher slots to the card.",
 			"Six slots: pick any app from your Start menu, or a file, folder or shortcut. An empty slot in the card opens the same list.");

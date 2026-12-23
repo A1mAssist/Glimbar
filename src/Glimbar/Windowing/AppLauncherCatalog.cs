@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 using Glimbar.App;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
@@ -17,6 +18,7 @@ internal sealed class AppLauncherCatalog
 
 	internal IReadOnlyList<InstalledApp>? Apps;
 	internal IReadOnlyList<StartFolderShortcut> Shortcuts = [];
+	internal volatile Task InventoryReady = Task.CompletedTask;
 	internal IReadOnlyList<RecentFile> RecentFiles = Array.Empty<RecentFile>();
 	internal IReadOnlyList<SettingsPage>? SettingsPages;
 	internal long AppsRefreshedAt;
@@ -34,6 +36,8 @@ internal sealed class AppLauncherCatalog
 	/// </summary>
 	public void WarmUp(IAppLauncherServices services, Func<object?> warmFolderIcon)
 	{
+		var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		InventoryReady = ready.Task;
 		Thread thread = new(() =>
 		{
 			try
@@ -47,11 +51,13 @@ internal sealed class AppLauncherCatalog
 				}
 				Shortcuts = RecentShortcutScanner.ScanStartMenuShortcuts();
 				Volatile.Write(ref ShortcutsRefreshedAt, Environment.TickCount64);
+				ready.SetResult();
 				warmFolderIcon();
 				services.PrewarmInstalledAppIcons(apps);
 			}
 			catch (Exception exception)
 			{
+				ready.TrySetResult();
 				AppLogger.Log("Start: the app catalog warm-up failed: " + exception.Message);
 			}
 		})

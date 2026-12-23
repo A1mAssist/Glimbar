@@ -224,6 +224,7 @@ public sealed partial record AppSettings
 	public IReadOnlyList<HotkeyBinding> Hotkeys { get; set; } =
 	[
 		new HotkeyBinding("toggle-card", "Ctrl+Alt+N"),
+		new HotkeyBinding("launchpad", "Ctrl+Alt+Space"),
 		new HotkeyBinding("play-pause", "Ctrl+Alt+P"),
 		new HotkeyBinding("timer", "Ctrl+Alt+T"),
 		new HotkeyBinding("hide", "Ctrl+Alt+H"),
@@ -277,6 +278,9 @@ public sealed partial record AppSettings
 	public bool RecordMicrophone { get; set; } = true;
 	public bool RecordPcSound { get; set; } = true;
 	public IReadOnlyList<string> LaunchApps { get; set; } = ["", "", "", "", "", ""];
+	public bool LaunchpadEnabled { get; set; } = true;
+	public bool LaunchpadOnTaskbar { get; set; }
+	public IReadOnlyList<string> LaunchpadItems { get; set; } = [];
 	public string ExportFolders { get; set; } = "";
 	public bool ColorWorkWarning { get; set; } = true;
 	public bool MediaInfoOnDrop { get; set; } = true;

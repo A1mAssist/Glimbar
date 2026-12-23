@@ -213,7 +213,8 @@ internal sealed partial class TourStageRenderer
 		return new TaskbarScene(apps, appIcons, tray, quick, extras, DateTime.Now, _ => false,
 			live?.BadgeOf, live?.LargeIcons, live?.AppBadgeOf, live?.Input, quiet: false)
 		{
-			ShowClockSeconds = _settings.TaskbarClockSeconds
+			ShowClockSeconds = _settings.TaskbarClockSeconds,
+			ShowLaunchpad = _settings.LaunchpadEnabled && _settings.LaunchpadOnTaskbar
 		};
 	}
 

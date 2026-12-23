@@ -46,7 +46,7 @@ internal sealed class TaskbarSlotAnimation
 				continue;
 			}
 
-			bool entering = destination.Slot.Kind == TaskbarSlotKind.App && previousScene != null;
+			bool entering = previousScene != null && destination.Slot.Kind is TaskbarSlotKind.App or TaskbarSlotKind.Launchpad;
 			next.Add(new Motion(destination.Slot, targetIndex, entering ? destination.X - centreShift : destination.X, destination.X,
 				destination.Slot.Width, destination.Slot.Width, entering ? 0f : 1f, 1f, entering ? 0.76f : 1f, 1f, null));
 		}
@@ -63,10 +63,10 @@ internal sealed class TaskbarSlotAnimation
 				next.Add(new Motion(exitSlot, -1, visual.X, visual.X + centreShift, visual.Width, visual.Width,
 					visual.Opacity, 0f, visual.Scale, 0.76f, exitScene));
 			}
-			else if (visual.TargetIndex < 0 && visual.Opacity > 0f)
+			else if (visual.Opacity > 0f && (visual.TargetIndex < 0 || visual.Slot.Kind == TaskbarSlotKind.Launchpad))
 			{
 				next.Add(new Motion(visual.Slot, -1, visual.X, visual.X + centreShift, visual.Width, visual.Width,
-					visual.Opacity, 0f, visual.Scale, 0.76f, visual.Scene));
+					visual.Opacity, 0f, visual.Scale, 0.76f, visual.Scene ?? previousScene));
 			}
 		}
 

@@ -93,6 +93,16 @@ internal sealed class StartCoordinator
 		set => _startMenuClickTrackingEnabled = value;
 	}
 
+	internal void ToggleLaunchpad()
+	{
+		var settings = _settingsStore.Current;
+		if (!settings.LaunchpadEnabled)
+			return;
+		UiDispatcher.Post(() => _startMenu.ToggleLaunchpad(settings,
+			path => _postToMainThread(() => TaskbarShellHost.StartApp(path)),
+			items => _postToMainThread(() => _settingsCoordinator.QueueSettingsEdit(current => current with { LaunchpadItems = items }))));
+	}
+
 	internal void OpenStartMenu()
 	{
     nint monitor = _taskbarInput.GetTaskbarWindowHandle();

@@ -116,6 +116,8 @@ internal sealed partial class SettingsWindowService
 				}
 			};
 			var ownStart = BuildSettingRow(Labels.GlimbarStart, ownStartToggle, feedback: ownStartNote);
+			var launchpad = BuildToggleRow(Labels.LaunchpadOnTaskbar,
+				Current.LaunchpadOnTaskbar, Toggle((state, enabled) => state with { LaunchpadOnTaskbar = enabled }));
 			TextBlock windowsTaskbarNote = AddRowNote(hideWindowsTaskbar,
 				"Turn off Glimbar taskbar to change Windows' taskbar.", Current.CustomTaskbar);
 			autoHideNote = AddRowNote(autoHideOnSide,
@@ -136,6 +138,8 @@ internal sealed partial class SettingsWindowService
 				Apply(taskbarFocusTimer, customTaskbarEnabled);
 				Apply(taskbarClockSeconds, customTaskbarEnabled);
 				Apply(ownStart, customTaskbarEnabled);
+				Apply(launchpad, customTaskbarEnabled && Latest.LaunchpadEnabled,
+					customTaskbarEnabled ? "Turn on Launchpad to use this." : customReason);
 				Apply(style, customTaskbarEnabled);
 				Apply(position, customTaskbarEnabled);
 				Apply(hideWindowsTaskbar, !customTaskbarEnabled, windowsReason);
@@ -175,11 +179,12 @@ internal sealed partial class SettingsWindowService
 				});
 			customTaskbarNote = AddRowNote(customTaskbar,
 				"Turn on Glimbar taskbar to change its layout, apps, dock, tray and clock.", !Current.CustomTaskbar);
-			RefreshTaskbarRows(Current.CustomTaskbar);
+			// Launchpad can be toggled on another page while this page is cached.
+			taskbar.Loaded += (_, _) => RefreshTaskbarRows(Latest.CustomTaskbar);
 
 			taskbar.Children.Add(CreateSectionHeading("Glimbar taskbar"));
 			taskbar.Children.Add(BuildSettingsSection(customTaskbar, style, position, everyScreen, appsOnOwnScreen,
-				hideOverMaximizedWindows, taskbarMediaControls, taskbarFocusTimer, taskbarClockSeconds, keyboardLanguage, ownStart));
+				hideOverMaximizedWindows, taskbarMediaControls, taskbarFocusTimer, taskbarClockSeconds, keyboardLanguage, ownStart, launchpad));
 			taskbar.Children.Add(CreateSectionHeading("Dock and previews"));
 			taskbar.Children.Add(BuildSettingsSection(dockEffect, dockTray, dockSize, windowPreviews, numberKeys));
 			taskbar.Children.Add(CreateSectionHeading("System tray"));

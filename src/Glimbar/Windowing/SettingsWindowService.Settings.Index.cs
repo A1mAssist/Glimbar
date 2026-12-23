@@ -134,6 +134,7 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.TaskbarFocusTimer);
 		Add(Labels.TaskbarClockSeconds);
 		Add(Labels.GlimbarStart);
+		Add(Labels.LaunchpadOnTaskbar);
 		Add(Labels.GlimbarTaskbar);
 		Add(Labels.AltTabStyle, aliases: OptionAliases(Labels.AltTabStyleOptionHelp, "ring", "fan", "flip"));
 		Add(Labels.CustomAltTabAnimation);
@@ -160,6 +161,7 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.HoursToKeepThem);
 		Add(Labels.ControlsTab);
 		Add(Labels.PowerButtons, aliases: OptionAliases(Labels.PowerButtonsOptionHelp, "auto", "modes", "plans"));
+		Add(Labels.Launchpad);
 		Add(Labels.LauncherTab);
 		Add(Labels.ProxyTab);
 		Add(Labels.ProxyController);

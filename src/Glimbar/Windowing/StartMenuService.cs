@@ -27,6 +27,8 @@ internal sealed class StartMenuService : IDisposable
 	private readonly InstalledAppService _installedApps;
 	private readonly Action<string, long> _reportSlowHover;
 	private readonly AppLauncherService _launcher;
+	private readonly LaunchpadCatalog _launchpadCatalog;
+	private LaunchpadWindow? _launchpad;
 
 	internal StartMenuService(UiThreadService uiThread, ThemeService theme, WindowIconService icons,
 		WindowChromeService chrome, PopupService popup, WindowControlFactory controls, TrayMenuService trayMenu,
@@ -42,6 +44,7 @@ internal sealed class StartMenuService : IDisposable
 		_installedApps = installedApps;
 		_reportSlowHover = reportSlowHover;
 		_launcher = new AppLauncherService(new Services(this));
+		_launchpadCatalog = new LaunchpadCatalog(_launcher.Catalog);
 	}
 
 	internal bool IsOpen => _launcher.IsOpen;
@@ -50,10 +53,34 @@ internal sealed class StartMenuService : IDisposable
 
 	internal void Prewarm(AppSettings settings) => _launcher.Prewarm(settings);
 
-	internal void Toggle(AppSettings settings, StartAnchor anchor, StartActions actions, OpenTiming openTiming) =>
+	internal void Toggle(AppSettings settings, StartAnchor anchor, StartActions actions, OpenTiming openTiming)
+	{
+		_launchpad?.Close();
 		_launcher.Toggle(settings, anchor, actions, openTiming);
+	}
 
-	public void Dispose() => _launcher.Dispose();
+	internal void ToggleLaunchpad(AppSettings settings, Action<string> launch, Action<IReadOnlyList<string>> save)
+	{
+		if (_launchpad is { Dismissing: false } visible)
+		{
+			visible.Dismiss();
+			return;
+		}
+		_launchpad?.Close();
+		_launcher.Hide();
+		_theme.ApplyThemeSettings(settings);
+		var window = new LaunchpadWindow(settings, _launchpadCatalog, _icons, _controls, _trayMenu, launch, save);
+		window.Closed += (_, _) => _launchpad = null;
+		_launchpad = window;
+		window.Present();
+	}
+
+	public void Dispose()
+	{
+		_launcher.Dispose();
+		if (_launchpad is { } window)
+			window.Dispatcher.InvokeAsync(window.Close, DispatcherPriority.Send);
+	}
 
 	private sealed class Services : IAppLauncherServices
 	{

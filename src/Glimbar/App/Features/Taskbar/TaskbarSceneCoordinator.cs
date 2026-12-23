@@ -148,6 +148,7 @@ internal sealed class TaskbarSceneCoordinator
     var power = _power.Snapshot;
     var network = _taskbarOverlays.NetworkStatusMonitor?.Snapshot ?? default;
 		bool allTray = settings.TaskbarAllTrayIcons;
+		bool showLaunchpad = settings.LaunchpadEnabled && settings.LaunchpadOnTaskbar;
     bool quiet = _quickSettings.IsFocusAssistEnabled(nowSeconds);
 		if (Inputs is { } previous && previous.WindowScreens == windowScreens && previous.Shell == shell &&
 			ReferenceEquals(previous.AppOrder, settings.TaskbarAppOrder) &&
@@ -158,6 +159,7 @@ internal sealed class TaskbarSceneCoordinator
 			previous.Timer == timer && previous.TimerPaused == timerPaused && previous.Volume == volume && previous.Power == power &&
 			previous.Network == network && previous.AllTray == allTray &&
 			previous.Keyboard == keyboard &&
+			previous.ShowLaunchpad == showLaunchpad &&
 			previous.ShowMediaControls == settings.TaskbarMediaControls &&
 			previous.ShowClockSeconds == settings.TaskbarClockSeconds && previous.Quiet == quiet)
 		{
@@ -171,7 +173,12 @@ internal sealed class TaskbarSceneCoordinator
 			_media.ArtworkVersion, timer, volume, power, network, allTray, keyboard.Layout, quiet,
 			keyboard.ChineseMode, settings.TaskbarMediaControls, settings.TaskbarClockSeconds,
 			isMicrosoftPinyin: keyboard.IsMicrosoftPinyin, showInputRegion: keyboard.ShowInputRegion, timerPaused: timerPaused)
-		{ AppOrder = settings.TaskbarAppOrder, TrayOrder = settings.TaskbarTrayOrder, TrayVisibility = settings.TaskbarTrayVisibility };
+		{
+			AppOrder = settings.TaskbarAppOrder,
+			TrayOrder = settings.TaskbarTrayOrder,
+			TrayVisibility = settings.TaskbarTrayVisibility,
+			ShowLaunchpad = showLaunchpad
+		};
 	}
 
 	internal static bool CanReuseTaskbarApps(BarInputs? previous, BarInputs next) =>
@@ -184,7 +191,7 @@ internal sealed class TaskbarSceneCoordinator
 		previous is not null && ReferenceEquals(previous.Apps, next.Apps) && SameTrayLayout(previous.Tray, next.Tray) &&
 		previous.Quick == next.Quick && previous.Extras.HasMusic == next.Extras.HasMusic &&
 		previous.Extras.Timer == next.Extras.Timer && previous.Input == next.Input &&
-		previous.ShowClockSeconds == next.ShowClockSeconds;
+		previous.ShowClockSeconds == next.ShowClockSeconds && previous.ShowLaunchpad == next.ShowLaunchpad;
 
 	private static bool SameTrayLayout(IReadOnlyList<TrayIconState> left, IReadOnlyList<TrayIconState> right)
 	{
@@ -215,7 +222,7 @@ internal sealed class TaskbarSceneCoordinator
 			inputs.ShowMediaControls == old.ShowMediaControls &&
 			inputs.ShowClockSeconds == old.ShowClockSeconds)
 			return scene with { Apps = apps, Quick = quick, Extras = extras, Now = DateTime.Now,
-				ShowClockSeconds = inputs.ShowClockSeconds, Quiet = inputs.Quiet };
+				ShowClockSeconds = inputs.ShowClockSeconds, ShowLaunchpad = inputs.ShowLaunchpad, Quiet = inputs.Quiet };
 		var tray = TaskbarLayoutCoordinator.ArrangeTrayIcons(shell.Tray, inputs.AllTray, inputs.TrayOrder, inputs.TrayVisibility);
 		LanguageTag.LanguageTagValue? language = inputs.InputKeyboard == 0 ? null
 			: LanguageTag.FromLanguageId(inputs.InputKeyboard, inputs.ChineseInputMode, inputs.IsMicrosoftPinyin);
@@ -225,7 +232,7 @@ internal sealed class TaskbarSceneCoordinator
 			language = tag with { Region = "" };
 		return new TaskbarScene(apps, shell.AppIcons, tray, quick, extras, DateTime.Now, shell.IsIconLoading,
 			shell.GetWindowBadge, shell.LargeIcons, shell.GetAppBadge, language, inputs.Quiet)
-		{ ShowClockSeconds = inputs.ShowClockSeconds };
+		{ ShowClockSeconds = inputs.ShowClockSeconds, ShowLaunchpad = inputs.ShowLaunchpad };
 	}
 
 	internal List<TaskbarApp> BuildAppsForMonitor(BarInputs inputs, TaskbarOverlayController? bar)

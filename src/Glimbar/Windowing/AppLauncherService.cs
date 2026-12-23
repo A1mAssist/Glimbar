@@ -17,6 +17,10 @@ internal sealed class AppLauncherService : IDisposable
 
 	public bool IsOpen => _panel?.IsOpen ?? false;
 
+	internal AppLauncherCatalog Catalog => _catalog;
+
+	internal void Hide() => _panel?.Hide();
+
 	public void WarmUpCatalog() => _catalog.WarmUp(_services, () => _services.GetFolderIcon());
 
 	public void Prewarm(AppSettings settings)
