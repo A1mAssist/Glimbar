@@ -90,6 +90,35 @@ public sealed class AgentHookInstallerTests
 	}
 
 	[Fact]
+	public void ShortCodexHooksSurviveStartupAndPortChangesWithoutDuplicates()
+	{
+		const string original = """
+		{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"echo user"}]}]}}
+		""";
+		string configured = AgentHookInstaller.AddCodexHooks(original, 47823)!
+			.Replace("-m 2 ", "-m 1 ", StringComparison.Ordinal);
+		int interrupt = configured.IndexOf("\"Interrupt\"", StringComparison.Ordinal);
+		configured = configured[..interrupt].Replace("\"timeout\": 3", "\"timeout\": 8", StringComparison.Ordinal) + configured[interrupt..];
+		using var compact = JsonDocument.Parse(configured);
+		configured = JsonSerializer.Serialize(compact.RootElement);
+		Assert.True(AgentHookInstaller.HasCodexHooks(configured));
+		Assert.Equal(configured, AgentHookInstaller.AddCodexHooks(configured, 47823));
+		string? moved = AgentHookInstaller.AddCodexHooks(configured, 5555);
+		Assert.NotNull(moved);
+		using var expected = JsonDocument.Parse(configured.Replace(":47823/", ":5555/", StringComparison.Ordinal));
+		using var actual = JsonDocument.Parse(moved);
+		Assert.True(JsonElement.DeepEquals(expected.RootElement, actual.RootElement));
+		string? removed = AgentHookInstaller.RemoveCodexHooks(moved);
+		Assert.NotNull(removed);
+		Assert.Contains("echo user", removed, StringComparison.Ordinal);
+		Assert.DoesNotContain("curl.exe", removed, StringComparison.Ordinal);
+
+		string custom = configured.Replace("exit 0;", "echo user; exit 0;", StringComparison.Ordinal);
+		Assert.False(AgentHookInstaller.HasCodexHooks(custom));
+		Assert.Equal(custom, AgentHookInstaller.RemoveCodexHooks(custom));
+	}
+
+	[Fact]
 	public void LegacyCodexCurlHookIsUpgradedInPlace()
 	{
 		const string legacyCommand = "curl.exe -s -m 2 --data-binary \"@-\" \"http://127.0.0.1:5555/agent?source=codex\"";

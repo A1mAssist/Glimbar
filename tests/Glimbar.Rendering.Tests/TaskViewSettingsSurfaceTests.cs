@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using Glimbar.App;
 using Glimbar.Core.Input;
+using Glimbar.Core.Notifications;
 using Glimbar.Windowing;
 using Xunit;
 
@@ -13,6 +14,70 @@ public sealed class TaskViewSettingsSurfaceTests
 {
 	[Fact]
 	public void GestureControlsSwitchFingerGroupsWithoutChangingWinTabOrLosingEdits() => RunSta(CheckControls);
+
+	[Theory]
+	[InlineData(true, true)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	public void NotificationTakeoverDimsOnlyWhenDisabled(bool allowed, bool focusAvailable) => RunSta(() =>
+	{
+		var settings = new AppSettings { WindowsNotificationMirror = !allowed, ReduceMotion = true };
+		using var services = new WindowServiceComposition();
+		var context = new SettingsContext(false, () => false, _ => default, 1, () => false, () => false, () => false)
+		{
+			WindowsNotificationAccess = () => allowed ? SystemNotificationAccessStatus.Allowed : SystemNotificationAccessStatus.Denied,
+			IsFocusAssistAvailable = () => focusAvailable
+		};
+		services.Settings.PendingSettingsTarget = ("Notifications", "");
+		var root = services.Settings.BuildGeneralSettingsPage(settings, context, edit => settings = edit(settings));
+		ToggleSwitch Switch(string name) => Assert.Single(Children<ToggleSwitch>(root),
+			item => AutomationProperties.GetName(item) == GlimbarLocalization.Translate(name));
+		var takeover = Switch("Take over Windows notifications");
+		var hideBody = Switch("Hide notification text");
+		var row = Assert.IsType<Grid>(takeover.Parent);
+		void Check(bool enabled)
+		{
+			Assert.Equal(enabled, takeover.IsEnabled);
+			Assert.Equal(enabled, row.Opacity == 1);
+			Assert.Equal(enabled, row.IsEnabled);
+		}
+
+		Check(false);
+		Assert.False(hideBody.IsEnabled);
+		Assert.True(Switch("New message alerts").IsEnabled);
+		if (!allowed) return;
+		var mirror = Switch("Show Windows notifications on the island");
+		mirror.IsChecked = true;
+		Check(focusAvailable);
+		Assert.True(hideBody.IsEnabled);
+		hideBody.IsChecked = true;
+		if (focusAvailable) takeover.IsChecked = true;
+		Assert.Equal(focusAvailable, settings.WindowsNotificationTakeover);
+		mirror.IsChecked = false;
+		Check(false);
+		Assert.False(hideBody.IsEnabled);
+		Assert.True(settings.WindowsNotificationHideBody);
+		Assert.False(takeover.IsOn);
+		Assert.False(settings.WindowsNotificationTakeover);
+		mirror.IsChecked = true;
+		Check(focusAvailable);
+		Assert.False(takeover.IsOn);
+	});
+
+	[Fact]
+	public void NotificationAppsRequireInstalledOrRunningEvidenceEvenForSavedBlocks()
+	{
+		string[] blocked = ["dingtalk", "feishu", "wecom", "Gone!App", "Mail!App"];
+		var apps = SettingsWindowService.AvailableNotificationApps(
+			[new("old", "Removed"), new("QQ", "QQ"), new("opaque", "Portable")], blocked,
+			[new("微信", @"shell:AppsFolder\{KnownFolder}\Tencent\Weixin\Weixin.exe"), new("QQ", @"shell:AppsFolder\QQ"),
+			 new("Mail", @"shell:AppsFolder\mail!app")], ["PORTABLE.exe", "Weixin.exe"]);
+		Assert.Equal(["Mail!App", "QQ", "opaque", "wechat"], apps.Select(app => app.AppUserModelId).Order(StringComparer.Ordinal));
+		Assert.Contains(apps, app => app.DisplayName == "Mail");
+		Assert.Empty(SettingsWindowService.AvailableNotificationApps([], blocked, [], []));
+		var reinstalled = Assert.Single(SettingsWindowService.AvailableNotificationApps([], blocked, [], ["WXWork.exe"]));
+		Assert.True(SystemNotificationApps.IsBlocked(blocked, reinstalled.AppUserModelId));
+	}
 
 	[Fact]
 	public void LaunchpadHasItsOwnPageAndLinksToTheExistingEditors() => RunSta(() =>

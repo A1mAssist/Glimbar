@@ -48,15 +48,15 @@ internal static class AgentHookCommands
 		};
 	}
 
-	internal static string BuildCodexCommand(int port)
+	internal static string BuildCodexCommand(int port, int maxSeconds = 2)
 	{
 		// Codex appends its own PowerShell exit wrapper; the trailing semicolon and exit keep an offline endpoint silent.
-		return BuildLegacyCodexCommand(port) + "; exit 0;";
+		return BuildLegacyCodexCommand(port, maxSeconds) + "; exit 0;";
 	}
 
-	internal static string BuildLegacyCodexCommand(int port)
+	internal static string BuildLegacyCodexCommand(int port, int maxSeconds = 2)
 	{
-		return "curl.exe -s -m 2 --data-binary \"@-\" \"" + BuildAgentUrl(port, AgentKind.Codex) + "\"";
+		return $"curl.exe -s -m {maxSeconds} --data-binary \"@-\" \"{BuildAgentUrl(port, AgentKind.Codex)}\"";
 	}
 
 	internal static string BuildAntigravityCommand(int port)

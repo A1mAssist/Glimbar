@@ -44,7 +44,6 @@ internal sealed partial class SettingsWindowService
 			var panel = GetOrCreatePanel("Panels");
 			panel.Children.Add(CreateSectionHeading("Files and clipboard"));
 			Button clearClipboard = CreateTextButton("Clear");
-			clearClipboard.IsEnabled = Context.ClearClipboardHistory != null;
 			clearClipboard.Click += (_, _) =>
 			{
 				if (!ShowBlockingMessageDialog("Clear clipboard history?",

@@ -21,6 +21,8 @@ internal sealed record SettingsContext
 
 	public Func<SystemNotificationAccessStatus>? WindowsNotificationAccess { get; set; }
 
+	public Func<bool> IsFocusAssistAvailable { get; init; } = FocusAssistController.IsFocusAssistAvailable;
+
 	public Func<Task<SystemNotificationAccessStatus>>? RequestWindowsNotificationAccess { get; init; }
 
 	public Func<IReadOnlyList<SystemNotificationApp>>? WindowsNotificationApps { get; set; }

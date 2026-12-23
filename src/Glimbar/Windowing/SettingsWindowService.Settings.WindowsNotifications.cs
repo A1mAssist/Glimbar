@@ -2,12 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using Glimbar.App;
 using Glimbar.Core.Notifications;
-using Glimbar.Services.Integrations;
+using Glimbar.Platform.Interop;
+using Microsoft.Win32;
 
 namespace Glimbar.Windowing;
 
@@ -26,13 +29,23 @@ internal sealed partial class SettingsWindowService
 		SystemNotificationAccessStatus access = context.WindowsNotificationAccess?.Invoke() ?? SystemNotificationAccessStatus.Unavailable;
 		bool allowed = access == SystemNotificationAccessStatus.Allowed;
 		bool supported = access != SystemNotificationAccessStatus.Unavailable && context.RequestWindowsNotificationAccess is not null;
-		bool focusAssistAvailable = FocusAssistController.IsFocusAssistAvailable();
+		bool canTakeOver = allowed && context.IsFocusAssistAvailable();
+		bool trayCard = !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) && settings.CustomTaskbar
+			&& settings.TaskbarPosition == "bottom" && settings.NotificationsPanel;
 		var rows = new List<UIElement>();
 
 		TextBlock status = CreateTextBlock(WindowsNotificationAccessStatusText(access), _secondaryTextBrush, 11.5);
 		status.Margin = new Thickness(0.0, 3.0, 0.0, 0.0);
-		ToggleSwitch? hideBody = null;
-		ToggleSwitch? takeover = null;
+		var takeover = BuildToggleRow(Labels.WindowsNotificationTakeover, settings.WindowsNotificationTakeover,
+			Toggle((state, enabled) => state with { WindowsNotificationTakeover = enabled }));
+		var hideBody = BuildToggleRow(Labels.WindowsNotificationHideBody, settings.WindowsNotificationHideBody,
+			Toggle((state, enabled) => state with { WindowsNotificationHideBody = enabled }));
+		void RefreshRows(bool mirror)
+		{
+			SetElementEnabled(takeover, canTakeOver && mirror);
+			SetElementEnabled(hideBody, allowed && (mirror || trayCard));
+		}
+		RefreshRows(settings.WindowsNotificationMirror);
 		if (allowed)
 		{
 			ToggleSwitch mirrorToggle = new ToggleSwitch(settings.WindowsNotificationMirror, _themeService.ToggleTheme)
@@ -47,9 +60,8 @@ internal sealed partial class SettingsWindowService
 					WindowsNotificationTakeover = enabled && current.WindowsNotificationTakeover
 				});
 				if (!enabled)
-					takeover?.SetChecked(false, true);
-				SetElementEnabled(takeover, enabled && focusAssistAvailable);
-				SetElementEnabled(hideBody, enabled);
+					SetToggleChecked(takeover, false);
+				RefreshRows(enabled);
 			};
 			rows.Add(BuildSettingRow(Labels.WindowsNotificationMirror, mirrorToggle, true, status));
 		}
@@ -100,60 +112,104 @@ internal sealed partial class SettingsWindowService
 			rows.Add(BuildSettingRow(Labels.WindowsNotificationAccess, openSettings, true));
 		}
 
-		takeover = new ToggleSwitch(settings.WindowsNotificationTakeover, _themeService.ToggleTheme)
-		{
-			VerticalAlignment = VerticalAlignment.Center,
-			IsEnabled = allowed && settings.WindowsNotificationMirror && focusAssistAvailable
-		};
-		takeover.Toggled += enabled => Update(current => current with { WindowsNotificationTakeover = enabled });
-		rows.Add(BuildSettingRow(Labels.WindowsNotificationTakeover, takeover, allowed && settings.WindowsNotificationMirror && focusAssistAvailable));
+		rows.Add(takeover);
+		rows.Add(hideBody);
+		rows.Add(BuildToggleRow(Labels.TaskbarFlashAlerts, settings.TaskbarFlashAlerts,
+			Toggle((state, enabled) => state with { TaskbarFlashAlerts = enabled })));
 
-		hideBody = new ToggleSwitch(settings.WindowsNotificationHideBody, _themeService.ToggleTheme)
+		var appRows = new StackPanel();
+		appRows.Loaded += (_, _) =>
 		{
-			VerticalAlignment = VerticalAlignment.Center,
-			IsEnabled = allowed
+			var discovered = context.WindowsNotificationApps?.Invoke() ?? [];
+			var blocked = Latest.WindowsNotificationBlockedApps;
+			_uiThreadService.RunOnDedicatedThread(appRows.Dispatcher,
+				() => AvailableNotificationApps(discovered, blocked, InstalledAppCatalog.GetInstalledApps(),
+					ProcessSnapshot.ReadProcessTable().Values.Select(p => p.Exe)),
+				apps =>
+				{
+					if (!appRows.IsLoaded) return;
+					RebuildSearchableRows(appRows, status, () => appRows.Children.Add(BuildNotificationAppList(apps)));
+				}, "Notification apps");
 		};
-		hideBody.Toggled += enabled => Update(current => current with { WindowsNotificationHideBody = enabled });
-		rows.Add(BuildSettingRow(Labels.WindowsNotificationHideBody, hideBody, allowed));
+		rows.Add(appRows);
+		return rows.ToArray();
+	}
 
-		ToggleSwitch flashAlerts = new ToggleSwitch(settings.TaskbarFlashAlerts, _themeService.ToggleTheme)
-		{
-			VerticalAlignment = VerticalAlignment.Center
-		};
-		flashAlerts.Toggled += enabled => Update(current => current with { TaskbarFlashAlerts = enabled });
-		rows.Add(BuildSettingRow(Labels.TaskbarFlashAlerts, flashAlerts, true));
+	private static readonly TaskbarFlashApp[] FlashAlertApps =
+		[TaskbarFlashApp.WeChat, TaskbarFlashApp.WeCom, TaskbarFlashApp.Feishu, TaskbarFlashApp.DingTalk];
 
-		IReadOnlyList<SystemNotificationApp> discovered = context.WindowsNotificationApps?.Invoke() ?? Array.Empty<SystemNotificationApp>();
-		// Taskbar-flash alerts work without notification permission, so their apps must always be blockable here.
-		var flashApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "wechat", "wecom", "feishu", "dingtalk" };
-		var known = new List<SystemNotificationApp>(discovered)
+	internal static IReadOnlyList<SystemNotificationApp> AvailableNotificationApps(IReadOnlyList<SystemNotificationApp> discovered,
+		IReadOnlyList<string> blocked, IEnumerable<InstalledApp> installed, IEnumerable<string> running)
+	{
+		var present = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		void Add(string id, string name)
 		{
-			new("wechat", "WeChat"), new("wecom", "WeCom"), new("feishu", "Feishu"), new("dingtalk", "DingTalk")
-		};
-		IReadOnlyList<SystemNotificationApp> apps = SystemNotificationApps.Merge(known, settings.WindowsNotificationBlockedApps);
-		if (apps.Count == 0)
-		{
-			rows.Add(BuildSettingRow(Labels.WindowsNotificationNoApps, new Border { Width = 0.0 }));
-			return rows.ToArray();
+			present.TryAdd(id, name);
+			if (id.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+				present.TryAdd(Path.GetFileNameWithoutExtension(id), name);
 		}
-		rows.Add(BuildSettingRow(Labels.WindowsNotificationApps, new Border { Width = 0.0 }));
+		foreach (var app in installed)
+		{
+			Add(app.Name, app.Name);
+			Add(InstalledAppCatalog.IsAppsFolderPath(app.ShellPath) ? app.ShellPath[InstalledAppCatalog.AppsFolderPrefix.Length..] : app.ShellPath, app.Name);
+		}
+		foreach (string exe in running) Add(exe, Path.GetFileNameWithoutExtension(exe));
+
+		var known = new List<SystemNotificationApp>(discovered);
+		foreach (var app in FlashAlertApps)
+		{
+			string name = TaskbarFlashApps.DisplayNameKey(app);
+			if (!present.ContainsKey(GlimbarLocalization.Translate(name)) && !TaskbarFlashApps.ProcessNames(app).Any(present.ContainsKey))
+				continue;
+			string id = TaskbarFlashApps.IdentityKey(app);
+			present[id] = name;
+			known.Add(new SystemNotificationApp(id, name));
+		}
+		var visible = new List<SystemNotificationApp>();
+		foreach (var app in SystemNotificationApps.Merge(known, blocked))
+		{
+			string id = app.AppUserModelId;
+			if (present.TryGetValue(id, out var name))
+				visible.Add(app.DisplayName == id ? app with { DisplayName = name } : app);
+			else if (present.ContainsKey(app.DisplayName))
+				visible.Add(app);
+			else if (Guid.TryParse(id, out var guid) && RegisteredNotificationName(guid) is { } registered && present.ContainsKey(registered))
+				visible.Add(app with { DisplayName = registered });
+		}
+		return visible;
+	}
+
+	// A saved Windows App SDK notification ID can be a GUID, unrelated to the app's Start menu entry.
+	private static string? RegisteredNotificationName(Guid id)
+	{
+		try
+		{
+			return Registry.GetValue($@"HKEY_CURRENT_USER\Software\Classes\AppUserModelId\{id:B}", "DisplayName", null) as string;
+		}
+		catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+		{
+			return null;
+		}
+	}
+
+	private UIElement BuildNotificationAppList(IReadOnlyList<SystemNotificationApp> apps)
+	{
+		if (apps.Count == 0)
+			return BuildSettingRow(Labels.WindowsNotificationNoApps, new Border { Width = 0.0 });
+		var rows = new List<UIElement> { BuildSettingRow(Labels.WindowsNotificationApps, new Border { Width = 0.0 }) };
 		foreach (SystemNotificationApp app in apps)
 		{
 			string appId = app.AppUserModelId;
-			string appLabel = app.DisplayName.Length > 0 ? app.DisplayName : app.AppUserModelId;
-			bool blocked = SystemNotificationApps.IsBlocked(settings.WindowsNotificationBlockedApps, appId);
-			string detail = flashApps.Contains(appId) ? GlimbarLocalization.Translate("New-message alert") : appId;
-			ToggleSwitch appToggle = new ToggleSwitch(!blocked, _themeService.ToggleTheme)
-			{
-				VerticalAlignment = VerticalAlignment.Center
-			};
-			appToggle.Toggled += enabled => Update(current => current with
+			bool blocked = SystemNotificationApps.IsBlocked(Latest.WindowsNotificationBlockedApps, appId);
+			bool flash = FlashAlertApps.Any(kind => TaskbarFlashApps.IdentityKey(kind).Equals(appId, StringComparison.OrdinalIgnoreCase));
+			rows.Add(BuildToggleRow(new SettingText(app.DisplayName, flash ? "New-message alert" : appId), !blocked, Toggle((current, enabled) => current with
 			{
 				WindowsNotificationBlockedApps = SystemNotificationApps.SetBlocked(current.WindowsNotificationBlockedApps, appId, !enabled)
-			});
-			rows.Add(BuildSettingRow(appLabel, detail, appToggle));
+			})));
 		}
-		return rows.ToArray();
+		var section = BuildSettingsSection(rows.ToArray());
+		section.BorderThickness = new Thickness(0);
+		return section;
 	}
 
 	private static string WindowsNotificationAccessStatusText(SystemNotificationAccessStatus status) => status switch

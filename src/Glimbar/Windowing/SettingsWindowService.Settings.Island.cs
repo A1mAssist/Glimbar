@@ -194,11 +194,9 @@ internal sealed partial class SettingsWindowService
 				"Turn on Hidden until hover to use this.", !Current.HiddenUntilHover);
 			SetSettingHelp(showMediaWhenHidden,
 				Current.HiddenUntilHover ? null : "Turn on Hidden until hover to use this.");
-			var showMediaToggle = showMediaWhenHidden.Children.OfType<ToggleSwitch>().First();
 			hiddenUntilHover.Children.OfType<ToggleSwitch>().First().Toggled += enabled =>
 			{
 				SetElementEnabled(showMediaWhenHidden, enabled);
-				showMediaToggle.IsEnabled = enabled;
 				showMediaNote.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
 				SetSettingHelp(showMediaWhenHidden, enabled ? null : "Turn on Hidden until hover to use this.");
 			};

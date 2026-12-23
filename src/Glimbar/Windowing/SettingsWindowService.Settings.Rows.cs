@@ -61,9 +61,9 @@ internal sealed partial class SettingsWindowService
 	{
 		Grid grid = new Grid
 		{
-			Margin = new Thickness(0.0, 14.0, 0.0, 14.0),
-			Opacity = (enabled ? 1.0 : 0.5)
+			Margin = new Thickness(0.0, 14.0, 0.0, 14.0)
 		};
+		SetElementEnabled(grid, enabled);
 		grid.ColumnDefinitions.Add(new ColumnDefinition
 		{
 			Width = new GridLength(1.0, GridUnitType.Star)

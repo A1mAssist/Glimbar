@@ -93,11 +93,6 @@ internal static class AgentHookStandardJson
 		return new JsonObject { ["type"] = "command", ["command"] = command, ["timeout"] = 3 };
 	}
 
-	private static JsonObject CreateLegacyCodexHook(int port)
-	{
-		return new JsonObject { ["type"] = "command", ["command"] = AgentHookCommands.BuildLegacyCodexCommand(port), ["timeout"] = 3 };
-	}
-
 	private static JsonObject CreateAntigravityBlock(int port)
 	{
 		return new JsonObject
@@ -132,8 +127,13 @@ internal static class AgentHookStandardJson
 		}
 		if (value == null || !AgentHookCommands.TryReadPort(value, out port) || !HasIntegerTimeout(hook))
 			return false;
-		return JsonNode.DeepEquals(hook, CreateHook(agent, port))
-			|| (agent == AgentKind.Codex && JsonNode.DeepEquals(hook, CreateLegacyCodexHook(port)));
+		if (agent != AgentKind.Codex)
+			return JsonNode.DeepEquals(hook, CreateHook(agent, port));
+		if (hook.Count != 3 || hook["type"] is not JsonValue type || !type.TryGetValue<string>(out var kind) || kind != "command")
+			return false;
+		int timeout = hook["timeout"]!.GetValue<int>();
+		return timeout == 3 && (value == AgentHookCommands.BuildCodexCommand(port) || value == AgentHookCommands.BuildLegacyCodexCommand(port))
+			|| timeout is 3 or 8 && value == AgentHookCommands.BuildCodexCommand(port, 1);
 	}
 
 	// DeepEquals alone treats 3.0 and 3 as the same number.
@@ -159,7 +159,7 @@ internal static class AgentHookStandardJson
 		? group.Count == 1
 		: group.Count == 2 && group["matcher"] is JsonValue value && value.TryGetValue<string>(out var name) && name == matcher;
 
-	private static bool PruneHooks(JsonObject root, AgentKind agent)
+	private static bool PruneHooks(JsonObject root, AgentKind agent, int? targetPort = null, HashSet<string>? retained = null)
 	{
 		if (agent == AgentKind.Antigravity)
 			return IsGeneratedBlock(root[AntigravityHookKey]) && root.Remove(AntigravityHookKey);
@@ -178,8 +178,15 @@ internal static class AgentHookStandardJson
 					continue;
 				for (int j = hooks.Count - 1; j >= 0; --j)
 				{
-					if (!IsGeneratedHook(hooks[j], agent, out _))
+					if (!IsGeneratedHook(hooks[j], agent, out int port))
 						continue;
+					// Preserve each short-timeout hook in place: replacing it at startup prompts Codex to trust it again.
+					if (targetPort is int target && retained != null && hooks[j] is JsonObject hook
+						&& hook["command"]!.GetValue<string>() == AgentHookCommands.BuildCodexCommand(port, 1) && retained.Add(name))
+					{
+						if (port != target) hook["command"] = AgentHookCommands.BuildCodexCommand(target, 1);
+						continue;
+					}
 					hooks.RemoveAt(j);
 					changed = true;
 				}
@@ -194,7 +201,7 @@ internal static class AgentHookStandardJson
 		return changed;
 	}
 
-	private static bool AddHooks(JsonObject root, AgentKind agent, int port)
+	private static bool AddHooks(JsonObject root, AgentKind agent, int port, HashSet<string>? retained)
 	{
 		if (agent == AgentKind.Antigravity)
 		{
@@ -204,12 +211,12 @@ internal static class AgentHookStandardJson
 			return true;
 		}
 		var events = (JsonObject)(root["hooks"] ??= new JsonObject());
-		bool added = false;
+		bool added = retained is { Count: > 0 };
 		foreach (var (name, matcher) in EventsFor(agent))
 		{
 			// After populating an explicit [] we could no longer tell it from a newly
 			// created event on disconnect. Leave that user's empty slot untouched.
-			if (events[name] is JsonArray { Count: 0 })
+			if (retained?.Contains(name) == true || events[name] is JsonArray { Count: 0 })
 				continue;
 			var groups = (JsonArray)(events[name] ??= new JsonArray());
 			var group = new JsonObject();
@@ -258,12 +265,15 @@ internal static class AgentHookStandardJson
 			var root = ParseJson(text, agent);
 			if (root == null)
 				return port == null ? text : null;
-			if (!PruneHooks(root, agent) && port == null)
+			HashSet<string>? retained = agent == AgentKind.Codex && port != null ? [] : null;
+			if (!PruneHooks(root, agent, port, retained) && port == null)
 				return text;
 			if (AgentHookJson.HasComments(text) || port is <= 0 or > 65535)
 				return null;
-			if (port is int number && !AddHooks(root, agent, number))
+			if (port is int number && !AddHooks(root, agent, number, retained))
 				return null;
+			if (retained is { Count: > 0 } && JsonNode.DeepEquals(root, ParseJson(text, agent)))
+				return text;
 			string updated = AgentHookJson.Serialize(root, text);
 			return JsonNode.DeepEquals(root, ParseJson(updated, agent)) ? updated : null;
 		}

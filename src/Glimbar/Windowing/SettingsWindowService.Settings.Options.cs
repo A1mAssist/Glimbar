@@ -16,8 +16,7 @@ internal sealed partial class SettingsWindowService
 	{
 		ToggleSwitch toggleSwitch = new ToggleSwitch(initialValue, _themeService.ToggleTheme)
 		{
-			VerticalAlignment = VerticalAlignment.Center,
-			IsEnabled = enabled
+			VerticalAlignment = VerticalAlignment.Center
 		};
 		toggleSwitch.Toggled += (bool requestedState) =>
 		{
