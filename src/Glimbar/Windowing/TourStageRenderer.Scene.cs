@@ -15,6 +15,16 @@ internal sealed partial class TourStageRenderer
 	{
 		canvas.Clear(new SKColor(0, 0, 0, 184));
 		DateTimeOffset timestamp = DateTimeOffset.Now;
+		if (IsFeatureScene)
+		{
+			DrawFeatureScene(canvas, now);
+			canvas.Save();
+			canvas.Translate(_cardLeft * _dpiScale, _cardTop * _dpiScale);
+			canvas.Scale(_dpiScale);
+			DrawCard(canvas);
+			canvas.Restore();
+			return;
+		}
 		MediaSnapshot media = CreateMedia(timestamp);
 		_panels.SetCompactMediaTitleWidth(_island.MeasureCompactMediaWidth(media, _panels.CompactArtworkInset));
 		PanelContent content = CreateContent(_kind, timestamp);

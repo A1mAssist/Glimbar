@@ -4,6 +4,8 @@ internal enum TourArtworkKind
 {
 	CompactIsland,
 	ExpandedCard,
+	Launchpad,
+	TaskView,
 	Shelf,
 	Clipboard,
 	GameStrip,

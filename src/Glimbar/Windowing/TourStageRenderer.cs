@@ -266,6 +266,12 @@ internal sealed partial class TourStageRenderer : IDisposable
 				_panels.SelectPanel(CardPanel.Clipboard);
 				_panels.SetOpenRequested(true);
 				break;
+			case TourArtworkKind.Launchpad:
+			case TourArtworkKind.TaskView:
+				_panels.SetOverlayActive(false);
+				_panels.SelectPanel(CardPanel.Media);
+				_panels.SetOpenRequested(false);
+				break;
 			case TourArtworkKind.GameStrip:
 				EnsureGameStripWidth();
 				_panels.SetOverlayWidth(_gameStripWidth);
@@ -333,9 +339,12 @@ internal sealed partial class TourStageRenderer : IDisposable
 
 	private void UpdateCardPosition(float delta, bool snapCard)
 	{
-		SKRect target = _kind == TourArtworkKind.TaskbarTray
-			? GetTrayBoundsLogical()
-			: GetIslandBoundsLogical();
+		SKRect target = _kind switch
+		{
+			TourArtworkKind.TaskbarTray => GetTrayBoundsLogical(),
+			TourArtworkKind.Launchpad or TourArtworkKind.TaskView => GetFeatureSceneBounds(),
+			_ => GetIslandBoundsLogical()
+		};
 		bool nearBottom = target.Top > _heightDip * 0.55f;
 		float desiredLeft = target.MidX - CardWidth / 2f;
 		float desiredTop = nearBottom
