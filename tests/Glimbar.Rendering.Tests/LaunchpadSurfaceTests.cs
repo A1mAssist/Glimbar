@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -23,7 +24,102 @@ public sealed class LaunchpadSurfaceTests
 	[InlineData(true, "pureblack", false, false)]
 	[InlineData(true, "lavender", true, false)]
 	[InlineData(true, "chroma", true, false)]
-	public async Task KeyboardSearchPagingAndFolderEditsShareOneLayout(bool reduceMotion, string surface, bool contrast, bool glow)
+	public Task KeyboardSearchPagingAndFolderEditsShareOneLayout(bool reduceMotion, string surface, bool contrast, bool glow) =>
+		OnUiThread(() => ExerciseSurface(reduceMotion, surface, contrast, glow));
+
+	[Fact]
+	public Task AddAppsKeepsSearchIsolatedAndRevealsExistingShortcutsWithoutLaunching() => OnUiThread(async () =>
+	{
+		string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+		string local = Path.Combine(Environment.SystemDirectory, "notepad.exe");
+		string alias = InstalledAppCatalog.AppsFolderPrefix + "FileManager";
+		var folder = new StartFolder("Work", ["editor.lnk", alias]).EncodeEntry();
+		var others = Enumerable.Range(0, 10).Select(i => new InstalledApp($"Tool {i}", $"{i}.lnk")).ToArray();
+		var settings = new AppSettings { ReduceMotion = true, WindowTextSize = 1, LaunchpadItems = [folder, .. others.Select(a => a.ShellPath)] };
+		var catalog = new LaunchpadCatalog(new AppLauncherCatalog
+		{
+			Apps = [new("Editor", "editor.lnk"), new("Files", alias), .. others],
+			Shortcuts = [new("Files", "files.lnk", explorer, false), new("Custom", "custom.lnk", local, true)],
+			AppsRefreshedAt = Environment.TickCount64, ShortcutsRefreshedAt = Environment.TickCount64
+		});
+		var icons = new WindowIconService();
+		var theme = new ThemeService(icons);
+		theme.ApplyThemeSettings(settings);
+		var controls = new WindowControlFactory(theme, icons);
+		using var chrome = new WindowChromeService(theme);
+		var menu = new TrayMenuService(theme, chrome, new PopupService(null!), controls);
+		using var source = new HwndSource(new HwndSourceParameters("Test") { WindowStyle = 0, ParentWindow = new IntPtr(-3) });
+		int saves = 0;
+		var window = new LaunchpadWindow(settings, catalog, icons, controls, menu, _ => Assert.Fail("Unexpected launch"),
+			items => { saves++; settings.LaunchpadItems = items; });
+		var hwnd = new WindowInteropHelper(window).EnsureHandle();
+		var root = (Grid)window.Content;
+		var size = new Size(720, 435);
+		await window.LoadAppsAsync();
+		root.Measure(size);
+		root.Arrange(new Rect(size));
+		root.UpdateLayout();
+		var search = Descendants<TextBox>(root).Single();
+		var add = Descendants<Button>(root).Single(b => AutomationProperties.GetName(b) == GlimbarLocalization.Translate("Add app"));
+		Assert.Equal("Ctrl+N", AutomationProperties.GetAcceleratorKey(add));
+		TextBox OpenPanel()
+		{
+			add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+			root.UpdateLayout();
+			return Descendants<TextBox>(root).Single(t => t != search);
+		}
+		void Press(UIElement target, Key key)
+		{
+			target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 1, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+			root.UpdateLayout();
+		}
+		UniformGrid Tiles() => Descendants<UniformGrid>(root).First(t => t.IsHitTestVisible);
+		search.Text = "Tool";
+		var input = OpenPanel();
+		var home = Tiles();
+		input.Text = Path.Combine(Environment.SystemDirectory, "kernel32.dll");
+		Assert.Empty(Descendants<ListBox>(root).Single().Items);
+		Press(input, Key.Enter);
+		Press(input, Key.PageDown);
+		Win32NativeApi.SendMessage(hwnd, 0x020E, 120 << 16, 0);
+		Assert.Same(home, Tiles());
+		Press(input, Key.Escape);
+		Assert.Equal("Tool", search.Text);
+		Assert.True(search.IsEnabled);
+		Assert.Single(Descendants<TextBox>(root));
+
+		input = OpenPanel();
+		input.Text = explorer;
+		var row = Assert.IsType<ListBoxItem>(Descendants<ListBox>(root).Single().SelectedItem);
+		Assert.Contains(GlimbarLocalization.Translate("Show in Launchpad"), AutomationProperties.GetName(row));
+		row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 1, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+		root.UpdateLayout();
+		Assert.Equal(2, Tiles().Children.Count);
+		Assert.Equal("Files", AutomationProperties.GetName((Button)Tiles().Children[1]));
+		Assert.Equal(0, saves);
+		Press(window, Key.Escape);
+
+		input = OpenPanel();
+		input.Text = $"\"{local}\"";
+		Press(input, Key.Enter);
+		Assert.Equal(1, saves);
+		Assert.Equal(local, settings.LaunchpadItems[0]);
+		Assert.Equal(folder, settings.LaunchpadItems[1]);
+		Assert.Equal("", search.Text);
+		Assert.Single(Descendants<TextBox>(root));
+		window.AddApps([local.ToUpperInvariant(), explorer]);
+		Assert.Equal(1, saves);
+		var previous = settings.LaunchpadItems;
+		string first = Path.Combine(Environment.SystemDirectory, "where.exe");
+		string second = Path.Combine(Environment.SystemDirectory, "winver.exe");
+		window.AddApps([first, local, first.ToUpperInvariant(), "invalid.lnk", second]);
+		Assert.Equal(2, saves);
+		Assert.Equal([first, second, .. previous], settings.LaunchpadItems);
+		Assert.False(window.Dismissing);
+		window.Close();
+	});
+
+	private static async Task OnUiThread(Func<Task> run)
 	{
 		var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		var thread = new Thread(() =>
@@ -31,7 +127,7 @@ public sealed class LaunchpadSurfaceTests
 			var dispatcher = Dispatcher.CurrentDispatcher;
 			dispatcher.InvokeAsync(async () =>
 			{
-				try { await ExerciseSurface(reduceMotion, surface, contrast, glow); done.SetResult(); }
+				try { await run(); done.SetResult(); }
 				catch (Exception error) { done.SetException(error); }
 				finally { dispatcher.InvokeShutdown(); }
 			});

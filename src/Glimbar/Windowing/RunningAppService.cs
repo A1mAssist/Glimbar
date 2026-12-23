@@ -37,7 +37,7 @@ internal sealed record ProcessRunningApp
 internal sealed class RunningAppService
 {
 	private readonly Dictionary<string, ImageSource?> _processIconCache = new(StringComparer.OrdinalIgnoreCase);
-	private readonly HashSet<string> _excludedProcessNames = new(StringComparer.OrdinalIgnoreCase)
+	private static readonly HashSet<string> _excludedProcessNames = new(StringComparer.OrdinalIgnoreCase)
 	{
 		"applicationframehost",
 		"textinputhost",
@@ -75,7 +75,7 @@ internal sealed class RunningAppService
 		return readOnlyList;
 	}
 
-	private IReadOnlyList<ProcessRunningApp> EnumerateRunningApps()
+	internal static IReadOnlyList<ProcessRunningApp> EnumerateRunningApps()
 	{
 		int processId = Environment.ProcessId;
 		Dictionary<string, ProcessRunningApp> dictionary = new Dictionary<string, ProcessRunningApp>(StringComparer.OrdinalIgnoreCase);

@@ -99,12 +99,11 @@ internal sealed partial class LaunchpadWindow : Window
 		BuildBackdrop(settings.Surface);
 		_surface.Children.Add(_content);
 		_search = CreateInput(16);
-		_header = BuildHeader();
-		_add = IconButton(GlimbarIcon.Plus, "Add app", PickApps);
-		_add.HorizontalAlignment = HorizontalAlignment.Right;
-		_add.VerticalAlignment = VerticalAlignment.Bottom;
-		_add.Opacity = _contrast ? 1 : 0.76;
-		_add.IsEnabled = false;
+		_header = BuildSearchField(_search, "Search apps");
+		_header.HorizontalAlignment = HorizontalAlignment.Center;
+		_header.VerticalAlignment = VerticalAlignment.Top;
+		_search.TextChanged += (_, _) => { if (Searching || _beforeSearch != null) Refresh(); };
+		_add = BuildAddButton();
 		_status.Text = Translate("Loading your apps…");
 		_status.IsHitTestVisible = false;
 		_status.FontSize = 17;
@@ -245,7 +244,8 @@ internal sealed partial class LaunchpadWindow : Window
 
 	private void Back(bool clearSearch = true)
 	{
-		if (_press != null) EndDrag();
+		if (_addPanel != null) CloseAddPanel();
+		else if (_press != null) EndDrag();
 		else if (_menu != null) CloseMenu();
 		else if (_rename != null) FinishRename(cancel: true);
 		else if (_search.Text.Length != 0 && clearSearch) _search.Clear();
@@ -278,13 +278,16 @@ internal sealed partial class LaunchpadWindow : Window
 			if (e.Key == Key.Enter) { e.Handled = true; return; }
 		}
 		if (_press != null || _loading) return;
-		if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.O)
+		if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.N or Key.O)
 		{
 			e.Handled = true;
-			PickApps();
+			if (e.IsRepeat) return;
+			if (e.Key == Key.N) ShowAddPanel();
+			else PickApps();
 			return;
 		}
-		if (Keyboard.Modifiers != ModifierKeys.None) return;
+		if (_addPanel != null || Keyboard.Modifiers != ModifierKeys.None) return;
+		if (_add.IsKeyboardFocused && e.Key is Key.Enter or Key.Space) return;
 		int offset = e.Key switch
 		{
 			Key.Left => -1, Key.Right => 1,
@@ -315,7 +318,7 @@ internal sealed partial class LaunchpadWindow : Window
 
 	private bool ScrollPages(int delta, bool horizontal)
 	{
-		if (Dismissing || _menu != null || _rename != null || _loading || (_press != null && _ghost == null)) return false;
+		if (Dismissing || _addPanel != null || _menu != null || _rename != null || _loading || (_press != null && _ghost == null)) return false;
 		if (PageSize < 1 || _results.Count <= PageSize || delta == 0) return true;
 		if (_horizontalWheel != horizontal) _wheelCarry = 0;
 		_horizontalWheel = horizontal;

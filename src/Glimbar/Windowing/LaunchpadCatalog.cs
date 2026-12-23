@@ -25,6 +25,7 @@ internal sealed class LaunchpadCatalog(AppLauncherCatalog catalog)
 	private int _workers;
 	private Task<IReadOnlyList<InstalledApp>>? _snapshot;
 	private Task<IReadOnlyList<InstalledApp>>? _refresh;
+	private volatile IReadOnlyList<StartFolderShortcut> _shortcuts = [];
 	private long _refreshedAt;
 
 	internal Task<IReadOnlyList<InstalledApp>> GetAppsAsync()
@@ -90,8 +91,12 @@ internal sealed class LaunchpadCatalog(AppLauncherCatalog catalog)
 		return Merge(apps, shortcuts);
 	}
 
-	private static IReadOnlyList<InstalledApp> Merge(IReadOnlyList<InstalledApp> apps, IReadOnlyList<StartFolderShortcut> shortcuts)
+	internal StartFolderShortcut? FindShortcut(string path) => _shortcuts.FirstOrDefault(link => !link.HasArguments &&
+		(link.Path.Equals(path, StringComparison.OrdinalIgnoreCase) || link.Program.Equals(path, StringComparison.OrdinalIgnoreCase)));
+
+	private IReadOnlyList<InstalledApp> Merge(IReadOnlyList<InstalledApp> apps, IReadOnlyList<StartFolderShortcut> shortcuts)
 	{
+		_shortcuts = shortcuts;
 		var listed = apps.Select(app => (app.Name, app.ShellPath)).ToArray();
 		var extras = StartMenuShortcutFilter.SelectUnlistedShortcuts(listed, shortcuts)
 			.Select(shortcut => new InstalledApp(shortcut.Name, shortcut.Path));

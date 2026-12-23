@@ -9,7 +9,6 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Scene;
-using Microsoft.Win32;
 using static Glimbar.Windowing.GlimbarLocalization;
 
 namespace Glimbar.Windowing;
@@ -36,31 +35,6 @@ internal sealed partial class LaunchpadWindow
 	{
 		_names[path] = Path.GetFileNameWithoutExtension(path);
 		_manual.Add(path);
-	}
-
-	private void PickApps()
-	{
-		var picker = new OpenFileDialog
-		{
-			Title = Translate("Add app"), Filter = Translate("Apps and shortcuts") + "|*.exe;*.lnk",
-			Multiselect = true, CheckFileExists = true, DereferenceLinks = false
-		};
-		_picking = true;
-		try
-		{
-			if (picker.ShowDialog(this) != true) return;
-			var added = picker.FileNames.Where(IsLocalApp).Where(path => !_names.ContainsKey(path)).ToArray();
-			if (added.Length == 0) return;
-			foreach (string path in added) AddManual(path);
-			_folder = -1;
-			_search.Clear();
-			Save([.. added, .. _items], 0);
-		}
-		finally
-		{
-			_picking = false;
-			_search.Focus();
-		}
 	}
 
 	private void BeginRename(int index)
@@ -101,7 +75,7 @@ internal sealed partial class LaunchpadWindow
 
 	private void OnMenu(object sender, MouseButtonEventArgs e)
 	{
-		if (_header.IsMouseOver || _loading || _press != null || _rename != null) return;
+		if (_addPanel != null || _header.IsMouseOver || _loading || _press != null || _rename != null) return;
 		e.Handled = true;
 		CloseMenu();
 		var commands = new List<(TrayMenuItem Item, Action Run)>();
@@ -130,7 +104,7 @@ internal sealed partial class LaunchpadWindow
 			}
 		}
 		else if (InFolder) Add("Rename", GlimbarIcon.Pencil, () => BeginRename(_folder));
-		else Add("Add app", GlimbarIcon.Plus, PickApps);
+		else Add("Add app", GlimbarIcon.Plus, ShowAddPanel);
 
 		var point = e.GetPosition(_content);
 		var card = _menus.CreateTrayMenuCard(commands.Select(c => c.Item).ToArray(), _animate,

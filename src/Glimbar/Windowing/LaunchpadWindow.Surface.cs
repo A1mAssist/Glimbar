@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -78,40 +79,38 @@ internal sealed partial class LaunchpadWindow
 		return button;
 	}
 
-	private Border BuildHeader()
+	private Border BuildSearchField(TextBox input, string label)
 	{
 		var glyph = _controls.CreateGlimbarIconShape(GlimbarIcon.Search, 19, Foreground);
 		glyph.HorizontalAlignment = HorizontalAlignment.Left;
 		glyph.Margin = new Thickness(17, 0, 0, 0);
 		glyph.Opacity = _contrast ? 1 : 0.88;
-		_search.Margin = new Thickness(46, 0, 42, 0);
-		AutomationProperties.SetName(_search, Translate("Search apps"));
+		input.Margin = new Thickness(46, 0, 42, 0);
+		AutomationProperties.SetName(input, Translate(label));
 		var hint = new TextBlock
 		{
-			Text = Translate("Search apps"), FontSize = _search.FontSize, IsHitTestVisible = false,
-			Margin = new Thickness(48, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+			Text = Translate(label), FontSize = input.FontSize, IsHitTestVisible = false,
+			Margin = new Thickness(48, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
 			Foreground = Foreground, Opacity = _contrast ? 1 : 0.8
 		};
-		var clear = IconButton(GlimbarIcon.X, "Clear", () => { _search.Clear(); _search.Focus(); });
+		var clear = IconButton(GlimbarIcon.X, "Clear", () => { input.Clear(); input.Focus(); });
 		clear.HorizontalAlignment = HorizontalAlignment.Right;
 		clear.Margin = new Thickness(0, 0, 8, 0);
 		clear.Visibility = Visibility.Collapsed;
-		_search.TextChanged += (_, _) =>
+		input.TextChanged += (_, _) =>
 		{
-			hint.Visibility = _search.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
-			clear.Visibility = _search.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-			if (Searching || _beforeSearch != null) Refresh();
+			hint.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
+			clear.Visibility = input.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
 		};
 		var header = new Border
 		{
-			HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
 			Background = _panelFill, BorderBrush = _edge,
 			BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(28),
-			Child = new Grid { Children = { glyph, hint, _search, clear } }
+			Child = new Grid { Children = { glyph, hint, input, clear } }
 		};
-		_search.GotKeyboardFocus += (_, _) => header.BorderBrush = _accent;
-		_search.LostKeyboardFocus += (_, _) => header.BorderBrush = _edge;
-		header.MouseLeftButtonDown += (_, _) => _search.Focus();
+		input.GotKeyboardFocus += (_, _) => header.BorderBrush = _accent;
+		input.LostKeyboardFocus += (_, _) => header.BorderBrush = _edge;
+		header.MouseLeftButtonDown += (_, _) => input.Focus();
 		return header;
 	}
 
@@ -126,7 +125,7 @@ internal sealed partial class LaunchpadWindow
 		double footer = Math.Clamp(height * 0.067, 22, 80);
 		_dots.VerticalAlignment = VerticalAlignment.Bottom;
 		_dots.Margin = new Thickness(0, 0, 0, footer - 16);
-		_add.Margin = new Thickness(0, 0, Math.Max(15, width * 0.043), footer - 17);
+		_add.Margin = new Thickness(0, 0, Math.Max(15, width * 0.043), footer - _add.Height / 2);
 		if (_loading) return;
 
 		_status.Visibility = _results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -426,8 +425,9 @@ internal sealed partial class LaunchpadWindow
 			// The catalog already scales icons to the requested device pixels.
 			host.Child = new Image { Source = source, Stretch = Stretch.Uniform };
 		}
-		else if (host.Child == null && _names.TryGetValue(path, out var name))
+		else if (host.Child == null)
 		{
+			if (!_names.TryGetValue(path, out string? name)) name = Path.GetFileNameWithoutExtension(path);
 			host.Background = _panelFill;
 			host.Child = new TextBlock
 			{
