@@ -62,6 +62,51 @@ public sealed class TouchpadGestureTests
 		Assert.Null(Frame(290));
 	}
 
+	[Fact]
+	public void OneLaggingFingerDoesNotCancelHorizontalSwipe()
+	{
+		TouchpadContact[] start = Contacts(3);
+		Assert.Null(Frame(0, start));
+		var update = Frame(20,
+		[
+			start[0] with { X = start[0].X + 4 },
+			start[1] with { X = start[1].X + 4 },
+			start[2]
+		]);
+		Assert.Equal(TouchpadPhase.Update, update?.Phase);
+		Assert.Equal(TouchpadDirection.Right, update?.Direction);
+	}
+
+	[Fact]
+	public void HorizontalSwipeTracksPastFullAndSettlesBackBeforeLift()
+	{
+		Frame(0, Contacts(3));
+		Assert.Equal(TouchpadDirection.Left, Frame(30, Contacts(3, -8))?.Direction);
+		var far = Frame(120, Contacts(3, -45));
+		Assert.Equal(1, far?.Progress);
+		Assert.Equal(45, far!.Value.Distance, 3);
+		var back = Frame(180, Contacts(3, -14));
+		Assert.Equal(TouchpadDirection.Left, back?.Direction);
+		Assert.InRange(back!.Value.Progress, 0.01, 0.99);
+		Assert.Equal(14, back.Value.Distance, 3);
+		Assert.Equal(new TouchpadGesture(3, TouchpadDirection.Left, TouchpadPhase.Commit, 1), Frame(200));
+	}
+
+	[Fact]
+	public void LateFourthFingerReplacesMovingThreeFingerPreview()
+	{
+		Frame(0, Contacts(3));
+		var preview = Frame(60, Contacts(3, 0, -5));
+		Assert.Equal((3, TouchpadDirection.Up, TouchpadPhase.Update), (preview?.Fingers, preview?.Direction, preview?.Phase));
+		Assert.Equal(new TouchpadGesture(3, TouchpadDirection.Up, TouchpadPhase.Cancel, 0),
+			Frame(160, Contacts(4, 0, -7)));
+		var four = Frame(210, Contacts(4, 0, -19));
+		Assert.Equal(4, four?.Fingers);
+		Assert.Equal(TouchpadDirection.Up, four?.Direction);
+		Assert.Equal(TouchpadPhase.Update, four?.Phase);
+		Assert.Equal(new TouchpadGesture(4, TouchpadDirection.Up, TouchpadPhase.Commit, 1), Frame(230));
+	}
+
 	[Theory]
 	[InlineData(3)]
 	[InlineData(4)]

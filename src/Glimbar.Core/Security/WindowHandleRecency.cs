@@ -33,16 +33,4 @@ public sealed class WindowHandleRecency
 		return orderedHandles.AsReadOnly();
 	}
 
-	public static int SelectStartIndex(int count, bool preferAlternate, bool hasFocusOwner)
-	{
-		if (count >= 2)
-		{
-			if (!hasFocusOwner)
-			{
-				return preferAlternate ? 1 : 0;
-			}
-			return -1;
-		}
-		return 0;
-	}
 }

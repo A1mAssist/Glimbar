@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Glimbar.App;
+using Glimbar.Core.Input;
 using Glimbar.Core.Security;
 using Glimbar.Core.UiSupport;
 using Glimbar.Platform.Graphics;
@@ -40,6 +41,7 @@ internal sealed partial class AltTabRingController : IDisposable
 	private double _openedAt;
 	private float _targetIndex;
 	private float _animatedIndex;
+	private float _swipeDirection = 1f;
 	private bool _followingSwipe;
 	private float _opacity;
 	private float _dpiScale;
@@ -99,8 +101,7 @@ internal sealed partial class AltTabRingController : IDisposable
 
 	public void BeginSelection(double nowSeconds, bool backwards)
 	{
-		bool firstIsInFront;
-		(_windows, firstIsInFront) = EnumerateWindows();
+		_windows = EnumerateWindows();
 		if (_windows.Count != 0)
 		{
 			using (_cacheLock.EnterScope())
@@ -110,7 +111,8 @@ internal sealed partial class AltTabRingController : IDisposable
 			_selecting = true;
 			_openedAt = nowSeconds;
 			_animatedIndex = 0f;
-			_targetIndex = WindowHandleRecency.SelectStartIndex(_windows.Count, firstIsInFront, backwards);
+			_swipeDirection = backwards ? -1f : 1f;
+			_targetIndex = _windows.Count >= 2 ? _swipeDirection : 0f;
 			_opacity = 0f;
 			UpdateMonitorForCursor();
 			if (!_switchEventActive)
@@ -132,11 +134,24 @@ internal sealed partial class AltTabRingController : IDisposable
 		}
 	}
 
-	internal void FollowSwipe(double progress)
+	internal void FollowSwipe(double distance)
 	{
 		_followingSwipe = true;
-		_animatedIndex = _targetIndex * (float)Math.Clamp(progress, 0, 1);
+		float edge = Math.Max(0, _windows.Count - 1);
+		_animatedIndex = Math.Clamp(SwipeVisualIndex(distance, _swipeDirection), -edge, edge);
+		_targetIndex = SwipeTargetIndex(_windows.Count, distance, _swipeDirection);
 		SetNeedsRedraw(true);
+	}
+
+	internal static float SwipeVisualIndex(double distance, float direction) =>
+		direction * (float)(Math.Max(0, distance) / TouchpadGestureRecognizer.FullDistance);
+
+	internal static int SwipeTargetIndex(int count, double distance, float direction)
+	{
+		if (count < 2) return 0;
+		double steps = Math.Max(0, distance) / TouchpadGestureRecognizer.FullDistance;
+		int cards = Math.Clamp((int)Math.Round(steps, MidpointRounding.AwayFromZero), 1, count - 1);
+		return direction < 0 ? -cards : cards;
 	}
 
 	public nint CommitSelection()

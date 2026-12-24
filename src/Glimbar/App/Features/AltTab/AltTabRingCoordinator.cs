@@ -75,7 +75,7 @@ internal sealed class AltTabRingCoordinator : IDisposable
 			_swiping = false;
 			HandleKey(gesture.Phase == TouchpadPhase.Commit ? RingKey.Commit : RingKey.Cancel, nowSeconds);
 		}
-		else _controller!.FollowSwipe(gesture.Progress);
+		else _controller!.FollowSwipe(gesture.Distance);
 		_display.InvalidateIsland();
 	}
 

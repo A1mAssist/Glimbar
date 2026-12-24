@@ -102,7 +102,7 @@ internal sealed partial class AltTabRingController
 		return true;
 	}
 
-	private (IReadOnlyList<RingWindow> Windows, bool FirstIsInFront) EnumerateWindows()
+	private IReadOnlyList<RingWindow> EnumerateWindows()
 	{
 		Dictionary<nint, (string Title, uint Pid)> details = new Dictionary<nint, (string, uint)>();
 		List<nint> candidates = new List<nint>();
@@ -117,12 +117,12 @@ internal sealed partial class AltTabRingController
 			}
 			return true;
 		}, 0);
-		var (ordered, firstIsInFront) = _windowOrder.OrderByRecency(candidates);
-		return (Windows: ordered.Take(16).Select((nint windowHandle) =>
+		var ordered = _windowOrder.OrderByRecency(candidates);
+		return ordered.Take(16).Select((nint windowHandle) =>
 		{
 			var (width, height) = GetWindowSize(windowHandle);
 			return new RingWindow(windowHandle, details[windowHandle].Title, GetProcessPath(details[windowHandle].Pid), width, height);
-		}).ToList(), FirstIsInFront: firstIsInFront);
+		}).ToList();
 	}
 
 	internal static WindowFacts ReadWindowFacts(nint windowHandle, char[] titleBuffer)

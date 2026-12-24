@@ -8,9 +8,10 @@ public readonly record struct TouchpadContact(uint Id, double X, double Y, bool 
 public sealed class TouchpadGestureRecognizer
 {
 	public const int TimeoutMs = 160;
+	public const double FullDistance = 20;
 	private const int MaxContacts = 5;
-	private const double TapSlop = 2, LockDistance = 2.5, SwipeDistance = 12, FlickDistance = 5, FullDistance = 20;
-	private const double JoinMs = 100, ReleaseMs = 100, StableMs = 18, TapMs = 240;
+	private const double TapSlop = 2, LockDistance = 2.5, SwipeDistance = 12, FlickDistance = 5;
+	private const double JoinMs = 220, ReleaseMs = 100, StableMs = 18, TapMs = 240;
 	private readonly TouchpadContact[] _frame = new TouchpadContact[MaxContacts];
 	private readonly TouchpadContact[] _origins = new TouchpadContact[4];
 	private int _expected, _received, _fingers;
@@ -121,7 +122,7 @@ public sealed class TouchpadGestureRecognizer
 			return Reset(true);
 		if (down > _fingers)
 		{
-			if (_elapsed > JoinMs || _peak >= SwipeDistance)
+			if (_elapsed > JoinMs || _peak >= FullDistance)
 				return Reset(true);
 			// The short fourth finger may land just after three moving fingers lock a direction.
 			// Retract that preview and require fresh motion from all four contacts.
@@ -153,16 +154,34 @@ public sealed class TouchpadGestureRecognizer
 				: (dy < 0 ? TouchpadDirection.Up : TouchpadDirection.Down);
 		}
 		double distance = Project(axis, dx, dy);
-		// A pinch or a single moving finger can move the centroid without being a swipe.
+		// A pinch or a single moving finger can move the centroid without being a swipe. One lagging
+		// or pivoting finger is normal on a wide horizontal swipe, so most contacts must agree.
+		int supporting = 0;
+		double opposingLimit = -Math.Max(1.0, distance * 0.25);
+		double upper = distance * 1.8;
+		bool opposing = false;
 		foreach (var point in points)
 		{
 			var origin = _origins[FindContact(_origins.AsSpan(0, _fingers), point.Id)];
-			if (Project(axis, point.X - origin.X, point.Y - origin.Y) < distance * 0.3)
-				return _direction.HasValue ? Reset(true) : null;
+			double projection = Project(axis, point.X - origin.X, point.Y - origin.Y);
+			opposing |= projection < opposingLimit;
+			if (projection >= distance * 0.3 && projection <= upper)
+				supporting++;
 		}
+		if (opposing || supporting < Math.Max(2, points.Length - 1))
+			return _direction.HasValue ? Reset(true) : null;
 		_direction = axis;
 		bool full = _distance == _peak && _peak >= FullDistance;
 		_peak = Math.Max(_peak, distance);
+		if (axis is TouchpadDirection.Left or TouchpadDirection.Right)
+		{
+			if (distance <= 0.8)
+				return Reset(true);
+			if (distance == _distance)
+				return null;
+			_distance = distance;
+			return new(_fingers, axis, TouchpadPhase.Update, Math.Min(1, distance / FullDistance)) { Distance = distance };
+		}
 		// Even a swipe past full travel should start unwinding as soon as the fingers turn back.
 		double travel = distance - Math.Max(0, _peak - FullDistance);
 		if (travel <= 0.8)
@@ -172,7 +191,7 @@ public sealed class TouchpadGestureRecognizer
 		_distance = distance;
 		if (full && distance == _peak)
 			return null;
-		return new(_fingers, axis, TouchpadPhase.Update, Math.Min(1, travel / FullDistance));
+		return new(_fingers, axis, TouchpadPhase.Update, Math.Min(1, travel / FullDistance)) { Distance = distance };
 	}
 
 	private TouchpadGesture? Finish(bool blockUntilLift = false)
@@ -182,7 +201,9 @@ public sealed class TouchpadGestureRecognizer
 		{
 			// Short swipes count only at flick speed (100 mm/s); undoing the motion wins over speed.
 			bool flick = _distance >= FlickDistance && _distance * 10 >= _released - _motionStart;
-			if ((_distance >= SwipeDistance || flick) && _peak - _distance < 3)
+			// Horizontal swipes can settle back onto an earlier ring card and still commit there.
+			bool settled = direction is TouchpadDirection.Left or TouchpadDirection.Right || _peak - _distance < 3;
+			if ((_distance >= SwipeDistance || flick) && settled)
 				gesture = new(_fingers, direction, TouchpadPhase.Commit, 1);
 		}
 		else if (_fingers >= 3 && !_moved && _elapsed <= TapMs && _released - _joined >= StableMs)

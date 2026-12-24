@@ -46,10 +46,9 @@ internal sealed class AltTabWindowOrderWatcher : IDisposable
 		}
 	}
 
-	public (IReadOnlyList<nint> Order, bool FirstIsInFront) OrderByRecency(IReadOnlyList<nint> handles)
+	public IReadOnlyList<nint> OrderByRecency(IReadOnlyList<nint> handles)
 	{
-		nint foregroundWindow = Win32NativeApi.GetForegroundWindow();
-		RememberForeground(foregroundWindow);
+		RememberForeground(Win32NativeApi.GetForegroundWindow());
 		IReadOnlyList<nint> orderedHandles = _recency.OrderByRecency(handles);
 		if (_traceEnabled)
 		{
@@ -58,7 +57,7 @@ internal sealed class AltTabWindowOrderWatcher : IDisposable
 				return $"0x{value:X}";
 			})));
 		}
-		return (Order: orderedHandles, FirstIsInFront: orderedHandles.Count > 0 && (orderedHandles[0] == foregroundWindow || orderedHandles[0] == Win32NativeApi.GetAncestor(foregroundWindow, 3u)));
+		return orderedHandles;
 	}
 
 	private void RememberForeground(nint hwnd)

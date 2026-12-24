@@ -62,6 +62,29 @@ public sealed class TaskViewInteractionTests
 		Assert.Equal("FourFingerTapEnabled", PrecisionTouchpadSource.GestureSetting(4, true));
 	}
 
+	[Theory]
+	[InlineData(5, 5.0, 1.0, 1)]
+	[InlineData(5, 29.0, 1.0, 1)]
+	[InlineData(5, 30.0, 1.0, 2)]
+	[InlineData(5, 50.0, 1.0, 3)]
+	[InlineData(5, 200.0, 1.0, 4)]
+	[InlineData(5, 30.0, -1.0, -2)]
+	[InlineData(1, 50.0, 1.0, 0)]
+	public void HorizontalSwipeTravelSelectsPagedRingCards(int count, double distance, double direction, int expected)
+	{
+		Assert.Equal(expected, AltTabRingController.SwipeTargetIndex(count, distance, (float)direction));
+	}
+
+	[Fact]
+	public void HorizontalSwipeFollowsTravelContinuouslyAndNeverLoopsPastTheLastCard()
+	{
+		Assert.Equal(1.5, AltTabRingController.SwipeVisualIndex(30, 1f), 3);
+		Assert.Equal(-1.5, AltTabRingController.SwipeVisualIndex(30, -1f), 3);
+		Assert.Equal(0, AltTabRingController.SwipeVisualIndex(-4, 1f));
+		Assert.Equal(4, AltTabRingController.SwipeTargetIndex(5, 200, 1f));
+		Assert.Equal(-4, AltTabRingController.SwipeTargetIndex(5, 200, -1f));
+	}
+
 	[Fact]
 	public void FullScreenShellHostsCannotBeParkedAsVolumeFlyoutsEvenInTheRightBand()
 	{
