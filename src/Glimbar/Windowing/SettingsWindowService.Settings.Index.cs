@@ -83,9 +83,12 @@ internal sealed partial class SettingsWindowService
 		page = "Island";
 		Add(Labels.EdgeMargin);
 		Add(Labels.HeightOnTheSide);
-		Add(Labels.Monitor);
-		Add(Labels.AdjustScreen);
-		Add(Labels.ScreenLayout, aliases: OptionAliases(Labels.ScreenLayoutOptionHelp, "follow", "custom"));
+		if (context.MonitorCount > 1)
+		{
+			Add(Labels.Monitor);
+			Add(Labels.AdjustScreen);
+			Add(Labels.ScreenLayout, aliases: OptionAliases(Labels.ScreenLayoutOptionHelp, "follow", "custom"));
+		}
 		Add(Labels.Position);
 		Add(Labels.HorizontalPosition);
 		Add(Labels.MinimalStrip);

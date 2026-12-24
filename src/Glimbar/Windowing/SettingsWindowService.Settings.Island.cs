@@ -19,6 +19,7 @@ internal sealed partial class SettingsWindowService
 			island.Children.Add(CreateSectionHeading("Placement"));
 
 			List<MonitorInfo> monitors = Win32NativeApi.EnumerateMonitors();
+			bool multipleMonitors = monitors.Count > 1;
 			string DeviceName(MonitorInfo monitor) => Win32NativeApi.GetMonitorDeviceName(in monitor);
 			string primaryMonitor = "";
 			foreach (MonitorInfo monitor in monitors)
@@ -139,7 +140,8 @@ internal sealed partial class SettingsWindowService
 						_placementMonitor = null;
 					RefreshSettingsWindow();
 				}, 460);
-			SetElementEnabled(monitorRow, Context.MonitorCount > 1 || selectedMonitor.Length > 0 || Current.AllMonitors);
+			monitorRow.Visibility = multipleMonitors ? Visibility.Visible : Visibility.Collapsed;
+			SetElementEnabled(monitorRow, multipleMonitors && (Context.MonitorCount > 1 || selectedMonitor.Length > 0 || Current.AllMonitors));
 			var adjustScreen = BuildOptionRow(Labels.AdjustScreen,
 				BuildAdjustMonitorOptions(Current), targetMonitor,
 				choice =>
@@ -147,7 +149,7 @@ internal sealed partial class SettingsWindowService
 					_placementMonitor = choice;
 					RefreshSettingsWindow();
 				}, 460);
-			adjustScreen.Visibility = Current.AllMonitors && targetMonitor.Length > 0
+			adjustScreen.Visibility = multipleMonitors && Current.AllMonitors && targetMonitor.Length > 0
 				? Visibility.Visible : Visibility.Collapsed;
 			var screenLayout = BuildOptionRow(Labels.ScreenLayout,
 				[("follow", "Follow global"), ("custom", "Custom")],
@@ -173,7 +175,7 @@ internal sealed partial class SettingsWindowService
 					}
 					RefreshSettingsWindow();
 				}, 300, Labels.ScreenLayoutOptionHelp);
-			screenLayout.Visibility = targetMonitor.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+			screenLayout.Visibility = multipleMonitors && targetMonitor.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 			var positionRow = BuildOptionRow(Labels.Position,
 				[("Left", "Left"), ("Center", "Center"), ("Right", "Right"), ("LeftEdge", "Left side"), ("RightEdge", "Right side"), ("Bottom", "Bottom")],
 				currentLayout.Position.ToString(), choice =>

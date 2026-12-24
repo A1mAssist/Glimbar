@@ -35,6 +35,7 @@ internal sealed partial class SettingsWindowService
 			_panels.Clear();
 			_appRules = new Border();
 			_preview = null;
+			_taskbarPreview = null;
 			_refreshPlacement = null;
 			_updateAgentPort = null;
 			ResetSettingsNavigationState();
@@ -50,6 +51,7 @@ internal sealed partial class SettingsWindowService
 		private readonly Dictionary<string, StackPanel> _panels = new(StringComparer.Ordinal);
 		private Border _appRules = new();
 		private IslandSurfaceHost? _preview;
+		private TaskbarSurfaceHost? _taskbarPreview;
 		private Action? _refreshPlacement;
 		private Action<int>? _updateAgentPort;
 		private SettingsContext Context { get; set; } = null!;
@@ -73,6 +75,7 @@ internal sealed partial class SettingsWindowService
 			_commit(CreateVersionedSettingsUpdate(transform));
 			_settingsContextSnapshot = (Current, Context, _commit);
 			_preview?.ApplySettings(Current, previous);
+			_taskbarPreview?.ApplySettings(Current, previous);
 		}
 
 		private Func<bool, bool> Toggle(Func<AppSettings, bool, AppSettings> change) => enabled =>

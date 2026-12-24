@@ -54,6 +54,7 @@ internal sealed partial class SettingsWindowService
 		private int _navigationHighlightIndex = -1;
 		private WheelScrollViewer _content = new();
 		private Border _previewFrame = new();
+		private Grid _previewHosts = new();
 		private TextBox? _searchBox;
 		private StackPanel? _pageBeforeSearch;
 		private double _offsetBeforeSearch;
@@ -86,6 +87,8 @@ internal sealed partial class SettingsWindowService
 				Margin = new Thickness(36, 10, 36, 4),
 				Visibility = Visibility.Collapsed
 			};
+			_previewHosts = new Grid();
+			_previewFrame.Child = _previewHosts;
 			_searchBox = null;
 			_pageBeforeSearch = null;
 			_offsetBeforeSearch = 0.0;
@@ -274,10 +277,21 @@ internal sealed partial class SettingsWindowService
 		{
 			if (page != null) page = NormalizeSettingsPage(page);
 			if (page == _selectedPage) return;
-			bool showPreview = page is "Appearance" or "Island" or "Accessibility";
-			if (showPreview && _preview == null)
-				_previewFrame.Child = _preview = new IslandSurfaceHost(Latest, _controlBorderBrush);
-			_previewFrame.Visibility = showPreview ? Visibility.Visible : Visibility.Collapsed;
+			bool showIslandPreview = page is "Appearance" or "Island" or "Accessibility";
+			bool showTaskbarPreview = page == "Taskbar";
+			if (showIslandPreview && _preview == null)
+			{
+				_preview = new IslandSurfaceHost(Latest, _controlBorderBrush);
+				_previewHosts.Children.Add(_preview);
+			}
+			if (showTaskbarPreview && _taskbarPreview == null)
+			{
+				_taskbarPreview = new TaskbarSurfaceHost(Latest, _controlBorderBrush);
+				_previewHosts.Children.Add(_taskbarPreview);
+			}
+			if (_preview != null) _preview.Visibility = showIslandPreview ? Visibility.Visible : Visibility.Collapsed;
+			if (_taskbarPreview != null) _taskbarPreview.Visibility = showTaskbarPreview ? Visibility.Visible : Visibility.Collapsed;
+			_previewFrame.Visibility = showIslandPreview || showTaskbarPreview ? Visibility.Visible : Visibility.Collapsed;
 			int selectedIndex = -1;
 			for (int index = 0; index < _navigation.Count; index++)
 			{

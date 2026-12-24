@@ -620,6 +620,7 @@
   "Windows has no microphone to listen to.": "Windows 没有可用的麦克风。",
   "Resting": "收起",
   "Live preview. Point at the island, play, skip, scrub.": "实时预览。指向灵动岛，播放、切歌、拖动进度。",
+  "Glimbar taskbar is off. Turn it on to preview it live.": "Glimbar 任务栏已关闭。开启后可实时预览。",
   "{0}–{1} of {2}": "{0}–{1}，共 {2}",
   "1 error": "1 个错误",
   "{0} errors": "{0} 个错误",
