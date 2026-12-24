@@ -18,6 +18,10 @@ internal static class Program
 {
 	internal const string SingleInstanceMutexName = "Local\\Glimbar.SingleInstance";
 	private const int ShutdownWatchdogDelayMilliseconds = 8_000;
+	private const string RestartedAfterServicingArgument = "--restarted-after-servicing";
+	private const uint RestartNoCrash = 0x1;
+	private const uint RestartNoHang = 0x2;
+	private const uint RestartNoReboot = 0x8;
 
 	[STAThread]
 	internal static int Main(string[] arguments)
@@ -83,6 +87,7 @@ internal static class Program
 
 	private static void PrepareInteractiveStartup()
 	{
+		RegisterRestartAfterServicing();
 		ShortcutCreator.UpdateExistingShortcutAppIds();
 		StartupProfiler.RecordCheckpoint("shortcuts");
 
@@ -91,6 +96,18 @@ internal static class Program
 
 		CrashDumpWriter.InstallNativeCrashHandler();
 		CrashDumpWriter.ScheduleNativeCrashTest();
+	}
+
+	private static void RegisterRestartAfterServicing()
+	{
+		// Windows closes apps with ENDSESSION_CLOSEAPP during package servicing; only registered apps come back.
+		int result = Win32NativeApi.RegisterApplicationRestart(
+			RestartedAfterServicingArgument,
+			RestartNoCrash | RestartNoHang | RestartNoReboot);
+		if (result < 0)
+		{
+			AppLogger.Log($"Startup: Windows did not register Glimbar for restart after servicing (0x{result:X8})");
+		}
 	}
 
 	private static int RunInteractiveApplication(string[] arguments, SingleInstanceActivationService activation)

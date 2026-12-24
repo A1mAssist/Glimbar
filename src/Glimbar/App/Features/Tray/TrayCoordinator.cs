@@ -148,7 +148,6 @@ internal sealed class TrayCoordinator
 
 	internal void BindSessionRecovery(IslandWindow window)
 	{
-		window.Overlay.SessionEnding += _taskbarGuard.RestoreForSessionEnd;
 		window.Overlay.SessionEnded += _taskbarGuard.RestoreForSessionEnd;
 		window.Overlay.SessionEndCanceled += _taskbarGuard.CancelSessionEnd;
 		window.Overlay.SessionEnded += ReleaseTaskbarWorkArea;

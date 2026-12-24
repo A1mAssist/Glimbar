@@ -307,6 +307,9 @@ internal static class Win32NativeApi
 	[DllImport("kernel32.dll", EntryPoint = "TerminateProcess")]
 	public static extern bool TerminateProcess(nint processHandle, uint exitCode);
 
+	[DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, EntryPoint = "RegisterApplicationRestart")]
+	public static extern int RegisterApplicationRestart(string commandLine, uint flags);
+
 	[DllImport("psapi.dll", EntryPoint = "EmptyWorkingSet")]
 	public static extern bool EmptyWorkingSet(nint processHandle);
 

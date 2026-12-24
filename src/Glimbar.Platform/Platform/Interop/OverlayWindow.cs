@@ -89,8 +89,6 @@ internal sealed class OverlayWindow : IDisposable
 
 	public event Action? SessionEnded;
 
-	public event Action? SessionEnding;
-
 	public event Action? SessionEndCanceled;
 
 	public event Action? WakeMessageReceived;
@@ -108,6 +106,8 @@ internal sealed class OverlayWindow : IDisposable
 	public event Action<int, nint>? AppBarMessage;
 
 	public bool QuitOnDestroy { get; set; } = true;
+
+	public uint SessionEndFlags { get; private set; }
 
 	public Func<int, int, bool>? HitTest { get; set; }
 
@@ -623,15 +623,27 @@ internal sealed class OverlayWindow : IDisposable
 				PowerBroadcast?.Invoke();
 				return 1;
 			case 17u:
-				SessionEnding?.Invoke();
-				break;
+				// Answer at once; Windows delivers the end notice and flags in WM_ENDSESSION.
+				return 1;
 			case 22u:
 				if (wParam != 0)
 				{
-					SessionEnded?.Invoke();
+					SessionEndFlags = (uint)lParam;
+					try
+					{
+						SessionEnded?.Invoke();
+					}
+					finally
+					{
+						if (QuitOnDestroy)
+						{
+							Win32NativeApi.PostQuitMessage(0);
+						}
+					}
 				}
 				else
 				{
+					SessionEndFlags = 0u;
 					SessionEndCanceled?.Invoke();
 				}
 				return 0;

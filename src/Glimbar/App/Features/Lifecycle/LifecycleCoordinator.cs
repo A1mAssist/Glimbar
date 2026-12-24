@@ -33,6 +33,7 @@ using Glimbar.App.Features.Updates;
 using Glimbar.App.Features.Wallpaper;
 using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
+using Glimbar.Core.Common;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Widgets;
 using Glimbar.Platform.Graphics;
@@ -302,8 +303,13 @@ internal sealed class LifecycleCoordinator : IDisposable
 		window.Overlay.SessionEnded += () =>
 		{
 			Interlocked.Exchange(ref _sessionEnded, 1);
-			AppLogger.Log("Glimbar ends: Windows is ending the session (sign out, restart or shut down)");
+			uint flags = window.Overlay.SessionEndFlags;
+			string reason = WindowsSessionEnd.IsServicingClose(flags)
+				? "Windows is closing Glimbar for servicing (ENDSESSION_CLOSEAPP)"
+				: "Windows is ending the session (sign out, restart or shut down)";
+			AppLogger.Log($"Glimbar ends: {reason} (flags=0x{flags:X8})");
 			AppLogger.Flush();
+			RequestShutdown(reason);
 		};
 		window.Overlay.SessionEnded += SurfaceSafetyGuard.ResetRollout;
 		window.Overlay.SessionEnded += WallpaperSafetyGuard.ClearRecovery;
