@@ -198,6 +198,59 @@ internal static class ShaderSources
         }
         """;
 
+    // The same pane as LiquidGlass, with Windows' live backdrop already behind the window.
+    // It keeps the tint, the thicker rim, and the light catching the edge without sampling a capture.
+    internal const string NativeGlass = """
+        uniform float4 rect;
+        uniform float radius;
+        uniform float bend;
+        uniform float4 tint;
+        uniform float scale;
+        uniform float flare;
+        uniform float edge;
+        uniform float side;
+        uniform float2 light;
+        uniform float rimk;
+
+        float box(float2 p) {
+            float2 c = (rect.xy + rect.zw) * 0.5;
+            float2 q = abs(p - c) - (rect.zw - rect.xy) * 0.5 + radius;
+            return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+        }
+
+        float sdf(float2 p) {
+            float a = box(p);
+            if (flare <= 0.0) return a;
+            float b = side < 0.5 ? p.y - edge : (side < 1.5 ? p.x - edge : (side < 2.5 ? edge - p.x : edge - p.y));
+            float2 u = max(float2(flare - a, flare - b), 0.0);
+            return max(flare, min(a, b)) - length(u);
+        }
+
+        half4 main(float2 p) {
+            float d = sdf(p);
+            float e = 1.0;
+            float2 g = float2(sdf(p + float2(e, 0)) - sdf(p - float2(e, 0)), sdf(p + float2(0, e)) - sdf(p - float2(0, e)));
+            g = length(g) > 0.0001 ? normalize(g) : float2(0, -1);
+
+            float band = bend * 2.4;
+            float t = clamp(1.0 + d / band, 0.0, 1.0);
+            float curve = t * t * t;
+            float k = clamp(tint.a + 0.12 * curve, 0.0, 0.95);
+
+            float rim = smoothstep(-2.2 * scale, -0.2 * scale, d) * (1.0 - smoothstep(-0.2 * scale, 0.6 * scale, d));
+            float facing = 0.35 + 0.65 * clamp(dot(g, light), 0.0, 1.0);
+            float light_k = rim * facing * 0.38 * rimk;
+            float fromEdge = side < 0.5 ? p.y - rect.y : (side < 1.5 ? p.x - rect.x : (side < 2.5 ? rect.z - p.x : rect.w - p.y));
+            float top = clamp(1.0 - fromEdge / (14.0 * scale), 0.0, 1.0);
+            float light_a = light_k + 0.05 * top * top * rimk;
+
+            half a = half(clamp(k + light_a, 0.0, 1.0));
+            half3 rgb = half3(tint.rgb * k) + half3(light_a);
+            rgb = min(rgb, half3(a));
+            return half4(rgb, a);
+        }
+        """;
+
     internal const string LiquidMorph = """
         uniform float4 islandBox;   // centre x, centre y, half width, half height
         uniform float islandRadius;

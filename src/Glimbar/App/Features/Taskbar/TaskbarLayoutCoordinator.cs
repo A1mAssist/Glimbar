@@ -173,6 +173,8 @@ internal sealed class TaskbarLayoutCoordinator
 	{
 		if (ThemePalette.UsesGlassBlur(_settingsStore.Current.Surface) || _settingsStore.Current.Surface == "acrylic")
 		{
+			if (ThemePalette.UsesGlassBlur(_settingsStore.Current.Surface) && GlassBackdropUnderlay.IsSupported)
+				return false;
 			return !_cardRecorder.Active;
 		}
 		return false;

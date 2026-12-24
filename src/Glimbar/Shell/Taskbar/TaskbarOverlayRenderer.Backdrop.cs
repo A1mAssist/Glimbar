@@ -16,6 +16,7 @@ public sealed partial class TaskbarOverlayRenderer
 	private SKPath? _outline;
 	private (SKRect Bar, bool Island, float SlotsLeft, float Extra, float? Peak, float Middle) _outlineKey;
 	private readonly ChromaCpuBitmapCache<ChromaCpuBackdropKey> _chromaCpu = new();
+	private readonly NativeGlassSurfaceCache _nativeGlass = new();
 	private SKShader? _backdropShader;
 	private BackdropShaderKey? _backdropShaderKey;
 
@@ -94,6 +95,29 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private void DrawBackdrop(SKCanvas canvas, SKPath outline, SKRect raisedBar, SKRect bar)
 	{
+		if (NativeGlassBackdrop && Theme.Glass)
+		{
+			SKMatrix nativeTransform = canvas.TotalMatrix;
+			float nativeScale = MathF.Sqrt(nativeTransform.ScaleX * nativeTransform.ScaleX + nativeTransform.SkewY * nativeTransform.SkewY);
+			SKRect nativeBasePixels = nativeTransform.MapRect(bar);
+			SKRect nativeBounds = nativeTransform.MapRect(raisedBar);
+			float nativeRadius = MathF.Min(nativeBasePixels.Width, nativeBasePixels.Height) / 2f;
+			float nativeFlare = 0f;
+			float nativeEdge = 0f;
+			if (!IsIslandStyle)
+			{
+				nativeRadius = CornerRadius * nativeScale;
+				nativeFlare = MathF.Min(FlareRadius, raisedBar.Height / 2f) * nativeScale;
+				nativeEdge = ExtendPastScreenEdge(ref nativeBounds, nativeRadius);
+			}
+			IslandSide attached = IsVertical ? Edge : IslandSide.Bottom;
+			IslandSide nativeSide = IsIslandStyle ? IslandSide.Bottom : attached;
+			if (_nativeGlass.TryDraw(canvas, outline, bar, 0f, nativeBounds, nativeRadius, nativeScale,
+				Theme.Pill, nativeFlare, nativeEdge, nativeSide, 1f))
+			{
+				return;
+			}
+		}
 		if ((Theme.Glass && Backdrop != null) || Theme.Chroma != null)
 		{
 			// Glass and chroma sample in device pixels. Clip before dropping the layout transform.

@@ -16,6 +16,10 @@ internal static class LiquidGlassShader
 
 	private static bool _lensEffectFailed;
 
+	private static SKRuntimeEffect? _nativeGlassEffect;
+
+	private static bool _nativeGlassEffectFailed;
+
 	[ThreadStatic]
 	private static float[]? _rectUniforms;
 
@@ -52,6 +56,17 @@ internal static class LiquidGlassShader
 		lock (_effectLock)
 		{
 			return CreateEffect(ref _lensEffect, ref _lensEffectFailed, ShaderSources.GlassLens);
+		}
+	}
+
+	private static SKRuntimeEffect? GetNativeGlassEffect()
+	{
+		SKRuntimeEffect? effect = Volatile.Read(ref _nativeGlassEffect);
+		if (effect != null || Volatile.Read(ref _nativeGlassEffectFailed))
+			return effect;
+		lock (_effectLock)
+		{
+			return CreateEffect(ref _nativeGlassEffect, ref _nativeGlassEffectFailed, ShaderSources.NativeGlass);
 		}
 	}
 
@@ -123,6 +138,50 @@ internal static class LiquidGlassShader
 	private static float GetTintOpacity(GlassBackdrop backdrop)
 	{
 		return (0.22f + 0.36f * Math.Clamp(backdrop.Luminance, 0f, 1f)) * DisplayColorFilter.BlurLook.Tint;
+	}
+
+	internal static float NativeTintOpacity => 0.40f * DisplayColorFilter.BlurLook.Tint;
+
+	// The pane without its captured backdrop. Windows draws the blurred backdrop behind this window;
+	// this shader only keeps the glass tint and the light along its rim and attached edge.
+	public static SKShader? CreateNativeGlassShader(SKRect bounds, float radius, float scale, SKColor color, float flarePixels, float edge, IslandSide side, float rimStrength)
+	{
+		SKRuntimeEffect? effect = GetNativeGlassEffect();
+		if (effect == null)
+			return null;
+		SKRuntimeShaderBuilder builder = new SKRuntimeShaderBuilder(effect);
+		using (builder.Uniforms)
+		{
+			float[] rectUniforms = _rectUniforms ??= new float[4];
+			rectUniforms[0] = bounds.Left;
+			rectUniforms[1] = bounds.Top;
+			rectUniforms[2] = bounds.Right;
+			rectUniforms[3] = bounds.Bottom;
+			builder.Uniforms["rect"] = rectUniforms;
+			builder.Uniforms["radius"] = MathF.Min(radius, MathF.Min(bounds.Width, bounds.Height) / 2f);
+			builder.Uniforms["bend"] = 13f * scale;
+			float[] tintUniforms = _tintUniforms ??= new float[4];
+			tintUniforms[0] = color.Red / 255f;
+			tintUniforms[1] = color.Green / 255f;
+			tintUniforms[2] = color.Blue / 255f;
+			tintUniforms[3] = NativeTintOpacity;
+			builder.Uniforms["tint"] = tintUniforms;
+			builder.Uniforms["scale"] = scale;
+			builder.Uniforms["flare"] = flarePixels;
+			builder.Uniforms["edge"] = edge;
+			builder.Uniforms["side"] = (float)side;
+			float[] lightUniforms = _lightUniforms ??= new float[2];
+			(lightUniforms[0], lightUniforms[1]) = side switch
+			{
+				IslandSide.Left => (-0.85f, -0.55f),
+				IslandSide.Right => (0.85f, -0.55f),
+				IslandSide.Bottom => (0.55f, 0.85f),
+				_ => (-0.55f, -0.85f),
+			};
+			builder.Uniforms["light"] = lightUniforms;
+			builder.Uniforms["rimk"] = Math.Clamp(rimStrength, 0f, 1f);
+			return builder.Build();
+		}
 	}
 
 	private static float GetLensBend(GlassBackdrop backdrop)

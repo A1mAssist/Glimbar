@@ -373,6 +373,7 @@ internal sealed partial class IslandWindow
 			return;
 		_pendingBounds = null;
 		Overlay.SetBounds(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+		_glassUnderlay?.SetBounds(bounds.X, bounds.Y, bounds.Width, bounds.Height);
 		RefreshRate = Win32NativeApi.GetWindowRefreshRate(Overlay.Handle);
 	}
 

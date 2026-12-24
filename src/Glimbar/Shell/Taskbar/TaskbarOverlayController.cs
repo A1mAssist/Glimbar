@@ -128,6 +128,9 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 		_workAreaOverride.RestoreWorkArea();
 		_fileDropTarget?.Dispose();
 		_backdropCapture?.Dispose();
+		_overlayWindow.SetUnderlayWindow(0);
+		_glassUnderlay?.Dispose();
+		_glassUnderlay = null;
 		CaptureExclusionState.UnregisterWindow(_overlayWindow.Handle);
 		_taskbarRenderer.Dispose();
 		_renderer.Dispose();

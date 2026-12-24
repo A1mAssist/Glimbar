@@ -183,6 +183,7 @@ internal sealed partial class TaskbarOverlayController
 		_waitingForFirstFrame = false;
     _taskbarRenderer.SnapTrayChevron(false);
 		_overlayWindow.SetVisible(false);
+		_glassUnderlay?.Hide();
 		if (_backdropCapture != null)
 		{
 			_backdropCapture.SetPaused(true);
@@ -193,6 +194,7 @@ internal sealed partial class TaskbarOverlayController
 	{
 		_waitingForFirstFrame = false;
 		_overlayWindow.SetVisible(true);
+		UpdateGlassUnderlayShape();
 	}
 
 	private int GetRevealTravelPixels()

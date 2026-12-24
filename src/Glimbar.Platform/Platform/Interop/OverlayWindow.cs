@@ -29,6 +29,7 @@ internal sealed class OverlayWindow : IDisposable
 	private bool _trackingMouseLeave;
 
 	private bool _clickThrough = true;
+	private nint _underlayWindow;
 
 	public nint Handle { get; private set; }
 
@@ -230,11 +231,28 @@ internal sealed class OverlayWindow : IDisposable
 		Width = width;
 		Height = height;
 		Win32NativeApi.SetWindowPos(Handle, Win32NativeApi.TopmostWindow, x, y, width, height, 528u);
+		KeepUnderlayBelow();
 	}
 
 	public void BringToTop()
 	{
 		Win32NativeApi.SetWindowPos(Handle, Win32NativeApi.TopmostWindow, 0, 0, 0, 0, 531u);
+		KeepUnderlayBelow();
+	}
+
+	public void SetUnderlayWindow(nint underlayWindow)
+	{
+		_underlayWindow = underlayWindow;
+		KeepUnderlayBelow();
+	}
+
+	private void KeepUnderlayBelow()
+	{
+		if (_underlayWindow != 0 && Handle != 0)
+		{
+			// The underlay shares the topmost band and must stay directly under its overlay when the overlay is raised.
+			Win32NativeApi.SetWindowPos(_underlayWindow, Handle, 0, 0, 0, 0, 0x0001u | 0x0002u | 0x0010u | 0x0200u);
+		}
 	}
 
 	public void SetGlobalMouseInput(bool enabled)
@@ -426,6 +444,8 @@ internal sealed class OverlayWindow : IDisposable
 	public void SetVisible(bool visible)
 	{
 		Win32NativeApi.ShowWindow(Handle, visible ? 4 : 0);
+		if (visible)
+			KeepUnderlayBelow();
 	}
 
 	public void PostWakeMessage()
@@ -736,6 +756,7 @@ internal sealed class OverlayWindow : IDisposable
 
 	public void Dispose()
 	{
+		_underlayWindow = 0;
 		SetGlobalMouseInput(false);
 		if (Handle != 0)
 		{

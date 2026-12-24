@@ -26,6 +26,7 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 	public IslandSide Edge { get; set; } = IslandSide.Bottom;
 	public float BarLength { get; set; }
 	public GlassBackdrop? Backdrop { get; set; }
+	public bool NativeGlassBackdrop { get; set; }
 
 	private float _renderScale = 1f;
 	private readonly SKPaint _iconPaint = new() { IsAntialias = false };
@@ -41,7 +42,7 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 		? new SKColor(28, 28, 30, (byte)(_hasChroma ? 216 : 160))
 		: SKColors.White.WithAlpha((byte)(_hasChroma ? 216 : 180));
 
-	public bool CanUseDisplayPixelGeometry() => Theme.Pill.Alpha == byte.MaxValue || (Theme.Glass && Backdrop is not null);
+	public bool CanUseDisplayPixelGeometry() => Theme.Pill.Alpha == byte.MaxValue || (Theme.Glass && (NativeGlassBackdrop || Backdrop is not null));
 
 	private readonly ref struct CanvasState(SKCanvas canvas)
 	{
@@ -119,6 +120,7 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 		DisposeStaticFrame();
 		DisposeGarlandSnapshots();
 		DisposeBackdropShader();
+		_nativeGlass.Dispose();
 		DisposeQuickSlotCache();
 		_chromaCpu.Dispose();
 		_outline?.Dispose();

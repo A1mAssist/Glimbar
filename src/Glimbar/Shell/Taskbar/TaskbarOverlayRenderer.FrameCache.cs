@@ -26,6 +26,7 @@ public sealed partial class TaskbarOverlayRenderer
 	private string _staticThemeName = "";
 	private SKColor _staticPill;
 	private bool _staticGlass;
+	private bool _staticNativeGlass;
 	private SKColor _staticAccent;
 	private SKColor? _staticThemeEdge;
 	private IslandSide _staticEdge;
@@ -86,7 +87,7 @@ public sealed partial class TaskbarOverlayRenderer
 			_staticDpiScale != dpiScale || _staticLayoutWidth != layoutWidth || _staticLayoutHeight != layoutHeight ||
 			_staticBarWidth != barWidth || _staticLeft != left || _staticTop != top || _staticWidth != width ||
 			_staticHeight != height || !ReferenceEquals(_staticLayout, layout) ||
-			_staticThemeName != Theme.Name || _staticPill != Theme.Pill || _staticGlass != Theme.Glass ||
+			_staticThemeName != Theme.Name || _staticPill != Theme.Pill || _staticGlass != Theme.Glass || _staticNativeGlass != NativeGlassBackdrop ||
 			_staticAccent != Theme.Accent || _staticThemeEdge != Theme.Edge || _staticEdge != Edge ||
 			_staticIslandStyle != IsIslandStyle || _staticLightSurface != _lightSurface ||
 			!ReferenceEquals(_staticApps, scene.Apps) ||
@@ -218,6 +219,7 @@ public sealed partial class TaskbarOverlayRenderer
 		_staticThemeName = Theme.Name;
 		_staticPill = Theme.Pill;
 		_staticGlass = Theme.Glass;
+		_staticNativeGlass = NativeGlassBackdrop;
 		_staticAccent = Theme.Accent;
 		_staticThemeEdge = Theme.Edge;
 		_staticEdge = Edge;

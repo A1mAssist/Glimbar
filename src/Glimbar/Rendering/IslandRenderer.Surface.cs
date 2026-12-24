@@ -20,25 +20,30 @@ public sealed partial class IslandRenderer
 	}
 
 	public bool UseDisplayPixelGeometry => !_clearSurface &&
-		(Theme.Pill.Alpha == byte.MaxValue || Theme.Glass && (IslandBackdrop != null || UseSlimSurface));
+		(Theme.Pill.Alpha == byte.MaxValue || Theme.Glass && (NativeGlassBackdrop || IslandBackdrop != null || UseSlimSurface));
 
 	private float GetGlassEdgeStrength(SKRect bounds)
 	{
 		return Math.Clamp(((IsSideDocked() ? bounds.Width : bounds.Height) - 4f) / 16f, 0.2f, 1f);
 	}
 
-	private readonly IslandGlassSurfaceCache _glassSurfaces = new();
+	private readonly IslandGlassSurfaceSet _glassSurfaces = new();
+
+	public bool NativeGlassBackdrop { get; set; }
 
 	private bool TryDrawLiquidGlassSurface(SKCanvas canvas, SKPath? path, SKRect bounds, float radius, float flare)
 	{
+		var (deviceBounds, scale, radiusPixels, flarePixels, edge) = GetSurfaceShaderGeometry(canvas, bounds, radius, flare);
+		float rimStrength = GetGlassEdgeStrength(bounds) * (IsSideDocked() ? 0.5f : 1f);
+		if (NativeGlassBackdrop)
+			return _glassSurfaces.TryDrawNative(canvas, path, bounds, radius, deviceBounds, radiusPixels, scale,
+				Theme.Pill, flarePixels, edge, Side, rimStrength, companion: false);
 		GlassBackdrop? backdrop = IslandBackdrop;
 		if (backdrop is null)
 		{
 			ResetGlassSurfaceShader();
 			return false;
 		}
-		var (deviceBounds, scale, radiusPixels, flarePixels, edge) = GetSurfaceShaderGeometry(canvas, bounds, radius, flare);
-		float rimStrength = GetGlassEdgeStrength(bounds) * (IsSideDocked() ? 0.5f : 1f);
 		SKShader? shader = _glassSurfaces.GetOrCreateShader(backdrop, deviceBounds, radiusPixels, scale,
 			Theme.Pill, WindowOrigin, flarePixels, edge, Side, rimStrength);
 		if (shader != null && _glassSurfaces.TryDrawSnapshot(canvas, path, bounds, radius))

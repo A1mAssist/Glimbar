@@ -209,6 +209,7 @@ internal sealed partial class IslandWindow : IDisposable
 			Overlay.SetVisible(true);
 		}
 		Overlay.BringToTop();
+		UpdateGlassUnderlayShape();
 		NeedsRedraw = true;
 	}
 
@@ -220,17 +221,24 @@ internal sealed partial class IslandWindow : IDisposable
 		{
 			_overlayShown = false;
 			Overlay.SetVisible(false);
+			_glassUnderlay?.Hide();
 		}
 	}
 
-	public void SetExcludedFromCapture(bool excluded) =>
+	public void SetExcludedFromCapture(bool excluded)
+	{
 		Win32NativeApi.SetWindowDisplayAffinity(Overlay.Handle, excluded ? 0x11u : 0u);
+		_glassUnderlay?.SyncCaptureExclusion(Overlay.Handle);
+	}
 
 	public void Dispose()
 	{
 		_windowControls.Dispose();
 		_acrylic?.Dispose();
 		_acrylic = null;
+		Overlay.SetUnderlayWindow(0);
+		_glassUnderlay?.Dispose();
+		_glassUnderlay = null;
 		_glassCapture?.Dispose();
 		_glassCapture = null;
 		ForegroundWatcher.Dispose();

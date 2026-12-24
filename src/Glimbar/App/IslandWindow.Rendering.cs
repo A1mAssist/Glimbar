@@ -15,6 +15,7 @@ internal sealed partial class IslandWindow
 	private const int DeviceRetryDelayMs = 1000;
 	private const int FrameFailureLimit = 120;
 	private AcrylicWindowTarget? _acrylic;
+	private GlassBackdropUnderlay? _glassUnderlay;
 	private ScreenCaptureService? _glassCapture;
 	private (int X, int Y, int W, int H)? _glassCrop;
 	private bool _glassCropSet;
@@ -50,6 +51,55 @@ internal sealed partial class IslandWindow
 	{
 		if (_glassCaptureWanted)
 			UpdateGlassCapture(true, _glassCaptureTargetFps, _glassCapturePaused, _glassCaptureProfile, _glassCaptureOnBattery);
+	}
+
+	private static SKRect ToGlassPixels(SKRect bounds, float scale) =>
+		new(bounds.Left * scale, bounds.Top * scale, bounds.Right * scale, bounds.Bottom * scale);
+
+	private void EnsureGlassBackdropMode()
+	{
+		bool wants = GlassBackdropUnderlay.IsSupported && ThemePalette.UsesGlassBlur(Renderer.Theme.Name);
+		if (wants && _glassUnderlay == null && Overlay.Handle != 0)
+		{
+			_glassUnderlay = GlassBackdropUnderlay.TryCreate(Overlay.Handle);
+			if (_glassUnderlay != null)
+			{
+				_glassUnderlay.SetBounds(_leftPx, _topPx, _widthPx, _heightPx);
+				_glassUnderlay.SyncCaptureExclusion(Overlay.Handle);
+				Overlay.SetUnderlayWindow(_glassUnderlay.Handle);
+				Renderer.NativeGlassBackdrop = true;
+				AppLogger.Log("Glass: Windows draws the live blurred backdrop under the island");
+			}
+			else
+			{
+				Renderer.NativeGlassBackdrop = false;
+			}
+		}
+		else if (!wants && _glassUnderlay != null)
+		{
+			Overlay.SetUnderlayWindow(0);
+			_glassUnderlay.Dispose();
+			_glassUnderlay = null;
+			Renderer.NativeGlassBackdrop = false;
+		}
+	}
+
+	private void UpdateGlassUnderlayShape()
+	{
+		if (_glassUnderlay == null)
+			return;
+		var (rect, radius, notch, visible) = Renderer.GetWindowShape(PanelController, StageWidth);
+		SKRect mainPixels = ToGlassPixels(rect, Scale);
+		bool companionVisible = Renderer.TryGetCompanionWindowShape(out SKRect companion, out float companionRadius, out float companionOpacity);
+		Span<GlassBackdropShape> shapes = stackalloc GlassBackdropShape[2];
+		int count = 0;
+		shapes[count++] = GlassBackdropShape.RoundedRect(mainPixels, radius * Scale,
+			visible && !IsHidden && _overlayShown ? PanelController.Presence : 0f);
+		if (companionVisible && !IsHidden && _overlayShown)
+		{
+			shapes[count++] = GlassBackdropShape.RoundedRect(ToGlassPixels(companion, Scale), companionRadius * Scale, companionOpacity);
+		}
+		_glassUnderlay.UpdateShapes(shapes[..count]);
 	}
 
 	public void SetBackdropFrozen(bool frozen)
@@ -216,6 +266,7 @@ internal sealed partial class IslandWindow
 	public void RenderFrame(Action<SKCanvas> draw)
 	{
 		NeedsRedraw = false;
+		EnsureGlassBackdropMode();
 		using var frame = AcquireBackdropFrame();
 		long now = Environment.TickCount64;
 		if (HasGlassCapture)
@@ -236,6 +287,7 @@ internal sealed partial class IslandWindow
 			if (_pendingBounds.HasValue && now - _resizeRequestedAtMs > ResizeTimeoutMs)
 				ApplyPendingBounds();
 			PresentFrame(draw);
+			UpdateGlassUnderlayShape();
 		}
 		finally
 		{

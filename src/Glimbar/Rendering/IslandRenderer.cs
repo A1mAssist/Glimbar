@@ -526,11 +526,14 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		DrawNotificationHud(canvas, bounds, opacity, hud);
 	bool IIslandPaintContext.TryDrawUncachedGlassSurface(SKCanvas canvas, SKPath path, SKRect bounds, float radius)
 	{
+		var (deviceBounds, scale, radiusPixels, flarePixels, edge) = GetSurfaceShaderGeometry(canvas, bounds, radius, 0f);
+		float rimStrength = GetGlassEdgeStrength(bounds) * (IsSideDocked() ? 0.5f : 1f);
+		if (NativeGlassBackdrop)
+			return _glassSurfaces.TryDrawNative(canvas, path, bounds, radius, deviceBounds, radiusPixels, scale,
+				Theme.Pill, flarePixels, edge, Side, rimStrength, companion: true);
 		GlassBackdrop? backdrop = IslandBackdrop;
 		if (backdrop is null)
 			return false;
-		var (deviceBounds, scale, radiusPixels, flarePixels, edge) = GetSurfaceShaderGeometry(canvas, bounds, radius, 0f);
-		float rimStrength = GetGlassEdgeStrength(bounds) * (IsSideDocked() ? 0.5f : 1f);
 		using SKShader? shader = LiquidGlassShader.CreateGlassShader(backdrop, deviceBounds, radiusPixels, scale,
 			Theme.Pill, WindowOrigin, flarePixels, edge, Side, rimStrength);
 		return shader != null && DrawShaderPath(canvas, path, bounds, radius, shader, deviceBounds, flarePixels);

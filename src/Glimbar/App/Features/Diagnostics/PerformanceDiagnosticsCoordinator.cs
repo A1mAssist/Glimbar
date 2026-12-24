@@ -171,7 +171,7 @@ internal sealed class PerformanceDiagnosticsCoordinator
 	}
 
 	private bool ShouldCaptureIslandGlass() =>
-		ThemePalette.UsesGlassBlur(_settings.Surface) && !_cardRecorder.Active;
+		ThemePalette.UsesGlassBlur(_settings.Surface) && !GlassBackdropUnderlay.IsSupported && !_cardRecorder.Active;
 
 	internal void DetectOverlayModules(double nowSeconds)
 	{

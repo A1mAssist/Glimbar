@@ -108,11 +108,13 @@ internal sealed partial class TaskbarOverlayController
 		}
 		_overlayWindow.SetBounds(_windowLeft, _windowTop, GetWindowWidthPixels(), GetWindowHeightPixels());
 		_backdropCapture?.SetBounds(_windowLeft, _windowTop, GetWindowWidthPixels(), GetWindowHeightPixels());
+		SyncGlassUnderlayBounds();
 	}
 
 	public void UpdateOverlayBounds()
 	{
 		_overlayWindow.SetBounds(_windowLeft, _windowTop, GetWindowWidthPixels(), GetWindowHeightPixels());
+		SyncGlassUnderlayBounds();
 		NeedsRedraw = true;
 	}
 
