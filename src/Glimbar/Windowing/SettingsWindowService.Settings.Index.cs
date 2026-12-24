@@ -131,6 +131,8 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.WindowPreviews);
 		Add(Labels.TaskbarNumberKeys);
 		Add(Labels.TaskbarStyle);
+		Add(Labels.TaskbarScale);
+		Add(Labels.TaskbarIconScale);
 		Add(Labels.TaskbarPosition);
 		Add(Labels.KeyboardLanguage);
 		Add(Labels.TaskbarMediaControls);

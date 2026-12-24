@@ -207,7 +207,8 @@ internal sealed class TaskbarOverlayHost : IDisposable
 			_taskbarTopmost = _taskbarLayout.UsesIslandTaskbarStyle();
 			_taskbarSide = _taskbarLayout.Side;
 			_taskbarPosition = _settings.Position;
-			overlay.InitializeOverlay(primaryMonitor, _settings.TaskbarAutoHide, _taskbarTopmost, _taskbarSide, _taskbarLayout.GetSideReservedHeight(primaryMonitor, _taskbarSide));
+			overlay.InitializeOverlay(primaryMonitor, _settings.TaskbarAutoHide, _taskbarTopmost, _taskbarSide,
+				_taskbarLayout.GetSideReservedHeight(primaryMonitor, _taskbarSide), _settings.TaskbarScale, _settings.TaskbarIconScale);
 			overlay.TaskbarRenderer.Theme = ThemePalette.Resolve(_cardRecorder.ResolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom);
 			WireOverlay(overlay, primary: true);
 			_lastTaskbarGuardHandle = TaskbarGuard.GetPrimaryTaskbarHandle();
@@ -226,7 +227,9 @@ internal sealed class TaskbarOverlayHost : IDisposable
 				_networkStatusMonitor = new NetworkStatusMonitor();
 				_networkStatusMonitor.NetworkChanged += _invalidateIsland;
 			}
-			(_taskbarShellHost = GetOrCreateTaskbarShellHost((int)MathF.Round(24f * overlay.DpiScale))).SetTrayPlacement(overlay.StripScreenBounds, overlay.IslandSide);
+			// These caches also feed tray and preview artwork, so shrinking app icons keeps at least baseline resolution.
+			int iconSize = (int)MathF.Round(24f * overlay.RenderScale * MathF.Max(1f, overlay.TaskbarIconScalePercent / 100f));
+			(_taskbarShellHost = GetOrCreateTaskbarShellHost(iconSize)).SetTrayPlacement(overlay.StripScreenBounds, overlay.IslandSide);
 			_taskbarScenes.Inputs = null;
 			AppLogger.Log("Taskbar: Glimbar's taskbar is up");
 		}
@@ -295,7 +298,8 @@ internal sealed class TaskbarOverlayHost : IDisposable
 			};
 			try
 			{
-				overlay.InitializeOverlay(monitor, _settings.TaskbarAutoHide, _taskbarTopmost, _taskbarSide, _taskbarLayout.GetSideReservedHeight(monitor, _taskbarSide));
+				overlay.InitializeOverlay(monitor, _settings.TaskbarAutoHide, _taskbarTopmost, _taskbarSide,
+					_taskbarLayout.GetSideReservedHeight(monitor, _taskbarSide), _settings.TaskbarScale, _settings.TaskbarIconScale);
 				overlay.TaskbarRenderer.Theme = ThemePalette.Resolve(_cardRecorder.ResolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom);
 				WireOverlay(overlay, primary: false);
 				overlay.RefreshAppBar();
@@ -405,7 +409,9 @@ internal sealed class TaskbarOverlayHost : IDisposable
 			return true;
 		return _primaryTaskbarOverlay != null &&
 			(_taskbarAllMonitorsEnabled != _settings.TaskbarEveryScreen || _taskbarTopmost != _taskbarLayout.UsesIslandTaskbarStyle() ||
-			 _taskbarSide != _taskbarLayout.Side || (_taskbarSide != IslandSide.Bottom && _taskbarPosition != _settings.Position));
+			 _taskbarSide != _taskbarLayout.Side || (_taskbarSide != IslandSide.Bottom && _taskbarPosition != _settings.Position) ||
+			 _primaryTaskbarOverlay.TaskbarScalePercent != AppSettings.NormalizeTaskbarScale(_settings.TaskbarScale) ||
+			 _primaryTaskbarOverlay.TaskbarIconScalePercent != AppSettings.NormalizeTaskbarIconScale(_settings.TaskbarIconScale));
 	}
 
 	private bool ShouldReduceTaskbarMotion() => _islandWindows.Count > 0 && _islandWindows[0].PanelController.ReduceMotion;

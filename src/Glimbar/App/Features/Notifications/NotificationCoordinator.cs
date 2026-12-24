@@ -103,6 +103,8 @@ internal sealed partial class NotificationCoordinator : IDisposable
 
 	private bool AllIslandsHidden() => _islandWindows.Count == 0 || _islandWindows.All(window => window.IsHidden);
 
+	private bool AnyNormalIslandVisible() => _islandWindows.Any(window => !window.IsHidden && !window.IsFullscreenHudOnly);
+
 	internal NoticeEntry? SelectedNotice => _selectedNotice;
 
 	internal IReadOnlyDictionary<string, int> NoticeFronts => _noticeGroups.Positions;
@@ -135,11 +137,12 @@ internal sealed partial class NotificationCoordinator : IDisposable
 	internal void Enqueue(NotificationItem notification, Action? onClick = null) =>
 		_noticeQueue.Enqueue(notification, onClick);
 
-	internal void EnqueueHudNotice(NotificationItem notification, Action? onClick, bool stacks = true)
+	internal bool EnqueueHudNotice(NotificationItem notification, Action? onClick, bool stacks = true)
 	{
-		if (AllIslandsHidden())
-			return;
+		if (!AnyNormalIslandVisible() && !_display.CanRevealFullscreenHud(HudKind.Notification, notification.Source))
+			return false;
 		_pendingHudNotices.Enqueue(new HudNotice(notification, onClick, stacks));
+		return true;
 	}
 
 	internal void Publish(NotificationItem notification, Action? onClick, float seconds, bool stacks = true)
@@ -147,9 +150,8 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		// Same SourceKey means this notice is only being refreshed in place: keep its place and do not pop again.
 		if (!_noticeQueue.Upsert(notification, onClick))
 			return;
-		if (AllIslandsHidden())
+		if (!EnqueueHudNotice(notification, onClick, stacks))
 			return;
-		EnqueueHudNotice(notification, onClick, stacks);
 		_hud.Show(HudKind.Notification, seconds, "");
 	}
 
@@ -401,12 +403,12 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		TickWindowsNotifications();
 		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
 		bool wokeSnoozed = false;
-		bool canShowHud = !AllIslandsHidden();
+		bool islandsVisible = AnyNormalIslandVisible();
 		foreach (NoticeEntry entry in _noticeQueue.Snapshot)
 		{
 			if (entry.SnoozedUntilSeconds is not { } until || until > now)
 				continue;
-			if (!canShowHud)
+			if (!islandsVisible && !_display.CanRevealFullscreenHud(HudKind.Notification, entry.Item.Source))
 				continue;
 			entry.SnoozedUntilSeconds = null;
 			entry.Actions = null;
@@ -416,7 +418,6 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		if (wokeSnoozed)
 		{
 			_noticeQueue.Refresh();
-			_hud.Show(HudKind.Notification, _hudSeconds, "");
 		}
 		double sinceLast = now - _lastHudNoticeArrivalAt;
 		if (_pendingHudNotices.IsEmpty)
@@ -439,6 +440,11 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		}
 		_lastHudNoticeArrivalAt = now;
 		_hudWheelRemainder = 0;
+		if (wokeSnoozed)
+		{
+			NotificationSourceKind source = Volatile.Read(in _visibleHudNotices).Current?.Item.Source ?? NotificationSourceKind.Internal;
+			_hud.ShowAlert(HudKind.Notification, _hudSeconds, source);
+		}
 	}
 
 	internal void DisposeRetiredIcons() =>

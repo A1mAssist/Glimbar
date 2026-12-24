@@ -106,7 +106,7 @@ internal sealed partial class TaskbarOverlayController
 
 	private SKMatrix GetGlassPixelMatrix(float dx, float dy)
 	{
-		float dpi = DpiScale;
+		float dpi = RenderScale;
 		return _side switch
 		{
 			IslandSide.Left => new SKMatrix(0f, -dpi, _overlayDepthPixels + dx, dpi, 0f, dy, 0f, 0f, 1f),
@@ -197,8 +197,8 @@ internal sealed partial class TaskbarOverlayController
 		}
 		SKRect bounds = GetBarBounds();
 		int blurPadding = (int)MathF.Ceiling(3f * DisplayColorFilter.BlurLook.Sigma);
-		SKRectI crop = ToScreenBounds(new SKRect((int)(bounds.Left * DpiScale), (int)(bounds.Top * DpiScale), (int)MathF.Ceiling(bounds.Right * DpiScale), _overlayDepthPixels));
-		return RectClip.ExpandAndClip((Left: crop.Left, Top: crop.Top, Right: crop.Right, Bottom: crop.Bottom), (X: _windowLeft, Y: _windowTop, W: GetWindowWidthPixels(), H: GetWindowHeightPixels()), (int)MathF.Ceiling(BackdropPaddingDip * DpiScale) + blurPadding, blurPadding + 2);
+		SKRectI crop = ToScreenBounds(new SKRect((int)(bounds.Left * RenderScale), (int)(bounds.Top * RenderScale), (int)MathF.Ceiling(bounds.Right * RenderScale), _overlayDepthPixels));
+		return RectClip.ExpandAndClip((Left: crop.Left, Top: crop.Top, Right: crop.Right, Bottom: crop.Bottom), (X: _windowLeft, Y: _windowTop, W: GetWindowWidthPixels(), H: GetWindowHeightPixels()), (int)MathF.Ceiling(BackdropPaddingDip * RenderScale) + blurPadding, blurPadding + 2);
 	}
 
 	private void SaveGlassBackdrop(GlassBackdrop? backdrop)
@@ -387,7 +387,7 @@ internal sealed partial class TaskbarOverlayController
 				}
 				canvas.Concat(TaskbarOverlayRenderer.GetEdgeTransform(_side));
 			}
-			_taskbarRenderer.DrawTaskbar(canvas, DpiScale, GetLayoutWidth(), GetLayoutHeight(), scene, _layout, _slotAnimation.Width, pointer, clear: false);
+			_taskbarRenderer.DrawTaskbar(canvas, RenderScale, GetLayoutWidth(), GetLayoutHeight(), scene, _layout, _slotAnimation.Width, pointer, clear: false);
 		}
 		finally
 		{
@@ -411,7 +411,7 @@ internal sealed partial class TaskbarOverlayController
 			return 0f;
 		}
 		PlacedSlot placedSlot = _layout.Slots[_hoveredSlotIndex];
-		float originX = TaskbarOverlayRenderer.GetSlotOriginX(GetLayoutWidth(), _layout, DpiScale);
+		float originX = TaskbarOverlayRenderer.GetSlotOriginX(GetLayoutWidth(), _layout, RenderScale);
 		DockSwell? dockSwell = GetDockSwell();
 		if (dockSwell is null)
 		{

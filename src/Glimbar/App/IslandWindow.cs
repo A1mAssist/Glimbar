@@ -15,6 +15,7 @@ internal sealed partial class IslandWindow : IDisposable
 {
 	private readonly IslandMetrics _metrics;
 	private bool _hiddenByPlacement;
+	private bool _fullscreenHudOnly;
 	private bool _snapSuppressed;
 	private bool _overlayShown = true;
 	private volatile bool _topmostCheckRequested;
@@ -34,6 +35,7 @@ internal sealed partial class IslandWindow : IDisposable
 	public bool IsPrimary { get; }
 	public bool IsHidden { get; private set; }
 	public bool IsSnapSuppressed => _snapSuppressed;
+	public bool IsFullscreenHudOnly => _fullscreenHudOnly;
 	public bool IsFullscreenOrGame { get; set; }
 	public double RefreshRate { get; private set; } = 60;
 	public volatile Occlusion CurrentOcclusion;
@@ -146,6 +148,23 @@ internal sealed partial class IslandWindow : IDisposable
 		RefreshGlassCaptureState();
 	}
 
+	public void SetFullscreenHudOnly(bool hudOnly)
+	{
+		if (_fullscreenHudOnly == hudOnly)
+			return;
+
+		_fullscreenHudOnly = hudOnly;
+		PanelController.SetFullscreenHudOnly(hudOnly);
+		if (hudOnly)
+		{
+			_hover.Cancel("a full-screen game is covering the island");
+			_pointerOnSurface = false;
+			Overlay.SetClickThrough(true);
+			if (_hiddenByPlacement)
+				PanelController.SnapToTargets();
+		}
+	}
+
 	// Windows' snap flyout sits right over the island while a window is dragged to the top.
 	// Step aside smoothly instead of toggling the whole overlay off and on.
 	public void SetSnapSuppressed(bool suppressed)
@@ -188,6 +207,12 @@ internal sealed partial class IslandWindow : IDisposable
 		if (MathF.Abs(PanelController.Presence - before) > 0.0001f)
 			NeedsRedraw = true;
 		SettlePresentation();
+		if (_fullscreenHudOnly && PanelController.Mode != IslandMode.Hud && PanelController.HudProgress <= 0.001f)
+		{
+			SetFullscreenHudOnly(false);
+			PanelController.SnapToTargets();
+			SetHidden(true);
+		}
 	}
 
 	private void TryPresentOverlay()

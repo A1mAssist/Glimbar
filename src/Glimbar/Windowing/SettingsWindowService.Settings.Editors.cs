@@ -207,13 +207,14 @@ internal sealed partial class SettingsWindowService
 		StartFeedbackTimer(resetTimer);
 	}
 
-	private Grid BuildSliderRow(SettingText setting, int value, int minimum, int maximum, Action<int> onChanged, string suffix = "")
-		=> BuildSliderRow(setting, value, minimum, maximum, onChanged, out _, suffix);
+	private Grid BuildSliderRow(SettingText setting, int value, int minimum, int maximum, Action<int> onChanged,
+		string suffix = "", int step = 1)
+		=> BuildSliderRow(setting, value, minimum, maximum, onChanged, out _, suffix, step: step);
 
 	private Grid BuildSliderRow(SettingText setting, int value, int minimum, int maximum, Action<int> onChanged,
-		out Action<int> displayValue, string suffix = "", bool commitBeforeRefresh = false)
+		out Action<int> displayValue, string suffix = "", bool commitBeforeRefresh = false, int step = 1)
 	{
-		CompactSlider slider = new CompactSlider(value, minimum, maximum, _themeService.CompactSliderTheme)
+		CompactSlider slider = new CompactSlider(value, minimum, maximum, _themeService.CompactSliderTheme, step)
 		{
 			VerticalAlignment = VerticalAlignment.Center
 		};

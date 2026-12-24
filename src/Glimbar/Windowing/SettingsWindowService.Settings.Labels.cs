@@ -184,6 +184,10 @@ internal sealed partial class SettingsWindowService
 			"Turn this off if another app uses these keys; they then behave as before.");
 		public static readonly SettingText TaskbarStyle = new("Style",
 			"Choose a bottom Notch or a floating Island taskbar.");
+		public static readonly SettingText TaskbarScale = new("Taskbar scale",
+			"Scale the taskbar, icons, labels and spacing together.");
+		public static readonly SettingText TaskbarIconScale = new("Icon proportion",
+			"Change the size of Start, Launchpad and app icons without changing the taskbar height.");
 		public static readonly SettingText TaskbarPosition = new("Position",
 			"Place the taskbar on the bottom, left or right edge.");
 		public static readonly SettingText KeyboardLanguage = new("Keyboard language",
@@ -231,7 +235,7 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText ClockTimes = new("Clock times",
 			"Show notification clock times instead of elapsed time.");
 		public static readonly SettingText NotificationsInFullscreen = new("Show notifications in full screen",
-			"Let notifications and new-message alerts pop over full-screen apps. When off, they still go to the island and its notification list but stay quiet.");
+			"Let notifications, reminders and timer alerts pop over full-screen apps. When off, they stay quiet.");
 		public static readonly SettingText WindowsNotificationMirror = new("Show Windows notifications on the island",
 			"Show notifications from Windows apps on the island and in its notification list. Use the app list below to mute any app.",
 			"Only read after you allow notification access in Windows. Nothing is saved to disk or sent anywhere.");

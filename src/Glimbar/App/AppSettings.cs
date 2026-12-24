@@ -22,6 +22,14 @@ public sealed partial record AppSettings
 	public const int MaxOpenSize = 130;
 	public const int MinLaunchpadIconSize = 70;
 	public const int MaxLaunchpadIconSize = 130;
+	public const int MinTaskbarScale = 85;
+	public const int MaxTaskbarScale = 125;
+	public const int TaskbarScaleStep = 5;
+	public const int DefaultTaskbarScale = 100;
+	public const int MinTaskbarIconScale = 75;
+	public const int MaxTaskbarIconScale = 125;
+	public const int TaskbarIconScaleStep = 5;
+	public const int DefaultTaskbarIconScale = 100;
 	public const int DefaultTopGap = 6;
 	public const int MinTopGap = 0;
 	public const int MaxTopGap = 60;
@@ -133,6 +141,8 @@ public sealed partial record AppSettings
 	public bool TaskbarDock { get; set; } = true;
 	public bool TaskbarTrayDock { get; set; } = true;
 	public bool TaskbarNumberKeys { get; set; } = true;
+	public int TaskbarScale { get; set; } = DefaultTaskbarScale;
+	public int TaskbarIconScale { get; set; } = DefaultTaskbarIconScale;
 	public int TaskbarDockSize { get; set; } = 140;
 	public bool TaskbarPreviews { get; set; } = true;
 	public bool TaskbarMediaControls { get; set; } = true;
@@ -156,6 +166,19 @@ public sealed partial record AppSettings
 	public bool TaskbarAllTrayIcons { get; set; }
 	public bool TaskbarInputLanguage { get; set; } = true;
 	public IReadOnlyList<string>? TaskbarWindowsPins { get; set; }
+
+	public static int NormalizeTaskbarScale(int value) =>
+		NormalizeTaskbarStep(value, MinTaskbarScale, MaxTaskbarScale, TaskbarScaleStep);
+
+	public static int NormalizeTaskbarIconScale(int value) =>
+		NormalizeTaskbarStep(value, MinTaskbarIconScale, MaxTaskbarIconScale, TaskbarIconScaleStep);
+
+	private static int NormalizeTaskbarStep(int value, int minimum, int maximum, int step)
+	{
+		double steps = Math.Round(((double)value - minimum) / step);
+		double snapped = minimum + steps * step;
+		return (int)Math.Clamp(snapped, minimum, maximum);
+	}
 
 	// Display, interaction and media
 	public string Monitor { get; set; } = "";

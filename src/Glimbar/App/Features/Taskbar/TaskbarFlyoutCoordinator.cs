@@ -134,7 +134,7 @@ internal sealed class TaskbarFlyoutCoordinator
 	{
     if (_taskbarOverlays.ActiveOverlay is not { } bar) return;
 		var sources = BuildTrayFlyoutSources(bar, scene);
-		ShowIconFlyout(bar, press, IconFlyoutKind.TrayIcons, sources, 16f, click =>
+		ShowIconFlyout(bar, press, IconFlyoutKind.TrayIcons, sources, 16f * bar.TaskbarScalePercent / 100f, click =>
 		{
 			var button = click.RightButton ? MouseButton.Right : MouseButton.Left;
 			var cell = click.Cell;
@@ -165,7 +165,8 @@ internal sealed class TaskbarFlyoutCoordinator
 	{
     if (_taskbarOverlays.ActiveOverlay is not { } bar) return;
     var owner = _taskbarInput.GetTaskbarWindowHandle();
-		ShowIconFlyout(bar, press, IconFlyoutKind.Apps, BuildAppFlyoutSources(bar, scene), 24f, click =>
+		float iconScale = 24f * bar.TaskbarScalePercent / 100f * bar.TaskbarIconScalePercent / 100f;
+		ShowIconFlyout(bar, press, IconFlyoutKind.Apps, BuildAppFlyoutSources(bar, scene), iconScale, click =>
 		{
       if (click.Down || _taskbarScenes.GetScene(bar) is not { } current) return;
       int index = TaskbarPreviewCoordinator.IndexOfTaskbarApp(current, click.Key);
@@ -198,7 +199,7 @@ internal sealed class TaskbarFlyoutCoordinator
 
 	private static List<FlyoutIcon> BuildFlyoutIcons(TaskbarOverlayController bar, IconFlyoutKind kind, IReadOnlyList<FlyoutSource> sources)
 	{
-		int traySize = (int)MathF.Round(16f * bar.DpiScale);
+		int traySize = (int)MathF.Round(16f * bar.RenderScale);
 		return sources.Select(source => CreateFlyoutIcon(source, kind, traySize)).ToList();
 	}
 

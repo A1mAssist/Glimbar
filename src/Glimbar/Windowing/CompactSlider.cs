@@ -15,12 +15,13 @@ internal sealed class CompactSlider : FrameworkElement
 	private const double TrackHeight = 5.0;
 
 	private const double ThumbRadius = 9.0;
-	private const int SmallStep = 1;
 	private const int LargeStep = 10;
 
 	private readonly int _minimum;
 
 	private readonly int _maximum;
+
+	private readonly int _step;
 
 	private int _value;
 
@@ -28,12 +29,13 @@ internal sealed class CompactSlider : FrameworkElement
 
 	public event Action<int>? ValueChanged;
 
-	public CompactSlider(int value, int minimum, int maximum, CompactSliderTheme? theme = null)
+	public CompactSlider(int value, int minimum, int maximum, CompactSliderTheme? theme = null, int step = 1)
 	{
 		_theme = theme ?? CompactSliderTheme.CreateDefault();
 		_minimum = minimum;
 		_maximum = maximum;
-		_value = Math.Clamp(value, minimum, maximum);
+		_step = Math.Max(1, step);
+		_value = Snap(value);
 		Width = 170.0;
 		Height = 24.0;
 		Focusable = true;
@@ -45,7 +47,7 @@ internal sealed class CompactSlider : FrameworkElement
 		get => _value;
 		set
 		{
-			int clamped = Math.Clamp(value, _minimum, _maximum);
+			int clamped = Snap(value);
 			if (_value == clamped) return;
 			int previous = _value;
 			_value = clamped;
@@ -68,7 +70,7 @@ internal sealed class CompactSlider : FrameworkElement
 		public bool IsReadOnly => !slider.IsEnabled;
 		public double Minimum => slider._minimum;
 		public double Maximum => slider._maximum;
-		public double SmallChange => SmallStep;
+		public double SmallChange => slider._step;
 		public double LargeChange => LargeStep;
 		public double Value => slider.Value;
 
@@ -82,6 +84,13 @@ internal sealed class CompactSlider : FrameworkElement
 	}
 
 	private double TrackWidth => Math.Max(0, ActualWidth - 2 * ThumbRadius);
+
+	private int Snap(int value)
+	{
+		int clamped = Math.Clamp(value, _minimum, _maximum);
+		int steps = (int)Math.Round((double)(clamped - _minimum) / _step, MidpointRounding.AwayFromZero);
+		return Math.Clamp(_minimum + steps * _step, _minimum, _maximum);
+	}
 
 	private void SetValueFromPosition(double x)
 	{
@@ -121,7 +130,7 @@ internal sealed class CompactSlider : FrameworkElement
 
 	protected override void OnKeyDown(KeyEventArgs e)
 	{
-		int step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? LargeStep : SmallStep;
+		int step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? LargeStep : _step;
 		switch (e.Key)
 		{
 			case Key.Left:

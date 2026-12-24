@@ -79,12 +79,14 @@ internal sealed partial class TaskbarSurfaceHost : Border
 
 	private double ElapsedSeconds => _clock.Elapsed.TotalSeconds;
 	private bool ReduceMotion => SettingValueCoercion.CoerceBool(_settings.ReduceMotion, AccessibilitySettings.AreAnimationsDisabled());
+	private float TaskbarScale => AppSettings.NormalizeTaskbarScale(_settings.TaskbarScale) / 100f;
+	private float TaskbarIconScale => AppSettings.NormalizeTaskbarIconScale(_settings.TaskbarIconScale) / 100f;
 
 	public TaskbarSurfaceHost(AppSettings settings, Brush borderBrush)
 	{
 		_settings = settings;
 		_theme = ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom);
-		Height = ResolvePreviewHeight(settings.TaskbarPosition);
+		Height = ResolvePreviewHeight(settings.TaskbarPosition, settings.TaskbarScale);
 		CornerRadius = new CornerRadius(14);
 		BorderThickness = new Thickness(1);
 		BorderBrush = borderBrush;
@@ -139,9 +141,16 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		_settings = settings;
 		_theme = ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom);
 		_disabledOverlay.Visibility = settings.CustomTaskbar ? Visibility.Collapsed : Visibility.Visible;
+		int previousTaskbarScale = AppSettings.NormalizeTaskbarScale(previous.TaskbarScale);
+		int taskbarScale = AppSettings.NormalizeTaskbarScale(settings.TaskbarScale);
+		int previousIconScale = AppSettings.NormalizeTaskbarIconScale(previous.TaskbarIconScale);
+		int iconScale = AppSettings.NormalizeTaskbarIconScale(settings.TaskbarIconScale);
 		bool orientationChanged = ResolveSide(previous.TaskbarPosition) != ResolveSide(settings.TaskbarPosition) ||
 			ResolveIslandStyle(previous.TaskbarStyle) != ResolveIslandStyle(settings.TaskbarStyle);
-		if (orientationChanged) Height = ResolvePreviewHeight(settings.TaskbarPosition);
+		bool scaleChanged = previousTaskbarScale != taskbarScale;
+		bool iconScaleChanged = previousIconScale != iconScale;
+		if (orientationChanged || (scaleChanged && ResolveSide(settings.TaskbarPosition) != IslandSide.Bottom))
+			Height = ResolvePreviewHeight(settings.TaskbarPosition, taskbarScale);
 		bool reduceMotion = SettingValueCoercion.CoerceBool(settings.ReduceMotion, AccessibilitySettings.AreAnimationsDisabled());
 		if (!settings.CustomTaskbar || !settings.TaskbarDock || reduceMotion)
 		{
@@ -153,7 +162,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 				_swellCenter = 0f;
 			}
 		}
-		if (_data != null) RebuildSceneAndLayout(orientationChanged);
+		if (_data != null) RebuildSceneAndLayout(orientationChanged || scaleChanged || iconScaleChanged);
 		if (_active)
 		{
 			if (CanDemo && !_pointerInside && double.IsNaN(_demoStartedAt)) ScheduleDemo(0.25);
@@ -272,13 +281,15 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		(float widthDip, float heightDip) = SurfaceSize();
 		renderer.Theme = _theme;
 		renderer.IsIslandStyle = ResolveIslandStyle(_settings.TaskbarStyle);
+		renderer.IconScale = TaskbarIconScale;
 		renderer.Edge = side;
 		renderer.Backdrop = _glassBackdrop;
+		float barScale = TaskbarScale;
 		if (side == IslandSide.Bottom)
 		{
 			_renderScale = 1f;
 			_verticalVirtualLength = 0f;
-			renderer.BarLength = widthDip;
+			renderer.BarLength = widthDip / barScale;
 		}
 		else
 		{
@@ -286,7 +297,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 			renderer.BarLength = 0f;
 			TaskbarArrangement natural = renderer.BuildArrangement(_scene);
 			_verticalVirtualLength = ResolveVerticalVirtualLength(natural.Width);
-			_renderScale = Math.Clamp(heightDip / _verticalVirtualLength, 0.25f, 1f);
+			_renderScale = Math.Clamp(heightDip / (_verticalVirtualLength * barScale), 0.25f, 1f);
 			renderer.BarLength = _verticalVirtualLength;
 		}
 		_layout = renderer.BuildArrangement(_scene);
@@ -311,6 +322,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		(float layoutWidth, _, _) = LayoutMetrics(side, widthDip, heightDip);
 		_renderer.Theme = _theme;
 		_renderer.IsIslandStyle = ResolveIslandStyle(_settings.TaskbarStyle);
+		_renderer.IconScale = TaskbarIconScale;
 		_renderer.Edge = side;
 		_renderer.BarLength = layoutWidth;
 		_renderer.Backdrop = _glassBackdrop;
@@ -318,10 +330,15 @@ internal sealed partial class TaskbarSurfaceHost : Border
 
 	private (float LayoutWidth, float LayoutHeight, float Scale) LayoutMetrics(IslandSide side, float widthDip, float heightDip)
 	{
-		if (side == IslandSide.Bottom) return (widthDip, heightDip, 1f);
+		float barScale = TaskbarScale;
+		if (side == IslandSide.Bottom)
+		{
+			float scale = barScale;
+			return (widthDip / scale, heightDip / scale, scale);
+		}
 		float virtualLength = _verticalVirtualLength > 0f ? _verticalVirtualLength : widthDip;
-		float scale = _renderScale > 0f ? _renderScale : 1f;
-		return (virtualLength, widthDip / scale, scale);
+		float verticalScale = (_renderScale > 0f ? _renderScale : 1f) * barScale;
+		return (virtualLength, widthDip / verticalScale, verticalScale);
 	}
 
 	private (float Width, float Height) SurfaceSize()
@@ -448,14 +465,14 @@ internal sealed partial class TaskbarSurfaceHost : Border
 			IslandSide side = ResolveSide(_settings.TaskbarPosition);
 			(float widthDip, float heightDip) = SurfaceSize();
 			(float layoutWidth, float layoutHeight, float scale) = LayoutMetrics(side, widthDip, heightDip);
-			float dpiScale = GetDpiScale();
-			float origin = TaskbarOverlayRenderer.GetSlotOriginX(layoutWidth, _layout!, dpiScale);
+			float renderScale = GetDpiScale() * scale;
+			float origin = TaskbarOverlayRenderer.GetSlotOriginX(layoutWidth, _layout!, renderScale);
 			if (_pointerInside)
 			{
 				(float logicalX, float logicalY) = MapPointer(_pointer, side, widthDip, scale);
 				DockSwell? current = CurrentSwell();
 				SKRect bounds = TaskbarOverlayRenderer.GetBarBounds(layoutWidth, layoutHeight,
-					_layout!.Width + (current?.Extra ?? 0f), dpiScale,
+					_layout!.Width + (current?.Extra ?? 0f), renderScale,
 					ResolveIslandStyle(_settings.TaskbarStyle) ? TaskbarOverlayRenderer.IslandInsetDip : 0f);
 				if (logicalX >= bounds.Left && logicalX <= bounds.Right && logicalY <= bounds.Bottom &&
 					logicalY >= bounds.Top - TaskbarOverlayRenderer.GetDockLift(current, logicalX - origin))
@@ -525,7 +542,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 	{
 		IslandSide.Left => ((float)pointer.Y / scale, (widthDip - (float)pointer.X) / scale),
 		IslandSide.Right => ((float)pointer.Y / scale, (float)pointer.X / scale),
-		_ => ((float)pointer.X, (float)pointer.Y)
+		_ => ((float)pointer.X / scale, (float)pointer.Y / scale)
 	};
 
 	private DockSwell? CurrentSwell()
@@ -617,14 +634,15 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		TaskbarOverlayRenderer renderer = _renderer!;
 		TaskbarScene scene = _scene with { Now = DateTime.Now };
 		var pointer = TaskbarPointer.None;
-		float origin = TaskbarOverlayRenderer.GetSlotOriginX(layoutWidth, _layout, dpiScale);
+		float renderScale = dpiScale * scale;
+		float origin = TaskbarOverlayRenderer.GetSlotOriginX(layoutWidth, _layout, renderScale);
 		DockSwell? swell = CurrentSwell();
 		if (swell != null) pointer.Swell = swell;
 		if (_pointerInside && _layout.Slots.Count > 0)
 		{
 			(float logicalX, float logicalY) = MapPointer(_pointer, side, widthDip, scale);
 			SKRect bounds = TaskbarOverlayRenderer.GetBarBounds(layoutWidth, layoutHeight,
-				_layout.Width + (swell?.Extra ?? 0f), dpiScale,
+				_layout.Width + (swell?.Extra ?? 0f), renderScale,
 				ResolveIslandStyle(_settings.TaskbarStyle) ? TaskbarOverlayRenderer.IslandInsetDip : 0f);
 			if (logicalX >= bounds.Left && logicalX <= bounds.Right && logicalY <= bounds.Bottom &&
 				logicalY >= bounds.Top - TaskbarOverlayRenderer.GetDockLift(swell, logicalX - origin))
@@ -636,7 +654,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 				{
 					pointer.Hover = hover;
 					PlacedSlot placed = _layout.Slots[hover];
-					if (scale > 0.85f && placed.Slot.Kind == TaskbarSlotKind.App && placed.Slot.Index >= 0 && placed.Slot.Index < _scene.Apps.Count)
+					if (_renderScale > 0.85f && placed.Slot.Kind == TaskbarSlotKind.App && placed.Slot.Index >= 0 && placed.Slot.Index < _scene.Apps.Count)
 					{
 						pointer.Label = _scene.Apps[placed.Slot.Index].Name;
 						float center = swell != null
@@ -651,9 +669,8 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		try
 		{
 			if (side == IslandSide.Left) canvas.Translate(widthPx, 0f);
-			if (scale != 1f) canvas.Scale(scale);
 			if (side != IslandSide.Bottom) canvas.Concat(TaskbarOverlayRenderer.GetEdgeTransform(side));
-			renderer.DrawTaskbar(canvas, dpiScale, layoutWidth, layoutHeight, scene, _layout, _layout.Width, pointer, clear: false);
+			renderer.DrawTaskbar(canvas, renderScale, layoutWidth, layoutHeight, scene, _layout, _layout.Width, pointer, clear: false);
 		}
 		finally
 		{

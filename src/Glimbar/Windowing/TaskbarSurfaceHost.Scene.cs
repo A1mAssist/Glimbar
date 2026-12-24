@@ -38,7 +38,8 @@ internal sealed partial class TaskbarSurfaceHost
 
 	internal static bool ResolveIslandStyle(string? style) => style == "island";
 
-	internal static float ResolvePreviewHeight(string? position) => ResolveSide(position) == IslandSide.Bottom ? 176f : 352f;
+	internal static float ResolvePreviewHeight(string? position, int taskbarScalePercent = AppSettings.DefaultTaskbarScale) =>
+		ResolveSide(position) == IslandSide.Bottom ? 176f : 352f * AppSettings.NormalizeTaskbarScale(taskbarScalePercent) / 100f;
 
 	internal static float ResolveVerticalVirtualLength(float naturalWidth) => MathF.Max(naturalWidth + 26f, 240f);
 
@@ -110,7 +111,7 @@ internal sealed partial class TaskbarSurfaceHost
 		while (apps.Count < PreviewAppCount && nextCandidate < candidates.Count)
 		{
 			var candidate = candidates[nextCandidate++];
-			SKImage? icon = LoadPreviewIcon(candidate.Path, 64);
+			SKImage? icon = LoadPreviewIcon(candidate.Path, 96);
 			if (icon == null) continue;
 			Own(icon);
 			appIcons[candidate.Key] = icon;

@@ -284,8 +284,8 @@ internal sealed class AudioCoordinator : IDisposable
 			GlimbarLocalization.Translate("Only one playback device is active."),
 			null, NoticeGlyph.Audio, null, "", "");
     _notifications.Enqueue(notification, null);
-    _notifications.EnqueueHudNotice(notification, null);
-    _hud.Show(HudKind.Notification, _hudSeconds, "");
+    if (_notifications.EnqueueHudNotice(notification, null))
+      _hud.Show(HudKind.Notification, _hudSeconds, "");
 	}
 
 	private void OnVolumePopupRequested() => _post(ShowVolumeHud);

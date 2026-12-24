@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
+using Glimbar.Core.Notifications;
 using Glimbar.App.Features.Display;
 using Glimbar.App.Runtime;
 using Glimbar.Scene;
@@ -20,6 +21,7 @@ internal sealed class HudCoordinator : IDisposable
 	private HudKind _hudKind;
 	private string _hudMessage = "";
 	private string _hudInputBadge = "";
+	private NotificationSourceKind? _hudNotificationSource;
 	private double _hudVisibleUntil = -1.0;
 	private HudRequest? _hudRequest;
 
@@ -47,6 +49,8 @@ internal sealed class HudCoordinator : IDisposable
 
 	internal double VisibleUntil => _hudVisibleUntil;
 
+	internal NotificationSourceKind? NotificationSource => _hudNotificationSource;
+
 	internal bool HasPending(HudKind kind) => Volatile.Read(ref _hudRequest)?.Kind == kind;
 
 	internal bool IsShowing(HudKind kind) => _hudKind == kind;
@@ -61,13 +65,19 @@ internal sealed class HudCoordinator : IDisposable
 
 	internal void Show(HudKind kind, float scale, string text = "") => Show(kind, scale, text, "");
 
-	internal void Show(HudKind kind, float scale, string text, string inputBadge)
+	internal void Show(HudKind kind, float scale, string text, string inputBadge) =>
+		Show(kind, scale, text, inputBadge, null);
+
+	internal void ShowAlert(HudKind kind, float scale, NotificationSourceKind source) =>
+		Show(kind, scale, "", "", source);
+
+	private void Show(HudKind kind, float scale, string text, string inputBadge, NotificationSourceKind? notificationSource)
 	{
 		if (kind is not (HudKind.Volume or HudKind.Brightness))
 		{
 			scale = SettingValueCoercion.CoerceScale(scale, _settingsStore.Current.LongerNotices);
 		}
-		Interlocked.Exchange(ref _hudRequest, new HudRequest(kind, scale, text, inputBadge));
+		Interlocked.Exchange(ref _hudRequest, new HudRequest(kind, scale, text, inputBadge, notificationSource));
 		_display.InvalidateIsland();
 	}
 
@@ -86,6 +96,7 @@ internal sealed class HudCoordinator : IDisposable
 		_hudKind = request.Kind;
 		_hudMessage = request.Message;
 		_hudInputBadge = request.InputBadge;
+		_hudNotificationSource = request.NotificationSource;
 		_hudVisibleUntil = _uptimeStopwatch.Elapsed.TotalSeconds + request.Seconds;
 		_redraw.Request();
 	}
@@ -151,5 +162,5 @@ internal sealed class HudCoordinator : IDisposable
 		}
 	}
 
-	private sealed record HudRequest(HudKind Kind, float Seconds, string Message, string InputBadge);
+	private sealed record HudRequest(HudKind Kind, float Seconds, string Message, string InputBadge, NotificationSourceKind? NotificationSource);
 }

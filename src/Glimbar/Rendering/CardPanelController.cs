@@ -67,6 +67,8 @@ public sealed class CardPanelController
 
 	private bool _suppressCompactLayer;
 
+	private bool _fullscreenHudOnly;
+
 	private bool _holdHiddenCollapse;
 
 	private SpringVector _heldCollapseTarget;
@@ -242,7 +244,8 @@ public sealed class CardPanelController
 			OverlayActive: OverlayActive,
 			AllowExpansionWithoutMedia: CanExpand,
 			ShowMediaWhenHidden: _showMediaWhenHidden,
-			MediaPlaying: _mediaPlaying);
+			MediaPlaying: _mediaPlaying,
+			FullscreenHudOnly: _fullscreenHudOnly);
 	}
 
 	private CardPanel ResolvePanelForExpansion()
@@ -265,6 +268,15 @@ public sealed class CardPanelController
 		if (_hiddenUntilHover != enabled)
 		{
 			_hiddenUntilHover = enabled;
+			RecomputeMode();
+		}
+	}
+
+	public void SetFullscreenHudOnly(bool enabled)
+	{
+		if (_fullscreenHudOnly != enabled)
+		{
+			_fullscreenHudOnly = enabled;
 			RecomputeMode();
 		}
 	}

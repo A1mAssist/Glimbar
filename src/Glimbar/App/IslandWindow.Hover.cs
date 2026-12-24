@@ -136,6 +136,8 @@ internal sealed partial class IslandWindow
 	public bool UpdatePointer(double now, out bool nearby, bool cursorValid, PixelPoint cursor, bool leftDown, bool cursorVisible, bool windowDragged)
 	{
 		nearby = false;
+		if (_fullscreenHudOnly)
+			return false;
 		CheckLongPress();
 		if (!cursorValid)
 		{

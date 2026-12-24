@@ -516,13 +516,16 @@ internal sealed class FrameLoopCoordinator
 			{
 				if (refreshLayout || topmostCheck)
 					PanelCoordinator.EnsureIslandOnTop(window);
-				window.UpdatePointer(now, out bool pointerNearby, _loopCursorValid, _loopCursor, _loopLeftDown, _loopCursorVisible, windowDragged);
-				nearby |= pointerNearby;
-				if (pointerNearby || window.IsOpen)
-					warmUpTarget ??= window;
-				open |= window.IsOpen;
-				if (window.IsOpen)
-					_onboarding.MarkCardOpenedDuringOnboarding();
+				if (!window.IsFullscreenHudOnly)
+				{
+					window.UpdatePointer(now, out bool pointerNearby, _loopCursorValid, _loopCursor, _loopLeftDown, _loopCursorVisible, windowDragged);
+					nearby |= pointerNearby;
+					if (pointerNearby || window.IsOpen)
+						warmUpTarget ??= window;
+					open |= window.IsOpen;
+					if (window.IsOpen)
+						_onboarding.MarkCardOpenedDuringOnboarding();
+				}
 			}
 			diagnostics.WorkPhase(3);
 		}
@@ -806,7 +809,7 @@ internal sealed class FrameLoopCoordinator
 		bool changed = false;
 		foreach (IslandWindow window in _islandWindows)
 		{
-			if (window.IsHidden)
+			if (window.IsHidden || window.IsFullscreenHudOnly)
 				continue;
 			PixelRect bounds = window.GetPointerWakeBounds();
 			if (count >= _pointerWakeRegions.Length || !_pointerWakeRegions[count].Equals(bounds))
@@ -820,7 +823,7 @@ internal sealed class FrameLoopCoordinator
 		var regions = new PixelRect[count];
 		int index = 0;
 		foreach (IslandWindow window in _islandWindows)
-			if (!window.IsHidden)
+			if (!window.IsHidden && !window.IsFullscreenHudOnly)
 				regions[index++] = window.GetPointerWakeBounds();
 		_pointerWakeRegions = regions;
 		_islandWindows[0].Overlay.SetPointerWakeRegions(regions);

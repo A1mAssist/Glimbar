@@ -200,7 +200,7 @@ internal sealed partial class TaskbarOverlayController
 	private int GetRevealTravelPixels()
 	{
 		return TaskbarRevealGeometry.GetTravelPixels(IsVertical() ? GetWindowWidthPixels() : GetWindowHeightPixels(),
-			_stripThicknessPixels, DpiScale, RevealPaddingDip);
+			_stripThicknessPixels, RenderScale, RevealPaddingDip);
 	}
 
 	private void UpdateAutoHide(PixelPoint cursor, double now, nint foreground)
@@ -242,9 +242,9 @@ internal sealed partial class TaskbarOverlayController
 		}
 		bool showOverShell = VisibilityPolicy.ShouldShowOverShell(candidate != 0, shellForeground, IsMenuOrFlyoutOpen);
 		SKRect bounds = GetBarBounds();
-		float margin = AutoHideMarginDip * DpiScale;
+		float margin = AutoHideMarginDip * RenderScale;
 		var (x, y) = ScreenToBarPixels(cursor.X, cursor.Y);
-		bool withinWidth = x >= bounds.Left * DpiScale - margin && x <= bounds.Right * DpiScale + margin;
+		bool withinWidth = x >= bounds.Left * RenderScale - margin && x <= bounds.Right * RenderScale + margin;
 		int depth = _overlayDepthPixels;
 		bool atEdge = withinWidth && y >= (float)(depth - RevealEdgePixels) && y < (float)depth;
 		bool nearStrip = withinWidth && y >= (float)(depth - _stripThicknessPixels) - margin / 4f && y < (float)depth;

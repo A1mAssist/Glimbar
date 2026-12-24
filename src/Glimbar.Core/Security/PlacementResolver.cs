@@ -15,15 +15,21 @@ public static class PlacementResolver
 		bool useStrip = !fullscreenGame && stripRequested && facts.GamerOverlay && facts.StripShowsAnything;
 		bool fullscreenWithoutStrip = fullscreen && !useStrip;
 		bool keepVisible = facts.Rule is RuleBehaviour.Normal or RuleBehaviour.Slim;
-		// Fully hide a fullscreen game, including during reminders; other fullscreen apps
-		// keep the slim strip unless hiding them was explicitly requested.
-		bool hide = fullscreenGame || !facts.Reminding && (facts.HiddenByUser || facts.Rule == RuleBehaviour.Hide
-			|| (fullscreenWithoutStrip && facts.HideInFullscreen && !keepVisible));
+		bool transientAllowed = facts.TransientHud && !facts.HiddenByUser && facts.Rule != RuleBehaviour.Hide;
+		bool fullscreenWouldHide = fullscreenGame || (fullscreenWithoutStrip && facts.HideInFullscreen && !keepVisible);
+		bool revealTransientHud = transientAllowed && fullscreenWouldHide;
+		// Fullscreen games and explicitly hidden fullscreen apps stay hidden unless a
+		// transient HUD has been approved for that surface. Manual hide and Hide rules win.
+		bool hide = fullscreenGame
+			? !revealTransientHud
+			: facts.HiddenByUser || facts.Rule == RuleBehaviour.Hide
+				|| (fullscreenWithoutStrip && facts.HideInFullscreen && !keepVisible && !transientAllowed);
 
 		return new Placement(
-			Overlay: useStrip && !facts.Reminding,
+			Overlay: useStrip,
 			ForceSlim: facts.Rule == RuleBehaviour.Slim,
 			Covered: (facts.Cover == Cover.Covered || fullscreenWithoutStrip) && facts.Rule != RuleBehaviour.Normal,
-			Hide: hide);
+			Hide: hide,
+			HudOnly: revealTransientHud);
 	}
 }

@@ -473,10 +473,9 @@ internal sealed partial class NotificationCoordinator
 				NoteWindowsToast(change.Record);
 				AppLogger.Log("Windows notifications: mirrored a new toast");
 				hudAllowed ??= WindowsAlertHudAllowed(NotificationSourceKind.System);
-				if (hudAllowed == true)
+				if (hudAllowed == true && EnqueueHudNotice(item, action, true))
 				{
-					EnqueueHudNotice(item, action, true);
-					_hud.Show(HudKind.Notification, _hudSeconds, "");
+					_hud.ShowAlert(HudKind.Notification, _hudSeconds, NotificationSourceKind.System);
 					if (_takeoverApplied)
 						RetainAfterTakeoverRemoval(key, change.Record);
 				}
@@ -632,15 +631,20 @@ internal sealed partial class NotificationCoordinator
 		}
 	}
 
-	private bool WindowsAlertHudAllowed(NotificationSourceKind source) =>
-		NotificationDeliveryPolicy.ShouldShowHud(
+	private bool WindowsAlertHudAllowed(NotificationSourceKind source)
+	{
+		bool fullscreen = _islandWindows.Any(window => window.IsFullscreenOrGame);
+		bool blockedByHiddenIsland = !AnyNormalIslandVisible() &&
+			!_display.CanRevealFullscreenHud(HudKind.Notification, source);
+		return NotificationDeliveryPolicy.ShouldShowHud(
 			source,
 			FocusAssistController.IsFocusAssistEnabled(),
 			_takeoverApplied,
 			SystemActionService.IsSessionLocked(),
-			_islandWindows.Any(window => window.IsFullscreenOrGame),
+			fullscreen,
 			_settingsStore.Current.NotificationsInFullscreen,
-			AllIslandsHidden());
+			blockedByHiddenIsland);
+	}
 
 	// pollsSeen comes from the same locked read as the mirrored snapshot: a forced read that finished
 	// after this tick's snapshot was taken must wait one more tick so its toast can cancel the flash.
@@ -729,8 +733,8 @@ internal sealed partial class NotificationCoordinator
 			return;
 		if (!WindowsAlertHudAllowed(NotificationSourceKind.AppAlert))
 			return;
-		EnqueueHudNotice(item, null, true);
-		_hud.Show(HudKind.Notification, _hudSeconds, "");
+		if (EnqueueHudNotice(item, null, true))
+			_hud.ShowAlert(HudKind.Notification, _hudSeconds, NotificationSourceKind.AppAlert);
 	}
 
 	private static SKImage? LoadFlashIcon(TaskbarFlashApp app, string? hint)

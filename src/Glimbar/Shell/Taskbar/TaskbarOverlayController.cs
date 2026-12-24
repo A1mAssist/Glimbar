@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Glimbar.App;
 using Glimbar.Core.Common;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Taskbar.Model;
@@ -20,6 +21,9 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 
 	public bool ReduceMotion { get; set; }
 	public float DpiScale { get; private set; }
+	public int TaskbarScalePercent { get; private set; } = AppSettings.DefaultTaskbarScale;
+	public float RenderScale => DpiScale * TaskbarScalePercent / 100f;
+	public int TaskbarIconScalePercent { get; private set; } = AppSettings.DefaultTaskbarIconScale;
 	public bool NeedsRedraw { get; set; }
 	public bool IsPreviewOpen { get; set; }
 	public bool IsMenuOrFlyoutOpen { get; set; }
@@ -75,7 +79,9 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 	}
 
 	public void InitializeOverlay(MonitorInfo monitor, bool autoHide = false, bool islandStyle = false,
-		IslandSide side = IslandSide.Bottom, int verticalTopInsetPixels = 0)
+		IslandSide side = IslandSide.Bottom, int verticalTopInsetPixels = 0,
+		int taskbarScalePercent = AppSettings.DefaultTaskbarScale,
+		int taskbarIconScalePercent = AppSettings.DefaultTaskbarIconScale)
 	{
 		_monitorInfo = monitor;
 		_monitorHandle = Win32NativeApi.MonitorFromInfo(in monitor);
@@ -85,12 +91,15 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 		_islandPadding = islandStyle ? 8f : 0f;
 		_taskbarRenderer.IsIslandStyle = islandStyle;
 		DpiScale = Win32NativeApi.GetMonitorDpi(in monitor, 96u) / 96f;
-		_stripThicknessPixels = (int)MathF.Round((46f + _islandPadding) * DpiScale);
-		_verticalTopInset = IsVertical() ? Math.Clamp(verticalTopInsetPixels, 0, Math.Max(0, monitor.Bounds.Height - (int)(MinimumVerticalLengthDip * DpiScale))) : 0;
+		TaskbarScalePercent = AppSettings.NormalizeTaskbarScale(taskbarScalePercent);
+		TaskbarIconScalePercent = AppSettings.NormalizeTaskbarIconScale(taskbarIconScalePercent);
+		_taskbarRenderer.IconScale = TaskbarIconScalePercent / 100f;
+		_stripThicknessPixels = (int)MathF.Round((46f + _islandPadding) * RenderScale);
+		_verticalTopInset = IsVertical() ? Math.Clamp(verticalTopInsetPixels, 0, Math.Max(0, monitor.Bounds.Height - (int)(MinimumVerticalLengthDip * RenderScale))) : 0;
 		_barLengthPixels = IsVertical() ? monitor.Bounds.Height - _verticalTopInset : monitor.Bounds.Width;
-		_taskbarRenderer.BarLength = _barLengthPixels / DpiScale;
+		_taskbarRenderer.BarLength = _barLengthPixels / RenderScale;
 		_overlayDepthPixels = (int)MathF.Round((TaskbarOverlayRenderer.BarHeightDip + _islandPadding
-			+ (IsVertical() ? TaskbarOverlayRenderer.VerticalOverlayExtraDepthDip : TaskbarOverlayRenderer.HorizontalOverlayExtraDepthDip)) * DpiScale);
+			+ (IsVertical() ? TaskbarOverlayRenderer.VerticalOverlayExtraDepthDip : TaskbarOverlayRenderer.HorizontalOverlayExtraDepthDip)) * RenderScale);
 		SetWindowOrigin(GetEdgeCoordinate(monitor.Bounds));
 
 		_overlayWindow.Create(_windowLeft, _windowTop, GetWindowWidthPixels(), GetWindowHeightPixels());

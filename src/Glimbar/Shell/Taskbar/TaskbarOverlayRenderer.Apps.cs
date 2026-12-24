@@ -19,12 +19,13 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private void DrawAppSlot(SKCanvas canvas, SKRect bounds, TaskbarApp app, TaskbarScene scene, float scale)
 	{
-		var normalBounds = SKRect.Create(bounds.MidX - AppIconSize / 2f, bounds.MidY - AppIconSize / 2f - 2f, AppIconSize, AppIconSize);
+		float iconSize = AppIconSize * IconScale;
+		var normalBounds = SKRect.Create(bounds.MidX - iconSize / 2f, bounds.MidY - iconSize / 2f - 2f, iconSize, iconSize);
 		bool enlarged = scale > 1f;
 		bool flashing = app.IsFlashing || IsAttentionApp(app);
 		float attentionPulse = flashing ? GetAttentionPulse() : 0f;
 		float breathe = 1f + 0.06f * attentionPulse;
-		float size = AppIconSize * scale * breathe;
+		float size = iconSize * scale * breathe;
 		var iconBounds = flashing
 			? SKRect.Create(normalBounds.MidX - size / 2f, normalBounds.MidY - size / 2f, size, size)
 			: enlarged

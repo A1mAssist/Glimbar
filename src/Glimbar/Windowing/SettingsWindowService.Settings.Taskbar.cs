@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using Glimbar.App;
 using Glimbar.Core.Security;
 using Glimbar.Shell.Taskbar;
 
@@ -78,6 +79,12 @@ internal sealed partial class SettingsWindowService
 			var style = BuildOptionRow(Labels.TaskbarStyle,
 				[("notch", "Notch"), ("island", "Island")], Current.TaskbarStyle == "island" ? "island" : "notch",
 				choice => Update(current => current with { TaskbarStyle = choice }));
+			var taskbarScale = BuildSliderRow(Labels.TaskbarScale,
+				Current.TaskbarScale, AppSettings.MinTaskbarScale, AppSettings.MaxTaskbarScale,
+				scale => Update(current => current with { TaskbarScale = scale }), "%", AppSettings.TaskbarScaleStep);
+			var taskbarIconScale = BuildSliderRow(Labels.TaskbarIconScale,
+				Current.TaskbarIconScale, AppSettings.MinTaskbarIconScale, AppSettings.MaxTaskbarIconScale,
+				scale => Update(current => current with { TaskbarIconScale = scale }), "%", AppSettings.TaskbarIconScaleStep);
 			var position = BuildOptionRow(Labels.TaskbarPosition,
 				[("bottom", "Bottom"), ("left", "Left"), ("right", "Right")],
 				Current.TaskbarPosition is "left" or "right" ? Current.TaskbarPosition : "bottom",
@@ -139,6 +146,8 @@ internal sealed partial class SettingsWindowService
 				Apply(ownStart, customTaskbarEnabled);
 				RefreshLaunchpadTaskbarRow(launchpad);
 				Apply(style, customTaskbarEnabled);
+				Apply(taskbarScale, customTaskbarEnabled);
+				Apply(taskbarIconScale, customTaskbarEnabled);
 				Apply(position, customTaskbarEnabled);
 				Apply(hideWindowsTaskbar, !customTaskbarEnabled, windowsReason);
 				SetSettingNoteVisible(hideWindowsTaskbar, !customTaskbarEnabled);
@@ -181,7 +190,7 @@ internal sealed partial class SettingsWindowService
 			taskbar.Loaded += (_, _) => RefreshTaskbarRows(Latest.CustomTaskbar);
 
 			taskbar.Children.Add(CreateSectionHeading("Glimbar taskbar"));
-			taskbar.Children.Add(BuildSettingsSection(customTaskbar, style, position, everyScreen, appsOnOwnScreen,
+			taskbar.Children.Add(BuildSettingsSection(customTaskbar, style, taskbarScale, taskbarIconScale, position, everyScreen, appsOnOwnScreen,
 				hideOverMaximizedWindows, taskbarMediaControls, taskbarFocusTimer, taskbarClockSeconds, keyboardLanguage, ownStart, launchpad));
 			taskbar.Children.Add(CreateSectionHeading("Dock and previews"));
 			taskbar.Children.Add(BuildSettingsSection(dockEffect, dockTray, dockSize, windowPreviews, numberKeys));

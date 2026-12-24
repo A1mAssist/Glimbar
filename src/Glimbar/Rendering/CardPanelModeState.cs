@@ -18,4 +18,5 @@ internal readonly record struct CardPanelModeState(
 	bool OverlayActive,
 	bool AllowExpansionWithoutMedia,
 	bool ShowMediaWhenHidden = false,
-	bool MediaPlaying = false);
+	bool MediaPlaying = false,
+	bool FullscreenHudOnly = false);

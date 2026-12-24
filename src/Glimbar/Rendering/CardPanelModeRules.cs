@@ -7,9 +7,9 @@ internal static class CardPanelModeRules
 {
 	public static IslandMode DetermineMode(CardPanelModeState state)
 	{
-		if (state.ForceSlim && !state.OpenRequested)
+		if (state.FullscreenHudOnly)
 		{
-			return IslandMode.Slim;
+			return state.HudVisible ? IslandMode.Hud : IslandMode.Hidden;
 		}
 
 		if (state.HudVisible && IsExpansionBlockingHud(state.HudKind))
@@ -22,9 +22,19 @@ internal static class CardPanelModeRules
 			return IslandMode.Expanded;
 		}
 
+		if (state.HudVisible)
+		{
+			return IslandMode.Hud;
+		}
+
+		if (state.ForceSlim && !state.OpenRequested)
+		{
+			return IslandMode.Slim;
+		}
+
 		if (state.OverlayActive)
 		{
-			return state.HudVisible ? IslandMode.Hud : IslandMode.Overlay;
+			return IslandMode.Overlay;
 		}
 
 		if (state.OpenRequested)

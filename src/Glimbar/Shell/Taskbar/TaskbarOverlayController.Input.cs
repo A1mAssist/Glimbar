@@ -171,7 +171,7 @@ internal sealed partial class TaskbarOverlayController
 		if (!_hidden)
 		{
 			int revealOffset = _reveal.GetFadedHeight(GetRevealTravelPixels());
-			var (dx, dy) = TaskbarRevealGeometry.GetLayoutHitOffsetDip(revealOffset, DpiScale, Edge);
+			var (dx, dy) = TaskbarRevealGeometry.GetLayoutHitOffsetDip(revealOffset, RenderScale, Edge);
 			return ContainsBarPoint(x - dx, y - dy, GetBarBounds(), GetDockSwell());
 		}
 		return false;
@@ -188,7 +188,7 @@ internal sealed partial class TaskbarOverlayController
 
 	private void UpdateHover(float x, float y)
 	{
-		float originX = TaskbarOverlayRenderer.GetSlotOriginX(GetLayoutWidth(), _layout, DpiScale);
+		float originX = TaskbarOverlayRenderer.GetSlotOriginX(GetLayoutWidth(), _layout, RenderScale);
 		DockSwell? dockSwell = GetDockSwell();
 		int hoveredIndex;
 		if (HitTestBar(x, y))

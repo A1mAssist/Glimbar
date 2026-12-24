@@ -32,6 +32,8 @@ public sealed partial class TaskbarOverlayRenderer
 	public bool IsVerticalBar() => IsVertical;
 
 	public static QuickSlotGeometry GetQuickSlotGeometry() => QuickGeometry;
+	public float IconScale { get; set; } = 1f;
+	private float ScaledAppSlotWidth => AppSlotWidth * IconScale;
 
 	public static SKMatrix GetEdgeTransform(IslandSide side) => side switch
 	{
@@ -68,14 +70,14 @@ public sealed partial class TaskbarOverlayRenderer
 	private IReadOnlyList<TaskbarSlot> BuildSlots(TaskbarScene scene)
 	{
 		// Six fixed slots, plus optional Launchpad, media, timer and input slots.
-		var slots = new List<TaskbarSlot>(scene.Apps.Count + scene.Tray.Count + 10) { new(TaskbarSlotKind.Start, AppSlotWidth) };
+		var slots = new List<TaskbarSlot>(scene.Apps.Count + scene.Tray.Count + 10) { new(TaskbarSlotKind.Start, ScaledAppSlotWidth) };
 		if (scene.ShowLaunchpad)
 		{
-			slots.Add(new TaskbarSlot(TaskbarSlotKind.Launchpad, AppSlotWidth));
+			slots.Add(new TaskbarSlot(TaskbarSlotKind.Launchpad, ScaledAppSlotWidth));
 		}
 		for (int index = 0; index < scene.Apps.Count; index++)
 		{
-			slots.Add(new TaskbarSlot(TaskbarSlotKind.App, AppSlotWidth, index, scene.Apps[index].AppKey));
+			slots.Add(new TaskbarSlot(TaskbarSlotKind.App, ScaledAppSlotWidth, index, scene.Apps[index].AppKey));
 		}
 		slots.Add(new TaskbarSlot(TaskbarSlotKind.Divider, 11f));
 		if (scene.Extras.HasMusic)
@@ -122,7 +124,7 @@ public sealed partial class TaskbarOverlayRenderer
 
 		const float reservedWidth = 26f;
 		return BarLength > 0f
-			? TaskbarLayoutBuilder.FitSlotsToWidth(slots, BarLength - reservedWidth, TrayOverflowWidth, AppSlotWidth,
+			? TaskbarLayoutBuilder.FitSlotsToWidth(slots, BarLength - reservedWidth, TrayOverflowWidth, ScaledAppSlotWidth,
 				index => index >= 0 && index < scene.Apps.Count && scene.Apps[index].IsActive)
 			: slots;
 	}

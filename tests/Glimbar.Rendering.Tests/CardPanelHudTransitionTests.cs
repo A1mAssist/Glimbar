@@ -76,4 +76,52 @@ public sealed class CardPanelHudTransitionTests
 		Assert.True(maxCompactOpacity > 0.5f, $"compact layer only reached {maxCompactOpacity:0.000}");
 		Assert.Equal(IslandMode.Compact, controller.Mode);
 	}
+
+	[Theory]
+	[InlineData(HudKind.Volume)]
+	[InlineData(HudKind.InputSwitch)]
+	[InlineData(HudKind.Notification)]
+	public void ForceSlimStillShowsHudAndReturnsToSlim(HudKind kind)
+	{
+		var controller = new CardPanelController(new IslandMetrics());
+		controller.SetForceSlim(true);
+		controller.SnapToTargets();
+		Assert.Equal(IslandMode.Slim, controller.Mode);
+
+		controller.UpdateHud(true, kind);
+		Assert.Equal(IslandMode.Hud, controller.Mode);
+		controller.UpdateHud(false, kind);
+		Assert.Equal(IslandMode.Slim, controller.Mode);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void FullscreenHudOnlyShowsTransientHudAndThenReturnsToHidden(bool forceSlim)
+	{
+		var controller = new CardPanelController(new IslandMetrics());
+		controller.SetForceSlim(forceSlim);
+		controller.MaximizedWindowMode = MaximizedIslandMode.Slim;
+		controller.SetCovered(true);
+		controller.SetFullscreenHudOnly(true);
+		controller.SnapToTargets();
+		Assert.Equal(IslandMode.Hidden, controller.Mode);
+
+		controller.UpdateHud(true, HudKind.Volume);
+		Assert.Equal(IslandMode.Hud, controller.Mode);
+		for (int frame = 0; frame < 300; frame++)
+			controller.AdvanceAnimations(1f / 60f);
+		Assert.Equal(1f, controller.HudProgress, precision: 3);
+
+		controller.UpdateHud(false, HudKind.Volume);
+		Assert.Equal(IslandMode.Hidden, controller.Mode);
+		float maxCompactOpacity = 0f;
+		for (int frame = 0; frame < 300; frame++)
+		{
+			controller.AdvanceAnimations(1f / 60f);
+			maxCompactOpacity = MathF.Max(maxCompactOpacity, controller.CompactOpacity);
+		}
+		Assert.True(maxCompactOpacity <= 0.0001f, $"compact layer reached {maxCompactOpacity:0.000}");
+		Assert.Equal(IslandMode.Hidden, controller.Mode);
+	}
 }

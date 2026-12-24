@@ -32,12 +32,12 @@ internal sealed partial class TaskbarOverlayController
 
 	private float GetLayoutWidth()
 	{
-		return (float)_barLengthPixels / DpiScale;
+		return (float)_barLengthPixels / RenderScale;
 	}
 
 	private float GetLayoutHeight()
 	{
-		return (float)_overlayDepthPixels / DpiScale;
+		return (float)_overlayDepthPixels / RenderScale;
 	}
 
 	public NativeRect MonitorBounds => _monitorInfo.Bounds;
@@ -54,7 +54,7 @@ internal sealed partial class TaskbarOverlayController
 
 	public int GetExpandedThicknessPixels()
 	{
-		return _stripThicknessPixels + (_dockSwellEnabled ? ((int)MathF.Ceiling(24f * Math.Max(0f, (float)_dockScalePercent / 100f - 1f) * DpiScale)) : 0);
+		return _stripThicknessPixels + (_dockSwellEnabled ? ((int)MathF.Ceiling(24f * Math.Max(0f, (float)_dockScalePercent / 100f - 1f) * RenderScale)) : 0);
 	}
 
 	public bool UsesHorizontalAutoHide() => _autoHide && !IsVertical();
@@ -109,7 +109,7 @@ internal sealed partial class TaskbarOverlayController
 	private (float X, float Y) ScreenToLayout(int screenX, int screenY)
 	{
 		var (x, y) = ScreenToBarPixels(screenX, screenY);
-		return (X: x / DpiScale, Y: y / DpiScale);
+		return (X: x / RenderScale, Y: y / RenderScale);
 	}
 
 	private SKRectI ToScreenBounds(SKRect bounds)
@@ -128,12 +128,12 @@ internal sealed partial class TaskbarOverlayController
 
 	private SKRect GetBarBounds()
 	{
-		return TaskbarOverlayRenderer.GetBarBounds(GetLayoutWidth(), GetLayoutHeight(), _slotAnimation.Width + (GetDockSwell()?.Extra ?? 0f), DpiScale, _islandPadding);
+		return TaskbarOverlayRenderer.GetBarBounds(GetLayoutWidth(), GetLayoutHeight(), _slotAnimation.Width + (GetDockSwell()?.Extra ?? 0f), RenderScale, _islandPadding);
 	}
 
 	private float GetSlotOriginX()
 	{
-		return TaskbarOverlayRenderer.GetSlotOriginX(GetLayoutWidth(), _layout, DpiScale);
+		return TaskbarOverlayRenderer.GetSlotOriginX(GetLayoutWidth(), _layout, RenderScale);
 	}
 
 	public void ApplyArrangement(TaskbarArrangement layout)
@@ -280,8 +280,8 @@ internal sealed partial class TaskbarOverlayController
 		{
 			return null;
 		}
-		SKRect bounds = TaskbarOverlayRenderer.GetBarBounds(GetLayoutWidth(), GetLayoutHeight(), _slotAnimation.Width, DpiScale, _islandPadding);
-		return ToScreenBounds(new SKRect(bounds.Left * DpiScale, bounds.Top * DpiScale, bounds.Right * DpiScale, bounds.Bottom * DpiScale));
+		SKRect bounds = TaskbarOverlayRenderer.GetBarBounds(GetLayoutWidth(), GetLayoutHeight(), _slotAnimation.Width, RenderScale, _islandPadding);
+		return ToScreenBounds(new SKRect(bounds.Left * RenderScale, bounds.Top * RenderScale, bounds.Right * RenderScale, bounds.Bottom * RenderScale));
 	}
 
 	public SKRectI? FindSlotBounds(TaskbarSlotKind kind)
@@ -341,11 +341,11 @@ internal sealed partial class TaskbarOverlayController
 	private SKRectI GetSlotScreenBounds(TaskbarArrangement layout, float barWidth, int slotIndex, DockSwell? dockSwell)
 	{
 		PlacedSlot placedSlot = layout.Slots[slotIndex];
-		SKRect bounds = TaskbarOverlayRenderer.GetBarBounds(GetLayoutWidth(), GetLayoutHeight(), barWidth, DpiScale, _islandPadding);
-		float left = TaskbarOverlayRenderer.GetSlotOriginX(GetLayoutWidth(), layout, DpiScale)
+		SKRect bounds = TaskbarOverlayRenderer.GetBarBounds(GetLayoutWidth(), GetLayoutHeight(), barWidth, RenderScale, _islandPadding);
+		float left = TaskbarOverlayRenderer.GetSlotOriginX(GetLayoutWidth(), layout, RenderScale)
 			+ (dockSwell?.Offsets[slotIndex] ?? placedSlot.X);
 		float width = dockSwell?.Widths[slotIndex] ?? placedSlot.Slot.Width;
-		return ToScreenBounds(new SKRect(left * DpiScale, bounds.Top * DpiScale, (left + width) * DpiScale, bounds.Bottom * DpiScale));
+		return ToScreenBounds(new SKRect(left * RenderScale, bounds.Top * RenderScale, (left + width) * RenderScale, bounds.Bottom * RenderScale));
 	}
 
 }

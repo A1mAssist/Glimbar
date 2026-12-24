@@ -21,6 +21,7 @@ using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.Motion;
+using Glimbar.Core.Notifications;
 using Glimbar.Core.Rules;
 using Glimbar.Core.Security;
 using Glimbar.Core.UiSupport;
@@ -287,6 +288,25 @@ internal sealed class DisplayCoordinator
 		return false;
 	}
 
+	internal bool CanRevealFullscreenHud(HudKind kind, NotificationSourceKind? source)
+	{
+		if (_hiddenByUser)
+			return false;
+		if (!FullscreenHudPolicy.CanOverrideFullscreen(kind, source, _settings.NotificationsInFullscreen))
+			return false;
+		if (kind == HudKind.Reminder && !_reminders.IsRevealingAt(_uptimeStopwatch.Elapsed.TotalSeconds))
+			return false;
+		foreach (IslandWindow window in _islandWindows)
+		{
+			if (!window.IsFullscreenOrGame)
+				continue;
+			string monitorDevice = Win32NativeApi.GetMonitorDeviceName(window.Monitor);
+			if (ProcessRuleMatcher.Resolve(AppRuleSet, window.ForegroundWatcher, monitorDevice) != RuleBehaviour.Hide)
+				return true;
+		}
+		return false;
+	}
+
 	internal bool IsOnBatteryPower()
 	{
 		PowerSnapshot powerSnapshot = _power.Snapshot;
@@ -306,19 +326,25 @@ internal sealed class DisplayCoordinator
 		bool isFullscreen = occlusion == Occlusion.Fullscreen;
 		window.IsFullscreenOrGame = isFullscreen || ProcessRuleMatcher.ShouldHide(ruleBehaviour, window.ForegroundWatcher);
 		bool hasOverlayItems = OverlayStripMetrics.HasAnyItem(_settings.OverlayItems);
+		double nowSeconds = _uptimeStopwatch.Elapsed.TotalSeconds;
+		bool hudActive = _hud.Remaining(nowSeconds) > 0 ||
+			(!window.IsHidden && (window.PanelController.Mode == IslandMode.Hud || window.PanelController.HudProgress > 0.001f));
+		bool reminderCanReveal = _hud.Kind != HudKind.Reminder || _reminders.IsRevealingAt(nowSeconds);
+		bool transientHud = hudActive && reminderCanReveal &&
+			FullscreenHudPolicy.CanOverrideFullscreen(_hud.Kind, _hud.NotificationSource, _settings.NotificationsInFullscreen);
 		Placement placement = global::Glimbar.Core.Security.PlacementResolver.Resolve(new PlacementFacts(occlusion switch
 		{
 			Occlusion.Fullscreen => Cover.Fullscreen,
 			Occlusion.Covered => Cover.Covered,
 			_ => Cover.None,
-		}, ruleBehaviour, window.ForegroundWatcher.ForegroundIsGame, window.ForegroundWatcher.ExclusiveFullscreen, _settings.GamerOverlay, hasOverlayItems, _settings.GameStripEverywhere, _settings.HideInFullscreen, _reminders.IsRevealingAt(_uptimeStopwatch.Elapsed.TotalSeconds), _hiddenByUser, _settings.GameStripFullscreen, window.ForegroundWatcher.ForegroundIsFullscreen));
+		}, ruleBehaviour, window.ForegroundWatcher.ForegroundIsGame, window.ForegroundWatcher.ExclusiveFullscreen, _settings.GamerOverlay, hasOverlayItems, _settings.GameStripEverywhere, _settings.HideInFullscreen, _hiddenByUser, _settings.GameStripFullscreen, window.ForegroundWatcher.ForegroundIsFullscreen, transientHud));
 		bool overlayActive = placement.Overlay;
 		if (_demo.Mode == "strip")
 		{
 			overlayActive = hasOverlayItems;
 		}
 		window.PanelController.SetOverlayActive(overlayActive);
-		window.UpdateOverlayPlacement(overlayActive, _settings, _uptimeStopwatch.Elapsed.TotalSeconds, isFullscreen);
+		window.UpdateOverlayPlacement(overlayActive, _settings, nowSeconds, isFullscreen);
 		window.SetBackdropSuspended(!global::Glimbar.Core.Media.Lyrics.IslandSurfaceMapper.IsGlassActive(global::Glimbar.Core.Media.Lyrics.IslandSurfaceMapper.ParseBackground(_settings.GameStripBackground), overlayActive, window.IsFullscreenOrGame));
 		if (window.Renderer.UseSlimSurface != window.IsFullscreenOrGame)
 		{
@@ -330,6 +356,7 @@ internal sealed class DisplayCoordinator
 		// hidden-until-hover and the fullscreen hide path keep their existing precedence.
 		window.PanelController.SetCovered(placement.Covered || _settings.MinimalStrip);
 		bool snapFlyoutOverhead = window.UpdateSnapFlyoutOverhead(windowDragged, _uptimeStopwatch.Elapsed.TotalSeconds);
+		window.SetFullscreenHudOnly(placement.HudOnly && !tourActive);
 		window.SetHidden(placement.Hide || tourActive);
 		window.SetSnapSuppressed(snapFlyoutOverhead);
 		window.ApplyHoverSettings(_settings.HoverDelayMs, _settings.SlimHoverDelayMs, _settings.OverlayHoverDelayMs);

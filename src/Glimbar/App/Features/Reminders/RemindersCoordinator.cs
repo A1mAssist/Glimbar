@@ -187,8 +187,6 @@ internal sealed class RemindersCoordinator : IDisposable
 		_reminderHudReminders = Array.AsReadOnly<Reminder>(combinedReminders);
 		_reminderDismissAt = nowSeconds + 120.0;
 		_reminderRevealUntil = nowSeconds + (double)SettingValueCoercion.CoerceScale(12f, _settingsCoordinator.Current.LongerNotices);
-		_display.HiddenByUser = false;
-		_display.ForEachCardPanel(panel => panel.SetForceSlim(false));
 		ShowReminderHud(nowSeconds);
 		AlarmSoundPlayer.PlayAlarm(_settingsCoordinator.Current.ReminderSound);
 		_redraw.Request();

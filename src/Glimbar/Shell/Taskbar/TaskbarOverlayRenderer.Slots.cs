@@ -243,6 +243,9 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private void DrawGridButton(SKCanvas canvas, SKRect bounds, float scale, int count, float tile, float gap, float radius)
 	{
+		tile *= IconScale;
+		gap *= IconScale;
+		radius *= IconScale;
 		float halfSize = (count * tile + (count - 1) * gap) / 2f;
 		if (scale > 1f)
 		{
@@ -280,7 +283,7 @@ public sealed partial class TaskbarOverlayRenderer
 		var paint = Fill(PrimaryColor);
 		for (int dot = -1; dot <= 1; dot++)
 		{
-			canvas.DrawCircle(bounds.MidX + dot * 7f, bounds.MidY - 2f, 2f, paint);
+			canvas.DrawCircle(bounds.MidX + dot * 7f * IconScale, bounds.MidY - 2f, 2f * IconScale, paint);
 		}
 	}
 }
