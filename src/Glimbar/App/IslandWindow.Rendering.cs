@@ -16,6 +16,7 @@ internal sealed partial class IslandWindow
 	private const int FrameFailureLimit = 120;
 	private AcrylicWindowTarget? _acrylic;
 	private GlassBackdropUnderlay? _glassUnderlay;
+	private readonly SKPath _glassRegionPath = new();
 	private ScreenCaptureService? _glassCapture;
 	private (int X, int Y, int W, int H)? _glassCrop;
 	private bool _glassCropSet;
@@ -84,23 +85,43 @@ internal sealed partial class IslandWindow
 		}
 	}
 
+#pragma warning disable CS0618 // Reusing the region path avoids allocating on every animation frame.
 	private void UpdateGlassUnderlayShape()
 	{
 		if (_glassUnderlay == null)
 			return;
-		var (rect, radius, notch, visible) = Renderer.GetWindowShape(PanelController, StageWidth);
+		var (rect, radius, outline, visible, mainActive, companionActive) = Renderer.GetWindowShape(PanelController, StageWidth);
 		SKRect mainPixels = ToGlassPixels(rect, Scale);
 		bool companionVisible = Renderer.TryGetCompanionWindowShape(out SKRect companion, out float companionRadius, out float companionOpacity);
+		bool shown = !IsHidden && _overlayShown;
+		bool showMain = visible && mainActive && shown;
+		bool showCompanion = companionVisible && companionActive && shown;
+		SKRect companionPixels = ToGlassPixels(companion, Scale);
 		Span<GlassBackdropShape> shapes = stackalloc GlassBackdropShape[2];
 		int count = 0;
-		shapes[count++] = GlassBackdropShape.RoundedRect(mainPixels, radius * Scale,
-			visible && !IsHidden && _overlayShown ? PanelController.Presence : 0f);
-		if (companionVisible && !IsHidden && _overlayShown)
+		if (outline is not null && (showMain || showCompanion))
 		{
-			shapes[count++] = GlassBackdropShape.RoundedRect(ToGlassPixels(companion, Scale), companionRadius * Scale, companionOpacity);
+			_glassRegionPath.Reset();
+			if (showMain)
+			{
+				_glassRegionPath.AddPath(outline);
+				shapes[count++] = GlassBackdropShape.RoundedRect(outline.Bounds, 0f, PanelController.Presence);
+			}
+			if (showCompanion)
+			{
+				_glassRegionPath.AddRoundRect(companionPixels, companionRadius * Scale, companionRadius * Scale);
+				shapes[count++] = GlassBackdropShape.RoundedRect(companionPixels, 0f, companionOpacity);
+			}
+			_glassUnderlay.UpdateShapes(shapes[..count], _glassRegionPath);
+			return;
 		}
+		if (showMain)
+			shapes[count++] = GlassBackdropShape.RoundedRect(mainPixels, radius * Scale, PanelController.Presence);
+		if (showCompanion)
+			shapes[count++] = GlassBackdropShape.RoundedRect(companionPixels, companionRadius * Scale, companionOpacity);
 		_glassUnderlay.UpdateShapes(shapes[..count]);
 	}
+#pragma warning restore CS0618
 
 	public void SetBackdropFrozen(bool frozen)
 	{
@@ -242,9 +263,9 @@ internal sealed partial class IslandWindow
 	{
 		if (_acrylic == null)
 			return;
-		var (rect, radius, notch, visible) = Renderer.GetWindowShape(PanelController, StageWidth);
+		var (rect, radius, outline, visible, _, _) = Renderer.GetWindowShape(PanelController, StageWidth);
 		var pixels = new SKRect(rect.Left * Scale, rect.Top * Scale, rect.Right * Scale, rect.Bottom * Scale);
-		_acrylic.UpdateShape(pixels, radius * Scale, notch, visible && !IsHidden, PanelController.Presence, Renderer.Side);
+		_acrylic.UpdateShape(pixels, radius * Scale, outline is not null, visible && !IsHidden, PanelController.Presence, Renderer.Side);
 		if (Renderer.TryGetCompanionWindowShape(out SKRect companion, out float companionRadius, out float companionOpacity))
 		{
 			SKRect companionPixels = new(companion.Left * Scale, companion.Top * Scale, companion.Right * Scale, companion.Bottom * Scale);

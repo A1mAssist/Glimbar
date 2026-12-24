@@ -27,6 +27,7 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 	public float BarLength { get; set; }
 	public GlassBackdrop? Backdrop { get; set; }
 	public bool NativeGlassBackdrop { get; set; }
+	internal SKPath? LastOutline { get; private set; }
 
 	private float _renderScale = 1f;
 	private readonly SKPaint _iconPaint = new() { IsAntialias = false };
@@ -75,6 +76,7 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 		SKRect bar = GetBarBounds(layoutWidth, layoutHeight, barWidth + (backgroundSwell?.Extra ?? 0f), dpiScale, IsIslandStyle ? IslandInset : 0f);
 		float slotsLeft = GetSlotOriginX(layoutWidth, layout, dpiScale);
 		SKPath outline = GetTaskbarPath(bar, backgroundSwell, slotsLeft);
+		LastOutline = outline;
 		float peakLift = backgroundSwell is null ? 0f : DockLift * backgroundSwell.Peak;
 		var raisedBar = new SKRect(bar.Left, bar.Top - peakLift, bar.Right, bar.Bottom);
 		bool showGarland = LightGarlandPainter.IsChristmasTheme(Theme);

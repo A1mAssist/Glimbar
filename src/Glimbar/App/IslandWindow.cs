@@ -239,6 +239,7 @@ internal sealed partial class IslandWindow : IDisposable
 		Overlay.SetUnderlayWindow(0);
 		_glassUnderlay?.Dispose();
 		_glassUnderlay = null;
+		_glassRegionPath.Dispose();
 		_glassCapture?.Dispose();
 		_glassCapture = null;
 		ForegroundWatcher.Dispose();

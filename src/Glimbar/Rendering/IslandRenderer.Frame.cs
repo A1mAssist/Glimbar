@@ -16,6 +16,7 @@ public sealed partial class IslandRenderer
 {
 	public void DrawFrame(SKCanvas canvas, float deviceScale, float stageWidth, CardPanelController controller, MediaSnapshot media, SKImage? artwork, HudContent hud, PanelContent content, DateTimeOffset now, double nowSeconds)
 	{
+		_glassSurfaces.BeginNativeFrame();
 		float presence = controller.Presence;
 		_painters.Companion.ResetHit();
 		if (presence <= 0.001f)
@@ -86,6 +87,7 @@ public sealed partial class IslandRenderer
 		float notchFlare = GetNotchFlare(controller);
 		SKRect pathBounds = islandBounds;
 		SKPath? islandPath = _islandPaths.UpdateIslandShape(pathBounds, cornerRadius, notchFlare, Side);
+		_glassSurfaces.CaptureNativeOutline(NativeGlassBackdrop ? islandPath : null, canvas.TotalMatrix);
 		RegisterHit(IslandHit.Body, islandBounds);
 		IslandSurface islandSurface = ResolveIslandSurface(controller);
 		_clearSurface = islandSurface == IslandSurface.Clear;

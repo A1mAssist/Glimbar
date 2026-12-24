@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -49,12 +50,21 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 	private const string WindowClassName = "Glimbar.GlassBackdrop";
 	private const int MaxSlots = 8;
 	private const long PolicyRefreshMs = 1000;
+	private const float RegionSampleStepPixels = 4f;
+	private const int RegionMaxPoints = 4096;
 
 	private struct DispatcherQueueOptions
 	{
 		public int Size;
 		public int ThreadType;
 		public int ApartmentType;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	private struct NativePoint
+	{
+		public int X;
+		public int Y;
 	}
 
 	[ComImport]
@@ -111,6 +121,9 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 	private long _nextPolicyCheckAtMs;
 	private bool _shown;
 	private bool _disposed;
+	private bool _regionApplied;
+	private int _regionHash;
+	private int _regionPointCount;
 
 	public nint Handle => _handle;
 	public bool IsHealthy => !_disposed;
@@ -207,10 +220,15 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 		Win32NativeApi.SetWindowPos(_handle, 0, x, y, Math.Max(1, width), Math.Max(1, height), NoActivateNoZOrder);
 	}
 
-	public void UpdateShapes(ReadOnlySpan<GlassBackdropShape> shapes)
+	public void UpdateShapes(ReadOnlySpan<GlassBackdropShape> shapes, SKPath? outline = null)
 	{
 		if (_disposed)
 			return;
+		if (!UpdateRegion(outline))
+		{
+			SetShown(false);
+			return;
+		}
 		RefreshPolicy();
 		int count = Math.Min(shapes.Length, MaxSlots);
 		bool anyVisible = false;
@@ -274,6 +292,222 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 		if (shape.Bounds.Width < 1f || shape.Bounds.Height < 1f || float.IsNaN(shape.Bounds.Width) || float.IsNaN(shape.Bounds.Height))
 			return false;
 		return shape.Opacity > 0.001f;
+	}
+
+	private static float Distance(SKPoint a, SKPoint b)
+	{
+		float dx = a.X - b.X, dy = a.Y - b.Y;
+		return MathF.Sqrt(dx * dx + dy * dy);
+	}
+
+	private bool UpdateRegion(SKPath? outline)
+	{
+		if (outline is null || outline.IsEmpty)
+		{
+			ClearRegion();
+			return true;
+		}
+		SKPoint[] points = ArrayPool<SKPoint>.Shared.Rent(RegionMaxPoints);
+		int[] contourCounts = ArrayPool<int>.Shared.Rent(32);
+		try
+		{
+			int total = 0;
+			int contours = 0;
+			int contourStart = 0;
+			bool active = false;
+			bool overflow = false;
+			SKPoint[] pointsBuffer = new SKPoint[4];
+			void FinishContour()
+			{
+				int count = total - contourStart;
+				if (count < 3)
+				{
+					total = contourStart;
+					return;
+				}
+				if (contours >= contourCounts.Length)
+				{
+					overflow = true;
+					return;
+				}
+				contourCounts[contours++] = count;
+				contourStart = total;
+			}
+			bool AddPoint(SKPoint point)
+			{
+				if (total >= RegionMaxPoints)
+				{
+					overflow = true;
+					return false;
+				}
+				points[total++] = point;
+				return true;
+			}
+			void AddQuad(SKPoint a, SKPoint b, SKPoint c)
+			{
+				int count = Math.Clamp((int)MathF.Ceiling((Distance(a, b) + Distance(b, c)) / RegionSampleStepPixels), 2, 256);
+				for (int index = 1; index <= count && !overflow; index++)
+				{
+					float t = index / (float)count, s = 1f - t;
+					AddPoint(new SKPoint(s * s * a.X + 2f * s * t * b.X + t * t * c.X,
+						s * s * a.Y + 2f * s * t * b.Y + t * t * c.Y));
+				}
+			}
+			void AddCubic(SKPoint a, SKPoint b, SKPoint c, SKPoint d)
+			{
+				int count = Math.Clamp((int)MathF.Ceiling((Distance(a, b) + Distance(b, c) + Distance(c, d)) / RegionSampleStepPixels), 2, 256);
+				for (int index = 1; index <= count && !overflow; index++)
+				{
+					float t = index / (float)count, s = 1f - t;
+					float s2 = s * s, t2 = t * t;
+					AddPoint(new SKPoint(s2 * s * a.X + 3f * s2 * t * b.X + 3f * s * t2 * c.X + t2 * t * d.X,
+						s2 * s * a.Y + 3f * s2 * t * b.Y + 3f * s * t2 * c.Y + t2 * t * d.Y));
+				}
+			}
+			void AddConic(SKPoint a, SKPoint b, SKPoint c, float weight)
+			{
+				int count = Math.Clamp((int)MathF.Ceiling((Distance(a, b) + Distance(b, c)) / RegionSampleStepPixels), 2, 256);
+				for (int index = 1; index <= count && !overflow; index++)
+				{
+					float t = index / (float)count, s = 1f - t;
+					float wa = s * s, wb = 2f * weight * s * t, wc = t * t, wsum = wa + wb + wc;
+					AddPoint(new SKPoint((wa * a.X + wb * b.X + wc * c.X) / wsum,
+						(wa * a.Y + wb * b.Y + wc * c.Y) / wsum));
+				}
+			}
+			using SKPath.RawIterator iterator = outline.CreateRawIterator();
+			SKPathVerb verb;
+			while (!overflow && (verb = iterator.Next(pointsBuffer)) != SKPathVerb.Done)
+			{
+				switch (verb)
+				{
+					case SKPathVerb.Move:
+						if (active)
+							FinishContour();
+						contourStart = total;
+						AddPoint(pointsBuffer[0]);
+						active = true;
+						break;
+					case SKPathVerb.Line:
+						if (!active)
+						{
+							contourStart = total;
+							AddPoint(pointsBuffer[0]);
+							active = true;
+						}
+						AddPoint(pointsBuffer[1]);
+						break;
+					case SKPathVerb.Quad:
+						AddQuad(pointsBuffer[0], pointsBuffer[1], pointsBuffer[2]);
+						break;
+					case SKPathVerb.Conic:
+						AddConic(pointsBuffer[0], pointsBuffer[1], pointsBuffer[2], iterator.ConicWeight());
+						break;
+					case SKPathVerb.Cubic:
+						AddCubic(pointsBuffer[0], pointsBuffer[1], pointsBuffer[2], pointsBuffer[3]);
+						break;
+					case SKPathVerb.Close:
+						if (active)
+						{
+							FinishContour();
+							active = false;
+						}
+						break;
+				}
+			}
+			if (overflow)
+			{
+				Disable("the glass outline has too many points to clip");
+				return false;
+			}
+			if (active)
+				FinishContour();
+			if (overflow)
+			{
+				Disable("the glass outline has too many points to clip");
+				return false;
+			}
+			if (contours == 0)
+			{
+				ClearRegion();
+				return true;
+			}
+			int hash = 17;
+			hash = unchecked(hash * 31 + contours);
+			for (int contour = 0; contour < contours; contour++)
+				hash = unchecked(hash * 31 + contourCounts[contour]);
+			for (int index = 0; index < total; index++)
+			{
+				hash = unchecked(hash * 31 + (int)MathF.Round(points[index].X));
+				hash = unchecked(hash * 31 + (int)MathF.Round(points[index].Y));
+			}
+			if (_regionApplied && _regionPointCount == total && _regionHash == hash)
+				return true;
+			nint region = CreateRectRgn(0, 0, 0, 0);
+			if (region == 0)
+			{
+				Disable("Windows could not allocate a glass clipping region");
+				return false;
+			}
+			int offset = 0;
+			for (int contour = 0; contour < contours; contour++)
+			{
+				int count = contourCounts[contour];
+				NativePoint[] nativePoints = ArrayPool<NativePoint>.Shared.Rent(count);
+				try
+				{
+					for (int index = 0; index < count; index++)
+					{
+						SKPoint point = points[offset + index];
+						nativePoints[index] = new NativePoint
+						{
+							X = (int)MathF.Round(point.X),
+							Y = (int)MathF.Round(point.Y)
+						};
+					}
+					nint part = CreatePolygonRgn(nativePoints, count, 2);
+					if (part == 0 || CombineRgn(region, region, part, 2) == 0)
+					{
+						if (part != 0)
+							DeleteObject(part);
+						DeleteObject(region);
+						Disable("Windows could not build the glass clipping region");
+						return false;
+					}
+					DeleteObject(part);
+				}
+				finally
+				{
+					ArrayPool<NativePoint>.Shared.Return(nativePoints);
+				}
+				offset += count;
+			}
+			if (SetWindowRgn(_handle, region, true) == 0)
+			{
+				DeleteObject(region);
+				Disable("Windows refused the glass clipping region");
+				return false;
+			}
+			_regionApplied = true;
+			_regionHash = hash;
+			_regionPointCount = total;
+			return true;
+		}
+		finally
+		{
+			ArrayPool<SKPoint>.Shared.Return(points);
+			ArrayPool<int>.Shared.Return(contourCounts);
+		}
+	}
+
+	private void ClearRegion()
+	{
+		if (!_regionApplied)
+			return;
+		SetWindowRgn(_handle, 0, true);
+		_regionApplied = false;
+		_regionHash = 0;
+		_regionPointCount = 0;
 	}
 
 	private void SetShown(bool shown)
@@ -519,4 +753,20 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 	[DllImport("kernel32.dll", EntryPoint = "GetSystemPowerStatus")]
 	[return: MarshalAs(UnmanagedType.Bool)]
 	private static extern bool GetSystemPowerStatus(out SystemPowerStatus status);
+
+	[DllImport("gdi32.dll", EntryPoint = "CreateRectRgn")]
+	private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+
+	[DllImport("gdi32.dll", EntryPoint = "CreatePolygonRgn")]
+	private static extern nint CreatePolygonRgn(NativePoint[] points, int count, int mode);
+
+	[DllImport("gdi32.dll", EntryPoint = "CombineRgn")]
+	private static extern int CombineRgn(nint destination, nint sourceA, nint sourceB, int mode);
+
+	[DllImport("gdi32.dll", EntryPoint = "DeleteObject")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	private static extern bool DeleteObject(nint gdiObject);
+
+	[DllImport("user32.dll", EntryPoint = "SetWindowRgn")]
+	private static extern int SetWindowRgn(nint hwnd, nint region, [MarshalAs(UnmanagedType.Bool)] bool redraw);
 }

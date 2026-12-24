@@ -20,6 +20,7 @@ internal sealed partial class TaskbarOverlayController
 {
 	private ScreenCaptureService? _backdropCapture;
 	private GlassBackdropUnderlay? _glassUnderlay;
+	private readonly SKPath _glassOutlinePath = new();
 	private Action<SKCanvas>? _drawFrame;
 	private (TaskbarScene Scene, TaskbarPointer Pointer, int RevealOffset) _drawState;
 	private int _frameFailures;
@@ -58,7 +59,6 @@ internal sealed partial class TaskbarOverlayController
 			if (_glassUnderlay != null)
 			{
 				SyncGlassUnderlayBounds();
-				_glassUnderlay.SyncCaptureExclusion(_overlayWindow.Handle);
 				_overlayWindow.SetUnderlayWindow(_glassUnderlay.Handle);
 				_taskbarRenderer.NativeGlassBackdrop = true;
 				if (_backdropCapture != null)
@@ -67,6 +67,7 @@ internal sealed partial class TaskbarOverlayController
 					_backdropCapture = null;
 					CaptureExclusionState.SetWindowExclusion(_overlayWindow.Handle, false);
 				}
+				_glassUnderlay.SyncCaptureExclusion(_overlayWindow.Handle);
 				AppLogger.Log("Taskbar glass: Windows draws the live blurred backdrop under the bar");
 				NeedsRedraw = true;
 			}
@@ -103,76 +104,37 @@ internal sealed partial class TaskbarOverlayController
 		};
 	}
 
-	private SKRect MapGlassRect(SKRect layout, float dx, float dy)
+	private SKMatrix GetGlassPixelMatrix(float dx, float dy)
 	{
 		float dpi = DpiScale;
 		return _side switch
 		{
-			IslandSide.Left => new SKRect(
-				_overlayDepthPixels - layout.Bottom * dpi + dx, layout.Left * dpi + dy,
-				_overlayDepthPixels - layout.Top * dpi + dx, layout.Right * dpi + dy),
-			IslandSide.Right => new SKRect(
-				layout.Top * dpi + dx, layout.Left * dpi + dy,
-				layout.Bottom * dpi + dx, layout.Right * dpi + dy),
-			_ => new SKRect(
-				layout.Left * dpi + dx, layout.Top * dpi + dy,
-				layout.Right * dpi + dx, layout.Bottom * dpi + dy)
+			IslandSide.Left => new SKMatrix(0f, -dpi, _overlayDepthPixels + dx, dpi, 0f, dy, 0f, 0f, 1f),
+			IslandSide.Right => new SKMatrix(0f, dpi, dx, dpi, 0f, dy, 0f, 0f, 1f),
+			_ => new SKMatrix(dpi, 0f, dx, 0f, dpi, dy, 0f, 0f, 1f)
 		};
 	}
 
-	private SKRect MapGlassEllipse(float centerX, float centerY, float radiusX, float radiusY, float dx, float dy)
-	{
-		float dpi = DpiScale;
-		float x = _side switch
-		{
-			IslandSide.Left => _overlayDepthPixels - centerY * dpi + dx,
-			IslandSide.Right => centerY * dpi + dx,
-			_ => centerX * dpi + dx
-		};
-		float y = _side is IslandSide.Left or IslandSide.Right ? centerX * dpi + dy : centerY * dpi + dy;
-		float rx = (_side is IslandSide.Left or IslandSide.Right ? radiusY : radiusX) * dpi;
-		float ry = (_side is IslandSide.Left or IslandSide.Right ? radiusX : radiusY) * dpi;
-		return new SKRect(x - rx, y - ry, x + rx, y + ry);
-	}
-
+#pragma warning disable CS0618 // Reusing the outline path avoids allocating on every reveal frame.
 	private void UpdateGlassUnderlayShape()
 	{
 		if (_glassUnderlay == null)
 			return;
-		if (_waitingForFirstFrame || !IsVisibleOrRevealing())
+		if (_waitingForFirstFrame || !IsVisibleOrRevealing() || _taskbarRenderer.LastOutline is not { } outline)
 		{
 			_glassUnderlay.Hide();
 			return;
 		}
 		var (dx, dy) = GetGlassRevealOffset();
-		SKRect bar = GetBarBounds();
-		Span<GlassBackdropShape> shapes = stackalloc GlassBackdropShape[4];
-		int count = 0;
-		float radiusDip = _taskbarRenderer.IsIslandStyle
-			? MathF.Min(bar.Width, bar.Height) / 2f
-			: TaskbarOverlayRenderer.CornerRadiusDip;
-		shapes[count++] = GlassBackdropShape.RoundedRect(MapGlassRect(bar, dx, dy), radiusDip * DpiScale);
-		if (!_taskbarRenderer.IsIslandStyle)
-		{
-			float flare = MathF.Min(TaskbarOverlayRenderer.FlareRadiusDip, bar.Height / 2f);
-			if (flare > 0.05f)
-			{
-				shapes[count++] = GlassBackdropShape.Ellipse(MapGlassEllipse(bar.Left, bar.Bottom, flare, flare, dx, dy));
-				shapes[count++] = GlassBackdropShape.Ellipse(MapGlassEllipse(bar.Right, bar.Bottom, flare, flare, dx, dy));
-			}
-		}
-		if (GetDockSwell() is { } swell)
-		{
-			float peak = TaskbarOverlayRenderer.GetDockLift(swell, swell.Middle);
-			if (peak > 0.05f)
-			{
-				float influence = TaskbarLayoutMetrics.GetInfluenceRadius(swell);
-				float centerX = GetSlotOriginX() + swell.Middle;
-				shapes[count++] = GlassBackdropShape.Ellipse(MapGlassEllipse(centerX, bar.Top, influence, peak, dx, dy));
-			}
-		}
-		_glassUnderlay.UpdateShapes(shapes[..count]);
+		SKMatrix matrix = GetGlassPixelMatrix(dx, dy);
+		_glassOutlinePath.Reset();
+		_glassOutlinePath.AddPath(outline);
+		_glassOutlinePath.Transform(in matrix);
+		Span<GlassBackdropShape> shape = stackalloc GlassBackdropShape[1];
+		shape[0] = GlassBackdropShape.RoundedRect(new SKRect(0f, 0f, GetWindowWidthPixels(), GetWindowHeightPixels()), 0f);
+		_glassUnderlay.UpdateShapes(shape, _glassOutlinePath);
 	}
+#pragma warning restore CS0618
 
 	public void SetBackdropFrozen(bool frozen)
 	{

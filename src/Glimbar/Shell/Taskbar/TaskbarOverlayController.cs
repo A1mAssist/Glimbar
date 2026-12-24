@@ -131,6 +131,7 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 		_overlayWindow.SetUnderlayWindow(0);
 		_glassUnderlay?.Dispose();
 		_glassUnderlay = null;
+		_glassOutlinePath.Dispose();
 		CaptureExclusionState.UnregisterWindow(_overlayWindow.Handle);
 		_taskbarRenderer.Dispose();
 		_renderer.Dispose();
