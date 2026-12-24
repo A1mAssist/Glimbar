@@ -2,6 +2,20 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.1.9] - 2026-12-24
+
+### Changed
+
+- Taskbar Dock magnification now uses a matching high-resolution icon from the app executable instead of enlarging the 24–36 px tray picture. Icons carrying live status badges keep the real tray picture, and remaining icons use a smoother single-pass upscale.
+- Brightness and volume HUDs now show a numeric percentage in both horizontal and vertical capsules. Horizontal and side HUDs were widened slightly to fit the readout.
+- Launchpad gains a Settings → Launchpad → Icon size slider (70–130%) that scales app icons and labels together. Paging follows touchpad movement directly and settles with a spring, while the glass backdrop copy pauses during swipes.
+
+### Fixed
+
+- Re-watching the guided tour from Settings no longer makes the island flash behind the tour; tour visibility is applied together with the island placement update.
+- A restored tray icon only becomes a live icon when the app sends an add or modify message carrying an actual icon image. Tooltip and version-only updates no longer replace the restored snapshot or feed it into the live icon cache.
+- Restoring a missing tray icon keeps the last real live picture when one is available, and the high-resolution dock icons are never written back over that recovery cache.
+
 ## [1.1.8] - 2026-12-23
 
 ### Added
