@@ -10,6 +10,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Shell;
 using System.Windows.Threading;
 using Glimbar.App;
 using Glimbar.Core.Clipboard;
@@ -29,6 +30,7 @@ internal sealed partial class LaunchpadWindow : Window
 	private readonly Action<IReadOnlyList<string>> _save;
 	private readonly bool _animate;
 	private readonly bool _contrast;
+	private readonly double _iconScale;
 	private readonly Brush _accent;
 	private readonly Brush _selectionFill;
 	private readonly Brush _panelFill;
@@ -75,11 +77,17 @@ internal sealed partial class LaunchpadWindow : Window
 		_items = settings.LaunchpadItems;
 		_animate = !SettingValueCoercion.CoerceBool(settings.ReduceMotion, AccessibilitySettings.AreAnimationsDisabled());
 		_contrast = SettingValueCoercion.CoerceBool(settings.HigherContrast, AccessibilitySettings.IsHighContrastEnabled());
+		_iconScale = Math.Clamp(settings.LaunchpadIconSize, AppSettings.MinLaunchpadIconSize, AppSettings.MaxLaunchpadIconSize) / 100.0;
 		Title = Translate("Launchpad");
 		WindowStyle = WindowStyle.None;
 		ResizeMode = ResizeMode.NoResize;
-		AllowsTransparency = true;
 		Background = Brushes.Transparent;
+		// Let DWM composite the full-screen glass instead of copying a layered window on every pan.
+		WindowChrome.SetWindowChrome(this, new WindowChrome
+		{
+			CaptionHeight = 0, ResizeBorderThickness = new Thickness(0), CornerRadius = new CornerRadius(0),
+			GlassFrameThickness = new Thickness(-1), UseAeroCaptionButtons = false
+		});
 		Topmost = true;
 		ShowInTaskbar = false;
 		WindowStartupLocation = WindowStartupLocation.Manual;
@@ -119,6 +127,7 @@ internal sealed partial class LaunchpadWindow : Window
 		_surface.MouseLeftButtonDown += (_, e) => { if (e.OriginalSource == _surface) Back(clearSearch: false); };
 		PreviewKeyDown += OnKey;
 		PreviewMouseWheel += OnWheel;
+		_panIdle.Tick += (_, _) => ReleasePanInput();
 		SourceInitialized += (_, _) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(OnWheelMessage);
 		PreviewMouseRightButtonUp += OnMenu;
 		PreviewMouseMove += OnDrag;
@@ -128,7 +137,7 @@ internal sealed partial class LaunchpadWindow : Window
 		{
 			if (!_picking && !IsActive && IsVisible) Dismiss(restore: false);
 		}, DispatcherPriority.Input);
-		Closed += (_, _) => { _closed = true; EndDrag(); };
+		Closed += (_, _) => { _closed = true; CancelPanMotion(); EndDrag(); };
 	}
 
 	internal void Present()
@@ -177,6 +186,7 @@ internal sealed partial class LaunchpadWindow : Window
 	{
 		if (Dismissing || _closed || _picking) return;
 		Dismissing = true;
+		CancelPanMotion();
 		EndDrag();
 		if (restore && IsActive && _previousWindow != 0 && Win32NativeApi.IsWindowVisible(_previousWindow))
 			Win32NativeApi.SetForegroundWindow(_previousWindow);
@@ -220,7 +230,7 @@ internal sealed partial class LaunchpadWindow : Window
 		EndDrag();
 		bool searching = Searching;
 		bool refining = searching && _beforeSearch != null && _searchIndex != null && _page == 0 &&
-			!_pan.HasAnimatedProperties && !_strip.HasAnimatedProperties;
+			!IsPanMoving && !_strip.HasAnimatedProperties;
 		if (searching) _beforeSearch ??= (_page, _selection);
 		_page = 0;
 		if (!searching && _beforeSearch is { } origin)
@@ -357,6 +367,7 @@ internal sealed partial class LaunchpadWindow : Window
 		{
 			// Follow precision scrolling directly, then snap only after the last packet.
 			double next = Math.Clamp(position - delta / notch, 0, (_results.Count - 1) / PageSize);
+			if (next == position && !IsPanMoving) return true;
 			int nearest = (int)(delta < 0 ? Math.Floor(next + 0.5) : Math.Ceiling(next - 0.5));
 			ChangePage(nearest, scrollPosition: next);
 			return true;

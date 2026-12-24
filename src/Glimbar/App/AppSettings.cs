@@ -20,6 +20,8 @@ public sealed partial record AppSettings
 	public const int MaxSize = 150;
 	public const int MinOpenSize = 80;
 	public const int MaxOpenSize = 130;
+	public const int MinLaunchpadIconSize = 70;
+	public const int MaxLaunchpadIconSize = 130;
 	public const int DefaultTopGap = 6;
 	public const int MinTopGap = 0;
 	public const int MaxTopGap = 60;
@@ -286,6 +288,7 @@ public sealed partial record AppSettings
 	public IReadOnlyList<string> LaunchApps { get; set; } = ["", "", "", "", "", ""];
 	public bool LaunchpadEnabled { get; set; } = true;
 	public bool LaunchpadOnTaskbar { get; set; }
+	public int LaunchpadIconSize { get; set; } = 100;
 	public IReadOnlyList<string> LaunchpadItems { get; set; } = [];
 	public string ExportFolders { get; set; } = "";
 	public bool ColorWorkWarning { get; set; } = true;

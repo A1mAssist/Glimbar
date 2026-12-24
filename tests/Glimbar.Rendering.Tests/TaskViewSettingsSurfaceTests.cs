@@ -103,6 +103,9 @@ public sealed class TaskViewSettingsSurfaceTests
 
 		var open = ActionButton("Open Launchpad");
 		Assert.True(open.IsEnabled);
+		var iconSize = Named<CompactSlider>("Icon size");
+		Assert.Equal(100, iconSize.Value);
+		Assert.True(iconSize.IsEnabled);
 		Click(open);
 		Assert.Equal(1, opens);
 		Assert.False(Named<ToggleSwitch>("Show Launchpad on the taskbar").IsEnabled);
@@ -110,6 +113,7 @@ public sealed class TaskViewSettingsSurfaceTests
 		Assert.False(settings.LaunchpadEnabled);
 		Assert.False(settings.LauncherPanel);
 		Assert.False(open.IsEnabled);
+		Assert.False(iconSize.IsEnabled);
 		Click(ActionButton("Change shortcut"));
 		Assert.Equal("Ctrl+Alt+Space", Named<TextBox>("Open or close Launchpad").Text);
 		Click(Named<Button>("Launchpad"));

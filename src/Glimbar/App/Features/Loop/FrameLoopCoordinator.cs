@@ -507,14 +507,10 @@ internal sealed class FrameLoopCoordinator
 			window.ForegroundWatcher.PollForOcclusionChanges();
 			diagnostics.WorkPhase(2);
 			window.PanelController.SetShelfRowCount(shelfRows);
-			_display.UpdateIslandPlacement(window, windowDragged);
+			_display.UpdateIslandPlacement(window, windowDragged, _onboarding.TourActive);
 			window.SettlePresentation();
 			if (!window.IsHidden)
 				window.RetryGlassCaptureIfDue();
-			if (_onboarding.TourActive)
-			{
-				window.SetHidden(true);
-			}
 			bool topmostCheck = !window.IsHidden && window.ConsumeTopmostCheckRequest();
 			if (!window.IsHidden && !window.IsSnapSuppressed)
 			{

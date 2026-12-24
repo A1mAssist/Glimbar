@@ -102,6 +102,7 @@ public sealed partial record AppSettings
 				.ToArray(),
 			// A launcher's position is its slot, so a null path must leave the slot in place.
 			LaunchApps = LaunchApps?.Select(static path => path ?? string.Empty).ToArray() ?? defaults.LaunchApps,
+			LaunchpadIconSize = Math.Clamp(LaunchpadIconSize, MinLaunchpadIconSize, MaxLaunchpadIconSize),
 			LaunchpadItems = FilterOrFallback(LaunchpadItems, defaults.LaunchpadItems, HasText),
 
 			NotifyPort = ClampPort(NotifyPort, defaults.NotifyPort),

@@ -12,6 +12,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
+using Glimbar.App;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Scene;
 using static Glimbar.Windowing.GlimbarLocalization;
@@ -24,6 +25,7 @@ internal sealed partial class LaunchpadWindow
 	private Grid? _folderTitle;
 	private Grid _strip = new();
 	private readonly TranslateTransform _pan = new();
+	private const int WarmPageBudget = 12;
 	private double _stride;
 	private bool _warmQueued;
 
@@ -133,11 +135,11 @@ internal sealed partial class LaunchpadWindow
 		_status.Visibility = _results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 		_status.Text = Translate(Searching ? "No matches" : "No apps found yet");
 		_add.Visibility = InFolder ? Visibility.Collapsed : Visibility.Visible;
-		int columns = Math.Clamp((int)Math.Round(width / 201), 2, 8);
+		int columns = Math.Clamp((int)Math.Round(width / 220), 2, 10);
 		int rows = Math.Clamp((int)Math.Round(height / 205), 1, 5);
 		double gridTop = top + _header.Height + Math.Clamp(height * 0.06, 10, 75);
 		double space = Math.Max(90, height - gridTop - footer - Math.Min(56, height * 0.045));
-		double dx = Math.Min(width * 0.86 / columns, 204);
+		double dx = Math.Min(width * 0.86 / columns, 220);
 		double dy = Math.Min(space / rows, 195);
 		if (InFolder)
 		{
@@ -152,8 +154,7 @@ internal sealed partial class LaunchpadWindow
 		_page = _selection >= 0 ? _selection / PageSize : Math.Min(_page, pages - 1);
 		_strip = new Grid { Width = dx * columns, Height = dy * rows, RenderTransform = _pan };
 		_stride = InFolder ? _strip.Width : Math.Ceiling((width + _strip.Width) / 2) + 1;
-		_pan.BeginAnimation(TranslateTransform.XProperty, null);
-		_pan.X = -_stride * _page;
+		ResetPan(-_stride * _page);
 		AddPage(_tiles, _page);
 		FillPage(_tiles, PageSize, reusable);
 		UpdateHighlights();
@@ -189,8 +190,9 @@ internal sealed partial class LaunchpadWindow
 		int first = (int)grid.Tag * PageSize;
 		int last = Math.Min(first + PageSize, _results.Count);
 		int start = first + grid.Children.Count;
+		if (start >= last && grid != _tiles) return false;
 		double dx = _strip.Width / grid.Columns, dy = _strip.Height / grid.Rows;
-		double size = Math.Clamp(Math.Round(Math.Min(dx * 0.5, dy * 0.52)), 36, 96);
+		double size = TileIconSize(dx, dy, _iconScale);
 		for (int i = start; i < Math.Min(last, start + batch); i++)
 		{
 			if (reusable != null && reusable.Remove(_results[i], out var tile))
@@ -212,15 +214,22 @@ internal sealed partial class LaunchpadWindow
 		Dispatcher.InvokeAsync(() =>
 		{
 			_warmQueued = false;
-			if (_closed || Dismissing) return;
-			if (_strip.Children.Count > 7) TrimPages();
-			if (Warm(_page + 1) || Warm(_page - 1) || Warm(_page + 2) || Warm(_page - 2)) QueueWarmup();
+			if (_closed || Dismissing || IsPanMoving) return;
+			if (WarmClosest()) QueueWarmup();
+			else TrimPages();
 		}, DispatcherPriority.Background);
 
+		bool WarmClosest()
+		{
+			int pages = (_results.Count + PageSize - 1) / PageSize;
+			for (int distance = 1; distance < pages; distance++)
+				if (Warm(_page + distance) || Warm(_page - distance)) return true;
+			return false;
+		}
 		bool Warm(int page) => page >= 0 && page * PageSize < _results.Count && FillPage(GetPage(page), 4);
 	}
 
-	private void ShowPage(int page, double? scrollPosition = null)
+	private void ShowPage(int page, double? scrollPosition = null, double? carryVelocity = null)
 	{
 		int previous = _page;
 		if (page != previous)
@@ -235,47 +244,31 @@ internal sealed partial class LaunchpadWindow
 			QueueWarmup();
 		}
 
-		// Move the entire strip from its current presentation position, including mid-swipe reversals.
-		double from = _pan.X, to = -page * _stride;
 		if (scrollPosition is double offset)
 		{
-			from = -offset * _stride;
+			// Follow precision input directly; release momentum takes over when packets stop.
+			FollowPanInput(-offset * _stride);
 			if (offset != page) FillPage(GetPage(page + Math.Sign(offset - page)), PageSize);
+			return;
 		}
-		bool moving = _pan.HasAnimatedProperties;
-		_pan.BeginAnimation(TranslateTransform.XProperty, null);
+		double from = _pan.X, to = -page * _stride;
 		bool jump = Math.Abs(page - previous) > 1 && Math.Abs(from - to) > _stride;
-		if (!_animate || _ghost != null || jump || Math.Abs(from - to) < 1)
+		if (!_animate || _ghost != null || jump)
 		{
-			_pan.X = to;
+			ResetPan(to);
 			if (_animate && _ghost == null && jump) _strip.BeginAnimation(OpacityProperty, Tween(0.45, 1, 130));
 			TrimPages();
+			QueueWarmup();
 		}
-		else
-		{
-			_pan.X = from;
-			var slide = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(moving ? 150 : 200))
-			{
-				BeginTime = TimeSpan.FromMilliseconds(scrollPosition.HasValue ? 85 : 0),
-				DecelerationRatio = 0.8
-			};
-			slide.Completed += (_, _) =>
-			{
-				// A replaced clock can finish while a later wheel gesture is still moving.
-				if (page != _page || Math.Abs(_pan.X - to) >= 1) return;
-				_pan.X = to;
-				_pan.BeginAnimation(TranslateTransform.XProperty, null);
-				TrimPages();
-			};
-			_pan.BeginAnimation(TranslateTransform.XProperty, slide);
-		}
+		else StartPanSpring(to, carryVelocity ?? (_panRendering ? _panSpring.Velocity : 0));
 	}
 
 	private void TrimPages()
 	{
-		// Keep the whole visible path plus two pages of history for quick reversals.
-		double position = -_pan.X / _stride;
-		double first = Math.Min(position, _page) - 2, last = Math.Max(position, _page) + 2;
+		if (_strip.Children.Count <= WarmPageBudget) return;
+		int pages = (_results.Count + PageSize - 1) / PageSize;
+		int start = Math.Clamp(_page - WarmPageBudget / 2, 0, Math.Max(0, pages - WarmPageBudget));
+		int first = Math.Min(_page, start), last = Math.Max(_page, start + WarmPageBudget - 1);
 		for (int i = _strip.Children.Count - 1; i >= 0; i--)
 			if (_strip.Children[i] is UniformGrid { Tag: int index } && (index < first || index > last)) _strip.Children.RemoveAt(i);
 		if (_failedSearchIcons != null)
@@ -346,7 +339,7 @@ internal sealed partial class LaunchpadWindow
 		var folder = StartFolder.ParseEntry(entry);
 		string name = folder?.Name ?? _names[entry];
 		var icon = folder == null ? AppIcon(entry, size) : FolderIcon(folder, size);
-		double fontSize = Math.Clamp(Math.Round(size / 5.8), 13, 15);
+		double fontSize = TileLabelSize(size);
 		double gap = Math.Clamp(dy * 0.058, 5, 10);
 		double lines = dy - size - gap >= fontSize * 2.8 + 10 ? 2 : 1;
 		var label = new TextBlock
@@ -386,6 +379,14 @@ internal sealed partial class LaunchpadWindow
 	{
 		foreach (Button tile in _tiles.Children) Highlight(tile);
 	}
+
+	internal static double TileIconSize(double cellWidth, double cellHeight, double iconScale)
+	{
+		double scale = Math.Clamp(iconScale, AppSettings.MinLaunchpadIconSize / 100.0, AppSettings.MaxLaunchpadIconSize / 100.0);
+		return Math.Clamp(Math.Round(Math.Min(cellWidth, cellHeight) * 0.36 * scale), 36, 128);
+	}
+
+	internal static double TileLabelSize(double iconSize) => Math.Clamp(Math.Round(iconSize * 0.235), 13, 18);
 
 	private void Highlight(Button tile)
 	{
@@ -430,6 +431,8 @@ internal sealed partial class LaunchpadWindow
 			else host.Background = _controls.Theme.RowHoverBackgroundBrush;
 		}
 		var source = await pending;
+		if (_closed) return;
+		while (IsPanMoving && host.IsDescendantOf(_strip) && !_closed) await Task.Delay(24);
 		if (_closed) return;
 		if (source == null && Searching && host.IsDescendantOf(_strip)) (_failedSearchIcons ??= [])[path] = host;
 		if (source != null)

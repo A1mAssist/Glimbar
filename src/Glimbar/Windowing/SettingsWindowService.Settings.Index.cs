@@ -147,6 +147,7 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.OrganizeApps, Actions("Open Launchpad"));
 		Add(Labels.LaunchpadShortcut, Actions("Change shortcut"));
 		Add(Labels.LaunchpadOnTaskbar);
+		Add(Labels.LaunchpadIconSize, Actions("Icon size", "Icons"));
 		Add(Labels.LaunchpadGestures, Actions("Set up gestures"));
 
 		page = "Notifications";

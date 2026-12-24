@@ -219,6 +219,8 @@ public sealed class LaunchpadSurfaceTests
 		Assert.Same(home, Tiles());
 		HorizontalWheel(30);
 		Assert.Equal(homeX - (reduceMotion ? 0 : stride / 4), home.TranslatePoint(new Point(), root).X, 1);
+		var pan = Assert.IsType<TranslateTransform>(((Grid)home.Parent).RenderTransform);
+		Assert.False(pan.HasAnimatedProperties);
 		HorizontalWheel(90);
 		Assert.Same(next, Tiles());
 		Assert.Equal(homeX, next.TranslatePoint(new Point(), root).X, 1);
@@ -227,6 +229,32 @@ public sealed class LaunchpadSurfaceTests
 		HorizontalWheel(-60);
 		Assert.Same(home, Tiles());
 		Assert.Equal(homeX, home.TranslatePoint(new Point(), root).X, 1);
+		if (!reduceMotion)
+		{
+			// Repeated sub-notch packets move the strip directly. Only the final snap gets a clock.
+			for (int i = 0; i < 8; i++) HorizontalWheel(10);
+			Assert.False(pan.HasAnimatedProperties);
+			Assert.Equal(-stride * 2 / 3, pan.X, 1);
+			Assert.Same(next, Tiles());
+			await WaitForSnap(-stride);
+			HorizontalWheel(-80);
+			await WaitForSnap(0);
+			Assert.Same(home, Tiles());
+		}
+
+		async Task WaitForSnap(double expected)
+		{
+			// Hidden test windows get no composition frames; step the same spring clock directly.
+			await Task.Delay(38);
+			window.ReleasePanInput();
+			for (int i = 0; i < 120 && (pan.HasAnimatedProperties || Math.Abs(pan.X - expected) > 0.01); i++)
+			{
+				window.AdvancePan(1.0 / 60.0);
+				await Task.Delay(2);
+			}
+			Assert.Equal(expected, pan.X, 1);
+			Assert.False(pan.HasAnimatedProperties);
+		}
 
 		Wheel(-60);
 		Assert.Equal(0, FirstTile().Tag);
@@ -244,6 +272,7 @@ public sealed class LaunchpadSurfaceTests
 		// Reverse two notches before the first animation frame, with three pages available.
 		size = new Size(720, 435);
 		Layout();
+		var firstCompact = Tiles();
 		int compactPage = Tiles().Columns * Tiles().Rows;
 		HorizontalWheel(120);
 		HorizontalWheel(120);
@@ -251,6 +280,20 @@ public sealed class LaunchpadSurfaceTests
 		HorizontalWheel(-120);
 		Assert.Equal(reduceMotion ? compactPage : 0, FirstTile().Tag);
 		KeyPress(Key.PageUp);
+		// A quick round trip to the last dot shouldn't rebuild the first page.
+		((Button)dots.Children[dots.Children.Count - 1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+		Assert.Equal((apps.Length - 1) / compactPage * compactPage, FirstTile().Tag);
+		((Button)dots.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+		Assert.Same(firstCompact, Tiles());
+		if (!reduceMotion)
+		{
+			search.Text = "tool";
+			HorizontalWheel(30);
+			search.Text = "TOOL";
+			Layout();
+			Assert.Equal(0, ((TranslateTransform)((Grid)Tiles().Parent).RenderTransform).X);
+			search.Clear();
+		}
 		size = new Size(1024, 576);
 		Layout();
 

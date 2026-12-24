@@ -210,6 +210,8 @@
   "Assign Launchpad to a three- or four-finger swipe or tap.": "将三指或四指的滑动或点击设为“启动台”。",
   "Set up gestures": "设置手势",
   "Show Launchpad on the taskbar": "在任务栏显示启动台",
+  "Icon size": "图标大小",
+  "Scale Launchpad app icons and their names together.": "同时调整启动台应用图标和名称的大小。",
   "Turn on Launchpad to use this.": "请先开启启动台。",
   "Turn on Launchpad to use this shortcut.": "请先启用启动台，再使用此快捷键。",
   "Search apps": "搜索应用",

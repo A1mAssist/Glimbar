@@ -220,6 +220,8 @@ internal sealed partial class SettingsWindowService
 			"Drag apps to rearrange them, or drag one onto another to create a folder.");
 		public static readonly SettingText LaunchpadShortcut = new("Keyboard shortcut");
 		public static readonly SettingText LaunchpadOnTaskbar = new("Show Launchpad on the taskbar");
+		public static readonly SettingText LaunchpadIconSize = new("Icon size",
+			"Scale Launchpad app icons and their names together.");
 		public static readonly SettingText LaunchpadGestures = new("Touchpad gestures",
 			"Assign Launchpad to a three- or four-finger swipe or tap.");
 

@@ -168,7 +168,7 @@ public sealed record IslandMetrics
 		this.CompactWidth = 212f;
 		this.CompactHeight = 36f;
 		this.CompactTitleWidth = 280f;
-		this.HudWidth = 236f;
+		this.HudWidth = 276f;
 		this.HudHeight = 36f;
 		this.HudSeconds = 1.4f;
 		this.BatteryHudSeconds = 2.5f;
@@ -230,7 +230,7 @@ public sealed record IslandMetrics
 		this.SideCompactWidth = 40f;
 		this.SideCompactHeight = 164f;
 		this.SideActivityHeight = 128f;
-		this.SideHudHeight = 136f;
+		this.SideHudHeight = 154f;
 		this.SideMargin = 12f;
 		this.HiddenHoverHeight = 6f;
 		this.HoverSlack = 12f;

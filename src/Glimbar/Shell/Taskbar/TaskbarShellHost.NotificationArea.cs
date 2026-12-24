@@ -115,10 +115,13 @@ internal sealed partial class TaskbarShellHost
 				bool handled = rawReceiveTrayIcon(message, data);
 				if (message != 2u)
 				{
-					NotifyIcon? target = FindImportedTrayIcon(area, data);
-					if (target != null)
+					if (IsLiveTrayIconUpdate(message, (uint)data.uFlags))
 					{
-						_restoredTrayIcons.Remove(target);
+						NotifyIcon? target = FindImportedTrayIcon(area, data);
+						if (target != null)
+						{
+							_restoredTrayIcons.Remove(target);
+						}
 					}
 					_explorerTraySnapshots.Remove(GetExplorerTraySnapshotKey(data));
 				}
@@ -179,6 +182,10 @@ internal sealed partial class TaskbarShellHost
 			AppLogger.Log("Taskbar: the notification area's safe startup failed: " + rootCause);
 		}
 	}
+
+	// Only an add/modify that actually carries a new icon replaces a restored picture.
+	// Version and tooltip messages must not turn the restored picture into a live one to cache.
+	internal static bool IsLiveTrayIconUpdate(uint message, uint flags) => message <= 1u && (flags & (uint)NIF.ICON) != 0u;
 
 	private static T CreateNotificationAreaDelegate<T>(NotificationArea area, string methodName) where T : Delegate
 	{

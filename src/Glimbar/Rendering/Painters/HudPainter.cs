@@ -19,6 +19,7 @@ internal sealed class HudPainter(
 	private const float HudSidePadding = 16f;
 	private const float HudIconCenter = 24f;
 	private const float HudTextLeft = 44f;
+	private const float HudPercentGap = 12f;
 	private const float InputBadgeIconSize = 16f;
 	private const float InputBadgeGap = 10f;
 
@@ -109,7 +110,7 @@ internal sealed class HudPainter(
 
 		if (Side is IslandSide.Left or IslandSide.Right && bounds.Height > bounds.Width)
 		{
-			DrawSideLevelHud(canvas, bounds, opacity, icon, level, volumeGlyph);
+			DrawSideLevelHud(canvas, bounds, opacity, icon, target, level, volumeGlyph);
 			return;
 		}
 
@@ -122,13 +123,22 @@ internal sealed class HudPainter(
 		{
 			IconPainter.DrawCenteredIcon(canvas, icon, iconX, bounds.MidY, 22f, GetForegroundColor().WithAlpha((byte)(255f * opacity)));
 		}
-		var track = new SKRect(bounds.Left + 50f, bounds.MidY - 3f, bounds.Right - 16f, bounds.MidY + 3f);
-		_fillPaint.Color = GetTrackBackgroundColor().WithAlpha((byte)(51f * opacity));
-		canvas.DrawRoundRect(track, 3f, 3f, _fillPaint);
-		if (level <= 0f) return;
-		_fillPaint.Color = GetAccentColor().WithAlpha((byte)(255f * opacity));
-		track.Right = track.Left + track.Width * level;
-		canvas.DrawRoundRect(track, 3f, 3f, _fillPaint);
+		float labelRight = bounds.Right - HudSidePadding;
+		float labelWidth = MathF.Max(MeasureTextWidth(_monoBodyFont, "100%"), MeasureTextWidth(_monoBodyFont, "0%"));
+		var track = new SKRect(bounds.Left + 50f, bounds.MidY - 3f, MathF.Max(bounds.Left + 50f, labelRight - labelWidth - HudPercentGap), bounds.MidY + 3f);
+		if (track.Width > 0.5f)
+		{
+			_fillPaint.Color = GetTrackBackgroundColor().WithAlpha((byte)(51f * opacity));
+			canvas.DrawRoundRect(track, 3f, 3f, _fillPaint);
+			if (level > 0f)
+			{
+				_fillPaint.Color = GetAccentColor().WithAlpha((byte)(255f * opacity));
+				track.Right = track.Left + track.Width * level;
+				canvas.DrawRoundRect(track, 3f, 3f, _fillPaint);
+			}
+		}
+		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
+		DrawText(canvas, $"{LevelPercent(target)}%", labelRight, bounds.MidY + 5f, SKTextAlign.Right, _monoBodyFont, _textPaint);
 	}
 
 	private static SKImage? LoadWelcomeLogo()
@@ -341,7 +351,9 @@ internal sealed class HudPainter(
 		DrawText(canvas, percentText, bounds.Right - 16f, midY + 5f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
 	}
 
-	private void DrawSideLevelHud(SKCanvas canvas, SKRect bounds, float opacity, GlimbarIcon icon, float level,
+	internal static int LevelPercent(float level) => (int)MathF.Round(Math.Clamp(level, 0f, 1f) * 100f, MidpointRounding.AwayFromZero);
+
+	private void DrawSideLevelHud(SKCanvas canvas, SKRect bounds, float opacity, GlimbarIcon icon, float target, float level,
 		VolumeGlyphTransition? volumeGlyph)
 	{
 		byte alpha = (byte)(255f * opacity);
@@ -354,7 +366,7 @@ internal sealed class HudPainter(
 		{
 			IconPainter.DrawCenteredIcon(canvas, icon, midX, bounds.Top + bounds.Width / 2f, 18f, GetForegroundColor().WithAlpha(alpha));
 		}
-		SKRect rect = new SKRect(midX - 3f, bounds.Top + bounds.Width, midX + 3f, bounds.Bottom - bounds.Width / 2f + 2f);
+		SKRect rect = new SKRect(midX - 3f, bounds.Top + bounds.Width, midX + 3f, bounds.Bottom - 35f);
 		_fillPaint.Color = GetTrackBackgroundColor().WithAlpha((byte)(51f * opacity));
 		canvas.DrawRoundRect(rect, 3f, 3f, _fillPaint);
 		if (level > 0f)
@@ -362,6 +374,8 @@ internal sealed class HudPainter(
 			_fillPaint.Color = GetAccentColor().WithAlpha(alpha);
 			canvas.DrawRoundRect(new SKRect(rect.Left, rect.Bottom - rect.Height * level, rect.Right, rect.Bottom), 3f, 3f, _fillPaint);
 		}
+		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
+		DrawText(canvas, $"{LevelPercent(target)}%", midX, bounds.Bottom - 14f, SKTextAlign.Center, _monoBodyFont, _textPaint);
 	}
 
 	private void DrawColorCopiedHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)

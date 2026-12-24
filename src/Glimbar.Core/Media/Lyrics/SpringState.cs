@@ -41,6 +41,14 @@ public sealed class SpringState
 		IsSettled = true;
 	}
 
+	public void Restart(float position, float velocity, float target)
+	{
+		Position = position;
+		Velocity = velocity;
+		_target = target;
+		IsSettled = position == target && velocity == 0f;
+	}
+
 	public float Step(float deltaSeconds)
 	{
 		if (deltaSeconds <= 0f || IsSettled)

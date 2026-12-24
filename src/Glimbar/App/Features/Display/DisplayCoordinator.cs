@@ -297,7 +297,7 @@ internal sealed class DisplayCoordinator
 		return false;
 	}
 
-	internal void UpdateIslandPlacement(IslandWindow window, bool windowDragged)
+	internal void UpdateIslandPlacement(IslandWindow window, bool windowDragged, bool tourActive = false)
 	{
 		Occlusion occlusion = window.CurrentOcclusion;
 		string monitorDevice = Win32NativeApi.GetMonitorDeviceName(window.Monitor);
@@ -330,7 +330,7 @@ internal sealed class DisplayCoordinator
 		// hidden-until-hover and the fullscreen hide path keep their existing precedence.
 		window.PanelController.SetCovered(placement.Covered || _settings.MinimalStrip);
 		bool snapFlyoutOverhead = window.UpdateSnapFlyoutOverhead(windowDragged, _uptimeStopwatch.Elapsed.TotalSeconds);
-		window.SetHidden(placement.Hide);
+		window.SetHidden(placement.Hide || tourActive);
 		window.SetSnapSuppressed(snapFlyoutOverhead);
 		window.ApplyHoverSettings(_settings.HoverDelayMs, _settings.SlimHoverDelayMs, _settings.OverlayHoverDelayMs);
 		window.SetControlAvoidanceActive(_settings.AvoidWindowControls && !placement.Hide && !window.IsSnapSuppressed

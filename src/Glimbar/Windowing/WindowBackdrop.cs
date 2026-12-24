@@ -94,6 +94,7 @@ internal sealed partial class WindowBackdrop
 	private long _pinnedSinceMs;
 	private bool _imageActiveLogged;
 	private bool _isPaused;
+	private bool _interactionPaused;
 	private Action? _onCaptureStopped;
 
 	// The capture thread reads the target as one snapshot and publishes only the newest frame.
@@ -159,6 +160,15 @@ internal sealed partial class WindowBackdrop
 
 	private void OnSourceInitialized(object? sender, EventArgs args) => _hwnd = new WindowInteropHelper(_window).Handle;
 
+	public static void SetInteractionPaused(Window window, bool paused)
+	{
+		if (!Backdrops.TryGetValue(window, out WindowBackdrop? backdrop) || backdrop._isDisposed) return;
+		// Keep the first capture running so the glass does not appear only after a swipe ends.
+		if (paused && backdrop._imageBrush == null) return;
+		backdrop._interactionPaused = paused;
+		backdrop._captureRegion.SetCapturePaused(paused);
+	}
+
 	private void OnWindowBoundsChanged(object? sender, EventArgs args) => UpdateBrush();
 
 	private void OnClosed(object? sender, EventArgs args)
@@ -207,6 +217,7 @@ internal sealed partial class WindowBackdrop
 				_pinnedSinceMs = 0;
 			}
 			_captureRegion.UpdateCapture(_hwnd, capturing, CaptureFrameRate, CaptureFrame);
+			if (_interactionPaused) _captureRegion.SetCapturePaused(true);
 		}
 		catch (Exception exception)
 		{

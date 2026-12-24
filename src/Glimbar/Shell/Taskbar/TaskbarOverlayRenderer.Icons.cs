@@ -76,10 +76,8 @@ public sealed partial class TaskbarOverlayRenderer
 		{
 			if (current.Width < pixels)
 			{
-				// Enlarge by a whole number first to preserve the edges of small tray glyphs.
-				int factor = (int)Math.Ceiling((double)pixels / current.Width);
-				current = ResizeAndRelease(current, current.Width * factor, current.Height * factor, new SKSamplingOptions(SKFilterMode.Nearest));
-				current = ResizeAndRelease(current, pixels, pixels, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+				// System-state icons only exist at tray resolution; keep their edges firmer than a two-pass resize.
+				current = ResizeAndRelease(current, pixels, pixels, new SKSamplingOptions(SKCubicResampler.CatmullRom));
 			}
 			else
 			{

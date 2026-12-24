@@ -87,6 +87,12 @@ internal sealed class WindowCaptureRegion : IDisposable
 		return capture?.AcquireFrame() ?? default;
 	}
 
+	public void SetCapturePaused(bool paused)
+	{
+		lock (_lifecycleGate)
+			_capture?.SetPaused(paused);
+	}
+
 	public SKPointI GetWindowScreenOrigin()
 	{
 		nint targetHwnd;

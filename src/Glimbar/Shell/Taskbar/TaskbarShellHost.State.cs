@@ -576,16 +576,16 @@ internal sealed partial class TaskbarShellHost
 			string key = TaskbarAppKeyParser.BuildTrayIconKey(trayIcon.Path, trayIcon.GUID, trayIcon.UID);
 			TrayClickSettings.SaveClickBehavior(trayIcon, key);
 			bool visible = TaskbarAppKeyParser.IsTrayIconVisible(_trayVisibility.VisibleKeys, trayIcon.Path, trayIcon.GUID, trayIcon.UID);
-			SKImage? image = GetBitmapImage(trayIcon.Icon);
-			if (TaskbarActivator.LoopDebugEnabled && image != null && HasTrayDiagnosticChanged(GetTrayIconId(trayIcon), image.Width + "|" + visible))
+			SKImage? liveImage = GetBitmapImage(trayIcon.Icon);
+			if (TaskbarActivator.LoopDebugEnabled && liveImage != null && HasTrayDiagnosticChanged(GetTrayIconId(trayIcon), liveImage.Width + "|" + visible))
 			{
-				AppLogger.Log($"Taskbar: tray icon '{trayIcon.Title}' ({Path.GetFileName(trayIcon.Path ?? "")}) is {image.Width}x{image.Height} px, {key}, {(visible ? "on the bar" : "behind the arrow")}");
+				AppLogger.Log($"Taskbar: tray icon '{trayIcon.Title}' ({Path.GetFileName(trayIcon.Path ?? "")}) is {liveImage.Width}x{liveImage.Height} px, {key}, {(visible ? "on the bar" : "behind the arrow")}");
 			}
-			else if (image != null)
+			else if (liveImage != null)
 			{
-				if (_loggedTraySizes.Add($"{trayIcon.Path}|{image.Width}x{image.Height}") && _loggedTraySizes.Count <= MaxTraySizeLogs)
+				if (_loggedTraySizes.Add($"{trayIcon.Path}|{liveImage.Width}x{liveImage.Height}") && _loggedTraySizes.Count <= MaxTraySizeLogs)
 				{
-					AppLogger.Log($"Taskbar: the tray icon of {GetDisplayFileName(trayIcon.Path)} comes at {image.Width}x{image.Height} px (system scale {GetSystemScalePercent()} %)");
+					AppLogger.Log($"Taskbar: the tray icon of {GetDisplayFileName(trayIcon.Path)} comes at {liveImage.Width}x{liveImage.Height} px (system scale {GetSystemScalePercent()} %)");
 				}
 			}
 			int trayProcessId;
@@ -603,9 +603,11 @@ internal sealed partial class TaskbarShellHost
 			{
 				trayProcessId = cachedProcess.ProcessId;
 			}
-			if (image != null && !_restoredTrayIcons.Contains(trayIcon))
-				_trayIconPictures.RememberLive(trayIcon, image, trayProcessId);
-			icons.Add(new TrayIconState(GetTrayIconId(trayIcon), TrayIconTitleResolver.Resolve(trayIcon.Title, trayIcon.Path), image, visible, trayProcessId) { PreferenceKey = key });
+			// Keep the actual tray picture for recovery; the display may use matching high-resolution artwork.
+			SKImage? artwork = liveImage == null ? null : ResolveTrayArtwork(liveImage, trayProcessId);
+			if (liveImage != null && !_restoredTrayIcons.Contains(trayIcon))
+				_trayIconPictures.RememberLive(trayIcon, liveImage, trayProcessId);
+			icons.Add(new TrayIconState(GetTrayIconId(trayIcon), TrayIconTitleResolver.Resolve(trayIcon.Title, trayIcon.Path), artwork, visible, trayProcessId) { PreferenceKey = key });
 		}
 		TrayIconVisibilityReader.SortByWindowsOrder(icons, _trayVisibility.OrderByKey, static icon => icon.PreferenceKey);
 		return icons;

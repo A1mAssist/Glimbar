@@ -3,6 +3,7 @@ using Glimbar.App;
 using Glimbar.App.Features.Settings;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Services.Integrations;
+using Glimbar.Windowing;
 using Xunit;
 
 namespace Glimbar.Tests;
@@ -62,5 +63,32 @@ public sealed class LaunchpadSettingsTests
 		Assert.True(loaded.LaunchpadOnTaskbar);
 		Assert.Equal(settings.LaunchpadItems, loaded.LaunchpadItems);
 		Assert.Equal(settings.LaunchApps, loaded.LaunchApps);
+	}
+
+	[Fact]
+	public void IconSizeDefaultsForLegacySettingsClampsAndRoundTrips()
+	{
+		var legacy = AppSettings.ParseStoredJson("{}");
+		Assert.NotNull(legacy);
+		Assert.Equal(100, legacy.LaunchpadIconSize);
+		Assert.Equal(AppSettings.MinLaunchpadIconSize, AppSettings.ParseStoredJson("""{ "LaunchpadIconSize": 10 }""")!.LaunchpadIconSize);
+		Assert.Equal(AppSettings.MaxLaunchpadIconSize, AppSettings.ParseStoredJson("""{ "LaunchpadIconSize": 200 }""")!.LaunchpadIconSize);
+		var settings = new AppSettings { LaunchpadIconSize = 115 };
+		var loaded = AppSettings.ParseStoredJson(JsonSerializer.Serialize(settings, AppJsonSerializerContext.Default.AppSettings));
+		Assert.NotNull(loaded);
+		Assert.Equal(115, loaded.LaunchpadIconSize);
+	}
+
+	[Theory]
+	[InlineData(195.0, 195.0, 1.0, 70.0, 16.0)]
+	[InlineData(195.0, 195.0, 0.7, 49.0, 13.0)]
+	[InlineData(195.0, 195.0, 1.3, 91.0, 18.0)]
+	[InlineData(176.0, 131.0, 1.0, 47.0, 13.0)]
+	public void TileMetricsKeepLabelsProportionalToSmallerAppleLikeIcons(
+		double cellWidth, double cellHeight, double scale, double icon, double label)
+	{
+		double actualIcon = LaunchpadWindow.TileIconSize(cellWidth, cellHeight, scale);
+		Assert.Equal(icon, actualIcon);
+		Assert.Equal(label, LaunchpadWindow.TileLabelSize(actualIcon));
 	}
 }
