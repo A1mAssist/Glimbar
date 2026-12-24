@@ -2,6 +2,23 @@
 
 All notable changes to Glimbar are recorded here. Each published version also has a release note under [`docs/release-notes`](docs/release-notes).
 
+## [1.2.0] - 2026-12-24
+
+### Added
+
+- **Live taskbar preview in Settings.** The Taskbar page now mirrors the Dock effect, island/notch style, edge, size, theme, tray, media, focus timer, clock seconds, input language, and Launchpad controls as they change, with a looping Dock magnification preview.
+- **Native Windows glass backdrops.** On Windows 11, Glass surfaces for the island and custom taskbar are drawn over a live Windows blurred underlay instead of replaying captured screen frames. The backdrop follows the exact rounded, notched, companion-island, and Dock-swell contours. Windows 10 keeps the screen-capture fallback.
+
+### Changed
+
+- Monitor selection and per-monitor layout controls are hidden on single-display systems.
+
+### Fixed
+
+- Horizontal touchpad swipes no longer drop when fingers move unevenly, and multi-window ring switching follows the swipe across cards and commits to the settled card.
+- When Windows closes apps for servicing, Glimbar exits cleanly and registers to restart after servicing.
+- Native glass backdrops no longer extend beyond the island or taskbar outline, including notch, companion-island, and Dock-swell shapes.
+
 ## [1.1.9] - 2026-12-24
 
 ### Changed
