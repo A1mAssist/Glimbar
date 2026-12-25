@@ -44,10 +44,7 @@ public static class TrayIconExtractor
 			{
 				livePaths.Add(normalizedPath);
 			}
-			if (liveIcon.Key.Length > 0)
-			{
-				liveKeys.Add(liveIcon.Key);
-			}
+			liveKeys.Add(liveIcon.Key);
 		}
 
 		Dictionary<string, List<TrayRecord>> recordsByExecutable = new Dictionary<string, List<TrayRecord>>(StringComparer.OrdinalIgnoreCase);
@@ -59,7 +56,8 @@ public static class TrayIconExtractor
 			// and synthesizing an empty or guessed image cannot reproduce the owner's
 			// tray identity, callback message or click behaviour.
 			byte[]? picture = record.Picture;
-			if (record.ProcessName.Length == 0 || IsExplorerRecord(record))
+			string name = record.ProcessName;
+			if (name.Length == 0 || name.Equals("explorer", StringComparison.OrdinalIgnoreCase))
 			{
 				continue;
 			}
@@ -148,11 +146,6 @@ public static class TrayIconExtractor
 		}
 
 		return new TrayRecoverySelection(candidates, rejections);
-	}
-
-	private static bool IsExplorerRecord(TrayRecord record)
-	{
-		return record.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase);
 	}
 
 	public static byte[] BuildNotifyIconQuery(int ownerWindow, uint iconId, Guid iconGuid)

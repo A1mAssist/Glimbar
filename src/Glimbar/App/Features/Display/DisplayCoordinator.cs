@@ -170,22 +170,27 @@ internal sealed class DisplayCoordinator
 
 	internal bool ChromaOnDesktopWidgets => _chromaOnDesktopWidgets;
 
-	internal bool DisplayRebuildPending
+	internal void ScheduleDisplayRebuild()
 	{
-		get => _displayRebuildPending;
-		set => _displayRebuildPending = value;
+		_displayRebuildPending = true;
+		_displayRebuildAt = 0;
+		InvalidateIsland();
 	}
 
-	internal double DisplayRebuildAt
+	internal void TickDisplayChanges(double now)
 	{
-		get => _displayRebuildAt;
-		set => _displayRebuildAt = value;
-	}
-
-	internal double MonitorRecheckAt
-	{
-		get => _monitorRecheckAt;
-		set => _monitorRecheckAt = value;
+		if (_displayRebuildPending)
+		{
+			if (now < _displayRebuildAt) return;
+			_displayRebuildPending = false;
+			RebuildIslandLayout(true, skipUnchanged: now < _monitorRecheckAt);
+			_monitorRecheckAt = _uptimeStopwatch.Elapsed.TotalSeconds + 1.5;
+		}
+		else if (_monitorRecheckAt >= 0 && now >= _monitorRecheckAt)
+		{
+			_monitorRecheckAt = -1;
+			RebuildIslandLayout(true, skipUnchanged: true);
+		}
 	}
 
 	internal AppRuleSet AppRuleSet
@@ -261,11 +266,16 @@ internal sealed class DisplayCoordinator
 
 	internal double GetScrollAwareFrameIntervalSeconds()
 	{
-		if (!_islandWindows[0].ScrollPhysics.IsThrottled())
+		double interval = global::Glimbar.Core.Media.Lyrics.PerformanceProfile.GetFrameInterval(_settings.Motion, HasVisibleFullscreenIsland());
+		if (interval >= 1.0 / 30.0) return interval;
+		bool throttled = false;
+		foreach (var window in _islandWindows)
 		{
-			return global::Glimbar.Core.Media.Lyrics.PerformanceProfile.GetFrameInterval(_settings.Motion, HasVisibleFullscreenIsland());
+			if (window.IsHidden) continue;
+			if (!window.ScrollPhysics.IsThrottled()) return interval;
+			throttled = true;
 		}
-		return Math.Max(global::Glimbar.Core.Media.Lyrics.PerformanceProfile.GetFrameInterval(_settings.Motion, HasVisibleFullscreenIsland()), 1.0 / 30.0);
+		return throttled ? 1.0 / 30.0 : interval;
 	}
 
 	internal bool HasVisibleFullscreenIsland()
@@ -413,7 +423,7 @@ internal sealed class DisplayCoordinator
 			for (int index = 0; index < monitors.Count; index++)
 				if (index != primary) AddIslandWindow(monitors[index], false);
 		}
-		_islandScreenFacts.Capture(TaskbarOverlayCoordinator.CollectScreenFacts());
+		_islandScreenFacts.Capture(TaskbarOverlayCoordinator.CollectScreenFacts(monitors));
 	}
 
 	private void AddIslandWindow(MonitorInfo monitor, bool primary)
@@ -443,6 +453,7 @@ internal sealed class DisplayCoordinator
 	private void InitializeIslandWindow(IslandWindow window)
 	{
 		window.Initialize(_settings.ForMonitor(Win32NativeApi.GetMonitorDeviceName(window.Monitor)));
+		window.Overlay.DpiChanged += _ => ScheduleDisplayRebuild();
 		window.EnsurePetSession(IdleFaceCatalog.ParsePetKind(_settings.IdlePet));
 		window.ForegroundWatcher.ForegroundChanged += () =>
 		{
@@ -510,25 +521,33 @@ internal sealed class DisplayCoordinator
 		controller.SetTickerStripVisible(global::Glimbar.Core.Widgets.Data.PriceAlert.Parse(_settings.TickerSymbols).Symbols.Length > 0);
 	}
 
-	internal void RebuildIslandLayout(bool fullRebuild = true)
+	internal void RebuildIslandLayout(bool fullRebuild, bool skipUnchanged = false)
 	{
-		if (fullRebuild)
-		{
-      _taskbarOverlays.TickTaskbarGuard();
-			_graphicsRecovery.RequestGraphicsAdapterRecheck();
-			_graphicsRecovery.ArmRepeat(_uptimeStopwatch.Elapsed.TotalSeconds);
-			ScreenCaptureService.ResetCaptureBackends();
-      _taskbarGuard.NotifyDisplayChanged();
-		}
-		_desktopWidgets.Restore();
+		bool restoring = false;
 		try
 		{
-			_displayBrightnessController.ScanMonitors(true);
 			List<MonitorInfo> list = Win32NativeApi.EnumerateMonitors();
 			if (list.Count == 0)
 			{
+				RecordDisplayRebuildFailure(null);
 				return;
 			}
+			List<ScreenFacts> screenFacts = TaskbarOverlayCoordinator.CollectScreenFacts(list);
+			if (fullRebuild)
+			{
+				_taskbarOverlays.TickTaskbarGuard(screenFacts);
+				// Even an unchanged layout may signal a graphics adapter handoff.
+				_graphicsRecovery.RequestGraphicsAdapterRecheck();
+				if (skipUnchanged && _displayRebuildFailures == 0 && _islandScreenFacts.IsUnchanged(screenFacts)
+					&& _islandWindows.All(window => window.RefreshRate == Win32NativeApi.GetWindowRefreshRate(window.Overlay.Handle)))
+					return;
+				_graphicsRecovery.ArmRepeat(_uptimeStopwatch.Elapsed.TotalSeconds);
+				ScreenCaptureService.ResetCaptureBackends();
+				_taskbarGuard.NotifyDisplayChanged();
+			}
+			restoring = true;
+			_desktopWidgets.Restore();
+			_displayBrightnessController.ScanMonitors(true);
 			int monitorIndex = Win32NativeApi.FindMonitorIndex(list, _settings.Monitor);
 			NativeRect monitorBounds = list[monitorIndex].Bounds;
 			if (fullRebuild)
@@ -537,7 +556,6 @@ internal sealed class DisplayCoordinator
 			}
 			_islandWindows[0].Reposition(list[monitorIndex], SettingsForMonitor(list[monitorIndex], _settings));
 			_displayBrightnessController.SetTargetMonitor(Win32NativeApi.GetMonitorDeviceName(_islandWindows[0].Monitor));
-			List<ScreenFacts> screenFacts = TaskbarOverlayCoordinator.CollectScreenFacts();
 			_islandScreenFacts.Invalidate();
 			var remaining = new List<IslandWindow>(_islandWindows.Skip(1));
 			bool allWindowsReady = true;
@@ -581,8 +599,11 @@ internal sealed class DisplayCoordinator
 		}
 		finally
 		{
-			_desktopWidgets.ResetVisibilityCheck();
-			_redraw.Request();
+			if (restoring)
+			{
+				_desktopWidgets.ResetVisibilityCheck();
+				_redraw.Request();
+			}
 		}
 	}
 
@@ -594,32 +615,6 @@ internal sealed class DisplayCoordinator
 
 	private static AppSettings SettingsForMonitor(MonitorInfo monitor, AppSettings settings) =>
 		settings.ForMonitor(Win32NativeApi.GetMonitorDeviceName(monitor));
-
-	internal void CheckPrimaryMonitorBounds()
-	{
-		try
-		{
-			List<MonitorInfo> list = Win32NativeApi.EnumerateMonitors();
-			if (list.Count != 0)
-			{
-        if (_taskbarOverlays.PrimaryOverlay != null)
-				{
-          _taskbarOverlays.TickTaskbarGuard();
-				}
-				NativeRect newBounds = list[Win32NativeApi.FindMonitorIndex(list, _settings.Monitor)].Bounds;
-				NativeRect currentBounds = _islandWindows[0].Monitor.Bounds;
-				if (newBounds.Left != currentBounds.Left || newBounds.Top != currentBounds.Top || newBounds.Right != currentBounds.Right || newBounds.Bottom != currentBounds.Bottom)
-				{
-					AppLogger.Log($"Screen size changed after the display change ({currentBounds.Right - currentBounds.Left}x{currentBounds.Bottom - currentBounds.Top} to {newBounds.Right - newBounds.Left}x{newBounds.Bottom - newBounds.Top}): placing the island again");
-					RebuildIslandLayout(true);
-				}
-			}
-		}
-		catch (Exception exception)
-		{
-			AppLogger.Log("Screen size recheck: " + exception.Message);
-		}
-	}
 
 	private void RecordDisplayRebuildFailure(Exception? exception)
 	{

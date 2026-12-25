@@ -96,7 +96,8 @@ internal sealed partial class AltTabRingController : IDisposable
 
 	public bool IsVisible() => _visible;
 
-	public bool NeedsAnimationFrame() => _visible && ((!_followingSwipe && MathF.Abs(_targetIndex - _animatedIndex) > 0.001f)
+	public bool NeedsAnimationFrame() => _visible && (
+		(_followingSwipe ? _needsRedraw && _renderer.LastFrameSkipped : MathF.Abs(_targetIndex - _animatedIndex) > 0.001f)
 		|| MathF.Abs((_selecting ? 1f : 0f) - _opacity) > 0.002f || _picturesChanged);
 
 	public void BeginSelection(double nowSeconds, bool backwards)

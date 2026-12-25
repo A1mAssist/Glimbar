@@ -107,7 +107,7 @@ internal sealed class IslandRuntimeComposition
 
 	private void Build()
 	{
-		var isLowEndHardware = Environment.GetEnvironmentVariable("GLIMBAR_LOW_END") == "1" || global::Glimbar.Core.Media.Lyrics.HardwareCapabilityGate.IsAllowed(Environment.ProcessorCount, System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
+		bool isLowEndHardware = ProcessMemoryReader.IsLowEndHardware;
 		var islandMetrics = IslandMetrics.Default;
 		IslandPanelState panelState = new(_islandWindows);
 		LiquidMorphService liquidMorph = new();
@@ -498,7 +498,7 @@ internal sealed class IslandRuntimeComposition
       WindowServices.ApplicationPicker,
       _islandWindows);
 		_taskView = new TaskViewCoordinator(taskbarInput, altTabRing,
-			_start.ToggleLaunchpad, PostToMainThread, uptimeStopwatch, WindowServices.Settings.ReportTouchpadFailure);
+			_start.ToggleLaunchpad, PostToMainThread, WindowServices.Settings.ReportTouchpadFailure);
 		_hotkeys = new HotkeyCoordinator(
 			_start,
 			_media,
@@ -599,7 +599,6 @@ internal sealed class IslandRuntimeComposition
 			_wallpaper,
 			hud,
 			_islandWindows,
-			memory,
 			_widgets,
 			islandMetrics,
 			_media,
@@ -831,7 +830,6 @@ internal sealed class IslandRuntimeComposition
 			_taskbarLayout,
 			_taskbarOverlays,
 			_tray,
-			_wallpaper,
 			_widgets);
 		audio.AttachCollaborators(demo, _controlList, activity, _frameLoop.Redraw);
 		shelf.AttachCollaborators(_frameLoop, _display, phoneShare);

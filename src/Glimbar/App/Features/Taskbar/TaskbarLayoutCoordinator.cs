@@ -31,7 +31,7 @@ internal sealed class TaskbarLayoutCoordinator
 	private FileSystemWatcher? _taskbarPinWatcher;
 	private volatile bool _taskbarPinsDirty = true;
 	private double _nextTaskbarPinCheckAt;
-	private (BarPins Pins, ShellState Shell, IReadOnlyDictionary<string, string> Aliases)? _startMenuLaunchMapCache;
+	private (BarPins Pins, IReadOnlyDictionary<string, RunningApp> Running, IReadOnlyDictionary<string, string> Aliases)? _startMenuLaunchMapCache;
 	private readonly HashSet<string> _resolvedPinCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 	private IReadOnlyDictionary<string, RunningApp>? _lastRunningApps;
 	private ulong _lastFavoritesHash;
@@ -277,9 +277,17 @@ internal sealed class TaskbarLayoutCoordinator
 		IReadOnlyList<string> order, IReadOnlyDictionary<string, bool> visibility)
 	{
 		if (order.Count == 0 && visibility.Count == 0 && !all) return icons;
-		var sorted = order.Count == 0 ? icons : TaskbarSlotSorter.OrderByKeySequence(icons, icon => icon.PreferenceKey, order);
-		return sorted.Select(icon => icon with
-		{ Shown = visibility.TryGetValue(icon.PreferenceKey, out bool shown) ? shown : all || icon.Shown }).ToArray();
+		var sorted = order.Count == 0 ? icons : TaskbarSlotSorter.OrderByKeySequence(icons, static icon => icon.PreferenceKey, order);
+		TrayIconState[]? changed = null;
+		for (int i = 0; i < sorted.Count; i++)
+		{
+			var icon = sorted[i];
+			bool shown = visibility.TryGetValue(icon.PreferenceKey, out bool value) ? value : all || icon.Shown;
+			if (shown == icon.Shown) continue;
+			changed ??= sorted.ToArray();
+			changed[i] = icon with { Shown = shown };
+		}
+		return changed ?? sorted;
 	}
 
 	private void MoveTaskbarApp(TaskbarOverlayController bar, string key, string? beforeKey)
@@ -325,22 +333,15 @@ internal sealed class TaskbarLayoutCoordinator
 		{
 			return pins.Aliases;
 		}
-		(BarPins, ShellState, IReadOnlyDictionary<string, string>)? tuple = _startMenuLaunchMapCache;
-		if (tuple.HasValue)
-		{
-			(BarPins, ShellState, IReadOnlyDictionary<string, string>) valueOrDefault = tuple.GetValueOrDefault();
-			if ((object)valueOrDefault.Item1 == pins && (object)valueOrDefault.Item2 == shell)
-			{
-				return valueOrDefault.Item3;
-			}
-		}
+		if (_startMenuLaunchMapCache is { } cached && ReferenceEquals(cached.Pins, pins) && ReferenceEquals(cached.Running, shell.Running))
+			return cached.Aliases;
 		List<string> list = new List<string>();
 		list.AddRange(from pin in pins.Pins
 					  select pin.AppKey);
 		IReadOnlyDictionary<string, string> readOnlyDictionary = StartMenuLaunchMap.AddRunningAppAliases(list.AsReadOnly(), pins.Aliases,
 			from keyValuePair in shell.Running
 			select (Key: keyValuePair.Key, LaunchPath: keyValuePair.Value.LaunchPath, Program: keyValuePair.Value.Program));
-		_startMenuLaunchMapCache = (pins, shell, readOnlyDictionary);
+		_startMenuLaunchMapCache = (pins, shell.Running, readOnlyDictionary);
 		return readOnlyDictionary;
 	}
 

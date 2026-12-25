@@ -36,6 +36,7 @@ internal sealed partial class LaunchpadWindow
 
 	private void CancelPanMotion()
 	{
+		_readyIcons.Clear();
 		WindowBackdrop.SetInteractionPaused(this, false);
 		_panIdle.Stop();
 		StopPanFrames();
@@ -95,7 +96,7 @@ internal sealed partial class LaunchpadWindow
 		if (!_animate || Math.Abs(gap) < 0.5)
 		{
 			ResetPan(target);
-			TrimPages();
+			FinishPaging();
 			return;
 		}
 		// Braking away from the snap point would first carry the strip farther out.
@@ -131,12 +132,15 @@ internal sealed partial class LaunchpadWindow
 		if (_panDirect || !_panRendering) return;
 		_panSpring.Step((float)seconds);
 		_pan.X = _panSpring.Position;
+		// A fast spring may cross a partially prepared or evicted page on the way to its target.
+		double position = -_pan.X / _stride;
+		for (int page = Math.Max(0, (int)Math.Floor(position)); page <= Math.Ceiling(position) && page * PageSize < _results.Count; page++)
+			if (page != _page) PrepareEdge(page, position);
 		if (!_panSpring.IsSettled) return;
 		WindowBackdrop.SetInteractionPaused(this, false);
 		StopPanFrames();
 		_pan.X = -_page * _stride;
-		TrimPages();
-		QueueWarmup();
+		FinishPaging();
 	}
 
 	private void StopPanFrames()

@@ -225,11 +225,12 @@ internal sealed class CompanionPainter(
 	}
 
 	internal void DrawPrimaryCompactLayer(SKCanvas canvas, SKRect bounds, IslandActivity activity, float weight,
-		bool hasMediaSession, float compactOpacity, PanelContent content, DateTimeOffset now, double nowSeconds,
-		bool mediaIdleFace, Action<SKCanvas, SKRect> drawMedia)
+		MediaPainter mediaPainter, in MediaPaintState mediaState, MediaSnapshot media, in PanelContent content,
+		DateTimeOffset now, double nowSeconds, bool mediaIdleFace)
 	{
 		if (weight <= 0.001f)
 			return;
+		float compactOpacity = mediaState.CompactOpacity;
 		int saveCount = canvas.Save();
 		bool layer = weight < 0.999f;
 		try
@@ -246,7 +247,7 @@ internal sealed class CompanionPainter(
 						_idle.DrawIdleFace(canvas, bounds, compactOpacity, content, now);
 					break;
 				case IslandActivity.Media:
-					if (!hasMediaSession)
+					if (!media.HasSession)
 					{
 						if (content.Idle.Face != IdleFaceKind.Empty)
 							_idle.DrawIdleFace(canvas, bounds, compactOpacity, content, now);
@@ -255,7 +256,7 @@ internal sealed class CompanionPainter(
 					if (mediaIdleFace && content.Idle.Face != IdleFaceKind.Empty)
 						_idle.DrawIdleFace(canvas, bounds, compactOpacity, content, now);
 					else
-						drawMedia(canvas, bounds);
+						mediaPainter.DrawCompactMedia(canvas, bounds, mediaState, media, nowSeconds);
 					break;
 				case IslandActivity.FocusTimer:
 					if (Side is IslandSide.Left or IslandSide.Right)
@@ -304,7 +305,7 @@ internal sealed class CompanionPainter(
 	}
 
 	internal void Draw(SKCanvas canvas, SKRect primaryBounds, IslandMode mode, float islandPresence,
-		IslandActivity companionActivity, IslandSurface surface, PanelContent content, double nowSeconds,
+		IslandActivity companionActivity, IslandSurface surface, in PanelContent content, double nowSeconds,
 		SKPoint? panelPointer, ArtworkTransition artworkTransition, float expansion)
 	{
 		ResetHit();
@@ -455,7 +456,7 @@ internal sealed class CompanionPainter(
 	}
 
 	private void DrawCompanionContent(SKCanvas canvas, SKRect bounds, IslandActivity activity, float opacity,
-		ArtworkTransition artworkTransition, PanelContent content, double nowSeconds)
+		ArtworkTransition artworkTransition, in PanelContent content, double nowSeconds)
 	{
 		if (opacity <= 0.001f)
 			return;

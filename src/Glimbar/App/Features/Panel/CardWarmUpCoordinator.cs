@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using Glimbar.App.Features.Diagnostics;
 using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Loop;
 using Glimbar.App.Features.Media;
@@ -29,7 +28,6 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 	private readonly WallpaperCoordinator _wallpaper;
 	private readonly HudCoordinator _hud;
 	private readonly IReadOnlyList<IslandWindow> _islandWindows;
-	private readonly MemoryCoordinator _memory;
 	private readonly WidgetCoordinator _widgets;
 	private readonly IslandMetrics _islandMetrics;
 	private readonly MediaCoordinator _media;
@@ -40,8 +38,6 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 	private readonly Dictionary<IslandWindow, CardWarmUpSession> _sessions = new Dictionary<IslandWindow, CardWarmUpSession>();
 	private bool _complete;
 	private bool _started;
-	private volatile bool _windowReady;
-	private double _nextCheckAt = double.PositiveInfinity;
 
 	internal CardWarmUpCoordinator(
 		RuntimeSettingsStore settingsStore,
@@ -49,7 +45,6 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 		WallpaperCoordinator wallpaper,
 		HudCoordinator hud,
 		IReadOnlyList<IslandWindow> islandWindows,
-		MemoryCoordinator memory,
 		WidgetCoordinator widgets,
 		IslandMetrics islandMetrics,
 		MediaCoordinator media,
@@ -60,7 +55,6 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 		_wallpaper = wallpaper;
 		_hud = hud;
 		_islandWindows = islandWindows;
-		_memory = memory;
 		_widgets = widgets;
 		_islandMetrics = islandMetrics;
 		_media = media;
@@ -75,21 +69,12 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 
 	internal bool Started => _started;
 
-	internal bool WindowReady
-	{
-		get => _windowReady;
-		set => _windowReady = value;
-	}
-
 	internal bool IsActive(double nowSeconds) => !_complete && nowSeconds < 180;
 
 	internal void WarmUpCardPanels(double nowSeconds, bool anyWindowDirty, bool anyWindowBusy)
 	{
 		if (_complete)
-		{
-			CompleteCardWarmUp(nowSeconds, anyWindowDirty, anyWindowBusy);
 			return;
-		}
 		if (!IsActive(nowSeconds))
 		{
 			ReleaseWarmUpSessions();
@@ -101,13 +86,7 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 			|| anyWindowDirty || anyWindowBusy || _hud.VisibleUntil > nowSeconds
 			|| _islandWindows.Any(window => window.CurrentOcclusion == Occlusion.Fullscreen)) return;
 
-		if (!_started)
-		{
-			_started = true;
-			if (_traceRenderLoop) AppLogger.Log("Memory: swept before the warm-up");
-			_memory.CollectBeforeWarmUp(nowSeconds);
-			return;
-		}
+		_started = true;
 		foreach (var removed in _sessions.Keys.Where(window => !_islandWindows.Contains(window)).ToList())
 		{
 			_sessions[removed].Dispose();
@@ -142,48 +121,12 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 		if (!_complete) return;
 		ReleaseWarmUpSessions();
 		AppLogger.Log("Warm-up: every tab drawn once ahead of the first hover");
-		_memory.TrimWorkingSet();
-		_nextCheckAt = nowSeconds + 1;
 	}
 
 	private void ReleaseWarmUpSessions()
 	{
 		foreach (var session in _sessions.Values) session.Dispose();
 		_sessions.Clear();
-	}
-
-	private void CompleteCardWarmUp(double nowSeconds, bool anyWindowDirty, bool anyWindowBusy)
-	{
-		if (nowSeconds < _nextCheckAt) return;
-		bool busy = anyWindowDirty || anyWindowBusy || _islandWindows.Any(window =>
-			window.PanelController.IsAnimating || window.PanelController.Mode == IslandMode.Expanded);
-		if (busy && nowSeconds < _nextCheckAt + 5) return;
-		_nextCheckAt = double.PositiveInfinity;
-		if (busy) return;
-		_memory.TrimWorkingSet();
-		if (_traceRenderLoop) AppLogger.Log("Memory: handed back at startup, the start has settled");
-	}
-
-	internal void WarmUpSingleCardPanel(double nowSeconds, IslandWindow? window)
-	{
-		if (!_windowReady || !_complete || window == null)
-		{
-			return;
-		}
-		_windowReady = false;
-		if (window.CompositionRenderer.IsDeviceLost() || window.IsHidden || window.IsFullscreenOrGame || window.PanelController.Mode == IslandMode.Expanded)
-		{
-			return;
-		}
-		CardPanel cardPanel = (window.PanelController.IsPanelAvailable(window.PanelController.CurrentPanel) ? window.PanelController.CurrentPanel : CardPanel.Media);
-		long timestamp = Stopwatch.GetTimestamp();
-		using var warmUp = new CardWarmUpSession(window.CompositionRenderer.DeviceGeneration,
-			window.Renderer.CreateWarmUpRenderer(), new Queue<WarmUpStep>([new WarmUpStep(cardPanel, false)]));
-		ExecuteWarmUpStep(window, warmUp, nowSeconds);
-		if (_traceRenderLoop)
-		{
-			AppLogger.Log($"Warm-up again on approach: {cardPanel} in {Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds:0} ms");
-		}
 	}
 
 	internal static Queue<WarmUpStep> PlanCardWarmUp(IEnumerable<CardPanel> panels)

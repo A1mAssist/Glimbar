@@ -115,15 +115,12 @@ internal sealed partial class TaskbarShellHost
 				bool handled = rawReceiveTrayIcon(message, data);
 				if (message != 2u)
 				{
-					if (IsLiveTrayIconUpdate(message, (uint)data.uFlags))
+					if (_restoredTrayIcons.Count > 0 && IsLiveTrayIconUpdate(message, (uint)data.uFlags))
 					{
 						NotifyIcon? target = FindImportedTrayIcon(area, data);
-						if (target != null)
-						{
-							_restoredTrayIcons.Remove(target);
-						}
+						if (target != null && _restoredTrayIcons.Remove(target)) _reconcileTrayDue = true;
 					}
-					_explorerTraySnapshots.Remove(GetExplorerTraySnapshotKey(data));
+					if (_explorerTraySnapshots.Count != 0) _explorerTraySnapshots.Remove(GetExplorerTraySnapshotKey(data));
 				}
 				return handled;
 			};
@@ -258,7 +255,7 @@ internal sealed partial class TaskbarShellHost
 			if (target != null)
 			{
 				target.Icon = importedIcon;
-				_restoredTrayIcons.Remove(target);
+				if (_restoredTrayIcons.Remove(target)) _reconcileTrayDue = true;
 			}
 		}
 		return handled;
@@ -324,6 +321,7 @@ internal sealed partial class TaskbarShellHost
 		PostToShellDispatcher(() =>
 		{
 			_suspended = true;
+			StopMissingIconScan();
 			StopExplorerTrayRefresh();
 			StopRefreshTimer();
 			InvokeTrayServiceCommand("Suspend");
@@ -350,6 +348,7 @@ internal sealed partial class TaskbarShellHost
 			if (!_stopped)
 			{
 				_suspended = false;
+				_windowsDirty = _trayDirty = _reconcileTrayDue = true;
 				if (ShellTasks != null)
 				{
 					ShellTasks.GroupedWindows.CollectionChanged += OnTaskbarCollectionChanged;

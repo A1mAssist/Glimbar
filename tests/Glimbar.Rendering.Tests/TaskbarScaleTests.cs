@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using Glimbar.App;
+using Glimbar.App.Features.Taskbar;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Scene;
@@ -15,6 +16,64 @@ namespace Glimbar.Tests;
 
 public sealed class TaskbarScaleTests
 {
+	[Fact]
+	public void EmptyDisplaySnapshotDoesNotFallBackToAnotherEnumeration() =>
+		Assert.Empty(TaskbarOverlayCoordinator.CollectScreenFacts([]));
+
+	[Fact]
+	public void ScaleOnlyUsesTheCurrentHostButNeverSuppressesARequiredRebuild()
+	{
+		using var primary = new TaskbarOverlayController();
+		var original = new AppSettings { TaskbarScale = 100, TaskbarIconScale = 100 };
+		var scaled = original with { TaskbarScale = 110 };
+		Assert.Equal(TaskbarOverlayHost.OverlayUpdate.None, TaskbarOverlayHost.SelectUpdate(false, primary, original));
+		Assert.Equal(TaskbarOverlayHost.OverlayUpdate.Rescale, TaskbarOverlayHost.SelectUpdate(false, primary, scaled));
+		Assert.Equal(TaskbarOverlayHost.OverlayUpdate.Rescale,
+			TaskbarOverlayHost.SelectUpdate(false, primary, original with { TaskbarIconScale = 85 }));
+		Assert.Equal(TaskbarOverlayHost.OverlayUpdate.Rebuild, TaskbarOverlayHost.SelectUpdate(true, primary, scaled));
+		Assert.Equal(TaskbarOverlayHost.OverlayUpdate.None, TaskbarOverlayHost.SelectUpdate(false, null, scaled));
+	}
+
+	[Theory]
+	[InlineData(IslandSide.Bottom)]
+	[InlineData(IslandSide.Left)]
+	[InlineData(IslandSide.Right)]
+	public void ResizingButtonsKeepsTheStripAndRealignsTrayClicks(IslandSide side)
+	{
+		var monitor = new MonitorInfo { Bounds = new NativeRect { Left = -1920, Bottom = 1080 } };
+		using var bar = new TaskbarOverlayController();
+		bar.ConfigureGeometry(monitor, 1.5f, false, side, 60, 100, 100);
+		var scene = new TaskbarScene([new TaskbarApp("mail", "Mail", null, [], true)], new Dictionary<string, SKImage>(),
+			[new TrayIconState("tray", "Mail", null, true), new TrayIconState("hidden", "Music", null, false)],
+			default, TaskbarExtras.Empty, DateTime.UnixEpoch, _ => false);
+		bar.ApplyArrangement(bar.TaskbarRenderer.BuildArrangement(scene));
+		var strip = side switch
+		{
+			IslandSide.Left => new SKRectI(-1920, 60, -1851, 1080),
+			IslandSide.Right => new SKRectI(-69, 60, 0, 1080),
+			_ => new SKRectI(-1920, 1011, 0, 1080)
+		};
+		Assert.Equal(strip, bar.StripScreenBounds);
+		Assert.Equal(side == IslandSide.Bottom ? 1280f : 680f, bar.TaskbarRenderer.BarLength);
+		var original = bar.FindSlotBounds(TaskbarSlotKind.App)!.Value;
+		bar.NeedsRedraw = false;
+		bar.ApplyScale(100, 125, 60, scene);
+		Assert.True(bar.NeedsRedraw);
+		Assert.Equal(45, bar.IconSizePixels);
+		Assert.Equal(strip, bar.StripScreenBounds);
+		var bigger = bar.FindSlotBounds(TaskbarSlotKind.App)!.Value;
+		Assert.True(side == IslandSide.Bottom ? bigger.Width > original.Width : bigger.Height > original.Height);
+		var targets = bar.GetTrayIconPlacements(scene);
+		Assert.Equal(bar.FindSlotBounds(TaskbarSlotKind.Tray), targets.Single(t => t.Id == "tray").Bounds);
+		Assert.Equal(bar.FindSlotBounds(TaskbarSlotKind.TrayMore), targets.Single(t => t.Id == "hidden").Bounds);
+		bar.ApplyScale(100, 100, 60, scene);
+		Assert.Equal(original, bar.FindSlotBounds(TaskbarSlotKind.App));
+		bar.ConfigureGeometry(monitor, 1.5f, false, side, 60, 125, 75);
+		Assert.Equal(86, bar.GetStripThicknessPixels());
+		Assert.Equal(45, bar.IconSizePixels);
+		Assert.Equal(side == IslandSide.Bottom ? 1024f : 544f, bar.TaskbarRenderer.BarLength);
+	}
+
 	[Fact]
 	public void ScaleDefaultsClampsSnapsAndRoundTrips()
 	{

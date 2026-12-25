@@ -18,28 +18,38 @@ namespace Glimbar.Platform.Windows;
 
 internal sealed class MusicSessionMonitor : IDisposable
 {
-	public sealed record MusicSourceSnapshot
+	// Sessions and devices belong to this scan. The icon is borrowed from the monitor cache.
+	public record MusicSourceSnapshot(List<(AudioSessionControl Session, int Pid)> Sessions, List<MMDevice> Devices, SKImage? Icon) : IDisposable
 	{
-		public List<(AudioSessionControl Session, int Pid)> Sessions { get; set; }
+		public static readonly MusicSourceSnapshot Empty = new([], [], null);
+		internal IReadOnlyList<int> ProcessIds { get; } = Sessions.Count == 0
+			? Array.Empty<int>()
+			: Sessions.Select(session => session.Pid).Where(pid => pid > 0).Distinct().ToArray();
+		internal virtual bool HasMeter => Sessions.Count > 0;
 
-		public List<MMDevice> Devices { get; set; }
-
-		public SKImage? Icon { get; set; }
-
-		public static readonly MusicSourceSnapshot Empty = new MusicSourceSnapshot(new List<(AudioSessionControl, int)>(), new List<MMDevice>(), null);
-
-		public MusicSourceSnapshot(List<(AudioSessionControl Session, int Pid)> sessions, List<MMDevice> devices, SKImage? icon)
+		internal virtual float ReadPeak()
 		{
-			this.Sessions = sessions;
-			this.Devices = devices;
-			this.Icon = icon;
+			float peak = 0f;
+			foreach (var (session, _) in Sessions)
+			{
+				try { peak = MathF.Max(peak, session.AudioMeterInformation.MasterPeakValue); }
+				catch (Exception exception) when (exception is COMException or InvalidOperationException)
+				{
+					// The player may exit while its peak is being sampled.
+				}
+			}
+			return Math.Clamp(peak, 0f, 1f);
 		}
 
-		public void Deconstruct(out List<(AudioSessionControl Session, int Pid)> Sessions, out List<MMDevice> Devices, out SKImage? Icon)
+		public virtual void Dispose()
 		{
-			Sessions = this.Sessions;
-			Devices = this.Devices;
-			Icon = this.Icon;
+			foreach (var (session, _) in Sessions)
+				AudioSessionDisposer.DisposeSession(session, "Music app release");
+			foreach (var device in Devices)
+			{
+				try { device.Dispose(); }
+				catch (Exception exception) { PlatformLog.Log("Music app release: " + exception.Message); }
+			}
 		}
 	}
 
@@ -50,9 +60,10 @@ internal sealed class MusicSessionMonitor : IDisposable
 	private readonly object _gate = new object();
 	private readonly Func<string, MusicSourceSnapshot> _scanSessions;
 
-	private MusicSourceSnapshot _snapshot = MusicSourceSnapshot.Empty;
-
-	private IReadOnlyList<int> _activeProcessIds = Array.Empty<int>();
+	private volatile MusicSourceSnapshot _snapshot = MusicSourceSnapshot.Empty;
+	private MusicSourceSnapshot? _peakRead;
+	private Action? _readSessionPeak;
+	private volatile float _peak;
 
 	private readonly Dictionary<string, SKImage?> _sourceIcons = new(StringComparer.OrdinalIgnoreCase);
 
@@ -68,23 +79,16 @@ internal sealed class MusicSessionMonitor : IDisposable
 
 	private double _lastPeakRead = double.NegativeInfinity;
 
-	public bool Available { get; private set; }
+	public bool Available => _snapshot.HasMeter;
 
 	// Loudest sample the matched sessions produced, 0..1. Feeds the compact visualizer.
-	public float Peak { get; private set; }
+	public float Peak => _peak;
 
 	private const int IconTimeoutMs = 3000;
 
-	public SKImage? SourceIcon { get; private set; }
+	public SKImage? SourceIcon => _snapshot.Icon;
 
-	public IReadOnlyList<int> ActiveProcessIds
-	{
-		get
-		{
-			lock (_gate)
-				return _activeProcessIds;
-		}
-	}
+	public IReadOnlyList<int> ActiveProcessIds => _snapshot.ProcessIds;
 
 	public MusicSessionMonitor() => _scanSessions = ScanSessions;
 
@@ -103,7 +107,11 @@ internal sealed class MusicSessionMonitor : IDisposable
 				if (_disposed) return;
 				_sourceId = sourceId;
 				_lastScan = nowSeconds;
-				if (sourceChanged) previous = ReplaceSnapshot(MusicSourceSnapshot.Empty);
+				if (sourceChanged)
+				{
+					previous = ReplaceSnapshot(MusicSourceSnapshot.Empty);
+					_lastPeakRead = double.NegativeInfinity;
+				}
 				_pendingSource = sourceId.Length == 0 ? null : sourceId;
 				if (!_scanning && _pendingSource != null)
 				{
@@ -111,12 +119,18 @@ internal sealed class MusicSessionMonitor : IDisposable
 					_ = Task.Run(ScanPendingSources);
 				}
 			}
-			if (previous != null) ReleaseSnapshot(previous);
+			if (previous != null && !ReferenceEquals(previous, MusicSourceSnapshot.Empty))
+				ThreadPool.QueueUserWorkItem(static snapshot => snapshot.Dispose(), previous, preferLocal: false);
 		}
-		if (wantPeak && nowSeconds - _lastPeakRead >= PeakReadIntervalSeconds)
+		if (wantPeak && Available && nowSeconds - _lastPeakRead >= PeakReadIntervalSeconds)
 		{
-			ReadSessionPeak();
-			_lastPeakRead = nowSeconds;
+			lock (_gate)
+			{
+				if (_disposed || _peakRead is not null || !Available) return;
+				_peakRead = _snapshot;
+				_lastPeakRead = nowSeconds;
+			}
+			SoundDispatcher.Instance.Enqueue("the music app's level", _readSessionPeak ??= ReadSessionPeak);
 		}
 	}
 
@@ -172,7 +186,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 					if (!_disposed && string.Equals(sourceId, _sourceId, StringComparison.OrdinalIgnoreCase))
 						candidate = ReplaceSnapshot(candidate);
 				}
-				ReleaseSnapshot(candidate);
+				candidate.Dispose();
 			}
 			catch (Exception error)
 			{
@@ -184,14 +198,10 @@ internal sealed class MusicSessionMonitor : IDisposable
 	private MusicSourceSnapshot ReplaceSnapshot(MusicSourceSnapshot replacement)
 	{
 		MusicSourceSnapshot previous = _snapshot;
+		if (!replacement.HasMeter) _peak = 0f;
 		_snapshot = replacement;
-		Available = replacement.Sessions.Count > 0;
-		SourceIcon = replacement.Icon;
-		_activeProcessIds = replacement.Sessions.Count == 0
-			? Array.Empty<int>()
-			: replacement.Sessions.Select(session => session.Pid).Where(pid => pid > 0).Distinct().ToArray();
-		ReadSessionPeak();
-		return previous;
+		// The sound thread releases a retired snapshot after its last COM read returns.
+		return ReferenceEquals(previous, _peakRead) ? MusicSourceSnapshot.Empty : previous;
 	}
 
 	private MusicSourceSnapshot ScanSessions(string sourceId)
@@ -199,6 +209,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 		List<(AudioSessionControl Session, int Pid)> matchedSessions = new List<(AudioSessionControl, int)>();
 		List<MMDevice> devices = new List<MMDevice>();
 		Dictionary<int, (string Name, string Path)> processes = new Dictionary<int, (string, string)>();
+		bool needsSessionId = BrowserCatalog.GetExtensionId(sourceId) is not null;
 		try
 		{
 			using MMDeviceEnumerator deviceEnumerator = new MMDeviceEnumerator();
@@ -208,10 +219,11 @@ internal sealed class MusicSessionMonitor : IDisposable
 				AudioSessionManager audioSessionManager = device.AudioSessionManager;
 				audioSessionManager.RefreshSessions();
 				SessionCollection sessions = audioSessionManager.Sessions;
-				for (int index = 0; index < sessions.Count; index++)
+				int count = sessions.Count;
+				for (int index = 0; index < count; index++)
 				{
 					AudioSessionControl audioSessionControl = sessions[index];
-					if (TryMatchSession(sourceId, audioSessionControl, processes, out var processId))
+					if (TryMatchSession(sourceId, needsSessionId, audioSessionControl, processes, out var processId))
 					{
 						matchedSessions.Add((audioSessionControl, processId));
 					}
@@ -231,7 +243,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 		return new MusicSourceSnapshot(matchedSessions, devices, icon);
 	}
 
-	private static bool TryMatchSession(string sourceId, AudioSessionControl session, Dictionary<int, (string Name, string Path)> processes, out int processId)
+	private static bool TryMatchSession(string sourceId, bool needsSessionId, AudioSessionControl session, Dictionary<int, (string Name, string Path)> processes, out int processId)
 	{
 		processId = 0;
 		try
@@ -251,7 +263,7 @@ internal sealed class MusicSessionMonitor : IDisposable
 				processInfo = (Path.GetFileNameWithoutExtension(processPath), processPath);
 				processes[processId] = processInfo;
 			}
-			return BrowserCatalog.IsBrowserSession(sourceId, processInfo.Name, session.GetSessionIdentifier ?? "");
+			return BrowserCatalog.IsBrowserSession(sourceId, processInfo.Name, needsSessionId ? session.GetSessionIdentifier ?? "" : "");
 		}
 		catch (Exception exception) when (exception is ArgumentException || exception is InvalidOperationException || exception is COMException)
 		{
@@ -358,39 +370,22 @@ internal sealed class MusicSessionMonitor : IDisposable
 
 	private void ReadSessionPeak()
 	{
-		float loudestSample = 0f;
-		lock (_gate)
+		var sample = _peakRead!;
+		float peak = 0f;
+		try
 		{
-			foreach (var (session, _) in _snapshot.Sessions)
-			{
-				try
-				{
-					loudestSample = MathF.Max(loudestSample, session.AudioMeterInformation.MasterPeakValue);
-				}
-				catch (Exception exception) when (exception is COMException or InvalidOperationException)
-				{
-					// A session can expire between the volume and mute reads.
-					continue;
-				}
-			}
-			Peak = Math.Clamp(loudestSample, 0f, 1f);
+			if (ReferenceEquals(sample, _snapshot)) peak = sample.ReadPeak();
 		}
-	}
-
-	private static void ReleaseSnapshot(MusicSourceSnapshot snapshot)
-	{
-		foreach (var (session, _) in snapshot.Sessions)
-			AudioSessionDisposer.DisposeSession(session, "Music app release");
-		foreach (var device in snapshot.Devices)
+		finally
 		{
-			try
+			bool retired;
+			lock (_gate)
 			{
-				device.Dispose();
+				retired = !ReferenceEquals(sample, _snapshot);
+				if (!retired) _peak = peak;
+				_peakRead = null;
 			}
-			catch (Exception exception)
-			{
-				PlatformLog.Log("Music app release: " + exception.Message);
-			}
+			if (retired) sample.Dispose();
 		}
 	}
 
@@ -409,6 +404,6 @@ internal sealed class MusicSessionMonitor : IDisposable
 			}
 			_sourceIcons.Clear();
 		}
-		ReleaseSnapshot(previous);
+		previous.Dispose();
 	}
 }

@@ -34,7 +34,6 @@ internal sealed class WallpaperCoordinator : IDisposable
 	private double _wallpaperRevealGraceUntil;
 	private bool _wallpaperStartDecisionMade;
 	private double _wallpaperRevealDetectedAt = -1.0;
-	private bool _wallpaperFirstFrameLogged;
 	private WallpaperStartGuard? _wallpaperStartGuard;
 	private readonly WallpaperMomentGate _wallpaperMomentGate = new WallpaperMomentGate();
 	private bool _wallpaperSafetyGuardActive;
@@ -103,7 +102,7 @@ internal sealed class WallpaperCoordinator : IDisposable
 		StopWallpaperSignalWindow();
 	}
 
-	private WallpaperStartGuard WallpaperStartGuard => _wallpaperStartGuard ??= new WallpaperStartGuard(_memory.TrimWorkingSet);
+	private WallpaperStartGuard StartGuard => _wallpaperStartGuard ??= new WallpaperStartGuard(_memory.TrimWorkingSet);
 
 	private void ReleaseWallpaperSafetyGuard()
 	{
@@ -131,7 +130,7 @@ internal sealed class WallpaperCoordinator : IDisposable
 		LiveWallpaperPlayer? activePlayer = _liveWallpaperPlayer;
 		if (activePlayer != null && activePlayer.ConsumeResumeSignal())
 		{
-			WallpaperStartGuard.MarkFirstFrame();
+			StartGuard.MarkFirstFrame();
 			ReportWallpaperMoment(WallpaperMoment.WakeFirstFrame, "its first new frame is up");
 		}
 		WallpaperColour wallpaperColour = WallpaperColour;
@@ -145,7 +144,7 @@ internal sealed class WallpaperCoordinator : IDisposable
 			_wallpaperWindow.ShowBehindIcons();
 			_wallpaperLayerVisible = true;
 			StartupProfiler.RecordMilestoneOnce("the wallpaper's first frame is up");
-			WallpaperStartGuard.MarkFirstFrame();
+			StartGuard.MarkFirstFrame();
 			LogWallpaperStartGuard(nowSeconds, "the wallpaper's first frame is up");
 			PublishWallpaperFrameSource(player);
 		}
@@ -328,11 +327,11 @@ internal sealed class WallpaperCoordinator : IDisposable
 				if (activePlayer.IsSuspended())
 				{
 					ReportWallpaperMoment(WallpaperMoment.WakeBeforeDecoder, "its decoder is about to be made");
-					WallpaperStartGuard.Start("the wallpaper wakes");
+					StartGuard.Start("the wallpaper wakes");
 				}
 				if (!activePlayer.TryResumeDecoder())
 				{
-					WallpaperStartGuard.Stop();
+					StartGuard.Stop();
 					break;
 				}
 				activePlayer.ResumePresentation();
@@ -388,7 +387,7 @@ internal sealed class WallpaperCoordinator : IDisposable
 		_wallpaperVideoPath = videoPath;
 		StartupProfiler.RecordMilestoneOnce("the wallpaper opens");
 		LogWallpaperStartGuard(nowSeconds, "the wallpaper opens");
-		WallpaperStartGuard.Start("the wallpaper opens");
+		StartGuard.Start("the wallpaper opens");
 		bool preferBgra = WallpaperSafetyGuard.ShouldPreferBgra();
 		WallpaperSafetyGuard.RecordPlaybackStart(preferBgra);
 		_wallpaperSafetyGuardActive = true;
@@ -396,7 +395,7 @@ internal sealed class WallpaperCoordinator : IDisposable
 			_overlayScreenRects, _wallpaperResumePosition, RequestWallpaperRefresh, preferBgra);
 		if (_liveWallpaperPlayer.LastError != null)
 		{
-			WallpaperStartGuard.Stop();
+			StartGuard.Stop();
 		}
 		StartupProfiler.RecordMilestoneOnce("the wallpaper's decoder is ready");
 		LogWallpaperStartGuard(nowSeconds, "the wallpaper's decoder is ready");
@@ -569,7 +568,7 @@ internal sealed class WallpaperCoordinator : IDisposable
 
 	private void LogWallpaperStartGuard(double nowSeconds, string stage)
 	{
-		if (_cardWarmUp.Started || nowSeconds > 15.0)
+		if (_cardWarmUp.Started || nowSeconds > 15.0 || !WallpaperStartGuard.Needed)
 		{
 			return;
 		}
@@ -580,7 +579,7 @@ internal sealed class WallpaperCoordinator : IDisposable
 		}
 		else
 		{
-			Win32NativeApi.EmptyWorkingSet(Win32NativeApi.GetCurrentProcess());
+			_memory.TrimWorkingSet();
 			if (_traceRenderLoop)
 			{
 				AppLogger.Log("Memory: handed back at startup, " + stage);
@@ -588,18 +587,9 @@ internal sealed class WallpaperCoordinator : IDisposable
 		}
 	}
 
-	internal void LogStartupOnce(double nowSeconds)
-	{
-		if (!_wallpaperFirstFrameLogged)
-		{
-			_wallpaperFirstFrameLogged = true;
-			StartupProfiler.RecordMilestoneOnce("the first frames are about to be drawn");
-			LogWallpaperStartGuard(nowSeconds, "the first frames are about to be drawn");
-		}
-	}
-
 	private void ReportWallpaperMoment(WallpaperMoment moment, string source)
 	{
+		if (!WallpaperStartGuard.Needed) return;
 		if (!_wallpaperMomentGate.ShouldEmit(moment))
 		{
 			if (_traceRenderLoop)

@@ -20,10 +20,9 @@ namespace Glimbar.App.Features.Notifications;
 
 internal sealed partial class NotificationCoordinator
 {
-	private const double WindowsAccessCheckSeconds = 2.0;
 	private const double FlashPollFallbackSeconds = 6.0;
 
-	private readonly SystemNotificationFeed _windowsFeed = new();
+	private readonly SystemNotificationFeed _windowsFeed;
 	private readonly SystemNotificationMirrorRules _windowsMirror = new();
 	private readonly Dictionary<string, SystemNotificationRecord> _mirroredRecords = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, SystemNotificationRecord> _takeoverRetained = new(StringComparer.Ordinal);
@@ -47,7 +46,7 @@ internal sealed partial class NotificationCoordinator
 	private IReadOnlyList<string> _mirrorAppliedBlocked = [];
 	private IReadOnlyList<string> _flashBlocked = [];
 	private int _mirrorAppliedVersion = -1;
-	private int _windowsForcePoll;
+	private int _mirrorBaselinePoll;
 	private int _flashSequence;
 	private bool _mirrorActiveState;
 	private volatile bool _flashActiveState;
@@ -56,7 +55,6 @@ internal sealed partial class NotificationCoordinator
 	private bool _takeoverDesired;
 	private bool _takeoverApplied;
 	private bool _summaryDirty = true;
-	private double _nextWindowsAccessCheckAt;
 	private double _nextFlashWatcherAttemptAt;
 
 	internal event Action? WindowsNotificationsChanged;
@@ -74,21 +72,10 @@ internal sealed partial class NotificationCoordinator
 
 	internal void AttachTaskbarWindows(Func<IReadOnlyList<TaskWindow>?>? source) => _taskbarWindows = source;
 
-	internal SystemNotificationAccessStatus RefreshWindowsNotificationAccess()
-	{
-		SystemNotificationAccessStatus status = _windowsFeed.GetAccessStatus();
-		SetWindowsNotificationAccess(status);
-		return status;
-	}
+	internal SystemNotificationAccessStatus RefreshWindowsNotificationAccess() => _windowsFeed.GetAccessStatus();
 
 	// Must start on the UI thread: WinRT shows the consent prompt for the calling window.
-	internal async Task<SystemNotificationAccessStatus> RequestWindowsNotificationAccessAsync()
-	{
-		SystemNotificationAccessStatus status = await _windowsFeed.RequestAccessAsync();
-		SetWindowsNotificationAccess(status);
-		Interlocked.Exchange(ref _windowsForcePoll, 1);
-		return status;
-	}
+	internal Task<SystemNotificationAccessStatus> RequestWindowsNotificationAccessAsync() => _windowsFeed.RequestAccessAsync();
 
 	internal IReadOnlyList<SystemNotificationApp> GetWindowsNotificationApps()
 	{
@@ -106,12 +93,8 @@ internal sealed partial class NotificationCoordinator
 		}
 	}
 
-	internal void RequestWindowsNotificationPoll(bool force = false)
-	{
-		if (WindowsNotificationAccessStatus != SystemNotificationAccessStatus.Allowed)
-			return;
+	internal void RequestWindowsNotificationPoll(bool force = false) =>
 		_windowsFeed.RequestPoll(_uptimeStopwatch.Elapsed.TotalSeconds, force);
-	}
 
 	private void SetWindowsNotificationAccess(SystemNotificationAccessStatus status)
 	{
@@ -145,14 +128,12 @@ internal sealed partial class NotificationCoordinator
 			_flashPollTarget = -1;
 			_mirroredRecords.Clear();
 			_takeoverRetained.Clear();
-			_windowsFeed.Reset();
 			_mirrorAppliedVersion = -1;
 			_mirrorAppliedBlocked = CopyList(_settingsStore.Current.WindowsNotificationBlockedApps);
 			_mirrorHideBody = _settingsStore.Current.WindowsNotificationHideBody;
 			_summaryBlocked = [];
 			_summaryDirty = true;
 			ClearSummary();
-			Interlocked.Exchange(ref _windowsForcePoll, 1);
 		}
 		else
 		{
@@ -282,13 +263,14 @@ internal sealed partial class NotificationCoordinator
 		{
 			DrainMirrorDismissals();
 			double now = _uptimeStopwatch.Elapsed.TotalSeconds;
-			if (now >= _nextWindowsAccessCheckAt)
-			{
-				_nextWindowsAccessCheckAt = now + WindowsAccessCheckSeconds;
-				SetWindowsNotificationAccess(_windowsFeed.GetAccessStatus());
-			}
 			var settings = _settingsStore.Current;
-			bool allowed = WindowsNotificationAccessStatus == SystemNotificationAccessStatus.Allowed;
+			// On manual enable, baseline from a fresh read, not the bell's possibly older snapshot.
+			// A newly granted poll already carries a fresh baseline; do not read it twice.
+			if (!_mirrorActiveState && settings.WindowsNotificationMirror && WindowsNotificationAccessStatus == SystemNotificationAccessStatus.Allowed)
+				_mirrorBaselinePoll = _windowsFeed.RequestFreshPoll(now);
+			var feed = _windowsFeed.RequestPoll(now);
+			SetWindowsNotificationAccess(feed.Access);
+			bool allowed = feed.Access == SystemNotificationAccessStatus.Allowed;
 			bool wanted = allowed && settings.WindowsNotificationMirror;
 			if (wanted != _mirrorActiveState)
 				SetMirrorActive(wanted);
@@ -299,15 +281,11 @@ internal sealed partial class NotificationCoordinator
 				SetFlashActive(flashWanted);
 			else if (flashWanted)
 				EnsureFlashWatcher();
-			bool forcePoll = Interlocked.Exchange(ref _windowsForcePoll, 0) != 0;
-			if (allowed)
-				_windowsFeed.RequestPoll(now, forcePoll);
 			int pollsSeen = -1;
-			if (allowed && _windowsFeed.HasSnapshot)
+			if (allowed && feed.Records is { } snapshot)
 			{
-				(IReadOnlyList<SystemNotificationRecord> snapshot, int version, int polls) = _windowsFeed.ReadSnapshot();
-				pollsSeen = polls;
-				ApplyWindowsFeed(snapshot, version, wanted);
+				pollsSeen = feed.Polls;
+				ApplyWindowsFeed(snapshot, feed.Version, wanted && feed.SnapshotPoll >= _mirrorBaselinePoll);
 			}
 			// Toasts are applied first so a pending flash coalesces with one that arrived in this tick.
 			if (flashWanted)
@@ -656,7 +634,7 @@ internal sealed partial class NotificationCoordinator
 			while (_flashImages.TryDequeue(out _))
 			{
 			}
-			// ShellState publishes a new window list on each scan. A repeat cannot have a rising edge.
+			// The shell reuses its snapshot only while all window state, including flashing, is equal.
 			if (!ReferenceEquals(windows, _lastFlashWindows))
 				ObserveWindowFlashes(windows, now, toastMirrorActive);
 		}
@@ -675,7 +653,12 @@ internal sealed partial class NotificationCoordinator
 			_flashPollTarget = -1;
 			PublishPendingFlashAlerts(_flashDedup.TakePending());
 		}
-		else if (_flashPollTarget >= 0 && pollsSeen >= _flashPollTarget)
+		else if (_flashPollTarget == 0)
+		{
+			// One fresh read covers every rising edge observed in this tick.
+			_flashPollTarget = _windowsFeed.RequestFreshPoll(now);
+		}
+		else if (_flashPollTarget > 0 && pollsSeen >= _flashPollTarget)
 		{
 			_flashPollTarget = -1;
 			PublishPendingFlashAlerts(_flashDedup.TakePending());
@@ -707,7 +690,7 @@ internal sealed partial class NotificationCoordinator
 		if (decision == TaskbarFlashDecision.PublishNow)
 			PublishFlashAlert(app, hint);
 		else if (decision == TaskbarFlashDecision.WaitForToast)
-			_flashPollTarget = _windowsFeed.RequestFreshPoll(now);
+			_flashPollTarget = 0;
 	}
 
 	private void PublishPendingFlashAlerts(IReadOnlyList<PendingFlashAlert> pending)

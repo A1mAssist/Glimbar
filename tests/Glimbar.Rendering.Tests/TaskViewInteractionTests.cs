@@ -1,12 +1,15 @@
 using System.Windows;
 using System.Windows.Controls;
 using Glimbar.App;
+using Glimbar.App.Features.AltTab;
+using Glimbar.App.Features.Taskbar;
 using Glimbar.Core.Input;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
+using SkiaSharp;
 using Xunit;
 
 namespace Glimbar.Tests;
@@ -86,6 +89,50 @@ public sealed class TaskViewInteractionTests
 	}
 
 	[Fact]
+	public void WindowSwipesWakeOnceAndKeepTheLastPositionBeforeEachCommit()
+	{
+		var buffer = new AltTabRingCoordinator.SwipeBuffer();
+		buffer.Clear(1);
+		var move = new TouchpadGesture(3, TouchpadDirection.Left, TouchpadPhase.Update, 1) { Distance = 50 };
+		var back = move with { Distance = 31 };
+		var lift = new TouchpadGesture(3, TouchpadDirection.Left, TouchpadPhase.Commit, 1);
+		Assert.True(buffer.Enqueue(move, 1));
+		for (int i = 0; i < 80; i++) Assert.False(buffer.Enqueue(move with { Distance = i + 1 }, 1));
+		Assert.False(buffer.Enqueue(back, 1));
+		Assert.False(buffer.Enqueue(lift, 1));
+		Assert.False(buffer.Enqueue(move, 1));
+		Assert.False(buffer.Enqueue(lift, 1));
+		foreach (var expected in new[] { back, lift, move, lift })
+		{
+			Assert.True(buffer.TryTake(out var actual));
+			Assert.Equal(expected, actual);
+		}
+		Assert.False(buffer.Pending);
+		Assert.True(buffer.Enqueue(move, 1));
+	}
+
+	[Fact]
+	public void CancellingDropsUnseenMotionAndRestartRejectsOldInput()
+	{
+		var buffer = new AltTabRingCoordinator.SwipeBuffer();
+		var move = new TouchpadGesture(4, TouchpadDirection.Right, TouchpadPhase.Update, 0.5) { Distance = 10 };
+		var cancel = move with { Phase = TouchpadPhase.Cancel };
+		buffer.Enqueue(move, 0);
+		buffer.Enqueue(cancel, 0);
+		Assert.True(buffer.TryTake(out var actual));
+		Assert.Equal(cancel, actual);
+		Assert.False(buffer.TryTake(out _));
+		buffer.Enqueue(move, 0);
+		buffer.Clear(1);
+		Assert.False(buffer.Enqueue(move with { Phase = TouchpadPhase.Commit }, 0));
+		Assert.False(buffer.Pending);
+		Assert.True(buffer.Enqueue(move, 1));
+		buffer.Clear();
+		Assert.False(buffer.TryTake(out _));
+		Assert.True(buffer.Enqueue(move, 1));
+	}
+
+	[Fact]
 	public void FullScreenShellHostsCannotBeParkedAsVolumeFlyoutsEvenInTheRightBand()
 	{
 		const int style = 0x08000008;
@@ -142,6 +189,26 @@ public sealed class TaskViewInteractionTests
 	}
 
 	[Fact]
+	public void LiftBetweenFramesSettlesFromTheLastTouchRatherThanReplayingTheSwipe() => OnSta(() =>
+	{
+		int ended = 0;
+		using var session = new TaskViewSession(null!, new AppSettings { ReduceMotion = false }, () => ended++);
+		void Swipe(bool closing, double progress)
+		{
+			var direction = closing ? TouchpadDirection.Down : TouchpadDirection.Up;
+			session.Follow(new(4, direction, TouchpadPhase.Update, progress), closing);
+			session.Follow(new(4, direction, TouchpadPhase.Commit, 1), closing);
+		}
+		Swipe(false, 1);
+		Assert.True(session.WantsOpen);
+		Swipe(true, 0.6);
+		Assert.Equal(0, ended);
+		Swipe(false, 1);
+		Swipe(true, 1);
+		Assert.Equal(1, ended);
+	});
+
+	[Fact]
 	public void CancellingAnOpenOrCloseRestoresItsStartingState() => OnSta(() =>
 	{
 		var settings = new AppSettings { ReduceMotion = true };
@@ -159,6 +226,68 @@ public sealed class TaskViewInteractionTests
 		using var cancelled = new TaskViewSession(null!, settings, () => ended++);
 		cancelled.Follow(new(3, TouchpadDirection.Up, TouchpadPhase.Cancel, 0), closing: false);
 		Assert.Equal(2, ended);
+	});
+
+	[Fact]
+	public void OnlyReachableOverviewActionsRequestPreparation()
+	{
+		var off = new AppSettings { TaskViewEnabled = false, TouchpadGestures = false };
+		Assert.False(TaskViewCoordinator.UsesOverview(off));
+		Assert.True(TaskViewCoordinator.UsesOverview(off with { TaskViewEnabled = true }));
+		var touch = off with { TouchpadGestures = true };
+		Assert.True(TaskViewCoordinator.UsesOverview(touch));
+		var remapped = touch.WithGestureAction(3, TouchpadDirection.Up, TouchpadAction.Launchpad)
+			.WithGestureAction(4, TouchpadDirection.Up, TouchpadAction.None);
+		Assert.False(TaskViewCoordinator.UsesOverview(remapped));
+		Assert.True(TaskViewCoordinator.UsesOverview(remapped.WithGestureAction(4, TouchpadDirection.Tap, TouchpadAction.Overview)));
+	}
+
+	[Fact]
+	public void IconCopyKeepsTheFullSizeAndPixelsAfterTheWorkerReleasesItsImage() => OnSta(() =>
+	{
+		var copy = Task.Run(() =>
+		{
+			using var pixels = new SKBitmap(new SKImageInfo(40, 40, SKColorType.Bgra8888, SKAlphaType.Premul));
+			pixels.Erase(new SKColor(20, 40, 60, 255));
+			using var image = SKImage.FromBitmap(pixels);
+			return TaskViewTile.CopyIcon(image);
+		}).GetAwaiter().GetResult();
+		Assert.NotNull(copy);
+		Assert.True(copy.IsFrozen);
+		Assert.Equal((40, 40), (copy.PixelWidth, copy.PixelHeight));
+		byte[] pixel = new byte[4];
+		copy.CopyPixels(new Int32Rect(39, 39, 1, 1), pixel, 4, 0);
+		Assert.Equal(new byte[] { 60, 40, 20, 255 }, pixel);
+	});
+
+	[Fact]
+	public void PreparedCaptionKeepsTheRevealThresholdEvenWhenFrameDoesNotMove() => OnSta(() =>
+	{
+		var controls = TaskViewWindow.CreateControls(warm: true);
+		var frame = new Rect(30, 20, 310, 180);
+		var source = new TaskViewSource(0, 0, "Document", frame, false, false);
+		using var tile = new TaskViewTile(controls, source, frame, false, new ControlTemplate(typeof(Button)),
+			controls.CreateStartMenuButtonTemplate(), () => { }, _ => { });
+		var caption = Assert.Single(tile.Children.OfType<Grid>());
+		Assert.Empty(caption.Children);
+		tile.Highlight(true);
+		tile.PrepareCaption();
+		tile.Draw(0, 1, 0.90, 0.01);
+		Assert.Equal(Visibility.Hidden, caption.Visibility);
+		tile.Draw(0, 1, 0.91, 0.01);
+		Assert.Equal(Visibility.Visible, caption.Visibility);
+		Assert.True(double.IsNaN(caption.Width));
+		var close = Assert.Single(caption.Children.OfType<Button>());
+		Assert.Equal(Visibility.Visible, close.Visibility);
+		tile.Highlight(false);
+		Assert.Equal(Visibility.Hidden, close.Visibility);
+		tile.Draw(0, 1, 0.75, 0.01);
+		Assert.NotEqual(Visibility.Visible, caption.Visibility);
+		tile.Draw(0, 1, 1, 0.01, new Point(250, 200));
+		Assert.NotEqual(Visibility.Visible, caption.Visibility);
+		tile.Draw(0, 1, 1, 0.01);
+		Assert.Equal(Visibility.Visible, caption.Visibility);
+		Assert.Same(close, Assert.Single(caption.Children.OfType<Button>()));
 	});
 
 	[Fact]

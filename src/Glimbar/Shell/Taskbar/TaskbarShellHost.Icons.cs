@@ -8,6 +8,7 @@ using System.Threading;
 using System.Windows.Threading;
 using ManagedShell.WindowsTasks;
 using Glimbar.App;
+using Glimbar.Core.Common;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
@@ -21,6 +22,25 @@ internal sealed partial class TaskbarShellHost
 	private const double IconBatchMilliseconds = 12.0;
 	private const int MaxBlankIconAttempts = 10;
 	private static readonly TimeSpan SlowBlankIconRetryDelay = TimeSpan.FromMinutes(5L);
+
+	internal void SetIconSize(int size) => PostToShellDispatcher(() =>
+	{
+		if (_stopped || size == _iconSize) return;
+		_iconSize = size;
+		_icons.Clear();
+		_largeIcons.Clear();
+		_pendingIcons = new();
+		_pendingLargeIcons = new();
+		_iconsToRefresh = new();
+		_extractedSources.Clear();
+		_iconRetryGate.Reset();
+		_blankIconRetries.Clear();
+		_nextIconRetryAt = long.MaxValue;
+		_trayHighResolutionCandidates.Clear();
+		_iconVersion++;
+		_windowsDirty = _trayDirty = true;
+		if (!_suspended) RefreshShellState();
+	});
 
 	private void QueuePinnedIcons()
 	{
@@ -177,15 +197,22 @@ internal sealed partial class TaskbarShellHost
 		return (int)MathF.Ceiling((float)(_iconSize * 170) / 100f);
 	}
 
-	private static Dictionary<string, SKImage> CopyLoadedIcons(Dictionary<string, SKImage?> loaded)
+	private Dictionary<string, SKImage> CopyLoadedIcons(Dictionary<string, SKImage?> loaded,
+		WallpaperImageCache pending, IReadOnlyDictionary<string, SKImage>? previous)
 	{
-		var icons = new Dictionary<string, SKImage>();
+		var icons = new Dictionary<string, SKImage>(loaded.Count);
 		foreach (var (key, image) in loaded)
 		{
 			if (image != null)
 			{
 				icons[key] = image;
 			}
+		}
+		// Keep the published image visible while its replacement is being extracted at the new size.
+		if (previous != null && (pending.GetEntryCount() != 0 || _pendingNetworkIcons.Count != 0))
+		{
+			foreach (var (key, image) in previous)
+				if (pending.Contains(key) || _pendingNetworkIcons.Contains(key)) icons.TryAdd(key, image);
 		}
 		return icons;
 	}
@@ -414,10 +441,12 @@ internal sealed partial class TaskbarShellHost
 	private void PublishNetworkIcons(string key, string source, int smallSize, int largeSize, SKImage? small, SKImage? large)
 	{
 		_pendingNetworkIcons.Remove(key);
-		if (_stopped)
+		if (_stopped || (smallSize != 0 && smallSize != _iconSize) || (largeSize != 0 && largeSize != GetLargeIconSize()))
 		{
 			small?.Dispose();
 			large?.Dispose();
+			_windowsDirty = true;
+			if (!_stopped && !_suspended) RefreshShellState();
 			return;
 		}
 		_shellIconCount++;
@@ -463,6 +492,8 @@ internal sealed class TaskbarIconRetryGate
 {
 	// A pin and its running windows can supply different sources for the same key.
 	private readonly Dictionary<(string Key, bool Large), Dictionary<string, DateTime>> _failures = new();
+
+	internal void Reset() => _failures.Clear();
 
 	public bool IsBlocked(string key, string? source, bool large, DateTime nowUtc)
 	{

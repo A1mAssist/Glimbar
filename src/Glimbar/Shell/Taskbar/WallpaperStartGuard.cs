@@ -20,6 +20,9 @@ internal sealed class WallpaperStartGuard(Action trimWorkingSet)
 	}
 
 	private static readonly long StartupLimit = (long)ReadBoundedEnvironmentInt("GLIMBAR_WALL_GUARD_MB", 110, 0, 100000) << 20;
+	private static readonly bool GuardRequested = Environment.GetEnvironmentVariable("GLIMBAR_WALL_GUARD_MB") != null;
+
+	internal static bool Needed => StartupLimit > 0 && (ProcessMemoryReader.IsLowEndHardware || GuardRequested || ProcessMemoryReader.IsUnderPressure());
 
 	private static readonly long AfterFrameLimit = (long)ReadBoundedEnvironmentInt("GLIMBAR_WALL_GUARD_AFTER_MB", 140, 0, 100000) << 20;
 
@@ -47,8 +50,8 @@ internal sealed class WallpaperStartGuard(Action trimWorkingSet)
 
 	public void Start(string reason)
 	{
-		if (StartupLimit <= 0) return;
 		Stop();
+		if (!Needed) return;
 		var state = new WatchState(reason);
 		_current = state;
 		var thread = new Thread(() => WatchMemory(state))

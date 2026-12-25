@@ -216,14 +216,13 @@ internal sealed class TaskbarSceneCoordinator
 			inputs.Power.HasBattery, inputs.Power.Percent, inputs.Power.IsCharging, inputs.Power.OnAc);
 		var extras = new TaskbarExtras(inputs.ShowMediaControls && inputs.Music,
 			inputs.Playing, _media.Artwork, inputs.Timer, inputs.TimerPaused);
-		if (Inputs is { } old && PrimaryScene is { } scene && ReferenceEquals(shell, old.Shell) &&
+		var tray = Inputs is { } old && PrimaryScene != null && ReferenceEquals(shell.Tray, old.Shell.Tray) &&
 			ReferenceEquals(inputs.TrayOrder, old.TrayOrder) && ReferenceEquals(inputs.TrayVisibility, old.TrayVisibility) &&
-			inputs.AllTray == old.AllTray && inputs.Keyboard == old.Keyboard &&
-			inputs.ShowMediaControls == old.ShowMediaControls &&
-			inputs.ShowClockSeconds == old.ShowClockSeconds)
-			return scene with { Apps = apps, Quick = quick, Extras = extras, Now = DateTime.Now,
+			inputs.AllTray == old.AllTray ? PrimaryScene.Tray :
+			TaskbarLayoutCoordinator.ArrangeTrayIcons(shell.Tray, inputs.AllTray, inputs.TrayOrder, inputs.TrayVisibility);
+		if (PrimaryScene is { } scene && Inputs is { } prior && ReferenceEquals(shell, prior.Shell) && inputs.Keyboard == prior.Keyboard)
+			return scene with { Apps = apps, Tray = tray, Quick = quick, Extras = extras, Now = DateTime.Now,
 				ShowClockSeconds = inputs.ShowClockSeconds, ShowLaunchpad = inputs.ShowLaunchpad, Quiet = inputs.Quiet };
-		var tray = TaskbarLayoutCoordinator.ArrangeTrayIcons(shell.Tray, inputs.AllTray, inputs.TrayOrder, inputs.TrayVisibility);
 		LanguageTag.LanguageTagValue? language = inputs.InputKeyboard == 0 ? null
 			: LanguageTag.FromLanguageId(inputs.InputKeyboard, inputs.ChineseInputMode, inputs.IsMicrosoftPinyin);
 		// Without another loaded region for the same language, the subtitle distinguishes nothing.
@@ -256,7 +255,7 @@ internal sealed class TaskbarSceneCoordinator
 			.Select(app => !app.IsPinned && inputs.Shell.Running.TryGetValue(app.AppKey, out var running)
 				? app with { Name = running.Name } : app)
 			.ToList();
-		return TaskbarSlotSorter.OrderByKeySequence(apps, app => app.AppKey, inputs.AppOrder).ToList();
+		return inputs.AppOrder.Count == 0 ? apps : TaskbarSlotSorter.OrderByKeySequence(apps, static app => app.AppKey, inputs.AppOrder).ToList();
 	}
 
 }

@@ -6,6 +6,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Glimbar.App;
 using Glimbar.Core.Taskbar.Model;
@@ -26,6 +27,183 @@ public sealed class LaunchpadSurfaceTests
 	[InlineData(true, "chroma", true, false)]
 	public Task KeyboardSearchPagingAndFolderEditsShareOneLayout(bool reduceMotion, string surface, bool contrast, bool glow) =>
 		OnUiThread(() => ExerciseSurface(reduceMotion, surface, contrast, glow));
+
+	[Fact]
+	public Task ColdSwipeFillsJustTheExposedEdgeAndRapidReversalsStayWithinBudget() => OnUiThread(async () =>
+	{
+		using var view = new PagedApps((_, _) => null);
+		await view.Window.LoadAppsAsync();
+		view.Layout();
+		var home = view.Current;
+		int size = home.Columns * home.Rows;
+		var strip = (Grid)home.Parent;
+		UniformGrid Page(int page) => strip.Children.Cast<UniformGrid>().Single(g => (int)g.Tag == page);
+		view.Scroll(6);
+		var next = Page(1);
+		var edge = next.Children.Cast<Button>().ToArray();
+		Assert.Equal(Enumerable.Range(0, home.Rows).Select(row => size + row * home.Columns), edge.Select(b => (int)b.Tag));
+		var positions = edge.Select(b => b.TranslatePoint(new Point(), next)).ToArray();
+		view.Scroll(-6);
+		view.Window.ReleasePanInput();
+		await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+		view.Layout();
+		Assert.Equal(2, strip.Children.Count);
+		Assert.Equal(size, next.Children.Count);
+		Assert.Equal(positions, edge.Select(b => b.TranslatePoint(new Point(), next)));
+		for (int i = 1; i <= 15; i++)
+		{
+			view.Scroll(120);
+			Assert.Equal(i, view.Current.Tag);
+			Assert.InRange(strip.Children.Count, 2, 12);
+		}
+		double stride = ((TranslateTransform)Page(15).RenderTransform).X / 15;
+		for (int i = 0; i < 120 && view.Window.IsPanMoving; i++)
+		{
+			view.Window.AdvancePan(1d / 60);
+			view.Layout();
+			Assert.InRange(strip.Children.Count, 2, 12);
+			double position = -((TranslateTransform)strip.RenderTransform).X / stride;
+			for (int page = (int)Math.Floor(position); page <= Math.Ceiling(position); page++)
+			{
+				double dx = strip.ActualWidth / home.Columns;
+				double left = strip.TranslatePoint(new Point(page * stride, 0), (Grid)view.Window.Content).X;
+				double width = ((Button)home.Children[0]).ActualWidth;
+				for (int slot = 0; slot < size; slot++)
+				{
+					double x = left + (slot % home.Columns + 0.5) * dx;
+					if (x + width / 2 > 0 && x - width / 2 < 720)
+						Assert.Contains(Page(page).Children.Cast<Button>(), b => (int)b.Tag == page * size + slot);
+				}
+			}
+		}
+		Assert.False(view.Window.IsPanMoving);
+		await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+		Assert.Equal(size, Page(14).Children.Count);
+		Assert.Equal(size, Page(16).Children.Count);
+		view.Scroll(-90);
+		view.Scroll(90);
+		Assert.Equal(15, view.Current.Tag);
+		view.Search.Text = "tool 1";
+		Assert.False(view.Window.IsPanMoving);
+		Assert.Equal(0, view.Current.Tag);
+		view.Search.Clear();
+		Assert.Equal(15, view.Current.Tag);
+	});
+
+	[Fact]
+	public Task RecycledSearchTilesRejectLateImagesAndCommitTheVisiblePageAtSnap() => OnUiThread(async () =>
+	{
+		using var old = new ManualResetEventSlim();
+		using var moving = new ManualResetEventSlim();
+		using var view = new PagedApps((path, pixels) =>
+		{
+			if (path == "00.lnk") old.Wait(TimeSpan.FromSeconds(5));
+			if (path is "20.lnk" or "26.lnk") moving.Wait(TimeSpan.FromSeconds(5));
+			var image = BitmapSource.Create(pixels, pixels, 96, 96, PixelFormats.Pbgra32, null, new int[pixels * pixels], pixels * 4);
+			image.Freeze();
+			return image;
+		});
+		await view.Window.LoadAppsAsync();
+		view.Layout();
+		Button First() => (Button)view.Current.Children[0];
+		Border Host() => (Border)((StackPanel)((Border)First().Content).Child).Children[0];
+		var first = First();
+		var host = Host();
+		int pixels = (int)Math.Ceiling(host.Width * VisualTreeHelper.GetDpi(view.Window).DpiScaleX);
+		var obsolete = view.Catalog.GetIconAsync("00.lnk", pixels);
+		view.Search.Text = "e";
+		await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+		view.Layout();
+		var neighbour = ((Grid)view.Current.Parent).Children[1];
+		view.Search.Text = "ex";
+		Assert.Same(neighbour, ((Grid)view.Current.Parent).Children[1]);
+		view.Search.Text = "tool 1";
+		Assert.Same(first, First());
+		Assert.Equal("Example Tool 10", AutomationProperties.GetName(first));
+		var expected = await view.Catalog.GetIconAsync("10.lnk", pixels);
+		old.Set();
+		await obsolete;
+		await Dispatcher.Yield(DispatcherPriority.Background);
+		Assert.Same(expected, Assert.IsType<Image>(host.Child).Source);
+		Assert.Equal(pixels, Assert.IsAssignableFrom<BitmapSource>(expected).PixelWidth);
+		view.Search.Text = "tool 2";
+		Assert.Null(host.Child);
+		view.Scroll(120);
+		var visible = Host();
+		moving.Set();
+		var next = await view.Catalog.GetIconAsync("26.lnk", pixels);
+		var previous = await view.Catalog.GetIconAsync("20.lnk", pixels);
+		await Dispatcher.Yield(DispatcherPriority.Background);
+		Assert.True(view.Window.IsPanMoving);
+		Assert.Null(visible.Child);
+		Assert.Null(host.Child);
+		for (int i = 0; i < 120 && view.Window.IsPanMoving; i++) view.Window.AdvancePan(1d / 60);
+		Assert.Same(next, Assert.IsType<Image>(visible.Child).Source);
+		Assert.Null(host.Child);
+		await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+		Assert.Same(previous, Assert.IsType<Image>(host.Child).Source);
+
+		// A window DPI change with the same DIP layout still needs a new device-pixel request.
+		double scale = VisualTreeHelper.GetDpi(view.Window).DpiScaleX == 2 ? 1.25 : 2;
+		VisualTreeHelper.SetRootDpi(view.Window, new DpiScale(scale, scale));
+		await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+		view.Layout();
+		Assert.Equal(1, view.Current.Tag);
+		int resizedPixels = (int)Math.Ceiling(Host().Width * scale);
+		var resized = await view.Catalog.GetIconAsync("26.lnk", resizedPixels);
+		await Dispatcher.Yield(DispatcherPriority.Background);
+		Assert.Same(resized, Assert.IsType<Image>(Host().Child).Source);
+		Assert.Equal(resizedPixels, Assert.IsAssignableFrom<BitmapSource>(resized).PixelWidth);
+	});
+
+	private sealed class PagedApps : IDisposable
+	{
+		private readonly WindowChromeService _chrome;
+		private readonly nint _hwnd;
+		internal LaunchpadWindow Window { get; }
+		internal LaunchpadCatalog Catalog { get; }
+		internal UniformGrid Current => Descendants<UniformGrid>((Grid)Window.Content).First(g => g.IsHitTestVisible);
+		internal TextBox Search => Descendants<TextBox>((Grid)Window.Content).Single();
+
+		internal PagedApps(Func<string, int, ImageSource?> readIcon)
+		{
+			var apps = Enumerable.Range(0, 108).Select(i => new InstalledApp($"Example Tool {i:00}", $"{i:00}.lnk")).ToArray();
+			var settings = new AppSettings { ReduceMotion = false, WindowTextSize = 1, LaunchpadItems = apps.Select(a => a.ShellPath).ToArray() };
+			Catalog = new LaunchpadCatalog(new AppLauncherCatalog
+			{
+				Apps = apps, AppsRefreshedAt = Environment.TickCount64, ShortcutsRefreshedAt = Environment.TickCount64
+			}, readIcon);
+			var icons = new WindowIconService();
+			var theme = new ThemeService(icons);
+			theme.ApplyThemeSettings(settings);
+			var controls = new WindowControlFactory(theme, icons);
+			_chrome = new WindowChromeService(theme);
+			var menu = new TrayMenuService(theme, _chrome, new PopupService(null!), controls);
+			Window = new LaunchpadWindow(settings, Catalog, icons, controls, menu, _ => Assert.Fail("Launch"), _ => Assert.Fail("Save"));
+			_hwnd = new WindowInteropHelper(Window).EnsureHandle();
+		}
+
+		internal void Scroll(int delta)
+		{
+			Win32NativeApi.SendMessage(_hwnd, 0x020E, delta << 16, 0);
+			Layout();
+		}
+
+		internal void Layout()
+		{
+			var root = (Grid)Window.Content;
+			var size = new Size(720, 435);
+			root.Measure(size);
+			root.Arrange(new Rect(size));
+			root.UpdateLayout();
+		}
+
+		public void Dispose()
+		{
+			Window.Close();
+			_chrome.Dispose();
+		}
+	}
 
 	[Fact]
 	public Task AddAppsKeepsSearchIsolatedAndRevealsExistingShortcutsWithoutLaunching() => OnUiThread(async () =>
@@ -347,6 +525,9 @@ public sealed class LaunchpadSurfaceTests
 		search.Text = "wx";
 		Layout();
 		Assert.Equal("微信", AutomationProperties.GetName(FirstTile()));
+		var ime = new KeyEventArgs(Keyboard.PrimaryDevice, source, 1, Key.ImeProcessed) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+		window.RaiseEvent(ime);
+		Assert.False(ime.Handled);
 		var match = FirstTile();
 		search.Text = "WX ";
 		Layout();

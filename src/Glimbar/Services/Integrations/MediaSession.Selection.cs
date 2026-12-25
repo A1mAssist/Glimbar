@@ -70,7 +70,8 @@ public sealed partial class MediaSession
 			bool useNetease = netease is not null;
 			foreach (GlobalSystemMediaTransportControlsSession session in sessions)
 			{
-				string appId = session.SourceAppUserModelId ?? "";
+				SessionFacts sessionFacts = ReadSessionFacts(session);
+				string appId = sessionFacts.Id;
 				if (appId.Length > 0)
 				{
 					lock (_seenAppIds)
@@ -78,7 +79,6 @@ public sealed partial class MediaSession
 						_seenAppIds.Add(appId);
 					}
 				}
-				SessionFacts sessionFacts = ReadSessionFacts(session);
 				if (!AppDisplayNameMap.MatchesFilter(filter.Mode, filter.Apps, appId))
 				{
 					excluded.Add(new SessionSeen(appId, sessionFacts.State));
@@ -185,15 +185,16 @@ public sealed partial class MediaSession
 
 	private static SessionFacts ReadSessionFacts(GlobalSystemMediaTransportControlsSession session)
 	{
+		string appId = session.SourceAppUserModelId ?? "";
 		try
 		{
 			GlobalSystemMediaTransportControlsSessionPlaybackInfo playbackInfo = session.GetPlaybackInfo();
 			GlobalSystemMediaTransportControlsSessionPlaybackControls controls = playbackInfo.Controls;
-			return new SessionFacts(session.SourceAppUserModelId ?? "", ToPlaybackState(playbackInfo.PlaybackStatus), controls.IsPlaybackPositionEnabled, controls.IsNextEnabled, controls.IsPauseEnabled);
+			return new SessionFacts(appId, ToPlaybackState(playbackInfo.PlaybackStatus), controls.IsPlaybackPositionEnabled, controls.IsNextEnabled, controls.IsPauseEnabled);
 		}
 		catch
 		{
-			return new SessionFacts(session.SourceAppUserModelId ?? "", PlaybackState.Closed, false, false, false);
+			return new SessionFacts(appId, PlaybackState.Closed, false, false, false);
 		}
 	}
 

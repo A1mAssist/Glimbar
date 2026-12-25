@@ -133,8 +133,9 @@ internal sealed partial class MediaCoordinator : IDisposable
 		double nowSeconds = _uptimeStopwatch.Elapsed.TotalSeconds;
 		bool available = _mediaPresence.Update(snapshot.HasSession, nowSeconds);
 		IReadOnlyList<IslandWindow> windows = _islandWindows;
-		foreach (IslandWindow window in windows)
+		for (int i = 0; i < windows.Count; i++)
 		{
+			var window = windows[i];
 			bool playing = snapshot.HasSession && snapshot.IsPlaying;
 			if (window.PanelController.IsMediaPlaying != playing)
 			{
@@ -209,21 +210,28 @@ internal sealed partial class MediaCoordinator : IDisposable
 		_audioSpectrumMonitor.Update(mediaPlaying);
 		bool compactVisualizerVisible = false;
 		IReadOnlyList<IslandWindow> windows = _islandWindows;
-		foreach (IslandWindow window in windows)
+		for (int i = 0; i < windows.Count; i++)
 		{
-			compactVisualizerVisible |= !window.IsHidden && !window.PanelController.ReduceMotion
+			var window = windows[i];
+			if (!window.IsHidden && !window.PanelController.ReduceMotion
 				&& window.PanelController.Mode == IslandMode.Compact
-				&& window.PanelController.PrimaryActivity == IslandActivity.Media;
+				&& window.PanelController.PrimaryActivity == IslandActivity.Media)
+			{
+				compactVisualizerVisible = true;
+				break;
+			}
 		}
 		// Keep renderer bands warm while the card is open so the first compact frame
 		// already has real levels instead of waiting one tick for a fresh FFT packet.
 		bool spectrumActive = !_focusCoordinator.IsActive() && mediaPlaying;
 		Span<float> spectrum = stackalloc float[AudioSpectrumMonitor.BandCount];
 		bool hasSpectrum = spectrumActive && _audioSpectrumMonitor.TryCopyBands(spectrum);
+		bool needsMeter = compactVisualizerVisible && !hasSpectrum;
 		try
 		{
+			// A paused player can restart. Keep the session scan, not the peak reads.
 			_musicSessionMonitor.UpdateSource(media.HasSession ? media.AppId : "",
-				mediaPanelVisible, nowSeconds, wantPeak: compactVisualizerVisible && !hasSpectrum);
+				mediaPanelVisible || needsMeter, nowSeconds, wantPeak: needsMeter && mediaPlaying);
 			IReadOnlyList<int> targetProcessIds = _musicSessionMonitor.ActiveProcessIds;
 			if (!ReferenceEquals(targetProcessIds, _lastSpectrumProcessIds))
 			{
@@ -243,8 +251,9 @@ internal sealed partial class MediaCoordinator : IDisposable
 		_lastAudioOutputVolume = audioVolume;
 		float musicPeak = compactVisualizerVisible ? _musicSessionMonitor.Peak : 0f;
 		MusicVolume musicVolume = new MusicVolume(true, audioVolume.Level, audioVolume.Muted, _musicVolumeVisibleUntil);
-		foreach (IslandWindow window in windows)
+		for (int i = 0; i < windows.Count; i++)
 		{
+			var window = windows[i];
 			if (window.Renderer.MusicVolume != musicVolume)
 			{
 				window.Renderer.MusicVolume = musicVolume;

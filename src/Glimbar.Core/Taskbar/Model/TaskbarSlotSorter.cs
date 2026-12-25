@@ -38,14 +38,12 @@ public static class TaskbarSlotSorter
 
 	public static IReadOnlyList<T> OrderByKeySequence<T>(IReadOnlyList<T> items, Func<T, string> keyOf, IReadOnlyList<string> orderedKeys)
 	{
-		Dictionary<string, int> ranks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+		var ranks = new Dictionary<string, int>(orderedKeys.Count, StringComparer.OrdinalIgnoreCase);
 		for (int index = 0; index < orderedKeys.Count; index++)
 		{
 			ranks.TryAdd(orderedKeys[index], index);
 		}
-		return items.Select((item, originalIndex) => (Item: item, Rank: ranks.TryGetValue(keyOf(item), out int rank) ? rank : orderedKeys.Count + originalIndex))
-			.OrderBy(entry => entry.Rank)
-			.Select(entry => entry.Item)
-			.ToArray();
+		// OrderBy is stable: duplicate and unranked keys keep their source order.
+		return items.OrderBy(item => ranks.GetValueOrDefault(keyOf(item), int.MaxValue)).ToArray();
 	}
 }

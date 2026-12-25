@@ -2,6 +2,7 @@ using Glimbar.Core.Agents;
 using Glimbar.Core.Protocol;
 using Glimbar.Platform.Graphics;
 using Glimbar.Rendering;
+using Glimbar.Rendering.Painters;
 using Glimbar.Scene;
 using Glimbar.Services.Integrations;
 using SkiaSharp;
@@ -52,6 +53,35 @@ public sealed class IslandIndicatorTests : IDisposable
 		_controller.SetFocusTimerActive(true);
 		_renderer.SyncCompanionWhileHidden(_controller);
 		Assert.Equal(edge, AgentEdge(kind, signal, companion: true));
+	}
+
+	[Fact]
+	public void WorkingRimTracksClockAndGeometryAndRebuildsAfterSurfaceRelease()
+	{
+		var board = AgentSessionCollection.Empty.ApplySignal(new AgentSignal(AgentKind.Codex, "id", "project", AgentSignalKind.Prompt), DateTimeOffset.UnixEpoch);
+		var painter = new AgentsPainter(_renderer);
+		using var bitmap = new SKBitmap(80, 48);
+		using var canvas = new SKCanvas(bitmap);
+		byte[] Render(SKRect rect)
+		{
+			canvas.Clear(SKColors.Transparent);
+			painter.DrawAgentAvatar(canvas, rect, board.Lead!, false, 1f, false);
+			return bitmap.Bytes;
+		}
+		try
+		{
+			var first = SKRect.Create(6.25f, 10f, 24f, 24f);
+			var moved = SKRect.Create(38.5f, 8f, 28f, 28f);
+			byte[] initial = Render(first);
+			Assert.Equal(initial, Render(first));
+			Draw(PanelContent.Empty, elapsed: 0.25);
+			Assert.NotEqual(initial, Render(first));
+			Assert.True(_renderer.NeedsAnimationFrame);
+			byte[] shifted = Render(moved);
+			painter.ResetCaches(releaseSurfaces: true);
+			Assert.Equal(shifted, Render(moved));
+		}
+		finally { painter.DisposeResources(); }
 	}
 
 	[Fact]

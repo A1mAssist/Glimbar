@@ -16,7 +16,9 @@ internal sealed class ProxyControlService : IDisposable
 	private const string DelayProbeUrl = "https://www.gstatic.com/generate_204";
 
 	private readonly HttpClient _http;
+	private readonly Func<string, string, IReadOnlyList<ProxyConnection>> _discover;
 	private readonly SemaphoreSlim _transportGate = new(1, 1);
+	private readonly SemaphoreSlim _refresh = new(0, 1);
 	private readonly object _sync = new();
 	private readonly Queue<float> _downloadSamples = new();
 	private readonly Queue<float> _uploadSamples = new();
@@ -30,11 +32,9 @@ internal sealed class ProxyControlService : IDisposable
 	private string _manualAddress = "";
 	private string _manualSecret = "";
 	private int _revision;
-	private int _refreshRequested;
+	private volatile bool _surfaceVisible;
 	private long _lastProxiesAtMs;
 	private long _lastSystemProxyAtMs;
-	private bool _systemProxyEnabled;
-	private string _systemProxyServer = "";
 	private bool _hasDelayOverride;
 	private string _delayOverrideGroup = "";
 	private string _delayOverrideNode = "";
@@ -43,15 +43,17 @@ internal sealed class ProxyControlService : IDisposable
 
 	public event Action? Changed;
 
-	public ProxyControlService()
+	public ProxyControlService() : this(new SocketsHttpHandler
 	{
-		SocketsHttpHandler handler = new()
-		{
-			UseProxy = false,
-			AllowAutoRedirect = false,
-			ConnectTimeout = TimeSpan.FromMilliseconds(1200),
-			PooledConnectionLifetime = TimeSpan.FromMinutes(2)
-		};
+		UseProxy = false,
+		AllowAutoRedirect = false,
+		ConnectTimeout = TimeSpan.FromMilliseconds(1200),
+		PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+	}, ProxyClientDiscovery.Discover) { }
+
+	internal ProxyControlService(HttpMessageHandler handler, Func<string, string, IReadOnlyList<ProxyConnection>> discover)
+	{
+		_discover = discover;
 		_http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
 	}
 
@@ -84,7 +86,6 @@ internal sealed class ProxyControlService : IDisposable
 			_manualSecret = secret;
 			_lastProxiesAtMs = 0;
 			_lastSystemProxyAtMs = 0;
-			Interlocked.Exchange(ref _refreshRequested, 0);
 			ResetTrafficLocked();
 			if (!enabled)
 			{
@@ -106,9 +107,20 @@ internal sealed class ProxyControlService : IDisposable
 			NotifyChanged();
 	}
 
+	public void SetSurfaceVisible(bool visible)
+	{
+		if (_surfaceVisible == visible) return;
+		_surfaceVisible = visible;
+		if (visible) RequestRefresh();
+	}
+
 	public void RequestRefresh()
 	{
-		Interlocked.Exchange(ref _refreshRequested, 1);
+		lock (_sync)
+		{
+			if (_enabled && !_disposed && _refresh.CurrentCount == 0)
+				_refresh.Release();
+		}
 	}
 
 	public void Reconnect()
@@ -124,7 +136,6 @@ internal sealed class ProxyControlService : IDisposable
 			_active = null;
 			_lastProxiesAtMs = 0;
 			_lastSystemProxyAtMs = 0;
-			Interlocked.Exchange(ref _refreshRequested, 0);
 			ResetTrafficLocked();
 			_snapshot = _snapshot with
 			{
@@ -187,7 +198,7 @@ internal sealed class ProxyControlService : IDisposable
 		{
 			SetActionFailure(revision, ProxyActionState.Unauthorized);
 		}
-		catch (OperationCanceledException)
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
 		{
 		}
 		catch (Exception)
@@ -250,7 +261,7 @@ internal sealed class ProxyControlService : IDisposable
 		{
 			SetActionFailure(revision, ProxyActionState.Unauthorized);
 		}
-		catch (OperationCanceledException)
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
 		{
 		}
 		catch (Exception)
@@ -337,6 +348,7 @@ internal sealed class ProxyControlService : IDisposable
 	{
 		try
 		{
+			bool refresh = false;
 			while (!cancellationToken.IsCancellationRequested)
 			{
 				ProxyConnection? active;
@@ -347,8 +359,8 @@ internal sealed class ProxyControlService : IDisposable
 				{
 					try
 					{
-						await PollActiveAsync(active, revision, cancellationToken).ConfigureAwait(false);
-						await Task.Delay(1000, cancellationToken).ConfigureAwait(false);
+						await PollActiveAsync(active, revision, refresh, cancellationToken).ConfigureAwait(false);
+						refresh = await _refresh.WaitAsync(1000, cancellationToken).ConfigureAwait(false);
 						continue;
 					}
 					catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -358,13 +370,13 @@ internal sealed class ProxyControlService : IDisposable
 					catch (ProxyUnauthorizedException)
 					{
 						ClearActive(revision, active, ProxyConnectionState.Unauthorized);
-						await Task.Delay(350, cancellationToken).ConfigureAwait(false);
+						await _refresh.WaitAsync(350, cancellationToken).ConfigureAwait(false);
 						continue;
 					}
 					catch (Exception)
 					{
 						ClearActive(revision, active, ProxyConnectionState.Unavailable);
-						await Task.Delay(1200, cancellationToken).ConfigureAwait(false);
+						await _refresh.WaitAsync(1200, cancellationToken).ConfigureAwait(false);
 						continue;
 					}
 				}
@@ -379,11 +391,11 @@ internal sealed class ProxyControlService : IDisposable
 					secret = _manualSecret;
 				}
 
-				IReadOnlyList<ProxyConnection> candidates = ProxyClientDiscovery.Discover(address, secret);
+				IReadOnlyList<ProxyConnection> candidates = _discover(address, secret);
 				if (candidates.Count == 0)
 				{
 					PublishFailure(revision, ProxyConnectionState.NoClient, ProxyClientKind.None, "");
-					await Task.Delay(3000, cancellationToken).ConfigureAwait(false);
+					await _refresh.WaitAsync(3000, cancellationToken).ConfigureAwait(false);
 					continue;
 				}
 
@@ -426,14 +438,14 @@ internal sealed class ProxyControlService : IDisposable
 						_active = connectedTo;
 					}
 					PublishSnapshot(revision, connected);
-					await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+					refresh = await _refresh.WaitAsync(250, cancellationToken).ConfigureAwait(false);
 					continue;
 				}
 
 				PublishFailure(revision,
 					unauthorized ? ProxyConnectionState.Unauthorized : ProxyConnectionState.Unavailable,
 					lastClient, lastEndpoint);
-				await Task.Delay(unauthorized ? 1200 : 3000, cancellationToken).ConfigureAwait(false);
+				await _refresh.WaitAsync(unauthorized ? 1200 : 3000, cancellationToken).ConfigureAwait(false);
 			}
 		}
 		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -468,11 +480,10 @@ internal sealed class ProxyControlService : IDisposable
 			}
 			ProxyHttpResponse version = await SendAsync(connection, HttpMethod.Get, "/version", null, 1600, cancellationToken)
 				.ConfigureAwait(false);
-			RequireSuccess(version);
-			ProxySnapshot snapshot = await FetchStateUnderGateAsync(
+			RequireSuccess(version.StatusCode);
+			// Probe once in full to validate the controller and seed traffic before the first panel opens.
+			return await FetchStateUnderGateAsync(
 				connection, revision, cancellationToken, fullProxies: true, resetTraffic: true, kind).ConfigureAwait(false);
-			_lastProxiesAtMs = Environment.TickCount64;
-			return snapshot;
 		}
 		finally
 		{
@@ -483,22 +494,17 @@ internal sealed class ProxyControlService : IDisposable
 	private async Task PollActiveAsync(
 		ProxyConnection active,
 		int revision,
+		bool refresh,
 		CancellationToken cancellationToken)
 	{
 		await _transportGate.WaitAsync(cancellationToken).ConfigureAwait(false);
 		try
 		{
 			EnsureCurrent(revision, cancellationToken);
-			ProxySnapshot current = Snapshot;
-			long now = Environment.TickCount64;
-			bool fetchProxies = current.Nodes.Count == 0
-				|| now - _lastProxiesAtMs >= 5000
-				|| Volatile.Read(ref _refreshRequested) != 0;
+			bool fetchProxies = refresh || Environment.TickCount64 - _lastProxiesAtMs >= 5000;
 			ProxySnapshot snapshot = await FetchStateUnderGateAsync(
 				active, revision, cancellationToken, fetchProxies, resetTraffic: false,
-				current.Client, forceModeRefresh: true).ConfigureAwait(false);
-			if (fetchProxies)
-				Interlocked.Exchange(ref _refreshRequested, 0);
+				Snapshot.Client, details: _surfaceVisible).ConfigureAwait(false);
 			PublishSnapshot(revision, snapshot);
 		}
 		finally
@@ -514,117 +520,91 @@ internal sealed class ProxyControlService : IDisposable
 		bool fullProxies,
 		bool resetTraffic,
 		ProxyClientKind clientKind,
-		bool forceModeRefresh = false)
+		bool details = true)
 	{
-		if (resetTraffic)
-		{
-			lock (_sync)
-				ResetTrafficLocked();
-		}
 		ProxySnapshot current = Snapshot;
-		ProxyHttpResponse configResponse = await SendAsync(connection, HttpMethod.Get, "/configs", null, 1800, cancellationToken)
-			.ConfigureAwait(false);
-		ProxyMode mode = current.Mode;
-		if (TryUseResponse(configResponse))
+		ProxyMode? parsed = await ProxyHttpTransport.SendAsync<ProxyMode?>(_http, connection, HttpMethod.Get,
+			"/configs", null, 1800, cancellationToken, static (status, body) =>
+			{
+				RequireSuccess(status);
+				return ProxyApiParser.TryParseMode(body.Span, out var mode) ? mode : null;
+			}).ConfigureAwait(false);
+		ProxyMode mode = parsed ?? current.Mode;
+		long now = Environment.TickCount64;
+		bool systemEnabled = current.SystemProxyEnabled;
+		string systemServer = current.SystemProxyServer;
+		if (resetTraffic || _lastSystemProxyAtMs == 0 || now - _lastSystemProxyAtMs >= 2000)
 		{
-			if (ProxyApiParser.TryParseMode(configResponse.Body, out ProxyMode parsedMode))
-				mode = parsedMode;
-			else if (!current.Enabled || current.State != ProxyConnectionState.Connected || resetTraffic)
-				RequireSuccess(configResponse);
+			(systemEnabled, systemServer) = ReadSystemProxy();
+			_lastSystemProxyAtMs = now;
 		}
-		else
+		if (!details)
 		{
-			RequireSuccess(configResponse);
+			// Keep the last graph and counters intact: hidden polls are not zero-traffic samples.
+			if (mode == current.Mode && systemEnabled == current.SystemProxyEnabled && systemServer == current.SystemProxyServer)
+				return current;
+			// A selector from the old mode must not be clickable while the first visible fetch is pending.
+			if (mode != current.Mode)
+			{
+				lock (_sync) _hasDelayOverride = false;
+				current = current with { GroupName = "", CurrentNode = "", SelectedName = "", CurrentDelayMs = null, Nodes = [] };
+			}
+			return current with { Mode = mode, SystemProxyEnabled = systemEnabled, SystemProxyServer = systemServer };
 		}
-		if (forceModeRefresh && mode != current.Mode)
-			fullProxies = true;
 
-		bool needProxies = fullProxies || resetTraffic || current.Nodes.Count == 0 || mode != current.Mode;
-		ProxyHttpResponse? connections = await SendOptionalAsync(
-			connection, HttpMethod.Get, "/connections", null, 1500, cancellationToken).ConfigureAwait(false);
-
-		ProxyProxies proxies;
-		if (needProxies)
+		var totals = await ReadTrafficAsync(connection, cancellationToken).ConfigureAwait(false);
+		ProxyProxies? proxies = null;
+		if (fullProxies || current.Nodes.Count == 0 || mode != current.Mode)
 		{
-			ProxyHttpResponse proxyResponse = await SendAsync(
-				connection, HttpMethod.Get, "/proxies", null, 2800, cancellationToken).ConfigureAwait(false);
-			RequireSuccess(proxyResponse);
-			proxies = ProxyApiParser.ParseProxies(proxyResponse.Body, mode);
+			proxies = await ReadProxiesAsync(connection, mode, cancellationToken).ConfigureAwait(false);
 			_lastProxiesAtMs = Environment.TickCount64;
 		}
-		else
-		{
-			proxies = new(mode, current.GroupName, current.SelectedName, current.CurrentNode,
-				current.CurrentDelayMs, current.Nodes);
-		}
-
-		ProxyTrafficSample traffic = UpdateTraffic(connections);
 		lock (_sync)
 		{
-			if (_hasDelayOverride)
+			EnsureCurrent(revision, cancellationToken);
+			if (resetTraffic) ResetTrafficLocked();
+			if (proxies is not null && _hasDelayOverride)
 			{
-				if (_delayOverrideGroup == proxies.GroupName
-					&& _delayOverrideNode == proxies.CurrentNode
-					&& _delayOverrideMode == mode)
-				{
-					int? overrideDelay = _delayOverrideDelay;
-					proxies = proxies with
-					{
-						DelayMs = overrideDelay,
-						Nodes = proxies.Nodes.Select(node =>
-							string.Equals(node.Name, proxies.CurrentNode, StringComparison.Ordinal)
-								? node with { DelayMs = overrideDelay }
-								: node).ToArray()
-					};
-				}
+				if (_delayOverrideGroup == proxies.GroupName && _delayOverrideNode == proxies.CurrentNode && _delayOverrideMode == mode)
+					proxies = WithDelayOverride(proxies, _delayOverrideDelay);
 				else
-				{
 					_hasDelayOverride = false;
-				}
 			}
-		}
-		long now = Environment.TickCount64;
-		bool readSystemProxy = resetTraffic || _lastSystemProxyAtMs == 0 || now - _lastSystemProxyAtMs >= 2000;
-		bool systemEnabled;
-		string systemServer;
-		lock (_sync)
-		{
-			if (readSystemProxy)
+			ProxyTrafficSample? traffic = UpdateTrafficLocked(totals);
+			return new ProxySnapshot
 			{
-				(_systemProxyEnabled, _systemProxyServer) = ReadSystemProxy();
-				_lastSystemProxyAtMs = now;
-			}
-			systemEnabled = _systemProxyEnabled;
-			systemServer = _systemProxyServer;
+				Enabled = true,
+				State = ProxyConnectionState.Connected,
+				Client = clientKind,
+				Endpoint = ProxyClientDiscovery.DescribeEndpoint(connection),
+				Mode = mode,
+				GroupName = proxies?.GroupName ?? current.GroupName,
+				SelectedName = proxies?.SelectedName ?? current.SelectedName,
+				CurrentNode = proxies?.CurrentNode ?? current.CurrentNode,
+				CurrentDelayMs = proxies is null ? current.CurrentDelayMs : proxies.DelayMs,
+				Nodes = proxies?.Nodes ?? current.Nodes,
+				DownloadBytesPerSecond = traffic?.DownloadBytesPerSecond ?? current.DownloadBytesPerSecond,
+				UploadBytesPerSecond = traffic?.UploadBytesPerSecond ?? current.UploadBytesPerSecond,
+				DownloadSamples = traffic.HasValue ? _downloadSamples.ToArray() : current.DownloadSamples,
+				UploadSamples = traffic.HasValue ? _uploadSamples.ToArray() : current.UploadSamples,
+				SystemProxyEnabled = systemEnabled,
+				SystemProxyServer = systemServer
+			};
 		}
-		float[] downSamples;
-		float[] upSamples;
-		lock (_sync)
-		{
-			downSamples = _downloadSamples.ToArray();
-			upSamples = _uploadSamples.ToArray();
-		}
-		EnsureCurrent(revision, cancellationToken);
-		return new ProxySnapshot
-		{
-			Enabled = true,
-			State = ProxyConnectionState.Connected,
-			Client = clientKind,
-			Endpoint = ProxyClientDiscovery.DescribeEndpoint(connection),
-			Mode = mode,
-			GroupName = proxies.GroupName,
-			SelectedName = proxies.SelectedName,
-			CurrentNode = proxies.CurrentNode,
-			CurrentDelayMs = proxies.DelayMs,
-			Nodes = proxies.Nodes,
-			DownloadBytesPerSecond = traffic.DownloadBytesPerSecond,
-			UploadBytesPerSecond = traffic.UploadBytesPerSecond,
-			DownloadSamples = downSamples,
-			UploadSamples = upSamples,
-			SystemProxyEnabled = systemEnabled,
-			SystemProxyServer = systemServer
-		};
 	}
+
+	private Task<ProxyProxies> ReadProxiesAsync(ProxyConnection connection, ProxyMode mode, CancellationToken cancellationToken) =>
+		ProxyHttpTransport.SendAsync(_http, connection, HttpMethod.Get, "/proxies", null, 2800, cancellationToken, (status, body) =>
+		{
+			RequireSuccess(status);
+			return ProxyApiParser.ParseProxies(body, mode);
+		});
+
+	private static ProxyProxies WithDelayOverride(ProxyProxies proxies, int? delay) => proxies with
+	{
+		DelayMs = delay,
+		Nodes = proxies.Nodes.Select(node => node.Name == proxies.CurrentNode ? node with { DelayMs = delay } : node).ToArray()
+	};
 
 	private async Task RefreshAfterActionAsync(
 		ProxyConnection active,
@@ -633,33 +613,44 @@ internal sealed class ProxyControlService : IDisposable
 	{
 		ProxySnapshot snapshot = await FetchStateUnderGateAsync(
 			active, revision, cancellationToken, fullProxies: true, resetTraffic: false,
-			Snapshot.Client, forceModeRefresh: true).ConfigureAwait(false);
+			Snapshot.Client).ConfigureAwait(false);
 		PublishSnapshot(revision, snapshot);
 	}
 
-	private ProxyTrafficSample UpdateTraffic(ProxyHttpResponse? connections)
+	private async Task<(double At, long Up, long Down)?> ReadTrafficAsync(ProxyConnection connection, CancellationToken cancellationToken)
 	{
-		if (connections is null || !TryUseResponse(connections)
-			|| !ProxyApiParser.TryParseTraffic(connections.Body, out long upload, out long download))
+		try
 		{
-			lock (_sync)
-			{
-				PushSampleLocked(0f, 0f);
-			}
-			return new(0.0, 0.0, false);
+			return await ProxyHttpTransport.SendAsync<(double, long, long)?>(_http, connection, HttpMethod.Get,
+				"/connections", null, 1500, cancellationToken, static (status, body) =>
+				{
+					if (IsUnauthorized(status)) throw new ProxyUnauthorizedException();
+					if (!IsSuccess(status) || !ProxyApiParser.TryParseTraffic(body.Span, out long up, out long down)) return null;
+					// Timestamp the counters here, before a potentially slow /proxies response.
+					return (Environment.TickCount64 / 1000.0, up, down);
+				}).ConfigureAwait(false);
 		}
-		lock (_sync)
+		catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
 		{
-			ProxyTrafficSample sample = _traffic.Record(
-				Environment.TickCount64 / 1000.0, upload, download);
-			if (sample.Reset)
-			{
-				_downloadSamples.Clear();
-				_uploadSamples.Clear();
-			}
-			PushSampleLocked((float)sample.DownloadBytesPerSecond, (float)sample.UploadBytesPerSecond);
-			return sample;
+			return null;
 		}
+		catch (TimeoutException)
+		{
+			return null;
+		}
+	}
+
+	private ProxyTrafficSample? UpdateTrafficLocked((double At, long Up, long Down)? totals)
+	{
+		ProxyTrafficSample sample = default;
+		if (totals is { } counters && !_traffic.TryRecord(counters.At, counters.Up, counters.Down, out sample)) return null;
+		if (sample.Reset)
+		{
+			_downloadSamples.Clear();
+			_uploadSamples.Clear();
+		}
+		PushSampleLocked((float)sample.DownloadBytesPerSecond, (float)sample.UploadBytesPerSecond);
+		return sample;
 	}
 
 	private void PushSampleLocked(float download, float upload)
@@ -804,7 +795,7 @@ internal sealed class ProxyControlService : IDisposable
 		bool changed = false;
 		lock (_sync)
 		{
-			if (revision != _revision)
+			if (revision != _revision || ReferenceEquals(snapshot, _snapshot))
 				return;
 			ProxySnapshot next = snapshot with
 			{
@@ -839,41 +830,12 @@ internal sealed class ProxyControlService : IDisposable
 		}
 	}
 
-	private async Task<ProxyHttpResponse?> SendOptionalAsync(
-		ProxyConnection connection,
-		HttpMethod method,
-		string path,
-		string? body,
-		int timeoutMs,
-		CancellationToken cancellationToken)
+	private static void RequireSuccess(int status)
 	{
-		try
-		{
-			ProxyHttpResponse response = await SendAsync(
-				connection, method, path, body, timeoutMs, cancellationToken).ConfigureAwait(false);
-			if (IsUnauthorized(response.StatusCode))
-				throw new ProxyUnauthorizedException();
-			return IsSuccess(response.StatusCode) ? response : null;
-		}
-		catch (TimeoutException)
-		{
-			return null;
-		}
-	}
-
-	private static void RequireSuccess(ProxyHttpResponse response)
-	{
-		if (IsUnauthorized(response.StatusCode))
+		if (IsUnauthorized(status))
 			throw new ProxyUnauthorizedException();
-		if (!IsSuccess(response.StatusCode))
-			throw new HttpRequestException($"Proxy controller returned HTTP {response.StatusCode}.");
-	}
-
-	private static bool TryUseResponse(ProxyHttpResponse response)
-	{
-		if (IsUnauthorized(response.StatusCode))
-			return false;
-		return IsSuccess(response.StatusCode);
+		if (!IsSuccess(status))
+			throw new HttpRequestException($"Proxy controller returned HTTP {status}.");
 	}
 
 	private static bool IsSuccess(int statusCode) => statusCode is >= 200 and < 300;

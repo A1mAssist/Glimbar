@@ -24,6 +24,9 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 	public int TaskbarScalePercent { get; private set; } = AppSettings.DefaultTaskbarScale;
 	public float RenderScale => DpiScale * TaskbarScalePercent / 100f;
 	public int TaskbarIconScalePercent { get; private set; } = AppSettings.DefaultTaskbarIconScale;
+	// Tray and preview artwork share this cache even when the app buttons are smaller.
+	internal int IconSizePixels => (int)MathF.Round(24f * RenderScale * MathF.Max(1f, TaskbarIconScalePercent / 100f));
+	internal MonitorInfo Monitor => _monitorInfo;
 	public bool NeedsRedraw { get; set; }
 	public bool IsPreviewOpen { get; set; }
 	public bool IsMenuOrFlyoutOpen { get; set; }
@@ -83,24 +86,10 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 		int taskbarScalePercent = AppSettings.DefaultTaskbarScale,
 		int taskbarIconScalePercent = AppSettings.DefaultTaskbarIconScale)
 	{
-		_monitorInfo = monitor;
 		_monitorHandle = Win32NativeApi.MonitorFromInfo(in monitor);
 		_autoHide = autoHide;
-		_side = side is IslandSide.Left or IslandSide.Right ? side : IslandSide.Bottom;
-		_taskbarRenderer.Edge = _side;
-		_islandPadding = islandStyle ? 8f : 0f;
-		_taskbarRenderer.IsIslandStyle = islandStyle;
-		DpiScale = Win32NativeApi.GetMonitorDpi(in monitor, 96u) / 96f;
-		TaskbarScalePercent = AppSettings.NormalizeTaskbarScale(taskbarScalePercent);
-		TaskbarIconScalePercent = AppSettings.NormalizeTaskbarIconScale(taskbarIconScalePercent);
-		_taskbarRenderer.IconScale = TaskbarIconScalePercent / 100f;
-		_stripThicknessPixels = (int)MathF.Round((46f + _islandPadding) * RenderScale);
-		_verticalTopInset = IsVertical() ? Math.Clamp(verticalTopInsetPixels, 0, Math.Max(0, monitor.Bounds.Height - (int)(MinimumVerticalLengthDip * RenderScale))) : 0;
-		_barLengthPixels = IsVertical() ? monitor.Bounds.Height - _verticalTopInset : monitor.Bounds.Width;
-		_taskbarRenderer.BarLength = _barLengthPixels / RenderScale;
-		_overlayDepthPixels = (int)MathF.Round((TaskbarOverlayRenderer.BarHeightDip + _islandPadding
-			+ (IsVertical() ? TaskbarOverlayRenderer.VerticalOverlayExtraDepthDip : TaskbarOverlayRenderer.HorizontalOverlayExtraDepthDip)) * RenderScale);
-		SetWindowOrigin(GetEdgeCoordinate(monitor.Bounds));
+		ConfigureGeometry(monitor, Win32NativeApi.GetMonitorDpi(in monitor, 96u) / 96f, islandStyle, side,
+			verticalTopInsetPixels, taskbarScalePercent, taskbarIconScalePercent);
 
 		_overlayWindow.Create(_windowLeft, _windowTop, GetWindowWidthPixels(), GetWindowHeightPixels());
 		_overlayWindow.EnableActivation();
@@ -127,6 +116,47 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 		_fileDropTarget = new TaskbarFileDropTarget(_overlayWindow.Handle);
 		_fileDropTarget.FilesDropped += HandleFilesDropped;
 		_reveal = ReduceMotion ? BarReveal.CreateFullyShown() : BarReveal.RevealStart;
+	}
+
+	internal void ConfigureGeometry(MonitorInfo monitor, float dpiScale, bool islandStyle, IslandSide side,
+		int verticalTopInsetPixels, int taskbarScalePercent, int taskbarIconScalePercent)
+	{
+		_monitorInfo = monitor;
+		_side = side is IslandSide.Left or IslandSide.Right ? side : IslandSide.Bottom;
+		_taskbarRenderer.Edge = _side;
+		_islandPadding = islandStyle ? 8f : 0f;
+		_taskbarRenderer.IsIslandStyle = islandStyle;
+		DpiScale = dpiScale;
+		TaskbarScalePercent = AppSettings.NormalizeTaskbarScale(taskbarScalePercent);
+		SetIconScale(taskbarIconScalePercent);
+		_stripThicknessPixels = (int)MathF.Round((46f + _islandPadding) * RenderScale);
+		_verticalTopInset = IsVertical() ? Math.Clamp(verticalTopInsetPixels, 0, Math.Max(0, monitor.Bounds.Height - (int)(MinimumVerticalLengthDip * RenderScale))) : 0;
+		_barLengthPixels = IsVertical() ? monitor.Bounds.Height - _verticalTopInset : monitor.Bounds.Width;
+		_taskbarRenderer.BarLength = _barLengthPixels / RenderScale;
+		_overlayDepthPixels = (int)MathF.Round((TaskbarOverlayRenderer.BarHeightDip + _islandPadding
+			+ (IsVertical() ? TaskbarOverlayRenderer.VerticalOverlayExtraDepthDip : TaskbarOverlayRenderer.HorizontalOverlayExtraDepthDip)) * RenderScale);
+		SetWindowOrigin(GetEdgeCoordinate(monitor.Bounds));
+	}
+
+	private void SetIconScale(int percent)
+	{
+		TaskbarIconScalePercent = AppSettings.NormalizeTaskbarIconScale(percent);
+		_taskbarRenderer.IconScale = TaskbarIconScalePercent / 100f;
+	}
+
+	internal void ApplyScale(int barScale, int iconScale, int topInset, TaskbarScene? scene)
+	{
+		if (TaskbarScalePercent != AppSettings.NormalizeTaskbarScale(barScale))
+		{
+			ConfigureGeometry(_monitorInfo, DpiScale, _taskbarRenderer.IsIslandStyle, _side, topInset, barScale, iconScale);
+			_renderer.Resize(GetWindowWidthPixels(), GetWindowHeightPixels());
+			RefreshAppBar();
+		}
+		else SetIconScale(iconScale);
+		// The old slot positions are in a different coordinate system, not an app reorder.
+		_lastRenderedScene = null;
+		if (scene != null) ApplyArrangement(_taskbarRenderer.BuildArrangement(scene));
+		NeedsRedraw = true;
 	}
 
 	private void RaiseDisplayChanged() => DisplayChanged?.Invoke();

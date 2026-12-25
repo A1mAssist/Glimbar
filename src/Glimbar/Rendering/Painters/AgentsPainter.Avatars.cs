@@ -12,6 +12,8 @@ internal sealed partial class AgentsPainter
 	private SKPathEffect? _agentUnknownDashEffect;
 	private SKShader? _agentRimShader;
 	private SKColor _agentRimKey;
+	private SKPath? _agentRimPath;
+	private (SKRect Rim, float Radius) _agentRimGeometry;
 	private readonly SKColor[] _agentRimColors = new SKColor[5];
 	private static readonly float[] _agentRimPositions = [0f, 0.56f, 0.72f, 0.84f, 1f];
 	private const float _kikiStrokeWidth = 1.8f;
@@ -134,13 +136,20 @@ internal sealed partial class AgentsPainter
 			_agentRimShader = SKShader.CreateSweepGradient(SKPoint.Empty, _agentRimColors, _agentRimPositions);
 			_agentRimKey = key;
 		}
-		float halfStroke = stroke * 0.5f;
-		using SKPathBuilder ringBuilder = new SKPathBuilder { FillType = SKPathFillType.EvenOdd };
-		ringBuilder.AddRoundRect(SKRect.Inflate(rim, halfStroke, halfStroke), radius + halfStroke, radius + halfStroke);
-		ringBuilder.AddRoundRect(SKRect.Inflate(rim, -halfStroke, -halfStroke), MathF.Max(0.5f, radius - halfStroke), MathF.Max(0.5f, radius - halfStroke));
-		using SKPath ring = ringBuilder.Detach();
+		if (_agentRimPath is null || _agentRimGeometry != (rim, radius))
+		{
+			const float halfStroke = stroke * 0.5f;
+			float innerRadius = MathF.Max(0.5f, radius - halfStroke);
+			using var ringBuilder = new SKPathBuilder { FillType = SKPathFillType.EvenOdd };
+			ringBuilder.AddRoundRect(SKRect.Inflate(rim, halfStroke, halfStroke), radius + halfStroke, radius + halfStroke);
+			ringBuilder.AddRoundRect(SKRect.Inflate(rim, -halfStroke, -halfStroke), innerRadius, innerRadius);
+			var ring = ringBuilder.Detach();
+			_agentRimPath?.Dispose();
+			_agentRimPath = ring;
+			_agentRimGeometry = (rim, radius);
+		}
 		int save = canvas.Save();
-		canvas.ClipPath(ring, SKClipOperation.Intersect, antialias: true);
+		canvas.ClipPath(_agentRimPath, SKClipOperation.Intersect, antialias: true);
 		canvas.Translate(rect.MidX, rect.MidY);
 		canvas.RotateDegrees((float)(_animationClock * 180.0 % 360.0));
 		_fillPaint.Color = SKColors.White;
@@ -246,6 +255,8 @@ internal sealed partial class AgentsPainter
 
 	private void DisposeAvatarResources()
 	{
+		_agentRimPath?.Dispose();
+		_agentRimPath = null;
 		_agentRimShader?.Dispose();
 		_agentRimShader = null;
 		_agentUnknownDashEffect?.Dispose();

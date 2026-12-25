@@ -252,12 +252,16 @@ internal sealed class LifecycleCoordinator : IDisposable
 		SubscribeShellEvents(window);
 		StartMediaAndScheduleWarmUp();
 		StartDeviceMonitors();
+		StartupProfiler.RecordCheckpoint("device monitoring scheduled");
 		StartShellIntegrations(window);
+		StartupProfiler.RecordCheckpoint("shell recovery and tray");
 		StartShelfAndClipboard(window);
 		SubscribeHotkeysAndWidgets(window);
 		StartPrivacyAndSharing(window);
 		_backgroundServices.WireBackgroundServices();
+		StartupProfiler.RecordCheckpoint("background services wired");
 		_settingsPreferences.ApplySettings(_settings, null);
+		StartupProfiler.RecordCheckpoint("settings applied");
 		StartupRegistration.RepairStartupPath();
 		if (OpenSettingsOnStartup)
 		{
@@ -268,6 +272,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_settingsCoordinator.WarnUnsafeWallpaper();
 		_demo.Run();
 		_updates.Start();
+		StartupProfiler.FlushCheckpoints();
 		_frameLoop.Run();
 		_updates.PrepareAutomaticUpdateOnExit();
 		AppLogger.Log("Glimbar ends: " + ((_shutdownReason.Length > 0) ? _shutdownReason : "the loop stopped with no reason given"));
@@ -292,8 +297,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 	private void SubscribeShellEvents(IslandWindow window)
 	{
 		_tray.BindWindow(window);
-		window.Overlay.DpiChanged += _ => ScheduleDisplayRebuild();
-		window.Overlay.DisplayChanged += ScheduleDisplayRebuild;
+		window.Overlay.DisplayChanged += _display.ScheduleDisplayRebuild;
 		window.Overlay.WallpaperChanged += WallpaperGlassService.InvalidateStillWallpaper;
 		window.Overlay.Destroyed += () =>
 		{
@@ -315,13 +319,6 @@ internal sealed class LifecycleCoordinator : IDisposable
 		window.Overlay.SessionEnded += WallpaperSafetyGuard.ClearRecovery;
 		window.Overlay.SessionEnded += CrashTrailReader.RemoveRunMarker;
 		_tray.BindSessionRecovery(window);
-	}
-
-	private void ScheduleDisplayRebuild()
-	{
-		_display.DisplayRebuildPending = true;
-		_display.DisplayRebuildAt = 0;
-		_display.InvalidateIsland();
 	}
 
 	private void StartMediaAndScheduleWarmUp()
@@ -371,7 +368,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 			});
 		};
 		_displayBrightnessController.SetTargetMonitor(Win32NativeApi.GetMonitorDeviceName(_islandWindows[0].Monitor));
-		_displayBrightnessController.Initialize();
+		_displayBrightnessController.BeginInitialize(_frameLoop.Redraw.Request);
 		_brightnessKeyHook = new BrightnessKeyHook(OnBrightnessKey);
 		_connectivity.StartMonitoring();
 	}

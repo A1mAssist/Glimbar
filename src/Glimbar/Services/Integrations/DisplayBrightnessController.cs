@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Glimbar.App;
 using Glimbar.Core.Displays;
 using Glimbar.Platform.Graphics;
+using Glimbar.Platform.Windows;
 using Glimbar.Core.UiSupport;
 
 namespace Glimbar.Services.Integrations;
@@ -18,7 +19,8 @@ public sealed class DisplayBrightnessController : IDisposable
 
 	private DdcBrightnessController? _ddcController;
 
-	private bool _hasPanel;
+	private volatile bool _hasPanel;
+	private volatile bool _disposed;
 
 	private volatile string? _panelScreenName;
 
@@ -31,6 +33,7 @@ public sealed class DisplayBrightnessController : IDisposable
 	private int _panelBrightness;
 
 	private int _scanInProgress;
+	private int _rescanRequested;
 
 	private readonly NotificationCooldown _scanCooldown = new NotificationCooldown();
 
@@ -69,13 +72,22 @@ public sealed class DisplayBrightnessController : IDisposable
 
 	public void Initialize()
 	{
+		InitializePanel();
+		ScanMonitors();
+	}
+
+	// Run WMI on the first DDC worker. The scan gate keeps idle polling from racing it.
+	internal void BeginInitialize(Action ready) => ScanMonitors(false, ready);
+
+	private void InitializePanel()
+	{
 		try
 		{
-			if (ReadPanelBrightness() is int initialBrightness)
+			if (ReadPanelBrightness() is int initialBrightness && !_disposed)
 			{
-				_hasPanel = true;
 				_panelBrightness = initialBrightness;
 				_panelScreenName = DisplayConfigApi.GetBuiltInDisplayDeviceName();
+				_hasPanel = true;
 				AppLogger.Log("Brightness: built-in panel on " + (_panelScreenName ?? "an unnamed screen"));
 				StartBrightnessWatcher();
 			}
@@ -85,17 +97,16 @@ public sealed class DisplayBrightnessController : IDisposable
 			AppLogger.Log("Brightness: no built-in panel (" + exception.Message + ")");
 		}
 		UpdateTarget(false);
-		ScanMonitors(false);
 	}
 
 	private void StartBrightnessWatcher()
 	{
-		_brightnessWatcher = new ManagementEventWatcher(new ManagementScope("root\\WMI"), new EventQuery("SELECT * FROM WmiMonitorBrightnessEvent"));
-		_brightnessWatcher.EventArrived += (object sender, EventArrivedEventArgs brightnessEvent) =>
+		var watcher = new ManagementEventWatcher(new ManagementScope(_wmiNamespace), new EventQuery("SELECT * FROM WmiMonitorBrightnessEvent"));
+		watcher.EventArrived += (object sender, EventArrivedEventArgs brightnessEvent) =>
 		{
 			try
 			{
-				if (Environment.TickCount64 - Volatile.Read(in _lastSetTicks) >= 800)
+				if (!_disposed && Environment.TickCount64 - Volatile.Read(in _lastSetTicks) >= _eventThrottleMs)
 				{
 					int panelBrightness = Math.Clamp(Convert.ToInt32(brightnessEvent.NewEvent["Brightness"]), 0, 100);
 					Volatile.Write(ref _panelBrightness, panelBrightness);
@@ -111,7 +122,16 @@ public sealed class DisplayBrightnessController : IDisposable
 				AppLogger.Log("Brightness event: " + exception.Message);
 			}
 		};
-		_brightnessWatcher.Start();
+		try
+		{
+			watcher.Start();
+			lock (_targetLock)
+				if (!_disposed) _brightnessWatcher = watcher;
+		}
+		finally
+		{
+			if (_brightnessWatcher != watcher) watcher.Dispose();
+		}
 	}
 
 	public void SetTargetMonitor(string? monitorName)
@@ -126,10 +146,11 @@ public sealed class DisplayBrightnessController : IDisposable
 
 	private void UpdateTarget(bool force)
 	{
-		IReadOnlyList<string> monitorScreens = _ddcController?.GetScreenNames() ?? Array.Empty<string>();
 		BrightnessTarget target;
 		lock (_targetLock)
 		{
+			if (_disposed) return;
+			IReadOnlyList<string> monitorScreens = _ddcController?.ScreenNames ?? Array.Empty<string>();
 			target = (_target = BrightnessTarget.Resolve(_monitorName, _hasPanel, _panelScreenName, monitorScreens));
 		}
 		switch (target.Way)
@@ -173,30 +194,51 @@ public sealed class DisplayBrightnessController : IDisposable
 		});
 	}
 
-	public void ScanMonitors(bool resetCooldown = false)
+	public void ScanMonitors(bool resetCooldown = false) => ScanMonitors(resetCooldown, null);
+
+	private void ScanMonitors(bool resetCooldown, Action? onPanelReady)
 	{
 		if (resetCooldown)
 		{
 			_scanCooldown.Reset();
+			// A display change during WMI startup or an external brightness read needs one trailing scan.
+			Interlocked.Exchange(ref _rescanRequested, 1);
 		}
-		if (Interlocked.CompareExchange(ref _scanInProgress, 1, 0) != 0)
+		if (_disposed || Interlocked.CompareExchange(ref _scanInProgress, 1, 0) != 0)
 		{
 			return;
 		}
+		Interlocked.Exchange(ref _rescanRequested, 0);
 		Task.Run(() =>
 		{
 			try
 			{
-				if (_hasPanel)
+				if (_disposed) return;
+				if (onPanelReady != null)
+				{
+					InitializePanel();
+					if (_disposed) return;
+					StartupProfiler.RecordMilestoneOnce("panel brightness probed");
+					onPanelReady();
+				}
+				else if (_hasPanel)
 				{
 					_panelScreenName = DisplayConfigApi.GetBuiltInDisplayDeviceName();
 				}
 				DdcBrightnessController newController = DdcBrightnessController.Create();
-				Interlocked.Exchange(ref _ddcController, (newController.GetMonitorCount() > 0) ? newController : null)?.Dispose();
-				if (newController.GetMonitorCount() == 0)
+				bool available = newController.ScreenNames.Count > 0;
+				DdcBrightnessController? previous;
+				lock (_targetLock)
 				{
-					newController.Dispose();
+					if (_disposed)
+					{
+						newController.Dispose();
+						return;
+					}
+					previous = Interlocked.Exchange(ref _ddcController, available ? newController : null);
 				}
+				previous?.Dispose();
+				if (!available) newController.Dispose();
 				UpdateTarget(true);
 			}
 			catch (Exception exception)
@@ -205,9 +247,15 @@ public sealed class DisplayBrightnessController : IDisposable
 			}
 			finally
 			{
-				Volatile.Write(ref _scanInProgress, 0);
+				FinishScan();
 			}
 		});
+	}
+
+	private void FinishScan()
+	{
+		Volatile.Write(ref _scanInProgress, 0);
+		if (Volatile.Read(ref _rescanRequested) != 0) ScanMonitors();
 	}
 
 	public void RefreshBrightnessIfDue()
@@ -247,7 +295,7 @@ public sealed class DisplayBrightnessController : IDisposable
 				}
 				finally
 				{
-					Volatile.Write(ref _scanInProgress, 0);
+					FinishScan();
 				}
 			});
 		}
@@ -394,6 +442,11 @@ public sealed class DisplayBrightnessController : IDisposable
 
 	public void Dispose()
 	{
+		lock (_targetLock)
+		{
+			if (_disposed) return;
+			_disposed = true;
+		}
 		try
 		{
 			_brightnessWatcher?.Stop();

@@ -54,7 +54,7 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	private void DrawIslandFrame(SKCanvas canvas, float deviceScale, float stageWidth, CardPanelController controller, MediaSnapshot media, SKImage? artwork, HudContent hud, PanelContent content, DateTimeOffset now, double nowSeconds)
+	private void DrawIslandFrame(SKCanvas canvas, float deviceScale, float stageWidth, CardPanelController controller, MediaSnapshot media, SKImage? artwork, HudContent hud, in PanelContent content, DateTimeOffset now, double nowSeconds)
 	{
 		AdvanceCompanionAnimation(controller);
 		_painters.Hud.UpdateAnimation(controller.HudProgress, hud.Kind);
@@ -245,12 +245,12 @@ public sealed partial class IslandRenderer
 					bool previousIdleFace = previousPrimary == IslandActivity.Media
 						&& _painters.Companion.PreviousCompanion == IslandActivity.None
 						&& controller.HasMediaSession && controller.AnimateIdleFace;
-					DrawPrimaryCompactLayer(canvas, islandBounds, controller, previousPrimary, CompanionPainter.SlotOutWeight(slotMorph), media, artwork, content, now, nowSeconds, registerHits: false, mediaIdleFace: previousIdleFace);
+					DrawPrimaryCompactLayer(canvas, islandBounds, mediaState, previousPrimary, CompanionPainter.SlotOutWeight(slotMorph), media, content, now, nowSeconds, registerHits: false, mediaIdleFace: previousIdleFace);
 				}
 				float newWeight = primaryTransition ? CompanionPainter.SlotInWeight(slotMorph) : 1f;
 				if (!primaryTransition || shownPrimary != previousPrimary)
 				{
-					DrawPrimaryCompactLayer(canvas, islandBounds, controller, shownPrimary, newWeight, media, artwork, content, now, nowSeconds, registerHits: true, mediaIdleFace: controller.IsIdleFaceVisible);
+					DrawPrimaryCompactLayer(canvas, islandBounds, mediaState, shownPrimary, newWeight, media, content, now, nowSeconds, registerHits: true, mediaIdleFace: controller.IsIdleFaceVisible);
 				}
 			}
 		}

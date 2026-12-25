@@ -17,19 +17,11 @@ public static class TaskbarAppKeyParser
 		return null;
 	}
 
-	public static bool IsTrayIconVisible(IReadOnlySet<string> visibleKeys, string? executablePath, Guid iconGuid, uint iconId)
-	{
-		if (!visibleKeys.Contains(BuildTrayIconKey(executablePath, iconGuid, iconId)) && !visibleKeys.Contains("*"))
-		{
-			string? programKey = BuildProgramKey(executablePath);
-			if (programKey != null)
-			{
-				return visibleKeys.Contains(programKey);
-			}
-			return false;
-		}
-		return true;
-	}
+	public static bool IsTrayIconVisible(IReadOnlySet<string> visibleKeys, string? executablePath, Guid iconGuid, uint iconId) =>
+		IsTrayIconVisible(visibleKeys, BuildTrayIconKey(executablePath, iconGuid, iconId), BuildProgramKey(executablePath));
+
+	public static bool IsTrayIconVisible(IReadOnlySet<string> visibleKeys, string iconKey, string? programKey) =>
+		visibleKeys.Contains(iconKey) || visibleKeys.Contains(WildcardKey) || (programKey != null && visibleKeys.Contains(programKey));
 
 	public static string BuildTrayIconKey(string? executablePath, Guid iconGuid, uint iconId)
 	{
@@ -84,7 +76,7 @@ public static class TaskbarAppKeyParser
 		{
 			return true;
 		}
-		if (path.StartsWith(new string('\\', 2), StringComparison.Ordinal))
+		if (path.StartsWith(@"\\", StringComparison.Ordinal))
 		{
 			return path.Length > 2;
 		}
@@ -101,7 +93,7 @@ public static class TaskbarAppKeyParser
 		{
 			return "";
 		}
-		int separatorIndex = path.LastIndexOfAny(new char[2] { '\\', '/' });
+		int separatorIndex = path.AsSpan().LastIndexOfAny('\\', '/');
 		return ((separatorIndex >= 0) ? path.Substring(separatorIndex + 1) : path).ToLowerInvariant();
 	}
 }

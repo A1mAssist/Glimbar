@@ -8,6 +8,15 @@ namespace Glimbar.Core.Tests;
 public sealed class TaskbarLayoutTests
 {
 	[Fact]
+	public void FirstPreferenceWinsAndEqualOrUnlistedTrayKeysKeepTheirOrder()
+	{
+		string[] items = ["z", "mail", "a", "MAIL", "music", "other"];
+		var sorted = TaskbarSlotSorter.OrderByKeySequence(items, static key => key, ["Mail", "music", "MAIL"]);
+		Assert.Equal(["mail", "MAIL", "music", "z", "a", "other"], sorted);
+		Assert.Equal("z", items[0]);
+	}
+
+	[Fact]
 	public void GroupReadsActivityAndProgressFromEveryWindow()
 	{
 		var app = new TaskbarApp("app", "App", null, [], true);

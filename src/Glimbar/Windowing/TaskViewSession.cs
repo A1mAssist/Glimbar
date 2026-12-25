@@ -32,7 +32,7 @@ internal sealed record TaskViewSource(nint Handle, uint Pid, string Title, Rect 
 		{
 			if (!Win32NativeApi.IsWindowVisible(hwnd) || Win32NativeApi.GetWindowThreadProcessId(hwnd, out uint pid) == 0
 				|| pid == (uint)Environment.ProcessId) return true;
-			var facts = AltTabRingController.ReadWindowFacts(hwnd, title);
+			var facts = AltTabRingController.ReadVisibleWindowFacts(hwnd, title);
 			if (!GameWindowPredicate.IsGameWindow(facts) || TaskbarDesktopMinimizer.IsDesktopShellWindow(hwnd)) return true;
 			bool minimized = Win32NativeApi.IsIconic(hwnd);
 			var frame = MonitorWorkAreaQuery.GetPeekBounds(hwnd, minimized, 0, 0);
@@ -62,14 +62,17 @@ internal sealed class TaskViewSession(WindowControlFactory controls, AppSettings
 	private nint _previous;
 	internal bool WantsOpen { get; private set; }
 
-	internal bool Present(bool preview)
+	internal bool Present(bool preview, long requested)
 	{
 		_previous = Win32NativeApi.GetForegroundWindow();
 		var monitors = Win32NativeApi.EnumerateMonitors();
 		if (monitors.Count == 0) return false;
 		controls.Theme.ApplyThemeSettings(settings);
+		long ready = Stopwatch.GetTimestamp();
 		var desktops = _desktops.List();
+		long listed = Stopwatch.GetTimestamp();
 		var sources = TaskViewSource.Collect(_desktops);
+		long collected = Stopwatch.GetTimestamp();
 		Win32NativeApi.GetCursorPos(out var cursor);
 		foreach (var monitor in monitors)
 		{
@@ -82,6 +85,19 @@ internal sealed class TaskViewSession(WindowControlFactory controls, AppSettings
 			if (!screen.Prepare(monitor, desktops, sources)) return false;
 		}
 		_primary ??= _screens[0];
+		if (TaskbarActivator.LoopDebugEnabled)
+		{
+			long prepared = Stopwatch.GetTimestamp();
+			int count = sources.Count;
+			static double Ms(long start, long end) => Stopwatch.GetElapsedTime(start, end).TotalMilliseconds;
+			void OnRendered(object? sender, EventArgs args)
+			{
+				_primary.ContentRendered -= OnRendered;
+				AppLogger.Log($"Task view: {count} windows, {_screens.Count} displays; request to primary ContentRendered {Ms(requested, Stopwatch.GetTimestamp()):F1} ms " +
+					$"(queue and setup {Ms(requested, ready):F1}, desktops {Ms(ready, listed):F1}, window selection {Ms(listed, collected):F1}, views including DWM {Ms(collected, prepared):F1} ms)");
+			}
+			_primary.ContentRendered += OnRendered;
+		}
 		foreach (var screen in _screens) screen.Show();
 		_watch.Tick += CheckWindows;
 		_watch.Start();
@@ -142,7 +158,8 @@ internal sealed class TaskViewSession(WindowControlFactory controls, AppSettings
 			_target = DragProgress(_start, closing, gesture.Progress);
 			if (!_reduce) RequestFrame();
 		}
-		else Settle(gesture.Phase == TouchpadPhase.Commit ? !closing : closing);
+		else if (gesture.Phase == TouchpadPhase.Commit) Settle(!closing, commitDrag: true);
+		else Settle(closing);
 	}
 
 	internal static double DragProgress(double start, bool closing, double distance) =>
@@ -153,12 +170,13 @@ internal sealed class TaskViewSession(WindowControlFactory controls, AppSettings
 		if (_dragging) Settle(closing);
 	}
 
-	private void Settle(bool open)
+	private void Settle(bool open, bool commitDrag = false)
 	{
 		if (_disposed) return;
 		WantsOpen = open;
+		// A lift may arrive before WPF draws the last input, especially while creating the previews.
+		_start = commitDrag && _dragging ? _target : _progress;
 		_dragging = false;
-		_start = _progress;
 		_target = open ? 1 : 0;
 		_timestamp = Stopwatch.GetTimestamp();
 		_duration = (open ? 220 : 168) * Math.Sqrt(Math.Abs(_target - _start));
@@ -194,8 +212,8 @@ internal sealed class TaskViewSession(WindowControlFactory controls, AppSettings
 	{
 		if (_dragging)
 		{
-			StopFrames();
-			Draw(_target);
+			if (_progress == _target) StopFrames();
+			else Draw(_target);
 			return;
 		}
 		double t = Stopwatch.GetElapsedTime(_timestamp).TotalMilliseconds / _duration;

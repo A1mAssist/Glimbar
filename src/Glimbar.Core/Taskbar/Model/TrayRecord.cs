@@ -30,12 +30,12 @@ public sealed record TrayRecord
 	{
 		get
 		{
-			string fileName = Program.Substring(Program.LastIndexOfAny(new char[2] { '\\', '/' }) + 1);
+			ReadOnlySpan<char> fileName = Program.AsSpan(Program.AsSpan().LastIndexOfAny('\\', '/') + 1);
 			if (!fileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
 			{
-				return fileName;
+				return fileName.ToString();
 			}
-			return fileName.Substring(0, fileName.Length - 4);
+			return fileName[..^4].ToString();
 		}
 	}
 

@@ -41,6 +41,12 @@ public static class PerformanceProfile
 		return result;
 	}
 
+	public static double GetFrameBudgetMs(string profile, double refreshRate, int steps, bool fullscreen, bool interactive)
+	{
+		double displayMs = 1000.0 * steps / refreshRate;
+		return interactive ? displayMs : Math.Max(displayMs, GetFrameInterval(profile, fullscreen) * 1000);
+	}
+
 	public static bool ShouldSkipFrame(bool isBusy, bool needsRender)
 	{
 		if (!isBusy)

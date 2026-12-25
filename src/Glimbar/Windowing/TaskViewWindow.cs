@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -31,11 +32,14 @@ internal sealed class TaskViewWindow : Window
 	private readonly List<TaskViewTile> _tiles = [];
 	private readonly List<TaskViewSource> _sources = [];
 	private readonly Button _back, _next;
+	private readonly ControlTemplate _buttonTemplate, _hitTemplate;
 	private nint _hwnd;
 	private MonitorInfo _monitor;
 	private Size _size;
 	private double _scale, _progress;
 	private int _selected, _page;
+	private int _preparedCaptions;
+	private int _iconDeliveryPending;
 	private TaskViewTile? _press;
 	private Point _down;
 	private Point? _drag;
@@ -43,6 +47,24 @@ internal sealed class TaskViewWindow : Window
 	private bool _hovering;
 	private int Capacity => TaskViewLayout.Capacity(_size);
 	private int Pages => Math.Max(1, (_sources.Count + Capacity - 1) / Capacity);
+
+	internal static WindowControlFactory CreateControls(bool warm)
+	{
+		// Keep the theme and frozen glyphs on this dispatcher. No HWND or desktop is sampled here.
+		var icons = new WindowIconService();
+		var theme = new ThemeService(icons);
+		var controls = new WindowControlFactory(theme, icons);
+		if (warm)
+		{
+			icons.RenderGlimbarIcon(GlimbarIcon.LayoutGrid, 22);
+			icons.RenderGlimbarIcon(GlimbarIcon.X, 17);
+			icons.RenderGlimbarIcon(GlimbarIcon.AppWindow, 32);
+			var button = new Button { Template = controls.CreateStartMenuButtonTemplate(), FontFamily = theme.BodyFontFamily,
+				Content = new TextBlock { Text = Translate("Task view"), FontWeight = FontWeights.Medium, FontSize = 13 } };
+			button.Measure(new Size(240, TaskViewLayout.Caption));
+		}
+		return controls;
+	}
 
 	internal TaskViewWindow(WindowControlFactory controls, TaskViewSession session, bool reduce)
 	{
@@ -70,7 +92,11 @@ internal sealed class TaskViewWindow : Window
 				Center = new Point(0.48, 0), GradientOrigin = new Point(0.48, 0), RadiusX = 0.74, RadiusY = 0.86,
 				Opacity = theme.LightSurface ? 0.14 : 0.20
 			};
-		_header = new TaskViewDesktopBar(controls, session) { RenderTransform = _slide };
+		_buttonTemplate = controls.CreateStartMenuButtonTemplate();
+		var hit = new FrameworkElementFactory(typeof(Border));
+		hit.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+		_hitTemplate = new ControlTemplate(typeof(Button)) { VisualTree = hit };
+		_header = new TaskViewDesktopBar(controls, session, _buttonTemplate) { RenderTransform = _slide };
 		_back = PageButton(GlimbarIcon.ChevronLeft, -1);
 		_next = PageButton(GlimbarIcon.ChevronRight, 1);
 		_pager.Children.Add(_back);
@@ -93,7 +119,7 @@ internal sealed class TaskViewWindow : Window
 	private Button PageButton(GlimbarIcon icon, int direction)
 	{
 		var button = new Button { Width = 32, Height = 32, Cursor = Cursors.Hand,
-			Content = _controls.CreateGlimbarIconShape(icon, 18, Foreground), Template = _controls.CreateStartMenuButtonTemplate() };
+			Content = _controls.CreateGlimbarIconShape(icon, 18, Foreground), Template = _buttonTemplate };
 		AutomationProperties.SetName(button, Translate(direction < 0 ? "Previous page" : "Next page"));
 		button.Click += (_, _) => ChangePage(direction);
 		return button;
@@ -143,7 +169,7 @@ internal sealed class TaskViewWindow : Window
 			_sources.Add(source with { Frame = rect });
 		}
 		_page = Math.Min(_page, Pages - 1);
-		SetDesktops(desktops);
+		_header.SetDesktops(desktops);
 		BuildPage();
 	}
 
@@ -195,12 +221,16 @@ internal sealed class TaskViewWindow : Window
 	private void BuildPage()
 	{
 		ClearTiles();
-		var items = _sources.Skip(_page * Capacity).Take(Capacity).ToArray();
-		var placement = TaskViewLayout.Arrange(_size, items.Select(w => w.Frame).ToArray());
-		for (int i = 0; i < items.Length; i++)
+		int first = _page * Capacity;
+		var frames = new Rect[Math.Min(Capacity, _sources.Count - first)];
+		for (int i = 0; i < frames.Length; i++) frames[i] = _sources[first + i].Frame;
+		var placement = TaskViewLayout.Arrange(_size, frames);
+		_preparedCaptions = 0;
+		for (int i = 0; i < frames.Length; i++)
 		{
-			var item = items[i];
-			var tile = new TaskViewTile(_controls, item, placement[i], _reduce, () => _session.Choose(item), Hover);
+			var item = _sources[first + i];
+			var tile = new TaskViewTile(_controls, item, placement[i], _reduce, _hitTemplate, _buttonTemplate,
+				() => _session.Choose(item), Hover);
 			tile.PreviewMouseLeftButtonDown += (_, args) =>
 			{
 				if (!_header.CanMove || tile.IsCloseTarget || !tile.CaptureMouse()) return;
@@ -209,12 +239,27 @@ internal sealed class TaskViewWindow : Window
 				_down = args.GetPosition(_canvas);
 			};
 			_tiles.Add(tile);
-			_canvas.Children.Insert(0, tile);
-			if (_hwnd != 0) _ = tile.ReadIconAsync();
 		}
+		for (int i = _tiles.Count - 1; i >= 0; i--) _canvas.Children.Add(_tiles[i]);
 		Select(Math.Min(_selected, _tiles.Count - 1));
 		RefreshPager();
 		Draw(_progress, null);
+		if (_hwnd == 0 || _tiles.Count == 0) return;
+		Action ready = ScheduleIconDelivery;
+		foreach (var tile in _tiles) tile.QueueIconRead(ready);
+	}
+
+	// Fast windows can share a dispatcher turn without waiting for an unresponsive one.
+	private void ScheduleIconDelivery()
+	{
+		if (Interlocked.Exchange(ref _iconDeliveryPending, 1) == 0)
+			Dispatcher.BeginInvoke(DeliverIcons);
+	}
+
+	private void DeliverIcons()
+	{
+		Interlocked.Exchange(ref _iconDeliveryPending, 0);
+		foreach (var tile in _tiles) tile.ApplyReadyIcon();
 	}
 
 	private void ClearTiles()
@@ -344,6 +389,12 @@ internal sealed class TaskViewWindow : Window
 		double elapsed = Math.Min(0.033, Stopwatch.GetElapsedTime(_lastFrame, now).TotalSeconds);
 		_lastFrame = now;
 		bool again = false;
+		// Spread template creation and text formatting over the gesture, never ahead of the first frame.
+		if (progress is > 0 and <= 0.90 && chosen == null)
+		{
+			int end = Math.Min(_tiles.Count, _preparedCaptions + 3);
+			while (_preparedCaptions < end) _tiles[_preparedCaptions++].PrepareCaption();
+		}
 		for (int i = _tiles.Count - 1; i >= 0; i--)
 		{
 			var tile = _tiles[i];

@@ -1,4 +1,5 @@
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Platform.Windows;
 using Glimbar.Rendering.Painters;
 using Glimbar.Services.Integrations;
 using Xunit;
@@ -36,6 +37,64 @@ public sealed class MediaLatencyTests
 		bool sameTrack, int artworkVersion, int seenVersion, bool coolingDown, bool expected)
 	{
 		Assert.Equal(expected, MediaSession.ShouldReadArtwork(sameTrack, artworkVersion, seenVersion, coolingDown));
+	}
+
+	[Fact]
+	public void MetadataPollDoesNotReopenAnInFlightCoverButAReplacementOrNewEventCan()
+	{
+		Assert.False(MediaSession.ShouldReadArtwork(true, 7, 6, false, pending: true, loadingVersion: 7));
+		Assert.True(MediaSession.ShouldReadArtwork(true, 8, 6, false, pending: true, loadingVersion: 7));
+		Assert.True(MediaSession.ShouldReadArtwork(true, 7, 7, false, pending: true, loadingVersion: null));
+	}
+
+	[Fact]
+	public void ASlowMeterDoesNotBlockSwitchingSourcesOrOverwriteTheNewPeak()
+	{
+		using var started = new ManualResetEventSlim();
+		using var resume = new ManualResetEventSlim();
+		var old = new Meter(() =>
+		{
+			started.Set();
+			resume.Wait(TimeSpan.FromSeconds(3));
+			return 0.8f;
+		});
+		var current = new Meter(() => 0.25f);
+		using var monitor = new MusicSessionMonitor(id => id == "old" ? old : current);
+		monitor.UpdateSource("old", false, 0);
+		Assert.True(SpinWait.SpinUntil(() => monitor.Available, 3000));
+		Assert.Equal(0, old.Reads);
+		try
+		{
+			monitor.UpdateSource("old", false, 1, wantPeak: true);
+			Assert.True(started.Wait(3000));
+			monitor.UpdateSource("old", false, 1.1, wantPeak: true);
+			monitor.UpdateSource("new", false, 1.2);
+			Assert.True(SpinWait.SpinUntil(() => monitor.Available, 3000));
+			Assert.Equal(0, old.Releases);
+			Assert.Equal(0, monitor.Peak);
+		}
+		finally { resume.Set(); }
+		Assert.True(SpinWait.SpinUntil(() => old.Releases == 1, 3000));
+		Assert.Equal(1, old.Reads);
+		Assert.Equal(0, monitor.Peak);
+		monitor.UpdateSource("new", false, 1.3, wantPeak: true);
+		Assert.True(SpinWait.SpinUntil(() => monitor.Peak == 0.25f, 3000));
+		monitor.UpdateSource("new", false, 1.31, wantPeak: true);
+		monitor.UpdateSource("new", false, 2, wantPeak: false);
+		Assert.Equal(1, current.Reads);
+	}
+
+	private sealed record Meter(Func<float> Sample) : MusicSessionMonitor.MusicSourceSnapshot([], [], null)
+	{
+		internal int Reads;
+		internal int Releases;
+		internal override bool HasMeter => true;
+		internal override float ReadPeak()
+		{
+			Interlocked.Increment(ref Reads);
+			return Sample();
+		}
+		public override void Dispose() => Interlocked.Increment(ref Releases);
 	}
 
 	[Fact]

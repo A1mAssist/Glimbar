@@ -138,7 +138,7 @@ public sealed partial class D3D12CompositionRenderer
 			if (!Timeline.IsComplete(_bufferFences[currentBackBufferIndex]))
 			{
 				LastFrameSkipped = true;
-				PresentMs = FlushMs = RecordMs = GpuWaitMs = FramePacingMs = 0;
+				FrameWorkMs = PresentMs = FlushMs = RecordMs = GpuWaitMs = FramePacingMs = 0;
 				return;
 			}
 		}
@@ -194,6 +194,8 @@ public sealed partial class D3D12CompositionRenderer
 		RecordMs = (double)(drawn - fenceReady) * MillisecondsPerTick;
 		FlushMs = (double)(submitted - drawn) * MillisecondsPerTick;
 		PresentMs = (double)(presented - submitted) * MillisecondsPerTick;
+		// A resize explicitly drains the GPU and moves the HWND; neither is recurring draw work.
+		FrameWorkMs = GpuWaitMs + RecordMs + FlushMs + (afterPresent is null ? PresentMs : 0);
 	}
 
 	private uint WaitForFenceOrThrow(ulong fenceValue, uint remaining)

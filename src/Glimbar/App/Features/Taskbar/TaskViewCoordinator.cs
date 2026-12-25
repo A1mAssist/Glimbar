@@ -13,7 +13,7 @@ namespace Glimbar.App.Features.Taskbar;
 
 // Input registration, desktop COM objects and overview windows live on the same dispatcher.
 internal sealed class TaskViewCoordinator(TaskbarInputCoordinator input,
-	AltTabRingCoordinator ring, Action launchpad, Action<Action> postToMain, Stopwatch clock, Action<bool> reportTouchpadFailure) : IDisposable
+	AltTabRingCoordinator ring, Action launchpad, Action<Action> postToMain, Action<bool> reportTouchpadFailure) : IDisposable
 {
 	private volatile AppSettings? _settings;
 	private volatile bool _disposed;
@@ -23,20 +23,25 @@ internal sealed class TaskViewCoordinator(TaskbarInputCoordinator input,
 	private TouchpadAction? _tracking;
 	private bool _closing, _deferred;
 	private bool _reportedConflict;
+	private volatile bool _warmupQueued;
 	private volatile int _generation;
 	internal bool IsShowing => _view != null;
 
 	internal void ApplySettings(AppSettings settings, AppSettings? previous)
 	{
 		_settings = settings;
+		if (!_warmupQueued && UsesOverview(settings))
+		{
+			_warmupQueued = true;
+			UiDispatcher.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, WarmUp);
+		}
 		if (previous?.TaskViewEnabled != settings.TaskViewEnabled)
 		{
-			if (settings.TaskViewEnabled) _ = UiDispatcher.Dispatcher;
 			input.SetTaskViewShortcut(settings.TaskViewEnabled ? RequestFromWindowsKey : null);
 		}
 		if (settings.TouchpadGestures == (previous?.TouchpadGestures ?? false)) return;
-		ring.CancelSwipe();
 		int generation = System.Threading.Interlocked.Increment(ref _generation);
+		ring.CancelSwipe(generation);
 		UiDispatcher.Post(() =>
 		{
 			if (_disposed || generation != _generation) return;
@@ -57,6 +62,24 @@ internal sealed class TaskViewCoordinator(TaskbarInputCoordinator input,
 		});
 	}
 
+	internal static bool UsesOverview(AppSettings settings)
+	{
+		if (settings.TaskViewEnabled) return true;
+		if (!settings.TouchpadGestures) return false;
+		foreach (var direction in Enum.GetValues<TouchpadDirection>())
+			if (settings.GestureAction(3, direction) == TouchpadAction.Overview ||
+				settings.GestureAction(4, direction) == TouchpadAction.Overview) return true;
+		return false;
+	}
+
+	private void WarmUp()
+	{
+		if (_disposed || _controls != null) return;
+		if (_settings is not { } settings || !UsesOverview(settings)) { _warmupQueued = false; return; }
+		try { _controls = TaskViewWindow.CreateControls(warm: true); }
+		catch (Exception ex) { AppLogger.Log("Task view: preparing controls: " + ex.Message); }
+	}
+
 	private bool RequestFromWindowsKey()
 	{
 		if (_disposed || _settings?.TaskViewEnabled != true || CaptureExclusionState.IsScreenshotActive()) return false;
@@ -64,27 +87,26 @@ internal sealed class TaskViewCoordinator(TaskbarInputCoordinator input,
 		return true;
 	}
 
-	internal void Toggle() => UiDispatcher.Post(() =>
+	internal void Toggle()
 	{
-		if (_disposed || _settings is not { } settings || CaptureExclusionState.IsScreenshotActive()) return;
-		if (_tracking == TouchpadAction.SwitchWindows) postToMain(ring.CancelSwipe);
-		if (_tracking != null) _tracking = TouchpadAction.None;
-		if (_view is { } current) current.Toggle();
-		else if (TaskSwitcherDetector.IsTaskSwitcherOpen() || !Open(settings, preview: false)) NativeView();
-	});
+		long requested = Stopwatch.GetTimestamp();
+		UiDispatcher.Post(() =>
+		{
+			if (_disposed || _settings is not { } settings || CaptureExclusionState.IsScreenshotActive()) return;
+			if (_tracking == TouchpadAction.SwitchWindows) postToMain(() => ring.CancelSwipe());
+			if (_tracking != null) _tracking = TouchpadAction.None;
+			if (_view is { } current) current.Toggle();
+			else if (TaskSwitcherDetector.IsTaskSwitcherOpen() || !Open(settings, preview: false, requested)) NativeView();
+		});
+	}
 
-	private bool Open(AppSettings settings, bool preview)
+	private bool Open(AppSettings settings, bool preview, long requested)
 	{
 		try
 		{
-			// The settings dispatcher owns a separate mutable theme and icon cache.
-			if (_controls == null)
-			{
-				var icons = new WindowIconService();
-				_controls = new WindowControlFactory(new ThemeService(icons), icons);
-			}
+			_controls ??= TaskViewWindow.CreateControls(warm: false);
 			_view = new TaskViewSession(_controls, settings, () => _view = null);
-			if (_view.Present(preview)) return true;
+			if (_view.Present(preview, requested)) return true;
 		}
 		catch (Exception ex) { AppLogger.Log("Task view: could not open the overview: " + ex.Message); }
 		_view?.Dispose();
@@ -128,7 +150,8 @@ internal sealed class TaskViewCoordinator(TaskbarInputCoordinator input,
 				// A dismissed preview must not reopen on lift, even after a focus or display change.
 				if (_closing || (!first && !_deferred) || gesture.Phase == TouchpadPhase.Cancel) return;
 				bool preview = gesture.Phase == TouchpadPhase.Update;
-				if (TaskSwitcherDetector.IsTaskSwitcherOpen() || !Open(settings, preview))
+				long requested = Stopwatch.GetTimestamp();
+				if (TaskSwitcherDetector.IsTaskSwitcherOpen() || !Open(settings, preview, requested))
 				{
 					if (preview) _deferred = true;
 					else NativeView();
@@ -141,10 +164,7 @@ internal sealed class TaskViewCoordinator(TaskbarInputCoordinator input,
 		}
 		if (action == TouchpadAction.SwitchWindows && !_closing)
 		{
-			postToMain(() =>
-			{
-				if (!_disposed && _generation == generation && !IsShowing) ring.Swipe(gesture, clock.Elapsed.TotalSeconds);
-			});
+			ring.QueueSwipe(gesture, generation);
 			return;
 		}
 		if (gesture.Phase != TouchpadPhase.Commit) return;

@@ -5,7 +5,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -48,8 +47,7 @@ internal sealed partial class LaunchpadWindow : Window
 	private IReadOnlyList<string> _items;
 	private IReadOnlyList<string> _results = [];
 	private LaunchpadLayout.SearchIndex? _searchIndex;
-	private Dictionary<string, Border>? _failedSearchIcons;
-	private UniformGrid _tiles = new();
+	private TilePage _tiles = new();
 	private int _folder = -1;
 	private int _selection = -1;
 	private int _page;
@@ -112,7 +110,7 @@ internal sealed partial class LaunchpadWindow : Window
 		_header = BuildSearchField(_search, "Search apps");
 		_header.HorizontalAlignment = HorizontalAlignment.Center;
 		_header.VerticalAlignment = VerticalAlignment.Top;
-		_search.TextChanged += (_, _) => { if (Searching || _beforeSearch != null) Refresh(); };
+		_search.TextChanged += (_, _) => { if (Searching || _beforeSearch != null) Refresh(searchChanged: true); };
 		_add = BuildAddButton();
 		_status.Text = Translate("Loading your apps…");
 		_status.IsHitTestVisible = false;
@@ -123,7 +121,15 @@ internal sealed partial class LaunchpadWindow : Window
 		_content.Children.Add(_dots);
 		_content.Children.Add(_add);
 		_content.SizeChanged += (_, _) => RenderPage();
-		DpiChanged += (_, _) => _searchIndex = null;
+		DpiChanged += (_, e) =>
+		{
+			// Image also raises this routed event on first layout. Only the window changes the tile scale.
+			if (e.OriginalSource != this || e.OldDpi.Equals(e.NewDpi)) return;
+			Dispatcher.InvokeAsync(() =>
+			{
+				if (!_closed && !Dismissing && !_loading && _cell.Dpi != VisualTreeHelper.GetDpi(this).DpiScaleX) RenderPage();
+			}, DispatcherPriority.Loaded);
+		};
 		_surface.MouseLeftButtonDown += (_, e) => { if (e.OriginalSource == _surface) Back(clearSearch: false); };
 		PreviewKeyDown += OnKey;
 		PreviewMouseWheel += OnWheel;
@@ -224,12 +230,12 @@ internal sealed partial class LaunchpadWindow : Window
 		Refresh();
 	}
 
-	private void Refresh(int select = -1)
+	private void Refresh(int select = -1, bool searchChanged = false)
 	{
 		if (_loading) return;
 		EndDrag();
 		bool searching = Searching;
-		bool refining = searching && _beforeSearch != null && _searchIndex != null && _page == 0 &&
+		bool refining = searchChanged && searching && _beforeSearch != null && _page == 0 &&
 			!IsPanMoving && !_strip.HasAnimatedProperties;
 		if (searching) _beforeSearch ??= (_page, _selection);
 		_page = 0;
@@ -242,28 +248,14 @@ internal sealed partial class LaunchpadWindow : Window
 			: InFolder ? StartFolder.ParseEntry(_items[_folder])!.Apps : _items;
 		_selection = Math.Min(select < 0 && searching ? 0 : select, results.Count - 1);
 		_wheelCarry = 0;
-		Dictionary<string, Button>? reusable = null;
-		if (refining && _tiles.Children.Count > 0)
+		if (refining && _results.SequenceEqual(results))
 		{
-			// Retry just the failed requests, without rebuilding successful tiles or freezing a fallback icon.
-			if (_failedSearchIcons is { } failed)
-			{
-				_failedSearchIcons = null;
-				foreach (var (path, host) in failed)
-					if (host.IsDescendantOf(_strip) && results.Contains(path)) _ = FillIconAsync(host, path, host.Width);
-			}
-			if (_results.SequenceEqual(results))
-			{
-				UpdateHighlights();
-				return;
-			}
-			// Reuse only tiles for the same path, including their in-flight icon requests.
-			reusable = new(StringComparer.Ordinal);
-			foreach (Button tile in _tiles.Children) reusable[_results[(int)tile.Tag]] = tile;
-			_tiles.Children.Clear();
+			RetryFailedIcons();
+			UpdateHighlights();
+			return;
 		}
 		_results = results;
-		RenderPage(reusable);
+		RenderPage(reuseTiles: searchChanged);
 	}
 
 	private void Open(int index)

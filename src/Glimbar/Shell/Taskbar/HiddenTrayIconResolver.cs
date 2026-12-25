@@ -49,22 +49,25 @@ internal static class HiddenTrayIconResolver
 	private static int _legacyTrayHistoryNoticeLogged;
 
 	public static IReadOnlyList<MissedIcon> FindMissingTrayIcons(IReadOnlyList<TrayLiveIcon> liveIcons,
-		Func<string, TrayClick?> resolveClick, Func<string, bool> hasLearnedClick)
+		Func<string, TrayClick?> resolveClick, Func<string, bool> hasLearnedClick, RejectionLog log, Func<bool> superseded)
 	{
+		if (superseded()) return [];
+		using var rejections = new RejectionLog.Scan(log, AppLogger.Log, superseded);
 		List<TrayRecord> records = ReadTrayRecords();
-		if (records.Count == 0)
+		if (records.Count == 0 || superseded())
 		{
 			return Array.Empty<MissedIcon>();
 		}
 		IReadOnlyList<TrayLiveIcon> resolvedLiveIcons = ResolveLiveTrayIcons(liveIcons);
-		Dictionary<string, IReadOnlyList<TrayProcessImage>> processImagesByName = new Dictionary<string, IReadOnlyList<TrayProcessImage>>(StringComparer.OrdinalIgnoreCase);
+		var processes = IndexProcesses(records);
 		TrayRecoverySelection selection = TrayIconExtractor.SelectMissingTrayIcons(
 			records,
 			resolvedLiveIcons,
-			(string processName) => GetRunningProcessImages(processImagesByName, processName),
+			processName => processes.GetValueOrDefault(processName) ?? [],
 			NormalizeExecutablePath,
 			resolveClick);
-		LogRejections(selection.Rejections);
+		if (superseded()) return [];
+		foreach (var rejection in selection.Rejections) rejections.Reject(rejection);
 		if (selection.Candidates.Count == 0)
 		{
 			return Array.Empty<MissedIcon>();
@@ -83,21 +86,22 @@ internal static class HiddenTrayIconResolver
 		int nudgedCandidates = 0;
 		foreach (TrayRecoveryCandidate candidate in selection.Candidates)
 		{
+			if (superseded()) return [];
 			TrayRecord trayRecord = candidate.Record;
 			List<nint> ownerWindows = candidate.ProcessIds
-				.SelectMany((int processId) => windowsByProcess.GetValueOrDefault(processId, new List<nint>()))
+				.SelectMany(processId => windowsByProcess.GetValueOrDefault(processId) ?? [])
 				.Distinct()
 				.ToList();
 			if (ownerWindows.Count == 0)
 			{
-				AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeRecord(trayRecord, candidate.ExecutablePath)}: its verified process exposes no window");
+				rejections.Reject(trayRecord, candidate.ExecutablePath, "its verified process exposes no window");
 				continue;
 			}
 			if (trayRecord.Id != Guid.Empty)
 			{
 				if (ownerWindows.Count != 1)
 				{
-					AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeRecord(trayRecord, candidate.ExecutablePath)}: {ownerWindows.Count} owner windows cannot be told apart for a GUID icon");
+					rejections.Reject(trayRecord, candidate.ExecutablePath, $"{ownerWindows.Count} owner windows cannot be told apart for a GUID icon");
 					continue;
 				}
 				bool present = ++queryCount <= MaxIconQueries && (QueryTrayIconPresence(taskbarWindow, trayRecord, 0) ?? false);
@@ -106,7 +110,7 @@ internal static class HiddenTrayIconResolver
 				{
 					askedToRegister = true;
 					nudgedCandidates++;
-					present = AskToRegisterAndWait(taskbarWindow, trayRecord, ownerWindows, null, ref queryCount,
+					present = AskToRegisterAndWait(taskbarWindow, trayRecord, ownerWindows, null, superseded, ref queryCount,
 						out _, out bool reachable);
 					if (!reachable)
 					{
@@ -121,7 +125,7 @@ internal static class HiddenTrayIconResolver
 				}
 				else
 				{
-					LogCandidateAbsent(candidate, askedToRegister);
+					rejections.Absent(candidate, askedToRegister);
 				}
 				continue;
 			}
@@ -129,6 +133,7 @@ internal static class HiddenTrayIconResolver
 			nint foundWindow = 0;
 			foreach (nint ownerWindow in ownerWindows)
 			{
+				if (superseded()) return [];
 				if (++queryCount > MaxIconQueries)
 				{
 					break;
@@ -150,7 +155,7 @@ internal static class HiddenTrayIconResolver
 			{
 				nudgeAttempted = true;
 				nudgedCandidates++;
-				found = AskToRegisterAndWait(taskbarWindow, trayRecord, ownerWindows, ownerWindows, ref queryCount,
+				found = AskToRegisterAndWait(taskbarWindow, trayRecord, ownerWindows, ownerWindows, superseded, ref queryCount,
 					out foundWindow, out bool reachable);
 				if (!reachable)
 					return missingIcons;
@@ -168,22 +173,25 @@ internal static class HiddenTrayIconResolver
 			}
 			else if (queryCount <= MaxIconQueries)
 			{
-				LogCandidateAbsent(candidate, nudgeAttempted);
+				rejections.Absent(candidate, nudgeAttempted);
 			}
 		}
 		return missingIcons;
 	}
 
 	private static bool AskToRegisterAndWait(nint taskbarWindow, TrayRecord trayRecord,
-		IReadOnlyList<nint> ownerWindows, IReadOnlyList<nint>? queryWindows, ref int queryCount,
+		IReadOnlyList<nint> ownerWindows, IReadOnlyList<nint>? queryWindows, Func<bool> superseded, ref int queryCount,
 		out nint presentWindow, out bool reachable)
 	{
 		presentWindow = 0;
-		reachable = true;
+		reachable = false;
+		if (superseded()) return false;
 		TaskbarMessageWindow.NotifyTaskbarWindows(ownerWindows);
+		reachable = true;
 		foreach (int delay in ReRegistrationCheckDelaysMs)
 		{
 			Thread.Sleep(delay);
+			if (superseded()) { reachable = false; return false; }
 			if (queryWindows is null)
 			{
 				if (++queryCount > MaxIconQueries)
@@ -200,6 +208,7 @@ internal static class HiddenTrayIconResolver
 			}
 			foreach (nint ownerWindow in queryWindows)
 			{
+				if (superseded()) { reachable = false; return false; }
 				if (++queryCount > MaxIconQueries)
 					return false;
 				bool? present = QueryTrayIconPresence(taskbarWindow, trayRecord, ownerWindow);
@@ -256,33 +265,32 @@ internal static class HiddenTrayIconResolver
 		return resolved;
 	}
 
-	private static IReadOnlyList<TrayProcessImage> GetRunningProcessImages(
-		Dictionary<string, IReadOnlyList<TrayProcessImage>> processImagesByName,
-		string processName)
+	// GetProcessesByName enumerates the entire process table for each remembered executable.
+	// Capture only this scan's candidates. The selector still checks the complete image path.
+	private static Dictionary<string, List<TrayProcessImage>> IndexProcesses(List<TrayRecord> records)
 	{
-		if (processImagesByName.TryGetValue(processName, out IReadOnlyList<TrayProcessImage>? processImages))
+		var index = new Dictionary<string, List<TrayProcessImage>>(StringComparer.OrdinalIgnoreCase);
+		foreach (var record in records)
 		{
-			return processImages;
+			if (record.Picture is not { Length: > 0 }) continue;
+			var name = record.ProcessName;
+			if (name.Length > 0 && !name.Equals("explorer", StringComparison.OrdinalIgnoreCase)) index.TryAdd(name, []);
 		}
-		Process[] processesByName = Process.GetProcessesByName(processName);
-		List<TrayProcessImage> images = new List<TrayProcessImage>();
-		foreach (Process process in processesByName)
+		if (index.Count == 0) return index;
+		foreach (var process in Process.GetProcesses())
 		{
-			try
+			using (process)
 			{
-				string? imagePath = GetProcessImagePath(process.Id);
-				if (!string.IsNullOrWhiteSpace(imagePath))
+				try
 				{
-					images.Add(new TrayProcessImage(process.Id, imagePath));
+					if (!index.TryGetValue(process.ProcessName, out var images)) continue;
+					string? path = GetProcessImagePath(process.Id);
+					if (!string.IsNullOrWhiteSpace(path)) images.Add(new TrayProcessImage(process.Id, path));
 				}
-			}
-			finally
-			{
-				process.Dispose();
+				catch (InvalidOperationException) { } // Exited during enumeration.
 			}
 		}
-		processImagesByName[processName] = images;
-		return images;
+		return index;
 	}
 
 	private static string? GetProcessImagePath(int processId)
@@ -310,11 +318,41 @@ internal static class HiddenTrayIconResolver
 		}
 	}
 
-	private static void LogRejections(IReadOnlyList<TrayRecoveryRejection> rejections)
+	internal sealed class RejectionLog
 	{
-		foreach (TrayRecoveryRejection rejection in rejections)
+		private readonly record struct Entry(string Path, uint Number, Guid Id, bool Snapshot, string Reason);
+		private HashSet<Entry> _last = [];
+
+		internal sealed class Scan(RejectionLog log, Action<string> write, Func<bool> superseded) : IDisposable
 		{
-			string reason = rejection.Reason switch
+			private readonly HashSet<Entry> _current = [];
+			private int _repeats;
+
+			internal void Reject(TrayRecoveryRejection rejection) =>
+				Reject(rejection.Record, rejection.ExecutablePath, DescribeReason(rejection.Reason));
+
+			internal void Absent(TrayRecoveryCandidate candidate, bool askedToRegister) => Reject(candidate.Record,
+				candidate.ExecutablePath, askedToRegister
+					? "Windows' tray no longer holds that icon for its owner window even after TaskbarCreated was sent to its verified windows"
+					: "Windows' tray no longer holds that icon for its owner window");
+
+			internal void Reject(TrayRecord record, string path, string reason)
+			{
+				if (path.Length == 0) path = record.Program;
+				var entry = new Entry(path, record.Number, record.Id, record.Picture is { Length: > 0 }, reason);
+				if (!_current.Add(entry) || log._last.Contains(entry)) { _repeats++; return; }
+				write($"Taskbar: not restoring remembered tray icon {DescribeRecord(record, path)}: {reason}");
+			}
+
+			public void Dispose()
+			{
+				if (superseded()) return;
+				log._last = _current;
+				if (_repeats > 0) write($"Taskbar: {_repeats} repeated tray history rejection(s) omitted");
+			}
+		}
+
+		private static string DescribeReason(TrayRecoverySkipReason reason) => reason switch
 			{
 				TrayRecoverySkipReason.InvalidSnapshot => "Windows saved no icon snapshot",
 				TrayRecoverySkipReason.InvalidPath => "its executable path could not be resolved",
@@ -323,8 +361,6 @@ internal static class HiddenTrayIconResolver
 				TrayRecoverySkipReason.NoClickBehavior => "no reliable click callback is known",
 				_ => "the record was rejected"
 			};
-			AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeRecord(rejection.Record, rejection.ExecutablePath)}: {reason}");
-		}
 	}
 
 	private static void LogCandidateKept(TrayRecoveryCandidate candidate)
@@ -341,12 +377,6 @@ internal static class HiddenTrayIconResolver
 		{
 			AppLogger.Log($"Taskbar: {Path.GetFileName(candidate.ExecutablePath)} registered its tray icon again after being asked");
 		}
-	}
-
-	private static void LogCandidateAbsent(TrayRecoveryCandidate candidate, bool askedToRegister)
-	{
-		string suffix = askedToRegister ? " even after TaskbarCreated was sent to its verified windows" : "";
-		AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeRecord(candidate.Record, candidate.ExecutablePath)}: Windows' tray no longer holds that icon for its owner window{suffix}");
 	}
 
 	private static void LogCandidateRestoredFromSnapshot(TrayRecoveryCandidate candidate, nint ownerWindow)

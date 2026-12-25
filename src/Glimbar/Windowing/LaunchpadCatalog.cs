@@ -19,6 +19,7 @@ internal sealed class LaunchpadCatalog(AppLauncherCatalog catalog)
 	private readonly record struct IconKey(string Path, int Size);
 
 	private readonly Lock _gate = new();
+	private readonly Func<string, int, ImageSource?> _readIcon = ReadIcon;
 	private Queue<(string? Path, Action Run)> _work = new();
 	private readonly Dictionary<IconKey, Task<ImageSource?>> _icons = new();
 	private readonly LruCacheIndex<IconKey> _recent = new();
@@ -27,6 +28,8 @@ internal sealed class LaunchpadCatalog(AppLauncherCatalog catalog)
 	private Task<IReadOnlyList<InstalledApp>>? _refresh;
 	private volatile IReadOnlyList<StartFolderShortcut> _shortcuts = [];
 	private long _refreshedAt;
+
+	internal LaunchpadCatalog(AppLauncherCatalog catalog, Func<string, int, ImageSource?> readIcon) : this(catalog) => _readIcon = readIcon;
 
 	internal Task<IReadOnlyList<InstalledApp>> GetAppsAsync()
 	{
@@ -128,13 +131,13 @@ internal sealed class LaunchpadCatalog(AppLauncherCatalog catalog)
 		}
 	}
 
-	internal void PrioritizeIcons(IEnumerable<string> entries)
+	internal void PrioritizeIcons(IReadOnlyList<string> entries, int first, int count)
 	{
 		lock (_gate)
 		{
 			if (_work.Count == 0) return;
 			// A cold swipe can leave several offscreen pages ahead of the visible icons.
-			var visible = entries.SelectMany(PinnedFolderLayout.ExpandPin).ToHashSet(StringComparer.OrdinalIgnoreCase);
+			var visible = entries.Skip(first).Take(count).SelectMany(PinnedFolderLayout.ExpandPin).ToHashSet(StringComparer.OrdinalIgnoreCase);
 			_work = new(_work.OrderByDescending(job => job.Path == null || visible.Contains(job.Path)));
 		}
 	}
@@ -142,7 +145,7 @@ internal sealed class LaunchpadCatalog(AppLauncherCatalog catalog)
 	private async Task<ImageSource?> LoadIconAsync(IconKey key)
 	{
 		// Only completed images count towards the LRU. A fast swipe can revisit an in-flight tile.
-		var image = await QueueWork(() => ReadIcon(key), null, key.Path).ConfigureAwait(false);
+		var image = await QueueWork(() => _readIcon(key.Path, key.Size), null, key.Path).ConfigureAwait(false);
 		lock (_gate)
 		{
 			if (image == null) _icons.Remove(key);
@@ -155,9 +158,9 @@ internal sealed class LaunchpadCatalog(AppLauncherCatalog catalog)
 		return image;
 	}
 
-	private static ImageSource? ReadIcon(IconKey key)
+	private static ImageSource? ReadIcon(string path, int size)
 	{
-		using var image = ShellIconExtractor.GetShellIcon(StartMenuPinPath.Expand(key.Path), key.Size);
+		using var image = ShellIconExtractor.GetShellIcon(StartMenuPinPath.Expand(path), size);
 		using var pixels = image?.PeekPixels();
 		if (pixels == null)
 			return null;

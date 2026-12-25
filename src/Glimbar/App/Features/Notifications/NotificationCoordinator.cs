@@ -41,6 +41,8 @@ internal sealed partial class NotificationCoordinator : IDisposable
 	private readonly NotificationRateLimiter _notificationRateLimiter = new();
 	private readonly NoticeQueue _noticeQueue = new();
 	private readonly NoticeGroupState _noticeGroups = new();
+	private IReadOnlyList<NoticeEntry>? _panelNoticeSource;
+	private double _nextNoticeWakeAt;
 	private readonly ConcurrentQueue<HudNotice> _pendingHudNotices = new();
 	private SelectableList<HudNotice> _visibleHudNotices = SelectableList<HudNotice>.Empty;
 	private NoticeEntry? _selectedNotice;
@@ -59,7 +61,8 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		float hudSeconds,
 		float notificationSeconds,
 		IReadOnlyList<IslandWindow> islandWindows,
-		HudCoordinator hud)
+		HudCoordinator hud,
+		SystemNotificationFeed? windowsFeed = null)
 	{
 		_settingsStore = settingsStore;
 		_uptimeStopwatch = uptimeStopwatch;
@@ -67,6 +70,7 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		_notificationSeconds = notificationSeconds;
 		_islandWindows = islandWindows;
 		_hud = hud;
+		_windowsFeed = windowsFeed ?? new();
 		_noticeQueue.NoticeEnqueued += OnNoticeInserted;
 	}
 
@@ -234,21 +238,30 @@ internal sealed partial class NotificationCoordinator : IDisposable
 	{
 		IReadOnlyList<NoticeEntry> snapshot = _noticeQueue.Snapshot;
 		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
-		bool hasSnoozed = false;
-		foreach (NoticeEntry entry in snapshot)
+		// Upsert, removal and action changes all publish a new queue snapshot. Time alone can end a snooze.
+		if (ReferenceEquals(_panelNoticeSource, snapshot) && now < _nextNoticeWakeAt)
+			return _noticeGroups.Entries;
+		double nextWake = double.PositiveInfinity;
+		List<NoticeEntry>? filtered = null;
+		for (int index = 0; index < snapshot.Count; index++)
 		{
+			NoticeEntry entry = snapshot[index];
 			if (entry.SnoozedUntilSeconds is { } until && until > now)
 			{
-				hasSnoozed = true;
-				break;
+				nextWake = Math.Min(nextWake, until);
+				if (filtered is null)
+				{
+					filtered = new(snapshot.Count - 1);
+					for (int i = 0; i < index; i++) filtered.Add(snapshot[i]);
+				}
+				continue;
 			}
+			filtered?.Add(entry);
+			if (entry.Actions is null) CreateNoticeActions(entry);
 		}
-		IReadOnlyList<NoticeEntry> visible = hasSnoozed
-			? snapshot.Where(entry => entry.SnoozedUntilSeconds is not { } until || until <= now).ToArray()
-			: snapshot;
-		foreach (NoticeEntry entry in visible)
-			EnsureNoticeActions(entry);
-		return _noticeGroups.Update(visible);
+		_panelNoticeSource = snapshot;
+		_nextNoticeWakeAt = nextWake;
+		return _noticeGroups.Update(filtered ?? snapshot);
 	}
 
 	internal NoticeEntry? GetHoveredNotice()
@@ -318,10 +331,8 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		_noticeQueue.Remove(entry);
 	}
 
-	private void EnsureNoticeActions(NoticeEntry entry)
+	private void CreateNoticeActions(NoticeEntry entry)
 	{
-		if (entry.Actions is not null)
-			return;
 		var actions = new List<NoticeAction>(4);
 		if (entry.Action is { } open)
 			actions.Add(new NoticeAction("open", "Open", open));
@@ -403,12 +414,13 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		TickWindowsNotifications();
 		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
 		bool wokeSnoozed = false;
-		bool islandsVisible = AnyNormalIslandVisible();
-		foreach (NoticeEntry entry in _noticeQueue.Snapshot)
+		IReadOnlyList<NoticeEntry> snapshot = _noticeQueue.Snapshot;
+		for (int i = 0; i < snapshot.Count; i++)
 		{
+			NoticeEntry entry = snapshot[i];
 			if (entry.SnoozedUntilSeconds is not { } until || until > now)
 				continue;
-			if (!islandsVisible && !_display.CanRevealFullscreenHud(HudKind.Notification, entry.Item.Source))
+			if (!AnyNormalIslandVisible() && !_display.CanRevealFullscreenHud(HudKind.Notification, entry.Item.Source))
 				continue;
 			entry.SnoozedUntilSeconds = null;
 			entry.Actions = null;

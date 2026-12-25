@@ -10,8 +10,6 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Windows.Threading;
 using Glimbar.App;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Scene;
@@ -25,9 +23,9 @@ internal sealed partial class LaunchpadWindow
 	private Grid? _folderTitle;
 	private Grid _strip = new();
 	private readonly TranslateTransform _pan = new();
-	private const int WarmPageBudget = 12;
+	private (double Width, double Height, double Dpi) _cell;
+	private double TileWidth => Math.Max(1, _cell.Width - 24);
 	private double _stride;
-	private bool _warmQueued;
 
 	private void BuildBackdrop(string surface)
 	{
@@ -117,7 +115,7 @@ internal sealed partial class LaunchpadWindow
 		return header;
 	}
 
-	private void RenderPage(Dictionary<string, Button>? reusable = null)
+	private void RenderPage(bool reuseTiles = false)
 	{
 		double width = _content.ActualWidth, height = _content.ActualHeight;
 		if (width < 1 || height < 1) return;
@@ -131,7 +129,6 @@ internal sealed partial class LaunchpadWindow
 		_add.Margin = new Thickness(0, 0, Math.Max(15, width * 0.043), footer - _add.Height / 2);
 		if (_loading) return;
 
-		_failedSearchIcons = null;
 		_status.Visibility = _results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 		_status.Text = Translate(Searching ? "No matches" : "No apps found yet");
 		_add.Visibility = InFolder ? Visibility.Collapsed : Visibility.Visible;
@@ -149,131 +146,42 @@ internal sealed partial class LaunchpadWindow
 			dy = Math.Min(dy, Math.Max(85, (space - 74) / rows));
 		}
 		else if (Searching && _results.Count > 0) columns = Math.Min(columns, _results.Count);
-		_tiles = new UniformGrid { Columns = columns, Rows = rows };
-		int pages = Math.Max(1, (_results.Count + PageSize - 1) / PageSize);
-		_page = _selection >= 0 ? _selection / PageSize : Math.Min(_page, pages - 1);
-		_strip = new Grid { Width = dx * columns, Height = dy * rows, RenderTransform = _pan };
+		int pageSize = columns * rows;
+		int pages = Math.Max(1, (_results.Count + pageSize - 1) / pageSize);
+		_page = _selection >= 0 ? _selection / pageSize : Math.Min(_page, pages - 1);
+		var cell = (dx, dy, VisualTreeHelper.GetDpi(this).DpiScaleX);
+		reuseTiles &= _cell == cell && !InFolder && _folderTitle == null;
+		_cell = cell;
+		if (!reuseTiles)
+		{
+			_readyIcons.Clear();
+			_strip = new Grid { RenderTransform = _pan };
+		}
+		else if (_strip.HasAnimatedProperties) _strip.BeginAnimation(OpacityProperty, null);
+		_strip.Width = dx * columns;
+		_strip.Height = dy * rows;
 		_stride = InFolder ? _strip.Width : Math.Ceiling((width + _strip.Width) / 2) + 1;
 		ResetPan(-_stride * _page);
-		AddPage(_tiles, _page);
-		FillPage(_tiles, PageSize, reusable);
+		_direction = 1;
+		if (reuseTiles) ReuseSearchPage(columns, rows);
+		else
+		{
+			_tiles = new TilePage { Columns = columns, Rows = rows };
+			AddPage(_tiles, _page);
+		}
+		FillPage(_tiles, PageSize);
 		UpdateHighlights();
 		DrawDots(pages);
-		_pageHost.Margin = new Thickness(0, gridTop, 0, 0);
-		_pageHost.VerticalAlignment = VerticalAlignment.Top;
-		_pageHost.Height = space;
-		_folderTitle = null;
-		_pageHost.Children.Clear();
-		_pageHost.Children.Add(InFolder ? FolderCard() : _strip);
-		if (pages > 1) QueueWarmup();
-	}
-
-	private void AddPage(UniformGrid grid, int page)
-	{
-		grid.Tag = page;
-		grid.RenderTransform = new TranslateTransform(page * _stride, 0);
-		grid.IsHitTestVisible = page == _page;
-		_strip.Children.Add(grid);
-	}
-
-	private UniformGrid GetPage(int page)
-	{
-		foreach (UniformGrid grid in _strip.Children)
-			if ((int)grid.Tag == page) return grid;
-		var added = new UniformGrid { Columns = _tiles.Columns, Rows = _tiles.Rows };
-		AddPage(added, page);
-		return added;
-	}
-
-	private bool FillPage(UniformGrid grid, int batch, Dictionary<string, Button>? reusable = null)
-	{
-		int first = (int)grid.Tag * PageSize;
-		int last = Math.Min(first + PageSize, _results.Count);
-		int start = first + grid.Children.Count;
-		if (start >= last && grid != _tiles) return false;
-		double dx = _strip.Width / grid.Columns, dy = _strip.Height / grid.Rows;
-		double size = TileIconSize(dx, dy, _iconScale);
-		for (int i = start; i < Math.Min(last, start + batch); i++)
+		if (!reuseTiles)
 		{
-			if (reusable != null && reusable.Remove(_results[i], out var tile))
-			{
-				tile.Tag = i;
-				grid.Children.Add(tile);
-			}
-			else grid.Children.Add(BuildTile(i, dx, dy, size));
+			_pageHost.Margin = new Thickness(0, gridTop, 0, 0);
+			_pageHost.VerticalAlignment = VerticalAlignment.Top;
+			_pageHost.Height = space;
+			_folderTitle = null;
+			_pageHost.Children.Clear();
+			_pageHost.Children.Add(InFolder ? FolderCard() : _strip);
 		}
-		if (grid == _tiles) _catalog.PrioritizeIcons(_results.Skip(first).Take(PageSize));
-		return start < last;
-	}
-
-	// Let input and rendering run between small batches of offscreen tiles.
-	private void QueueWarmup()
-	{
-		if (_warmQueued) return;
-		_warmQueued = true;
-		Dispatcher.InvokeAsync(() =>
-		{
-			_warmQueued = false;
-			if (_closed || Dismissing || IsPanMoving) return;
-			if (WarmClosest()) QueueWarmup();
-			else TrimPages();
-		}, DispatcherPriority.Background);
-
-		bool WarmClosest()
-		{
-			int pages = (_results.Count + PageSize - 1) / PageSize;
-			for (int distance = 1; distance < pages; distance++)
-				if (Warm(_page + distance) || Warm(_page - distance)) return true;
-			return false;
-		}
-		bool Warm(int page) => page >= 0 && page * PageSize < _results.Count && FillPage(GetPage(page), 4);
-	}
-
-	private void ShowPage(int page, double? scrollPosition = null, double? carryVelocity = null)
-	{
-		int previous = _page;
-		if (page != previous)
-		{
-			_tiles.IsHitTestVisible = false;
-			_page = page;
-			_tiles = GetPage(page);
-			FillPage(_tiles, PageSize);
-			_tiles.IsHitTestVisible = true;
-			UpdateHighlights();
-			DrawDots((_results.Count + PageSize - 1) / PageSize);
-			QueueWarmup();
-		}
-
-		if (scrollPosition is double offset)
-		{
-			// Follow precision input directly; release momentum takes over when packets stop.
-			FollowPanInput(-offset * _stride);
-			if (offset != page) FillPage(GetPage(page + Math.Sign(offset - page)), PageSize);
-			return;
-		}
-		double from = _pan.X, to = -page * _stride;
-		bool jump = Math.Abs(page - previous) > 1 && Math.Abs(from - to) > _stride;
-		if (!_animate || _ghost != null || jump)
-		{
-			ResetPan(to);
-			if (_animate && _ghost == null && jump) _strip.BeginAnimation(OpacityProperty, Tween(0.45, 1, 130));
-			TrimPages();
-			QueueWarmup();
-		}
-		else StartPanSpring(to, carryVelocity ?? (_panRendering ? _panSpring.Velocity : 0));
-	}
-
-	private void TrimPages()
-	{
-		if (_strip.Children.Count <= WarmPageBudget) return;
-		int pages = (_results.Count + PageSize - 1) / PageSize;
-		int start = Math.Clamp(_page - WarmPageBudget / 2, 0, Math.Max(0, pages - WarmPageBudget));
-		int first = Math.Min(_page, start), last = Math.Max(_page, start + WarmPageBudget - 1);
-		for (int i = _strip.Children.Count - 1; i >= 0; i--)
-			if (_strip.Children[i] is UniformGrid { Tag: int index } && (index < first || index > last)) _strip.Children.RemoveAt(i);
-		if (_failedSearchIcons != null)
-			foreach (var (path, host) in _failedSearchIcons)
-				if (!host.IsDescendantOf(_strip)) _failedSearchIcons.Remove(path);
+		FinishPaging();
 	}
 
 	private void DrawDots(int pages)
@@ -333,12 +241,30 @@ internal sealed partial class LaunchpadWindow
 		};
 	}
 
-	private Button BuildTile(int index, double dx, double dy, double size)
+	private sealed class TileButton(string entry, TextBlock label, Border icon) : Button
 	{
+		internal string Entry { get; private set; } = entry;
+		internal int BindingId { get; private set; }
+		internal Border Icon => icon;
+		internal bool RetryIcon;
+
+		internal void Rebind(string path, string name)
+		{
+			Entry = path;
+			BindingId++;
+			ToolTip = label.Text = name;
+			AutomationProperties.SetName(this, name);
+		}
+	}
+
+	private TileButton BuildTile(int index)
+	{
+		var (dx, dy, _) = _cell;
+		double size = TileIconSize(dx, dy, _iconScale);
 		string entry = _results[index];
 		var folder = StartFolder.ParseEntry(entry);
 		string name = folder?.Name ?? _names[entry];
-		var icon = folder == null ? AppIcon(entry, size) : FolderIcon(folder, size);
+		var icon = IconHost(size);
 		double fontSize = TileLabelSize(size);
 		double gap = Math.Clamp(dy * 0.058, 5, 10);
 		double lines = dy - size - gap >= fontSize * 2.8 + 10 ? 2 : 1;
@@ -352,16 +278,18 @@ internal sealed partial class LaunchpadWindow
 		};
 		var plate = new Border
 		{
-			Width = Math.Max(1, dx - 24), Height = Math.Max(1, dy - 12), CornerRadius = new CornerRadius(19),
+			Width = TileWidth, Height = Math.Max(1, dy - 12), CornerRadius = new CornerRadius(19),
 			BorderThickness = new Thickness(1), Background = Brushes.Transparent,
 			Child = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { icon, label } }
 		};
-		var tile = new Button
+		var tile = new TileButton(entry, label, icon)
 		{
 			Content = plate, Tag = index, Template = _tileTemplate, Cursor = Cursors.Hand, Focusable = false,
 			ToolTip = name, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
 			RenderTransformOrigin = new Point(0.5, 0.5)
 		};
+		if (folder == null) _ = FillIconAsync(icon, entry, tile);
+		else FillFolderIcon(tile, folder, size);
 		AutomationProperties.SetName(tile, name);
 		ToolTipService.SetInitialShowDelay(tile, 920);
 		tile.Click += (_, _) => Open((int)tile.Tag);
@@ -400,46 +328,96 @@ internal sealed partial class LaunchpadWindow
 		tile.Opacity = _ghost != null && index == _press?.Index ? 0.28 : 1;
 	}
 
-	private Border FolderIcon(StartFolder folder, double size)
+	private void FillFolderIcon(TileButton tile, StartFolder folder, double size)
 	{
 		var grid = new UniformGrid { Rows = 2, Columns = 2 };
-		foreach (string app in folder.Apps.Take(4)) grid.Children.Add(AppIcon(app, Math.Round(size * 0.36)));
+		foreach (string app in folder.Apps.Take(4)) grid.Children.Add(AppIcon(app, Math.Round(size * 0.36), tile));
 		var ink = _controls.Theme.ThemeForegroundColor;
-		return new Border
-		{
-			Width = size, Height = size, CornerRadius = new CornerRadius(size * 0.245), Padding = new Thickness(size * 0.08),
-			Background = _contrast ? Brushes.Transparent : new LinearGradientBrush(ink with { A = 72 }, ink with { A = 28 }, 85),
-			BorderThickness = new Thickness(1), BorderBrush = _edge, Child = grid
-		};
+		var icon = tile.Icon;
+		icon.CornerRadius = new CornerRadius(size * 0.245);
+		icon.Padding = new Thickness(size * 0.08);
+		icon.Background = _contrast ? Brushes.Transparent : new LinearGradientBrush(ink with { A = 72 }, ink with { A = 28 }, 85);
+		icon.BorderThickness = new Thickness(1);
+		icon.BorderBrush = _edge;
+		icon.Child = grid;
 	}
 
-	private Border AppIcon(string path, double size)
+	private static Border IconHost(double size) => new() { Width = size, Height = size, CornerRadius = new CornerRadius(size * 0.23) };
+
+	private Border AppIcon(string path, double size, TileButton? tile = null)
 	{
-		var host = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(size * 0.23) };
-		_ = FillIconAsync(host, path, size);
+		var host = IconHost(size);
+		_ = FillIconAsync(host, path, tile);
 		return host;
 	}
 
-	private async Task FillIconAsync(Border host, string path, double size)
+	private readonly record struct ReadyIcon(TileButton Tile, int BindingId, Border Host, string Path, ImageSource? Source);
+	private readonly Dictionary<UniformGrid, List<ReadyIcon>> _readyIcons = [];
+
+	private void RetryFailedIcons()
 	{
-		var pixels = (int)Math.Ceiling(size * VisualTreeHelper.GetDpi(this).DpiScaleX * _controls.Theme.UiScale);
+		foreach (UniformGrid grid in _strip.Children)
+			foreach (TileButton tile in grid.Children)
+				if (tile.RetryIcon) _ = FillIconAsync(tile.Icon, tile.Entry, tile, retry: true);
+	}
+
+	private async Task FillIconAsync(Border host, string path, TileButton? tile, bool retry = false)
+	{
+		var pixels = (int)Math.Ceiling(host.Width * VisualTreeHelper.GetDpi(this).DpiScaleX * _controls.Theme.UiScale);
 		var pending = _catalog.GetIconAsync(path, pixels);
-		if (!pending.IsCompleted && host.Child == null)
+		if (tile != null) tile.RetryIcon = false;
+		if (pending.IsCompletedSuccessfully)
+		{
+			if (pending.Result == null && !retry) host.Child = null;
+			ApplyIcon(tile, host, path, pending.Result);
+			return;
+		}
+		if (!retry)
 		{
 			if (_icons.TryGetInstalledAppIcon(path, out var small) && small != null)
+			{
+				host.Background = null;
 				host.Child = new Image { Source = small };
-			else host.Background = _controls.Theme.RowHoverBackgroundBrush;
+			}
+			else
+			{
+				host.Child = null;
+				host.Background = _controls.Theme.RowHoverBackgroundBrush;
+			}
 		}
-		var source = await pending;
-		if (_closed) return;
-		while (IsPanMoving && host.IsDescendantOf(_strip) && !_closed) await Task.Delay(24);
-		if (_closed) return;
-		if (source == null && Searching && host.IsDescendantOf(_strip)) (_failedSearchIcons ??= [])[path] = host;
+		int bindingId = tile?.BindingId ?? 0;
+		// Even if the shell finishes during placeholder setup, let BuildTile attach the button first.
+		var source = await pending.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
+		if (_closed || Dismissing) return;
+		if (tile != null)
+		{
+			if (tile.BindingId != bindingId || tile.Parent is not TilePage page || page.Parent != _strip) return;
+			if (IsPanMoving)
+			{
+				if (!_readyIcons.TryGetValue(page, out var ready)) _readyIcons[page] = ready = [];
+				ready.Add(new(tile, bindingId, host, path, source));
+				return;
+			}
+		}
+		ApplyIcon(tile, host, path, source);
+	}
+
+	private void CommitIcons(UniformGrid page)
+	{
+		if (!_readyIcons.Remove(page, out var ready)) return;
+		foreach (var (tile, bindingId, host, path, source) in ready)
+			if (tile.Parent == page && tile.BindingId == bindingId) ApplyIcon(tile, host, path, source);
+	}
+
+	private void ApplyIcon(TileButton? tile, Border host, string path, ImageSource? source)
+	{
+		if (tile != null && tile.Icon == host) tile.RetryIcon = source == null;
 		if (source != null)
 		{
 			host.Background = null;
 			// The catalog already scales icons to the requested device pixels.
-			host.Child = new Image { Source = source, Stretch = Stretch.Uniform };
+			if (host.Child is Image image) image.Source = source;
+			else host.Child = new Image { Source = source, Stretch = Stretch.Uniform };
 		}
 		else if (host.Child == null)
 		{
@@ -447,7 +425,7 @@ internal sealed partial class LaunchpadWindow
 			host.Background = _panelFill;
 			host.Child = new TextBlock
 			{
-				Text = StringInfo.GetNextTextElement(name).ToUpperInvariant(), FontSize = size * 0.48, Foreground = Foreground,
+				Text = StringInfo.GetNextTextElement(name).ToUpperInvariant(), FontSize = host.Width * 0.48, Foreground = Foreground,
 				VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
 			};
 		}

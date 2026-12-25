@@ -13,6 +13,21 @@ public sealed class TouchpadGestureTests
 	private TouchpadGesture? Frame(int ms, params TouchpadContact[] points) =>
 		_pad.ProcessReport(unchecked((ushort)(ms * 10)), points.Length, points);
 
+	[Fact]
+	public void PendingMotionCanBeDroppedOnlyWithinOneSwipeAndNeverBeforeCommit()
+	{
+		var move = new TouchpadGesture(3, TouchpadDirection.Up, TouchpadPhase.Update, 0.5);
+		var cancel = move with { Phase = TouchpadPhase.Cancel };
+		var commit = move with { Phase = TouchpadPhase.Commit };
+		Assert.True(move.IsSupersededBy(move with { Progress = 0.7 }));
+		Assert.True(move.IsSupersededBy(cancel));
+		Assert.False(move.IsSupersededBy(commit));
+		Assert.False(move.IsSupersededBy(move with { Fingers = 4 }));
+		Assert.False(move.IsSupersededBy(move with { Direction = TouchpadDirection.Down }));
+		Assert.False(commit.IsSupersededBy(move));
+		Assert.False(cancel.IsSupersededBy(move));
+	}
+
 	[Theory]
 	[InlineData(3, 0, -13, TouchpadDirection.Up)]
 	[InlineData(4, 0, 13, TouchpadDirection.Down)]

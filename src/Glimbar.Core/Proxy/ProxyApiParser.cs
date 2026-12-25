@@ -44,14 +44,27 @@ public static class ProxyApiParser
 
 	public static bool TryParseMode(string json, out ProxyMode mode)
 	{
-		mode = ProxyMode.Rule;
 		byte[]? rented = null;
 		try
 		{
 			int count = Encoding.UTF8.GetByteCount(json);
 			Span<byte> utf8 = count <= 1024 ? stackalloc byte[1024] : (rented = ArrayPool<byte>.Shared.Rent(count));
 			Encoding.UTF8.GetBytes(json, utf8);
-			Utf8JsonReader reader = new(utf8[..count]);
+			return TryParseMode(utf8[..count], out mode);
+		}
+		finally
+		{
+			if (rented is not null)
+				ArrayPool<byte>.Shared.Return(rented);
+		}
+	}
+
+	public static bool TryParseMode(ReadOnlySpan<byte> utf8, out ProxyMode mode)
+	{
+		mode = ProxyMode.Rule;
+		try
+		{
+			Utf8JsonReader reader = new(utf8);
 			if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
 				return false;
 			bool found = false;
@@ -67,7 +80,10 @@ public static class ProxyApiParser
 				{
 					if (reader.TokenType == JsonTokenType.String)
 					{
-						parsed = ParseModeValue(reader.GetString());
+						parsed = reader.ValueTextEquals("rule"u8) ? ProxyMode.Rule
+							: reader.ValueTextEquals("global"u8) ? ProxyMode.Global
+							: reader.ValueTextEquals("direct"u8) ? ProxyMode.Direct
+							: ParseModeValue(reader.GetString());
 						found = true;
 					}
 					else
@@ -91,6 +107,18 @@ public static class ProxyApiParser
 		{
 			return false;
 		}
+	}
+
+	public static bool TryParseTraffic(string json, out long uploadTotal, out long downloadTotal)
+	{
+		byte[]? rented = null;
+		try
+		{
+			int count = Encoding.UTF8.GetByteCount(json);
+			Span<byte> utf8 = count <= 1024 ? stackalloc byte[1024] : (rented = ArrayPool<byte>.Shared.Rent(count));
+			Encoding.UTF8.GetBytes(json, utf8);
+			return TryParseTraffic(utf8[..count], out uploadTotal, out downloadTotal);
+		}
 		finally
 		{
 			if (rented is not null)
@@ -98,17 +126,13 @@ public static class ProxyApiParser
 		}
 	}
 
-	public static bool TryParseTraffic(string json, out long uploadTotal, out long downloadTotal)
+	public static bool TryParseTraffic(ReadOnlySpan<byte> utf8, out long uploadTotal, out long downloadTotal)
 	{
 		uploadTotal = 0;
 		downloadTotal = 0;
-		byte[]? rented = null;
 		try
 		{
-			int count = Encoding.UTF8.GetByteCount(json);
-			Span<byte> utf8 = count <= 1024 ? stackalloc byte[1024] : (rented = ArrayPool<byte>.Shared.Rent(count));
-			Encoding.UTF8.GetBytes(json, utf8);
-			Utf8JsonReader reader = new(utf8[..count]);
+			Utf8JsonReader reader = new(utf8);
 			if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
 				return false;
 			while (reader.Read())
@@ -140,11 +164,6 @@ public static class ProxyApiParser
 		catch (JsonException)
 		{
 			return false;
-		}
-		finally
-		{
-			if (rented is not null)
-				ArrayPool<byte>.Shared.Return(rented);
 		}
 	}
 
@@ -185,7 +204,9 @@ public static class ProxyApiParser
 		}
 	}
 
-	public static ProxyProxies ParseProxies(string json, ProxyMode mode)
+	public static ProxyProxies ParseProxies(string json, ProxyMode mode) => ParseProxies(Encoding.UTF8.GetBytes(json), mode);
+
+	public static ProxyProxies ParseProxies(ReadOnlyMemory<byte> json, ProxyMode mode)
 	{
 		try
 		{
@@ -203,9 +224,9 @@ public static class ProxyApiParser
 			{
 				if (property.Value.ValueKind != JsonValueKind.Object)
 					continue;
-				ProxyEntry entry = ParseEntry(property.Name, property.Value);
-				entries[property.Name] = entry;
-				order.Add(property.Name);
+				string name = property.Name;
+				entries[name] = ParseEntry(name, property.Value);
+				order.Add(name);
 			}
 
 			ProxyEntry? group = SelectGroup(entries, order, mode);

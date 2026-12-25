@@ -8,6 +8,24 @@ public sealed class TrayRecoveryTests
 	private const string SpotifyPath = @"C:\Users\A1mAssist\AppData\Roaming\Spotify\Spotify.exe";
 
 	[Fact]
+	public void SameNameIsNotProofOfTheExecutableOrOfACallback()
+	{
+		var record = new TrayRecord(SpotifyPath, Guid.NewGuid(), 3, "Music", [1]);
+		TrayProcessImage other = new(80, @"D:\Another\Spotify.exe");
+		TrayProcessImage expected = new(81, SpotifyPath.ToUpperInvariant());
+		TrayRecoverySelection Resolve(TrayProcessImage[] processes, TrayClick click, TrayLiveIcon[] live) =>
+			TrayIconExtractor.SelectMissingTrayIcons([record], live, _ => processes, path => path ?? "", _ => click);
+		var valid = new TrayClick(0x8001, 4);
+		Assert.Equal(TrayRecoverySkipReason.NotRunning, Assert.Single(Resolve([other], valid, []).Rejections).Reason);
+		Assert.Equal(TrayRecoverySkipReason.NoClickBehavior,
+			Assert.Single(Resolve([expected], new TrayClick(0, 4), []).Rejections).Reason);
+		var unrelated = new TrayLiveIcon(0x100, 3, Guid.NewGuid(), other.ExecutablePath, other.ProcessId);
+		var candidate = Assert.Single(Resolve([expected, other], valid, [unrelated]).Candidates);
+		Assert.Equal([81], candidate.ProcessIds);
+		Assert.Equal(record.Id, candidate.Record.Id);
+	}
+
+	[Fact]
 	public void SpotifyHistoryIsReusableWhenRunningWithoutLiveIcon()
 	{
 		TrayRecord record = new(SpotifyPath, Guid.Empty, 0, "Spotify", [1, 2, 3]);

@@ -167,8 +167,8 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		_taskbarOverlayHost.BackOffAndTeardown(nowSeconds);
 	}
 
-	internal void TickTaskbarGuard() => _taskbarOverlayHost.TickTaskbarGuard();
-	internal static List<ScreenFacts> CollectScreenFacts() => TaskbarOverlayHost.CollectScreenFacts();
+	internal void TickTaskbarGuard(List<ScreenFacts>? facts = null) => _taskbarOverlayHost.TickTaskbarGuard(facts);
+	internal static List<ScreenFacts> CollectScreenFacts(List<MonitorInfo>? monitors = null) => TaskbarOverlayHost.CollectScreenFacts(monitors);
 
 	internal TrayCardCoordinator? Cards
 	{
@@ -179,10 +179,10 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	internal TaskbarOverlayList GetTaskbarOverlays() => _taskbarOverlayHost.GetTaskbarOverlays();
 
 	internal bool HasTaskbarOverlayWork(double nowSeconds) =>
-		_taskbarOverlayHost.PrimaryOverlay != null || _taskbarOverlayHost.IsRebuildDue(nowSeconds);
+		_taskbarOverlayHost.PrimaryOverlay != null || _taskbarOverlayHost.PendingUpdate(nowSeconds) != TaskbarOverlayHost.OverlayUpdate.None;
 
 	internal bool NeedsTaskbarOverlayFrame(double nowSeconds) =>
-		HasActiveTaskbarContent() || _taskbarOverlayHost.IsRebuildDue(nowSeconds);
+		HasActiveTaskbarContent() || _taskbarOverlayHost.PendingUpdate(nowSeconds) != TaskbarOverlayHost.OverlayUpdate.None;
 
 	internal bool NeedsHiddenTaskbarPointerPoll()
 	{
@@ -262,7 +262,10 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		Cards?.CheckBell(nowSeconds);
 		try
 		{
-			if (_taskbarOverlayHost.IsRebuildDue(nowSeconds))
+			var update = _taskbarOverlayHost.PendingUpdate(nowSeconds);
+			if (update == TaskbarOverlayHost.OverlayUpdate.Rescale && _taskbarOverlayHost.RescaleTaskbarOverlays())
+				ApplyBarPlacements(nowSeconds);
+			else if (update != TaskbarOverlayHost.OverlayUpdate.None)
 				_taskbarOverlayHost.RebuildTaskbarOverlays(nowSeconds);
 			if (_taskbarOverlayHost.PrimaryOverlay is not { } primary)
 				return;

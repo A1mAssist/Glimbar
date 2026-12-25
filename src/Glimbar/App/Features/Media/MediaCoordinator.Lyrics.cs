@@ -92,8 +92,9 @@ internal sealed partial class MediaCoordinator
 			hasLyrics = lyrics.Key == _lyricsRequestKey && LyricsDocumentParser.IsUsable(lyrics.Sheet);
 		}
 		bool drawerOpen = _lyricsDrawer?.IsOpen() ?? false;
-		foreach (var window in _islandWindows)
+		for (int i = 0; i < _islandWindows.Count; i++)
 		{
+			var window = _islandWindows[i];
 			var renderer = window.Renderer;
 			if (renderer.HasLyrics != hasLyrics || renderer.IsLyricsDrawerOpen != drawerOpen)
 				window.NeedsRedraw = true;

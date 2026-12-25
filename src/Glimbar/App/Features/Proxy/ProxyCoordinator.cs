@@ -85,10 +85,13 @@ internal sealed class ProxyCoordinator : IDisposable
 	internal void Configure(bool enabled, string controller, string secret) =>
 		_service.Configure(enabled, controller, secret);
 
-	internal void RefreshRelevance()
+	internal void RefreshRelevance() => SetRelevance(Surfaces.Any);
+
+	private void SetRelevance(bool visible)
 	{
-		ProxySurfaceState surfaces = Surfaces;
-		_surfaceRelevant = surfaces.Any;
+		if (_surfaceRelevant == visible) return;
+		_surfaceRelevant = visible;
+		_service.SetSurfaceVisible(visible);
 	}
 
 	private void HandleServiceChanged()
@@ -98,7 +101,7 @@ internal sealed class ProxyCoordinator : IDisposable
 		_post(() =>
 		{
 			ProxySurfaceState surfaces = Surfaces;
-			_surfaceRelevant = surfaces.Any;
+			SetRelevance(surfaces.Any);
 			if (!_surfaceRelevant)
 				return;
 			if (surfaces.DesktopWidgetVisible)

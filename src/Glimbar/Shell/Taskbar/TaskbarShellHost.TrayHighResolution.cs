@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -12,35 +11,29 @@ namespace Glimbar.Shell.Taskbar;
 
 internal sealed partial class TaskbarShellHost
 {
-	private readonly ConcurrentDictionary<string, TrayArtworkCandidate> _trayHighResolutionCandidates = new(StringComparer.OrdinalIgnoreCase);
-	private readonly ConcurrentDictionary<string, byte> _trayHighResolutionPending = new(StringComparer.OrdinalIgnoreCase);
+	// Workers only extract. The shell dispatcher publishes candidates for the active size.
+	private readonly Dictionary<string, TrayArtworkCandidate> _trayHighResolutionCandidates = new(StringComparer.OrdinalIgnoreCase);
+	private readonly HashSet<(string Path, int Size)> _trayHighResolutionPending = new();
 	// Decisions belong to one immutable live SKImage. A new tray state is checked again.
 	private readonly ConditionalWeakTable<SKImage, TrayArtworkDecision> _trayArtworkDecisions = new();
-	private readonly Dictionary<int, string> _trayExecutablePaths = new();
 
-	private SKImage ResolveTrayArtwork(SKImage live, int processId)
+	private SKImage ResolveTrayArtwork(SKImage live, string executablePath)
 	{
 		int targetSize = GetLargeIconSize();
-		if (live.Width != live.Height || processId <= 0 || targetSize <= live.Width)
+		if (live.Width != live.Height || targetSize <= live.Width || executablePath.Length == 0)
 		{
 			return live;
 		}
-		if (!_trayExecutablePaths.TryGetValue(processId, out string? executablePath))
+		if (!_trayHighResolutionCandidates.TryGetValue(executablePath, out TrayArtworkCandidate? candidate))
 		{
-			executablePath = HiddenTrayIconResolver.GetCanonicalProcessExecutablePath(processId);
-			_trayExecutablePaths[processId] = executablePath;
-		}
-		if (executablePath.Length == 0)
-		{
-			return live;
-		}
-		string key = targetSize.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + executablePath;
-		if (!_trayHighResolutionCandidates.TryGetValue(key, out TrayArtworkCandidate? candidate))
-		{
-			if (_trayHighResolutionPending.TryAdd(key, 0))
+			if (_trayHighResolutionPending.Add((executablePath, targetSize)))
 			{
-				StartTrayArtworkWorker(key, executablePath, targetSize);
+				StartTrayArtworkWorker(executablePath, targetSize);
 			}
+			// A new extraction runs for the requested size. Keep an already matched image of this
+			// very same tray state until then, not an unverified or outdated executable icon.
+			if (_trayArtworkDecisions.TryGetValue(live, out var prior) && prior.Candidate.Path == executablePath)
+				return prior.Artwork;
 			return live;
 		}
 		if (candidate.Image is not { } artwork)
@@ -57,14 +50,13 @@ internal sealed partial class TaskbarShellHost
 			AppLogger.Log($"Taskbar: {System.IO.Path.GetFileName(executablePath)} uses its {artwork.Width}px icon instead of the {live.Width}px tray picture");
 		}
 		decision = new TrayArtworkDecision(candidate, matches ? artwork : live);
-		_trayArtworkDecisions.Remove(live);
-		_trayArtworkDecisions.Add(live, decision);
+		_trayArtworkDecisions.AddOrUpdate(live, decision);
 		return decision.Artwork;
 	}
 
-	private void StartTrayArtworkWorker(string key, string executablePath, int targetSize)
+	private void StartTrayArtworkWorker(string executablePath, int targetSize)
 	{
-		Thread worker = new(() => LoadTrayArtwork(key, executablePath, targetSize))
+		Thread worker = new(() => LoadTrayArtwork(executablePath, targetSize))
 		{
 			IsBackground = true,
 			Name = "Glimbar tray artwork",
@@ -74,7 +66,7 @@ internal sealed partial class TaskbarShellHost
 		worker.Start();
 	}
 
-	private void LoadTrayArtwork(string key, string executablePath, int targetSize)
+	private void LoadTrayArtwork(string executablePath, int targetSize)
 	{
 		SKImage? artwork = null;
 		try
@@ -88,23 +80,24 @@ internal sealed partial class TaskbarShellHost
 		{
 			AppLogger.Log($"Taskbar: the high-resolution icon of {System.IO.Path.GetFileName(executablePath)} could not be read: {exception.Message}");
 		}
-		_trayHighResolutionCandidates[key] = new TrayArtworkCandidate(artwork);
-		_trayHighResolutionPending.TryRemove(key, out _);
-		if (artwork != null)
+		PostToShellDispatcher(() =>
 		{
-			PostToShellDispatcher(() =>
+			_trayHighResolutionPending.Remove((executablePath, targetSize));
+			if (_stopped || targetSize != GetLargeIconSize())
 			{
-				if (!_stopped)
-				{
-					_trayDirty = true;
-					RefreshShellState();
-				}
-			});
-		}
+				artwork?.Dispose();
+				return;
+			}
+			_trayHighResolutionCandidates[executablePath] = new TrayArtworkCandidate(executablePath, artwork);
+			if (artwork == null || _trayDirty) return;
+			_trayDirty = true;
+			PostToShellDispatcher(RefreshShellState);
+		});
 	}
 
-	private sealed class TrayArtworkCandidate(SKImage? image)
+	private sealed class TrayArtworkCandidate(string path, SKImage? image)
 	{
+		public string Path { get; } = path;
 		public SKImage? Image { get; } = image;
 	}
 

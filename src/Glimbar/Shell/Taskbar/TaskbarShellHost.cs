@@ -24,7 +24,7 @@ internal sealed partial class TaskbarShellHost : IDisposable
 {
 	private readonly TaskbarShellServices _services;
 	private readonly Dispatcher _dispatcher;
-	private readonly int _iconSize;
+	private int _iconSize;
 	private NotificationArea? _notificationArea;
 	private AppBarManager? _appBarManager;
 	private bool _stopped;
@@ -61,10 +61,10 @@ internal sealed partial class TaskbarShellHost : IDisposable
 	};
 
 	private readonly Dictionary<string, SKImage?> _icons = new();
-	private readonly WallpaperImageCache _pendingIcons = new WallpaperImageCache();
-	private readonly WallpaperImageCache _iconsToRefresh = new WallpaperImageCache();
+	private WallpaperImageCache _pendingIcons = new();
+	private WallpaperImageCache _iconsToRefresh = new();
 	private readonly Dictionary<string, SKImage?> _largeIcons = new();
-	private readonly WallpaperImageCache _pendingLargeIcons = new WallpaperImageCache();
+	private WallpaperImageCache _pendingLargeIcons = new();
 	private readonly TaskbarIconRetryGate _iconRetryGate = new();
 	private readonly HashSet<string> _extractedSources = new HashSet<string>();
 	private int _iconVersion;
@@ -91,9 +91,9 @@ internal sealed partial class TaskbarShellHost : IDisposable
 	private static readonly IReadOnlyDictionary<nint, SKImage> EmptyWindowBadges = new Dictionary<nint, SKImage>();
 	private readonly StoreBadgeReader _storeBadgeReader = new StoreBadgeReader();
 	private bool _loggedOverlayIcons;
-	private readonly HashSet<string> _loggedTraySizes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+	private readonly HashSet<(string? Path, int Width, int Height)> _loggedTraySizes = new();
 	private const int MaxTraySizeLogs = 60;
-	private readonly Dictionary<string, string> _trayDiagnostics = new Dictionary<string, string>();
+	private readonly ConditionalWeakTable<NotifyIcon, TrayEntry> _trayEntries = new();
 
 	private readonly Dictionary<string, int> _blankIconRetries = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 	private static readonly TimeSpan IconRetryDelay = TimeSpan.FromSeconds(30L);
@@ -115,11 +115,11 @@ internal sealed partial class TaskbarShellHost : IDisposable
 	private static readonly TimeSpan TrayReregisterInterval = TimeSpan.FromSeconds(2L);
 	private static readonly TimeSpan TrayClickRetryDelay = TimeSpan.FromMilliseconds(600L);
 	private readonly Dictionary<nint, DateTime> _trayReregisterTimes = new Dictionary<nint, DateTime>();
-	private readonly HashSet<NotifyIcon> _restoredTrayIcons = new HashSet<NotifyIcon>(ReferenceEqualityComparer.Instance);
+	private readonly Dictionary<NotifyIcon, byte[]> _restoredTrayIcons = new(ReferenceEqualityComparer.Instance);
 	private bool _reconcilingTray;
 	private readonly HashSet<nint> _unknownTrayProcesses = new HashSet<nint>();
 
-	private readonly HashSet<INotifyPropertyChanged> _observedItems = new HashSet<INotifyPropertyChanged>();
+	private readonly HashSet<INotifyPropertyChanged> _observedItems = new(ReferenceEqualityComparer.Instance);
 	private DispatcherTimer? _changeTimer;
 	private readonly TaskbarShellRefreshGate _changeRefreshGate = new();
 
@@ -173,11 +173,6 @@ internal sealed partial class TaskbarShellHost : IDisposable
 			return;
 		}
 		ScheduleNotificationAreaStart();
-	}
-
-	public int GetIconSize()
-	{
-		return _iconSize;
 	}
 
 	private void PostToShellDispatcher(Action callback, DispatcherPriority priority = DispatcherPriority.Normal)

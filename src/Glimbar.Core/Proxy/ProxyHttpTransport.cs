@@ -1,6 +1,5 @@
 using System;
 using System.Buffers;
-using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
 using System.Net.Http;
@@ -25,21 +24,35 @@ public static class ProxyHttpTransport
 		string path,
 		string? jsonBody,
 		int timeoutMs,
-		CancellationToken cancellationToken)
-	{
-		return connection.Transport == ProxyTransport.NamedPipe
-			? SendPipeAsync(connection, method, path, jsonBody, timeoutMs, cancellationToken)
-			: SendHttpAsync(client, connection, method, path, jsonBody, timeoutMs, cancellationToken);
-	}
+		CancellationToken cancellationToken) =>
+		SendAsync(client, connection, method, path, jsonBody, timeoutMs, cancellationToken,
+			static (status, body) => new ProxyHttpResponse(status, Encoding.UTF8.GetString(body.Span)));
 
-	private static async Task<ProxyHttpResponse> SendHttpAsync(
+	// The response memory belongs to the pool and is valid only during the synchronous decode call.
+	public static Task<T> SendAsync<T>(
 		HttpClient client,
 		ProxyConnection connection,
 		HttpMethod method,
 		string path,
 		string? jsonBody,
 		int timeoutMs,
-		CancellationToken cancellationToken)
+		CancellationToken cancellationToken,
+		Func<int, ReadOnlyMemory<byte>, T> decode)
+	{
+		return connection.Transport == ProxyTransport.NamedPipe
+			? SendPipeAsync(connection, method, path, jsonBody, timeoutMs, cancellationToken, decode)
+			: SendHttpAsync(client, connection, method, path, jsonBody, timeoutMs, cancellationToken, decode);
+	}
+
+	private static async Task<T> SendHttpAsync<T>(
+		HttpClient client,
+		ProxyConnection connection,
+		HttpMethod method,
+		string path,
+		string? jsonBody,
+		int timeoutMs,
+		CancellationToken cancellationToken,
+		Func<int, ReadOnlyMemory<byte>, T> decode)
 	{
 		using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 		timeout.CancelAfter(timeoutMs);
@@ -50,17 +63,18 @@ public static class ProxyHttpTransport
 			request.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
 		using HttpResponseMessage response = await client.SendAsync(
 			request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
-		string body = await ReadLimitedAsync(response.Content, timeout.Token).ConfigureAwait(false);
-		return new((int)response.StatusCode, body);
+		await using Stream stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+		return await ReadLimitedAsync(stream, (int)response.StatusCode, decode, timeout.Token).ConfigureAwait(false);
 	}
 
-	private static async Task<ProxyHttpResponse> SendPipeAsync(
+	private static async Task<T> SendPipeAsync<T>(
 		ProxyConnection connection,
 		HttpMethod method,
 		string path,
 		string? jsonBody,
 		int timeoutMs,
-		CancellationToken cancellationToken)
+		CancellationToken cancellationToken,
+		Func<int, ReadOnlyMemory<byte>, T> decode)
 	{
 		using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 		timeout.CancelAfter(timeoutMs);
@@ -78,36 +92,10 @@ public static class ProxyHttpTransport
 		}
 		finally
 		{
-			ArrayPool<byte>.Shared.Return(requestBytes);
+			ArrayPool<byte>.Shared.Return(requestBytes, clearArray: connection.Secret.Length != 0);
 		}
 
-		byte[] buffer = ArrayPool<byte>.Shared.Rent(8192);
-		int total = 0;
-		try
-		{
-			while (total < MaxResponseBytes)
-			{
-				if (total == buffer.Length)
-				{
-					int size = Math.Min(MaxResponseBytes + 8192, buffer.Length * 2);
-					byte[] grown = ArrayPool<byte>.Shared.Rent(size);
-					Buffer.BlockCopy(buffer, 0, grown, 0, total);
-					ArrayPool<byte>.Shared.Return(buffer);
-					buffer = grown;
-				}
-				int read = await pipe.ReadAsync(buffer.AsMemory(total, buffer.Length - total), timeout.Token).ConfigureAwait(false);
-				if (read == 0)
-					break;
-				total += read;
-			}
-			if (total >= MaxResponseBytes)
-				throw new InvalidDataException("Proxy controller response was too large.");
-			return ParseResponse(buffer.AsSpan(0, total));
-		}
-		finally
-		{
-			ArrayPool<byte>.Shared.Return(buffer);
-		}
+		return await ReadLimitedAsync(pipe, null, decode, timeout.Token).ConfigureAwait(false);
 	}
 
 	private static int BuildPipeRequest(
@@ -158,100 +146,69 @@ public static class ProxyHttpTransport
 	private static int AppendAscii(Span<byte> destination, int offset, ReadOnlySpan<char> value) =>
 		offset + Encoding.ASCII.GetBytes(value, destination[offset..]);
 
-	private static ProxyHttpResponse ParseResponse(ReadOnlySpan<byte> bytes)
+	private static T ParseResponse<T>(Memory<byte> bytes, Func<int, ReadOnlyMemory<byte>, T> decode)
 	{
-		int headerEnd = FindHeaderEnd(bytes);
+		int headerEnd = bytes.Span.IndexOf("\r\n\r\n"u8);
 		if (headerEnd < 0)
 			throw new IOException("Proxy controller closed the pipe before sending a response.");
-		ReadOnlySpan<byte> headerBytes = bytes[..headerEnd];
-		int firstLineEnd = headerBytes.IndexOf((byte)'\n');
-		ReadOnlySpan<byte> statusLine = firstLineEnd >= 0 ? headerBytes[..firstLineEnd] : headerBytes;
-		if (statusLine.EndsWith("\r"u8))
-			statusLine = statusLine[..^1];
-		if (statusLine.IsEmpty)
-			throw new IOException("Proxy controller response had no status line.");
-		string[] statusParts = Encoding.ASCII.GetString(statusLine).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-		if (statusParts.Length < 2 || !int.TryParse(statusParts[1], out int statusCode))
+		ReadOnlySpan<byte> headers = bytes.Span[..headerEnd];
+		int firstLineEnd = headers.IndexOf((byte)'\n');
+		var status = TrimAscii(firstLineEnd < 0 ? headers : headers[..firstLineEnd]);
+		int space = status.IndexOf((byte)' ');
+		var code = TrimAscii(status[(space + 1)..]);
+		int end = code.IndexOf((byte)' ');
+		if (space < 0 || !int.TryParse(end < 0 ? code : code[..end], out int statusCode))
 			throw new IOException("Proxy controller returned an invalid status line.");
 
-		string? transferEncoding = null;
-		string? lengthText = null;
-		int cursor = firstLineEnd >= 0 ? firstLineEnd + 1 : headerBytes.Length;
-		while (cursor < headerBytes.Length)
+		bool chunked = false;
+		int contentLength = -1;
+		foreach (Range range in headers.Split((byte)'\n'))
 		{
-			ReadOnlySpan<byte> remaining = headerBytes[cursor..];
-			int relativeEnd = remaining.IndexOf((byte)'\n');
-			int lineEnd = relativeEnd >= 0 ? cursor + relativeEnd : headerBytes.Length;
-			ReadOnlySpan<byte> line = headerBytes[cursor..lineEnd];
-			if (line.EndsWith("\r"u8))
-				line = line[..^1];
+			var line = headers[range];
 			int colon = line.IndexOf((byte)':');
-			if (colon > 0)
+			if (colon <= 0) continue;
+			var name = TrimAscii(line[..colon]);
+			var value = TrimAscii(line[(colon + 1)..]);
+			if (Ascii.EqualsIgnoreCase(name, "Transfer-Encoding"u8))
 			{
-				string name = Encoding.ASCII.GetString(line[..colon]).Trim();
-				string value = Encoding.ASCII.GetString(line[(colon + 1)..]).Trim();
-				if (name.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase))
-					transferEncoding = value;
-				else if (name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
-					lengthText = value;
+				foreach (Range part in value.Split((byte)','))
+					if (Ascii.EqualsIgnoreCase(TrimAscii(value[part]), "chunked"u8)) chunked = true;
 			}
-			cursor = lineEnd + 1;
+			else if (Ascii.EqualsIgnoreCase(name, "Content-Length"u8) && int.TryParse(value, out int length))
+				contentLength = length;
 		}
 
-		int bodyStart = Math.Min(bytes.Length, headerEnd + 4);
-		ReadOnlySpan<byte> body = bytes[bodyStart..];
-		if (transferEncoding is not null && transferEncoding.Contains("chunked", StringComparison.OrdinalIgnoreCase))
-			return new(statusCode, DecodeChunked(body));
-		if (lengthText is not null && int.TryParse(lengthText, out int contentLength)
-			&& contentLength >= 0 && contentLength < body.Length)
+		Memory<byte> body = bytes[(headerEnd + 4)..];
+		if (chunked)
+			body = body[..DecodeChunked(body.Span)];
+		else if (contentLength >= 0)
 		{
+			if (contentLength > body.Length) throw new InvalidDataException("Truncated proxy response.");
 			body = body[..contentLength];
 		}
-		return new(statusCode, Encoding.UTF8.GetString(body));
+		return decode(statusCode, body);
 	}
 
-	private static int FindHeaderEnd(ReadOnlySpan<byte> bytes)
+	private static int DecodeChunked(Span<byte> body)
 	{
-		for (int index = 0; index + 3 < bytes.Length; index++)
-		{
-			if (bytes[index] == '\r' && bytes[index + 1] == '\n'
-				&& bytes[index + 2] == '\r' && bytes[index + 3] == '\n')
-				return index;
-		}
-		return -1;
-	}
-
-	private static string DecodeChunked(ReadOnlySpan<byte> body)
-	{
-		byte[] output = ArrayPool<byte>.Shared.Rent(Math.Max(1, body.Length));
+		// Moving each payload left in-place also keeps split UTF-8 characters intact.
 		int written = 0;
 		int cursor = 0;
-		try
+		while (cursor < body.Length)
 		{
-			while (cursor < body.Length)
-			{
-				int relativeLineEnd = body[cursor..].IndexOf((byte)'\n');
-				if (relativeLineEnd < 0)
-					break;
-				int lineEnd = cursor + relativeLineEnd;
-				if (!TryParseChunkSize(body[cursor..lineEnd], out int size) || size == 0)
-					break;
-				cursor = lineEnd + 1;
-				int available = Math.Min(size, body.Length - cursor);
-				body.Slice(cursor, available).CopyTo(output.AsSpan(written));
-				written += available;
-				cursor += size;
-				if (cursor < body.Length && body[cursor] == '\r')
-					cursor++;
-				if (cursor < body.Length && body[cursor] == '\n')
-					cursor++;
-			}
-			return Encoding.UTF8.GetString(output, 0, written);
+			int lineEnd = body[cursor..].IndexOf((byte)'\n');
+			if (lineEnd < 0 || !TryParseChunkSize(body.Slice(cursor, lineEnd), out int size))
+				break;
+			if (size == 0) return written;
+			cursor += lineEnd + 1;
+			if (size > body.Length - cursor) break;
+			body.Slice(cursor, size).CopyTo(body[written..]);
+			written += size;
+			cursor += size;
+			if (cursor < body.Length && body[cursor] == '\r') cursor++;
+			if (cursor >= body.Length || body[cursor++] != '\n') break;
 		}
-		finally
-		{
-			ArrayPool<byte>.Shared.Return(output);
-		}
+		throw new InvalidDataException("Invalid chunked proxy response.");
 	}
 
 	private static bool TryParseChunkSize(ReadOnlySpan<byte> line, out int size)
@@ -297,9 +254,9 @@ public static class ProxyHttpTransport
 	private static bool IsAsciiWhitespace(byte value) =>
 		value is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or 0x0B or 0x0C;
 
-	private static async Task<string> ReadLimitedAsync(HttpContent content, CancellationToken cancellationToken)
+	private static async Task<T> ReadLimitedAsync<T>(Stream stream, int? statusCode,
+		Func<int, ReadOnlyMemory<byte>, T> decode, CancellationToken cancellationToken)
 	{
-		await using Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
 		byte[] buffer = ArrayPool<byte>.Shared.Rent(8192);
 		int total = 0;
 		try
@@ -317,11 +274,12 @@ public static class ProxyHttpTransport
 				int read = await stream.ReadAsync(buffer.AsMemory(total, buffer.Length - total), cancellationToken).ConfigureAwait(false);
 				if (read == 0)
 					break;
-				if (total + read > MaxResponseBytes)
+				if (total + read > MaxResponseBytes || (statusCode is null && total + read == MaxResponseBytes))
 					throw new InvalidDataException("Proxy controller response was too large.");
 				total += read;
 			}
-			return Encoding.UTF8.GetString(buffer, 0, total);
+			var bytes = buffer.AsMemory(0, total);
+			return statusCode is { } status ? decode(status, bytes) : ParseResponse(bytes, decode);
 		}
 		finally
 		{

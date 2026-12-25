@@ -16,7 +16,6 @@ namespace Glimbar.App.Features.Diagnostics;
 
 internal sealed class MemoryCoordinator : IDisposable
 {
-	private const double MemorySweepIntervalSeconds = 600;
 	private const double IdleTrimIntervalSeconds = 120;
 	private const long MemoryGrowthThresholdBytes = 16 * 1024 * 1024;
 	private static readonly bool TrackMemoryGrowth = ProcessMemoryReader.DebugEnabled;
@@ -32,13 +31,10 @@ internal sealed class MemoryCoordinator : IDisposable
 	private WallpaperCoordinator _wallpaper = null!;
 
 	private volatile bool _settingsCleanupPending;
-	private bool _loggedCleanupDeferral;
-	private double _nextSweepAt = 14.0;
-	private double _nextIdleTrimAt;
+	private double _nextPressureCheckAt = 14.0;
+	private double _lastTrimAt = double.NegativeInfinity;
 	private double _lastInteractionAt;
-	private double _lastCleanupDiagnosticAt = double.NegativeInfinity;
 	private long _lastProcessMemoryBytes;
-	private volatile bool _cardWarmUpWindowReady;
 	private Func<string, bool>? _memoryDumpHandler;
 
 	internal MemoryCoordinator(
@@ -62,94 +58,39 @@ internal sealed class MemoryCoordinator : IDisposable
 		_wallpaper = wallpaper;
 	}
 
-	internal bool CardWarmUpWindowReady
-	{
-		get => _cardWarmUpWindowReady;
-		set => _cardWarmUpWindowReady = value;
-	}
-
 	internal double QuietSeconds(double nowSeconds) => nowSeconds - _lastInteractionAt;
 
 	internal void MarkInteraction(double nowSeconds) => _lastInteractionAt = nowSeconds;
 
 	internal void NotifySettingsWindowReleased()
 	{
-		_loggedCleanupDeferral = false;
 		_settingsCleanupPending = true;
-		if (_traceRenderLoop)
-		{
-			AppLogger.Log("Memory: Settings let go; a sweep at the next quiet moment");
-		}
 		_display.InvalidateIsland();
 	}
 
 	internal void TickMemoryMaintenance(bool userActive)
 	{
 		double nowSeconds = _uptimeStopwatch.Elapsed.TotalSeconds;
-		if (_cardWarmUp.IsActive(nowSeconds))
+		if (userActive || (!_settingsCleanupPending && nowSeconds < _nextPressureCheckAt)
+			|| nowSeconds - _lastInteractionAt < 5 || _cardWarmUp.IsActive(nowSeconds))
 			return;
 
-		double quietSeconds = nowSeconds - _lastInteractionAt;
-		bool startupSweep = _nextSweepAt < MemorySweepIntervalSeconds;
-		bool settingsSweep = _settingsCleanupPending && !userActive && quietSeconds >= 5;
-		if (_settingsCleanupPending && userActive && !_loggedCleanupDeferral && quietSeconds >= 5)
-		{
-			_loggedCleanupDeferral = true;
-			TrimWorkingSet();
-			if (_traceRenderLoop)
-				AppLogger.Log("Memory: Settings let go with the pointer near; its pages handed back, the sweep waits");
-		}
-
-		if (!settingsSweep && (nowSeconds < _nextSweepAt || (!startupSweep && quietSeconds < IdleTrimIntervalSeconds)))
-		{
-			if (quietSeconds >= IdleTrimIntervalSeconds && nowSeconds >= _nextIdleTrimAt)
-			{
-				_nextIdleTrimAt = nowSeconds + IdleTrimIntervalSeconds;
-				TrimWorkingSet();
-				if (_traceRenderLoop)
-					AppLogger.Log($"Memory: handed back, quiet {quietSeconds:0} s");
-			}
-			else if (_traceRenderLoop && _settingsCleanupPending && nowSeconds - _lastCleanupDiagnosticAt >= 10)
-			{
-				_lastCleanupDiagnosticAt = nowSeconds;
-				AppLogger.Log($"Memory: the Settings sweep waits (near {userActive}, quiet {quietSeconds:0} s)");
-			}
+		// EmptyWorkingSet also evicts hot rendering pages. Idle time alone isn't memory pressure.
+		_settingsCleanupPending = false;
+		_nextPressureCheckAt = nowSeconds + IdleTrimIntervalSeconds;
+		if (nowSeconds - Volatile.Read(ref _lastTrimAt) < IdleTrimIntervalSeconds || !ProcessMemoryReader.IsUnderPressure())
 			return;
-		}
 
-		if (_traceRenderLoop)
-		{
-			string reason = settingsSweep ? "Settings let go" : startupSweep ? "startup" : "every ten minutes";
-			AppLogger.Log($"Memory: handed back idle pages ({reason}), quiet {quietSeconds:0} s");
-		}
-		CompleteMaintenanceSweep(nowSeconds);
+		TrimWorkingSet();
 	}
 
 	internal void TrimWorkingSet()
 	{
-		Win32NativeApi.EmptyWorkingSet(Win32NativeApi.GetCurrentProcess());
-		_cardWarmUpWindowReady = true;
-	}
-
-	internal void CollectBeforeWarmUp(double nowSeconds)
-	{
-		ScheduleNextMaintenance(nowSeconds);
-		GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
-		Win32NativeApi.EmptyWorkingSet(Win32NativeApi.GetCurrentProcess());
-	}
-
-	private void CompleteMaintenanceSweep(double nowSeconds)
-	{
-		ScheduleNextMaintenance(nowSeconds);
-		TrimWorkingSet();
-	}
-
-	private void ScheduleNextMaintenance(double nowSeconds)
-	{
-		_nextIdleTrimAt = nowSeconds + IdleTrimIntervalSeconds;
-		_settingsCleanupPending = false;
-		_loggedCleanupDeferral = false;
-		_nextSweepAt = nowSeconds + MemorySweepIntervalSeconds;
+		if (Win32NativeApi.EmptyWorkingSet(Win32NativeApi.GetCurrentProcess()))
+		{
+			Volatile.Write(ref _lastTrimAt, _uptimeStopwatch.Elapsed.TotalSeconds);
+			if (_traceRenderLoop) AppLogger.Log("Memory: trimmed the working set");
+		}
 	}
 
 	internal bool LogMemoryGrowth(string context)
@@ -177,6 +118,7 @@ internal sealed class MemoryCoordinator : IDisposable
 
 	internal void TrimMemoryAndLog(string reason)
 	{
+		if (!ProcessMemoryReader.IsUnderPressure()) return;
 		long beforeBytes = ProcessMemoryReader.GetPrivateWorkingSetBytes();
 		TrimWorkingSet();
 		AppLogger.Log($"Memory: the screens changed, {reason}: {BytesToMegabytes(beforeBytes):0} MB, {BytesToMegabytes(ProcessMemoryReader.GetPrivateWorkingSetBytes()):0} MB after handing back");

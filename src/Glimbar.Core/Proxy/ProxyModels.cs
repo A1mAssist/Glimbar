@@ -100,33 +100,26 @@ public sealed class ProxyTrafficTracker
 
 	public ProxyTrafficSample Record(double timeSeconds, long uploadTotal, long downloadTotal)
 	{
-		if (!_hasSample)
-		{
-			_hasSample = true;
-			_lastTime = timeSeconds;
-			_lastUpload = uploadTotal;
-			_lastDownload = downloadTotal;
-			return new(0.0, 0.0, false);
-		}
+		TryRecord(timeSeconds, uploadTotal, downloadTotal, out var sample);
+		return sample;
+	}
 
+	public bool TryRecord(double timeSeconds, long uploadTotal, long downloadTotal, out ProxyTrafficSample sample)
+	{
+		bool reset = _hasSample && (uploadTotal < _lastUpload || downloadTotal < _lastDownload);
 		double elapsed = timeSeconds - _lastTime;
-		if (uploadTotal < _lastUpload || downloadTotal < _lastDownload)
+		if (_hasSample && !reset && elapsed < 0.2)
 		{
-			_lastTime = timeSeconds;
-			_lastUpload = uploadTotal;
-			_lastDownload = downloadTotal;
-			return new(0.0, 0.0, true);
+			// A panel opening or action refresh can coincide with the normal poll. Do not plot a fake zero.
+			sample = default;
+			return false;
 		}
-		if (elapsed < 0.2)
-		{
-			return new(0.0, 0.0, false);
-		}
-
-		double download = (downloadTotal - _lastDownload) / elapsed;
-		double upload = (uploadTotal - _lastUpload) / elapsed;
+		sample = !_hasSample || reset ? new(0, 0, reset)
+			: new((downloadTotal - _lastDownload) / elapsed, (uploadTotal - _lastUpload) / elapsed, false);
+		_hasSample = true;
 		_lastTime = timeSeconds;
 		_lastUpload = uploadTotal;
 		_lastDownload = downloadTotal;
-		return new(Math.Max(0.0, download), Math.Max(0.0, upload), false);
+		return true;
 	}
 }

@@ -1,5 +1,5 @@
 using System;
-using System.Threading.Tasks;
+using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -10,21 +10,24 @@ using Glimbar.App;
 using Glimbar.Platform.Windows;
 using Glimbar.Scene;
 using Glimbar.Shell.Taskbar;
+using SkiaSharp;
 using static Glimbar.Windowing.GlimbarLocalization;
 
 namespace Glimbar.Windowing;
 
 internal sealed class TaskViewTile : Grid, IDisposable
 {
+	private const double FrameInset = 4, CaptionInset = 29;
 	private readonly DwmThumbnailSession _thumbnail = new();
 	private readonly Border _frame;
-	private readonly StackPanel _fallback;
 	private readonly Grid _caption;
-	private readonly Button _close;
-	private readonly ThemeService _theme;
-	private readonly Image _icon;
+	private readonly ControlTemplate _buttonTemplate;
+	private Button? _close;
+	private readonly WindowControlFactory _controls;
+	private volatile DockPanel? _captionGroup;
+	private BitmapSource? _readyIcon;
 	private readonly bool _reduce;
-	private bool _disposed;
+	private volatile bool _disposed;
 	private bool _selected;
 	private double _zoom;
 	private Rect _lastFrame = Rect.Empty;
@@ -32,80 +35,115 @@ internal sealed class TaskViewTile : Grid, IDisposable
 	internal Rect Target { get; }
 
 	internal TaskViewTile(WindowControlFactory controls, TaskViewSource source, Rect target, bool reduce,
-		Action choose, Action<TaskViewTile> hover)
+		ControlTemplate hitTemplate, ControlTemplate buttonTemplate, Action choose, Action<TaskViewTile> hover)
 	{
 		Source = source;
 		Target = target;
-		_theme = controls.Theme;
+		_controls = controls;
+		_buttonTemplate = buttonTemplate;
+		var theme = controls.Theme;
 		_reduce = reduce;
 		Background = Brushes.Transparent;
 		Cursor = Cursors.Hand;
-		_fallback = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-		_fallback.Children.Add(controls.CreateGlimbarIconShape(GlimbarIcon.AppWindow, 32, _theme.SecondaryTextBrush));
-		_fallback.Children.Add(new TextBlock { Text = Translate(source.Minimized ? "Minimized" : "Preview unavailable"),
-			Foreground = _theme.SecondaryTextBrush, Margin = new Thickness(0, 9, 0, 0), FontSize = 13 });
-		_frame = new Border { BorderThickness = new Thickness(2), BorderBrush = _theme.ControlBorderBrush,
-			Background = _theme.RowSubtleBackgroundBrush, CornerRadius = new CornerRadius(8), Child = _fallback,
+		_frame = new Border { BorderThickness = new Thickness(2), BorderBrush = theme.ControlBorderBrush,
+			Background = theme.RowSubtleBackgroundBrush, CornerRadius = new CornerRadius(8),
 			VerticalAlignment = VerticalAlignment.Top, ClipToBounds = true };
 		Children.Add(_frame);
-		var hit = new FrameworkElementFactory(typeof(Border));
-		hit.SetValue(Border.BackgroundProperty, Brushes.Transparent);
-		var select = new Button { Template = new ControlTemplate(typeof(Button)) { VisualTree = hit }, Focusable = false };
+		var select = new Button { Template = hitTemplate, Focusable = false };
 		AutomationProperties.SetName(select, source.Title);
 		select.Click += (_, _) => choose();
 		Children.Add(select);
 		// DWM draws above WPF. Keep both the close target and caption outside the live image.
-		_caption = new Grid { Height = TaskViewLayout.Caption, VerticalAlignment = VerticalAlignment.Bottom };
-		_icon = new Image { Width = 18, Height = 18, Margin = new Thickness(0, 0, 8, 0), Visibility = Visibility.Collapsed };
-		var label = new TextBlock { Text = source.Title, FontWeight = FontWeights.Medium, FontSize = 13,
-			VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-		var group = new DockPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(29, 0, 29, 0),
-			IsHitTestVisible = false, Children = { _icon, label } };
-		_caption.Children.Add(group);
-		_close = new Button { Content = controls.CreateGlimbarIconShape(GlimbarIcon.X, 17, _theme.PrimaryTextBrush),
-			Width = 28, Height = 28, HorizontalAlignment = HorizontalAlignment.Right, Cursor = Cursors.Hand,
-			ToolTip = Translate("Close window"), Visibility = Visibility.Hidden, Template = controls.CreateStartMenuButtonTemplate() };
-		AutomationProperties.SetName(_close, Translate("Close window") + ": " + source.Title);
-		_close.Click += (_, _) => CloseWindow();
-		_caption.Children.Add(_close);
+		_caption = new Grid { Height = TaskViewLayout.Caption, VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Collapsed };
 		Children.Add(_caption);
 		MouseEnter += (_, _) => hover(this);
 		MouseLeave += (_, _) => hover(this);
 	}
 
-	internal bool IsCloseTarget => _close.IsMouseOver;
+	private void CreateCaption()
+	{
+		var label = new TextBlock { Text = Source.Title, FontWeight = FontWeights.Medium, FontSize = 13,
+			VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+		// Keep the ellipsis stable as the preview shrinks; smaller previews still constrain the text.
+		_captionGroup = new DockPanel { HorizontalAlignment = HorizontalAlignment.Center,
+			Margin = new Thickness(CaptionInset, 0, CaptionInset, 0), MaxWidth = Math.Max(0, Target.Width + 2 * (FrameInset - CaptionInset)),
+			IsHitTestVisible = false, Children = { label } };
+		_caption.Children.Add(_captionGroup);
+		_close = new Button { Content = _controls.CreateGlimbarIconShape(GlimbarIcon.X, 17, _controls.Theme.PrimaryTextBrush),
+			Width = 28, Height = 28, HorizontalAlignment = HorizontalAlignment.Right, Cursor = Cursors.Hand,
+			ToolTip = Translate("Close window"), Visibility = _selected ? Visibility.Visible : Visibility.Hidden, Template = _buttonTemplate };
+		AutomationProperties.SetName(_close, Translate("Close window") + ": " + Source.Title);
+		_close.Click += (_, _) => CloseWindow();
+		_caption.Children.Add(_close);
+		ApplyReadyIcon();
+	}
+
+	internal bool IsCloseTarget => _close?.IsMouseOver == true;
+
+	private Viewbox CreatePlaceholder()
+	{
+		var brush = _controls.Theme.SecondaryTextBrush;
+		var content = new StackPanel();
+		content.Children.Add(_controls.CreateGlimbarIconShape(GlimbarIcon.AppWindow, 32, brush));
+		content.Children.Add(new TextBlock { Text = Translate(Source.Minimized ? "Minimized" : "Preview unavailable"),
+			Foreground = brush, Margin = new Thickness(0, 9, 0, 0), FontSize = 13 });
+		// Measure the placeholder at its natural size, independent of the moving frame.
+		return new Viewbox { Stretch = Stretch.None, Child = content,
+			HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+	}
+
 	internal void CloseWindow()
 	{
 		if (Source.Alive) Win32NativeApi.PostMessage(Source.Handle, 0x0112, 0xF060, 0);
 	}
 
-	internal async Task ReadIconAsync()
+	internal void QueueIconRead(Action ready) => ThreadPool.QueueUserWorkItem(
+		static item => item.Tile.ReadIcon(item.Ready), (Tile: this, Ready: ready), preferLocal: false);
+
+	private void ReadIcon(Action ready)
 	{
 		try
 		{
-			var icon = await Task.Run(() =>
-			{
-				if (!Source.Alive) return null;
-				using var image = WindowIconExtractor.GetWindowIcon(Source.Handle, 40);
-				using var pixels = image?.PeekPixels();
-				if (pixels == null) return null;
-				var bitmap = BitmapSource.Create(pixels.Width, pixels.Height, 96, 96, PixelFormats.Pbgra32,
-					null, pixels.GetPixels(), pixels.RowBytes * pixels.Height, pixels.RowBytes);
-				bitmap.Freeze();
-				return bitmap;
-			});
-			if (_disposed || icon == null) return;
-			_icon.Source = icon;
-			_icon.Visibility = Visibility.Visible;
+			if (_disposed || !Source.Alive) return;
+			using var image = WindowIconExtractor.GetWindowIcon(Source.Handle, 40);
+			if (_disposed || image == null || CopyIcon(image) is not { } bitmap) return;
+			Interlocked.Exchange(ref _readyIcon, bitmap);
+			// CreateCaption consumes early results itself, with no extra dispatcher callback.
+			if (!_disposed && _captionGroup != null) ready();
 		}
 		catch (Exception ex) { AppLogger.Log("Task view: window icon unavailable: " + ex.Message); }
 	}
 
+	internal static BitmapSource? CopyIcon(SKImage image)
+	{
+		using var pixels = image.PeekPixels();
+		if (pixels == null) return null;
+		var bitmap = BitmapSource.Create(pixels.Width, pixels.Height, 96, 96, PixelFormats.Pbgra32,
+			null, pixels.GetPixels(), pixels.RowBytes * pixels.Height, pixels.RowBytes);
+		bitmap.Freeze();
+		return bitmap;
+	}
+
+	internal void ApplyReadyIcon()
+	{
+		if (_captionGroup == null || Interlocked.Exchange(ref _readyIcon, null) is not { } icon || _disposed || !Source.Alive) return;
+		_captionGroup.Children.Insert(0, new Image { Source = icon, Width = 18, Height = 18, Margin = new Thickness(0, 0, 8, 0) });
+	}
+
 	internal void Highlight(bool selected)
 	{
+		if (_selected == selected) return;
 		_selected = selected;
-		_frame.BorderBrush = selected ? _theme.AccentTextBrush : _theme.ControlBorderBrush;
-		_close.Visibility = selected ? Visibility.Visible : Visibility.Hidden;
+		_frame.BorderBrush = selected ? _controls.Theme.AccentTextBrush : _controls.Theme.ControlBorderBrush;
+		if (_close != null) _close.Visibility = selected ? Visibility.Visible : Visibility.Hidden;
+	}
+
+	internal void PrepareCaption()
+	{
+		if (_caption.Visibility != Visibility.Collapsed) return;
+		if (_captionGroup == null) CreateCaption();
+		_caption.Width = Target.Width + 2 * FrameInset;
+		_caption.Visibility = Visibility.Hidden;
 	}
 
 	internal bool Draw(nint host, double scale, double progress, double elapsed, Point? drag = null)
@@ -124,20 +162,30 @@ internal sealed class TaskViewTile : Grid, IDisposable
 			double factor = _zoom * Math.Min(0.014, 8 / Math.Max(frame.Width, frame.Height));
 			frame.Inflate(factor * frame.Width, factor * frame.Height);
 		}
-		_caption.Visibility = progress > 0.90 && drag == null ? Visibility.Visible : Visibility.Hidden;
+		if (progress > 0.90 && drag == null)
+		{
+			if (_caption.Visibility != Visibility.Visible)
+			{
+				if (_captionGroup == null) CreateCaption();
+				_caption.ClearValue(WidthProperty);
+				_caption.Visibility = Visibility.Visible;
+			}
+		}
+		else if (_caption.Visibility == Visibility.Visible) _caption.Visibility = Visibility.Collapsed;
 		if (_lastFrame == frame && !(_thumbnail.LastAttemptFailed && Source.Preview)) return zoom != _zoom;
 		_lastFrame = frame;
-		Canvas.SetLeft(this, frame.X - 4);
-		Canvas.SetTop(this, frame.Y - 4);
-		Width = frame.Width + 8;
-		_frame.Height = frame.Height + 8;
+		Canvas.SetLeft(this, frame.X - FrameInset);
+		Canvas.SetTop(this, frame.Y - FrameInset);
+		Width = frame.Width + FrameInset * 2;
+		_frame.Height = frame.Height + FrameInset * 2;
 		Height = _frame.Height + TaskViewLayout.Caption;
 		var bounds = TaskViewLayout.ToPixels(frame, scale);
 		bool live = host != 0 && Source.Preview && bounds.Width > 0 && bounds.Height > 0 &&
 			(_thumbnail.IsRegistered() || (Source.Alive && TaskViewSource.CanPreview(Source.Handle))) &&
 			_thumbnail.TryUpdateThumbnail(host, Source.Handle, bounds, 255, Source.Minimized);
 		if (!live && _thumbnail.IsRegistered()) _thumbnail.ReleaseThumbnail();
-		_fallback.Visibility = live ? Visibility.Hidden : Visibility.Visible;
+		if (!live) _frame.Child ??= CreatePlaceholder();
+		if (_frame.Child is { } placeholder) placeholder.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
 		return zoom != _zoom;
 	}
 

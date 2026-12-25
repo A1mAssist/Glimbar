@@ -25,6 +25,7 @@ internal sealed class AltTabRingCoordinator : IDisposable
 	private AltTabRingHook? _hook;
 	private AltTabRingController? _controller;
 	private readonly ConcurrentQueue<RingKey> _ringKeys = new();
+	private readonly SwipeBuffer _swipes = new();
 	private bool _ringAllowed;
 	private volatile RingLook? _look;
 	private nint _lastForegroundWindow;
@@ -51,13 +52,65 @@ internal sealed class AltTabRingCoordinator : IDisposable
 
 	internal void AttachDisplay(DisplayCoordinator display) => _display = display;
 
-	internal bool HasPendingKeys => !_ringKeys.IsEmpty || _swiping;
+	internal bool HasPendingInput => !_ringKeys.IsEmpty || _swipes.Pending || _swiping;
 	internal bool NeedsAnimationFrame => _controller?.NeedsAnimationFrame() ?? false;
 	internal bool IsVisible => _controller?.IsVisible() ?? false;
 	internal bool IsSelecting => _controller?.IsSelecting() == true;
 	internal string FrameTimings => _controller?.DescribeFrameTimings() ?? "no frame";
 
-	internal void Swipe(TouchpadGesture gesture, double nowSeconds)
+	// The render loop only needs the latest position, but must see the final position before each lift.
+	internal sealed class SwipeBuffer
+	{
+		private readonly System.Threading.Lock _gate = new();
+		private readonly List<TouchpadGesture> _events = [];
+		private int _generation;
+		private volatile bool _pending;
+		internal bool Pending => _pending;
+
+		internal void Clear(int? generation = null)
+		{
+			lock (_gate)
+			{
+				if (generation.HasValue) _generation = generation.Value;
+				_events.Clear();
+				_pending = false;
+			}
+		}
+
+		internal bool Enqueue(TouchpadGesture gesture, int generation)
+		{
+			lock (_gate)
+			{
+				if (generation != _generation) return false;
+				bool wake = !_pending;
+				if (_pending && _events[^1].IsSupersededBy(gesture))
+					_events[^1] = gesture;
+				else _events.Add(gesture);
+				_pending = true;
+				return wake;
+			}
+		}
+
+		internal bool TryTake(out TouchpadGesture gesture)
+		{
+			lock (_gate)
+			{
+				if (!_pending) { gesture = default; return false; }
+				gesture = _events[0];
+				_events.RemoveAt(0);
+				_pending = _events.Count != 0;
+				return true;
+			}
+		}
+	}
+
+	internal void QueueSwipe(TouchpadGesture gesture, int generation)
+	{
+		// Wake the loop without invalidating every island or scheduling a maintenance pass.
+		if (_swipes.Enqueue(gesture, generation)) _display.RedrawPrimaryIsland();
+	}
+
+	private void Swipe(TouchpadGesture gesture, double nowSeconds)
 	{
 		if (_disposed || (!_swiping && (gesture.Phase == TouchpadPhase.Cancel || IsSelecting)))
 			return;
@@ -76,11 +129,11 @@ internal sealed class AltTabRingCoordinator : IDisposable
 			HandleKey(gesture.Phase == TouchpadPhase.Commit ? RingKey.Commit : RingKey.Cancel, nowSeconds);
 		}
 		else _controller!.FollowSwipe(gesture.Distance);
-		_display.InvalidateIsland();
 	}
 
-	internal void CancelSwipe()
+	internal void CancelSwipe(int? generation = null)
 	{
+		_swipes.Clear(generation);
 		if (!_swiping) return;
 		_swiping = false;
 		_controller?.CancelSelection();
@@ -88,7 +141,14 @@ internal sealed class AltTabRingCoordinator : IDisposable
 
 	internal void Tick(double nowSeconds, float deltaSeconds, nint foregroundWindow)
 	{
-		if (_swiping && TaskViewShowing) CancelSwipe();
+		if (_swiping || _swipes.Pending)
+		{
+			if (TaskViewShowing || CaptureExclusionState.IsScreenshotActive()) CancelSwipe();
+			else if (_swipes.Pending)
+			{
+				while (_swipes.TryTake(out var gesture)) Swipe(gesture, nowSeconds);
+			}
+		}
 		bool enabled = _settingsStore.Current.AltTabAnimation;
 		bool suppressed = _display.HasVisibleFullscreenIsland() || _display.HasForegroundFullscreenContent();
 		_ringAllowed = enabled && !suppressed;
@@ -264,6 +324,7 @@ internal sealed class AltTabRingCoordinator : IDisposable
 		if (_disposed)
 			return;
 		_disposed = true;
+		_swipes.Clear();
 		_hook?.Dispose();
 		_hook = null;
 		_controller?.Dispose();

@@ -132,10 +132,13 @@ internal sealed partial class TaskbarShellHost
 		}
 		PostToShellDispatcher(() =>
 		{
+			if (_notificationArea == null) return;
+			// Index only for this callback: ManagedShell can replace a window before the next one.
+			var current = new Dictionary<string, NotifyIcon>(_notificationArea.TrayIcons.Count, StringComparer.Ordinal);
+			foreach (NotifyIcon icon in _notificationArea.TrayIcons) current.TryAdd(GetTrayEntry(icon).Id, icon);
 			foreach (var (id, bounds) in placements)
 			{
-				NotifyIcon? notifyIcon = FindTrayIcon(id);
-				if (notifyIcon == null || bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top)
+				if (!current.TryGetValue(id, out var notifyIcon) || bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top)
 				{
 					continue;
 				}
@@ -279,7 +282,10 @@ internal sealed partial class TaskbarShellHost
 
 	private NotifyIcon? FindTrayIcon(string iconId)
 	{
-		return _notificationArea?.TrayIcons.FirstOrDefault((NotifyIcon notifyIcon) => GetTrayIconId(notifyIcon) == iconId);
+		if (_notificationArea == null) return null;
+		foreach (NotifyIcon icon in _notificationArea.TrayIcons)
+			if (GetTrayEntry(icon).Id == iconId) return icon;
+		return null;
 	}
 
 	private void RequestTrayReregistration(NotifyIcon icon, bool retry)
@@ -384,15 +390,6 @@ internal sealed partial class TaskbarShellHost
 		{
 			TaskbarActivator.AllowForegroundActivation((int)processId);
 		}
-	}
-
-	private static string GetTrayIconId(NotifyIcon icon)
-	{
-		if (icon.GUID == Guid.Empty)
-		{
-			return $"{(long)icon.HWnd:x}:{icon.UID}";
-		}
-		return icon.GUID.ToString();
 	}
 
 	[DllImport("user32.dll", EntryPoint = "GetDoubleClickTime")]

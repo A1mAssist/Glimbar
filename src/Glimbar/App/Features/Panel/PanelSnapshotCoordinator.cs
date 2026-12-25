@@ -18,10 +18,13 @@ using Glimbar.App.Features.Settings;
 using Glimbar.App.Features.Shelf;
 using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Features.Widgets;
+using Glimbar.Core.Clipboard;
+using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
+using Glimbar.Scene;
 using Glimbar.Services;
 using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
@@ -116,35 +119,59 @@ internal sealed class PanelSnapshotCoordinator
 
 	internal IReadOnlyList<CalendarEvent> CalendarEvents => _calendarEvents;
 
-	internal PanelContent Build(double nowSeconds)
+	internal static bool NeedsPanel(CardPanelController controller) =>
+		controller.Mode == IslandMode.Expanded || controller.IsFadingOutPanel;
+
+	internal PanelContent Build(double nowSeconds, bool islandOnly = false)
 	{
 		_proxy.RefreshRelevance();
-		var now = DateTimeOffset.Now;
-		_shelf.SyncRenderedItems();
-		_clipboard.EnsurePanelSnapshot();
-		var notices = _notifications.UpdatePanelNotices();
-		_calendarEvents = _panelContent.GetCalendarEvents(now, _demo.Mode, _calendarEvents);
+		bool full = !islandOnly;
 		bool fullscreen = false;
-		foreach (IslandWindow window in _islandWindows)
+		for (int i = 0; i < _islandWindows.Count; i++)
 		{
-			if (window.IsFullscreenOrGame)
-			{
-				fullscreen = true;
-				break;
-			}
+			var window = _islandWindows[i];
+			fullscreen |= window.IsFullscreenOrGame;
+			if (!window.IsHidden && NeedsPanel(window.PanelController)) full = true;
 		}
 		var settings = _settings.Current;
-		var call = _audio.BuildCallState(nowSeconds, _background.CurrentEventRemaining);
-		var quotes = _background.PriceTicker?.GetQuotes() ?? Array.Empty<Quote>();
+		var idle = _panelContent.GetIdleShow(settings);
+		bool needsCalendar = full || idle.Face == IdleFaceKind.NextEvent;
+		var now = needsCalendar ? DateTimeOffset.Now : default;
+		if (needsCalendar)
+			_calendarEvents = _panelContent.GetCalendarEvents(now, _demo.Mode, _calendarEvents);
+
+		// Both slots can still be fading from a previous activity. Keep all live values
+		// current, but don't visit panels or borrow their images for a compact frame.
 		bool recording = _capture.IsRecording;
-		return _panelContent.Build(new PanelContentInputs
+		var live = PanelContent.Empty with
 		{
-			NowSeconds = nowSeconds,
-			Now = now,
+			Idle = idle,
+			Timer = _focus.Timer,
+			TimerNow = nowSeconds,
+			Events = _calendarEvents,
+			Weather = _weather.WeatherSnapshot,
+			Stats = _systemStats.Current,
+			Fps = fullscreen ? _systemStats.GetSmoothedFps() : null,
+			FrameTimes = fullscreen && settings.OverlayFrametime ? _systemStats.FrameTimes : null,
+			OverlayItems = settings.OverlayItems,
+			Call = _audio.BuildCallState(nowSeconds, _background.CurrentEventRemaining),
+			Recording = recording || DemoEnvironment.Recording
+				? new RecordingActivity(true, recording ? _capture.RecordingStartTimeSeconds : 0) : RecordingActivity.Empty,
+			Controls = full ? BuildControlsState() : PanelContent.Empty.Controls with { Power = _power.Snapshot },
+			Downloads = _activity.ActiveDownloads,
+			DownloadFraction = _panelContent.GetDownloadFraction(nowSeconds, _activity.HasActiveDownloads(), _taskbarOverlays.ShellHost?.ShellState.Windows),
+			Exports = _background.ActiveExports,
+			Privacy = settings.ShowPrivacyIndicator ? _privacy.Snapshot : PrivacySnapshot.None,
+			Agents = _agents.GetPanelState()
+		};
+		if (!full) return live;
+
+		_clipboard.EnsurePanelSnapshot();
+		return _panelContent.Build(live, new PanelContentInputs
+		{
 			Settings = settings,
 			DemoMode = _demo.Mode,
-			Timer = _focus.Timer,
-			ShelfItems = _shelf.RenderedItems,
+			ShelfItems = _shelf.SyncRenderedItems(),
 			ShelfDragOver = _shelf.IsDragOver,
 			ShelfScroll = _shelf.PanelScroll,
 			ClipboardEntries = _clipboard.Entries,
@@ -152,32 +179,17 @@ internal sealed class PanelSnapshotCoordinator
 			ClipboardCurrent = _clipboard.CurrentEntryKey,
 			ClipboardCopied = _clipboard.CopiedText(nowSeconds),
 			ClipboardFilter = _clipboard.Filter,
-			Notices = notices,
+			Notices = _notifications.UpdatePanelNotices(),
 			NoticesScroll = _notifications.ScrollOffset,
 			NoticeFronts = _notifications.NoticeFronts,
 			NoticeExpanded = _notifications.NoticeExpanded,
 			SelectedNotice = _notifications.SelectedNotice,
-			Events = _calendarEvents,
-			Weather = _weather.WeatherSnapshot,
 			Reminders = _reminders.GetPanelState(now),
-			Stats = _systemStats.Current,
 			Widgets = _widgets.GetEnabledWidgetTiles(settings),
-			Fps = fullscreen ? _systemStats.GetSmoothedFps() : null,
-			FrameTimes = fullscreen && settings.OverlayFrametime ? _systemStats.FrameTimes : null,
-			OverlayItems = settings.OverlayItems,
-			Call = call,
-			RecordingActive = recording || DemoEnvironment.Recording,
-			RecordingStartedSeconds = recording ? _capture.RecordingStartTimeSeconds : 0,
-			Ticker = quotes,
+			Ticker = _background.PriceTicker?.GetQuotes() ?? Array.Empty<Quote>(),
 			PriceTicker = _background.PriceTicker,
 			Tiles = _background.Tiles,
 			Phone = _demo.Mode == "phone" ? _phoneShare.DemoState with { Receiving = _phoneShare.Receiving } : _phoneShare.GetShareState(),
-			Controls = BuildControlsState(),
-			Downloads = _activity.ActiveDownloads,
-			DownloadsActive = _activity.HasActiveDownloads(),
-			TaskbarWindows = _taskbarOverlays.ShellHost?.ShellState.Windows,
-			Exports = _background.ActiveExports,
-			Privacy = _privacy.Snapshot,
 			PrivacyApps = settings.ShowPrivacyIndicator ? _privacy.FilteredSensorUses : null,
 			CameraFrame = _activity.CameraFrame,
 			CameraState = _activity.CameraState,
@@ -187,7 +199,6 @@ internal sealed class PanelSnapshotCoordinator
 			ControlListRows = _controlList.DisplayRows,
 			ControlListMessage = _controlList.Message,
 			ControlListScroll = _controlList.Scroll,
-			Agents = _agents.GetPanelState(),
 			Extras = _widgets.BuildWidgetExtras(now),
 			ShelfSelect = _shelf.Selection,
 			Proxy = _demo.Mode == "proxy" ? ProxyCoordinator.CreateDemoSnapshot(nowSeconds) : _proxy.Snapshot,

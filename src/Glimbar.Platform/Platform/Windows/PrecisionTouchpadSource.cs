@@ -72,8 +72,7 @@ internal sealed class PrecisionTouchpadSource : IDisposable
 		{
 			if (_disposed)
 				break;
-			if (gesture.Phase == TouchpadPhase.Update && _events.Reader.TryPeek(out var next)
-				&& next.Phase == TouchpadPhase.Update)
+			if (_events.Reader.TryPeek(out var next) && gesture.IsSupersededBy(next))
 				continue;
 			try { _onGesture(gesture); }
 			catch (Exception error) { PlatformLog.Log($"Touchpad gesture handler failed: {error.Message}"); }

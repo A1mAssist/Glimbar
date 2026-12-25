@@ -395,10 +395,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 			GetNotchFlare(controller), _cornerRoundness, _lightSurface);
 	}
 
-	private void DrawCompactMedia(SKCanvas canvas, SKRect bounds, CardPanelController controller,
-		MediaSnapshot media, PanelContent content, double nowSeconds) =>
-		_painters.Media.DrawCompactMedia(canvas, bounds, CreateMediaPaintState(controller), media, content, nowSeconds);
-
 	private void ApplyTrackFlipTransform(SKCanvas canvas, SKRect bounds, float angle) =>
 		_painters.Media.ApplyTrackFlipTransform(canvas, bounds, angle);
 
@@ -703,8 +699,8 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	private void AdvanceCompanionAnimation(CardPanelController controller) =>
 		_painters.Companion.AdvanceAnimation(CreateCompanionFrameState(controller));
 
-	private void DrawPrimaryCompactLayer(SKCanvas canvas, SKRect bounds, CardPanelController controller,
-		IslandActivity activity, float weight, MediaSnapshot media, SKImage? artwork, PanelContent content,
+	private void DrawPrimaryCompactLayer(SKCanvas canvas, SKRect bounds, in MediaPaintState mediaState,
+		IslandActivity activity, float weight, MediaSnapshot media, in PanelContent content,
 		DateTimeOffset now, double nowSeconds, bool registerHits, bool mediaIdleFace = false)
 	{
 		if (weight <= 0.001f)
@@ -712,9 +708,8 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		int hitsBefore = _hitRegions.Count;
 		try
 		{
-			_painters.Companion.DrawPrimaryCompactLayer(canvas, bounds, activity, weight, media.HasSession,
-				controller.CompactOpacity, content, now, nowSeconds, mediaIdleFace,
-				(mediaCanvas, mediaBounds) => DrawCompactMedia(mediaCanvas, mediaBounds, controller, media, content, nowSeconds));
+			_painters.Companion.DrawPrimaryCompactLayer(canvas, bounds, activity, weight, _painters.Media,
+				mediaState, media, content, now, nowSeconds, mediaIdleFace);
 		}
 		finally
 		{
@@ -724,7 +719,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	}
 
 	private void DrawCompanion(SKCanvas canvas, SKRect primaryBounds, CardPanelController controller,
-		SKImage? artwork, PanelContent content, double nowSeconds)
+		SKImage? artwork, in PanelContent content, double nowSeconds)
 	{
 		SKPoint? pointer = CompanionPointer is { } stagePointer
 			? ToPanelPoint(stagePointer.X, stagePointer.Y)

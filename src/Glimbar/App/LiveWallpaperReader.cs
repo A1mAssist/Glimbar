@@ -347,7 +347,7 @@ internal sealed partial class LiveWallpaperReader : IDisposable
 	{
 		if (!_memoryGate.ShouldFire(ProcessMemoryReader.GetPrivateWorkingSetBytes())) return;
 		TrimDeviceMemory();
-		if (_trimWorkingSet)
+		if (_trimWorkingSet && WallpaperStartGuard.Needed)
 		{
 			Win32NativeApi.EmptyWorkingSet(Win32NativeApi.GetCurrentProcess());
 			_workingSetTrims++;

@@ -58,11 +58,11 @@ internal sealed partial class MediaPainter
 		new(artworkInset, _metrics.CompactArtSize, CompactVisualizerWidth,
 			_metrics.CompactArtInset + 4f, _metrics.CompactTitleWidth);
 
-	internal void DrawCompactMedia(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, MediaSnapshot media, PanelContent content, double nowSeconds)
+	internal void DrawCompactMedia(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, MediaSnapshot media, double nowSeconds)
 	{
 		if (IsSideDocked())
 		{
-			DrawSideCompactMedia(canvas, bounds, panel, media, content, nowSeconds);
+			DrawSideCompactMedia(canvas, bounds, panel, media, nowSeconds);
 			return;
 		}
 		float opacity = panel.CompactOpacity;
@@ -243,7 +243,7 @@ internal sealed partial class MediaPainter
 			SKTextAlign.Left, _bodyFont, _textPaint);
 	}
 
-	private void DrawSideCompactMedia(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, MediaSnapshot media, PanelContent content, double nowSeconds)
+	private void DrawSideCompactMedia(SKCanvas canvas, SKRect bounds, in MediaPaintState panel, MediaSnapshot media, double nowSeconds)
 	{
 		float opacity = panel.CompactOpacity;
 		float midX = bounds.MidX;

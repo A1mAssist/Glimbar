@@ -109,9 +109,10 @@ internal sealed partial class AltTabRingController
 		char[] titleBuffer = new char[512];
 		EnumWindows((nint windowHandle, nint callbackData) =>
 		{
-			GetWindowThreadProcessId(windowHandle, out var processId);
-			var windowFacts = ReadWindowFacts(windowHandle, titleBuffer);
-			if (GameWindowPredicate.IsGameWindow(windowFacts) && details.TryAdd(windowHandle, (windowFacts.Title, processId)))
+			if (!Win32NativeApi.IsWindowVisible(windowHandle)) return true;
+			var windowFacts = ReadVisibleWindowFacts(windowHandle, titleBuffer);
+			if (GameWindowPredicate.IsGameWindow(windowFacts) && GetWindowThreadProcessId(windowHandle, out var processId) != 0
+				&& details.TryAdd(windowHandle, (windowFacts.Title, processId)))
 			{
 				candidates.Add(windowHandle);
 			}
@@ -125,12 +126,12 @@ internal sealed partial class AltTabRingController
 		}).ToList();
 	}
 
-	internal static WindowFacts ReadWindowFacts(nint windowHandle, char[] titleBuffer)
+	internal static WindowFacts ReadVisibleWindowFacts(nint windowHandle, char[] titleBuffer)
 	{
 		long style = Win32NativeApi.GetWindowLongPtr(windowHandle, -20);
 		int titleLength = WindowTitleReader.Read(windowHandle, titleBuffer);
 		return new WindowFacts(
-			Win32NativeApi.IsWindowVisible(windowHandle),
+			true,
 			Win32NativeApi.DwmGetWindowAttribute(windowHandle, 14u, out var cloaked, 4) == 0 && cloaked != 0,
 			(style & ToolWindowStyle) != 0,
 			(style & AppWindowStyle) != 0,

@@ -1,3 +1,5 @@
+using System.IO.Pipes;
+using System.Text;
 using Glimbar.Core.Proxy;
 using Xunit;
 
@@ -5,6 +7,47 @@ namespace Glimbar.Core.Tests;
 
 public sealed class ProxyCoreTests
 {
+	[Fact]
+	public void CountersUseElapsedTimeAcrossHiddenGapAndResetOnControllerRestart()
+	{
+		var traffic = new ProxyTrafficTracker();
+		traffic.Record(2, 1000, 10000);
+		Assert.False(traffic.TryRecord(2.1, 1001, 10002, out _));
+		var afterGap = traffic.Record(12.5, 1105, 11050);
+		Assert.Equal(10, afterGap.UploadBytesPerSecond);
+		Assert.Equal(100, afterGap.DownloadBytesPerSecond);
+		Assert.True(traffic.Record(13.5, 0, 0).Reset);
+		Assert.Equal(900, traffic.Record(14.5, 80, 900).DownloadBytesPerSecond);
+	}
+
+	[Fact]
+	public async Task PipeDecodesChunkedUtf8BeforeReturningTheBuffer()
+	{
+		string pipeName = "glimbar-test-" + Guid.NewGuid().ToString("N");
+		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+		using var client = new HttpClient();
+		using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1,
+			PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+		var connection = new ProxyConnection(ProxyClientKind.ClashParty, ProxyTransport.NamedPipe, pipeName);
+		var response = ProxyHttpTransport.SendAsync(client, connection, HttpMethod.Get, "/proxies", null, 5000, timeout.Token,
+			static (status, body) => (status, proxies: ProxyApiParser.ParseProxies(body, ProxyMode.Rule)));
+		await server.WaitForConnectionAsync(timeout.Token);
+		using var reader = new StreamReader(server, Encoding.ASCII, leaveOpen: true);
+		Assert.Equal("GET /proxies HTTP/1.1", await reader.ReadLineAsync(timeout.Token));
+		while (await reader.ReadLineAsync(timeout.Token) is { Length: > 0 }) { }
+		byte[] json = Encoding.UTF8.GetBytes("""{"代理":{"type":"Selector","now":"东京","all":["东京"]},"东京":{"type":"Vless"}}""");
+		await server.WriteAsync("HTTP/1.1 200 OK\r\ntRaNsFeR-eNcOdInG: chunked\r\n\r\n3;key=value\r\n"u8.ToArray(), timeout.Token);
+		await server.WriteAsync(json.AsMemory(0, 3), timeout.Token);
+		await server.WriteAsync(Encoding.ASCII.GetBytes($"\r\n{json.Length - 3:X}\r\n"), timeout.Token);
+		await server.WriteAsync(json.AsMemory(3), timeout.Token);
+		await server.WriteAsync("\r\n0\r\n\r\n"u8.ToArray(), timeout.Token);
+		server.Dispose();
+		var (status, proxies) = await response;
+		Assert.Equal(200, status);
+		Assert.Equal("代理", proxies.GroupName);
+		Assert.Equal("东京", proxies.CurrentNode);
+	}
+
 	[Fact]
 	public void ModeParsingHandlesUnknownNestedAndMalformedInput()
 	{

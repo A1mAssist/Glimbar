@@ -158,7 +158,7 @@ internal sealed class PanelContentCache
 		return _panelTickerText;
 	}
 
-	private IdleShow GetIdleShow(AppSettings settings)
+	internal IdleShow GetIdleShow(AppSettings settings)
 	{
 		if (!ReferenceEquals(settings, _panelIdleSettings))
 		{
@@ -242,71 +242,55 @@ internal sealed class PanelContentCache
 		return _panelLauncher;
 	}
 
-	private float? GetDownloadFraction(double nowSeconds, bool active, IReadOnlyList<TaskWindow>? taskbarWindows)
+	internal float? GetDownloadFraction(double nowSeconds, bool active, IReadOnlyList<TaskWindow>? taskbarWindows)
 	{
 		float? progress = active ? GetTaskProgress(taskbarWindows) : null;
 		return _stickyValue.Update(progress, active, nowSeconds);
 	}
 
-	internal PanelContent Build(in PanelContentInputs inputs)
+	internal PanelContent Build(in PanelContent live, in PanelContentInputs inputs)
 	{
-		var controls = inputs.Controls;
-		return new PanelContent(
-			Shelf: inputs.ShelfItems,
-			ShelfDragOver: inputs.ShelfDragOver,
-			Clipboard: inputs.ClipboardEntries,
-			ClipboardScroll: inputs.ClipboardScroll,
-			ClipboardCurrent: inputs.ClipboardCurrent,
-			ClipboardCopied: inputs.ClipboardCopied,
-			Notices: inputs.Notices,
-			NoticesScroll: inputs.NoticesScroll,
-			ShelfTabAvailable: inputs.Settings.ShelfEnabled,
-			PhoneTabAvailable: inputs.Settings.PhoneShare,
-			Timer: inputs.Timer,
-			TimerNow: inputs.NowSeconds,
-			Events: inputs.Events,
-			CalendarStatus: GetCalendarStatus(inputs.Settings.CalendarIcsUrl),
-			Weather: inputs.Weather,
-			Reminders: inputs.Reminders,
-			Stats: inputs.Stats,
-			Widgets: inputs.Widgets,
-			Fps: inputs.Fps,
-			OverlayItems: inputs.OverlayItems,
-			Call: inputs.Call,
-			Recording: inputs.RecordingActive ? new RecordingActivity(true, inputs.RecordingStartedSeconds) : RecordingActivity.Empty,
-			Ticker: inputs.Ticker,
-			TickerStatus: GetTickerStatus(inputs.PriceTicker, inputs.Ticker),
-			Tiles: inputs.Tiles,
-			Phone: inputs.Phone,
-			Controls: controls,
-			Launcher: GetLauncherState(),
-			Downloads: inputs.Downloads,
-			Exports: inputs.Exports,
-			Privacy: inputs.Settings.ShowPrivacyIndicator ? inputs.Privacy : PrivacySnapshot.None,
-			CameraFrame: inputs.CameraFrame,
-			CameraState: inputs.CameraState,
-			CallPreview: inputs.CallPreview,
-			OutputName: controls.OutputName,
-			InputName: controls.InputName,
-			Picker: inputs.Picker,
-			ControlList: GetControlListState(inputs.ControlListKind, inputs.ControlListRows, inputs.ControlListMessage, inputs.ControlListScroll),
-			Agents: inputs.Agents,
-			ShelfThumbnail: _shelf.ThumbnailProvider,
-			ShelfScroll: Math.Clamp(inputs.ShelfScroll, 0f, Math.Max(0, inputs.ShelfItems.Count - 1)),
-			ClipboardFilter: inputs.ClipboardFilter,
-			Snippets: inputs.DemoMode == "clipboard" && inputs.Settings.Snippets.Count == 0 ? DemoCoordinator.Snippets : inputs.Settings.Snippets,
-			Extras: inputs.Extras,
-			NoticeOpen: inputs.SelectedNotice,
-			PrivacyApps: inputs.Settings.ShowPrivacyIndicator ? inputs.PrivacyApps : null,
-			Idle: GetIdleShow(inputs.Settings),
-			ShelfSelect: inputs.ShelfSelect,
-			NoticeFronts: inputs.NoticeFronts,
-			NoticeExpanded: inputs.NoticeExpanded,
-			FrameTimes: inputs.FrameTimes,
-			DownloadFraction: GetDownloadFraction(inputs.NowSeconds, inputs.DownloadsActive, inputs.TaskbarWindows),
-			Proxy: inputs.Proxy,
-			ProxyListOpen: inputs.ProxyListOpen,
-			ProxyScroll: inputs.ProxyScroll);
+		return live with
+		{
+			Shelf = inputs.ShelfItems,
+			ShelfDragOver = inputs.ShelfDragOver,
+			Clipboard = inputs.ClipboardEntries,
+			ClipboardScroll = inputs.ClipboardScroll,
+			ClipboardCurrent = inputs.ClipboardCurrent,
+			ClipboardCopied = inputs.ClipboardCopied,
+			Notices = inputs.Notices,
+			NoticesScroll = inputs.NoticesScroll,
+			ShelfTabAvailable = inputs.Settings.ShelfEnabled,
+			PhoneTabAvailable = inputs.Settings.PhoneShare,
+			CalendarStatus = GetCalendarStatus(inputs.Settings.CalendarIcsUrl),
+			Reminders = inputs.Reminders,
+			Widgets = inputs.Widgets,
+			Ticker = inputs.Ticker,
+			TickerStatus = GetTickerStatus(inputs.PriceTicker, inputs.Ticker),
+			Tiles = inputs.Tiles,
+			Phone = inputs.Phone,
+			Launcher = GetLauncherState(),
+			CameraFrame = inputs.CameraFrame,
+			CameraState = inputs.CameraState,
+			CallPreview = inputs.CallPreview,
+			OutputName = live.Controls.OutputName,
+			InputName = live.Controls.InputName,
+			Picker = inputs.Picker,
+			ControlList = GetControlListState(inputs.ControlListKind, inputs.ControlListRows, inputs.ControlListMessage, inputs.ControlListScroll),
+			ShelfThumbnail = _shelf.ThumbnailProvider,
+			ShelfScroll = Math.Clamp(inputs.ShelfScroll, 0f, Math.Max(0, inputs.ShelfItems.Count - 1)),
+			ClipboardFilter = inputs.ClipboardFilter,
+			Snippets = inputs.DemoMode == "clipboard" && inputs.Settings.Snippets.Count == 0 ? DemoCoordinator.Snippets : inputs.Settings.Snippets,
+			Extras = inputs.Extras,
+			NoticeOpen = inputs.SelectedNotice,
+			PrivacyApps = inputs.PrivacyApps,
+			ShelfSelect = inputs.ShelfSelect,
+			NoticeFronts = inputs.NoticeFronts,
+			NoticeExpanded = inputs.NoticeExpanded,
+			Proxy = inputs.Proxy,
+			ProxyListOpen = inputs.ProxyListOpen,
+			ProxyScroll = inputs.ProxyScroll
+		};
 	}
 
 	internal static IReadOnlyList<T> SnapshotItems<T>(IReadOnlyList<T> current, IReadOnlyList<T> previous) where T : class

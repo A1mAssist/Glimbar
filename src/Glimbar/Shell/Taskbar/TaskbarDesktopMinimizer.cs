@@ -58,7 +58,7 @@ internal static class TaskbarDesktopMinimizer
 		bool visible = Win32NativeApi.IsWindowVisible(window);
 		bool minimized = Win32NativeApi.IsIconic(window);
 		if (Win32NativeApi.GetWindowThreadProcessId(window, out uint ownerProcessId) == 0
-			|| ownerProcessId == 0 || ownerProcessId == (uint)Environment.ProcessId)
+			|| ownerProcessId == 0)
 		{
 			return false;
 		}

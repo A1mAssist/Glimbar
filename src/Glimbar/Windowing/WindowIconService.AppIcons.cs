@@ -11,15 +11,12 @@ internal sealed partial class WindowIconService
 {
 	internal void WarmUpInstalledAppIconsFromKeptPins()
 	{
-		if (WindowsStartPinsStore.Read() is not { Apps.Count: > 0 } kept)
-		{
-			return;
-		}
 		Thread thread = new(() =>
 		{
 			try
 			{
-				PrewarmInstalledAppIcons(kept.Apps);
+				if (WindowsStartPinsStore.Read() is { Apps.Count: > 0 } kept)
+					PrewarmInstalledAppIcons(kept.Apps);
 			}
 			catch (Exception exception)
 			{

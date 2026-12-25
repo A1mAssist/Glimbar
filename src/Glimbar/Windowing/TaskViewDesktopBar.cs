@@ -15,6 +15,7 @@ namespace Glimbar.Windowing;
 internal sealed class TaskViewDesktopBar : Grid
 {
 	private readonly WindowControlFactory _controls;
+	private readonly ControlTemplate _buttonTemplate;
 	private readonly TaskViewSession _session;
 	private readonly ScrollViewer _scroll;
 	private readonly StackPanel _strip = new() { Orientation = Orientation.Horizontal };
@@ -26,9 +27,10 @@ internal sealed class TaskViewDesktopBar : Grid
 	internal bool Editing => _editor != null;
 	internal bool CanMove { get; private set; }
 
-	internal TaskViewDesktopBar(WindowControlFactory controls, TaskViewSession session)
+	internal TaskViewDesktopBar(WindowControlFactory controls, TaskViewSession session, ControlTemplate buttonTemplate)
 	{
 		_controls = controls;
+		_buttonTemplate = buttonTemplate;
 		_session = session;
 		Height = 76;
 		VerticalAlignment = VerticalAlignment.Top;
@@ -71,7 +73,7 @@ internal sealed class TaskViewDesktopBar : Grid
 	{
 		var button = new Button { Content = _controls.CreateGlimbarIconShape(icon, 17, Theme.PrimaryTextBrush),
 			ToolTip = Translate(text), Width = 32, Height = 32, Margin = new Thickness(2, 0, 2, 0),
-			Cursor = Cursors.Hand, Template = _controls.CreateStartMenuButtonTemplate() };
+			Cursor = Cursors.Hand, Template = _buttonTemplate };
 		AutomationProperties.SetName(button, Translate(text));
 		button.Click += (_, _) => click();
 		return button;
@@ -93,7 +95,7 @@ internal sealed class TaskViewDesktopBar : Grid
 				FontSize = 14, FontWeight = FontWeights.Medium, Foreground = desktop.IsCurrent ? Theme.AccentTextBrush : Theme.PrimaryTextBrush,
 				Margin = new Thickness(11, 0, 11, 0), VerticalAlignment = VerticalAlignment.Center };
 			var select = new Button { Content = label, ToolTip = desktop.Name, Height = 34,
-				Template = _controls.CreateStartMenuButtonTemplate(), Cursor = Cursors.Hand };
+				Template = _buttonTemplate, Cursor = Cursors.Hand };
 			AutomationProperties.SetName(select, desktop.Name);
 			select.Click += (_, _) =>
 			{

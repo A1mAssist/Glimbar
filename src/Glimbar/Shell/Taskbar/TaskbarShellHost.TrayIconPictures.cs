@@ -1,14 +1,11 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using System.Windows.Media;
 using Glimbar.App;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Windowing;
-using ManagedShell.WindowsTray;
 using SkiaSharp;
 
 namespace Glimbar.Shell.Taskbar;
@@ -23,7 +20,6 @@ internal sealed partial class TaskbarShellHost
 
 		private readonly object _gate = new();
 		private readonly TrayIconPictureCache _cache = Load();
-		private readonly Dictionary<string, ImageSource> _lastLiveSources = new(StringComparer.OrdinalIgnoreCase);
 		private bool _writePending;
 		private bool _writeInProgress;
 
@@ -34,19 +30,11 @@ internal sealed partial class TaskbarShellHost
 				return _cache.Find(primaryKey, executableKey);
 		}
 
-		public void RememberLive(NotifyIcon icon, SKImage image, int processId)
+		public bool RememberLive(string key, SKImage image, string executablePath)
 		{
-			if (icon.Icon is not { } source)
-				return;
-			string key = TaskbarAppKeyParser.BuildTrayIconKey(icon.Path, icon.GUID, icon.UID);
-			if (_lastLiveSources.TryGetValue(key, out ImageSource? previous) && ReferenceEquals(previous, source))
-				return;
 			byte[]? picture = Encode(image);
 			if (picture is null)
-				return;
-			string executablePath = processId > 0 ? HiddenTrayIconResolver.GetCanonicalProcessExecutablePath(processId) : "";
-			if (executablePath.Length == 0)
-				executablePath = HiddenTrayIconResolver.NormalizeExecutablePath(icon.Path);
+				return false;
 			string? executableKey = TrayIconPictureCache.BuildExecutableKey(executablePath);
 			bool changed;
 			lock (_gate)
@@ -55,9 +43,9 @@ internal sealed partial class TaskbarShellHost
 				if (executableKey is not null && !executableKey.Equals(key, StringComparison.OrdinalIgnoreCase))
 					changed |= _cache.Put(executableKey, picture);
 			}
-			_lastLiveSources[key] = source;
 			if (changed)
 				ScheduleWrite();
+			return true;
 		}
 
 		private static byte[]? Encode(SKImage image)

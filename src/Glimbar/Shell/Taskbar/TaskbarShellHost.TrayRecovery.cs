@@ -21,6 +21,8 @@ internal sealed partial class TaskbarShellHost
 	private const uint TrayToolbarButtonCountMessage = 1048u;
 	private const uint AbortIfHung = 2u;
 	private const uint TrayToolbarProbeTimeoutMs = 250u;
+	private readonly HiddenTrayIconResolver.RejectionLog _trayRejections = new();
+	private volatile int _trayRecoveryGeneration;
 
 	private void StartTrayChecks()
 	{
@@ -219,13 +221,13 @@ internal sealed partial class TaskbarShellHost
 
 	private void StartMissingIconRecovery()
 	{
+		StopMissingIconScan();
 		_missingIconsAttempt = 0;
 		ScheduleMissingIconScan();
 	}
 
 	private void ScheduleMissingIconScan()
 	{
-		StopMissingIconScan();
 		double? delay = TrayIconExtractor.GetRetryDelaySeconds(_missingIconsAttempt);
 		if (!delay.HasValue)
 		{
@@ -238,7 +240,8 @@ internal sealed partial class TaskbarShellHost
 		};
 		_missingIconsTimer.Tick += delegate
 		{
-			StopMissingIconScan();
+			_missingIconsTimer.Stop();
+			_missingIconsTimer = null;
 			if (!_stopped && !_suspended)
 			{
 				NotificationArea? notificationArea = _notificationArea;
@@ -255,6 +258,7 @@ internal sealed partial class TaskbarShellHost
 
 	private void StopMissingIconScan()
 	{
+		_trayRecoveryGeneration++;
 		_missingIconsTimer?.Stop();
 		_missingIconsTimer = null;
 	}
@@ -265,10 +269,10 @@ internal sealed partial class TaskbarShellHost
 		{
 			ImportExplorerTrayIconsNow();
 		}
-		List<TrayLiveIcon> liveIcons = area.TrayIcons
-			.Where((NotifyIcon icon) => !_restoredTrayIcons.Contains(icon))
-			.Select(CreateLiveTrayIconSnapshot)
-			.ToList();
+		var liveIcons = new List<TrayLiveIcon>(area.TrayIcons.Count);
+		foreach (var icon in area.TrayIcons)
+			if (!_restoredTrayIcons.ContainsKey(icon)) liveIcons.Add(CreateLiveTrayIconSnapshot(icon));
+		int generation = ++_trayRecoveryGeneration;
 		IReadOnlyDictionary<string, TrayClick> clickSettings = TrayClickSettings.SettingsByIconKey;
 		ThreadPool.QueueUserWorkItem(delegate
 		{
@@ -277,10 +281,13 @@ internal sealed partial class TaskbarShellHost
 				IReadOnlyList<MissedIcon> missing = HiddenTrayIconResolver.FindMissingTrayIcons(
 					liveIcons,
 					(string iconKey) => TrayIconCache.ResolveClickBehavior(clickSettings, iconKey),
-					(string iconKey) => clickSettings.ContainsKey(iconKey));
-				if (missing.Count > 0)
+					clickSettings.ContainsKey, _trayRejections, () => generation != _trayRecoveryGeneration);
+				if (missing.Count > 0 && generation == _trayRecoveryGeneration)
 				{
-					PostToShellDispatcher(() => RestoreMissingTrayIcons(missing));
+					PostToShellDispatcher(() =>
+					{
+						if (generation == _trayRecoveryGeneration) RestoreMissingTrayIcons(missing);
+					});
 				}
 			}
 			catch (Exception exception)
@@ -311,6 +318,8 @@ internal sealed partial class TaskbarShellHost
 		{
 			return;
 		}
+		// Resolve each live owner's image path once for this dispatcher pass only.
+		var livePaths = new Dictionary<int, string>();
 		foreach (MissedIcon missed in missing)
 		{
 			TrayRecord record = missed.Record;
@@ -325,13 +334,19 @@ internal sealed partial class TaskbarShellHost
 				AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeTrayHistory(missed)}: its owner window no longer belongs to the verified process");
 				continue;
 			}
-			if (HasLiveTrayIconFor(notificationArea, missed))
+			if (!HiddenTrayIconResolver.GetCanonicalProcessExecutablePath((int)ownerProcessId).Equals(missed.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+			{
+				AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeTrayHistory(missed)}: the owner executable could not be verified again");
+				continue;
+			}
+			string key = record.Key;
+			if (HasLiveTrayIconFor(notificationArea, missed, key, livePaths))
 			{
 				AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeTrayHistory(missed)}: a live tray icon for this executable appeared before recovery");
 				continue;
 			}
 			TrayClick click = missed.Click;
-			if (!TrayIconCache.IsUsableClick(click))
+			if (!TrayIconCache.IsUsableClick(click) || TrayIconCache.ResolveClickBehavior(TrayClickSettings.SettingsByIconKey, key) != click)
 			{
 				AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeTrayHistory(missed)}: no reliable click callback is known");
 				continue;
@@ -339,26 +354,31 @@ internal sealed partial class TaskbarShellHost
 			NotifyIcon? existing = notificationArea.TrayIcons.FirstOrDefault(candidate => record.Id == Guid.Empty
 				? candidate.HWnd == window && candidate.UID == record.Number
 				: candidate.GUID == record.Id);
-			existing ??= notificationArea.TrayIcons.FirstOrDefault(candidate => _restoredTrayIcons.Contains(candidate)
+			existing ??= notificationArea.TrayIcons.FirstOrDefault(candidate => _restoredTrayIcons.ContainsKey(candidate)
 				&& string.Equals(candidate.Path, missed.ExecutablePath, StringComparison.OrdinalIgnoreCase));
-			if (existing != null && !_restoredTrayIcons.Contains(existing))
+			if (existing != null && !_restoredTrayIcons.ContainsKey(existing))
 			{
 				AppLogger.Log($"Taskbar: not restoring remembered tray icon {DescribeTrayHistory(missed)}: a live tray item already owns that identity");
 				continue;
 			}
-			BitmapFrame? bitmapFrame = DecodeRestoredTrayIcon(record, missed.ExecutablePath, out string iconSource);
+			byte[]? kept = _trayIconPictures.Find(key, missed.ExecutablePath);
+			if (existing != null && existing.HWnd == window && existing.UID == record.Number && existing.GUID == record.Id &&
+				existing.Path == missed.ExecutablePath && existing.Title == record.Tip && existing.CallbackMessage == click.Message &&
+				existing.Version == click.Version && _restoredTrayIcons[existing].AsSpan().SequenceEqual(kept ?? record.Picture)) continue;
+			BitmapFrame? bitmapFrame = DecodeRestoredTrayIcon(record, kept, out string iconSource);
 			if (bitmapFrame != null)
 			{
+				byte[] picture = iconSource == "cache" ? kept! : record.Picture!;
 				string guid = record.Id == Guid.Empty ? "none" : record.Id.ToString("D");
 				if (existing != null)
 				{
-					ApplyRestoredTrayIcon(existing, window, record, click, missed.ExecutablePath, bitmapFrame);
+					ApplyRestoredTrayIcon(existing, window, record, click, missed.ExecutablePath, bitmapFrame, picture);
 					AppLogger.Log($"Taskbar: the tray icon of {GetDisplayFileName(missed.ExecutablePath)} was refreshed from Windows' tray history (path={missed.ExecutablePath}, UID={record.Number}, GUID={guid}, snapshot=yes, icon={iconSource}, callback=0x{click.Message:X})");
 				}
 				else
 				{
 					NotifyIcon icon = new NotifyIcon(notificationArea, window);
-					ApplyRestoredTrayIcon(icon, window, record, click, missed.ExecutablePath, bitmapFrame);
+					ApplyRestoredTrayIcon(icon, window, record, click, missed.ExecutablePath, bitmapFrame, picture);
 					AppLogger.Log($"Taskbar: the tray icon of {GetDisplayFileName(missed.ExecutablePath)} was in Windows' tray only; restored with clicks (path={missed.ExecutablePath}, UID={record.Number}, GUID={guid}, snapshot=yes, icon={iconSource}, callback=0x{click.Message:X}, historyRecords={missed.Candidate.HistoryRecordCount}, deduplicated={missed.Candidate.HistoryRecordCount > 1})");
 					notificationArea.TrayIcons.Add(icon);
 				}
@@ -366,7 +386,7 @@ internal sealed partial class TaskbarShellHost
 		}
 	}
 
-	private void ApplyRestoredTrayIcon(NotifyIcon icon, nint window, TrayRecord record, TrayClick click, string executablePath, BitmapFrame bitmapFrame)
+	private void ApplyRestoredTrayIcon(NotifyIcon icon, nint window, TrayRecord record, TrayClick click, string executablePath, BitmapFrame bitmapFrame, byte[] picture)
 	{
 		icon.HWnd = window;
 		icon.UID = record.Number;
@@ -376,15 +396,14 @@ internal sealed partial class TaskbarShellHost
 		icon.Path = executablePath;
 		icon.CallbackMessage = click.Message;
 		icon.Version = click.Version;
-		_restoredTrayIcons.Add(icon);
+		_restoredTrayIcons[icon] = picture;
 	}
 
-	private bool HasLiveTrayIconFor(NotificationArea area, MissedIcon missed)
+	private bool HasLiveTrayIconFor(NotificationArea area, MissedIcon missed, string recordKey, Dictionary<int, string> livePaths)
 	{
-		string recordKey = missed.Record.Key;
 		foreach (NotifyIcon icon in area.TrayIcons)
 		{
-			if (_restoredTrayIcons.Contains(icon))
+			if (_restoredTrayIcons.ContainsKey(icon))
 			{
 				continue;
 			}
@@ -399,7 +418,7 @@ internal sealed partial class TaskbarShellHost
 			{
 				return true;
 			}
-			if (TaskbarAppKeyParser.BuildTrayIconKey(icon.Path, icon.GUID, icon.UID).Equals(recordKey, StringComparison.OrdinalIgnoreCase))
+			if (GetTrayEntry(icon).Key.Equals(recordKey, StringComparison.OrdinalIgnoreCase))
 			{
 				return true;
 			}
@@ -412,7 +431,8 @@ internal sealed partial class TaskbarShellHost
 					return true;
 				}
 			}
-			string executablePath = processId > 0 ? HiddenTrayIconResolver.GetCanonicalProcessExecutablePath(processId) : "";
+			if (!livePaths.TryGetValue(processId, out string? executablePath))
+				livePaths[processId] = executablePath = processId > 0 ? HiddenTrayIconResolver.GetCanonicalProcessExecutablePath(processId) : "";
 			if (executablePath.Length == 0)
 			{
 				executablePath = HiddenTrayIconResolver.NormalizeExecutablePath(icon.Path);
@@ -434,7 +454,7 @@ internal sealed partial class TaskbarShellHost
 		Dictionary<string, nint>? liveWindowsByPath = null;
 		foreach (NotifyIcon icon in area.TrayIcons)
 		{
-			if (_restoredTrayIcons.Contains(icon))
+			if (_restoredTrayIcons.ContainsKey(icon))
 			{
 				continue;
 			}
@@ -449,7 +469,7 @@ internal sealed partial class TaskbarShellHost
 			return;
 		}
 		List<NotifyIcon>? superseded = null;
-		foreach (NotifyIcon restored in _restoredTrayIcons)
+		foreach (NotifyIcon restored in _restoredTrayIcons.Keys)
 		{
 			string executablePath = HiddenTrayIconResolver.NormalizeExecutablePath(restored.Path);
 			if (executablePath.Length > 0 && liveWindowsByPath.ContainsKey(executablePath))
@@ -490,9 +510,8 @@ internal sealed partial class TaskbarShellHost
 		return $"\"{missed.ExecutablePath}\" (UID={record.Number}, GUID={guid}, snapshot={(record.Picture is { Length: > 0 } ? "yes" : "no")}, historyRecords={missed.Candidate.HistoryRecordCount}, deduplicated={missed.Candidate.HistoryRecordCount > 1})";
 	}
 
-	private BitmapFrame? DecodeRestoredTrayIcon(TrayRecord record, string executablePath, out string iconSource)
+	private static BitmapFrame? DecodeRestoredTrayIcon(TrayRecord record, byte[]? kept, out string iconSource)
 	{
-		byte[]? kept = _trayIconPictures.Find(record.Key, executablePath);
 		if (kept != null)
 		{
 			BitmapFrame? cached = DecodeTrayPicture(kept, "Glimbar's kept picture of " + record.ProcessName + "'s tray icon could not be read");
@@ -531,6 +550,7 @@ internal sealed partial class TaskbarShellHost
 		_reconcilingTray = true;
 		try
 		{
+			DropRestoredIconsReplacedByLive(_notificationArea);
 			for (int index = 0; index < _notificationArea.TrayIcons.Count;)
 			{
 				NotifyIcon notifyIcon = _notificationArea.TrayIcons[index];

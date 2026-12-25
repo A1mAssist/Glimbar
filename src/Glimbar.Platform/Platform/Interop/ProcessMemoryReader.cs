@@ -26,6 +26,17 @@ internal static class ProcessMemoryReader
 	}
 
 	public static readonly bool DebugEnabled = Environment.GetEnvironmentVariable("GLIMBAR_MEM_DEBUG") == "1";
+	public static readonly bool IsLowEndHardware = Environment.GetEnvironmentVariable("GLIMBAR_LOW_END") == "1" ||
+		Glimbar.Core.Media.Lyrics.HardwareCapabilityGate.IsAllowed(Environment.ProcessorCount, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
+
+	public static bool IsUnderPressure()
+	{
+		var status = new MemoryStatusEx { Size = (uint)Marshal.SizeOf<MemoryStatusEx>() };
+		return Win32NativeApi.GlobalMemoryStatusEx(ref status) && HasLowHeadroom(status);
+	}
+
+	internal static bool HasLowHeadroom(MemoryStatusEx status) =>
+		status.TotalPhysicalBytes > 0 && (status.MemoryLoadPercent >= 90 || status.AvailablePhysicalBytes <= 512UL * 1024 * 1024);
 
 	internal static bool TryRead(nint process, out ProcessMemoryCountersEx2 counters)
 	{

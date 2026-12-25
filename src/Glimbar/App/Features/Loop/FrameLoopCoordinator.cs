@@ -27,7 +27,6 @@ using Glimbar.App.Features.Settings;
 using Glimbar.App.Features.Shelf;
 using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Features.Tray;
-using Glimbar.App.Features.Wallpaper;
 using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Media.Lyrics;
@@ -92,7 +91,6 @@ internal sealed class FrameLoopCoordinator
 	private readonly TaskbarLayoutCoordinator _taskbarLayout;
 	private readonly TaskbarOverlayCoordinator _taskbarOverlays;
 	private readonly TrayCoordinator _tray;
-	private readonly WallpaperCoordinator _wallpaper;
 	private readonly WidgetCoordinator _widgets;
 
 	private readonly ConcurrentQueue<Action> _pendingUiActions = new ConcurrentQueue<Action>();
@@ -168,7 +166,6 @@ internal sealed class FrameLoopCoordinator
 		TaskbarLayoutCoordinator taskbarLayout,
 		TaskbarOverlayCoordinator taskbarOverlays,
 		TrayCoordinator tray,
-		WallpaperCoordinator wallpaper,
 		WidgetCoordinator widgets)
 	{
 		_settingsStore = settingsStore;
@@ -214,7 +211,6 @@ internal sealed class FrameLoopCoordinator
 		_taskbarLayout = taskbarLayout;
 		_taskbarOverlays = taskbarOverlays;
 		_tray = tray;
-		_wallpaper = wallpaper;
 		_widgets = widgets;
 	}
 
@@ -273,7 +269,7 @@ internal sealed class FrameLoopCoordinator
 				bool redrawAll = _redraw.Consume();
 				bool visibleIsland = HasVisibleIslandWindow();
 				bool activeTaskbar = _taskbarOverlays.NeedsTaskbarOverlayFrame(now);
-				bool activeRing = _altTabRing.IsVisible || _altTabRing.NeedsAnimationFrame || _altTabRing.HasPendingKeys;
+				bool activeRing = _altTabRing.IsVisible || _altTabRing.NeedsAnimationFrame || _altTabRing.HasPendingInput;
 				bool activeSnow = _desktopSnow.IsAnimating ||
 					(_desktopSnow.ShouldRun() && !_islandWindows[0].PanelController.ReduceMotion);
 				bool active = redrawAll || visibleIsland || activeTaskbar || activeRing || activeSnow || _display.ChromaActive;
@@ -361,22 +357,21 @@ internal sealed class FrameLoopCoordinator
 				float elapsed = (float)Stopwatch.GetElapsedTime(previousFrame, timestamp).TotalSeconds;
 				previousFrame = timestamp;
 				bool battery = _display.IsOnBatteryPower();
-				bool islandAnimating = refreshIsland && visibleIsland && AdvanceIslandAnimations(elapsed, battery);
+				bool islandAnimating = refreshIsland && visibleIsland && AdvanceIslandAnimations(elapsed);
 				diagnostics.WorkPhase(5);
 				if (_taskbarOverlays.HasTaskbarOverlayWork(now))
 					_taskbarOverlays.TickTaskbarFrame(now, elapsed, refreshLayout, _display.HasForegroundFullscreenContent(), ref nearby, diagnostics);
 				bool animating = islandAnimating | _taskbarOverlays.NeedsTaskbarAnimationFrame();
 				_altTabRing.Tick(now, elapsed, _loopForegroundWindow);
 				_graphicsRecovery.TickGraphicsAdapterWatcher(now);
-				animating |= _altTabRing.NeedsAnimationFrame;
 				if (!refreshIsland && visibleIsland && HasImmediateIslandWork())
 					refreshIsland = true;
 				diagnostics.WorkPhase(10);
 				_memory.LogMemoryGrowth("the models, input and bar");
 				bool statsVisible = refreshIsland && SynchronizeFrameContent(now, diagnostics, maintenanceInvalidated);
 				diagnostics.WorkPhase(11);
-				if (refreshIsland)
-					_wallpaper.LogStartupOnce(now);
+				if (refreshIsland && !_hasRenderedIsland)
+					StartupProfiler.RecordMilestoneOnce("the first frames are about to be drawn");
 				diagnostics.WorkPhase(12);
 
 				if (refreshIsland || desktopWidgetsConfigured)
@@ -394,6 +389,7 @@ internal sealed class FrameLoopCoordinator
 				diagnostics.WorkPhase(15);
 				_memory.LogMemoryGrowth("the bar's frame");
 				bool drewRing = _altTabRing.TryRenderFrame();
+				animating |= _altTabRing.NeedsAnimationFrame;
 				diagnostics.EndPass(drewIsland, drewTaskbar, drewRing);
 				diagnostics.WorkPhase(16);
 				_memory.LogMemoryGrowth("the ring's frame");
@@ -457,18 +453,7 @@ internal sealed class FrameLoopCoordinator
 			catch (Exception error) { AppLogger.Log("Loop work: " + error); }
 		}
 
-		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
-		if (_display.DisplayRebuildPending && now >= _display.DisplayRebuildAt)
-		{
-			_display.DisplayRebuildPending = false;
-			_display.RebuildIslandLayout(true);
-			_display.MonitorRecheckAt = _uptimeStopwatch.Elapsed.TotalSeconds + 1.5;
-		}
-		else if (_display.MonitorRecheckAt >= 0 && now >= _display.MonitorRecheckAt)
-		{
-			_display.MonitorRecheckAt = -1;
-			_display.CheckPrimaryMonitorBounds();
-		}
+		_display.TickDisplayChanges(_uptimeStopwatch.Elapsed.TotalSeconds);
 		_audio.ProcessPendingAudioChanges();
 		_media.TickSession();
 	}
@@ -493,7 +478,6 @@ internal sealed class FrameLoopCoordinator
 		_capture.RefreshScreenshotSession();
 		int shelfRows = _shelf.RowCount;
 		bool nearby = false, open = false;
-		IslandWindow? warmUpTarget = null;
 		bool refreshLayout = now >= _nextLayoutRefreshAt;
 		if (refreshLayout)
 		{
@@ -520,8 +504,6 @@ internal sealed class FrameLoopCoordinator
 				{
 					window.UpdatePointer(now, out bool pointerNearby, _loopCursorValid, _loopCursor, _loopLeftDown, _loopCursorVisible, windowDragged);
 					nearby |= pointerNearby;
-					if (pointerNearby || window.IsOpen)
-						warmUpTarget ??= window;
 					open |= window.IsOpen;
 					if (window.IsOpen)
 						_onboarding.MarkCardOpenedDuringOnboarding();
@@ -531,7 +513,6 @@ internal sealed class FrameLoopCoordinator
 		}
 		UpdatePointerWakeRegions();
 		_cardWarmUp.WarmUpCardPanels(now, nearby, open);
-		_cardWarmUp.WarmUpSingleCardPanel(now, warmUpTarget);
 		bool fullscreen = false;
 		foreach (IslandWindow window in _islandWindows)
 		{
@@ -619,15 +600,13 @@ internal sealed class FrameLoopCoordinator
 		return remaining;
 	}
 
-	private bool AdvanceIslandAnimations(float elapsed, bool battery)
+	private bool AdvanceIslandAnimations(float elapsed)
 	{
 		bool animating = false;
 		foreach (var window in _islandWindows)
 		{
 			if (window.IsHidden)
 				continue;
-			int steps = PerformanceProfile.GetFrameStepCount(_settings.Motion, window.RefreshRate, battery, window.IsFullscreenOrGame);
-			window.CompositionRenderer.SyncInterval = window.ScrollPhysics.GetSubsteps(steps);
 			window.AdvanceAnimations(elapsed);
 			if (window.IsHidden)
 				continue;
@@ -689,9 +668,16 @@ internal sealed class FrameLoopCoordinator
 			panelFrame.EnsureContent();
 			long start = Stopwatch.GetTimestamp();
 			bool animating = window.PanelController.IsAnimating || window.Renderer.NeedsRedraw;
+			bool wasSlow = window.ScrollPhysics.IsThrottled();
+			int steps = PerformanceProfile.GetFrameStepCount(_settings.Motion, window.RefreshRate, battery, window.IsFullscreenOrGame);
+			window.CompositionRenderer.SyncInterval = window.ScrollPhysics.GetSubsteps(steps, now, animating);
 			_memory.LogMemoryGrowth("before the island's frame");
 			panelFrame.Present(window, media, _media.Artwork, hud, clock);
 			_memory.LogMemoryGrowth("the island's frame");
+			if ((animating || window.Renderer.NeedsAnimationFrame) && now > 10 && !_altTabRing.IsVisible)
+				ObserveFrameRate(window, now, steps, animating, wasSlow);
+			else if (wasSlow && !window.ScrollPhysics.IsThrottled())
+				AppLogger.Log("Frames: resuming at full rate after idle");
 			if (window.CompositionRenderer.LastFrameSkipped)
 			{
 				skipped = true;
@@ -699,10 +685,7 @@ internal sealed class FrameLoopCoordinator
 				diagnostics.RecordSkippedFrame();
 				continue;
 			}
-			double frameMs = window.CompositionRenderer.GetTotalRenderMilliseconds();
 			diagnostics.RecordDrawTime(start);
-			if ((animating || window.Renderer.NeedsAnimationFrame) && now > 10 && !_altTabRing.IsVisible)
-				ObserveFrameRate(window, frameMs, battery);
 			_hasRenderedIsland = true;
 			StartupProfiler.RecordMilestoneOnce("the island's first frame");
 			if (window == _islandWindows[0])
@@ -716,16 +699,17 @@ internal sealed class FrameLoopCoordinator
 		return (visible, drew, skipped);
 	}
 
-	private void ObserveFrameRate(IslandWindow window, double frameMs, bool battery)
+	private void ObserveFrameRate(IslandWindow window, double now, int steps, bool animating, bool wasSlow)
 	{
 		var physics = window.ScrollPhysics;
-		bool wasSlow = physics.IsThrottled();
-		int steps = PerformanceProfile.GetFrameStepCount(_settings.Motion, window.RefreshRate, battery, window.IsFullscreenOrGame);
-		physics.ObserveFrame(frameMs, window.RefreshRate, steps);
+		double frameMs = window.CompositionRenderer.FrameWorkMs;
+		double budgetMs = PerformanceProfile.GetFrameBudgetMs(_settings.Motion, window.RefreshRate, steps,
+			window.IsFullscreenOrGame, animating);
+		physics.ObserveFrame(frameMs, budgetMs, now, window.CompositionRenderer.LastFrameSkipped);
 		if (physics.IsThrottled() == wasSlow)
 			return;
 		AppLogger.Log(physics.IsThrottled()
-			? $"Frames run slow ({frameMs:0.0} ms): drawing at half rate to stay even"
+			? $"Frames over budget (last: {frameMs:0.0} ms, budget {budgetMs:0.0} ms, skipped={window.CompositionRenderer.LastFrameSkipped}): reducing rate"
 			: physics.IsFullRateTrialActive() ? "Frames: trying full rate again" : "Frames are quick again: full rate");
 	}
 

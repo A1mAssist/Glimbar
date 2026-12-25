@@ -42,7 +42,6 @@ internal sealed partial class TaskbarShellHost
 	private long _refreshDueAt = long.MaxValue;
 	private bool _badgeDirty = true;
 	private static readonly IReadOnlyDictionary<string, AppBadge> EmptyAppBadges = new Dictionary<string, AppBadge>();
-	private readonly Dictionary<nint, (string Key, int ProcessId)> _trayProcessIds = new();
 
 	private void OnTaskbarCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
 	{
@@ -53,11 +52,46 @@ internal sealed partial class TaskbarShellHost
 		if (_notificationArea != null && ReferenceEquals(sender, _notificationArea.TrayIcons))
 		{
 			_trayDirty = true;
-			_reconcileTrayDue = true;
+			if (!_reconcilingTray) _reconcileTrayDue = true;
+			// A burst of NIM_ADD messages shouldn't rescan every application window for each icon.
+			if (e.Action == NotifyCollectionChangedAction.Reset)
+			{
+				_restoredTrayIcons.Clear();
+				_trayReregisterTimes.Clear();
+				_unknownTrayProcesses.Clear();
+				UpdateSubscriptions();
+			}
+			else if (e.Action != NotifyCollectionChangedAction.Move)
+			{
+				if (e.OldItems != null)
+					foreach (NotifyIcon removed in e.OldItems)
+					{
+						_restoredTrayIcons.Remove(removed);
+						_trayReregisterTimes.Remove(removed.HWnd);
+						_unknownTrayProcesses.Remove(removed.HWnd);
+						if (_observedItems.Remove(removed)) removed.PropertyChanged -= OnItemPropertyChanged;
+					}
+				if (e.NewItems != null)
+					foreach (NotifyIcon added in e.NewItems)
+						if (_observedItems.Add(added)) added.PropertyChanged += OnItemPropertyChanged;
+			}
+			ScheduleShellRefresh();
+			return;
 		}
-		else if (ShellTasks != null && ReferenceEquals(sender, ShellTasks.GroupedWindows))
+		if (ShellTasks != null && ReferenceEquals(sender, ShellTasks.GroupedWindows))
 		{
 			_windowsDirty = true;
+			if (e.Action == NotifyCollectionChangedAction.Reset)
+			{
+				_windowTitles.Clear();
+				_processAppIds.Clear();
+			}
+			else if (e.OldItems != null && e.Action != NotifyCollectionChangedAction.Move)
+				foreach (ApplicationWindow old in e.OldItems)
+				{
+					_windowTitles.Remove(old.Handle);
+					if (old.ProcId is uint id) _processAppIds.Remove(id);
+				}
 		}
 		else
 		{
@@ -288,8 +322,7 @@ internal sealed partial class TaskbarShellHost
 		{
 			return;
 		}
-		QueuePinnedIcons();
-		loadingChanged = previous.AllIconsLoading != !_pinsReceived || previous.IconsLoading.Count != _pendingIcons.GetEntryCount();
+		if (windowsScanned || pinsChanged || iconsChanged || pendingIconWork) QueuePinnedIcons();
 		IReadOnlyList<TaskWindow> windows;
 		IReadOnlyDictionary<nint, SKImage> badges;
 		if (windowsScanned)
@@ -319,6 +352,7 @@ internal sealed partial class TaskbarShellHost
 		{
 			appBadges = previous.AppBadges ?? EmptyAppBadges;
 		}
+		trayScanned |= _trayDirty;
 		IReadOnlyList<TrayIconState> tray = trayScanned
 			? (_notificationArea == null ? Array.Empty<TrayIconState>() : ReadTrayIcons(_notificationArea))
 			: previous.Tray;
@@ -328,22 +362,31 @@ internal sealed partial class TaskbarShellHost
 		}
 		iconsChanged = _publishedIconVersion != _iconVersion;
 		pinsChanged = _publishedPins != _pinnedApps;
-		loadingChanged = previous.AllIconsLoading != !_pinsReceived || previous.IconsLoading.Count != _pendingIcons.GetEntryCount();
-		if (windowsScanned && !previous.Windows.SequenceEqual(windows) || trayScanned && !previous.Tray.SequenceEqual(tray)
-			|| iconsChanged || pinsChanged || loadingChanged || !HaveSameWindowBadges(previous.Badges ?? EmptyWindowBadges, badges)
-			|| !HaveSameAppBadges(previous.AppBadges, appBadges))
+		loadingChanged = previous.AllIconsLoading != !_pinsReceived || previous.IconsLoading.Count != _pendingIcons.GetEntryCount()
+			|| (_pendingIcons.GetEntryCount() > 0 && !previous.IconsLoading.SetEquals(_pendingIcons.Keys));
+		if (windowsScanned && previous.Windows.SequenceEqual(windows)) windows = previous.Windows;
+		if (trayScanned && previous.Tray.SequenceEqual(tray)) tray = previous.Tray;
+		bool badgesChanged = !HaveSameEntries(previous.Badges, badges);
+		bool appBadgesChanged = !HaveSameEntries(previous.AppBadges, appBadges);
+		if (!ReferenceEquals(previous.Windows, windows) || !ReferenceEquals(previous.Tray, tray)
+			|| iconsChanged || pinsChanged || loadingChanged || badgesChanged || appBadgesChanged)
 		{
 			_publishedPins = _pinnedApps;
 			_publishedIconVersion = _iconVersion;
 			IReadOnlyDictionary<string, SKImage> icons = iconsChanged || ReferenceEquals(previous, ShellState.Empty)
-				? CopyLoadedIcons(_icons) : previous.AppIcons;
+				? CopyLoadedIcons(_icons, _pendingIcons, previous.AppIcons) : previous.AppIcons;
 			IReadOnlyDictionary<string, SKImage>? largeIcons = iconsChanged || ReferenceEquals(previous, ShellState.Empty)
-				? CopyLoadedIcons(_largeIcons) : previous.LargeIcons;
-			IReadOnlyDictionary<string, RunningApp> running = windowsScanned || iconsChanged || pinsChanged || ReferenceEquals(previous, ShellState.Empty)
-				? (ShellTasks == null ? new Dictionary<string, RunningApp>() : ReadRunningApps(ShellTasks)) : previous.Running;
+				? CopyLoadedIcons(_largeIcons, _pendingLargeIcons, previous.LargeIcons) : previous.LargeIcons;
+			var running = previous.Running;
+			if (windowsScanned && ShellTasks != null)
+			{
+				var current = ReadRunningApps(ShellTasks);
+				if (!HaveSameEntries(running, current)) running = current;
+			}
 			IReadOnlySet<string> loading = _pendingIcons.GetEntryCount() == 0 ? ShellState.EmptyIconKeys
 				: (!loadingChanged && previous.IconsLoading.Count > 0 ? previous.IconsLoading : _pendingIcons.Keys.ToHashSet());
-			_state = new ShellState(windows, tray, icons, running, loading, !_pinsReceived, badges, largeIcons, appBadges);
+			_state = new ShellState(windows, tray, icons, running, loading, !_pinsReceived,
+				badgesChanged ? badges : previous.Badges, largeIcons, appBadgesChanged ? appBadges : previous.AppBadges);
 			ShellStateChanged?.Invoke();
 		}
 		if (_pendingIcons.GetEntryCount() > 0)
@@ -522,27 +565,15 @@ internal sealed partial class TaskbarShellHost
 		return badges ?? EmptyWindowBadges;
 	}
 
-	private static bool HaveSameWindowBadges(IReadOnlyDictionary<nint, SKImage> previous, IReadOnlyDictionary<nint, SKImage> current)
+	private static bool HaveSameEntries<TKey, TValue>(IReadOnlyDictionary<TKey, TValue>? previous, IReadOnlyDictionary<TKey, TValue> current)
+		where TKey : notnull
 	{
-		if (previous.Count == current.Count)
-		{
-			return previous.All((KeyValuePair<nint, SKImage> pair) => current.TryGetValue(pair.Key, out SKImage? value) && pair.Value == value);
-		}
-		return false;
-	}
-
-	private static bool HaveSameAppBadges(IReadOnlyDictionary<string, AppBadge>? previous, IReadOnlyDictionary<string, AppBadge> current)
-	{
-		if (previous == current)
-		{
-			return true;
-		}
-		if (previous == null)
-		{
-			return current.Count == 0;
-		}
-		return previous.Count == current.Count
-			&& previous.All(pair => current.TryGetValue(pair.Key, out var value) && value == pair.Value);
+		if (ReferenceEquals(previous, current)) return true;
+		if (previous == null) return current.Count == 0;
+		if (previous.Count != current.Count) return false;
+		foreach (var (key, value) in previous)
+			if (!current.TryGetValue(key, out var next) || !EqualityComparer<TValue>.Default.Equals(value, next)) return false;
+		return true;
 	}
 
 	private static string GetDisplayFileName(string? path)
@@ -563,9 +594,57 @@ internal sealed partial class TaskbarShellHost
 	[DllImport("user32.dll", EntryPoint = "GetDpiForSystem")]
 	private static extern uint GetDpiForSystem();
 
+	// ManagedShell can update an existing NotifyIcon in place. The preference key and callback ID
+	// have different lifetimes; re-check all their inputs before reusing either one.
+	internal sealed class TrayEntry(nint window, uint uid, Guid guid, string? path)
+	{
+		internal readonly string Key = TaskbarAppKeyParser.BuildTrayIconKey(path, guid, uid);
+		internal readonly string Id = guid == Guid.Empty ? $"{(long)window:x}:{uid}" : guid.ToString();
+		private readonly string? _programKey = TaskbarAppKeyParser.BuildProgramKey(path);
+		private TrayIconState? _state;
+		private SKImage? _source;
+		private int _owner;
+		private string _executablePath = "";
+		internal bool PictureSaved;
+		internal (int Width, bool Visible)? Diagnostic;
+
+		internal bool Matches(nint hwnd, uint number, Guid id, string? program) =>
+			window == hwnd && uid == number && guid == id && path == program;
+
+		internal bool Visible(IReadOnlySet<string> keys) => TaskbarAppKeyParser.IsTrayIconVisible(keys, Key, _programKey);
+
+		internal string ResolvePath(SKImage source, int processId)
+		{
+			if (_owner != processId || !ReferenceEquals(source, _source))
+			{
+				_owner = processId;
+				_source = source;
+				PictureSaved = false;
+				_executablePath = processId > 0 ? HiddenTrayIconResolver.GetCanonicalProcessExecutablePath(processId) : "";
+			}
+			return _executablePath;
+		}
+
+		internal TrayIconState State(string? title, SKImage? image, bool visible, int processId)
+		{
+			string name = TrayIconTitleResolver.Resolve(title, path);
+			if (_state is { } current && current.Title == name && ReferenceEquals(image, current.Icon)
+				&& current.Shown == visible && current.ProcessId == processId) return current;
+			return _state = new TrayIconState(Id, name, image, visible, processId) { PreferenceKey = Key };
+		}
+	}
+
+	private TrayEntry GetTrayEntry(NotifyIcon icon)
+	{
+		if (_trayEntries.TryGetValue(icon, out var entry) && entry.Matches(icon.HWnd, icon.UID, icon.GUID, icon.Path))
+			return entry;
+		entry = new TrayEntry(icon.HWnd, icon.UID, icon.GUID, icon.Path);
+		_trayEntries.AddOrUpdate(icon, entry);
+		return entry;
+	}
+
 	private List<TrayIconState> ReadTrayIcons(NotificationArea area)
 	{
-		DropRestoredIconsReplacedByLive(area);
 		List<TrayIconState> icons = new List<TrayIconState>(area.TrayIcons.Count);
 		foreach (NotifyIcon trayIcon in area.TrayIcons)
 		{
@@ -573,54 +652,38 @@ internal sealed partial class TaskbarShellHost
 			{
 				continue;
 			}
-			string key = TaskbarAppKeyParser.BuildTrayIconKey(trayIcon.Path, trayIcon.GUID, trayIcon.UID);
-			TrayClickSettings.SaveClickBehavior(trayIcon, key);
-			bool visible = TaskbarAppKeyParser.IsTrayIconVisible(_trayVisibility.VisibleKeys, trayIcon.Path, trayIcon.GUID, trayIcon.UID);
+			TrayEntry entry = GetTrayEntry(trayIcon);
+			TrayClickSettings.SaveClickBehavior(trayIcon, entry.Key);
+			bool visible = entry.Visible(_trayVisibility.VisibleKeys);
 			SKImage? liveImage = GetBitmapImage(trayIcon.Icon);
-			if (TaskbarActivator.LoopDebugEnabled && liveImage != null && HasTrayDiagnosticChanged(GetTrayIconId(trayIcon), liveImage.Width + "|" + visible))
+			if (TaskbarActivator.LoopDebugEnabled && liveImage != null && entry.Diagnostic != (liveImage.Width, visible))
 			{
-				AppLogger.Log($"Taskbar: tray icon '{trayIcon.Title}' ({Path.GetFileName(trayIcon.Path ?? "")}) is {liveImage.Width}x{liveImage.Height} px, {key}, {(visible ? "on the bar" : "behind the arrow")}");
+				entry.Diagnostic = (liveImage.Width, visible);
+				AppLogger.Log($"Taskbar: tray icon '{trayIcon.Title}' ({Path.GetFileName(trayIcon.Path ?? "")}) is {liveImage.Width}x{liveImage.Height} px, {entry.Key}, {(visible ? "on the bar" : "behind the arrow")}");
 			}
 			else if (liveImage != null)
 			{
-				if (_loggedTraySizes.Add($"{trayIcon.Path}|{liveImage.Width}x{liveImage.Height}") && _loggedTraySizes.Count <= MaxTraySizeLogs)
+				if (_loggedTraySizes.Count < MaxTraySizeLogs && _loggedTraySizes.Add((trayIcon.Path, liveImage.Width, liveImage.Height)))
 				{
 					AppLogger.Log($"Taskbar: the tray icon of {GetDisplayFileName(trayIcon.Path)} comes at {liveImage.Width}x{liveImage.Height} px (system scale {GetSystemScalePercent()} %)");
 				}
 			}
-			int trayProcessId;
-			if (!_trayProcessIds.TryGetValue(trayIcon.HWnd, out var cachedProcess) || cachedProcess.Key != key)
-			{
-				if (_trayProcessIds.Count >= 128)
-				{
-					_trayProcessIds.Clear();
-				}
-				Win32NativeApi.GetWindowThreadProcessId(trayIcon.HWnd, out uint processId);
-				trayProcessId = (int)processId;
-				_trayProcessIds[trayIcon.HWnd] = (key, trayProcessId);
-			}
-			else
-			{
-				trayProcessId = cachedProcess.ProcessId;
-			}
+			Win32NativeApi.GetWindowThreadProcessId(trayIcon.HWnd, out uint processId);
+			int trayProcessId = (int)processId;
 			// Keep the actual tray picture for recovery; the display may use matching high-resolution artwork.
-			SKImage? artwork = liveImage == null ? null : ResolveTrayArtwork(liveImage, trayProcessId);
-			if (liveImage != null && !_restoredTrayIcons.Contains(trayIcon))
-				_trayIconPictures.RememberLive(trayIcon, liveImage, trayProcessId);
-			icons.Add(new TrayIconState(GetTrayIconId(trayIcon), TrayIconTitleResolver.Resolve(trayIcon.Title, trayIcon.Path), artwork, visible, trayProcessId) { PreferenceKey = key });
+			SKImage? artwork = null;
+			if (liveImage != null)
+			{
+				string executable = entry.ResolvePath(liveImage, trayProcessId);
+				artwork = ResolveTrayArtwork(liveImage, executable);
+				if (!entry.PictureSaved && !_restoredTrayIcons.ContainsKey(trayIcon))
+					entry.PictureSaved = _trayIconPictures.RememberLive(entry.Key, liveImage,
+						executable.Length > 0 ? executable : HiddenTrayIconResolver.NormalizeExecutablePath(trayIcon.Path));
+			}
+			icons.Add(entry.State(trayIcon.Title, artwork, visible, trayProcessId));
 		}
 		TrayIconVisibilityReader.SortByWindowsOrder(icons, _trayVisibility.OrderByKey, static icon => icon.PreferenceKey);
 		return icons;
-	}
-
-	private bool HasTrayDiagnosticChanged(string iconId, string diagnostic)
-	{
-		if (_trayDiagnostics.TryGetValue(iconId, out string? value) && value == diagnostic)
-		{
-			return false;
-		}
-		_trayDiagnostics[iconId] = diagnostic;
-		return true;
 	}
 
 	private SKImage? GetBitmapImage(ImageSource? imageSource)
@@ -676,7 +739,7 @@ internal sealed partial class TaskbarShellHost
 		{
 			return;
 		}
-		HashSet<INotifyPropertyChanged> current = new HashSet<INotifyPropertyChanged>();
+		HashSet<INotifyPropertyChanged> current = new(ReferenceEqualityComparer.Instance);
 		if (ShellTasks != null)
 		{
 			foreach (object groupedWindow in ShellTasks.GroupedWindows)
@@ -719,6 +782,8 @@ internal sealed partial class TaskbarShellHost
 			item.PropertyChanged -= OnItemPropertyChanged;
 		}
 		_observedItems.Clear();
+		_windowTitles.Clear();
+		_processAppIds.Clear();
 		_changeTimer?.Stop();
 		_changeRefreshGate.Cancel();
 	}
@@ -728,6 +793,8 @@ internal sealed partial class TaskbarShellHost
 		if (sender is NotifyIcon)
 		{
 			_trayDirty = true;
+			if (e.PropertyName is null or "" or nameof(NotifyIcon.HWnd) or nameof(NotifyIcon.Path) or nameof(NotifyIcon.GUID) or nameof(NotifyIcon.UID))
+				_reconcileTrayDue = true;
 		}
 		else if (sender is ApplicationWindow)
 		{

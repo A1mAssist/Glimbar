@@ -41,23 +41,8 @@ internal sealed class DdcBrightnessController : IDisposable
 
 	private const int _retryDelayMs = 60;
 
-	public int GetMonitorCount()
-	{
-		lock (_syncRoot)
-		{
-			return _monitors.Count;
-		}
-	}
-
-	public IReadOnlyList<string> GetScreenNames()
-	{
-		lock (_syncRoot)
-		{
-			List<string> list = new List<string>();
-			list.AddRange(_monitors.Select(((string Screen, nint Handle, uint Min, uint Max) monitor) => monitor.Screen).Distinct(StringComparer.OrdinalIgnoreCase));
-			return list.AsReadOnly();
-		}
-	}
+	// Placement runs on the render thread and must never wait on a DDC hardware read.
+	public IReadOnlyList<string> ScreenNames { get; private set; } = [];
 
 	public static DdcBrightnessController Create()
 	{
@@ -99,7 +84,8 @@ internal sealed class DdcBrightnessController : IDisposable
 		{
 			AppLogger.Log("DDC/CI scan failed: " + exception.Message);
 		}
-		AppLogger.Log($"DDC/CI monitors with brightness: {controller._monitors.Count} ({string.Join(", ", controller.GetScreenNames())})");
+		controller.ScreenNames = controller._monitors.Select(m => m.Screen).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+		AppLogger.Log($"DDC/CI monitors with brightness: {controller._monitors.Count} ({string.Join(", ", controller.ScreenNames)})");
 		return controller;
 	}
 
