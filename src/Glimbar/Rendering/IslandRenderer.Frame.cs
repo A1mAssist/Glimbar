@@ -87,7 +87,6 @@ public sealed partial class IslandRenderer
 		float notchFlare = GetNotchFlare(controller);
 		SKRect pathBounds = islandBounds;
 		SKPath? islandPath = _islandPaths.UpdateIslandShape(pathBounds, cornerRadius, notchFlare, Side);
-		_glassSurfaces.CaptureNativeOutline(NativeGlassBackdrop ? islandPath : null, canvas.TotalMatrix);
 		RegisterHit(IslandHit.Body, islandBounds);
 		IslandSurface islandSurface = ResolveIslandSurface(controller);
 		_clearSurface = islandSurface == IslandSurface.Clear;
@@ -345,11 +344,13 @@ public sealed partial class IslandRenderer
 				canvas.RestoreToCount(hudSaveCount);
 			}
 		}
-		if (!skipOuterClip && islandPath is null) RoundedClipMask.EndLayer(canvas, pathBounds, cornerRadius); // same AA outline as ClipRoundRect, without Ganesh's per-frame clip mask
+		if (!skipOuterClip && islandPath is null) _islandPaths.Mask.EndLayer(canvas, pathBounds, cornerRadius);
 		canvas.Restore();
 		if (_clearSurface)
 		{
 			_painters.Hud.DrawSparkles(canvas, islandBounds);
+			if (Theme.Acrylic)
+				_glassSurfaces.CaptureWindowShape(canvas, pathBounds, cornerRadius, islandPath, presence, false, false);
 			return;
 		}
 		float edgeStrength = (useGlass ? (GetGlassEdgeStrength(islandBounds) * ((IsSideDocked() && IslandBackdrop is not null) ? 0.4f : 1f)) : 1f);
@@ -389,6 +390,9 @@ public sealed partial class IslandRenderer
 		}
 		_painters.Hud.DrawSparkles(canvas, islandBounds);
 		DrawCompanion(canvas, islandBounds, controller, artwork, content, nowSeconds);
+		if (NativeGlassBackdrop || Theme.Acrylic)
+			_glassSurfaces.CaptureWindowShape(canvas, pathBounds, cornerRadius, islandPath, presence,
+				Theme.Acrylic && useGlass, coveredByAlbum, _companionVisualVisible ? _companionVisualBounds : null, _companionVisualOpacity);
 	}
 
 	private void LogDrawFailure(string component, Exception exception)

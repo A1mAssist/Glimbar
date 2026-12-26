@@ -90,36 +90,26 @@ internal sealed partial class IslandWindow
 	{
 		if (_glassUnderlay == null)
 			return;
-		var (rect, radius, outline, visible, mainActive, companionActive) = Renderer.GetWindowShape(PanelController, StageWidth);
-		SKRect mainPixels = ToGlassPixels(rect, Scale);
-		bool companionVisible = Renderer.TryGetCompanionWindowShape(out SKRect companion, out float companionRadius, out float companionOpacity);
+		var shape = Renderer.GetWindowShape();
 		bool shown = !IsHidden && _overlayShown;
-		bool showMain = visible && mainActive && shown;
-		bool showCompanion = companionVisible && companionActive && shown;
-		SKRect companionPixels = ToGlassPixels(companion, Scale);
+		SKPath? outline = shown && shape.MainActive ? shape.Outline : null;
 		Span<GlassBackdropShape> shapes = stackalloc GlassBackdropShape[2];
 		int count = 0;
-		if (outline is not null && (showMain || showCompanion))
+		if (shown && shape.MainActive)
+			shapes[count++] = outline is null ? shape.Main : GlassBackdropShape.RoundedRect(outline.Bounds, 0f, shape.Main.Opacity);
+		if (shown && shape.CompanionActive)
 		{
-			_glassRegionPath.Reset();
-			if (showMain)
+			shapes[count++] = shape.Companion;
+			// A fading companion can briefly overlap the switch to an attached notch.
+			if (outline is not null)
 			{
+				_glassRegionPath.Reset();
 				_glassRegionPath.AddPath(outline);
-				shapes[count++] = GlassBackdropShape.RoundedRect(outline.Bounds, 0f, PanelController.Presence);
+				_glassRegionPath.AddRoundRect(shape.Companion.Bounds, shape.Companion.Radius, shape.Companion.Radius);
+				outline = _glassRegionPath;
 			}
-			if (showCompanion)
-			{
-				_glassRegionPath.AddRoundRect(companionPixels, companionRadius * Scale, companionRadius * Scale);
-				shapes[count++] = GlassBackdropShape.RoundedRect(companionPixels, 0f, companionOpacity);
-			}
-			_glassUnderlay.UpdateShapes(shapes[..count], _glassRegionPath);
-			return;
 		}
-		if (showMain)
-			shapes[count++] = GlassBackdropShape.RoundedRect(mainPixels, radius * Scale, PanelController.Presence);
-		if (showCompanion)
-			shapes[count++] = GlassBackdropShape.RoundedRect(companionPixels, companionRadius * Scale, companionOpacity);
-		_glassUnderlay.UpdateShapes(shapes[..count]);
+		_glassUnderlay.UpdateShapes(shapes[..count], outline);
 	}
 #pragma warning restore CS0618
 
@@ -263,18 +253,13 @@ internal sealed partial class IslandWindow
 	{
 		if (_acrylic == null)
 			return;
-		var (rect, radius, outline, visible, _, _) = Renderer.GetWindowShape(PanelController, StageWidth);
-		var pixels = new SKRect(rect.Left * Scale, rect.Top * Scale, rect.Right * Scale, rect.Bottom * Scale);
-		_acrylic.UpdateShape(pixels, radius * Scale, outline is not null, visible && !IsHidden, PanelController.Presence, Renderer.Side);
-		if (Renderer.TryGetCompanionWindowShape(out SKRect companion, out float companionRadius, out float companionOpacity))
-		{
-			SKRect companionPixels = new(companion.Left * Scale, companion.Top * Scale, companion.Right * Scale, companion.Bottom * Scale);
-			_acrylic.UpdateCompanionShape(companionPixels, companionRadius * Scale, !IsHidden, companionOpacity);
-		}
-		else
-		{
-			_acrylic.UpdateCompanionShape(default, 0f, visible: false, opacity: 0f);
-		}
+		var shape = Renderer.GetWindowShape();
+		// Windows 10 clips the entire foreground window, including opaque album artwork.
+		bool region = _acrylic.ClipsWindow;
+		_acrylic.UpdateShape(shape.Main.Bounds, shape.Main.Radius, shape.IsNotch,
+			!IsHidden && (shape.MainActive || region), shape.Main.Opacity, Renderer.Side, shape.Outline);
+		_acrylic.UpdateCompanionShape(shape.Companion.Bounds, shape.Companion.Radius,
+			!IsHidden && (shape.CompanionActive || region), shape.Companion.Opacity);
 		if (!_acrylic.IsHealthy)
 		{
 			_acrylic.Dispose();

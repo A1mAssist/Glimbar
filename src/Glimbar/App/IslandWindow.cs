@@ -247,6 +247,7 @@ internal sealed partial class IslandWindow : IDisposable
 			_overlayShown = false;
 			Overlay.SetVisible(false);
 			_glassUnderlay?.Hide();
+			Renderer.ResetGlassSurfaceShader();
 		}
 	}
 

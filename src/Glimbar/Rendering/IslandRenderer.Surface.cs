@@ -41,7 +41,7 @@ public sealed partial class IslandRenderer
 		GlassBackdrop? backdrop = IslandBackdrop;
 		if (backdrop is null)
 		{
-			ResetGlassSurfaceShader();
+			_glassSurfaces.ResetShader();
 			return false;
 		}
 		SKShader? shader = _glassSurfaces.GetOrCreateShader(backdrop, deviceBounds, radiusPixels, scale,
@@ -54,6 +54,7 @@ public sealed partial class IslandRenderer
 	internal void ResetGlassSurfaceShader()
 	{
 		_glassSurfaces.ResetShader();
+		DisposeChromaCpuSurface();
 	}
 
 	private bool TryDrawChromaSurface(SKCanvas canvas, SKPath? path, SKRect bounds, float radius, float flare,

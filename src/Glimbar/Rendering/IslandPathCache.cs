@@ -14,6 +14,8 @@ internal sealed class IslandPathCache : IDisposable
 	private float _hitRadius;
 	private bool _hitUsesPath;
 
+	public RoundedClipMask Mask { get; } = new();
+
 	public SKPath? UpdateIslandShape(SKRect bounds, float radius, float flare, IslandSide side)
 	{
 		SKPath? path = flare > 0.01f
@@ -47,6 +49,7 @@ internal sealed class IslandPathCache : IDisposable
 
 	public void Dispose()
 	{
+		Mask.Dispose();
 		_islandPath?.Dispose();
 		_islandPath = null;
 		_innerEdgePath?.Dispose();
@@ -68,7 +71,7 @@ internal sealed class IslandPathCache : IDisposable
 
 	private static SKPath BuildIslandPath(SKRect bounds, float radius, float flare, IslandSide side)
 	{
-		if (side == IslandSide.Top || flare <= 0.01f)
+		if (side == IslandSide.Top)
 			return BuildRoundedRectPath(bounds, radius, flare);
 		if (side == IslandSide.Bottom)
 		{
@@ -88,11 +91,6 @@ internal sealed class IslandPathCache : IDisposable
 	private static SKPath BuildRoundedRectPath(SKRect bounds, float radius, float flare)
 	{
 		using SKPathBuilder path = new();
-		if (flare <= 0.01f)
-		{
-			path.AddRoundRect(bounds, radius, radius);
-			return path.Detach();
-		}
 		float left = bounds.Left;
 		float top = bounds.Top;
 		float right = bounds.Right;

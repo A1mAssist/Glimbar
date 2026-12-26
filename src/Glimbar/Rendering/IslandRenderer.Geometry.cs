@@ -68,13 +68,7 @@ public sealed partial class IslandRenderer
 		return SKRect.Create(left, top, gap + width, height);
 	}
 
-	public (SKRect Rect, float Radius, SKPath? Outline, bool Visible, bool MainActive, bool CompanionActive) GetWindowShape(CardPanelController model, float stageWidth)
-	{
-		SKRect bounds = GetIslandBounds(model, stageWidth);
-		bool visible = model.Mode != IslandMode.Hidden || !IsPathTooThin(bounds);
-		float radius = MathF.Min(model.CornerRadius * GetCardScale(model), MathF.Min(bounds.Width, bounds.Height) / 2f);
-		return (bounds, radius, _glassSurfaces.NativeOutline, visible, _glassSurfaces.NativeMainActive, _glassSurfaces.NativeCompanionActive);
-	}
+	internal IslandGlassSurfaceSet.WindowShape GetWindowShape() => _glassSurfaces.CurrentShape;
 
 	private SKRect GetUnscaledIslandBounds(CardPanelController controller, float stageWidth)
 	{

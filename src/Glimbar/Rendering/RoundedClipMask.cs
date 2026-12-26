@@ -1,3 +1,4 @@
+using System;
 using SkiaSharp;
 
 namespace Glimbar.Rendering;
@@ -11,8 +12,12 @@ namespace Glimbar.Rendering;
 /// The clear has to stay inside the layer: applied to the canvas it also eats the already
 /// anti-aliased background edge a second time (alpha squared).
 /// </summary>
-internal static class RoundedClipMask
+internal sealed class RoundedClipMask : IDisposable
 {
+	private SKPathBuilder? _builder;
+	private SKPath? _caps;
+	private (SKRect Bounds, float Radius) _geometry;
+
 	private static readonly SKPaint CornerClearPaint = new SKPaint
 	{
 		IsAntialias = true,
@@ -29,16 +34,29 @@ internal static class RoundedClipMask
 	internal static void BeginLayer(SKCanvas canvas, SKRect bounds) =>
 		canvas.SaveLayer(SKRect.Inflate(bounds, LayerPadding, LayerPadding), LayerPaint);
 
-	internal static void EndLayer(SKCanvas canvas, SKRect bounds, float radius)
+	internal void EndLayer(SKCanvas canvas, SKRect bounds, float radius)
 	{
 		if (radius > 0f)
 		{
-			using SKPathBuilder builder = new SKPathBuilder { FillType = SKPathFillType.EvenOdd };
-			builder.AddRect(SKRect.Inflate(bounds, LayerPadding + ClearOverflow, LayerPadding + ClearOverflow));
-			builder.AddRoundRect(bounds, radius, radius);
-			using SKPath caps = builder.Detach();
-			canvas.DrawPath(caps, CornerClearPaint);
+			if (_caps is null || _geometry != (bounds, radius))
+			{
+				_builder ??= new SKPathBuilder();
+				_builder.FillType = SKPathFillType.EvenOdd;
+				_builder.AddRect(SKRect.Inflate(bounds, LayerPadding + ClearOverflow, LayerPadding + ClearOverflow));
+				_builder.AddRoundRect(bounds, radius, radius);
+				SKPath caps = _builder.Detach();
+				_caps?.Dispose();
+				_caps = caps;
+				_geometry = (bounds, radius);
+			}
+			canvas.DrawPath(_caps, CornerClearPaint);
 		}
 		canvas.Restore();
+	}
+
+	public void Dispose()
+	{
+		_caps?.Dispose();
+		_builder?.Dispose();
 	}
 }

@@ -10,35 +10,60 @@ internal sealed class IslandGlassSurfaceSet : IDisposable
 	private readonly IslandGlassSurfaceCache _captured = new();
 	private readonly NativeGlassSurfaceCache _native = new();
 	private readonly NativeGlassSurfaceCache _companionNative = new();
-	private readonly SKPath _nativeOutline = new();
-	private bool _hasNativeOutline;
-	private bool _nativeMainActive;
-	private bool _nativeCompanionActive;
+	private SKPath? _nativeOutline;
+	private SKPath? _outlineSource;
+	private SKMatrix _outlineMatrix;
 
 	public SKPaint Paint => _captured.Paint;
-	public bool NativeMainActive => _nativeMainActive;
-	public bool NativeCompanionActive => _nativeCompanionActive;
-	public SKPath? NativeOutline => _hasNativeOutline ? _nativeOutline : null;
+	private bool NativeMainActive { get; set; }
+	private bool NativeCompanionActive { get; set; }
+
+	internal readonly record struct WindowShape(GlassBackdropShape Main, GlassBackdropShape Companion,
+		SKPath? Outline, bool IsNotch, bool MainActive, bool CompanionActive);
+
+	public WindowShape CurrentShape { get; private set; }
+
+	public void CaptureWindowShape(SKCanvas canvas, SKRect bounds, float radius, SKPath? path,
+		float presence, bool acrylic, bool coveredByAlbum, SKRect? companionBounds = null, float companionOpacity = 0f)
+	{
+		bool mainActive = NativeMainActive || (acrylic && !coveredByAlbum);
+		bool companionActive = companionBounds.HasValue && (NativeCompanionActive || acrylic);
+
+		// The canvas includes DPI, the snap flyout retreat and panel zoom. The companion's
+		// own scale and fade have already been applied to its visual bounds and opacity.
+		SKMatrix matrix = canvas.TotalMatrix;
+		SKRect pixels = matrix.MapRect(bounds);
+		float corner = MathF.Min(radius * matrix.ScaleX, MathF.Min(pixels.Width, pixels.Height) / 2f);
+		var main = GlassBackdropShape.RoundedRect(pixels, corner, presence);
+		SKPath? outline = mainActive && path is not null ? GetNativeOutline(path, in matrix) : null;
+		GlassBackdropShape companion = default;
+		if (companionBounds is { } visibleBounds)
+		{
+			SKRect circle = matrix.MapRect(visibleBounds);
+			companion = GlassBackdropShape.RoundedRect(circle, MathF.Min(circle.Width, circle.Height) / 2f, companionOpacity);
+		}
+		CurrentShape = new WindowShape(main, companion, outline, path is not null, mainActive, companionActive);
+	}
 
 	public void BeginNativeFrame()
 	{
-		_nativeMainActive = false;
-		_nativeCompanionActive = false;
-		_hasNativeOutline = false;
+		CurrentShape = default;
+		NativeMainActive = false;
+		NativeCompanionActive = false;
 	}
 
-#pragma warning disable CS0618 // Reusing the transformed path avoids allocating every notch frame.
-	public void CaptureNativeOutline(SKPath? path, in SKMatrix matrix)
+	private SKPath GetNativeOutline(SKPath path, in SKMatrix matrix)
 	{
-		_hasNativeOutline = false;
-		if (path is null)
-			return;
-		_nativeOutline.Reset();
-		_nativeOutline.AddPath(path);
-		_nativeOutline.Transform(in matrix);
-		_hasNativeOutline = !_nativeOutline.IsEmpty;
+		// IslandPathCache replaces the source rather than mutating it when the notch changes.
+		if (_nativeOutline is null || !ReferenceEquals(path, _outlineSource) || matrix != _outlineMatrix)
+		{
+			_nativeOutline ??= new SKPath();
+			path.Transform(in matrix, _nativeOutline);
+			_outlineSource = path;
+			_outlineMatrix = matrix;
+		}
+		return _nativeOutline;
 	}
-#pragma warning restore CS0618
 
 	public SKShader? GetOrCreateShader(GlassBackdrop backdrop, SKRect bounds, float radiusPixels, float scale,
 		SKColor color, SKPointI windowOrigin, float flarePixels, float edge, IslandSide side, float rimStrength) =>
@@ -57,9 +82,9 @@ internal sealed class IslandGlassSurfaceSet : IDisposable
 		if (drawn)
 		{
 			if (companion)
-				_nativeCompanionActive = true;
+				NativeCompanionActive = true;
 			else
-				_nativeMainActive = true;
+				NativeMainActive = true;
 		}
 		return drawn;
 	}
@@ -76,6 +101,6 @@ internal sealed class IslandGlassSurfaceSet : IDisposable
 		_captured.Dispose();
 		_native.Dispose();
 		_companionNative.Dispose();
-		_nativeOutline.Dispose();
+		_nativeOutline?.Dispose();
 	}
 }

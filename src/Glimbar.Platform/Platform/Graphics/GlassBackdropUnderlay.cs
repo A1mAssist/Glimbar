@@ -1,8 +1,8 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Glimbar.Platform.Interop;
 using Glimbar.Windowing;
 using Microsoft.Win32;
@@ -50,21 +50,13 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 	private const string WindowClassName = "Glimbar.GlassBackdrop";
 	private const int MaxSlots = 8;
 	private const long PolicyRefreshMs = 1000;
-	private const float RegionSampleStepPixels = 4f;
-	private const int RegionMaxPoints = 4096;
+	internal static readonly Color SolidBackdrop = Color.FromArgb(245, 24, 25, 29);
 
 	private struct DispatcherQueueOptions
 	{
 		public int Size;
 		public int ThreadType;
 		public int ApartmentType;
-	}
-
-	[StructLayout(LayoutKind.Sequential)]
-	private struct NativePoint
-	{
-		public int X;
-		public int Y;
 	}
 
 	[ComImport]
@@ -92,7 +84,6 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 		public required Compositor Compositor { get; init; }
 		public required CompositionBrush BackdropBrush { get; init; }
 		public required CompositionBrush SolidBrush { get; init; }
-		public bool UseBlur { get; set; }
 	}
 
 	private sealed class Slot
@@ -117,13 +108,17 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 	private readonly DesktopWindowTarget _windowTarget;
 	private readonly ContainerVisual _root;
 	private readonly List<Slot> _slots = new();
-	private readonly long _createdAtMs;
-	private long _nextPolicyCheckAtMs;
+	private static long _nextPolicyCheckAtMs;
+	private static volatile bool _useSystemBlur = true;
 	private bool _shown;
 	private bool _disposed;
-	private bool _regionApplied;
-	private int _regionHash;
-	private int _regionPointCount;
+	private (int X, int Y, int Width, int Height) _bounds;
+	private CompositionPathSource? _pathSource;
+	private CompositionOutline? _outline;
+	private CompositionPathGeometry? _clipGeometry;
+	private CompositionGeometricClip? _clip;
+	private bool _clipApplied;
+	private bool _policyUsesBackdrop = true;
 
 	public nint Handle => _handle;
 	public bool IsHealthy => !_disposed;
@@ -148,8 +143,6 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 		_ownerHandle = ownerHandle;
 		_windowTarget = windowTarget;
 		_root = root;
-		_createdAtMs = Environment.TickCount64;
-		_nextPolicyCheckAtMs = _createdAtMs;
 	}
 
 	public static GlassBackdropUnderlay? TryCreate(nint ownerHandle)
@@ -217,19 +210,23 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 	{
 		if (_disposed)
 			return;
-		Win32NativeApi.SetWindowPos(_handle, 0, x, y, Math.Max(1, width), Math.Max(1, height), NoActivateNoZOrder);
+		width = Math.Max(1, width);
+		height = Math.Max(1, height);
+		if (_bounds != (x, y, width, height) &&
+			Win32NativeApi.SetWindowPos(_handle, 0, x, y, width, height, NoActivateNoZOrder))
+			_bounds = (x, y, width, height);
 	}
 
 	public void UpdateShapes(ReadOnlySpan<GlassBackdropShape> shapes, SKPath? outline = null)
 	{
 		if (_disposed)
 			return;
-		if (!UpdateRegion(outline))
+		RefreshPolicy();
+		if (!UpdateClip(outline))
 		{
 			SetShown(false);
 			return;
 		}
-		RefreshPolicy();
 		int count = Math.Min(shapes.Length, MaxSlots);
 		bool anyVisible = false;
 		for (int index = 0; index < count; index++)
@@ -289,225 +286,57 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 
 	private static bool IsDrawable(GlassBackdropShape shape)
 	{
-		if (shape.Bounds.Width < 1f || shape.Bounds.Height < 1f || float.IsNaN(shape.Bounds.Width) || float.IsNaN(shape.Bounds.Height))
-			return false;
-		return shape.Opacity > 0.001f;
+		return shape.Bounds.Width >= 1f && shape.Bounds.Height >= 1f && shape.Opacity > 0.001f &&
+			float.IsFinite(shape.Bounds.Width) && float.IsFinite(shape.Bounds.Height) &&
+			float.IsFinite(shape.Radius) && float.IsFinite(shape.Opacity);
 	}
 
-	private static float Distance(SKPoint a, SKPoint b)
-	{
-		float dx = a.X - b.X, dy = a.Y - b.Y;
-		return MathF.Sqrt(dx * dx + dy * dy);
-	}
-
-	private bool UpdateRegion(SKPath? outline)
+	private bool UpdateClip(SKPath? outline)
 	{
 		if (outline is null || outline.IsEmpty)
 		{
-			ClearRegion();
-			return true;
+			ClearClip();
+			return outline is null;
 		}
-		SKPoint[] points = ArrayPool<SKPoint>.Shared.Rent(RegionMaxPoints);
-		int[] contourCounts = ArrayPool<int>.Shared.Rent(32);
 		try
 		{
-			int total = 0;
-			int contours = 0;
-			int contourStart = 0;
-			bool active = false;
-			bool overflow = false;
-			SKPoint[] pointsBuffer = new SKPoint[4];
-			void FinishContour()
-			{
-				int count = total - contourStart;
-				if (count < 3)
-				{
-					total = contourStart;
-					return;
-				}
-				if (contours >= contourCounts.Length)
-				{
-					overflow = true;
-					return;
-				}
-				contourCounts[contours++] = count;
-				contourStart = total;
-			}
-			bool AddPoint(SKPoint point)
-			{
-				if (total >= RegionMaxPoints)
-				{
-					overflow = true;
-					return false;
-				}
-				points[total++] = point;
+			_outline ??= new CompositionOutline();
+			if (!_outline.Update(outline) && _clipApplied)
 				return true;
-			}
-			void AddQuad(SKPoint a, SKPoint b, SKPoint c)
+			_pathSource ??= new CompositionPathSource();
+			_clipGeometry ??= _root.Compositor.CreatePathGeometry();
+			if (!_outline.TryApply(_pathSource, _clipGeometry))
 			{
-				int count = Math.Clamp((int)MathF.Ceiling((Distance(a, b) + Distance(b, c)) / RegionSampleStepPixels), 2, 256);
-				for (int index = 1; index <= count && !overflow; index++)
-				{
-					float t = index / (float)count, s = 1f - t;
-					AddPoint(new SKPoint(s * s * a.X + 2f * s * t * b.X + t * t * c.X,
-						s * s * a.Y + 2f * s * t * b.Y + t * t * c.Y));
-				}
-			}
-			void AddCubic(SKPoint a, SKPoint b, SKPoint c, SKPoint d)
-			{
-				int count = Math.Clamp((int)MathF.Ceiling((Distance(a, b) + Distance(b, c) + Distance(c, d)) / RegionSampleStepPixels), 2, 256);
-				for (int index = 1; index <= count && !overflow; index++)
-				{
-					float t = index / (float)count, s = 1f - t;
-					float s2 = s * s, t2 = t * t;
-					AddPoint(new SKPoint(s2 * s * a.X + 3f * s2 * t * b.X + 3f * s * t2 * c.X + t2 * t * d.X,
-						s2 * s * a.Y + 3f * s2 * t * b.Y + 3f * s * t2 * c.Y + t2 * t * d.Y));
-				}
-			}
-			void AddConic(SKPoint a, SKPoint b, SKPoint c, float weight)
-			{
-				int count = Math.Clamp((int)MathF.Ceiling((Distance(a, b) + Distance(b, c)) / RegionSampleStepPixels), 2, 256);
-				for (int index = 1; index <= count && !overflow; index++)
-				{
-					float t = index / (float)count, s = 1f - t;
-					float wa = s * s, wb = 2f * weight * s * t, wc = t * t, wsum = wa + wb + wc;
-					AddPoint(new SKPoint((wa * a.X + wb * b.X + wc * c.X) / wsum,
-						(wa * a.Y + wb * b.Y + wc * c.Y) / wsum));
-				}
-			}
-			using SKPath.RawIterator iterator = outline.CreateRawIterator();
-			SKPathVerb verb;
-			while (!overflow && (verb = iterator.Next(pointsBuffer)) != SKPathVerb.Done)
-			{
-				switch (verb)
-				{
-					case SKPathVerb.Move:
-						if (active)
-							FinishContour();
-						contourStart = total;
-						AddPoint(pointsBuffer[0]);
-						active = true;
-						break;
-					case SKPathVerb.Line:
-						if (!active)
-						{
-							contourStart = total;
-							AddPoint(pointsBuffer[0]);
-							active = true;
-						}
-						AddPoint(pointsBuffer[1]);
-						break;
-					case SKPathVerb.Quad:
-						AddQuad(pointsBuffer[0], pointsBuffer[1], pointsBuffer[2]);
-						break;
-					case SKPathVerb.Conic:
-						AddConic(pointsBuffer[0], pointsBuffer[1], pointsBuffer[2], iterator.ConicWeight());
-						break;
-					case SKPathVerb.Cubic:
-						AddCubic(pointsBuffer[0], pointsBuffer[1], pointsBuffer[2], pointsBuffer[3]);
-						break;
-					case SKPathVerb.Close:
-						if (active)
-						{
-							FinishContour();
-							active = false;
-						}
-						break;
-				}
-			}
-			if (overflow)
-			{
-				Disable("the glass outline has too many points to clip");
+				// Reject this frame, not the native backdrop for every other window.
+				ClearClip();
 				return false;
 			}
-			if (active)
-				FinishContour();
-			if (overflow)
+			if (!_clipApplied)
 			{
-				Disable("the glass outline has too many points to clip");
-				return false;
+				_clip = _root.Compositor.CreateGeometricClip(_clipGeometry);
+				_root.Clip = _clip;
+				_clipApplied = true;
 			}
-			if (contours == 0)
-			{
-				ClearRegion();
-				return true;
-			}
-			int hash = 17;
-			hash = unchecked(hash * 31 + contours);
-			for (int contour = 0; contour < contours; contour++)
-				hash = unchecked(hash * 31 + contourCounts[contour]);
-			for (int index = 0; index < total; index++)
-			{
-				hash = unchecked(hash * 31 + (int)MathF.Round(points[index].X));
-				hash = unchecked(hash * 31 + (int)MathF.Round(points[index].Y));
-			}
-			if (_regionApplied && _regionPointCount == total && _regionHash == hash)
-				return true;
-			nint region = CreateRectRgn(0, 0, 0, 0);
-			if (region == 0)
-			{
-				Disable("Windows could not allocate a glass clipping region");
-				return false;
-			}
-			int offset = 0;
-			for (int contour = 0; contour < contours; contour++)
-			{
-				int count = contourCounts[contour];
-				NativePoint[] nativePoints = ArrayPool<NativePoint>.Shared.Rent(count);
-				try
-				{
-					for (int index = 0; index < count; index++)
-					{
-						SKPoint point = points[offset + index];
-						nativePoints[index] = new NativePoint
-						{
-							X = (int)MathF.Round(point.X),
-							Y = (int)MathF.Round(point.Y)
-						};
-					}
-					nint part = CreatePolygonRgn(nativePoints, count, 2);
-					if (part == 0 || CombineRgn(region, region, part, 2) == 0)
-					{
-						if (part != 0)
-							DeleteObject(part);
-						DeleteObject(region);
-						Disable("Windows could not build the glass clipping region");
-						return false;
-					}
-					DeleteObject(part);
-				}
-				finally
-				{
-					ArrayPool<NativePoint>.Shared.Return(nativePoints);
-				}
-				offset += count;
-			}
-			if (SetWindowRgn(_handle, region, true) == 0)
-			{
-				DeleteObject(region);
-				Disable("Windows refused the glass clipping region");
-				return false;
-			}
-			_regionApplied = true;
-			_regionHash = hash;
-			_regionPointCount = total;
 			return true;
 		}
-		finally
+		catch (Exception error)
 		{
-			ArrayPool<SKPoint>.Shared.Return(points);
-			ArrayPool<int>.Shared.Return(contourCounts);
+			ClearClip();
+			Disable("the glass outline could not be clipped: " + error.Message);
+			return false;
 		}
 	}
 
-	private void ClearRegion()
+	private void ClearClip()
 	{
-		if (!_regionApplied)
+		if (!_clipApplied && _clip is null && _clipGeometry is null)
 			return;
-		SetWindowRgn(_handle, 0, true);
-		_regionApplied = false;
-		_regionHash = 0;
-		_regionPointCount = 0;
+		_root.Clip = null;
+		_clipApplied = false;
+		_clip?.Dispose();
+		_clip = null;
+		_clipGeometry?.Dispose();
+		_clipGeometry = null;
 	}
 
 	private void SetShown(bool shown)
@@ -539,7 +368,6 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 
 	private void UpdateSlot(int index, GlassBackdropShape shape)
 	{
-		Shared shared = _shared!;
 		Slot slot = index < _slots.Count ? _slots[index] : CreateSlot(shape.Kind);
 		if (slot.Kind != shape.Kind)
 		{
@@ -571,7 +399,6 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 				rounded.CornerRadius = new Vector2(radius, radius);
 			}
 			slot.Visual.IsVisible = true;
-			slot.Visual.Brush = shared.UseBlur ? shared.BackdropBrush : shared.SolidBrush;
 		}
 	}
 
@@ -585,7 +412,7 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 		SpriteVisual visual = shared.Compositor.CreateSpriteVisual();
 		visual.Clip = clip;
 		visual.IsVisible = false;
-		visual.Brush = shared.UseBlur ? shared.BackdropBrush : shared.SolidBrush;
+		visual.Brush = _policyUsesBackdrop ? shared.BackdropBrush : shared.SolidBrush;
 		_root.Children.InsertAtTop(visual);
 		var slot = new Slot { Visual = visual, Clip = clip, Geometry = geometry, Kind = kind };
 		_slots.Add(slot);
@@ -611,21 +438,32 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 
 	private void RefreshPolicy()
 	{
-		long now = Environment.TickCount64;
-		if (now < _nextPolicyCheckAtMs)
-			return;
-		_nextPolicyCheckAtMs = now + PolicyRefreshMs;
+		// A different window may have observed the change. Each applies it to its own visuals.
+		bool useBlur = UseSystemBlur();
+		if (_policyUsesBackdrop == useBlur) return;
 		Shared shared = _shared!;
-		bool useBlur = WindowsDrawsBlur();
-		if (shared.UseBlur == useBlur)
-			return;
-		shared.UseBlur = useBlur;
 		CompositionBrush brush = useBlur ? shared.BackdropBrush : shared.SolidBrush;
 		foreach (Slot slot in _slots)
 			slot.Visual.Brush = brush;
-		PlatformLog.Log(useBlur
-			? "Glass backdrop: live blur on"
-			: "Glass backdrop: Windows transparency or battery saver is off, showing a solid surface");
+		_policyUsesBackdrop = useBlur;
+	}
+
+	internal static bool UseSystemBlur()
+	{
+		long now = Environment.TickCount64;
+		long next = Volatile.Read(ref _nextPolicyCheckAtMs);
+		if (now >= next && Interlocked.CompareExchange(ref _nextPolicyCheckAtMs, now + PolicyRefreshMs, next) == next)
+		{
+			bool useBlur = WindowsDrawsBlur();
+			if (_useSystemBlur != useBlur)
+			{
+				_useSystemBlur = useBlur;
+				PlatformLog.Log(useBlur
+					? "Glass backdrop: live blur on"
+					: "Glass backdrop: transparency is off or battery saver is on, showing a solid surface");
+			}
+		}
+		return _useSystemBlur;
 	}
 
 	private static bool WindowsDrawsBlur()
@@ -667,13 +505,12 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 			EnsureDispatcherQueue();
 			var compositor = new Compositor();
 			CompositionBrush backdrop = compositor.CreateHostBackdropBrush();
-			CompositionBrush solid = compositor.CreateColorBrush(Color.FromArgb(245, 24, 25, 29));
+			CompositionBrush solid = compositor.CreateColorBrush(SolidBackdrop);
 			_shared = new Shared
 			{
 				Compositor = compositor,
 				BackdropBrush = backdrop,
-				SolidBrush = solid,
-				UseBlur = WindowsDrawsBlur()
+				SolidBrush = solid
 			};
 			shared = _shared;
 			return true;
@@ -732,10 +569,11 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 			return;
 		_disposed = true;
 		_shown = false;
-		for (int index = _slots.Count - 1; index >= 0; index--)
-			RemoveSlot(index);
 		try
 		{
+			for (int index = _slots.Count - 1; index >= 0; index--)
+				RemoveSlot(index);
+			ClearClip();
 			_windowTarget.Root = null;
 			_windowTarget.Dispose();
 			_root.Dispose();
@@ -743,6 +581,10 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 		catch (Exception error)
 		{
 			PlatformLog.Log("Glass backdrop dispose: " + error.Message);
+		}
+		finally
+		{
+			_pathSource?.Dispose();
 		}
 		Win32NativeApi.DestroyWindow(_handle);
 	}
@@ -754,19 +596,4 @@ internal sealed class GlassBackdropUnderlay : IDisposable
 	[return: MarshalAs(UnmanagedType.Bool)]
 	private static extern bool GetSystemPowerStatus(out SystemPowerStatus status);
 
-	[DllImport("gdi32.dll", EntryPoint = "CreateRectRgn")]
-	private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
-
-	[DllImport("gdi32.dll", EntryPoint = "CreatePolygonRgn")]
-	private static extern nint CreatePolygonRgn(NativePoint[] points, int count, int mode);
-
-	[DllImport("gdi32.dll", EntryPoint = "CombineRgn")]
-	private static extern int CombineRgn(nint destination, nint sourceA, nint sourceB, int mode);
-
-	[DllImport("gdi32.dll", EntryPoint = "DeleteObject")]
-	[return: MarshalAs(UnmanagedType.Bool)]
-	private static extern bool DeleteObject(nint gdiObject);
-
-	[DllImport("user32.dll", EntryPoint = "SetWindowRgn")]
-	private static extern int SetWindowRgn(nint hwnd, nint region, [MarshalAs(UnmanagedType.Bool)] bool redraw);
 }
