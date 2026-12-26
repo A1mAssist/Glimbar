@@ -124,6 +124,17 @@ public sealed class TaskbarPreviewTests
 	}
 
 	[Fact]
+	public void MenuBarDistinguishesKeyboardsThatShareTheSameLanguage()
+	{
+		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top };
+		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
+			new AppSettings { MacMenuBar = true }, DateTime.Now);
+		scene.Input = new("ENG", "GB");
+		var layout = renderer.BuildMenuBar(scene, 1440, 48, default);
+		Assert.Equal("ENG GB", Assert.Single(layout.Items, i => i.Slot.Kind == TaskbarSlotKind.Input).Text);
+	}
+
+	[Fact]
 	public void BluetoothHasADistinctMenuAnchorOnlyOnSupportedMachines()
 	{
 		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top };

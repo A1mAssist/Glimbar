@@ -45,7 +45,7 @@ internal sealed partial class TrayCardView : Grid
 		TextBlock.SetFontFamily(this, Theme.BodyFontFamily);
 		TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
 		UseLayoutRounding = SnapsToDevicePixels = true;
-		bool compact = kind is TrayCardKind.Sound or TrayCardKind.Battery or TrayCardKind.Network or TrayCardKind.Bluetooth;
+		bool compact = kind is TrayCardKind.Sound or TrayCardKind.Battery or TrayCardKind.Network or TrayCardKind.Bluetooth or TrayCardKind.Input;
 		Width = menu && compact ? 320 : 352;
 		var ink = ThemePalette.ToRgb(Theme.LightSurface ? SKColors.Black : new SKColor(239, 237, 232));
 		Color Lift(double amount)

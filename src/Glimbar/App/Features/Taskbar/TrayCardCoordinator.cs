@@ -22,6 +22,7 @@ internal enum TrayCardKind
 {
 	Notifications,
 	Calendar,
+	Input,
 	Sound,
 	Battery,
 	Network,
@@ -167,6 +168,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 		_trayCard!.Title = kind switch
 		{
 			TrayCardKind.ControlCenter => L("控制中心", "Control Center"),
+			TrayCardKind.Input => GlimbarLocalization.Translate("Input language"),
 			TrayCardKind.Sound => L("声音", "Sound"),
 			TrayCardKind.Network => L("网络", "Network"),
 			TrayCardKind.Bluetooth => L("蓝牙", "Bluetooth"),
@@ -186,6 +188,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 			switch (kind)
 			{
 				case TrayCardKind.Calendar: view.BuildCalendar(DateTime.Today, day => Task.Run(() => ReadAgenda(day)), timer, glide); break;
+				case TrayCardKind.Input: view.BuildInput(overlays); break;
 				case TrayCardKind.Sound: view.BuildSound(audioService, timer, reduceMotion); break;
 				case TrayCardKind.Battery: view.BuildBattery(power); break;
 				case TrayCardKind.Bluetooth: view.BuildBluetooth(devices); break;

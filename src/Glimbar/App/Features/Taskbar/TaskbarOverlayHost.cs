@@ -173,8 +173,12 @@ internal sealed class TaskbarOverlayHost : IDisposable
 	{
 		if (_primaryTaskbarOverlay is not { } primary || hover && Cards?.MenuBarCardOpen != true) return;
 		_lastTaskbarOverlay = primary;
+		var point = !hover && Win32NativeApi.GetCursorPos(out var p) && rect.Contains(p.X, p.Y) ? new SKPointI(p.X, p.Y) : new SKPointI(rect.MidX, rect.MidY);
 		TrayCardKind? kind = item.Slot.Kind switch
 		{
+			TaskbarSlotKind.Input when !hover && _taskbarScenes.PrimaryScene?.Input is { InputMethod: "拼" } input &&
+				TaskbarInputCoordinator.InputClickTogglesMode(input, point.X, rect.MidX) => null,
+			TaskbarSlotKind.Input => TrayCardKind.Input,
 			TaskbarSlotKind.Clock => TrayCardKind.Calendar,
 			TaskbarSlotKind.Bell => TrayCardKind.Notifications,
 			TaskbarSlotKind.Quick when item.Action == MenuAction.Bluetooth => TrayCardKind.Bluetooth,
@@ -201,7 +205,6 @@ internal sealed class TaskbarOverlayHost : IDisposable
 			_tray.InvokeMenuBarTray(item.Slot, rect, right, _taskbarFlyouts);
 			return;
 		}
-		var point = Win32NativeApi.GetCursorPos(out var p) && rect.Contains(p.X, p.Y) ? new SKPointI(p.X, p.Y) : new SKPointI(rect.MidX, rect.MidY);
 		var button = right || item.Slot.Kind == TaskbarSlotKind.App ? TaskbarButton.Right : TaskbarButton.Left;
 		_taskbarInput.HandleTaskbarClick(new(item.Slot, button, false, rect, point));
 	}

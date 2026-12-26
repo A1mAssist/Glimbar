@@ -75,8 +75,9 @@ public sealed partial class TaskbarOverlayRenderer
 		if (right - limit >= 32f + trayReserve) Right(TaskbarSlotKind.Quick, 32f, T("Network"), (int)QuickPart.Network);
 		if (scene.Input is { } input)
 		{
-			float w = input.IsCompact ? (input.InputMethod == "拼" ? 48f : 32f) : MathF.Ceiling(MeasureText(input.Language, _primaryFont)) + 18f;
-			if (right - limit >= w + trayReserve) Right(TaskbarSlotKind.Input, w, T("Input language"), text: input.IsCompact ? null : input.Language);
+			string label = input.Region.Length == 0 ? input.Language : input.Language + " " + input.Region;
+			float w = input.IsCompact ? (input.InputMethod == "拼" ? 48f : 32f) : MathF.Ceiling(MeasureText(label, _labelFont)) + 18f;
+			if (right - limit >= w + trayReserve) Right(TaskbarSlotKind.Input, w, T("Input language"), text: input.IsCompact ? null : label);
 		}
 
 		int shown = 0;

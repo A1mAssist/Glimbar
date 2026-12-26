@@ -166,6 +166,26 @@ public sealed class MenuBarCardTests
 	});
 
 	[Fact]
+	public void InputPickerKeepsTheSelectedKeyboardAndTargetsTheChosenLayout() => RunSta(() =>
+	{
+		int dismissed = 0, toggled = 0;
+		long selected = -1;
+		var input = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Input, new WindowIconService(), () => dismissed++);
+		input.InputControls([(0x08040804, "微软拼音"), (0x04090409, "English (US)")], 0x08040804, id => selected = id, () => toggled++);
+		Arrange(input);
+		Assert.Equal(320, input.ActualWidth);
+		Assert.Equal(2, input.List.Children.Count);
+		var current = Assert.IsType<Border>(input.List.Children[0]);
+		Assert.Equal(3, Assert.IsType<DockPanel>(current.Child).Children.Count);
+		Click(current);
+		Assert.Equal((1, -1L), (dismissed, selected));
+		Click(input.List.Children[1]);
+		Assert.Equal((2, 0x04090409L), (dismissed, selected));
+		Click(input.Body.Children.OfType<Border>().First(b => b.Child is DockPanel));
+		Assert.Equal((3, 1, 0x04090409L), (dismissed, toggled, selected));
+	});
+
+	[Fact]
 	public void BluetoothShowsTheIslandRowsWithoutIssuingPendingOrPassiveActions() => RunSta(() =>
 	{
 		var bluetooth = new TrayCardView(ThemePalette.Resolve("purewhite", "lilac"), TrayCardKind.Bluetooth, new WindowIconService(), () => { });

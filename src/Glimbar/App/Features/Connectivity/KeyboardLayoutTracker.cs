@@ -86,15 +86,7 @@ internal sealed class KeyboardLayoutTracker
 			var cacheKey = (_layoutId, GlimbarLocalization.CurrentLanguage.Code);
 			if (_nameCache is { } cachedLayout && cachedLayout.Key == cacheKey)
 				return cachedLayout.Text;
-			string languageName;
-			try
-			{
-				languageName = GetCultureDisplayName(CultureInfo.GetCultureInfo((int)(_layoutId & 0xFFFF)));
-			}
-			catch (CultureNotFoundException)
-			{
-				languageName = GlimbarLocalization.Translate("Input language");
-			}
+			string languageName = LanguageName(_layoutId);
 			_nameCache = (cacheKey, languageName);
 			return languageName;
 		}
@@ -150,8 +142,11 @@ internal sealed class KeyboardLayoutTracker
 		_nextLayoutsRefreshAt = double.NegativeInfinity;
 	}
 
-	private static string GetCultureDisplayName(CultureInfo culture)
+	internal static string LanguageName(long layout)
 	{
+		CultureInfo culture;
+		try { culture = CultureInfo.GetCultureInfo((int)(layout & 0xFFFF)); }
+		catch (CultureNotFoundException) { return GlimbarLocalization.Translate("Input language"); }
 		CultureInfo currentUICulture = CultureInfo.CurrentUICulture;
 		try
 		{
