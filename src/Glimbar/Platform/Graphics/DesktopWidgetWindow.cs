@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using Glimbar.Windowing;
 using Glimbar.Rendering;
+using Glimbar.Scene;
 using SkiaSharp;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
@@ -23,6 +24,14 @@ internal abstract class DesktopWidgetWindow : IDisposable
 	private D3D12CompositionRenderer? _renderer;
 
 	private readonly WindowCaptureRegion _backdrop = new WindowCaptureRegion();
+
+	private GlassBackdropUnderlay? _glassUnderlay;
+
+	private ThemePalette? _glassTheme;
+
+	private NativeGlassSurfaceCache? _nativeGlass;
+	private IslandGlassSurfaceCache? _capturedGlass;
+	private bool _glassBoundsDirty;
 
 	private bool _glassEnabled;
 
@@ -141,28 +150,92 @@ internal abstract class DesktopWidgetWindow : IDisposable
 		});
 	}
 
+	protected void SetGlassTheme(ThemePalette theme)
+	{
+		_glassTheme = theme;
+		if (theme.Acrylic || !theme.Glass) _nativeGlass?.Reset();
+	}
+
 	private void UpdateBackdrop()
 	{
-		_backdrop.UpdateCapture(DrawerWindow?.Handle ?? 0, _glassEnabled && _isOpen && DrawerWindow != null, _captureFps, RequestRender);
+		bool nativeRequested = _glassTheme is { Glass: true } && GlassBackdropUnderlay.IsSupported;
+		bool capture = _glassEnabled && !nativeRequested && _isOpen && DrawerWindow != null;
+		if (!capture) _capturedGlass?.ResetShader();
+		_backdrop.UpdateCapture(DrawerWindow?.Handle ?? 0, capture, _captureFps, RequestRender);
 	}
 
 	protected void DrawWidgetBackground(SKCanvas canvas, SKRect bounds, float cornerRadius, SKColor backgroundColor, SKPaint paint)
 	{
-		if (!TryDrawGlass(canvas, bounds, cornerRadius, backgroundColor))
+		if (_glassTheme is { Glass: true } theme && _glassUnderlay is { IsHealthy: true })
 		{
-			paint.Color = backgroundColor;
-			canvas.DrawRoundRect(bounds, cornerRadius, cornerRadius, paint);
+			// The drawer paints in device pixels, including its rounded corners.
+			if (!theme.Acrylic && (_nativeGlass ??= new()).TryDraw(canvas, null, bounds, cornerRadius,
+				bounds, cornerRadius, (float)GetDpiScale(), theme.Pill, 0f, 0f, IslandSide.Top, 1f))
+				return;
+			backgroundColor = theme.Pill;
 		}
+		else if (_glassEnabled)
+		{
+			using CapturedFrame frame = _backdrop.AcquireFrame();
+			if (frame.Backdrop is { } backdrop)
+			{
+				var cache = _capturedGlass ??= new();
+				var shader = cache.GetOrCreateShader(backdrop, bounds, cornerRadius, (float)GetDpiScale(),
+					backgroundColor, _backdrop.GetWindowScreenOrigin(), 0f, 0f, IslandSide.Top, 1f);
+				if (shader != null)
+				{
+					if (cache.TryDrawSnapshot(canvas, null, bounds, cornerRadius)) return;
+					cache.Paint.Shader = shader;
+					try { canvas.DrawRoundRect(bounds, cornerRadius, cornerRadius, cache.Paint); }
+					finally { cache.Paint.Shader = null; }
+					return;
+				}
+			}
+		}
+		paint.Color = backgroundColor;
+		canvas.DrawRoundRect(bounds, cornerRadius, cornerRadius, paint);
 	}
 
-	private bool TryDrawGlass(SKCanvas canvas, SKRect bounds, float cornerRadius, SKColor backgroundColor)
+	private void UpdateNativeGlassBackdrop()
 	{
-		if (!_glassEnabled)
+		if (_glassTheme is not { Glass: true } || !GlassBackdropUnderlay.IsSupported || DrawerWindow is not { } window)
 		{
-			return false;
+			ReleaseNativeGlassBackdrop();
+			return;
 		}
-		using CapturedFrame frame = _backdrop.AcquireFrame();
-		return LiquidGlassShader.TryDrawGlassRoundedRect(canvas, bounds, cornerRadius, (float)GetDpiScale(), frame.Backdrop, backgroundColor, _backdrop.GetWindowScreenOrigin());
+		if (!_isOpen || !window.IsVisible)
+		{
+			_glassUnderlay?.Hide();
+			return;
+		}
+		if (_glassUnderlay == null)
+		{
+			_glassUnderlay = GlassBackdropUnderlay.TryCreate(window.Handle);
+			if (_glassUnderlay == null)
+				return;
+			window.SetUnderlayWindow(_glassUnderlay.Handle);
+			_glassUnderlay.SyncCaptureExclusion(window.Handle);
+			_glassBoundsDirty = true;
+		}
+		if (_glassBoundsDirty)
+		{
+			if (!Win32NativeApi.GetWindowRect(window.Handle, out NativeRect bounds) || bounds.Width <= 0 || bounds.Height <= 0)
+				return;
+			_glassUnderlay.SetBounds(bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+			_glassBoundsDirty = false;
+		}
+		float radius = (float)(CornerRadius * GetDpiScale());
+		Span<GlassBackdropShape> shapes = [GlassBackdropShape.RoundedRect(SKRect.Create(window.Width, window.Height), radius)];
+		_glassUnderlay.UpdateShapes(shapes);
+	}
+
+	private void ReleaseNativeGlassBackdrop()
+	{
+		if (_glassUnderlay == null)
+			return;
+		DrawerWindow?.SetUnderlayWindow(0);
+		_glassUnderlay.Dispose();
+		_glassUnderlay = null;
 	}
 
 	protected double GetDpiScale()
@@ -262,6 +335,7 @@ internal abstract class DesktopWidgetWindow : IDisposable
 			if (_isOpen)
 			{
 				_isOpen = false;
+				UpdateNativeGlassBackdrop();
 				if (_movingOrResizing)
 				{
 					DrawerWindow?.SetVisible(false);
@@ -339,6 +413,8 @@ internal abstract class DesktopWidgetWindow : IDisposable
 		window.MouseMoved += OnMouseMoved;
 		window.Moved += () =>
 		{
+			_glassBoundsDirty = true;
+			UpdateNativeGlassBackdrop();
 			if (_glassEnabled)
 			{
 				_backdrop.BoostFrameRate = _movingOrResizing;
@@ -373,6 +449,11 @@ internal abstract class DesktopWidgetWindow : IDisposable
 	{
 		_renderRetry?.Dispose();
 		_renderRetry = null;
+		ReleaseNativeGlassBackdrop();
+		_nativeGlass?.Dispose();
+		_nativeGlass = null;
+		_capturedGlass?.Dispose();
+		_capturedGlass = null;
 		_backdrop.UpdateCapture(0, false, 0.0, () =>
 		{
 		});
@@ -386,6 +467,7 @@ internal abstract class DesktopWidgetWindow : IDisposable
 
 	private void OnWindowResized(int width, int height)
 	{
+		_glassBoundsDirty = true;
 		try
 		{
 			_renderer?.Resize(width, height);
@@ -408,13 +490,22 @@ internal abstract class DesktopWidgetWindow : IDisposable
 		{
 			return;
 		}
-		if (_glassEnabled)
-		{
-			UpdateBackdrop();
-		}
 		_drawing = true;
 		try
 		{
+			if (_glassEnabled)
+			{
+				UpdateBackdrop();
+			}
+			try
+			{
+				UpdateNativeGlassBackdrop();
+			}
+			catch (Exception backdropError)
+			{
+				PlatformLog.Log(WidgetName + " native glass: " + backdropError.Message);
+				ReleaseNativeGlassBackdrop();
+			}
 			_renderer.RenderFrame(Draw, null);
 			_drawFailures = 0;
 		}
@@ -760,6 +851,7 @@ internal abstract class DesktopWidgetWindow : IDisposable
 		UiDispatcher.Post(() =>
 		{
 			_isOpen = false;
+			UpdateNativeGlassBackdrop();
 			_rebuildRetry?.Dispose();
 			_rebuildRetry = null;
 			if (_movingOrResizing)

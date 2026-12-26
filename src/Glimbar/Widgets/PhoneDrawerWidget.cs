@@ -187,6 +187,7 @@ internal sealed partial class PhoneDrawerWidget : DesktopWidgetWindow
 			_lightSurface = theme.LightSurface;
 			_cardColor = theme.Pill.WithAlpha(Math.Max(theme.Pill.Alpha, (byte)242));
 			_drawerCornerRadius = scale;
+			SetGlassTheme(theme);
 			RenderNow();
 		});
 	}

@@ -65,6 +65,7 @@ internal sealed class GlimbarDrawerWindow : IDisposable
 	private bool _noActivate;
 
 	private bool _clickThrough;
+	private nint _underlayWindow;
 
 	public PixelPoint MinimumTrackSize = new PixelPoint
 	{
@@ -117,6 +118,7 @@ internal sealed class GlimbarDrawerWindow : IDisposable
 		if (Handle != 0)
 		{
 			Win32NativeApi.SetForegroundWindow(Handle);
+			KeepUnderlayBelow();
 		}
 	}
 
@@ -181,6 +183,7 @@ internal sealed class GlimbarDrawerWindow : IDisposable
 		Width = width;
 		Height = height;
 		Win32NativeApi.SetWindowPos(Handle, Win32NativeApi.TopmostWindow, x, y, width, height, 512u);
+		KeepUnderlayBelow();
 	}
 
 	public void SetVisible(bool visible, bool activate = true)
@@ -195,6 +198,24 @@ internal sealed class GlimbarDrawerWindow : IDisposable
 		if (visible & activate)
 		{
 			Win32NativeApi.SetForegroundWindow(Handle);
+		}
+		if (visible)
+		{
+			KeepUnderlayBelow();
+		}
+	}
+
+	public void SetUnderlayWindow(nint underlayWindow)
+	{
+		_underlayWindow = underlayWindow;
+		KeepUnderlayBelow();
+	}
+
+	private void KeepUnderlayBelow()
+	{
+		if (_underlayWindow != 0 && Handle != 0)
+		{
+			Win32NativeApi.SetWindowPos(_underlayWindow, Handle, 0, 0, 0, 0, 0x0001u | 0x0002u | 0x0010u | 0x0200u);
 		}
 	}
 
@@ -347,13 +368,16 @@ internal sealed class GlimbarDrawerWindow : IDisposable
 			Win32NativeApi.DestroyWindow(Handle);
 		}
 		Handle = (nint)0;
+		_underlayWindow = 0;
 	}
 
 	public static void RefreshWindowDisplayAffinities()
 	{
-		foreach (nint key in _windowsByHandle.Keys)
+		foreach ((nint key, GlimbarDrawerWindow window) in _windowsByHandle)
 		{
 			CaptureExclusionState.ApplyWindowDisplayAffinity(key);
+			if (window._underlayWindow != 0 && Win32NativeApi.GetWindowDisplayAffinity(key, out uint affinity))
+				Win32NativeApi.SetWindowDisplayAffinity(window._underlayWindow, affinity);
 		}
 	}
 }
