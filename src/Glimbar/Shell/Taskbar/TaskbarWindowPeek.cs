@@ -26,7 +26,7 @@ internal sealed class TaskbarWindowPeek : IDisposable
 
 	internal nint Target { get; private set; }
 
-	internal void Update(nint source, nint behind, SKImage? picture)
+	internal void Update(nint source, nint behind, TaskbarThumbnailCache? pictures)
 	{
 		if (source == 0 || behind == 0 || source == behind)
 		{
@@ -74,7 +74,7 @@ internal sealed class TaskbarWindowPeek : IDisposable
 				return;
 			_nextCheck = now + RetryIntervalMs;
 		}
-		if (picture == null || !TryShowSnapshot(picture))
+		if (pictures?.GetImage(source) is not { } picture || !TryShowSnapshot(picture))
 			ReleaseSurface();
 	}
 

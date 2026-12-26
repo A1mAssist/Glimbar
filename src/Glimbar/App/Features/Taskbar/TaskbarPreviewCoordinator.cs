@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using Glimbar.App.Features.AltTab;
 using Glimbar.App.Features.Diagnostics;
 using Glimbar.App.Features.Display;
@@ -12,6 +11,7 @@ using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Security;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
+using Glimbar.Platform.Graphics;
 using Glimbar.Services.Integrations;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Taskbar;
@@ -38,8 +38,12 @@ internal sealed class TaskbarPreviewCoordinator
 
 	private readonly HysteresisLabel _hoverLabel = new();
 	private readonly LegacyPeekRecovery _legacyPeek = new();
+	private readonly PreviewWindowList _previewWindows = new(static (handle, title, active) =>
+		new PreviewWindow(handle, title, active, TaskbarActivator.IsMinimized(handle)));
+	private ForegroundWindowWatcher? _previewWatcher;
 	private TaskbarPreviewController? _taskbarPreviewController;
 	private TaskbarThumbnailCache? _taskbarThumbnailCache;
+	private PreviewTarget? _hoveredPreviewTarget;
 	private PreviewTarget? _activePreviewTarget;
 	private int _previewErrorCount;
 	private double _previewRetryAt;
@@ -105,15 +109,14 @@ internal sealed class TaskbarPreviewCoordinator
 
 			_taskbarThumbnailCache ??= new TaskbarThumbnailCache(_postToMainThread, () =>
 			{
-				_taskbarPreviewController?.RequestRedraw();
+				_taskbarPreviewController?.InvalidatePictures();
 				_display.InvalidateIsland();
 			});
 			_taskbarThumbnailCache.Update(nowSeconds, _taskbarPreviewController?.IsOpenOrOnScreen() ?? false,
 				_display.HasVisibleFullscreenIsland() || _display.HasForegroundFullscreenContent());
 			if (_taskbarPreviewController?.ResetIfRendererLost() == true)
 			{
-				_activePreviewTarget = null;
-				SetTaskbarPreviewHighlight(null, -1);
+				ClearTaskbarPreview(immediate: true);
 			}
 
 			var hovered = GetHoveredPreviewTarget();
@@ -126,11 +129,14 @@ internal sealed class TaskbarPreviewCoordinator
       string? key = _taskbarMenu.IsOpen
 				? _hoverLabel.ClearAndRestartDelay(nowSeconds)
 				: _hoverLabel.UpdateHover(nowSeconds, hovered?.Key, _taskbarPreviewController?.IsPointerOverPreview() ?? false);
-			UpdateTaskbarPreviewTarget(hovered, key);
+			_hoveredPreviewTarget = hovered;
+			UpdateTaskbarPreviewTarget(hovered, key, nowSeconds);
 
 			// A newly created preview and a closing one both need this frame's fade and idle pass.
 			if (_taskbarPreviewController is { } preview)
 			{
+				if (_activePreviewTarget == null && preview.IsOpenOrOnScreen() && _taskbarOverlays.PrimaryOverlay is { } bar)
+					SyncPreviewBackdrop(preview, bar);
 				preview.ReduceMotion = _islandWindows[0].PanelController.ReduceMotion;
 				preview.AdvanceFade(frameDeltaSeconds * AnimationSpeed.GetMultiplier(_settingsStore.Current.AnimationSpeed), nowSeconds);
 				preview.DisposeIfIdle(nowSeconds);
@@ -145,16 +151,14 @@ internal sealed class TaskbarPreviewCoordinator
 		}
 	}
 
-	private void UpdateTaskbarPreviewTarget(PreviewTarget? hovered, string? key)
+	private void UpdateTaskbarPreviewTarget(PreviewTarget? hovered, string? key, double nowSeconds)
 	{
 		if (key != null)
 		{
 			// Hysteresis can keep the previous key while the pointer moves between slots.
-			if (key != _activePreviewTarget?.Key)
-			{
-				_activePreviewTarget = key == hovered?.Key ? hovered : null;
-			}
-			if (_activePreviewTarget != null && TryShowPreview(_activePreviewTarget))
+			if (key == hovered?.Key)
+				_activePreviewTarget = hovered;
+			if (_activePreviewTarget is { } active && active.Key == key && TryShowPreview(active, nowSeconds))
 				return;
 
 			_hoverLabel.Reset();
@@ -195,8 +199,11 @@ internal sealed class TaskbarPreviewCoordinator
 				return null;
 
 			var app = scene.Apps[slot.Index];
-			return app.Windows.Count == 0 ? null
-				: new PreviewTarget(BuildPreviewKey(bar, app.AppKey), bar, app.AppKey, bar.GetPreviewAnchor(slotIndex));
+			if (app.Windows.Count == 0)
+				return null;
+			if (_hoveredPreviewTarget is { } previous && previous.Bar == bar && previous.AppKey == app.AppKey)
+				return previous;
+			return new PreviewTarget(BuildPreviewKey(bar, app.AppKey), bar, app.AppKey);
 		}
 
     if (_taskbarOverlays.PrimaryOverlay is { } primary)
@@ -224,7 +231,7 @@ internal sealed class TaskbarPreviewCoordinator
 		return false;
 	}
 
-	private bool TryShowPreview(PreviewTarget target)
+	private bool TryShowPreview(PreviewTarget target, double nowSeconds)
 	{
 		var bar = target.Bar;
     if (bar.IsHidden() || !IsTaskbarOverlay(bar) || _taskbarScenes.GetScene(bar) is not { } scene)
@@ -233,36 +240,50 @@ internal sealed class TaskbarPreviewCoordinator
 		int appIndex = IndexOfTaskbarApp(scene, target.AppKey);
 		if (appIndex < 0 || scene.Apps[appIndex].Windows.Count == 0)
 			return false;
+		int slotIndex = bar.FindSlotForApp(appIndex);
+		if (slotIndex < 0)
+			return false;
 
 		var app = scene.Apps[appIndex];
 		var preview = _taskbarPreviewController ??= CreateTaskbarPreviewController();
 		preview.ThumbnailCache = _taskbarThumbnailCache;
 		preview.TaskbarWindow = bar.Window;
+		preview.CardRenderer.SharedIconSizes = bar.TaskbarRenderer.IconSizes;
+		SyncPreviewBackdrop(preview, bar);
+		WatchPreviewWindows(_islandWindows[0].ForegroundWatcher);
+		var windows = _previewWindows.Update(app, nowSeconds, bar.IsDraggingFiles() || TaskbarPreviewController.IsPrimaryButtonDown());
+		var anchor = bar.GetPreviewAnchor(slotIndex);
+		int gap = (int)MathF.Round(8f * bar.DpiScale);
+		int near = anchor.Side == PreviewSide.RightOf ? anchor.DrawnEdge + gap : anchor.DrawnEdge - gap;
+		preview.ShowPreview(new PreviewRequest(target.Key, bar.MonitorBounds, bar.DpiScale, anchor.Side, anchor.Centre,
+			near, anchor.BarEdge, windows, scene.AppIcons.GetValueOrDefault(app.AppKey),
+			scene.LargeIcons?.GetValueOrDefault(app.AppKey), GlimbarLocalization.CurrentLanguage.RightToLeft,
+			target.GetMediaControls(_media.Session.Snapshot)));
+		SetTaskbarPreviewHighlight(bar, slotIndex);
+		return true;
+	}
+
+	private void WatchPreviewWindows(ForegroundWindowWatcher? watcher)
+	{
+		if (ReferenceEquals(watcher, _previewWatcher)) return;
+		if (_previewWatcher != null)
+			_previewWatcher.TopmostOrderChanged -= _previewWindows.Invalidate;
+		_previewWatcher = watcher;
+		if (watcher != null)
+			watcher.TopmostOrderChanged += _previewWindows.Invalidate;
+		_previewWindows.Invalidate();
+	}
+
+	private void SyncPreviewBackdrop(TaskbarPreviewController preview, TaskbarOverlayController bar)
+	{
 		if (!ReferenceEquals(preview.CardRenderer.Theme, bar.TaskbarRenderer.Theme))
 		{
 			preview.CardRenderer.Theme = bar.TaskbarRenderer.Theme;
 			preview.RequestRedraw();
 		}
-		AppSettings settings = _settingsStore.Current;
-    preview.ConfigureCapture(_taskbarLayout.ShouldCaptureTaskbarGlass(), PerformanceBudget.ClampFrameInterval(
-      _performance.GetMotionFrameStepIntervalSeconds(), false, settings.Motion, _display.IsOnBatteryPower()));
-
-		var windows = app.Windows.Select(window => new PreviewWindow(window.Handle,
-			window.Title.Length > 0 ? window.Title : app.Name, window.IsActive,
-			TaskbarActivator.IsMinimized(window.Handle))).ToList();
-    var media = _media.Session.Snapshot;
-		PreviewMediaControls? mediaControls = media.HasSession
-			&& MediaMatchesTaskbarApp(app.AppKey, media.AppId)
-			? new PreviewMediaControls(media.IsPlaying, media.CanSkipPrevious, media.CanSkipNext)
-			: null;
-		var anchor = target.Anchor;
-		int gap = (int)MathF.Round(8f * bar.DpiScale);
-		int near = anchor.Side == PreviewSide.RightOf ? anchor.DrawnEdge + gap : anchor.DrawnEdge - gap;
-		preview.ShowPreview(new PreviewRequest(target.Key, bar.MonitorBounds, bar.DpiScale, anchor.Side, anchor.Centre,
-			near, anchor.BarEdge, windows, scene.AppIcons.GetValueOrDefault(app.AppKey),
-			scene.LargeIcons?.GetValueOrDefault(app.AppKey), GlimbarLocalization.CurrentLanguage.RightToLeft, mediaControls));
-		SetTaskbarPreviewHighlight(bar, appIndex);
-		return true;
+		bool capture = preview.CardRenderer.Theme.Glass && _taskbarLayout.ShouldCaptureTaskbarGlass();
+		preview.ConfigureCapture(capture, capture ? PerformanceBudget.ClampFrameInterval(
+			_performance.GetMotionFrameStepIntervalSeconds(), false, _settingsStore.Current.Motion, _display.IsOnBatteryPower()) : 0);
 	}
 
 	internal static bool MediaMatchesTaskbarApp(string appKey, string mediaAppId)
@@ -345,6 +366,7 @@ internal sealed class TaskbarPreviewCoordinator
 	private void ClearTaskbarPreview(bool immediate)
 	{
 		_taskbarPreviewController?.HidePreview(immediate);
+		WatchPreviewWindows(null);
 		if (_activePreviewTarget == null)
 			return;
 
@@ -352,24 +374,26 @@ internal sealed class TaskbarPreviewCoordinator
 		SetTaskbarPreviewHighlight(null, -1);
 	}
 
-	private void SetTaskbarPreviewHighlight(TaskbarOverlayController? owner, int appIndex)
+	private void SetTaskbarPreviewHighlight(TaskbarOverlayController? owner, int slotIndex)
 	{
-    if (_taskbarOverlays.PrimaryOverlay is { } primary)
-			SetTaskbarPreviewHighlight(primary, owner, appIndex);
-    foreach (var bar in _taskbarOverlays.SecondaryOverlays)
-			SetTaskbarPreviewHighlight(bar, owner, appIndex);
+		if (_taskbarOverlays.PrimaryOverlay is { } primary)
+			SetTaskbarPreviewHighlight(primary, owner, slotIndex);
+		foreach (var bar in _taskbarOverlays.SecondaryOverlays)
+			SetTaskbarPreviewHighlight(bar, owner, slotIndex);
 	}
 
-	private static void SetTaskbarPreviewHighlight(TaskbarOverlayController bar, TaskbarOverlayController? owner, int appIndex)
+	private static void SetTaskbarPreviewHighlight(TaskbarOverlayController bar, TaskbarOverlayController? owner, int slotIndex)
 	{
 		bool selected = bar == owner;
 		bar.IsPreviewOpen = selected;
-		bar.SetPreviewSlotIndex(selected ? bar.FindSlotForApp(appIndex) : -1);
+		bar.SetPreviewSlotIndex(selected ? slotIndex : -1);
 	}
 
 	internal void DisposeTaskbarPreview()
 	{
 		_hoverLabel.Reset();
+		WatchPreviewWindows(null);
+		_hoveredPreviewTarget = null;
 		_activePreviewTarget = null;
 		_taskbarPreviewController?.Dispose();
 		_taskbarPreviewController = null;
@@ -397,7 +421,7 @@ internal sealed class TaskbarPreviewCoordinator
 			if (slotIndex >= 0)
 			{
 				if (_hoverLabel.ToggleForcedLabel(key, _uptimeStopwatch.Elapsed.TotalSeconds))
-					_activePreviewTarget = new PreviewTarget(key, bar, app.AppKey, bar.GetPreviewAnchor(slotIndex));
+					_activePreviewTarget = new PreviewTarget(key, bar, app.AppKey);
 				else
 					ClearTaskbarPreview(immediate: false);
 				_taskbarOverlays.EnsureShellHost();
@@ -431,6 +455,7 @@ internal sealed class TaskbarPreviewCoordinator
     _hud.RunAfterDelay(3000, () =>
 		{
 			_taskbarPreviewController?.ResolvePreviewWindowClose(windowHandle);
+			_previewWindows.Invalidate();
 			_display.InvalidateIsland();
 		});
 	}
@@ -474,27 +499,19 @@ internal sealed class TaskbarPreviewCoordinator
 	}
 }
 
-internal sealed record PreviewTarget
+internal sealed record PreviewTarget(string Key, TaskbarOverlayController Bar, string AppKey)
 {
-	public string Key { get; set; }
-	public TaskbarOverlayController Bar { get; set; }
-	public string AppKey { get; set; }
-	public PreviewAnchor Anchor { get; set; }
+	private string? _mediaAppId;
+	private bool _matchesMedia;
 
-	public PreviewTarget(string key, TaskbarOverlayController bar, string appKey, PreviewAnchor anchor)
+	internal PreviewMediaControls? GetMediaControls(MediaSnapshot media)
 	{
-		Key = key;
-		Bar = bar;
-		AppKey = appKey;
-		Anchor = anchor;
-	}
-
-	public void Deconstruct(out string key, out TaskbarOverlayController bar, out string appKey,
-		out PreviewAnchor anchor)
-	{
-		key = Key;
-		bar = Bar;
-		appKey = AppKey;
-		anchor = Anchor;
+		if (!media.HasSession) return null;
+		if (_mediaAppId != media.AppId)
+		{
+			_matchesMedia = TaskbarPreviewCoordinator.MediaMatchesTaskbarApp(AppKey, media.AppId);
+			_mediaAppId = media.AppId;
+		}
+		return _matchesMedia ? new PreviewMediaControls(media.IsPlaying, media.CanSkipPrevious, media.CanSkipNext) : null;
 	}
 }

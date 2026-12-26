@@ -5,6 +5,7 @@ using Glimbar.App;
 using Glimbar.Core.Security;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
+using Glimbar.Rendering;
 using Glimbar.Taskbar;
 using Glimbar.Windowing;
 using SkiaSharp;
@@ -19,30 +20,32 @@ internal sealed class TaskbarPreviewController : IDisposable
 	private const float AnchorHitMargin = 48f;
 	private const float HitTestPadding = 4f;
 	private const double ThumbnailRefreshIntervalSeconds = 0.5;
-	private const float CaptureBlurSigma = 16f;
-	private const float CaptureBlurScale = 0.25f;
 
 	private readonly Dictionary<nint, DwmThumbnailSession> _thumbnailSessions = new();
 	private readonly HashSet<nint> _closingPreviewWindows = new();
+	private (IReadOnlyList<PreviewWindow> All, IReadOnlyList<PreviewWindow> Visible)? _filteredWindows;
 	private OverlayWindow? _overlayWindow;
 	private D3D12CompositionRenderer? _renderer;
 	private ScreenCaptureService? _screenCapture;
+	private GlassBackdropUnderlay? _glassUnderlay;
 
 	private PreviewRequest? _request;
 	private PreviewPanel _panelLayout = PreviewPanel.Empty;
-	private IReadOnlyList<PreviewContent> _contents = Array.Empty<PreviewContent>();
+	private PreviewContent[] _contents = [];
 	private bool[] _liveThumbnailEnabled = Array.Empty<bool>();
 	private SKRectI _panelBounds;
 	private float _scale = 1f;
 
 	private bool _isOpen;
 	private bool _isOnScreen;
+	private bool _picturesDirty;
 	private float _fadeProgress;
 	private PreviewHit? _hoveredHit;
 	private PreviewHit? _pressedHit;
 	private double _nowSeconds;
 	private double _lastHiddenAtSeconds = double.MaxValue;
 	private double _lastThumbnailUpdateSeconds;
+	private float _lastThumbnailFade;
 	private bool _captureEnabled;
 	private double _captureIntervalSeconds = 30.0;
 	private PreviewPointer _previewPointer;
@@ -73,6 +76,12 @@ internal sealed class TaskbarPreviewController : IDisposable
 		NeedsRedraw = true;
 	}
 
+	internal void InvalidatePictures()
+	{
+		_picturesDirty = true;
+		NeedsRedraw = true;
+	}
+
 	internal void CancelPeek() => _peek.Hide();
 
 	public bool IsFading() => IsOpenOrOnScreen() && _fadeProgress != (_isOpen ? 1f : 0f);
@@ -83,7 +92,17 @@ internal sealed class TaskbarPreviewController : IDisposable
 
 	private void ShowPreview(PreviewRequest request, int closingIndex)
 	{
-		request = FilterClosingWindows(request, _closingPreviewWindows);
+		if (_closingPreviewWindows.Count != 0)
+		{
+			if (_filteredWindows is { } cached && ReferenceEquals(cached.All, request.Windows))
+				request.Windows = cached.Visible;
+			else
+			{
+				var all = request.Windows;
+				request = FilterClosingWindows(request, _closingPreviewWindows);
+				_filteredWindows = (all, request.Windows);
+			}
+		}
 		if (request.Windows.Count == 0)
 		{
 			HidePreview();
@@ -92,21 +111,17 @@ internal sealed class TaskbarPreviewController : IDisposable
 
 		PreviewRequest? previous = _request;
 		bool reuseLayout = CanReuseLayout(_isOpen, previous, request);
-		bool refreshCards = reuseLayout && previous is not null && !HasSameCardDetails(previous, request);
+		bool refreshCards = reuseLayout && previous is { } before && !HasSameCardDetails(before, request);
 		_request = request;
 		if (!reuseLayout)
 		{
-			ApplyLayout(request, closingIndex);
+			ApplyLayout(request, closingIndex, previous);
 			NeedsRedraw = true;
 		}
-		else
+		else if (refreshCards)
 		{
-			// A newly captured fallback can arrive without any change in shell metadata.
-			if (refreshCards || PicturesChanged(request))
-			{
-				BuildContents(request);
-				NeedsRedraw = true;
-			}
+			BuildContents(request);
+			NeedsRedraw = true;
 		}
 		if (!_isOpen)
 		{
@@ -131,7 +146,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 			NeedsRedraw = true;
 			if (!_isOnScreen)
 			{
-				_lastHiddenAtSeconds = _nowSeconds;
+				ReleasePreviewContent(_nowSeconds);
 			}
 		}
 		if (immediate && _isOnScreen)
@@ -153,18 +168,16 @@ internal sealed class TaskbarPreviewController : IDisposable
 			return;
 
 		_closingPreviewWindows.Add(windowHandle);
-		PreviewRequest remaining = request with
-		{
-			Windows = request.Windows.Where(window => window.Handle != windowHandle).ToArray()
-		};
-		if (remaining.Windows.Count == 0)
-			HidePreview();
-		else
-			ShowPreview(remaining, closingIndex);
+		_filteredWindows = null;
+		ShowPreview(request, closingIndex);
 	}
 
 	// The next shell snapshot restores a cancelled close. Never reopen a dismissed panel.
-	internal void ResolvePreviewWindowClose(nint windowHandle) => _closingPreviewWindows.Remove(windowHandle);
+	internal void ResolvePreviewWindowClose(nint windowHandle)
+	{
+		if (_closingPreviewWindows.Remove(windowHandle))
+			_filteredWindows = null;
+	}
 
 	internal static PreviewRequest FilterClosingWindows(PreviewRequest request, IReadOnlySet<nint> closingWindows) =>
 		closingWindows.Count == 0 || !request.Windows.Any(window => closingWindows.Contains(window.Handle)) ? request : request with
@@ -198,6 +211,8 @@ internal sealed class TaskbarPreviewController : IDisposable
 
 	public void ConfigureCapture(bool enabled, double intervalSeconds)
 	{
+		if (_captureEnabled != enabled)
+			NeedsRedraw = true;
 		_captureEnabled = enabled;
 		_captureIntervalSeconds = intervalSeconds;
 		UpdateCaptureService();
@@ -209,6 +224,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 		if (_overlayWindow != null)
 		{
 			CaptureExclusionState.ApplyWindowDisplayAffinity(_overlayWindow.Handle);
+			_glassUnderlay?.SyncCaptureExclusion(_overlayWindow.Handle);
 		}
 	}
 
@@ -241,7 +257,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 		}
 		// Hit test again as the picture slides, even with a stationary pointer.
 		UpdateHoverFromCursor();
-		if (_isOpen && _isOnScreen && nowSeconds - _lastThumbnailUpdateSeconds >= ThumbnailRefreshIntervalSeconds)
+		if (_isOpen && _isOnScreen && !NeedsRedraw && nowSeconds - _lastThumbnailUpdateSeconds >= ThumbnailRefreshIntervalSeconds)
 		{
 			UpdateThumbnails(nowSeconds);
 		}
@@ -253,13 +269,20 @@ internal sealed class TaskbarPreviewController : IDisposable
 			return false;
 
 		NeedsRedraw = false;
+		EnsureNativeBackdrop(window);
 		using CapturedFrame frame = _screenCapture?.AcquireFrame() ?? default;
 		CardRenderer.Backdrop = frame.Backdrop;
 		try
 		{
+			// The thumbnail cache can publish a new fallback without a shell change.
+			if (_picturesDirty && _request is { } request)
+				RefreshPictures(request);
+			_picturesDirty = false;
 			CardRenderer.ScreenOrigin = new SKPointI(_panelBounds.Left, _panelBounds.Top);
 			renderer.UseDisplayPixelGeometry = CardRenderer.CanUseDisplayPixelGeometry() && _fadeProgress >= 1f;
-			UpdateThumbnails(nowSeconds);
+			// DWM streams live content. Pointer and backdrop repaints don't move thumbnail rectangles.
+			if (NeedsThumbnailUpdate(_lastThumbnailUpdateSeconds, nowSeconds, _lastThumbnailFade, _fadeProgress))
+				UpdateThumbnails(nowSeconds);
 			_previewPointer = new PreviewPointer(_hoveredHit, _pressedHit.HasValue);
 			_previewRightToLeft = _request?.RightToLeft ?? false;
 			renderer.RenderFrame(_drawPreviewAction ??= DrawPreviewFrame, null);
@@ -270,6 +293,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 			}
 			if (_isOpen && !_isOnScreen)
 				ShowOverlay(window);
+			UpdateNativeBackdrop();
 			return true;
 		}
 		catch
@@ -317,9 +341,9 @@ internal sealed class TaskbarPreviewController : IDisposable
 		CardRenderer.Dispose();
 	}
 
-	internal static bool CanReuseLayout(bool isOpen, PreviewRequest? previous, PreviewRequest request)
+	internal static bool CanReuseLayout(bool isOpen, PreviewRequest? prior, PreviewRequest request)
 	{
-		return isOpen && previous != null
+		return isOpen && prior is { } previous
 			&& previous.Key == request.Key && previous.Scale == request.Scale
 			&& previous.Side == request.Side && previous.Centre == request.Centre
 			&& previous.Near == request.Near && previous.RightToLeft == request.RightToLeft
@@ -332,6 +356,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 
 	private static bool HaveSameWindows(IReadOnlyList<PreviewWindow> before, IReadOnlyList<PreviewWindow> after)
 	{
+		if (ReferenceEquals(before, after)) return true;
 		if (before.Count != after.Count) return false;
 		for (int i = 0; i < before.Count; i++)
 			if (before[i].Handle != after[i].Handle || before[i].Minimized != after[i].Minimized
@@ -340,40 +365,62 @@ internal sealed class TaskbarPreviewController : IDisposable
 		return true;
 	}
 
-	private static bool HasSameCardDetails(PreviewRequest previous, PreviewRequest request)
+	internal static bool HasSameCardDetails(PreviewRequest previous, PreviewRequest request)
 	{
 		if (previous.Icon != request.Icon || previous.LargeIcon != request.LargeIcon) return false;
 		if (previous.MediaControls != request.MediaControls) return false;
+		if (ReferenceEquals(previous.Windows, request.Windows)) return true;
 		for (int i = 0; i < request.Windows.Count; i++)
 			if (previous.Windows[i].Title != request.Windows[i].Title || previous.Windows[i].Active != request.Windows[i].Active)
 				return false;
 		return true;
 	}
 
-	private bool PicturesChanged(PreviewRequest request)
+	private void RefreshPictures(PreviewRequest request)
 	{
-		for (int index = 0; index < _contents.Count; index++)
-			if (_contents[index].Picture != ThumbnailCache?.GetImage(request.Windows[index].Handle))
-				return true;
-		return false;
+		for (int index = 0; index < _contents.Length; index++)
+		{
+			var window = request.Windows[index];
+			var picture = ThumbnailCache?.GetImage(window.Handle);
+			if (_contents[index].Picture == picture) continue;
+			_contents[index].Picture = picture;
+			if (window.Minimized)
+			{
+				_liveThumbnailEnabled[index] = ShouldUseLiveThumbnail(MonitorWorkAreaQuery.IsMinimizedOffscreen(window.Handle), picture != null);
+				_lastThumbnailUpdateSeconds = double.MinValue;
+			}
+		}
+		ThumbnailCache?.DisposeRetiredImages();
 	}
 
 	private void BuildContents(PreviewRequest request, bool requestPictures = false)
 	{
-		var cards = new PreviewContent[_panelLayout.Cards.Count];
-		_liveThumbnailEnabled = new bool[cards.Length];
-		for (int index = 0; index < cards.Length; index++)
+		if (_contents.Length != _panelLayout.Cards.Count)
+		{
+			_contents = new PreviewContent[_panelLayout.Cards.Count];
+			_liveThumbnailEnabled = new bool[_contents.Length];
+		}
+		for (int index = 0; index < _contents.Length; index++)
 		{
 			var window = request.Windows[index];
 			var picture = ThumbnailCache?.GetImage(window.Handle);
 			bool offscreen = window.Minimized && MonitorWorkAreaQuery.IsMinimizedOffscreen(window.Handle);
-			_liveThumbnailEnabled[index] = ShouldUseLiveThumbnail(offscreen, picture != null);
+			bool live = ShouldUseLiveThumbnail(offscreen, picture != null);
+			if (_liveThumbnailEnabled[index] != live) _lastThumbnailUpdateSeconds = double.MinValue;
+			_liveThumbnailEnabled[index] = live;
 			// The cached image stays under DWM during registration, retries and minimization.
 			if (requestPictures && !window.Minimized && picture == null)
 				ThumbnailCache?.RequestCapture(window.Handle);
-			cards[index] = new PreviewContent(window.Title, request.Icon, request.LargeIcon, window.Active, picture, request.MediaControls);
+			var card = _contents[index] ??= new PreviewContent(window.Title, request.Icon, request.LargeIcon, window.Active);
+			card.Title = window.Title;
+			card.Icon = request.Icon;
+			card.LargeIcon = request.LargeIcon;
+			card.Active = window.Active;
+			card.Picture = picture;
+			card.MediaControls = request.MediaControls;
 		}
-		_contents = cards;
+		ThumbnailCache?.DisposeRetiredImages();
+		_picturesDirty = false;
 	}
 
 	internal static bool ShouldUseLiveThumbnail(bool minimizedOffscreen, bool hasCachedPicture) =>
@@ -382,7 +429,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 	internal static bool NeedsRendererResize(int allocatedWidth, int allocatedHeight, int requestedWidth, int requestedHeight) =>
 		requestedWidth > allocatedWidth || requestedHeight > allocatedHeight;
 
-	private void ApplyLayout(PreviewRequest request, int closingIndex)
+	private void ApplyLayout(PreviewRequest request, int closingIndex, PreviewRequest? previous)
 	{
 		SKRectI? oldClose = closingIndex >= 0 && closingIndex < _panelLayout.Cards.Count
 			? ToPanelRect(_panelLayout.Cards[closingIndex].Close) : null;
@@ -391,8 +438,17 @@ internal sealed class TaskbarPreviewController : IDisposable
 			.Select(window => ScaleFromPixels((window.WorkAreaWidth, window.WorkAreaHeight)))
 			.ToList();
 		_panelLayout = LayoutCards(request, sizes);
-		BuildContents(request, requestPictures: true);
-		ReconcileThumbnailSessions(_thumbnailSessions, request.Windows, _panelLayout.Cards.Count);
+		// Moving the anchor alone must not requeue a capture for each frame of the dock animation.
+		if (!_isOpen || previous is not { } prior || prior.Key != request.Key
+			|| !ReferenceEquals(prior.Windows, request.Windows) || _contents.Length != _panelLayout.Cards.Count)
+		{
+			BuildContents(request, requestPictures: true);
+			ReconcileThumbnailSessions(_thumbnailSessions, request.Windows, _panelLayout.Cards.Count);
+		}
+		else if (!HasSameCardDetails(prior, request))
+		{
+			BuildContents(request);
+		}
 		_panelBounds = GetPanelBounds(request, _panelLayout);
 		if (oldClose is { } anchor && _panelLayout.Cards.Count > 0)
 		{
@@ -411,6 +467,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 		}
 		window.SetBounds(_panelBounds.Left, _panelBounds.Top, _panelBounds.Width, _panelBounds.Height);
 		_screenCapture?.SetBounds(_panelBounds.Left, _panelBounds.Top, _panelBounds.Width, _panelBounds.Height);
+		_glassUnderlay?.SetBounds(_panelBounds.Left, _panelBounds.Top, _panelBounds.Width, _panelBounds.Height);
 		_pressedHit = null;
 		// Update hover once against the new geometry; never bounce the active peek through zero.
 		UpdateHoverFromCursor();
@@ -464,7 +521,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 	{
 		float scale = request.Scale;
 		int width = (int)MathF.Ceiling(panel.Width * scale);
-		int height = (int)MathF.Ceiling((panel.Height + 6f) * scale);
+		int height = (int)MathF.Ceiling((panel.Height + TaskbarPreviewCardRenderer.SlideDistance) * scale);
 		int left = request.Side switch
 		{
 			PreviewSide.RightOf => request.Near,
@@ -497,15 +554,17 @@ internal sealed class TaskbarPreviewController : IDisposable
 		_panelBounds.Left + (int)MathF.Round(rect.Right * _scale),
 		_panelBounds.Top + (int)MathF.Round(rect.Bottom * _scale));
 
+	internal static bool NeedsThumbnailUpdate(double lastSeconds, double nowSeconds, float lastFade, float fade) =>
+		lastFade != fade || nowSeconds - lastSeconds >= ThumbnailRefreshIntervalSeconds;
+
 	private void UpdateThumbnails(double nowSeconds)
 	{
-		_lastThumbnailUpdateSeconds = nowSeconds;
 		if (_overlayWindow is not { } window || _request is not { } request)
 		{
 			return;
 		}
 		byte opacity = (byte)MathF.Round(255f * Math.Clamp(_fadeProgress, 0f, 1f));
-		float slideOffset = TaskbarPreviewCardRenderer.GetSlideOffset(_fadeProgress);
+		float slide = TaskbarPreviewCardRenderer.GetPanelPixelBounds(_panelLayout, _scale, _fadeProgress).Top;
 		var cards = _panelLayout.Cards;
 		for (int index = 0; index < cards.Count; index++)
 		{
@@ -522,9 +581,9 @@ internal sealed class TaskbarPreviewController : IDisposable
 			var bounds = new NativeRect
 			{
 				Left = (int)MathF.Round(picture.Left * _scale),
-				Top = (int)MathF.Round((picture.Top + slideOffset) * _scale),
+				Top = (int)MathF.Round(picture.Top * _scale + slide),
 				Right = (int)MathF.Round(picture.Right * _scale),
-				Bottom = (int)MathF.Round((picture.Bottom + slideOffset) * _scale)
+				Bottom = (int)MathF.Round(picture.Bottom * _scale + slide)
 			};
 			if (!session.TryUpdateThumbnail(window.Handle, source.Handle, bounds, opacity, source.Minimized, nowSeconds))
 			{
@@ -534,6 +593,8 @@ internal sealed class TaskbarPreviewController : IDisposable
 				}
 			}
 		}
+		_lastThumbnailUpdateSeconds = nowSeconds;
+		_lastThumbnailFade = _fadeProgress;
 	}
 
 	internal static DwmThumbnailSession GetOrCreateThumbnailSession(
@@ -606,8 +667,8 @@ internal sealed class TaskbarPreviewController : IDisposable
 		{
 			var capture = new ScreenCaptureService(_panelBounds.Left, _panelBounds.Top, _panelBounds.Width, _panelBounds.Height)
 			{
-				BlurSigma = CaptureBlurSigma,
-				BlurScale = CaptureBlurScale
+				BlurSigma = LiquidGlassShader.AcrylicBlurSigma,
+				BlurScale = LiquidGlassShader.AcrylicBlurScale
 			};
 			capture.SetPaused(!_isOpen);
 			capture.BackdropChanged += () =>
@@ -622,11 +683,13 @@ internal sealed class TaskbarPreviewController : IDisposable
 		{
 			_screenCapture.Dispose();
 			_screenCapture = null;
+			CardRenderer.ResetBackdrop();
 			CaptureExclusionState.SetWindowExclusion(window.Handle, false);
 			NeedsRedraw = true;
 		}
 		if (_screenCapture != null)
 		{
+			_screenCapture.UseVolumeBasedBlur = !CardRenderer.Theme.Acrylic;
 			_screenCapture.TargetFps = _captureIntervalSeconds;
 		}
 	}
@@ -645,10 +708,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 
 	private void HideOverlay(double nowSeconds)
 	{
-		foreach (var session in _thumbnailSessions.Values)
-		{
-			session.ReleaseThumbnail();
-		}
+		ReleasePreviewContent(nowSeconds);
 		try
 		{
 			_renderer?.RenderFrame(static canvas => canvas.Clear(SKColors.Transparent));
@@ -657,16 +717,72 @@ internal sealed class TaskbarPreviewController : IDisposable
 		{
 			AppLogger.Log($"Taskbar previews: clearing the last frame: {exception.Message}");
 		}
-		_peek.Hide(releaseWindow: true);
 		_overlayWindow?.SetVisible(false);
+		_glassUnderlay?.Hide();
 		if (_isOnScreen && TaskbarActivator.LoopDebugEnabled)
 		{
 			AppLogger.Log("Taskbar previews: off screen");
 		}
 		_isOnScreen = false;
+	}
+
+	private void ReleasePreviewContent(double nowSeconds)
+	{
+		_peek.Hide(releaseWindow: true);
+		foreach (var session in _thumbnailSessions.Values) session.ReleaseThumbnail();
+		CardRenderer.ResetBackdrop();
+		_contents = [];
+		_liveThumbnailEnabled = [];
+		_panelLayout = PreviewPanel.Empty;
+		_filteredWindows = null;
+		ThumbnailCache?.DisposeRetiredImages();
 		_lastHiddenAtSeconds = nowSeconds;
 		_request = null;
 		_screenCapture?.SetPaused(true);
+	}
+
+	private void EnsureNativeBackdrop(OverlayWindow window)
+	{
+		bool wants = !_captureEnabled && CardRenderer.Theme.Glass && GlassBackdropUnderlay.IsSupported;
+		if (!wants)
+		{
+			if (_glassUnderlay != null)
+			{
+				window.SetUnderlayWindow(0);
+				_glassUnderlay.Dispose();
+				_glassUnderlay = null;
+				CardRenderer.ResetBackdrop();
+			}
+			CardRenderer.NativeBackdrop = false;
+			return;
+		}
+		if (_glassUnderlay == null)
+		{
+			_glassUnderlay = GlassBackdropUnderlay.TryCreate(window.Handle);
+			if (_glassUnderlay != null)
+			{
+				_glassUnderlay.SetBounds(_panelBounds.Left, _panelBounds.Top, _panelBounds.Width, _panelBounds.Height);
+				_glassUnderlay.SyncCaptureExclusion(window.Handle);
+				window.SetUnderlayWindow(_glassUnderlay.Handle);
+			}
+		}
+		CardRenderer.NativeBackdrop = _glassUnderlay != null;
+	}
+
+	private void UpdateNativeBackdrop()
+	{
+		if (_glassUnderlay is not { } underlay || _request is null)
+			return;
+		if (!_isOpen && !_isOnScreen)
+		{
+			underlay.Hide();
+			return;
+		}
+		var shape = GlassBackdropShape.RoundedRect(
+			TaskbarPreviewCardRenderer.GetPanelPixelBounds(_panelLayout, _scale, _fadeProgress),
+			TaskbarPreviewCardRenderer.PanelCornerRadius * _scale, Math.Clamp(_fadeProgress, 0f, 1f));
+		Span<GlassBackdropShape> shapes = [shape];
+		underlay.UpdateShapes(shapes);
 	}
 
 	private void DisposeResources()
@@ -680,8 +796,13 @@ internal sealed class TaskbarPreviewController : IDisposable
 		_thumbnailSessions.Clear();
 		_screenCapture?.Dispose();
 		_screenCapture = null;
+		_glassUnderlay?.Dispose();
+		_glassUnderlay = null;
+		CardRenderer.NativeBackdrop = false;
+		CardRenderer.ResetBackdrop();
 		if (_overlayWindow is { } window)
 		{
+			window.SetUnderlayWindow(0);
 			CaptureExclusionState.UnregisterWindow(window.Handle);
 		}
 		_renderer?.Dispose();
@@ -690,7 +811,11 @@ internal sealed class TaskbarPreviewController : IDisposable
 		_overlayWindow = null;
 		_request = null;
 		_contents = Array.Empty<PreviewContent>();
+		_liveThumbnailEnabled = [];
+		_panelLayout = PreviewPanel.Empty;
+		CardRenderer.SharedIconSizes = null;
 		_closingPreviewWindows.Clear();
+		_filteredWindows = null;
 		_isOpen = _isOnScreen = false;
 		_fadeProgress = 0f;
 		_hoveredHit = _pressedHit = null;
@@ -699,11 +824,8 @@ internal sealed class TaskbarPreviewController : IDisposable
 
 	private bool IsInsidePanel(int x, int y) => IsInsidePanel(_panelLayout, _scale, _fadeProgress, x, y);
 
-	internal static bool IsInsidePanel(PreviewPanel panel, float scale, float fadeProgress, int x, int y)
-	{
-		float slide = TaskbarPreviewCardRenderer.GetSlideOffset(fadeProgress) * scale;
-		return x >= 0 && y >= slide && x < panel.Width * scale && y < (panel.Height * scale) + slide;
-	}
+	internal static bool IsInsidePanel(PreviewPanel panel, float scale, float fadeProgress, int x, int y) =>
+		TaskbarPreviewCardRenderer.GetPanelPixelBounds(panel, scale, fadeProgress).Contains(x, y);
 
 	internal static (PreviewHit? Hit, nint Peek) HitTestPointer(PreviewPanel panel, IReadOnlyList<PreviewWindow> windows,
 		float scale, float fadeProgress, int clientX, int clientY)
@@ -711,7 +833,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 		if (scale <= 0f)
 			return default;
 		float x = clientX / scale;
-		float y = clientY / scale - TaskbarPreviewCardRenderer.GetSlideOffset(fadeProgress);
+		float y = (clientY - TaskbarPreviewCardRenderer.GetPanelPixelBounds(panel, scale, fadeProgress).Top) / scale;
 		var hit = GridLayout.HitTest(panel, x, y);
 		if (hit is not { } card || (uint)card.Index >= (uint)windows.Count)
 			return default;
@@ -760,7 +882,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 			bar.BringToTop();
 			panel.BringToTop();
 		}
-		_peek.Update(target, bar.Handle, ThumbnailCache?.GetImage(target));
+		_peek.Update(target, bar.Handle, ThumbnailCache);
 	}
 
 	private void ClearHoverWhenNotPressed()
@@ -778,7 +900,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 		NeedsRedraw = true;
 	}
 
-	private static bool IsPrimaryButtonDown() => (Win32NativeApi.GetAsyncKeyState(1) & 0x8000) != 0;
+	internal static bool IsPrimaryButtonDown() => (Win32NativeApi.GetAsyncKeyState(1) & 0x8000) != 0;
 
 	private void HandlePointerButton(bool pressed)
 	{

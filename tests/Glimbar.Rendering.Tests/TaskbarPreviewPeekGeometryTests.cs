@@ -1,5 +1,7 @@
 using Glimbar.Core.Security;
+using Glimbar.Platform.Graphics;
 using Glimbar.Shell.Taskbar;
+using SkiaSharp;
 using Xunit;
 
 namespace Glimbar.Tests;
@@ -8,7 +10,61 @@ public sealed class TaskbarPreviewPeekGeometryTests
 {
 	private static readonly PreviewPanel Panel =
 		GridLayout.LayoutWindowGrid(new[] { (1600f, 900f) }, 0f, 800f, hasMediaToolbar: true);
-	private static readonly PreviewWindow[] Windows = { new(0x123, "Window", true, false) };
+	private static readonly PreviewWindow[] Windows = { new(0x123, "Window", true, false, 1600, 900) };
+
+	[Theory]
+	[InlineData(1f)]
+	[InlineData(1.25f)]
+	[InlineData(1.5f)]
+	[InlineData(1.75f)]
+	[InlineData(2f)]
+	public void GlassKeepsItsFullHeightAndFollowsThePaintedPanelInBothDirections(float scale)
+	{
+		using var renderer = new TaskbarPreviewCardRenderer
+		{
+			Theme = ThemePalette.Resolve("glass", "blue"), NativeBackdrop = true
+		};
+		using var bitmap = new SKBitmap((int)MathF.Ceiling(Panel.Width * scale), (int)MathF.Ceiling((Panel.Height + 8f) * scale));
+		using var canvas = new SKCanvas(bitmap);
+		int x = bitmap.Width / 2;
+		foreach (float fade in new[] { 0.25f, 0.65f, 1f, 0.5f, 0.1f })
+		{
+			SKRect bounds = TaskbarPreviewCardRenderer.GetPanelPixelBounds(Panel, scale, fade);
+			Assert.Equal(6f * (1f - fade) * scale, bounds.Top, 3);
+			Assert.Equal(Panel.Height * scale, bounds.Height, 3);
+			int end = (int)MathF.Ceiling(bounds.Bottom);
+			Assert.True(TaskbarPreviewController.IsInsidePanel(Panel, scale, fade, x, end - 1));
+			Assert.False(TaskbarPreviewController.IsInsidePanel(Panel, scale, fade, x, end));
+			renderer.DrawPreviewPanel(canvas, scale, Panel, [], default, fade);
+			Assert.NotEqual(0, bitmap.GetPixel(x, end - 2).Alpha);
+			Assert.Equal(0, bitmap.GetPixel(x, end).Alpha);
+		}
+	}
+
+	[Fact]
+	public void CapturedAcrylicUsesScreenPixelsAndOneFixedTintInsideTheRoundedClip()
+	{
+		using var source = new SKBitmap(128, 128);
+		source.Erase(SKColors.Red);
+		source.Erase(SKColors.Blue, new SKRectI(48, 0, 128, 128));
+		using var image = SKImage.FromBitmap(source);
+		using var renderer = new TaskbarPreviewCardRenderer
+		{
+			Theme = new ThemePalette("acrylic", SKColors.Black.WithAlpha(128), true, SKColors.White),
+			ScreenOrigin = new SKPointI(-1100, 400),
+			Backdrop = new GlassBackdrop(image, new SKPointI(-1140, 384), 0.5f, 0.25f)
+		};
+		using var bitmap = new SKBitmap(400, 400);
+		using var canvas = new SKCanvas(bitmap);
+		renderer.DrawPreviewPanel(canvas, 1.5f, Panel, [], default);
+		// The red/blue boundary is 48 / 0.25 - 40 = 152 client pixels, independent of DPI.
+		Assert.Equal(new SKColor(127, 0, 0), bitmap.GetPixel(142, 100));
+		Assert.Equal(new SKColor(0, 0, 127), bitmap.GetPixel(162, 100));
+		Assert.Equal(0, bitmap.GetPixel(0, 0).Alpha);
+		renderer.NativeBackdrop = true;
+		renderer.DrawPreviewPanel(canvas, 1.5f, Panel, [], default);
+		Assert.Equal(renderer.Theme.Pill, bitmap.GetPixel(142, 100));
+	}
 
 	[Fact]
 	public void PeekFollowsThePictureAsTheSlideAnimationMovesIt()

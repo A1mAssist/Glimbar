@@ -210,6 +210,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		if (nowSeconds >= _nextHiddenTaskbarMaintenanceAt || foregroundChanged || startMenuChanged)
 		{
 			_nextHiddenTaskbarMaintenanceAt = nowSeconds + HiddenTaskbarMaintenanceSeconds;
+			_taskbarPreviews.Controller?.DisposeIfIdle(nowSeconds);
 			_hiddenTaskbarForegroundWindow = foregroundWindow;
 			_hiddenTaskbarForegroundBounds = foregroundBounds;
 			_hiddenTaskbarStartMenuOpen = startMenuOpen;

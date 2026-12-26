@@ -5,7 +5,7 @@ using SkiaSharp;
 
 namespace Glimbar.Shell.Taskbar;
 
-internal sealed record PreviewRequest
+internal record struct PreviewRequest
 {
 	public string Key { get; set; }
 

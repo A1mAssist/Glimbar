@@ -255,6 +255,11 @@ internal sealed class SettingsPreferencesCoordinator
 		}
 		_liquidMorph.FillColor = theme.Pill.WithAlpha((byte)(theme.Glass ? 217 : byte.MaxValue));
 		DisplayColorFilter.SetGlassBlurPercent(settings.GlassBlur);
+		if (_taskbarPreviews.Controller is { } preview)
+		{
+			preview.CardRenderer.Theme = theme;
+			preview.RequestRedraw();
+		}
 		if (previous is not null && settings.GlassBlur != previous.GlassBlur)
 		{
 			foreach (IslandWindow window in _islandWindows)

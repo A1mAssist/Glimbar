@@ -21,7 +21,6 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 	private const float MediaPlayPauseGlyphSize = 15f;
 	private const float MediaSkipGlyphSize = 13f;
 	private const float MaxFallbackIconSize = 32f;
-	private const byte GlassTintAlpha = 89;
 	private static readonly SKColor CloseButtonColor = new(229, 62, 53);
 
 	private readonly TextShaperCache _textShaper = new();
@@ -29,7 +28,6 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 	private readonly SKPaint _opacityPaint = new() { IsAntialias = true };
 	private readonly SKPaint _panelFillPaint = new() { IsAntialias = true };
 	private readonly SKPaint _glassPaint = new() { IsAntialias = true };
-	private readonly SKPaint _tintPaint = new() { IsAntialias = true };
 	private readonly SKPaint _outlinePaint = new() { IsAntialias = true, Style = SKPaintStyle.Stroke };
 	private readonly SKPaint _highlightPaint = new() { IsAntialias = true };
 	private readonly SKPaint _closeFillPaint = new() { IsAntialias = true };
@@ -40,18 +38,29 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 	private readonly SKPaint _titlePaint = new() { IsAntialias = true };
 	private readonly SKRoundRect _panelClip = new();
 	private readonly SKRoundRect _pictureClip = new();
+	private readonly NativeGlassSurfaceCache _nativeGlass = new();
 	private SKShader? _glassBackgroundShader;
 	private (long ImageId, SKPointI ImageOrigin, float ImageScale, float Luminance,
-		SKRect Bounds, float Radius, float Scale, SKColor Color, SKPointI ScreenOrigin)? _glassBackgroundKey;
+		SKRect Bounds, float Radius, float Scale, SKColor Color, SKPointI ScreenOrigin, float Tint)? _glassBackgroundKey;
 	private SKFont _titleFont = CreateTitleFont();
 	private bool _lightSurface;
 	private float _renderScale = 1f;
 
-	public ThemePalette Theme { get; set; } = ThemePalette.Resolve("black", "white");
+	public ThemePalette Theme
+	{
+		get;
+		set
+		{
+			if (field != value) ResetBackdrop();
+			field = value;
+		}
+	} = ThemePalette.Resolve("black", "white");
 	public SKPointI ScreenOrigin { get; set; }
 	public GlassBackdrop? Backdrop { get; set; }
+	public bool NativeBackdrop { get; set; }
+	internal TaskbarIconSizes? SharedIconSizes { get; set; }
 
-	public bool CanUseDisplayPixelGeometry() => Theme.Pill.Alpha == byte.MaxValue || (Theme.Glass && Backdrop is not null);
+	public bool CanUseDisplayPixelGeometry() => Theme.Pill.Alpha == byte.MaxValue || (Theme.Glass && (Backdrop is not null || NativeBackdrop));
 
 	private SKColor GetContrastColor() => _lightSurface ? SKColors.Black : SKColors.White;
 
@@ -59,8 +68,11 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 
 	private SKColor GetCloseGlyphColor() => _lightSurface ? new SKColor(28, 28, 30, 160) : SKColors.White.WithAlpha(180);
 
-	// The DWM thumbnails and pointer hit tests use the same offset in layout coordinates.
 	public static float GetSlideOffset(float fadeProgress) => SlideDistance * (1f - Math.Clamp(fadeProgress, 0f, 1f));
+
+	// The foreground, backdrop, thumbnails and input all move in the same client pixels.
+	internal static SKRect GetPanelPixelBounds(PreviewPanel panel, float scale, float fadeProgress) =>
+		SKRect.Create(0f, GetSlideOffset(fadeProgress) * scale, panel.Width * scale, panel.Height * scale);
 
 	public void DrawPreviewPanel(SKCanvas canvas, float dpiScale, PreviewPanel panel,
 		IReadOnlyList<PreviewContent> contents, PreviewPointer pointer, float fadeProgress = 1f, bool rightToLeft = false)
@@ -74,8 +86,8 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 		_lightSurface = Theme.LightSurface;
 		_renderScale = dpiScale;
 		using var frame = new SKAutoCanvasRestore(canvas);
+		canvas.Translate(0f, GetPanelPixelBounds(panel, dpiScale, fadeProgress).Top);
 		canvas.Scale(dpiScale);
-		canvas.Translate(0f, GetSlideOffset(fadeProgress));
 		if (fadeProgress < 1f)
 		{
 			// Composite the whole panel once so overlapping elements fade together.
@@ -95,12 +107,23 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 
 	private void DrawPanelBackground(SKCanvas canvas, SKRect bounds)
 	{
-		if (Theme.Glass && TryDrawGlassBackground(canvas, bounds))
+		if (NativeBackdrop && Theme.Glass && !Theme.Acrylic && TryDrawNativeGlassBackground(canvas, bounds))
+		{
+			return;
+		}
+		if (!NativeBackdrop && Theme.Glass && TryDrawGlassBackground(canvas, bounds))
 		{
 			return;
 		}
 		_panelFillPaint.Color = Theme.Pill;
 		canvas.DrawRoundRect(bounds, PanelCornerRadius, PanelCornerRadius, _panelFillPaint);
+	}
+
+	private bool TryDrawNativeGlassBackground(SKCanvas canvas, SKRect bounds)
+	{
+		SKMatrix transform = canvas.TotalMatrix;
+		return _nativeGlass.TryDraw(canvas, null, bounds, PanelCornerRadius, transform.MapRect(bounds),
+			PanelCornerRadius * transform.ScaleX, transform.ScaleX, Theme.Pill, 0f, 0f, IslandSide.Top, 1f);
 	}
 
 	private bool TryDrawGlassBackground(SKCanvas canvas, SKRect bounds)
@@ -111,33 +134,33 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 		}
 		SKMatrix transform = canvas.TotalMatrix;
 		SKRect pixelBounds = transform.MapRect(bounds);
-		float radius = PanelCornerRadius * transform.ScaleX;
-		var key = (backdrop.Image.UniqueId, backdrop.Origin, backdrop.Scale, backdrop.Luminance,
-			pixelBounds, radius, transform.ScaleX, Theme.Pill, ScreenOrigin);
-		if (_glassBackgroundShader is null || _glassBackgroundKey != key)
-		{
-			SKShader? shader = LiquidGlassShader.CreateGlassShader(backdrop, pixelBounds,
-				radius, transform.ScaleX, Theme.Pill, ScreenOrigin);
-			_glassBackgroundShader?.Dispose();
-			_glassBackgroundShader = shader;
-			_glassBackgroundKey = key;
-		}
-		if (_glassBackgroundShader is null)
-		{
-			return false;
-		}
-
 		using (new SKAutoCanvasRestore(canvas))
 		{
 			_panelClip.SetRect(bounds, PanelCornerRadius, PanelCornerRadius);
 			canvas.ClipRoundRect(_panelClip, SKClipOperation.Intersect, antialias: true);
 			canvas.ResetMatrix();
+			if (Theme.Acrylic)
+			{
+				LiquidGlassShader.DrawCapturedAcrylic(canvas, backdrop, ScreenOrigin, Theme.Pill);
+				return true;
+			}
+			float radius = PanelCornerRadius * transform.ScaleX;
+			var key = (backdrop.Image.UniqueId, backdrop.Origin, backdrop.Scale, backdrop.Luminance,
+				pixelBounds, radius, transform.ScaleX, Theme.Pill, ScreenOrigin, DisplayColorFilter.BlurLook.Tint);
+			if (_glassBackgroundShader is null || _glassBackgroundKey != key)
+			{
+				SKShader? shader = LiquidGlassShader.CreateGlassShader(backdrop, pixelBounds,
+					radius, transform.ScaleX, Theme.Pill, ScreenOrigin);
+				_glassBackgroundShader?.Dispose();
+				_glassBackgroundShader = shader;
+				_glassBackgroundKey = key;
+			}
+			if (_glassBackgroundShader is null)
+				return false;
 			_glassPaint.Shader = _glassBackgroundShader;
 			canvas.DrawRect(SKRect.Inflate(pixelBounds, 2f, 2f), _glassPaint);
 			_glassPaint.Shader = null;
 		}
-		_tintPaint.Color = Theme.Pill.WithAlpha(GlassTintAlpha);
-		canvas.DrawRoundRect(bounds, PanelCornerRadius, PanelCornerRadius, _tintPaint);
 		return true;
 	}
 
@@ -239,6 +262,8 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 	private void DrawIcon(SKCanvas canvas, SKImage image, SKRect bounds)
 	{
 		bounds = SnapIconBounds(bounds);
+		if (SharedIconSizes != null && image.Width == image.Height && image.Width > bounds.Width * _renderScale + 0.5f)
+			image = SharedIconSizes.Fit(image, (int)MathF.Round(bounds.Width * _renderScale));
 		bool nativeSize = Math.Abs(image.Width - bounds.Width * _renderScale) < 0.5f
 			&& Math.Abs(image.Height - bounds.Height * _renderScale) < 0.5f;
 		var sampling = nativeSize ? new SKSamplingOptions(SKFilterMode.Nearest) : new SKSamplingOptions(SKCubicResampler.Mitchell);
@@ -300,12 +325,19 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 
 	private static string NormalizeTitle(string title) => title.ReplaceLineEndings(" ").Trim();
 
+	internal void ResetBackdrop()
+	{
+		_nativeGlass.Reset();
+		_glassBackgroundShader?.Dispose();
+		_glassBackgroundShader = null;
+		_glassBackgroundKey = null;
+	}
+
 	public void Dispose()
 	{
 		_opacityPaint.Dispose();
 		_panelFillPaint.Dispose();
 		_glassPaint.Dispose();
-		_tintPaint.Dispose();
 		_outlinePaint.Dispose();
 		_highlightPaint.Dispose();
 		_closeFillPaint.Dispose();
@@ -316,6 +348,7 @@ public sealed class TaskbarPreviewCardRenderer : IDisposable
 		_titlePaint.Dispose();
 		_panelClip.Dispose();
 		_pictureClip.Dispose();
+		_nativeGlass.Dispose();
 		_glassBackgroundShader?.Dispose();
 		_titleFont.Dispose();
 		_textShaper.Dispose();

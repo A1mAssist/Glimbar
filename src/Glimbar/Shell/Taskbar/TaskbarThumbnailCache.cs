@@ -234,7 +234,8 @@ internal sealed class TaskbarThumbnailCache
 		_windowOrder.Remove(hwnd);
 	}
 
-	private void DisposeRetiredImages()
+	// The preview releases its previous pictures after rebinding all visible cards, even during a long hover.
+	internal void DisposeRetiredImages()
 	{
 		foreach (SKImage item in _retiredImages)
 		{
@@ -252,23 +253,23 @@ internal sealed class TaskbarThumbnailCache
 
 	// PrintWindow on a DirectComposition window that has not painted yet can return a black client
 	// area with only the rounded frame highlights drawn. Sparse grid sampling misses those corners,
-	// so count every pixel: a real window shows far more than a sliver of visible content.
+	// so scan until the exact threshold is reached, not just a sample of pixels.
 	internal static bool IsMostlyBlankImage(SKImage image)
 	{
 		using SKPixmap pixels = image.PeekPixels();
 		if (pixels == null)
 			return false;
-		long visible = 0;
+		long remaining = ((long)pixels.Width * pixels.Height * MinimumVisiblePercent + 99) / 100;
 		for (int y = 0; y < pixels.Height; y++)
 		{
 			for (int x = 0; x < pixels.Width; x++)
 			{
 				SKColor color = pixels.GetPixelColor(x, y);
-				if (Math.Max(color.Red, Math.Max(color.Green, color.Blue)) >= VisibleChannelLevel)
-					visible++;
+				if (Math.Max(color.Red, Math.Max(color.Green, color.Blue)) >= VisibleChannelLevel && --remaining == 0)
+					return false;
 			}
 		}
-		return visible * 100 < (long)pixels.Width * pixels.Height * MinimumVisiblePercent;
+		return true;
 	}
 
 	private static uint GetLastInputTick()
