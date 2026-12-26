@@ -245,7 +245,7 @@ internal sealed class FrameLoopCoordinator
 		{
 			try
 			{
-				diagnostics.BeginPass();
+				diagnostics.BeginPass(_performance.FrameTimings);
 				_memory.LogMemoryGrowth("the wait");
 				if (!_islandWindows[0].Overlay.ProcessPendingMessages())
 				{
@@ -720,7 +720,7 @@ internal sealed class FrameLoopCoordinator
 				_liquidMorph.SetIslandWindowHandle(window.Overlay.Handle);
 			}
 			drew = true;
-			diagnostics.RecordPresentation(_uptimeStopwatch.Elapsed.TotalMilliseconds);
+			diagnostics.RecordPresentation(_uptimeStopwatch.Elapsed.TotalMilliseconds, window, start, _settings.Motion, animating);
 		}
 		return (visible, drew, skipped, keepAnimating);
 	}

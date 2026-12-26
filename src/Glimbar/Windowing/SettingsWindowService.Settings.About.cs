@@ -420,6 +420,31 @@ internal sealed partial class SettingsWindowService
 	private void BuildAdvancedPage(StackPanel panel, AppSettings settings, Action<Func<AppSettings, AppSettings>> update)
 	{
 		panel.Children.Add(CreateSectionHeading("Diagnostics"));
-		panel.Children.Add(BuildSettingsSection(BuildCrashReportRow(), BuildHardwareAccelerationRow(settings, update)));
+		var save = Context.SaveFrameTimings;
+		Button export = CreateTextButton("Export timings");
+		Grid report = BuildSettingRow(Labels.FrameTimings, export, settings.PerformanceDiagnostics && save != null);
+		var owner = _settingsScrollViewer;
+		export.Click += (_, _) =>
+		{
+			if (save == null || !export.IsEnabled) return;
+			if (export.Tag is DispatcherTimer feedback) StopFeedbackTimer(feedback);
+			export.IsEnabled = false;
+			export.Content = GlimbarLocalization.Translate("Saving…");
+			RunOnDispatcherAsync(export.Dispatcher, save, saved => Complete(saved ? "On your Desktop" : "No frames yet"),
+				"Export timings", () => Complete("Could not save it. Try again."));
+			void Complete(string message)
+			{
+				if (_settingsScrollViewer != owner) return;
+				export.IsEnabled = true;
+				ShowTemporaryButtonText(export, "Export timings", GlimbarLocalization.Translate(message));
+			}
+		};
+		Grid diagnostics = BuildToggleRow(Labels.PerformanceDiagnostics, settings.PerformanceDiagnostics, enabled =>
+		{
+			update(current => current with { PerformanceDiagnostics = enabled });
+			SetElementEnabled(report, enabled && save != null);
+			return enabled;
+		});
+		panel.Children.Add(BuildSettingsSection(diagnostics, report, BuildCrashReportRow(), BuildHardwareAccelerationRow(settings, update)));
 	}
 }

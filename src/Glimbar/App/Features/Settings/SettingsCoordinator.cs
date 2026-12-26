@@ -50,6 +50,7 @@ internal sealed class SettingsCoordinator
   private AudioCoordinator _audio = null!;
   private RemindersCoordinator _reminders = null!;
   private Action _toggleLaunchpad = null!;
+	private Func<bool> _saveFrameTimings = null!;
 	private CardPanel _lastCardPanel;
 
 	internal SettingsCoordinator(
@@ -70,11 +71,13 @@ internal sealed class SettingsCoordinator
 		_settingsStore = new RuntimeSettingsStore(initialSettings, OnSettingsSaveFailed);
 	}
 
-	internal void AttachRuntime(DisplayCoordinator display, CaptureCoordinator capture, LifecycleCoordinator lifecycle)
+	internal void AttachRuntime(DisplayCoordinator display, CaptureCoordinator capture, LifecycleCoordinator lifecycle,
+		Func<bool> saveFrameTimings)
 	{
 		_display = display;
 		_capture = capture;
 		_lifecycle = lifecycle;
+		_saveFrameTimings = saveFrameTimings;
 	}
 
   internal void AttachCollaborators(
@@ -127,6 +130,7 @@ internal sealed class SettingsCoordinator
 			else if (action == IslandActionCatalog.ScreenRecord) _capture.BeginCapture(_islandWindows[0], CaptureKind.Recording);
 		}),
 		RequestUpdateRestart = () => _lifecycle.RequestShutdown("installing an update"),
+		SaveFrameTimings = _saveFrameTimings,
 		ClearClipboardHistory = () => _postToMainThread(() => _clipboard.ClearAll()),
 		StartTour = () => _postToMainThread(_onboarding.StartTour),
 		OpenLaunchpad = () => _postToMainThread(_toggleLaunchpad),

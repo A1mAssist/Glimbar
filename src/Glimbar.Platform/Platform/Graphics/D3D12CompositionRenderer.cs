@@ -104,6 +104,8 @@ public sealed partial class D3D12CompositionRenderer : IDisposable
 
 	public double FrameWorkMs { get; private set; }
 
+	internal long LastPresentationTimestamp { get; private set; }
+
 	public int Width { get; private set; }
 
 	public int Height { get; private set; }

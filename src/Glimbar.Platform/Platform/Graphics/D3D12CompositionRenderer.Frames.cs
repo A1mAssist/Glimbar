@@ -190,6 +190,7 @@ public sealed partial class D3D12CompositionRenderer
 		afterPresent?.Invoke();
 		DumpMemoryStatistics("a frame's window move");
 		long presented = Stopwatch.GetTimestamp();
+		LastPresentationTimestamp = presented;
 		GpuWaitMs = (double)(fenceReady - paced) * MillisecondsPerTick;
 		RecordMs = (double)(drawn - fenceReady) * MillisecondsPerTick;
 		FlushMs = (double)(submitted - drawn) * MillisecondsPerTick;

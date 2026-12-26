@@ -45,6 +45,8 @@ internal sealed record SettingsContext
 
 	public Action? RequestUpdateRestart { get; init; }
 
+	public Func<bool>? SaveFrameTimings { get; init; }
+
 	public Action? ClearClipboardHistory { get; init; }
 
 	public Action? StartTour { get; init; }

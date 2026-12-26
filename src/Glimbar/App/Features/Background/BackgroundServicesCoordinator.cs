@@ -204,6 +204,7 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 
 	internal void ApplyIntegrationSettings(AppSettings settings, AppSettings? previous)
 	{
+		_performance.SetFrameTimingsEnabled(settings.PerformanceDiagnostics);
 		if (ShouldSyncAgentPort(settings, previous))
 		{
 			Task.Run(() =>

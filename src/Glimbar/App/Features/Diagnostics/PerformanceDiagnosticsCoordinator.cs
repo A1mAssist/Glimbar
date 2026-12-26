@@ -126,6 +126,18 @@ internal sealed class PerformanceDiagnosticsCoordinator
 
 	private AppSettings _settings => _settingsCoordinator.Current;
 
+	private volatile FrameTimingLog? _frameTimings;
+	internal FrameTimingLog? FrameTimings => _frameTimings;
+
+	internal void SetFrameTimingsEnabled(bool enabled)
+	{
+		if (enabled) _frameTimings ??= new FrameTimingLog();
+		else _frameTimings = null;
+	}
+
+	internal bool SaveFrameTimings() =>
+		_frameTimings?.Save(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)) == true;
+
 	internal (bool On, double Fps) GlassCaptureState => (_fpsCounterState.On, _fpsCounterState.Fps);
 
 	internal LoopDiagnosticsTracker StartLoopDiagnostics(double nowSeconds) =>

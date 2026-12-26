@@ -529,6 +529,10 @@ internal sealed partial class SettingsWindowService
 			"What stays on this PC and which optional services leave it.");
 		public static readonly SettingText CrashReport = new("Something went wrong?",
 			"Save recent logs as a ZIP on your Desktop without sending them.");
+		public static readonly SettingText PerformanceDiagnostics = new("Performance diagnostics",
+			"Keep timings for the last 600 island frames in memory. Turning this off clears them.");
+		public static readonly SettingText FrameTimings = new("Frame timing report",
+			"Save P95, P99 and a breakdown of slow frames to your Desktop. No screen content or logs are included.");
 
 		public static string SurfaceOptionHelp(string choice) => choice switch
 		{

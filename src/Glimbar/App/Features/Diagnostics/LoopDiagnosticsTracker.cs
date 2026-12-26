@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using Glimbar.Core.Media.Lyrics;
+using Glimbar.Rendering;
+using Glimbar.Scene;
 
 namespace Glimbar.App.Features.Diagnostics;
 
@@ -53,6 +56,8 @@ internal sealed class LoopDiagnosticsTracker
 	private double _workTotalMs;
 	private int _passes, _frames, _skips;
 	private long _start, _messagesDone, _syncStart, _previousMark, _syncEnd;
+	private FrameTimingLog? _timings;
+	private long _inputStart, _inputEnd, _animationEnd, _servicesEnd, _widgetsEnd;
 	private string _longestPhase = "";
 
 	internal LoopDiagnosticsTracker(
@@ -96,17 +101,30 @@ internal sealed class LoopDiagnosticsTracker
 		}
 	}
 
-	internal void BeginPass()
+	internal void BeginPass(FrameTimingLog? timings)
 	{
-		if (_enabled)
+		_timings = timings;
+		if (_enabled || timings != null)
 			_start = _workPhaseStart = Stopwatch.GetTimestamp();
 	}
 
 	internal void WorkPhase(int phase)
 	{
-		if (!_enabled)
-			return;
-		long now = Stopwatch.GetTimestamp();
+		if (!_enabled && _timings == null) return;
+		long now = _enabled ? Stopwatch.GetTimestamp() : 0;
+		if (_timings != null)
+		{
+			long MarkTime() => _enabled ? now : Stopwatch.GetTimestamp();
+			switch (phase)
+			{
+				case 1: _inputStart = MarkTime(); break; // Immediately before SampleLoopInput.
+				case 4: _inputEnd = MarkTime(); break;
+				case 5: _animationEnd = MarkTime(); break;
+				case 10: _servicesEnd = MarkTime(); break;
+				case 13: _widgetsEnd = MarkTime(); break;
+			}
+		}
+		if (!_enabled) return;
 		double elapsed = Milliseconds(_workPhaseStart, now);
 		_workPhaseStart = now;
 		_workTotalMs += elapsed;
@@ -193,8 +211,26 @@ internal sealed class LoopDiagnosticsTracker
 			_drawTimeMs += Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 	}
 
-	internal void RecordPresentation(double nowMs)
+	internal void RecordPresentation(double nowMs, IslandWindow window, long drawStart, string motion, bool animating)
 	{
+		if (_timings != null)
+		{
+			var renderer = window.CompositionRenderer;
+			// A recovered draw failure can return without presenting. Never reuse its previous timings.
+			if (renderer.LastPresentationTimestamp < drawStart) return;
+			var panel = window.PanelController;
+			var transition = panel.Mode == IslandMode.Expanded && panel.Expansion < 1f ? IslandTransition.Opening :
+				panel.Mode != IslandMode.Expanded && panel.Expansion > 0f ? IslandTransition.Closing : IslandTransition.Other;
+			double budget = PerformanceProfile.GetFrameBudgetMs(motion, window.RefreshRate, renderer.SyncInterval,
+				window.IsFullscreenOrGame, animating);
+			double pipeline = renderer.FramePacingMs + renderer.GpuWaitMs + renderer.RecordMs + renderer.FlushMs + renderer.PresentMs;
+			// Preparation includes any earlier islands on this pass. Present ends at DXGI, not display scanout.
+			double prepare = Milliseconds(_widgetsEnd, renderer.LastPresentationTimestamp) - pipeline;
+			_timings.Record(new FrameTiming(Milliseconds(_start, _inputStart), Milliseconds(_inputStart, _inputEnd),
+				Milliseconds(_inputEnd, _animationEnd), Milliseconds(_animationEnd, _servicesEnd),
+				Milliseconds(_servicesEnd, _widgetsEnd), Math.Max(0, prepare), renderer.FramePacingMs, renderer.GpuWaitMs,
+				renderer.RecordMs, renderer.FlushMs, renderer.PresentMs, budget, transition, LightGarlandPainter.IsChristmasTheme(window.Renderer.Theme)));
+		}
 		if (!_enabled)
 			return;
 		_frames++;
