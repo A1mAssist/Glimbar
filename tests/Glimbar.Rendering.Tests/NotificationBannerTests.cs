@@ -1,0 +1,225 @@
+using System.Diagnostics;
+using Glimbar.App;
+using Glimbar.App.Features.Display;
+using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Notifications;
+using Glimbar.App.Runtime;
+using Glimbar.Platform.Graphics;
+using Glimbar.Platform.Interop;
+using Glimbar.Rendering;
+using Glimbar.Scene;
+using Glimbar.Services.Integrations;
+using SkiaSharp;
+using Xunit;
+
+namespace Glimbar.Rendering.Tests;
+
+public sealed class NotificationBannerTests : IDisposable
+{
+	private readonly RuntimeSettingsStore _store = new(new AppSettings { TaskbarFlashAlerts = false }, () => throw new InvalidOperationException());
+	private readonly IslandWindow _window = new(IslandMetrics.Default, default, true);
+	private readonly HudCoordinator _hud;
+	private readonly NotificationCoordinator _notices;
+
+	public NotificationBannerTests()
+	{
+		var clock = new Stopwatch();
+		var metrics = IslandMetrics.Default;
+		var redraw = new RedrawRequest();
+		_hud = new HudCoordinator(_store, clock, action => action());
+		_notices = new NotificationCoordinator(_store, clock, metrics.HudSeconds, metrics.NotificationSeconds, [_window], _hud);
+		// No native windows or system services: only the display's redraw signal is needed.
+		var display = new DisplayCoordinator(_store, [], clock, metrics, null!, null!, null!, null!, null!, null!, null!, null!,
+			_notices, _hud, null!, null!, null!, null!, null!, null!, null!, null!, null!);
+		display.AttachCollaborators(redraw, null!, null!, null!);
+		_hud.AttachCollaborators(display, redraw);
+		_notices.AttachCollaborators(display, null!, null!, null!);
+		_window.Renderer.Theme = ThemePalette.Resolve("black", "blue");
+	}
+
+	public void Dispose()
+	{
+		_notices.Dispose();
+		_hud.Dispose();
+		_window.Dispose();
+		_store.Dispose();
+	}
+
+	private void Draw(double now)
+	{
+		var notices = _notices.HudNotices;
+		_window.UpdateHud(_hud.Remaining(now) > 0, _hud.Kind, notices.Current);
+		var panel = _window.PanelController;
+		panel.SnapToTargets();
+		using var surface = SKSurface.Create(new SKImageInfo(500, 120));
+		// A window without an HWND has a zero-width stage centered on the origin.
+		surface.Canvas.Translate(250, 0);
+		var hud = new HudContent(_hud.Kind, default, default, default, default, notices.Current,
+			stackIndex: notices.Index, stackCount: notices.Count);
+		_window.Renderer.DrawFrame(surface.Canvas, 1, _window.StageWidth, panel, MediaSnapshot.Empty, null, hud,
+			PanelContent.Empty, DateTimeOffset.UnixEpoch, now);
+	}
+
+	private void Point(double now, int x = 0, bool visible = true)
+	{
+		_window.UpdatePointer(now, out _, true, new PixelPoint { X = x, Y = 20 }, false, visible, false);
+		_notices.ProcessHudQueue(now);
+	}
+
+	[Theory]
+	[InlineData(false, 2.5, 0.5, 2)]
+	[InlineData(true, 4, 3.9, 0.8)]
+	public void OnlyTheRenderedBannerPausesAndLeavingResumesTheRemainingTime(bool longer, double duration, double enter, double remaining)
+	{
+		_store.Current.LongerNotices = longer;
+		_notices.Show("Mail", "Read this");
+		_notices.ProcessHudQueue(0);
+		Assert.Equal(duration, _hud.VisibleUntil);
+		Draw(0);
+		Assert.True(_window.HitTestClient(0, 20));
+		Assert.False(_window.HitTestClient(240, 20));
+		Point(enter);
+		Point(120);
+		Assert.True(_hud.NotificationPaused);
+		Assert.False(_window.IsOpen);
+		Assert.Null(_window.GetHoverRemainingSeconds(120));
+		Point(121, 240);
+		Assert.Equal(remaining, _hud.Remaining(121), 5);
+		Assert.False(_hud.IsNotificationVisible(121 + remaining));
+	}
+
+	[Fact]
+	public void AFullStackCannotStealTheClickAndTheNextNoticeReusesTheOpenBanner()
+	{
+		var clicks = new List<int>();
+		_notices.Show("Chat", "First", () => { clicks.Add(0); _notices.ActivateHudNotice(_window); });
+		_notices.ProcessHudQueue(0);
+		Draw(0);
+		var first = _window.HudNotification;
+		foreach (int id in Enumerable.Range(1, 12)) _notices.Show("Chat", id.ToString(), () => clicks.Add(id));
+		Point(0.2);
+		Assert.Same(first, _notices.CurrentHudNotification);
+		Assert.Equal(9, _notices.HudNotices.Count);
+		Assert.Equal(8, _notices.HudNotices.Index);
+		Draw(0.2);
+		_notices.ActivateHudNotice(_window);
+		Assert.Equal([0], clicks);
+		Point(0.3);
+		Assert.Equal("12", _notices.CurrentHudNotification!.Body);
+		_window.UpdateHud(true, _hud.Kind, _notices.CurrentHudNotification);
+		Assert.Equal(1f, _window.PanelController.HudProgress);
+		Draw(0.3);
+		Assert.False(_window.IsOpen);
+	}
+
+	[Fact]
+	public void ADeliveryOnTheLeaveFrameCannotShortenTheGracePeriod()
+	{
+		_notices.Show("Chat", "First");
+		_notices.ProcessHudQueue(0);
+		Draw(0);
+		Point(2.4);
+		_notices.Show("Chat", "Second");
+		Point(3, 240);
+		Assert.Equal("First", _notices.CurrentHudNotification!.Body);
+		Assert.Equal(0.8, _hud.Remaining(3), 5);
+		Point(3.81, 240);
+		Assert.Equal("Second", _notices.CurrentHudNotification!.Body);
+	}
+
+	[Fact]
+	public void ClickReturnsToTheTwoActivitiesAndRequiresExitBeforeHoverCanOpenAgain()
+	{
+		var panel = _window.PanelController;
+		panel.SetMediaSessionAvailable(true);
+		panel.SetMediaPlaying(true);
+		panel.SetFocusTimerActive(true);
+		panel.SnapToTargets();
+		var slots = (panel.PrimaryActivity, panel.CompanionActivity);
+		Assert.NotEqual(Glimbar.Core.Activities.IslandActivity.None, panel.CompanionActivity);
+		int clicks = 0;
+		_notices.Show("Chat", "Message", () => clicks++);
+		_notices.ProcessHudQueue(0);
+		Draw(0);
+		Point(0.1);
+		_notices.ActivateHudNotice(_window);
+		Draw(0.2);
+		Point(0.2);
+		Point(2);
+		Assert.Equal(1, clicks);
+		Assert.Equal(IslandMode.Compact, panel.Mode);
+		Assert.Equal(slots, (panel.PrimaryActivity, panel.CompanionActivity));
+		Point(2.1, 240);
+		Point(2.2);
+		Point(4);
+		Assert.True(_window.IsOpen);
+	}
+
+	[Fact]
+	public void WaitingNoticeStartsAfterGracePeriodAndWheelAndSwipeKeepTheirTargets()
+	{
+		int clicked = 0;
+		_notices.Show("Chat", "One", () => clicked = 1);
+		_notices.ProcessHudQueue(0);
+		Draw(0);
+		Point(2.4);
+		_notices.Show("Chat", "Two", () => clicked = 2);
+		Point(10);
+		Point(11, 240);
+		Point(11.7, 240);
+		Assert.Equal("One", _notices.CurrentHudNotification!.Body);
+		Point(11.9, 240);
+		Assert.Equal("Two", _notices.CurrentHudNotification!.Body);
+		Assert.Equal(2.5, _hud.Remaining(11.9));
+		Draw(11.9);
+		_notices.HandleHudWheel(-120);
+		Assert.Equal("One", _notices.CurrentHudNotification!.Body);
+		_notices.ActivateHudNotice(_window); // The old hit must not activate the newly selected item.
+		Assert.Equal(0, clicked);
+		_notices.Swipe(-1);
+		Assert.Equal("Two", _notices.CurrentHudNotification!.Body);
+		_notices.ActivateHudNotice(_window);
+		Assert.Equal(2, clicked);
+	}
+
+	[Fact]
+	public void AHiddenGameCursorCannotHoldTheBannerAndSilencingDropsWaitingNotices()
+	{
+		_notices.Show("Chat", "Message");
+		_notices.ProcessHudQueue(0);
+		_window.SetFullscreenHudOnly(true);
+		Draw(0);
+		Point(0.5, visible: false);
+		Assert.False(_hud.NotificationPaused);
+		Point(1);
+		Assert.True(_hud.NotificationPaused);
+		Assert.False(_window.IsOpen);
+		_window.SetFullscreenHudOnly(false);
+		_notices.Show("Chat", "Waiting");
+		Point(1.2);
+		Assert.Equal(2, _notices.HudNotices.Count);
+		_store.Set(_store.Current with { SceneMode = "presentation", ActiveScene = "presentation" });
+		Point(1.3);
+		Assert.False(_hud.NotificationPaused);
+		Assert.False(_hud.IsNotificationVisible(1.3));
+		Assert.Equal(0, _notices.HudNotices.Count);
+	}
+
+	[Theory]
+	[InlineData(HudKind.Volume, 1.4)]
+	[InlineData(HudKind.Brightness, 1.4)]
+	[InlineData(HudKind.InputSwitch, 2.8)]
+	public void OtherHudsKeepTheirOwnDeadlinesAndAreNotPaused(HudKind kind, double duration)
+	{
+		_store.Current.LongerNotices = true;
+		_notices.Show("Chat", "Message");
+		_notices.ProcessHudQueue(0);
+		Draw(0);
+		Point(0.1);
+		_hud.Show(kind, 1.4f);
+		_hud.CommitRequest();
+		Point(0.2);
+		Assert.False(_hud.NotificationPaused);
+		Assert.Equal(duration, _hud.VisibleUntil, 5);
+	}
+}

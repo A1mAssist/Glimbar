@@ -437,18 +437,21 @@ internal sealed class DemoCoordinator : IDisposable
 	{
 		if (kind == HudKind.DeviceConnected)
 			_connectivity.SetConnectedBluetoothDevice(new BluetoothDeviceInfo("demo", "Headphones", 82, true));
-		if (kind == HudKind.Notification)
-			_notifications.EnqueueHudNotice(new NotificationItem(0, "Messages", "", "Sam", Message, null, NoticeGlyph.None), null);
+		_hud.RunAfterDelay(2000, () => ShowDemoHud(kind, 6f, NoticeGlyph.None));
+	}
 
-		_hud.RunAfterDelay(2000, () => _hud.Show(kind, 6f, ""));
+	private void ShowDemoHud(HudKind kind, float seconds, NoticeGlyph glyph)
+	{
+		if (kind == HudKind.Notification)
+			_notifications.EnqueueHudNotice(new NotificationItem(0, "Messages", "", "Sam", Message, null, glyph), null, seconds);
+		else
+			_hud.Show(kind, seconds);
 	}
 
 	private void PlayHudTour()
 	{
 		_connectivity.SetConnectedBluetoothDevice(new BluetoothDeviceInfo("demo", "Headphones", 82, true));
-		_notifications.EnqueueHudNotice(new NotificationItem(0, "Messages", "", "Sam", Message, null, NoticeGlyph.Message), null);
-
-		var tour = new DemoHudTour(_hud.Show);
+		var tour = new DemoHudTour((kind, seconds) => _postToMainThread(() => ShowDemoHud(kind, seconds, NoticeGlyph.Message)));
 		_tourTimer = new Timer(_ =>
 		{
 			if (tour.ShowNext() is int delayMs)
@@ -456,7 +459,7 @@ internal sealed class DemoCoordinator : IDisposable
 		}, null, DemoHudTour.InitialDelayMs, Timeout.Infinite);
 	}
 
-	private sealed class DemoHudTour(Action<HudKind, float, string> showHud)
+	private sealed class DemoHudTour(Action<HudKind, float> showHud)
 	{
 		internal const int InitialDelayMs = 8000;
 		private static readonly (HudKind Kind, float Seconds)[] Steps =
@@ -475,7 +478,7 @@ internal sealed class DemoCoordinator : IDisposable
 				return null;
 
 			var (kind, seconds) = Steps[_nextStep++];
-			showHud(kind, seconds, "");
+			showHud(kind, seconds);
 			return (int)(seconds * 1000f) + 900;
 		}
 	}

@@ -468,7 +468,6 @@ internal sealed partial class NotificationCoordinator
 				delivery ??= WindowsAlertDelivery();
 				if (QueueWindowsAlert(item, action, delivery.Value))
 				{
-					_hud.ShowAlert(HudKind.Notification, _hudSeconds, NotificationSourceKind.System);
 					if (_takeoverApplied)
 						RetainAfterTakeoverRemoval(key, change.Record);
 				}
@@ -582,9 +581,21 @@ internal sealed partial class NotificationCoordinator
 					changed = true;
 					continue;
 				}
-				kept.Add(notice with { Item = BuildMirroredItem(mirrored.Record),
-					OnClick = notice.OnClick == null ? null : () => ActivateWindowsApp(mirrored.Record, mirrored.Match) });
-				changed = true;
+				// Reuse the history item. A different toast arriving must not animate this one again.
+				var entry = _noticeQueue.Snapshot.FirstOrDefault(row => row.Item.SourceKey == item.SourceKey);
+				if (entry != null && !ReferenceEquals(entry.Item, item))
+				{
+					kept.Add(notice with { Item = entry.Item, OnClick = notice.OnClick == null ? null : entry.Action });
+					changed = true;
+				}
+				else if (entry == null)
+				{
+					// The bounded history may evict a banner the user is still reading.
+					string body = WindowsNotificationHideBody ? "" : mirrored.Record.Body;
+					kept.Add(body == item.Body ? notice : notice with { Item = item with { Body = body } });
+					changed |= body != item.Body;
+				}
+				else kept.Add(notice);
 				continue;
 			}
 			if (item.Source == NotificationSourceKind.AppAlert && IsBlockedFlashAlert(item.SourceKey, blocked))
@@ -599,13 +610,15 @@ internal sealed partial class NotificationCoordinator
 		if (kept.Count == 0)
 		{
 			Volatile.Write(ref _visibleHudNotices, SelectableList<HudNotice>.Empty);
+			_hud.DismissNotification();
 			return;
 		}
 		int index = selected is null ? 0 : kept.FindIndex(candidate => ReferenceEquals(candidate, selected)
 			|| (selected.Item.SourceKey.Length > 0 && string.Equals(candidate.Item.SourceKey, selected.Item.SourceKey, StringComparison.Ordinal)));
-		if (index < 0)
-			index = Math.Min(visible.Index, kept.Count - 1);
-		Volatile.Write(ref _visibleHudNotices, new SelectableList<HudNotice>(kept, index));
+		var next = new SelectableList<HudNotice>(kept, index < 0 ? Math.Min(visible.Index, kept.Count - 1) : index);
+		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
+		if (index < 0 && _hud.IsNotificationVisible(now)) PresentNotice(next, now);
+		else Volatile.Write(ref _visibleHudNotices, next);
 	}
 
 	private void RemoveBlockedFlashAlerts(IReadOnlyList<string> blocked)
@@ -749,8 +762,7 @@ internal sealed partial class NotificationCoordinator
 		void Open() => _activateChat(app, hint, source);
 		if (!_noticeQueue.Upsert(item, Open))
 			return;
-		if (QueueWindowsAlert(item, Open, WindowsAlertDelivery()))
-			_hud.ShowAlert(HudKind.Notification, _hudSeconds, NotificationSourceKind.AppAlert);
+		QueueWindowsAlert(item, Open, WindowsAlertDelivery());
 	}
 
 	private static SKImage? LoadFlashIcon(TaskbarFlashApp app, string? hint)

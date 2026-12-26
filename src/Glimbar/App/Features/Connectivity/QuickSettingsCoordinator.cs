@@ -368,9 +368,7 @@ internal sealed class QuickSettingsCoordinator
 				_display.InvalidateIsland();
 			}
 		};
-    _notifications.Enqueue(notification, action);
-    if (_notifications.EnqueueHudNotice(notification, action))
-      _hud.Show(HudKind.Notification, 10f, "");
+		_notifications.Publish(notification, action, 10f);
 	}
 
 	internal void TickLockKeyState(double nowSeconds)

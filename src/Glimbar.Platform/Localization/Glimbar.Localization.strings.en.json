@@ -1624,7 +1624,7 @@
   "Size of text in Settings and Glimbar's other windows.": "Size of text in Settings and Glimbar's other windows.",
   "Brighten secondary text in Settings and on the island.": "Brighten secondary text in Settings and on the island.",
   "Remove opening bounces and change pulses.": "Remove opening bounces and change pulses.",
-  "Keep notices and reminders visible twice as long.": "Keep notices and reminders visible twice as long.",
+  "Show standard notifications for 4 seconds instead of 2.5. Hover to pause. Reminders last twice as long.": "Show standard notifications for 4 seconds instead of 2.5. Hover to pause. Reminders last twice as long.",
   "Adjust how strongly Glass surfaces blur behind the island.": "Adjust how strongly Glass surfaces blur behind the island.",
   "Let snow fall over the desktop, widgets and taskbar.": "Let snow fall over the desktop, widgets and taskbar.",
   "Gap between the island and the nearest screen edge.": "Gap between the island and the nearest screen edge.",

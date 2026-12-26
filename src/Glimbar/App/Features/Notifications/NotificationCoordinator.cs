@@ -51,7 +51,6 @@ internal sealed partial class NotificationCoordinator : IDisposable
 	private int _hudWheelRemainder;
 	private double _lastHudNoticeSelectionAt = double.NegativeInfinity;
 	private double _lastHudNoticeArrivalAt = double.NegativeInfinity;
-	private double _noticeHoverStartedAt = -1.0;
 	private Func<SKImage, bool>? _isHudNoticeImage;
 	private volatile bool _showCaptureWarning;
 
@@ -142,31 +141,31 @@ internal sealed partial class NotificationCoordinator : IDisposable
 	internal void Enqueue(NotificationItem notification, Action? onClick = null) =>
 		_noticeQueue.Enqueue(notification, onClick);
 
-	internal bool EnqueueHudNotice(NotificationItem notification, Action? onClick, bool stacks = true)
+	internal void EnqueueHudNotice(NotificationItem notification, Action? onClick, float seconds = 0f)
 	{
-		if (Silenced || _islandWindows.Count == 0 || _display.HiddenByUser) return false;
+		if (Silenced || _islandWindows.Count == 0 || _display.HiddenByUser) return;
 		if (notification.Source is NotificationSourceKind.System or NotificationSourceKind.AppAlert)
-			return QueueWindowsAlert(notification, onClick, WindowsAlertDelivery(), stacks);
+		{
+			QueueWindowsAlert(notification, onClick, WindowsAlertDelivery());
+			return;
+		}
 		if (!AnyNormalIslandVisible() && !_display.CanRevealFullscreenHud(HudKind.Notification, notification.Source))
-			return false;
-		_pendingHudNotices.Enqueue(new HudNotice(notification, onClick, stacks));
-		return true;
+			return;
+		_pendingHudNotices.Enqueue(new HudNotice(notification, onClick, seconds));
+		_display.InvalidateIsland();
 	}
 
-	internal void Publish(NotificationItem notification, Action? onClick, float seconds, bool stacks = true)
+	internal void Publish(NotificationItem notification, Action? onClick, float seconds = 0f)
 	{
 		// Same SourceKey means this notice is only being refreshed in place: keep its place and do not pop again.
-		if (!_noticeQueue.Upsert(notification, onClick))
-			return;
-		if (!EnqueueHudNotice(notification, onClick, stacks))
-			return;
-		_hud.ShowAlert(HudKind.Notification, seconds, notification.Source);
+		if (_noticeQueue.Upsert(notification, onClick))
+			EnqueueHudNotice(notification, onClick, seconds);
 	}
 
 	internal void Show(string title, string body, Action? onClick = null, float scale = 0f, NoticeGlyph glyph = NoticeGlyph.None)
 	{
 		NotificationItem notification = new NotificationItem(0u, title, "", title, body, null, glyph, null, "", "");
-		Publish(notification, onClick, (scale > 0f) ? scale : _hudSeconds);
+		Publish(notification, onClick, scale);
 	}
 
 	internal void ShowCaptureSaved(string path, string label, string folder)
@@ -414,12 +413,11 @@ internal sealed partial class NotificationCoordinator : IDisposable
 
 	internal void HandleHudWheel(int delta) => AccumulateNoticeWheel(delta);
 
-	internal void ProcessHudQueue()
+	internal void ProcessHudQueue(double? frameTime = null)
 	{
-		if (!_settingsStore.Current.NotificationMuteMenu && _mute.Active(_uptimeStopwatch.Elapsed.TotalSeconds)) _mute.Clear();
+		double now = frameTime ?? _uptimeStopwatch.Elapsed.TotalSeconds;
+		if (!_settingsStore.Current.NotificationMuteMenu && _mute.Active(now)) _mute.Clear();
 		TickWindowsNotifications();
-		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
-		bool wokeSnoozed = false;
 		bool changedSnooze = false;
 		IReadOnlyList<NoticeEntry> snapshot = _noticeQueue.Snapshot;
 		for (int i = 0; i < snapshot.Count; i++)
@@ -430,7 +428,7 @@ internal sealed partial class NotificationCoordinator : IDisposable
 			entry.SnoozedUntilSeconds = null;
 			entry.Actions = null;
 			changedSnooze = true;
-			wokeSnoozed |= EnqueueHudNotice(entry.Item, entry.Action);
+			EnqueueHudNotice(entry.Item, entry.Action);
 		}
 		if (changedSnooze)
 		{
@@ -439,68 +437,71 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		CheckFullscreenSummary(now);
 		if (Silenced)
 		{
-			_hud.SuppressNotifications();
+			_hud.DismissNotification();
 			if (!_pendingHudNotices.IsEmpty) _pendingHudNotices.Clear();
 			if (_visibleHudNotices.Count != 0) Volatile.Write(ref _visibleHudNotices, SelectableList<HudNotice>.Empty);
 			return;
 		}
+		UpdateHudNotices(now);
+	}
+
+	private void UpdateHudNotices(double now)
+	{
+		var notices = _visibleHudNotices;
+		bool visible = _hud.IsNotificationVisible(now);
+		bool wasReading = _hud.NotificationPaused;
+		if (visible) _hud.UpdateNotificationHover(now, PointerOnNotice());
 		double sinceLast = now - _lastHudNoticeArrivalAt;
+		bool waiting = notices.Count > 0 && notices.Items[0].Waiting;
 		if (_pendingHudNotices.IsEmpty)
 		{
-			if (_visibleHudNotices.Count > 0 && _hud.VisibleUntil <= now && sinceLast > 1 &&
+			if (waiting && _hud.IsIdle(now))
+				PresentNotice(notices with { Index = 0 }, now);
+			else if (!waiting && notices.Count > 0 && _hud.VisibleUntil <= now && sinceLast > 1 &&
 				_islandWindows.All(window => window.PanelController.HudProgress < 0.001f))
 				Volatile.Write(ref _visibleHudNotices, SelectableList<HudNotice>.Empty);
 			return;
 		}
 
-		bool continueStack = _hud.IsNotificationVisible(now) || sinceLast < 1;
+		// Keep the item under the pointer (including its click action) through the resumed countdown.
+		bool hold = wasReading || _hud.NotificationPaused || (waiting && !_hud.IsIdle(now));
+		bool continueStack = visible || waiting || sinceLast < 1;
 		while (_pendingHudNotices.TryDequeue(out var incoming))
 		{
-			var previous = _visibleHudNotices;
-			var next = continueStack && incoming.Stacks && previous.Current is { Stacks: true }
-				? previous.Prepend(incoming)
-				: SelectableList<HudNotice>.FromSingleItem(incoming);
-			Volatile.Write(ref _visibleHudNotices, next);
+			if (hold)
+				notices = notices.Prepend(incoming with { Waiting = true }, keepSelection: true);
+			else if (continueStack && notices.Current is { SummaryKeys: null } && incoming.SummaryKeys == null)
+				notices = notices.Prepend(incoming);
+			else
+				notices = SelectableList<HudNotice>.FromSingleItem(incoming);
 			continueStack = true;
 		}
 		_lastHudNoticeArrivalAt = now;
-		_hudWheelRemainder = 0;
-		if (wokeSnoozed)
-		{
-			NotificationSourceKind source = Volatile.Read(in _visibleHudNotices).Current?.Item.Source ?? NotificationSourceKind.Internal;
-			_hud.ShowAlert(HudKind.Notification, _hudSeconds, source);
-		}
+		if (hold) Volatile.Write(ref _visibleHudNotices, notices);
+		else PresentNotice(notices, now);
+	}
+
+	private bool PointerOnNotice()
+	{
+		for (int i = 0; i < _islandWindows.Count; i++)
+			if (_islandWindows[i] is { IsHidden: false, IsPointerOverNotification: true } window && CanPresentOn(window))
+				return true;
+		return false;
 	}
 
 	internal void DisposeRetiredIcons() =>
 		_noticeQueue.DisposeRetiredIcons(_isHudNoticeImage ??= IsHudNoticeImage);
 
-	internal void UpdateHudHover(double now, bool open)
-	{
-		if (open && _hud.IsNotificationVisible(now) && _islandWindows.Any(window => window.IsOpen && CanPresentOn(window)))
-		{
-			if (_noticeHoverStartedAt < 0)
-				_noticeHoverStartedAt = now;
-			if (now - Math.Max(_noticeHoverStartedAt, _lastHudNoticeSelectionAt) >= 0.5)
-				DismissNotifications();
-			else
-				_hud.ExtendVisibleUntil(now + 1);
-		}
-		else
-		{
-			_noticeHoverStartedAt = -1;
-		}
-	}
-
 	internal void ActivateHudNotice(IslandWindow window)
 	{
 		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
 		var visible = Volatile.Read(in _visibleHudNotices);
-		if (_hud.VisibleUntil <= now || visible.Current is not { } notice)
+		if (!_hud.IsNotificationVisible(now) || visible.Current is not { } notice || !ReferenceEquals(window.HudNotification, notice.Item))
 			return;
 
 		_hud.DismissNotification();
 		if (notice.SummaryKeys is { } keys) ExpandSummary(window, keys);
+		else window.CloseUntilPointerLeaves();
 		if (notice.OnClick is { } action)
 		{
 			// Consume the callback before dispatching it. Opening a window can re-enter input handling.
@@ -536,22 +537,6 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		}
 	}
 
-	private void DismissNotifications()
-	{
-		_hud.DismissNotification();
-		_noticeHoverStartedAt = -1.0;
-		AppLogger.Log("Notice: the pointer rested on it; opening the card");
-		foreach (IslandWindow item in _islandWindows)
-		{
-			if (item.IsOpen && CanPresentOn(item))
-			{
-				if (_visibleHudNotices.Current?.SummaryKeys is { } keys) ExpandSummary(item, keys);
-				else item.PanelController.SelectPanel(CardPanel.Notifications);
-			}
-		}
-		_display.InvalidateIsland();
-	}
-
 	private void AccumulateNoticeWheel(int delta)
 	{
 		if (_uptimeStopwatch.Elapsed.TotalSeconds - _lastHudNoticeSelectionAt < 0.22)
@@ -572,12 +557,21 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		var selected = _visibleHudNotices.MoveSelection(direction);
 		if (ReferenceEquals(selected, _visibleHudNotices)) return;
 
-		Volatile.Write(ref _visibleHudNotices, selected);
 		_lastHudNoticeSelectionAt = now;
-		_hudWheelRemainder = 0;
-		float duration = SettingValueCoercion.CoerceScale(_notificationSeconds, _settingsStore.Current.LongerNotices);
-		_hud.ExtendVisibleUntil(now + duration);
+		PresentNotice(selected, now);
 		_display.InvalidateIsland();
+	}
+
+	private void PresentNotice(SelectableList<HudNotice> selected, double now)
+	{
+		if (selected.Current is not { } notice) return;
+		if (notice.Waiting) selected = selected.ReplaceItem(notice, notice with { Waiting = false });
+		Volatile.Write(ref _visibleHudNotices, selected);
+		_hudWheelRemainder = 0;
+		bool longer = _settingsStore.Current.LongerNotices;
+		float duration = notice.Seconds > 0 ? SettingValueCoercion.CoerceScale(notice.Seconds, longer)
+			: longer ? 4f : _notificationSeconds;
+		_hud.PresentNotification(now, duration, notice.Item.Source);
 	}
 
 	private bool IsHudNoticeImage(SKImage image) =>
@@ -612,5 +606,5 @@ internal sealed partial class NotificationCoordinator : IDisposable
 			onClick();
 	}
 
-	private sealed record HudNotice(NotificationItem Item, Action? OnClick, bool Stacks = false, List<string>? SummaryKeys = null);
+	private sealed record HudNotice(NotificationItem Item, Action? OnClick, float Seconds = 0, List<string>? SummaryKeys = null, bool Waiting = false);
 }

@@ -209,7 +209,6 @@ internal sealed class IslandRuntimeComposition
 			notifications,
 			hud,
 			WindowServices.Settings,
-			islandMetrics.HudSeconds,
 			islandMetrics.BatteryHudSeconds);
 		audio = new AudioCoordinator(
 			_settingsStore,
@@ -721,7 +720,7 @@ internal sealed class IslandRuntimeComposition
 			privacyConsentMonitor,
 			PostToMainThread,
 			_display,
-			islandMetrics.NotificationSeconds,
+			islandMetrics.AttentionSeconds,
 			islandMetrics.HudSeconds);
 		performance.AttachCollaborators(_display, activity, cardRecorder, _wallpaper, taskbarFlyouts, capture, phoneShare, desktopWidgets);
 		panelSnapshot = new PanelSnapshotCoordinator(

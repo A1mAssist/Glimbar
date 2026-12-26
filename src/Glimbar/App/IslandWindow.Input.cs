@@ -3,6 +3,7 @@ using Glimbar.Core.Activities;
 using Glimbar.Core.Clipboard;
 using Glimbar.Core.Widgets;
 using Glimbar.Platform.Interop;
+using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
 using Glimbar.Scene;
 using Glimbar.Windowing;
@@ -21,6 +22,7 @@ internal sealed partial class IslandWindow
 	private float? _lastControlListDragY;
 
 	public SKPoint PressOrigin { get; private set; }
+	internal NotificationItem? HudNotification { get; private set; }
 	public Func<Hit, bool>? CanLongPress { get; set; }
 	public Func<int, bool>? CanSwipeNotice { get; set; }
 	public event Action<IslandWindow, Hit, float, float>? HitClicked;
@@ -70,9 +72,26 @@ internal sealed partial class IslandWindow
 		Overlay.MouseMoved += OnMouseMoved;
 	}
 
+	internal void UpdateHud(bool visible, HudKind kind, NotificationItem? notification)
+	{
+		var mode = PanelController.Mode;
+		PanelController.UpdateHud(visible, kind);
+		if (PanelController.Mode != mode) NeedsRedraw = true;
+		var next = visible && kind == HudKind.Notification ? notification : null;
+		if (ReferenceEquals(HudNotification, next)) return;
+
+		// A retracted or scrolled notice must not transfer a held click to its replacement.
+		if (_pressedHit.Kind == IslandHit.Notification) CancelPress();
+		HudNotification = next;
+		IsPointerOverNotification = false;
+		SyncPointerInteractivity();
+		NeedsRedraw = true;
+	}
+
 	private bool ShouldShowHandCursor(int x, int y)
 	{
 		IslandHit hit = Renderer.HitTest(x / Scale, y / Scale).Kind;
+		if (HudNotification != null) return hit == IslandHit.Notification;
 		if (IsOpen && PanelController.Mode == IslandMode.Expanded)
 			return hit is not (IslandHit.None or IslandHit.Body);
 		return !IsOpen && ((PanelController.Mode == IslandMode.Idle && hit == IslandHit.Pet)
@@ -84,6 +103,8 @@ internal sealed partial class IslandWindow
 	private Hit GetClientHit(int x, int y)
 	{
 		Hit hit = Renderer.HitTest(x / Scale, y / Scale);
+		if (HudNotification != null || hit.Kind == IslandHit.Notification)
+			return HudNotification != null && hit.Kind == IslandHit.Notification ? hit : Hit.None;
 		if (!IsOpen && PanelController.Mode == IslandMode.Idle)
 			return hit.Kind == IslandHit.Pet ? hit : Hit.None;
 		// The resting pill stays click-through; only its companion is a click target.

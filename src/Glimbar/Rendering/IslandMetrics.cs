@@ -36,6 +36,8 @@ public sealed record IslandMetrics
 
 	public float NotificationSeconds { get; set; }
 
+	public float AttentionSeconds { get; set; }
+
 	public float ReminderCardWidth { get; set; }
 
 	public float WelcomeSeconds { get; set; }
@@ -174,7 +176,8 @@ public sealed record IslandMetrics
 		this.BatteryHudSeconds = 2.5f;
 		this.NotificationWidth = 380f;
 		this.NotificationHeight = 72f;
-		this.NotificationSeconds = 5f;
+		this.NotificationSeconds = 2.5f;
+		this.AttentionSeconds = 5f;
 		this.ReminderCardWidth = 400f;
 		this.WelcomeSeconds = 10f;
 		this.SlimWidth = 96f;

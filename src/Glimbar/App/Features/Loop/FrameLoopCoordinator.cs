@@ -264,7 +264,7 @@ internal sealed class FrameLoopCoordinator
 				diagnostics.WorkPhase(1);
 				var (nearby, open, refreshLayout) = UpdateWindowInteraction(now, diagnostics);
 				if (afterFirstPass is null) _desktopWidgets.RefreshVisibility(now);
-				double hudRemaining = UpdateHudVisibility(now, open);
+				double hudRemaining = UpdateHudVisibility(now);
 				_idleFace.TickPets(now);
 				_display.TickAnimationClock(now);
 				TickAnimatedIslands(now);
@@ -517,7 +517,7 @@ internal sealed class FrameLoopCoordinator
 			{
 				if (refreshLayout || topmostCheck)
 					PanelCoordinator.EnsureIslandOnTop(window);
-				if (!window.IsFullscreenHudOnly)
+				if (!window.IsFullscreenHudOnly || window.HudNotification != null)
 				{
 					window.UpdatePointer(now, out bool pointerNearby, _loopCursorValid, _loopCursor, _loopLeftDown, _loopCursorVisible, windowDragged);
 					nearby |= pointerNearby;
@@ -606,23 +606,18 @@ internal sealed class FrameLoopCoordinator
 		return _loopForeignForegroundWindow;
 	}
 
-	private double UpdateHudVisibility(double now, bool open)
+	private double UpdateHudVisibility(double now)
 	{
 		// Decide delivery after this frame's scene, foreground and all monitor placements are known.
-		_notifications.ProcessHudQueue();
-		if (_hud.HasPending(HudKind.Notification)) _hud.CommitRequest();
+		_notifications.ProcessHudQueue(now);
 		_notifications.DisposeRetiredIcons();
-		_notifications.UpdateHudHover(now, open);
 		double remaining = _hud.Remaining(now);
-		bool notificationVisible = remaining > 0 && _hud.IsShowing(HudKind.Notification);
+		var notification = remaining > 0 && _hud.Kind == HudKind.Notification ? _notifications.CurrentHudNotification : null;
 		foreach (var window in _islandWindows)
 		{
-			var panel = window.PanelController;
-			var mode = panel.Mode;
 			if (remaining > 0 && _hud.Kind == HudKind.InputSwitch)
-				panel.SetInputSwitchWidth(HudPainter.MeasureInputSwitchWidth(window.Renderer, _hud.Message, window.AvailableInputSwitchWidth));
-			panel.UpdateHud(remaining > 0 && (!notificationVisible || _notifications.CanPresentOn(window)), _hud.Kind);
-			if (panel.Mode != mode) window.NeedsRedraw = true;
+				window.PanelController.SetInputSwitchWidth(HudPainter.MeasureInputSwitchWidth(window.Renderer, _hud.Message, window.AvailableInputSwitchWidth));
+			window.UpdateHud(remaining > 0 && (notification == null || _notifications.CanPresentOn(window)), _hud.Kind, notification);
 		}
 		_idleFace.UpdatePetHud(remaining > 0 ? _hud.Kind : null, now);
 		return remaining;

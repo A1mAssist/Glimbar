@@ -19,6 +19,7 @@ internal sealed partial class IslandWindow
 
 	public bool IsHeldOpen => _hover.IsHeldOpen;
 	public bool IsOpen => _hover.IsOpen;
+	internal bool IsPointerOverNotification { get; private set; }
 	public HoverDelays HoverDelay
 	{
 		get => _hover.Delays;
@@ -81,7 +82,8 @@ internal sealed partial class IslandWindow
 		bool interactivePet = !IsOpen && PanelController.Mode == IslandMode.Idle && IsPointerOverPet;
 		bool interactiveCompanion = !IsOpen && PanelController.Mode == IslandMode.Compact
 			&& PanelController.CompanionActivity != IslandActivity.None && Renderer.CompanionPointer != null;
-		Overlay.SetClickThrough(!IsOpen && !interactivePet && !interactiveCompanion);
+		bool interactiveNotice = HudNotification != null && (IsPointerOverNotification || !(_fullscreenHudOnly || IsFullscreenOrGame));
+		Overlay.SetClickThrough(IsHidden || IsSnapSuppressed || (!IsOpen && !interactivePet && !interactiveCompanion && !interactiveNotice));
 	}
 
 	private void UpdatePetHover(double now, bool hovered, float pointX, float pointY)
@@ -136,8 +138,7 @@ internal sealed partial class IslandWindow
 	public bool UpdatePointer(double now, out bool nearby, bool cursorValid, PixelPoint cursor, bool leftDown, bool cursorVisible, bool windowDragged)
 	{
 		nearby = false;
-		if (_fullscreenHudOnly)
-			return false;
+		IsPointerOverNotification = false;
 		CheckLongPress();
 		if (!cursorValid)
 		{
@@ -153,6 +154,15 @@ internal sealed partial class IslandWindow
 		int clientX = cursor.X - _leftPx;
 		int clientY = cursor.Y - _topPx;
 		var point = new SKPoint(clientX / Scale, clientY / Scale);
+		IslandHit pointerHit = Renderer.HitTest(point.X, point.Y).Kind;
+		IsPointerOverNotification = HudNotification != null && pointerHit == IslandHit.Notification
+			&& cursorVisible && (_pressActive || !windowDragged) && !_screenshotSessionActive;
+		if (_fullscreenHudOnly)
+		{
+			// A visible cursor can interact with the banner, never the game surface behind it.
+			SyncPointerInteractivity();
+			return IsPointerOverNotification;
+		}
 		var (across, down) = ToEdgeCoordinates(point.X, point.Y);
 		var island = ToHoverBounds(Renderer.GetIslandBounds(PanelController, StageWidth));
 		var compact = ToHoverBounds(GetCompactBounds());
@@ -178,7 +188,6 @@ internal sealed partial class IslandWindow
 		// A window dragged past the island is not a file drag, so it must not open the card.
 		windowDragged = !_pressActive && windowDragged;
 		bool clickOutside = leftDown && IsOpen && mode == IslandMode.Expanded && !HitTestClient(clientX, clientY);
-		IslandHit pointerHit = Renderer.HitTest(point.X, point.Y).Kind;
 		_pointerOnSurface = pointerHit != IslandHit.None;
 		bool petHover = !IsOpen && mode == IslandMode.Idle && pointerHit == IslandHit.Pet;
 		UpdatePetHover(now, petHover, point.X, point.Y);
@@ -190,7 +199,7 @@ internal sealed partial class IslandWindow
 		bool inside = _hover.Update(now, mode, overlay, allowHover && !windowDragged && zone.Contains(across, down), insideCompact,
 			visible, leftDown, clickOutside,
 			canDragOpen: !_pressActive && !IsSideDocked && !windowDragged,
-			suppressOpen: petHover || companionHover || _screenshotSessionActive);
+			suppressOpen: HudNotification != null || pointerHit == IslandHit.Notification || petHover || companionHover || _screenshotSessionActive);
 		UpdateExpandedPointer(point);
 		SyncPointerInteractivity();
 		return inside;

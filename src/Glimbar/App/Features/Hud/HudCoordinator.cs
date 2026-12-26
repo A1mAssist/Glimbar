@@ -24,6 +24,7 @@ internal sealed class HudCoordinator : IDisposable
 	private string _hudInputBadge = "";
 	private NotificationSourceKind? _hudNotificationSource;
 	private double _hudVisibleUntil = -1.0;
+	private double? _pausedNoticeSeconds;
 	private HudRequest? _hudRequest;
 
 	internal HudCoordinator(
@@ -60,40 +61,42 @@ internal sealed class HudCoordinator : IDisposable
 	internal bool IsNotificationVisible(double nowSeconds) =>
 		_hudKind == HudKind.Notification && _hudVisibleUntil > nowSeconds;
 
+	internal bool NotificationPaused => _pausedNoticeSeconds.HasValue;
+
 	internal double Remaining(double nowSeconds) => _hudVisibleUntil - nowSeconds;
 
 	internal bool IsIdle(double nowSeconds) => _hudVisibleUntil <= nowSeconds && Volatile.Read(ref _hudRequest) is null;
 
 	internal bool CanShowReminder(double nowSeconds) => _hudKind != HudKind.Reminder && IsIdle(nowSeconds);
 
-	internal void Show(HudKind kind, float scale, string text = "") => Show(kind, scale, text, "");
+	internal void Show(HudKind kind, float scale, string text = "", string inputBadge = "") =>
+		Queue(kind, scale, text, inputBadge, null);
 
-	internal void Show(HudKind kind, float scale, string text, string inputBadge) =>
-		Show(kind, scale, text, inputBadge, null);
-
-	internal void ShowAlert(HudKind kind, float scale, NotificationSourceKind source) =>
-		Show(kind, scale, "", "", source);
+	// The render loop selects the item and starts its clock together, after sampling the pointer.
+	internal void PresentNotification(double now, float seconds, NotificationSourceKind source) =>
+		Present(new HudRequest(HudKind.Notification, seconds, "", "", source, null), now);
 
 	internal void ShowAppVolume(float seconds, string key, AppVolume app) =>
-		Show(HudKind.Volume, seconds, "", "", null, (key, app));
+		Queue(HudKind.Volume, seconds, "", "", (key, app));
 
-	private void Show(HudKind kind, float scale, string text, string inputBadge, NotificationSourceKind? notificationSource,
-		(string Key, AppVolume App)? volumeApp = null)
+	private void Queue(HudKind kind, float scale, string text, string inputBadge, (string Key, AppVolume App)? volumeApp)
 	{
 		if (kind is not (HudKind.Volume or HudKind.Brightness))
 		{
 			scale = SettingValueCoercion.CoerceScale(scale, _settingsStore.Current.LongerNotices);
 		}
-		Interlocked.Exchange(ref _hudRequest, new HudRequest(kind, scale, text, inputBadge, notificationSource, volumeApp));
+		Interlocked.Exchange(ref _hudRequest, new HudRequest(kind, scale, text, inputBadge, null, volumeApp));
 		_display.InvalidateIsland();
 	}
 
 	internal void CommitRequest()
 	{
-		var request = Interlocked.Exchange(ref _hudRequest, null);
-		if (request is null)
-			return;
+		if (Interlocked.Exchange(ref _hudRequest, null) is { } request)
+			Present(request, _uptimeStopwatch.Elapsed.TotalSeconds);
+	}
 
+	private void Present(HudRequest request, double now)
+	{
 		bool write = _hudLog.Record(request.Kind, Environment.TickCount64, out var summary);
 		if (summary != null)
 			AppLogger.Log("Pop-ups not each written in ten minutes: " + summary);
@@ -105,23 +108,31 @@ internal sealed class HudCoordinator : IDisposable
 		_hudInputBadge = request.InputBadge;
 		VolumeApp = request.VolumeApp;
 		_hudNotificationSource = request.NotificationSource;
-		_hudVisibleUntil = _uptimeStopwatch.Elapsed.TotalSeconds + request.Seconds;
+		_pausedNoticeSeconds = null;
+		_hudVisibleUntil = now + request.Seconds;
 		_redraw.Request();
 	}
 
-	internal void ExtendVisibleUntil(double untilSeconds) =>
-		_hudVisibleUntil = Math.Max(_hudVisibleUntil, untilSeconds);
+	internal void UpdateNotificationHover(double now, bool hovering)
+	{
+		if (hovering == NotificationPaused || !IsNotificationVisible(now)) return;
+		if (_pausedNoticeSeconds is { } remaining)
+		{
+			_hudVisibleUntil = now + Math.Max(0.8, remaining);
+			_pausedNoticeSeconds = null;
+		}
+		else
+		{
+			_pausedNoticeSeconds = Remaining(now);
+			_hudVisibleUntil = double.PositiveInfinity;
+		}
+	}
 
 	internal void DismissNotification()
 	{
+		if (_hudKind != HudKind.Notification) return;
+		_pausedNoticeSeconds = null;
 		_hudVisibleUntil = -1.0;
-	}
-
-	internal void SuppressNotifications()
-	{
-		if (Volatile.Read(ref _hudRequest) is { Kind: HudKind.Notification } request)
-			Interlocked.CompareExchange(ref _hudRequest, null, request);
-		if (_hudKind == HudKind.Notification) DismissNotification();
 	}
 
 	internal void ClearReminder()
@@ -132,6 +143,7 @@ internal sealed class HudCoordinator : IDisposable
 
 	internal void Hide()
 	{
+		_pausedNoticeSeconds = null;
 		_hudVisibleUntil = 0.0;
 	}
 

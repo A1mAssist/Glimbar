@@ -20,7 +20,12 @@ public sealed record SelectableList<T> where T : class
 
 	public static SelectableList<T> FromSingleItem(T item) => new([item], 0);
 
-	public SelectableList<T> Prepend(T item) => new([item, .. Items.Take(MaxItems - 1)], 0);
+	public SelectableList<T> Prepend(T item, bool keepSelection = false)
+	{
+		if (keepSelection && Index == MaxItems - 1)
+			return new([item, .. Items.Take(MaxItems - 2), Items[Index]], Index);
+		return new([item, .. Items.Take(MaxItems - 1)], keepSelection && Count > 0 ? Index + 1 : 0);
+	}
 
 	private int Destination(int delta) => (int)Math.Clamp((long)Index + delta, 0, Math.Max(0, Count - 1));
 

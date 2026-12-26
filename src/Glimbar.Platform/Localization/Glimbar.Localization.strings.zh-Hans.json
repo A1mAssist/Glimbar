@@ -1624,7 +1624,7 @@
   "Size of text in Settings and Glimbar's other windows.": "设置界面及其他 Glimbar 窗口中的文字大小。",
   "Brighten secondary text in Settings and on the island.": "提高设置界面和灵动岛上辅助文字的亮度。",
   "Remove opening bounces and change pulses.": "取消打开时的回弹和状态变化时的脉冲动效。",
-  "Keep notices and reminders visible twice as long.": "让通知和提醒在灵动岛上多停留一倍时间。",
+  "Show standard notifications for 4 seconds instead of 2.5. Hover to pause. Reminders last twice as long.": "普通通知从 2.5 秒延长到 4 秒，鼠标悬停时暂停计时。提醒事项的显示时间加倍。",
   "Adjust how strongly Glass surfaces blur behind the island.": "调整玻璃表面在灵动岛后方模糊背景的强度。",
   "Let snow fall over the desktop, widgets and taskbar.": "让雪花飘落在桌面、小组件和任务栏上。",
   "Gap between the island and the nearest screen edge.": "灵动岛与最近屏幕边缘之间的间距。",

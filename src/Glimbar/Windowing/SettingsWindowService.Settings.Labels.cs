@@ -37,7 +37,7 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText ReduceMotion = new("Reduce motion",
 			"Remove opening bounces and change pulses.");
 		public static readonly SettingText KeepNoticesLonger = new("Keep notices longer",
-			"Keep notices and reminders visible twice as long.");
+			"Show standard notifications for 4 seconds instead of 2.5. Hover to pause. Reminders last twice as long.");
 
 		// Appearance
 		public static SettingText GlassBlur => GlassBackdropUnderlay.IsSupported

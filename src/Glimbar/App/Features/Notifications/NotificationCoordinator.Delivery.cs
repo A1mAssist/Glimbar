@@ -73,11 +73,11 @@ internal sealed partial class NotificationCoordinator
 			settings.NotificationsInFullscreen, settings.SmartNotificationScreens);
 	}
 
-	private bool QueueWindowsAlert(NotificationItem item, Action? action, NotificationDelivery delivery, bool stacks = true)
+	private bool QueueWindowsAlert(NotificationItem item, Action? action, NotificationDelivery delivery)
 	{
 		if (delivery == NotificationDelivery.Show)
 		{
-			_pendingHudNotices.Enqueue(new HudNotice(item, action, stacks));
+			_pendingHudNotices.Enqueue(new HudNotice(item, action));
 			return true;
 		}
 		if (delivery == NotificationDelivery.MissedInFullscreen && _settingsStore.Current is { FullscreenNotificationSummary: true, NotificationsPanel: true })
@@ -119,7 +119,6 @@ internal sealed partial class NotificationCoordinator
 		var summary = new NotificationItem(0, GlimbarLocalization.Translate("Notifications"), "", title,
 			GlimbarLocalization.Translate("Click to see what you missed in full screen"), null, NoticeGlyph.Message);
 		_pendingHudNotices.Enqueue(new HudNotice(summary, null, SummaryKeys: keys));
-		_hud.Show(HudKind.Notification, _notificationSeconds);
 	}
 
 	private void ExpandSummary(IslandWindow window, List<string> keys)

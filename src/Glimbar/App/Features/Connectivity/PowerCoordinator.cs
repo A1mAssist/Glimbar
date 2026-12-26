@@ -25,7 +25,6 @@ internal sealed class PowerCoordinator : IDisposable
 	private readonly NotificationCoordinator _notifications;
 	private readonly HudCoordinator _hud;
 	private readonly SettingsWindowService _settingsWindow;
-	private readonly float _hudSeconds;
 	private readonly float _batteryHudSeconds;
 	private DisplayCoordinator _display = null!;
 	private IReadOnlyList<PowerPlan> _powerPlans = Array.Empty<PowerPlan>();
@@ -53,7 +52,6 @@ internal sealed class PowerCoordinator : IDisposable
 		NotificationCoordinator notifications,
 		HudCoordinator hud,
 		SettingsWindowService settingsWindow,
-		float hudSeconds,
 		float batteryHudSeconds)
 	{
 		_settingsStore = settingsStore;
@@ -62,7 +60,6 @@ internal sealed class PowerCoordinator : IDisposable
 		_notifications = notifications;
 		_hud = hud;
 		_settingsWindow = settingsWindow;
-		_hudSeconds = hudSeconds;
 		_batteryHudSeconds = batteryHudSeconds;
 	}
 
@@ -166,9 +163,7 @@ internal sealed class PowerCoordinator : IDisposable
 			text ?? GlimbarLocalization.Translate("Power mode unavailable"),
 			text == null ? GlimbarLocalization.Translate("This PC has no power mode slider.") : GlimbarLocalization.Translate("Windows power mode"),
 			null, NoticeGlyph.Power, null, "", "");
-		_notifications.Enqueue(notification, null);
-		if (_notifications.EnqueueHudNotice(notification, null))
-			_hud.Show(HudKind.Notification, _hudSeconds, "");
+		_notifications.Publish(notification, null);
 	}
 
 	internal void ApplySettings(AppSettings settings, AppSettings? previous)
