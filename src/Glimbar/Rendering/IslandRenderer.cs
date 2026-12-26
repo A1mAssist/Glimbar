@@ -145,7 +145,17 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private double _animationClock;
 
-	public ThemePalette Theme { get; set; } = ThemePalette.Resolve("black", "white");
+	public ThemePalette Theme
+	{
+		get;
+		set
+		{
+			if (field != value) ResetGlassSurfaceShader();
+			if (LightGarlandPainter.IsChristmasTheme(field) && !LightGarlandPainter.IsChristmasTheme(value))
+				_painters.Ambience.DisposeResources();
+			field = value;
+		}
+	} = ThemePalette.Resolve("black", "white");
 
 	public bool IsLyricsDrawerOpen
 	{

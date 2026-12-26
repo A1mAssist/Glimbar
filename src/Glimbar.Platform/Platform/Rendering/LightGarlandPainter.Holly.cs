@@ -33,9 +33,7 @@ public static partial class LightGarlandPainter
 	private static SKShader? _hollyLeafShader;
 
 	[ThreadStatic]
-	private static Dictionary<float, SKShader[]>? _hollyBerryShaders;
-
-	private const int MaxCachedHollySizes = 8;
+	private static SKShader? _hollyBerryShader;
 
 	public static void DrawHolly(SKCanvas canvas, SKPoint center, float size, float rotationDegrees, bool mirrorHorizontally, float opacity, bool allowSnapshot = false)
 	{
@@ -120,109 +118,47 @@ public static partial class LightGarlandPainter
 		}
 		canvas.RotateDegrees(rotationDegrees);
 		SKPaint paint = _hollyPaint ??= CreatePaint();
-		paint.Color = SKColors.Black;
-		SKColor[] leafColors = GradientColors(2);
-		leafColors[0] = LeafHighlight.WithAlpha((byte)(255f * opacity));
-		leafColors[1] = LeafShadow.WithAlpha((byte)(255f * opacity));
-		bool cacheLeaf = opacity == 1f;
-		bool ownsLeaf = false;
-		SKShader leafShader;
-		if (cacheLeaf)
-		{
-			leafShader = _hollyLeafShader ??= SKShader.CreateLinearGradient(new SKPoint(0f, -0.2f),
-				new SKPoint(0f, 0.2f), leafColors, SKShaderTileMode.Clamp);
-		}
-		else
-		{
-			leafShader = SKShader.CreateLinearGradient(new SKPoint(0f, -0.2f), new SKPoint(0f, 0.2f),
-				leafColors, SKShaderTileMode.Clamp);
-			ownsLeaf = true;
-		}
+		SKShader leafShader = _hollyLeafShader ??= SKShader.CreateLinearGradient(new SKPoint(0f, -0.2f),
+			new SKPoint(0f, 0.2f), [LeafHighlight, LeafShadow], SKShaderTileMode.Clamp);
+		// The original translucent gradients also picked up the preceding vein or highlight's paint alpha.
+		float fade = (byte)(255f * opacity) / 255f;
+		float gradientAlpha = fade;
+		SKColor vein = new(143, 212, 159, (byte)(144f * opacity));
+		SKColor highlight = SKColors.White.WithAlpha((byte)(176f * opacity));
 		foreach (float degrees in LeafAngles)
 		{
 			canvas.Save();
 			canvas.RotateDegrees(degrees);
 			canvas.Scale(size * 0.62f);
+			paint.ColorF = new SKColorF(0f, 0f, 0f, gradientAlpha);
 			paint.Shader = leafShader;
 			canvas.DrawPath(HollyLeafPath, paint);
 			paint.Shader = null;
 			paint.Style = SKPaintStyle.Stroke;
 			paint.StrokeWidth = 0.035f;
-			paint.Color = new SKColor(143, 212, 159, (byte)(144f * opacity));
+			paint.Color = vein;
+			gradientAlpha = fade * (vein.Alpha / 255f);
 			canvas.DrawLine(0.06f, 0f, 0.9f, 0f, paint);
 			paint.Style = SKPaintStyle.Fill;
 			canvas.Restore();
 		}
-		float berryRadius = size * 0.13f;
-		SKColor[] berryColors = GradientColors(3);
-		berryColors[0] = new SKColor(byte.MaxValue, 107, 107, (byte)(255f * opacity));
-		berryColors[1] = BerryColor.WithAlpha((byte)(255f * opacity));
-		berryColors[2] = new SKColor(122, 10, 20, (byte)(255f * opacity));
-		float[] berryStops = GradientStops(3);
-		berryStops[0] = 0f;
-		berryStops[1] = 0.55f;
-		berryStops[2] = 1f;
-		bool ownsBerries = false;
-		SKShader[] berryShaders;
-		if (opacity == 1f)
+		SKShader berryShader = _hollyBerryShader ??= SKShader.CreateRadialGradient(new SKPoint(-0.35f, -0.35f),
+			1.4f, [new SKColor(255, 107, 107), BerryColor, new SKColor(122, 10, 20)], [0f, 0.55f, 1f], SKShaderTileMode.Clamp);
+		foreach ((float offsetX, float offsetY) in BerryOffsets)
 		{
-			Dictionary<float, SKShader[]> berryCache = _hollyBerryShaders ??= new Dictionary<float, SKShader[]>();
-			if (!berryCache.TryGetValue(size, out berryShaders!))
-			{
-				berryShaders = CreateHollyBerryShaders(size, opacity, berryColors, berryStops);
-				if (berryCache.Count < MaxCachedHollySizes)
-				{
-					berryCache[size] = berryShaders;
-				}
-				else
-				{
-					ownsBerries = true;
-				}
-			}
-		}
-		else
-		{
-			berryShaders = CreateHollyBerryShaders(size, opacity, berryColors, berryStops);
-			ownsBerries = true;
-		}
-		for (int index = 0; index < BerryOffsets.Length; index++)
-		{
-			(float offsetX, float offsetY) = BerryOffsets[index];
-			SKPoint berryCenter = new SKPoint(offsetX * size, offsetY * size);
-			paint.Shader = berryShaders[index];
-			canvas.DrawCircle(berryCenter, berryRadius, paint);
+			canvas.Save();
+			canvas.Translate(offsetX * size, offsetY * size);
+			canvas.Scale(size * 0.13f);
+			paint.ColorF = new SKColorF(0f, 0f, 0f, gradientAlpha);
+			paint.Shader = berryShader;
+			canvas.DrawCircle(0f, 0f, 1f, paint);
 			paint.Shader = null;
-			paint.Color = SKColors.White.WithAlpha((byte)(176f * opacity));
-			canvas.DrawCircle(berryCenter.X - berryRadius * 0.38f, berryCenter.Y - berryRadius * 0.38f,
-				berryRadius * 0.28f, paint);
-		}
-		if (ownsBerries)
-		{
-			foreach (SKShader shader in berryShaders)
-			{
-				shader.Dispose();
-			}
-		}
-		if (ownsLeaf)
-		{
-			leafShader.Dispose();
+			paint.Color = highlight;
+			gradientAlpha = fade * (highlight.Alpha / 255f);
+			canvas.DrawCircle(-0.38f, -0.38f, 0.28f, paint);
+			canvas.Restore();
 		}
 		canvas.Restore();
-	}
-
-	private static SKShader[] CreateHollyBerryShaders(float size, float opacity, SKColor[] colors, float[] stops)
-	{
-		float berryRadius = size * 0.13f;
-		SKShader[] shaders = new SKShader[BerryOffsets.Length];
-		for (int index = 0; index < BerryOffsets.Length; index++)
-		{
-			(float offsetX, float offsetY) = BerryOffsets[index];
-			SKPoint center = new SKPoint(offsetX * size, offsetY * size);
-			shaders[index] = SKShader.CreateRadialGradient(
-				new SKPoint(center.X - berryRadius * 0.35f, center.Y - berryRadius * 0.35f),
-				berryRadius * 1.4f, colors, stops, SKShaderTileMode.Clamp);
-		}
-		return shaders;
 	}
 
 	private static SKPath CreateHollyLeafPath()

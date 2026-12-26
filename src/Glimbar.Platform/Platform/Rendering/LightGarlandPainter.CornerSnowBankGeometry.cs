@@ -35,68 +35,68 @@ public static partial class LightGarlandPainter
 	{
 		private readonly record struct Sparkle(float X, float Y, float Radius, float Alpha);
 
-		private readonly SKRect _bounds;
-		private readonly float _cornerRadius;
-		private readonly float _bankHeight;
-		private readonly float _bankWidth;
-		private readonly SKPath _bankPath;
-		private readonly SKPath _edgePath;
-		private readonly bool _valid;
-		private readonly SKColor[] _bankColors = new SKColor[2];
+		private SKRect _bounds;
+		private float _cornerRadius;
+		private float _bankHeight;
+		private float _bankWidth;
+		private readonly SKPath _bankPath = new();
+		private readonly SKPath _edgePath = new();
+		private bool _valid;
 		private SKShader? _bankShader;
 		private float _shaderOpacity = float.NaN;
-		private readonly Sparkle[] _sparkles;
+		private readonly Sparkle[] _sparkles = new Sparkle[14];
+		private int _sparkleCount;
 
-		internal CornerSnowBankGeometry(SKRect bounds, float cornerRadius, float bankHeight, float bankWidth)
+		internal CornerSnowBankGeometry() { }
+
+		internal bool Update(SKRect bounds, float cornerRadius, float bankHeight, float bankWidth)
 		{
+			cornerRadius = MathF.Min(cornerRadius, bounds.Height / 2f);
+			if (_bounds == bounds && _cornerRadius == cornerRadius && _bankHeight == bankHeight && _bankWidth == bankWidth)
+				return false;
+
+			if (_bounds.Bottom != bounds.Bottom || _bankHeight != bankHeight) _shaderOpacity = float.NaN;
 			_bounds = bounds;
-			_cornerRadius = MathF.Min(cornerRadius, bounds.Height / 2f);
+			_cornerRadius = cornerRadius;
 			_bankHeight = bankHeight;
 			_bankWidth = bankWidth;
 			_valid = bounds.Width >= 2f * bankWidth + 20f && bankHeight >= 3f;
-			using var bank = new SKPathBuilder();
-			using var edge = new SKPathBuilder();
-			if (_valid)
+			if (!_valid) return true;
+#pragma warning disable CS0618 // Keep both native paths while the banks move with the island.
+			_bankPath.Rewind();
+			_edgePath.Rewind();
+			int capacity = (int)(bankWidth / 1.5f) + 3;
+			Span<SKPoint> points = capacity <= 96 ? stackalloc SKPoint[96] : new SKPoint[capacity];
+			foreach (bool isLeft in CornerSides)
 			{
-				foreach (bool isLeft in CornerSides)
+				float startX = isLeft ? bounds.Left : bounds.Right;
+				float direction = isLeft ? 1f : -1f;
+				int count = 0;
+				points[count++] = new SKPoint(startX, bounds.Bottom + 1f);
+				for (float offset = 0f; offset <= bankWidth; offset += 1.5f)
 				{
-					float startX = (isLeft ? bounds.Left : bounds.Right);
-					float direction = (isLeft ? 1f : (-1f));
-					bank.MoveTo(startX, bounds.Bottom + 1f);
-					bool startEdge = true;
-					for (float offset = 0f; offset <= bankWidth; offset += 1.5f)
-					{
-						float falloff = MathF.Pow(1f - MathF.Pow(offset / bankWidth, 1.4f), 1.6f);
-						float ripple = 1f + 0.06f * MathF.Sin(offset * 0.42f + (isLeft ? 0f : 2.1f));
-						float y = bounds.Bottom - bankHeight * falloff * ripple;
-						bank.LineTo(startX + direction * offset, y);
-						if (y < GetBottomEdgeY(bounds, _cornerRadius, startX + direction * offset) - 0.3f)
-						{
-							if (startEdge)
-							{
-								edge.MoveTo(startX + direction * offset, y);
-								startEdge = false;
-							}
-							else
-							{
-								edge.LineTo(startX + direction * offset, y);
-							}
-						}
-					}
-					bank.LineTo(startX + direction * bankWidth, bounds.Bottom + 1f);
-					bank.Close();
+					float falloff = MathF.Pow(1f - MathF.Pow(offset / bankWidth, 1.4f), 1.6f);
+					float ripple = 1f + 0.06f * MathF.Sin(offset * 0.42f + (isLeft ? 0f : 2.1f));
+					points[count++] = new SKPoint(startX + direction * offset, bounds.Bottom - bankHeight * falloff * ripple);
 				}
+				points[count++] = new SKPoint(startX + direction * bankWidth, bounds.Bottom + 1f);
+				_bankPath.AddPoly(points[..count], true);
+
+				int edgeCount = 0;
+				foreach (SKPoint point in points[1..(count - 1)])
+					if (point.Y < GetBottomEdgeY(bounds, _cornerRadius, point.X) - 0.3f)
+						points[edgeCount++] = point;
+				if (edgeCount > 0) _edgePath.AddPoly(points[..edgeCount], false);
 			}
-			_bankPath = bank.Detach();
-			_edgePath = edge.Detach();
-			_sparkles = CreateSparkles();
+#pragma warning restore CS0618
+			_sparkleCount = CreateSparkles();
+			return true;
 		}
 
-		private Sparkle[] CreateSparkles()
+		private int CreateSparkles()
 		{
-			Sparkle[] sparkles = new Sparkle[14];
 			int count = 0;
-			for (int index = 0; index < 14; index++)
+			for (int index = 0; index < _sparkles.Length; index++)
 			{
 				bool isLeft = index % 2 == 0;
 				float offset = 14f + HashToUnitFloat(index * 19 + 3) * (_bankWidth * 0.6f);
@@ -107,14 +107,10 @@ public static partial class LightGarlandPainter
 				{
 					float radius = 0.45f + 0.35f * HashToUnitFloat(index * 31 + 1);
 					float alpha = 176f + 79f * HashToUnitFloat(index * 29);
-					sparkles[count++] = new Sparkle(x, y, radius, alpha);
+					_sparkles[count++] = new Sparkle(x, y, radius, alpha);
 				}
 			}
-			if (count != sparkles.Length)
-			{
-				Array.Resize(ref sparkles, count);
-			}
-			return sparkles;
+			return count;
 		}
 
 		public void Draw(SKCanvas canvas, float opacity)
@@ -127,10 +123,11 @@ public static partial class LightGarlandPainter
 			if (_bankShader is null || _shaderOpacity != opacity)
 			{
 				_bankShader?.Dispose();
-				_bankColors[0] = new SKColor(250, 252, byte.MaxValue, (byte)(240f * opacity));
-				_bankColors[1] = new SKColor(210, 222, 236, (byte)(224f * opacity));
+				SKColor[] colors = GradientColors(2);
+				colors[0] = new SKColor(250, 252, byte.MaxValue, (byte)(240f * opacity));
+				colors[1] = new SKColor(210, 222, 236, (byte)(224f * opacity));
 				_bankShader = SKShader.CreateLinearGradient(new SKPoint(0f, _bounds.Bottom - _bankHeight),
-					new SKPoint(0f, _bounds.Bottom), _bankColors, SKShaderTileMode.Clamp);
+					new SKPoint(0f, _bounds.Bottom), colors, SKShaderTileMode.Clamp);
 				_shaderOpacity = opacity;
 			}
 			SKPaint bankPaint = _cornerSnowPaint ??= CreatePaint();
@@ -144,7 +141,7 @@ public static partial class LightGarlandPainter
 			canvas.DrawPath(_edgePath, bankPaint);
 			bankPaint.Style = SKPaintStyle.Fill;
 			bankPaint.Color = SKColors.White;
-			for (int index = 0; index < _sparkles.Length; index++)
+			for (int index = 0; index < _sparkleCount; index++)
 			{
 				Sparkle sparkle = _sparkles[index];
 				bankPaint.Color = SKColors.White.WithAlpha((byte)(sparkle.Alpha * opacity));
@@ -161,12 +158,16 @@ public static partial class LightGarlandPainter
 		}
 	}
 
-	public static CornerSnowBankGeometry CreateCornerSnowBanksGeometry(SKRect bounds, float cornerRadius, float bankHeight, float bankWidth) =>
-		new(bounds, cornerRadius, bankHeight, bankWidth);
+	public static CornerSnowBankGeometry CreateCornerSnowBanksGeometry(SKRect bounds, float cornerRadius, float bankHeight, float bankWidth)
+	{
+		var geometry = new CornerSnowBankGeometry();
+		geometry.Update(bounds, cornerRadius, bankHeight, bankWidth);
+		return geometry;
+	}
 
 	public static void DrawCornerSnowBanks(SKCanvas canvas, SKRect bounds, float cornerRadius, float bankHeight, float bankWidth, float opacity)
 	{
-		using CornerSnowBankGeometry geometry = new(bounds, cornerRadius, bankHeight, bankWidth);
+		using var geometry = CreateCornerSnowBanksGeometry(bounds, cornerRadius, bankHeight, bankWidth);
 		geometry.Draw(canvas, opacity);
 	}
 }

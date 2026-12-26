@@ -12,6 +12,13 @@ public static partial class LightGarlandPainter
 	public static List<BulbPlace> LayoutBulbs(IReadOnlyList<SKPoint> anchors, float sag, int bulbsPerSpan)
 	{
 		List<BulbPlace> bulbs = new List<BulbPlace>();
+		LayoutBulbs(anchors, sag, bulbsPerSpan, bulbs);
+		return bulbs;
+	}
+
+	internal static void LayoutBulbs(IReadOnlyList<SKPoint> anchors, float sag, int bulbsPerSpan, List<BulbPlace> bulbs)
+	{
+		bulbs.Clear();
 		for (int span = 0; span + 1 < anchors.Count; span++)
 		{
 			for (int slot = 0; slot < bulbsPerSpan; slot++)
@@ -21,7 +28,6 @@ public static partial class LightGarlandPainter
 				bulbs.Add(new BulbPlace(bulbs.Count, point, slope));
 			}
 		}
-		return bulbs;
 	}
 
 	public static void DrawWire(SKCanvas canvas, IReadOnlyList<SKPoint> anchors, float sag, float strokeWidth, float opacity)
@@ -43,7 +49,15 @@ public static partial class LightGarlandPainter
 		{
 			return null;
 		}
-		using var wire = new SKPathBuilder();
+		var wire = new SKPath();
+		UpdateWirePath(wire, anchors, sag);
+		return wire;
+	}
+
+	internal static void UpdateWirePath(SKPath wire, IReadOnlyList<SKPoint> anchors, float sag)
+	{
+#pragma warning disable CS0618 // Reuse the same native path during expansion.
+		wire.Rewind();
 		wire.MoveTo(anchors[0]);
 		for (int index = 0; index + 1 < anchors.Count; index++)
 		{
@@ -51,7 +65,7 @@ public static partial class LightGarlandPainter
 			SKPoint end = anchors[index + 1];
 			wire.QuadTo((start.X + end.X) / 2f, (start.Y + end.Y) / 2f + 2f * sag, end.X, end.Y);
 		}
-		return wire.Detach();
+#pragma warning restore CS0618
 	}
 
 	public static void DrawWire(SKCanvas canvas, SKPath wirePath, float strokeWidth, float opacity)
