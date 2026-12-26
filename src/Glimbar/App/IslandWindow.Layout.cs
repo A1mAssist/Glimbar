@@ -292,7 +292,8 @@ internal sealed partial class IslandWindow
 
 	private SKRect GetCompactBounds() => IsSideDocked
 		? Renderer.GetCompactBounds(_metrics.SideCompactWidth, _metrics.SideCompactHeight, TopGap, StageWidth)
-		: Renderer.GetCompactBounds(_metrics.CompactWidth, PanelController.CompactMetrics.CompactHeight, PanelController.CompactTopGap, StageWidth);
+		: Renderer.GetCompactBounds(PanelController.TitleInPill ? _metrics.CompactWidth : PanelController.CompactMetrics.CompactWidth,
+			PanelController.CompactMetrics.CompactHeight, PanelController.CompactTopGap, StageWidth);
 
 	private NativeRect ToScreenRect(SKRect bounds) => new()
 	{

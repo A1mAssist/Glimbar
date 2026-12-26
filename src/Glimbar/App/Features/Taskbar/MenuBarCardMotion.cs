@@ -7,8 +7,8 @@ namespace Glimbar.App.Features.Taskbar;
 // a moving card preserves its momentum, including when a close is interrupted.
 internal sealed class MenuBarCardMotion
 {
-	private static readonly SpringSpec Spec = SpringSpec.FromResponse(.24f, .88f);
-	private readonly SpringState _left = new(Spec), _drop = new(Spec), _width = new(Spec), _height = new(Spec), _reveal = new(Spec);
+	private readonly SpringState _left = new(SpringSpec.MenuBar), _drop = new(SpringSpec.MenuBar), _width = new(SpringSpec.MenuBar),
+		_height = new(SpringSpec.MenuBar), _reveal = new(SpringSpec.MenuBar);
 	private readonly SpringState _page = new(SpringSpec.FromResponse(.22f, 1f), 100);
 	private float _anchor, _distance;
 	internal double Left => _left.Position;

@@ -279,15 +279,23 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private void DrawMedia(SKCanvas canvas, SKRect bounds, TaskbarExtras extras)
 	{
+		var icon = extras.Playing ? GlimbarIcon.Pause : GlimbarIcon.Play;
+		if (Edge == IslandSide.Top)
+		{
+			// The island owns the cover; the menu only needs the transport.
+			PrepareStatusStroke(PrimaryColor);
+			canvas.DrawCircle(bounds.MidX, bounds.MidY, 7.25f, _strokePaint);
+			IconPainter.DrawCenteredIcon(canvas, icon, bounds.MidX, bounds.MidY, 12f, PrimaryColor, true);
+			return;
+		}
 		bool vertical = IsVertical;
-		float size = Edge == IslandSide.Top ? 22f : 28f;
 		SKRect artwork = SnapIconBounds(vertical
 			? SKRect.Create(bounds.MidX - 14f, bounds.Top + 4f, 28f, 28f)
-			: SKRect.Create(bounds.Left + 6f, bounds.MidY - size / 2f, size, size));
+			: SKRect.Create(bounds.Left + 6f, bounds.MidY - 14f, 28f, 28f));
 		DrawMediaArtwork(canvas, artwork, extras.Artwork);
 		float x = vertical ? bounds.MidX : artwork.Right + 11f;
 		float y = vertical ? artwork.Bottom + 11f : bounds.MidY;
-		IconPainter.DrawCenteredIcon(canvas, extras.Playing ? GlimbarIcon.Pause : GlimbarIcon.Play, x, y, 14f, PrimaryColor, true);
+		IconPainter.DrawCenteredIcon(canvas, icon, x, y, 14f, PrimaryColor, true);
 	}
 
 	private void DrawMediaArtwork(SKCanvas canvas, SKRect bounds, SKImage? artwork)

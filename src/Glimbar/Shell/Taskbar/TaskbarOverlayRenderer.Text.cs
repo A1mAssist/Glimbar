@@ -108,7 +108,7 @@ public sealed partial class TaskbarOverlayRenderer
 			if (_imeFont is null)
 			{
 				var face = FontCatalog.MatchFallbackTypeface("Segoe UI", SKFontStyleWeight.Normal, '中');
-				_imeFont = new SKFont(face ?? SKTypeface.Default, 15.5f)
+				_imeFont = new SKFont(face ?? SKTypeface.Default, Edge == IslandSide.Top ? 13.5f : 15.5f)
 				{
 					Subpixel = true, Edging = SKFontEdging.SubpixelAntialias, Hinting = SKFontHinting.Normal
 				};
@@ -132,6 +132,7 @@ public sealed partial class TaskbarOverlayRenderer
 					_pinyinGlyph = SKTextBlob.Create("拼", _imeFont);
 					_imeFont.MeasureText("拼", out _pinyinInk);
 				}
+				if (Edge == IslandSide.Top) _textPaint.Color = SecondaryColor;
 				canvas.DrawText(_pinyinGlyph, SnapToPixel(bounds.MidX + spacing - _pinyinInk.MidX, _renderScale),
 					SnapToPixel(bounds.MidY - _pinyinInk.MidY, _renderScale), _textPaint);
 			}

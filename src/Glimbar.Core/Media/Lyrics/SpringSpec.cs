@@ -7,6 +7,7 @@ public record struct SpringSpec(float Stiffness, float Damping, float Mass = 1f)
 	public static readonly SpringSpec Expanded = FromResponse(0.42f, 0.8f);
 	public static readonly SpringSpec Default = FromResponse(0.45f, 1f);
 	public static readonly SpringSpec Snappy = FromResponse(0.38f, 0.8f);
+	public static readonly SpringSpec MenuBar = FromResponse(0.24f, 0.88f);
 	public static readonly SpringSpec Bouncy = FromResponse(0.4f, 0.7f);
 	public static readonly SpringSpec Overlay = FromResponse(0.4f, 0.85f);
 	public static readonly SpringSpec Quick = FromResponse(0.4f, 1f);

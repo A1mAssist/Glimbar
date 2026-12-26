@@ -248,10 +248,11 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private void DrawSlotHighlight(SKCanvas canvas, SKRect bounds, bool pressed)
 	{
-		var paint = Fill(ContrastColor.WithAlpha((byte)(pressed ? 18 : 30)));
-		var highlight = new SKRect(bounds.Left + 1f, bounds.Top + 6f, bounds.Right - 1f, bounds.Bottom - 6f);
-		canvas.DrawRoundRect(highlight, 10f, 10f, paint);
+		DrawSlotHighlight(canvas, SKRect.Inflate(bounds, -1f, -6f), (byte)(pressed ? 18 : 30));
 	}
+
+	private void DrawSlotHighlight(SKCanvas canvas, SKRect highlight, byte opacity) =>
+		canvas.DrawRoundRect(highlight, 10f, 10f, Fill(ContrastColor.WithAlpha(opacity)));
 
 	private void DrawGridButton(SKCanvas canvas, SKRect bounds, float scale, int count, float tile, float gap, float radius)
 	{
@@ -287,7 +288,8 @@ public sealed partial class TaskbarOverlayRenderer
 		_strokePaint.Color = ContrastColor.WithAlpha(42);
 		_strokePaint.StrokeWidth = 1f;
 		_strokePaint.StrokeCap = SKStrokeCap.Butt;
-		canvas.DrawLine(bounds.MidX, bounds.MidY - 11f, bounds.MidX, bounds.MidY + 11f, _strokePaint);
+		float half = Edge == IslandSide.Top ? 8f : 11f;
+		canvas.DrawLine(bounds.MidX, bounds.MidY - half, bounds.MidX, bounds.MidY + half, _strokePaint);
 	}
 
 	private void DrawMoreDots(SKCanvas canvas, SKRect bounds)

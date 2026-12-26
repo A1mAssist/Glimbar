@@ -526,6 +526,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	internal void ResetTaskbarOverlays()
 	{
+		MacMenuBar?.RefreshCaptureExclusion();
 		foreach (var bar in GetTaskbarOverlays())
 		{
 			bar.RefreshCaptureExclusion();

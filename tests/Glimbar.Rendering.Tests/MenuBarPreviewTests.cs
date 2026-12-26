@@ -109,19 +109,26 @@ public sealed class MenuBarPreviewTests
 		Assert.Equal(height, panel.Height);
 		panel.SetMediaSessionAvailable(true);
 		panel.SnapToTargets();
+		Assert.Equal(IslandMetrics.Default.IdleWidth, panel.Width);
 		Assert.Equal((top, height), (panel.TopOffset, panel.Height));
 		Assert.Equal(4f, panel.ArtworkAnchor.Y);
 		Assert.Equal(height - 8f, panel.ArtworkSize);
 		Assert.Equal(32f, MenuBarLayout.HeightForIsland(panel, 1f));
 		Assert.Equal(40f, MenuBarLayout.HeightForIsland(panel, 1.25f));
+		panel.SetTitleInPill(true);
+		panel.SetCompactMediaTitleWidth(246f);
+		panel.SnapToTargets();
+		Assert.Equal(246f, panel.Width);
 		panel.SetOpenRequested(true);
 		panel.SnapToTargets();
 		Assert.Equal((400f, 166f), (panel.Width, panel.Height));
 		Assert.Equal(notch ? 0f : 6f, panel.TopOffset);
 		Assert.Equal(32f, MenuBarLayout.HeightForIsland(panel, 1f));
 		panel.SetCompactMetrics(null);
+		panel.SetTitleInPill(false);
 		panel.SetOpenRequested(false);
 		panel.SnapToTargets();
+		Assert.Equal(IslandMetrics.Default.CompactWidth, panel.Width);
 		Assert.Equal((36f, 24f), (panel.Height, panel.ArtworkSize));
 		Assert.Equal(notch ? 0f : 6f, panel.TopOffset);
 	}

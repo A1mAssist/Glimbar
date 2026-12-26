@@ -362,9 +362,14 @@ public sealed partial class IslandRenderer
 		var keyline = new IslandKeyline(Theme, useGlass, _lightSurface, edgeStrength, controller.Expansion, agentKeyline);
 		_edgePaint.Color = keyline.ResolveDisplayed(content, previousPrimary, shownPrimary, primaryTransition, slotMorph,
 			IslandKeyline.NeutralWeight(hud.Kind, controller.HudProgress));
-		_edgePaint.StrokeWidth = IslandKeyline.StrokeWidth;
-		SKRect innerBounds = SKRect.Inflate(pathBounds, -IslandKeyline.Inset, -IslandKeyline.Inset);
-		float innerRadius = MathF.Max(0f, cornerRadius - IslandKeyline.Inset);
+		// The embedded island starts with a hairline and regains the full rim as it leaves the strip.
+		float stroke = IslandKeyline.StrokeWidth;
+		if (controller.CompactOverride is { } compact)
+			stroke *= Math.Clamp(0.5f + (pathBounds.Height - compact.CompactHeight) / 16f, 0.5f, 1f);
+		_edgePaint.StrokeWidth = stroke;
+		float inset = stroke / 2f;
+		SKRect innerBounds = SKRect.Inflate(pathBounds, -inset, -inset);
+		float innerRadius = MathF.Max(0f, cornerRadius - inset);
 		SKPath? path = _islandPaths.GetInnerEdgePath(innerBounds, innerRadius, notchFlare, Side);
 		if (notchFlare > 0f)
 		{

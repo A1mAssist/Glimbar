@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
+using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
 using Glimbar.Shell.Taskbar;
 using SkiaSharp;
@@ -20,12 +21,15 @@ internal sealed class MacMenuBarWindow : Window
 {
 	private readonly MenuBarWorkArea _workArea;
 	private readonly TaskbarOverlayRenderer _renderer = new() { Edge = IslandSide.Top };
+	private GlassBackdropUnderlay? _glass;
+	private int _glassBlur;
 	private readonly Image _image = new() { Stretch = Stretch.Fill, IsHitTestVisible = false };
 	private readonly Canvas _targets = new();
 	private readonly Action<MenuBarItem, SKRectI, bool, bool> _invoke;
 	private readonly Action _invalidate;
 	private TaskbarScene? _scene;
 	private MenuBarLayout? _layout;
+	private string _language = GlimbarLocalization.CurrentLanguage.Code;
 	private SKRect _island;
 	private float _scale, _height;
 	private bool _dirty = true;
@@ -47,10 +51,25 @@ internal sealed class MacMenuBarWindow : Window
 		Left = Top = 0;
 		Width = Height = 1;
 		Content = new Grid { Children = { _image, _targets } };
-		SourceInitialized += (_, _) => PopupService.SetToolWindowStyles(this);
+		SourceInitialized += (_, _) =>
+		{
+			PopupService.SetToolWindowStyles(this);
+			RefreshCaptureExclusion();
+		};
 		DpiChanged += (_, _) => PlaceOnPrimaryDisplay();
-		Closed += (_, _) => _renderer.Dispose();
+		IsVisibleChanged += (_, _) =>
+		{
+			if (!IsVisible) _glass?.Hide();
+			else _dirty = true;
+		};
+		Closed += (_, _) =>
+		{
+			_glass?.Dispose();
+			_renderer.Dispose();
+		};
 		MouseLeave += (_, _) => _invalidate();
+		PreviewMouseLeftButtonDown += (_, _) => _invalidate();
+		PreviewMouseLeftButtonUp += (_, _) => _invalidate();
 		MouseWheel += (_, e) =>
 		{
 			if (Hover()?.Slot is not { Kind: TaskbarSlotKind.Quick, Index: (int)QuickPart.Volume }) return;
@@ -65,6 +84,13 @@ internal sealed class MacMenuBarWindow : Window
 	internal IReadOnlyList<(string Id, SKRectI Bounds)> TrayIconPlacements { get; private set; } = [];
 	internal bool NeedsAnimationFrame => IsVisible && (_dirty || _renderer.MenuAnimating);
 	internal void ReleaseAppBar() => _workArea.Dispose();
+
+	internal void RefreshCaptureExclusion()
+	{
+		var hwnd = new WindowInteropHelper(this).Handle;
+		CaptureExclusionState.ApplyWindowDisplayAffinity(hwnd);
+		_glass?.SyncCaptureExclusion(hwnd);
+	}
 
 	internal void PlaceOnPrimaryDisplay()
 	{
@@ -105,14 +131,33 @@ internal sealed class MacMenuBarWindow : Window
 		}
 		var strip = TrayHostBounds;
 		if (strip.IsEmpty) return false;
+		_renderer.SharedIconSizes = source.IconSizes;
+		if (_language != GlimbarLocalization.CurrentLanguage.Code)
+		{
+			_language = GlimbarLocalization.CurrentLanguage.Code;
+			_renderer.RefreshLanguageFonts();
+			_scene = null;
+		}
 		if (_layout == null || _renderer.Theme != source.Theme)
 		{
-			_renderer.SharedIconSizes = source.IconSizes;
 			_renderer.Theme = source.Theme;
 			_renderer.ScreenOrigin = new(strip.Left, strip.Top);
-			DwmWindowEffects.ApplyBackdropEffect(this, source.Theme.LightSurface ? 0x55ffffffu : 0x550b0b0cu, false, !source.Theme.LightSurface);
+			if (source.Theme.Glass && GlassBackdropUnderlay.IsSupported)
+			{
+				var hwnd = new WindowInteropHelper(this).Handle;
+				_glass ??= GlassBackdropUnderlay.TryCreate(hwnd);
+				_glass?.SyncCaptureExclusion(hwnd);
+				_glass?.SetBounds(strip.Left, strip.Top, strip.Width, strip.Height);
+			}
+			else
+			{
+				_glass?.Dispose();
+				_glass = null;
+			}
+			_renderer.NativeGlassBackdrop = _glass != null;
 			_dirty = true;
 		}
+		_dirty |= _glass != null && _glassBlur != DisplayColorFilter.GlassBlurPercent;
 		_renderer.ReduceMotion = reduceMotion;
 		_dirty |= _renderer.FreshToast != source.FreshToast || _renderer.ToastCount != source.ToastCount;
 		_renderer.FreshToast = source.FreshToast;
@@ -150,6 +195,13 @@ internal sealed class MacMenuBarWindow : Window
 		if (_dirty)
 		{
 			PresentFrame(_layout, scene);
+			if (_glass != null && IsVisible)
+			{
+				// Push the two upper curves outside the attached strip, as in the taskbar shader.
+				float radius = TaskbarOverlayRenderer.CornerRadiusDip * _scale;
+				_glass.UpdateShapes([GlassBackdropShape.RoundedRect(new(0, -radius, strip.Width, strip.Height), radius)]);
+				_glassBlur = DisplayColorFilter.GlassBlurPercent;
+			}
 			_dirty = false;
 		}
 		return trayChanged;
@@ -191,7 +243,9 @@ internal sealed class MacMenuBarWindow : Window
 			var button = (Button)_targets.Children[index++];
 			button.Tag = item;
 			AutomationProperties.SetName(button, item.Label);
-			button.ToolTip = item.Text == null && item.Slot.Kind != TaskbarSlotKind.Tray ? item.Label : null;
+			bool hint = item.Slot.Kind == TaskbarSlotKind.App ? item.Text != item.Label
+				: item.Text == null && item.Slot.Kind != TaskbarSlotKind.Tray;
+			button.ToolTip = hint ? item.Label : null;
 			button.Width = item.Bounds.Width * ratio;
 			button.Height = Height;
 			Canvas.SetLeft(button, item.Bounds.Left * ratio);

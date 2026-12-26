@@ -14,7 +14,7 @@ public sealed partial class TaskbarOverlayRenderer
 	private const float ShaderBleed = 2f;
 	private readonly SKPathBuilder _outlineBuilder = new();
 	private SKPath? _outline;
-	private (SKRect Bar, bool Island, float SlotsLeft, float Extra, float? Peak, float Middle) _outlineKey;
+	private (SKRect Bar, bool Island, bool Top, float SlotsLeft, float Extra, float? Peak, float Middle) _outlineKey;
 	private readonly ChromaCpuBitmapCache<ChromaCpuBackdropKey> _chromaCpu = new();
 	private readonly NativeGlassSurfaceCache _nativeGlass = new();
 	private SKShader? _backdropShader;
@@ -38,7 +38,7 @@ public sealed partial class TaskbarOverlayRenderer
 	private SKPath GetTaskbarPath(SKRect bar, DockSwell? swell, float slotsLeft)
 	{
 		// Keep only the last outline. Slot arrays and theme colours don't affect the lift curve.
-		var key = (bar, IsIslandStyle, slotsLeft, swell?.Extra ?? 0f, swell?.Peak, swell?.Middle ?? 0f);
+		var key = (bar, IsIslandStyle, Edge == IslandSide.Top, slotsLeft, swell?.Extra ?? 0f, swell?.Peak, swell?.Middle ?? 0f);
 		if (_outline is not null && _outlineKey == key) return _outline;
 
 		float radius = GetCornerRadius(bar);
@@ -88,6 +88,8 @@ public sealed partial class TaskbarOverlayRenderer
 		}
 		path.Close();
 		var outline = path.Detach();
+		if (Edge == IslandSide.Top)
+			outline.Transform(SKMatrix.CreateScale(1f, -1f, bar.MidX, bar.MidY));
 		_outline?.Dispose();
 		_outlineKey = key;
 		return _outline = outline;
@@ -123,8 +125,7 @@ public sealed partial class TaskbarOverlayRenderer
 				nativeFlare = MathF.Min(FlareRadius, raisedBar.Height / 2f) * nativeScale;
 				nativeEdge = ExtendPastScreenEdge(ref nativeBounds, nativeRadius);
 			}
-			IslandSide attached = IsVertical ? Edge : IslandSide.Bottom;
-			IslandSide nativeSide = IsIslandStyle ? IslandSide.Bottom : attached;
+			IslandSide nativeSide = IsIslandStyle ? IslandSide.Bottom : Edge;
 			if (_nativeGlass.TryDraw(canvas, outline, bar, 0f, nativeBounds, nativeRadius, nativeScale,
 				Theme.Pill, nativeFlare, nativeEdge, nativeSide, 1f))
 			{
@@ -193,8 +194,7 @@ public sealed partial class TaskbarOverlayRenderer
 		{
 			return false;
 		}
-		IslandSide attachedEdge = IsVertical ? Edge : IslandSide.Bottom;
-		IslandSide side = IsIslandStyle ? IslandSide.Top : attachedEdge;
+		IslandSide side = IsIslandStyle ? IslandSide.Top : Edge;
 		float time = IslandClock.GetAnimationSeconds();
 		var key = new ChromaCpuBackdropKey(finish.Key, finish.Light, finish.Hold, shaderBounds, radius, scale,
 			flare, edgePosition, side, rim, left, top, width, height);
@@ -220,6 +220,10 @@ public sealed partial class TaskbarOverlayRenderer
 		float edge;
 		switch (Edge)
 		{
+			case IslandSide.Top:
+				edge = bounds.Top;
+				bounds.Top -= radius;
+				break;
 			case IslandSide.Left:
 				edge = bounds.Left;
 				bounds.Left -= radius;
@@ -238,11 +242,10 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private SKShader? CreateBackdropShader(SKRect bounds, SKRect basePixels, float radius, float scale, float flare, float edgePosition)
 	{
-		IslandSide attachedEdge = IsVertical ? Edge : IslandSide.Bottom;
 		if (Theme.Glass && Backdrop is { } backdrop)
 		{
 			SKShader? glass = LiquidGlassShader.CreateGlassShader(backdrop, bounds, radius, scale, Theme.Pill, ScreenOrigin,
-				flare, edgePosition, IsIslandStyle ? IslandSide.Bottom : attachedEdge);
+				flare, edgePosition, IsIslandStyle ? IslandSide.Bottom : Edge);
 			if (glass != null)
 			{
 				return glass;
@@ -254,18 +257,15 @@ public sealed partial class TaskbarOverlayRenderer
 		}
 		float rim = ChromaShader.GetRimWidth(basePixels, scale);
 		return ChromaShader.CreateShader(finish, bounds, radius, scale, flare, edgePosition,
-			IsIslandStyle ? IslandSide.Top : attachedEdge, rim);
+			IsIslandStyle ? IslandSide.Top : Edge, rim);
 	}
 
 	private SKShader? GetBackdropShader(SKCanvas canvas, SKRect bounds, SKRect basePixels, float radius, float scale,
 		float flare, float edgePosition)
 	{
-		IslandSide attachedEdge = IsVertical ? Edge : IslandSide.Bottom;
 		GlassBackdrop? backdrop = Theme.Glass ? Backdrop : null;
 		ChromaFinish? finish = Theme.Chroma;
-		IslandSide side = finish is not null
-			? (IsIslandStyle ? IslandSide.Top : attachedEdge)
-			: (IsIslandStyle ? IslandSide.Bottom : attachedEdge);
+		IslandSide side = IsIslandStyle ? (finish is not null ? IslandSide.Top : IslandSide.Bottom) : Edge;
 		float rim = finish is not null ? ChromaShader.GetRimWidth(basePixels, scale) : 0f;
 		double interval = Math.Clamp(IslandClock.FrameIntervalSeconds, 1.0 / 120.0, 1.0 / 15.0);
 		long timeBucket = finish is not null
@@ -311,9 +311,11 @@ public sealed partial class TaskbarOverlayRenderer
 		_strokePaint.StrokeCap = SKStrokeCap.Butt;
 		_strokePaint.StrokeJoin = SKStrokeJoin.Miter;
 		float inset = IsIslandStyle ? -2f : 1f;
-		float bottom = IsIslandStyle ? raisedBar.Bottom + 2f : raisedBar.Bottom - 0.5f / dpiScale;
+		// A full-width menu only has one exposed edge, including its two lower arcs.
+		float top = Edge == IslandSide.Top ? raisedBar.Bottom - GetCornerRadius(raisedBar) : raisedBar.Top - 2f;
+		float bottom = IsIslandStyle || Edge == IslandSide.Top ? raisedBar.Bottom + 2f : raisedBar.Bottom - 0.5f / dpiScale;
 		using var restore = new CanvasState(canvas);
-		canvas.ClipRect(new SKRect(raisedBar.Left - FlareRadius + inset, raisedBar.Top - 2f, raisedBar.Right + FlareRadius - inset, bottom));
+		canvas.ClipRect(new SKRect(raisedBar.Left - FlareRadius + inset, top, raisedBar.Right + FlareRadius - inset, bottom));
 		canvas.DrawPath(outline, _strokePaint);
 	}
 }
