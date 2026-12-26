@@ -49,6 +49,12 @@ internal sealed partial class PopupService
 		}
 	}
 
+	internal void ReanchorTrayFlyout((int Left, int Top, int Right, int Bottom) bar,
+		(int Left, int Top, int Right, int Bottom) opener)
+	{
+		if (_iconFlyout is { Kind: IconFlyoutKind.TrayIcons } flyout) flyout.Reanchor(bar, opener);
+	}
+
 	public void ArmTrayIconMenuGuard(int processId)
 	{
 		_iconFlyout?.ArmTrayIconMenuGuard(processId);

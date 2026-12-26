@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Input;
+using System.Windows.Interop;
 using Glimbar.App.Runtime;
 using Glimbar.App.Features.Tray;
 using Glimbar.Configuration;
@@ -52,6 +53,7 @@ internal sealed class TaskbarFlyoutCoordinator
 		public TaskbarOverlayController Bar { get; set; }
 		public IconFlyoutKind Kind { get; set; }
 		public IReadOnlyList<FlyoutSource> Shown { get; set; }
+		public (SKRectI Strip, SKRectI Slot)? MenuBarAnchor { get; set; }
 
 		public OpenFlyout(TaskbarOverlayController bar, IconFlyoutKind kind, IReadOnlyList<FlyoutSource> shown)
 		{
@@ -132,7 +134,8 @@ internal sealed class TaskbarFlyoutCoordinator
 
 	internal void ShowTrayIconFlyout(TaskbarScene scene, TaskbarPress press)
 	{
-    if (_taskbarOverlays.ActiveOverlay is not { } bar) return;
+		var bar = _taskbarOverlays.MacMenuBar == null ? _taskbarOverlays.ActiveOverlay : _taskbarOverlays.PrimaryOverlay;
+		if (bar == null) return;
 		var sources = BuildTrayFlyoutSources(bar, scene);
 		ShowIconFlyout(bar, press, IconFlyoutKind.TrayIcons, sources, 16f * bar.TaskbarScalePercent / 100f, click =>
 		{
@@ -185,11 +188,26 @@ internal sealed class TaskbarFlyoutCoordinator
 		});
 	}
 
-	private List<FlyoutSource> BuildTrayFlyoutSources(TaskbarOverlayController bar, TaskbarScene scene) =>
-		GetOverflowIndices(bar, TaskbarSlotKind.Tray, scene.Tray.Count)
-			.Select(index => scene.Tray[index])
-			.Select(icon => new FlyoutSource(icon.Id, icon.Title, icon.Icon, false))
-			.ToList();
+	internal void CloseTrayFlyout()
+	{
+		if (TrayFlyoutBar != null) UiDispatcher.Post(_popups.CloseIconFlyout);
+	}
+
+	private List<FlyoutSource> BuildTrayFlyoutSources(TaskbarOverlayController bar, TaskbarScene scene)
+	{
+		var icons = _taskbarOverlays.MacMenuBar is { } menu
+			? MenuBarOverflow(scene.Tray, menu.TrayIconPlacements)
+			: GetOverflowIndices(bar, TaskbarSlotKind.Tray, scene.Tray.Count).Select(index => scene.Tray[index]);
+		return icons.Select(icon => new FlyoutSource(icon.Id, icon.Title, icon.Icon, false)).ToList();
+	}
+
+	// The Dock has no tray slots. Narrow displays can also fold icons that are enabled in settings.
+	internal static IEnumerable<TrayIconState> MenuBarOverflow(IReadOnlyList<TrayIconState> tray,
+		IReadOnlyList<(string Id, SKRectI Bounds)> placements)
+	{
+		var visible = placements.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+		return tray.Where(icon => !visible.Contains(icon.Id));
+	}
 
 	private List<FlyoutSource> BuildAppFlyoutSources(TaskbarOverlayController bar, TaskbarScene scene) =>
 		GetOverflowIndices(bar, TaskbarSlotKind.App, scene.Apps.Count)
@@ -219,7 +237,23 @@ internal sealed class TaskbarFlyoutCoordinator
 	{
 		if (!HasOpenIconFlyout() || _openIconFlyout is not { } flyout || !IsLiveOverlay(flyout.Bar))
 			return;
-    if (_taskbarScenes.GetScene(flyout.Bar) is not { } scene) return;
+		if (_taskbarScenes.GetScene(flyout.Bar) is not { } scene) return;
+
+		// A change in the island's footprint can shift the arrow even if every hidden icon is unchanged.
+		if (flyout.MenuBarAnchor is { } previous)
+		{
+			if (_taskbarOverlays.MacMenuBar is not { IsVisible: true, TrayMoreBounds: { } slot, TrayHostBounds: var strip })
+			{
+				CloseTrayFlyout();
+				return;
+			}
+			if (previous != (strip, slot))
+			{
+				flyout.MenuBarAnchor = (strip, slot);
+				UiDispatcher.Post(() => _popups.ReanchorTrayFlyout((strip.Left, strip.Top, strip.Right, strip.Bottom),
+					(slot.Left, slot.Top, slot.Right, slot.Bottom)));
+			}
+		}
 
 		var sources = flyout.Kind == IconFlyoutKind.TrayIcons
 			? BuildTrayFlyoutSources(flyout.Bar, scene)
@@ -244,13 +278,14 @@ internal sealed class TaskbarFlyoutCoordinator
 
 		var settings = _settingsStore.Current;
 		var icons = BuildFlyoutIcons(bar, kind, sources);
-		var strip = bar.StripScreenBounds;
+		var menu = kind == IconFlyoutKind.TrayIcons ? _taskbarOverlays.MacMenuBar : null;
+		var strip = menu?.TrayHostBounds ?? bar.StripScreenBounds;
 		var slot = press.SlotOnScreen;
-		var owner = bar.Window.Handle;
+		var owner = menu == null ? bar.Window.Handle : new WindowInteropHelper(menu).Handle;
 		var timing = OpenTiming.CaptureNow();
     _taskbarPreviews.ResetTaskbarHover();
 		_openIconFlyoutCount++;
-		_openIconFlyout = new OpenFlyout(bar, kind, sources);
+		_openIconFlyout = new OpenFlyout(bar, kind, sources) { MenuBarAnchor = menu == null ? null : (strip, slot) };
 		RequestOverlayRedraw();
 
 		AppLogger.Log($"Taskbar: the {label} pop-up asked for with {icons.Count} icon(s)");
@@ -266,8 +301,13 @@ internal sealed class TaskbarFlyoutCoordinator
 		_openIconFlyoutCount = Math.Max(0, _openIconFlyoutCount - 1);
 		if (_openIconFlyoutCount == 0)
 		{
+			bool fromMenuBar = _openIconFlyout?.MenuBarAnchor != null;
 			_openIconFlyout = null;
-      _tray.ResetFlyoutTrayHover();
+			_tray.ResetFlyoutTrayHover();
+			// Hover and click callbacks publish the real cell while the flyout is open.
+			// Once it closes, Shell_NotifyIconGetRect must resolve back to the live overflow arrow.
+			if (fromMenuBar && _taskbarOverlays.MacMenuBar is { } menu && _taskbarScenes.PrimaryScene is { } scene)
+				_taskbarOverlays.ShellHost?.SetTrayIconPlacements(_tray.MenuBarTrayPlacements(menu, scene));
 		}
 		RequestOverlayRedraw();
 	}

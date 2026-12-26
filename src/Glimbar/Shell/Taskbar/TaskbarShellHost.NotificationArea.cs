@@ -584,6 +584,7 @@ internal sealed partial class TaskbarShellHost
 		{
 			edge = side switch
 			{
+				IslandSide.Top => NativeMethods.ABEdge.ABE_TOP,
 				IslandSide.Left => NativeMethods.ABEdge.ABE_LEFT,
 				IslandSide.Right => NativeMethods.ABEdge.ABE_RIGHT,
 				_ => NativeMethods.ABEdge.ABE_BOTTOM,

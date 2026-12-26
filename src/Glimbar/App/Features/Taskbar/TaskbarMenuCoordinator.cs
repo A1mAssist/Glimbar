@@ -313,8 +313,7 @@ internal sealed class TaskbarMenuCoordinator
 				case StartMenuDesktop: TaskbarDesktopMinimizer.ToggleDesktop(); break;
 			}
 		});
-		var clearOf = ActiveTaskbarOverlay?.StripScreenBounds is { } bounds
-			? (bounds.Left, bounds.Top, bounds.Right, bounds.Bottom) : ((int Left, int Top, int Right, int Bottom)?)null;
+		var clearOf = MenuExclusion(anchor);
 		UiDispatcher.Post(() => _trayMenu.ShowTrayMenu(Settings, items,
 			command => ExecuteCommand(command, null), clearOf: clearOf, anchorPoint: anchor,
 			onCommandAtItem: (command, row) => ExecuteCommand(command, row),
@@ -353,12 +352,19 @@ internal sealed class TaskbarMenuCoordinator
 		}, submenuOf: opener, dismissed: () => _postToMainThread(() => SetTaskbarMenuOpen(false))));
 	}
 
+	internal (int Left, int Top, int Right, int Bottom)? MenuExclusion(PixelPoint anchor, bool includeDock = true)
+	{
+		if (_taskbarOverlays.MacMenuBar is { IsVisible: true, TrayHostBounds: var top } && top.Contains(anchor.X, anchor.Y))
+			return (top.Left, top.Top, top.Right, top.Bottom);
+		return includeDock && ActiveTaskbarOverlay?.StripScreenBounds is { } dock
+			? (dock.Left, dock.Top, dock.Right, dock.Bottom) : null;
+	}
+
 	internal void ShowTaskbarPopupMenu(List<TrayMenuItem> items, Action<int> onSelected, PixelPoint anchorPoint)
 	{
 		var settings = _settingsStore.Current;
 		SetTaskbarMenuOpen(true);
-		(int Left, int Top, int Right, int Bottom)? clearOf = ActiveTaskbarOverlay?.StripScreenBounds is { } bounds
-			? (bounds.Left, bounds.Top, bounds.Right, bounds.Bottom) : null;
+		var clearOf = MenuExclusion(anchorPoint);
 		UiDispatcher.Post(() => _trayMenu.ShowTrayMenu(settings, items,
 			command => _postToMainThread(() => { SetTaskbarMenuOpen(false); onSelected(command); }),
 			clearOf: clearOf, anchorPoint: anchorPoint,

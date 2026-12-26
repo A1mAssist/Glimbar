@@ -239,6 +239,12 @@ internal sealed class TaskbarInputCoordinator
 		SyncKeyboardHook();
 	}
 
+	internal void ToggleTaskView()
+	{
+		if (_taskViewShortcut?.Invoke() != true)
+			KeyboardInputSender.TrySendMarkedChord(KeyboardInputSender.LeftWindowsKey, 9);
+	}
+
 	private void SyncKeyboardHook()
 	{
 		if (_taskbarHookActive || _taskViewShortcut != null)

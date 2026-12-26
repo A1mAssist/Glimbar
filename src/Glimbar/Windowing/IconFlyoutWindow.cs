@@ -24,12 +24,11 @@ internal sealed class IconFlyoutWindow
 	private readonly double _scale;
 	private readonly double _cellSize;
 	private readonly bool _animate;
-	private readonly (int Left, int Top, int Right, int Bottom) _bar;
-	private readonly (int Left, int Top, int Right, int Bottom) _opener;
+	private (int Left, int Top, int Right, int Bottom) _bar;
+	private (int Left, int Top, int Right, int Bottom) _opener;
 	private readonly OpenTiming _openTiming;
 	private readonly long _startedAt;
 	private readonly long _shownAt;
-	private readonly int _initialIconCount;
 	private readonly StallWatchdog _watchdog;
 	private readonly Action<FlyoutPress> _onPress;
 	private readonly Action _onClosed;
@@ -42,6 +41,7 @@ internal sealed class IconFlyoutWindow
 	private TrayMenuGuard? _menuGuard;
 	private IReadOnlyList<FlyoutIcon>? _pendingUpdate;
 	private bool _positioned;
+	private bool _pendingPlacement;
 
 	internal IconFlyoutKind Kind => _kind;
 
@@ -63,7 +63,6 @@ internal sealed class IconFlyoutWindow
 		_onPress = onPress;
 		_onClosed = onClosed;
 		_onHover = onHover;
-		_initialIconCount = icons.Count;
 		_cellSize = ((kind == IconFlyoutKind.Apps) ? 46.0 : 36.0);
 		_window = new Window
 		{
@@ -144,23 +143,29 @@ internal sealed class IconFlyoutWindow
 	{
 		_owner.SetIconFlyoutDrag(this, _drag);
 		_window.Show();
-		_owner.TrackPopupDismiss(_window, _opener, ownerHwnd, _kind == IconFlyoutKind.TrayIcons,
+		_owner.TrackPopupDismiss(_window, () => _opener, ownerHwnd, _kind == IconFlyoutKind.TrayIcons,
 			keepForForeground: _menuGuard is { } menuGuard ? menuGuard.Poll : null,
 			suspendDismiss: () => _drag?.IsActive == true);
 		_owner.ShowPopupAt(_window, _container, PopupPlacementLogic.ComputeFlyoutPlacement(_window, _bar, _opener), _animate, () =>
 		{
 			_positioned = true;
 			AppLogger.Log($"Taskbar: the {_kind} pop-up is up, {_cells.Count} icon(s), {_window.ActualWidth:0}x{_window.ActualHeight:0} at {_window.Left:0},{_window.Top:0}");
-			if (_cells.Count != _initialIconCount)
-			{
-				PopupPlacement? placement = PopupPlacementLogic.ComputeFlyoutPlacement(_window, _bar, _opener);
-				if (placement.HasValue)
-				{
-					PopupPlacement valueOrDefault = placement.GetValueOrDefault();
-					_owner.SetWindowBounds(_window, valueOrDefault.Rect);
-				}
-			}
+			if (_pendingPlacement) AlignToOpener();
 		});
+	}
+
+	internal void Reanchor((int Left, int Top, int Right, int Bottom) bar, (int Left, int Top, int Right, int Bottom) opener)
+	{
+		_bar = bar;
+		_opener = opener;
+		AlignToOpener();
+	}
+
+	private void AlignToOpener()
+	{
+		_pendingPlacement = !_positioned || _drag?.HasCapturedGesture == true;
+		if (!_pendingPlacement && PopupPlacementLogic.ComputeFlyoutPlacement(_window, _bar, _opener) is { } placement)
+			_owner.SetWindowBounds(_window, placement.Rect);
 	}
 
 	internal void Update(IReadOnlyList<FlyoutIcon> icons)
@@ -188,15 +193,7 @@ internal sealed class IconFlyoutWindow
 				_window.Width = Math.Max(1.0, _window.Width + Math.Ceiling(_container.DesiredSize.Width) - Math.Ceiling(width));
 				_window.Height = Math.Max(1.0, _window.Height + Math.Ceiling(_container.DesiredSize.Height) - Math.Ceiling(height));
 				_container.InvalidateMeasure();
-				if (_positioned)
-				{
-					PopupPlacement? placement = PopupPlacementLogic.ComputeFlyoutPlacement(_window, _bar, _opener);
-					if (placement.HasValue)
-					{
-						PopupPlacement valueOrDefault = placement.GetValueOrDefault();
-						_owner.SetWindowBounds(_window, valueOrDefault.Rect);
-					}
-				}
+				AlignToOpener();
 			}
 		}
 	}
@@ -217,6 +214,7 @@ internal sealed class IconFlyoutWindow
 		{
 			Update(pending);
 		}
+		if (_pendingPlacement && _window.IsVisible) AlignToOpener();
 	}
 
 	internal void Close() => _window.Close();

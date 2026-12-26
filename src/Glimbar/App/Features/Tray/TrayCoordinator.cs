@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Windows.Input;
 using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Focus;
 using Glimbar.App.Features.Lifecycle;
@@ -13,6 +14,7 @@ using Glimbar.App.Features.Start;
 using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Clipboard;
+using Glimbar.Core.Common;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
@@ -20,6 +22,7 @@ using Glimbar.Scene;
 using Glimbar.Services.Integrations;
 using Glimbar.Services.Updates;
 using Glimbar.Shell.Taskbar;
+using Glimbar.Taskbar;
 using Glimbar.Windowing;
 using SkiaSharp;
 
@@ -203,10 +206,11 @@ internal sealed class TrayCoordinator
 				: TaskbarGuard.TaskbarAutoHideMode.Normal), _display.HasForegroundFullscreenContent());
 	}
 
-	private void ShowTrayMenu()
+	internal void ShowTrayMenu()
 	{
-    _taskbarMenu.SetTaskbarMenuOpen(true);
+		_taskbarMenu.SetTaskbarMenuOpen(true);
 		PixelPoint anchor = Win32NativeApi.GetCursorPos(out PixelPoint cursor) ? cursor : default;
+		var clearOf = _taskbarMenu.MenuExclusion(anchor, includeDock: false);
 		List<TrayMenuItem> list = new List<TrayMenuItem>();
 		list.Add(new TrayMenuItem(TrayMenuNewReminder, GlimbarLocalization.Translate("New reminder…")));
 		string timerLabel;
@@ -239,7 +243,7 @@ internal sealed class TrayCoordinator
 		list.Add(new TrayMenuItem(TrayMenuQuit, GlimbarLocalization.Translate("Quit Glimbar")));
 		UiDispatcher.Post(() => _trayMenu.ShowTrayMenu(_settingsStore.Current, list,
 			command => _postToMainThread(() => HandleOwnTrayMenuCommand(command)),
-			anchorPoint: anchor,
+			clearOf: clearOf, anchorPoint: anchor,
 			onCommandAtItem: (command, row) =>
 			{
 				if (command == TrayMenuQuickLaunch)
@@ -325,6 +329,123 @@ internal sealed class TrayCoordinator
 		_redraw.Request();
 	}
 
+	internal static (string Id, SKRectI Bounds)? HitTrayIcon(IReadOnlyList<(string Id, SKRectI Bounds)> visible, PixelPoint point)
+	{
+		for (int i = 0; i < visible.Count; i++)
+			if (visible[i].Bounds.Contains(point.X, point.Y)) return visible[i];
+		return null;
+	}
+
+	internal IReadOnlyList<(string Id, SKRectI Bounds)> MenuBarTrayPlacements(MacMenuBarWindow menu, TaskbarScene scene)
+	{
+		var strip = menu.TrayHostBounds;
+		var fallback = menu.TrayMoreBounds ?? new SKRectI(Math.Max(strip.Left, strip.Right - strip.Height), strip.Top, strip.Right, strip.Bottom);
+		return TrayPlacementsWithOverflow(scene.Tray, menu.TrayIconPlacements, fallback);
+	}
+
+	// Publish every callback id to the shell, but keep the overflow entries out of hit-testing.
+	internal static IReadOnlyList<(string Id, SKRectI Bounds)> TrayPlacementsWithOverflow(IReadOnlyList<TrayIconState> tray,
+		IReadOnlyList<(string Id, SKRectI Bounds)> visible, SKRectI fallback)
+	{
+		if (tray.Count == visible.Count) return visible;
+		var placements = new List<(string, SKRectI)>(tray.Count);
+		placements.AddRange(visible);
+		foreach (var hidden in TaskbarFlyoutCoordinator.MenuBarOverflow(tray, visible))
+			placements.Add((hidden.Id, fallback));
+		return placements;
+	}
+
+	internal void InvokeMenuBarTray(TaskbarSlot slot, SKRectI bounds, bool right, TaskbarFlyoutCoordinator flyouts)
+	{
+		if (_taskbarScenes.PrimaryScene is not { } scene) return;
+		if (slot.Kind == TaskbarSlotKind.TrayMore)
+		{
+			var center = new SKPointI(bounds.MidX, bounds.MidY);
+			if (right) _taskbarMenu.HandleTaskbarSlotContextMenu(scene, slot, center);
+			else flyouts.ShowTrayIconFlyout(scene, new TaskbarPress(slot, TaskbarButton.Left, false, bounds, center));
+			return;
+		}
+		if (slot.Kind != TaskbarSlotKind.Tray || _taskbarOverlays.ShellHost is not { } shell) return;
+		var button = right ? MouseButton.Right : MouseButton.Left;
+		shell.DispatchTrayMouseButton(slot.Key, button, true, bounds);
+		shell.DispatchTrayMouseButton(slot.Key, button, false, bounds);
+	}
+
+	internal void BindMenuBarTray(MacMenuBarWindow menu, TaskbarFlyoutCoordinator flyouts, TaskbarLayoutCoordinator layout)
+	{
+		if (_taskbarOverlays.PrimaryOverlay is not { } bar) return;
+		TaskbarPress? pressed = null;
+		bool dragging = false;
+		menu.PreviewMouseDown += (_, e) =>
+		{
+			if (e.ChangedButton is not (MouseButton.Left or MouseButton.Right) || pressed != null ||
+				!Win32NativeApi.GetCursorPos(out var point)) return;
+			var icon = HitTrayIcon(menu.TrayIconPlacements, point);
+			if (icon == null && menu.TrayMoreBounds?.Contains(point.X, point.Y) != true) return;
+			var bounds = icon?.Bounds ?? menu.TrayMoreBounds!.Value;
+			var slot = new TaskbarSlot(icon == null ? TaskbarSlotKind.TrayMore : TaskbarSlotKind.Tray, bounds.Width, Key: icon?.Id ?? "");
+			e.Handled = true;
+			_taskbarOverlays.Cards?.CloseMenuBarCard();
+			if (!menu.CaptureMouse()) return;
+			pressed = new TaskbarPress(slot, e.ChangedButton == MouseButton.Left ? TaskbarButton.Left : TaskbarButton.Right,
+				false, bounds, new SKPointI(point.X, point.Y));
+		};
+		menu.PreviewMouseMove += (_, e) =>
+		{
+			if (pressed is not { Button: TaskbarButton.Left, Slot.Kind: TaskbarSlotKind.Tray } start ||
+				!Win32NativeApi.GetCursorPos(out var point)) return;
+			if (!dragging)
+			{
+				if (!TaskbarItemLayout.IsSignificantMovement((point.X - start.Point.X) / bar.RenderScale,
+					Math.Abs(point.Y - start.Point.Y) / bar.RenderScale)) return;
+				dragging = true;
+				layout.BeginBarTrayDrag(start.Slot.Key);
+			}
+			e.Handled = true;
+			layout.UpdateBarTrayDrag(bar, start.Slot.Key, point);
+		};
+		menu.PreviewMouseUp += (_, e) =>
+		{
+			if (pressed is not { } start || e.ChangedButton != (start.Button == TaskbarButton.Left ? MouseButton.Left : MouseButton.Right)) return;
+			e.Handled = true;
+			bool wasDragging = dragging;
+			pressed = null;
+			menu.ReleaseMouseCapture();
+			bool valid = Win32NativeApi.GetCursorPos(out var point);
+			if (wasDragging)
+			{
+				dragging = false;
+				layout.FinishBarTrayDrag(bar, start.Slot.Key, point, !valid);
+				return;
+			}
+			if (!valid) return;
+			// Defer both messages until release: drag and cancelled captures never activate the app.
+			bool right = e.ChangedButton == MouseButton.Right;
+			if (start.Slot.Kind == TaskbarSlotKind.TrayMore)
+			{
+				if (menu.TrayMoreBounds is not { } more || !more.Contains(point.X, point.Y)) return;
+				InvokeMenuBarTray(start.Slot, more, right, flyouts);
+			}
+			else if (HitTrayIcon(menu.TrayIconPlacements, point) is { } current && current.Id == start.Slot.Key)
+			{
+				InvokeMenuBarTray(start.Slot, current.Bounds, right, flyouts);
+			}
+		};
+		menu.LostMouseCapture += (_, _) =>
+		{
+			if (dragging && pressed is { } start)
+				layout.FinishBarTrayDrag(bar, start.Slot.Key, default, true);
+			pressed = null;
+			dragging = false;
+		};
+		menu.IsVisibleChanged += (_, _) =>
+		{
+			if (menu.IsVisible) return;
+			if (pressed != null) menu.ReleaseMouseCapture();
+			flyouts.CloseTrayFlyout();
+		};
+	}
+
 	internal void RelayFlyoutTrayHover(FlyoutHover hover)
 	{
 		SKRectI bounds = new SKRectI(hover.Cell.Left, hover.Cell.Top, hover.Cell.Right, hover.Cell.Bottom);
@@ -345,7 +466,21 @@ internal sealed class TrayCoordinator
 		int processId = 0;
 		SKRectI iconBounds = default;
 		int slotIndex = bar.GetHoveredSlotIndex();
-		if (!menuOrFlyoutOpen && bar.IsVisibleOrRevealing() && slotIndex >= 0
+		PixelPoint cursor = default;
+		if (bar == _taskbarOverlays.PrimaryOverlay && _taskbarOverlays.MacMenuBar is { } menu)
+		{
+			if (menu.IsMouseCaptured && Win32NativeApi.GetAsyncKeyState(27) < 0) menu.ReleaseMouseCapture();
+			if (!menuOrFlyoutOpen && menu.IsVisible && menu.IsMouseOver && !menu.IsMouseCaptured && !bar.IsFullscreen()
+				&& Win32NativeApi.GetCursorPos(out cursor) && HitTrayIcon(menu.TrayIconPlacements, cursor) is { } hit
+				&& _taskbarScenes.PrimaryScene is { } primary)
+			{
+				iconId = hit.Id;
+				iconBounds = hit.Bounds;
+				for (int i = 0; i < primary.Tray.Count; i++)
+					if (primary.Tray[i].Id == iconId) { processId = primary.Tray[i].ProcessId; break; }
+			}
+		}
+		else if (!menuOrFlyoutOpen && bar.IsVisibleOrRevealing() && slotIndex >= 0
       && _taskbarScenes.GetScene(bar) is { } scene)
 		{
 			TaskbarSlot slot = bar.GetSlot(slotIndex);
@@ -355,6 +490,7 @@ internal sealed class TrayCoordinator
 				iconId = tray.Id;
 				processId = tray.ProcessId;
 				iconBounds = bar.GetSlotBounds(slotIndex);
+				Win32NativeApi.GetCursorPos(out cursor);
 			}
 		}
 		if (iconId == null && _trayHoverTrackers.TryGetValue(bar, out TrayHoverTracker? existing)
@@ -375,7 +511,6 @@ internal sealed class TrayCoordinator
 		{
 			_trayPopupWatchers.Remove(bar);
 		}
-		Win32NativeApi.GetCursorPos(out PixelPoint cursor);
 		TrayHoverTransition transition = tracker.Update(iconId, iconBounds, cursor.X, cursor.Y, System.Environment.TickCount64);
 		if (transition.LeaveId != null)
 		{

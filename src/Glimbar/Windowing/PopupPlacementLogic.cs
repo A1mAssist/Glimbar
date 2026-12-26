@@ -56,13 +56,21 @@ internal static class PopupPlacementLogic
 		var center = new PixelPoint { X = (opener.Left + opener.Right) / 2, Y = (opener.Top + opener.Bottom) / 2 };
 		if (!TryMeasurePopupOnMonitor(window, center, out var screen, out var scale, out var width, out var height))
 			return null;
+		return PlaceFlyout(screen, bar, center, width, height, (int)Math.Round(8 * scale));
+	}
 
-		int gap = (int)Math.Round(8 * scale);
+	internal static PopupPlacement PlaceFlyout(NativeRect screen, (int Left, int Top, int Right, int Bottom) bar,
+		PixelPoint center, int width, int height, int gap)
+	{
 		if (bar.Bottom - bar.Top <= bar.Right - bar.Left)
 		{
 			bool below = bar.Top - screen.Top < screen.Bottom - bar.Bottom;
 			int y = below ? bar.Bottom + gap : bar.Top - gap - height;
-			return ClampPopup(screen, center.X - width / 2, y, width, height, new Point(0.5, below ? 0 : 1));
+			var placement = ClampPopup(screen, center.X - width / 2, y, width, height, new Point(0.5, below ? 0 : 1));
+			// A wide overflow panel may hit the edge before it can centre on the top-bar arrow.
+			if (below && width > 0)
+				placement.Origin = new Point(Math.Clamp((center.X - placement.Rect.Left) / (double)width, 0, 1), 0);
+			return placement;
 		}
 
 		bool right = bar.Left - screen.Left < screen.Right - bar.Right;

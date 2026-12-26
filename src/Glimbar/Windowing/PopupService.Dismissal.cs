@@ -8,7 +8,7 @@ namespace Glimbar.Windowing;
 
 internal sealed partial class PopupService
 {
-	internal void TrackPopupDismiss(Window window, (int Left, int Top, int Right, int Bottom)? opener = null, nint ownerHwnd = 0, bool keepTopmost = false,
+	internal void TrackPopupDismiss(Window window, Func<(int Left, int Top, int Right, int Bottom)>? opener = null, nint ownerHwnd = 0, bool keepTopmost = false,
 		Func<bool>? keepForForeground = null, Func<bool>? suspendDismiss = null)
 	{
 		int previousButtons = ReadMouseButtonMask();
@@ -40,7 +40,7 @@ internal sealed partial class PopupService
 				(Win32NativeApi.GetAncestor(Win32NativeApi.WindowFromPoint(point), 2u) == popupHandle ||
 				 Win32NativeApi.GetWindowRect(popupHandle, out var bounds) &&
 				 bounds.ContainsPoint(point.X, point.Y));
-			bool overOpener = IsOverPopupOpener(opener, point.X, point.Y);
+			bool overOpener = IsOverPopupOpener(opener?.Invoke(), point.X, point.Y);
 			nint foreground = Win32NativeApi.GetForegroundWindow();
 			// A tray program's right-click menu is a takeover by that app, not a dismissal of the panel.
 			bool lostFocus = foreground != initialForeground && foreground != popupHandle &&

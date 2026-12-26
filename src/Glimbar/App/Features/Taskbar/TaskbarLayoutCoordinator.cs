@@ -11,6 +11,7 @@ using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
+using SkiaSharp;
 
 namespace Glimbar.App.Features.Taskbar;
 
@@ -183,30 +184,65 @@ internal sealed class TaskbarLayoutCoordinator
 	internal void BindTaskbarOrdering(TaskbarOverlayController overlay)
 	{
 		overlay.AppReorderRequested += (key, beforeKey) => MoveTaskbarApp(overlay, key, beforeKey);
-		overlay.TrayDragStarted += id =>
-		{
-			_trayDragId = id;
-			_popups.BeginExternalDrag(id);
-		};
+		overlay.TrayDragStarted += BeginBarTrayDrag;
 		overlay.TrayDragMoved += (id, point) => UpdateBarTrayDrag(overlay, id, point);
 		overlay.TrayDragEnded += (id, point, cancelled) => FinishBarTrayDrag(overlay, id, point, cancelled);
 	}
 
-	private void UpdateBarTrayDrag(TaskbarOverlayController bar, string id, PixelPoint point)
+	internal void BeginBarTrayDrag(string id)
+	{
+		_trayDragId = id;
+		_popups.BeginExternalDrag(id);
+	}
+
+	private TaskbarTrayDrop FindTrayDrop(TaskbarOverlayController bar, string id, PixelPoint point, bool fromFlyout = false) =>
+		_taskbarOverlays.MacMenuBar is { } menu
+			? MenuBarTrayDrop(menu.TrayHostBounds, menu.TrayMoreBounds, menu.TrayIconPlacements, id, point, fromFlyout)
+			: bar.FindTrayDrop(point, allowHide: true, excludeKey: id);
+
+	internal static TaskbarTrayDrop MenuBarTrayDrop(SKRectI strip, SKRectI? more,
+		IReadOnlyList<(string Id, SKRectI Bounds)> visible, string id, PixelPoint point, bool fromFlyout = false)
+	{
+		if (!strip.Contains(point.X, point.Y)) return TaskbarTrayDrop.None;
+		if (more is { } arrow && arrow.Contains(point.X, point.Y))
+		{
+			// The arrow is also the only way back when every icon is folded.
+			if (!fromFlyout) return new TaskbarTrayDrop(TaskbarTrayDropZone.Hidden);
+			return new TaskbarTrayDrop(TaskbarTrayDropZone.Bar, visible.Count > 0 ? visible[0].Id : null);
+		}
+		if (visible.Count == 0) return TaskbarTrayDrop.None;
+		var first = visible[0].Bounds;
+		var last = visible[^1].Bounds;
+		if (point.X < first.Left - first.Width / 2 || point.X > last.Right + last.Width / 2) return TaskbarTrayDrop.None;
+		foreach (var item in visible)
+			if (item.Id != id && point.X < item.Bounds.MidX)
+				return new TaskbarTrayDrop(TaskbarTrayDropZone.Bar, item.Id);
+		return new TaskbarTrayDrop(TaskbarTrayDropZone.Bar);
+	}
+
+	private void PreviewTrayDrop(TaskbarOverlayController bar, string? id, PixelPoint point, bool fromFlyout = false)
+	{
+		var drop = id == null ? TaskbarTrayDrop.None : FindTrayDrop(bar, id, point, fromFlyout);
+		if (_taskbarOverlays.MacMenuBar is { } menu)
+			menu.SetTrayDragPreview(id, new SKPointI(point.X, point.Y), drop);
+		else if (id == null) bar.ClearTrayDragPreview();
+		else bar.SetTrayDragPreview(id, point, drop.Zone != TaskbarTrayDropZone.None,
+			drop.Zone == TaskbarTrayDropZone.Hidden, drop.BeforeKey);
+	}
+
+	internal void UpdateBarTrayDrag(TaskbarOverlayController bar, string id, PixelPoint point)
 	{
 		if (_trayDragId != id) return;
-		var drop = bar.FindTrayDrop(point, allowHide: true, excludeKey: id);
-		bar.SetTrayDragPreview(id, point, drop.Zone != TaskbarTrayDropZone.None,
-			drop.Zone == TaskbarTrayDropZone.Hidden, drop.BeforeKey);
+		PreviewTrayDrop(bar, id, point);
 		_popups.UpdateExternalDrag(id, point);
 	}
 
-	private void FinishBarTrayDrag(TaskbarOverlayController bar, string id, PixelPoint point, bool cancelled)
+	internal void FinishBarTrayDrag(TaskbarOverlayController bar, string id, PixelPoint point, bool cancelled)
 	{
 		if (_trayDragId != id) return;
 		_trayDragId = null;
-		bar.ClearTrayDragPreview();
-		var drop = bar.FindTrayDrop(point, allowHide: true, excludeKey: id);
+		var drop = cancelled ? TaskbarTrayDrop.None : FindTrayDrop(bar, id, point);
+		PreviewTrayDrop(bar, null, point);
 		FlyoutDropResult hidden = default;
 		if (!cancelled && drop.Zone == TaskbarTrayDropZone.None) hidden = _popups.Resolve(id, point);
 		_popups.EndExternal();
@@ -236,29 +272,17 @@ internal sealed class TaskbarLayoutCoordinator
 		if (_trayDragId != drag.Key) return;
 		if (drag.Phase == FlyoutDragPhase.Move)
 		{
-			if (drag.Inside) flyoutBar.ClearTrayDragPreview();
-			else
-			{
-				var drop = flyoutBar.FindTrayDrop(drag.Point, allowHide: true, excludeKey: drag.Key);
-				flyoutBar.SetTrayDragPreview(drag.Key, drag.Point, drop.Zone != TaskbarTrayDropZone.None,
-					drop.Zone == TaskbarTrayDropZone.Hidden, drop.BeforeKey);
-			}
+			PreviewTrayDrop(flyoutBar, drag.Inside ? null : drag.Key, drag.Point, fromFlyout: true);
 			return;
 		}
 		_trayDragId = null;
-		flyoutBar.ClearTrayDragPreview();
-		if (drag.Phase == FlyoutDragPhase.End)
-		{
-			if (drag.Inside)
-			{
-				MoveTrayIcon(flyoutBar, drag.Key, null, drag.BeforeKey);
-			}
-			else if (flyoutBar.FindTrayDrop(drag.Point, allowHide: true, excludeKey: drag.Key) is { } drop)
-			{
-				if (drop.Zone == TaskbarTrayDropZone.Bar) MoveTrayIcon(flyoutBar, drag.Key, true, drop.BeforeKey);
-				else if (drop.Zone == TaskbarTrayDropZone.Hidden) SetTrayIconVisibility(flyoutBar, drag.Key, false);
-			}
-		}
+		var drop = drag.Phase == FlyoutDragPhase.End && !drag.Inside
+			? FindTrayDrop(flyoutBar, drag.Key, drag.Point, fromFlyout: true) : TaskbarTrayDrop.None;
+		PreviewTrayDrop(flyoutBar, null, drag.Point);
+		if (drag.Phase != FlyoutDragPhase.End) return;
+		if (drag.Inside) MoveTrayIcon(flyoutBar, drag.Key, null, drag.BeforeKey);
+		else if (drop.Zone == TaskbarTrayDropZone.Bar) MoveTrayIcon(flyoutBar, drag.Key, true, drop.BeforeKey);
+		else if (drop.Zone == TaskbarTrayDropZone.Hidden) SetTrayIconVisibility(flyoutBar, drag.Key, false);
 	}
 
 	private void SetTrayIconVisibility(TaskbarOverlayController bar, string id, bool shown)

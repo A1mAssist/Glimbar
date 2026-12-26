@@ -1,0 +1,88 @@
+using Glimbar.App.Features.Taskbar;
+using Glimbar.App.Features.Tray;
+using Glimbar.Core.Taskbar.Model;
+using Glimbar.Platform.Interop;
+using Glimbar.Shell.Taskbar;
+using Glimbar.Windowing;
+using SkiaSharp;
+using Xunit;
+
+namespace Glimbar.Rendering.Tests;
+
+public sealed class MenuBarTrayTests
+{
+	private static readonly SKRectI Strip = new(-1920, -60, 0, 0);
+	private static readonly SKRectI More = new(-450, -60, -412, 0);
+	private static readonly (string Id, SKRectI Bounds)[] Visible =
+		[("chat", new(-412, -60, -370, 0)), ("mail", new(-370, -60, -328, 0))];
+
+	[Fact]
+	public void OverflowUsesRenderedIdsIncludingSpaceConstrainedIconsInUserOrder()
+	{
+		TrayIconState[] tray = [new("chat", "Chat", null, true), new("music", "Music", null, false),
+			new("mail", "Mail", null, true), new("extra", "Extra", null, true)];
+		var icons = TaskbarFlyoutCoordinator.MenuBarOverflow(tray, Visible).ToList();
+		Assert.Equal([tray[1], tray[3]], icons);
+		Assert.Equal(tray, TaskbarFlyoutCoordinator.MenuBarOverflow(tray, []));
+		var published = TrayCoordinator.TrayPlacementsWithOverflow(tray, Visible, More);
+		Assert.Equal([Visible[0], Visible[1], ("music", More), ("extra", More)], published);
+		Assert.Same(Visible, TrayCoordinator.TrayPlacementsWithOverflow([tray[0], tray[2]], Visible, More));
+		Assert.Null(TrayCoordinator.HitTrayIcon(Visible, new PixelPoint { X = More.MidX, Y = More.MidY }));
+	}
+
+	[Fact]
+	public void TopFlyoutOpensBelowTheStripAndAnimatesFromTheArrowEvenAtTheScreenEdge()
+	{
+		var screen = new NativeRect { Left = -1920, Top = -60, Right = 0, Bottom = 1020 };
+		var bar = (Strip.Left, Strip.Top, Strip.Right, Strip.Bottom);
+		var center = new PixelPoint { X = More.MidX, Y = More.MidY };
+		var popup = PopupPlacementLogic.PlaceFlyout(screen, bar, center, 300, 160, 12);
+		Assert.Equal((center.X - 150, 12), (popup.Rect.Left, popup.Rect.Top));
+		Assert.Equal((.5, 0d), (popup.Origin.X, popup.Origin.Y));
+		center.X = -60;
+		popup = PopupPlacementLogic.PlaceFlyout(screen, bar, center, 300, 160, 12);
+		Assert.Equal((-300, 12), (popup.Rect.Left, popup.Rect.Top));
+		Assert.Equal((.8, 0d), (popup.Origin.X, popup.Origin.Y));
+		var brand = PopupPlacementLogic.PlaceTrayMenu(screen, -1900, -30, 250, 260, 12, false, bar);
+		Assert.Equal((-1900, 12), (brand.Rect.Left, brand.Rect.Top));
+	}
+
+	[Fact]
+	public void HoverAndLeaveKeepPhysicalSlotAndCursorAcrossAnAdjacentIcon()
+	{
+		var tracker = new TrayHoverTracker();
+		TrayHoverTransition Move(int x, int y, long tick)
+		{
+			var hit = TrayCoordinator.HitTrayIcon(Visible, new PixelPoint { X = x, Y = y });
+			return tracker.Update(hit?.Id, hit?.Bounds ?? default, x, y, tick);
+		}
+		var enter = Move(-371, -32, 100);
+		Assert.Equal(Visible[0], (enter.EnterId, enter.EnterBounds));
+		Assert.Null(Move(-371, -32, 200).MoveId);
+		var next = Move(-370, -31, 250);
+		Assert.Equal(Visible[0], (next.LeaveId, next.LeaveBounds));
+		Assert.Equal((-371, -32), (next.LeaveX, next.LeaveY));
+		Assert.Equal(Visible[1], (next.EnterId, next.EnterBounds));
+		var leave = Move(-370, 0, 300);
+		Assert.Equal(Visible[1], (leave.LeaveId, leave.LeaveBounds));
+	}
+
+	[Fact]
+	public void ReorderAndFoldUseTheSameTargetsAsDragFromOverflow()
+	{
+		TaskbarTrayDrop Drop(string id, int x, int y = -30) => TaskbarLayoutCoordinator.MenuBarTrayDrop(
+			Strip, More, Visible, id, new PixelPoint { X = x, Y = y });
+		Assert.Equal(new TaskbarTrayDrop(TaskbarTrayDropZone.Bar, "chat"), Drop("mail", -400));
+		Assert.Equal(new TaskbarTrayDrop(TaskbarTrayDropZone.Bar), Drop("chat", -332));
+		Assert.Equal(new TaskbarTrayDrop(TaskbarTrayDropZone.Hidden), Drop("chat", -430));
+		Assert.Equal(new TaskbarTrayDrop(TaskbarTrayDropZone.Bar, "mail"), Drop("music", -366));
+		Assert.Equal(TaskbarTrayDrop.None, Drop("chat", -900));
+		Assert.Equal(TaskbarTrayDrop.None, Drop("chat", -430, 1));
+		// A temporary arrow can displace the very icon being dragged on a narrow bar.
+		var arrow = new PixelPoint { X = More.MidX, Y = More.MidY };
+		Assert.Equal(new TaskbarTrayDrop(TaskbarTrayDropZone.Hidden), TaskbarLayoutCoordinator.MenuBarTrayDrop(
+			Strip, More, [], "music", arrow));
+		Assert.Equal(new TaskbarTrayDrop(TaskbarTrayDropZone.Bar), TaskbarLayoutCoordinator.MenuBarTrayDrop(
+			Strip, More, [], "music", arrow, fromFlyout: true));
+	}
+}
