@@ -9,7 +9,7 @@ public static class LaunchpadLayout
 {
 	public static IReadOnlyList<string> Merge(IReadOnlyList<string> saved, IReadOnlyList<string> available)
 	{
-		var remaining = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		var remaining = new Dictionary<string, string>(available.Count, StringComparer.OrdinalIgnoreCase);
 		foreach (string path in available)
 		{
 			if (!string.IsNullOrWhiteSpace(path) && !StartFolder.HasFolderPrefix(path))

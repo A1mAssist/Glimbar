@@ -37,7 +37,6 @@ internal sealed partial class LaunchpadWindow
 	private void CancelPanMotion()
 	{
 		_readyIcons.Clear();
-		WindowBackdrop.SetInteractionPaused(this, false);
 		_panIdle.Stop();
 		StopPanFrames();
 		_panDirect = false;
@@ -46,10 +45,10 @@ internal sealed partial class LaunchpadWindow
 
 	private void FollowPanInput(double x)
 	{
-		WindowBackdrop.SetInteractionPaused(this, true);
 		long now = Stopwatch.GetTimestamp();
 		if (!_panDirect)
 		{
+			WindowBackdrop.SetInteractionPaused(this, true);
 			_panDirect = true;
 			StopPanFrames();
 			_panInputVelocity = 0;
@@ -89,7 +88,6 @@ internal sealed partial class LaunchpadWindow
 
 	private void StartPanSpring(double target, double carryVelocity)
 	{
-		WindowBackdrop.SetInteractionPaused(this, true);
 		_panIdle.Stop();
 		_panDirect = false;
 		double gap = target - _pan.X;
@@ -106,6 +104,7 @@ internal sealed partial class LaunchpadWindow
 		_panSpring.Restart((float)_pan.X, (float)Math.Clamp(carryVelocity, -6 * _stride, 6 * _stride), (float)target);
 		if (!_panRendering)
 		{
+			WindowBackdrop.SetInteractionPaused(this, true);
 			_panRendering = true;
 			_panFrameClock = 0;
 			CompositionTarget.Rendering += OnPanRendering;
@@ -135,7 +134,7 @@ internal sealed partial class LaunchpadWindow
 		// A fast spring may cross a partially prepared or evicted page on the way to its target.
 		double position = -_pan.X / _stride;
 		for (int page = Math.Max(0, (int)Math.Floor(position)); page <= Math.Ceiling(position) && page * PageSize < _results.Count; page++)
-			if (page != _page) PrepareEdge(page, position);
+			PrepareEdge(page, position);
 		if (!_panSpring.IsSettled) return;
 		WindowBackdrop.SetInteractionPaused(this, false);
 		StopPanFrames();

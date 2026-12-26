@@ -19,7 +19,8 @@ namespace Glimbar.Windowing;
 
 internal sealed partial class LaunchpadWindow
 {
-	private readonly ControlTemplate _tileTemplate = new(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) };
+	private readonly ControlTemplate _buttonTemplate;
+	private readonly List<Button> _dotButtons = [];
 	private Grid? _folderTitle;
 	private Grid _strip = new();
 	private readonly TranslateTransform _pan = new();
@@ -73,7 +74,7 @@ internal sealed partial class LaunchpadWindow
 		{
 			Content = _controls.CreateGlimbarIconShape(glyph, 19, Foreground),
 			Width = 34, Height = 34, Cursor = Cursors.Hand, Focusable = false,
-			ToolTip = Translate(label), Template = _controls.CreateStartMenuButtonTemplate()
+			ToolTip = Translate(label), Template = _buttonTemplate
 		};
 		AutomationProperties.SetName(button, Translate(label));
 		button.Click += (_, _) => click();
@@ -154,6 +155,7 @@ internal sealed partial class LaunchpadWindow
 		_cell = cell;
 		if (!reuseTiles)
 		{
+			_previousStrip = null;
 			_readyIcons.Clear();
 			_strip = new Grid { RenderTransform = _pan };
 		}
@@ -186,31 +188,36 @@ internal sealed partial class LaunchpadWindow
 
 	private void DrawDots(int pages)
 	{
-		if (_dots.Children.Count != Math.Min(pages, 9)) _dots.Children.Clear();
-		if (pages <= 1) return;
+		int count = pages <= 1 ? 0 : Math.Min(pages, 9);
+		if (_dots.Children.Count > count) _dots.Children.RemoveRange(count, _dots.Children.Count - count);
 		int start = Math.Clamp(_page - 4, 0, Math.Max(0, pages - 9));
-		int end = Math.Min(start + 9, pages);
+		int end = start + count;
 		for (int i = start; i < end; i++)
 		{
 			bool current = i == _page;
 			bool more = !current && ((i == start && start > 0) || (i == end - 1 && end < pages));
-			if (_dots.Children.Count == i - start)
+			if (_dotButtons.Count == i - start)
 			{
 				var item = new Button
 				{
 					Content = new Border { CornerRadius = new CornerRadius(4) }, Cursor = Cursors.Hand, Height = 32,
-					Focusable = false, Template = _controls.CreateStartMenuButtonTemplate()
+					Focusable = false, Template = _buttonTemplate
 				};
 				item.Click += (_, _) => ChangePage((int)item.Tag);
-				_dots.Children.Add(item);
+				_dotButtons.Add(item);
 			}
-			var button = (Button)_dots.Children[i - start];
+			var button = _dotButtons[i - start];
+			if (_dots.Children.Count == i - start) _dots.Children.Add(button);
 			var dot = (Border)button.Content;
-			dot.Width = current ? 18 : more ? 4 : 7;
-			dot.Height = more ? 4 : 7;
-			dot.Background = current ? _accent : Foreground;
-			dot.Opacity = current || _contrast ? 1 : 0.42;
-			button.Width = current ? 30 : 21;
+			double width = current ? 18 : more ? 4 : 7;
+			if (dot.Width != width)
+			{
+				dot.Width = width;
+				dot.Height = more ? 4 : 7;
+				dot.Background = current ? _accent : Foreground;
+				dot.Opacity = current || _contrast ? 1 : 0.42;
+				button.Width = current ? 30 : 21;
+			}
 			button.Tag = i;
 			AutomationProperties.SetName(button, $"{i + 1} / {pages}");
 		}
@@ -218,20 +225,35 @@ internal sealed partial class LaunchpadWindow
 
 	private Border FolderCard()
 	{
+		var folder = StartFolder.ParseEntry(_items[_folder])!;
 		var title = new Button
 		{
 			Content = new TextBlock
 			{
-				Text = StartFolder.ParseEntry(_items[_folder])!.Name, FontSize = 21, FontWeight = FontWeights.SemiBold,
-				Foreground = Foreground, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = Math.Max(60, _strip.Width - 90)
+				Text = folder.Name, FontSize = 21, FontWeight = FontWeights.SemiBold,
+				Foreground = Foreground, TextTrimming = TextTrimming.CharacterEllipsis
 			},
-			Template = _controls.CreateStartMenuButtonTemplate(), Focusable = false, Cursor = Cursors.IBeam,
+			Template = _buttonTemplate, Focusable = false, Cursor = Cursors.IBeam, Margin = new Thickness(8, 0, 8, 0),
 			ToolTip = Translate("Rename"), HorizontalAlignment = HorizontalAlignment.Center
 		};
 		title.Click += (_, _) => BeginRename(_folder);
 		var back = IconButton(GlimbarIcon.ArrowLeft, "Back", () => Back());
-		back.HorizontalAlignment = HorizontalAlignment.Left;
-		_folderTitle = new Grid { Height = 42, Margin = new Thickness(0, 0, 0, 10), Children = { title, back } };
+		string label = TranslateFormat("Launch all ({0})", folder.Apps.Count);
+		var launch = _controls.CreateTextButton(label, () => LaunchFolder(_folder));
+		launch.Padding = new Thickness(10, 5, 10, 5);
+		launch.Foreground = Foreground;
+		launch.BorderBrush = _edge;
+		launch.ToolTip = label;
+		AutomationProperties.SetName(launch, label);
+		if (_strip.Width < 260) launch.Content = _controls.CreateGlimbarIconShape(GlimbarIcon.Play, 16, Foreground);
+		Grid.SetColumn(title, 1);
+		Grid.SetColumn(launch, 2);
+		_folderTitle = new Grid
+		{
+			Width = _strip.Width, Height = 42, Margin = new Thickness(0, 0, 0, 10),
+			ColumnDefinitions = { new() { Width = GridLength.Auto }, new(), new() { Width = GridLength.Auto } },
+			Children = { title, back, launch }
+		};
 		return new Border
 		{
 			VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
@@ -241,12 +263,42 @@ internal sealed partial class LaunchpadWindow
 		};
 	}
 
-	private sealed class TileButton(string entry, TextBlock label, Border icon) : Button
+	private sealed class TileButton(LaunchpadWindow owner, string entry, TextBlock label, Border icon) : Button
 	{
+		// The content is always the finished tile; host it directly instead of templating a presenter per app.
+		protected override int VisualChildrenCount => Content is Visual ? 1 : 0;
+		protected override Visual GetVisualChild(int index) => index == 0 && Content is Visual child ? child : throw new ArgumentOutOfRangeException(nameof(index));
+
+		protected override void OnContentChanged(object oldContent, object newContent)
+		{
+			base.OnContentChanged(oldContent, newContent);
+			if (oldContent is Visual old) RemoveVisualChild(old);
+			if (newContent is Visual next) AddVisualChild(next);
+		}
+
 		internal string Entry { get; private set; } = entry;
 		internal int BindingId { get; private set; }
 		internal Border Icon => icon;
 		internal bool RetryIcon;
+
+		protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
+		{
+			base.OnPreviewMouseLeftButtonDown(e);
+			e.Handled = true;
+			owner.Press(this, e.GetPosition(owner._content));
+		}
+
+		protected override void OnMouseEnter(MouseEventArgs e)
+		{
+			base.OnMouseEnter(e);
+			owner.Highlight(this);
+		}
+
+		protected override void OnMouseLeave(MouseEventArgs e)
+		{
+			base.OnMouseLeave(e);
+			owner.Highlight(this);
+		}
 
 		internal void Rebind(string path, string name)
 		{
@@ -282,9 +334,9 @@ internal sealed partial class LaunchpadWindow
 			BorderThickness = new Thickness(1), Background = Brushes.Transparent,
 			Child = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { icon, label } }
 		};
-		var tile = new TileButton(entry, label, icon)
+		var tile = new TileButton(this, entry, label, icon)
 		{
-			Content = plate, Tag = index, Template = _tileTemplate, Cursor = Cursors.Hand, Focusable = false,
+			Template = null, OverridesDefaultStyle = true, Content = plate, Tag = index, Cursor = Cursors.Hand, Focusable = false,
 			ToolTip = name, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
 			RenderTransformOrigin = new Point(0.5, 0.5)
 		};
@@ -292,14 +344,6 @@ internal sealed partial class LaunchpadWindow
 		else FillFolderIcon(tile, folder, size);
 		AutomationProperties.SetName(tile, name);
 		ToolTipService.SetInitialShowDelay(tile, 920);
-		tile.Click += (_, _) => Open((int)tile.Tag);
-		tile.PreviewMouseLeftButtonDown += (_, e) =>
-		{
-			e.Handled = true;
-			Press(tile, e.GetPosition(_content));
-		};
-		tile.MouseEnter += (_, _) => Highlight(tile);
-		tile.MouseLeave += (_, _) => Highlight(tile);
 		return tile;
 	}
 
@@ -322,10 +366,13 @@ internal sealed partial class LaunchpadWindow
 		int index = (int)tile.Tag;
 		bool target = _ghost != null && index == _target;
 		bool selected = _ghost == null && index == _selection;
-		plate.Background = target || selected ? _selectionFill
+		var background = target || selected ? _selectionFill
 			: tile.IsMouseOver && _ghost == null ? _controls.Theme.RowHoverBackgroundBrush : Brushes.Transparent;
-		plate.BorderBrush = selected || target && _group ? _accent : Brushes.Transparent;
-		tile.Opacity = _ghost != null && index == _press?.Index ? 0.28 : 1;
+		var edge = selected || target && _group ? _accent : Brushes.Transparent;
+		double opacity = _ghost != null && index == _press?.Index ? 0.28 : 1;
+		if (plate.Background != background) plate.Background = background;
+		if (plate.BorderBrush != edge) plate.BorderBrush = edge;
+		if (tile.Opacity != opacity) tile.Opacity = opacity;
 	}
 
 	private void FillFolderIcon(TileButton tile, StartFolder folder, double size)
@@ -353,6 +400,7 @@ internal sealed partial class LaunchpadWindow
 
 	private readonly record struct ReadyIcon(TileButton Tile, int BindingId, Border Host, string Path, ImageSource? Source);
 	private readonly Dictionary<UniformGrid, List<ReadyIcon>> _readyIcons = [];
+	private int _pendingIcons;
 
 	private void RetryFailedIcons()
 	{
@@ -387,7 +435,9 @@ internal sealed partial class LaunchpadWindow
 		}
 		int bindingId = tile?.BindingId ?? 0;
 		// Even if the shell finishes during placeholder setup, let BuildTile attach the button first.
+		_pendingIcons++;
 		var source = await pending.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
+		_pendingIcons--;
 		if (_closed || Dismissing) return;
 		if (tile != null)
 		{

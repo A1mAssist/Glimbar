@@ -29,6 +29,63 @@ public sealed class LaunchpadSurfaceTests
 		OnUiThread(() => ExerciseSurface(reduceMotion, surface, contrast, glow));
 
 	[Fact]
+	public Task LaunchAllUsesTheMergedFolderInOrderAcrossPagesAndDismissesOnce() => OnUiThread(async () =>
+	{
+		var folder = new StartFolder("My workspace", ["03.lnk", "missing.lnk", "01.LNK", "03.LNK", "shell:unlisted", "02.lnk", "04.lnk"]);
+		List<string> launched = [];
+		using var view = new PagedApps((_, _) => null, [folder.EncodeEntry()], launched.Add);
+		await view.Window.LoadAppsAsync();
+		view.Layout();
+		((Button)view.Current.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+		view.Layout();
+		Assert.Empty(launched);
+		string label = GlimbarLocalization.TranslateFormat("Launch all ({0})", 4);
+		IEnumerable<Button> Actions() => Descendants<Button>((Grid)view.Window.Content).Where(b => AutomationProperties.GetName(b) == label);
+		Assert.Single(Actions());
+		view.Search.Text = "tool 01";
+		view.Layout();
+		Assert.Empty(Actions());
+		view.Search.Clear();
+		view.Scroll(120);
+		Assert.Equal(1, view.Current.Tag);
+		var launch = Assert.Single(Actions());
+		Assert.True(launch.Focusable);
+		launch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+		launch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+		Assert.True(view.Window.Dismissing);
+		Assert.Equal(["03.lnk", "01.lnk", "02.lnk", "04.lnk"], launched);
+	});
+
+	[Fact]
+	public Task ClearingDisjointResultsRestoresTheSettledPageWithoutRebindingOrLeavingHiddenActionsLive() => OnUiThread(async () =>
+	{
+		var image = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Pbgra32, null, new int[1], 4);
+		image.Freeze();
+		using var view = new PagedApps((_, _) => image);
+		await view.Window.LoadAppsAsync();
+		view.Layout();
+		var home = view.Current;
+		var original = (Button)home.Children[0];
+		var host = (Border)((StackPanel)((Border)original.Content).Child).Children[0];
+		int pixels = (int)Math.Ceiling(host.Width * VisualTreeHelper.GetDpi(view.Window).DpiScaleX);
+		await Task.WhenAll(Enumerable.Range(0, 108).Select(i => view.Catalog.GetIconAsync($"{i:00}.lnk", pixels)));
+		await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+		view.Search.Text = "tool 2";
+		view.Layout();
+		var result = view.Current;
+		Assert.False(home.IsHitTestVisible);
+		Assert.Equal("Example Tool 20", AutomationProperties.GetName((Button)result.Children[0]));
+		original.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+		view.Search.Clear();
+		view.Layout();
+		Assert.Same(home, view.Current);
+		Assert.False(result.IsHitTestVisible);
+		Assert.Same(original, home.Children[0]);
+		Assert.Equal("Example Tool 00", AutomationProperties.GetName(original));
+		Assert.Same(image, Assert.IsType<Image>(host.Child).Source);
+	});
+
+	[Fact]
 	public Task ColdSwipeFillsJustTheExposedEdgeAndRapidReversalsStayWithinBudget() => OnUiThread(async () =>
 	{
 		using var view = new PagedApps((_, _) => null);
@@ -54,6 +111,7 @@ public sealed class LaunchpadSurfaceTests
 		{
 			view.Scroll(120);
 			Assert.Equal(i, view.Current.Tag);
+			if (i > 1) Assert.True(view.Current.Children.Count < size);
 			Assert.InRange(strip.Children.Count, 2, 12);
 		}
 		double stride = ((TranslateTransform)Page(15).RenderTransform).X / 15;
@@ -72,7 +130,11 @@ public sealed class LaunchpadSurfaceTests
 				{
 					double x = left + (slot % home.Columns + 0.5) * dx;
 					if (x + width / 2 > 0 && x - width / 2 < 720)
-						Assert.Contains(Page(page).Children.Cast<Button>(), b => (int)b.Tag == page * size + slot);
+					{
+						int index = page * size + slot;
+						var tile = Assert.Single(Page(page).Children.Cast<Button>(), b => (int)b.Tag == index);
+						Assert.Equal($"Example Tool {index:00}", AutomationProperties.GetName(tile));
+					}
 				}
 			}
 		}
@@ -165,10 +227,10 @@ public sealed class LaunchpadSurfaceTests
 		internal UniformGrid Current => Descendants<UniformGrid>((Grid)Window.Content).First(g => g.IsHitTestVisible);
 		internal TextBox Search => Descendants<TextBox>((Grid)Window.Content).Single();
 
-		internal PagedApps(Func<string, int, ImageSource?> readIcon)
+		internal PagedApps(Func<string, int, ImageSource?> readIcon, IReadOnlyList<string>? layout = null, Action<string>? launch = null)
 		{
 			var apps = Enumerable.Range(0, 108).Select(i => new InstalledApp($"Example Tool {i:00}", $"{i:00}.lnk")).ToArray();
-			var settings = new AppSettings { ReduceMotion = false, WindowTextSize = 1, LaunchpadItems = apps.Select(a => a.ShellPath).ToArray() };
+			var settings = new AppSettings { ReduceMotion = false, WindowTextSize = 1, LaunchpadItems = layout ?? apps.Select(a => a.ShellPath).ToArray() };
 			Catalog = new LaunchpadCatalog(new AppLauncherCatalog
 			{
 				Apps = apps, AppsRefreshedAt = Environment.TickCount64, ShortcutsRefreshedAt = Environment.TickCount64
@@ -179,7 +241,7 @@ public sealed class LaunchpadSurfaceTests
 			var controls = new WindowControlFactory(theme, icons);
 			_chrome = new WindowChromeService(theme);
 			var menu = new TrayMenuService(theme, _chrome, new PopupService(null!), controls);
-			Window = new LaunchpadWindow(settings, Catalog, icons, controls, menu, _ => Assert.Fail("Launch"), _ => Assert.Fail("Save"));
+			Window = new LaunchpadWindow(settings, Catalog, icons, controls, menu, launch ?? (_ => Assert.Fail("Launch")), _ => Assert.Fail("Save"));
 			_hwnd = new WindowInteropHelper(Window).EnsureHandle();
 		}
 

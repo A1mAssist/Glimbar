@@ -223,6 +223,7 @@
   "Choose a local .exe or .lnk file.": "请选择本机上的 .exe 或 .lnk 文件。",
   "Show in Launchpad": "已添加 · 定位",
   "Remove from Launchpad": "从启动台移除",
+  "Launch all ({0})": "全部启动（{0}）",
   "Launcher tab": "启动器选项卡",
   "Screenshot, snip and screen recording chips, and six slots that open your apps. Screenshots go to Pictures\\Screenshots, recordings to Videos\\Glimbar; the notice after each one opens the file.": "截图、截取和录屏按钮，以及六个用于打开应用的槽位。截图保存到 Pictures\\Screenshots，录屏保存到 Videos\\Glimbar；每次完成后的通知可打开文件。",
   "Video and photo": "视频和照片",

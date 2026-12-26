@@ -22,6 +22,7 @@ namespace Glimbar.Windowing;
 internal sealed partial class LaunchpadWindow : Window
 {
 	private readonly LaunchpadCatalog _catalog;
+	private readonly Task<IReadOnlyList<InstalledApp>> _inventory;
 	private readonly WindowIconService _icons;
 	private readonly WindowControlFactory _controls;
 	private readonly TrayMenuService _menus;
@@ -67,8 +68,11 @@ internal sealed partial class LaunchpadWindow : Window
 		TrayMenuService menus, Action<string> launch, Action<IReadOnlyList<string>> save)
 	{
 		_catalog = catalog;
+		// Overlap shell enumeration with window and backdrop creation, including on first open.
+		_inventory = catalog.GetAppsAsync();
 		_icons = icons;
 		_controls = controls;
+		_buttonTemplate = controls.CreateStartMenuButtonTemplate();
 		_menus = menus;
 		_launch = launch;
 		_save = save;
@@ -116,6 +120,10 @@ internal sealed partial class LaunchpadWindow : Window
 		_status.IsHitTestVisible = false;
 		_status.FontSize = 17;
 		_content.Children.Add(_pageHost);
+		_pageHost.AddHandler(Button.ClickEvent, new RoutedEventHandler((_, e) =>
+		{
+			if (e.OriginalSource is TileButton tile && tile.Parent == _tiles) Open((int)tile.Tag);
+		}));
 		_content.Children.Add(_status);
 		_content.Children.Add(_header);
 		_content.Children.Add(_dots);
@@ -192,6 +200,7 @@ internal sealed partial class LaunchpadWindow : Window
 	{
 		if (Dismissing || _closed || _picking) return;
 		Dismissing = true;
+		WindowBackdrop.PauseForDismissal(this);
 		CancelPanMotion();
 		EndDrag();
 		if (restore && IsActive && _previousWindow != 0 && Win32NativeApi.IsWindowVisible(_previousWindow))
@@ -212,11 +221,13 @@ internal sealed partial class LaunchpadWindow : Window
 
 	internal async Task LoadAppsAsync()
 	{
-		var apps = await _catalog.GetAppsAsync();
+		var apps = await _inventory;
 		if (_closed) return;
+		_names.EnsureCapacity(apps.Count);
 		foreach (var app in apps)
 			_names.TryAdd(app.ShellPath, app.Name);
-		var extra = _items.SelectMany(PinnedFolderLayout.ExpandPin).Where(path => !_names.ContainsKey(path)).ToArray();
+		var extra = _items.Where(entry => !_names.ContainsKey(entry)).SelectMany(PinnedFolderLayout.ExpandPin)
+			.Where(path => !_names.ContainsKey(path)).ToArray();
 		if (extra.Length > 0)
 		{
 			var found = await Task.Run(() => extra.Where(IsLocalApp).ToArray());
@@ -318,7 +329,7 @@ internal sealed partial class LaunchpadWindow : Window
 			return;
 		}
 		if (_addPanel != null || Keyboard.Modifiers != ModifierKeys.None) return;
-		if (_add.IsKeyboardFocused && e.Key is Key.Enter or Key.Space) return;
+		if (Keyboard.FocusedElement is Button && e.Key is Key.Enter or Key.Space) return;
 		int offset = e.Key switch
 		{
 			Key.Left => -1, Key.Right => 1,

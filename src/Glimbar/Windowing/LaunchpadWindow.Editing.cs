@@ -48,7 +48,8 @@ internal sealed partial class LaunchpadWindow
 		input.TextAlignment = TextAlignment.Center;
 		input.Background = _panelFill;
 		input.MaxLength = 64;
-		input.Margin = new Thickness(42, 0, 42, 0);
+		input.Margin = new Thickness(8, 0, 8, 0);
+		Grid.SetColumn(input, 1);
 		AutomationProperties.SetName(input, Translate("Rename"));
 		_rename = input;
 		_folderTitle.Children[0].Visibility = Visibility.Hidden;
@@ -74,6 +75,16 @@ internal sealed partial class LaunchpadWindow
 		Save(PinnedFolderLayout.MoveAppOutOfFolder(_items, index, path), index + 1);
 	}
 
+	private void LaunchFolder(int index)
+	{
+		if (Dismissing || _closed || _picking || Searching || _rename != null || _addPanel != null ||
+			index < 0 || index >= _items.Count || StartFolder.ParseEntry(_items[index]) is not { } folder) return;
+		// Merge has already removed missing and duplicate targets. Use the same launch route as a single tile.
+		Dismiss(restore: false);
+		foreach (string app in folder.Apps)
+			if (_names.ContainsKey(app)) _launch(app);
+	}
+
 	private void OnMenu(object sender, MouseButtonEventArgs e)
 	{
 		if (_addPanel != null || _header.IsMouseOver || _loading || _press != null || _rename != null) return;
@@ -86,8 +97,9 @@ internal sealed partial class LaunchpadWindow
 		{
 			string entry = _results[index];
 			Add("Open", GlimbarIcon.ExternalLink, () => Open(index));
-			if (StartFolder.HasFolderPrefix(entry))
+			if (StartFolder.ParseEntry(entry) is { } folder)
 			{
+				Add(TranslateFormat("Launch all ({0})", folder.Apps.Count), GlimbarIcon.Play, () => LaunchFolder(index));
 				Add("Rename", GlimbarIcon.Pencil, () => BeginRename(index));
 				Add("Ungroup", GlimbarIcon.LayoutGrid, () => Save(PinnedFolderLayout.UngroupFolder(_items, index), index));
 			}
