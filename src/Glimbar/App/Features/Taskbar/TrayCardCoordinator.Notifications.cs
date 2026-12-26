@@ -1,35 +1,18 @@
-using Brush = System.Windows.Media.Brush;
+using System;
 using System.Collections.Generic;
-using Glimbar.App.Features.Connectivity;
-using Glimbar.App.Features.Notifications;
-using Glimbar.Core.Notifications;
-using Glimbar.Core.Taskbar;
-using Glimbar.Platform.Windows;
-using Glimbar.Services.Integrations;
-using Glimbar.Shell.Taskbar;
-using Glimbar.Windowing;
-using SkiaSharp;
-using System.Globalization;
-using System.IO.Compression;
 using System.IO;
 using System.Linq;
-using System.Threading.Tasks;
-using System.Windows.Controls.Primitives;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
-using System.Windows;
-using System;
-using W = System.Windows.Window;
-using Windows.ApplicationModel.Appointments;
-using Windows.UI.Notifications.Management;
+using Glimbar.App.Features.Notifications;
+using Glimbar.Core.Notifications;
+using Glimbar.Platform.Windows;
+using Glimbar.Services.Integrations;
+using Glimbar.Windowing;
 
 namespace Glimbar.App.Features.Taskbar;
 
-internal sealed partial class TrayCardCoordinator
+internal sealed partial class TrayCardView
 {
 	private static readonly Dictionary<string, ImageSource?> _notificationIconCache = new(StringComparer.OrdinalIgnoreCase);
 
@@ -61,11 +44,11 @@ internal sealed partial class TrayCardCoordinator
 		return image;
 	}
 
-	private void BuildNotifications(W w, StackPanel body, StackPanel list, ScrollViewer scroll)
+	internal void BuildNotifications(NotificationCoordinator notices)
 	{
 		void Notices()
 		{
-			list.Children.Clear();
+			List.Children.Clear();
 			foreach (SystemNotificationRecord toast in notices.WindowsNotificationRecords.OrderByDescending(item => item.CreationTimeUtcTicks))
 			{
 				string app = toast.AppName.Length > 0 ? toast.AppName : toast.AppUserModelId;
@@ -73,22 +56,22 @@ internal sealed partial class TrayCardCoordinator
 				string content = notices.WindowsNotificationHideBody
 					? ""
 					: (toast.Title.Length > 0 && !string.Equals(toast.Title, app, StringComparison.Ordinal) ? toast.Title + "\n" : "") + toast.Body;
-				Row(list, false, app + "  ·  " + stamp, content, () =>
+				NoticeRow(app + "  ·  " + stamp, content, () =>
 				{
-					w.Close();
+					Dismiss();
 					notices.OpenWindowsNotification(toast);
 				}, icon: NotificationIcon(toast));
 			}
 			switch (notices.WindowsNotificationAccessStatus)
 			{
 				case SystemNotificationAccessStatus.Denied:
-					list.Children.Add(Label(L("未获 Windows 通知读取权限", "Windows notification access is off"), 12));
+					List.Children.Add(Label(L("未获 Windows 通知读取权限", "Windows notification access is off"), 12));
 					break;
 				case SystemNotificationAccessStatus.Unspecified:
-					list.Children.Add(Label(L("尚未允许读取 Windows 通知", "Windows notifications are not allowed yet"), 12));
+					List.Children.Add(Label(L("尚未允许读取 Windows 通知", "Windows notifications are not allowed yet"), 12));
 					break;
 				case SystemNotificationAccessStatus.Unavailable:
-					list.Children.Add(Label(L("Windows 通知暂不可用", "Windows notifications unavailable"), 12));
+					List.Children.Add(Label(L("Windows 通知暂不可用", "Windows notifications unavailable"), 12));
 					break;
 			}
 			foreach (var n in notices.Queue.Snapshot.OrderByDescending(n => n.At))
@@ -96,15 +79,15 @@ internal sealed partial class TrayCardCoordinator
 				if (n.Item.Source == NotificationSourceKind.System)
 					continue;
 				var m = n.Item;
-				Row(list, false, m.AppName + "  ·  " + n.At.LocalDateTime.ToString("HH:mm"), (m.Title == m.AppName ? "" : m.Title + "\n") + m.Body, () =>
+				NoticeRow(m.AppName + "  ·  " + n.At.LocalDateTime.ToString("HH:mm"), (m.Title == m.AppName ? "" : m.Title + "\n") + m.Body, () =>
 				{
-					w.Close();
+					Dismiss();
 					NotificationCoordinator.ActivateNotice(n);
 				}, () => notices.RemoveNotice(n));
 			}
 
-			if (list.Children.Count == 0)
-				list.Children.Add(Label(L("暂无新通知", "No notifications")));
+			if (List.Children.Count == 0)
+				List.Children.Add(Label(L("暂无新通知", "No notifications")));
 		}
 
 		int pending = 0;
@@ -112,22 +95,22 @@ internal sealed partial class TrayCardCoordinator
 		{
 			// The mirror and the Windows summary can change in the same batch.
 			if (System.Threading.Interlocked.Exchange(ref pending, 1) != 0) return;
-			w.Dispatcher.BeginInvoke(new Action(() =>
+			Dispatcher.BeginInvoke(new Action(() =>
 			{
 				System.Threading.Interlocked.Exchange(ref pending, 0);
-				if (w.IsVisible) Notices();
+				if (Active) Notices();
 			}));
 		}
-		body.Children.Add(Label(L("通知中心", "Notifications"), 18, true));
-		body.Children.Add(scroll);
+		Body.Children.Add(Label(L("通知中心", "Notifications"), 16, true));
+		Body.Children.Add(Scroll);
 		Notices();
 		notices.Queue.Changed += Refresh;
 		notices.WindowsNotificationsChanged += Refresh;
-		notices.RequestWindowsNotificationPoll(force: true);
-		w.Closed += (_, _) =>
+		Released += () =>
 		{
 			notices.Queue.Changed -= Refresh;
 			notices.WindowsNotificationsChanged -= Refresh;
 		};
+		notices.RequestWindowsNotificationPoll(force: true);
 	}
 }

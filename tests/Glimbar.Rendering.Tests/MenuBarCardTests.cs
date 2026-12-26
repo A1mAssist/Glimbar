@@ -1,0 +1,196 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Glimbar.App.Features.Taskbar;
+using Glimbar.Platform.Graphics;
+using Glimbar.Rendering;
+using Glimbar.Services;
+using Glimbar.Services.Integrations;
+using Glimbar.Windowing;
+using Xunit;
+
+namespace Glimbar.Tests;
+
+[Collection("Settings language")]
+public sealed class MenuBarCardTests
+{
+	[Fact]
+	public void CardRetargetsContinuouslyFromOpenerAndReturnsToLatestAnchor()
+	{
+		var spring = new MenuBarCardMotion();
+		spring.Open(360, 320, 300, 520);
+		Assert.Equal(520, spring.Left);
+		Assert.Equal(0, spring.Height);
+		spring.Step(.065f);
+		Assert.InRange(spring.Height, 30, 275);
+		Assert.Equal(520, spring.Left + spring.Width / 2, 3);
+		var before = (spring.Left, spring.Width, spring.Height, spring.Reveal);
+		spring.Open(490, 352, 444, 802);
+		Assert.Equal(before, (spring.Left, spring.Width, spring.Height, spring.Reveal));
+		for (int i = 0; i < 60 && !spring.IsSettled; ++i) spring.Step(1 / 60f);
+		Assert.True(spring.IsSettled);
+		Assert.Equal((490d, 352d, 444d, 1d), (spring.Left, spring.Width, spring.Height, spring.Reveal));
+		spring.SwitchContent(false);
+		Assert.Equal(1, spring.OutgoingReveal);
+		Assert.Equal(0, spring.Reveal);
+		Assert.True(spring.Shift < 0);
+		for (int i = 0; i < 60 && !spring.IsSettled; ++i)
+		{
+			spring.Step(1 / 60f);
+			Assert.Equal(0, spring.Reveal * spring.OutgoingReveal);
+		}
+		Assert.Equal(1, spring.Reveal);
+		spring.Close();
+		spring.Step(.045f);
+		Assert.InRange(spring.Height, 100, 420);
+		spring.Step(.5f);
+		Assert.Equal((802d, 0d, 0d, 0d), (spring.Left, spring.Width, spring.Height, spring.Reveal));
+		spring.Open(100, 320, 300, 260, reduceMotion: true);
+		Assert.True(spring.IsSettled);
+		Assert.Equal(300, spring.Height);
+		spring.Close(reduceMotion: true);
+		Assert.True(spring.IsSettled);
+		Assert.Equal(0, spring.Width);
+	}
+
+	[Theory]
+	[InlineData("black", "zh-Hans")]
+	[InlineData("purewhite", "en")]
+	public void CardsUseThemedControlsAndClipWithoutScalingContent(string surface, string language) => RunSta(() =>
+	{
+		string previous = GlimbarLocalization.CurrentLanguage.Code;
+		try
+		{
+			GlimbarLocalization.SetLanguage(language);
+			var theme = ThemePalette.Resolve(surface, "lilac");
+			AudioOutput[] outputs = [new("1", "Razer Speakers", true), new("2", "AirPods Pro", false), new("3", "Monitor Audio", false)];
+			var sound = Assert.IsType<TrayCardView>(TrayCardCoordinator.CreateSoundPreview(theme, .68f, false, outputs));
+			Arrange(sound);
+			Assert.Equal(320, sound.ActualWidth);
+			Assert.Equal(3, sound.List.Children.Count);
+			var slider = Assert.Single(sound.Body.Children.OfType<CompactSlider>());
+			Assert.Equal(68, slider.Value);
+			Assert.InRange(slider.ActualWidth, 260, 300);
+			double height = sound.ActualHeight;
+			var complete = Render(sound);
+			var pixel = new byte[4];
+			complete.CopyPixels(new Int32Rect(200, 64, 1, 1), pixel, 4, 0);
+			Assert.Equal(255, pixel[3]);
+			Assert.Equal(theme.LightSurface, pixel[0] > 127);
+			sound.SetFrame(100, 82, .4, -4);
+			Arrange(sound);
+			Assert.Equal(height, sound.ActualHeight);
+			var opening = Render(sound);
+			opening.CopyPixels(new Int32Rect(200, 64, 1, 1), pixel, 4, 0);
+			Assert.Equal(0, pixel[3]);
+			var calendar = Assert.IsType<TrayCardView>(TrayCardCoordinator.CreateCalendarPreview(theme, new DateTime(2026, 12, 26), ["13:30   设计评审", "16:00   版本发布"]));
+			Arrange(calendar);
+			Assert.Equal(352, calendar.ActualWidth);
+			Assert.InRange(calendar.ActualHeight, 330, 575);
+			Assert.Equal(2, calendar.List.Children.Count);
+			var center = new TrayCardView(theme, TrayCardKind.ControlCenter, new WindowIconService(), () => { });
+			var ui = center.ControlCenterControls(null);
+			ui.Update(new TrayCardView.CenterState(true, true, false, false, new BrightnessSnapshot(true, 100), new VolumeSnapshot(.68f, false)), false);
+			ui.Networks(new WifiReading(WifiAccess.Ready, [new("Studio", 98, true, true), new("Guest", 75, false, false), new("Apartment Wi-Fi", 50, true, false)]));
+			Arrange(center);
+			Assert.Equal(3, center.List.Children.Count);
+			Assert.InRange(center.ActualHeight, 340, 565);
+			Assert.Equal(352, center.ActualWidth);
+		}
+		finally { GlimbarLocalization.SetLanguage(previous); }
+	});
+
+	[Fact]
+	public void VolumeSyncKeepsSettingsIndependentOfTheMixerAndScrollableOutputs() => RunSta(() =>
+	{
+		bool mixer = false;
+		int muted = 0, level = -1;
+		var sound = new TrayCardView(ThemePalette.Resolve("black", "purple"), TrayCardKind.Sound, new WindowIconService(), () => { });
+		var update = sound.SoundControls(() => muted++, value => level = value, () => mixer, () => { });
+		var outputs = Enumerable.Range(0, 10).Select(i => new AudioOutput(i.ToString(), "Speaker " + i, i == 2)).ToArray();
+		sound.ShowOutputs(outputs, _ => { });
+		update(new VolumeSnapshot(.42f, true), false);
+		Arrange(sound);
+		Assert.True(sound.Scroll.ScrollableHeight > 0);
+		var slider = Assert.Single(sound.Body.Children.OfType<CompactSlider>());
+		Assert.Equal((-1, 42), (level, slider.Value));
+		slider.Value = 34;
+		Assert.Equal(34, level);
+		var section = Assert.Single(sound.Body.Children.OfType<TextBlock>());
+		string title = section.Text;
+		var switcher = sound.Body.Children.OfType<Border>().First(b => b.Child is DockPanel);
+		Click(switcher);
+		Assert.Equal(title, section.Text);
+		mixer = true;
+		Click(switcher);
+		Assert.NotEqual(title, section.Text);
+		Click(switcher);
+		Assert.Equal(title, section.Text);
+		Click(Assert.Single(sound.Body.Children.OfType<DockPanel>()).Children[0]);
+		Assert.Equal(1, muted);
+	});
+
+	[Fact]
+	public void ControlCenterSyncDoesNotWriteBackAndActionsTargetTheChosenDevice() => RunSta(() =>
+	{
+		int brightness = -1, volume = -1;
+		string? network = null, settings = null;
+		var view = new TrayCardView(ThemePalette.Resolve("glass", "teal"), TrayCardKind.ControlCenter, new WindowIconService(), () => { });
+		var ui = view.ControlCenterControls(new TrayCardView.CenterActions(uri => settings = uri, () => { }, () => { }, () => { }, () => { }, () => { },
+			value => brightness = value, value => volume = value, target => network = target.Name, () => { }));
+		var state = new TrayCardView.CenterState(true, true, false, false, new BrightnessSnapshot(true, 90), new VolumeSnapshot(.68f, true));
+		ui.Update(state, false);
+		ui.Networks(new WifiReading(WifiAccess.Ready, [new("Secured", 70, true, false), new("Active", 50, true, true)]));
+		Arrange(view);
+		var sliders = view.Body.Children.OfType<Border>().Select(b => b.Child).OfType<DockPanel>()
+			.SelectMany(p => p.Children.OfType<CompactSlider>()).ToArray();
+		Assert.Equal([90, 68], sliders.Select(slider => slider.Value));
+		Assert.Equal((-1, -1), (brightness, volume));
+		sliders[1].Value = 70;
+		Assert.Equal((-1, 70), (brightness, volume));
+		ui.Update(state with { Brightness = new BrightnessSnapshot(false, 0) }, false);
+		Assert.False(sliders[0].IsEnabled);
+		Assert.Equal((-1, 70), (brightness, volume));
+		Click(view.List.Children[0]);
+		Assert.Equal("Active", network);
+		Click(view.List.Children[1]);
+		Assert.Equal("ms-availablenetworks:", settings);
+		int stops = 0;
+		view.Released += () => stops++;
+		view.Release();
+		Assert.Equal(1, stops);
+		Assert.False(view.Active || view.IsEnabled || view.IsHitTestVisible);
+	});
+
+	private static void Click(UIElement target) => target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+
+	private static void Arrange(FrameworkElement element)
+	{
+		element.Measure(new Size(element.Width, double.PositiveInfinity));
+		element.Arrange(new Rect(element.DesiredSize));
+		element.UpdateLayout();
+	}
+
+	private static RenderTargetBitmap Render(FrameworkElement element)
+	{
+		var image = new RenderTargetBitmap((int)element.ActualWidth, (int)element.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+		image.Render(element);
+		return image;
+	}
+
+	private static void RunSta(Action check)
+	{
+		Exception? failure = null;
+		Thread thread = new(() =>
+		{
+			try { check(); }
+			catch (Exception error) { failure = error; }
+		});
+		thread.SetApartmentState(ApartmentState.STA);
+		thread.Start();
+		Assert.True(thread.Join(10000));
+		if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+	}
+}

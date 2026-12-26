@@ -1,25 +1,19 @@
-using Brush = System.Windows.Media.Brush;
+using System;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Notifications;
 using Glimbar.Core.Taskbar;
+using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Windows;
 using Glimbar.Services.Integrations;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
 using SkiaSharp;
-using System.Globalization;
-using System.Threading.Tasks;
-using System.Windows.Controls.Primitives;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Threading;
-using System.Windows;
-using System;
-using W = System.Windows.Window;
-using Windows.ApplicationModel.Appointments;
-using Windows.UI.Notifications.Management;
+using static Glimbar.App.Features.Taskbar.TrayCardView;
 
 namespace Glimbar.App.Features.Taskbar;
 
@@ -56,6 +50,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 
 	internal void CheckBell(double now)
 	{
+		_menu?.CheckDismiss(now);
 		if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
 			return;
 		if (!notificationsEnabled())
@@ -74,100 +69,129 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 	}
 
 	internal bool NotificationsEnabled => notificationsEnabled();
-	internal void ShowMenuBarCard(SKRectI slot, TrayCardKind kind) => ShowTrayCard(slot, kind, topAnchored: true);
-
-	internal bool IsOpenOn(TaskbarOverlayController bar) => _trayCard != null && _cardBar == bar;
-	internal void Close() => _trayCard?.Close();
-	private W? _trayCard;
+	private readonly WindowIconService _icons = new();
+	private Window? _trayCard;
 	private TrayCardKind _cardKind;
 	private TaskbarOverlayController? _cardBar;
-	internal void ShowTrayCard(SKRectI slot, TrayCardKind kind, bool topAnchored = false)
+	private MenuBarCardWindow? _menu;
+
+	internal bool IsOpenOn(TaskbarOverlayController bar) => _menu == null && _trayCard != null && _cardBar == bar;
+	internal void Close() => _trayCard?.Close();
+	internal SKRectI? MenuBarAnchor => _menu?.Anchor;
+	internal bool MenuBarCardOpen => MenuBarAnchor.HasValue;
+	internal void CloseMenuBarCard() => _menu?.Dismiss();
+
+	private ThemePalette BarTheme => overlays.ActiveOverlay?.TaskbarRenderer.Theme ?? ThemePalette.Resolve(ThemePalette.DefaultSurfaceKey, ThemePalette.DefaultAccentKey);
+	internal void ShowMenuBarCard(SKRectI slot, TrayCardKind kind) => ShowMenuBarCard(slot, kind, BarTheme);
+
+	internal void ShowMenuBarCard(SKRectI slot, TrayCardKind kind, ThemePalette theme, bool hover = false, float animationSpeed = 1f)
 	{
-		bool dates = kind == TrayCardKind.Calendar;
-		bool audio = kind == TrayCardKind.Sound;
-		bool control = kind == TrayCardKind.ControlCenter;
+		if (hover && (!MenuBarCardOpen || _trayCard!.IsMouseCaptureWithin)) return;
+		if (_cardKind == kind && MenuBarAnchor == slot)
+		{
+			if (!hover) CloseMenuBarCard();
+			return;
+		}
+
+		if (_menu == null || !_menu.OnSameDisplay(slot))
+		{
+			Close();
+			var window = NewWindow(true);
+			_menu = new MenuBarCardWindow(window, slot, reduceMotion);
+		}
+		var view = _cardKind == kind && _menu.Theme == theme ? _menu.View : null;
+		_menu.Show(slot, theme, view ?? CreateView(kind, slot, theme, true), animationSpeed);
+	}
+
+	internal void ShowTrayCard(SKRectI slot, TrayCardKind kind)
+	{
 		var bar = overlays.ActiveOverlay;
-		if (kind == TrayCardKind.Notifications && _freshToast)
-		{
-			_freshToast = false;
-			foreach (var b in overlays.GetTaskbarOverlays())
-				b.NeedsRedraw = true;
-		}
+		bool toggleOff = _trayCard != null && _menu == null && _cardKind == kind && _cardBar == bar;
+		Close();
+		if (toggleOff) return;
+		var w = NewWindow(false);
+		var view = CreateView(kind, slot, BarTheme, false);
+		w.Content = view;
+		w.Closed += (_, _) => view.Release();
+		AttachPlacement(w, view, bar, slot, kind switch { TrayCardKind.ControlCenter => 565, TrayCardKind.Calendar => 575, _ => 380 });
+		w.Show();
+		w.Activate();
+	}
 
-		if (_trayCard is { } previous)
+	private Window NewWindow(bool menu)
+	{
+		var w = new Window
 		{
-			previous.Close();
-			if (_cardKind == kind && bar == _cardBar)
-				return;
-		}
-
-		_cardKind = kind;
-		_cardBar = bar;
-		var body = new StackPanel();
-		TextOptions.SetTextFormattingMode(body, TextFormattingMode.Display);
-		var w = new W
-		{
-      Title = control ? L("控制中心", "Control Center") : audio ? L("扬声器", "Sound") : dates ? L("日历", "Calendar") : L("通知中心", "Notifications"),
+			ShowActivated = !menu,
 			ShowInTaskbar = false,
 			WindowStyle = WindowStyle.None,
 			AllowsTransparency = true,
 			Background = Brushes.Transparent,
 			Topmost = true,
 			ResizeMode = ResizeMode.NoResize,
+			WindowStartupLocation = WindowStartupLocation.Manual,
+			SizeToContent = menu ? SizeToContent.Manual : SizeToContent.Height,
 			Width = 352,
-			SizeToContent = SizeToContent.Height,
-			FontFamily = new FontFamily("Microsoft YaHei UI"),
 			SnapsToDevicePixels = true,
-			UseLayoutRounding = true,
-			Content = new Border
-			{
-				Background = Ink("FD191D26"),
-				BorderBrush = Ink("424650"),
-				BorderThickness = new Thickness(1),
-				Padding = new Thickness(16),
-				CornerRadius = new CornerRadius(21),
-				Child = body
-			}
+			UseLayoutRounding = true
 		};
 		_trayCard = w;
+		_cardBar = overlays.ActiveOverlay;
 		w.PreviewKeyDown += (_, e) =>
 		{
-			if (e.Key == Key.Escape)
-				w.Close();
+			if (e.Key != Key.Escape) return;
+			e.Handled = true;
+			if (menu) CloseMenuBarCard(); else w.Close();
 		};
-		var list = new StackPanel();
-		var scroll = new ScrollViewer
-		{
-			Template = ScrollTemplate.Value,
-			Content = list,
-			Height = dates ? 158 : audio ? 166 : 294,
-			VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-		};
-		if (audio)
-		{
-			scroll.Height = double.NaN;
-			scroll.MaxHeight = 166;
-			scroll.MinHeight = 42;
-		}
-
-		var glide = AttachScrolling(w, scroll, dates ? 48 : audio ? 42 : 64);
-		var timer = new DispatcherTimer
-		{
-			Interval = TimeSpan.FromSeconds(control ? 0.25 : audio ? 0.2 : dates ? 30 : 2)
-		};
-
-		if (dates) BuildCalendar(w, body, list, scroll, timer, glide);
-		else if (control) BuildControlCenter(w, body, list, scroll, timer, bar, slot);
-		else if (audio) BuildSound(w, body, list, scroll, timer);
-		else BuildNotifications(w, body, list, scroll);
-		if (kind != TrayCardKind.Notifications) timer.Start();
 		w.Closed += (_, _) =>
 		{
-			timer.Stop();
 			_trayCard = null;
+			_cardBar = null;
+			_menu = null;
 		};
-		AttachPlacement(w, body, bar, slot, control ? 565 : dates ? 575 : audio ? 330 : 380, topAnchored);
-		w.Show();
-		w.Activate();
+		return w;
+	}
+
+	private TrayCardView CreateView(TrayCardKind kind, SKRectI slot, ThemePalette theme, bool menu)
+	{
+		_cardKind = kind;
+		if (kind == TrayCardKind.Notifications && _freshToast)
+		{
+			_freshToast = false;
+			foreach (var b in overlays.GetTaskbarOverlays()) b.NeedsRedraw = true;
+		}
+
+		_trayCard!.Title = kind switch
+		{
+			TrayCardKind.ControlCenter => L("控制中心", "Control Center"),
+			TrayCardKind.Sound => L("声音", "Sound"),
+			TrayCardKind.Calendar => L("日历", "Calendar"),
+			_ => L("通知中心", "Notifications")
+		};
+		var view = new TrayCardView(theme, kind, _icons, menu ? CloseMenuBarCard : Close, menu);
+		var glide = AttachScrolling(view, kind switch { TrayCardKind.Calendar => 48, TrayCardKind.Sound => 38, _ => 64 });
+		var timer = new DispatcherTimer
+		{
+			Interval = TimeSpan.FromSeconds(kind switch { TrayCardKind.Calendar => 30, TrayCardKind.Sound => .2, _ => .25 })
+		};
+		view.Released += timer.Stop;
+		try
+		{
+			switch (kind)
+			{
+				case TrayCardKind.Calendar: view.BuildCalendar(DateTime.Today, day => Task.Run(() => ReadAgenda(day)), timer, glide); break;
+				case TrayCardKind.Sound: view.BuildSound(audioService, timer, reduceMotion); break;
+				case TrayCardKind.ControlCenter: view.BuildControlCenter(timer, slot, devices, brightness, audioService, reduceMotion); break;
+				case TrayCardKind.Notifications: view.BuildNotifications(notices); break;
+			}
+			if (kind != TrayCardKind.Notifications) timer.Start();
+			return view;
+		}
+		catch
+		{
+			view.Release();
+			Close();
+			throw;
+		}
 	}
 }

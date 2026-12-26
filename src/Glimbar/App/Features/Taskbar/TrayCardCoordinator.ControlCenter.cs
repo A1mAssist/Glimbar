@@ -1,299 +1,55 @@
-using Brush = System.Windows.Media.Brush;
-using Glimbar.App.Features.Connectivity;
-using Glimbar.App.Features.Notifications;
-using Glimbar.Core.Taskbar;
-using Glimbar.Platform.Windows;
-using Glimbar.Services.Integrations;
-using Glimbar.Shell.Taskbar;
-using Glimbar.Windowing;
-using SkiaSharp;
-using System.Globalization;
-using System.IO.Compression;
-using System.IO;
+using System;
 using System.Linq;
-using System.Threading.Tasks;
-using System.Windows.Controls.Primitives;
+using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Interop;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
-using System.Windows;
-using System;
-using W = System.Windows.Window;
-using Windows.ApplicationModel.Appointments;
-using Windows.UI.Notifications.Management;
+using Glimbar.App.Features.Connectivity;
+using Glimbar.App.Features.Notifications;
+using Glimbar.Core.Protocol;
+using Glimbar.Platform.Windows;
+using Glimbar.Rendering;
+using Glimbar.Scene;
+using Glimbar.Services.Integrations;
+using Glimbar.Windowing;
+using SkiaSharp;
 
 namespace Glimbar.App.Features.Taskbar;
 
-internal sealed partial class TrayCardCoordinator
+internal sealed partial class TrayCardView
 {
-	private void BuildControlCenter(W w, StackPanel body, StackPanel list, ScrollViewer scroll, DispatcherTimer timer, TaskbarOverlayController? bar, SKRectI slot)
+	internal readonly record struct CenterState(bool? Wifi, bool? Bluetooth, bool? Night, bool? Focus, BrightnessSnapshot Brightness, VolumeSnapshot Volume);
+	internal sealed record CenterActions(Action<string> Settings, Action Wifi, Action Bluetooth, Action Night, Action Focus,
+		Action Mute, Action<int> SetBrightness, Action<int> SetVolume, Action<WifiNetwork> Network, Action Scan);
+
+	internal void BuildControlCenter(DispatcherTimer timer, SKRectI slot, DeviceConnectivityCoordinator devices,
+		DisplayBrightnessController brightness, AudioCoordinator audioService, Func<bool> reduceMotion)
 	{
-		var service = new Glimbar.Rendering.WifiService();
 		void Settings(string uri)
 		{
-			w.Close();
+			Dismiss();
 			NotificationCoordinator.OpenPath(uri);
 		}
 
-		var header = new DockPanel();
-		var gear = Tap(L("设置  ›", "Settings  ›"), () => Settings("ms-settings:"));
-		DockPanel.SetDock(gear, Dock.Right);
-		header.Children.Add(gear);
-		header.Children.Add(Label(L("控制中心", "Control Center"), 18, true));
-		body.Children.Add(header);
-		var tiles = new UniformGrid
-		{
-			Columns = 2,
-			Margin = new Thickness(-3, 8, -3, 8)
-		};
-		body.Children.Add(tiles);
-		var refreshers = new System.Collections.Generic.List<Action>();
-		TextBlock Glyph(string text)
-		{
-			var g = Label(text, 16, true);
-			g.FontFamily = new FontFamily("Segoe MDL2 Assets");
-			g.HorizontalAlignment = HorizontalAlignment.Center;
-			return g;
-		}
-
-		void Tile(string icon, string title, Func<bool> enabled, Func<bool> on, Action toggle, string uri)
-		{
-			var box = new DockPanel();
-			var disc = new Border
-			{
-				Width = 32,
-				Height = 32,
-				CornerRadius = new CornerRadius(16),
-				Child = Glyph(icon),
-				Margin = new Thickness(0, 0, 5, 0)
-			};
-			box.Children.Add(disc);
-			var chevron = Tap("›", () => Settings(uri));
-			chevron.MinWidth = 16;
-			chevron.ToolTip = title + L("设置", " settings");
-			DockPanel.SetDock(chevron, Dock.Right);
-			box.Children.Add(chevron);
-			var labels = new StackPanel();
-			var desc = Label("", 11);
-			labels.Children.Add(Label(title, 12, true));
-			labels.Children.Add(desc);
-			box.Children.Add(labels);
-			var tile = new Border
-			{
-				Child = box,
-				CornerRadius = new CornerRadius(15),
-				Background = Ink("2A303D"),
-				Margin = new Thickness(3),
-				Padding = new Thickness(8, 6, 4, 6),
-				Cursor = Cursors.Hand
-			};
-			tile.MouseEnter += (_, _) => tile.Background = Ink("374358");
-			tile.MouseLeave += (_, _) => tile.Background = Ink("2A303D");
-			void Sync()
-			{
-				bool available = enabled();
-				bool active = available && on();
-				disc.Background = active ? Ink("317BEA") : Ink("454F62");
-				desc.Text = available ? (active ? L("已开启", "On") : L("已关闭", "Off")) : L("前往设置", "Settings");
-			}
-
-			tile.MouseLeftButtonUp += (_, e) =>
-			{
-				e.Handled = true;
-				if (!enabled())
-				{
-					Settings(uri);
-					return;
-				}
-
-				toggle();
-				Sync();
-			};
-			tiles.Children.Add(tile);
-			refreshers.Add(Sync);
-			Sync();
-		}
-
-		Tile("\uE701", "Wi-Fi", () => devices.WifiAvailable, () => devices.WifiOn, devices.ToggleWifiPower, "ms-settings:network-wifi");
-		Tile("\uE702", L("蓝牙", "Bluetooth"), () => devices.BluetoothAvailable, () => devices.BluetoothOn, devices.ToggleBluetoothPower, "ms-settings:bluetooth");
 		bool nightAvailable = NightLightService.IsAvailable(), focusAvailable = FocusAssistController.IsFocusAssistAvailable();
 		bool night = nightAvailable && NightLightService.IsEnabled(), focus = focusAvailable && FocusAssistController.IsFocusAssistEnabled();
-		Tile("\uE706", L("夜间模式", "Night light"), () => nightAvailable, () => night, () =>
+		void Night()
 		{
-			if (NightLightService.Toggle() is bool n)
-				night = n;
-			else
-				Settings("ms-settings:nightlight");
-		}, "ms-settings:nightlight");
-		Tile("\uE708", L("专注助手", "Focus"), () => focusAvailable, () => focus, () =>
-		{
-			if (FocusAssistController.ToggleFocusAssist() is bool f)
-				focus = f;
-			else
-				Settings("ms-settings:quiethours");
-		}, "ms-settings:quiethours");
-		if (bar != null)
-			brightness.SetTargetMonitor(System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(slot.MidX, slot.MidY)).DeviceName);
-		void Meter(bool display)
-		{
-			var line = new DockPanel();
-			FrameworkElement symbol;
-			TraySpeakerGlyph? speaker = null;
-			if (display)
-			{
-				symbol = Glyph("\uE706");
-			}
-			else
-			{
-				speaker = new TraySpeakerGlyph(16, white, white);
-				symbol = speaker;
-			}
-			symbol.Width = 24;
-			symbol.Cursor = Cursors.Hand;
-			symbol.ToolTip = display ? L("显示设置", "Display settings") : L("静音或恢复", "Toggle mute");
-			symbol.MouseLeftButtonUp += (_, _) =>
-			{
-				if (display)
-					Settings("ms-settings:display");
-				else
-					audioService.QueueMuteToggle();
-			};
-			line.Children.Add(symbol);
-			var amount = Label("", 12, true);
-			amount.Width = 40;
-			amount.TextAlignment = TextAlignment.Right;
-			DockPanel.SetDock(amount, Dock.Right);
-			line.Children.Add(amount);
-			var s = new Slider
-			{
-				Template = SoundTemplate.Value,
-				Maximum = 100,
-				IsMoveToPointEnabled = true,
-				Margin = new Thickness(6, 0, 2, 0)
-			};
-			line.Children.Add(s);
-			bool updating = false;
-			void Sync()
-			{
-				if (s.IsMouseCaptureWithin)
-					return;
-				updating = true;
-				var light = brightness.Snapshot;
-				var vol = audioService.VolumeSnapshot;
-				s.IsEnabled = !display || light.Available;
-				s.Value = display ? light.Percent : vol.Level * 100;
-				if (!display)
-					speaker!.SetMuted(vol.Muted, !reduceMotion() && SystemParameters.ClientAreaAnimation);
-				amount.Text = s.IsEnabled ? Math.Round(s.Value) + "%" : "—";
-				updating = false;
-			}
-
-			s.ValueChanged += (_, _) =>
-			{
-				if (updating)
-					return;
-				amount.Text = Math.Round(s.Value) + "%";
-				if (display)
-					brightness.QueueBrightnessChange((int)Math.Round(s.Value));
-				else
-					audioService.QueueVolumeChange((float)s.Value / 100, true);
-			};
-			body.Children.Add(new Border { Child = line, Background = Ink("292F3C"), Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(0, 3, 0, 3), CornerRadius = new CornerRadius(14) });
-			refreshers.Add(Sync);
-			Sync();
+			if (NightLightService.Toggle() is bool n) night = n;
+			else Settings("ms-settings:nightlight");
 		}
-
-		Meter(true);
-		Meter(false);
-		var networkHeader = new DockPanel
+		void FocusMode()
 		{
-			Margin = new Thickness(0, 8, 0, 3)
-		};
-		var fold = Tap(L("收起", "Hide"), () =>
-		{
-			scroll.Visibility = scroll.IsVisible ? Visibility.Collapsed : Visibility.Visible;
-		});
-		scroll.IsVisibleChanged += (_, _) => ((TextBlock)fold.Child).Text = scroll.IsVisible ? L("收起", "Hide") : L("展开", "Show");
-		DockPanel.SetDock(fold, Dock.Right);
-		networkHeader.Children.Add(fold);
-		var status = Label(L("Wi-Fi 网络", "Wi-Fi networks"), 14, true);
-		networkHeader.Children.Add(status);
-		body.Children.Add(networkHeader);
-		scroll.Height = double.NaN;
-		scroll.MaxHeight = 195;
-		scroll.MinHeight = 38;
-		body.Children.Add(scroll);
-		void DrawNetworks(Glimbar.Rendering.WifiReading reading)
-		{
-			if (_trayCard != w)
-				return;
-			list.Children.Clear();
-			status.Text = L("Wi-Fi 网络", "Wi-Fi networks");
-			foreach (var n in reading.Networks.OrderByDescending(x => x.Connected).ThenByDescending(x => x.Signal))
-			{
-				var name = n.Name;
-				var row = new DockPanel();
-				var glyph = Glyph("\uE701");
-				glyph.ToolTip = L("信号强度 ", "Signal ") + n.Signal + "%";
-				glyph.Foreground = n.Connected ? Ink("90C6FF") : white;
-				row.Children.Add(glyph);
-				var info = Label(n.Connected ? L("已连接  ", "Connected  ") + n.Signal + "%" : n.Saved ? L("已保存", "Saved") : n.Secured ? L("加密", "Secured") : L("开放", "Open"), 11);
-				DockPanel.SetDock(info, Dock.Right);
-				row.Children.Add(info);
-				var label = Label(name, 13, true);
-				label.TextWrapping = TextWrapping.NoWrap;
-				label.TextTrimming = TextTrimming.CharacterEllipsis;
-				row.Children.Add(label);
-				var card = new Border
-				{
-					Child = row,
-					CornerRadius = new CornerRadius(12),
-					Margin = new Thickness(0, 2, 2, 2),
-					Padding = new Thickness(8),
-					Cursor = Cursors.Hand,
-					ToolTip = n.Connected ? L("断开连接", "Disconnect") : n.JoinsAtOnce ? L("连接", "Connect") : L("在 Windows 中输入密码", "Enter password in Windows")
-				};
-				var normal = Ink(n.Connected ? "243F61" : "292F3C");
-				card.Background = normal;
-				card.MouseEnter += (_, _) => card.Background = Ink("3A485E");
-				card.MouseLeave += (_, _) => card.Background = normal;
-				card.MouseLeftButtonUp += (_, e) =>
-				{
-					e.Handled = true;
-					if (!n.Connected && !n.JoinsAtOnce)
-					{
-						Settings("ms-availablenetworks:");
-						return;
-					}
-
-					if (n.Connected)
-					{
-						service.Disconnect();
-						info.Text = L("正在断开", "Disconnecting");
-					}
-					else
-					{
-						service.Connect(n);
-						info.Text = L("正在连接", "Connecting");
-					}
-				};
-				list.Children.Add(card);
-			}
-
-			if (list.Children.Count == 0)
-				list.Children.Add(Tap(reading.Access == Glimbar.Services.WifiAccess.Ready ? L("未发现网络 · 刷新", "No networks · Refresh") : L("打开网络设置", "Network settings"), () =>
-				{
-					if (reading.Access == Glimbar.Services.WifiAccess.Ready)
-						service.RequestScan();
-					else
-						Settings("ms-settings:network");
-				}));
+			if (FocusAssistController.ToggleFocusAssist() is bool f) focus = f;
+			else Settings("ms-settings:quiethours");
 		}
-
-		service.ReadingChanged += reading => w.Dispatcher.BeginInvoke(new Action(() => DrawNetworks(reading)));
-		service.ConnectionFailed += (_, _) => w.Dispatcher.BeginInvoke(new Action(() => status.Text = L("连接失败，请重试", "Connection failed")));
+		brightness.SetTargetMonitor(System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(slot.MidX, slot.MidY)).DeviceName);
+		var ui = ControlCenterControls(new CenterActions(Settings, devices.ToggleWifiPower, devices.ToggleBluetoothPower, Night, FocusMode,
+			audioService.QueueMuteToggle, brightness.QueueBrightnessChange, value => audioService.QueueVolumeChange(value / 100f, true),
+			devices.ChangeWifiConnection, () => devices.RefreshTrayWifi(force: true)));
+		Action? stopWifi = null;
+		Released += () => stopWifi?.Invoke();
 		bool? running = null;
 		int cycle = 0;
 		void UpdateControls()
@@ -308,31 +64,217 @@ internal sealed partial class TrayCardCoordinator
 				night = nightAvailable && NightLightService.IsEnabled();
 			}
 
-			foreach (var update in refreshers)
-				update();
+			ui.Update(new CenterState(devices.WifiAvailable ? devices.WifiOn : null,
+				devices.BluetoothAvailable ? devices.BluetoothOn : null, nightAvailable ? night : null,
+				focusAvailable ? focus : null, brightness.Snapshot, audioService.VolumeSnapshot),
+				!reduceMotion() && SystemParameters.ClientAreaAnimation);
 			bool scan = !devices.WifiAvailable || devices.WifiOn;
 			if (running != scan)
 			{
 				running = scan;
-				list.Children.Clear();
+				List.Children.Clear();
 				if (scan)
 				{
-					list.Children.Add(Label(L("正在查找网络…", "Finding networks…")));
-					service.StartMonitoring();
+					List.Children.Add(Label(L("正在查找网络…", "Finding networks…")));
+					stopWifi = devices.WatchTrayWifi(ui.Networks, () => ui.Status.Text = L("连接失败，请重试", "Connection failed"));
 				}
 				else
 				{
-					service.StopMonitoring();
-					list.Children.Add(Label(L("Wi-Fi 已关闭", "Wi-Fi is off")));
+					stopWifi?.Invoke();
+					stopWifi = null;
+					List.Children.Add(Label(L("Wi-Fi 已关闭", "Wi-Fi is off")));
 				}
 			}
-			else if (scan && cycle % 32 == 0)
-				service.RequestScan();
+			else if (scan) devices.RefreshTrayWifi();
 			cycle++;
 		}
 
 		UpdateControls();
 		timer.Tick += (_, _) => UpdateControls();
-		w.Closed += (_, _) => service.Dispose();
+	}
+
+	internal (Action<CenterState, bool> Update, Action<WifiReading> Networks, TextBlock Status) ControlCenterControls(CenterActions? actions)
+	{
+		var header = new DockPanel();
+		var gear = Tap(L("设置", "Settings"), () => actions?.Settings("ms-settings:"));
+		gear.ToolTip = L("设置", "Settings");
+		gear.Child = Icon(GlimbarIcon.Settings, 17, Theme.SecondaryTextBrush);
+		DockPanel.SetDock(gear, Dock.Right);
+		header.Children.Add(gear);
+		header.Children.Add(Label(L("控制中心", "Control Center"), 16, true));
+		Body.Children.Add(header);
+		var tiles = new UniformGrid
+		{
+			Columns = 2,
+			Margin = new Thickness(-3, 8, -3, 8)
+		};
+		Body.Children.Add(tiles);
+		Action<bool?> Tile(GlimbarIcon icon, string title, Action? toggle, string uri)
+		{
+			var box = new DockPanel();
+			var disc = new Border
+			{
+				Width = 32,
+				Height = 32,
+				CornerRadius = new CornerRadius(16),
+				Child = Icon(icon, 17),
+				Margin = new Thickness(0, 0, 5, 0)
+			};
+			box.Children.Add(disc);
+			var chevron = Tap(title, () => actions?.Settings(uri));
+			chevron.Child = Icon(GlimbarIcon.ChevronRight, 12, Theme.MutedTextBrush);
+			chevron.MinWidth = 16;
+			chevron.ToolTip = title + L("设置", " settings");
+			DockPanel.SetDock(chevron, Dock.Right);
+			box.Children.Add(chevron);
+			var labels = new StackPanel();
+			var desc = Label("", 11);
+			labels.Children.Add(Label(title, 12, true));
+			labels.Children.Add(desc);
+			box.Children.Add(labels);
+			var tile = new Border
+			{
+				Child = box,
+				CornerRadius = new CornerRadius(15),
+				Background = Theme.RowSubtleBackgroundBrush,
+				Margin = new Thickness(3),
+				Padding = new Thickness(8, 6, 4, 6)
+			};
+			tiles.Children.Add(tile);
+			bool? current = null;
+			BindAction(tile, title, () =>
+			{
+				if (current.HasValue) toggle?.Invoke();
+				else actions?.Settings(uri);
+			});
+			return value =>
+			{
+				current = value;
+				disc.Background = value == true ? Theme.HighlightBrush : Theme.RowHoverBackgroundBrush;
+				((System.Windows.Shapes.Shape)disc.Child).Fill = value == true ? _onAccent : Theme.PrimaryTextBrush;
+				desc.Text = value switch { true => L("已开启", "On"), false => L("已关闭", "Off"), null => L("前往设置", "Settings") };
+			};
+		}
+
+		var wifi = Tile(GlimbarIcon.Wifi, "Wi-Fi", actions?.Wifi, "ms-settings:network-wifi");
+		var bluetooth = Tile(GlimbarIcon.Bluetooth, L("蓝牙", "Bluetooth"), actions?.Bluetooth, "ms-settings:bluetooth");
+		var night = Tile(GlimbarIcon.Moon, L("夜间模式", "Night light"), actions?.Night, "ms-settings:nightlight");
+		var focus = Tile(GlimbarIcon.BellOff, L("专注助手", "Focus"), actions?.Focus, "ms-settings:quiethours");
+		Action<int, bool> Meter(string label, FrameworkElement icon, string actionName, Action click, Action<int>? change)
+		{
+			var line = new DockPanel();
+			var button = Tap(actionName, click);
+			button.Child = icon;
+			button.ToolTip = actionName;
+			line.Children.Add(button);
+			var amount = Label("", 12, true);
+			amount.Width = 42;
+			amount.TextAlignment = TextAlignment.Right;
+			DockPanel.SetDock(amount, Dock.Right);
+			line.Children.Add(amount);
+			var slider = MeterSlider(label);
+			slider.Margin = new Thickness(2, 0, 2, 0);
+			line.Children.Add(slider);
+			bool updating = false;
+			slider.ValueChanged += value =>
+			{
+				if (updating) return;
+				amount.Text = value + "%";
+				change?.Invoke(value);
+			};
+			Body.Children.Add(new Border { Child = line, Background = Theme.RowSubtleBackgroundBrush, Padding = new Thickness(5, 5, 8, 5), Margin = new Thickness(0, 3, 0, 3), CornerRadius = new CornerRadius(14) });
+			return (value, enabled) =>
+			{
+				if (slider.IsMouseCaptureWithin) return;
+				updating = true;
+				slider.IsEnabled = enabled;
+				slider.Value = value;
+				slider.Opacity = enabled ? 1 : .4;
+				amount.Text = enabled ? slider.Value + "%" : "—";
+				updating = false;
+			};
+		}
+		var speaker = new TraySpeakerGlyph(_controls, 17, Theme.PrimaryTextBrush, Theme.SecondaryTextBrush);
+		var brightness = Meter(L("亮度", "Brightness"), Icon(GlimbarIcon.Sun, 17), L("显示设置", "Display settings"), () => actions?.Settings("ms-settings:display"), actions?.SetBrightness);
+		var volume = Meter(L("音量", "Volume"), speaker, L("切换静音", "Toggle mute"), () => actions?.Mute(), actions?.SetVolume);
+		void Update(CenterState state, bool animate)
+		{
+			wifi(state.Wifi);
+			bluetooth(state.Bluetooth);
+			night(state.Night);
+			focus(state.Focus);
+			brightness(state.Brightness.Percent, state.Brightness.Available);
+			volume((int)Math.Round(state.Volume.Level * 100), true);
+			speaker.SetMuted(state.Volume.Muted, animate);
+		}
+		var networkHeader = new DockPanel
+		{
+			Margin = new Thickness(0, 8, 0, 3)
+		};
+		var fold = Tap(L("收起", "Hide"), () =>
+		{
+			Scroll.Visibility = Scroll.IsVisible ? Visibility.Collapsed : Visibility.Visible;
+		});
+		Scroll.IsVisibleChanged += (_, _) => ((TextBlock)fold.Child).Text = Scroll.IsVisible ? L("收起", "Hide") : L("展开", "Show");
+		DockPanel.SetDock(fold, Dock.Right);
+		networkHeader.Children.Add(fold);
+		var status = Label(L("Wi-Fi 网络", "Wi-Fi networks"), 14, true);
+		networkHeader.Children.Add(status);
+		Body.Children.Add(networkHeader);
+		Body.Children.Add(Scroll);
+		void DrawNetworks(WifiReading reading)
+		{
+			if (!Active)
+				return;
+			List.Children.Clear();
+			status.Text = L("Wi-Fi 网络", "Wi-Fi networks");
+			foreach (var n in reading.Networks.OrderByDescending(x => x.Connected).ThenByDescending(x => x.Signal))
+			{
+				var name = n.Name;
+				var row = new DockPanel();
+				var glyph = Icon(n.Signal < 34 ? GlimbarIcon.WifiLow : n.Signal < 67 ? GlimbarIcon.WifiHigh : GlimbarIcon.Wifi, 16, n.Connected ? Accent : Theme.PrimaryTextBrush);
+				glyph.Margin = new Thickness(0, 0, 6, 0);
+				glyph.ToolTip = L("信号强度 ", "Signal ") + n.Signal + "%";
+				row.Children.Add(glyph);
+				var info = Label(n.Connected ? L("已连接  ", "Connected  ") + n.Signal + "%" : n.Saved ? L("已保存", "Saved") : n.Secured ? L("加密", "Secured") : L("开放", "Open"), 11);
+				DockPanel.SetDock(info, Dock.Right);
+				row.Children.Add(info);
+				var label = Label(name, 13, true);
+				label.TextWrapping = TextWrapping.NoWrap;
+				label.TextTrimming = TextTrimming.CharacterEllipsis;
+				row.Children.Add(label);
+				var card = new Border
+				{
+					Child = row,
+					CornerRadius = new CornerRadius(12),
+					Margin = new Thickness(0, 2, 2, 2),
+					Padding = new Thickness(8),
+					ToolTip = n.Connected ? L("断开连接", "Disconnect") : n.JoinsAtOnce ? L("连接", "Connect") : L("在 Windows 中输入密码", "Enter password in Windows")
+				};
+				card.Background = n.Connected ? Theme.RowSelectedBackgroundBrush : Brushes.Transparent;
+				BindAction(card, name, () =>
+				{
+					if (!n.Connected && !n.JoinsAtOnce)
+					{
+						actions?.Settings("ms-availablenetworks:");
+						return;
+					}
+					actions?.Network(n);
+					info.Text = n.Connected ? L("正在断开", "Disconnecting") : L("正在连接", "Connecting");
+				});
+				List.Children.Add(card);
+			}
+
+			if (List.Children.Count == 0)
+				List.Children.Add(Tap(reading.Access == Glimbar.Services.WifiAccess.Ready ? L("未发现网络 · 刷新", "No networks · Refresh") : L("打开网络设置", "Network settings"), () =>
+				{
+					if (reading.Access == Glimbar.Services.WifiAccess.Ready)
+						actions?.Scan();
+					else
+						actions?.Settings("ms-settings:network");
+				}));
+		}
+
+		return (Update, DrawNetworks, status);
 	}
 }

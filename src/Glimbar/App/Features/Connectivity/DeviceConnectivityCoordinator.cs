@@ -23,6 +23,7 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 {
 	private readonly RuntimeSettingsStore _settingsStore;
 	private readonly WifiService _wifiService = new();
+	private const double WifiScanInterval = 12.07;
 	private BluetoothAudioRouter? _bluetoothAudioRouter;
 	private readonly HashSet<string> _manageInWindows = new(StringComparer.OrdinalIgnoreCase);
 	private BluetoothDeviceService _bluetoothDeviceService = new();
@@ -41,6 +42,8 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	private DisplayCoordinator _display = null!;
 	private Func<ControlListKind> _activeListKind = static () => ControlListKind.None;
 	private WifiReading _wifiReading = new(WifiAccess.Looking, Array.Empty<WifiNetwork>());
+	private event Action<WifiReading>? TrayWifiChanged;
+	private event Action? TrayWifiFailed;
 	private IReadOnlyList<PairedDevice> _pairedDevices = Array.Empty<PairedDevice>();
 	private PendingPair? _pair;
 	private double _nextWifiScanAt;
@@ -176,9 +179,46 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 			return;
 		}
 		_pair = new PendingPair(network.Name, network.Name, !network.Connected, _uptimeStopwatch.Elapsed.TotalSeconds + 20.3);
+		ChangeWifiConnection(network);
+		NotifyChanged();
+	}
+
+	internal void ChangeWifiConnection(WifiNetwork network)
+	{
 		if (network.Connected) _wifiService.Disconnect();
 		else _wifiService.Connect(network);
-		NotifyChanged();
+	}
+
+	// Both views observe the same WLAN client. A list can close or change kind
+	// while the other view is open without interrupting that view's subscription.
+	internal Action WatchTrayWifi(Action<WifiReading> changed, Action failed)
+	{
+		bool running = TrayWifiChanged != null || (_activeListKind() == ControlListKind.WiFi && WifiOn);
+		TrayWifiChanged += changed;
+		TrayWifiFailed += failed;
+		if (!running)
+		{
+			_nextWifiScanAt = _uptimeStopwatch.Elapsed.TotalSeconds + WifiScanInterval;
+			_wifiReading = new WifiReading(WifiAccess.Looking, []);
+		}
+		else if (_wifiReading.Access != WifiAccess.Looking) changed(_wifiReading);
+		_wifiService.StartMonitoring();
+		return () =>
+		{
+			TrayWifiChanged -= changed;
+			TrayWifiFailed -= failed;
+			if (!_disposed && TrayWifiChanged == null && (_activeListKind() != ControlListKind.WiFi || !WifiOn))
+				_wifiService.StopMonitoring();
+		};
+	}
+
+	internal void RefreshTrayWifi(bool force = false) => RefreshWifi(_uptimeStopwatch.Elapsed.TotalSeconds, force);
+
+	private void RefreshWifi(double nowSeconds, bool force = false)
+	{
+		if (!force && nowSeconds < _nextWifiScanAt) return;
+		_nextWifiScanAt = nowSeconds + WifiScanInterval;
+		_wifiService.RequestScan();
 	}
 
 	internal bool CanSwitch(PairedDevice device) => BluetoothOn && device.Switchable && !_manageInWindows.Contains(device.Key);
@@ -212,8 +252,11 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 
 	internal void ResetControlList(double nowSeconds)
 	{
-		_nextWifiScanAt = nowSeconds + 12.07;
-		_wifiReading = new WifiReading(WifiAccess.Looking, Array.Empty<WifiNetwork>());
+		if (TrayWifiChanged == null)
+		{
+			_nextWifiScanAt = nowSeconds + WifiScanInterval;
+			_wifiReading = new WifiReading(WifiAccess.Looking, []);
+		}
 		_pairedDevices = Array.Empty<PairedDevice>();
 		BluetoothSearching = true;
 		BluetoothListFailed = false;
@@ -222,7 +265,7 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	internal void CloseControlList()
 	{
 		_pair = null;
-		_wifiService.StopMonitoring();
+		if (TrayWifiChanged == null) _wifiService.StopMonitoring();
 		CloseBluetoothList();
 	}
 
@@ -238,7 +281,7 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	internal void SyncControlListWatch(ControlListKind kind)
 	{
 		if (kind == ControlListKind.WiFi && _wifiRadioController.IsOn) _wifiService.StartMonitoring();
-		else _wifiService.StopMonitoring();
+		else if (TrayWifiChanged == null) _wifiService.StopMonitoring();
 		if (kind == ControlListKind.Bluetooth)
 		{
 			if (!BluetoothOn) _pair = null;
@@ -250,11 +293,7 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 
 	internal bool Tick(double nowSeconds, ControlListKind kind)
 	{
-		if (kind == ControlListKind.WiFi && _wifiRadioController.IsOn && nowSeconds >= _nextWifiScanAt)
-		{
-			_nextWifiScanAt = nowSeconds + 12.07;
-			_wifiService.RequestScan();
-		}
+		if (kind == ControlListKind.WiFi && _wifiRadioController.IsOn) RefreshWifi(nowSeconds);
 		if (_pair is { } pending && nowSeconds >= pending.Until)
 		{
 			if (kind == ControlListKind.Bluetooth)
@@ -282,8 +321,11 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 
 	private void ApplyWifiReading(WifiReading reading)
 	{
-		if (_activeListKind() != ControlListKind.WiFi) return;
+		bool islandOpen = _activeListKind() == ControlListKind.WiFi;
+		if (!islandOpen && TrayWifiChanged == null) return;
 		_wifiReading = reading;
+		TrayWifiChanged?.Invoke(reading);
+		if (!islandOpen) return;
 		if (_pair is { } pending &&
 			reading.Networks.Any(network => network.Connected && network.Name == pending.Key) == pending.Connect)
 		{
@@ -295,6 +337,7 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	private void OnWifiConnectionFailed(string networkKey, string message) =>
 		_post(() =>
 		{
+			TrayWifiFailed?.Invoke();
 			if (_pair is { } pending && pending.Key == networkKey)
 			{
 				_pair = null;

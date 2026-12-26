@@ -101,6 +101,9 @@ internal sealed class AudioCoordinator : IDisposable
 	}
 
 	internal VolumeSnapshot VolumeSnapshot => _audioOutputService.VolumeSnapshot;
+	internal IReadOnlyList<AudioOutput> Outputs => _currentAudioOutputs;
+	internal event Action<IReadOnlyList<AudioOutput>>? OutputsChanged;
+	internal void RequestOutputList() => _nextAudioRefreshAt = 0;
 	internal IReadOnlyList<AppVolume> AppVolumes { get; private set; } = [];
 	internal IReadOnlyList<AppVolume> AppBadgeSources { get; private set; } = [];
 	internal bool AppVolumeEnabled => _settingsStore.Current.AppVolumeEnabled;
@@ -225,7 +228,7 @@ internal sealed class AudioCoordinator : IDisposable
 			_redraw.Request();
 		if (_devicePickerState.Kind != DevicePickerKind.None && !_panelState.IsVisible(_devicePickerCardPanel))
 			_devicePickerState = DevicePickerState.Empty;
-		if ((callOpen || (controlsOpen && controlsHasAudioSelector)) && nowSeconds >= _nextAudioRefreshAt)
+		if ((callOpen || (controlsOpen && controlsHasAudioSelector) || OutputsChanged != null) && nowSeconds >= _nextAudioRefreshAt)
 		{
 			_nextAudioRefreshAt = nowSeconds + 5;
 			RefreshAudioOutputs();
@@ -457,6 +460,7 @@ internal sealed class AudioCoordinator : IDisposable
 			picker.Devices = _devicePickerState.Kind == DevicePickerKind.Output ? outputs : inputs;
 			_devicePickerState = picker;
 		}
+		OutputsChanged?.Invoke(outputs);
 		_redraw.Request();
 	}
 

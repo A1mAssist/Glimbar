@@ -80,9 +80,11 @@ internal sealed partial class ThemeService
 	internal ToggleTheme ToggleTheme => _toggleTheme;
 	internal CompactSliderTheme CompactSliderTheme => _compactSliderTheme;
 
-	internal void ApplyThemeSettings(AppSettings settings)
+	internal void ApplyThemeSettings(AppSettings settings) =>
+		ApplyThemePalette(ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom), settings);
+
+	internal void ApplyThemePalette(ThemePalette palette, AppSettings? settings = null)
 	{
-		ThemePalette palette = ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom);
 		ApplyThemePalette(palette.LightSurface);
 		_windowSurfaceBrush = CreateArgbBrush(palette.Pill.Red, palette.Pill.Green, palette.Pill.Blue, byte.MaxValue);
 		_glassBackgroundBrush = CreateArgbBrush(palette.Pill.Red, palette.Pill.Green, palette.Pill.Blue, 242);
@@ -96,8 +98,8 @@ internal sealed partial class ThemeService
 		_toggleOnTextBrush = CreateRgbBrush(accentPalette.HoverText.R, accentPalette.HoverText.G, accentPalette.HoverText.B);
 		_accentTextBrush = CreateRgbBrush(accentPalette.AsText.R, accentPalette.AsText.G, accentPalette.AsText.B);
 		ApplyAccentColor(Color.FromRgb(palette.Accent.Red, palette.Accent.Green, palette.Accent.Blue));
-		_uiScale = SettingValueCoercion.CoerceSpeed(settings.WindowTextSize, AccessibilitySettings.GetTextScalePercent());
-		bool highContrast = SettingValueCoercion.CoerceBool(settings.HigherContrast, AccessibilitySettings.IsHighContrastEnabled());
+		_uiScale = SettingValueCoercion.CoerceSpeed(settings?.WindowTextSize ?? 0, AccessibilitySettings.GetTextScalePercent());
+		bool highContrast = SettingValueCoercion.CoerceBool(settings?.HigherContrast, AccessibilitySettings.IsHighContrastEnabled());
 		_mutedTextBrush = palette.LightSurface
 			? (highContrast ? CreateRgbBrush(62, 61, 58) : CreateRgbBrush(95, 93, 88))
 			: (highContrast ? CreateRgbBrush(210, 208, 201) : CreateRgbBrush(153, 150, 143));
