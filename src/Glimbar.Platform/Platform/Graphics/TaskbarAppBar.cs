@@ -28,6 +28,7 @@ internal sealed class TaskbarAppBar : IDisposable
 	private const uint AppBarSetPosition = 3;
 
 	private const uint AppBarEdgeLeft = 0;
+	private const uint AppBarEdgeTop = 1;
 	private const uint AppBarEdgeRight = 2;
 	private const uint AppBarEdgeBottom = 3;
 
@@ -37,6 +38,7 @@ internal sealed class TaskbarAppBar : IDisposable
 
 	private bool _registered;
 	private volatile bool _enabled;
+	private NativeRect _reservedTop;
 
 	public uint CallbackMessageId { get; } = Win32NativeApi.RegisterWindowMessage("Glimbar.TaskbarAppBar");
 
@@ -74,6 +76,9 @@ internal sealed class TaskbarAppBar : IDisposable
 			case IslandSide.Left:
 				rect.Right = rect.Left + thickness;
 				break;
+			case IslandSide.Top:
+				rect.Bottom = rect.Top + thickness;
+				break;
 			case IslandSide.Right:
 				rect.Left = rect.Right - thickness;
 				break;
@@ -85,12 +90,13 @@ internal sealed class TaskbarAppBar : IDisposable
 		return rect;
 	}
 
-	private TaskbarAppBarData BuildPositionData(NativeRect rect, int thickness, IslandSide side)
+	internal TaskbarAppBarData BuildPositionData(NativeRect rect, int thickness, IslandSide side)
 	{
 		TaskbarAppBarData data = CreateAppBarData();
 		data.Edge = side switch
 		{
 			IslandSide.Left => AppBarEdgeLeft,
+			IslandSide.Top => AppBarEdgeTop,
 			IslandSide.Right => AppBarEdgeRight,
 			_ => AppBarEdgeBottom
 		};
@@ -113,7 +119,16 @@ internal sealed class TaskbarAppBar : IDisposable
 
 		SHAppBarMessage(AppBarQueryPosition, ref data);
 		data.Bounds = GetAppBarBounds(data.Bounds, thickness, side);
+		// A Dock resize also notifies the menu bar. Don't send SETPOS straight back to the Dock.
+		if (side == IslandSide.Top && _reservedTop.Equals(data.Bounds))
+		{
+			var monitor = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+			if (Win32NativeApi.GetMonitorInfo(Win32NativeApi.MonitorFromWindow(_taskbarHwnd, 2u), ref monitor)
+				&& monitor.WorkArea.Top >= data.Bounds.Bottom)
+				return data.Bounds;
+		}
 		SHAppBarMessage(AppBarSetPosition, ref data);
+		_reservedTop = side == IslandSide.Top && _registered ? data.Bounds : default;
 		return data.Bounds;
 	}
 
@@ -135,6 +150,7 @@ internal sealed class TaskbarAppBar : IDisposable
 			TaskbarAppBarData registrationData = CreateAppBarData();
 			SHAppBarMessage(AppBarRemove, ref registrationData);
 			_registered = false;
+			_reservedTop = default;
 		}, true, 500);
 	}
 
