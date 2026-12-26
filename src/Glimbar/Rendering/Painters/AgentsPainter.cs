@@ -82,6 +82,36 @@ internal sealed partial class AgentsPainter(IIslandPaintContext context) : Islan
 		_ => GetForegroundColor().WithAlpha((byte)(102f * opacity)),
 	};
 
+	private const float PillTitleLimit = 110f, PillTitleGap = 7f, PillAvatarGap = 8f, PillStatusMinimum = 25f;
+	private const float PillRightInset = 14f, PillTimeGap = 8f, PillDotStep = 9f, PillDotGap = 4f;
+	private const int PillDotLimit = 4;
+
+	private static string PillTitle(AgentSession lead) => lead.Project.Length > 0 ? lead.Project : GetAgentDisplayName(lead);
+
+	private static bool ShowsPillDot(AgentSession session, AgentSession lead) => !ReferenceEquals(session, lead) &&
+		session.State is AgentState.Working or AgentState.Waiting or AgentState.Error;
+
+	internal static float MeasurePillWidth(IIslandPaintContext context, AgentSessionCollection board, DateTimeOffset now)
+	{
+		IslandMetrics metrics = context.Metrics;
+		if (board.Lead is not { } lead) return metrics.AgentPillWidth;
+		int others = 0;
+		for (int i = 0; i < board.Sessions.Count; i++)
+			if (ShowsPillDot(board.Sessions[i], lead)) others++;
+		float dots = others == 0 ? 0 : PillDotGap + Math.Min(others, PillDotLimit) * PillDotStep;
+		if (others > PillDotLimit)
+			dots += context.MeasureTextWidth(context.MonoCaptionFont, "+" + (others - PillDotLimit)) + PillDotGap;
+		// Reserve both digits so crossing 9s or 59s doesn't resize the island.
+		string clock = (now - lead.Since).TotalHours switch { < 1 => "00s", < 10 => "0h 00m", _ => "00h 00m" };
+		string title = context.EllipsizeText(PillTitle(lead), context.CaptionFont, PillTitleLimit);
+		string status = context.EllipsizeText(GetAgentStatusText(lead), context.CaptionFont, metrics.AgentPillWidth);
+		float width = metrics.AgentPillArtInset + metrics.AgentPillArtSize + PillAvatarGap
+			+ context.MeasureTextWidth(context.CaptionFont, title) + PillTitleGap
+			+ MathF.Max(PillStatusMinimum, context.MeasureTextWidth(context.CaptionFont, status)) + dots
+			+ PillTimeGap + context.MeasureTextWidth(context.MonoCaptionFont, clock) + PillRightInset;
+		return MathF.Min(metrics.AgentPillWidth, MathF.Max(metrics.IdleWidth, MathF.Ceiling(width)));
+	}
+
 	internal void DrawAgentPill(SKCanvas canvas, SKRect rect, float opacity, PanelContent content, double nowSeconds)
 	{
 		AgentsPanelState panel = content.Agents;
@@ -92,39 +122,36 @@ internal sealed partial class AgentsPainter(IIslandPaintContext context) : Islan
 		float avatarSize = _metrics.AgentPillArtSize;
 		SKRect avatar = SKRect.Create(rect.Left + _metrics.AgentPillArtInset, midY - avatarSize / 2f, avatarSize, avatarSize);
 		DrawAgentAvatar(canvas, avatar, lead, false, opacity, false);
-		float contentRight = rect.Right - 14f;
+		float contentRight = rect.Right - PillRightInset;
 		string elapsed = FormatShortDuration(panel.Now - lead.Since);
 		_textPaint.Color = GetMutedTextColor(153, opacity);
 		DrawText(canvas, elapsed, contentRight, midY + 4f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
-		contentRight -= MeasureTextWidth(_monoCaptionFont, elapsed) + 8f;
+		contentRight -= MeasureTextWidth(_monoCaptionFont, elapsed) + PillTimeGap;
 		int otherActiveCount = 0;
 		foreach (AgentSession session in panel.Ordered)
 		{
-			bool showActivity = !ReferenceEquals(session, lead) &&
-				session.State is AgentState.Working or AgentState.Waiting or AgentState.Error;
-			if (showActivity && ++otherActiveCount <= 4)
+			if (ShowsPillDot(session, lead) && ++otherActiveCount <= PillDotLimit)
 			{
 				_fillPaint.Color = GetAgentStateColor(session.State, opacity);
 				canvas.DrawCircle(contentRight - 3f, midY, 3f, _fillPaint);
-				contentRight -= 9f;
+				contentRight -= PillDotStep;
 			}
 		}
-		if (otherActiveCount > 4)
+		if (otherActiveCount > PillDotLimit)
 		{
-			string overflowLabel = "+" + (otherActiveCount - 4);
+			string overflowLabel = "+" + (otherActiveCount - PillDotLimit);
 			_textPaint.Color = GetMutedTextColor(128, opacity);
 			DrawText(canvas, overflowLabel, contentRight, midY + 4f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
-			contentRight -= MeasureTextWidth(_monoCaptionFont, overflowLabel) + 4f;
+			contentRight -= MeasureTextWidth(_monoCaptionFont, overflowLabel) + PillDotGap;
 		}
 		if (otherActiveCount > 0)
-			contentRight -= 4f;
-		float textLeft = avatar.Right + 8f;
-		string title = lead.Project.Length > 0 ? lead.Project : GetAgentDisplayName(lead);
+			contentRight -= PillDotGap;
+		float textLeft = avatar.Right + PillAvatarGap;
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
-		string visibleTitle = EllipsizeText(title, _captionFont, MathF.Min(110f, contentRight - textLeft));
+		string visibleTitle = EllipsizeText(PillTitle(lead), _captionFont, MathF.Min(PillTitleLimit, contentRight - textLeft));
 		DrawText(canvas, visibleTitle, textLeft, midY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
-		textLeft += MeasureTextWidth(_captionFont, visibleTitle) + 7f;
-		if (contentRight - textLeft > 24f)
+		textLeft += MeasureTextWidth(_captionFont, visibleTitle) + PillTitleGap;
+		if (contentRight - textLeft >= PillStatusMinimum)
 		{
 			_textPaint.Color = lead.State == AgentState.Waiting
 				? AdaptAgentColorToTheme(IslandPaintColors.WaitingAmber, 0f).WithAlpha((byte)(255f * opacity))

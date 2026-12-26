@@ -17,6 +17,7 @@ using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
+using Glimbar.Rendering.Painters;
 using Glimbar.Scene;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
@@ -104,6 +105,8 @@ internal sealed class AgentsCoordinator : IDisposable
 	}
 
 	internal bool HasNonIdleAgentSession() => _settingsStore.Current.AgentsEnabled && IsAgentPillActive(_agentSessions);
+
+	internal float MeasurePillWidth(IslandRenderer renderer) => AgentsPainter.MeasurePillWidth(renderer, _agentSessions, DateTimeOffset.Now);
 
 	// The pill follows the lead session. The list also accounts for unread completions.
 	internal static bool IsAgentPillActive(AgentSessionCollection sessions) =>

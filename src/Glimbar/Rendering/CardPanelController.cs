@@ -99,6 +99,8 @@ public sealed class CardPanelController
 	private bool _liveCall;
 	private bool _liveRecording;
 	private bool _liveAgent;
+	private float? _compactAgentWidth;
+	private (float Width, double Since) _agentWidthRequest;
 	private bool _liveExport;
 	private bool _liveDownload;
 
@@ -344,12 +346,27 @@ public sealed class CardPanelController
 		return true;
 	}
 
+	internal bool SetCompactAgentWidth(float width, double nowSeconds)
+	{
+		if (_agentWidthRequest.Width != width) _agentWidthRequest = (width, nowSeconds);
+		if (_compactAgentWidth == width) return false;
+		bool visible = Mode == IslandMode.Compact && PrimaryActivity == IslandActivity.Agent && !_sidePlacement;
+		// Grow immediately; a short gap between tools or sessions shouldn't squeeze the pill twice.
+		if (visible && !ReduceMotion && width < _compactAgentWidth && nowSeconds - _agentWidthRequest.Since < 0.25)
+			return false;
+		_compactAgentWidth = width;
+		if (visible) ApplyCompactBoundsTarget();
+		return visible;
+	}
+
 	private void ApplyCompactBoundsTarget()
 	{
 		SpringVector target = GetCompactSpringVector();
 		if (_panelBoundsSpring.Target == target) return;
 		_panelBoundsSpring.SetTarget(target);
-		if (_titleInPill)
+		if (PrimaryActivity == IslandActivity.Agent && ReduceMotion)
+			_panelBoundsSpring.SnapX(target.X);
+		else if (PrimaryActivity == IslandActivity.Media && _titleInPill)
 		{
 			// The hug width is the label's measured width, not a transition: take it at once
 			// so a new title and artist show on the same frame instead of waiting for the
@@ -1021,7 +1038,8 @@ public sealed class CardPanelController
 
 	private SpringVector GetCompactSpringVector()
 	{
-		return CardPanelSpringTargets.Compact(_metrics, _sidePlacement, HasMediaSession, PrimaryActivity, _titleInPill, _compactMediaTitleWidth);
+		return CardPanelSpringTargets.Compact(_metrics, _sidePlacement, HasMediaSession, PrimaryActivity,
+			_titleInPill, _compactMediaTitleWidth, _compactAgentWidth);
 	}
 
 	private void ResetCompactArtAnimators()

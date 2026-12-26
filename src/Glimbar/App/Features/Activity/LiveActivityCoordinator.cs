@@ -113,6 +113,9 @@ internal sealed class LiveActivityCoordinator
 		for (int i = 0; i < _islandWindows.Count; i++)
 		{
 			var islandWindow = _islandWindows[i];
+			if (agentActive && maintenanceDue && !islandWindow.PanelController.IsSidePlacement &&
+				islandWindow.PanelController.SetCompactAgentWidth(_agents.MeasurePillWidth(islandWindow.Renderer), nowSeconds))
+				islandWindow.NeedsRedraw = true;
 			if (islandWindow.PanelController.SetLiveActivities(callActive, recordingActive, agentActive, exportActive, downloadActive, prioritizeCall))
 				islandWindow.NeedsRedraw = true;
 		}
