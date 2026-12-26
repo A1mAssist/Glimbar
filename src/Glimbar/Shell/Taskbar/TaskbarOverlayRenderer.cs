@@ -21,7 +21,15 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 
 	public bool IsIslandStyle { get; set; }
 	public bool UseCpuChroma { get; set; }
-	public ThemePalette Theme { get; set; } = ThemePalette.Resolve("black", "white");
+	public ThemePalette Theme
+	{
+		get;
+		set
+		{
+			if (field != value) ResetBackdrop();
+			field = value;
+		}
+	} = ThemePalette.Resolve("black", "white");
 	public SKPointI ScreenOrigin { get; set; }
 	public IslandSide Edge { get; set; } = IslandSide.Bottom;
 	public float BarLength { get; set; }

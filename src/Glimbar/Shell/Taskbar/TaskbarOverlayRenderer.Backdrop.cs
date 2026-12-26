@@ -27,7 +27,7 @@ public sealed partial class TaskbarOverlayRenderer
 	private readonly record struct BackdropShaderKey(
 		bool Chroma, nint Context, SKRect Bounds, SKRect BasePixels, float Radius, float Scale, float Flare,
 		float EdgePosition, IslandSide Side, float Rim, SKColor Pill, string? FinishKey, float Light, float Hold,
-		long ImageId, SKPointI ImageOrigin, float ImageScale, float Luminance, SKPointI WindowOrigin, long TimeBucket);
+		long ImageId, SKPointI ImageOrigin, float ImageScale, float Luminance, float Tint, SKPointI WindowOrigin, long TimeBucket);
 
 	private float GetCornerRadius(SKRect bar)
 	{
@@ -95,6 +95,19 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private void DrawBackdrop(SKCanvas canvas, SKPath outline, SKRect raisedBar, SKRect bar)
 	{
+		if (Theme.Acrylic)
+		{
+			if (!NativeGlassBackdrop && Backdrop is { } captured)
+			{
+				using var restore = new CanvasState(canvas);
+				canvas.ClipPath(outline, SKClipOperation.Intersect, antialias: true);
+				canvas.ResetMatrix();
+				LiquidGlassShader.DrawCapturedAcrylic(canvas, captured, ScreenOrigin, Theme.Pill);
+			}
+			else
+				canvas.DrawPath(outline, Fill(Theme.Pill));
+			return;
+		}
 		if (NativeGlassBackdrop && Theme.Glass)
 		{
 			SKMatrix nativeTransform = canvas.TotalMatrix;
@@ -264,7 +277,7 @@ public sealed partial class TaskbarOverlayRenderer
 			bounds, basePixels, radius, scale, flare, edgePosition, side, rim, Theme.Pill,
 			finish?.Key, finish?.Light ?? 0f, finish?.Hold ?? 0f,
 			backdrop?.Image.UniqueId ?? 0L, backdrop?.Origin ?? default, backdrop?.Scale ?? 0f,
-			backdrop?.Luminance ?? 0f, ScreenOrigin, timeBucket);
+			backdrop?.Luminance ?? 0f, backdrop is null ? 0f : DisplayColorFilter.BlurLook.Tint, ScreenOrigin, timeBucket);
 		if (_backdropShader is not null && _backdropShaderKey == key)
 		{
 			return _backdropShader;
@@ -274,6 +287,14 @@ public sealed partial class TaskbarOverlayRenderer
 		_backdropShader = shader;
 		_backdropShaderKey = key;
 		return shader;
+	}
+
+	internal void ResetBackdrop()
+	{
+		DisposeStaticFrame();
+		DisposeBackdropShader();
+		_nativeGlass.Reset();
+		_chromaCpu.Dispose();
 	}
 
 	private void DisposeBackdropShader()

@@ -241,11 +241,13 @@ internal sealed class PerformanceDiagnosticsCoordinator
 		double motionStepInterval = GetMotionFrameStepIntervalSeconds(onBattery, playingWallpaperFrameRate);
 		bool cardShowing = false;
 		bool atRest = true;
+		bool captureChanged = false;
 		bool backdropChanged = !_budgetInitialized || _budgetBackdropFrozen is null || _budgetBackdropFrozen.Length != _islandWindows.Count;
 		bool hasPrimaryOverlay = _taskbarOverlays.PrimaryOverlay is not null;
 		for (int index = 0; index < _islandWindows.Count; index++)
 		{
 			IslandWindow window = _islandWindows[index];
+			captureChanged |= window.GlassCaptureWanted != captureGlass;
 			bool flyoutOnMonitor = hasPrimaryOverlay && _taskbarFlyouts.IsFlyoutOnMonitor(window.Monitor.Bounds);
 			if (_budgetBackdropFrozen is null || index >= _budgetBackdropFrozen.Length || _budgetBackdropFrozen[index] != flyoutOnMonitor)
 				backdropChanged = true;
@@ -255,7 +257,7 @@ internal sealed class PerformanceDiagnosticsCoordinator
 				atRest = false;
 		}
 
-		bool glassInputsChanged = !_budgetInitialized || !ReferenceEquals(_budgetSettings, settings)
+		bool glassInputsChanged = !_budgetInitialized || captureChanged || !ReferenceEquals(_budgetSettings, settings)
 			|| _budgetCaptureGlass != captureGlass || _budgetFreezeGlass != freezeGlass
 			|| _budgetOnBattery != onBattery || _budgetWallpaperFrameRate != playingWallpaperFrameRate
 			|| _budgetMotionStepInterval != motionStepInterval;

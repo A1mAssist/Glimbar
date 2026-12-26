@@ -493,8 +493,6 @@ internal sealed class FrameLoopCoordinator
 			window.PanelController.SetShelfRowCount(shelfRows);
 			_display.UpdateIslandPlacement(window, windowDragged, _onboarding.TourActive);
 			window.SettlePresentation();
-			if (!window.IsHidden)
-				window.RetryGlassCaptureIfDue();
 			bool topmostCheck = !window.IsHidden && window.ConsumeTopmostCheckRequest();
 			if (!window.IsHidden && !window.IsSnapSuppressed)
 			{
@@ -509,6 +507,7 @@ internal sealed class FrameLoopCoordinator
 						_onboarding.MarkCardOpenedDuringOnboarding();
 				}
 			}
+			window.RefreshGlassCaptureState();
 			diagnostics.WorkPhase(3);
 		}
 		UpdatePointerWakeRegions();

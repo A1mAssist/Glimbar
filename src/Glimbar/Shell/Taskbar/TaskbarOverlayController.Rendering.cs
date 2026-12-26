@@ -10,6 +10,7 @@ using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Core.Taskbar;
 using Glimbar.Platform.Graphics;
+using Glimbar.Rendering;
 using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
@@ -52,7 +53,7 @@ internal sealed partial class TaskbarOverlayController
 
 	private void EnsureGlassBackdropMode()
 	{
-		bool wants = GlassBackdropUnderlay.IsSupported && ThemePalette.UsesGlassBlur(_taskbarRenderer.Theme.Name) && _overlayWindow.Handle != 0;
+		bool wants = GlassBackdropUnderlay.IsSupported && _taskbarRenderer.Theme.Glass && _overlayWindow.Handle != 0;
 		if (wants && _glassUnderlay == null)
 		{
 			_glassUnderlay = GlassBackdropUnderlay.TryCreate(_overlayWindow.Handle);
@@ -115,7 +116,6 @@ internal sealed partial class TaskbarOverlayController
 		};
 	}
 
-#pragma warning disable CS0618 // Reusing the outline path avoids allocating on every reveal frame.
 	private void UpdateGlassUnderlayShape()
 	{
 		if (_glassUnderlay == null)
@@ -127,14 +127,11 @@ internal sealed partial class TaskbarOverlayController
 		}
 		var (dx, dy) = GetGlassRevealOffset();
 		SKMatrix matrix = GetGlassPixelMatrix(dx, dy);
-		_glassOutlinePath.Reset();
-		_glassOutlinePath.AddPath(outline);
-		_glassOutlinePath.Transform(in matrix);
+		outline.Transform(in matrix, _glassOutlinePath);
 		Span<GlassBackdropShape> shape = stackalloc GlassBackdropShape[1];
-		shape[0] = GlassBackdropShape.RoundedRect(new SKRect(0f, 0f, GetWindowWidthPixels(), GetWindowHeightPixels()), 0f);
+		shape[0] = GlassBackdropShape.RoundedRect(_glassOutlinePath.Bounds, 0f);
 		_glassUnderlay.UpdateShapes(shape, _glassOutlinePath);
 	}
-#pragma warning restore CS0618
 
 	public void SetBackdropFrozen(bool frozen)
 	{
@@ -150,10 +147,12 @@ internal sealed partial class TaskbarOverlayController
 
 	public void UpdateBackdropCapture(bool enabled, double targetFps, string motionProfile = "", bool onBattery = false)
 	{
+		enabled &= _taskbarRenderer.Theme.Glass;
 		if (enabled && _backdropCapture == null)
 		{
 			ScreenCaptureService capture = new ScreenCaptureService(_windowLeft, _windowTop, GetWindowWidthPixels(), GetWindowHeightPixels());
-			capture.UseVolumeBasedBlur = true;
+			capture.BlurSigma = LiquidGlassShader.AcrylicBlurSigma;
+			capture.BlurScale = LiquidGlassShader.AcrylicBlurScale;
 			capture.SetPaused(!IsVisibleOrRevealing());
 			capture.FreezeBackdrop = _freezeBackdrop;
 			_backdropCapture = capture;
@@ -169,8 +168,9 @@ internal sealed partial class TaskbarOverlayController
 		}
 		if (_backdropCapture != null)
 		{
-			_backdropCapture.TargetFps = PerformanceBudget.ClampFrameInterval(targetFps, IsCaptureIdle(), motionProfile, onBattery);
+			_backdropCapture.UseVolumeBasedBlur = !_taskbarRenderer.Theme.Acrylic;
 			_backdropCapture.SetCrop(GetBackdropCrop());
+			_backdropCapture.TargetFps = PerformanceBudget.ClampFrameInterval(targetFps, IsCaptureIdle(), motionProfile, onBattery);
 		}
 	}
 
@@ -195,10 +195,17 @@ internal sealed partial class TaskbarOverlayController
 		{
 			return null;
 		}
-		SKRect bounds = GetBarBounds();
-		int blurPadding = (int)MathF.Ceiling(3f * DisplayColorFilter.BlurLook.Sigma);
-		SKRectI crop = ToScreenBounds(new SKRect((int)(bounds.Left * RenderScale), (int)(bounds.Top * RenderScale), (int)MathF.Ceiling(bounds.Right * RenderScale), _overlayDepthPixels));
-		return RectClip.ExpandAndClip((Left: crop.Left, Top: crop.Top, Right: crop.Right, Bottom: crop.Bottom), (X: _windowLeft, Y: _windowTop, W: GetWindowWidthPixels(), H: GetWindowHeightPixels()), (int)MathF.Ceiling(BackdropPaddingDip * RenderScale) + blurPadding, blurPadding + 2);
+		// Size in bar coordinates before rotating. Reserve one stable envelope for the entire hover/drag.
+		SKRect bounds = TaskbarOverlayRenderer.GetBarBounds(GetLayoutWidth(), GetLayoutHeight(), _slotAnimation.Width, RenderScale, _islandPadding);
+		bool magnifying = _swellAmount > SwellThreshold || _pinDrag != null || _dragSettleKey != null;
+		float reserve = magnifying ? TaskbarLayoutMetrics.BaseInfluenceRadius : 0f;
+		float padding = BackdropPaddingDip + reserve;
+		float sigma = _taskbarRenderer.Theme.Acrylic ? LiquidGlassShader.AcrylicBlurSigma : DisplayColorFilter.BlurLook.Sigma;
+		int blurPadding = (int)MathF.Ceiling(3f * sigma) + 2;
+		SKRectI crop = ToScreenBounds(new SKRect((bounds.Left - padding) * RenderScale,
+			(bounds.Top - BackdropPaddingDip) * RenderScale, (bounds.Right + padding) * RenderScale, _overlayDepthPixels));
+		return RectClip.ExpandAndClip((crop.Left, crop.Top, crop.Right, crop.Bottom),
+			(_windowLeft, _windowTop, GetWindowWidthPixels(), GetWindowHeightPixels()), blurPadding, blurPadding);
 	}
 
 	private void SaveGlassBackdrop(GlassBackdrop? backdrop)

@@ -18,8 +18,6 @@ internal sealed partial class IslandWindow
 	private GlassBackdropUnderlay? _glassUnderlay;
 	private readonly SKPath _glassRegionPath = new();
 	private ScreenCaptureService? _glassCapture;
-	private (int X, int Y, int W, int H)? _glassCrop;
-	private bool _glassCropSet;
 	private long _glassCaptureRetryAtMs;
 	private int _glassCaptureFailures;
 	private bool _glassCaptureWanted;
@@ -39,6 +37,7 @@ internal sealed partial class IslandWindow
 	public int DeviceRecoveryAttempts { get; private set; }
 	public bool HasUnexpectedDeviceError => DeviceRecoveryAttempts > 0 && !StallRescuePolicy.IsRescueException(_lastDeviceError);
 	public bool HasGlassCapture => _glassCapture != null;
+	internal bool GlassCaptureWanted => _glassCaptureWanted;
 	public CapturedFrame AcquireBackdropFrame() => _glassCapture?.AcquireFrame() ?? default;
 	public void SetBackdropSuspended(bool suspended)
 	{
@@ -47,15 +46,6 @@ internal sealed partial class IslandWindow
 		_suspendBackdrop = suspended;
 		RefreshGlassCaptureState();
 	}
-
-	private void RefreshGlassCaptureState()
-	{
-		if (_glassCaptureWanted)
-			UpdateGlassCapture(true, _glassCaptureTargetFps, _glassCapturePaused, _glassCaptureProfile, _glassCaptureOnBattery);
-	}
-
-	private static SKRect ToGlassPixels(SKRect bounds, float scale) =>
-		new(bounds.Left * scale, bounds.Top * scale, bounds.Right * scale, bounds.Bottom * scale);
 
 	private void EnsureGlassBackdropMode()
 	{
@@ -131,9 +121,9 @@ internal sealed partial class IslandWindow
 			{
 				_glassCapture.Dispose();
 				_glassCapture = null;
-				_glassCrop = null;
-				_glassCropSet = false;
+				_useFullBackdropUntilMs = 0;
 				Renderer.IslandBackdrop = null;
+				Renderer.ResetGlassSurfaceShader();
 				NeedsRedraw = true;
 			}
 			return;
@@ -143,9 +133,24 @@ internal sealed partial class IslandWindow
 		_glassCapturePaused = paused;
 		_glassCaptureProfile = profile;
 		_glassCaptureOnBattery = onBattery;
+		RefreshGlassCaptureState();
+	}
+
+	// Opening, hovering and settling are per-window events, independent of the global power budget.
+	internal void RefreshGlassCaptureState()
+	{
+		if (!_glassCaptureWanted) return;
+		long now = Environment.TickCount64;
+		var (paused, crop) = GetCaptureState(PanelController.Mode, PanelController.IsAnimating,
+			_glassCapturePaused || IsHidden || _suspendBackdrop, _pointerOnSurface || IsOpen || Renderer.NeedsRedraw,
+			now, ref _useFullBackdropUntilMs);
+		if (paused)
+		{
+			_glassCapture?.SetPaused(true);
+			return;
+		}
 		if (_glassCapture == null)
 		{
-			long now = Environment.TickCount64;
 			if (Overlay.Handle == 0 || now < _glassCaptureRetryAtMs)
 				return;
 			try
@@ -155,8 +160,6 @@ internal sealed partial class IslandWindow
 					UseVolumeBasedBlur = true,
 					FreezeBackdrop = _freezeBackdrop
 				};
-				_glassCrop = null;
-				_glassCropSet = false;
 				_glassCapture.BackdropChanged += RequestFrame;
 				_glassCaptureFailures = 0;
 				NeedsRedraw = true;
@@ -172,24 +175,10 @@ internal sealed partial class IslandWindow
 			}
 		}
 
-		bool crop = CanCropBackdrop();
-		bool hidden = PanelController.Mode == IslandMode.Hidden && !PanelController.IsAnimating;
-		_glassCapture.TargetFps = PerformanceBudget.ClampFrameInterval(targetFps, crop, profile, onBattery, PanelController.Mode == IslandMode.Slim);
-		_glassCapture.SetPaused(paused || IsHidden || _suspendBackdrop || hidden);
-		(int X, int Y, int W, int H)? cropBounds = crop ? GetBackdropCrop() : null;
-		if (!_glassCropSet || _glassCrop != cropBounds)
-		{
-			_glassCapture.SetCrop(cropBounds);
-			_glassCrop = cropBounds;
-			_glassCropSet = true;
-		}
-	}
-
-	public void RetryGlassCaptureIfDue()
-	{
-		if (!_glassCaptureWanted || _glassCapture != null || Environment.TickCount64 < _glassCaptureRetryAtMs)
-			return;
-		UpdateGlassCapture(true, _glassCaptureTargetFps, _glassCapturePaused, _glassCaptureProfile, _glassCaptureOnBattery);
+		_glassCapture.TargetFps = PerformanceBudget.ClampFrameInterval(_glassCaptureTargetFps, crop,
+			_glassCaptureProfile, _glassCaptureOnBattery, PanelController.Mode == IslandMode.Slim);
+		_glassCapture.SetCrop(crop ? GetBackdropCrop() : null);
+		_glassCapture.SetPaused(false);
 	}
 
 	private (int X, int Y, int W, int H) GetBackdropCrop()
@@ -200,14 +189,13 @@ internal sealed partial class IslandWindow
 			(_leftPx, _topPx, _widthPx, _heightPx), padding, padding);
 	}
 
-	private bool CanCropBackdrop()
+	internal static (bool Paused, bool Crop) GetCaptureState(IslandMode mode, bool animating,
+		bool suspended, bool interacting, long now, ref long fullUntil)
 	{
-		long now = Environment.TickCount64;
-		bool stable = !_pointerOnSurface && !IsOpen && !PanelController.IsAnimating && !Renderer.NeedsRedraw &&
-			PanelController.Mode is IslandMode.Idle or IslandMode.Compact or IslandMode.Slim;
-		if (!stable)
-			_useFullBackdropUntilMs = now + BackdropCooldownMs;
-		return now >= _useFullBackdropUntilMs;
+		if (suspended || (mode == IslandMode.Hidden && !animating)) return (true, false);
+		if (interacting || animating || mode is not (IslandMode.Idle or IslandMode.Compact or IslandMode.Slim))
+			fullUntil = now + BackdropCooldownMs;
+		return (false, now >= fullUntil);
 	}
 
 	public void SetAcrylicEnabled(bool enabled)

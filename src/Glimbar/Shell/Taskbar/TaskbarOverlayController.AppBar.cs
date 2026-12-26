@@ -106,16 +106,21 @@ internal sealed partial class TaskbarOverlayController
 			LogAppBarPlacement(bounds);
 			SetWindowOrigin(GetEdgeCoordinate(bounds));
 		}
-		_overlayWindow.SetBounds(_windowLeft, _windowTop, GetWindowWidthPixels(), GetWindowHeightPixels());
-		_backdropCapture?.SetBounds(_windowLeft, _windowTop, GetWindowWidthPixels(), GetWindowHeightPixels());
-		SyncGlassUnderlayBounds();
+		SyncOverlayBounds();
 	}
 
 	public void UpdateOverlayBounds()
 	{
-		_overlayWindow.SetBounds(_windowLeft, _windowTop, GetWindowWidthPixels(), GetWindowHeightPixels());
-		SyncGlassUnderlayBounds();
+		_monitorHandle = GetMonitorHandle();
+		SyncOverlayBounds();
 		NeedsRedraw = true;
+	}
+
+	private void SyncOverlayBounds()
+	{
+		_overlayWindow.SetBounds(_windowLeft, _windowTop, GetWindowWidthPixels(), GetWindowHeightPixels());
+		_backdropCapture?.SetBounds(_windowLeft, _windowTop, GetWindowWidthPixels(), GetWindowHeightPixels());
+		SyncGlassUnderlayBounds();
 	}
 
 	private static bool AreRectanglesEqual(NativeRect first, NativeRect second)

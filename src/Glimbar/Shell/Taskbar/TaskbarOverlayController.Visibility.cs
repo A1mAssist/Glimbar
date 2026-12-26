@@ -184,6 +184,7 @@ internal sealed partial class TaskbarOverlayController
     _taskbarRenderer.SnapTrayChevron(false);
 		_overlayWindow.SetVisible(false);
 		_glassUnderlay?.Hide();
+		_taskbarRenderer.ResetBackdrop();
 		if (_backdropCapture != null)
 		{
 			_backdropCapture.SetPaused(true);
