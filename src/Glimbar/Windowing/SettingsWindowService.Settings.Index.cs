@@ -193,6 +193,7 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.TaskbarClockSeconds);
 		Add(Labels.GlimbarStart);
 		Add(Labels.GlimbarTaskbar);
+		Add(Labels.MacMenuBar, Actions("Menu bar", "Top bar", "顶栏", "状态栏", "分离布局"));
 		Add(Labels.AltTabStyle, OptionAliases(Labels.AltTabStyleOptionHelp, "ring", "fan", "flip") + "\n" + Actions("Alt+Tab", "Ring", "Fan", "Flip"));
 		Add(Labels.CustomAltTabAnimation);
 		Add(Labels.TaskView, Actions("Task view", "Win+Tab", "Win Tab"));

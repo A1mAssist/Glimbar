@@ -58,21 +58,24 @@ internal sealed partial class SettingsWindowService
 			var dockSize = BuildSliderRow(Labels.DockSize,
 				Current.TaskbarDockSize, 110, 170, size => Update(current => current with { TaskbarDockSize = size }), "%");
 			var dockTray = BuildToggleRow(Labels.TrayDock,
-				Current.TaskbarTrayDock, enabled =>
-				{
-					Update(current => current with { TaskbarTrayDock = enabled });
-					return enabled;
-				});
-			var dockEffect = BuildToggleRow(Labels.DockEffect,
-				Current.TaskbarDock, enabled =>
-				{
-					Update(current => current with { TaskbarDock = enabled });
-					SetElementEnabled(dockSize, enabled);
-					SetElementEnabled(dockTray, enabled);
-					SetSettingHelp(dockSize, enabled ? null : "Turn on Dock effect to change this.");
-					SetSettingHelp(dockTray, enabled ? null : "Turn on Dock effect to change this.");
-					return enabled;
-				});
+				Current.TaskbarTrayDock, Toggle((state, enabled) => state with { TaskbarTrayDock = enabled }));
+			void RefreshDockRows()
+			{
+				bool available = Latest.CustomTaskbar && Latest.TaskbarDock;
+				string? reason = !Latest.CustomTaskbar ? "Turn on Glimbar taskbar to use this."
+					: !Latest.TaskbarDock ? "Turn on Dock effect to change this." : null;
+				SetElementEnabled(dockSize, available);
+				SetSettingHelp(dockSize, reason);
+				SetElementEnabled(dockTray, available && !Latest.MacMenuBar);
+				SetSettingHelp(dockTray, Latest.CustomTaskbar && Latest.MacMenuBar
+					? "Turn off the macOS-style menu bar to use this." : reason);
+			}
+			var dockEffect = BuildToggleRow(Labels.DockEffect, Current.TaskbarDock, enabled =>
+			{
+				Update(current => current with { TaskbarDock = enabled });
+				RefreshDockRows();
+				return enabled;
+			});
 			var windowPreviews = BuildToggleRow(Labels.WindowPreviews,
 				Current.TaskbarPreviews, Toggle((state, enabled) => state with { TaskbarPreviews = enabled }));
 			var numberKeys = BuildToggleRow(Labels.TaskbarNumberKeys,
@@ -92,8 +95,12 @@ internal sealed partial class SettingsWindowService
 					Update(current => current with { TaskbarPosition = choice });
 					refreshPlacement();
 				});
-			var macMenuBar = BuildToggleRow(new("macOS-style menu bar"),
-				Current.MacMenuBar, Toggle((state, enabled) => state with { MacMenuBar = enabled }));
+			var macMenuBar = BuildToggleRow(Labels.MacMenuBar, Current.MacMenuBar, enabled =>
+			{
+				Update(current => current with { MacMenuBar = enabled });
+				RefreshDockRows();
+				return enabled;
+			});
 			var keyboardLanguage = BuildToggleRow(Labels.KeyboardLanguage,
 				Current.TaskbarInputLanguage, Toggle((state, enabled) => state with { TaskbarInputLanguage = enabled }));
 			var taskbarMediaControls = BuildToggleRow(Labels.TaskbarMediaControls,
@@ -166,10 +173,7 @@ internal sealed partial class SettingsWindowService
 				Apply(systemTray, customTaskbarEnabled, "Turn on Glimbar taskbar to change its tray icons.");
 				Apply(appProgress, customTaskbarEnabled);
 				Apply(dockEffect, customTaskbarEnabled);
-				bool dockAvailable = customTaskbarEnabled && Current.TaskbarDock;
-				string dockReason = customTaskbarEnabled ? "Turn on Dock effect to change this." : customReason;
-				Apply(dockTray, dockAvailable, dockReason);
-				Apply(dockSize, dockAvailable, dockReason);
+				RefreshDockRows();
 				Apply(windowPreviews, customTaskbarEnabled);
 				Apply(everyScreen, customTaskbarEnabled);
 				Apply(appsOnOwnScreen, customTaskbarEnabled && Current.TaskbarEveryScreen,
@@ -192,7 +196,7 @@ internal sealed partial class SettingsWindowService
 			taskbar.Loaded += (_, _) => RefreshTaskbarRows(Latest.CustomTaskbar);
 
 			taskbar.Children.Add(CreateSectionHeading("Glimbar taskbar"));
-			taskbar.Children.Add(BuildSettingsSection(customTaskbar, style, position, macMenuBar, everyScreen, appsOnOwnScreen,
+			taskbar.Children.Add(BuildSettingsSection(customTaskbar, macMenuBar, style, position, everyScreen, appsOnOwnScreen,
 				appProgress, taskbarMediaControls, taskbarFocusTimer, taskbarClockSeconds, keyboardLanguage, ownStart, launchpad));
 			taskbar.Children.Add(CreateSectionHeading("Size and auto-hide"));
 			taskbar.Children.Add(displayLayout);

@@ -22,7 +22,8 @@ internal sealed record TaskbarPreviewData(
 	IReadOnlyDictionary<string, SKImage> AppIcons,
 	IReadOnlyList<TaskbarPreviewTrayIcon> Tray,
 	SKImage? Cover,
-	IReadOnlyList<SKImage> OwnedImages);
+	IReadOnlyList<SKImage> OwnedImages,
+	int TrackIndex = 0);
 
 internal sealed partial class TaskbarSurfaceHost
 {
@@ -45,7 +46,7 @@ internal sealed partial class TaskbarSurfaceHost
 
 	internal static TaskbarScene CreateScene(TaskbarPreviewData data, AppSettings settings, DateTime now)
 	{
-		bool vertical = ResolveSide(settings.TaskbarPosition) != IslandSide.Bottom;
+		bool vertical = !settings.MacMenuBar && ResolveSide(settings.TaskbarPosition) != IslandSide.Bottom;
 		IReadOnlyList<TaskbarApp> apps = vertical && data.Apps.Count > 2 ? [.. data.Apps.Take(2)] : data.Apps;
 		int trayLimit = vertical ? Math.Min(data.Tray.Count, 3) : data.Tray.Count;
 		int visibleTrayCount = settings.TaskbarAllTrayIcons ? trayLimit : Math.Max(0, trayLimit - 1);
@@ -104,6 +105,7 @@ internal sealed partial class TaskbarSurfaceHost
 		AddCandidate("preview:glimbar", "Glimbar", ownPath);
 		AddCandidate("preview:explorer", "File Explorer", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"));
 		AddCandidate("preview:notepad", "Notepad", Path.Combine(Environment.SystemDirectory, "notepad.exe"));
+		AddCandidate("preview:calculator", "Calculator", Path.Combine(Environment.SystemDirectory, "calc.exe"));
 
 		var apps = new List<TaskbarApp>();
 		var appIcons = new Dictionary<string, SKImage>(StringComparer.OrdinalIgnoreCase);
@@ -139,15 +141,17 @@ internal sealed partial class TaskbarSurfaceHost
 			Own(icon);
 			tray.Add(new TaskbarPreviewTrayIcon("preview-tray-" + tray.Count.ToString(CultureInfo.InvariantCulture), candidate.Name, icon));
 		}
-		foreach (SKImage icon in appIcons.Values)
+		foreach (var (key, icon) in appIcons)
 		{
 			if (tray.Count >= PreviewTrayCount) break;
+			if (key == "preview:glimbar" && ownIcon != null) continue;
 			tray.Add(new TaskbarPreviewTrayIcon("preview-tray-" + tray.Count.ToString(CultureInfo.InvariantCulture), "App", icon));
 		}
 
-		SKImage? cover = IslandSurfaceHost.CreatePreviewCoverThumbnail(Random.Shared.Next(IslandSurfaceHost.PreviewTracks.Length));
+		int track = Random.Shared.Next(IslandSurfaceHost.PreviewTracks.Length);
+		SKImage? cover = IslandSurfaceHost.CreatePreviewCoverThumbnail(track);
 		if (cover != null) Own(cover);
-		return new TaskbarPreviewData(apps, appIcons, tray, cover, owned);
+		return new TaskbarPreviewData(apps, appIcons, tray, cover, owned, track);
 	}
 
 	private static SKImage? LoadPreviewIcon(string? path, int size)

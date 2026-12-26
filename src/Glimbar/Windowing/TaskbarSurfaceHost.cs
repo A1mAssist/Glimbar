@@ -65,6 +65,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 	private TaskbarScene? _scene;
 	private TaskbarArrangement? _layout;
 	private TaskbarOverlayRenderer? _renderer;
+	private TaskbarMenuPreview? _menuBar;
 
 	private WriteableBitmap? _surfaceBitmap;
 	private SKSurface? _surface;
@@ -148,7 +149,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		if (_previewDevice.Length != 0)
 		{
 			var layout = settings.TaskbarLayoutFor(_previewDevice);
-			settings = settings with { TaskbarScale = layout.Scale, TaskbarIconScale = layout.IconScale };
+			settings = settings.ForMonitor(_previewDevice) with { TaskbarScale = layout.Scale, TaskbarIconScale = layout.IconScale };
 		}
 		AppSettings previous = _settings;
 		_settings = settings;
@@ -175,7 +176,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 				_swellCenter = 0f;
 			}
 		}
-		if (_data != null) RebuildSceneAndLayout(orientationChanged || scaleChanged || iconScaleChanged);
+		if (_data != null) RebuildSceneAndLayout(orientationChanged || scaleChanged || iconScaleChanged || previous.MacMenuBar != settings.MacMenuBar);
 		if (_active)
 		{
 			if (CanDemo && !_pointerInside && double.IsNaN(_demoStartedAt)) ScheduleDemo(0.25);
@@ -294,16 +295,27 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		(float widthDip, float heightDip) = SurfaceSize();
 		renderer.Theme = _theme;
 		renderer.IsIslandStyle = ResolveIslandStyle(_settings.TaskbarStyle);
+		renderer.MacMenuBarMode = _settings.MacMenuBar;
 		renderer.IconScale = TaskbarIconScale;
 		renderer.ShowAppProgress = _settings.TaskbarAppProgress;
 		renderer.Edge = side;
 		renderer.Backdrop = _glassBackdrop;
 		float barScale = TaskbarScale;
+		if (_settings.MacMenuBar)
+		{
+			_menuBar ??= new TaskbarMenuPreview(_data, renderer.IconSizes);
+			_menuBar.Configure(_settings, _theme, widthDip, barScale);
+		}
+		else
+		{
+			_menuBar?.Dispose();
+			_menuBar = null;
+		}
+		_renderScale = _menuBar?.Fit ?? 1f;
 		if (side == IslandSide.Bottom)
 		{
-			_renderScale = 1f;
 			_verticalVirtualLength = 0f;
-			renderer.BarLength = widthDip / barScale;
+			renderer.BarLength = widthDip / (barScale * _renderScale);
 		}
 		else
 		{
@@ -311,6 +323,9 @@ internal sealed partial class TaskbarSurfaceHost : Border
 			renderer.BarLength = 0f;
 			TaskbarArrangement natural = renderer.BuildArrangement(_scene);
 			_verticalVirtualLength = ResolveVerticalVirtualLength(natural.Width);
+			heightDip -= _menuBar?.HeightDip ?? 0f;
+			if (_menuBar != null)
+				_verticalVirtualLength = MathF.Max(_verticalVirtualLength, heightDip / (_renderScale * barScale));
 			_renderScale = Math.Clamp(heightDip / (_verticalVirtualLength * barScale), 0.25f, 1f);
 			renderer.BarLength = _verticalVirtualLength;
 		}
@@ -347,7 +362,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		float barScale = TaskbarScale;
 		if (side == IslandSide.Bottom)
 		{
-			float scale = barScale;
+			float scale = barScale * _renderScale;
 			return (widthDip / scale, heightDip / scale, scale);
 		}
 		float virtualLength = _verticalVirtualLength > 0f ? _verticalVirtualLength : widthDip;
@@ -368,6 +383,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 
 	private void OnSizeChanged(object sender, SizeChangedEventArgs args)
 	{
+		Clip = new RectangleGeometry(new Rect(args.NewSize), CornerRadius.TopLeft, CornerRadius.TopLeft);
 		ReleaseSurfaceBitmap(clearImage: false);
 		ResetBackdrop();
 		if (_data != null) RebuildSceneAndLayout(resetSwell: true);
@@ -382,7 +398,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		_pointerInside = true;
 		_demoStartedAt = double.NaN;
 		_nextDemoAt = double.NaN;
-		if (CanDemo)
+		if (CanDemo || (_menuBar != null && !ReduceMotion))
 		{
 			StartRendering();
 		}
@@ -397,7 +413,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 	{
 		if (!_active || _unloaded) return;
 		_pointerInside = false;
-		if (CanDemo)
+		if (CanDemo || (_menuBar != null && !ReduceMotion))
 		{
 			ScheduleDemo(1.2);
 			StartRendering();
@@ -439,7 +455,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		RenderNow();
 		bool settled = MathF.Abs(_swellAmount - _swellTargetAmount) <= SwellThreshold &&
 			(_swellAmount <= SwellThreshold || MathF.Abs(_swellCenter - _swellTargetCenter) <= 0.05f);
-		if (!CanDemo || (settled && double.IsNaN(_demoStartedAt)))
+		if (_menuBar?.Animating != true && (!CanDemo || (settled && double.IsNaN(_demoStartedAt))))
 		{
 			StopRendering();
 		}
@@ -552,12 +568,12 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		return float.IsNaN(start) ? (0f, 0f) : (start, end);
 	}
 
-	private static (float X, float Y) MapPointer(Point pointer, IslandSide side, float widthDip, float scale) => side switch
+	private (float X, float Y) MapPointer(Point pointer, IslandSide side, float widthDip, float scale)
 	{
-		IslandSide.Left => ((float)pointer.Y / scale, (widthDip - (float)pointer.X) / scale),
-		IslandSide.Right => ((float)pointer.Y / scale, (float)pointer.X / scale),
-		_ => ((float)pointer.X / scale, (float)pointer.Y / scale)
-	};
+		if (side == IslandSide.Bottom) return ((float)pointer.X / scale, (float)pointer.Y / scale);
+		float along = (float)pointer.Y - (_menuBar?.HeightDip ?? 0f);
+		return (along / scale, (side == IslandSide.Left ? widthDip - (float)pointer.X : (float)pointer.X) / scale);
+	}
 
 	private DockSwell? CurrentSwell()
 	{
@@ -647,6 +663,8 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		ConfigureRenderer();
 		TaskbarOverlayRenderer renderer = _renderer!;
 		TaskbarScene scene = _scene with { Now = DateTime.Now };
+		_menuBar?.Draw(canvas, dpiScale, scene, _glassBackdrop, ElapsedSeconds,
+			_pointerInside ? new SKPoint((float)_pointer.X, (float)_pointer.Y) : null);
 		var pointer = TaskbarPointer.None;
 		float renderScale = dpiScale * scale;
 		float origin = TaskbarOverlayRenderer.GetSlotOriginX(layoutWidth, _layout, renderScale);
@@ -668,7 +686,8 @@ internal sealed partial class TaskbarSurfaceHost : Border
 				{
 					pointer.Hover = hover;
 					PlacedSlot placed = _layout.Slots[hover];
-					if (_renderScale > 0.85f && placed.Slot.Kind == TaskbarSlotKind.App && placed.Slot.Index >= 0 && placed.Slot.Index < _scene.Apps.Count)
+					if ((side == IslandSide.Bottom || _renderScale > 0.85f) && placed.Slot.Kind == TaskbarSlotKind.App &&
+						placed.Slot.Index >= 0 && placed.Slot.Index < _scene.Apps.Count)
 					{
 						pointer.Label = _scene.Apps[placed.Slot.Index].Name;
 						float center = swell != null
@@ -682,8 +701,11 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		canvas.Save();
 		try
 		{
-			if (side == IslandSide.Left) canvas.Translate(widthPx, 0f);
-			if (side != IslandSide.Bottom) canvas.Concat(TaskbarOverlayRenderer.GetEdgeTransform(side));
+			if (side != IslandSide.Bottom)
+			{
+				canvas.Translate(side == IslandSide.Left ? widthPx : 0f, (_menuBar?.HeightDip ?? 0f) * dpiScale);
+				canvas.Concat(TaskbarOverlayRenderer.GetEdgeTransform(side));
+			}
 			renderer.DrawTaskbar(canvas, renderScale, layoutWidth, layoutHeight, scene, _layout, _layout.Width, pointer, clear: false);
 		}
 		finally
@@ -795,6 +817,8 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		ReleaseSurfaceBitmap(clearImage: true);
 		_renderer?.Dispose();
 		_renderer = null;
+		_menuBar?.Dispose();
+		_menuBar = null;
 		DisposePreviewData(_data);
 		_data = null;
 		_scene = null;

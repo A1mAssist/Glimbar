@@ -225,6 +225,8 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText GlimbarTaskbar = new("Glimbar taskbar",
 			"Replace Windows' taskbar with Glimbar on the main screen.",
 			"Windows' taskbar returns when you turn this off or quit Glimbar.");
+		public static readonly SettingText MacMenuBar = new("macOS-style menu bar",
+			"Move the system tray and clock to a full-width bar at the top. Keep only apps in the Dock.");
 		public static readonly SettingText AltTabStyle = new("Style",
 			"Choose how open windows are arranged in Alt+Tab.");
 		public static readonly SettingText CustomAltTabAnimation = new("Custom Alt+Tab animation",
