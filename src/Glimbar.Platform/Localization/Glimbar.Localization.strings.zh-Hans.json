@@ -175,7 +175,7 @@
   "Entries to keep": "保留条目数",
   "Live activities": "实时活动",
   "Activity manager": "活动管理器",
-  "Show Activities in the expanded island. Switch or pin an activity to the main island, or hide it without stopping it.": "在展开的灵动岛中显示活动列表。可将活动切换或固定到主岛，也可暂时隐藏，不会中断任务。",
+  "When two or more activities are running, expand the island to switch, pin or hide them without stopping them.": "有两项或更多活动时，展开灵动岛即可切换、固定或暂时隐藏活动，不会中断任务。",
   "Activities {0}": "活动 {0}",
   "Main": "主岛",
   "Companion": "副岛",

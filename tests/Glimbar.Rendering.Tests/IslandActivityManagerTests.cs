@@ -37,6 +37,10 @@ public sealed class IslandActivityManagerTests
 		panel.SetOpenRequested(false);
 		Assert.True(panel.SwapCompanion());
 		Assert.Equal(IslandActivity.Media, panel.PrimaryActivity);
+		Assert.True(panel.DismissActivity(IslandActivity.FocusTimer));
+		panel.SetMediaSessionAvailable(false);
+		Assert.Equal(IslandActivity.FocusTimer, panel.PrimaryActivity);
+		panel.SetMediaSessionAvailable(true);
 		SettingsPreferencesCoordinator.ApplyPanelAvailability(panel, settings, false);
 		Assert.True(panel.IsPanelAvailable(CardPanel.Activities));
 	}
@@ -61,15 +65,15 @@ public sealed class IslandActivityManagerTests
 	}
 
 	[Fact]
-	public void LastHiddenActivityRemainsRestorableUntilItsSessionEnds()
+	public void HiddenActivitiesStillCountAndTheLastOneReturnsWhenItsTabGoesAway()
 	{
 		var panel = new CardPanelController(new IslandMetrics());
-		panel.SetLiveActivities(false, true, false, false, false);
+		panel.SetLiveActivities(true, true, false, false, false);
 		panel.SelectPanel(CardPanel.Activities);
 		panel.SetOpenRequested(true);
 		var hide = new Hit(IslandHit.ActivityHide, (int)IslandActivity.Recording);
 		Assert.True(panel.HandleActivityAction(hide));
-		Assert.Equal(IslandActivity.Recording, panel.PrimaryActivity);
+		Assert.True(panel.HandleActivityAction(new Hit(IslandHit.ActivityHide, (int)IslandActivity.Call)));
 		panel.SetOpenRequested(false);
 		Assert.Equal(IslandMode.Idle, panel.Mode);
 		Assert.Equal(IslandActivity.None, panel.PrimaryActivity);
@@ -78,15 +82,86 @@ public sealed class IslandActivityManagerTests
 		Assert.Equal(CardPanel.Widgets, panel.CurrentPanel);
 		panel.SelectPanel(CardPanel.Activities);
 		panel.SnapToTargets();
-		Assert.True(panel.HandleActivityAction(new Hit(IslandHit.ActivityRestore, hide.Index)));
+		Assert.True(panel.HandleActivityAction(new Hit(IslandHit.ActivityRestore, (int)IslandActivity.Call)));
+		panel.SetLiveActivities(false, true, false, false, false);
+		Assert.Equal(CardPanel.Widgets, panel.CurrentPanel);
+		Assert.False(panel.IsPanelAvailable(CardPanel.Activities));
+		Assert.False(panel.HandleActivityAction(hide));
+		Assert.Equal(IslandActivity.Recording, panel.ActivitySlots.Project().Primary);
 		panel.SetOpenRequested(false);
 		Assert.Equal(IslandMode.Compact, panel.Mode);
+		Assert.Equal(IslandActivity.Recording, panel.PrimaryActivity);
+		Assert.False(panel.DismissActivity(IslandActivity.Recording));
+		panel.SetLiveActivities(true, true, false, false, false);
 		panel.SelectPanel(CardPanel.Activities);
 		panel.SetOpenRequested(true);
 		panel.SetLiveActivities(false, false, false, false, false);
 		Assert.Equal(CardPanel.Widgets, panel.CurrentPanel);
 		Assert.False(panel.IsPanelAvailable(CardPanel.Activities));
 		Assert.False(panel.HandleActivityAction(hide));
+	}
+
+	[Fact]
+	public void ActivityTabOnlyReservesSpaceAndHitsWhileMultipleActivitiesAreAvailable()
+	{
+		var metrics = new IslandMetrics();
+		var panel = new CardPanelController(metrics);
+		panel.SetOpenRequested(true);
+		using var renderer = new IslandRenderer(metrics) { ReduceMotion = true };
+		using var surface = SKSurface.Create(new SKImageInfo(440, 220));
+		Hit[] Strip()
+		{
+			panel.SnapToTargets();
+			renderer.DrawFrame(surface.Canvas, 1, 440, panel, MediaSnapshot.Empty, null, default, PanelContent.Empty, DateTimeOffset.UnixEpoch, 1);
+			var bounds = renderer.GetIslandBounds(panel, 440);
+			return Enumerable.Range(0, (int)bounds.Width).Select(x => renderer.HitTest(bounds.Left + x, bounds.Top + 13)).ToArray();
+		}
+
+		var activities = new Hit(IslandHit.Tab, (int)CardPanel.Activities);
+		var baseline = Strip();
+		Assert.DoesNotContain(activities, baseline);
+		Assert.Contains(new Hit(IslandHit.Tab, (int)CardPanel.Widgets), baseline);
+		panel.SetFocusTimerActive(true);
+		panel.SelectPanel(CardPanel.Activities);
+		Assert.Equal(baseline, Strip());
+		Assert.Equal(CardPanel.Widgets, panel.CurrentPanel);
+		panel.SetLiveActivities(true, false, false, false, false);
+		Assert.Contains(activities, Strip());
+		panel.SelectPanel(CardPanel.Activities);
+		Assert.Contains(activities, Strip());
+		Assert.Equal(CardPanel.Activities, panel.CurrentPanel);
+		float managerHeight = panel.Height;
+		panel.SetFocusTimerActive(false);
+		Assert.Equal(CardPanel.Widgets, panel.CurrentPanel);
+		Assert.Equal(metrics.WidgetsHeight, panel.PanelLayoutSize.Y);
+		panel.AdvanceAnimations(1f / 60f);
+		Assert.True(panel.Height > managerHeight && panel.Height < metrics.WidgetsHeight);
+		Assert.Equal(baseline, Strip());
+		panel.SetActivityManagerEnabled(false);
+		panel.SetFocusTimerActive(true);
+		Assert.Equal(baseline, Strip());
+	}
+
+	[Fact]
+	public void LosingTheTabDuringASwitchCancelsEntryButKeepsAnExplicitDestination()
+	{
+		var panel = new CardPanelController(new IslandMetrics());
+		panel.SetMediaSessionAvailable(true);
+		panel.SetFocusTimerActive(true);
+		panel.SetOpenRequested(true);
+		panel.SnapToTargets();
+		panel.CyclePanel(-1);
+		panel.AdvanceAnimations(1f / 60f);
+		panel.SetFocusTimerActive(false);
+		panel.SetFocusTimerActive(true);
+		panel.SnapToTargets();
+		Assert.Equal(CardPanel.Media, panel.CurrentPanel);
+		panel.CyclePanel(-1);
+		panel.SnapToTargets();
+		Assert.Equal(CardPanel.Activities, panel.CurrentPanel);
+		panel.SelectPanel(CardPanel.Shelf);
+		panel.SetActivityManagerEnabled(false);
+		Assert.Equal(CardPanel.Shelf, panel.CurrentPanel);
 	}
 
 	[Fact]

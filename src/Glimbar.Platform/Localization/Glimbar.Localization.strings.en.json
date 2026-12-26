@@ -1279,7 +1279,7 @@
   "Copied text is kept this long, even across a restart.": "Copied text is kept this long, even across a restart.",
   "Live activities": "Live activities",
   "Activity manager": "Activity manager",
-  "Show Activities in the expanded island. Switch or pin an activity to the main island, or hide it without stopping it.": "Show Activities in the expanded island. Switch or pin an activity to the main island, or hide it without stopping it.",
+  "When two or more activities are running, expand the island to switch, pin or hide them without stopping them.": "When two or more activities are running, expand the island to switch, pin or hide them without stopping them.",
   "Activities {0}": "Activities {0}",
   "Main": "Main",
   "Companion": "Companion",

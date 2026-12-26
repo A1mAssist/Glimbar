@@ -96,6 +96,7 @@ public sealed class CardPanelController
 
 	internal ActivitySlotCoordinator ActivitySlots { get; } = new();
 	internal bool ActivityManagerEnabled { get; private set; } = true;
+	private bool HasMultipleActivities => ActivitySlots.Activities.Count >= 2;
 	private bool _liveCall;
 	private bool _liveRecording;
 	private bool _liveAgent;
@@ -388,7 +389,7 @@ public sealed class CardPanelController
 			CardPanel.Launcher => LauncherEnabled,
 			CardPanel.Notifications => NotificationsEnabled,
 			CardPanel.Agents => AgentsEnabled,
-			CardPanel.Activities => ActivityManagerEnabled && ActivitySlots.Activities.Count != 0,
+			CardPanel.Activities => ActivityManagerEnabled && HasMultipleActivities,
 			CardPanel.Proxy => ProxyEnabled,
 			CardPanel.Tiles => TilesEnabled,
 			_ => true,
@@ -622,7 +623,7 @@ public sealed class CardPanelController
 	{
 		if (ActivityManagerEnabled == enabled) return;
 		ActivityManagerEnabled = enabled;
-		if (!enabled && CurrentPanel == CardPanel.Activities) SwitchPanel(ResolvePanelForExpansion());
+		RefreshActivitySlots();
 	}
 
 	internal bool HandleActivityAction(Hit hit)
@@ -643,7 +644,7 @@ public sealed class CardPanelController
 
 	public bool SwapCompanion() => !_isNotchShape && ApplyActivityChange(ActivitySlots.SwapCompanion());
 
-	public bool DismissActivity(IslandActivity activity) => ApplyActivityChange(ActivitySlots.Dismiss(activity));
+	public bool DismissActivity(IslandActivity activity) => HasMultipleActivities && ApplyActivityChange(ActivitySlots.Dismiss(activity));
 
 	private bool ApplyActivityChange(bool changed)
 	{
@@ -655,10 +656,21 @@ public sealed class CardPanelController
 
 	private void RefreshActivitySlots()
 	{
-		if (CurrentPanel == CardPanel.Activities)
+		// A lone hidden activity no longer has a Show button. Check after the whole update batch.
+		if (ActivitySlots.Activities is [var remaining]) ActivitySlots.Restore(remaining);
+		if (!IsPanelAvailable(CardPanel.Activities))
 		{
-			if (!IsPanelAvailable(CardPanel.Activities)) SwitchPanel(ResolvePanelForExpansion());
-			else if (Mode == IslandMode.Expanded) _panelBoundsSpring.SetTarget(ExpandedPanelSize(CurrentPanel));
+			if (_panelSwitchPending && (_pendingPanel == CardPanel.Activities || CurrentPanel == CardPanel.Activities))
+				CommitPanelSwitch();
+			if (CurrentPanel == CardPanel.Activities)
+			{
+				_preservePanelSelectionOnExpansion = false;
+				SwitchPanel(ResolvePanelForExpansion());
+			}
+		}
+		else if (CurrentPanel == CardPanel.Activities && Mode == IslandMode.Expanded)
+		{
+			_panelBoundsSpring.SetTarget(ExpandedPanelSize(CurrentPanel));
 		}
 		ActivitySlots.Refresh(_openRequested);
 		IslandActivity primary = ActivitySlots.Primary;
