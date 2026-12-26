@@ -397,6 +397,10 @@ internal sealed class QuickSettingsCoordinator
 		_lockKeyHook = null;
 	}
 
+	// The asynchronous IME query needs a prompt second poll, even with a stationary pointer.
+	internal bool NeedsInputModePoll => _inputModePendingLayout != 0 ||
+		_lastInputSwitch is { } last && LanguageTag.IsSimplifiedChineseLayout(last.LayoutId);
+
 	private void CheckInputSwitch(double nowSeconds)
 	{
 		AppSettings settings = _settingsStore.Current;

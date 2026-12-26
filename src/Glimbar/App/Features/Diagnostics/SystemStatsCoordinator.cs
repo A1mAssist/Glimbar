@@ -65,8 +65,9 @@ internal sealed class SystemStatsCoordinator : IDisposable
 			return;
 		}
 		ForegroundWindowWatcher? foregroundWatcher = null;
-		foreach (IslandWindow islandWindow in _islandWindows)
+		for (int i = 0; i < _islandWindows.Count; i++)
 		{
+			var islandWindow = _islandWindows[i];
 			if (!islandWindow.IsHidden && islandWindow.PanelController.OverlayActive)
 			{
 				foregroundWatcher = islandWindow.ForegroundWatcher;
@@ -101,8 +102,9 @@ internal sealed class SystemStatsCoordinator : IDisposable
 
 	internal bool IsOverlayStripVisible()
 	{
-		foreach (IslandWindow islandWindow in _islandWindows)
+		for (int i = 0; i < _islandWindows.Count; i++)
 		{
+			var islandWindow = _islandWindows[i];
 			if (!islandWindow.IsHidden && islandWindow.PanelController.OverlayActive)
 				return true;
 		}
@@ -134,57 +136,14 @@ internal sealed class SystemStatsCoordinator : IDisposable
 		AppSettings settings = _settingsStore.Current;
 		if ((settings.OverlayItems & OverlayItem.Gpu) != 0 && IsOverlayStripVisible())
 			return true;
-		bool statsWidgetEnabled = false;
-		foreach (WidgetTiles widget in _widgets.GetEnabledWidgetTiles(settings))
-		{
-			if (widget == WidgetTiles.Stats)
-			{
-				statsWidgetEnabled = true;
-				break;
-			}
-		}
-		foreach (IslandWindow islandWindow in _islandWindows)
-		{
-			if (islandWindow.IsHidden)
-				continue;
-			var panel = islandWindow.PanelController;
-			if (panel.Mode == IslandMode.Expanded && panel.CurrentPanel == CardPanel.Widgets && statsWidgetEnabled)
-				return true;
-		}
-		return false;
+		return _widgets.IsWidgetPanelVisibleFor(WidgetTiles.Stats);
 	}
 
 	internal bool IsIdleOrStatsVisible()
 	{
-		if (IdleFaceCatalog.IsComputerFace(_idleFace.Kind))
-		{
-			foreach (IslandWindow islandWindow in _islandWindows)
-			{
-				if (_idleFace.ShouldShow(islandWindow))
-					return true;
-			}
-		}
-		AppSettings settings = _settingsStore.Current;
-		bool statsWidgetEnabled = false;
-		foreach (WidgetTiles widget in _widgets.GetEnabledWidgetTiles(settings))
-		{
-			if (widget == WidgetTiles.Stats)
-			{
-				statsWidgetEnabled = true;
-				break;
-			}
-		}
-		bool resourceMetrics = OverlayStripMetrics.HasResourceMetrics(settings.OverlayItems);
-		foreach (IslandWindow islandWindow in _islandWindows)
-		{
-			if (islandWindow.IsHidden)
-				continue;
-			var panel = islandWindow.PanelController;
-			if ((panel.OverlayActive && resourceMetrics)
-				|| (panel.Mode == IslandMode.Expanded && panel.CurrentPanel == CardPanel.Widgets && statsWidgetEnabled))
-				return true;
-		}
-		return false;
+		return (IdleFaceCatalog.IsComputerFace(_idleFace.Kind) && _idleFace.HasVisible()) ||
+			(OverlayStripMetrics.HasResourceMetrics(_settingsStore.Current.OverlayItems) && IsOverlayStripVisible()) ||
+			_widgets.IsWidgetPanelVisibleFor(WidgetTiles.Stats);
 	}
 
 	internal bool IsMediaVisibleWithMotionSetting(bool side)

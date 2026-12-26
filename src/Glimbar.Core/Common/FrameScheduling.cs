@@ -11,6 +11,16 @@ public static class FrameScheduling
 	public static uint AnimationDelay(bool drewFrame, bool skippedFrame) =>
 		drewFrame ? 0u : skippedFrame ? 4u : 2u;
 
+	// A message or another surface's vsync can end the wait early. Advance only the due clock.
+	public static bool AdvanceAnimation(ref double nextAt, double now, double interval)
+	{
+		if (nextAt > now + interval) nextAt = now + interval;
+		if (now < nextAt - 0.001) return false;
+		nextAt += interval;
+		if (nextAt <= now + 0.001) nextAt = now + interval;
+		return true;
+	}
+
 	public static uint IdleDelay(bool pointerNearby, double hudRemaining)
 	{
 		uint delay = pointerNearby ? 50u : 100u;
@@ -26,9 +36,10 @@ public static class FrameScheduling
 		uint idleFaceMediaDelay,
 		uint snowDelay,
 		bool flyoutAdjusting,
-		double? interactionRemaining = null)
+		double? interactionRemaining = null,
+		bool eventDrivenIdle = false)
 	{
-		uint delay = IdleDelay(pointerNearby, hudRemaining);
+		uint delay = eventDrivenIdle && !pointerNearby && hudRemaining <= 0 ? 250u : IdleDelay(pointerNearby, hudRemaining);
 		if (periodicRemaining is double periodic)
 			delay = LimitDelay(delay, periodic);
 		if (interactionRemaining is double interaction)
@@ -96,6 +107,8 @@ public sealed class ScreenshotSessionCadence
 	private double _burstUntilSeconds = double.NegativeInfinity;
 	private double _nextScanSeconds = double.NegativeInfinity;
 
+	public bool InBurst(double nowSeconds) => nowSeconds < _burstUntilSeconds;
+
 	public bool ObserveForeground(double nowSeconds, nint foregroundWindow)
 	{
 		if (_hasForeground && foregroundWindow == _foregroundWindow)
@@ -115,7 +128,7 @@ public sealed class ScreenshotSessionCadence
 		if (!force && nowSeconds < _nextScanSeconds)
 			return false;
 		_nextScanSeconds = nowSeconds
-			+ (nowSeconds < _burstUntilSeconds ? BurstIntervalSeconds : IdleIntervalSeconds);
+			+ (InBurst(nowSeconds) ? BurstIntervalSeconds : IdleIntervalSeconds);
 		_lastScannedForeground = foregroundWindow;
 		_hasScanned = true;
 		return true;

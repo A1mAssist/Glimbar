@@ -178,9 +178,6 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	internal TaskbarOverlayList GetTaskbarOverlays() => _taskbarOverlayHost.GetTaskbarOverlays();
 
-	internal bool HasTaskbarOverlayWork(double nowSeconds) =>
-		_taskbarOverlayHost.PrimaryOverlay != null || _taskbarOverlayHost.PendingUpdate(nowSeconds) != TaskbarOverlayHost.OverlayUpdate.None;
-
 	internal bool NeedsTaskbarOverlayFrame(double nowSeconds) =>
 		HasActiveTaskbarContent() || _taskbarOverlayHost.PendingUpdate(nowSeconds) != TaskbarOverlayHost.OverlayUpdate.None;
 
@@ -513,7 +510,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	internal bool NeedsTaskbarAnimationFrame()
 	{
 		foreach (TaskbarOverlayController bar in GetTaskbarOverlays())
-			if (bar.NeedsAnimationFrame()) return true;
+			if (bar.IsVisibleOrRevealing() && bar.NeedsAnimationFrame()) return true;
 		return _taskbarPreviews.IsTaskbarPreviewAnimating();
 	}
 

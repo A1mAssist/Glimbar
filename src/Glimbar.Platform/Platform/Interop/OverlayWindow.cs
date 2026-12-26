@@ -276,6 +276,8 @@ internal sealed class OverlayWindow : IDisposable
 		}
 	}
 
+	public bool HasPointerWake => _pointerWake?.IsListening == true;
+
 	public void SetPointerWakeRegions(PixelRect[] regions) => _pointerWake?.SetRegions(regions);
 
 	public bool ShouldBringToTop(int targetProcessId = 0)

@@ -1,13 +1,31 @@
 using Glimbar.App;
+using Glimbar.App.Features.Loop;
 using Glimbar.App.Features.Panel;
 using Glimbar.Core.Widgets;
 using Glimbar.Rendering;
+using Glimbar.Scene;
 using Xunit;
 
 namespace Glimbar.Rendering.Tests;
 
 public sealed class PanelFrameTests
 {
+	[Theory]
+	[InlineData(CardPanel.Controls, false)]
+	[InlineData(CardPanel.Clipboard, true)]
+	[InlineData(CardPanel.Notifications, true)]
+	[InlineData(CardPanel.Widgets, true)]
+	public void OtherScreensOnlyRefreshTimeSensitivePanelsOnClockTicks(CardPanel page, bool redraw)
+	{
+		var panel = new CardPanelController(new IslandMetrics());
+		panel.SelectPanel(page);
+		panel.SetOpenRequested(true);
+		panel.SnapToTargets();
+		Assert.Equal(IslandMode.Expanded, panel.Mode);
+		Assert.Equal(page, panel.CurrentPanel);
+		Assert.Equal(redraw, FrameLoopCoordinator.NeedsClockRedraw(panel));
+	}
+
 	[Fact]
 	public void OnlyClockWidgetsLeaveTheSharedSnapshotUnbuilt()
 	{

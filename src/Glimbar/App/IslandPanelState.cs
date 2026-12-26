@@ -16,9 +16,12 @@ internal sealed class IslandPanelState
 
 	internal bool IsExpanded(CardPanel panel)
 	{
-		foreach (IslandWindow window in _windows)
+		for (int i = 0; i < _windows.Count; i++)
+		{
+			var window = _windows[i];
 			if (!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded && window.PanelController.CurrentPanel == panel)
 				return true;
+		}
 		return false;
 	}
 
@@ -30,13 +33,7 @@ internal sealed class IslandPanelState
 		return false;
 	}
 
-	internal bool HasOpenControlsPanel()
-	{
-		foreach (IslandWindow window in _windows)
-			if (IsControlsPanelOpen(window))
-				return true;
-		return false;
-	}
+	internal bool HasOpenControlsPanel() => IsExpanded(CardPanel.Controls);
 
 	internal bool HasOpenVolumeControl()
 	{
@@ -46,13 +43,7 @@ internal sealed class IslandPanelState
 		return false;
 	}
 
-	internal bool HasOpenMediaPanel()
-	{
-		foreach (IslandWindow window in _windows)
-			if (IsMediaPanelOpen(window))
-				return true;
-		return false;
-	}
+	internal bool HasOpenMediaPanel() => IsExpanded(CardPanel.Media);
 
 	internal bool HasOpenPanel()
 	{

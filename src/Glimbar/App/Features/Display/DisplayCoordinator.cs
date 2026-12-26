@@ -19,6 +19,7 @@ using Glimbar.App.Features.Shelf;
 using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Features.Widgets;
 using Glimbar.App.Runtime;
+using Glimbar.Core.Common;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.Motion;
 using Glimbar.Core.Notifications;
@@ -70,10 +71,6 @@ internal sealed class DisplayCoordinator
 	private PanelCoordinator _panelCoordinator = null!;
 	private LifecycleCoordinator _lifecycle = null!;
 
-	private readonly List<TaskbarOverlayController> _chromaTaskbars = new();
-
-	private bool _chromaActive;
-	private bool _chromaOnIslandOrBar;
 	private bool _chromaOnDesktopWidgets;
 	private double _nextChromaFrameAt;
 	private double _nextChromaPauseCheckAt;
@@ -155,17 +152,9 @@ internal sealed class DisplayCoordinator
 		_lifecycle = lifecycle;
 	}
 
-  private IEnumerable<TaskbarOverlayController> TaskbarOverlays()
-  {
-    if (_taskbarOverlays.PrimaryOverlay is { } primary)
-      yield return primary;
-    foreach (TaskbarOverlayController secondary in _taskbarOverlays.SecondaryOverlays)
-      yield return secondary;
-  }
+	internal bool ChromaActive => _nextChromaFrameAt > 0;
 
-	internal bool ChromaActive => _chromaActive;
-
-	internal bool ChromaOnIslandOrBar => _chromaOnIslandOrBar;
+	internal double NextChromaFrameAt => ChromaActive ? _nextChromaFrameAt : double.PositiveInfinity;
 
 	internal bool ChromaOnDesktopWidgets => _chromaOnDesktopWidgets;
 
@@ -205,7 +194,9 @@ internal sealed class DisplayCoordinator
 
 	internal void TickAnimationClock(double nowSeconds)
 	{
-		_chromaActive = (_chromaOnIslandOrBar = (_chromaOnDesktopWidgets = false));
+		double next = _nextChromaFrameAt;
+		_nextChromaFrameAt = 0;
+		_chromaOnDesktopWidgets = false;
 		if (_islandWindows.Count == 0 || _islandWindows[0].Renderer.Theme.Chroma is null)
 		{
 			return;
@@ -225,31 +216,24 @@ internal sealed class DisplayCoordinator
 		{
 			return;
 		}
-		var list = _chromaTaskbars;
-		list.Clear();
-    foreach (TaskbarOverlayController overlay in TaskbarOverlays())
-		{
-			if (overlay.IsVisibleOrRevealing() && !overlay.IsHidden()) list.Add(overlay);
-    }
-		bool shownIsland = false;
-		if (list.Count == 0)
-			foreach (IslandWindow islandWindow in _islandWindows)
-				if (!islandWindow.IsHidden && !islandWindow.IsFullscreenOrGame) { shownIsland = true; break; }
-		_chromaOnIslandOrBar = list.Count > 0 || shownIsland;
+		// Desktop widgets schedule their own one-shot wake, independently of the island and bar.
 		_chromaOnDesktopWidgets = _desktopWidgets.HasBackdropTiles;
-		_chromaActive = _chromaOnIslandOrBar || _chromaOnDesktopWidgets;
-		if (list.Count == 0 || nowSeconds < _nextChromaFrameAt - 0.002)
+		bool due = FrameScheduling.AdvanceAnimation(ref next, nowSeconds, IslandClock.FrameIntervalSeconds);
+		foreach (TaskbarOverlayController overlay in _taskbarOverlays.GetTaskbarOverlays())
 		{
-			return;
+			if (!overlay.IsVisibleOrRevealing() || overlay.IsHidden()) continue;
+			_nextChromaFrameAt = next;
+			if (due) overlay.NeedsRedraw = true;
 		}
-		_nextChromaFrameAt = Math.Max(_nextChromaFrameAt + GetAnimationClockFrameIntervalSeconds(), nowSeconds);
-		foreach (TaskbarOverlayController item in list)
+		foreach (IslandWindow window in _islandWindows)
 		{
-			item.NeedsRedraw = true;
+			if (window.IsHidden || window.IsFullscreenOrGame) continue;
+			_nextChromaFrameAt = next;
+			if (due) window.NeedsRedraw = true;
 		}
 	}
 
-	internal double GetAnimationClockFrameIntervalSeconds()
+	private double GetAnimationClockFrameIntervalSeconds()
 	{
 		if (!global::Glimbar.Core.Media.Lyrics.PerformanceProfile.IsLowRefreshProfile(_settings.Motion, IsOnBatteryPower()))
 		{

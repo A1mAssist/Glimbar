@@ -15,4 +15,8 @@ public readonly record struct PetPose(
 	float FrameProgress,
 	PetEffect Effect,
 	float EffectProgress,
-	bool Hovered);
+	bool Hovered)
+{
+	// Only the hover sparkle interpolates within a sprite frame.
+	public PetPose VisualKey() => Hovered ? this : this with { FrameProgress = 0f };
+}

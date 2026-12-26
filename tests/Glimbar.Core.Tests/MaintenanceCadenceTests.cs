@@ -48,6 +48,8 @@ public sealed class MaintenanceCadenceTests
 		var cadence = new ScreenshotSessionCadence();
 
 		Assert.True(cadence.ObserveForeground(0.0, 10));
+		Assert.True(cadence.InBurst(0.99));
+		Assert.False(cadence.InBurst(1.0));
 		Assert.True(cadence.TryBeginScan(0.0, force: false, 10));
 		Assert.False(cadence.TryBeginScan(0.05, force: false, 10));
 		Assert.True(cadence.TryBeginScan(0.1, force: false, 10));

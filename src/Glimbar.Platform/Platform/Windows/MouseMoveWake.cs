@@ -38,6 +38,9 @@ internal sealed class MouseMoveWake : IDisposable
 	private long _lastWakeAtMs;
 	private bool _disposed;
 
+	private volatile bool _listening;
+	public bool IsListening => _listening && Volatile.Read(ref _regions).Length > 0;
+
 	public MouseMoveWake(nint target)
 	{
 		_target = target;
@@ -104,6 +107,7 @@ internal sealed class MouseMoveWake : IDisposable
 			registered = RegisterRawInputDevices(ref device, 1u, (uint)Marshal.SizeOf<RawInputDevice>());
 			if (!registered)
 				PlatformLog.Log($"{_threadName}: raw mouse input unavailable ({Marshal.GetLastWin32Error()}); pointer polling remains.");
+			_listening = registered;
 			_ready.Set();
 			while (GetMessageW(out NativeMessage message, 0, 0u, 0u) > 0)
 			{
@@ -117,6 +121,7 @@ internal sealed class MouseMoveWake : IDisposable
 		}
 		finally
 		{
+			_listening = false;
 			if (registered)
 			{
 				var remove = new RawInputDevice { Flags = RawInputRemove };

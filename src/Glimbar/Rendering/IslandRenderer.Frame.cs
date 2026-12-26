@@ -17,6 +17,7 @@ public sealed partial class IslandRenderer
 	public void DrawFrame(SKCanvas canvas, float deviceScale, float stageWidth, CardPanelController controller, MediaSnapshot media, SKImage? artwork, HudContent hud, PanelContent content, DateTimeOffset now, double nowSeconds)
 	{
 		_glassSurfaces.BeginNativeFrame();
+		AdvanceFrameClock(nowSeconds);
 		float presence = controller.Presence;
 		_painters.Companion.ResetHit();
 		if (presence <= 0.001f)
@@ -28,7 +29,6 @@ public sealed partial class IslandRenderer
 		}
 		bool previousLightSurface = _lightSurface;
 		ApplyThemePalette(Theme);
-		AdvanceFrameClock(nowSeconds);
 		ResetHitAnimationsOnPanelChange(controller.CurrentPanel);
 		_cornerRoundness = Math.Clamp(controller.CornerRoundness, 0f, 1f);
 		_hitRegions.Clear();

@@ -27,6 +27,8 @@ internal static class ScreenshotSessionDetector
 	private static nint _foregroundWindow;
 	private static bool _foregroundObserved;
 
+	public static bool NeedsPromptPoll => _lastActive || _cadence.InBurst(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
+
 	public static void ObserveForeground(nint foregroundWindow)
 	{
 		double nowSeconds = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
