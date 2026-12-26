@@ -33,6 +33,7 @@ public sealed partial class TaskbarOverlayRenderer
 
 	public static QuickSlotGeometry GetQuickSlotGeometry() => QuickGeometry;
 	public float IconScale { get; set; } = 1f;
+	public bool MacMenuBarMode { get; set; }
 	private float ScaledAppSlotWidth => AppSlotWidth * IconScale;
 
 	public static SKMatrix GetEdgeTransform(IslandSide side) => side switch
@@ -71,6 +72,16 @@ public sealed partial class TaskbarOverlayRenderer
 	{
 		// Six fixed slots, plus optional Launchpad, media, timer and input slots.
 		var slots = new List<TaskbarSlot>(scene.Apps.Count + scene.Tray.Count + 10) { new(TaskbarSlotKind.Start, ScaledAppSlotWidth) };
+		if (MacMenuBarMode)
+		{
+			slots.Clear();
+			for (int index = 0; index < scene.Apps.Count; index++)
+				slots.Add(new TaskbarSlot(TaskbarSlotKind.App, ScaledAppSlotWidth, index, scene.Apps[index].AppKey));
+			return BarLength > 0f
+				? TaskbarLayoutBuilder.FitSlotsToWidth(slots, BarLength - 26f, TrayOverflowWidth, ScaledAppSlotWidth,
+					index => index >= 0 && index < scene.Apps.Count && scene.Apps[index].IsActive)
+				: slots;
+		}
 		if (scene.ShowLaunchpad)
 		{
 			slots.Add(new TaskbarSlot(TaskbarSlotKind.Launchpad, ScaledAppSlotWidth));

@@ -56,6 +56,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 	private int _taskbarGuardChangeCount;
 	private nint _lastTaskbarGuardHandle;
 	private TaskbarShellHost? _retiredTaskbarShellHost;
+	private MacMenuBarWindow? _macMenuBar;
 
 	internal TaskbarOverlayHost(
 		RuntimeSettingsStore settingsStore,
@@ -102,6 +103,44 @@ internal sealed class TaskbarOverlayHost : IDisposable
 	internal TaskbarWorkAreaBroker WorkAreaBroker => _taskbarWorkAreaBroker;
 	internal TaskbarOverlayController? ActiveOverlay => _lastTaskbarOverlay ?? _primaryTaskbarOverlay;
 	internal TrayCardCoordinator? Cards { get; set; }
+	internal MacMenuBarWindow? MacMenuBar => _macMenuBar;
+
+	internal void UpdateMacMenuBar(TaskbarScene? scene, bool fullscreen)
+	{
+		bool enabled = _settings.CustomTaskbar && _settings.MacMenuBar;
+		foreach (TaskbarOverlayController bar in GetTaskbarOverlays())
+		{
+			if (bar.TaskbarRenderer.MacMenuBarMode == enabled) continue;
+			bar.TaskbarRenderer.MacMenuBarMode = enabled;
+			TaskbarScene? barScene = bar == _primaryTaskbarOverlay ? scene : _taskbarScenes.ScenesByOverlay.GetValueOrDefault(bar);
+			if (barScene is not null) bar.ApplyArrangement(bar.TaskbarRenderer.BuildArrangement(barScene));
+		}
+		if (!enabled)
+		{
+			_macMenuBar?.Close();
+			_macMenuBar = null;
+			if (scene != null && _primaryTaskbarOverlay is { } standardPrimary)
+			{
+				_taskbarShellHost?.SetTrayPlacement(standardPrimary.StripScreenBounds, standardPrimary.IslandSide);
+				_taskbarShellHost?.SetTrayIconPlacements(standardPrimary.GetTrayIconPlacements(scene));
+			}
+			return;
+		}
+
+		if (_macMenuBar == null)
+		{
+			_macMenuBar = new MacMenuBarWindow((slot, kind) => Cards?.ShowMenuBarCard(slot, kind));
+			_macMenuBar.Show();
+		}
+
+		_macMenuBar.Visibility = fullscreen ? System.Windows.Visibility.Hidden : System.Windows.Visibility.Visible;
+		if (scene != null)
+		{
+			_macMenuBar.Update(scene);
+			ShellHost?.SetTrayPlacement(_macMenuBar.TrayHostBounds, IslandSide.Top);
+			ShellHost?.SetTrayIconPlacements(_macMenuBar.TrayIconPlacements(scene));
+		}
+	}
 
 	internal enum OverlayUpdate { None, Rescale, Rebuild }
 
@@ -434,6 +473,8 @@ internal sealed class TaskbarOverlayHost : IDisposable
 
 	private void TeardownTaskbarOverlays(bool keepShellHost = false)
 	{
+		_macMenuBar?.Close();
+		_macMenuBar = null;
 		Cards?.Close();
 		_tray.ReleaseAllTrayHover();
 		if (!keepShellHost && _networkStatusMonitor is { } monitor)

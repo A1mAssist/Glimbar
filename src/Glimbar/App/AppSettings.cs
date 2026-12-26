@@ -138,6 +138,7 @@ public sealed partial record AppSettings
 	public bool AutoHideTaskbarOnSide { get; set; }
 	public bool CustomTaskbar { get; set; }
 	public bool TaskbarAutoHide { get; set; } = true;
+	public bool MacMenuBar { get; set; }
 	public bool TaskbarDock { get; set; } = true;
 	public bool TaskbarTrayDock { get; set; } = true;
 	public bool TaskbarNumberKeys { get; set; } = true;

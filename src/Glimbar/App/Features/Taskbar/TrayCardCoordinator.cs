@@ -74,13 +74,14 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 	}
 
 	internal bool NotificationsEnabled => notificationsEnabled();
+	internal void ShowMenuBarCard(SKRectI slot, TrayCardKind kind) => ShowTrayCard(slot, kind, topAnchored: true);
 
 	internal bool IsOpenOn(TaskbarOverlayController bar) => _trayCard != null && _cardBar == bar;
 	internal void Close() => _trayCard?.Close();
 	private W? _trayCard;
 	private TrayCardKind _cardKind;
 	private TaskbarOverlayController? _cardBar;
-	internal void ShowTrayCard(SKRectI slot, TrayCardKind kind)
+	internal void ShowTrayCard(SKRectI slot, TrayCardKind kind, bool topAnchored = false)
 	{
 		bool dates = kind == TrayCardKind.Calendar;
 		bool audio = kind == TrayCardKind.Sound;
@@ -165,7 +166,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 			timer.Stop();
 			_trayCard = null;
 		};
-		AttachPlacement(w, body, bar, slot, control ? 565 : dates ? 575 : audio ? 330 : 380);
+		AttachPlacement(w, body, bar, slot, control ? 565 : dates ? 575 : audio ? 330 : 380, topAnchored);
 		w.Show();
 		w.Activate();
 	}

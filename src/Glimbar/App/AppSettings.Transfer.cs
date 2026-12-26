@@ -57,6 +57,7 @@ public sealed partial record AppSettings
 			[nameof(TaskbarDockSize)] = "Dock size",
 			[nameof(TaskbarDock)] = "Dock effect",
 			[nameof(TaskbarTrayDock)] = "Magnify the tray, input and clock",
+			[nameof(MacMenuBar)] = "macOS-style menu bar",
 			[nameof(TaskbarClockSeconds)] = "Show seconds",
 			[nameof(LaunchpadIconSize)] = "Icon size",
 			[nameof(ClockStyle)] = "Clock style",

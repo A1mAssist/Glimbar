@@ -312,7 +312,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 			bool sceneChanged = false;
 			BarInputs? inputs = null;
-			if (HasVisibleTaskbarOverlay() || menuOrFlyoutOpen ||
+			if (HasVisibleTaskbarOverlay() || (_settings.CustomTaskbar && _settings.MacMenuBar) || menuOrFlyoutOpen ||
 			_taskbarPreviews.Controller?.IsOpenOrOnScreen() == true || _taskbarPreviews.IsTaskbarPreviewAnimating())
 			{
 				inputs = _scenes.UpdateBarInputs(nowSeconds, out sceneChanged);
@@ -320,6 +320,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			diagnostics.WorkPhase(22);
 			if (sceneChanged && inputs is not null)
 				RefreshTaskbarScenes(primary, inputs);
+			_taskbarOverlayHost.UpdateMacMenuBar(_taskbarScene, primary.IsFullscreen());
 			diagnostics.WorkPhase(8);
 
 			bool reduceMotion = ShouldReduceTaskbarMotion();
@@ -356,7 +357,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	}
 
 	private bool HasActiveTaskbarContent() =>
-		HasVisibleTaskbarOverlay() || _taskbarMenu.IsOpen || _taskbarFlyouts.HasOpenIconFlyout() ||
+		HasVisibleTaskbarOverlay() || (_settings.CustomTaskbar && _settings.MacMenuBar) || _taskbarMenu.IsOpen || _taskbarFlyouts.HasOpenIconFlyout() ||
 		_taskbarPreviews.Controller?.IsOpenOrOnScreen() == true || _taskbarPreviews.IsTaskbarPreviewAnimating() ||
 		_taskbarLayout.HasTaskbarPointerInteraction();
 
@@ -398,6 +399,11 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			TaskbarScene nextScene = _scenes.BuildTaskbarScene(inputs);
 		bool reuseLayout = TaskbarSceneCoordinator.CanReuseTaskbarLayout(_taskbarScene, nextScene);
 		_taskbarScene = nextScene;
+		if (_settings.CustomTaskbar && _settings.MacMenuBar)
+		{
+			_taskbarOverlayHost.UpdateMacMenuBar(nextScene, primary.IsFullscreen());
+			_taskbarOverlayHost.ShellHost?.SetTrayIconPlacements(_taskbarOverlayHost.MacMenuBar?.TrayIconPlacements(nextScene) ?? Array.Empty<(string, SKRectI)>());
+		}
 		if (reuseLayout)
 			primary.NeedsRedraw = true;
 		else

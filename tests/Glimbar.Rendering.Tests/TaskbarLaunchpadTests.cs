@@ -15,6 +15,18 @@ public sealed class TaskbarLaunchpadTests
 		new Dictionary<string, SKImage>(), [], default, TaskbarExtras.Empty, DateTime.UnixEpoch, _ => false);
 
 	[Fact]
+	public void MacMenuBarModeKeepsOnlyTheApplicationDock()
+	{
+		using var renderer = new TaskbarOverlayRenderer { MacMenuBarMode = true };
+		var scene = Scene() with { ShowLaunchpad = true };
+		var layout = renderer.BuildArrangement(scene);
+
+		Assert.Single(layout.Slots);
+		Assert.Equal(TaskbarSlotKind.App, layout.Slots[0].Slot.Kind);
+		Assert.Equal("mail", layout.Slots[0].Slot.Key);
+	}
+
+	[Fact]
 	public void LaunchpadIsAnOptInButtonThatKeepsAppNumbersAndPreviewTargets()
 	{
 		using var renderer = new TaskbarOverlayRenderer();

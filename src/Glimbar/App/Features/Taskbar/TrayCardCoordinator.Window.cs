@@ -27,7 +27,7 @@ using Glimbar.App.Features.Notifications;
 namespace Glimbar.App.Features.Taskbar;
 internal sealed partial class TrayCardCoordinator
 {
-	private void AttachPlacement(W w, StackPanel body, TaskbarOverlayController? bar, SKRectI slot, int desiredHeight)
+	private void AttachPlacement(W w, StackPanel body, TaskbarOverlayController? bar, SKRectI slot, int desiredHeight, bool topAnchored = false)
 	{
 		var area = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(slot.MidX, slot.MidY)).Bounds;
 		if (bar != null)
@@ -37,10 +37,10 @@ internal sealed partial class TrayCardCoordinator
 		}
 
 		var strip = bar?.StripScreenBounds ?? slot;
-		int boundary = Math.Min(slot.Top, strip.Top);
-		if (boundary < area.Top + 100 || boundary > area.Bottom)
+		int boundary = topAnchored ? slot.Bottom : Math.Min(slot.Top, strip.Top);
+		if (!topAnchored && (boundary < area.Top + 100 || boundary > area.Bottom))
 			boundary = slot.Top;
-		int maxHeight = boundary - area.Top - 6;
+		int maxHeight = topAnchored ? area.Bottom - boundary - 6 : boundary - area.Top - 6;
 		void Place()
 		{
 			if (_trayCard != w || !w.IsVisible)
@@ -52,7 +52,7 @@ internal sealed partial class TrayCardCoordinator
 			if (width < 1 || height < 1)
 				return;
 			int left = TrayCardPolicy.Left(slot.MidX, width, area.Left, area.Right);
-			int top = Math.Max(area.Top, boundary - height - 6);
+			int top = topAnchored ? Math.Min(area.Bottom - height, boundary + 6) : Math.Max(area.Top, boundary - height - 6);
 			if (rect.Left != left || rect.Top != top)
 				Win32NativeApi.SetWindowPos(hwnd, 0, left, top, 0, 0, 21u);
 		}
@@ -72,7 +72,7 @@ internal sealed partial class TrayCardCoordinator
 
 		w.WindowStartupLocation = WindowStartupLocation.Manual;
 		w.Left = slot.MidX - 176;
-		w.Top = Math.Max(area.Top, boundary - 575);
+		w.Top = topAnchored ? boundary + 6 : Math.Max(area.Top, boundary - 575);
 		w.Opacity = 0;
 		w.Loaded += (_, _) =>
 		{

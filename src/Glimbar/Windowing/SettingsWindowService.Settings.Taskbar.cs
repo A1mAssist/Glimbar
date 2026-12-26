@@ -92,6 +92,8 @@ internal sealed partial class SettingsWindowService
 					Update(current => current with { TaskbarPosition = choice });
 					refreshPlacement();
 				});
+			var macMenuBar = BuildToggleRow(new("macOS-style menu bar"),
+				Current.MacMenuBar, Toggle((state, enabled) => state with { MacMenuBar = enabled }));
 			var keyboardLanguage = BuildToggleRow(Labels.KeyboardLanguage,
 				Current.TaskbarInputLanguage, Toggle((state, enabled) => state with { TaskbarInputLanguage = enabled }));
 			var taskbarMediaControls = BuildToggleRow(Labels.TaskbarMediaControls,
@@ -148,6 +150,7 @@ internal sealed partial class SettingsWindowService
 				Apply(style, customTaskbarEnabled);
 				Apply(displayLayout, customTaskbarEnabled);
 				Apply(position, customTaskbarEnabled);
+				Apply(macMenuBar, customTaskbarEnabled);
 				Apply(hideWindowsTaskbar, !customTaskbarEnabled, windowsReason);
 				SetSettingNoteVisible(hideWindowsTaskbar, !customTaskbarEnabled);
 				SetSettingNoteVisible(customTaskbar, customTaskbarEnabled);
@@ -189,7 +192,7 @@ internal sealed partial class SettingsWindowService
 			taskbar.Loaded += (_, _) => RefreshTaskbarRows(Latest.CustomTaskbar);
 
 			taskbar.Children.Add(CreateSectionHeading("Glimbar taskbar"));
-			taskbar.Children.Add(BuildSettingsSection(customTaskbar, style, position, everyScreen, appsOnOwnScreen,
+			taskbar.Children.Add(BuildSettingsSection(customTaskbar, style, position, macMenuBar, everyScreen, appsOnOwnScreen,
 				appProgress, taskbarMediaControls, taskbarFocusTimer, taskbarClockSeconds, keyboardLanguage, ownStart, launchpad));
 			taskbar.Children.Add(CreateSectionHeading("Size and auto-hide"));
 			taskbar.Children.Add(displayLayout);
