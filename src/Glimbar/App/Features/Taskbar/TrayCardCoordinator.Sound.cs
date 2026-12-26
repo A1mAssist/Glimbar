@@ -4,10 +4,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 using System.Windows.Threading;
 using Glimbar.App.Features.Connectivity;
-using Glimbar.App.Features.Notifications;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Graphics;
@@ -33,11 +31,6 @@ internal sealed partial class TrayCardView
 {
 	internal void BuildSound(AudioCoordinator audio, DispatcherTimer timer, Func<bool> reduceMotion)
 	{
-		void Settings(string uri)
-		{
-			Dismiss();
-			NotificationCoordinator.OpenPath(uri);
-		}
 		bool selecting = false, mixer = false;
 		IReadOnlyList<AudioOutput>? last = null;
 		IReadOnlyList<AppVolume>? apps = null;
@@ -133,11 +126,6 @@ internal sealed partial class TrayCardView
 		timer.Tick += (_, _) => UpdateSound();
 	}
 
-	private Border Separator() => new()
-	{
-		Height = 1, Background = Theme.RowHoverBackgroundBrush, Margin = new Thickness(7, 6, 7, 5)
-	};
-
 	internal Action<VolumeSnapshot, bool> SoundControls(Action toggle, Action<int> setVolume, Func<bool> mixer, Action settings)
 	{
 		var heading = new DockPanel { Margin = new Thickness(4, 0, 7, 0) };
@@ -162,22 +150,6 @@ internal sealed partial class TrayCardView
 		Body.Children.Add(section);
 		Body.Children.Add(Scroll);
 		Body.Children.Add(Separator());
-		TextBlock Footer(GlimbarIcon icon, string text, Action action)
-		{
-			var row = new DockPanel { Margin = new Thickness(10, 0, 10, 0) };
-			row.Children.Add(Icon(icon, 15, Theme.SecondaryTextBrush));
-			var arrow = Icon(GlimbarIcon.ChevronRight, 13, Theme.MutedTextBrush);
-			DockPanel.SetDock(arrow, Dock.Right);
-			row.Children.Add(arrow);
-			var caption = Label(text);
-			caption.Foreground = Theme.PrimaryTextBrush;
-			caption.Margin = new Thickness(10, 0, 0, 0);
-			row.Children.Add(caption);
-			var button = new Border { Height = 32, Child = row, Background = Brushes.Transparent, CornerRadius = new CornerRadius(9) };
-			BindAction(button, text, action);
-			Body.Children.Add(button);
-			return caption;
-		}
 		TextBlock? switcher = null;
 		switcher = Footer(GlimbarIcon.Music, apps, () =>
 		{
@@ -206,32 +178,11 @@ internal sealed partial class TrayCardView
 		if (outputs.Count == 0) List.Children.Add(Label(L("没有可用的输出设备", "No output devices")));
 		foreach (var output in outputs)
 		{
-			var row = new DockPanel { Margin = new Thickness(9, 0, 10, 0) };
 			string name = output.Name;
 			var icon = name.Contains("耳机") || name.Contains("head", StringComparison.OrdinalIgnoreCase) || name.Contains("pods", StringComparison.OrdinalIgnoreCase)
 				? GlimbarIcon.Headphones : name.Contains("显示器") || name.Contains("monitor", StringComparison.OrdinalIgnoreCase) || name.Contains("HDMI", StringComparison.OrdinalIgnoreCase)
 					? GlimbarIcon.Monitor : GlimbarIcon.Volume;
-			row.Children.Add(Icon(icon, 17, output.IsDefault ? Accent : Theme.SecondaryTextBrush));
-			if (output.IsDefault)
-			{
-				var check = Icon(GlimbarIcon.Check, 16, Accent);
-				DockPanel.SetDock(check, Dock.Right);
-				row.Children.Add(check);
-			}
-			var label = Label(name, 13, output.IsDefault);
-			label.Foreground = Theme.PrimaryTextBrush;
-			label.Margin = new Thickness(10, 0, 4, 0);
-			label.TextWrapping = TextWrapping.NoWrap;
-			label.TextTrimming = TextTrimming.CharacterEllipsis;
-			row.Children.Add(label);
-			var item = new Border
-			{
-				Child = row, Height = 36, Margin = new Thickness(0, 1, 0, 1), CornerRadius = new CornerRadius(10),
-				Background = output.IsDefault ? Theme.RowSelectedBackgroundBrush : Brushes.Transparent,
-				ToolTip = output.Full.Length > 0 ? output.Full : name
-			};
-			BindAction(item, output.IsDefault ? name + L("，当前输出", ", selected") : name, () => select(output));
-			List.Children.Add(item);
+			Choice(icon, name, output.IsDefault, () => select(output), output.Full.Length > 0 ? output.Full : name);
 		}
 	}
 }

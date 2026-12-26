@@ -6,7 +6,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Glimbar.App.Features.Connectivity;
-using Glimbar.App.Features.Notifications;
 using Glimbar.Core.Protocol;
 using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
@@ -26,12 +25,6 @@ internal sealed partial class TrayCardView
 	internal void BuildControlCenter(DispatcherTimer timer, SKRectI slot, DeviceConnectivityCoordinator devices,
 		DisplayBrightnessController brightness, AudioCoordinator audioService, Func<bool> reduceMotion)
 	{
-		void Settings(string uri)
-		{
-			Dismiss();
-			NotificationCoordinator.OpenPath(uri);
-		}
-
 		bool nightAvailable = NightLightService.IsAvailable(), focusAvailable = FocusAssistController.IsFocusAssistAvailable();
 		bool night = nightAvailable && NightLightService.IsEnabled(), focus = focusAvailable && FocusAssistController.IsFocusAssistEnabled();
 		void Night()
@@ -48,9 +41,7 @@ internal sealed partial class TrayCardView
 		var ui = ControlCenterControls(new CenterActions(Settings, devices.ToggleWifiPower, devices.ToggleBluetoothPower, Night, FocusMode,
 			audioService.QueueMuteToggle, brightness.QueueBrightnessChange, value => audioService.QueueVolumeChange(value / 100f, true),
 			devices.ChangeWifiConnection, () => devices.RefreshTrayWifi(force: true)));
-		Action? stopWifi = null;
-		Released += () => stopWifi?.Invoke();
-		bool? running = null;
+		var refreshWifi = WatchNetworks(devices, ui.Networks, ui.Status);
 		int cycle = 0;
 		void UpdateControls()
 		{
@@ -68,6 +59,21 @@ internal sealed partial class TrayCardView
 				devices.BluetoothAvailable ? devices.BluetoothOn : null, nightAvailable ? night : null,
 				focusAvailable ? focus : null, brightness.Snapshot, audioService.VolumeSnapshot),
 				!reduceMotion() && SystemParameters.ClientAreaAnimation);
+			refreshWifi();
+			cycle++;
+		}
+
+		UpdateControls();
+		timer.Tick += (_, _) => UpdateControls();
+	}
+
+	private Action WatchNetworks(DeviceConnectivityCoordinator devices, Action<WifiReading> networks, TextBlock status)
+	{
+		Action? stopWifi = null;
+		Released += () => stopWifi?.Invoke();
+		bool? running = null;
+		return () =>
+		{
 			bool scan = !devices.WifiAvailable || devices.WifiOn;
 			if (running != scan)
 			{
@@ -76,7 +82,7 @@ internal sealed partial class TrayCardView
 				if (scan)
 				{
 					List.Children.Add(Label(L("正在查找网络…", "Finding networks…")));
-					stopWifi = devices.WatchTrayWifi(ui.Networks, () => ui.Status.Text = L("连接失败，请重试", "Connection failed"));
+					stopWifi = devices.WatchTrayWifi(networks, () => status.Text = L("连接失败，请重试", "Connection failed"));
 				}
 				else
 				{
@@ -86,11 +92,36 @@ internal sealed partial class TrayCardView
 				}
 			}
 			else if (scan) devices.RefreshTrayWifi();
-			cycle++;
-		}
+		};
+	}
 
-		UpdateControls();
-		timer.Tick += (_, _) => UpdateControls();
+	internal void BuildNetwork(DispatcherTimer timer, DeviceConnectivityCoordinator devices, bool ethernet)
+	{
+		var ui = NetworkControls(ethernet, devices.ToggleWifiPower, Settings, devices.ChangeWifiConnection, () => devices.RefreshTrayWifi(force: true));
+		var refresh = WatchNetworks(devices, ui.Networks, ui.Status);
+		void Update()
+		{
+			ui.Toggle.Visibility = devices.WifiAvailable ? Visibility.Visible : Visibility.Collapsed;
+			ui.Toggle.SetChecked(devices.WifiOn, false);
+			refresh();
+		}
+		Update();
+		timer.Tick += (_, _) => Update();
+	}
+
+	internal (ToggleSwitch Toggle, Action<WifiReading> Networks, TextBlock Status) NetworkControls(bool ethernet,
+		Action toggle, Action<string> settings, Action<WifiNetwork> network, Action scan)
+	{
+		var button = RadioHeading(GlimbarIcon.Wifi, "Wi-Fi", toggle);
+		if (ethernet) Footer(GlimbarIcon.EthernetPort, L("以太网已连接", "Ethernet connected"), () => settings("ms-settings:network-ethernet"));
+		Body.Children.Add(Separator());
+		var status = Label(L("可用网络", "Available networks"), 12);
+		status.Margin = new Thickness(9, 3, 0, 5);
+		Body.Children.Add(status);
+		Body.Children.Add(Scroll);
+		Body.Children.Add(Separator());
+		Footer(GlimbarIcon.Settings, L("网络设置", "Network settings"), () => settings("ms-settings:network"));
+		return (button, WifiList(status, settings, network, scan), status);
 	}
 
 	internal (Action<CenterState, bool> Update, Action<WifiReading> Networks, TextBlock Status) ControlCenterControls(CenterActions? actions)
@@ -222,12 +253,18 @@ internal sealed partial class TrayCardView
 		networkHeader.Children.Add(status);
 		Body.Children.Add(networkHeader);
 		Body.Children.Add(Scroll);
-		void DrawNetworks(WifiReading reading)
+		return (Update, WifiList(status, actions?.Settings, actions?.Network, actions?.Scan), status);
+	}
+
+	private Action<WifiReading> WifiList(TextBlock status, Action<string>? settings, Action<WifiNetwork>? network, Action? scan)
+	{
+		string title = status.Text;
+		return reading =>
 		{
 			if (!Active)
 				return;
 			List.Children.Clear();
-			status.Text = L("Wi-Fi 网络", "Wi-Fi networks");
+			status.Text = title;
 			foreach (var n in reading.Networks.OrderByDescending(x => x.Connected).ThenByDescending(x => x.Signal))
 			{
 				var name = n.Name;
@@ -256,10 +293,10 @@ internal sealed partial class TrayCardView
 				{
 					if (!n.Connected && !n.JoinsAtOnce)
 					{
-						actions?.Settings("ms-availablenetworks:");
+						settings?.Invoke("ms-availablenetworks:");
 						return;
 					}
-					actions?.Network(n);
+					network?.Invoke(n);
 					info.Text = n.Connected ? L("正在断开", "Disconnecting") : L("正在连接", "Connecting");
 				});
 				List.Children.Add(card);
@@ -269,12 +306,10 @@ internal sealed partial class TrayCardView
 				List.Children.Add(Tap(reading.Access == Glimbar.Services.WifiAccess.Ready ? L("未发现网络 · 刷新", "No networks · Refresh") : L("打开网络设置", "Network settings"), () =>
 				{
 					if (reading.Access == Glimbar.Services.WifiAccess.Ready)
-						actions?.Scan();
+						scan?.Invoke();
 					else
-						actions?.Settings("ms-settings:network");
+						settings?.Invoke("ms-settings:network");
 				}));
-		}
-
-		return (Update, DrawNetworks, status);
+		};
 	}
 }

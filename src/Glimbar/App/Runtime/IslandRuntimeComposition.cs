@@ -235,6 +235,7 @@ internal sealed class IslandRuntimeComposition
 			_taskbarOverlays,
 			audio,
 			connectivity,
+			power,
 			displayBrightnessController,
 			calendarSubscriptionService,
 			notifications,

@@ -87,6 +87,7 @@ internal sealed class PowerCoordinator : IDisposable
 		string powerMode = PowerModeService.GetActiveModeName() ?? "";
 		if (powerMode == _powerModeText) return false;
 		_powerModeText = powerMode;
+		Changed?.Invoke();
 		return true;
 	}
 
@@ -152,7 +153,7 @@ internal sealed class PowerCoordinator : IDisposable
 				? GlimbarLocalization.Translate("Windows only allows that on battery.")
 				: GlimbarLocalization.Translate("Windows refused that mode."), null, 0f, NoticeGlyph.None);
 		}
-		_powerModeText = PowerModeService.GetActiveModeName() ?? "";
+		RefreshModeText();
 		_display.InvalidateIsland();
 	}
 
@@ -188,6 +189,7 @@ internal sealed class PowerCoordinator : IDisposable
 	private void OnPowerChanged(PowerEvent powerEvent) =>
 		_post(() =>
 		{
+			Changed?.Invoke();
 			if (_settingsStore.Current.ShowBatteryHud)
 			{
 				switch (powerEvent)

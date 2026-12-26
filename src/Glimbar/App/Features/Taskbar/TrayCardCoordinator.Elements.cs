@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using Glimbar.App.Features.Notifications;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
@@ -44,7 +45,8 @@ internal sealed partial class TrayCardView : Grid
 		TextBlock.SetFontFamily(this, Theme.BodyFontFamily);
 		TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
 		UseLayoutRounding = SnapsToDevicePixels = true;
-		Width = menu && kind == TrayCardKind.Sound ? 320 : 352;
+		bool compact = kind is TrayCardKind.Sound or TrayCardKind.Battery or TrayCardKind.Network;
+		Width = menu && compact ? 320 : 352;
 		var ink = ThemePalette.ToRgb(Theme.LightSurface ? SKColors.Black : new SKColor(239, 237, 232));
 		Color Lift(double amount)
 		{
@@ -64,7 +66,7 @@ internal sealed partial class TrayCardView : Grid
 			Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Color = Colors.Black }
 		};
 		Children.Add(new Canvas { Children = { _shadow, Plate } });
-		Body.Margin = kind == TrayCardKind.Sound ? new Thickness(12, 12, 12, 10) : new Thickness(15, 13, 15, 14);
+		Body.Margin = compact ? new Thickness(12, 12, 12, 10) : new Thickness(15, 13, 15, 14);
 		Body.RenderTransform = _shift;
 		_viewport.Children.Add(Body);
 		_viewport.Clip = _clip;
@@ -117,6 +119,83 @@ internal sealed partial class TrayCardView : Grid
 		VerticalAlignment = VerticalAlignment.Center,
 		Margin = new Thickness(3, 2, 3, 2)
 	};
+
+	private void Settings(string uri)
+	{
+		Dismiss();
+		NotificationCoordinator.OpenPath(uri);
+	}
+
+	private Border Separator() => new()
+	{
+		Height = 1, Background = Theme.RowHoverBackgroundBrush, Margin = new Thickness(7, 6, 7, 5)
+	};
+
+	private void Heading(GlimbarIcon icon, string title, FrameworkElement? accessory = null)
+	{
+		var row = new DockPanel { Margin = new Thickness(9, 2, 8, 6), MinHeight = 28 };
+		var glyph = Icon(icon, 19, Accent);
+		glyph.Margin = new Thickness(0, 0, 7, 0);
+		row.Children.Add(glyph);
+		if (accessory != null)
+		{
+			DockPanel.SetDock(accessory, Dock.Right);
+			row.Children.Add(accessory);
+		}
+		row.Children.Add(Label(title, 16, true));
+		Body.Children.Add(row);
+	}
+
+	private ToggleSwitch RadioHeading(GlimbarIcon icon, string title, Action toggle)
+	{
+		var button = new ToggleSwitch(false, Theme.ToggleTheme) { LayoutTransform = new ScaleTransform(.8, .8) };
+		AutomationProperties.SetName(button, title);
+		button.Toggled += _ => toggle();
+		Heading(icon, title, button);
+		return button;
+	}
+
+	private TextBlock Footer(GlimbarIcon icon, string text, Action action)
+	{
+		var row = new DockPanel { Margin = new Thickness(10, 0, 10, 0) };
+		row.Children.Add(Icon(icon, 15, Theme.SecondaryTextBrush));
+		var arrow = Icon(GlimbarIcon.ChevronRight, 13, Theme.MutedTextBrush);
+		DockPanel.SetDock(arrow, Dock.Right);
+		row.Children.Add(arrow);
+		var caption = Label(text);
+		caption.Foreground = Theme.PrimaryTextBrush;
+		caption.Margin = new Thickness(10, 0, 0, 0);
+		row.Children.Add(caption);
+		var button = new Border { Height = 32, Child = row, Background = Brushes.Transparent, CornerRadius = new CornerRadius(9) };
+		BindAction(button, text, action);
+		Body.Children.Add(button);
+		return caption;
+	}
+
+	private void Choice(GlimbarIcon icon, string name, bool selected, Action select, string? tip = null, string? detail = null)
+	{
+		var row = new DockPanel { Margin = new Thickness(9, 0, 10, 0) };
+		row.Children.Add(Icon(icon, 17, selected ? Accent : Theme.SecondaryTextBrush));
+		if (detail != null || selected)
+		{
+			var end = detail != null ? Label(detail, 11) : Icon(GlimbarIcon.Check, 16, Accent);
+			DockPanel.SetDock(end, Dock.Right);
+			row.Children.Add(end);
+		}
+		var label = Label(name, 13, selected);
+		label.Foreground = Theme.PrimaryTextBrush;
+		label.Margin = new Thickness(10, 0, 4, 0);
+		label.TextWrapping = TextWrapping.NoWrap;
+		label.TextTrimming = TextTrimming.CharacterEllipsis;
+		row.Children.Add(label);
+		var item = new Border
+		{
+			Child = row, Height = 36, Margin = new Thickness(0, 1, 0, 1), CornerRadius = new CornerRadius(10),
+			Background = selected ? Theme.RowSelectedBackgroundBrush : Brushes.Transparent, ToolTip = tip ?? name
+		};
+		BindAction(item, detail != null ? name + " · " + detail : selected ? name + L("，已选择", ", selected") : name, select);
+		List.Children.Add(item);
+	}
 
 	private CompactSlider MeterSlider(string label)
 	{

@@ -177,6 +177,8 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		{
 			TaskbarSlotKind.Clock => TrayCardKind.Calendar,
 			TaskbarSlotKind.Bell => TrayCardKind.Notifications,
+			TaskbarSlotKind.Quick when item.Slot.Index == (int)QuickPart.Network => TrayCardKind.Network,
+			TaskbarSlotKind.Quick when item.Slot.Index == (int)QuickPart.Battery => TrayCardKind.Battery,
 			TaskbarSlotKind.Quick when item.Slot.Index == (int)QuickPart.Volume => TrayCardKind.Sound,
 			TaskbarSlotKind.Quick => TrayCardKind.ControlCenter,
 			_ => null

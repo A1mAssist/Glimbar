@@ -9,6 +9,7 @@ using Glimbar.App.Features.Notifications;
 using Glimbar.Core.Taskbar;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Windows;
+using Glimbar.Services;
 using Glimbar.Services.Integrations;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
@@ -22,10 +23,12 @@ internal enum TrayCardKind
 	Notifications,
 	Calendar,
 	Sound,
+	Battery,
+	Network,
 	ControlCenter
 }
 
-internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator overlays, AudioCoordinator audioService, DeviceConnectivityCoordinator devices, DisplayBrightnessController brightness, CalendarSubscriptionService calendar, NotificationCoordinator notices, Func<bool> reduceMotion, Func<bool> notificationsEnabled)
+internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator overlays, AudioCoordinator audioService, DeviceConnectivityCoordinator devices, PowerCoordinator power, DisplayBrightnessController brightness, CalendarSubscriptionService calendar, NotificationCoordinator notices, Func<bool> reduceMotion, Func<bool> notificationsEnabled)
 {
 	internal int ToastCount => _toastCount;
 	internal bool FreshToast => _freshToast;
@@ -82,7 +85,6 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 	internal void CloseMenuBarCard() => _menu?.Dismiss();
 
 	private ThemePalette BarTheme => overlays.ActiveOverlay?.TaskbarRenderer.Theme ?? ThemePalette.Resolve(ThemePalette.DefaultSurfaceKey, ThemePalette.DefaultAccentKey);
-	internal void ShowMenuBarCard(SKRectI slot, TrayCardKind kind) => ShowMenuBarCard(slot, kind, BarTheme);
 
 	internal void ShowMenuBarCard(SKRectI slot, TrayCardKind kind, ThemePalette theme, bool hover = false, float animationSpeed = 1f)
 	{
@@ -165,11 +167,13 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 		{
 			TrayCardKind.ControlCenter => L("控制中心", "Control Center"),
 			TrayCardKind.Sound => L("声音", "Sound"),
+			TrayCardKind.Network => L("网络", "Network"),
+			TrayCardKind.Battery => L("电池", "Battery"),
 			TrayCardKind.Calendar => L("日历", "Calendar"),
 			_ => L("通知中心", "Notifications")
 		};
 		var view = new TrayCardView(theme, kind, _icons, menu ? CloseMenuBarCard : Close, menu);
-		var glide = AttachScrolling(view, kind switch { TrayCardKind.Calendar => 48, TrayCardKind.Sound => 38, _ => 64 });
+		var glide = AttachScrolling(view, kind switch { TrayCardKind.Calendar => 48, TrayCardKind.Notifications => 64, _ => 38 });
 		var timer = new DispatcherTimer
 		{
 			Interval = TimeSpan.FromSeconds(kind switch { TrayCardKind.Calendar => 30, TrayCardKind.Sound => .2, _ => .25 })
@@ -181,10 +185,12 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 			{
 				case TrayCardKind.Calendar: view.BuildCalendar(DateTime.Today, day => Task.Run(() => ReadAgenda(day)), timer, glide); break;
 				case TrayCardKind.Sound: view.BuildSound(audioService, timer, reduceMotion); break;
+				case TrayCardKind.Battery: view.BuildBattery(power); break;
+				case TrayCardKind.Network: view.BuildNetwork(timer, devices, overlays.NetworkStatusMonitor?.Snapshot.Kind == NetworkKind.Ethernet); break;
 				case TrayCardKind.ControlCenter: view.BuildControlCenter(timer, slot, devices, brightness, audioService, reduceMotion); break;
 				case TrayCardKind.Notifications: view.BuildNotifications(notices); break;
 			}
-			if (kind != TrayCardKind.Notifications) timer.Start();
+			if (kind is TrayCardKind.Calendar or TrayCardKind.Sound or TrayCardKind.Network or TrayCardKind.ControlCenter) timer.Start();
 			return view;
 		}
 		catch

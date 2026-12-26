@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Glimbar.App.Features.Taskbar;
 using Glimbar.Platform.Graphics;
+using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
 using Glimbar.Services;
 using Glimbar.Services.Integrations;
@@ -162,6 +163,46 @@ public sealed class MenuBarCardTests
 		view.Release();
 		Assert.Equal(1, stops);
 		Assert.False(view.Active || view.IsEnabled || view.IsHitTestVisible);
+	});
+
+	[Fact]
+	public void NetworkAndPowerHaveTheirOwnActionsAndDoNotWriteBackDuringRefresh() => RunSta(() =>
+	{
+		var palette = ThemePalette.Resolve("black", "lilac");
+		var battery = new TrayCardView(palette, TrayCardKind.Battery, new WindowIconService(), () => { });
+		int mode = -1;
+		var update = battery.BatteryControls(i => mode = i);
+		update(new PowerSnapshot(true, 82, false, false), "5 h", "Better performance");
+		Arrange(battery);
+		Assert.Equal(320, battery.ActualWidth);
+		Assert.Equal(3, battery.List.Children.Count);
+		Assert.Equal(-1, mode);
+		var selected = Assert.IsType<Border>(battery.List.Children[1]);
+		Assert.Equal(3, Assert.IsType<DockPanel>(selected.Child).Children.Count);
+		Click(battery.List.Children[2]);
+		Assert.Equal(2, mode);
+		update(new PowerSnapshot(true, 0, true, false, PercentKnown: false), "", "");
+		Assert.IsType<TextBlock>(Assert.Single(battery.List.Children.Cast<UIElement>()));
+
+		string? network = null, uri = null;
+		int toggles = 0, scans = 0;
+		var wifi = new TrayCardView(palette, TrayCardKind.Network, new WindowIconService(), () => { });
+		var ui = wifi.NetworkControls(false, () => toggles++, s => uri = s, n => network = n.Name, () => scans++);
+		ui.Toggle.SetChecked(true, false);
+		ui.Networks(new WifiReading(WifiAccess.Ready, [new("Guest", 96, false, false), new("Active", 60, true, true)]));
+		Arrange(wifi);
+		Assert.Equal(0, toggles);
+		Click(wifi.List.Children[0]);
+		Assert.Equal("Active", network);
+		ui.Networks(new WifiReading(WifiAccess.Ready, []));
+		Click(wifi.List.Children[0]);
+		Assert.Equal(1, scans);
+		ui.Networks(new WifiReading(WifiAccess.Denied, []));
+		Click(wifi.List.Children[0]);
+		Assert.Equal("ms-settings:network", uri);
+		wifi.Release();
+		ui.Networks(new WifiReading(WifiAccess.Ready, [new("Guest", 96, false, false), new("Active", 60, true, true)]));
+		Assert.Single(wifi.List.Children.Cast<UIElement>());
 	});
 
 	private static void Click(UIElement target) => target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
