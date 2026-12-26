@@ -25,6 +25,7 @@ public sealed partial record AppSettings
 
 	public static void Save(Func<AppSettings> snapshot) => DefaultStorage.Store.Save(snapshot);
 	internal static bool TrySave(AppSettings settings) => DefaultStorage.Store.TrySave(settings);
+	internal static SettingsStore.StagedImport StageImport(ImportPreview preview) => DefaultStorage.Store.StageImport(preview);
 
 	internal static AppSettings? ParseStoredJson(string json, Action<string>? log = null)
 	{
@@ -225,6 +226,84 @@ internal sealed class SettingsStore(string path)
 		JsonSerializer.SerializeToUtf8Bytes(settings with { SettingsSchema = AppSettings.CurrentSettingsSchema },
 			AppJsonSerializerContext.Default.AppSettings);
 
+	// A rejected import must never be recovered as the regular settings.json.tmp on next launch.
+	internal StagedImport StageImport(AppSettings.ImportPreview preview) =>
+		new(this, preview, Stage(_file, Serialize(preview.Updated)));
+
+	internal sealed class StagedImport(SettingsStore store, AppSettings.ImportPreview preview, string path) : IDisposable
+	{
+		internal AppSettings.ImportPreview Preview => preview;
+
+		internal bool TryCommit()
+		{
+			lock (store._gate)
+			{
+				if (store._preserveBeforeSave) return false;
+				bool replacing = File.Exists(store._file);
+				try
+				{
+					if (File.Exists(store.TemporaryFile) && FileListPolicy.IsLater(File.GetLastWriteTimeUtc(path),
+						File.GetLastWriteTimeUtc(store.TemporaryFile))) return false;
+					store.Promote(path);
+					return true;
+				}
+				catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+				{
+					// ReplaceFile can fail after moving the original to .bak. A lone backup is
+					// deliberately not loaded by normal startup, so restore it before reporting failure.
+					if (replacing && !File.Exists(store._file) && File.Exists(store.BackupFile))
+					{
+						try { File.Copy(store.BackupFile, store._file); }
+						catch (Exception recovery) when (recovery is IOException or UnauthorizedAccessException)
+						{
+							store.Log?.Invoke("The original settings remain in the settings backup.");
+						}
+					}
+					store.Log?.Invoke($"Settings import failed ({error.GetType().Name}).");
+					return false;
+				}
+			}
+		}
+
+		public void Dispose() => RemoveStage(path);
+	}
+
+	internal static void Export(string path, AppSettings settings)
+	{
+		path = Path.GetFullPath(path);
+		if (!Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase) ||
+			path.StartsWith(GlimbarAppDataPaths.RoamingDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+			throw new InvalidDataException();
+		string stage = Stage(path, AppSettings.Transfer.Export(settings));
+		try { File.Move(stage, path, overwrite: true); }
+		finally { RemoveStage(stage); }
+	}
+
+	private static string Stage(string path, byte[] bytes)
+	{
+		Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+		string stage = path + "." + Guid.NewGuid().ToString("N") + ".stage";
+		try
+		{
+			WriteAndFlush(stage, bytes, FileShare.None, FileMode.CreateNew);
+			return stage;
+		}
+		catch
+		{
+			RemoveStage(stage);
+			throw;
+		}
+	}
+
+	private static void RemoveStage(string path)
+	{
+		try { File.Delete(path); }
+		catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+		{
+			AppLogger.Log($"Settings staging file could not be removed ({error.GetType().Name}).");
+		}
+	}
+
 	private bool SaveCore(byte[] json)
 	{
 		if (_preserveBeforeSave && File.Exists(_file) && !PreserveOriginal(move: false))
@@ -332,9 +411,9 @@ internal sealed class SettingsStore(string path)
 		}
 	}
 
-	private static void WriteAndFlush(string file, byte[] json, FileShare share)
+	private static void WriteAndFlush(string file, byte[] json, FileShare share, FileMode mode = FileMode.Create)
 	{
-		using var stream = new FileStream(file, FileMode.Create, FileAccess.Write, share);
+		using var stream = new FileStream(file, mode, FileAccess.Write, share);
 		stream.Write(json);
 		stream.Flush(flushToDisk: true);
 	}

@@ -3,7 +3,7 @@ using System.Threading;
 
 namespace Glimbar.App;
 
-// The gate only guards scheduling and replacing the pending snapshot. Disk I/O never holds it.
+// Normal writes run outside the gate; an import takes it only for the final atomic replacement.
 internal sealed class SettingsSaveQueue : IDisposable
 {
 	private readonly Lock _gate = new();
@@ -34,6 +34,18 @@ internal sealed class SettingsSaveQueue : IDisposable
 	{
 		lock (_gate)
 			if (!_stopped && !_writing && _pending != null) _timer.Change(0, Timeout.Infinite);
+	}
+
+	internal bool TryCommitImport(SettingsStore.StagedImport stage)
+	{
+		// The data is already flushed. Serialize only promotion with the timer's snapshot handoff.
+		lock (_gate)
+		{
+			if (_stopped || _writing || !stage.TryCommit()) return false;
+			_pending = null;
+			_reported = false;
+			return true;
+		}
 	}
 
 	private bool TryWrite(AppSettings snapshot)

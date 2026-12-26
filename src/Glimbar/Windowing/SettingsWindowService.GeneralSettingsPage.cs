@@ -23,15 +23,15 @@ internal sealed partial class SettingsWindowService
 		ReleaseSettingsPage();
 		_pushedSettings = settings;
 		ApplyThemeSettings(settings);
-		ResetSettingsPageState(settings, context, updateSettings);
+		Current = settings;
+		Context = context;
+		_commit = updateSettings;
+		ResetSettingsPageState();
 		return BuildNavigation();
 	}
 
-		private void ResetSettingsPageState(AppSettings settings, SettingsContext context, Action<Func<AppSettings, AppSettings>> commit)
+		private void ResetSettingsPageState()
 		{
-			Current = settings;
-			Context = context;
-			_commit = commit;
 			_panels.Clear();
 			_appRules = new Border();
 			_preview = null;
@@ -143,7 +143,10 @@ internal sealed partial class SettingsWindowService
 					case "AI agents": _updateAgentPort = BuildAgentSettings(GetOrCreatePanel(name), Current, CompleteSettingsChange); break;
 					case "Tools": BuildToolSettings(port => _updateAgentPort?.Invoke(port)); break;
 					case "Keys": BuildHotkeySettings(); break;
-					case "Advanced": BuildAdvancedPage(GetOrCreatePanel(name), Current, Update); break;
+					case "Advanced":
+						BuildAdvancedPage(GetOrCreatePanel(name), Current, Update);
+						BuildSettingsTransfer(GetOrCreatePanel(name));
+						break;
 					case "About": BuildAboutPage(GetOrCreatePanel(name), () => Latest, Update, Context); break;
 					default: throw new ArgumentOutOfRangeException(nameof(name));
 				}

@@ -15,12 +15,13 @@ internal sealed class RuntimeSettingsStore : IDisposable
 	private readonly ConcurrentQueue<Func<AppSettings, AppSettings>> _edits = new();
 	private readonly SettingsSaveQueue _saves;
 	private AppSettings _current;
+	private AppSettings? _savedImport;
 	private bool _disposed;
 
-	internal RuntimeSettingsStore(AppSettings initial, Action onSaveFailed)
+	internal RuntimeSettingsStore(AppSettings initial, Action onSaveFailed, Func<AppSettings, bool>? save = null)
 	{
 		_current = initial;
-		_saves = new SettingsSaveQueue(AppSettings.TrySave, onSaveFailed);
+		_saves = new SettingsSaveQueue(save ?? AppSettings.TrySave, onSaveFailed);
 	}
 
 	internal AppSettings Current => _current;
@@ -28,6 +29,21 @@ internal sealed class RuntimeSettingsStore : IDisposable
 	internal ConcurrentQueue<Func<AppSettings, AppSettings>> PendingEdits => _edits;
 
 	internal void QueueEdit(Func<AppSettings, AppSettings> edit) => _edits.Enqueue(edit);
+
+	internal AppSettings? TryCommitImport(AppSettings current, SettingsStore.StagedImport stage)
+	{
+		// Run in edit order. Never overwrite edits made after the user reviewed this snapshot.
+		// A temporary scene is not persisted and can change while the review is open.
+		var original = stage.Preview.Original;
+		if (original.ActiveScene != current.ActiveScene) original = original with { ActiveScene = current.ActiveScene };
+		if (current != original || !_saves.TryCommitImport(stage))
+		{
+			if (ReferenceEquals(current, _current)) _savedImport = current;
+			return null;
+		}
+		_savedImport = stage.Preview.Updated with { ActiveScene = current.ActiveScene };
+		return _savedImport;
+	}
 
 	internal bool ApplyPending(out AppSettings previous, out AppSettings updated)
 	{
@@ -39,7 +55,9 @@ internal sealed class RuntimeSettingsStore : IDisposable
 		}
 		_current = next;
 		updated = next;
-		_saves.Enqueue(next);
+		// A second save of the import itself would rotate away the pre-import backup.
+		if (!ReferenceEquals(next, _savedImport)) _saves.Enqueue(next);
+		_savedImport = null;
 		return true;
 	}
 

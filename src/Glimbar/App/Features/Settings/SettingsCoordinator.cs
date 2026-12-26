@@ -130,6 +130,7 @@ internal sealed class SettingsCoordinator
 			else if (action == IslandActionCatalog.ScreenRecord) _capture.BeginCapture(_islandWindows[0], CaptureKind.Recording);
 		}),
 		RequestUpdateRestart = () => _lifecycle.RequestShutdown("installing an update"),
+		CommitImport = _settingsStore.TryCommitImport,
 		SaveFrameTimings = _saveFrameTimings,
 		ClearClipboardHistory = () => _postToMainThread(() => _clipboard.ClearAll()),
 		StartTour = () => _postToMainThread(_onboarding.StartTour),
