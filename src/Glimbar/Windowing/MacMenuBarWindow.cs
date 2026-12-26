@@ -1,11 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using Glimbar.App.Features.Taskbar;
-using Glimbar.Services;
+using System.Windows.Media.Imaging;
+using Glimbar.Core.Taskbar;
+using Glimbar.Core.Taskbar.Model;
+using Glimbar.Scene;
 using Glimbar.Shell.Taskbar;
 using SkiaSharp;
 
@@ -13,130 +18,213 @@ namespace Glimbar.Windowing;
 
 internal sealed class MacMenuBarWindow : Window
 {
-	private readonly TextBlock _input = Text("中", 13, true);
-	private readonly TextBlock _network = Text("\uE701", 15, false, "Segoe MDL2 Assets");
-	private readonly TextBlock _volume = Text("\uE767", 15, false, "Segoe MDL2 Assets");
-	private readonly TextBlock _battery = Text("", 12, false);
-	private readonly TextBlock _clock = Text("", 13, true);
-	private readonly Action<SKRectI, TrayCardKind> _openCard;
+	private readonly MenuBarWorkArea _workArea;
+	private readonly TaskbarOverlayRenderer _renderer = new() { Edge = IslandSide.Top };
+	private readonly Image _image = new() { Stretch = Stretch.Fill, IsHitTestVisible = false };
+	private readonly Canvas _targets = new();
+	private readonly Action<MenuBarItem, SKRectI, bool, bool> _invoke;
+	private readonly Action _invalidate;
+	private TaskbarScene? _scene;
+	private MenuBarLayout? _layout;
+	private SKRect _island;
+	private float _scale, _height;
+	private bool _dirty = true;
+	private string? _drag;
+	private SKPointI _cursor;
+	private TaskbarTrayDrop _drop;
 
-	internal MacMenuBarWindow(Action<SKRectI, TrayCardKind> openCard)
+	internal MacMenuBarWindow(Action<MenuBarItem, SKRectI, bool, bool> invoke, Action<int> wheel, Action invalidate)
 	{
-		_openCard = openCard;
-		ShowInTaskbar = false;
+		_invoke = invoke;
+		_invalidate = invalidate;
+		_workArea = new MenuBarWorkArea(this, PlaceOnPrimaryDisplay);
+		ShowInTaskbar = ShowActivated = Focusable = false;
 		WindowStyle = WindowStyle.None;
-		AllowsTransparency = true;
-		Background = Brushes.Transparent;
-		Topmost = true;
+		AllowsTransparency = Topmost = SnapsToDevicePixels = true;
 		ResizeMode = ResizeMode.NoResize;
-		ShowActivated = false;
-		Focusable = false;
-		Height = 34;
-		Content = BuildContent();
+		Background = Brushes.Transparent;
+		WindowStartupLocation = WindowStartupLocation.Manual;
+		Left = Top = 0;
+		Width = Height = 1;
+		Content = new Grid { Children = { _image, _targets } };
 		SourceInitialized += (_, _) => PopupService.SetToolWindowStyles(this);
-		Loaded += (_, _) => PlaceOnPrimaryDisplay();
 		DpiChanged += (_, _) => PlaceOnPrimaryDisplay();
-	}
-
-	internal IReadOnlyList<(string Id, SKRectI Bounds)> TrayIconPlacements(TaskbarScene scene)
-	{
-		if (System.Windows.Forms.Screen.PrimaryScreen?.Bounds is not { } screen) return Array.Empty<(string, SKRectI)>();
-		var icons = scene.Tray;
-		int count = 0;
-		foreach (TrayIconState icon in icons) if (icon.Shown) count++;
-		int x = screen.Right - 16 - 224 - count * 27;
-		int y = screen.Top + Math.Max(0, (int)(5 * VisualTreeHelper.GetDpi(this).DpiScaleY));
-		int size = Math.Max(1, (int)(24 * VisualTreeHelper.GetDpi(this).DpiScaleX));
-		var placements = new List<(string, SKRectI)>(count);
-		foreach (TrayIconState icon in icons)
-			if (icon.Shown)
-			{
-				placements.Add((icon.Id, new SKRectI(x, y, x + size, y + size)));
-				x += Math.Max(size, 27);
-			}
-		return placements;
-	}
-
-	internal SKRectI TrayHostBounds
-	{
-		get
+		Closed += (_, _) => _renderer.Dispose();
+		MouseLeave += (_, _) => _invalidate();
+		MouseWheel += (_, e) =>
 		{
-			if (System.Windows.Forms.Screen.PrimaryScreen?.Bounds is not { } screen) return default;
-			int height = Math.Max(1, (int)Math.Round(Height * VisualTreeHelper.GetDpi(this).DpiScaleY));
-			return new SKRectI(screen.Left, screen.Top, screen.Right, screen.Top + height);
-		}
-	}
-
-	internal void Update(TaskbarScene scene)
-	{
-		_input.Text = scene.Input is { } input ? input.Language : "";
-		_network.Text = scene.Quick.Network.Kind == NetworkKind.None ? "\uE774" : "\uE701";
-		_volume.Text = scene.Quick.Muted ? "\uE74F" : "\uE767";
-		_battery.Text = scene.Quick.HasBattery ? $"{Math.Clamp(scene.Quick.BatteryPercent, 0, 100)}%" : "";
-		_clock.Text = scene.ShowClockSeconds ? scene.Now.ToString("H:mm:ss") : scene.Now.ToString("H:mm");
-	}
-
-	private UIElement BuildContent()
-	{
-		var right = new StackPanel
-		{
-			Orientation = Orientation.Horizontal,
-			VerticalAlignment = VerticalAlignment.Center,
-			HorizontalAlignment = HorizontalAlignment.Right,
-			Margin = new Thickness(0, 0, 10, 0)
-		};
-		AddButton(right, _input, TrayCardKind.ControlCenter, "Input language and controls");
-		AddButton(right, _network, TrayCardKind.ControlCenter, "Network and controls");
-		AddButton(right, _volume, TrayCardKind.Sound, "Sound");
-		AddButton(right, _battery, TrayCardKind.ControlCenter, "Battery and controls");
-		AddButton(right, _clock, TrayCardKind.Calendar, "Calendar");
-		return new Border
-		{
-			Background = new SolidColorBrush(Color.FromArgb(192, 20, 22, 28)),
-			BorderBrush = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255)),
-			BorderThickness = new Thickness(0, 0, 0, 1),
-			Child = right
+			if (Hover()?.Slot is not { Kind: TaskbarSlotKind.Quick, Index: (int)QuickPart.Volume }) return;
+			wheel(e.Delta);
+			e.Handled = true;
 		};
 	}
 
-	private void AddButton(Panel panel, TextBlock label, TrayCardKind kind, string tooltip)
-	{
-		var button = new Button
-		{
-			Content = label,
-			Padding = new Thickness(9, 1, 9, 1),
-			MinWidth = 24,
-			Height = 28,
-			Foreground = Brushes.White,
-			Background = Brushes.Transparent,
-			BorderThickness = new Thickness(0),
-			ToolTip = tooltip,
-			Focusable = true
-		};
-		button.Click += (_, _) =>
-		{
-			var strip = TrayHostBounds;
-			var left = button.PointToScreen(new Point()).X;
-			var right = button.PointToScreen(new Point(button.ActualWidth, 0)).X;
-			_openCard(new SKRectI((int)Math.Round(left), strip.Top, (int)Math.Round(right), strip.Bottom), kind);
-		};
-		panel.Children.Add(button);
-	}
+	internal SKRectI TrayHostBounds { get; private set; }
+	internal SKRectI? TrayMoreBounds { get; private set; }
+	internal IReadOnlyList<(string Id, SKRectI Bounds)> TrayIconPlacements { get; private set; } = [];
+	internal bool NeedsAnimationFrame => IsVisible && (_dirty || _renderer.MenuAnimating);
+	internal void ReleaseAppBar() => _workArea.Dispose();
 
-	private void PlaceOnPrimaryDisplay()
+	internal void PlaceOnPrimaryDisplay()
 	{
-		if (!IsLoaded || TrayHostBounds is not { Width: > 0 } bounds) return;
-		Width = bounds.Width / VisualTreeHelper.GetDpi(this).DpiScaleX;
+		if (_height <= 0 || PresentationSource.FromVisual(this) == null ||
+			System.Windows.Forms.Screen.PrimaryScreen?.Bounds is not { } screen) return;
+		var bounds = _workArea.Reserve(new(screen.Left, screen.Top, screen.Right, screen.Bottom), (int)MathF.Ceiling(_height * _scale));
+		if (bounds.IsEmpty) return;
+		var dpi = VisualTreeHelper.GetDpi(this);
+		if (TrayHostBounds == bounds && Width == bounds.Width / dpi.DpiScaleX && Height == bounds.Height / dpi.DpiScaleY) return;
+		Width = bounds.Width / dpi.DpiScaleX;
+		Height = bounds.Height / dpi.DpiScaleY;
+		TrayHostBounds = bounds;
 		Win32NativeApi.SetWindowPos(new WindowInteropHelper(this).Handle, 0, bounds.Left, bounds.Top, bounds.Width, bounds.Height, 0x0014u);
+		_layout = null;
+		_dirty = true;
 	}
 
-	private static TextBlock Text(string value, double size, bool bold, string? font = null) => new()
+	internal void SetTrayDragPreview(string? id, SKPointI screenPoint, TaskbarTrayDrop drop)
 	{
-		Text = value,
-		FontFamily = new FontFamily(font ?? "Segoe UI Variable Text"),
-		FontSize = size,
-		FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
-		VerticalAlignment = VerticalAlignment.Center,
-		TextAlignment = TextAlignment.Center
-	};
+		if ((_drag == null) != (id == null)) _scene = null;
+		_drag = id;
+		_cursor = screenPoint;
+		_drop = drop;
+		_dirty = true;
+		_invalidate();
+	}
+
+	internal bool Update(TaskbarScene scene, TaskbarOverlayController primary, float height, NativeRect? island,
+		float dt, bool reduceMotion, bool trayOpen, SKRectI? cardAnchor)
+	{
+		var source = primary.TaskbarRenderer;
+		if (_scale != primary.RenderScale || _height != height)
+		{
+			_scale = primary.RenderScale;
+			_height = height;
+			_layout = null;
+			PlaceOnPrimaryDisplay();
+		}
+		var strip = TrayHostBounds;
+		if (strip.IsEmpty) return false;
+		if (_layout == null || _renderer.Theme != source.Theme)
+		{
+			_renderer.SharedIconSizes = source.IconSizes;
+			_renderer.Theme = source.Theme;
+			_renderer.ScreenOrigin = new(strip.Left, strip.Top);
+			DwmWindowEffects.ApplyBackdropEffect(this, source.Theme.LightSurface ? 0x55ffffffu : 0x550b0b0cu, false, !source.Theme.LightSurface);
+			_dirty = true;
+		}
+		_renderer.ReduceMotion = reduceMotion;
+		_dirty |= _renderer.FreshToast != source.FreshToast;
+		_renderer.FreshToast = source.FreshToast;
+		SKRect exclusion = island is { } bounds ? new((bounds.Left - strip.Left) / _scale, (bounds.Top - strip.Top) / _scale,
+			(bounds.Right - strip.Left) / _scale, (bounds.Bottom - strip.Top) / _scale) : default;
+		bool changed = false;
+		if (_layout == null || !ReferenceEquals(scene, _scene) || _island != exclusion || _renderer.ToastCount != source.ToastCount)
+		{
+			_renderer.ToastCount = source.ToastCount;
+			var next = _renderer.BuildMenuBar(scene, strip.Width / _scale, strip.Height / _scale, exclusion, _drag != null);
+			changed = _layout == null || !_layout.Items.SequenceEqual(next.Items);
+			bool trayChanged = _scene == null || !ReferenceEquals(_scene.Tray, scene.Tray) &&
+				!_scene.Tray.Select(icon => icon.Id).SequenceEqual(scene.Tray.Select(icon => icon.Id));
+			_dirty |= changed || !ReferenceEquals(scene, _scene);
+			_layout = next;
+			_scene = scene;
+			_island = exclusion;
+			if (changed) SyncTargets(next);
+			changed |= trayChanged;
+		}
+		var hover = Hover();
+		SKRect? target = hover?.Bounds;
+		var anchor = _drag != null ? (_drop.Zone == TaskbarTrayDropZone.Hidden ? TrayMoreBounds : null) : trayOpen ? TrayMoreBounds : cardAnchor;
+		if (anchor != null) foreach (var item in _layout.Items)
+			if (ToScreen(item.Bounds) == anchor) { target = item.Bounds; break; }
+		_dirty |= _renderer.StepMenuBar(dt, target, hover != null && Mouse.LeftButton == MouseButtonState.Pressed, trayOpen, scene.Quick);
+		if (_dirty)
+		{
+			PresentFrame(_layout, scene);
+			_dirty = false;
+		}
+		return changed;
+	}
+
+	private SKRectI ToScreen(SKRect r) => new(TrayHostBounds.Left + (int)MathF.Round(r.Left * _scale), TrayHostBounds.Top,
+		TrayHostBounds.Left + (int)MathF.Round(r.Right * _scale), TrayHostBounds.Bottom);
+
+	private MenuBarItem? Hover()
+	{
+		if (_layout == null || !IsMouseOver) return null;
+		var p = Mouse.GetPosition(this);
+		float x = (float)(p.X * _layout.Strip.Width / Width);
+		foreach (var item in _layout.Items) if (item.Bounds.Contains(x, _layout.Strip.MidY)) return item;
+		return null;
+	}
+
+	private void SyncTargets(MenuBarLayout layout)
+	{
+		var tray = new List<(string, SKRectI)>();
+		TrayMoreBounds = null;
+		int index = 0;
+		double ratio = Width / layout.Strip.Width;
+		foreach (var item in layout.Items)
+		{
+			if (item.Slot.Kind == TaskbarSlotKind.Tray) tray.Add((item.Slot.Key, ToScreen(item.Bounds)));
+			if (item.Slot.Kind == TaskbarSlotKind.TrayMore) TrayMoreBounds = ToScreen(item.Bounds);
+			if (index == _targets.Children.Count) _targets.Children.Add(NewTarget());
+			var button = (Button)_targets.Children[index++];
+			button.Tag = item;
+			AutomationProperties.SetName(button, item.Label);
+			button.ToolTip = item.Text == null && item.Slot.Kind != TaskbarSlotKind.Tray ? item.Label : null;
+			button.Width = item.Bounds.Width * ratio;
+			button.Height = Height;
+			Canvas.SetLeft(button, item.Bounds.Left * ratio);
+		}
+		if (index < _targets.Children.Count) _targets.Children.RemoveRange(index, _targets.Children.Count - index);
+		TrayIconPlacements = tray;
+	}
+
+	// One hit surface per live slot keeps keyboard and automation actions on the same geometry as Skia.
+	private Button NewTarget()
+	{
+		var button = new Button { Opacity = 0, Background = Brushes.Transparent };
+		void Invoke(bool hover, bool right)
+		{
+			if (button.Tag is MenuBarItem item && _drag == null) _invoke(item, ToScreen(item.Bounds), hover, right);
+		}
+		button.MouseEnter += (_, _) => { _invalidate(); Invoke(true, false); };
+		button.MouseLeave += (_, _) => _invalidate();
+		button.Click += (_, _) => Invoke(false, false);
+		button.MouseRightButtonUp += (_, _) => Invoke(false, true);
+		return button;
+	}
+
+	private void PresentFrame(MenuBarLayout layout, TaskbarScene scene)
+	{
+		var strip = TrayHostBounds;
+		if (_image.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != strip.Width || bitmap.PixelHeight != strip.Height)
+			_image.Source = bitmap = new WriteableBitmap(strip.Width, strip.Height, 96, 96, PixelFormats.Pbgra32, null);
+		bitmap.Lock();
+		try
+		{
+			var info = new SKImageInfo(strip.Width, strip.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+			using var surface = SKSurface.Create(info, bitmap.BackBuffer, bitmap.BackBufferStride);
+			surface.Canvas.Clear(SKColors.Transparent);
+			var pointer = TaskbarPointer.None;
+			if (_drag != null)
+			{
+				pointer.DraggedTrayKey = _drag;
+				pointer.DragPoint = new((_cursor.X - strip.Left) / _scale, (_cursor.Y - strip.Top) / _scale);
+				if (_drop.Zone == TaskbarTrayDropZone.Bar)
+				{
+					foreach (var item in layout.Items)
+					{
+						if (item.Slot.Kind != TaskbarSlotKind.Tray) continue;
+						if (_drop.BeforeKey == item.Slot.Key) { pointer.TrayInsertX = item.Bounds.Left; break; }
+						pointer.TrayInsertX = item.Bounds.Right;
+					}
+				}
+			}
+			_renderer.DrawMenuBar(surface.Canvas, _scale, scene, layout, pointer);
+			bitmap.AddDirtyRect(new(0, 0, strip.Width, strip.Height));
+		}
+		finally { bitmap.Unlock(); }
+	}
 }

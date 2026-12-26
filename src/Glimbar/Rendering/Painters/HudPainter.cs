@@ -25,7 +25,7 @@ internal sealed class HudPainter(
 	private const float InputTitleInset = HudTextLeft + 8f;
 	private const float InputMinLabeledWidth = 168f;
 
-	private static readonly Lazy<SKImage?> WelcomeLogo = new(LoadWelcomeLogo);
+	internal static readonly Lazy<SKImage?> WelcomeLogo = new(LoadWelcomeLogo);
 	private static readonly SKPath SparklePath = CreateSparklePath();
 	private static readonly SKColor NotificationBlue = new(10, 132, byte.MaxValue);
 	private readonly RemindersPainter _reminders = reminders;

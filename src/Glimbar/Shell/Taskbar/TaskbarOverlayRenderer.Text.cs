@@ -122,7 +122,7 @@ public sealed partial class TaskbarOverlayRenderer
 			}
 			bool pinyin = input.InputMethod == "拼";
 			_textPaint.Color = PrimaryColor;
-			float spacing = pinyin ? CompactInputGlyphSpacing / 2f : 0f;
+			float spacing = pinyin ? (Edge == IslandSide.Top ? 9f : CompactInputGlyphSpacing / 2f) : 0f;
 			canvas.DrawText(_imeGlyph, SnapToPixel(bounds.MidX - spacing - _imeInk.MidX, _renderScale),
 				SnapToPixel(bounds.MidY - _imeInk.MidY, _renderScale), _textPaint);
 			if (pinyin)

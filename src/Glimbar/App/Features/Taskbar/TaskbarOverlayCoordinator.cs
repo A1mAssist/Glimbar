@@ -134,6 +134,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	private BarInputs? _barInputs { get => TaskbarScenes.Inputs; set => TaskbarScenes.Inputs = value; }
 
 	internal TaskbarOverlayController? PrimaryOverlay => _taskbarOverlayHost.PrimaryOverlay;
+	internal MacMenuBarWindow? MacMenuBar => _taskbarOverlayHost.MacMenuBar;
 	internal List<TaskbarOverlayController> SecondaryOverlays => _taskbarOverlayHost.SecondaryOverlays;
 	internal Dictionary<TaskbarOverlayController, TaskbarScene> ScenesByOverlay => TaskbarScenes.ScenesByOverlay;
 	internal TaskbarScene? Scene => TaskbarScenes.PrimaryScene;
@@ -312,19 +313,19 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 			bool sceneChanged = false;
 			BarInputs? inputs = null;
-			if (HasVisibleTaskbarOverlay() || (_settings.CustomTaskbar && _settings.MacMenuBar) || menuOrFlyoutOpen ||
-			_taskbarPreviews.Controller?.IsOpenOrOnScreen() == true || _taskbarPreviews.IsTaskbarPreviewAnimating())
+			if (HasVisibleTaskbarOverlay() || (_settings.CustomTaskbar && _settings.MacMenuBar && !primary.IsFullscreen()) || menuOrFlyoutOpen ||
+				_taskbarPreviews.Controller?.IsOpenOrOnScreen() == true || _taskbarPreviews.IsTaskbarPreviewAnimating())
 			{
 				inputs = _scenes.UpdateBarInputs(nowSeconds, out sceneChanged);
 			}
 			diagnostics.WorkPhase(22);
 			if (sceneChanged && inputs is not null)
 				RefreshTaskbarScenes(primary, inputs);
-			_taskbarOverlayHost.UpdateMacMenuBar(_taskbarScene, primary.IsFullscreen());
 			diagnostics.WorkPhase(8);
 
 			bool reduceMotion = ShouldReduceTaskbarMotion();
 			float animationSpeed = global::Glimbar.Core.Media.Lyrics.AnimationSpeed.GetMultiplier(_settings.AnimationSpeed);
+			_taskbarOverlayHost.UpdateMacMenuBar(_taskbarScene, primary, frameDeltaSeconds * animationSpeed, reduceMotion);
 			foreach (var bar in GetTaskbarOverlays())
 			{
 				bar.ReduceMotion = reduceMotion;
@@ -357,7 +358,9 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	}
 
 	private bool HasActiveTaskbarContent() =>
-		HasVisibleTaskbarOverlay() || (_settings.CustomTaskbar && _settings.MacMenuBar) || _taskbarMenu.IsOpen || _taskbarFlyouts.HasOpenIconFlyout() ||
+		HasVisibleTaskbarOverlay() || MacMenuBar?.IsVisible == true ||
+		(_settings.CustomTaskbar && _settings.MacMenuBar ? PrimaryOverlay?.IsFullscreen() != true : MacMenuBar != null) ||
+		_taskbarMenu.IsOpen || _taskbarFlyouts.HasOpenIconFlyout() ||
 		_taskbarPreviews.Controller?.IsOpenOrOnScreen() == true || _taskbarPreviews.IsTaskbarPreviewAnimating() ||
 		_taskbarLayout.HasTaskbarPointerInteraction();
 
@@ -396,20 +399,16 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	private void RefreshTaskbarScenes(TaskbarOverlayController primary, BarInputs inputs)
 	{
 		bool reuseApps = TaskbarSceneCoordinator.CanReuseTaskbarApps(_barInputs, inputs);
-			TaskbarScene nextScene = _scenes.BuildTaskbarScene(inputs);
+		TaskbarScene nextScene = _scenes.BuildTaskbarScene(inputs);
 		bool reuseLayout = TaskbarSceneCoordinator.CanReuseTaskbarLayout(_taskbarScene, nextScene);
 		_taskbarScene = nextScene;
-		if (_settings.CustomTaskbar && _settings.MacMenuBar)
-		{
-			_taskbarOverlayHost.UpdateMacMenuBar(nextScene, primary.IsFullscreen());
-			_taskbarOverlayHost.ShellHost?.SetTrayIconPlacements(_taskbarOverlayHost.MacMenuBar?.TrayIconPlacements(nextScene) ?? Array.Empty<(string, SKRectI)>());
-		}
 		if (reuseLayout)
 			primary.NeedsRedraw = true;
 		else
 		{
 			primary.ApplyArrangement(primary.TaskbarRenderer.BuildArrangement(nextScene));
-			_taskbarOverlayHost.ShellHost?.SetTrayIconPlacements(primary.GetTrayIconPlacements(nextScene));
+			if (!primary.TaskbarRenderer.MacMenuBarMode)
+				_taskbarOverlayHost.ShellHost?.SetTrayIconPlacements(primary.GetTrayIconPlacements(nextScene));
 		}
 		// A rebuild clears the secondary scenes during teardown. All live bars share
 		// the primary status and artwork. Only the app list can vary by monitor.
@@ -517,6 +516,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	internal bool NeedsTaskbarAnimationFrame()
 	{
+		if (MacMenuBar?.NeedsAnimationFrame == true) return true;
 		foreach (TaskbarOverlayController bar in GetTaskbarOverlays())
 			if (bar.IsVisibleOrRevealing() && bar.NeedsAnimationFrame()) return true;
 		return _taskbarPreviews.IsTaskbarPreviewAnimating();

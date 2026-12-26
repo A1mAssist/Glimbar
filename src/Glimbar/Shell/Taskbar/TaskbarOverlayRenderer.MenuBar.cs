@@ -1,0 +1,231 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Glimbar.Core.Media.Lyrics;
+using Glimbar.Core.Taskbar;
+using Glimbar.Core.Taskbar.Model;
+using Glimbar.Rendering;
+using Glimbar.Rendering.Painters;
+using Glimbar.Scene;
+using Glimbar.Services;
+using Glimbar.Windowing;
+using SkiaSharp;
+
+namespace Glimbar.Shell.Taskbar;
+
+internal enum MenuAction { Slot, Glimbar, TaskView }
+
+internal readonly record struct MenuBarItem(TaskbarSlot Slot, SKRect Bounds, string Label,
+	string? Text = null, MenuAction Action = MenuAction.Slot, string? Date = null);
+
+internal sealed record MenuBarLayout(SKRect Strip, List<MenuBarItem> Items)
+{
+	// Work area follows the compact silhouette, never an expanding panel or a transient HUD.
+	internal static float HeightForIsland(bool notch, float size, float gap, float barScale) =>
+		notch || gap * size < 36f * barScale
+			? MathF.Max(36f, (IslandMetrics.Default.CompactHeight + (notch ? 4f : gap + 6f)) * size / barScale)
+			: 36f;
+}
+
+public sealed partial class TaskbarOverlayRenderer
+{
+	internal MenuBarLayout BuildMenuBar(TaskbarScene scene, float width, float height, SKRect island, bool dragging = false)
+	{
+		var strip = SKRect.Create(width, height);
+		var items = new List<MenuBarItem>(14 + scene.Tray.Count);
+		bool split = island.IntersectsWith(strip);
+		float left = 10f, right = width - 10f;
+		float limit = split ? Math.Max(left, island.Right + 12f) : left + 48f;
+		string T(string key) => GlimbarLocalization.Translate(key);
+		void Right(TaskbarSlotKind kind, float w, string label, int index = -1, string? text = null, string? day = null)
+		{
+			if (right - w < limit) return;
+			right -= w;
+			items.Add(new(new(kind, w, index), SKRect.Create(right, 0, w, height), label, text, Date: day));
+		}
+
+		string time = GetClockText(scene.Now, scene.ShowClockSeconds).Time;
+		var culture = CultureInfo.CurrentCulture;
+		string date = scene.Now.ToString(culture.TwoLetterISOLanguageName == "zh" ? "M月d日 ddd" : "ddd MMM d", culture);
+		float timeWidth = MathF.Ceiling(MeasureText(time, _initialFont)) + 18f;
+		float dateWidth = MathF.Ceiling(MeasureText(date, _labelFont)) + 10f;
+		float trayReserve = scene.Tray.Count > 0 ? TrayOverflowWidth : 0f;
+		float minStatus = timeWidth + 34f + trayReserve;
+		bool clockPlaced = false;
+		// With the island near the far right, leave the clock at the edge and flow controls to its left.
+		if (split && right - limit < minStatus && island.Left - 12f > left + 48f + minStatus)
+		{
+			clockPlaced = right - limit >= timeWidth;
+			if (clockPlaced) Right(TaskbarSlotKind.Clock, timeWidth, T("Calendar"), text: time);
+			right = island.Left - 12f;
+			limit = left + 48f;
+		}
+		if (!clockPlaced && right - limit >= minStatus)
+		{
+			bool full = right - limit >= timeWidth + dateWidth + 260f;
+			Right(TaskbarSlotKind.Clock, timeWidth + (full ? dateWidth : 0), T("Calendar"), text: time, day: full ? date : null);
+		}
+		Right(TaskbarSlotKind.Quick, 34f, T("Control Center"));
+		if (right - limit >= 194f + trayReserve) Right(TaskbarSlotKind.Bell, ToastCount > 0 ? 48f : 32f, T("Notifications"));
+		if (scene.Quick.HasBattery && right - limit >= 130f + trayReserve)
+			Right(TaskbarSlotKind.Quick, 66f, T("Battery"), (int)QuickPart.Battery);
+		if (right - limit >= 32f + trayReserve) Right(TaskbarSlotKind.Quick, 32f, T("Sound"), (int)QuickPart.Volume);
+		if (right - limit >= 32f + trayReserve) Right(TaskbarSlotKind.Quick, 32f, T("Network"), (int)QuickPart.Network);
+		if (scene.Input is { } input)
+		{
+			float w = input.IsCompact ? (input.InputMethod == "拼" ? 48f : 32f) : MathF.Ceiling(MeasureText(input.Language, _primaryFont)) + 18f;
+			if (right - limit >= w + trayReserve) Right(TaskbarSlotKind.Input, w, T("Input language"), text: input.IsCompact ? null : input.Language);
+		}
+
+		int shown = 0;
+		foreach (var icon in scene.Tray) if (icon.Shown) shown++;
+		bool more = dragging || shown != scene.Tray.Count || shown * TraySlotWidth > right - limit;
+		int visible = Math.Min(shown, Math.Max(0, (int)((right - limit - (more ? TrayOverflowWidth : 0)) / TraySlotWidth)));
+		int first = items.Count;
+		for (int i = 0; i < scene.Tray.Count && visible > 0; i++)
+		{
+			var icon = scene.Tray[i];
+			if (!icon.Shown) continue;
+			float x = right - visible-- * TraySlotWidth;
+			items.Add(new(new(TaskbarSlotKind.Tray, TraySlotWidth, i, icon.Id), SKRect.Create(x, 0, TraySlotWidth, height), icon.Title));
+		}
+		right -= (items.Count - first) * TraySlotWidth;
+		if (more) Right(TaskbarSlotKind.TrayMore, TrayOverflowWidth, T("Show hidden icons"));
+		if (scene.Extras.Timer is { } timer)
+			Right(TaskbarSlotKind.Extra, MathF.Ceiling(TimerIconSize + TimerTextGap + MeasureText(timer, _timerFont) + 2f * TextInset), T("Focus timer"), 1);
+		if (scene.Extras.HasMusic) Right(TaskbarSlotKind.Extra, 58f, T("Media controls"), 0);
+
+		float end = split ? Math.Min(island.Left - 12f, right - 12f) : right - 12f;
+		if (split && end - left < 36f && right - limit >= 48f) { left = limit; end = right - 12f; }
+		void Left(TaskbarSlotKind kind, string label, MenuAction action = MenuAction.Slot, int index = -1, string key = "", bool logo = false)
+		{
+			if (end - left < 36f) return;
+			bool title = kind == TaskbarSlotKind.App;
+			string text = title ? _textShaper.Ellipsize(label, _initialFont, Math.Min(164f, end - left - 20f)) : label;
+			float w = logo ? 36f : MathF.Ceiling(MeasureText(text, title ? _initialFont : _labelFont)) + 20f;
+			if (left + w > end) return;
+			items.Add(new(new(kind, w, index, key), SKRect.Create(left, 0, w, height), label, logo ? null : text, action));
+			left += w;
+		}
+		Left(TaskbarSlotKind.Start, "Glimbar", MenuAction.Glimbar, logo: true);
+		int active = 0;
+		while (active < scene.Apps.Count && !scene.Apps[active].IsActive) active++;
+		if (active == scene.Apps.Count) Left(TaskbarSlotKind.App, "Glimbar", MenuAction.Glimbar);
+		else Left(TaskbarSlotKind.App, scene.Apps[active].Name, index: active, key: scene.Apps[active].AppKey);
+		Left(TaskbarSlotKind.Start, T("Start"));
+		if (scene.ShowLaunchpad) Left(TaskbarSlotKind.Launchpad, T("Launchpad"));
+		Left(TaskbarSlotKind.Desktop, T("Task view"), MenuAction.TaskView);
+		Left(TaskbarSlotKind.Desktop, T("Show desktop"));
+		return new(strip, items);
+	}
+
+	private readonly SpringState _menuCenter = new(SpringSpec.Snappy);
+	private readonly SpringState _menuWidth = new(SpringSpec.Snappy);
+	private readonly SpringState _menuLight = new(SpringSpec.Fade);
+	internal bool MenuAnimating => !_menuCenter.IsSettled || !_menuWidth.IsSettled || !_menuLight.IsSettled ||
+		TrayChevronAnimating || VolumeGlyphAnimating;
+
+	internal bool StepMenuBar(float dt, SKRect? target, bool pressed, bool trayOpen, QuickStatus status)
+	{
+		if (target is { } rect)
+		{
+			if (_menuLight.Position <= 0 || Math.Abs(_menuCenter.Position - rect.MidX) > 240f)
+			{
+				_menuCenter.SnapTo(rect.MidX);
+				_menuWidth.SnapTo(rect.Width * .72f);
+			}
+			_menuCenter.SetTarget(rect.MidX);
+			_menuWidth.SetTarget(rect.Width - (pressed ? 4f : 1f));
+		}
+		_menuLight.SetTarget(target == null ? 0f : pressed ? 48f : 32f);
+		bool changed = MenuAnimating;
+		float delta = ReduceMotion ? 1f : dt;
+		_menuCenter.Step(delta);
+		_menuWidth.Step(delta);
+		_menuLight.Step(delta);
+		SetVolumeGlyphTarget(status.Volume, status.Muted);
+		return changed | AdvanceVolumeGlyphAnimation(dt) | AdvanceTrayChevronAnimation(dt, trayOpen);
+	}
+
+	internal void DrawMenuBar(SKCanvas canvas, float scale, TaskbarScene scene, MenuBarLayout layout, TaskbarPointer pointer = default)
+	{
+		using var state = new CanvasState(canvas);
+		canvas.Scale(scale);
+		_renderScale = scale;
+		_lightSurface = Theme.LightSurface;
+		_hasChroma = Theme.Chroma != null;
+		var strip = layout.Strip;
+		canvas.ClipRect(strip);
+		if (_hasChroma || (Backdrop != null && (Theme.Glass || Theme.Acrylic)))
+		{
+			_outlineBuilder.AddRect(strip);
+			using var path = _outlineBuilder.Detach();
+			DrawBackdrop(canvas, path, strip, strip);
+		}
+		else
+		{
+			canvas.DrawRect(strip, Fill(Theme.Pill.WithAlpha((byte)(Theme.Glass || Theme.Acrylic ? 148 : 204))));
+			canvas.DrawRect(strip, Fill(ContrastColor.WithAlpha((byte)(_lightSurface ? 3 : 9))));
+		}
+		canvas.DrawRect(0, strip.Bottom - 1f / scale, strip.Width, 1f / scale, Fill(ContrastColor.WithAlpha(30)));
+		if (_menuLight.Position > 0f)
+		{
+			float h = Math.Min(30f, strip.Height - 6f), w = _menuWidth.Position;
+			canvas.DrawRoundRect(SKRect.Create(_menuCenter.Position - w / 2f, strip.MidY - h / 2f, w, h), 9f, 9f,
+				Fill(ContrastColor.WithAlpha((byte)_menuLight.Position)));
+		}
+		foreach (var item in layout.Items)
+		{
+			var b = item.Bounds;
+			var slot = item.Slot;
+			if (item.Text != null)
+			{
+				var font = slot.Kind is TaskbarSlotKind.App or TaskbarSlotKind.Clock ? _initialFont : _labelFont;
+				if (item.Date != null)
+				{
+					DrawText(canvas, item.Date, b.Left + 9f, SnapToPixel(b.MidY + _labelFont.Size * .36f, scale), _labelFont, PrimaryColor, SKTextAlign.Left);
+					b.Left = b.Right - MathF.Ceiling(MeasureText(item.Text, font)) - 18f;
+				}
+				DrawText(canvas, item.Text, b.MidX, SnapToPixel(b.MidY + font.Size * .36f, scale), font, PrimaryColor);
+			}
+			else if (item.Action == MenuAction.Glimbar && HudPainter.WelcomeLogo.Value is { } logo)
+				DrawIconImage(canvas, IconSizes.Fit(logo, (int)MathF.Round(23f * scale)), SnapIconBounds(SKRect.Create(b.MidX - 11.5f, b.MidY - 11.5f, 23f, 23f)));
+			else if (slot.Kind == TaskbarSlotKind.Quick)
+			{
+				switch ((QuickPart)slot.Index)
+				{
+					case QuickPart.Network:
+						DrawNetworkStatus(canvas, b.MidX, b.MidY, scene.Quick.Network, scene.Quick.Network.Kind == NetworkKind.None ? SecondaryColor : StatusColor);
+						break;
+					case QuickPart.Volume:
+						DrawVolumeStatus(canvas, b.MidX, b.MidY, scene.Quick.Volume, scene.Quick.Muted);
+						break;
+					case QuickPart.Battery:
+						b.Left += 7f - QuickGeometry.GetGlyphOffset(2);
+						DrawBatteryStatus(canvas, b, GetQuickIconCenter(b, 2), scene.Quick);
+						break;
+					default:
+						DrawControlCenter(canvas, b.MidX, b.MidY);
+						break;
+				}
+			}
+			else if (slot.Kind != TaskbarSlotKind.Tray || slot.Key != pointer.DraggedTrayKey)
+				DrawSlotContent(canvas, slot, b, scene, 1f);
+		}
+		if (pointer.TrayInsertX is float x) canvas.DrawRoundRect(x - 1.25f, strip.MidY - 12f, 2.5f, 24f, 1.25f, 1.25f, Fill(Theme.Accent));
+		DrawTrayDragGhost(canvas, scene, pointer);
+	}
+
+	private void DrawControlCenter(SKCanvas canvas, float x, float y)
+	{
+		// Two opposed switches, distinct from the settings gear inside the panel.
+		PrepareStatusStroke(StatusColor);
+		_strokePaint.StrokeWidth = 1.4f;
+		for (int side = -1; side <= 1; side += 2)
+		{
+			float cy = y + side * 4.2f;
+			canvas.DrawRoundRect(x - 7.5f, cy - 2.7f, 15f, 5.4f, 2.7f, 2.7f, _strokePaint);
+			canvas.DrawCircle(x + side * 4.6f, cy, 1.3f, Fill(StatusColor));
+		}
+	}
+}

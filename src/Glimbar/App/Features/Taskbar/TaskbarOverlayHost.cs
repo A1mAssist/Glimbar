@@ -15,7 +15,9 @@ using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
 using Glimbar.Scene;
 using Glimbar.Shell.Taskbar;
+using Glimbar.Taskbar;
 using Glimbar.Windowing;
+using SkiaSharp;
 
 namespace Glimbar.App.Features.Taskbar;
 
@@ -105,48 +107,99 @@ internal sealed class TaskbarOverlayHost : IDisposable
 	internal TrayCardCoordinator? Cards { get; set; }
 	internal MacMenuBarWindow? MacMenuBar => _macMenuBar;
 
-	internal void UpdateMacMenuBar(TaskbarScene? scene, bool fullscreen)
+	internal void UpdateMacMenuBar(TaskbarScene? scene, TaskbarOverlayController primary, float dt, bool reduceMotion)
 	{
 		bool enabled = _settings.CustomTaskbar && _settings.MacMenuBar;
-		foreach (TaskbarOverlayController bar in GetTaskbarOverlays())
+		if (enabled != primary.TaskbarRenderer.MacMenuBarMode)
 		{
-			if (bar.TaskbarRenderer.MacMenuBarMode == enabled) continue;
-			bar.TaskbarRenderer.MacMenuBarMode = enabled;
-			TaskbarScene? barScene = bar == _primaryTaskbarOverlay ? scene : _taskbarScenes.ScenesByOverlay.GetValueOrDefault(bar);
-			if (barScene is not null) bar.ApplyArrangement(bar.TaskbarRenderer.BuildArrangement(barScene));
+			_taskbarFlyouts.CloseTrayFlyout();
+			foreach (var bar in GetTaskbarOverlays())
+			{
+				bar.TaskbarRenderer.MacMenuBarMode = enabled;
+				TaskbarScene? barScene = bar == primary ? scene : _taskbarScenes.ScenesByOverlay.GetValueOrDefault(bar);
+				if (barScene is not null) bar.ApplyArrangement(bar.TaskbarRenderer.BuildArrangement(barScene));
+			}
 		}
 		if (!enabled)
 		{
-			_macMenuBar?.Close();
+			if (_macMenuBar == null) return;
+			if (Cards?.MenuBarCardOpen == true) Cards.Close();
+			_macMenuBar.Close();
 			_macMenuBar = null;
-			if (scene != null && _primaryTaskbarOverlay is { } standardPrimary)
+			_taskbarShellHost?.SetTrayPlacement(primary.StripScreenBounds, primary.IslandSide);
+			if (scene != null) _taskbarShellHost?.SetTrayIconPlacements(primary.GetTrayIconPlacements(scene));
+			return;
+		}
+		if (primary.IsFullscreen())
+		{
+			if (_macMenuBar?.IsVisible == true)
 			{
-				_taskbarShellHost?.SetTrayPlacement(standardPrimary.StripScreenBounds, standardPrimary.IslandSide);
-				_taskbarShellHost?.SetTrayIconPlacements(standardPrimary.GetTrayIconPlacements(scene));
+				_taskbarFlyouts.CloseTrayFlyout();
+				if (Cards?.MenuBarCardOpen == true) Cards.Close();
+				_macMenuBar.Hide();
 			}
 			return;
 		}
-
-		_macMenuBar ??= new MacMenuBarWindow((slot, kind) => Cards?.ShowMenuBarCard(slot, kind));
-		if (fullscreen)
+		if (scene == null) return;
+		if (_macMenuBar == null)
 		{
-			if (_macMenuBar.IsVisible) _macMenuBar.Hide();
+			_macMenuBar = new MacMenuBarWindow(InvokeMenuBarItem, _quickSettings.AdjustVolumeWheel, _invalidateIsland);
+			_tray.BindMenuBarTray(_macMenuBar, _taskbarFlyouts, _taskbarLayout);
 		}
-		else if (!_macMenuBar.IsVisible)
+		bool opening = !_macMenuBar.IsVisible;
+		if (opening) _macMenuBar.Show();
+		NativeRect? exclusion = null;
+		foreach (var island in _islandWindows)
 		{
-			_macMenuBar.Show();
-			// The real island and its glass underlay sit above the continuous menu bar.
-			foreach (var island in _islandWindows)
-				if ((island.Monitor.Flags & 1) != 0 && !island.IsHidden)
-					island.Overlay.BringToTop();
+			if ((island.Monitor.Flags & 1) == 0 || island.IsHidden) continue;
+			if (opening) island.Overlay.BringToTop();
+			if (island.Renderer.Side == IslandSide.Top) exclusion = island.GetVisibleIslandScreenBounds();
 		}
-
-		if (scene != null)
+		float height = IslandWindow.GetRequestedEdge(_settings.Position) == IslandEdge.Top
+			? MenuBarLayout.HeightForIsland(_settings.Shape == IslandShape.Notch, Math.Clamp(_settings.Size, AppSettings.MinSize, AppSettings.MaxSize) / 100f,
+				_settings.TopGapDip, primary.TaskbarScalePercent / 100f)
+			: 36f;
+		primary.TaskbarRenderer.ToastCount = Cards?.ToastCount ?? 0;
+		primary.TaskbarRenderer.FreshToast = Cards?.FreshToast ?? false;
+		if (_macMenuBar.Update(scene, primary, height, exclusion, dt, reduceMotion, _taskbarFlyouts.TrayFlyoutBar != null, Cards?.MenuBarAnchor))
 		{
-			_macMenuBar.Update(scene);
 			ShellHost?.SetTrayPlacement(_macMenuBar.TrayHostBounds, IslandSide.Top);
-			ShellHost?.SetTrayIconPlacements(_macMenuBar.TrayIconPlacements(scene));
+			ShellHost?.SetTrayIconPlacements(_tray.MenuBarTrayPlacements(_macMenuBar, scene));
+			_taskbarFlyouts.RefreshOpenIconFlyout();
 		}
+	}
+
+	private void InvokeMenuBarItem(MenuBarItem item, SKRectI rect, bool hover, bool right)
+	{
+		if (_primaryTaskbarOverlay is not { } primary || hover && Cards?.MenuBarCardOpen != true) return;
+		_lastTaskbarOverlay = primary;
+		TrayCardKind? kind = item.Slot.Kind switch
+		{
+			TaskbarSlotKind.Clock => TrayCardKind.Calendar,
+			TaskbarSlotKind.Bell => TrayCardKind.Notifications,
+			TaskbarSlotKind.Quick when item.Slot.Index == (int)QuickPart.Volume => TrayCardKind.Sound,
+			TaskbarSlotKind.Quick => TrayCardKind.ControlCenter,
+			_ => null
+		};
+		if (!right && kind.HasValue)
+		{
+			_taskbarFlyouts.CloseTrayFlyout();
+			Cards?.ShowMenuBarCard(rect, kind.Value, primary.TaskbarRenderer.Theme, hover,
+				global::Glimbar.Core.Media.Lyrics.AnimationSpeed.GetMultiplier(_settings.AnimationSpeed));
+			return;
+		}
+		if (hover) return;
+		Cards?.CloseMenuBarCard();
+		if (item.Action == MenuAction.Glimbar) { _tray.ShowTrayMenu(); return; }
+		if (item.Action == MenuAction.TaskView) { _taskbarInput.ToggleTaskView(); return; }
+		if (item.Slot.Kind is TaskbarSlotKind.Tray or TaskbarSlotKind.TrayMore)
+		{
+			_tray.InvokeMenuBarTray(item.Slot, rect, right, _taskbarFlyouts);
+			return;
+		}
+		var point = Win32NativeApi.GetCursorPos(out var p) && rect.Contains(p.X, p.Y) ? new SKPointI(p.X, p.Y) : new SKPointI(rect.MidX, rect.MidY);
+		var button = right || item.Slot.Kind == TaskbarSlotKind.App ? TaskbarButton.Right : TaskbarButton.Left;
+		_taskbarInput.HandleTaskbarClick(new(item.Slot, button, false, rect, point));
 	}
 
 	internal enum OverlayUpdate { None, Rescale, Rebuild }
@@ -200,6 +253,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 
 	internal void ReleaseTaskbarWorkArea()
 	{
+		_macMenuBar?.ReleaseAppBar();
 		foreach (var overlay in GetTaskbarOverlays())
 			overlay.ReleaseAppBar();
 		_taskbarWorkAreaBroker.Release();
@@ -236,6 +290,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 			return;
 		}
 		if (!refreshBounds) return;
+		_macMenuBar?.PlaceOnPrimaryDisplay();
 		foreach (TaskbarOverlayController item in GetTaskbarOverlays())
 		{
 			item.UpdateOverlayBounds();
@@ -275,9 +330,9 @@ internal sealed class TaskbarOverlayHost : IDisposable
 				bar.ApplyScale(layout.Scale, layout.IconScale,
 					_taskbarLayout.GetSideReservedHeight(bar.Monitor, _taskbarSide), scene);
 			}
-			if (previousStrip != primary.StripScreenBounds)
+			if (_macMenuBar == null && previousStrip != primary.StripScreenBounds)
 				_taskbarShellHost?.SetTrayPlacement(primary.StripScreenBounds, primary.IslandSide);
-			if (_taskbarScenes.PrimaryScene is { } current)
+			if (_macMenuBar == null && _taskbarScenes.PrimaryScene is { } current)
 				_taskbarShellHost?.SetTrayIconPlacements(primary.GetTrayIconPlacements(current));
 			int size = SharedIconSize(GetTaskbarOverlays());
 			if (previousSize != size) _taskbarShellHost?.SetIconSize(size);
@@ -402,6 +457,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		try
 		{
 			var layout = settings.TaskbarLayoutFor(overlay.MonitorDevice);
+			overlay.TaskbarRenderer.MacMenuBarMode = settings.CustomTaskbar && settings.MacMenuBar;
 			if (!primary) overlay.TaskbarRenderer.SharedIconSizes = _primaryTaskbarOverlay!.TaskbarRenderer.IconSizes;
 			overlay.InitializeOverlay(monitor, settings.TaskbarAutoHideFor(overlay.MonitorDevice), _taskbarTopmost, _taskbarSide,
 				_taskbarLayout.GetSideReservedHeight(monitor, _taskbarSide), layout.Scale, layout.IconScale);

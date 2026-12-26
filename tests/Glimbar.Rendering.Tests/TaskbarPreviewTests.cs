@@ -2,9 +2,10 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using Glimbar.App;
+using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
+using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
@@ -81,25 +82,46 @@ public sealed class TaskbarPreviewTests
 		Assert.NotNull(scene.Input);
 	}
 
-	[Fact]
-	public void MenuBarPaintsOneContinuousSurfaceBehindTheIsland() => RunSta(() =>
+	[Theory]
+	[InlineData("black", 1280, 512, 768)]
+	[InlineData("purewhite", 1024, 280, 780)]
+	[InlineData("purewhite", 820, 530, 728)]
+	[InlineData("black", 900, 610, 874)]
+	[InlineData("black", 900, 64, 500)]
+	public void MenuBarPaintsOneContinuousSurfaceBehindTheIsland(string theme, int width, int left, int right)
 	{
-		var bar = new MacMenuBarWindow((_, _) => { });
-		var content = (FrameworkElement)bar.Content;
-		bar.Content = null;
-		const int width = 1280;
-		var size = new Size(width, bar.Height);
-		content.Measure(size);
-		content.Arrange(new Rect(size));
-		var image = new RenderTargetBitmap(width, (int)bar.Height, 96, 96, PixelFormats.Pbgra32);
-		image.Render(content);
-		var row = new uint[width];
-		image.CopyPixels(new Int32Rect(0, image.PixelHeight / 2, width, 1), row, width * 4, 0);
-		Assert.NotEqual(0u, row[0] >> 24);
-		Assert.All(row.Take(width * 3 / 4), pixel => Assert.Equal(row[0], pixel));
-		Assert.Equal(row[0], row[^1]);
-		bar.Close();
-	});
+		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top, Theme = ThemePalette.Resolve(theme, "lilac") };
+		var data = new TaskbarPreviewData([], new Dictionary<string, SKImage>(),
+			[.. Enumerable.Range(0, 12).Select(i => new TaskbarPreviewTrayIcon($"icon{i}", $"Tray {i}", null))], null, []);
+		var scene = TaskbarSurfaceHost.CreateScene(data, new AppSettings { TaskbarAllTrayIcons = true, MacMenuBar = true }, DateTime.Now);
+		var island = new SKRect(left, 0, right, 320);
+		var layout = renderer.BuildMenuBar(scene, width, 48, island);
+		using var bitmap = new SKBitmap(width, 48);
+		using var canvas = new SKCanvas(bitmap);
+		canvas.Clear(SKColors.Transparent);
+		renderer.DrawMenuBar(canvas, 1, scene, layout);
+		var edge = bitmap.GetPixel(0, 24);
+		Assert.NotEqual(0, edge.Alpha);
+		Assert.Equal(edge, bitmap.GetPixel(width - 1, 24));
+		Assert.Equal(edge, bitmap.GetPixel((left + right) / 2, 24));
+		Assert.Contains(layout.Items, item => item.Slot.Kind == TaskbarSlotKind.Clock);
+		Assert.Contains(layout.Items, item => item.Slot.Kind == TaskbarSlotKind.TrayMore);
+		var slots = layout.Items.OrderBy(item => item.Bounds.Left).ToArray();
+		for (int i = 0; i < slots.Length; i++)
+		{
+			Assert.False(island.IntersectsWith(slots[i].Bounds));
+			Assert.True(layout.Strip.Contains(slots[i].Bounds));
+			if (i > 0) Assert.True(slots[i - 1].Bounds.Right <= slots[i].Bounds.Left);
+		}
+		var tray = slots.Where(item => item.Slot.Kind == TaskbarSlotKind.Tray).ToArray();
+		Assert.Equal(scene.Tray.Take(tray.Length).Select(icon => icon.Id), tray.Select(item => item.Slot.Key));
+		var target = slots[^1].Bounds;
+		Assert.True(renderer.StepMenuBar(.016f, target, false, true, scene.Quick));
+		Assert.True(renderer.MenuAnimating);
+		renderer.ReduceMotion = true;
+		renderer.StepMenuBar(.016f, null, false, false, scene.Quick);
+		Assert.False(renderer.MenuAnimating);
+	}
 
 	[Fact]
 	public void TaskbarPageKeepsOnePreviewAcrossPageSwitches() => RunSta(() =>

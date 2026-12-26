@@ -225,6 +225,15 @@ internal sealed class QuickSettingsCoordinator
 		}
 		SKRectI slotBounds = press.SlotOnScreen;
 		var (part, scale) = HitTestQuickPart(scene, press, activeOverlay?.IsVertical() ?? false);
+		if (rightButton && _taskbarOverlays.MacMenuBar is { } menu && menu.TrayHostBounds.Contains(press.Point.X, press.Point.Y))
+		{
+			if (press.Slot.Index < 0)
+			{
+				TaskbarShellHost.StartApp("ms-settings:");
+				return;
+			}
+			part = (QuickPart)press.Slot.Index;
+		}
 		QuickSlotGeometry geometry = TaskbarOverlayRenderer.GetQuickSlotGeometry();
 		float glyphLeft = (float)slotBounds.Left + geometry.GetGlyphOffset((int)part) * scale;
 		SKRectI glyphBounds = SKRectI.Round(new SKRect(glyphLeft, slotBounds.Top,
@@ -329,6 +338,11 @@ internal sealed class QuickSettingsCoordinator
 			_quickVolumeWheelRemainder = 0;
 			return;
 		}
+		AdjustVolumeWheel(delta);
+	}
+
+	internal void AdjustVolumeWheel(int delta)
+	{
 		_quickVolumeWheelRemainder += delta;
 		int wheelSteps = _quickVolumeWheelRemainder / 120;
 		if (wheelSteps == 0) return;

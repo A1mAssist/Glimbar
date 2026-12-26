@@ -311,7 +311,7 @@ internal sealed partial class IslandWindow
 	}
 	public NativeRect GetIslandScreenBounds() => ToScreenRect(Renderer.GetIslandBounds(PanelController, StageWidth));
 
-	private NativeRect GetVisibleIslandScreenBounds()
+	internal NativeRect GetVisibleIslandScreenBounds()
 	{
 		NativeRect bounds = GetIslandScreenBounds();
 		if (!Renderer.TryGetCompanionWindowShape(out SKRect companion, out _, out _))

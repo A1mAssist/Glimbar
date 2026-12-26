@@ -59,7 +59,7 @@ internal static class DwmWindowEffects
 		return Environment.OSVersion.Version.Build >= 22621;
 	}
 
-	public static bool ApplyBackdropEffect(Window window, uint tintColor)
+	public static bool ApplyBackdropEffect(Window window, uint tintColor, bool rounded = true, bool dark = true)
 	{
 		if (!(PresentationSource.FromVisual(window) is HwndSource hwndSource))
 		{
@@ -67,11 +67,11 @@ internal static class DwmWindowEffects
 		}
 		hwndSource.CompositionTarget.BackgroundColor = Colors.Transparent;
 		nint handle = hwndSource.Handle;
-		int darkMode = 1;
+		int darkMode = dark ? 1 : 0;
 		DwmSetWindowAttribute(handle, _darkModeAttribute, ref darkMode, 4);
 		if (SupportsRoundedCorners())
 		{
-			int corners = _roundCornerPreference;
+			int corners = rounded ? _roundCornerPreference : 1;
 			DwmSetWindowAttribute(handle, _cornerPreferenceAttribute, ref corners, 4);
 		}
 		if (SupportsSystemBackdrop())
