@@ -19,6 +19,7 @@ public sealed record NoticeEntry
 	public IReadOnlyList<NoticeAction>? Actions { get; set; }
 
 	public bool Read { get; set; }
+	internal bool MissedInFullscreen { get; set; }
 
 	public double? SnoozedUntilSeconds { get; set; }
 

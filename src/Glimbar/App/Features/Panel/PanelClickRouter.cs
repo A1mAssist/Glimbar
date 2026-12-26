@@ -17,7 +17,7 @@ internal sealed class PanelClickRouter(
 	Action<IslandWindow, IslandHit, float> handleMediaClick,
 	Action<IslandWindow, Hit> handleShelfClick,
 	Action<Hit> handleClipboardClick,
-	Action activateCurrentHudNotice,
+	Action<IslandWindow> activateCurrentHudNotice,
 	Action<IslandWindow, Hit> handleNoticeClick,
 	Action clearNotices,
 	Action<IslandHit> handleTimerClick,
@@ -95,7 +95,7 @@ internal sealed class PanelClickRouter(
 				break;
 
 			case IslandHit.Notification:
-				activateCurrentHudNotice();
+				activateCurrentHudNotice(window);
 				break;
 			case IslandHit.NoticeItem or IslandHit.NoticeOpen or IslandHit.NoticeIcon or IslandHit.NoticeRemove
 				or IslandHit.NoticeRead or IslandHit.NoticeSnooze

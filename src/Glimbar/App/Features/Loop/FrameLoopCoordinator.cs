@@ -455,9 +455,7 @@ internal sealed class FrameLoopCoordinator
 	{
 		StartupProfiler.RecordMilestoneOnce("the loop's first pass begins");
 		_settingsPreferences.ApplyPendingSettings();
-		_notifications.ProcessHudQueue();
 		_hud.CommitRequest();
-		_notifications.DisposeRetiredIcons();
 		_capture.ReleaseUnusedThumbnails();
 		_shelf.ReleaseRetiredImages();
 		_panelCoordinator.OpenPendingCardPanel();
@@ -609,12 +607,19 @@ internal sealed class FrameLoopCoordinator
 
 	private double UpdateHudVisibility(double now, bool open)
 	{
+		// Decide delivery after this frame's scene, foreground and all monitor placements are known.
+		_notifications.ProcessHudQueue();
+		if (_hud.HasPending(HudKind.Notification)) _hud.CommitRequest();
+		_notifications.DisposeRetiredIcons();
 		_notifications.UpdateHudHover(now, open);
 		double remaining = _hud.Remaining(now);
 		bool notificationVisible = remaining > 0 && _hud.IsShowing(HudKind.Notification);
 		foreach (var window in _islandWindows)
 		{
-			window.PanelController.UpdateHud(remaining > 0, _hud.Kind);
+			var panel = window.PanelController;
+			var mode = panel.Mode;
+			panel.UpdateHud(remaining > 0 && (!notificationVisible || _notifications.CanPresentOn(window)), _hud.Kind);
+			if (panel.Mode != mode) window.NeedsRedraw = true;
 		}
 		_idleFace.UpdatePetHud(remaining > 0 ? _hud.Kind : null, now);
 		return remaining;
@@ -680,6 +685,8 @@ internal sealed class FrameLoopCoordinator
 			var media = _media.Session.Snapshot;
 			var clock = DateTimeOffset.Now;
 			var hud = BuildHudContent();
+			// A previous HUD may still be fading out on a screen excluded from this notification.
+			if (hud.Kind == HudKind.Notification && !_notifications.CanPresentOn(window)) hud.Notification = null;
 			panelFrame.EnsureContent();
 			long start = Stopwatch.GetTimestamp();
 			bool animating = window.PanelController.IsAnimating || window.Renderer.NeedsRedraw;

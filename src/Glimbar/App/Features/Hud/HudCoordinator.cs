@@ -62,8 +62,9 @@ internal sealed class HudCoordinator : IDisposable
 
 	internal double Remaining(double nowSeconds) => _hudVisibleUntil - nowSeconds;
 
-	internal bool CanShowReminder(double nowSeconds) =>
-		_hudKind != HudKind.Reminder && _hudVisibleUntil <= nowSeconds && Volatile.Read(ref _hudRequest) is null;
+	internal bool IsIdle(double nowSeconds) => _hudVisibleUntil <= nowSeconds && Volatile.Read(ref _hudRequest) is null;
+
+	internal bool CanShowReminder(double nowSeconds) => _hudKind != HudKind.Reminder && IsIdle(nowSeconds);
 
 	internal void Show(HudKind kind, float scale, string text = "") => Show(kind, scale, text, "");
 
@@ -114,6 +115,13 @@ internal sealed class HudCoordinator : IDisposable
 	internal void DismissNotification()
 	{
 		_hudVisibleUntil = -1.0;
+	}
+
+	internal void SuppressNotifications()
+	{
+		if (Volatile.Read(ref _hudRequest) is { Kind: HudKind.Notification } request)
+			Interlocked.CompareExchange(ref _hudRequest, null, request);
+		if (_hudKind == HudKind.Notification) DismissNotification();
 	}
 
 	internal void ClearReminder()

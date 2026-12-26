@@ -65,6 +65,38 @@ public sealed class TaskViewSettingsSurfaceTests
 	});
 
 	[Fact]
+	public void NotificationOptionsAreIndependentAndRoundTripFromThePage() => RunSta(() =>
+	{
+		var legacy = AppSettings.ParseStoredJson("{}")!;
+		Assert.False(legacy.SmartNotificationScreens);
+		Assert.False(legacy.FullscreenNotificationSummary);
+		Assert.True(legacy.NotificationMuteMenu);
+		Assert.True(legacy.WindowsNotificationEvents);
+		var settings = legacy;
+		using var services = new WindowServiceComposition();
+		var context = new SettingsContext(false, () => false, _ => default, 1, () => false, () => false, () => false)
+		{
+			WindowsNotificationAccess = () => SystemNotificationAccessStatus.Allowed
+		};
+		services.Settings.PendingSettingsTarget = ("Notifications", "");
+		var root = services.Settings.BuildGeneralSettingsPage(settings, context, edit => settings = edit(settings));
+		ToggleSwitch Switch(string name) => Assert.Single(Children<ToggleSwitch>(root),
+			item => AutomationProperties.GetName(item) == GlimbarLocalization.Translate(name));
+		Switch("Use free screens for notifications").IsChecked = true;
+		Switch("Summarize missed alerts after full screen").IsChecked = true;
+		Switch("Right-click the bell to mute").IsChecked = false;
+		Switch("Listen for Windows notification changes").IsChecked = false;
+		var saved = AppSettings.ParseStoredJson(System.Text.Json.JsonSerializer.Serialize(settings, AppJsonSerializerContext.Default.AppSettings))!;
+		Assert.True(saved.SmartNotificationScreens);
+		Assert.True(saved.FullscreenNotificationSummary);
+		Assert.Empty(saved.WindowWorkspace);
+		Assert.False(saved.NotificationMuteMenu);
+		Assert.False(saved.WindowsNotificationEvents);
+		Assert.False(saved.NotificationsInFullscreen);
+		Assert.False(saved.WindowsNotificationMirror);
+	});
+
+	[Fact]
 	public void NotificationAppsRequireInstalledOrRunningEvidenceEvenForSavedBlocks()
 	{
 		string[] blocked = ["dingtalk", "feishu", "wecom", "Gone!App", "Mail!App"];

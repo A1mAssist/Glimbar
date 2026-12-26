@@ -127,6 +127,32 @@ public sealed class SystemNotificationMirrorRulesTests
 	}
 
 	[Fact]
+	public void SmartScreensRouteOnlyToAFreeIslandAndRespectExplicitFullscreenOptIn()
+	{
+		NotificationDelivery Route(bool free, bool target, bool allow, bool smart) =>
+			NotificationDeliveryPolicy.RouteAlert(false, false, false, false, true, free, target, allow, smart);
+		Assert.Equal(NotificationDelivery.Show, Route(true, true, false, true));
+		Assert.False(NotificationDeliveryPolicy.UseFullscreenIsland(true, true, true));
+		Assert.True(NotificationDeliveryPolicy.UseFullscreenIsland(true, false, true));
+		Assert.True(NotificationDeliveryPolicy.UseFullscreenIsland(false, true, true));
+		Assert.Equal(NotificationDelivery.MissedInFullscreen, Route(true, true, false, false));
+		Assert.Equal(NotificationDelivery.MissedInFullscreen, Route(false, true, false, true));
+		Assert.Equal(NotificationDelivery.Show, Route(false, true, true, true));
+		Assert.Equal(NotificationDelivery.Silent, Route(false, false, true, true));
+	}
+
+	[Theory]
+	[InlineData(true, false, false)]
+	[InlineData(false, true, false)]
+	[InlineData(false, false, true)]
+	public void QuietReasonsNeverBecomeMissedFullscreenAlerts(bool muted, bool focusAssist, bool locked)
+	{
+		foreach (bool free in new[] { true, false })
+			Assert.Equal(NotificationDelivery.Silent, NotificationDeliveryPolicy.RouteAlert(muted, focusAssist, false,
+				locked, fullscreen: true, hasFreeIsland: free, hasFullscreenTarget: true, allowFullscreen: false, smartScreens: true));
+	}
+
+	[Fact]
 	public void TaskbarFlashRulesFireOnRisingEdgeWithCooldown()
 	{
 		var rules = new TaskbarFlashNoticeRules();

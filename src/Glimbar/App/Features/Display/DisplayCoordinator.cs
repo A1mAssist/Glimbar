@@ -284,6 +284,11 @@ internal sealed class DisplayCoordinator
 			return false;
 		if (kind == HudKind.Reminder && !_reminders.IsRevealingAt(_uptimeStopwatch.Elapsed.TotalSeconds))
 			return false;
+		return HasFullscreenHudTarget();
+	}
+
+	internal bool HasFullscreenHudTarget()
+	{
 		foreach (IslandWindow window in _islandWindows)
 		{
 			if (!window.IsFullscreenOrGame)
@@ -321,6 +326,7 @@ internal sealed class DisplayCoordinator
 			(!window.IsHidden && (window.PanelController.Mode == IslandMode.Hud || window.PanelController.HudProgress > 0.001f));
 		bool reminderCanReveal = _hud.Kind != HudKind.Reminder || _reminders.IsRevealingAt(nowSeconds);
 		bool transientHud = hudActive && reminderCanReveal &&
+			(_hud.Kind != HudKind.Notification || _notifications.CanPresentOn(window)) &&
 			FullscreenHudPolicy.CanOverrideFullscreen(_hud.Kind, _hud.NotificationSource, _settings.NotificationsInFullscreen);
 		Placement placement = global::Glimbar.Core.Security.PlacementResolver.Resolve(new PlacementFacts(occlusion switch
 		{
@@ -468,6 +474,13 @@ internal sealed class DisplayCoordinator
 		window.WidgetDragStarted += _desktopWidgets.PlaceDesktopWidget;
 		window.RightClicked += target =>
 		{
+			if (_settings.NotificationMuteMenu && target.GetPointerHit() is { Kind: IslandHit.Tab, Index: (int)CardPanel.Notifications }
+				&& Win32NativeApi.GetCursorPos(out var point))
+			{
+				var mute = _notifications.MuteMenu(TaskbarActivator.GetForeignForegroundWindow());
+				_taskbarOverlays.Menu.ShowTaskbarPopupMenu(mute.Items, mute.Select, point);
+				return;
+			}
 			if (!_capture.TrySelectCaptureCard(target) && !_controlList.HandleControlsPanelHit(target))
 				_shelf.HandleItemClick(target);
 		};

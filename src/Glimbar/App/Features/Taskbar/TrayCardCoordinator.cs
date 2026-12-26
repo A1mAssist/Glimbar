@@ -35,6 +35,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 {
 	internal int ToastCount => _toastCount;
 	internal bool FreshToast => _freshToast;
+	internal NotificationCoordinator Notifications => notices;
 
 	private int _toastCount;
 	private bool _freshToast;

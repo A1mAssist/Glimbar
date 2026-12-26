@@ -256,6 +256,12 @@ internal sealed partial class SettingsWindowService
 			"Show notification clock times instead of elapsed time.");
 		public static readonly SettingText NotificationsInFullscreen = new("Show notifications in full screen",
 			"Let notifications, reminders and timer alerts pop over full-screen apps. When off, they stay quiet.");
+		public static readonly SettingText SmartNotificationScreens = new("Use free screens for notifications",
+			"When an app is full screen, show alerts only on other visible islands. If none are free, use the full-screen setting above.");
+		public static readonly SettingText FullscreenNotificationSummary = new("Summarize missed alerts after full screen",
+			"Show one unread count when you leave full screen. Click it to expand the missed alerts in the Notifications tab.");
+		public static readonly SettingText NotificationMuteMenu = new("Right-click the bell to mute",
+			"Pause island notifications for 15 minutes, for an hour, or until the current app closes. Notifications stay in the list.");
 		public static readonly SettingText WindowsNotificationEvents = new("Listen for Windows notification changes",
 			"Refresh as soon as Windows signals a change. Glimbar checks for missed notifications if events are unavailable or unreliable.");
 		public static readonly SettingText WindowsNotificationMirror = new("Show Windows notifications on the island",

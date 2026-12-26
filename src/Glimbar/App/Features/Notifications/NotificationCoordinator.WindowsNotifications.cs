@@ -434,7 +434,7 @@ internal sealed partial class NotificationCoordinator
 		IReadOnlyList<SystemNotificationChange> changes = _windowsMirror.Apply(snapshot, blockedApps);
 		if (changes.Count == 0)
 			return;
-		bool? hudAllowed = null;
+		NotificationDelivery? delivery = null;
 		foreach (SystemNotificationChange change in changes)
 		{
 			string key = change.SourceKey;
@@ -464,8 +464,8 @@ internal sealed partial class NotificationCoordinator
 					break;
 				NoteWindowsToast(change.Record);
 				AppLogger.Log("Windows notifications: mirrored a new toast");
-				hudAllowed ??= WindowsAlertHudAllowed(NotificationSourceKind.System);
-				if (hudAllowed == true && EnqueueHudNotice(item, action, true))
+				delivery ??= WindowsAlertDelivery();
+				if (QueueWindowsAlert(item, action, delivery.Value))
 				{
 					_hud.ShowAlert(HudKind.Notification, _hudSeconds, NotificationSourceKind.System);
 					if (_takeoverApplied)
@@ -623,21 +623,6 @@ internal sealed partial class NotificationCoordinator
 		}
 	}
 
-	private bool WindowsAlertHudAllowed(NotificationSourceKind source)
-	{
-		bool fullscreen = _islandWindows.Any(window => window.IsFullscreenOrGame);
-		bool blockedByHiddenIsland = !AnyNormalIslandVisible() &&
-			!_display.CanRevealFullscreenHud(HudKind.Notification, source);
-		return NotificationDeliveryPolicy.ShouldShowHud(
-			source,
-			FocusAssistController.IsFocusAssistEnabled(),
-			_takeoverApplied,
-			SystemActionService.IsSessionLocked(),
-			fullscreen,
-			_settingsStore.Current.NotificationsInFullscreen,
-			blockedByHiddenIsland);
-	}
-
 	// pollsSeen comes from the same locked read as the mirrored snapshot: a forced read that finished
 	// after this tick's snapshot was taken must wait one more tick so its toast can cancel the flash.
 	private void TickTaskbarFlashes(double now, bool toastMirrorActive, int pollsSeen)
@@ -728,9 +713,7 @@ internal sealed partial class NotificationCoordinator
 		};
 		if (!_noticeQueue.Upsert(item, null))
 			return;
-		if (!WindowsAlertHudAllowed(NotificationSourceKind.AppAlert))
-			return;
-		if (EnqueueHudNotice(item, null, true))
+		if (QueueWindowsAlert(item, null, WindowsAlertDelivery()))
 			_hud.ShowAlert(HudKind.Notification, _hudSeconds, NotificationSourceKind.AppAlert);
 	}
 

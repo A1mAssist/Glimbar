@@ -139,15 +139,25 @@ internal sealed class TaskbarMenuCoordinator
 		}
 
 		const int taskManager = 4, taskbarSettings = 5;
-		ShowTaskbarPopupMenu([
-			new TrayMenuItem(taskManager, GlimbarLocalization.Translate("Task Manager")),
-			new TrayMenuItem(taskbarSettings, GlimbarLocalization.Translate("Taskbar settings…"))
-		], command =>
+		List<TrayMenuItem> items = [];
+		Action<int>? mute = null;
+		if (slot.Kind == TaskbarSlotKind.Bell && _settingsStore.Current.NotificationMuteMenu && _taskbarOverlays.Cards is { } cards)
+		{
+			nint foreground = ActiveTaskbarOverlay?.ForegroundBeforePress ?? 0;
+			if (foreground == 0) foreground = TaskbarActivator.GetForeignForegroundWindow();
+			if (foreground == 0) foreground = ActiveTaskbarOverlay?.LastPolledForegroundWindow ?? 0;
+			(items, mute) = cards.Notifications.MuteMenu(foreground);
+			items.Add(TrayMenuItem.Separator);
+		}
+		items.Add(new TrayMenuItem(taskManager, GlimbarLocalization.Translate("Task Manager")));
+		items.Add(new TrayMenuItem(taskbarSettings, GlimbarLocalization.Translate("Taskbar settings…")));
+		ShowTaskbarPopupMenu(items, command =>
 		{
 			if (command == taskManager)
 				TaskbarShellHost.StartApp("taskmgr.exe");
 			else if (command == taskbarSettings)
 				_settingsCoordinator.OpenSettingsSection("Taskbar", "Glimbar taskbar");
+			else mute?.Invoke(command);
 		}, new PixelPoint { X = clickPoint.X, Y = clickPoint.Y });
 	}
 

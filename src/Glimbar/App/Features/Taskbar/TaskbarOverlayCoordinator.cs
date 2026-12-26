@@ -170,6 +170,8 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	internal void TickTaskbarGuard(List<ScreenFacts> facts, bool refreshBounds) => _taskbarOverlayHost.TickTaskbarGuard(facts, refreshBounds);
 	internal static List<ScreenFacts> CollectScreenFacts(List<MonitorInfo>? monitors = null) => TaskbarOverlayHost.CollectScreenFacts(monitors);
 
+	internal TaskbarMenuCoordinator Menu => _taskbarMenu;
+
 	internal TrayCardCoordinator? Cards
 	{
 		get => _taskbarOverlayHost.Cards;

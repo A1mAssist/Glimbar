@@ -234,6 +234,129 @@ public sealed class NotificationFeedTests
 	}
 
 	[Fact]
+	public void GameStripOnBothScreensStillLetsTheFreeIslandReceiveAlerts()
+	{
+		using var primary = new IslandWindow(IslandMetrics.Default, default, true)
+			{ IsFullscreenOrGame = true, CurrentOcclusion = Occlusion.Fullscreen };
+		using var secondary = new IslandWindow(IslandMetrics.Default, default, false) { IsFullscreenOrGame = true };
+		var clock = new Stopwatch();
+		using var store = new RuntimeSettingsStore(new AppSettings { SceneMode = "game", ActiveScene = "game",
+			SmartNotificationScreens = true, NotificationsInFullscreen = true }, () => throw new InvalidOperationException());
+		using var hud = new HudCoordinator(store, clock, _ => { });
+		using var notifications = new NotificationCoordinator(store, clock, 1, 2, [primary, secondary], hud);
+		Assert.False(notifications.CanPresentOn(primary));
+		Assert.True(notifications.CanPresentOn(secondary));
+		secondary.CurrentOcclusion = Occlusion.Fullscreen;
+		Assert.True(notifications.CanPresentOn(primary));
+		foreach (string scene in new[] { "work", "presentation", "meeting" })
+		{
+			store.Set(store.Current with { ActiveScene = scene, SceneMode = scene });
+			Assert.False(notifications.CanPresentOn(primary));
+			Assert.False(notifications.CanPresentOn(secondary));
+			notifications.Show("Title", "Body");
+		}
+		Assert.Equal(3, notifications.Queue.Snapshot.Count);
+		Assert.False(hud.HasPending(Glimbar.Scene.HudKind.Notification));
+	}
+
+	[Fact]
+	public void FullscreenSummaryConsumesOnlyCurrentMissedUnreadRowsOnce()
+	{
+		var queue = new NoticeQueue();
+		NoticeEntry Add(string key)
+		{
+			queue.Upsert(new NotificationItem(0, "Chat", "Chat", "Title", "Body", null)
+				{ Source = NotificationSourceKind.System, SourceKey = key });
+			var entry = queue.Snapshot[0];
+			entry.MissedInFullscreen = true;
+			return entry;
+		}
+		var missed = Add("missed");
+		Add("seen").Read = true;
+		Add("muted or delivered elsewhere").MissedInFullscreen = false;
+		Add("snoozed").SnoozedUntilSeconds = 50;
+		queue.Remove(Add("retracted"));
+		queue.Upsert(missed.Item with { Body = "edited" });
+		Assert.Equal(["missed"], NotificationCoordinator.TakeMissedAlerts(queue.Snapshot, show: true));
+		Assert.Null(NotificationCoordinator.TakeMissedAlerts(queue.Snapshot, show: true));
+		Add("muted before exit");
+		Assert.Null(NotificationCoordinator.TakeMissedAlerts(queue.Snapshot, show: false));
+		Assert.Null(NotificationCoordinator.TakeMissedAlerts(queue.Snapshot, show: true));
+		Assert.Equal(5, queue.Snapshot.Count);
+	}
+
+	[Fact]
+	public void TimedMuteUsesAnExclusiveDeadlineAndCanBeReplacedOrCancelled()
+	{
+		var mute = new NotificationMute();
+		Assert.False(mute.Active(0));
+		Assert.False(mute.Menu(0, null).Single(item => item.Id == (int)NotificationMute.Choice.UntilExit).Enabled);
+		mute.Select(NotificationMute.Choice.QuarterHour, 10, null);
+		Assert.True(mute.Active(909.9));
+		Assert.False(mute.Active(910));
+		mute.Select(NotificationMute.Choice.Hour, 1000, null);
+		Assert.True(mute.Active(4599.9));
+		Assert.False(mute.Active(4600));
+		mute.Select(NotificationMute.Choice.Hour, 5000, null);
+		mute.Select(NotificationMute.Choice.QuarterHour, 5100, null);
+		Assert.Single(mute.Menu(5101, null), item => item.Checked && item.Id == (int)NotificationMute.Choice.QuarterHour);
+		mute.Select(NotificationMute.Choice.Resume, 5101, null);
+		Assert.False(mute.Active(5101));
+	}
+
+	[Fact]
+	public async Task UntilExitFollowsTheCapturedProcessRatherThanTheNewForegroundApp()
+	{
+		var mute = new NotificationMute();
+		using var process = Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -Command [Console]::ReadLine()")
+		{
+			CreateNoWindow = true, UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true
+		})!;
+		try
+		{
+			var target = new NotificationMute.App(process.Id, process.StartTime, process.ProcessName);
+			mute.Select(NotificationMute.Choice.UntilExit, 0, target with { Started = target.Started.AddSeconds(-1) });
+			Assert.False(mute.Active(0));
+			mute.Select(NotificationMute.Choice.UntilExit, 0, target);
+			Assert.True(mute.Active(100000));
+			process.StandardInput.Close();
+			await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+			await Until(() => !mute.Active(1));
+		}
+		finally
+		{
+			process.StandardInput.Close();
+			mute.Clear();
+		}
+	}
+
+	[Fact]
+	public void ScenePrivacyRefreshesAlreadyMirroredEntriesWithoutLosingTheOriginal()
+	{
+		var clock = new Stopwatch();
+		using var store = new RuntimeSettingsStore(new AppSettings { AgentsEnabled = false }, () => throw new InvalidOperationException());
+		using var hud = new HudCoordinator(store, clock, _ => { });
+		using var notifications = new NotificationCoordinator(store, clock, 1, 2, [], hud);
+		notifications.ApplyWindowsFeed([], 1, true);
+		SystemNotificationRecord[] records = [new(1, 10, "test/Mail", "Mail", "Title", "Secret")];
+		store.Set(store.Current with { ActiveScene = "meeting" });
+		notifications.ApplyWindowsFeed(records, 2, true);
+		var row = Assert.Single(notifications.Queue.Snapshot);
+		Assert.Empty(row.Item.Body);
+		Assert.Equal("Secret", Assert.Single(notifications.WindowsNotificationRecords).Body);
+		Assert.False(hud.HasPending(Glimbar.Scene.HudKind.Notification));
+		store.Set(store.Current with { ActiveScene = "work" });
+		notifications.ApplyWindowsFeed(records, 2, true);
+		Assert.Equal("Secret", row.Item.Body);
+		store.Set(store.Current with { ActiveScene = "presentation" });
+		notifications.ApplyWindowsFeed(records, 2, true);
+		Assert.Empty(row.Item.Body);
+		store.Set(store.Current with { ActiveScene = "game" });
+		notifications.ApplyWindowsFeed(records, 2, true);
+		Assert.Equal("Secret", Assert.Single(notifications.Queue.Snapshot).Item.Body);
+	}
+
+	[Fact]
 	public void CachedActionsAllocateNothingAndInvalidateOnReadSnoozeAndReplacement()
 	{
 		var clock = new Stopwatch();

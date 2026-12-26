@@ -144,6 +144,9 @@ internal sealed partial class NotificationCoordinator : IDisposable
 
 	internal bool EnqueueHudNotice(NotificationItem notification, Action? onClick, bool stacks = true)
 	{
+		if (Silenced || _islandWindows.Count == 0 || _display.HiddenByUser) return false;
+		if (notification.Source is NotificationSourceKind.System or NotificationSourceKind.AppAlert)
+			return QueueWindowsAlert(notification, onClick, WindowsAlertDelivery(), stacks);
 		if (!AnyNormalIslandVisible() && !_display.CanRevealFullscreenHud(HudKind.Notification, notification.Source))
 			return false;
 		_pendingHudNotices.Enqueue(new HudNotice(notification, onClick, stacks));
@@ -157,7 +160,7 @@ internal sealed partial class NotificationCoordinator : IDisposable
 			return;
 		if (!EnqueueHudNotice(notification, onClick, stacks))
 			return;
-		_hud.Show(HudKind.Notification, seconds, "");
+		_hud.ShowAlert(HudKind.Notification, seconds, notification.Source);
 	}
 
 	internal void Show(string title, string body, Action? onClick = null, float scale = 0f, NoticeGlyph glyph = NoticeGlyph.None)
@@ -355,6 +358,7 @@ internal sealed partial class NotificationCoordinator : IDisposable
 	{
 		if (ReferenceEquals(entry, _selectedNotice))
 			_selectedNotice = null;
+		entry.MissedInFullscreen = false;
 		entry.SnoozedUntilSeconds = _uptimeStopwatch.Elapsed.TotalSeconds + SnoozeSeconds;
 		entry.Actions = null;
 		_noticeQueue.Refresh();
@@ -412,25 +416,33 @@ internal sealed partial class NotificationCoordinator : IDisposable
 
 	internal void ProcessHudQueue()
 	{
+		if (!_settingsStore.Current.NotificationMuteMenu && _mute.Active(_uptimeStopwatch.Elapsed.TotalSeconds)) _mute.Clear();
 		TickWindowsNotifications();
 		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
 		bool wokeSnoozed = false;
+		bool changedSnooze = false;
 		IReadOnlyList<NoticeEntry> snapshot = _noticeQueue.Snapshot;
 		for (int i = 0; i < snapshot.Count; i++)
 		{
 			NoticeEntry entry = snapshot[i];
 			if (entry.SnoozedUntilSeconds is not { } until || until > now)
 				continue;
-			if (!AnyNormalIslandVisible() && !_display.CanRevealFullscreenHud(HudKind.Notification, entry.Item.Source))
-				continue;
 			entry.SnoozedUntilSeconds = null;
 			entry.Actions = null;
-			_pendingHudNotices.Enqueue(new HudNotice(entry.Item, entry.Action, true));
-			wokeSnoozed = true;
+			changedSnooze = true;
+			wokeSnoozed |= EnqueueHudNotice(entry.Item, entry.Action);
 		}
-		if (wokeSnoozed)
+		if (changedSnooze)
 		{
 			_noticeQueue.Refresh();
+		}
+		CheckFullscreenSummary(now);
+		if (Silenced)
+		{
+			_hud.SuppressNotifications();
+			if (!_pendingHudNotices.IsEmpty) _pendingHudNotices.Clear();
+			if (_visibleHudNotices.Count != 0) Volatile.Write(ref _visibleHudNotices, SelectableList<HudNotice>.Empty);
+			return;
 		}
 		double sinceLast = now - _lastHudNoticeArrivalAt;
 		if (_pendingHudNotices.IsEmpty)
@@ -465,7 +477,7 @@ internal sealed partial class NotificationCoordinator : IDisposable
 
 	internal void UpdateHudHover(double now, bool open)
 	{
-		if (open && _hud.IsNotificationVisible(now))
+		if (open && _hud.IsNotificationVisible(now) && _islandWindows.Any(window => window.IsOpen && CanPresentOn(window)))
 		{
 			if (_noticeHoverStartedAt < 0)
 				_noticeHoverStartedAt = now;
@@ -480,7 +492,7 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		}
 	}
 
-	internal void ActivateHudNotice()
+	internal void ActivateHudNotice(IslandWindow window)
 	{
 		double now = _uptimeStopwatch.Elapsed.TotalSeconds;
 		var visible = Volatile.Read(in _visibleHudNotices);
@@ -488,6 +500,7 @@ internal sealed partial class NotificationCoordinator : IDisposable
 			return;
 
 		_hud.DismissNotification();
+		if (notice.SummaryKeys is { } keys) ExpandSummary(window, keys);
 		if (notice.OnClick is { } action)
 		{
 			// Consume the callback before dispatching it. Opening a window can re-enter input handling.
@@ -498,6 +511,9 @@ internal sealed partial class NotificationCoordinator : IDisposable
 
 	public void Dispose()
 	{
+		_mute.Clear();
+		if (_display != null) _windowsFeed.Changed -= _display.RedrawPrimaryIsland;
+		_windowsFeed.Dispose();
 		DisposeWindowsNotifications();
 		CurrentHudNotification?.Icon?.Dispose();
 	}
@@ -527,9 +543,10 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		AppLogger.Log("Notice: the pointer rested on it; opening the card");
 		foreach (IslandWindow item in _islandWindows)
 		{
-			if (item.IsOpen)
+			if (item.IsOpen && CanPresentOn(item))
 			{
-				item.PanelController.SelectPanel(CardPanel.Notifications);
+				if (_visibleHudNotices.Current?.SummaryKeys is { } keys) ExpandSummary(item, keys);
+				else item.PanelController.SelectPanel(CardPanel.Notifications);
 			}
 		}
 		_display.InvalidateIsland();
@@ -595,5 +612,5 @@ internal sealed partial class NotificationCoordinator : IDisposable
 			onClick();
 	}
 
-	private sealed record HudNotice(NotificationItem Item, Action? OnClick, bool Stacks = false);
+	private sealed record HudNotice(NotificationItem Item, Action? OnClick, bool Stacks = false, List<string>? SummaryKeys = null);
 }

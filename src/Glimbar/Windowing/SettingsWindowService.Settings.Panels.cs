@@ -35,7 +35,13 @@ internal sealed partial class SettingsWindowService
 				BuildToggleRow(Labels.ClockTimes,
 					Current.NoticeClockTime, Toggle((state, enabled) => state with { NoticeClockTime = enabled })),
 				BuildToggleRow(Labels.NotificationsInFullscreen,
-					Current.NotificationsInFullscreen, Toggle((state, enabled) => state with { NotificationsInFullscreen = enabled }))));
+					Current.NotificationsInFullscreen, Toggle((state, enabled) => state with { NotificationsInFullscreen = enabled })),
+				BuildToggleRow(Labels.SmartNotificationScreens, Current.SmartNotificationScreens,
+					Toggle((state, enabled) => state with { SmartNotificationScreens = enabled })),
+				BuildToggleRow(Labels.FullscreenNotificationSummary, Current.FullscreenNotificationSummary,
+					Toggle((state, enabled) => state with { FullscreenNotificationSummary = enabled })),
+				BuildToggleRow(Labels.NotificationMuteMenu, Current.NotificationMuteMenu,
+					Toggle((state, enabled) => state with { NotificationMuteMenu = enabled }))));
 			BuildWindowsNotificationSettings(panel);
 		}
 
