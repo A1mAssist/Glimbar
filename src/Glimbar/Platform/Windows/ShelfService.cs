@@ -31,6 +31,51 @@ internal sealed class ShelfService : IDisposable
 
 	public IReadOnlyList<ShelfItem> Items => _items;
 
+	public string[] PinnedPaths() => _items.Where(item => item.IsPinned).Select(item => item.Path).ToArray();
+
+	public void RestorePins(IReadOnlyList<string> paths)
+	{
+		if (paths.Count == 0) return;
+		// Resolve availability on the worker when the shelf opens, not during startup.
+		var pins = paths.Select(path => CreateItem(path, false) with { IsPinned = true }).ToArray();
+		_items = [.. pins, .. _items.Where(item => !paths.Contains(item.Path, StringComparer.OrdinalIgnoreCase))
+			.Take(Capacity - pins.Length)];
+		ItemsChanged?.Invoke();
+	}
+
+	public void TogglePin(int index)
+	{
+		var items = _items;
+		if ((uint)index >= (uint)items.Length) return;
+		var updated = (ShelfItem[])items.Clone();
+		updated[index] = items[index] with { IsPinned = !items[index].IsPinned };
+		_items = updated;
+		ItemsChanged?.Invoke();
+	}
+
+	private static ShelfItem CreateItem(string path, bool directory)
+	{
+		string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+		if (name.Length == 0) name = path;
+		return new ShelfItem(path, name, directory ? "" : Path.GetExtension(name).TrimStart('.').ToUpperInvariant(), directory);
+	}
+
+	internal static ShelfItem CheckOriginal(ShelfItem item)
+	{
+		bool directory = Directory.Exists(item.Path);
+		bool missing = !directory && !File.Exists(item.Path);
+		if (missing || directory == item.IsDirectory)
+			return missing == item.IsMissing ? item : item with { IsMissing = missing };
+		return CreateItem(item.Path, directory) with { IsPinned = item.IsPinned };
+	}
+
+	public void UpdateAvailability(IReadOnlyList<ShelfItem> original, ShelfItem[] checkedItems)
+	{
+		if (!ReferenceEquals(_items, original) || original.SequenceEqual(checkedItems)) return;
+		_items = checkedItems;
+		ItemsChanged?.Invoke();
+	}
+
 	public void AttachDropTarget(nint windowHandle)
 	{
 		_dropTarget = new ShelfFileDragDrop(windowHandle);
@@ -61,14 +106,21 @@ internal sealed class ShelfService : IDisposable
 				bool isDirectory = Directory.Exists(item);
 				if (isDirectory || File.Exists(item))
 				{
-					string fileName = Path.GetFileName(item.TrimEnd(new char[2] { '\\', '/' }));
-					string extension = (isDirectory ? "" : Path.GetExtension(fileName).TrimStart('.').ToUpperInvariant());
-					addedItems.Add(new ShelfItem(item, fileName, extension, isDirectory));
+					addedItems.Add(CreateItem(item, isDirectory));
 				}
 			}
 		}
-		var merged = ListMergeResult.Merge<ShelfItem>(_items, addedItems, item => item.Path, Capacity);
-		_items = merged.Items.ToArray();
+		var pins = _items.Where(item => item.IsPinned).ToArray();
+		var others = _items.Where(item => !item.IsPinned).ToArray();
+		addedItems.RemoveAll(added =>
+		{
+			int index = Array.FindIndex(pins, pin => string.Equals(pin.Path, added.Path, StringComparison.OrdinalIgnoreCase));
+			if (index < 0) return false;
+			if (pins[index].IsMissing) pins[index] = added with { IsPinned = true };
+			return true;
+		});
+		var merged = ListMergeResult.Merge(others, addedItems, item => item.Path, Capacity - pins.Length);
+		_items = [.. pins, .. merged.Items];
 		ItemsChanged?.Invoke();
 		if (merged.Added.Count > 0)
 		{
@@ -92,9 +144,9 @@ internal sealed class ShelfService : IDisposable
 
 	public void Clear()
 	{
-		if (_items.Length != 0)
+		if (_items.Any(item => !item.IsPinned))
 		{
-			_items = Array.Empty<ShelfItem>();
+			_items = _items.Where(item => item.IsPinned).ToArray();
 			ItemsChanged?.Invoke();
 		}
 	}
@@ -118,16 +170,11 @@ internal sealed class ShelfService : IDisposable
 		}
 	}
 
-	public void OpenItemAt(int index)
+	public static void OpenItem(string path)
 	{
-		ShelfItem[] items = _items;
-		if (index < 0 || index >= items.Length)
-		{
-			return;
-		}
 		try
 		{
-			ShellApplicationLauncher.LaunchWithExplorerFallback(new ProcessStartInfo(items[index].Path)
+			ShellApplicationLauncher.LaunchWithExplorerFallback(new ProcessStartInfo(path)
 			{
 				UseShellExecute = true
 			});

@@ -133,4 +133,5 @@ public enum IslandHit
 	ActivityUnpin,
 	ActivityHide,
 	ActivityRestore,
+	ShelfPin,
 }

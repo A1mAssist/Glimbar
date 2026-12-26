@@ -9,6 +9,8 @@ public sealed record ShelfItem
 	public string Extension { get; set; }
 
 	public bool IsDirectory { get; set; }
+	public bool IsPinned { get; init; }
+	public bool IsMissing { get; init; }
 
 	public ShelfItem(string path, string name, string extension, bool isDirectory)
 	{

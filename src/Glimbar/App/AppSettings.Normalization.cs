@@ -89,6 +89,7 @@ public sealed partial record AppSettings
 			// Null selects the four defaults. An empty list selects no widgets.
 			ChosenWidgets = ChosenWidgets is null ? null : FilterOrFallback(ChosenWidgets, Array.Empty<string>()),
 			DesktopWidgets = FilterOrFallback(DesktopWidgets, defaults.DesktopWidgets, static widget => widget.Tile is not null),
+			PinnedShelfPaths = NormalizeShelfPins(),
 			AppRules = FilterOrFallback(AppRules, defaults.AppRules, static rule =>
 				HasText(rule.Process) || HasText(rule.ExecutablePath) || HasText(rule.Publisher)
 				|| HasText(rule.WindowClass) || HasText(rule.MonitorId)),

@@ -84,7 +84,7 @@ internal sealed class PanelClickRouter(
 			case IslandHit.StripPrevious or IslandHit.StripNext:
 				input.ScrollShelfOrClipboard(window, hit.Kind == IslandHit.StripPrevious ? -2f : 2f);
 				break;
-			case IslandHit.ShelfItem or IslandHit.ShelfRemove or IslandHit.ShelfClear or IslandHit.ShelfSelect
+			case IslandHit.ShelfItem or IslandHit.ShelfPin or IslandHit.ShelfRemove or IslandHit.ShelfClear or IslandHit.ShelfSelect
 				or IslandHit.ShelfSelectAll or IslandHit.ShelfShare or IslandHit.ShelfToPhone or IslandHit.ShelfFromPhone:
 				handleShelfClick(window, hit);
 				break;

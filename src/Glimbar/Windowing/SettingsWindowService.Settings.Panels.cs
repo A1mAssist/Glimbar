@@ -56,6 +56,9 @@ internal sealed partial class SettingsWindowService
 			panel.Children.Add(BuildSettingsSection(
 				BuildToggleRow(Labels.FilesTab,
 					Current.ShelfEnabled, Toggle((state, enabled) => state with { ShelfEnabled = enabled })),
+				BuildToggleRow(Labels.RememberPinnedShelfItems, Current.RememberPinnedShelfItems,
+					Toggle((state, enabled) => state with { RememberPinnedShelfItems = enabled,
+						PinnedShelfPaths = enabled ? state.PinnedShelfPaths : [] })),
 				BuildToggleRow(Labels.SendToPhone,
 					Current.PhoneShare, Toggle((state, enabled) => state with { PhoneShare = enabled })),
 				BuildToggleRow(Labels.CopiedTextOnThePhone,

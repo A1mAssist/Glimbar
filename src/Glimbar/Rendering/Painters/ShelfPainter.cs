@@ -19,7 +19,7 @@ internal sealed partial class ShelfPainter(IIslandPaintContext context, Scrollin
 		new SKPoint[] { new(-17f, -12f), new(-5f, -12f), new(-1f, -8f), new(17f, -8f), new(17f, 14f), new(-17f, 14f) });
 	private SKPathEffect? _shelfEmptyDashEffect;
 	private SKPathEffect? _shelfDropDashEffect;
-	private readonly List<(SKRect Rect, int Index)> _shelfHitRegions = new();
+	private readonly List<(IslandHit Kind, SKRect Rect, int Index)> _shelfHitRegions = new();
 	private float _shelfScrollOffset = float.NaN;
 
 	internal bool ShareSheetAvailable { get; set; }
@@ -69,9 +69,9 @@ internal sealed partial class ShelfPainter(IIslandPaintContext context, Scrollin
 				DrawShelfItem(canvas, itemBounds, clipBounds, items[itemIndex], itemIndex, opacity, pointer, content.ShelfThumbnail, selection.Active ? new bool?(selection.Contains(items[itemIndex].Path)) : ((bool?)null));
 			}
 		}
-		foreach (var (removeBounds, removeIndex) in _shelfHitRegions)
+		foreach (var (kind, hitBounds, index) in _shelfHitRegions)
 		{
-			RegisterHit(IslandHit.ShelfRemove, removeBounds, removeIndex);
+			RegisterHit(kind, hitBounds, index);
 		}
 		if (content.ShelfDragOver)
 		{
@@ -111,7 +111,7 @@ internal sealed partial class ShelfPainter(IIslandPaintContext context, Scrollin
 		}
 		DrawShelfTitle(canvas, titleLeft, baseline, title, fileCountLabel, opacity);
 		float buttonRight = bounds.Right;
-		if (items.Count > 0)
+		if (items.Any(item => !item.IsPinned))
 		{
 			buttonRight = Context.DrawIconButton(canvas, buttonRight - 24f, centerY, GlimbarIcon.Trash, IslandHit.ShelfClear, opacity, pointer) - 2f;
 		}
@@ -272,8 +272,10 @@ internal sealed partial class ShelfPainter(IIslandPaintContext context, Scrollin
 		bool selectionMode = selected.HasValue;
 		SKRect removeHitBounds = ToCanvasRect(global::Glimbar.Core.Widgets.Data.ShelfInset.OffsetSeatRect(previewBounds.Right, previewBounds.Top, new ShelfRect(viewport.Left, viewport.Top, viewport.Right, viewport.Bottom)));
 		bool removeHovered = !selectionMode && IsPointInRect(pointer, removeHitBounds);
+		var pinBounds = SKRect.Intersect(viewport, SKRect.Create(previewBounds.Left, previewBounds.Top - 9f, 23f, 26f));
+		bool pinHovered = !selectionMode && IsPointInRect(pointer, pinBounds);
 		SKRect visible = SKRect.Intersect(bounds, viewport);
-		bool itemHovered = removeHovered || IsPointInRect(pointer, visible);
+		bool itemHovered = removeHovered || pinHovered || IsPointInRect(pointer, visible);
 		float hoverAlpha = GetHitAlpha(IslandHit.ShelfItem, itemHovered, index);
 		float pressAmount = GetHitScale(IslandHit.ShelfItem, IsPressedHit(IslandHit.ShelfItem, pointer, bounds, index), index);
 		RegisterHit(IslandHit.ShelfItem, visible, index);
@@ -290,9 +292,17 @@ internal sealed partial class ShelfPainter(IIslandPaintContext context, Scrollin
 		canvas.Save();
 		canvas.Translate(0f, -3f * hoverAlpha);
 		canvas.Scale(previewScale, previewScale, previewBounds.MidX, previewBounds.MidY);
-		SKImage? previewImage = shelfItem.IsDirectory ? null : thumbnail?.Invoke(shelfItem.Path);
+		SKImage? previewImage = shelfItem.IsDirectory || shelfItem.IsMissing ? null : thumbnail?.Invoke(shelfItem.Path);
 		GlimbarIcon fileIcon = IslandFileTypeStyles.GetIcon(shelfItem);
-		if (shelfItem.IsDirectory)
+		if (shelfItem.IsMissing)
+		{
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.AlertTriangle, previewBounds.MidX, previewBounds.MidY - 6f,
+				24f, _warningOrange.WithAlpha((byte)(255f * opacity)));
+			_textPaint.Color = GetForegroundColor().WithAlpha((byte)(220f * opacity));
+			DrawText(canvas, GlimbarLocalization.Translate("Missing"), previewBounds.MidX, previewBounds.Bottom - 10f,
+				SKTextAlign.Center, _captionFont, _textPaint);
+		}
+		else if (shelfItem.IsDirectory)
 		{
 			DrawShelfFolderPreview(canvas, previewBounds, opacity, hoverAlpha);
 		}
@@ -318,6 +328,18 @@ internal sealed partial class ShelfPainter(IIslandPaintContext context, Scrollin
 		canvas.Restore();
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)((200f + 55f * hoverAlpha) * opacity));
 		DrawText(canvas, EllipsizeFileName(shelfItem.Name, _captionFont, bounds.Width + 6f), bounds.MidX, previewBounds.Bottom + 15f, SKTextAlign.Center, _captionFont, _textPaint);
+		if (!selectionMode && (shelfItem.IsPinned || itemHovered || hoverAlpha > 0.02f))
+		{
+			float x = previewBounds.Left + 11f, y = previewBounds.Top + 6f - 3f * hoverAlpha;
+			float alpha = opacity * (shelfItem.IsPinned ? 1f : Math.Max(0.5f, hoverAlpha));
+			_fillPaint.Color = Theme.Pill.WithAlpha((byte)(255f * alpha));
+			canvas.DrawCircle(x, y, 11f, _fillPaint);
+			_fillPaint.Color = GetContrastColor().WithAlpha((byte)((pinHovered ? 96f : 51f) * alpha));
+			canvas.DrawCircle(x, y, 9.5f, _fillPaint);
+			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Pin, x, y, 12f,
+				(shelfItem.IsPinned ? _pinOrange : GetForegroundColor()).WithAlpha((byte)(255f * alpha)), shelfItem.IsPinned);
+			_shelfHitRegions.Add((IslandHit.ShelfPin, pinBounds, index));
+		}
 		if (selectionMode)
 		{
 			DrawShelfSelectionBadge(canvas, new SKPoint(previewBounds.Left + 5f, previewBounds.Top + 5f), selected == true, hoverAlpha, opacity);
@@ -336,7 +358,7 @@ internal sealed partial class ShelfPainter(IIslandPaintContext context, Scrollin
 			canvas.DrawOval(removeBounds, _fillPaint);
 			DrawCloseIcon(canvas, removeBounds.MidX, removeBounds.MidY, 2.5f, GetForegroundColor().WithAlpha((byte)(240f * MathF.Max(hoverAlpha, 0.5f) * opacity)));
 			canvas.Restore();
-			_shelfHitRegions.Add((removeHitBounds, index));
+			_shelfHitRegions.Add((IslandHit.ShelfRemove, removeHitBounds, index));
 		}
 	}
 

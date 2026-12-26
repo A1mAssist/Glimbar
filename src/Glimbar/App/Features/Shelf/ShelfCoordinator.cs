@@ -46,6 +46,9 @@ internal sealed class ShelfCoordinator : IDisposable
 	private IReadOnlyList<ShelfItem> _renderedItems = Array.Empty<ShelfItem>();
 	private float _scroll;
 	private volatile ShelfSelection _selection = ShelfSelection.Empty;
+	private bool _shelfVisible;
+	private bool _rememberPins;
+	private IReadOnlyList<string> _savedPins = [];
 
 	internal ShelfCoordinator(
 		RuntimeSettingsStore settingsStore,
@@ -110,11 +113,36 @@ internal sealed class ShelfCoordinator : IDisposable
 		};
 		_service.ItemsChanged += () =>
 		{
-			_itemsSnapshot = _service.Items.ToArray();
+			_itemsSnapshot = _service.Items.Where(item => !item.IsMissing).ToArray();
+			SavePinsIfChanged();
 		};
+		var settings = _settingsStore.Current;
+		if (settings.RememberPinnedShelfItems)
+		{
+			_rememberPins = true;
+			_savedPins = settings.PinnedShelfPaths;
+			_service.RestorePins(_savedPins);
+		}
 	}
 
-	internal void ApplySettings(AppSettings settings) => _service.IsDropEnabled = settings.ShelfEnabled;
+	internal void ApplySettings(AppSettings settings)
+	{
+		_service.IsDropEnabled = settings.ShelfEnabled;
+		if (_rememberPins == settings.RememberPinnedShelfItems) return;
+		_rememberPins = settings.RememberPinnedShelfItems;
+		_savedPins = settings.PinnedShelfPaths;
+		SavePinsIfChanged();
+	}
+
+	private void SavePinsIfChanged()
+	{
+		if (!_rememberPins) return;
+		var paths = _service.PinnedPaths();
+		if (_savedPins.SequenceEqual(paths, StringComparer.OrdinalIgnoreCase)) return;
+		_savedPins = paths;
+		_settingsStore.QueueEdit(settings => settings.RememberPinnedShelfItems
+			? settings with { PinnedShelfPaths = paths } : settings);
+	}
 
 	internal void ReleaseRetiredImages() => _thumbnails.DisposeRetiredImages();
 
@@ -128,13 +156,15 @@ internal sealed class ShelfCoordinator : IDisposable
 
 	internal void RefreshSelectionVisibility()
 	{
-		if (!_selection.Active)
+		if (!_selection.Active && _service.Items.Count == 0)
 		{
+			_shelfVisible = false;
 			return;
 		}
 		bool shelfPanelStillActive = false;
-		foreach (IslandWindow window in _windows)
+		for (int i = 0; i < _windows.Count; i++)
 		{
+			var window = _windows[i];
 			if (window.PanelController.CurrentPanel == CardPanel.Shelf
 				&& (window.PanelController.Mode == IslandMode.Expanded || window.PanelController.IsAnimating))
 			{
@@ -142,15 +172,44 @@ internal sealed class ShelfCoordinator : IDisposable
 				break;
 			}
 		}
-		if (!shelfPanelStillActive)
+		if (shelfPanelStillActive && !_shelfVisible) CheckOriginals();
+		_shelfVisible = shelfPanelStillActive;
+		if (!shelfPanelStillActive && _selection.Active)
 			_selection = ShelfSelection.Empty;
+	}
+
+	// A disconnected drive can stall a metadata lookup. Never probe it on the input thread.
+	private void CheckOriginals(IReadOnlyList<string>? paths = null, Action? ready = null)
+	{
+		var items = _service.Items;
+		_ = Task.Run(() =>
+		{
+			var checkedItems = items.Select(item => paths == null || paths.Contains(item.Path, StringComparer.OrdinalIgnoreCase)
+				? ShelfService.CheckOriginal(item) : item).ToArray();
+			_frameLoop.Post(() =>
+			{
+				_service.UpdateAvailability(items, checkedItems);
+				if (paths == null || ready == null) return;
+				if (paths.All(path => _service.Items.Any(item => item.Path == path)) && OriginalsAvailable(checkedItems, paths))
+					ready();
+			});
+		});
+	}
+
+	private bool OriginalsAvailable(IReadOnlyList<ShelfItem> items, IReadOnlyList<string> paths)
+	{
+		var missing = items.FirstOrDefault(item => item.IsMissing && paths.Contains(item.Path, StringComparer.OrdinalIgnoreCase));
+		if (missing == null) return true;
+		_notifications.Show(GlimbarLocalization.Translate("Original unavailable"), missing.Name, null, 0f, NoticeGlyph.Warning);
+		return false;
 	}
 
 	internal void StartItemDrag(int visibleIndex)
 	{
 		int index = MapShelfIndex(visibleIndex);
-		if (index >= 0)
-			ShelfService.StartDrag(_selection.VisiblePaths(GetShelfPaths(), _service.Items[index].Path));
+		if (index < 0) return;
+		var paths = _selection.VisiblePaths(GetShelfPaths(), _service.Items[index].Path);
+		if (OriginalsAvailable(_service.Items, paths)) ShelfService.StartDrag(paths);
 	}
 
 	internal bool Scroll(IslandWindow window, float delta)
@@ -211,12 +270,15 @@ internal sealed class ShelfCoordinator : IDisposable
 		switch (hit.Kind)
 		{
 			case IslandHit.ShelfItem:
+			case IslandHit.ShelfPin:
 			case IslandHit.ShelfRemove:
 				int index = MapShelfIndex(hit.Index);
 				if (index < 0)
 					return;
 				if (hit.Kind == IslandHit.ShelfItem)
 					SelectShelfItem(index);
+				else if (hit.Kind == IslandHit.ShelfPin)
+					_service.TogglePin(index);
 				else
 					_service.RemoveAt(index);
 				break;
@@ -234,9 +296,10 @@ internal sealed class ShelfCoordinator : IDisposable
 				_selection = _selection.ContainsAll(paths) ? _selection.ClearPaths() : _selection.WithPaths(paths);
 				break;
 			case IslandHit.ShelfShare:
-				_shareSheet.ShowShareSheet(_selection.Active
+				var shared = _selection.Active
 					? GetShelfPaths().Where(_selection.Contains).ToArray()
-					: GetShelfPaths());
+					: GetShelfPaths();
+				CheckOriginals(shared, () => _shareSheet.ShowShareSheet(shared));
 				break;
 			case IslandHit.ShelfToPhone:
 			case IslandHit.ShelfFromPhone:
@@ -258,7 +321,7 @@ internal sealed class ShelfCoordinator : IDisposable
 			if (shelfIndex >= 0)
 			{
 				IReadOnlyList<string> selectedPaths = _selection.VisiblePaths(GetShelfPaths(), _service.Items[shelfIndex].Path);
-				_frameLoop.Post(() =>
+				CheckOriginals(selectedPaths, () =>
 				{
 					try
 					{
@@ -347,7 +410,8 @@ internal sealed class ShelfCoordinator : IDisposable
 		}
 		else
 		{
-			_service.OpenItemAt(index);
+			string path = _service.Items[index].Path;
+			CheckOriginals([path], () => ShelfService.OpenItem(path));
 		}
 	}
 

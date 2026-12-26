@@ -267,7 +267,10 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText WindowsNotificationNoApps = new("No apps found yet",
 			"Apps appear here after Glimbar has read a notification from them.");
 		public static readonly SettingText FilesTab = new("Files tab",
-			"Keep dropped files in a Files tab until Glimbar quits. Drag them into an app or send them to your phone.");
+			"Drop files here, then drag them into an app or send them to your phone.");
+		public static readonly SettingText RememberPinnedShelfItems = new("Remember pinned files",
+			"Pin files with the button at the top left. Only their paths are saved. Glimbar never copies or uploads them automatically.",
+			"Turning this off clears saved paths. Pinned items stay on the shelf until you quit.");
 		public static readonly SettingText CapturesOnTheShelf = new("Captures on the shelf",
 			"Put new Glimbar captures on the shelf as well as saving them.");
 		public static readonly SettingText SendToPhone = new("Send to phone",
