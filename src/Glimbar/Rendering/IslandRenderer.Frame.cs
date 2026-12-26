@@ -336,7 +336,7 @@ public sealed partial class IslandRenderer
 			int hudSaveCount = canvas.Save();
 			try
 			{
-				_painters.Hud.Draw(canvas, islandBounds, controller.HudProgress, hud);
+				_painters.Hud.Draw(canvas, islandBounds, controller, hud);
 			}
 			catch (Exception ex2)
 			{

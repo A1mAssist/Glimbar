@@ -34,6 +34,19 @@ internal sealed partial class IslandWindow
 	public bool IsBottomDocked => Renderer.Side == IslandSide.Bottom;
 	public bool HasSideAnchor { get; private set; }
 
+	internal float AvailableInputSwitchWidth
+	{
+		get
+		{
+			if (IsSideDocked) return MathF.Min(AvailableStageWidth, Monitor.WorkArea.Width / Scale) - TopGap;
+			// The expanded card can make the stage wider than a narrow monitor. Keep both ends on screen.
+			var screen = IsBottomDocked ? Monitor.WorkArea : Monitor.Bounds;
+			float center = _leftPx + StageWidth * Scale / 2f;
+			float room = MathF.Min(center - screen.Left, screen.Right - center);
+			return Math.Clamp(2f * room / Scale, 0f, AvailableStageWidth);
+		}
+	}
+
 	private void CalculatePlacement(AppSettings settings)
 	{
 		float dpiScale = Win32NativeApi.GetMonitorDpi(Monitor) / 96f;

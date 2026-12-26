@@ -36,6 +36,7 @@ using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
+using Glimbar.Rendering.Painters;
 using Glimbar.Scene;
 using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
@@ -618,6 +619,8 @@ internal sealed class FrameLoopCoordinator
 		{
 			var panel = window.PanelController;
 			var mode = panel.Mode;
+			if (remaining > 0 && _hud.Kind == HudKind.InputSwitch)
+				panel.SetInputSwitchWidth(HudPainter.MeasureInputSwitchWidth(window.Renderer, _hud.Message, window.AvailableInputSwitchWidth));
 			panel.UpdateHud(remaining > 0 && (!notificationVisible || _notifications.CanPresentOn(window)), _hud.Kind);
 			if (panel.Mode != mode) window.NeedsRedraw = true;
 		}

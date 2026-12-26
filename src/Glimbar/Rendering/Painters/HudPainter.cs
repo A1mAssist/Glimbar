@@ -20,8 +20,10 @@ internal sealed class HudPainter(
 	private const float HudIconCenter = 24f;
 	private const float HudTextLeft = 44f;
 	private const float HudPercentGap = 12f;
+	private const float InputKeyboardSize = 20f;
 	private const float InputBadgeIconSize = 16f;
-	private const float InputBadgeGap = 10f;
+	private const float InputTitleInset = HudTextLeft + 8f;
+	private const float InputMinLabeledWidth = 168f;
 
 	private static readonly Lazy<SKImage?> WelcomeLogo = new(LoadWelcomeLogo);
 	private static readonly SKPath SparklePath = CreateSparklePath();
@@ -34,8 +36,9 @@ internal sealed class HudPainter(
 	private double _sparkleStartedAt = double.NegativeInfinity;
 	private bool _wasSparkling;
 
-	internal void Draw(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)
+	internal void Draw(SKCanvas canvas, SKRect bounds, CardPanelController controller, HudContent hud)
 	{
+		float opacity = controller.HudProgress;
 		switch (hud.Kind)
 		{
 			case HudKind.Volume:
@@ -86,7 +89,7 @@ internal sealed class HudPainter(
 				DrawUsbHud(canvas, bounds, opacity, hud.Message);
 				break;
 			case HudKind.InputSwitch:
-				DrawInputSwitchHud(canvas, bounds, opacity, hud);
+				DrawInputSwitchHud(canvas, bounds, opacity, hud, controller.InputSwitchWidth);
 				break;
 			default:
 				DrawBatteryHud(canvas, bounds, opacity, hud);
@@ -285,35 +288,38 @@ internal sealed class HudPainter(
 		DrawText(canvas, EllipsizeText(message, _bodyFont, bounds.Right - 16f - (iconX + 20f)), iconX + 20f, midY + 5f, SKTextAlign.Left, _bodyFont, _textPaint);
 	}
 
-	private void DrawInputSwitchHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)
+	internal static float MeasureInputSwitchWidth(IIslandPaintContext context, string title, float availableWidth)
 	{
-		byte alpha = (byte)(255f * opacity);
-		float midY = bounds.MidY;
-		float iconX = bounds.Left + HudIconCenter;
-		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Keyboard, iconX, midY, 20f,
-			GetForegroundColor().WithAlpha((byte)(230f * opacity)));
-		GlimbarIcon? badgeIcon = GetInputBadgeIcon(hud.InputBadge);
-		float textLeft = bounds.Left + HudTextLeft;
-		float textRight = bounds.Right - HudSidePadding;
-		if (badgeIcon.HasValue)
-			textRight -= InputBadgeIconSize + InputBadgeGap;
-		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
-		DrawText(canvas, EllipsizeText(hud.Message, _bodyFont, textRight - textLeft), (textLeft + textRight) / 2f, midY + 5f,
-			SKTextAlign.Center, _bodyFont, _textPaint);
-		if (badgeIcon is { } icon)
-		{
-			IconPainter.DrawCenteredIcon(canvas, icon, bounds.Right - HudSidePadding - InputBadgeIconSize / 2f, midY,
-				InputBadgeIconSize, GetForegroundColor().WithAlpha((byte)(230f * opacity)));
-		}
+		float width = MathF.Ceiling(context.MeasureTextWidth(context.BodyFont, title)) + 2f * InputTitleInset;
+		if (title.Length > 0) width = MathF.Max(width, InputMinLabeledWidth);
+		return MathF.Min(width, MathF.Min(availableWidth, context.Metrics.HudWidth));
 	}
 
-	private static GlimbarIcon? GetInputBadgeIcon(string badge) => badge switch
+	private void DrawInputSwitchHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud, float targetWidth)
 	{
-		"中" => GlimbarIcon.PinyinInput,
-		"英" or "ENG" => GlimbarIcon.EnglishInput,
-		"" => null,
-		_ => GlimbarIcon.InputMethod
-	};
+		const float iconEdge = HudIconCenter + InputKeyboardSize / 2f;
+		if (bounds.Width < 2f * iconEdge) return;
+		SKColor ink = GetForegroundColor().WithAlpha((byte)(230f * opacity));
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Keyboard, bounds.Left + HudIconCenter, bounds.MidY, InputKeyboardSize, ink);
+		float badgeX = bounds.Right - HudIconCenter;
+		if (hud.InputBadge == "中")
+		{
+			_textPaint.Color = ink;
+			DrawText(canvas, hud.InputBadge, badgeX, bounds.MidY + 5f, SKTextAlign.Center, _bodyFont, _textPaint);
+		}
+		else if (!string.IsNullOrEmpty(hud.InputBadge))
+		{
+			var icon = hud.InputBadge is "英" or "ENG" ? GlimbarIcon.EnglishInput : GlimbarIcon.InputMethod;
+			IconPainter.DrawCenteredIcon(canvas, icon, badgeX, bounds.MidY, InputBadgeIconSize, ink);
+		}
+
+		// Fit the title once for the target width, then fade it in as the spring clears the icons.
+		string title = EllipsizeText(hud.Message, _bodyFont, targetWidth - 2f * HudTextLeft);
+		float gap = (bounds.Width - MeasureTextWidth(_bodyFont, title)) / 2f - iconEdge;
+		float reveal = Math.Clamp(gap / (HudTextLeft - iconEdge), 0f, 1f);
+		_textPaint.Color = ink.WithAlpha((byte)(ink.Alpha * reveal));
+		DrawText(canvas, title, bounds.MidX, bounds.MidY + 5f, SKTextAlign.Center, _bodyFont, _textPaint);
+	}
 
 	private void DrawBluetoothHud(SKCanvas canvas, SKRect bounds, float opacity, HudContent hud)
 	{

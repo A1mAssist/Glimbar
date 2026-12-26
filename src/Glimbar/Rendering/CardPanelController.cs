@@ -64,6 +64,8 @@ public sealed class CardPanelController
 
 	private HudKind _hudKind;
 
+	internal float InputSwitchWidth { get; private set; }
+
 	private bool _forceSlim;
 
 	private bool _suppressCompactLayer;
@@ -217,6 +219,7 @@ public sealed class CardPanelController
 	{
 		_metrics = metrics;
 		_overlayStripWidth = metrics.OverlayWidth;
+		InputSwitchWidth = metrics.HudWidth;
 		_panelBoundsSpring = new TwoAxisSpring(SpringSpec.Default, new SpringVector(_metrics.IdleWidth, _metrics.IdleHeight));
 		_topOffsetSpring = new SpringState(SpringSpec.Default, _metrics.TopOffset);
 		_expandedProgressSpring = new SpringState(SpringSpec.Fade);
@@ -839,6 +842,15 @@ public sealed class CardPanelController
 		}
 	}
 
+	internal void SetInputSwitchWidth(float width)
+	{
+		if (InputSwitchWidth == width) return;
+		InputSwitchWidth = width;
+		if (Mode != IslandMode.Hud || _hudKind != HudKind.InputSwitch) return;
+		if (ReduceMotion) _panelBoundsSpring.SnapX(width);
+		else _panelBoundsSpring.SetTarget(_panelBoundsSpring.Target with { X = width });
+	}
+
 	public void UpdateHud(bool visible, HudKind kind)
 	{
 		if (_hudVisible != visible || (visible && _hudKind != kind))
@@ -1003,7 +1015,7 @@ public sealed class CardPanelController
 				ResetCompactArtAnimators();
 				break;
 			case IslandMode.Hud:
-				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Hud(_metrics, _hudKind, _sidePlacement));
+				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Hud(_metrics, _hudKind, _sidePlacement, InputSwitchWidth));
 				ResetCompactArtAnimators();
 				break;
 			case IslandMode.Overlay:

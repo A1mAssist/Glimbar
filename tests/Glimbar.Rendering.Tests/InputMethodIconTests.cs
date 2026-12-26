@@ -3,6 +3,7 @@ using Glimbar.Platform.Graphics;
 using Glimbar.Rendering;
 using Glimbar.Rendering.Painters;
 using Glimbar.Scene;
+using Glimbar.Services.Integrations;
 using SkiaSharp;
 using Xunit;
 
@@ -24,6 +25,74 @@ public sealed class InputMethodIconTests
 			IconPainter.DrawIconInBoundsDirect(canvas, icon, new SKRect(8f, 8f, 56f, 56f), SKColors.White);
 		}
 		Assert.Contains(bitmap.Pixels, pixel => pixel.Alpha > 0);
+	}
+
+	[Fact]
+	public void InputSwitchWidthUsesRenderedTextWithinHudAndScreenLimits()
+	{
+		var metrics = new IslandMetrics();
+		using var renderer = new IslandRenderer(metrics);
+		float Width(string name, float available = 400f) => HudPainter.MeasureInputSwitchWidth(renderer, name, available);
+
+		Assert.InRange(Width("英语（美国）") * 1.5f, 250f, 285f);
+		Assert.InRange(Width("微软拼音") * 1.5f, 250f, 285f);
+		Assert.True(Width("") < Width("微软拼音"));
+		Assert.True(Width("iiiiiiiiii") < Width("WWWWWWWWWW"));
+		Assert.Equal(metrics.HudWidth, Width(new string('W', 50)));
+		Assert.Equal(148f, Width("English (United States)", 148f));
+	}
+
+	[Fact]
+	public void InputSwitchRetargetsTheVisibleSpringWithoutResizingOtherHuds()
+	{
+		var metrics = new IslandMetrics();
+		var panel = new CardPanelController(metrics);
+		panel.SetInputSwitchWidth(168f);
+		panel.UpdateHud(true, HudKind.InputSwitch);
+		panel.SnapToTargets();
+		Assert.Equal(168f, panel.Width);
+		Assert.Equal(metrics.HudHeight, panel.Height);
+
+		panel.SetInputSwitchWidth(240f);
+		panel.UpdateHud(true, HudKind.InputSwitch);
+		panel.AdvanceAnimations(1f / 60f);
+		Assert.InRange(panel.Width, 168.01f, 239.99f);
+		Assert.Equal(1f, panel.HudProgress);
+		panel.ReduceMotion = true;
+		panel.SetInputSwitchWidth(182f);
+		Assert.Equal(182f, panel.Width);
+		panel.UpdateHud(true, HudKind.Volume);
+		panel.SnapToTargets();
+		Assert.Equal(metrics.HudWidth, panel.Width);
+	}
+
+	[Fact]
+	public void NarrowInputSwitchKeepsBothIconsClearOfTheTitle()
+	{
+		var metrics = new IslandMetrics();
+		using var renderer = new IslandRenderer(metrics) { Theme = ThemePalette.Resolve("pureblack", "blue") };
+		var hud = new HudContent { Kind = HudKind.InputSwitch, Message = "English (United States)", InputBadge = "ENG" };
+		var panel = new CardPanelController(metrics);
+		panel.SetInputSwitchWidth(HudPainter.MeasureInputSwitchWidth(renderer, hud.Message, 148f));
+		panel.UpdateHud(true, hud.Kind);
+		panel.SnapToTargets();
+		using var frame = new SKBitmap(400, 96);
+		using var canvas = new SKCanvas(frame);
+		canvas.Clear(SKColors.Transparent);
+		renderer.DrawFrame(canvas, 2f, 200f, panel, MediaSnapshot.Empty, null, hud, PanelContent.Empty, DateTimeOffset.UnixEpoch, 1);
+		var bounds = renderer.GetIslandBounds(panel, 200f);
+		bool HasInk(float left, float right)
+		{
+			for (int x = (int)(left * 2); x < right * 2; x++)
+			for (int y = (int)(bounds.Top * 2); y < bounds.Bottom * 2; y++)
+				if (frame.GetPixel(x, y).Red > 100) return true;
+			return false;
+		}
+		Assert.True(HasInk(bounds.Left + 14, bounds.Left + 34));
+		Assert.False(HasInk(bounds.Left + 35, bounds.Left + 43));
+		Assert.True(HasInk(bounds.Left + 44, bounds.Right - 44));
+		Assert.False(HasInk(bounds.Right - 43, bounds.Right - 35));
+		Assert.True(HasInk(bounds.Right - 34, bounds.Right - 14));
 	}
 
 	[Fact]

@@ -46,8 +46,12 @@ internal static class CardPanelSpringTargets
 		return OrientForSidePlacement(sidePlacement, metrics.SlimWidth, metrics.SlimHeight, metrics.SlimHeight, metrics.SlimWidth);
 	}
 
-	public static SpringVector Hud(IslandMetrics metrics, HudKind hudKind, bool sidePlacement)
+	public static SpringVector Hud(IslandMetrics metrics, HudKind hudKind, bool sidePlacement, float inputSwitchWidth)
 	{
+		if (hudKind == HudKind.InputSwitch)
+		{
+			return new SpringVector(inputSwitchWidth, metrics.HudHeight);
+		}
 		if (hudKind == HudKind.Reminder)
 		{
 			return new SpringVector(metrics.ReminderCardWidth, metrics.NotificationHeight);
