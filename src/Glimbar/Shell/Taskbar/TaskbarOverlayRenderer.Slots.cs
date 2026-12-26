@@ -192,11 +192,11 @@ public sealed partial class TaskbarOverlayRenderer
 					break;
 				}
 				string label = ToastCount > 99 ? "99+" : ToastCount.ToString();
-				float width = MeasureText(label, _badgeFont) + 6f;
+				float width = NotificationBadgeWidth(label);
 				bool menu = Edge == IslandSide.Top;
-				float x = menu ? bounds.MidX + 7f : bounds.Right - width / 2 + 1f;
+				float x = menu ? bounds.MidX + 8f : bounds.Right - width / 2 + 1f;
 				float y = bounds.MidY - (menu ? 3f : 9f);
-				if (menu) bounds.Right -= width;
+				if (menu) bounds.Right -= width + 4f;
 				DrawNotificationBell(canvas, bounds, scene.Quiet, scale);
 				var box = SKRect.Create(x - width / 2, y - 7f, width, 14f);
 				if (FreshToast)
@@ -210,6 +210,8 @@ public sealed partial class TaskbarOverlayRenderer
 				break;
 		}
 	}
+
+	private float NotificationBadgeWidth(string label) => MeasureText(label, _badgeFont) + 6f;
 
 	// Windows 11's native ringer and quiet-hours glyphs, pre-extracted from Segoe Fluent
 	// Icons into SegoeFluentGlyphPaths so no DirectWrite call happens at runtime.

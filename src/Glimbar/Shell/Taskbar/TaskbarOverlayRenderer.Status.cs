@@ -54,7 +54,7 @@ public sealed partial class TaskbarOverlayRenderer
 		{
 			return;
 		}
-		DrawBatteryStatus(canvas, bounds, GetQuickIconCenter(bounds, 2), status);
+		DrawBatteryStatus(canvas, bounds, status);
 	}
 
 	private void DrawQuickSlot(SKCanvas canvas, SKRect bounds, QuickStatus status, float slotWidth)
@@ -220,28 +220,31 @@ public sealed partial class TaskbarOverlayRenderer
 			-47f, 94f, false, _strokePaint);
 	}
 
-	private void DrawBatteryStatus(SKCanvas canvas, SKRect bounds, SKPoint center, QuickStatus status)
+	private void DrawBatteryStatus(SKCanvas canvas, SKRect bounds, QuickStatus status)
 	{
 		int percent = Math.Clamp(status.BatteryPercent, 0, 100);
+		if (_batteryLabelPercent != percent)
+		{
+			_batteryLabelPercent = percent;
+			_batteryLabel = percent.ToString(CultureInfo.InvariantCulture) + "%";
+		}
+		// In the menu the battery and percentage share their own centered target.
+		var center = Edge == IslandSide.Top
+			? new SKPoint(bounds.MidX - (QuickGeometry.BatteryLabelGap + MeasureText(_batteryLabel, _secondaryFont)) / 2f, bounds.MidY)
+			: GetQuickIconCenter(bounds, 2);
 		bool powered = status.Charging || status.PluggedIn;
 		SKColor color = percent <= 15 && !powered ? new SKColor(255, 159, 10) : StatusColor;
 		SKColor backdrop = _lightSurface ? SKColors.White : new SKColor(Theme.Pill.Red, Theme.Pill.Green, Theme.Pill.Blue);
 		BatteryGlyphPainter.Draw(canvas, center, 1f, percent, powered, color, BatteryGlyphPainter.ChargeFill,
 			backdrop, _fillPaint, _strokePaint);
 
-		if (_batteryLabelPercent != percent)
-		{
-			_batteryLabelPercent = percent;
-			_batteryLabel = percent.ToString(CultureInfo.InvariantCulture) + "%";
-		}
-		string label = _batteryLabel;
 		SKFontMetrics metrics = _secondaryFont.Metrics;
 		float labelCenterY = IsVertical
 			? bounds.Top + QuickGeometry.GetGlyphOffset(2) + QuickGeometry.BatteryGlyph + QuickGeometry.BatteryLabelGap
 				+ (metrics.Descent - metrics.Ascent) / 2f
 			: bounds.MidY;
-		float labelX = IsVertical ? bounds.MidX : bounds.Left + QuickGeometry.GetBatteryLabelOffset();
-		DrawText(canvas, label, labelX, labelCenterY - (metrics.Ascent + metrics.Descent) / 2f, _secondaryFont, StatusColor,
+		float labelX = IsVertical ? bounds.MidX : center.X + QuickGeometry.BatteryGlyph / 2f + QuickGeometry.BatteryLabelGap;
+		DrawText(canvas, _batteryLabel, labelX, labelCenterY - (metrics.Ascent + metrics.Descent) / 2f, _secondaryFont, StatusColor,
 			IsVertical ? SKTextAlign.Center : SKTextAlign.Left);
 	}
 
@@ -255,6 +258,8 @@ public sealed partial class TaskbarOverlayRenderer
 		_strokePaint.IsAntialias = true;
 	}
 
+	private float TimerInset => Edge == IslandSide.Top ? QuickGeometry.Inset : TextInset;
+
 	private void DrawTimer(SKCanvas canvas, SKRect bounds, string timer, bool paused)
 	{
 		SKColor iconColor = paused ? SecondaryColor : Theme.Accent;
@@ -266,7 +271,7 @@ public sealed partial class TaskbarOverlayRenderer
 			DrawText(canvas, timer, bounds.MidX, bounds.MidY + 14f, _timerFont, textColor);
 			return;
 		}
-		float left = bounds.Left + TextInset;
+		float left = bounds.Left + TimerInset;
 		IconPainter.DrawCenteredIcon(canvas, icon, left + TimerIconSize / 2f, bounds.MidY, TimerIconSize, iconColor);
 		DrawText(canvas, timer, left + TimerIconSize + TimerTextGap, bounds.MidY + _timerFont.Size * 0.36f,
 			_timerFont, textColor, SKTextAlign.Left);

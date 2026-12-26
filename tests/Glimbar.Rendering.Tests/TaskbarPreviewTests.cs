@@ -124,14 +124,59 @@ public sealed class TaskbarPreviewTests
 		Assert.False(renderer.MenuAnimating);
 	}
 
-	[Fact]
-	public void MenuClockDoesNotShiftTargetsAndDropdownTracksItsOwnIconAcrossReflow()
+	[Theory]
+	[InlineData(82, 0, false, 1f)]
+	[InlineData(7, 1, false, 1.25f)]
+	[InlineData(100, 120, true, 2f)]
+	public void MenuIconsHaveEvenVisibleGapsAndContiguousTargets(int battery, int count, bool quiet, float scale)
 	{
-		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top };
+		using var tile = new SKBitmap(16, 16);
+		tile.Erase(SKColors.White);
+		using var icon = SKImage.FromBitmap(tile);
+		var data = new TaskbarPreviewData([], new Dictionary<string, SKImage>(),
+			[new("a", "A", icon), new("b", "B", icon), new("c", "C", icon)], icon, []);
+		var scene = TaskbarSurfaceHost.CreateScene(data, new AppSettings { MacMenuBar = true, TaskbarMediaControls = true, TaskbarAllTrayIcons = false },
+			new DateTime(2026, 12, 26, 13, 5, 0));
+		scene.Input = new("中", "") { InputMethod = "拼" };
+		scene.Quick = scene.Quick with { BatteryPercent = battery };
+		scene.Quiet = quiet;
+		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top, ToastCount = count, FreshToast = true, ReduceMotion = true };
+		var layout = renderer.BuildMenuBar(scene, 1440, MenuBarLayout.Height, new SKRect(615, 2, 825, 30));
+		using var bitmap = new SKBitmap((int)(1440 * scale), (int)(MenuBarLayout.Height * scale));
+		using var canvas = new SKCanvas(bitmap);
+		canvas.Clear(SKColors.Transparent);
+		renderer.StepMenuBar(.016f, null, false, false, scene.Quick);
+		renderer.DrawMenuBar(canvas, scale, scene, layout);
+
+		var targets = layout.Items.Where(i => i.Bounds.Left > 825).OrderBy(i => i.Bounds.Left).ToArray();
+		Assert.Equal(12, targets.Length);
+		int last = -1;
+		for (int i = 0; i < targets.Length; i++)
+		{
+			var b = targets[i].Bounds;
+			Assert.True(b.Width >= 24f);
+			if (i > 0) Assert.Equal(targets[i - 1].Bounds.Right, b.Left);
+			int left = (int)MathF.Round(b.Left * scale), right = (int)MathF.Round(b.Right * scale);
+			var ink = Enumerable.Range(left, right - left).Where(x =>
+				Enumerable.Range(2, bitmap.Height - 4).Any(y => bitmap.GetPixel(x, y).Red > 100)).ToArray();
+			Assert.NotEmpty(ink);
+			if (i > 0) Assert.InRange((ink[0] - last - 1) / scale, 10f, 17f);
+			last = ink[^1];
+		}
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void MenuReadoutsDoNotShiftTargetsAndDropdownTracksItsOwnIconAcrossReflow(bool seconds)
+	{
+		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top, ToastCount = 11 };
 		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
-			new AppSettings { MacMenuBar = true, TaskbarClockSeconds = true }, new DateTime(2026, 12, 26, 13, 5, 11));
+			new AppSettings { MacMenuBar = true, TaskbarClockSeconds = seconds }, new DateTime(2026, 12, 26, 13, 11, 11));
 		var first = renderer.BuildMenuBar(scene, 1440, 48, default);
-		scene.Now = scene.Now.AddSeconds(27);
+		scene.Now = seconds ? scene.Now.AddSeconds(27) : scene.Now.AddMinutes(27);
+		scene.Quick = scene.Quick with { BatteryPercent = 11 };
+		renderer.ToastCount = 88;
 		var second = renderer.BuildMenuBar(scene, 1440, 48, default);
 		Assert.True(second.SameTargets(first));
 		var bluetooth = Assert.Single(first.Items, i => i.Action == MenuAction.Bluetooth);

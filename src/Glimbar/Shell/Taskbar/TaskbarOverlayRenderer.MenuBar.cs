@@ -65,7 +65,20 @@ internal sealed record MenuBarLayout(SKRect Strip, List<MenuBarItem> Items)
 
 public sealed partial class TaskbarOverlayRenderer
 {
+	private const float MenuTextInset = 8f;
+	private const float MenuInputGlyphSpacing = 18f;
+
 	internal bool MenuNotificationsEnabled { get; set; } = true;
+
+	private float MenuDateWidth(string date) => MathF.Ceiling(MeasureText(date, _labelFont)) + 10f;
+
+	// Reserve by digit count, not the advance of each new number.
+	private float MenuBatteryWidth(int percent) => QuickGeometry.BatteryGlyph + QuickGeometry.BatteryLabelGap
+		+ MathF.Ceiling(MeasureText(percent switch { < 10 => "0%", < 100 => "00%", _ => "100%" }, _secondaryFont))
+		+ 2f * QuickGeometry.Inset;
+
+	private float MenuBellWidth() => ToastCount <= 0 ? 26f
+		: 30f + MathF.Ceiling(NotificationBadgeWidth(ToastCount switch { < 10 => "0", < 100 => "00", _ => "99+" }));
 
 	internal MenuBarLayout BuildMenuBar(TaskbarScene scene, float width, float height, SKRect island, bool dragging = false)
 	{
@@ -77,7 +90,7 @@ public sealed partial class TaskbarOverlayRenderer
 		string T(string key) => GlimbarLocalization.Translate(key);
 		void Right(TaskbarSlotKind kind, float w, string label, int index = -1, string? text = null, string? day = null, MenuAction action = MenuAction.Slot)
 		{
-			if (right - w < limit) return;
+			if (w <= 0 || right - w < limit) return;
 			right -= w;
 			items.Add(new(new(kind, w, index), SKRect.Create(right, 0, w, height), label, text, action, day));
 		}
@@ -85,10 +98,14 @@ public sealed partial class TaskbarOverlayRenderer
 		string time = GetClockText(scene.Now, scene.ShowClockSeconds).Time;
 		var culture = CultureInfo.CurrentCulture;
 		string date = scene.Now.ToString(culture.TwoLetterISOLanguageName == "zh" ? "M月d日 ddd" : "ddd MMM d", culture);
-		float timeWidth = MathF.Ceiling(MeasureText(scene.ShowClockSeconds ? ClockSampleWithSeconds() : time, _initialFont)) + 18f;
-		float dateWidth = MathF.Ceiling(MeasureText(date, _labelFont)) + 10f;
+		// Use a two-digit hour in either clock format, keeping the system separator and day period.
+		string timeSample = scene.ShowClockSeconds ? ClockSampleWithSeconds()
+			: scene.Now.Date.AddHours(scene.Now.Hour < 12 ? 10 : 22).ToString(_clock.Format, culture);
+		float timeWidth = MathF.Ceiling(MeasureText(timeSample, _initialFont)) + 2f * MenuTextInset;
+		float dateWidth = MenuDateWidth(date);
+		const float centerWidth = 30f;
 		float trayReserve = scene.Tray.Count > 0 ? TrayOverflowWidth : 0f;
-		float minStatus = timeWidth + 34f + trayReserve;
+		float minStatus = timeWidth + centerWidth + trayReserve;
 		bool clockPlaced = false;
 		// With the island near the far right, leave the clock at the edge and flow controls to its left.
 		if (split && right - limit < minStatus && island.Left - 12f > left + 48f + minStatus)
@@ -98,26 +115,40 @@ public sealed partial class TaskbarOverlayRenderer
 			right = island.Left - 12f;
 			limit = left + 48f;
 		}
-		if (!clockPlaced && right - limit >= minStatus)
+		// Reserve by priority, then place right to left. The tray arrow must stay reachable when the island expands.
+		float remaining = right - limit - centerWidth - trayReserve;
+		float Reserve(float w)
 		{
-			bool full = right - limit >= timeWidth + dateWidth + 260f;
-			Right(TaskbarSlotKind.Clock, timeWidth + (full ? dateWidth : 0), T("Calendar"), text: time, day: full ? date : null);
+			if (remaining < w) return 0f;
+			remaining -= w;
+			return w;
 		}
-		Right(TaskbarSlotKind.Quick, 34f, T("Control Center"));
-		if (MenuNotificationsEnabled && right - limit >= 194f + trayReserve)
-			Right(TaskbarSlotKind.Bell, ToastCount > 0 ? 48f : 32f, T("Notifications"));
-		if (scene.Quick.HasBattery && right - limit >= 130f + trayReserve)
-			Right(TaskbarSlotKind.Quick, 66f, T("Battery"), (int)QuickPart.Battery);
-		if (right - limit >= 32f + trayReserve) Right(TaskbarSlotKind.Quick, 32f, T("Sound"), (int)QuickPart.Volume);
-		if (scene.Quick.BluetoothOn.HasValue && right - limit >= 110f + trayReserve)
-			Right(TaskbarSlotKind.Quick, 28f, T("Bluetooth"), action: MenuAction.Bluetooth);
-		if (right - limit >= 32f + trayReserve) Right(TaskbarSlotKind.Quick, 32f, T("Network"), (int)QuickPart.Network);
+		float clockWidth = clockPlaced ? 0f : Reserve(timeWidth);
+		float volumeWidth = Reserve(30f);
+		float networkWidth = Reserve(TraySlotWidth);
+		float batteryWidth = scene.Quick.HasBattery ? Reserve(MenuBatteryWidth(scene.Quick.BatteryPercent)) : 0f;
+		float inputWidth = 0f;
+		string? inputText = null;
 		if (scene.Input is { } input)
 		{
-			string label = input.Region.Length == 0 ? input.Language : input.Language + " " + input.Region;
-			float w = input.IsCompact ? (input.InputMethod == "拼" ? 48f : 32f) : MathF.Ceiling(MeasureText(label, _labelFont)) + 18f;
-			if (right - limit >= w + trayReserve) Right(TaskbarSlotKind.Input, w, T("Input language"), text: input.IsCompact ? null : label);
+			if (!input.IsCompact) inputText = input.Region.Length == 0 ? input.Language : input.Language + " " + input.Region;
+			inputWidth = Reserve(inputText == null ? TraySlotWidth + (input.InputMethod == "拼" ? MenuInputGlyphSpacing : 0f)
+				: MathF.Max(TraySlotWidth, MathF.Ceiling(MeasureText(inputText, _labelFont)) + 2f * QuickGeometry.Inset));
 		}
+		float bluetoothWidth = scene.Quick.BluetoothOn.HasValue ? Reserve(24f) : 0f;
+		float bellWidth = MenuNotificationsEnabled ? Reserve(MenuBellWidth()) : 0f;
+		if (clockWidth > 0)
+		{
+			bool full = remaining >= dateWidth;
+			Right(TaskbarSlotKind.Clock, clockWidth + (full ? dateWidth : 0), T("Calendar"), text: time, day: full ? date : null);
+		}
+		Right(TaskbarSlotKind.Quick, centerWidth, T("Control Center"));
+		Right(TaskbarSlotKind.Bell, bellWidth, T("Notifications"));
+		Right(TaskbarSlotKind.Quick, batteryWidth, T("Battery"), (int)QuickPart.Battery);
+		Right(TaskbarSlotKind.Quick, volumeWidth, T("Sound"), (int)QuickPart.Volume);
+		Right(TaskbarSlotKind.Quick, bluetoothWidth, T("Bluetooth"), action: MenuAction.Bluetooth);
+		Right(TaskbarSlotKind.Quick, networkWidth, T("Network"), (int)QuickPart.Network);
+		Right(TaskbarSlotKind.Input, inputWidth, T("Input language"), text: inputText);
 
 		int shown = 0;
 		foreach (var icon in scene.Tray) if (icon.Shown) shown++;
@@ -134,8 +165,8 @@ public sealed partial class TaskbarOverlayRenderer
 		right -= (items.Count - first) * TraySlotWidth;
 		if (more) Right(TaskbarSlotKind.TrayMore, TrayOverflowWidth, T("Show hidden icons"));
 		if (scene.Extras.Timer is { } timer)
-			Right(TaskbarSlotKind.Extra, MathF.Ceiling(TimerIconSize + TimerTextGap + MeasureText(timer, _timerFont) + 2f * TextInset), T("Focus timer"), 1);
-		if (scene.Extras.HasMusic) Right(TaskbarSlotKind.Extra, 52f, T("Media controls"), 0);
+			Right(TaskbarSlotKind.Extra, MathF.Ceiling(TimerIconSize + TimerTextGap + MeasureText(timer, _timerFont) + 2f * TimerInset), T("Focus timer"), 1);
+		if (scene.Extras.HasMusic) Right(TaskbarSlotKind.Extra, 48f, T("Media controls"), 0);
 
 		float end = split ? Math.Min(island.Left - 12f, right - 12f) : right - 12f;
 		if (split && end - left < 36f && right - limit >= 48f) { left = limit; end = right - 12f; }
@@ -143,8 +174,8 @@ public sealed partial class TaskbarOverlayRenderer
 		{
 			if (end - left < 36f) return;
 			bool title = kind == TaskbarSlotKind.App;
-			string text = title ? _textShaper.Ellipsize(label, _initialFont, Math.Min(164f, end - left - 16f)) : label;
-			float w = logo ? 36f : MathF.Ceiling(MeasureText(text, title ? _initialFont : _labelFont)) + 16f;
+			string text = title ? _textShaper.Ellipsize(label, _initialFont, Math.Min(164f, end - left - 2f * MenuTextInset)) : label;
+			float w = logo ? 36f : MathF.Ceiling(MeasureText(text, title ? _initialFont : _labelFont)) + 2f * MenuTextInset;
 			if (left + w > end) return;
 			items.Add(new(new(kind, w, index, key), SKRect.Create(left, 0, w, height), label, logo ? null : text, action));
 			left += w;
@@ -225,8 +256,8 @@ public sealed partial class TaskbarOverlayRenderer
 				var font = slot.Kind is TaskbarSlotKind.App or TaskbarSlotKind.Clock ? _initialFont : _labelFont;
 				if (item.Date != null)
 				{
-					DrawText(canvas, item.Date, b.Left + 9f, SnapToPixel(b.MidY + _labelFont.Size * .36f, scale), _labelFont, PrimaryColor, SKTextAlign.Left);
-					b.Left = b.Right - MathF.Ceiling(MeasureText(item.Text, font)) - 18f;
+					DrawText(canvas, item.Date, b.Left + MenuTextInset, SnapToPixel(b.MidY + _labelFont.Size * .36f, scale), _labelFont, PrimaryColor, SKTextAlign.Left);
+					b.Left += MenuDateWidth(item.Date);
 				}
 				DrawText(canvas, item.Text, b.MidX, SnapToPixel(b.MidY + font.Size * .36f, scale), font, PrimaryColor);
 			}
@@ -245,8 +276,7 @@ public sealed partial class TaskbarOverlayRenderer
 						DrawVolumeStatus(canvas, b.MidX, b.MidY, scene.Quick.Volume, scene.Quick.Muted);
 						break;
 					case QuickPart.Battery:
-						b.Left += 7f - QuickGeometry.GetGlyphOffset(2);
-						DrawBatteryStatus(canvas, b, GetQuickIconCenter(b, 2), scene.Quick);
+						DrawBatteryStatus(canvas, b, scene.Quick);
 						break;
 					default:
 						DrawControlCenter(canvas, b.MidX, b.MidY);
