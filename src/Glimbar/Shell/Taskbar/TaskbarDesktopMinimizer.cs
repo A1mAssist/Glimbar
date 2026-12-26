@@ -125,12 +125,11 @@ internal static class TaskbarDesktopMinimizer
 		AppLogger.Log($"Taskbar: the desktop goes back; {restored} window(s) restored");
 	}
 
-	internal static bool IsToggleTarget(bool visible, bool minimized, bool cloaked, bool hasOwner, long extendedStyle)
+	internal static bool IsToggleTarget(bool visible, bool minimized, bool cloaked, bool hasOwner, long extendedStyle) =>
+		visible && !minimized && !cloaked && IsApplicationWindow(hasOwner, extendedStyle);
+
+	internal static bool IsApplicationWindow(bool hasOwner, long extendedStyle)
 	{
-		if (!visible || minimized || cloaked)
-		{
-			return false;
-		}
 		bool appWindow = (extendedStyle & WsExAppWindow) != 0;
 		if (hasOwner && !appWindow)
 		{

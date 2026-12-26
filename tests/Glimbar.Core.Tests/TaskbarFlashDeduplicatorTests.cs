@@ -19,11 +19,32 @@ public sealed class TaskbarFlashDeduplicatorTests
 	public void APendingFlashIsPublishedWhenTheFreshToastReadFindsNothing()
 	{
 		var dedup = new TaskbarFlashDeduplicator();
+		var source = new TaskbarFlashSource(0x123, 42);
 
-		Assert.Equal(TaskbarFlashDecision.WaitForToast, dedup.FlashObserved(TaskbarFlashApp.Telegram, @"C:\Telegram\Telegram.exe", 10.0, toastMirrorActive: true));
+		Assert.Equal(TaskbarFlashDecision.WaitForToast, dedup.FlashObserved(TaskbarFlashApp.Telegram, @"C:\Telegram\Telegram.exe", 10.0, true, source));
 		PendingFlashAlert alert = Assert.Single(dedup.TakePending());
+		Assert.Same(source, alert.Source);
 		Assert.Equal(TaskbarFlashApp.Telegram, alert.App);
 		Assert.Equal(@"C:\Telegram\Telegram.exe", alert.Hint);
+		Assert.Empty(dedup.TakePending());
+	}
+
+	[Fact]
+	public void MatchingEitherOrderBindsTheOriginalWindowButNeverRetargetsAnOlderToast()
+	{
+		var dedup = new TaskbarFlashDeduplicator();
+		var one = new TaskbarFlashSource(10, 42);
+		var two = new TaskbarFlashSource(20, 43);
+		var first = new TaskbarFlashMatch();
+		var next = new TaskbarFlashMatch();
+		const TaskbarFlashApp app = TaskbarFlashApp.QQ;
+		Assert.Equal(TaskbarFlashDecision.WaitForToast, dedup.FlashObserved(app, "QQ", 10, true, one));
+		Assert.True(dedup.ToastObserved(app, 10.1, first));
+		Assert.Same(one, first.Source);
+		Assert.False(dedup.ToastObserved(app, 20, next));
+		Assert.Equal(TaskbarFlashDecision.Ignore, dedup.FlashObserved(app, "QQ", 20.1, true, two));
+		Assert.Same(two, next.Source);
+		Assert.Same(one, first.Source);
 		Assert.Empty(dedup.TakePending());
 	}
 
@@ -94,6 +115,13 @@ public sealed class TaskbarFlashDeduplicatorTests
 	[InlineData("MSTeams_8wekyb3d8bbwe!MSTeams", "Microsoft Teams", TaskbarFlashApp.Teams)]
 	[InlineData("5319275A.WhatsAppDesktop_abc!App", "WhatsApp", TaskbarFlashApp.WhatsApp)]
 	[InlineData("opaque-id", "微信", TaskbarFlashApp.WeChat)]
+	[InlineData("QQ", "", TaskbarFlashApp.QQ)]
+	[InlineData(@"shell:AppsFolder\QQ", "", TaskbarFlashApp.QQ)]
+	[InlineData("opaque-id", "腾讯QQ", TaskbarFlashApp.QQ)]
+	[InlineData(@"{6D809377-6AF0-444B-8957-A3773F02200E}\Tencent\QQNT\QQ.exe", "", TaskbarFlashApp.QQ)]
+	[InlineData("Tencent.QQMusic", "QQ音乐", TaskbarFlashApp.None)]
+	[InlineData("QQBrowser.exe", "QQ浏览器", TaskbarFlashApp.None)]
+	[InlineData("QQ Chat Exporter.exe", "QQ Chat Exporter", TaskbarFlashApp.None)]
 	[InlineData("opaque-id", "企业微信", TaskbarFlashApp.WeCom)]
 	[InlineData("opaque-id", "飞书", TaskbarFlashApp.Feishu)]
 	[InlineData("opaque-id", "钉钉", TaskbarFlashApp.DingTalk)]

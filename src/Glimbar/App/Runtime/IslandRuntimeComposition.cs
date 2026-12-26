@@ -837,7 +837,8 @@ internal sealed class IslandRuntimeComposition
 		capture.AttachCollaborators(_frameLoop.Redraw, _display);
 		reminders.AttachCollaborators(_display, _frameLoop.Redraw);
 		notifications.AttachCollaborators(_display, _frameLoop, shelf, capture);
-		notifications.AttachTaskbarWindows(() => _taskbarOverlays.ShellHost?.ShellState.Windows);
+		notifications.AttachTaskbar(() => _taskbarOverlays.ShellHost?.ShellState.Windows,
+			(app, hint, source) => TaskbarShellHost.ActivateChat(_taskbarOverlays.ShellHost, app, hint, source));
 		_media.AttachCollaborators(_display, _frameLoop.Redraw, idleFace, _panelCoordinator);
 		_cardWarmUp.AttachCollaborators(panelSnapshot, _frameLoop);
 		_wallpaper.AttachCollaborators(_display, _frameLoop, _cardWarmUp);

@@ -1,5 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
+using Glimbar.Core.Notifications;
+using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
 using Glimbar.Windowing;
 
@@ -7,19 +9,18 @@ namespace Glimbar.Platform.Windows;
 
 /// <summary>
 /// Fallback for when Glimbar's own taskbar is not running (so TaskWindow.IsFlashing is unavailable):
-/// listens for Explorer's HSHELL_FLASH and reports the flashing window's executable path.
+/// listens for Explorer's HSHELL_FLASH and reports the flashing window and its owner.
 /// </summary>
 internal sealed class TaskbarFlashWatcher : IDisposable
 {
 	private const int HShellFlash = 0x8006;
-	private const uint ProcessQueryLimitedInformation = 0x1000u;
 
 	private readonly MessageWindow _window;
 	private uint _shellHookMessage;
 	private bool _registered;
 	private volatile bool _disposed;
 
-	public event Action<string>? AppFlashing;
+	public event Action<string, TaskbarFlashSource>? AppFlashing;
 
 	public TaskbarFlashWatcher()
 	{
@@ -48,45 +49,15 @@ internal sealed class TaskbarFlashWatcher : IDisposable
 			return;
 		if ((int)wParam != HShellFlash || lParam == 0)
 			return;
-		string? executable = ResolveExecutable(lParam);
-		if (executable is null)
-			return;
 		try
 		{
-			AppFlashing?.Invoke(executable);
+			if (Win32NativeApi.GetWindowThreadProcessId(lParam, out uint pid) == 0 || pid == 0) return;
+			string executable = GameProcessDetector.QueryProcessImagePath((int)pid);
+			if (executable.Length > 0) AppFlashing?.Invoke(executable, new(lParam, pid));
 		}
 		catch (Exception exception)
 		{
 			PlatformLog.Log("Taskbar flash: event handler failed: " + exception.Message);
-		}
-	}
-
-	private static string? ResolveExecutable(nint window)
-	{
-		try
-		{
-			Win32NativeApi.GetWindowThreadProcessId(window, out uint processId);
-			if (processId == 0)
-				return null;
-			nint process = Win32NativeApi.OpenProcess(ProcessQueryLimitedInformation, false, processId);
-			if (process == 0)
-				return null;
-			try
-			{
-				char[] imagePath = new char[1024];
-				uint length = (uint)imagePath.Length;
-				if (!Win32NativeApi.QueryFullProcessImageName(process, 0u, imagePath, ref length) || length == 0)
-					return null;
-				return new string(imagePath, 0, (int)length);
-			}
-			finally
-			{
-				Win32NativeApi.CloseHandle(process);
-			}
-		}
-		catch (Exception)
-		{
-			return null;
 		}
 	}
 

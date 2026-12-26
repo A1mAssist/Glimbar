@@ -10,7 +10,15 @@ public enum TaskbarFlashDecision
 	WaitForToast
 }
 
-public readonly record struct PendingFlashAlert(TaskbarFlashApp App, string? Hint);
+public sealed record TaskbarFlashSource(nint Window, uint ProcessId);
+
+// A toast may appear before the flash. Its click action and the deduplicator share only this identity.
+public sealed class TaskbarFlashMatch
+{
+	public TaskbarFlashSource? Source { get; internal set; }
+}
+
+public readonly record struct PendingFlashAlert(TaskbarFlashApp App, string? Hint, TaskbarFlashSource? Source = null);
 
 /// <summary>
 /// A mirrored Windows toast carries real message content, so it takes precedence over the
@@ -21,10 +29,11 @@ public sealed class TaskbarFlashDeduplicator
 {
 	public const double ToastCoincidenceSeconds = 3.0;
 
-	private readonly Dictionary<TaskbarFlashApp, (double StartedAt, string? Hint)> _pending = new();
-	private readonly Dictionary<TaskbarFlashApp, double> _lastToastAt = new();
+	private readonly Dictionary<TaskbarFlashApp, (double StartedAt, PendingFlashAlert Alert)> _pending = new();
+	private readonly Dictionary<TaskbarFlashApp, (double At, TaskbarFlashMatch? Match)> _lastToast = new();
 
-	public TaskbarFlashDecision FlashObserved(TaskbarFlashApp app, string? hint, double nowSeconds, bool toastMirrorActive)
+	public TaskbarFlashDecision FlashObserved(TaskbarFlashApp app, string? hint, double nowSeconds, bool toastMirrorActive,
+		TaskbarFlashSource? source = null)
 	{
 		if (app == TaskbarFlashApp.None)
 			return TaskbarFlashDecision.Ignore;
@@ -33,21 +42,25 @@ public sealed class TaskbarFlashDeduplicator
 			_pending.Remove(app);
 			return TaskbarFlashDecision.PublishNow;
 		}
-		if (_lastToastAt.TryGetValue(app, out double lastToast) && nowSeconds - lastToast <= ToastCoincidenceSeconds)
+		if (_lastToast.TryGetValue(app, out var toast) && nowSeconds - toast.At <= ToastCoincidenceSeconds)
 		{
 			_pending.Remove(app);
+			if (toast.Match != null) toast.Match.Source ??= source;
 			return TaskbarFlashDecision.Ignore;
 		}
-		_pending[app] = (nowSeconds, hint);
+		_pending[app] = (nowSeconds, new(app, hint, source));
 		return TaskbarFlashDecision.WaitForToast;
 	}
 
-	public bool ToastObserved(TaskbarFlashApp app, double nowSeconds)
+	// Keep the originating window on the richer toast whichever signal arrived first.
+	public bool ToastObserved(TaskbarFlashApp app, double nowSeconds, TaskbarFlashMatch? match = null)
 	{
 		if (app == TaskbarFlashApp.None)
 			return false;
-		_lastToastAt[app] = nowSeconds;
-		return _pending.Remove(app);
+		_lastToast[app] = (nowSeconds, match);
+		if (!_pending.Remove(app, out var pending)) return false;
+		if (match != null) match.Source ??= pending.Alert.Source;
+		return true;
 	}
 
 	public IReadOnlyList<PendingFlashAlert> TakePending()
@@ -55,8 +68,8 @@ public sealed class TaskbarFlashDeduplicator
 		if (_pending.Count == 0)
 			return Array.Empty<PendingFlashAlert>();
 		var pending = new List<PendingFlashAlert>(_pending.Count);
-		foreach (var pair in _pending)
-			pending.Add(new PendingFlashAlert(pair.Key, pair.Value.Hint));
+		foreach (var value in _pending.Values)
+			pending.Add(value.Alert);
 		_pending.Clear();
 		return pending;
 	}
@@ -69,7 +82,7 @@ public sealed class TaskbarFlashDeduplicator
 			if (nowSeconds - pair.Value.StartedAt < maxWaitSeconds)
 				continue;
 			expired ??= [];
-			expired.Add(new PendingFlashAlert(pair.Key, pair.Value.Hint));
+			expired.Add(pair.Value.Alert);
 		}
 		if (expired is null)
 			return Array.Empty<PendingFlashAlert>();
@@ -83,6 +96,6 @@ public sealed class TaskbarFlashDeduplicator
 	public void Reset()
 	{
 		_pending.Clear();
-		_lastToastAt.Clear();
+		_lastToast.Clear();
 	}
 }

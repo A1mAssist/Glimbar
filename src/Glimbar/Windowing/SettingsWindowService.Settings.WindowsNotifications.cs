@@ -138,7 +138,7 @@ internal sealed partial class SettingsWindowService
 	}
 
 	private static readonly TaskbarFlashApp[] FlashAlertApps =
-		[TaskbarFlashApp.WeChat, TaskbarFlashApp.WeCom, TaskbarFlashApp.Feishu, TaskbarFlashApp.DingTalk];
+		[TaskbarFlashApp.WeChat, TaskbarFlashApp.QQ, TaskbarFlashApp.WeCom, TaskbarFlashApp.Feishu, TaskbarFlashApp.DingTalk];
 
 	internal static IReadOnlyList<SystemNotificationApp> AvailableNotificationApps(IReadOnlyList<SystemNotificationApp> discovered,
 		IReadOnlyList<string> blocked, IEnumerable<InstalledApp> installed, IEnumerable<string> running)

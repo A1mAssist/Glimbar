@@ -73,11 +73,10 @@ internal sealed partial class TrayCardCoordinator
 				string content = notices.WindowsNotificationHideBody
 					? ""
 					: (toast.Title.Length > 0 && !string.Equals(toast.Title, app, StringComparison.Ordinal) ? toast.Title + "\n" : "") + toast.Body;
-				SystemNotificationRecord captured = toast;
 				Row(list, false, app + "  ·  " + stamp, content, () =>
 				{
 					w.Close();
-					SystemNotificationLauncher.TryOpen(captured.AppUserModelId, captured.PackageFamilyName, captured.Program);
+					notices.OpenWindowsNotification(toast);
 				}, icon: NotificationIcon(toast));
 			}
 			switch (notices.WindowsNotificationAccessStatus)

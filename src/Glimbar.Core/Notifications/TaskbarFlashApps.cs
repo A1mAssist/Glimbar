@@ -21,7 +21,8 @@ public enum TaskbarFlashApp
 	Viber,
 	Zalo,
 	KakaoTalk,
-	Element
+	Element,
+	QQ
 }
 
 public static class TaskbarFlashApps
@@ -37,6 +38,8 @@ public static class TaskbarFlashApps
 	private static readonly Definition[] Definitions =
 	[
 		new(TaskbarFlashApp.WeChat, "WeChat", "wechat", ["Weixin", "WeChat"], ["weixin", "wechat"], ["微信"]),
+		// QQ Music, QQ Browser and QQ Chat Exporter are different applications.
+		new(TaskbarFlashApp.QQ, "QQ", "qq", ["QQ", "QQNT"], [], ["qq", "qqnt", "腾讯qq", "tencent.qq", "tencent.qqnt", "com.tencent.qq", "com.tencent.qqnt"]),
 		new(TaskbarFlashApp.WeCom, "WeCom", "wecom", ["WXWork", "WeCom"], ["wxwork", "wecom"], ["企业微信"]),
 		new(TaskbarFlashApp.Feishu, "Feishu", "feishu", ["Feishu", "Lark"], ["feishu", "lark"], ["飞书"]),
 		new(TaskbarFlashApp.DingTalk, "DingTalk", "dingtalk", ["DingTalk", "DingTalkLauncher", "Dingding"], ["dingtalk", "dingding"], ["钉钉"]),
@@ -61,6 +64,8 @@ public static class TaskbarFlashApps
 		if (string.IsNullOrWhiteSpace(appKeyOrPath))
 			return TaskbarFlashApp.None;
 		string value = appKeyOrPath.Trim();
+		const string appsFolder = @"shell:AppsFolder\";
+		if (value.StartsWith(appsFolder, StringComparison.OrdinalIgnoreCase)) value = value[appsFolder.Length..];
 		string file = value;
 		int slash = Math.Max(value.LastIndexOf('\\'), value.LastIndexOf('/'));
 		if (slash >= 0 && slash < value.Length - 1)
@@ -88,9 +93,10 @@ public static class TaskbarFlashApps
 		return TaskbarFlashApp.None;
 	}
 
-	public static TaskbarFlashApp ClassifyToast(string? appUserModelId, string? appName)
+	public static TaskbarFlashApp ClassifyToast(string? appUserModelId, string? appName, string? program = null)
 	{
 		TaskbarFlashApp app = Classify(appUserModelId);
+		if (app == TaskbarFlashApp.None) app = Classify(program);
 		return app != TaskbarFlashApp.None ? app : Classify(appName);
 	}
 
@@ -98,7 +104,7 @@ public static class TaskbarFlashApps
 
 	public static string IdentityKey(TaskbarFlashApp app) => Find(app)?.IdentityKey ?? "";
 
-	/// <summary>Executable names (without extension) that a running flash-alert app may use, for icon lookup.</summary>
+	/// <summary>Executable names (without extension) used for icon lookup and owner verification.</summary>
 	public static IReadOnlyList<string> ProcessNames(TaskbarFlashApp app) => Find(app)?.ExecutableNames ?? [];
 
 	/// <summary>Reuses the Windows notification block list: any entry that names the app (exe, path or AUMID) blocks its flash alert.</summary>

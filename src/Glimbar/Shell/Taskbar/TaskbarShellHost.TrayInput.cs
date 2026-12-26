@@ -374,14 +374,16 @@ internal sealed partial class TaskbarShellHost
 		return notifyIcon;
 	}
 
-	private static void SendTrayClick(NotifyIcon icon, MouseButton button, SKRectI bounds)
+	private static void SendTrayClick(NotifyIcon icon, MouseButton button, SKRectI bounds, bool singleClick = false)
 	{
 		SetTrayIconBounds(icon, bounds);
 		uint mouse = PackMouseCoordinates(bounds.MidX, bounds.MidY);
+		// A notification click is independent of the last physical click on this icon.
+		int doubleClickTime = singleClick ? -1 : (int)GetDoubleClickTime();
 		AllowTrayIconForeground(icon);
-		icon.IconMouseDown(button, mouse, (int)GetDoubleClickTime());
+		icon.IconMouseDown(button, mouse, doubleClickTime);
 		AllowTrayIconForeground(icon);
-		icon.IconMouseUp(button, mouse, (int)GetDoubleClickTime());
+		icon.IconMouseUp(button, mouse, doubleClickTime);
 	}
 
 	private static void AllowTrayIconForeground(NotifyIcon icon)
