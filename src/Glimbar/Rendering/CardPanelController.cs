@@ -32,6 +32,9 @@ public sealed class CardPanelController
 
 	private readonly TwoAxisSpring _panelBoundsSpring;
 
+	private readonly SpringState _companionSeparation = new(SpringSpec.FromResponse(0.3f, 0.76f));
+	private readonly SpringState _compactSpan = new(SpringSpec.Default);
+
 	private readonly SpringState _topOffsetSpring;
 
 	private readonly SpringState _expandedProgressSpring;
@@ -192,6 +195,7 @@ public sealed class CardPanelController
 			if (_reduceMotion == value)
 				return;
 			_reduceMotion = value;
+			if (value) SnapCompanion();
 			if (value && !_presenceSpring.IsSettled)
 				_presenceSpring.SnapTo(_presenceSpring.Target);
 		}
@@ -511,7 +515,15 @@ public sealed class CardPanelController
 
 	public float PulseScale => _attentionPulseSpring.Position;
 
+	internal float CompanionDiameter => _sidePlacement ? _metrics.SideCompactWidth : _metrics.CompactHeight;
+	internal float CompanionTravel => CompanionDiameter + 5f;
+	internal float CompanionSeparation => MathF.Max(0f, _companionSeparation.Position);
+	internal float CompactSpan => _compactSpan.Position * PulseScale;
+	private float TargetSpan => _sidePlacement ? _panelBoundsSpring.Target.Y : _panelBoundsSpring.Target.X;
+	private float CompanionTarget => Mode == IslandMode.Compact && CompanionActivity != IslandActivity.None ? CompanionTravel : 0f;
+
 	public bool IsAnimating => !_panelBoundsSpring.IsSettled || !_topOffsetSpring.IsSettled ||
+		!_companionSeparation.IsSettled || _companionSeparation.Target != CompanionTarget || !_compactSpan.IsSettled ||
 		!_expandedProgressSpring.IsSettled || !_slimProgressSpring.IsSettled || !_hudProgressSpring.IsSettled ||
 		!_compactArtAnchorSpring.IsSettled || !_compactArtSizeSpring.IsSettled || !_compactArtRadiusSpring.IsSettled ||
 		!_attentionPulseSpring.IsSettled || !_panelSwitchProgressSpring.IsSettled ||
@@ -1075,10 +1087,47 @@ public sealed class CardPanelController
 
 	public float CompactArtworkInset => RevealGeometry.ClampStart(_metrics.CompactArtInset, RevealGeometry.ComputeReveal(_metrics.CompactHeight, 0f, _metrics.ExpandedRadius, false, CornerRoundness), _metrics.CompactArtRadius * Math.Clamp(CornerRoundness, 0f, 1f));
 
+	internal void SnapCompanion()
+	{
+		_companionSeparation.SnapTo(CompanionTarget);
+		_compactSpan.SnapTo(TargetSpan);
+	}
+
+	private void AdvanceCompanion(float seconds)
+	{
+		float target = CompanionTarget;
+		if (target == 0f && _companionSeparation.IsSettled && CompanionSeparation == 0f) return;
+		if (ReduceMotion)
+		{
+			SnapCompanion();
+			return;
+		}
+		// Follow compact title/slot changes, never the expanding card's far corner.
+		if (target > 0f)
+		{
+			if (CompanionSeparation == 0f || (_sidePlacement ? Height : Width) == TargetSpan)
+				_compactSpan.SnapTo(TargetSpan);
+			else
+				_compactSpan.SetTarget(TargetSpan);
+			// Wait until the returning card is within one radius of compact thickness.
+			if ((_sidePlacement ? Width : Height) > 1.5f * CompanionDiameter)
+				target = 0f;
+		}
+		_compactSpan.Step(seconds);
+		_companionSeparation.SetTarget(target);
+		// Only the outward landing bounces. No second nudge after absorption.
+		if (_companionSeparation.Step(seconds) <= 0f && target == 0f)
+		{
+			_companionSeparation.SnapTo(0f);
+			_compactSpan.SnapTo(TargetSpan);
+		}
+	}
+
 	public void AdvanceAnimations(float deltaSeconds)
 	{
 		deltaSeconds *= AnimationSpeedMultiplier;
 		_panelBoundsSpring.Step(deltaSeconds);
+		AdvanceCompanion(deltaSeconds);
 		_topOffsetSpring.Step(deltaSeconds);
 		_expandedProgressSpring.Step(deltaSeconds);
 		_slimProgressSpring.Step(deltaSeconds);
@@ -1136,6 +1185,7 @@ public sealed class CardPanelController
 			_panelBoundsSpring.SnapTo(CardPanelSpringTargets.Hidden(_metrics, _sidePlacement));
 		}
 		_panelBoundsSpring.SnapTo(_panelBoundsSpring.Target);
+		SnapCompanion();
 		_topOffsetSpring.SnapTo(_topOffsetSpring.Target);
 		_expandedProgressSpring.SnapTo(_expandedProgressSpring.Target);
 		_slimProgressSpring.SnapTo(_slimProgressSpring.Target);

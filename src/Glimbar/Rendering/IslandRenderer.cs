@@ -557,7 +557,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	void IIslandPaintContext.DrawGlassHighlight(SKCanvas canvas, SKPath path, SKRect bounds) =>
 		_glassHighlights.DrawPath(canvas, path, bounds, Side);
 	float IIslandPaintContext.GetGlassEdgeStrength(SKRect bounds) => GetGlassEdgeStrength(bounds);
-	void IIslandPaintContext.UseDarkSurface() => _lightSurface = false;
 	float IIslandPaintContext.GetPressBounce(IslandHit kind) => GetPressBounce(kind);
 	void IIslandPaintContext.RequestAnimationFrame(string asker) => RequestAnimationFrame(asker);
 	IDisposable IIslandPaintContext.BeginWidgetTileRender(double animationClock, List<TileHit> hits, float sizeScale) =>
@@ -669,17 +668,12 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	private void ClearCometGradientShader() => _painters.Progress.ClearCometGradientShader();
 
-	private const float CompanionGap = 5f;
-
 	public SKPoint? CompanionPointer
 	{
 		get => _painters.Companion.Pointer;
 		set => _painters.Companion.Pointer = value;
 	}
 
-	private SKRect _companionVisualBounds => _painters.Companion.VisualBounds;
-	private float _companionVisualOpacity => _painters.Companion.VisualOpacity;
-	private bool _companionVisualVisible => _painters.Companion.VisualVisible;
 	private SKImage? _tabStripSnapshot
 	{
 		get => _painters.PanelTabs.Snapshot;
@@ -691,13 +685,11 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		set => _painters.PanelTabs.SnapshotKey = value;
 	}
 
-	private float GetCompanionShift() => _painters.Companion.GetShift();
 	private bool IsPointInCompanion(SKPoint point) => _painters.Companion.ContainsHit(point);
 
-	private CompanionPainter.FrameState CreateCompanionFrameState(CardPanelController controller) =>
+	private static CompanionPainter.FrameState CreateCompanionFrameState(CardPanelController controller) =>
 		new(
-			Mode: controller.Mode,
-			Presence: controller.Presence,
+			AnimationSpeed: controller.AnimationSpeedMultiplier,
 			CompactOpacity: controller.CompactOpacity,
 			PrimaryActivity: controller.PrimaryActivity,
 			CompanionActivity: controller.CompanionActivity,
@@ -705,12 +697,10 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 
 	internal void SyncCompanionWhileHidden(CardPanelController controller)
 	{
+		controller.SnapCompanion();
 		_painters.Companion.SyncWhileHidden(CreateCompanionFrameState(controller));
 		_painters.Hud.UpdateAnimation(0f, default);
 	}
-
-	private void AdvanceCompanionAnimation(CardPanelController controller) =>
-		_painters.Companion.AdvanceAnimation(CreateCompanionFrameState(controller));
 
 	private void DrawPrimaryCompactLayer(SKCanvas canvas, SKRect bounds, in MediaPaintState mediaState,
 		IslandActivity activity, float weight, MediaSnapshot media, in PanelContent content,
@@ -731,14 +721,18 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 		}
 	}
 
-	private void DrawCompanion(SKCanvas canvas, SKRect primaryBounds, CardPanelController controller,
+	private void DrawCompanion(SKCanvas canvas, SKRect primaryBounds, CardPanelController controller, IslandSurface surface,
 		SKImage? artwork, in PanelContent content, double nowSeconds)
 	{
+		if (controller.CompanionSeparation <= 0f) return;
 		SKPoint? pointer = CompanionPointer is { } stagePointer
 			? ToPanelPoint(stagePointer.X, stagePointer.Y)
 			: null;
-		_painters.Companion.Draw(canvas, primaryBounds, controller.Mode, controller.Presence,
-			controller.CompanionActivity, ResolveIslandSurface(controller), content, nowSeconds, pointer,
+		bool interactive = controller.Mode == IslandMode.Compact && controller.CompanionActivity != IslandActivity.None;
+		// Zoom belongs to the expanding card, not the compact companion behind it.
+		var layout = ScaleRectAbout(GetCompanionLayout(primaryBounds, controller), _zoomOrigin, 1f / _zoomScale);
+		_painters.Companion.Draw(canvas, layout, _islandPaths,
+			interactive, controller.Presence, surface, content, nowSeconds, pointer,
 			new CompanionPainter.ArtworkTransition(artwork, _ownedArtwork, _outgoingFlipArtwork,
 				_trackTransitionStart, _trackTransitionDirection), controller.Expansion);
 	}

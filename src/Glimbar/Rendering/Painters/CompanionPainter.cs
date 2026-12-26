@@ -1,7 +1,6 @@
 using System;
 using Glimbar.Core.Activities;
 using Glimbar.Core.Agents;
-using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Protocol;
 using Glimbar.Core.Rules;
 using Glimbar.Core.Widgets;
@@ -20,8 +19,7 @@ internal sealed class CompanionPainter(
 	LiveActivitiesPainter liveActivities) : IslandPainterBase(context)
 {
 	internal readonly record struct FrameState(
-		IslandMode Mode,
-		float Presence,
+		float AnimationSpeed,
 		float CompactOpacity,
 		IslandActivity PrimaryActivity,
 		IslandActivity CompanionActivity,
@@ -34,14 +32,12 @@ internal sealed class CompanionPainter(
 		double TransitionStart,
 		int TransitionDirection);
 
-	private const float CompanionGap = 5f;
 	private const float SlotMorphDuration = 0.28f;
 	private static readonly SKColor DarkBackdrop = new(11, 11, 12);
 
 	private readonly AgentsPainter _agents = agents;
 	private readonly IdlePainter _idle = idle;
 	private readonly LiveActivitiesPainter _liveActivities = liveActivities;
-	private readonly SpringState _companionPresenceSpring = new(SpringSpec.FromResponse(0.3f, 0.82f));
 	private readonly SKPaint _edgePaint = new()
 	{
 		IsAntialias = true,
@@ -51,24 +47,14 @@ internal sealed class CompanionPainter(
 	};
 	private readonly SKPaint _presenceLayerPaint = new();
 	private SKPath? _companionPath;
-	private SKPath? _companionEdgePath;
-	private (SKRect Rect, float Radius) _companionPathKey;
-	private (SKRect Rect, float Radius) _companionEdgePathKey;
 	private int _activityRevision = -1;
 	private IslandActivity _slotPrimaryShown = IslandActivity.None;
 	private IslandActivity _slotCompanionShown = IslandActivity.None;
 	private IslandActivity _previousSlotPrimary = IslandActivity.None;
 	private IslandActivity _previousSlotCompanion = IslandActivity.None;
-	private double _slotMorphStartedAt = double.NegativeInfinity;
+	private float _slotMorphElapsed = SlotMorphDuration;
 	private bool _slotMorphWaiting;
 	private SKColor? _agentKeylineColor;
-	private SKRect _companionRestBounds;
-	private SKPoint _companionTuckPoint;
-	private SKRect _companionVisualBounds;
-	private float _companionVisualOpacity;
-	private bool _companionVisualVisible;
-	private SKPoint _companionHitCenter;
-	private float _companionHitRadius;
 	private bool _companionHitAvailable;
 
 	internal SKPoint? Pointer { get; set; }
@@ -76,25 +62,16 @@ internal sealed class CompanionPainter(
 	internal IslandActivity CompanionShown => _slotCompanionShown;
 	internal IslandActivity PreviousPrimary => _previousSlotPrimary;
 	internal IslandActivity PreviousCompanion => _previousSlotCompanion;
-	internal SKRect VisualBounds => _companionVisualBounds;
-	internal float VisualOpacity => _companionVisualOpacity;
-	internal bool VisualVisible => _companionVisualVisible;
+	internal SKRect VisualBounds { get; private set; }
+	internal float VisualOpacity { get; private set; }
 
 	private float CompanionDiameter => Side is IslandSide.Left or IslandSide.Right ? _metrics.SideCompactWidth : _metrics.CompactHeight;
-
-	internal float GetShift()
-	{
-		float presence = Math.Clamp(_companionPresenceSpring.Position, 0f, 1f);
-		return presence * (CompanionDiameter + CompanionGap) / 2f;
-	}
 
 	internal float GetSlotMorphProgress()
 	{
 		if (_slotMorphWaiting)
 			return 0f;
-		double elapsed = _animationClock - _slotMorphStartedAt;
-		float duration = ReduceMotion ? 0.1f : SlotMorphDuration;
-		float progress = Math.Clamp((float)(elapsed / duration), 0f, 1f);
+		float progress = Math.Clamp(_slotMorphElapsed / SlotMorphDuration, 0f, 1f);
 		float offset = 1f - progress;
 		return 1f - offset * offset * offset;
 	}
@@ -114,43 +91,40 @@ internal sealed class CompanionPainter(
 	internal void ResetHit()
 	{
 		_companionHitAvailable = false;
-		_companionVisualVisible = false;
-		_companionVisualOpacity = 0f;
+		VisualBounds = default;
+		VisualOpacity = 0f;
 	}
 
 	internal bool ContainsHit(SKPoint point)
 	{
-		if (!_companionHitAvailable || _companionHitRadius <= 0f)
+		if (!_companionHitAvailable)
 			return false;
-		float dx = point.X - _companionHitCenter.X;
-		float dy = point.Y - _companionHitCenter.Y;
-		return dx * dx + dy * dy <= _companionHitRadius * _companionHitRadius;
+		float dx = point.X - VisualBounds.MidX;
+		float dy = point.Y - VisualBounds.MidY;
+		float radius = VisualBounds.Width / 2f;
+		return dx * dx + dy * dy <= radius * radius;
 	}
 
 	internal void SyncWhileHidden(FrameState state)
 	{
-		bool show = state.Presence > 0.001f && state.Mode == IslandMode.Compact
-			&& state.CompanionActivity != IslandActivity.None;
-		_companionPresenceSpring.SnapTo(show ? 1f : 0f);
 		_slotPrimaryShown = state.PrimaryActivity;
 		_slotCompanionShown = state.CompanionActivity;
 		_previousSlotPrimary = IslandActivity.None;
 		_previousSlotCompanion = IslandActivity.None;
 		_agentKeylineColor = null;
-		_slotMorphStartedAt = double.NegativeInfinity;
+		_slotMorphElapsed = SlotMorphDuration;
 		_slotMorphWaiting = false;
 		_activityRevision = state.ActivityRevision;
-		_companionRestBounds = default;
-		_companionTuckPoint = default;
 		ResetHit();
 	}
 
 	// Both slots show the same lead. Advance its tint only once, even during a swap.
-	internal SKColor? UpdateAgentKeyline(in AgentsPanelState panel)
+	internal SKColor? UpdateAgentKeyline(in AgentsPanelState panel, bool separated)
 	{
 		if (PrimaryShown != IslandActivity.Agent && CompanionShown != IslandActivity.Agent)
 		{
-			if (_agentKeylineColor.HasValue && GetSlotMorphProgress() >= 0.999f)
+			bool departing = separated && CompanionShown == IslandActivity.None && PreviousCompanion == IslandActivity.Agent;
+			if (_agentKeylineColor.HasValue && !departing && GetSlotMorphProgress() >= 0.999f)
 				_agentKeylineColor = null;
 			return _agentKeylineColor;
 		}
@@ -175,47 +149,32 @@ internal sealed class CompanionPainter(
 		int revision = state.ActivityRevision;
 		if (revision != _activityRevision)
 		{
-			if (_activityRevision < 0)
-			{
-				_slotPrimaryShown = state.PrimaryActivity;
-				_slotCompanionShown = state.CompanionActivity;
-				_slotMorphStartedAt = double.NegativeInfinity;
-				_slotMorphWaiting = false;
-			}
-			else
+			if (_activityRevision >= 0)
 			{
 				_previousSlotPrimary = _slotPrimaryShown;
 				_previousSlotCompanion = _slotCompanionShown;
-				_slotPrimaryShown = state.PrimaryActivity;
-				_slotCompanionShown = state.CompanionActivity;
-				_slotMorphWaiting = true;
+				_slotMorphWaiting = state.PrimaryActivity != _slotPrimaryShown ||
+					(_slotCompanionShown != IslandActivity.None && state.CompanionActivity != IslandActivity.None);
+				_slotMorphElapsed = SlotMorphDuration;
 			}
+			_slotPrimaryShown = state.PrimaryActivity;
+			_slotCompanionShown = state.CompanionActivity;
 			_activityRevision = revision;
 		}
-		if (_slotMorphWaiting && state.CompactOpacity > 0.02f)
-		{
-			_slotMorphStartedAt = _animationClock;
-			_slotMorphWaiting = false;
-		}
-
-		bool wantCompanion = state.Mode == IslandMode.Compact
-			&& state.CompanionActivity != IslandActivity.None
-			&& state.Presence > 0.01f
-			&& state.CompactOpacity > 0.05f;
-		float target = wantCompanion ? 1f : 0f;
 		if (ReduceMotion)
 		{
-			_companionPresenceSpring.SnapTo(target);
+			_slotMorphElapsed = SlotMorphDuration;
+			_slotMorphWaiting = false;
 		}
-		else
+		else if (_slotMorphWaiting)
 		{
-			_companionPresenceSpring.SetTarget(target);
-			if (!_companionPresenceSpring.IsSettled)
-			{
-				_companionPresenceSpring.Step(_frameDeltaSeconds);
-				RequestRedraw();
-				Context.RequestAnimationFrame("CompanionLayout");
-			}
+			if (state.CompactOpacity <= 0.02f) return;
+			_slotMorphElapsed = 0f;
+			_slotMorphWaiting = false;
+		}
+		else if (_slotMorphElapsed < SlotMorphDuration)
+		{
+			_slotMorphElapsed += _frameDeltaSeconds * state.AnimationSpeed;
 		}
 		if (GetSlotMorphProgress() < 0.999f)
 		{
@@ -304,150 +263,75 @@ internal sealed class CompanionPainter(
 		}
 	}
 
-	internal void Draw(SKCanvas canvas, SKRect primaryBounds, IslandMode mode, float islandPresence,
-		IslandActivity companionActivity, IslandSurface surface, in PanelContent content, double nowSeconds,
+	internal void Draw(SKCanvas canvas, SKRect layout, IslandPathCache island, bool interactive, float islandPresence,
+		IslandSurface surface, in PanelContent content, double nowSeconds,
 		SKPoint? panelPointer, ArtworkTransition artworkTransition, float expansion)
 	{
-		ResetHit();
-		float presence = _companionPresenceSpring.Position;
-		if (presence <= 0.005f || islandPresence <= 0.001f)
-			return;
-		IslandActivity newActivity = _slotCompanionShown;
-		IslandActivity oldActivity = _previousSlotCompanion;
-		if (newActivity == IslandActivity.None && oldActivity == IslandActivity.None)
+		IslandActivity previous = _previousSlotCompanion;
+		// The departing icon travels with its shell. Only a swap replaces content in place.
+		IslandActivity activity = _slotCompanionShown == IslandActivity.None ? previous : _slotCompanionShown;
+		if (layout.IsEmpty || activity == IslandActivity.None || surface == IslandSurface.Clear)
 			return;
 
-		float diameter = CompanionDiameter;
-		bool compact = mode == IslandMode.Compact && companionActivity != IslandActivity.None;
-		SKRect rest = GetCompanionDockBounds(primaryBounds);
-		SKPoint tuck;
-		if (compact)
-		{
-			_companionRestBounds = rest;
-			tuck = Side is IslandSide.Left or IslandSide.Right
-				? new SKPoint(primaryBounds.MidX, primaryBounds.Bottom - diameter * 0.3f)
-				: new SKPoint(primaryBounds.Right - diameter * 0.3f, primaryBounds.MidY);
-			_companionTuckPoint = tuck;
-		}
-		else if (_companionRestBounds.IsEmpty)
-		{
-			_companionRestBounds = rest;
-			tuck = Side is IslandSide.Left or IslandSide.Right
-				? new SKPoint(primaryBounds.MidX, primaryBounds.Bottom - diameter * 0.3f)
-				: new SKPoint(primaryBounds.Right - diameter * 0.3f, primaryBounds.MidY);
-			_companionTuckPoint = tuck;
-		}
-		else
-		{
-			tuck = _companionTuckPoint;
-		}
-		SKPoint dock = compact
-			? new SKPoint(rest.MidX, rest.MidY)
-			: new SKPoint(_companionRestBounds.MidX, _companionRestBounds.MidY);
-		float placed = Math.Clamp(presence, 0f, 1f);
-		SKPoint center = new(tuck.X + (dock.X - tuck.X) * placed, tuck.Y + (dock.Y - tuck.Y) * placed);
-		float visualOpacity = placed * islandPresence;
-		if (visualOpacity <= 0.003f)
-			return;
-
-		SKRect hoverBounds = SKRect.Inflate(rest, 3f, 3f);
-		bool hovered = compact && panelPointer is { } hoverPoint && hoverBounds.Contains(hoverPoint);
+		bool hovered = interactive && panelPointer is { } point && SKRect.Inflate(layout, 3f, 3f).Contains(point);
+		bool pressed = hovered && PressedHit.Kind == IslandHit.Companion;
 		float hover = GetHitAlpha(IslandHit.Companion, hovered);
-		bool pressed = PressedHit.Kind == IslandHit.Companion && panelPointer is { } pressPoint && hoverBounds.Contains(pressPoint);
 		float press = GetHitScale(IslandHit.Companion, pressed);
 		float bounce = Context.GetPressBounce(IslandHit.Companion);
 		if (IsAnimationPending(hover, hovered ? 1f : 0f) || IsAnimationPending(press, pressed ? 1f : 0f) || bounce != 0f)
 		{
-			if (!ReduceMotion)
-				Context.RequestAnimationFrame("CompanionPress");
+			RequestAnimationFrameIfMotionEnabled("CompanionPress");
 			RequestRedraw();
 		}
 
-		float scale = (0.58f + 0.42f * placed) * (1f + 0.055f * hover - 0.09f * press + 0.05f * bounce);
-		scale = MathF.Max(0.2f, scale);
-		SKRect bounds = SKRect.Create(center.X - diameter / 2f, center.Y - diameter / 2f, diameter, diameter);
-		float visualDiameter = diameter * scale;
-		_companionVisualBounds = SKRect.Create(center.X - visualDiameter / 2f, center.Y - visualDiameter / 2f, visualDiameter, visualDiameter);
-		_companionVisualOpacity = visualOpacity;
-		_companionVisualVisible = visualOpacity > 0.01f;
-		_companionHitCenter = center;
-		_companionHitRadius = visualDiameter / 2f;
-		_companionHitAvailable = compact && placed > 0.08f;
-
-		float radius = diameter / 2f;
-		SKPath path = GetOrCreateCompanionPath(ref _companionPath, ref _companionPathKey, bounds, radius);
+		float size = layout.Width * (1f + 0.055f * hover - 0.09f * press + 0.05f * bounce);
+		var visual = SKRect.Create(layout.MidX - size / 2f, layout.MidY - size / 2f, size, size);
 		int saveCount = canvas.Save();
 		try
 		{
-			canvas.Translate(center.X, center.Y);
-			canvas.Scale(scale, scale);
-			canvas.Translate(-center.X, -center.Y);
-			bool layer = placed < 0.999f;
-			if (layer)
-			{
-				_presenceLayerPaint.Color = new SKColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, (byte)Math.Clamp((int)MathF.Round(placed * 255f), 0, 255));
-				canvas.SaveLayer(_presenceLayerPaint);
-			}
-			try
-			{
-				if (surface == IslandSurface.Clear)
-					return;
-				bool useBlackBackdrop = surface == IslandSurface.Black;
-				bool useGlass = Theme.Glass && surface == IslandSurface.Theme;
-				ChromaFinish? chroma = surface == IslandSurface.Theme ? Theme.Chroma : null;
-				if (surface != IslandSurface.Theme)
-					Context.UseDarkSurface();
-				if ((!useGlass || !Context.TryDrawUncachedGlassSurface(canvas, path, bounds, radius))
-					&& (chroma is null || !Context.TryDrawUncachedChromaSurface(canvas, path, bounds, radius, chroma)))
-				{
-					_fillPaint.Color = useBlackBackdrop ? DarkBackdrop : Theme.Pill;
-					canvas.DrawPath(path, _fillPaint);
-					if (useGlass)
-						Context.DrawGlassHighlight(canvas, path, bounds);
-				}
+			if (!island.ClipOutsideIsland(canvas, visual)) return;
+			VisualBounds = visual;
+			VisualOpacity = islandPresence;
+			_companionHitAvailable = interactive;
 
-				int contentSave = canvas.Save();
-				try
-				{
-					canvas.ClipPath(path, SKClipOperation.Intersect, antialias: true);
-					float morph = GetSlotMorphProgress();
-					if (oldActivity != IslandActivity.None && oldActivity != newActivity)
-					{
-						canvas.Save();
-						bool vertical = Side is IslandSide.Left or IslandSide.Right;
-						canvas.Translate(vertical ? 0f : -3f * (1f - morph), vertical ? -3f * (1f - morph) : 0f);
-						DrawCompanionContent(canvas, bounds, oldActivity, SlotOutWeight(morph), artworkTransition, content, nowSeconds);
-						canvas.Restore();
-					}
-					if (newActivity != IslandActivity.None)
-					{
-						canvas.Save();
-						bool vertical = Side is IslandSide.Left or IslandSide.Right;
-						canvas.Translate(vertical ? 0f : 3f * (1f - morph), vertical ? 3f * (1f - morph) : 0f);
-						float newWeight = oldActivity != IslandActivity.None && oldActivity != newActivity ? SlotInWeight(morph) : 1f;
-						DrawCompanionContent(canvas, bounds, newActivity, newWeight, artworkTransition, content, nowSeconds);
-						canvas.Restore();
-					}
-				}
-				finally
-				{
-					canvas.RestoreToCount(contentSave);
-				}
-
-				float edgeStrength = Context.GetGlassEdgeStrength(bounds);
-				var keyline = new IslandKeyline(Theme, useGlass, surface == IslandSurface.Theme && Theme.LightSurface, edgeStrength, expansion, _agentKeylineColor);
-				_edgePaint.Color = keyline.ResolveDisplayed(content, oldActivity, newActivity,
-					oldActivity != IslandActivity.None && oldActivity != newActivity, GetSlotMorphProgress());
-				_edgePaint.StrokeWidth = IslandKeyline.StrokeWidth;
-				SKRect edgeBounds = SKRect.Inflate(bounds, -IslandKeyline.Inset, -IslandKeyline.Inset);
-				SKPath edgePath = GetOrCreateCompanionPath(ref _companionEdgePath, ref _companionEdgePathKey, edgeBounds, MathF.Max(0f, radius - IslandKeyline.Inset));
-				canvas.DrawPath(edgePath, _edgePaint);
-			}
-			finally
+			// Local coordinates keep the path reusable while the circle moves and scales.
+			float diameter = CompanionDiameter;
+			float radius = diameter / 2f;
+			SKRect bounds = SKRect.Create(0f, 0f, diameter, diameter);
+			SKPath path = GetCompanionPath(bounds, radius);
+			canvas.Translate(visual.Left, visual.Top);
+			canvas.Scale(size / diameter);
+			bool useGlass = Theme.Glass && surface == IslandSurface.Theme;
+			ChromaFinish? chroma = surface == IslandSurface.Theme ? Theme.Chroma : null;
+			if ((!useGlass || !Context.TryDrawUncachedGlassSurface(canvas, path, bounds, radius))
+				&& (chroma is null || !Context.TryDrawUncachedChromaSurface(canvas, path, bounds, radius, chroma)))
 			{
-				if (layer)
-					canvas.Restore();
+				_fillPaint.Color = surface == IslandSurface.Black ? DarkBackdrop : Theme.Pill;
+				canvas.DrawPath(path, _fillPaint);
+				if (useGlass)
+					Context.DrawGlassHighlight(canvas, path, bounds);
 			}
+
+			float morph = GetSlotMorphProgress();
+			bool swapping = previous != IslandActivity.None && previous != activity && morph < 0.999f;
+			canvas.Save();
+			canvas.ClipPath(path, SKClipOperation.Intersect, antialias: true);
+			if (swapping)
+			{
+				bool vertical = Side is IslandSide.Left or IslandSide.Right;
+				float offset = 3f * (1f - morph);
+				canvas.Translate(vertical ? 0f : -offset, vertical ? -offset : 0f);
+				DrawCompanionContent(canvas, bounds, previous, SlotOutWeight(morph), artworkTransition, content, nowSeconds);
+				canvas.Translate(vertical ? 0f : 2f * offset, vertical ? 2f * offset : 0f);
+			}
+			DrawCompanionContent(canvas, bounds, activity, swapping ? SlotInWeight(morph) : 1f, artworkTransition, content, nowSeconds);
+			canvas.Restore();
+
+			var keyline = new IslandKeyline(Theme, useGlass, surface == IslandSurface.Theme && Theme.LightSurface,
+				Context.GetGlassEdgeStrength(bounds), expansion, _agentKeylineColor);
+			_edgePaint.Color = keyline.ResolveDisplayed(content, previous, activity, swapping, morph);
+			_edgePaint.StrokeWidth = IslandKeyline.StrokeWidth;
+			canvas.DrawCircle(radius, radius, radius - IslandKeyline.Inset, _edgePaint);
 		}
 		finally
 		{
@@ -578,30 +462,13 @@ internal sealed class CompanionPainter(
 
 	private SKColor GetTrackBackgroundColor() => GetContrastColor().WithAlpha(51);
 
-	private SKRect GetCompanionDockBounds(SKRect primaryBounds)
+	private SKPath GetCompanionPath(SKRect bounds, float radius)
 	{
-		float diameter = CompanionDiameter;
-		return Side is IslandSide.Left or IslandSide.Right
-			? SKRect.Create(primaryBounds.MidX - diameter / 2f, primaryBounds.Bottom + CompanionGap, diameter, diameter)
-			: SKRect.Create(primaryBounds.Right + CompanionGap, primaryBounds.MidY - diameter / 2f, diameter, diameter);
-	}
-
-	private static SKPath GetOrCreateCompanionPath(ref SKPath? path, ref (SKRect Rect, float Radius) key, SKRect bounds, float radius)
-	{
-		if (path != null && key == (bounds, radius))
-			return path;
-		SKPath updated = BuildRoundedRectPath(bounds, radius);
-		path?.Dispose();
-		path = updated;
-		key = (bounds, radius);
-		return path;
-	}
-
-	private static SKPath BuildRoundedRectPath(SKRect bounds, float radius)
-	{
+		if (_companionPath?.Bounds == bounds) return _companionPath;
 		using var path = new SKPathBuilder();
 		path.AddRoundRect(bounds, radius, radius);
-		return path.Detach();
+		_companionPath?.Dispose();
+		return _companionPath = path.Detach();
 	}
 
 	private void ApplyTrackFlipTransform(SKCanvas canvas, SKRect bounds, float angle)
@@ -646,8 +513,6 @@ internal sealed class CompanionPainter(
 	{
 		_companionPath?.Dispose();
 		_companionPath = null;
-		_companionEdgePath?.Dispose();
-		_companionEdgePath = null;
 		_presenceLayerPaint.Dispose();
 		_edgePaint.Dispose();
 	}

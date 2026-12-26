@@ -8,6 +8,7 @@ internal sealed class IslandPathCache : IDisposable
 {
 	private SKPath? _islandPath;
 	private SKPath? _innerEdgePath;
+	private SKRoundRect? _occlusionClip;
 	private (SKRect Rect, float Radius, float Flare, IslandSide Side) _islandPathKey;
 	private (SKRect Rect, float Radius, float Flare, IslandSide Side) _innerEdgePathKey;
 	private SKRect _hitBounds;
@@ -40,6 +41,25 @@ internal sealed class IslandPathCache : IDisposable
 			: IsPointInRoundedRect(new SKPoint(x, y), _hitBounds, _hitRadius);
 	}
 
+	public bool ClipOutsideIsland(SKCanvas canvas, SKRect circle)
+	{
+		if (!_hitUsesPath && !_hitBounds.IntersectsWith(circle)) return true;
+		// A circle is covered exactly when its center lies inside the inset silhouette.
+		float radius = circle.Width / 2f;
+		if (IsPointInRoundedRect(new SKPoint(circle.MidX, circle.MidY),
+			SKRect.Inflate(_hitBounds, -radius, -radius), MathF.Max(0f, _hitRadius - radius)))
+			return false;
+		if (_hitUsesPath)
+			canvas.ClipPath(_islandPath!, SKClipOperation.Difference, antialias: true);
+		else
+		{
+			_occlusionClip ??= new SKRoundRect();
+			_occlusionClip.SetRect(_hitBounds, _hitRadius, _hitRadius);
+			canvas.ClipRoundRect(_occlusionClip, SKClipOperation.Difference, antialias: true);
+		}
+		return true;
+	}
+
 	public SKPath? GetInnerEdgePath(SKRect bounds, float radius, float flare, IslandSide side)
 	{
 		return flare > 0.01f
@@ -50,6 +70,7 @@ internal sealed class IslandPathCache : IDisposable
 	public void Dispose()
 	{
 		Mask.Dispose();
+		_occlusionClip?.Dispose();
 		_islandPath?.Dispose();
 		_islandPath = null;
 		_innerEdgePath?.Dispose();

@@ -56,7 +56,7 @@ public sealed partial class IslandRenderer
 
 	private void DrawIslandFrame(SKCanvas canvas, float deviceScale, float stageWidth, CardPanelController controller, MediaSnapshot media, SKImage? artwork, HudContent hud, in PanelContent content, DateTimeOffset now, double nowSeconds)
 	{
-		AdvanceCompanionAnimation(controller);
+		_painters.Companion.AdvanceAnimation(CreateCompanionFrameState(controller));
 		_painters.Hud.UpdateAnimation(controller.HudProgress, hud.Kind);
 		_painters.Media.RenderScale = deviceScale * MathF.Max(1f, OpenScale); canvas.Scale(deviceScale);
 		SKRect islandBounds = GetUnscaledIslandBounds(controller, stageWidth);
@@ -127,6 +127,8 @@ public sealed partial class IslandRenderer
 			_painters.Media.UpdateMediaAppearance(media, artwork, mediaState);
 		}
 		bool coveredByAlbum = mediaBranch && !primaryTransition && _painters.Media.IsAlbumBackdropOpaque(mediaState, showMedia, showIdleFace);
+		SKColor? agentKeyline = _painters.Companion.UpdateAgentKeyline(content.Agents, controller.CompanionSeparation > 0f);
+		DrawCompanion(canvas, islandBounds, controller, islandSurface, artwork, content, nowSeconds);
 		_chromaCpuTintApplied = false;
 		if (!coveredByAlbum && !_clearSurface && (!useGlass || !TryDrawLiquidGlassSurface(canvas, islandPath, pathBounds, cornerRadius, notchFlare)) &&
 			(chromaFinish is null || !TryDrawChromaSurface(canvas, islandPath, pathBounds, cornerRadius, notchFlare, chromaFinish, controller, showMedia, showIdleFace, mediaBranch)))
@@ -357,7 +359,7 @@ public sealed partial class IslandRenderer
 			return;
 		}
 		float edgeStrength = (useGlass ? (GetGlassEdgeStrength(islandBounds) * ((IsSideDocked() && IslandBackdrop is not null) ? 0.4f : 1f)) : 1f);
-		var keyline = new IslandKeyline(Theme, useGlass, _lightSurface, edgeStrength, controller.Expansion, _painters.Companion.UpdateAgentKeyline(content.Agents));
+		var keyline = new IslandKeyline(Theme, useGlass, _lightSurface, edgeStrength, controller.Expansion, agentKeyline);
 		_edgePaint.Color = keyline.ResolveDisplayed(content, previousPrimary, shownPrimary, primaryTransition, slotMorph,
 			IslandKeyline.NeutralWeight(hud.Kind, controller.HudProgress));
 		_edgePaint.StrokeWidth = IslandKeyline.StrokeWidth;
@@ -392,10 +394,9 @@ public sealed partial class IslandRenderer
 			DrawGarlandFinish(canvas, islandBounds, cornerRadius, notchFlare);
 		}
 		_painters.Hud.DrawSparkles(canvas, islandBounds);
-		DrawCompanion(canvas, islandBounds, controller, artwork, content, nowSeconds);
 		if (NativeGlassBackdrop || Theme.Acrylic)
 			_glassSurfaces.CaptureWindowShape(canvas, pathBounds, cornerRadius, islandPath, presence,
-				Theme.Acrylic && useGlass, coveredByAlbum, _companionVisualVisible ? _companionVisualBounds : null, _companionVisualOpacity);
+				Theme.Acrylic && useGlass, coveredByAlbum, _painters.Companion.VisualBounds);
 	}
 
 	private void LogDrawFailure(string component, Exception exception)

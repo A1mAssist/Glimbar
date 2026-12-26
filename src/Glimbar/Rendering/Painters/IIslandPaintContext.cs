@@ -59,7 +59,6 @@ internal interface IIslandPaintContext : IProxyPaintContext
 	bool TryDrawUncachedChromaSurface(SKCanvas canvas, SKPath path, SKRect bounds, float radius, ChromaFinish finish);
 	void DrawGlassHighlight(SKCanvas canvas, SKPath path, SKRect bounds);
 	float GetGlassEdgeStrength(SKRect bounds);
-	void UseDarkSurface();
 	float GetPressBounce(IslandHit kind);
 	void RequestAnimationFrame(string asker);
 	IDisposable BeginWidgetTileRender(double animationClock, List<TileHit> hits, float sizeScale);

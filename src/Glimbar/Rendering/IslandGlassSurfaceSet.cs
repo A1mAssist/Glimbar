@@ -24,23 +24,22 @@ internal sealed class IslandGlassSurfaceSet : IDisposable
 	public WindowShape CurrentShape { get; private set; }
 
 	public void CaptureWindowShape(SKCanvas canvas, SKRect bounds, float radius, SKPath? path,
-		float presence, bool acrylic, bool coveredByAlbum, SKRect? companionBounds = null, float companionOpacity = 0f)
+		float presence, bool acrylic, bool coveredByAlbum, SKRect companionBounds = default)
 	{
 		bool mainActive = NativeMainActive || (acrylic && !coveredByAlbum);
-		bool companionActive = companionBounds.HasValue && (NativeCompanionActive || acrylic);
+		bool companionActive = !companionBounds.IsEmpty && (NativeCompanionActive || acrylic);
 
-		// The canvas includes DPI, the snap flyout retreat and panel zoom. The companion's
-		// own scale and fade have already been applied to its visual bounds and opacity.
+		// The snap flyout retreat affects both surfaces once, including during a split.
 		SKMatrix matrix = canvas.TotalMatrix;
 		SKRect pixels = matrix.MapRect(bounds);
 		float corner = MathF.Min(radius * matrix.ScaleX, MathF.Min(pixels.Width, pixels.Height) / 2f);
 		var main = GlassBackdropShape.RoundedRect(pixels, corner, presence);
 		SKPath? outline = mainActive && path is not null ? GetNativeOutline(path, in matrix) : null;
 		GlassBackdropShape companion = default;
-		if (companionBounds is { } visibleBounds)
+		if (!companionBounds.IsEmpty)
 		{
-			SKRect circle = matrix.MapRect(visibleBounds);
-			companion = GlassBackdropShape.RoundedRect(circle, MathF.Min(circle.Width, circle.Height) / 2f, companionOpacity);
+			SKRect circle = matrix.MapRect(companionBounds);
+			companion = GlassBackdropShape.RoundedRect(circle, MathF.Min(circle.Width, circle.Height) / 2f, presence);
 		}
 		CurrentShape = new WindowShape(main, companion, outline, path is not null, mainActive, companionActive);
 	}

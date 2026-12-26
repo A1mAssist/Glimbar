@@ -75,42 +75,45 @@ public sealed partial class IslandRenderer
 		float width = controller.Width * controller.PulseScale;
 		float height = controller.Height * controller.PulseScale;
 		float gap = controller.IsNotchShape && controller.TopOffset < 1f ? 0f : controller.TopOffset;
-		float companionShift = GetCompanionShift();
+		float companionShift = controller.CompanionSeparation / 2f;
 		if (!IsSideDocked()) return SKRect.Create((stageWidth - width) / 2f - companionShift, Side == IslandSide.Bottom ? StageHeight - gap - height : gap, width, height);
 		// The canvas zooms around the side's midpoint. Clamp the visible height, then undo the zoom for layout.
 		float scaledHeight = height * GetCardScale(controller);
-		float top = IslandEdgeGeometry.ClampPosition(SideCenterY - companionShift, scaledHeight, StageHeight, _metrics.SideMargin)
+		float top = IslandEdgeGeometry.ClampPosition(SideCenterY, scaledHeight + controller.CompanionSeparation, StageHeight, _metrics.SideMargin)
 			+ (scaledHeight - height) / 2f;
 		float left = Side == IslandSide.Left ? StagePadding + gap : stageWidth - StagePadding - gap - width;
 		return SKRect.Create(left, top, width, height);
 	}
 
-	private float CompanionDiameter => IsSideDocked() ? _metrics.SideCompactWidth : _metrics.CompactHeight;
-
-	private SKRect GetCompanionDockBounds(SKRect primaryBounds)
+	private SKRect GetCompanionLayout(SKRect primary, CardPanelController controller)
 	{
-		float diameter = CompanionDiameter;
-		return IsSideDocked()
-			? SKRect.Create(primaryBounds.MidX - diameter / 2f, primaryBounds.Bottom + CompanionGap, diameter, diameter)
-			: SKRect.Create(primaryBounds.Right + CompanionGap, primaryBounds.MidY - diameter / 2f, diameter, diameter);
+		float distance = controller.CompanionSeparation;
+		if (distance <= 0f) return default;
+		bool side = IsSideDocked();
+		float thickness = MathF.Min(controller.CompanionDiameter, side ? primary.Width : primary.Height);
+		float span = MathF.Min(controller.CompactSpan, side ? primary.Height : primary.Width);
+		float along = (span - controller.CompanionDiameter) / 2f + distance;
+		float x = !side ? primary.MidX + along : Side == IslandSide.Left ? primary.Left + thickness / 2f : primary.Right - thickness / 2f;
+		float y = side ? primary.MidY + along : Side == IslandSide.Bottom ? primary.Bottom - thickness / 2f : primary.Top + thickness / 2f;
+		float size = thickness * (0.6f + 0.4f * distance / controller.CompanionTravel);
+		return SKRect.Create(x - size / 2f, y - size / 2f, size, size);
 	}
 
 	public SKRect GetCompanionBounds(CardPanelController controller, float stageWidth)
 	{
 		if (controller.Mode != IslandMode.Compact || controller.CompanionActivity == Glimbar.Core.Activities.IslandActivity.None)
 			return default;
-		SKRect primary = GetUnscaledIslandBounds(controller, stageWidth);
-		return ScaleRectAbout(GetCompanionDockBounds(primary), GetZoomOrigin(primary, stageWidth), GetCardScale(controller));
+		return GetCompanionLayout(GetUnscaledIslandBounds(controller, stageWidth), controller);
 	}
 
 	public bool TryGetCompanionWindowShape(out SKRect bounds, out float radius, out float opacity)
 	{
-		bounds = _companionVisualBounds;
-		bool visible = _companionVisualVisible && bounds.Width > 1f && bounds.Height > 1f && _companionVisualOpacity > 0.01f;
+		bounds = _painters.Companion.VisualBounds;
+		opacity = _painters.Companion.VisualOpacity;
+		bool visible = bounds.Width > 1f && bounds.Height > 1f && opacity > 0.01f;
 		if (visible)
 			bounds = ScaleRectAbout(bounds, _zoomOrigin, _zoomScale);
 		radius = MathF.Min(bounds.Width, bounds.Height) / 2f;
-		opacity = _companionVisualOpacity;
 		return visible;
 	}
 
