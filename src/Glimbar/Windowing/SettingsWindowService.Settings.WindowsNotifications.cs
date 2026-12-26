@@ -114,6 +114,8 @@ internal sealed partial class SettingsWindowService
 
 		rows.Add(takeover);
 		rows.Add(hideBody);
+		rows.Add(BuildToggleRow(Labels.WindowsNotificationEvents, settings.WindowsNotificationEvents,
+			Toggle((state, enabled) => state with { WindowsNotificationEvents = enabled })));
 		rows.Add(BuildToggleRow(Labels.TaskbarFlashAlerts, settings.TaskbarFlashAlerts,
 			Toggle((state, enabled) => state with { TaskbarFlashAlerts = enabled })));
 

@@ -1224,6 +1224,8 @@
   "Show less": "收起",
   "Clock times": "显示时刻",
   "Show notifications in full screen": "全屏时也显示通知",
+  "Listen for Windows notification changes": "监听 Windows 通知变化",
+  "Refresh as soon as Windows signals a change. Glimbar checks for missed notifications if events are unavailable or unreliable.": "收到 Windows 变更信号时立即刷新。若系统未发送信号或有遗漏，Glimbar 会定期检查。",
   "Let notifications, reminders and timer alerts pop over full-screen apps. When off, they stay quiet.": "允许通知、提醒事项和计时结束提示在全屏应用上方弹出；关闭后不弹出提示。",
   "Windows notifications": "Windows 通知",
   "Show Windows notifications on the island": "在灵动岛显示 Windows 通知",

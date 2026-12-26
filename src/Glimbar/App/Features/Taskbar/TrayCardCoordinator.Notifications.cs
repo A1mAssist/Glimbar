@@ -61,7 +61,7 @@ internal sealed partial class TrayCardCoordinator
 		return image;
 	}
 
-	private void BuildNotifications(W w, StackPanel body, StackPanel list, ScrollViewer scroll, DispatcherTimer timer)
+	private void BuildNotifications(W w, StackPanel body, StackPanel list, ScrollViewer scroll)
 	{
 		void Notices()
 		{
@@ -108,22 +108,23 @@ internal sealed partial class TrayCardCoordinator
 				list.Children.Add(Label(L("暂无新通知", "No notifications")));
 		}
 
-		void Refresh() => w.Dispatcher.BeginInvoke(new Action(() =>
+		int pending = 0;
+		void Refresh()
 		{
-			if (w.IsVisible)
-				Notices();
-		}));
+			// The mirror and the Windows summary can change in the same batch.
+			if (System.Threading.Interlocked.Exchange(ref pending, 1) != 0) return;
+			w.Dispatcher.BeginInvoke(new Action(() =>
+			{
+				System.Threading.Interlocked.Exchange(ref pending, 0);
+				if (w.IsVisible) Notices();
+			}));
+		}
 		body.Children.Add(Label(L("通知中心", "Notifications"), 18, true));
 		body.Children.Add(scroll);
 		Notices();
-		notices.RequestWindowsNotificationPoll();
 		notices.Queue.Changed += Refresh;
 		notices.WindowsNotificationsChanged += Refresh;
-		timer.Tick += (_, _) =>
-		{
-			notices.RequestWindowsNotificationPoll();
-			Notices();
-		};
+		notices.RequestWindowsNotificationPoll(force: true);
 		w.Closed += (_, _) =>
 		{
 			notices.Queue.Changed -= Refresh;

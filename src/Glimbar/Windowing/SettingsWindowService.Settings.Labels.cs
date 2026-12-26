@@ -256,6 +256,8 @@ internal sealed partial class SettingsWindowService
 			"Show notification clock times instead of elapsed time.");
 		public static readonly SettingText NotificationsInFullscreen = new("Show notifications in full screen",
 			"Let notifications, reminders and timer alerts pop over full-screen apps. When off, they stay quiet.");
+		public static readonly SettingText WindowsNotificationEvents = new("Listen for Windows notification changes",
+			"Refresh as soon as Windows signals a change. Glimbar checks for missed notifications if events are unavailable or unreliable.");
 		public static readonly SettingText WindowsNotificationMirror = new("Show Windows notifications on the island",
 			"Show notifications from Windows apps on the island and in its notification list. Use the app list below to mute any app.",
 			"Only read after you allow notification access in Windows. Nothing is saved to disk or sent anywhere.");

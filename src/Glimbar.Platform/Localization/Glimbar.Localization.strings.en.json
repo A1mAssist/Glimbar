@@ -1173,6 +1173,8 @@
   "A tab in the card that keeps the last 24 things the island said: notifications, finished exports and recordings, notices from scripts and your phone. Click one to open it.": "A tab in the card that keeps the last 24 things the island said: notifications, finished exports and recordings, notices from scripts and your phone. Click one to open it.",
   "Clock times": "Clock times",
   "Show notifications in full screen": "Show notifications in full screen",
+  "Listen for Windows notification changes": "Listen for Windows notification changes",
+  "Refresh as soon as Windows signals a change. Glimbar checks for missed notifications if events are unavailable or unreliable.": "Refresh as soon as Windows signals a change. Glimbar checks for missed notifications if events are unavailable or unreliable.",
   "Let notifications, reminders and timer alerts pop over full-screen apps. When off, they stay quiet.": "Let notifications, reminders and timer alerts pop over full-screen apps. When off, they stay quiet.",
   "Windows notifications": "Windows notifications",
   "Show Windows notifications on the island": "Show Windows notifications on the island",

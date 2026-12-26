@@ -69,8 +69,6 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 
 		if (_trayCard != null && _cardKind == TrayCardKind.Notifications)
 			return;
-		// The shared feed is polled at most every two seconds; the bell only mirrors its latest count.
-		notices.RequestWindowsNotificationPoll();
 		SetBell(notices.WindowsNotificationCount, notices.WindowsNotificationNewestTicks);
 	}
 
@@ -159,8 +157,8 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 		if (dates) BuildCalendar(w, body, list, scroll, timer, glide);
 		else if (control) BuildControlCenter(w, body, list, scroll, timer, bar, slot);
 		else if (audio) BuildSound(w, body, list, scroll, timer);
-		else BuildNotifications(w, body, list, scroll, timer);
-		timer.Start();
+		else BuildNotifications(w, body, list, scroll);
+		if (kind != TrayCardKind.Notifications) timer.Start();
 		w.Closed += (_, _) =>
 		{
 			timer.Stop();

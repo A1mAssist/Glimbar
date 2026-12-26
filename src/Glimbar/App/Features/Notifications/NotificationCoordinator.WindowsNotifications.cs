@@ -48,6 +48,7 @@ internal sealed partial class NotificationCoordinator
 	private int _mirrorAppliedVersion = -1;
 	private int _mirrorBaselinePoll;
 	private int _flashSequence;
+	private bool _feedActive;
 	private bool _mirrorActiveState;
 	private volatile bool _flashActiveState;
 	private bool _mirrorHideBody;
@@ -264,11 +265,21 @@ internal sealed partial class NotificationCoordinator
 			DrainMirrorDismissals();
 			double now = _uptimeStopwatch.Elapsed.TotalSeconds;
 			var settings = _settingsStore.Current;
+			bool needsFeed = settings.WindowsNotificationMirror || (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
+				&& settings.CustomTaskbar && settings.NotificationsPanel);
+			if (_feedActive && !needsFeed)
+			{
+				// Re-enabling the mirror must not diff against a snapshot from before the pause.
+				_windowsFeed.SetAccess(SystemNotificationAccessStatus.Unspecified);
+				_mirrorBaselinePoll = 0;
+			}
+			_feedActive = needsFeed;
+			_windowsFeed.SetEventsEnabled(needsFeed && settings.WindowsNotificationEvents);
 			// On manual enable, baseline from a fresh read, not the bell's possibly older snapshot.
 			// A newly granted poll already carries a fresh baseline; do not read it twice.
 			if (!_mirrorActiveState && settings.WindowsNotificationMirror && WindowsNotificationAccessStatus == SystemNotificationAccessStatus.Allowed)
 				_mirrorBaselinePoll = _windowsFeed.RequestFreshPoll(now);
-			var feed = _windowsFeed.RequestPoll(now);
+			var feed = needsFeed ? _windowsFeed.RequestPoll(now) : default;
 			SetWindowsNotificationAccess(feed.Access);
 			bool allowed = feed.Access == SystemNotificationAccessStatus.Allowed;
 			bool wanted = allowed && settings.WindowsNotificationMirror;
@@ -284,9 +295,11 @@ internal sealed partial class NotificationCoordinator
 			int pollsSeen = -1;
 			if (allowed && feed.Records is { } snapshot)
 			{
-				pollsSeen = feed.Polls;
+				// A timed-out forced read kept the previous snapshot; it cannot rule out a matching toast.
+				pollsSeen = feed.SnapshotPoll;
 				ApplyWindowsFeed(snapshot, feed.Version, wanted && feed.SnapshotPoll >= _mirrorBaselinePoll);
 			}
+			else RemoveBlockedFlashAlerts(settings.WindowsNotificationBlockedApps);
 			// Toasts are applied first so a pending flash coalesces with one that arrived in this tick.
 			if (flashWanted)
 				TickTaskbarFlashes(now, allowed && wanted, pollsSeen);

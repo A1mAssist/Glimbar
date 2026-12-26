@@ -4,7 +4,9 @@ using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Notifications;
+using Glimbar.Platform;
 using Glimbar.Platform.Windows;
+using Glimbar.Rendering;
 using Xunit;
 
 namespace Glimbar.Rendering.Tests;
@@ -95,6 +97,109 @@ public sealed class NotificationFeedTests
 		notifications.ProcessHudQueue();
 		Assert.Equal(SystemNotificationAccessStatus.Denied, notifications.WindowsNotificationAccessStatus);
 		Assert.Equal(0, notifications.WindowsNotificationCount);
+	}
+
+	[Fact]
+	public async Task NotificationStoreSignalReadsWinRtSnapshotRatherThanTheFile()
+	{
+		var folder = System.IO.Directory.CreateTempSubdirectory();
+		try
+		{
+			SystemNotificationRecord[] records = [new(7, 1, "Chat", "Chat", "Title", "Body")];
+			using var feed = new SystemNotificationFeed(previous => Task.FromResult(new SystemNotificationRead(
+				SystemNotificationAccessStatus.Allowed, previous is null ? [] : records)),
+				(changed, failed) => SystemNotificationEvents.WatchStore(folder.FullName, changed, failed));
+			feed.SetEventsEnabled(true);
+			await Until(() => feed.RequestPoll(0).Polls == 1);
+			using (System.IO.File.Create(System.IO.Path.Combine(folder.FullName, "wpndatabase.db-wal"))) { }
+			await Until(() => feed.RequestPoll(0).Version == 2);
+			Assert.Same(records, feed.RequestPoll(0).Records);
+		}
+		finally { folder.Delete(recursive: true); }
+	}
+
+	[Fact]
+	public async Task OnlyEventConfirmedChangesExtendSafetyChecksAndMissedChangesRestoreFallback()
+	{
+		Action signal = null!, failed = null!;
+		int reads = 0, wakes = 0, stops = 0;
+		SystemNotificationRecord[] first = [new(1, 1, "Mail", "Mail", "One", "Body")];
+		SystemNotificationRecord[] second = [first[0] with { Body = "Edited" }];
+		using var feed = new SystemNotificationFeed(previous =>
+		{
+			int read = Interlocked.Increment(ref reads);
+			return Task.FromResult(new SystemNotificationRead(SystemNotificationAccessStatus.Allowed,
+				read < 3 ? first : read < 5 ? second : first));
+		}, (changed, lost) =>
+		{
+			signal = changed;
+			failed = lost;
+			return () => stops++;
+		});
+		feed.Changed += () => Interlocked.Increment(ref wakes);
+		feed.SetEventsEnabled(true);
+		feed.RequestPoll(0);
+		await Until(() => Volatile.Read(ref wakes) == 1);
+		await Until(() => feed.RequestPoll(2).Polls == 2); // Subscribed but not yet proven.
+		signal();
+		await Until(() => Volatile.Read(ref wakes) == 2);
+		signal(); // Duplicate hint, identical snapshot.
+		await Until(() => feed.RequestPoll(2).Polls == 4);
+		Assert.Equal(2, feed.RequestPoll(4).Version);
+		Assert.Equal(2, wakes);
+		double due = 2 + SystemNotificationFeed.WatchdogSeconds;
+		await Until(() => feed.RequestPoll(due).Polls >= 5);
+		Assert.Equal(3, feed.RequestPoll(due).Version);
+		await Until(() => feed.RequestPoll(due + 2).Polls >= 6);
+		failed();
+		Assert.Equal(1, stops);
+		await Until(() => feed.RequestPoll(due + 2).Polls == 7);
+		Assert.Equal(7, reads);
+	}
+
+	[Fact]
+	public async Task EventBurstsAndForcedFlashReadsShareOneFollowUpAndStopOnRevocation()
+	{
+		Action signal = null!;
+		int reads = 0, stops = 0;
+		var pending = new TaskCompletionSource<SystemNotificationRead>(TaskCreationOptions.RunContinuationsAsynchronously);
+		using var feed = new SystemNotificationFeed(previous => Interlocked.Increment(ref reads) == 2 ? pending.Task
+			: Task.FromResult(new SystemNotificationRead(SystemNotificationAccessStatus.Allowed, previous ?? [])),
+			(changed, _) => { signal = changed; return () => stops++; });
+		feed.SetEventsEnabled(true);
+		await Until(() => feed.RequestPoll(0).Polls == 1);
+		signal();
+		await Until(() => Volatile.Read(ref reads) == 2);
+		for (int i = 0; i < 20; i++) signal();
+		Assert.Equal(3, feed.RequestFreshPoll(0));
+		pending.SetResult(new(SystemNotificationAccessStatus.Allowed, [new(7, 1, "Chat", "Chat", "Title", "Message")]));
+		await Until(() => feed.RequestPoll(0).Polls == 3);
+		Assert.Equal(2, feed.RequestPoll(0).Version);
+		feed.SetAccess(SystemNotificationAccessStatus.Denied);
+		signal();
+		feed.Dispose();
+		Assert.Equal(1, stops);
+		Assert.Equal(3, reads);
+		Assert.Null(feed.RequestPoll(5).Records);
+	}
+
+	[Fact]
+	public async Task UnsupportedEventsKeepPollingWithoutRetryingSubscriptionOnEveryRead()
+	{
+		int attempts = 0;
+		using var feed = new SystemNotificationFeed(previous => Task.FromResult(
+			new SystemNotificationRead(SystemNotificationAccessStatus.Allowed, previous ?? [])), (_, _) =>
+		{
+			attempts++;
+			throw new System.Runtime.InteropServices.COMException("Unsupported", unchecked((int)0x80070490));
+		});
+		feed.SetEventsEnabled(true);
+		await Until(() => feed.RequestPoll(0).Polls == 1);
+		await Until(() => feed.RequestPoll(2).Polls == 2);
+		Assert.Equal(1, attempts);
+		feed.SetEventsEnabled(false);
+		await Until(() => feed.RequestPoll(2).Polls == 3);
+		Assert.Equal(1, attempts);
 	}
 
 	[Fact]

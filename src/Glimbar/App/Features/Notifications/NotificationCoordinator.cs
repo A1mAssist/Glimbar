@@ -85,6 +85,7 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		_shelf = shelf;
 		_capture = capture;
 		_noticeQueue.Changed += InvalidateIsland;
+		_windowsFeed.Changed += _display.RedrawPrimaryIsland;
 	}
 
 	private void InvalidateIsland() => _display.InvalidateIsland();
