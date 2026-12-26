@@ -66,6 +66,8 @@ internal sealed class ControlListCoordinator : IDisposable
 				return ControlListKind.WiFi;
 			case IslandHit.BluetoothToggle:
 				return ControlListKind.Bluetooth;
+			case IslandHit.MuteToggle when _audio.AppVolumeEnabled:
+				return ControlListKind.AppMixer;
 			case IslandHit.NightLightToggle:
 				if (_quickSettings.NightLightStrength.HasValue && _kind != ControlListKind.NightLight)
 					return ControlListKind.NightLight;
@@ -90,6 +92,7 @@ internal sealed class ControlListCoordinator : IDisposable
 
 	internal void Open(ControlListKind kind)
 	{
+		if (kind == ControlListKind.AppMixer && !_audio.AppVolumeEnabled) return;
 		Close();
 		_audio.CloseDevicePicker();
 		_kind = kind;
@@ -127,7 +130,7 @@ internal sealed class ControlListCoordinator : IDisposable
 			Close();
 			return;
 		}
-		if (_kind == ControlListKind.NightLight) return;
+		if (_kind is ControlListKind.NightLight or ControlListKind.AppMixer) return;
 		if (_connectivity.Tick(nowSeconds, _kind)) return;
 		bool scanTakingLong = _kind == ControlListKind.WiFi &&
 			_connectivity.WifiReading.Access == WifiAccess.Looking &&
@@ -161,6 +164,7 @@ internal sealed class ControlListCoordinator : IDisposable
 			ControlListKind.WiFi => "ms-settings:network-wifi",
 			ControlListKind.Bluetooth => "ms-settings:bluetooth",
 			ControlListKind.NightLight => "ms-settings:nightlight",
+			ControlListKind.AppMixer => "ms-settings:apps-volume",
 			_ => "powercfg.cpl",
 		});
 	}
@@ -196,6 +200,13 @@ internal sealed class ControlListCoordinator : IDisposable
 			RebuildRows();
 	}
 
+	internal void RefreshAppMixer()
+	{
+		if (_kind != ControlListKind.AppMixer) return;
+		if (_audio.AppVolumeEnabled) RebuildRows();
+		else Close();
+	}
+
 	private void OnPowerChanged()
 	{
 		if (_kind == ControlListKind.PowerPlans)
@@ -219,6 +230,11 @@ internal sealed class ControlListCoordinator : IDisposable
 		{
 			case ControlListKind.WiFi:
 				BuildWifiRows(list);
+				break;
+			case ControlListKind.AppMixer:
+				foreach (var app in _audio.AppVolumes)
+					list.Add((new ControlListRow(app.Name) { Audio = app }, null));
+				if (list.Count == 0) _message = GlimbarLocalization.Translate("No apps are playing audio.");
 				break;
 			case ControlListKind.Bluetooth:
 				BuildBluetoothRows(list);

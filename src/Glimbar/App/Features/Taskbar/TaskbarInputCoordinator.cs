@@ -35,6 +35,7 @@ internal sealed class TaskbarInputCoordinator
 	private readonly Action<Action> _postToMainThread;
   // These collaborators are built later in composition and only reach back into input lazily, so they attach after construction.
   private TaskbarOverlayCoordinator _taskbarOverlays = null!;
+  private AudioCoordinator _audio = null!;
   private TaskbarSceneCoordinator _taskbarScenes = null!;
   private TaskbarLayoutCoordinator _taskbarLayout = null!;
   private TaskbarFlyoutCoordinator _taskbarFlyouts = null!;
@@ -47,6 +48,8 @@ internal sealed class TaskbarInputCoordinator
   private FocusTimerCoordinator _focus = null!;
 
 	private string _lastTaskbarLaunchName = "";
+	private readonly TaskbarAppWheel _appWheel = new();
+	private int _pressedAudioId;
 	private long _lastTaskbarLaunchTicks;
 	private long _pendingTaskbarNumberKey = -1L;
 	private bool _taskbarNumberKeyWindowHooked;
@@ -69,6 +72,7 @@ internal sealed class TaskbarInputCoordinator
 
   internal void AttachCollaborators(
     TaskbarOverlayCoordinator taskbarOverlays,
+    AudioCoordinator audio,
     TaskbarSceneCoordinator taskbarScenes,
     TaskbarLayoutCoordinator taskbarLayout,
     TaskbarFlyoutCoordinator taskbarFlyouts,
@@ -81,6 +85,7 @@ internal sealed class TaskbarInputCoordinator
     FocusTimerCoordinator focus)
   {
     _taskbarOverlays = taskbarOverlays;
+    _audio = audio;
     _taskbarScenes = taskbarScenes;
     _taskbarLayout = taskbarLayout;
     _taskbarFlyouts = taskbarFlyouts;
@@ -401,6 +406,56 @@ internal sealed class TaskbarInputCoordinator
 		return kind is TaskbarSlotKind.Quick or TaskbarSlotKind.Input;
 	}
 
+	internal void HandleAppWheel(TaskbarOverlayController bar, TaskbarSlot slot, int delta)
+	{
+		var settings = _settingsStore.Current;
+		if ((!settings.AppVolumeEnabled && !settings.TaskbarWheelSwitchWindows) ||
+			TaskbarScenes.GetScene(bar) is not { } scene || (uint)slot.Index >= (uint)scene.Apps.Count) return;
+		var app = scene.Apps[slot.Index];
+		if (!app.IsRunning || app.AppKey != slot.Key) return;
+		int audioId = scene.AppAudio?.GetValueOrDefault(app.AppKey).Id ?? 0;
+		var (volume, windows) = _appWheel.Consume(app.AppKey, audioId, delta, settings.AppVolumeEnabled,
+			settings.TaskbarWheelSwitchWindows, Win32NativeApi.GetAsyncKeyState(0x10) < 0);
+		if (volume != 0)
+		{
+			_taskbarPreviews.ResetTaskbarHover(TaskbarPreviewCoordinator.BuildPreviewKey(bar, app.AppKey));
+			_audio.StepAppVolume(audioId, volume, app.AppKey);
+		}
+		if (windows == 0 || app.Windows.Count < 2) return;
+		nint foreground = Win32NativeApi.GetForegroundWindow();
+		int active = -1;
+		for (int i = 0; i < app.Windows.Count; i++)
+			if (TaskbarActivator.IsAncestorOrSelf(app.Windows[i].Handle, foreground)) { active = i; break; }
+		nint target = TaskbarAppWheel.WindowTarget(app.Windows, active, windows);
+		if (target == 0 || !ShellWin32Interop.IsWindow(target)) return;
+		_taskbarPreviews.ResetTaskbarHover(TaskbarPreviewCoordinator.BuildPreviewKey(bar, app.AppKey));
+		TaskbarActivator.ActivateWindow(target);
+	}
+
+	private bool HandleAppAudioClick(TaskbarScene scene, TaskbarPress press)
+	{
+		var slot = press.Slot;
+		int id = 0;
+		if (_audio.AppVolumeEnabled && TaskbarOverlays.ActiveOverlay is { } bar &&
+			(uint)slot.Index < (uint)scene.Apps.Count && scene.Apps[slot.Index] is { IsRunning: true } app &&
+			app.AppKey == slot.Key && scene.AppAudio?.TryGetValue(slot.Key, out var badge) == true &&
+			TaskbarOverlayRenderer.HitsAppAudio(press.SlotOnScreen, press.Point, bar.RenderScale))
+			id = badge.Id;
+		if (press.Down)
+		{
+			_pressedAudioId = id;
+			return true;
+		}
+		int pressed = _pressedAudioId;
+		_pressedAudioId = 0;
+		if (id != 0 && id == pressed)
+		{
+			_taskbarPreviews.ResetTaskbarHover();
+			_audio.ToggleAppMute(id, slot.Key);
+		}
+		return pressed != 0 || id != 0;
+	}
+
 	internal void HandleTaskbarClick(TaskbarPress press)
 	{
 		TaskbarScene? scene = ActiveTaskbarScene;
@@ -413,6 +468,8 @@ internal sealed class TaskbarInputCoordinator
 		{
 			Start.PendingLaunch = null;
 		}
+		if (slot.Kind == TaskbarSlotKind.App && press.Button == TaskbarButton.Left && HandleAppAudioClick(scene, press))
+			return;
 		if (slot.Kind == TaskbarSlotKind.Tray)
 		{
 			HandleTaskbarThumbnailClick(scene, slot.Index, press);

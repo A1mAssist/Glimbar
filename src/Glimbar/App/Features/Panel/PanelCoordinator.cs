@@ -117,9 +117,14 @@ internal sealed class PanelCoordinator
 			_display.InvalidateIsland();
 			return;
 		}
-		float sliderValue = window.Renderer.GetSliderValue(hit.Kind, x, y);
+		float sliderValue = window.Renderer.GetSliderValue(hit.Kind, x, y, hit.Index);
 		if (sliderValue < 0f)
 		{
+			return;
+		}
+		if (hit.Kind == IslandHit.AppVolumeSlider)
+		{
+			_audio.SetAppVolume(hit.Index, sliderValue);
 			return;
 		}
 		if (hit.Kind == IslandHit.MusicVolume)

@@ -47,12 +47,12 @@ public sealed partial class IslandRenderer
 		}
 	}
 
-	public float GetSliderValue(IslandHit kind, float x, float y)
+	public float GetSliderValue(IslandHit kind, float x, float y, int? index = null)
 	{
 		SKPoint point = ToPanelPoint(x, y);
 		foreach (var (hit, bounds) in _hitRegions)
 		{
-			if (hit.Kind == kind) return SliderFraction(kind, bounds, point);
+			if (hit.Kind == kind && (index == null || index == hit.Index)) return SliderFraction(kind, bounds, point);
 		}
 		return -1f;
 	}

@@ -33,6 +33,7 @@ public sealed partial class TaskbarOverlayRenderer
 	private bool _staticIslandStyle;
 	private bool _staticLightSurface;
 	private IReadOnlyList<TaskbarApp>? _staticApps;
+	private IReadOnlyDictionary<string, TaskbarAppAudio>? _staticAppAudio;
 	private IReadOnlyDictionary<string, SKImage>? _staticAppIcons;
 	private IReadOnlyList<TrayIconState>? _staticTray;
 	private TrayIconState[] _staticTrayVisual = [];
@@ -91,6 +92,7 @@ public sealed partial class TaskbarOverlayRenderer
 			_staticAccent != Theme.Accent || _staticThemeEdge != Theme.Edge || _staticEdge != Edge ||
 			_staticIslandStyle != IsIslandStyle || _staticLightSurface != _lightSurface ||
 			!ReferenceEquals(_staticApps, scene.Apps) ||
+			!ReferenceEquals(_staticAppAudio, scene.AppAudio) ||
 			!ReferenceEquals(_staticAppIcons, scene.AppIcons) || _staticQuick != scene.Quick ||
 			_staticExtras != scene.Extras || !ReferenceEquals(_staticLargeIcons, scene.LargeIcons) ||
 			_staticInput != scene.Input || _staticToasts != ToastCount || _staticFresh != FreshToast || _staticQuiet != scene.Quiet || _staticShowClockSeconds != scene.ShowClockSeconds)
@@ -226,6 +228,7 @@ public sealed partial class TaskbarOverlayRenderer
 		_staticIslandStyle = IsIslandStyle;
 		_staticLightSurface = _lightSurface;
 		_staticApps = scene.Apps;
+		_staticAppAudio = scene.AppAudio;
 		_staticAppIcons = scene.AppIcons;
 		_staticTray = scene.Tray;
 		_staticQuick = scene.Quick;

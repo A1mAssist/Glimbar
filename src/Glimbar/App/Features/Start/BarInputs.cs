@@ -19,6 +19,7 @@ internal sealed record BarInputs
 	public string? Timer { get; set; }
 	public bool TimerPaused { get; set; }
 	public VolumeSnapshot Volume { get; set; }
+	internal IReadOnlyList<AppVolume> AppVolumes { get; init; } = [];
 	public PowerSnapshot Power { get; set; }
 	public NetworkSnapshot Network { get; set; }
 	public bool AllTray { get; set; }

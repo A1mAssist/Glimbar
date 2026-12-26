@@ -71,7 +71,7 @@ internal sealed class PanelClickRouter(
 				openSettingsSection("Island", "Live activities");
 				break;
 
-			case IslandHit.MusicVolume or IslandHit.BrightnessSlider or IslandHit.VolumeSlider or IslandHit.NightLightStrength:
+			case IslandHit.MusicVolume or IslandHit.BrightnessSlider or IslandHit.VolumeSlider or IslandHit.AppVolumeSlider or IslandHit.NightLightStrength:
 				input.HandlePointerDrag(window, hit, x, y);
 				break;
 			case IslandHit.ProxyScroll:
@@ -138,7 +138,7 @@ internal sealed class PanelClickRouter(
 				break;
 			case IslandHit.ControlMore or IslandHit.ControlListRow or IslandHit.ControlListClose or IslandHit.ControlListLink
 				or IslandHit.PowerPlanChip or IslandHit.PowerModeChip or IslandHit.NightLightToggle or IslandHit.FocusToggle
-				or IslandHit.MuteToggle or IslandHit.BluetoothToggle or IslandHit.WiFiToggle:
+				or IslandHit.MuteToggle or IslandHit.AppMute or IslandHit.BluetoothToggle or IslandHit.WiFiToggle:
 				handleControlClick(hit);
 				break;
 			case IslandHit.MicToggle or IslandHit.CallOutput or IslandHit.CallInput or IslandHit.DevicePick

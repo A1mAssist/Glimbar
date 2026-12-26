@@ -6,6 +6,7 @@ using Glimbar.Core.Notifications;
 using Glimbar.App.Features.Display;
 using Glimbar.App.Runtime;
 using Glimbar.Scene;
+using Glimbar.Services.Integrations;
 
 namespace Glimbar.App.Features.Hud;
 
@@ -46,6 +47,7 @@ internal sealed class HudCoordinator : IDisposable
 	internal string Message => _hudMessage;
 
 	internal string InputBadge => _hudInputBadge;
+	internal (string Key, AppVolume App)? VolumeApp { get; private set; }
 
 	internal double VisibleUntil => _hudVisibleUntil;
 
@@ -71,13 +73,17 @@ internal sealed class HudCoordinator : IDisposable
 	internal void ShowAlert(HudKind kind, float scale, NotificationSourceKind source) =>
 		Show(kind, scale, "", "", source);
 
-	private void Show(HudKind kind, float scale, string text, string inputBadge, NotificationSourceKind? notificationSource)
+	internal void ShowAppVolume(float seconds, string key, AppVolume app) =>
+		Show(HudKind.Volume, seconds, "", "", null, (key, app));
+
+	private void Show(HudKind kind, float scale, string text, string inputBadge, NotificationSourceKind? notificationSource,
+		(string Key, AppVolume App)? volumeApp = null)
 	{
 		if (kind is not (HudKind.Volume or HudKind.Brightness))
 		{
 			scale = SettingValueCoercion.CoerceScale(scale, _settingsStore.Current.LongerNotices);
 		}
-		Interlocked.Exchange(ref _hudRequest, new HudRequest(kind, scale, text, inputBadge, notificationSource));
+		Interlocked.Exchange(ref _hudRequest, new HudRequest(kind, scale, text, inputBadge, notificationSource, volumeApp));
 		_display.InvalidateIsland();
 	}
 
@@ -96,6 +102,7 @@ internal sealed class HudCoordinator : IDisposable
 		_hudKind = request.Kind;
 		_hudMessage = request.Message;
 		_hudInputBadge = request.InputBadge;
+		VolumeApp = request.VolumeApp;
 		_hudNotificationSource = request.NotificationSource;
 		_hudVisibleUntil = _uptimeStopwatch.Elapsed.TotalSeconds + request.Seconds;
 		_redraw.Request();
@@ -162,5 +169,6 @@ internal sealed class HudCoordinator : IDisposable
 		}
 	}
 
-	private sealed record HudRequest(HudKind Kind, float Seconds, string Message, string InputBadge, NotificationSourceKind? NotificationSource);
+	private sealed record HudRequest(HudKind Kind, float Seconds, string Message, string InputBadge,
+		NotificationSourceKind? NotificationSource, (string Key, AppVolume App)? VolumeApp);
 }

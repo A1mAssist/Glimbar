@@ -43,6 +43,9 @@ internal sealed class PanelControlClickHandler(
 			case IslandHit.MuteToggle:
 				audio.QueueMuteToggle();
 				break;
+			case IslandHit.AppMute:
+				audio.ToggleAppMute(hit.Index);
+				break;
 			case IslandHit.BluetoothToggle:
 				connectivity.ToggleBluetoothPower();
 				break;

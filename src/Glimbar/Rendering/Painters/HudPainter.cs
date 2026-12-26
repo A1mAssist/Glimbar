@@ -45,7 +45,7 @@ internal sealed class HudPainter(
 				{
 					RequestAnimationFrameIfMotionEnabled("DrawVolumeHudGlyph");
 				}
-				DrawLevelHud(canvas, bounds, opacity, GlimbarIcon.Volume1, volume, _volumeGlyph);
+				DrawLevelHud(canvas, bounds, opacity, GlimbarIcon.Volume1, volume, _volumeGlyph, hud);
 				break;
 			case HudKind.Brightness:
 				float brightness = Math.Clamp(hud.Brightness.Percent, 0, 100) / 100f;
@@ -95,7 +95,7 @@ internal sealed class HudPainter(
 	}
 
 	private void DrawLevelHud(SKCanvas canvas, SKRect bounds, float opacity, GlimbarIcon icon, float target,
-		VolumeGlyphTransition? volumeGlyph = null)
+		VolumeGlyphTransition? volumeGlyph = null, in HudContent hud = default)
 	{
 		float level = float.IsNaN(_displayedLevel) || _renderingWidget || _displayedLevel == target
 			? target : EaseIndicator(_displayedLevel, target);
@@ -110,12 +110,14 @@ internal sealed class HudPainter(
 
 		if (Side is IslandSide.Left or IslandSide.Right && bounds.Height > bounds.Width)
 		{
-			DrawSideLevelHud(canvas, bounds, opacity, icon, target, level, volumeGlyph);
+			DrawSideLevelHud(canvas, bounds, opacity, icon, target, level, volumeGlyph, hud);
 			return;
 		}
 
 		float iconX = bounds.Left + (icon == GlimbarIcon.Sun ? 27f : 25f);
-		if (volumeGlyph != null)
+		if (hud.VolumeAppName != null)
+			DrawVolumeApp(canvas, hud, iconX, bounds.MidY, 22f, opacity);
+		else if (volumeGlyph != null)
 		{
 			VolumeGlyphPainter.Draw(canvas, volumeGlyph, iconX, bounds.MidY, 22f, GetForegroundColor().WithAlpha((byte)(255f * opacity)));
 		}
@@ -139,6 +141,27 @@ internal sealed class HudPainter(
 		}
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
 		DrawText(canvas, $"{LevelPercent(target)}%", labelRight, bounds.MidY + 5f, SKTextAlign.Right, _monoBodyFont, _textPaint);
+	}
+
+	private void DrawVolumeApp(SKCanvas canvas, in HudContent hud, float x, float y, float size, float opacity)
+	{
+		var rect = SKRect.Create(x - size / 2f, y - size / 2f, size, size);
+		var ink = GetForegroundColor().WithAlpha((byte)(255 * opacity));
+		if (hud.VolumeAppIcon is { } image)
+			canvas.DrawImage(image, rect, MipmapSampling, GetSolidPaintForColor(ink));
+		else
+		{
+			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(46 * opacity));
+			canvas.DrawRoundRect(rect, 6f, 6f, _fillPaint);
+			_textPaint.Color = ink;
+			string initial = hud.VolumeAppName is { Length: > 0 } name ? System.Globalization.StringInfo.GetNextTextElement(name) : "?";
+			DrawText(canvas, initial, x, y + 4f, SKTextAlign.Center, _captionFont, _textPaint);
+		}
+		if (!hud.Volume.Muted) return;
+		float badgeX = rect.Right - 1f, badgeY = rect.Bottom - 2f;
+		_fillPaint.Color = new SKColor(202, 45, 55, (byte)(255 * opacity));
+		canvas.DrawCircle(badgeX, badgeY, 7f, _fillPaint);
+		IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.VolumeX, badgeX, badgeY, 11f, SKColors.White.WithAlpha(ink.Alpha));
 	}
 
 	private static SKImage? LoadWelcomeLogo()
@@ -354,11 +377,13 @@ internal sealed class HudPainter(
 	internal static int LevelPercent(float level) => (int)MathF.Round(Math.Clamp(level, 0f, 1f) * 100f, MidpointRounding.AwayFromZero);
 
 	private void DrawSideLevelHud(SKCanvas canvas, SKRect bounds, float opacity, GlimbarIcon icon, float target, float level,
-		VolumeGlyphTransition? volumeGlyph)
+		VolumeGlyphTransition? volumeGlyph, in HudContent hud)
 	{
 		byte alpha = (byte)(255f * opacity);
 		float midX = bounds.MidX;
-		if (volumeGlyph != null)
+		if (hud.VolumeAppName != null)
+			DrawVolumeApp(canvas, hud, midX, bounds.Top + bounds.Width / 2f, 18f, opacity);
+		else if (volumeGlyph != null)
 		{
 			VolumeGlyphPainter.Draw(canvas, volumeGlyph, midX, bounds.Top + bounds.Width / 2f, 18f, GetForegroundColor().WithAlpha(alpha));
 		}

@@ -24,4 +24,7 @@ public record struct ControlsState(
 	string InputName = "",
 	MicSnapshot Mic = default,
 	int? NightLightStrength = null,
-	PowerPlanRow? Plans = null);
+	PowerPlanRow? Plans = null)
+{
+	internal bool AppMixerEnabled { get; init; }
+}

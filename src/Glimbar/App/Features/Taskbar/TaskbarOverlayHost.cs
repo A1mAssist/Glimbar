@@ -307,7 +307,10 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		};
 		overlay.SlotMouseWheel += (TaskbarPress wheelPress, int wheelDelta) =>
 		{
-			_quickSettings.HandleQuickVolumeWheel(overlay, wheelPress, wheelDelta);
+			if (wheelPress.Slot.Kind == TaskbarSlotKind.App)
+				_taskbarInput.HandleAppWheel(overlay, wheelPress.Slot, wheelDelta);
+			else
+				_quickSettings.HandleQuickVolumeWheel(overlay, wheelPress, wheelDelta);
 		};
 		overlay.DragHoverActivationRequested += (TaskbarSlot slot) =>
 		{

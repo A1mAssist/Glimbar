@@ -654,6 +654,7 @@ internal sealed class IslandRuntimeComposition
 			cardRecorder);
     taskbarInput.AttachCollaborators(
       _taskbarOverlays,
+      audio,
       _taskbarScenes,
       _taskbarLayout,
       taskbarFlyouts,

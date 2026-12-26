@@ -226,5 +226,5 @@ internal sealed class PanelSnapshotCoordinator
 		InputName: _audio.InputName,
 		Mic: _audio.MicSnapshot,
 		NightLightStrength: _quickSettings.NightLightStrength,
-		Plans: _power.SelectedPlanRow);
+		Plans: _power.SelectedPlanRow) { AppMixerEnabled = _audio.AppVolumeEnabled };
 }

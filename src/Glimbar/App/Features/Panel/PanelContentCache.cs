@@ -193,6 +193,7 @@ internal sealed class PanelContentCache
 				ControlListKind.WiFi => "Wi-Fi",
 				ControlListKind.Bluetooth => "Bluetooth",
 				ControlListKind.NightLight => "Night light",
+				ControlListKind.AppMixer => "App mixer",
 				_ => "Power plan",
 			});
 			_panelControlListLink = GlimbarLocalization.Translate("Windows settings");

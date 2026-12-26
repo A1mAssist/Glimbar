@@ -157,6 +157,7 @@ internal sealed class TaskbarSceneCoordinator
 			previous.Pins == pins && previous.Minute == clockBucket && previous.Music == media.HasSession &&
 			previous.Playing == media.IsPlaying && previous.Artwork == _media.ArtworkVersion &&
 			previous.Timer == timer && previous.TimerPaused == timerPaused && previous.Volume == volume && previous.Power == power &&
+			ReferenceEquals(previous.AppVolumes, _audio.AppBadgeSources) &&
 			previous.Network == network && previous.AllTray == allTray &&
 			previous.Keyboard == keyboard &&
 			previous.ShowLaunchpad == showLaunchpad &&
@@ -175,6 +176,7 @@ internal sealed class TaskbarSceneCoordinator
 			isMicrosoftPinyin: keyboard.IsMicrosoftPinyin, showInputRegion: keyboard.ShowInputRegion, timerPaused: timerPaused)
 		{
 			AppOrder = settings.TaskbarAppOrder,
+			AppVolumes = _audio.AppBadgeSources,
 			TrayOrder = settings.TaskbarTrayOrder,
 			TrayVisibility = settings.TaskbarTrayVisibility,
 			ShowLaunchpad = showLaunchpad
@@ -210,6 +212,11 @@ internal sealed class TaskbarSceneCoordinator
 	internal TaskbarScene BuildTaskbarScene(BarInputs inputs)
 	{
 		var shell = inputs.Shell;
+		var appAudio = inputs.AppVolumes.Count == 0 ? null :
+			Inputs is { } last && PrimaryScene != null && ReferenceEquals(last.AppVolumes, inputs.AppVolumes) &&
+			ReferenceEquals(last.Shell.Running, shell.Running) && ReferenceEquals(last.Pins, inputs.Pins)
+				? PrimaryScene.AppAudio : TaskbarAppAudio.Match(inputs.AppVolumes, shell.Running,
+					_taskbarLayout.GetStartMenuLaunchMap(inputs.Pins, shell));
 		var apps = PrimaryScene is { } previous && CanReuseTaskbarApps(Inputs, inputs)
 			? previous.Apps : BuildAppsForMonitor(inputs, null);
 		var quick = new QuickStatus(inputs.Network, inputs.Volume.Level, inputs.Volume.Muted,
@@ -221,7 +228,7 @@ internal sealed class TaskbarSceneCoordinator
 			inputs.AllTray == old.AllTray ? PrimaryScene.Tray :
 			TaskbarLayoutCoordinator.ArrangeTrayIcons(shell.Tray, inputs.AllTray, inputs.TrayOrder, inputs.TrayVisibility);
 		if (PrimaryScene is { } scene && Inputs is { } prior && ReferenceEquals(shell, prior.Shell) && inputs.Keyboard == prior.Keyboard)
-			return scene with { Apps = apps, Tray = tray, Quick = quick, Extras = extras, Now = DateTime.Now,
+			return scene with { Apps = apps, AppAudio = appAudio, Tray = tray, Quick = quick, Extras = extras, Now = DateTime.Now,
 				ShowClockSeconds = inputs.ShowClockSeconds, ShowLaunchpad = inputs.ShowLaunchpad, Quiet = inputs.Quiet };
 		LanguageTag.LanguageTagValue? language = inputs.InputKeyboard == 0 ? null
 			: LanguageTag.FromLanguageId(inputs.InputKeyboard, inputs.ChineseInputMode, inputs.IsMicrosoftPinyin);
@@ -231,7 +238,7 @@ internal sealed class TaskbarSceneCoordinator
 			language = tag with { Region = "" };
 		return new TaskbarScene(apps, shell.AppIcons, tray, quick, extras, DateTime.Now, shell.IsIconLoading,
 			shell.GetWindowBadge, shell.LargeIcons, shell.GetAppBadge, language, inputs.Quiet)
-		{ ShowClockSeconds = inputs.ShowClockSeconds, ShowLaunchpad = inputs.ShowLaunchpad };
+		{ AppAudio = appAudio, ShowClockSeconds = inputs.ShowClockSeconds, ShowLaunchpad = inputs.ShowLaunchpad };
 	}
 
 	internal List<TaskbarApp> BuildAppsForMonitor(BarInputs inputs, TaskbarOverlayController? bar)

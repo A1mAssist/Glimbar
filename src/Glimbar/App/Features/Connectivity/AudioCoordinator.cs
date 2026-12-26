@@ -39,6 +39,7 @@ internal sealed class AudioCoordinator : IDisposable
 	private LiveActivityCoordinator _activity = null!;
 	private RedrawRequest _redraw = null!;
 	private readonly AudioOutputService _audioOutputService = new();
+	private readonly AppVolumeMixer _appMixer;
 	private readonly VolumeFlyoutHider _volumeFlyoutHider = new();
 	private readonly AudioSessionMonitor _audioSessionMonitor = new();
 	private readonly MicrophoneTest _microphoneTest = new();
@@ -81,6 +82,10 @@ internal sealed class AudioCoordinator : IDisposable
 		_panelState = panelState;
     _privacyConsent = privacyConsent;
 		_hudSeconds = hudSeconds;
+		_appMixer = new AppVolumeMixer(apps => _post(() =>
+		{
+			if (!_disposed && _settingsStore.Current.AppVolumeEnabled) UpdateAppVolumes(apps);
+		}));
 	}
 
 	internal void AttachCollaborators(
@@ -96,6 +101,9 @@ internal sealed class AudioCoordinator : IDisposable
 	}
 
 	internal VolumeSnapshot VolumeSnapshot => _audioOutputService.VolumeSnapshot;
+	internal IReadOnlyList<AppVolume> AppVolumes { get; private set; } = [];
+	internal IReadOnlyList<AppVolume> AppBadgeSources { get; private set; } = [];
+	internal bool AppVolumeEnabled => _settingsStore.Current.AppVolumeEnabled;
 	internal bool CallPreview => _callPreview;
 	internal DevicePickerState Picker => _devicePickerState;
 	internal string OutputName => _audioOutputName;
@@ -120,6 +128,16 @@ internal sealed class AudioCoordinator : IDisposable
 		_audioOutputService.EndpointsChanged += OnEndpointsChanged;
 		_audioOutputService.SetAutoSwitchHeadphones(_settingsStore.Current.AutoSwitchHeadphones);
 		_audioOutputService.StartMonitoring();
+		_appMixer.SetEnabled(AppVolumeEnabled);
+	}
+
+	internal void ResumeMonitoring()
+	{
+		if (_disposed) return;
+		if (_outputStarted) _audioOutputService.ResumeMonitoring();
+		_appMixer.Rebind();
+		if (_sessionStarted) _audioSessionMonitor.RequestDeviceRebind();
+		_nextAudioRefreshAt = 0;
 	}
 
 	internal void StartSessionMonitoring()
@@ -135,6 +153,30 @@ internal sealed class AudioCoordinator : IDisposable
 	}
 
 	internal void QueueVolumeChange(float level, bool unmute = false) => _audioOutputService.QueueVolumeChange(level, unmute);
+
+	internal void SetAppVolume(int id, float level) => _appMixer.SetLevel(id, level);
+
+	internal void StepAppVolume(int id, int steps, string appKey) =>
+		_appMixer.Step(id, steps, app => ShowAppVolume(appKey, app));
+
+	internal void ToggleAppMute(int id, string? appKey = null) =>
+		_appMixer.ToggleMute(id, appKey == null ? null : app => ShowAppVolume(appKey, app));
+
+	private void UpdateAppVolumes(IReadOnlyList<AppVolume> apps)
+	{
+		AppVolumes = apps;
+		_controlList.RefreshAppMixer();
+		// Level-only changes affect the mixer and HUD, not the taskbar's static frame.
+		if (AppVolume.SameBadges(AppBadgeSources, apps)) return;
+		AppBadgeSources = apps;
+		_invalidateIsland();
+	}
+
+	private void ShowAppVolume(string appKey, AppVolume app) => _post(() =>
+	{
+		if (!_disposed && AppVolumeEnabled && _settingsStore.Current.ShowVolumeHud)
+			_hud.ShowAppVolume(_hudSeconds, appKey, app);
+	});
 
 	internal void QueueDefaultDeviceRefresh() => _audioOutputService.QueueDefaultDeviceRefresh();
 	internal void QueueMuteToggle() => _audioOutputService.QueueMuteToggle();
@@ -225,6 +267,11 @@ internal sealed class AudioCoordinator : IDisposable
 	{
 		if (_outputStarted && previous?.AutoSwitchHeadphones != settings.AutoSwitchHeadphones)
 			_audioOutputService.SetAutoSwitchHeadphones(settings.AutoSwitchHeadphones);
+		if (_outputStarted && settings.AppVolumeEnabled != previous?.AppVolumeEnabled)
+		{
+			_appMixer.SetEnabled(settings.AppVolumeEnabled);
+			if (!settings.AppVolumeEnabled) UpdateAppVolumes([]);
+		}
 		if (previous is null || settings.ReplaceVolumeFlyout == previous.ReplaceVolumeFlyout) return;
 		if (settings.ReplaceVolumeFlyout) _volumeFlyoutHider.TryEnableHiding();
 		else _volumeFlyoutHider.DisableAndRestoreFlyouts();
@@ -301,6 +348,7 @@ internal sealed class AudioCoordinator : IDisposable
 	private void OnEndpointsChanged() => _post(() =>
 	{
 		if (_disposed) return;
+		_appMixer.Rebind();
 		_nextAudioRefreshAt = 0;
 		_controlList.RefreshBluetoothAudio();
 	});
@@ -498,6 +546,7 @@ internal sealed class AudioCoordinator : IDisposable
 		_volumeKeyHook = null;
 		_volumeFlyoutHider.Dispose();
 		_audioSessionMonitor.Dispose();
+		_appMixer.Dispose();
 		_audioOutputService.Dispose();
 		_microphoneTest.Dispose();
 	}

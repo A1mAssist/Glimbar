@@ -2,6 +2,8 @@ using System;
 using Glimbar.Core.Common;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
+using Glimbar.Rendering;
+using Glimbar.Scene;
 using SkiaSharp;
 
 namespace Glimbar.Shell.Taskbar;
@@ -52,7 +54,29 @@ public sealed partial class TaskbarOverlayRenderer
 		if (app.IsRunning)
 		{
 			DrawRunningIndicator(canvas, bounds, app, attentionPulse);
+			if (scene.AppAudio?.TryGetValue(app.AppKey, out var badge) == true)
+				DrawAppAudio(canvas, bounds, badge.Muted, scale);
 		}
+	}
+
+	private const float AudioInset = 10f;
+
+	internal static bool HitsAppAudio(SKRectI slot, SKPointI point, float scale) => slot.Contains(point.X, point.Y) &&
+		point.X - slot.Left < AudioInset * 2 * scale && point.Y - slot.Top < AudioInset * 2 * scale;
+
+	private void DrawAppAudio(SKCanvas canvas, SKRect bounds, bool muted, float scale)
+	{
+		// Anchor to the upright slot rather than the animated icon so the target stays under the pointer.
+		if (IsVertical && scale > 1f)
+		{
+			float lift = DockLift * (scale - 1f) / 2f;
+			bounds.Offset(Edge == IslandSide.Left ? -lift : lift, -lift);
+		}
+		float x = bounds.Left + AudioInset, y = bounds.Top + AudioInset;
+		canvas.DrawCircle(x, y, 8.5f, Fill(BadgeSurface));
+		DrawBadgeRing(canvas, SKRect.Create(x - 8.5f, y - 8.5f, 17f, 17f), 8.5f);
+		IconPainter.DrawCenteredIcon(canvas, muted ? GlimbarIcon.VolumeX : GlimbarIcon.Volume, x, y, 13f,
+			muted ? (_lightSurface ? new SKColor(183, 38, 42) : new SKColor(255, 129, 122)) : BadgeForeground);
 	}
 
 	private void DrawAppIcon(SKCanvas canvas, SKRect bounds, TaskbarApp app, TaskbarScene scene, bool enlarged, bool flashing)

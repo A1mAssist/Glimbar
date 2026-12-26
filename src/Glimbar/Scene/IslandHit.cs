@@ -134,4 +134,6 @@ public enum IslandHit
 	ActivityHide,
 	ActivityRestore,
 	ShelfPin,
+	AppVolumeSlider,
+	AppMute
 }

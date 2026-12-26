@@ -190,6 +190,11 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText TaskbarNumberKeys = new("Win+number switches taskbar apps",
 			"Open pinned taskbar apps with Win+1 to Win+0.",
 			"Turn this off if another app uses these keys; they then behave as before.");
+		public static readonly SettingText AppVolume = new("Per-app volume",
+			"Scroll over a taskbar app to adjust its volume. Click its speaker to mute or unmute.",
+			"In Controls, use the arrow on the mute tile to open the app mixer.");
+		public static readonly SettingText WheelSwitchWindows = new("Scroll to switch windows",
+			"Scroll over a taskbar app to cycle through its windows. With per-app volume on, hold Shift while scrolling.");
 		public static readonly SettingText TaskbarStyle = new("Style",
 			"Choose a bottom Notch or a floating Island taskbar.");
 		public static readonly SettingText TaskbarScale = new("Taskbar scale",

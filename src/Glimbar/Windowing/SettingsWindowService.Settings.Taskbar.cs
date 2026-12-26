@@ -77,6 +77,10 @@ internal sealed partial class SettingsWindowService
 				Current.TaskbarPreviews, Toggle((state, enabled) => state with { TaskbarPreviews = enabled }));
 			var numberKeys = BuildToggleRow(Labels.TaskbarNumberKeys,
 				Current.TaskbarNumberKeys, Toggle((state, enabled) => state with { TaskbarNumberKeys = enabled }));
+			var appVolume = BuildToggleRow(Labels.AppVolume,
+				Current.AppVolumeEnabled, Toggle((state, enabled) => state with { AppVolumeEnabled = enabled }));
+			var wheelSwitch = BuildToggleRow(Labels.WheelSwitchWindows,
+				Current.TaskbarWheelSwitchWindows, Toggle((state, enabled) => state with { TaskbarWheelSwitchWindows = enabled }));
 			var style = BuildOptionRow(Labels.TaskbarStyle,
 				[("notch", "Notch"), ("island", "Island")], Current.TaskbarStyle == "island" ? "island" : "notch",
 				choice => Update(current => current with { TaskbarStyle = choice }));
@@ -134,6 +138,7 @@ internal sealed partial class SettingsWindowService
 					SetSettingHelp(row, available ? null : dependency);
 				}
 				Apply(numberKeys, customTaskbarEnabled);
+				Apply(wheelSwitch, customTaskbarEnabled);
 				Apply(keyboardLanguage, customTaskbarEnabled);
 				Apply(taskbarMediaControls, customTaskbarEnabled);
 				Apply(taskbarFocusTimer, customTaskbarEnabled);
@@ -189,7 +194,7 @@ internal sealed partial class SettingsWindowService
 			taskbar.Children.Add(CreateSectionHeading("Size and auto-hide"));
 			taskbar.Children.Add(displayLayout);
 			taskbar.Children.Add(CreateSectionHeading("Dock and previews"));
-			taskbar.Children.Add(BuildSettingsSection(dockEffect, dockTray, dockSize, windowPreviews, numberKeys));
+			taskbar.Children.Add(BuildSettingsSection(dockEffect, dockTray, dockSize, windowPreviews, numberKeys, appVolume, wheelSwitch));
 			taskbar.Children.Add(CreateSectionHeading("System tray"));
 			taskbar.Children.Add(systemTray);
 			taskbar.Children.Add(CreateSectionHeading("Windows' taskbar"));

@@ -900,11 +900,14 @@ internal sealed class FrameLoopCoordinator
 		string message = _hud.Kind is HudKind.Charging or HudKind.Unplugged or HudKind.LowBattery
 			? _power.BatteryDetail : _hud.Message;
 		var notices = _notifications.HudNotices;
-		return new HudContent(_hud.Kind, _audio.VolumeSnapshot, _power.Snapshot,
+		var volumeApp = _hud.VolumeApp;
+		return new HudContent(_hud.Kind, volumeApp?.App.Volume ?? _audio.VolumeSnapshot, _power.Snapshot,
 			_displayBrightnessController.Snapshot, _connectivity.ConnectedBluetoothDevice, notices.Current, message,
 			_clipboard.ScreenColour, _quickSettings.LastLockChange, notices.Index, notices.Count)
 		{
-			InputBadge = _hud.InputBadge
+			InputBadge = _hud.InputBadge,
+			VolumeAppName = volumeApp?.App.Name,
+			VolumeAppIcon = volumeApp is { } app ? _taskbarOverlays.ShellHost?.ShellState.AppIcons.GetValueOrDefault(app.Key) : null
 		};
 	}
 }

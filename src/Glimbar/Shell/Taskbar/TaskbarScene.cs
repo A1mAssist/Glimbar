@@ -9,6 +9,7 @@ namespace Glimbar.Shell.Taskbar;
 public sealed record TaskbarScene
 {
 	public IReadOnlyList<TaskbarApp> Apps { get; set; }
+	internal IReadOnlyDictionary<string, TaskbarAppAudio>? AppAudio { get; init; }
 
 	public IReadOnlyDictionary<string, SKImage> AppIcons { get; set; }
 

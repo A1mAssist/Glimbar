@@ -128,7 +128,7 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 			case ControlTile.Mute:
 				DrawControlToggleTile(canvas, rect, GlimbarLocalization.Translate("Mute"), GlimbarLocalization.Translate(state.Volume.Muted ? "Muted" : "Sound on"),
 					state.Volume.Muted ? GlimbarIcon.VolumeX : GlimbarIcon.Volume, _removeRed, state.Volume.Muted, true, IslandHit.MuteToggle, opacity, pointer,
-					volumeGlyph: _volumeGlyph);
+					state.AppMixerEnabled ? ControlListKind.AppMixer : ControlListKind.None, _volumeGlyph);
 				break;
 			case ControlTile.Battery:
 				DrawPowerStatus(canvas, rect, state, opacity);
@@ -264,7 +264,7 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 		GlimbarLocalization.Translate(!isAvailable ? "Not here" : isOn ? "On" : "Off");
 
 	private void DrawHorizontalSlider(SKCanvas canvas, IslandHit hit, float left, float right, float centerY,
-		float value, bool isEnabled, float opacity, bool dimmed = false)
+		float value, bool isEnabled, float opacity, bool dimmed = false, int index = 0)
 	{
 		float intensity = !isEnabled ? 0.35f : dimmed ? 0.45f : 1f;
 		SKRect bounds = new(left, centerY - 2.5f, right, centerY + 2.5f);
@@ -282,7 +282,7 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 		_fillPaint.Color = GetForegroundColor().WithAlpha(alpha);
 		canvas.DrawCircle(thumbX, centerY, 7f, _fillPaint);
 		if (isEnabled)
-			RegisterHit(hit, new SKRect(left - 7f, centerY - 14f, right + 7f, centerY + 14f));
+			RegisterHit(hit, new SKRect(left - 7f, centerY - 14f, right + 7f, centerY + 14f), index);
 	}
 
 	private void DrawVolumeStatusIcon(SKCanvas canvas, float left, float y, bool muted, float level, float opacity)
@@ -550,6 +550,14 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 			if (rowBounds.Bottom <= viewport.Top || rowBounds.Top >= viewport.Bottom)
 				continue;
 			SKRect visible = SKRect.Intersect(rowBounds, viewport);
+			if (list.Rows[index].Audio is { } audio)
+			{
+				int first = HitRegionCount;
+				RegisterHit(IslandHit.ControlListRow, visible, index);
+				DrawAppMixerRow(canvas, rowBounds, audio, pointer, opacity);
+				ClipHitRegions(first, visible);
+				continue;
+			}
 			bool enabled = list.Kind != ControlListKind.Bluetooth || !list.Rows[index].Busy;
 			DrawControlListRow(canvas, rowBounds, list, index, enabled && IsPointInRect(pointer, visible), opacity);
 			if (enabled) RegisterHit(IslandHit.ControlListRow, visible, index);
@@ -561,6 +569,29 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 			_fillPaint.Color = GetContrastColor().WithAlpha((byte)(80f * opacity));
 			canvas.DrawRoundRect(SKRect.Create(viewport.Right - 3f, viewport.Top + thumb.Start, 3f, thumb.Length), 1.5f, 1.5f, _fillPaint);
 		}
+	}
+
+	private void DrawAppMixerRow(SKCanvas canvas, SKRect bounds, AppVolume app, SKPoint? pointer, float opacity)
+	{
+		var mute = SKRect.Create(bounds.Left, bounds.Top, 30f, bounds.Height);
+		float hover = GetHitAlpha(IslandHit.AppMute, IsPointInRect(pointer, mute), app.Id);
+		_fillPaint.Color = GetContrastColor().WithAlpha((byte)(18f * opacity));
+		DrawRoundRect(canvas, bounds, ScaleByPanelFactor(9f), _fillPaint);
+		DrawHoverHighlight(canvas, SKRect.Inflate(mute, -2f, -2f), 8f, hover, opacity);
+		var volume = app.Volume;
+		IconPainter.DrawCenteredIcon(canvas, volume.Muted ? GlimbarIcon.VolumeX : GlimbarIcon.Volume,
+			mute.MidX, mute.MidY, 15f, (volume.Muted ? _removeRed : GetForegroundColor()).WithAlpha((byte)(240f * opacity)));
+		RegisterHit(IslandHit.AppMute, mute, app.Id);
+
+		float left = bounds.Left + bounds.Width * 0.48f;
+		float right = bounds.Right - MeasureTextWidth(_monoCaptionFont, "100%") - 21f;
+		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(230f * opacity));
+		DrawText(canvas, EllipsizeText(app.Name, _captionFont, left - mute.Right - 12f), mute.Right,
+			bounds.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
+		DrawText(canvas, $"{HudPainter.LevelPercent(volume.Level)}%", bounds.Right - 8f,
+			bounds.MidY + 4f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
+		DrawHorizontalSlider(canvas, IslandHit.AppVolumeSlider, left, right, bounds.MidY,
+			volume.Level, true, opacity, volume.Muted, app.Id);
 	}
 
 	private void DrawControlListRow(SKCanvas canvas, SKRect bounds, ControlListState list, int index, bool hovered, float opacity)

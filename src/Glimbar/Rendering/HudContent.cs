@@ -11,6 +11,8 @@ public record struct HudContent(HudKind kind, VolumeSnapshot volume, PowerSnapsh
 	public HudKind Kind { get; set; } = kind;
 
 	public VolumeSnapshot Volume { get; set; } = volume;
+	internal string? VolumeAppName { get; init; }
+	internal SkiaSharp.SKImage? VolumeAppIcon { get; init; }
 
 	public PowerSnapshot Power { get; set; } = power;
 
