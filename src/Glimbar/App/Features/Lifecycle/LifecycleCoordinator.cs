@@ -357,6 +357,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 	{
 		_audio.StartOutputMonitoring();
 		_power.StartMonitoring();
+		_power.Resumed += OnDevicesResumed;
 		_displayBrightnessController.BrightnessChanged += () =>
 		{
 			PostToMainThread(() =>
@@ -372,6 +373,13 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_brightnessKeyHook = new BrightnessKeyHook(OnBrightnessKey);
 		_connectivity.StartMonitoring();
 	}
+
+	private void OnDevicesResumed() => PostToMainThread(() =>
+	{
+		_display.ScheduleResume();
+		_audio.ResumeMonitoring();
+		_connectivity.ResumeMonitoring();
+	});
 
 	private void OnBrightnessKey(bool increase) =>
 		PostToMainThread(() =>
@@ -487,6 +495,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_settingsStore.Dispose(); _windowServices.Dispose();
 		SystemEvents.UserPreferenceChanged -= HandleUserPreferenceChanged;
 		_backgroundServices.Dispose();
+		_power.Resumed -= OnDevicesResumed;
 		_controlList.Dispose();
 		_connectivity.Dispose();
 		_power.Dispose();

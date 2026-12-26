@@ -48,7 +48,6 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 	public event Action<string, PixelPoint, bool>? TrayDragEnded;
 	public event Action<TaskbarSlot>? UnpinRequested;
 	public event Action<IReadOnlyList<string>, int>? FilesDropped;
-	public event Action? DisplayChanged;
 
 	public string FrameTimings => _renderer.DescribeFrameTimings();
 	public OverlayWindow Window => _overlayWindow;
@@ -105,7 +104,6 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 		_overlayWindow.RightClicked += HandleRightClick;
 		_overlayWindow.MouseWheel += HandleMouseWheel;
 		_overlayWindow.UseMouseWheelHook = true;
-		_overlayWindow.DisplayChanged += RaiseDisplayChanged;
 
 		_appBar = new TaskbarAppBar(_overlayWindow.Handle);
 		_overlayWindow.SetAppBarMessageId(_appBar.CallbackMessageId);
@@ -160,8 +158,6 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 		if (scene != null) ApplyArrangement(_taskbarRenderer.BuildArrangement(scene));
 		NeedsRedraw = true;
 	}
-
-	private void RaiseDisplayChanged() => DisplayChanged?.Invoke();
 
 	public void Dispose()
 	{

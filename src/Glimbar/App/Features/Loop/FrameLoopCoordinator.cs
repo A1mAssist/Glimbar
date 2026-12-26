@@ -233,8 +233,8 @@ internal sealed class FrameLoopCoordinator
 	{
 		_graphicsRecovery.HookGraphicsDeviceStall();
 		_memory.HookRendererMemoryDump();
-		foreach (IslandWindow window in _islandWindows)
-			window.ForegroundWatcher.ForegroundChanged += InvalidateMaintenanceFromForeground;
+		// Every monitor receives the same foreground WinEvent. The primary HWND survives layout changes.
+		_islandWindows[0].ForegroundWatcher.ForegroundChanged += InvalidateMaintenanceFromForeground;
 
 		long previousFrame = Stopwatch.GetTimestamp();
 		LoopDiagnosticsTracker diagnostics = _performance.StartLoopDiagnostics(_uptimeStopwatch.Elapsed.TotalSeconds);
@@ -578,8 +578,8 @@ internal sealed class FrameLoopCoordinator
 
 	private void InvalidateMaintenanceFromForeground()
 	{
+		// Foreground changes also raise TopmostOrderChanged, which wakes the shared loop once.
 		_maintenanceDirty = true;
-		_islandWindows[0].Overlay.PostWakeMessage();
 	}
 
 	internal nint GetLoopForeignForegroundWindow()

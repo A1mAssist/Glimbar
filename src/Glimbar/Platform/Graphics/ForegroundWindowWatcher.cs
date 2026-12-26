@@ -32,10 +32,12 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 	};
 
 	private readonly Win32NativeApi.WinEventProc _winEventProc;
+	private readonly ForegroundWindowWatcher? _eventSource;
+	private event Action<uint>? SecondaryWindowEvent;
 
 	private string _occlusionDescription = "";
 
-	private readonly nint[] _winEventHooks;
+	private nint[] _winEventHooks = [];
 
 	private readonly Lock _gate = new Lock();
 
@@ -223,17 +225,14 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 		return Volatile.Read(in _pendingCallbacks) <= 0;
 	}
 
-	public ForegroundWindowWatcher()
+	public ForegroundWindowWatcher(ForegroundWindowWatcher? eventSource = null)
 	{
 		_winEventProc = OnWinEvent;
 		_debounceTimer = new Timer(OnDebounceTick, null, -1, -1);
-		_winEventHooks = new nint[4]
-		{
-			HookWinEvent(3u, 3u),
-			HookWinEvent(11u, 11u),
-			HookWinEvent(22u, 23u),
-			HookWinEvent(0x8002u, 0x8004u)
-		};
+		// WinEvent hooks are global. Keep the four hooks on the primary window's thread,
+		// but calculate occlusion and settle it independently for each monitor.
+		_eventSource = eventSource;
+		if (eventSource != null) eventSource.SecondaryWindowEvent += DispatchWindowEvent;
 	}
 
 	private nint HookWinEvent(uint eventMin, uint eventMax)
@@ -254,6 +253,11 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 	{
 		using (_gate.EnterScope())
 		{
+			if (_eventSource == null && _winEventHooks.Length == 0)
+			{
+				_winEventHooks = [HookWinEvent(3u, 3u), HookWinEvent(11u, 11u),
+					HookWinEvent(22u, 23u), HookWinEvent(0x8002u, 0x8004u)];
+			}
 			_taskbarBounds = watchedBounds;
 			_watchedHwnd = hwnd;
 			_primaryMonitor = Win32NativeApi.MonitorFromPoint(new PixelPoint
@@ -284,20 +288,33 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 				if (timestamp - _lastOrderEventTicks < _eventCoalesceTicks)
 					return;
 				_lastOrderEventTicks = timestamp;
-				TopmostOrderChanged?.Invoke();
-				return;
 			}
-			if (eventId == 3)
-				ForegroundChanged?.Invoke();
-			RefreshOcclusion(false);
-			ScheduleForegroundRefresh();
-			if (eventId is 3 or 11 or 22 or 23)
-				TopmostOrderChanged?.Invoke();
+			DispatchWindowEvent(eventId);
 		}
 		catch (Exception exception)
 		{
 			PlatformLog.Log($"Foreground watch, event 0x{eventId:X4}: {exception}");
 		}
+	}
+
+	internal void DispatchWindowEvent(uint eventId)
+	{
+		try
+		{
+			if (IsWindowChangeEvent(eventId))
+			{
+				if (eventId == 3) ForegroundChanged?.Invoke();
+				RefreshOcclusion(false);
+				ScheduleForegroundRefresh();
+			}
+			TopmostOrderChanged?.Invoke();
+		}
+		catch (Exception exception)
+		{
+			// One monitor going away must not prevent the others from getting the event.
+			PlatformLog.Log($"Foreground watch, event 0x{eventId:X4}: {exception}");
+		}
+		SecondaryWindowEvent?.Invoke(eventId);
 	}
 
 	private void ScheduleForegroundRefresh()
@@ -931,6 +948,7 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 
 	public void Dispose()
 	{
+		if (_eventSource != null) _eventSource.SecondaryWindowEvent -= DispatchWindowEvent;
 		foreach (nint hook in _winEventHooks)
 		{
 			if (hook != 0)

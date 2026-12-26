@@ -40,6 +40,11 @@ internal sealed class PowerCoordinator : IDisposable
 	private bool _disposed;
 
 	internal event Action? Changed;
+	internal event Action? Resumed
+	{
+		add => _powerStatusMonitor.Resumed += value;
+		remove => _powerStatusMonitor.Resumed -= value;
+	}
 
 	internal PowerCoordinator(
 		RuntimeSettingsStore settingsStore,

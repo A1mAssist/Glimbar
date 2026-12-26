@@ -46,6 +46,7 @@ public sealed class PowerStatusMonitor : IDisposable
 	public PowerSnapshot Snapshot { get; private set; }
 
 	public event Action<PowerEvent>? PowerChanged;
+	public event Action? Resumed;
 
 	private readonly object _gate = new object();
 
@@ -87,6 +88,8 @@ public sealed class PowerStatusMonitor : IDisposable
 			return;
 		try
 		{
+			// ResumeSuspend may follow the automatic broadcast on the same wake.
+			if (reason == PbtApmResumeAutomatic) Resumed?.Invoke();
 			RefreshStatus();
 		}
 		catch (Exception exception)

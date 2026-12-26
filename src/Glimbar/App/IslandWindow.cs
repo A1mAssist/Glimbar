@@ -27,7 +27,7 @@ internal sealed partial class IslandWindow : IDisposable
 		FramePacingEnabled = true,
 		SkipBusyFrames = true
 	};
-	public ForegroundWindowWatcher ForegroundWatcher { get; } = new();
+	public ForegroundWindowWatcher ForegroundWatcher { get; }
 	public CardPanelController PanelController { get; }
 	public IslandRenderer Renderer { get; }
 	public ScrollPhysics ScrollPhysics { get; } = new();
@@ -73,15 +73,16 @@ internal sealed partial class IslandWindow : IDisposable
 		NeedsRedraw = true;
 	}
 
-	public IslandWindow(IslandMetrics metrics, MonitorInfo monitor, bool isPrimary)
+	public IslandWindow(IslandMetrics metrics, MonitorInfo monitor, bool isPrimary, ForegroundWindowWatcher? primaryEvents = null)
 	{
 		_metrics = metrics;
 		Monitor = monitor;
 		IsPrimary = isPrimary;
 		PanelController = new CardPanelController(metrics);
 		Renderer = new IslandRenderer(metrics);
+		ForegroundWatcher = new ForegroundWindowWatcher(primaryEvents);
 		_hover.OpenRequested += ApplyOpenState;
-		Overlay.QuitOnDestroy = isPrimary;
+		Overlay.QuitOnDestroy = IsPrimary;
 	}
 
 	public void Initialize(AppSettings settings)
@@ -91,7 +92,6 @@ internal sealed partial class IslandWindow : IDisposable
 		if (IsPrimary)
 			Overlay.SetGlobalMouseInput(true);
 		_windowControls.Attach(Overlay.Handle, () => Overlay.PostWakeMessage());
-		ForegroundWatcher.ForegroundChanged += _windowControls.RequestScan;
 		ForegroundWatcher.TopmostOrderChanged += _windowControls.RequestScan;
 		ForegroundWatcher.TopmostOrderChanged += RequestTopmostCheck;
 		BindPointerEvents();
@@ -109,7 +109,8 @@ internal sealed partial class IslandWindow : IDisposable
 	public void RequestTopmostCheck()
 	{
 		_topmostCheckRequested = true;
-		Overlay.PostWakeMessage();
+		// Every island receives this order change on the same window thread.
+		if (IsPrimary) Overlay.PostWakeMessage();
 	}
 
 	public bool ConsumeTopmostCheckRequest()

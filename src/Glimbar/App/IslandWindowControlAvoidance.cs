@@ -43,10 +43,18 @@ internal sealed class IslandWindowControlAvoidance : IDisposable
 	{
 		lock (_lifecycle)
 		{
-			if (_disposed || _thread != null)
+			if (_disposed || _wakeLoop != null)
 				return;
 			_overlay = overlay;
 			_wakeLoop = wakeLoop;
+		}
+	}
+
+	private void StartWorker()
+	{
+		lock (_lifecycle)
+		{
+			if (_disposed || _thread != null) return;
 			_thread = new Thread(Run)
 			{
 				IsBackground = true,
@@ -68,16 +76,14 @@ internal sealed class IslandWindowControlAvoidance : IDisposable
 		if (_disposed || _active == active)
 			return;
 		_active = active;
-		if (!active)
-			UpdateSnapshot(Array.Empty<PixelRect>());
-		else
-			RequestScan();
+		if (active) StartWorker();
+		else UpdateSnapshot(Array.Empty<PixelRect>());
 		_wake.Set();
 	}
 
 	public void RequestScan()
 	{
-		if (_disposed)
+		if (!_active || _disposed)
 			return;
 		try
 		{
@@ -92,9 +98,10 @@ internal sealed class IslandWindowControlAvoidance : IDisposable
 	{
 		try
 		{
+			WaitHandle[] signals = [_wake, _stop];
 			while (!_disposed)
 			{
-				int signaled = WaitHandle.WaitAny([_wake, _stop], 1200);
+				int signaled = WaitHandle.WaitAny(signals, _active ? 1200 : Timeout.Infinite);
 				if (_disposed || signaled == 1)
 					break;
 				if (!_active)

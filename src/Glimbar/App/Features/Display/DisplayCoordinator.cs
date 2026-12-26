@@ -79,11 +79,10 @@ internal sealed class DisplayCoordinator
 	private double _nextChromaPauseCheckAt;
 	private bool _chromaPaused;
 
-	private bool _displayRebuildPending;
-	private double _displayRebuildAt;
+	private readonly DisplayRecovery _displayRecovery = new();
+	private readonly Dictionary<IslandWindow, string> _secondaryDisplays = new();
 	private double _displayRetryDelay;
 	private int _displayRebuildFailures;
-	private double _monitorRecheckAt = -1.0;
 	private readonly ScreenLayoutCache _islandScreenFacts = new ScreenLayoutCache();
 
 	private AppRuleSet _appRuleSet = AppRuleSet.Empty;
@@ -172,25 +171,20 @@ internal sealed class DisplayCoordinator
 
 	internal void ScheduleDisplayRebuild()
 	{
-		_displayRebuildPending = true;
-		_displayRebuildAt = 0;
-		InvalidateIsland();
+		if (_displayRecovery.Schedule()) InvalidateIsland();
+	}
+
+	internal void ScheduleResume()
+	{
+		_nextChromaPauseCheckAt = 0;
+		DisplayPixelGeometry.InvalidateCache();
+		if (_displayRecovery.Schedule(resume: true)) InvalidateIsland();
 	}
 
 	internal void TickDisplayChanges(double now)
 	{
-		if (_displayRebuildPending)
-		{
-			if (now < _displayRebuildAt) return;
-			_displayRebuildPending = false;
-			RebuildIslandLayout(true, skipUnchanged: now < _monitorRecheckAt);
-			_monitorRecheckAt = _uptimeStopwatch.Elapsed.TotalSeconds + 1.5;
-		}
-		else if (_monitorRecheckAt >= 0 && now >= _monitorRecheckAt)
-		{
-			_monitorRecheckAt = -1;
-			RebuildIslandLayout(true, skipUnchanged: true);
-		}
+		if (_displayRecovery.TryTake(now, out bool force))
+			RebuildIslandLayout(true, skipUnchanged: !force);
 	}
 
 	internal AppRuleSet AppRuleSet
@@ -418,22 +412,23 @@ internal sealed class DisplayCoordinator
 		var monitors = Win32NativeApi.EnumerateMonitors();
 		if (monitors.Count == 0) throw new InvalidOperationException("No monitors found.");
 
+		var facts = TaskbarOverlayCoordinator.CollectScreenFacts(monitors);
 		int primary = Win32NativeApi.FindMonitorIndex(monitors, _settings.Monitor);
-		AddIslandWindow(monitors[primary], true);
+		AddIslandWindow(monitors[primary], facts[primary], true);
 		if (_settings.AllMonitors)
 		{
 			for (int index = 0; index < monitors.Count; index++)
-				if (index != primary) AddIslandWindow(monitors[index], false);
+				if (index != primary) AddIslandWindow(monitors[index], facts[index], false);
 		}
-		_islandScreenFacts.Capture(TaskbarOverlayCoordinator.CollectScreenFacts(monitors));
+		_islandScreenFacts.Capture(facts);
 	}
 
-	private void AddIslandWindow(MonitorInfo monitor, bool primary)
+	private void AddIslandWindow(MonitorInfo monitor, ScreenFacts screen, bool primary)
 	{
-		IslandWindow window = new IslandWindow(_islandMetrics, monitor, primary);
+		IslandWindow window = new IslandWindow(_islandMetrics, monitor, primary, primary ? null : _islandWindows[0].ForegroundWatcher);
 		try
 		{
-			InitializeIslandWindow(window);
+			InitializeIslandWindow(window, screen.Device);
 		}
 		catch
 		{
@@ -449,23 +444,24 @@ internal sealed class DisplayCoordinator
 		}
 		window.SetScreenshotSessionActive(_capture.ScreenshotSessionActive);
 		_islandWindows.Add(window);
+		// Resolving yesterday's bounds against today's desktop can return a different monitor.
+		if (!primary) _secondaryDisplays.Add(window, MonitorKey(screen));
 		window.SetExcludedFromCapture(_capture.CaptureExclusionEnabled);
 	}
 
-	private void InitializeIslandWindow(IslandWindow window)
+	private void InitializeIslandWindow(IslandWindow window, string device)
 	{
-		window.Initialize(_settings.ForMonitor(Win32NativeApi.GetMonitorDeviceName(window.Monitor)));
+		window.Initialize(_settings.ForMonitor(device));
 		window.Overlay.DpiChanged += _ => ScheduleDisplayRebuild();
 		window.EnsurePetSession(IdleFaceCatalog.ParsePetKind(_settings.IdlePet));
-		window.ForegroundWatcher.ForegroundChanged += () =>
+		if (window.IsPrimary)
 		{
-			if (window.IsPrimary)
+			window.ForegroundWatcher.ForegroundChanged += () =>
 			{
 				_capture.RefreshScreenshotSession(force: true);
-			}
-			if (_settings.DesktopWidgets.Count != 0) _desktopWidgets.RequestWidgetVisibilityCheck();
-      else if (_taskbarOverlays.PrimaryOverlay != null) RedrawPrimaryIsland();
-		};
+				if (_settings.DesktopWidgets.Count != 0) _desktopWidgets.RequestWidgetVisibilityCheck();
+			};
+		}
 		window.ForegroundWatcher.OcclusionChanged += _ =>
 		{
 			if (_settings.DesktopWidgets.Count != 0) _desktopWidgets.RequestWidgetVisibilityCheck();
@@ -477,7 +473,6 @@ internal sealed class DisplayCoordinator
 			if (target.PanelController.DismissActivity(activity))
 			{
 				target.NeedsRedraw = true;
-				_redraw.Request();
 			}
 		};
 		window.MouseWheel += _panelCoordinator.HandleIslandMouseWheel;
@@ -514,6 +509,8 @@ internal sealed class DisplayCoordinator
 		CardPanel lastPanel = (Enum.TryParse<CardPanel>(_settings.LastPanel, out var result) ? result : CardPanel.Media);
     _settingsCoordinator.TrackActiveCardPanel(lastPanel);
 		controller.LastPanel = lastPanel;
+		controller.SetIdleWidth(IdleFaceCatalog.GetMinWidth(IdleFaceCatalog.ParseFaceKind(_settings.IdleShows), IslandMetrics.Default.IdleWidth));
+		controller.SetOverlayWidth(ComputeOverlayStripWidth(_settings, window));
 		var media = _media.Session.Snapshot;
 		controller.SetCompactMediaTitleWidth(window.Renderer.MeasureCompactMediaWidth(media, controller.CompactArtworkInset));
 		controller.SetMediaSessionAvailable(media.HasSession);
@@ -537,18 +534,19 @@ internal sealed class DisplayCoordinator
 			List<ScreenFacts> screenFacts = TaskbarOverlayCoordinator.CollectScreenFacts(list);
 			if (fullRebuild)
 			{
-				_taskbarOverlays.TickTaskbarGuard(screenFacts);
 				// Even an unchanged layout may signal a graphics adapter handoff.
 				_graphicsRecovery.RequestGraphicsAdapterRecheck();
-				if (skipUnchanged && _displayRebuildFailures == 0 && _islandScreenFacts.IsUnchanged(screenFacts)
-					&& _islandWindows.All(window => window.RefreshRate == Win32NativeApi.GetWindowRefreshRate(window.Overlay.Handle)))
-					return;
+				bool unchanged = skipUnchanged && _displayRebuildFailures == 0 && _islandScreenFacts.IsUnchanged(screenFacts)
+					&& _islandWindows.All(window => window.RefreshRate == Win32NativeApi.GetWindowRefreshRate(window.Overlay.Handle));
+				// The bar may still be missing a secondary surface even if every island is ready.
+				_taskbarOverlays.TickTaskbarGuard(screenFacts, refreshBounds: !unchanged);
+				if (unchanged) return;
 				_graphicsRecovery.ArmRepeat(_uptimeStopwatch.Elapsed.TotalSeconds);
 				ScreenCaptureService.ResetCaptureBackends();
 				_taskbarGuard.NotifyDisplayChanged();
 			}
 			restoring = true;
-			_desktopWidgets.Restore();
+			if (_settings.DesktopWidgets.Count != 0) _desktopWidgets.Restore();
 			_displayBrightnessController.ScanMonitors(true);
 			int monitorIndex = Win32NativeApi.FindMonitorIndex(list, _settings.Monitor);
 			NativeRect monitorBounds = list[monitorIndex].Bounds;
@@ -556,8 +554,9 @@ internal sealed class DisplayCoordinator
 			{
 				AppLogger.Log($"Display changed: the island's screen is {monitorBounds.Right - monitorBounds.Left}x{monitorBounds.Bottom - monitorBounds.Top} at ({monitorBounds.Left},{monitorBounds.Top}), {list.Count} screen(s)");
 			}
-			_islandWindows[0].Reposition(list[monitorIndex], SettingsForMonitor(list[monitorIndex], _settings));
-			_displayBrightnessController.SetTargetMonitor(Win32NativeApi.GetMonitorDeviceName(_islandWindows[0].Monitor));
+			string device = screenFacts[monitorIndex].Device;
+			_islandWindows[0].Reposition(list[monitorIndex], _settings.ForMonitor(device));
+			_displayBrightnessController.SetTargetMonitor(device);
 			_islandScreenFacts.Invalidate();
 			var remaining = new List<IslandWindow>(_islandWindows.Skip(1));
 			bool allWindowsReady = true;
@@ -567,17 +566,18 @@ internal sealed class DisplayCoordinator
 				{
 					if (otherIndex == monitorIndex)
 						continue;
-					string key = MonitorKey(list[otherIndex]);
-					int match = remaining.FindIndex(item => MonitorKey(item.Monitor) == key);
+					ScreenFacts screen = screenFacts[otherIndex];
+					string key = MonitorKey(screen);
+					int match = remaining.FindIndex(item => _secondaryDisplays[item] == key);
 					if (match >= 0)
 					{
 						IslandWindow existing = remaining[match];
 						remaining.RemoveAt(match);
-						existing.Reposition(list[otherIndex], SettingsForMonitor(list[otherIndex], _settings));
+						existing.Reposition(list[otherIndex], _settings.ForMonitor(screen.Device));
 					}
 					else
 					{
-						allWindowsReady &= TryAddIslandWindow(list[otherIndex]);
+						allWindowsReady &= TryAddIslandWindow(list[otherIndex], screen);
 					}
 				}
 			}
@@ -589,6 +589,7 @@ internal sealed class DisplayCoordinator
 			foreach (IslandWindow stale in remaining)
 			{
 				stale.Dispose();
+				_secondaryDisplays.Remove(stale);
 				_islandWindows.Remove(stale);
 			}
 			_islandScreenFacts.Capture(screenFacts);
@@ -609,32 +610,25 @@ internal sealed class DisplayCoordinator
 		}
 	}
 
-	private static string MonitorKey(MonitorInfo monitor)
-	{
-		string device = Win32NativeApi.GetMonitorDeviceName(monitor);
-		return device.Length != 0 ? device : $"{monitor.Bounds.Left},{monitor.Bounds.Top},{monitor.Bounds.Width},{monitor.Bounds.Height}";
-	}
-
-	private static AppSettings SettingsForMonitor(MonitorInfo monitor, AppSettings settings) =>
-		settings.ForMonitor(Win32NativeApi.GetMonitorDeviceName(monitor));
+	private static string MonitorKey(ScreenFacts screen) =>
+		screen.Device.Length != 0 ? screen.Device : $"{screen.Left},{screen.Top},{screen.Right},{screen.Bottom}";
 
 	private void RecordDisplayRebuildFailure(Exception? exception)
 	{
 		_displayRebuildFailures++;
 		_displayRetryDelay = ((_displayRetryDelay <= 0.0) ? 1.0 : Math.Min(30.0, _displayRetryDelay * 2.0));
-		_displayRebuildAt = _uptimeStopwatch.Elapsed.TotalSeconds + _displayRetryDelay;
-		_displayRebuildPending = true;
+		_displayRecovery.RetryAt(_uptimeStopwatch.Elapsed.TotalSeconds + _displayRetryDelay);
 		if (_displayRebuildFailures == 1 || _displayRebuildFailures % 10 == 0)
 		{
 			AppLogger.Log($"Display rebuild failed ({_displayRebuildFailures} in a row), trying again in {_displayRetryDelay:0} s" + ((exception == null) ? "" : (": " + exception)));
 		}
 	}
 
-	private bool TryAddIslandWindow(MonitorInfo monitor)
+	private bool TryAddIslandWindow(MonitorInfo monitor, ScreenFacts screen)
 	{
 		try
 		{
-			AddIslandWindow(monitor, false);
+			AddIslandWindow(monitor, screen, false);
 			return true;
 		}
 		catch (Exception exception)

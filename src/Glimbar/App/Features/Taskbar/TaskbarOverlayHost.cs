@@ -180,15 +180,16 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		}
 	}
 
-	internal void TickTaskbarGuard() => TickTaskbarGuard(null);
-
-	internal void TickTaskbarGuard(List<ScreenFacts>? facts)
+	// The primary island coalesces WM_DISPLAYCHANGE and supplies one snapshot for every bar.
+	internal void TickTaskbarGuard(List<ScreenFacts> facts, bool refreshBounds)
 	{
-		if (_primaryTaskbarOverlay == null || _taskbarNeedsRebuild || !_taskbarScreenFacts.IsUnchanged(facts ?? CollectScreenFacts()))
+		if (_primaryTaskbarOverlay == null && !_taskbarLayout.ShouldUseCustomTaskbar()) return;
+		if (_primaryTaskbarOverlay == null || _taskbarNeedsRebuild || !_taskbarScreenFacts.IsUnchanged(facts))
 		{
 			_taskbarNeedsRebuild = true;
 			return;
 		}
+		if (!refreshBounds) return;
 		foreach (TaskbarOverlayController item in GetTaskbarOverlays())
 		{
 			item.UpdateOverlayBounds();
@@ -333,7 +334,6 @@ internal sealed class TaskbarOverlayHost : IDisposable
 			_lastTaskbarOverlay = overlay;
 			_taskbarInput.PinDroppedTaskbarApps(paths, insertIndex);
 		};
-		overlay.DisplayChanged += TickTaskbarGuard;
 		overlay.Window.CloseRequested = () =>
 		{
 			Win32NativeApi.PostMessage(_islandWindows[0].Overlay.Handle, 16u, 0, 0);

@@ -167,7 +167,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		_taskbarOverlayHost.BackOffAndTeardown(nowSeconds);
 	}
 
-	internal void TickTaskbarGuard(List<ScreenFacts>? facts = null) => _taskbarOverlayHost.TickTaskbarGuard(facts);
+	internal void TickTaskbarGuard(List<ScreenFacts> facts, bool refreshBounds) => _taskbarOverlayHost.TickTaskbarGuard(facts, refreshBounds);
 	internal static List<ScreenFacts> CollectScreenFacts(List<MonitorInfo>? monitors = null) => TaskbarOverlayHost.CollectScreenFacts(monitors);
 
 	internal TrayCardCoordinator? Cards
