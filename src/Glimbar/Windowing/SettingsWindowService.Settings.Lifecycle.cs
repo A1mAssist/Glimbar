@@ -320,6 +320,9 @@ internal sealed partial class SettingsWindowService
 	private void ReleaseSettingsContent()
 	{
 		ReleaseSettingsPage();
+		// The warm sidebar belongs to this shell. Drop its tree, cached pages and results together.
+		_navigationRows = null;
+		ResetSettingsPageState();
 		_settingsCloseTimer?.Stop();
 		_settingsCloseTimer = null;
 		_settingsWindow = null;

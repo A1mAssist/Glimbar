@@ -111,7 +111,7 @@ internal sealed partial class SettingsWindowService
 			grid.Children.Add(optionHelp);
 		}
 		SettingsRowLayout.Attach(grid, stackPanel, control);
-		RegisterSearchableSettingRow(title, CombineSettingDescription(description, note), grid);
+		RegisterSearchableSettingRow(title, description, note, grid);
 		return grid;
 	}
 
@@ -461,14 +461,11 @@ internal sealed partial class SettingsWindowService
 			"Advanced" => Glimbar.Scene.GlimbarIcon.Gear,
 			_ => MapIconNameToGlimbarIcon(labelKey)
 		};
-		FrameworkElement lineIcon = CreateGlimbarIconMask(icon, 17.0, false);
-		FrameworkElement filledIcon = CreateGlimbarIconMask(icon, 17.0, true);
-		lineIcon.VerticalAlignment = VerticalAlignment.Center;
-		filledIcon.VerticalAlignment = VerticalAlignment.Center;
-		filledIcon.Visibility = Visibility.Collapsed;
-		grid.Children.Add(lineIcon);
-		grid.Children.Add(filledIcon);
-		grid.Tag = (lineIcon, filledIcon);
+		// Only the selected page needs its filled glyph. Reuse the same mask and foreground binding.
+		FrameworkElement glyph = CreateGlimbarIconMask(icon);
+		glyph.VerticalAlignment = VerticalAlignment.Center;
+		grid.Children.Add(glyph);
+		grid.Tag = ((ImageBrush)glyph.OpacityMask, icon);
 		TextBlock element = new TextBlock
 		{
 			Text = GlimbarLocalization.Translate(SettingsPageNavigationKey(labelKey)),

@@ -12,6 +12,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Glimbar.App;
 using Glimbar.Core.Media.Lyrics;
+using Glimbar.Scene;
 using Glimbar.Widgets;
 
 namespace Glimbar.Windowing;
@@ -49,6 +50,8 @@ internal sealed partial class SettingsWindowService
 		private const double PageTransitionDurationMs = 190.0;
 		private const double PageTransitionOffset = 14.0;
 		private readonly List<(string Name, Button Button)> _navigation = [];
+		private StackPanel? _navigationRows;
+		private (string Language, Color Foreground, Color Secondary, double Scale) _navigationStyle;
 		private TranslateTransform _navigationHighlightTransform = new();
 		private Border? _navigationHighlight;
 		private int _navigationHighlightIndex = -1;
@@ -67,13 +70,26 @@ internal sealed partial class SettingsWindowService
 		private Action? _clearHighlight;
 		private AppSettings? _indexedSettings;
 		private SearchEntry[]? _searchIndex;
-		private readonly record struct SearchIndexCache(AppSettings Settings, SearchEntry[] Entries);
-		private Task<SearchIndexCache>? _searchIndexWarmup;
-		private AppSettings? _searchIndexWarmupSettings;
+		private SearchEntry[]? _combinedIndex;
+		private string? _openFirstMatch;
 
 		private void ResetSettingsNavigationState()
 		{
-			_navigation.Clear();
+			// Only reuse the static buttons from a hidden shell or idle preload. An on-screen
+			// theme/locale swap needs its previous tree intact until the replacement draws.
+			var style = (GlimbarLocalization.CurrentLanguage.Code, _themeForegroundColor,
+				((SolidColorBrush)_secondaryTextBrush).Color, _uiScale);
+			if (_navigationRows is { Parent: Grid owner } && _settingsWindow is not { IsVisible: true } && _navigationStyle == style)
+			{
+				UpdateSelection(null);
+				owner.Children.Remove(_navigationRows);
+			}
+			else
+			{
+				_navigation.Clear();
+				_navigationRows = null;
+				_navigationStyle = style;
+			}
 			_navigationHighlightTransform = new TranslateTransform();
 			_navigationHighlight = null;
 			_navigationHighlightIndex = -1;
@@ -98,8 +114,9 @@ internal sealed partial class SettingsWindowService
 			_clearHighlight = null;
 			_indexedSettings = null;
 			_searchIndex = null;
-			_searchIndexWarmup = null;
-			_searchIndexWarmupSettings = null;
+			_combinedIndex = null;
+			_registeredLabels = null;
+			_openFirstMatch = null;
 		}
 
 		public FrameworkElement BuildNavigation()
@@ -118,18 +135,15 @@ internal sealed partial class SettingsWindowService
 			root.Children.Add(title);
 			root.Children.Add(sidebar);
 			root.Children.Add(body);
+			root.KeyDown += (_, key) =>
+			{
+				if (key.Key != Key.F || Keyboard.Modifiers != ModifierKeys.Control || _searchBox == null) return;
+				_searchBox.Focus();
+				_searchBox.SelectAll();
+				key.Handled = true;
+			};
 			RestoreNavigation();
-			StartSearchIndexWarmup();
 			return root;
-		}
-
-		private void StartSearchIndexWarmup()
-		{
-			if (_searchIndexWarmup != null) return;
-			AppSettings settings = Latest;
-			SettingsContext context = Context;
-			_searchIndexWarmupSettings = settings;
-			_searchIndexWarmup = Task.Run(() => new SearchIndexCache(settings, BuildSettingsIndex(settings, context)));
 		}
 
 		private Border CreateSidebar()
@@ -143,6 +157,11 @@ internal sealed partial class SettingsWindowService
 				{
 					if (input.Text.Length > 0) input.Clear();
 					else Window.GetWindow(input)?.Close();
+					key.Handled = true;
+				}
+				else if (key.Key == Key.Enter && _pendingSettingsSearch != null)
+				{
+					_openFirstMatch = input.Text.Trim();
 					key.Handled = true;
 				}
 				else if (key.Key == Key.Enter && _lastResults is { Rows.Length: > 0 } results && IsCurrent(results))
@@ -165,13 +184,36 @@ internal sealed partial class SettingsWindowService
 				RenderTransform = _navigationHighlightTransform
 			};
 			buttons.Children.Add(_navigationHighlight);
+			buttons.Children.Add(_navigationRows ??= CreateNavigationRows());
+
+			var sidebar = new DockPanel();
+			var search = new Border { Margin = new Thickness(12, 4, 12, 0), Child = box };
+			DockPanel.SetDock(search, Dock.Top);
+			sidebar.Children.Add(search);
+			sidebar.Children.Add(AddScrollFade(new WheelScrollViewer
+			{
+				VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+				PanningMode = PanningMode.VerticalOnly,
+				Content = buttons,
+				Focusable = false
+			}));
+			return new Border
+			{
+				Width = 248,
+				BorderBrush = _rowSelectedBackgroundBrush,
+				BorderThickness = new Thickness(0, 0, 1, 0),
+				Child = sidebar
+			};
+		}
+
+		private StackPanel CreateNavigationRows()
+		{
 			var rows = new StackPanel();
 			// Use the arranged position: rounding each row at fractional DPI adds up down the sidebar.
 			rows.SizeChanged += (_, _) =>
 			{
 				if (_navigationHighlightIndex >= 0) UpdateNavigationHighlight(_navigationHighlightIndex, animate: false);
 			};
-			buttons.Children.Add(rows);
 			var template = CreateCompactButtonTemplate();
 			foreach (var (groupLabel, pages) in NavigationGroups)
 			{
@@ -199,25 +241,7 @@ internal sealed partial class SettingsWindowService
 					rows.Children.Add(button);
 				}
 			}
-
-			var sidebar = new DockPanel();
-			var search = new Border { Margin = new Thickness(12, 4, 12, 0), Child = box };
-			DockPanel.SetDock(search, Dock.Top);
-			sidebar.Children.Add(search);
-			sidebar.Children.Add(AddScrollFade(new WheelScrollViewer
-			{
-				VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
-				PanningMode = PanningMode.VerticalOnly,
-				Content = buttons,
-				Focusable = false
-			}));
-			return new Border
-			{
-				Width = 248,
-				BorderBrush = _rowSelectedBackgroundBrush,
-				BorderThickness = new Thickness(0, 0, 1, 0),
-				Child = sidebar
-			};
+			return rows;
 		}
 
 		private void SelectPage(string name)
@@ -247,29 +271,29 @@ internal sealed partial class SettingsWindowService
 			ScrollToSetting(row);
 		}
 
-		private void GoToResult(SearchEntry match)
-		{
-			if (match.Destination is { } page)
-			{
-				SelectPage(page);
-				return;
-			}
-			GoToSetting(match.Page, match.Title, match.Description);
-		}
+		private void GoToResult(SearchEntry match) =>
+			GoToSetting(match.Page, match.Title, match.Description, match.FallbackTitle);
 
-		private void GoToSetting(string page, string title, string? description = null)
+		private void GoToSetting(string page, string title, string? description = null, string? fallbackTitle = null)
 		{
 			SelectPage(page);
 			// Titles can repeat on one page. A just-committed draft can also change an agent's URL.
 			FrameworkElement? target = null;
+			FrameworkElement? fallback = null;
 			foreach (var entry in _settingsSearchEntries)
 			{
-				if (entry.Page != page || entry.Title != title || entry.Row.Visibility != Visibility.Visible) continue;
+				if (entry.Page != page || entry.Row.Visibility != Visibility.Visible) continue;
+				string rowTitle = GlimbarLocalization.Translate(entry.Text.Title);
+				if (rowTitle == fallbackTitle) fallback = entry.Row;
+				if (rowTitle != title) continue;
 				target ??= entry.Row;
-				if (description != null && entry.Description != description) continue;
+				if (description != null && LocalizedDescription(entry.Text) != description) continue;
 				target = entry.Row;
 				break;
 			}
+			// A hidden option leads to its controlling row, never to a silent setting change.
+			target ??= fallback ?? _panels[page].Children.OfType<TextBlock>().FirstOrDefault(heading =>
+				heading.Text.Equals(title, StringComparison.OrdinalIgnoreCase));
 			if (target != null) ScrollToSetting(target);
 		}
 
@@ -300,11 +324,8 @@ internal sealed partial class SettingsWindowService
 				bool selected = name == page;
 				button.Foreground = selected ? _primaryTextBrush : _secondaryTextBrush;
 				button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
-				if (button.Content is Grid { Tag: (FrameworkElement lineIcon, FrameworkElement filledIcon) })
-				{
-					lineIcon.Visibility = selected ? Visibility.Collapsed : Visibility.Visible;
-					filledIcon.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
-				}
+				if (button.Content is Grid { Tag: (ImageBrush mask, GlimbarIcon icon) })
+					mask.ImageSource = RenderGlimbarIcon(icon, 17.0, selected);
 				if (selected)
 				{
 					selectedIndex = index;
@@ -401,13 +422,15 @@ internal sealed partial class SettingsWindowService
 		// Only retry when a field that contributes to the index changed.
 		private static bool SameSearchSettings(AppSettings? indexed, AppSettings current) =>
 			ReferenceEquals(indexed, current) || indexed != null
-			&& indexed.Language == current.Language && indexed.Surface == current.Surface
+			&& indexed.Language == current.Language && indexed.Hotkeys == current.Hotkeys
 			&& indexed.ReplaceVolumeFlyout == current.ReplaceVolumeFlyout && indexed.NotifyPort == current.NotifyPort
-			&& indexed.CustomAgents == current.CustomAgents && indexed.ClockStyle == current.ClockStyle;
+			&& indexed.CustomAgents == current.CustomAgents
+			&& (indexed.TaskbarMonitorLayouts.Count == 0) == (current.TaskbarMonitorLayouts.Count == 0);
 
 		private async void Search(string query)
 		{
 			if (_settingsScrollViewer != _content) return;
+			_openFirstMatch = null;
 			if (query.Length == 0)
 			{
 				CancelSettingsSearch();
@@ -436,29 +459,31 @@ internal sealed partial class SettingsWindowService
 			{
 				while (!request.IsCancellationRequested)
 				{
-					await Dispatcher.Yield(DispatcherPriority.Background);
-					if (request.IsCancellationRequested) return;
 					var settings = Latest;
 					query = _searchBox!.Text.Trim();
 					var context = Context;
 					var index = SameSearchSettings(_indexedSettings, settings) ? _searchIndex : null;
-					var warmup = _searchIndexWarmup;
-					var warmupSettings = _searchIndexWarmupSettings;
-					var result = await Task.Run(async () =>
+					// Copy labels, not WPF objects. Reuse the catalog when an editor discovers new rows.
+					if (index == null || _registeredLabels == null) _combinedIndex = null;
+					var combined = _combinedIndex;
+					var labels = _registeredLabels ??= _settingsSearchEntries.Select(row => (row.Page, row.Text)).ToArray();
+					var result = await Task.Run(() =>
 					{
-						SearchEntry[] entries;
-						if (index != null) entries = index;
-						else if (warmup != null && SameSearchSettings(warmupSettings, settings))
-							entries = (await warmup.ConfigureAwait(false)).Entries;
-						else entries = BuildSettingsIndex(settings, context);
-						return (Index: entries, Matches: FindSettings(entries, query, request.Token));
+						var entries = index ?? BuildSettingsIndex(settings, context);
+						var all = combined ?? IncludeRegisteredLabels(entries, labels);
+						return (Index: entries, Combined: all, Matches: FindSettings(all, query, request.Token));
 					});
 					if (request.IsCancellationRequested) return;
 					_indexedSettings = settings;
 					_searchIndex = result.Index;
-					_searchIndexWarmup = null;
-					_searchIndexWarmupSettings = null;
+					if (_registeredLabels != labels) continue;
+					_combinedIndex = result.Combined;
 					if (query != _searchBox.Text.Trim() || !SameSearchSettings(settings, Latest)) continue;
+					if (_openFirstMatch == query && result.Matches.Rows.Length > 0)
+					{
+						GoToResult(result.Matches.Rows[0]);
+						return;
+					}
 					ShowResults(query, result.Matches.Rows, result.Matches.Total);
 					return;
 				}
@@ -544,7 +569,7 @@ internal sealed partial class SettingsWindowService
 				_content.Loaded -= OnLoaded;
 				_content.Dispatcher.BeginInvoke(priority, new Action(() =>
 				{
-					if (_settingsScrollViewer == _content && _content.Content == _panels[page])
+					if (_settingsScrollViewer == _content && _panels.TryGetValue(page, out var panel) && _content.Content == panel)
 						restore();
 				}));
 			}

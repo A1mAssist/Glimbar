@@ -18,6 +18,7 @@ namespace Glimbar.Windowing;
 internal sealed partial class SettingsWindowService
 {
 	private CancellationTokenSource? _pendingSettingsSearch;
+	private (string Page, SettingText Text)[]? _registeredLabels;
 
 	private void CancelSettingsSearch()
 	{
@@ -34,25 +35,19 @@ internal sealed partial class SettingsWindowService
 		string? pageId = _settingsSearchPageId;
 		if (pageId != null && title.Length > 0)
 		{
-			_settingsSearchEntries.Add((pageId, GlimbarLocalization.Translate(title),
-				CombineSettingDescription(GlimbarLocalization.Translate(description), GlimbarLocalization.Translate(note)), row));
+			_settingsSearchEntries.Add((pageId, new(title, description, note), row));
+			_registeredLabels = null;
 		}
 	}
 
-	private void RegisterSearchableSettingRow(string title, string description, FrameworkElement row)
-	{
-		string? pageId = _settingsSearchPageId;
-		if (pageId != null && title.Length > 0)
-		{
-			_settingsSearchEntries.Add((pageId, GlimbarLocalization.Translate(title), (description.Length > 0) ? GlimbarLocalization.Translate(description) : "", row));
-		}
-	}
+	private void RegisterSearchableSettingRow(string title, string description, FrameworkElement row) =>
+		RegisterSearchableSettingRow(title, description, "", row);
 
 	private void RebuildSearchableRows(StackPanel rows, FrameworkElement editor, Action populate)
 	{
 		// Only the current page's editor is indexed. A late completion from a closed page must stay unindexed.
 		string? previous = _settingsSearchPageId;
-		_settingsSearchEntries.RemoveAll(entry => entry.Row.IsDescendantOf(rows));
+		if (_settingsSearchEntries.RemoveAll(entry => entry.Row.IsDescendantOf(rows)) > 0) _registeredLabels = null;
 		_settingsSearchPageId = previous ?? _settingsSearchEntries.FirstOrDefault(entry => editor.IsDescendantOf(entry.Row)).Page;
 		try
 		{
@@ -62,7 +57,7 @@ internal sealed partial class SettingsWindowService
 		finally { _settingsSearchPageId = previous; }
 	}
 
-	private const int SearchResultLimit = 40;
+	private const int SearchResultPageSize = 40;
 	private const int SearchResultBatchSize = 8;
 	private int _settingsSearchResultGeneration;
 
@@ -89,7 +84,8 @@ internal sealed partial class SettingsWindowService
 					score++;
 					continue;
 				}
-				if (MatchesSearchTerm(entry.PageLabel, term, ordinal) || MatchesSearchTerm(entry.Description, term, ordinal)) continue;
+				if (MatchesSearchTerm(entry.PageLabel, term, ordinal) || MatchesSearchTerm(entry.Description, term, ordinal)
+					|| MatchesSearchTerm(entry.Keywords, term, ordinal)) continue;
 				if (entry.HasCaptureNote && MatchesCaptureNote(term, ordinal)) continue;
 				matched = false;
 				break;
@@ -103,7 +99,7 @@ internal sealed partial class SettingsWindowService
 				matches.Add((entry, score));
 			}
 		}
-		var rows = matches.OrderByDescending(match => match.Score).Take(SearchResultLimit).Select(match => match.Entry).ToArray();
+		var rows = matches.OrderByDescending(match => match.Score).Select(match => match.Entry).ToArray();
 		return (rows, matches.Count);
 	}
 
@@ -117,8 +113,9 @@ internal sealed partial class SettingsWindowService
 
 	private bool MatchesCaptureNote(string term, bool ordinal)
 	{
-		bool enabled = MatchesSearchTerm(Labels.SurfaceCapture(true), term, ordinal);
-		bool disabled = MatchesSearchTerm(Labels.SurfaceCapture(false), term, ordinal);
+		bool Matches(string key) => MatchesSearchTerm(key, term, ordinal) || MatchesSearchTerm(GlimbarLocalization.TranslateChinese(key), term, ordinal);
+		bool enabled = Matches(Labels.SurfaceCaptureKey(true));
+		bool disabled = Matches(Labels.SurfaceCaptureKey(false));
 		return enabled == disabled ? enabled : WindowCaptureService.IsWindowCaptureEnabled() == enabled;
 	}
 
@@ -241,9 +238,8 @@ internal sealed partial class SettingsWindowService
 	{
 		var stackPanel = CreateSearchPanel(list.Count == 0
 			? GlimbarLocalization.TranslateFormat("Nothing matches “{0}”", query)
-			: total > list.Count ? GlimbarLocalization.TranslateFormat("First {0} of {1} settings for “{2}”", list.Count, total, query)
-			: GlimbarLocalization.TranslateFormat("{0} for “{1}”", list.Count == 1
-				? GlimbarLocalization.Translate("1 setting") : GlimbarLocalization.TranslateFormat("{0} settings", list.Count), query));
+			: GlimbarLocalization.TranslateFormat("{0} for “{1}”", total == 1
+				? GlimbarLocalization.Translate("1 setting") : GlimbarLocalization.TranslateFormat("{0} settings", total), query));
 		if (list.Count == 0)
 		{
 			stackPanel.Children.Add(CreateTextBlock("Try another word: a feature (lyrics, clipboard), a thing it does (mute, hide), or a page's name.", _secondaryTextBrush, 12.5));
@@ -320,14 +316,33 @@ internal sealed partial class SettingsWindowService
 		});
 		int generation = ++_settingsSearchResultGeneration;
 		int next = 0;
+		int limit = Math.Min(list.Count, SearchResultPageSize);
+		Button? more = null;
+		if (limit < list.Count)
+		{
+			more = CreateTextButton("More results");
+			more.Margin = new Thickness(0, 12, 0, 0);
+			more.Visibility = Visibility.Collapsed;
+			more.Click += (_, _) =>
+			{
+				if (_content.Content != stackPanel || !render.Complete) return;
+				more.Visibility = Visibility.Collapsed;
+				generation = ++_settingsSearchResultGeneration;
+				render.Complete = false;
+				limit = Math.Min(list.Count, limit + SearchResultPageSize);
+				AppendBatch();
+			};
+			stackPanel.Children.Add(more);
+		}
 		void AppendBatch()
 		{
 			if (generation != _settingsSearchResultGeneration) return;
-			int end = Math.Min(next + SearchResultBatchSize, list.Count);
+			int end = Math.Min(next + SearchResultBatchSize, limit);
 			for (; next < end; next++)
 				AddResult(list[next]);
-			if (next == list.Count)
+			if (next == limit)
 			{
+				if (more != null && next < list.Count) more.Visibility = Visibility.Visible;
 				render.Complete = true;
 				return;
 			}
@@ -344,16 +359,24 @@ internal sealed partial class SettingsWindowService
 				if (_settingsScrollViewer != _content || _content.Content is not Visual ancestor || !element.IsDescendantOf(ancestor)) return;
 				double top = element.TransformToAncestor(ancestor).Transform(new Point()).Y;
 				_content.ScrollToVerticalOffset(Math.Max(0, top - 80));
-				if (element is not Panel panel) return;
+				var property = element switch
+				{
+					Panel => Panel.BackgroundProperty,
+					Border => Border.BackgroundProperty,
+					Control => Control.BackgroundProperty,
+					TextBlock => TextBlock.BackgroundProperty,
+					_ => null
+				};
+				if (property == null) return;
 				// Repeated jumps must not restore a previous highlight as the original brush.
 				_clearHighlight?.Invoke();
-				var original = panel.Background;
-				panel.Background = _rowHoverBackgroundBrush;
+				var original = element.GetValue(property);
+				element.SetCurrentValue(property, _rowHoverBackgroundBrush);
 				var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1400) };
 				_clearHighlight = () =>
 				{
 					StopFeedbackTimer(timer);
-					panel.Background = original;
+					element.SetCurrentValue(property, original);
 					_clearHighlight = null;
 				};
 				timer.Tick += (_, _) => _clearHighlight?.Invoke();

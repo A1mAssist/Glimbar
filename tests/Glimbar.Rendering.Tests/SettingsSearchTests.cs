@@ -1,0 +1,294 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Glimbar.App;
+using Glimbar.Windowing;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Glimbar.Tests;
+
+[CollectionDefinition("Settings language", DisableParallelization = true)]
+public class SettingsLanguageCollection;
+
+[Collection("Settings language")]
+public sealed class SettingsSearchTests(ITestOutputHelper output)
+{
+	[Theory]
+	[InlineData("en")]
+	[InlineData("zh-Hans")]
+	public void BothLanguagesAndMixedKeywordsReachTheSameRows(string language) => RunSta(() =>
+	{
+		string previous = GlimbarLocalization.CurrentLanguage.Code;
+		try
+		{
+			GlimbarLocalization.SetLanguage(language);
+			using var services = new WindowServiceComposition();
+			var service = services.Settings;
+			var index = service.BuildSettingsIndex(new AppSettings { Language = language }, Context());
+			Assert.Equal(18, index.Select(entry => entry.Page).Distinct().Count());
+			void Match(string page, string title, string query)
+			{
+				var first = service.FindSettings(index, query, default).Rows.FirstOrDefault();
+				Assert.True(first.Page == page && first.Title == GlimbarLocalization.Translate(title),
+					$"{language}: {query} → {first.Page}/{first.Title}, expected {page}/{title}");
+			}
+			foreach (var (page, title, chinese) in new[]
+			{
+				("Island", "Smart scenes", "智能场景"), ("Island", "Activity manager", "活动管理器"),
+				("Appearance", "Appearance presets", "外观预设"), ("Appearance", "Day preset", "日间预设"),
+				("Appearance", "Night preset", "夜间预设"), ("Appearance", "Switch by time", "按时间切换"),
+				("Appearance", "Day starts", "日间开始时间"), ("Appearance", "Night starts", "夜间开始时间"),
+				("Panels", "Clipboard history", "剪贴板历史记录"), ("Taskbar", "Taskbar scale", "任务栏缩放"),
+				("Advanced", "Import settings", "导入设置"), ("Advanced", "Export settings", "导出设置")
+			})
+			{
+				Assert.Equal(language == "en" ? title : chinese, GlimbarLocalization.Translate(title));
+				Match(page, title, title.ToUpperInvariant());
+				Match(page, title, chinese);
+			}
+			Match("Island", "Smart scenes", "智能 WPS");
+			Match("Island", "Smart scenes", "Island 通知静默");
+			Match("Advanced", "Import settings", "Advanced 导入配置");
+			Match("Taskbar", "Taskbar scale", "任务栏 scale");
+			Assert.Equal("Keys", service.FindSettings(index, "快捷键 Ctrl+Alt+P", default).Rows.First().Page);
+			var broad = service.FindSettings(index, "a", default);
+			Assert.True(broad.Total > 40);
+			Assert.Equal(broad.Total, broad.Rows.Length);
+			Assert.Empty(service.FindSettings(index, "a", new CancellationToken(true)).Rows);
+			Assert.Equal(language, GlimbarLocalization.CurrentLanguage.Code);
+		}
+		finally { GlimbarLocalization.SetLanguage(previous); }
+	});
+
+	[Fact]
+	public void GeneralOpensWithoutConstructingOtherPages() => RunSta(() =>
+	{
+		using var services = new WindowServiceComposition();
+		int otherPages = 0, probes = 0;
+		var context = Context() with
+		{
+			HasFpsPermission = () => { Interlocked.Increment(ref probes); return false; },
+			HotkeyRegistrations = () => { otherPages++; return new Dictionary<string, Glimbar.Services.Integrations.HotkeyRegistrationResult>(); }
+		};
+		var size = new Size(800, 740);
+		var settings = new AppSettings();
+		Button? general = null;
+		Button General(DependencyObject root) => Assert.Single(Descendants<Button>(root),
+			b => AutomationProperties.GetName(b) == GlimbarLocalization.Translate("General"));
+		double[] times = new double[6];
+		for (int i = 0; i < times.Length; i++)
+		{
+			var clock = Stopwatch.StartNew();
+			var root = services.Settings.BuildGeneralSettingsPage(settings, context, _ => { });
+			root.Measure(size);
+			root.Arrange(new Rect(size));
+			root.UpdateLayout();
+			times[i] = clock.Elapsed.TotalMilliseconds;
+			general ??= General(root);
+			Assert.Same(general, General(root));
+			Assert.Single(Descendants<TextBox>(root), t => AutomationProperties.GetName(t) == GlimbarLocalization.Translate("Search settings"));
+		}
+		var scaled = services.Settings.BuildGeneralSettingsPage(settings with { WindowTextSize = 1.75 }, context, _ => { });
+		Assert.NotSame(general, General(scaled));
+		output.WriteLine($"800x740 build + layout: first {times[0]:F1} ms; warm median {times.Skip(1).Order().ElementAt(2):F1} ms");
+		Assert.Equal(0, otherPages);
+		Assert.Equal(0, probes);
+	});
+
+	[Fact]
+	public void TypeAheadDiscardsOldResultsAndNavigatesToHighlightedSettingOffscreen() => RunSta(() =>
+	{
+		using var services = new WindowServiceComposition();
+		int builds = 0, probes = 0;
+		var context = Context() with
+		{
+			HasFpsPermission = () => { Interlocked.Increment(ref probes); return false; },
+			HotkeyRegistrations = () => { builds++; return new Dictionary<string, Glimbar.Services.Integrations.HotkeyRegistrationResult>(); },
+			CommitImport = (_, _) => null
+		};
+		var root = services.Settings.BuildGeneralSettingsPage(new AppSettings { ReduceMotion = true }, context, _ => Assert.Fail());
+		var size = new Size(800, 500);
+		void Layout()
+		{
+			root.Measure(size);
+			root.Arrange(new Rect(size));
+			root.UpdateLayout();
+			root.Dispatcher.Invoke(DispatcherPriority.ContextIdle, new Action(() => { }));
+			root.UpdateLayout();
+		}
+		Layout();
+		var box = Assert.Single(Descendants<TextBox>(root), t => AutomationProperties.GetName(t) == GlimbarLocalization.Translate("Search settings"));
+		var viewer = Assert.Single(Descendants<ScrollViewer>(root), scroller => scroller.Content is StackPanel);
+		IEnumerable<Button> Results() => Descendants<Button>(viewer).Where(b => b.Tag is SettingsWindowService.SearchEntry);
+		void Query(string query)
+		{
+			var frame = new DispatcherFrame();
+			var property = DependencyPropertyDescriptor.FromProperty(ContentControl.ContentProperty, typeof(ScrollViewer));
+			void OnChanged(object? sender, EventArgs args) { if (Results().Any()) frame.Continue = false; }
+			property.AddValueChanged(viewer, OnChanged);
+			var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+			timeout.Tick += (_, _) => frame.Continue = false;
+			timeout.Start();
+			box.Text = query;
+			Dispatcher.PushFrame(frame);
+			timeout.Stop();
+			property.RemoveValueChanged(viewer, OnChanged);
+			Layout();
+			Assert.NotEmpty(Results());
+		}
+		static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+		box.Text = "ctrl";
+		Query("导入配置");
+		Assert.Equal(1, probes);
+		Assert.Equal(0, builds);
+		Click(Results().First());
+		Layout();
+		Assert.Empty(box.Text);
+		var label = Assert.Single(Descendants<TextBlock>(viewer), item => item.Text == GlimbarLocalization.Translate("Import settings"));
+		var row = Assert.IsType<Grid>(Assert.IsType<StackPanel>(label.Parent).Parent);
+		Assert.NotNull(row.Background);
+		Assert.True(viewer.VerticalOffset > 0);
+		Assert.InRange(row.TranslatePoint(new Point(), viewer).Y, 0, viewer.ViewportHeight);
+		Query("a");
+		Assert.Equal(40, Results().Count());
+		Click(Assert.Single(Descendants<Button>(viewer), button => button.Content as string == GlimbarLocalization.Translate("More results")));
+		Layout();
+		Assert.True(Results().Count() > 40);
+		Query("Ctrl+Alt+P");
+		Click(Results().First());
+		Layout();
+		Assert.Equal(1, builds);
+		Assert.Equal(1, probes);
+		foreach (var (query, expected) in new[] { ("Smart scenes", "Smart scenes"), ("Day preset", "Day preset"),
+			("Night preset", "Night preset"), ("Day starts", "Switch by time"), ("Appearance presets", "Appearance presets") })
+		{
+			Query(query);
+			Click(Results().First());
+			Layout();
+			var text = Assert.Single(Descendants<TextBlock>(viewer), block =>
+				block.Text.Equals(GlimbarLocalization.Translate(expected), StringComparison.OrdinalIgnoreCase));
+			if (expected == "Appearance presets") Assert.NotNull(text.Background);
+			else Assert.NotNull(Assert.IsType<Grid>(Assert.IsType<StackPanel>(text.Parent).Parent).Background);
+			Assert.InRange(text.TranslatePoint(new Point(), viewer).Y, 0, viewer.ViewportHeight);
+		}
+	});
+
+	[Fact]
+	public void SceneAndVolumeSwitchesAndScheduledLooksApplyWithoutReplacingOtherPreferences() => RunSta(() =>
+	{
+		using var services = new WindowServiceComposition();
+		var settings = AppSettings.ParseStoredJson("{}")! with { Surface = "pureblack", CustomTaskbar = true, ReduceMotion = true };
+		FrameworkElement Page(string id)
+		{
+			services.Settings.PendingSettingsTarget = (id, "");
+			return services.Settings.BuildGeneralSettingsPage(settings, Context(), change => settings = change(settings));
+		}
+		var root = Page("Island");
+		T Named<T>(string name) where T : DependencyObject => Assert.Single(Descendants<T>(root),
+			item => AutomationProperties.GetName(item) == GlimbarLocalization.Translate(name));
+		void Choose(string name, string key)
+		{
+			var combo = Named<ComboBox>(name);
+			combo.SelectedItem = Assert.Single(combo.Items.OfType<ComboBoxItem>(), option => option.Tag as string == key);
+		}
+		void Click(string label, int index) => Descendants<Button>(root)
+			.Where(b => b.Content as string == GlimbarLocalization.Translate(label)).ElementAt(index)
+			.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+		Choose("Smart scenes", "auto");
+		Assert.Equal("auto", settings.SceneMode);
+		Named<ToggleSwitch>("Switch to headphones automatically").IsChecked = true;
+		root = Page("Taskbar");
+		Named<ToggleSwitch>("Per-app volume").IsChecked = true;
+		Assert.True(settings.AppVolumeEnabled);
+		Assert.False(settings.TaskbarWheelSwitchWindows);
+		Named<ToggleSwitch>("Scroll to switch windows").IsChecked = true;
+		root = Page("Appearance");
+		Assert.False(Named<ToggleSwitch>("Switch by time").IsEnabled);
+		Click("Save look", 0);
+		settings = settings with { TaskbarScale = 110 };
+		root = Page("Appearance");
+		Click("Save look", 1);
+		root = Page("Appearance");
+		Click("Apply look", 0);
+		Assert.Equal(100, settings.TaskbarScale);
+		Named<ToggleSwitch>("Switch by time").IsChecked = true;
+		root = Page("Appearance");
+		Choose("Night starts", "21");
+		Assert.True(settings.ScheduleAppearance);
+		Assert.Equal(110, settings.AppearanceAt(21)!.TaskbarScale);
+		Assert.Equal(100, settings.AppearanceAt(20)!.TaskbarScale);
+		Assert.True(settings.AppVolumeEnabled && settings.TaskbarWheelSwitchWindows && settings.AutoSwitchHeadphones);
+		Assert.Equal("auto", settings.SceneMode);
+	});
+
+	[Fact]
+	public void ImportReviewRendersTheDeltaAndRequiresExplicitConfirmation() => RunSta(() =>
+	{
+		using var services = new WindowServiceComposition();
+		var original = new AppSettings { NoteText = "must stay private" };
+		using var file = new System.IO.MemoryStream(AppSettings.Transfer.Export(original with
+		{
+			Size = 110, Language = "zh-Hans", ReduceMotion = false, Motion = "fluid", TimeFormat = "24h",
+			Accent = "system", TopGap = 20, WindowTextSize = 1.3, TaskbarClockSeconds = true, Shape = IslandShape.Notch
+		}));
+		var preview = AppSettings.Transfer.Preview(original, file);
+		bool applied = false, cancelled = false;
+		var review = services.Settings.BuildImportReview(preview, () => applied = true, () => cancelled = true);
+		review.Background = new SolidColorBrush(Color.FromRgb(28, 28, 30));
+		review.Measure(new Size(400, 360));
+		review.Arrange(new Rect(0, 0, 400, 360));
+		review.UpdateLayout();
+		var image = new RenderTargetBitmap(400, 360, 96, 96, PixelFormats.Pbgra32);
+		image.Render(review);
+		var pixels = new int[400 * 360];
+		image.CopyPixels(pixels, 400 * 4, 0);
+		Assert.True(pixels.Count(pixel => pixel != pixels[^1]) > 100);
+		var labels = Descendants<TextBlock>(review).Select(label => label.Text).ToArray();
+		Assert.Contains(labels, text => text.Contains("100") && text.Contains('→') && text.Contains("110"));
+		Assert.Contains(labels, text => text.EndsWith(GlimbarLocalization.Translate("Windows accent")));
+		Assert.Contains(labels, text => text.StartsWith(GlimbarLocalization.Translate("System")) && text.EndsWith(GlimbarLocalization.Translate("24-hour")));
+		Assert.DoesNotContain(labels, text => text.Contains(original.NoteText));
+		Assert.False(applied);
+		void Click(string title) => Assert.Single(Descendants<Button>(review), b => b.Content as string == GlimbarLocalization.Translate(title))
+			.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+		Click("Cancel");
+		Assert.True(cancelled);
+		Assert.False(applied);
+		Click("Apply changes");
+		Assert.True(applied);
+	});
+
+	private static SettingsContext Context() => new(false, () => false, _ => default, 1, () => false, () => false, () => false);
+
+	private static IEnumerable<T> Descendants<T>(DependencyObject root)
+	{
+		foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+		{
+			if (child is T match) yield return match;
+			foreach (var nested in Descendants<T>(child)) yield return nested;
+		}
+	}
+
+	private static void RunSta(Action check)
+	{
+		ExceptionDispatchInfo? failure = null;
+		Thread thread = new(() =>
+		{
+			SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+			try { check(); }
+			catch (Exception error) { failure = ExceptionDispatchInfo.Capture(error); }
+			finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); }
+		});
+		thread.SetApartmentState(ApartmentState.STA);
+		thread.Start();
+		Assert.True(thread.Join(15000));
+		failure?.Throw();
+	}
+}

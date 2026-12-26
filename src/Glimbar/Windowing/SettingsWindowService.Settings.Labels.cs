@@ -73,9 +73,10 @@ internal sealed partial class SettingsWindowService
 			"Adjust how round the pill, card and drawers are.");
 		public static SettingText Surface => new("Surface style",
 			"Choose the island's material, colour and transparency.");
-		public static string SurfaceCapture(bool captureEnabled) => GlimbarLocalization.Translate(captureEnabled
+		public static string SurfaceCapture(bool captureEnabled) => GlimbarLocalization.Translate(SurfaceCaptureKey(captureEnabled));
+		public static string SurfaceCaptureKey(bool captureEnabled) => captureEnabled
 			? "Screenshots, recordings, streams and screen sharing show the glass as you see it."
-			: "Screenshots with PrtScn or Win+Shift+S show the glass. Without Windows capture permission, recordings and screen sharing leave it out and a graphics-card recorder draws it black. Choose another surface to show the island in video.");
+			: "Screenshots with PrtScn or Win+Shift+S show the glass. Without Windows capture permission, recordings and screen sharing leave it out and a graphics-card recorder draws it black. Choose another surface to show the island in video.";
 		public static readonly SettingText Accent = new("Accent", "Colours the visualizer, progress and level bars.");
 		public static readonly SettingText AccentCustom = new("Custom colour", "Pick any colour for the accent.");
 		public static readonly SettingText RestingFace = new("When resting, show",

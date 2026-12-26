@@ -75,7 +75,7 @@ internal sealed partial class SettingsWindowService : IDisposable
 	private readonly List<(int Number, Action Done)> _deferredVersionActions = new();
 	private readonly List<(string? Page, Action Commit)> _pendingLayoutActions = new();
 	private readonly TimeSpan _layoutActionTimerInterval = TimeSpan.FromSeconds(4L);
-	private readonly List<(string Page, string Title, string Description, FrameworkElement Row)> _settingsSearchEntries = new();
+	private readonly List<(string Page, SettingText Text, FrameworkElement Row)> _settingsSearchEntries = new();
 	private string? _settingsSearchPageId;
 	private Action? _currentPageRebuildAction;
 	private readonly string[] _tickerPresets = new string[12]

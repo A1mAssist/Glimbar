@@ -45,6 +45,7 @@ internal static class GlimbarLocalization
 	];
 
 	private static readonly IReadOnlyDictionary<string, string> NoTranslations = new Dictionary<string, string>(StringComparer.Ordinal);
+	private static readonly Lazy<IReadOnlyDictionary<string, string>> Chinese = new(() => LoadTranslations("zh-Hans"));
 	private static IReadOnlyDictionary<string, string> _translations = NoTranslations;
 	private static readonly ConcurrentDictionary<(string Language, string Key), FormatEntry> _formatCache = new();
 	private static bool _initialized;
@@ -71,7 +72,7 @@ internal static class GlimbarLocalization
 			return;
 		}
 
-		_translations = language.Code == "en" ? NoTranslations : LoadTranslations(language.Code);
+		_translations = language.Code == "en" ? NoTranslations : Chinese.Value;
 		CurrentLanguage = language;
 		_initialized = true;
 		_formatCache.Clear();
@@ -80,6 +81,10 @@ internal static class GlimbarLocalization
 
 	public static string Translate(string key) =>
 		_translations.TryGetValue(key, out string? value) && !string.IsNullOrEmpty(value) ? value : key;
+
+	// Search both languages without changing the language of any open window.
+	internal static string TranslateChinese(string key) =>
+		Chinese.Value.TryGetValue(key, out string? value) && !string.IsNullOrEmpty(value) ? value : key;
 
 	public static string TranslateFormat(string key, params object[] args)
 	{
