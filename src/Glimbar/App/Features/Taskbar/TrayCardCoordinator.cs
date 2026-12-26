@@ -25,6 +25,7 @@ internal enum TrayCardKind
 	Sound,
 	Battery,
 	Network,
+	Bluetooth,
 	ControlCenter
 }
 
@@ -168,6 +169,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 			TrayCardKind.ControlCenter => L("控制中心", "Control Center"),
 			TrayCardKind.Sound => L("声音", "Sound"),
 			TrayCardKind.Network => L("网络", "Network"),
+			TrayCardKind.Bluetooth => L("蓝牙", "Bluetooth"),
 			TrayCardKind.Battery => L("电池", "Battery"),
 			TrayCardKind.Calendar => L("日历", "Calendar"),
 			_ => L("通知中心", "Notifications")
@@ -186,6 +188,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 				case TrayCardKind.Calendar: view.BuildCalendar(DateTime.Today, day => Task.Run(() => ReadAgenda(day)), timer, glide); break;
 				case TrayCardKind.Sound: view.BuildSound(audioService, timer, reduceMotion); break;
 				case TrayCardKind.Battery: view.BuildBattery(power); break;
+				case TrayCardKind.Bluetooth: view.BuildBluetooth(devices); break;
 				case TrayCardKind.Network: view.BuildNetwork(timer, devices, overlays.NetworkStatusMonitor?.Snapshot.Kind == NetworkKind.Ethernet); break;
 				case TrayCardKind.ControlCenter: view.BuildControlCenter(timer, slot, devices, brightness, audioService, reduceMotion); break;
 				case TrayCardKind.Notifications: view.BuildNotifications(notices); break;

@@ -124,6 +124,20 @@ public sealed class TaskbarPreviewTests
 	}
 
 	[Fact]
+	public void BluetoothHasADistinctMenuAnchorOnlyOnSupportedMachines()
+	{
+		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top };
+		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
+			new AppSettings { MacMenuBar = true }, DateTime.Now);
+		var layout = renderer.BuildMenuBar(scene, 1440, 48, new SKRect(615, 6, 825, 42));
+		var bluetooth = Assert.Single(layout.Items, i => i.Action == MenuAction.Bluetooth);
+		var center = Assert.Single(layout.Items, i => i.Action == MenuAction.Slot && i.Slot.Kind == TaskbarSlotKind.Quick && i.Slot.Index < 0);
+		Assert.True(bluetooth.Bounds.Right < center.Bounds.Left);
+		scene.Quick = scene.Quick with { BluetoothOn = null };
+		Assert.DoesNotContain(renderer.BuildMenuBar(scene, 1440, 48, default).Items, i => i.Action == MenuAction.Bluetooth);
+	}
+
+	[Fact]
 	public void MenuBarStartOpensBelowItsButtonWithoutMovingTheStandardLauncher()
 	{
 		var anchor = new StartAnchor(140, 196, 840, 0, 1440, 0) { Edge = IslandSide.Bottom, ScreenBottom = 900 };

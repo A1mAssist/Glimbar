@@ -147,6 +147,7 @@ internal sealed class TaskbarSceneCoordinator
     var volume = _audio.VolumeSnapshot;
     var power = _power.Snapshot;
     var network = _taskbarOverlays.NetworkStatusMonitor?.Snapshot ?? default;
+		bool? bluetooth = settings.MacMenuBar ? _quickSettings.BluetoothOn : null;
 		bool allTray = settings.TaskbarAllTrayIcons;
 		bool showLaunchpad = settings.LaunchpadEnabled && settings.LaunchpadOnTaskbar;
     bool quiet = _quickSettings.IsFocusAssistEnabled(nowSeconds) || _taskbarOverlays.Cards?.Notifications.TemporarilyMuted == true;
@@ -158,7 +159,7 @@ internal sealed class TaskbarSceneCoordinator
 			previous.Playing == media.IsPlaying && previous.Artwork == _media.ArtworkVersion &&
 			previous.Timer == timer && previous.TimerPaused == timerPaused && previous.Volume == volume && previous.Power == power &&
 			ReferenceEquals(previous.AppVolumes, _audio.AppBadgeSources) &&
-			previous.Network == network && previous.AllTray == allTray &&
+			previous.Network == network && previous.BluetoothOn == bluetooth && previous.AllTray == allTray &&
 			previous.Keyboard == keyboard &&
 			previous.ShowLaunchpad == showLaunchpad &&
 			previous.ShowMediaControls == settings.TaskbarMediaControls &&
@@ -176,6 +177,7 @@ internal sealed class TaskbarSceneCoordinator
 			isMicrosoftPinyin: keyboard.IsMicrosoftPinyin, showInputRegion: keyboard.ShowInputRegion, timerPaused: timerPaused)
 		{
 			AppOrder = settings.TaskbarAppOrder,
+			BluetoothOn = bluetooth,
 			AppVolumes = _audio.AppBadgeSources,
 			TrayOrder = settings.TaskbarTrayOrder,
 			TrayVisibility = settings.TaskbarTrayVisibility,
@@ -220,7 +222,7 @@ internal sealed class TaskbarSceneCoordinator
 		var apps = PrimaryScene is { } previous && CanReuseTaskbarApps(Inputs, inputs)
 			? previous.Apps : BuildAppsForMonitor(inputs, null);
 		var quick = new QuickStatus(inputs.Network, inputs.Volume.Level, inputs.Volume.Muted,
-			inputs.Power.HasBattery, inputs.Power.Percent, inputs.Power.IsCharging, inputs.Power.OnAc);
+			inputs.Power.HasBattery, inputs.Power.Percent, inputs.Power.IsCharging, inputs.Power.OnAc) { BluetoothOn = inputs.BluetoothOn };
 		var extras = new TaskbarExtras(inputs.ShowMediaControls && inputs.Music,
 			inputs.Playing, _media.Artwork, inputs.Timer, inputs.TimerPaused);
 		var tray = Inputs is { } old && PrimaryScene != null && ReferenceEquals(shell.Tray, old.Shell.Tray) &&

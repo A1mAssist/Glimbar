@@ -166,6 +166,24 @@ public sealed class MenuBarCardTests
 	});
 
 	[Fact]
+	public void BluetoothShowsTheIslandRowsWithoutIssuingPendingOrPassiveActions() => RunSta(() =>
+	{
+		var bluetooth = new TrayCardView(ThemePalette.Resolve("purewhite", "lilac"), TrayCardKind.Bluetooth, new WindowIconService(), () => { });
+		int toggles = 0, connects = 0;
+		var toggle = bluetooth.BluetoothControls(() => toggles++, () => { });
+		toggle.SetChecked(true, false);
+		bluetooth.ShowBluetoothRows([(new ControlListRow("Speakers", "Connected · 82%", true), () => connects++),
+			(new ControlListRow("Keyboard", "Connecting…", Busy: true), null)], "");
+		Arrange(bluetooth);
+		Assert.Equal(0, toggles);
+		Assert.False(bluetooth.List.Children[1].IsEnabled);
+		Click(bluetooth.List.Children[0]);
+		Assert.Equal(1, connects);
+		bluetooth.ShowBluetoothRows([], "Looking for devices…");
+		Assert.IsType<TextBlock>(Assert.Single(bluetooth.List.Children.Cast<UIElement>()));
+	});
+
+	[Fact]
 	public void NetworkAndPowerHaveTheirOwnActionsAndDoNotWriteBackDuringRefresh() => RunSta(() =>
 	{
 		var palette = ThemePalette.Resolve("black", "lilac");

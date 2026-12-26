@@ -45,7 +45,7 @@ internal sealed partial class TrayCardView : Grid
 		TextBlock.SetFontFamily(this, Theme.BodyFontFamily);
 		TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
 		UseLayoutRounding = SnapsToDevicePixels = true;
-		bool compact = kind is TrayCardKind.Sound or TrayCardKind.Battery or TrayCardKind.Network;
+		bool compact = kind is TrayCardKind.Sound or TrayCardKind.Battery or TrayCardKind.Network or TrayCardKind.Bluetooth;
 		Width = menu && compact ? 320 : 352;
 		var ink = ThemePalette.ToRgb(Theme.LightSurface ? SKColors.Black : new SKColor(239, 237, 232));
 		Color Lift(double amount)
@@ -172,7 +172,7 @@ internal sealed partial class TrayCardView : Grid
 		return caption;
 	}
 
-	private void Choice(GlimbarIcon icon, string name, bool selected, Action select, string? tip = null, string? detail = null)
+	private void Choice(GlimbarIcon icon, string name, bool selected, Action? select, string? tip = null, string? detail = null)
 	{
 		var row = new DockPanel { Margin = new Thickness(9, 0, 10, 0) };
 		row.Children.Add(Icon(icon, 17, selected ? Accent : Theme.SecondaryTextBrush));
@@ -193,7 +193,8 @@ internal sealed partial class TrayCardView : Grid
 			Child = row, Height = 36, Margin = new Thickness(0, 1, 0, 1), CornerRadius = new CornerRadius(10),
 			Background = selected ? Theme.RowSelectedBackgroundBrush : Brushes.Transparent, ToolTip = tip ?? name
 		};
-		BindAction(item, detail != null ? name + " · " + detail : selected ? name + L("，已选择", ", selected") : name, select);
+		if (select != null) BindAction(item, detail != null ? name + " · " + detail : selected ? name + L("，已选择", ", selected") : name, select);
+		else item.IsEnabled = false;
 		List.Children.Add(item);
 	}
 

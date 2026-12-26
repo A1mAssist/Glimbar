@@ -58,7 +58,8 @@ internal sealed partial class TaskbarSurfaceHost
 		}
 		var extras = new TaskbarExtras(settings.TaskbarMediaControls, true,
 			settings.TaskbarMediaControls ? data.Cover : null, settings.TaskbarFocusTimer ? "25:00" : null);
-		var quick = new QuickStatus(new NetworkSnapshot(NetworkKind.Wifi, 3), 0.68f, false, true, 82, false);
+		var quick = new QuickStatus(new NetworkSnapshot(NetworkKind.Wifi, 3), 0.68f, false, true, 82, false)
+		{ BluetoothOn = settings.MacMenuBar ? true : null };
 		LanguageTag.LanguageTagValue? input = settings.TaskbarInputLanguage
 			? CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh"
 				? LanguageTag.FromLanguageId(0x0804, true, true)

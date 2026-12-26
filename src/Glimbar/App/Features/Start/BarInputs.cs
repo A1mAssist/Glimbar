@@ -22,6 +22,7 @@ internal sealed record BarInputs
 	internal IReadOnlyList<AppVolume> AppVolumes { get; init; } = [];
 	public PowerSnapshot Power { get; set; }
 	public NetworkSnapshot Network { get; set; }
+	internal bool? BluetoothOn { get; init; }
 	public bool AllTray { get; set; }
 	public long InputKeyboard { get; init; }
 	public bool? ChineseInputMode { get; init; }

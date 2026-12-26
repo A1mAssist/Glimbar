@@ -44,6 +44,8 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	private WifiReading _wifiReading = new(WifiAccess.Looking, Array.Empty<WifiNetwork>());
 	private event Action<WifiReading>? TrayWifiChanged;
 	private event Action? TrayWifiFailed;
+	private event Action? TrayBluetoothChanged;
+	private bool BluetoothListOpen => TrayBluetoothChanged != null || _activeListKind() == ControlListKind.Bluetooth;
 	private IReadOnlyList<PairedDevice> _pairedDevices = Array.Empty<PairedDevice>();
 	private PendingPair? _pair;
 	private double _nextWifiScanAt;
@@ -51,7 +53,7 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	private bool _started;
 	private bool _disposed;
 
-	private readonly record struct PendingPair(string Key, string Name, bool Connect, double Until);
+	private readonly record struct PendingPair(string Key, string Name, bool Connect, double Until, bool Bluetooth);
 
 	internal event Action? Changed;
 
@@ -115,14 +117,10 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	{
 		if (_disposed || !_started) return;
 		_bluetoothRadioController.StartMonitoring();
-		if (_activeListKind() == ControlListKind.Bluetooth)
+		if (BluetoothListOpen)
 		{
 			CloseBluetoothList();
-			_pair = null;
-			_pairedDevices = [];
-			BluetoothSearching = true;
-			BluetoothListFailed = false;
-			SyncControlListWatch(ControlListKind.Bluetooth);
+			SyncBluetoothList();
 			NotifyChanged();
 		}
 		var previous = _bluetoothDeviceService;
@@ -167,8 +165,8 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 		}));
 	}
 
-	internal bool? PendingConnect(string key) =>
-		_pair is { } pending && pending.Key == key ? pending.Connect : null;
+	internal bool? PendingConnect(string key, bool bluetooth = false) =>
+		_pair is { } pending && pending.Bluetooth == bluetooth && pending.Key == key ? pending.Connect : null;
 
 	internal void ToggleWifiNetwork(WifiNetwork network)
 	{
@@ -178,7 +176,7 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 			NotificationCoordinator.OpenPath("ms-availablenetworks:");
 			return;
 		}
-		_pair = new PendingPair(network.Name, network.Name, !network.Connected, _uptimeStopwatch.Elapsed.TotalSeconds + 20.3);
+		_pair = new PendingPair(network.Name, network.Name, !network.Connected, _uptimeStopwatch.Elapsed.TotalSeconds + 20.3, false);
 		ChangeWifiConnection(network);
 		NotifyChanged();
 	}
@@ -226,7 +224,7 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	internal void ToggleBluetoothDevice(PairedDevice device)
 	{
 		if (_pair.HasValue || !CanSwitch(device)) return;
-		var request = new PendingPair(device.Key, device.Name, !device.Connected, _uptimeStopwatch.Elapsed.TotalSeconds + 20.3);
+		var request = new PendingPair(device.Key, device.Name, !device.Connected, _uptimeStopwatch.Elapsed.TotalSeconds + 20.3, true);
 		_pair = request;
 		NotifyChanged();
 		Task.Run(() =>
@@ -257,20 +255,29 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 			_nextWifiScanAt = nowSeconds + WifiScanInterval;
 			_wifiReading = new WifiReading(WifiAccess.Looking, []);
 		}
-		_pairedDevices = Array.Empty<PairedDevice>();
-		BluetoothSearching = true;
-		BluetoothListFailed = false;
 	}
 
 	internal void CloseControlList()
 	{
-		_pair = null;
+		if (_pair is { Bluetooth: false }) _pair = null;
 		if (TrayWifiChanged == null) _wifiService.StopMonitoring();
-		CloseBluetoothList();
+		if (TrayBluetoothChanged == null) CloseBluetoothList();
+	}
+
+	internal Action WatchTrayBluetooth(Action changed)
+	{
+		TrayBluetoothChanged += changed;
+		SyncBluetoothList();
+		return () =>
+		{
+			TrayBluetoothChanged -= changed;
+			if (!BluetoothListOpen) CloseBluetoothList();
+		};
 	}
 
 	private void CloseBluetoothList()
 	{
+		if (_pair is { Bluetooth: true }) _pair = null;
 		_bluetoothAudioRouter?.Dispose();
 		_bluetoothAudioRouter = null;
 		_manageInWindows.Clear();
@@ -282,13 +289,18 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	{
 		if (kind == ControlListKind.WiFi && _wifiRadioController.IsOn) _wifiService.StartMonitoring();
 		else if (TrayWifiChanged == null) _wifiService.StopMonitoring();
-		if (kind == ControlListKind.Bluetooth)
-		{
-			if (!BluetoothOn) _pair = null;
-			if (_bluetoothAudioRouter == null) _bluetoothAudioRouter = new BluetoothAudioRouter(OnPairedDevicesChanged);
-			else RefreshBluetoothAudio();
-		}
-		else CloseBluetoothList();
+		if (kind == ControlListKind.Bluetooth) SyncBluetoothList();
+		else if (TrayBluetoothChanged == null) CloseBluetoothList();
+	}
+
+	private void SyncBluetoothList()
+	{
+		if (!BluetoothOn && _pair is { Bluetooth: true }) _pair = null;
+		if (_bluetoothAudioRouter != null) { RefreshBluetoothAudio(); return; }
+		_pairedDevices = [];
+		BluetoothSearching = true;
+		BluetoothListFailed = false;
+		_bluetoothAudioRouter = new BluetoothAudioRouter(OnPairedDevicesChanged);
 	}
 
 	internal bool Tick(double nowSeconds, ControlListKind kind)
@@ -296,7 +308,7 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 		if (kind == ControlListKind.WiFi && _wifiRadioController.IsOn) RefreshWifi(nowSeconds);
 		if (_pair is { } pending && nowSeconds >= pending.Until)
 		{
-			if (kind == ControlListKind.Bluetooth)
+			if (pending.Bluetooth)
 			{
 				ManageInWindows(pending);
 				return true;
@@ -314,6 +326,7 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	private void NotifyChanged()
 	{
 		Changed?.Invoke();
+		TrayBluetoothChanged?.Invoke();
 		_display.InvalidateIsland();
 	}
 
@@ -326,7 +339,7 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 		_wifiReading = reading;
 		TrayWifiChanged?.Invoke(reading);
 		if (!islandOpen) return;
-		if (_pair is { } pending &&
+		if (_pair is { Bluetooth: false } pending &&
 			reading.Networks.Any(network => network.Connected && network.Name == pending.Key) == pending.Connect)
 		{
 			_pair = null;
@@ -338,7 +351,7 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 		_post(() =>
 		{
 			TrayWifiFailed?.Invoke();
-			if (_pair is { } pending && pending.Key == networkKey)
+			if (_pair is { Bluetooth: false } pending && pending.Key == networkKey)
 			{
 				_pair = null;
 				_notifications.Show(networkKey, message.Length > 0 ? message : GlimbarLocalization.Translate("It did not connect."), null, 0f, NoticeGlyph.Warning);
@@ -349,12 +362,12 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	private void OnPairedDevicesChanged(BluetoothAudioRouter source, IReadOnlyList<PairedDevice> devices, bool failed) =>
 		_post(() =>
 		{
-			if (_disposed || source != _bluetoothAudioRouter || _activeListKind() != ControlListKind.Bluetooth) return;
+			if (_disposed || source != _bluetoothAudioRouter || !BluetoothListOpen) return;
 			if (!BluetoothSearching && BluetoothListFailed == failed && _pairedDevices.SequenceEqual(devices)) return;
 			_pairedDevices = devices;
 			BluetoothSearching = false;
 			BluetoothListFailed = failed;
-			if (_pair is { } pending)
+			if (_pair is { Bluetooth: true } pending)
 			{
 				PairedDevice matching = devices.FirstOrDefault(device => device.Key == pending.Key);
 				if (matching.Id == null || matching.Connected == pending.Connect) _pair = null;
@@ -365,14 +378,14 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	// Publish initial battery readings without replaying connection HUDs on wake.
 	private void OnBluetoothDevicesEnumerated() => _post(() =>
 	{
-		if (!_disposed && _activeListKind() == ControlListKind.Bluetooth) NotifyChanged();
+		if (!_disposed && BluetoothListOpen) NotifyChanged();
 	});
 
 	private void OnBluetoothDeviceChanged(BluetoothEvent bluetoothEvent, BluetoothDeviceInfo device) =>
 		_post(() =>
 		{
 			if (_disposed) return;
-			if (_activeListKind() == ControlListKind.Bluetooth) NotifyChanged();
+			if (BluetoothListOpen) NotifyChanged();
 			if (bluetoothEvent != BluetoothEvent.BatteryChanged)
 			{
 				bool canNotify = _notificationRateLimiter.TryAcquire(device.Id, Environment.TickCount64 / 1000.0);
@@ -422,12 +435,12 @@ internal sealed class DeviceConnectivityCoordinator : IDisposable
 	private void OnBluetoothRadioStateChanged() => _post(() =>
 	{
 		if (_disposed) return;
-		if (_activeListKind() != ControlListKind.Bluetooth)
+		if (!BluetoothListOpen)
 		{
 			InvalidateIsland();
 			return;
 		}
-		SyncControlListWatch(ControlListKind.Bluetooth);
+		SyncBluetoothList();
 		NotifyChanged();
 	});
 

@@ -177,6 +177,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		{
 			TaskbarSlotKind.Clock => TrayCardKind.Calendar,
 			TaskbarSlotKind.Bell => TrayCardKind.Notifications,
+			TaskbarSlotKind.Quick when item.Action == MenuAction.Bluetooth => TrayCardKind.Bluetooth,
 			TaskbarSlotKind.Quick when item.Slot.Index == (int)QuickPart.Network => TrayCardKind.Network,
 			TaskbarSlotKind.Quick when item.Slot.Index == (int)QuickPart.Battery => TrayCardKind.Battery,
 			TaskbarSlotKind.Quick when item.Slot.Index == (int)QuickPart.Volume => TrayCardKind.Sound,
@@ -192,6 +193,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		}
 		if (hover) return;
 		Cards?.CloseMenuBarCard();
+		if (item.Action == MenuAction.Bluetooth) { TaskbarShellHost.StartApp("ms-settings:bluetooth"); return; }
 		if (item.Action == MenuAction.Glimbar) { _tray.ShowTrayMenu(); return; }
 		if (item.Action == MenuAction.TaskView) { _taskbarInput.ToggleTaskView(); return; }
 		if (item.Slot.Kind is TaskbarSlotKind.Tray or TaskbarSlotKind.TrayMore)

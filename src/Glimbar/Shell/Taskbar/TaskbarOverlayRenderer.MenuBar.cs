@@ -13,7 +13,7 @@ using SkiaSharp;
 
 namespace Glimbar.Shell.Taskbar;
 
-internal enum MenuAction { Slot, Glimbar, TaskView }
+internal enum MenuAction { Slot, Glimbar, TaskView, Bluetooth }
 
 internal readonly record struct MenuBarItem(TaskbarSlot Slot, SKRect Bounds, string Label,
 	string? Text = null, MenuAction Action = MenuAction.Slot, string? Date = null);
@@ -37,11 +37,11 @@ public sealed partial class TaskbarOverlayRenderer
 		float left = 10f, right = width - 10f;
 		float limit = split ? Math.Max(left, island.Right + 12f) : left + 48f;
 		string T(string key) => GlimbarLocalization.Translate(key);
-		void Right(TaskbarSlotKind kind, float w, string label, int index = -1, string? text = null, string? day = null)
+		void Right(TaskbarSlotKind kind, float w, string label, int index = -1, string? text = null, string? day = null, MenuAction action = MenuAction.Slot)
 		{
 			if (right - w < limit) return;
 			right -= w;
-			items.Add(new(new(kind, w, index), SKRect.Create(right, 0, w, height), label, text, Date: day));
+			items.Add(new(new(kind, w, index), SKRect.Create(right, 0, w, height), label, text, action, day));
 		}
 
 		string time = GetClockText(scene.Now, scene.ShowClockSeconds).Time;
@@ -70,6 +70,8 @@ public sealed partial class TaskbarOverlayRenderer
 		if (scene.Quick.HasBattery && right - limit >= 130f + trayReserve)
 			Right(TaskbarSlotKind.Quick, 66f, T("Battery"), (int)QuickPart.Battery);
 		if (right - limit >= 32f + trayReserve) Right(TaskbarSlotKind.Quick, 32f, T("Sound"), (int)QuickPart.Volume);
+		if (scene.Quick.BluetoothOn.HasValue && right - limit >= 110f + trayReserve)
+			Right(TaskbarSlotKind.Quick, 28f, T("Bluetooth"), action: MenuAction.Bluetooth);
 		if (right - limit >= 32f + trayReserve) Right(TaskbarSlotKind.Quick, 32f, T("Network"), (int)QuickPart.Network);
 		if (scene.Input is { } input)
 		{
@@ -190,6 +192,8 @@ public sealed partial class TaskbarOverlayRenderer
 			}
 			else if (item.Action == MenuAction.Glimbar && HudPainter.WelcomeLogo.Value is { } logo)
 				DrawIconImage(canvas, IconSizes.Fit(logo, (int)MathF.Round(23f * scale)), SnapIconBounds(SKRect.Create(b.MidX - 11.5f, b.MidY - 11.5f, 23f, 23f)));
+			else if (item.Action == MenuAction.Bluetooth)
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bluetooth, b.MidX, b.MidY, 17f, scene.Quick.BluetoothOn == true ? StatusColor : SecondaryColor);
 			else if (slot.Kind == TaskbarSlotKind.Quick)
 			{
 				switch ((QuickPart)slot.Index)

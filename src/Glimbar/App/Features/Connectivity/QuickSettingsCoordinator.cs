@@ -128,6 +128,7 @@ internal sealed class QuickSettingsCoordinator
 	}
 
 	internal bool NightLightEnabled => _nightLightEnabled;
+	internal bool? BluetoothOn => _connectivity.BluetoothAvailable ? _connectivity.BluetoothOn : null;
 	internal bool NightLightAvailable => _nightLightAvailable;
 	internal bool FocusAssist => _controlsFocusAssist;
 	internal bool FocusAssistAvailable => _focusAssistAvailable;

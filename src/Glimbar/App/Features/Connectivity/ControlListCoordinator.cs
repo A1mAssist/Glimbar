@@ -124,14 +124,12 @@ internal sealed class ControlListCoordinator : IDisposable
 	internal void Tick(double nowSeconds, bool active)
 	{
 		_power.Tick(nowSeconds, active);
-		if (_kind == ControlListKind.None) return;
-			if (!_panelState.IsVisible(CardPanel.Controls))
+		if (_kind != ControlListKind.None && !_panelState.IsVisible(CardPanel.Controls))
 		{
 			Close();
-			return;
 		}
-		if (_kind is ControlListKind.NightLight or ControlListKind.AppMixer) return;
 		if (_connectivity.Tick(nowSeconds, _kind)) return;
+		if (_kind is ControlListKind.None or ControlListKind.NightLight or ControlListKind.AppMixer) return;
 		bool scanTakingLong = _kind == ControlListKind.WiFi &&
 			_connectivity.WifiReading.Access == WifiAccess.Looking &&
 			nowSeconds - _openedAt >= 1.5;
@@ -237,7 +235,7 @@ internal sealed class ControlListCoordinator : IDisposable
 				if (list.Count == 0) _message = GlimbarLocalization.Translate("No apps are playing audio.");
 				break;
 			case ControlListKind.Bluetooth:
-				BuildBluetoothRows(list);
+				_message = BuildBluetoothRows(_connectivity, list, OpenSettings);
 				break;
 			case ControlListKind.PowerPlans:
 				foreach (PowerPlan plan in _power.Plans)
@@ -303,33 +301,32 @@ internal sealed class ControlListCoordinator : IDisposable
 		}
 	}
 
-	internal void RefreshBluetoothAudio()
-	{
-		if (_kind == ControlListKind.Bluetooth) _connectivity.RefreshBluetoothAudio();
-	}
+	internal void RefreshBluetoothAudio() => _connectivity.RefreshBluetoothAudio();
 
-	private void BuildBluetoothRows(List<(ControlListRow Row, Action? Click)> rows)
+	internal static string BuildBluetoothRows(DeviceConnectivityCoordinator devices, List<(ControlListRow Row, Action? Click)> rows, Action openSettings)
 	{
-		bool on = _connectivity.BluetoothOn;
+		string message = "";
+		bool on = devices.BluetoothOn;
 		if (!on)
 		{
-			string action = _connectivity.CanToggleBluetooth ? "Turn on Bluetooth" : "Manage in Windows";
-			rows.Add((new ControlListRow(GlimbarLocalization.Translate(action)), _connectivity.ToggleBluetoothPower));
+			string action = devices.CanToggleBluetooth ? "Turn on Bluetooth" : "Manage in Windows";
+			rows.Add((new ControlListRow(GlimbarLocalization.Translate(action)), devices.ToggleBluetoothPower));
 		}
-		IReadOnlyList<PairedDevice> pairedDevices = _connectivity.PairedDevices;
-		if (_connectivity.BluetoothListFailed)
-			_message = GlimbarLocalization.Translate("Windows couldn't list paired devices. Check Bluetooth settings.");
+		IReadOnlyList<PairedDevice> pairedDevices = devices.PairedDevices;
+		if (devices.BluetoothListFailed)
+			message = GlimbarLocalization.Translate("Windows couldn't list paired devices. Check Bluetooth settings.");
 		else if (on && pairedDevices.Count == 0)
-			_message = _connectivity.BluetoothSearching
+			message = devices.BluetoothSearching
 				? GlimbarLocalization.Translate("Looking for devices…")
 				: GlimbarLocalization.Translate("Nothing is paired with this PC yet. Add a device in Windows settings.");
-		var source = _connectivity.ConnectedBluetoothDevices;
+		var source = devices.ConnectedBluetoothDevices;
 		foreach (PairedDevice device in pairedDevices)
 		{
-			var row = BluetoothRow(device with { Connected = on && device.Connected, Switchable = _connectivity.CanSwitch(device) },
-				source, _connectivity.PendingConnect(device.Key), _connectivity.BluetoothBusy);
-			rows.Add((row, row.Busy ? null : row.OpensSettings ? OpenSettings : () => _connectivity.ToggleBluetoothDevice(device)));
+			var row = BluetoothRow(device with { Connected = on && device.Connected, Switchable = devices.CanSwitch(device) },
+				source, devices.PendingConnect(device.Key, bluetooth: true), devices.BluetoothBusy);
+			rows.Add((row, row.Busy ? null : row.OpensSettings ? openSettings : () => devices.ToggleBluetoothDevice(device)));
 		}
+		return message;
 	}
 
 	internal static ControlListRow BluetoothRow(PairedDevice device, IReadOnlyList<BluetoothDeviceInfo> connected, bool? pending, bool busy)
