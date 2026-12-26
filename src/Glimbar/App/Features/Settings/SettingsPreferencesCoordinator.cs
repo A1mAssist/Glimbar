@@ -442,6 +442,7 @@ internal sealed class SettingsPreferencesCoordinator
 		_widgetWindows.DayClockColor = DatePartFormatter.NormalizeColor(settings.DayClockColor);
 		_widgetWindows.DayClockStyle = DatePartFormatter.NormalizeStyle(settings.DayClockStyle);
 		_widgetWindows.WidgetsLocked = settings.LockDesktopWidgets;
+		_widgetWindows.SnapDesktopWidgets = settings.SnapDesktopWidgets;
 		_weatherService.SetAirQualityEnabled(_widgets.IsWidgetEnabled(settings, WidgetTiles.Air));
 		_connectivityMonitor.Host = settings.PingHost;
 		if (settings.SitesWatch != previous?.SitesWatch)

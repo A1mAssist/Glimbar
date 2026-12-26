@@ -325,6 +325,8 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText ClearDesktopWidgets = new("Take all widgets off the desktop");
 		public static readonly SettingText ArrangeDesktopWidgets = new("Arrange desktop widgets",
 			"Lines up desktop widgets in a tidy grid on each screen without changing their size.");
+		public static readonly SettingText SnapDesktopWidgets = new("Snap desktop widgets",
+			"Align edges and centres as you drag. Match the spacing in a row or column.");
 		public static readonly SettingText LockDesktopWidgets = new("Lock desktop widgets",
 			"Lock desktop widgets in place and at their current size.",
 			"Stops pointer dragging and resizing, including the wheel. Widget buttons, lists and right-click menus still work.");

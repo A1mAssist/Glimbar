@@ -35,6 +35,7 @@ internal sealed partial class WidgetWindowManager
 			public bool HasPosition;
 			public WidgetRect CurrentBounds;
 			public WidgetSnapState SnapState = WidgetSnapState.None;
+			public readonly List<WidgetRect> Neighbours = [];
 			public nint Monitor;
 		}
 
@@ -294,23 +295,27 @@ internal sealed partial class WidgetWindowManager
 			double heightDip = currentBounds.Height / systemScale;
 			double rawLeft = drag.StartBounds.Left / systemScale + dx / systemScale;
 			double rawTop = drag.StartBounds.Top / systemScale + dy / systemScale;
-			var others = new List<WidgetRect>();
-			foreach (var (tile, window) in Owner._widgetWindows)
+			bool snap = Owner.SnapDesktopWidgets && !IsAltDown();
+			var others = drag.Neighbours;
+			others.Clear();
+			if (snap)
 			{
-				if (tile == TileId || ReferenceEquals(window, WidgetWindow))
-					continue;
-				nint otherHandle = new WindowInteropHelper(window).Handle;
-				if (otherHandle == 0 || !Win32NativeApi.GetWindowRect(otherHandle, out NativeRect bounds))
-					continue;
-				if (Win32NativeApi.MonitorFromWindow(otherHandle, Win32NativeApi.MonitorDefaultToNearest) != monitor)
-					continue;
-				others.Add(new WidgetRect(bounds.Left / systemScale, bounds.Top / systemScale,
-					bounds.Width / systemScale, bounds.Height / systemScale));
+				foreach (var (tile, window) in Owner._widgetWindows)
+				{
+					if (tile == TileId || ReferenceEquals(window, WidgetWindow))
+						continue;
+					nint otherHandle = new WindowInteropHelper(window).Handle;
+					if (otherHandle == 0 || !Win32NativeApi.GetWindowRect(otherHandle, out NativeRect bounds))
+						continue;
+					if (Win32NativeApi.MonitorFromWindow(otherHandle, Win32NativeApi.MonitorDefaultToNearest) != monitor)
+						continue;
+					others.Add(new WidgetRect(bounds.Left / systemScale, bounds.Top / systemScale,
+						bounds.Width / systemScale, bounds.Height / systemScale));
+				}
 			}
 
 			double monitorScale = Owner.GetMonitorDpiScale(monitor);
 			double uiScale = monitorScale / systemScale;
-			bool snap = !IsAltDown();
 			WidgetSnapResult result = WidgetSnapEngine.SnapMove(
 				new WidgetRect(rawLeft, rawTop, widthDip, heightDip), workAreaDip, others, snap,
 				threshold: WidgetSnapEngine.DefaultThreshold * uiScale,

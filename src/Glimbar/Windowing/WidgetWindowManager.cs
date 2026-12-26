@@ -41,6 +41,7 @@ internal sealed partial class WidgetWindowManager : IWidgetPlacementService
 	private readonly Dictionary<string, string> _tileLogSignatures = new(StringComparer.Ordinal);
 	private readonly Dictionary<Window, LayeredWidgetSurface> _widgetSurfaces = new();
 	private volatile bool _widgetsLocked;
+	internal volatile bool SnapDesktopWidgets = true;
 	private Window? _draggingWidgetWindow;
 	private volatile bool _widgetsHidden;
 	private bool _topmostPlacementHooked;

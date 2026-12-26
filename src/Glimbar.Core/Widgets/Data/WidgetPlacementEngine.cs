@@ -6,7 +6,7 @@ namespace Glimbar.Core.Widgets.Data;
 public static class WidgetPlacementEngine
 {
 	public static WidgetRect ResolveDrop(WidgetRect desired, WidgetRect workArea,
-		IReadOnlyList<WidgetRect> others, double uiScale)
+		IReadOnlyList<WidgetRect> others, double uiScale, bool snap = true)
 	{
 		desired = WidgetSnapEngine.Clamp(desired, workArea);
 		if (others.Any(other => desired.Overlaps(other, 0.5)))
@@ -17,7 +17,8 @@ public static class WidgetPlacementEngine
 			return desired.WithPosition(free.X, free.Y);
 		}
 
-		WidgetRect snapped = WidgetSnapEngine.SnapMove(desired, workArea, others, enabled: true,
+		if (!snap) return desired;
+		WidgetRect snapped = WidgetSnapEngine.SnapMove(desired, workArea, others,
 			threshold: WidgetSnapEngine.DefaultThreshold * uiScale,
 			releaseThreshold: WidgetSnapEngine.DefaultReleaseThreshold * uiScale,
 			gap: WidgetSnapEngine.DefaultGap * uiScale).Bounds;

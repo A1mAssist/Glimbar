@@ -43,7 +43,7 @@ internal sealed partial class SettingsWindowService
 		{
 			panel.Children.Add(CreateGuidanceList(new Thickness(0, 0, 0, 10),
 				"Drag a widget off the open island to keep it on the desktop.",
-				"Drag it to move: edges and other widgets snap into place. Hold Alt to place it freely, or press Esc to cancel.",
+				"Drag to move. Hold Alt to skip snapping or press Esc to cancel.",
 				"Drag the corner handle or scroll over it to resize; hold Alt for fine steps.",
 				"Right-click a widget to reset its size, arrange all widgets, or remove it."));
 
@@ -55,7 +55,9 @@ internal sealed partial class SettingsWindowService
 					shelf.RefreshWidgetSelection(null);
 					return result;
 				});
-			var lockSection = BuildSettingsSection(_lockDesktopWidgetsRow);
+			var lockSection = BuildSettingsSection(_lockDesktopWidgetsRow,
+				BuildToggleRow(Labels.SnapDesktopWidgets, Current.SnapDesktopWidgets,
+					Toggle((state, enabled) => state with { SnapDesktopWidgets = enabled })));
 			lockSection.Margin = new Thickness(0, 0, 0, 10);
 			panel.Children.Add(lockSection);
 

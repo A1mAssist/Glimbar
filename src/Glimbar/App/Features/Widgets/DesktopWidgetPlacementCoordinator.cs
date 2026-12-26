@@ -45,7 +45,8 @@ internal sealed class DesktopWidgetPlacementCoordinator
 		string name = tile.ToString();
 		_widgets.BeginWidgetDrag(name, picture, window.GetIslandScreenBounds(), (x, y) =>
 		{
-			_settingsStore.QueueEdit(settings => PlaceWidgetOnMonitor(settings, name, x, y));
+			bool altDown = (Win32NativeApi.GetAsyncKeyState(0x12) & 0x8000) != 0;
+			_settingsStore.QueueEdit(settings => PlaceWidgetOnMonitor(settings, name, x, y, altDown));
 			_invalidateIsland();
 		});
 	}
@@ -59,7 +60,7 @@ internal sealed class DesktopWidgetPlacementCoordinator
 		});
 	}
 
-	internal AppSettings PlaceWidgetOnMonitor(AppSettings settings, string name, double x, double y)
+	internal AppSettings PlaceWidgetOnMonitor(AppSettings settings, string name, double x, double y, bool altDown = false)
 	{
 		var newSize = EstimateWidgetRect(settings, new DesktopWidget(name, x, y));
 		nint targetMonitor = _widgets.GetMonitorHandleAt(
@@ -89,7 +90,7 @@ internal sealed class DesktopWidgetPlacementCoordinator
 				new WidgetRect(position.X, position.Y, placedRect.Width, placedRect.Height),
 				workArea,
 				others,
-				uiScale);
+				uiScale, settings.SnapDesktopWidgets && !altDown);
 			position = (candidate.Left, candidate.Top);
 		}
 		var placed = existing == null

@@ -38,12 +38,10 @@ public static class WidgetSnapEngine
 		double gap = DefaultGap, WidgetSnapState previous = default)
 	{
 		(double position, double? guide) x = enabled
-			? FindAxis(desired.Left, desired.Width, workArea.Left, workArea.Width, others, static rect => rect.Left,
-				static rect => rect.Width, threshold, releaseThreshold, gap, previous.LockedX, previous.GuideX)
+			? FindAxis(desired, workArea, others, true, threshold, releaseThreshold, gap, previous.LockedX, previous.GuideX)
 			: (desired.Left, null);
 		(double position, double? guide) y = enabled
-			? FindAxis(desired.Top, desired.Height, workArea.Top, workArea.Height, others, static rect => rect.Top,
-				static rect => rect.Height, threshold, releaseThreshold, gap, previous.LockedY, previous.GuideY)
+			? FindAxis(desired, workArea, others, false, threshold, releaseThreshold, gap, previous.LockedY, previous.GuideY)
 			: (desired.Top, null);
 
 		double left = Math.Clamp(x.position, workArea.Left, Math.Max(workArea.Left, workArea.Right - desired.Width));
@@ -80,10 +78,14 @@ public static class WidgetSnapEngine
 		return rect.WithPosition(left, top);
 	}
 
-	private static (double Position, double? Guide) FindAxis(double desired, double size, double areaStart, double areaLength,
-		IReadOnlyList<WidgetRect> others, Func<WidgetRect, double> start, Func<WidgetRect, double> length,
+	private static (double Position, double? Guide) FindAxis(WidgetRect moving, WidgetRect area,
+		IReadOnlyList<WidgetRect> others, bool horizontal,
 		double threshold, double releaseThreshold, double gap, double? lockedPosition, double? lockedGuide)
 	{
+		double Start(WidgetRect rect) => horizontal ? rect.Left : rect.Top;
+		double Length(WidgetRect rect) => horizontal ? rect.Width : rect.Height;
+		double desired = Start(moving), size = Length(moving);
+		double areaStart = Start(area), areaLength = Length(area);
 		double maxPosition = Math.Max(areaStart, areaStart + areaLength - size);
 		if (lockedPosition is double locked && locked >= areaStart - 0.01 && locked <= maxPosition + 0.01 &&
 			Math.Abs(desired - locked) <= releaseThreshold)
@@ -112,17 +114,55 @@ public static class WidgetSnapEngine
 		if (size < areaLength)
 			Consider(areaStart + (areaLength - size) / 2.0, areaStart + areaLength / 2.0);
 
+		// Only neighbours in the same row or column establish a gap. Keep the nearest
+		// two on either side so unequal widths and an unsorted window list work too.
+		double before = double.NegativeInfinity, beforeStart = before, previousEnd = before;
+		double after = double.PositiveInfinity, afterEnd = after, nextStart = after;
 		for (int i = 0; i < others.Count; i++)
 		{
 			WidgetRect other = others[i];
-			double otherStart = start(other);
-			double otherLength = length(other);
+			double otherStart = Start(other);
+			double otherLength = Length(other);
 			double otherEnd = otherStart + otherLength;
 			Consider(otherStart, otherStart);
 			Consider(otherEnd - size, otherEnd);
 			Consider(otherStart + (otherLength - size) / 2.0, otherStart + otherLength / 2.0);
-			Consider(otherEnd + gap, otherEnd + gap);
-			Consider(otherStart - gap - size, otherStart - gap);
+			if (horizontal ? other.Bottom <= moving.Top || other.Top >= moving.Bottom
+				: other.Right <= moving.Left || other.Left >= moving.Right)
+				continue;
+			if (otherEnd <= desired + threshold)
+			{
+				if (otherEnd > before)
+					(previousEnd, before, beforeStart) = (before, otherEnd, otherStart);
+				else previousEnd = Math.Max(previousEnd, otherEnd);
+			}
+			else if (otherStart >= desired + size - threshold)
+			{
+				if (otherStart < after)
+					(nextStart, after, afterEnd) = (after, otherStart, otherEnd);
+				else nextStart = Math.Min(nextStart, otherStart);
+			}
+		}
+
+		if (double.IsFinite(before) && double.IsFinite(after) && after - before >= size)
+		{
+			double middle = (before + after - size) / 2;
+			Consider(middle, middle + size / 2);
+		}
+		if (double.IsFinite(previousEnd) && previousEnd <= beforeStart)
+		{
+			double append = before + (beforeStart - previousEnd);
+			if (append + size <= after) Consider(append, append);
+		}
+		if (double.IsFinite(nextStart) && nextStart >= afterEnd)
+		{
+			double prepend = after - (nextStart - afterEnd) - size;
+			if (prepend >= before) Consider(prepend, prepend + size);
+		}
+		if (bestGuide == null && before + gap + size <= after)
+		{
+			Consider(before + gap, before + gap);
+			Consider(after - gap - size, after - gap);
 		}
 
 		return (bestPosition, bestGuide);
