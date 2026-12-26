@@ -4,6 +4,8 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-26
+
 ### Added
 
 - Independent per-app volume and window cycling switches. Use the speaker badge to mute, the wheel for volume, and Shift+wheel to cycle windows when both switches are enabled. Controls also has a mixer, Bluetooth device actions and optional headphone routing.
@@ -12,9 +14,11 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 - Per-display taskbar scaling, icon proportion and auto-hide, plus a switch for reported app progress. Task view supports cross-display drops, six snap layouts and saving and restoring still-open windows.
 - Launchpad folder group launch, desktop widget alignment and equal spacing, new pet reactions and optional persistence for pinned shelf files.
 - Bilingual settings search, reviewed preference transfer and optional local frame timing reports.
+- Volume and brightness feedback can appear over a full-screen app without opening the rest of the island.
 
 ### Changed
 
+- The compact agent island now sizes itself to the visible content and active sessions.
 - Reuse Launchpad pages, search tiles, taskbar icons and window thumbnails. Coalesce media refreshes and publish track information without waiting for artwork.
 - Defer nonessential startup work, release unused watchers and refresh display and audio state after resume. Static panels no longer redraw for every activity on another display.
 - Reuse glass shader parameters and Christmas rendering resources, release seasonal caches when switching themes, and preserve captured acrylic backgrounds under their tint.
@@ -22,6 +26,7 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 ### Fixed
 
 - Clicking a chat flash alert returns to its source window. WeChat and QQ notifications use the running window or its verified tray callback instead of launching another client.
+- Glass tint follows the slider, and native blur follows the moving outlines of both the main and companion islands.
 
 ## [1.2.0] - 2026-12-24
 
