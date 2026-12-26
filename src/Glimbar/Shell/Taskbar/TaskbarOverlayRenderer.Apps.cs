@@ -36,21 +36,16 @@ public sealed partial class TaskbarOverlayRenderer
 		{
 			DrawAttentionHighlight(canvas, bounds, attentionPulse);
 			DrawAttentionGlow(canvas, iconBounds, attentionPulse);
-			DrawAppIcon(canvas, iconBounds, app, scene, enlarged);
-			DrawSlotBadge(canvas, iconBounds, app, scene);
 		}
-		else
-		{
-			DrawAppIcon(canvas, iconBounds, app, scene, enlarged);
-			DrawSlotBadge(canvas, iconBounds, app, scene);
-		}
+		DrawAppIcon(canvas, iconBounds, app, scene, enlarged, flashing);
+		DrawSlotBadge(canvas, iconBounds, app, scene);
 		if (app.IsRunning)
 		{
 			DrawRunningIndicator(canvas, bounds, app, attentionPulse);
 		}
 	}
 
-	private void DrawAppIcon(SKCanvas canvas, SKRect bounds, TaskbarApp app, TaskbarScene scene, bool enlarged)
+	private void DrawAppIcon(SKCanvas canvas, SKRect bounds, TaskbarApp app, TaskbarScene scene, bool enlarged, bool flashing)
 	{
 		if (enlarged && scene.LargeIcons != null && scene.LargeIcons.TryGetValue(app.AppKey, out var largeIcon))
 		{
@@ -58,6 +53,9 @@ public sealed partial class TaskbarOverlayRenderer
 		}
 		else if (scene.AppIcons.TryGetValue(app.AppKey, out var icon))
 		{
+			// Dock and attention animations use fractional bounds; never quantize those frames.
+			if (!enlarged && !flashing && icon.Width == icon.Height && icon.Width > bounds.Width * _renderScale + 0.5f)
+				icon = IconSizes.Fit(icon, (int)MathF.Round(bounds.Width * _renderScale));
 			DrawIconImage(canvas, icon, bounds);
 		}
 		else

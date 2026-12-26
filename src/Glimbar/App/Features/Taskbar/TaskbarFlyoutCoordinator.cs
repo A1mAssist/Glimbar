@@ -200,16 +200,16 @@ internal sealed class TaskbarFlyoutCoordinator
 	private static List<FlyoutIcon> BuildFlyoutIcons(TaskbarOverlayController bar, IconFlyoutKind kind, IReadOnlyList<FlyoutSource> sources)
 	{
 		int traySize = (int)MathF.Round(16f * bar.RenderScale);
-		return sources.Select(source => CreateFlyoutIcon(source, kind, traySize)).ToList();
+		return sources.Select(source => CreateFlyoutIcon(source, kind, traySize, bar.TaskbarRenderer.IconSizes)).ToList();
 	}
 
-	internal static FlyoutIcon CreateFlyoutIcon(FlyoutSource source, IconFlyoutKind kind, int traySize)
+	internal static FlyoutIcon CreateFlyoutIcon(FlyoutSource source, IconFlyoutKind kind, int traySize, TaskbarIconSizes sizes)
 	{
 		if (source.Image is not { } image)
 			return new FlyoutIcon(source.Key, source.Name, null, 0, false, source.Running);
 
 		bool tray = kind == IconFlyoutKind.TrayIcons;
-		var pixels = EncodeImageToBgraBytes(tray ? TaskbarOverlayRenderer.GetFittedTrayIcon(image, traySize) : image);
+		var pixels = EncodeImageToBgraBytes(tray ? sizes.Fit(image, traySize) : image);
 		int size = tray ? traySize : Math.Max(image.Width, image.Height);
 		bool pale = tray && TaskbarOverlayRenderer.ShouldTintOnLightSurface(image);
 		return new FlyoutIcon(source.Key, source.Name, pixels, size, pale, source.Running);

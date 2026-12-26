@@ -141,6 +141,7 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 		_quietGlyphPath?.Dispose();
 		_dragFadePaint?.Dispose();
 		_lightTrayPaint?.Dispose();
+		_ownedIconSizes?.Dispose();
 		_attentionGlowPaint?.Dispose();
 		_iconPaint.Dispose();
 		_slotFade.Dispose();

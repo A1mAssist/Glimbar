@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Glimbar.App;
 using Glimbar.Scene;
@@ -9,7 +8,9 @@ namespace Glimbar.Shell.Taskbar;
 
 public sealed partial class TaskbarOverlayRenderer
 {
-	private static readonly ConditionalWeakTable<SKImage, ConcurrentDictionary<int, SKImage>> FittedIcons = new();
+	private TaskbarIconSizes? _ownedIconSizes;
+	internal TaskbarIconSizes? SharedIconSizes { get; set; }
+	internal TaskbarIconSizes IconSizes => SharedIconSizes ?? (_ownedIconSizes ??= new());
 	private static readonly ConditionalWeakTable<SKImage, object> IconTintDecisions = new();
 	private static readonly object TintIcon = new();
 	private static readonly object KeepOriginalColor = new();
@@ -51,70 +52,7 @@ public sealed partial class TaskbarOverlayRenderer
 			return;
 		}
 		int pixels = (int)MathF.Round(bounds.Width * _renderScale);
-		DrawIconImage(canvas, GetFittedTrayIcon(icon, pixels), bounds);
-	}
-
-	internal static SKImage GetFittedTrayIcon(SKImage icon, int pixels)
-	{
-		if (pixels <= 0 || (icon.Width == pixels && icon.Height == pixels))
-		{
-			return icon;
-		}
-		ConcurrentDictionary<int, SKImage> sizes = FittedIcons.GetValue(icon, static _ => new ConcurrentDictionary<int, SKImage>());
-		return sizes.GetOrAdd(pixels, size => FitTrayIcon(icon, size) ?? icon);
-	}
-
-	private static SKImage? FitTrayIcon(SKImage icon, int pixels)
-	{
-		using SKBitmap source = SKBitmap.FromImage(icon);
-		if (source == null)
-		{
-			return null;
-		}
-		SKBitmap current = source.Copy();
-		try
-		{
-			if (current.Width < pixels)
-			{
-				// System-state icons only exist at tray resolution; keep their edges firmer than a two-pass resize.
-				current = ResizeAndRelease(current, pixels, pixels, new SKSamplingOptions(SKCubicResampler.CatmullRom));
-			}
-			else
-			{
-				while (current.Width / 2 >= pixels)
-				{
-					current = ResizeAndRelease(current, current.Width / 2, current.Height / 2, new SKSamplingOptions(SKFilterMode.Linear));
-				}
-				if (current.Width != pixels)
-				{
-					current = ResizeAndRelease(current, pixels, pixels, new SKSamplingOptions(SKCubicResampler.Mitchell));
-				}
-			}
-			return SKImage.FromBitmap(current);
-		}
-		finally
-		{
-			current.Dispose();
-		}
-	}
-
-	private static SKBitmap ResizeAndRelease(SKBitmap source, int width, int height, SKSamplingOptions sampling)
-	{
-		var resized = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
-		try
-		{
-			using var image = SKImage.FromBitmap(source);
-			using var canvas = new SKCanvas(resized);
-			canvas.Clear(SKColors.Transparent);
-			canvas.DrawImage(image, new SKRect(0f, 0f, width, height), sampling);
-		}
-		catch
-		{
-			resized.Dispose();
-			throw;
-		}
-		source.Dispose();
-		return resized;
+		DrawIconImage(canvas, IconSizes.Fit(icon, pixels), bounds);
 	}
 
 	internal static bool ShouldTintOnLightSurface(SKImage icon)
