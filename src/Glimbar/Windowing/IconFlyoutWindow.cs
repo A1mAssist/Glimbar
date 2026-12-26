@@ -105,7 +105,7 @@ internal sealed class IconFlyoutWindow
 		_services.ConfigureDialogWindow(_window, _container, 12.0, false, false, false, false);
 		_window.SourceInitialized += delegate
 		{
-			_owner.SetToolWindowStyles(_window);
+			PopupService.SetToolWindowStyles(_window);
 			_owner.SetWindowDarkMode(_window, false);
 			_owner.ForceSoftwareRendering(_window);
 			WindowBackdrop.Reattach(_window);

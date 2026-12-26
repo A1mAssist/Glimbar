@@ -127,13 +127,20 @@ internal sealed class TaskbarOverlayHost : IDisposable
 			return;
 		}
 
-		if (_macMenuBar == null)
+		_macMenuBar ??= new MacMenuBarWindow((slot, kind) => Cards?.ShowMenuBarCard(slot, kind));
+		if (fullscreen)
 		{
-			_macMenuBar = new MacMenuBarWindow((slot, kind) => Cards?.ShowMenuBarCard(slot, kind));
+			if (_macMenuBar.IsVisible) _macMenuBar.Hide();
+		}
+		else if (!_macMenuBar.IsVisible)
+		{
 			_macMenuBar.Show();
+			// The real island and its glass underlay sit above the continuous menu bar.
+			foreach (var island in _islandWindows)
+				if ((island.Monitor.Flags & 1) != 0 && !island.IsHidden)
+					island.Overlay.BringToTop();
 		}
 
-		_macMenuBar.Visibility = fullscreen ? System.Windows.Visibility.Hidden : System.Windows.Visibility.Visible;
 		if (scene != null)
 		{
 			_macMenuBar.Update(scene);

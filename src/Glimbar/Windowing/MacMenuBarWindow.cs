@@ -1,13 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Collections.Generic;
-using Glimbar.App;
 using Glimbar.App.Features.Taskbar;
-using Glimbar.Core.Taskbar;
-using Glimbar.Platform.Windows;
 using Glimbar.Services;
 using Glimbar.Shell.Taskbar;
 using SkiaSharp;
@@ -16,15 +13,12 @@ namespace Glimbar.Windowing;
 
 internal sealed class MacMenuBarWindow : Window
 {
-	private readonly TextBlock _input = Text("中", 12, true);
-	private readonly TextBlock _network = Text("●", 13, true);
-	private readonly TextBlock _volume = Text("\uE767", 13, true, "Segoe MDL2 Assets");
+	private readonly TextBlock _input = Text("中", 13, true);
+	private readonly TextBlock _network = Text("\uE701", 15, false, "Segoe MDL2 Assets");
+	private readonly TextBlock _volume = Text("\uE767", 15, false, "Segoe MDL2 Assets");
 	private readonly TextBlock _battery = Text("", 12, false);
-	private readonly TextBlock _clock = Text("", 12, true);
-	private readonly Border _leftGlass = new();
-	private readonly Border _rightGlass = new();
+	private readonly TextBlock _clock = Text("", 13, true);
 	private readonly Action<SKRectI, TrayCardKind> _openCard;
-	private readonly StackPanel _right = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 
 	internal MacMenuBarWindow(Action<SKRectI, TrayCardKind> openCard)
 	{
@@ -39,6 +33,7 @@ internal sealed class MacMenuBarWindow : Window
 		Focusable = false;
 		Height = 34;
 		Content = BuildContent();
+		SourceInitialized += (_, _) => PopupService.SetToolWindowStyles(this);
 		Loaded += (_, _) => PlaceOnPrimaryDisplay();
 		DpiChanged += (_, _) => PlaceOnPrimaryDisplay();
 	}
@@ -67,7 +62,7 @@ internal sealed class MacMenuBarWindow : Window
 		get
 		{
 			if (System.Windows.Forms.Screen.PrimaryScreen?.Bounds is not { } screen) return default;
-			int height = Math.Max(1, (int)(34 * VisualTreeHelper.GetDpi(this).DpiScaleY));
+			int height = Math.Max(1, (int)Math.Round(Height * VisualTreeHelper.GetDpi(this).DpiScaleY));
 			return new SKRectI(screen.Left, screen.Top, screen.Right, screen.Top + height);
 		}
 	}
@@ -76,7 +71,6 @@ internal sealed class MacMenuBarWindow : Window
 	{
 		_input.Text = scene.Input is { } input ? input.Language : "";
 		_network.Text = scene.Quick.Network.Kind == NetworkKind.None ? "\uE774" : "\uE701";
-		_network.FontFamily = new FontFamily("Segoe MDL2 Assets");
 		_volume.Text = scene.Quick.Muted ? "\uE74F" : "\uE767";
 		_battery.Text = scene.Quick.HasBattery ? $"{Math.Clamp(scene.Quick.BatteryPercent, 0, 100)}%" : "";
 		_clock.Text = scene.ShowClockSeconds ? scene.Now.ToString("H:mm:ss") : scene.Now.ToString("H:mm");
@@ -84,36 +78,25 @@ internal sealed class MacMenuBarWindow : Window
 
 	private UIElement BuildContent()
 	{
-		var grid = new Grid();
-		grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-		grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(420) });
-		grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-		var glass = new SolidColorBrush(Color.FromArgb(220, 25, 27, 32));
-		_leftGlass.Background = glass;
-		_leftGlass.BorderBrush = new SolidColorBrush(Color.FromArgb(45, 255, 255, 255));
-		_leftGlass.BorderThickness = new Thickness(0, 0, 0, 1);
-		grid.Children.Add(_leftGlass);
-		_rightGlass.Background = glass;
-		_rightGlass.BorderBrush = new SolidColorBrush(Color.FromArgb(45, 255, 255, 255));
-		_rightGlass.BorderThickness = new Thickness(0, 0, 0, 1);
-		Grid.SetColumn(_rightGlass, 2);
-		grid.Children.Add(_rightGlass);
-		var right = _right;
-		right.HorizontalAlignment = HorizontalAlignment.Right;
+		var right = new StackPanel
+		{
+			Orientation = Orientation.Horizontal,
+			VerticalAlignment = VerticalAlignment.Center,
+			HorizontalAlignment = HorizontalAlignment.Right,
+			Margin = new Thickness(0, 0, 10, 0)
+		};
 		AddButton(right, _input, TrayCardKind.ControlCenter, "Input language and controls");
 		AddButton(right, _network, TrayCardKind.ControlCenter, "Network and controls");
 		AddButton(right, _volume, TrayCardKind.Sound, "Sound");
 		AddButton(right, _battery, TrayCardKind.ControlCenter, "Battery and controls");
 		AddButton(right, _clock, TrayCardKind.Calendar, "Calendar");
-		Grid.SetColumn(right, 2);
-		right.Margin = new Thickness(0, 0, 14, 1);
-		grid.Children.Add(right);
-		var center = new Border { Width = 140, Height = 30, Background = new SolidColorBrush(Color.FromArgb(242, 12, 13, 16)), CornerRadius = new CornerRadius(16), BorderBrush = new SolidColorBrush(Color.FromArgb(55, 255, 255, 255)), BorderThickness = new Thickness(1), IsHitTestVisible = false };
-		Grid.SetColumn(center, 1);
-		center.HorizontalAlignment = HorizontalAlignment.Center;
-		center.VerticalAlignment = VerticalAlignment.Top;
-		grid.Children.Add(center);
-		return grid;
+		return new Border
+		{
+			Background = new SolidColorBrush(Color.FromArgb(192, 20, 22, 28)),
+			BorderBrush = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255)),
+			BorderThickness = new Thickness(0, 0, 0, 1),
+			Child = right
+		};
 	}
 
 	private void AddButton(Panel panel, TextBlock label, TrayCardKind kind, string tooltip)
@@ -121,7 +104,7 @@ internal sealed class MacMenuBarWindow : Window
 		var button = new Button
 		{
 			Content = label,
-			Padding = new Thickness(7, 1, 7, 1),
+			Padding = new Thickness(9, 1, 9, 1),
 			MinWidth = 24,
 			Height = 28,
 			Foreground = Brushes.White,
@@ -140,14 +123,9 @@ internal sealed class MacMenuBarWindow : Window
 
 	private void PlaceOnPrimaryDisplay()
 	{
-		if (!IsLoaded || !Win32NativeApi.GetWindowRect(new WindowInteropHelper(this).Handle, out _)) return;
-		if (System.Windows.Forms.Screen.PrimaryScreen?.Bounds is not { } screen) return;
-		Width = screen.Width / VisualTreeHelper.GetDpi(this).DpiScaleX;
-		_leftGlass.Width = Width * 0.46;
-		_rightGlass.Width = Width * 0.46;
-		_leftGlass.HorizontalAlignment = HorizontalAlignment.Left;
-		_rightGlass.HorizontalAlignment = HorizontalAlignment.Right;
-		Win32NativeApi.SetWindowPos(new WindowInteropHelper(this).Handle, 0, screen.Left, screen.Top, screen.Width, Math.Max(1, (int)(34 * VisualTreeHelper.GetDpi(this).DpiScaleY)), 0x0010u);
+		if (!IsLoaded || TrayHostBounds is not { Width: > 0 } bounds) return;
+		Width = bounds.Width / VisualTreeHelper.GetDpi(this).DpiScaleX;
+		Win32NativeApi.SetWindowPos(new WindowInteropHelper(this).Handle, 0, bounds.Left, bounds.Top, bounds.Width, bounds.Height, 0x0014u);
 	}
 
 	private static TextBlock Text(string value, double size, bool bold, string? font = null) => new()

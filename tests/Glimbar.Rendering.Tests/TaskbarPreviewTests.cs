@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Glimbar.App;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Scene;
@@ -78,6 +80,26 @@ public sealed class TaskbarPreviewTests
 		Assert.False(scene.ShowLaunchpad);
 		Assert.NotNull(scene.Input);
 	}
+
+	[Fact]
+	public void MenuBarPaintsOneContinuousSurfaceBehindTheIsland() => RunSta(() =>
+	{
+		var bar = new MacMenuBarWindow((_, _) => { });
+		var content = (FrameworkElement)bar.Content;
+		bar.Content = null;
+		const int width = 1280;
+		var size = new Size(width, bar.Height);
+		content.Measure(size);
+		content.Arrange(new Rect(size));
+		var image = new RenderTargetBitmap(width, (int)bar.Height, 96, 96, PixelFormats.Pbgra32);
+		image.Render(content);
+		var row = new uint[width];
+		image.CopyPixels(new Int32Rect(0, image.PixelHeight / 2, width, 1), row, width * 4, 0);
+		Assert.NotEqual(0u, row[0] >> 24);
+		Assert.All(row.Take(width * 3 / 4), pixel => Assert.Equal(row[0], pixel));
+		Assert.Equal(row[0], row[^1]);
+		bar.Close();
+	});
 
 	[Fact]
 	public void TaskbarPageKeepsOnePreviewAcrossPageSwitches() => RunSta(() =>

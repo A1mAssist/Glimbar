@@ -55,7 +55,7 @@ internal sealed partial class PopupService
 		}
 	}
 
-	internal void SetToolWindowStyles(Window window)
+	internal static void SetToolWindowStyles(Window window)
 	{
 		nint handle = new WindowInteropHelper(window).Handle;
 		long extendedStyle = Win32NativeApi.GetWindowLongPtr(handle, -20);

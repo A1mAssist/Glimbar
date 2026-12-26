@@ -84,7 +84,7 @@ internal sealed class TrayMenuService
 		_chrome.ConfigureTransparentPopup(trayWindow, border);
 		trayWindow.SourceInitialized += delegate
 		{
-			_popup.SetToolWindowStyles(trayWindow);
+			PopupService.SetToolWindowStyles(trayWindow);
 			_popup.ForceSoftwareRendering(trayWindow);
 		};
 		trayWindow.Closed += delegate
