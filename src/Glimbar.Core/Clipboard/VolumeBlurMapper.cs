@@ -24,6 +24,10 @@ public static class VolumeBlurMapper
 		return MathF.Pow(4f, (float)(ClampGlassBlur(blurPercent) - 50) / 50f);
 	}
 
+	// Windows controls native blur. Continue the existing 28% → 40% tint ramp above the midpoint.
+	public static float GetNativeTintOpacity(int blurPercent) =>
+		0.40f + 0.12f * (ClampGlassBlur(blurPercent) - NeutralGlassBlur) / NeutralGlassBlur;
+
 	public static GlassBlurLook ComputeGlassBlurLook(int blurPercent, float baseSigma, float baseScale = 1f)
 	{
 		int clampedBlur = ClampGlassBlur(blurPercent);

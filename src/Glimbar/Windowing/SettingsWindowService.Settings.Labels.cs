@@ -1,3 +1,5 @@
+using Glimbar.Platform.Graphics;
+
 namespace Glimbar.Windowing;
 
 internal sealed partial class SettingsWindowService
@@ -38,8 +40,10 @@ internal sealed partial class SettingsWindowService
 			"Keep notices and reminders visible twice as long.");
 
 		// Appearance
-		public static readonly SettingText GlassBlur = new("Glass blur",
-			"Adjust how strongly Glass and Candy glass blur the island, drawers and desktop widgets.");
+		public static SettingText GlassBlur => GlassBackdropUnderlay.IsSupported
+			? new("Glass tint", "Higher values deepen the tint. Windows controls the blur.",
+				"This slider also adjusts blur for captured backgrounds and desktop widgets.")
+			: new("Glass blur", "Higher values blur more of the detail behind the island and desktop widgets.");
 		public static readonly SettingText DesktopSnow = new("Snow on the desktop",
 			"Let snow fall over the desktop, widgets and taskbar with the Christmas look.");
 		public static readonly SettingText DistanceFromTop = new("Distance from top",
@@ -152,7 +156,7 @@ internal sealed partial class SettingsWindowService
 			"Hide the island from screenshots, recordings and screen sharing.");
 		public static readonly SettingText GlassInRecordings = new("Glass in screenshots and recordings",
 			"Show the glass in screenshots, recordings and Instant Replay.",
-			"Glass reads the windows behind it one by one. Windows asks once for permission to show it in captures.");
+			"Windows asks once for permission to capture individual windows behind the glass.");
 
 		// Taskbar
 		public static readonly SettingText AutoHideOnSide = new("Auto-hide on a side",
@@ -503,7 +507,9 @@ internal sealed partial class SettingsWindowService
 			"pureblack" => "True black for OLED screens; the island's pixels stay off.",
 			"purewhite" => "A clean, solid white surface.",
 			"graphite" => "A lighter charcoal black.",
-			"glass" => "Bends and softly blurs what's behind the island, like liquid glass.",
+			"glass" => GlassBackdropUnderlay.IsSupported
+				? "Translucent glass with a softly lit rim."
+				: "Bends and softly blurs what's behind the island, like liquid glass.",
 			"acrylic" => "Lets the desktop show through, blurred, like Windows 11 menus.",
 			"chroma" => "Liquid metal that shifts with the light.",
 			"chromablack" => "Dark liquid metal that shifts with the light.",

@@ -4,18 +4,20 @@ namespace Glimbar.Platform.Graphics;
 
 internal static class DisplayColorFilter
 {
-	private static volatile GlassBlurLook _blurLook = VolumeBlurMapper.ComputeGlassBlurLook(50, 2.2f);
+	private static volatile GlassBlurLook _blurLook = VolumeBlurMapper.ComputeGlassBlurLook(VolumeBlurMapper.NeutralGlassBlur, 2.2f);
 
-	private static int _volumePercent = 50;
+	private static volatile int _glassBlurPercent = VolumeBlurMapper.NeutralGlassBlur;
 
 	public static GlassBlurLook BlurLook => _blurLook;
+
+	public static int GlassBlurPercent => _glassBlurPercent;
 
 	public static void SetGlassBlurPercent(int blurPercent)
 	{
 		blurPercent = VolumeBlurMapper.ClampGlassBlur(blurPercent);
-		if (blurPercent != _volumePercent)
+		if (blurPercent != _glassBlurPercent)
 		{
-			_volumePercent = blurPercent;
+			_glassBlurPercent = blurPercent;
 			_blurLook = VolumeBlurMapper.ComputeGlassBlurLook(blurPercent, 2.2f);
 			WallpaperGlassService.SetGlassBlurPercent(blurPercent);
 		}

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using SkiaSharp;
 
 namespace Glimbar.Platform.Graphics;
@@ -23,10 +24,109 @@ internal sealed class GlassLensRenderer : IDisposable
 		public float FractionY;
 	}
 
-	private const int MaxCachedGeometries = 8;
+	private static readonly Cache _cache = new(48 * 1024 * 1024);
 
-	[ThreadStatic]
-	private static Dictionary<GlassCardGeometry, GlassLensRenderer>? _cache;
+	// Widget and capture threads can draw concurrently. Only idle raster lenses are shared;
+	// a checked-out lens still counts against the process budget but cannot be evicted.
+	internal sealed class Cache(long byteLimit)
+	{
+		private const int MaxIdle = 8;
+		private const int IdleTimeoutMs = 30_000;
+		private readonly List<GlassLensRenderer> _idle = new(MaxIdle);
+		private long _reservedBytes;
+		private Timer? _cleanup;
+
+		internal unsafe GlassLensRenderer? Rent(GlassCardGeometry geometry)
+		{
+			lock (_idle)
+			{
+				for (int i = _idle.Count - 1; i >= 0; i--)
+				{
+					var lens = _idle[i];
+					if (lens._geometry != geometry) continue;
+					_idle.RemoveAt(i);
+					return lens;
+				}
+			}
+
+			SKRect card = geometry.Card;
+			var origin = new SKPointI((int)MathF.Floor(card.Left), (int)MathF.Floor(card.Top));
+			int width = (int)MathF.Ceiling(card.Right) - origin.X;
+			int height = (int)MathF.Ceiling(card.Bottom) - origin.Y;
+			// A mutable BGRA bitmap and its immutable SKImage snapshot each own their pixels.
+			if (width <= 0 || height <= 0 || (long)width * height > byteLimit / (2 * sizeof(uint))) return null;
+			using var mask = new SKBitmap(width, height, SKColorType.Alpha8, SKAlphaType.Premul);
+			int[] offsets = BuildMask(geometry, origin, mask, out int count);
+			long bytes = 2L * width * height * sizeof(uint) + offsets.LongLength * sizeof(int)
+				+ (long)count * (7 * sizeof(float) + 3 * sizeof(GlassSampleOffset));
+			lock (_idle)
+			{
+				// Don't displace hot entries if even evicting every idle lens wouldn't suffice.
+				long excess = _reservedBytes + bytes - byteLimit;
+				int victims = 0;
+				while (excess > 0)
+				{
+					if (victims == _idle.Count) return null;
+					excess -= _idle[victims++]._bufferBytes;
+				}
+				while (victims-- > 0) EvictOldest();
+				_reservedBytes += bytes;
+			}
+			try
+			{
+				return new GlassLensRenderer(geometry, origin, mask, offsets, count, bytes);
+			}
+			catch
+			{
+				lock (_idle) _reservedBytes -= bytes;
+				throw;
+			}
+		}
+
+		internal void Return(GlassLensRenderer lens, bool reusable)
+		{
+			lock (_idle)
+			{
+				if (!reusable)
+				{
+					Release(lens);
+					return;
+				}
+				if (_idle.Count == MaxIdle) EvictOldest();
+				lens._idleSince = Environment.TickCount64;
+				_idle.Add(lens);
+				_cleanup ??= new Timer(_ => Expire(Environment.TickCount64), null, IdleTimeoutMs, IdleTimeoutMs);
+			}
+		}
+
+		internal void Expire(long now)
+		{
+			lock (_idle)
+			{
+				while (_idle.Count > 0 && now - _idle[0]._idleSince >= IdleTimeoutMs) EvictOldest();
+				if (_idle.Count != 0) return;
+				_cleanup?.Dispose();
+				_cleanup = null;
+			}
+		}
+
+		private void EvictOldest()
+		{
+			var lens = _idle[0];
+			_idle.RemoveAt(0);
+			Release(lens);
+		}
+
+		private void Release(GlassLensRenderer lens)
+		{
+			_reservedBytes -= lens._bufferBytes;
+			lens.Dispose();
+		}
+	}
+
+	private readonly GlassCardGeometry _geometry;
+	private readonly long _bufferBytes;
+	private long _idleSince;
 
 	private readonly int[] _samplePixelOffsets;
 
@@ -56,17 +156,11 @@ internal sealed class GlassLensRenderer : IDisposable
 
 	private (long ImageId, int ShiftX, int ShiftY, float Scale, SKColor Tint, float TintAmount)? _renderedKey;
 
-	private GlassLensRenderer(GlassCardGeometry geometry)
+	private static int[] BuildMask(GlassCardGeometry geometry, SKPointI origin, SKBitmap mask, out int count)
 	{
-		var (card, radius, bend, scale, flat) = geometry;
-		int left = (int)MathF.Floor(card.Left);
-		int top = (int)MathF.Floor(card.Top);
-		int width = (int)MathF.Ceiling(card.Right) - left;
-		int height = (int)MathF.Ceiling(card.Bottom) - top;
-		_bitmapOrigin = new SKPointI(left, top);
-		_bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
-		_bitmap.Erase(SKColors.Transparent);
-		using SKBitmap mask = new SKBitmap(new SKImageInfo(width, height, SKColorType.Alpha8, SKAlphaType.Premul));
+		var (card, radius, _, _, flat) = geometry;
+		int left = origin.X, top = origin.Y;
+		int width = mask.Width, height = mask.Height;
 		using (SKCanvas maskCanvas = new SKCanvas(mask))
 		{
 			using SKPaint paint = new SKPaint
@@ -88,8 +182,8 @@ internal sealed class GlassLensRenderer : IDisposable
 		int flatBottom = Math.Clamp((int)MathF.Ceiling(flat.Bottom) - top, flatTop, height);
 		if (flat.Width < 1f) flatRight = flatLeft;
 		int maxSamples = width * height - (flatRight - flatLeft) * (flatBottom - flatTop);
-		_samplePixelOffsets = new int[maxSamples];
-		int count = 0;
+		var offsets = new int[maxSamples];
+		count = 0;
 		for (int index = 0; index < height; index++)
 		{
 			var row = pixels.Slice(index * stride, width);
@@ -97,9 +191,23 @@ internal sealed class GlassLensRenderer : IDisposable
 			for (int column = 0; column < width; column++)
 			{
 				if (hasCore && column == flatLeft) column = flatRight;
-				if (column < width && row[column] != 0) _samplePixelOffsets[count++] = index * width + column;
+				if (column < width && row[column] != 0) offsets[count++] = index * width + column;
 			}
 		}
+		return offsets;
+	}
+
+	private GlassLensRenderer(GlassCardGeometry geometry, SKPointI origin, SKBitmap mask, int[] offsets, int count, long bytes)
+	{
+		_geometry = geometry;
+		_bufferBytes = bytes;
+		_bitmapOrigin = origin;
+		_samplePixelOffsets = offsets;
+		var (card, radius, bend, scale, _) = geometry;
+		int left = origin.X, top = origin.Y;
+		int width = mask.Width;
+		var pixels = mask.GetPixelSpan();
+		int stride = mask.RowBytes;
 		_sampleAlphaBytes = new float[count];
 		_sampleX = new float[count];
 		_sampleY = new float[count];
@@ -157,6 +265,8 @@ internal sealed class GlassLensRenderer : IDisposable
 			float topGlow = Math.Clamp(1f - (sampleY - card.Top) / (14f * scale), 0f, 1f);
 			_sampleHighlight[index] = rim * lightIntensity * 0.38f + 0.05f * topGlow * topGlow;
 		}
+		_bitmap = new SKBitmap(width, mask.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+		_bitmap.Erase(SKColors.Transparent);
 	}
 
 	private static float SmoothStep(float edge0, float edge1, float value)
@@ -165,23 +275,20 @@ internal sealed class GlassLensRenderer : IDisposable
 		return fraction * fraction * (3f - 2f * fraction);
 	}
 
-	public static GlassLensRenderer GetOrCreate(SKRect cardBounds, float cornerRadius, float bend, float scale, SKRect flatBounds)
+	public static bool TryDraw(GlassCardGeometry geometry, SKCanvas canvas, GlassBackdrop backdrop, SKPointI windowOrigin, SKColor tint, float tintAmount)
 	{
-		var cache = _cache ??= new Dictionary<GlassCardGeometry, GlassLensRenderer>();
-		GlassCardGeometry geometry = new GlassCardGeometry(cardBounds, cornerRadius, bend, scale, flatBounds);
-		if (cache.TryGetValue(geometry, out var cached))
+		var lens = _cache.Rent(geometry);
+		if (lens == null) return false;
+		bool drawn = false;
+		try
 		{
-			return cached;
+			drawn = lens.TryDraw(canvas, backdrop, windowOrigin, tint, tintAmount);
+			return drawn;
 		}
-		if (cache.Count >= MaxCachedGeometries)
+		finally
 		{
-			foreach (GlassLensRenderer renderer in cache.Values)
-			{
-				renderer.Dispose();
-			}
-			cache.Clear();
+			_cache.Return(lens, drawn);
 		}
-		return cache[geometry] = new GlassLensRenderer(geometry);
 	}
 
 	public unsafe bool TryDraw(SKCanvas canvas, GlassBackdrop backdrop, SKPointI windowOrigin, SKColor tint, float tintAmount)

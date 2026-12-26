@@ -155,6 +155,14 @@ internal static class ShaderSources
             float fromEdge = side < 0.5 ? p.y - rect.y : (side < 1.5 ? p.x - rect.x : (side < 2.5 ? rect.z - p.x : rect.w - p.y));
             float top = clamp(1.0 - fromEdge / (14.0 * scale), 0.0, 1.0);
             col.rgb += half3(0.05 * top * top * rimk);
+
+            // A bright patch can sit under a label even when the rest of the capture is dark.
+            // Roll off highlights locally, without clipping their detail or changing the refracted rim.
+            float inset = min(-d, fromEdge - (flare > 0.0 ? radius : 0.0));
+            float face = smoothstep(2.0 * scale, 9.0 * scale, inset);
+            float luma = sqrt(dot(float3(col.rgb * col.rgb), float3(0.2126, 0.7152, 0.0722)));
+            float bright = max(luma - 0.37, 0.0);
+            col.rgb *= half(1.0 - face * bright * bright / ((0.09 + bright) * max(luma, 0.37)));
             return col;
         }
         """;
@@ -242,9 +250,18 @@ internal static class ShaderSources
             float light_k = rim * facing * 0.38 * rimk;
             float fromEdge = side < 0.5 ? p.y - rect.y : (side < 1.5 ? p.x - rect.x : (side < 2.5 ? rect.z - p.x : rect.w - p.y));
             float top = clamp(1.0 - fromEdge / (14.0 * scale), 0.0, 1.0);
-            float light_a = light_k + 0.05 * top * top * rimk;
+            float light_a = min(light_k + 0.05 * top * top * rimk, 0.95 - k);
 
-            half a = half(clamp(k + light_a, 0.0, 1.0));
+            // Shade the reading area behind the tint. Leave the premultiplied colour and rim intact.
+            // Attached panes extend one radius beyond the screen edge.
+            float extension = flare > 0.0 ? radius : 0.0;
+            float span = min(rect.z - rect.x, rect.w - rect.y) - extension;
+            float inset = min(-d, fromEdge - extension);
+            float face = smoothstep(2.0 * scale, clamp(0.24 * span, 4.0 * scale, 12.0 * scale), inset);
+            // Windows owns the live backdrop: protect white type even over white, without sampling it.
+            // Keep the full slider range on the rim and a gentler, monotonic ramp under text.
+            float shade = (0.205 + 0.095 * clamp((0.40 - tint.a) / 0.12, 0.0, 1.0)) * face;
+            half a = half(clamp(k + light_a + shade, 0.0, 1.0));
             half3 rgb = half3(tint.rgb * k) + half3(light_a);
             rgb = min(rgb, half3(a));
             return half4(rgb, a);

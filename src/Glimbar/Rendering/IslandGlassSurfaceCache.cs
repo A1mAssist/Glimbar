@@ -8,14 +8,11 @@ namespace Glimbar.Rendering;
 internal sealed class IslandGlassSurfaceCache : IDisposable
 {
 	private readonly record struct ShaderKey(
-		long ImageId, SKPointI ImageOrigin, float ImageScale, float Luminance,
+		long ImageId, SKPointI ImageOrigin, float ImageScale, float Luminance, float Tint,
 		SKRect Bounds, float Radius, float Scale, SKColor Color, SKPointI WindowOrigin,
 		float Flare, float Edge, IslandSide Side, float RimStrength);
 
-	private readonly record struct SnapshotKey(
-		long ImageId, SKPointI ImageOrigin, float ImageScale, float Luminance,
-		SKRect Bounds, float Radius, float Scale, SKColor Color, SKPointI WindowOrigin,
-		float Flare, float Edge, IslandSide Side, float RimStrength, nint Context);
+	private readonly record struct SnapshotKey(ShaderKey Shader, nint Context);
 
 	private static readonly SKSamplingOptions NearestSampling = new(SKFilterMode.Nearest);
 
@@ -34,7 +31,7 @@ internal sealed class IslandGlassSurfaceCache : IDisposable
 		SKColor color, SKPointI windowOrigin, float flarePixels, float edge, IslandSide side, float rimStrength)
 	{
 		var key = new ShaderKey(backdrop.Image.UniqueId, backdrop.Origin, backdrop.Scale, backdrop.Luminance,
-			bounds, radiusPixels, scale, color, windowOrigin, flarePixels, edge, side, rimStrength);
+			DisplayColorFilter.BlurLook.Tint, bounds, radiusPixels, scale, color, windowOrigin, flarePixels, edge, side, rimStrength);
 		if (_shader is null || _shaderKey != key)
 		{
 			SKShader? shader = LiquidGlassShader.CreateGlassShader(backdrop, bounds, radiusPixels, scale,
@@ -62,9 +59,7 @@ internal sealed class IslandGlassSurfaceCache : IDisposable
 			return false;
 		// Raster canvases share the same shader output, so context 0 keys a CPU snapshot too.
 		nint contextHandle = canvas.Context != null ? (nint)canvas.Context.Handle : 0;
-		var key = new SnapshotKey(shaderKey.ImageId, shaderKey.ImageOrigin, shaderKey.ImageScale, shaderKey.Luminance,
-			shaderKey.Bounds, shaderKey.Radius, shaderKey.Scale, shaderKey.Color, shaderKey.WindowOrigin,
-			shaderKey.Flare, shaderKey.Edge, shaderKey.Side, shaderKey.RimStrength, contextHandle);
+		var key = new SnapshotKey(shaderKey, contextHandle);
 		if (_snapshot == null || _snapshotKey != key)
 		{
 			if (_pendingKey != key)
@@ -99,6 +94,8 @@ internal sealed class IslandGlassSurfaceCache : IDisposable
 
 	public void Dispose()
 	{
+		_roundClip?.Dispose();
+		_roundClip = null;
 		_paint?.Dispose();
 		_paint = null;
 		ResetShader();
@@ -106,9 +103,10 @@ internal sealed class IslandGlassSurfaceCache : IDisposable
 
 	private bool CaptureSnapshot(SKCanvas canvas, SnapshotKey key)
 	{
-		SKRect drawRect = key.Side is IslandSide.Left or IslandSide.Right
-			? SKRect.Inflate(key.Bounds, 2f, 2f + key.Flare)
-			: SKRect.Inflate(key.Bounds, 2f + key.Flare, 2f);
+		var shader = key.Shader;
+		SKRect drawRect = shader.Side is IslandSide.Left or IslandSide.Right
+			? SKRect.Inflate(shader.Bounds, 2f, 2f + shader.Flare)
+			: SKRect.Inflate(shader.Bounds, 2f + shader.Flare, 2f);
 		int left = (int)MathF.Floor(drawRect.Left);
 		int top = (int)MathF.Floor(drawRect.Top);
 		int right = (int)MathF.Ceiling(drawRect.Right);

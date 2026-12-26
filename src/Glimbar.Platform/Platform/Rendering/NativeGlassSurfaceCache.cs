@@ -5,12 +5,11 @@ using SkiaSharp;
 
 namespace Glimbar.Rendering;
 
-// Caches the analytic glass tint and rim for the native-backdrop path. The shader only depends on
-// the island's geometry and theme, so at rest it is drawn from one cached image.
+// The live backdrop stays in Windows. Only geometry, colour, tint and rim go into the snapshot.
 internal sealed class NativeGlassSurfaceCache : IDisposable
 {
 	private readonly record struct Key(
-		SKRect Bounds, float Radius, float Scale, SKColor Color, float Flare, float Edge, IslandSide Side,
+		SKRect Bounds, float Radius, float Scale, SKColor Color, float TintOpacity, float Flare, float Edge, IslandSide Side,
 		float RimStrength, nint Context);
 
 	private static readonly SKSamplingOptions NearestSampling = new(SKFilterMode.Nearest);
@@ -31,7 +30,8 @@ internal sealed class NativeGlassSurfaceCache : IDisposable
 		float flarePixels, float edge, IslandSide side, float rimStrength)
 	{
 		nint contextHandle = canvas.Context != null ? (nint)canvas.Context.Handle : 0;
-		var key = new Key(deviceBounds, radiusPixels, scale, color, flarePixels, edge, side, rimStrength, contextHandle);
+		var key = new Key(deviceBounds, radiusPixels, scale, color, LiquidGlassShader.NativeTintOpacity,
+			flarePixels, edge, side, rimStrength, contextHandle);
 		if (!EnsureShader(key))
 		{
 			DisposeSnapshot();
@@ -74,7 +74,7 @@ internal sealed class NativeGlassSurfaceCache : IDisposable
 		if (_shaderKey == key)
 			return _shader != null;
 		SKShader? shader = LiquidGlassShader.CreateNativeGlassShader(key.Bounds, key.Radius, key.Scale,
-			key.Color, key.Flare, key.Edge, key.Side, key.RimStrength);
+			key.Color, key.TintOpacity, key.Flare, key.Edge, key.Side, key.RimStrength);
 		_shader?.Dispose();
 		_shader = shader;
 		_shaderKey = key;
@@ -177,6 +177,8 @@ internal sealed class NativeGlassSurfaceCache : IDisposable
 
 	public void Dispose()
 	{
+		_roundClip?.Dispose();
+		_roundClip = null;
 		_paint?.Dispose();
 		_paint = null;
 		Reset();
