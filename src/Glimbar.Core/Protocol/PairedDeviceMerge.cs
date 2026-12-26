@@ -10,7 +10,7 @@ public static class PairedDeviceMerge
 	public static IReadOnlyList<PairedDevice> Merge(IEnumerable<PairedDevice> devices)
 	{
 		List<PairedDevice> mergedDevices = new List<PairedDevice>();
-		mergedDevices.AddRange((from device in devices.Where((PairedDevice device) => device.Name.Trim().Length > 0).GroupBy((PairedDevice device) => (!(device.Container != Guid.Empty)) ? device.Id : device.Container.ToString(), StringComparer.OrdinalIgnoreCase).Select(MergeGroup)
+		mergedDevices.AddRange((from device in devices.Where(device => !string.IsNullOrWhiteSpace(device.Name)).GroupBy(device => device.Key, StringComparer.OrdinalIgnoreCase).Select(MergeGroup)
 								orderby device.Connected descending, device.Switchable descending
 								select device).ThenBy((PairedDevice device) => device.Name, StringComparer.CurrentCultureIgnoreCase));
 		return mergedDevices.AsReadOnly();

@@ -53,7 +53,7 @@ public sealed class BluetoothDeviceService : IDisposable
 
 	private readonly KeyedCooldownGate _batteryRetryGate = new KeyedCooldownGate(_batteryRetryInterval.TotalSeconds - 30.0);
 
-	private readonly List<Action> _stopWatchers = new(2);
+	private readonly List<(DeviceWatcher Watcher, Action Stop)> _stopWatchers = new(2);
 
 	private readonly object _syncRoot = new object();
 	private bool _disposed;
@@ -77,6 +77,7 @@ public sealed class BluetoothDeviceService : IDisposable
 	private readonly HashSet<string> _broadcastBatteryIds = new HashSet<string>();
 
 	public event Action<BluetoothEvent, BluetoothDeviceInfo>? DeviceChanged;
+	internal event Action? DevicesEnumerated;
 
 	private readonly HashSet<string> _batteryReadSucceeded = new HashSet<string>();
 
@@ -139,7 +140,29 @@ public sealed class BluetoothDeviceService : IDisposable
 		lock (_stopWatchers)
 		{
 			if (_disposed || _stopWatchers.Count != 0) return;
-			StartMonitoringCore();
+			// The first watcher can finish before the second has started.
+			Interlocked.Increment(ref _watcherStartCount);
+			try { StartMonitoringCore(); }
+			finally { FinishEnumeration(); }
+		}
+	}
+
+	private void FinishEnumeration()
+	{
+		if (Interlocked.Decrement(ref _watcherStartCount) == 0) DevicesEnumerated?.Invoke();
+	}
+
+	internal bool NeedsRebind()
+	{
+		lock (_stopWatchers)
+		{
+			if (_disposed) return false;
+			try
+			{
+				return _stopWatchers.Count != 2 || _stopWatchers.Any(item =>
+					item.Watcher.Status is not (DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted));
+			}
+			catch (System.Runtime.InteropServices.COMException) { return true; }
 		}
 	}
 
@@ -183,7 +206,7 @@ public sealed class BluetoothDeviceService : IDisposable
 		void Updated(DeviceWatcher sender, DeviceInformationUpdate device) =>
 			UpdateDevice(device.Id, null, device.Properties, false, isLowEnergy);
 		void Removed(DeviceWatcher sender, DeviceInformationUpdate device) => RemoveDevice(device.Id);
-		void Completed(DeviceWatcher sender, object args) => Interlocked.Decrement(ref _watcherStartCount);
+		void Completed(DeviceWatcher sender, object args) => FinishEnumeration();
 		void Unsubscribe()
 		{
 			deviceWatcher.Added -= Added;
@@ -206,11 +229,15 @@ public sealed class BluetoothDeviceService : IDisposable
 			Unsubscribe();
 			throw;
 		}
-		_stopWatchers.Add(() =>
+		_stopWatchers.Add((deviceWatcher, () =>
 		{
 			try { Unsubscribe(); }
-			finally { deviceWatcher.Stop(); }
-		});
+			finally
+			{
+				if (deviceWatcher.Status is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted)
+					deviceWatcher.Stop();
+			}
+		}));
 	}
 
 	private bool IsInitialEnumerationPending()
@@ -254,7 +281,10 @@ public sealed class BluetoothDeviceService : IDisposable
 			int majorClass = (properties.TryGetValue("System.Devices.Aep.Bluetooth.Cod.Major", out object? majorProperty) ? Convert.ToInt32(majorProperty) : (-1));
 			bool isAudio = majorClass == 4 || previous.IsAudio;
 			BatteryDevice batteryDevice = ((previous.Id != null && previous.Kind != BatteryDevice.Bluetooth) ? previous.Kind : ClassifyBatteryDevice(majorClass, properties));
-			device = new BluetoothDeviceInfo(deviceId, displayName, batteryPercent, isAudio, batteryDevice);
+			device = new BluetoothDeviceInfo(deviceId, displayName, batteryPercent, isAudio, batteryDevice, previous.Charging)
+			{
+				Container = _containerIds.GetValueOrDefault(deviceId)
+			};
 			bool firstSeen = previous.Id == null;
 			if (isLowEnergy && !batteryPercent.HasValue)
 			{
@@ -595,7 +625,7 @@ public sealed class BluetoothDeviceService : IDisposable
 		_batteryTimer?.Dispose();
 		_deviceRefreshTimer?.Dispose();
 		_appleBatteryMonitor?.Dispose();
-		foreach (var stop in _stopWatchers)
+		foreach (var (_, stop) in _stopWatchers)
 		{
 			try
 			{

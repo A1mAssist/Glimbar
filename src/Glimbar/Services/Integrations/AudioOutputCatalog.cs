@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Glimbar.App;
 using NAudio.CoreAudioApi;
 
@@ -62,6 +63,13 @@ internal static class AudioOutputCatalog
 	private const int _roleMultimedia = 1;
 
 	private const int _roleCommunications = 2;
+	private static readonly PropertyKey ContainerId = new(new Guid("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"), 2);
+	private static int _manualSelection;
+	internal static int ManualSelection => Volatile.Read(ref _manualSelection);
+	internal static event Action? OutputSelected;
+
+	internal static Guid GetContainer(MMDevice device) =>
+		device.Properties.Contains(ContainerId) && device.Properties[ContainerId].Value is Guid id ? id : Guid.Empty;
 
 	public static IReadOnlyList<AudioOutput> ListOutputs()
 	{
@@ -109,14 +117,61 @@ internal static class AudioOutputCatalog
 
 	public static bool SetDefaultOutput(string deviceId)
 	{
+		Interlocked.Increment(ref _manualSelection);
+		bool changed = SetDefaultDevice(deviceId);
+		// Selecting the current output need not produce a Core Audio notification.
+		OutputSelected?.Invoke();
+		return changed;
+	}
+
+	internal static bool SetDefaultInput(string deviceId) => SetDefaultDevice(deviceId);
+
+	private static bool SetDefaultDevice(string deviceId)
+	{
 		try
 		{
 			IPolicyConfig policy = (IPolicyConfig)new MMDeviceEnumeratorComClass();
-			return (policy.SetDefaultEndpoint(deviceId, 0) == 0) & (policy.SetDefaultEndpoint(deviceId, 1) == 0) & (policy.SetDefaultEndpoint(deviceId, 2) == 0);
+			try
+			{
+				return (policy.SetDefaultEndpoint(deviceId, _roleConsole) == 0) &
+					(policy.SetDefaultEndpoint(deviceId, _roleMultimedia) == 0) &
+					(policy.SetDefaultEndpoint(deviceId, _roleCommunications) == 0);
+			}
+			finally { Marshal.ReleaseComObject(policy); }
 		}
 		catch (Exception exception)
 		{
 			AppLogger.Log("Default output not set: " + exception.Message);
+			return false;
+		}
+	}
+
+	// Automatic playback changes must not replace a separately chosen call or console device.
+	internal static bool SwitchPlayback(MMDeviceEnumerator enumerator, string? expected, string target, int selection)
+	{
+		try
+		{
+			using var console = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console);
+			using var playback = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+			if (playback.ID != expected || selection != ManualSelection) return false;
+			IPolicyConfig policy = (IPolicyConfig)new MMDeviceEnumeratorComClass();
+			try
+			{
+				int result = policy.SetDefaultEndpoint(target, _roleMultimedia);
+				if (result < 0)
+				{
+					AppLogger.Log($"Audio: Windows refused the automatic output change (0x{result:X8}).");
+					return false;
+				}
+				if (console.ID == expected && selection == ManualSelection)
+					policy.SetDefaultEndpoint(target, _roleConsole);
+				return true;
+			}
+			finally { Marshal.ReleaseComObject(policy); }
+		}
+		catch (COMException error)
+		{
+			AppLogger.Log($"Audio: automatic output change failed (0x{error.HResult:X8}).");
 			return false;
 		}
 	}

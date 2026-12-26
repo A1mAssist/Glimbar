@@ -13,6 +13,7 @@ namespace Glimbar.Services.Integrations;
 internal sealed partial class BluetoothAudioRouter : IDisposable
 {
 	private const string _isConnectedProperty = "System.Devices.Aep.IsConnected";
+	private const string _isPairedProperty = "System.Devices.Aep.IsPaired";
 
 	private const string _containerIdPropertyName = "System.Devices.Aep.ContainerId";
 
@@ -24,222 +25,190 @@ internal sealed partial class BluetoothAudioRouter : IDisposable
 
 	private const string _appearanceSubcategoryProperty = "System.Devices.Aep.Bluetooth.Le.Appearance.Subcategory";
 
-	private static readonly TimeSpan _connectedRefreshDelay = TimeSpan.FromSeconds(2L);
+	private readonly Dictionary<string, DeviceInformation> _devices = new(StringComparer.OrdinalIgnoreCase);
+	private readonly List<DeviceWatcher> _watchers = [];
+	private readonly HashSet<DeviceWatcher> _enumerating = [];
+	private bool _starting = true;
+	private bool _failed;
+	private bool _refreshing;
+	private bool _dirty;
+	private volatile bool _disposed;
 
-	private readonly object _syncRoot = new object();
-
-	private readonly Dictionary<string, PairedDevice> _devicesById = new Dictionary<string, PairedDevice>();
-
-	private readonly List<DeviceWatcher> _watchers = new List<DeviceWatcher>();
-
-	private HashSet<Guid> _batteryDeviceIds = new HashSet<Guid>();
-
-	private int _pendingWatchers;
-
-	private bool _running;
-
-	public event Action<IReadOnlyList<PairedDevice>, bool>? DevicesChanged;
-
-	public void StartWatching()
+	// A watcher pair belongs to one open list. Late events cannot affect the next list.
+	public BluetoothAudioRouter(Action<BluetoothAudioRouter, IReadOnlyList<PairedDevice>, bool> publish)
 	{
-		lock (_syncRoot)
+		_publish = publish;
+		_ = Task.Run(() =>
 		{
-			if (_running)
+			StartWatcher(() => BluetoothDevice.GetDeviceSelectorFromPairingState(true));
+			StartWatcher(() => BluetoothLEDevice.GetDeviceSelectorFromPairingState(true));
+			lock (_watchers)
 			{
-				return;
+				_starting = false;
+				RefreshAudioDevices();
 			}
-			_running = true;
-			_devicesById.Clear();
-			_pendingWatchers = 2;
-		}
-		Task.Run(() =>
+		});
+	}
+
+	private readonly Action<BluetoothAudioRouter, IReadOnlyList<PairedDevice>, bool> _publish;
+
+	private void StartWatcher(Func<string> selector)
+	{
+		if (_disposed) return;
+		DeviceWatcher? watcher = null;
+		try
 		{
-			HashSet<Guid> containerIds = ReadBatteryContainerIds();
-			lock (_syncRoot)
+			watcher = DeviceInformation.CreateWatcher(selector(),
+				[_isPairedProperty, _isConnectedProperty, _containerIdPropertyName, _codMajorProperty, _codMinorProperty,
+					_appearanceCategoryProperty, _appearanceSubcategoryProperty], DeviceInformationKind.AssociationEndpoint);
+			watcher.Added += Added;
+			watcher.Updated += Updated;
+			watcher.Removed += Removed;
+			watcher.EnumerationCompleted += Completed;
+			watcher.Stopped += Stopped;
+			lock (_watchers) _enumerating.Add(watcher);
+			watcher.Start();
+			lock (_watchers)
 			{
-				if (!_running)
+				if (!_disposed)
 				{
+					_watchers.Add(watcher);
 					return;
 				}
-				_batteryDeviceIds = containerIds;
 			}
-			try
-			{
-				StartWatcher(BluetoothDevice.GetDeviceSelectorFromPairingState(pairingState: true));
-				StartWatcher(BluetoothLEDevice.GetDeviceSelectorFromPairingState(pairingState: true));
-			}
-			catch (Exception exception)
-			{
-				AppLogger.Log($"Bluetooth: the paired devices could not be listed ({exception.GetType().Name}: {exception.Message})");
-				lock (_syncRoot)
-				{
-					_pendingWatchers = 0;
-				}
-				NotifyDevicesChanged();
-			}
-		});
-	}
-
-	public void StopWatching()
-	{
-		DeviceWatcher[] watchersToStop;
-		lock (_syncRoot)
-		{
-			if (!_running)
-			{
-				return;
-			}
-			_running = false;
-			watchersToStop = _watchers.ToArray();
-			_watchers.Clear();
 		}
-		Task.Run(() =>
+		catch (Exception error)
 		{
-			foreach (DeviceWatcher watcher in watchersToStop)
+			AppLogger.Log($"Bluetooth: paired devices unavailable (0x{error.HResult:X8}).");
+			lock (_watchers)
 			{
-				StopWatcher(watcher);
+				_failed = true;
+				if (watcher != null) _enumerating.Remove(watcher);
 			}
-		});
-	}
-
-	private void StartWatcher(string selector)
-	{
-		DeviceWatcher deviceWatcher = DeviceInformation.CreateWatcher(selector, Array.AsReadOnly<string>(new string[6]
-		{
-			_isConnectedProperty,
-			_containerIdPropertyName,
-			_codMajorProperty,
-			_codMinorProperty,
-			_appearanceCategoryProperty,
-			_appearanceSubcategoryProperty
-		}), DeviceInformationKind.AssociationEndpoint);
-		deviceWatcher.Added += (DeviceWatcher sender, DeviceInformation deviceInformation) =>
-		{
-			AddOrUpdateDevice(deviceInformation);
-			NotifyDevicesChanged();
-		};
-		deviceWatcher.Updated += (DeviceWatcher sender, DeviceInformationUpdate deviceInformationUpdate) =>
-		{
-			ApplyDeviceUpdate(deviceInformationUpdate);
-			NotifyDevicesChanged();
-		};
-		deviceWatcher.Removed += (DeviceWatcher sender, DeviceInformationUpdate deviceInformationUpdate) =>
-		{
-			lock (_syncRoot)
-			{
-				_devicesById.Remove(deviceInformationUpdate.Id);
-			}
-			NotifyDevicesChanged();
-		};
-		deviceWatcher.EnumerationCompleted += delegate
-		{
-			lock (_syncRoot)
-			{
-				_pendingWatchers--;
-			}
-			NotifyDevicesChanged();
-		};
-		lock (_syncRoot)
-		{
-			if (!_running)
-			{
-				return;
-			}
-			_watchers.Add(deviceWatcher);
 		}
-		deviceWatcher.Start();
+		if (watcher != null) StopWatcher(watcher);
 	}
 
-	private static void StopWatcher(DeviceWatcher watcher)
+	private void StopWatcher(DeviceWatcher watcher)
 	{
 		try
 		{
-			DeviceWatcherStatus status = watcher.Status;
-			if ((uint)(status - 1) <= 1u)
-			{
+			watcher.Added -= Added;
+			watcher.Updated -= Updated;
+			watcher.Removed -= Removed;
+			watcher.EnumerationCompleted -= Completed;
+			watcher.Stopped -= Stopped;
+			if (watcher.Status is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted)
 				watcher.Stop();
-			}
 		}
-		catch (Exception exception) when (exception is InvalidOperationException or COMException)
+		catch (Exception error) when (error is InvalidOperationException or COMException)
 		{
-			AppLogger.Log($"Bluetooth audio watcher stop failed (0x{exception.HResult:X8}).");
+			AppLogger.Log($"Bluetooth audio watcher stop failed (0x{error.HResult:X8}).");
 		}
 	}
 
-	private void AddOrUpdateDevice(DeviceInformation device)
+	private void Added(DeviceWatcher sender, DeviceInformation device)
+	{
+		lock (_watchers) _devices[device.Id] = device;
+		RefreshAudioDevices();
+	}
+
+	private void Updated(DeviceWatcher sender, DeviceInformationUpdate update)
+	{
+		lock (_watchers)
+		{
+			if (!_devices.TryGetValue(update.Id, out var device)) return;
+			var before = ToPairedDevice(device);
+			device.Update(update);
+			if (before == ToPairedDevice(device)) return;
+		}
+		RefreshAudioDevices();
+	}
+
+	private void Removed(DeviceWatcher sender, DeviceInformationUpdate update)
+	{
+		lock (_watchers) _devices.Remove(update.Id);
+		RefreshAudioDevices();
+	}
+
+	private void Completed(DeviceWatcher sender, object args)
+	{
+		lock (_watchers) _enumerating.Remove(sender);
+		RefreshAudioDevices();
+	}
+
+	private void Stopped(DeviceWatcher sender, object args)
+	{
+		lock (_watchers) _failed = true;
+		Completed(sender, args);
+	}
+
+	// Coalesce the classic/LE enumeration and bursts of audio endpoint notifications.
+	public void RefreshAudioDevices()
+	{
+		lock (_watchers)
+		{
+			if (_disposed || _starting || _enumerating.Count != 0) return;
+			if (_refreshing)
+			{
+				_dirty = true;
+				return;
+			}
+			_refreshing = true;
+		}
+		_ = Task.Run(Refresh);
+	}
+
+	private void Refresh()
+	{
+		try
+		{
+			PairedDevice[] devices;
+			bool failed;
+			lock (_watchers)
+			{
+				if (_disposed) return;
+				_dirty = false;
+				devices = _devices.Values.Select(ToPairedDevice).Where(d => d.HasValue).Select(d => d.GetValueOrDefault()).ToArray();
+				failed = _failed;
+			}
+			ReadAudioEndpoints(devices);
+			if (!_disposed) _publish(this, PairedDeviceMerge.Merge(devices), failed);
+		}
+		catch (Exception error)
+		{
+			AppLogger.Log($"Bluetooth: device list failed (0x{error.HResult:X8}).");
+			if (!_disposed) _publish(this, [], true);
+		}
+		finally
+		{
+			lock (_watchers)
+			{
+				_refreshing = false;
+				if (_dirty) RefreshAudioDevices();
+			}
+		}
+	}
+
+	private static PairedDevice? ToPairedDevice(DeviceInformation device)
 	{
 		var properties = device.Properties;
-		Guid containerId = properties.TryGetValue(_containerIdPropertyName, out var value) && value is Guid id ? id : Guid.Empty;
-		var kind = BatteryDeviceClassifier.Classify(
-			ReadIntProperty(properties, _codMajorProperty), ReadIntProperty(properties, _codMinorProperty),
-			ReadIntProperty(properties, _appearanceCategoryProperty), ReadIntProperty(properties, _appearanceSubcategoryProperty));
-		lock (_syncRoot)
-		{
-			_devicesById[device.Id] = new PairedDevice(device.Id, device.Name,
-				properties.TryGetValue(_isConnectedProperty, out var state) && state is true,
-				kind, containerId, _batteryDeviceIds.Contains(containerId));
-		}
-	}
-
-	private void ApplyDeviceUpdate(DeviceInformationUpdate update)
-	{
-		bool needsRefresh;
-		lock (_syncRoot)
-		{
-			if (!_devicesById.TryGetValue(update.Id, out var device) ||
-				!update.Properties.TryGetValue(_isConnectedProperty, out var state) || state is not bool connected)
-				return;
-			_devicesById[update.Id] = device with { Connected = connected };
-			needsRefresh = connected && !device.Switchable;
-		}
-		if (needsRefresh)
-			Task.Run(RefreshBatteryDevices);
-	}
-
-	private async Task RefreshBatteryDevices()
-	{
-		await Task.Delay(_connectedRefreshDelay);
-		HashSet<Guid> containerIds = ReadBatteryContainerIds();
-		lock (_syncRoot)
-		{
-			if (!_running)
-			{
-				return;
-			}
-			_batteryDeviceIds = containerIds;
-			foreach (var (id, device) in _devicesById.ToArray())
-				_devicesById[id] = device with { Switchable = containerIds.Contains(device.Container) };
-		}
-		NotifyDevicesChanged();
-	}
-
-	private void NotifyDevicesChanged()
-	{
-		PairedDevice[] devices;
-		bool enumerationComplete;
-		lock (_syncRoot)
-		{
-			if (!_running)
-			{
-				return;
-			}
-			devices = _devicesById.Values.ToArray();
-			enumerationComplete = _pendingWatchers <= 0;
-		}
-		DevicesChanged?.Invoke(PairedDeviceMerge.Merge(devices), enumerationComplete);
-	}
-
-	private static int ReadIntProperty(IReadOnlyDictionary<string, object> properties, string name)
-	{
-		if (!properties.TryGetValue(name, out object? value) || value == null)
-		{
-			return -1;
-		}
-		return Convert.ToInt32(value);
+		if (properties.TryGetValue(_isPairedProperty, out var paired) && paired is false) return null;
+		int Read(string key) => properties.TryGetValue(key, out var value) && value != null ? Convert.ToInt32(value) : -1;
+		return new PairedDevice(device.Id, device.Name,
+			properties.TryGetValue(_isConnectedProperty, out var state) && state is true,
+			BatteryDeviceClassifier.Classify(Read(_codMajorProperty), Read(_codMinorProperty),
+				Read(_appearanceCategoryProperty), Read(_appearanceSubcategoryProperty)),
+			properties.TryGetValue(_containerIdPropertyName, out var value) && value is Guid id ? id : Guid.Empty);
 	}
 
 	public void Dispose()
 	{
-		StopWatching();
+		lock (_watchers)
+		{
+			if (_disposed) return;
+			_disposed = true;
+			_ = Task.Run(() => _watchers.ForEach(StopWatcher));
+		}
 	}
 }

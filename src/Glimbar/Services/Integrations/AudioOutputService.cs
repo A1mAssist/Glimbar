@@ -13,7 +13,7 @@ using Glimbar.Core.UiSupport;
 
 namespace Glimbar.Services.Integrations;
 
-public sealed class AudioOutputService : IMMNotificationClient, IDisposable
+public sealed partial class AudioOutputService : IMMNotificationClient, IDisposable
 {
 	private readonly object _deviceLock = new object();
 
@@ -157,22 +157,33 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 		}
 	}
 
-	public void StartMonitoring()
+	public void StartMonitoring() => SoundDispatcher.Instance.Enqueue("the outputs' start", BindOutputs);
+
+	private void BindOutputs()
 	{
-		SoundDispatcher.Instance.Enqueue("the outputs' start", () =>
+		if (_disposed || _deviceEnumerator != null) return;
+		try
 		{
-			try
-			{
-				_deviceEnumerator = new MMDeviceEnumerator();
-				_deviceEnumerator.RegisterEndpointNotificationCallback(this);
-				BindDefaultDevice();
-			}
-			catch (Exception exception)
-			{
-				AppLogger.Log("AudioService unavailable: " + exception.Message);
-			}
-		});
+			_deviceEnumerator = new MMDeviceEnumerator();
+			_deviceEnumerator.RegisterEndpointNotificationCallback(this);
+			BindDefaultDevice();
+			ObservePlaybackDevices(resuming: true);
+		}
+		catch (Exception exception)
+		{
+			DisposeDevices();
+			AppLogger.Log("AudioService unavailable: " + exception.Message);
+		}
 	}
+
+	internal void ResumeMonitoring() => SoundDispatcher.Instance.Enqueue("the outputs' resume", () =>
+	{
+		if (_disposed) return;
+		DisposeDevices();
+		_needsDeviceRefresh = true;
+		_lastAudibleAt.Clear();
+		BindOutputs();
+	});
 
 	public void QueueDefaultDeviceRefresh()
 	{
@@ -196,12 +207,7 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 		{
 			try
 			{
-				if (_defaultDevice != null)
-				{
-					_defaultDevice.AudioEndpointVolume.OnVolumeNotification -= OnVolumeNotification;
-					_defaultDevice.Dispose();
-					_defaultDevice = null;
-				}
+				ReleaseDefaultDevice();
 				_defaultDevice = _deviceEnumerator?.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
 				if (_defaultDevice == null)
 				{
@@ -223,6 +229,7 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 			}
 			catch (Exception exception)
 			{
+				ReleaseDefaultDevice();
 				AppLogger.Log("Audio bind failed: " + exception.Message);
 				_snapshot = new VolumeSnapshot(0f, true);
 				lock (_readoutLock)
@@ -725,24 +732,14 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 	{
 		if (dataFlow == DataFlow.Render && role == Role.Multimedia && !_disposed)
 		{
+			if (_routing != null) QueueEndpointChange(topology: false);
 			DefaultDeviceChanged?.Invoke();
 		}
 	}
 
-	public void OnDeviceStateChanged(string deviceId, DeviceState newState)
-	{
-		_needsDeviceRefresh = true;
-	}
-
-	public void OnDeviceAdded(string deviceId)
-	{
-		_needsDeviceRefresh = true;
-	}
-
-	public void OnDeviceRemoved(string deviceId)
-	{
-		_needsDeviceRefresh = true;
-	}
+	public void OnDeviceStateChanged(string deviceId, DeviceState newState) => QueueEndpointChange();
+	public void OnDeviceAdded(string deviceId) => QueueEndpointChange();
+	public void OnDeviceRemoved(string deviceId) => QueueEndpointChange();
 
 	public void OnPropertyValueChanged(string deviceId, PropertyKey propertyKey)
 	{
@@ -752,46 +749,36 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 	{
 		if (!_disposed)
 		{
+			SetAutoSwitchHeadphones(false);
 			_disposed = true;
 			SoundDispatcher.Instance.Enqueue("the outputs' end", DisposeDevices);
 		}
+	}
+
+	private void ReleaseDefaultDevice()
+	{
+		if (_defaultDevice is not { } device) return;
+		_defaultDevice = null;
+		_defaultDeviceId = "";
+		_playingDevice = null;
+		try
+		{
+			device.AudioEndpointVolume.OnVolumeNotification -= OnVolumeNotification;
+		}
+		catch (Exception error)
+		{
+			AppLogger.Log($"Audio output unsubscribe incomplete (0x{error.HResult:X8}).");
+		}
+		finally { DisposeDevice(device); }
 	}
 
 	private void DisposeDevices()
 	{
 		lock (_deviceLock)
 		{
-			if (_defaultDevice != null)
-			{
-				try
-				{
-					_defaultDevice.AudioEndpointVolume.OnVolumeNotification -= OnVolumeNotification;
-				}
-				catch (Exception error)
-				{
-					AppLogger.Log($"Audio output unsubscribe incomplete (0x{error.HResult:X8}).");
-				}
-				try
-				{
-					_defaultDevice.Dispose();
-				}
-				catch (Exception error)
-				{
-					AppLogger.Log($"Audio output default device release incomplete (0x{error.HResult:X8}).");
-				}
-			}
-			foreach (OutputEndpoint item in _devices)
-			{
-				try
-				{
-					DisposeDevice(item.Device);
-				}
-				catch (Exception error)
-				{
-					AppLogger.Log($"Audio output endpoint release incomplete (0x{error.HResult:X8}).");
-				}
-			}
-			_devices = new List<OutputEndpoint>();
+			ReleaseDefaultDevice();
+			foreach (OutputEndpoint item in _devices) DisposeDevice(item.Device);
+			_devices.Clear();
 			_playingDevice = null;
 			try
 			{
@@ -809,6 +796,7 @@ public sealed class AudioOutputService : IMMNotificationClient, IDisposable
 			{
 				AppLogger.Log($"Audio output enumerator release incomplete (0x{error.HResult:X8}).");
 			}
+			_deviceEnumerator = null;
 		}
 	}
 }

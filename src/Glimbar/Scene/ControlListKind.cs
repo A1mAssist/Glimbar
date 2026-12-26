@@ -6,5 +6,6 @@ public enum ControlListKind
 	WiFi,
 	Bluetooth,
 	NightLight,
-	PowerPlans
+	PowerPlans,
+	AppMixer
 }

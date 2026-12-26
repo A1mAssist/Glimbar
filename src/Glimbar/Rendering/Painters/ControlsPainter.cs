@@ -525,9 +525,9 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 
 	private void DrawControlListRows(SKCanvas canvas, SKRect viewport, ControlListState list, float opacity, SKPoint? pointer)
 	{
-		const float rowHeight = 26f;
+		float rowHeight = list.Kind switch { ControlListKind.AppMixer => 32f, ControlListKind.Bluetooth => 44f, _ => 26f };
 		const float gap = 2f;
-		const float stride = rowHeight + gap;
+		float stride = rowHeight + gap;
 		float contentHeight = list.Rows.Count * stride - gap;
 		ControlListScrollMetrics = (Content: contentHeight, Viewport: viewport.Height);
 		float targetOffset = ScrollGeometry.ClampOffset(list.Scroll, contentHeight, viewport.Height);
@@ -550,8 +550,9 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 			if (rowBounds.Bottom <= viewport.Top || rowBounds.Top >= viewport.Bottom)
 				continue;
 			SKRect visible = SKRect.Intersect(rowBounds, viewport);
-			DrawControlListRow(canvas, rowBounds, list, index, IsPointInRect(pointer, visible), opacity);
-			RegisterHit(IslandHit.ControlListRow, visible, index);
+			bool enabled = list.Kind != ControlListKind.Bluetooth || !list.Rows[index].Busy;
+			DrawControlListRow(canvas, rowBounds, list, index, enabled && IsPointInRect(pointer, visible), opacity);
+			if (enabled) RegisterHit(IslandHit.ControlListRow, visible, index);
 		}
 		canvas.Restore();
 		if (canScroll)
@@ -571,6 +572,11 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 		SKColor titleColor = GetForegroundColor().WithAlpha((byte)((row.Active ? 255f : 208f) * opacity));
 		SKColor iconColor = row.Active ? GetAccentColor().WithAlpha((byte)(255f * opacity)) : titleColor;
 		IconPainter.DrawCenteredIcon(canvas, GetControlRowIcon(list.Kind, row), bounds.Left + 14f, bounds.MidY, 14f, iconColor);
+		if (list.Kind == ControlListKind.Bluetooth && row.Detail.Length > 0)
+		{
+			DrawBluetoothDevice(canvas, bounds, row, titleColor, hover, opacity);
+			return;
+		}
 		float textRight = bounds.Right - 9f;
 		if (row.Locked)
 		{
@@ -589,6 +595,31 @@ internal sealed class ControlsPainter(IIslandPaintContext context) : IslandPaint
 		float textLeft = bounds.Left + 27f;
 		_textPaint.Color = titleColor;
 		DrawText(canvas, EllipsizeText(row.Title, _captionFont, textRight - textLeft), textLeft, bounds.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
+	}
+
+	private void DrawBluetoothDevice(SKCanvas canvas, SKRect bounds, ControlListRow row, SKColor title, float hover, float opacity)
+	{
+		float left = bounds.Left + 28f;
+		float right = bounds.Right - 7f;
+		if (!row.Busy)
+		{
+			string action = row.Hover;
+			if (row.OpensSettings && MeasureTextWidth(_captionFont, action) > bounds.Width * 0.35f)
+				action = GlimbarLocalization.Translate("Settings");
+			float width = MeasureTextWidth(_captionFont, action) + (row.OpensSettings ? 30f : 18f);
+			SKRect button = SKRect.Create(right - width, bounds.MidY - 12f, width, 24f);
+			_fillPaint.Color = GetContrastColor().WithAlpha((byte)((24f + hover * 22f) * opacity));
+			DrawRoundRect(canvas, button, ScaleByPanelFactor(9f), _fillPaint);
+			_textPaint.Color = GetForegroundColor().WithAlpha((byte)(240f * opacity));
+			DrawText(canvas, action, button.Left + 9f, bounds.MidY + 4f, SKTextAlign.Left, _captionFont, _textPaint);
+			if (row.OpensSettings)
+				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.ExternalLink, right - 12f, bounds.MidY, 10f, _textPaint.Color);
+			right = button.Left - 6f;
+		}
+		_textPaint.Color = title;
+		DrawText(canvas, EllipsizeText(row.Title, _captionFont, right - left), left, bounds.MidY - 3f, SKTextAlign.Left, _captionFont, _textPaint);
+		_textPaint.Color = GetMutedTextColor(195, opacity);
+		DrawText(canvas, EllipsizeText(row.Detail, _captionFont, right - left), left, bounds.MidY + 12f, SKTextAlign.Left, _captionFont, _textPaint);
 	}
 
 	private static GlimbarIcon GetControlRowIcon(ControlListKind kind, ControlListRow row) => kind switch

@@ -129,6 +129,8 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText Battery = new("Battery", "Charging, unplugged and low battery.");
 		public static readonly SettingText BluetoothDevices = new("Bluetooth devices",
 			"Show Bluetooth connections and reported battery levels.");
+		public static readonly SettingText AutoSwitchHeadphones = new("Switch to headphones automatically",
+			"Use headphones when they connect and restore the previous output when they disconnect. Choosing an output yourself cancels the switch back.");
 		public static readonly SettingText PeripheralLowBattery = new("Device battery alerts",
 			"Show a readout when a connected controller, keyboard or mouse battery runs low.");
 		public static readonly SettingText UsbDevices = new("USB drives",

@@ -287,41 +287,50 @@ internal sealed class ControlListCoordinator : IDisposable
 		}
 	}
 
+	internal void RefreshBluetoothAudio()
+	{
+		if (_kind == ControlListKind.Bluetooth) _connectivity.RefreshBluetoothAudio();
+	}
+
 	private void BuildBluetoothRows(List<(ControlListRow Row, Action? Click)> rows)
 	{
-		if (!_connectivity.BluetoothOn)
+		bool on = _connectivity.BluetoothOn;
+		if (!on)
 		{
-			rows.Add((new ControlListRow(GlimbarLocalization.Translate("Turn on Bluetooth"), "", false, false, false, 0,
-				BatteryDevice.Bluetooth, ""), _connectivity.ToggleBluetoothPower));
-			return;
+			string action = _connectivity.CanToggleBluetooth ? "Turn on Bluetooth" : "Manage in Windows";
+			rows.Add((new ControlListRow(GlimbarLocalization.Translate(action)), _connectivity.ToggleBluetoothPower));
 		}
 		IReadOnlyList<PairedDevice> pairedDevices = _connectivity.PairedDevices;
-		if (pairedDevices.Count == 0)
-		{
+		if (_connectivity.BluetoothListFailed)
+			_message = GlimbarLocalization.Translate("Windows couldn't list paired devices. Check Bluetooth settings.");
+		else if (on && pairedDevices.Count == 0)
 			_message = _connectivity.BluetoothSearching
-				? GlimbarLocalization.Translate("Nothing is paired with this PC yet. Add a device in Windows settings.")
-				: GlimbarLocalization.Translate("Looking for devices…");
-			return;
-		}
-		IReadOnlyList<BluetoothDeviceInfo> source = _connectivity.ConnectedBluetoothDevices;
+				? GlimbarLocalization.Translate("Looking for devices…")
+				: GlimbarLocalization.Translate("Nothing is paired with this PC yet. Add a device in Windows settings.");
+		var source = _connectivity.ConnectedBluetoothDevices;
 		foreach (PairedDevice device in pairedDevices)
 		{
-			bool? connecting = _connectivity.PendingConnect(device.Id);
-			bool isSwitching = connecting.HasValue;
-			int? batteryPercent = device.Connected
-				? source.FirstOrDefault(bluetoothDevice => bluetoothDevice.Name == device.Name && bluetoothDevice.BatteryPercent.HasValue).BatteryPercent
-				: null;
-			string statusText = isSwitching
-				? (connecting == true ? GlimbarLocalization.Translate("Connecting…") : GlimbarLocalization.Translate("Disconnecting…"))
-				: device.Connected
-					? batteryPercent.HasValue ? $"{batteryPercent.GetValueOrDefault()}%" : GlimbarLocalization.Translate("Connected")
-					: GlimbarLocalization.Translate("Not connected");
-			string actionLabel = device.Switchable
-				? (device.Connected ? GlimbarLocalization.Translate("Disconnect") : GlimbarLocalization.Translate("Connect"))
-				: (device.Connected ? "" : GlimbarLocalization.Translate("Turn it on to connect"));
-			rows.Add((new ControlListRow(device.Name, statusText, device.Connected, isSwitching, false, 0,
-				device.Kind, actionLabel), device.Switchable ? () => _connectivity.ToggleBluetoothDevice(device) : null));
+			var row = BluetoothRow(device with { Connected = on && device.Connected, Switchable = _connectivity.CanSwitch(device) },
+				source, _connectivity.PendingConnect(device.Key), _connectivity.BluetoothBusy);
+			rows.Add((row, row.Busy ? null : row.OpensSettings ? OpenSettings : () => _connectivity.ToggleBluetoothDevice(device)));
 		}
+	}
+
+	internal static ControlListRow BluetoothRow(PairedDevice device, IReadOnlyList<BluetoothDeviceInfo> connected, bool? pending, bool busy)
+	{
+		var reading = connected.FirstOrDefault(item => !item.Stale && item.BatteryPercent is >= 0 and <= 100 &&
+			(item.Id == device.Id || device.Container != Guid.Empty && item.Container == device.Container));
+		string status = pending switch
+		{
+			true => GlimbarLocalization.Translate("Connecting…"),
+			false => GlimbarLocalization.Translate("Disconnecting…"),
+			_ when !device.Connected => GlimbarLocalization.Translate("Not connected"),
+			_ when reading.BatteryPercent is int level => GlimbarLocalization.TranslateFormat("Connected · {0}%", level),
+			_ => GlimbarLocalization.Translate("Connected")
+		};
+		string action = !device.Switchable ? "Manage in Windows" : device.Connected ? "Disconnect" : "Connect";
+		return new ControlListRow(device.Name, status, device.Connected, pending.HasValue || device.Switchable && busy,
+			Device: device.Kind, Hover: GlimbarLocalization.Translate(action)) { OpensSettings = !device.Switchable };
 	}
 
 	public void Dispose()

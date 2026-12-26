@@ -117,6 +117,8 @@ internal sealed class AudioCoordinator : IDisposable
 		_audioOutputService.VolumePopupRequested += OnVolumePopupRequested;
 		_audioOutputService.ReadoutChanged += OnReadoutChanged;
 		_audioOutputService.DefaultDeviceChanged += OnDefaultDeviceChanged;
+		_audioOutputService.EndpointsChanged += OnEndpointsChanged;
+		_audioOutputService.SetAutoSwitchHeadphones(_settingsStore.Current.AutoSwitchHeadphones);
 		_audioOutputService.StartMonitoring();
 	}
 
@@ -221,6 +223,8 @@ internal sealed class AudioCoordinator : IDisposable
 
 	internal void ApplySettings(AppSettings settings, AppSettings? previous)
 	{
+		if (_outputStarted && previous?.AutoSwitchHeadphones != settings.AutoSwitchHeadphones)
+			_audioOutputService.SetAutoSwitchHeadphones(settings.AutoSwitchHeadphones);
 		if (previous is null || settings.ReplaceVolumeFlyout == previous.ReplaceVolumeFlyout) return;
 		if (settings.ReplaceVolumeFlyout) _volumeFlyoutHider.TryEnableHiding();
 		else _volumeFlyoutHider.DisableAndRestoreFlyouts();
@@ -293,6 +297,13 @@ internal sealed class AudioCoordinator : IDisposable
 	private void OnVolumePopupRequested() => _post(ShowVolumeHud);
 
 	private void OnReadoutChanged() => _post(_invalidateIsland);
+
+	private void OnEndpointsChanged() => _post(() =>
+	{
+		if (_disposed) return;
+		_nextAudioRefreshAt = 0;
+		_controlList.RefreshBluetoothAudio();
+	});
 
 	private void OnDefaultDeviceChanged() =>
 		_post(() =>
@@ -433,7 +444,9 @@ internal sealed class AudioCoordinator : IDisposable
 		_invalidateIsland();
 		Task.Run(() =>
 		{
-			bool switched = AudioOutputCatalog.SetDefaultOutput(selectedDevice.Id);
+			bool switched = picker.Kind == DevicePickerKind.Input
+				? AudioOutputCatalog.SetDefaultInput(selectedDevice.Id)
+				: AudioOutputCatalog.SetDefaultOutput(selectedDevice.Id);
 			_post(() =>
 			{
 				if (!switched)
@@ -472,6 +485,7 @@ internal sealed class AudioCoordinator : IDisposable
 			_audioOutputService.VolumePopupRequested -= OnVolumePopupRequested;
 			_audioOutputService.ReadoutChanged -= OnReadoutChanged;
 			_audioOutputService.DefaultDeviceChanged -= OnDefaultDeviceChanged;
+			_audioOutputService.EndpointsChanged -= OnEndpointsChanged;
 		}
 		if (_sessionStarted)
 		{

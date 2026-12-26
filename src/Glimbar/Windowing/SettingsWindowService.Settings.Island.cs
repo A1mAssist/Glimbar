@@ -288,6 +288,8 @@ internal sealed partial class SettingsWindowService
 			island = GetOrCreatePanel("Island");
 			island.Children.Add(CreateSectionHeading("Now playing"));
 			island.Children.Add(BuildSettingsSection(
+				BuildToggleRow(Labels.AutoSwitchHeadphones, Current.AutoSwitchHeadphones,
+					Toggle((state, enabled) => state with { AutoSwitchHeadphones = enabled })),
 				BuildToggleRow(Labels.Lyrics,
 					Current.ShowLyrics, Toggle((state, enabled) => state with { ShowLyrics = enabled })),
 				BuildToggleRow(Labels.SongTitle,
