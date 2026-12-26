@@ -740,18 +740,6 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 				_trackTransitionStart, _trackTransitionDirection), controller.Expansion);
 	}
 
-	private void DrawPanelTabs(SKCanvas canvas, SKRect bounds, CardPanelController controller, float opacity, bool recording)
-	{
-		uint availableMask = 0;
-		foreach (CardPanel panel in CardPanelController.TabOrder)
-		{
-			if (controller.IsPanelAvailable(panel))
-				availableMask |= 1u << (int)panel;
-		}
-		_painters.PanelTabs.Draw(canvas, bounds, CardPanelController.TabOrder, availableMask,
-			controller.CurrentPanel, opacity, recording);
-	}
-
 	private float DrawActionButton(SKCanvas canvas, float left, float centerY, string label, GlimbarIcon? icon,
 		bool primary, IslandHit hit, float opacity, SKPoint? pointer) =>
 		_painters.ControlsChrome.DrawActionButton(canvas, left, centerY, label, icon, primary, hit, opacity, pointer);

@@ -127,5 +127,10 @@ public enum IslandHit
 	NoticeRead,
 	NoticeSnooze,
 	StatsOpen,
-	StatsBack
+	StatsBack,
+	ActivitySwitch,
+	ActivityPin,
+	ActivityUnpin,
+	ActivityHide,
+	ActivityRestore,
 }

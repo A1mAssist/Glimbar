@@ -15,14 +15,21 @@ public enum IslandActivity
 	Agent
 }
 
-// Projects active activities onto one primary and one companion slot. Arrival moves a new
-// activity to the front, while a user swap pins the chosen primary until it ends or is closed.
+// Activity order is independent of a pin or meeting preference, so removing either
+// returns to the latest activity without losing any arrivals.
 public sealed class ActivitySlotCoordinator
 {
 	private readonly List<IslandActivity> _order = new();
-	private readonly HashSet<IslandActivity> _active = new();
 	private readonly HashSet<IslandActivity> _dismissed = new();
-	private IslandActivity _pinned = IslandActivity.None;
+
+	public IReadOnlyList<IslandActivity> Activities => _order;
+
+	public IslandActivity Pinned { get; private set; }
+
+	public bool PrioritizeCall { get; set; }
+
+	public IslandActivity PreferredPrimary => Pinned != IslandActivity.None ? Pinned
+		: PrioritizeCall && IsEligible(IslandActivity.Call) ? IslandActivity.Call : IslandActivity.None;
 
 	public IslandActivity Primary { get; private set; }
 
@@ -38,26 +45,32 @@ public sealed class ActivitySlotCoordinator
 		}
 		if (active)
 		{
-			if (!_active.Add(activity))
-			{
+			if (_order.Contains(activity))
 				return false;
-			}
-			_order.Remove(activity);
 			_order.Insert(0, activity);
-			_dismissed.Remove(activity);
 			return true;
 		}
-		if (!_active.Remove(activity))
-		{
+		if (!_order.Remove(activity))
 			return false;
-		}
-		_order.Remove(activity);
 		_dismissed.Remove(activity);
-		if (_pinned == activity)
-		{
-			_pinned = IslandActivity.None;
-		}
+		Unpin(activity);
 		return true;
+	}
+
+	// The manager previews the next compact layout even when hover has frozen the drawn slots.
+	public (IslandActivity Primary, IslandActivity Companion) Project()
+	{
+		IslandActivity primary = PreferredPrimary;
+		if (primary == IslandActivity.None)
+			primary = NextEligible(IslandActivity.None);
+		if (PrioritizeCall && primary != IslandActivity.Call && IsEligible(IslandActivity.Call))
+			return (primary, IslandActivity.Call);
+		if (Pinned != IslandActivity.None)
+		{
+			IslandActivity other = primary == Companion ? Primary : Companion;
+			if (IsEligible(other)) return (primary, other);
+		}
+		return (primary, NextEligible(primary));
 	}
 
 	// Slots stay still while the card is open; arrivals and endings are projected on collapse.
@@ -67,18 +80,7 @@ public sealed class ActivitySlotCoordinator
 		{
 			return false;
 		}
-		IslandActivity nextPrimary = IslandActivity.None;
-		IslandActivity nextCompanion = IslandActivity.None;
-		if (_pinned != IslandActivity.None && IsEligible(_pinned))
-		{
-			nextPrimary = _pinned;
-			nextCompanion = IsEligible(Companion) && Companion != nextPrimary ? Companion : NextEligible(nextPrimary);
-		}
-		else
-		{
-			nextPrimary = NextEligible(IslandActivity.None);
-			nextCompanion = NextEligible(nextPrimary);
-		}
+		var (nextPrimary, nextCompanion) = Project();
 		if (Primary == nextPrimary && Companion == nextCompanion)
 		{
 			return false;
@@ -89,16 +91,28 @@ public sealed class ActivitySlotCoordinator
 		return true;
 	}
 
-	public bool SwapCompanion()
+	public bool SwapCompanion() => Pin(Companion);
+
+	public bool Switch(IslandActivity activity)
 	{
-		if (Companion == IslandActivity.None || !IsEligible(Companion))
-		{
+		if (PreferredPrimary != IslandActivity.None || !IsEligible(activity))
 			return false;
-		}
-		IslandActivity chosen = Companion;
-		_pinned = chosen;
-		_order.Remove(chosen);
-		_order.Insert(0, chosen);
+		_order.Remove(activity);
+		_order.Insert(0, activity);
+		return true;
+	}
+
+	public bool Pin(IslandActivity activity)
+	{
+		if (!IsEligible(activity) || Pinned == activity) return false;
+		Pinned = activity;
+		return true;
+	}
+
+	public bool Unpin(IslandActivity activity)
+	{
+		if (activity == IslandActivity.None || Pinned != activity) return false;
+		Pinned = IslandActivity.None;
 		return true;
 	}
 
@@ -113,28 +127,25 @@ public sealed class ActivitySlotCoordinator
 
 	public bool Dismiss(IslandActivity activity)
 	{
-		if (!_active.Contains(activity))
-		{
-			return false;
-		}
-		_dismissed.Add(activity);
-		if (_pinned == activity)
-		{
-			_pinned = IslandActivity.None;
-		}
+		if (!_order.Contains(activity) || !_dismissed.Add(activity)) return false;
+		Unpin(activity);
 		return true;
 	}
 
+	public bool IsDismissed(IslandActivity activity) => _dismissed.Contains(activity);
+
+	public bool Restore(IslandActivity activity) => _dismissed.Remove(activity);
+
 	private bool IsEligible(IslandActivity activity)
 	{
-		return activity != IslandActivity.None && _active.Contains(activity) && !_dismissed.Contains(activity);
+		return _order.Contains(activity) && !IsDismissed(activity);
 	}
 
 	private IslandActivity NextEligible(IslandActivity after)
 	{
 		foreach (IslandActivity activity in _order)
 		{
-			if (IsEligible(activity) && activity != after)
+			if (activity != after && !IsDismissed(activity))
 			{
 				return activity;
 			}

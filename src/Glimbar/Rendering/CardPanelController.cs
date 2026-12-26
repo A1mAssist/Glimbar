@@ -10,7 +10,7 @@ namespace Glimbar.Rendering;
 
 public sealed class CardPanelController
 {
-	public static readonly CardPanel[] TabOrder = new CardPanel[11]
+	public static readonly CardPanel[] TabOrder =
 	{
 		CardPanel.Media,
 		CardPanel.Notifications,
@@ -22,7 +22,8 @@ public sealed class CardPanelController
 		CardPanel.Proxy,
 		CardPanel.Launcher,
 		CardPanel.Tiles,
-		CardPanel.Call
+		CardPanel.Call,
+		CardPanel.Activities
 	};
 
 	private readonly IslandMetrics _metrics;
@@ -93,7 +94,8 @@ public sealed class CardPanelController
 
 	public bool OverlayActive { get; private set; }
 
-	private readonly ActivitySlotCoordinator _activitySlots = new();
+	internal ActivitySlotCoordinator ActivitySlots { get; } = new();
+	internal bool ActivityManagerEnabled { get; private set; } = true;
 	private bool _liveCall;
 	private bool _liveRecording;
 	private bool _liveAgent;
@@ -369,6 +371,7 @@ public sealed class CardPanelController
 			CardPanel.Launcher => LauncherEnabled,
 			CardPanel.Notifications => NotificationsEnabled,
 			CardPanel.Agents => AgentsEnabled,
+			CardPanel.Activities => ActivityManagerEnabled && ActivitySlots.Activities.Count != 0,
 			CardPanel.Proxy => ProxyEnabled,
 			CardPanel.Tiles => TilesEnabled,
 			_ => true,
@@ -395,7 +398,7 @@ public sealed class CardPanelController
 			CurrentPanel = panel;
 			if (Mode == IslandMode.Expanded)
 			{
-				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Expanded(_metrics, panel, ShelfRowCount, ActiveCaptureKind.HasValue, WidgetColumnCount, ShowTickerStrip));
+				_panelBoundsSpring.SetTarget(ExpandedPanelSize(panel));
 			}
 		}
 	}
@@ -536,7 +539,7 @@ public sealed class CardPanelController
 			return false;
 		}
 		HasMediaSession = available;
-		_activitySlots.SetActive(IslandActivity.Media, available);
+		ActivitySlots.SetActive(IslandActivity.Media, available);
 		if (!available && CurrentPanel == CardPanel.Media && AllowExpansionWithoutMedia)
 		{
 			SwitchPanel(CardPanel.Widgets);
@@ -571,45 +574,63 @@ public sealed class CardPanelController
 		if (FocusTimerActive == active)
 			return false;
 		FocusTimerActive = active;
-		_activitySlots.SetActive(IslandActivity.FocusTimer, active);
+		ActivitySlots.SetActive(IslandActivity.FocusTimer, active);
 		RefreshActivitySlots();
 		RecomputeMode();
 		return true;
 	}
 
-	public bool SetLiveActivities(bool call, bool recording, bool agent, bool export, bool download)
+	public bool SetLiveActivities(bool call, bool recording, bool agent, bool export, bool download, bool prioritizeCall = false)
 	{
 		if (_liveCall == call && _liveRecording == recording && _liveAgent == agent &&
-			_liveExport == export && _liveDownload == download)
+			_liveExport == export && _liveDownload == download && ActivitySlots.PrioritizeCall == prioritizeCall)
 			return false;
+		ActivitySlots.PrioritizeCall = prioritizeCall;
 		_liveCall = call;
 		_liveRecording = recording;
 		_liveAgent = agent;
 		_liveExport = export;
 		_liveDownload = download;
-		_activitySlots.SetActive(IslandActivity.Download, download);
-		_activitySlots.SetActive(IslandActivity.Export, export);
-		_activitySlots.SetActive(IslandActivity.Agent, agent);
-		_activitySlots.SetActive(IslandActivity.Recording, recording);
-		_activitySlots.SetActive(IslandActivity.Call, call);
+		ActivitySlots.SetActive(IslandActivity.Download, download);
+		ActivitySlots.SetActive(IslandActivity.Export, export);
+		ActivitySlots.SetActive(IslandActivity.Agent, agent);
+		ActivitySlots.SetActive(IslandActivity.Recording, recording);
+		ActivitySlots.SetActive(IslandActivity.Call, call);
 		RefreshActivitySlots();
 		RecomputeMode();
 		return true;
 	}
 
-	public bool SwapCompanion()
+	internal void SetActivityManagerEnabled(bool enabled)
 	{
-		if (_isNotchShape || !_activitySlots.SwapCompanion())
-			return false;
-		RefreshActivitySlots();
-		RecomputeMode();
-		return true;
+		if (ActivityManagerEnabled == enabled) return;
+		ActivityManagerEnabled = enabled;
+		if (!enabled && CurrentPanel == CardPanel.Activities) SwitchPanel(ResolvePanelForExpansion());
 	}
 
-	public bool DismissActivity(IslandActivity activity)
+	internal bool HandleActivityAction(Hit hit)
 	{
-		if (!_activitySlots.Dismiss(activity))
+		if (Mode != IslandMode.Expanded || CurrentPanel != CardPanel.Activities || !IsPanelAvailable(CardPanel.Activities))
 			return false;
+		var activity = (IslandActivity)hit.Index;
+		return ApplyActivityChange(hit.Kind switch
+		{
+			IslandHit.ActivitySwitch => ActivitySlots.Switch(activity),
+			IslandHit.ActivityPin => ActivitySlots.Pin(activity),
+			IslandHit.ActivityUnpin => ActivitySlots.Unpin(activity),
+			IslandHit.ActivityHide => ActivitySlots.Dismiss(activity),
+			IslandHit.ActivityRestore => ActivitySlots.Restore(activity),
+			_ => false
+		});
+	}
+
+	public bool SwapCompanion() => !_isNotchShape && ApplyActivityChange(ActivitySlots.SwapCompanion());
+
+	public bool DismissActivity(IslandActivity activity) => ApplyActivityChange(ActivitySlots.Dismiss(activity));
+
+	private bool ApplyActivityChange(bool changed)
+	{
+		if (!changed) return false;
 		RefreshActivitySlots();
 		RecomputeMode();
 		return true;
@@ -617,10 +638,14 @@ public sealed class CardPanelController
 
 	private void RefreshActivitySlots()
 	{
-		bool frozen = _openRequested || Mode == IslandMode.Expanded;
-		_activitySlots.Refresh(frozen);
-		IslandActivity primary = _activitySlots.Primary;
-		IslandActivity companion = _isNotchShape ? IslandActivity.None : _activitySlots.Companion;
+		if (CurrentPanel == CardPanel.Activities)
+		{
+			if (!IsPanelAvailable(CardPanel.Activities)) SwitchPanel(ResolvePanelForExpansion());
+			else if (Mode == IslandMode.Expanded) _panelBoundsSpring.SetTarget(ExpandedPanelSize(CurrentPanel));
+		}
+		ActivitySlots.Refresh(_openRequested);
+		IslandActivity primary = ActivitySlots.Primary;
+		IslandActivity companion = _isNotchShape ? IslandActivity.None : ActivitySlots.Companion;
 		if (PrimaryActivity == primary && CompanionActivity == companion)
 			return;
 		PrimaryActivity = primary;
@@ -641,6 +666,8 @@ public sealed class CardPanelController
 		if (_openRequested != requested)
 		{
 			_openRequested = requested;
+			// Choose the closed mode from the new slots, including the all-hidden case.
+			if (!requested) RefreshActivitySlots();
 			RecomputeMode();
 		}
 	}
@@ -898,7 +925,7 @@ public sealed class CardPanelController
 		}
 		if (leavingExpanded)
 		{
-			LastPanel = RequestedPanel;
+			if (RequestedPanel != CardPanel.Activities) LastPanel = RequestedPanel;
 			LastExpandedSize = _panelBoundsSpring.Target;
 			if (_holdHiddenCollapse)
 				_heldCollapseTarget = new SpringVector(LastExpandedSize.X, 0f);
@@ -961,7 +988,7 @@ public sealed class CardPanelController
 				ResetCompactArtAnimators();
 				break;
 			case IslandMode.Expanded:
-				SpringVector expanded = CardPanelSpringTargets.Expanded(_metrics, CurrentPanel, ShelfRowCount, ActiveCaptureKind.HasValue, WidgetColumnCount, ShowTickerStrip);
+				SpringVector expanded = ExpandedPanelSize(CurrentPanel);
 				if (enteringExpanded && !IsCompactClosedMode(previousMode) && !ReduceMotion)
 				{
 					// Hidden, slim and overlay states are not the compact pill. Keep the full card
@@ -981,9 +1008,12 @@ public sealed class CardPanelController
 		_hudProgressSpring.SetTarget((mode == IslandMode.Hud) ? 1f : 0f);
 	}
 
+	private SpringVector ExpandedPanelSize(CardPanel panel) => CardPanelSpringTargets.Expanded(_metrics, panel,
+		ShelfRowCount, ActiveCaptureKind.HasValue, WidgetColumnCount, ShowTickerStrip, ActivitySlots.Activities.Count);
+
 	public float GetPanelHeight(CardPanel panel)
 	{
-		return CardPanelSpringTargets.GetPanelHeight(_metrics, panel, ShelfRowCount, ActiveCaptureKind.HasValue, WidgetColumnCount, ShowTickerStrip);
+		return ExpandedPanelSize(panel).Y;
 	}
 
 	public bool UsesSideHud => IsSidePlacement

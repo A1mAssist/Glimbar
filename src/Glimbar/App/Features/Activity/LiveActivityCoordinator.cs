@@ -106,9 +106,11 @@ internal sealed class LiveActivityCoordinator
 		bool agentActive = _agents.HasNonIdleAgentSession();
 		bool exportActive = _backgroundServices.HasActiveExports();
 		bool downloadActive = _settingsStore.Current.ShowDownloadActivity && _downloadFolderWatcher.HasActiveDownloads();
-		foreach (IslandWindow islandWindow in _islandWindows)
+		bool prioritizeCall = _settingsStore.Current.ScenePrioritizeCall;
+		for (int i = 0; i < _islandWindows.Count; i++)
 		{
-			if (islandWindow.PanelController.SetLiveActivities(callActive, recordingActive, agentActive, exportActive, downloadActive))
+			var islandWindow = _islandWindows[i];
+			if (islandWindow.PanelController.SetLiveActivities(callActive, recordingActive, agentActive, exportActive, downloadActive, prioritizeCall))
 				islandWindow.NeedsRedraw = true;
 		}
 		bool showCallPreview = false;

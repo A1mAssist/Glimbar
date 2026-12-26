@@ -7,6 +7,8 @@ namespace Glimbar.Rendering;
 
 internal static class CardPanelSpringTargets
 {
+	internal const float ActivityRowHeight = 32f;
+
 	public static SpringVector Idle(IslandMetrics metrics, float idleWidth, bool sidePlacement)
 	{
 		return OrientForSidePlacement(sidePlacement, idleWidth, metrics.IdleHeight, metrics.SideIdleWidth, metrics.SideIdleHeight);
@@ -18,9 +20,10 @@ internal static class CardPanelSpringTargets
 		int shelfRowCount,
 		bool hasActiveCapture,
 		int widgetColumnCount,
-		bool showTickerStrip)
+		bool showTickerStrip,
+		int activityCount = 0)
 	{
-		float height = GetPanelHeight(metrics, panel, shelfRowCount, hasActiveCapture, widgetColumnCount, showTickerStrip);
+		float height = GetPanelHeight(metrics, panel, shelfRowCount, hasActiveCapture, widgetColumnCount, showTickerStrip, activityCount);
 		return new SpringVector(metrics.ExpandedWidth, height);
 	}
 
@@ -88,10 +91,12 @@ internal static class CardPanelSpringTargets
 		int shelfRowCount,
 		bool hasActiveCapture,
 		int widgetColumnCount,
-		bool showTickerStrip)
+		bool showTickerStrip,
+		int activityCount = 0)
 	{
 		return panel switch
 		{
+			CardPanel.Activities => 42f + ActivityRowHeight * activityCount,
 			CardPanel.Shelf => metrics.ShelfHeight + (float)Math.Clamp(shelfRowCount - metrics.ShelfBaseRows, 0, metrics.ShelfMaxRows - metrics.ShelfBaseRows) * metrics.ShelfRowStep,
 			CardPanel.Phone => metrics.PhoneShareHeight,
 			CardPanel.Controls => metrics.ControlsHeight,

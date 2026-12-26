@@ -218,6 +218,15 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 		copy.ProxyEnabled = source.ProxyEnabled;
 		copy.SetTilesEnabled(source.TilesEnabled);
 		copy.SetMediaSessionAvailable(source.HasMediaSession);
+		copy.SetActivityManagerEnabled(source.ActivityManagerEnabled);
+		if (panel == CardPanel.Activities)
+		{
+			copy.SetFocusTimerActive(source.FocusTimerActive);
+			var active = source.ActivitySlots.Activities;
+			copy.SetLiveActivities(active.Contains(IslandActivity.Call), active.Contains(IslandActivity.Recording),
+				active.Contains(IslandActivity.Agent), active.Contains(IslandActivity.Export), active.Contains(IslandActivity.Download),
+				source.ActivitySlots.PrioritizeCall);
+		}
 		copy.SetMediaPlaying(source.IsMediaPlaying);
 		copy.SetCompactMediaTitleWidth(source.CompactMediaTitleWidth);
 		copy.SetTickerStripVisible(source.ShowTickerStrip);

@@ -36,14 +36,23 @@ internal sealed class PanelClickRouter(
 		{
 			case IslandHit.Pet:
 				window.PokePet(elapsedSeconds());
-				break;
+				window.NeedsRedraw = true;
+				return;
 			case IslandHit.Companion:
 				if (window.PanelController.SwapCompanion())
 				{
 					window.Renderer.StartPressBounce(IslandHit.Companion);
 					window.NeedsRedraw = true;
 				}
-				break;
+				return;
+			case IslandHit.ActivitySwitch or IslandHit.ActivityPin or IslandHit.ActivityUnpin
+				or IslandHit.ActivityHide or IslandHit.ActivityRestore:
+				if (window.PanelController.HandleActivityAction(hit))
+				{
+					window.NeedsRedraw = true;
+					if (hit.Kind == IslandHit.ActivitySwitch) window.CloseUntilPointerLeaves();
+				}
+				return;
 			case IslandHit.Tab:
 				window.PanelController.SelectPanel((CardPanel)hit.Index);
 				if ((CardPanel)hit.Index != CardPanel.Proxy)

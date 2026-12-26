@@ -139,6 +139,8 @@ internal sealed partial class SettingsWindowService
 			"Show Caps Lock, Num Lock and Scroll Lock changes.");
 		public static readonly SettingText SensorIndicator = new("Sensor indicator",
 			"Show a dot while the microphone, camera or screen capture is active.");
+		public static readonly SettingText ActivityManager = new("Activity manager",
+			"Show Activities in the expanded island. Switch or pin an activity to the main island, or hide it without stopping it.");
 		public static readonly SettingText Downloads = new("Downloads",
 			"Show downloads arriving and a readout when each finishes.");
 		public static readonly SettingText Lyrics = new("Lyrics",

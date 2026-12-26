@@ -265,6 +265,9 @@ public sealed partial class IslandRenderer
 			{
 				switch (controller.CurrentPanel)
 				{
+					case CardPanel.Activities:
+						_painters.LiveActivities.DrawManager(canvas, panelBounds, controller, content, media, nowSeconds);
+						break;
 					case CardPanel.Shelf:
 						_painters.Shelf.DrawPanel(canvas, panelBounds, controller.ExpandedOpacity, content);
 						break;
@@ -321,7 +324,7 @@ public sealed partial class IslandRenderer
 			{
 				canvas.RestoreToCount(panelSaveCount);
 			}
-			DrawPanelTabs(canvas, panelBounds, controller, controller.ExpandedOpacity, content.Launcher.Recording);
+			_painters.PanelTabs.Draw(canvas, panelBounds, controller, content.Launcher.Recording);
 			_painters.LiveActivities.DrawPrivacyRow(canvas, panelBounds, controller.ExpandedOpacity, content, _painters.PanelTabs.TabStripLeft);
 			if (!isExpanded)
 			{

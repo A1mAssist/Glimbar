@@ -391,6 +391,7 @@ internal sealed class SettingsPreferencesCoordinator
 		controller.AgentsEnabled = settings.AgentsEnabled || demoAgents;
 		controller.ProxyEnabled = settings.ProxyPanel || demoProxy;
 		controller.OpenLastPanel = settings.OpenOn != "main";
+		controller.SetActivityManagerEnabled(settings.ActivityManagerEnabled);
 	}
 
 	private void ApplyWindowLayoutChanges(AppSettings settings, AppSettings? previous)

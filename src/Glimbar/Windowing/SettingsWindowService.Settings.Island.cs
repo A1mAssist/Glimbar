@@ -279,6 +279,8 @@ internal sealed partial class SettingsWindowService
 			SetElementEnabled(sensors, Current.ShowPrivacyIndicator);
 			indicator.Children.OfType<ToggleSwitch>().First().Toggled += enabled => SetElementEnabled(sensors, enabled);
 			island.Children.Add(BuildSettingsSection(
+				BuildToggleRow(Labels.ActivityManager,
+					Current.ActivityManagerEnabled, Toggle((state, enabled) => state with { ActivityManagerEnabled = enabled })),
 				BuildToggleRow(Labels.Downloads,
 					Current.ShowDownloadActivity, Toggle((state, enabled) => state with { ShowDownloadActivity = enabled })),
 				indicator, sensors));

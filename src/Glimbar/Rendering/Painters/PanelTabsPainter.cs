@@ -1,6 +1,7 @@
 using System;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Scene;
+using Glimbar.Windowing;
 using SkiaSharp;
 
 namespace Glimbar.Rendering.Painters;
@@ -24,6 +25,7 @@ internal sealed class PanelTabsPainter(IIslandPaintContext context) : IslandPain
 	private SKRectI _tabStripSnapshotBounds;
 	private TabStripKey? _tabStripSnapshotKey;
 	private float _tabStripLeft;
+	private (int Count, string Language, string Label) _activityTab;
 
 	internal float TabStripLeft => _tabStripLeft;
 	internal SKImage? Snapshot
@@ -37,22 +39,26 @@ internal sealed class PanelTabsPainter(IIslandPaintContext context) : IslandPain
 		set => _tabStripSnapshotKey = value;
 	}
 
-	internal void Draw(SKCanvas canvas, SKRect bounds, CardPanel[] order, uint availableMask,
-		CardPanel selectedPanel, float opacity, bool recording)
+	internal void Draw(SKCanvas canvas, SKRect bounds, CardPanelController controller, bool recording)
 	{
 		_tabStripLeft = bounds.MidX;
+		CardPanel selectedPanel = controller.CurrentPanel;
+		float opacity = controller.ExpandedOpacity;
 		int tabCount = 0;
-		foreach (CardPanel cardPanel in order)
+		int activityCount = 0;
+		foreach (CardPanel cardPanel in CardPanelController.TabOrder)
 		{
-			if ((availableMask & (1u << (int)cardPanel)) != 0)
-			{
-				_visibleTabs[tabCount++] = cardPanel;
-			}
+			if (!controller.IsPanelAvailable(cardPanel)) continue;
+			if (cardPanel == CardPanel.Activities) activityCount = controller.ActivitySlots.Activities.Count;
+			else _visibleTabs[tabCount++] = cardPanel;
 		}
-		if (tabCount < 2 && !recording)
+		if (tabCount < 2 && !recording && activityCount == 0)
 		{
 			return;
 		}
+		// Reserve the labelled tab in the snapshot bounds, but draw its live count separately.
+		const float activityWidth = 78f;
+		if (activityCount != 0) bounds.Right -= activityWidth;
 		CardPanel[] tabs = _visibleTabs;
 		float tabSize = _metrics.TabSize;
 		// Keep the strip clear of the privacy indicator on the left.
@@ -63,9 +69,16 @@ internal sealed class PanelTabsPainter(IIslandPaintContext context) : IslandPain
 		float recordingWidth = recording ? spacing + dividerGap : 0f;
 		float stripWidth = recordingWidth + tabCount * spacing;
 		float firstX = bounds.MidX - stripWidth / 2f + recordingWidth;
+		if (activityCount != 0) firstX += spacing / 2f;
 		_tabStripLeft = firstX - recordingWidth - spacing / 2f;
 		float centerY = bounds.Top + _metrics.TabsTop + tabSize / 2f;
 		SKRect HitBounds(float x) => SKRect.Create(x - spacing / 2f, bounds.Top, spacing, _metrics.TabsTop + tabSize + 8f);
+		if (activityCount != 0)
+		{
+			float left = firstX + (tabCount - 0.5f) * spacing + 4f;
+			SKRect chip = SKRect.Create(left, centerY - 9f, activityWidth - 4f, 18f);
+			DrawActivitiesTab(canvas, chip, activityCount, selectedPanel == CardPanel.Activities, opacity);
+		}
 		if (recording)
 		{
 			float stopX = firstX - recordingWidth;
@@ -97,6 +110,21 @@ internal sealed class PanelTabsPainter(IIslandPaintContext context) : IslandPain
 			}
 			RegisterHit(IslandHit.Tab, HitBounds(tabX), (int)tabs[index]);
 		}
+	}
+
+	private void DrawActivitiesTab(SKCanvas canvas, SKRect chip, int count, bool selected, float opacity)
+	{
+		const int index = (int)CardPanel.Activities;
+		SKRect hit = SKRect.Inflate(chip, 1f, 4f);
+		float hover = GetHitAlpha(IslandHit.Tab, IsPointInRect(GetPanelPointer(), hit), index);
+		_fillPaint.Color = GetForegroundColor().WithAlpha((byte)((selected ? 255f : 32f + 32f * hover) * opacity));
+		DrawRoundRect(canvas, chip, ScaleByPanelFactor(9f), _fillPaint);
+		_textPaint.Color = (selected ? GetInvertedForegroundColor() : GetForegroundColor()).WithAlpha((byte)(255f * opacity));
+		string language = GlimbarLocalization.CurrentLanguage.Code;
+		if (_activityTab.Count != count || _activityTab.Language != language)
+			_activityTab = (count, language, GlimbarLocalization.TranslateFormat("Activities {0}", count));
+		DrawText(canvas, _activityTab.Label, chip.MidX, chip.MidY + 4f, SKTextAlign.Center, _captionFont, _textPaint);
+		RegisterHit(IslandHit.Tab, hit, index);
 	}
 
 	private bool TryDrawTabStripSnapshot(SKCanvas canvas, SKRect bounds, CardPanel[] tabs, int tabCount,

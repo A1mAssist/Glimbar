@@ -565,6 +565,7 @@ internal sealed partial class IslandSurfaceHost : Border
 		panels.SetCornerRoundness(RevealGeometry.NormalizePercent(settings.CornerRoundness));
 		panels.SetTopGap((settings.Shape == IslandShape.Notch) ? 0f : settings.TopGapDip);
 		panels.SetTitleInPill(settings.TitleInPill);
+		panels.SetActivityManagerEnabled(settings.ActivityManagerEnabled);
 		panels.AnimationSpeedMultiplier = AnimationSpeed.GetMultiplier(settings.AnimationSpeed);
 		panels.SetIdleWidth(IdleFaceCatalog.GetMinWidth(IdleFaceCatalog.ParseFaceKind(settings.IdleShows), IslandMetrics.Default.IdleWidth));
 	}
