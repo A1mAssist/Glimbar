@@ -49,6 +49,8 @@ internal sealed record MenuBarLayout(SKRect Strip, List<MenuBarItem> Items)
 
 public sealed partial class TaskbarOverlayRenderer
 {
+	internal bool MenuNotificationsEnabled { get; set; } = true;
+
 	internal MenuBarLayout BuildMenuBar(TaskbarScene scene, float width, float height, SKRect island, bool dragging = false)
 	{
 		var strip = SKRect.Create(width, height);
@@ -86,7 +88,8 @@ public sealed partial class TaskbarOverlayRenderer
 			Right(TaskbarSlotKind.Clock, timeWidth + (full ? dateWidth : 0), T("Calendar"), text: time, day: full ? date : null);
 		}
 		Right(TaskbarSlotKind.Quick, 34f, T("Control Center"));
-		if (right - limit >= 194f + trayReserve) Right(TaskbarSlotKind.Bell, ToastCount > 0 ? 48f : 32f, T("Notifications"));
+		if (MenuNotificationsEnabled && right - limit >= 194f + trayReserve)
+			Right(TaskbarSlotKind.Bell, ToastCount > 0 ? 48f : 32f, T("Notifications"));
 		if (scene.Quick.HasBattery && right - limit >= 130f + trayReserve)
 			Right(TaskbarSlotKind.Quick, 66f, T("Battery"), (int)QuickPart.Battery);
 		if (right - limit >= 32f + trayReserve) Right(TaskbarSlotKind.Quick, 32f, T("Sound"), (int)QuickPart.Volume);

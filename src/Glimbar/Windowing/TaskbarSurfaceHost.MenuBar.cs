@@ -55,6 +55,7 @@ internal sealed class TaskbarMenuPreview : IDisposable
 		float size = Math.Clamp(settings.Size, AppSettings.MinSize, AppSettings.MaxSize) / 100f;
 		IslandSurfaceHost.ApplySettingsToRenderer(_island, _panels, settings);
 		_bar.ReduceMotion = _island.ReduceMotion;
+		_bar.MenuNotificationsEnabled = settings.NotificationsPanel;
 		_bar.Theme = theme;
 		_islandBounds = default;
 		if (IslandWindow.GetRequestedEdge(settings.Position) != IslandEdge.Top)

@@ -54,6 +54,31 @@ public sealed class NotificationFeedTests
 	}
 
 	[Fact]
+	public async Task MenuBarBellReadsNotificationsWithoutMirroringThemToTheIsland()
+	{
+		SystemNotificationRecord[] records = [new(1, 100, "test/Mail", "Mail", "Title", "Body")];
+		var feed = new SystemNotificationFeed(_ => Task.FromResult(new SystemNotificationRead(SystemNotificationAccessStatus.Allowed, records)));
+		var clock = new Stopwatch();
+		using var store = new RuntimeSettingsStore(new AppSettings
+		{
+			CustomTaskbar = true, MacMenuBar = true, NotificationsPanel = true,
+			WindowsNotificationMirror = false, TaskbarFlashAlerts = false, WindowsNotificationEvents = false
+		}, () => throw new InvalidOperationException());
+		using var hud = new HudCoordinator(store, clock, _ => { });
+		using var notifications = new NotificationCoordinator(store, clock, 1, 2, [], hud, feed);
+		await Until(() =>
+		{
+			notifications.ProcessHudQueue();
+			return notifications.WindowsNotificationCount == 1;
+		});
+		Assert.Equal(100, notifications.WindowsNotificationNewestTicks);
+		Assert.Empty(notifications.Queue.Snapshot);
+		store.Current.NotificationsPanel = false;
+		notifications.ProcessHudQueue();
+		Assert.Empty(notifications.WindowsNotificationRecords);
+	}
+
+	[Fact]
 	public async Task MirrorAndBellSharePollAndRevocationDropsEvenAnInFlightResult()
 	{
 		SystemNotificationRecord[] records = [new(1, 100, "test/Mail", "Mail", "Title", "Body")];

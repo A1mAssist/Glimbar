@@ -30,8 +30,7 @@ internal sealed partial class SettingsWindowService
 		bool allowed = access == SystemNotificationAccessStatus.Allowed;
 		bool supported = access != SystemNotificationAccessStatus.Unavailable && context.RequestWindowsNotificationAccess is not null;
 		bool canTakeOver = allowed && context.IsFocusAssistAvailable();
-		bool trayCard = !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) && settings.CustomTaskbar
-			&& settings.TaskbarPosition == "bottom" && settings.NotificationsPanel;
+		bool trayCard = settings.UsesTaskbarNotificationFeed && (settings.MacMenuBar || settings.TaskbarPosition == "bottom");
 		var rows = new List<UIElement>();
 
 		TextBlock status = CreateTextBlock(WindowsNotificationAccessStatusText(access), _secondaryTextBrush, 11.5);

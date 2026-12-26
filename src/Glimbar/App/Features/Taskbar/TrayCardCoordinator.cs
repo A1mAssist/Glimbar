@@ -56,8 +56,6 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 	internal void CheckBell(double now)
 	{
 		_menu?.CheckDismiss(now);
-		if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
-			return;
 		if (!notificationsEnabled())
 		{
 			if (_trayCard != null && _cardKind == TrayCardKind.Notifications)

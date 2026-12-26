@@ -240,7 +240,7 @@ internal sealed class IslandRuntimeComposition
 			calendarSubscriptionService,
 			notifications,
 			() => _taskbarOverlays.ActiveOverlay?.ReduceMotion == true,
-			() => _settings.NotificationsPanel);
+			() => _settings.UsesTaskbarNotificationFeed);
 		_controlList = new ControlListCoordinator(
 			connectivity,
 			power,

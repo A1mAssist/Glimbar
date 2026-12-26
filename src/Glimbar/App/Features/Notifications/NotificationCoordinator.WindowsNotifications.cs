@@ -270,8 +270,7 @@ internal sealed partial class NotificationCoordinator
 			DrainMirrorDismissals();
 			double now = _uptimeStopwatch.Elapsed.TotalSeconds;
 			var settings = _settingsStore.Current;
-			bool needsFeed = settings.WindowsNotificationMirror || (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
-				&& settings.CustomTaskbar && settings.NotificationsPanel);
+			bool needsFeed = settings.WindowsNotificationMirror || settings.UsesTaskbarNotificationFeed;
 			if (_feedActive && !needsFeed)
 			{
 				// Re-enabling the mirror must not diff against a snapshot from before the pause.

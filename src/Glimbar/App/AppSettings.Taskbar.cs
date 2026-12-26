@@ -20,6 +20,9 @@ public sealed partial record AppSettings
 
 	internal bool TaskbarAutoHideFor(string device) => SceneAutoHideTaskbar || TaskbarLayoutFor(device).AutoHide;
 
+	internal bool UsesTaskbarNotificationFeed => CustomTaskbar && NotificationsPanel &&
+		(MacMenuBar || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000));
+
 	internal AppSettings WithTaskbarLayout(string device, TaskbarMonitorLayout? layout) =>
 		this with { TaskbarMonitorLayouts = NormalizeTaskbarLayouts(device, layout) };
 

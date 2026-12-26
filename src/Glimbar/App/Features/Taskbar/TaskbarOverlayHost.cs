@@ -159,6 +159,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 			? MenuBarLayout.HeightForIsland(_settings.Shape == IslandShape.Notch, Math.Clamp(_settings.Size, AppSettings.MinSize, AppSettings.MaxSize) / 100f,
 				_settings.TopGapDip, primary.TaskbarScalePercent / 100f)
 			: 36f;
+		primary.TaskbarRenderer.MenuNotificationsEnabled = _settings.NotificationsPanel;
 		primary.TaskbarRenderer.ToastCount = Cards?.ToastCount ?? 0;
 		primary.TaskbarRenderer.FreshToast = Cards?.FreshToast ?? false;
 		var anchor = Cards?.MenuBarAnchor;

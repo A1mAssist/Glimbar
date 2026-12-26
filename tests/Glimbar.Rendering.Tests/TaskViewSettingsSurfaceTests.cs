@@ -16,12 +16,18 @@ public sealed class TaskViewSettingsSurfaceTests
 	public void GestureControlsSwitchFingerGroupsWithoutChangingWinTabOrLosingEdits() => RunSta(CheckControls);
 
 	[Theory]
-	[InlineData(true, true)]
-	[InlineData(true, false)]
-	[InlineData(false, true)]
-	public void NotificationTakeoverDimsOnlyWhenDisabled(bool allowed, bool focusAvailable) => RunSta(() =>
+	[InlineData(true, true, false)]
+	[InlineData(true, false, false)]
+	[InlineData(false, true, false)]
+	[InlineData(true, true, true)]
+	[InlineData(false, true, true)]
+	public void NotificationTakeoverDimsOnlyWhenDisabled(bool allowed, bool focusAvailable, bool menuBar) => RunSta(() =>
 	{
-		var settings = new AppSettings { WindowsNotificationMirror = !allowed, ReduceMotion = true };
+		var settings = new AppSettings
+		{
+			WindowsNotificationMirror = !allowed, ReduceMotion = true,
+			CustomTaskbar = menuBar, MacMenuBar = menuBar, TaskbarPosition = "left"
+		};
 		using var services = new WindowServiceComposition();
 		var context = new SettingsContext(false, () => false, _ => default, 1, () => false, () => false, () => false)
 		{
@@ -43,7 +49,7 @@ public sealed class TaskViewSettingsSurfaceTests
 		}
 
 		Check(false);
-		Assert.False(hideBody.IsEnabled);
+		Assert.Equal(allowed && menuBar, hideBody.IsEnabled);
 		Assert.True(Switch("New message alerts").IsEnabled);
 		if (!allowed) return;
 		var mirror = Switch("Show Windows notifications on the island");
@@ -55,7 +61,7 @@ public sealed class TaskViewSettingsSurfaceTests
 		Assert.Equal(focusAvailable, settings.WindowsNotificationTakeover);
 		mirror.IsChecked = false;
 		Check(false);
-		Assert.False(hideBody.IsEnabled);
+		Assert.Equal(menuBar, hideBody.IsEnabled);
 		Assert.True(settings.WindowsNotificationHideBody);
 		Assert.False(takeover.IsOn);
 		Assert.False(settings.WindowsNotificationTakeover);

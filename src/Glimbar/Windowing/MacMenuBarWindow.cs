@@ -119,8 +119,10 @@ internal sealed class MacMenuBarWindow : Window
 		SKRect exclusion = island is { } bounds ? new((bounds.Left - strip.Left) / _scale, (bounds.Top - strip.Top) / _scale,
 			(bounds.Right - strip.Left) / _scale, (bounds.Bottom - strip.Top) / _scale) : default;
 		bool trayChanged = false;
-		if (_layout == null || !ReferenceEquals(scene, _scene) || _island != exclusion || _renderer.ToastCount != source.ToastCount)
+		if (_layout == null || !ReferenceEquals(scene, _scene) || _island != exclusion || _renderer.ToastCount != source.ToastCount ||
+			_renderer.MenuNotificationsEnabled != source.MenuNotificationsEnabled)
 		{
+			_renderer.MenuNotificationsEnabled = source.MenuNotificationsEnabled;
 			_renderer.ToastCount = source.ToastCount;
 			var next = _renderer.BuildMenuBar(scene, strip.Width / _scale, strip.Height / _scale, exclusion, _drag != null);
 			bool changed = _layout == null || !next.SameTargets(_layout);

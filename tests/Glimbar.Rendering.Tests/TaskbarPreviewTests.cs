@@ -156,6 +156,17 @@ public sealed class TaskbarPreviewTests
 	}
 
 	[Fact]
+	public void MenuBarDropsTheBellAndItsAnchorWhenNotificationsAreDisabled()
+	{
+		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top, ToastCount = 3 };
+		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
+			new AppSettings { MacMenuBar = true }, DateTime.Now);
+		var bell = Assert.Single(renderer.BuildMenuBar(scene, 1440, 48, default).Items, i => i.Slot.Kind == TaskbarSlotKind.Bell);
+		renderer.MenuNotificationsEnabled = false;
+		Assert.Null(renderer.BuildMenuBar(scene, 1440, 48, default).FindOpener(bell));
+	}
+
+	[Fact]
 	public void BluetoothHasADistinctMenuAnchorOnlyOnSupportedMachines()
 	{
 		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top };
