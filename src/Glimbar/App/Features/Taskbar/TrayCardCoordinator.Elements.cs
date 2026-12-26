@@ -24,6 +24,7 @@ internal sealed partial class TrayCardView : Grid
 	private readonly RectangleGeometry _clip = new();
 	private readonly TranslateTransform _shift = new();
 	private readonly Border _shadow;
+	private bool _springOwnsFrame;
 	private ThemeService Theme => _controls.Theme;
 	private Brush Accent => Theme.AccentTextBrush;
 	private const double Radius = 20;
@@ -80,15 +81,25 @@ internal sealed partial class TrayCardView : Grid
 			MaxHeight = kind switch { TrayCardKind.Calendar => 142, TrayCardKind.Sound => 160, TrayCardKind.ControlCenter => 195, _ => 294 },
 			MinHeight = kind switch { TrayCardKind.Calendar => 44, TrayCardKind.Sound => 36, _ => 38 }
 		};
-		SizeChanged += (_, _) => SetFrame(ActualWidth, ActualHeight, 1, 0);
+		SizeChanged += (_, _) =>
+		{
+			// WPF can finish arranging a new page after the spring has already hidden its text.
+			if (!_springOwnsFrame) SizePlate(ActualWidth, ActualHeight);
+		};
 	}
 
-	internal void SetFrame(double width, double height, double reveal, double shift)
+	private void SizePlate(double width, double height)
 	{
 		Plate.Width = _shadow.Width = width;
 		Plate.Height = _shadow.Height = height;
 		_clip.Rect = new Rect(0, 0, width, height);
 		_clip.RadiusX = _clip.RadiusY = Radius;
+	}
+
+	internal void SetFrame(double width, double height, double reveal, double shift)
+	{
+		_springOwnsFrame = true;
+		SizePlate(width, height);
 		_shift.X = shift;
 		_shift.Y = shift == 0 ? -8 * (1 - reveal) : 0;
 		_viewport.Opacity = reveal;

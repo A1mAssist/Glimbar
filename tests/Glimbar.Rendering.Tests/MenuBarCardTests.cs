@@ -123,6 +123,17 @@ public sealed class MenuBarCardTests
 	});
 
 	[Fact]
+	public void IncomingPageCannotFlashAtFullSizeWhenLayoutRunsAfterTheSpring() => RunSta(() =>
+	{
+		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Network, new WindowIconService(), () => { });
+		view.NetworkControls(false, () => { }, _ => { }, _ => { }, () => { });
+		view.SetFrame(280, 110, 0, 22);
+		Arrange(view);
+		Assert.Equal(110, view.Plate.Height);
+		Assert.Equal(0, Assert.IsType<Grid>(view.Body.Parent).Opacity);
+	});
+
+	[Fact]
 	public void VolumeSyncKeepsSettingsIndependentOfTheMixerAndScrollableOutputs() => RunSta(() =>
 	{
 		bool mixer = false;
