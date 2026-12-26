@@ -334,7 +334,8 @@ internal sealed partial class AppLauncherPanel
 				IslandSide.Right => _anchor.BarLeft - _anchor.ScreenLeft,
 				_ => _anchor.ScreenRight - _anchor.ScreenLeft
 			};
-			int availableHeight = (_anchor.Edge is IslandSide.Left or IslandSide.Right ? _anchor.ScreenBottom : _anchor.BarTop) - _anchor.ScreenTop;
+			int availableHeight = (_anchor.Edge is IslandSide.Left or IslandSide.Right ? _anchor.ScreenBottom : _anchor.BarTop)
+				- (_anchor.MenuBottom ?? _anchor.ScreenTop);
 			int width = (int)Math.Min(Math.Round(LauncherWidth * _uiScale * anchorScale), availableWidth - 2 * margin);
 			int height = (int)Math.Min(Math.Round(LauncherHeight * _uiScale * anchorScale), availableHeight - 2 * margin);
 			_window.Width = width / windowScale;

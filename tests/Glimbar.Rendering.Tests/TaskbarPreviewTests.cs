@@ -124,6 +124,16 @@ public sealed class TaskbarPreviewTests
 	}
 
 	[Fact]
+	public void MenuBarStartOpensBelowItsButtonWithoutMovingTheStandardLauncher()
+	{
+		var anchor = new StartAnchor(140, 196, 840, 0, 1440, 0) { Edge = IslandSide.Bottom, ScreenBottom = 900 };
+		var regular = StartMenuService.ComputeStartMenuBounds(anchor, 512, 600, 12);
+		Assert.Equal((464, 228), (regular.Left, regular.Top));
+		var menu = StartMenuService.ComputeStartMenuBounds(anchor with { Edge = IslandSide.Top, MenuBottom = 48 }, 512, 600, 12);
+		Assert.Equal((12, 60), (menu.Left, menu.Top));
+	}
+
+	[Fact]
 	public void TaskbarPageKeepsOnePreviewAcrossPageSwitches() => RunSta(() =>
 	{
 		var settings = new AppSettings { CustomTaskbar = true, ReduceMotion = true };

@@ -118,7 +118,7 @@ internal sealed class StartMenuService : IDisposable
 		public FrameworkElement BuildStartMenuPage(AppSettings settings, StartActions actions, Action onClose, Action onOpen, Action onNavigate) =>
 			_owner.BuildStartMenuPage(settings, actions, onClose, onOpen, onNavigate);
 		public PixelRect ComputeStartMenuBounds(StartAnchor anchor, int width, int height, int margin) =>
-			_owner.ComputeStartMenuBounds(anchor, width, height, margin);
+			StartMenuService.ComputeStartMenuBounds(anchor, width, height, margin);
 		public void ApplyProcessWindowIcons(Window window) => _owner._icons.ApplyProcessWindowIcons(window);
 		public void SetWindowDarkMode(Window window, bool isDark) => _owner._popup.SetWindowDarkMode(window, isDark);
 		public void ConfigureDialogWindow(Window window, FrameworkElement content, double radius, bool resizable,
@@ -222,9 +222,15 @@ internal sealed class StartMenuService : IDisposable
 		};
 	}
 
-	private PixelRect ComputeStartMenuBounds(StartAnchor anchor, int width, int height, int margin)
+	internal static PixelRect ComputeStartMenuBounds(StartAnchor anchor, int width, int height, int margin)
 	{
-		int minTop = anchor.ScreenTop + margin;
+		int minTop = (anchor.MenuBottom ?? anchor.ScreenTop) + margin;
+		if (anchor.Edge == IslandSide.Top && anchor.MenuBottom.HasValue)
+		{
+			int left = Math.Clamp((anchor.ButtonLeft + anchor.ButtonRight - width) / 2,
+				anchor.ScreenLeft + margin, Math.Max(anchor.ScreenLeft + margin, anchor.ScreenRight - width - margin));
+			return new PixelRect(left, minTop, width, height);
+		}
 		if (anchor.Edge is IslandSide.Left or IslandSide.Right)
 		{
 			int left = anchor.Edge == IslandSide.Left ? anchor.BarRight + margin : anchor.BarLeft - width - margin;

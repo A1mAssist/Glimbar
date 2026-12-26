@@ -61,6 +61,7 @@ internal sealed class MacMenuBarWindow : Window
 
 	internal SKRectI TrayHostBounds { get; private set; }
 	internal SKRectI? TrayMoreBounds { get; private set; }
+	internal SKRectI? StartBounds { get; private set; }
 	internal IReadOnlyList<(string Id, SKRectI Bounds)> TrayIconPlacements { get; private set; } = [];
 	internal bool NeedsAnimationFrame => IsVisible && (_dirty || _renderer.MenuAnimating);
 	internal void ReleaseAppBar() => _workArea.Dispose();
@@ -162,12 +163,14 @@ internal sealed class MacMenuBarWindow : Window
 	{
 		var tray = new List<(string, SKRectI)>();
 		TrayMoreBounds = null;
+		StartBounds = null;
 		int index = 0;
 		double ratio = Width / layout.Strip.Width;
 		foreach (var item in layout.Items)
 		{
 			if (item.Slot.Kind == TaskbarSlotKind.Tray) tray.Add((item.Slot.Key, ToScreen(item.Bounds)));
 			if (item.Slot.Kind == TaskbarSlotKind.TrayMore) TrayMoreBounds = ToScreen(item.Bounds);
+			if (item.Slot.Kind == TaskbarSlotKind.Start && item.Action == MenuAction.Slot) StartBounds = ToScreen(item.Bounds);
 			if (index == _targets.Children.Count) _targets.Children.Add(NewTarget());
 			var button = (Button)_targets.Children[index++];
 			button.Tag = item;

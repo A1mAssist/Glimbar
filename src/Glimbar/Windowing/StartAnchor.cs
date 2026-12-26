@@ -9,6 +9,7 @@ internal record struct StartAnchor(int buttonLeft, int buttonRight, int barTop, 
 	public int ButtonRight { get; set; } = buttonRight;
 
 	public int BarTop { get; set; } = barTop;
+	public int? MenuBottom { get; init; }
 
 	public int ScreenLeft { get; set; } = screenLeft;
 

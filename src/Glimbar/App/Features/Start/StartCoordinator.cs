@@ -226,12 +226,14 @@ internal sealed class StartCoordinator
 		if (overlay == null)
 			return;
 
-		var button = overlay.FindSlotBounds(TaskbarSlotKind.Start) ?? overlay.StripScreenBounds;
+		var menu = overlay == _taskbarOverlays.PrimaryOverlay && _taskbarOverlays.MacMenuBar is { IsVisible: true } top ? top : null;
+		var button = menu?.StartBounds ?? overlay.FindSlotBounds(TaskbarSlotKind.Start) ?? overlay.StripScreenBounds;
 		var screen = overlay.MonitorBounds;
 		var bar = overlay.StripScreenBounds;
 		var anchor = new StartAnchor(button.Left, button.Right, bar.Top, screen.Left, screen.Right, screen.Top)
 		{
-			Edge = overlay.IslandSide,
+			Edge = menu?.StartBounds != null ? IslandSide.Top : overlay.IslandSide,
+			MenuBottom = menu?.TrayHostBounds.Bottom,
 			ButtonTop = button.Top,
 			BarLeft = bar.Left,
 			BarRight = bar.Right,
