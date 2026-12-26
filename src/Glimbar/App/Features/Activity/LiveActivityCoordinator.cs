@@ -40,6 +40,7 @@ internal sealed class LiveActivityCoordinator
 	private readonly DownloadFolderWatcher _downloadFolderWatcher = new DownloadFolderWatcher();
 	private readonly CameraCaptureService _cameraCaptureService = new CameraCaptureService();
 	private readonly MaintenanceCadence _maintenance = new(BackgroundMaintenanceSeconds);
+	private bool? _privacyCallActive;
 	private bool? _previousMicMuted;
 	private bool _mutedMicNoticeShown;
 
@@ -96,6 +97,8 @@ internal sealed class LiveActivityCoordinator
 		bool maintenanceDue = _maintenance.Consume(nowSeconds, invalidated);
 		if (maintenanceDue)
 		{
+			if (_privacyCallActive is bool previous && previous != _audio.IsCallSessionActive)
+				ApplyPrivacySettings(_settingsStore.Current);
 			_downloadFolderWatcher.PollDownloads();
 			_backgroundServices.PollExports();
 			_backgroundServices.UpdateCurrentEventText(nowSeconds);
@@ -151,6 +154,28 @@ internal sealed class LiveActivityCoordinator
 			_cameraCaptureService.StopCapture();
 		}
 	}
+
+	internal void ApplyMonitoringSettings(AppSettings settings, AppSettings? previous)
+	{
+		if (settings.ShowPrivacyIndicator != previous?.ShowPrivacyIndicator || settings.ShowCallActivity != previous?.ShowCallActivity ||
+			settings.CameraEnabled != previous?.CameraEnabled)
+			ApplyPrivacySettings(settings);
+		if (settings.ShowDownloadActivity != previous?.ShowDownloadActivity)
+			_downloadFolderWatcher.SetEnabled(settings.ShowDownloadActivity);
+		if (settings.LauncherPanel != previous?.LauncherPanel)
+			_capture.SetLibraryEnabled(settings.LauncherPanel);
+	}
+
+	// The first call comes after the initial render pass. Calls can need camera and screen status independently.
+	private void ApplyPrivacySettings(AppSettings settings)
+	{
+		bool inCall = _audio.IsCallSessionActive;
+		_privacyCallActive = inCall;
+		_privacyConsentMonitor.SetEnabled(NeedsPrivacyMonitoring(settings, inCall));
+	}
+
+	internal static bool NeedsPrivacyMonitoring(AppSettings settings, bool inCall) =>
+		settings.ShowPrivacyIndicator || (inCall && (settings.CameraEnabled || settings.ShowCallActivity));
 
 	internal void HandleMicMuteChanged()
 	{

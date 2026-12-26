@@ -334,10 +334,7 @@ internal sealed class SettingsPreferencesCoordinator
 		WeatherStyleSetting.Style = WeatherStyleSetting.ParseStyle(settings.WeatherLook);
 		// The window thread needs the face before it creates the initial placeholder and menu.
 		_widgetWindows.ClockStyle = WidgetTypeRules.NormalizeClockStyle(settings.ClockStyle);
-		if (previous is null || settings.DesktopWidgets != previous.DesktopWidgets)
-		{
-			_desktopWidgets.Restore();
-		}
+		_lifecycle.ApplyBackgroundSettings(settings, previous);
 		_desktopWidgets.InvalidateRenderCache();
 		if (previous is not null && (settings.Todos != previous.Todos || settings.DesktopWidgets != previous.DesktopWidgets || settings.Reminders != previous.Reminders))
 		{

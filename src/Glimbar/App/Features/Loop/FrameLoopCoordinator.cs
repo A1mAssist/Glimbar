@@ -229,7 +229,7 @@ internal sealed class FrameLoopCoordinator
 
 	internal void Stop() => _renderLoopRunning = false;
 
-	internal void Run()
+	internal void Run(Action? afterFirstPass = null)
 	{
 		_graphicsRecovery.HookGraphicsDeviceStall();
 		_memory.HookRendererMemoryDump();
@@ -261,12 +261,12 @@ internal sealed class FrameLoopCoordinator
 				UpdateFrameServices(now, diagnostics);
 				diagnostics.WorkPhase(1);
 				var (nearby, open, refreshLayout) = UpdateWindowInteraction(now, diagnostics);
-				_desktopWidgets.RefreshVisibility(now);
+				if (afterFirstPass is null) _desktopWidgets.RefreshVisibility(now);
 				double hudRemaining = UpdateHudVisibility(now, open);
 				_display.TickAnimationClock(now);
 				bool maintenanceInvalidated = ConsumeMaintenanceInvalidation();
 
-				bool redrawAll = _redraw.Consume();
+				bool redrawAll = _redraw.Consume() || afterFirstPass != null;
 				bool visibleIsland = HasVisibleIslandWindow();
 				bool activeTaskbar = _taskbarOverlays.NeedsTaskbarOverlayFrame(now);
 				bool activeRing = _altTabRing.IsVisible || _altTabRing.NeedsAnimationFrame || _altTabRing.HasPendingInput;
@@ -377,7 +377,7 @@ internal sealed class FrameLoopCoordinator
 				if (refreshIsland || desktopWidgetsConfigured)
 				{
 					panelFrame.Begin(now);
-					_desktopWidgets.Render(now, panelFrame);
+					if (afterFirstPass is null) _desktopWidgets.Render(now, panelFrame);
 				}
 				diagnostics.WorkPhase(13);
 				var (visible, drewIsland, skipped) = refreshIsland
@@ -398,6 +398,13 @@ internal sealed class FrameLoopCoordinator
 				_memory.LogMemoryGrowth("the snow");
 				_graphicsRecovery.CheckStallAndMemory(now);
 				diagnostics.WorkPhase(17);
+
+				// Hidden islands and auto-hidden bars may never present. Finish startup after their first pass.
+				if (afterFirstPass is { } start && _renderLoopRunning)
+				{
+					afterFirstPass = null;
+					start();
+				}
 
 				if (PerformanceProfile.ShouldSkipFrame(visible || _display.ChromaActive, animating))
 				{
@@ -516,7 +523,7 @@ internal sealed class FrameLoopCoordinator
 			diagnostics.WorkPhase(3);
 		}
 		UpdatePointerWakeRegions();
-		_cardWarmUp.WarmUpCardPanels(now, nearby, open);
+		if (_hasRenderedIsland) _cardWarmUp.WarmUpCardPanels(now, nearby, open);
 		bool fullscreen = false;
 		foreach (IslandWindow window in _islandWindows)
 		{

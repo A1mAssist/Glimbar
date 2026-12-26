@@ -14,9 +14,10 @@ internal sealed class ExportFolderWatcher : IDisposable
 
 	private readonly Stopwatch _clock;
 
-	private readonly GrowingFileMonitor _monitor = new GrowingFileMonitor();
+	private GrowingFileMonitor _monitor = new();
 
-	private readonly List<FileSystemWatcher> _watchers = new List<FileSystemWatcher>();
+	private volatile List<FileSystemWatcher>? _watchers;
+	private bool _disposed;
 
 	private readonly HashSet<string> _changedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -48,6 +49,7 @@ internal sealed class ExportFolderWatcher : IDisposable
 
 	public bool NeedsPolling()
 	{
+		if (_watchers is null) return false;
 		if (!_refreshPending && !_monitor.HasActiveExports() && _scanTask == null)
 		{
 			return CountPendingPaths() > 0;
@@ -63,63 +65,76 @@ internal sealed class ExportFolderWatcher : IDisposable
 		}
 	}
 
-	public void SetWatchFolders(IEnumerable<string> folders)
+	public Task SetWatchFoldersAsync(IEnumerable<string> folders)
 	{
+		if (_disposed) return Task.CompletedTask;
 		ResetWatchers();
-		foreach (string item in (from text in folders
-								 select text.Trim() into text
-								 where text.Length > 0
-								 select text).Distinct(StringComparer.OrdinalIgnoreCase))
+		var paths = folders.Select(path => path.Trim()).Where(path => path.Length != 0)
+			.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+		if (paths.Length == 0) return Task.CompletedTask;
+		var active = _watchers = new List<FileSystemWatcher>();
+		// Opening a redirected export directory can block for the network timeout.
+		return Task.Run(() => WatchFolders(active, paths));
+	}
+
+	private void WatchFolders(List<FileSystemWatcher> active, string[] paths)
+	{
+		void Changed(object sender, FileSystemEventArgs e) => OnFileChanged(active, e);
+		foreach (string item in paths)
 		{
+			if (active != _watchers) return;
 			if (!Directory.Exists(item))
 			{
 				AppLogger.Log("Export folder not found: " + item);
 				continue;
 			}
+			FileSystemWatcher? watcher = null;
 			try
 			{
-				FileSystemWatcher fileSystemWatcher = new FileSystemWatcher(item)
+				watcher = new FileSystemWatcher(item)
 				{
 					NotifyFilter = (NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite),
 					IncludeSubdirectories = true
 				};
-				fileSystemWatcher.Created += OnFileChanged;
-				fileSystemWatcher.Changed += OnFileChanged;
-				fileSystemWatcher.Renamed += OnFileChanged;
-				fileSystemWatcher.Error += (object sender, ErrorEventArgs errorEvent) =>
+				watcher.Created += Changed;
+				watcher.Changed += Changed;
+				watcher.Renamed += Changed;
+				watcher.Error += (object sender, ErrorEventArgs errorEvent) =>
 				{
 					AppLogger.Log("Export watcher failed: " + errorEvent.GetException().Message);
 				};
-				fileSystemWatcher.EnableRaisingEvents = true;
-				_watchers.Add(fileSystemWatcher);
+				watcher.EnableRaisingEvents = true;
+				lock (_syncRoot)
+				{
+					if (active != _watchers) return;
+					active.Add(watcher);
+					watcher = null;
+				}
 			}
 			catch (Exception exception)
 			{
 				AppLogger.Log("Export watcher unavailable for " + item + ": " + exception.Message);
 			}
+			finally { watcher?.Dispose(); }
 		}
 	}
 
-	private void OnFileChanged(object sender, FileSystemEventArgs e)
+	private void OnFileChanged(List<FileSystemWatcher> active, FileSystemEventArgs e)
 	{
-		if (GrowingFileMonitor.IsSupportedFile(e.FullPath))
+		if (!GrowingFileMonitor.IsSupportedFile(e.FullPath)) return;
+		lock (_syncRoot)
 		{
-			bool newPath;
-			lock (_syncRoot)
-			{
-				newPath = _changedPaths.Add(e.FullPath);
-			}
-			bool wasPending = _refreshPending;
+			if (active != _watchers) return;
+			_changedPaths.Add(e.FullPath);
+			if (_refreshPending) return;
 			_refreshPending = true;
-			if (newPath || !wasPending)
-			{
-				RefreshRequested?.Invoke();
-			}
 		}
+		RefreshRequested?.Invoke();
 	}
 
 	public void PollExports()
 	{
+		if (_watchers is not { } active) return;
 		if (_scanTask is { IsCompleted: true } task)
 		{
 			_scanTask = null;
@@ -136,17 +151,17 @@ internal sealed class ExportFolderWatcher : IDisposable
 		if (totalSeconds - _lastScanSeconds >= MinScanIntervalSeconds)
 		{
 			_lastScanSeconds = totalSeconds;
-			_refreshPending = false;
 			string[] paths;
 			lock (_syncRoot)
 			{
+				_refreshPending = false;
 				paths = _changedPaths.ToArray();
 			}
 			_scanStartedAt = totalSeconds;
 			_scanTask = Task.Run(() => (paths: paths, ReadGrowingFiles(paths)));
 			_scanTask.ContinueWith((Task<(string[] Paths, List<GrowingFile> Files)> _) =>
 			{
-				RefreshRequested?.Invoke();
+				if (active == _watchers) RefreshRequested?.Invoke();
 			}, TaskScheduler.Default);
 		}
 	}
@@ -188,7 +203,17 @@ internal sealed class ExportFolderWatcher : IDisposable
 
 	private void ResetWatchers()
 	{
-		foreach (FileSystemWatcher fileSystemWatcher in _watchers)
+		if (_watchers is not { } previous) return;
+		lock (_syncRoot)
+		{
+			_watchers = null;
+			_changedPaths.Clear();
+			_refreshPending = false;
+		}
+		_scanTask = null;
+		_monitor = new();
+		_lastScanSeconds = -10;
+		foreach (FileSystemWatcher fileSystemWatcher in previous)
 		{
 			try
 			{
@@ -200,16 +225,11 @@ internal sealed class ExportFolderWatcher : IDisposable
 				AppLogger.Log($"Export watcher disposal failed (0x{error.HResult:X8}).");
 			}
 		}
-		_watchers.Clear();
-		lock (_syncRoot)
-		{
-			_changedPaths.Clear();
-		}
-		_scanTask = null;
 	}
 
 	public void Dispose()
 	{
+		_disposed = true;
 		ResetWatchers();
 	}
 }

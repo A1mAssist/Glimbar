@@ -36,7 +36,10 @@ internal sealed class CaptureLibraryWatcher : IDisposable
 
 	private readonly HashSet<string> _requestedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-	private readonly List<FileSystemWatcher> _watchers = new List<FileSystemWatcher>();
+	private readonly Func<(string Screenshots, string Recordings)> _resolveFolders;
+	private List<FileSystemWatcher>? _watchers;
+	private bool _scanRunning;
+	private bool _scanPending;
 
 	private IReadOnlyDictionary<CaptureKind, IReadOnlyList<CaptureItem>> _captures = new Dictionary<CaptureKind, IReadOnlyList<CaptureItem>>();
 
@@ -62,6 +65,11 @@ internal sealed class CaptureLibraryWatcher : IDisposable
 
 	private long _lastCleanupAt;
 
+	internal CaptureLibraryWatcher(Func<(string Screenshots, string Recordings)>? resolveFolders = null)
+	{
+		_resolveFolders = resolveFolders ?? (() => (GetScreenshotsFolder(), GetRecordingsFolder()));
+	}
+
 	public static string GetScreenshotsFolder()
 	{
 		return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots");
@@ -72,48 +80,71 @@ internal sealed class CaptureLibraryWatcher : IDisposable
 		return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Glimbar");
 	}
 
-	public void StartWatching()
+	public void SetEnabled(bool enabled)
 	{
-		TryRescan();
-		string[] folders = new string[2]
+		lock (_syncRoot)
 		{
-			GetScreenshotsFolder(),
-			GetRecordingsFolder()
-		};
-		foreach (string folder in folders)
-		{
-			try
+			if (_disposed || enabled == (_watchers != null)) return;
+			if (!enabled)
 			{
-				Directory.CreateDirectory(folder);
-				FileSystemWatcher watcher = new FileSystemWatcher(folder)
-				{
-					IncludeSubdirectories = false,
-					NotifyFilter = (NotifyFilters.FileName | NotifyFilters.LastWrite)
-				};
-				watcher.Created += delegate
-				{
-					ScheduleRescan();
-				};
-				watcher.Deleted += delegate
-				{
-					ScheduleRescan();
-				};
-				watcher.Renamed += delegate
-				{
-					ScheduleRescan();
-				};
-				watcher.Changed += delegate
-				{
-					ScheduleRescan();
-				};
-				watcher.EnableRaisingEvents = true;
-				_watchers.Add(watcher);
+				StopWatching();
+				return;
 			}
-			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+			_watchers = [];
+			Refresh();
+		}
+	}
+
+	private void StopWatching()
+	{
+		_rescanTimer?.Dispose();
+		_rescanTimer = null;
+		if (_watchers is not null)
+			foreach (var watcher in _watchers) watcher.Dispose();
+		_watchers = null;
+		_scanPending = false;
+		_pendingPaths.Clear();
+		_requestedPaths.Clear();
+		_captures = new Dictionary<CaptureKind, IReadOnlyList<CaptureItem>>();
+		_timestamps.Clear();
+		foreach (var cached in _thumbnails.Values)
+			if (cached.Image != null) _retiredImages.Add(cached.Image);
+		_thumbnails.Clear();
+		_lastUsedAt.Clear();
+		Monitor.PulseAll(_syncRoot);
+	}
+
+	private void Watch(List<FileSystemWatcher> active, string folder)
+	{
+		lock (_syncRoot)
+		{
+			if (active != _watchers || active.Any(w => string.Equals(w.Path, folder, StringComparison.OrdinalIgnoreCase))) return;
+		}
+		FileSystemWatcher? watcher = null;
+		try
+		{
+			Directory.CreateDirectory(folder);
+			watcher = new FileSystemWatcher(folder)
 			{
-				PlatformLog.Log("Captures: cannot watch " + folder + ": " + exception.Message);
+				NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite
+			};
+			watcher.Created += ScheduleRescan;
+			watcher.Deleted += ScheduleRescan;
+			watcher.Renamed += ScheduleRescan;
+			watcher.Changed += ScheduleRescan;
+			watcher.EnableRaisingEvents = true;
+			lock (_syncRoot)
+			{
+				if (active != _watchers) return;
+				active.Add(watcher);
+				watcher = null;
 			}
 		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+		{
+			PlatformLog.Log("Captures: cannot watch " + folder + ": " + exception.Message);
+		}
+		finally { watcher?.Dispose(); }
 	}
 
 	public void SetInProgressPathProvider(Func<string?>? provider)
@@ -128,12 +159,12 @@ internal sealed class CaptureLibraryWatcher : IDisposable
 	{
 		lock (_syncRoot)
 		{
-			if (_disposed)
-			{
-				return;
-			}
+			if (_watchers is null) return;
+			_scanPending = true;
+			if (_scanRunning) return;
+			_scanRunning = true;
 		}
-		ThreadPool.QueueUserWorkItem(_ => TryRescan());
+		ThreadPool.QueueUserWorkItem(_ => ScanPendingFolders());
 	}
 
 	public IReadOnlyList<CaptureItem> GetCaptures(CaptureKind kind)
@@ -148,7 +179,7 @@ internal sealed class CaptureLibraryWatcher : IDisposable
 	{
 		lock (_syncRoot)
 		{
-			if (_disposed)
+			if (_watchers is null)
 			{
 				return null;
 			}
@@ -183,44 +214,56 @@ internal sealed class CaptureLibraryWatcher : IDisposable
 		}
 	}
 
-	private void ScheduleRescan()
+	private void ScheduleRescan(object sender, FileSystemEventArgs args)
 	{
+		// A rename away from a supported extension is also a removal.
+		if (!IsCapture(args.Name) && !(args is RenamedEventArgs renamed && IsCapture(renamed.OldName))) return;
 		lock (_syncRoot)
 		{
-			if (_disposed)
+			if (_watchers is null || !_watchers.Contains((FileSystemWatcher)sender)) return;
+			_rescanTimer ??= new Timer(_ => Refresh());
+			_rescanTimer.Change(RescanDelayMs, Timeout.Infinite);
+		}
+
+		static bool IsCapture(string? name) => name != null &&
+			(CaptureLibraryScanner.ClassifyFileName(name, false) != null || CaptureLibraryScanner.ClassifyFileName(name, true) != null);
+	}
+
+	private void ScanPendingFolders()
+	{
+		while (true)
+		{
+			List<FileSystemWatcher> active;
+			lock (_syncRoot)
 			{
-				return;
-			}
-			if (_rescanTimer == null)
-			{
-				_rescanTimer = new Timer(delegate
+				if (!_scanPending || _watchers is null)
 				{
-					TryRescan();
-				}, null, RescanDelayMs, Timeout.Infinite);
+					_scanRunning = false;
+					return;
+				}
+				active = _watchers;
+				_scanPending = false;
 			}
-			else
+			try
 			{
-				_rescanTimer.Change(RescanDelayMs, Timeout.Infinite);
+				var (screenshots, recordings) = _resolveFolders();
+				// Subscribe before enumerating so a save during a slow first scan is not lost.
+				Watch(active, screenshots);
+				Watch(active, recordings);
+				lock (_syncRoot) if (active != _watchers) continue;
+				Rescan(active, screenshots, recordings);
+			}
+			catch (Exception exception)
+			{
+				PlatformLog.Log("Captures: rescan failed: " + exception.Message);
 			}
 		}
 	}
 
-	private void TryRescan()
+	private void Rescan(List<FileSystemWatcher> active, string screenshots, string recordings)
 	{
-		try
-		{
-			Rescan();
-		}
-		catch (Exception exception)
-		{
-			PlatformLog.Log("Captures: rescan failed: " + exception.Message);
-		}
-	}
-
-	private void Rescan()
-	{
-		List<(string Path, DateTime Written)> screenshotFiles = ListFiles(GetScreenshotsFolder());
-		List<(string Path, DateTime Written)> recordingFiles = ListFiles(GetRecordingsFolder());
+		List<(string Path, DateTime Written)> screenshotFiles = ListFiles(screenshots);
+		List<(string Path, DateTime Written)> recordingFiles = ListFiles(recordings);
 		string? inProgressPath = _inProgressPathProvider?.Invoke();
 		if (!string.IsNullOrEmpty(inProgressPath))
 		{
@@ -240,11 +283,13 @@ internal sealed class CaptureLibraryWatcher : IDisposable
 		bool pathsChanged;
 		lock (_syncRoot)
 		{
-			if (_disposed)
+			if (active != _watchers)
 			{
 				return;
 			}
-			pathsChanged = !timestamps.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(_timestamps.Keys);
+			pathsChanged = timestamps.Count != _timestamps.Count || timestamps.Keys.Any(path => !_timestamps.ContainsKey(path));
+			if (!pathsChanged && timestamps.All(file => file.Value == _timestamps[file.Key]) &&
+				!_thumbnails.Values.Any(entry => entry.Image is null)) return;
 			_captures = captures;
 			_timestamps = timestamps;
 			foreach (var (path, cached) in _thumbnails.ToList())
@@ -330,16 +375,19 @@ internal sealed class CaptureLibraryWatcher : IDisposable
 		{
 			string path;
 			DateTime written;
+			List<FileSystemWatcher> active;
 			lock (_syncRoot)
 			{
-				while (_pendingPaths.Count == 0 && !_disposed)
+				while (_pendingPaths.Count == 0 && _watchers != null)
 				{
 					Monitor.Wait(_syncRoot);
 				}
-				if (_disposed)
+				if (_watchers is null)
 				{
+					_thumbnailThread = null;
 					break;
 				}
+				active = _watchers;
 				path = _pendingPaths.Dequeue();
 				written = _timestamps.GetValueOrDefault(path);
 			}
@@ -355,10 +403,11 @@ internal sealed class CaptureLibraryWatcher : IDisposable
 			}
 			lock (_syncRoot)
 			{
-				if (_disposed)
+				if (active != _watchers || !_timestamps.TryGetValue(path, out var current) || current != written)
 				{
 					thumbnail?.Dispose();
-					break;
+					if (active == _watchers) _requestedPaths.Remove(path);
+					continue;
 				}
 				if (_thumbnails.TryGetValue(path, out var cached) && cached.Image != null)
 				{
@@ -416,24 +465,12 @@ internal sealed class CaptureLibraryWatcher : IDisposable
 		lock (_syncRoot)
 		{
 			_disposed = true;
-			_rescanTimer?.Dispose();
-			_rescanTimer = null;
-			Monitor.PulseAll(_syncRoot);
-			foreach (var value in _thumbnails.Values)
-			{
-				value.Image?.Dispose();
-			}
+			StopWatching();
 			foreach (SKImage retiredImage in _retiredImages)
 			{
 				retiredImage.Dispose();
 			}
-			_thumbnails.Clear();
-			_lastUsedAt.Clear();
 			_retiredImages.Clear();
-		}
-		foreach (FileSystemWatcher watcher in _watchers)
-		{
-			watcher.Dispose();
 		}
 	}
 }

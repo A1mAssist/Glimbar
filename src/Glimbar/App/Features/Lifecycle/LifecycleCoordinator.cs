@@ -107,6 +107,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 
 	private string _shutdownReason = "";
 	private int _sessionEnded;
+	private bool _backgroundStarted;
 	private BrightnessKeyHook? _brightnessKeyHook;
 
 	internal LifecycleCoordinator(
@@ -250,14 +251,18 @@ internal sealed class LifecycleCoordinator : IDisposable
 		var window = _islandWindows[0];
 		LogDisplayAdapter(window);
 		SubscribeShellEvents(window);
-		StartMediaAndScheduleWarmUp();
+		if (_isLowEndHardware)
+		{
+			AppLogger.Log($"Low-end PC ({Environment.ProcessorCount} logical processors, {(double)System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824.0:0.0} GB): lighter background work");
+			ScreenCaptureService.QualityScale = 0.5;
+		}
 		StartDeviceMonitors();
 		StartupProfiler.RecordCheckpoint("device monitoring scheduled");
 		StartShellIntegrations(window);
 		StartupProfiler.RecordCheckpoint("shell recovery and tray");
 		StartShelfAndClipboard(window);
 		SubscribeHotkeysAndWidgets(window);
-		StartPrivacyAndSharing(window);
+		SubscribeActivityEvents();
 		_backgroundServices.WireBackgroundServices();
 		StartupProfiler.RecordCheckpoint("background services wired");
 		_settingsPreferences.ApplySettings(_settings, null);
@@ -271,9 +276,8 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_settingsCoordinator.WarnUnsafeSurface();
 		_settingsCoordinator.WarnUnsafeWallpaper();
 		_demo.Run();
-		_updates.Start();
 		StartupProfiler.FlushCheckpoints();
-		_frameLoop.Run();
+		_frameLoop.Run(StartDeferredServices);
 		_updates.PrepareAutomaticUpdateOnExit();
 		AppLogger.Log("Glimbar ends: " + ((_shutdownReason.Length > 0) ? _shutdownReason : "the loop stopped with no reason given"));
 		return 0;
@@ -321,21 +325,38 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_tray.BindSessionRecovery(window);
 	}
 
-	private void StartMediaAndScheduleWarmUp()
+	private void StartDeferredServices()
 	{
-		_windowServices.Icons.WarmUpInstalledAppIconsFromKeptPins();
+		StartupProfiler.RecordMilestoneOnce("starting background services after the first pass");
+		_backgroundStarted = true;
+		ApplyBackgroundSettings(_settings, null);
 		_windowServices.StartMenu.AppLauncher.WarmUpCatalog();
+		_windowServices.Icons.WarmUpInstalledAppIconsFromKeptPins();
+		// Shell links can live on redirected drives. Keep COM on an STA, off both UI threads.
+		var shortcuts = new Thread(() =>
+		{
+			try
+			{
+				ShortcutCreator.UpdateExistingShortcutAppIds();
+				StartupProfiler.RecordMilestoneOnce("shortcuts");
+			}
+			catch (Exception error) { AppLogger.Log("Shortcut repair: " + error.Message); }
+		})
+		{
+			IsBackground = true, Name = "Glimbar shortcut repair", Priority = ThreadPriority.BelowNormal
+		};
+		shortcuts.SetApartmentState(ApartmentState.STA);
+		shortcuts.Start();
+		_updates.Start();
+		_shareSheetService.InitializeForWindow(_islandWindows[0].Overlay.Handle);
+		foreach (IslandWindow window in _islandWindows)
+			window.Renderer.ShareSheetAvailable = _shareSheetService.IsAvailable;
 		_hud.RunAfterDelay(_isLowEndHardware ? 15000 : 2500, () =>
 		{
 			AppSettings settings = _settings;
 			if (settings.OwnStart)
 				UiDispatcher.Post(() => _windowServices.StartMenu.Prewarm(settings));
 		});
-		if (_isLowEndHardware)
-		{
-			AppLogger.Log($"Low-end PC ({Environment.ProcessorCount} logical processors, {(double)System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824.0:0.0} GB): lighter background work");
-			ScreenCaptureService.QualityScale = 0.5;
-		}
 		_hud.RunAfterDelay(_isLowEndHardware ? 60000 : 8000, () =>
 		{
 			FpsCounterPermission.StartPermissionCheck();
@@ -346,12 +367,21 @@ internal sealed class LifecycleCoordinator : IDisposable
 				_windowServices.Settings.PreloadSettingsWindow(_settings,
 					_settingsCoordinator.CreateSettingsContext(), _settingsCoordinator.QueueSettingsEdit);
 			});
-			_windowServices.Settings.WindowReleased += () =>
-			{
-				_memory.NotifySettingsWindowReleased();
-			};
 		});
 	}
+
+	internal void ApplyBackgroundSettings(AppSettings settings, AppSettings? previous)
+	{
+		if (!_backgroundStarted) return;
+		_activity.ApplyMonitoringSettings(settings, previous);
+		if (ShouldSyncDesktopWidgets(settings, previous))
+			_desktopWidgets.Restore();
+	}
+
+	internal static bool ShouldSyncDesktopWidgets(AppSettings settings, AppSettings? previous) =>
+		previous is null ? settings.DesktopWidgets.Count != 0 :
+		settings.DesktopWidgets != previous.DesktopWidgets || settings.ClockStyle != previous.ClockStyle ||
+		settings.DayClockSize != previous.DayClockSize;
 
 	private void StartDeviceMonitors()
 	{
@@ -415,6 +445,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_globalHotkeyService.AttachWindow(window.Overlay);
 		_taskbarInput.AttachWindow(window);
 		_globalHotkeyService.HotkeyPressed += _hotkeys.HandleGlobalHotkeyAction;
+		_windowServices.Settings.WindowReleased += _memory.NotifySettingsWindowReleased;
 		_calendarSubscriptionService.CalendarChanged += _display.InvalidateIsland;
 		_weatherService.WeatherChanged += _display.InvalidateIsland;
 		_connectivityMonitor.PingStatsChanged += _display.InvalidateIsland;
@@ -431,21 +462,14 @@ internal sealed class LifecycleCoordinator : IDisposable
 		SystemEvents.UserPreferenceChanged += HandleUserPreferenceChanged;
 	}
 
-	private void StartPrivacyAndSharing(IslandWindow window)
+	private void SubscribeActivityEvents()
 	{
 		_audio.StartSessionMonitoring();
 		_privacyConsentMonitor.PrivacyChanged += _display.InvalidateIsland;
-		_privacyConsentMonitor.StartMonitoring();
 		_privacyConsentMonitor.UpdateMicrophoneActivity(_audio.MicSnapshot.InUse, _audio.GetMicrophoneAppIds());
 		_downloadFolderWatcher.RefreshRequested += _display.InvalidateIsland;
 		_downloadFolderWatcher.DownloadCompleted += _activity.ShowDownloadDoneHud;
-		_downloadFolderWatcher.StartWatching();
 		_cameraCaptureService.Changed += _display.InvalidateIsland;
-		_shareSheetService.InitializeForWindow(window.Overlay.Handle);
-		foreach (IslandWindow islandWindow in _islandWindows)
-		{
-			islandWindow.Renderer.ShareSheetAvailable = _shareSheetService.IsAvailable;
-		}
 	}
 
 	internal void ApplyAccessibilitySettings(IslandWindow window)
@@ -492,6 +516,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 		_updates.Stop();
 		_agents.Dispose();
 		_settingsPreferences.ApplyPendingSettings(shuttingDown: true);
+		_windowServices.Settings.WindowReleased -= _memory.NotifySettingsWindowReleased;
 		_settingsStore.Dispose(); _windowServices.Dispose();
 		SystemEvents.UserPreferenceChanged -= HandleUserPreferenceChanged;
 		_backgroundServices.Dispose();

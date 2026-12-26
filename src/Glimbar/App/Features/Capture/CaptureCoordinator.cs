@@ -123,7 +123,7 @@ internal sealed class CaptureCoordinator : IDisposable
 	internal void WireBackgroundServices()
 	{
 		_screenRecorder.RecordingStateChanged += _invalidateIsland;
-		StartCaptureLibraryWatchers();
+		SubscribeCaptureLibraryEvents();
 		_screenRecorder.AudioWarning += (string recordingError) =>
 		{
 			_notifications.Show(GlimbarLocalization.Translate("Recording"), recordingError, null, 0f, NoticeGlyph.Warning);
@@ -151,7 +151,9 @@ internal sealed class CaptureCoordinator : IDisposable
 			ShowCaptureSavedNotice(notice.Path, notice.Kind, notice.Folder);
 	}
 
-	private void StartCaptureLibraryWatchers()
+	internal void SetLibraryEnabled(bool enabled) => _captureLibraryWatcher.SetEnabled(enabled);
+
+	private void SubscribeCaptureLibraryEvents()
 	{
 		_captureLibraryWatcher.SetInProgressPathProvider(() => _screenRecorder.IsRecording() ? _screenRecorder.OutputPath : null);
 		_captureLibraryWatcher.Changed += () =>
@@ -174,7 +176,6 @@ internal sealed class CaptureCoordinator : IDisposable
 				}
 			});
 		};
-		_captureLibraryWatcher.StartWatching();
 	}
 
 	internal bool TrySelectCaptureCard(IslandWindow window)

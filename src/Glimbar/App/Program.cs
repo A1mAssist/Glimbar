@@ -88,9 +88,6 @@ internal static class Program
 	private static void PrepareInteractiveStartup()
 	{
 		RegisterRestartAfterServicing();
-		ShortcutCreator.UpdateExistingShortcutAppIds();
-		StartupProfiler.RecordCheckpoint("shortcuts");
-
 		CrashTrailReader.RecordStartup();
 		StartupProfiler.RecordCheckpoint("crash trail");
 

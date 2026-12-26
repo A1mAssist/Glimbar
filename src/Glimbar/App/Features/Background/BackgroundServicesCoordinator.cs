@@ -231,9 +231,10 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 			_pinnedAppLauncher.SetPinnedApps(settings.LaunchApps);
 		}
 		_reminders.ApplySettings(settings);
-		if (previous is null || settings.ExportFolders != previous.ExportFolders)
+		// Unlike downloads and captures, exports have no initial scan. Arm them early, off-thread.
+		if (previous is null ? !string.IsNullOrWhiteSpace(settings.ExportFolders) : settings.ExportFolders != previous.ExportFolders)
 		{
-			_exportFolderWatcher.SetWatchFolders(settings.ExportFolders.Split(new char[3] { '\n', '\r', ';' }, StringSplitOptions.RemoveEmptyEntries));
+			_ = _exportFolderWatcher.SetWatchFoldersAsync(settings.ExportFolders.Split(['\n', '\r', ';'], StringSplitOptions.RemoveEmptyEntries));
 		}
 	}
 
@@ -316,7 +317,7 @@ internal sealed class BackgroundServicesCoordinator : IDisposable
 		bool callOpen = _panelState.IsExpanded(CardPanel.Call);
 		bool controlsOpen = _panelState.HasOpenControlsPanel();
 		_audio.Tick(nowSeconds, callOpen, controlsOpen,
-			ControlTileLayout.HasAudioDeviceSelector(_quickSettings.BuildControlTiles()));
+			controlsOpen && ControlTileLayout.HasAudioDeviceSelector(_quickSettings.BuildControlTiles()));
 		_controlList.Tick(nowSeconds, controlsOpen);
 		_clipboard.Tick(nowSeconds);
 		if (controlsOpen)

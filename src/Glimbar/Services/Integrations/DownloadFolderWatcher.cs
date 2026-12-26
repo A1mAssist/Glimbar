@@ -17,7 +17,10 @@ internal sealed class DownloadFolderWatcher : IDisposable
 
 	private const double IdleRescanSeconds = 30.0;
 
-	private readonly PartialFileMonitor _monitor = new PartialFileMonitor();
+	private readonly Func<string?> _resolveFolder;
+	private readonly object _gate = new();
+	private volatile PartialFileMonitor? _monitor;
+	private bool _disposed;
 
 	private readonly Stopwatch _clock = Stopwatch.StartNew();
 
@@ -25,7 +28,7 @@ internal sealed class DownloadFolderWatcher : IDisposable
 
 	private FileSystemWatcher? _watcher;
 
-	private string? _downloadsFolder;
+	private volatile string? _downloadsFolder;
 
 	private volatile bool _refreshPending;
 
@@ -41,74 +44,94 @@ internal sealed class DownloadFolderWatcher : IDisposable
 
 	public event Action<string>? DownloadCompleted;
 
-	public IReadOnlyList<DownloadProgress> ActiveDownloads => _monitor.Downloads;
-
-	public bool HasActiveDownloads()
+	internal DownloadFolderWatcher(Func<string?>? resolveFolder = null)
 	{
-		return _monitor.HasActiveDownloads();
+		_resolveFolder = resolveFolder ?? KnownFolderResolver.GetDownloadsPath;
 	}
 
-	public bool NeedsPolling()
+	public IReadOnlyList<DownloadProgress> ActiveDownloads => _monitor?.Downloads ?? [];
+
+	public bool HasActiveDownloads() => _monitor?.HasActiveDownloads() == true;
+
+	public bool NeedsPolling() => _refreshPending || _scanTask != null || HasActiveDownloads();
+
+	public void SetEnabled(bool enabled)
 	{
-		if (!_refreshPending && !_monitor.HasActiveDownloads())
+		lock (_gate)
 		{
-			return _scanTask != null;
+			if (_disposed || enabled == (_monitor != null)) return;
+			if (!enabled)
+			{
+				StopWatching();
+				return;
+			}
+			var monitor = _monitor = new PartialFileMonitor();
+			_ = Task.Run(() => StartWatching(monitor));
 		}
-		return true;
 	}
 
-	public void StartWatching()
+	private void StartWatching(PartialFileMonitor monitor)
 	{
-		_downloadsFolder = KnownFolderResolver.GetDownloadsPath();
-		if (_downloadsFolder == null || !Directory.Exists(_downloadsFolder))
-		{
-			AppLogger.Log("Downloads folder not found; download activity is off.");
-			return;
-		}
+		if (_monitor != monitor) return;
+		FileSystemWatcher? watcher = null;
 		try
 		{
-			_watcher = new FileSystemWatcher(_downloadsFolder)
+			string? folder = _resolveFolder();
+			if (_monitor != monitor) return;
+			if (folder == null || !Directory.Exists(folder))
+			{
+				AppLogger.Log("Downloads folder not found; download activity is off.");
+				return;
+			}
+			watcher = new FileSystemWatcher(folder)
 			{
 				NotifyFilter = (NotifyFilters.FileName | NotifyFilters.Size),
 				IncludeSubdirectories = false
 			};
-			_watcher.Created += OnFileChanged;
-			_watcher.Deleted += OnFileChanged;
-			_watcher.Renamed += OnFileChanged;
-			_watcher.Changed += OnSizeChanged;
-			_watcher.Error += (object sender, ErrorEventArgs errorEvent) =>
+			watcher.Created += OnFileChanged;
+			watcher.Deleted += OnFileChanged;
+			watcher.Renamed += OnFileChanged;
+			watcher.Changed += OnSizeChanged;
+			watcher.Error += (object sender, ErrorEventArgs errorEvent) =>
 			{
 				AppLogger.Log("Download watcher failed: " + errorEvent.GetException().Message);
 			};
-			_watcher.EnableRaisingEvents = true;
-			_refreshPending = true;
+			watcher.EnableRaisingEvents = true;
+			lock (_gate)
+			{
+				if (_monitor != monitor) return;
+				_watcher = watcher;
+				watcher = null;
+				_refreshPending = true;
+				_downloadsFolder = folder;
+			}
+			RefreshRequested?.Invoke();
 		}
 		catch (Exception exception)
 		{
 			AppLogger.Log("Download watcher unavailable: " + exception.Message);
 		}
+		finally { watcher?.Dispose(); }
 	}
 
 	private void OnFileChanged(object sender, FileSystemEventArgs e)
 	{
-		if (TryGetPartialRename(e, out RenamedEventArgs? renamed))
+		lock (_gate)
 		{
-			_renames.Enqueue((renamed.OldFullPath, renamed.FullPath));
+			if (sender != _watcher) return;
+			if (TryGetPartialRename(e, out RenamedEventArgs? renamed))
+				_renames.Enqueue((renamed.OldFullPath, renamed.FullPath));
+			else if (!PartialFileMonitor.HasTempSuffix(e.FullPath))
+				return;
+			if (_refreshPending) return;
+			_refreshPending = true;
 		}
-		else if (!PartialFileMonitor.HasTempSuffix(e.FullPath))
-		{
-			return;
-		}
-		_refreshPending = true;
 		RefreshRequested?.Invoke();
 	}
 
 	private void OnSizeChanged(object sender, FileSystemEventArgs e)
 	{
-		if (_watchSizeChanges && !_refreshPending && PartialFileMonitor.HasTempSuffix(e.FullPath))
-		{
-			_refreshPending = true;
-		}
+		if (_watchSizeChanges && !_refreshPending) OnFileChanged(sender, e);
 	}
 
 	private static bool TryGetPartialRename(FileSystemEventArgs e, [NotNullWhen(true)] out RenamedEventArgs? renamed)
@@ -123,7 +146,7 @@ internal sealed class DownloadFolderWatcher : IDisposable
 
 	public void PollDownloads()
 	{
-		if (_downloadsFolder == null)
+		if (_downloadsFolder is not { } folder || _monitor is not { } monitor)
 		{
 			return;
 		}
@@ -132,33 +155,32 @@ internal sealed class DownloadFolderWatcher : IDisposable
 			_scanTask = null;
 			while (_renames.TryDequeue(out var rename))
 			{
-				_monitor.HandleRenamed(rename.From, rename.To);
+				monitor.HandleRenamed(rename.From, rename.To);
 			}
 			if (task.Result is { } partialFiles)
 			{
-				foreach (string completedPath in _monitor.Track(partialFiles, _scanStartedAt))
+				foreach (string completedPath in monitor.Track(partialFiles, _scanStartedAt))
 				{
 					DownloadCompleted?.Invoke(completedPath);
 				}
 			}
-			_watchSizeChanges = _monitor.HasStalledDownloads();
+			_watchSizeChanges = monitor.HasStalledDownloads();
 		}
 		if (_scanTask != null)
 		{
 			return;
 		}
 		double nowSeconds = _clock.Elapsed.TotalSeconds;
-		bool stalledRescanDue = _monitor.HasStalledDownloads() && nowSeconds - _lastScanSeconds >= IdleRescanSeconds;
-		if (((_refreshPending || _monitor.HasActiveDownloads()) | stalledRescanDue) && nowSeconds - _lastScanSeconds >= MinScanIntervalSeconds)
+		bool stalledRescanDue = monitor.HasStalledDownloads() && nowSeconds - _lastScanSeconds >= IdleRescanSeconds;
+		if ((_refreshPending || monitor.HasActiveDownloads() || stalledRescanDue) && nowSeconds - _lastScanSeconds >= MinScanIntervalSeconds)
 		{
 			_lastScanSeconds = nowSeconds;
 			_refreshPending = false;
 			_scanStartedAt = nowSeconds;
-			string folder = _downloadsFolder;
 			_scanTask = Task.Run(() => ScanPartialFiles(folder));
 			_scanTask.ContinueWith((Task<List<PartialFile>?> _) =>
 			{
-				RefreshRequested?.Invoke();
+				if (_monitor == monitor) RefreshRequested?.Invoke();
 			}, TaskScheduler.Default);
 		}
 	}
@@ -212,6 +234,21 @@ internal sealed class DownloadFolderWatcher : IDisposable
 
 	public void Dispose()
 	{
+		lock (_gate)
+		{
+			_disposed = true;
+			StopWatching();
+		}
+	}
+
+	private void StopWatching()
+	{
+		_monitor = null;
+		_downloadsFolder = null;
+		_scanTask = null;
+		_refreshPending = _watchSizeChanges = false;
+		_lastScanSeconds = -10.0;
+		_renames.Clear();
 		if (_watcher is not { } watcher)
 		{
 			return;

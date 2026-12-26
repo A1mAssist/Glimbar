@@ -156,7 +156,8 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 
 	private long _generation;
 
-	private readonly object _refreshLock = new();
+	private volatile bool _enabled;
+	private bool _watching;
 
 	private bool _refreshWorkerActive;
 
@@ -168,7 +169,7 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 
 	private readonly KnownAppRegistry _screenSessions = new KnownAppRegistry();
 
-	private readonly EncodeAppTracker _encoder = new EncodeAppTracker();
+	private EncodeAppTracker _encoder = new();
 
 	private readonly GpuProcessUsageReader _gpuUsage = new GpuProcessUsageReader();
 
@@ -177,14 +178,22 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 		_pollTimer = new Timer(_ => QueueRefresh(), null, Timeout.Infinite, Timeout.Infinite);
 	}
 
-	public void StartMonitoring()
+	public void SetEnabled(bool enabled)
 	{
-		WatchCapability("webcam");
-		foreach (string capability in ScreenCapabilities)
+		if (enabled == _enabled) return;
+		lock (_gate)
 		{
-			WatchCapability(capability);
+			if (_disposed || enabled == _enabled) return;
+			_enabled = enabled;
+			if (!enabled)
+			{
+				_pollTimer.Change(Timeout.Infinite, Timeout.Infinite);
+				_encoder = new();
+				Snapshot = PrivacySnapshot.None;
+				AllSensorUses = FilteredSensorUses = [];
+			}
+			QueueWorker();
 		}
-		QueueRefresh();
 	}
 
 	private void WatchCapability(string capability)
@@ -219,11 +228,11 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 	{
 		lock (_gate)
 		{
-			_screenSessions.UpdateRunningApps(microphoneApps, DateTime.UtcNow.ToFileTimeUtc());
 			if (_microphoneInUse == microphoneInUse && _microphoneApps.SequenceEqual(microphoneApps, StringComparer.OrdinalIgnoreCase))
 			{
 				return;
 			}
+			_screenSessions.UpdateRunningApps(microphoneApps, DateTime.UtcNow.ToFileTimeUtc());
 			_microphoneInUse = microphoneInUse;
 			_microphoneApps = microphoneApps;
 		}
@@ -245,47 +254,52 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 
 	private void QueueRefresh()
 	{
-		bool startWorker = false;
-		lock (_refreshLock)
-		{
-			if (_disposed)
-				return;
-			_refreshPending = true;
-			if (_refreshWorkerActive)
-			{
-				Interlocked.Increment(ref _generation);
-			}
-			else
-			{
-				_refreshWorkerActive = true;
-				startWorker = true;
-			}
-		}
-		if (startWorker)
-			ThreadPool.UnsafeQueueUserWorkItem(static state => ((PrivacyConsentMonitor)state!).RefreshSnapshot(), this, preferLocal: false);
+		lock (_gate)
+			if (_enabled) QueueWorker();
+	}
+
+	// The same worker owns the registry subscriptions and scans; never join registry threads on a frame.
+	private void QueueWorker()
+	{
+		_generation++;
+		_refreshPending = true;
+		if (_refreshWorkerActive) return;
+		_refreshWorkerActive = true;
+		ThreadPool.UnsafeQueueUserWorkItem(static monitor => monitor.RefreshSnapshot(), this, preferLocal: false);
 	}
 
 	private void RefreshSnapshot()
 	{
 		while (true)
 		{
-			lock (_refreshLock)
+			lock (_gate)
 			{
-				if (_disposed)
+				if (!_refreshPending)
 				{
 					_refreshWorkerActive = false;
 					return;
 				}
 				_refreshPending = false;
 			}
-			RefreshSnapshotCore();
-			lock (_refreshLock)
+			if (!_enabled)
 			{
-				if (_disposed || !_refreshPending)
+				StopWatching();
+				continue;
+			}
+			try
+			{
+				if (!_watching)
 				{
-					_refreshWorkerActive = false;
-					return;
+					WatchCapability("webcam");
+					foreach (string capability in ScreenCapabilities) WatchCapability(capability);
+					_watching = true;
 				}
+				RefreshSnapshotCore();
+			}
+			catch (Exception error)
+			{
+				if (!_watching) StopWatching();
+				PlatformLog.Log("Privacy monitor: " + error.Message);
 			}
 		}
 	}
@@ -298,9 +312,9 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 		bool microphoneInUse;
 		lock (_gate)
 		{
-			if (_disposed)
+			if (!_enabled)
 				return;
-			generation = Interlocked.Increment(ref _generation);
+			generation = _generation;
 			ignoredApps = _ignoredApps;
 			microphoneApps = _microphoneApps;
 			microphoneInUse = _microphoneInUse;
@@ -318,7 +332,7 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 		long now = DateTime.UtcNow.ToFileTimeUtc();
 		lock (_gate)
 		{
-			if (_disposed || generation != _generation)
+			if (!_enabled || generation != _generation)
 				return;
 
 			_screenSessions.ReconcileSessions(screens.Select(session => (session.Use.Id, session.Start)));
@@ -484,13 +498,26 @@ internal sealed class PrivacyConsentMonitor : IDisposable
 	{
 		lock (_gate)
 		{
+			if (_disposed) return;
 			_disposed = true;
+			_enabled = false;
+			_pollTimer.Dispose();
+			if (_refreshWorkerActive)
+			{
+				_refreshPending = true;
+				return;
+			}
 		}
-		_pollTimer.Dispose();
+		StopWatching();
+	}
+
+	private void StopWatching()
+	{
 		foreach (RegistryWatch item in _registryWatches)
 		{
 			item.Dispose();
 		}
 		_registryWatches.Clear();
+		_watching = false;
 	}
 }
