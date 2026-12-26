@@ -1726,6 +1726,7 @@
   "Snap desktop widgets": "桌面小组件吸附对齐",
   "Align edges and centres as you drag. Match the spacing in a row or column.": "拖动时对齐边缘或中心，也可沿同一行或列等距摆放。",
   "Drag to move. Hold Alt to skip snapping or press Esc to cancel.": "拖动可移动小组件。按住 Alt 暂停吸附，按 Esc 取消。",
+  "Move the pointer near the island to lead your pet to an edge for a nap. It reacts to device changes and completed tasks.": "在灵动岛附近移动指针，可以带宠物走到边缘趴下。设备插拔和任务完成时，它也会有反应。",
   "Drop files here, then drag them into an app or send them to your phone.": "把文件放到搁架上，随后可拖入应用或发送到手机。",
   "Remember pinned files": "重启后保留已固定的文件",
   "Pin files with the button at the top left. Only their paths are saved. Glimbar never copies or uploads them automatically.": "点击文件左上角的图钉即可固定。只保存路径，不会自动复制或上传文件。",

@@ -46,6 +46,9 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 	public int GetPetPointerDirection(float x, float y) =>
 		PetHitAvailable ? _painters.Idle.GetPetPointerDirection(ToPanelPoint(x, y)) : 0;
 
+	internal float? PetTarget(SKPoint? pointer) => !ReduceMotion && pointer is { } p && PetHitAvailable
+		? _painters.Idle.PetTarget(ToPanelPoint(p.X, p.Y)) : null;
+
 	private static readonly SKColor _workingCyan = IslandPaintColors.WorkingCyan;
 
 	internal static string GetAgentKindName(AgentKind kind) => AgentsPainter.GetAgentKindName(kind);

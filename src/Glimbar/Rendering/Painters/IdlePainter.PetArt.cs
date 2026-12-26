@@ -1,4 +1,5 @@
 using System;
+using Glimbar.Core.Widgets.Data;
 using SkiaSharp;
 
 namespace Glimbar.Rendering.Painters;
@@ -24,6 +25,8 @@ internal sealed partial class IdlePainter
 		"##",
 		"##"
 	];
+	private static readonly string[] PetPlugMask = [".#.#.", ".#.#.", "#####", "#####", ".###.", "..#.."];
+	private static readonly string[] PetCheckMask = ["......#", ".....##", "#...##.", "##.##..", ".###...", "..#...."];
 	private enum PetPalettePart { Coat, Mark, Accent }
 
 	private SKColor AdaptPetPartColor(int rgb, PetPalettePart part)
@@ -115,22 +118,31 @@ internal sealed partial class IdlePainter
 		}
 	}
 
-	private void DrawPetAlertMark(SKCanvas canvas, SKRect bounds, SKRect spriteBounds, bool facingRight, float pixelSize, float effectProgress, float opacity)
+	private void DrawPetAlertMark(SKCanvas canvas, SKRect bounds, SKRect spriteBounds, PetPose pose, float pixelSize, float opacity)
 	{
+		float effectProgress = pose.EffectProgress;
 		float fadeIn = Math.Clamp(effectProgress / 0.12f, 0f, 1f);
 		float fadeOut = 1f - Math.Clamp((effectProgress - 0.78f) / 0.22f, 0f, 1f);
 		float fade = fadeIn * fadeOut;
 		if (fade <= 0.01f)
 			return;
 		float unit = pixelSize * 0.5f;
-		SKColor color = AdaptPetEffectColor(_warningOrange, 0.36f, 0.06f);
+		var (mask, ink) = pose.Effect switch
+		{
+			PetEffect.Device => (PetPlugMask, _connectivityBlue),
+			PetEffect.Completed => (PetCheckMask, _successGreen),
+			_ => (PetAlertMask, _warningOrange)
+		};
+		SKColor color = AdaptPetEffectColor(ink, 0.36f, 0.06f);
 		_fillPaint.Color = color.WithAlpha((byte)Math.Clamp(244f * fade * opacity, 0f, 255f));
 		float bob = MathF.Sin(effectProgress * MathF.PI * 3f) * 1.5f;
-		float centerX = facingRight ? spriteBounds.Left + spriteBounds.Width * 0.8f : spriteBounds.Left + spriteBounds.Width * 0.2f;
-		float top = MathF.Max(bounds.Top + unit, spriteBounds.Top - unit * 6f + bob);
-		float left = MathF.Round((centerX - unit) / unit) * unit;
+		float centerX = pose.FacingRight ? spriteBounds.Right + 4f : spriteBounds.Left - 4f;
+		float inset = mask[0].Length * unit / 2f + 3f;
+		centerX = Math.Clamp(centerX, bounds.Left + inset, MathF.Max(bounds.Left + inset, bounds.Right - inset));
+		float top = MathF.Max(bounds.Top + 4f, spriteBounds.Top + 2f) + bob;
+		float left = MathF.Round(centerX / unit - mask[0].Length / 2f) * unit;
 		float snappedTop = MathF.Round(top / unit) * unit;
-		DrawPetPixelGlyph(canvas, PetAlertMask, left, snappedTop, unit);
+		DrawPetPixelGlyph(canvas, mask, left, snappedTop, unit);
 	}
 
 	private void DrawPetPixelGlyph(SKCanvas canvas, string[] mask, float left, float top, float unit)

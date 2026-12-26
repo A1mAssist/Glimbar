@@ -9,6 +9,9 @@ public sealed class PetSession
 	private readonly Random _random;
 	private float _x = 0.5f;
 	private float _targetX;
+	private float? _pointerTarget;
+	private double _walkStartedAt;
+	private float _walkSpeed;
 	private bool _facingRight = true;
 	private PetClip _clip = PetClip.Sit;
 	private double _clipStartedAt;
@@ -94,15 +97,29 @@ public sealed class PetSession
 		StartEffect(PetEffect.Heart, now, 1.25);
 	}
 
-	public void Notify(double now)
+	public void FollowPointer(double now, float? position)
 	{
+		float? target = position is float x ? Math.Clamp(x, 0f, 1f) : null;
+		if (_pointerTarget == target) return;
+		_pointerTarget = target;
+		if (target is not float destination || _hovered || IsReactionClip(_clip) || _queuedClip.HasValue) return;
+		if (!_initialized) Update(now);
+		_lastActivityAt = now;
+		SettleWalk(now);
+		StartWalk(now, destination, 0.88f);
+	}
+
+	public void Notify(double now, PetEffect effect = PetEffect.AlertMark)
+	{
+		// A HUD may have covered the pet for the rest of its previous reaction.
+		Update(now);
 		if (_clip is PetClip.Poke or PetClip.Happy or PetClip.Alert || _queuedClip.HasValue)
 			return;
 		SettleWalk(now);
-		PetAnimationClip alert = Definition.GetClip(PetClip.Alert);
-		StartClip(PetClip.Alert, now);
-		_nextDecisionAt = now + alert.DurationSeconds + 0.15;
-		StartEffect(PetEffect.AlertMark, now, 0.9);
+		var clip = effect == PetEffect.Completed ? PetClip.Happy : PetClip.Alert;
+		StartClip(clip, now);
+		_nextDecisionAt = now + Definition.GetClip(clip).DurationSeconds + 0.15;
+		StartEffect(effect, now, 0.9);
 	}
 
 	public uint FrameIntervalMs(double now, bool animate)
@@ -123,6 +140,7 @@ public sealed class PetSession
 		_clip = PetClip.Sit;
 		_clipStartedAt = now;
 		_queuedClip = null;
+		_pointerTarget = null;
 		_effect = PetEffect.None;
 		_nextDecisionAt = now + 0.5;
 	}
@@ -159,6 +177,17 @@ public sealed class PetSession
 			_nextDecisionAt = double.PositiveInfinity;
 			if (_pointerSide != 0)
 				_facingRight = _pointerSide > 0;
+			return;
+		}
+		if (_clip == PetClip.Walk && _x is 0f or 1f)
+		{
+			_facingRight = _x == 0f;
+			StartAction(PetClip.Sleep, at, 6.0, 12.0);
+			return;
+		}
+		if (_clip == PetClip.Walk && _x == _pointerTarget)
+		{
+			StartAction(PetClip.Sit, at, 1.6, 3.4);
 			return;
 		}
 		if (_clip == PetClip.Sleep)
@@ -219,12 +248,18 @@ public sealed class PetSession
 			destination = (float)_random.NextDouble();
 		}
 		while (Math.Abs(destination - _x) < 0.24f);
+		StartWalk(at, destination, Definition.WalkSpeed);
+	}
+
+	private void StartWalk(double at, float destination, float speed)
+	{
 		_targetX = destination;
 		_facingRight = destination > _x;
-		_clip = PetClip.Walk;
-		_clipStartedAt = at;
-		double seconds = Math.Abs(destination - _x) / Definition.WalkSpeed;
-		_nextDecisionAt = at + seconds;
+		// Retarget movement without restarting the sprite's step cycle on every move.
+		if (_clip != PetClip.Walk) StartClip(PetClip.Walk, at);
+		_walkStartedAt = at;
+		_walkSpeed = speed;
+		_nextDecisionAt = at + Math.Abs(destination - _x) / speed;
 	}
 
 	private void SettleWalk(double now)
@@ -236,7 +271,7 @@ public sealed class PetSession
 
 	private float ComputeWalkPosition(double now)
 	{
-		float distance = MathF.Min((float)((now - _clipStartedAt) * Definition.WalkSpeed), MathF.Abs(_targetX - _x));
+		float distance = Math.Clamp((float)((now - _walkStartedAt) * _walkSpeed), 0f, MathF.Abs(_targetX - _x));
 		return _facingRight ? _x + distance : _x - distance;
 	}
 

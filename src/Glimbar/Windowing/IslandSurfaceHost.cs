@@ -784,6 +784,7 @@ internal sealed partial class IslandSurfaceHost : Border
 		{
 			pet.SetHover(now, overPet, overPet && designPointer is SKPoint hover
 				? renderer.GetPetPointerDirection(hover.X, hover.Y) : 0);
+			pet.FollowPointer(now, petMode && !overPet ? renderer.PetTarget(designPointer) : null);
 		}
 		bool hovered = designPointer is SKPoint hoverPoint &&
 			SKRect.Inflate(renderer.GetIslandBounds(_cardPanels, IslandWidth), 6, 6).Contains(hoverPoint);

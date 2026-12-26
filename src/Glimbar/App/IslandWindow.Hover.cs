@@ -143,6 +143,8 @@ internal sealed partial class IslandWindow
 		{
 			_pointerOnSurface = false;
 			UpdatePetHover(now, false, 0f, 0f);
+			PetSession?.FollowPointer(now, null);
+			UpdateExpandedPointer(null);
 			UpdateCompanionPointer(null);
 			SyncPointerInteractivity();
 			return false;
@@ -180,6 +182,9 @@ internal sealed partial class IslandWindow
 		_pointerOnSurface = pointerHit != IslandHit.None;
 		bool petHover = !IsOpen && mode == IslandMode.Idle && pointerHit == IslandHit.Pet;
 		UpdatePetHover(now, petHover, point.X, point.Y);
+		bool leadPet = nearby && down >= 0 && visible && !leftDown && !windowDragged && !IsOpen
+			&& !petHover && mode == IslandMode.Idle && !_screenshotSessionActive;
+		PetSession?.FollowPointer(now, leadPet ? Renderer.PetTarget(point) : null);
 		bool companionHover = !IsOpen && mode == IslandMode.Compact && pointerHit == IslandHit.Companion;
 		UpdateCompanionPointer(companionHover ? point : null);
 		bool inside = _hover.Update(now, mode, overlay, allowHover && !windowDragged && zone.Contains(across, down), insideCompact,

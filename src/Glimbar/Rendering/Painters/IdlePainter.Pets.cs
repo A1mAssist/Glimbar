@@ -19,10 +19,17 @@ internal sealed partial class IdlePainter
 	private const float PetHitInflateX = 4f;
 	private const float PetHitInflateY = 3f;
 	private float _petCenterX;
+	private float _trackStart, _trackLength;
 	private readonly Dictionary<PetSpritePathKey, SKPath[]> _petSpritePaths = new();
 	private readonly record struct PetSpritePathKey(PetKind Kind, PetClip Clip, int FrameIndex, bool FacingRight);
 
 	internal int GetPetPointerDirection(SKPoint point) => point.X < _petCenterX ? -1 : 1;
+
+	internal float? PetTarget(SKPoint point)
+	{
+		float across = Side is IslandSide.Left or IslandSide.Right ? point.Y : point.X;
+		return _trackLength > 0 ? (across - _trackStart) / _trackLength : null;
+	}
 
 	private void DrawIdlePet(SKCanvas canvas, SKRect bounds, IdleShow show, float opacity)
 	{
@@ -39,6 +46,8 @@ internal sealed partial class IdlePainter
 			else
 				caption = "";
 		}
+		_trackStart = bounds.Left + endRadius + PetSpriteWidth / 2;
+		_trackLength = walkDistance;
 		float left = bounds.Left + endRadius + walkDistance * show.Pose.X;
 		DrawPetSprite(canvas, bounds, left, bounds.Bottom - 5f, show, show.Pose, opacity);
 		if (caption.Length > 0 && opacity > 0.001f)
@@ -52,9 +61,10 @@ internal sealed partial class IdlePainter
 	private void DrawSideIdlePet(SKCanvas canvas, SKRect bounds, IdleShow show, float opacity)
 	{
 		PetPose pose = show.Pose with { FacingRight = Side == IslandSide.Left };
-		if (pose.Clip == PetClip.Walk)
-			pose = pose with { Clip = PetClip.Sit, Frame = 0, FrameProgress = 0f };
-		DrawPetSprite(canvas, bounds, bounds.MidX - PetSpriteWidth / 2f, bounds.MidY + 10f, show, pose, opacity);
+		_trackLength = Math.Max(0f, bounds.Height - bounds.Width - PetSpriteWidth);
+		_trackStart = bounds.MidY - _trackLength / 2;
+		float centre = _trackStart + _trackLength * pose.X;
+		DrawPetSprite(canvas, bounds, bounds.MidX - PetSpriteWidth / 2f, centre + 10f, show, pose, opacity);
 	}
 
 	private void DrawPetSprite(SKCanvas canvas, SKRect bounds, float left, float bottom, IdleShow show, PetPose pose, float opacity)
@@ -127,8 +137,8 @@ internal sealed partial class IdlePainter
 				return;
 			if (pose.Clip == PetClip.Sleep)
 				DrawPetSleepMarks(canvas, spriteBounds, pixelSize, pose.FacingRight, pose.EffectProgress, opacity);
-			if (pose.Effect == PetEffect.AlertMark)
-				DrawPetAlertMark(canvas, bounds, spriteBounds, pose.FacingRight, pixelSize, pose.EffectProgress, opacity);
+			if (pose.Effect is PetEffect.AlertMark or PetEffect.Device or PetEffect.Completed)
+				DrawPetAlertMark(canvas, bounds, spriteBounds, pose, pixelSize, opacity);
 		}
 		finally
 		{

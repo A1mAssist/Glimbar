@@ -5,6 +5,7 @@ using Glimbar.App.Runtime;
 using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Diagnostics;
 using Glimbar.Core.Agents.Activity;
+using Glimbar.Core.Common;
 using Glimbar.Core.Diagnostics;
 using Glimbar.Core.Formatting;
 using Glimbar.Core.Widgets;
@@ -41,7 +42,9 @@ internal sealed class IdleFaceCoordinator
 
 	private IdleFaceReading? _lastIdleFace;
 	private double _nextIdleFaceTextRefreshAt;
-	private bool _notificationHudWasVisible;
+	private HudKind? _visibleHud;
+	private PetEffect _pendingEffect;
+	private double _reactUntil;
 	private double _idleMediaStartedAt = -1.0;
 
 	internal IdleFaceCoordinator(
@@ -71,9 +74,35 @@ internal sealed class IdleFaceCoordinator
 
 	internal bool HasVisible()
 	{
-		foreach (var window in _islandWindows)
-			if (ShouldShow(window)) return true;
+		for (int i = 0; i < _islandWindows.Count; i++)
+			if (ShouldShow(_islandWindows[i])) return true;
 		return false;
+	}
+
+	internal void TickPets(double nowSeconds)
+	{
+		if (Kind != IdleFaceKind.Pet)
+		{
+			_pendingEffect = PetEffect.None;
+			return;
+		}
+		bool reacted = false;
+		for (int i = 0; i < _islandWindows.Count; i++)
+		{
+			var window = _islandWindows[i];
+			if (!ShouldShow(window)) continue;
+			window.EnsurePetSession(IdleFaceCatalog.ParsePetKind(_settingsStore.Current.IdlePet));
+			if (_pendingEffect != PetEffect.None && _visibleHud == null && nowSeconds <= _reactUntil && !window.Renderer.ReduceMotion)
+			{
+				window.NotifyPet(nowSeconds, _pendingEffect);
+				reacted = true;
+			}
+			PetPose key = window.PetSession!.Update(nowSeconds, !window.Renderer.ReduceMotion).VisualKey();
+			if (key == window.LastPetPose) continue;
+			window.LastPetPose = key;
+			window.NeedsRedraw = true;
+		}
+		if (reacted || nowSeconds > _reactUntil) _pendingEffect = PetEffect.None;
 	}
 
 	internal void UpdateText(double nowSeconds)
@@ -93,21 +122,6 @@ internal sealed class IdleFaceCoordinator
 		var reading = ReadIdleFace(nowSeconds, DateTimeOffset.Now);
 		bool sharedChanged = _lastIdleFace != reading;
 		_lastIdleFace = reading;
-		if (idleFaceKind == IdleFaceKind.Pet)
-		{
-			foreach (IslandWindow item in _islandWindows)
-			{
-				if (!ShouldShow(item)) continue;
-				item.EnsurePetSession(IdleFaceCatalog.ParsePetKind(_settingsStore.Current.IdlePet));
-				PetPose pose = item.PetSession!.Update(nowSeconds, !item.Renderer.ReduceMotion);
-				if (sharedChanged || pose != item.LastPetPose)
-				{
-					item.LastPetPose = pose;
-					item.NeedsRedraw = true;
-				}
-			}
-			return;
-		}
 		if (!sharedChanged) return;
 		foreach (IslandWindow item in _islandWindows)
 		{
@@ -185,8 +199,8 @@ internal sealed class IdleFaceCoordinator
 			_idleMediaStartedAt = nowSeconds;
 		}
 		bool shouldAnimate = IdleFaceCatalog.ShouldAnimate(Kind, snapshot.HasSession, snapshot.IsPlaying, mediaPaused ? (nowSeconds - _idleMediaStartedAt) : 0.0);
-		foreach (var window in _islandWindows)
-			window.PanelController.SetAnimateIdleFace(shouldAnimate);
+		for (int i = 0; i < _islandWindows.Count; i++)
+			_islandWindows[i].PanelController.SetAnimateIdleFace(shouldAnimate);
 	}
 
 	internal uint GetMediaDelayMs(double nowSeconds)
@@ -205,31 +219,47 @@ internal sealed class IdleFaceCoordinator
 
 	internal uint GetFrameDelayMs(double nowSeconds)
 	{
-		if (Kind == IdleFaceKind.Empty || !HasVisible())
-		{
+		var kind = Kind;
+		if (kind == IdleFaceKind.Empty || !HasVisible())
 			return uint.MaxValue;
-		}
-		if (Kind != IdleFaceKind.Pet)
-		{
-			return 1000u;
-		}
+		if (kind != IdleFaceKind.Pet)
+			return kind != IdleFaceKind.Computer && _lastIdleFace.HasValue
+				? FrameScheduling.LimitDelay(1000u, _nextIdleFaceTextRefreshAt - nowSeconds) : 1000u;
 		uint delay = uint.MaxValue;
-		foreach (IslandWindow window in _islandWindows)
+		for (int i = 0; i < _islandWindows.Count; i++)
 		{
+			var window = _islandWindows[i];
 			if (ShouldShow(window) && window.PetSession is { } session)
 				delay = Math.Min(delay, session.FrameIntervalMs(nowSeconds, !window.Renderer.ReduceMotion));
 		}
 		return delay;
 	}
 
-	internal void UpdateNotificationHud(bool notificationVisible, double nowSeconds)
+	internal void TaskCompleted(double nowSeconds)
 	{
-		if (_notificationHudWasVisible && !notificationVisible && Kind == IdleFaceKind.Pet)
+		_pendingEffect = PetEffect.Completed;
+		_reactUntil = nowSeconds + 15;
+	}
+
+	internal static PetEffect ReactionFor(HudKind? kind) => kind switch
+	{
+		HudKind.DeviceConnected or HudKind.DeviceDisconnected or HudKind.UsbDevice
+			or HudKind.Charging or HudKind.Unplugged => PetEffect.Device,
+		HudKind.TimerDone or HudKind.DownloadDone => PetEffect.Completed,
+		HudKind.Notification => PetEffect.AlertMark,
+		_ => PetEffect.None
+	};
+
+	internal void UpdatePetHud(HudKind? visibleHud, double nowSeconds)
+	{
+		if (_visibleHud == visibleHud) return;
+		// The HUD occupies the pet's space. Start the reaction once the island returns to idle.
+		var effect = ReactionFor(_visibleHud);
+		_visibleHud = visibleHud;
+		if (effect != PetEffect.None && !(_pendingEffect == PetEffect.Completed && effect == PetEffect.AlertMark))
 		{
-			foreach (IslandWindow window in _islandWindows)
-				if (window.PetSession is not null)
-					window.NotifyPet(nowSeconds);
+			_pendingEffect = effect;
+			_reactUntil = nowSeconds + 8;
 		}
-		_notificationHudWasVisible = notificationVisible;
 	}
 }

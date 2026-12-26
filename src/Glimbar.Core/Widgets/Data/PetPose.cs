@@ -4,7 +4,9 @@ public enum PetEffect
 {
 	None,
 	Heart,
-	AlertMark
+	AlertMark,
+	Device,
+	Completed
 }
 
 public readonly record struct PetPose(

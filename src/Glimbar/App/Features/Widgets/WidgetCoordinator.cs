@@ -163,8 +163,9 @@ internal sealed class WidgetCoordinator : IDisposable
 
 	internal bool IsWidgetPanelVisible()
 	{
-		foreach (IslandWindow window in _islandWindows)
+		for (int i = 0; i < _islandWindows.Count; i++)
 		{
+			var window = _islandWindows[i];
 			if (!window.IsHidden && window.PanelController.Mode == IslandMode.Expanded
 				&& window.PanelController.CurrentPanel == CardPanel.Widgets)
 				return true;
@@ -422,9 +423,17 @@ internal sealed class WidgetCoordinator : IDisposable
 		_todoEditor.ShowTodoEditor(_settingsStore.Current, () => _settingsStore.Current.Todos, MutateTodoList);
 	}
 
+	internal event Action<double>? TodoCompleted;
+
 	private void MutateTodoList(Func<IReadOnlyList<TodoItem>, IReadOnlyList<TodoItem>> mutate)
 	{
-		_settingsStore.QueueEdit(current => current with { Todos = mutate(current.Todos) });
+		_settingsStore.QueueEdit(current =>
+		{
+			var todos = mutate(current.Todos);
+			if (todos.Any(item => item.Done && current.Todos.Any(old => old.Id == item.Id && !old.Done)))
+				TodoCompleted?.Invoke(_uptimeStopwatch.Elapsed.TotalSeconds);
+			return current with { Todos = todos };
+		});
 		InvalidateIsland();
 	}
 

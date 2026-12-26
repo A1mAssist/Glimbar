@@ -49,7 +49,8 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText DistanceFromTop = new("Distance from top",
 			"Gap between the island and the nearest screen edge. Notch always hangs from the edge.");
 		public static readonly SettingText Pet = new("Pet",
-			"Choose which pet lives on the resting island.");
+			"Choose which pet lives on the resting island.",
+			"Move the pointer near the island to lead your pet to an edge for a nap. It reacts to device changes and completed tasks.");
 		public static readonly SettingText PetColor = new("Pet colour",
 			"Choose a coat colour that stands out on the island surface.");
 		public static readonly SettingText PetName = new("Pet name",

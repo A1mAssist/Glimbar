@@ -65,11 +65,11 @@ internal sealed partial class IslandWindow : IDisposable
 		NeedsRedraw = true;
 	}
 
-	public void NotifyPet(double now)
+	public void NotifyPet(double now, PetEffect effect)
 	{
 		if (PetSession is null)
 			return;
-		PetSession.Notify(now);
+		PetSession.Notify(now, effect);
 		NeedsRedraw = true;
 	}
 

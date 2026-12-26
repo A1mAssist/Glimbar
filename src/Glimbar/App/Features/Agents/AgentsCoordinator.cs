@@ -294,8 +294,11 @@ internal sealed class AgentsCoordinator : IDisposable
 		}
 	}
 
+	internal event Action<double>? TaskCompleted;
+
 	private void ShowAgentSessionNotification(AgentSession session)
 	{
+		if (session.State == AgentState.Done) TaskCompleted?.Invoke(_uptimeStopwatch.Elapsed.TotalSeconds);
 		var notice = GetAgentNotificationContent(session, _islandMetrics.NotificationSeconds);
 		Action? onClick = session.Pid is not null || session.Agent != AgentKind.Custom
 			? () => AgentWindowActivator.TryActivateAppWindow(session.Pid, session.Agent)

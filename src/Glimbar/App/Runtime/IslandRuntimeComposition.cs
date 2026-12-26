@@ -845,6 +845,8 @@ internal sealed class IslandRuntimeComposition
 		_panelCoordinator.AttachCollaborators(_display, _frameLoop.Redraw, backgroundServices);
 		demo.AttachCollaborators(_display, settingsPreferences, _panelCoordinator, backgroundServices);
 		agents.AttachCollaborators(_display);
+		agents.TaskCompleted += idleFace.TaskCompleted;
+		_widgets.TodoCompleted += idleFace.TaskCompleted;
 		power.AttachCollaborators(_display);
 		_widgets.AttachCollaborators(_display, _frameLoop.Redraw, panelSnapshot, backgroundServices);
 		connectivity.AttachDisplay(_display);

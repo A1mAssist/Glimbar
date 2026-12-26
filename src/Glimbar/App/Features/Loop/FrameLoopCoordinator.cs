@@ -264,6 +264,7 @@ internal sealed class FrameLoopCoordinator
 				var (nearby, open, refreshLayout) = UpdateWindowInteraction(now, diagnostics);
 				if (afterFirstPass is null) _desktopWidgets.RefreshVisibility(now);
 				double hudRemaining = UpdateHudVisibility(now, open);
+				_idleFace.TickPets(now);
 				_display.TickAnimationClock(now);
 				TickAnimatedIslands(now);
 				bool maintenanceInvalidated = ConsumeMaintenanceInvalidation();
@@ -615,7 +616,7 @@ internal sealed class FrameLoopCoordinator
 		{
 			window.PanelController.UpdateHud(remaining > 0, _hud.Kind);
 		}
-		_idleFace.UpdateNotificationHud(notificationVisible, now);
+		_idleFace.UpdatePetHud(remaining > 0 ? _hud.Kind : null, now);
 		return remaining;
 	}
 
