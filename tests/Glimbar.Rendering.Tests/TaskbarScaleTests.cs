@@ -92,6 +92,48 @@ public sealed class TaskbarScaleTests
 	}
 
 	[Fact]
+	public void DisplayOverridesRoundTripAndScenesOnlyOverrideTheEffectiveHideMode()
+	{
+		var settings = AppSettings.ParseStoredJson("""
+			{ "TaskbarScale": 90, "TaskbarIconScale": 105, "TaskbarAutoHide": false,
+			  "TaskbarMonitorLayouts": { " Left ": { "Scale": 126, "IconScale": 74 }, "": {}, "Old": null } }
+			""")!;
+		Assert.True(settings.TaskbarAppProgress);
+		Assert.Single(settings.TaskbarMonitorLayouts);
+		Assert.Equal((125, 75, false), settings.TaskbarLayoutFor("LEFT"));
+		Assert.Equal((90, 105, false), settings.TaskbarLayoutFor("Right"));
+		var edited = settings.WithTaskbarLayout("Right", new(108, 92, false)) with { TaskbarAppProgress = false, TaskbarAutoHide = true };
+		Assert.Equal((125, 75, true), edited.TaskbarLayoutFor("left"));
+		Assert.Equal((110, 90, false), edited.TaskbarLayoutFor("RIGHT"));
+		Assert.True((edited with { ActiveScene = "game" }).TaskbarAutoHideFor("RIGHT"));
+		var presentation = edited with { ActiveScene = "presentation" };
+		Assert.True(presentation.TaskbarAutoHideFor("Right"));
+		var loaded = AppSettings.ParseStoredJson(JsonSerializer.Serialize(presentation, AppJsonSerializerContext.Default.AppSettings))!;
+		Assert.False(loaded.TaskbarAppProgress);
+		Assert.False(loaded.TaskbarAutoHideFor("right"));
+		Assert.Equal((90, 105, true), loaded.WithTaskbarLayout("RIGHT", null).TaskbarLayoutFor("right"));
+		Assert.Equal((110, 90, false), loaded.TaskbarLayoutFor("RIGHT"));
+	}
+
+	[Fact]
+	public void SecondaryScaleOnlyReflowsThatDisplayAndSuppliesTheLargestSharedIcon()
+	{
+		using var main = new TaskbarOverlayController { MonitorDevice = "Main" };
+		using var side = new TaskbarOverlayController { MonitorDevice = "Side" };
+		var monitor = new MonitorInfo { Bounds = new NativeRect { Left = -3840, Bottom = 2160 } };
+		side.ConfigureGeometry(monitor, 2f, false, IslandSide.Bottom, 0, 100, 100);
+		var settings = new AppSettings().WithTaskbarLayout("Side", new(125, 120, false));
+		Assert.Equal(TaskbarOverlayHost.OverlayUpdate.None, TaskbarOverlayHost.SelectUpdate(false, main, settings));
+		Assert.Equal(TaskbarOverlayHost.OverlayUpdate.Rescale, TaskbarOverlayHost.SelectUpdate(false, side, settings));
+		var layout = settings.TaskbarLayoutFor(side.MonitorDevice);
+		side.ConfigureGeometry(monitor, 2f, false, IslandSide.Bottom, 0, layout.Scale, layout.IconScale);
+		Assert.Equal(TaskbarOverlayHost.OverlayUpdate.None, TaskbarOverlayHost.SelectUpdate(false, side, settings));
+		Assert.Equal(115, side.GetStripThicknessPixels());
+		Assert.Equal(72, TaskbarOverlayHost.SharedIconSize(new(main, [side])));
+		Assert.Equal(24, TaskbarOverlayHost.SharedIconSize(new(main, [])));
+	}
+
+	[Fact]
 	public void PreviewHeightScalesVerticalBarsOnly()
 	{
 		Assert.Equal(176f, TaskbarSurfaceHost.ResolvePreviewHeight("bottom", 125));
@@ -182,6 +224,57 @@ public sealed class TaskbarScaleTests
 		taskbar.IsChecked = false;
 		Assert.False(slider.IsEnabled);
 		Assert.False(iconSlider.IsEnabled);
+	});
+
+	[Fact]
+	public void TaskbarScreenPickerCommitsToThePreviousDeviceAndRestoresGlobalValues() => RunSta(() =>
+	{
+		const string device = "Display900";
+		var settings = new AppSettings { CustomTaskbar = true, ReduceMotion = true }.WithTaskbarLayout(device, new(120, 85, false));
+		using var services = new WindowServiceComposition();
+		var service = services.Settings;
+		service.PendingSettingsTarget = ("Taskbar", "");
+		var context = new SettingsContext(false, () => false, _ => default, 2, () => false, () => false, () => false);
+		var edits = new Queue<Func<AppSettings, AppSettings>>();
+		var root = service.BuildGeneralSettingsPage(settings, context, edits.Enqueue);
+		T Row<T>(string label) where T : DependencyObject => Assert.Single(Children<T>(root),
+			item => AutomationProperties.GetName(item) == GlimbarLocalization.Translate(label));
+		var picker = Row<ComboBox>("Taskbar display");
+		var slider = Row<CompactSlider>("Taskbar scale");
+		var icons = Row<CompactSlider>("Icon proportion");
+		var hide = Row<ToggleSwitch>("Hide over maximized windows");
+		var custom = Row<ToggleSwitch>("Customize this screen");
+		var progress = Row<ToggleSwitch>("App progress");
+		var selected = picker.Items.OfType<ComboBoxItem>().Single(item => (string)item.Tag == device);
+		picker.SelectedItem = selected;
+		Assert.True(custom.IsOn);
+		Assert.False(hide.IsOn);
+		Assert.Equal(120, slider.Value);
+		Assert.Equal(85, icons.Value);
+		slider.Value = 110;
+		picker.SelectedIndex = 0;
+		Assert.Equal(100, slider.Value);
+		Assert.True(hide.IsOn);
+		progress.IsChecked = false;
+		while (edits.TryDequeue(out var edit)) settings = edit(settings);
+		Assert.Equal((110, 85, false), settings.TaskbarLayoutFor(device));
+		Assert.Equal(100, settings.TaskbarScale);
+		Assert.False(settings.TaskbarAppProgress);
+		picker.SelectedItem = selected;
+		custom.IsChecked = false;
+		Assert.False(icons.IsEnabled);
+		Assert.True(hide.IsOn);
+		Assert.Equal(100, icons.Value);
+		while (edits.TryDequeue(out var reset)) settings = reset(settings);
+		Assert.Empty(settings.TaskbarMonitorLayouts);
+		custom.IsChecked = true;
+		Assert.True(icons.IsEnabled);
+		hide.IsChecked = false;
+		icons.Value = 115;
+		picker.SelectedIndex = 0;
+		while (edits.TryDequeue(out var customize)) settings = customize(settings);
+		Assert.Equal((100, 115, false), settings.TaskbarLayoutFor(device));
+		Assert.Equal((100, 100, true), settings.TaskbarLayoutFor(""));
 	});
 
 	private static void RunSta(Action check)

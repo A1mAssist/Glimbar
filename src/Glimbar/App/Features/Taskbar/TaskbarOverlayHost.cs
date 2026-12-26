@@ -7,6 +7,7 @@ using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Tray;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Motion;
+using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Core.UiSupport;
 using Glimbar.Platform.Graphics;
@@ -107,16 +108,30 @@ internal sealed class TaskbarOverlayHost : IDisposable
 	internal OverlayUpdate PendingUpdate(double nowSeconds)
 	{
 		if (nowSeconds < _nextTaskbarRebuildAt) return OverlayUpdate.None;
-		return SelectUpdate(NeedsTaskbarRebuild(), _primaryTaskbarOverlay, _settings);
+		var settings = _settings;
+		var update = SelectUpdate(NeedsTaskbarRebuild(), _primaryTaskbarOverlay, settings);
+		if (update != OverlayUpdate.None) return update;
+		foreach (var bar in _secondaryTaskbarOverlays)
+			if (SelectUpdate(false, bar, settings) != OverlayUpdate.None) return OverlayUpdate.Rescale;
+		return OverlayUpdate.None;
 	}
 
-	internal static OverlayUpdate SelectUpdate(bool rebuild, TaskbarOverlayController? primary, AppSettings settings)
+	internal static OverlayUpdate SelectUpdate(bool rebuild, TaskbarOverlayController? bar, AppSettings settings)
 	{
 		if (rebuild) return OverlayUpdate.Rebuild;
-		return primary != null &&
-			(primary.TaskbarScalePercent != AppSettings.NormalizeTaskbarScale(settings.TaskbarScale) ||
-			 primary.TaskbarIconScalePercent != AppSettings.NormalizeTaskbarIconScale(settings.TaskbarIconScale))
+		if (bar == null) return OverlayUpdate.None;
+		var layout = settings.TaskbarLayoutFor(bar.MonitorDevice);
+		return bar.TaskbarScalePercent != AppSettings.NormalizeTaskbarScale(layout.Scale) ||
+			bar.TaskbarIconScalePercent != AppSettings.NormalizeTaskbarIconScale(layout.IconScale)
 			? OverlayUpdate.Rescale : OverlayUpdate.None;
+	}
+
+	// All screens consume the same shell snapshot. Extract once at the largest physical size.
+	internal static int SharedIconSize(TaskbarOverlayList overlays)
+	{
+		int size = 0;
+		foreach (var bar in overlays) size = Math.Max(size, bar.IconSizePixels);
+		return size;
 	}
 
 	internal void SetMinimizeTargets(IReadOnlyList<BarPlacementCalculator.BarPlaces> targets) =>
@@ -203,19 +218,22 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		{
 			var primary = _primaryTaskbarOverlay!;
 			var previousStrip = primary.StripScreenBounds;
-			int previousSize = primary.IconSizePixels;
+			int previousSize = SharedIconSize(GetTaskbarOverlays());
 			var settings = _settings;
 			foreach (var bar in GetTaskbarOverlays())
 			{
+				if (SelectUpdate(false, bar, settings) == OverlayUpdate.None) continue;
+				var layout = settings.TaskbarLayoutFor(bar.MonitorDevice);
 				var scene = bar == primary ? _taskbarScenes.PrimaryScene : _taskbarScenes.ScenesByOverlay.GetValueOrDefault(bar);
-				bar.ApplyScale(settings.TaskbarScale, settings.TaskbarIconScale,
+				bar.ApplyScale(layout.Scale, layout.IconScale,
 					_taskbarLayout.GetSideReservedHeight(bar.Monitor, _taskbarSide), scene);
 			}
 			if (previousStrip != primary.StripScreenBounds)
 				_taskbarShellHost?.SetTrayPlacement(primary.StripScreenBounds, primary.IslandSide);
 			if (_taskbarScenes.PrimaryScene is { } current)
 				_taskbarShellHost?.SetTrayIconPlacements(primary.GetTrayIconPlacements(current));
-			if (previousSize != primary.IconSizePixels) _taskbarShellHost?.SetIconSize(primary.IconSizePixels);
+			int size = SharedIconSize(GetTaskbarOverlays());
+			if (previousSize != size) _taskbarShellHost?.SetIconSize(size);
 			_taskbarFlyouts.RefreshOpenIconFlyout();
 			return true;
 		}
@@ -247,19 +265,11 @@ internal sealed class TaskbarOverlayHost : IDisposable
 				return;
 			}
 			StartupProfiler.RecordMilestoneOnce("the bar is being built");
-			TaskbarOverlayController overlay = new TaskbarOverlayController
-			{
-				ReduceMotion = ShouldReduceTaskbarMotion()
-			};
 			_taskbarTopmost = _taskbarLayout.UsesIslandTaskbarStyle();
 			_taskbarSide = _taskbarLayout.Side;
 			_taskbarPosition = _settings.Position;
-			overlay.InitializeOverlay(primaryMonitor, _settings.TaskbarAutoHide, _taskbarTopmost, _taskbarSide,
-				_taskbarLayout.GetSideReservedHeight(primaryMonitor, _taskbarSide), _settings.TaskbarScale, _settings.TaskbarIconScale);
-			overlay.TaskbarRenderer.Theme = ThemePalette.Resolve(_cardRecorder.ResolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom);
-			WireOverlay(overlay, primary: true);
+			var overlay = _primaryTaskbarOverlay = CreateOverlay(primaryMonitor, primary: true);
 			_lastTaskbarGuardHandle = TaskbarGuard.GetPrimaryTaskbarHandle();
-			_primaryTaskbarOverlay = overlay;
 			_taskbarInput.SyncTaskbarNumberKeys();
 			_taskbarAllMonitorsEnabled = _settings.TaskbarEveryScreen;
 			if (_taskbarAllMonitorsEnabled)
@@ -274,7 +284,8 @@ internal sealed class TaskbarOverlayHost : IDisposable
 				_networkStatusMonitor = new NetworkStatusMonitor();
 				_networkStatusMonitor.NetworkChanged += _invalidateIsland;
 			}
-			(_taskbarShellHost = GetOrCreateTaskbarShellHost(overlay.IconSizePixels)).SetTrayPlacement(overlay.StripScreenBounds, overlay.IslandSide);
+			_taskbarShellHost = GetOrCreateTaskbarShellHost(SharedIconSize(GetTaskbarOverlays()));
+			_taskbarShellHost.SetTrayPlacement(overlay.StripScreenBounds, overlay.IslandSide);
 			_taskbarScenes.Inputs = null;
 			AppLogger.Log("Taskbar: Glimbar's taskbar is up");
 		}
@@ -331,29 +342,45 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		}
 	}
 
+	private TaskbarOverlayController CreateOverlay(MonitorInfo monitor, bool primary)
+	{
+		var settings = _settings;
+		var overlay = new TaskbarOverlayController
+		{
+			MonitorDevice = Win32NativeApi.GetMonitorDeviceName(in monitor),
+			ReduceMotion = ShouldReduceTaskbarMotion()
+		};
+		try
+		{
+			var layout = settings.TaskbarLayoutFor(overlay.MonitorDevice);
+			if (!primary) overlay.TaskbarRenderer.SharedIconSizes = _primaryTaskbarOverlay!.TaskbarRenderer.IconSizes;
+			overlay.InitializeOverlay(monitor, settings.TaskbarAutoHideFor(overlay.MonitorDevice), _taskbarTopmost, _taskbarSide,
+				_taskbarLayout.GetSideReservedHeight(monitor, _taskbarSide), layout.Scale, layout.IconScale);
+			overlay.TaskbarRenderer.Theme = ThemePalette.Resolve(_cardRecorder.ResolveEffectiveSurface(settings), settings.Accent, settings.AccentCustom);
+			WireOverlay(overlay, primary);
+			if (!primary) overlay.RefreshAppBar();
+			return overlay;
+		}
+		catch
+		{
+			overlay.Dispose();
+			throw;
+		}
+	}
+
 	private void CreateSecondaryTaskbarBars(List<MonitorInfo> monitors)
 	{
 		foreach (MonitorInfo monitor in monitors)
 		{
 			if ((monitor.Flags & 1) != 0) continue;
-			TaskbarOverlayController overlay = new TaskbarOverlayController
-			{
-				ReduceMotion = ShouldReduceTaskbarMotion()
-			};
 			try
 			{
-				overlay.InitializeOverlay(monitor, _settings.TaskbarAutoHide, _taskbarTopmost, _taskbarSide,
-					_taskbarLayout.GetSideReservedHeight(monitor, _taskbarSide), _settings.TaskbarScale, _settings.TaskbarIconScale);
-				overlay.TaskbarRenderer.Theme = ThemePalette.Resolve(_cardRecorder.ResolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom);
-				WireOverlay(overlay, primary: false);
-				overlay.RefreshAppBar();
-				_secondaryTaskbarOverlays.Add(overlay);
+				_secondaryTaskbarOverlays.Add(CreateOverlay(monitor, primary: false));
 			}
 			catch (Exception exception)
 			{
 				_taskbarScreenFacts.Invalidate();
 				AppLogger.Log($"Taskbar: no bar on the screen at {monitor.Bounds.Left},{monitor.Bounds.Top}: {exception.Message}");
-				overlay.Dispose();
 			}
 		}
 		if (_secondaryTaskbarOverlays.Count > 0)

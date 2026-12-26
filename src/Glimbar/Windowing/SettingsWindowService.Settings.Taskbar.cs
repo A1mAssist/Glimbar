@@ -52,8 +52,9 @@ internal sealed partial class SettingsWindowService
 					SetSettingHelp(appsOnOwnScreen, enabled ? null : "Turn on On every screen to change this.");
 					return enabled;
 				});
-			var hideOverMaximizedWindows = BuildToggleRow(Labels.HideOverMaximizedWindows,
-				Current.TaskbarAutoHide, Toggle((state, enabled) => state with { TaskbarAutoHide = enabled }));
+			var displayLayout = BuildTaskbarDisplaySettings();
+			var appProgress = BuildToggleRow(Labels.TaskbarAppProgress,
+				Current.TaskbarAppProgress, Toggle((state, enabled) => state with { TaskbarAppProgress = enabled }));
 			var dockSize = BuildSliderRow(Labels.DockSize,
 				Current.TaskbarDockSize, 110, 170, size => Update(current => current with { TaskbarDockSize = size }), "%");
 			var dockTray = BuildToggleRow(Labels.TrayDock,
@@ -79,12 +80,6 @@ internal sealed partial class SettingsWindowService
 			var style = BuildOptionRow(Labels.TaskbarStyle,
 				[("notch", "Notch"), ("island", "Island")], Current.TaskbarStyle == "island" ? "island" : "notch",
 				choice => Update(current => current with { TaskbarStyle = choice }));
-			var taskbarScale = BuildSliderRow(Labels.TaskbarScale,
-				Current.TaskbarScale, AppSettings.MinTaskbarScale, AppSettings.MaxTaskbarScale,
-				scale => Update(current => current with { TaskbarScale = scale }), "%", AppSettings.TaskbarScaleStep);
-			var taskbarIconScale = BuildSliderRow(Labels.TaskbarIconScale,
-				Current.TaskbarIconScale, AppSettings.MinTaskbarIconScale, AppSettings.MaxTaskbarIconScale,
-				scale => Update(current => current with { TaskbarIconScale = scale }), "%", AppSettings.TaskbarIconScaleStep);
 			var position = BuildOptionRow(Labels.TaskbarPosition,
 				[("bottom", "Bottom"), ("left", "Left"), ("right", "Right")],
 				Current.TaskbarPosition is "left" or "right" ? Current.TaskbarPosition : "bottom",
@@ -146,8 +141,7 @@ internal sealed partial class SettingsWindowService
 				Apply(ownStart, customTaskbarEnabled);
 				RefreshLaunchpadTaskbarRow(launchpad);
 				Apply(style, customTaskbarEnabled);
-				Apply(taskbarScale, customTaskbarEnabled);
-				Apply(taskbarIconScale, customTaskbarEnabled);
+				Apply(displayLayout, customTaskbarEnabled);
 				Apply(position, customTaskbarEnabled);
 				Apply(hideWindowsTaskbar, !customTaskbarEnabled, windowsReason);
 				SetSettingNoteVisible(hideWindowsTaskbar, !customTaskbarEnabled);
@@ -162,7 +156,7 @@ internal sealed partial class SettingsWindowService
 					autoHideNote.Visibility = autoHideAvailable ? Visibility.Collapsed : Visibility.Visible;
 				}
 				Apply(systemTray, customTaskbarEnabled, "Turn on Glimbar taskbar to change its tray icons.");
-				Apply(hideOverMaximizedWindows, customTaskbarEnabled);
+				Apply(appProgress, customTaskbarEnabled);
 				Apply(dockEffect, customTaskbarEnabled);
 				bool dockAvailable = customTaskbarEnabled && Current.TaskbarDock;
 				string dockReason = customTaskbarEnabled ? "Turn on Dock effect to change this." : customReason;
@@ -190,8 +184,10 @@ internal sealed partial class SettingsWindowService
 			taskbar.Loaded += (_, _) => RefreshTaskbarRows(Latest.CustomTaskbar);
 
 			taskbar.Children.Add(CreateSectionHeading("Glimbar taskbar"));
-			taskbar.Children.Add(BuildSettingsSection(customTaskbar, style, taskbarScale, taskbarIconScale, position, everyScreen, appsOnOwnScreen,
-				hideOverMaximizedWindows, taskbarMediaControls, taskbarFocusTimer, taskbarClockSeconds, keyboardLanguage, ownStart, launchpad));
+			taskbar.Children.Add(BuildSettingsSection(customTaskbar, style, position, everyScreen, appsOnOwnScreen,
+				appProgress, taskbarMediaControls, taskbarFocusTimer, taskbarClockSeconds, keyboardLanguage, ownStart, launchpad));
+			taskbar.Children.Add(CreateSectionHeading("Size and auto-hide"));
+			taskbar.Children.Add(displayLayout);
 			taskbar.Children.Add(CreateSectionHeading("Dock and previews"));
 			taskbar.Children.Add(BuildSettingsSection(dockEffect, dockTray, dockSize, windowPreviews, numberKeys));
 			taskbar.Children.Add(CreateSectionHeading("System tray"));

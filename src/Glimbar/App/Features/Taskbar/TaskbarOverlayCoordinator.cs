@@ -186,10 +186,8 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	internal bool NeedsHiddenTaskbarPointerPoll()
 	{
-		if (!_settings.TaskbarAutoHide)
-			return false;
 		foreach (var bar in GetTaskbarOverlays())
-			if (!bar.IsFullscreen() && !bar.IsVisibleOrRevealing() && !bar.HasPointerInteraction())
+			if (bar.AutoHideEnabled && !bar.IsFullscreen() && !bar.IsVisibleOrRevealing() && !bar.HasPointerInteraction())
 				return true;
 		return false;
 	}
@@ -233,7 +231,6 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				bar.IsTrayFlyoutOpen = ReferenceEquals(trayFlyoutBar, bar);
 				bool keepBarForOverlay = Cards?.IsOpenOn(bar) == true || startMenuOpen || (ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction()));
 				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, false, foregroundWindow) && !flyoutOnMonitor && !keepBarForOverlay);
-				bar.SetAutoHide(_settings.TaskbarAutoHide);
 				bar.RefreshAppBarBounds();
 				bar.SetBackdropFrozen(flyoutOnMonitor);
 				bar.ConfigureDockSwell(_settings.TaskbarDock, _settings.TaskbarDockSize, _settings.TaskbarTrayDock);
@@ -244,12 +241,13 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 		foreach (var bar in GetTaskbarOverlays())
 		{
+			bar.SetAutoHide(_settings.TaskbarAutoHideFor(bar.MonitorDevice));
 			if (bar.IsVisibleOrRevealing())
 			{
 				visible = true;
 				continue;
 			}
-			if (bar.IsFullscreen() || !_settings.TaskbarAutoHide || !_frameLoop.CursorValid)
+			if (bar.IsFullscreen() || !bar.AutoHideEnabled || !_frameLoop.CursorValid)
 				continue;
 			bar.UpdatePointerInteraction(nowSeconds, false, _frameLoop.CursorValid, _frameLoop.Cursor, _frameLoop.GetLoopForeignForegroundWindow(), foregroundWindow);
 			if (bar.IsVisibleOrRevealing() || bar.HasPointerInteraction())
@@ -303,7 +301,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				anyWindowDirty |= bar.UpdatePointerInteraction(nowSeconds, refreshLayout, _frameLoop.CursorValid, _frameLoop.Cursor, foreignForegroundWindow, foregroundWindow);
 				bool keepBarForOverlay = Cards?.IsOpenOn(bar) == true || startMenuOpen || (ownOverlayForeground && (menuOrFlyoutOpen || previewOpen || bar.HasPointerInteraction()));
 				bar.SetFullscreen(IsTaskbarOverlayVisible(bar, hasVisibleIslandContent, foregroundWindow) && !flyoutOnMonitor && !keepBarForOverlay);
-				bar.SetAutoHide(_settings.TaskbarAutoHide);
+				bar.SetAutoHide(_settings.TaskbarAutoHideFor(bar.MonitorDevice));
 				bar.RefreshAppBarBounds();
 				if (bar.IsVisibleOrRevealing())
 					bar.UpdateBackdropCapture(captureGlass, captureInterval, _settings.Motion, onBattery);
@@ -478,6 +476,11 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	private bool UpdateTaskbarBarTooltip(TaskbarOverlayController bar, TaskbarScene scene)
 	{
+		if (bar.TaskbarRenderer.ShowAppProgress != _settings.TaskbarAppProgress)
+		{
+			bar.TaskbarRenderer.ShowAppProgress = _settings.TaskbarAppProgress;
+			bar.NeedsRedraw = true;
+		}
 		if (!bar.IsVisibleOrRevealing() || (!bar.NeedsRedraw && !bar.NeedsAnimationFrame()))
 		{
 			return false;

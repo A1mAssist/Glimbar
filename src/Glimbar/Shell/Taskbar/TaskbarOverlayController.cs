@@ -27,6 +27,8 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 	// Tray and preview artwork share this cache even when the app buttons are smaller.
 	internal int IconSizePixels => (int)MathF.Round(24f * RenderScale * MathF.Max(1f, TaskbarIconScalePercent / 100f));
 	internal MonitorInfo Monitor => _monitorInfo;
+	internal string MonitorDevice { get; init; } = "";
+	internal bool AutoHideEnabled => _autoHide;
 	public bool NeedsRedraw { get; set; }
 	public bool IsPreviewOpen { get; set; }
 	public bool IsMenuOrFlyoutOpen { get; set; }

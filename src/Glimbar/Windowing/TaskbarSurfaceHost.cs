@@ -135,8 +135,21 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		_surfaceImage.MouseLeave += OnImageMouseLeave;
 	}
 
+	private string _previewDevice = "";
+
+	internal void SelectDisplay(string device, AppSettings settings)
+	{
+		_previewDevice = device;
+		ApplySettings(settings, null);
+	}
+
 	public void ApplySettings(AppSettings settings, AppSettings? before)
 	{
+		if (_previewDevice.Length != 0)
+		{
+			var layout = settings.TaskbarLayoutFor(_previewDevice);
+			settings = settings with { TaskbarScale = layout.Scale, TaskbarIconScale = layout.IconScale };
+		}
 		AppSettings previous = _settings;
 		_settings = settings;
 		_theme = ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom);
@@ -282,6 +295,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		renderer.Theme = _theme;
 		renderer.IsIslandStyle = ResolveIslandStyle(_settings.TaskbarStyle);
 		renderer.IconScale = TaskbarIconScale;
+		renderer.ShowAppProgress = _settings.TaskbarAppProgress;
 		renderer.Edge = side;
 		renderer.Backdrop = _glassBackdrop;
 		float barScale = TaskbarScale;

@@ -1,0 +1,48 @@
+using System;
+using System.Collections.Generic;
+using Glimbar.Core.Motion;
+
+namespace Glimbar.App;
+
+public sealed record TaskbarMonitorLayout(int? Scale = null, int? IconScale = null, bool? AutoHide = null);
+
+public sealed partial record AppSettings
+{
+	public bool TaskbarAppProgress { get; set; } = true;
+	public IReadOnlyDictionary<string, TaskbarMonitorLayout> TaskbarMonitorLayouts { get; set; } =
+		new Dictionary<string, TaskbarMonitorLayout>(StringComparer.OrdinalIgnoreCase);
+
+	internal (int Scale, int IconScale, bool AutoHide) TaskbarLayoutFor(string device)
+	{
+		var layout = TaskbarMonitorLayouts.GetValueOrDefault(device);
+		return (layout?.Scale ?? TaskbarScale, layout?.IconScale ?? TaskbarIconScale, layout?.AutoHide ?? TaskbarAutoHide);
+	}
+
+	internal bool TaskbarAutoHideFor(string device) => SceneAutoHideTaskbar || TaskbarLayoutFor(device).AutoHide;
+
+	internal AppSettings WithTaskbarLayout(string device, TaskbarMonitorLayout? layout) =>
+		this with { TaskbarMonitorLayouts = NormalizeTaskbarLayouts(device, layout) };
+
+	private Dictionary<string, TaskbarMonitorLayout> NormalizeTaskbarLayouts(string? edited = null, TaskbarMonitorLayout? value = null)
+	{
+		var layouts = new Dictionary<string, TaskbarMonitorLayout>(StringComparer.OrdinalIgnoreCase);
+		void Add(string device, TaskbarMonitorLayout? layout)
+		{
+			if (layout == null || string.IsNullOrWhiteSpace(device)) return;
+			layouts[device.Trim()] = layout with
+			{
+				Scale = layout.Scale is int scale ? NormalizeTaskbarScale(scale) : null,
+				IconScale = layout.IconScale is int icon ? NormalizeTaskbarIconScale(icon) : null
+			};
+		}
+
+		if (edited != null) Add(edited, value);
+		if (TaskbarMonitorLayouts != null)
+			foreach (var (device, layout) in TaskbarMonitorLayouts)
+			{
+				if (layouts.Count >= IslandPlacementResolver.MaxMonitorPlacements) break;
+				if (!string.Equals(device.Trim(), edited?.Trim(), StringComparison.OrdinalIgnoreCase)) Add(device, layout);
+			}
+		return layouts;
+	}
+}

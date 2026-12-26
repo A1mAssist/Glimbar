@@ -190,6 +190,12 @@ internal sealed partial class SettingsWindowService
 			"Choose a bottom Notch or a floating Island taskbar.");
 		public static readonly SettingText TaskbarScale = new("Taskbar scale",
 			"Scale the taskbar, icons, labels and spacing together.");
+		public static readonly SettingText TaskbarDisplay = new("Taskbar display",
+			"Choose a screen or edit the global defaults for size and auto-hide.");
+		public static readonly SettingText CustomizeTaskbarDisplay = new("Customize this screen",
+			"Turn this off to follow the global settings again.");
+		public static readonly SettingText TaskbarAppProgress = new("App progress",
+			"Show download, copy and installation progress under the icon when the app reports it to Windows.");
 		public static readonly SettingText TaskbarIconScale = new("Icon proportion",
 			"Change the size of Start, Launchpad and app icons without changing the taskbar height.");
 		public static readonly SettingText TaskbarPosition = new("Position",

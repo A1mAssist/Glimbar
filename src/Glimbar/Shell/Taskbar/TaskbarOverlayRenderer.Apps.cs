@@ -13,6 +13,16 @@ public sealed partial class TaskbarOverlayRenderer
 	private const float BadgeOverhang = 3f;
 	private const float IndicatorHeight = 3f;
 	private const float IndicatorOffset = 6.5f;
+	internal bool ShowAppProgress
+	{
+		get;
+		set
+		{
+			if (field != value) DisposeStaticFrame();
+			field = value;
+		}
+	} = true;
+
 	private static readonly SKColor FailedProgressColor = new(255, 69, 58);
 	private SKColor BadgeSurface => _lightSurface ? new SKColor(249, 249, 249) : new SKColor(43, 42, 51);
 	private SKColor BadgeForeground => _lightSurface ? new SKColor(28, 28, 30) : SKColors.White;
@@ -126,7 +136,7 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private void DrawRunningIndicator(SKCanvas canvas, SKRect bounds, TaskbarApp app, float attentionPulse)
 	{
-		TaskProgress progress = app.Progress;
+		TaskProgress progress = ShowAppProgress ? app.Progress : TaskProgress.None;
 		if (progress.Kind != TaskProgressKind.None)
 		{
 			DrawTaskProgress(canvas, bounds, progress);
@@ -169,7 +179,8 @@ public sealed partial class TaskbarOverlayRenderer
 		}
 
 		canvas.DrawRoundRect(track, 1.5f, 1.5f, Fill(ContrastColor.WithAlpha(56)));
-		float width = MathF.Max(IndicatorHeight, track.Width * Math.Clamp(progress.Fraction, 0f, 1f));
-		canvas.DrawRoundRect(SKRect.Create(track.Left, track.Top, width, track.Height), 1.5f, 1.5f, Fill(color));
+		float width = track.Width * Math.Clamp(progress.Fraction, 0f, 1f);
+		if (width > 0f)
+			canvas.DrawRoundRect(SKRect.Create(track.Left, track.Top, width, track.Height), 1.5f, 1.5f, Fill(color));
 	}
 }
