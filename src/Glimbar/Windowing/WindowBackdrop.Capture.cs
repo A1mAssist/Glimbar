@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Threading;
 using Glimbar.Core.Clipboard;
@@ -16,7 +17,7 @@ internal sealed partial class WindowBackdrop
 	private void CaptureFrame()
 	{
 		int generation = _generation;
-		if (_isDisposed)
+		if (_isDisposed || _isPaused)
 		{
 			return;
 		}
@@ -30,7 +31,7 @@ internal sealed partial class WindowBackdrop
 		Picture? picture = _useLiquidGlass
 			? CaptureLiquidGlassFrame(backdrop, generation)
 			: CaptureTintedFrame(backdrop, generation);
-		if (picture != null && !_isDisposed && generation == _generation)
+		if (picture != null && !_isDisposed && !_isPaused && generation == _generation)
 		{
 			QueuePicture(picture);
 		}
@@ -42,30 +43,38 @@ internal sealed partial class WindowBackdrop
 		return buffer?.Length == bytes ? buffer : new byte[bytes];
 	}
 
-	private unsafe Picture? CaptureTintedFrame(GlassBackdrop backdrop, int generation)
+	private Picture? CaptureTintedFrame(GlassBackdrop backdrop, int generation)
+	{
+		SKImage image = backdrop.Image;
+		byte[] buffer = TakePixelBuffer(checked(image.Width * image.Height * 4));
+		var tint = new SKColor(_tintColor.R, _tintColor.G, _tintColor.B);
+		if (!TryTint(backdrop, TryGetTargetRect(out var bounds) ? bounds : null, tint, _isCompact, buffer)) return null;
+		var source = new PixelRect(backdrop.Origin.X, backdrop.Origin.Y,
+			(int)Math.Round(image.Width / backdrop.Scale), (int)Math.Round(image.Height / backdrop.Scale));
+		return new Picture(buffer, image.Width, image.Height, source, backdrop.Scale, generation);
+	}
+
+	internal static unsafe bool TryTint(GlassBackdrop backdrop, PixelRect? target, SKColor tint, bool compact, Span<byte> buffer)
 	{
 		SKImage image = backdrop.Image;
 		var info = new SKImageInfo(image.Width, image.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
-		byte[] buffer = TakePixelBuffer(info.BytesSize);
+		if (buffer.Length < info.BytesSize) return false;
 		fixed (byte* pixels = buffer)
 		{
-			using var surface = SKSurface.Create(info, (nint)pixels, info.RowBytes);
-			if (surface == null)
-			{
-				return null;
-			}
-			surface.Canvas.DrawImage(image, 0, 0, new SKSamplingOptions(SKFilterMode.Nearest));
-			float luminance = EstimateLuminance(backdrop);
-			float opacity = _isCompact
+			// Copy once into WPF's format, replacing even transparent pixels in a recycled buffer.
+			if (!image.ReadPixels(info, (nint)pixels, info.RowBytes)) return false;
+			float luminance = target is { } bounds
+				? EstimateLuminance(backdrop, bounds, MemoryMarshal.Cast<byte, uint>(buffer))
+				: backdrop.Luminance;
+			float opacity = compact
 				? Math.Clamp(0.36f + 0.34f * luminance, 0.36f, 0.70f)
 				: Math.Clamp(0.58f + 0.32f * luminance, 0.58f, 0.90f);
-			var tint = new SKColor(_tintColor.R, _tintColor.G, _tintColor.B, (byte)(255 * opacity));
-			surface.Canvas.DrawColor(tint, SKBlendMode.SrcOver);
+			using var surface = SKSurface.Create(info, (nint)pixels, info.RowBytes);
+			if (surface == null) return false;
+			surface.Canvas.DrawColor(tint.WithAlpha((byte)(255 * opacity)), SKBlendMode.SrcOver);
 			surface.Canvas.Flush();
+			return true;
 		}
-		var source = new PixelRect(backdrop.Origin.X, backdrop.Origin.Y,
-			(int)Math.Round(image.Width / backdrop.Scale), (int)Math.Round(image.Height / backdrop.Scale));
-		return new Picture(buffer, info.Width, info.Height, source, backdrop.Scale, generation);
 	}
 
 	private unsafe Picture? CaptureLiquidGlassFrame(GlassBackdrop backdrop, int generation)
@@ -129,26 +138,21 @@ internal sealed partial class WindowBackdrop
 		return rect.Width is > 0 and <= MaxCaptureDimension && rect.Height is > 0 and <= MaxCaptureDimension;
 	}
 
-	private float EstimateLuminance(GlassBackdrop backdrop)
+	private static float EstimateLuminance(GlassBackdrop backdrop, PixelRect bounds, ReadOnlySpan<uint> bgra)
 	{
-		SKImage image = backdrop.Image;
+		int width = backdrop.Image.Width, height = backdrop.Image.Height;
 		float scale = backdrop.Scale;
 		SKPointI origin = backdrop.Origin;
-		if (!TryGetTargetRect(out var bounds) || bounds.Right <= origin.X || bounds.Bottom <= origin.Y ||
-			bounds.Left >= origin.X + image.Width / scale || bounds.Top >= origin.Y + image.Height / scale)
-		{
-			return backdrop.Luminance;
-		}
-		using var pixels = image.PeekPixels();
-		if (pixels == null)
+		if (bounds.Right <= origin.X || bounds.Bottom <= origin.Y ||
+			bounds.Left >= origin.X + width / scale || bounds.Top >= origin.Y + height / scale)
 		{
 			return backdrop.Luminance;
 		}
 
-		int left = Math.Clamp((int)((bounds.Left - origin.X) * scale), 0, image.Width - 1);
-		int top = Math.Clamp((int)((bounds.Top - origin.Y) * scale), 0, image.Height - 1);
-		int right = Math.Clamp((int)((bounds.Right - origin.X) * scale), left + 1, image.Width);
-		int bottom = Math.Clamp((int)((bounds.Bottom - origin.Y) * scale), top + 1, image.Height);
+		int left = Math.Clamp((int)((bounds.Left - origin.X) * scale), 0, width - 1);
+		int top = Math.Clamp((int)((bounds.Top - origin.Y) * scale), 0, height - 1);
+		int right = Math.Clamp((int)((bounds.Right - origin.X) * scale), left + 1, width);
+		int bottom = Math.Clamp((int)((bounds.Bottom - origin.Y) * scale), top + 1, height);
 		int stepX = Math.Max(1, (right - left) / 24);
 		int stepY = Math.Max(1, (bottom - top) / 16);
 		double total = 0;
@@ -157,7 +161,8 @@ internal sealed partial class WindowBackdrop
 		{
 			for (int x = left; x < right; x += stepX)
 			{
-				SKColor color = pixels.GetPixelColor(x, y);
+				uint pixel = bgra[y * width + x];
+				SKColor color = pixel >> 24 == 255 ? (SKColor)pixel : SKPMColor.UnPreMultiply(pixel);
 				total += (0.0722 * color.Blue + 0.7152 * color.Green + 0.2126 * color.Red) / 255;
 				count++;
 			}
@@ -183,7 +188,7 @@ internal sealed partial class WindowBackdrop
 		// Reopen the slot first so a producer racing the exchange can always schedule another tick.
 		Interlocked.Exchange(ref _frameUpdateScheduled, 0);
 		Picture? picture = Interlocked.Exchange(ref _pendingPicture, null);
-		if (picture == null || _isDisposed || picture.Generation != _generation)
+		if (picture == null || _isDisposed || _isPaused || picture.Generation != _generation)
 		{
 			return;
 		}

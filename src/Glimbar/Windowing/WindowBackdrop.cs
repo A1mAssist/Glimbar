@@ -75,6 +75,22 @@ internal sealed partial class WindowBackdrop
 	private const double IdleFrameRate = 3;
 	private static readonly ConditionalWeakTable<Window, WindowBackdrop> Backdrops = new();
 
+	// A swipe may start before the first frame, or outlive a move off the captured region.
+	internal struct Interaction
+	{
+		private bool _active;
+		internal bool HasImage { get; private set; }
+		internal readonly bool Paused => _active && HasImage;
+
+		internal bool UpdatePause(bool? active = null, bool? hasImage = null)
+		{
+			bool wasPaused = Paused;
+			_active = active ?? _active;
+			HasImage = hasImage ?? HasImage;
+			return wasPaused != Paused;
+		}
+	}
+
 	private readonly Window _window;
 	private readonly Border _targetBorder;
 	private readonly double _inset;
@@ -92,9 +108,8 @@ internal sealed partial class WindowBackdrop
 	private float _sourceScale = 1f;
 	private long _visibleSinceMs;
 	private long _pinnedSinceMs;
-	private bool _imageActiveLogged;
-	private bool _isPaused;
-	private bool _interactionPaused;
+	private Interaction _interaction;
+	private volatile bool _isPaused;
 	private Action? _onCaptureStopped;
 
 	// The capture thread reads the target as one snapshot and publishes only the newest frame.
@@ -162,11 +177,16 @@ internal sealed partial class WindowBackdrop
 
 	public static void SetInteractionPaused(Window window, bool paused)
 	{
-		if (!Backdrops.TryGetValue(window, out WindowBackdrop? backdrop) || backdrop._isDisposed) return;
-		// Keep the first capture running so the glass does not appear only after a swipe ends.
-		if (paused && backdrop._imageBrush == null) return;
-		backdrop._interactionPaused = paused;
-		backdrop._captureRegion.SetCapturePaused(paused);
+		if (!Backdrops.TryGetValue(window, out var backdrop) || backdrop._isDisposed || backdrop._isPaused) return;
+		if (backdrop._interaction.UpdatePause(active: paused)) backdrop._captureRegion.SetCapturePaused(paused);
+	}
+
+	public static void PauseForDismissal(Window window)
+	{
+		if (!Backdrops.TryGetValue(window, out var backdrop) || backdrop._isDisposed) return;
+		// Fade the existing brush without starting another full-screen capture on the way out.
+		backdrop._isPaused = true;
+		backdrop._captureRegion.SetCapturePaused(true);
 	}
 
 	private void OnWindowBoundsChanged(object? sender, EventArgs args) => UpdateBrush();
@@ -209,7 +229,7 @@ internal sealed partial class WindowBackdrop
 				_generation++;
 				_currentSourceRect = default;
 				_visibleSinceMs = 0;
-				UpdateBrush();
+				ShowFallbackTint();
 			}
 			else if (_visibleSinceMs == 0)
 			{
@@ -217,7 +237,7 @@ internal sealed partial class WindowBackdrop
 				_pinnedSinceMs = 0;
 			}
 			_captureRegion.UpdateCapture(_hwnd, capturing, CaptureFrameRate, CaptureFrame);
-			if (_interactionPaused) _captureRegion.SetCapturePaused(true);
+			if (_interaction.Paused) _captureRegion.SetCapturePaused(true);
 		}
 		catch (Exception exception)
 		{
@@ -307,7 +327,8 @@ internal sealed partial class WindowBackdrop
 		{
 			_targetBorder.Background = _fallbackBrush;
 		}
-		_imageActiveLogged = false;
+		if (_interaction.UpdatePause(hasImage: false) && _visibleSinceMs != 0 && !_isPaused && !_isDisposed)
+			_captureRegion.SetCapturePaused(false);
 	}
 
 	private void UpdateBrush()
@@ -316,7 +337,7 @@ internal sealed partial class WindowBackdrop
 		{
 			return;
 		}
-		int inset = (int)Math.Round(_inset * Win32NativeApi.GetDpiForWindow(_hwnd) / 96.0);
+		int inset = _inset == 0 ? 0 : (int)Math.Round(_inset * Win32NativeApi.GetDpiForWindow(_hwnd) / 96.0);
 		PixelRect target = Inset(bounds, inset);
 		if (target.Width <= 0 || target.Height <= 0)
 		{
@@ -341,11 +362,11 @@ internal sealed partial class WindowBackdrop
 		{
 			_targetBorder.Background = _imageBrush;
 		}
-		if (_imageActiveLogged || (_visibleSinceMs == 0 && _pinnedSinceMs == 0))
+		if (_interaction.HasImage || (_visibleSinceMs == 0 && _pinnedSinceMs == 0))
 		{
 			return;
 		}
-		_imageActiveLogged = true;
+		if (_interaction.UpdatePause(hasImage: true)) _captureRegion.SetCapturePaused(true);
 		if (TaskbarActivator.LoopDebugEnabled)
 		{
 			AppLogger.Log(_visibleSinceMs != 0
@@ -426,7 +447,7 @@ internal sealed partial class WindowBackdrop
 				_isPaused = false;
 				AimAt(rect);
 				_visibleSinceMs = 0;
-				_imageActiveLogged = false;
+				_interaction = default;
 			}
 			_pinnedSinceMs = Environment.TickCount64;
 			_captureRegion.UpdateCapture(handle, true, CaptureFrameRate, CaptureFrame);
@@ -449,7 +470,7 @@ internal sealed partial class WindowBackdrop
 		backdrop._currentSourceRect = default;
 		backdrop._visibleSinceMs = 0;
 		backdrop._pinnedSinceMs = 0;
-		backdrop._imageActiveLogged = false;
+		backdrop._interaction = default;
 		backdrop._onCaptureStopped = null;
 		backdrop._captureRegion.StopCapture();
 		backdrop.UpdateBrush();
