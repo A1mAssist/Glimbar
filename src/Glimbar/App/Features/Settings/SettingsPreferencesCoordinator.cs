@@ -24,6 +24,7 @@ using Glimbar.Core.Security;
 using Glimbar.Core.UiSupport;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
+using Glimbar.Platform;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
@@ -40,6 +41,7 @@ namespace Glimbar.App.Features.Settings;
 internal sealed class SettingsPreferencesCoordinator
 {
 	private readonly SettingsCoordinator _settings;
+	private AppearancePreset? _lastScheduledLook;
 	private readonly IReadOnlyList<IslandWindow> _islandWindows;
 	private readonly IslandMetrics _islandMetrics;
 	private readonly CardRecorderCoordinator _cardRecorder;
@@ -153,6 +155,46 @@ internal sealed class SettingsPreferencesCoordinator
 	{
 		_frameLoop = frameLoop;
 		_lifecycle = lifecycle;
+	}
+
+	internal void CheckAppearanceSchedule()
+	{
+		var settings = _settings.Current;
+		var next = settings.ScheduleAppearance ? settings.AppearanceAt(DateTime.Now.Hour) : null;
+		// Leave manual edits alone until the next day/night boundary, including after sleep.
+		if (ReferenceEquals(_lastScheduledLook, next)) return;
+		_lastScheduledLook = next;
+		if (next is null) return;
+		var updated = next.Apply(settings);
+		if (updated == settings) return;
+		if (updated.Surface != settings.Surface) SurfaceSafetyGuard.RecordFailure(updated.Surface);
+		ReplaceSettings(updated);
+		_settingsWindow.RefreshScheduledAppearance();
+	}
+
+	internal bool UpdateScene()
+	{
+		var settings = _settings.Current;
+		if (settings.SceneMode == "off" && settings.ActiveScene == "off") return false;
+		bool slideshow = false, game = false;
+		if (settings.SceneMode == "auto")
+		{
+			foreach (var window in _islandWindows)
+			{
+				var watcher = window.ForegroundWatcher;
+				// A slide show can stay visible on the projector while the presenter works on the laptop.
+				slideshow |= AppSettings.IsSlideShow(watcher.ForegroundProcessName, watcher.ForegroundIsFullscreen)
+					|| AppSettings.IsSlideShow(watcher.TopWindowProcessName, watcher.CurrentOcclusion == Occlusion.Fullscreen);
+				game |= watcher.ForegroundIsGame;
+			}
+		}
+		string scene = AppSettings.ResolveScene(settings.SceneMode, slideshow, game, _audio.IsCallSessionActive, _focus.IsRunning());
+		if (settings.ActiveScene == scene) return false;
+		_settings.Store.Set(settings with { ActiveScene = scene });
+		if (settings.DesktopWidgets.Count != 0 && (settings.ActiveScene == "presentation" || scene == "presentation"))
+			_desktopWidgets.Restore();
+		_frameLoop.Redraw.Request();
+		return true;
 	}
 
 	internal void ApplyPendingSettings(bool shuttingDown = false)

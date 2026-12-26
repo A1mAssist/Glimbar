@@ -479,6 +479,12 @@ internal sealed class FrameLoopCoordinator
 		int shelfRows = _shelf.RowCount;
 		bool nearby = false, open = false;
 		bool refreshLayout = now >= _nextLayoutRefreshAt;
+		if (refreshLayout) _settingsPreferences.CheckAppearanceSchedule();
+		foreach (var window in _islandWindows)
+			window.ForegroundWatcher.PollForOcclusionChanges();
+		// Resolve call privacy before routing this frame's notifications, even while the island is hidden.
+		_maintenanceDirty |= _audio.ObserveCallActivity(_audio.MicSnapshot.ByApp, now);
+		refreshLayout |= _settingsPreferences.UpdateScene();
 		if (refreshLayout)
 		{
 			_nextLayoutRefreshAt = now + 0.5;
@@ -488,7 +494,6 @@ internal sealed class FrameLoopCoordinator
 			_dragWatch.IsWindowBeingDragged(_loopLeftDown, Environment.TickCount64);
 		foreach (var window in _islandWindows)
 		{
-			window.ForegroundWatcher.PollForOcclusionChanges();
 			diagnostics.WorkPhase(2);
 			window.PanelController.SetShelfRowCount(shelfRows);
 			_display.UpdateIslandPlacement(window, windowDragged, _onboarding.TourActive);
@@ -521,8 +526,9 @@ internal sealed class FrameLoopCoordinator
 				break;
 			}
 		}
-		bool suppressDrawers = fullscreen && !_loopCursorVisible;
-		_liquidMorph.SuppressedByFullscreen = fullscreen;
+		bool presenting = _settings.ActiveScene == "presentation";
+		bool suppressDrawers = presenting || (fullscreen && !_loopCursorVisible);
+		_liquidMorph.SuppressedByFullscreen = presenting || fullscreen;
 		_phoneShare.SetSuspended(suppressDrawers);
 		_media.LyricsDrawer?.SetSuspended(suppressDrawers);
 		diagnostics.WorkPhase(4);

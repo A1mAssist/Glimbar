@@ -99,6 +99,7 @@ internal sealed partial class SettingsWindowService
 			panel.Children.Add(BuildSettingsSection(motion, oledPixelShift, visualizer, visualizerColor));
 			panel.Children.Add(CreateSectionHeading("Surface and colour"));
 			panel.Children.Add(BuildSettingsSection(_surfaceRow, blur, accentRow, _customAccentRow));
+			BuildAppearancePresets(panel);
 		}
 
 		// The wheel only appears for the custom swatch, and it never rebuilds the page while it is dragged.
@@ -143,8 +144,7 @@ internal sealed partial class SettingsWindowService
 		private void ChooseSurface(string choice)
 		{
 			bool needsConfirmation = SurfaceRollout.IsKnownSurface(choice) && !SurfaceRollout.IsKnownSurface(Latest.Surface);
-			if (!needsConfirmation || ShowBlockingMessageDialog("See-through surface",
-				"See-through surfaces read the screen behind the island and use more graphics memory. On a PC with limited resources this can make Glimbar close. Use it anyway?", "Use it", "Cancel"))
+			if (!needsConfirmation || ConfirmSeeThroughSurface())
 			{
 				SurfaceSafetyGuard.RecordFailure(choice);
 				Update(current => current with { Surface = choice, Accent = ThemePalette.GetMatchingAccentKey(choice) ?? current.Accent });

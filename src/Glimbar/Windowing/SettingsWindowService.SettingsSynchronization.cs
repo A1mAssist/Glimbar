@@ -61,6 +61,14 @@ internal sealed partial class SettingsWindowService
 		});
 	}
 
+	internal void RefreshScheduledAppearance()
+	{
+		_uiThreadService.ExistingDispatcher?.BeginInvoke(() =>
+		{
+			if (_settingsPageId is "Appearance" or "Taskbar" or "Widgets") RefreshSettingsWindow();
+		});
+	}
+
 	public void PushSettings(AppSettings settings)
 	{
 		Dispatcher? dispatcher = _uiThreadService.ExistingDispatcher;

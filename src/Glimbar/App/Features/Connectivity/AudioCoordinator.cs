@@ -145,9 +145,11 @@ internal sealed class AudioCoordinator : IDisposable
 
 	internal float GetLatestMicPeakLevel() => _audioSessionMonitor.GetLatestPeakLevel();
 
-	internal void ObserveCallActivity(double nowSeconds)
+	internal bool ObserveCallActivity(bool byApp, double nowSeconds)
 	{
-		_activeDurationTracker.Observe(_audioSessionMonitor.MicSnapshot.ByApp || DemoEnvironment.CallState.Length > 0, nowSeconds);
+		bool previous = IsCallSessionActive;
+		_activeDurationTracker.Observe(byApp || DemoEnvironment.CallState.Length > 0, nowSeconds);
+		return previous != IsCallSessionActive;
 	}
 
 	internal CallState BuildCallState(double nowSeconds, string currentEventRemaining)

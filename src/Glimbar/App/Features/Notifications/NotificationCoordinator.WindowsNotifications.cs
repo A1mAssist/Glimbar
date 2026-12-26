@@ -68,7 +68,7 @@ internal sealed partial class NotificationCoordinator
 
 	internal IReadOnlyList<SystemNotificationRecord> WindowsNotificationRecords => Volatile.Read(ref _visibleWindowsRecords);
 
-	internal bool WindowsNotificationHideBody => _settingsStore.Current.WindowsNotificationHideBody;
+	internal bool WindowsNotificationHideBody => _settingsStore.Current.WindowsNotificationHideBody || _settingsStore.Current.SceneHideNotificationBody;
 
 	internal void AttachTaskbarWindows(Func<IReadOnlyList<TaskWindow>?>? source) => _taskbarWindows = source;
 
@@ -130,7 +130,7 @@ internal sealed partial class NotificationCoordinator
 			_takeoverRetained.Clear();
 			_mirrorAppliedVersion = -1;
 			_mirrorAppliedBlocked = CopyList(_settingsStore.Current.WindowsNotificationBlockedApps);
-			_mirrorHideBody = _settingsStore.Current.WindowsNotificationHideBody;
+			_mirrorHideBody = WindowsNotificationHideBody;
 			_summaryBlocked = [];
 			_summaryDirty = true;
 			ClearSummary();
@@ -322,10 +322,11 @@ internal sealed partial class NotificationCoordinator
 			_mirrorAppliedVersion = version;
 			ApplyWindowsSnapshot(snapshot, blocked);
 		}
-		if (mirror && settings.WindowsNotificationHideBody != _mirrorHideBody)
+		if (WindowsNotificationHideBody != _mirrorHideBody)
 		{
-			_mirrorHideBody = settings.WindowsNotificationHideBody;
-			RefreshMirroredItems();
+			_mirrorHideBody = WindowsNotificationHideBody;
+			if (mirror) RefreshMirroredItems();
+			if (!rebuildSummary) WindowsNotificationsChanged?.Invoke();
 		}
 	}
 
@@ -503,7 +504,7 @@ internal sealed partial class NotificationCoordinator
 	{
 		string appName = record.AppName.Length > 0 ? record.AppName : record.AppUserModelId;
 		string title = record.Title.Length > 0 ? record.Title : appName;
-		string body = _settingsStore.Current.WindowsNotificationHideBody ? "" : record.Body;
+		string body = WindowsNotificationHideBody ? "" : record.Body;
 		return new NotificationItem(record.Id, appName, record.AppUserModelId, title, body, SystemNotificationIconResolver.LoadIcon(record.AppUserModelId, record.PackageFamilyName, record.Program), NoticeGlyph.Message, null, record.PackageFamilyName, record.Program)
 		{
 			Source = NotificationSourceKind.System,

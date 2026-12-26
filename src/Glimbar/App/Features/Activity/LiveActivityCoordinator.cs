@@ -91,7 +91,6 @@ internal sealed class LiveActivityCoordinator
 
 	internal void Tick(double nowSeconds, bool invalidated = false)
 	{
-		_audio.ObserveCallActivity(nowSeconds);
 		WarnMicrophoneInUse();
 		_backgroundServices.TickSystemServices(nowSeconds, invalidated);
 		bool maintenanceDue = _maintenance.Consume(nowSeconds, invalidated);

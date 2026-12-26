@@ -141,7 +141,7 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 		var settings = _settingsStore.Current;
 		bool requested = Interlocked.Exchange(ref _widgetVisibilityChanged, 0) != 0;
 		var previous = _desktopLayout.Items;
-		bool changed = _desktopLayout.Update(settings.DesktopWidgets, settings.TextWidgetText, settings.ClockStyle);
+		bool changed = _desktopLayout.Update(settings.SceneDesktopWidgets, settings.TextWidgetText, settings.ClockStyle);
 		_proxy.RefreshRelevance();
 		// RestoreDesktopWidgets resets the probe time when a replacement list already synced.
 		if (changed && _nextWidgetVisibilityCheckAt != 0 && _desktopLayout.InvalidateEdits(previous, _widgetLastRenderedAt))
@@ -302,7 +302,8 @@ internal sealed class DesktopWidgetCoordinator : IDisposable
 	private void RestoreDesktopWidgets()
 	{
 		_widgets.WidgetVisibilityChanged = RequestWidgetVisibilityCheck;
-		_widgets.SyncDesktopWidgets(_settingsStore.Current.DesktopWidgets,
+		var current = _settingsStore.Current;
+		_widgets.SyncDesktopWidgets(current.SceneDesktopWidgets,
 			widget =>
 			{
 				_placement.CommitPosition(widget);

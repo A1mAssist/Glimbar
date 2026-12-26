@@ -47,6 +47,7 @@ internal sealed class DesktopSnowCoordinator : IDisposable
 
 	internal bool ShouldRun()
 	{
+		if (_settingsStore.Current.ActiveScene == "presentation") return false;
 		var windows = _islandWindows;
 		if (windows.Count > 0 && LightGarlandPainter.IsChristmasTheme(windows[0].Renderer.Theme) && _settingsStore.Current.DesktopSnow)
 		{

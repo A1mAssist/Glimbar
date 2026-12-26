@@ -38,6 +38,7 @@ internal static class SurfaceSafetyGuard
 			bool resetAccent = previousAccent != null && previousAccent == settings.Accent;
 			AppSettings appSettings = settings with { };
 			appSettings.Surface = rollout.Surface;
+			appSettings.ScheduleAppearance = false;
 			appSettings.Accent = resetAccent ? ThemePalette.DefaultAccentKey : settings.Accent;
 			appSettings.Save();
 			return appSettings;

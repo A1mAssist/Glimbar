@@ -333,6 +333,8 @@ internal sealed class DisplayCoordinator
 		string monitorDevice = Win32NativeApi.GetMonitorDeviceName(window.Monitor);
 		RuleBehaviour? ruleBehaviour = ProcessRuleMatcher.Resolve(AppRuleSet, window.ForegroundWatcher,
 			monitorDevice);
+		if (_settings.ActiveScene == "presentation") ruleBehaviour = RuleBehaviour.Hide;
+		else if (_settings.SceneMode == "game") ruleBehaviour ??= RuleBehaviour.Game;
 		bool isFullscreen = occlusion == Occlusion.Fullscreen;
 		window.IsFullscreenOrGame = isFullscreen || ProcessRuleMatcher.ShouldHide(ruleBehaviour, window.ForegroundWatcher);
 		bool hasOverlayItems = OverlayStripMetrics.HasAnyItem(_settings.OverlayItems);

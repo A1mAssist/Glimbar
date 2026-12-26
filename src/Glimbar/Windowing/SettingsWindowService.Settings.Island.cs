@@ -206,6 +206,7 @@ internal sealed partial class SettingsWindowService
 				monitorRow, adjustScreen, screenLayout, positionRow, margin, height, horizontal));
 			island.Children.Add(CreateSectionHeading("Visibility"));
 			island.Children.Add(BuildSettingsSection(
+				BuildSceneSelector(),
 				minimalStrip, avoidWindowControls,
 				hiddenUntilHover, showMediaWhenHidden));
 			island.Children.Add(CreateSectionHeading("Hover & motion"));

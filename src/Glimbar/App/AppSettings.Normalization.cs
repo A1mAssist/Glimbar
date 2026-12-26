@@ -30,6 +30,10 @@ public sealed partial record AppSettings
 		return this with
 		{
 			Surface = Surface ?? defaults.Surface,
+			SceneMode = NormalizeScene(SceneMode),
+			DayStartHour = Math.Clamp(DayStartHour, 0, 11),
+			NightStartHour = Math.Clamp(NightStartHour, 12, 23),
+			ScheduleAppearance = ScheduleAppearance && DayAppearance is { Supported: true } && NightAppearance is { Supported: true },
 			Accent = Accent ?? defaults.Accent,
 			AccentCustom = AccentCustom ?? defaults.AccentCustom,
 			Motion = Motion ?? defaults.Motion,
