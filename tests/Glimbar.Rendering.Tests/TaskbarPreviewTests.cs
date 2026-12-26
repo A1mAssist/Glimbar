@@ -124,6 +124,27 @@ public sealed class TaskbarPreviewTests
 	}
 
 	[Fact]
+	public void MenuClockDoesNotShiftTargetsAndDropdownTracksItsOwnIconAcrossReflow()
+	{
+		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top };
+		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
+			new AppSettings { MacMenuBar = true, TaskbarClockSeconds = true }, new DateTime(2026, 12, 26, 13, 5, 11));
+		var first = renderer.BuildMenuBar(scene, 1440, 48, default);
+		scene.Now = scene.Now.AddSeconds(27);
+		var second = renderer.BuildMenuBar(scene, 1440, 48, default);
+		Assert.True(second.SameTargets(first));
+		var bluetooth = Assert.Single(first.Items, i => i.Action == MenuAction.Bluetooth);
+		var sound = Assert.Single(first.Items, i => i.Slot.Kind == TaskbarSlotKind.Quick && i.Slot.Index == (int)QuickPart.Volume);
+		scene.Quick = scene.Quick with { BluetoothOn = null, HasBattery = false };
+		var next = renderer.BuildMenuBar(scene, 1440, 48, new(520, 0, 920, 170));
+		Assert.False(next.SameTargets(second));
+		Assert.Null(next.FindOpener(bluetooth));
+		var moved = Assert.Single(next.Items, i => i.Slot.Kind == TaskbarSlotKind.Quick && i.Slot.Index == (int)QuickPart.Volume);
+		Assert.NotEqual(sound.Bounds, moved.Bounds);
+		Assert.Equal(moved.Bounds, next.FindOpener(sound));
+	}
+
+	[Fact]
 	public void MenuBarDistinguishesKeyboardsThatShareTheSameLanguage()
 	{
 		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top };

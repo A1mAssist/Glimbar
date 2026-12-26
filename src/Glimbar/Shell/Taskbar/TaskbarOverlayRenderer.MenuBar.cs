@@ -20,6 +20,26 @@ internal readonly record struct MenuBarItem(TaskbarSlot Slot, SKRect Bounds, str
 
 internal sealed record MenuBarLayout(SKRect Strip, List<MenuBarItem> Items)
 {
+	internal bool SameTargets(MenuBarLayout previous)
+	{
+		if (Items.Count != previous.Items.Count) return false;
+		for (int i = 0; i < Items.Count; i++)
+		{
+			var a = Items[i];
+			var b = previous.Items[i];
+			if (a.Slot != b.Slot || a.Action != b.Action || a.Bounds != b.Bounds || a.Label != b.Label) return false;
+		}
+		return true;
+	}
+
+	internal SKRect? FindOpener(MenuBarItem previous)
+	{
+		foreach (var item in Items)
+			if (item.Action == previous.Action && item.Slot.Kind == previous.Slot.Kind && item.Slot.Index == previous.Slot.Index)
+				return item.Bounds;
+		return null;
+	}
+
 	// Work area follows the compact silhouette, never an expanding panel or a transient HUD.
 	internal static float HeightForIsland(bool notch, float size, float gap, float barScale) =>
 		notch || gap * size < 36f * barScale
@@ -47,7 +67,7 @@ public sealed partial class TaskbarOverlayRenderer
 		string time = GetClockText(scene.Now, scene.ShowClockSeconds).Time;
 		var culture = CultureInfo.CurrentCulture;
 		string date = scene.Now.ToString(culture.TwoLetterISOLanguageName == "zh" ? "M月d日 ddd" : "ddd MMM d", culture);
-		float timeWidth = MathF.Ceiling(MeasureText(time, _initialFont)) + 18f;
+		float timeWidth = MathF.Ceiling(MeasureText(scene.ShowClockSeconds ? ClockSampleWithSeconds() : time, _initialFont)) + 18f;
 		float dateWidth = MathF.Ceiling(MeasureText(date, _labelFont)) + 10f;
 		float trayReserve = scene.Tray.Count > 0 ? TrayOverflowWidth : 0f;
 		float minStatus = timeWidth + 34f + trayReserve;

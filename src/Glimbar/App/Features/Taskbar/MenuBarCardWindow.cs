@@ -24,6 +24,7 @@ internal sealed class MenuBarCardWindow
 	private readonly System.Drawing.Rectangle _area;
 	private readonly double _dpi, _unit;
 	private readonly int _top, _inset;
+	private SKRectI _island;
 	private readonly nint _previousForeground = Win32NativeApi.GetForegroundWindow();
 	private nint _handle;
 	private int _origin;
@@ -61,6 +62,17 @@ internal sealed class MenuBarCardWindow
 
 	internal bool OnSameDisplay(SKRectI slot) => slot.Bottom == _top && _area.Contains(slot.MidX, slot.MidY);
 
+	internal void Reanchor(SKRectI? slot, NativeRect? island)
+	{
+		if (!Anchor.HasValue || View == null) return;
+		if (slot is not { } next || !OnSameDisplay(next)) { Dismiss(); return; }
+		var bounds = island is { } b && b.Bottom > _top ? new SKRectI(b.Left, b.Top, b.Right, b.Bottom) : default;
+		if (next == Anchor && bounds == _island) return;
+		Anchor = next;
+		_island = bounds;
+		Target(View.DesiredSize.Height);
+	}
+
 	internal void Show(SKRectI slot, ThemePalette theme, TrayCardView view, float animationSpeed)
 	{
 		_speed = animationSpeed > 0 ? animationSpeed : 1;
@@ -77,12 +89,17 @@ internal sealed class MenuBarCardWindow
 			else ReleaseView();
 			View = view;
 			_surface.Children.Insert(0, view);
-			Canvas.SetTop(view, _inset / _unit);
 			view.Measure(new Size(view.Width, double.PositiveInfinity));
 			view.SizeChanged += SizeChanged;
 		}
-		// Extend the host only if an icon farther to the left needs more room.
-		int left = Math.Max(_area.Left, Math.Min(slot.MidX - (int)Math.Ceiling(176 * _unit), _area.Right - (int)Math.Ceiling(352 * _unit) - _inset) - 2 * _inset);
+		Target(view.DesiredSize.Height);
+	}
+
+	private void EnsureHost(int x, int drop, int height)
+	{
+		double required = Math.Ceiling((drop + height + 3 * _inset) / _dpi);
+		if (required > _window.Height) _window.Height = required;
+		int left = Math.Max(_area.Left, x - 2 * _inset);
 		if (left < _origin)
 		{
 			_origin = left;
@@ -95,7 +112,6 @@ internal sealed class MenuBarCardWindow
 			}
 			Win32NativeApi.SetWindowPos(_handle, 0, left, _top, 0, 0, 21u);
 		}
-		Target(view.DesiredSize.Height);
 	}
 
 	private void ReleaseView(bool keepContent = false)
@@ -126,9 +142,23 @@ internal sealed class MenuBarCardWindow
 	{
 		if (View is not { } view || Anchor is not { } slot) return;
 		int width = (int)Math.Round(view.Width * _unit);
-		int left = TrayCardPolicy.Left(slot.MidX, width, _area.Left + _inset, _area.Right - _inset);
-		_motion.Open((left - _area.Left) / _unit, view.Width, height, (slot.MidX - _area.Left) / _unit, Snap);
+		int pixels = (int)Math.Ceiling(height * _unit);
+		if (Placement(_area, slot, _island, width, pixels, _inset) is not { } target) { Dismiss(); return; }
+		EnsureHost(target.Left, target.Drop, pixels);
+		_motion.Open((target.Left - _area.Left) / _unit, view.Width, height, (slot.MidX - _area.Left) / _unit, Snap, target.Drop / _unit);
 		Apply();
+	}
+
+	internal static (int Left, int Drop)? Placement(System.Drawing.Rectangle area, SKRectI slot, SKRectI island, int width, int height, int gap)
+	{
+		int left = TrayCardPolicy.Left(slot.MidX, width, area.Left + gap, area.Right - gap);
+		if (island.IsEmpty || island.Bottom <= slot.Bottom || island.Top >= slot.Bottom + height + 2 * gap ||
+			left >= island.Right + gap || left + width <= island.Left - gap) return (left, 0);
+		// Stay beside the island first. Only move down when neither the card nor its icon can fit alongside.
+		if (slot.MidX >= island.Right && island.Right + width + 2 * gap <= area.Right) return (island.Right + gap, 0);
+		if (slot.MidX <= island.Left && island.Left - width - 2 * gap >= area.Left) return (island.Left - gap - width, 0);
+		if (island.Bottom + height + 2 * gap <= area.Bottom) return (left, island.Bottom - slot.Bottom);
+		return null;
 	}
 
 	internal void Dismiss()
@@ -143,8 +173,10 @@ internal sealed class MenuBarCardWindow
 	{
 		if (View is not { } view) return;
 		double left = _motion.Left - (_origin - _area.Left) / _unit;
+		double top = _inset / _unit + _motion.Drop;
 		view.IsHitTestVisible = Anchor.HasValue && _motion.Reveal > 0;
 		Canvas.SetLeft(view, left);
+		Canvas.SetTop(view, top);
 		view.SetFrame(_motion.Width, _motion.Height, _motion.Reveal, _motion.Shift);
 		if (_outgoing != null)
 		{
@@ -152,6 +184,7 @@ internal sealed class MenuBarCardWindow
 			else
 			{
 				Canvas.SetLeft(_outgoing, left);
+				Canvas.SetTop(_outgoing, top);
 				_outgoing.SetFrame(_motion.Width, _motion.Height, _motion.OutgoingReveal, _motion.OutgoingShift);
 			}
 		}
@@ -204,7 +237,7 @@ internal sealed class MenuBarCardWindow
 			return;
 		}
 		if (!pressed || _window.IsMouseCaptureWithin || !Win32NativeApi.GetCursorPos(out var cursor) || slot.Contains(cursor.X, cursor.Y)) return;
-		double x = (cursor.X - _area.Left) / _unit - _motion.Left, y = (cursor.Y - _top - _inset) / _unit;
+		double x = (cursor.X - _area.Left) / _unit - _motion.Left, y = (cursor.Y - _top - _inset) / _unit - _motion.Drop;
 		if (x < 0 || y < 0 || x >= _motion.Width || y >= _motion.Height) Dismiss();
 	}
 }

@@ -93,7 +93,7 @@ internal sealed class MacMenuBarWindow : Window
 	}
 
 	internal bool Update(TaskbarScene scene, TaskbarOverlayController primary, float height, NativeRect? island,
-		float dt, bool reduceMotion, bool trayOpen, SKRectI? cardAnchor)
+		float dt, bool reduceMotion, bool trayOpen, ref SKRectI? cardAnchor)
 	{
 		var source = primary.TaskbarRenderer;
 		if (_scale != primary.RenderScale || _height != height)
@@ -114,24 +114,30 @@ internal sealed class MacMenuBarWindow : Window
 			_dirty = true;
 		}
 		_renderer.ReduceMotion = reduceMotion;
-		_dirty |= _renderer.FreshToast != source.FreshToast;
+		_dirty |= _renderer.FreshToast != source.FreshToast || _renderer.ToastCount != source.ToastCount;
 		_renderer.FreshToast = source.FreshToast;
 		SKRect exclusion = island is { } bounds ? new((bounds.Left - strip.Left) / _scale, (bounds.Top - strip.Top) / _scale,
 			(bounds.Right - strip.Left) / _scale, (bounds.Bottom - strip.Top) / _scale) : default;
-		bool changed = false;
+		bool trayChanged = false;
 		if (_layout == null || !ReferenceEquals(scene, _scene) || _island != exclusion || _renderer.ToastCount != source.ToastCount)
 		{
 			_renderer.ToastCount = source.ToastCount;
 			var next = _renderer.BuildMenuBar(scene, strip.Width / _scale, strip.Height / _scale, exclusion, _drag != null);
-			changed = _layout == null || !_layout.Items.SequenceEqual(next.Items);
-			bool trayChanged = _scene == null || !ReferenceEquals(_scene.Tray, scene.Tray) &&
+			bool changed = _layout == null || !next.SameTargets(_layout);
+			trayChanged = _layout == null || _scene == null || !ReferenceEquals(_scene.Tray, scene.Tray) &&
 				!_scene.Tray.Select(icon => icon.Id).SequenceEqual(scene.Tray.Select(icon => icon.Id));
+			if (changed)
+			{
+				if (cardAnchor is { } opener) cardAnchor = RemapOpener(opener, next);
+				var previous = TrayIconPlacements;
+				var arrow = TrayMoreBounds;
+				SyncTargets(next);
+				trayChanged |= arrow != TrayMoreBounds || !previous.SequenceEqual(TrayIconPlacements);
+			}
 			_dirty |= changed || !ReferenceEquals(scene, _scene);
 			_layout = next;
 			_scene = scene;
 			_island = exclusion;
-			if (changed) SyncTargets(next);
-			changed |= trayChanged;
 		}
 		var hover = Hover();
 		SKRect? target = hover?.Bounds;
@@ -144,7 +150,15 @@ internal sealed class MacMenuBarWindow : Window
 			PresentFrame(_layout, scene);
 			_dirty = false;
 		}
-		return changed;
+		return trayChanged;
+	}
+
+	private SKRectI? RemapOpener(SKRectI opener, MenuBarLayout next)
+	{
+		if (_layout == null) return null;
+		foreach (var item in _layout.Items)
+			if (ToScreen(item.Bounds) == opener && next.FindOpener(item) is { } moved) return ToScreen(moved);
+		return null;
 	}
 
 	private SKRectI ToScreen(SKRect r) => new(TrayHostBounds.Left + (int)MathF.Round(r.Left * _scale), TrayHostBounds.Top,

@@ -85,6 +85,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 	internal SKRectI? MenuBarAnchor => _menu?.Anchor;
 	internal bool MenuBarCardOpen => MenuBarAnchor.HasValue;
 	internal void CloseMenuBarCard() => _menu?.Dismiss();
+	internal void UpdateMenuBarAnchor(SKRectI? slot, NativeRect? island) => _menu?.Reanchor(slot, island);
 
 	private ThemePalette BarTheme => overlays.ActiveOverlay?.TaskbarRenderer.Theme ?? ThemePalette.Resolve(ThemePalette.DefaultSurfaceKey, ThemePalette.DefaultAccentKey);
 

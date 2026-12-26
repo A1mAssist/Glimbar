@@ -10,6 +10,7 @@ using Glimbar.Rendering;
 using Glimbar.Services;
 using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
+using SkiaSharp;
 using Xunit;
 
 namespace Glimbar.Tests;
@@ -17,6 +18,21 @@ namespace Glimbar.Tests;
 [Collection("Settings language")]
 public sealed class MenuBarCardTests
 {
+	[Fact]
+	public void DropdownMovesBesideExpandedIslandAndDropsBelowItWhenSpaceIsTight()
+	{
+		var area = new System.Drawing.Rectangle(-1440, -48, 1440, 900);
+		var slot = new SKRectI(-510, -48, -478, 0);
+		var island = new SKRectI(-920, -42, -520, 124);
+		Assert.Equal((-654, 0), MenuBarCardWindow.Placement(area, slot, default, 320, 300, 8));
+		Assert.Equal((-512, 0), MenuBarCardWindow.Placement(area, slot, island, 320, 300, 8));
+		Assert.Equal((-1248, 0), MenuBarCardWindow.Placement(area, new(-980, -48, -948, 0), island, 320, 300, 8));
+		area.Width = 1200;
+		Assert.Equal((-654, 124), MenuBarCardWindow.Placement(area, slot, island, 320, 300, 8));
+		area.Height = 470;
+		Assert.Null(MenuBarCardWindow.Placement(area, slot, island, 320, 300, 8));
+	}
+
 	[Fact]
 	public void CardRetargetsContinuouslyFromOpenerAndReturnsToLatestAnchor()
 	{
@@ -28,10 +44,12 @@ public sealed class MenuBarCardTests
 		Assert.InRange(spring.Height, 30, 275);
 		Assert.Equal(520, spring.Left + spring.Width / 2, 3);
 		var before = (spring.Left, spring.Width, spring.Height, spring.Reveal);
-		spring.Open(490, 352, 444, 802);
+		spring.Open(490, 352, 444, 802, drop: 124);
 		Assert.Equal(before, (spring.Left, spring.Width, spring.Height, spring.Reveal));
+		Assert.Equal(0, spring.Drop);
 		for (int i = 0; i < 60 && !spring.IsSettled; ++i) spring.Step(1 / 60f);
 		Assert.True(spring.IsSettled);
+		Assert.Equal(124, spring.Drop);
 		Assert.Equal((490d, 352d, 444d, 1d), (spring.Left, spring.Width, spring.Height, spring.Reveal));
 		spring.SwitchContent(false);
 		Assert.Equal(1, spring.OutgoingReveal);
@@ -47,6 +65,7 @@ public sealed class MenuBarCardTests
 		spring.Step(.045f);
 		Assert.InRange(spring.Height, 100, 420);
 		spring.Step(.5f);
+		Assert.Equal(0, spring.Drop);
 		Assert.Equal((802d, 0d, 0d, 0d), (spring.Left, spring.Width, spring.Height, spring.Reveal));
 		spring.Open(100, 320, 300, 260, reduceMotion: true);
 		Assert.True(spring.IsSettled);

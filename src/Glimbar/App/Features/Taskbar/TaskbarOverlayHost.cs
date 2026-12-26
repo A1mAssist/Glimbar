@@ -161,7 +161,10 @@ internal sealed class TaskbarOverlayHost : IDisposable
 			: 36f;
 		primary.TaskbarRenderer.ToastCount = Cards?.ToastCount ?? 0;
 		primary.TaskbarRenderer.FreshToast = Cards?.FreshToast ?? false;
-		if (_macMenuBar.Update(scene, primary, height, exclusion, dt, reduceMotion, _taskbarFlyouts.TrayFlyoutBar != null, Cards?.MenuBarAnchor))
+		var anchor = Cards?.MenuBarAnchor;
+		bool trayChanged = _macMenuBar.Update(scene, primary, height, exclusion, dt, reduceMotion, _taskbarFlyouts.TrayFlyoutBar != null, ref anchor);
+		Cards?.UpdateMenuBarAnchor(anchor, exclusion);
+		if (trayChanged)
 		{
 			ShellHost?.SetTrayPlacement(_macMenuBar.TrayHostBounds, IslandSide.Top);
 			ShellHost?.SetTrayIconPlacements(_tray.MenuBarTrayPlacements(_macMenuBar, scene));

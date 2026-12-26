@@ -168,9 +168,11 @@ public sealed partial class TaskbarOverlayRenderer
 		if (!seconds) return MathF.Max(VerticalClockWidth, MeasureTwoLineWidth(time, date));
 		// A proportional digit must not move every app once per second.
 		if (IsVertical) return 60f;
-		string sample = _clock.Format == "h:mm:ss tt" ? "00:00:00 " + now.ToString("tt", _clock.Culture) : "00:00:00";
-		return MathF.Max(VerticalClockWidth, MeasureTwoLineWidth(sample, date));
+		return MathF.Max(VerticalClockWidth, MeasureTwoLineWidth(ClockSampleWithSeconds(), date));
 	}
+
+	private string ClockSampleWithSeconds() => _clock.Format == "h:mm:ss tt"
+		? "00:00:00 " + _clock.Now.ToString("tt", _clock.Culture) : "00:00:00";
 
 	private void DrawClock(SKCanvas canvas, SKRect bounds, DateTime now, bool showSeconds, float magnification = 1f)
 	{
