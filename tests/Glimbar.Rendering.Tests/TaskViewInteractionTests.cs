@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using Glimbar.App;
 using Glimbar.App.Features.AltTab;
@@ -336,6 +337,62 @@ public sealed class TaskViewInteractionTests
 			Assert.False(header.CanMove);
 			window.Prune();
 			Assert.Empty(canvas.Children);
+		}
+		finally { window.Close(); }
+	});
+
+	[Theory]
+	[InlineData(1280, 800, true)]
+	[InlineData(640, 720, false)]
+	public void SingleDesktopStillOffersLayoutsAndCrossDisplayDropsWithoutRebuildingOtherTiles(int width, int height, bool saved) => OnSta(() =>
+	{
+		var settings = new AppSettings { ReduceMotion = true, WindowWorkspace = saved ? [new(10, 20, 30, "Display", 96, 20, 30, 800, 600, false, false)] : [] };
+		var controls = TaskViewWindow.CreateControls(warm: false);
+		controls.Theme.ApplyThemeSettings(settings);
+		using var session = new TaskViewSession(controls, settings, () => { });
+		var window = new TaskViewWindow(controls, session, true);
+		try
+		{
+			var display = new Size(width, height);
+			var bounds = new NativeRect { Left = -width, Bottom = height };
+			TaskViewSource source = new(0, 0, "Report", new Rect(-width + 30, 20, 800, 480), false, false);
+			var other = source with { Title = "Notes" };
+			OverviewDesktop[] desktops = [new(Guid.NewGuid(), "Desktop 1", true)];
+			var root = (Grid)window.Content;
+			window.Content = null;
+			window.Populate(bounds, 1, desktops, [source, other]);
+			window.Draw(1, null);
+			root.Measure(display);
+			root.Arrange(new Rect(display));
+			root.UpdateLayout();
+			var header = Assert.Single(root.Children.OfType<TaskViewDesktopBar>());
+			Assert.False(header.CanMove);
+			var buttons = header.Children.OfType<StackPanel>().SelectMany(p => p.Children.OfType<Button>());
+			Button Named(string label) => Assert.Single(buttons, b => AutomationProperties.GetName(b) == GlimbarLocalization.Translate(label));
+			Assert.True(Named("Save workspace").IsEnabled);
+			Assert.Equal(saved, Named("Restore workspace").IsEnabled);
+			var canvas = Assert.Single(root.Children.OfType<Canvas>());
+			var original = Assert.Single(canvas.Children.OfType<TaskViewTile>(), t => t.Source.Title == source.Title);
+			var target = original.Target;
+			var footer = Assert.Single(root.Children.OfType<StackPanel>());
+			Assert.InRange(footer.ActualWidth, 1, width);
+			var layout = Assert.IsType<TaskViewSnapBar>(Assert.Single(footer.Children.OfType<Viewbox>()).Child);
+			var left = layout.TranslatePoint(new Point(12, 20), canvas);
+			Assert.Equal("Left half", window.PreviewDropTarget(source, left, false)?.Zone?.Label);
+			Assert.Equal("Right half", window.PreviewDropTarget(source, new(width - 1, height / 2), true)?.Zone?.Label);
+			Assert.Equal("Top left quarter", window.PreviewDropTarget(source, new(1, 10), false)?.Zone?.Label);
+			Assert.Equal(3, canvas.Children.Count);
+			var middle = new Point(width / 2, height / 2);
+			Assert.Null(window.PreviewDropTarget(source, middle, false));
+			root.UpdateLayout();
+			Assert.True(window.PreviewDropTarget(source, new Point(middle.X + 20, middle.Y), true) is { Zone: null, Desktop: null });
+			Assert.True(canvas.IsArrangeValid);
+			Assert.Equal(3, canvas.Children.Count);
+			window.ClearDrop();
+			Assert.Equal(2, canvas.Children.Count);
+			window.Populate(bounds, 1, desktops, [source]);
+			Assert.Same(original, Assert.Single(canvas.Children.OfType<TaskViewTile>()));
+			Assert.NotEqual(target, original.Target);
 		}
 		finally { window.Close(); }
 	});

@@ -55,6 +55,13 @@ internal static class TaskViewLayout
 	internal static Rect Tween(Rect start, Rect end, double progress) => new(
 		start.X + (end.X - start.X) * progress, start.Y + (end.Y - start.Y) * progress,
 		start.Width + (end.Width - start.Width) * progress, start.Height + (end.Height - start.Height) * progress);
+	// Mouse capture stays on the origin HWND. Only physical pixels are shared between displays.
+	internal static Point ScreenPoint(Point local, NativeRect bounds, double scale) =>
+		new(bounds.Left + Math.Round(local.X * scale), bounds.Top + Math.Round(local.Y * scale));
+
+	internal static Point? LocalPoint(Point screen, NativeRect bounds, double scale) =>
+		bounds.ContainsPoint((int)screen.X, (int)screen.Y)
+			? new Point((screen.X - bounds.Left) / scale, (screen.Y - bounds.Top) / scale) : null;
 
 	internal static NativeRect ToPixels(Rect frame, double scale) => new()
 	{

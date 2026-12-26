@@ -13,7 +13,8 @@ namespace Glimbar.App.Features.Taskbar;
 
 // Input registration, desktop COM objects and overview windows live on the same dispatcher.
 internal sealed class TaskViewCoordinator(TaskbarInputCoordinator input,
-	AltTabRingCoordinator ring, Action launchpad, Action<Action> postToMain, Action<bool> reportTouchpadFailure) : IDisposable
+	AltTabRingCoordinator ring, Action launchpad, Action<Action> postToMain, Action<bool> reportTouchpadFailure,
+	Action<Func<AppSettings, AppSettings>> queueSettingsEdit) : IDisposable
 {
 	private volatile AppSettings? _settings;
 	private volatile bool _disposed;
@@ -30,6 +31,8 @@ internal sealed class TaskViewCoordinator(TaskbarInputCoordinator input,
 	internal void ApplySettings(AppSettings settings, AppSettings? previous)
 	{
 		_settings = settings;
+		if (_view is { } open && !ReferenceEquals(previous?.WindowWorkspace, settings.WindowWorkspace))
+			UiDispatcher.Post(() => open.UpdateWorkspace(settings.WindowWorkspace));
 		if (!_warmupQueued && UsesOverview(settings))
 		{
 			_warmupQueued = true;
@@ -105,7 +108,7 @@ internal sealed class TaskViewCoordinator(TaskbarInputCoordinator input,
 		try
 		{
 			_controls ??= TaskViewWindow.CreateControls(warm: false);
-			_view = new TaskViewSession(_controls, settings, () => _view = null);
+			_view = new TaskViewSession(_controls, settings, () => _view = null, queueSettingsEdit);
 			if (_view.Present(preview, requested)) return true;
 		}
 		catch (Exception ex) { AppLogger.Log("Task view: could not open the overview: " + ex.Message); }

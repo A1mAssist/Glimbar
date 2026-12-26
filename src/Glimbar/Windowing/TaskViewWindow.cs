@@ -16,7 +16,7 @@ using static Glimbar.Windowing.GlimbarLocalization;
 
 namespace Glimbar.Windowing;
 
-internal sealed class TaskViewWindow : Window
+internal sealed partial class TaskViewWindow : Window
 {
 	private readonly TaskViewSession _session;
 	private readonly WindowControlFactory _controls;
@@ -27,7 +27,10 @@ internal sealed class TaskViewWindow : Window
 		VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false };
 	private readonly StackPanel _pager = new() { HorizontalAlignment = HorizontalAlignment.Center,
 		VerticalAlignment = VerticalAlignment.Bottom, Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
-	private readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 13, Margin = new Thickness(10, 0, 10, 0) };
+	private readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 13,
+		TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 40, Margin = new Thickness(14, 0, 8, 0) };
+	private readonly TextBlock _pageText = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 13, Margin = new Thickness(5, 0, 5, 0) };
+	private TaskViewSnapBar? _snap;
 	private readonly TranslateTransform _slide = new();
 	private readonly List<TaskViewTile> _tiles = [];
 	private readonly List<TaskViewSource> _sources = [];
@@ -42,7 +45,8 @@ internal sealed class TaskViewWindow : Window
 	private int _iconDeliveryPending;
 	private TaskViewTile? _press;
 	private Point _down;
-	private Point? _drag;
+	private bool _draggingTile;
+	private TaskViewTile? _ghost;
 	private long _lastFrame;
 	private bool _hovering;
 	private int Capacity => TaskViewLayout.Capacity(_size);
@@ -99,8 +103,9 @@ internal sealed class TaskViewWindow : Window
 		_header = new TaskViewDesktopBar(controls, session, _buttonTemplate) { RenderTransform = _slide };
 		_back = PageButton(GlimbarIcon.ChevronLeft, -1);
 		_next = PageButton(GlimbarIcon.ChevronRight, 1);
-		_pager.Children.Add(_back);
 		_pager.Children.Add(_status);
+		_pager.Children.Add(_back);
+		_pager.Children.Add(_pageText);
 		_pager.Children.Add(_next);
 		root.Children.Add(_canvas);
 		root.Children.Add(_empty);
@@ -109,7 +114,7 @@ internal sealed class TaskViewWindow : Window
 		Content = root;
 		_canvas.MouseLeftButtonDown += (_, e) => { if (e.OriginalSource == _canvas) session.Choose(null); };
 		PreviewKeyDown += KeyPressed;
-		MouseWheel += (_, e) => { if (!_header.IsMouseOver) ChangePage(Math.Sign(-e.Delta)); };
+		MouseWheel += (_, e) => { if (!_header.IsMouseOver && _ghost == null) ChangePage(Math.Sign(-e.Delta)); };
 		PreviewMouseMove += Drag;
 		PreviewMouseLeftButtonUp += Release;
 		LostMouseCapture += (_, _) => { if (_press?.IsMouseCaptured == false) StopDrag(); };
@@ -138,11 +143,13 @@ internal sealed class TaskViewWindow : Window
 		return true;
 	}
 
-	internal void RefreshWindows(IReadOnlyList<OverviewDesktop> desktops, IReadOnlyList<TaskViewSource> windows)
+	internal void RefreshWindows(IReadOnlyList<OverviewDesktop>? desktops, IReadOnlyList<TaskViewSource> windows)
 	{
 		nint handle = Win32NativeApi.MonitorFromInfo(_monitor);
 		double scale = Math.Max(1, Win32NativeApi.GetDpiForWindow(_hwnd) / 96d);
-		Populate(_monitor.Bounds, scale, desktops, windows.Where(w => Win32NativeApi.MonitorFromWindow(w.Handle, 2) == handle).ToArray());
+		var feedback = _status.Text;
+		Populate(_monitor.Bounds, scale, desktops, windows.Where(w => w.Monitor == handle).ToArray());
+		if (desktops == null) _status.Text = feedback;
 	}
 
 	private nint WatchDisplay(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
@@ -151,8 +158,9 @@ internal sealed class TaskViewWindow : Window
 		return 0;
 	}
 
-	internal void Populate(NativeRect bounds, double scale, IReadOnlyList<OverviewDesktop> desktops, IReadOnlyList<TaskViewSource> sources)
+	internal void Populate(NativeRect bounds, double scale, IReadOnlyList<OverviewDesktop>? desktops, IReadOnlyList<TaskViewSource> sources)
 	{
+		_monitor.Bounds = bounds;
 		_scale = scale;
 		_size = new Size(bounds.Width / scale, bounds.Height / scale);
 		_sources.Clear();
@@ -169,7 +177,7 @@ internal sealed class TaskViewWindow : Window
 			_sources.Add(source with { Frame = rect });
 		}
 		_page = Math.Min(_page, Pages - 1);
-		_header.SetDesktops(desktops);
+		if (desktops != null) _header.SetDesktops(desktops);
 		BuildPage();
 	}
 
@@ -181,14 +189,19 @@ internal sealed class TaskViewWindow : Window
 
 	private void RefreshPager()
 	{
-		_back.Visibility = _next.Visibility = Pages > 1 ? Visibility.Visible : Visibility.Collapsed;
+		_back.Visibility = _next.Visibility = _pageText.Visibility = Pages > 1 ? Visibility.Visible : Visibility.Collapsed;
 		_back.IsEnabled = _page > 0;
 		_next.IsEnabled = _page + 1 < Pages;
 		_back.Opacity = _back.IsEnabled ? 1 : 0.4;
 		_next.Opacity = _next.IsEnabled ? 1 : 0.4;
-		_status.Text = Pages > 1 ? $"{_page + 1}  /  {Pages}" : _header.CanMove && _sources.Count != 0
-			? Translate("Drag a window to another desktop") : "";
+		_pageText.Text = $"{_page + 1}  /  {Pages}";
+		_status.Width = Math.Clamp(_size.Width - (Pages > 1 ? 588 : 450), 120, 330);
+		_status.Text = Translate(_status.Width < 240 ? "Drag to a zone" : "Drag a window to a zone, display or desktop. Click a zone to place the selected window.");
 	}
+
+	internal void RefreshWorkspace() => _header.RefreshWorkspace();
+
+	internal void Report(string message) => _status.Text = message;
 
 	internal void ShowError() => _status.Text = Translate("Windows couldn't complete that desktop action.");
 
@@ -196,7 +209,8 @@ internal sealed class TaskViewWindow : Window
 	{
 		if (_press != null) return;
 		bool changed = _sources.RemoveAll(w => w.Handle == removed || !w.Alive) != 0;
-		for (int i = 0; i < _sources.Count; i++)
+		int first = _page * Capacity, end = Math.Min(_sources.Count, first + Capacity);
+		for (int i = first; i < end; i++)
 		{
 			var item = _sources[i];
 			bool preview = TaskViewSource.CanPreview(item.Handle);
@@ -220,7 +234,11 @@ internal sealed class TaskViewWindow : Window
 
 	private void BuildPage()
 	{
-		ClearTiles();
+		StopDrag();
+		StopHover();
+		// A close or a placement often changes one window. Keep unaffected DWM sessions and icon reads.
+		var previous = _tiles.ToDictionary(t => t.Source);
+		_tiles.Clear();
 		int first = _page * Capacity;
 		var frames = new Rect[Math.Min(Capacity, _sources.Count - first)];
 		for (int i = 0; i < frames.Length; i++) frames[i] = _sources[first + i].Frame;
@@ -229,18 +247,34 @@ internal sealed class TaskViewWindow : Window
 		for (int i = 0; i < frames.Length; i++)
 		{
 			var item = _sources[first + i];
+			if (previous.Remove(item, out var existing))
+			{
+				existing.Retarget(placement[i]);
+				_tiles.Add(existing);
+				continue;
+			}
 			var tile = new TaskViewTile(_controls, item, placement[i], _reduce, _hitTemplate, _buttonTemplate,
 				() => _session.Choose(item), Hover);
 			tile.PreviewMouseLeftButtonDown += (_, args) =>
 			{
-				if (!_header.CanMove || tile.IsCloseTarget || !tile.CaptureMouse()) return;
+				if (tile.IsCloseTarget || !tile.CaptureMouse()) return;
 				args.Handled = true;
 				_press = tile;
 				_down = args.GetPosition(_canvas);
 			};
 			_tiles.Add(tile);
 		}
-		for (int i = _tiles.Count - 1; i >= 0; i--) _canvas.Children.Add(_tiles[i]);
+		foreach (var old in previous.Values)
+		{
+			_canvas.Children.Remove(old);
+			old.Dispose();
+		}
+		for (int i = _tiles.Count - 1; i >= 0; i--)
+		{
+			var tile = _tiles[i];
+			if (tile.Parent == null) _canvas.Children.Add(tile);
+			Panel.SetZIndex(tile, -i);
+		}
 		Select(Math.Min(_selected, _tiles.Count - 1));
 		RefreshPager();
 		Draw(_progress, null);
@@ -265,6 +299,7 @@ internal sealed class TaskViewWindow : Window
 	private void ClearTiles()
 	{
 		StopDrag();
+		ClearDrop();
 		StopHover();
 		foreach (var tile in _tiles) tile.Dispose();
 		_tiles.Clear();
@@ -326,22 +361,22 @@ internal sealed class TaskViewWindow : Window
 		if (_press == null) return;
 		if (e.LeftButton != MouseButtonState.Pressed) { StopDrag(); return; }
 		Point point = e.GetPosition(_canvas);
-		if (_drag == null && (point - _down).Length < 7) return;
-		_drag = point;
-		_header.DropTarget(e.GetPosition(_header));
-		Draw(_progress, null);
+		if (!_draggingTile && (point - _down).Length < 7) return;
+		_draggingTile = true;
+		_session.DragOver(this, _press.Source, TaskViewLayout.ScreenPoint(point, _monitor.Bounds, _scale));
 	}
 
 	private void Release(object sender, MouseButtonEventArgs e)
 	{
 		if (_press == null) return;
 		var source = _press.Source;
-		bool click = _drag == null && new Rect(_press.RenderSize).Contains(e.GetPosition(_press));
-		var target = _drag == null ? null : _header.DropTarget(e.GetPosition(_header));
+		bool click = !_draggingTile && new Rect(_press.RenderSize).Contains(e.GetPosition(_press));
+		var target = _draggingTile ? _session.DragOver(this, source,
+			TaskViewLayout.ScreenPoint(e.GetPosition(_canvas), _monitor.Bounds, _scale)) : null;
 		e.Handled = true;
 		StopDrag();
 		if (click) _session.Choose(source);
-		else if (target is Guid id) _session.Move(source, id);
+		else if (target is { } drop) _session.Drop(source, drop);
 	}
 
 	private void StopDrag()
@@ -349,15 +384,20 @@ internal sealed class TaskViewWindow : Window
 		var tile = _press;
 		_press = null;
 		tile?.ReleaseMouseCapture();
-		if (_drag == null) return;
-		_drag = null;
-		_header.DropTarget(null);
-		Draw(_progress, null);
+		if (!_draggingTile) return;
+		_draggingTile = false;
+		_session.ClearDrop();
+	}
+
+	internal bool CheckPress()
+	{
+		if (_press != null && !_press.Source.Alive) StopDrag();
+		return _press != null;
 	}
 
 	private void Hover(TaskViewTile tile)
 	{
-		if (_progress != 1 || _drag != null || !_tiles.Contains(tile)) return;
+		if (_progress != 1 || _draggingTile || !_tiles.Contains(tile)) return;
 		if (tile.IsMouseOver) Select(_tiles.IndexOf(tile));
 		if (!_hovering && !_reduce)
 		{
@@ -380,11 +420,20 @@ internal sealed class TaskViewWindow : Window
 
 	internal bool Draw(double progress, TaskViewSource? chosen)
 	{
-		_progress = progress;
-		_header.IsHitTestVisible = _canvas.IsHitTestVisible = progress == 1;
-		_slide.Y = -(1 - progress) * TaskViewLayout.Header;
-		_empty.Visibility = _tiles.Count == 0 && progress > 0.8 ? Visibility.Visible : Visibility.Hidden;
-		_pager.Visibility = progress == 1 ? Visibility.Visible : Visibility.Hidden;
+		if (_press != null && progress != 1) StopDrag();
+		if (_progress != progress || _lastFrame == 0)
+		{
+			if (_lastFrame == 0 || (_progress == 1) != (progress == 1))
+			{
+				_header.IsHitTestVisible = _canvas.IsHitTestVisible = progress == 1;
+				_pager.Visibility = progress == 1 ? Visibility.Visible : Visibility.Hidden;
+			}
+			_slide.Y = -(1 - progress) * TaskViewLayout.Header;
+			_progress = progress;
+		}
+		if (_tiles.Count == 0 || _empty.Visibility == Visibility.Visible)
+			_empty.Visibility = _tiles.Count == 0 && progress > 0.8 ? Visibility.Visible : Visibility.Hidden;
+		if (_snap == null && progress > 0.8) PrepareSnapBar();
 		long now = Stopwatch.GetTimestamp();
 		double elapsed = Math.Min(0.033, Stopwatch.GetElapsedTime(_lastFrame, now).TotalSeconds);
 		_lastFrame = now;
@@ -399,7 +448,7 @@ internal sealed class TaskViewWindow : Window
 		{
 			var tile = _tiles[i];
 			double amount = chosen == tile.Source ? progress * progress : progress;
-			again |= tile.Draw(_hwnd, _scale, amount, elapsed, _press == tile ? _drag : null);
+			again |= tile.Draw(_hwnd, _scale, amount, elapsed);
 		}
 		return again;
 	}

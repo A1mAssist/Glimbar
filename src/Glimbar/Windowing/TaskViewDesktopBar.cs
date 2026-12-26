@@ -21,6 +21,7 @@ internal sealed class TaskViewDesktopBar : Grid
 	private readonly StackPanel _strip = new() { Orientation = Orientation.Horizontal };
 	private readonly Button _add;
 	private readonly Button _native;
+	private readonly Button _restore;
 	private Border? _drop;
 	private TextBox? _editor;
 	private ThemeService Theme => _controls.Theme;
@@ -62,11 +63,41 @@ internal sealed class TaskViewDesktopBar : Grid
 		SetColumn(group, 1);
 		Children.Add(group);
 		var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+		var save = WorkspaceButton(GlimbarIcon.Bookmark, "Save workspace",
+			"Replace the saved workspace with the window positions and sizes on this desktop, across all displays.", session.SaveWorkspace);
+		_restore = WorkspaceButton(GlimbarIcon.Refresh, "Restore workspace",
+			"Restore windows still open on this desktop. Closed apps won't reopen.", session.RestoreWorkspace);
+		right.Children.Add(save);
+		right.Children.Add(_restore);
+		RefreshWorkspace();
 		_native = Icon(GlimbarIcon.ExternalLink, "Windows task view", session.Native);
 		right.Children.Add(_native);
 		right.Children.Add(Icon(GlimbarIcon.CloseLarge, "Close", () => session.Choose(null)));
 		SetColumn(right, 2);
 		Children.Add(right);
+	}
+
+	private Button WorkspaceButton(GlimbarIcon icon, string label, string hint, Action click)
+	{
+		var button = Icon(icon, label, click);
+		var text = new TextBlock { Text = Translate(label), Foreground = Theme.PrimaryTextBrush, FontSize = 13,
+			VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 0), Visibility = Visibility.Collapsed };
+		var glyph = (UIElement)button.Content;
+		var group = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(7, 0, 7, 0) };
+		button.Content = group;
+		group.Children.Add(glyph);
+		group.Children.Add(text);
+		button.Width = double.NaN;
+		button.ToolTip = Translate(label) + " · " + Translate(hint);
+		ToolTipService.SetShowOnDisabled(button, true);
+		SizeChanged += (_, _) => text.Visibility = ActualWidth >= 1024 ? Visibility.Visible : Visibility.Collapsed;
+		return button;
+	}
+
+	internal void RefreshWorkspace()
+	{
+		_restore.IsEnabled = _session.HasWorkspace;
+		_restore.Opacity = _restore.IsEnabled ? 1 : 0.45;
 	}
 
 	private Button Icon(GlimbarIcon icon, string text, Action click)
@@ -148,6 +179,7 @@ internal sealed class TaskViewDesktopBar : Grid
 
 	internal Guid? DropTarget(Point? point)
 	{
+		if (point == null && _drop == null) return null;
 		var viewport = new Rect(_scroll.TranslatePoint(default, this), _scroll.RenderSize);
 		if (point is { } cursor && viewport.Contains(cursor) && _scroll.ScrollableWidth > 0)
 		{

@@ -18,6 +18,8 @@ namespace Glimbar.Windowing;
 
 internal sealed record TaskViewSource(nint Handle, uint Pid, string Title, Rect Frame, bool Minimized, bool Preview)
 {
+	internal nint Monitor { get; init; }
+
 	internal bool Alive => Handle != 0 && Win32NativeApi.GetWindowThreadProcessId(Handle, out uint pid) != 0
 		&& pid == Pid && Win32NativeApi.IsWindowVisible(Handle) && !WindowControlBounds.IsCloaked(Handle);
 
@@ -37,7 +39,8 @@ internal sealed record TaskViewSource(nint Handle, uint Pid, string Title, Rect 
 			bool minimized = Win32NativeApi.IsIconic(hwnd);
 			var frame = MonitorWorkAreaQuery.GetPeekBounds(hwnd, minimized, 0, 0);
 			if (frame.Width < 2 || frame.Height < 2) return true;
-			windows.Add(new(hwnd, pid, facts.Title, new Rect(frame.Left, frame.Top, frame.Width, frame.Height), minimized, CanPreview(hwnd)));
+			windows.Add(new(hwnd, pid, facts.Title, new Rect(frame.Left, frame.Top, frame.Width, frame.Height), minimized, CanPreview(hwnd))
+				{ Monitor = Win32NativeApi.MonitorFromWindow(hwnd, 2) });
 			return true;
 		}, 0);
 		// Don't make reentrant shell calls inside EnumWindows.
@@ -46,7 +49,8 @@ internal sealed record TaskViewSource(nint Handle, uint Pid, string Title, Rect 
 	}
 }
 
-internal sealed class TaskViewSession(WindowControlFactory controls, AppSettings settings, Action ended) : IDisposable
+internal sealed partial class TaskViewSession(WindowControlFactory controls, AppSettings settings, Action ended,
+	Action<Func<AppSettings, AppSettings>>? queueSettingsEdit = null) : IDisposable
 {
 	private readonly OverviewDesktopService _desktops = new();
 	private readonly List<TaskViewWindow> _screens = [];
@@ -109,6 +113,15 @@ internal sealed class TaskViewSession(WindowControlFactory controls, AppSettings
 	{
 		if (CaptureExclusionState.IsScreenshotActive()) { Dispose(); return; }
 		if (_dragging || _progress < 1) return;
+		foreach (var screen in _screens) if (screen.CheckPress()) return;
+		if (_placementPending)
+		{
+			// Async placements run on the target apps' threads. Read back once on the existing prune tick.
+			_placementPending = false;
+			var sources = TaskViewSource.Collect(_desktops);
+			foreach (var screen in _screens) screen.RefreshWindows(null, sources);
+			return;
+		}
 		foreach (var screen in _screens) screen.Prune();
 	}
 
@@ -156,7 +169,7 @@ internal sealed class TaskViewSession(WindowControlFactory controls, AppSettings
 			_chosen = null;
 			WantsOpen = !closing;
 			_target = DragProgress(_start, closing, gesture.Progress);
-			if (!_reduce) RequestFrame();
+			if (!_reduce && _target != _progress) RequestFrame();
 		}
 		else if (gesture.Phase == TouchpadPhase.Commit) Settle(!closing, commitDrag: true);
 		else Settle(closing);
@@ -277,6 +290,7 @@ internal sealed class TaskViewSession(WindowControlFactory controls, AppSettings
 	{
 		if (_disposed) return;
 		_disposed = true;
+		ClearDrop();
 		StopFrames();
 		_watch.Stop();
 		_watch.Tick -= CheckWindows;

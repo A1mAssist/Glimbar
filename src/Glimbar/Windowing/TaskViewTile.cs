@@ -19,6 +19,7 @@ internal sealed class TaskViewTile : Grid, IDisposable
 {
 	private const double FrameInset = 4, CaptionInset = 29;
 	private readonly DwmThumbnailSession _thumbnail = new();
+	private readonly TranslateTransform _position = new();
 	private readonly Border _frame;
 	private readonly Grid _caption;
 	private readonly ControlTemplate _buttonTemplate;
@@ -29,10 +30,18 @@ internal sealed class TaskViewTile : Grid, IDisposable
 	private readonly bool _reduce;
 	private volatile bool _disposed;
 	private bool _selected;
+	private bool _iconRequested;
 	private double _zoom;
 	private Rect _lastFrame = Rect.Empty;
 	internal TaskViewSource Source { get; }
-	internal Rect Target { get; }
+	internal Rect Target { get; private set; }
+
+	internal void Retarget(Rect target)
+	{
+		if (Target == target) return;
+		Target = target;
+		if (_captionGroup != null) _captionGroup.MaxWidth = Math.Max(0, target.Width + 2 * (FrameInset - CaptionInset));
+	}
 
 	internal TaskViewTile(WindowControlFactory controls, TaskViewSource source, Rect target, bool reduce,
 		ControlTemplate hitTemplate, ControlTemplate buttonTemplate, Action choose, Action<TaskViewTile> hover)
@@ -43,6 +52,7 @@ internal sealed class TaskViewTile : Grid, IDisposable
 		_buttonTemplate = buttonTemplate;
 		var theme = controls.Theme;
 		_reduce = reduce;
+		RenderTransform = _position;
 		Background = Brushes.Transparent;
 		Cursor = Cursors.Hand;
 		_frame = new Border { BorderThickness = new Thickness(2), BorderBrush = theme.ControlBorderBrush,
@@ -97,8 +107,12 @@ internal sealed class TaskViewTile : Grid, IDisposable
 		if (Source.Alive) Win32NativeApi.PostMessage(Source.Handle, 0x0112, 0xF060, 0);
 	}
 
-	internal void QueueIconRead(Action ready) => ThreadPool.QueueUserWorkItem(
-		static item => item.Tile.ReadIcon(item.Ready), (Tile: this, Ready: ready), preferLocal: false);
+	internal void QueueIconRead(Action ready)
+	{
+		if (_iconRequested) return;
+		_iconRequested = true;
+		ThreadPool.QueueUserWorkItem(static item => item.Tile.ReadIcon(item.Ready), (Tile: this, Ready: ready), preferLocal: false);
+	}
 
 	private void ReadIcon(Action ready)
 	{
@@ -151,7 +165,7 @@ internal sealed class TaskViewTile : Grid, IDisposable
 		double zoom = !_reduce && _selected && IsMouseOver && progress == 1 ? 1 : 0;
 		_zoom += (zoom - _zoom) * (1 - Math.Exp(-elapsed * 30));
 		if (Math.Abs(_zoom - zoom) < 0.01) _zoom = zoom;
-		var frame = TaskViewLayout.Tween(Source.Frame, Target, progress);
+		var frame = progress == 1 ? Target : TaskViewLayout.Tween(Source.Frame, Target, progress);
 		if (drag is { } cursor)
 		{
 			double ratio = Math.Min(1, 168 / Math.Max(frame.Width, frame.Height));
@@ -173,13 +187,17 @@ internal sealed class TaskViewTile : Grid, IDisposable
 		}
 		else if (_caption.Visibility == Visibility.Visible) _caption.Visibility = Visibility.Collapsed;
 		if (_lastFrame == frame && !(_thumbnail.LastAttemptFailed && Source.Preview)) return zoom != _zoom;
-		_lastFrame = frame;
-		Canvas.SetLeft(this, frame.X - FrameInset);
-		Canvas.SetTop(this, frame.Y - FrameInset);
-		Width = frame.Width + FrameInset * 2;
-		_frame.Height = frame.Height + FrameInset * 2;
-		Height = _frame.Height + TaskViewLayout.Caption;
 		var bounds = TaskViewLayout.ToPixels(frame, scale);
+		// A drag moves one image. Canvas.Left/Top would arrange every tile on each pointer event.
+		_position.X = bounds.Left / scale - FrameInset;
+		_position.Y = bounds.Top / scale - FrameInset;
+		if (_lastFrame.Size != frame.Size)
+		{
+			Width = frame.Width + FrameInset * 2;
+			_frame.Height = frame.Height + FrameInset * 2;
+			Height = _frame.Height + TaskViewLayout.Caption;
+		}
+		_lastFrame = frame;
 		bool live = host != 0 && Source.Preview && bounds.Width > 0 && bounds.Height > 0 &&
 			(_thumbnail.IsRegistered() || (Source.Alive && TaskViewSource.CanPreview(Source.Handle))) &&
 			_thumbnail.TryUpdateThumbnail(host, Source.Handle, bounds, 255, Source.Minimized);

@@ -498,7 +498,7 @@ internal sealed class IslandRuntimeComposition
       WindowServices.ApplicationPicker,
       _islandWindows);
 		_taskView = new TaskViewCoordinator(taskbarInput, altTabRing,
-			_start.ToggleLaunchpad, PostToMainThread, WindowServices.Settings.ReportTouchpadFailure);
+			_start.ToggleLaunchpad, PostToMainThread, WindowServices.Settings.ReportTouchpadFailure, _settingsCoordinator.QueueSettingsEdit);
 		_hotkeys = new HotkeyCoordinator(
 			_start,
 			_media,
