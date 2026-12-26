@@ -30,7 +30,7 @@ internal sealed partial class TrayCardCoordinator
 	private void AttachPlacement(W w, StackPanel body, TaskbarOverlayController? bar, SKRectI slot, int desiredHeight, bool topAnchored = false)
 	{
 		var area = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(slot.MidX, slot.MidY)).Bounds;
-		if (bar != null)
+		if (!topAnchored && bar != null)
 		{
 			var bounds = bar.MonitorBounds;
 			area = System.Drawing.Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
@@ -40,7 +40,7 @@ internal sealed partial class TrayCardCoordinator
 		int boundary = topAnchored ? slot.Bottom : Math.Min(slot.Top, strip.Top);
 		if (!topAnchored && (boundary < area.Top + 100 || boundary > area.Bottom))
 			boundary = slot.Top;
-		int maxHeight = topAnchored ? area.Bottom - boundary - 6 : boundary - area.Top - 6;
+		int inset = 0;
 		void Place()
 		{
 			if (_trayCard != w || !w.IsVisible)
@@ -51,8 +51,8 @@ internal sealed partial class TrayCardCoordinator
 			int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
 			if (width < 1 || height < 1)
 				return;
-			int left = TrayCardPolicy.Left(slot.MidX, width, area.Left, area.Right);
-			int top = topAnchored ? Math.Min(area.Bottom - height, boundary + 6) : Math.Max(area.Top, boundary - height - 6);
+			int left = TrayCardPolicy.Left(slot.MidX, width, area.Left + inset, area.Right - inset);
+			int top = topAnchored ? Math.Min(area.Bottom - height, boundary + inset) : Math.Max(area.Top, boundary - height - 6);
 			if (rect.Left != left || rect.Top != top)
 				Win32NativeApi.SetWindowPos(hwnd, 0, left, top, 0, 0, 21u);
 		}
@@ -62,7 +62,9 @@ internal sealed partial class TrayCardCoordinator
 			if (_trayCard != w)
 				return;
 			var dpi = VisualTreeHelper.GetDpi(w);
-			double scale = Math.Min(1, Math.Min(Math.Max(100, maxHeight) / (dpi.DpiScaleY * desiredHeight), area.Width / (352 * dpi.DpiScaleX)));
+			if (topAnchored) inset = (int)Math.Round(8 * dpi.DpiScaleX);
+			int maxHeight = topAnchored ? area.Bottom - boundary - inset : boundary - area.Top - 6;
+			double scale = Math.Min(1, Math.Min(Math.Max(100, maxHeight) / (dpi.DpiScaleY * desiredHeight), (area.Width - 2 * inset) / (352 * dpi.DpiScaleX)));
 			body.LayoutTransform = new ScaleTransform(scale, scale);
 			w.Width = 352 * scale;
 			w.MaxHeight = Math.Max(100, maxHeight) / dpi.DpiScaleY;
@@ -72,7 +74,7 @@ internal sealed partial class TrayCardCoordinator
 
 		w.WindowStartupLocation = WindowStartupLocation.Manual;
 		w.Left = slot.MidX - 176;
-		w.Top = topAnchored ? boundary + 6 : Math.Max(area.Top, boundary - 575);
+		w.Top = topAnchored ? boundary : Math.Max(area.Top, boundary - 575);
 		w.Opacity = 0;
 		w.Loaded += (_, _) =>
 		{
@@ -93,7 +95,8 @@ internal sealed partial class TrayCardCoordinator
 			if (!Win32NativeApi.GetWindowRect(new WindowInteropHelper(w).Handle, out var r))
 				return;
 			bool overCard = pt.X >= r.Left - 3 && pt.X < r.Right + 3 && pt.Y >= r.Top - 3 && pt.Y < r.Bottom + 3;
-			bool bridge = pt.X >= slot.Left - 6 && pt.X <= slot.Right + 6 && pt.Y >= Math.Min(slot.Top, r.Bottom) - 6 && pt.Y <= slot.Bottom + 5;
+			bool bridge = pt.X >= slot.Left - 6 && pt.X <= slot.Right + 6 &&
+				pt.Y >= Math.Min(slot.Top, r.Bottom) - 6 && pt.Y <= (topAnchored ? r.Top : slot.Bottom + 5);
 			if (overCard || bridge || w.IsMouseCaptureWithin || (w.IsKeyboardFocusWithin && Keyboard.FocusedElement is not W && InputManager.Current.MostRecentInputDevice is KeyboardDevice))
 				lastInside = Environment.TickCount64;
 			else if (Environment.TickCount64 - lastInside >= TrayCardPolicy.LeaveDelayMs)

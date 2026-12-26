@@ -115,8 +115,10 @@ internal sealed class MacMenuBarWindow : Window
 		};
 		button.Click += (_, _) =>
 		{
-			var p = button.PointToScreen(new Point(0, button.ActualHeight));
-			_openCard(new SKRectI((int)p.X, (int)p.Y - (int)button.ActualHeight, (int)(p.X + button.ActualWidth), (int)p.Y), kind);
+			var strip = TrayHostBounds;
+			var left = button.PointToScreen(new Point()).X;
+			var right = button.PointToScreen(new Point(button.ActualWidth, 0)).X;
+			_openCard(new SKRectI((int)Math.Round(left), strip.Top, (int)Math.Round(right), strip.Bottom), kind);
 		};
 		panel.Children.Add(button);
 	}
