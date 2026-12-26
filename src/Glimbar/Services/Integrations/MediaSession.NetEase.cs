@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.App;
 using Glimbar.Core.Media.Lyrics;
@@ -10,18 +9,7 @@ namespace Glimbar.Services.Integrations;
 
 public sealed partial class MediaSession
 {
-	private sealed class NetEaseArtworkRequest
-	{
-		public NetEaseArtworkRequest(string url)
-		{
-			Url = url;
-		}
-
-		public string Url { get; }
-	}
-
 	private string _neteaseArtworkLoadedUrl = "";
-	private string _neteaseArtworkInFlightUrl = "";
 
 	private void OnNeteaseChanged()
 	{
@@ -30,15 +18,6 @@ public sealed partial class MediaSession
 			return;
 		}
 		RefreshSessions();
-	}
-
-	private void ResetNeteaseArtworkState()
-	{
-		lock (_snapshotLock)
-		{
-			_neteaseArtworkLoadedUrl = "";
-			_neteaseArtworkInFlightUrl = "";
-		}
 	}
 
 	private void ScheduleNeteasePublish()
@@ -64,13 +43,6 @@ public sealed partial class MediaSession
 	{
 		NetEasePlaybackSnapshot? sampled = _netease.GetSnapshot(now);
 		bool changed = false;
-		bool requestArtwork = false;
-		NetEaseArtworkRequest? artworkRequest = null;
-		string artworkUrl = "";
-		string appId = NetEaseMediaSource.AppId;
-		string title = "";
-		string artist = "";
-		string album = "";
 		lock (_snapshotLock)
 		{
 			if (_disposed || !_neteaseFallbackSelected)
@@ -81,7 +53,7 @@ public sealed partial class MediaSession
 			if (sampled is null)
 			{
 				_neteaseArtworkLoadedUrl = "";
-				_neteaseArtworkInFlightUrl = "";
+				CancelArtworkLoad();
 				if (!previous.HasSession)
 				{
 					return;
@@ -96,23 +68,22 @@ public sealed partial class MediaSession
 			}
 			else
 			{
-				title = sampled.Title;
-				artist = sampled.Artist;
-				album = sampled.Album;
-				bool sameTrack = previous.HasSession && previous.AppId == appId &&
-					previous.Title == title && previous.Artist == artist && previous.Album == album;
+				string appId = NetEaseMediaSource.AppId;
+				string title = sampled.Title;
+				string artist = sampled.Artist;
+				string album = sampled.Album;
+				bool sameTrack = !IsTrackIdentityChange(previous, appId, title, artist) && previous.Album == album;
 				if (!sameTrack)
 				{
 					_neteaseArtworkLoadedUrl = "";
-					_neteaseArtworkInFlightUrl = "";
+					CancelArtworkLoad();
 				}
 				LyricMediaTimeline timeline = new LyricMediaTimeline(
 					sampled.Position, sampled.Duration, sampled.SampledAt, sampled.IsPlaying);
 				MediaClock clock = new MediaClock(sampled.IsPlaying, timeline, false, true, true);
 				clock = ReconcileOptimisticClock(previous, clock, now);
-				bool cooldown = Stopwatch.GetTimestamp() < Volatile.Read(ref _artworkRetryNotBefore);
-				bool artworkPending = sameTrack && previous.ArtworkPending;
 				string url = sampled.ArtworkUrl;
+				if (_artworkLoad != null && _artworkLoad.NetEaseUrl != url) CancelArtworkLoad();
 				if (url.Length == 0)
 				{
 					if (!ArtworkMatches(ArtworkBytes, null))
@@ -120,32 +91,15 @@ public sealed partial class MediaSession
 						StoreArtwork(null, null);
 					}
 					_neteaseArtworkLoadedUrl = "";
-					_neteaseArtworkInFlightUrl = "";
-					artworkPending = false;
 				}
-				else if (_neteaseArtworkLoadedUrl == url)
-				{
-					artworkPending = false;
-				}
-				else if (_neteaseArtworkInFlightUrl == url || (cooldown && !refreshArtwork))
-				{
-					artworkPending = true;
-				}
-				else
-				{
-					requestArtwork = true;
-					artworkUrl = url;
-					artworkPending = true;
-					_neteaseArtworkInFlightUrl = url;
-					artworkRequest = new NetEaseArtworkRequest(url);
-				}
+				bool artworkPending = _neteaseArtworkLoadedUrl != url;
 				MediaSnapshot next;
 				if (sameTrack)
 				{
 					next = ApplyClock(previous, clock);
-					if (next.ArtworkPending != artworkPending)
+					if (next.ArtworkPending != artworkPending || next.ArtworkVersion != _artworkVersion)
 					{
-						next = next with { ArtworkPending = artworkPending };
+						next = next with { ArtworkPending = artworkPending, ArtworkVersion = _artworkVersion };
 					}
 				}
 				else
@@ -153,23 +107,15 @@ public sealed partial class MediaSession
 					next = new MediaSnapshot(true, clock.IsPlaying, title, artist, appId, clock.Timeline,
 						clock.CanSeek, clock.CanSkipNext, clock.CanSkipPrevious, _artworkVersion, album, artworkPending);
 				}
-				if (ReferenceEquals(previous, next))
+				Snapshot = next;
+				_snapshotSession = null;
+				changed = !ReferenceEquals(previous, next);
+				if (artworkPending && _artworkLoad is null &&
+					(!sameTrack || refreshArtwork || Stopwatch.GetTimestamp() >= _artworkRetryNotBefore))
 				{
-					changed = false;
-				}
-				else
-				{
-					Snapshot = next;
-					_snapshotSession = null;
-					changed = true;
+					_ = StartArtworkLoad(token => _netease.ReadArtworkAsync(url, token), url);
 				}
 			}
-		}
-		if (requestArtwork)
-		{
-			int artworkVersion = Interlocked.Increment(ref _artworkRefreshVersion);
-			StartArtworkLoad(artworkRequest!, token => _netease.ReadArtworkAsync(artworkUrl, token),
-				appId, title, artist, album, artworkVersion);
 		}
 		if (changed)
 		{

@@ -62,8 +62,7 @@ public sealed partial class MediaSession : IDisposable
 	private volatile bool _refreshPending;
 
 	private int _refreshGeneration;
-
-	private readonly object _refreshGate = new object();
+	private long _propertyEventAt;
 
 	private CancellationTokenSource? _refreshStop;
 
@@ -89,23 +88,7 @@ public sealed partial class MediaSession : IDisposable
 
 	private MediaSnapshot? _optimisticPlaybackRollback;
 
-	private readonly object _artworkLoadLock = new object();
-
-	private CancellationTokenSource? _artworkLoadStop;
-
-	private object? _artworkLoadOwner;
-
-	private int _artworkLoadVersion;
-
-	private bool _artworkLoadRunning;
-
-	private string _artworkLoadAppId = "";
-
-	private string _artworkLoadTitle = "";
-
-	private string _artworkLoadArtist = "";
-
-	private string _artworkLoadAlbum = "";
+	private ArtworkRequest? _artworkLoad;
 
 	private int _refreshFailures;
 
@@ -156,7 +139,8 @@ public sealed partial class MediaSession : IDisposable
 
 	private const int _artworkMaxSize = 512;
 
-	public MediaSnapshot Snapshot { get; private set; } = MediaSnapshot.Empty;
+	private volatile MediaSnapshot _snapshot = MediaSnapshot.Empty;
+	public MediaSnapshot Snapshot { get => _snapshot; private set => _snapshot = value; }
 
 	public event Action? SnapshotChanged;
 
@@ -353,7 +337,7 @@ public sealed partial class MediaSession : IDisposable
 		int version = BeginOptimisticSkip();
 		Action? refused = version == 0 ? null : () => RestoreTimelineAfterRefusedSkip(version);
 		Action? accepted = version == 0 ? null : () => ExtendOptimisticSkip(version);
-		RunSessionCommand(command, refused: refused, followTrackChange: true, accepted: accepted);
+		RunSessionCommand(command, refused: refused, skipVersion: version, accepted: accepted);
 	}
 
 	private int BeginOptimisticSkip()
@@ -365,6 +349,7 @@ public sealed partial class MediaSession : IDisposable
 		{
 			MediaSnapshot current = Snapshot;
 			if (!current.HasSession) return 0;
+			_lastClockRead = Stopwatch.GetTimestamp();
 			bool alreadyPending = IsOptimisticSkipPending();
 			version = ++_optimisticSkipVersion;
 			if (!alreadyPending)
@@ -397,6 +382,7 @@ public sealed partial class MediaSession : IDisposable
 		{
 			MediaSnapshot previous = Snapshot;
 			if (!previous.HasSession) return 0;
+			_lastClockRead = Stopwatch.GetTimestamp();
 			DateTimeOffset now = DateTimeOffset.UtcNow;
 			bool next = !previous.IsPlaying;
 			LyricMediaTimeline timeline = previous.Timeline;
@@ -450,6 +436,7 @@ public sealed partial class MediaSession : IDisposable
 		{
 			if (ReferenceEquals(Snapshot, snapshot))
 			{
+				_lastClockRead = Stopwatch.GetTimestamp();
 				LyricMediaTimeline timeline = snapshot.Timeline;
 				timeline.Position = position;
 				timeline.LastUpdated = DateTimeOffset.UtcNow;
@@ -470,7 +457,7 @@ public sealed partial class MediaSession : IDisposable
 	private void RunSessionCommand(
 		Func<GlobalSystemMediaTransportControlsSession, IAsyncOperation<bool>> command,
 		Action? refused = null,
-		bool followTrackChange = false,
+		int? skipVersion = null,
 		Action? accepted = null)
 	{
 		GlobalSystemMediaTransportControlsSession? session = _currentSession;
@@ -483,7 +470,9 @@ public sealed partial class MediaSession : IDisposable
 		{
 			try
 			{
-				if (!(await command(session).AsTask().WaitAsync(_commandTimeout)))
+				bool succeeded = await command(session).AsTask().WaitAsync(_commandTimeout);
+				if (!StillCurrent()) return;
+				if (!succeeded)
 				{
 					refused?.Invoke();
 					ScheduleRefresh(invalidateCurrent: true);
@@ -493,22 +482,35 @@ public sealed partial class MediaSession : IDisposable
 					accepted?.Invoke();
 					ScheduleRefresh(invalidateCurrent: true);
 					_ = DelayedSessionRecoveryCheckAsync(this);
-					if (followTrackChange) await FollowTrackChangeAsync().ConfigureAwait(false);
+					if (skipVersion.HasValue)
+					{
+						foreach (TimeSpan delay in _trackFollowUps)
+						{
+							await Task.Delay(delay).ConfigureAwait(false);
+							if (!StillCurrent()) return;
+							ScheduleRefresh();
+						}
+					}
 				}
 			}
 			catch (TimeoutException)
 			{
+				if (!StillCurrent()) return;
 				AppLogger.Log("Media command: the player did not answer in time");
 				refused?.Invoke();
 				ScheduleRefresh(invalidateCurrent: true);
 			}
 			catch (Exception exception)
 			{
+				if (!StillCurrent()) return;
 				AppLogger.Log("Media command failed: " + exception.Message);
 				refused?.Invoke();
 				ScheduleRefresh(invalidateCurrent: true);
 			}
 		});
+
+		bool StillCurrent() => !_disposed && (!skipVersion.HasValue ||
+			(ReferenceEquals(session, _currentSession) && (skipVersion.Value == 0 || skipVersion.Value == Volatile.Read(ref _optimisticSkipVersion))));
 	}
 
 	private void ExtendOptimisticSkip(int version)
@@ -590,16 +592,6 @@ public sealed partial class MediaSession : IDisposable
 	{
 		await Task.Delay(500).ConfigureAwait(false);
 		if (!session._disposed) session.RequestSessionRecoveryCheck();
-	}
-
-	private async Task FollowTrackChangeAsync()
-	{
-		foreach (TimeSpan delay in _trackFollowUps)
-		{
-			await Task.Delay(delay).ConfigureAwait(false);
-			if (_disposed) return;
-			ScheduleRefresh();
-		}
 	}
 
 	// Windows 11 players often update their session data without raising a property event.
@@ -703,6 +695,12 @@ public sealed partial class MediaSession : IDisposable
 			lock (_snapshotLock)
 			{
 				if (_disposed) return;
+				if (!_neteaseFallbackSelected)
+				{
+					_propertyEventAt = 0;
+					_ = _refreshStop?.CancelAsync();
+					CancelArtworkLoad();
+				}
 				_neteaseFallbackSelected = true;
 				_currentSession = null;
 			}
@@ -713,9 +711,15 @@ public sealed partial class MediaSession : IDisposable
 		lock (_snapshotLock)
 		{
 			if (_disposed) return;
+			// Repeated playback events can reselect this wrapper before its first title
+			// arrives. Only an actual source or metadata change should interrupt that read.
+			if (!_neteaseFallbackSelected && ReferenceEquals(session, _currentSession) &&
+				!ReferenceEquals(session, _snapshotSession) && _refreshScheduled != 0) return;
 			if (_neteaseFallbackSelected || session is null ||
 				!ReferenceEquals(session, _currentSession) || !ReferenceEquals(session, _snapshotSession))
 			{
+				if (_neteaseFallbackSelected || !ReferenceEquals(session, _currentSession)) CancelArtworkLoad();
+				_neteaseArtworkLoadedUrl = "";
 				_neteaseFallbackSelected = false;
 				_currentSession = session;
 				schedule = true;
@@ -723,7 +727,6 @@ public sealed partial class MediaSession : IDisposable
 		}
 		if (schedule)
 		{
-			ResetNeteaseArtworkState();
 			ScheduleRefresh(invalidateCurrent: true);
 			return;
 		}
@@ -735,7 +738,7 @@ public sealed partial class MediaSession : IDisposable
 		if (IsCurrentSession(session))
 		{
 			NormalizeStaleTitleReads();
-			ScheduleRefresh(refreshArtwork: true, invalidateCurrent: true);
+			ScheduleRefresh(refreshArtwork: true, invalidateCurrent: true, propertyEventAt: _traceEnabled ? Stopwatch.GetTimestamp() : 0);
 		}
 	}
 
@@ -764,6 +767,8 @@ public sealed partial class MediaSession : IDisposable
 		{
 			if (_disposed) return;
 			_disposed = true;
+			_ = _refreshStop?.CancelAsync();
+			CancelArtworkLoad();
 			_currentSession = null;
 			_snapshotSession = null;
 			Interlocked.Increment(ref _trackBoundaryResyncVersion);
@@ -775,14 +780,6 @@ public sealed partial class MediaSession : IDisposable
 		_monitorStop.Cancel();
 		_netease.Changed -= OnNeteaseChanged;
 		_netease.Dispose();
-		lock (_refreshGate)
-		{
-			_refreshStop?.Cancel();
-		}
-		lock (_artworkLoadLock)
-		{
-			_artworkLoadStop?.Cancel();
-		}
 		lock (_attachedSessions)
 		{
 			DetachManager();

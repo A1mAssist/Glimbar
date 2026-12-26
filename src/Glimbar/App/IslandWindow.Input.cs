@@ -95,11 +95,12 @@ internal sealed partial class IslandWindow
 			? Hit.None : hit;
 	}
 
-	public SKPoint? GetExpandedPointer()
+	private void UpdateExpandedPointer(SKPoint? point)
 	{
-		if (!IsOpen || PanelController.Mode != IslandMode.Expanded || !Win32NativeApi.GetCursorPos(out var cursor))
-			return null;
-		return new SKPoint((cursor.X - _leftPx) / Scale, (cursor.Y - _topPx) / Scale);
+		SKPoint? next = IsOpen && PanelController.Mode == IslandMode.Expanded ? point : null;
+		if (Renderer.Pointer == next) return;
+		Renderer.Pointer = next;
+		NeedsRedraw = true;
 	}
 
 	public Hit GetPointerHit()

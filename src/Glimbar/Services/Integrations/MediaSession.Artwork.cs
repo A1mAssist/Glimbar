@@ -1,8 +1,10 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.App;
+using Glimbar.Core.Media.Lyrics;
 using SkiaSharp;
 using Windows.Storage.Streams;
 
@@ -37,13 +39,101 @@ public sealed partial class MediaSession
 		}
 	}
 
-	private static async Task<byte[]?> ReadThumbnailBytes(IRandomAccessStreamReference reference, CancellationToken token)
+	// Register the request in the same critical section as its metadata. A superseded
+	// worker must not publish, clear the new cover or arm a retry for its successor.
+	private sealed record ArtworkRequest(int Version, string? NetEaseUrl)
 	{
-		for (int attempt = 0; attempt < 2; attempt++)
+		internal readonly CancellationTokenSource Stop = new();
+	}
+
+	private void CancelArtworkLoad()
+	{
+		if (_artworkLoad is not { } request) return;
+		_artworkLoad = null;
+		_ = request.Stop.CancelAsync();
+	}
+
+	private Task StartArtworkLoad(Func<CancellationToken, Task<byte[]?>> read, string? netEaseUrl = null)
+	{
+		CancelArtworkLoad();
+		var request = _artworkLoad = new ArtworkRequest(_artworkRefreshVersion, netEaseUrl);
+		MediaSnapshot track = Snapshot;
+		long eventAt = _propertyEventAt;
+		int generation = _refreshGeneration;
+		return Task.Run(async () =>
+		{
+			using var stop = request.Stop;
+			SKImage? image = null;
+			byte[]? bytes = null;
+			bool retry = false;
+			bool changed = false;
+			try
+			{
+				if (stop.IsCancellationRequested) return;
+				bytes = await read(stop.Token).ConfigureAwait(false);
+				if (stop.IsCancellationRequested) return;
+				if (bytes is not null)
+				{
+					bytes = VideoThumbnailExtractor.GetOrRequestThumbnail(track.AppId, track.Title, bytes, () =>
+					{
+						if (!IsTrackIdentityChange(Snapshot, track.AppId, track.Title, track.Artist))
+							ScheduleRefresh(refreshArtwork: true);
+					}) ?? bytes;
+				}
+				// Compare and decode off the render and transport locks.
+				changed = !ArtworkMatches(ArtworkBytes, bytes);
+				if (changed && bytes is not null) image = DecodeThumbnail(bytes);
+				retry = bytes is null && netEaseUrl is not null;
+			}
+			catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
+			catch (Exception exception)
+			{
+				if (stop.IsCancellationRequested) return;
+				AppLogger.Log("Thumbnail refresh failed: " + exception.Message);
+				bytes = null;
+				changed = ArtworkBytes != null;
+				retry = true;
+			}
+
+			lock (_snapshotLock)
+			{
+				if (!ReferenceEquals(request, _artworkLoad))
+				{
+					image?.Dispose();
+					return;
+				}
+				_artworkLoad = null;
+				if (changed) StoreArtwork(image, bytes);
+				if (retry)
+				{
+					if (netEaseUrl != null) _neteaseArtworkLoadedUrl = "";
+					TimeSpan delay = TransitionTimings.RefreshDelays[0];
+					_artworkRetryNotBefore = Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency * delay.TotalSeconds);
+					ScheduleErrorRetry(delay);
+				}
+				else
+				{
+					_artworkRefreshSeen = request.Version;
+					if (netEaseUrl != null) _neteaseArtworkLoadedUrl = netEaseUrl;
+				}
+				if (!changed && !Snapshot.ArtworkPending) return;
+				Snapshot = Snapshot with { ArtworkVersion = _artworkVersion, ArtworkPending = false };
+			}
+			try { SnapshotChanged?.Invoke(); }
+			catch (Exception error) { AppLogger.Log("Media artwork notification: " + error.Message); }
+			if (eventAt != 0)
+				AppLogger.Log($"Media event {generation}: cover={Stopwatch.GetElapsedTime(eventAt).TotalMilliseconds:F2} ms, available={bytes != null}, changed={changed}");
+		});
+	}
+
+	private static async Task<byte[]?> ReadThumbnailBytes(IRandomAccessStreamReference? reference, CancellationToken token)
+	{
+		if (reference is null) return null;
+		for (int attempt = 0; ; attempt++)
 		{
 			try
 			{
-				using IRandomAccessStreamWithContentType thumbnailStream = await reference.OpenReadAsync().AsTask().WaitAsync(_commandTimeout, token);
+				using IRandomAccessStreamWithContentType thumbnailStream = await reference.OpenReadAsync().AsTask(token).WaitAsync(_commandTimeout, token);
 				using Stream stream = thumbnailStream.AsStreamForRead();
 				using MemoryStream buffer = new MemoryStream();
 				await stream.CopyToAsync(buffer, token).WaitAsync(_commandTimeout, token);
@@ -62,12 +152,7 @@ public sealed partial class MediaSession
 				AppLogger.Log("Thumbnail retry: " + exception.Message);
 				await Task.Delay(200, token);
 			}
-			catch (Exception readError)
-			{
-				AppLogger.Log("Thumbnail read failed: " + readError.Message);
-			}
 		}
-		return null;
 	}
 
 	private static SKImage? DecodeThumbnail(byte[] bytes)

@@ -186,6 +186,7 @@ internal sealed partial class IslandWindow
 			visible, leftDown, clickOutside,
 			canDragOpen: !_pressActive && !IsSideDocked && !windowDragged,
 			suppressOpen: petHover || companionHover || _screenshotSessionActive);
+		UpdateExpandedPointer(point);
 		SyncPointerInteractivity();
 		return inside;
 	}

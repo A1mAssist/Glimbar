@@ -4,9 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.App;
 using Glimbar.Core.Media.Lyrics;
-using SkiaSharp;
 using Windows.Media.Control;
-using Windows.Storage.Streams;
 
 namespace Glimbar.Services.Integrations;
 
@@ -43,21 +41,22 @@ public sealed partial class MediaSession
 			return;
 		}
 		GlobalSystemMediaTransportControlsSession? session = _currentSession;
-		if (session is null)
+		if (session is null || !ReferenceEquals(session, _snapshotSession))
 		{
 			return;
 		}
 		try
 		{
+			var sample = ReadMediaClock(session);
 			lock (_snapshotLock)
 			{
 				MediaSnapshot previous = Snapshot;
-				if (_disposed || !previous.HasSession || !ReferenceEquals(session, _snapshotSession) || !ReferenceEquals(session, _currentSession))
+				if (_disposed || !previous.HasSession || sample.StartedAt < _lastClockRead ||
+					!ReferenceEquals(session, _snapshotSession) || !ReferenceEquals(session, _currentSession))
 				{
 					return;
 				}
-				MediaClock clock = ReadMediaClock(session, !IsOptimisticSkipPending());
-				clock = ReconcileOptimisticClock(previous, clock, DateTimeOffset.UtcNow);
+				MediaClock clock = AcceptMediaClock(sample, !IsOptimisticSkipPending());
 				if (previous.Timeline.HasDuration && clock.Timeline.HasDuration && TransitionTimings.HasElapsedEnough(previous.Timeline.Duration, clock.Timeline.Duration))
 				{
 					int staleReads = Volatile.Read(in _staleTitleReads);
@@ -122,8 +121,14 @@ public sealed partial class MediaSession
 		return clock;
 	}
 
-	private MediaClock ReadMediaClock(GlobalSystemMediaTransportControlsSession session, bool reuseTimeline)
+	private long _lastClockRead;
+	private readonly record struct ClockSample(long StartedAt, bool IsPlaying, bool CanSeek, bool CanSkipNext,
+		bool CanSkipPrevious, TimeSpan Start, TimelineReport? Report);
+
+	// WinRT calls can stall. The snapshot lock also protects immediate user commands.
+	private static ClockSample ReadMediaClock(GlobalSystemMediaTransportControlsSession session)
 	{
+		long startedAt = Stopwatch.GetTimestamp();
 		GlobalSystemMediaTransportControlsSessionPlaybackInfo playbackInfo = session.GetPlaybackInfo();
 		GlobalSystemMediaTransportControlsSessionTimelineProperties timelineProperties = session.GetTimelineProperties();
 		bool isPlaying = playbackInfo is not null && playbackInfo.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
@@ -132,91 +137,89 @@ public sealed partial class MediaSession
 		bool canSkipNext = controls?.IsNextEnabled ?? false;
 		bool canSkipPrevious = controls?.IsPreviousEnabled ?? false;
 		if (timelineProperties is null)
-		{
-			_lastTimeline = null;
-			return new MediaClock(isPlaying, LyricMediaTimeline.Empty, canSeek, canSkipNext, canSkipPrevious);
-		}
-		_timelineStart = timelineProperties.StartTime;
+			return new ClockSample(startedAt, isPlaying, canSeek, canSkipNext, canSkipPrevious, default, null);
+		TimeSpan start = timelineProperties.StartTime;
 		DateTimeOffset utcNow = DateTimeOffset.UtcNow;
 		DateTimeOffset lastUpdatedTime = timelineProperties.LastUpdatedTime;
 		DateTimeOffset? reportedAt = lastUpdatedTime.Year < 2000 || lastUpdatedTime > utcNow + _timelineClockTolerance
 			? null : lastUpdatedTime;
-		TimelineReport timelineReport = TimelineReport.Create(timelineProperties.Position, _timelineStart, timelineProperties.EndTime, reportedAt, isPlaying, playbackInfo?.PlaybackRate ?? 1.0);
-		LyricMediaTimeline timeline = LyricMediaTimeline.ApplyReport(Snapshot.Timeline, reuseTimeline ? _lastTimeline : ((TimelineReport?)null), timelineReport, utcNow);
-		_lastTimeline = timelineReport;
-		return new MediaClock(isPlaying, timeline, canSeek, canSkipNext, canSkipPrevious);
+		TimelineReport report = TimelineReport.Create(timelineProperties.Position, start, timelineProperties.EndTime, reportedAt, isPlaying, playbackInfo?.PlaybackRate ?? 1.0);
+		return new ClockSample(startedAt, isPlaying, canSeek, canSkipNext, canSkipPrevious, start, report);
 	}
 
-	private void ScheduleRefresh(bool refreshArtwork = false, bool invalidateCurrent = false)
+	private MediaClock AcceptMediaClock(in ClockSample sample, bool reuseTimeline)
 	{
-		if (_disposed)
+		var previous = Snapshot;
+		if (sample.StartedAt < _lastClockRead)
+			return new MediaClock(previous.IsPlaying, previous.Timeline, previous.CanSeek, previous.CanSkipNext, previous.CanSkipPrevious);
+		_lastClockRead = sample.StartedAt;
+		_timelineStart = sample.Start;
+		var timeline = sample.Report is { } report
+			? LyricMediaTimeline.ApplyReport(previous.Timeline, reuseTimeline ? _lastTimeline : null, report, DateTimeOffset.UtcNow)
+			: LyricMediaTimeline.Empty;
+		_lastTimeline = sample.Report;
+		var clock = new MediaClock(sample.IsPlaying, timeline, sample.CanSeek, sample.CanSkipNext, sample.CanSkipPrevious);
+		return ReconcileOptimisticClock(previous, clock, DateTimeOffset.UtcNow);
+	}
+
+	private void ScheduleRefresh(bool refreshArtwork = false, bool invalidateCurrent = false, long propertyEventAt = 0)
+	{
+		lock (_snapshotLock)
 		{
-			return;
-		}
-		if (_neteaseFallbackSelected)
-		{
-			ScheduleNeteasePublish();
-			return;
-		}
-		if (invalidateCurrent) Interlocked.Increment(ref _refreshGeneration);
-		if (refreshArtwork)
-		{
-			Interlocked.Increment(ref _artworkRefreshVersion);
-			Volatile.Write(ref _artworkRetryNotBefore, 0);
-		}
-		_refreshPending = true;
-		if (invalidateCurrent)
-		{
-			lock (_refreshGate)
+			if (_disposed) return;
+			if (_neteaseFallbackSelected)
 			{
-				_refreshStop?.Cancel();
+				ScheduleNeteasePublish();
+				return;
 			}
-		}
-		if (Interlocked.CompareExchange(ref _refreshScheduled, 1, 0) != 0)
-		{
-			return;
-		}
-		Task.Run(async () =>
-		{
-			try
+			if (invalidateCurrent)
 			{
-				while (_refreshPending && !_disposed)
-				{
-					_refreshPending = false;
-					using var stop = new CancellationTokenSource();
-					lock (_refreshGate)
-					{
-						_refreshStop = stop;
-					}
-					try
-					{
-						await RefreshSnapshotAsync(stop.Token);
-					}
-					finally
-					{
-						lock (_refreshGate)
-						{
-							if (ReferenceEquals(_refreshStop, stop))
-								_refreshStop = null;
-						}
-					}
-				}
+				_propertyEventAt = propertyEventAt;
+				Interlocked.Increment(ref _refreshGeneration);
+				_ = _refreshStop?.CancelAsync();
 			}
+			if (refreshArtwork)
+			{
+				CancelArtworkLoad();
+				_artworkRefreshVersion++;
+				Volatile.Write(ref _artworkRetryNotBefore, 0);
+			}
+			_refreshPending = true;
+			if (_refreshScheduled != 0) return;
+			Volatile.Write(ref _refreshScheduled, 1);
+		}
+		_ = Task.Run(DrainRefreshesAsync);
+	}
+
+	private async Task DrainRefreshesAsync()
+	{
+		bool pending;
+		do
+		{
+			int generation;
+			using var stop = new CancellationTokenSource();
+			lock (_snapshotLock)
+			{
+				_refreshPending = false;
+				generation = _refreshGeneration;
+				_refreshStop = stop;
+			}
+			try { await RefreshSnapshotAsync(generation, stop.Token).ConfigureAwait(false); }
 			finally
 			{
-				Interlocked.Exchange(ref _refreshScheduled, 0);
-				if (_refreshPending && !_disposed)
+				lock (_snapshotLock)
 				{
-					ScheduleRefresh();
+					_refreshStop = null;
+					pending = _refreshPending && !_disposed;
+					if (!pending) Volatile.Write(ref _refreshScheduled, 0);
 				}
 			}
-		});
+		} while (pending);
 	}
 
-	private async Task RefreshSnapshotAsync(CancellationToken token)
+	private async Task RefreshSnapshotAsync(int refreshGeneration, CancellationToken token)
 	{
-		int refreshGeneration = Volatile.Read(ref _refreshGeneration);
-		if (_neteaseFallbackSelected)
+		if (_disposed || _neteaseFallbackSelected || token.IsCancellationRequested)
 		{
 			return;
 		}
@@ -239,26 +242,18 @@ public sealed partial class MediaSession
 				SnapshotChanged?.Invoke();
 				return;
 			}
+			long readAt = _traceEnabled ? Stopwatch.GetTimestamp() : 0;
 			GlobalSystemMediaTransportControlsSessionMediaProperties? properties =
-				await session.TryGetMediaPropertiesAsync().AsTask().WaitAsync(_commandTimeout, token);
+				await session.TryGetMediaPropertiesAsync().AsTask(token).WaitAsync(_commandTimeout, token);
 			if (_disposed || !ReferenceEquals(session, _currentSession) ||
 				!RefreshResultIsCurrent(refreshGeneration, Volatile.Read(ref _refreshGeneration), token.IsCancellationRequested)) return;
 			string appId = session.SourceAppUserModelId ?? "";
 			string title = properties?.Title ?? "";
 			string artist = properties?.Artist ?? "";
 			string album = properties?.AlbumTitle ?? "";
-			int artworkRefreshVersion = Volatile.Read(ref _artworkRefreshVersion);
-			// Metadata refreshes run serially. Fetch the WinRT reference only when needed,
-			// outside the lock used for immediate transport controls and clock updates.
-			MediaSnapshot basis = Snapshot;
-			bool resyncTrackWrapper = IsTrackIdentityChange(basis, appId, title, artist);
-			bool sameTrack = !resyncTrackWrapper && basis.Album == album;
-			int? loadingVersion = basis.ArtworkPending && ReferenceEquals(session, Volatile.Read(ref _artworkLoadOwner))
-				? Volatile.Read(ref _artworkLoadVersion) : null;
-			bool readArtwork = ShouldReadArtwork(sameTrack, artworkRefreshVersion, Volatile.Read(ref _artworkRefreshSeen),
-				Stopwatch.GetTimestamp() < Volatile.Read(ref _artworkRetryNotBefore), basis.ArtworkPending, loadingVersion);
-			IRandomAccessStreamReference? thumbnail = readArtwork ? properties?.Thumbnail : null;
-			bool snapshotChanged;
+			var sample = ReadMediaClock(session);
+			bool snapshotChanged, resyncTrackWrapper;
+			long eventAt;
 			lock (_snapshotLock)
 			{
 				if (_disposed || !ReferenceEquals(session, _currentSession) ||
@@ -267,30 +262,28 @@ public sealed partial class MediaSession
 					return;
 				}
 				MediaSnapshot previous = Snapshot;
-				MediaClock clock = ReadMediaClock(session, sameTrack && !IsOptimisticSkipPending());
-				clock = ReconcileOptimisticClock(previous, clock, DateTimeOffset.UtcNow);
-				if (_disposed || !ReferenceEquals(session, _currentSession) ||
-					!RefreshResultIsCurrent(refreshGeneration, Volatile.Read(ref _refreshGeneration), token.IsCancellationRequested))
-				{
-					return;
-				}
+				resyncTrackWrapper = IsTrackIdentityChange(previous, appId, title, artist);
+				bool sameTrack = !resyncTrackWrapper && previous.Album == album;
+				MediaClock clock = AcceptMediaClock(sample, sameTrack && !IsOptimisticSkipPending());
 				_errorRetry?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-				if (!sameTrack)
-				{
-					ScheduleRetries();
-				}
-				if (readArtwork && thumbnail is null)
-				{
-					if (!ArtworkMatches(ArtworkBytes, null)) StoreArtwork(null, null);
-					Volatile.Write(ref _artworkRefreshSeen, artworkRefreshVersion);
-				}
-				Snapshot = sameTrack && !readArtwork
-					? ApplyClock(previous, clock)
-					: new MediaSnapshot(true, clock.IsPlaying, title, artist, appId, clock.Timeline,
-						clock.CanSeek, clock.CanSkipNext, clock.CanSkipPrevious, _artworkVersion, album, thumbnail is not null);
+				if (!sameTrack) ScheduleRetries();
+				bool readArtwork = ShouldReadArtwork(sameTrack, _artworkRefreshVersion, _artworkRefreshSeen,
+					Stopwatch.GetTimestamp() < _artworkRetryNotBefore, previous.ArtworkPending, _artworkLoad?.Version);
+				if (readArtwork)
+					_ = ApplyMetadata(clock, appId, title, artist, album,
+						stop => ReadThumbnailBytes(properties?.Thumbnail, stop));
+				else
+					Snapshot = ApplyClock(previous, clock);
 				snapshotChanged = !ReferenceEquals(previous, Snapshot);
 				_snapshotSession = session;
+				eventAt = _propertyEventAt;
+				_propertyEventAt = 0;
 			}
+			if (snapshotChanged) SnapshotChanged?.Invoke();
+			if (eventAt != 0)
+				AppLogger.Log($"Media event {refreshGeneration}: queue={Stopwatch.GetElapsedTime(eventAt, readAt).TotalMilliseconds:F2} ms, " +
+					$"metadata={Stopwatch.GetElapsedTime(eventAt, sample.StartedAt).TotalMilliseconds:F2} ms, " +
+					$"published={Stopwatch.GetElapsedTime(eventAt).TotalMilliseconds:F2} ms, changed={snapshotChanged}");
 			Interlocked.Exchange(ref _refreshFailures, 0);
 			Volatile.Write(ref _managerUnhealthy, 0);
 			LogMediaClock("full");
@@ -299,14 +292,9 @@ public sealed partial class MediaSession
 			{
 				AppLogger.Log($"Media refresh: the player answered after refusing {staleReads} reads ({_lastArtworkTitle})");
 			}
-			if (thumbnail is not null)
-			{
-				StartArtworkLoad(session, thumbnail, appId, title, artist, album, artworkRefreshVersion);
-			}
 			if (resyncTrackWrapper) ScheduleTrackBoundaryResync();
-			if (snapshotChanged) SnapshotChanged?.Invoke();
 		}
-		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		catch (Exception) when (_disposed || token.IsCancellationRequested)
 		{
 		}
 		catch (TimeoutException)
@@ -341,191 +329,19 @@ public sealed partial class MediaSession
 	internal static bool IsTrackIdentityChange(MediaSnapshot previous, string appId, string title, string artist) =>
 		!previous.HasSession || previous.AppId != appId || previous.Title != title || previous.Artist != artist;
 
-	private void StartArtworkLoad(
-		GlobalSystemMediaTransportControlsSession session,
-		IRandomAccessStreamReference thumbnail,
-		string appId,
-		string title,
-		string artist,
-		string album,
-		int artworkRefreshVersion)
+	// The title and transport state are ready even if accessing the player's Thumbnail
+	// property blocks or throws. Only a new track needs to hide the previous cover.
+	internal Task ApplyMetadata(MediaClock clock, string appId, string title, string artist, string album,
+		Func<CancellationToken, Task<byte[]?>> readArtwork)
 	{
-		StartArtworkLoad((object)session, token => ReadThumbnailBytes(thumbnail, token),
-			appId, title, artist, album, artworkRefreshVersion);
-	}
-
-	private void StartArtworkLoad(
-		object owner,
-		Func<CancellationToken, Task<byte[]?>> readArtwork,
-		string appId,
-		string title,
-		string artist,
-		string album,
-		int artworkRefreshVersion)
-	{
-		CancellationTokenSource stop;
-		lock (_artworkLoadLock)
+		lock (_snapshotLock)
 		{
-			if (_disposed) return;
-			if (_artworkLoadRunning && _artworkLoadVersion == artworkRefreshVersion &&
-				ReferenceEquals(_artworkLoadOwner, owner) &&
-				_artworkLoadAppId == appId && _artworkLoadTitle == title &&
-				_artworkLoadArtist == artist && _artworkLoadAlbum == album)
-			{
-				return;
-			}
-			_artworkLoadStop?.Cancel();
-			stop = new CancellationTokenSource();
-			_artworkLoadStop = stop;
-			_artworkLoadVersion = artworkRefreshVersion;
-			_artworkLoadOwner = owner;
-			_artworkLoadRunning = true;
-			_artworkLoadAppId = appId;
-			_artworkLoadTitle = title;
-			_artworkLoadArtist = artist;
-			_artworkLoadAlbum = album;
-		}
-		_ = Task.Run(async () =>
-		{
-			SKImage? decoded = null;
-			bool snapshotUpdated = false;
-			bool notify = false;
-			try
-			{
-				byte[]? artwork = await readArtwork(stop.Token).ConfigureAwait(false);
-				if (stop.IsCancellationRequested || _disposed) return;
-				lock (_snapshotLock)
-				{
-					if (!IsArtworkOwnerCurrent(owner)) return;
-				}
-				if (artwork is not null)
-				{
-					artwork = VideoThumbnailExtractor.GetOrRequestThumbnail(appId, title, artwork,
-						() => ScheduleRefresh(refreshArtwork: true)) ?? artwork;
-					bool artworkChanged;
-					lock (_artworkLock)
-					{
-						artworkChanged = !ArtworkMatches(_artworkBytes, artwork);
-					}
-					if (artworkChanged) decoded = DecodeThumbnail(artwork);
-					lock (_snapshotLock)
-					{
-						if (!ArtworkTargetCurrent(owner, appId, title, artist, album, stop)) return;
-						if (artworkChanged)
-						{
-							StoreArtwork(decoded, artwork);
-							decoded = null;
-						}
-						Snapshot = Snapshot with { ArtworkVersion = _artworkVersion, ArtworkPending = false };
-						Volatile.Write(ref _artworkRefreshSeen, artworkRefreshVersion);
-						if (owner is NetEaseArtworkRequest netEaseRequest)
-						{
-							_neteaseArtworkLoadedUrl = netEaseRequest.Url;
-							if (_neteaseArtworkInFlightUrl == netEaseRequest.Url)
-							{
-								_neteaseArtworkInFlightUrl = "";
-							}
-						}
-						snapshotUpdated = true;
-					}
-				}
-				else
-				{
-					lock (_snapshotLock)
-					{
-						if (!ArtworkTargetCurrent(owner, appId, title, artist, album, stop)) return;
-						if (!ArtworkMatches(ArtworkBytes, null)) StoreArtwork(null, null);
-						Snapshot = Snapshot with { ArtworkVersion = _artworkVersion, ArtworkPending = false };
-						ClearNeteaseArtworkRequest(owner);
-						snapshotUpdated = true;
-					}
-					Volatile.Write(ref _artworkRetryNotBefore,
-						Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency * TransitionTimings.RefreshDelays[0].TotalSeconds));
-					ScheduleErrorRetry(TransitionTimings.RefreshDelays[0]);
-				}
-			}
-			catch (OperationCanceledException) when (stop.IsCancellationRequested)
-			{
-				return;
-			}
-			catch (Exception exception)
-			{
-				if (_disposed) return;
-				AppLogger.Log("Thumbnail refresh failed: " + exception.Message);
-				lock (_snapshotLock)
-				{
-					if (!ArtworkTargetCurrent(owner, appId, title, artist, album, stop)) return;
-					if (!ArtworkMatches(ArtworkBytes, null)) StoreArtwork(null, null);
-					Snapshot = Snapshot with { ArtworkVersion = _artworkVersion, ArtworkPending = false };
-					ClearNeteaseArtworkRequest(owner);
-					snapshotUpdated = true;
-				}
-				Volatile.Write(ref _artworkRetryNotBefore,
-					Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency * TransitionTimings.RefreshDelays[0].TotalSeconds));
-				ScheduleErrorRetry(TransitionTimings.RefreshDelays[0]);
-			}
-			finally
-			{
-				decoded?.Dispose();
-				notify = snapshotUpdated && !stop.IsCancellationRequested && !_disposed;
-				lock (_artworkLoadLock)
-				{
-					if (ReferenceEquals(_artworkLoadStop, stop))
-					{
-						_artworkLoadStop = null;
-						_artworkLoadOwner = null;
-						_artworkLoadRunning = false;
-						_artworkLoadAppId = "";
-						_artworkLoadTitle = "";
-						_artworkLoadArtist = "";
-						_artworkLoadAlbum = "";
-					}
-				}
-				stop.Dispose();
-			}
-			if (notify)
-			{
-				try
-				{
-					SnapshotChanged?.Invoke();
-				}
-				catch (Exception exception)
-				{
-					AppLogger.Log("Media artwork notification: " + exception.Message);
-				}
-			}
-		});
-	}
-
-	private bool ArtworkTargetCurrent(
-		object owner,
-		string appId,
-		string title,
-		string artist,
-		string album,
-		CancellationTokenSource stop) =>
-		!_disposed && !stop.IsCancellationRequested && IsArtworkOwnerCurrent(owner) &&
-		Snapshot.HasSession && Snapshot.AppId == appId && Snapshot.Title == title &&
-		Snapshot.Artist == artist && Snapshot.Album == album;
-
-	private bool IsArtworkOwnerCurrent(object owner)
-	{
-		if (owner is GlobalSystemMediaTransportControlsSession session)
-		{
-			return !_neteaseFallbackSelected && ReferenceEquals(session, _currentSession);
-		}
-		if (owner is NetEaseArtworkRequest netEaseRequest)
-		{
-			return _neteaseFallbackSelected && _neteaseArtworkInFlightUrl == netEaseRequest.Url;
-		}
-		return false;
-	}
-
-	private void ClearNeteaseArtworkRequest(object owner)
-	{
-		if (owner is NetEaseArtworkRequest netEaseRequest && _neteaseArtworkInFlightUrl == netEaseRequest.Url)
-		{
-			_neteaseArtworkInFlightUrl = "";
+			MediaSnapshot previous = Snapshot;
+			bool sameTrack = !IsTrackIdentityChange(previous, appId, title, artist) && previous.Album == album;
+			Snapshot = sameTrack ? ApplyClock(previous, clock)
+				: new MediaSnapshot(true, clock.IsPlaying, title, artist, appId, clock.Timeline,
+					clock.CanSeek, clock.CanSkipNext, clock.CanSkipPrevious, _artworkVersion, album, artworkPending: true);
+			return StartArtworkLoad(readArtwork);
 		}
 	}
 

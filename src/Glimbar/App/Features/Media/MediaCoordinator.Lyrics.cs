@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading.Tasks;
 using Glimbar.Core.Media;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Platform.Graphics;
@@ -17,6 +18,7 @@ internal sealed partial class MediaCoordinator
 	private string? _lyricsTitle;
 	private string _lyricsAlbum = "";
 	private volatile bool _trustLyricsSource = true;
+	private volatile Task<bool>? _browserSource;
 	private string _lastLyricsTrack = "";
 	private TimeSpan _lastLyricsDuration;
 
@@ -48,14 +50,25 @@ internal sealed partial class MediaCoordinator
 
 	private bool ShouldTrustLyricsSource(MediaSnapshot snapshot, string title)
 	{
-		if (title == _lyricsTitle && snapshot.Album == _lyricsAlbum)
-			return _trustLyricsSource;
-
-		_lyricsTitle = title;
-		_lyricsAlbum = snapshot.Album;
-		IReadOnlyList<string> browserTitles = MediaSourceDetector.IsBrowserProcess(snapshot.AppId) && snapshot.Album.Trim().Length == 0
-			? BrowserMediaTitleReader.GetVisibleBrowserWindowTitles() : Array.Empty<string>();
-		_trustLyricsSource = MediaSourceDetector.ShouldTrustPage(snapshot.AppId, snapshot.Album, null, browserTitles);
+		if (title != _lyricsTitle || snapshot.Album != _lyricsAlbum)
+		{
+			_lyricsTitle = title;
+			_lyricsAlbum = snapshot.Album;
+			_trustLyricsSource = MediaSourceDetector.ShouldTrustPage(snapshot.AppId, snapshot.Album, null, []);
+			// Enumerating windows and resolving processes must not block the first track frame.
+			// Keep strict matching until the current browser track's source is known.
+			_browserSource = _trustLyricsSource ? null : Task.Run(() => MediaSourceDetector.ShouldTrustPage(
+				snapshot.AppId, snapshot.Album, null, BrowserMediaTitleReader.GetVisibleBrowserWindowTitles()));
+			_ = _browserSource?.ContinueWith(probe =>
+			{
+				if (ReferenceEquals(probe, _browserSource)) OnMediaChanged();
+			}, TaskScheduler.Default);
+		}
+		if (_browserSource is { IsCompleted: true } probe)
+		{
+			_browserSource = null;
+			_trustLyricsSource = probe.GetAwaiter().GetResult();
+		}
 		return _trustLyricsSource;
 	}
 
@@ -96,7 +109,7 @@ internal sealed partial class MediaCoordinator
 		{
 			var window = _islandWindows[i];
 			var renderer = window.Renderer;
-			if (renderer.HasLyrics != hasLyrics || renderer.IsLyricsDrawerOpen != drawerOpen)
+			if ((renderer.HasLyrics != hasLyrics || renderer.IsLyricsDrawerOpen != drawerOpen) && IslandPanelState.IsMediaPanelOpen(window))
 				window.NeedsRedraw = true;
 			renderer.HasLyrics = hasLyrics;
 			renderer.IsLyricsDrawerOpen = drawerOpen;

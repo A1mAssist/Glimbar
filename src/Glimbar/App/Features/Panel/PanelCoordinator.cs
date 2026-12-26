@@ -148,12 +148,13 @@ internal sealed class PanelCoordinator
 
 	internal void ScheduleSettledRedraw()
 	{
-    _media.NoteMusicVolumeActivity();
+		_media.NoteMusicVolumeActivity();
 		foreach (IslandWindow item in _islandWindows)
 		{
-			item.NeedsRedraw = true;
+			if (item.PanelController.Mode is IslandMode.Expanded or IslandMode.Hud)
+				item.NeedsRedraw = true;
 		}
-		_display.InvalidateIsland();
+		_display.RedrawPrimaryIsland();
 	}
 
 	internal void HandleNoticeScrollbarClick(IslandWindow window, float y)

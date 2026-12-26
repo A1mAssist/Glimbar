@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading;
 using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Focus;
@@ -49,7 +50,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 	private int _mediaArtworkVersion;
 	private double _musicVolumeVisibleUntil = double.NegativeInfinity;
 	private VolumeSnapshot _lastAudioOutputVolume = new(-1f, false);
-	private string _lastMediaTitle = "";
+	private int _mediaWakePending;
 	private MediaPresence _mediaPresence;
 	private MediaSnapshot? _lastMediaSnapshot;
 	private string _mediaTrackKey = "";
@@ -92,6 +93,12 @@ internal sealed partial class MediaCoordinator : IDisposable
 
 	private void InvalidateIsland() => _display.InvalidateIsland();
 
+	// Wake immediately, but let TickSession decide which islands actually show the change.
+	private void OnMediaChanged()
+	{
+		if (Interlocked.Exchange(ref _mediaWakePending, 1) == 0) _display.RedrawPrimaryIsland();
+	}
+
 	internal MediaSession Session => _mediaSession;
 
 	internal LyricsService Lyrics => _lyricsService;
@@ -102,8 +109,8 @@ internal sealed partial class MediaCoordinator : IDisposable
 
 	internal void Wire()
 	{
-		_mediaSession.SnapshotChanged += InvalidateIsland;
-		_lyricsService.LyricsChanged += InvalidateIsland;
+		_mediaSession.SnapshotChanged += OnMediaChanged;
+		_lyricsService.LyricsChanged += OnMediaChanged;
 		_ = _mediaSession.InitializeAsync();
 		_musicSessionMonitor.SaveTestSourceIconIfRequested();
 	}
@@ -129,14 +136,20 @@ internal sealed partial class MediaCoordinator : IDisposable
 
 	internal void TickSession()
 	{
+		if (Volatile.Read(ref _mediaWakePending) != 0) Interlocked.Exchange(ref _mediaWakePending, 0);
 		MediaSnapshot snapshot = _mediaSession.Snapshot;
+		var previous = _lastMediaSnapshot;
+		bool changed = !ReferenceEquals(snapshot, previous);
+		bool trackChanged = changed && (previous is null || previous.HasSession != snapshot.HasSession ||
+			previous.AppId != snapshot.AppId || previous.Title != snapshot.Title || previous.Artist != snapshot.Artist);
 		double nowSeconds = _uptimeStopwatch.Elapsed.TotalSeconds;
 		bool available = _mediaPresence.Update(snapshot.HasSession, nowSeconds);
+		bool playing = snapshot.HasSession && snapshot.IsPlaying;
 		IReadOnlyList<IslandWindow> windows = _islandWindows;
 		for (int i = 0; i < windows.Count; i++)
 		{
 			var window = windows[i];
-			bool playing = snapshot.HasSession && snapshot.IsPlaying;
+			if (changed && !window.IsHidden && ShowsTransportChanges(window.PanelController)) window.NeedsRedraw = true;
 			if (window.PanelController.IsMediaPlaying != playing)
 			{
 				window.PanelController.SetMediaPlaying(playing);
@@ -147,16 +160,10 @@ internal sealed partial class MediaCoordinator : IDisposable
 			window.NeedsRedraw = true;
 		}
 		_idleFace.UpdateMediaState(snapshot, nowSeconds);
-		if (!ReferenceEquals(snapshot, _lastMediaSnapshot))
+		_lastMediaSnapshot = snapshot;
+		if (trackChanged)
 		{
-			var previous = _lastMediaSnapshot;
-			if (previous is null || previous.AppId != snapshot.AppId || previous.Title != snapshot.Title || previous.Artist != snapshot.Artist)
-				_mediaTrackKey = $"{snapshot.AppId}|{snapshot.Title}|{snapshot.Artist}";
-			_lastMediaSnapshot = snapshot;
-		}
-		string trackKey = _mediaTrackKey;
-		if (trackKey != _lastMediaTitle)
-		{
+			_mediaTrackKey = $"{snapshot.AppId}|{snapshot.Title}|{snapshot.Artist}";
 			float compactWidth = 0f;
 			bool hasCompactWidth = false;
 			foreach (IslandWindow window in windows)
@@ -170,25 +177,29 @@ internal sealed partial class MediaCoordinator : IDisposable
 				{
 					window.NeedsRedraw = true;
 				}
-				if (_lastMediaTitle.Length > 0 && snapshot.HasSession
+				if (previous != null && snapshot.HasSession
 					&& window.PanelController.Mode == IslandMode.Compact
 					&& window.PanelController.PrimaryActivity == IslandActivity.Media)
 				{
 					window.PanelController.Pulse();
 				}
 			}
-			_lastMediaTitle = trackKey;
+			_redraw.Request();
+		}
+		else if (changed && previous is { ArtworkPending: true } && !snapshot.ArtworkPending && _mediaArtwork != null)
+		{
+			// Tracks on the same album can reuse the same image and version after the flip.
 			_redraw.Request();
 		}
 		try
 		{
-			UpdateLyricsForMedia(snapshot, trackKey);
+			UpdateLyricsForMedia(snapshot, _mediaTrackKey);
 		}
 		catch (Exception exception)
 		{
 			AppLogger.Log("Lyrics sync: " + exception);
 		}
-		if (_mediaSession.TryTakeUpdatedArtwork(ref _mediaArtworkVersion, out SKImage? artwork))
+		if (changed && !snapshot.ArtworkPending && _mediaSession.TryTakeUpdatedArtwork(ref _mediaArtworkVersion, out SKImage? artwork))
 		{
 			// Taskbars draw synchronously on this thread and share one extras object. Drop
 			// the borrowed reference even if rebuilding a bar fails during the next pass.
@@ -199,6 +210,10 @@ internal sealed partial class MediaCoordinator : IDisposable
 			_redraw.Request();
 		}
 	}
+
+	internal static bool ShowsTransportChanges(CardPanelController panel) =>
+		((panel.Mode == IslandMode.Expanded || panel.IsFadingOutPanel) && panel.CurrentPanel is CardPanel.Media or CardPanel.Widgets)
+		|| (panel.Mode == IslandMode.Compact && panel.IsSidePlacement && panel.PrimaryActivity == IslandActivity.Media);
 
 	internal void TickAudio(double nowSeconds)
 	{
@@ -213,9 +228,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 		for (int i = 0; i < windows.Count; i++)
 		{
 			var window = windows[i];
-			if (!window.IsHidden && !window.PanelController.ReduceMotion
-				&& window.PanelController.Mode == IslandMode.Compact
-				&& window.PanelController.PrimaryActivity == IslandActivity.Media)
+			if (ShowsVisualizer(window))
 			{
 				compactVisualizerVisible = true;
 				break;
@@ -257,7 +270,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 			if (window.Renderer.MusicVolume != musicVolume)
 			{
 				window.Renderer.MusicVolume = musicVolume;
-				if (mediaPanelVisible)
+				if (IslandPanelState.IsMediaPanelOpen(window))
 				{
 					window.NeedsRedraw = true;
 				}
@@ -265,7 +278,7 @@ internal sealed partial class MediaCoordinator : IDisposable
 			if (compactVisualizerVisible && window.Renderer.MediaLevel != musicPeak)
 			{
 				window.Renderer.MediaLevel = musicPeak;
-				window.NeedsRedraw = true;
+				if (ShowsVisualizer(window)) window.NeedsRedraw = true;
 			}
 			window.Renderer.MediaMeterAvailable = _musicSessionMonitor.Available;
 			if (hasSpectrum)
@@ -273,14 +286,11 @@ internal sealed partial class MediaCoordinator : IDisposable
 			else
 				window.Renderer.ClearMediaSpectrum();
 			window.Renderer.MediaSourceIcon = (DisableSourceBadge ? null : _musicSessionMonitor.SourceIcon);
-			SKPoint? pointer = window.GetExpandedPointer();
-			if (pointer != window.Renderer.Pointer)
-			{
-				window.Renderer.Pointer = pointer;
-				window.NeedsRedraw = true;
-			}
 		}
 		_globalHotkeys.SetDeleteHotkeyEnabled(_notifications.GetHoveredNotice() is not null);
+
+		static bool ShowsVisualizer(IslandWindow window) => !window.IsHidden && !window.PanelController.ReduceMotion
+			&& window.PanelController.Mode == IslandMode.Compact && window.PanelController.PrimaryActivity == IslandActivity.Media;
 	}
 
 	private static SKImage? CloneImage(SKImage? image)
@@ -305,6 +315,9 @@ internal sealed partial class MediaCoordinator : IDisposable
 
 	public void Dispose()
 	{
+		_browserSource = null;
+		_mediaSession.SnapshotChanged -= OnMediaChanged;
+		_lyricsService.LyricsChanged -= OnMediaChanged;
 		_lyricsService.Dispose();
 		_lyricsDrawer?.Dispose();
 		_mediaSession.Dispose();
