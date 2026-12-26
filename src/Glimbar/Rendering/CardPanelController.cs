@@ -28,6 +28,9 @@ public sealed class CardPanelController
 
 	private readonly IslandMetrics _metrics;
 
+	internal IslandMetrics? CompactOverride { get; private set; }
+	internal IslandMetrics CompactMetrics => CompactOverride ?? _metrics;
+
 	private float _overlayStripWidth;
 
 	private readonly TwoAxisSpring _panelBoundsSpring;
@@ -320,7 +323,7 @@ public sealed class CardPanelController
 			_idleWidthOverride = width;
 			if (Mode == IslandMode.Idle)
 			{
-				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Idle(_metrics, IdleWidth, _sidePlacement));
+				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Idle(CompactMetrics, IdleWidth, _sidePlacement));
 			}
 		}
 	}
@@ -449,6 +452,15 @@ public sealed class CardPanelController
 
 	public float TopGap => _topGapOverride ?? _metrics.TopOffset;
 
+	internal float CompactTopGap => CompactOverride?.TopOffset ?? TopGap;
+
+	internal void SetCompactMetrics(IslandMetrics? metrics)
+	{
+		if (ReferenceEquals(metrics, CompactOverride)) return;
+		CompactOverride = metrics;
+		if (IsCompactClosedMode(Mode)) ApplyMode(Mode);
+	}
+
 	public void SetTopGap(float gap)
 	{
 		float clampedGap = Math.Max(0f, gap);
@@ -515,7 +527,7 @@ public sealed class CardPanelController
 
 	public float PulseScale => _attentionPulseSpring.Position;
 
-	internal float CompanionDiameter => _sidePlacement ? _metrics.SideCompactWidth : _metrics.CompactHeight;
+	internal float CompanionDiameter => _sidePlacement ? _metrics.SideCompactWidth : CompactMetrics.CompactHeight;
 	internal float CompanionTravel => CompanionDiameter + 5f;
 	internal float CompanionSeparation => MathF.Max(0f, _companionSeparation.Position);
 	internal float CompactSpan => _compactSpan.Position * PulseScale;
@@ -1015,7 +1027,7 @@ public sealed class CardPanelController
 		switch (mode)
 		{
 			case IslandMode.Idle:
-				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Idle(_metrics, IdleWidth, _sidePlacement));
+				_panelBoundsSpring.SetTarget(CardPanelSpringTargets.Idle(CompactMetrics, IdleWidth, _sidePlacement));
 				ResetCompactArtAnimators();
 				break;
 			case IslandMode.Compact:
@@ -1055,7 +1067,7 @@ public sealed class CardPanelController
 				_compactArtRadiusSpring.SetTarget(_metrics.ExpandedArtRadius);
 				break;
 		}
-		_topOffsetSpring.SetTarget(CardPanelSpringTargets.TopOffset(mode, _isNotchShape, TopGap));
+		_topOffsetSpring.SetTarget(CardPanelSpringTargets.TopOffset(mode, _isNotchShape, IsCompactClosedMode(mode) ? CompactTopGap : TopGap));
 		_expandedProgressSpring.SetTarget(isExpanded ? 1f : 0f);
 		_slimProgressSpring.SetTarget((mode == IslandMode.Slim) ? 1f : 0f);
 		_hudProgressSpring.SetTarget((mode == IslandMode.Hud) ? 1f : 0f);
@@ -1074,15 +1086,17 @@ public sealed class CardPanelController
 
 	private SpringVector GetCompactSpringVector()
 	{
-		return CardPanelSpringTargets.Compact(_metrics, _sidePlacement, HasMediaSession, PrimaryActivity,
+		return CardPanelSpringTargets.Compact(CompactMetrics, _sidePlacement, HasMediaSession, PrimaryActivity,
 			_titleInPill, _compactMediaTitleWidth, _compactAgentWidth);
 	}
 
 	private void ResetCompactArtAnimators()
 	{
-		_compactArtAnchorSpring.SetTarget(CardPanelSpringTargets.CompactArtAnchor(_metrics, _sidePlacement, CompactArtworkInset));
-		_compactArtSizeSpring.SetTarget(_metrics.CompactArtSize);
-		_compactArtRadiusSpring.SetTarget(_metrics.CompactArtRadius);
+		// Keep the measured title and the artwork slot fixed as the cover shrinks.
+		float inset = CompactArtworkInset + (_metrics.CompactArtSize - CompactMetrics.CompactArtSize) / 2f;
+		_compactArtAnchorSpring.SetTarget(CardPanelSpringTargets.CompactArtAnchor(CompactMetrics, _sidePlacement, inset));
+		_compactArtSizeSpring.SetTarget(CompactMetrics.CompactArtSize);
+		_compactArtRadiusSpring.SetTarget(CompactMetrics.CompactArtRadius);
 	}
 
 	public float CompactArtworkInset => RevealGeometry.ClampStart(_metrics.CompactArtInset, RevealGeometry.ComputeReveal(_metrics.CompactHeight, 0f, _metrics.ExpandedRadius, false, CornerRoundness), _metrics.CompactArtRadius * Math.Clamp(CornerRoundness, 0f, 1f));

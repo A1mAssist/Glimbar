@@ -40,11 +40,27 @@ internal sealed record MenuBarLayout(SKRect Strip, List<MenuBarItem> Items)
 		return null;
 	}
 
-	// Work area follows the compact silhouette, never an expanding panel or a transient HUD.
-	internal static float HeightForIsland(bool notch, float size, float gap, float barScale) =>
-		notch || gap * size < 36f * barScale
-			? MathF.Max(36f, (IslandMetrics.Default.CompactHeight + (notch ? 4f : gap + 6f)) * size / barScale)
-			: 36f;
+	internal const float Height = 32f;
+	private const float Inset = 2f;
+
+	internal static IslandMetrics? MetricsForIsland(bool notch, float gap, float relativeScale)
+	{
+		if (!notch && gap * relativeScale >= Height) return null;
+		float height = Height - (notch ? Inset : 2f * Inset);
+		if (notch) gap = 0f;
+		else if (gap == IslandMetrics.Default.TopOffset)
+			gap = MathF.Max(Inset, (Height / relativeScale - height) / 2f);
+		return IslandMetrics.Default with
+		{
+			IdleHeight = height, CompactHeight = height, CompactArtSize = height - 8f, TopOffset = gap
+		};
+	}
+
+	// Reserve the resting silhouette, never the current spring height or a transient HUD.
+	internal static float HeightForIsland(CardPanelController panel, float relativeScale) =>
+		panel.CompactOverride is { } island
+			? MathF.Max(Height, (island.TopOffset + island.CompactHeight + Inset) * relativeScale)
+			: Height;
 }
 
 public sealed partial class TaskbarOverlayRenderer
@@ -119,7 +135,7 @@ public sealed partial class TaskbarOverlayRenderer
 		if (more) Right(TaskbarSlotKind.TrayMore, TrayOverflowWidth, T("Show hidden icons"));
 		if (scene.Extras.Timer is { } timer)
 			Right(TaskbarSlotKind.Extra, MathF.Ceiling(TimerIconSize + TimerTextGap + MeasureText(timer, _timerFont) + 2f * TextInset), T("Focus timer"), 1);
-		if (scene.Extras.HasMusic) Right(TaskbarSlotKind.Extra, 58f, T("Media controls"), 0);
+		if (scene.Extras.HasMusic) Right(TaskbarSlotKind.Extra, 52f, T("Media controls"), 0);
 
 		float end = split ? Math.Min(island.Left - 12f, right - 12f) : right - 12f;
 		if (split && end - left < 36f && right - limit >= 48f) { left = limit; end = right - 12f; }
@@ -127,8 +143,8 @@ public sealed partial class TaskbarOverlayRenderer
 		{
 			if (end - left < 36f) return;
 			bool title = kind == TaskbarSlotKind.App;
-			string text = title ? _textShaper.Ellipsize(label, _initialFont, Math.Min(164f, end - left - 20f)) : label;
-			float w = logo ? 36f : MathF.Ceiling(MeasureText(text, title ? _initialFont : _labelFont)) + 20f;
+			string text = title ? _textShaper.Ellipsize(label, _initialFont, Math.Min(164f, end - left - 16f)) : label;
+			float w = logo ? 36f : MathF.Ceiling(MeasureText(text, title ? _initialFont : _labelFont)) + 16f;
 			if (left + w > end) return;
 			items.Add(new(new(kind, w, index, key), SKRect.Create(left, 0, w, height), label, logo ? null : text, action));
 			left += w;
@@ -197,7 +213,7 @@ public sealed partial class TaskbarOverlayRenderer
 		if (_menuLight.Position > 0f)
 		{
 			float h = Math.Min(30f, strip.Height - 6f), w = _menuWidth.Position;
-			canvas.DrawRoundRect(SKRect.Create(_menuCenter.Position - w / 2f, strip.MidY - h / 2f, w, h), 9f, 9f,
+			canvas.DrawRoundRect(SKRect.Create(_menuCenter.Position - w / 2f, strip.MidY - h / 2f, w, h), 7f, 7f,
 				Fill(ContrastColor.WithAlpha((byte)_menuLight.Position)));
 		}
 		foreach (var item in layout.Items)

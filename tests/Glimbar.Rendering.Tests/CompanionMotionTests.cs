@@ -4,6 +4,7 @@ using Glimbar.Platform.Graphics;
 using Glimbar.Rendering;
 using Glimbar.Scene;
 using Glimbar.Services.Integrations;
+using Glimbar.Shell.Taskbar;
 using SkiaSharp;
 using Xunit;
 
@@ -39,6 +40,22 @@ public sealed class CompanionMotionTests : IDisposable
 		if (!_renderer.TryGetCompanionWindowShape(out var circle, out _, out var opacity)) return default;
 		Assert.Equal(1f, opacity);
 		return circle;
+	}
+
+	[Fact]
+	public void MenuCompanionFitsTheSlimStripAndReturnsToItsHitTarget()
+	{
+		_panel.SetCompactMetrics(MenuBarLayout.MetricsForIsland(false, _panel.TopGap, 1f));
+		_panel.SnapToTargets();
+		var circle = Draw();
+		var main = _renderer.GetIslandBounds(_panel, _frame.Width);
+		Assert.Equal((2f, 30f, 5f), (circle.Top, circle.Bottom, circle.Left - main.Right));
+		_panel.SetOpenRequested(true);
+		Assert.True(Draw(1f / 30f).MidX < circle.MidX);
+		_panel.SetOpenRequested(false);
+		for (int i = 0; i < 90 && _panel.IsAnimating; i++) Draw(1f / 60f);
+		Assert.Equal(circle, Draw());
+		Assert.Equal(IslandHit.Companion, _renderer.HitTest(circle.MidX, circle.MidY).Kind);
 	}
 
 	[Fact]

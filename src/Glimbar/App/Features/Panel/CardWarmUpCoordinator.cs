@@ -212,6 +212,7 @@ internal sealed class CardWarmUpCoordinator : IDisposable
 		copy.SetNotchShape(source.IsNotchShape);
 		copy.SetCornerRoundness(source.CornerRoundness);
 		copy.SetTopGap(source.TopGap);
+		copy.SetCompactMetrics(source.CompactOverride);
 		copy.SetSidePlacement(source.IsSidePlacement);
 		copy.ReduceMotion = source.ReduceMotion;
 		copy.AgentsEnabled = source.AgentsEnabled;

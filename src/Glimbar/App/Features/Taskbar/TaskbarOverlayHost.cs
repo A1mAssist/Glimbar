@@ -149,16 +149,15 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		bool opening = !_macMenuBar.IsVisible;
 		if (opening) _macMenuBar.Show();
 		NativeRect? exclusion = null;
+		float height = MenuBarLayout.Height;
 		foreach (var island in _islandWindows)
 		{
-			if ((island.Monitor.Flags & 1) == 0 || island.IsHidden) continue;
+			if ((island.Monitor.Flags & 1) == 0) continue;
+			height = MenuBarLayout.HeightForIsland(island.PanelController, island.Scale / primary.RenderScale);
+			if (island.IsHidden) continue;
 			if (opening) island.Overlay.BringToTop();
 			if (island.Renderer.Side == IslandSide.Top) exclusion = island.GetVisibleIslandScreenBounds();
 		}
-		float height = IslandWindow.GetRequestedEdge(_settings.Position) == IslandEdge.Top
-			? MenuBarLayout.HeightForIsland(_settings.Shape == IslandShape.Notch, Math.Clamp(_settings.Size, AppSettings.MinSize, AppSettings.MaxSize) / 100f,
-				_settings.TopGapDip, primary.TaskbarScalePercent / 100f)
-			: 36f;
 		primary.TaskbarRenderer.MenuNotificationsEnabled = _settings.NotificationsPanel;
 		primary.TaskbarRenderer.ToastCount = Cards?.ToastCount ?? 0;
 		primary.TaskbarRenderer.FreshToast = Cards?.FreshToast ?? false;

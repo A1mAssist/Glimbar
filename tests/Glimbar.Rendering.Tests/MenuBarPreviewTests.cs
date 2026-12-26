@@ -4,6 +4,8 @@ using Glimbar.App;
 using Glimbar.Core.Motion;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Graphics;
+using Glimbar.Rendering;
+using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
 using SkiaSharp;
 using Xunit;
@@ -70,10 +72,11 @@ public sealed class MenuBarPreviewTests
 	}
 
 	[Theory]
-	[InlineData(IslandShape.Island, 48)]
-	[InlineData(IslandShape.Notch, 40)]
-	public void FullWidthBarAndCompactMediaUseTheSamePreviewScale(IslandShape shape, int height)
+	[InlineData(IslandShape.Island)]
+	[InlineData(IslandShape.Notch)]
+	public void FullWidthBarAndCompactMediaUseTheSamePreviewScale(IslandShape shape)
 	{
+		const int height = 32;
 		using var album = new SKBitmap(32, 32);
 		album.Erase(SKColors.Red);
 		using var cover = SKImage.FromBitmap(album);
@@ -89,9 +92,56 @@ public sealed class MenuBarPreviewTests
 		Assert.Equal(height / 2f, preview.HeightDip);
 		Assert.NotEqual(0, bitmap.GetPixel(0, height / 2).Alpha);
 		Assert.NotEqual(0, bitmap.GetPixel(bitmap.Width - 1, height / 2).Alpha);
-		Assert.Equal(0, bitmap.GetPixel(0, bitmap.Height - 1).Alpha);
+		Assert.Equal(0, bitmap.GetPixel(0, height).Alpha);
 		Assert.Contains(Enumerable.Range(360, 152).Select(x => bitmap.GetPixel(x, height / 2)),
 			color => color.Red > 180 && color.Green < 50 && color.Blue < 50);
+	}
+
+	[Theory]
+	[InlineData(false, 2f, 28f)]
+	[InlineData(true, 0f, 30f)]
+	public void MenuFitsTheRestingIslandWithoutShrinkingTheOpenCard(bool notch, float top, float height)
+	{
+		var panel = new CardPanelController(IslandMetrics.Default);
+		panel.SetNotchShape(notch);
+		panel.SetCompactMetrics(MenuBarLayout.MetricsForIsland(notch, panel.TopGap, 1f));
+		panel.SnapToTargets();
+		Assert.Equal(height, panel.Height);
+		panel.SetMediaSessionAvailable(true);
+		panel.SnapToTargets();
+		Assert.Equal((top, height), (panel.TopOffset, panel.Height));
+		Assert.Equal(4f, panel.ArtworkAnchor.Y);
+		Assert.Equal(height - 8f, panel.ArtworkSize);
+		Assert.Equal(32f, MenuBarLayout.HeightForIsland(panel, 1f));
+		Assert.Equal(40f, MenuBarLayout.HeightForIsland(panel, 1.25f));
+		panel.SetOpenRequested(true);
+		panel.SnapToTargets();
+		Assert.Equal((400f, 166f), (panel.Width, panel.Height));
+		Assert.Equal(notch ? 0f : 6f, panel.TopOffset);
+		Assert.Equal(32f, MenuBarLayout.HeightForIsland(panel, 1f));
+		panel.SetCompactMetrics(null);
+		panel.SetOpenRequested(false);
+		panel.SnapToTargets();
+		Assert.Equal((36f, 24f), (panel.Height, panel.ArtworkSize));
+		Assert.Equal(notch ? 0f : 6f, panel.TopOffset);
+	}
+
+	[Theory]
+	[InlineData(6f, .8f, 6f, 28f, 32f)]
+	[InlineData(6f, .64f, 11f, 28f, 32f)]
+	[InlineData(10f, 1f, 10f, 28f, 40f)]
+	[InlineData(32f, 1f, 32f, 36f, 32f)]
+	public void LowerScaleCentersTheIslandAndCustomGapsCanDetachIt(
+		float gap, float scale, float top, float height, float strip)
+	{
+		var panel = new CardPanelController(IslandMetrics.Default);
+		panel.SetTopGap(gap);
+		panel.SetCompactMetrics(MenuBarLayout.MetricsForIsland(false, gap, scale));
+		panel.SetMediaSessionAvailable(true);
+		panel.SnapToTargets();
+		Assert.Equal(top, panel.TopOffset, 3);
+		Assert.Equal(height, panel.Height);
+		Assert.Equal(strip, MenuBarLayout.HeightForIsland(panel, scale));
 	}
 
 	[Fact]
@@ -109,7 +159,7 @@ public sealed class MenuBarPreviewTests
 		preview.Configure(settings, theme, 8f, 1.25f);
 		Assert.InRange(preview.HeightDip, 0f, 1f);
 		preview.Configure(settings with { Position = IslandPosition.LeftEdge }, theme, 512f, 1f);
-		Assert.Equal(18f, preview.HeightDip);
+		Assert.Equal(16f, preview.HeightDip);
 		using var bitmap = new SKBitmap(512, 24);
 		using var canvas = new SKCanvas(bitmap);
 		preview.Draw(canvas, 1f, scene, null, 1, new SKPoint(12, 9));

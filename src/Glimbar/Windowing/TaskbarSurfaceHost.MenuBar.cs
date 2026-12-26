@@ -60,15 +60,16 @@ internal sealed class TaskbarMenuPreview : IDisposable
 		_islandBounds = default;
 		if (IslandWindow.GetRequestedEdge(settings.Position) != IslandEdge.Top)
 		{
-			_height = 36f;
+			_height = MenuBarLayout.Height;
 			return;
 		}
 
-		_height = MenuBarLayout.HeightForIsland(settings.Shape == IslandShape.Notch, size, settings.TopGapDip, barScale);
+		_islandScale = size / barScale;
+		_panels.SetCompactMetrics(MenuBarLayout.MetricsForIsland(_panels.IsNotchShape, _panels.TopGap, _islandScale));
+		_height = MenuBarLayout.HeightForIsland(_panels, _islandScale);
 		_panels.SetMediaSessionAvailable(true);
 		_panels.SetCompactMediaTitleWidth(_island.MeasureCompactMediaWidth(_media, _panels.CompactArtworkInset));
 		_panels.SnapToTargets();
-		_islandScale = size / barScale;
 		float half = Math.Min(_width, IslandMetrics.Default.ExpandedWidth * Math.Max(1f, settings.OpenScale) * _islandScale) / 2f;
 		float margin = half + settings.EdgeMargin * _islandScale;
 		float center = settings.Position switch

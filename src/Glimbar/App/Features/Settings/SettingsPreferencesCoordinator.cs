@@ -407,10 +407,13 @@ internal sealed class SettingsPreferencesCoordinator
 		}
 
 		bool widthChanged = IslandWindow.MeasureOverlayWidth(settings) != IslandWindow.MeasureOverlayWidth(previous);
-		if (!widthChanged && settings.GamerOverlay == previous.GamerOverlay) return;
+		bool menuChanged = settings.CustomTaskbar && (settings.MacMenuBar != previous.MacMenuBar ||
+			settings.MacMenuBar && (settings.Shape != previous.Shape || settings.TaskbarScale != previous.TaskbarScale ||
+				!ReferenceEquals(settings.TaskbarMonitorLayouts, previous.TaskbarMonitorLayouts)));
+		if (!widthChanged && !menuChanged && settings.GamerOverlay == previous.GamerOverlay) return;
 		foreach (var window in _islandWindows)
 		{
-			if (widthChanged)
+			if (widthChanged || menuChanged && window.AtMenuBar)
 			{
 				window.Reposition(window.Monitor,
 					settings.ForMonitor(Win32NativeApi.GetMonitorDeviceName(window.Monitor)));

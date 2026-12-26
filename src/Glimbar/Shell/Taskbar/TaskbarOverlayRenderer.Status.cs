@@ -275,9 +275,10 @@ public sealed partial class TaskbarOverlayRenderer
 	private void DrawMedia(SKCanvas canvas, SKRect bounds, TaskbarExtras extras)
 	{
 		bool vertical = IsVertical;
+		float size = Edge == IslandSide.Top ? 22f : 28f;
 		SKRect artwork = SnapIconBounds(vertical
 			? SKRect.Create(bounds.MidX - 14f, bounds.Top + 4f, 28f, 28f)
-			: SKRect.Create(bounds.Left + 6f, bounds.MidY - 14f, 28f, 28f));
+			: SKRect.Create(bounds.Left + 6f, bounds.MidY - size / 2f, size, size));
 		DrawMediaArtwork(canvas, artwork, extras.Artwork);
 		float x = vertical ? bounds.MidX : artwork.Right + 11f;
 		float y = vertical ? artwork.Bottom + 11f : bounds.MidY;

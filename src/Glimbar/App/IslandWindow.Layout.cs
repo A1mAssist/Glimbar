@@ -6,6 +6,7 @@ using Glimbar.Core.Motion;
 using Glimbar.Core.Rules;
 using Glimbar.Core.UiSupport;
 using Glimbar.Scene;
+using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
 using SkiaSharp;
 
@@ -33,6 +34,7 @@ internal sealed partial class IslandWindow
 	public bool IsSideDocked => Renderer.Side is IslandSide.Left or IslandSide.Right;
 	public bool IsBottomDocked => Renderer.Side == IslandSide.Bottom;
 	public bool HasSideAnchor { get; private set; }
+	internal bool AtMenuBar => !HasSideAnchor && (Monitor.Flags & 1) != 0;
 
 	internal float AvailableInputSwitchWidth
 	{
@@ -65,6 +67,14 @@ internal sealed partial class IslandWindow
 		IslandEdge edge = _forceTopPlacement ? IslandEdge.Top : anchor;
 		Renderer.Side = GetIslandSide(edge);
 		PanelController.SetSidePlacement(IsSideDocked);
+		PanelController.SetTopGap(TopGap);
+		if (settings.CustomTaskbar && settings.MacMenuBar && AtMenuBar)
+		{
+			var layout = settings.TaskbarLayoutFor(Win32NativeApi.GetMonitorDeviceName(Monitor));
+			float barScale = dpiScale * AppSettings.NormalizeTaskbarScale(layout.Scale) / 100f;
+			PanelController.SetCompactMetrics(MenuBarLayout.MetricsForIsland(settings.Shape == IslandShape.Notch, TopGap, Scale / barScale));
+		}
+		else PanelController.SetCompactMetrics(null);
 		if (IsSideDocked)
 			PlaceOnSide(settings, edge, contentWidth + TopGap, openScale);
 		else if (edge == IslandEdge.Bottom)
@@ -282,7 +292,7 @@ internal sealed partial class IslandWindow
 
 	private SKRect GetCompactBounds() => IsSideDocked
 		? Renderer.GetCompactBounds(_metrics.SideCompactWidth, _metrics.SideCompactHeight, TopGap, StageWidth)
-		: Renderer.GetCompactBounds(_metrics.CompactWidth, _metrics.CompactHeight, TopGap, StageWidth);
+		: Renderer.GetCompactBounds(_metrics.CompactWidth, PanelController.CompactMetrics.CompactHeight, PanelController.CompactTopGap, StageWidth);
 
 	private NativeRect ToScreenRect(SKRect bounds) => new()
 	{

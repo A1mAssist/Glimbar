@@ -95,15 +95,16 @@ public sealed class TaskbarPreviewTests
 			[.. Enumerable.Range(0, 12).Select(i => new TaskbarPreviewTrayIcon($"icon{i}", $"Tray {i}", null))], null, []);
 		var scene = TaskbarSurfaceHost.CreateScene(data, new AppSettings { TaskbarAllTrayIcons = true, MacMenuBar = true }, DateTime.Now);
 		var island = new SKRect(left, 0, right, 320);
-		var layout = renderer.BuildMenuBar(scene, width, 48, island);
-		using var bitmap = new SKBitmap(width, 48);
+		var layout = renderer.BuildMenuBar(scene, width, MenuBarLayout.Height, island);
+		using var bitmap = new SKBitmap(width, (int)layout.Strip.Height);
 		using var canvas = new SKCanvas(bitmap);
 		canvas.Clear(SKColors.Transparent);
 		renderer.DrawMenuBar(canvas, 1, scene, layout);
-		var edge = bitmap.GetPixel(0, 24);
+		int centerY = bitmap.Height / 2;
+		var edge = bitmap.GetPixel(0, centerY);
 		Assert.NotEqual(0, edge.Alpha);
-		Assert.Equal(edge, bitmap.GetPixel(width - 1, 24));
-		Assert.Equal(edge, bitmap.GetPixel((left + right) / 2, 24));
+		Assert.Equal(edge, bitmap.GetPixel(width - 1, centerY));
+		Assert.Equal(edge, bitmap.GetPixel((left + right) / 2, centerY));
 		Assert.Contains(layout.Items, item => item.Slot.Kind == TaskbarSlotKind.Clock);
 		Assert.Contains(layout.Items, item => item.Slot.Kind == TaskbarSlotKind.TrayMore);
 		var slots = layout.Items.OrderBy(item => item.Bounds.Left).ToArray();
@@ -153,6 +154,28 @@ public sealed class TaskbarPreviewTests
 		scene.Input = new("ENG", "GB");
 		var layout = renderer.BuildMenuBar(scene, 1440, 48, default);
 		Assert.Equal("ENG GB", Assert.Single(layout.Items, i => i.Slot.Kind == TaskbarSlotKind.Input).Text);
+	}
+
+	[Fact]
+	public void LargeNotificationCountAndItsGlowStayInsideTheMenuStrip()
+	{
+		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top, ToastCount = 120, FreshToast = true };
+		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
+			new AppSettings { MacMenuBar = true }, DateTime.Now);
+		using var bitmap = new SKBitmap(1440, (int)MenuBarLayout.Height);
+		using var canvas = new SKCanvas(bitmap);
+		canvas.Clear(SKColors.Transparent);
+		var layout = renderer.BuildMenuBar(scene, bitmap.Width, bitmap.Height, default);
+		var bell = Assert.Single(layout.Items, item => item.Slot.Kind == TaskbarSlotKind.Bell).Bounds;
+		renderer.DrawMenuBar(canvas, 1, scene, layout);
+		var columns = Enumerable.Range((int)bell.Left, (int)bell.Width);
+		bool Red(int x, int y)
+		{
+			var color = bitmap.GetPixel(x, y);
+			return color.Red > color.Green + 20;
+		}
+		Assert.Contains(columns, x => Red(x, (int)bell.MidY));
+		Assert.DoesNotContain(columns, x => Red(x, 0) || Red(x, bitmap.Height - 1));
 	}
 
 	[Fact]
