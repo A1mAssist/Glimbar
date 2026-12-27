@@ -153,7 +153,10 @@ public sealed partial class TaskbarOverlayRenderer
 	internal MenuBarLayout BuildMenuBar(TaskbarScene scene, float width, float height, SKRect island, bool dragging = false)
 	{
 		var strip = SKRect.Create(width, height);
-		var items = new List<MenuBarItem>(14 + scene.Tray.Count);
+		bool compact = MenuSettings?.CompactMenuBar == true;
+		bool showTray = !compact && MenuSettings?.MenuBarShowTray != false;
+		var tray = showTray ? scene.Tray : Array.Empty<TrayIconState>();
+		var items = new List<MenuBarItem>(compact ? 3 : 14 + tray.Count);
 		bool split = island.IntersectsWith(strip);
 		float left = 10f, right = width - 10f;
 		float limit = split ? Math.Max(left, island.Right + 12f) : left + 48f;
@@ -165,36 +168,31 @@ public sealed partial class TaskbarOverlayRenderer
 			items.Add(new(new(kind, w, index), SKRect.Create(right, 0, w, height), label, text, action, day));
 		}
 
-		string time = GetClockText(scene.Now, scene.ShowClockSeconds).Time;
+		string? time = null;
+		float timeWidth = 0f;
 		var culture = CultureInfo.CurrentCulture;
-		bool zh = culture.TwoLetterISOLanguageName == "zh";
-		string? dateFormat = (MenuSettings?.MenuBarShowDate != false, MenuSettings?.MenuBarShowWeekday != false) switch
+		if (!compact && MenuSettings?.MenuBarShowClock != false)
 		{
-			(true, true) => zh ? "M月d日 ddd" : "ddd MMM d",
-			(true, false) => zh ? "M月d日" : "MMM d",
-			(false, true) => "ddd",
-			_ => null
-		};
-		string? date = dateFormat == null ? null : scene.Now.ToString(dateFormat, culture);
-		// Use a two-digit hour in either clock format, keeping the system separator and day period.
-		string timeSample = scene.ShowClockSeconds ? ClockSampleWithSeconds()
-			: scene.Now.Date.AddHours(scene.Now.Hour < 12 ? 10 : 22).ToString(_clock.Format, culture);
-		float timeWidth = MathF.Ceiling(MeasureText(timeSample, _labelFont)) + 2f * MenuTextInset;
-		float dateWidth = date == null ? 0f : MenuDateWidth(date);
+			time = GetClockText(scene.Now, scene.ShowClockSeconds).Time;
+			// Use a two-digit hour in either clock format, keeping the system separator and day period.
+			string timeSample = scene.ShowClockSeconds ? ClockSampleWithSeconds()
+				: scene.Now.Date.AddHours(scene.Now.Hour < 12 ? 10 : 22).ToString(_clock.Format, culture);
+			timeWidth = MathF.Ceiling(MeasureText(timeSample, _labelFont)) + 2f * MenuTextInset;
+		}
 		const float centerWidth = 32f;
-		float trayReserve = scene.Tray.Count > 0 ? TrayOverflowWidth : 0f;
+		float trayReserve = tray.Count > 0 ? TrayOverflowWidth : 0f;
 		float minStatus = timeWidth + centerWidth + trayReserve;
 		bool clockPlaced = false;
 		// With the island near the far right, leave the clock at the edge and flow controls to its left.
 		if (split && right - limit < minStatus && island.Left - 12f > left + 48f + minStatus)
 		{
-			clockPlaced = right - limit >= timeWidth;
+			clockPlaced = timeWidth > 0 && right - limit >= timeWidth;
 			if (clockPlaced) Right(TaskbarSlotKind.Clock, timeWidth, T("Calendar"), text: time);
 			right = island.Left - 12f;
 			limit = left + 48f;
 		}
 		// Reserve by priority, then place right to left. The tray arrow must stay reachable when the island expands.
-		float remaining = right - limit - centerWidth - trayReserve;
+		float remaining = compact ? 0f : right - limit - centerWidth - trayReserve;
 		float Reserve(float w)
 		{
 			if (remaining < w) return 0f;
@@ -215,9 +213,20 @@ public sealed partial class TaskbarOverlayRenderer
 		}
 		float bluetoothWidth = MenuSettings?.MenuBarShowBluetooth != false && scene.Quick.BluetoothOn is bool on && (on || MenuBluetoothOpen)
 			? Reserve(24f) : 0f;
-		float bellWidth = MenuNotificationsEnabled && (ToastCount > 0 || scene.Quiet) ? Reserve(MenuBellWidth()) : 0f;
+		float bellWidth = MenuNotificationsEnabled && MenuSettings?.MenuBarShowNotifications != false && (ToastCount > 0 || scene.Quiet)
+			? Reserve(MenuBellWidth()) : 0f;
 		if (clockWidth > 0)
 		{
+			bool zh = culture.TwoLetterISOLanguageName == "zh";
+			string? dateFormat = (MenuSettings?.MenuBarShowDate != false, MenuSettings?.MenuBarShowWeekday != false) switch
+			{
+				(true, true) => zh ? "M月d日 ddd" : "ddd MMM d",
+				(true, false) => zh ? "M月d日" : "MMM d",
+				(false, true) => "ddd",
+				_ => null
+			};
+			string? date = dateFormat == null ? null : scene.Now.ToString(dateFormat, culture);
+			float dateWidth = date == null ? 0f : MenuDateWidth(date);
 			bool full = Reserve(dateWidth) > 0;
 			Right(TaskbarSlotKind.Clock, clockWidth + (full ? dateWidth : 0), T("Calendar"), text: time, day: full ? date : null);
 		}
@@ -232,22 +241,22 @@ public sealed partial class TaskbarOverlayRenderer
 		Right(TaskbarSlotKind.Input, inputWidth, T("Input language"), text: inputText);
 
 		int shown = 0;
-		foreach (var icon in scene.Tray) if (icon.Shown) shown++;
-		bool more = dragging || shown != scene.Tray.Count || shown * TraySlotWidth > right - limit;
+		foreach (var icon in tray) if (icon.Shown) shown++;
+		bool more = showTray && (dragging || shown != tray.Count || shown * TraySlotWidth > right - limit);
 		int visible = Math.Min(shown, Math.Max(0, (int)((right - limit - (more ? TrayOverflowWidth : 0)) / TraySlotWidth)));
 		int first = items.Count;
-		for (int i = 0; i < scene.Tray.Count && visible > 0; i++)
+		for (int i = 0; i < tray.Count && visible > 0; i++)
 		{
-			var icon = scene.Tray[i];
+			var icon = tray[i];
 			if (!icon.Shown) continue;
 			float x = right - visible-- * TraySlotWidth;
 			items.Add(new(new(TaskbarSlotKind.Tray, TraySlotWidth, i, icon.Id), SKRect.Create(x, 0, TraySlotWidth, height), icon.Title));
 		}
 		right -= (items.Count - first) * TraySlotWidth;
 		if (more) Right(TaskbarSlotKind.TrayMore, TrayOverflowWidth, T("Show hidden icons"));
-		if (scene.Extras.Timer is { } timer)
+		if (!compact && scene.Extras.Timer is { } timer)
 			Right(TaskbarSlotKind.Extra, MathF.Ceiling(TimerIconSize + TimerTextGap + MeasureText(timer, _timerFont) + 2f * TimerInset), T("Focus timer"), 1);
-		if (scene.Extras.HasMusic) Right(TaskbarSlotKind.Extra, TraySlotWidth, T("Media controls"), 0);
+		if (!compact && scene.Extras.HasMusic) Right(TaskbarSlotKind.Extra, TraySlotWidth, T("Media controls"), 0);
 
 		float end = split ? Math.Min(island.Left - 12f, right - 12f) : right - 12f;
 		const float command = 32f;

@@ -82,6 +82,20 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 		_lastWindowScanAt = double.MinValue;
 	}
 
+	// The standalone menu shares display metrics and icon caches, never a Dock HWND or swap chain.
+	internal void ConfigureMenuContext(MonitorInfo monitor, float dpiScale, AppSettings settings)
+	{
+		var layout = settings.TaskbarLayoutFor(MonitorDevice);
+		ConfigureGeometry(monitor, dpiScale, false, IslandSide.Bottom, 0, layout.Scale, layout.IconScale);
+		_taskbarRenderer.MacMenuBarMode = true;
+	}
+
+	internal void UpdateMenuContext(bool fullscreen, nint foreground)
+	{
+		_fullscreen = fullscreen;
+		if (foreground != 0) LastPolledForegroundWindow = foreground;
+	}
+
 	public void InitializeOverlay(MonitorInfo monitor, bool autoHide = false, bool islandStyle = false,
 		IslandSide side = IslandSide.Bottom, int verticalTopInsetPixels = 0,
 		int taskbarScalePercent = AppSettings.DefaultTaskbarScale,

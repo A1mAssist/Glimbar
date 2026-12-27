@@ -19,6 +19,7 @@ public sealed class SettingsTransferTests
 		{
 			Language = "zh-Hans", Shape = IslandShape.Notch, ReduceMotion = true, ProgressBar = "hearts",
 			MacMenuBar = true, MenuBarGlassTone = "dark", MenuBarBatteryPercent = "always", MenuBarShowAppName = false,
+			MenuBarCoexistence = "custom", MenuBarShowTray = false, MenuBarShowClock = false, MenuBarShowNotifications = false,
 			MenuBarShowNetwork = false, MenuBarShowBluetooth = false, MenuBarShowVolume = false,
 			MenuBarShowBattery = false, MenuBarShowDate = false, MenuBarShowWeekday = false,
 			Size = 110, AccentCustom = "#AABBCC", ProxyController = "private-controller", ProxySecretProtected = "private-secret",
@@ -45,6 +46,10 @@ public sealed class SettingsTransferTests
 		Assert.Contains(preview.Changes, change => change.Title == "Enable menu bar" && change.After is true);
 		var updated = preview.Updated;
 		Assert.True(updated.MacMenuBar);
+		Assert.Equal("custom", updated.MenuBarCoexistence);
+		Assert.False(updated.MenuBarShowTray);
+		Assert.False(updated.MenuBarShowClock);
+		Assert.False(updated.MenuBarShowNotifications);
 		Assert.Equal("dark", updated.MenuBarGlassTone);
 		Assert.Equal("always", updated.MenuBarBatteryPercent);
 		Assert.False(updated.MenuBarShowAppName);
@@ -69,6 +74,19 @@ public sealed class SettingsTransferTests
 	}
 
 	[Fact]
+	public void MenuBarUpgradeDoesNotActivateDormantSettingsOrLoseEnabledLayouts()
+	{
+		var dormant = AppSettings.ParseStoredJson("""{"CustomTaskbar":false,"MacMenuBar":true,"MenuBarShowNetwork":false}""")!;
+		Assert.False(dormant.MacMenuBar);
+		Assert.False(dormant.MenuBarShowNetwork);
+		Assert.Equal("smart", dormant.MenuBarCoexistence);
+		var dock = AppSettings.ParseStoredJson("""{"CustomTaskbar":true,"MacMenuBar":true}""")!;
+		Assert.True(dock.MacMenuBar && dock.CustomTaskbar);
+		var native = AppSettings.ParseStoredJson("""{"MacMenuBar":true,"MenuBarCoexistence":"smart"}""")!;
+		Assert.True(native.MacMenuBar && !native.CustomTaskbar);
+	}
+
+	[Fact]
 	public void PartialFileUsesAppLimitsWithoutChangingUnspecifiedPreferences()
 	{
 		var original = new AppSettings { Language = "zh-Hans", FocusMinutes = 50, HigherContrast = true };
@@ -87,6 +105,7 @@ public sealed class SettingsTransferTests
 	[InlineData("""{"Size":110,"Size":100}""")]
 	[InlineData("""{"Language":"unlisted"}""")]
 	[InlineData("""{"MenuBarGlassTone":"unknown"}""")]
+	[InlineData("""{"MenuBarCoexistence":"invalid"}""")]
 	[InlineData("""{"MenuBarBatteryPercent":"invalid"}""")]
 	[InlineData("""{"Size":"100"}""")]
 	[InlineData("""{"Surface":"private-text"}""")]

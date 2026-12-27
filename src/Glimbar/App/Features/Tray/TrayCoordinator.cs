@@ -54,7 +54,6 @@ internal sealed class TrayCoordinator
 	private readonly Stopwatch _uptimeStopwatch;
   private readonly TaskbarOverlayCoordinator _taskbarOverlays;
   private readonly TaskbarSceneCoordinator _taskbarScenes;
-	private readonly TaskbarWorkAreaBroker _workAreaBroker;
 	private readonly TaskbarGuard _taskbarGuard;
 	private readonly TrayIconReader _trayIconReader;
 	private DisplayCoordinator _display = null!;
@@ -82,7 +81,6 @@ internal sealed class TrayCoordinator
 		Stopwatch uptimeStopwatch,
     TaskbarOverlayCoordinator taskbarOverlays,
     TaskbarSceneCoordinator taskbarScenes,
-		TaskbarWorkAreaBroker workAreaBroker,
 		TaskbarGuard taskbarGuard,
 		TrayIconReader trayIconReader)
 	{
@@ -101,7 +99,6 @@ internal sealed class TrayCoordinator
 		_uptimeStopwatch = uptimeStopwatch;
     _taskbarOverlays = taskbarOverlays;
     _taskbarScenes = taskbarScenes;
-		_workAreaBroker = workAreaBroker;
 		_taskbarGuard = taskbarGuard;
 		_trayIconReader = trayIconReader;
 	}
@@ -146,6 +143,7 @@ internal sealed class TrayCoordinator
 		_trayIconReader.RegisterIcon(window.Overlay.Handle, "Glimbar", window.Overlay.Dpi);
 		window.Overlay.TrayIconMessage += HandleTrayMouseButtonUp;
 		window.Overlay.TaskbarCreated += _trayIconReader.ReRegisterIcon;
+		window.Overlay.TaskbarCreated += _taskbarOverlays.OnNativeTaskbarCreated;
 		window.Overlay.DpiChanged += _trayIconReader.UpdateDpi;
 	}
 
@@ -179,15 +177,7 @@ internal sealed class TrayCoordinator
 	{
 		try
 		{
-      if (_taskbarOverlays.PrimaryOverlay is { } primary)
-			{
-				primary.ReleaseAppBar();
-			}
-      foreach (TaskbarOverlayController item in _taskbarOverlays.SecondaryOverlays)
-			{
-				item.ReleaseAppBar();
-			}
-			_workAreaBroker.Release();
+			ReleaseTaskbarWorkArea();
 			_taskbarGuard.RestoreOnQuit();
 		}
 		catch (Exception exception)
@@ -199,11 +189,18 @@ internal sealed class TrayCoordinator
 
 	internal void ApplyTaskbarAutoHide()
 	{
-    _taskbarGuard.ApplyAutoHideMode((_settingsStore.Current.HideTaskbar || _taskbarOverlays.PrimaryOverlay != null)
-			? TaskbarGuard.TaskbarAutoHideMode.Hidden
-			: ((_settingsStore.Current.AutoHideTaskbarOnSide && _islandWindows.Any(islandWindow => islandWindow.HasSideAnchor))
-				? TaskbarGuard.TaskbarAutoHideMode.AutoHide
-				: TaskbarGuard.TaskbarAutoHideMode.Normal), _display.HasForegroundFullscreenContent());
+		var mode = WindowsTaskbarMode(_settingsStore.Current, _taskbarOverlays.PrimaryOverlay != null,
+			_taskbarOverlays.MacMenuBar is { TrayHostBounds.IsEmpty: false }, _islandWindows.Any(window => window.HasSideAnchor));
+		_taskbarGuard.ApplyAutoHideMode(mode, _display.HasForegroundFullscreenContent());
+	}
+
+	internal static TaskbarGuard.TaskbarAutoHideMode WindowsTaskbarMode(AppSettings settings, bool dockReady,
+		bool menuReady, bool sideIsland)
+	{
+		if (settings.HideTaskbar || dockReady) return TaskbarGuard.TaskbarAutoHideMode.Hidden;
+		if (settings.AutoHideTaskbarOnSide && sideIsland || menuReady && settings.MenuBarAutoHidesWindowsTaskbar)
+			return TaskbarGuard.TaskbarAutoHideMode.AutoHide;
+		return TaskbarGuard.TaskbarAutoHideMode.Normal;
 	}
 
 	private const int DesktopStart = 1, DesktopLaunchpad = 2, DesktopTaskView = 3, DesktopShow = 4;
@@ -404,7 +401,7 @@ internal sealed class TrayCoordinator
 
 	internal void BindMenuBarTray(MacMenuBarWindow menu, TaskbarFlyoutCoordinator flyouts, TaskbarLayoutCoordinator layout)
 	{
-		if (_taskbarOverlays.PrimaryOverlay is not { } bar) return;
+		if (_taskbarOverlays.PrimaryContext is not { } bar) return;
 		TaskbarPress? pressed = null;
 		bool dragging = false;
 		menu.PreviewMouseDown += (_, e) =>
@@ -498,7 +495,7 @@ internal sealed class TrayCoordinator
 		SKRectI iconBounds = default;
 		int slotIndex = bar.GetHoveredSlotIndex();
 		PixelPoint cursor = default;
-		if (bar == _taskbarOverlays.PrimaryOverlay && _taskbarOverlays.MacMenuBar is { } menu)
+		if (bar == _taskbarOverlays.PrimaryContext && _taskbarOverlays.MacMenuBar is { } menu)
 		{
 			if (menu.IsMouseCaptured && Win32NativeApi.GetAsyncKeyState(27) < 0) menu.ReleaseMouseCapture();
 			if (!menuOrFlyoutOpen && menu.IsVisible && menu.IsMouseOver && !menu.IsMouseCaptured && !bar.IsFullscreen()

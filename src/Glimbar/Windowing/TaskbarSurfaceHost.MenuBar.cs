@@ -1,6 +1,7 @@
 using System;
 using Glimbar.App;
 using Glimbar.Core.Motion;
+using Glimbar.Core.Taskbar;
 using Glimbar.Platform.Graphics;
 using Glimbar.Rendering;
 using Glimbar.Scene;
@@ -32,6 +33,8 @@ internal sealed class TaskbarMenuPreview : IDisposable
 	internal float HeightDip => _height * _scale;
 	internal ThemePalette CardTheme(AppSettings settings) => _bar.MenuCardTheme(int.MaxValue, settings);
 	internal bool Animating => _bar.MenuAnimating;
+	internal bool ShowsSound => _layout?.Items.Exists(static item =>
+		item.Slot.Kind == TaskbarSlotKind.Quick && item.Slot.Index == (int)QuickPart.Volume) == true;
 
 	internal TaskbarMenuPreview(TaskbarPreviewData data, TaskbarIconSizes? iconSizes = null)
 	{

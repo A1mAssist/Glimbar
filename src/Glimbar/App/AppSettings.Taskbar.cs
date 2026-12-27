@@ -20,8 +20,13 @@ public sealed partial record AppSettings
 
 	internal bool TaskbarAutoHideFor(string device) => SceneAutoHideTaskbar || TaskbarLayoutFor(device).AutoHide;
 
-	internal bool UsesTaskbarNotificationFeed => CustomTaskbar && NotificationsPanel &&
-		(MacMenuBar || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000));
+	internal bool CompactMenuBar => !CustomTaskbar && !HideTaskbar && MenuBarCoexistence == "compact";
+	internal bool MenuBarAutoHidesWindowsTaskbar => MacMenuBar && !CustomTaskbar && !HideTaskbar && MenuBarCoexistence == "smart";
+
+	// The clock's calendar is a second way into the notification centre.
+	internal bool UsesTaskbarNotificationFeed => NotificationsPanel && (MacMenuBar
+		? !CompactMenuBar && (MenuBarShowNotifications || MenuBarShowClock)
+		: CustomTaskbar && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000));
 
 	internal AppSettings WithTaskbarLayout(string device, TaskbarMonitorLayout? layout) =>
 		this with { TaskbarMonitorLayouts = NormalizeTaskbarLayouts(device, layout) };

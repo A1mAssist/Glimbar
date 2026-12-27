@@ -88,9 +88,9 @@ internal sealed class TaskbarMenuCoordinator
 			ShowTaskbarAppMenu(app, new PixelPoint { X = clickPoint.X, Y = clickPoint.Y });
 			return;
 		}
+		bool menuBar = _taskbarOverlays.MacMenuBar is { IsVisible: true } top && top.TrayHostBounds.Contains(clickPoint.X, clickPoint.Y);
 		if (slot.Kind == TaskbarSlotKind.Clock)
 		{
-			bool menuBar = _settingsStore.Current is { CustomTaskbar: true, MacMenuBar: true };
 			const int showSeconds = 1, dateTime = 2, taskManagerInClockMenu = 4, taskbarSettingsInClockMenu = 5;
 			ShowTaskbarPopupMenu([
 				new TrayMenuItem(showSeconds, GlimbarLocalization.Translate("Show seconds"), _settingsStore.Current.TaskbarClockSeconds),
@@ -152,13 +152,16 @@ internal sealed class TaskbarMenuCoordinator
 			items.Add(TrayMenuItem.Separator);
 		}
 		items.Add(new TrayMenuItem(taskManager, GlimbarLocalization.Translate("Task Manager")));
-		items.Add(new TrayMenuItem(taskbarSettings, GlimbarLocalization.Translate("Taskbar settings…")));
+		items.Add(new TrayMenuItem(taskbarSettings, GlimbarLocalization.Translate(menuBar ? "Menu bar settings…" : "Taskbar settings…")));
 		ShowTaskbarPopupMenu(items, command =>
 		{
 			if (command == taskManager)
 				TaskbarShellHost.StartApp("taskmgr.exe");
 			else if (command == taskbarSettings)
-				_settingsCoordinator.OpenSettingsSection("Taskbar", "Glimbar taskbar");
+			{
+				if (menuBar) _settingsCoordinator.OpenSettingsSection("MenuBar", "");
+				else _settingsCoordinator.OpenSettingsSection("Taskbar", "Glimbar taskbar");
+			}
 			else mute?.Invoke(command);
 		}, new PixelPoint { X = clickPoint.X, Y = clickPoint.Y });
 	}
@@ -169,7 +172,7 @@ internal sealed class TaskbarMenuCoordinator
 		ShowTaskbarAppMenu(app, anchorPoint);
 	}
 
-	internal static List<TrayMenuItem> BuildTaskbarAppMenuItems(TaskbarApp app, string? path)
+	internal static List<TrayMenuItem> BuildTaskbarAppMenuItems(TaskbarApp app, string? path, bool allowPin = true)
 	{
 		var items = new List<TrayMenuItem>();
 		if (path != null)
@@ -181,11 +184,12 @@ internal sealed class TaskbarMenuCoordinator
 			if (AppTargetResolver.IsResolvableTarget(path))
 				items.Add(new TrayMenuItem(TaskbarAppReveal, GlimbarLocalization.Translate("Open file location"), icon: GlimbarIcon.Folder));
 		}
-		items.Add(new TrayMenuItem(TaskbarAppTogglePin, GlimbarLocalization.Translate(app.IsPinned ? "Unpin from taskbar" : "Pin to taskbar"),
-			enabled: app.IsPinned || path != null, icon: app.IsPinned ? GlimbarIcon.Unpin : GlimbarIcon.Pin));
+		if (allowPin)
+			items.Add(new TrayMenuItem(TaskbarAppTogglePin, GlimbarLocalization.Translate(app.IsPinned ? "Unpin from taskbar" : "Pin to taskbar"),
+				enabled: app.IsPinned || path != null, icon: app.IsPinned ? GlimbarIcon.Unpin : GlimbarIcon.Pin));
 		if (app.IsRunning)
 		{
-			items.Add(TrayMenuItem.Separator);
+			if (items.Count > 0) items.Add(TrayMenuItem.Separator);
 			items.Add(new TrayMenuItem(TaskbarAppClose, GlimbarLocalization.Translate(app.Windows.Count > 1 ? "Close all windows" : "Close window"),
 				icon: GlimbarIcon.CloseLarge));
 			items.Add(new TrayMenuItem(TaskbarAppEndTask, GlimbarLocalization.Translate("End task"), icon: GlimbarIcon.Square));
@@ -196,7 +200,8 @@ internal sealed class TaskbarMenuCoordinator
 	private void ShowTaskbarAppMenu(TaskbarApp app, PixelPoint anchorPoint)
 	{
 		string? path = app.LaunchPath ?? ShellHost?.ShellState.Running.GetValueOrDefault(app.AppKey)?.LaunchPath;
-		var items = BuildTaskbarAppMenuItems(app, path);
+		var items = BuildTaskbarAppMenuItems(app, path, allowPin: Settings.CustomTaskbar);
+		if (items.Count == 0) return;
 		nint monitor = GetTaskbarWindowHandle();
 		ShowTaskbarPopupMenu(items, command =>
 		{

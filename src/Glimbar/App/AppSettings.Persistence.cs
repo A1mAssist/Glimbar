@@ -31,11 +31,13 @@ public sealed partial record AppSettings
 	{
 		try
 		{
-			bool hasClipboardPreference;
+			bool hasClipboardPreference, hasMenuBarCoexistence;
 			using (JsonDocument document = JsonDocument.Parse(json))
 			{
 				hasClipboardPreference = document.RootElement.ValueKind == JsonValueKind.Object
 					&& document.RootElement.TryGetProperty("ClipboardEnabled", out _);
+				hasMenuBarCoexistence = document.RootElement.ValueKind == JsonValueKind.Object
+					&& document.RootElement.TryGetProperty(nameof(MenuBarCoexistence), out _);
 			}
 			AppSettings? settings = JsonSerializer.Deserialize(json, AppJsonSerializerContext.Default.AppSettings);
 			if (settings is null)
@@ -47,6 +49,9 @@ public sealed partial record AppSettings
 			// Settings written before clipboard history was opt-in relied on the old default.
 			if (!hasClipboardPreference)
 				settings = settings with { ClipboardEnabled = true };
+			// A dormant menu bar preference must not auto-hide Explorer on upgrade.
+			if (!hasMenuBarCoexistence && !settings.CustomTaskbar && settings.MacMenuBar)
+				settings = settings with { MacMenuBar = false };
 			return settings with { CustomAgents = AgentNotifier.SanitizeNames(settings.CustomAgents) };
 		}
 		catch (Exception error) when (error is JsonException or NotSupportedException or InvalidOperationException or ArgumentException)

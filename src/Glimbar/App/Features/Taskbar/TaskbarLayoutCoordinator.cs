@@ -146,6 +146,7 @@ internal sealed class TaskbarLayoutCoordinator
 	}
 
 	internal TaskbarOverlayList GetTaskbarOverlays() => new(_taskbarOverlays.PrimaryOverlay, _taskbarOverlays.SecondaryOverlays);
+	internal TaskbarOverlayList GetRendererContexts() => new(_taskbarOverlays.PrimaryContext, _taskbarOverlays.SecondaryOverlays);
 
 	internal bool HasTaskbarPointerInteraction()
 	{
@@ -158,15 +159,6 @@ internal sealed class TaskbarLayoutCoordinator
 	{
 		foreach (TaskbarOverlayController bar in GetTaskbarOverlays())
 			if (bar.IsDraggingPin()) return true;
-		return false;
-	}
-
-	internal bool ShouldUseCustomTaskbar()
-	{
-		if (_settingsStore.Current.CustomTaskbar)
-		{
-			return true;
-		}
 		return false;
 	}
 

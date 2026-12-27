@@ -106,7 +106,7 @@ internal sealed class TaskbarFlyoutCoordinator
   internal TaskbarOverlayController? TrayFlyoutBar => _openIconFlyout is { Kind: IconFlyoutKind.TrayIcons } flyout ? flyout.Bar : null;
 
 	private bool IsLiveOverlay(TaskbarOverlayController bar) =>
-    ReferenceEquals(bar, _taskbarOverlays.PrimaryOverlay) || _taskbarOverlays.SecondaryOverlays.Contains(bar);
+		ReferenceEquals(bar, _taskbarOverlays.PrimaryContext) || _taskbarOverlays.SecondaryOverlays.Contains(bar);
 
 	private void RequestOverlayRedraw()
 	{
@@ -134,7 +134,7 @@ internal sealed class TaskbarFlyoutCoordinator
 
 	internal void ShowTrayIconFlyout(TaskbarScene scene, TaskbarPress press)
 	{
-		var bar = _taskbarOverlays.MacMenuBar == null ? _taskbarOverlays.ActiveOverlay : _taskbarOverlays.PrimaryOverlay;
+		var bar = _taskbarOverlays.MacMenuBar == null ? _taskbarOverlays.ActiveOverlay : _taskbarOverlays.PrimaryContext;
 		if (bar == null) return;
 		var sources = BuildTrayFlyoutSources(bar, scene);
 		ShowIconFlyout(bar, press, IconFlyoutKind.TrayIcons, sources, 16f * bar.TaskbarScalePercent / 100f, click =>

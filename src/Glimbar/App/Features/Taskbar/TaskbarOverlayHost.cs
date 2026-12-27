@@ -41,6 +41,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 	private CardRecorderCoordinator _cardRecorder = null!;
 
 	private TaskbarOverlayController? _primaryTaskbarOverlay;
+	private TaskbarOverlayController? _standaloneMenu;
 	private readonly List<TaskbarOverlayController> _secondaryTaskbarOverlays = new List<TaskbarOverlayController>();
 	private bool _taskbarAllMonitorsEnabled;
 	private bool _taskbarTopmost;
@@ -99,17 +100,18 @@ internal sealed class TaskbarOverlayHost : IDisposable
 	private AppSettings _settings => _settingsStore.Current;
 
 	internal TaskbarOverlayController? PrimaryOverlay => _primaryTaskbarOverlay;
+	internal TaskbarOverlayController? PrimaryContext => _primaryTaskbarOverlay ?? _standaloneMenu;
 	internal List<TaskbarOverlayController> SecondaryOverlays => _secondaryTaskbarOverlays;
 	internal TaskbarShellHost? ShellHost => _taskbarShellHost;
 	internal NetworkStatusMonitor? NetworkStatusMonitor => _networkStatusMonitor;
 	internal TaskbarWorkAreaBroker WorkAreaBroker => _taskbarWorkAreaBroker;
-	internal TaskbarOverlayController? ActiveOverlay => _lastTaskbarOverlay ?? _primaryTaskbarOverlay;
+	internal TaskbarOverlayController? ActiveOverlay => _lastTaskbarOverlay ?? PrimaryContext;
 	internal TrayCardCoordinator? Cards { get; set; }
 	internal MacMenuBarWindow? MacMenuBar => _macMenuBar;
 
 	internal void UpdateMacMenuBar(TaskbarScene? scene, TaskbarOverlayController primary, float dt, bool reduceMotion)
 	{
-		bool enabled = _settings.CustomTaskbar && _settings.MacMenuBar;
+		bool enabled = _settings.MacMenuBar;
 		if (enabled != primary.TaskbarRenderer.MacMenuBarMode)
 		{
 			_taskbarFlyouts.CloseTrayFlyout();
@@ -167,6 +169,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		primary.TaskbarRenderer.FreshToast = Cards?.FreshToast ?? false;
 		var anchor = Cards?.MenuBarAnchor;
 		bool trayChanged = _macMenuBar.Update(scene, primary, _settings, height, exclusion, dt, reduceMotion, _taskbarFlyouts.TrayFlyoutBar != null, ref anchor);
+		if (opening && _standaloneMenu != null) _tray.ApplyTaskbarAutoHide();
 		Cards?.UpdateMenuBarAnchor(anchor, exclusion);
 		if (trayChanged)
 		{
@@ -178,7 +181,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 
 	private void InvokeMenuBarItem(MenuBarItem item, SKRectI rect, bool hover, bool right)
 	{
-		if (_primaryTaskbarOverlay is not { } primary || hover && Cards?.MenuBarCardOpen != true) return;
+		if (PrimaryContext is not { } primary || hover && Cards?.MenuBarCardOpen != true) return;
 		_lastTaskbarOverlay = primary;
 		var point = !hover && Win32NativeApi.GetCursorPos(out var p) && rect.Contains(p.X, p.Y) ? new SKPointI(p.X, p.Y) : new SKPointI(rect.MidX, rect.MidY);
 		TrayCardKind? kind = item.Slot.Kind switch
@@ -231,7 +234,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 	{
 		if (nowSeconds < _nextTaskbarRebuildAt) return OverlayUpdate.None;
 		var settings = _settings;
-		var update = SelectUpdate(NeedsTaskbarRebuild(), _primaryTaskbarOverlay, settings);
+		var update = SelectUpdate(NeedsTaskbarRebuild(), PrimaryContext, settings);
 		if (update != OverlayUpdate.None) return update;
 		foreach (var bar in _secondaryTaskbarOverlays)
 			if (SelectUpdate(false, bar, settings) != OverlayUpdate.None) return OverlayUpdate.Rescale;
@@ -299,15 +302,17 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		{
 			AppLogger.Log("Taskbar: taking it down: " + exception.Message);
 			_primaryTaskbarOverlay = null;
+			_standaloneMenu = null;
 			_taskbarShellHost = null;
 		}
+		_tray.ApplyTaskbarAutoHide();
 	}
 
 	// The primary island coalesces WM_DISPLAYCHANGE and supplies one snapshot for every bar.
 	internal void TickTaskbarGuard(List<ScreenFacts> facts, bool refreshBounds)
 	{
-		if (_primaryTaskbarOverlay == null && !_taskbarLayout.ShouldUseCustomTaskbar()) return;
-		if (_primaryTaskbarOverlay == null || _taskbarNeedsRebuild || !_taskbarScreenFacts.IsUnchanged(facts))
+		if (PrimaryContext == null && !_settings.CustomTaskbar && !_settings.MacMenuBar) return;
+		if (PrimaryContext == null || _taskbarNeedsRebuild || !_taskbarScreenFacts.IsUnchanged(facts))
 		{
 			_taskbarNeedsRebuild = true;
 			return;
@@ -341,6 +346,12 @@ internal sealed class TaskbarOverlayHost : IDisposable
 	{
 		try
 		{
+			if (_standaloneMenu is { } menu)
+			{
+				menu.ConfigureMenuContext(menu.Monitor, menu.DpiScale, _settings);
+				_taskbarShellHost?.SetIconSize(menu.IconSizePixels);
+				return true;
+			}
 			var primary = _primaryTaskbarOverlay!;
 			var previousStrip = primary.StripScreenBounds;
 			int previousSize = SharedIconSize(GetTaskbarOverlays());
@@ -373,10 +384,14 @@ internal sealed class TaskbarOverlayHost : IDisposable
 	internal void RebuildTaskbarOverlays(double nowSeconds)
 	{
 		_taskbarNeedsRebuild = false;
-		bool enabled = _taskbarLayout.ShouldUseCustomTaskbar();
-		TeardownTaskbarOverlays(keepShellHost: enabled);
-		if (!enabled)
+		bool dock = _settings.CustomTaskbar;
+		bool standalone = !dock && _settings.MacMenuBar;
+		bool reuse = (dock || standalone) && _taskbarShellHost?.NativeTaskbar == standalone;
+		TeardownTaskbarOverlays(keepShellHost: reuse);
+		if (!reuse) DisposeRetiredShellHost();
+		if (!dock && !standalone)
 		{
+			_tray.ApplyTaskbarAutoHide();
 			return;
 		}
 		try
@@ -386,39 +401,51 @@ internal sealed class TaskbarOverlayHost : IDisposable
 			MonitorInfo primaryMonitor = monitors.FirstOrDefault(static monitor => (monitor.Flags & 1) != 0);
 			if (primaryMonitor.Size == 0)
 			{
+				_tray.ApplyTaskbarAutoHide();
 				_nextTaskbarRebuildAt = nowSeconds + 60.0;
 				return;
 			}
 			StartupProfiler.RecordMilestoneOnce("the bar is being built");
-			_taskbarTopmost = _taskbarLayout.UsesIslandTaskbarStyle();
-			_taskbarSide = _taskbarLayout.Side;
-			_taskbarPosition = _settings.Position;
-			var overlay = _primaryTaskbarOverlay = CreateOverlay(primaryMonitor, primary: true);
 			_lastTaskbarGuardHandle = TaskbarGuard.GetPrimaryTaskbarHandle();
-			_taskbarInput.SyncTaskbarNumberKeys();
-			_taskbarAllMonitorsEnabled = _settings.TaskbarEveryScreen;
-			if (_taskbarAllMonitorsEnabled)
+			if (standalone)
 			{
-				CreateSecondaryTaskbarBars(monitors);
+				var menu = _standaloneMenu = new TaskbarOverlayController
+				{
+					MonitorDevice = Win32NativeApi.GetMonitorDeviceName(in primaryMonitor)
+				};
+				menu.ConfigureMenuContext(primaryMonitor, Win32NativeApi.GetMonitorDpi(in primaryMonitor, 96u) / 96f, _settings);
+				menu.TaskbarRenderer.Theme = ThemePalette.Resolve(_cardRecorder.ResolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom);
 			}
-			_taskbarLayout.BeginWatchingPins();
-			_tray.ApplyTaskbarAutoHide();
-			overlay.RefreshAppBar();
+			else
+			{
+				_taskbarTopmost = _taskbarLayout.UsesIslandTaskbarStyle();
+				_taskbarSide = _taskbarLayout.Side;
+				_taskbarPosition = _settings.Position;
+				_primaryTaskbarOverlay = CreateOverlay(primaryMonitor, primary: true);
+				_taskbarAllMonitorsEnabled = _settings.TaskbarEveryScreen;
+				if (_taskbarAllMonitorsEnabled) CreateSecondaryTaskbarBars(monitors);
+				_taskbarLayout.BeginWatchingPins();
+			}
+			_taskbarInput.SyncTaskbarNumberKeys();
+			if (dock) _tray.ApplyTaskbarAutoHide();
+			_primaryTaskbarOverlay?.RefreshAppBar();
 			if (_networkStatusMonitor == null)
 			{
 				_networkStatusMonitor = new NetworkStatusMonitor();
 				_networkStatusMonitor.NetworkChanged += _invalidateIsland;
 			}
-			_taskbarShellHost = GetOrCreateTaskbarShellHost(SharedIconSize(GetTaskbarOverlays()));
-			_taskbarShellHost.SetTrayPlacement(overlay.StripScreenBounds, overlay.IslandSide);
+			_taskbarShellHost = GetOrCreateTaskbarShellHost(_standaloneMenu?.IconSizePixels ?? SharedIconSize(GetTaskbarOverlays()), standalone);
+			if (_primaryTaskbarOverlay is { } overlay)
+				_taskbarShellHost.SetTrayPlacement(overlay.StripScreenBounds, overlay.IslandSide);
 			_taskbarScenes.Inputs = null;
-			AppLogger.Log("Taskbar: Glimbar's taskbar is up");
+			AppLogger.Log(standalone ? "Menu bar: using Windows' taskbar" : "Taskbar: Glimbar's taskbar is up");
 		}
 		catch (Exception exception)
 		{
 			_taskbarScreenFacts.Invalidate();
 			AppLogger.Log("Taskbar: Glimbar's taskbar could not start, Windows' stays for now: " + exception);
 			TeardownTaskbarOverlays(false);
+			_tray.ApplyTaskbarAutoHide();
 			_nextTaskbarRebuildAt = nowSeconds + 60.0;
 		}
 	}
@@ -480,7 +507,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		try
 		{
 			var layout = settings.TaskbarLayoutFor(overlay.MonitorDevice);
-			overlay.TaskbarRenderer.MacMenuBarMode = settings.CustomTaskbar && settings.MacMenuBar;
+			overlay.TaskbarRenderer.MacMenuBarMode = settings.MacMenuBar;
 			if (!primary) overlay.TaskbarRenderer.SharedIconSizes = _primaryTaskbarOverlay!.TaskbarRenderer.IconSizes;
 			overlay.InitializeOverlay(monitor, settings.TaskbarAutoHideFor(overlay.MonitorDevice), _taskbarTopmost, _taskbarSide,
 				_taskbarLayout.GetSideReservedHeight(monitor, _taskbarSide), layout.Scale, layout.IconScale);
@@ -517,7 +544,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		}
 	}
 
-	private void OnTaskbarGuardChanged()
+	internal void OnTaskbarGuardChanged()
 	{
 		nint primaryTaskbar = TaskbarGuard.GetPrimaryTaskbarHandle();
 		if (primaryTaskbar != _lastTaskbarGuardHandle)
@@ -529,7 +556,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		}
 	}
 
-	private TaskbarShellHost GetOrCreateTaskbarShellHost(int heightPixels)
+	private TaskbarShellHost GetOrCreateTaskbarShellHost(int heightPixels, bool nativeTaskbar)
 	{
 		TaskbarShellHost? retiredHost = _retiredTaskbarShellHost;
 		if (retiredHost != null)
@@ -539,7 +566,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 			retiredHost.ResumeShellIntegration();
 			return retiredHost;
 		}
-		TaskbarShellHost newHost = new TaskbarShellHost(heightPixels, _taskbarShellServices);
+		TaskbarShellHost newHost = new TaskbarShellHost(heightPixels, _taskbarShellServices, nativeTaskbar);
 		newHost.ShellStateChanged += _invalidateIsland;
 		newHost.TrayAppLaunchRequested += (string text) =>
 		{
@@ -559,6 +586,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 
 	private void TeardownTaskbarOverlays(bool keepShellHost = false)
 	{
+		_taskbarFlyouts.CloseTrayFlyout();
 		_macMenuBar?.Close();
 		_macMenuBar = null;
 		Cards?.Close();
@@ -592,10 +620,12 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		_taskbarFlyouts.RestoreNotificationCenterPosition();
 		_primaryTaskbarOverlay?.Dispose();
 		_primaryTaskbarOverlay = null;
+		_standaloneMenu?.Dispose();
+		_standaloneMenu = null;
 		_resetBarPlacements();
 		_taskbarShellServices.MinimizePlacement.SetMinimizeTargets(Array.Empty<BarPlacementCalculator.BarPlaces>());
 		_taskbarWorkAreaBroker.Release();
-		if (!_taskbarLayout.ShouldUseCustomTaskbar())
+		if (!keepShellHost)
 		{
 			_taskbarInput.DisableTaskbarNumberKeyboardHook();
 		}
@@ -607,7 +637,8 @@ internal sealed class TaskbarOverlayHost : IDisposable
 
 	private bool NeedsTaskbarRebuild()
 	{
-		if (_taskbarNeedsRebuild || _taskbarLayout.ShouldUseCustomTaskbar() != (_primaryTaskbarOverlay != null))
+		if (_taskbarNeedsRebuild || _settings.CustomTaskbar != (_primaryTaskbarOverlay != null) ||
+			(!_settings.CustomTaskbar && _settings.MacMenuBar) != (_standaloneMenu != null))
 			return true;
 		return _primaryTaskbarOverlay != null &&
 			(_taskbarAllMonitorsEnabled != _settings.TaskbarEveryScreen || _taskbarTopmost != _taskbarLayout.UsesIslandTaskbarStyle() ||

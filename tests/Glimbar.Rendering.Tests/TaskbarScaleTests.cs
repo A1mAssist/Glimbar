@@ -21,6 +21,25 @@ public sealed class TaskbarScaleTests
 		Assert.Empty(TaskbarOverlayCoordinator.CollectScreenFacts([]));
 
 	[Fact]
+	public void StandaloneMenuUsesThePrimaryDisplayScaleWithoutCreatingADock()
+	{
+		using var menu = new TaskbarOverlayController { MonitorDevice = "Main" };
+		var monitor = new MonitorInfo { Bounds = new NativeRect { Right = 3840, Bottom = 2160 } };
+		var settings = new AppSettings { MacMenuBar = true }.WithTaskbarLayout("Main", new(120, 85, true));
+		menu.ConfigureMenuContext(monitor, 1.5f, settings);
+		Assert.Equal(1.8f, menu.RenderScale, 3);
+		Assert.True(menu.TaskbarRenderer.MacMenuBarMode);
+		Assert.Equal(0, menu.Window.Handle);
+		Assert.Equal(TaskbarOverlayHost.OverlayUpdate.None, TaskbarOverlayHost.SelectUpdate(false, menu, settings));
+		Assert.Equal(TaskbarOverlayHost.OverlayUpdate.Rescale, TaskbarOverlayHost.SelectUpdate(false, menu, settings.WithTaskbarLayout("Main", null)));
+		menu.UpdateMenuContext(true, 123);
+		Assert.True(menu.IsFullscreen());
+		menu.UpdateMenuContext(false, 0);
+		Assert.False(menu.IsFullscreen());
+		Assert.Equal(123, menu.LastPolledForegroundWindow);
+	}
+
+	[Fact]
 	public void ScaleOnlyUsesTheCurrentHostButNeverSuppressesARequiredRebuild()
 	{
 		using var primary = new TaskbarOverlayController();

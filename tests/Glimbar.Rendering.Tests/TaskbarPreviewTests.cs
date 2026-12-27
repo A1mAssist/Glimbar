@@ -339,6 +339,40 @@ public sealed class TaskbarPreviewTests
 	}
 
 	[Fact]
+	public void CompactMenuBarOmitsDuplicatesOnlyWhenSharingWithExplorer()
+	{
+		var settings = new AppSettings { MacMenuBar = true, MenuBarCoexistence = "compact", TaskbarFocusTimer = true };
+		var app = new TaskbarApp("app", "Editor", null, [new TaskWindow(1, "app", "Document", true, false, false)], false);
+		var data = new TaskbarPreviewData([app], new Dictionary<string, SKImage>(), [new("chat", "Chat", null)], null, []);
+		var scene = TaskbarSurfaceHost.CreateScene(data, settings, DateTime.Now);
+		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top, ToastCount = 1 };
+		MenuBarLayout Layout(AppSettings preferences)
+		{
+			renderer.MenuSettings = preferences;
+			return renderer.BuildMenuBar(scene, 1440, 46, new SKRect(610, 0, 830, 46), dragging: true);
+		}
+		Assert.False(settings.UsesTaskbarNotificationFeed);
+		var compact = Layout(settings);
+		Assert.Equal(3, compact.Items.Count);
+		Assert.Contains(compact.Items, i => i.Slot.Kind == TaskbarSlotKind.App && i.Text == "Editor");
+		Assert.Contains(compact.Items, i => i.Slot.Kind == TaskbarSlotKind.Start);
+		Assert.Contains(compact.Items, i => i.Slot.Kind == TaskbarSlotKind.Quick && i.Slot.Index < 0 && i.Action == MenuAction.Slot);
+		var full = Layout(settings with { MenuBarCoexistence = "smart" });
+		Assert.True(full.SameTargets(Layout(settings with { CustomTaskbar = true })));
+		Assert.True(full.SameTargets(Layout(settings with { HideTaskbar = true })));
+		var custom = settings with { MenuBarCoexistence = "custom", MenuBarShowNotifications = false, MenuBarShowTray = false };
+		Assert.True(custom.UsesTaskbarNotificationFeed);
+		custom = custom with { MenuBarShowClock = false };
+		Assert.False(custom.UsesTaskbarNotificationFeed);
+		var filtered = Layout(custom);
+		Assert.DoesNotContain(filtered.Items, i => i.Slot.Kind is TaskbarSlotKind.Tray or TaskbarSlotKind.TrayMore or TaskbarSlotKind.Clock or TaskbarSlotKind.Bell);
+		Assert.Contains(filtered.Items, i => i.Slot.Kind == TaskbarSlotKind.Input);
+		Assert.Contains(filtered.Items, i => i.Slot.Kind == TaskbarSlotKind.Extra);
+		Assert.Contains(full.Items, i => i.Slot.Kind == TaskbarSlotKind.TrayMore);
+		Assert.Contains(full.Items, i => i.Slot.Kind == TaskbarSlotKind.Bell);
+	}
+
+	[Fact]
 	public void MenuBarItemPreferencesReleaseAnchorsWithoutHidingControlCenterOrClock()
 	{
 		var settings = new AppSettings { MacMenuBar = true };

@@ -22,6 +22,7 @@ namespace Glimbar.App.Features.Taskbar;
 internal sealed class TaskbarSceneCoordinator
 {
 	private const double WindowScreenRefreshSeconds = 2.0;
+	private static readonly BarPins NoPins = new([], [], new Dictionary<string, string>());
 
 	private readonly RuntimeSettingsStore _settingsStore;
   private readonly TaskbarOverlayCoordinator _taskbarOverlays;
@@ -131,18 +132,23 @@ internal sealed class TaskbarSceneCoordinator
 	{
 		AppSettings settings = _settingsStore.Current;
 		var media = _media.Session.Snapshot;
-		var pins = _taskbarLayout.GetBarPins();
-    TaskbarShellHost? shellHost = _taskbarOverlays.ShellHost;
-		shellHost?.SetPinnedApps(pins.Pins);
+		TaskbarShellHost? shellHost = _taskbarOverlays.ShellHost;
+		var pins = settings.CustomTaskbar ? _taskbarLayout.GetBarPins() : NoPins;
+		if (shellHost is { NativeTaskbar: true })
+			shellHost.SetForegroundWindow(settings.MenuBarShowAppName ? _loopForegroundWindow() : 0,
+				showTray: !settings.CompactMenuBar && settings.MenuBarShowTray);
+		else shellHost?.SetPinnedApps(pins.Pins);
 		var shell = shellHost?.ShellState;
-		if (shell is not null)
+		if (shell is not null && settings.CustomTaskbar)
 			_taskbarLayout.ResolvePinCommands(pins, shell);
 
 		string windowScreens = BuildWindowHandleSignature(shell, nowSeconds, _loopForegroundWindow());
 		shell ??= ShellState.Empty;
-		long clockBucket = DateTime.Now.Ticks / (settings.TaskbarClockSeconds
+		bool compact = settings.MacMenuBar && settings.CompactMenuBar;
+		bool clock = !settings.MacMenuBar || !compact && settings.MenuBarShowClock;
+		long clockBucket = !clock ? 0 : DateTime.Now.Ticks / (settings.TaskbarClockSeconds
 			? TimeSpan.TicksPerSecond : TimeSpan.TicksPerMinute);
-		string? timer = settings.TaskbarFocusTimer ? _focus.GetBarTimerText(nowSeconds) : null;
+		string? timer = !compact && settings.TaskbarFocusTimer ? _focus.GetBarTimerText(nowSeconds) : null;
 		bool timerPaused = timer is not null && _focus.IsPaused;
     var volume = _audio.VolumeSnapshot;
     var power = _power.Snapshot;

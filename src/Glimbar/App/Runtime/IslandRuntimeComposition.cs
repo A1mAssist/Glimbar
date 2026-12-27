@@ -619,7 +619,6 @@ internal sealed class IslandRuntimeComposition
 			uptimeStopwatch,
 			_taskbarOverlays,
 			_taskbarScenes,
-			_taskbarWorkAreaBroker,
 			taskbarGuard,
 			trayIconReader);
 		taskbarFlyouts = new TaskbarFlyoutCoordinator(

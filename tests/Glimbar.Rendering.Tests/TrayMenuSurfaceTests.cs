@@ -24,6 +24,8 @@ public sealed class TrayMenuSurfaceTests
 			null, GlimbarIcon.CloseLarge, GlimbarIcon.Square
 		}, running.Select(item => item.Icon));
 		Assert.True(running[4].IsSeparator);
+		var standalone = TaskbarMenuCoordinator.BuildTaskbarAppMenuItems(app, null, allowPin: false);
+		Assert.Equal(new GlimbarIcon?[] { GlimbarIcon.CloseLarge, GlimbarIcon.Square }, standalone.Select(item => item.Icon));
 
 		var pinned = app with { IsPinned = true, Windows = [], LaunchPath = @"shell:AppsFolder\Example!App" };
 		var closed = TaskbarMenuCoordinator.BuildTaskbarAppMenuItems(pinned, pinned.LaunchPath);

@@ -1,3 +1,4 @@
+using Glimbar.App;
 using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Features.Tray;
 using Glimbar.Core.Taskbar.Model;
@@ -6,6 +7,7 @@ using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
 using SkiaSharp;
 using Xunit;
+using Mode = Glimbar.Platform.Interop.TaskbarGuard.TaskbarAutoHideMode;
 
 namespace Glimbar.Rendering.Tests;
 
@@ -15,6 +17,25 @@ public sealed class MenuBarTrayTests
 	private static readonly SKRectI More = new(-450, -60, -412, 0);
 	private static readonly (string Id, SKRectI Bounds)[] Visible =
 		[("chat", new(-412, -60, -370, 0)), ("mail", new(-370, -60, -328, 0))];
+
+	[Fact]
+	public void SmartModeWaitsForTheMenuAndKeepsWindowsReachable()
+	{
+		var menu = new AppSettings { MacMenuBar = true };
+		Mode Resolve(AppSettings settings, bool ready = true, bool dock = false, bool side = false) =>
+			TrayCoordinator.WindowsTaskbarMode(settings, dock, ready, side);
+
+		Assert.Equal(Mode.Normal, Resolve(menu, ready: false));
+		Assert.Equal(Mode.AutoHide, Resolve(menu));
+		Assert.Equal(Mode.Normal, Resolve(menu with { MacMenuBar = false }));
+		Assert.Equal(Mode.Normal, Resolve(menu with { MenuBarCoexistence = "custom" }));
+		var compact = menu with { MenuBarCoexistence = "compact" };
+		Assert.Equal(Mode.Normal, Resolve(compact));
+		Assert.Equal(Mode.AutoHide, Resolve(compact with { AutoHideTaskbarOnSide = true }, side: true));
+		Assert.Equal(Mode.Hidden, Resolve(compact with { HideTaskbar = true }));
+		Assert.Equal(Mode.Hidden, Resolve(compact with { CustomTaskbar = true }, dock: true));
+		Assert.Equal(Mode.Normal, Resolve(menu with { CustomTaskbar = true }, ready: false));
+	}
 
 	[Fact]
 	public void OverflowUsesRenderedIdsIncludingSpaceConstrainedIconsInUserOrder()

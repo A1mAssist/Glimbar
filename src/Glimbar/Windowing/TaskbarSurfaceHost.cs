@@ -18,6 +18,7 @@ using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
+using Glimbar.Services;
 using Glimbar.Shell.Taskbar;
 using SkiaSharp;
 
@@ -68,7 +69,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 	private TaskbarOverlayRenderer? _renderer;
 	private TaskbarMenuPreview? _menuBar;
 	private readonly Viewbox? _dropdown;
-	private ThemePalette? _dropdownTheme;
+	private (ThemePalette Theme, bool Sound)? _dropdownStyle;
 	private bool _refreshDropdown;
 
 	private WriteableBitmap? _surfaceBitmap;
@@ -89,7 +90,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 
 	private static AppSettings MenuSample(AppSettings settings) => settings with
 	{
-		MacMenuBar = true, CustomTaskbar = true, TaskbarPosition = "bottom", TaskbarDock = false
+		MacMenuBar = true, TaskbarPosition = "bottom", TaskbarDock = false
 	};
 
 	public TaskbarSurfaceHost(AppSettings settings, Brush borderBrush, bool menuOnly = false)
@@ -118,7 +119,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		{
 			Background = new SolidColorBrush(Color.FromArgb(154, 0, 0, 0)),
 			IsHitTestVisible = false,
-			Visibility = settings.CustomTaskbar ? Visibility.Collapsed : Visibility.Visible,
+			Visibility = menuOnly || settings.CustomTaskbar ? Visibility.Collapsed : Visibility.Visible,
 			Children =
 			{
 				new Border
@@ -175,7 +176,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		AppSettings previous = _settings;
 		_settings = settings;
 		_theme = ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom);
-		_disabledOverlay.Visibility = settings.CustomTaskbar ? Visibility.Collapsed : Visibility.Visible;
+		_disabledOverlay.Visibility = _dropdown != null || settings.CustomTaskbar ? Visibility.Collapsed : Visibility.Visible;
 		int previousTaskbarScale = AppSettings.NormalizeTaskbarScale(previous.TaskbarScale);
 		int taskbarScale = AppSettings.NormalizeTaskbarScale(settings.TaskbarScale);
 		int previousIconScale = AppSettings.NormalizeTaskbarIconScale(previous.TaskbarIconScale);
@@ -608,7 +609,8 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		return TaskbarLayoutMetrics.BuildDockSwell(_layout, _swellCenter, _swellAmount, _settings.TaskbarDockSize, _settings.TaskbarTrayDock);
 	}
 
-	private string ClockKey() => DateTime.Now.ToString(_settings.TaskbarClockSeconds ? "yyyyMMddHHmmss" : "yyyyMMddHHmm", CultureInfo.InvariantCulture);
+	private string ClockKey() => _settings.MacMenuBar && (_settings.CompactMenuBar || !_settings.MenuBarShowClock)
+		? "" : DateTime.Now.ToString(_settings.TaskbarClockSeconds ? "yyyyMMddHHmmss" : "yyyyMMddHHmm", CultureInfo.InvariantCulture);
 
 	private void RenderNow()
 	{
@@ -749,15 +751,25 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		{
 			_refreshDropdown = false;
 			dropdown.Margin = new Thickness(0, menu.HeightDip + 5, 9, 9);
-			dropdown.MaxWidth = 320 * menu.Fit * TaskbarScale;
 			var palette = menu.CardTheme(_settings);
-			if (_dropdownTheme != palette)
+			if (_dropdownStyle != (palette, menu.ShowsSound))
 			{
-				_dropdownTheme = palette;
-				dropdown.Child = TrayCardCoordinator.CreateSoundPreview(palette, .68f, false,
-					[new("speakers", GlimbarLocalization.Translate("Speakers"), true)]);
+				if (menu.ShowsSound)
+					dropdown.Child = TrayCardCoordinator.CreateSoundPreview(palette, .68f, false,
+						[new("speakers", GlimbarLocalization.Translate("Speakers"), true)]);
+				else
+				{
+					var center = new TrayCardView(palette, TrayCardKind.ControlCenter, new WindowIconService(), () => { });
+					var ui = center.ControlCenterControls(null);
+					ui.Update(new(true, true, false, false, new(true, 82), new(.68f, false)), false);
+					ui.Networks(new(WifiAccess.Ready, [new("Studio", 98, true, true)]));
+					dropdown.Child = center;
+				}
+				_dropdownStyle = (palette, menu.ShowsSound);
 			}
-			((TrayCardView)dropdown.Child).SetMenuGlass(!SystemParameters.HighContrast && _settings.HigherContrast != true);
+			var preview = (TrayCardView)dropdown.Child;
+			dropdown.MaxWidth = preview.Width * menu.Fit * TaskbarScale;
+			preview.SetMenuGlass(!SystemParameters.HighContrast && _settings.HigherContrast != true);
 			dropdown.Measure(new Size(width, height));
 		}
 		// Blur only the wallpaper under the plate, never the text or the menu bar.

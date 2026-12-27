@@ -273,7 +273,7 @@ internal sealed class FrameLoopCoordinator
 				bool redrawAll = _redraw.Consume() || afterFirstPass != null;
 				bool visibleIsland = HasVisibleIslandWindow();
 				bool activeTaskbar = _taskbarOverlays.NeedsTaskbarOverlayFrame(now);
-				bool hasTaskbar = activeTaskbar || _taskbarOverlays.PrimaryOverlay != null;
+				bool hasTaskbar = activeTaskbar || _taskbarOverlays.PrimaryContext != null;
 				bool activeRing = _altTabRing.IsVisible || _altTabRing.NeedsAnimationFrame || _altTabRing.HasPendingInput;
 				bool activeSnow = _desktopSnow.IsAnimating ||
 					(_desktopSnow.ShouldRun() && !_islandWindows[0].PanelController.ReduceMotion);

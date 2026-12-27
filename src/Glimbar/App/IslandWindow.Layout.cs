@@ -68,7 +68,7 @@ internal sealed partial class IslandWindow
 		Renderer.Side = GetIslandSide(edge);
 		PanelController.SetSidePlacement(IsSideDocked);
 		PanelController.SetTopGap(TopGap);
-		if (settings.CustomTaskbar && settings.MacMenuBar && AtMenuBar)
+		if (settings.MacMenuBar && AtMenuBar)
 		{
 			var layout = settings.TaskbarLayoutFor(Win32NativeApi.GetMonitorDeviceName(Monitor));
 			float barScale = dpiScale * AppSettings.NormalizeTaskbarScale(layout.Scale) / 100f;

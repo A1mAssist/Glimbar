@@ -46,6 +46,7 @@ public sealed partial record AppSettings
 			OpenOn = OpenOn ?? defaults.OpenOn,
 			LastPanel = LastPanel ?? defaults.LastPanel,
 			Language = GlimbarLocalization.NormalizeLanguagePreference(Language),
+			MenuBarCoexistence = MenuBarCoexistence is "compact" or "custom" ? MenuBarCoexistence : defaults.MenuBarCoexistence,
 			MenuBarGlassTone = MenuBarGlassTone is "light" or "dark" ? MenuBarGlassTone : defaults.MenuBarGlassTone,
 			MenuBarBatteryPercent = MenuBarBatteryPercent is "always" or "never" ? MenuBarBatteryPercent : defaults.MenuBarBatteryPercent,
 			TaskbarAppOrder = (TaskbarAppOrder ?? []).Where(HasText).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),

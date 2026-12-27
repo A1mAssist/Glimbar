@@ -134,6 +134,11 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	private BarInputs? _barInputs { get => TaskbarScenes.Inputs; set => TaskbarScenes.Inputs = value; }
 
 	internal TaskbarOverlayController? PrimaryOverlay => _taskbarOverlayHost.PrimaryOverlay;
+	internal TaskbarOverlayController? PrimaryContext => _taskbarOverlayHost.PrimaryContext;
+	internal void OnNativeTaskbarCreated()
+	{
+		if (PrimaryOverlay == null && PrimaryContext != null) _taskbarOverlayHost.OnTaskbarGuardChanged();
+	}
 	internal MacMenuBarWindow? MacMenuBar => _taskbarOverlayHost.MacMenuBar;
 	internal ThemePalette? MenuCardTheme(SKRectI slot) => MacMenuBar?.CardTheme(slot, _settings);
 	internal List<TaskbarOverlayController> SecondaryOverlays => _taskbarOverlayHost.SecondaryOverlays;
@@ -195,6 +200,8 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	internal bool TickHiddenTaskbarFrame(double nowSeconds, bool refreshLayout)
 	{
+		if (PrimaryOverlay == null && PrimaryContext is { } menu)
+			return !IsTaskbarOverlayVisible(menu, _display.HasForegroundFullscreenContent(), _frameLoop.ForegroundWindow);
 		bool visible = false;
 		nint foregroundWindow = _frameLoop.ForegroundWindow;
 		NativeRect foregroundBounds = _islandWindows.Count > 0
@@ -267,7 +274,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				ApplyBarPlacements(nowSeconds);
 			else if (update != TaskbarOverlayHost.OverlayUpdate.None)
 				_taskbarOverlayHost.RebuildTaskbarOverlays(nowSeconds);
-			if (_taskbarOverlayHost.PrimaryOverlay is not { } primary)
+			if (PrimaryContext is not { } primary)
 				return;
 			if (!HasActiveTaskbarContent() && !TickHiddenTaskbarFrame(nowSeconds, refreshLayout))
 			{
@@ -275,24 +282,32 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				return;
 			}
 
-			_taskbarInput.SyncTaskbarNumberKeys();
-			RefreshTaskbarPinsAndScreenMode(nowSeconds);
-			if (refreshLayout)
-				RecoverTaskbarDevices();
+			bool dock = PrimaryOverlay != null;
+			if (dock)
+			{
+				_taskbarInput.SyncTaskbarNumberKeys();
+				RefreshTaskbarPinsAndScreenMode(nowSeconds);
+				if (refreshLayout) RecoverTaskbarDevices();
+			}
 			_expectedWindows.Reconcile(nowSeconds);
 			_start.TrackStartLaunch(nowSeconds);
 
 			nint foregroundWindow = _frameLoop.ForegroundWindow;
 			nint foreignForegroundWindow = _frameLoop.GetLoopForeignForegroundWindow();
-			var flyout = _taskbarFlyoutPoint = _taskbarFlyouts.UpdateFlyout(nowSeconds, foregroundWindow);
+			var flyout = _taskbarFlyoutPoint = dock ? _taskbarFlyouts.UpdateFlyout(nowSeconds, foregroundWindow) : null;
 			bool startMenuOpen = _startMenu.IsOpen;
 			bool menuOrFlyoutOpen = _taskbarMenu.IsOpen || _taskbarFlyouts.HasOpenIconFlyout() || startMenuOpen;
-      TaskbarOverlayController? trayFlyoutBar = _taskbarFlyouts.TrayFlyoutBar;
-			bool previewOpen = _taskbarPreviews.Controller?.IsOpenOrOnScreen() == true;
-			bool ownOverlayForeground = HasOwnOverlayForeground();
-			bool captureGlass = _taskbarLayout.ShouldCaptureTaskbarGlass();
-			double captureInterval = _performance.GetMotionFrameStepIntervalSeconds();
-			bool onBattery = _display.IsOnBatteryPower();
+			if (!dock)
+			{
+				primary.UpdateMenuContext(IsTaskbarOverlayVisible(primary, hasVisibleIslandContent, foregroundWindow), foreignForegroundWindow);
+				_tray.RelayTrayHover(primary, menuOrFlyoutOpen);
+			}
+			TaskbarOverlayController? trayFlyoutBar = _taskbarFlyouts.TrayFlyoutBar;
+			bool previewOpen = dock && _taskbarPreviews.Controller?.IsOpenOrOnScreen() == true;
+			bool ownOverlayForeground = dock && HasOwnOverlayForeground();
+			bool captureGlass = dock && _taskbarLayout.ShouldCaptureTaskbarGlass();
+			double captureInterval = dock ? _performance.GetMotionFrameStepIntervalSeconds() : 0;
+			bool onBattery = dock && _display.IsOnBatteryPower();
 			diagnostics.WorkPhase(6);
 			foreach (var bar in GetTaskbarOverlays())
 			{
@@ -314,7 +329,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 			bool sceneChanged = false;
 			BarInputs? inputs = null;
-			if (HasVisibleTaskbarOverlay() || (_settings.CustomTaskbar && _settings.MacMenuBar && !primary.IsFullscreen()) || menuOrFlyoutOpen ||
+			if (HasVisibleTaskbarOverlay() || (_settings.MacMenuBar && !primary.IsFullscreen()) || menuOrFlyoutOpen ||
 				_taskbarPreviews.Controller?.IsOpenOrOnScreen() == true || _taskbarPreviews.IsTaskbarPreviewAnimating())
 			{
 				inputs = _scenes.UpdateBarInputs(nowSeconds, out sceneChanged);
@@ -337,9 +352,12 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				if (bar.IsVisibleOrRevealing() || bar.NeedsAnimationFrame() || bar.HasPointerInteraction())
 					bar.AdvanceAnimations(frameDeltaSeconds * animationSpeed, _frameLoop.CursorValid, _frameLoop.Cursor);
 			}
-			if (sceneChanged || nowSeconds >= _nextBarPlacementUpdateAt)
-				ApplyBarPlacements(nowSeconds);
-			_taskbarPreviews.TickTaskbarPreview(nowSeconds, frameDeltaSeconds, flyout.HasValue, ref anyWindowDirty);
+			if (dock)
+			{
+				if (sceneChanged || nowSeconds >= _nextBarPlacementUpdateAt)
+					ApplyBarPlacements(nowSeconds);
+				_taskbarPreviews.TickTaskbarPreview(nowSeconds, frameDeltaSeconds, flyout.HasValue, ref anyWindowDirty);
+			}
 			diagnostics.WorkPhase(9);
 			_taskbarFrameErrorCount = 0;
 		}
@@ -360,7 +378,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	private bool HasActiveTaskbarContent() =>
 		HasVisibleTaskbarOverlay() || MacMenuBar?.IsVisible == true ||
-		(_settings.CustomTaskbar && _settings.MacMenuBar ? PrimaryOverlay?.IsFullscreen() != true : MacMenuBar != null) ||
+		(_settings.MacMenuBar ? PrimaryContext?.IsFullscreen() == false : MacMenuBar != null) ||
 		_taskbarMenu.IsOpen || _taskbarFlyouts.HasOpenIconFlyout() ||
 		_taskbarPreviews.Controller?.IsOpenOrOnScreen() == true || _taskbarPreviews.IsTaskbarPreviewAnimating() ||
 		_taskbarLayout.HasTaskbarPointerInteraction();
@@ -403,7 +421,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		TaskbarScene nextScene = _scenes.BuildTaskbarScene(inputs);
 		bool reuseLayout = TaskbarSceneCoordinator.CanReuseTaskbarLayout(_taskbarScene, nextScene);
 		_taskbarScene = nextScene;
-		if (reuseLayout)
+		if (PrimaryOverlay == null || reuseLayout)
 			primary.NeedsRedraw = true;
 		else
 		{
@@ -566,7 +584,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 			obscuredByLocalWindow,
 			inFront,
 			kept,
-			bar == _taskbarOverlayHost.PrimaryOverlay,
+			bar == PrimaryContext,
 			hasVisibleIslandContent);
 	}
 }

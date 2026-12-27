@@ -246,7 +246,7 @@ internal sealed class SettingsPreferencesCoordinator
 			window.Renderer.ReloadFonts();
 			window.NeedsRedraw = true;
 		}
-		foreach (TaskbarOverlayController bar in _taskbarLayout.GetTaskbarOverlays())
+		foreach (TaskbarOverlayController bar in _taskbarLayout.GetRendererContexts())
 		{
 			bar.TaskbarRenderer.RefreshLanguageFonts();
 			bar.NeedsRedraw = true;
@@ -259,7 +259,7 @@ internal sealed class SettingsPreferencesCoordinator
 	internal void ApplyThemeToSurfaces(AppSettings settings)
 	{
 		ThemePalette palette = ResolveTheme(settings);
-		foreach (TaskbarOverlayController item in _taskbarLayout.GetTaskbarOverlays())
+		foreach (TaskbarOverlayController item in _taskbarLayout.GetRendererContexts())
 		{
 			item.TaskbarRenderer.Theme = palette;
 			item.NeedsRedraw = true;
@@ -289,7 +289,7 @@ internal sealed class SettingsPreferencesCoordinator
 			RefreshLanguageFonts(settings);
 		}
 		ThemePalette theme = ResolveTheme(settings);
-		foreach (TaskbarOverlayController bar in _taskbarLayout.GetTaskbarOverlays())
+		foreach (TaskbarOverlayController bar in _taskbarLayout.GetRendererContexts())
 		{
 			bar.TaskbarRenderer.Theme = theme;
 			bar.NeedsRedraw = true;
@@ -407,9 +407,9 @@ internal sealed class SettingsPreferencesCoordinator
 		}
 
 		bool widthChanged = IslandWindow.MeasureOverlayWidth(settings) != IslandWindow.MeasureOverlayWidth(previous);
-		bool menuChanged = settings.CustomTaskbar && (settings.MacMenuBar != previous.MacMenuBar ||
+		bool menuChanged = settings.MacMenuBar != previous.MacMenuBar ||
 			settings.MacMenuBar && (settings.Shape != previous.Shape || settings.TaskbarScale != previous.TaskbarScale ||
-				!ReferenceEquals(settings.TaskbarMonitorLayouts, previous.TaskbarMonitorLayouts)));
+				!ReferenceEquals(settings.TaskbarMonitorLayouts, previous.TaskbarMonitorLayouts));
 		if (!widthChanged && !menuChanged && settings.GamerOverlay == previous.GamerOverlay) return;
 		foreach (var window in _islandWindows)
 		{

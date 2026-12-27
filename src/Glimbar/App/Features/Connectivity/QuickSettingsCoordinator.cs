@@ -203,7 +203,7 @@ internal sealed class QuickSettingsCoordinator
 	private nint GetKeyboardForegroundWindow()
 	{
 		nint foreground = _frameLoop.GetLoopForeignForegroundWindow();
-		return foreground != 0 ? foreground : _taskbarOverlays.PrimaryOverlay?.LastPolledForegroundWindow ?? 0;
+		return foreground != 0 ? foreground : _taskbarOverlays.PrimaryContext?.LastPolledForegroundWindow ?? 0;
 	}
 
 	internal void CycleKeyboardLayout(bool modeClicked)
