@@ -10,20 +10,20 @@ internal sealed class TaskbarIconSizes : IDisposable
 {
 	internal const int Capacity = 192;
 	// The immutable image ID identifies the pixels without pinning old shell snapshots in the cache.
-	private readonly Dictionary<(long ImageId, int Pixels, bool TrayMask), SKImage> _images = new();
-	private readonly LruCacheIndex<(long ImageId, int Pixels, bool TrayMask)> _order = new();
+	private readonly Dictionary<(long ImageId, int Pixels, bool TrayMask, bool DarkSurface), SKImage> _images = new();
+	private readonly LruCacheIndex<(long ImageId, int Pixels, bool TrayMask, bool DarkSurface)> _order = new();
 
-	internal SKImage Fit(SKImage source, int pixels, bool trayMask = false)
+	internal SKImage Fit(SKImage source, int pixels, bool trayMask = false, bool darkSurface = false)
 	{
 		if (pixels <= 0 || (!trayMask && source.Width == pixels && source.Height == pixels)) return source;
-		var key = (source.UniqueId, pixels, trayMask);
+		var key = (source.UniqueId, pixels, trayMask, trayMask && darkSurface);
 		if (_images.TryGetValue(key, out var cached))
 		{
 			_order.Touch(key);
 			return cached;
 		}
 
-		var fitted = trayMask ? TrayMask(source, pixels) : Resize(source, pixels);
+		var fitted = trayMask ? TrayMask(source, pixels, darkSurface) : Resize(source, pixels);
 		_images.Add(key, fitted);
 		_order.Add(key);
 		if (_order.EvictOldestIfOver(Capacity, out var oldest) && _images.Remove(oldest, out var evicted))
@@ -31,8 +31,7 @@ internal sealed class TaskbarIconSizes : IDisposable
 		return fitted;
 	}
 
-	// An alpha-only template can use either menu ink without another readback when wallpaper changes.
-	private static SKImage TrayMask(SKImage source, int pixels)
+	private static SKImage TrayMask(SKImage source, int pixels, bool darkSurface)
 	{
 		int size = Math.Clamp(source.Width, pixels, pixels * 2);
 		using var scaled = source.Width == size && source.Height == size ? null : Resize(source, size);
@@ -54,6 +53,7 @@ internal sealed class TaskbarIconSizes : IDisposable
 			&& Contrast(Edge(middle, size)) < 48 && Contrast(Edge((size - 1) * size + middle, -size)) < 48;
 		static int Tone(SKColor c) => (c.Red * 3 + c.Green * 6 + c.Blue) / 10;
 		int solid = 0, details = 0, peak = 0, low = 255, high = 0, inset = size / 8;
+		bool hasColor = false;
 		for (int i = 0; i < colors.Length; i++)
 		{
 			var c = colors[i];
@@ -63,6 +63,7 @@ internal sealed class TaskbarIconSizes : IDisposable
 			if (contrast > 70)
 			{
 				details++;
+				hasColor |= Math.Max(c.Red, Math.Max(c.Green, c.Blue)) - Math.Min(c.Red, Math.Min(c.Green, c.Blue)) > 64;
 				int x = i % size, y = i / size;
 				inset = Math.Min(inset, Math.Min(Math.Min(x, y), size - 1 - Math.Max(x, y)));
 			}
@@ -73,13 +74,26 @@ internal sealed class TaskbarIconSizes : IDisposable
 		// Strip only a backing surrounding a distinct central glyph. Reclaim its empty margins.
 		bool tile = uniform && inset > 0 && solid > colors.Length * .55f && details > solid * .08f && details < solid * .55f;
 		if (!tile) inset = 0;
+		// White cutouts in a pictorial mark are highlights, not holes to invert against dark glass.
+		var outside = darkSurface && tile && hasColor && low < 96 && backing is { Red: >= 224, Green: >= 224, Blue: >= 224 }
+			? FindExterior() : null;
+		float radius = MathF.Max(1.35f, size * .055f);
+		if (outside != null) inset = Math.Max(0, inset - (int)MathF.Ceiling(radius));
 		int width = size - 2 * inset;
 		using var mask = new SKBitmap(width, width, SKColorType.Alpha8, SKAlphaType.Premul);
 		var coverage = mask.GetPixelSpan();
 		for (int y = 0; y < width; y++)
 		for (int x = 0; x < width; x++)
 		{
-			var c = colors[(y + inset) * size + x + inset];
+			int i = (y + inset) * size + x + inset;
+			var c = colors[i];
+			if (outside != null)
+			{
+				coverage[y * mask.RowBytes + x] = outside[i]
+					? OutlineAlpha(outside, size, x + inset, y + inset, radius)
+					: (byte)MathF.Round(c.Alpha * (.08f + .92f * Tone(c) / 255f));
+				continue;
+			}
 			// Keep the silhouette of multicolor marks and the original antialiasing.
 			float opacity = tile ? (Contrast(c) - 24f) / (peak - 48f)
 				: high - low > 55 ? .38f + .62f * (Tone(c) - low) / (high - low) : 1f;
@@ -88,6 +102,46 @@ internal sealed class TaskbarIconSizes : IDisposable
 		if (width == pixels) return SKImage.FromBitmap(mask);
 		using var result = mask.Resize(new SKSizeI(pixels, pixels), new SKSamplingOptions(SKCubicResampler.CatmullRom));
 		return SKImage.FromBitmap(result);
+
+		bool[]? FindExterior()
+		{
+			// On small tray bitmaps, antialiasing can be the only barrier around a light detail.
+			int threshold = source.Width < 24 ? 70 : 120;
+			var exterior = new bool[colors.Length];
+			var pending = new Queue<int>();
+			void Visit(int i)
+			{
+				if (exterior[i] || colors[i].Alpha >= 160 && Contrast(colors[i]) > threshold) return;
+				exterior[i] = true;
+				pending.Enqueue(i);
+			}
+			// The tile check guarantees a connected border with no foreground pixels.
+			Visit(0);
+			while (pending.TryDequeue(out int i))
+			{
+				if (i % size > 0) Visit(i - 1);
+				if (i % size < size - 1) Visit(i + 1);
+				if (i >= size) Visit(i - size);
+				if (i < colors.Length - size) Visit(i + size);
+			}
+			for (int i = 0; i < colors.Length; i++)
+				if (!exterior[i] && colors[i].Alpha >= 160 && Contrast(colors[i]) < 48) return exterior;
+			return null;
+		}
+	}
+
+	private static byte OutlineAlpha(bool[] outside, int size, int x, int y, float radius)
+	{
+		int pad = (int)MathF.Ceiling(radius);
+		int nearest = int.MaxValue;
+		for (int row = Math.Max(0, y - pad); row <= Math.Min(size - 1, y + pad); row++)
+		for (int col = Math.Max(0, x - pad); col <= Math.Min(size - 1, x + pad); col++)
+		{
+			if (outside[row * size + col]) continue;
+			int dx = col - x, dy = row - y;
+			nearest = Math.Min(nearest, dx * dx + dy * dy);
+		}
+		return (byte)MathF.Round(255f * Math.Clamp(radius + .5f - MathF.Sqrt(nearest), 0f, 1f));
 	}
 
 	private static SKImage Resize(SKImage source, int pixels)

@@ -44,7 +44,7 @@ public sealed partial class TaskbarOverlayRenderer
 		int pixels = (int)MathF.Round(bounds.Width * _renderScale);
 		if (Edge == IslandSide.Top && MenuSettings?.MenuBarMonochromeTray != false)
 		{
-			var mask = IconSizes.Fit(icon, pixels, trayMask: true);
+			var mask = IconSizes.Fit(icon, pixels, trayMask: true, darkSurface: !_lightSurface);
 			canvas.DrawImage(mask, bounds, new SKSamplingOptions(SKFilterMode.Nearest), Fill(StatusColor));
 			return;
 		}

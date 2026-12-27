@@ -305,6 +305,36 @@ public sealed class TaskbarPreviewTests
 	}
 
 	[Fact]
+	public void MenuTrayPreservesEnclosedHighlightsOnDarkGlassWithoutInvertingSimpleSymbols()
+	{
+		using var tile = new SKBitmap(16, 16);
+		tile.Erase(SKColors.White);
+		tile.Erase(SKColors.Black, new SKRectI(3, 3, 13, 13));
+		tile.Erase(SKColors.White, new SKRectI(6, 7, 10, 11));
+		using var symbol = SKImage.FromBitmap(tile);
+		tile.Erase(SKColors.Red, new SKRectI(3, 5, 13, 7));
+		// The bottom of a downsampled outline may be just one grey pixel thick.
+		tile.Erase(new SKColor(160, 160, 160), new SKRectI(7, 11, 8, 13));
+		using var picture = SKImage.FromBitmap(tile);
+		using var sizes = new TaskbarIconSizes();
+		var light = sizes.Fit(picture, 16, trayMask: true);
+		var dark = sizes.Fit(picture, 16, trayMask: true, darkSurface: true);
+		Assert.Same(light, sizes.Fit(picture, 16, trayMask: true));
+		Assert.Same(dark, sizes.Fit(picture, 16, trayMask: true, darkSurface: true));
+		using var normal = light.PeekPixels();
+		using var outlined = dark.PeekPixels();
+		using var simple = sizes.Fit(symbol, 16, trayMask: true, darkSurface: true).PeekPixels();
+		Assert.Equal(0, normal.GetPixelColor(8, 8).Alpha);
+		Assert.Equal(0, simple.GetPixelColor(8, 8).Alpha);
+		Assert.Equal(255, outlined.GetPixelColor(8, 8).Alpha);
+		Assert.Equal(0, outlined.GetPixelColor(0, 8).Alpha);
+		Assert.True(outlined.GetPixelColor(2, 8).Alpha > 180);
+		Assert.True(outlined.GetPixelColor(4, 8).Alpha < 50);
+		using var enlarged = sizes.Fit(picture, 32, trayMask: true, darkSurface: true).PeekPixels();
+		Assert.Equal(255, enlarged.GetPixelColor(16, 16).Alpha);
+	}
+
+	[Fact]
 	public void TrayTemplatesPreserveTransparencyAndContrastAndCacheBySourceAndSize()
 	{
 		using var sizes = new TaskbarIconSizes();
