@@ -402,8 +402,7 @@ internal sealed partial class TaskbarOverlayController
 				EndPinDragScale(null);
 			}
 			OverlayWindow.ReleaseMouseCapture();
-			Win32NativeApi.GetCursorPos(out PixelPoint dragCursor);
-			TrayDragEnded?.Invoke(trayDrag.Id, dragCursor, false);
+			TrayDragEnded?.Invoke(trayDrag.Id, point, false);
 			RefreshHoverFromCursor();
 			NeedsRedraw = true;
 			return;
