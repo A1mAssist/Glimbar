@@ -60,7 +60,7 @@ internal static class ShellPanelLauncher
 		}
 	}
 
-	private static bool TryLaunchUri(string uri)
+	internal static bool TryLaunchUri(string uri)
 	{
 		if (Environment.GetEnvironmentVariable(TestPanelModeVariable) == "record")
 		{
@@ -77,7 +77,7 @@ internal static class ShellPanelLauncher
 		}
 		catch (Exception exception) when (exception is Win32Exception || exception is InvalidOperationException)
 		{
-			PlatformLog.Log($"Shell panels: {uri} was not taken ({exception.Message}); the shortcut is pressed instead");
+			PlatformLog.Log($"Shell panels: {uri} was not taken ({exception.Message})");
 			return false;
 		}
 	}

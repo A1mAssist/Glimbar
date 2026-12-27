@@ -44,13 +44,19 @@ internal abstract class WindowsSetting<TValue>(string settingId, int settingType
 
 	protected abstract object BoxValue(TValue value);
 
-	public TValue? GetValue()
+	public TValue? GetValue() => GetValue(allowCached: true);
+
+	// TrySetValue caches the requested value. A caller confirming a change needs a fresh Windows read.
+	internal TValue? GetCurrentValue() => GetValue(allowCached: false);
+
+	private TValue? GetValue(bool allowCached)
 	{
 		try
 		{
 			return GetReadiness() switch
 			{
-				WindowsSettingReadiness.Ready => _cachedValue = ReadNativeValue() ?? _cachedValue,
+				WindowsSettingReadiness.Ready => _cachedValue = ReadNativeValue() ?? (allowCached ? _cachedValue : null),
+				WindowsSettingReadiness.Settling when !allowCached => null,
 				WindowsSettingReadiness.Settling => _cachedValue,
 				_ => _cachedValue = null,
 			};
