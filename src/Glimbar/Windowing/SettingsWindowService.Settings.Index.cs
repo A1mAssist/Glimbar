@@ -242,7 +242,7 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.ClockTimes);
 		Add(Labels.NotificationsInFullscreen);
 		Add(Labels.NotificationsInGames);
-		Add(Labels.SmartNotificationScreens);
+		if (context.MonitorCount > 1) Add(Labels.SmartNotificationScreens);
 		Add(Labels.FullscreenNotificationSummary);
 		Add(Labels.NotificationMuteMenu);
 		Add(Labels.WindowsNotificationMirror);

@@ -71,6 +71,24 @@ public sealed class TaskViewSettingsSurfaceTests
 	});
 
 	[Fact]
+	public void NotificationScreenChoiceFollowsMonitorCountAndKeepsThePreference() => RunSta(() =>
+	{
+		using var services = new WindowServiceComposition();
+		var settings = new AppSettings { SmartNotificationScreens = true };
+		string title = GlimbarLocalization.Translate("Use free screens for notifications");
+		foreach (int count in new[] { 2, 1, 2 })
+		{
+			var context = new SettingsContext(false, () => false, _ => default, count, () => false, () => false, () => false);
+			services.Settings.PendingSettingsTarget = ("Notifications", "");
+			var root = services.Settings.BuildGeneralSettingsPage(settings, context, _ => Assert.Fail());
+			var toggle = Children<ToggleSwitch>(root).SingleOrDefault(item => AutomationProperties.GetName(item) == title);
+			Assert.Equal(count > 1, toggle != null);
+			Assert.Equal(count > 1, services.Settings.BuildSettingsIndex(settings, context).Any(row => row.Title == title));
+			if (toggle != null) Assert.True(toggle.IsOn);
+		}
+	});
+
+	[Fact]
 	public void NotificationOptionsAreIndependentAndRoundTripFromThePage() => RunSta(() =>
 	{
 		var legacy = AppSettings.ParseStoredJson("{}")!;
@@ -81,7 +99,7 @@ public sealed class TaskViewSettingsSurfaceTests
 		Assert.True(legacy.WindowsNotificationEvents);
 		var settings = legacy;
 		using var services = new WindowServiceComposition();
-		var context = new SettingsContext(false, () => false, _ => default, 1, () => false, () => false, () => false)
+		var context = new SettingsContext(false, () => false, _ => default, 2, () => false, () => false, () => false)
 		{
 			WindowsNotificationAccess = () => SystemNotificationAccessStatus.Allowed
 		};

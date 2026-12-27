@@ -29,7 +29,11 @@ internal sealed partial class SettingsWindowService
 		{
 			var panel = GetOrCreatePanel("Notifications");
 			panel.Children.Add(CreateSectionHeading("On the island"));
-			panel.Children.Add(BuildSettingsSection(
+			UIElement[] screenOptions = Context.MonitorCount > 1
+				? [BuildToggleRow(Labels.SmartNotificationScreens, Current.SmartNotificationScreens,
+					Toggle((state, enabled) => state with { SmartNotificationScreens = enabled }))]
+				: [];
+			panel.Children.Add(BuildSettingsSection([
 				BuildToggleRow(Labels.NotificationsTab,
 					Current.NotificationsPanel, Toggle((state, enabled) => state with { NotificationsPanel = enabled })),
 				BuildToggleRow(Labels.ClockTimes,
@@ -38,12 +42,11 @@ internal sealed partial class SettingsWindowService
 					Current.NotificationsInFullscreen, Toggle((state, enabled) => state with { NotificationsInFullscreen = enabled })),
 				BuildToggleRow(Labels.NotificationsInGames,
 					Current.NotificationsInGames, Toggle((state, enabled) => state with { NotificationsInGames = enabled })),
-				BuildToggleRow(Labels.SmartNotificationScreens, Current.SmartNotificationScreens,
-					Toggle((state, enabled) => state with { SmartNotificationScreens = enabled })),
+				.. screenOptions,
 				BuildToggleRow(Labels.FullscreenNotificationSummary, Current.FullscreenNotificationSummary,
 					Toggle((state, enabled) => state with { FullscreenNotificationSummary = enabled })),
 				BuildToggleRow(Labels.NotificationMuteMenu, Current.NotificationMuteMenu,
-					Toggle((state, enabled) => state with { NotificationMuteMenu = enabled }))));
+					Toggle((state, enabled) => state with { NotificationMuteMenu = enabled }))]));
 			BuildWindowsNotificationSettings(panel);
 		}
 
