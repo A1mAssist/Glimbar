@@ -225,45 +225,47 @@ internal sealed partial class AppLauncherPanel
 
 			if (_apps.Count > 0)
 			{
-				bool firstLetter = true;
-				var sortedItems = StartMenuAppAlphabet.Sort(_startMenuItems, item => item.Name);
-				foreach (var group in sortedItems.GroupBy(item => StartMenuAppAlphabet.GetInitial(item.Name)))
+				// WindowsStartMenuCatalog.Build already sorts both levels by initial and name.
+				string? previousInitial = null;
+				foreach (StartMenuCatalogItem item in _startMenuItems)
 				{
-					entries.Add(new HomeListItem(HomeItemKind.Letter)
+					string initial = StartMenuAppAlphabet.GetInitial(item.Name);
+					if (initial != previousInitial)
 					{
-						Letter = group.Key,
-						IsFirstLetter = firstLetter
-					});
-					firstLetter = false;
-					foreach (StartMenuCatalogItem item in group)
+						entries.Add(new HomeListItem(HomeItemKind.Letter)
+						{
+							Letter = initial,
+							IsFirstLetter = previousInitial is null
+						});
+						previousInitial = initial;
+					}
+
+					if (item.IsFolder && item.Apps is not null)
 					{
-						if (item.IsFolder && item.Apps is not null)
+						StartMenuCatalogItem folder = item;
+						var entry = new HomeListItem(HomeItemKind.Folder)
 						{
-							StartMenuCatalogItem folder = item;
-							var entry = new HomeListItem(HomeItemKind.Folder)
-							{
-								CatalogItem = item
-							};
-							entry.Navigation = new AppLauncherRow(null, () => OpenStartMenuFolder(folder))
-							{
-								HomeItem = entry
-							};
-							entries.Add(entry);
-						}
-						else if (item.App is { } app)
+							CatalogItem = item
+						};
+						entry.Navigation = new AppLauncherRow(null, () => OpenStartMenuFolder(folder))
 						{
-							string path = app.ShellPath;
-							var entry = new HomeListItem(HomeItemKind.App)
-							{
-								CatalogItem = item,
-								App = app
-							};
-							entry.Navigation = new AppLauncherRow(null, () => LaunchApp(path))
-							{
-								HomeItem = entry
-							};
-							entries.Add(entry);
-						}
+							HomeItem = entry
+						};
+						entries.Add(entry);
+					}
+					else if (item.App is { } app)
+					{
+						string path = app.ShellPath;
+						var entry = new HomeListItem(HomeItemKind.App)
+						{
+							CatalogItem = item,
+							App = app
+						};
+						entry.Navigation = new AppLauncherRow(null, () => LaunchApp(path))
+						{
+							HomeItem = entry
+						};
+						entries.Add(entry);
 					}
 				}
 			}
@@ -516,7 +518,7 @@ internal sealed partial class AppLauncherPanel
 				return;
 			AppLauncherRow? selected = CurrentNavigationRow();
 			int insertAt = entryIndex + 1;
-			foreach (InstalledApp app in StartMenuAppAlphabet.Sort(folder.Apps, item => item.Name))
+			foreach (InstalledApp app in folder.Apps)
 			{
 				string path = app.ShellPath;
 				var child = new HomeListItem(HomeItemKind.FolderChild)

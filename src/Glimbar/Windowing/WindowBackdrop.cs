@@ -110,7 +110,7 @@ internal sealed partial class WindowBackdrop
 	private long _pinnedSinceMs;
 	private Interaction _interaction;
 	private volatile bool _isPaused;
-	private Action? _onCaptureStopped;
+	private readonly FirstFrameWait _firstFrame = new();
 
 	// The capture thread reads the target as one snapshot and publishes only the newest frame.
 	private volatile nint _hwnd;
@@ -193,6 +193,7 @@ internal sealed partial class WindowBackdrop
 
 	private void OnClosed(object? sender, EventArgs args)
 	{
+		_firstFrame.Cancel();
 		_isDisposed = true;
 		_captureRegion.Dispose();
 	}
@@ -249,7 +250,7 @@ internal sealed partial class WindowBackdrop
 	{
 		_isDisposed = true;
 		AppLogger.Log("Window glass failed, the card keeps the plain tint: " + error.Message);
-		InvokeCaptureStopped();
+		_firstFrame.Complete();
 		try
 		{
 			_captureRegion.Dispose();
@@ -373,82 +374,70 @@ internal sealed partial class WindowBackdrop
 				? $"Window glass: '{_window.Title}' wears its glass {Environment.TickCount64 - _visibleSinceMs} ms after it came up"
 				: $"Window glass: '{_window.Title}' wears its glass {Environment.TickCount64 - _pinnedSinceMs} ms after the screen behind began to be read, before it shows");
 		}
-		InvokeCaptureStopped();
+		_firstFrame.Complete();
 	}
 
-	private void InvokeCaptureStopped()
+	internal sealed class FirstFrameWait
 	{
-		Action? callbacks = _onCaptureStopped;
-		_onCaptureStopped = null;
-		callbacks?.Invoke();
-	}
+		// Allow about two 60 Hz frames for glass. Slow captures still update the
+		// brush after placement, so input need not wait for a full capture cycle.
+		private const int BudgetMs = 34;
+		private DispatcherTimer? _timer;
+		private Action? _onReady;
 
-	private void ScheduleCompletion(int intervalMs, Action onDone, bool replace)
-	{
-		var timer = new DispatcherTimer(DispatcherPriority.Normal, _window.Dispatcher)
+		internal void Begin(Dispatcher dispatcher, Action onReady)
 		{
-			Interval = TimeSpan.FromMilliseconds(intervalMs)
-		};
-		// Both the first usable frame and the timeout complete on the window dispatcher.
-		void Complete()
-		{
-			if (!timer.IsEnabled)
+			Cancel();
+			_onReady = onReady;
+			_timer = new DispatcherTimer(DispatcherPriority.Normal, dispatcher)
 			{
-				return;
-			}
-			timer.Stop();
-			_onCaptureStopped -= Complete;
-			onDone();
+				Interval = TimeSpan.FromMilliseconds(BudgetMs)
+			};
+			_timer.Tick += OnTimeout;
+			_timer.Start();
 		}
-		if (replace)
+
+		private void OnTimeout(object? sender, EventArgs args)
 		{
-			_onCaptureStopped = Complete;
+			if (sender == _timer) Complete();
 		}
-		else
+
+		internal void Cancel()
 		{
-			_onCaptureStopped += Complete;
+			_timer?.Stop();
+			_timer = null;
+			_onReady = null;
 		}
-		timer.Tick += (_, _) => Complete();
-		timer.Start();
+
+		internal void Complete()
+		{
+			Action? ready = _onReady;
+			Cancel();
+			ready?.Invoke();
+		}
 	}
 
-	public static bool RefreshAfter(Window window, Action beforeRefresh, int intervalMs, Action onDone)
+	public static bool RefreshRegion(Window window, PixelRect rect, Action onDone)
 	{
 		if (!Backdrops.TryGetValue(window, out var backdrop) || backdrop._isDisposed)
 		{
 			return false;
 		}
 		nint handle = new WindowInteropHelper(window).EnsureHandle();
-		beforeRefresh();
-		backdrop.ScheduleCompletion(intervalMs, onDone, replace: false);
-		backdrop.StartCapture(handle, null);
-		return true;
-	}
-
-	public static bool RefreshRegion(Window window, PixelRect rect, int intervalMs, Action onDone)
-	{
-		if (!Backdrops.TryGetValue(window, out var backdrop) || backdrop._isDisposed)
-		{
-			return false;
-		}
-		nint handle = new WindowInteropHelper(window).EnsureHandle();
-		backdrop.ScheduleCompletion(intervalMs, onDone, replace: true);
+		backdrop._firstFrame.Begin(window.Dispatcher, onDone);
 		backdrop.StartCapture(handle, rect);
 		return true;
 	}
 
-	private void StartCapture(nint handle, PixelRect? region)
+	private void StartCapture(nint handle, PixelRect rect)
 	{
 		try
 		{
 			_hwnd = handle;
-			if (region is PixelRect rect)
-			{
-				_isPaused = false;
-				AimAt(rect);
-				_visibleSinceMs = 0;
-				_interaction = default;
-			}
+			_isPaused = false;
+			AimAt(rect);
+			_visibleSinceMs = 0;
+			_interaction = default;
 			_pinnedSinceMs = Environment.TickCount64;
 			_captureRegion.UpdateCapture(handle, true, CaptureFrameRate, CaptureFrame);
 		}
@@ -471,7 +460,7 @@ internal sealed partial class WindowBackdrop
 		backdrop._visibleSinceMs = 0;
 		backdrop._pinnedSinceMs = 0;
 		backdrop._interaction = default;
-		backdrop._onCaptureStopped = null;
+		backdrop._firstFrame.Cancel();
 		backdrop._captureRegion.StopCapture();
 		backdrop.UpdateBrush();
 		backdrop._bitmap = null;

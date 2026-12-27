@@ -186,19 +186,17 @@ internal sealed partial class TaskbarOverlayController
 		return false;
 	}
 
+	private int SlotAt(float x)
+	{
+		float localX = x - GetSlotOriginX();
+		return GetDockSwell() is { } swell
+			? TaskbarLayoutMetrics.HitTestDockIndex(_layout, swell, localX)
+			: TaskbarLayoutBuilder.HitTestSlot(_layout, localX);
+	}
+
 	private void UpdateHover(float x, float y)
 	{
-		float originX = TaskbarOverlayRenderer.GetSlotOriginX(GetLayoutWidth(), _layout, RenderScale);
-		DockSwell? dockSwell = GetDockSwell();
-		int hoveredIndex;
-		if (HitTestBar(x, y))
-		{
-			hoveredIndex = dockSwell is not null ? TaskbarLayoutMetrics.HitTestDockIndex(_layout, dockSwell, x - originX) : TaskbarLayoutBuilder.HitTestSlot(_layout, x - originX);
-		}
-		else
-		{
-			hoveredIndex = -1;
-		}
+		int hoveredIndex = HitTestBar(x, y) ? SlotAt(x) : -1;
 		if (hoveredIndex != _hoveredSlotIndex)
 		{
 			_hoveredSlotIndex = hoveredIndex;
@@ -383,8 +381,14 @@ internal sealed partial class TaskbarOverlayController
 		}
 	}
 
+	internal static PixelPoint ButtonScreenPoint(PixelPoint client, int left, int top) =>
+		new() { X = left + client.X, Y = top + client.Y };
+
 	private void HandleLeftButton(bool pressed)
 	{
+		// MousePosition is the signed client point from this button message. The live
+		// cursor may already be off the bar when the UI thread catches up.
+		PixelPoint point = ButtonScreenPoint(_overlayWindow.MousePosition, _windowLeft, _windowTop);
 		if (!pressed && _trayDrag != null)
 		{
 			var trayDrag = _trayDrag;
@@ -406,7 +410,8 @@ internal sealed partial class TaskbarOverlayController
 		}
 		if (pressed)
 		{
-			RefreshHoverFromCursor();
+			var (x, y) = ScreenToLayout(point.X, point.Y);
+			UpdateHover(x, y);
 			if (_hoveredSlotIndex < 0)
 			{
 				return;
@@ -429,13 +434,11 @@ internal sealed partial class TaskbarOverlayController
 				_pinDrag = null;
 				EndPinDragScale(null);
 			}
-			Win32NativeApi.GetCursorPos(out PixelPoint cursor);
-			var (x, y) = ScreenToLayout(cursor.X, cursor.Y);
 			_pressPoint = new SKPoint(x, y);
 			_overlayWindow.CaptureMouse();
 			// Defer tray callbacks until release so a drag cannot activate the tray application.
 			if (_layout.Slots[_pressedSlotIndex].Slot.Kind != TaskbarSlotKind.Tray)
-				RaiseSlotClick(_pressedSlotIndex, TaskbarButton.Left, true);
+				RaiseSlotClick(_pressedSlotIndex, TaskbarButton.Left, true, point);
 		}
 		else
 		{
@@ -470,11 +473,11 @@ internal sealed partial class TaskbarOverlayController
 				}
 				RefreshHoverFromCursor();
 			}
-			else if (IsClickRelease(pressedIndex))
+			else if (IsClickRelease(pressedIndex, point))
 			{
 				if (_layout.Slots[pressedIndex].Slot.Kind == TaskbarSlotKind.Tray)
-					RaiseSlotClick(pressedIndex, TaskbarButton.Left, true);
-				RaiseSlotClick(pressedIndex, TaskbarButton.Left, false);
+					RaiseSlotClick(pressedIndex, TaskbarButton.Left, true, point);
+				RaiseSlotClick(pressedIndex, TaskbarButton.Left, false, point);
 				RefreshHoverFromCursor();
 			}
 		}
@@ -483,16 +486,15 @@ internal sealed partial class TaskbarOverlayController
 		NeedsRedraw = true;
 	}
 
-	private bool IsClickRelease(int pressedIndex)
+	private bool IsClickRelease(int pressedIndex, PixelPoint cursor)
 	{
 		if (pressedIndex < 0)
 		{
 			return false;
 		}
-		Win32NativeApi.GetCursorPos(out PixelPoint cursor);
 		var (x, y) = ScreenToLayout(cursor.X, cursor.Y);
 		bool overBar = HitTestBar(x, y);
-		int underPointer = overBar ? TaskbarLayoutBuilder.HitTestSlot(_layout, x - GetSlotOriginX()) : -1;
+		int underPointer = overBar ? SlotAt(x) : -1;
 		bool clicked = TaskbarHitTester.IsNearActiveSlot(underPointer, pressedIndex, x - _pressPoint.X, _pressPoint.Y - y, overBar);
 		if ((TaskbarActivator.LoopDebugEnabled & clicked) && pressedIndex != _hoveredSlotIndex)
 		{
@@ -525,11 +527,12 @@ internal sealed partial class TaskbarOverlayController
 		}
 	}
 
-	private void RaiseSlotClick(int slotIndex, TaskbarButton button, bool pressed)
+	private void RaiseSlotClick(int slotIndex, TaskbarButton button, bool pressed, PixelPoint? messagePoint = null)
 	{
 		if (slotIndex >= 0 && slotIndex < _layout.Slots.Count)
 		{
-			Win32NativeApi.GetCursorPos(out PixelPoint cursor);
+			if (messagePoint is not PixelPoint cursor)
+				Win32NativeApi.GetCursorPos(out cursor);
 			SlotClicked?.Invoke(new TaskbarPress(_layout.Slots[slotIndex].Slot, button, pressed, GetSlotBounds(slotIndex), new SKPointI(cursor.X, cursor.Y)));
 		}
 	}

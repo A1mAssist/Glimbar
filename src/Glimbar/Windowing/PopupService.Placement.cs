@@ -34,7 +34,7 @@ internal sealed partial class PopupService
 			anchor.RenderTransform = new ScaleTransform(0.94, 0.94);
 		}
 		SetWindowBorderColor(window, false);
-		if (!WindowBackdrop.RefreshRegion(window, target.Rect, 150, request.OnBackdropReady))
+		if (!WindowBackdrop.RefreshRegion(window, target.Rect, request.OnBackdropReady))
 			request.SchedulePlacement();
 	}
 
