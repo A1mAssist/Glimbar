@@ -104,13 +104,13 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 		var menu = NewMenu(slot);
 		_cardKind = TrayCardKind.Desktop;
 		_trayCard!.Title = GlimbarLocalization.Translate("Start");
-		var theme = BarTheme;
+		var theme = overlays.MenuCardTheme(slot) ?? BarTheme;
 		var view = new TrayCardView(theme, _cardKind, _icons, CloseMenuBarCard);
 		view.DesktopMenu(items, !reduceMotion() && SystemParameters.ClientAreaAnimation, settings.WindowTextSize, select);
 		menu.Show(slot, theme, view, Glimbar.Core.Media.Lyrics.AnimationSpeed.GetMultiplier(settings.AnimationSpeed));
 	}
 
-	internal void ShowMenuBarCard(SKRectI slot, TrayCardKind kind, ThemePalette theme, bool hover = false, float animationSpeed = 1f)
+	internal void ShowMenuBarCard(SKRectI slot, TrayCardKind kind, bool hover = false, float animationSpeed = 1f)
 	{
 		if (hover && (_cardKind == TrayCardKind.Desktop || !MenuBarCardOpen || _trayCard!.IsMouseCaptureWithin)) return;
 		if (_cardKind == kind && MenuBarAnchor == slot)
@@ -120,6 +120,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 		}
 
 		var menu = _menu == null || _cardKind == TrayCardKind.Desktop || !_menu.OnSameDisplay(slot) ? NewMenu(slot) : _menu;
+		var theme = menu.Theme ?? overlays.MenuCardTheme(slot) ?? BarTheme;
 		var view = _cardKind == kind && menu.Theme == theme ? menu.View : null;
 		menu.Show(slot, theme, view ?? CreateView(kind, slot, theme, true, animationSpeed), animationSpeed);
 	}
@@ -208,7 +209,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 					void OpenNotifications()
 					{
 						if (NotificationsEnabled && _menu?.Anchor is { } clock)
-							ShowMenuBarCard(clock, TrayCardKind.Notifications, theme, animationSpeed: animationSpeed);
+							ShowMenuBarCard(clock, TrayCardKind.Notifications, animationSpeed: animationSpeed);
 					}
 					view.BuildCalendar(DateTime.Today, day => Task.Run(() => ReadAgenda(day)), timer, glide,
 						menu && NotificationsEnabled ? OpenNotifications : null);

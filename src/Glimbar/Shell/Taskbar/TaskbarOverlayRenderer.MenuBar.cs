@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Glimbar.App;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
@@ -80,6 +81,15 @@ public sealed partial class TaskbarOverlayRenderer
 	internal bool MenuHighContrast { get; set; }
 	private (uint Image, SKPointI Origin, float Scale, SKRectI Strip, bool Maximized) _menuSample;
 	private bool _lightLeft, _lightRight;
+
+	// Use the same sampled strip and maximized-window tint as the opener's ink.
+	internal ThemePalette MenuCardTheme(int screenX, AppSettings settings)
+	{
+		bool light = screenX < _menuSample.Strip.MidX ? _lightLeft : _lightRight;
+		return Theme.Name == ThemePalette.DefaultSurfaceKey && light
+			? ThemePalette.Resolve("purewhite", settings.Accent, settings.AccentCustom)
+			: Theme;
+	}
 
 	private void DrawMenuSurface(SKCanvas canvas, SKRect strip)
 	{

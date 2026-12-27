@@ -208,6 +208,8 @@ internal sealed class MenuBarCardWindow
 	{
 		if (Anchor == null) return;
 		Anchor = null;
+		// A click during the closing spring starts a new wallpaper sampling session.
+		Theme = null;
 		_motion.Close(Snap);
 		Apply();
 	}

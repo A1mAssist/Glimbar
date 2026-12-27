@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Glimbar.App;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Graphics;
@@ -81,6 +82,7 @@ internal sealed class MacMenuBarWindow : Window
 	}
 
 	internal SKRectI TrayHostBounds { get; private set; }
+	internal ThemePalette CardTheme(SKRectI slot, AppSettings settings) => _renderer.MenuCardTheme(slot.MidX, settings);
 	internal SKRectI? TrayMoreBounds { get; private set; }
 	internal SKRectI? StartBounds { get; private set; }
 	internal IReadOnlyList<(string Id, SKRectI Bounds)> TrayIconPlacements { get; private set; } = [];

@@ -102,6 +102,7 @@ public sealed class TaskbarPreviewTests
 		using var canvas = new SKCanvas(bitmap);
 		canvas.Clear(SKColors.Transparent);
 		renderer.DrawMenuBar(canvas, 1, scene, layout);
+		Assert.Same(renderer.Theme, renderer.MenuCardTheme(32, new AppSettings()));
 		int centerY = bitmap.Height / 2;
 		var edge = bitmap.GetPixel(0, centerY);
 		if (theme == "black") Assert.InRange(edge.Alpha, 160, 190);
@@ -133,18 +134,20 @@ public sealed class TaskbarPreviewTests
 	}
 
 	[Fact]
-	public void MenuUsesLocalWallpaperInkAndRestoresItAfterMaximizing()
+	public void MenuInkAndDropdownShareLocalWallpaperToneAndRestoreItAfterMaximizing()
 	{
+		var settings = new AppSettings { MacMenuBar = true, Accent = "custom", AccentCustom = "#1376CF" };
 		using var wallpaper = new SKBitmap(1440, 64);
 		wallpaper.Erase(SKColors.Black);
 		wallpaper.Erase(SKColors.White, new SKRectI(0, 0, 720, 32));
 		using var image = SKImage.FromBitmap(wallpaper);
 		using var renderer = new TaskbarOverlayRenderer
 		{
-			Edge = IslandSide.Top, Backdrop = new(image, new(-160, 0), .5f, .5f)
+			Edge = IslandSide.Top, Backdrop = new(image, new(-160, 0), .5f, .5f),
+			Theme = ThemePalette.Resolve("black", settings.Accent, settings.AccentCustom)
 		};
 		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
-			new AppSettings { MacMenuBar = true }, DateTime.Now);
+			settings, DateTime.Now);
 		var layout = renderer.BuildMenuBar(scene, 1280, 32, default);
 		using var bitmap = new SKBitmap(2560, 64);
 		using var canvas = new SKCanvas(bitmap);
@@ -157,11 +160,16 @@ public sealed class TaskbarPreviewTests
 			var start = bitmap.GetPixel(44, 24);
 			Assert.True(start.Alpha > 220);
 			Assert.Equal(maximized, start.Red > 200);
+			var left = renderer.MenuCardTheme(44, settings);
+			Assert.Equal(!maximized, left.LightSurface);
+			Assert.Equal(renderer.Theme.Accent, left.Accent);
+			Assert.Same(renderer.Theme, renderer.MenuCardTheme(2490, settings));
 			Assert.Contains(Enumerable.Range(2440, 120), x => bitmap.GetPixel(x, 32) is { Red: > 220, Alpha: > 220 });
 		}
 		renderer.MenuHighContrast = true;
 		renderer.DrawMenuBar(canvas, 2, scene, layout);
 		Assert.Equal(255, bitmap.GetPixel(1280, 30).Alpha);
+		Assert.Same(renderer.Theme, renderer.MenuCardTheme(44, settings));
 	}
 
 	[Fact]

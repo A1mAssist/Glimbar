@@ -198,7 +198,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		if (!right && kind.HasValue)
 		{
 			_taskbarFlyouts.CloseTrayFlyout();
-			Cards?.ShowMenuBarCard(rect, kind.Value, primary.TaskbarRenderer.Theme, hover,
+			Cards?.ShowMenuBarCard(rect, kind.Value, hover,
 				global::Glimbar.Core.Media.Lyrics.AnimationSpeed.GetMultiplier(_settings.AnimationSpeed));
 			return;
 		}

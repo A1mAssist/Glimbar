@@ -135,6 +135,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	internal TaskbarOverlayController? PrimaryOverlay => _taskbarOverlayHost.PrimaryOverlay;
 	internal MacMenuBarWindow? MacMenuBar => _taskbarOverlayHost.MacMenuBar;
+	internal ThemePalette? MenuCardTheme(SKRectI slot) => MacMenuBar?.CardTheme(slot, _settings);
 	internal List<TaskbarOverlayController> SecondaryOverlays => _taskbarOverlayHost.SecondaryOverlays;
 	internal Dictionary<TaskbarOverlayController, TaskbarScene> ScenesByOverlay => TaskbarScenes.ScenesByOverlay;
 	internal TaskbarScene? Scene => TaskbarScenes.PrimaryScene;
