@@ -67,7 +67,7 @@ internal sealed record MenuBarLayout(SKRect Strip, List<MenuBarItem> Items)
 public sealed partial class TaskbarOverlayRenderer
 {
 	private const float MenuTextInset = 8f;
-	private const float MenuInputGlyphSpacing = 16f;
+	private const float MenuInputGlyphSpacing = TraySlotWidth;
 
 	internal bool MenuNotificationsEnabled { get; set; } = true;
 

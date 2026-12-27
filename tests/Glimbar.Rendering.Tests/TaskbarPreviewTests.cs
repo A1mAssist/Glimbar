@@ -238,6 +238,11 @@ public sealed class TaskbarPreviewTests
 				Enumerable.Range(2, bitmap.Height - 4).Any(y => bitmap.GetPixel(x, y).Red > 100)).ToArray();
 			Assert.NotEmpty(ink);
 			if (i > 0) Assert.InRange((ink[0] - last - 1) / scale, 10f, 17f);
+			if (targets[i].Slot.Kind == TaskbarSlotKind.Input)
+			{
+				float mid = b.MidX * scale;
+				Assert.InRange((ink.First(x => x >= mid) - ink.Last(x => x < mid) - 1) / scale, 10f, 17f);
+			}
 			last = ink[^1];
 		}
 	}
