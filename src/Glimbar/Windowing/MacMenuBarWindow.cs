@@ -142,7 +142,7 @@ internal sealed class MacMenuBarWindow : Window
 			_renderer.RefreshLanguageFonts();
 			_scene = null;
 		}
-		var wallpaper = source.Theme.Name == ThemePalette.DefaultSurfaceKey && !source.MenuHighContrast
+		var wallpaper = source.MenuUsesWallpaper && !source.MenuHighContrast
 			? WallpaperGlassService.RequestBackdrop() : null;
 		_dirty |= !ReferenceEquals(wallpaper, _renderer.Backdrop);
 		_renderer.Backdrop = wallpaper;
@@ -153,7 +153,7 @@ internal sealed class MacMenuBarWindow : Window
 			_renderer.MenuMaximized = source.MenuMaximized;
 			_renderer.MenuHighContrast = source.MenuHighContrast;
 			_renderer.ScreenOrigin = new(strip.Left, strip.Top);
-			if ((source.Theme.Glass || source.Theme.Name == ThemePalette.DefaultSurfaceKey && source.MenuMaximized && !source.MenuHighContrast)
+			if ((source.Theme.Glass || source.MenuUsesWallpaper && source.MenuMaximized && !source.MenuHighContrast)
 				&& GlassBackdropUnderlay.IsSupported)
 			{
 				var hwnd = new WindowInteropHelper(this).Handle;

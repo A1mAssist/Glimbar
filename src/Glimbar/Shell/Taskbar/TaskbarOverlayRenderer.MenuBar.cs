@@ -79,6 +79,7 @@ public sealed partial class TaskbarOverlayRenderer
 	internal bool MenuBluetoothOpen { get; set; }
 	internal bool MenuMaximized { get; set; }
 	internal bool MenuHighContrast { get; set; }
+	internal bool MenuUsesWallpaper => Theme.Name is ThemePalette.DefaultSurfaceKey or "pureblack";
 	internal AppSettings? MenuSettings { get; set; }
 	private (uint Image, SKPointI Origin, float Scale, SKRectI Strip, bool Maximized) _menuSample;
 	private bool _lightLeft, _lightRight;
@@ -91,14 +92,14 @@ public sealed partial class TaskbarOverlayRenderer
 		{
 			"dark" => ThemePalette.DefaultSurfaceKey,
 			"light" => "purewhite",
-			_ => Theme.Name == ThemePalette.DefaultSurfaceKey && light ? "purewhite" : Theme.Name
+			_ => MenuUsesWallpaper && light ? "purewhite" : Theme.Name
 		};
 		return surface == Theme.Name ? Theme : ThemePalette.Resolve(surface, settings.Accent, settings.AccentCustom);
 	}
 
 	private void DrawMenuSurface(SKCanvas canvas, SKRect strip)
 	{
-		if (Theme.Name != ThemePalette.DefaultSurfaceKey)
+		if (!MenuUsesWallpaper)
 		{
 			_menuSample = default;
 			_lightLeft = _lightRight = Theme.LightSurface;
@@ -333,7 +334,8 @@ public sealed partial class TaskbarOverlayRenderer
 				float baseline = SnapToPixel(b.MidY + _labelFont.Size * .36f, scale);
 				if (item.Date != null)
 				{
-					DrawText(canvas, item.Date, b.Left + MenuTextInset, baseline, _labelFont, PrimaryColor, SKTextAlign.Left);
+					DrawText(canvas, item.Date, b.Left + MenuTextInset, baseline, _labelFont,
+						MenuHighContrast ? PrimaryColor : PrimaryColor.WithAlpha(210), SKTextAlign.Left);
 					b.Left += MenuDateWidth(item.Date);
 				}
 				DrawText(canvas, item.Text, b.MidX, baseline, _labelFont, PrimaryColor);

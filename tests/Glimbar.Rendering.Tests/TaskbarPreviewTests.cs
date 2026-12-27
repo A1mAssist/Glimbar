@@ -105,7 +105,7 @@ public sealed class TaskbarPreviewTests
 		Assert.Same(renderer.Theme, renderer.MenuCardTheme(32, new AppSettings()));
 		int centerY = bitmap.Height / 2;
 		var edge = bitmap.GetPixel(0, centerY);
-		if (theme == "black") Assert.InRange(edge.Alpha, 160, 190);
+		if (theme is "black" or "pureblack") Assert.InRange(edge.Alpha, 160, 190);
 		else Assert.Equal(renderer.Theme.Pill, edge);
 		Assert.Equal(edge, bitmap.GetPixel(width - 1, centerY));
 		Assert.Equal(edge, bitmap.GetPixel((left + right) / 2, centerY));
@@ -133,8 +133,10 @@ public sealed class TaskbarPreviewTests
 		Assert.False(renderer.MenuAnimating);
 	}
 
-	[Fact]
-	public void MenuInkAndDropdownShareLocalWallpaperToneAndRestoreItAfterMaximizing()
+	[Theory]
+	[InlineData("black")]
+	[InlineData("pureblack")]
+	public void MenuInkAndDropdownShareLocalWallpaperToneAndRestoreItAfterMaximizing(string surface)
 	{
 		var settings = new AppSettings { MacMenuBar = true, Accent = "custom", AccentCustom = "#1376CF" };
 		using var wallpaper = new SKBitmap(1440, 64);
@@ -144,7 +146,7 @@ public sealed class TaskbarPreviewTests
 		using var renderer = new TaskbarOverlayRenderer
 		{
 			Edge = IslandSide.Top, Backdrop = new(image, new(-160, 0), .5f, .5f),
-			Theme = ThemePalette.Resolve("black", settings.Accent, settings.AccentCustom)
+			Theme = ThemePalette.Resolve(surface, settings.Accent, settings.AccentCustom)
 		};
 		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
 			settings, DateTime.Now);
