@@ -145,7 +145,7 @@ public sealed class TaskbarPreviewTests
 		using var image = SKImage.FromBitmap(wallpaper);
 		using var renderer = new TaskbarOverlayRenderer
 		{
-			Edge = IslandSide.Top, Backdrop = new(image, new(-160, 0), .5f, .5f),
+			Edge = IslandSide.Top, NativeGlassBackdrop = true, Backdrop = new(image, new(-160, 0), .5f, .5f),
 			Theme = ThemePalette.Resolve(surface, settings.Accent, settings.AccentCustom)
 		};
 		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
@@ -158,7 +158,12 @@ public sealed class TaskbarPreviewTests
 			renderer.MenuMaximized = maximized;
 			canvas.Clear(SKColors.Transparent);
 			renderer.DrawMenuBar(canvas, 2, scene, layout);
-			Assert.InRange(bitmap.GetPixel(1280, 30).Alpha, maximized ? 150 : 1, maximized ? 190 : 4);
+			Assert.InRange(bitmap.GetPixel(1280, 30).Alpha, maximized ? 150 : 20, maximized ? 190 : 40);
+			if (!maximized)
+			{
+				Assert.True(bitmap.GetPixel(0, 32).Red > bitmap.GetPixel(2559, 32).Red);
+				Assert.True(bitmap.GetPixel(1280, 0).Alpha > bitmap.GetPixel(1280, 63).Alpha);
+			}
 			var start = bitmap.GetPixel(44, 24);
 			Assert.True(start.Alpha > 220);
 			Assert.Equal(maximized, start.Red > 200);
@@ -173,9 +178,19 @@ public sealed class TaskbarPreviewTests
 		Assert.True(light.LightSurface);
 		Assert.Equal(renderer.Theme.Accent, light.Accent);
 		Assert.False(renderer.Theme.LightSurface);
-		renderer.MenuHighContrast = true;
+
+		// Without DWM the preview must soften the actual wallpaper edge at (720 / .5) - 160.
+		renderer.NativeGlassBackdrop = false;
+		canvas.Clear(SKColors.Transparent);
 		renderer.DrawMenuBar(canvas, 2, scene, layout);
 		Assert.Equal(255, bitmap.GetPixel(1280, 30).Alpha);
+		Assert.InRange(bitmap.GetPixel(1280, 30).Red, 80, 175);
+		Assert.True(bitmap.GetPixel(1260, 30).Red > 200);
+		Assert.True(bitmap.GetPixel(1300, 30).Red < 55);
+		renderer.MenuHighContrast = true;
+		canvas.Clear(SKColors.Transparent);
+		renderer.DrawMenuBar(canvas, 2, scene, layout);
+		Assert.Equal(renderer.Theme.Pill.WithAlpha(255), bitmap.GetPixel(1280, 30));
 		Assert.Same(renderer.Theme, renderer.MenuCardTheme(44, settings));
 	}
 

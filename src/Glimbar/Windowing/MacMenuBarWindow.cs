@@ -87,6 +87,7 @@ internal sealed class MacMenuBarWindow : Window
 	internal SKRectI? StartBounds { get; private set; }
 	internal IReadOnlyList<(string Id, SKRectI Bounds)> TrayIconPlacements { get; private set; } = [];
 	internal bool NeedsAnimationFrame => IsVisible && (_dirty || _renderer.MenuAnimating);
+	internal static bool SystemRequiresSolid => SystemParameters.HighContrast || !GlassBackdropUnderlay.UseSystemBlur();
 	internal void ReleaseAppBar() => _workArea.Dispose();
 
 	internal void RefreshCaptureExclusion()
@@ -142,18 +143,19 @@ internal sealed class MacMenuBarWindow : Window
 			_renderer.RefreshLanguageFonts();
 			_scene = null;
 		}
-		var wallpaper = source.MenuUsesWallpaper && !source.MenuHighContrast
+		bool solid = source.MenuHighContrast || source.MenuUsesWallpaper && SystemRequiresSolid;
+		var wallpaper = source.MenuUsesWallpaper && !solid
 			? WallpaperGlassService.RequestBackdrop() : null;
 		_dirty |= !ReferenceEquals(wallpaper, _renderer.Backdrop);
 		_renderer.Backdrop = wallpaper;
 		if (_layout == null || _renderer.Theme != source.Theme || _renderer.MenuMaximized != source.MenuMaximized ||
-			_renderer.MenuHighContrast != source.MenuHighContrast)
+			_renderer.MenuHighContrast != solid)
 		{
 			_renderer.Theme = source.Theme;
 			_renderer.MenuMaximized = source.MenuMaximized;
-			_renderer.MenuHighContrast = source.MenuHighContrast;
+			_renderer.MenuHighContrast = solid;
 			_renderer.ScreenOrigin = new(strip.Left, strip.Top);
-			if ((source.Theme.Glass || source.MenuUsesWallpaper && source.MenuMaximized && !source.MenuHighContrast)
+			if ((source.Theme.Glass || source.MenuUsesWallpaper && !solid)
 				&& GlassBackdropUnderlay.IsSupported)
 			{
 				var hwnd = new WindowInteropHelper(this).Handle;
@@ -169,7 +171,7 @@ internal sealed class MacMenuBarWindow : Window
 			_renderer.NativeGlassBackdrop = _glass != null;
 			_dirty = true;
 		}
-		_dirty |= _glass != null && _glassBlur != DisplayColorFilter.GlassBlurPercent;
+		_dirty |= _glassBlur != DisplayColorFilter.GlassBlurPercent;
 		_renderer.ReduceMotion = reduceMotion;
 		_dirty |= _renderer.FreshToast != source.FreshToast || _renderer.ToastCount != source.ToastCount;
 		_renderer.FreshToast = source.FreshToast;
@@ -216,10 +218,10 @@ internal sealed class MacMenuBarWindow : Window
 		if (_dirty)
 		{
 			PresentFrame(_layout, scene);
+			_glassBlur = DisplayColorFilter.GlassBlurPercent;
 			if (_glass != null && IsVisible)
 			{
 				_glass.UpdateShapes([GlassBackdropShape.RoundedRect(new(0, 0, strip.Width, strip.Height), 0f)]);
-				_glassBlur = DisplayColorFilter.GlassBlurPercent;
 			}
 			_dirty = false;
 		}

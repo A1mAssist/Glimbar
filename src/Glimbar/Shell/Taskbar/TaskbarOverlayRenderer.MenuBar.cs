@@ -81,13 +81,15 @@ public sealed partial class TaskbarOverlayRenderer
 	internal bool MenuHighContrast { get; set; }
 	internal bool MenuUsesWallpaper => Theme.Name is ThemePalette.DefaultSurfaceKey or "pureblack";
 	internal AppSettings? MenuSettings { get; set; }
-	private (uint Image, SKPointI Origin, float Scale, SKRectI Strip, bool Maximized) _menuSample;
+	private (uint Image, SKPointI Origin, float Scale, SKRectI Strip, float RenderScale, bool Native, int Blur) _menuSample;
+	private SKImage? _menuFrost;
 	private bool _lightLeft, _lightRight;
+	private bool LightMenuSurface(bool left) => MenuMaximized ? _lightLeft && _lightRight : left ? _lightLeft : _lightRight;
 
 	// Use the same sampled strip and maximized-window tint as the opener's ink.
 	internal ThemePalette MenuCardTheme(int screenX, AppSettings settings)
 	{
-		bool light = screenX < _menuSample.Strip.MidX ? _lightLeft : _lightRight;
+		bool light = LightMenuSurface(screenX < _menuSample.Strip.MidX);
 		string surface = settings.MenuBarGlassTone switch
 		{
 			"dark" => ThemePalette.DefaultSurfaceKey,
@@ -116,22 +118,58 @@ public sealed partial class TaskbarOverlayRenderer
 
 		var pixels = SKRectI.Create(ScreenOrigin.X, ScreenOrigin.Y, (int)MathF.Round(strip.Width * _renderScale),
 			(int)MathF.Round(strip.Height * _renderScale));
-		var key = (wallpaper.Image.UniqueId, wallpaper.Origin, wallpaper.Scale, pixels, MenuMaximized);
+		if (pixels.IsEmpty) return;
+		var key = (wallpaper.Image.UniqueId, wallpaper.Origin, wallpaper.Scale, pixels, _renderScale,
+			NativeGlassBackdrop, DisplayColorFilter.GlassBlurPercent);
 		if (_menuSample != key)
 		{
-			_menuSample = key;
 			var left = pixels;
 			var right = pixels;
 			left.Right = Math.Min(pixels.MidX, pixels.Left + (int)(180 * _renderScale));
 			right.Left = Math.Max(pixels.MidX, pixels.Right - (int)(360 * _renderScale));
 			_lightLeft = WallpaperGlassService.WithRegionLuminance(wallpaper, left).Luminance >= .53f;
 			_lightRight = WallpaperGlassService.WithRegionLuminance(wallpaper, right).Luminance >= .53f;
-			if (MenuMaximized) _lightLeft = _lightRight = _lightLeft && _lightRight;
+			_menuFrost?.Dispose();
+			_menuFrost = null;
+			_menuSample = key;
 		}
-		// A nonzero alpha keeps the full WPF hit targets alive between the strokes.
-		var tint = SKColors.Black.WithAlpha(2);
-		if (MenuMaximized) tint = _lightLeft ? SKColors.White.WithAlpha(124) : Theme.Pill.WithAlpha(156);
-		canvas.DrawRect(strip, Fill(tint));
+		if (MenuMaximized)
+		{
+			canvas.DrawRect(strip, Fill(_lightLeft && _lightRight ? SKColors.White.WithAlpha(124) : Theme.Pill.WithAlpha(156)));
+			return;
+		}
+		_menuFrost ??= CreateMenuFrost(wallpaper, pixels);
+		canvas.DrawImage(_menuFrost, strip, new SKSamplingOptions(SKFilterMode.Nearest));
+	}
+
+	// DWM supplies live blur. Only previews and systems without an underlay need a frozen strip.
+	private SKImage CreateMenuFrost(GlassBackdrop wallpaper, SKRectI pixels)
+	{
+		using var surface = BackdropBlur.CreateSurface(pixels.Width, pixels.Height);
+		var canvas = surface.Canvas;
+		canvas.Clear(SKColors.Transparent);
+		if (!NativeGlassBackdrop)
+		{
+			float sigma = DisplayColorFilter.BlurLook.Sigma * _renderScale * 2f;
+			using var blur = SKImageFilter.CreateBlur(sigma, sigma, SKShaderTileMode.Clamp);
+			using var paint = new SKPaint { ImageFilter = blur };
+			var target = SKRect.Create(wallpaper.Origin.X - pixels.Left, wallpaper.Origin.Y - pixels.Top,
+				wallpaper.Image.Width / wallpaper.Scale, wallpaper.Image.Height / wallpaper.Scale);
+			canvas.DrawImage(wallpaper.Image, target, new SKSamplingOptions(SKFilterMode.Linear), paint);
+		}
+
+		// Blend through the centre rather than drawing a seam where the two ink colours meet.
+		byte alpha = (byte)(21 + DisplayColorFilter.GlassBlurPercent / 10);
+		SKColor Tint(bool light) => (light ? SKColors.White : SKColors.Black).WithAlpha(alpha);
+		using var tint = SKShader.CreateLinearGradient(new(pixels.Width * .3f, 0), new(pixels.Width * .7f, 0),
+			[Tint(_lightLeft), Tint(_lightRight)], SKShaderTileMode.Clamp);
+		using var sheen = SKShader.CreateLinearGradient(new(0, 0), new(0, pixels.Height),
+			[SKColors.White.WithAlpha(12), SKColors.White.WithAlpha(0)], SKShaderTileMode.Clamp);
+		using var wash = new SKPaint { Shader = tint };
+		canvas.DrawPaint(wash);
+		wash.Shader = sheen;
+		canvas.DrawPaint(wash);
+		return surface.Snapshot();
 	}
 
 	private float MenuDateWidth(string date) => MathF.Ceiling(MeasureText(date, _labelFont)) + 7f;
@@ -321,13 +359,13 @@ public sealed partial class TaskbarOverlayRenderer
 		if (_menuLight.Position > 0f && _menuWidth.Position > 0f)
 		{
 			float h = Math.Min(30f, strip.Height - 6f), w = _menuWidth.Position;
-			_lightSurface = _menuCenter.Position < strip.MidX ? _lightLeft : _lightRight;
+			_lightSurface = LightMenuSurface(_menuCenter.Position < strip.MidX);
 			DrawSlotHighlight(canvas, SKRect.Create(_menuCenter.Position - w / 2f, strip.MidY - h / 2f, w, h), (byte)_menuLight.Position);
 		}
 		foreach (var item in layout.Items)
 		{
 			var b = item.Bounds;
-			_lightSurface = b.MidX < strip.MidX ? _lightLeft : _lightRight;
+			_lightSurface = LightMenuSurface(b.MidX < strip.MidX);
 			var slot = item.Slot;
 			if (item.Text != null)
 			{

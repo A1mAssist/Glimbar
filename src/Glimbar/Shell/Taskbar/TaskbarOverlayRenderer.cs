@@ -130,6 +130,7 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 		DisposeStaticFrame();
 		DisposeGarlandSnapshots();
 		DisposeBackdropShader();
+		_menuFrost?.Dispose();
 		_nativeGlass.Dispose();
 		DisposeQuickSlotCache();
 		_chromaCpu.Dispose();
