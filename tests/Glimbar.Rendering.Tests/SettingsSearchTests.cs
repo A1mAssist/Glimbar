@@ -47,6 +47,7 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 				("MenuBar", "With Windows taskbar", "与 Windows 任务栏共存"),
 				("Taskbar", "System panel style", "系统面板样式"),
 				("MenuBarIcons", "Show system tray", "显示系统托盘"), ("MenuBarIcons", "Show notification bell", "显示通知铃铛"),
+				("MenuBarIcons", "Monochrome tray icons", "单色托盘图标"),
 				("MenuBarClock", "Show weekday", "显示星期"), ("MenuBarClock", "Show clock", "显示时钟"),
 				("Appearance", "Appearance presets", "外观预设"), ("Appearance", "Day preset", "日间预设"),
 				("Appearance", "Night preset", "夜间预设"), ("Appearance", "Switch by time", "按时间切换"),

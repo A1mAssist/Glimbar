@@ -25,6 +25,8 @@
   "Leave the Windows taskbar as is and hide duplicate status items from the menu bar.": "保留 Windows 任务栏，菜单栏右侧只显示控制中心。",
   "Leave the Windows taskbar as is and choose which items appear above.": "保留 Windows 任务栏，自选菜单栏中的状态图标和时钟。",
   "Show system tray": "显示系统托盘",
+  "Monochrome tray icons": "单色托盘图标",
+  "Match the menu bar’s text colour. Icons behind the arrow keep their original colours.": "跟随菜单栏文字颜色，折叠区保留原色。",
   "Some apps may only appear in the Windows system tray.": "部分应用图标可能只在 Windows 系统托盘中显示。",
   "Show clock": "显示时钟",
   "Show notification bell": "显示通知铃铛",

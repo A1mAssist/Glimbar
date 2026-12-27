@@ -61,7 +61,11 @@ public sealed class MenuBarPreviewTests
 				Switch("Keyboard language").IsChecked = false;
 				Switch("Show battery").IsChecked = false;
 				Switch("Show every tray icon").IsChecked = true;
+				Assert.True(Switch("Monochrome tray icons").IsOn);
+				Switch("Monochrome tray icons").IsChecked = false;
+				Assert.False(settings.MenuBarMonochromeTray);
 				Switch("Show system tray").IsChecked = false;
+				Assert.False(Shown(Switch("Monochrome tray icons")));
 				Assert.False(Shown(Switch("Show every tray icon")));
 				Switch("Show notification bell").IsChecked = false;
 				Switch("Media controls").IsChecked = false;

@@ -139,6 +139,7 @@ public sealed partial record AppSettings
 	public string MenuBarGlassTone { get; set; } = "auto";
 	public bool MenuBarShowAppName { get; set; } = true;
 	public bool MenuBarShowTray { get; set; } = true;
+	public bool MenuBarMonochromeTray { get; set; } = true;
 	public bool MenuBarShowClock { get; set; } = true;
 	public bool MenuBarShowNotifications { get; set; } = true;
 	public bool MenuBarShowNetwork { get; set; } = true;

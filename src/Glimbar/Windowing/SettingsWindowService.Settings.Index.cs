@@ -180,6 +180,7 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.MenuClock, fallback: Labels.MenuCoexistence);
 		page = "MenuBarIcons";
 		Add(Labels.MenuTray);
+		Add(Labels.MenuMonoTray, Actions("Mono", "单色", "彩色图标"), fallback: Labels.MenuTray);
 		if (settings.MacMenuBar) AddSharedStatus(Labels.MenuTray);
 		Add(Labels.MenuNetwork, "Wi-Fi");
 		Add(Labels.MenuBluetooth);

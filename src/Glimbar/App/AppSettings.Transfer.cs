@@ -63,6 +63,7 @@ public sealed partial record AppSettings
 			[nameof(MenuBarGlassTone)] = "Dropdown appearance",
 			[nameof(MenuBarShowAppName)] = "Show active app name",
 			[nameof(MenuBarShowTray)] = "Show system tray",
+			[nameof(MenuBarMonochromeTray)] = "Monochrome tray icons",
 			[nameof(MenuBarShowClock)] = "Show clock",
 			[nameof(MenuBarShowNotifications)] = "Show notification bell",
 			[nameof(MenuBarShowNetwork)] = "Show network",

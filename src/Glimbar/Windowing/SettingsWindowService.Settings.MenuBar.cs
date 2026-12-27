@@ -75,7 +75,9 @@ internal sealed partial class SettingsWindowService
 		var page = GetOrCreatePanel("MenuBarIcons");
 		var showAll = BuildToggleRow(Labels.ShowEveryTrayIcon, Current.TaskbarAllTrayIcons,
 			Toggle((s, v) => s with { TaskbarAllTrayIcons = v }));
-		var trayOptions = BuildSettingsSection(showAll, BuildSettingRow(Labels.ChooseWhichIconsShow,
+		var mono = BuildToggleRow(Labels.MenuMonoTray, Current.MenuBarMonochromeTray,
+			Toggle((s, v) => s with { MenuBarMonochromeTray = v }));
+		var trayOptions = BuildSettingsSection(mono, showAll, BuildSettingRow(Labels.ChooseWhichIconsShow,
 			CreateTextButton("Open Windows settings", () => OpenUrl("ms-settings:taskbar"))));
 		trayOptions.BorderThickness = new Thickness(0);
 		var tray = BuildToggleRow(Labels.MenuTray, Current.MenuBarShowTray, value =>

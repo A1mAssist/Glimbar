@@ -21,6 +21,7 @@ public sealed class SettingsTransferTests
 			TaskbarPanelStyle = "windows",
 			MacMenuBar = true, MenuBarGlassTone = "dark", MenuBarBatteryPercent = "always", MenuBarShowAppName = false,
 			MenuBarCoexistence = "custom", MenuBarShowTray = false, MenuBarShowClock = false, MenuBarShowNotifications = false,
+			MenuBarMonochromeTray = false,
 			MenuBarShowNetwork = false, MenuBarShowBluetooth = false, MenuBarShowVolume = false,
 			MenuBarShowBattery = false, MenuBarShowDate = false, MenuBarShowWeekday = false,
 			Size = 110, AccentCustom = "#AABBCC", ProxyController = "private-controller", ProxySecretProtected = "private-secret",
@@ -50,6 +51,7 @@ public sealed class SettingsTransferTests
 		Assert.True(updated.MacMenuBar);
 		Assert.Equal("custom", updated.MenuBarCoexistence);
 		Assert.False(updated.MenuBarShowTray);
+		Assert.False(updated.MenuBarMonochromeTray);
 		Assert.False(updated.MenuBarShowClock);
 		Assert.False(updated.MenuBarShowNotifications);
 		Assert.Equal("dark", updated.MenuBarGlassTone);
