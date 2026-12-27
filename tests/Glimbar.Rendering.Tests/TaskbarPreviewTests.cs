@@ -438,26 +438,46 @@ public sealed class TaskbarPreviewTests
 		Assert.Equal("ENG GB", Assert.Single(layout.Items, i => i.Slot.Kind == TaskbarSlotKind.Input).Text);
 	}
 
-	[Fact]
-	public void LargeNotificationCountAndItsGlowStayInsideTheMenuStrip()
+	[Theory]
+	[InlineData(true, false, true)]
+	[InlineData(true, true, false)]
+	[InlineData(false, true, true)]
+	[InlineData(false, false, false)]
+	public void NotificationCountUsesBellInkAndKeepsTheDigitsLegible(bool menu, bool light, bool fresh)
 	{
-		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top, ToastCount = 120, FreshToast = true };
+		using var renderer = new TaskbarOverlayRenderer
+		{
+			Edge = menu ? IslandSide.Top : IslandSide.Bottom, ToastCount = 120, FreshToast = fresh,
+			Theme = ThemePalette.Resolve(light ? "purewhite" : "pureblack", "lilac")
+		};
 		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
-			new AppSettings { MacMenuBar = true }, DateTime.Now);
-		using var bitmap = new SKBitmap(1440, (int)MenuBarLayout.Height);
+			new AppSettings { MacMenuBar = menu }, DateTime.Now);
+		using var bitmap = new SKBitmap(1440, (int)(menu ? MenuBarLayout.Height : TaskbarOverlayRenderer.BarHeightDip));
 		using var canvas = new SKCanvas(bitmap);
 		canvas.Clear(SKColors.Transparent);
-		var layout = renderer.BuildMenuBar(scene, bitmap.Width, bitmap.Height, default);
-		var bell = Assert.Single(layout.Items, item => item.Slot.Kind == TaskbarSlotKind.Bell).Bounds;
-		renderer.DrawMenuBar(canvas, 1, scene, layout);
-		var columns = Enumerable.Range((int)bell.Left, (int)bell.Width);
-		bool Red(int x, int y)
+		SKRect bell;
+		if (menu)
 		{
-			var color = bitmap.GetPixel(x, y);
-			return color.Red > color.Green + 20;
+			var layout = renderer.BuildMenuBar(scene, bitmap.Width, bitmap.Height, default);
+			bell = Assert.Single(layout.Items, item => item.Slot.Kind == TaskbarSlotKind.Bell).Bounds;
+			renderer.DrawMenuBar(canvas, 1, scene, layout);
 		}
-		Assert.Contains(columns, x => Red(x, (int)bell.MidY));
-		Assert.DoesNotContain(columns, x => Red(x, 0) || Red(x, bitmap.Height - 1));
+		else
+		{
+			var layout = renderer.BuildArrangement(scene);
+			var slot = Assert.Single(layout.Slots, item => item.Slot.Kind == TaskbarSlotKind.Bell);
+			bell = SKRect.Create(TaskbarOverlayRenderer.GetSlotOriginX(bitmap.Width, layout, 1) + slot.X, 0, slot.Slot.Width, bitmap.Height);
+			renderer.DrawTaskbar(canvas, 1, bitmap.Width, bitmap.Height, scene, layout, layout.Width, TaskbarPointer.None);
+		}
+		var columns = Enumerable.Range((int)bell.Left, (int)bell.Width);
+		Assert.DoesNotContain(columns, x => bitmap.GetPixel(x, 0) != bitmap.GetPixel((int)bell.Left, 0) ||
+			bitmap.GetPixel(x, bitmap.Height - 1) != bitmap.GetPixel((int)bell.Left, bitmap.Height - 1));
+		int x = (int)bell.MidX + (menu ? 8 : 0), y = (int)bell.MidY - (menu ? 3 : 10);
+		var digits = (from i in Enumerable.Range(x - 9, 18) from j in Enumerable.Range(y - 5, 10)
+			select bitmap.GetPixel(i, j)).ToArray();
+		Assert.All(digits, pixel => Assert.InRange(Math.Abs(pixel.Red - pixel.Blue), 0, 10));
+		Assert.Contains(digits, pixel => pixel.Red > 175);
+		Assert.Contains(digits, pixel => pixel.Red < 95);
 	}
 
 	[Fact]

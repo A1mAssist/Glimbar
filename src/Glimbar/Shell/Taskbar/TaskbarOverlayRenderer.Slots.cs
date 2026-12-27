@@ -196,24 +196,28 @@ public sealed partial class TaskbarOverlayRenderer
 				string label = ToastCount > 99 ? "99+" : ToastCount.ToString();
 				float width = NotificationBadgeWidth(label);
 				bool menu = Edge == IslandSide.Top;
-				float x = menu ? bounds.MidX + 8f : bounds.Right - width / 2 + 1f;
-				float y = bounds.MidY - (menu ? 3f : 9f);
+				// The taskbar's fixed-width slot only fits one digit beside the bell.
+				bool stacked = !menu && ToastCount > 9;
+				float x = stacked ? bounds.MidX : menu ? bounds.MidX + 8f : bounds.Right - width / 2;
+				float y = bounds.MidY - (menu ? 3f : 10f + 8f * (scale - 1f));
 				if (menu) bounds.Right -= width + 4f;
+				else bounds.Offset(stacked ? 0f : -4f, stacked ? 6f : 2f);
 				DrawNotificationBell(canvas, bounds, scene.Quiet, scale);
 				var box = SKRect.Create(x - width / 2, y - 7f, width, 14f);
-				if (FreshToast)
+				var ink = menu ? StatusColor : PrimaryColor;
+				if (FreshToast) canvas.DrawRoundRect(box, 7f, 7f, Fill(ink));
+				else
 				{
-					var glow = Fill(new SKColor(255, 96, 85, 65));
-					if (menu) canvas.DrawRoundRect(SKRect.Inflate(box, 2f, 2f), 9f, 9f, glow);
-					else canvas.DrawCircle(x, y, width * .65f, glow);
+					PrepareStatusStroke(ink);
+					_strokePaint.StrokeWidth = 1f;
+					canvas.DrawRoundRect(SKRect.Inflate(box, -.5f, -.5f), 6.5f, 6.5f, _strokePaint);
 				}
-				canvas.DrawRoundRect(box, 7f, 7f, Fill(FreshToast ? new SKColor(232, 60, 66) : new SKColor(53, 106, 193)));
-				DrawText(canvas, label, x, y + _badgeFont.Size * .36f, _badgeFont, SKColors.White);
+				DrawText(canvas, label, x, y + _badgeFont.Size * .36f, _badgeFont, FreshToast ? BadgeSurface : ink);
 				break;
 		}
 	}
 
-	private float NotificationBadgeWidth(string label) => MeasureText(label, _badgeFont) + 6f;
+	private float NotificationBadgeWidth(string label) => MathF.Max(14f, MeasureText(label, _badgeFont) + 6f);
 
 	// Windows 11's native ringer and quiet-hours glyphs, pre-extracted from Segoe Fluent
 	// Icons into SegoeFluentGlyphPaths so no DirectWrite call happens at runtime.
