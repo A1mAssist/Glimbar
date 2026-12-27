@@ -88,14 +88,19 @@ internal sealed class SystemNotificationReader
 		}
 	}
 
-	public static Task<bool> TryRemoveAsync(uint id) => Task.Run(() =>
+	public static Task<bool> TryRemoveAsync(SystemNotificationRecord record) => Task.Run(() =>
 	{
 		try
 		{
 			UserNotificationListener listener = UserNotificationListener.Current;
 			if (listener.GetAccessStatus() != UserNotificationListenerAccessStatus.Allowed)
 				return false;
-			listener.RemoveNotification(id);
+			// Takeover may already have removed this toast, and Windows can reuse its ID.
+			var current = listener.GetNotification(record.Id);
+			if (current == null || current.CreationTime.UtcTicks != record.CreationTimeUtcTicks ||
+				!string.Equals(current.AppInfo?.AppUserModelId?.Trim(), record.AppUserModelId, StringComparison.OrdinalIgnoreCase))
+				return true;
+			listener.RemoveNotification(record.Id);
 			return true;
 		}
 		catch (Exception)

@@ -486,20 +486,38 @@ internal sealed partial class NotificationCoordinator
 		_windowsMirror.Dismiss(key);
 		_summaryDirty = true;
 		AppLogger.Log("Windows notifications: mirrored a toast and removing it from Windows' notification center");
-		_ = RemoveFromWindowsAsync(record.Id);
+		_ = RemoveFromWindowsAsync(record);
 	}
 
-	private async Task RemoveFromWindowsAsync(uint id)
+	internal async Task<bool> DismissWindowsNotificationsAsync(IReadOnlyList<SystemNotificationRecord> records)
+	{
+		bool success = true;
+		foreach (var record in records)
+		{
+			if (!await RemoveFromWindowsAsync(record).ConfigureAwait(false))
+			{
+				success = false;
+				continue;
+			}
+			// Only the HUD tick owns the mirror and the copies retained after takeover.
+			_mirrorDismissals.Enqueue(new(record.SourceKey, record.Id, record.AppUserModelId, RemovedFromWindows: true));
+		}
+		_windowsFeed.RequestFreshPoll(_uptimeStopwatch.Elapsed.TotalSeconds);
+		return success;
+	}
+
+	private async Task<bool> RemoveFromWindowsAsync(SystemNotificationRecord record)
 	{
 		try
 		{
-			if (!await _windowsFeed.RemoveAsync(id).ConfigureAwait(false))
-				AppLogger.Log("Windows notifications: Windows refused to remove a mirrored toast");
+			if (await _windowsFeed.RemoveAsync(record).ConfigureAwait(false)) return true;
+			AppLogger.Log("Windows notifications: Windows refused to remove a toast");
 		}
 		catch (Exception exception)
 		{
 			AppLogger.Log("Windows notifications: removing a mirrored toast failed: " + exception.Message);
 		}
+		return false;
 	}
 
 	private NotificationItem BuildMirroredItem(SystemNotificationRecord record)
@@ -660,7 +678,10 @@ internal sealed partial class NotificationCoordinator
 			if (_takeoverRetained.Remove(dismissal.SourceKey))
 				_summaryDirty = true;
 			_windowsMirror.Dismiss(dismissal.SourceKey);
-			_ = _windowsFeed.RemoveAsync(record.Id);
+			if (dismissal.RemovedFromWindows)
+				_noticeQueue.RemoveBySourceKey(dismissal.SourceKey);
+			else
+				_ = RemoveFromWindowsAsync(record);
 		}
 	}
 
@@ -791,5 +812,5 @@ internal sealed partial class NotificationCoordinator
 	private static IReadOnlyList<string> CopyList(IReadOnlyList<string>? list) =>
 		list is null || list.Count == 0 ? Array.Empty<string>() : list.ToArray();
 
-	private readonly record struct MirrorDismissal(string SourceKey, uint Id, string AppUserModelId);
+	private readonly record struct MirrorDismissal(string SourceKey, uint Id, string AppUserModelId, bool RemovedFromWindows = false);
 }

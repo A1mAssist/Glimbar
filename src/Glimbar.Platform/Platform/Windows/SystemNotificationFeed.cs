@@ -18,6 +18,7 @@ internal sealed class SystemNotificationFeed : IDisposable
 	internal const double WatchdogSeconds = 15.0;
 
 	private readonly Func<IReadOnlyList<SystemNotificationRecord>?, Task<SystemNotificationRead>> _read;
+	private readonly Func<SystemNotificationRecord, Task<bool>> _remove;
 	private readonly Func<Action, Action, Action?>? _subscribe;
 	private readonly Lock _gate = new();
 	private SystemNotificationPublication _current = new(SystemNotificationAccessStatus.Unspecified, null, 0, 0, 0);
@@ -38,7 +39,8 @@ internal sealed class SystemNotificationFeed : IDisposable
 	public SystemNotificationFeed() : this(new SystemNotificationReader().ReadSnapshotAsync, SystemNotificationEvents.Subscribe) { }
 
 	internal SystemNotificationFeed(Func<IReadOnlyList<SystemNotificationRecord>?, Task<SystemNotificationRead>> read,
-		Func<Action, Action, Action?>? subscribe = null) => (_read, _subscribe) = (read, subscribe);
+		Func<Action, Action, Action?>? subscribe = null, Func<SystemNotificationRecord, Task<bool>>? remove = null) =>
+		(_read, _subscribe, _remove) = (read, subscribe, remove ?? SystemNotificationReader.TryRemoveAsync);
 
 	internal void SetEventsEnabled(bool enabled)
 	{
@@ -97,7 +99,7 @@ internal sealed class SystemNotificationFeed : IDisposable
 	public async Task<SystemNotificationAccessStatus> RequestAccessAsync() =>
 		SetAccess(await SystemNotificationReader.RequestAccessAsync());
 
-	public Task<bool> RemoveAsync(uint id) => SystemNotificationReader.TryRemoveAsync(id);
+	public Task<bool> RemoveAsync(SystemNotificationRecord record) => _remove(record);
 
 	internal SystemNotificationAccessStatus SetAccess(SystemNotificationAccessStatus status)
 	{

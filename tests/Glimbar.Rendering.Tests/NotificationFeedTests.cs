@@ -79,6 +79,36 @@ public sealed class NotificationFeedTests
 	}
 
 	[Fact]
+	public async Task BellRemovalRefreshesBaselineAndMirrorButLeavesRefusedToastsVisible()
+	{
+		var baseline = new SystemNotificationRecord(1, 100, "test/Mail", "Mail", "Title", "Body");
+		var mirrored = baseline with { Id = 2, CreationTimeUtcTicks = 200 };
+		var refused = baseline with { Id = 3, CreationTimeUtcTicks = 300 };
+		SystemNotificationRecord[] records = [baseline];
+		var feed = new SystemNotificationFeed(_ => Task.FromResult(new SystemNotificationRead(SystemNotificationAccessStatus.Allowed, records)),
+			remove: record =>
+			{
+				if (record == refused) return Task.FromResult(false);
+				records = [.. records.Where(r => r != record)];
+				return Task.FromResult(true);
+			});
+		var clock = new Stopwatch();
+		using var store = new RuntimeSettingsStore(new AppSettings { WindowsNotificationMirror = true,
+			WindowsNotificationTakeover = false, TaskbarFlashAlerts = false }, () => throw new InvalidOperationException());
+		using var hud = new HudCoordinator(store, clock, _ => { });
+		using var notices = new NotificationCoordinator(store, clock, 1, 2, [], hud, feed);
+		await Until(() => { notices.ProcessHudQueue(); return notices.WindowsNotificationCount == 1; });
+		records = [baseline, mirrored, refused];
+		notices.RequestWindowsNotificationPoll(force: true);
+		await Until(() => { notices.ProcessHudQueue(); return notices.WindowsNotificationCount == 3; });
+		Assert.Equal(2, notices.Queue.Snapshot.Count);
+		Assert.False(await notices.DismissWindowsNotificationsAsync(notices.WindowsNotificationRecords));
+		await Until(() => { notices.ProcessHudQueue(); return notices.WindowsNotificationCount == 1; });
+		Assert.Equal(refused, Assert.Single(notices.WindowsNotificationRecords));
+		Assert.Equal(refused.SourceKey, Assert.Single(notices.Queue.Snapshot).Item.SourceKey);
+	}
+
+	[Fact]
 	public async Task MirrorAndBellSharePollAndRevocationDropsEvenAnInFlightResult()
 	{
 		SystemNotificationRecord[] records = [new(1, 100, "test/Mail", "Mail", "Title", "Body")];

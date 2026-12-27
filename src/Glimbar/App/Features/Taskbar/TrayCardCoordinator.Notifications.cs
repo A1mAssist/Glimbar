@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Glimbar.App.Features.Notifications;
 using Glimbar.Core.Notifications;
 using Glimbar.Platform.Windows;
+using Glimbar.Scene;
 using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
 
@@ -46,10 +48,41 @@ internal sealed partial class TrayCardView
 
 	internal void BuildNotifications(NotificationCoordinator notices)
 	{
+		SystemNotificationRecord[] windows = [];
+		NoticeEntry[] local = [];
+		var pendingRemovals = new HashSet<string>();
+		var error = Label(L("部分通知未能清除，请重试", "Some notifications could not be cleared. Try again."), 12);
+		error.Visibility = Visibility.Collapsed;
+		async void Remove(IEnumerable<SystemNotificationRecord> records)
+		{
+			var batch = records.Where(r => pendingRemovals.Add(r.SourceKey)).ToArray();
+			if (batch.Length == 0) return;
+			error.Visibility = Visibility.Collapsed;
+			bool success = await notices.DismissWindowsNotificationsAsync(batch).ConfigureAwait(false);
+			_ = Dispatcher.BeginInvoke(new Action(() =>
+			{
+				foreach (var record in batch) pendingRemovals.Remove(record.SourceKey);
+				if (Active && !success) error.Visibility = Visibility.Visible;
+			}));
+		}
+		var clear = Tap(GlimbarLocalization.Translate("Clear all"), () =>
+		{
+			foreach (var entry in local) notices.RemoveNotice(entry);
+			Remove(windows);
+		});
+		Heading(GlimbarIcon.Bell, L("通知中心", "Notifications"), clear);
+		Body.Children.Add(error);
+		Body.Children.Add(Scroll);
+
 		void Notices()
 		{
 			List.Children.Clear();
-			foreach (SystemNotificationRecord toast in notices.WindowsNotificationRecords.OrderByDescending(item => item.CreationTimeUtcTicks))
+			// Clear only the displayed rows, not a later snapshot containing new arrivals.
+			windows = [.. notices.WindowsNotificationRecords.OrderByDescending(item => item.CreationTimeUtcTicks)];
+			local = [.. notices.Queue.Snapshot.Where(n => n.Item.Source != NotificationSourceKind.System).OrderByDescending(n => n.At)];
+			clear.Visibility = windows.Length + local.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+			if (windows.Length == 0) error.Visibility = Visibility.Collapsed;
+			foreach (SystemNotificationRecord toast in windows)
 			{
 				string app = toast.AppName.Length > 0 ? toast.AppName : toast.AppUserModelId;
 				string stamp = new DateTimeOffset(toast.CreationTimeUtcTicks, TimeSpan.Zero).LocalDateTime.ToString("MM/dd HH:mm");
@@ -60,7 +93,7 @@ internal sealed partial class TrayCardView
 				{
 					Dismiss();
 					notices.OpenWindowsNotification(toast);
-				}, icon: NotificationIcon(toast));
+				}, () => Remove([toast]), NotificationIcon(toast));
 			}
 			switch (notices.WindowsNotificationAccessStatus)
 			{
@@ -74,10 +107,8 @@ internal sealed partial class TrayCardView
 					List.Children.Add(Label(L("Windows 通知暂不可用", "Windows notifications unavailable"), 12));
 					break;
 			}
-			foreach (var n in notices.Queue.Snapshot.OrderByDescending(n => n.At))
+			foreach (var n in local)
 			{
-				if (n.Item.Source == NotificationSourceKind.System)
-					continue;
 				var m = n.Item;
 				NoticeRow(m.AppName + "  ·  " + n.At.LocalDateTime.ToString("HH:mm"), (m.Title == m.AppName ? "" : m.Title + "\n") + m.Body, () =>
 				{
@@ -101,8 +132,6 @@ internal sealed partial class TrayCardView
 				if (Active) Notices();
 			}));
 		}
-		Body.Children.Add(Label(L("通知中心", "Notifications"), 16, true));
-		Body.Children.Add(Scroll);
 		Notices();
 		notices.Queue.Changed += Refresh;
 		notices.WindowsNotificationsChanged += Refresh;

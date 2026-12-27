@@ -309,16 +309,16 @@ internal sealed partial class TrayCardView : Grid
 		};
 	}
 
-	private void NoticeRow(string title, string detail, Action open, Action? remove = null, ImageSource? icon = null)
+	private void NoticeRow(string title, string detail, Action open, Action remove, ImageSource? icon = null)
 	{
 		var content = new StackPanel();
 		var header = new DockPanel();
-		if (remove != null)
-		{
-			var x = Tap("×", remove);
-			DockPanel.SetDock(x, Dock.Right);
-			header.Children.Add(x);
-		}
+		var x = Tap(GlimbarLocalization.Translate("Remove") + " · " + title, remove);
+		x.Child = Icon(GlimbarIcon.X, 14, Theme.SecondaryTextBrush);
+		x.ToolTip = GlimbarLocalization.Translate("Remove");
+		x.MinHeight = 28;
+		DockPanel.SetDock(x, Dock.Right);
+		header.Children.Add(x);
 		if (icon != null)
 		{
 			header.Children.Add(new Image { Source = icon, Width = 22, Height = 22, Margin = new Thickness(0, 0, 8, 0) });

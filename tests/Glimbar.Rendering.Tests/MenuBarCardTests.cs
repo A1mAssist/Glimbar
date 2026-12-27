@@ -3,9 +3,14 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Glimbar.App;
+using Glimbar.App.Features.Hud;
+using Glimbar.App.Features.Notifications;
 using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Features.Tray;
+using Glimbar.App.Runtime;
 using Glimbar.Core.Agents.Activity;
+using Glimbar.Core.Notifications;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
@@ -186,6 +191,37 @@ public sealed class MenuBarCardTests
 		var header = Assert.IsType<DockPanel>(view.Body.Children[0]);
 		Click(Assert.Single(header.Children.OfType<Border>(), b => b.ToolTip != null));
 		Assert.True(opened);
+	});
+
+	[Fact]
+	public void BellDismissesWindowsAndLocalRowsWithoutOpeningThemOrClearingNewArrivals() => RunSta(() =>
+	{
+		var clock = new System.Diagnostics.Stopwatch();
+		using var store = new RuntimeSettingsStore(new AppSettings { WindowsNotificationBlockedApps = ["hidden"] },
+			() => throw new InvalidOperationException());
+		using var hud = new HudCoordinator(store, clock, _ => { });
+		var removed = new List<uint>();
+		var feed = new SystemNotificationFeed(_ => Task.FromResult(new SystemNotificationRead(SystemNotificationAccessStatus.Allowed, [])),
+			remove: record => { removed.Add(record.Id); return Task.FromResult(true); });
+		using var notices = new NotificationCoordinator(store, clock, 1, 2, [], hud, feed);
+		SystemNotificationRecord[] records = [new(1, 100, "test/Mail", "Mail", "Title", "Body"),
+			new(2, 200, "test/Chat", "Chat", "Title", "Message"), new(3, 300, "hidden", "Hidden", "Title", "Body")];
+		notices.ApplyWindowsFeed(records, 1, mirror: false);
+		notices.Enqueue(new NotificationItem(4, "Local", "Local", "Title", "Note", null));
+		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Notifications,
+			new WindowIconService(), () => throw new InvalidOperationException("Opened the row"));
+		view.BuildNotifications(notices);
+		Arrange(view);
+		Assert.Equal(3, view.List.Children.OfType<Border>().Count());
+		var row = Assert.IsType<Border>(view.List.Children[0]);
+		var header = Assert.IsType<DockPanel>(Assert.IsType<StackPanel>(row.Child).Children[0]);
+		Click(header.Children[0]);
+		Assert.Equal([2u], removed);
+		notices.Enqueue(new NotificationItem(5, "New", "New", "Title", "Note", null));
+		Click(Assert.Single(Assert.IsType<DockPanel>(view.Body.Children[0]).Children.OfType<Border>()));
+		Assert.Equal([2u, 1u], removed);
+		Assert.Equal(5u, Assert.Single(notices.Queue.Snapshot).Item.Id);
+		view.Release();
 	});
 
 	[Fact]
