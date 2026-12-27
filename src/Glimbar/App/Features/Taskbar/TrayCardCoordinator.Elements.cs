@@ -5,7 +5,6 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 using Glimbar.App.Features.Notifications;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Platform.Graphics;
@@ -21,6 +20,33 @@ namespace Glimbar.App.Features.Taskbar;
 // rounded viewport, never stretching text or changing the layout of the controls.
 internal sealed partial class TrayCardView : Grid
 {
+	// A blur effect rasterizes the entire resizing card on every spring frame.
+	// Draw only the soft rim, leaving the native glass and its tint independent.
+	private sealed class MenuShadow : Border
+	{
+		private static readonly Pen[] Rim = [Stroke(18), Stroke(13), Stroke(9), Stroke(6), Stroke(3), Stroke(1)];
+
+		private static Pen Stroke(byte alpha)
+		{
+			var pen = new Pen(ThemeService.CreateArgbBrush(0, 0, 0, alpha), 2);
+			pen.Freeze();
+			return pen;
+		}
+
+		protected override void OnRender(DrawingContext context)
+		{
+			if (ActualWidth < 1 || ActualHeight < 1) return;
+			var bounds = new Rect(0, 1, ActualWidth, ActualHeight);
+			double radius = CornerRadius.TopLeft;
+			foreach (var pen in Rim)
+			{
+				context.DrawRoundedRectangle(null, pen, bounds, radius, radius);
+				bounds.Inflate(2, 2);
+				radius += 2;
+			}
+		}
+	}
+
 	private readonly WindowControlFactory _controls;
 	private readonly Brush _onAccent;
 	private readonly Grid _viewport = new();
@@ -64,12 +90,10 @@ internal sealed partial class TrayCardView : Grid
 			: new LinearGradientBrush(Lift(Theme.LightSurface ? .01 : .08), Lift(.035), 68);
 		Plate.BorderBrush = Theme.ControlBorderBrush;
 		Plate.BorderThickness = new Thickness(1);
-		_shadow = new Border
+		_shadow = new MenuShadow
 		{
-			Background = menu && Theme.LightSurface ? Brushes.White : Brushes.Black,
-			Opacity = menu ? (Theme.LightSurface ? .12 : .16) : 0,
 			IsHitTestVisible = false,
-			Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 5, Color = Colors.Black }
+			Visibility = menu ? Visibility.Visible : Visibility.Collapsed
 		};
 		Children.Add(new Canvas { Children = { _shadow, Plate } });
 		Body.Margin = menu ? new Thickness(15, 14, 15, 14)

@@ -145,6 +145,9 @@ public sealed class MenuBarCardTests
 			var opening = Render(sound);
 			opening.CopyPixels(new Int32Rect(200, 64, 1, 1), pixel, 4, 0);
 			Assert.Equal(0, pixel[3]);
+			opening.CopyPixels(new Int32Rect(50, 85, 1, 1), pixel, 4, 0);
+			Assert.InRange((int)pixel[3], 1, 24);
+			Assert.Null(sound.InputHitTest(new Point(50, 85)));
 			var calendar = Assert.IsType<TrayCardView>(TrayCardCoordinator.CreateCalendarPreview(theme, new DateTime(2026, 12, 26), ["13:30   设计评审", "16:00   版本发布"]));
 			Arrange(calendar);
 			Assert.Equal(352, calendar.ActualWidth);
