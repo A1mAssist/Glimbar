@@ -81,7 +81,15 @@ public sealed class RenderingCacheAndResourceTests
 		Assert.False(key.Matches(key with { EntryCount = 1 }));
 		Assert.False(key.Matches(key with { Entries = [.. entries] }));
 	}
+}
 
+// Island and taskbar previews populate the same process-wide cache between draws.
+[CollectionDefinition(nameof(BatteryGeometryTests), DisableParallelization = true)]
+public sealed class BatteryGeometryCollection { }
+
+[Collection(nameof(BatteryGeometryTests))]
+public sealed class BatteryGeometryTests
+{
 	[Fact]
 	public void BatteryGeometryIsReusedAndClearedWithoutChangingPixels()
 	{
