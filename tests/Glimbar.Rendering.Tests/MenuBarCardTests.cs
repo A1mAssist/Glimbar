@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Glimbar.App.Features.Taskbar;
+using Glimbar.App.Features.Tray;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Windows;
@@ -154,6 +155,25 @@ public sealed class MenuBarCardTests
 			Assert.Equal(352, center.ActualWidth);
 		}
 		finally { GlimbarLocalization.SetLanguage(previous); }
+	});
+
+	[Fact]
+	public void DesktopDropdownKeepsTrayCommandsAndDoesNotPaintASecondPlate() => RunSta(() =>
+	{
+		var items = TrayCoordinator.DesktopMenuItems(true);
+		int dismissed = 0, selected = -1;
+		var card = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Desktop, new WindowIconService(), () => dismissed++);
+		card.DesktopMenu(items, false, 1.25, id => selected = id);
+		card.SetMenuGlass(true);
+		Arrange(card);
+		Assert.Equal(275, card.Width);
+		Assert.InRange(Math.Abs(card.ActualWidth - card.Width), 0, .5);
+		Assert.Equal(items.Count, card.Body.Children.Count);
+		Assert.True(card.Plate.Background.Opacity < 1);
+		Assert.Null(card.Body.Background);
+		Click(card.Body.Children[1]);
+		Assert.Equal(items[1].Id, selected);
+		Assert.Equal(1, dismissed);
 	});
 
 	[Fact]

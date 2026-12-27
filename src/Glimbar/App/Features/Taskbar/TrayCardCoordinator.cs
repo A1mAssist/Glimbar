@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
@@ -8,6 +9,7 @@ using Glimbar.App.Features.Connectivity;
 using Glimbar.App.Features.Notifications;
 using Glimbar.Core.Taskbar;
 using Glimbar.Platform.Graphics;
+using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
 using Glimbar.Services;
 using Glimbar.Services.Integrations;
@@ -27,7 +29,8 @@ internal enum TrayCardKind
 	Battery,
 	Network,
 	Bluetooth,
-	ControlCenter
+	ControlCenter,
+	Desktop
 }
 
 internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator overlays, AudioCoordinator audioService, DeviceConnectivityCoordinator devices, PowerCoordinator power, DisplayBrightnessController brightness, CalendarSubscriptionService calendar, NotificationCoordinator notices, Func<bool> reduceMotion, Func<bool> notificationsEnabled)
@@ -82,29 +85,43 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 	internal void Close() => _trayCard?.Close();
 	internal SKRectI? MenuBarAnchor => _menu?.Anchor;
 	internal bool MenuBarCardOpen => MenuBarAnchor.HasValue;
+	internal bool DesktopMenuOpen => _cardKind == TrayCardKind.Desktop && MenuBarCardOpen;
 	internal void CloseMenuBarCard() => _menu?.Dismiss();
 	internal void RefreshMenuCaptureExclusion() => _menu?.RefreshCaptureExclusion();
 	internal void UpdateMenuBarAnchor(SKRectI? slot, NativeRect? island) => _menu?.Reanchor(slot, island);
 
 	private ThemePalette BarTheme => overlays.ActiveOverlay?.TaskbarRenderer.Theme ?? ThemePalette.Resolve(ThemePalette.DefaultSurfaceKey, ThemePalette.DefaultAccentKey);
 
+	private MenuBarCardWindow NewMenu(SKRectI slot)
+	{
+		Close();
+		return _menu = new MenuBarCardWindow(NewWindow(true), slot, reduceMotion, () => _cardBar?.TaskbarRenderer.MenuHighContrast == true);
+	}
+
+	internal void ShowDesktopMenu(SKRectI slot, IReadOnlyList<TrayMenuItem> items, AppSettings settings, Action<int> select)
+	{
+		if (MenuBarAnchor == slot) { CloseMenuBarCard(); return; }
+		var menu = NewMenu(slot);
+		_cardKind = TrayCardKind.Desktop;
+		_trayCard!.Title = GlimbarLocalization.Translate("Start");
+		var theme = BarTheme;
+		var view = new TrayCardView(theme, _cardKind, _icons, CloseMenuBarCard);
+		view.DesktopMenu(items, !reduceMotion() && SystemParameters.ClientAreaAnimation, settings.WindowTextSize, select);
+		menu.Show(slot, theme, view, Glimbar.Core.Media.Lyrics.AnimationSpeed.GetMultiplier(settings.AnimationSpeed));
+	}
+
 	internal void ShowMenuBarCard(SKRectI slot, TrayCardKind kind, ThemePalette theme, bool hover = false, float animationSpeed = 1f)
 	{
-		if (hover && (!MenuBarCardOpen || _trayCard!.IsMouseCaptureWithin)) return;
+		if (hover && (_cardKind == TrayCardKind.Desktop || !MenuBarCardOpen || _trayCard!.IsMouseCaptureWithin)) return;
 		if (_cardKind == kind && MenuBarAnchor == slot)
 		{
 			if (!hover) CloseMenuBarCard();
 			return;
 		}
 
-		if (_menu == null || !_menu.OnSameDisplay(slot))
-		{
-			Close();
-			var window = NewWindow(true);
-			_menu = new MenuBarCardWindow(window, slot, reduceMotion, () => _cardBar?.TaskbarRenderer.MenuHighContrast == true);
-		}
-		var view = _cardKind == kind && _menu.Theme == theme ? _menu.View : null;
-		_menu.Show(slot, theme, view ?? CreateView(kind, slot, theme, true, animationSpeed), animationSpeed);
+		var menu = _menu == null || _cardKind == TrayCardKind.Desktop || !_menu.OnSameDisplay(slot) ? NewMenu(slot) : _menu;
+		var view = _cardKind == kind && menu.Theme == theme ? menu.View : null;
+		menu.Show(slot, theme, view ?? CreateView(kind, slot, theme, true, animationSpeed), animationSpeed);
 	}
 
 	internal void ShowTrayCard(SKRectI slot, TrayCardKind kind)

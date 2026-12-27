@@ -66,7 +66,7 @@ internal sealed class TaskbarMenuCoordinator
 		_taskbarPreviews = taskbarPreviews;
 	}
 
-	internal bool IsOpen => _taskbarMenuOpen;
+	internal bool IsOpen => _taskbarMenuOpen || _taskbarOverlays.Cards?.DesktopMenuOpen == true;
 
 	private TaskbarShellHost? ShellHost => _taskbarOverlays.ShellHost;
 	private TaskbarOverlayController? ActiveTaskbarOverlay => _taskbarOverlays.ActiveOverlay;

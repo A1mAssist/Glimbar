@@ -166,7 +166,7 @@ internal sealed class TrayMenuService
 				});
 				continue;
 			}
-			stackPanel.Children.Add(CreateTrayMenuItem(item, animate, showCheckColumn, hoverColor, idleColor, accentInk, onCommand));
+			stackPanel.Children.Add(CreateTrayMenuItem(_controls, item, animate, showCheckColumn, hoverColor, idleColor, accentInk, onCommand));
 		}
 		var menuContent = _controls.WrapInWheelScrollViewer(stackPanel);
 		menuContent.MaxWidth = availableWidth;
@@ -192,9 +192,10 @@ internal sealed class TrayMenuService
 			(byte)Math.Round(surface.B + (ink.B - surface.B) * amount));
 	}
 
-	private Border CreateTrayMenuItem(TrayMenuItem item, bool animate, bool showCheckColumn, Color hover, Color idle, Color accent,
+	internal static Border CreateTrayMenuItem(WindowControlFactory controls, TrayMenuItem item, bool animate, bool showCheckColumn, Color hover, Color idle, Color accent,
 		Action<int, FrameworkElement> onCommand)
 	{
+		var theme = controls.Theme;
 		Border? row = null;
 		var menuButton = new HoverTextChip
 		{
@@ -208,9 +209,9 @@ internal sealed class TrayMenuService
 		TextBlock textBlock = new TextBlock
 		{
 			Text = item.Text,
-			FontFamily = _theme.BodyFontFamily,
+			FontFamily = theme.BodyFontFamily,
 			FontSize = 13.0,
-			Foreground = (item.Enabled ? _theme.PrimaryTextBrush : _theme.MutedTextBrush),
+			Foreground = (item.Enabled ? theme.PrimaryTextBrush : theme.MutedTextBrush),
 			TextTrimming = TextTrimming.CharacterEllipsis,
 			RenderTransform = menuButton.TextOffset,
 			VerticalAlignment = VerticalAlignment.Center
@@ -235,15 +236,15 @@ internal sealed class TrayMenuService
 		{
 			content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16.0) });
 			content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5.0) });
-			FrameworkElement checkMark = _controls.CreateGlimbarIconShape(GlimbarIcon.Check, 12.0, new SolidColorBrush(accent), true);
+			FrameworkElement checkMark = controls.CreateGlimbarIconShape(GlimbarIcon.Check, 12.0, new SolidColorBrush(accent), true);
 			checkMark.Opacity = item.Checked ? 1.0 : 0.0;
 			Grid.SetColumn(checkMark, 2);
 			content.Children.Add(checkMark);
 		}
 		if (item.Icon is { } glyph)
 		{
-			var icon = _controls.CreateGlimbarIconShape(glyph, 16.0,
-				item.Enabled ? _theme.SecondaryTextBrush : _theme.MutedTextBrush, filled: glyph == GlimbarIcon.Square);
+			var icon = controls.CreateGlimbarIconShape(glyph, 16.0,
+				item.Enabled ? theme.SecondaryTextBrush : theme.MutedTextBrush, filled: glyph == GlimbarIcon.Square);
 			icon.Margin = new Thickness(0, 0, 9, 0);
 			icon.RenderTransform = menuButton.TextOffset;
 			icon.IsHitTestVisible = false;
@@ -263,7 +264,7 @@ internal sealed class TrayMenuService
 			if (item.HasSubmenu)
 			{
 				GlimbarIcon arrow = GlimbarLocalization.CurrentLanguage.RightToLeft ? GlimbarIcon.ChevronLeft : GlimbarIcon.ChevronRight;
-				FrameworkElement chevron = _controls.CreateGlimbarIconShape(arrow, 11.0, _theme.MutedTextBrush);
+				FrameworkElement chevron = controls.CreateGlimbarIconShape(arrow, 11.0, theme.MutedTextBrush);
 				chevron.Margin = new Thickness(16.0, 0.0, 0.0, 0.0);
 				chevron.VerticalAlignment = VerticalAlignment.Center;
 				chevron.HorizontalAlignment = HorizontalAlignment.Right;
@@ -275,9 +276,9 @@ internal sealed class TrayMenuService
 				TextBlock shortcutBlock = new TextBlock
 				{
 					Text = item.Shortcut,
-					FontFamily = _theme.BodyFontFamily,
+					FontFamily = theme.BodyFontFamily,
 					FontSize = 11.5,
-					Foreground = _theme.MutedTextBrush,
+					Foreground = theme.MutedTextBrush,
 					Margin = new Thickness(16.0, 0.0, 0.0, 0.0),
 					VerticalAlignment = VerticalAlignment.Center,
 					HorizontalAlignment = HorizontalAlignment.Right

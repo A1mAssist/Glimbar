@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -8,6 +9,7 @@ using System.Windows.Media.Effects;
 using Glimbar.App.Features.Notifications;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Platform.Graphics;
+using Glimbar.Platform.Interop;
 using Glimbar.Rendering;
 using Glimbar.Scene;
 using Glimbar.Windowing;
@@ -159,6 +161,28 @@ internal sealed partial class TrayCardView : Grid
 	{
 		Dismiss();
 		NotificationCoordinator.OpenPath(uri);
+	}
+
+	internal void DesktopMenu(IReadOnlyList<TrayMenuItem> items, bool animate, double textSize, Action<int> select)
+	{
+		var scale = SettingValueCoercion.CoerceSpeed(textSize, AccessibilitySettings.GetTextScalePercent());
+		Width = Math.Min(352, Math.Ceiling(220 * scale));
+		Body.Margin = new Thickness(8);
+		Body.LayoutTransform = new ScaleTransform(scale, scale);
+		Body.FlowDirection = GlimbarLocalization.CurrentLanguage.RightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+		var hover = ((SolidColorBrush)Theme.RowHoverBackgroundBrush).Color;
+		var idle = Color.FromArgb(0, hover.R, hover.G, hover.B);
+		var accent = ((SolidColorBrush)Accent).Color;
+		void Run(int id, FrameworkElement row)
+		{
+			Dismiss();
+			select(id);
+		}
+		foreach (var item in items)
+		{
+			Body.Children.Add(item.IsSeparator ? Separator() :
+				TrayMenuService.CreateTrayMenuItem(_controls, item, animate, false, hover, idle, accent, Run));
+		}
 	}
 
 	private Border Separator() => new()

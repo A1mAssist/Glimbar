@@ -31,7 +31,7 @@ internal sealed class MenuBarCardWindow
 	private SKRectI _island;
 	private readonly nint _previousForeground = Win32NativeApi.GetForegroundWindow();
 	private nint _handle;
-	private int _origin;
+	private int _origin, _right;
 	private float _speed;
 	private long _lastFrame;
 	private double _lastChecked;
@@ -53,6 +53,7 @@ internal sealed class MenuBarCardWindow
 		_dpi = Win32NativeApi.GetDpiForMonitor(monitor, 0, out uint dpi, out _) == 0 && dpi != 0 ? dpi / 96.0 : 1;
 		_inset = (int)Math.Round(8 * _dpi);
 		_origin = _area.Right;
+		_right = _area.Left;
 		_unit = Math.Min(_dpi, Math.Min((_area.Width - 2 * _inset) / 352.0, (_area.Bottom - _top - 3 * _inset) / 580.0));
 		_surface.RenderTransform = new ScaleTransform(_unit / _dpi, _unit / _dpi);
 		window.Content = _surface;
@@ -101,15 +102,17 @@ internal sealed class MenuBarCardWindow
 		Target(view.DesiredSize.Height);
 	}
 
-	private void EnsureHost(int x, int drop, int height)
+	private void EnsureHost(int x, int drop, int width, int height)
 	{
 		double required = Math.Ceiling((drop + height + 3 * _inset) / _dpi);
 		if (required > _window.Height) _window.Height = required;
-		int left = Math.Max(_area.Left, x - 2 * _inset);
-		if (left < _origin)
+		int left = Math.Min(_origin, Math.Max(_area.Left, x - 2 * _inset));
+		int right = Math.Max(_right, Math.Min(_area.Right, x + width + 2 * _inset));
+		if (left < _origin || right > _right)
 		{
 			_origin = left;
-			_window.Width = Math.Ceiling((_area.Right - left) / _dpi);
+			_right = right;
+			_window.Width = Math.Ceiling((right - left) / _dpi);
 			_window.Left = left / _dpi;
 			if (!_window.IsVisible)
 			{
@@ -148,7 +151,7 @@ internal sealed class MenuBarCardWindow
 		_blur = blur;
 		if (_glass != null)
 		{
-			_glass.SetBounds(_origin, _top, _area.Right - _origin, (int)Math.Ceiling(_window.Height * _dpi));
+			_glass.SetBounds(_origin, _top, (int)Math.Round(_window.Width * _dpi), (int)Math.Round(_window.Height * _dpi));
 			_glass.UpdateShapes([view.BackdropShape(left, top, _unit)]);
 		}
 		view.SetMenuGlass(_glass != null);
@@ -184,7 +187,7 @@ internal sealed class MenuBarCardWindow
 		int width = (int)Math.Round(view.Width * _unit);
 		int pixels = (int)Math.Ceiling(height * _unit);
 		if (Placement(_area, slot, _island, width, pixels, _inset) is not { } target) { Dismiss(); return; }
-		EnsureHost(target.Left, target.Drop, pixels);
+		EnsureHost(target.Left, target.Drop, width, pixels);
 		_motion.Open((target.Left - _area.Left) / _unit, view.Width, height, (slot.MidX - _area.Left) / _unit, Snap, target.Drop / _unit);
 		Apply();
 	}

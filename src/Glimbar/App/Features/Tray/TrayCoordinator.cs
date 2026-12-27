@@ -219,9 +219,10 @@ internal sealed class TrayCoordinator
 		return items;
 	}
 
-	internal void ShowDesktopMenu(PixelPoint anchor, Action toggleTaskView)
+	internal void ShowDesktopMenu(SKRectI slot, Action toggleTaskView)
 	{
-		_taskbarMenu.ShowTaskbarPopupMenu(DesktopMenuItems(_taskbarScenes.PrimaryScene?.ShowLaunchpad == true), command =>
+		var items = DesktopMenuItems(_taskbarScenes.PrimaryScene?.ShowLaunchpad == true);
+		void Select(int command)
 		{
 			switch (command)
 			{
@@ -231,7 +232,9 @@ internal sealed class TrayCoordinator
 				case DesktopShow: TaskbarDesktopMinimizer.ToggleDesktop(); break;
 				case TrayMenuSettings: _settingsCoordinator.OpenSettingsWindow(); break;
 			}
-		}, anchor);
+		}
+		if (_taskbarOverlays.Cards is { } cards) cards.ShowDesktopMenu(slot, items, _settingsStore.Current, Select);
+		else _taskbarMenu.ShowTaskbarPopupMenu(items, Select, new PixelPoint { X = slot.Left, Y = slot.MidY });
 	}
 
 	internal void ShowTrayMenu()
