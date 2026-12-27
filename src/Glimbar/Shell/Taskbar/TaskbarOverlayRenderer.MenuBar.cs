@@ -277,12 +277,11 @@ public sealed partial class TaskbarOverlayRenderer
 	{
 		// Two opposed switches, distinct from the settings gear inside the panel.
 		PrepareStatusStroke(StatusColor);
-		_strokePaint.StrokeWidth = 1.4f;
 		for (int side = -1; side <= 1; side += 2)
 		{
-			float cy = y + side * 4.2f;
-			canvas.DrawRoundRect(x - 7.5f, cy - 2.7f, 15f, 5.4f, 2.7f, 2.7f, _strokePaint);
-			canvas.DrawCircle(x + side * 4.6f, cy, 1.3f, Fill(StatusColor));
+			float cy = y + side * 4.4f;
+			canvas.DrawRoundRect(x - 7.5f, cy - 3f, 15f, 6f, 3f, 3f, _strokePaint);
+			canvas.DrawCircle(x + side * 4.5f, cy, 1.2f, Fill(StatusColor));
 		}
 	}
 }

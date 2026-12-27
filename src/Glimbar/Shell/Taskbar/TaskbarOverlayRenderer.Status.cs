@@ -13,6 +13,7 @@ public sealed partial class TaskbarOverlayRenderer
 {
 	private const float StatusStroke = 1.4f;
 	private static readonly float[] WifiArcRadii = [3.4f, 5.8f, 8.2f];
+	private static readonly float[] MenuWifiArcRadii = [3.4f, 6.3f, 9.2f];
 	private static readonly float[] VolumeArcRadii = [4.0f, 6.6f, 9.2f];
 	private SKRoundRect? _artworkClip;
 	private SKPath? _volumePath;
@@ -151,13 +152,15 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private void DrawWifiStatus(SKCanvas canvas, float centerX, float centerY, int bars, SKColor color)
 	{
-		float baseY = centerY + 4.9f;
+		bool menu = Edge == IslandSide.Top;
+		float baseY = centerY + (menu ? 4.4f : 4.9f);
+		var radii = menu ? MenuWifiArcRadii : WifiArcRadii;
 		canvas.DrawCircle(centerX, baseY, 1.2f, Fill(color));
 		PrepareStatusStroke(color);
 		int arcs = bars <= 0 ? 3 : bars == 1 ? 1 : bars == 2 ? 2 : 3;
 		for (int index = 0; index < arcs; index++)
 		{
-			float radius = WifiArcRadii[index];
+			float radius = radii[index];
 			canvas.DrawArc(SKRect.Create(centerX - radius, baseY - radius, 2f * radius, 2f * radius),
 				221f, 98f, false, _strokePaint);
 		}

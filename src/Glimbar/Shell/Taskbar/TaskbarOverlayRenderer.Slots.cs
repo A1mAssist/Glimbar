@@ -171,7 +171,9 @@ public sealed partial class TaskbarOverlayRenderer
 				DrawTrayIcon(canvas, bounds, scene.Tray[slot.Index], scale);
 				break;
 			case TaskbarSlotKind.TrayMore:
-        IconPainter.DrawCenteredIconRotated(canvas, TrayChevron, bounds.MidX, bounds.MidY, 14f * scale, SecondaryColor, TrayChevronAngleDegrees);
+				bool top = Edge == IslandSide.Top;
+				IconPainter.DrawCenteredIconRotated(canvas, TrayChevron, bounds.MidX, bounds.MidY,
+					(top ? 16f : 14f) * scale, top ? StatusColor : SecondaryColor, TrayChevronAngleDegrees);
 				break;
 			case TaskbarSlotKind.AppsMore:
 				DrawMoreDots(canvas, bounds);
@@ -225,24 +227,33 @@ public sealed partial class TaskbarOverlayRenderer
 			{
 				return;
 			}
-			DrawCenteredGlyph(canvas, quietHours, bounds, 16f * zoom, PrimaryColor);
+			DrawBellGlyph(canvas, quietHours, bounds, 16f * zoom);
 			return;
 		}
 		SKPath? bell = _bellGlyphPath ??= SegoeFluentGlyphPaths.TryGetRinger();
 		if (bell is not null)
 		{
-			DrawCenteredGlyph(canvas, bell, bounds, 14f * zoom, PrimaryColor);
+			DrawBellGlyph(canvas, bell, bounds, 14f * zoom);
 		}
 	}
 
-	private void DrawCenteredGlyph(SKCanvas canvas, SKPath glyph, SKRect bounds, float size, SKColor color)
+	private void DrawBellGlyph(SKCanvas canvas, SKPath glyph, SKRect bounds, float size)
 	{
 		SKRect glyphBounds = glyph.Bounds;
 		float scale = size / MathF.Max(glyphBounds.Width, glyphBounds.Height);
 		canvas.Save();
 		canvas.Translate(bounds.MidX - glyphBounds.MidX * scale, bounds.MidY - glyphBounds.MidY * scale);
 		canvas.Scale(scale);
-		canvas.DrawPath(glyph, Fill(color));
+		// Both Fluent outlines have 1.5-unit stems before scaling to the menu.
+		if (Edge == IslandSide.Top)
+		{
+			PrepareStatusStroke(StatusColor);
+			_strokePaint.Style = SKPaintStyle.StrokeAndFill;
+			_strokePaint.StrokeWidth = StatusStroke / scale - 1.5f;
+			canvas.DrawPath(glyph, _strokePaint);
+			_strokePaint.Style = SKPaintStyle.Stroke;
+		}
+		else canvas.DrawPath(glyph, Fill(PrimaryColor));
 		canvas.Restore();
 	}
 

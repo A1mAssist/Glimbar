@@ -202,8 +202,9 @@ public sealed class TaskbarPreviewTests
 	[Theory]
 	[InlineData(82, 0, false, 1f)]
 	[InlineData(7, 1, false, 1.25f)]
+	[InlineData(82, 0, true, 1.5f)]
 	[InlineData(100, 120, true, 2f)]
-	public void MenuIconsHaveEvenVisibleGapsAndContiguousTargets(int battery, int count, bool quiet, float scale)
+	public void MenuIconsKeepConsistentSpacingAndWeight(int battery, int count, bool quiet, float scale)
 	{
 		using var tile = new SKBitmap(16, 16);
 		tile.Erase(SKColors.White);
@@ -243,6 +244,15 @@ public sealed class TaskbarPreviewTests
 			{
 				float mid = b.MidX * scale;
 				Assert.InRange((ink.First(x => x >= mid) - ink.Last(x => x < mid) - 1) / scale, 10f, 17f);
+			}
+			if (targets[i].Slot.Kind == TaskbarSlotKind.Bell)
+			{
+				// Measure the left stem in DIPs before the quiet-hours Z and badge.
+				int y = bitmap.Height / 2;
+				int bg = bitmap.GetPixel(left, y).Red;
+				float stem = Enumerable.Range(ink[0], (int)(4 * scale))
+					.Sum(x => bitmap.GetPixel(x, y).Red - bg) / ((255f - bg) * scale);
+				Assert.InRange(stem, 1.2f, 1.6f);
 			}
 			last = ink[^1];
 		}

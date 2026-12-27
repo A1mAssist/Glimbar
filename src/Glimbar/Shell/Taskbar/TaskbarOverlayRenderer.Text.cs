@@ -121,7 +121,7 @@ public sealed partial class TaskbarOverlayRenderer
 				_imeFont.MeasureText(label, out _imeInk);
 			}
 			bool pinyin = input.InputMethod == "拼";
-			_textPaint.Color = PrimaryColor;
+			_textPaint.Color = Edge == IslandSide.Top ? StatusColor : PrimaryColor;
 			float spacing = pinyin ? (Edge == IslandSide.Top ? MenuInputGlyphSpacing : CompactInputGlyphSpacing) / 2f : 0f;
 			canvas.DrawText(_imeGlyph, SnapToPixel(bounds.MidX - spacing - _imeInk.MidX, _renderScale),
 				SnapToPixel(bounds.MidY - _imeInk.MidY, _renderScale), _textPaint);
@@ -132,7 +132,6 @@ public sealed partial class TaskbarOverlayRenderer
 					_pinyinGlyph = SKTextBlob.Create("拼", _imeFont);
 					_imeFont.MeasureText("拼", out _pinyinInk);
 				}
-				if (Edge == IslandSide.Top) _textPaint.Color = SecondaryColor;
 				canvas.DrawText(_pinyinGlyph, SnapToPixel(bounds.MidX + spacing - _pinyinInk.MidX, _renderScale),
 					SnapToPixel(bounds.MidY - _pinyinInk.MidY, _renderScale), _textPaint);
 			}
