@@ -141,6 +141,7 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 	}
 	internal MacMenuBarWindow? MacMenuBar => _taskbarOverlayHost.MacMenuBar;
 	internal ThemePalette? MenuCardTheme(SKRectI slot) => MacMenuBar?.CardTheme(slot, _settings);
+	internal bool TaskbarPanelHighContrast => _settings.HigherContrast == true;
 	internal List<TaskbarOverlayController> SecondaryOverlays => _taskbarOverlayHost.SecondaryOverlays;
 	internal Dictionary<TaskbarOverlayController, TaskbarScene> ScenesByOverlay => TaskbarScenes.ScenesByOverlay;
 	internal TaskbarScene? Scene => TaskbarScenes.PrimaryScene;
@@ -266,9 +267,9 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 
 	internal void TickTaskbarFrame(double nowSeconds, float frameDeltaSeconds, bool refreshLayout, bool hasVisibleIslandContent, ref bool anyWindowDirty, LoopDiagnosticsTracker diagnostics)
 	{
-		Cards?.CheckBell(nowSeconds);
 		try
 		{
+			Cards?.CheckBell(nowSeconds, _settings);
 			var update = _taskbarOverlayHost.PendingUpdate(nowSeconds);
 			if (update == TaskbarOverlayHost.OverlayUpdate.Rescale && _taskbarOverlayHost.RescaleTaskbarOverlays())
 				ApplyBarPlacements(nowSeconds);

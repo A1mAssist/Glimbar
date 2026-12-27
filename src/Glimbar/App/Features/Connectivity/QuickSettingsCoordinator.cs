@@ -218,14 +218,15 @@ internal sealed class QuickSettingsCoordinator
 	{
 		bool rightButton = press.Button == TaskbarButton.Right;
 		TaskbarOverlayController? activeOverlay = _taskbarOverlays.ActiveOverlay;
+		bool vertical = activeOverlay?.IsVertical() == true;
+		var (part, scale) = HitTestQuickPart(scene, press, vertical);
+		if (Cards?.TryShowTaskbarCard(_settingsStore.Current, press, part) == true) return;
 		if (!ShouldSendQuickIconClick(QuickPartLayout.UsesLegacyFlyouts(QuickSettingsWindowsBuild), press.Button))
 		{
 			_taskbarFlyouts.BeginQuickSettingsPlacement(activeOverlay, press.SlotOnScreen);
 			ShellPanelLauncher.OpenQuickSettings();
 			return;
 		}
-		SKRectI slotBounds = press.SlotOnScreen;
-		var (part, scale) = HitTestQuickPart(scene, press, activeOverlay?.IsVertical() ?? false);
 		if (rightButton && _taskbarOverlays.MacMenuBar is { } menu && menu.TrayHostBounds.Contains(press.Point.X, press.Point.Y))
 		{
 			if (press.Slot.Index < 0)
@@ -235,10 +236,6 @@ internal sealed class QuickSettingsCoordinator
 			}
 			part = (QuickPart)press.Slot.Index;
 		}
-		QuickSlotGeometry geometry = TaskbarOverlayRenderer.GetQuickSlotGeometry();
-		float glyphLeft = (float)slotBounds.Left + geometry.GetGlyphOffset((int)part) * scale;
-		SKRectI glyphBounds = SKRectI.Round(new SKRect(glyphLeft, slotBounds.Top,
-			glyphLeft + geometry.GetGlyphWidth((int)part) * scale, slotBounds.Bottom));
 		if (rightButton)
 		{
 			_taskbarMenu.ShowTaskbarPopupMenu(BuildQuickSettingsContextMenuItems(part),
@@ -246,11 +243,11 @@ internal sealed class QuickSettingsCoordinator
 				new PixelPoint { X = press.Point.X, Y = press.Point.Y });
 			return;
 		}
-		if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) && activeOverlay?.IsVertical() == false && Cards is { } cards && part is QuickPart.Volume or QuickPart.Network)
-		{
-			cards.ShowTrayCard(glyphBounds, part == QuickPart.Volume ? TrayCardKind.Sound : TrayCardKind.ControlCenter);
-			return;
-		}
+		var slot = press.SlotOnScreen;
+		QuickSlotGeometry geometry = TaskbarOverlayRenderer.GetQuickSlotGeometry();
+		float start = (vertical ? slot.Top : slot.Left) + geometry.GetGlyphOffset((int)part) * scale;
+		float end = start + geometry.GetGlyphWidth((int)part) * scale;
+		SKRectI glyphBounds = SKRectI.Round(vertical ? new SKRect(slot.Left, start, slot.Right, end) : new SKRect(start, slot.Top, end, slot.Bottom));
 		string settingsUri = QuickPartLayout.GetSettingsUri(part);
 		TaskbarOverlayController? placementBar = activeOverlay;
 		SKRectI placementSlot = press.SlotOnScreen;

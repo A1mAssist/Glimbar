@@ -1,98 +1,11 @@
 using System;
 using System.Windows;
 using System.Windows.Controls.Primitives;
-using System.Windows.Input;
-using System.Windows.Interop;
-using System.Windows.Media;
 using System.Windows.Threading;
-using Glimbar.Core.Taskbar;
-using Glimbar.Shell.Taskbar;
-using Glimbar.Windowing;
-using SkiaSharp;
 
 namespace Glimbar.App.Features.Taskbar;
 internal sealed partial class TrayCardCoordinator
 {
-	private void AttachPlacement(Window w, TrayCardView view, TaskbarOverlayController? bar, SKRectI slot, int desiredHeight)
-	{
-		var area = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(slot.MidX, slot.MidY)).Bounds;
-		if (bar != null)
-		{
-			var bounds = bar.MonitorBounds;
-			area = System.Drawing.Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
-		}
-
-		var strip = bar?.StripScreenBounds ?? slot;
-		int boundary = Math.Min(slot.Top, strip.Top);
-		if (boundary < area.Top + 100 || boundary > area.Bottom)
-			boundary = slot.Top;
-		void Place()
-		{
-			if (_trayCard != w || !w.IsVisible)
-				return;
-			var hwnd = new WindowInteropHelper(w).Handle;
-			if (!Win32NativeApi.GetWindowRect(hwnd, out var rect))
-				return;
-			int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
-			if (width < 1 || height < 1)
-				return;
-			int left = TrayCardPolicy.Left(slot.MidX, width, area.Left, area.Right);
-			int top = Math.Max(area.Top, boundary - height - 6);
-			if (rect.Left != left || rect.Top != top)
-				Win32NativeApi.SetWindowPos(hwnd, 0, left, top, 0, 0, 21u);
-		}
-
-		void Fit()
-		{
-			if (_trayCard != w)
-				return;
-			var dpi = VisualTreeHelper.GetDpi(w);
-			int maxHeight = boundary - area.Top - 6;
-			double scale = Math.Min(1, Math.Min(Math.Max(100, maxHeight) / (dpi.DpiScaleY * desiredHeight), area.Width / (352 * dpi.DpiScaleX)));
-			view.LayoutTransform = new ScaleTransform(scale, scale);
-			w.Width = 352 * scale;
-			w.MaxHeight = Math.Max(100, maxHeight) / dpi.DpiScaleY;
-			w.UpdateLayout();
-			Place();
-		}
-
-		w.Left = slot.MidX - 176;
-		w.Top = Math.Max(area.Top, boundary - 575);
-		w.Opacity = 0;
-		w.Loaded += (_, _) =>
-		{
-			Fit();
-			w.Opacity = 1;
-		};
-		w.SizeChanged += (_, _) => w.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(Place));
-		w.DpiChanged += (_, _) => w.Dispatcher.BeginInvoke(new Action(Fit));
-		long lastInside = Environment.TickCount64;
-		var leave = new DispatcherTimer
-		{
-			Interval = TimeSpan.FromMilliseconds(100)
-		};
-		leave.Tick += (_, _) =>
-		{
-			if (_trayCard != w || !w.IsVisible || !Win32NativeApi.GetCursorPos(out var pt))
-				return;
-			if (!Win32NativeApi.GetWindowRect(new WindowInteropHelper(w).Handle, out var r))
-				return;
-			bool overCard = pt.X >= r.Left - 3 && pt.X < r.Right + 3 && pt.Y >= r.Top - 3 && pt.Y < r.Bottom + 3;
-			bool bridge = pt.X >= slot.Left - 6 && pt.X <= slot.Right + 6 &&
-				pt.Y >= Math.Min(slot.Top, r.Bottom) - 6 && pt.Y <= slot.Bottom + 5;
-			if (overCard || bridge || w.IsMouseCaptureWithin || (w.IsKeyboardFocusWithin && Keyboard.FocusedElement is not Window && InputManager.Current.MostRecentInputDevice is KeyboardDevice))
-				lastInside = Environment.TickCount64;
-			else if (Environment.TickCount64 - lastInside >= TrayCardPolicy.LeaveDelayMs)
-				w.Close();
-		};
-		w.Loaded += (_, _) =>
-		{
-			lastInside = Environment.TickCount64;
-			leave.Start();
-		};
-		w.Closed += (_, _) => leave.Stop();
-	}
-
 	private DispatcherTimer AttachScrolling(TrayCardView view, double step)
 	{
 		var scroll = view.Scroll;

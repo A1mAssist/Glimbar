@@ -11,9 +11,11 @@ using Glimbar.Core.Taskbar;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
+using Glimbar.Scene;
 using Glimbar.Services;
 using Glimbar.Services.Integrations;
 using Glimbar.Shell.Taskbar;
+using Glimbar.Taskbar;
 using Glimbar.Windowing;
 using SkiaSharp;
 using static Glimbar.App.Features.Taskbar.TrayCardView;
@@ -56,8 +58,9 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 			bar.NeedsRedraw = true;
 	}
 
-	internal void CheckBell(double now)
+	internal void CheckBell(double now, AppSettings settings)
 	{
+		if (_taskbarOpener.HasValue) UpdateTaskbarAnchor(settings);
 		_menu?.CheckDismiss(now);
 		if (!notificationsEnabled())
 		{
@@ -80,23 +83,36 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 	private TrayCardKind _cardKind;
 	private TaskbarOverlayController? _cardBar;
 	private MenuBarCardWindow? _menu;
+	private (TaskbarSlotKind Slot, QuickPart Part)? _taskbarOpener;
 
-	internal bool IsOpenOn(TaskbarOverlayController bar) => _menu == null && _trayCard != null && _cardBar == bar;
+	internal bool IsOpenOn(TaskbarOverlayController bar) => _taskbarOpener.HasValue && _menu?.Anchor != null && _cardBar == bar;
 	internal void Close() => _trayCard?.Close();
-	internal SKRectI? MenuBarAnchor => _menu?.Anchor;
+	internal SKRectI? MenuBarAnchor => _taskbarOpener.HasValue ? null : _menu?.Anchor;
 	internal bool MenuBarCardOpen => MenuBarAnchor.HasValue;
 	internal bool DesktopMenuOpen => _cardKind == TrayCardKind.Desktop && MenuBarCardOpen;
 	internal void CloseMenuBarCard() => _menu?.Dismiss();
 	internal void RefreshMenuCaptureExclusion() => _menu?.RefreshCaptureExclusion();
-	internal void UpdateMenuBarAnchor(SKRectI? slot, NativeRect? island) => _menu?.Reanchor(slot, island);
+	internal void UpdateMenuBarAnchor(SKRectI? slot, NativeRect? island)
+	{
+		if (!_taskbarOpener.HasValue) _menu?.Reanchor(slot, island);
+	}
 
 	private ThemePalette BarTheme => overlays.ActiveOverlay?.TaskbarRenderer.Theme ?? ThemePalette.Resolve(ThemePalette.DefaultSurfaceKey, ThemePalette.DefaultAccentKey);
 
-	private MenuBarCardWindow NewMenu(SKRectI slot)
+	private MenuBarCardWindow NewMenu(SKRectI slot, IslandSide side = IslandSide.Top)
 	{
 		Close();
-		return _menu = new MenuBarCardWindow(NewWindow(true), slot, reduceMotion, () => _cardBar?.TaskbarRenderer.MenuHighContrast == true);
+		return _menu = new MenuBarCardWindow(NewWindow(), slot, reduceMotion,
+			() => _taskbarOpener.HasValue ? overlays.TaskbarPanelHighContrast : _cardBar?.TaskbarRenderer.MenuHighContrast == true, side)
+		{
+			IsSiblingOpener = side == IslandSide.Top ? null : IsTaskbarOpener
+		};
 	}
+
+	private bool IsTaskbarOpener(int x, int y) => _cardBar is { } bar && (
+		bar.FindSlotBounds(TaskbarSlotKind.Quick)?.Contains(x, y) == true ||
+		bar.FindSlotBounds(TaskbarSlotKind.Clock)?.Contains(x, y) == true ||
+		NotificationsEnabled && bar.FindSlotBounds(TaskbarSlotKind.Bell)?.Contains(x, y) == true);
 
 	internal void ShowDesktopMenu(SKRectI slot, IReadOnlyList<TrayMenuItem> items, AppSettings settings, Action<int> select)
 	{
@@ -119,32 +135,93 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 			return;
 		}
 
-		var menu = _menu == null || _cardKind == TrayCardKind.Desktop || !_menu.OnSameDisplay(slot) ? NewMenu(slot) : _menu;
+		var menu = _taskbarOpener.HasValue || _menu == null || _cardKind == TrayCardKind.Desktop || !_menu.OnSameDisplay(slot) ? NewMenu(slot) : _menu;
 		var theme = menu.Theme ?? overlays.MenuCardTheme(slot) ?? BarTheme;
-		var view = _cardKind == kind && menu.Theme == theme ? menu.View : null;
-		menu.Show(slot, theme, view ?? CreateView(kind, slot, theme, true, animationSpeed), animationSpeed);
+		ShowPage(menu, slot, kind, theme, animationSpeed);
 	}
 
-	internal void ShowTrayCard(SKRectI slot, TrayCardKind kind)
+	internal static TrayCardKind? TaskbarCard(AppSettings settings, TaskbarButton button, TaskbarSlotKind slot, QuickPart part)
 	{
-		var bar = overlays.ActiveOverlay;
-		bool toggleOff = _trayCard != null && _menu == null && _cardKind == kind && _cardBar == bar;
-		Close();
-		if (toggleOff) return;
-		var w = NewWindow(false);
-		var view = CreateView(kind, slot, BarTheme, false);
-		w.Content = view;
-		w.Closed += (_, _) => view.Release();
-		AttachPlacement(w, view, bar, slot, kind switch { TrayCardKind.ControlCenter => 565, TrayCardKind.Calendar => 575, _ => 380 });
-		w.Show();
-		w.Activate();
+		if (button != TaskbarButton.Left || !settings.CustomTaskbar || settings.MacMenuBar || settings.TaskbarPanelStyle != "glimbar") return null;
+		return slot switch
+		{
+			TaskbarSlotKind.Quick when part == QuickPart.Network => TrayCardKind.ControlCenter,
+			TaskbarSlotKind.Quick when part == QuickPart.Volume => TrayCardKind.Sound,
+			TaskbarSlotKind.Quick when part == QuickPart.Battery => TrayCardKind.Battery,
+			TaskbarSlotKind.Clock => TrayCardKind.Calendar,
+			TaskbarSlotKind.Bell when settings.UsesTaskbarNotificationFeed => TrayCardKind.Notifications,
+			_ => null
+		};
 	}
 
-	private Window NewWindow(bool menu)
+	internal bool TryShowTaskbarCard(AppSettings settings, TaskbarPress press, QuickPart part = default)
+	{
+		if (press.Down || TaskbarCard(settings, press.Button, press.Slot.Kind, part) is not { } kind || overlays.ActiveOverlay is not { } bar)
+			return false;
+		var opener = (press.Slot.Kind, part);
+		if (IsOpenOn(bar) && _taskbarOpener == opener)
+		{
+			_menu!.Dismiss();
+			return true;
+		}
+		var slot = TaskbarAnchor(settings, bar, press.SlotOnScreen, opener);
+		var menu = _taskbarOpener.HasValue && _cardBar == bar && _menu?.OnSameDisplay(slot) == true ? _menu : NewMenu(slot, bar.IslandSide);
+		_taskbarOpener = opener;
+		ShowPage(menu, slot, kind, bar.TaskbarRenderer.Theme, Glimbar.Core.Media.Lyrics.AnimationSpeed.GetMultiplier(settings.AnimationSpeed));
+		return true;
+	}
+
+	private void UpdateTaskbarAnchor(AppSettings settings)
+	{
+		if (_taskbarOpener is not { } opener || _cardBar is not { } bar || _menu?.Anchor == null) return;
+		if (TaskbarCard(settings, TaskbarButton.Left, opener.Slot, opener.Part) == null || _menu.Theme != bar.TaskbarRenderer.Theme ||
+			bar.FindSlotBounds(opener.Slot) is not { } bounds || opener.Part == QuickPart.Battery && overlays.Scene?.Quick.HasBattery != true)
+		{
+			Close();
+			return;
+		}
+		_menu.Reanchor(TaskbarAnchor(settings, bar, bounds, opener), null);
+	}
+
+	private SKRectI TaskbarAnchor(AppSettings settings, TaskbarOverlayController bar, SKRectI slot, (TaskbarSlotKind Slot, QuickPart Part) opener)
+	{
+		if (opener.Slot == TaskbarSlotKind.Quick)
+			slot = QuickAnchor(slot, opener.Part, bar.IsVertical(), overlays.Scene?.Quick.HasBattery == true);
+		int lift = settings.TaskbarTrayDock ? bar.GetExpandedThicknessPixels() - bar.GetStripThicknessPixels() : 0;
+		switch (bar.IslandSide)
+		{
+			case IslandSide.Left: slot.Right += lift; break;
+			case IslandSide.Right: slot.Left -= lift; break;
+			default: slot.Top -= lift; break;
+		}
+		return slot;
+	}
+
+	// Use the same half-gap boundaries as HitTestPart, including padding and the
+	// battery label. Pressing anywhere in the opener must toggle, not reopen it.
+	internal static SKRectI QuickAnchor(SKRectI slot, QuickPart part, bool vertical, bool hasBattery)
+	{
+		var geometry = TaskbarOverlayRenderer.GetQuickSlotGeometry();
+		int extent = vertical ? slot.Height : slot.Width;
+		float scale = extent / geometry.GetStatusWidth(hasBattery);
+		int Start(int index) => (int)Math.Ceiling((geometry.GetGlyphOffset(index) - geometry.Gap / 2) * scale);
+		int start = part == QuickPart.Network ? 0 : Start((int)part);
+		int end = part == (hasBattery ? QuickPart.Battery : QuickPart.Volume) ? extent : Start((int)part + 1);
+		return vertical ? new(slot.Left, slot.Top + start, slot.Right, slot.Top + end)
+			: new(slot.Left + start, slot.Top, slot.Left + end, slot.Bottom);
+	}
+
+	private void ShowPage(MenuBarCardWindow menu, SKRectI slot, TrayCardKind kind, ThemePalette theme, float animationSpeed)
+	{
+		var view = _cardKind == kind && menu.Theme == theme ? menu.View : null;
+		menu.Show(slot, theme, view ?? CreateView(kind, slot, theme, animationSpeed), animationSpeed);
+	}
+
+	private Window NewWindow()
 	{
 		var w = new Window
 		{
-			ShowActivated = !menu,
+			ShowActivated = false,
 			ShowInTaskbar = false,
 			WindowStyle = WindowStyle.None,
 			AllowsTransparency = true,
@@ -152,7 +229,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 			Topmost = true,
 			ResizeMode = ResizeMode.NoResize,
 			WindowStartupLocation = WindowStartupLocation.Manual,
-			SizeToContent = menu ? SizeToContent.Manual : SizeToContent.Height,
+			SizeToContent = SizeToContent.Manual,
 			Width = 352,
 			SnapsToDevicePixels = true,
 			UseLayoutRounding = true
@@ -163,18 +240,19 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 		{
 			if (e.Key != Key.Escape) return;
 			e.Handled = true;
-			if (menu) CloseMenuBarCard(); else w.Close();
+			_menu?.Dismiss();
 		};
 		w.Closed += (_, _) =>
 		{
 			_trayCard = null;
 			_cardBar = null;
 			_menu = null;
+			_taskbarOpener = null;
 		};
 		return w;
 	}
 
-	private TrayCardView CreateView(TrayCardKind kind, SKRectI slot, ThemePalette theme, bool menu, float animationSpeed = 1f)
+	private TrayCardView CreateView(TrayCardKind kind, SKRectI slot, ThemePalette theme, float animationSpeed)
 	{
 		_cardKind = kind;
 		if (kind == TrayCardKind.Notifications && _freshToast)
@@ -194,7 +272,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 			TrayCardKind.Calendar => L("日历", "Calendar"),
 			_ => L("通知中心", "Notifications")
 		};
-		var view = new TrayCardView(theme, kind, _icons, menu ? CloseMenuBarCard : Close, menu);
+		var view = new TrayCardView(theme, kind, _icons, CloseMenuBarCard);
 		var glide = AttachScrolling(view, kind switch { TrayCardKind.Calendar => 48, TrayCardKind.Notifications => 64, _ => 38 });
 		var timer = new DispatcherTimer
 		{
@@ -208,11 +286,11 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 				case TrayCardKind.Calendar:
 					void OpenNotifications()
 					{
-						if (NotificationsEnabled && _menu?.Anchor is { } clock)
-							ShowMenuBarCard(clock, TrayCardKind.Notifications, animationSpeed: animationSpeed);
+						if (NotificationsEnabled && _menu is { Anchor: { } clock } menu && menu.View == view)
+							ShowPage(menu, clock, TrayCardKind.Notifications, theme, animationSpeed);
 					}
 					view.BuildCalendar(DateTime.Today, day => Task.Run(() => ReadAgenda(day)), timer, glide,
-						menu && NotificationsEnabled ? OpenNotifications : null);
+						NotificationsEnabled ? OpenNotifications : null);
 					break;
 				case TrayCardKind.Input: view.BuildInput(overlays); break;
 				case TrayCardKind.Sound: view.BuildSound(audioService, timer, reduceMotion); break;

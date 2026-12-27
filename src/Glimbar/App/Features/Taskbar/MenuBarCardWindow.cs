@@ -7,8 +7,10 @@ using System.Windows.Media;
 using Glimbar.Core.Taskbar;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
+using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
+using Rectangle = System.Drawing.Rectangle;
 
 namespace Glimbar.App.Features.Taskbar;
 
@@ -25,13 +27,17 @@ internal sealed class MenuBarCardWindow
 	private GlassBackdropUnderlay? _glass;
 	private readonly bool _supportsGlass = GlassBackdropUnderlay.IsSupported;
 	private int _blur = -1;
-	private readonly System.Drawing.Rectangle _area;
+	private readonly Rectangle _area;
+	private Rectangle _host;
+	private readonly IslandSide _side;
+	private bool Vertical => _side is IslandSide.Left or IslandSide.Right;
+	private int AlongStart => Vertical ? _area.Top : _area.Left;
+	private int Center(SKRectI slot) => Vertical ? slot.MidY : slot.MidX;
 	private readonly double _dpi, _unit;
-	private readonly int _top, _inset;
+	private readonly int _edge, _inset;
 	private SKRectI _island;
 	private readonly nint _previousForeground = Win32NativeApi.GetForegroundWindow();
 	private nint _handle;
-	private int _origin, _right;
 	private float _speed;
 	private long _lastFrame;
 	private double _lastChecked;
@@ -40,25 +46,23 @@ internal sealed class MenuBarCardWindow
 	internal SKRectI? Anchor { get; private set; }
 	internal TrayCardView? View { get; private set; }
 	internal ThemePalette? Theme { get; private set; }
+	internal Func<int, int, bool>? IsSiblingOpener { get; init; }
 	private bool Snap => _reduceMotion() || !SystemParameters.ClientAreaAnimation;
 
-	internal MenuBarCardWindow(Window window, SKRectI slot, Func<bool> reduceMotion, Func<bool> highContrast)
+	internal MenuBarCardWindow(Window window, SKRectI slot, Func<bool> reduceMotion, Func<bool> highContrast, IslandSide side = IslandSide.Top)
 	{
 		_window = window;
 		_reduceMotion = reduceMotion;
 		_highContrast = highContrast;
-		_top = slot.Bottom;
+		_side = side;
+		_edge = Edge(slot);
 		_area = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(slot.MidX, slot.MidY)).Bounds;
 		var monitor = Win32NativeApi.MonitorFromPoint(new PixelPoint { X = slot.MidX, Y = slot.MidY }, 2u);
 		_dpi = Win32NativeApi.GetDpiForMonitor(monitor, 0, out uint dpi, out _) == 0 && dpi != 0 ? dpi / 96.0 : 1;
 		_inset = (int)Math.Round(8 * _dpi);
-		_origin = _area.Right;
-		_right = _area.Left;
-		_unit = Math.Min(_dpi, Math.Min((_area.Width - 2 * _inset) / 352.0, (_area.Bottom - _top - 3 * _inset) / 580.0));
+		_unit = ContentScale(_area, side, _edge, _inset, _dpi);
 		_surface.RenderTransform = new ScaleTransform(_unit / _dpi, _unit / _dpi);
 		window.Content = _surface;
-		window.Height = Math.Ceiling((580 * _unit + 3 * _inset) / _dpi);
-		window.Top = _top / _dpi;
 		window.Closed += (_, _) =>
 		{
 			StopAnimating();
@@ -67,13 +71,28 @@ internal sealed class MenuBarCardWindow
 		};
 	}
 
-	internal bool OnSameDisplay(SKRectI slot) => slot.Bottom == _top && _area.Contains(slot.MidX, slot.MidY);
+	private int Edge(SKRectI slot) => _side switch
+	{
+		IslandSide.Bottom => slot.Top,
+		IslandSide.Left => slot.Right,
+		IslandSide.Right => slot.Left,
+		_ => slot.Bottom
+	};
+
+	internal static double ContentScale(Rectangle area, IslandSide side, int edge, int gap, double dpi)
+	{
+		int width = side switch { IslandSide.Left => area.Right - edge - gap, IslandSide.Right => edge - area.Left - gap, _ => area.Width };
+		int height = side switch { IslandSide.Top => area.Bottom - edge - gap, IslandSide.Bottom => edge - area.Top - gap, _ => area.Height };
+		return Math.Min(dpi, Math.Min((width - 2 * gap) / 352.0, (height - 2 * gap) / 580.0));
+	}
+
+	internal bool OnSameDisplay(SKRectI slot) => Edge(slot) == _edge && _area.Contains(slot.MidX, slot.MidY);
 
 	internal void Reanchor(SKRectI? slot, NativeRect? island)
 	{
 		if (!Anchor.HasValue || View == null) return;
 		if (slot is not { } next || !OnSameDisplay(next)) { Dismiss(); return; }
-		var bounds = island is { } b && b.Bottom > _top ? new SKRectI(b.Left, b.Top, b.Right, b.Bottom) : default;
+		var bounds = island is { } b && b.Bottom > _edge ? new SKRectI(b.Left, b.Top, b.Right, b.Bottom) : default;
 		if (next == Anchor && bounds == _island) return;
 		Anchor = next;
 		_island = bounds;
@@ -91,7 +110,7 @@ internal sealed class MenuBarCardWindow
 			if (previous is { } old && !Snap)
 			{
 				ReleaseView(keepContent: true);
-				_motion.SwitchContent(slot.MidX > old.MidX);
+				_motion.SwitchContent(Center(slot) > Center(old));
 			}
 			else ReleaseView();
 			View = view;
@@ -102,26 +121,42 @@ internal sealed class MenuBarCardWindow
 		Target(view.DesiredSize.Height);
 	}
 
-	private void EnsureHost(int x, int drop, int width, int height)
+	// The spring travels along the strip and inward from its edge. Only the origin
+	// changes with the edge; text, controls and the glass mask stay upright.
+	internal static (double X, double Y) Position(IslandSide side, int edge, double along, double inward, double width, double height) => side switch
 	{
-		double required = Math.Ceiling((drop + height + 3 * _inset) / _dpi);
-		if (required > _window.Height) _window.Height = required;
-		int left = Math.Min(_origin, Math.Max(_area.Left, x - 2 * _inset));
-		int right = Math.Max(_right, Math.Min(_area.Right, x + width + 2 * _inset));
-		if (left < _origin || right > _right)
+		IslandSide.Bottom => (along, edge - inward - height),
+		IslandSide.Left => (edge + inward, along),
+		IslandSide.Right => (edge - inward - width, along),
+		_ => (along, edge + inward)
+	};
+
+	private void EnsureHost(int along, int drop, int width, int height)
+	{
+		// Reserve the depth once so switching pages doesn't resize the HWND each frame.
+		if (Vertical) width = Math.Max(width, (int)Math.Ceiling(352 * _unit));
+		else height = Math.Max(height, (int)Math.Ceiling(580 * _unit));
+		var (x, y) = Position(_side, _edge, along, _inset + drop, width, height);
+		var target = new Rectangle((int)x, (int)y, width, height);
+		target.Inflate(_inset, _inset);
+		target.Intersect(_area);
+		if (_host.Contains(target)) return;
+		// Leave a little travel along the strip for dock magnification. Never extend
+		// over the opener itself, even with a transparent window.
+		target.Inflate(Vertical ? 0 : _inset, Vertical ? _inset : 0);
+		target.Intersect(_area);
+		_host = _host.IsEmpty ? target : Rectangle.Union(_host, target);
+		_window.Width = Math.Ceiling(_host.Width / _dpi);
+		_window.Height = Math.Ceiling(_host.Height / _dpi);
+		if (!_window.IsVisible)
 		{
-			_origin = left;
-			_right = right;
-			_window.Width = Math.Ceiling((right - left) / _dpi);
-			_window.Left = left / _dpi;
-			if (!_window.IsVisible)
-			{
-				_window.Show();
-				_handle = new WindowInteropHelper(_window).Handle;
-				RefreshCaptureExclusion();
-			}
-			Win32NativeApi.SetWindowPos(_handle, 0, left, _top, 0, 0, 21u);
+			_window.Left = _host.Left / _dpi;
+			_window.Top = _host.Top / _dpi;
+			_window.Show();
+			_handle = new WindowInteropHelper(_window).Handle;
+			RefreshCaptureExclusion();
 		}
+		Win32NativeApi.SetWindowPos(_handle, 0, _host.Left, _host.Top, 0, 0, 21u);
 	}
 
 	internal void RefreshCaptureExclusion()
@@ -151,7 +186,7 @@ internal sealed class MenuBarCardWindow
 		_blur = blur;
 		if (_glass != null)
 		{
-			_glass.SetBounds(_origin, _top, (int)Math.Round(_window.Width * _dpi), (int)Math.Round(_window.Height * _dpi));
+			_glass.SetBounds(_host.Left, _host.Top, (int)Math.Round(_window.Width * _dpi), (int)Math.Round(_window.Height * _dpi));
 			_glass.UpdateShapes([view.BackdropShape(left, top, _unit)]);
 		}
 		view.SetMenuGlass(_glass != null);
@@ -186,16 +221,18 @@ internal sealed class MenuBarCardWindow
 		if (View is not { } view || Anchor is not { } slot) return;
 		int width = (int)Math.Round(view.Width * _unit);
 		int pixels = (int)Math.Ceiling(height * _unit);
-		if (Placement(_area, slot, _island, width, pixels, _inset) is not { } target) { Dismiss(); return; }
-		EnsureHost(target.Left, target.Drop, width, pixels);
-		_motion.Open((target.Left - _area.Left) / _unit, view.Width, height, (slot.MidX - _area.Left) / _unit, Snap, target.Drop / _unit);
+		if (Placement(_area, slot, _island, width, pixels, _inset, _side) is not { } target) { Dismiss(); return; }
+		EnsureHost(target.Along, target.Drop, width, pixels);
+		_motion.Open((target.Along - AlongStart) / _unit, view.Width, height, (Center(slot) - AlongStart) / _unit, Snap, target.Drop / _unit);
 		Apply();
 	}
 
-	internal static (int Left, int Drop)? Placement(System.Drawing.Rectangle area, SKRectI slot, SKRectI island, int width, int height, int gap)
+	internal static (int Along, int Drop)? Placement(Rectangle area, SKRectI slot, SKRectI island, int width, int height, int gap, IslandSide side = IslandSide.Top)
 	{
+		if (side is IslandSide.Left or IslandSide.Right)
+			return (TrayCardPolicy.Left(slot.MidY, height, area.Top + gap, area.Bottom - gap), 0);
 		int left = TrayCardPolicy.Left(slot.MidX, width, area.Left + gap, area.Right - gap);
-		if (island.IsEmpty || island.Bottom <= slot.Bottom || island.Top >= slot.Bottom + height + 2 * gap ||
+		if (side != IslandSide.Top || island.IsEmpty || island.Bottom <= slot.Bottom || island.Top >= slot.Bottom + height + 2 * gap ||
 			left >= island.Right + gap || left + width <= island.Left - gap) return (left, 0);
 		// Stay beside the island first. Only move down when neither the card nor its icon can fit alongside.
 		if (slot.MidX >= island.Right && island.Right + width + 2 * gap <= area.Right) return (island.Right + gap, 0);
@@ -214,11 +251,14 @@ internal sealed class MenuBarCardWindow
 		Apply();
 	}
 
+	private (double X, double Y) CurrentPosition() => Position(_side, _edge,
+		AlongStart + _motion.Left * _unit, _inset + _motion.Drop * _unit, _motion.Width * _unit, _motion.Height * _unit);
+
 	private void Apply()
 	{
 		if (View is not { } view) return;
-		double left = _motion.Left - (_origin - _area.Left) / _unit;
-		double top = _inset / _unit + _motion.Drop;
+		var (x, y) = CurrentPosition();
+		double left = (x - _host.Left) / _unit, top = (y - _host.Top) / _unit;
 		view.IsHitTestVisible = Anchor.HasValue && _motion.Reveal > 0;
 		Canvas.SetLeft(view, left);
 		Canvas.SetTop(view, top);
@@ -272,7 +312,7 @@ internal sealed class MenuBarCardWindow
 		_lastChecked = now;
 		if (_motion.IsSettled && _blur != RequestedBlur) Apply();
 		int buttons = Buttons();
-		bool pressed = (buttons & ~_buttons) != 0;
+		int pressed = buttons & ~_buttons;
 		_buttons = buttons;
 		bool escape = Win32NativeApi.GetAsyncKeyState(27) < 0;
 		bool cancel = escape && !_escape;
@@ -283,8 +323,12 @@ internal sealed class MenuBarCardWindow
 			Dismiss();
 			return;
 		}
-		if (!pressed || _window.IsMouseCaptureWithin || !Win32NativeApi.GetCursorPos(out var cursor) || slot.Contains(cursor.X, cursor.Y)) return;
-		double x = (cursor.X - _area.Left) / _unit - _motion.Left, y = (cursor.Y - _top - _inset) / _unit - _motion.Drop;
-		if (x < 0 || y < 0 || x >= _motion.Width || y >= _motion.Height) Dismiss();
+		if (pressed == 0 || _window.IsMouseCaptureWithin || !Win32NativeApi.GetCursorPos(out var cursor)) return;
+		var (x, y) = CurrentPosition();
+		if (cursor.X >= x && cursor.Y >= y && cursor.X < x + _motion.Width * _unit && cursor.Y < y + _motion.Height * _unit) return;
+		// The release toggles/switches the page. Starting a close spring on press
+		// would make every transition between two tray controls dip toward the bar.
+		if (pressed == 1 && (slot.Contains(cursor.X, cursor.Y) || IsSiblingOpener?.Invoke(cursor.X, cursor.Y) == true)) return;
+		Dismiss();
 	}
 }
