@@ -730,7 +730,7 @@ public sealed partial class IslandRenderer : IDisposable, IIslandPaintContext
 			: null;
 		bool interactive = controller.Mode == IslandMode.Compact && controller.CompanionActivity != IslandActivity.None;
 		// Zoom belongs to the expanding card, not the compact companion behind it.
-		var layout = ScaleRectAbout(GetCompanionLayout(primaryBounds, controller), _zoomOrigin, 1f / _zoomScale);
+		var layout = ScaleRectAbout(_painters.Companion.GetLayout(primaryBounds, controller), _zoomOrigin, 1f / _zoomScale);
 		_painters.Companion.Draw(canvas, layout, _islandPaths,
 			interactive, controller.Presence, surface, content, nowSeconds, pointer,
 			new CompanionPainter.ArtworkTransition(artwork, _ownedArtwork, _outgoingFlipArtwork,

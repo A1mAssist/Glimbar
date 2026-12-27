@@ -85,25 +85,11 @@ public sealed partial class IslandRenderer
 		return SKRect.Create(left, top, width, height);
 	}
 
-	private SKRect GetCompanionLayout(SKRect primary, CardPanelController controller)
-	{
-		float distance = controller.CompanionSeparation;
-		if (distance <= 0f) return default;
-		bool side = IsSideDocked();
-		float thickness = MathF.Min(controller.CompanionDiameter, side ? primary.Width : primary.Height);
-		float span = MathF.Min(controller.CompactSpan, side ? primary.Height : primary.Width);
-		float along = (span - controller.CompanionDiameter) / 2f + distance;
-		float x = !side ? primary.MidX + along : Side == IslandSide.Left ? primary.Left + thickness / 2f : primary.Right - thickness / 2f;
-		float y = side ? primary.MidY + along : Side == IslandSide.Bottom ? primary.Bottom - thickness / 2f : primary.Top + thickness / 2f;
-		float size = thickness * (0.6f + 0.4f * distance / controller.CompanionTravel);
-		return SKRect.Create(x - size / 2f, y - size / 2f, size, size);
-	}
-
 	public SKRect GetCompanionBounds(CardPanelController controller, float stageWidth)
 	{
 		if (controller.Mode != IslandMode.Compact || controller.CompanionActivity == Glimbar.Core.Activities.IslandActivity.None)
 			return default;
-		return GetCompanionLayout(GetUnscaledIslandBounds(controller, stageWidth), controller);
+		return _painters.Companion.GetLayout(GetUnscaledIslandBounds(controller, stageWidth), controller);
 	}
 
 	public bool TryGetCompanionWindowShape(out SKRect bounds, out float radius, out float opacity)
