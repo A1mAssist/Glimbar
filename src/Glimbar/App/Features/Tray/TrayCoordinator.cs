@@ -206,6 +206,34 @@ internal sealed class TrayCoordinator
 				: TaskbarGuard.TaskbarAutoHideMode.Normal), _display.HasForegroundFullscreenContent());
 	}
 
+	private const int DesktopStart = 1, DesktopLaunchpad = 2, DesktopTaskView = 3, DesktopShow = 4;
+
+	internal static List<TrayMenuItem> DesktopMenuItems(bool showLaunchpad)
+	{
+		List<TrayMenuItem> items = [new(DesktopStart, GlimbarLocalization.Translate("Start"))];
+		if (showLaunchpad) items.Add(new(DesktopLaunchpad, GlimbarLocalization.Translate("Launchpad")));
+		items.Add(new(DesktopTaskView, GlimbarLocalization.Translate("Task view")));
+		items.Add(new(DesktopShow, GlimbarLocalization.Translate("Show desktop")));
+		items.Add(TrayMenuItem.Separator);
+		items.Add(new(TrayMenuSettings, GlimbarLocalization.Translate("Settings…")));
+		return items;
+	}
+
+	internal void ShowDesktopMenu(PixelPoint anchor, Action toggleTaskView)
+	{
+		_taskbarMenu.ShowTaskbarPopupMenu(DesktopMenuItems(_taskbarScenes.PrimaryScene?.ShowLaunchpad == true), command =>
+		{
+			switch (command)
+			{
+				case DesktopStart: _start.OpenStartMenu(); break;
+				case DesktopLaunchpad: _start.ToggleLaunchpad(); break;
+				case DesktopTaskView: toggleTaskView(); break;
+				case DesktopShow: TaskbarDesktopMinimizer.ToggleDesktop(); break;
+				case TrayMenuSettings: _settingsCoordinator.OpenSettingsWindow(); break;
+			}
+		}, anchor);
+	}
+
 	internal void ShowTrayMenu()
 	{
 		_taskbarMenu.SetTaskbarMenuOpen(true);

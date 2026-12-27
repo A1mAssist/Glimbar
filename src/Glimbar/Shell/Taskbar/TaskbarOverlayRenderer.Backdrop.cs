@@ -41,6 +41,17 @@ public sealed partial class TaskbarOverlayRenderer
 		var key = (bar, IsIslandStyle, Edge == IslandSide.Top, slotsLeft, swell?.Extra ?? 0f, swell?.Peak, swell?.Middle ?? 0f);
 		if (_outline is not null && _outlineKey == key) return _outline;
 
+		if (Edge == IslandSide.Top)
+			_outlineBuilder.AddRect(bar);
+		else
+			BuildDockPath(bar, swell, slotsLeft);
+		_outline?.Dispose();
+		_outlineKey = key;
+		return _outline = _outlineBuilder.Detach();
+	}
+
+	private void BuildDockPath(SKRect bar, DockSwell? swell, float slotsLeft)
+	{
 		float radius = GetCornerRadius(bar);
 		float diameter = 2f * radius;
 		float flare = MathF.Min(FlareRadius, bar.Height / 2f);
@@ -87,12 +98,6 @@ public sealed partial class TaskbarOverlayRenderer
 			path.CubicTo(bar.Right, bar.Bottom - flare + control, bar.Right + flare - control, bar.Bottom, bar.Right + flare, bar.Bottom);
 		}
 		path.Close();
-		var outline = path.Detach();
-		if (Edge == IslandSide.Top)
-			outline.Transform(SKMatrix.CreateScale(1f, -1f, bar.MidX, bar.MidY));
-		_outline?.Dispose();
-		_outlineKey = key;
-		return _outline = outline;
 	}
 
 	private void DrawBackdrop(SKCanvas canvas, SKPath outline, SKRect raisedBar, SKRect bar)
@@ -221,8 +226,11 @@ public sealed partial class TaskbarOverlayRenderer
 		switch (Edge)
 		{
 			case IslandSide.Top:
+				// Only the bottom edge of the full-width menu can refract the backdrop.
 				edge = bounds.Top;
 				bounds.Top -= radius;
+				bounds.Left -= radius;
+				bounds.Right += radius;
 				break;
 			case IslandSide.Left:
 				edge = bounds.Left;
@@ -311,9 +319,8 @@ public sealed partial class TaskbarOverlayRenderer
 		_strokePaint.StrokeCap = SKStrokeCap.Butt;
 		_strokePaint.StrokeJoin = SKStrokeJoin.Miter;
 		float inset = IsIslandStyle ? -2f : 1f;
-		// A full-width menu only has one exposed edge, including its two lower arcs.
-		float top = Edge == IslandSide.Top ? raisedBar.Bottom - GetCornerRadius(raisedBar) : raisedBar.Top - 2f;
-		float bottom = IsIslandStyle || Edge == IslandSide.Top ? raisedBar.Bottom + 2f : raisedBar.Bottom - 0.5f / dpiScale;
+		float top = raisedBar.Top - 2f;
+		float bottom = IsIslandStyle ? raisedBar.Bottom + 2f : raisedBar.Bottom - 0.5f / dpiScale;
 		using var restore = new CanvasState(canvas);
 		canvas.ClipRect(new SKRect(raisedBar.Left - FlareRadius + inset, top, raisedBar.Right + FlareRadius - inset, bottom));
 		canvas.DrawPath(outline, _strokePaint);

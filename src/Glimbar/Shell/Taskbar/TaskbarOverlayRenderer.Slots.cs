@@ -288,8 +288,7 @@ public sealed partial class TaskbarOverlayRenderer
 		_strokePaint.Color = ContrastColor.WithAlpha(42);
 		_strokePaint.StrokeWidth = 1f;
 		_strokePaint.StrokeCap = SKStrokeCap.Butt;
-		float half = Edge == IslandSide.Top ? 8f : 11f;
-		canvas.DrawLine(bounds.MidX, bounds.MidY - half, bounds.MidX, bounds.MidY + half, _strokePaint);
+		canvas.DrawLine(bounds.MidX, bounds.MidY - 11f, bounds.MidX, bounds.MidY + 11f, _strokePaint);
 	}
 
 	private void DrawMoreDots(SKCanvas canvas, SKRect bounds)

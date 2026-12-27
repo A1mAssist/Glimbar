@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Glimbar.App;
+using Glimbar.App.Features.Tray;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Graphics;
@@ -107,8 +108,8 @@ public sealed class TaskbarPreviewTests
 		Assert.Equal(edge, bitmap.GetPixel((left + right) / 2, centerY));
 		foreach (int x in new[] { 0, width - 1 })
 		{
-			Assert.Equal(255, bitmap.GetPixel(x, 0).Alpha);
-			Assert.Equal(0, bitmap.GetPixel(x, bitmap.Height - 1).Alpha);
+			Assert.Equal(edge, bitmap.GetPixel(x, 0));
+			Assert.Equal(edge, bitmap.GetPixel(x, bitmap.Height - 1));
 		}
 		Assert.Contains(layout.Items, item => item.Slot.Kind == TaskbarSlotKind.Clock);
 		Assert.Contains(layout.Items, item => item.Slot.Kind == TaskbarSlotKind.TrayMore);
@@ -146,15 +147,20 @@ public sealed class TaskbarPreviewTests
 			canvas.Clear(SKColors.Transparent);
 			renderer.DrawMenuBar(canvas, 1.25f, scene, layout);
 			Assert.InRange(bitmap.GetPixel(800, 20).Alpha, 1, renderer.Theme.Pill.Alpha - 1);
-			Assert.NotEqual(0, bitmap.GetPixel(0, 0).Alpha);
-			Assert.Equal(0, bitmap.GetPixel(0, 39).Alpha);
+			foreach (int y in new[] { 0, 39 })
+			{
+				var alpha = bitmap.GetPixel(800, y).Alpha;
+				Assert.NotEqual(0, alpha);
+				Assert.Equal(alpha, bitmap.GetPixel(0, y).Alpha);
+				Assert.Equal(alpha, bitmap.GetPixel(1599, y).Alpha);
+			}
 		}
 	}
 
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
-	public void MenuCommandsStayInPlaceAndLeaveRoomForTheActiveAppIcon(bool launchpad)
+	public void MenuBarKeepsOneMarkAndOnlyTheActiveAppName(bool launchpad)
 	{
 		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top };
 		using var tile = new SKBitmap(32, 32);
@@ -163,36 +169,33 @@ public sealed class TaskbarPreviewTests
 		var data = new TaskbarPreviewData([], new Dictionary<string, SKImage> { ["app"] = icon }, [], null, []);
 		var scene = TaskbarSurfaceHost.CreateScene(data,
 			new AppSettings { MacMenuBar = true, LaunchpadEnabled = true, LaunchpadOnTaskbar = launchpad }, DateTime.Now);
-		var island = new SKRect(289.5f, 0, 680, 128);
+		var island = new SKRect(165.5f, 0, 680, 128);
 		MenuBarLayout Layout() => renderer.BuildMenuBar(scene, 1440, MenuBarLayout.Height, island);
-		var commands = Layout().Items.Where(i => i.Bounds.Left < island.Left).ToArray();
-		Assert.Equal(launchpad ? 5 : 4, commands.Length);
-		Assert.Equal(MenuAction.Glimbar, commands[0].Action);
-		Assert.Equal(TaskbarSlotKind.Start, commands[1].Slot.Kind);
-		Assert.Equal(MenuAction.Slot, commands[1].Action);
-		Assert.Equal(launchpad, commands.Any(i => i.Slot.Kind == TaskbarSlotKind.Launchpad));
-		Assert.Equal(MenuAction.TaskView, commands[^2].Action);
-		Assert.Equal(TaskbarSlotKind.Desktop, commands[^1].Slot.Kind);
-		Assert.Equal(MenuAction.Slot, commands[^1].Action);
-		Assert.All(commands, i => Assert.Equal(32f, i.Bounds.Width));
+		var mark = Assert.Single(Layout().Items, i => i.Bounds.Left < island.Left);
+		Assert.Equal(MenuAction.Glimbar, mark.Action);
+		Assert.Equal(TaskbarSlotKind.Start, mark.Slot.Kind);
+		Assert.Equal(32f, mark.Bounds.Width);
+		var menu = TrayCoordinator.DesktopMenuItems(scene.ShowLaunchpad);
+		var actions = menu.TakeWhile(i => !i.IsSeparator).ToArray();
+		string[] names = launchpad ? ["Start", "Launchpad", "Task view", "Show desktop"] : ["Start", "Task view", "Show desktop"];
+		Assert.Equal(names.Select(name => GlimbarLocalization.Translate(name)), actions.Select(i => i.Text));
+		Assert.Equal(menu.Count, menu.Select(i => i.Id).Distinct().Count());
 		var app = new TaskbarApp("app", "A very long foreground application name", null,
 			[new TaskWindow(1, "app", "Document", true, false, false)], false);
 		scene.Apps = [app];
 		var layout = Layout();
-		Assert.Equal(commands, layout.Items.Where(i => i.Bounds.Left < island.Left && i.Slot.Kind != TaskbarSlotKind.App));
+		Assert.Equal(mark, Assert.Single(layout.Items, i => i.Bounds.Left < island.Left && i.Slot.Kind != TaskbarSlotKind.App));
 		var title = Assert.Single(layout.Items, i => i.Slot.Kind == TaskbarSlotKind.App);
+		Assert.Equal(mark.Bounds.Right, title.Bounds.Left);
 		Assert.Equal(app.Name, title.Label);
 		Assert.NotEqual(app.Name, title.Text);
 		Assert.True(title.Bounds.Right <= island.Left - 12);
 		using var bitmap = new SKBitmap(1440, (int)MenuBarLayout.Height);
 		using var canvas = new SKCanvas(bitmap);
 		renderer.DrawMenuBar(canvas, 1, scene, layout);
-		Assert.Equal(SKColors.Red, bitmap.GetPixel((int)title.Bounds.Left + 16, 16));
-		app.Name = "Glimbar";
-		var other = Assert.Single(Layout().Items, i => i.Slot.Kind == TaskbarSlotKind.App);
-		app.LaunchPath = Environment.ProcessPath;
-		var own = Assert.Single(Layout().Items, i => i.Slot.Kind == TaskbarSlotKind.App);
-		Assert.Equal(other.Bounds.Width - 25f, own.Bounds.Width);
+		Assert.DoesNotContain(SKColors.Red, bitmap.Pixels);
+		app.Name = "";
+		Assert.Equal(mark, Assert.Single(Layout().Items, i => i.Bounds.Left < island.Left));
 	}
 
 	[Theory]

@@ -98,8 +98,8 @@ public sealed class MenuBarPreviewTests
 	}
 
 	[Theory]
-	[InlineData(false, 2f, 28f)]
-	[InlineData(true, 0f, 30f)]
+	[InlineData(false, 5f, 22f)]
+	[InlineData(true, 0f, 27f)]
 	public void MenuFitsTheRestingIslandWithoutShrinkingTheOpenCard(bool notch, float top, float height)
 	{
 		var panel = new CardPanelController(IslandMetrics.Default);
@@ -111,8 +111,8 @@ public sealed class MenuBarPreviewTests
 		panel.SnapToTargets();
 		Assert.Equal(IslandMetrics.Default.IdleWidth, panel.Width);
 		Assert.Equal((top, height), (panel.TopOffset, panel.Height));
-		Assert.Equal(4f, panel.ArtworkAnchor.Y);
-		Assert.Equal(height - 8f, panel.ArtworkSize);
+		Assert.Equal(height / 2f, panel.ArtworkAnchor.Y + panel.ArtworkSize / 2f);
+		Assert.Equal(notch ? 20f : 16f, panel.ArtworkSize);
 		Assert.Equal(32f, MenuBarLayout.HeightForIsland(panel, 1f));
 		Assert.Equal(40f, MenuBarLayout.HeightForIsland(panel, 1.25f));
 		panel.SetTitleInPill(true);
@@ -134,9 +134,9 @@ public sealed class MenuBarPreviewTests
 	}
 
 	[Theory]
-	[InlineData(6f, .8f, 6f, 28f, 32f)]
-	[InlineData(6f, .64f, 11f, 28f, 32f)]
-	[InlineData(10f, 1f, 10f, 28f, 40f)]
+	[InlineData(6f, .8f, 9f, 22f, 32f)]
+	[InlineData(6f, .64f, 14f, 22f, 32f)]
+	[InlineData(10f, 1f, 10f, 22f, 37f)]
 	[InlineData(32f, 1f, 32f, 36f, 32f)]
 	public void LowerScaleCentersTheIslandAndCustomGapsCanDetachIt(
 		float gap, float scale, float top, float height, float strip)

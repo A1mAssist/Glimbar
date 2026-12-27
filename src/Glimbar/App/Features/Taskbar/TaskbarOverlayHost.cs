@@ -201,8 +201,12 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		if (hover) return;
 		Cards?.CloseMenuBarCard();
 		if (item.Action == MenuAction.Bluetooth) { TaskbarShellHost.StartApp("ms-settings:bluetooth"); return; }
-		if (item.Action == MenuAction.Glimbar) { _tray.ShowTrayMenu(); return; }
-		if (item.Action == MenuAction.TaskView) { _taskbarInput.ToggleTaskView(); return; }
+		if (item.Action == MenuAction.Glimbar)
+		{
+			if (right) _tray.ShowTrayMenu();
+			else _tray.ShowDesktopMenu(new PixelPoint { X = rect.Left, Y = rect.MidY }, _taskbarInput.ToggleTaskView);
+			return;
+		}
 		if (item.Slot.Kind is TaskbarSlotKind.Tray or TaskbarSlotKind.TrayMore)
 		{
 			_tray.InvokeMenuBarTray(item.Slot, rect, right, _taskbarFlyouts);

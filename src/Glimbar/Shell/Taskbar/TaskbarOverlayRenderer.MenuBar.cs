@@ -13,7 +13,7 @@ using SkiaSharp;
 
 namespace Glimbar.Shell.Taskbar;
 
-internal enum MenuAction { Slot, Glimbar, TaskView, Bluetooth }
+internal enum MenuAction { Slot, Glimbar, Bluetooth }
 
 internal readonly record struct MenuBarItem(TaskbarSlot Slot, SKRect Bounds, string Label,
 	string? Text = null, MenuAction Action = MenuAction.Slot, string? Date = null);
@@ -41,7 +41,7 @@ internal sealed record MenuBarLayout(SKRect Strip, List<MenuBarItem> Items)
 	}
 
 	internal const float Height = 32f;
-	private const float Inset = 2f;
+	private const float Inset = 5f;
 
 	internal static IslandMetrics? MetricsForIsland(bool notch, float gap, float relativeScale)
 	{
@@ -53,7 +53,7 @@ internal sealed record MenuBarLayout(SKRect Strip, List<MenuBarItem> Items)
 		return IslandMetrics.Default with
 		{
 			IdleHeight = height, CompactHeight = height, CompactWidth = IslandMetrics.Default.IdleWidth,
-			CompactArtSize = height - 8f, TopOffset = gap
+			CompactArtSize = height - (notch ? 7f : 6f), TopOffset = gap
 		};
 	}
 
@@ -68,11 +68,6 @@ public sealed partial class TaskbarOverlayRenderer
 {
 	private const float MenuTextInset = 8f;
 	private const float MenuInputGlyphSpacing = 16f;
-	private const float MenuAppIcon = 18f;
-
-	// Glimbar already has its mark at the leading edge, including in the settings preview.
-	private static float MenuAppLead(TaskbarApp app) =>
-		app.LaunchPath != null && string.Equals(app.LaunchPath, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) ? 0f : MenuAppIcon + 7f;
 
 	internal bool MenuNotificationsEnabled { get; set; } = true;
 
@@ -175,30 +170,18 @@ public sealed partial class TaskbarOverlayRenderer
 		if (scene.Extras.HasMusic) Right(TaskbarSlotKind.Extra, TraySlotWidth, T("Media controls"), 0);
 
 		float end = split ? Math.Min(island.Left - 12f, right - 12f) : right - 12f;
-		// Launch targets must not move when the foreground application changes.
 		const float command = 32f;
 		if (split && end - left < command && right - limit >= 48f) { left = limit; end = right - 12f; }
-		void Left(TaskbarSlotKind kind, string label, MenuAction action = MenuAction.Slot)
-		{
-			if (end - left < command) return;
-			items.Add(new(new(kind, command), SKRect.Create(left, 0, command, height), label, Action: action));
-			left += command;
-		}
-		if (end - left >= 2 * command) Left(TaskbarSlotKind.Start, "Glimbar", MenuAction.Glimbar);
-		Left(TaskbarSlotKind.Start, T("Start"));
-		if (scene.ShowLaunchpad) Left(TaskbarSlotKind.Launchpad, T("Launchpad"));
-		Left(TaskbarSlotKind.Desktop, T("Task view"), MenuAction.TaskView);
-		Left(TaskbarSlotKind.Desktop, T("Show desktop"));
-		left += 10f;
+		if (end - left < command) return new(strip, items);
+		items.Add(new(new(TaskbarSlotKind.Start, command), SKRect.Create(left, 0, command, height), "Glimbar", Action: MenuAction.Glimbar));
+		left += command;
 		float room = MathF.Floor(end - left - 2f * MenuTextInset);
 		for (int i = 0; room >= 32f && i < scene.Apps.Count; i++)
 		{
 			var app = scene.Apps[i];
-			if (!app.IsActive) continue;
-			float lead = MenuAppLead(app);
-			if (room - lead < 32f) break;
-			string title = _textShaper.Ellipsize(app.Name, _labelFont, MathF.Min(164f, room - lead));
-			float w = lead + MathF.Ceiling(MeasureText(title, _labelFont)) + 2f * MenuTextInset;
+			if (!app.IsActive || string.IsNullOrWhiteSpace(app.Name)) continue;
+			string title = _textShaper.Ellipsize(app.Name, _initialFont, MathF.Min(164f, room));
+			float w = MathF.Ceiling(MeasureText(title, _initialFont)) + 2f * MenuTextInset;
 			items.Add(new(new(TaskbarSlotKind.App, w, i, app.AppKey), SKRect.Create(left, 0, w, height), app.Name, title));
 			break;
 		}
@@ -245,8 +228,6 @@ public sealed partial class TaskbarOverlayRenderer
 		canvas.ClipRect(strip);
 		var outline = GetTaskbarPath(strip, null, 0f);
 		DrawBackdrop(canvas, outline, strip, strip);
-		DrawOutline(canvas, outline, strip, scale);
-		canvas.ClipPath(outline, antialias: true);
 		if (_menuLight.Position > 0f && _menuWidth.Position > 0f)
 		{
 			float h = Math.Min(30f, strip.Height - 6f), w = _menuWidth.Position;
@@ -258,19 +239,7 @@ public sealed partial class TaskbarOverlayRenderer
 			var slot = item.Slot;
 			if (item.Text != null)
 			{
-				var font = slot.Kind == TaskbarSlotKind.Clock ? _initialFont : _labelFont;
-				if (slot.Kind == TaskbarSlotKind.App)
-				{
-					DrawDivider(canvas, SKRect.Create(b.Left - 10f, b.Top, 10f, b.Height));
-					var app = scene.Apps[slot.Index];
-					float lead = MenuAppLead(app);
-					if (lead > 0f)
-					{
-						var icon = SKRect.Create(b.Left + MenuTextInset, b.MidY - MenuAppIcon / 2f, MenuAppIcon, MenuAppIcon);
-						DrawAppIcon(canvas, SnapIconBounds(icon), app, scene, enlarged: false, flashing: false);
-						b.Left += lead;
-					}
-				}
+				var font = slot.Kind is TaskbarSlotKind.Clock or TaskbarSlotKind.App ? _initialFont : _labelFont;
 				if (item.Date != null)
 				{
 					DrawText(canvas, item.Date, b.Left + MenuTextInset, SnapToPixel(b.MidY + _labelFont.Size * .36f, scale), _labelFont, SecondaryColor, SKTextAlign.Left);
@@ -285,14 +254,6 @@ public sealed partial class TaskbarOverlayRenderer
 				else
 					IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Island, b.MidX, b.MidY, 24f, PrimaryColor);
 			}
-			else if (item.Action == MenuAction.TaskView)
-			{
-				PrepareStatusStroke(SecondaryColor);
-				canvas.DrawRoundRect(b.MidX - 7.5f, b.MidY - 6.5f, 11f, 9f, 1.8f, 1.8f, _strokePaint);
-				canvas.DrawRoundRect(b.MidX - 4f, b.MidY - 3f, 12f, 10f, 2f, 2f, Fill(PrimaryColor));
-			}
-			else if (slot.Kind == TaskbarSlotKind.Desktop)
-				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Monitor, b.MidX, b.MidY, 19f, PrimaryColor);
 			else if (item.Action == MenuAction.Bluetooth)
 				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bluetooth, b.MidX, b.MidY, 17f, scene.Quick.BluetoothOn == true ? StatusColor : SecondaryColor);
 			else if (slot.Kind == TaskbarSlotKind.Quick)

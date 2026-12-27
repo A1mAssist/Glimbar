@@ -197,9 +197,7 @@ internal sealed class MacMenuBarWindow : Window
 			PresentFrame(_layout, scene);
 			if (_glass != null && IsVisible)
 			{
-				// Push the two upper curves outside the attached strip, as in the taskbar shader.
-				float radius = TaskbarOverlayRenderer.CornerRadiusDip * _scale;
-				_glass.UpdateShapes([GlassBackdropShape.RoundedRect(new(0, -radius, strip.Width, strip.Height), radius)]);
+				_glass.UpdateShapes([GlassBackdropShape.RoundedRect(new(0, 0, strip.Width, strip.Height), 0f)]);
 				_glassBlur = DisplayColorFilter.GlassBlurPercent;
 			}
 			_dirty = false;
@@ -238,7 +236,7 @@ internal sealed class MacMenuBarWindow : Window
 		{
 			if (item.Slot.Kind == TaskbarSlotKind.Tray) tray.Add((item.Slot.Key, ToScreen(item.Bounds)));
 			if (item.Slot.Kind == TaskbarSlotKind.TrayMore) TrayMoreBounds = ToScreen(item.Bounds);
-			if (item.Slot.Kind == TaskbarSlotKind.Start && item.Action == MenuAction.Slot) StartBounds = ToScreen(item.Bounds);
+			if (item.Slot.Kind == TaskbarSlotKind.Start) StartBounds = ToScreen(item.Bounds);
 			if (index == _targets.Children.Count) _targets.Children.Add(NewTarget());
 			var button = (Button)_targets.Children[index++];
 			button.Tag = item;
