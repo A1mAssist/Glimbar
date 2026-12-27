@@ -329,7 +329,9 @@ public sealed class TaskbarPreviewTests
 
 	[Theory]
 	[InlineData(82, 0, false, 1f)]
+	[InlineData(82, 2, false, 1f)]
 	[InlineData(7, 1, false, 1.25f)]
+	[InlineData(82, 2, false, 1.5f)]
 	[InlineData(82, 0, true, 1.5f)]
 	// A localized clock can shift the status group by one DIP (half a pixel at 150%).
 	[InlineData(82, 0, true, 1.5f, 1441)]
@@ -383,7 +385,7 @@ public sealed class TaskbarPreviewTests
 			}
 			if (targets[i].Slot.Kind == TaskbarSlotKind.Bell)
 			{
-				// Measure the left stem in DIPs before the quiet-hours Z and badge.
+				// Measure the left stem away from the dot or quiet-hours Z.
 				int y = bitmap.Height / 2;
 				int bg = bitmap.GetPixel(left, y).Red;
 				float stem = Enumerable.Range(ink[0], (int)(4 * scale))
@@ -405,7 +407,6 @@ public sealed class TaskbarPreviewTests
 		var first = renderer.BuildMenuBar(scene, 1440, 48, default);
 		scene.Now = seconds ? scene.Now.AddSeconds(27) : scene.Now.AddMinutes(27);
 		scene.Quick = scene.Quick with { BatteryPercent = 51 };
-		renderer.ToastCount = 88;
 		var second = renderer.BuildMenuBar(scene, 1440, 48, default);
 		Assert.True(second.SameTargets(first));
 		var bluetooth = Assert.Single(first.Items, i => i.Action == MenuAction.Bluetooth);
@@ -500,40 +501,63 @@ public sealed class TaskbarPreviewTests
 	}
 
 	[Theory]
-	[InlineData(true, false, true)]
-	[InlineData(true, true, false)]
-	[InlineData(false, true, true)]
-	[InlineData(false, false, false)]
-	public void NotificationCountUsesBellInkAndKeepsTheDigitsLegible(bool menu, bool light, bool fresh)
+	[InlineData("pureblack")]
+	[InlineData("purewhite")]
+	public void MenuBellMarksNewNotificationsInPlaceAndKeepsTheCountInItsLabel(string theme)
 	{
 		using var renderer = new TaskbarOverlayRenderer
 		{
-			Edge = menu ? IslandSide.Top : IslandSide.Bottom, ToastCount = 120, FreshToast = fresh,
+			Edge = IslandSide.Top, ToastCount = 2, Theme = ThemePalette.Resolve(theme, "lilac"), ReduceMotion = true
+		};
+		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
+			new AppSettings { MacMenuBar = true }, DateTime.Now);
+		var seen = renderer.BuildMenuBar(scene, 1440, MenuBarLayout.Height, default);
+		var bell = Assert.Single(seen.Items, i => i.Slot.Kind == TaskbarSlotKind.Bell);
+		Assert.Equal(28f, bell.Bounds.Width);
+		Assert.EndsWith("(2)", bell.Label);
+		using var bitmap = new SKBitmap(2880, (int)MenuBarLayout.Height * 2);
+		using var canvas = new SKCanvas(bitmap);
+		int x = (int)(bell.Bounds.MidX * 2), y = bitmap.Height / 2;
+		renderer.StepMenuBar(1, bell.Bounds, false, false, scene.Quick);
+		canvas.Clear(SKColors.Transparent);
+		renderer.DrawMenuBar(canvas, 2, scene, seen);
+		var glass = bitmap.GetPixel(x, y);
+		Assert.Equal(glass, bitmap.GetPixel(x + 11, y - 11));
+		Assert.NotEqual(glass, bitmap.GetPixel(x + 10, y - 5));
+
+		renderer.FreshToast = true;
+		renderer.ToastCount = 120;
+		var fresh = renderer.BuildMenuBar(scene, 1440, MenuBarLayout.Height, default);
+		Assert.Equal(seen.Items.Select(i => i.Bounds), fresh.Items.Select(i => i.Bounds));
+		Assert.EndsWith("(120)", Assert.Single(fresh.Items, i => i.Slot.Kind == TaskbarSlotKind.Bell).Label);
+		canvas.Clear(SKColors.Transparent);
+		renderer.DrawMenuBar(canvas, 2, scene, fresh);
+		Assert.Equal(renderer.Theme.LightSurface ? new SKColor(28, 28, 30) : SKColors.White, bitmap.GetPixel(x + 11, y - 11));
+		Assert.Equal(glass, bitmap.GetPixel(x + 10, y - 5));
+	}
+
+	[Theory]
+	[InlineData(true, true)]
+	[InlineData(false, false)]
+	public void NotificationCountUsesBellInkAndKeepsTheDigitsLegible(bool light, bool fresh)
+	{
+		using var renderer = new TaskbarOverlayRenderer
+		{
+			ToastCount = 120, FreshToast = fresh,
 			Theme = ThemePalette.Resolve(light ? "purewhite" : "pureblack", "lilac")
 		};
 		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
-			new AppSettings { MacMenuBar = menu }, DateTime.Now);
-		using var bitmap = new SKBitmap(1440, (int)(menu ? MenuBarLayout.Height : TaskbarOverlayRenderer.BarHeightDip));
+			new AppSettings(), DateTime.Now);
+		using var bitmap = new SKBitmap(1440, (int)TaskbarOverlayRenderer.BarHeightDip);
 		using var canvas = new SKCanvas(bitmap);
-		canvas.Clear(SKColors.Transparent);
-		SKRect bell;
-		if (menu)
-		{
-			var layout = renderer.BuildMenuBar(scene, bitmap.Width, bitmap.Height, default);
-			bell = Assert.Single(layout.Items, item => item.Slot.Kind == TaskbarSlotKind.Bell).Bounds;
-			renderer.DrawMenuBar(canvas, 1, scene, layout);
-		}
-		else
-		{
-			var layout = renderer.BuildArrangement(scene);
-			var slot = Assert.Single(layout.Slots, item => item.Slot.Kind == TaskbarSlotKind.Bell);
-			bell = SKRect.Create(TaskbarOverlayRenderer.GetSlotOriginX(bitmap.Width, layout, 1) + slot.X, 0, slot.Slot.Width, bitmap.Height);
-			renderer.DrawTaskbar(canvas, 1, bitmap.Width, bitmap.Height, scene, layout, layout.Width, TaskbarPointer.None);
-		}
+		var layout = renderer.BuildArrangement(scene);
+		var slot = Assert.Single(layout.Slots, item => item.Slot.Kind == TaskbarSlotKind.Bell);
+		var bell = SKRect.Create(TaskbarOverlayRenderer.GetSlotOriginX(bitmap.Width, layout, 1) + slot.X, 0, slot.Slot.Width, bitmap.Height);
+		renderer.DrawTaskbar(canvas, 1, bitmap.Width, bitmap.Height, scene, layout, layout.Width, TaskbarPointer.None);
 		var columns = Enumerable.Range((int)bell.Left, (int)bell.Width);
 		Assert.DoesNotContain(columns, x => bitmap.GetPixel(x, 0) != bitmap.GetPixel((int)bell.Left, 0) ||
 			bitmap.GetPixel(x, bitmap.Height - 1) != bitmap.GetPixel((int)bell.Left, bitmap.Height - 1));
-		int x = (int)bell.MidX + (menu ? 8 : 0), y = (int)bell.MidY - (menu ? 3 : 10);
+		int x = (int)bell.MidX, y = (int)bell.MidY - 10;
 		var digits = (from i in Enumerable.Range(x - 9, 18) from j in Enumerable.Range(y - 5, 10)
 			select bitmap.GetPixel(i, j)).ToArray();
 		Assert.All(digits, pixel => Assert.InRange(Math.Abs(pixel.Red - pixel.Blue), 0, 10));

@@ -136,7 +136,7 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 		_chromaCpu.Dispose();
 		_outline?.Dispose();
 		_outlineBuilder.Dispose();
-		_artworkClip?.Dispose();
+		_statusClip?.Dispose();
 		_volumePath?.Dispose();
 		_bellGlyphPath?.Dispose();
 		_quietGlyphPath?.Dispose();

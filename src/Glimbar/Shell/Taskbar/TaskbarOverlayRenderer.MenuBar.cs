@@ -186,9 +186,6 @@ public sealed partial class TaskbarOverlayRenderer
 		+ (ShowMenuBatteryLevel(status) ? QuickGeometry.BatteryLabelGap
 			+ MathF.Ceiling(MeasureText(status.BatteryPercent switch { < 10 => "0%", < 100 => "00%", _ => "100%" }, _secondaryFont)) : 0f);
 
-	private float MenuBellWidth() => ToastCount <= 0 ? TraySlotWidth
-		: 30f + MathF.Ceiling(NotificationBadgeWidth(ToastCount switch { < 10 => "0", < 100 => "00", _ => "99+" }));
-
 	internal MenuBarLayout BuildMenuBar(TaskbarScene scene, float width, float height, SKRect island, bool dragging = false)
 	{
 		var strip = SKRect.Create(width, height);
@@ -253,7 +250,7 @@ public sealed partial class TaskbarOverlayRenderer
 		float bluetoothWidth = MenuSettings?.MenuBarShowBluetooth != false && scene.Quick.BluetoothOn is bool on && (on || MenuBluetoothOpen)
 			? Reserve(24f) : 0f;
 		float bellWidth = MenuNotificationsEnabled && MenuSettings?.MenuBarShowNotifications != false && (ToastCount > 0 || scene.Quiet)
-			? Reserve(MenuBellWidth()) : 0f;
+			? Reserve(TraySlotWidth) : 0f;
 		if (clockWidth > 0)
 		{
 			bool zh = culture.TwoLetterISOLanguageName == "zh";
@@ -272,7 +269,8 @@ public sealed partial class TaskbarOverlayRenderer
 		// Keep the group breathing room inside the IME target so crossing it never drops hover.
 		if (inputWidth > 0) inputWidth += Reserve(8f);
 		Right(TaskbarSlotKind.Quick, centerWidth, T("Control Center"));
-		Right(TaskbarSlotKind.Bell, bellWidth, T("Notifications"));
+		string notifications = T("Notifications");
+		Right(TaskbarSlotKind.Bell, bellWidth, ToastCount > 0 ? $"{notifications} ({ToastCount})" : notifications);
 		Right(TaskbarSlotKind.Quick, batteryWidth, T("Battery"), (int)QuickPart.Battery);
 		Right(TaskbarSlotKind.Quick, volumeWidth, T("Sound"), (int)QuickPart.Volume);
 		Right(TaskbarSlotKind.Quick, bluetoothWidth, T("Bluetooth"), action: MenuAction.Bluetooth);

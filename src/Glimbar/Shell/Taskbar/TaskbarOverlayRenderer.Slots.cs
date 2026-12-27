@@ -188,23 +188,21 @@ public sealed partial class TaskbarOverlayRenderer
 				DrawInputLanguage(canvas, bounds, input, scale);
 				break;
 			case TaskbarSlotKind.Bell:
-				if (ToastCount <= 0)
+				if (Edge == IslandSide.Top || ToastCount <= 0)
 				{
 					DrawNotificationBell(canvas, bounds, scene.Quiet, scale);
 					break;
 				}
 				string label = ToastCount > 99 ? "99+" : ToastCount.ToString();
-				float width = NotificationBadgeWidth(label);
-				bool menu = Edge == IslandSide.Top;
+				float width = MathF.Max(14f, MeasureText(label, _badgeFont) + 6f);
 				// The taskbar's fixed-width slot only fits one digit beside the bell.
-				bool stacked = !menu && ToastCount > 9;
-				float x = stacked ? bounds.MidX : menu ? bounds.MidX + 8f : bounds.Right - width / 2;
-				float y = bounds.MidY - (menu ? 3f : 10f + 8f * (scale - 1f));
-				if (menu) bounds.Right -= width + 4f;
-				else bounds.Offset(stacked ? 0f : -4f, stacked ? 6f : 2f);
+				bool stacked = ToastCount > 9;
+				float x = stacked ? bounds.MidX : bounds.Right - width / 2;
+				float y = bounds.MidY - (10f + 8f * (scale - 1f));
+				bounds.Offset(stacked ? 0f : -4f, stacked ? 6f : 2f);
 				DrawNotificationBell(canvas, bounds, scene.Quiet, scale);
 				var box = SKRect.Create(x - width / 2, y - 7f, width, 14f);
-				var ink = menu ? StatusColor : PrimaryColor;
+				var ink = PrimaryColor;
 				if (FreshToast) canvas.DrawRoundRect(box, 7f, 7f, Fill(ink));
 				else
 				{
@@ -216,8 +214,6 @@ public sealed partial class TaskbarOverlayRenderer
 				break;
 		}
 	}
-
-	private float NotificationBadgeWidth(string label) => MathF.Max(14f, MeasureText(label, _badgeFont) + 6f);
 
 	// Windows 11's native ringer and quiet-hours glyphs, pre-extracted from Segoe Fluent
 	// Icons into SegoeFluentGlyphPaths so no DirectWrite call happens at runtime.
@@ -237,15 +233,24 @@ public sealed partial class TaskbarOverlayRenderer
 		SKPath? bell = _bellGlyphPath ??= SegoeFluentGlyphPaths.TryGetRinger();
 		if (bell is not null)
 		{
-			DrawBellGlyph(canvas, bell, bounds, 14f * zoom);
+			DrawBellGlyph(canvas, bell, bounds, 14f * zoom, dot: Edge == IslandSide.Top && FreshToast && ToastCount > 0);
 		}
 	}
 
-	private void DrawBellGlyph(SKCanvas canvas, SKPath glyph, SKRect bounds, float size)
+	private void DrawBellGlyph(SKCanvas canvas, SKPath glyph, SKRect bounds, float size, bool dot = false)
 	{
 		SKRect glyphBounds = glyph.Bounds;
 		float scale = size / MathF.Max(glyphBounds.Width, glyphBounds.Height);
 		canvas.Save();
+		if (dot)
+		{
+			// Leave real glass between the dot and the bell, including over the hover highlight.
+			float x = bounds.MidX + 5f, y = bounds.MidY - 5f;
+			canvas.DrawCircle(x, y, 2.25f, Fill(StatusColor));
+			_statusClip ??= new SKRoundRect();
+			_statusClip.SetOval(SKRect.Create(x - 3.5f, y - 3.5f, 7f, 7f));
+			canvas.ClipRoundRect(_statusClip, SKClipOperation.Difference, antialias: true);
+		}
 		canvas.Translate(bounds.MidX - glyphBounds.MidX * scale, bounds.MidY - glyphBounds.MidY * scale);
 		canvas.Scale(scale);
 		// Both Fluent outlines have 1.5-unit stems before scaling to the menu.

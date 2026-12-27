@@ -15,7 +15,7 @@ public sealed partial class TaskbarOverlayRenderer
 	private static readonly float[] WifiArcRadii = [3.4f, 5.8f, 8.2f];
 	private static readonly float[] MenuWifiArcRadii = [3.4f, 6.3f, 9.2f];
 	private static readonly float[] VolumeArcRadii = [4.0f, 6.6f, 9.2f];
-	private SKRoundRect? _artworkClip;
+	private SKRoundRect? _statusClip;
 	private SKPath? _volumePath;
 	private readonly VolumeGlyphTransition _volumeGlyph = new();
 	private float _volumeTargetLevel;
@@ -313,10 +313,10 @@ public sealed partial class TaskbarOverlayRenderer
 			IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Music, bounds.MidX, bounds.MidY, 14f, SecondaryColor);
 			return;
 		}
-		_artworkClip ??= new SKRoundRect();
-		_artworkClip.SetRect(bounds, 7f, 7f);
+		_statusClip ??= new SKRoundRect();
+		_statusClip.SetRect(bounds, 7f, 7f);
 		using var restore = new CanvasState(canvas);
-		canvas.ClipRoundRect(_artworkClip, SKClipOperation.Intersect, antialias: true);
+		canvas.ClipRoundRect(_statusClip, SKClipOperation.Intersect, antialias: true);
 		ImagePainter.DrawCropped(canvas, artwork, bounds, new SKSamplingOptions(SKCubicResampler.Mitchell));
 	}
 }
