@@ -290,10 +290,18 @@ internal sealed partial class IslandWindow
 			Reposition(Monitor, settings.ForMonitor(Win32NativeApi.GetMonitorDeviceName(Monitor)));
 	}
 
-	private SKRect GetCompactBounds() => IsSideDocked
-		? Renderer.GetCompactBounds(_metrics.SideCompactWidth, _metrics.SideCompactHeight, TopGap, StageWidth)
-		: Renderer.GetCompactBounds(PanelController.TitleInPill ? _metrics.CompactWidth : PanelController.CompactMetrics.CompactWidth,
-			PanelController.CompactMetrics.CompactHeight, PanelController.CompactTopGap, StageWidth);
+	private SKRect GetCompactBounds()
+	{
+		if (IsSideDocked) return Renderer.GetCompactBounds(_metrics.SideCompactWidth, _metrics.SideCompactHeight, TopGap, StageWidth);
+		var panel = PanelController;
+		float width = panel.CompactMetrics.CompactWidth;
+		if (panel.CompactOverride != null)
+		{
+			if (panel.Mode == IslandMode.Idle) width = panel.IdleWidth;
+			else if (panel.TitleInPill && panel.HasMediaSession) width = panel.CompactMediaTitleWidth;
+		}
+		return Renderer.GetCompactBounds(width, panel.CompactMetrics.CompactHeight, panel.CompactTopGap, StageWidth);
+	}
 
 	private NativeRect ToScreenRect(SKRect bounds) => new()
 	{

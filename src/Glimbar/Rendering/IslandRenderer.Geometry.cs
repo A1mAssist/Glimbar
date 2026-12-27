@@ -131,7 +131,8 @@ public sealed partial class IslandRenderer
 			return 0f;
 		}
 		float flareAmount = 1f - Math.Clamp(controller.TopOffset / MathF.Max(1f, controller.TopGap), 0f, 1f);
-		return _metrics.NotchFlare * flareAmount;
+		float closed = controller.CompactMetrics.NotchFlare;
+		return (closed + (_metrics.NotchFlare - closed) * controller.Expansion) * flareAmount;
 	}
 
 }

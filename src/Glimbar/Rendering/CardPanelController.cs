@@ -3,6 +3,8 @@ using System.Linq;
 using Glimbar.Core.Activities;
 using Glimbar.Core.Common;
 using Glimbar.Core.Integrations;
+using Glimbar.Core.Widgets;
+using Glimbar.Core.Widgets.Data;
 using Glimbar.Scene;
 using Glimbar.Core.Media.Lyrics;
 
@@ -314,9 +316,17 @@ public sealed class CardPanelController
 		}
 	}
 
-	public float IdleWidth => _idleWidthOverride ?? _metrics.IdleWidth;
+	public float IdleWidth => CompactOverride is { } housing
+		? MathF.Max(housing.IdleWidth, _idleWidthOverride.GetValueOrDefault())
+		: _idleWidthOverride ?? _metrics.IdleWidth;
 
-	public void SetIdleWidth(float width)
+	internal void SetIdleFace(string key)
+	{
+		var face = IdleFaceCatalog.ParseFaceKind(key);
+		SetIdleWidth(face == IdleFaceKind.Empty ? null : IdleFaceCatalog.GetMinWidth(face, _metrics.IdleWidth));
+	}
+
+	public void SetIdleWidth(float? width)
 	{
 		if (_idleWidthOverride != width)
 		{
@@ -330,7 +340,9 @@ public sealed class CardPanelController
 
 	public bool TitleInPill => _titleInPill;
 
-	public float CompactMediaTitleWidth => _compactMediaTitleWidth ?? _metrics.CompactTitleWidth;
+	// Keep the measurement when switching between the menu and the standard island; only the floor changes.
+	public float CompactMediaTitleWidth => Math.Clamp(_compactMediaTitleWidth ?? _metrics.CompactTitleWidth,
+		MathF.Min(CompactMetrics.CompactWidth, _metrics.CompactTitleWidth), _metrics.CompactTitleWidth);
 
 	public void SetTitleInPill(bool enabled)
 	{
@@ -344,12 +356,9 @@ public sealed class CardPanelController
 	public bool SetCompactMediaTitleWidth(float width)
 	{
 		if (!float.IsFinite(width)) return false;
-		// A titled pill never shrinks below the ordinary closed-island width; otherwise a
-		// short title would make the island look like it is collapsing as the title appears.
-		float minimum = MathF.Min(_metrics.CompactWidth, _metrics.CompactTitleWidth);
-		float clamped = Math.Clamp(width, minimum, _metrics.CompactTitleWidth);
-		if (_compactMediaTitleWidth is float current && MathF.Abs(current - clamped) < 0.01f) return false;
-		_compactMediaTitleWidth = clamped;
+		float previous = CompactMediaTitleWidth;
+		_compactMediaTitleWidth = width;
+		if (MathF.Abs(previous - CompactMediaTitleWidth) < 0.01f) return false;
 		if (Mode == IslandMode.Compact)
 		{
 			ApplyCompactBoundsTarget();
@@ -496,7 +505,15 @@ public sealed class CardPanelController
 		}
 	}
 
-	public float CornerRadius => RevealGeometry.ComputeReveal(MathF.Min(Width, Height), Expansion, _metrics.ExpandedRadius, false, CornerRoundness);
+	public float CornerRadius
+	{
+		get
+		{
+			float diameter = MathF.Min(Width, Height);
+			if (_isNotchShape && CompactOverride != null) diameter = MathF.Min(diameter, 20f);
+			return RevealGeometry.ComputeReveal(diameter, Expansion, _metrics.ExpandedRadius, false, CornerRoundness);
+		}
+	}
 
 	public float Expansion => Math.Clamp(_expandedProgressSpring.Position, 0f, 1f);
 
@@ -1067,7 +1084,10 @@ public sealed class CardPanelController
 				_compactArtRadiusSpring.SetTarget(_metrics.ExpandedArtRadius);
 				break;
 		}
-		_topOffsetSpring.SetTarget(CardPanelSpringTargets.TopOffset(mode, _isNotchShape, IsCompactClosedMode(mode) ? CompactTopGap : TopGap));
+		float gap = IsCompactClosedMode(mode) ? CompactTopGap : TopGap;
+		if (mode == IslandMode.Idle && CompactOverride is { } compact && TopGap == _metrics.TopOffset)
+			gap += (compact.CompactHeight - compact.IdleHeight) / 2f;
+		_topOffsetSpring.SetTarget(CardPanelSpringTargets.TopOffset(mode, _isNotchShape, gap));
 		_expandedProgressSpring.SetTarget(isExpanded ? 1f : 0f);
 		_slimProgressSpring.SetTarget((mode == IslandMode.Slim) ? 1f : 0f);
 		_hudProgressSpring.SetTarget((mode == IslandMode.Hud) ? 1f : 0f);
@@ -1086,8 +1106,10 @@ public sealed class CardPanelController
 
 	private SpringVector GetCompactSpringVector()
 	{
-		return CardPanelSpringTargets.Compact(CompactMetrics, _sidePlacement, HasMediaSession, PrimaryActivity,
-			_titleInPill, _compactMediaTitleWidth, _compactAgentWidth);
+		var size = CardPanelSpringTargets.Compact(CompactMetrics, _sidePlacement, HasMediaSession, PrimaryActivity,
+			_titleInPill, CompactMediaTitleWidth, _compactAgentWidth);
+		if (CompactOverride is { } housing) size.X = MathF.Max(size.X, housing.IdleWidth);
+		return size;
 	}
 
 	private void ResetCompactArtAnimators()

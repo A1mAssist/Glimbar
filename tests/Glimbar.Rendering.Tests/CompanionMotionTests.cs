@@ -43,13 +43,13 @@ public sealed class CompanionMotionTests : IDisposable
 	}
 
 	[Fact]
-	public void MenuCompanionFitsTheSlimStripAndReturnsToItsHitTarget()
+	public void MenuCompanionMatchesTheLiveCapsuleAndReturnsToItsHitTarget()
 	{
 		_panel.SetCompactMetrics(MenuBarLayout.MetricsForIsland(false, _panel.TopGap, 1f));
 		_panel.SnapToTargets();
 		var circle = Draw();
 		var main = _renderer.GetIslandBounds(_panel, _frame.Width);
-		Assert.Equal((5f, 27f, 5f), (circle.Top, circle.Bottom, circle.Left - main.Right));
+		Assert.Equal((6.5f, 39.5f, 5f), (circle.Top, circle.Bottom, circle.Left - main.Right));
 		_panel.SetOpenRequested(true);
 		Assert.True(Draw(1f / 30f).MidX < circle.MidX);
 		_panel.SetOpenRequested(false);

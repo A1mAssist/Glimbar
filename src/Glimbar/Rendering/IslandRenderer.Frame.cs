@@ -89,9 +89,12 @@ public sealed partial class IslandRenderer
 		SKPath? islandPath = _islandPaths.UpdateIslandShape(pathBounds, cornerRadius, notchFlare, Side);
 		RegisterHit(IslandHit.Body, islandBounds);
 		IslandSurface islandSurface = ResolveIslandSurface(controller);
+		// Reveal the theme from the solid camera silhouette on the existing opening spring.
+		float housing = controller.CompactOverride != null && !controller.OverlayActive ? controller.CompactOpacity : 0f;
+		if (housing >= 1f) islandSurface = IslandSurface.Black;
 		_clearSurface = islandSurface == IslandSurface.Clear;
 		bool useBlackBackdrop = islandSurface == IslandSurface.Black;
-		if (islandSurface != IslandSurface.Theme)
+		if (islandSurface != IslandSurface.Theme || housing > 0.5f)
 		{
 			_lightSurface = false;
 		}
@@ -126,14 +129,15 @@ public sealed partial class IslandRenderer
 		{
 			_painters.Media.UpdateMediaAppearance(media, artwork, mediaState);
 		}
-		bool coveredByAlbum = mediaBranch && !primaryTransition && _painters.Media.IsAlbumBackdropOpaque(mediaState, showMedia, showIdleFace);
+		bool showAlbum = mediaBranch && (controller.CompactOverride == null || expandedMedia);
+		bool coveredByAlbum = showAlbum && !primaryTransition && _painters.Media.IsAlbumBackdropOpaque(mediaState, showMedia, showIdleFace);
 		SKColor? agentKeyline = _painters.Companion.UpdateAgentKeyline(content.Agents, controller.CompanionSeparation > 0f);
 		DrawCompanion(canvas, islandBounds, controller, islandSurface, artwork, content, nowSeconds);
 		_chromaCpuTintApplied = false;
 		if (!coveredByAlbum && !_clearSurface && (!useGlass || !TryDrawLiquidGlassSurface(canvas, islandPath, pathBounds, cornerRadius, notchFlare)) &&
-			(chromaFinish is null || !TryDrawChromaSurface(canvas, islandPath, pathBounds, cornerRadius, notchFlare, chromaFinish, controller, showMedia, showIdleFace, mediaBranch)))
+			(chromaFinish is null || !TryDrawChromaSurface(canvas, islandPath, pathBounds, cornerRadius, notchFlare, chromaFinish, controller, showMedia, showIdleFace, showAlbum)))
 		{
-			_fillPaint.Color = (useBlackBackdrop ? _darkBackdrop : Theme.Pill);
+			_fillPaint.Color = housing >= 1f ? SKColors.Black : useBlackBackdrop ? _darkBackdrop : Theme.Pill;
 			if (islandPath is null)
 				DrawRoundRect(canvas, pathBounds, cornerRadius, _fillPaint);
 			else
@@ -171,7 +175,7 @@ public sealed partial class IslandRenderer
 				roundedAlbumDrawn = _painters.Media.TryDrawRoundedAlbumSnapshot(canvas, islandBounds, mediaState, cornerRadius);
 			}
 			else if (!coveredByAlbum && (stableExpandedMedia || stableCompactMedia) &&
-				!useGlass && chromaFinish is null && !_clearSurface && _painters.Media.AlbumBackgroundAmount <= 0.001f &&
+				!useGlass && chromaFinish is null && !_clearSurface && (!showAlbum || _painters.Media.AlbumBackgroundAmount <= 0.001f) &&
 				Theme.Name is "black" or "pureblack" or "purewhite" or "graphite")
 			{
 				plainClipSkipped = true;
@@ -189,6 +193,11 @@ public sealed partial class IslandRenderer
 			if (islandPath is null) RoundedClipMask.BeginLayer(canvas, pathBounds);
 			else
 				canvas.ClipPath(islandPath, SKClipOperation.Intersect, antialias: true);
+			if (housing is > 0f and < 1f)
+			{
+				_fillPaint.Color = SKColors.Black.WithAlpha((byte)(255f * housing));
+				canvas.DrawRect(SKRect.Inflate(pathBounds, notchFlare, 0f), _fillPaint);
+			}
 		}
 		int hitsBeforePanel = _hitRegions.Count;
 		if (controller.Mode == IslandMode.Expanded || controller.IsFadingOutPanel)
@@ -208,7 +217,7 @@ public sealed partial class IslandRenderer
 				{
 					_painters.Media.MediaCompositeApplied = true;
 				}
-				else if (roundedAlbumDrawn || plainClipSkipped)
+				else if (roundedAlbumDrawn || plainClipSkipped || !showAlbum)
 				{
 					_painters.Media.MediaCompositeApplied = false;
 				}
@@ -359,6 +368,8 @@ public sealed partial class IslandRenderer
 			return;
 		}
 		float edgeStrength = (useGlass ? (GetGlassEdgeStrength(islandBounds) * ((IsSideDocked() && IslandBackdrop is not null) ? 0.4f : 1f)) : 1f);
+		if (!HighContrast && Theme.Name != "pureblack" && shownPrimary is IslandActivity.None or IslandActivity.Media)
+			edgeStrength *= 1f - housing;
 		var keyline = new IslandKeyline(Theme, useGlass, _lightSurface, edgeStrength, controller.Expansion, agentKeyline);
 		_edgePaint.Color = keyline.ResolveDisplayed(content, previousPrimary, shownPrimary, primaryTransition, slotMorph,
 			IslandKeyline.NeutralWeight(hud.Kind, controller.HudProgress));

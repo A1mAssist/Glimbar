@@ -226,7 +226,6 @@ internal sealed class SettingsPreferencesCoordinator
 			window.HoverDelay = HoverDelays.FromMilliseconds(settings.HoverDelayMs);
 			_lifecycle.ApplyAccessibilitySettings(window);
 			ApplyPanelGeometry(window.PanelController, settings);
-			window.PanelController.SetIdleWidth(IdleFaceCatalog.GetMinWidth(IdleFaceCatalog.ParseFaceKind(settings.IdleShows), IslandMetrics.Default.IdleWidth));
 			window.PanelController.SetOverlayWidth(DisplayCoordinator.ComputeOverlayStripWidth(settings, window));
 			ApplyPanelAvailability(window.PanelController, settings, _demo.Mode == "agents", _demo.Mode == "proxy");
 		}
@@ -370,6 +369,7 @@ internal sealed class SettingsPreferencesCoordinator
 		controller.SetHiddenUntilHover(settings.HiddenUntilHover);
 		controller.SetShowMediaWhenHidden(settings.ShowMediaWhenHidden);
 		controller.SetTitleInPill(settings.TitleInPill);
+		controller.SetIdleFace(settings.IdleShows);
 		controller.SetCornerRoundness(RevealGeometry.NormalizePercent(settings.CornerRoundness));
 		controller.SetTopGap(settings.TopGapDip);
 		controller.AnimationSpeedMultiplier = AnimationSpeed.GetMultiplier(settings.AnimationSpeed);

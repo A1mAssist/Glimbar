@@ -506,7 +506,6 @@ internal sealed class DisplayCoordinator
 		CardPanel lastPanel = (Enum.TryParse<CardPanel>(_settings.LastPanel, out var result) ? result : CardPanel.Media);
     _settingsCoordinator.TrackActiveCardPanel(lastPanel);
 		controller.LastPanel = lastPanel;
-		controller.SetIdleWidth(IdleFaceCatalog.GetMinWidth(IdleFaceCatalog.ParseFaceKind(_settings.IdleShows), IslandMetrics.Default.IdleWidth));
 		controller.SetOverlayWidth(ComputeOverlayStripWidth(_settings, window));
 		var media = _media.Session.Snapshot;
 		controller.SetCompactMediaTitleWidth(window.Renderer.MeasureCompactMediaWidth(media, controller.CompactArtworkInset));

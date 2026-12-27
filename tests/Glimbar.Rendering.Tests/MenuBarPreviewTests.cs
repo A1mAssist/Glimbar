@@ -72,11 +72,10 @@ public sealed class MenuBarPreviewTests
 	}
 
 	[Theory]
-	[InlineData(IslandShape.Island)]
-	[InlineData(IslandShape.Notch)]
-	public void FullWidthBarAndCompactMediaUseTheSamePreviewScale(IslandShape shape)
+	[InlineData(IslandShape.Island, 46)]
+	[InlineData(IslandShape.Notch, 33)]
+	public void FullWidthBarAndCompactMediaUseTheSamePreviewScale(IslandShape shape, int height)
 	{
-		const int height = 32;
 		using var album = new SKBitmap(32, 32);
 		album.Erase(SKColors.Red);
 		using var cover = SKImage.FromBitmap(album);
@@ -93,28 +92,32 @@ public sealed class MenuBarPreviewTests
 		Assert.NotEqual(0, bitmap.GetPixel(0, height / 2).Alpha);
 		Assert.NotEqual(0, bitmap.GetPixel(bitmap.Width - 1, height / 2).Alpha);
 		Assert.Equal(0, bitmap.GetPixel(0, height).Alpha);
+		Assert.Equal(SKColors.Black, bitmap.GetPixel(512, height / 2));
+		Assert.Equal(shape == IslandShape.Notch, bitmap.GetPixel(512, 0) == SKColors.Black);
 		Assert.Contains(Enumerable.Range(360, 152).Select(x => bitmap.GetPixel(x, height / 2)),
 			color => color.Red > 180 && color.Green < 50 && color.Blue < 50);
 	}
 
 	[Theory]
-	[InlineData(false, 5f, 22f)]
-	[InlineData(true, 0f, 27f)]
-	public void MenuFitsTheRestingIslandWithoutShrinkingTheOpenCard(bool notch, float top, float height)
+	[InlineData(false, 6.5f, 33f, 46f)]
+	[InlineData(true, 0f, 32f, 33f)]
+	public void MenuFitsTheRestingIslandWithoutShrinkingTheOpenCard(bool notch, float top, float height, float strip)
 	{
 		var panel = new CardPanelController(IslandMetrics.Default);
 		panel.SetNotchShape(notch);
 		panel.SetCompactMetrics(MenuBarLayout.MetricsForIsland(notch, panel.TopGap, 1f));
 		panel.SnapToTargets();
-		Assert.Equal(height, panel.Height);
+		Assert.Equal(notch ? (185f, 32f, 0f) : (58f, 31f, 7.5f), (panel.Width, panel.Height, panel.TopOffset));
+		Assert.Equal(notch ? 10f : 15.5f, panel.CornerRadius);
+		Assert.Equal(strip, MenuBarLayout.HeightForIsland(panel, 1f));
 		panel.SetMediaSessionAvailable(true);
 		panel.SnapToTargets();
-		Assert.Equal(IslandMetrics.Default.IdleWidth, panel.Width);
+		Assert.Equal(notch ? 185f : 109f, panel.Width);
 		Assert.Equal((top, height), (panel.TopOffset, panel.Height));
 		Assert.Equal(height / 2f, panel.ArtworkAnchor.Y + panel.ArtworkSize / 2f);
-		Assert.Equal(notch ? 20f : 16f, panel.ArtworkSize);
-		Assert.Equal(32f, MenuBarLayout.HeightForIsland(panel, 1f));
-		Assert.Equal(40f, MenuBarLayout.HeightForIsland(panel, 1.25f));
+		Assert.Equal(24f, panel.ArtworkSize);
+		Assert.Equal(strip, MenuBarLayout.HeightForIsland(panel, 1f));
+		Assert.Equal(strip * 1.25f, MenuBarLayout.HeightForIsland(panel, 1.25f));
 		panel.SetTitleInPill(true);
 		panel.SetCompactMediaTitleWidth(246f);
 		panel.SnapToTargets();
@@ -123,7 +126,7 @@ public sealed class MenuBarPreviewTests
 		panel.SnapToTargets();
 		Assert.Equal((400f, 166f), (panel.Width, panel.Height));
 		Assert.Equal(notch ? 0f : 6f, panel.TopOffset);
-		Assert.Equal(32f, MenuBarLayout.HeightForIsland(panel, 1f));
+		Assert.Equal(strip, MenuBarLayout.HeightForIsland(panel, 1f));
 		panel.SetCompactMetrics(null);
 		panel.SetTitleInPill(false);
 		panel.SetOpenRequested(false);
@@ -134,9 +137,37 @@ public sealed class MenuBarPreviewTests
 	}
 
 	[Theory]
-	[InlineData(6f, .8f, 9f, 22f, 32f)]
-	[InlineData(6f, .64f, 14f, 22f, 32f)]
-	[InlineData(10f, 1f, 10f, 22f, 37f)]
+	[InlineData(false, 58f, 160f, 150f)]
+	[InlineData(true, 185f, 185f, 185f)]
+	public void CameraRespectsContentAndSwitchesLayoutsWithoutRemeasuring(bool notch, float idle, float titled, float timer)
+	{
+		var panel = new CardPanelController(IslandMetrics.Default);
+		panel.SetNotchShape(notch);
+		panel.SetTitleInPill(true);
+		panel.SetCompactMediaTitleWidth(160f);
+		panel.SetIdleFace("event");
+		panel.SetCompactMetrics(MenuBarLayout.MetricsForIsland(notch, panel.TopGap, 1f));
+		panel.SnapToTargets();
+		Assert.Equal(236f, panel.Width);
+		panel.SetIdleFace("empty");
+		panel.SnapToTargets();
+		Assert.Equal(idle, panel.Width);
+		panel.SetFocusTimerActive(true);
+		panel.SnapToTargets();
+		Assert.Equal(timer, panel.Width);
+		panel.SetFocusTimerActive(false);
+		panel.SetMediaSessionAvailable(true);
+		panel.SnapToTargets();
+		Assert.Equal(titled, panel.Width);
+		panel.SetCompactMetrics(null);
+		panel.SnapToTargets();
+		Assert.Equal(IslandMetrics.Default.CompactWidth, panel.Width);
+	}
+
+	[Theory]
+	[InlineData(6f, .8f, 6.5f, 33f, 36.8f)]
+	[InlineData(6f, .64f, 8.5f, 33f, 32f)]
+	[InlineData(10f, 1f, 10f, 33f, 49.5f)]
 	[InlineData(32f, 1f, 32f, 36f, 32f)]
 	public void LowerScaleCentersTheIslandAndCustomGapsCanDetachIt(
 		float gap, float scale, float top, float height, float strip)
@@ -148,7 +179,7 @@ public sealed class MenuBarPreviewTests
 		panel.SnapToTargets();
 		Assert.Equal(top, panel.TopOffset, 3);
 		Assert.Equal(height, panel.Height);
-		Assert.Equal(strip, MenuBarLayout.HeightForIsland(panel, scale));
+		Assert.Equal(strip, MenuBarLayout.HeightForIsland(panel, scale), 3);
 	}
 
 	[Fact]

@@ -40,26 +40,31 @@ internal sealed record MenuBarLayout(SKRect Strip, List<MenuBarItem> Items)
 	}
 
 	internal const float Height = 32f;
-	private const float Inset = 5f;
+	private const float IslandInset = 6.5f;
 
 	internal static IslandMetrics? MetricsForIsland(bool notch, float gap, float relativeScale)
 	{
-		if (!notch && gap * relativeScale >= Height) return null;
-		float height = Height - (notch ? Inset : 2f * Inset);
-		if (notch) gap = 0f;
-		else if (gap == IslandMetrics.Default.TopOffset)
-			gap = MathF.Max(Inset, (Height / relativeScale - height) / 2f);
+		// Liquid Retina XDR: the camera housing meets the bezel and keeps its width during activities.
+		if (notch) return IslandMetrics.Default with
+		{
+			IdleWidth = 185f, CompactWidth = 185f, IdleHeight = 32f, CompactHeight = 32f,
+			TopOffset = 0f, NotchFlare = 5f
+		};
+		if (gap * relativeScale >= Height) return null;
+		// PROLED XDR: the bare camera and the live capsule share the same center line.
+		const float liveHeight = 33f;
+		if (gap == IslandMetrics.Default.TopOffset)
+			gap = MathF.Max(IslandInset, (Height / relativeScale - liveHeight) / 2f);
 		return IslandMetrics.Default with
 		{
-			IdleHeight = height, CompactHeight = height, CompactWidth = IslandMetrics.Default.IdleWidth,
-			CompactArtSize = height - (notch ? 7f : 6f), TopOffset = gap
+			IdleWidth = 58f, IdleHeight = 31f, CompactWidth = 109f, CompactHeight = liveHeight, TopOffset = gap
 		};
 	}
 
 	// Reserve the resting silhouette, never the current spring height or a transient HUD.
 	internal static float HeightForIsland(CardPanelController panel, float relativeScale) =>
 		panel.CompactOverride is { } island
-			? MathF.Max(Height, (island.TopOffset + island.CompactHeight + Inset) * relativeScale)
+			? MathF.Max(Height, (island.TopOffset + island.CompactHeight + (panel.IsNotchShape ? 1f : IslandInset)) * relativeScale)
 			: Height;
 }
 

@@ -85,6 +85,7 @@ public sealed class TaskbarPreviewTests
 
 	[Theory]
 	[InlineData("black", 1280, 512, 768)]
+	[InlineData("pureblack", 1280, 512, 768)]
 	[InlineData("purewhite", 1024, 280, 780)]
 	[InlineData("purewhite", 820, 530, 728)]
 	[InlineData("black", 900, 610, 874)]
@@ -103,7 +104,8 @@ public sealed class TaskbarPreviewTests
 		renderer.DrawMenuBar(canvas, 1, scene, layout);
 		int centerY = bitmap.Height / 2;
 		var edge = bitmap.GetPixel(0, centerY);
-		Assert.Equal(renderer.Theme.Pill, edge);
+		if (theme == "black") Assert.InRange(edge.Alpha, 160, 190);
+		else Assert.Equal(renderer.Theme.Pill, edge);
 		Assert.Equal(edge, bitmap.GetPixel(width - 1, centerY));
 		Assert.Equal(edge, bitmap.GetPixel((left + right) / 2, centerY));
 		foreach (int x in new[] { 0, width - 1 })

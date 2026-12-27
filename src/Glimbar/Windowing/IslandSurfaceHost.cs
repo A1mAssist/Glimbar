@@ -567,7 +567,7 @@ internal sealed partial class IslandSurfaceHost : Border
 		panels.SetTitleInPill(settings.TitleInPill);
 		panels.SetActivityManagerEnabled(settings.ActivityManagerEnabled);
 		panels.AnimationSpeedMultiplier = AnimationSpeed.GetMultiplier(settings.AnimationSpeed);
-		panels.SetIdleWidth(IdleFaceCatalog.GetMinWidth(IdleFaceCatalog.ParseFaceKind(settings.IdleShows), IslandMetrics.Default.IdleWidth));
+		panels.SetIdleFace(settings.IdleShows);
 	}
 
 	private void OnLoaded(object sender, RoutedEventArgs args)
