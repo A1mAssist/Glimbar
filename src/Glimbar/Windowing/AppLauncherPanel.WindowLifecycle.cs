@@ -189,7 +189,7 @@ internal sealed partial class AppLauncherPanel
 			}
 			launch.TargetBounds = ComputeWindowRect();
 			launch.IsFirstShow = !_hasShown;
-			if (!WindowBackdrop.RefreshRegion(_window, launch.TargetBounds, 250, launch.OnBackdropReady))
+			if (!WindowBackdrop.RefreshRegion(_window, launch.TargetBounds, launch.OnBackdropReady))
 				launch.WaitForFrames();
 			TraceStep("reads asked");
 		}

@@ -1,3 +1,4 @@
+using System.Windows.Threading;
 using Glimbar.Core.Clipboard;
 using Glimbar.Platform.Graphics;
 using Glimbar.Windowing;
@@ -8,6 +9,54 @@ namespace Glimbar.Tests;
 
 public sealed class WindowBackdropTests
 {
+	[Fact]
+	public void ReplacingAndCancellingAFirstFrameWaitCannotRevealAnOlderPopup()
+	{
+		var dispatcher = Dispatcher.CurrentDispatcher;
+		var wait = new WindowBackdrop.FirstFrameWait();
+		int calls = 0;
+		wait.Begin(dispatcher, () => calls += 10);
+		wait.Begin(dispatcher, () => calls++);
+		wait.Complete();
+		wait.Complete();
+		wait.Begin(dispatcher, () => calls += 100);
+		wait.Cancel();
+		wait.Complete();
+		Assert.Equal(1, calls);
+	}
+
+	[Fact]
+	public void MissingGlassFrameReleasesPlacementOnceEvenWhenTheImageArrivesLater()
+	{
+		var dispatcher = Dispatcher.CurrentDispatcher;
+		var frame = new DispatcherFrame();
+		var watchdog = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
+		{
+			Interval = TimeSpan.FromSeconds(3)
+		};
+		watchdog.Tick += (_, _) => frame.Continue = false;
+		var wait = new WindowBackdrop.FirstFrameWait();
+		int calls = 0;
+		wait.Begin(dispatcher, () =>
+		{
+			calls++;
+			frame.Continue = false;
+		});
+		watchdog.Start();
+		try
+		{
+			Dispatcher.PushFrame(frame);
+			Assert.Equal(1, calls);
+			wait.Complete();
+			Assert.Equal(1, calls);
+		}
+		finally
+		{
+			watchdog.Stop();
+			wait.Cancel();
+		}
+	}
+
 	[Fact]
 	public void ColdSwipeWaitsForGlassAndResumesOnceAfterTheSpring()
 	{
