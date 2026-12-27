@@ -240,19 +240,29 @@ internal sealed partial class TrayCardView : Grid
 
 	private TextBlock Footer(GlimbarIcon icon, string text, Action action)
 	{
+		var (button, caption) = FooterRow(icon, text, Icon(GlimbarIcon.ChevronRight, 13, Theme.MutedTextBrush));
+		BindAction(button, text, action);
+		return caption;
+	}
+
+	private (Border Button, TextBlock Caption) FooterRow(GlimbarIcon icon, string text, FrameworkElement arrow, TextBlock? detail = null)
+	{
 		var row = new DockPanel { Margin = new Thickness(10, 0, 10, 0) };
 		row.Children.Add(Icon(icon, 15, Theme.SecondaryTextBrush));
-		var arrow = Icon(GlimbarIcon.ChevronRight, 13, Theme.MutedTextBrush);
 		DockPanel.SetDock(arrow, Dock.Right);
 		row.Children.Add(arrow);
 		var caption = Label(text);
 		caption.Foreground = Theme.PrimaryTextBrush;
 		caption.Margin = new Thickness(10, 0, 0, 0);
 		row.Children.Add(caption);
+		if (detail != null)
+		{
+			detail.Margin = new Thickness(4, 0, 8, 0);
+			row.Children.Add(detail);
+		}
 		var button = new Border { Height = 32, Child = row, Background = Brushes.Transparent, CornerRadius = new CornerRadius(9) };
-		BindAction(button, text, action);
 		Body.Children.Add(button);
-		return caption;
+		return (button, caption);
 	}
 
 	private void Choice(GlimbarIcon icon, string name, bool selected, Action? select, string? tip = null, string? detail = null)

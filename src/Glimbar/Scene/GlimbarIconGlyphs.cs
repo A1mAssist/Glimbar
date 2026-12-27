@@ -124,6 +124,12 @@ internal static class GlimbarIconGlyphs
 		(GlimbarIcon.InputMethod, 0xEE60, 0xEE5F),
 		(GlimbarIcon.ShieldCheck, 0xF100, 0xF0FF),
 		(GlimbarIcon.Unpin, 0xF377, 0xF376),
-		(GlimbarIcon.CloseLarge, 0xF4C7, 0xF4C6)
+		(GlimbarIcon.CloseLarge, 0xF4C7, 0xF4C6),
+		(GlimbarIcon.Hotspot, 0xEE3D, 0xEE3C),
+		(GlimbarIcon.Airplane, 0xF005, 0xF004),
+		(GlimbarIcon.Cast, 0xEB3F, 0xEB3E),
+		(GlimbarIcon.Projector, 0xF031, 0xF030),
+		(GlimbarIcon.BatterySaver, 0xEAB4, 0xEAB3),
+		(GlimbarIcon.NearbySharing, 0xF04C, 0xF04B)
 	];
 }

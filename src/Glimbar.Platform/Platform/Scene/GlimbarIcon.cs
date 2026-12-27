@@ -118,5 +118,11 @@ internal enum GlimbarIcon
 	InputMethod,
 	ShieldCheck,
 	Unpin,
-	CloseLarge
+	CloseLarge,
+	Hotspot,
+	Airplane,
+	Cast,
+	Projector,
+	BatterySaver,
+	NearbySharing
 }

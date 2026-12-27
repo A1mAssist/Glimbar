@@ -1,5 +1,7 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -158,9 +160,30 @@ public sealed class MenuBarCardTests
 			ui.Update(new TrayCardView.CenterState(true, true, false, false, new BrightnessSnapshot(true, 100), new VolumeSnapshot(.68f, false)), false);
 			ui.Networks(new WifiReading(WifiAccess.Ready, [new("Studio", 98, true, true), new("Guest", 75, false, false), new("Apartment Wi-Fi", 50, true, false)]));
 			Arrange(center);
-			Assert.Equal(3, center.List.Children.Count);
-			Assert.InRange(center.ActualHeight, 340, 565);
+			Assert.Empty(center.List.Children.Cast<UIElement>());
+			Assert.Equal("Studio", ui.Status.Text);
+			Assert.Equal(Visibility.Collapsed, center.Scroll.Visibility);
+			Assert.InRange(center.ActualHeight, 320, 365);
 			Assert.Equal(352, center.ActualWidth);
+			ui.Wifi();
+			Assert.Equal(3, center.List.Children.Count);
+			ui.More();
+			Arrange(center);
+			Assert.InRange(center.ActualHeight, 460, 550);
+			var extra = center.Body.Children.OfType<UniformGrid>().Last();
+			Assert.Equal(6, extra.Children.Count);
+			Assert.Equal(Visibility.Visible, extra.Visibility);
+			ui.Wifi();
+			ui.Networks(new WifiReading(WifiAccess.Ready, Enumerable.Range(0, 18)
+				.Select(i => new Glimbar.Core.Protocol.WifiNetwork(new string('W', 32) + i, 85, true, i == 5)).ToArray()));
+			Arrange(center);
+			Assert.Equal(Visibility.Collapsed, extra.Visibility);
+			Assert.Equal(Visibility.Visible, center.Scroll.Visibility);
+			Assert.True(center.Scroll.ScrollableHeight > 0);
+			Assert.InRange(center.ActualHeight, 500, 565);
+			Assert.Equal(352, center.ActualWidth);
+			ui.Wifi();
+			Assert.Equal(Visibility.Collapsed, center.Scroll.Visibility);
 		}
 		finally { GlimbarLocalization.SetLanguage(previous); }
 	});
@@ -289,15 +312,125 @@ public sealed class MenuBarCardTests
 		ui.Update(state with { Brightness = new BrightnessSnapshot(false, 0) }, false);
 		Assert.False(sliders[0].IsEnabled);
 		Assert.Equal((-1, 70), (brightness, volume));
+		ui.Wifi();
 		Click(view.List.Children[0]);
 		Assert.Equal("Active", network);
 		Click(view.List.Children[1]);
 		Assert.Equal("ms-availablenetworks:", settings);
+		ui.Update(state with { Wifi = false }, false);
+		ui.Networks(new WifiReading(WifiAccess.Ready, [new("Stale", 90, true, true)]));
+		Assert.Equal(TrayCardView.L("已关闭", "Off"), ui.Status.Text);
+		ui.Update(state, false);
+		Assert.Empty(ui.Status.Text);
 		int stops = 0;
 		view.Released += () => stops++;
 		view.Release();
 		Assert.Equal(1, stops);
 		Assert.False(view.Active || view.IsEnabled || view.IsHitTestVisible);
+	});
+
+	[Fact]
+	public void MoreControlsReadOnDemandAndDistinguishTogglesFromWindowsLaunchers() => RunSta(() =>
+	{
+		int dismissed = 0;
+		var reads = new List<ControlAction>();
+		var opened = new List<ControlAction>();
+		var changes = new List<(ControlAction, bool)>();
+		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.ControlCenter, new WindowIconService(), () => dismissed++);
+		view.ControlCenterControls(null, new TrayCardView.CenterSystemActions(action =>
+		{
+			reads.Add(action);
+			return Task.FromResult(action switch
+			{
+				ControlAction.MobileHotspot => new ControlActionState(false, true),
+				ControlAction.EnergySaver => new ControlActionState(true, false),
+				_ => default
+			});
+		}, (action, enable) =>
+		{
+			changes.Add((action, enable));
+			return Task.FromResult(enable ? new ControlActionState(true, true) : default);
+		}, action =>
+		{
+			opened.Add(action);
+			if (action == ControlAction.AirplaneMode) return Task.FromException<bool>(new UnauthorizedAccessException());
+			return Task.FromResult(action == ControlAction.Project);
+		}));
+		Assert.Empty(reads);
+		var extra = view.Body.Children.OfType<UniformGrid>().Last();
+		Assert.Empty(extra.Children.Cast<UIElement>());
+		var more = view.Body.Children.OfType<Border>().Last();
+		Click(more);
+		Assert.Equal(Enum.GetValues<ControlAction>(), reads.Order());
+		UIElement Button(ControlAction action) => extra.Children[reads.IndexOf(action)];
+		var hotspot = Button(ControlAction.MobileHotspot);
+		Assert.Equal(TrayCardView.L("已关闭", "Off"), AutomationProperties.GetHelpText(hotspot));
+		Click(hotspot);
+		Assert.Equal(TrayCardView.L("已开启", "On"), AutomationProperties.GetHelpText(hotspot));
+		Click(hotspot);
+		Assert.Equal(TrayCardView.L("请前往设置", "Use settings"), AutomationProperties.GetHelpText(hotspot));
+		Click(hotspot);
+		Assert.Equal(TrayCardView.L("无法打开", "Can't open"), AutomationProperties.GetHelpText(hotspot));
+		Click(Button(ControlAction.AirplaneMode));
+		Assert.Equal(TrayCardView.L("无法打开", "Can't open"), AutomationProperties.GetHelpText(Button(ControlAction.AirplaneMode)));
+		Click(Button(ControlAction.NearbySharing));
+		Click(Button(ControlAction.EnergySaver));
+		Click(Button(ControlAction.Cast));
+		Assert.Equal(0, dismissed);
+		Click(Button(ControlAction.Project));
+		Assert.Equal(1, dismissed);
+		Assert.Equal([(ControlAction.MobileHotspot, true), (ControlAction.MobileHotspot, false)], changes);
+		Assert.Equal([ControlAction.MobileHotspot, ControlAction.AirplaneMode, ControlAction.NearbySharing,
+			ControlAction.EnergySaver, ControlAction.Cast, ControlAction.Project], opened);
+	});
+
+	[Fact]
+	public void PendingControlsShowProgressAndRetryWithoutGuessingDeviceState() => RunSta(() =>
+	{
+		var reading = new TaskCompletionSource<ControlActionState>();
+		var setting = new TaskCompletionSource<ControlActionState>();
+		var requests = new List<bool>();
+		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.ControlCenter, new WindowIconService(), () => { });
+		var ui = view.ControlCenterControls(null, new TrayCardView.CenterSystemActions(
+			action => action == ControlAction.MobileHotspot ? reading.Task : Task.FromResult(default(ControlActionState)),
+			(_, enable) =>
+			{
+				requests.Add(enable);
+				return requests.Count == 1 ? setting.Task : Task.FromResult(new ControlActionState(enable, true));
+			}, _ => throw new InvalidOperationException()));
+		ui.More();
+		var hotspot = view.Body.Children.OfType<UniformGrid>().Last().Children[0];
+		Assert.False(hotspot.IsEnabled);
+		Assert.Equal(TrayCardView.L("读取中…", "Checking…"), AutomationProperties.GetHelpText(hotspot));
+		reading.SetResult(new(false, true));
+		Assert.True(hotspot.IsEnabled);
+		Click(hotspot);
+		Click(hotspot);
+		Assert.Equal([true], requests);
+		Assert.Equal(TrayCardView.L("正在开启…", "Turning on…"), AutomationProperties.GetHelpText(hotspot));
+		setting.SetResult(new(false, true));
+		Assert.Equal(TrayCardView.L("失败 · 重试", "Failed · Retry"), AutomationProperties.GetHelpText(hotspot));
+		Click(hotspot);
+		Assert.Equal([true, true], requests);
+		Assert.Equal(TrayCardView.L("已开启", "On"), AutomationProperties.GetHelpText(hotspot));
+	});
+
+	[Fact]
+	public void ControlInFlightIgnoresRepeatedClicksAndCannotDismissAReplacementCard() => RunSta(() =>
+	{
+		int launched = 0, dismissed = 0;
+		var launch = new TaskCompletionSource<bool>();
+		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.ControlCenter, new WindowIconService(), () => dismissed++);
+		var ui = view.ControlCenterControls(null, new TrayCardView.CenterSystemActions(_ => Task.FromResult(default(ControlActionState)),
+			(_, _) => throw new InvalidOperationException(), _ => { launched++; return launch.Task; }));
+		ui.More();
+		var action = view.Body.Children.OfType<UniformGrid>().Last().Children[0];
+		Click(action);
+		Click(action);
+		Assert.Equal(1, launched);
+		view.Release();
+		launch.SetResult(true);
+		Assert.Equal(0, dismissed);
 	});
 
 	[Fact]

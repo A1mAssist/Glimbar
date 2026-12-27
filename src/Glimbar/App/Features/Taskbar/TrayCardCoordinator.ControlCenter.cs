@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
@@ -40,7 +42,9 @@ internal sealed partial class TrayCardView
 		brightness.SetTargetMonitor(System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(slot.MidX, slot.MidY)).DeviceName);
 		var ui = ControlCenterControls(new CenterActions(Settings, devices.ToggleWifiPower, devices.ToggleBluetoothPower, Night, FocusMode,
 			audioService.QueueMuteToggle, brightness.QueueBrightnessChange, value => audioService.QueueVolumeChange(value / 100f, true),
-			devices.ChangeWifiConnection, () => devices.RefreshTrayWifi(force: true)));
+			devices.ChangeWifiConnection, () => devices.RefreshTrayWifi(force: true)),
+			new CenterSystemActions(ControlCenterActions.ReadAsync, ControlCenterActions.ToggleAsync,
+				action => Task.Run(() => ControlCenterActions.Open(action))));
 		var refreshWifi = WatchNetworks(devices, ui.Networks, ui.Status);
 		int cycle = 0;
 		void UpdateControls()
@@ -124,7 +128,8 @@ internal sealed partial class TrayCardView
 		return (button, WifiList(status, settings, network, scan), status);
 	}
 
-	internal (Action<CenterState, bool> Update, Action<WifiReading> Networks, TextBlock Status) ControlCenterControls(CenterActions? actions)
+	internal (Action<CenterState, bool> Update, Action<WifiReading> Networks, TextBlock Status, Action More, Action Wifi)
+		ControlCenterControls(CenterActions? actions, CenterSystemActions? system = null)
 	{
 		var header = new DockPanel();
 		var gear = Tap(L("设置", "Settings"), () => actions?.Settings("ms-settings:"));
@@ -228,8 +233,20 @@ internal sealed partial class TrayCardView
 		var speaker = new TraySpeakerGlyph(_controls, 17, Theme.PrimaryTextBrush, Theme.SecondaryTextBrush);
 		var brightness = Meter(L("亮度", "Brightness"), Icon(GlimbarIcon.Sun, 17), L("显示设置", "Display settings"), () => actions?.Settings("ms-settings:display"), actions?.SetBrightness);
 		var volume = Meter(L("音量", "Volume"), speaker, L("切换静音", "Toggle mute"), () => actions?.Mute(), actions?.SetVolume);
+		var status = Label("", 12);
+		status.TextWrapping = TextWrapping.NoWrap;
+		status.TextTrimming = TextTrimming.CharacterEllipsis;
+		status.TextAlignment = TextAlignment.Right;
+		bool wifiOff = false;
+		WifiReading? deferredNetworks = null;
 		void Update(CenterState state, bool animate)
 		{
+			if (wifiOff != (state.Wifi == false))
+			{
+				wifiOff = state.Wifi == false;
+				deferredNetworks = null;
+				status.Text = wifiOff ? L("已关闭", "Off") : "";
+			}
 			wifi(state.Wifi);
 			bluetooth(state.Bluetooth);
 			night(state.Night);
@@ -238,22 +255,63 @@ internal sealed partial class TrayCardView
 			volume((int)Math.Round(state.Volume.Level * 100), true);
 			speaker.SetMuted(state.Volume.Muted, animate);
 		}
-		var networkHeader = new DockPanel
+
+		Body.Children.Add(Separator());
+		Action? collapse = null;
+		Action Disclosure(GlimbarIcon icon, string text, FrameworkElement content, TextBlock? detail = null, Action? opened = null)
 		{
-			Margin = new Thickness(0, 8, 0, 3)
-		};
-		var fold = Tap(L("收起", "Hide"), () =>
+			var arrow = Icon(GlimbarIcon.ChevronDown, 14, Theme.MutedTextBrush);
+			var rotation = new RotateTransform();
+			arrow.RenderTransformOrigin = new Point(.5, .5);
+			arrow.RenderTransform = rotation;
+			var (button, _) = FooterRow(icon, text, arrow, detail);
+			BindAction(button, text, Toggle);
+			Body.Children.Add(content);
+			void Show(bool open)
+			{
+				content.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+				rotation.Angle = open ? 180 : 0;
+				AutomationProperties.SetHelpText(button, open ? L("收起", "Collapse") : L("展开", "Expand"));
+			}
+			void Toggle()
+			{
+				bool open = content.Visibility != Visibility.Visible;
+				collapse?.Invoke();
+				collapse = null;
+				if (!open) return;
+				Show(true);
+				collapse = () => Show(false);
+				opened?.Invoke();
+			}
+			Show(false);
+			return Toggle;
+		}
+
+		// Keep the connected name live without building a row for every nearby AP on the opening spring.
+		var updateList = WifiList(status, actions?.Settings, actions?.Network, actions?.Scan);
+		void Networks(WifiReading reading)
 		{
-			Scroll.Visibility = Scroll.IsVisible ? Visibility.Collapsed : Visibility.Visible;
+			if (!Active || wifiOff) return;
+			if (Scroll.Visibility == Visibility.Visible)
+			{
+				deferredNetworks = null;
+				updateList(reading);
+			}
+			else deferredNetworks = reading;
+			status.Text = reading.Networks.FirstOrDefault(n => n.Connected).Name ?? "";
+		}
+		var wifiList = Disclosure(GlimbarIcon.Wifi, L("Wi-Fi 网络", "Wi-Fi networks"), Scroll, status, () =>
+		{
+			if (deferredNetworks != null) Networks(deferredNetworks);
 		});
-		Scroll.IsVisibleChanged += (_, _) => ((TextBlock)fold.Child).Text = Scroll.IsVisible ? L("收起", "Hide") : L("展开", "Show");
-		DockPanel.SetDock(fold, Dock.Right);
-		networkHeader.Children.Add(fold);
-		var status = Label(L("Wi-Fi 网络", "Wi-Fi networks"), 14, true);
-		networkHeader.Children.Add(status);
-		Body.Children.Add(networkHeader);
-		Body.Children.Add(Scroll);
-		return (Update, WifiList(status, actions?.Settings, actions?.Network, actions?.Scan), status);
+		var extra = new UniformGrid { Columns = 3 };
+		Action? refresh = null;
+		var more = Disclosure(GlimbarIcon.LayoutGrid, L("更多控制", "More controls"), extra, opened: () =>
+		{
+			refresh ??= BuildExtraControls(extra, system);
+			refresh();
+		});
+		return (Update, Networks, status, more, wifiList);
 	}
 
 	private Action<WifiReading> WifiList(TextBlock status, Action<string>? settings, Action<WifiNetwork>? network, Action? scan)
