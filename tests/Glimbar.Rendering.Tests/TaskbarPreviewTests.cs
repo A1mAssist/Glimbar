@@ -267,6 +267,67 @@ public sealed class TaskbarPreviewTests
 	}
 
 	[Theory]
+	[InlineData("pureblack")]
+	[InlineData("purewhite")]
+	public void MenuTrayRemovesTheBackingAndUsesLocalInkWithoutRecoloringTheTaskbar(string theme)
+	{
+		using var tile = new SKBitmap(16, 16);
+		tile.Erase(SKColors.Green);
+		tile.Erase(SKColors.White, new SKRectI(4, 4, 12, 12));
+		using var icon = SKImage.FromBitmap(tile);
+		var settings = new AppSettings { MacMenuBar = true, TaskbarAllTrayIcons = true };
+		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(),
+			[new("chat", "Chat", icon)], null, []), settings, DateTime.Now);
+		using var menu = new TaskbarOverlayRenderer
+		{
+			Edge = IslandSide.Top, MenuSettings = settings, Theme = ThemePalette.Resolve(theme, "lilac")
+		};
+		using var bitmap = new SKBitmap(1280, (int)TaskbarOverlayRenderer.BarHeightDip);
+		using var canvas = new SKCanvas(bitmap);
+		var layout = menu.BuildMenuBar(scene, bitmap.Width, bitmap.Height, default);
+		var slot = Assert.Single(layout.Items, i => i.Slot.Kind == TaskbarSlotKind.Tray).Bounds;
+		int x = (int)slot.MidX, y = bitmap.Height / 2;
+		canvas.Clear(SKColors.Transparent);
+		menu.DrawMenuBar(canvas, 1, scene, layout);
+		Assert.Equal(menu.Theme.LightSurface ? new SKColor(28, 28, 30) : SKColors.White, bitmap.GetPixel(x, y));
+		Assert.Equal(bitmap.GetPixel(x - 10, y), bitmap.GetPixel(x - 7, y));
+
+		menu.MenuSettings = settings with { MenuBarMonochromeTray = false };
+		canvas.Clear(SKColors.Transparent);
+		menu.DrawMenuBar(canvas, 1, scene, layout);
+		Assert.Equal(SKColors.Green, bitmap.GetPixel(x - 7, y));
+		using var bar = new TaskbarOverlayRenderer { Theme = menu.Theme, SharedIconSizes = menu.IconSizes, MenuSettings = settings };
+		var slots = bar.BuildArrangement(scene);
+		var tray = Assert.Single(slots.Slots, item => item.Slot.Kind == TaskbarSlotKind.Tray);
+		bar.DrawTaskbar(canvas, 1, bitmap.Width, bitmap.Height, scene, slots, slots.Width, TaskbarPointer.None);
+		x = (int)(TaskbarOverlayRenderer.GetSlotOriginX(bitmap.Width, slots, 1) + tray.X + tray.Slot.Width / 2);
+		Assert.Equal(SKColors.Green, bitmap.GetPixel(x - 7, y));
+	}
+
+	[Fact]
+	public void TrayTemplatesPreserveTransparencyAndContrastAndCacheBySourceAndSize()
+	{
+		using var sizes = new TaskbarIconSizes();
+		using var tile = new SKBitmap(16, 16);
+		tile.Erase(SKColors.Transparent);
+		tile.Erase(SKColors.Blue, new SKRectI(1, 1, 15, 15));
+		tile.Erase(SKColors.Yellow, new SKRectI(8, 1, 15, 15));
+		using var icon = SKImage.FromBitmap(tile);
+		var mask = sizes.Fit(icon, 16, trayMask: true);
+		Assert.Same(mask, sizes.Fit(icon, 16, trayMask: true));
+		Assert.Same(icon, sizes.Fit(icon, 16));
+		Assert.Equal(24, sizes.Fit(icon, 24, trayMask: true).Width);
+		using var pixels = mask.PeekPixels();
+		Assert.Equal(0, pixels.GetPixelColor(0, 0).Alpha);
+		Assert.InRange(pixels.GetPixelColor(3, 4).Alpha, 48, 155);
+		Assert.Equal(255, pixels.GetPixelColor(12, 4).Alpha);
+		tile.Erase(SKColors.Red.WithAlpha(128));
+		using var updated = SKImage.FromBitmap(tile);
+		using var newPixels = sizes.Fit(updated, 16, trayMask: true).PeekPixels();
+		Assert.Equal(128, newPixels.GetPixelColor(0, 0).Alpha);
+	}
+
+	[Theory]
 	[InlineData(82, 0, false, 1f)]
 	[InlineData(7, 1, false, 1.25f)]
 	[InlineData(82, 0, true, 1.5f)]

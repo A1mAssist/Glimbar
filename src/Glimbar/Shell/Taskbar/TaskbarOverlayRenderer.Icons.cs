@@ -41,6 +41,13 @@ public sealed partial class TaskbarOverlayRenderer
 			// A tray icon whose bitmap could not be read leaves its slot empty.
 			return;
 		}
+		int pixels = (int)MathF.Round(bounds.Width * _renderScale);
+		if (Edge == IslandSide.Top && MenuSettings?.MenuBarMonochromeTray != false)
+		{
+			var mask = IconSizes.Fit(icon, pixels, trayMask: true);
+			canvas.DrawImage(mask, bounds, new SKSamplingOptions(SKFilterMode.Nearest), Fill(StatusColor));
+			return;
+		}
 		if (_lightSurface && ShouldTintOnLightSurface(icon))
 		{
 			if (_lightTrayPaint == null)
@@ -51,7 +58,6 @@ public sealed partial class TaskbarOverlayRenderer
 			canvas.DrawImage(icon, bounds, new SKSamplingOptions(SKCubicResampler.Mitchell), _lightTrayPaint);
 			return;
 		}
-		int pixels = (int)MathF.Round(bounds.Width * _renderScale);
 		DrawIconImage(canvas, IconSizes.Fit(icon, pixels), bounds);
 	}
 
