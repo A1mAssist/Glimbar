@@ -105,7 +105,7 @@ internal sealed partial class TaskbarShellHost
 
 	private void RefreshTaskbarWindowPlacement()
 	{
-		if (_stopped || ShellTasks == null)
+		if (NativeTaskbar || _stopped || ShellTasks == null)
 		{
 			return;
 		}
@@ -174,10 +174,12 @@ internal sealed partial class TaskbarShellHost
 
 	private long ComputeNextRefreshAt(long nowMs)
 	{
+		if (NativeTaskbar && _notificationArea == null) return long.MaxValue;
 		long nextAt = Math.Min(_nextTrayReconcileAt, _nextFullShellRefreshAt);
-		nextAt = Math.Min(nextAt, _nextWindowLivenessCheckAt);
+		if (!NativeTaskbar) nextAt = Math.Min(nextAt, _nextWindowLivenessCheckAt);
 		long trayVisibilityDue = _lastTrayVisibilityRefreshMs + (_trayVisibilityWatchAvailable ? TrayVisibilityWatchIntervalMs : TrayVisibilityFallbackIntervalMs);
 		nextAt = Math.Min(nextAt, trayVisibilityDue);
+		if (_storeBadgeReader == null) return nextAt;
 		nextAt = Math.Min(nextAt, _storeBadgeReader.NextCheckAtMs);
 		nextAt = Math.Min(nextAt, _nextIconRetryAt);
 		if (Volatile.Read(ref _badgeDirty))
@@ -199,7 +201,14 @@ internal sealed partial class TaskbarShellHost
 		}
 		_trayVisibilityWatches.AddRange(TrayIconVisibilityReader.Watch(OnTrayVisibilityChanged));
 		_trayVisibilityWatchAvailable = _trayVisibilityWatches.Count > 0;
+		_trayVisibility = TrayIconVisibilityReader.Read();
 		_lastTrayVisibilityRefreshMs = Environment.TickCount64;
+	}
+
+	private void StopTrayVisibilityWatch()
+	{
+		foreach (var watch in _trayVisibilityWatches) watch.Dispose();
+		_trayVisibilityWatches.Clear();
 	}
 
 	private void OnTrayVisibilityChanged()
@@ -216,6 +225,7 @@ internal sealed partial class TaskbarShellHost
 
 	private void RefreshTrayVisibilityIfNeeded(long nowMs)
 	{
+		if (NativeTaskbar && _notificationArea == null) return;
 		long interval = _trayVisibilityWatchAvailable ? TrayVisibilityWatchIntervalMs : TrayVisibilityFallbackIntervalMs;
 		if (!_trayVisibilityDirty && nowMs - _lastTrayVisibilityRefreshMs < interval)
 		{
@@ -228,6 +238,7 @@ internal sealed partial class TaskbarShellHost
 		{
 			_trayVisibility = snapshot;
 			_trayDirty = true;
+			if (NativeTaskbar && _notificationArea != null) FindMissingTrayIcons(_notificationArea);
 		}
 	}
 
@@ -277,7 +288,7 @@ internal sealed partial class TaskbarShellHost
 	private void RefreshShellStateCore()
 	{
 		long nowMs = Environment.TickCount64;
-		if (nowMs >= _nextWindowLivenessCheckAt)
+		if (!NativeTaskbar && nowMs >= _nextWindowLivenessCheckAt)
 		{
 			_nextWindowLivenessCheckAt = nowMs + WindowLivenessCheckIntervalMs;
 			if (RemoveClosedTaskWindows())
@@ -297,11 +308,11 @@ internal sealed partial class TaskbarShellHost
 			_trayDirty = true;
 			_reconcileTrayDue = true;
 			Volatile.Write(ref _badgeDirty, true);
-			_storeBadgeReader.RequestRefresh();
+			_storeBadgeReader?.RequestRefresh();
 		}
 		RefreshTrayVisibilityIfNeeded(nowMs);
 		ShellState previous = _state;
-		long badgeDueAt = _storeBadgeReader.NextCheckAtMs;
+		long badgeDueAt = _storeBadgeReader?.NextCheckAtMs ?? long.MaxValue;
 		bool badgeCheckDue = badgeDueAt != long.MaxValue && nowMs >= badgeDueAt;
 		bool iconRetryDue = nowMs >= _nextIconRetryAt;
 		if (iconRetryDue)
@@ -343,7 +354,7 @@ internal sealed partial class TaskbarShellHost
 			TaskbandRelay?.RefreshTaskband();
 		}
 		IReadOnlyDictionary<string, AppBadge> appBadges;
-		if (badgeCheckDue)
+		if (badgeCheckDue && _storeBadgeReader != null)
 		{
 			Volatile.Write(ref _badgeDirty, false);
 			appBadges = _storeBadgeReader.ReadBadges();
@@ -523,7 +534,7 @@ internal sealed partial class TaskbarShellHost
 		foreach (ApplicationWindow groupedWindow in tasks.GroupedWindows)
 		{
 			string key = GetAppKey(groupedWindow);
-			if (NeedsAppIcon(key) && _pinsReceived)
+			if (!NativeTaskbar && NeedsAppIcon(key) && _pinsReceived)
 			{
 				PinnedApp? pinned = FindPinnedApp(_pinnedApps, key);
 				string? iconSource = pinned?.LaunchPath ?? ResolveIconSource(groupedWindow);
@@ -648,12 +659,13 @@ internal sealed partial class TaskbarShellHost
 		List<TrayIconState> icons = new List<TrayIconState>(area.TrayIcons.Count);
 		foreach (NotifyIcon trayIcon in area.TrayIcons)
 		{
-			if (trayIcon.IsHidden || QuickSettingsIconIds.Contains(trayIcon.GUID))
+			if (trayIcon.IsHidden || QuickSettingsIconIds.Contains(trayIcon.GUID)
+				|| (NativeTaskbar && !TrayIconCache.IsUsableClick(new(trayIcon.CallbackMessage, trayIcon.Version))))
 			{
 				continue;
 			}
 			TrayEntry entry = GetTrayEntry(trayIcon);
-			TrayClickSettings.SaveClickBehavior(trayIcon, entry.Key);
+			if (!NativeTaskbar) TrayClickSettings.SaveClickBehavior(trayIcon, entry.Key);
 			bool visible = entry.Visible(_trayVisibility.VisibleKeys);
 			SKImage? liveImage = GetBitmapImage(trayIcon.Icon);
 			if (TaskbarActivator.LoopDebugEnabled && liveImage != null && entry.Diagnostic != (liveImage.Width, visible))
@@ -676,7 +688,7 @@ internal sealed partial class TaskbarShellHost
 			{
 				string executable = entry.ResolvePath(liveImage, trayProcessId);
 				artwork = ResolveTrayArtwork(liveImage, executable);
-				if (!entry.PictureSaved && !_restoredTrayIcons.ContainsKey(trayIcon))
+				if (!NativeTaskbar && !entry.PictureSaved && !_restoredTrayIcons.ContainsKey(trayIcon))
 					entry.PictureSaved = _trayIconPictures.RememberLive(entry.Key, liveImage,
 						executable.Length > 0 ? executable : HiddenTrayIconResolver.NormalizeExecutablePath(trayIcon.Path));
 			}

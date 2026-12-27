@@ -30,7 +30,7 @@ internal sealed partial class TaskbarShellHost
 			if (host is { _stopped: true } or { _suspended: true }) return;
 			try
 			{
-				var icons = host == null ? RegisteredChatIcons(app) : host._notificationArea?.TrayIcons;
+				var icons = host is null or { NativeTaskbar: true } ? RegisteredChatIcons(app) : host._notificationArea?.TrayIcons;
 				var target = FindChatTarget(app, hint, source, host?.ShellState.Windows, icons);
 				if (!TryActivateChatTarget(target))
 					AppLogger.Log($"Notifications: no unambiguous running {app} window or tray callback");

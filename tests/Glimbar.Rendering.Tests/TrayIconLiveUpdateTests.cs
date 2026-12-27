@@ -1,7 +1,10 @@
 using Glimbar.App.Features.Taskbar;
 using Glimbar.Core.Taskbar.Model;
+using Glimbar.Platform.Interop;
 using Glimbar.Shell.Taskbar;
+using ManagedShell.WindowsTasks;
 using SkiaSharp;
+using System.Windows.Threading;
 using Xunit;
 
 namespace Glimbar.Rendering.Tests;
@@ -10,6 +13,58 @@ public sealed class TrayIconLiveUpdateTests
 {
 	private const uint IconFlag = 0x2u;
 	private const uint TipFlag = 0x4u;
+
+	[Fact]
+	public async Task StandaloneMenuUsesOnlyTheSuppliedWindowAndNeverInstallsATaskband()
+	{
+		using var owner = new MessageWindow("Standalone menu test", (_, _, _) => { });
+		nint handle = owner.Start();
+		Assert.NotEqual(0, handle);
+		var services = new TaskbarShellServices();
+		var dispatcher = services.Dispatcher;
+		ApplicationWindow[] CurrentWindows() => dispatcher.Invoke(
+			() => services.Tasks!.GroupedWindows.SourceCollection.Cast<ApplicationWindow>().ToArray(),
+			DispatcherPriority.Background);
+		try
+		{
+			using (var menu = new TaskbarShellHost(16, services, nativeTaskbar: true))
+			{
+				Assert.Empty(CurrentWindows());
+				Assert.Null(services.TaskbandRelay);
+				Assert.Empty(menu.ShellState.Tray);
+				Assert.False(menu.ShellState.AllIconsLoading);
+				var shown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var cleared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				menu.ShellStateChanged += () =>
+				{
+					if (menu.ShellState.Windows.Count > 0) shown.TrySetResult();
+					else if (shown.Task.IsCompleted) cleared.TrySetResult();
+				};
+				// Treat a hidden test owner as a visible app in the collection view so
+				// this test does not have to open or focus a real application.
+				dispatcher.Invoke(() =>
+				{
+					services.Tasks!.GroupedWindows.Filter = _ => true;
+					services.SetMenuForeground(handle);
+				});
+				await shown.Task.WaitAsync(TimeSpan.FromSeconds(3));
+				var window = Assert.Single(menu.ShellState.Windows);
+				Assert.Equal(handle, window.Handle);
+				Assert.True(window.IsActive);
+
+				// The actual frame-loop input must reject windows owned by Glimbar.
+				menu.SetForegroundWindow(handle, showTray: false);
+				await cleared.Task.WaitAsync(TimeSpan.FromSeconds(3));
+				Assert.Empty(CurrentWindows());
+				dispatcher.Invoke(() => services.SetMenuForeground(handle));
+			}
+			Assert.Empty(CurrentWindows());
+		}
+		finally
+		{
+			dispatcher.BeginInvokeShutdown(DispatcherPriority.Send);
+		}
+	}
 
 	[Theory]
 	[InlineData(0u, IconFlag, true)]

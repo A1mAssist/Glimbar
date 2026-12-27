@@ -150,6 +150,7 @@ internal sealed partial class TaskbarShellHost
 			}
 			bool ownsPrimaryTray = OwnsPrimaryTrayWindow();
 			bool imported = !ownsPrimaryTray && ImportExplorerTrayIconsNow();
+			if (NativeTaskbar && _notificationArea != null) RemoveUnregisteredIcons(_notificationArea);
 			_explorerTrayRefreshAttempt = ownsPrimaryTray || imported ? 0 : Math.Min(_explorerTrayRefreshAttempt + 1, 5);
 			// A self-owned tray needs no polling; the Explorer import path still refreshes every 2 s.
 			double? nextDelaySeconds = TrayExplorerRefreshPolicy.GetNextDelaySeconds(ownsPrimaryTray, imported, _explorerTrayRefreshAttempt);
@@ -167,6 +168,24 @@ internal sealed partial class TaskbarShellHost
 		_explorerTrayRefreshTimer = null;
 	}
 
+	// With Explorer in charge, we don't receive NIM_DELETE. Validate only icons
+	// that weren't reported during this refresh (including history snapshots).
+	private void RemoveUnregisteredIcons(NotificationArea area)
+	{
+		for (int index = area.TrayIcons.Count - 1; index >= 0; index--)
+		{
+			NotifyIcon icon = area.TrayIcons[index];
+			string key = icon.GUID != Guid.Empty ? $"g:{icon.GUID:D}" : $"w:{icon.HWnd:X}:{icon.UID}";
+			if (_explorerImportSeenKeys.Contains(key)) continue;
+			var id = new NotifyIconIdentifier
+			{
+				Size = Marshal.SizeOf<NotifyIconIdentifier>(), Window = icon.HWnd, Uid = icon.UID, Guid = icon.GUID
+			};
+			if (IsWindow(icon.HWnd) && Shell_NotifyIconGetRect(in id, out _) >= 0) continue;
+			area.TrayIcons.RemoveAt(index);
+		}
+	}
+
 	private bool ImportExplorerTrayIconsNow()
 	{
 		NotificationArea? area = _notificationArea;
@@ -180,7 +199,9 @@ internal sealed partial class TaskbarShellHost
 		}
 		try
 		{
-			InvokeInstanceMethod(explorerTrayService, "Run");
+			// Run temporarily changes Explorer's AutoTray setting. A coexisting menu
+			// must only read the items Explorer currently makes available.
+			InvokeInstanceMethod(explorerTrayService, NativeTaskbar ? "GetTrayItems" : "Run");
 		}
 		catch (Exception exception)
 		{
@@ -222,6 +243,7 @@ internal sealed partial class TaskbarShellHost
 	private void StartMissingIconRecovery()
 	{
 		StopMissingIconScan();
+		if (NativeTaskbar && _notificationArea is { IsFailed: false } area) FindMissingTrayIcons(area);
 		_missingIconsAttempt = 0;
 		ScheduleMissingIconScan();
 	}
@@ -281,7 +303,7 @@ internal sealed partial class TaskbarShellHost
 				IReadOnlyList<MissedIcon> missing = HiddenTrayIconResolver.FindMissingTrayIcons(
 					liveIcons,
 					(string iconKey) => TrayIconCache.ResolveClickBehavior(clickSettings, iconKey),
-					clickSettings.ContainsKey, _trayRejections, () => generation != _trayRecoveryGeneration);
+					clickSettings.ContainsKey, _trayRejections, () => generation != _trayRecoveryGeneration, NativeTaskbar);
 				if (missing.Count > 0 && generation == _trayRecoveryGeneration)
 				{
 					PostToShellDispatcher(() =>

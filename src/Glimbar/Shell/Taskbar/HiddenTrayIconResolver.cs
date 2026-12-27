@@ -49,7 +49,8 @@ internal static class HiddenTrayIconResolver
 	private static int _legacyTrayHistoryNoticeLogged;
 
 	public static IReadOnlyList<MissedIcon> FindMissingTrayIcons(IReadOnlyList<TrayLiveIcon> liveIcons,
-		Func<string, TrayClick?> resolveClick, Func<string, bool> hasLearnedClick, RejectionLog log, Func<bool> superseded)
+		Func<string, TrayClick?> resolveClick, Func<string, bool> hasLearnedClick, RejectionLog log, Func<bool> superseded,
+		bool nativeTaskbar)
 	{
 		if (superseded()) return [];
 		using var rejections = new RejectionLog.Scan(log, AppLogger.Log, superseded);
@@ -106,7 +107,7 @@ internal static class HiddenTrayIconResolver
 				}
 				bool present = ++queryCount <= MaxIconQueries && (QueryTrayIconPresence(taskbarWindow, trayRecord, 0) ?? false);
 				bool askedToRegister = false;
-				if (!present && queryCount < MaxIconQueries && nudgedCandidates < MaxNudgedCandidates)
+				if (!nativeTaskbar && !present && queryCount < MaxIconQueries && nudgedCandidates < MaxNudgedCandidates)
 				{
 					askedToRegister = true;
 					nudgedCandidates++;
@@ -151,7 +152,7 @@ internal static class HiddenTrayIconResolver
 				}
 			}
 			bool nudgeAttempted = false;
-			if (!found && queryCount < MaxIconQueries && nudgedCandidates < MaxNudgedCandidates)
+			if (!nativeTaskbar && !found && queryCount < MaxIconQueries && nudgedCandidates < MaxNudgedCandidates)
 			{
 				nudgeAttempted = true;
 				nudgedCandidates++;
@@ -166,7 +167,7 @@ internal static class HiddenTrayIconResolver
 				LogCandidateKept(candidate);
 				missingIcons.Add(new MissedIcon(candidate, foundWindow));
 			}
-			else if (hasLearnedClick(trayRecord.Key) && SelectFallbackOwnerWindow(ownerWindows, candidate.Click.Window) is var fallbackWindow && fallbackWindow != 0)
+			else if (!nativeTaskbar && hasLearnedClick(trayRecord.Key) && SelectFallbackOwnerWindow(ownerWindows, candidate.Click.Window) is var fallbackWindow && fallbackWindow != 0)
 			{
 				LogCandidateRestoredFromSnapshot(candidate, fallbackWindow);
 				missingIcons.Add(new MissedIcon(candidate, fallbackWindow));

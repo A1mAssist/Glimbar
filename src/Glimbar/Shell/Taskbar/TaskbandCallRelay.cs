@@ -48,6 +48,8 @@ internal sealed class TaskbandCallRelay
 
 	private int _relayedCallCount;
 
+	internal bool Enabled { get; set; } = true;
+
 	private TaskbandCallRelay(WindowProc relayWndProc, nint relayWindow)
 	{
 		_relayWndProc = relayWndProc;
@@ -86,6 +88,7 @@ internal sealed class TaskbandCallRelay
 
 	public void RefreshTaskband()
 	{
+		if (!Enabled) return;
 		try
 		{
 			for (nint trayWindow = Win32NativeApi.FindWindowEx(0, 0, "Shell_TrayWnd", null); trayWindow != 0; trayWindow = Win32NativeApi.FindWindowEx(0, trayWindow, "Shell_TrayWnd", null))
@@ -141,6 +144,7 @@ internal sealed class TaskbandCallRelay
 
 	private nint RelayWndProc(nint hwnd, uint message, nint wParam, nint lParam)
 	{
+		if (!Enabled) return Win32NativeApi.DefWindowProc(hwnd, message, wParam, lParam);
 		try
 		{
 			if (message == _taskbarCreatedMessage)

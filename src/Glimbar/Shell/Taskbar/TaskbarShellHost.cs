@@ -38,6 +38,7 @@ internal sealed partial class TaskbarShellHost : IDisposable
 	private DispatcherTimer? _trayStartTimer;
 	private (SKRectI Rect, IslandSide Edge)? _trayPlacement;
 	private bool _suspended;
+	private (nint Window, bool ShowTray) _lastMenuInput;
 
 	private static readonly string WindowsDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
 	private static readonly Dictionary<string, string> TrayLaunchOverrides = new(StringComparer.OrdinalIgnoreCase)
@@ -78,7 +79,7 @@ internal sealed partial class TaskbarShellHost : IDisposable
 
 	private DispatcherTimer? _refreshTimer;
 	private IReadOnlyList<PinnedApp>? _publishedPins;
-	private TrayIconVisibilitySnapshot _trayVisibility = TrayIconVisibilityReader.Read();
+	private TrayIconVisibilitySnapshot _trayVisibility = new(new HashSet<string>(), new Dictionary<string, int>());
 	private long _lastTrayVisibilityRefreshMs = Environment.TickCount64;
 	private readonly List<RegistryWatch> _trayVisibilityWatches = new();
 	private volatile bool _trayVisibilityDirty;
@@ -89,7 +90,7 @@ internal sealed partial class TaskbarShellHost : IDisposable
 	private static readonly bool TraceActiveWindow = Environment.GetEnvironmentVariable("GLIMBAR_TEST_RING_INJECTED") == "1";
 	private nint _lastLoggedActiveWindow;
 	private static readonly IReadOnlyDictionary<nint, SKImage> EmptyWindowBadges = new Dictionary<nint, SKImage>();
-	private readonly StoreBadgeReader _storeBadgeReader = new StoreBadgeReader();
+	private readonly StoreBadgeReader? _storeBadgeReader;
 	private bool _loggedOverlayIcons;
 	private readonly HashSet<(string? Path, int Width, int Height)> _loggedTraySizes = new();
 	private const int MaxTraySizeLogs = 60;
@@ -126,14 +127,48 @@ internal sealed partial class TaskbarShellHost : IDisposable
 	public event Action? ShellStateChanged;
 	public event Action<string>? TrayAppLaunchRequested;
 	public ShellState ShellState => _state;
+	internal bool NativeTaskbar { get; }
 
-	public TaskbarShellHost(int iconSize, TaskbarShellServices services)
+	public TaskbarShellHost(int iconSize, TaskbarShellServices services, bool nativeTaskbar = false)
 	{
 		_iconSize = iconSize;
 		_services = services;
 		_dispatcher = services.Dispatcher;
-		_storeBadgeReader.Changed += OnStoreBadgesChanged;
-		_dispatcher.BeginInvoke(new Action(ScheduleShellInitialization));
+		NativeTaskbar = nativeTaskbar;
+		if (nativeTaskbar)
+		{
+			_pinsReceived = true;
+			PostToShellDispatcher(InitializeShellIntegration);
+		}
+		else
+		{
+			_storeBadgeReader = new StoreBadgeReader();
+			_storeBadgeReader.Changed += OnStoreBadgesChanged;
+			PostToShellDispatcher(ScheduleShellInitialization);
+		}
+	}
+
+	// The frame loop already tracks focus. Publish only transitions, never a second
+	// task-window enumeration or foreground polling loop for a standalone menu.
+	internal void SetForegroundWindow(nint hwnd, bool showTray)
+	{
+		if (!NativeTaskbar || _lastMenuInput == (hwnd, showTray)) return;
+		if (hwnd != _lastMenuInput.Window) QueueMenuForeground(hwnd);
+		if (showTray != _lastMenuInput.ShowTray)
+			PostToShellDispatcher(showTray ? StartMenuTray : StopMenuTray);
+		_lastMenuInput = (hwnd, showTray);
+	}
+
+	private void QueueMenuForeground(nint hwnd)
+	{
+		PostToShellDispatcher(() =>
+		{
+			if (_stopped) return;
+			// The foreground slot also exposes window actions. Never offer them for
+			// Explorer's desktop, system surfaces, or Glimbar's own popup windows.
+			bool app = hwnd != 0 && !IsOwnWindow(hwnd) && !TaskbarDesktopMinimizer.IsDesktopShellWindow(hwnd);
+			_services.SetMenuForeground(app ? hwnd : 0);
+		});
 	}
 
 	private Tasks? ShellTasks => _services.Tasks;
@@ -157,14 +192,14 @@ internal sealed partial class TaskbarShellHost : IDisposable
 		}
 		try
 		{
-			_services.InitializeShellIntegration().GroupedWindows.CollectionChanged += OnTaskbarCollectionChanged;
+			_services.InitializeShellIntegration(NativeTaskbar).GroupedWindows.CollectionChanged += OnTaskbarCollectionChanged;
 			// Tasks enumerated the windows that were already open while it started, before its
 			// collection could be watched. The refresh that ran ahead of Tasks saw none of them
 			// and cleared the window flag, so read the window list again now that it exists.
 			_windowsDirty = true;
 			UpdateSubscriptions();
 			RefreshTaskbarWindowPlacement();
-			StartTrayVisibilityWatch();
+			if (!NativeTaskbar) StartTrayVisibilityWatch();
 			RefreshShellState();
 		}
 		catch (Exception exception)
@@ -172,7 +207,7 @@ internal sealed partial class TaskbarShellHost : IDisposable
 			AppLogger.Log("Taskbar: ManagedShell would not start: " + exception);
 			return;
 		}
-		ScheduleNotificationAreaStart();
+		if (!NativeTaskbar) ScheduleNotificationAreaStart();
 	}
 
 	private void PostToShellDispatcher(Action callback, DispatcherPriority priority = DispatcherPriority.Normal)
@@ -214,8 +249,11 @@ internal sealed partial class TaskbarShellHost : IDisposable
 	{
 		_stopped = true;
 		StopNetworkIconWorker();
-		_storeBadgeReader.Changed -= OnStoreBadgesChanged;
-		_storeBadgeReader.Dispose();
+		if (_storeBadgeReader != null)
+		{
+			_storeBadgeReader.Changed -= OnStoreBadgesChanged;
+			_storeBadgeReader.Dispose();
+		}
 		StopRefreshTimer();
 		_refreshTimer = null;
 		_trayStartTimer?.Stop();
@@ -223,11 +261,7 @@ internal sealed partial class TaskbarShellHost : IDisposable
 		StopTrayCheck();
 		StopMissingIconScan();
 		StopExplorerTrayRefresh();
-		foreach (RegistryWatch watch in _trayVisibilityWatches)
-		{
-			watch.Dispose();
-		}
-		_trayVisibilityWatches.Clear();
+		StopTrayVisibilityWatch();
 		if (ShellTasks != null)
 		{
 			ShellTasks.GroupedWindows.CollectionChanged -= OnTaskbarCollectionChanged;
@@ -249,5 +283,6 @@ internal sealed partial class TaskbarShellHost : IDisposable
 		_restoredTrayIcons.Clear();
 		_explorerTraySnapshots.Clear();
 		_explorerImportSeenKeys.Clear();
+		_services.ReleaseShellIntegration(NativeTaskbar);
 	}
 }

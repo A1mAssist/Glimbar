@@ -82,7 +82,7 @@ internal sealed partial class TaskbarShellHost
 			{
 				if (notifyIcon.CallbackMessage == 0)
 				{
-					if (!isDown)
+					if (!NativeTaskbar && !isDown)
 					{
 						RetryTrayClick(notifyIcon, button, iconBounds);
 					}
@@ -290,6 +290,7 @@ internal sealed partial class TaskbarShellHost
 
 	private void RequestTrayReregistration(NotifyIcon icon, bool retry)
 	{
+		if (NativeTaskbar) return;
 		nint hWnd = icon.HWnd;
 		if (!_trayReregisterTimes.TryGetValue(hWnd, out var lastRequest) || (retry && !(DateTime.UtcNow - lastRequest < TrayReregisterInterval)))
 		{

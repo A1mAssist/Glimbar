@@ -35,6 +35,33 @@ internal sealed partial class TaskbarShellHost
 
 	private void RecordTrayAnnouncement() => _services.RecordTrayAnnouncement();
 
+	private void StartMenuTray()
+	{
+		if (_stopped || _notificationArea != null) return;
+		StartTrayVisibilityWatch();
+		StartNotificationArea();
+	}
+
+	private void StopMenuTray()
+	{
+		if (_stopped) return;
+		StopMissingIconScan();
+		StopExplorerTrayRefresh();
+		StopTrayVisibilityWatch();
+		if (_notificationArea != null)
+		{
+			_notificationArea.TrayIcons.CollectionChanged -= OnTaskbarCollectionChanged;
+			_notificationArea = null;
+			UpdateSubscriptions();
+		}
+		_explorerTrayService = null;
+		_restoredTrayIcons.Clear();
+		_explorerTraySnapshots.Clear();
+		_explorerImportSeenKeys.Clear();
+		_trayDirty = true;
+		RefreshShellState();
+	}
+
 	private void ScheduleNotificationAreaStart()
 	{
 		if (_stopped || _notificationArea != null || _trayStartTimer != null)
@@ -72,14 +99,14 @@ internal sealed partial class TaskbarShellHost
 			_explorerTraySnapshots.Clear();
 			_explorerImportSeenKeys.Clear();
 			_explorerTrayService = null;
-			_trayService = new TrayService();
+			_trayService = NativeTaskbar ? null : new TrayService();
 			_notificationArea = new NotificationArea(Array.Empty<string>(), _trayService, new ExplorerTrayService())
 			{
 				TrayIcons = new ObservableCollection<NotifyIcon>()
 			};
-			_appBarManager = new AppBarManager(new ExplorerHelper(_notificationArea));
+			if (!NativeTaskbar) _appBarManager = new AppBarManager(new ExplorerHelper(_notificationArea));
 			InitializeNotificationArea(_notificationArea);
-			RecordTrayAnnouncement();
+			if (!NativeTaskbar) RecordTrayAnnouncement();
 			if (_notificationArea.IsFailed)
 			{
 				AppLogger.Log("Taskbar: the notification area could not start; tray icons will not show");
@@ -91,7 +118,7 @@ internal sealed partial class TaskbarShellHost
 				ApplyTrayPlacement(placement.Rect, placement.Edge);
 			}
 			RefreshShellState();
-			StartTrayChecks();
+			if (!NativeTaskbar) StartTrayChecks();
 			StartMissingIconRecovery();
 			StartExplorerTrayRefresh();
 		}
@@ -146,6 +173,10 @@ internal sealed partial class TaskbarShellHost
 				};
 				InvokeInstanceMethod(explorerTrayService, "SetSystrayCallback", receiveExplorerTrayIcon);
 			}
+
+			// A standalone menu is a reader. Only a replacement taskbar can publish a
+			// Shell_TrayWnd or tell applications that the taskbar was recreated.
+			if (NativeTaskbar) return;
 
 			if (_trayService != null)
 			{
@@ -334,7 +365,7 @@ internal sealed partial class TaskbarShellHost
 				_notificationArea.TrayIcons.CollectionChanged -= OnTaskbarCollectionChanged;
 			}
 			ClearSubscriptions();
-			if (_notificationArea != null)
+			if (!NativeTaskbar && _notificationArea != null)
 			{
 				AppLogger.Log($"Taskbar: tray paused; {TaskbarMessageWindow.NotifyTaskbarWindows(GetTrayWindowHandles())} apps told to show their icons in Windows' tray");
 			}
@@ -360,12 +391,15 @@ internal sealed partial class TaskbarShellHost
 				UpdateSubscriptions();
 				if (_notificationArea == null)
 				{
-					ScheduleNotificationAreaStart();
+					if (!NativeTaskbar) ScheduleNotificationAreaStart();
 				}
 				else
 				{
-					InvokeTrayServiceCommand("Resume");
-					AppLogger.Log($"Taskbar: tray back; {TaskbarMessageWindow.BroadcastTaskbarCreated()} windows told");
+					if (!NativeTaskbar)
+					{
+						InvokeTrayServiceCommand("Resume");
+						AppLogger.Log($"Taskbar: tray back; {TaskbarMessageWindow.BroadcastTaskbarCreated()} windows told");
+					}
 					StartMissingIconRecovery();
 					StartExplorerTrayRefresh();
 				}
@@ -601,6 +635,7 @@ internal sealed partial class TaskbarShellHost
 
 	private void ReleaseNotificationArea(NotificationArea area)
 	{
+		if (NativeTaskbar) return;
 		InvokeTrayServiceCommand("Suspend");
 		int notifiedCount = TaskbarMessageWindow.NotifyTaskbarWindows(GetTrayWindowHandles());
 		try

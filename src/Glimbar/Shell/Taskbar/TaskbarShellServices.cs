@@ -1,6 +1,8 @@
 using System;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
@@ -17,6 +19,7 @@ internal sealed class TaskbarShellServices
 	private readonly object _dispatcherLock = new object();
 	private readonly object _announcementLock = new object();
 	private Dispatcher? _dispatcher;
+	private TasksService? _taskSource;
 	private Tasks? _tasks;
 	private TaskbandCallRelay? _taskbandRelay;
 	private TaskbarMinimizeAnimationHook? _minimizeAnimationHook;
@@ -60,18 +63,16 @@ internal sealed class TaskbarShellServices
 
 	internal TaskbandCallRelay? TaskbandRelay => _taskbandRelay;
 
-	internal Tasks InitializeShellIntegration()
+	internal Tasks InitializeShellIntegration(bool nativeTaskbar)
 	{
-		if (_tasks == null)
-		{
-			Tasks tasks = new Tasks(new TasksService());
-			tasks.Initialize();
-			_tasks = tasks;
-		}
-		if (_taskbandRelay == null)
-		{
-			_taskbandRelay = TaskbandCallRelay.Create();
-		}
+		// TasksService registers a WPF dependency property in its constructor. Reuse it
+		// across mode changes, but never install its shell hooks for the menu alone.
+		_tasks ??= new Tasks(_taskSource ??= new TasksService());
+		if (nativeTaskbar) return _tasks;
+
+		_tasks.Initialize();
+		_taskbandRelay ??= TaskbandCallRelay.Create();
+		if (_taskbandRelay != null) _taskbandRelay.Enabled = true;
 		if (_minimizeAnimationHook == null)
 		{
 			_minimizeAnimationHook = new TaskbarMinimizeAnimationHook(MinimizePlacement);
@@ -82,6 +83,32 @@ internal sealed class TaskbarShellServices
 		}
 		_taskbandRelay?.RefreshTaskband();
 		return _tasks;
+	}
+
+	internal void SetMenuForeground(nint hwnd)
+	{
+		if (_tasks?.GroupedWindows.SourceCollection is not ObservableCollection<ApplicationWindow> windows) return;
+		windows.Clear();
+		if (hwnd != 0)
+			windows.Add(new ApplicationWindow(_taskSource!, hwnd) { State = ApplicationWindow.WindowState.Active });
+	}
+
+	internal void ReleaseShellIntegration(bool nativeTaskbar)
+	{
+		if (nativeTaskbar)
+		{
+			SetMenuForeground(0);
+			return;
+		}
+		if (_taskbandRelay != null) _taskbandRelay.Enabled = false;
+		_minimizeAnimationHook?.Dispose();
+		_minimizeAnimationHook = null;
+		_tasks?.Dispose();
+		// ManagedShell 0.0.374 unhooks both callbacks on Dispose, but leaves their
+		// handles nonzero. Initialize would silently skip them when the Dock returns.
+		const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+		typeof(TasksService).GetField("cloakEventHook", flags)?.SetValue(null, nint.Zero);
+		typeof(TasksService).GetField("moveEventHook", flags)?.SetValue(null, nint.Zero);
 	}
 
 	internal void RefreshTaskband() => _taskbandRelay?.RefreshTaskband();
