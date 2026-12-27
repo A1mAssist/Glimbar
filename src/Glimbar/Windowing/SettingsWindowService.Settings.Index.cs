@@ -42,6 +42,9 @@ internal sealed partial class SettingsWindowService
 		List<SearchEntry>? combined = null;
 		foreach (var (page, text) in labels)
 		{
+			// These controls have different labels or disappear altogether in menu bar mode.
+			if (text.Title == Labels.MenuTrayAll.Title || text.Title == Labels.ShowEveryTrayIcon.Title ||
+				text.Title == Labels.SystemPanelStyle.Title) continue;
 			string title = GlimbarLocalization.Translate(text.Title);
 			if (!known.Add((owner(page), title))) continue;
 			combined ??= [.. index];
@@ -181,6 +184,7 @@ internal sealed partial class SettingsWindowService
 		page = "MenuBarIcons";
 		Add(Labels.MenuTray);
 		Add(Labels.MenuMonoTray, Actions("Mono", "单色", "彩色图标"), fallback: Labels.MenuTray);
+		Add(Labels.MenuTrayLimit, Actions("Pin tray icons", "固定图标", "托盘数量", "折叠"), fallback: Labels.MenuTray);
 		if (settings.MacMenuBar) AddSharedStatus(Labels.MenuTray);
 		Add(Labels.MenuNetwork, "Wi-Fi");
 		Add(Labels.MenuBluetooth);
@@ -419,7 +423,8 @@ internal sealed partial class SettingsWindowService
 
 		void AddSharedStatus(SettingText? tray)
 		{
-			Add(Labels.ShowEveryTrayIcon, fallback: tray);
+			if (tray == null) Add(Labels.ShowEveryTrayIcon);
+			else Add(Labels.MenuTrayAll, Actions(Labels.ShowEveryTrayIcon.Title), fallback: tray);
 			Add(Labels.ChooseWhichIconsShow, fallback: tray);
 			Add(Labels.KeyboardLanguage, Actions("IME", "输入法"));
 			Add(Labels.TaskbarMediaControls);

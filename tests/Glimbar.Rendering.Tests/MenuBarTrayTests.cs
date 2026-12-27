@@ -1,6 +1,7 @@
 using Glimbar.App;
 using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Features.Tray;
+using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
 using Glimbar.Shell.Taskbar;
@@ -49,6 +50,40 @@ public sealed class MenuBarTrayTests
 		Assert.Equal([Visible[0], Visible[1], ("music", More), ("extra", More)], published);
 		Assert.Same(Visible, TrayCoordinator.TrayPlacementsWithOverflow([tray[0], tray[2]], Visible, More));
 		Assert.Null(TrayCoordinator.HitTrayIcon(Visible, new PixelPoint { X = More.MidX, Y = More.MidY }));
+	}
+
+	[Fact]
+	public void LimitFoldsWithoutErasingPinsAndMakesRoomAtTheEndForANewPin()
+	{
+		var data = new TaskbarPreviewData([], new Dictionary<string, SKImage>(),
+			[new("chat", "Chat", null), new("mail", "Mail", null), new("music", "Music", null)], null, []);
+		var settings = new AppSettings { MacMenuBar = true, MenuBarTrayLimit = 2 };
+		var scene = TaskbarSurfaceHost.CreateScene(data, settings, DateTime.Now);
+		using var renderer = new TaskbarOverlayRenderer { MenuSettings = settings };
+		MenuBarLayout Layout() => renderer.BuildMenuBar(scene, 1440, 46, default);
+		string[] Pins(MenuBarLayout bar) => [.. bar.Items.Where(i => i.Slot.Kind == TaskbarSlotKind.Tray).Select(i => i.Slot.Key)];
+		var limited = Layout();
+		Assert.Equal(["chat", "mail"], Pins(limited));
+		Assert.All(scene.Tray, icon => Assert.True(icon.Shown));
+		Assert.Single(limited.Items, i => i.Slot.Kind == TaskbarSlotKind.TrayMore);
+		Assert.Equal("music", limited.FirstFolded);
+		TaskbarTrayDrop End(string id, bool fromFlyout) => TaskbarLayoutCoordinator.MenuBarTrayDrop(Strip, More, Visible,
+			id, new PixelPoint { X = -330, Y = -30 }, fromFlyout, limited.TrayCapacity, limited.FirstFolded);
+		Assert.Equal("music", End("chat", false).BeforeKey);
+		var insert = End("music", true);
+		var order = TaskbarIconOrder.MoveBefore([], Pins(limited).Append("music").ToArray(), "music", insert.BeforeKey);
+		scene.Tray = TaskbarLayoutCoordinator.ArrangeTrayIcons(scene.Tray, true, order, settings.TaskbarTrayVisibility);
+		Assert.Equal(["chat", "music"], Pins(Layout()));
+
+		renderer.MenuSettings = settings with { MenuBarTrayLimit = 0 };
+		var folded = Layout();
+		Assert.Empty(Pins(folded));
+		Assert.Single(folded.Items, i => i.Slot.Kind == TaskbarSlotKind.TrayMore);
+		Assert.Equal(TaskbarTrayDrop.None, TaskbarLayoutCoordinator.MenuBarTrayDrop(Strip, More, [], "music",
+			new PixelPoint { X = More.MidX, Y = More.MidY }, true, folded.TrayCapacity));
+		renderer.MenuSettings = settings with { MenuBarTrayLimit = -1 };
+		Assert.Equal(["chat", "music", "mail"], Pins(Layout()));
+		Assert.DoesNotContain(Layout().Items, i => i.Slot.Kind == TaskbarSlotKind.TrayMore);
 	}
 
 	[Fact]

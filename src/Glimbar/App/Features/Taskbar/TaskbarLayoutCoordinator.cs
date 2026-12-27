@@ -189,13 +189,15 @@ internal sealed class TaskbarLayoutCoordinator
 
 	private TaskbarTrayDrop FindTrayDrop(TaskbarOverlayController bar, string id, PixelPoint point, bool fromFlyout = false) =>
 		_taskbarOverlays.MacMenuBar is { } menu
-			? MenuBarTrayDrop(menu.TrayHostBounds, menu.TrayMoreBounds, menu.TrayIconPlacements, id, point, fromFlyout)
+			? MenuBarTrayDrop(menu.TrayHostBounds, menu.TrayMoreBounds, menu.TrayIconPlacements, id, point, fromFlyout,
+				menu.TrayCapacity, menu.FirstFolded)
 			: bar.FindTrayDrop(point, allowHide: true, excludeKey: id);
 
 	internal static TaskbarTrayDrop MenuBarTrayDrop(SKRectI strip, SKRectI? more,
-		IReadOnlyList<(string Id, SKRectI Bounds)> visible, string id, PixelPoint point, bool fromFlyout = false)
+		IReadOnlyList<(string Id, SKRectI Bounds)> visible, string id, PixelPoint point, bool fromFlyout = false,
+		int capacity = int.MaxValue, string? firstFolded = null)
 	{
-		if (!strip.Contains(point.X, point.Y)) return TaskbarTrayDrop.None;
+		if (!strip.Contains(point.X, point.Y) || (fromFlyout && capacity == 0)) return TaskbarTrayDrop.None;
 		if (more is { } arrow && arrow.Contains(point.X, point.Y))
 		{
 			// The arrow is also the only way back when every icon is folded.
@@ -209,7 +211,8 @@ internal sealed class TaskbarLayoutCoordinator
 		foreach (var item in visible)
 			if (item.Id != id && point.X < item.Bounds.MidX)
 				return new TaskbarTrayDrop(TaskbarTrayDropZone.Bar, item.Id);
-		return new TaskbarTrayDrop(TaskbarTrayDropZone.Bar);
+		// The end of the visible strip isn't the end of the saved order. Make room for a new pin.
+		return new TaskbarTrayDrop(TaskbarTrayDropZone.Bar, fromFlyout && visible.Count >= capacity ? visible[^1].Id : firstFolded);
 	}
 
 	private void PreviewTrayDrop(TaskbarOverlayController bar, string? id, PixelPoint point, bool fromFlyout = false)

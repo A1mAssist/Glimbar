@@ -21,7 +21,7 @@ public sealed class SettingsTransferTests
 			TaskbarPanelStyle = "windows",
 			MacMenuBar = true, MenuBarGlassTone = "dark", MenuBarBatteryPercent = "always", MenuBarShowAppName = false,
 			MenuBarCoexistence = "custom", MenuBarShowTray = false, MenuBarShowClock = false, MenuBarShowNotifications = false,
-			MenuBarMonochromeTray = false,
+			MenuBarMonochromeTray = false, MenuBarTrayLimit = 0,
 			MenuBarShowNetwork = false, MenuBarShowBluetooth = false, MenuBarShowVolume = false,
 			MenuBarShowBattery = false, MenuBarShowDate = false, MenuBarShowWeekday = false,
 			Size = 110, AccentCustom = "#AABBCC", ProxyController = "private-controller", ProxySecretProtected = "private-secret",
@@ -52,6 +52,7 @@ public sealed class SettingsTransferTests
 		Assert.Equal("custom", updated.MenuBarCoexistence);
 		Assert.False(updated.MenuBarShowTray);
 		Assert.False(updated.MenuBarMonochromeTray);
+		Assert.Equal(0, updated.MenuBarTrayLimit);
 		Assert.False(updated.MenuBarShowClock);
 		Assert.False(updated.MenuBarShowNotifications);
 		Assert.Equal("dark", updated.MenuBarGlassTone);
@@ -84,6 +85,7 @@ public sealed class SettingsTransferTests
 		Assert.False(dormant.MacMenuBar);
 		Assert.False(dormant.MenuBarShowNetwork);
 		Assert.Equal("smart", dormant.MenuBarCoexistence);
+		Assert.Equal(-1, dormant.MenuBarTrayLimit);
 		var dock = AppSettings.ParseStoredJson("""{"CustomTaskbar":true,"MacMenuBar":true}""")!;
 		Assert.True(dock.MacMenuBar && dock.CustomTaskbar);
 		var native = AppSettings.ParseStoredJson("""{"MacMenuBar":true,"MenuBarCoexistence":"smart"}""")!;
@@ -94,9 +96,10 @@ public sealed class SettingsTransferTests
 	public void PartialFileUsesAppLimitsWithoutChangingUnspecifiedPreferences()
 	{
 		var original = new AppSettings { Language = "zh-Hans", FocusMinutes = 50, HigherContrast = true };
-		using var file = FileWith("""{"OpenSize":9999,"GlassBlur":-200,"BreakMinutes":500,"OverlayHoverDelayMs":9000}""");
+		using var file = FileWith("""{"OpenSize":9999,"GlassBlur":-200,"BreakMinutes":500,"OverlayHoverDelayMs":9000,"MenuBarTrayLimit":999}""");
 		var updated = AppSettings.Transfer.Preview(original, file).Updated;
-		Assert.Equal(original with { OpenSize = AppSettings.MaxOpenSize, GlassBlur = 0, BreakMinutes = 60, OverlayHoverDelayMs = 1500 }, updated);
+		Assert.Equal(original with { OpenSize = AppSettings.MaxOpenSize, GlassBlur = 0, BreakMinutes = 60, OverlayHoverDelayMs = 1500,
+			MenuBarTrayLimit = AppSettings.MaxMenuBarTrayLimit }, updated);
 		Assert.DoesNotContain("private-", Encoding.UTF8.GetString(AppSettings.Transfer.Export(original with
 			{ Motion = "private-free-text", AccentCustom = "private-free-text", Language = "private-free-text", IdlePetColor = "private-free-text" })));
 	}

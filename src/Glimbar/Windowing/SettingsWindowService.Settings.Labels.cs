@@ -244,6 +244,9 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText MenuTray = new("Show system tray");
 		public static readonly SettingText MenuMonoTray = new("Monochrome tray icons",
 			"Match the menu bar’s text colour. Icons behind the arrow keep their original colours.");
+		public static readonly SettingText MenuTrayLimit = new("Tray icon limit",
+			"Drag icons to the menu bar to pin them. Extra icons stay behind the arrow.");
+		public static readonly SettingText MenuTrayAll = new("Include icons hidden by Windows");
 		public static readonly SettingText MenuBell = new("Show notification bell", "Appears for notifications or Do not disturb when the Notifications tab is on.");
 		public static readonly SettingText MenuShowClock = new("Show clock");
 		public static readonly SettingText MenuDate = new("Show date");

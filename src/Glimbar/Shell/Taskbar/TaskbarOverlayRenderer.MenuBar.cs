@@ -19,7 +19,7 @@ internal enum MenuAction { Slot, Bluetooth }
 internal readonly record struct MenuBarItem(TaskbarSlot Slot, SKRect Bounds, string Label,
 	string? Text = null, MenuAction Action = MenuAction.Slot, string? Date = null);
 
-internal sealed record MenuBarLayout(SKRect Strip, List<MenuBarItem> Items)
+internal sealed record MenuBarLayout(SKRect Strip, List<MenuBarItem> Items, int TrayCapacity, string? FirstFolded)
 {
 	internal bool SameTargets(MenuBarLayout previous)
 	{
@@ -281,13 +281,18 @@ public sealed partial class TaskbarOverlayRenderer
 
 		int shown = 0;
 		foreach (var icon in tray) if (icon.Shown) shown++;
-		bool more = showTray && (dragging || shown != tray.Count || shown * TraySlotWidth > right - limit);
-		int visible = Math.Min(shown, Math.Max(0, (int)((right - limit - (more ? TrayOverflowWidth : 0)) / TraySlotWidth)));
+		int cap = MenuSettings?.MenuBarTrayLimit ?? -1;
+		if (cap < 0) cap = int.MaxValue;
+		bool more = showTray && (dragging || shown != tray.Count || shown > cap || shown * TraySlotWidth > right - limit);
+		int capacity = Math.Clamp((int)((right - limit - (more ? TrayOverflowWidth : 0)) / TraySlotWidth), 0, cap);
+		int visible = Math.Min(shown, capacity);
+		string? firstFolded = null;
 		int first = items.Count;
-		for (int i = 0; i < tray.Count && visible > 0; i++)
+		for (int i = 0; i < tray.Count; i++)
 		{
 			var icon = tray[i];
 			if (!icon.Shown) continue;
+			if (visible == 0) { firstFolded = icon.Id; break; }
 			float x = right - visible-- * TraySlotWidth;
 			items.Add(new(new(TaskbarSlotKind.Tray, TraySlotWidth, i, icon.Id), SKRect.Create(x, 0, TraySlotWidth, height), icon.Title));
 		}
@@ -300,9 +305,10 @@ public sealed partial class TaskbarOverlayRenderer
 		float end = split ? Math.Min(island.Left - 12f, right - 12f) : right - 12f;
 		const float command = 32f;
 		if (split && end - left < command && right - limit >= 48f) { left = limit; end = right - 12f; }
-		if (end - left < command) return new(strip, items);
+		var layout = new MenuBarLayout(strip, items, capacity, firstFolded);
+		if (end - left < command) return layout;
 		items.Add(new(new(TaskbarSlotKind.Start, command), SKRect.Create(left, 0, command, height), T("Start")));
-		if (MenuSettings?.MenuBarShowAppName == false) return new(strip, items);
+		if (MenuSettings?.MenuBarShowAppName == false) return layout;
 		left += command;
 		float room = MathF.Floor(end - left - 2f * MenuTextInset);
 		for (int i = 0; room >= 32f && i < scene.Apps.Count; i++)
@@ -314,7 +320,7 @@ public sealed partial class TaskbarOverlayRenderer
 			items.Add(new(new(TaskbarSlotKind.App, w, i, app.AppKey), SKRect.Create(left, 0, w, height), app.Name, title));
 			break;
 		}
-		return new(strip, items);
+		return layout;
 	}
 
 	private readonly SpringState _menuCenter = new(SpringSpec.MenuBar);

@@ -49,8 +49,9 @@ internal sealed partial class TaskbarSurfaceHost
 		bool vertical = !settings.MacMenuBar && ResolveSide(settings.TaskbarPosition) != IslandSide.Bottom;
 		IReadOnlyList<TaskbarApp> apps = vertical && data.Apps.Count > 2 ? [.. data.Apps.Take(2)] : data.Apps;
 		int trayLimit = vertical ? Math.Min(data.Tray.Count, 3) : data.Tray.Count;
-		// Sample apps aren't Windows-promoted tray icons. Don't invent pins for the menu.
-		int visibleTrayCount = settings.TaskbarAllTrayIcons ? trayLimit : settings.MacMenuBar ? 0 : Math.Max(0, trayLimit - 1);
+		// Show example pins when previewing a numeric limit; the renderer handles the actual overflow.
+		int visibleTrayCount = settings.TaskbarAllTrayIcons || settings.MacMenuBar && settings.MenuBarTrayLimit >= 0
+			? trayLimit : settings.MacMenuBar ? 0 : Math.Max(0, trayLimit - 1);
 		var tray = new List<TrayIconState>(trayLimit);
 		for (int index = 0; index < trayLimit; index++)
 		{

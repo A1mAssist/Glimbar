@@ -84,6 +84,8 @@ internal sealed class MacMenuBarWindow : Window
 	internal SKRectI TrayHostBounds { get; private set; }
 	internal ThemePalette CardTheme(SKRectI slot, AppSettings settings) => _renderer.MenuCardTheme(slot.MidX, settings);
 	internal SKRectI? TrayMoreBounds { get; private set; }
+	internal int TrayCapacity => _layout?.TrayCapacity ?? 0;
+	internal string? FirstFolded => _layout?.FirstFolded;
 	internal SKRectI? StartBounds { get; private set; }
 	internal IReadOnlyList<(string Id, SKRectI Bounds)> TrayIconPlacements { get; private set; } = [];
 	internal bool NeedsAnimationFrame => IsVisible && (_dirty || _renderer.MenuAnimating);

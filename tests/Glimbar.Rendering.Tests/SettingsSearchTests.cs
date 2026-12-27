@@ -48,6 +48,7 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 				("Taskbar", "System panel style", "系统面板样式"),
 				("MenuBarIcons", "Show system tray", "显示系统托盘"), ("MenuBarIcons", "Show notification bell", "显示通知铃铛"),
 				("MenuBarIcons", "Monochrome tray icons", "单色托盘图标"),
+				("MenuBarIcons", "Tray icon limit", "固定图标上限"),
 				("MenuBarClock", "Show weekday", "显示星期"), ("MenuBarClock", "Show clock", "显示时钟"),
 				("Appearance", "Appearance presets", "外观预设"), ("Appearance", "Day preset", "日间预设"),
 				("Appearance", "Night preset", "夜间预设"), ("Appearance", "Switch by time", "按时间切换"),
@@ -304,9 +305,10 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 	{
 		using var services = new WindowServiceComposition();
 		var original = new AppSettings();
-		using var file = new System.IO.MemoryStream(AppSettings.Transfer.Export(original with { MacMenuBar = true }));
+		using var file = new System.IO.MemoryStream(AppSettings.Transfer.Export(original with { MacMenuBar = true, MenuBarTrayLimit = 3 }));
 		var preview = AppSettings.Transfer.Preview(original, file);
 		var review = services.Settings.BuildImportReview(preview, () => Assert.Fail(), () => { });
+		Assert.Contains(Descendants<TextBlock>(review), text => text.Text == GlimbarLocalization.Translate("No limit") + " → 3");
 		Assert.Contains(Descendants<TextBlock>(review), text => text.Text == GlimbarLocalization.Translate(
 			"Auto-hide the Windows taskbar while the menu bar is on. Point to the bottom edge to reveal it."));
 	});

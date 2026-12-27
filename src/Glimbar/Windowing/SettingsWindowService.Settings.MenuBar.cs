@@ -1,7 +1,10 @@
 using System;
+using System.Globalization;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using Glimbar.App;
 using Glimbar.Scene;
 
 namespace Glimbar.Windowing;
@@ -73,11 +76,16 @@ internal sealed partial class SettingsWindowService
 	private void BuildMenuBarIcons()
 	{
 		var page = GetOrCreatePanel("MenuBarIcons");
-		var showAll = BuildToggleRow(Labels.ShowEveryTrayIcon, Current.TaskbarAllTrayIcons,
+		var showAll = BuildToggleRow(Labels.MenuTrayAll, Current.TaskbarAllTrayIcons,
 			Toggle((s, v) => s with { TaskbarAllTrayIcons = v }));
 		var mono = BuildToggleRow(Labels.MenuMonoTray, Current.MenuBarMonochromeTray,
 			Toggle((s, v) => s with { MenuBarMonochromeTray = v }));
-		var trayOptions = BuildSettingsSection(mono, showAll, BuildSettingRow(Labels.ChooseWhichIconsShow,
+		var limit = BuildComboBoxRow(Labels.MenuTrayLimit,
+			Enumerable.Range(-1, AppSettings.MaxMenuBarTrayLimit + 2).Select(n =>
+				(n.ToString(CultureInfo.InvariantCulture), n < 0 ? GlimbarLocalization.Translate("No limit") : n.ToString())).ToArray(),
+			Current.MenuBarTrayLimit.ToString(CultureInfo.InvariantCulture),
+			key => Update(s => s with { MenuBarTrayLimit = int.Parse(key, CultureInfo.InvariantCulture) }));
+		var trayOptions = BuildSettingsSection(mono, limit, showAll, BuildSettingRow(Labels.ChooseWhichIconsShow,
 			CreateTextButton("Open Windows settings", () => OpenUrl("ms-settings:taskbar"))));
 		trayOptions.BorderThickness = new Thickness(0);
 		var tray = BuildToggleRow(Labels.MenuTray, Current.MenuBarShowTray, value =>
