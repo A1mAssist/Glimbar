@@ -46,7 +46,9 @@ internal sealed partial class AppLauncherPanel
 
 				ReadyAt = Environment.TickCount64;
 				Launcher.TraceStep("ready");
-				Launcher.RunAfterFrames(PresentWindow, 2);
+				// First presentation needs a full snapshot. On reuse the window is
+				// already sized and its content stays transparent until RevealLauncherContent.
+				Launcher.RunAfterFrames(PresentWindow, IsFirstShow || !Launcher._usesBackdrop ? 2 : 1);
 			}
 
 			private void PresentWindow()
@@ -189,7 +191,7 @@ internal sealed partial class AppLauncherPanel
 			}
 			launch.TargetBounds = ComputeWindowRect();
 			launch.IsFirstShow = !_hasShown;
-			if (!WindowBackdrop.RefreshRegion(_window, launch.TargetBounds, 250, launch.OnBackdropReady))
+			if (!WindowBackdrop.RefreshRegion(_window, launch.TargetBounds, launch.OnBackdropReady))
 				launch.WaitForFrames();
 			TraceStep("reads asked");
 		}
