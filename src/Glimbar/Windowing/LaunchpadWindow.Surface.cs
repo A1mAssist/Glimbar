@@ -45,7 +45,13 @@ internal sealed partial class LaunchpadWindow
 			glass.Opacity = 0.4;
 		}
 		WindowBackdrop.Attach(this, glass, 0, theme.GetSurfaceColor(), isCompact: true);
-		if (surface is "pureblack" or "purewhite") return;
+		if (BackdropGlow(theme, surface) is { } glow)
+			_surface.Children.Add(new Border { Background = glow, IsHitTestVisible = false });
+	}
+
+	internal static Brush? BackdropGlow(ThemeService theme, string surface)
+	{
+		if (surface is "pureblack" or "purewhite") return null;
 		var accent = ((SolidColorBrush)theme.HighlightBrush).Color;
 		var glow = new RadialGradientBrush(accent, accent with { A = 0 })
 		{
@@ -53,7 +59,7 @@ internal sealed partial class LaunchpadWindow
 			Center = new Point(0.71, 0.09), GradientOrigin = new Point(0.71, 0.09), RadiusX = 0.8, RadiusY = 1
 		};
 		glow.Freeze();
-		_surface.Children.Add(new Border { Background = glow, IsHitTestVisible = false });
+		return glow;
 	}
 
 	private TextBox CreateInput(double fontSize)
