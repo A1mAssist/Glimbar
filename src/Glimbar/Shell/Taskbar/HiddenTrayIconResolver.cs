@@ -73,7 +73,7 @@ internal static class HiddenTrayIconResolver
 		{
 			return Array.Empty<MissedIcon>();
 		}
-		nint taskbarWindow = FindExplorerTaskbarWindow();
+		nint taskbarWindow = FindRecoveryTray(nativeTaskbar);
 		if (taskbarWindow == 0)
 		{
 			return Array.Empty<MissedIcon>();
@@ -416,8 +416,11 @@ internal static class HiddenTrayIconResolver
 		return $"\"{displayPath}\" (UID={record.Number}, GUID={guid}, snapshot={snapshot})";
 	}
 
-	private static nint FindExplorerTaskbarWindow()
+	private static nint FindRecoveryTray(bool nativeTaskbar)
 	{
+		// Match Shell_NotifyIconGetRect's primary tray. Only the replacement Dock
+		// must skip its own tray and ask Explorer for missing registrations.
+		if (nativeTaskbar) return Win32NativeApi.FindWindowEx(0, 0, "Shell_TrayWnd", null);
 		nint shellWindow = GetShellWindow();
 		if (shellWindow == 0 || Win32NativeApi.GetWindowThreadProcessId(shellWindow, out uint shellProcessId) == 0)
 		{
