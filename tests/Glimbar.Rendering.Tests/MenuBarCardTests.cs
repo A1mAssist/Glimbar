@@ -89,6 +89,7 @@ public sealed class MenuBarCardTests
 			var sound = Assert.IsType<TrayCardView>(TrayCardCoordinator.CreateSoundPreview(theme, .68f, false, outputs));
 			Arrange(sound);
 			Assert.Equal(320, sound.ActualWidth);
+			Assert.Equal(28.8, sound.Plate.CornerRadius.TopLeft, 2);
 			Assert.Equal(3, sound.List.Children.Count);
 			var slider = Assert.Single(sound.Body.Children.OfType<CompactSlider>());
 			Assert.Equal(68, slider.Value);
@@ -101,6 +102,7 @@ public sealed class MenuBarCardTests
 			Assert.Equal(theme.LightSurface, pixel[0] > 127);
 			sound.SetFrame(100, 82, .4, -4);
 			Arrange(sound);
+			Assert.Equal(14, sound.Plate.CornerRadius.TopLeft);
 			Assert.Equal(height, sound.ActualHeight);
 			var opening = Render(sound);
 			opening.CopyPixels(new Int32Rect(200, 64, 1, 1), pixel, 4, 0);

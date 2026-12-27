@@ -8,6 +8,7 @@ using System.Windows.Media.Effects;
 using Glimbar.App.Features.Notifications;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Platform.Graphics;
+using Glimbar.Rendering;
 using Glimbar.Scene;
 using Glimbar.Windowing;
 using SkiaSharp;
@@ -27,7 +28,7 @@ internal sealed partial class TrayCardView : Grid
 	private bool _springOwnsFrame;
 	private ThemeService Theme => _controls.Theme;
 	private Brush Accent => Theme.AccentTextBrush;
-	private const double Radius = 20;
+	private readonly bool _menu;
 	internal readonly Border Plate = new();
 	internal readonly StackPanel Body = new();
 	internal readonly StackPanel List = new();
@@ -39,6 +40,7 @@ internal sealed partial class TrayCardView : Grid
 	internal TrayCardView(ThemePalette palette, TrayCardKind kind, WindowIconService icons, Action dismiss, bool menu = true)
 	{
 		Dismiss = dismiss;
+		_menu = menu;
 		_controls = new WindowControlFactory(new ThemeService(icons), icons);
 		Theme.ApplyThemePalette(palette);
 		var on = palette.OnAccent;
@@ -54,20 +56,21 @@ internal sealed partial class TrayCardView : Grid
 			var rgb = ColorMath.Blend(ThemePalette.ToRgb(palette.Pill), ink, amount);
 			return Color.FromArgb(palette.Glass ? (byte)235 : (byte)255, rgb.R, rgb.G, rgb.B);
 		}
-		Plate.Background = new LinearGradientBrush(Lift(Theme.LightSurface ? .01 : .08), Lift(.035), 68);
-		Plate.BorderBrush = Theme.ControlBorderBrush;
+		Plate.Background = menu
+			? new LinearGradientBrush(Lift(Theme.LightSurface ? 0 : .025), Lift(Theme.LightSurface ? .025 : 0), 90)
+			: new LinearGradientBrush(Lift(Theme.LightSurface ? .01 : .08), Lift(.035), 68);
+		Plate.BorderBrush = menu && !SystemParameters.HighContrast ? Theme.RowSubtleBackgroundBrush : Theme.ControlBorderBrush;
 		Plate.BorderThickness = new Thickness(1);
-		Plate.CornerRadius = new CornerRadius(Radius);
 		_shadow = new Border
 		{
-			CornerRadius = Plate.CornerRadius,
 			Background = Brushes.Black,
-			Opacity = menu ? .24 : 0,
+			Opacity = menu ? .17 : 0,
 			IsHitTestVisible = false,
-			Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Color = Colors.Black }
+			Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 5, Color = Colors.Black }
 		};
 		Children.Add(new Canvas { Children = { _shadow, Plate } });
-		Body.Margin = compact ? new Thickness(12, 12, 12, 10) : new Thickness(15, 13, 15, 14);
+		Body.Margin = menu ? new Thickness(15, 14, 15, 14)
+			: compact ? new Thickness(12, 12, 12, 10) : new Thickness(15, 13, 15, 14);
 		Body.RenderTransform = _shift;
 		_viewport.Children.Add(Body);
 		_viewport.Clip = _clip;
@@ -93,7 +96,11 @@ internal sealed partial class TrayCardView : Grid
 		Plate.Width = _shadow.Width = width;
 		Plate.Height = _shadow.Height = height;
 		_clip.Rect = new Rect(0, 0, width, height);
-		_clip.RadiusX = _clip.RadiusY = Radius;
+		// Keep the same curvature as the island at the spring's current width, even mid-switch.
+		var metrics = IslandMetrics.Default;
+		double radius = _menu ? Math.Min(height / 2, Math.Clamp(width * metrics.ExpandedRadius / metrics.ExpandedWidth, 14, metrics.ExpandedRadius)) : 20;
+		Plate.CornerRadius = _shadow.CornerRadius = new CornerRadius(radius);
+		_clip.RadiusX = _clip.RadiusY = radius;
 	}
 
 	internal void SetFrame(double width, double height, double reveal, double shift)
@@ -145,7 +152,7 @@ internal sealed partial class TrayCardView : Grid
 	private void Heading(GlimbarIcon icon, string title, FrameworkElement? accessory = null)
 	{
 		var row = new DockPanel { Margin = new Thickness(9, 2, 8, 6), MinHeight = 28 };
-		var glyph = Icon(icon, 19, Accent);
+		var glyph = Icon(icon, 19, _menu ? Theme.PrimaryTextBrush : Accent);
 		glyph.Margin = new Thickness(0, 0, 7, 0);
 		row.Children.Add(glyph);
 		if (accessory != null)
@@ -193,7 +200,7 @@ internal sealed partial class TrayCardView : Grid
 			DockPanel.SetDock(end, Dock.Right);
 			row.Children.Add(end);
 		}
-		var label = Label(name, 13, selected);
+		var label = Label(name, 13, selected && !_menu);
 		label.Foreground = Theme.PrimaryTextBrush;
 		label.Margin = new Thickness(10, 0, 4, 0);
 		label.TextWrapping = TextWrapping.NoWrap;
@@ -201,7 +208,7 @@ internal sealed partial class TrayCardView : Grid
 		row.Children.Add(label);
 		var item = new Border
 		{
-			Child = row, Height = 36, Margin = new Thickness(0, 1, 0, 1), CornerRadius = new CornerRadius(10),
+			Child = row, Height = 36, Margin = new Thickness(0, 1, 0, 1), CornerRadius = new CornerRadius(_menu ? 14 : 10),
 			Background = selected ? Theme.RowSelectedBackgroundBrush : Brushes.Transparent, ToolTip = tip ?? name
 		};
 		if (select != null) BindAction(item, detail != null ? name + " · " + detail : selected ? name + L("，已选择", ", selected") : name, select);

@@ -129,13 +129,13 @@ internal sealed partial class TrayCardView
 	internal Action<VolumeSnapshot, bool> SoundControls(Action toggle, Action<int> setVolume, Func<bool> mixer, Action settings)
 	{
 		var heading = new DockPanel { Margin = new Thickness(4, 0, 7, 0) };
-		var speaker = new TraySpeakerGlyph(_controls, 19, Accent, Theme.SecondaryTextBrush);
+		var speaker = new TraySpeakerGlyph(_controls, 19, _menu ? Theme.PrimaryTextBrush : Accent, Theme.SecondaryTextBrush);
 		var mute = Tap(L("切换静音", "Toggle mute"), toggle);
 		mute.ToolTip = L("切换静音", "Toggle mute");
 		mute.Child = speaker;
 		heading.Children.Add(mute);
 		var percent = Label("", 13, true);
-		percent.Foreground = Accent;
+		percent.Foreground = _menu ? Theme.PrimaryTextBrush : Accent;
 		DockPanel.SetDock(percent, Dock.Right);
 		heading.Children.Add(percent);
 		heading.Children.Add(Label(L("声音", "Sound"), 16, true));
