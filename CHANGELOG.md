@@ -4,6 +4,24 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-27
+
+### Added
+
+- An optional top menu bar with the active app, system tray, input picker, clock and anchored controls. Use it alongside the Windows taskbar in Smart, Compact or Custom mode, or pair it with an app-only Glimbar Dock.
+- A dedicated Menu Bar settings page with a live preview, status icon visibility, date and battery options, and automatic, light or dark dropdowns.
+
+### Changed
+
+- The menu bar adjusts contrast to the wallpaper. Dropdowns share a glass backdrop when switching between controls.
+- Settings are grouped by desktop feature. The Launchpad preview uses system icons and follows the selected appearance.
+
+### Fixed
+
+- Island notification banners pause on hover and keep a stable click target. The activity manager only appears for multiple running activities.
+- The secondary island tucks behind the main island in one motion. Input switch prompts fit their text and available screen width.
+- The quiet-hours bell keeps its spacing next to the battery at fractional display scales.
+
 ## [1.3.0] - 2026-12-26
 
 ### Added
