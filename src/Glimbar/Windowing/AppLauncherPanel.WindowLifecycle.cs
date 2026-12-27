@@ -46,7 +46,9 @@ internal sealed partial class AppLauncherPanel
 
 				ReadyAt = Environment.TickCount64;
 				Launcher.TraceStep("ready");
-				Launcher.RunAfterFrames(PresentWindow, 2);
+				// First presentation needs a full snapshot. On reuse the window is
+				// already sized and its content stays transparent until RevealLauncherContent.
+				Launcher.RunAfterFrames(PresentWindow, IsFirstShow || !Launcher._usesBackdrop ? 2 : 1);
 			}
 
 			private void PresentWindow()
