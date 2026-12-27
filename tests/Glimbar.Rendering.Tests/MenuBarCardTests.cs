@@ -123,6 +123,18 @@ public sealed class MenuBarCardTests
 	});
 
 	[Fact]
+	public void CalendarCanOpenNotificationsWithoutAnUnreadBadge() => RunSta(() =>
+	{
+		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Calendar, new WindowIconService(), () => { });
+		bool opened = false;
+		view.BuildCalendar(DateTime.Today, _ => Task.FromResult<IReadOnlyList<string>>([]), notifications: () => opened = true);
+		Arrange(view);
+		var header = Assert.IsType<DockPanel>(view.Body.Children[0]);
+		Click(Assert.Single(header.Children.OfType<Border>(), b => b.ToolTip != null));
+		Assert.True(opened);
+	});
+
+	[Fact]
 	public void IncomingPageCannotFlashAtFullSizeWhenLayoutRunsAfterTheSpring() => RunSta(() =>
 	{
 		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Network, new WindowIconService(), () => { });

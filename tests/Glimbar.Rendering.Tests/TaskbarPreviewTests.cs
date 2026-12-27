@@ -245,7 +245,8 @@ public sealed class TaskbarPreviewTests
 		using var icon = SKImage.FromBitmap(tile);
 		var data = new TaskbarPreviewData([], new Dictionary<string, SKImage>(),
 			[new("a", "A", icon), new("b", "B", icon), new("c", "C", icon)], icon, []);
-		var scene = TaskbarSurfaceHost.CreateScene(data, new AppSettings { MacMenuBar = true, TaskbarMediaControls = true, TaskbarAllTrayIcons = false },
+		var scene = TaskbarSurfaceHost.CreateScene(data, new AppSettings { MacMenuBar = true, TaskbarMediaControls = true,
+			TaskbarTrayVisibility = new Dictionary<string, bool> { ["a"] = true, ["b"] = true } },
 			new DateTime(2026, 12, 26, 13, 5, 0));
 		scene.Input = new("中", "") { InputMethod = "拼" };
 		scene.Quick = scene.Quick with { BatteryPercent = battery };
@@ -259,7 +260,7 @@ public sealed class TaskbarPreviewTests
 		renderer.DrawMenuBar(canvas, scale, scene, layout);
 
 		var targets = layout.Items.Where(i => i.Bounds.Left > 825).OrderBy(i => i.Bounds.Left).ToArray();
-		Assert.Equal(12, targets.Length);
+		Assert.Equal(count > 0 || quiet ? 12 : 11, targets.Length);
 		Assert.Equal(TaskbarSlotKind.Extra, targets[0].Slot.Kind);
 		Assert.Equal(0, targets[0].Slot.Index);
 		Assert.Equal(28f, targets[0].Bounds.Width);
@@ -273,7 +274,11 @@ public sealed class TaskbarPreviewTests
 			var ink = Enumerable.Range(left, right - left).Where(x =>
 				Enumerable.Range(2, bitmap.Height - 4).Any(y => bitmap.GetPixel(x, y).Red > 100)).ToArray();
 			Assert.NotEmpty(ink);
-			if (i > 0) Assert.InRange((ink[0] - last - 1) / scale, 10f, 17f);
+			if (i > 0)
+			{
+				bool group = targets[i].Slot.Kind == TaskbarSlotKind.Input || targets[i - 1].Slot.Kind == TaskbarSlotKind.Input;
+				Assert.InRange((ink[0] - last - 1) / scale, group ? 14f : 10f, group ? 21f : 17f);
+			}
 			if (targets[i].Slot.Kind == TaskbarSlotKind.Input)
 			{
 				float mid = b.MidX * scale;
@@ -302,7 +307,7 @@ public sealed class TaskbarPreviewTests
 			new AppSettings { MacMenuBar = true, TaskbarClockSeconds = seconds }, new DateTime(2026, 12, 26, 13, 11, 11));
 		var first = renderer.BuildMenuBar(scene, 1440, 48, default);
 		scene.Now = seconds ? scene.Now.AddSeconds(27) : scene.Now.AddMinutes(27);
-		scene.Quick = scene.Quick with { BatteryPercent = 11 };
+		scene.Quick = scene.Quick with { BatteryPercent = 51 };
 		renderer.ToastCount = 88;
 		var second = renderer.BuildMenuBar(scene, 1440, 48, default);
 		Assert.True(second.SameTargets(first));
@@ -351,6 +356,25 @@ public sealed class TaskbarPreviewTests
 	}
 
 	[Fact]
+	public void MenuFoldsRoutineStatusButKeepsUrgentReadouts()
+	{
+		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top };
+		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
+			new AppSettings { MacMenuBar = true }, DateTime.Now);
+		MenuBarLayout Layout() => renderer.BuildMenuBar(scene, 1440, 46, default);
+		float BatteryWidth() => Assert.Single(Layout().Items, i => i.Slot.Kind == TaskbarSlotKind.Quick &&
+			i.Slot.Index == (int)QuickPart.Battery).Bounds.Width;
+		var normal = BatteryWidth();
+		Assert.DoesNotContain(Layout().Items, item => item.Slot.Kind == TaskbarSlotKind.Bell);
+		scene.Quick = scene.Quick with { BatteryPercent = 20 };
+		Assert.True(BatteryWidth() > normal);
+		scene.Quick = scene.Quick with { BatteryPercent = 50, Charging = true };
+		Assert.True(BatteryWidth() > normal);
+		scene.Quiet = true;
+		Assert.Contains(Layout().Items, item => item.Slot.Kind == TaskbarSlotKind.Bell);
+	}
+
+	[Fact]
 	public void MenuBarDropsTheBellAndItsAnchorWhenNotificationsAreDisabled()
 	{
 		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top, ToastCount = 3 };
@@ -362,7 +386,7 @@ public sealed class TaskbarPreviewTests
 	}
 
 	[Fact]
-	public void BluetoothHasADistinctMenuAnchorOnlyOnSupportedMachines()
+	public void BluetoothKeepsItsAnchorWhileSwitchingOffThenFoldsIntoControlCenter()
 	{
 		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top };
 		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
@@ -371,6 +395,11 @@ public sealed class TaskbarPreviewTests
 		var bluetooth = Assert.Single(layout.Items, i => i.Action == MenuAction.Bluetooth);
 		var center = Assert.Single(layout.Items, i => i.Action == MenuAction.Slot && i.Slot.Kind == TaskbarSlotKind.Quick && i.Slot.Index < 0);
 		Assert.True(bluetooth.Bounds.Right < center.Bounds.Left);
+		scene.Quick = scene.Quick with { BluetoothOn = false };
+		renderer.MenuBluetoothOpen = true;
+		Assert.Equal(bluetooth.Bounds, renderer.BuildMenuBar(scene, 1440, 48, default).FindOpener(bluetooth));
+		renderer.MenuBluetoothOpen = false;
+		Assert.Null(renderer.BuildMenuBar(scene, 1440, 48, default).FindOpener(bluetooth));
 		scene.Quick = scene.Quick with { BluetoothOn = null };
 		Assert.DoesNotContain(renderer.BuildMenuBar(scene, 1440, 48, default).Items, i => i.Action == MenuAction.Bluetooth);
 	}

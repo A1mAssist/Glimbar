@@ -108,7 +108,7 @@ public sealed partial class TaskbarOverlayRenderer
 			if (_imeFont is null)
 			{
 				var face = FontCatalog.MatchFallbackTypeface("Segoe UI", SKFontStyleWeight.Normal, '中');
-				_imeFont = new SKFont(face ?? SKTypeface.Default, Edge == IslandSide.Top ? 13.5f : 15.5f)
+				_imeFont = new SKFont(face ?? SKTypeface.Default, Edge == IslandSide.Top ? 13f : 15.5f)
 				{
 					Subpixel = true, Edging = SKFontEdging.SubpixelAntialias, Hinting = SKFontHinting.Normal
 				};

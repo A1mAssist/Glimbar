@@ -220,6 +220,12 @@ public sealed class MenuBarPreviewTests
 		Assert.Equal([true, true, false], standard.Tray.Select(icon => icon.Shown));
 		var menu = TaskbarSurfaceHost.CreateScene(data, settings with { MacMenuBar = true }, DateTime.Now);
 		Assert.Equal(data.Apps, menu.Apps);
-		Assert.Equal([true, true, true, false], menu.Tray.Select(icon => icon.Shown));
+		Assert.Equal(4, menu.Tray.Count);
+		Assert.All(menu.Tray, icon => Assert.False(icon.Shown));
+		var pinned = TaskbarSurfaceHost.CreateScene(data, settings with
+		{
+			MacMenuBar = true, TaskbarTrayVisibility = new Dictionary<string, bool> { ["tray-3"] = true }
+		}, DateTime.Now);
+		Assert.Equal([false, false, true, false], pinned.Tray.Select(icon => icon.Shown));
 	}
 }

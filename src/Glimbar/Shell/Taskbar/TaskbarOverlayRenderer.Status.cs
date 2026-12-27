@@ -232,14 +232,18 @@ public sealed partial class TaskbarOverlayRenderer
 			_batteryLabel = percent.ToString(CultureInfo.InvariantCulture) + "%";
 		}
 		// In the menu the battery and percentage share their own centered target.
+		bool label = Edge != IslandSide.Top || ShowMenuBatteryLevel(status);
 		var center = Edge == IslandSide.Top
-			? new SKPoint(bounds.MidX - (QuickGeometry.BatteryLabelGap + MeasureText(_batteryLabel, _secondaryFont)) / 2f, bounds.MidY)
+			? new SKPoint(bounds.MidX - (label ? (QuickGeometry.BatteryLabelGap + MeasureText(_batteryLabel, _secondaryFont)) / 2f : 0f), bounds.MidY)
 			: GetQuickIconCenter(bounds, 2);
 		bool powered = status.Charging || status.PluggedIn;
-		SKColor color = percent <= 15 && !powered ? new SKColor(255, 159, 10) : StatusColor;
+		SKColor color = percent <= 15 && !powered
+			? Edge == IslandSide.Top && _lightSurface ? new SKColor(160, 57, 0) : new SKColor(255, 159, 10)
+			: StatusColor;
 		SKColor backdrop = _lightSurface ? SKColors.White : new SKColor(Theme.Pill.Red, Theme.Pill.Green, Theme.Pill.Blue);
 		BatteryGlyphPainter.Draw(canvas, center, 1f, percent, powered, color, BatteryGlyphPainter.ChargeFill,
 			backdrop, _fillPaint, _strokePaint);
+		if (!label) return;
 
 		SKFontMetrics metrics = _secondaryFont.Metrics;
 		float labelCenterY = IsVertical
@@ -254,7 +258,7 @@ public sealed partial class TaskbarOverlayRenderer
 	private void PrepareStatusStroke(SKColor color)
 	{
 		_strokePaint.Color = color;
-		_strokePaint.StrokeWidth = StatusStroke;
+		_strokePaint.StrokeWidth = Edge == IslandSide.Top ? 1.32f : StatusStroke;
 		_strokePaint.Style = SKPaintStyle.Stroke;
 		_strokePaint.StrokeCap = SKStrokeCap.Round;
 		_strokePaint.StrokeJoin = SKStrokeJoin.Round;
@@ -265,7 +269,7 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private void DrawTimer(SKCanvas canvas, SKRect bounds, string timer, bool paused)
 	{
-		SKColor iconColor = paused ? SecondaryColor : Theme.Accent;
+		SKColor iconColor = paused ? SecondaryColor : Edge == IslandSide.Top ? StatusColor : Theme.Accent;
 		SKColor textColor = paused ? SecondaryColor : PrimaryColor;
 		GlimbarIcon icon = paused ? GlimbarIcon.Pause : GlimbarIcon.Timer;
 		if (IsVertical)

@@ -103,7 +103,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 			_menu = new MenuBarCardWindow(window, slot, reduceMotion);
 		}
 		var view = _cardKind == kind && _menu.Theme == theme ? _menu.View : null;
-		_menu.Show(slot, theme, view ?? CreateView(kind, slot, theme, true), animationSpeed);
+		_menu.Show(slot, theme, view ?? CreateView(kind, slot, theme, true, animationSpeed), animationSpeed);
 	}
 
 	internal void ShowTrayCard(SKRectI slot, TrayCardKind kind)
@@ -155,7 +155,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 		return w;
 	}
 
-	private TrayCardView CreateView(TrayCardKind kind, SKRectI slot, ThemePalette theme, bool menu)
+	private TrayCardView CreateView(TrayCardKind kind, SKRectI slot, ThemePalette theme, bool menu, float animationSpeed = 1f)
 	{
 		_cardKind = kind;
 		if (kind == TrayCardKind.Notifications && _freshToast)
@@ -186,7 +186,15 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 		{
 			switch (kind)
 			{
-				case TrayCardKind.Calendar: view.BuildCalendar(DateTime.Today, day => Task.Run(() => ReadAgenda(day)), timer, glide); break;
+				case TrayCardKind.Calendar:
+					void OpenNotifications()
+					{
+						if (NotificationsEnabled && _menu?.Anchor is { } clock)
+							ShowMenuBarCard(clock, TrayCardKind.Notifications, theme, animationSpeed: animationSpeed);
+					}
+					view.BuildCalendar(DateTime.Today, day => Task.Run(() => ReadAgenda(day)), timer, glide,
+						menu && NotificationsEnabled ? OpenNotifications : null);
+					break;
 				case TrayCardKind.Input: view.BuildInput(overlays); break;
 				case TrayCardKind.Sound: view.BuildSound(audioService, timer, reduceMotion); break;
 				case TrayCardKind.Battery: view.BuildBattery(power); break;

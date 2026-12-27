@@ -49,12 +49,14 @@ internal sealed partial class TaskbarSurfaceHost
 		bool vertical = !settings.MacMenuBar && ResolveSide(settings.TaskbarPosition) != IslandSide.Bottom;
 		IReadOnlyList<TaskbarApp> apps = vertical && data.Apps.Count > 2 ? [.. data.Apps.Take(2)] : data.Apps;
 		int trayLimit = vertical ? Math.Min(data.Tray.Count, 3) : data.Tray.Count;
-		int visibleTrayCount = settings.TaskbarAllTrayIcons ? trayLimit : Math.Max(0, trayLimit - 1);
+		// Sample apps aren't Windows-promoted tray icons. Don't invent pins for the menu.
+		int visibleTrayCount = settings.TaskbarAllTrayIcons ? trayLimit : settings.MacMenuBar ? 0 : Math.Max(0, trayLimit - 1);
 		var tray = new List<TrayIconState>(trayLimit);
 		for (int index = 0; index < trayLimit; index++)
 		{
 			TaskbarPreviewTrayIcon item = data.Tray[index];
-			tray.Add(new TrayIconState(item.Id, item.Name, item.Icon, index < visibleTrayCount) { PreferenceKey = item.Id });
+			bool shown = settings.TaskbarTrayVisibility.TryGetValue(item.Id, out bool pinned) ? pinned : index < visibleTrayCount;
+			tray.Add(new TrayIconState(item.Id, item.Name, item.Icon, shown));
 		}
 		var extras = new TaskbarExtras(settings.TaskbarMediaControls, true,
 			settings.TaskbarMediaControls ? data.Cover : null, settings.TaskbarFocusTimer ? "25:00" : null);

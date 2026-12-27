@@ -21,7 +21,7 @@ internal sealed partial class TrayCardCoordinator
 	internal static FrameworkElement CreateCalendarPreview(ThemePalette theme, DateTime day, IReadOnlyList<string> agenda)
 	{
 		var card = new TrayCardView(theme, TrayCardKind.Calendar, new WindowIconService(), () => { });
-		card.BuildCalendar(day.Date, _ => Task.FromResult(agenda));
+		card.BuildCalendar(day.Date, _ => Task.FromResult(agenda), notifications: () => { });
 		return card;
 	}
 
@@ -57,7 +57,8 @@ internal sealed partial class TrayCardCoordinator
 
 internal sealed partial class TrayCardView
 {
-	internal void BuildCalendar(DateTime today, Func<DateTime, Task<IReadOnlyList<string>>> read, DispatcherTimer? timer = null, DispatcherTimer? glide = null)
+	internal void BuildCalendar(DateTime today, Func<DateTime, Task<IReadOnlyList<string>>> read, DispatcherTimer? timer = null,
+		DispatcherTimer? glide = null, Action? notifications = null)
 	{
 		bool chinese = Chinese;
 		DateTime selected = today;
@@ -81,6 +82,14 @@ internal sealed partial class TrayCardView
 			Nav("›", () => Calendar(day.AddMonths(1)));
 			Nav(L("今天", "Today"), () => Calendar(today));
 			Nav("‹", () => Calendar(day.AddMonths(-1)));
+			if (notifications != null)
+			{
+				var bell = Tap(L("通知中心", "Notifications"), notifications);
+				bell.Child = Icon(GlimbarIcon.Bell, 16);
+				bell.ToolTip = L("通知中心", "Notifications");
+				DockPanel.SetDock(bell, Dock.Right);
+				header.Children.Add(bell);
+			}
 			header.Children.Add(Label(day.ToString(L("yyyy年 M月", "MMM yyyy"), CultureInfo.InvariantCulture), 16, true));
 			Body.Children.Add(header);
 			var grid = new UniformGrid

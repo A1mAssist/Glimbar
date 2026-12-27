@@ -153,7 +153,7 @@ public sealed partial class TaskbarOverlayRenderer
 		switch (slot.Kind)
 		{
 			case TaskbarSlotKind.Start:
-				DrawGridButton(canvas, bounds, scale, count: 2, tile: 8f, gap: 1.6f, radius: 1.4f);
+				DrawGridButton(canvas, bounds, scale, count: 2, tile: Edge == IslandSide.Top ? 6.8f : 8f, gap: 1.6f, radius: 1.4f);
 				break;
 			case TaskbarSlotKind.Launchpad:
 				DrawGridButton(canvas, bounds, scale, count: 3, tile: 4f, gap: 2.5f, radius: 2f);
