@@ -147,7 +147,7 @@ public sealed partial class TaskbarOverlayRenderer
 		+ (ShowMenuBatteryLevel(status) ? QuickGeometry.BatteryLabelGap
 			+ MathF.Ceiling(MeasureText(status.BatteryPercent switch { < 10 => "0%", < 100 => "00%", _ => "100%" }, _secondaryFont)) : 0f);
 
-	private float MenuBellWidth() => ToastCount <= 0 ? 26f
+	private float MenuBellWidth() => ToastCount <= 0 ? TraySlotWidth
 		: 30f + MathF.Ceiling(NotificationBadgeWidth(ToastCount switch { < 10 => "0", < 100 => "00", _ => "99+" }));
 
 	internal MenuBarLayout BuildMenuBar(TaskbarScene scene, float width, float height, SKRect island, bool dragging = false)

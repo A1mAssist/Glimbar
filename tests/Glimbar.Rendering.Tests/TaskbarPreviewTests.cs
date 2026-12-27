@@ -253,8 +253,11 @@ public sealed class TaskbarPreviewTests
 	[InlineData(82, 0, false, 1f)]
 	[InlineData(7, 1, false, 1.25f)]
 	[InlineData(82, 0, true, 1.5f)]
+	// A localized clock can shift the status group by one DIP (half a pixel at 150%).
+	[InlineData(82, 0, true, 1.5f, 1441)]
+	[InlineData(82, 1, true, 1.5f)]
 	[InlineData(100, 120, true, 2f)]
-	public void MenuIconsKeepConsistentSpacingAndWeight(int battery, int count, bool quiet, float scale)
+	public void MenuIconsKeepConsistentSpacingAndWeight(int battery, int count, bool quiet, float scale, int width = 1440)
 	{
 		using var tile = new SKBitmap(16, 16);
 		tile.Erase(SKColors.White);
@@ -268,8 +271,8 @@ public sealed class TaskbarPreviewTests
 		scene.Quick = scene.Quick with { BatteryPercent = battery };
 		scene.Quiet = quiet;
 		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top, ToastCount = count, FreshToast = true, ReduceMotion = true };
-		var layout = renderer.BuildMenuBar(scene, 1440, MenuBarLayout.Height, new SKRect(615, 2, 825, 30));
-		using var bitmap = new SKBitmap((int)(1440 * scale), (int)(MenuBarLayout.Height * scale));
+		var layout = renderer.BuildMenuBar(scene, width, MenuBarLayout.Height, new SKRect(615, 2, 825, 30));
+		using var bitmap = new SKBitmap((int)MathF.Ceiling(width * scale), (int)(MenuBarLayout.Height * scale));
 		using var canvas = new SKCanvas(bitmap);
 		canvas.Clear(SKColors.Transparent);
 		renderer.StepMenuBar(.016f, null, false, false, scene.Quick);
