@@ -160,7 +160,7 @@ public sealed class TaskbarPreviewTests
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
-	public void MenuBarKeepsOneMarkAndOnlyTheActiveAppName(bool launchpad)
+	public void MenuBarUsesTheTaskbarStartButtonAndOnlyTheActiveAppName(bool launchpad)
 	{
 		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top };
 		using var tile = new SKBitmap(32, 32);
@@ -171,10 +171,11 @@ public sealed class TaskbarPreviewTests
 			new AppSettings { MacMenuBar = true, LaunchpadEnabled = true, LaunchpadOnTaskbar = launchpad }, DateTime.Now);
 		var island = new SKRect(165.5f, 0, 680, 128);
 		MenuBarLayout Layout() => renderer.BuildMenuBar(scene, 1440, MenuBarLayout.Height, island);
-		var mark = Assert.Single(Layout().Items, i => i.Bounds.Left < island.Left);
-		Assert.Equal(MenuAction.Glimbar, mark.Action);
-		Assert.Equal(TaskbarSlotKind.Start, mark.Slot.Kind);
-		Assert.Equal(32f, mark.Bounds.Width);
+		var start = Assert.Single(Layout().Items, i => i.Bounds.Left < island.Left);
+		Assert.Equal(MenuAction.Slot, start.Action);
+		Assert.Equal(GlimbarLocalization.Translate("Start"), start.Label);
+		Assert.Equal(TaskbarSlotKind.Start, start.Slot.Kind);
+		Assert.Equal(32f, start.Bounds.Width);
 		var menu = TrayCoordinator.DesktopMenuItems(scene.ShowLaunchpad);
 		var actions = menu.TakeWhile(i => !i.IsSeparator).ToArray();
 		string[] names = launchpad ? ["Start", "Launchpad", "Task view", "Show desktop"] : ["Start", "Task view", "Show desktop"];
@@ -184,9 +185,9 @@ public sealed class TaskbarPreviewTests
 			[new TaskWindow(1, "app", "Document", true, false, false)], false);
 		scene.Apps = [app];
 		var layout = Layout();
-		Assert.Equal(mark, Assert.Single(layout.Items, i => i.Bounds.Left < island.Left && i.Slot.Kind != TaskbarSlotKind.App));
+		Assert.Equal(start, Assert.Single(layout.Items, i => i.Bounds.Left < island.Left && i.Slot.Kind != TaskbarSlotKind.App));
 		var title = Assert.Single(layout.Items, i => i.Slot.Kind == TaskbarSlotKind.App);
-		Assert.Equal(mark.Bounds.Right, title.Bounds.Left);
+		Assert.Equal(start.Bounds.Right, title.Bounds.Left);
 		Assert.Equal(app.Name, title.Label);
 		Assert.NotEqual(app.Name, title.Text);
 		Assert.True(title.Bounds.Right <= island.Left - 12);
@@ -195,7 +196,7 @@ public sealed class TaskbarPreviewTests
 		renderer.DrawMenuBar(canvas, 1, scene, layout);
 		Assert.DoesNotContain(SKColors.Red, bitmap.Pixels);
 		app.Name = "";
-		Assert.Equal(mark, Assert.Single(Layout().Items, i => i.Bounds.Left < island.Left));
+		Assert.Equal(start, Assert.Single(Layout().Items, i => i.Bounds.Left < island.Left));
 	}
 
 	[Theory]

@@ -5,7 +5,6 @@ using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Rendering;
-using Glimbar.Rendering.Painters;
 using Glimbar.Scene;
 using Glimbar.Services;
 using Glimbar.Windowing;
@@ -13,7 +12,7 @@ using SkiaSharp;
 
 namespace Glimbar.Shell.Taskbar;
 
-internal enum MenuAction { Slot, Glimbar, Bluetooth }
+internal enum MenuAction { Slot, Bluetooth }
 
 internal readonly record struct MenuBarItem(TaskbarSlot Slot, SKRect Bounds, string Label,
 	string? Text = null, MenuAction Action = MenuAction.Slot, string? Date = null);
@@ -173,7 +172,7 @@ public sealed partial class TaskbarOverlayRenderer
 		const float command = 32f;
 		if (split && end - left < command && right - limit >= 48f) { left = limit; end = right - 12f; }
 		if (end - left < command) return new(strip, items);
-		items.Add(new(new(TaskbarSlotKind.Start, command), SKRect.Create(left, 0, command, height), "Glimbar", Action: MenuAction.Glimbar));
+		items.Add(new(new(TaskbarSlotKind.Start, command), SKRect.Create(left, 0, command, height), T("Start")));
 		left += command;
 		float room = MathF.Floor(end - left - 2f * MenuTextInset);
 		for (int i = 0; room >= 32f && i < scene.Apps.Count; i++)
@@ -246,13 +245,6 @@ public sealed partial class TaskbarOverlayRenderer
 					b.Left += MenuDateWidth(item.Date);
 				}
 				DrawText(canvas, item.Text, b.MidX, SnapToPixel(b.MidY + font.Size * .36f, scale), font, PrimaryColor);
-			}
-			else if (item.Action == MenuAction.Glimbar)
-			{
-				if (HudPainter.WelcomeLogo.Value is { } logo)
-					DrawIconImage(canvas, IconSizes.Fit(logo, (int)MathF.Round(24f * scale)), SnapIconBounds(SKRect.Create(b.MidX - 12f, b.MidY - 12f, 24f, 24f)));
-				else
-					IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Island, b.MidX, b.MidY, 24f, PrimaryColor);
 			}
 			else if (item.Action == MenuAction.Bluetooth)
 				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Bluetooth, b.MidX, b.MidY, 17f, scene.Quick.BluetoothOn == true ? StatusColor : SecondaryColor);
