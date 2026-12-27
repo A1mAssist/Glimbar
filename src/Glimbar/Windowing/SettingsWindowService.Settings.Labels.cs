@@ -455,7 +455,7 @@ internal sealed partial class SettingsWindowService
 
 		// Gaming
 		public static readonly SettingText GamerOverlay = new("Gamer overlay",
-			"Show performance metrics in windowed and borderless fullscreen games.");
+			"Show performance metrics in games. The strip may not appear in exclusive fullscreen mode.");
 		public static readonly SettingText HideInFullscreen = new("Also hide in other fullscreen apps",
 			"Also hide the performance strip in fullscreen non-game apps.");
 		public static readonly SettingText AlwaysShowStrip = new("Show it everywhere",

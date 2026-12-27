@@ -1859,7 +1859,7 @@
   "Show a brief muted or unmuted readout for any app.": "任何应用切换麦克风静音状态时显示简短提示。",
   "Add call controls, device selection and an optional camera preview.": "添加通话控制、设备选择及可选的摄像头预览。",
   "Show time left in an overlapping calendar event during a call.": "通话与日历事件重叠时，显示该事件剩余时间。",
-  "Show performance metrics in windowed and borderless fullscreen games.": "在窗口模式和无边框全屏模式下显示游戏性能指标。",
+  "Show performance metrics in games. The strip may not appear in exclusive fullscreen mode.": "在游戏中显示性能指标。独占全屏模式下，信息条可能无法显示。",
   "Also hide the performance strip in fullscreen non-game apps.": "在全屏的浏览器、视频等非游戏应用中也隐藏性能条。",
   "Show the performance strip on the desktop and in other windows.": "在桌面和其他窗口中显示性能条。",
   "Show the strip over fullscreen browsers, videos and other apps.": "在全屏浏览器、视频和其他应用中显示性能条。",

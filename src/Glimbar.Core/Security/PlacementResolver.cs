@@ -10,10 +10,8 @@ public static class PlacementResolver
 		bool noRule = facts.Rule is null;
 		bool game = facts.Rule == RuleBehaviour.Game || (noRule && facts.ForegroundIsGame);
 		bool fullscreenGame = game && (facts.ForegroundIsFullscreen || facts.ExclusiveFullscreen);
-		// Borderless games cover the monitor but still support a desktop overlay.
-		bool stripRequested = game
-			? !facts.ExclusiveFullscreen
-			: noRule && (facts.ExclusiveFullscreen || facts.StripEverywhere || (fullscreen && facts.StripOverFullscreen));
+		bool stripRequested = game || (noRule &&
+			(facts.ExclusiveFullscreen || facts.StripEverywhere || (fullscreen && facts.StripOverFullscreen)));
 		bool blocked = facts.HiddenByUser || facts.Rule == RuleBehaviour.Hide;
 		bool useStrip = !blocked && stripRequested && facts.GamerOverlay && facts.StripShowsAnything;
 		bool fullscreenWithoutStrip = fullscreen && !useStrip;

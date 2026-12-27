@@ -6,7 +6,7 @@ namespace Glimbar.Core.Tests;
 
 public sealed class PlacementResolverTests
 {
-	private static readonly PlacementFacts BorderlessGame = new(
+	private static readonly PlacementFacts FullscreenGame = new(
 		Cover.Fullscreen,
 		Rule: null,
 		ForegroundIsGame: true,
@@ -19,14 +19,17 @@ public sealed class PlacementResolverTests
 		ForegroundIsFullscreen: true);
 
 	[Theory]
-	[InlineData(null, true, false)]
-	[InlineData(null, true, true)]
-	[InlineData(RuleBehaviour.Game, false, false)]
-	public void BorderlessGameKeepsEnabledStrip(RuleBehaviour? rule, bool detected, bool hideOtherFullscreenApps)
+	[InlineData(null, true, false, false)]
+	[InlineData(null, true, false, true)]
+	[InlineData(RuleBehaviour.Game, false, false, false)]
+	[InlineData(null, true, true, false)]
+	[InlineData(RuleBehaviour.Game, false, true, true)]
+	public void FullscreenGameKeepsEnabledStrip(RuleBehaviour? rule, bool detected, bool exclusive, bool hideOtherFullscreenApps)
 	{
-		var game = BorderlessGame with
+		var game = FullscreenGame with
 		{
-			Rule = rule, ForegroundIsGame = detected, HideInFullscreen = hideOtherFullscreenApps
+			Rule = rule, ForegroundIsGame = detected,
+			ExclusiveFullscreen = exclusive, HideInFullscreen = hideOtherFullscreenApps
 		};
 
 		var placement = PlacementResolver.Resolve(game);
@@ -37,12 +40,13 @@ public sealed class PlacementResolverTests
 	}
 
 	[Theory]
-	[InlineData(true, true, true)]
+	[InlineData(true, false, true)]
+	[InlineData(true, true, false)]
 	[InlineData(false, false, true)]
 	[InlineData(false, true, false)]
 	public void FullscreenGameWithoutUsableStripOnlyRevealsTransientHud(bool exclusive, bool enabled, bool metrics)
 	{
-		var game = BorderlessGame with
+		var game = FullscreenGame with
 		{
 			ExclusiveFullscreen = exclusive, GamerOverlay = enabled, StripShowsAnything = metrics,
 			StripEverywhere = true, StripOverFullscreen = true
@@ -60,15 +64,18 @@ public sealed class PlacementResolverTests
 		Assert.True(placement.Covered);
 	}
 
-	[Fact]
-	public void ManualHideAndHideRulesStillWinOverTransientHud()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ManualHideAndHideRulesStillWinOverTransientHud(bool exclusive)
 	{
-		Placement hidden = PlacementResolver.Resolve(BorderlessGame with { TransientHud = true, HiddenByUser = true });
+		var game = FullscreenGame with { ExclusiveFullscreen = exclusive, TransientHud = true };
+		Placement hidden = PlacementResolver.Resolve(game with { HiddenByUser = true });
 		Assert.True(hidden.Hide);
 		Assert.False(hidden.Overlay);
 		Assert.False(hidden.HudOnly);
 
-		Placement ruleHidden = PlacementResolver.Resolve(BorderlessGame with { TransientHud = true, Rule = RuleBehaviour.Hide });
+		Placement ruleHidden = PlacementResolver.Resolve(game with { Rule = RuleBehaviour.Hide });
 		Assert.True(ruleHidden.Hide);
 		Assert.False(ruleHidden.Overlay);
 		Assert.False(ruleHidden.HudOnly);
@@ -77,7 +84,7 @@ public sealed class PlacementResolverTests
 	[Fact]
 	public void HiddenFullscreenAppsCanAlsoRevealTransientHud()
 	{
-		PlacementFacts hiddenFullscreenApp = BorderlessGame with
+		PlacementFacts hiddenFullscreenApp = FullscreenGame with
 		{
 			ForegroundIsGame = false,
 			ForegroundIsFullscreen = false,
