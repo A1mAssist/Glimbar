@@ -166,7 +166,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		primary.TaskbarRenderer.ToastCount = Cards?.ToastCount ?? 0;
 		primary.TaskbarRenderer.FreshToast = Cards?.FreshToast ?? false;
 		var anchor = Cards?.MenuBarAnchor;
-		bool trayChanged = _macMenuBar.Update(scene, primary, height, exclusion, dt, reduceMotion, _taskbarFlyouts.TrayFlyoutBar != null, ref anchor);
+		bool trayChanged = _macMenuBar.Update(scene, primary, _settings, height, exclusion, dt, reduceMotion, _taskbarFlyouts.TrayFlyoutBar != null, ref anchor);
 		Cards?.UpdateMenuBarAnchor(anchor, exclusion);
 		if (trayChanged)
 		{

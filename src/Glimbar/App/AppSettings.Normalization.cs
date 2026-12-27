@@ -46,6 +46,8 @@ public sealed partial record AppSettings
 			OpenOn = OpenOn ?? defaults.OpenOn,
 			LastPanel = LastPanel ?? defaults.LastPanel,
 			Language = GlimbarLocalization.NormalizeLanguagePreference(Language),
+			MenuBarGlassTone = MenuBarGlassTone is "light" or "dark" ? MenuBarGlassTone : defaults.MenuBarGlassTone,
+			MenuBarBatteryPercent = MenuBarBatteryPercent is "always" or "never" ? MenuBarBatteryPercent : defaults.MenuBarBatteryPercent,
 			TaskbarAppOrder = (TaskbarAppOrder ?? []).Where(HasText).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
 			TaskbarTrayOrder = (TaskbarTrayOrder ?? []).Where(HasText).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
 			TaskbarScale = NormalizeTaskbarScale(TaskbarScale),

@@ -122,7 +122,7 @@ internal sealed class MacMenuBarWindow : Window
 		_invalidate();
 	}
 
-	internal bool Update(TaskbarScene scene, TaskbarOverlayController primary, float height, NativeRect? island,
+	internal bool Update(TaskbarScene scene, TaskbarOverlayController primary, AppSettings settings, float height, NativeRect? island,
 		float dt, bool reduceMotion, bool trayOpen, ref SKRectI? cardAnchor)
 	{
 		var source = primary.TaskbarRenderer;
@@ -181,9 +181,12 @@ internal sealed class MacMenuBarWindow : Window
 		if (scene.Quick.BluetoothOn == false && cardAnchor is { } active && _layout != null)
 			foreach (var item in _layout.Items)
 				if (item.Action == MenuAction.Bluetooth && ToScreen(item.Bounds) == active) bluetoothOpen = true;
-		if (_layout == null || !ReferenceEquals(scene, _scene) || _island != exclusion || _renderer.ToastCount != source.ToastCount ||
+		bool settingsChanged = !ReferenceEquals(_renderer.MenuSettings, settings);
+		if (_layout == null || !ReferenceEquals(scene, _scene) || settingsChanged ||
+			_island != exclusion || _renderer.ToastCount != source.ToastCount ||
 			_renderer.MenuNotificationsEnabled != source.MenuNotificationsEnabled || _renderer.MenuBluetoothOpen != bluetoothOpen)
 		{
+			_renderer.MenuSettings = settings;
 			_renderer.MenuBluetoothOpen = bluetoothOpen;
 			_renderer.MenuNotificationsEnabled = source.MenuNotificationsEnabled;
 			_renderer.ToastCount = source.ToastCount;
@@ -199,7 +202,7 @@ internal sealed class MacMenuBarWindow : Window
 				SyncTargets(next);
 				trayChanged |= arrow != TrayMoreBounds || !previous.SequenceEqual(TrayIconPlacements);
 			}
-			_dirty |= changed || !ReferenceEquals(scene, _scene);
+			_dirty |= changed || settingsChanged || !ReferenceEquals(scene, _scene);
 			_layout = next;
 			_scene = scene;
 			_island = exclusion;

@@ -30,6 +30,7 @@ internal sealed class TaskbarMenuPreview : IDisposable
 
 	internal float Fit { get; private set; }
 	internal float HeightDip => _height * _scale;
+	internal ThemePalette CardTheme(AppSettings settings) => _bar.MenuCardTheme(int.MaxValue, settings);
 	internal bool Animating => _bar.MenuAnimating;
 
 	internal TaskbarMenuPreview(TaskbarPreviewData data, TaskbarIconSizes? iconSizes = null)
@@ -57,6 +58,7 @@ internal sealed class TaskbarMenuPreview : IDisposable
 		_bar.ReduceMotion = _island.ReduceMotion;
 		_bar.MenuHighContrast = _island.HighContrast;
 		_bar.MenuNotificationsEnabled = settings.NotificationsPanel;
+		_bar.MenuSettings = settings;
 		_bar.Theme = theme;
 		_islandBounds = default;
 		if (IslandWindow.GetRequestedEdge(settings.Position) != IslandEdge.Top)

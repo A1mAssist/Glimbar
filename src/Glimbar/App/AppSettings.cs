@@ -133,12 +133,23 @@ public sealed partial record AppSettings
 	public IReadOnlyDictionary<string, IslandMonitorPlacement> MonitorPlacements { get; set; }
 		= new Dictionary<string, IslandMonitorPlacement>(StringComparer.OrdinalIgnoreCase);
 
+	// Menu bar
+	public bool MacMenuBar { get; set; }
+	public string MenuBarGlassTone { get; set; } = "auto";
+	public bool MenuBarShowAppName { get; set; } = true;
+	public bool MenuBarShowNetwork { get; set; } = true;
+	public bool MenuBarShowBluetooth { get; set; } = true;
+	public bool MenuBarShowVolume { get; set; } = true;
+	public bool MenuBarShowBattery { get; set; } = true;
+	public string MenuBarBatteryPercent { get; set; } = "auto";
+	public bool MenuBarShowDate { get; set; } = true;
+	public bool MenuBarShowWeekday { get; set; } = true;
+
 	// Taskbar and Start
 	public bool HideTaskbar { get; set; }
 	public bool AutoHideTaskbarOnSide { get; set; }
 	public bool CustomTaskbar { get; set; }
 	public bool TaskbarAutoHide { get; set; } = true;
-	public bool MacMenuBar { get; set; }
 	public bool TaskbarDock { get; set; } = true;
 	public bool TaskbarTrayDock { get; set; } = true;
 	public bool TaskbarNumberKeys { get; set; } = true;

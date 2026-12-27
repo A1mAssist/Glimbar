@@ -18,6 +18,9 @@ public sealed class SettingsTransferTests
 		var source = new AppSettings
 		{
 			Language = "zh-Hans", Shape = IslandShape.Notch, ReduceMotion = true, ProgressBar = "hearts",
+			MacMenuBar = true, MenuBarGlassTone = "dark", MenuBarBatteryPercent = "always", MenuBarShowAppName = false,
+			MenuBarShowNetwork = false, MenuBarShowBluetooth = false, MenuBarShowVolume = false,
+			MenuBarShowBattery = false, MenuBarShowDate = false, MenuBarShowWeekday = false,
 			Size = 110, AccentCustom = "#AABBCC", ProxyController = "private-controller", ProxySecretProtected = "private-secret",
 			PhotosFolder = @"D:\private-path", NoteText = "private-note", IdlePetName = "private-name",
 			Snippets = [new("private-label", "private-content")], CalendarIcsUrl = "private-calendar",
@@ -39,7 +42,18 @@ public sealed class SettingsTransferTests
 		Assert.Same(target, preview.Original);
 		Assert.Equal("en", target.Language);
 		Assert.Contains(preview.Changes, change => change.Title == "Language" && (string?)change.After == "zh-Hans");
+		Assert.Contains(preview.Changes, change => change.Title == "Enable menu bar" && change.After is true);
 		var updated = preview.Updated;
+		Assert.True(updated.MacMenuBar);
+		Assert.Equal("dark", updated.MenuBarGlassTone);
+		Assert.Equal("always", updated.MenuBarBatteryPercent);
+		Assert.False(updated.MenuBarShowAppName);
+		Assert.False(updated.MenuBarShowNetwork);
+		Assert.False(updated.MenuBarShowBluetooth);
+		Assert.False(updated.MenuBarShowVolume);
+		Assert.False(updated.MenuBarShowBattery);
+		Assert.False(updated.MenuBarShowDate);
+		Assert.False(updated.MenuBarShowWeekday);
 		Assert.Equal(IslandShape.Notch, updated.Shape);
 		Assert.Equal("#AABBCC", updated.AccentCustom);
 		Assert.True(updated.ReduceMotion);
@@ -72,6 +86,8 @@ public sealed class SettingsTransferTests
 	[InlineData("""{"WindowsNotificationMirror":true}""")]
 	[InlineData("""{"Size":110,"Size":100}""")]
 	[InlineData("""{"Language":"unlisted"}""")]
+	[InlineData("""{"MenuBarGlassTone":"unknown"}""")]
+	[InlineData("""{"MenuBarBatteryPercent":"invalid"}""")]
 	[InlineData("""{"Size":"100"}""")]
 	[InlineData("""{"Surface":"private-text"}""")]
 	[InlineData("""{"Shape":999}""")]

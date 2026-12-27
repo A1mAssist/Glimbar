@@ -166,6 +166,11 @@ public sealed class TaskbarPreviewTests
 			Assert.Same(renderer.Theme, renderer.MenuCardTheme(2490, settings));
 			Assert.Contains(Enumerable.Range(2440, 120), x => bitmap.GetPixel(x, 32) is { Red: > 220, Alpha: > 220 });
 		}
+		Assert.False(renderer.MenuCardTheme(44, settings with { MenuBarGlassTone = "dark" }).LightSurface);
+		var light = renderer.MenuCardTheme(2490, settings with { MenuBarGlassTone = "light" });
+		Assert.True(light.LightSurface);
+		Assert.Equal(renderer.Theme.Accent, light.Accent);
+		Assert.False(renderer.Theme.LightSurface);
 		renderer.MenuHighContrast = true;
 		renderer.DrawMenuBar(canvas, 2, scene, layout);
 		Assert.Equal(255, bitmap.GetPixel(1280, 30).Alpha);
@@ -226,6 +231,9 @@ public sealed class TaskbarPreviewTests
 		var app = new TaskbarApp("app", "A very long foreground application name", null,
 			[new TaskWindow(1, "app", "Document", true, false, false)], false);
 		scene.Apps = [app];
+		renderer.MenuSettings = new AppSettings { MenuBarShowAppName = false };
+		Assert.Equal(start, Assert.Single(Layout().Items, i => i.Bounds.Left < island.Left));
+		renderer.MenuSettings = new AppSettings();
 		var layout = Layout();
 		Assert.Equal(start, Assert.Single(layout.Items, i => i.Bounds.Left < island.Left && i.Slot.Kind != TaskbarSlotKind.App));
 		var title = Assert.Single(layout.Items, i => i.Slot.Kind == TaskbarSlotKind.App);
@@ -331,6 +339,41 @@ public sealed class TaskbarPreviewTests
 	}
 
 	[Fact]
+	public void MenuBarItemPreferencesReleaseAnchorsWithoutHidingControlCenterOrClock()
+	{
+		var settings = new AppSettings { MacMenuBar = true };
+		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top, MenuSettings = settings };
+		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
+			settings, new DateTime(2026, 12, 26, 13, 11, 11));
+		MenuBarLayout Layout() => renderer.BuildMenuBar(scene, 1440, 46, default);
+		MenuBarItem Clock(MenuBarLayout bar) => Assert.Single(bar.Items, i => i.Slot.Kind == TaskbarSlotKind.Clock);
+		var first = Layout();
+		var icons = first.Items.Where(i => i.Slot.Kind == TaskbarSlotKind.Quick &&
+			(i.Slot.Index >= 0 || i.Action == MenuAction.Bluetooth)).ToArray();
+		Assert.Equal(4, icons.Length);
+		Assert.NotNull(Clock(first).Date);
+		var minimal = settings with
+		{
+			MenuBarShowBattery = false, MenuBarShowVolume = false, MenuBarShowBluetooth = false,
+			MenuBarShowNetwork = false, MenuBarShowDate = false, MenuBarShowWeekday = false
+		};
+		renderer.MenuSettings = minimal;
+		var next = Layout();
+		Assert.All(icons, icon => Assert.Null(next.FindOpener(icon)));
+		var center = Assert.Single(next.Items, i => i.Slot.Kind == TaskbarSlotKind.Quick);
+		Assert.Equal(MenuAction.Slot, center.Action);
+		Assert.True(center.Slot.Index < 0);
+		Assert.Contains(next.Items, i => i.Slot.Kind == TaskbarSlotKind.Input);
+		Assert.Null(Clock(next).Date);
+		Assert.Equal(Clock(first).Text, Clock(next).Text);
+		renderer.MenuSettings = minimal with { MenuBarShowWeekday = true };
+		Assert.Equal(scene.Now.ToString("ddd"), Clock(Layout()).Date);
+		renderer.MenuSettings = minimal with { MenuBarShowDate = true };
+		Assert.NotNull(Clock(Layout()).Date);
+		Assert.DoesNotContain(scene.Now.ToString("ddd"), Clock(Layout()).Date!);
+	}
+
+	[Fact]
 	public void MenuBarDistinguishesKeyboardsThatShareTheSameLanguage()
 	{
 		using var renderer = new TaskbarOverlayRenderer { Edge = IslandSide.Top };
@@ -373,11 +416,16 @@ public sealed class TaskbarPreviewTests
 		float BatteryWidth() => Assert.Single(Layout().Items, i => i.Slot.Kind == TaskbarSlotKind.Quick &&
 			i.Slot.Index == (int)QuickPart.Battery).Bounds.Width;
 		var normal = BatteryWidth();
+		renderer.MenuSettings = new AppSettings { MenuBarBatteryPercent = "always" };
+		Assert.True(BatteryWidth() > normal);
+		renderer.MenuSettings = new AppSettings();
 		Assert.DoesNotContain(Layout().Items, item => item.Slot.Kind == TaskbarSlotKind.Bell);
 		scene.Quick = scene.Quick with { BatteryPercent = 20 };
 		Assert.True(BatteryWidth() > normal);
 		scene.Quick = scene.Quick with { BatteryPercent = 50, Charging = true };
 		Assert.True(BatteryWidth() > normal);
+		renderer.MenuSettings = new AppSettings { MenuBarBatteryPercent = "never" };
+		Assert.Equal(normal, BatteryWidth());
 		scene.Quiet = true;
 		Assert.Contains(Layout().Items, item => item.Slot.Kind == TaskbarSlotKind.Bell);
 	}

@@ -165,6 +165,7 @@ internal sealed partial class SettingsWindowService
 
 		static string Value(string title, object? value) => GlimbarLocalization.Translate(value switch
 		{
+			"auto" when title is "Dropdown appearance" or "Battery percentage" => "Automatic",
 			null or "auto" or 0d => "Same as Windows",
 			double scale => $"{scale:0%}",
 			int n when title is "Distance from top" => $"{n} px",
