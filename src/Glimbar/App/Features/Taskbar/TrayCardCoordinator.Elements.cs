@@ -214,7 +214,7 @@ internal sealed partial class TrayCardView : Grid
 		Height = 1, Background = _menu ? Theme.RowSubtleBackgroundBrush : Theme.RowHoverBackgroundBrush, Margin = new Thickness(7, 6, 7, 5)
 	};
 
-	private void Heading(GlimbarIcon icon, string title, FrameworkElement? accessory = null)
+	private DockPanel Heading(GlimbarIcon icon, string title, FrameworkElement? accessory = null)
 	{
 		var row = new DockPanel { Margin = new Thickness(9, 2, 8, 6), MinHeight = 28 };
 		var glyph = Icon(icon, 19, _menu ? Theme.PrimaryTextBrush : Accent);
@@ -227,6 +227,7 @@ internal sealed partial class TrayCardView : Grid
 		}
 		row.Children.Add(Label(title, 16, true));
 		Body.Children.Add(row);
+		return row;
 	}
 
 	private ToggleSwitch RadioHeading(GlimbarIcon icon, string title, Action toggle)
@@ -377,6 +378,7 @@ internal sealed partial class TrayCardView : Grid
 			Margin = new Thickness(0, 3, 3, 3)
 		};
 		BindAction(row, title, open);
+		RevealDismissal(row, x);
 		List.Children.Add(row);
 	}
 }

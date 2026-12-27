@@ -241,10 +241,23 @@ public sealed class MenuBarCardTests
 		Assert.Equal(3, view.List.Children.OfType<Border>().Count());
 		var row = Assert.IsType<Border>(view.List.Children[0]);
 		var header = Assert.IsType<DockPanel>(Assert.IsType<StackPanel>(row.Child).Children[0]);
-		Click(header.Children[0]);
+		void RevealAndClick(UIElement owner, UIElement button)
+		{
+			bool alwaysVisible = InputManager.Current.MostRecentInputDevice is StylusDevice || SystemParameters.HighContrast;
+			Assert.Equal(alwaysVisible, button.IsHitTestVisible);
+			Assert.True(button.Focusable);
+			owner.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
+			Assert.True(button.IsHitTestVisible);
+			Assert.Equal(1, button.Opacity);
+			Click(button);
+			owner.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseLeaveEvent });
+			Assert.Equal(alwaysVisible, button.IsHitTestVisible);
+		}
+		RevealAndClick(row, header.Children[0]);
 		Assert.Equal([2u], removed);
 		notices.Enqueue(new NotificationItem(5, "New", "New", "Title", "Note", null));
-		Click(Assert.Single(Assert.IsType<DockPanel>(view.Body.Children[0]).Children.OfType<Border>()));
+		var heading = Assert.IsType<DockPanel>(view.Body.Children[0]);
+		RevealAndClick(heading, Assert.Single(heading.Children.OfType<Border>()));
 		Assert.Equal([2u, 1u], removed);
 		Assert.Equal(5u, Assert.Single(notices.Queue.Snapshot).Item.Id);
 		view.Release();

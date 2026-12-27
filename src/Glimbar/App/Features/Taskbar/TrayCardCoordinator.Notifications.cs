@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Glimbar.App.Features.Notifications;
@@ -17,6 +19,22 @@ namespace Glimbar.App.Features.Taskbar;
 internal sealed partial class TrayCardView
 {
 	private static readonly Dictionary<string, ImageSource?> _notificationIconCache = new(StringComparer.OrdinalIgnoreCase);
+
+	private static void RevealDismissal(FrameworkElement region, Border action)
+	{
+		if (InputManager.Current.MostRecentInputDevice is StylusDevice || SystemParameters.HighContrast) return;
+		// Reserve the text width and tab stop without leaving an invisible destructive target.
+		void Show(bool visible)
+		{
+			action.Opacity = visible ? 1 : 0;
+			action.IsHitTestVisible = visible;
+		}
+		Show(false);
+		region.PreviewTouchDown += (_, _) => Show(true);
+		region.MouseEnter += (_, _) => Show(true);
+		region.MouseLeave += (_, _) => Show(region.IsKeyboardFocusWithin);
+		region.IsKeyboardFocusWithinChanged += (_, _) => Show(region.IsMouseOver || region.IsKeyboardFocusWithin);
+	}
 
 	private static ImageSource? NotificationIcon(SystemNotificationRecord toast)
 	{
@@ -70,7 +88,9 @@ internal sealed partial class TrayCardView
 			foreach (var entry in local) notices.RemoveNotice(entry);
 			Remove(windows);
 		});
-		Heading(GlimbarIcon.Bell, L("通知中心", "Notifications"), clear);
+		var header = Heading(GlimbarIcon.Bell, L("通知中心", "Notifications"), clear);
+		header.Background = Brushes.Transparent;
+		RevealDismissal(header, clear);
 		Body.Children.Add(error);
 		Body.Children.Add(Scroll);
 
