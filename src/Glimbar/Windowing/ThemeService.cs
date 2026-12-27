@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Glimbar.App;
+using Glimbar.Core.Agents.Activity;
 using Glimbar.Platform.Graphics;
 using Glimbar.Rendering;
 using Glimbar.Scene;
@@ -106,6 +107,22 @@ internal sealed partial class ThemeService
 		_secondaryTextBrush = palette.LightSurface
 			? (highContrast ? CreateRgbBrush(46, 45, 42) : CreateRgbBrush(94, 92, 88))
 			: (highContrast ? CreateRgbBrush(222, 219, 211) : CreateRgbBrush(185, 182, 174));
+	}
+
+	internal void ApplyMenuPalette(ThemePalette palette)
+	{
+		ApplyThemePalette(palette);
+		// Allow for the opposite extreme of backdrop brightness showing through the tint.
+		var ink = LightSurface ? AccentPalette.Black : AccentPalette.White;
+		Brush Wash(byte alpha) => CreateArgbBrush(ink.R, ink.G, ink.B, alpha);
+		_rowSubtleBackgroundBrush = Wash(15);
+		_rowHoverBackgroundBrush = Wash(27);
+		_rowSelectedBackgroundBrush = CreateArgbBrush(palette.Accent.Red, palette.Accent.Green, palette.Accent.Blue, 38);
+		_secondaryTextBrush = LightSurface ? CreateRgbBrush(47, 47, 53) : CreateRgbBrush(228, 228, 233);
+		_mutedTextBrush = LightSurface ? CreateRgbBrush(62, 62, 67) : CreateRgbBrush(207, 207, 214);
+		var background = ColorMath.Blend(ThemePalette.ToRgb(palette.Pill), ink, .38);
+		var accent = AccentPalette.FromColors(ThemePalette.ToRgb(palette.Accent), background).AsText;
+		_accentTextBrush = CreateRgbBrush(accent.R, accent.G, accent.B);
 	}
 
 	internal Color GetSurfaceColor() =>

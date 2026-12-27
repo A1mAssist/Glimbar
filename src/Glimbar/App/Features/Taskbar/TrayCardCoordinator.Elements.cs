@@ -42,7 +42,8 @@ internal sealed partial class TrayCardView : Grid
 		Dismiss = dismiss;
 		_menu = menu;
 		_controls = new WindowControlFactory(new ThemeService(icons), icons);
-		Theme.ApplyThemePalette(palette);
+		if (menu) Theme.ApplyMenuPalette(palette);
+		else Theme.ApplyThemePalette(palette);
 		var on = palette.OnAccent;
 		_onAccent = ThemeService.CreateRgbBrush(on.Red, on.Green, on.Blue);
 		TextBlock.SetFontFamily(this, Theme.BodyFontFamily);
@@ -54,17 +55,17 @@ internal sealed partial class TrayCardView : Grid
 		Color Lift(double amount)
 		{
 			var rgb = ColorMath.Blend(ThemePalette.ToRgb(palette.Pill), ink, amount);
-			return Color.FromArgb(palette.Glass ? (byte)235 : (byte)255, rgb.R, rgb.G, rgb.B);
+			return Color.FromArgb(!menu && palette.Glass ? (byte)235 : (byte)255, rgb.R, rgb.G, rgb.B);
 		}
 		Plate.Background = menu
-			? new LinearGradientBrush(Lift(Theme.LightSurface ? 0 : .025), Lift(Theme.LightSurface ? .025 : 0), 90)
+			? new LinearGradientBrush(Lift(Theme.LightSurface ? 0 : .06), Lift(Theme.LightSurface ? .035 : .025), 90)
 			: new LinearGradientBrush(Lift(Theme.LightSurface ? .01 : .08), Lift(.035), 68);
-		Plate.BorderBrush = menu && !SystemParameters.HighContrast ? Theme.RowSubtleBackgroundBrush : Theme.ControlBorderBrush;
+		Plate.BorderBrush = Theme.ControlBorderBrush;
 		Plate.BorderThickness = new Thickness(1);
 		_shadow = new Border
 		{
-			Background = Brushes.Black,
-			Opacity = menu ? .17 : 0,
+			Background = menu && Theme.LightSurface ? Brushes.White : Brushes.Black,
+			Opacity = menu ? (Theme.LightSurface ? .12 : .16) : 0,
 			IsHitTestVisible = false,
 			Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 5, Color = Colors.Black }
 		};
@@ -90,6 +91,22 @@ internal sealed partial class TrayCardView : Grid
 			if (!_springOwnsFrame) SizePlate(ActualWidth, ActualHeight);
 		};
 	}
+
+	internal void SetMenuGlass(bool enabled)
+	{
+		if (!_menu) return;
+		// Keep the text and controls opaque. Only the plate lets the live backdrop through.
+		double opacity = enabled ? (Theme.LightSurface ? .68 : .70) + (LiquidGlassShader.NativeTintOpacity - .4f) / 3 : 1;
+		if (Plate.Background.Opacity == opacity) return;
+		Plate.Background.Opacity = opacity;
+		Plate.BorderBrush = enabled
+			? ThemeService.CreateArgbBrush(255, 255, 255, Theme.LightSurface ? (byte)115 : (byte)32)
+			: Theme.ControlBorderBrush;
+	}
+
+	internal GlassBackdropShape BackdropShape(double left, double top, double unit) =>
+		GlassBackdropShape.RoundedRect(SKRect.Create((float)(left * unit), (float)(top * unit),
+			(float)(Plate.Width * unit), (float)(Plate.Height * unit)), (float)(Plate.CornerRadius.TopLeft * unit));
 
 	private void SizePlate(double width, double height)
 	{
@@ -146,7 +163,7 @@ internal sealed partial class TrayCardView : Grid
 
 	private Border Separator() => new()
 	{
-		Height = 1, Background = Theme.RowHoverBackgroundBrush, Margin = new Thickness(7, 6, 7, 5)
+		Height = 1, Background = _menu ? Theme.RowSubtleBackgroundBrush : Theme.RowHoverBackgroundBrush, Margin = new Thickness(7, 6, 7, 5)
 	};
 
 	private void Heading(GlimbarIcon icon, string title, FrameworkElement? accessory = null)

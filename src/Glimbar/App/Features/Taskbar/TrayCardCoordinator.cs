@@ -83,6 +83,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 	internal SKRectI? MenuBarAnchor => _menu?.Anchor;
 	internal bool MenuBarCardOpen => MenuBarAnchor.HasValue;
 	internal void CloseMenuBarCard() => _menu?.Dismiss();
+	internal void RefreshMenuCaptureExclusion() => _menu?.RefreshCaptureExclusion();
 	internal void UpdateMenuBarAnchor(SKRectI? slot, NativeRect? island) => _menu?.Reanchor(slot, island);
 
 	private ThemePalette BarTheme => overlays.ActiveOverlay?.TaskbarRenderer.Theme ?? ThemePalette.Resolve(ThemePalette.DefaultSurfaceKey, ThemePalette.DefaultAccentKey);
@@ -100,7 +101,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 		{
 			Close();
 			var window = NewWindow(true);
-			_menu = new MenuBarCardWindow(window, slot, reduceMotion);
+			_menu = new MenuBarCardWindow(window, slot, reduceMotion, () => _cardBar?.TaskbarRenderer.MenuHighContrast == true);
 		}
 		var view = _cardKind == kind && _menu.Theme == theme ? _menu.View : null;
 		_menu.Show(slot, theme, view ?? CreateView(kind, slot, theme, true, animationSpeed), animationSpeed);

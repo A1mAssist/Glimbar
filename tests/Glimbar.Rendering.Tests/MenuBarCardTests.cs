@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Glimbar.App.Features.Taskbar;
+using Glimbar.Core.Agents.Activity;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
@@ -74,6 +75,37 @@ public sealed class MenuBarCardTests
 		Assert.True(spring.IsSettled);
 		Assert.Equal(0, spring.Width);
 	}
+
+	[Theory]
+	[InlineData("black")]
+	[InlineData("purewhite")]
+	[InlineData("glass")]
+	public void OnlyTheMenuPlateTransmitsTheBackdropAndItsClipFollowsTheSpring(string surface) => RunSta(() =>
+	{
+		var theme = ThemePalette.Resolve(surface, "lilac");
+		var card = new TrayCardView(theme, TrayCardKind.Sound, new WindowIconService(), () => { });
+		card.SoundControls(() => { }, _ => { }, () => false, () => { });
+		Arrange(card);
+		var pixel = new byte[4];
+		void ReadPlate() => Render(card).CopyPixels(new Int32Rect(200, 64, 1, 1), pixel, 4, 0);
+		ReadPlate();
+		Assert.Equal(255, pixel[3]);
+		card.SetMenuGlass(true);
+		ReadPlate();
+		Assert.InRange((int)pixel[3], 155, 215);
+		var text = Assert.IsType<SolidColorBrush>(card.Body.Children.OfType<TextBlock>().First().Foreground).Color;
+		int behind = theme.LightSurface ? 0 : 255 - pixel[3];
+		var background = new RgbColor((byte)(pixel[2] + behind), (byte)(pixel[1] + behind), (byte)(pixel[0] + behind));
+		Assert.True(ColorMath.GetContrastRatio(new(text.R, text.G, text.B), background) >= 4.5);
+		card.SetFrame(200, 100, .45, 3);
+		Assert.Equal(GlassBackdropShape.RoundedRect(new(20, 10, 270, 135), 22.5f), card.BackdropShape(16, 8, 1.25));
+		Assert.Equal(.45, Assert.IsType<Grid>(card.Body.Parent).Opacity);
+		card.SetMenuGlass(false);
+		Assert.Equal(1, card.Plate.Background.Opacity);
+		var standard = new TrayCardView(theme, TrayCardKind.Sound, new WindowIconService(), () => { }, menu: false);
+		standard.SetMenuGlass(true);
+		Assert.Equal(1, standard.Plate.Background.Opacity);
+	});
 
 	[Theory]
 	[InlineData("black", "zh-Hans")]

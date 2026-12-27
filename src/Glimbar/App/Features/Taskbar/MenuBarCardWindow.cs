@@ -21,6 +21,10 @@ internal sealed class MenuBarCardWindow
 	private readonly MenuBarCardMotion _motion = new();
 	private TrayCardView? _outgoing;
 	private readonly Func<bool> _reduceMotion;
+	private readonly Func<bool> _highContrast;
+	private GlassBackdropUnderlay? _glass;
+	private readonly bool _supportsGlass = GlassBackdropUnderlay.IsSupported;
+	private int _blur = -1;
 	private readonly System.Drawing.Rectangle _area;
 	private readonly double _dpi, _unit;
 	private readonly int _top, _inset;
@@ -38,10 +42,11 @@ internal sealed class MenuBarCardWindow
 	internal ThemePalette? Theme { get; private set; }
 	private bool Snap => _reduceMotion() || !SystemParameters.ClientAreaAnimation;
 
-	internal MenuBarCardWindow(Window window, SKRectI slot, Func<bool> reduceMotion)
+	internal MenuBarCardWindow(Window window, SKRectI slot, Func<bool> reduceMotion, Func<bool> highContrast)
 	{
 		_window = window;
 		_reduceMotion = reduceMotion;
+		_highContrast = highContrast;
 		_top = slot.Bottom;
 		_area = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(slot.MidX, slot.MidY)).Bounds;
 		var monitor = Win32NativeApi.MonitorFromPoint(new PixelPoint { X = slot.MidX, Y = slot.MidY }, 2u);
@@ -56,6 +61,7 @@ internal sealed class MenuBarCardWindow
 		window.Closed += (_, _) =>
 		{
 			StopAnimating();
+			_glass?.Dispose();
 			ReleaseView();
 		};
 	}
@@ -109,9 +115,43 @@ internal sealed class MenuBarCardWindow
 			{
 				_window.Show();
 				_handle = new WindowInteropHelper(_window).Handle;
+				RefreshCaptureExclusion();
 			}
 			Win32NativeApi.SetWindowPos(_handle, 0, left, _top, 0, 0, 21u);
 		}
+	}
+
+	internal void RefreshCaptureExclusion()
+	{
+		CaptureExclusionState.ApplyWindowDisplayAffinity(_handle);
+		_glass?.SyncCaptureExclusion(_handle);
+	}
+
+	private int RequestedBlur => _supportsGlass && !SystemParameters.HighContrast && !_highContrast() && GlassBackdropUnderlay.UseSystemBlur()
+		? DisplayColorFilter.GlassBlurPercent : -1;
+
+	private void UpdateBackdrop(TrayCardView view, double left, double top)
+	{
+		// One underlay for the host, even while the old and new pages share its viewport.
+		if (_handle == 0) return;
+		int blur = RequestedBlur;
+		if (blur >= 0 && _blur < 0)
+		{
+			_glass = GlassBackdropUnderlay.TryCreate(_handle);
+			_glass?.SyncCaptureExclusion(_handle);
+		}
+		else if (blur < 0 && _glass != null)
+		{
+			_glass.Dispose();
+			_glass = null;
+		}
+		_blur = blur;
+		if (_glass != null)
+		{
+			_glass.SetBounds(_origin, _top, _area.Right - _origin, (int)Math.Ceiling(_window.Height * _dpi));
+			_glass.UpdateShapes([view.BackdropShape(left, top, _unit)]);
+		}
+		view.SetMenuGlass(_glass != null);
 	}
 
 	private void ReleaseView(bool keepContent = false)
@@ -178,6 +218,7 @@ internal sealed class MenuBarCardWindow
 		Canvas.SetLeft(view, left);
 		Canvas.SetTop(view, top);
 		view.SetFrame(_motion.Width, _motion.Height, _motion.Reveal, _motion.Shift);
+		UpdateBackdrop(view, left, top);
 		if (_outgoing != null)
 		{
 			if (_motion.OutgoingReveal == 0) RemoveOutgoing();
@@ -224,6 +265,7 @@ internal sealed class MenuBarCardWindow
 	{
 		if (Anchor is not { } slot || now - _lastChecked < .016) return;
 		_lastChecked = now;
+		if (_motion.IsSettled && _blur != RequestedBlur) Apply();
 		int buttons = Buttons();
 		bool pressed = (buttons & ~_buttons) != 0;
 		_buttons = buttons;
