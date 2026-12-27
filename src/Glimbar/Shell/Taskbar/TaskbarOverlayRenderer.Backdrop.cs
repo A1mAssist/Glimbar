@@ -183,9 +183,7 @@ public sealed partial class TaskbarOverlayRenderer
 			}
 		}
 
-		// Let wallpaper separate the black camera silhouette from the default strip. Pure black stays opaque.
-		var color = Edge == IslandSide.Top && Theme.Name == ThemePalette.DefaultSurfaceKey ? Theme.Pill.WithAlpha(168) : Theme.Pill;
-		canvas.DrawPath(outline, Fill(color));
+		canvas.DrawPath(outline, Fill(Theme.Pill));
 	}
 
 	private bool TryDrawChromaBackdrop(SKCanvas canvas, SKPath outline, SKRect fill, SKRect shaderBounds,

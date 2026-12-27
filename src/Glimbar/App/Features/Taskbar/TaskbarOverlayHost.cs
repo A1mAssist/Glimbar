@@ -153,6 +153,10 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		foreach (var island in _islandWindows)
 		{
 			if ((island.Monitor.Flags & 1) == 0) continue;
+			var watcher = island.ForegroundWatcher;
+			if (!watcher.OwnOverlayForeground)
+				primary.TaskbarRenderer.MenuMaximized = watcher.ForegroundIsMaximized && !watcher.IsForegroundDesktopOrOnAnotherMonitor();
+			primary.TaskbarRenderer.MenuHighContrast = island.Renderer.HighContrast;
 			height = MenuBarLayout.HeightForIsland(island.PanelController, island.Scale / primary.RenderScale);
 			if (island.IsHidden) continue;
 			if (opening) island.Overlay.BringToTop();

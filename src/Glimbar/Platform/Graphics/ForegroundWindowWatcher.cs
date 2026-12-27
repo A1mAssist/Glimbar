@@ -135,6 +135,8 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 
 	public bool ForegroundIsFullscreen { get; private set; }
 
+	public bool ForegroundIsMaximized { get; private set; }
+
 	public NativeRect ForegroundBounds { get; private set; }
 
 	private bool _foregroundIsDesktopOrOnAnotherMonitor;
@@ -496,9 +498,10 @@ internal sealed class ForegroundWindowWatcher : IDisposable
 		_ownOverlayForeground = IsOwnOverlayWindow(foregroundWindow);
 		_fullscreenBehindOwnOverlay = _ownOverlayForeground && HasFullscreenForeignWindowBehindOwnOverlay();
 		ForegroundIsGame = !Win32NativeApi.IsIconic(foregroundWindow) && IsOnPrimaryMonitor(foregroundWindow) && GameProcessDetector.IsGameProcess(ForegroundPid, ForegroundProcessName, foregroundWindow);
+		ForegroundIsMaximized = Win32NativeApi.IsZoomed(foregroundWindow);
 		ForegroundIsFullscreen = !Win32NativeApi.IsIconic(foregroundWindow) && IsOnPrimaryMonitor(foregroundWindow)
 			&& (ExclusiveFullscreen || (CoversMonitor(foregroundWindow, in bounds)
-				&& (!Win32NativeApi.IsZoomed(foregroundWindow) || IsRectEqualMonitor(foregroundWindow, in bounds))));
+				&& (!ForegroundIsMaximized || IsRectEqualMonitor(foregroundWindow, in bounds))));
 		_foregroundIsDesktop = foregroundWindow != 0 && IsDesktopWindowClass(foregroundWindow);
 		SetForegroundDesktopOrOnAnotherMonitor(_foregroundIsDesktop || (foregroundWindow != 0 && _primaryMonitor != 0 && !IsOnPrimaryMonitor(foregroundWindow)));
 		var (topWindow, topBounds, edgeOwner, edgeBounds) = FindTopWindowAndEdgeOwner();

@@ -126,11 +126,11 @@ internal static class WallpaperGlassService
 	private static readonly string? _comparisonDirectory = Environment.GetEnvironmentVariable("GLIMBAR_WALLPAPER_GLASS_SAVE");
 
 	public static GlassBackdrop? StillBackdrop => _stillBackdrop;
-	public static Action? OnBackdropChanged { get; set; }
+	public static event Action? OnBackdropChanged;
 	public static bool HasLiveWallpaperFrame() => _liveFrameKept;
 	public static GlassBlurLook BlurLook => _requestedLook;
 
-	public static GlassBackdrop? RequestBackdrop(double nowSeconds)
+	public static GlassBackdrop? RequestBackdrop(double nowSeconds = 0)
 	{
 		long now = Environment.TickCount64;
 		bool wake = now - Interlocked.Exchange(ref _lastRequest, now) > IdleTimeoutMs;

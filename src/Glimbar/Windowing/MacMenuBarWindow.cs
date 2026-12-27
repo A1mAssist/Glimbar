@@ -53,6 +53,7 @@ internal sealed class MacMenuBarWindow : Window
 		Content = new Grid { Children = { _image, _targets } };
 		SourceInitialized += (_, _) =>
 		{
+			WallpaperGlassService.OnBackdropChanged += _invalidate;
 			PopupService.SetToolWindowStyles(this);
 			RefreshCaptureExclusion();
 		};
@@ -64,6 +65,7 @@ internal sealed class MacMenuBarWindow : Window
 		};
 		Closed += (_, _) =>
 		{
+			WallpaperGlassService.OnBackdropChanged -= _invalidate;
 			_glass?.Dispose();
 			_renderer.Dispose();
 		};
@@ -138,11 +140,19 @@ internal sealed class MacMenuBarWindow : Window
 			_renderer.RefreshLanguageFonts();
 			_scene = null;
 		}
-		if (_layout == null || _renderer.Theme != source.Theme)
+		var wallpaper = source.Theme.Name == ThemePalette.DefaultSurfaceKey && !source.MenuHighContrast
+			? WallpaperGlassService.RequestBackdrop() : null;
+		_dirty |= !ReferenceEquals(wallpaper, _renderer.Backdrop);
+		_renderer.Backdrop = wallpaper;
+		if (_layout == null || _renderer.Theme != source.Theme || _renderer.MenuMaximized != source.MenuMaximized ||
+			_renderer.MenuHighContrast != source.MenuHighContrast)
 		{
 			_renderer.Theme = source.Theme;
+			_renderer.MenuMaximized = source.MenuMaximized;
+			_renderer.MenuHighContrast = source.MenuHighContrast;
 			_renderer.ScreenOrigin = new(strip.Left, strip.Top);
-			if (source.Theme.Glass && GlassBackdropUnderlay.IsSupported)
+			if ((source.Theme.Glass || source.Theme.Name == ThemePalette.DefaultSurfaceKey && source.MenuMaximized && !source.MenuHighContrast)
+				&& GlassBackdropUnderlay.IsSupported)
 			{
 				var hwnd = new WindowInteropHelper(this).Handle;
 				_glass ??= GlassBackdropUnderlay.TryCreate(hwnd);

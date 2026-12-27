@@ -4,6 +4,7 @@ using System.Globalization;
 using Glimbar.Core.Media.Lyrics;
 using Glimbar.Core.Taskbar;
 using Glimbar.Core.Taskbar.Model;
+using Glimbar.Platform.Graphics;
 using Glimbar.Rendering;
 using Glimbar.Scene;
 using Glimbar.Services;
@@ -74,6 +75,47 @@ public sealed partial class TaskbarOverlayRenderer
 	private const float MenuInputGlyphSpacing = TraySlotWidth;
 
 	internal bool MenuNotificationsEnabled { get; set; } = true;
+	internal bool MenuMaximized { get; set; }
+	internal bool MenuHighContrast { get; set; }
+	private (uint Image, SKPointI Origin, float Scale, SKRectI Strip, bool Maximized) _menuSample;
+	private bool _lightLeft, _lightRight;
+
+	private void DrawMenuSurface(SKCanvas canvas, SKRect strip)
+	{
+		if (Theme.Name != ThemePalette.DefaultSurfaceKey)
+		{
+			_menuSample = default;
+			_lightLeft = _lightRight = Theme.LightSurface;
+			DrawBackdrop(canvas, GetTaskbarPath(strip, null, 0f), strip, strip);
+			return;
+		}
+		if (MenuHighContrast || Backdrop is not { } wallpaper)
+		{
+			_menuSample = default;
+			_lightLeft = _lightRight = false;
+			canvas.DrawRect(strip, Fill(Theme.Pill.WithAlpha(MenuHighContrast ? (byte)255 : (byte)168)));
+			return;
+		}
+
+		var pixels = SKRectI.Create(ScreenOrigin.X, ScreenOrigin.Y, (int)MathF.Round(strip.Width * _renderScale),
+			(int)MathF.Round(strip.Height * _renderScale));
+		var key = (wallpaper.Image.UniqueId, wallpaper.Origin, wallpaper.Scale, pixels, MenuMaximized);
+		if (_menuSample != key)
+		{
+			_menuSample = key;
+			var left = pixels;
+			var right = pixels;
+			left.Right = Math.Min(pixels.MidX, pixels.Left + (int)(180 * _renderScale));
+			right.Left = Math.Max(pixels.MidX, pixels.Right - (int)(360 * _renderScale));
+			_lightLeft = WallpaperGlassService.WithRegionLuminance(wallpaper, left).Luminance >= .53f;
+			_lightRight = WallpaperGlassService.WithRegionLuminance(wallpaper, right).Luminance >= .53f;
+			if (MenuMaximized) _lightLeft = _lightRight = _lightLeft && _lightRight;
+		}
+		// A nonzero alpha keeps the full WPF hit targets alive between the strokes.
+		var tint = SKColors.Black.WithAlpha(2);
+		if (MenuMaximized) tint = _lightLeft ? SKColors.White.WithAlpha(124) : Theme.Pill.WithAlpha(156);
+		canvas.DrawRect(strip, Fill(tint));
+	}
 
 	private float MenuDateWidth(string date) => MathF.Ceiling(MeasureText(date, _labelFont)) + 10f;
 
@@ -230,16 +272,17 @@ public sealed partial class TaskbarOverlayRenderer
 		_hasChroma = Theme.Chroma != null;
 		var strip = layout.Strip;
 		canvas.ClipRect(strip);
-		var outline = GetTaskbarPath(strip, null, 0f);
-		DrawBackdrop(canvas, outline, strip, strip);
+		DrawMenuSurface(canvas, strip);
 		if (_menuLight.Position > 0f && _menuWidth.Position > 0f)
 		{
 			float h = Math.Min(30f, strip.Height - 6f), w = _menuWidth.Position;
+			_lightSurface = _menuCenter.Position < strip.MidX ? _lightLeft : _lightRight;
 			DrawSlotHighlight(canvas, SKRect.Create(_menuCenter.Position - w / 2f, strip.MidY - h / 2f, w, h), (byte)_menuLight.Position);
 		}
 		foreach (var item in layout.Items)
 		{
 			var b = item.Bounds;
+			_lightSurface = b.MidX < strip.MidX ? _lightLeft : _lightRight;
 			var slot = item.Slot;
 			if (item.Text != null)
 			{

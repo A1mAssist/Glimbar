@@ -133,6 +133,38 @@ public sealed class TaskbarPreviewTests
 	}
 
 	[Fact]
+	public void MenuUsesLocalWallpaperInkAndRestoresItAfterMaximizing()
+	{
+		using var wallpaper = new SKBitmap(1440, 64);
+		wallpaper.Erase(SKColors.Black);
+		wallpaper.Erase(SKColors.White, new SKRectI(0, 0, 720, 32));
+		using var image = SKImage.FromBitmap(wallpaper);
+		using var renderer = new TaskbarOverlayRenderer
+		{
+			Edge = IslandSide.Top, Backdrop = new(image, new(-160, 0), .5f, .5f)
+		};
+		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
+			new AppSettings { MacMenuBar = true }, DateTime.Now);
+		var layout = renderer.BuildMenuBar(scene, 1280, 32, default);
+		using var bitmap = new SKBitmap(2560, 64);
+		using var canvas = new SKCanvas(bitmap);
+		foreach (bool maximized in new[] { false, false, true, false })
+		{
+			renderer.MenuMaximized = maximized;
+			canvas.Clear(SKColors.Transparent);
+			renderer.DrawMenuBar(canvas, 2, scene, layout);
+			Assert.InRange(bitmap.GetPixel(1280, 30).Alpha, maximized ? 150 : 1, maximized ? 190 : 4);
+			var start = bitmap.GetPixel(44, 24);
+			Assert.True(start.Alpha > 220);
+			Assert.Equal(maximized, start.Red > 200);
+			Assert.Contains(Enumerable.Range(2440, 120), x => bitmap.GetPixel(x, 32) is { Red: > 220, Alpha: > 220 });
+		}
+		renderer.MenuHighContrast = true;
+		renderer.DrawMenuBar(canvas, 2, scene, layout);
+		Assert.Equal(255, bitmap.GetPixel(1280, 30).Alpha);
+	}
+
+	[Fact]
 	public void MenuGlassFollowsTheAttachedStripOnDirectAndCachedFrames()
 	{
 		using var renderer = new TaskbarOverlayRenderer

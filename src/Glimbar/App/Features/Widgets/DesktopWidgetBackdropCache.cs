@@ -45,8 +45,9 @@ internal sealed class DesktopWidgetBackdropCache
 
 	internal void Subscribe(Action redraw)
 	{
+		Unsubscribe();
 		_redraw = redraw;
-		WallpaperGlassService.OnBackdropChanged = redraw;
+		WallpaperGlassService.OnBackdropChanged += redraw;
 		WallpaperFrameService.OnFramesReady = redraw;
 	}
 
