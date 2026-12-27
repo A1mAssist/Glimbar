@@ -51,6 +51,7 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 				("Appearance", "Night preset", "夜间预设"), ("Appearance", "Switch by time", "按时间切换"),
 				("Appearance", "Day starts", "日间开始时间"), ("Appearance", "Night starts", "夜间开始时间"),
 				("Panels", "Clipboard history", "剪贴板历史记录"), ("Taskbar", "Taskbar scale", "任务栏缩放"),
+				("Notifications", "Show notifications in games", "游戏时也显示通知"),
 				("Advanced", "Import settings", "导入设置"), ("Advanced", "Export settings", "导出设置")
 			})
 			{

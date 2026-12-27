@@ -57,7 +57,7 @@ public sealed partial class IslandRenderer
 	private void DrawIslandFrame(SKCanvas canvas, float deviceScale, float stageWidth, CardPanelController controller, MediaSnapshot media, SKImage? artwork, HudContent hud, in PanelContent content, DateTimeOffset now, double nowSeconds)
 	{
 		_painters.Companion.AdvanceAnimation(CreateCompanionFrameState(controller));
-		_painters.Hud.UpdateAnimation(controller.HudProgress, hud.Kind);
+		_painters.Hud.UpdateAnimation(hud.Suppressed ? 0f : controller.HudProgress, hud.Kind);
 		_painters.Media.RenderScale = deviceScale * MathF.Max(1f, OpenScale); canvas.Scale(deviceScale);
 		SKRect islandBounds = GetUnscaledIslandBounds(controller, stageWidth);
 		float presence = controller.Presence;
@@ -342,7 +342,7 @@ public sealed partial class IslandRenderer
 				_hitRegions.RemoveRange(hitsBeforePanel, _hitRegions.Count - hitsBeforePanel);
 			}
 		}
-		if (controller.HudProgress > 0.001f)
+		if (!hud.Suppressed && controller.HudProgress > 0.001f)
 		{
 			int hudSaveCount = canvas.Save();
 			try

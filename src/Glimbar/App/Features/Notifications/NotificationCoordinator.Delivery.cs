@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Glimbar.Core.Notifications;
-using Glimbar.Platform;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
@@ -30,14 +29,10 @@ internal sealed partial class NotificationCoordinator
 		});
 	}
 
-	// Manual Game mode requests the game strip on every screen, including the free desktop.
-	private bool IsBusyScreen(IslandWindow window) => window.IsFullscreenOrGame &&
-		(_settingsStore.Current.SceneMode != "game" || window.CurrentOcclusion == Occlusion.Fullscreen || window.ForegroundWatcher.ForegroundIsGame);
-
 	private bool HasFreeIsland()
 	{
 		for (int i = 0; i < _islandWindows.Count; i++)
-			if (_islandWindows[i] is { IsHidden: false, IsFullscreenHudOnly: false, IsSnapSuppressed: false } window && !IsBusyScreen(window))
+			if (_islandWindows[i] is { IsHidden: false, IsFullscreenHudOnly: false, IsSnapSuppressed: false, IsBusyScreen: false })
 				return true;
 		return false;
 	}
@@ -45,21 +40,22 @@ internal sealed partial class NotificationCoordinator
 	private bool HasFullscreenIsland()
 	{
 		for (int i = 0; i < _islandWindows.Count; i++)
-			if (IsBusyScreen(_islandWindows[i])) return true;
+			if (_islandWindows[i].IsBusyScreen) return true;
 		return false;
 	}
 
 	// Both temporary reveal and the per-window HUD need the same decision: a game strip may
 	// already be visible even if no notification was allowed to reveal the full-screen island.
-	internal bool CanPresentOn(IslandWindow window)
+	internal bool CanPresentOn(IslandWindow window, HudKind kind = HudKind.Notification)
 	{
-		if (Silenced || window.IsSnapSuppressed) return false;
-		if (!IsBusyScreen(window)) return true;
-		if (_visibleHudNotices.Current?.SummaryKeys != null) return false;
+		if (kind is not (HudKind.Notification or HudKind.Reminder or HudKind.TimerDone)) return true;
+		if (kind == HudKind.Notification && (Silenced || window.IsSnapSuppressed)) return false;
+		if (!window.IsBusyScreen) return true;
+		if (kind == HudKind.Notification && _visibleHudNotices.Current?.SummaryKeys != null) return false;
 		var settings = _settingsStore.Current;
-		bool alert = CurrentHudNotification?.Source is NotificationSourceKind.System or NotificationSourceKind.AppAlert;
+		bool alert = window.IsGame || FullscreenHudPolicy.IsAlert(kind, CurrentHudNotification?.Source);
 		return NotificationDeliveryPolicy.UseFullscreenIsland(settings.SmartNotificationScreens,
-			settings.SmartNotificationScreens && HasFreeIsland(), !alert || settings.NotificationsInFullscreen);
+			settings.SmartNotificationScreens && HasFreeIsland(), !alert || window.AllowsFullscreenAlerts(settings));
 	}
 
 	private NotificationDelivery WindowsAlertDelivery()
@@ -69,9 +65,10 @@ internal sealed partial class NotificationCoordinator
 		var settings = _settingsStore.Current;
 		bool fullscreen = HasFullscreenIsland();
 		bool free = HasFreeIsland();
+		var targets = fullscreen && !(free && settings.SmartNotificationScreens) ? _display.FullscreenHudTargets() : default;
 		return NotificationDeliveryPolicy.RouteAlert(Silenced, FocusAssistController.IsFocusAssistEnabled(), _takeoverApplied,
-			SystemActionService.IsSessionLocked(), fullscreen, free, fullscreen && (free || _display.HasFullscreenHudTarget()),
-			settings.NotificationsInFullscreen, settings.SmartNotificationScreens);
+			SystemActionService.IsSessionLocked(), fullscreen, free, fullscreen && (free || targets.Available),
+			targets.AllowAlerts, settings.SmartNotificationScreens);
 	}
 
 	private string ForegroundProcess => _islandWindows.Count == 0 ? "" : _islandWindows[0].ForegroundWatcher.ForegroundProcessName;

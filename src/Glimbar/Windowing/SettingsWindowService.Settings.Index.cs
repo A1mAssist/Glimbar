@@ -241,6 +241,7 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.NotificationsTab);
 		Add(Labels.ClockTimes);
 		Add(Labels.NotificationsInFullscreen);
+		Add(Labels.NotificationsInGames);
 		Add(Labels.SmartNotificationScreens);
 		Add(Labels.FullscreenNotificationSummary);
 		Add(Labels.NotificationMuteMenu);

@@ -74,6 +74,7 @@ public sealed class TaskViewSettingsSurfaceTests
 	public void NotificationOptionsAreIndependentAndRoundTripFromThePage() => RunSta(() =>
 	{
 		var legacy = AppSettings.ParseStoredJson("{}")!;
+		Assert.False(legacy.NotificationsInGames);
 		Assert.False(legacy.SmartNotificationScreens);
 		Assert.False(legacy.FullscreenNotificationSummary);
 		Assert.True(legacy.NotificationMuteMenu);
@@ -88,6 +89,13 @@ public sealed class TaskViewSettingsSurfaceTests
 		var root = services.Settings.BuildGeneralSettingsPage(settings, context, edit => settings = edit(settings));
 		ToggleSwitch Switch(string name) => Assert.Single(Children<ToggleSwitch>(root),
 			item => AutomationProperties.GetName(item) == GlimbarLocalization.Translate(name));
+		var games = Switch("Show notifications in games");
+		var fullscreen = Switch("Show notifications in full screen");
+		fullscreen.IsChecked = true;
+		Assert.False(games.IsOn);
+		games.IsChecked = true;
+		fullscreen.IsChecked = false;
+		Assert.True(games.IsOn);
 		Switch("Use free screens for notifications").IsChecked = true;
 		Switch("Summarize missed alerts after full screen").IsChecked = true;
 		Switch("Right-click the bell to mute").IsChecked = false;
@@ -99,6 +107,7 @@ public sealed class TaskViewSettingsSurfaceTests
 		Assert.False(saved.NotificationMuteMenu);
 		Assert.False(saved.WindowsNotificationEvents);
 		Assert.False(saved.NotificationsInFullscreen);
+		Assert.True(saved.NotificationsInGames);
 		Assert.False(saved.WindowsNotificationMirror);
 	});
 

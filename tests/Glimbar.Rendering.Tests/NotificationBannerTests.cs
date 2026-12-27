@@ -4,6 +4,8 @@ using Glimbar.App.Features.Display;
 using Glimbar.App.Features.Hud;
 using Glimbar.App.Features.Notifications;
 using Glimbar.App.Runtime;
+using Glimbar.Core.Notifications;
+using Glimbar.Platform;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
 using Glimbar.Rendering;
@@ -20,6 +22,7 @@ public sealed class NotificationBannerTests : IDisposable
 	private readonly IslandWindow _window = new(IslandMetrics.Default, default, true);
 	private readonly HudCoordinator _hud;
 	private readonly NotificationCoordinator _notices;
+	private readonly DisplayCoordinator _display;
 
 	public NotificationBannerTests()
 	{
@@ -29,11 +32,11 @@ public sealed class NotificationBannerTests : IDisposable
 		_hud = new HudCoordinator(_store, clock, action => action());
 		_notices = new NotificationCoordinator(_store, clock, metrics.HudSeconds, metrics.NotificationSeconds, [_window], _hud);
 		// No native windows or system services: only the display's redraw signal is needed.
-		var display = new DisplayCoordinator(_store, [], clock, metrics, null!, null!, null!, null!, null!, null!, null!, null!,
+		_display = new DisplayCoordinator(_store, [_window], clock, metrics, null!, null!, null!, null!, null!, null!, null!, null!,
 			_notices, _hud, null!, null!, null!, null!, null!, null!, null!, null!, null!);
-		display.AttachCollaborators(redraw, null!, null!, null!);
-		_hud.AttachCollaborators(display, redraw);
-		_notices.AttachCollaborators(display, null!, null!, null!);
+		_display.AttachCollaborators(redraw, null!, null!, null!);
+		_hud.AttachCollaborators(_display, redraw);
+		_notices.AttachCollaborators(_display, null!, null!, null!);
 		_window.Renderer.Theme = ThemePalette.Resolve("black", "blue");
 	}
 
@@ -55,7 +58,7 @@ public sealed class NotificationBannerTests : IDisposable
 		// A window without an HWND has a zero-width stage centered on the origin.
 		surface.Canvas.Translate(250, 0);
 		var hud = new HudContent(_hud.Kind, default, default, default, default, notices.Current,
-			stackIndex: notices.Index, stackCount: notices.Count);
+			stackIndex: notices.Index, stackCount: notices.Count) { Suppressed = !_notices.CanPresentOn(_window, _hud.Kind) };
 		_window.Renderer.DrawFrame(surface.Canvas, 1, _window.StageWidth, panel, MediaSnapshot.Empty, null, hud,
 			PanelContent.Empty, DateTimeOffset.UnixEpoch, now);
 	}
@@ -64,6 +67,56 @@ public sealed class NotificationBannerTests : IDisposable
 	{
 		_window.UpdatePointer(now, out _, true, new PixelPoint { X = x, Y = 20 }, false, visible, false);
 		_notices.ProcessHudQueue(now);
+	}
+
+	[Theory]
+	[InlineData(Occlusion.Clear)]
+	[InlineData(Occlusion.Fullscreen)]
+	public void GamesHaveTheirOwnAlertPolicyForHiddenIslandsAndVisibleStrips(Occlusion cover)
+	{
+		_window.IsGame = _window.IsFullscreenOrGame = true;
+		_window.CurrentOcclusion = cover;
+		foreach (bool enabled in new[] { false, true })
+		{
+			_store.Current.NotificationsInGames = enabled;
+			_store.Current.NotificationsInFullscreen = !enabled;
+			Assert.Equal((true, enabled), _display.FullscreenHudTargets());
+			Assert.Equal(enabled, _display.CanRevealFullscreenHud(HudKind.Notification, NotificationSourceKind.AppAlert));
+			Assert.Equal(enabled, _display.CanRevealFullscreenHud(HudKind.Notification, NotificationSourceKind.System));
+			Assert.Equal(enabled, _notices.CanPresentOn(_window));
+			Assert.Equal(enabled, _notices.CanPresentOn(_window, HudKind.Reminder));
+			Assert.Equal(enabled, _notices.CanPresentOn(_window, HudKind.TimerDone));
+			Assert.True(_notices.CanPresentOn(_window, HudKind.Volume));
+			Assert.True(_notices.CanPresentOn(_window, HudKind.Brightness));
+		}
+		_window.IsGame = false;
+		Assert.Equal(cover != Occlusion.Fullscreen, _notices.CanPresentOn(_window, HudKind.TimerDone));
+	}
+
+	[Fact]
+	public void BlockedGameNoticesStayInHistoryWithoutInterruptingVolume()
+	{
+		_window.IsGame = true;
+		_store.Current.NotificationsInFullscreen = true;
+		_hud.Show(HudKind.Volume, 1.4f);
+		_hud.CommitRequest();
+		_notices.Show("Chat", "Message");
+		_notices.ProcessHudQueue(0);
+		Assert.Equal(HudKind.Volume, _hud.Kind);
+		Assert.Single(_notices.Queue.Snapshot);
+	}
+
+	[Fact]
+	public void SwitchingToAGameDropsTheBannerHitRegionEvenWhileTheHudIsStillOpen()
+	{
+		_notices.Show("Chat", "Message");
+		_notices.ProcessHudQueue(0);
+		Draw(0);
+		Assert.True(_window.HitTestClient(0, 20));
+		_window.IsGame = true;
+		Draw(0.1);
+		Assert.False(_window.HitTestClient(0, 20));
+		Assert.Single(_notices.Queue.Snapshot);
 	}
 
 	[Theory]

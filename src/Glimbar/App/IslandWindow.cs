@@ -37,6 +37,9 @@ internal sealed partial class IslandWindow : IDisposable
 	public bool IsSnapSuppressed => _snapSuppressed;
 	public bool IsFullscreenHudOnly => _fullscreenHudOnly;
 	public bool IsFullscreenOrGame { get; set; }
+	internal bool IsGame { get; set; }
+	internal bool IsBusyScreen => IsGame || CurrentOcclusion == Occlusion.Fullscreen;
+	internal bool AllowsFullscreenAlerts(AppSettings settings) => IsGame ? settings.NotificationsInGames : settings.NotificationsInFullscreen;
 	public double RefreshRate { get; private set; } = 60;
 	public volatile Occlusion CurrentOcclusion;
 	public volatile bool NeedsRedraw = true;

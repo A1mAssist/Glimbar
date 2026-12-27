@@ -280,24 +280,26 @@ internal sealed class DisplayCoordinator
 	{
 		if (_hiddenByUser)
 			return false;
-		if (!FullscreenHudPolicy.CanOverrideFullscreen(kind, source, _settings.NotificationsInFullscreen))
-			return false;
 		if (kind == HudKind.Reminder && !_reminders.IsRevealingAt(_uptimeStopwatch.Elapsed.TotalSeconds))
 			return false;
-		return HasFullscreenHudTarget();
+		var targets = FullscreenHudTargets();
+		return targets.Available && FullscreenHudPolicy.CanOverrideFullscreen(kind, source, targets.AllowAlerts);
 	}
 
-	internal bool HasFullscreenHudTarget()
+	internal (bool Available, bool AllowAlerts) FullscreenHudTargets()
 	{
+		bool available = false;
 		foreach (IslandWindow window in _islandWindows)
 		{
-			if (!window.IsFullscreenOrGame)
+			if (!window.IsBusyScreen || window.IsSnapSuppressed)
 				continue;
 			string monitorDevice = Win32NativeApi.GetMonitorDeviceName(window.Monitor);
-			if (ProcessRuleMatcher.Resolve(AppRuleSet, window.ForegroundWatcher, monitorDevice) != RuleBehaviour.Hide)
-				return true;
+			if (ProcessRuleMatcher.Resolve(AppRuleSet, window.ForegroundWatcher, monitorDevice) == RuleBehaviour.Hide)
+				continue;
+			if (window.AllowsFullscreenAlerts(_settings)) return (true, true);
+			available = true;
 		}
-		return false;
+		return (available, false);
 	}
 
 	internal bool IsOnBatteryPower()
@@ -316,9 +318,12 @@ internal sealed class DisplayCoordinator
 		string monitorDevice = Win32NativeApi.GetMonitorDeviceName(window.Monitor);
 		RuleBehaviour? ruleBehaviour = ProcessRuleMatcher.Resolve(AppRuleSet, window.ForegroundWatcher,
 			monitorDevice);
+		bool isFullscreen = occlusion == Occlusion.Fullscreen;
+		// Manual game mode also puts a strip on free desktops. Don't treat those as games.
+		window.IsGame = window.ForegroundWatcher.ForegroundIsGame || window.ForegroundWatcher.ExclusiveFullscreen ||
+			ruleBehaviour == RuleBehaviour.Game || (_settings.SceneMode == "game" && isFullscreen);
 		if (_settings.ActiveScene == "presentation") ruleBehaviour = RuleBehaviour.Hide;
 		else if (_settings.SceneMode == "game") ruleBehaviour ??= RuleBehaviour.Game;
-		bool isFullscreen = occlusion == Occlusion.Fullscreen;
 		window.IsFullscreenOrGame = isFullscreen || ProcessRuleMatcher.ShouldHide(ruleBehaviour, window.ForegroundWatcher);
 		bool hasOverlayItems = OverlayStripMetrics.HasAnyItem(_settings.OverlayItems);
 		double nowSeconds = _uptimeStopwatch.Elapsed.TotalSeconds;
@@ -326,8 +331,8 @@ internal sealed class DisplayCoordinator
 			(!window.IsHidden && (window.PanelController.Mode == IslandMode.Hud || window.PanelController.HudProgress > 0.001f));
 		bool reminderCanReveal = _hud.Kind != HudKind.Reminder || _reminders.IsRevealingAt(nowSeconds);
 		bool transientHud = hudActive && reminderCanReveal &&
-			(_hud.Kind != HudKind.Notification || _notifications.CanPresentOn(window)) &&
-			FullscreenHudPolicy.CanOverrideFullscreen(_hud.Kind, _hud.NotificationSource, _settings.NotificationsInFullscreen);
+			_notifications.CanPresentOn(window, _hud.Kind) &&
+			FullscreenHudPolicy.CanOverrideFullscreen(_hud.Kind, _hud.NotificationSource, window.AllowsFullscreenAlerts(_settings));
 		Placement placement = global::Glimbar.Core.Security.PlacementResolver.Resolve(new PlacementFacts(occlusion switch
 		{
 			Occlusion.Fullscreen => Cover.Fullscreen,

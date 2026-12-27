@@ -292,11 +292,11 @@ public sealed class NotificationFeedTests
 	public void GameStripOnBothScreensStillLetsTheFreeIslandReceiveAlerts()
 	{
 		using var primary = new IslandWindow(IslandMetrics.Default, default, true)
-			{ IsFullscreenOrGame = true, CurrentOcclusion = Occlusion.Fullscreen };
+			{ IsFullscreenOrGame = true, IsGame = true, CurrentOcclusion = Occlusion.Fullscreen };
 		using var secondary = new IslandWindow(IslandMetrics.Default, default, false) { IsFullscreenOrGame = true };
 		var clock = new Stopwatch();
 		using var store = new RuntimeSettingsStore(new AppSettings { SceneMode = "game", ActiveScene = "game",
-			SmartNotificationScreens = true, NotificationsInFullscreen = true }, () => throw new InvalidOperationException());
+			SmartNotificationScreens = true, NotificationsInGames = true }, () => throw new InvalidOperationException());
 		using var hud = new HudCoordinator(store, clock, _ => { });
 		using var notifications = new NotificationCoordinator(store, clock, 1, 2, [primary, secondary], hud);
 		Assert.False(notifications.CanPresentOn(primary));

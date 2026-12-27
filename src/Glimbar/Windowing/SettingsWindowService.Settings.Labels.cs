@@ -283,9 +283,11 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText ClockTimes = new("Clock times",
 			"Show notification clock times instead of elapsed time.");
 		public static readonly SettingText NotificationsInFullscreen = new("Show notifications in full screen",
-			"Let notifications, reminders and timer alerts pop over full-screen apps. When off, they stay quiet.");
+			"Show notifications, reminders and timer alerts over full-screen apps other than games.");
+		public static readonly SettingText NotificationsInGames = new("Show notifications in games",
+			"Show the same alerts over windowed and full-screen games. Volume and brightness controls are unaffected.");
 		public static readonly SettingText SmartNotificationScreens = new("Use free screens for notifications",
-			"When an app is full screen, show alerts only on other visible islands. If none are free, use the full-screen setting above.");
+			"Prefer a free screen for alerts. If none is available, use the game or full-screen setting above.");
 		public static readonly SettingText FullscreenNotificationSummary = new("Summarize missed alerts after full screen",
 			"Show one unread count when you leave full screen. Click it to expand the missed alerts in the Notifications tab.");
 		public static readonly SettingText NotificationMuteMenu = new("Right-click the bell to mute",

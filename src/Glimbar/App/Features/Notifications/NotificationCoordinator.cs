@@ -107,7 +107,8 @@ internal sealed partial class NotificationCoordinator : IDisposable
 
 	private bool AllIslandsHidden() => _islandWindows.Count == 0 || _islandWindows.All(window => window.IsHidden);
 
-	private bool AnyNormalIslandVisible() => _islandWindows.Any(window => !window.IsHidden && !window.IsFullscreenHudOnly);
+	private bool AnyNormalIslandVisible() => _islandWindows.Any(window => !window.IsHidden && !window.IsFullscreenHudOnly
+		&& (!window.IsGame || _settingsStore.Current.NotificationsInGames));
 
 	internal NoticeEntry? SelectedNotice => _selectedNotice;
 

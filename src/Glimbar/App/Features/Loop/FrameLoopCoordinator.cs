@@ -617,7 +617,7 @@ internal sealed class FrameLoopCoordinator
 		{
 			if (remaining > 0 && _hud.Kind == HudKind.InputSwitch)
 				window.PanelController.SetInputSwitchWidth(HudPainter.MeasureInputSwitchWidth(window.Renderer, _hud.Message, window.AvailableInputSwitchWidth));
-			window.UpdateHud(remaining > 0 && (notification == null || _notifications.CanPresentOn(window)), _hud.Kind, notification);
+			window.UpdateHud(remaining > 0 && _notifications.CanPresentOn(window, _hud.Kind), _hud.Kind, notification);
 		}
 		_idleFace.UpdatePetHud(remaining > 0 ? _hud.Kind : null, now);
 		return remaining;
@@ -683,8 +683,8 @@ internal sealed class FrameLoopCoordinator
 			var media = _media.Session.Snapshot;
 			var clock = DateTimeOffset.Now;
 			var hud = BuildHudContent();
-			// A previous HUD may still be fading out on a screen excluded from this notification.
-			if (hud.Kind == HudKind.Notification && !_notifications.CanPresentOn(window)) hud.Notification = null;
+			// A previous HUD can still be animating out when a blocked alert arrives.
+			hud.Suppressed = !_notifications.CanPresentOn(window, hud.Kind);
 			panelFrame.EnsureContent();
 			long start = Stopwatch.GetTimestamp();
 			bool animating = window.PanelController.IsAnimating || window.Renderer.NeedsRedraw;

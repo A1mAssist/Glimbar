@@ -9,6 +9,7 @@ namespace Glimbar.Rendering;
 public record struct HudContent(HudKind kind, VolumeSnapshot volume, PowerSnapshot power, BrightnessSnapshot brightness, BluetoothDeviceInfo device, NotificationItem? Notification, string message = "", ScreenColor color = default(ScreenColor), LockChange lockChange = default(LockChange), int stackIndex = 0, int stackCount = 0)
 {
 	public HudKind Kind { get; set; } = kind;
+	internal bool Suppressed { get; set; }
 
 	public VolumeSnapshot Volume { get; set; } = volume;
 	internal string? VolumeAppName { get; init; }
