@@ -168,8 +168,8 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText AutoHideOnSide = new("Auto-hide on a side",
 			"Hide the taskbar while the island is on a side; point down to reveal it.");
 		public static readonly SettingText HideTheTaskbar = new("Hide Windows' taskbar",
-			"Replace Windows' taskbar with Glimbar while the custom taskbar is off.",
-			"Start still opens with the Windows key, and Settings with the gear in the island. The taskbar returns when you turn this off or quit Glimbar.");
+			"Hide the Windows taskbar completely, even at the screen edge.",
+			"Press the Windows key to open Start. Turn this off to use the menu bar’s Windows taskbar options.");
 		public static readonly SettingText ShowEveryTrayIcon = new("Show every tray icon",
 			"Keep all tray icons visible instead of grouping them behind the arrow.");
 		public static readonly SettingText ChooseWhichIconsShow = new("Choose which icons show",
@@ -219,20 +219,29 @@ internal sealed partial class SettingsWindowService
 			"Show the remaining time during a focus session.",
 			"Left-click to pause or resume; right-click to reset or hide it.");
 		public static readonly SettingText TaskbarClockSeconds = new("Show seconds",
-			"Use the same clock on the taskbar and menu bar.");
+			"Applies to the Glimbar taskbar and menu bar.");
 		public static readonly SettingText GlimbarStart = new("Glimbar Start",
 			"Open Glimbar Start from the Start button or Windows key.");
 		public static readonly SettingText GlimbarTaskbar = new("Glimbar taskbar",
 			"Replace Windows' taskbar with Glimbar on the main screen.",
-			"Windows' taskbar returns when you turn this off or quit Glimbar.");
+			"When you turn this off, the menu bar stays on if enabled. Its settings control whether the Windows taskbar auto-hides.");
 		public static readonly SettingText MacMenuBar = new("Enable menu bar",
-			"Move the system tray and clock to a full-width bar at the top. Keep only apps in the Dock.");
+			"Show a full-width bar at the top with the active app and Control Center.");
+		public static readonly SettingText MenuCoexistence = new("With Windows taskbar");
+		public static string MenuCoexistenceHelp(string mode) => mode switch
+		{
+			"compact" => "Leave the Windows taskbar as is and hide duplicate status items from the menu bar.",
+			"custom" => "Leave the Windows taskbar as is and choose which items appear above.",
+			_ => "Auto-hide the Windows taskbar while the menu bar is on. Point to the bottom edge to reveal it."
+		};
 		public static readonly SettingText MenuGlass = new("Dropdown appearance",
 			"Automatic matches the icon’s background and stays consistent until you close the menu.");
 		public static readonly SettingText MenuApp = new("Show active app name");
-		public static readonly SettingText MenuIcons = new("Status icons", "Keyboard, network, Bluetooth, volume and battery");
+		public static readonly SettingText MenuIcons = new("Status icons", "System tray, keyboard, network, volume, battery and more");
 		public static readonly SettingText MenuClock = new("Date & time", "Date, weekday and seconds");
-		public static readonly SettingText MenuTray = new("System tray", "Tray icons and their order are shared with the taskbar.");
+		public static readonly SettingText MenuTray = new("Show system tray");
+		public static readonly SettingText MenuBell = new("Show notification bell", "Appears for notifications or Do not disturb when the Notifications tab is on.");
+		public static readonly SettingText MenuShowClock = new("Show clock");
 		public static readonly SettingText MenuDate = new("Show date");
 		public static readonly SettingText MenuWeekday = new("Show weekday");
 		public static readonly SettingText MenuNetwork = new("Show network");
@@ -261,7 +270,7 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText OrganizeApps = new("Organize apps",
 			"Drag apps to rearrange them, or drag one onto another to create a folder.");
 		public static readonly SettingText LaunchpadShortcut = new("Keyboard shortcut");
-		public static readonly SettingText LaunchpadOnTaskbar = new("Show Launchpad on the taskbar",
+		public static readonly SettingText LaunchpadOnTaskbar = new("Show Launchpad on the taskbar or menu bar",
 			"With the menu bar on, click Start at the top left to find Launchpad.");
 		public static readonly SettingText LaunchpadIconSize = new("Icon size",
 			"Scale Launchpad app icons and their names together.");

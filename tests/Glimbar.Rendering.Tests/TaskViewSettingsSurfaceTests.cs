@@ -117,10 +117,12 @@ public sealed class TaskViewSettingsSurfaceTests
 		Assert.True(SystemNotificationApps.IsBlocked(blocked, reinstalled.AppUserModelId));
 	}
 
-	[Fact]
-	public void LaunchpadHasItsOwnPageAndLinksToTheExistingEditors() => RunSta(() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void LaunchpadHasItsOwnPageAndLinksToTheExistingEditors(bool menu) => RunSta(() =>
 	{
-		var settings = new AppSettings { CustomTaskbar = false, LauncherPanel = false, ReduceMotion = true };
+		var settings = new AppSettings { CustomTaskbar = false, MacMenuBar = menu, LauncherPanel = false, ReduceMotion = true };
 		using var services = new WindowServiceComposition();
 		var service = services.Settings;
 		int opens = 0;
@@ -146,8 +148,10 @@ public sealed class TaskViewSettingsSurfaceTests
 		Assert.True(iconSize.IsEnabled);
 		Click(open);
 		Assert.Equal(1, opens);
-		Assert.False(Named<ToggleSwitch>("Show Launchpad on the taskbar").IsEnabled);
+		var shortcut = Named<ToggleSwitch>("Show Launchpad on the taskbar or menu bar");
+		Assert.Equal(menu, shortcut.IsEnabled);
 		Named<ToggleSwitch>("Enable Launchpad").IsChecked = false;
+		Assert.False(shortcut.IsEnabled);
 		Assert.False(settings.LaunchpadEnabled);
 		Assert.False(settings.LauncherPanel);
 		Assert.False(open.IsEnabled);

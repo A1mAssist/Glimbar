@@ -105,6 +105,8 @@ internal sealed partial class SettingsWindowService
 				Current.TaskbarFocusTimer, Toggle((state, enabled) => state with { TaskbarFocusTimer = enabled }));
 			var taskbarClockSeconds = BuildToggleRow(Labels.TaskbarClockSeconds,
 				Current.TaskbarClockSeconds, Toggle((state, enabled) => state with { TaskbarClockSeconds = enabled }));
+			var status = BuildSettingsSection(taskbarClockSeconds, keyboardLanguage, taskbarMediaControls, taskbarFocusTimer,
+				showEveryTrayIcon, chooseTrayIcons);
 			TextBlock ownStartNote = CreateTextBlock(
 				"On Windows 10, Windows' own Start is placed by the system and usually opens on the primary screen, even with multiple monitors. Keep Glimbar Start on to open Start on the selected screen.",
 				_secondaryTextBrush,
@@ -138,8 +140,10 @@ internal sealed partial class SettingsWindowService
 				bool customTaskbarEnabled = Latest.CustomTaskbar;
 				SetToggleChecked(taskbarClockSeconds, Latest.TaskbarClockSeconds);
 				SetToggleChecked(keyboardLanguage, Latest.TaskbarInputLanguage);
-				statusTitle.Text = GlimbarLocalization.Translate(customTaskbarEnabled && Latest.MacMenuBar
-					? "Menu bar items" : "Status items").ToUpperInvariant();
+				SetToggleChecked(showEveryTrayIcon, Latest.TaskbarAllTrayIcons);
+				SetToggleChecked(taskbarMediaControls, Latest.TaskbarMediaControls);
+				SetToggleChecked(taskbarFocusTimer, Latest.TaskbarFocusTimer);
+				status.Visibility = Latest.MacMenuBar ? Visibility.Collapsed : Visibility.Visible;
 				const string customReason = "Turn on Glimbar taskbar to use this.";
 				const string windowsReason = "Turn off Glimbar taskbar to change Windows' taskbar.";
 				void Apply(FrameworkElement row, bool available, string? dependency = customReason)
@@ -192,7 +196,7 @@ internal sealed partial class SettingsWindowService
 					return enabled;
 				});
 			customTaskbarNote = AddRowNote(customTaskbar,
-				"Turn on Glimbar taskbar to change its layout, apps, dock, tray and clock.", !Current.CustomTaskbar);
+				"Turn on Glimbar taskbar to change its layout, apps and Dock.", !Current.CustomTaskbar);
 			// Launchpad and the menu bar can both change while this page is cached.
 			_refreshTaskbarRows = RefreshTaskbarRows;
 
@@ -203,8 +207,7 @@ internal sealed partial class SettingsWindowService
 			taskbar.Children.Add(CreateSectionHeading("Dock and previews"));
 			taskbar.Children.Add(BuildSettingsSection(dockEffect, dockTray, dockSize, appProgress, windowPreviews, numberKeys, appVolume, wheelSwitch));
 			taskbar.Children.Add(new DockPanel { Children = { menuLink, statusTitle } });
-			taskbar.Children.Add(BuildSettingsSection(taskbarClockSeconds, keyboardLanguage, taskbarMediaControls, taskbarFocusTimer,
-				showEveryTrayIcon, chooseTrayIcons));
+			taskbar.Children.Add(status);
 			taskbar.Children.Add(CreateSectionHeading("Windows' taskbar"));
 			taskbar.Children.Add(BuildSettingsSection(hideWindowsTaskbar, autoHideOnSide));
 		}

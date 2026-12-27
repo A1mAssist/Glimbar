@@ -86,8 +86,8 @@ internal sealed partial class SettingsWindowService
 			if (_pushedSettings is { } previous)
 			{
 				_pushedSettings = settings;
-				// The clock context menu can change this while either preview is open.
-				if (previous.TaskbarClockSeconds != settings.TaskbarClockSeconds)
+				// Context menus can change these while either preview is open.
+				if (previous.TaskbarClockSeconds != settings.TaskbarClockSeconds || previous.TaskbarFocusTimer != settings.TaskbarFocusTimer)
 				{
 					_refreshTaskbarRows?.Invoke();
 					_refreshMenuRows?.Invoke();

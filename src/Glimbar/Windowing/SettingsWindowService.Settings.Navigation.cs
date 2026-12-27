@@ -307,9 +307,21 @@ internal sealed partial class SettingsWindowService
 
 		private void GoToResult(SearchEntry match)
 		{
-			if (SidebarPage(match.Page) == "MenuBar" && (!Latest.CustomTaskbar || !Latest.MacMenuBar))
+			bool coexistence = match.Page == "MenuBar" && match.Title == GlimbarLocalization.Translate(Labels.MenuCoexistence.Title);
+			if (!coexistence && SidebarPage(match.Page) == "MenuBar" && !Latest.MacMenuBar)
 			{
 				GoToSetting("MenuBar", GlimbarLocalization.Translate(Labels.MacMenuBar.Title));
+				return;
+			}
+			if (Latest.CompactMenuBar && match.Page is "MenuBarIcons" or "MenuBarClock")
+			{
+				GoToSetting("MenuBar", GlimbarLocalization.Translate(Labels.MenuCoexistence.Title));
+				return;
+			}
+			if (coexistence && (Latest.CustomTaskbar || Latest.HideTaskbar))
+			{
+				GoToSetting("Taskbar", GlimbarLocalization.Translate(Latest.CustomTaskbar
+					? Labels.GlimbarTaskbar.Title : Labels.HideTheTaskbar.Title));
 				return;
 			}
 			GoToSetting(match.Page, match.Title, match.Description, match.FallbackTitle);
@@ -488,7 +500,7 @@ internal sealed partial class SettingsWindowService
 		private static bool SameSearchSettings(AppSettings? indexed, AppSettings current) =>
 			ReferenceEquals(indexed, current) || indexed != null
 			&& indexed.Language == current.Language && indexed.Hotkeys == current.Hotkeys
-			&& indexed.MacMenuBar == current.MacMenuBar && indexed.CustomTaskbar == current.CustomTaskbar
+			&& indexed.MacMenuBar == current.MacMenuBar
 			&& indexed.ReplaceVolumeFlyout == current.ReplaceVolumeFlyout && indexed.NotifyPort == current.NotifyPort
 			&& indexed.CustomAgents == current.CustomAgents
 			&& (indexed.TaskbarMonitorLayouts.Count == 0) == (current.TaskbarMonitorLayouts.Count == 0);
@@ -623,15 +635,15 @@ internal sealed partial class SettingsWindowService
 				("Island", "Battery") => ("Activities", "Devices and power"),
 				("Island", "Screen feedback" or "Now playing") => ("Activities", target.Section),
 				("Taskbar", "Alt+Tab" or "Task view & gestures") => ("Windowing", target.Section),
+				("Taskbar", "System tray" or "Status items") when Latest.MacMenuBar =>
+					(Latest.CompactMenuBar ? "MenuBar" : "MenuBarIcons", ""),
+				("Taskbar", "System tray") => ("Taskbar", "Status items"),
 				_ => target
 			};
 			string targetPage = NormalizeSettingsPage(target.Page);
 			SelectPage(targetPage);
 			var panel = _panels[targetPage];
-			string sectionKey = target is ("Taskbar", "System tray")
-				? Latest.CustomTaskbar && Latest.MacMenuBar ? "Menu bar items" : "Status items"
-				: target.Section;
-			string heading = GlimbarLocalization.Translate(sectionKey).ToUpperInvariant();
+			string heading = GlimbarLocalization.Translate(target.Section).ToUpperInvariant();
 			AfterLayout(targetPage, DispatcherPriority.Background, () =>
 			{
 				var section = panel.Children.OfType<TextBlock>().Concat(panel.Children.OfType<DockPanel>()

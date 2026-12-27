@@ -44,7 +44,9 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 			{
 				("Island", "Smart scenes", "智能场景"), ("Activities", "Activity manager", "活动管理器"),
 				("MenuBar", "Enable menu bar", "启用菜单栏"), ("MenuBarIcons", "Battery percentage", "电量百分比"),
-				("MenuBarClock", "Show weekday", "显示星期"),
+				("MenuBar", "With Windows taskbar", "与 Windows 任务栏共存"),
+				("MenuBarIcons", "Show system tray", "显示系统托盘"), ("MenuBarIcons", "Show notification bell", "显示通知铃铛"),
+				("MenuBarClock", "Show weekday", "显示星期"), ("MenuBarClock", "Show clock", "显示时钟"),
 				("Appearance", "Appearance presets", "外观预设"), ("Appearance", "Day preset", "日间预设"),
 				("Appearance", "Night preset", "夜间预设"), ("Appearance", "Switch by time", "按时间切换"),
 				("Appearance", "Day starts", "日间开始时间"), ("Appearance", "Night starts", "夜间开始时间"),
@@ -61,6 +63,7 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 			Match("Advanced", "Import settings", "Advanced 导入配置");
 			Match("Taskbar", "Taskbar scale", "任务栏 scale");
 			Match("MenuBarClock", "Show weekday", "菜单栏 weekday");
+			Match("MenuBar", "With Windows taskbar", "精简共存");
 			Assert.Equal("Keys", service.FindSettings(index, "快捷键 Ctrl+Alt+P", default).Rows.First().Page);
 			var broad = service.FindSettings(index, "a", default);
 			Assert.True(broad.Total > 40);
@@ -165,7 +168,8 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 			HotkeyRegistrations = () => { builds++; return new Dictionary<string, Glimbar.Services.Integrations.HotkeyRegistrationResult>(); },
 			CommitImport = (_, _) => null
 		};
-		var root = services.Settings.BuildGeneralSettingsPage(new AppSettings { ReduceMotion = true }, context, _ => Assert.Fail());
+		var settings = new AppSettings { ReduceMotion = true, MenuBarCoexistence = "compact" };
+		var root = services.Settings.BuildGeneralSettingsPage(settings, context, edit => settings = edit(settings));
 		var size = new Size(800, 500);
 		void Layout()
 		{
@@ -221,7 +225,7 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 		foreach (var (query, expected) in new[] { ("Smart scenes", "Smart scenes"), ("Day preset", "Day preset"),
 			("Night preset", "Night preset"), ("Day starts", "Switch by time"), ("Appearance presets", "Appearance presets"),
 			("Pet name", "When resting, show"), ("Show music while hidden", "Hidden until hover"),
-			("Show weekday", "Enable menu bar") })
+			("Show weekday", "Enable menu bar"), ("精简共存", "With Windows taskbar") })
 		{
 			Query(query);
 			Click(Results().First());
@@ -232,6 +236,15 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 			else Assert.NotNull(Assert.IsType<Grid>(Assert.IsType<StackPanel>(text.Parent).Parent).Background);
 			Assert.InRange(text.TranslatePoint(new Point(), viewer).Y, 0, viewer.ViewportHeight);
 		}
+		Assert.False(settings.MacMenuBar);
+		Assert.Single(Descendants<ToggleSwitch>(viewer), item =>
+			AutomationProperties.GetName(item) == GlimbarLocalization.Translate("Enable menu bar")).IsChecked = true;
+		Query("Show weekday");
+		Click(Results().First());
+		Layout();
+		var mode = Assert.Single(Descendants<TextBlock>(viewer), block => block.Text == GlimbarLocalization.Translate("With Windows taskbar"));
+		Assert.NotNull(Assert.IsType<Grid>(Assert.IsType<StackPanel>(mode.Parent).Parent).Background);
+		Assert.True(settings.MacMenuBar && settings.CompactMenuBar);
 	});
 
 	[Fact]
@@ -284,13 +297,25 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 	});
 
 	[Fact]
+	public void ImportReviewExplainsWhenEnablingTheMenuWillAutoHideWindows() => RunSta(() =>
+	{
+		using var services = new WindowServiceComposition();
+		var original = new AppSettings();
+		using var file = new System.IO.MemoryStream(AppSettings.Transfer.Export(original with { MacMenuBar = true }));
+		var preview = AppSettings.Transfer.Preview(original, file);
+		var review = services.Settings.BuildImportReview(preview, () => Assert.Fail(), () => { });
+		Assert.Contains(Descendants<TextBlock>(review), text => text.Text == GlimbarLocalization.Translate(
+			"Auto-hide the Windows taskbar while the menu bar is on. Point to the bottom edge to reveal it."));
+	});
+
+	[Fact]
 	public void ImportReviewRendersTheDeltaAndRequiresExplicitConfirmation() => RunSta(() =>
 	{
 		using var services = new WindowServiceComposition();
 		var original = new AppSettings { NoteText = "must stay private" };
 		using var file = new System.IO.MemoryStream(AppSettings.Transfer.Export(original with
 		{
-			Size = 110, Language = "zh-Hans", ReduceMotion = false, Motion = "fluid", TimeFormat = "24h",
+			Size = 110, Language = "zh-Hans", ReduceMotion = false, Motion = "fluid", TimeFormat = "24h", MenuBarCoexistence = "compact",
 			Accent = "system", TopGap = 20, WindowTextSize = 1.3, TaskbarClockSeconds = true, Shape = IslandShape.Notch
 		}));
 		var preview = AppSettings.Transfer.Preview(original, file);
@@ -308,6 +333,7 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 		var labels = Descendants<TextBlock>(review).Select(label => label.Text).ToArray();
 		Assert.Contains(labels, text => text.Contains("100") && text.Contains('→') && text.Contains("110"));
 		Assert.Contains(labels, text => text.EndsWith(GlimbarLocalization.Translate("Windows accent")));
+		Assert.Contains(labels, text => text.StartsWith(GlimbarLocalization.Translate("Smart")) && text.EndsWith(GlimbarLocalization.Translate("Compact")));
 		Assert.Contains(labels, text => text.StartsWith(GlimbarLocalization.Translate("System")) && text.EndsWith(GlimbarLocalization.Translate("24-hour")));
 		Assert.DoesNotContain(labels, text => text.Contains(original.NoteText));
 		Assert.False(applied);

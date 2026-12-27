@@ -145,6 +145,8 @@ internal sealed partial class SettingsWindowService
 			row.Children.Add(values);
 			list.Children.Add(row);
 		}
+		if (preview.Updated.MenuBarAutoHidesWindowsTaskbar && !preview.Original.MenuBarAutoHidesWindowsTaskbar)
+			list.Children.Insert(0, CreateSettingNote(Labels.MenuCoexistenceHelp("smart")));
 		var scroll = new ScrollViewer { Content = list, MaxHeight = 210, Margin = new Thickness(0, 8, 0, 12),
 			VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
 		scroll.Resources[typeof(ScrollBar)] = CreateScrollBarStyle();

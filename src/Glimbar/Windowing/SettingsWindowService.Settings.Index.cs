@@ -36,12 +36,14 @@ internal sealed partial class SettingsWindowService
 	// Their labels are searchable, but never index control values such as user-entered paths or secrets.
 	private SearchEntry[] IncludeRegisteredLabels(SearchEntry[] index, (string Page, SettingText Text)[] labels)
 	{
-		var known = index.Select(entry => (entry.Page, entry.Title)).ToHashSet();
+		// A cached page can still hold the inactive copy of a shared status control.
+		static string owner(string page) => page is "MenuBarIcons" or "MenuBarClock" ? "Taskbar" : page;
+		var known = index.Select(entry => (owner(entry.Page), entry.Title)).ToHashSet();
 		List<SearchEntry>? combined = null;
 		foreach (var (page, text) in labels)
 		{
 			string title = GlimbarLocalization.Translate(text.Title);
-			if (!known.Add((page, title))) continue;
+			if (!known.Add((owner(page), title))) continue;
 			combined ??= [.. index];
 			combined.Add(new(page, title, LocalizedDescription(text), GlimbarLocalization.Translate(SettingsPageTitleKey(page)),
 				Actions(text.Title), Keywords: Actions(page, SettingsPageTitleKey(page), text.Description, text.Note)));
@@ -170,28 +172,30 @@ internal sealed partial class SettingsWindowService
 
 		page = "MenuBar";
 		Add(Labels.MacMenuBar, Actions("macOS-style menu bar", "Menu bar", "Top bar", "顶栏", "状态栏", "分离布局"));
+		Add(Labels.MenuCoexistence, OptionAliases(Labels.MenuCoexistenceHelp, "smart", "compact", "custom")
+			+ "\n" + Actions("Smart", "Compact", "Custom"), fallback: Labels.MacMenuBar);
 		Add(Labels.MenuGlass, Actions("Automatic", "Light", "Dark", "Glass", "玻璃"), fallback: Labels.MacMenuBar);
 		Add(Labels.MenuApp, fallback: Labels.MacMenuBar);
-		Add(Labels.MenuIcons, fallback: Labels.MacMenuBar);
-		Add(Labels.MenuClock, fallback: Labels.MacMenuBar);
-		Add(Labels.MenuTray, fallback: Labels.MacMenuBar);
+		Add(Labels.MenuIcons, fallback: Labels.MenuCoexistence);
+		Add(Labels.MenuClock, fallback: Labels.MenuCoexistence);
 		page = "MenuBarIcons";
-		Add(Labels.KeyboardLanguage, Actions("IME", "输入法"));
+		Add(Labels.MenuTray);
+		if (settings.MacMenuBar) AddSharedStatus(Labels.MenuTray);
 		Add(Labels.MenuNetwork, "Wi-Fi");
 		Add(Labels.MenuBluetooth);
 		Add(Labels.MenuVolume);
+		Add(Labels.MenuBell);
 		Add(Labels.MenuBattery);
 		Add(Labels.MenuBatteryPercent, fallback: Labels.MenuBattery);
 		page = "MenuBarClock";
-		Add(Labels.MenuDate);
-		Add(Labels.MenuWeekday);
-		Add(Labels.TaskbarClockSeconds);
+		Add(Labels.MenuShowClock);
+		Add(Labels.MenuDate, fallback: Labels.MenuShowClock);
+		Add(Labels.MenuWeekday, fallback: Labels.MenuShowClock);
+		if (settings.MacMenuBar) Add(Labels.TaskbarClockSeconds, fallback: Labels.MenuShowClock);
 
 		page = "Taskbar";
 		Add(Labels.AutoHideOnSide);
 		Add(Labels.HideTheTaskbar);
-		Add(Labels.ShowEveryTrayIcon);
-		Add(Labels.ChooseWhichIconsShow);
 		Add(Labels.AppsOnOwnScreen);
 		Add(Labels.OnEveryScreen);
 		Add(Labels.HideOverMaximizedWindows);
@@ -209,10 +213,11 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.TaskbarAppProgress);
 		Add(Labels.TaskbarIconScale, Actions("Icon size", "Taskbar icon size", "图标大小", "任务栏图标大小"));
 		Add(Labels.TaskbarPosition, Actions("Bottom", "Left", "Right"));
-		Add(Labels.KeyboardLanguage);
-		Add(Labels.TaskbarMediaControls);
-		Add(Labels.TaskbarFocusTimer);
-		Add(Labels.TaskbarClockSeconds);
+		if (!settings.MacMenuBar)
+		{
+			AddSharedStatus(null);
+			Add(Labels.TaskbarClockSeconds);
+		}
 		Add(Labels.GlimbarStart);
 		Add(Labels.GlimbarTaskbar);
 
@@ -407,10 +412,16 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.Changelog);
 		Add(Labels.License);
 		Add(Labels.Privacy);
-		// Shared keyboard and seconds controls should lead to a usable page first.
-		bool menuEnabled = settings.CustomTaskbar && settings.MacMenuBar;
-		return entries.OrderBy(entry => !menuEnabled && entry.Page is "MenuBarIcons" or "MenuBarClock"
-			? PageOrder.Length : Array.IndexOf(PageOrder, SidebarPage(entry.Page))).ToArray();
+		return entries.OrderBy(entry => Array.IndexOf(PageOrder, SidebarPage(entry.Page))).ToArray();
+
+		void AddSharedStatus(SettingText? tray)
+		{
+			Add(Labels.ShowEveryTrayIcon, fallback: tray);
+			Add(Labels.ChooseWhichIconsShow, fallback: tray);
+			Add(Labels.KeyboardLanguage, Actions("IME", "输入法"));
+			Add(Labels.TaskbarMediaControls);
+			Add(Labels.TaskbarFocusTimer);
+		}
 
 		static string OptionAliases(Func<string, string> help, params string[] keys) =>
 			Actions([.. keys, .. keys.Select(help)]);

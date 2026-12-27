@@ -29,15 +29,21 @@ internal sealed partial class SettingsWindowService
 	private void BuildMenuBarSettings()
 	{
 		var page = GetOrCreatePanel("MenuBar");
-		var enable = BuildToggleRow(Labels.MacMenuBar, Current.CustomTaskbar && Current.MacMenuBar, value =>
+		var enable = BuildToggleRow(Labels.MacMenuBar, Current.MacMenuBar, value =>
 		{
 			Update(s => s with { MacMenuBar = value });
 			_refreshMenuRows?.Invoke();
 			return value;
 		});
-		var prerequisite = BuildSettingRow("Glimbar taskbar", "Turn on Glimbar taskbar to use this.",
-			CreateTextButton("Open", () => GoToSetting("Taskbar", GlimbarLocalization.Translate(Labels.GlimbarTaskbar.Title))));
-		page.Children.Add(BuildSettingsSection(enable, prerequisite));
+		var dockNote = AddRowNote(enable, "Status items move to the menu bar, leaving only apps in the Dock.");
+		var coexistence = BuildOptionRow(Labels.MenuCoexistence,
+			[("smart", "Smart"), ("compact", "Compact"), ("custom", "Custom")], Current.MenuBarCoexistence,
+			value =>
+			{
+				Update(s => s with { MenuBarCoexistence = value });
+				_refreshMenuRows?.Invoke();
+			}, optionHelp: Labels.MenuCoexistenceHelp);
+		page.Children.Add(BuildSettingsSection(enable, coexistence));
 
 		var options = new StackPanel();
 		var appearance = BuildSettingsSection(
@@ -46,32 +52,49 @@ internal sealed partial class SettingsWindowService
 			BuildToggleRow(Labels.MenuApp, Current.MenuBarShowAppName, Toggle((s, v) => s with { MenuBarShowAppName = v })));
 		appearance.BorderThickness = new Thickness(0, 0, 0, 1);
 		options.Children.Add(appearance);
-		options.Children.Add(CreateSectionHeading("Menu bar items"));
-		options.Children.Add(BuildSettingsSection(
+		var items = new StackPanel();
+		items.Children.Add(CreateSectionHeading("Menu bar items"));
+		items.Children.Add(BuildSettingsSection(
 			BuildDetailLink(Labels.MenuIcons, "MenuBarIcons"),
-			BuildDetailLink(Labels.MenuClock, "MenuBarClock"),
-			BuildSettingRow(Labels.MenuTray,
-				CreateTextButton("Manage", () => GoToSetting("Taskbar", GlimbarLocalization.Translate(Labels.ShowEveryTrayIcon.Title))))));
+			BuildDetailLink(Labels.MenuClock, "MenuBarClock")));
+		options.Children.Add(items);
 		page.Children.Add(options);
 		_refreshMenuRows += () =>
 		{
-			SetElementEnabled(enable, Latest.CustomTaskbar);
-			SetToggleChecked(enable, Latest.CustomTaskbar && Latest.MacMenuBar);
-			prerequisite.Visibility = Latest.CustomTaskbar ? Visibility.Collapsed : Visibility.Visible;
-			SetSectionExpanded(options, Latest.CustomTaskbar && Latest.MacMenuBar);
+			bool windows = !Latest.CustomTaskbar && !Latest.HideTaskbar;
+			SetToggleChecked(enable, Latest.MacMenuBar);
+			dockNote.Visibility = Latest.CustomTaskbar ? Visibility.Visible : Visibility.Collapsed;
+			coexistence.Visibility = windows ? Visibility.Visible : Visibility.Collapsed;
+			SetSectionExpanded(items, !Latest.CompactMenuBar);
+			SetSectionExpanded(options, Latest.MacMenuBar);
 		};
 	}
 
 	private void BuildMenuBarIcons()
 	{
 		var page = GetOrCreatePanel("MenuBarIcons");
+		var showAll = BuildToggleRow(Labels.ShowEveryTrayIcon, Current.TaskbarAllTrayIcons,
+			Toggle((s, v) => s with { TaskbarAllTrayIcons = v }));
+		var trayOptions = BuildSettingsSection(showAll, BuildSettingRow(Labels.ChooseWhichIconsShow,
+			CreateTextButton("Open Windows settings", () => OpenUrl("ms-settings:taskbar"))));
+		trayOptions.BorderThickness = new Thickness(0);
+		var tray = BuildToggleRow(Labels.MenuTray, Current.MenuBarShowTray, value =>
+		{
+			Update(s => s with { MenuBarShowTray = value });
+			SetSectionExpanded(trayOptions, value);
+			return value;
+		});
+		var trayNote = AddRowNote(tray, "", true);
+		SetSectionExpanded(trayOptions, Current.MenuBarShowTray);
+		page.Children.Add(BuildSettingsSection(tray, trayOptions));
+		page.Children.Add(CreateSectionHeading("Status icons"));
 		var keyboard = BuildToggleRow(Labels.KeyboardLanguage, Current.TaskbarInputLanguage,
 			Toggle((s, v) => s with { TaskbarInputLanguage = v }));
-		_refreshMenuRows += () => SetToggleChecked(keyboard, Latest.TaskbarInputLanguage);
 		page.Children.Add(BuildSettingsSection(keyboard,
 			BuildToggleRow(Labels.MenuNetwork, Current.MenuBarShowNetwork, Toggle((s, v) => s with { MenuBarShowNetwork = v })),
 			BuildToggleRow(Labels.MenuBluetooth, Current.MenuBarShowBluetooth, Toggle((s, v) => s with { MenuBarShowBluetooth = v })),
-			BuildToggleRow(Labels.MenuVolume, Current.MenuBarShowVolume, Toggle((s, v) => s with { MenuBarShowVolume = v }))));
+			BuildToggleRow(Labels.MenuVolume, Current.MenuBarShowVolume, Toggle((s, v) => s with { MenuBarShowVolume = v })),
+			BuildToggleRow(Labels.MenuBell, Current.MenuBarShowNotifications, Toggle((s, v) => s with { MenuBarShowNotifications = v }))));
 
 		var percent = BuildOptionRow(Labels.MenuBatteryPercent, [("auto", "Automatic"), ("always", "Always"), ("never", "Never")],
 			Current.MenuBarBatteryPercent, value => Update(s => s with { MenuBarBatteryPercent = value }));
@@ -84,6 +107,23 @@ internal sealed partial class SettingsWindowService
 		SetSectionExpanded(percent, Current.MenuBarShowBattery);
 		page.Children.Add(CreateSectionHeading("Battery"));
 		page.Children.Add(BuildSettingsSection(battery, percent));
+
+		var media = BuildToggleRow(Labels.TaskbarMediaControls, Current.TaskbarMediaControls,
+			Toggle((s, v) => s with { TaskbarMediaControls = v }));
+		var timer = BuildToggleRow(Labels.TaskbarFocusTimer, Current.TaskbarFocusTimer,
+			Toggle((s, v) => s with { TaskbarFocusTimer = v }));
+		page.Children.Add(CreateSectionHeading("Live activities"));
+		page.Children.Add(BuildSettingsSection(media, timer));
+		_refreshMenuRows += () =>
+		{
+			trayNote.Text = GlimbarLocalization.Translate(Latest.CustomTaskbar
+				? "Tray icons and their order are shared with the Glimbar taskbar."
+				: "Some apps may only appear in the Windows system tray.");
+			SetToggleChecked(showAll, Latest.TaskbarAllTrayIcons);
+			SetToggleChecked(keyboard, Latest.TaskbarInputLanguage);
+			SetToggleChecked(media, Latest.TaskbarMediaControls);
+			SetToggleChecked(timer, Latest.TaskbarFocusTimer);
+		};
 	}
 
 	private void BuildMenuBarClock()
@@ -92,9 +132,18 @@ internal sealed partial class SettingsWindowService
 		var seconds = BuildToggleRow(Labels.TaskbarClockSeconds, Current.TaskbarClockSeconds,
 			Toggle((s, v) => s with { TaskbarClockSeconds = v }));
 		_refreshMenuRows += () => SetToggleChecked(seconds, Latest.TaskbarClockSeconds);
-		page.Children.Add(BuildSettingsSection(
+		var clockOptions = BuildSettingsSection(
 			BuildToggleRow(Labels.MenuDate, Current.MenuBarShowDate, Toggle((s, v) => s with { MenuBarShowDate = v })),
 			BuildToggleRow(Labels.MenuWeekday, Current.MenuBarShowWeekday, Toggle((s, v) => s with { MenuBarShowWeekday = v })),
-			seconds));
+			seconds);
+		clockOptions.BorderThickness = new Thickness(0);
+		var clock = BuildToggleRow(Labels.MenuShowClock, Current.MenuBarShowClock, value =>
+		{
+			Update(s => s with { MenuBarShowClock = value });
+			SetSectionExpanded(clockOptions, value);
+			return value;
+		});
+		SetSectionExpanded(clockOptions, Current.MenuBarShowClock);
+		page.Children.Add(BuildSettingsSection(clock, clockOptions));
 	}
 }

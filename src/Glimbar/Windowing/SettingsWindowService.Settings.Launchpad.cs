@@ -22,7 +22,7 @@ internal sealed partial class SettingsWindowService
 		}));
 		var binding = AddRowNote(shortcut, "", true);
 		var taskbar = BuildLaunchpadTaskbarRow();
-		var taskbarNote = AddRowNote(taskbar, "Turn on Glimbar taskbar to use this.");
+		var taskbarNote = AddRowNote(taskbar, "Turn on the menu bar or Glimbar taskbar to use this.");
 		var iconSize = BuildSliderRow(Labels.LaunchpadIconSize, Current.LaunchpadIconSize,
 			AppSettings.MinLaunchpadIconSize, AppSettings.MaxLaunchpadIconSize,
 			value => Update(current => current with { LaunchpadIconSize = value }), suffix: "%");
@@ -36,7 +36,7 @@ internal sealed partial class SettingsWindowService
 			var gesture = Latest.Hotkeys.FirstOrDefault(key => key.Action == IslandActionCatalog.Launchpad)?.Gesture;
 			binding.Text = string.IsNullOrEmpty(gesture) ? GlimbarLocalization.Translate("Not set") : gesture;
 			RefreshLaunchpadTaskbarRow(taskbar);
-			taskbarNote.Visibility = Latest.CustomTaskbar ? Visibility.Collapsed : Visibility.Visible;
+			taskbarNote.Visibility = Latest.CustomTaskbar || Latest.MacMenuBar ? Visibility.Collapsed : Visibility.Visible;
 		}
 
 		var enable = BuildToggleRow(Labels.Launchpad, Current.LaunchpadEnabled, enabled =>
@@ -60,9 +60,10 @@ internal sealed partial class SettingsWindowService
 	private void RefreshLaunchpadTaskbarRow(Grid row)
 	{
 		SetToggleChecked(row, Latest.LaunchpadOnTaskbar);
-		bool available = Latest.CustomTaskbar && Latest.LaunchpadEnabled;
+		bool hasBar = Latest.CustomTaskbar || Latest.MacMenuBar;
+		bool available = hasBar && Latest.LaunchpadEnabled;
 		SetElementEnabled(row, available);
-		SetSettingHelp(row, available ? null : Latest.CustomTaskbar
-			? "Turn on Launchpad to use this." : "Turn on Glimbar taskbar to use this.");
+		SetSettingHelp(row, available ? null : hasBar
+			? "Turn on Launchpad to use this." : "Turn on the menu bar or Glimbar taskbar to use this.");
 	}
 }
