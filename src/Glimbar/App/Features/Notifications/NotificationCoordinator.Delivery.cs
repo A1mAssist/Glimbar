@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Glimbar.Core.Notifications;
 using Glimbar.Platform;
 using Glimbar.Platform.Graphics;
@@ -73,8 +74,24 @@ internal sealed partial class NotificationCoordinator
 			settings.NotificationsInFullscreen, settings.SmartNotificationScreens);
 	}
 
+	private string ForegroundProcess => _islandWindows.Count == 0 ? "" : _islandWindows[0].ForegroundWatcher.ForegroundProcessName;
+
+	internal static bool IsFromForegroundChat(NotificationItem item, string processName)
+	{
+		if (processName.Length == 0) return false;
+		var sender = item.Source switch
+		{
+			NotificationSourceKind.AppAlert => FlashAlertApp(item.SourceKey),
+			NotificationSourceKind.System => TaskbarFlashApps.ClassifyToast(item.AppUserModelId, item.AppName, item.Program),
+			_ => TaskbarFlashApp.None
+		};
+		return TaskbarFlashApps.ProcessNames(sender).Contains(processName, StringComparer.OrdinalIgnoreCase);
+	}
+
 	private bool QueueWindowsAlert(NotificationItem item, Action? action, NotificationDelivery delivery)
 	{
+		// Keep the history row, but don't count an active conversation as a missed alert.
+		if (delivery == NotificationDelivery.Silent || IsFromForegroundChat(item, ForegroundProcess)) return false;
 		if (delivery == NotificationDelivery.Show)
 		{
 			_pendingHudNotices.Enqueue(new HudNotice(item, action));

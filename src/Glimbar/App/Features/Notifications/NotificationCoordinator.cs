@@ -456,7 +456,17 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		if (_pendingHudNotices.IsEmpty)
 		{
 			if (waiting && _hud.IsIdle(now))
-				PresentNotice(notices with { Index = 0 }, now);
+			{
+				// Focus may have changed while the pointer held the previous banner open.
+				string foreground = ForegroundProcess;
+				int next = 0;
+				while (next < notices.Count && notices.Items[next].Waiting && IsFromForegroundChat(notices.Items[next].Item, foreground))
+					next++;
+				if (next == notices.Count || !notices.Items[next].Waiting)
+					Volatile.Write(ref _visibleHudNotices, SelectableList<HudNotice>.Empty);
+				else
+					PresentNotice(new(next == 0 ? notices.Items : notices.Items.Skip(next).ToArray(), 0), now);
+			}
 			else if (!waiting && notices.Count > 0 && _hud.VisibleUntil <= now && sinceLast > 1 &&
 				_islandWindows.All(window => window.PanelController.HudProgress < 0.001f))
 				Volatile.Write(ref _visibleHudNotices, SelectableList<HudNotice>.Empty);

@@ -6,6 +6,7 @@ using Glimbar.App.Runtime;
 using Glimbar.Core.Notifications;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
+using Glimbar.Platform.Windows;
 using Glimbar.Shell.Taskbar;
 using ManagedShell.WindowsTray;
 using Xunit;
@@ -44,6 +45,8 @@ public sealed class ChatNotificationTests
 		}
 		var notice = Assert.Single(notices.UpdatePanelNotices());
 		Assert.Equal(mirror ? NotificationSourceKind.System : NotificationSourceKind.AppAlert, notice.Item.Source);
+		Assert.True(NotificationCoordinator.IsFromForegroundChat(notice.Item, app == TaskbarFlashApp.WeChat ? "weixin" : "qqnt"));
+		Assert.False(NotificationCoordinator.IsFromForegroundChat(notice.Item, app == TaskbarFlashApp.WeChat ? "QQ" : "WeChat"));
 		NotificationCoordinator.ActivateNotice(notice);
 		Assert.Single(notice.Actions!, a => a.Id == "open").Invoke();
 		Assert.Equal(mirror ? 3 : 2, clicks.Count);
@@ -52,6 +55,20 @@ public sealed class ChatNotificationTests
 			Assert.Equal(app, click.App);
 			Assert.Equal(new TaskbarFlashSource(handle, (uint)Environment.ProcessId), click.Source);
 		});
+	}
+
+	[Theory]
+	[InlineData("opaque", "微信", "WeChat", true)]
+	[InlineData("opaque", "微信", "WeChatAppEx", false)]
+	[InlineData("Tencent.QQ", "QQ", "QQMusic", false)]
+	[InlineData("com.slack.Slack", "Slack", "slack", true)]
+	[InlineData("opaque", "Mail", "QQ", false)]
+	[InlineData("QQ", "QQ", "", false)]
+	public void OnlyTheSendingChatClientInFrontSilencesAToast(string id, string name, string process, bool quiet)
+	{
+		var item = new NotificationItem(1, name, id, "QQ", "微信", null) { Source = NotificationSourceKind.System };
+		Assert.Equal(quiet, NotificationCoordinator.IsFromForegroundChat(item, process));
+		Assert.False(NotificationCoordinator.IsFromForegroundChat(item with { Source = NotificationSourceKind.Internal }, process));
 	}
 
 	[Fact]

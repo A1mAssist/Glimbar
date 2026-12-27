@@ -615,7 +615,7 @@ internal sealed partial class NotificationCoordinator
 				else kept.Add(notice);
 				continue;
 			}
-			if (item.Source == NotificationSourceKind.AppAlert && IsBlockedFlashAlert(item.SourceKey, blocked))
+			if (IsBlockedFlashAlert(item, blocked))
 			{
 				changed = true;
 				continue;
@@ -644,18 +644,20 @@ internal sealed partial class NotificationCoordinator
 			return;
 		_flashBlocked = CopyList(blocked);
 		foreach (NoticeEntry entry in _noticeQueue.Snapshot)
-			if (entry.Item.Source == NotificationSourceKind.AppAlert && IsBlockedFlashAlert(entry.Item.SourceKey, blocked))
+			if (IsBlockedFlashAlert(entry.Item, blocked))
 				_noticeQueue.RemoveBySourceKey(entry.Item.SourceKey);
 		ScrubActiveHud();
 	}
 
-	private static bool IsBlockedFlashAlert(string sourceKey, IReadOnlyList<string> blocked)
+	private static bool IsBlockedFlashAlert(NotificationItem item, IReadOnlyList<string> blocked) =>
+		item.Source == NotificationSourceKind.AppAlert && TaskbarFlashApps.IsBlocked(FlashAlertApp(item.SourceKey), blocked);
+
+	private static TaskbarFlashApp FlashAlertApp(string sourceKey)
 	{
 		if (string.IsNullOrEmpty(sourceKey) || !sourceKey.StartsWith(NotificationSourceKeys.AppAlertPrefix, StringComparison.Ordinal))
-			return false;
+			return TaskbarFlashApp.None;
 		string identity = NotificationSourceKeys.GroupPrefix(sourceKey)[NotificationSourceKeys.AppAlertPrefix.Length..];
-		TaskbarFlashApp app = TaskbarFlashApps.Classify(identity);
-		return TaskbarFlashApps.IsBlocked(app, blocked);
+		return TaskbarFlashApps.Classify(identity);
 	}
 
 	private void ForgetNoticeEntry(NoticeEntry entry)
