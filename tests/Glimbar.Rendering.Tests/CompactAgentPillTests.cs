@@ -37,6 +37,8 @@ public sealed class CompactAgentPillTests
 		Assert.True(Measure(Board(4)) > Measure(Board(2)));
 		Assert.True(Measure(Board(6)) > Measure(Board(5)));
 		Assert.True(Measure(Board(1, status: "Running a command")) > width);
+		Assert.Equal(Measure(Board(1, "Codex", "Running a command")),
+			Measure(Board(1, "PROJECTLESS_CODEX_TASKS", "Running a command")));
 		Assert.Equal(metrics.AgentPillWidth, Measure(Board(8, new string('a', 200), new string('b', 400))));
 	}
 

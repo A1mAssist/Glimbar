@@ -65,7 +65,14 @@ internal sealed partial class AgentsPainter(IIslandPaintContext context) : Islan
 
 	private static string GetAgentStatusText(AgentSession session) => session.State switch
 	{
-		AgentState.Working => session.Detail.Length > 0 ? session.Detail : GlimbarLocalization.Translate("Working"),
+		AgentState.Working => session.Detail switch
+		{
+			"" or "Working" => GlimbarLocalization.Translate("Working"),
+			"Running a command" => GlimbarLocalization.Translate("Running a command"),
+			"Searching the code" => GlimbarLocalization.Translate("Searching the code"),
+			"Planning" => GlimbarLocalization.Translate("Planning"),
+			_ => session.Detail
+		},
 		AgentState.Waiting => session.Detail.Length > 0 ? session.Detail : GlimbarLocalization.Translate("Needs you"),
 		AgentState.Done => GlimbarLocalization.Translate("Done"),
 		AgentState.Error => session.Detail.Length > 0 ? session.Detail : GlimbarLocalization.Translate("Stopped with an error"),
@@ -86,7 +93,9 @@ internal sealed partial class AgentsPainter(IIslandPaintContext context) : Islan
 	private const float PillRightInset = 14f, PillTimeGap = 8f, PillDotStep = 9f, PillDotGap = 4f;
 	private const int PillDotLimit = 4;
 
-	private static string PillTitle(AgentSession lead) => lead.Project.Length > 0 ? lead.Project : GetAgentDisplayName(lead);
+	private static string PillTitle(AgentSession lead) =>
+		lead.Project.Length == 0 || lead is { Agent: AgentKind.Codex, Project: "PROJECTLESS_CODEX_TASKS" }
+			? GetAgentDisplayName(lead) : lead.Project;
 
 	private static bool ShowsPillDot(AgentSession session, AgentSession lead) => !ReferenceEquals(session, lead) &&
 		session.State is AgentState.Working or AgentState.Waiting or AgentState.Error;
