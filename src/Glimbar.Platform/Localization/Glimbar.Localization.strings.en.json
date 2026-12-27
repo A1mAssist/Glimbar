@@ -1859,7 +1859,7 @@
   "Show a brief muted or unmuted readout for any app.": "Show a brief muted or unmuted readout for any app.",
   "Add call controls, device selection and an optional camera preview.": "Add call controls, device selection and an optional camera preview.",
   "Show time left in an overlapping calendar event during a call.": "Show time left in an overlapping calendar event during a call.",
-  "Show performance metrics while playing windowed games.": "Show performance metrics while playing windowed games.",
+  "Show performance metrics in windowed and borderless fullscreen games.": "Show performance metrics in windowed and borderless fullscreen games.",
   "Also hide the performance strip in fullscreen non-game apps.": "Also hide the performance strip in fullscreen non-game apps.",
   "Show the performance strip on the desktop and in other windows.": "Show the performance strip on the desktop and in other windows.",
   "Show the strip over fullscreen browsers, videos and other apps.": "Show the strip over fullscreen browsers, videos and other apps.",

@@ -10,26 +10,22 @@ public static class PlacementResolver
 		bool noRule = facts.Rule is null;
 		bool game = facts.Rule == RuleBehaviour.Game || (noRule && facts.ForegroundIsGame);
 		bool fullscreenGame = game && (facts.ForegroundIsFullscreen || facts.ExclusiveFullscreen);
-		bool stripRequested = game || (noRule && (facts.ExclusiveFullscreen || facts.StripEverywhere
-			|| (fullscreen && facts.StripOverFullscreen)));
-		bool useStrip = !fullscreenGame && stripRequested && facts.GamerOverlay && facts.StripShowsAnything;
+		// Borderless games cover the monitor but still support a desktop overlay.
+		bool stripRequested = game
+			? !facts.ExclusiveFullscreen
+			: noRule && (facts.ExclusiveFullscreen || facts.StripEverywhere || (fullscreen && facts.StripOverFullscreen));
+		bool blocked = facts.HiddenByUser || facts.Rule == RuleBehaviour.Hide;
+		bool useStrip = !blocked && stripRequested && facts.GamerOverlay && facts.StripShowsAnything;
 		bool fullscreenWithoutStrip = fullscreen && !useStrip;
 		bool keepVisible = facts.Rule is RuleBehaviour.Normal or RuleBehaviour.Slim;
-		bool transientAllowed = facts.TransientHud && !facts.HiddenByUser && facts.Rule != RuleBehaviour.Hide;
-		bool fullscreenWouldHide = fullscreenGame || (fullscreenWithoutStrip && facts.HideInFullscreen && !keepVisible);
-		bool revealTransientHud = transientAllowed && fullscreenWouldHide;
-		// Fullscreen games and explicitly hidden fullscreen apps stay hidden unless a
-		// transient HUD has been approved for that surface. Manual hide and Hide rules win.
-		bool hide = fullscreenGame
-			? !revealTransientHud
-			: facts.HiddenByUser || facts.Rule == RuleBehaviour.Hide
-				|| (fullscreenWithoutStrip && facts.HideInFullscreen && !keepVisible && !transientAllowed);
+		bool fullscreenWouldHide = !useStrip && (fullscreenGame || (fullscreen && facts.HideInFullscreen && !keepVisible));
+		bool revealTransientHud = !blocked && facts.TransientHud && fullscreenWouldHide;
 
 		return new Placement(
 			Overlay: useStrip,
 			ForceSlim: facts.Rule == RuleBehaviour.Slim,
 			Covered: (facts.Cover == Cover.Covered || fullscreenWithoutStrip) && facts.Rule != RuleBehaviour.Normal,
-			Hide: hide,
+			Hide: blocked || (fullscreenWouldHide && !revealTransientHud),
 			HudOnly: revealTransientHud);
 	}
 }
