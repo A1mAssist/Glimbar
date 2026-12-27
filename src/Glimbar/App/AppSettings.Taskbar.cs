@@ -8,6 +8,7 @@ public sealed record TaskbarMonitorLayout(int? Scale = null, int? IconScale = nu
 
 public sealed partial record AppSettings
 {
+	public string TaskbarPanelStyle { get; set; } = "glimbar";
 	public bool TaskbarAppProgress { get; set; } = true;
 	public IReadOnlyDictionary<string, TaskbarMonitorLayout> TaskbarMonitorLayouts { get; set; } =
 		new Dictionary<string, TaskbarMonitorLayout>(StringComparer.OrdinalIgnoreCase);
@@ -26,7 +27,7 @@ public sealed partial record AppSettings
 	// The clock's calendar is a second way into the notification centre.
 	internal bool UsesTaskbarNotificationFeed => NotificationsPanel && (MacMenuBar
 		? !CompactMenuBar && (MenuBarShowNotifications || MenuBarShowClock)
-		: CustomTaskbar && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000));
+		: CustomTaskbar && TaskbarPanelStyle == "glimbar");
 
 	internal AppSettings WithTaskbarLayout(string device, TaskbarMonitorLayout? layout) =>
 		this with { TaskbarMonitorLayouts = NormalizeTaskbarLayouts(device, layout) };

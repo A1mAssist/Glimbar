@@ -74,6 +74,7 @@ public sealed class MenuBarPreviewTests
 				Assert.False(settings.MenuBarShowTray || settings.MenuBarShowClock || settings.MenuBarShowNotifications);
 				Click("Taskbar & Dock");
 				Assert.False(Shown(Switch("Show seconds")));
+				Assert.False(Shown(Mode("windows")));
 				var tray = Switch("Magnify the tray, input and clock");
 				Assert.False(tray.IsEnabled);
 				Switch("Dock effect").IsChecked = false;
@@ -83,6 +84,13 @@ public sealed class MenuBarPreviewTests
 				menu.IsChecked = false;
 				Click("Taskbar & Dock");
 				Assert.True(tray.IsEnabled && Shown(Switch("Show seconds")));
+				Assert.True(Shown(Mode("glimbar")) && Mode("glimbar").IsChecked == true);
+				Mode("windows").IsChecked = true;
+				Assert.Equal("windows", settings.TaskbarPanelStyle);
+				Assert.False(settings.UsesTaskbarNotificationFeed);
+				Mode("glimbar").IsChecked = true;
+				Assert.True((settings with { TaskbarPosition = "left", NotificationsPanel = true }).UsesTaskbarNotificationFeed);
+				Assert.False((settings with { NotificationsPanel = false }).UsesTaskbarNotificationFeed);
 				Assert.True(Switch("Show seconds").IsOn);
 				Assert.False(Switch("Keyboard language").IsOn);
 				Assert.True(Switch("Show every tray icon").IsOn);

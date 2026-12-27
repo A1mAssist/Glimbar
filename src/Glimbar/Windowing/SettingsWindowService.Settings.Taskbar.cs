@@ -105,7 +105,9 @@ internal sealed partial class SettingsWindowService
 				Current.TaskbarFocusTimer, Toggle((state, enabled) => state with { TaskbarFocusTimer = enabled }));
 			var taskbarClockSeconds = BuildToggleRow(Labels.TaskbarClockSeconds,
 				Current.TaskbarClockSeconds, Toggle((state, enabled) => state with { TaskbarClockSeconds = enabled }));
-			var status = BuildSettingsSection(taskbarClockSeconds, keyboardLanguage, taskbarMediaControls, taskbarFocusTimer,
+			var panels = BuildOptionRow(Labels.SystemPanelStyle, [("glimbar", "Glimbar"), ("windows", "Windows")],
+				Current.TaskbarPanelStyle, choice => Update(current => current with { TaskbarPanelStyle = choice }));
+			var status = BuildSettingsSection(panels, taskbarClockSeconds, keyboardLanguage, taskbarMediaControls, taskbarFocusTimer,
 				showEveryTrayIcon, chooseTrayIcons);
 			TextBlock ownStartNote = CreateTextBlock(
 				"On Windows 10, Windows' own Start is placed by the system and usually opens on the primary screen, even with multiple monitors. Keep Glimbar Start on to open Start on the selected screen.",
@@ -153,6 +155,7 @@ internal sealed partial class SettingsWindowService
 				}
 				Apply(numberKeys, customTaskbarEnabled);
 				Apply(wheelSwitch, customTaskbarEnabled);
+				Apply(panels, customTaskbarEnabled);
 				Apply(keyboardLanguage, customTaskbarEnabled);
 				Apply(taskbarMediaControls, customTaskbarEnabled);
 				Apply(taskbarFocusTimer, customTaskbarEnabled);

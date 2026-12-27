@@ -18,6 +18,7 @@ public sealed class SettingsTransferTests
 		var source = new AppSettings
 		{
 			Language = "zh-Hans", Shape = IslandShape.Notch, ReduceMotion = true, ProgressBar = "hearts",
+			TaskbarPanelStyle = "windows",
 			MacMenuBar = true, MenuBarGlassTone = "dark", MenuBarBatteryPercent = "always", MenuBarShowAppName = false,
 			MenuBarCoexistence = "custom", MenuBarShowTray = false, MenuBarShowClock = false, MenuBarShowNotifications = false,
 			MenuBarShowNetwork = false, MenuBarShowBluetooth = false, MenuBarShowVolume = false,
@@ -45,6 +46,7 @@ public sealed class SettingsTransferTests
 		Assert.Contains(preview.Changes, change => change.Title == "Language" && (string?)change.After == "zh-Hans");
 		Assert.Contains(preview.Changes, change => change.Title == "Enable menu bar" && change.After is true);
 		var updated = preview.Updated;
+		Assert.Equal("windows", updated.TaskbarPanelStyle);
 		Assert.True(updated.MacMenuBar);
 		Assert.Equal("custom", updated.MenuBarCoexistence);
 		Assert.False(updated.MenuBarShowTray);
@@ -104,6 +106,7 @@ public sealed class SettingsTransferTests
 	[InlineData("""{"WindowsNotificationMirror":true}""")]
 	[InlineData("""{"Size":110,"Size":100}""")]
 	[InlineData("""{"Language":"unlisted"}""")]
+	[InlineData("""{"TaskbarPanelStyle":"invalid"}""")]
 	[InlineData("""{"MenuBarGlassTone":"unknown"}""")]
 	[InlineData("""{"MenuBarCoexistence":"invalid"}""")]
 	[InlineData("""{"MenuBarBatteryPercent":"invalid"}""")]

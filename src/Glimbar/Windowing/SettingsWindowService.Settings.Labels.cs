@@ -199,6 +199,8 @@ internal sealed partial class SettingsWindowService
 			"Scroll over a taskbar app to cycle through its windows. With per-app volume on, hold Shift while scrolling.");
 		public static readonly SettingText TaskbarStyle = new("Style",
 			"Choose a bottom Notch or a floating Island taskbar.");
+		public static readonly SettingText SystemPanelStyle = new("System panel style",
+			"Choose which panels open from the taskbar’s status icons, clock and bell.");
 		public static readonly SettingText TaskbarScale = new("Taskbar scale",
 			"Scale the taskbar, icons, labels and spacing together.");
 		public static readonly SettingText TaskbarDisplay = new("Taskbar display",

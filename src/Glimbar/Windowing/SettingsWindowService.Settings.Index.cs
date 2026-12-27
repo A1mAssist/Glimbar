@@ -215,6 +215,7 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.TaskbarPosition, Actions("Bottom", "Left", "Right"));
 		if (!settings.MacMenuBar)
 		{
+			Add(Labels.SystemPanelStyle, Actions("Control Center", "Quick settings", "Glimbar", "Windows", "系统面板", "快捷设置", "控制中心"));
 			AddSharedStatus(null);
 			Add(Labels.TaskbarClockSeconds);
 		}
