@@ -486,7 +486,7 @@ public sealed class TaskbarPreviewTests
 		Navigation("Appearance").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 		Assert.Equal(Visibility.Collapsed, preview.Visibility);
 		Assert.Equal(Visibility.Visible, Assert.Single(Children<IslandSurfaceHost>(root)).Visibility);
-		Navigation("Taskbar").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+		Navigation("Taskbar & Dock").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 		Assert.Same(preview, Assert.Single(Children<TaskbarSurfaceHost>(root)));
 		Assert.Equal(Visibility.Visible, preview.Visibility);
 		Assert.Equal(Visibility.Collapsed, Assert.Single(Children<IslandSurfaceHost>(root)).Visibility);

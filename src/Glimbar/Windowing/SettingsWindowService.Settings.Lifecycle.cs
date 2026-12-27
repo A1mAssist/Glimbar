@@ -289,6 +289,7 @@ internal sealed partial class SettingsWindowService
 		CancelSettingsSearch();
 		foreach (var timer in _settingsFeedbackTimers) timer.Stop();
 		_settingsFeedbackTimers.Clear();
+		_sectionAnimations.Clear();
 		_settingsScrollViewer = null;
 		_settingsPageId = null;
 		_lyricStyleRow = null;

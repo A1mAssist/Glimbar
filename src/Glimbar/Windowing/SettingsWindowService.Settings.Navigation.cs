@@ -22,9 +22,15 @@ internal sealed partial class SettingsWindowService
 	// Stable IDs are shared with tray, demo and widget links. Only the display text is localized.
 	private string SettingsPageTitleKey(string id) => id switch
 	{
+		"MenuBar" => "Menu Bar",
+		"MenuBarIcons" => "Status icons",
+		"MenuBarClock" => "Date & time",
+		"Taskbar" => "Taskbar & Dock",
+		"Windowing" => "Windows & gestures",
+		"Activities" => "Live activities",
 		"Panels" => "Card & tabs",
 		"Gaming" => "Performance monitoring",
-		"Wallpaper" => "Desktop visuals",
+		"Wallpaper" => "Wallpaper & desktop",
 		_ => id
 	};
 
@@ -34,13 +40,21 @@ internal sealed partial class SettingsWindowService
 	// The former Extensions drawer is now represented by its pages in the Features group.
 	private string NormalizeSettingsPage(string id) => id == "Extensions" ? "General" : id;
 
-	private bool IsSettingsPage(string id) => PageOrder.Contains(NormalizeSettingsPage(id));
+	private static string SidebarPage(string page) => page switch
+	{
+		"Online widgets" => "Widgets",
+		"MenuBarIcons" or "MenuBarClock" => "MenuBar",
+		_ => page
+	};
+
+	private bool IsSettingsPage(string id) => PageOrder.Contains(SidebarPage(NormalizeSettingsPage(id)));
 
 		private static readonly (string Label, string[] Pages)[] NavigationGroups =
 		[
-			("Essentials", ["General", "Appearance", "Island", "Taskbar", "Launchpad", "Notifications", "Panels", "Widgets"]),
-			("Features", ["Capture center", "AI agents", "Wallpaper", "Online widgets", "Gaming", "Tools"]),
-			("System", ["Accessibility", "Keys", "Advanced", "About"])
+			("Basics", ["General", "Appearance"]),
+			("Desktop & interaction", ["Island", "MenuBar", "Taskbar", "Launchpad", "Windowing", "Widgets", "Wallpaper"]),
+			("Features", ["Activities", "Panels", "Notifications", "Capture center", "AI agents", "Gaming", "Tools"]),
+			("System", ["Keys", "Accessibility", "Advanced", "About"])
 		];
 		private static readonly string[] PageOrder = NavigationGroups.SelectMany(group => group.Pages).ToArray();
 
@@ -61,6 +75,7 @@ internal sealed partial class SettingsWindowService
 		private TextBox? _searchBox;
 		private StackPanel? _pageBeforeSearch;
 		private double _offsetBeforeSearch;
+		private double _parentOffset;
 		private string? _selectedPage;
 		// Reuse the last two rendered lists for backspace and returning to a recent query.
 		// Keep them with this view so a refresh releases the controls and their event handlers.
@@ -108,6 +123,7 @@ internal sealed partial class SettingsWindowService
 			_searchBox = null;
 			_pageBeforeSearch = null;
 			_offsetBeforeSearch = 0.0;
+			_parentOffset = 0;
 			_selectedPage = null;
 			_lastResults = null;
 			_previousResults = null;
@@ -137,6 +153,13 @@ internal sealed partial class SettingsWindowService
 			root.Children.Add(body);
 			root.KeyDown += (_, key) =>
 			{
+				if (key.SystemKey == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt && _pageBeforeSearch == null &&
+					_settingsPageId is { } detail && SidebarPage(detail) != detail)
+				{
+					ReturnToParent(detail);
+					key.Handled = true;
+					return;
+				}
 				if (key.Key != Key.F || Keyboard.Modifiers != ModifierKeys.Control || _searchBox == null) return;
 				_searchBox.Focus();
 				_searchBox.SelectAll();
@@ -244,16 +267,27 @@ internal sealed partial class SettingsWindowService
 			return rows;
 		}
 
+		private void ReturnToParent(string detail)
+		{
+			SelectPage(SidebarPage(detail));
+			_content.ScrollToVerticalOffset(_parentOffset);
+		}
+
 		private void SelectPage(string name)
 		{
 			if (_settingsScrollViewer != _content) return;
 			name = NormalizeSettingsPage(name);
 			string? previousPage = _settingsPageId;
+			if (SidebarPage(name) != name && previousPage != name)
+				_parentOffset = previousPage == SidebarPage(name)
+					? (_pageBeforeSearch == null ? _content.VerticalOffset : _offsetBeforeSearch) : 0;
 			CancelSettingsSearch();
 			_clearHighlight?.Invoke();
 			if (_settingsPageId is { } previous)
 				RunDeferredActions(previous);
 			var panel = EnsurePage(name);
+			if (name == "Taskbar") _refreshTaskbarRows?.Invoke();
+			if (SidebarPage(name) == "MenuBar") _refreshMenuRows?.Invoke();
 			if (name is "Gaming" or "Online widgets") _refreshWidgetToggles?.Invoke();
 			_settingsPageId = name;
 			_pageBeforeSearch = null;
@@ -271,8 +305,15 @@ internal sealed partial class SettingsWindowService
 			ScrollToSetting(row);
 		}
 
-		private void GoToResult(SearchEntry match) =>
+		private void GoToResult(SearchEntry match)
+		{
+			if (SidebarPage(match.Page) == "MenuBar" && (!Latest.CustomTaskbar || !Latest.MacMenuBar))
+			{
+				GoToSetting("MenuBar", GlimbarLocalization.Translate(Labels.MacMenuBar.Title));
+				return;
+			}
 			GoToSetting(match.Page, match.Title, match.Description, match.FallbackTitle);
+		}
 
 		private void GoToSetting(string page, string title, string? description = null, string? fallbackTitle = null)
 		{
@@ -282,7 +323,7 @@ internal sealed partial class SettingsWindowService
 			FrameworkElement? fallback = null;
 			foreach (var entry in _settingsSearchEntries)
 			{
-				if (entry.Page != page || entry.Row.Visibility != Visibility.Visible) continue;
+				if (entry.Page != page || !IsRowShown(entry.Row)) continue;
 				string rowTitle = GlimbarLocalization.Translate(entry.Text.Title);
 				if (rowTitle == fallbackTitle) fallback = entry.Row;
 				if (rowTitle != title) continue;
@@ -295,14 +336,23 @@ internal sealed partial class SettingsWindowService
 			target ??= fallback ?? _panels[page].Children.OfType<TextBlock>().FirstOrDefault(heading =>
 				heading.Text.Equals(title, StringComparison.OrdinalIgnoreCase));
 			if (target != null) ScrollToSetting(target);
+
+			static bool IsRowShown(FrameworkElement row)
+			{
+				for (FrameworkElement? item = row; item != null; item = item.Parent as FrameworkElement)
+					if (item.Visibility != Visibility.Visible) return false;
+				return true;
+			}
 		}
 
 		private void UpdateSelection(string? page)
 		{
-			if (page != null) page = NormalizeSettingsPage(page);
+			if (page != null) page = SidebarPage(NormalizeSettingsPage(page));
 			if (page == _selectedPage) return;
 			bool showIslandPreview = page is "Appearance" or "Island" or "Accessibility";
 			bool showTaskbarPreview = page == "Taskbar";
+			bool showMenuPreview = page == "MenuBar";
+			bool showLaunchpadPreview = page == "Launchpad";
 			if (showIslandPreview && _preview == null)
 			{
 				_preview = new IslandSurfaceHost(Latest, _controlBorderBrush);
@@ -313,9 +363,22 @@ internal sealed partial class SettingsWindowService
 				_taskbarPreview = new TaskbarSurfaceHost(Latest, _controlBorderBrush);
 				_previewHosts.Children.Add(_taskbarPreview);
 			}
+			if (showMenuPreview && _menuPreview == null)
+			{
+				_menuPreview = new TaskbarSurfaceHost(Latest, _controlBorderBrush, menuOnly: true);
+				_previewHosts.Children.Add(_menuPreview);
+			}
+			if (showLaunchpadPreview && _launchpadPreview == null)
+			{
+				_launchpadPreview = new LaunchpadSurfaceHost(Latest, _controlBorderBrush);
+				_previewHosts.Children.Add(_launchpadPreview);
+			}
 			if (_preview != null) _preview.Visibility = showIslandPreview ? Visibility.Visible : Visibility.Collapsed;
 			if (_taskbarPreview != null) _taskbarPreview.Visibility = showTaskbarPreview ? Visibility.Visible : Visibility.Collapsed;
-			_previewFrame.Visibility = showIslandPreview || showTaskbarPreview ? Visibility.Visible : Visibility.Collapsed;
+			if (_menuPreview != null) _menuPreview.Visibility = showMenuPreview ? Visibility.Visible : Visibility.Collapsed;
+			if (_launchpadPreview != null) _launchpadPreview.Visibility = showLaunchpadPreview ? Visibility.Visible : Visibility.Collapsed;
+			_previewFrame.Visibility = showIslandPreview || showTaskbarPreview || showMenuPreview || showLaunchpadPreview
+				? Visibility.Visible : Visibility.Collapsed;
 			int selectedIndex = -1;
 			for (int index = 0; index < _navigation.Count; index++)
 			{
@@ -378,8 +441,10 @@ internal sealed partial class SettingsWindowService
 		private static int GetPageTransitionDirection(string? from, string? to)
 		{
 			if (from == null || to == null || from == to) return 0;
-			int fromIndex = Array.IndexOf(PageOrder, from);
-			int toIndex = Array.IndexOf(PageOrder, to);
+			if (from == SidebarPage(to)) return 1;
+			if (to == SidebarPage(from)) return -1;
+			int fromIndex = Array.IndexOf(PageOrder, SidebarPage(from));
+			int toIndex = Array.IndexOf(PageOrder, SidebarPage(to));
 			return fromIndex < 0 || toIndex < 0 ? 0 : Math.Sign(toIndex - fromIndex);
 		}
 
@@ -423,6 +488,7 @@ internal sealed partial class SettingsWindowService
 		private static bool SameSearchSettings(AppSettings? indexed, AppSettings current) =>
 			ReferenceEquals(indexed, current) || indexed != null
 			&& indexed.Language == current.Language && indexed.Hotkeys == current.Hotkeys
+			&& indexed.MacMenuBar == current.MacMenuBar && indexed.CustomTaskbar == current.CustomTaskbar
 			&& indexed.ReplaceVolumeFlyout == current.ReplaceVolumeFlyout && indexed.NotifyPort == current.NotifyPort
 			&& indexed.CustomAgents == current.CustomAgents
 			&& (indexed.TaskbarMonitorLayouts.Count == 0) == (current.TaskbarMonitorLayouts.Count == 0);
@@ -547,13 +613,29 @@ internal sealed partial class SettingsWindowService
 				SelectPage(PageOrder[0]);
 				return;
 			}
+			// Keep section links from older settings@Page@Section shortcuts working.
+			target = target switch
+			{
+				("Appearance", "Shape and size") => ("Island", "Shape and size"),
+				("Appearance", "Motion and visualizer") => ("Appearance", "Motion"),
+				("Island", "Hover & motion") => ("Island", "Hover and scrolling"),
+				("Island", "Live activities") => ("Activities", "Activity alerts"),
+				("Island", "Battery") => ("Activities", "Devices and power"),
+				("Island", "Screen feedback" or "Now playing") => ("Activities", target.Section),
+				("Taskbar", "Alt+Tab" or "Task view & gestures") => ("Windowing", target.Section),
+				_ => target
+			};
 			string targetPage = NormalizeSettingsPage(target.Page);
 			SelectPage(targetPage);
 			var panel = _panels[targetPage];
-			string heading = GlimbarLocalization.Translate(target.Section).ToUpperInvariant();
+			string sectionKey = target is ("Taskbar", "System tray")
+				? Latest.CustomTaskbar && Latest.MacMenuBar ? "Menu bar items" : "Status items"
+				: target.Section;
+			string heading = GlimbarLocalization.Translate(sectionKey).ToUpperInvariant();
 			AfterLayout(targetPage, DispatcherPriority.Background, () =>
 			{
-				var section = panel.Children.OfType<TextBlock>().FirstOrDefault(item => item.Text == heading);
+				var section = panel.Children.OfType<TextBlock>().Concat(panel.Children.OfType<DockPanel>()
+					.SelectMany(row => row.Children.OfType<TextBlock>())).FirstOrDefault(item => item.Text == heading);
 				if (section == null)
 					return;
 				double top = section.TransformToAncestor(panel).Transform(new Point()).Y;

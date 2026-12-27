@@ -463,6 +463,11 @@ internal sealed partial class SettingsWindowService
 		};
 		// Only the selected page needs its filled glyph. Reuse the same mask and foreground binding.
 		FrameworkElement glyph = CreateGlimbarIconMask(icon);
+		if (labelKey == "MenuBar")
+		{
+			glyph.RenderTransformOrigin = new Point(.5, .5);
+			glyph.RenderTransform = new ScaleTransform(1, -1);
+		}
 		glyph.VerticalAlignment = VerticalAlignment.Center;
 		grid.Children.Add(glyph);
 		grid.Tag = ((ImageBrush)glyph.OpacityMask, icon);

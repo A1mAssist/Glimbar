@@ -11,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Glimbar.App;
+using Glimbar.App.Features.Taskbar;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Core.Common;
 using Glimbar.Core.Taskbar;
@@ -66,6 +67,9 @@ internal sealed partial class TaskbarSurfaceHost : Border
 	private TaskbarArrangement? _layout;
 	private TaskbarOverlayRenderer? _renderer;
 	private TaskbarMenuPreview? _menuBar;
+	private readonly Viewbox? _dropdown;
+	private ThemePalette? _dropdownTheme;
+	private bool _refreshDropdown;
 
 	private WriteableBitmap? _surfaceBitmap;
 	private SKSurface? _surface;
@@ -83,11 +87,17 @@ internal sealed partial class TaskbarSurfaceHost : Border
 	private float TaskbarScale => AppSettings.NormalizeTaskbarScale(_settings.TaskbarScale) / 100f;
 	private float TaskbarIconScale => AppSettings.NormalizeTaskbarIconScale(_settings.TaskbarIconScale) / 100f;
 
-	public TaskbarSurfaceHost(AppSettings settings, Brush borderBrush)
+	private static AppSettings MenuSample(AppSettings settings) => settings with
 	{
+		MacMenuBar = true, CustomTaskbar = true, TaskbarPosition = "bottom", TaskbarDock = false
+	};
+
+	public TaskbarSurfaceHost(AppSettings settings, Brush borderBrush, bool menuOnly = false)
+	{
+		if (menuOnly) settings = MenuSample(settings);
 		_settings = settings;
 		_theme = ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom);
-		Height = ResolvePreviewHeight(settings.TaskbarPosition, settings.TaskbarScale);
+		Height = menuOnly ? 156 : ResolvePreviewHeight(settings.TaskbarPosition, settings.TaskbarScale);
 		CornerRadius = new CornerRadius(14);
 		BorderThickness = new Thickness(1);
 		BorderBrush = borderBrush;
@@ -125,6 +135,16 @@ internal sealed partial class TaskbarSurfaceHost : Border
 			}
 		};
 		Child = new Grid { Children = { _surfaceImage, _disabledOverlay } };
+		if (menuOnly)
+		{
+			_dropdown = new Viewbox
+			{
+				HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+				IsHitTestVisible = false, StretchDirection = StretchDirection.DownOnly
+			};
+			KeyboardNavigation.SetTabNavigation(_dropdown, KeyboardNavigationMode.None);
+			((Grid)Child).Children.Add(_dropdown);
+		}
 
 		_tickTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = SlowTickInterval };
 		_tickTimer.Tick += OnSlowTick;
@@ -146,7 +166,8 @@ internal sealed partial class TaskbarSurfaceHost : Border
 
 	public void ApplySettings(AppSettings settings, AppSettings? before)
 	{
-		if (_previewDevice.Length != 0)
+		if (_dropdown != null) settings = MenuSample(settings);
+		else if (_previewDevice.Length != 0)
 		{
 			var layout = settings.TaskbarLayoutFor(_previewDevice);
 			settings = settings.ForMonitor(_previewDevice) with { TaskbarScale = layout.Scale, TaskbarIconScale = layout.IconScale };
@@ -163,7 +184,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 			ResolveIslandStyle(previous.TaskbarStyle) != ResolveIslandStyle(settings.TaskbarStyle);
 		bool scaleChanged = previousTaskbarScale != taskbarScale;
 		bool iconScaleChanged = previousIconScale != iconScale;
-		if (orientationChanged || (scaleChanged && ResolveSide(settings.TaskbarPosition) != IslandSide.Bottom))
+		if (_dropdown == null && (orientationChanged || (scaleChanged && ResolveSide(settings.TaskbarPosition) != IslandSide.Bottom)))
 			Height = ResolvePreviewHeight(settings.TaskbarPosition, taskbarScale);
 		bool reduceMotion = SettingValueCoercion.CoerceBool(settings.ReduceMotion, AccessibilitySettings.AreAnimationsDisabled());
 		if (!settings.CustomTaskbar || !settings.TaskbarDock || reduceMotion)
@@ -305,6 +326,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		{
 			_menuBar ??= new TaskbarMenuPreview(_data, renderer.IconSizes);
 			_menuBar.Configure(_settings, _theme, widthDip, barScale);
+			_refreshDropdown = true;
 		}
 		else
 		{
@@ -383,6 +405,8 @@ internal sealed partial class TaskbarSurfaceHost : Border
 
 	private void OnSizeChanged(object sender, SizeChangedEventArgs args)
 	{
+		if (_dropdown != null && args.WidthChanged)
+			Height = Math.Clamp(Math.Round(args.NewSize.Width * .325), 100, 190);
 		Clip = new RectangleGeometry(new Rect(args.NewSize), CornerRadius.TopLeft, CornerRadius.TopLeft);
 		ReleaseSurfaceBitmap(clearImage: false);
 		ResetBackdrop();
@@ -665,6 +689,11 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		TaskbarScene scene = _scene with { Now = DateTime.Now };
 		_menuBar?.Draw(canvas, dpiScale, scene, _glassBackdrop, ElapsedSeconds,
 			_pointerInside ? new SKPoint((float)_pointer.X, (float)_pointer.Y) : null);
+		if (_dropdown != null && _menuBar != null)
+		{
+			DrawDropdown(canvas, _dropdown, _menuBar, dpiScale, widthDip, heightDip);
+			return;
+		}
 		var pointer = TaskbarPointer.None;
 		float renderScale = dpiScale * scale;
 		float origin = TaskbarOverlayRenderer.GetSlotOriginX(layoutWidth, _layout, renderScale);
@@ -712,6 +741,40 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		{
 			canvas.Restore();
 		}
+	}
+
+	private void DrawDropdown(SKCanvas canvas, Viewbox dropdown, TaskbarMenuPreview menu, float dpi, float width, float height)
+	{
+		if (_refreshDropdown)
+		{
+			_refreshDropdown = false;
+			dropdown.Margin = new Thickness(0, menu.HeightDip + 5, 9, 9);
+			dropdown.MaxWidth = 320 * menu.Fit * TaskbarScale;
+			var palette = menu.CardTheme(_settings);
+			if (_dropdownTheme != palette)
+			{
+				_dropdownTheme = palette;
+				dropdown.Child = TrayCardCoordinator.CreateSoundPreview(palette, .68f, false,
+					[new("speakers", GlimbarLocalization.Translate("Speakers"), true)]);
+			}
+			((TrayCardView)dropdown.Child).SetMenuGlass(!SystemParameters.HighContrast && _settings.HigherContrast != true);
+			dropdown.Measure(new Size(width, height));
+		}
+		// Blur only the wallpaper under the plate, never the text or the menu bar.
+		if (_backdrop == null || dropdown.Child is not TrayCardView card || card.Plate.Background.Opacity >= 1) return;
+		var margin = dropdown.Margin;
+		float w = (float)(dropdown.DesiredSize.Width - margin.Right) * dpi;
+		float h = (float)(dropdown.DesiredSize.Height - margin.Top - margin.Bottom) * dpi;
+		if (w <= 0 || h <= 0) return;
+		var rect = SKRect.Create((width - (float)margin.Right) * dpi - w, (float)margin.Top * dpi, w, h);
+		using var clip = new SKRoundRect(rect, w * .08f);
+		float sigma = DisplayColorFilter.BlurLook.Sigma * dpi * 2;
+		using var blur = SKImageFilter.CreateBlur(sigma, sigma, SKShaderTileMode.Clamp);
+		using var paint = new SKPaint { ImageFilter = blur };
+		canvas.Save();
+		canvas.ClipRoundRect(clip, antialias: true);
+		canvas.DrawImage(_backdrop, 0, 0, new SKSamplingOptions(SKFilterMode.Nearest), paint);
+		canvas.Restore();
 	}
 
 	private static void DrawFallbackBackdrop(SKCanvas canvas, int width, int height)
@@ -767,6 +830,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		}
 		SKImage? old = _backdrop;
 		_backdrop = result.Image;
+		_refreshDropdown = true;
 		_backdropReady = _backdrop != null ? (result.Width, result.Height, result.Dpi) : null;
 		_glassBackdrop = _backdrop == null ? null : new GlassBackdrop(_backdrop, new SKPointI(0, 0),
 			IslandSurfaceHost.EstimatePreviewLuminance(_backdrop), 1f);

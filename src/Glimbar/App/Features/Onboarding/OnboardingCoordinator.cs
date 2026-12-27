@@ -104,7 +104,7 @@ internal sealed class OnboardingCoordinator
 			new TourStep(TourArtworkKind.Launchpad, "Launchpad, one shortcut away",
 				"Press Ctrl+Alt+Space to browse every app in full screen. Search by name or pinyin initials, or drag one app onto another to make a folder."),
 			new TourStep(TourArtworkKind.TaskView, "Task view, your windows at a glance",
-				"Turn on Win+Tab in Settings > Taskbar to see windows on every display and switch virtual desktops. Touchpad gestures are separate switches there too."),
+				"Turn on Win+Tab in Settings > Windows & gestures to see windows on every display and switch virtual desktops. Touchpad gestures are separate switches there too."),
 			new TourStep(TourArtworkKind.GameStrip, "In games, it gets out of the way",
 				"To see FPS, CPU and GPU in games, turn on the game strip in Settings > Performance monitoring."),
 			new TourStep(TourArtworkKind.TaskbarTray, "Settings live here",

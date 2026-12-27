@@ -134,7 +134,7 @@ internal sealed partial class SettingsWindowService
 			string shortcutText = modifiers + "+" + HotkeyGesture.FormatKey((uint)KeyInterop.VirtualKeyFromKey(key));
 			if (IslandActionCatalog.IsReservedTaskViewShortcut(Command, shortcutText))
 			{
-				BindingBox.Text = GlimbarLocalization.Translate("Win+Tab: see Taskbar");
+				BindingBox.Text = GlimbarLocalization.Translate("Win+Tab: see Windows & gestures");
 			}
 			else if (!HotkeyGesture.TryParse(shortcutText, out _))
 			{

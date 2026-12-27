@@ -15,6 +15,37 @@ internal sealed partial class SettingsWindowService
 {
 	private const double OptionSelectionDurationMs = 190.0;
 	private const double OptionHoverDurationMs = 130.0;
+	private readonly Dictionary<FrameworkElement, DoubleAnimation> _sectionAnimations = new();
+
+	private void SetSectionExpanded(FrameworkElement section, bool expanded)
+	{
+		var target = expanded ? Visibility.Visible : Visibility.Collapsed;
+		if (!_sectionAnimations.Remove(section) && section.Visibility == target) return;
+		double duration = section.IsLoaded && section.Parent is FrameworkElement { IsVisible: true }
+			? GetSettingsElementDurationMs(OptionSelectionDurationMs) : 0;
+		double from = section.Visibility == Visibility.Collapsed ? 0 : Math.Min(section.ActualHeight, section.MaxHeight);
+		section.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
+		if (duration == 0)
+		{
+			section.Visibility = target;
+			return;
+		}
+		section.Visibility = Visibility.Visible;
+		section.Measure(new Size(((FrameworkElement)section.Parent).ActualWidth, double.PositiveInfinity));
+		var animation = new DoubleAnimation(from, expanded
+			? Math.Max(0, section.DesiredSize.Height - section.Margin.Top - section.Margin.Bottom) : 0,
+			TimeSpan.FromMilliseconds(duration)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+		_sectionAnimations[section] = animation;
+		animation.Completed += (_, _) =>
+		{
+			// A replaced animation can still have a completion queued on the dispatcher.
+			if (_sectionAnimations.GetValueOrDefault(section) != animation) return;
+			_sectionAnimations.Remove(section);
+			section.Visibility = target;
+			section.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
+		};
+		section.BeginAnimation(FrameworkElement.MaxHeightProperty, animation);
+	}
 
 	private double GetSettingsElementDurationMs(double baseMilliseconds)
 	{

@@ -27,7 +27,7 @@ internal sealed partial class SettingsWindowService
 			AppSettings.MinLaunchpadIconSize, AppSettings.MaxLaunchpadIconSize,
 			value => Update(current => current with { LaunchpadIconSize = value }), suffix: "%");
 		var gestures = BuildSettingRow(Labels.LaunchpadGestures, CreateTextButton("Set up gestures",
-			() => GoToSetting("Taskbar", GlimbarLocalization.Translate(Labels.TouchpadGestures.Title))));
+			() => GoToSetting("Windowing", GlimbarLocalization.Translate(Labels.TouchpadGestures.Title))));
 
 		void Refresh()
 		{

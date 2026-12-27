@@ -68,7 +68,7 @@ internal sealed class PanelClickRouter(
 				break;
 			case IslandHit.PrivacyDot:
 				window.CloseUntilPointerLeaves();
-				openSettingsSection("Island", "Live activities");
+				openSettingsSection("Activities", "Activity alerts");
 				break;
 
 			case IslandHit.MusicVolume or IslandHit.BrightnessSlider or IslandHit.VolumeSlider or IslandHit.AppVolumeSlider or IslandHit.NightLightStrength:

@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using Glimbar.App;
 using Glimbar.Core.Motion;
+using Glimbar.Core.Widgets;
+using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Interop;
 
 namespace Glimbar.Windowing;
@@ -13,9 +16,80 @@ internal sealed partial class SettingsWindowService
 {
 		private string? _placementMonitor;
 
+		private void BuildIslandShapeSettings(StackPanel island)
+		{
+			var gap = BuildSliderRow(Labels.DistanceFromTop,
+				Current.TopGap, AppSettings.MinTopGap, AppSettings.MaxTopGap, value => Update(current => current with { TopGap = value }), " px");
+			SetElementEnabled(gap, Current.Shape != IslandShape.Notch);
+			var shape = BuildOptionRow(Labels.Shape,
+				[("Island", "Island"), ("Notch", "Notch")], Current.Shape.ToString(), choice =>
+				{
+					var selected = Enum.Parse<IslandShape>(choice);
+					Update(current => current with { Shape = selected });
+					SetElementEnabled(gap, selected != IslandShape.Notch);
+				}, optionHelp: Labels.ShapeOptionHelp);
+			var size = BuildSliderRow(Labels.Size, Current.Size, AppSettings.MinSize, AppSettings.MaxSize,
+				value => Update(current => current with { Size = value }), "%");
+			var openSize = BuildSliderRow(Labels.OpenSize,
+				Current.OpenSize, AppSettings.MinOpenSize, AppSettings.MaxOpenSize,
+				value => Update(current => current with { OpenSize = value }), "%");
+			var corners = BuildSliderRow(Labels.Corners,
+				Current.CornerRoundness, 0, 100, value => Update(current => current with { CornerRoundness = value }), "%");
+			island.Children.Add(CreateSectionHeading("Shape and size"));
+			island.Children.Add(BuildSettingsSection(shape, gap, size, openSize, corners));
+		}
+
+		private void BuildRestingIslandSettings(StackPanel island)
+		{
+			var pet = BuildChoiceCardRow(Labels.Pet,
+				IdleFaceCatalog.PetKeys.Select(entry => (entry.Key, PetCatalog.Get(entry.Kind).DisplayName)).ToArray(),
+				IdleFaceCatalog.FormatPetKind(IdleFaceCatalog.ParsePetKind(Current.IdlePet)),
+				choice => Update(current => current with { IdlePet = choice }),
+				key => new ChoicePetPreview(IdleFaceCatalog.ParsePetKind(key), _themeForegroundColor, _themeBackgroundColor),
+				PetChoiceMetrics);
+			var petColor = BuildColorOptionRow(Labels.PetColor,
+				PetCatalog.ColorOptions.Select(option => (option.Key, option.Label)).ToArray(),
+				PetCatalog.NormalizeColorKey(Current.IdlePetColor), ResolvePetColor,
+				choice => Update(current => current with { IdlePetColor = choice }));
+			var petName = BuildTextFieldRow(Labels.PetName, Current.IdlePetName,
+				value => Update(current => current with { IdlePetName = value }), 200,
+				normalize: PetCatalog.NormalizeName);
+			var petRows = BuildSettingsSection(pet, petColor, petName);
+			petRows.BorderThickness = new Thickness(0);
+			var face = IdleFaceCatalog.ParseFaceKind(Current.IdleShows);
+			SetSectionExpanded(petRows, face == IdleFaceKind.Pet);
+			var restingFace = BuildComboBoxRow(Labels.RestingFace,
+			[
+				("empty", GlimbarLocalization.Translate("Nothing, just the island")),
+				("time", GlimbarLocalization.Translate("Time")),
+				("date", GlimbarLocalization.Translate("Date")),
+				("weather", GlimbarLocalization.Translate("Weather")),
+				("timeweather", GlimbarLocalization.Translate("Time and weather")),
+				("battery", GlimbarLocalization.Translate("Battery")),
+				("computer", GlimbarLocalization.Translate("CPU and temperature")),
+				("event", GlimbarLocalization.Translate("Next event")),
+				("pet", GlimbarLocalization.Translate("A pet"))
+			], IdleFaceCatalog.FormatFaceKind(face), choice =>
+			{
+				Update(current => current with { IdleShows = choice });
+				SetSectionExpanded(petRows, IdleFaceCatalog.ParseFaceKind(choice) == IdleFaceKind.Pet);
+			});
+			island.Children.Add(CreateSectionHeading("Resting island"));
+			island.Children.Add(BuildSettingsSection(restingFace, petRows));
+		}
+
+		private Color ResolvePetColor(string key)
+		{
+			if (PetCatalog.GetColor(key).Coat is not int coat)
+				return _themeForegroundColor;
+			return Color.FromRgb((byte)(coat >> 16), (byte)(coat >> 8), (byte)coat);
+		}
+
 		private Action BuildPlacementSettings()
 		{
 			var island = GetOrCreatePanel("Island");
+			BuildIslandShapeSettings(island);
+			BuildRestingIslandSettings(island);
 			island.Children.Add(CreateSectionHeading("Placement"));
 
 			List<MonitorInfo> monitors = Win32NativeApi.EnumerateMonitors();
@@ -184,33 +258,38 @@ internal sealed partial class SettingsWindowService
 					UpdateLayout(layout => layout with { Position = position });
 					UpdateSliders();
 				}, 460);
-			var hiddenUntilHover = BuildToggleRow(Labels.HiddenUntilHover,
-				Current.HiddenUntilHover, Toggle((state, enabled) => state with { HiddenUntilHover = enabled }));
 			var showMediaWhenHidden = BuildToggleRow(Labels.ShowMediaWhenHidden,
-				Current.ShowMediaWhenHidden, Toggle((state, enabled) => state with { ShowMediaWhenHidden = enabled }), Current.HiddenUntilHover);
+				Current.ShowMediaWhenHidden, Toggle((state, enabled) => state with { ShowMediaWhenHidden = enabled }));
+			SetSectionExpanded(showMediaWhenHidden, Current.HiddenUntilHover);
+			var hiddenUntilHover = BuildToggleRow(Labels.HiddenUntilHover, Current.HiddenUntilHover, enabled =>
+			{
+				Update(current => current with { HiddenUntilHover = enabled });
+				SetSectionExpanded(showMediaWhenHidden, enabled);
+				return enabled;
+			});
 			var minimalStrip = BuildToggleRow(Labels.MinimalStrip,
 				Current.MinimalStrip, Toggle((state, enabled) => state with { MinimalStrip = enabled }));
 			var avoidWindowControls = BuildToggleRow(Labels.AvoidWindowControls,
 				Current.AvoidWindowControls, Toggle((state, enabled) => state with { AvoidWindowControls = enabled }));
-			TextBlock showMediaNote = AddRowNote(showMediaWhenHidden,
-				"Turn on Hidden until hover to use this.", !Current.HiddenUntilHover);
-			SetSettingHelp(showMediaWhenHidden,
-				Current.HiddenUntilHover ? null : "Turn on Hidden until hover to use this.");
-			hiddenUntilHover.Children.OfType<ToggleSwitch>().First().Toggled += enabled =>
-			{
-				SetElementEnabled(showMediaWhenHidden, enabled);
-				showMediaNote.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
-				SetSettingHelp(showMediaWhenHidden, enabled ? null : "Turn on Hidden until hover to use this.");
-			};
+			var oledPixelShift = BuildToggleRow(Labels.OledPixelShift,
+				Current.OledPixelShift, Toggle((state, enabled) => state with { OledPixelShift = enabled }));
 			island.Children.Add(BuildSettingsSection(
 				monitorRow, adjustScreen, screenLayout, positionRow, margin, height, horizontal));
 			island.Children.Add(CreateSectionHeading("Visibility"));
 			island.Children.Add(BuildSettingsSection(
 				BuildSceneSelector(),
+				BuildOptionRow(Labels.MaximizedWindow,
+					[("Visible", "Stay visible"), ("Slim", "Slim strip"), ("Hidden", "Hide until hover")],
+					Current.MaximizedWindowMode.ToString(),
+					choice => Update(current => current.WithMaximizedWindowMode(Enum.Parse<MaximizedIslandMode>(choice))),
+					420, Labels.MaximizedWindowOptionHelp),
 				minimalStrip, avoidWindowControls,
-				hiddenUntilHover, showMediaWhenHidden));
-			island.Children.Add(CreateSectionHeading("Hover & motion"));
+				hiddenUntilHover, showMediaWhenHidden, oledPixelShift));
+			island.Children.Add(CreateSectionHeading("Hover and scrolling"));
 			island.Children.Add(BuildSettingsSection(
+				BuildOptionRow(Labels.OpenTab,
+					[("last", "Last tab"), ("main", "Music")], Current.OpenOn == "main" ? "main" : "last",
+					choice => Update(current => current with { OpenOn = choice })),
 				BuildSliderRow(Labels.OpenDelay,
 					Current.HoverDelayMs, 0, 1500, value => Update(current => current with { HoverDelayMs = value }), " ms"),
 				BuildSliderRow(Labels.SlimOpenDelay,
@@ -218,10 +297,7 @@ internal sealed partial class SettingsWindowService
 				BuildSliderRow(Labels.OverlayOpenDelay,
 					Current.OverlayHoverDelayMs, 0, 1500, value => Update(current => current with { OverlayHoverDelayMs = value }), " ms"),
 				BuildToggleRow(Labels.ReverseScrolling,
-					Current.ReverseIslandScroll, Toggle((state, enabled) => state with { ReverseIslandScroll = enabled })),
-				BuildOptionRow(Labels.AnimationSpeed,
-					[("relaxed", "Relaxed"), ("normal", "Normal"), ("quick", "Quick")], Current.AnimationSpeed,
-					choice => Update(current => current with { AnimationSpeed = choice }))));
+					Current.ReverseIslandScroll, Toggle((state, enabled) => state with { ReverseIslandScroll = enabled }))));
 			return UpdateSliders;
 		}
 
@@ -242,66 +318,5 @@ internal sealed partial class SettingsWindowService
 					list.Add((pair.Key, GlimbarLocalization.TranslateFormat("{0} (not connected)", NormalizeMonitorLabel(pair.Key))));
 			}
 			return list.ToArray();
-		}
-
-		private void BuildHudSettings()
-		{
-			var island = GetOrCreatePanel("Island");
-			island.Children.Add(CreateSectionHeading("Screen feedback"));
-			island.Children.Add(BuildSettingsSection(
-				BuildToggleRow(Labels.Volume, Current.ShowVolumeHud,
-					Toggle((state, enabled) => state with { ShowVolumeHud = enabled })),
-				BuildToggleRow(Labels.VolumePopup(Current.ReplaceVolumeFlyout && Context.IsVolumeFlyoutHidden?.Invoke() == false), Current.ReplaceVolumeFlyout,
-					Toggle((state, enabled) => state with { ReplaceVolumeFlyout = enabled })),
-				BuildToggleRow(Labels.Brightness, Current.ShowBrightnessHud,
-					Toggle((state, enabled) => state with { ShowBrightnessHud = enabled })),
-				BuildToggleRow(Labels.Battery, Current.ShowBatteryHud,
-					Toggle((state, enabled) => state with { ShowBatteryHud = enabled })),
-				BuildToggleRow(Labels.BluetoothDevices,
-					Current.ShowBluetoothHud, Toggle((state, enabled) => state with { ShowBluetoothHud = enabled })),
-				BuildToggleRow(Labels.PeripheralLowBattery,
-					Current.ShowPeripheralLowBatteryHud, Toggle((state, enabled) => state with { ShowPeripheralLowBatteryHud = enabled })),
-				BuildToggleRow(Labels.UsbDevices,
-					Current.ShowUsbHud, Toggle((state, enabled) => state with { ShowUsbHud = enabled })),
-				BuildToggleRow(Labels.InputSwitcher,
-					Current.ShowInputSwitchHud, Toggle((state, enabled) => state with { ShowInputSwitchHud = enabled })),
-				BuildToggleRow(Labels.CapsLockAndNumLock,
-					Current.ShowLockKeysHud, Toggle((state, enabled) => state with { ShowLockKeysHud = enabled }))));
-		}
-
-		private void BuildLiveActivitySettings()
-		{
-			var island = GetOrCreatePanel("Island");
-			island.Children.Add(CreateSectionHeading("Live activities"));
-			var indicator = BuildToggleRow(Labels.SensorIndicator,
-				Current.ShowPrivacyIndicator, Toggle((state, enabled) => state with { ShowPrivacyIndicator = enabled }));
-			var sensors = BuildSensorPrivacyPage(Current, Update, Context);
-			SetElementEnabled(sensors, Current.ShowPrivacyIndicator);
-			indicator.Children.OfType<ToggleSwitch>().First().Toggled += enabled => SetElementEnabled(sensors, enabled);
-			island.Children.Add(BuildSettingsSection(
-				BuildToggleRow(Labels.ActivityManager,
-					Current.ActivityManagerEnabled, Toggle((state, enabled) => state with { ActivityManagerEnabled = enabled })),
-				BuildToggleRow(Labels.Downloads,
-					Current.ShowDownloadActivity, Toggle((state, enabled) => state with { ShowDownloadActivity = enabled })),
-				indicator, sensors));
-
-			island = GetOrCreatePanel("Island");
-			island.Children.Add(CreateSectionHeading("Now playing"));
-			island.Children.Add(BuildSettingsSection(
-				BuildToggleRow(Labels.AutoSwitchHeadphones, Current.AutoSwitchHeadphones,
-					Toggle((state, enabled) => state with { AutoSwitchHeadphones = enabled })),
-				BuildToggleRow(Labels.Lyrics,
-					Current.ShowLyrics, Toggle((state, enabled) => state with { ShowLyrics = enabled })),
-				BuildToggleRow(Labels.SongTitle,
-					Current.TitleInPill, Toggle((state, enabled) => state with { TitleInPill = enabled })),
-				BuildMusicSourceFilterPage(Current, Update, Context)));
-		}
-
-		private void BuildBatterySettings()
-		{
-			var island = GetOrCreatePanel("Island");
-			island.Children.Add(CreateSectionHeading("Battery"));
-			island.Children.Add(BuildSettingsSection(BuildToggleRow(Labels.TimeLeft,
-				Current.ShowBatteryEstimate, Toggle((state, enabled) => state with { ShowBatteryEstimate = enabled }))));
 		}
 }

@@ -4,6 +4,7 @@ using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -32,7 +33,7 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 			using var services = new WindowServiceComposition();
 			var service = services.Settings;
 			var index = service.BuildSettingsIndex(new AppSettings { Language = language }, Context());
-			Assert.Equal(18, index.Select(entry => entry.Page).Distinct().Count());
+			Assert.Equal(23, index.Select(entry => entry.Page).Distinct().Count());
 			void Match(string page, string title, string query)
 			{
 				var first = service.FindSettings(index, query, default).Rows.FirstOrDefault();
@@ -41,7 +42,9 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 			}
 			foreach (var (page, title, chinese) in new[]
 			{
-				("Island", "Smart scenes", "智能场景"), ("Island", "Activity manager", "活动管理器"),
+				("Island", "Smart scenes", "智能场景"), ("Activities", "Activity manager", "活动管理器"),
+				("MenuBar", "Enable menu bar", "启用菜单栏"), ("MenuBarIcons", "Battery percentage", "电量百分比"),
+				("MenuBarClock", "Show weekday", "显示星期"),
 				("Appearance", "Appearance presets", "外观预设"), ("Appearance", "Day preset", "日间预设"),
 				("Appearance", "Night preset", "夜间预设"), ("Appearance", "Switch by time", "按时间切换"),
 				("Appearance", "Day starts", "日间开始时间"), ("Appearance", "Night starts", "夜间开始时间"),
@@ -57,6 +60,7 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 			Match("Island", "Smart scenes", "Island 通知静默");
 			Match("Advanced", "Import settings", "Advanced 导入配置");
 			Match("Taskbar", "Taskbar scale", "任务栏 scale");
+			Match("MenuBarClock", "Show weekday", "菜单栏 weekday");
 			Assert.Equal("Keys", service.FindSettings(index, "快捷键 Ctrl+Alt+P", default).Rows.First().Page);
 			var broad = service.FindSettings(index, "a", default);
 			Assert.True(broad.Total > 40);
@@ -65,6 +69,54 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 			Assert.Equal(language, GlimbarLocalization.CurrentLanguage.Code);
 		}
 		finally { GlimbarLocalization.SetLanguage(previous); }
+	});
+
+	[Fact]
+	public void PreviousSectionLinksOpenTheNewOwnersWithoutChangingSettings() => RunSta(() =>
+	{
+		using var services = new WindowServiceComposition();
+		foreach (var (page, section, title) in new[]
+		{
+			("Taskbar", "Task view & gestures", "Touchpad gestures"),
+			("Island", "Live activities", "Activity manager"),
+			("Appearance", "Shape and size", "Hidden until hover")
+		})
+		{
+			services.Settings.PendingSettingsTarget = (page, section);
+			var root = services.Settings.BuildGeneralSettingsPage(new AppSettings(), Context(), _ => Assert.Fail());
+			Assert.Contains(Descendants<ToggleSwitch>(root),
+				toggle => AutomationProperties.GetName(toggle) == GlimbarLocalization.Translate(title));
+		}
+	});
+
+	[Fact]
+	public void ReopeningMenuBarDuringCollapseKeepsItsSettingsVisible() => RunSta(() =>
+	{
+		using var services = new WindowServiceComposition();
+		using var source = new HwndSource(new HwndSourceParameters("Menu bar") { WindowStyle = 0, Width = 800, Height = 740 });
+		var settings = new AppSettings { CustomTaskbar = true, MacMenuBar = true, ReduceMotion = false };
+		services.Settings.PendingSettingsTarget = ("MenuBar", "");
+		var root = services.Settings.BuildGeneralSettingsPage(settings, Context(), edit => settings = edit(settings));
+		source.RootVisual = root;
+		root.Dispatcher.Invoke(DispatcherPriority.ContextIdle, new Action(() => { }));
+		var toggle = Assert.Single(Descendants<ToggleSwitch>(root),
+			item => AutomationProperties.GetName(item) == GlimbarLocalization.Translate("Enable menu bar"));
+		var link = Assert.Single(Descendants<Button>(root),
+			item => AutomationProperties.GetName(item) == GlimbarLocalization.Translate("Status icons"));
+		Assert.True(link.IsVisible);
+		toggle.IsChecked = false;
+		var section = Assert.Single(Descendants<StackPanel>(root), panel => panel.HasAnimatedProperties && Descendants<Button>(panel).Contains(link));
+		toggle.IsChecked = true;
+		var frame = new DispatcherFrame();
+		var timeout = Stopwatch.StartNew();
+		var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+		timer.Tick += (_, _) => frame.Continue = section.HasAnimatedProperties && timeout.ElapsedMilliseconds < 3000;
+		timer.Start();
+		Dispatcher.PushFrame(frame);
+		timer.Stop();
+		root.UpdateLayout();
+		Assert.False(section.HasAnimatedProperties);
+		Assert.True(settings.MacMenuBar && link.IsVisible && section.ActualHeight > 0);
 	});
 
 	[Fact]
@@ -167,7 +219,9 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 		Assert.Equal(1, builds);
 		Assert.Equal(1, probes);
 		foreach (var (query, expected) in new[] { ("Smart scenes", "Smart scenes"), ("Day preset", "Day preset"),
-			("Night preset", "Night preset"), ("Day starts", "Switch by time"), ("Appearance presets", "Appearance presets") })
+			("Night preset", "Night preset"), ("Day starts", "Switch by time"), ("Appearance presets", "Appearance presets"),
+			("Pet name", "When resting, show"), ("Show music while hidden", "Hidden until hover"),
+			("Show weekday", "Enable menu bar") })
 		{
 			Query(query);
 			Click(Results().First());
@@ -203,6 +257,7 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 			.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 		Choose("Smart scenes", "auto");
 		Assert.Equal("auto", settings.SceneMode);
+		root = Page("Activities");
 		Named<ToggleSwitch>("Switch to headphones automatically").IsChecked = true;
 		root = Page("Taskbar");
 		Named<ToggleSwitch>("Per-app volume").IsChecked = true;

@@ -1,14 +1,14 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
-using Glimbar.App;
-using Glimbar.Core.Security;
 using Glimbar.Shell.Taskbar;
 
 namespace Glimbar.Windowing;
 
 internal sealed partial class SettingsWindowService
 {
+		private Action? _refreshTaskbarRows;
+
 		private void BuildTaskbarSettings(Action refreshPlacement)
 		{
 			var taskbar = GetOrCreatePanel("Taskbar");
@@ -39,8 +39,10 @@ internal sealed partial class SettingsWindowService
 				Current.TaskbarAllTrayIcons, Toggle((state, enabled) => state with { TaskbarAllTrayIcons = enabled }));
 			var chooseTrayIcons = BuildSettingRow(Labels.ChooseWhichIconsShow,
 				CreateTextButton("Open Windows settings", () => OpenUrl("ms-settings:taskbar")));
-			var systemTray = BuildSettingsSection(
-				showEveryTrayIcon, chooseTrayIcons);
+			var statusTitle = CreateSectionHeading("Status items");
+			var menuLink = CreateTextButton(SettingsPageTitleKey("MenuBar"), () => SelectPage("MenuBar"));
+			menuLink.Margin = new Thickness(0, 16, 0, 6);
+			DockPanel.SetDock(menuLink, Dock.Right);
 
 			var appsOnOwnScreen = BuildToggleRow(Labels.AppsOnOwnScreen,
 				Current.TaskbarAppsOnOwnScreen, Toggle((state, enabled) => state with { TaskbarAppsOnOwnScreen = enabled }));
@@ -95,12 +97,6 @@ internal sealed partial class SettingsWindowService
 					Update(current => current with { TaskbarPosition = choice });
 					refreshPlacement();
 				});
-			var macMenuBar = BuildToggleRow(Labels.MacMenuBar, Current.MacMenuBar, enabled =>
-			{
-				Update(current => current with { MacMenuBar = enabled });
-				RefreshDockRows();
-				return enabled;
-			});
 			var keyboardLanguage = BuildToggleRow(Labels.KeyboardLanguage,
 				Current.TaskbarInputLanguage, Toggle((state, enabled) => state with { TaskbarInputLanguage = enabled }));
 			var taskbarMediaControls = BuildToggleRow(Labels.TaskbarMediaControls,
@@ -137,8 +133,13 @@ internal sealed partial class SettingsWindowService
 			autoHideNote = AddRowNote(autoHideOnSide,
 				"Turn off Hide Windows' taskbar to use this.", !Current.HideTaskbar || Current.CustomTaskbar);
 
-			void RefreshTaskbarRows(bool customTaskbarEnabled)
+			void RefreshTaskbarRows()
 			{
+				bool customTaskbarEnabled = Latest.CustomTaskbar;
+				SetToggleChecked(taskbarClockSeconds, Latest.TaskbarClockSeconds);
+				SetToggleChecked(keyboardLanguage, Latest.TaskbarInputLanguage);
+				statusTitle.Text = GlimbarLocalization.Translate(customTaskbarEnabled && Latest.MacMenuBar
+					? "Menu bar items" : "Status items").ToUpperInvariant();
 				const string customReason = "Turn on Glimbar taskbar to use this.";
 				const string windowsReason = "Turn off Glimbar taskbar to change Windows' taskbar.";
 				void Apply(FrameworkElement row, bool available, string? dependency = customReason)
@@ -157,12 +158,11 @@ internal sealed partial class SettingsWindowService
 				Apply(style, customTaskbarEnabled);
 				Apply(displayLayout, customTaskbarEnabled);
 				Apply(position, customTaskbarEnabled);
-				Apply(macMenuBar, customTaskbarEnabled);
 				Apply(hideWindowsTaskbar, !customTaskbarEnabled, windowsReason);
 				SetSettingNoteVisible(hideWindowsTaskbar, !customTaskbarEnabled);
 				SetSettingNoteVisible(customTaskbar, customTaskbarEnabled);
 				windowsTaskbarNote.Visibility = customTaskbarEnabled ? Visibility.Visible : Visibility.Collapsed;
-				bool autoHideAvailable = !customTaskbarEnabled && !Current.HideTaskbar;
+				bool autoHideAvailable = !customTaskbarEnabled && !Latest.HideTaskbar;
 				string autoHideReason = customTaskbarEnabled ? windowsReason : "Turn off Hide Windows' taskbar to use this.";
 				Apply(autoHideOnSide, autoHideAvailable, autoHideReason);
 				if (autoHideNote != null)
@@ -170,13 +170,14 @@ internal sealed partial class SettingsWindowService
 					autoHideNote.Text = GlimbarLocalization.Translate(autoHideReason);
 					autoHideNote.Visibility = autoHideAvailable ? Visibility.Collapsed : Visibility.Visible;
 				}
-				Apply(systemTray, customTaskbarEnabled, "Turn on Glimbar taskbar to change its tray icons.");
+				Apply(showEveryTrayIcon, customTaskbarEnabled, "Turn on Glimbar taskbar to change its tray icons.");
+				Apply(chooseTrayIcons, customTaskbarEnabled, "Turn on Glimbar taskbar to change its tray icons.");
 				Apply(appProgress, customTaskbarEnabled);
 				Apply(dockEffect, customTaskbarEnabled);
 				RefreshDockRows();
 				Apply(windowPreviews, customTaskbarEnabled);
 				Apply(everyScreen, customTaskbarEnabled);
-				Apply(appsOnOwnScreen, customTaskbarEnabled && Current.TaskbarEveryScreen,
+				Apply(appsOnOwnScreen, customTaskbarEnabled && Latest.TaskbarEveryScreen,
 					customTaskbarEnabled ? "Turn on On every screen to change this." : customReason);
 				if (customTaskbarNote != null)
 					customTaskbarNote.Visibility = customTaskbarEnabled ? Visibility.Collapsed : Visibility.Visible;
@@ -186,45 +187,25 @@ internal sealed partial class SettingsWindowService
 				Current.CustomTaskbar, enabled =>
 				{
 					Update(current => current with { CustomTaskbar = enabled });
-					RefreshTaskbarRows(enabled);
+					RefreshTaskbarRows();
 					refreshPlacement();
 					return enabled;
 				});
 			customTaskbarNote = AddRowNote(customTaskbar,
 				"Turn on Glimbar taskbar to change its layout, apps, dock, tray and clock.", !Current.CustomTaskbar);
-			// Launchpad can be toggled on another page while this page is cached.
-			taskbar.Loaded += (_, _) => RefreshTaskbarRows(Latest.CustomTaskbar);
+			// Launchpad and the menu bar can both change while this page is cached.
+			_refreshTaskbarRows = RefreshTaskbarRows;
 
 			taskbar.Children.Add(CreateSectionHeading("Glimbar taskbar"));
-			taskbar.Children.Add(BuildSettingsSection(customTaskbar, macMenuBar, style, position, everyScreen, appsOnOwnScreen,
-				appProgress, taskbarMediaControls, taskbarFocusTimer, taskbarClockSeconds, keyboardLanguage, ownStart, launchpad));
+			taskbar.Children.Add(BuildSettingsSection(customTaskbar, style, position, everyScreen, appsOnOwnScreen, ownStart, launchpad));
 			taskbar.Children.Add(CreateSectionHeading("Size and auto-hide"));
 			taskbar.Children.Add(displayLayout);
 			taskbar.Children.Add(CreateSectionHeading("Dock and previews"));
-			taskbar.Children.Add(BuildSettingsSection(dockEffect, dockTray, dockSize, windowPreviews, numberKeys, appVolume, wheelSwitch));
-			taskbar.Children.Add(CreateSectionHeading("System tray"));
-			taskbar.Children.Add(systemTray);
+			taskbar.Children.Add(BuildSettingsSection(dockEffect, dockTray, dockSize, appProgress, windowPreviews, numberKeys, appVolume, wheelSwitch));
+			taskbar.Children.Add(new DockPanel { Children = { menuLink, statusTitle } });
+			taskbar.Children.Add(BuildSettingsSection(taskbarClockSeconds, keyboardLanguage, taskbarMediaControls, taskbarFocusTimer,
+				showEveryTrayIcon, chooseTrayIcons));
 			taskbar.Children.Add(CreateSectionHeading("Windows' taskbar"));
 			taskbar.Children.Add(BuildSettingsSection(hideWindowsTaskbar, autoHideOnSide));
-			BuildAltTabSettings();
-			BuildTaskViewSettings(taskbar);
-		}
-
-		private void BuildAltTabSettings()
-		{
-			var taskbar = GetOrCreatePanel("Taskbar");
-			taskbar.Children.Add(CreateSectionHeading("Alt+Tab"));
-			var style = BuildOptionRow(Labels.AltTabStyle,
-				[("ring", "Ring"), ("fan", "Fan"), ("flip", "Flip 3D")], SwitcherLayout.NormalizeStyle(Current.AltTabStyle),
-				choice => Update(current => current with { AltTabStyle = choice }), optionHelp: Labels.AltTabStyleOptionHelp);
-			SetElementEnabled(style, Current.AltTabAnimation);
-			var animation = BuildToggleRow(Labels.CustomAltTabAnimation,
-				Current.AltTabAnimation, enabled =>
-				{
-					Update(current => current with { AltTabAnimation = enabled });
-					SetElementEnabled(style, enabled);
-					return enabled;
-				});
-			taskbar.Children.Add(BuildSettingsSection(animation, style));
 		}
 }

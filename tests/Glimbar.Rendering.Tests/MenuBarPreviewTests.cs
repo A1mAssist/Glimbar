@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Controls;
 using Glimbar.App;
 using Glimbar.Core.Motion;
 using Glimbar.Core.Taskbar.Model;
@@ -31,28 +32,68 @@ public sealed class MenuBarPreviewTests
 				var service = services.Settings;
 				var context = new SettingsContext(false, () => false, _ => default, 1, () => false, () => false, () => false);
 				var index = service.BuildSettingsIndex(settings, context);
+				Assert.Equal("Taskbar", service.FindSettings(index, "Show seconds", default).Rows.First().Page);
 				var result = service.FindSettings(index, "顶栏", default).Rows.First();
-				Assert.Equal("Taskbar", result.Page);
-				Assert.Equal(GlimbarLocalization.Translate("macOS-style menu bar"), result.Title);
+				Assert.Equal("MenuBar", result.Page);
+				Assert.Equal(GlimbarLocalization.Translate("Enable menu bar"), result.Title);
 				service.PendingSettingsTarget = (result.Page, result.Title);
 				var root = service.BuildGeneralSettingsPage(settings, context, edit => settings = edit(settings));
-				var switches = Switches(root).ToArray();
-				ToggleSwitch Switch(string name) => Assert.Single(switches,
+				T Named<T>(string name) where T : DependencyObject => Assert.Single(Walk(root).OfType<T>(),
 					item => AutomationProperties.GetName(item) == GlimbarLocalization.Translate(name));
-				var menu = Switch("macOS-style menu bar");
+				ToggleSwitch Switch(string name) => Named<ToggleSwitch>(name);
+				void Click(string name) => Named<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+				var menu = Switch("Enable menu bar");
+				menu.IsChecked = true;
+				Assert.True(settings.MacMenuBar);
+				var enabledIndex = service.BuildSettingsIndex(settings, context);
+				Assert.Equal("MenuBarClock", service.FindSettings(enabledIndex, "Show seconds", default).Rows.First().Page);
+				Click("Status icons");
+				Switch("Keyboard language").IsChecked = false;
+				Switch("Show battery").IsChecked = false;
+				Click("Back");
+				Click("Date & time");
+				Switch("Show seconds").IsChecked = true;
+				Click("Taskbar & Dock");
+				Assert.True(Switch("Show seconds").IsOn);
+				Assert.False(Switch("Keyboard language").IsOn);
+				Switch("Show seconds").IsChecked = false;
+				Switch("Keyboard language").IsChecked = true;
 				var tray = Switch("Magnify the tray, input and clock");
 				var media = Switch("Media controls");
 				var timer = Switch("Focus timer");
-				menu.IsChecked = true;
-				Assert.True(settings.MacMenuBar);
 				Assert.False(tray.IsEnabled);
 				Assert.True(media.IsEnabled && timer.IsEnabled);
 				Switch("Dock effect").IsChecked = false;
 				Switch("Dock effect").IsChecked = true;
 				Assert.False(tray.IsEnabled);
+				Click("Menu Bar");
+				Click("Date & time");
+				Assert.False(Switch("Show seconds").IsOn);
+				Click("Back");
+				Click("Status icons");
+				Assert.True(Switch("Keyboard language").IsOn);
+				Click("Back");
 				menu.IsChecked = false;
+				Click("Taskbar & Dock");
 				Assert.True(tray.IsEnabled && media.IsEnabled && timer.IsEnabled);
 				Assert.True(settings.TaskbarTrayDock && settings.TaskbarMediaControls && settings.TaskbarFocusTimer);
+				Switch("Glimbar taskbar").IsChecked = false;
+				Click("Menu Bar");
+				Assert.False(Switch("Enable menu bar").IsEnabled);
+				Assert.False(settings.CustomTaskbar || settings.MacMenuBar || settings.MenuBarShowBattery);
+				Click("Taskbar & Dock");
+				Switch("Glimbar taskbar").IsChecked = true;
+				Click("Menu Bar");
+				menu.IsChecked = true;
+				Click("Taskbar & Dock");
+				Switch("Glimbar taskbar").IsChecked = false;
+				Click("Menu Bar");
+				Assert.False(menu.IsEnabled || menu.IsOn);
+				Assert.True(settings.MacMenuBar);
+				Click("Taskbar & Dock");
+				Switch("Glimbar taskbar").IsChecked = true;
+				Click("Menu Bar");
+				Assert.True(menu.IsEnabled && menu.IsOn);
 			}
 			catch (Exception error) { failure = error; }
 		});
@@ -61,12 +102,12 @@ public sealed class MenuBarPreviewTests
 		Assert.True(thread.Join(10000));
 		Assert.Null(failure);
 
-		static IEnumerable<ToggleSwitch> Switches(DependencyObject root)
+		static IEnumerable<DependencyObject> Walk(DependencyObject root)
 		{
 			foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
 			{
-				if (child is ToggleSwitch item) yield return item;
-				foreach (var nested in Switches(child)) yield return nested;
+				yield return child;
+				foreach (var nested in Walk(child)) yield return nested;
 			}
 		}
 	}

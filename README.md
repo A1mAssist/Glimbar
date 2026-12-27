@@ -36,8 +36,9 @@ Glimbar puts a compact, expandable island at the top of your screen. Keep track 
 | **Dynamic island** | Media playback, Glimbar notices and local-integration notifications, live activities, and volume, brightness, and battery feedback in a compact capsule. Expand it for controls and widgets. |
 | **Resting pets** | Choose a cat, dog, bunny, fox, or panda for the resting island, with seven coat colours and an optional name. Pets sit, wander, look around, nap, and react to clicks, hover, and notices; Settings shows a live preview. |
 | **Taskbar and Start** | An optional custom taskbar with grouped windows, previews, tray icons, and an app launcher. Media controls and clock seconds have separate switches. |
+| **Menu Bar** | Enable the Glimbar taskbar under **Settings → Taskbar & Dock**, then open **Settings → Menu Bar** to move the tray and clock to the top. Preview the dropdown appearance, status icons and date format while keeping apps in the Dock. |
 | **Launchpad** | Press `Ctrl+Alt+Space` to browse apps in full screen, even without the custom taskbar. Search by name or pinyin initials, or drag one app onto another to create a folder. **Settings → Launchpad** lets you open it, show its taskbar button, or configure a shortcut or gesture. |
-| **Task view and gestures** | See windows on each monitor and assign three- and four-finger gestures on a Precision Touchpad. **Settings → Taskbar → Task view & gestures** lets you opt into gestures and Win+Tab separately. |
+| **Task view and gestures** | See windows on each monitor and assign three- and four-finger gestures on a Precision Touchpad. **Settings → Windows & gestures → Task view & gestures** lets you opt into gestures and Win+Tab separately. |
 | **Search** | Find apps, Windows settings, recent files, and commands. Optional [Everything](https://www.voidtools.com/) integration adds indexed file results while retaining the existing search paths. |
 | **Files and clipboard** | Keep files on a shelf, use clipboard history, and share files with a phone through its browser on the same network. No companion app is required. |
 | **Widgets** | Clocks, weather, timers, system status, notes, to-dos, and proxy control. Choose what appears in the island and on the desktop. |
@@ -49,8 +50,8 @@ The island can stay hidden until hovered. Under maximized windows it can stay vi
 
 Press `Ctrl+F` in Settings to search in English, Chinese, or both. Press Enter to jump to a result. Try the setting names in bold below.
 
-- **Per-app volume** (Taskbar, off by default): scroll over a playing app to adjust it, or click its speaker to mute. The arrow on the mute tile in Controls opens the mixer even without the custom taskbar. **Scroll to switch windows** works independently. With both on, hold Shift while scrolling to switch windows.
-- **Switch to headphones automatically** (Island, off by default): switch outputs when headphones connect and try to restore the previous device on disconnect. Choosing an output manually cancels restoration. The Bluetooth list shows reported battery levels and links to Windows Settings when the driver cannot connect directly.
+- **Per-app volume** (Taskbar & Dock, off by default): scroll over a playing app to adjust it, or click its speaker to mute. The arrow on the mute tile in Controls opens the mixer even without the custom taskbar. **Scroll to switch windows** works independently. With both on, hold Shift while scrolling to switch windows.
+- **Switch to headphones automatically** (Live activities, off by default): switch outputs when headphones connect and try to restore the previous device on disconnect. Choosing an output manually cancels restoration. The Bluetooth list shows reported battery levels and links to Windows Settings when the driver cannot connect directly.
 - **Activity manager**: when two or more activities are running, expand the island to switch, pin or hide them without stopping them. **Smart scenes** is off by default. Auto prioritizes full-screen slides, games, calls and focus timers, in that order. Meetings hide Windows notification bodies; presentations hide the island and desktop widgets. Your usual preferences return afterwards.
 - **Use free screens for notifications** and **Summarize missed alerts after full screen** are off by default. With Windows mirroring enabled, choose a free secondary display for alerts or catch up on missed unread notifications afterwards. Right-click the bell to mute island alerts for 15 minutes, an hour, or until the current app exits.
 - **Appearance presets**: save day and night looks and switch by local time. You can override taskbar size, icon proportion and auto-hide for each display. **App progress** shows only states the app reports to Windows.
@@ -106,7 +107,7 @@ If you are upgrading from 1.1.5 or earlier with Agents enabled, restart or reloa
 
 Drag a preview to another display or onto one of the six snap layouts at the bottom. **Save workspace** and **Restore workspace** at the top right move only the original windows that are still open. Closed apps are not relaunched. If a display is missing, its windows move to the primary display.
 
-In **Settings → Taskbar → Task view & gestures**, the Win+Tab and touchpad switches are independent and off by default. To try the overview without replacing Win+Tab, bind **Open Glimbar task view** under **Keys**. Each display shows its own windows. Pick a preview to switch, use its × to close the window, or press Esc to go back. On compatible Windows 11 builds you can also create, rename, switch and remove desktops, or drag a window onto another desktop. The Windows task view button remains available on all builds.
+In **Settings → Windows & gestures → Task view & gestures**, the Win+Tab and touchpad switches are independent and off by default. To try the overview without replacing Win+Tab, bind **Open Glimbar task view** under **Keys**. Each display shows its own windows. Pick a preview to switch, use its × to close the window, or press Esc to go back. On compatible Windows 11 builds you can also create, rename, switch and remove desktops, or drag a window onto another desktop. The Windows task view button remains available on all builds.
 
 For a Precision Touchpad, enable **Touchpad gestures**, select three or four fingers, then open Windows touchpad settings. Set only the group you want Glimbar to handle (**Swipes** or **Taps**) to **Nothing**. Disabling one direction is not enough. Glimbar shows who handles each group and never changes the Windows assignments. To return a group to Windows, restore its action there.
 
@@ -142,7 +143,7 @@ Keep the complete build output directory together: the application uses native l
 
 1. Complete the welcome screen, then open Settings from the stacked-island icon beside the Windows clock.
 2. Choose the island's appearance and widgets. Enable the custom taskbar or additional extensions as needed.
-3. Install and run Everything if you want its file results. Its switch is under **Settings → Extensions → Tools → File search**; other search results remain available without it.
+3. Install and run Everything if you want its file results. Its switch is under **Settings → Tools → File search**; other search results remain available without it.
 
 Settings, logs, and feature data are stored locally, primarily in `%APPDATA%\Glimbar`. Some enabled features contact external services or expose a sharing session to the local network. Read the [privacy policy](PRIVACY.md) for destinations, data locations, and controls.
 

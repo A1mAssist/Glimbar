@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Glimbar.App;
 using Glimbar.Core.Input;
+using Glimbar.Core.Security;
 using Glimbar.Platform.Windows;
 
 namespace Glimbar.Windowing;
@@ -19,7 +20,25 @@ internal sealed partial class SettingsWindowService
 		_uiThreadService.ExistingDispatcher?.BeginInvoke(() => _refreshTouchpad?.Invoke(this, EventArgs.Empty));
 	}
 
-	private void BuildTaskViewSettings(StackPanel taskbar)
+	private void BuildWindowingSettings()
+	{
+		var page = GetOrCreatePanel("Windowing");
+		page.Children.Add(CreateSectionHeading("Alt+Tab"));
+		var style = BuildOptionRow(Labels.AltTabStyle,
+			[("ring", "Ring"), ("fan", "Fan"), ("flip", "Flip 3D")], SwitcherLayout.NormalizeStyle(Current.AltTabStyle),
+			choice => Update(current => current with { AltTabStyle = choice }), optionHelp: Labels.AltTabStyleOptionHelp);
+		SetElementEnabled(style, Current.AltTabAnimation);
+		var animation = BuildToggleRow(Labels.CustomAltTabAnimation, Current.AltTabAnimation, enabled =>
+		{
+			Update(current => current with { AltTabAnimation = enabled });
+			SetElementEnabled(style, enabled);
+			return enabled;
+		});
+		page.Children.Add(BuildSettingsSection(animation, style));
+		BuildTaskViewSettings(page);
+	}
+
+	private void BuildTaskViewSettings(StackPanel page)
 	{
 		var windows = BuildSettingRow(Labels.WindowsTouchpad,
 			CreateTextButton("Open Windows settings", () => OpenUrl("ms-settings:devices-touchpad")));
@@ -28,11 +47,11 @@ internal sealed partial class SettingsWindowService
 		{
 			SetSettingNoteVisible(windows, !enabled);
 			if (enabled) mappings.Child ??= BuildGestureEditor();
-			mappings.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+			SetSectionExpanded(mappings, enabled);
 		}
 
-		taskbar.Children.Add(CreateSectionHeading("Task view & gestures"));
-		taskbar.Children.Add(BuildSettingsSection(
+		page.Children.Add(CreateSectionHeading("Task view & gestures"));
+		page.Children.Add(BuildSettingsSection(
 			BuildToggleRow(Labels.TaskView, Current.TaskViewEnabled, Toggle((state, enabled) => state with { TaskViewEnabled = enabled })),
 			BuildToggleRow(Labels.TouchpadGestures, Current.TouchpadGestures, enabled =>
 			{
@@ -40,7 +59,7 @@ internal sealed partial class SettingsWindowService
 				ShowMappings(enabled);
 				return enabled;
 			}), windows));
-		taskbar.Children.Add(AddSectionSpacing(mappings));
+		page.Children.Add(AddSectionSpacing(mappings));
 		ShowMappings(Current.TouchpadGestures);
 	}
 

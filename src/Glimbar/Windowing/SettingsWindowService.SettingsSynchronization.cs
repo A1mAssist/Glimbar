@@ -65,7 +65,8 @@ internal sealed partial class SettingsWindowService
 	{
 		_uiThreadService.ExistingDispatcher?.BeginInvoke(() =>
 		{
-			if (_settingsPageId is "Appearance" or "Taskbar" or "Widgets") RefreshSettingsWindow();
+			if (_settingsPageId is { } page && SidebarPage(page) is "Appearance" or "Island" or "MenuBar" or "Taskbar" or "Launchpad" or "Widgets")
+				RefreshSettingsWindow();
 		});
 	}
 
@@ -82,8 +83,18 @@ internal sealed partial class SettingsWindowService
 			if (committedVersion < _latestSettingsVersion)
 				return;
 
-			if (_pushedSettings != null)
+			if (_pushedSettings is { } previous)
+			{
 				_pushedSettings = settings;
+				// The clock context menu can change this while either preview is open.
+				if (previous.TaskbarClockSeconds != settings.TaskbarClockSeconds)
+				{
+					_refreshTaskbarRows?.Invoke();
+					_refreshMenuRows?.Invoke();
+					_taskbarPreview?.ApplySettings(settings, previous);
+					_menuPreview?.ApplySettings(settings, previous);
+				}
+			}
 
 			if (_settingsContextSnapshot is { } snapshot)
 				_settingsContextSnapshot = (settings, snapshot.Item2, snapshot.Item3);

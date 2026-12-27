@@ -36,6 +36,10 @@ internal sealed partial class SettingsWindowService
 			_appRules = new Border();
 			_preview = null;
 			_taskbarPreview = null;
+			_menuPreview = null;
+			_launchpadPreview = null;
+			_refreshTaskbarRows = null;
+			_refreshMenuRows = null;
 			_refreshPlacement = null;
 			_updateAgentPort = null;
 			ResetSettingsNavigationState();
@@ -52,6 +56,8 @@ internal sealed partial class SettingsWindowService
 		private Border _appRules = new();
 		private IslandSurfaceHost? _preview;
 		private TaskbarSurfaceHost? _taskbarPreview;
+		private TaskbarSurfaceHost? _menuPreview;
+		private LaunchpadSurfaceHost? _launchpadPreview;
 		private Action? _refreshPlacement;
 		private Action<int>? _updateAgentPort;
 		private SettingsContext Context { get; set; } = null!;
@@ -76,6 +82,8 @@ internal sealed partial class SettingsWindowService
 			_settingsContextSnapshot = (Current, Context, _commit);
 			_preview?.ApplySettings(Current, previous);
 			_taskbarPreview?.ApplySettings(Current, previous);
+			_menuPreview?.ApplySettings(Current, previous);
+			_launchpadPreview?.ApplySettings(Current, previous);
 		}
 
 		private Func<bool, bool> Toggle(Func<AppSettings, bool, AppSettings> change) => enabled =>
@@ -94,7 +102,19 @@ internal sealed partial class SettingsWindowService
 				Margin = new Thickness(36, 4, 36, 28),
 				Background = Brushes.Transparent
 			};
-			panel.Children.Add(CreateSettingsGroupHeader(SettingsPageTitleKey(name)));
+			var parent = SidebarPage(name);
+			Button? back = null;
+			if (parent != name)
+			{
+				back = CreateTextButton(SettingsPageTitleKey(parent), () => ReturnToParent(name));
+				back.Content = "‹  " + back.Content;
+				System.Windows.Automation.AutomationProperties.SetName(back, GlimbarLocalization.Translate("Back"));
+				back.HorizontalAlignment = HorizontalAlignment.Left;
+				back.Template = CreateCompactButtonTemplate();
+				back.Padding = new Thickness(6, 3, 6, 3);
+				back.Foreground = _accentTextBrush;
+			}
+			panel.Children.Add(CreateSettingsGroupHeader(SettingsPageTitleKey(name), back));
 			panel.MouseDown += (_, _) => Keyboard.ClearFocus();
 			_panels.Add(name, panel);
 			return panel;
@@ -115,12 +135,12 @@ internal sealed partial class SettingsWindowService
 						BuildAppearanceSettings();
 						BuildMusicCardSettings();
 						break;
-					case "Island":
-						_refreshPlacement = BuildPlacementSettings();
-						BuildHudSettings();
-						BuildLiveActivitySettings();
-						BuildBatterySettings();
-						break;
+					case "Island": _refreshPlacement = BuildPlacementSettings(); break;
+					case "Activities": BuildActivitySettings(); break;
+					case "MenuBar": BuildMenuBarSettings(); break;
+					case "MenuBarIcons": BuildMenuBarIcons(); break;
+					case "MenuBarClock": BuildMenuBarClock(); break;
+					case "Windowing": BuildWindowingSettings(); break;
 					case "Taskbar": BuildTaskbarSettings(() => _refreshPlacement?.Invoke()); break;
 					case "Launchpad": BuildLaunchpadSettings(); break;
 					case "Notifications": BuildNotificationSettings(); break;
@@ -170,17 +190,9 @@ internal sealed partial class SettingsWindowService
 			general.Children.Add(CreateSectionHeading("General"));
 			general.Children.Add(BuildSettingsSection(
 				BuildStartupToggleRow(Context),
-				BuildOptionRow(Labels.MaximizedWindow,
-					[("Visible", "Stay visible"), ("Slim", "Slim strip"), ("Hidden", "Hide until hover")],
-					Current.MaximizedWindowMode.ToString(),
-					choice => Update(current => current.WithMaximizedWindowMode(Enum.Parse<MaximizedIslandMode>(choice))),
-					420, Labels.MaximizedWindowOptionHelp),
 				BuildSettingRow(Labels.AppRulesLink,
 					CreateTextButton("Open", () => GoToSetting("Gaming", _appRules)), true),
 				BuildSettingRow(Labels.Tour,
-					CreateTextButton("Open", () => Context.StartTour?.Invoke()), Context.StartTour != null),
-				BuildOptionRow(Labels.OpenTab,
-					[("last", "Last tab"), ("main", "Music")], Current.OpenOn == "main" ? "main" : "last",
-					choice => Update(current => current with { OpenOn = choice }))));
+					CreateTextButton("Open", () => Context.StartTour?.Invoke()), Context.StartTour != null)));
 		}
 }

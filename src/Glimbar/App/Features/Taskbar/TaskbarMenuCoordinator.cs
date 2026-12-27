@@ -90,13 +90,14 @@ internal sealed class TaskbarMenuCoordinator
 		}
 		if (slot.Kind == TaskbarSlotKind.Clock)
 		{
+			bool menuBar = _settingsStore.Current is { CustomTaskbar: true, MacMenuBar: true };
 			const int showSeconds = 1, dateTime = 2, taskManagerInClockMenu = 4, taskbarSettingsInClockMenu = 5;
 			ShowTaskbarPopupMenu([
 				new TrayMenuItem(showSeconds, GlimbarLocalization.Translate("Show seconds"), _settingsStore.Current.TaskbarClockSeconds),
 				TrayMenuItem.Separator,
 				new TrayMenuItem(dateTime, GlimbarLocalization.Translate("Adjust date and time")),
 				new TrayMenuItem(taskManagerInClockMenu, GlimbarLocalization.Translate("Task Manager")),
-				new TrayMenuItem(taskbarSettingsInClockMenu, GlimbarLocalization.Translate("Taskbar settings…"))
+				new TrayMenuItem(taskbarSettingsInClockMenu, GlimbarLocalization.Translate(menuBar ? "Menu bar settings…" : "Taskbar settings…"))
 			], command =>
 			{
 				if (command == showSeconds)
@@ -113,7 +114,8 @@ internal sealed class TaskbarMenuCoordinator
 				}
 				else if (command == taskbarSettingsInClockMenu)
 				{
-					_settingsCoordinator.OpenSettingsSection("Taskbar", "Glimbar taskbar");
+					if (menuBar) _settingsCoordinator.OpenSettingsSection("MenuBarClock", "");
+					else _settingsCoordinator.OpenSettingsSection("Taskbar", "Glimbar taskbar");
 				}
 			}, new PixelPoint { X = clickPoint.X, Y = clickPoint.Y });
 			return;

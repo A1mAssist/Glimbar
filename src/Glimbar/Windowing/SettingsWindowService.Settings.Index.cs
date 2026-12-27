@@ -71,6 +71,7 @@ internal sealed partial class SettingsWindowService
 			{
 				pageLabel = GlimbarLocalization.Translate(SettingsPageTitleKey(page));
 				pageTerms = Actions(page, SettingsPageTitleKey(page), SettingsPageNavigationKey(page));
+				if (SidebarPage(page) != page) pageTerms += "\n" + Actions(SidebarPage(page), SettingsPageTitleKey(SidebarPage(page)));
 				if (page == "Keys") pageTerms += "\nHotkeys\nShortcuts\nKeyboard shortcut\n快捷键\n热键";
 			}
 			string description = LocalizedDescription(text);
@@ -80,11 +81,8 @@ internal sealed partial class SettingsWindowService
 		}
 		Add(Labels.Language, Actions("Same as Windows", "English", "简体中文", "中文", "英文"));
 		Add(Labels.RunAtStartup, Actions("Start with Windows", "Autostart", "开机启动", "自启"));
-		Add(Labels.MaximizedWindow, aliases: OptionAliases(Labels.MaximizedWindowOptionHelp, "Visible", "Slim", "Hidden")
-			+ "\nSlim strip under maximized windows");
 		Add(Labels.AppRulesLink);
 		Add(Labels.Tour);
-		Add(Labels.OpenTab, Actions("Last tab", "Music"));
 
 		page = "Accessibility";
 		Add(Labels.TextSize);
@@ -101,19 +99,10 @@ internal sealed partial class SettingsWindowService
 		Add(new("Day starts"), fallback: schedule);
 		Add(new("Night starts"), fallback: schedule);
 		Add(Labels.GlassBlur, Actions("Glass blur", "Glass tint", "模糊", "毛玻璃"), fallback: Labels.Surface);
-		Add(Labels.DistanceFromTop);
-		Add(Labels.Pet, Actions(IdleFaceCatalog.PetKeys.Select(entry => PetCatalog.Get(entry.Kind).DisplayName).ToArray()));
-		Add(Labels.PetColor, Actions(PetCatalog.ColorOptions.Select(option => option.Label).ToArray()) + "\nPet color");
-		Add(Labels.PetName);
-		Add(Labels.Shape, aliases: OptionAliases(Labels.ShapeOptionHelp, "Island", "Notch"));
-		Add(Labels.RestingFace, Actions("Nothing, just the island", "Time and weather", "Battery", "CPU and temperature", "Next event", "A pet"));
-		Add(Labels.Size);
-		Add(Labels.OpenSize);
 		Add(Labels.Motion, OptionAliases(Labels.MotionOptionHelp, "fluid", "balanced", "saver") + "\n" + Actions("Fluid", "Balanced", "Battery saver"));
-		Add(Labels.OledPixelShift);
+		Add(Labels.AnimationSpeed, Actions("Relaxed", "Normal", "Quick"));
 		Add(Labels.Visualizer, Actions("Pixels", "Bars"));
 		Add(Labels.VisualizerColor, Actions("Theme colour", "Cover colour", "Visualizer color"));
-		Add(Labels.Corners);
 		// The capability probe can start WinRT. Search only needs it if the answer changes a match.
 		Add(Labels.Surface, OptionAliases(Labels.SurfaceOptionHelp, ThemePalette.SurfaceOptions.Select(option => option.Key).ToArray())
 			+ "\n" + Actions(ThemePalette.SurfaceOptions.Select(option => option.Label).ToArray()) + "\nLiquid Glass\n液态玻璃\n透明度",
@@ -125,9 +114,20 @@ internal sealed partial class SettingsWindowService
 			+ "\n" + Actions("Wave", "Pixels", "Comet", "Song shape", "Simple", "Hearts"));
 
 		page = "Island";
+		Add(Labels.Shape, aliases: OptionAliases(Labels.ShapeOptionHelp, "Island", "Notch"));
+		Add(Labels.Size);
+		Add(Labels.OpenSize);
+		Add(Labels.Corners);
+		Add(Labels.DistanceFromTop);
+		Add(Labels.RestingFace, Actions("Nothing, just the island", "Time and weather", "Battery", "CPU and temperature", "Next event", "A pet"));
+		Add(Labels.Pet, Actions(IdleFaceCatalog.PetKeys.Select(entry => PetCatalog.Get(entry.Kind).DisplayName).ToArray()), fallback: Labels.RestingFace);
+		Add(Labels.PetColor, Actions(PetCatalog.ColorOptions.Select(option => option.Label).ToArray()) + "\nPet color", fallback: Labels.RestingFace);
+		Add(Labels.PetName, fallback: Labels.RestingFace);
+		Add(Labels.MaximizedWindow, aliases: OptionAliases(Labels.MaximizedWindowOptionHelp, "Visible", "Slim", "Hidden")
+			+ "\nSlim strip under maximized windows");
+		Add(Labels.OledPixelShift);
 		Add(new("Smart scenes", "Auto follows games, calls, focus timers and full-screen PowerPoint or WPS slides. It restores your usual layout when they end."),
 			Actions("Work · quiet alerts", "Game · hide the bar", "Meeting · calls first", "Present · hide overlays"));
-		Add(Labels.ActivityManager);
 		Add(Labels.EdgeMargin);
 		Add(Labels.HeightOnTheSide);
 		if (context.MonitorCount > 1)
@@ -141,12 +141,15 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.MinimalStrip);
 		Add(Labels.AvoidWindowControls);
 		Add(Labels.HiddenUntilHover);
-		Add(Labels.ShowMediaWhenHidden);
+		Add(Labels.ShowMediaWhenHidden, fallback: Labels.HiddenUntilHover);
+		Add(Labels.OpenTab, Actions("Last tab", "Music"));
 		Add(Labels.OpenDelay);
 		Add(Labels.SlimOpenDelay);
 		Add(Labels.OverlayOpenDelay);
 		Add(Labels.ReverseScrolling);
-		Add(Labels.AnimationSpeed, Actions("Relaxed", "Normal", "Quick"));
+
+		page = "Activities";
+		Add(Labels.ActivityManager);
 		Add(Labels.Volume);
 		Add(Labels.VolumePopup(settings.ReplaceVolumeFlyout && context.IsVolumeFlyoutHidden?.Invoke() == false));
 		Add(Labels.Brightness);
@@ -157,13 +160,32 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.InputSwitcher, Actions("IME", "Input method", "输入法", "切换输入法"));
 		Add(Labels.CapsLockAndNumLock);
 		Add(Labels.SensorIndicator);
-		Add(Labels.IgnoreTheseApps);
+		Add(Labels.IgnoreTheseApps, fallback: Labels.SensorIndicator);
 		Add(Labels.Downloads);
 		Add(Labels.AutoSwitchHeadphones);
 		Add(Labels.Lyrics);
 		Add(Labels.SongTitle);
 		Add(Labels.MusicFrom);
 		Add(Labels.TimeLeft);
+
+		page = "MenuBar";
+		Add(Labels.MacMenuBar, Actions("macOS-style menu bar", "Menu bar", "Top bar", "顶栏", "状态栏", "分离布局"));
+		Add(Labels.MenuGlass, Actions("Automatic", "Light", "Dark", "Glass", "玻璃"), fallback: Labels.MacMenuBar);
+		Add(Labels.MenuApp, fallback: Labels.MacMenuBar);
+		Add(Labels.MenuIcons, fallback: Labels.MacMenuBar);
+		Add(Labels.MenuClock, fallback: Labels.MacMenuBar);
+		Add(Labels.MenuTray, fallback: Labels.MacMenuBar);
+		page = "MenuBarIcons";
+		Add(Labels.KeyboardLanguage, Actions("IME", "输入法"));
+		Add(Labels.MenuNetwork, "Wi-Fi");
+		Add(Labels.MenuBluetooth);
+		Add(Labels.MenuVolume);
+		Add(Labels.MenuBattery);
+		Add(Labels.MenuBatteryPercent, fallback: Labels.MenuBattery);
+		page = "MenuBarClock";
+		Add(Labels.MenuDate);
+		Add(Labels.MenuWeekday);
+		Add(Labels.TaskbarClockSeconds);
 
 		page = "Taskbar";
 		Add(Labels.AutoHideOnSide);
@@ -193,7 +215,8 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.TaskbarClockSeconds);
 		Add(Labels.GlimbarStart);
 		Add(Labels.GlimbarTaskbar);
-		Add(Labels.MacMenuBar, Actions("Menu bar", "Top bar", "顶栏", "状态栏", "分离布局"));
+
+		page = "Windowing";
 		Add(Labels.AltTabStyle, OptionAliases(Labels.AltTabStyleOptionHelp, "ring", "fan", "flip") + "\n" + Actions("Alt+Tab", "Ring", "Fan", "Flip"));
 		Add(Labels.CustomAltTabAnimation);
 		Add(Labels.TaskView, Actions("Task view", "Win+Tab", "Win Tab"));
@@ -250,6 +273,7 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.MeetingClock);
 
 		page = "Widgets";
+		Add(Labels.OnlineWidgets);
 		Add(Labels.ClockStyle, Actions("World clock", "Analog clock", "Date clock"));
 		Add(Labels.DayClockSize, Actions("Date clock"), fallback: Labels.ClockStyle);
 		Add(Labels.DayClockStyle, Actions("Date clock"), fallback: Labels.ClockStyle);
@@ -383,7 +407,10 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.Changelog);
 		Add(Labels.License);
 		Add(Labels.Privacy);
-		return entries.ToArray();
+		// Shared keyboard and seconds controls should lead to a usable page first.
+		bool menuEnabled = settings.CustomTaskbar && settings.MacMenuBar;
+		return entries.OrderBy(entry => !menuEnabled && entry.Page is "MenuBarIcons" or "MenuBarClock"
+			? PageOrder.Length : Array.IndexOf(PageOrder, SidebarPage(entry.Page))).ToArray();
 
 		static string OptionAliases(Func<string, string> help, params string[] keys) =>
 			Actions([.. keys, .. keys.Select(help)]);

@@ -182,12 +182,12 @@ public sealed class TaskViewSettingsSurfaceTests
 		using var service = new SettingsWindowService(new UiThreadService(), theme, icons, chrome, new(theme, icons),
 			null!, null!, null!, null!, null!, new WindowRenderingService(), null!);
 		var context = new SettingsContext(false, () => false, _ => default, 1, () => false, () => false, () => false);
-		service.PendingSettingsTarget = ("Taskbar", "Task view & gestures");
+		service.PendingSettingsTarget = ("Windowing", "Task view & gestures");
 		var root = service.BuildGeneralSettingsPage(settings, context, edit => settings = edit(settings));
 		var index = service.BuildSettingsIndex(settings, context);
-		Assert.Contains(service.FindSettings(index, "Win+Tab", default).Rows, row => row.Page == "Taskbar");
+		Assert.Contains(service.FindSettings(index, "Win+Tab", default).Rows, row => row.Page == "Windowing");
 		Assert.Contains(service.FindSettings(index, "Task view", default).Rows, row => row.Page == "Keys");
-		Assert.Contains(service.FindSettings(index, "Four fingers", default).Rows, row => row.Page == "Taskbar");
+		Assert.Contains(service.FindSettings(index, "Four fingers", default).Rows, row => row.Page == "Windowing");
 
 		var toggle = Assert.Single(Children<ToggleSwitch>(root),
 			item => AutomationProperties.GetName(item) == GlimbarLocalization.Translate("Touchpad gestures"));

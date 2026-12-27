@@ -1,15 +1,10 @@
 using System;
-using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using Glimbar.App;
 using Glimbar.Core.Protocol;
 using Glimbar.Core.Media.Lyrics;
-using Glimbar.Core.Widgets;
-using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Graphics;
-using Glimbar.Rendering;
 
 namespace Glimbar.Windowing;
 
@@ -25,33 +20,6 @@ internal sealed partial class SettingsWindowService
 				Current.GlassBlur, 0, 100, value => Update(current => current with { GlassBlur = value }), "%");
 			blur.Visibility = ThemePalette.UsesGlassBlur(Current.Surface) ? Visibility.Visible : Visibility.Collapsed;
 
-			var gap = BuildSliderRow(Labels.DistanceFromTop,
-				Current.TopGap, AppSettings.MinTopGap, AppSettings.MaxTopGap, value => Update(current => current with { TopGap = value }), " px");
-			SetElementEnabled(gap, Current.Shape != IslandShape.Notch);
-			var pet = BuildChoiceCardRow(Labels.Pet,
-				IdleFaceCatalog.PetKeys.Select(entry => (entry.Key, PetCatalog.Get(entry.Kind).DisplayName)).ToArray(),
-				IdleFaceCatalog.FormatPetKind(IdleFaceCatalog.ParsePetKind(Current.IdlePet)),
-				choice => Update(current => current with { IdlePet = choice }),
-				key => new ChoicePetPreview(IdleFaceCatalog.ParsePetKind(key), _themeForegroundColor, _themeBackgroundColor),
-				PetChoiceMetrics);
-			var petColor = BuildColorOptionRow(Labels.PetColor,
-				PetCatalog.ColorOptions.Select(option => (option.Key, option.Label)).ToArray(),
-				PetCatalog.NormalizeColorKey(Current.IdlePetColor), ResolvePetColor,
-				choice => Update(current => current with { IdlePetColor = choice }));
-			var petName = BuildTextFieldRow(Labels.PetName, Current.IdlePetName,
-				value => Update(current => current with { IdlePetName = value }), 200,
-				normalize: PetCatalog.NormalizeName);
-			bool petEnabled = IdleFaceCatalog.ParseFaceKind(Current.IdleShows) == IdleFaceKind.Pet;
-			TextBlock petNote = AddRowNote(pet, "Choose “A pet” under When resting, show to use these pet settings.", !petEnabled);
-			void SetPetRowsEnabled(bool enabled)
-			{
-				SetElementEnabled(pet, enabled);
-				SetElementEnabled(petColor, enabled);
-				SetElementEnabled(petName, enabled);
-				petNote.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
-			}
-			SetPetRowsEnabled(petEnabled);
-
 			var accentRow = BuildColorOptionRow(Labels.Accent, ThemePalette.AccentOptions, Current.Accent,
 				choice => ResolveThemeColor(Current.Surface, choice, Current.AccentCustom), choice =>
 				{
@@ -60,45 +28,19 @@ internal sealed partial class SettingsWindowService
 						? Visibility.Visible : Visibility.Collapsed;
 					RefreshSettingsWindow();
 				});
-			var shape = BuildOptionRow(Labels.Shape,
-				[("Island", "Island"), ("Notch", "Notch")], Current.Shape.ToString(), choice =>
-				{
-					var shape = Enum.Parse<IslandShape>(choice);
-					Update(current => current with { Shape = shape });
-					SetElementEnabled(gap, shape != IslandShape.Notch);
-				}, optionHelp: Labels.ShapeOptionHelp);
-			var restingFace = BuildRestingFaceSelector(choice =>
-			{
-				Update(current => current with { IdleShows = choice });
-				SetPetRowsEnabled(IdleFaceCatalog.ParseFaceKind(choice) == IdleFaceKind.Pet);
-			});
-			var size = BuildSliderRow(Labels.Size, Current.Size, AppSettings.MinSize, AppSettings.MaxSize,
-				value => Update(current => current with { Size = value }), "%");
-			var openSize = BuildSliderRow(Labels.OpenSize,
-				Current.OpenSize, AppSettings.MinOpenSize, AppSettings.MaxOpenSize,
-				value => Update(current => current with { OpenSize = value }), "%");
 			var motion = BuildOptionRow(Labels.Motion,
 				[("fluid", "Fluid"), ("balanced", "Balanced"), ("saver", "Battery saver")], Current.Motion,
 				choice => Update(current => current with { Motion = choice }), optionHelp: Labels.MotionOptionHelp);
-			var oledPixelShift = BuildToggleRow(Labels.OledPixelShift,
-				Current.OledPixelShift, Toggle((state, enabled) => state with { OledPixelShift = enabled }));
-			var visualizer = BuildOptionRow(Labels.Visualizer,
-				[("pixels", "Pixels"), ("bars", "Bars")], Current.Visualizer,
-				choice => Update(current => current with { Visualizer = choice }));
-			var visualizerColor = BuildOptionRow(Labels.VisualizerColor,
-				[("theme", "Theme colour"), ("cover", "Cover colour")], Current.VisualizerColor,
-				choice => Update(current => current with { VisualizerColor = choice }));
-			var corners = BuildSliderRow(Labels.Corners,
-				Current.CornerRoundness, 0, 100, value => Update(current => current with { CornerRoundness = value }), "%");
+			var speed = BuildOptionRow(Labels.AnimationSpeed,
+				[("relaxed", "Relaxed"), ("normal", "Normal"), ("quick", "Quick")], Current.AnimationSpeed,
+				choice => Update(current => current with { AnimationSpeed = choice }));
 			_surfaceRow = BuildSurfaceRow(Current.Surface, Current.Accent, Current.AccentCustom, ChooseSurface);
 			_customAccentRow = BuildCustomAccentRow(accentRow);
 
-			panel.Children.Add(CreateSectionHeading("Shape and size"));
-			panel.Children.Add(BuildSettingsSection(shape, gap, restingFace, pet, petColor, petName, size, openSize, corners));
-			panel.Children.Add(CreateSectionHeading("Motion and visualizer"));
-			panel.Children.Add(BuildSettingsSection(motion, oledPixelShift, visualizer, visualizerColor));
 			panel.Children.Add(CreateSectionHeading("Surface and colour"));
 			panel.Children.Add(BuildSettingsSection(_surfaceRow, blur, accentRow, _customAccentRow));
+			panel.Children.Add(CreateSectionHeading("Motion"));
+			panel.Children.Add(BuildSettingsSection(speed, motion));
 			BuildAppearancePresets(panel);
 		}
 
@@ -115,30 +57,6 @@ internal sealed partial class SettingsWindowService
 			var row = BuildSettingRow(Labels.AccentCustom, picker);
 			row.Visibility = Current.Accent == ThemePalette.CustomAccentKey ? Visibility.Visible : Visibility.Collapsed;
 			return row;
-		}
-
-		private Grid BuildRestingFaceSelector(Action<string> onChanged) => BuildComboBoxRow(Labels.RestingFace,
-			[
-				("empty", GlimbarLocalization.Translate("Nothing, just the island")),
-				("time", GlimbarLocalization.Translate("Time")),
-				("date", GlimbarLocalization.Translate("Date")),
-				("weather", GlimbarLocalization.Translate("Weather")),
-				("timeweather", GlimbarLocalization.Translate("Time and weather")),
-				("battery", GlimbarLocalization.Translate("Battery")),
-				("computer", GlimbarLocalization.Translate("CPU and temperature")),
-				("event", GlimbarLocalization.Translate("Next event")),
-				("pet", GlimbarLocalization.Translate("A pet"))
-			], IdleFaceCatalog.FormatFaceKind(IdleFaceCatalog.ParseFaceKind(Current.IdleShows)), choice =>
-			{
-				onChanged(choice);
-			});
-
-		private Color ResolvePetColor(string key)
-		{
-			PetColorPalette palette = PetCatalog.GetColor(key);
-			if (palette.Coat is not int coat)
-				return _themeForegroundColor;
-			return Color.FromRgb((byte)(coat >> 16), (byte)(coat >> 8), (byte)coat);
 		}
 
 		private void ChooseSurface(string choice)
@@ -164,6 +82,12 @@ internal sealed partial class SettingsWindowService
 			Color previewAccent = GetBrushColor(_accentTextBrush);
 			Color previewForeground = _themeForegroundColor;
 			panel.Children.Add(BuildSettingsSection(_lyricStyleRow,
+				BuildOptionRow(Labels.Visualizer,
+					[("pixels", "Pixels"), ("bars", "Bars")], Current.Visualizer,
+					choice => Update(current => current with { Visualizer = choice })),
+				BuildOptionRow(Labels.VisualizerColor,
+					[("theme", "Theme colour"), ("cover", "Cover colour")], Current.VisualizerColor,
+					choice => Update(current => current with { VisualizerColor = choice })),
 				BuildChoiceCardRow(Labels.ProgressBar,
 					[("wave", "Wave"), ("pixels", "Pixels"), ("comet", "Comet"), ("shape", "Song shape"), ("simple", "Simple"), ("hearts", "Hearts")],
 					LyricStyleCatalog.NormalizeStyle(Current.ProgressBar),

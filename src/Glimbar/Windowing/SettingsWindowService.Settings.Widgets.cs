@@ -23,6 +23,7 @@ internal sealed partial class SettingsWindowService
 			panel.Children.Add(CreateWidgetShelfCard(shelf, WidgetTiles.Clock));
 			panel.Children.Add(BuildClockSection());
 			panel.Children.Add(CreateSectionHeading("Widgets"));
+			panel.Children.Add(BuildSettingsSection(BuildDetailLink(Labels.OnlineWidgets, "Online widgets")));
 			panel.Children.Add(shelf.SelectionStatusLabel);
 			panel.Children.Add(shelf.ShelfPanel);
 			foreach (var tile in WidgetListNormalizer.AllTiles)
