@@ -4,9 +4,18 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-29
+
 ### Changed
 
 - CPU temperature now uses optional PawnIO sensor readings instead of Windows thermal zones. Choose **Ask each time** or **Automatic** under Performance monitoring → Hardware monitoring. Off by default; CPU usage and GPU readings need no helper.
+- Performance monitoring samples only the metrics needed by visible views. In Automatic mode, the temperature helper reconnects on demand without another permission prompt.
+- Settings switch to a dropdown when a row of options would overflow. The About card gives the title and description more room at the minimum window width.
+
+### Fixed
+
+- Island banners no longer intercept the mouse when they appear under a stationary pointer or during a drag. Move the pointer over a banner to pause, scroll or click it.
+- The custom Alt+Tab switcher preserves preview proportions across window states and shows its animation reliably when held, even after the desktop has been idle or a game is in the background.
 
 ## [1.4.1] - 2026-12-28
 
