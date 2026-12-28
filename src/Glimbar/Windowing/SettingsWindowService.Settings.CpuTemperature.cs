@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
-using System.Windows.Threading;
 using Glimbar.Platform.Windows;
 using static Glimbar.Platform.Windows.CpuTemperatureStatus;
 
@@ -28,13 +27,16 @@ internal sealed partial class SettingsWindowService
 		controls.Children.Add(install);
 		controls.Children.Add(retry);
 		var row = BuildSettingRow(Labels.CpuTemperature.Title, "", controls, feedback: status);
-		var waiting = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
 		apply = Change;
 		retry.Click += (_, _) => Change(mode);
-		waiting.Tick += (_, _) => Refresh();
 		Window? owner = null;
 		row.IsVisibleChanged += (_, _) =>
 		{
+			if (monitor != null)
+			{
+				if (row.IsVisible) monitor.StatusChanged += StatusChanged;
+				else monitor.StatusChanged -= StatusChanged;
+			}
 			if (owner != null) owner.Activated -= Activated;
 			owner = row.IsVisible ? Window.GetWindow(row) : null;
 			if (owner != null) owner.Activated += Activated;
@@ -44,13 +46,16 @@ internal sealed partial class SettingsWindowService
 		return row;
 
 		void Activated(object? sender, EventArgs args) => Refresh();
+		void StatusChanged() => row.Dispatcher.InvokeAsync(() =>
+		{
+			if (row.IsVisible && !changing) Refresh();
+		});
 
 		void Refresh(CpuTemperatureStatus? result = null)
 		{
 			bool installed = monitor?.DriverInstalled() == true;
 			var state = result ?? monitor?.Status ?? Off;
 			if (!installed && state != Starting) state = MissingDriver;
-			waiting.IsEnabled = row.IsVisible && !changing && state == Starting;
 			controls.IsEnabled = !changing && state != Starting;
 			choices.Visibility = installed || mode != "off" ? Visibility.Visible : Visibility.Collapsed;
 			install.Visibility = installed ? Visibility.Collapsed : Visibility.Visible;
@@ -64,6 +69,7 @@ internal sealed partial class SettingsWindowService
 				NeedsAdmin => "Use a Windows administrator account and approve with the same account.",
 				NeedsSetup => "The helper task is unavailable. Try again to set it up.",
 				NoSensor => "No supported CPU temperature sensor reported a reading.",
+				Failed when monitor?.RetryPending == true => "Helper disconnected. Glimbar will retry when a temperature reading is needed.",
 				Failed => "Couldn't read the CPU temperature. Check PawnIO and try again.",
 				_ => Labels.CpuTemperature.Description
 			};

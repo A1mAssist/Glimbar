@@ -19,12 +19,29 @@ internal sealed class CpuTemperatureMonitor : IDisposable
 	private int _changing;
 
 	internal CpuTemperatureStatus Status => Volatile.Read(ref _changing) != 0 ? Starting : _session?.Status ?? _status;
-	internal float? ReadIfDue() => _session?.ReadIfDue();
+	internal bool RetryPending => _session is { RetryAt: < long.MaxValue };
+	internal event Action? StatusChanged;
+	private void OnStatusChanged() => StatusChanged?.Invoke();
+
+	internal float? ReadIfDue()
+	{
+		if (_shutdown.IsCancellationRequested || Volatile.Read(ref _changing) != 0) return null;
+		var session = _session;
+		if (session == null) return null;
+		// Only a visible temperature read drives recovery. No timer or background elevation.
+		if (session.RetryAt <= TickCount())
+		{
+			_ = ChangeAsync("automatic", "automatic", interactive: false, retry: session);
+			return null;
+		}
+		return session.ReadIfDue();
+	}
 
 	internal Func<bool> DriverInstalled { get; init; } = DetectDriver;
 	internal Func<string, Process> StartElevated { get; init; } = Elevate;
 	internal Action RunInstalledTask { get; init; } = StartTask;
 	internal string? SessionPipeName { get; init; }
+	internal Func<long> TickCount { get; init; } = static () => Environment.TickCount64;
 
 	private static bool DetectDriver()
 	{
@@ -58,15 +75,26 @@ internal sealed class CpuTemperatureMonitor : IDisposable
 	}
 
 	// An automatic launch may run an existing task, never install or repair one without a click.
-	internal Task<(bool Applied, CpuTemperatureStatus Status)> ChangeAsync(string previous, string mode, bool interactive = true)
+	internal Task<(bool Applied, CpuTemperatureStatus Status)> ChangeAsync(string previous, string mode, bool interactive = true) =>
+		ChangeAsync(previous, mode, interactive, retry: null);
+
+	private Task<(bool Applied, CpuTemperatureStatus Status)> ChangeAsync(string previous, string mode, bool interactive, Session? retry)
 	{
 		if (mode is not ("off" or "prompt" or "automatic")) return Task.FromResult((false, Failed));
 		if (Interlocked.Exchange(ref _changing, 1) != 0) return Task.FromResult((false, Starting));
 		return Task.Run(async () =>
 		{
 			bool applied = false;
+			bool taskStarted = false;
 			try
 			{
+				_shutdown.Token.ThrowIfCancellationRequested();
+				if (!interactive) OnStatusChanged();
+				if (retry != null)
+				{
+					if (!ReferenceEquals(_session, retry)) return (false, _status);
+					Disconnect();
+				}
 				if (mode != "off" && !DriverInstalled()) return (false, _status = MissingDriver);
 				_shutdown.Token.ThrowIfCancellationRequested();
 				bool remove = previous == "automatic" && mode != "automatic";
@@ -84,15 +112,23 @@ internal sealed class CpuTemperatureMonitor : IDisposable
 				}
 				using Process? helper = mode == "prompt" ? StartElevated(remove ? "--remove-and-serve" : "--serve") : null;
 				Disconnect();
-				var session = new Session(SessionPipeName ?? PipeName);
+				var session = new Session(this, mode == "automatic", retry?.NextAttempt ?? 0);
 				_session = session;
 				using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
 				timeout.CancelAfter(TimeSpan.FromSeconds(15));
 				timeout.Token.ThrowIfCancellationRequested();
-				if (mode == "automatic") RunInstalledTask();
+				if (mode == "automatic")
+				{
+					RunInstalledTask();
+					taskStarted = true;
+				}
 				await session.ConnectAsync(helper, timeout.Token);
 				_status = session.Status;
 				return (true, session.Status);
+			}
+			catch (OperationCanceledException) when (_shutdown.IsCancellationRequested)
+			{
+				return (false, _status = Off);
 			}
 			catch (Win32Exception error) when (error.NativeErrorCode == 1223)
 			{
@@ -100,14 +136,20 @@ internal sealed class CpuTemperatureMonitor : IDisposable
 			}
 			catch (Exception error)
 			{
-				if (_session?.Status == Starting) Disconnect();
 				PlatformLog.Log($"CPU temperature ({mode}): {error.Message}");
+				if (taskStarted && error is IOException or OperationCanceledException)
+				{
+					_session?.ConnectionLost();
+					return (applied, _status = Failed);
+				}
+				if (_session?.Status == Starting) Disconnect();
 				return (applied, _status = error is UnauthorizedAccessException ? NeedsAdmin : mode == "automatic" ? NeedsSetup : Failed);
 			}
 			finally
 			{
 				if (_shutdown.IsCancellationRequested) Disconnect();
 				Volatile.Write(ref _changing, 0);
+				if (!interactive) OnStatusChanged();
 			}
 		});
 	}
@@ -151,16 +193,36 @@ internal sealed class CpuTemperatureMonitor : IDisposable
 		Disconnect();
 	}
 
-	private sealed class Session(string name) : IDisposable
+	private sealed class Session(CpuTemperatureMonitor owner, bool automatic, int attempt) : IDisposable
 	{
-		private readonly NamedPipeServerStream _pipe = new(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+		private static ReadOnlySpan<int> RetryDelaysMs => [0, 2_000, 10_000, 60_000];
+		private readonly NamedPipeServerStream _pipe = new(owner.SessionPipeName ?? PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
 			PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 		private readonly byte[] _reply = new byte[ReplySize];
-		private sealed record Reading(CpuTemperatureStatus Status, float? Value, long SampledAt);
+		private sealed record Reading(CpuTemperatureStatus Status, float? Value, long SampledAt, long RetryAt = long.MaxValue);
 		private volatile Reading _last = new(Starting, null, 0);
 		private Task _pending = Task.CompletedTask;
 
 		internal CpuTemperatureStatus Status => _last.Status;
+		internal long RetryAt => _last.RetryAt;
+		internal int NextAttempt => attempt + 1;
+
+		private void Publish(Reading reading)
+		{
+			var previous = _last.Status;
+			_last = reading;
+			if (previous != reading.Status && ReferenceEquals(owner._session, this) && Volatile.Read(ref owner._changing) == 0)
+				owner.OnStatusChanged();
+		}
+
+		internal void ConnectionLost()
+		{
+			_pipe.Dispose();
+			// A helper without a supported sensor can intentionally exit after its first reply.
+			if (Status == NoSensor) return;
+			long retryAt = automatic && attempt < RetryDelaysMs.Length ? owner.TickCount() + RetryDelaysMs[attempt] : long.MaxValue;
+			Publish(new(Failed, null, 0, retryAt));
+		}
 
 		internal async Task ConnectAsync(Process? process, CancellationToken token)
 		{
@@ -182,10 +244,18 @@ internal sealed class CpuTemperatureMonitor : IDisposable
 		internal float? ReadIfDue()
 		{
 			var reading = _last;
-			if (reading.Status is not (Ready or NoSensor) || !_pipe.IsConnected) return null;
-			long age = Environment.TickCount64 - reading.SampledAt;
+			if (reading.Status is not (Ready or NoSensor)) return null;
+			if (!_pipe.IsConnected)
+			{
+				if (reading.Status == Ready && _pending.IsCompleted) ConnectionLost();
+				return null;
+			}
+			long age = owner.TickCount() - reading.SampledAt;
 			if (_pending.IsCompleted && age >= 900)
+			{
 				_pending = RefreshAsync();
+				if (_pending.IsCompleted) return _last.Value;
+			}
 			return age < 3000 ? reading.Value : null;
 		}
 
@@ -196,11 +266,12 @@ internal sealed class CpuTemperatureMonitor : IDisposable
 				using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
 				await _pipe.WriteAsync(new byte[] { Read }, timeout.Token);
 				await ReceiveAsync(timeout.Token);
+				// A handshake alone doesn't prove a restarting helper can stay up.
+				if (Status == Ready) attempt = 0;
 			}
 			catch (Exception error)
 			{
-				_last = new(Failed, null, 0);
-				_pipe.Dispose();
+				ConnectionLost();
 				PlatformLog.Log("CPU temperature: " + error.Message);
 			}
 		}
@@ -209,7 +280,7 @@ internal sealed class CpuTemperatureMonitor : IDisposable
 		{
 			await _pipe.ReadExactlyAsync(_reply, token);
 			var status = Decode(_reply, out float? value);
-			_last = new(status, value, Environment.TickCount64);
+			Publish(new(status, value, owner.TickCount()));
 		}
 
 		public void Dispose() => _pipe.Dispose();

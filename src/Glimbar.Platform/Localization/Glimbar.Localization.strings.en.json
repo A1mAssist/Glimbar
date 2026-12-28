@@ -882,6 +882,7 @@
   "Install PawnIO…": "Install PawnIO…",
   "Install the official PawnIO driver, then return here to enable temperature readings.": "Install the official PawnIO driver, then return here to enable temperature readings.",
   "Connected to PawnIO.": "Connected to PawnIO.",
+  "Helper disconnected. Glimbar will retry when a temperature reading is needed.": "Helper disconnected. Glimbar will retry when a temperature reading is needed.",
   "Permission canceled. Your setting hasn't changed.": "Permission canceled. Your setting hasn't changed.",
   "Use a Windows administrator account and approve with the same account.": "Use a Windows administrator account and approve with the same account.",
   "The helper task is unavailable. Try again to set it up.": "The helper task is unavailable. Try again to set it up.",

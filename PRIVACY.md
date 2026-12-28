@@ -77,7 +77,7 @@ The settings page offers Claude Code, Codex, Antigravity, Gemini CLI, GitHub Cop
 
 ## Diagnostics and sharing
 
-**CPU temperature** is off by default. The optional helper reads CPU sensors locally through [PawnIO](https://pawnio.eu/), installed separately. Only the helper requests administrator access. Choose **Ask each time** for a prompt at each launch, or **Automatic** to authorize a per-user Windows task and a protected copy of the helper in Program Files. The task runs only when Glimbar starts, including at sign-in. Switching away from Automatic removes the task and its copy after confirmation. The driver stays installed. Readings stay on this PC.
+**CPU temperature** is off by default. The optional helper reads CPU sensors locally through [PawnIO](https://pawnio.eu/), installed separately. Only the helper requests administrator access. Choose **Ask each time** for a prompt at each launch, or **Automatic** to authorize a per-user Windows task and a protected copy of the helper in Program Files. Glimbar runs the task at startup, including at sign-in. If the helper disconnects, Glimbar can run the same task again when a temperature reading is needed. It never reinstalls the task without confirmation. Switching away from Automatic removes the task and its copy after confirmation. The driver stays installed. Readings stay on this PC.
 
 **Performance diagnostics** keeps up to 600 recent island frame timings in memory while enabled. Turning it off clears the samples. Export writes a JSON file to the desktop with timing statistics and slow-frame breakdowns, not screen contents, window titles, pointer coordinates or logs.
 

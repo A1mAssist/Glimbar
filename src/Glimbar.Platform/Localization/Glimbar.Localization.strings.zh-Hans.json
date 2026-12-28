@@ -686,6 +686,7 @@
   "Install PawnIO…": "安装 PawnIO…",
   "Install the official PawnIO driver, then return here to enable temperature readings.": "请先从官网安装 PawnIO 驱动，再回到这里开启温度监测。",
   "Connected to PawnIO.": "已连接 PawnIO。",
+  "Helper disconnected. Glimbar will retry when a temperature reading is needed.": "温度助手已断开。需要显示温度时，Glimbar 会自动重连。",
   "Permission canceled. Your setting hasn't changed.": "已取消授权，设置未更改。",
   "Use a Windows administrator account and approve with the same account.": "请使用 Windows 管理员账户登录，并用同一账户授权。",
   "The helper task is unavailable. Try again to set it up.": "温度助手的计划任务不可用。点击「重试」重新设置。",

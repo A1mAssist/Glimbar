@@ -94,13 +94,139 @@ public sealed class CpuTemperatureTests
 	}
 
 	[Fact]
+	public async Task AutomaticRecoveryWaitsForDemandAndSharesOneReconnection()
+	{
+		using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+		var token = deadline.Token;
+		string name = Guid.NewGuid().ToString("N");
+		using var first = Client(name);
+		using var second = Client(name);
+		int starts = 0, prompts = 0;
+		long now = 0;
+		using var monitor = new CpuTemperatureMonitor
+		{
+			SessionPipeName = name, DriverInstalled = () => true, TickCount = () => now,
+			RunInstalledTask = () => (Interlocked.Increment(ref starts) == 1 ? first : second).Connect(2000),
+			StartElevated = _ => { prompts++; throw new Win32Exception(1223); }
+		};
+		var recovered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		monitor.StatusChanged += () =>
+		{
+			if (starts == 2 && monitor.Status == Ready) recovered.TrySetResult();
+		};
+		monitor.Start("automatic");
+		while (!first.IsConnected) await Task.Delay(10, token);
+		await first.WriteAsync(Temperature(52), token);
+		while (monitor.Status == Starting) await Task.Delay(10, token);
+		Assert.Equal(52f, monitor.ReadIfDue());
+		first.Dispose();
+		now += 1000;
+		monitor.ReadIfDue();
+		while (monitor.Status == Ready) await Task.Delay(10, token);
+		Assert.Equal(Failed, monitor.Status);
+		Assert.True(monitor.RetryPending);
+		now += 120_000;
+		Assert.Equal(1, starts);
+		Assert.Null(monitor.ReadIfDue());
+		while (!second.IsConnected) await Task.Delay(10, token);
+		for (int i = 0; i < 20; i++) Assert.Null(monitor.ReadIfDue());
+		await second.WriteAsync(Temperature(63), token);
+		await recovered.Task.WaitAsync(token);
+		Assert.False(monitor.RetryPending);
+		Assert.Equal(63f, monitor.ReadIfDue());
+		Assert.Equal(2, starts);
+		Assert.Equal(0, prompts);
+	}
+
+	[Fact]
+	public async Task RepeatedBrokenHandshakesBackOffAndStopWithoutRepairOrElevation()
+	{
+		using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+		string name = Guid.NewGuid().ToString("N");
+		long now = 0;
+		int starts = 0, prompts = 0;
+		using var monitor = new CpuTemperatureMonitor
+		{
+			SessionPipeName = name, DriverInstalled = () => true, TickCount = () => now,
+			StartElevated = _ => { prompts++; throw new Win32Exception(1223); },
+			RunInstalledTask = () => starts++
+		};
+		async Task BreakHandshake()
+		{
+			using (var client = Client(name))
+			{
+				await client.ConnectAsync(deadline.Token);
+				client.WriteByte((byte)Ready);
+				client.WaitForPipeDrain(); // Close after the server consumes the first byte.
+			}
+			while (monitor.Status == Starting) await Task.Delay(10, deadline.Token);
+		}
+		monitor.Start("automatic");
+		await BreakHandshake();
+		foreach (int delay in new[] { 0, 2000, 10000, 60000 })
+		{
+			Assert.Equal(Failed, monitor.Status);
+			int before = starts;
+			if (delay != 0)
+			{
+				now += delay - 1;
+				Assert.Null(monitor.ReadIfDue());
+				Assert.Equal(Failed, monitor.Status);
+				now++;
+			}
+			Assert.Null(monitor.ReadIfDue());
+			await BreakHandshake();
+			Assert.Equal(before + 1, starts);
+		}
+		now += 600_000;
+		Assert.Null(monitor.ReadIfDue());
+		Assert.Equal(Failed, monitor.Status);
+		Assert.Equal(5, starts);
+		Assert.False(monitor.RetryPending);
+		Assert.Equal(0, prompts);
+	}
+
+	[Fact]
+	public async Task AskEachTimeNeverRestartsOnPipeLoss()
+	{
+		using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+		string name = Guid.NewGuid().ToString("N");
+		using var helper = Client(name);
+		int prompts = 0, starts = 0;
+		long now = 0;
+		using var monitor = new CpuTemperatureMonitor
+		{
+			SessionPipeName = name, DriverInstalled = () => true, TickCount = () => now,
+			StartElevated = _ => { prompts++; return System.Diagnostics.Process.GetCurrentProcess(); },
+			RunInstalledTask = () => starts++
+		};
+		var startup = monitor.ChangeAsync("prompt", "prompt", interactive: false);
+		await helper.ConnectAsync(deadline.Token);
+		await helper.WriteAsync(Temperature(55), deadline.Token);
+		Assert.Equal((true, Ready), await startup.WaitAsync(deadline.Token));
+		helper.Dispose();
+		now += 1000;
+		monitor.ReadIfDue();
+		while (monitor.Status == Ready) await Task.Delay(10, deadline.Token);
+		now += 600_000;
+		Assert.Null(monitor.ReadIfDue());
+		Assert.Equal(Failed, monitor.Status);
+		Assert.Equal(1, prompts);
+		Assert.Equal(0, starts);
+	}
+
+	private static NamedPipeClientStream Client(string name) => new(".", name, PipeDirection.InOut,
+		PipeOptions.Asynchronous, TokenImpersonationLevel.Anonymous);
+
+	private static byte[] Temperature(float value) => [(byte)Ready, .. BitConverter.GetBytes(value)];
+
+	[Fact]
 	public async Task SessionAcceptsOnlySensorReadingsAndDisconnectsOnShutdown()
 	{
 		using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(6));
 		var token = deadline.Token;
 		var pipeName = Guid.NewGuid().ToString("N");
-		using var helper = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous,
-			TokenImpersonationLevel.Anonymous);
+		using var helper = Client(pipeName);
 		using var monitor = new CpuTemperatureMonitor
 		{
 			SessionPipeName = pipeName,
@@ -109,9 +235,8 @@ public sealed class CpuTemperatureTests
 			StartElevated = _ => throw new Win32Exception(1223)
 		};
 		var connection = monitor.ChangeAsync("automatic", "automatic", interactive: false);
-		byte[] reply = [(byte)Ready, .. BitConverter.GetBytes(62f)];
 		while (!helper.IsConnected) await Task.Delay(10, token);
-		await helper.WriteAsync(reply, token);
+		await helper.WriteAsync(Temperature(62), token);
 		Assert.Equal((true, Ready), await connection.WaitAsync(token));
 		Assert.Equal(62f, monitor.ReadIfDue());
 		Assert.Equal((false, Canceled), await monitor.ChangeAsync("automatic", "off"));
