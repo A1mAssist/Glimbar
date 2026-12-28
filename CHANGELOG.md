@@ -4,6 +4,21 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-28
+
+### Added
+
+- Choose Glimbar or Windows panels for the taskbar status area. Set how many tray icons stay in the menu bar and choose original colours or matching monochrome icons.
+- Open quick actions or Wi-Fi on demand in Control Center. Dismiss individual or all visible notifications from the bell panel.
+- Choose separately whether island notification banners appear in games.
+
+### Fixed
+
+- Hide duplicate island banners from the foreground chat app without removing them from notification history. Hide notification screen routing on single-display setups.
+- Keep the performance strip visible in borderless fullscreen games and allow it to appear in exclusive fullscreen when Windows and the game permit overlays.
+- Drop tray icons where the mouse button is released and make rapid taskbar clicks more reliable. Volume keys no longer change DDC/CI monitor brightness.
+- Open glass panels without waiting on a slow backdrop and preserve enclosed highlights in monochrome tray icons on dark glass.
+
 ## [1.4.0] - 2026-12-27
 
 ### Added
