@@ -15,6 +15,7 @@ internal sealed partial class IslandWindow
 	private readonly CursorConfinementHistory _cursorConfinement = new();
 	private readonly CardLogWindow _cardLog = new();
 	private bool _pointerOnSurface;
+	private (int X, int Y)? _lastPointerPosition;
 	private bool _screenshotSessionActive;
 
 	public bool IsHeldOpen => _hover.IsHeldOpen;
@@ -82,8 +83,16 @@ internal sealed partial class IslandWindow
 		bool interactivePet = !IsOpen && PanelController.Mode == IslandMode.Idle && IsPointerOverPet;
 		bool interactiveCompanion = !IsOpen && PanelController.Mode == IslandMode.Compact
 			&& PanelController.CompanionActivity != IslandActivity.None && Renderer.CompanionPointer != null;
-		bool interactiveNotice = HudNotification != null && (IsPointerOverNotification || !(_fullscreenHudOnly || IsFullscreenOrGame));
-		Overlay.SetClickThrough(IsHidden || IsSnapSuppressed || (!IsOpen && !interactivePet && !interactiveCompanion && !interactiveNotice));
+		bool interactive = HudNotification != null ? IsPointerOverNotification : IsOpen || interactivePet || interactiveCompanion;
+		Overlay.SetClickThrough(IsHidden || IsSnapSuppressed || !interactive);
+	}
+
+	private void ResetPointerTracking()
+	{
+		_pointerOnSurface = false;
+		_lastPointerPosition = null;
+		IsPointerOverNotification = false;
+		if (_pressedHit.Kind == IslandHit.Notification) CancelPress();
 	}
 
 	private void UpdatePetHover(double now, bool hovered, float pointX, float pointY)
@@ -138,11 +147,10 @@ internal sealed partial class IslandWindow
 	public bool UpdatePointer(double now, out bool nearby, bool cursorValid, PixelPoint cursor, bool leftDown, bool cursorVisible, bool windowDragged)
 	{
 		nearby = false;
-		IsPointerOverNotification = false;
 		CheckLongPress();
 		if (!cursorValid)
 		{
-			_pointerOnSurface = false;
+			ResetPointerTracking();
 			UpdatePetHover(now, false, 0f, 0f);
 			PetSession?.FollowPointer(now, null);
 			UpdateExpandedPointer(null);
@@ -155,8 +163,14 @@ internal sealed partial class IslandWindow
 		int clientY = cursor.Y - _topPx;
 		var point = new SKPoint(clientX / Scale, clientY / Scale);
 		IslandHit pointerHit = Renderer.HitTest(point.X, point.Y).Kind;
-		IsPointerOverNotification = HudNotification != null && pointerHit == IslandHit.Notification
-			&& cursorVisible && (_pressActive || !windowDragged) && !_screenshotSessionActive;
+		// A banner can expand under a stationary pointer. Only screen-space movement counts as entry.
+		var position = (cursor.X, cursor.Y);
+		bool moved = _lastPointerPosition is { } previous && previous != position;
+		bool available = cursorVisible && !_screenshotSessionActive
+			&& (_pressedHit.Kind == IslandHit.Notification || (!leftDown && !windowDragged));
+		_lastPointerPosition = available ? position : null;
+		IsPointerOverNotification = HudNotification != null && pointerHit == IslandHit.Notification && available
+			&& (IsPointerOverNotification || moved);
 		if (_fullscreenHudOnly)
 		{
 			// A visible cursor can interact with the banner, never the game surface behind it.

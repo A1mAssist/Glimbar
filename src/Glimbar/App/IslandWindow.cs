@@ -86,6 +86,7 @@ internal sealed partial class IslandWindow : IDisposable
 		ForegroundWatcher = new ForegroundWindowWatcher(primaryEvents);
 		_hover.OpenRequested += ApplyOpenState;
 		Overlay.QuitOnDestroy = IsPrimary;
+		BindPointerEvents();
 	}
 
 	public void Initialize(AppSettings settings)
@@ -97,7 +98,6 @@ internal sealed partial class IslandWindow : IDisposable
 		_windowControls.Attach(Overlay.Handle, () => Overlay.PostWakeMessage());
 		ForegroundWatcher.TopmostOrderChanged += _windowControls.RequestScan;
 		ForegroundWatcher.TopmostOrderChanged += RequestTopmostCheck;
-		BindPointerEvents();
 		CompositionRenderer.Initialize(Overlay.Handle, _widthPx, _heightPx);
 		RefreshRate = Win32NativeApi.GetWindowRefreshRate(Overlay.Handle);
 		ForegroundWatcher.OcclusionChanged += occlusion =>
@@ -139,8 +139,6 @@ internal sealed partial class IslandWindow : IDisposable
 		if (hidden)
 		{
 			_hover.Cancel("the island was hidden");
-			_pointerOnSurface = false;
-			Overlay.SetClickThrough(true);
 			PanelController.SnapPresence(_snapSuppressed ? 0f : 1f);
 			ApplyPendingBounds();
 			HideOverlay();
@@ -162,7 +160,7 @@ internal sealed partial class IslandWindow : IDisposable
 		if (hudOnly)
 		{
 			_hover.Cancel("a full-screen game is covering the island");
-			_pointerOnSurface = false;
+			ResetPointerTracking();
 			Overlay.SetClickThrough(true);
 			if (_hiddenByPlacement)
 				PanelController.SnapToTargets();
@@ -180,7 +178,7 @@ internal sealed partial class IslandWindow : IDisposable
 		if (suppressed)
 		{
 			_hover.Cancel("Windows' snap overlay came over it");
-			_pointerOnSurface = false;
+			ResetPointerTracking();
 			Overlay.SetClickThrough(true);
 			PanelController.SetSnapOccluded(true);
 			if (_hiddenByPlacement || !_overlayShown)
@@ -244,6 +242,8 @@ internal sealed partial class IslandWindow : IDisposable
 
 	private void HideOverlay()
 	{
+		ResetPointerTracking();
+		Overlay.SetClickThrough(true);
 		Renderer.SyncCompanionWhileHidden(PanelController);
 		IsHidden = true;
 		if (_overlayShown)

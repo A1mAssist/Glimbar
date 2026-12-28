@@ -11,6 +11,7 @@ using Glimbar.Platform.Interop;
 using Glimbar.Rendering;
 using Glimbar.Scene;
 using Glimbar.Services.Integrations;
+using Glimbar.Windowing;
 using SkiaSharp;
 using Xunit;
 
@@ -31,13 +32,14 @@ public sealed class NotificationBannerTests : IDisposable
 		var redraw = new RedrawRequest();
 		_hud = new HudCoordinator(_store, clock, action => action());
 		_notices = new NotificationCoordinator(_store, clock, metrics.HudSeconds, metrics.NotificationSeconds, [_window], _hud);
-		// No native windows or system services: only the display's redraw signal is needed.
+		// Only the display's redraw signal is needed.
 		_display = new DisplayCoordinator(_store, [_window], clock, metrics, null!, null!, null!, null!, null!, null!, null!, null!,
 			_notices, _hud, null!, null!, null!, null!, null!, null!, null!, null!, null!);
 		_display.AttachCollaborators(redraw, null!, null!, null!);
 		_hud.AttachCollaborators(_display, redraw);
 		_notices.AttachCollaborators(_display, null!, null!, null!);
 		_window.Renderer.Theme = ThemePalette.Resolve("black", "blue");
+		Point(0, 240); // The frame loop samples the pointer before delivering a banner.
 	}
 
 	public void Dispose()
@@ -55,7 +57,7 @@ public sealed class NotificationBannerTests : IDisposable
 		var panel = _window.PanelController;
 		panel.SnapToTargets();
 		using var surface = SKSurface.Create(new SKImageInfo(500, 120));
-		// A window without an HWND has a zero-width stage centered on the origin.
+		// Before placement the zero-width stage is centered on the origin.
 		surface.Canvas.Translate(250, 0);
 		var hud = new HudContent(_hud.Kind, default, default, default, default, notices.Current,
 			stackIndex: notices.Index, stackCount: notices.Count) { Suppressed = !_notices.CanPresentOn(_window, _hud.Kind) };
@@ -63,10 +65,73 @@ public sealed class NotificationBannerTests : IDisposable
 			PanelContent.Empty, DateTimeOffset.UnixEpoch, now);
 	}
 
-	private void Point(double now, int x = 0, bool visible = true)
+	private void Point(double now, int x = 0, bool visible = true, bool leftDown = false, bool windowDragged = false)
 	{
-		_window.UpdatePointer(now, out _, true, new PixelPoint { X = x, Y = 20 }, false, visible, false);
+		_window.UpdatePointer(now, out _, true, new PixelPoint { X = x, Y = 20 }, leftDown, visible, windowDragged);
 		_notices.ProcessHudQueue(now);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void BannerUnderAStationaryPointerPassesThroughUntilThePointerMoves(bool alreadyOpen)
+	{
+		var overlay = _window.Overlay;
+		overlay.QuitOnDestroy = false;
+		overlay.Create(-30000, -30000, 500, 120);
+		bool PassesThrough() => (Win32NativeApi.GetWindowLongPtr(overlay.Handle, -20) & 0x20) != 0;
+		_window.SetOpen(alreadyOpen);
+		Point(0);
+		int clicks = 0;
+		_notices.Show("Chat", "Message", () => clicks++);
+		_notices.ProcessHudQueue(0);
+		Draw(0);
+		Assert.NotEqual(overlay.Handle, Win32NativeApi.GetForegroundWindow());
+		Assert.True(PassesThrough());
+		Point(0.2);
+		Assert.True(PassesThrough());
+		Assert.False(_window.HitTestClient(0, 20));
+		Assert.False(_hud.NotificationPaused);
+
+		Point(0.3, 10);
+		Assert.False(PassesThrough());
+		Assert.True(_hud.NotificationPaused);
+		Point(0.4, 240);
+		Assert.True(PassesThrough());
+		Point(0.5);
+		_window.UpdatePointer(0.51, out _, false, default, false, false, false);
+		Assert.True(PassesThrough());
+		Point(0.52);
+		Assert.True(PassesThrough());
+		Point(0.53, 1);
+		_window.HitClicked += (window, hit, _, _) =>
+		{
+			if (hit.Kind == IslandHit.Notification) _notices.ActivateHudNotice(window);
+		};
+		// WM_MOUSEACTIVATE must deliver the click without activating the overlay (MA_NOACTIVATE).
+		Assert.Equal((nint)3, Win32NativeApi.SendMessage(overlay.Handle, 0x21, overlay.Handle, (0x201 << 16) | 1));
+		Win32NativeApi.SendMessage(overlay.Handle, 0x201, 1, 20 << 16);
+		Point(0.6, leftDown: true);
+		Assert.False(PassesThrough());
+		Assert.Equal(0, clicks);
+		Win32NativeApi.SendMessage(overlay.Handle, 0x202, 0, 20 << 16);
+		Assert.Equal(1, clicks);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void DragStartedElsewhereDoesNotEngageTheBanner(bool windowDragged)
+	{
+		_notices.Show("Chat", "Message");
+		_notices.ProcessHudQueue(0);
+		Draw(0);
+		Point(0.1, leftDown: true, windowDragged: windowDragged);
+		Assert.False(_hud.NotificationPaused);
+		Point(0.2);
+		Assert.False(_window.HitTestClient(0, 20));
+		Point(0.3, 5);
+		Assert.True(_window.HitTestClient(5, 20));
 	}
 
 	[Theory]
@@ -112,6 +177,7 @@ public sealed class NotificationBannerTests : IDisposable
 		_notices.Show("Chat", "Message");
 		_notices.ProcessHudQueue(0);
 		Draw(0);
+		Point(0.05);
 		Assert.True(_window.HitTestClient(0, 20));
 		_window.IsGame = true;
 		Draw(0.1);
@@ -129,9 +195,9 @@ public sealed class NotificationBannerTests : IDisposable
 		_notices.ProcessHudQueue(0);
 		Assert.Equal(duration, _hud.VisibleUntil);
 		Draw(0);
+		Point(enter);
 		Assert.True(_window.HitTestClient(0, 20));
 		Assert.False(_window.HitTestClient(240, 20));
-		Point(enter);
 		Point(120);
 		Assert.True(_hud.NotificationPaused);
 		Assert.False(_window.IsOpen);
@@ -225,12 +291,16 @@ public sealed class NotificationBannerTests : IDisposable
 		Assert.Equal("Two", _notices.CurrentHudNotification!.Body);
 		Assert.Equal(2.5, _hud.Remaining(11.9));
 		Draw(11.9);
+		Point(12);
 		_notices.HandleHudWheel(-120);
 		Assert.Equal("One", _notices.CurrentHudNotification!.Body);
 		_notices.ActivateHudNotice(_window); // The old hit must not activate the newly selected item.
 		Assert.Equal(0, clicked);
+		_window.UpdateHud(true, _hud.Kind, _notices.CurrentHudNotification);
+		Assert.True(_window.IsPointerOverNotification);
 		_notices.Swipe(-1);
 		Assert.Equal("Two", _notices.CurrentHudNotification!.Body);
+		_window.UpdateHud(true, _hud.Kind, _notices.CurrentHudNotification);
 		_notices.ActivateHudNotice(_window);
 		Assert.Equal(2, clicked);
 	}
@@ -245,6 +315,8 @@ public sealed class NotificationBannerTests : IDisposable
 		Point(0.5, visible: false);
 		Assert.False(_hud.NotificationPaused);
 		Point(1);
+		Assert.False(_hud.NotificationPaused);
+		Point(1.1, 5);
 		Assert.True(_hud.NotificationPaused);
 		Assert.False(_window.IsOpen);
 		_window.SetFullscreenHudOnly(false);

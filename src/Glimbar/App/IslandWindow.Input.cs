@@ -41,6 +41,7 @@ internal sealed partial class IslandWindow
 	private void BindPointerEvents()
 	{
 		Overlay.HitTest = HitTestClient;
+		Overlay.KeepForegroundOnClick = () => HudNotification != null;
 		Overlay.ShouldShowHandCursor = ShouldShowHandCursor;
 		Overlay.LeftButtonChanged += OnLeftButtonChanged;
 		Overlay.MouseCaptureLost += () =>
@@ -83,14 +84,15 @@ internal sealed partial class IslandWindow
 		// A retracted or scrolled notice must not transfer a held click to its replacement.
 		if (_pressedHit.Kind == IslandHit.Notification) CancelPress();
 		HudNotification = next;
-		IsPointerOverNotification = false;
+		// Scrolling an already engaged stack keeps the pointer over the banner.
+		if (next == null) IsPointerOverNotification = false;
 		SyncPointerInteractivity();
 		NeedsRedraw = true;
 	}
 
 	private bool ShouldShowHandCursor(int x, int y)
 	{
-		IslandHit hit = Renderer.HitTest(x / Scale, y / Scale).Kind;
+		IslandHit hit = GetClientHit(x, y).Kind;
 		if (HudNotification != null) return hit == IslandHit.Notification;
 		if (IsOpen && PanelController.Mode == IslandMode.Expanded)
 			return hit is not (IslandHit.None or IslandHit.Body);
@@ -104,7 +106,7 @@ internal sealed partial class IslandWindow
 	{
 		Hit hit = Renderer.HitTest(x / Scale, y / Scale);
 		if (HudNotification != null || hit.Kind == IslandHit.Notification)
-			return HudNotification != null && hit.Kind == IslandHit.Notification ? hit : Hit.None;
+			return IsPointerOverNotification && hit.Kind == IslandHit.Notification ? hit : Hit.None;
 		if (!IsOpen && PanelController.Mode == IslandMode.Idle)
 			return hit.Kind == IslandHit.Pet ? hit : Hit.None;
 		// The resting pill stays click-through; only its companion is a click target.
