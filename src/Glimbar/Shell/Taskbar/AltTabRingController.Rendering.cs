@@ -33,6 +33,7 @@ internal sealed partial class AltTabRingController
 	private long _nextRecoveryTick;
 	private int _recoveryFailures;
 	private readonly List<(float Width, float Height)> _cardSizes = new(16);
+	private IReadOnlyList<SwitcherCard> _drawnCards = [];
 	private readonly Dictionary<nint, CachedIconBitmap> _framePictures = new();
 	private readonly (float X, float Y, float U, float V)[] _shadowVertices = new (float, float, float, float)[16];
 	private readonly SKPoint[] _shadowPositions = new SKPoint[16];
@@ -58,7 +59,6 @@ internal sealed partial class AltTabRingController
 		_picturesChanged = false;
 		try
 		{
-			UpdateLiveThumbnail();
 			_renderer.RenderFrame(DrawRingCards, null);
 			if (_renderer.LastFrameSkipped)
 			{
@@ -107,26 +107,51 @@ internal sealed partial class AltTabRingController
 		}
 	}
 
-	private void DrawRingCards(SKCanvas canvas)
+	internal static (float Width, float Height) FitCardSize(RingWindow window, int sourceWidth, int sourceHeight)
 	{
-		float width = _monitorBounds.Width;
-		float height = _monitorBounds.Height;
-		canvas.Clear(SKColors.Black.WithAlpha((byte)(255f * BackdropOpacity * _opacity)));
-		_cardSizes.Clear();
-		for (int index = 0; index < _windows.Count; index++)
-		{
-			RingWindow window = _windows[index];
-			_cardSizes.Add((window.Width, window.Height));
-		}
-		IReadOnlyList<SwitcherCard> cards = SwitcherLayout.BuildCards(SwitcherStyle, _cardSizes, _animatedIndex, width, height);
+		// Window placement limits the size, but only the pixels tell us the aspect before projection.
+		var bounds = SKRectI.Create((int)window.Width, (int)window.Height);
+		var fit = MonitorWorkAreaQuery.FitSource(bounds, sourceWidth, sourceHeight);
+		return (fit.Width, fit.Height);
+	}
+
+	private IReadOnlyList<SwitcherCard> BuildCards() => SwitcherLayout.BuildCards(
+		SwitcherStyle, _cardSizes, _animatedIndex, _monitorBounds.Width, _monitorBounds.Height);
+
+	private IReadOnlyList<SwitcherCard> PrepareFrameCards()
+	{
+		int selected = GetSelectedIndex();
+		bool live = _selecting && _windows.Count > 0 && MathF.Abs(_targetIndex - _animatedIndex) < 0.001f
+			&& SwitcherStyle != SwitcherLayout.FlipStyleName;
 		using (_cacheLock.EnterScope())
 		{
+			if (live && _blankThumbnails.Contains(_windows[selected].Handle)) live = false;
 			_framePictures.Clear();
 			foreach ((nint handle, CachedIconBitmap picture) in _pictures)
 			{
 				_framePictures[handle] = picture;
 			}
 		}
+		_cardSizes.Clear();
+		foreach (var window in _windows)
+		{
+			if (_framePictures.TryGetValue(window.Handle, out var picture))
+				_cardSizes.Add(FitCardSize(window, picture.OriginalImage.Width, picture.OriginalImage.Height));
+			else
+				_cardSizes.Add((window.Width, window.Height));
+		}
+		if (live && TryLayoutLiveThumbnail(selected) is { } cards) return cards;
+		if (_liveThumbnail.IsRegistered()) _liveThumbnail.ReleaseThumbnail();
+		_liveThumbnailActive = false;
+		return BuildCards();
+	}
+
+	private void DrawRingCards(SKCanvas canvas)
+	{
+		float width = _monitorBounds.Width;
+		float height = _monitorBounds.Height;
+		canvas.Clear(SKColors.Black.WithAlpha((byte)(255f * BackdropOpacity * _opacity)));
+		var cards = PrepareFrameCards();
 		_shadowPaint.Shader = _shadowShader ??= CreateShadowShader();
 		foreach (SwitcherCard card in cards)
 		{
@@ -166,6 +191,7 @@ internal sealed partial class AltTabRingController
 			}
 		}
 		DrawSelectedTitle(canvas, width, height);
+		_drawnCards = cards;
 	}
 
 	private static SKShader CreateShadowShader()
@@ -254,30 +280,38 @@ internal sealed partial class AltTabRingController
 
 	private void DrawCardPicture(SKCanvas canvas, SKImage image, SwitcherCard card, float alpha)
 	{
-		ProjectiveTransform transform = ProjectiveTransform.FromQuad(image.Width, image.Height, card.Corners);
+		var (width, height) = _cardSizes[card.Index];
+		var frame = SKRect.Create(width, height);
+		ProjectiveTransform transform = ProjectiveTransform.FromQuad(width, height, card.Corners);
 		SKMatrix matrix = new SKMatrix(transform.ScaleX, transform.SkewX, transform.TransX, transform.SkewY, transform.ScaleY, transform.TransY, transform.Persp0, transform.Persp1, transform.Persp2);
 		canvas.Save();
 		canvas.Concat(in matrix);
-		float radius = 12f * (float)image.Width / MathF.Max(1f, card.Corners[1].X - card.Corners[0].X) * _dpiScale;
+		float radius = 12f * width / MathF.Max(1f, card.Corners[1].X - card.Corners[0].X) * _dpiScale;
 		if (!DisableClipping)
 		{
-			_pictureClip.SetRect(SKRect.Create(image.Width, image.Height), radius, radius);
+			_pictureClip.SetRect(frame, radius, radius);
 			canvas.ClipRoundRect(_pictureClip, SKClipOperation.Intersect, antialias: true);
 		}
 		_picturePaint.Color = SKColors.White.WithAlpha((byte)(255f * alpha));
 		bool downsample = CardGeometry.ComputeCardWidth(card.Corners) < (float)image.Width * 0.5f;
-		canvas.DrawImage(image, 0f, 0f, new SKSamplingOptions(SKFilterMode.Linear, downsample ? SKMipmapMode.Linear : SKMipmapMode.None), _picturePaint);
+		// A stale snapshot can still be underneath a differently shaped live thumbnail.
+		var destination = frame.AspectFit(new SKSize(image.Width, image.Height));
+		canvas.DrawImage(image, destination, new SKSamplingOptions(SKFilterMode.Linear, downsample ? SKMipmapMode.Linear : SKMipmapMode.None), _picturePaint);
 		canvas.Restore();
 	}
 
 	private void DrawPlaceholderCard(SKCanvas canvas, RingWindow window, SwitcherCard card, float alpha)
 	{
-		ProjectiveTransform transform = ProjectiveTransform.FromQuad(800f, 500f, card.Corners);
+		var (width, height) = _cardSizes[card.Index];
+		float scale = MathF.Max(800f / width, 500f / height);
+		var frame = SKRect.Create(width * scale, height * scale);
+		ProjectiveTransform transform = ProjectiveTransform.FromQuad(frame.Width, frame.Height, card.Corners);
 		SKMatrix matrix = new SKMatrix(transform.ScaleX, transform.SkewX, transform.TransX, transform.SkewY, transform.ScaleY, transform.TransY, transform.Persp0, transform.Persp1, transform.Persp2);
 		canvas.Save();
 		canvas.Concat(in matrix);
 		_placeholderBackgroundPaint.Color = new SKColor(38, 38, 43).WithAlpha((byte)(255f * alpha));
-		canvas.DrawRoundRect(SKRect.Create(800f, 500f), 22f, 22f, _placeholderBackgroundPaint);
+		canvas.DrawRoundRect(frame, 22f, 22f, _placeholderBackgroundPaint);
+		canvas.Translate(frame.MidX - 400f, frame.MidY - 250f);
 		SKImage? icon = null;
 		string? program = window.Program;
 		if (program != null)

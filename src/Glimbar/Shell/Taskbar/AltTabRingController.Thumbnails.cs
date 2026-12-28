@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Glimbar.App;
@@ -17,100 +16,55 @@ internal sealed partial class AltTabRingController
 	private volatile bool _liveThumbnailActive;
 	private nint _liveThumbnailSource;
 	private readonly HashSet<nint> _blankThumbnails;
-	private const ulong NoRedirectionBitmapStyle = 0x200000;
 	private const int ThumbnailProbeMilliseconds = 150;
 
-	private void UpdateLiveThumbnail()
+	private IReadOnlyList<SwitcherCard>? TryLayoutLiveThumbnail(int selected)
 	{
-		if (_selecting && _visible && _windows.Count > 0 && MathF.Abs(_targetIndex - _animatedIndex) < 0.001f && SwitcherStyle != "flip")
+		var window = _windows[selected];
+		nint handle = window.Handle;
+		bool minimized = Win32NativeApi.IsIconic(handle);
+		if (minimized && (_framePictures.ContainsKey(handle) || MonitorWorkAreaQuery.IsMinimizedOffscreen(handle)))
+			return null;
+		if (!_liveThumbnail.TryGetSourceSize(_window.Handle, handle, out int width, out int height))
+			return null;
+
+		var snapshotSize = _cardSizes[selected];
+		_cardSizes[selected] = FitCardSize(window, width, height);
+		var cards = BuildCards();
+		// Only a settled ring/fan has an axis-aligned live card. Keep the whole DWM surface.
+		var card = cards[^1];
+		var bounds = LiveThumbnailBounds(card);
+		byte opacity = (byte)(255f * Math.Clamp(_opacity * card.Alpha, 0f, 1f));
+		if (card.Index != selected || !_liveThumbnail.TryUpdateThumbnail(_window.Handle, handle, bounds,
+			opacity, minimized, cropToFrame: false))
 		{
-			int selectedIndex = GetSelectedIndex();
-			RingWindow selectedWindow = _windows[selectedIndex];
-			_cardSizes.Clear();
-			for (int index = 0; index < _windows.Count; index++)
-			{
-				RingWindow window = _windows[index];
-				_cardSizes.Add((window.Width, window.Height));
-			}
-			IReadOnlyList<SwitcherCard> cards = SwitcherLayout.BuildCards(SwitcherStyle, _cardSizes, _animatedIndex, _monitorBounds.Width, _monitorBounds.Height);
-			bool cached;
-			bool knownBlank;
-			using (_cacheLock.EnterScope())
-			{
-				knownBlank = _blankThumbnails.Contains(selectedWindow.Handle);
-				cached = _pictures.ContainsKey(selectedWindow.Handle);
-			}
-			bool minimizedWithPicture = cached && Win32NativeApi.IsIconic(selectedWindow.Handle);
-			if (!knownBlank && !minimizedWithPicture && !IsMinimizedWithoutRedirection(selectedWindow.Handle))
-			{
-				SwitcherCard selectedCard = default;
-				for (int index = 0; index < cards.Count; index++)
-				{
-					if (cards[index].Index == selectedIndex)
-					{
-						selectedCard = cards[index];
-						break;
-					}
-				}
-				IReadOnlyList<(float, float)> corners = selectedCard.Corners;
-				if (corners != null && corners.Count == 4)
-				{
-					float minX = corners[0].Item1;
-					float minY = corners[0].Item2;
-					float maxX = minX;
-					float maxY = minY;
-					for (int index = 1; index < 4; index++)
-					{
-						float x = corners[index].Item1;
-						float y = corners[index].Item2;
-						minX = MathF.Min(minX, x);
-						minY = MathF.Min(minY, y);
-						maxX = MathF.Max(maxX, x);
-						maxY = MathF.Max(maxY, y);
-					}
-					NativeRect bounds = new NativeRect
-					{
-						Left = (int)MathF.Round(minX),
-						Top = (int)MathF.Round(minY),
-						Right = (int)MathF.Round(maxX),
-						Bottom = (int)MathF.Round(maxY)
-					};
-					bool wasActive = _liveThumbnail.IsRegistered() && _liveThumbnailActive;
-					// The ring never crops the source itself: DWM's whole window fills the card, also for
-					// minimized windows and for windows whose frame and rendered size disagree, where a
-					// self-computed source rectangle leaves the picture in one corner of the card.
-					if (_liveThumbnail.TryUpdateThumbnail(_window.Handle, selectedWindow.Handle, bounds,
-						(byte)(255f * Math.Clamp(_opacity * selectedCard.Alpha, 0f, 1f)), cropToFrame: false))
-					{
-						_liveThumbnailActive = true;
-						Volatile.Write(ref _liveThumbnailSource, selectedWindow.Handle);
-						if (!wasActive)
-						{
-							ScheduleThumbnailProbe(selectedWindow.Handle, bounds);
-							if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_RING_INJECTED") == "1")
-							{
-								AppLogger.Log($"Alt+Tab ring: live picture of {Path.GetFileName(selectedWindow.Program ?? "?")} (minimized {Win32NativeApi.IsIconic(selectedWindow.Handle)}, ex 0x{(long)Win32NativeApi.GetWindowLongPtr(selectedWindow.Handle, -20):X})");
-							}
-						}
-						return;
-					}
-				}
-			}
+			_cardSizes[selected] = snapshotSize;
+			return null;
 		}
-		if (_liveThumbnail.IsRegistered())
+
+		bool changed = !_liveThumbnailActive || Volatile.Read(ref _liveThumbnailSource) != handle;
+		Volatile.Write(ref _liveThumbnailSource, handle);
+		_liveThumbnailActive = true;
+		if (changed)
 		{
-			_liveThumbnail.ReleaseThumbnail();
+			ScheduleThumbnailProbe(handle, bounds);
+			if (Environment.GetEnvironmentVariable("GLIMBAR_TEST_RING_INJECTED") == "1")
+				AppLogger.Log($"Alt+Tab ring: live picture of {Path.GetFileName(window.Program ?? "?")} (minimized {minimized}, source {width}x{height}, destination {bounds.Width}x{bounds.Height})");
 		}
-		_liveThumbnailActive = false;
+		return cards;
 	}
 
-	private static bool IsMinimizedWithoutRedirection(nint window)
+	internal static NativeRect LiveThumbnailBounds(SwitcherCard card)
 	{
-		if (Win32NativeApi.IsIconic(window))
+		var (x, y) = card.Corners[0];
+		var (right, bottom) = card.Corners[2];
+		int left = (int)MathF.Round(x), top = (int)MathF.Round(y);
+		return new NativeRect
 		{
-			return ((ulong)Win32NativeApi.GetWindowLongPtr(window, -20) & NoRedirectionBitmapStyle) != 0;
-		}
-		return false;
+			Left = left, Top = top,
+			Right = left + Math.Max(1, (int)MathF.Round(right - x)),
+			Bottom = top + Math.Max(1, (int)MathF.Round(bottom - y))
+		};
 	}
 
 	private void ScheduleThumbnailProbe(nint window, NativeRect bounds)

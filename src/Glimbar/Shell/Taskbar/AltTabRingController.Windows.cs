@@ -59,12 +59,12 @@ internal sealed partial class AltTabRingController
 
 	private void HandleLeftButton(bool pressed)
 	{
-		if (!pressed || !_selecting)
+		if (!pressed || !_selecting || _drawnCards.Count == 0)
 		{
 			return;
 		}
 		PixelPoint cursor = _window.MousePosition;
-		IReadOnlyList<SwitcherCard> cards = SwitcherLayout.BuildCards(SwitcherStyle, _windows.Select((RingWindow window) => (Width: window.Width, Height: window.Height)).ToList(), _animatedIndex, _monitorBounds.Width, _monitorBounds.Height);
+		var cards = _drawnCards;
 		for (int index = cards.Count - 1; index >= 0; index--)
 		{
 			if (ContainsCardPoint(cards[index].Corners, cursor.X, cursor.Y))
@@ -121,7 +121,8 @@ internal sealed partial class AltTabRingController
 		var ordered = _windowOrder.OrderByRecency(candidates);
 		return ordered.Take(16).Select((nint windowHandle) =>
 		{
-			var (width, height) = GetWindowSize(windowHandle);
+			var (width, height) = MonitorWorkAreaQuery.GetWorkAreaSize(windowHandle);
+			if (width <= 0 || height <= 0) (width, height) = (800f, 500f);
 			return new RingWindow(windowHandle, details[windowHandle].Title, GetProcessPath(details[windowHandle].Pid), width, height);
 		}).ToList();
 	}
@@ -138,30 +139,6 @@ internal sealed partial class AltTabRingController
 			GetWindow(windowHandle, OwnerWindow) != 0,
 			(style & NoActivateStyle) != 0,
 			titleLength > 0 ? new string(titleBuffer, 0, titleLength) : "");
-	}
-
-	private static (float W, float H) GetWindowSize(nint window)
-	{
-		if (Win32NativeApi.IsIconic(window))
-		{
-			WindowPlacement placement = new WindowPlacement
-			{
-				Length = (uint)Marshal.SizeOf<WindowPlacement>()
-			};
-			if (GetWindowPlacement(window, ref placement))
-			{
-				return (W: Math.Max(1, placement.NormalPosition.Width), H: Math.Max(1, placement.NormalPosition.Height));
-			}
-		}
-		if (DwmGetWindowAttribute(window, ExtendedFrameBounds, out var frame, Marshal.SizeOf<NativeRect>()) == 0 && frame.Width > 0)
-		{
-			return (W: frame.Width, H: frame.Height);
-		}
-		if (!Win32NativeApi.GetWindowRect(window, out NativeRect bounds))
-		{
-			return (W: 800f, H: 500f);
-		}
-		return (W: Math.Max(1, bounds.Width), H: Math.Max(1, bounds.Height));
 	}
 
 	private static string? GetProcessPath(uint processId)
@@ -185,16 +162,6 @@ internal sealed partial class AltTabRingController
 
 	private delegate bool EnumWindowsProc(nint window, nint data);
 
-	private struct WindowPlacement
-	{
-		public uint Length;
-		public uint Flags;
-		public uint ShowCommand;
-		public PixelPoint MinPosition;
-		public PixelPoint MaxPosition;
-		public NativeRect NormalPosition;
-	}
-
 	[DllImport("user32.dll", EntryPoint = "EnumWindows")]
 	private static extern bool EnumWindows(EnumWindowsProc callback, nint data);
 
@@ -203,9 +170,6 @@ internal sealed partial class AltTabRingController
 
 	[DllImport("user32.dll", EntryPoint = "GetWindow")]
 	private static extern nint GetWindow(nint windowHandle, uint command);
-
-	[DllImport("user32.dll", EntryPoint = "GetWindowPlacement")]
-	private static extern bool GetWindowPlacement(nint window, ref WindowPlacement placement);
 
 	[DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
 	private static extern int DwmGetWindowAttribute(nint window, uint attribute, out NativeRect bounds, int size);

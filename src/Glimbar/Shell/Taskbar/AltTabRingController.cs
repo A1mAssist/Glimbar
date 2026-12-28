@@ -102,6 +102,7 @@ internal sealed partial class AltTabRingController : IDisposable
 
 	public void BeginSelection(double nowSeconds, bool backwards)
 	{
+		_drawnCards = [];
 		_windows = EnumerateWindows();
 		if (_windows.Count != 0)
 		{
@@ -179,6 +180,7 @@ internal sealed partial class AltTabRingController : IDisposable
 			RingWindow selectedWindow = _windows[selectedIndex];
 			Win32NativeApi.PostMessage(selectedWindow.Handle, SystemCommand, CloseWindowCommand, 0);
 			AppLogger.Log("Alt+Tab ring: Delete closes a window of " + (string.IsNullOrEmpty(selectedWindow.Program) ? "an app" : Path.GetFileName(selectedWindow.Program)));
+			_drawnCards = [];
 			_windows = _windows.Where((RingWindow window, int index) => index != selectedIndex).ToArray();
 			int nextIndex = GameWindowPredicate.ClampIndex(selectedIndex, _windows.Count);
 			if (nextIndex < 0)
