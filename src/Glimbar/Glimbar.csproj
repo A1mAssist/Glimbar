@@ -51,7 +51,18 @@
   <ItemGroup>
     <ProjectReference Include="..\Glimbar.Platform\Glimbar.Platform.csproj" />
     <ProjectReference Include="..\Glimbar.Core\Glimbar.Core.csproj" />
+    <ProjectReference Include="..\Glimbar.CpuTemperatureHelper\Glimbar.CpuTemperatureHelper.csproj"
+                      ReferenceOutputAssembly="false" Private="false" />
+    <None Include="$(IntermediateOutputPath)temperature\Glimbar.CpuTemperatureHelper.exe"
+          Link="Glimbar.CpuTemperatureHelper.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Only the bundled helper crosses the UAC boundary, never loose DLLs from the per-user install. -->
+  <Target Name="BundleCpuTemperatureHelper" BeforeTargets="GetCopyToOutputDirectoryItems"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(MSBuildProjectExtension)' == '.csproj'">
+    <MSBuild Projects="..\Glimbar.CpuTemperatureHelper\Glimbar.CpuTemperatureHelper.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'temperature'))"
+             RemoveProperties="OutputPath;TargetFramework" />
+  </Target>
   <ItemGroup>
     <PackageReference Include="HarfBuzzSharp" />
     <PackageReference Include="SkiaSharp" />

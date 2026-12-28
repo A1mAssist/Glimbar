@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <PackageVersion Include="ManagedShell" Version="0.0.374" />
+    <PackageVersion Include="LibreHardwareMonitorLib" Version="0.9.6" />
     <PackageVersion Include="NAudio.Core" Version="$(NAudioVersion)" />
     <PackageVersion Include="NAudio.Wasapi" Version="$(NAudioVersion)" />
     <PackageVersion Include="QRCoder" Version="1.8.0" />

@@ -78,7 +78,8 @@ internal sealed partial class PerformanceOverlayPainter(IIslandPaintContext cont
 			_temperatureAvailability.Record(statsSnapshot.CpuTemp.HasValue, statsSnapshot.GpuTemp.HasValue);
 		}
 		var key = new OverlayLayoutKey(content.OverlayItems, OverlayBars, availableWidth,
-			_temperatureAvailability.ShouldReserveCpuTemperatureWidth(), _temperatureAvailability.ShouldReserveGpuTemperatureWidth(),
+			(statsSnapshot.Unavailable & StatsUnavailable.CpuTemperature) == 0 && _temperatureAvailability.ShouldReserveCpuTemperatureWidth(),
+			_temperatureAvailability.ShouldReserveGpuTemperatureWidth(),
 			StatsFahrenheit, NetworkInBits, TimeFormatSetting.TimeFormatMode);
 		var culture = CultureInfo.CurrentCulture;
 		var layout = _overlayLayout ??= new OverlayLayout();

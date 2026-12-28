@@ -45,6 +45,7 @@ internal sealed class SystemStatsCoordinator : IDisposable
 	}
 
 	internal StatsSnapshot Current => _systemStatsReader.Current;
+	internal CpuTemperatureMonitor CpuTemperature => _systemStatsReader.CpuTemperature;
 
 	internal FrameTimeGraph? FrameTimes => _fpsCounterPermission.FrameTimes;
 
@@ -54,7 +55,12 @@ internal sealed class SystemStatsCoordinator : IDisposable
 	{
 		if (IsSamplingPaused())
 			return;
-		_systemStatsReader.RequestSampleIfDue(statsVisible ? 0.1 : 0.9, NeedsGpuStats());
+		bool widget = _desktopWidgets.IsVisible(WidgetTiles.Stats) || _widgets.IsWidgetPanelVisibleFor(WidgetTiles.Stats);
+		var overlay = !widget && IsOverlayStripVisible() ? _settingsStore.Current.OverlayItems : default;
+		_systemStatsReader.RequestSampleIfDue(statsVisible ? 0.1 : 0.9,
+			includeGpu: widget || (overlay & OverlayItem.Gpu) != 0,
+			includeCpuTemperature: widget || (overlay & OverlayItem.Cpu) != 0 ||
+				(IdleFaceCatalog.IsComputerFace(_idleFace.Kind) && _idleFace.HasVisible()));
 	}
 
 	internal void UpdateSystemStats()
@@ -127,16 +133,6 @@ internal sealed class SystemStatsCoordinator : IDisposable
 	internal bool NeedsSystemStats()
 	{
 		return IsIdleOrStatsVisible() || _desktopWidgets.IsVisible(WidgetTiles.Stats);
-	}
-
-	internal bool NeedsGpuStats()
-	{
-		if (_desktopWidgets.IsVisible(WidgetTiles.Stats))
-			return true;
-		AppSettings settings = _settingsStore.Current;
-		if ((settings.OverlayItems & OverlayItem.Gpu) != 0 && IsOverlayStripVisible())
-			return true;
-		return _widgets.IsWidgetPanelVisibleFor(WidgetTiles.Stats);
 	}
 
 	internal bool IsIdleOrStatsVisible()

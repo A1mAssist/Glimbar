@@ -328,6 +328,7 @@ internal sealed class LifecycleCoordinator : IDisposable
 	{
 		StartupProfiler.RecordMilestoneOnce("starting background services after the first pass");
 		_backgroundStarted = true;
+		_systemStats.CpuTemperature.Start(_settings.CpuTemperatureMode);
 		ApplyBackgroundSettings(_settings, null);
 		_windowServices.StartMenu.AppLauncher.WarmUpCatalog();
 		_windowServices.Icons.WarmUpInstalledAppIconsFromKeptPins();

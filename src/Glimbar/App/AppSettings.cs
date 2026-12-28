@@ -110,6 +110,7 @@ public sealed partial record AppSettings
 	public string AnimationSpeed { get; set; } = "normal";
 	public bool NetworkInBits { get; set; }
 	public bool? StatsFahrenheit { get; set; }
+	public string CpuTemperatureMode { get; set; } = "off";
 
 	// Agent activity
 	public bool AgentsEnabled { get; set; }

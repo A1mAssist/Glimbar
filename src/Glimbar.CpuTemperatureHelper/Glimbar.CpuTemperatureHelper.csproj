@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>false</SelfContained>
+    <AssemblyTitle>Glimbar CPU temperature</AssemblyTitle>
+    <Company>A1mAssist</Company>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <LangVersion>14.0</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Glimbar.Core\Diagnostics\CpuTemperatureSelection.cs" Link="CpuTemperatureSelection.cs" />
+    <Compile Include="..\Glimbar.Platform\Platform\Windows\CpuTemperatureProtocol.cs" Link="CpuTemperatureProtocol.cs" />
+    <PackageReference Include="LibreHardwareMonitorLib" />
+    <PackageReference Include="System.Management" />
+  </ItemGroup>
+</Project>

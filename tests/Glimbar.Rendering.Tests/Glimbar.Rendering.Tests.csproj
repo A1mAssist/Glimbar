@@ -16,5 +16,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Glimbar\Glimbar.csproj" />
+    <Compile Include="..\..\src\Glimbar.CpuTemperatureHelper\BackgroundTask.cs" Link="Temperature\BackgroundTask.cs" />
   </ItemGroup>
 </Project>

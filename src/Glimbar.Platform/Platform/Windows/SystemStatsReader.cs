@@ -8,7 +8,6 @@ using Glimbar.Core.Clipboard;
 using Glimbar.Core.Diagnostics;
 using Glimbar.Core.Protocol;
 using Glimbar.Core.UiSupport;
-using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
 using Glimbar.Windowing;
@@ -17,15 +16,7 @@ namespace Glimbar.Platform.Windows;
 
 internal sealed class SystemStatsReader : IDisposable
 {
-	private struct BatteryPowerStatus
-	{
-		public byte AcLineStatus;
-		public byte BatteryFlags;
-		public byte BatteryPercent;
-		public byte SystemStatus;
-		public int BatteryLifeTime;
-		public int BatteryFullLifeTime;
-	}
+	internal CpuTemperatureMonitor CpuTemperature { get; } = new();
 
 	public const double BackgroundPollIntervalSeconds = 0.9;
 	public const double VisiblePollIntervalSeconds = 0.1;
@@ -63,14 +54,13 @@ internal sealed class SystemStatsReader : IDisposable
 	private nint _gpuMemoryCounter;
 	private nint _diskReadCounter;
 	private nint _diskWriteCounter;
-	private nint _thermalQuery;
-	private nint _temperatureCounter;
 	private bool _temperaturesLogged;
 	private bool _processFailureLogged;
 	private int _samplesSinceStartup;
 	private bool _countersInitialized;
 	private bool _sampleReady;
 	private bool _sampleGpu = true;
+	private bool _sampleCpuTemperature;
 	private long? _primaryAdapterLuid;
 	private long[] _loggedAdapters = [];
 	private volatile int[] _focusProcessIds = Array.Empty<int>();
@@ -81,14 +71,6 @@ internal sealed class SystemStatsReader : IDisposable
 	public StatsSnapshot Current => (StatsSnapshot)_current;
 
 	private static readonly bool PreferSystemTimes = PercentMath.IsSupportedWindowsBuild(Environment.OSVersion.Version.Build);
-
-	private static readonly Lazy<bool> CanReadThermalZones = new(() =>
-	{
-		if (!GetSystemPowerStatus(out var status) || WeatherValueConverter.IsValidSensorValue(status.BatteryFlags))
-			return true;
-		PlatformLog.Log("Temperatures: a desktop (no battery); its thermal zones are not the CPU, so no CPU temperature");
-		return false;
-	});
 
 	public void SetFocusProcessIds(int topWindowProcessId, int fullscreenProcessId, int foregroundGameProcessId)
 	{
@@ -122,7 +104,7 @@ internal sealed class SystemStatsReader : IDisposable
 		return false;
 	}
 
-	public void RequestSampleIfDue(double intervalSeconds, bool includeGpu = true)
+	public void RequestSampleIfDue(double intervalSeconds, bool includeGpu = true, bool includeCpuTemperature = true)
 	{
 		double totalSeconds = _clock.Elapsed.TotalSeconds;
 		if (_disposed || totalSeconds - _lastPollAt < intervalSeconds)
@@ -136,6 +118,7 @@ internal sealed class SystemStatsReader : IDisposable
 			return;
 		_lastPollAt = totalSeconds;
 		_sampleGpu = includeGpu;
+		_sampleCpuTemperature = includeCpuTemperature;
 		EnsureSampleThread();
 		_sampleSignal.Set();
 	}
@@ -250,16 +233,14 @@ internal sealed class SystemStatsReader : IDisposable
 			diskWrite = null;
 		}
 
-		float? cpuTemperature = previous.CpuTemp;
+		float? cpuTemperature = _sampleCpuTemperature ? CpuTemperature.ReadIfDue() : null;
+		SetUnavailable(ref unavailable, StatsUnavailable.CpuTemperature, !cpuTemperature.HasValue);
 		float? gpuTemperature = previous.GpuTemp;
 		float? gpuPower = previous.GpuPowerPercent;
 		int? gpuFan = previous.GpuFanRpm;
 		if (now - _lastTemperatureReadAt >= TemperatureIntervalSeconds)
 		{
 			_lastTemperatureReadAt = now;
-			cpuTemperature = ReadCpuTemperature();
-			if (_temperatureCounter != 0)
-				SetUnavailable(ref unavailable, StatsUnavailable.CpuTemperature, !cpuTemperature.HasValue);
 			if (_sampleGpu)
 			{
 				GpuTemperatureReader.GpuAdapterPerformance performance = _gpuTemperature.ReadPerformance(_primaryAdapterLuid);
@@ -308,7 +289,7 @@ internal sealed class SystemStatsReader : IDisposable
 		if (!_temperaturesLogged && _countersInitialized && ++_samplesSinceStartup >= 3)
 		{
 			_temperaturesLogged = true;
-			PlatformLog.Log($"Temperatures: CPU thermal zone {FormatTemperature(cpuTemperature)}, GPU {FormatTemperature(gpuTemperature)}, power {gpuPower?.ToString("0.0") ?? "n/a"}%, fan {gpuFan?.ToString() ?? "n/a"} rpm");
+			PlatformLog.Log($"Temperatures: CPU ({CpuTemperature.Status}) {FormatTemperature(cpuTemperature)}, GPU {FormatTemperature(gpuTemperature)}, power {gpuPower?.ToString("0.0") ?? "n/a"}%, fan {gpuFan?.ToString() ?? "n/a"} rpm");
 		}
 	}
 
@@ -412,13 +393,6 @@ internal sealed class SystemStatsReader : IDisposable
 				_diskReadCounter = 0;
 			if (Win32NativeApi.PdhAddEnglishCounter(_usageQuery, "\\PhysicalDisk(_Total)\\Disk Write Bytes/sec", 0, out _diskWriteCounter) != 0)
 				_diskWriteCounter = 0;
-			if (CanReadThermalZones.Value && Win32NativeApi.PdhOpenQuery(0, 0, out _thermalQuery) == 0 &&
-				Win32NativeApi.PdhAddEnglishCounter(_thermalQuery, "\\Thermal Zone Information(*)\\High Precision Temperature", 0, out _temperatureCounter) != 0)
-			{
-				Win32NativeApi.PdhCloseQuery(_thermalQuery);
-				_thermalQuery = 0;
-				_temperatureCounter = 0;
-			}
 			if (_cpuUtilityCounter == 0 && _gpuEngineCounter == 0 && _gpuMemoryCounter == 0 && _diskReadCounter == 0 && _diskWriteCounter == 0)
 			{
 				Win32NativeApi.PdhCloseQuery(_usageQuery);
@@ -496,17 +470,6 @@ internal sealed class SystemStatsReader : IDisposable
 		PlatformLog.Log("GPU load: adapters " + string.Join(", ", _loggedAdapters.Select(luid => $"0x{luid:X}")));
 	}
 
-	private float? ReadCpuTemperature()
-	{
-		if (_thermalQuery == 0 || _temperatureCounter == 0 || Win32NativeApi.PdhCollectQueryData(_thermalQuery) != 0)
-			return null;
-		var readings = Win32NativeApi.ReadGpuCounterArray(_temperatureCounter, _pdhScratch);
-		return (float?)WeatherValueConverter.FindOutdoorTemperature(readings.Select(counter => counter.Value));
-	}
-
-	[DllImport("kernel32.dll", EntryPoint = "GetSystemPowerStatus")]
-	private static extern bool GetSystemPowerStatus(out BatteryPowerStatus status);
-
 	public static string FormatBytesPerSecond(double bytesPerSecond)
 	{
 		if (!(bytesPerSecond >= 1048576.0))
@@ -521,6 +484,7 @@ internal sealed class SystemStatsReader : IDisposable
 	public void Dispose()
 	{
 		_disposed = true;
+		CpuTemperature.Dispose();
 		_sampleSignal.Set();
 		if (Interlocked.Exchange(ref _sampling, Disposed) == Idle) ReleaseCounters();
 		Thread? thread = _sampleThread;
@@ -533,9 +497,6 @@ internal sealed class SystemStatsReader : IDisposable
 		if (_usageQuery != 0)
 			Win32NativeApi.PdhCloseQuery(_usageQuery);
 		_usageQuery = 0;
-		if (_thermalQuery != 0)
-			Win32NativeApi.PdhCloseQuery(_thermalQuery);
-		_thermalQuery = 0;
 		_pdhScratch.Dispose();
 		_gpuTemperature.Dispose();
 		_processReader.Dispose();

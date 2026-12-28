@@ -81,6 +81,7 @@ public sealed partial record AppSettings
 			MicSwitchIds = FilterOrFallback(MicSwitchIds, Array.Empty<string>(), HasText),
 			CustomAgents = FilterOrFallback(CustomAgents, defaults.CustomAgents),
 			UpdateSource = UpdateSourceRules.Normalize(UpdateSource),
+			CpuTemperatureMode = CpuTemperatureMode is "prompt" or "automatic" ? CpuTemperatureMode : "off",
 
 			CalendarIcsUrl = CalendarIcsUrl ?? defaults.CalendarIcsUrl,
 			WeatherLocation = WeatherLocation ?? defaults.WeatherLocation,

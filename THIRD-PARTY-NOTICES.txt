@@ -7,6 +7,8 @@ retain their own licenses and copyright notices.
 Additional license files shipped with Glimbar:
 
 - licenses/Apache-2.0.txt: Apache License, Version 2.0.
+- licenses/MPL-2.0.txt: Mozilla Public License, Version 2.0.
+- licenses/PawnIO.Modules.txt: GNU Lesser General Public License, Version 2.1.
 - licenses/dotnet/LICENSE.txt: MIT license and copyright for the .NET Runtime
   and Windows Desktop Runtime.
 - licenses/dotnet/THIRD-PARTY-NOTICES.txt: third-party notices for the
@@ -69,6 +71,9 @@ SkiaSharp.NativeAssets.Win32 4.152.1
 
 System.Data.OleDb 8.0.1
 System.Management 10.0.12
+System.CodeDom 10.0.12
+System.IO.Ports 10.0.3
+Mono.Posix.NETStandard 1.0.0
 System.ServiceProcess.ServiceController 8.0.1
 Microsoft.Windows.SDK.NET and WinRT.Runtime
   Copyright (c) Microsoft Corporation. All rights reserved.
@@ -98,6 +103,29 @@ ManagedShell 0.0.374
   https://github.com/cairoshell/ManagedShell
   Licensed under the Apache License, Version 2.0. The full license text is in
   licenses/Apache-2.0.txt.
+
+HidSharp 2.6.4
+  Copyright 2010-2025 James F. Bellinger.
+
+
+CPU temperature helper
+----------------------
+
+The following unmodified libraries are licensed under MPL-2.0. Source:
+
+LibreHardwareMonitorLib 0.9.6, LibreHardwareMonitor contributors
+  https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/3d331e3370efb858411f19511373eff65a218701
+BlackSharp.Core 1.0.7, Florian K.
+  https://github.com/Blacktempel/BlackSharp/tree/c70b735c6cec123ee8a046ac4a0bc6c606f52cf0
+DiskInfoToolkit 1.1.2, Florian K.
+  https://github.com/Blacktempel/DiskInfoToolkit/tree/25319eae5781e75bcf141e844ceab2afe94d40ea
+RAMSPDToolkit-NDD 1.4.2, Florian K.
+  https://github.com/Blacktempel/RAMSPDToolkit/tree/3b47b960e0830fef344624ad5e389675d5f0a1ce
+
+LibreHardwareMonitorLib embeds PawnIO.Modules (LGPL-2.1, see
+licenses/PawnIO.Modules.txt). Module sources and build instructions:
+  https://github.com/namazso/PawnIO.Modules
+The PawnIO driver itself is not distributed with Glimbar.
 
 
 .NET Runtime

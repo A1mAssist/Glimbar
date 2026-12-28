@@ -34,7 +34,11 @@ internal static class Program
 			.SetAutoApplyOnStartup(false)
 			.OnAfterInstallFastCallback(_ => StartupRegistration.RepairStartupPath())
 			.OnAfterUpdateFastCallback(_ => StartupRegistration.RepairStartupPath())
-			.OnBeforeUninstallFastCallback(_ => StartupRegistration.RemoveForCurrentInstall())
+			.OnBeforeUninstallFastCallback(_ =>
+			{
+				StartupRegistration.RemoveForCurrentInstall();
+				CpuTemperatureMonitor.RemoveOnUninstall();
+			})
 			.Run();
 		Environment.CurrentDirectory = AppContext.BaseDirectory;
 		Win32NativeApi.SetProcessDpiAwarenessContext(Win32NativeApi.PerMonitorV2DpiAwarenessContext);
