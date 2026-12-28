@@ -4,6 +4,7 @@ using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -74,6 +75,50 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 			Assert.Equal(broad.Total, broad.Rows.Length);
 			Assert.Empty(service.FindSettings(index, "a", new CancellationToken(true)).Rows);
 			Assert.Equal(language, GlimbarLocalization.CurrentLanguage.Code);
+		}
+		finally { GlimbarLocalization.SetLanguage(previous); }
+	});
+
+	[Theory]
+	[InlineData("en")]
+	[InlineData("zh-Hans")]
+	public void PositionPickerKeepsOneSelectionAcrossWidthChanges(string language) => RunSta(() =>
+	{
+		string previous = GlimbarLocalization.CurrentLanguage.Code;
+		try
+		{
+			GlimbarLocalization.SetLanguage(language);
+			using var services = new WindowServiceComposition();
+			var settings = new AppSettings { Language = language, ReduceMotion = true };
+			int changes = 0;
+			services.Settings.PendingSettingsTarget = ("Island", "");
+			var root = services.Settings.BuildGeneralSettingsPage(settings, Context(), edit => { settings = edit(settings); changes++; });
+			void Resize(int width)
+			{
+				var size = new Size(width, 740);
+				root.Measure(size);
+				root.Arrange(new Rect(size));
+				root.UpdateLayout();
+			}
+			Resize(576);
+			var menu = Assert.Single(Descendants<ComboBox>(root), item =>
+				AutomationProperties.GetName(item) == GlimbarLocalization.Translate("Position"));
+			Assert.Equal(Visibility.Visible, menu.Visibility);
+			Assert.Equal(settings.Position.ToString(), ((ComboBoxItem)menu.SelectedItem).Tag);
+			var left = Assert.Single(menu.Items.OfType<ComboBoxItem>(), item => item.Tag is "LeftEdge");
+			Assert.Equal(GlimbarLocalization.Translate("Left side"), left.Content);
+			menu.SelectedItem = left;
+			Assert.Equal("LeftEdge", settings.Position.ToString());
+			Resize(992);
+			Assert.NotEqual(Visibility.Visible, menu.Visibility);
+			var buttons = Descendants<ToggleButton>(menu.Parent).ToArray();
+			Assert.Equal("LeftEdge", Assert.Single(buttons, b => b.IsChecked == true).Tag);
+			Assert.All(buttons, button => Assert.True(button.ActualWidth > 0));
+			Assert.Single(buttons, b => b.Tag is "Bottom").IsChecked = true;
+			Resize(576);
+			Assert.Equal(Visibility.Visible, menu.Visibility);
+			Assert.Equal("Bottom", ((ComboBoxItem)menu.SelectedItem).Tag);
+			Assert.Equal(2, changes);
 		}
 		finally { GlimbarLocalization.SetLanguage(previous); }
 	});

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -61,11 +62,13 @@ internal sealed partial class SettingsWindowService
 
 	// ToggleButtons stay the hit targets and automation peers; one shared thumb behind them
 	// slides, resizes and cross-fades the selection instead of each pill repainting instantly.
-	private sealed class OptionButtonStrip : Grid
+	private sealed class OptionButtonStrip : Panel
 	{
 		internal SettingsWindowService Owner { get; }
 
-		private readonly WrapPanel _panel;
+		private readonly StackPanel _panel = new() { Orientation = Orientation.Horizontal };
+		private readonly Border _pills;
+		private ComboBox? _menu;
 		private readonly Border _thumb;
 		private readonly TranslateTransform _thumbOffset = new();
 		private readonly SolidColorBrush _thumbBrush;
@@ -75,17 +78,11 @@ internal sealed partial class SettingsWindowService
 		private ToggleButton? _selected;
 		private bool _arranged;
 
-		public WrapPanel ButtonPanel => _panel;
-
 		public OptionButtonStrip(SettingsWindowService owner, IReadOnlyList<(string Key, string Label)> options, string selected, Action<string> onSelected, double maxWidth)
 		{
 			Owner = owner;
-			_panel = new WrapPanel
-			{
-				Orientation = Orientation.Horizontal,
-				VerticalAlignment = VerticalAlignment.Center,
-				MaxWidth = maxWidth
-			};
+			MaxWidth = maxWidth;
+			VerticalAlignment = VerticalAlignment.Center;
 			_onSelected = onSelected;
 			_thumbBrush = new SolidColorBrush(Owner.GetBrushColor(Owner._accentBrush));
 			_thumb = new Border
@@ -132,21 +129,80 @@ internal sealed partial class SettingsWindowService
 				_panel.Children.Add(button);
 			}
 
-			Children.Add(_thumb);
-			Children.Add(_panel);
+			_pills = new Border
+			{
+				BorderBrush = owner._controlBorderBrush,
+				BorderThickness = new Thickness(1),
+				CornerRadius = new CornerRadius(17),
+				Padding = new Thickness(2),
+				Child = new Grid { Children = { _thumb, _panel } }
+			};
+			Children.Add(_pills);
 			Loaded += (_, _) =>
 			{
 				_arranged = true;
 				SnapIndicator();
 			};
-			SizeChanged += (_, _) =>
+			_pills.IsVisibleChanged += (_, _) =>
 			{
-				if (_arranged) SnapIndicator();
+				if (_arranged && _pills.IsVisible) SnapIndicator();
 			};
 			_panel.SizeChanged += (_, _) =>
 			{
 				if (_arranged) SnapIndicator();
 			};
+		}
+
+		protected override Size MeasureOverride(Size availableSize)
+		{
+			// Always measure the translated buttons, not the width of the currently visible picker.
+			_pills.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+			if (_pills.DesiredSize.Width <= availableSize.Width) return _pills.DesiredSize;
+			_menu ??= CreateMenu();
+			double width = Math.Min(availableSize.Width, _menu.MaxWidth);
+			_menu.Measure(new Size(width, availableSize.Height));
+			return new Size(width, _menu.DesiredSize.Height);
+		}
+
+		protected override Size ArrangeOverride(Size finalSize)
+		{
+			if (_menu != null && _pills.DesiredSize.Width > finalSize.Width)
+			{
+				_pills.Visibility = Visibility.Hidden;
+				_menu.Visibility = Visibility.Visible;
+				_menu.Arrange(new Rect(finalSize));
+			}
+			else
+			{
+				if (_menu != null)
+				{
+					_menu.IsDropDownOpen = false;
+					_menu.Visibility = Visibility.Hidden;
+				}
+				_pills.Visibility = Visibility.Visible;
+				_pills.Arrange(new Rect(_pills.DesiredSize));
+			}
+			return finalSize;
+		}
+
+		private ComboBox CreateMenu()
+		{
+			var menu = Owner.CreateOptionComboBox(double.NaN);
+			double width = 200;
+			foreach (var button in _buttons)
+			{
+				menu.Items.Add(new ComboBoxItem { Content = button.Content, Tag = button.Tag });
+				width = Math.Max(width, button.DesiredSize.Width + 16);
+			}
+			menu.MaxWidth = width;
+			if (AutomationProperties.GetLabeledBy(this) is TextBlock label) Owner.LabelSettingControl(menu, label);
+			menu.SelectedIndex = _selected == null ? -1 : _buttons.IndexOf(_selected);
+			menu.SelectionChanged += (_, _) =>
+			{
+				if (menu.SelectedIndex >= 0) _buttons[menu.SelectedIndex].IsChecked = true;
+			};
+			Children.Add(menu);
+			return menu;
 		}
 
 		private void HandleChecked(ToggleButton selectedButton)
@@ -156,6 +212,7 @@ internal sealed partial class SettingsWindowService
 				if (otherButton != selectedButton) otherButton.IsChecked = false;
 			}
 			_selected = selectedButton;
+			if (_menu != null) _menu.SelectedIndex = _buttons.IndexOf(selectedButton);
 			_onSelected((string)selectedButton.Tag);
 			AnimateSelection();
 		}
@@ -176,7 +233,7 @@ internal sealed partial class SettingsWindowService
 		private void AnimateSelection()
 		{
 			if (_selected == null) return;
-			double duration = Owner.GetSettingsElementDurationMs(OptionSelectionDurationMs);
+			double duration = _pills.IsVisible ? Owner.GetSettingsElementDurationMs(OptionSelectionDurationMs) : 0;
 			foreach (ToggleButton button in _buttons)
 				AnimateBrush(_foregrounds[button], TextColor(button, button.IsMouseOver), duration);
 			AnimateBrush(_thumbBrush,
@@ -204,7 +261,7 @@ internal sealed partial class SettingsWindowService
 
 		private Rect IndicatorRect(ToggleButton button)
 		{
-			Point origin = button.TranslatePoint(new Point(0.0, 0.0), this);
+			Point origin = button.TranslatePoint(new Point(0.0, 0.0), _panel);
 			return new Rect(origin.X, origin.Y, button.ActualWidth, button.ActualHeight);
 		}
 

@@ -87,7 +87,7 @@ internal sealed partial class SettingsWindowService
 			hint.LineHeight = 17.0;
 			hint.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
 		}
-		Border buttons = BuildOptionButtons(options, selected, choice =>
+		var buttons = BuildOptionButtons(options, selected, choice =>
 		{
 			onSelected(choice);
 			if (optionHelp == null || hint == null) return;
@@ -98,28 +98,8 @@ internal sealed partial class SettingsWindowService
 		return BuildSettingRow(setting, buttons, true, feedback, hint);
 	}
 
-	private Border BuildOptionButtons(IReadOnlyList<(string Key, string Label)> options, string selected, Action<string> onSelected, double maxWidth = 300.0)
-	{
-		OptionButtonStrip optionStrip = new(this, options, selected, onSelected, maxWidth);
-		WrapPanel buttonPanel = optionStrip.ButtonPanel;
-		Border buttonGroup = new Border
-		{
-			BorderBrush = _controlBorderBrush,
-			BorderThickness = new Thickness(1.0),
-			CornerRadius = new CornerRadius(17.0),
-			Padding = new Thickness(2.0),
-			Child = optionStrip,
-			VerticalAlignment = VerticalAlignment.Center,
-			Tag = "fit-content-when-stacked"
-		};
-		buttonPanel.SizeChanged += delegate
-		{
-			double rowHeight = (buttonPanel.Children.Count > 0 && buttonPanel.Children[0] is FrameworkElement first
-				? first.ActualHeight + 2.0 : 0.0);
-			buttonGroup.CornerRadius = new CornerRadius((rowHeight > 0.0 && buttonPanel.ActualHeight > rowHeight * 1.5) ? 14 : 17);
-		};
-		return buttonGroup;
-	}
+	private OptionButtonStrip BuildOptionButtons(IReadOnlyList<(string Key, string Label)> options, string selected,
+		Action<string> onSelected, double maxWidth = 300.0) => new(this, options, selected, onSelected, maxWidth);
 
 	internal Grid BuildComboBoxRow(SettingText setting, IReadOnlyList<(string Key, string Label)> options, string selectedKey, Action<string> onChanged)
 	{

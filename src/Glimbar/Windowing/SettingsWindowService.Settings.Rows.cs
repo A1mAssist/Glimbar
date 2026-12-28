@@ -180,7 +180,7 @@ internal sealed partial class SettingsWindowService
 
 	private void LabelSettingControl(UIElement control, TextBlock label)
 	{
-		if (control is ToggleSwitch or CompactSlider or TextBox or PasswordBox or ComboBox)
+		if (control is ToggleSwitch or CompactSlider or TextBox or PasswordBox or ComboBox or OptionButtonStrip)
 		{
 			if (string.IsNullOrEmpty(AutomationProperties.GetName(control)) && AutomationProperties.GetLabeledBy(control) == null)
 			{

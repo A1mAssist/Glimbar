@@ -42,9 +42,9 @@ internal sealed partial class SettingsWindowService
 		filterEditor.AddAppButton.Click += filterEditor.OnAddAppClick;
 		filterEditor.SaveButton.Click += filterEditor.OnSaveFilterClick;
 		RegisterDeferredAction(filterEditor.SaveFilter);
-		Border border = BuildOptionButtons(_appRuleScopeOptions, filterEditor.DraftFilterMode, filterEditor.SetFilterMode, 460.0);
-		border.HorizontalAlignment = HorizontalAlignment.Left;
-		border.Margin = new Thickness(0.0, 10.0, 0.0, 0.0);
+		var scope = BuildOptionButtons(_appRuleScopeOptions, filterEditor.DraftFilterMode, filterEditor.SetFilterMode, 460.0);
+		scope.HorizontalAlignment = HorizontalAlignment.Left;
+		scope.Margin = new Thickness(0.0, 10.0, 0.0, 0.0);
 		filterEditor.RebuildAppChips();
 		filterEditor.RefreshSaveState();
 		StackPanel stackPanel = new StackPanel
@@ -55,7 +55,7 @@ internal sealed partial class SettingsWindowService
 		TextBlock textBlock = CreateTextBlock(Labels.MusicFrom.Description, _secondaryTextBrush, 12.0);
 		textBlock.Margin = new Thickness(0.0, 3.0, 0.0, 0.0);
 		stackPanel.Children.Add(textBlock);
-		stackPanel.Children.Add(border);
+		stackPanel.Children.Add(scope);
 		stackPanel.Children.Add(filterEditor.AppChipsPanel);
 		stackPanel.Children.Add(filterEditor.FilterDescription);
 		Grid grid = new Grid
