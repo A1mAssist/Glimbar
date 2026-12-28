@@ -274,7 +274,7 @@ internal sealed class FrameLoopCoordinator
 				bool visibleIsland = HasVisibleIslandWindow();
 				bool activeTaskbar = _taskbarOverlays.NeedsTaskbarOverlayFrame(now);
 				bool hasTaskbar = activeTaskbar || _taskbarOverlays.PrimaryContext != null;
-				bool activeRing = _altTabRing.IsVisible || _altTabRing.NeedsAnimationFrame || _altTabRing.HasPendingInput;
+				bool activeRing = _altTabRing.HasWork;
 				bool activeSnow = _desktopSnow.IsAnimating ||
 					(_desktopSnow.ShouldRun() && !_islandWindows[0].PanelController.ReduceMotion);
 				bool active = redrawAll || visibleIsland || activeTaskbar || activeRing || activeSnow || _display.ChromaActive;
@@ -414,7 +414,7 @@ internal sealed class FrameLoopCoordinator
 					start();
 				}
 
-				if (PerformanceProfile.ShouldSkipFrame(visible || _display.ChromaActive, animating))
+				if (PerformanceProfile.ShouldSkipFrame(visible || _display.ChromaActive || _altTabRing.IsSelecting, animating))
 				{
 					_memory.TickMemoryMaintenance(false);
 					OverlayWindow.WaitForMessages([], Math.Min(100u, _desktopSnow.GetFrameDelayMs(now)));
@@ -737,7 +737,7 @@ internal sealed class FrameLoopCoordinator
 	private void WaitForNextUpdate(double now, bool nearby, double periodicAt, double hudRemaining, bool open, bool activeOverlay)
 	{
 		double start = _uptimeStopwatch.Elapsed.TotalSeconds;
-		double animationAt = Math.Min(_nextAnimatedFrameAt, _display.NextChromaFrameAt);
+		double animationAt = Math.Min(_altTabRing.RevealAt, Math.Min(_nextAnimatedFrameAt, _display.NextChromaFrameAt));
 		bool quiet = !activeOverlay && !open && !nearby && !_loopLeftDown && _loopCursorValid && _loopCursorVisible &&
 			double.IsPositiveInfinity(periodicAt) && double.IsPositiveInfinity(animationAt) &&
 			_islandWindows[0].Overlay.HasPointerWake && !_quickSettings.NeedsInputModePoll &&

@@ -52,7 +52,9 @@ internal sealed class AltTabRingCoordinator : IDisposable
 
 	internal void AttachDisplay(DisplayCoordinator display) => _display = display;
 
-	internal bool HasPendingInput => !_ringKeys.IsEmpty || _swipes.Pending || _swiping;
+	// The key queue can be empty while a held Alt+Tab is still waiting to appear.
+	internal bool HasWork => IsSelecting || IsVisible || !_ringKeys.IsEmpty || _swipes.Pending || _swiping;
+	internal double RevealAt => _controller?.RevealAt ?? double.PositiveInfinity;
 	internal bool NeedsAnimationFrame => _controller?.NeedsAnimationFrame() ?? false;
 	internal bool IsVisible => _controller?.IsVisible() ?? false;
 	internal bool IsSelecting => _controller?.IsSelecting() == true;

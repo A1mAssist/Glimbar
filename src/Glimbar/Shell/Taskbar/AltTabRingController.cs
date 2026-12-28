@@ -95,6 +95,7 @@ internal sealed partial class AltTabRingController : IDisposable
 	}
 
 	public bool IsVisible() => _visible;
+	internal double RevealAt => _selecting && !_visible ? _openedAt + ShowDelaySeconds : double.PositiveInfinity;
 
 	public bool NeedsAnimationFrame() => _visible && (
 		(_followingSwipe ? _needsRedraw && _renderer.LastFrameSkipped : MathF.Abs(_targetIndex - _animatedIndex) > 0.001f)
@@ -227,7 +228,7 @@ internal sealed partial class AltTabRingController : IDisposable
 	{
 		_windowOrder.PollForegroundWindow(foregroundWindow);
 		DisposeRetiredPictures();
-		if (_selecting && !_visible && (_followingSwipe || nowSeconds - _openedAt >= ShowDelaySeconds))
+		if (_selecting && !_visible && (_followingSwipe || nowSeconds >= RevealAt))
 		{
 			_window.SetClickThrough(false);
 			_window.SetVisible(true);
