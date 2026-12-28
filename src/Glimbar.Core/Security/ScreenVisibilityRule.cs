@@ -7,10 +7,7 @@ public static class ScreenVisibilityRule
 {
 	public static bool NeedsHideOnOtherScreens(bool isPrimaryVisible, IEnumerable<AltTabScreen> screens)
 	{
-		if (!isPrimaryVisible)
-		{
-			return !screens.Any((AltTabScreen screen) => screen.Game && (!screen.IslandHidden || screen.Active));
-		}
-		return false;
+		// A visible island can be over a background game while a smaller app owns the keyboard.
+		return !isPrimaryVisible && !screens.Any(screen => screen.Game && screen.Active);
 	}
 }

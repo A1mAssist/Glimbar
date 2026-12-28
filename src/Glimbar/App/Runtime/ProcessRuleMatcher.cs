@@ -7,12 +7,14 @@ namespace Glimbar.App.Runtime;
 
 internal static class ProcessRuleMatcher
 {
+	internal static AppRuleTarget ForegroundTarget(ForegroundWindowWatcher watcher, string monitor) => new(
+		watcher.ForegroundProcessName, watcher.ForegroundExecutablePath, watcher.ForegroundPublisher,
+		watcher.ForegroundWindowClass, monitor);
+
 	internal static RuleBehaviour? Resolve(AppRuleSet rules, ForegroundWindowWatcher watcher, string? monitorId = null)
 	{
 		string monitor = monitorId ?? "";
-		var active = new AppRuleTarget(
-			watcher.ForegroundProcessName, watcher.ForegroundExecutablePath, watcher.ForegroundPublisher,
-			watcher.ForegroundWindowClass, monitor);
+		var active = ForegroundTarget(watcher, monitor);
 		var fallback = new AppRuleTarget(
 			watcher.OccludingProcessName, watcher.OccludingExecutablePath, watcher.OccludingPublisher,
 			watcher.OccludingWindowClass, monitor);

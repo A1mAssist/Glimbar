@@ -9,5 +9,4 @@ internal enum RingKey
 	Commit,
 	Cancel,
 	CloseChosen,
-	Passed
 }

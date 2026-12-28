@@ -5,6 +5,7 @@ using Glimbar.App;
 using Glimbar.App.Features.AltTab;
 using Glimbar.App.Features.Taskbar;
 using Glimbar.Core.Input;
+using Glimbar.Core.Security;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
@@ -131,6 +132,30 @@ public sealed class TaskViewInteractionTests
 		buffer.Clear();
 		Assert.False(buffer.TryTake(out _));
 		Assert.True(buffer.Enqueue(move, 1));
+	}
+
+	[Fact]
+	public void ABackgroundXamlHostIsNotAnOpenWindowsSwitcher()
+	{
+		const string host = "XamlExplorerHostIslandWindow";
+		var screen = new NativeRect { Left = -1920, Bottom = 1080 };
+		var flyout = new NativeRect { Left = -1100, Right = -820, Bottom = 80 };
+		Assert.False(TaskSwitcherDetector.IsSwitcherSurface(host, false, screen, screen));
+		Assert.False(TaskSwitcherDetector.IsSwitcherSurface(host, true, flyout, screen));
+		Assert.True(TaskSwitcherDetector.IsSwitcherSurface(host, true, screen, screen));
+		Assert.True(TaskSwitcherDetector.IsSwitcherSurface("MultitaskingViewFrame", false, screen, screen));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void AltTabFollowsTheForegroundInsteadOfTheIslandOverABackgroundGame(bool islandHidden)
+	{
+		var utility = new AltTabScreen(Game: false, islandHidden, Active: true);
+		var game = new AltTabScreen(Game: true, islandHidden, Active: false);
+		Assert.True(ScreenVisibilityRule.NeedsHideOnOtherScreens(false, [game]));
+		Assert.True(ScreenVisibilityRule.NeedsHideOnOtherScreens(false, [utility, game]));
+		Assert.False(ScreenVisibilityRule.NeedsHideOnOtherScreens(false, [utility, game with { Active = true }]));
 	}
 
 	[Fact]

@@ -252,7 +252,6 @@ internal sealed class AltTabRingHook : IDisposable
 			if (!_shouldShowRing())
 			{
 				_passThroughUntilAltRelease = true;
-				_onRingKey(RingKey.Passed);
 				return false;
 			}
 			_ringActive = true;

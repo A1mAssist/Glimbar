@@ -31,7 +31,7 @@ internal sealed class AltTabRingCoordinator : IDisposable
 	private nint _lastForegroundWindow;
 	private double _lastForegroundAt;
 	private double _lastRingUseAt = double.NegativeInfinity;
-	private double _lastDiagnosticAt = double.NegativeInfinity;
+	private long _nextDiagnosticAt;
 
 	private readonly RuntimeSettingsStore _settingsStore;
 	private readonly Func<bool> _taskViewShowing;
@@ -235,22 +235,32 @@ internal sealed class AltTabRingCoordinator : IDisposable
 	private bool ShouldShow()
 	{
 		RingLook? look = _look;
-		if (look is null || TaskViewShowing)
-			return false;
+		if (look is null) return false;
+		if (TaskViewShowing) return PassThrough("Glimbar Task View is open");
 		if (TaskSwitcherDetector.IsTaskSwitcherOpen())
-			return false;
-		if (!look.Game && look.Front == Win32NativeApi.GetForegroundWindow() && look.Hosts.All(islandWindow => islandWindow.ForegroundWatcher.HasSettled()))
+			return PassThrough("Windows' switcher is open");
+		nint foreground = Win32NativeApi.GetForegroundWindow();
+		if (look.Game || look.Front != foreground || !look.Hosts.All(window => window.ForegroundWatcher.HasSettled()))
+		{
+			foreach (IslandWindow window in look.Hosts)
+				window.ForegroundWatcher.RefreshOcclusion(true);
+		}
+		if (look.Rules.GetRuleCount() == 0 && Array.TrueForAll(look.Hosts, static window =>
+			!window.ForegroundWatcher.ForegroundIsGame && window.ForegroundWatcher.CurrentOcclusion != Occlusion.Fullscreen))
 			return true;
-		foreach (IslandWindow window in look.Hosts)
-			window.ForegroundWatcher.RefreshOcclusion(true);
 
-		return ScreenVisibilityRule.NeedsHideOnOtherScreens(false, look.Hosts.Select(window =>
+		bool allowed = ScreenVisibilityRule.NeedsHideOnOtherScreens(false, look.Hosts.Select(window =>
 		{
 			ForegroundWindowWatcher watcher = window.ForegroundWatcher;
-			bool hide = watcher.CurrentOcclusion == Occlusion.Fullscreen || ProcessRuleMatcher.ShouldHide(
-				ProcessRuleMatcher.Resolve(look.Rules, watcher, Win32NativeApi.GetMonitorDeviceName(window.Monitor)), watcher);
-			return new AltTabScreen(hide, window.IsHidden, watcher.IsForegroundGameOrWindowOwner());
+			// Island placement may fall back to the app behind the foreground window. Keyboard rules must not.
+			var rule = look.Rules.GetRuleCount() == 0 ? null : look.Rules.Lookup(
+				ProcessRuleMatcher.ForegroundTarget(watcher, Win32NativeApi.GetMonitorDeviceName(window.Monitor)));
+			bool game = !watcher.IsForegroundDesktopOrOnAnotherMonitor() && ProcessRuleMatcher.ShouldHide(rule, watcher);
+			return new AltTabScreen(game || watcher.CurrentOcclusion == Occlusion.Fullscreen,
+				window.IsHidden, game || watcher.IsForegroundGameOrWindowOwner());
 		}));
+		if (allowed) return true;
+		return PassThrough("a game or fullscreen window is active", look.Hosts);
 	}
 
 	private AltTabRingController GetOrCreateController()
@@ -292,9 +302,6 @@ internal sealed class AltTabRingCoordinator : IDisposable
 			case RingKey.CloseChosen:
 				controller.CloseSelectedWindow();
 				break;
-			case RingKey.Passed:
-				LogDiagnostics(nowSeconds);
-				break;
 			case RingKey.Commit:
 				{
 					nint windowHandle = controller.CommitSelection();
@@ -305,20 +312,18 @@ internal sealed class AltTabRingCoordinator : IDisposable
 		}
 	}
 
-	private void LogDiagnostics(double nowSeconds)
+	private bool PassThrough(string reason, IslandWindow[]? hosts = null)
 	{
-		if (nowSeconds - _lastDiagnosticAt < 60.0)
-			return;
-		_lastDiagnosticAt = nowSeconds;
-		IslandWindow? window = _windows.FirstOrDefault(candidate => candidate.IsFullscreenOrGame);
-		if (window == null)
+		long now = Environment.TickCount64;
+		if (now >= _nextDiagnosticAt)
 		{
-			AppLogger.Log("Alt+Tab ring: Windows' own Alt+Tab (its switcher was still on the screen, or a game has only just gone)");
-			return;
+			_nextDiagnosticAt = now + 60_000;
+			var watcher = hosts?.FirstOrDefault(window => !window.ForegroundWatcher.IsForegroundDesktopOrOnAnotherMonitor())?.ForegroundWatcher;
+			if (watcher != null)
+				reason += $"; active {watcher.ForegroundProcessName}, game={watcher.ForegroundIsGame}, over the island {watcher.TopWindowProcessName}, exclusive={watcher.ExclusiveFullscreen}";
+			AppLogger.Log($"Alt+Tab ring: Windows' own Alt+Tab ({reason})");
 		}
-		ForegroundWindowWatcher watcher = window.ForegroundWatcher;
-		string value = window.CurrentOcclusion == Occlusion.Fullscreen ? "a fullscreen window" : "a game";
-		AppLogger.Log($"Alt+Tab ring: Windows' own Alt+Tab, {value} in front (active {watcher.ForegroundProcessName}{(watcher.ForegroundIsGame ? ", taken for a game" : "")}, over the island {(watcher.TopWindowProcessName.Length > 0 ? watcher.TopWindowProcessName : "nothing")}{(watcher.ExclusiveFullscreen ? ", Windows says fullscreen" : "")})");
+		return false;
 	}
 
 	public void Dispose()
