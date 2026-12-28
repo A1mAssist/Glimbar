@@ -4,6 +4,10 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 
 ## [Unreleased]
 
+### Changed
+
+- CPU temperature now uses optional PawnIO sensor readings instead of Windows thermal zones. Choose **Ask each time** or **Automatic** under Performance monitoring → Hardware monitoring. Off by default; CPU usage and GPU readings need no helper.
+
 ## [1.4.1] - 2026-12-28
 
 ### Added

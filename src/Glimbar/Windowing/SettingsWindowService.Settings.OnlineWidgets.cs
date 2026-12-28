@@ -110,6 +110,7 @@ internal sealed partial class SettingsWindowService
 			};
 			var panel = GetOrCreatePanel("Gaming");
 			panel.Children.Add(CreateSectionHeading("Hardware monitoring"));
-			panel.Children.Add(BuildSettingsSection(BuildIslandWidgetToggle(Labels.StatsTile, WidgetTiles.Stats), network, hardware));
+			panel.Children.Add(BuildSettingsSection(BuildIslandWidgetToggle(Labels.StatsTile, WidgetTiles.Stats), network, hardware,
+				BuildCpuTemperatureRow()));
 		}
 }

@@ -6,6 +6,7 @@ using Glimbar.Core.Notifications;
 using Glimbar.Core.Widgets;
 using Glimbar.Core.Widgets.Data;
 using Glimbar.Platform.Interop;
+using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
 using Glimbar.Services.Integrations;
 
@@ -34,6 +35,7 @@ internal sealed record SettingsContext
 	public Func<bool> IsFpsGroupMember { get; set; }
 
 	public Func<bool> GrantFpsPermission { get; set; }
+	internal CpuTemperatureMonitor? CpuTemperature { get; init; }
 
 	public Func<WidgetTiles, Task<TilePicture?>>? WidgetPreview { get; set; }
 

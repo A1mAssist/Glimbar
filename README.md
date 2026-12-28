@@ -50,6 +50,7 @@ The island can stay hidden until hovered. Under maximized windows it can stay vi
 
 Press `Ctrl+F` in Settings to search in English, Chinese, or both. Press Enter to jump to a result. Try the setting names in bold below.
 
+- **CPU temperature** (Performance monitoring → Hardware monitoring, off by default): install [PawnIO](https://pawnio.eu/) if prompted. On a Windows administrator account, choose **Ask each time** or authorize **Automatic** once for prompt-free startup. Unavailable readings are hidden.
 - **Per-app volume** (Taskbar & Dock, off by default): scroll over a playing app to adjust it, or click its speaker to mute. The arrow on the mute tile in Controls opens the mixer even without the custom taskbar. **Scroll to switch windows** works independently. With both on, hold Shift while scrolling to switch windows.
 - **Switch to headphones automatically** (Live activities, off by default): switch outputs when headphones connect and try to restore the previous device on disconnect. Choosing an output manually cancels restoration. The Bluetooth list shows reported battery levels and links to Windows Settings when the driver cannot connect directly.
 - **Activity manager**: when two or more activities are running, expand the island to switch, pin or hide them without stopping them. **Smart scenes** is off by default. Auto prioritizes full-screen slides, games, calls and focus timers, in that order. Meetings hide Windows notification bodies; presentations hide the island and desktop widgets. Your usual preferences return afterwards.

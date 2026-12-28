@@ -344,6 +344,7 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.StatsTile, Actions("Hardware monitoring"));
 		Add(Labels.NetworkSpeed);
 		Add(Labels.Temperature);
+		Add(Labels.CpuTemperature, Actions("PawnIO", "UAC", "Ask each time", "Automatic"));
 		Add(Labels.PerAppRules);
 
 		page = "Online widgets";

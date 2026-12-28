@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using Glimbar.App;
 using Glimbar.Core.Input;
 using Glimbar.Core.Notifications;
+using Glimbar.Platform.Windows;
 using Glimbar.Windowing;
 using Xunit;
 
@@ -14,6 +15,32 @@ public sealed class TaskViewSettingsSurfaceTests
 {
 	[Fact]
 	public void GestureControlsSwitchFingerGroupsWithoutChangingWinTabOrLosingEdits() => RunSta(CheckControls);
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void CpuTemperatureOffersTheOfficialInstallerOrPermissionChoices(bool installed) => RunSta(() =>
+	{
+		using var services = new WindowServiceComposition();
+		using var monitor = new CpuTemperatureMonitor { DriverInstalled = () => installed };
+		var context = new SettingsContext(false, () => false, _ => default, 1, () => false, () => false, () => false)
+		{
+			CpuTemperature = monitor
+		};
+		var settings = new AppSettings { ReduceMotion = true };
+		var service = services.Settings;
+		service.PendingSettingsTarget = ("Gaming", "CPU temperature");
+		var root = service.BuildGeneralSettingsPage(settings, context, edit => settings = edit(settings));
+		var install = Assert.Single(Children<Button>(root), b => b.Content as string == GlimbarLocalization.Translate("Install PawnIO…"));
+		var controls = Assert.IsType<StackPanel>(install.Parent);
+		Assert.Equal(!installed, install.Visibility == Visibility.Visible);
+		Assert.Equal(installed, controls.Children[0].Visibility == Visibility.Visible);
+		var choices = Children<ToggleButton>(controls).ToArray();
+		Assert.Equal(["off", "prompt", "automatic"], choices.Select(button => button.Tag as string));
+		Assert.True(choices[0].IsChecked);
+		Assert.Contains(service.FindSettings(service.BuildSettingsIndex(settings, context), "PawnIO", default).Rows,
+			entry => entry.Page == "Gaming");
+	});
 
 	[Theory]
 	[InlineData(true, true, false)]

@@ -478,6 +478,8 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText FrametimeGraph = new("Frametime graph",
 			"Show recent frame times and spot stutters.");
 		public static readonly SettingText CPU = new("CPU");
+		public static readonly SettingText CpuTemperature = new("CPU temperature",
+			"Automatic creates a Windows task. Approve once to start the helper with Glimbar.");
 		public static readonly SettingText GPU = new("GPU");
 		public static readonly SettingText RAM = new("RAM");
 		public static readonly SettingText Network = new("Network",

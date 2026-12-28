@@ -51,6 +51,7 @@ internal sealed class SettingsCoordinator
   private RemindersCoordinator _reminders = null!;
   private Action _toggleLaunchpad = null!;
 	private Func<bool> _saveFrameTimings = null!;
+	private CpuTemperatureMonitor _cpuTemperature = null!;
 	private CardPanel _lastCardPanel;
 
 	internal SettingsCoordinator(
@@ -72,12 +73,13 @@ internal sealed class SettingsCoordinator
 	}
 
 	internal void AttachRuntime(DisplayCoordinator display, CaptureCoordinator capture, LifecycleCoordinator lifecycle,
-		Func<bool> saveFrameTimings)
+		Func<bool> saveFrameTimings, CpuTemperatureMonitor cpuTemperature)
 	{
 		_display = display;
 		_capture = capture;
 		_lifecycle = lifecycle;
 		_saveFrameTimings = saveFrameTimings;
+		_cpuTemperature = cpuTemperature;
 	}
 
   internal void AttachCollaborators(
@@ -132,6 +134,7 @@ internal sealed class SettingsCoordinator
 		RequestUpdateRestart = () => _lifecycle.RequestShutdown("installing an update"),
 		CommitImport = _settingsStore.TryCommitImport,
 		SaveFrameTimings = _saveFrameTimings,
+		CpuTemperature = _cpuTemperature,
 		ClearClipboardHistory = () => _postToMainThread(() => _clipboard.ClearAll()),
 		StartTour = () => _postToMainThread(_onboarding.StartTour),
 		OpenLaunchpad = () => _postToMainThread(_toggleLaunchpad),

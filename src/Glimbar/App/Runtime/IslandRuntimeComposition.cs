@@ -920,7 +920,7 @@ internal sealed class IslandRuntimeComposition
 		quickSettings.AttachRuntime(_display, _frameLoop);
 		taskbarMenu.AttachCollaborators(expectedWindows, _taskbarPreviews);
 		taskbarTooltips.AttachTaskbarPreviews(_taskbarPreviews);
-		_settingsCoordinator.AttachRuntime(_display, capture, _lifecycle, performance.SaveFrameTimings);
+		_settingsCoordinator.AttachRuntime(_display, capture, _lifecycle, performance.SaveFrameTimings, systemStats.CpuTemperature);
 		_display.AttachCollaborators(_frameLoop.Redraw, _panelClicks, _panelCoordinator, _lifecycle);
 		desktopWidgets.AttachCollaborators(_display, _panelClicks, panelSnapshot, cardRecorder);
 	}
