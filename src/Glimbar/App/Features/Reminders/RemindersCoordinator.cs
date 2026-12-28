@@ -69,6 +69,7 @@ internal sealed class RemindersCoordinator : IDisposable
 		_redraw = redraw;
 	}
 
+	internal bool IsExpanded => _remindersExpanded;
 	internal int WidgetColumnCount => _remindersExpanded ? 2 : WidgetArrangementBuilder.GetColumnCountForList(_widgets.GetEnabledWidgetTiles(_settingsCoordinator.Current));
 
 	internal void ApplyLayout()

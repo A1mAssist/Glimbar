@@ -640,10 +640,9 @@ internal sealed class FrameLoopCoordinator
 		diagnostics.BeginSync();
 		_media.TickAudio(now);
 		diagnostics.Mark("music");
-		bool readStats = _systemStats.NeedsSystemStats();
-		if (readStats)
+		_systemStats.UpdateSystemStats(statsVisible, _reminders.IsExpanded);
+		if (statsVisible)
 		{
-			_systemStats.RequestSample(statsVisible);
 			foreach (var window in _islandWindows)
 			{
 				float width = window.Renderer.OverlayWidth;
@@ -652,8 +651,6 @@ internal sealed class FrameLoopCoordinator
 			}
 		}
 		diagnostics.Mark("stats");
-		_systemStats.UpdateSystemStats();
-		diagnostics.Mark("fps");
 		_activity.Tick(now, maintenanceInvalidated);
 		diagnostics.Mark("activities");
 		_idleFace.UpdateText(now);

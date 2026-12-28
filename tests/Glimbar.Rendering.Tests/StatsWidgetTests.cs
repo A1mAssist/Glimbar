@@ -1,3 +1,6 @@
+using Glimbar.App;
+using Glimbar.App.Features.Diagnostics;
+using Glimbar.Core.Diagnostics;
 using Glimbar.Core.Widgets;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Windows;
@@ -11,6 +14,50 @@ namespace Glimbar.Rendering.Tests;
 
 public sealed class StatsWidgetTests
 {
+	[Fact]
+	public void ResourceRequestsFollowTheItemsThatFitOnEachMonitor()
+	{
+		var metrics = new IslandMetrics();
+		var panel = new CardPanelController(metrics) { ReduceMotion = true };
+		panel.SetOverlayActive(true);
+		panel.SnapToTargets();
+		using var renderer = new IslandRenderer(metrics) { ReduceMotion = true };
+		using var surface = SKSurface.Create(new SKImageInfo(1200, 100));
+		var settings = new AppSettings { OverlayFps = false, OverlayClock = false, OverlayFrametime = false };
+		var content = PanelContent.Empty with { OverlayItems = settings.OverlayItems };
+		StatsDemand Draw(int width)
+		{
+			renderer.DrawFrame(surface.Canvas, 1, width, panel, MediaSnapshot.Empty, null, default, content, DateTimeOffset.UnixEpoch, 1);
+			return SystemStatsCoordinator.OverlayDemand(renderer.OverlayStripPlan.Items);
+		}
+
+		Assert.Equal(StatsDemand.Cpu | StatsDemand.CpuTemperature, Draw(145));
+		Assert.Equal(StatsDemand.Overview | StatsDemand.Network, Draw(1200));
+		Assert.Equal(StatsDemand.Network, SystemStatsCoordinator.OverlayDemand(OverlayItem.Upload));
+		Assert.Equal(StatsDemand.None, SystemStatsCoordinator.OverlayDemand(OverlayItem.Clock | OverlayItem.Fps | OverlayItem.Frametime));
+	}
+
+	[Fact]
+	public async Task SwitchingSourcesBypassesThePollDelayAndClearsHiddenReadings()
+	{
+		bool locked = false;
+		using var reader = new SystemStatsReader { IsSessionLocked = () => locked };
+		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+		reader.RequestSampleIfDue(60, StatsDemand.Memory);
+		while (reader.Current == StatsSnapshot.Empty) await Task.Delay(10, timeout.Token);
+		Assert.True(reader.Current.MemoryAvailable);
+		Assert.False(reader.Current.CpuAvailable);
+		reader.RequestSampleIfDue(60, StatsDemand.Cpu);
+		while (reader.Current.MemoryAvailable) await Task.Delay(10, timeout.Token);
+		var cpu = reader.Current;
+		Assert.False(cpu.GpuAvailable || cpu.GpuMemoryAvailable || cpu.GpuPerformanceAvailable);
+		Assert.False(cpu.NetworkAvailable || cpu.DiskAvailable || cpu.ProcessesAvailable);
+		Assert.Equal(0, cpu.TotalGb);
+		locked = true;
+		reader.RequestSampleIfDue(60, StatsDemand.Overview);
+		while (reader.Current != StatsSnapshot.Empty) await Task.Delay(10, timeout.Token);
+	}
+
 	[Fact]
 	public void DetailsUseTheFullPanelAndRestoreTheOneRowGrid()
 	{

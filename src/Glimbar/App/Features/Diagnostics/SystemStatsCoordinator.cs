@@ -51,44 +51,66 @@ internal sealed class SystemStatsCoordinator : IDisposable
 
 	internal float? GetSmoothedFps() => _fpsCounterPermission.GetSmoothedFps();
 
-	internal void RequestSample(bool statsVisible)
+	internal static StatsDemand OverlayDemand(OverlayItem items)
 	{
-		if (IsSamplingPaused())
-			return;
-		bool widget = _desktopWidgets.IsVisible(WidgetTiles.Stats) || _widgets.IsWidgetPanelVisibleFor(WidgetTiles.Stats);
-		var overlay = !widget && IsOverlayStripVisible() ? _settingsStore.Current.OverlayItems : default;
-		_systemStatsReader.RequestSampleIfDue(statsVisible ? 0.1 : 0.9,
-			includeGpu: widget || (overlay & OverlayItem.Gpu) != 0,
-			includeCpuTemperature: widget || (overlay & OverlayItem.Cpu) != 0 ||
-				(IdleFaceCatalog.IsComputerFace(_idleFace.Kind) && _idleFace.HasVisible()));
+		var demand = StatsDemand.None;
+		if ((items & OverlayItem.Cpu) != 0) demand |= StatsDemand.Cpu | StatsDemand.CpuTemperature;
+		if ((items & OverlayItem.Gpu) != 0) demand |= StatsDemand.Gpu;
+		if ((items & OverlayItem.Ram) != 0) demand |= StatsDemand.Memory;
+		if ((items & (OverlayItem.Network | OverlayItem.Upload)) != 0) demand |= StatsDemand.Network;
+		return demand;
 	}
 
-	internal void UpdateSystemStats()
+	internal void UpdateSystemStats(bool statsVisible, bool remindersExpanded)
 	{
 		if (IsSamplingPaused())
 		{
+			_systemStatsReader.RequestSampleIfDue(0, StatsDemand.None);
 			_fpsCounterPermission.Stop();
 			return;
 		}
+
+		var demand = _desktopWidgets.IsVisible(WidgetTiles.Stats) ? StatsDemand.Overview : StatsDemand.None;
+		bool widget = !remindersExpanded && _widgets.IsWidgetPanelVisibleFor(WidgetTiles.Stats);
+		bool computer = IdleFaceCatalog.IsComputerFace(_idleFace.Kind);
+		var overlay = OverlayItem.None;
 		ForegroundWindowWatcher? foregroundWatcher = null;
 		for (int i = 0; i < _islandWindows.Count; i++)
 		{
-			var islandWindow = _islandWindows[i];
-			if (!islandWindow.IsHidden && islandWindow.PanelController.OverlayActive)
+			var window = _islandWindows[i];
+			if (window.IsHidden) continue;
+			var panel = window.PanelController;
+			if (panel.Mode == IslandMode.Expanded)
 			{
-				foregroundWatcher = islandWindow.ForegroundWatcher;
-				break;
+				if (widget && panel.CurrentPanel == CardPanel.Widgets)
+					demand |= panel.StatsDetailsOpen ? StatsDemand.Details : StatsDemand.Overview;
 			}
+			else if (panel.OverlayActive)
+			{
+				// Each monitor can trim a different set of metrics to fit its width.
+				overlay |= window.Renderer.OverlayStripPlan.Items;
+				foregroundWatcher ??= window.ForegroundWatcher;
+			}
+			else if (computer && _idleFace.ShouldShow(window))
+				demand |= window.IsSideDocked ? StatsDemand.Cpu : StatsDemand.ComputerFace;
 		}
-		_systemStatsReader.SetFocusProcessIds(foregroundWatcher?.TopWindowProcessId ?? 0, foregroundWatcher?.GetFullscreenProcessId() ?? 0, (foregroundWatcher != null && foregroundWatcher.ForegroundIsGame) ? foregroundWatcher.ForegroundPid : 0);
-		AppSettings settings = _settingsStore.Current;
-		if (foregroundWatcher == null || !OverlayStripMetrics.HasFrameMetrics(settings.OverlayItems))
+		overlay &= _settingsStore.Current.OverlayItems;
+		demand |= OverlayDemand(overlay);
+		int top = foregroundWatcher?.TopWindowProcessId ?? 0;
+		int fullscreen = foregroundWatcher?.GetFullscreenProcessId() ?? 0;
+		int game = foregroundWatcher?.ForegroundIsGame == true ? foregroundWatcher.ForegroundPid : 0;
+		if (demand.HasFlag(StatsDemand.Gpu))
+			_systemStatsReader.SetFocusProcessIds(top, fullscreen, game);
+		_systemStatsReader.RequestSampleIfDue(statsVisible ? SystemStatsReader.VisiblePollIntervalSeconds
+			: SystemStatsReader.BackgroundPollIntervalSeconds, demand);
+
+		if (!OverlayStripMetrics.HasFrameMetrics(overlay))
 		{
 			_fpsCounterPermission.Stop();
 			return;
 		}
-		_fpsCounterPermission.UpdateTrackedProcesses(foregroundWatcher.TopWindowProcessId, foregroundWatcher.GetFullscreenProcessId(), foregroundWatcher.ForegroundIsGame ? foregroundWatcher.ForegroundPid : 0);
-		_fpsCounterPermission.SetFrameTimeGraphEnabled(settings.OverlayFrametime);
+		_fpsCounterPermission.UpdateTrackedProcesses(top, fullscreen, game);
+		_fpsCounterPermission.SetFrameTimeGraphEnabled((overlay & OverlayItem.Frametime) != 0);
 		_fpsCounterPermission.EnsureTraceSession();
 		_fpsCounterPermission.Tick();
 	}

@@ -33,6 +33,8 @@ internal sealed class NtSystemProcessReader : IDisposable
 	private long _lastSampleTimestamp;
 	private bool _disposed;
 
+	internal void ResetBaseline() => _lastSampleTimestamp = 0;
+
 	public IReadOnlyList<ProcessUsageReading> ReadTop(int count = ProcessUsageRanker.DefaultTopCount)
 	{
 		if (_disposed || count <= 0 || !TryQuery())
@@ -76,6 +78,8 @@ internal sealed class NtSystemProcessReader : IDisposable
 			offset += nextOffset;
 		}
 		(_previous, _next) = (_next, _previous);
+		// The first pass establishes CPU deltas; ranking zeroes would select by RAM instead.
+		if (elapsedSeconds <= 0.0) return Array.Empty<ProcessUsageReading>();
 		IReadOnlyList<ProcessUsageReading> selected = ProcessUsageRanker.SelectTop(_samples, count);
 		if (selected.Count == 0)
 			return selected;

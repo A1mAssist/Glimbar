@@ -14,9 +14,25 @@ using Glimbar.Windowing;
 
 namespace Glimbar.Platform.Windows;
 
+[Flags]
+internal enum StatsDemand
+{
+	None = 0,
+	Cpu = 1,
+	CpuTemperature = 2,
+	Gpu = 4,
+	Memory = 8,
+	Network = 16,
+	Details = 32,
+	MemoryFallback = 64,
+	Overview = Cpu | CpuTemperature | Gpu | Memory,
+	ComputerFace = Cpu | CpuTemperature | MemoryFallback
+}
+
 internal sealed class SystemStatsReader : IDisposable
 {
 	internal CpuTemperatureMonitor CpuTemperature { get; } = new();
+	internal Func<bool> IsSessionLocked { get; init; } = SystemActionService.IsSessionLocked;
 
 	public const double BackgroundPollIntervalSeconds = 0.9;
 	public const double VisiblePollIntervalSeconds = 0.1;
@@ -25,13 +41,13 @@ internal sealed class SystemStatsReader : IDisposable
 	private const double TemperatureIntervalSeconds = 0.8;
 	private const double ProcessIntervalSeconds = 0.75;
 	private const double BytesPerGiB = 1024.0 * 1024 * 1024;
-	private const int Idle = 0, Sampling = 1, Disposed = 2;
 
 	private readonly Stopwatch _clock = Stopwatch.StartNew();
 	private readonly GpuInstanceCache _gpuInstances = new();
 	private readonly List<(GpuEngineInstance? Instance, double Percent)> _gpuSamples = new();
 	private readonly PdhCounterBuffer _pdhScratch = new();
 	private readonly GpuTemperatureReader _gpuTemperature = new();
+	private GpuTemperatureReader.GpuAdapterPerformance _gpuPerformance;
 	private readonly NtSystemProcessReader _processReader = new();
 	private readonly AutoResetEvent _sampleSignal = new(false);
 	private readonly object _threadGate = new();
@@ -48,23 +64,18 @@ internal sealed class SystemStatsReader : IDisposable
 	private double _lastInterfaceRefreshAt = double.NegativeInfinity;
 	private double _lastTemperatureReadAt = double.NegativeInfinity;
 	private double _lastProcessReadAt = double.NegativeInfinity;
-	private nint _usageQuery;
-	private nint _cpuUtilityCounter;
-	private nint _gpuEngineCounter;
-	private nint _gpuMemoryCounter;
-	private nint _diskReadCounter;
-	private nint _diskWriteCounter;
+	private readonly CounterQuery _cpuUtility = new(@"\Processor Information(_Total)\% Processor Utility");
+	private readonly CounterQuery _gpuEngine = new(@"\GPU Engine(*)\Utilization Percentage");
+	private readonly CounterQuery _gpuMemory = new(@"\GPU Adapter Memory(*)\Dedicated Usage");
+	private readonly CounterQuery _disk = new(@"\PhysicalDisk(_Total)\Disk Read Bytes/sec", @"\PhysicalDisk(_Total)\Disk Write Bytes/sec");
 	private bool _temperaturesLogged;
 	private bool _processFailureLogged;
 	private int _samplesSinceStartup;
-	private bool _countersInitialized;
-	private bool _sampleReady;
-	private bool _sampleGpu = true;
-	private bool _sampleCpuTemperature;
+	private volatile StatsDemand _demand;
 	private long? _primaryAdapterLuid;
 	private long[] _loggedAdapters = [];
 	private volatile int[] _focusProcessIds = Array.Empty<int>();
-	private int _sampling;
+	private volatile bool _sampling;
 
 	// A multi-word struct can otherwise be torn when a frame reads it mid-sample.
 	private volatile object _current = StatsSnapshot.Empty;
@@ -104,201 +115,150 @@ internal sealed class SystemStatsReader : IDisposable
 		return false;
 	}
 
-	public void RequestSampleIfDue(double intervalSeconds, bool includeGpu = true, bool includeCpuTemperature = true)
+	public void RequestSampleIfDue(double intervalSeconds, StatsDemand demand)
 	{
-		double totalSeconds = _clock.Elapsed.TotalSeconds;
-		if (_disposed || totalSeconds - _lastPollAt < intervalSeconds)
+		double now = _clock.Elapsed.TotalSeconds;
+		if (_disposed || (demand == _demand && (demand == StatsDemand.None || _sampling || now - _lastPollAt < intervalSeconds)))
 			return;
-		if (SystemActionService.IsSessionLocked())
-		{
-			_lastPollAt = totalSeconds;
-			return;
-		}
-		if (Interlocked.CompareExchange(ref _sampling, Sampling, Idle) != Idle)
-			return;
-		_lastPollAt = totalSeconds;
-		_sampleGpu = includeGpu;
-		_sampleCpuTemperature = includeCpuTemperature;
-		EnsureSampleThread();
-		_sampleSignal.Set();
-	}
-
-	private void EnsureSampleThread()
-	{
-		if (_sampleThread != null)
-			return;
+		if (demand != StatsDemand.None && IsSessionLocked())
+			demand = StatsDemand.None;
+		if (demand == StatsDemand.None && _demand == StatsDemand.None) return;
 		lock (_threadGate)
 		{
-			if (_sampleThread != null)
-				return;
-			var thread = new Thread(SampleLoop)
+			if (_disposed) return;
+			_lastPollAt = now;
+			_demand = demand;
+			if (_sampleThread == null)
 			{
-				IsBackground = true,
-				Name = "Glimbar system stats",
-				Priority = ThreadPriority.BelowNormal
-			};
-			_sampleThread = thread;
-			thread.Start();
+				_sampleThread = new Thread(SampleLoop)
+				{
+					IsBackground = true,
+					Name = "Glimbar system stats",
+					Priority = ThreadPriority.BelowNormal
+				};
+				_sampleThread.Start();
+			}
+			_sampleSignal.Set();
 		}
 	}
 
 	private void SampleLoop()
 	{
-		while (!_disposed)
+		while (true)
 		{
 			_sampleSignal.WaitOne();
-			if (_disposed)
-				break;
-			if (Volatile.Read(ref _sampling) == Sampling)
-				SampleOnce();
-		}
-		if (Interlocked.Exchange(ref _sampling, Idle) == Disposed)
-			ReleaseCounters();
-	}
-
-	private void SampleOnce()
-	{
-		try
-		{
-			UpdateSnapshot();
-		}
-		catch (Exception exception)
-		{
-			PlatformLog.Log("Stats: " + exception.Message);
-		}
-		finally
-		{
-			// Either the last sampler or the disposer owns cleanup, never both.
-			if (Interlocked.CompareExchange(ref _sampling, Idle, Sampling) == Disposed) ReleaseCounters();
-		}
-	}
-
-	private void UpdateSnapshot()
-	{
-		double now = _clock.Elapsed.TotalSeconds;
-		StatsSnapshot previous = Current;
-		StatsUnavailable unavailable = previous.Unavailable;
-		CollectCounters(_sampleGpu);
-
-		bool cpuAvailable = TryReadCpuPercent(out float cpu);
-		SetUnavailable(ref unavailable, StatsUnavailable.Cpu, !cpuAvailable);
-
-		float memoryPercent = 0f;
-		double usedGb = 0.0, totalGb = 0.0;
-		bool memoryAvailable = false;
-		if (ReadMemory() is { } memory)
-		{
-			memoryPercent = memory.Percent;
-			usedGb = memory.UsedGb;
-			totalGb = memory.TotalGb;
-			memoryAvailable = true;
-		}
-		SetUnavailable(ref unavailable, StatsUnavailable.Memory, !memoryAvailable);
-
-		double down = 0.0, up = 0.0;
-		bool networkAvailable = false;
-		if (ReadNetworkRates() is { } network)
-		{
-			down = network.Down;
-			up = network.Up;
-			networkAvailable = true;
-		}
-		SetUnavailable(ref unavailable, StatsUnavailable.Network, !networkAvailable);
-
-		float? gpu = previous.Gpu;
-		double? gpuMemoryUsed = previous.GpuMemoryUsedGb;
-		double? gpuMemoryTotal = previous.GpuMemoryTotalGb;
-		if (_sampleGpu)
-		{
-			gpu = ReadGpuPercent(out bool gpuAvailable);
-			SetUnavailable(ref unavailable, StatsUnavailable.Gpu, !gpuAvailable);
-			if (!gpuAvailable)
-				gpu = null;
-			ReadGpuMemory(out gpuMemoryUsed, out gpuMemoryTotal, out bool memoryAvailableForGpu);
-			SetUnavailable(ref unavailable, StatsUnavailable.GpuMemory, !memoryAvailableForGpu);
-			if (!memoryAvailableForGpu)
-			{
-				gpuMemoryUsed = null;
-				gpuMemoryTotal = null;
-			}
-		}
-
-		double? diskRead = previous.DiskReadBytesPerSec;
-		double? diskWrite = previous.DiskWriteBytesPerSec;
-		ReadDiskRates(out diskRead, out diskWrite, out bool diskAvailable);
-		SetUnavailable(ref unavailable, StatsUnavailable.Disk, !diskAvailable);
-		if (!diskAvailable)
-		{
-			diskRead = null;
-			diskWrite = null;
-		}
-
-		float? cpuTemperature = _sampleCpuTemperature ? CpuTemperature.ReadIfDue() : null;
-		SetUnavailable(ref unavailable, StatsUnavailable.CpuTemperature, !cpuTemperature.HasValue);
-		float? gpuTemperature = previous.GpuTemp;
-		float? gpuPower = previous.GpuPowerPercent;
-		int? gpuFan = previous.GpuFanRpm;
-		if (now - _lastTemperatureReadAt >= TemperatureIntervalSeconds)
-		{
-			_lastTemperatureReadAt = now;
-			if (_sampleGpu)
-			{
-				GpuTemperatureReader.GpuAdapterPerformance performance = _gpuTemperature.ReadPerformance(_primaryAdapterLuid);
-				gpuTemperature = performance.TemperatureCelsius;
-				gpuPower = performance.PowerPercent;
-				gpuFan = performance.FanRpm;
-				SetUnavailable(ref unavailable, StatsUnavailable.GpuTemperature, !gpuTemperature.HasValue);
-				SetUnavailable(ref unavailable, StatsUnavailable.GpuPerformance, !gpuPower.HasValue && !gpuFan.HasValue);
-			}
-		}
-
-		ProcessUsageReading? topProcess = previous.TopProcess;
-		bool processUnavailable = (unavailable & StatsUnavailable.Processes) != 0;
-		if (now - _lastProcessReadAt >= ProcessIntervalSeconds)
-		{
-			_lastProcessReadAt = now;
+			if (_disposed) break;
+			_sampling = true;
 			try
 			{
-				IReadOnlyList<ProcessUsageReading> top = _processReader.ReadTop(1);
-				topProcess = top.Count > 0 ? top[0] : null;
-				processUnavailable = topProcess is null;
-				if (topProcess is not null)
-					_processFailureLogged = false;
+				UpdateSnapshot(_demand);
 			}
 			catch (Exception exception)
 			{
-				topProcess = null;
-				processUnavailable = true;
-				if (!_processFailureLogged)
-				{
-					_processFailureLogged = true;
-					PlatformLog.Log("Stats processes: " + exception.Message);
-				}
+				PlatformLog.Log("Stats: " + exception.Message);
+			}
+			finally
+			{
+				_sampling = false;
 			}
 		}
-		SetUnavailable(ref unavailable, StatsUnavailable.Processes, processUnavailable);
+		ReleaseCounters();
+	}
+
+	private void UpdateSnapshot(StatsDemand demand)
+	{
+		bool cpuRequested = demand.HasFlag(StatsDemand.Cpu);
+		bool gpuRequested = demand.HasFlag(StatsDemand.Gpu);
+		bool details = demand.HasFlag(StatsDemand.Details);
+		bool networkRequested = details || demand.HasFlag(StatsDemand.Network);
+		_cpuUtility.Collect(cpuRequested && !PreferSystemTimes);
+		_gpuEngine.Collect(gpuRequested);
+		_gpuMemory.Collect(details);
+		_disk.Collect(details);
+
+		// Never average a rate over time the corresponding surface was hidden.
+		if (!cpuRequested) _previousKernelTime = 0;
+		if (!networkRequested) _interfaces = _interfaceScratch = [];
+		if (!gpuRequested && !details) _lastTemperatureReadAt = double.NegativeInfinity;
+		if (!details && !double.IsNegativeInfinity(_lastProcessReadAt))
+		{
+			_lastProcessReadAt = double.NegativeInfinity;
+			_processReader.ResetBaseline();
+		}
+		if (demand == StatsDemand.None)
+		{
+			_current = StatsSnapshot.Empty;
+			return;
+		}
+
+		double now = _clock.Elapsed.TotalSeconds;
+		StatsUnavailable unavailable = StatsUnavailable.None;
+		float cpu = 0;
+		if (!cpuRequested || !TryReadCpuPercent(out cpu)) unavailable |= StatsUnavailable.Cpu;
+		float? cpuTemperature = demand.HasFlag(StatsDemand.CpuTemperature) ? CpuTemperature.ReadIfDue() : null;
+		if (cpuTemperature == null) unavailable |= StatsUnavailable.CpuTemperature;
+
+		bool memoryRequested = details || demand.HasFlag(StatsDemand.Memory) ||
+			(cpuTemperature == null && demand.HasFlag(StatsDemand.MemoryFallback));
+		var memory = memoryRequested ? ReadMemory() : null;
+		if (memory == null) unavailable |= StatsUnavailable.Memory;
+		var network = networkRequested ? ReadNetworkRates() : null;
+		if (network == null) unavailable |= StatsUnavailable.Network;
+
+		float? gpu = gpuRequested ? ReadGpuPercent() : null;
+		if (gpu == null) unavailable |= StatsUnavailable.Gpu;
+		double? gpuMemoryUsed = null, gpuMemoryTotal = null, diskRead = null, diskWrite = null;
+		ProcessUsageReading? topProcess = null;
+		if (details)
+		{
+			ReadGpuMemory(out gpuMemoryUsed, out gpuMemoryTotal);
+			ReadDiskRates(out diskRead, out diskWrite);
+			topProcess = ReadTopProcess(now);
+		}
+		if (gpuMemoryUsed == null) unavailable |= StatsUnavailable.GpuMemory;
+		if (diskRead == null) unavailable |= StatsUnavailable.Disk;
+		if (topProcess == null) unavailable |= StatsUnavailable.Processes;
+
+		// One adapter query supplies the overview temperature and both detail readouts.
+		if ((gpuRequested || details) && now - _lastTemperatureReadAt >= TemperatureIntervalSeconds)
+		{
+			_lastTemperatureReadAt = now;
+			_gpuPerformance = _gpuTemperature.ReadPerformance(_primaryAdapterLuid);
+		}
+		float? gpuTemperature = gpuRequested ? _gpuPerformance.TemperatureCelsius : null;
+		float? gpuPower = details ? _gpuPerformance.PowerPercent : null;
+		int? gpuFan = details ? _gpuPerformance.FanRpm : null;
+		if (gpuTemperature == null) unavailable |= StatsUnavailable.GpuTemperature;
+		if (gpuPower == null && gpuFan == null) unavailable |= StatsUnavailable.GpuPerformance;
 
 		_current = new StatsSnapshot(
-			cpu, gpu, memoryPercent, down, up, usedGb, totalGb,
-			cpuTemperature, gpuTemperature,
-			gpuMemoryUsed, gpuMemoryTotal,
-			diskRead, diskWrite,
-			gpuPower, gpuFan,
-			topProcess, unavailable,
-			DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-		if (!_temperaturesLogged && _countersInitialized && ++_samplesSinceStartup >= 3)
+			cpu, gpu, memory?.Percent ?? 0, network?.Down ?? 0, network?.Up ?? 0, memory?.UsedGb ?? 0, memory?.TotalGb ?? 0,
+			cpuTemperature, gpuTemperature, gpuMemoryUsed, gpuMemoryTotal, diskRead, diskWrite,
+			gpuPower, gpuFan, topProcess, unavailable, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+		if (!_temperaturesLogged && (demand.HasFlag(StatsDemand.CpuTemperature) || gpuRequested) && ++_samplesSinceStartup >= 3)
 		{
 			_temperaturesLogged = true;
 			PlatformLog.Log($"Temperatures: CPU ({CpuTemperature.Status}) {FormatTemperature(cpuTemperature)}, GPU {FormatTemperature(gpuTemperature)}, power {gpuPower?.ToString("0.0") ?? "n/a"}%, fan {gpuFan?.ToString() ?? "n/a"} rpm");
 		}
 	}
 
-	private static void SetUnavailable(ref StatsUnavailable flags, StatsUnavailable flag, bool unavailable)
+	private ProcessUsageReading? ReadTopProcess(double now)
 	{
-		if (unavailable)
-			flags |= flag;
-		else
-			flags &= ~flag;
+		if (now - _lastProcessReadAt < ProcessIntervalSeconds) return Current.TopProcess;
+		_lastProcessReadAt = now;
+		try
+		{
+			var top = _processReader.ReadTop(1);
+			if (top.Count == 0) return null;
+			_processFailureLogged = false;
+			return top[0];
+		}
+		catch (Exception exception)
+		{
+			if (!_processFailureLogged) PlatformLog.Log("Stats processes: " + exception.Message);
+			_processFailureLogged = true;
+			return null;
+		}
 	}
 
 	private static string FormatTemperature(float? value) => value is { } degrees ? $"{degrees:0} °C" : "not reported";
@@ -308,9 +268,9 @@ internal sealed class SystemStatsReader : IDisposable
 		percent = 0f;
 		float? systemTimes = ReadSystemCpuPercent();
 		double? utility = null;
-		if (!PreferSystemTimes && _sampleReady && _cpuUtilityCounter != 0)
+		if (_cpuUtility.Ready)
 		{
-			var counters = Win32NativeApi.ReadGpuCounterArray(_cpuUtilityCounter, _pdhScratch);
+			var counters = Win32NativeApi.ReadGpuCounterArray(_cpuUtility.First, _pdhScratch);
 			if (counters is { Count: > 0 })
 				utility = PercentMath.ClampPercent(counters[0].Item2);
 		}
@@ -369,91 +329,89 @@ internal sealed class SystemStatsReader : IDisposable
 		_interfaces = currentInterfaces;
 		_interfaceScratch = new InterfaceCounters[currentInterfaces.Length];
 		_lastNetworkSampleAt = now;
-		return refreshedRates;
+		return previousInterfaces.Length == 0 ? null : refreshedRates;
 	}
 
-	private void CollectCounters(bool includeGpu)
+	// PDH samples every counter in a query, even when its value isn't read.
+	private sealed class CounterQuery(string path, string? secondPath = null) : IDisposable
 	{
-		_sampleReady = false;
-		if (!_countersInitialized)
+		private nint _query;
+		private bool _initialized;
+		private bool _primed;
+		internal bool Ready { get; private set; }
+		internal nint First { get; private set; }
+		internal nint Second { get; private set; }
+
+		internal void Collect(bool enabled)
 		{
-			_countersInitialized = true;
-			if (Win32NativeApi.PdhOpenQuery(0, 0, out _usageQuery) != 0)
+			if (enabled && !_initialized)
 			{
-				_usageQuery = 0;
-				return;
+				_initialized = true;
+				if (Win32NativeApi.PdhOpenQuery(0, 0, out var query) != 0) return;
+				_query = query;
+				if (Win32NativeApi.PdhAddEnglishCounter(query, path, 0, out var first) != 0)
+				{
+					Dispose();
+					return;
+				}
+				First = first;
+				if (secondPath != null)
+				{
+					if (Win32NativeApi.PdhAddEnglishCounter(_query, secondPath, 0, out var second) != 0)
+					{
+						Dispose();
+						return;
+					}
+					Second = second;
+				}
 			}
-			if (PreferSystemTimes || Win32NativeApi.PdhAddEnglishCounter(_usageQuery, "\\Processor Information(_Total)\\% Processor Utility", 0, out _cpuUtilityCounter) != 0)
-				_cpuUtilityCounter = 0;
-			if (Win32NativeApi.PdhAddEnglishCounter(_usageQuery, "\\GPU Engine(*)\\Utilization Percentage", 0, out _gpuEngineCounter) != 0)
-				_gpuEngineCounter = 0;
-			if (Win32NativeApi.PdhAddEnglishCounter(_usageQuery, "\\GPU Adapter Memory(*)\\Dedicated Usage", 0, out _gpuMemoryCounter) != 0)
-				_gpuMemoryCounter = 0;
-			if (Win32NativeApi.PdhAddEnglishCounter(_usageQuery, "\\PhysicalDisk(_Total)\\Disk Read Bytes/sec", 0, out _diskReadCounter) != 0)
-				_diskReadCounter = 0;
-			if (Win32NativeApi.PdhAddEnglishCounter(_usageQuery, "\\PhysicalDisk(_Total)\\Disk Write Bytes/sec", 0, out _diskWriteCounter) != 0)
-				_diskWriteCounter = 0;
-			if (_cpuUtilityCounter == 0 && _gpuEngineCounter == 0 && _gpuMemoryCounter == 0 && _diskReadCounter == 0 && _diskWriteCounter == 0)
-			{
-				Win32NativeApi.PdhCloseQuery(_usageQuery);
-				_usageQuery = 0;
-			}
-			else
-			{
-				Win32NativeApi.PdhCollectQueryData(_usageQuery);
-			}
+			bool sampled = enabled && _query != 0 && Win32NativeApi.PdhCollectQueryData(_query) == 0;
+			Ready = _primed && sampled;
+			_primed = sampled;
 		}
-		else if (_usageQuery != 0)
+
+		public void Dispose()
 		{
-			_sampleReady = Win32NativeApi.PdhCollectQueryData(_usageQuery) == 0;
+			if (_query != 0) Win32NativeApi.PdhCloseQuery(_query);
+			_query = 0;
 		}
 	}
 
-	private float? ReadGpuPercent(out bool available)
+	private float? ReadGpuPercent()
 	{
-		available = false;
-		if (_usageQuery == 0 || _gpuEngineCounter == 0 || !_sampleReady)
-			return null;
-		Win32NativeApi.CollectGpuEngineUsage(_gpuEngineCounter, _gpuInstances, _gpuSamples, _pdhScratch);
+		if (!_gpuEngine.Ready) return null;
+		Win32NativeApi.CollectGpuEngineUsage(_gpuEngine.First, _gpuInstances, _gpuSamples, _pdhScratch);
 		var loads = GpuInstanceParser.AggregateResolvedSamples(_gpuSamples, _focusProcessIds);
 		LogAdapters(loads);
 		if (GpuInstanceParser.SelectPrimaryLoad(loads, _primaryAdapterLuid) is not { } primary)
 			return null;
 		_primaryAdapterLuid = primary.Luid;
-		available = true;
 		return (float)primary.Percent;
 	}
 
-	private void ReadGpuMemory(out double? usedGb, out double? totalGb, out bool available)
+	private void ReadGpuMemory(out double? usedGb, out double? totalGb)
 	{
-		usedGb = null;
-		totalGb = null;
-		available = false;
-		if (_gpuMemoryCounter == 0 || !_sampleReady)
-			return;
-		var readings = Win32NativeApi.ReadGpuCounterArray(_gpuMemoryCounter, _pdhScratch);
+		usedGb = totalGb = null;
+		if (!_gpuMemory.Ready) return;
+		var readings = Win32NativeApi.ReadGpuCounterArray(_gpuMemory.First, _pdhScratch);
 		IReadOnlyList<GpuMemoryInstance> instances = GpuMemoryUsageParser.Aggregate(
 			readings.Select(reading => (reading.Name, reading.Value)));
 		if (GpuMemoryUsageParser.SelectPrimary(instances, _primaryAdapterLuid) is not { } selected)
 			return;
-		_primaryAdapterLuid ??= selected.Luid;
+		_primaryAdapterLuid = selected.Luid;
 		usedGb = Math.Max(0.0, selected.Bytes) / BytesPerGiB;
 		long? capacity = _gpuTemperature.ReadDedicatedMemoryBytes(_primaryAdapterLuid);
 		if (capacity is long capacityBytes && capacityBytes > 0)
 			totalGb = capacityBytes / BytesPerGiB;
-		available = true;
 	}
 
-	private void ReadDiskRates(out double? read, out double? write, out bool available)
+	private void ReadDiskRates(out double? read, out double? write)
 	{
-		read = null;
-		write = null;
-		available = false;
-		if (!_sampleReady
-			|| !Win32NativeApi.TryReadPdhCounter(_diskReadCounter, out double readValue)
-			|| !Win32NativeApi.TryReadPdhCounter(_diskWriteCounter, out double writeValue))
+		read = write = null;
+		if (!_disk.Ready
+			|| !Win32NativeApi.TryReadPdhCounter(_disk.First, out double readValue)
+			|| !Win32NativeApi.TryReadPdhCounter(_disk.Second, out double writeValue))
 			return;
-		available = true;
 		read = Math.Max(0.0, readValue);
 		write = Math.Max(0.0, writeValue);
 	}
@@ -483,20 +441,25 @@ internal sealed class SystemStatsReader : IDisposable
 
 	public void Dispose()
 	{
-		_disposed = true;
+		lock (_threadGate)
+		{
+			if (_disposed) return;
+			_disposed = true;
+			_sampleSignal.Set();
+		}
 		CpuTemperature.Dispose();
-		_sampleSignal.Set();
-		if (Interlocked.Exchange(ref _sampling, Disposed) == Idle) ReleaseCounters();
 		Thread? thread = _sampleThread;
-		if (thread != null && thread != Thread.CurrentThread && thread.Join(2000))
+		if (thread == null) ReleaseCounters();
+		if (thread == null || (thread != Thread.CurrentThread && thread.Join(2000)))
 			_sampleSignal.Dispose();
 	}
 
 	private void ReleaseCounters()
 	{
-		if (_usageQuery != 0)
-			Win32NativeApi.PdhCloseQuery(_usageQuery);
-		_usageQuery = 0;
+		_cpuUtility.Dispose();
+		_gpuEngine.Dispose();
+		_gpuMemory.Dispose();
+		_disk.Dispose();
 		_pdhScratch.Dispose();
 		_gpuTemperature.Dispose();
 		_processReader.Dispose();

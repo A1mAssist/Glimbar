@@ -99,7 +99,8 @@ internal sealed partial class IdlePainter(IIslandPaintContext context) : IslandP
 				break;
 			case IdleFaceKind.Computer:
 				IconPainter.DrawCenteredIcon(canvas, GlimbarIcon.Cpu, midX, iconY, 16f, GetForegroundColor().WithAlpha(alpha));
-				DrawCenteredIdleValue(canvas, bounds, $"{content.Stats.Cpu:0}", "%", opacity);
+				bool sampled = content.Stats != StatsSnapshot.Empty && content.Stats.CpuAvailable;
+				DrawCenteredIdleValue(canvas, bounds, sampled ? $"{content.Stats.Cpu:0}" : "–", "%", opacity);
 				break;
 			case IdleFaceKind.NextEvent:
 				{
@@ -203,14 +204,15 @@ internal sealed partial class IdlePainter(IIslandPaintContext context) : IslandP
 		_textPaint.Color = GetMutedTextColor(153, opacity);
 		DrawText(canvas, "CPU", left, baseline, SKTextAlign.Left, _captionFont, _textPaint);
 		_textPaint.Color = GetForegroundColor().WithAlpha((byte)(255f * opacity));
-		DrawText(canvas, $"{stats.Cpu:0}%", left + MeasureTextWidth(_captionFont, "CPU") + 5f, baseline, SKTextAlign.Left, _monoCaptionFont, _textPaint);
+		string cpu = stats != StatsSnapshot.Empty && stats.CpuAvailable ? $"{stats.Cpu:0}%" : "–";
+		DrawText(canvas, cpu, left + MeasureTextWidth(_captionFont, "CPU") + 5f, baseline, SKTextAlign.Left, _monoCaptionFont, _textPaint);
 		if (stats.CpuTemp is float temperature)
 		{
 			string reading = WeatherValueConverter.FormatTemperature(temperature, StatsFahrenheit);
 			DrawText(canvas, reading, right, baseline, SKTextAlign.Right, _monoCaptionFont, _textPaint);
 			return;
 		}
-		string memory = $"{stats.Memory:0}%";
+		string memory = stats != StatsSnapshot.Empty && stats.MemoryAvailable ? $"{stats.Memory:0}%" : "–";
 		DrawText(canvas, memory, right, baseline, SKTextAlign.Right, _monoCaptionFont, _textPaint);
 		_textPaint.Color = GetMutedTextColor(153, opacity);
 		DrawText(canvas, "RAM", right - MeasureTextWidth(_monoCaptionFont, memory) - 5f, baseline, SKTextAlign.Right, _captionFont, _textPaint);

@@ -36,7 +36,7 @@ internal sealed class IdleFaceCoordinator
 		public string? Time { get; init; }
 		public (bool Available, double Temperature, WeatherIcon Icon) Weather { get; init; }
 		public (bool Present, int Percent, bool Charging) Battery { get; init; }
-		public (float Cpu, float? Temperature, float Memory) Stats { get; init; }
+		public (float? Cpu, float? Temperature, float? Memory) Stats { get; init; }
 		public IReadOnlyList<CalendarEvent>? Events { get; init; }
 	}
 
@@ -166,8 +166,9 @@ internal sealed class IdleFaceCoordinator
 				};
 			case IdleFaceKind.Computer:
 				var stats = _systemStats.Current;
-				return reading with { Stats = (MathF.Round(stats.Cpu, MidpointRounding.AwayFromZero), stats.CpuTemp,
-					MathF.Round(stats.Memory, MidpointRounding.AwayFromZero)) };
+				if (stats == StatsSnapshot.Empty) return reading;
+				return reading with { Stats = (stats.CpuAvailable ? MathF.Round(stats.Cpu, MidpointRounding.AwayFromZero) : null,
+					stats.CpuTemp, stats.MemoryAvailable ? MathF.Round(stats.Memory, MidpointRounding.AwayFromZero) : null) };
 			case IdleFaceKind.NextEvent:
 				return reading with { Date = now.Date, Time = TimeFormatSetting.FormatTime(now),
 					Events = _calendarSubscriptionService.GetUpcomingEvents(now, 2, _lastIdleFace?.Events) };
