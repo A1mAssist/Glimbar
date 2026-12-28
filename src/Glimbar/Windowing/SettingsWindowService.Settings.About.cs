@@ -121,48 +121,64 @@ internal sealed partial class SettingsWindowService
 		});
 	}
 
-	private Border BuildAboutHero(string version, string installKey)
+	internal Border BuildAboutHero(string version, string installKey)
 	{
 		var grid = new Grid
 		{
 			ColumnDefinitions =
 			{
 				new ColumnDefinition { Width = GridLength.Auto },
-				new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) },
-				new ColumnDefinition { Width = GridLength.Auto }
+				new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) }
+			},
+			RowDefinitions =
+			{
+				new RowDefinition { Height = GridLength.Auto },
+				new RowDefinition { Height = GridLength.Auto }
 			}
 		};
+		var title = CreateTextBlock("Glimbar", _primaryTextBrush, 23.0, FontWeights.Bold);
+		title.VerticalAlignment = VerticalAlignment.Center;
+		Grid.SetColumn(title, 1);
+		grid.Children.Add(title);
+		var details = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+		Grid.SetRow(details, 1);
+		Grid.SetColumn(details, 1);
+		grid.Children.Add(details);
 		if (WelcomeTourWindow.GetWelcomeImage() is { } logo)
 		{
-			grid.Children.Add(new Image
+			var icon = new Image { Source = logo, VerticalAlignment = VerticalAlignment.Top };
+			grid.Children.Add(icon);
+			FitIcon(0);
+			grid.SizeChanged += (_, args) => FitIcon(args.NewSize.Width);
+
+			void FitIcon(double width)
 			{
-				Source = logo,
-				Width = 68.0,
-				Height = 68.0,
-				Margin = new Thickness(0.0, 0.0, 16.0, 0.0),
-				VerticalAlignment = VerticalAlignment.Top
-			});
+				bool compact = width < 320;
+				double size = compact ? 42 : 68;
+				if (icon.Width == size) return;
+				icon.Width = icon.Height = size;
+				icon.Margin = new Thickness(0, 0, compact ? 10 : 16, 0);
+				Grid.SetRowSpan(icon, compact ? 1 : 2);
+				Grid.SetColumn(details, compact ? 0 : 1);
+				Grid.SetColumnSpan(details, compact ? 2 : 1);
+			}
 		}
-		var identity = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-		identity.Children.Add(CreateTextBlock("Glimbar", _primaryTextBrush, 23.0, FontWeights.Bold));
 		var tagline = CreateTextBlock("Music, notices, files and everyday controls — one island on your Windows desktop.", _secondaryTextBrush, 12.0);
-		tagline.Margin = new Thickness(0.0, 4.0, 0.0, 0.0);
 		tagline.LineHeight = 17.0;
 		tagline.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
-		identity.Children.Add(tagline);
-		var badges = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0.0, 12.0, 0.0, 0.0) };
+		details.Children.Add(tagline);
+		var badges = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
 		badges.Children.Add(CreateAboutPill("v" + version, _accentTextBrush, _controlBorderBrush, _rowSelectedBackgroundBrush, mono: true));
-		badges.Children.Add(CreateAboutPill(GlimbarLocalization.Translate(installKey), _secondaryTextBrush, _controlBorderBrush, Brushes.Transparent, marginLeft: 6.0));
-		identity.Children.Add(badges);
-		Grid.SetColumn(identity, 1);
-		grid.Children.Add(identity);
+		badges.Children.Add(CreateAboutPill(GlimbarLocalization.Translate(installKey), _secondaryTextBrush, _controlBorderBrush, Brushes.Transparent));
+		details.Children.Add(badges);
 
 		Button copy = CreateTextButton("Copy version");
-		copy.Padding = new Thickness(12.0, 5.0, 12.0, 5.0);
-		copy.VerticalAlignment = VerticalAlignment.Top;
-		copy.Margin = new Thickness(12.0, 2.0, 0.0, 0.0);
+		copy.Padding = new Thickness(10, 4, 10, 4);
+		copy.Margin = new Thickness(0, 8, 0, 0);
 		copy.Click += (_, _) =>
 		{
+			// Keep the shorter confirmation on the same line as the original action.
+			if (copy.MinWidth == 0) copy.MinWidth = copy.ActualWidth;
 			try
 			{
 				Clipboard.SetText("Glimbar " + version);
@@ -173,8 +189,7 @@ internal sealed partial class SettingsWindowService
 				ShowTemporaryButtonText(copy, "Copy version", GlimbarLocalization.Translate("The clipboard is busy. Try again."));
 			}
 		};
-		Grid.SetColumn(copy, 2);
-		grid.Children.Add(copy);
+		badges.Children.Add(copy);
 
 		var hero = new Border
 		{
@@ -190,8 +205,7 @@ internal sealed partial class SettingsWindowService
 		return hero;
 	}
 
-	private Border CreateAboutPill(string text, Brush foreground, Brush border, Brush background,
-		bool mono = false, double marginLeft = 0.0)
+	private Border CreateAboutPill(string text, Brush foreground, Brush border, Brush background, bool mono = false)
 	{
 		return new Border
 		{
@@ -200,7 +214,7 @@ internal sealed partial class SettingsWindowService
 			BorderThickness = new Thickness(1.0),
 			CornerRadius = new CornerRadius(9.0),
 			Padding = new Thickness(8.0, 2.0, 8.0, 2.0),
-			Margin = new Thickness(marginLeft, 0.0, 0.0, 0.0),
+			Margin = new Thickness(0, 8, 6, 0),
 			VerticalAlignment = VerticalAlignment.Center,
 			Child = new TextBlock
 			{

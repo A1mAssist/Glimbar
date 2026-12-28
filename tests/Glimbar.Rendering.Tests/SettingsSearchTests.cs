@@ -124,6 +124,41 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 	});
 
 	[Fact]
+	public void AboutCardKeepsTheNameOnOneLineAndVersionActionsInsideTheCard() => RunSta(() =>
+	{
+		string previous = GlimbarLocalization.CurrentLanguage.Code;
+		try
+		{
+			foreach (var (language, version, kind) in new[] { ("zh-Hans", "1.4.1", "Installed"), ("en", "1.4.2-beta.10", "Development build") })
+			{
+				GlimbarLocalization.SetLanguage(language);
+				using var services = new WindowServiceComposition();
+				var card = services.Settings.BuildAboutHero(version, kind);
+				var root = new StackPanel { Children = { card } };
+				var texts = Descendants<TextBlock>(card).ToArray();
+				var title = Assert.Single(texts, text => text.Text == GlimbarLocalization.Translate("Glimbar"));
+				Assert.Contains(texts, text => text.Text == "v" + version);
+				Assert.Contains(texts, text => text.Text == GlimbarLocalization.Translate(kind));
+				var copy = Assert.Single(Descendants<Button>(card));
+				foreach (int width in new[] { 254, 478, 254 })
+				{
+					var size = new Size(width, 740);
+					root.Measure(size);
+					root.Arrange(new Rect(size));
+					root.UpdateLayout();
+					Assert.InRange(title.ActualHeight, title.FontSize, title.FontSize * 1.6);
+					Assert.All(texts.Cast<FrameworkElement>().Append(copy), item =>
+					{
+						var x = item.TranslatePoint(new Point(), card).X;
+						Assert.True(item.ActualWidth > 0 && x >= card.Padding.Left && x + item.ActualWidth <= width - card.Padding.Right);
+					});
+				}
+			}
+		}
+		finally { GlimbarLocalization.SetLanguage(previous); }
+	});
+
+	[Fact]
 	public void PreviousSectionLinksOpenTheNewOwnersWithoutChangingSettings() => RunSta(() =>
 	{
 		using var services = new WindowServiceComposition();
