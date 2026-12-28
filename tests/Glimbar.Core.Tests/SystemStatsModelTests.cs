@@ -7,6 +7,21 @@ namespace Glimbar.Core.Tests;
 public sealed class SystemStatsModelTests
 {
 	[Fact]
+	public void CpuTemperatureUsesPackageOrBestAmdDieSensorAndRejectsInvalidValues()
+	{
+		CpuTemperatureReading[] intel = [new("CPU Package", 0f), new("Core Max", 92f)];
+		CpuTemperatureReading[] amd = [new("Core (Tctl/Tdie)", 77f), new("Core (Tdie)", 68f)];
+		CpuTemperatureReading[] invalid = [new("CPU Package", float.NaN), new("CPU Package", 0f)];
+
+		Assert.Null(CpuTemperatureSelection.Select(intel, amd: false));
+		Assert.Equal(54f, CpuTemperatureSelection.Select([new("CPU Package", 54f)], amd: false));
+		Assert.Equal(68f, CpuTemperatureSelection.Select(amd, amd: true));
+		Assert.Equal(77f, CpuTemperatureSelection.Select([amd[0], new("Core (Tdie)", 150f)], amd: true));
+		Assert.Null(CpuTemperatureSelection.Select([new("Core (Tctl)", 85f), new("CCD1 (Tdie)", 46f)], amd: true));
+		Assert.Null(CpuTemperatureSelection.Select(invalid, amd: false));
+	}
+
+	[Fact]
 	public void ProcessCpuPercentUsesElapsedTimeAndLogicalProcessors()
 	{
 		Assert.Equal(25f, ProcessUsageRanker.CpuPercent(10_000_000L, 2.0, 2), 3);
