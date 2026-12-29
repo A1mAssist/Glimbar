@@ -1,12 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Glimbar.App.Features.Notifications;
 using Glimbar.Core.Notifications;
 using Glimbar.Platform.Windows;
@@ -18,7 +22,61 @@ namespace Glimbar.App.Features.Taskbar;
 
 internal sealed partial class TrayCardView
 {
-	private static readonly Dictionary<string, ImageSource?> _notificationIconCache = new(StringComparer.OrdinalIgnoreCase);
+	private readonly NotificationList? _notificationList;
+	private static readonly Dictionary<string, Task<ImageSource?>> _notificationIconCache = new(StringComparer.OrdinalIgnoreCase);
+	private static readonly UiThreadService _notificationIconWorker = new();
+
+	private sealed record NotificationRow(string Title, string Detail = "", SystemNotificationRecord? Toast = null,
+		NoticeEntry? Local = null, bool IsStatus = false);
+
+	private sealed class NotificationList : ItemsControl
+	{
+		private ObservableCollection<NotificationRow>? _rows;
+		internal ScrollViewer Scroll { get; }
+		internal Func<NotificationRow, FrameworkElement>? CreateRow { get; set; }
+
+		internal NotificationList()
+		{
+			VirtualizingPanel.SetVirtualizationMode(this, VirtualizationMode.Recycling);
+			VirtualizingPanel.SetScrollUnit(this, ScrollUnit.Pixel);
+			VirtualizingPanel.SetCacheLength(this, new VirtualizationCacheLength(.5));
+			ItemsPanel = new ItemsPanelTemplate(new FrameworkElementFactory(typeof(VirtualizingStackPanel)));
+			var scroll = new FrameworkElementFactory(typeof(ScrollViewer), "PART_ScrollViewer");
+			scroll.AppendChild(new FrameworkElementFactory(typeof(ItemsPresenter)));
+			Template = new ControlTemplate(typeof(ItemsControl)) { VisualTree = scroll };
+			ApplyTemplate();
+			Scroll = (ScrollViewer)Template.FindName("PART_ScrollViewer", this);
+			Scroll.CanContentScroll = true;
+			Scroll.Focusable = false;
+		}
+
+		protected override void PrepareContainerForItemOverride(DependencyObject element, object item) =>
+			((ContentPresenter)element).Content = CreateRow!((NotificationRow)item);
+
+		protected override void ClearContainerForItemOverride(DependencyObject element, object item) =>
+			((ContentPresenter)element).Content = null;
+
+		internal void Update(List<NotificationRow> rows)
+		{
+			if (_rows == null)
+			{
+				ItemsSource = _rows = new ObservableCollection<NotificationRow>(rows);
+				return;
+			}
+			var keep = rows.ToHashSet();
+			for (int i = _rows.Count - 1; i >= 0; i--)
+				if (!keep.Contains(_rows[i])) _rows.RemoveAt(i);
+			for (int i = 0; i < rows.Count; i++)
+			{
+				var row = rows[i];
+				if (i < _rows.Count && row.Equals(_rows[i])) continue;
+				int existing = i < _rows.Count ? _rows.IndexOf(row) : -1;
+				if (existing > i) _rows.Move(existing, i);
+				else _rows.Insert(i, row);
+			}
+			while (_rows.Count > rows.Count) _rows.RemoveAt(_rows.Count - 1);
+		}
+	}
 
 	private static void RevealDismissal(FrameworkElement region, Border action)
 	{
@@ -36,36 +94,59 @@ internal sealed partial class TrayCardView
 		region.IsKeyboardFocusWithinChanged += (_, _) => Show(region.IsMouseOver || region.IsKeyboardFocusWithin);
 	}
 
-	private static ImageSource? NotificationIcon(SystemNotificationRecord toast)
+	private static Task<ImageSource?> NotificationIcon(SystemNotificationRecord toast)
 	{
-		string key = toast.AppUserModelId + "\n" + toast.PackageFamilyName + "\n" + toast.Program;
-		if (_notificationIconCache.TryGetValue(key, out ImageSource? cached))
-			return cached;
-		ImageSource? image = null;
-		if (SystemNotificationIconResolver.LoadPng(toast.AppUserModelId, toast.PackageFamilyName, toast.Program) is { } png)
+		var (appId, family, program) = (toast.AppUserModelId, toast.PackageFamilyName, toast.Program);
+		string key = appId + "\n" + family + "\n" + program;
+		lock (_notificationIconCache)
 		{
-			try
-			{
-				using MemoryStream stream = new(png);
-				BitmapImage bitmap = new();
-				bitmap.BeginInit();
-				bitmap.CacheOption = BitmapCacheOption.OnLoad;
-				bitmap.StreamSource = stream;
-				bitmap.EndInit();
-				bitmap.Freeze();
-				image = bitmap;
-			}
-			catch (Exception)
-			{
-				image = null;
-			}
+			if (_notificationIconCache.TryGetValue(key, out var cached)) return cached;
+			// Shell extraction needs STA but must not run on the card's dispatcher.
+			return _notificationIconCache[key] = _notificationIconWorker.GetDispatcher()
+				.InvokeAsync(() => LoadNotificationIcon(appId, family, program), DispatcherPriority.Background).Task;
 		}
-		_notificationIconCache[key] = image;
-		return image;
+	}
+
+	private static ImageSource? LoadNotificationIcon(string appId, string family, string program)
+	{
+		try
+		{
+			if (SystemNotificationIconResolver.LoadPng(appId, family, program) is not { } png)
+				return null;
+			using MemoryStream stream = new(png);
+			BitmapImage bitmap = new();
+			bitmap.BeginInit();
+			bitmap.CacheOption = BitmapCacheOption.OnLoad;
+			bitmap.StreamSource = stream;
+			bitmap.EndInit();
+			bitmap.Freeze();
+			return bitmap;
+		}
+		catch (Exception) { } // Icon failure must not hide the notification.
+		return null;
+	}
+
+	private Image NotificationImage(SystemNotificationRecord toast)
+	{
+		var pending = NotificationIcon(toast);
+		var icon = new Image { Width = 22, Height = 22, Margin = new Thickness(0, 0, 8, 0), Visibility = Visibility.Hidden };
+		void Apply(ImageSource? source)
+		{
+			if (!Active) return;
+			icon.Source = source;
+			icon.Visibility = source == null ? Visibility.Collapsed : Visibility.Visible;
+		}
+		if (pending.IsCompletedSuccessfully) Apply(pending.Result);
+		else _ = pending.ContinueWith(task =>
+		{
+			Dispatcher.BeginInvoke(DispatcherPriority.Background, () => Apply(task.IsCompletedSuccessfully ? task.Result : null));
+		}, TaskScheduler.Default);
+		return icon;
 	}
 
 	internal void BuildNotifications(NotificationCoordinator notices)
 	{
+		var list = _notificationList!;
 		SystemNotificationRecord[] windows = [];
 		NoticeEntry[] local = [];
 		var pendingRemovals = new HashSet<string>();
@@ -83,6 +164,22 @@ internal sealed partial class TrayCardView
 				if (Active && !success) error.Visibility = Visibility.Visible;
 			}));
 		}
+		list.CreateRow = row =>
+		{
+			if (row.Toast is { } toast)
+				return NoticeRow(row.Title, row.Detail, () =>
+				{
+					Dismiss();
+					notices.OpenWindowsNotification(toast);
+				}, () => Remove([toast]), NotificationImage(toast));
+			if (row.Local is { } entry)
+				return NoticeRow(row.Title, row.Detail, () =>
+				{
+					Dismiss();
+					NotificationCoordinator.ActivateNotice(entry);
+				}, () => notices.RemoveNotice(entry));
+			return Label(row.Title, row.IsStatus ? 12 : 13);
+		};
 		var clear = Tap(GlimbarLocalization.Translate("Clear all"), () =>
 		{
 			foreach (var entry in local) notices.RemoveNotice(entry);
@@ -92,63 +189,56 @@ internal sealed partial class TrayCardView
 		header.Background = Brushes.Transparent;
 		RevealDismissal(header, clear);
 		Body.Children.Add(error);
-		Body.Children.Add(Scroll);
+		Body.Children.Add(list);
 
 		void Notices()
 		{
-			List.Children.Clear();
 			// Clear only the displayed rows, not a later snapshot containing new arrivals.
 			windows = [.. notices.WindowsNotificationRecords.OrderByDescending(item => item.CreationTimeUtcTicks)];
 			local = [.. notices.Queue.Snapshot.Where(n => n.Item.Source != NotificationSourceKind.System).OrderByDescending(n => n.At)];
 			clear.Visibility = windows.Length + local.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 			if (windows.Length == 0) error.Visibility = Visibility.Collapsed;
+			var rows = new List<NotificationRow>(windows.Length + local.Length + 1);
+			bool hideBody = notices.WindowsNotificationHideBody;
 			foreach (SystemNotificationRecord toast in windows)
 			{
 				string app = toast.AppName.Length > 0 ? toast.AppName : toast.AppUserModelId;
 				string stamp = new DateTimeOffset(toast.CreationTimeUtcTicks, TimeSpan.Zero).LocalDateTime.ToString("MM/dd HH:mm");
-				string content = notices.WindowsNotificationHideBody
+				string content = hideBody
 					? ""
 					: (toast.Title.Length > 0 && !string.Equals(toast.Title, app, StringComparison.Ordinal) ? toast.Title + "\n" : "") + toast.Body;
-				NoticeRow(app + "  ·  " + stamp, content, () =>
-				{
-					Dismiss();
-					notices.OpenWindowsNotification(toast);
-				}, () => Remove([toast]), NotificationIcon(toast));
+				rows.Add(new(app + "  ·  " + stamp, content, toast));
 			}
 			switch (notices.WindowsNotificationAccessStatus)
 			{
 				case SystemNotificationAccessStatus.Denied:
-					List.Children.Add(Label(L("未获 Windows 通知读取权限", "Windows notification access is off"), 12));
+					rows.Add(new(L("未获 Windows 通知读取权限", "Windows notification access is off"), IsStatus: true));
 					break;
 				case SystemNotificationAccessStatus.Unspecified:
-					List.Children.Add(Label(L("尚未允许读取 Windows 通知", "Windows notifications are not allowed yet"), 12));
+					rows.Add(new(L("尚未允许读取 Windows 通知", "Windows notifications are not allowed yet"), IsStatus: true));
 					break;
 				case SystemNotificationAccessStatus.Unavailable:
-					List.Children.Add(Label(L("Windows 通知暂不可用", "Windows notifications unavailable"), 12));
+					rows.Add(new(L("Windows 通知暂不可用", "Windows notifications unavailable"), IsStatus: true));
 					break;
 			}
 			foreach (var n in local)
 			{
 				var m = n.Item;
-				NoticeRow(m.AppName + "  ·  " + n.At.LocalDateTime.ToString("HH:mm"), (m.Title == m.AppName ? "" : m.Title + "\n") + m.Body, () =>
-				{
-					Dismiss();
-					NotificationCoordinator.ActivateNotice(n);
-				}, () => notices.RemoveNotice(n));
+				rows.Add(new(m.AppName + "  ·  " + n.At.LocalDateTime.ToString("HH:mm"), (m.Title == m.AppName ? "" : m.Title + "\n") + m.Body, Local: n));
 			}
 
-			if (List.Children.Count == 0)
-				List.Children.Add(Label(L("暂无新通知", "No notifications")));
+			if (rows.Count == 0) rows.Add(new(L("暂无新通知", "No notifications")));
+			list.Update(rows);
 		}
 
 		int pending = 0;
 		void Refresh()
 		{
 			// The mirror and the Windows summary can change in the same batch.
-			if (System.Threading.Interlocked.Exchange(ref pending, 1) != 0) return;
+			if (Interlocked.Exchange(ref pending, 1) != 0) return;
 			Dispatcher.BeginInvoke(new Action(() =>
 			{
-				System.Threading.Interlocked.Exchange(ref pending, 0);
+				Interlocked.Exchange(ref pending, 0);
 				if (Active) Notices();
 			}));
 		}

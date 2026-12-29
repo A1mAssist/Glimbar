@@ -238,8 +238,9 @@ public sealed class MenuBarCardTests
 			new WindowIconService(), () => throw new InvalidOperationException("Opened the row"));
 		view.BuildNotifications(notices);
 		Arrange(view);
-		Assert.Equal(3, view.List.Children.OfType<Border>().Count());
-		var row = Assert.IsType<Border>(view.List.Children[0]);
+		var rows = Visuals(view.Scroll).OfType<Border>().Where(b => b.Child is StackPanel && AutomationProperties.GetName(b).Contains("  ·  ")).ToArray();
+		Assert.Equal(3, rows.Length);
+		var row = rows[0];
 		var header = Assert.IsType<DockPanel>(Assert.IsType<StackPanel>(row.Child).Children[0]);
 		void RevealAndClick(UIElement owner, UIElement button)
 		{
@@ -260,6 +261,57 @@ public sealed class MenuBarCardTests
 		RevealAndClick(heading, Assert.Single(heading.Children.OfType<Border>()));
 		Assert.Equal([2u, 1u], removed);
 		Assert.Equal(5u, Assert.Single(notices.Queue.Snapshot).Item.Id);
+		view.Release();
+	});
+
+	[Fact]
+	public void NotificationHistoryOnlyCreatesVisibleRowsAndKeepsThemOnRefresh() => RunSta(() =>
+	{
+		var clock = new System.Diagnostics.Stopwatch();
+		using var store = new RuntimeSettingsStore(new AppSettings(), () => throw new InvalidOperationException());
+		using var hud = new HudCoordinator(store, clock, _ => { });
+		var feed = new SystemNotificationFeed(_ => Task.FromResult(new SystemNotificationRead(SystemNotificationAccessStatus.Allowed, [])));
+		using var notices = new NotificationCoordinator(store, clock, 1, 2, [], hud, feed);
+		var records = Enumerable.Range(1, 250).Select(i => new SystemNotificationRecord((uint)i, i, "test/History", $"App {i}", "Title", "Body")).ToArray();
+		notices.ApplyWindowsFeed(records, 1, mirror: false);
+		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Notifications, new WindowIconService(), () => { });
+		view.BuildNotifications(notices);
+		Arrange(view);
+		Render(view);
+		Border[] Rows() => Visuals(view.Scroll).OfType<Border>().Where(row => row.Child is StackPanel && AutomationProperties.GetName(row).StartsWith("App ", StringComparison.Ordinal)).ToArray();
+		void SettleLayout()
+		{
+			view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+			Arrange(view);
+		}
+		Assert.InRange(Rows().Length, 1, 30);
+		Assert.True(view.Scroll.ScrollableHeight > 1000);
+		view.Scroll.ScrollToVerticalOffset(600);
+		SettleLayout();
+		Assert.InRange(view.Scroll.VerticalOffset, 599, 601);
+		var before = Rows();
+		Assert.DoesNotContain(before, row => AutomationProperties.GetName(row).StartsWith("App 250 ", StringComparison.Ordinal));
+		// Editing an offscreen toast must not rebuild visible rows or move the viewport.
+		records[0] = records[0] with { Body = "Edited" };
+		notices.ApplyWindowsFeed(records, 2, mirror: false);
+		SettleLayout();
+		var after = Rows();
+		Assert.All(before, row => Assert.Contains(row, after));
+		Assert.InRange(view.Scroll.VerticalOffset, 599, 601);
+		string explorer = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+		notices.ApplyWindowsFeed([.. records, new(251, 251, "test/FileExplorer", "App 251", "Title", "New arrival", Program: explorer)], 3, mirror: false);
+		SettleLayout();
+		Assert.InRange(view.Scroll.VerticalOffset, 599, 690);
+		Assert.Contains(Rows(), row => after.Contains(row));
+		view.Scroll.ScrollToTop();
+		SettleLayout();
+		var newest = Assert.Single(Rows(), row => AutomationProperties.GetName(row).StartsWith("App 251 ", StringComparison.Ordinal));
+		var icon = Assert.Single(Visuals(newest).OfType<Image>());
+		Assert.True(SpinWait.SpinUntil(() =>
+		{
+			view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+			return icon.Source is { IsFrozen: true };
+		}, TimeSpan.FromSeconds(3)));
 		view.Release();
 	});
 
@@ -525,6 +577,14 @@ public sealed class MenuBarCardTests
 	});
 
 	private static void Click(UIElement target) => target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+
+	private static IEnumerable<DependencyObject> Visuals(DependencyObject root)
+	{
+		yield return root;
+		for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+			foreach (var child in Visuals(VisualTreeHelper.GetChild(root, i)))
+				yield return child;
+	}
 
 	private static void Arrange(FrameworkElement element)
 	{

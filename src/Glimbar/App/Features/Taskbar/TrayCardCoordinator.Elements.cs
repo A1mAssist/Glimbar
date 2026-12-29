@@ -102,15 +102,13 @@ internal sealed partial class TrayCardView : Grid
 		_viewport.Children.Add(Body);
 		_viewport.Clip = _clip;
 		Children.Add(_viewport);
-		Scroll = new ScrollViewer
-		{
-			Template = ScrollTemplate,
-			Foreground = Theme.MutedTextBrush,
-			Content = List,
-			VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-			MaxHeight = kind switch { TrayCardKind.Calendar => 142, TrayCardKind.Sound => 160, TrayCardKind.ControlCenter => 195, _ => 294 },
-			MinHeight = kind switch { TrayCardKind.Calendar => 44, TrayCardKind.Sound => 36, _ => 38 }
-		};
+		_notificationList = kind == TrayCardKind.Notifications ? new NotificationList() : null;
+		Scroll = _notificationList?.Scroll ?? new ScrollViewer { Content = List };
+		Scroll.Template = ScrollTemplate;
+		Scroll.Foreground = Theme.MutedTextBrush;
+		Scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+		Scroll.MaxHeight = kind switch { TrayCardKind.Calendar => 142, TrayCardKind.Sound => 160, TrayCardKind.ControlCenter => 195, _ => 294 };
+		Scroll.MinHeight = kind switch { TrayCardKind.Calendar => 44, TrayCardKind.Sound => 36, _ => 38 };
 		SizeChanged += (_, _) =>
 		{
 			// WPF can finish arranging a new page after the spring has already hidden its text.
@@ -344,7 +342,7 @@ internal sealed partial class TrayCardView : Grid
 		};
 	}
 
-	private void NoticeRow(string title, string detail, Action open, Action remove, ImageSource? icon = null)
+	private Border NoticeRow(string title, string detail, Action open, Action remove, Image? icon = null)
 	{
 		var content = new StackPanel();
 		var header = new DockPanel();
@@ -356,7 +354,7 @@ internal sealed partial class TrayCardView : Grid
 		header.Children.Add(x);
 		if (icon != null)
 		{
-			header.Children.Add(new Image { Source = icon, Width = 22, Height = 22, Margin = new Thickness(0, 0, 8, 0) });
+			header.Children.Add(icon);
 		}
 		var caption = Label(title, 13, true);
 		caption.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -379,6 +377,6 @@ internal sealed partial class TrayCardView : Grid
 		};
 		BindAction(row, title, open);
 		RevealDismissal(row, x);
-		List.Children.Add(row);
+		return row;
 	}
 }
