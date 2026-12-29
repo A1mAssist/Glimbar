@@ -19,7 +19,7 @@ public sealed class SettingsTransferTests
 		{
 			Language = "zh-Hans", Shape = IslandShape.Notch, ReduceMotion = true, ProgressBar = "hearts",
 			TaskbarPanelStyle = "windows",
-			MacMenuBar = true, MenuBarGlassTone = "dark", MenuBarBatteryPercent = "always", MenuBarShowAppName = false,
+			MacMenuBar = true, MenuBarTransparent = true, MenuBarGlassTone = "dark", MenuBarBatteryPercent = "always", MenuBarShowAppName = false,
 			MenuBarCoexistence = "custom", MenuBarShowTray = false, MenuBarShowClock = false, MenuBarShowNotifications = false,
 			MenuBarMonochromeTray = false, MenuBarTrayLimit = 0,
 			MenuBarShowNetwork = false, MenuBarShowBluetooth = false, MenuBarShowVolume = false,
@@ -49,6 +49,7 @@ public sealed class SettingsTransferTests
 		var updated = preview.Updated;
 		Assert.Equal("windows", updated.TaskbarPanelStyle);
 		Assert.True(updated.MacMenuBar);
+		Assert.True(updated.MenuBarTransparent);
 		Assert.Equal("custom", updated.MenuBarCoexistence);
 		Assert.False(updated.MenuBarShowTray);
 		Assert.False(updated.MenuBarMonochromeTray);
@@ -83,13 +84,15 @@ public sealed class SettingsTransferTests
 	{
 		var dormant = AppSettings.ParseStoredJson("""{"CustomTaskbar":false,"MacMenuBar":true,"MenuBarShowNetwork":false}""")!;
 		Assert.False(dormant.MacMenuBar);
+		Assert.False(dormant.MenuBarTransparent);
 		Assert.False(dormant.MenuBarShowNetwork);
 		Assert.Equal("smart", dormant.MenuBarCoexistence);
 		Assert.Equal(-1, dormant.MenuBarTrayLimit);
 		var dock = AppSettings.ParseStoredJson("""{"CustomTaskbar":true,"MacMenuBar":true}""")!;
 		Assert.True(dock.MacMenuBar && dock.CustomTaskbar);
-		var native = AppSettings.ParseStoredJson("""{"MacMenuBar":true,"MenuBarCoexistence":"smart"}""")!;
+		var native = AppSettings.ParseStoredJson("""{"MacMenuBar":true,"MenuBarCoexistence":"smart","MenuBarTransparent":true}""")!;
 		Assert.True(native.MacMenuBar && !native.CustomTaskbar);
+		Assert.True(native.MenuBarTransparent);
 	}
 
 	[Fact]

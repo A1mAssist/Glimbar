@@ -60,7 +60,7 @@ internal sealed class TaskbarMenuPreview : IDisposable
 		IslandSurfaceHost.ApplySettingsToRenderer(_island, _panels, settings);
 		_bar.ReduceMotion = _island.ReduceMotion;
 		_bar.Theme = theme;
-		_bar.MenuHighContrast = _island.HighContrast || _bar.MenuUsesWallpaper && MacMenuBarWindow.SystemRequiresSolid;
+		_bar.MenuHighContrast = _island.HighContrast || MacMenuBarWindow.RequiresSolidSurface(_bar.MenuUsesWallpaper, settings.MenuBarTransparent);
 		_bar.MenuNotificationsEnabled = settings.NotificationsPanel;
 		_bar.MenuSettings = settings;
 		_islandBounds = default;

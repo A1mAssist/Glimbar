@@ -194,6 +194,50 @@ public sealed class TaskbarPreviewTests
 		Assert.Same(renderer.Theme, renderer.MenuCardTheme(44, settings));
 	}
 
+	[Theory]
+	[InlineData("black")]
+	[InlineData("glass")]
+	public void TransparentMenuBarLeavesWallpaperUnpaintedAndKeepsLocalInkAndDropdownTheme(string surface)
+	{
+		var settings = new AppSettings { MacMenuBar = true, MenuBarTransparent = true };
+		using var wallpaper = new SKBitmap(1280, 64);
+		wallpaper.Erase(SKColors.Black);
+		wallpaper.Erase(SKColors.White, new SKRectI(0, 0, 640, 64));
+		using var image = SKImage.FromBitmap(wallpaper);
+		using var renderer = new TaskbarOverlayRenderer
+		{
+			Edge = IslandSide.Top, Theme = ThemePalette.Resolve(surface, "lilac"),
+			MenuSettings = settings, MenuMaximized = true, Backdrop = new(image, default, .5f, 1f)
+		};
+		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
+			settings, DateTime.Now);
+		var layout = renderer.BuildMenuBar(scene, 1280, 32, new(560, 0, 720, 40));
+		using var bitmap = new SKBitmap(1280, 32);
+		using var canvas = new SKCanvas(bitmap);
+		canvas.Clear(SKColors.Transparent);
+		renderer.DrawMenuBar(canvas, 1, scene, layout);
+		Assert.Equal(0, bitmap.GetPixel(0, 16).Alpha);
+		Assert.Equal(0, bitmap.GetPixel(640, 16).Alpha);
+		Assert.Equal(0, bitmap.GetPixel(1279, 16).Alpha);
+		Assert.Contains(Enumerable.Range(16, 24), x => bitmap.GetPixel(x, 12) is { Red: < 50, Alpha: > 220 });
+		Assert.Contains(Enumerable.Range(1100, 160), x => bitmap.GetPixel(x, 16) is { Red: > 220, Alpha: > 220 });
+		if (surface == "black") Assert.True(renderer.MenuCardTheme(22, settings).LightSurface);
+		else Assert.Same(renderer.Theme, renderer.MenuCardTheme(22, settings));
+		Assert.Same(renderer.Theme, renderer.MenuCardTheme(1220, settings));
+		Assert.True(renderer.MenuCardTheme(1220, settings with { MenuBarGlassTone = "light" }).LightSurface);
+
+		renderer.Theme = ThemePalette.Resolve("black", "lilac");
+		renderer.MenuHighContrast = true;
+		canvas.Clear(SKColors.Transparent);
+		renderer.DrawMenuBar(canvas, 1, scene, layout);
+		Assert.Equal(255, bitmap.GetPixel(0, 16).Alpha);
+		renderer.MenuSettings = settings with { MenuBarTransparent = false };
+		renderer.MenuHighContrast = false;
+		canvas.Clear(SKColors.Transparent);
+		renderer.DrawMenuBar(canvas, 1, scene, layout);
+		Assert.InRange(bitmap.GetPixel(0, 16).Alpha, 150, 190);
+	}
+
 	[Fact]
 	public void MenuGlassFollowsTheAttachedStripOnDirectAndCachedFrames()
 	{

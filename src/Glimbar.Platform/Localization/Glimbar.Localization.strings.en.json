@@ -35,6 +35,8 @@
   "Show clock": "Show clock",
   "Show notification bell": "Show notification bell",
   "Appears for notifications or Do not disturb when the Notifications tab is on.": "Appears for notifications or Do not disturb when the Notifications tab is on.",
+  "Transparent menu bar": "Transparent menu bar",
+  "Hide the bar’s background and blur. Dropdowns keep their own appearance.": "Hide the bar’s background and blur. Dropdowns keep their own appearance.",
   "Dropdown appearance": "Dropdown appearance",
   "Automatic matches the icon’s background and stays consistent until you close the menu.": "Automatic matches the icon’s background and stays consistent until you close the menu.",
   "Show active app name": "Show active app name",

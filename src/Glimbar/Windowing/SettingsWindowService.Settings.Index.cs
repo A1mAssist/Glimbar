@@ -177,6 +177,7 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.MacMenuBar, Actions("macOS-style menu bar", "Menu bar", "Top bar", "顶栏", "状态栏", "分离布局"));
 		Add(Labels.MenuCoexistence, OptionAliases(Labels.MenuCoexistenceHelp, "smart", "compact", "custom")
 			+ "\n" + Actions("Smart", "Compact", "Custom"), fallback: Labels.MacMenuBar);
+		Add(Labels.MenuTransparent, fallback: Labels.MacMenuBar);
 		Add(Labels.MenuGlass, Actions("Automatic", "Light", "Dark", "Glass", "玻璃"), fallback: Labels.MacMenuBar);
 		Add(Labels.MenuApp, fallback: Labels.MacMenuBar);
 		Add(Labels.MenuIcons, fallback: Labels.MenuCoexistence);

@@ -80,11 +80,12 @@ public sealed partial class TaskbarOverlayRenderer
 	internal bool MenuMaximized { get; set; }
 	internal bool MenuHighContrast { get; set; }
 	internal bool MenuUsesWallpaper => Theme.Name is ThemePalette.DefaultSurfaceKey or "pureblack";
+	internal bool MenuTransparent => !MenuHighContrast && MenuSettings?.MenuBarTransparent == true;
 	internal AppSettings? MenuSettings { get; set; }
 	private (uint Image, SKPointI Origin, float Scale, SKRectI Strip, float RenderScale, bool Native, int Blur) _menuSample;
 	private SKImage? _menuFrost;
 	private bool _lightLeft, _lightRight;
-	private bool LightMenuSurface(bool left) => MenuMaximized ? _lightLeft && _lightRight : left ? _lightLeft : _lightRight;
+	private bool LightMenuSurface(bool left) => MenuMaximized && !MenuTransparent ? _lightLeft && _lightRight : left ? _lightLeft : _lightRight;
 
 	// Use the same sampled strip and maximized-window tint as the opener's ink.
 	internal ThemePalette MenuCardTheme(int screenX, AppSettings settings)
@@ -101,7 +102,7 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private void DrawMenuSurface(SKCanvas canvas, SKRect strip)
 	{
-		if (!MenuUsesWallpaper)
+		if (!MenuUsesWallpaper && !MenuTransparent)
 		{
 			_menuSample = default;
 			_lightLeft = _lightRight = Theme.LightSurface;
@@ -111,8 +112,9 @@ public sealed partial class TaskbarOverlayRenderer
 		if (MenuHighContrast || Backdrop is not { } wallpaper)
 		{
 			_menuSample = default;
-			_lightLeft = _lightRight = false;
-			canvas.DrawRect(strip, Fill(Theme.Pill.WithAlpha(MenuHighContrast ? (byte)255 : (byte)168)));
+			_lightLeft = _lightRight = MenuTransparent && Theme.LightSurface;
+			if (!MenuTransparent)
+				canvas.DrawRect(strip, Fill(Theme.Pill.WithAlpha(MenuHighContrast ? (byte)255 : (byte)168)));
 			return;
 		}
 
@@ -133,6 +135,7 @@ public sealed partial class TaskbarOverlayRenderer
 			_menuFrost = null;
 			_menuSample = key;
 		}
+		if (MenuTransparent) return;
 		if (MenuMaximized)
 		{
 			canvas.DrawRect(strip, Fill(_lightLeft && _lightRight ? SKColors.White.WithAlpha(124) : Theme.Pill.WithAlpha(156)));

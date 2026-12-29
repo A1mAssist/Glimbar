@@ -60,6 +60,7 @@ public sealed partial record AppSettings
 			[nameof(TaskbarTrayDock)] = "Magnify the tray, input and clock",
 			[nameof(MacMenuBar)] = "Enable menu bar",
 			[nameof(MenuBarCoexistence)] = "With Windows taskbar",
+			[nameof(MenuBarTransparent)] = "Transparent menu bar",
 			[nameof(MenuBarGlassTone)] = "Dropdown appearance",
 			[nameof(MenuBarShowAppName)] = "Show active app name",
 			[nameof(MenuBarShowTray)] = "Show system tray",

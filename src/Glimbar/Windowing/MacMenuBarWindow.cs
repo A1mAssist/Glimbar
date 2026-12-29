@@ -89,7 +89,8 @@ internal sealed class MacMenuBarWindow : Window
 	internal SKRectI? StartBounds { get; private set; }
 	internal IReadOnlyList<(string Id, SKRectI Bounds)> TrayIconPlacements { get; private set; } = [];
 	internal bool NeedsAnimationFrame => IsVisible && (_dirty || _renderer.MenuAnimating);
-	internal static bool SystemRequiresSolid => SystemParameters.HighContrast || !GlassBackdropUnderlay.UseSystemBlur();
+	internal static bool RequiresSolidSurface(bool wallpaper, bool transparent) => (wallpaper || transparent) &&
+		(SystemParameters.HighContrast || !transparent && !GlassBackdropUnderlay.UseSystemBlur());
 	internal void ReleaseAppBar() => _workArea.Dispose();
 
 	internal void RefreshCaptureExclusion()
@@ -145,19 +146,20 @@ internal sealed class MacMenuBarWindow : Window
 			_renderer.RefreshLanguageFonts();
 			_scene = null;
 		}
-		bool solid = source.MenuHighContrast || source.MenuUsesWallpaper && SystemRequiresSolid;
-		var wallpaper = source.MenuUsesWallpaper && !solid
+		bool solid = source.MenuHighContrast || RequiresSolidSurface(source.MenuUsesWallpaper, settings.MenuBarTransparent);
+		bool transparent = settings.MenuBarTransparent && !solid;
+		var wallpaper = (source.MenuUsesWallpaper || transparent) && !solid
 			? WallpaperGlassService.RequestBackdrop() : null;
 		_dirty |= !ReferenceEquals(wallpaper, _renderer.Backdrop);
 		_renderer.Backdrop = wallpaper;
 		if (_layout == null || _renderer.Theme != source.Theme || _renderer.MenuMaximized != source.MenuMaximized ||
-			_renderer.MenuHighContrast != solid)
+			_renderer.MenuHighContrast != solid || _renderer.MenuTransparent != transparent)
 		{
 			_renderer.Theme = source.Theme;
 			_renderer.MenuMaximized = source.MenuMaximized;
 			_renderer.MenuHighContrast = solid;
 			_renderer.ScreenOrigin = new(strip.Left, strip.Top);
-			if ((source.Theme.Glass || source.MenuUsesWallpaper && !solid)
+			if (!transparent && (source.Theme.Glass || source.MenuUsesWallpaper && !solid)
 				&& GlassBackdropUnderlay.IsSupported)
 			{
 				var hwnd = new WindowInteropHelper(this).Handle;
@@ -303,6 +305,13 @@ internal sealed class MacMenuBarWindow : Window
 			var info = new SKImageInfo(strip.Width, strip.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
 			using var surface = SKSurface.Create(info, bitmap.BackBuffer, bitmap.BackBufferStride);
 			surface.Canvas.Clear(SKColors.Transparent);
+			if (_renderer.MenuTransparent)
+			{
+				// Layered windows let fully transparent pixels pass clicks through. Keep each slot clickable.
+				using var hit = new SKPaint { Color = SKColors.Black.WithAlpha(1) };
+				foreach (var item in layout.Items)
+					surface.Canvas.DrawRect(item.Bounds.Left * _scale, 0, item.Bounds.Width * _scale, strip.Height, hit);
+			}
 			var pointer = TaskbarPointer.None;
 			if (_drag != null)
 			{

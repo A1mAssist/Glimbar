@@ -53,8 +53,15 @@ public sealed class MenuBarPreviewTests
 				var menu = Switch("Enable menu bar");
 				menu.IsChecked = true;
 				Assert.True(settings.MacMenuBar);
+				var transparent = Switch("Transparent menu bar");
+				Assert.True(Shown(transparent));
+				Assert.False(transparent.IsOn);
+				transparent.IsChecked = true;
+				Assert.True(settings.MenuBarTransparent);
+				Assert.Equal("auto", settings.MenuBarGlassTone);
 				Assert.False(Shown(Mode("smart")));
 				var enabledIndex = service.BuildSettingsIndex(settings, context);
+				Assert.Equal("MenuBar", service.FindSettings(enabledIndex, "透明菜单栏", default).Rows.First().Page);
 				Assert.Equal("MenuBarClock", Assert.Single(enabledIndex, entry =>
 					entry.Title == GlimbarLocalization.Translate("Show seconds")).Page);
 				Click("Status icons");
@@ -90,6 +97,7 @@ public sealed class MenuBarPreviewTests
 				Assert.False(tray.IsEnabled);
 				Click("Menu Bar");
 				menu.IsChecked = false;
+				Assert.False(Shown(transparent));
 				Click("Taskbar & Dock");
 				Assert.True(tray.IsEnabled && Shown(Switch("Show seconds")));
 				Assert.True(Shown(Mode("glimbar")) && Mode("glimbar").IsChecked == true);

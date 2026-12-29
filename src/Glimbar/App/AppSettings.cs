@@ -137,6 +137,7 @@ public sealed partial record AppSettings
 	// Menu bar
 	public bool MacMenuBar { get; set; }
 	public string MenuBarCoexistence { get; set; } = "smart";
+	public bool MenuBarTransparent { get; set; }
 	public string MenuBarGlassTone { get; set; } = "auto";
 	public bool MenuBarShowAppName { get; set; } = true;
 	public bool MenuBarShowTray { get; set; } = true;

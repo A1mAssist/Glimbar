@@ -50,6 +50,7 @@ internal sealed partial class SettingsWindowService
 
 		var options = new StackPanel();
 		var appearance = BuildSettingsSection(
+			BuildToggleRow(Labels.MenuTransparent, Current.MenuBarTransparent, Toggle((s, v) => s with { MenuBarTransparent = v })),
 			BuildOptionRow(Labels.MenuGlass, [("auto", "Automatic"), ("light", "Light"), ("dark", "Dark")],
 				Current.MenuBarGlassTone, value => Update(s => s with { MenuBarGlassTone = value })),
 			BuildToggleRow(Labels.MenuApp, Current.MenuBarShowAppName, Toggle((s, v) => s with { MenuBarShowAppName = v })));

@@ -236,6 +236,8 @@ internal sealed partial class SettingsWindowService
 			"custom" => "Leave the Windows taskbar as is and choose which items appear above.",
 			_ => "Auto-hide the Windows taskbar while the menu bar is on. Point to the bottom edge to reveal it."
 		};
+		public static readonly SettingText MenuTransparent = new("Transparent menu bar",
+			"Hide the bar’s background and blur. Dropdowns keep their own appearance.");
 		public static readonly SettingText MenuGlass = new("Dropdown appearance",
 			"Automatic matches the icon’s background and stays consistent until you close the menu.");
 		public static readonly SettingText MenuApp = new("Show active app name");

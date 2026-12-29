@@ -35,6 +35,8 @@
   "Show clock": "显示时钟",
   "Show notification bell": "显示通知铃铛",
   "Appears for notifications or Do not disturb when the Notifications tab is on.": "启用“通知”标签页后，有通知或开启勿扰时显示。",
+  "Transparent menu bar": "透明菜单栏",
+  "Hide the bar’s background and blur. Dropdowns keep their own appearance.": "隐藏顶栏的底色与模糊效果，下拉菜单保留独立外观。",
   "Dropdown appearance": "下拉菜单外观",
   "Automatic matches the icon’s background and stays consistent until you close the menu.": "自动跟随图标背景，菜单关闭前保持不变。",
   "Show active app name": "显示当前应用名称",
