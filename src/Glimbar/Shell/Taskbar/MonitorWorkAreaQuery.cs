@@ -48,17 +48,18 @@ internal static class MonitorWorkAreaQuery
 	internal static SKRectI GetPeekBounds(nint hwnd, bool minimized, int sourceWidth, int sourceHeight)
 	{
 		if (minimized)
-			return FitSource(GetRestoredBounds(hwnd, sizeOnly: false), sourceWidth, sourceHeight, restored: true);
+			return FitSource(GetRestoredBounds(hwnd, sizeOnly: false), sourceWidth, sourceHeight, restored: true,
+				allowUpscale: false);
 		if (!Win32NativeApi.GetWindowRect(hwnd, out var rect) || rect.Width <= 0 || rect.Height <= 0)
 			return default;
 		// Some applications include invisible resize margins in their DWM surface, others do not.
 		if ((sourceWidth != rect.Width || sourceHeight != rect.Height) && TryGetFrame(hwnd, out var frame)
 			&& (sourceWidth == 0 || (sourceWidth == frame.Width && sourceHeight == frame.Height)))
 			rect = frame;
-		return FitSource(ToRect(rect), sourceWidth, sourceHeight);
+		return FitSource(ToRect(rect), sourceWidth, sourceHeight, allowUpscale: false);
 	}
 
-	internal static SKRectI FitSource(SKRectI bounds, int width, int height, bool restored = false)
+	internal static SKRectI FitSource(SKRectI bounds, int width, int height, bool restored = false, bool allowUpscale = true)
 	{
 		if (width <= 0 || height <= 0 || bounds.Width <= 0 || bounds.Height <= 0)
 			return bounds;
@@ -73,6 +74,8 @@ internal static class MonitorWorkAreaQuery
 
 		// A monitor or DPI change can leave the last DWM frame at the previous aspect ratio.
 		double scale = Math.Min((double)bounds.Width / width, (double)bounds.Height / height);
+		if (!allowUpscale)
+			scale = Math.Min(1d, scale);
 		int w = Math.Max(1, (int)Math.Round(width * scale));
 		int h = Math.Max(1, (int)Math.Round(height * scale));
 		return SKRectI.Create(bounds.Left + (bounds.Width - w) / 2, bounds.Top + (bounds.Height - h) / 2, w, h);

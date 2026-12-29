@@ -82,7 +82,8 @@ internal sealed partial class AltTabRingController
 	[DllImport("gdi32.dll", EntryPoint = "BitBlt")]
 	private static extern bool BitBlt(nint destinationDc, int x, int y, int width, int height, nint sourceDc, int sourceX, int sourceY, uint rasterOperation);
 
-	internal static SKImage? CaptureWindowImage(nint windowHandle, int maxWidth = 720, int frameInset = 0)
+	internal static SKImage? CaptureWindowImage(nint windowHandle, int maxWidth = 720, int frameInset = 0,
+		int maxPixels = int.MaxValue)
 	{
 		if (!Win32NativeApi.GetWindowRect(windowHandle, out NativeRect bounds) || bounds.Width < 8 || bounds.Height < 8)
 		{
@@ -124,16 +125,7 @@ internal sealed partial class AltTabRingController
 				int insetY = Math.Min(frameInset, Math.Max(0, (crop.Height - 2) / 2));
 				crop = SKRectI.Create(crop.Left + insetX, crop.Top + insetY, crop.Width - 2 * insetX, crop.Height - 2 * insetY);
 			}
-			float scale = MathF.Min(1f, (float)maxWidth / (float)crop.Width);
-			int targetWidth = Math.Max(1, (int)((float)crop.Width * scale));
-			int targetHeight = Math.Max(1, (int)((float)crop.Height * scale));
-			using SKSurface surface = SKSurface.Create(new SKImageInfo(targetWidth, targetHeight, SKColorType.Bgra8888, SKAlphaType.Premul));
-			if (surface == null)
-			{
-				return null;
-			}
-			surface.Canvas.DrawImage(image, crop, SKRect.Create(targetWidth, targetHeight), new SKSamplingOptions(SKCubicResampler.Mitchell));
-			return surface.Snapshot();
+			return ResizeWindowPicture(image, crop, maxWidth, maxPixels);
 		}
 		finally
 		{
@@ -145,6 +137,22 @@ internal sealed partial class AltTabRingController
 			DeleteDC(memoryDc);
 			ReleaseDC(0, screenDc);
 		}
+	}
+
+	internal static SKImage? ResizeWindowPicture(SKImage image, SKRectI crop, int maxWidth, int maxPixels = int.MaxValue)
+	{
+		if (crop.Width <= 0 || crop.Height <= 0)
+			return null;
+		double scale = Math.Min(1d, Math.Min((double)maxWidth / crop.Width,
+			Math.Sqrt(maxPixels / ((double)crop.Width * crop.Height))));
+		int width = Math.Max(1, (int)(crop.Width * scale));
+		int height = Math.Max(1, (int)(crop.Height * scale));
+		using var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
+		if (surface == null)
+			return null;
+		var sampling = scale == 1d ? new SKSamplingOptions(SKFilterMode.Nearest) : new SKSamplingOptions(SKCubicResampler.Mitchell);
+		surface.Canvas.DrawImage(image, crop, SKRect.Create(width, height), sampling);
+		return surface.Snapshot();
 	}
 
 	private unsafe static bool IsBlackFrame(nint pixels, int width, int height)

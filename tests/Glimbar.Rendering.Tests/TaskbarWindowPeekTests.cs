@@ -52,6 +52,36 @@ public sealed class TaskbarWindowPeekTests
 	}
 
 	[Fact]
+	public void PeekFrameKeepsNativeDetailInsteadOfEnlargingACard()
+	{
+		using var bitmap = new SKBitmap(1641, 1412);
+		bitmap.Erase(SKColors.Black);
+		bitmap.SetPixel(800, 700, SKColors.White);
+		using var source = SKImage.FromBitmap(bitmap);
+		var frame = SKRectI.Create(90, 74, bitmap.Width, bitmap.Height);
+		var crop = SKRectI.Create(source.Width, source.Height);
+		using var peek = AltTabRingController.ResizeWindowPicture(source, crop, int.MaxValue, TaskbarThumbnailCache.CaptureMaxPixels)!;
+		using var card = AltTabRingController.ResizeWindowPicture(peek, crop, 480)!;
+		using var pixels = peek.PeekPixels();
+		Assert.Equal(SKColors.White, pixels.GetPixelColor(800, 700));
+		Assert.Equal(SKColors.Black, pixels.GetPixelColor(801, 700));
+		Assert.Equal(frame, MonitorWorkAreaQuery.FitSource(frame, peek.Width, peek.Height, allowUpscale: false));
+		Assert.Equal(SKRectI.Create(670, 573, 480, 413),
+			MonitorWorkAreaQuery.FitSource(frame, card.Width, card.Height, allowUpscale: false));
+	}
+
+	[Fact]
+	public void LargeSnapshotFitsThePixelBudgetWithoutStretching()
+	{
+		using var bitmap = new SKBitmap(1920, 1440);
+		using var source = SKImage.FromBitmap(bitmap);
+		using var peek = AltTabRingController.ResizeWindowPicture(source, SKRectI.Create(source.Width, source.Height),
+			int.MaxValue, TaskbarThumbnailCache.CaptureMaxPixels)!;
+		Assert.InRange(peek.Width * peek.Height, 2_490_000, TaskbarThumbnailCache.CaptureMaxPixels);
+		Assert.Equal(4d / 3, (double)peek.Width / peek.Height, 3);
+	}
+
+	[Fact]
 	public void ClearingAndDisposingAnInvalidPeekIsIdempotent()
 	{
 		using var peek = new TaskbarWindowPeek();

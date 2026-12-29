@@ -1,4 +1,5 @@
 using System;
+using Glimbar.App;
 using Glimbar.Platform.Graphics;
 using Glimbar.Windowing;
 using SkiaSharp;
@@ -58,8 +59,7 @@ internal sealed class TaskbarWindowPeek : IDisposable
 			return;
 		_minimized = minimized;
 		_nextCheck = now + GeometryIntervalMs;
-		if ((Win32NativeApi.DwmGetWindowAttribute(source, Cloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
-			|| (Win32NativeApi.GetWindowDisplayAffinity(source, out uint affinity) && affinity != 0))
+		if (!CanShowPicture(source))
 		{
 			ReleaseSurface();
 			return;
@@ -74,9 +74,13 @@ internal sealed class TaskbarWindowPeek : IDisposable
 				return;
 			_nextCheck = now + RetryIntervalMs;
 		}
-		if (pictures?.GetImage(source) is not { } picture || !TryShowSnapshot(picture))
+		if (pictures?.GetImage(source, forPeek: true) is not { } picture || !TryShowSnapshot(picture))
 			ReleaseSurface();
 	}
+
+	internal static bool CanShowPicture(nint source) =>
+		!(Win32NativeApi.DwmGetWindowAttribute(source, Cloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
+		&& !(Win32NativeApi.GetWindowDisplayAffinity(source, out uint affinity) && affinity != 0);
 
 	private bool TryShowLive()
 	{
@@ -88,14 +92,20 @@ internal sealed class TaskbarWindowPeek : IDisposable
 		if (bounds.Width <= 0 || bounds.Height <= 0)
 			return false;
 		var destination = new NativeRect { Right = bounds.Width, Bottom = bounds.Height };
-		return _thumbnail.TryUpdateThumbnail(_window, Target, destination, byte.MaxValue, _minimized, cropToFrame: false)
-			&& Place(bounds);
+		bool firstFrame = _bounds.IsEmpty || _bounds != bounds;
+		if (!_thumbnail.TryUpdateThumbnail(_window, Target, destination, byte.MaxValue, _minimized, cropToFrame: false)
+			|| !Place(bounds))
+			return false;
+		if (firstFrame && TaskbarActivator.LoopDebugEnabled)
+			AppLogger.Log($"Taskbar peek: DWM for 0x{Target:X}, {width}x{height} -> {bounds.Width}x{bounds.Height}, minimized={_minimized}");
+		return true;
 	}
 
 	private bool TryShowSnapshot(SKImage picture)
 	{
 		var frame = MonitorWorkAreaQuery.GetPeekBounds(Target, _minimized, 0, 0);
-		var bounds = MonitorWorkAreaQuery.FitSource(frame, picture.Width, picture.Height);
+		var bounds = MonitorWorkAreaQuery.FitSource(frame, picture.Width, picture.Height,
+			restored: _minimized, allowUpscale: false);
 		if (bounds.Width <= 0 || bounds.Height <= 0)
 			return false;
 		if (_snapshot == null)
@@ -108,6 +118,8 @@ internal sealed class TaskbarWindowPeek : IDisposable
 			if (!surface.UpdateImage(_window, picture, bounds.Width, bounds.Height))
 				return false;
 			_snapshot = picture;
+			if (TaskbarActivator.LoopDebugEnabled)
+				AppLogger.Log($"Taskbar peek: snapshot for 0x{Target:X}, {picture.Width}x{picture.Height} -> {bounds.Width}x{bounds.Height}, minimized={_minimized}");
 		}
 		return Place(bounds);
 	}
