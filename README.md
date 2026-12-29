@@ -10,14 +10,14 @@
   <a href="LICENSE"><img alt="License: AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-8B5CF6?style=flat-square"></a>
   <img alt="Windows 10 22H2 / Windows 11 x64" src="https://img.shields.io/badge/Windows-10%2022H2%20%2F%20Windows%2011%20x64-0078D4?style=flat-square">
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?style=flat-square">
-  <img alt="Version 1.4.2" src="https://img.shields.io/badge/version-1.4.2-8B5CF6?style=flat-square">
+  <img alt="Version 1.4.3" src="https://img.shields.io/badge/version-1.4.3-8B5CF6?style=flat-square">
 </p>
 
 <p align="center"><a href="README.zh-CN.md">简体中文</a> · English</p>
 
 Glimbar puts a compact, expandable island at the top of your screen. Keep track of what's playing, check notifications and live activities, and reach the controls you use throughout the day. An optional taskbar, app launcher, desktop widgets, and extensions let you build the rest of the workspace around it.
 
-**Current version: `1.4.2`.** Download the Windows x64 installer or portable package from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) or the [Gitee mirror](https://gitee.com/A1mAssist/Glimbar/releases), or build from source using the instructions below. Installed and portable copies use [Velopack](https://velopack.io/) to check for updates and apply them from **Settings → About → Updates**.
+**Current version: `1.4.3`.** Download the Windows x64 installer or portable package from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) or the [Gitee mirror](https://gitee.com/A1mAssist/Glimbar/releases), or build from source using the instructions below. Installed and portable copies use [Velopack](https://velopack.io/) to check for updates and apply them from **Settings → About → Updates**.
 
 <p align="center">
   <a href="#what-you-can-do">Features</a> ·
@@ -35,8 +35,8 @@ Glimbar puts a compact, expandable island at the top of your screen. Keep track 
 |---|---|
 | **Dynamic island** | Media playback, Glimbar notices and local-integration notifications, live activities, and volume, brightness, and battery feedback in a compact capsule. Expand it for controls and widgets. |
 | **Resting pets** | Choose a cat, dog, bunny, fox, or panda for the resting island, with seven coat colours and an optional name. Pets sit, wander, look around, nap, and react to clicks, hover, and notices; Settings shows a live preview. |
-| **Taskbar and Start** | An optional custom taskbar with grouped windows, previews, tray icons, and an app launcher. Media controls and clock seconds have separate switches. |
-| **Menu Bar** | Turn it on independently in **Settings → Menu Bar**. With the Windows taskbar, **Smart** temporarily auto-hides it until you point to the bottom edge, **Compact** keeps only Control Center on the right, and **Custom** lets you choose status icons and clock details. Some apps may only appear in the Windows system tray. With the Glimbar taskbar, the Dock keeps only apps. |
+| **Taskbar and Start** | An optional custom taskbar with grouped windows, previews, tray icons, and an app launcher. Choose **Compact Dock** to fold tray icons into one button. Media controls and clock seconds have separate switches. |
+| **Menu Bar** | Turn it on independently in **Settings → Menu Bar**. With the Windows taskbar, **Smart** temporarily auto-hides it until you point to the bottom edge, **Compact** keeps only Control Center on the right, and **Custom** lets you choose status icons and clock details. Enable **Transparent menu bar** to hide its background and blur without changing the dropdowns. Some apps may only appear in the Windows system tray. With the Glimbar taskbar, the Dock keeps only apps. |
 | **Launchpad** | Press `Ctrl+Alt+Space` to browse apps in full screen, even without the custom taskbar. Search by name or pinyin initials, or drag one app onto another to create a folder. **Settings → Launchpad** lets you open it, show its taskbar button, or configure a shortcut or gesture. |
 | **Task view and gestures** | See windows on each monitor and assign three- and four-finger gestures on a Precision Touchpad. **Settings → Windows & gestures → Task view & gestures** lets you opt into gestures and Win+Tab separately. |
 | **Search** | Find apps, Windows settings, recent files, and commands. Optional [Everything](https://www.voidtools.com/) integration adds indexed file results while retaining the existing search paths. |
@@ -88,19 +88,19 @@ These previews combine offscreen renders from the current application code with 
 
 ### Recommended: installer
 
-Download `Glimbar-1.4.2-win-Setup.exe` from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) or the [Gitee mirror](https://gitee.com/A1mAssist/Glimbar/releases). It installs Glimbar for your Windows user and creates Desktop and Start Menu shortcuts. Setup installs the .NET 10 Desktop Runtime first when it is missing. The minimum and recommended validation baseline is **Windows 10 22H2 (build 19045)** or **Windows 11 x64**. Older Windows 10 builds, including the `19041` target-framework baseline, have not been fully validated.
+Download `Glimbar-1.4.3-win-Setup.exe` from [GitHub Releases](https://github.com/A1mAssist/Glimbar/releases/latest) or the [Gitee mirror](https://gitee.com/A1mAssist/Glimbar/releases). It installs Glimbar for your Windows user and creates Desktop and Start Menu shortcuts. Setup installs the .NET 10 Desktop Runtime first when it is missing. The minimum and recommended validation baseline is **Windows 10 22H2 (build 19045)** or **Windows 11 x64**. Older Windows 10 builds, including the `19041` target-framework baseline, have not been fully validated.
 
 The current builds are unsigned, so Windows SmartScreen may ask for confirmation the first time you run them.
 
 ### Portable
 
-Download `Glimbar-1.4.2-win-Portable.zip` from either release host, extract it into its own empty folder (for example `D:\Apps\Glimbar`), and run `Glimbar.exe` there. Keep all files and subfolders together. Portable releases are framework-dependent and require the .NET 10 Desktop Runtime to be installed already; if it is missing, install the runtime or use Setup.
+Download `Glimbar-1.4.3-win-Portable.zip` from either release host, extract it into its own empty folder (for example `D:\Apps\Glimbar`), and run `Glimbar.exe` there. Keep all files and subfolders together. Portable releases are framework-dependent and require the .NET 10 Desktop Runtime to be installed already; if it is missing, install the runtime or use Setup.
 
 ### Updates
 
-Glimbar uses Velopack to check for updates after startup and every few hours, and shows a notice on the island when a new version is available. Open **Settings → About → Updates** to choose the update source — **Automatic** (default), **GitHub**, or **Gitee** — and to check, download, and restart into a newer version. Automatic queries Gitee and GitHub in parallel, uses the newer release (Gitee when the versions match), and falls back to the other source if a download fails. GitHub uses the public release feed directly instead of GitHub's rate-limited REST API; Gitee mirrors stable releases from the verified GitHub assets. Automatic checks can be turned off without disabling manual checks. With **Update automatically** enabled, new versions download in the background and install when you quit Glimbar; otherwise Glimbar downloads only after you choose **Download update** and restarts when you choose **Restart and update**. Each release includes the installer, portable archive, update packages, feed, and checksum list. See the [1.4.2 release notes](docs/release-notes/1.4.2.md).
+Glimbar uses Velopack to check for updates after startup and every few hours, and shows a notice on the island when a new version is available. Open **Settings → About → Updates** to choose the update source — **Automatic** (default), **GitHub**, or **Gitee** — and to check, download, and restart into a newer version. Automatic queries Gitee and GitHub in parallel, uses the newer release (Gitee when the versions match), and falls back to the other source if a download fails. GitHub uses the public release feed directly instead of GitHub's rate-limited REST API; Gitee mirrors stable releases from the verified GitHub assets. Automatic checks can be turned off without disabling manual checks. With **Update automatically** enabled, new versions download in the background and install when you quit Glimbar; otherwise Glimbar downloads only after you choose **Download update** and restarts when you choose **Restart and update**. Each release includes the installer, portable archive, update packages, feed, and checksum list. See the [1.4.3 release notes](docs/release-notes/1.4.3.md).
 
-**Upgrading to 1.4.2:** Open **Settings → About → Updates** or use the island notice. If an earlier copy still holds the installation folder after closing, restart Windows and run `Glimbar-1.4.2-win-Setup.exe`. Your settings stay in `%APPDATA%\Glimbar`.
+**Upgrading to 1.4.3:** Open **Settings → About → Updates** or use the island notice. If an earlier copy still holds the installation folder after closing, restart Windows and run `Glimbar-1.4.3-win-Setup.exe`. Your settings stay in `%APPDATA%\Glimbar`.
 
 If you are upgrading from 1.1.5 or earlier with Agents enabled, restart or reload the affected agent hosts (such as Codex or DeepSeek Harness) after the first launch. Glimbar refreshes its managed hooks, including older Codex curl hooks. If 1.0.8 fails to apply an update on exit, run the installer manually once. Versions 1.0.6 and 1.0.7 use the legacy GitHub updater; the update-source selector and dual-source fallback are available starting with 1.0.8.
 

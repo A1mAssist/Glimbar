@@ -4,6 +4,19 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-12-30
+
+### Added
+
+- **Compact Dock** folds all tray icons into one button while keeping apps on the taskbar.
+- **Transparent menu bar** hides the top bar background and blur without changing dropdown appearance.
+
+### Fixed
+
+- Taskbar Peek preserves more detail when enlarging a window preview.
+- The notification center opens and scrolls more smoothly with a long history.
+- The taskbar sound panel shows output device names directly, so outputs with the same label are easier to tell apart.
+
 ## [1.4.2] - 2026-12-29
 
 ### Changed
