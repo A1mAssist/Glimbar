@@ -327,6 +327,42 @@ public sealed class MenuBarCardTests
 	});
 
 	[Fact]
+	public void SoundCardShowsFullEndpointNamesAndSelectsTheMatchingDevice() => RunSta(() =>
+	{
+		var sound = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Sound, new WindowIconService(), () => { });
+		sound.SoundControls(() => { }, _ => { }, () => false, () => { });
+		AudioOutput[] outputs =
+		[
+			new("steam-speakers", "扬声器", false, "扬声器 (Steam Streaming Speakers)"),
+			new("steam-mic", "扬声器", true, "扬声器 (Steam Streaming Microphone)"),
+			new("realtek", "扬声器 (Realtek(R) Audio)", false, "扬声器 (Realtek(R) Audio)"),
+			new("custom", "USB Audio", false)
+		];
+		string? selected = null;
+		sound.ShowOutputs(outputs, output => selected = output.Id);
+		Arrange(sound);
+		string[][] labels = [["扬声器", "Steam Streaming Speakers"], ["扬声器", "Steam Streaming Microphone"],
+			["扬声器", "Realtek(R) Audio"], ["USB Audio"]];
+		for (int i = 0; i < outputs.Length; i++)
+		{
+			var item = Assert.IsType<Border>(sound.List.Children[i]);
+			var row = Assert.IsType<DockPanel>(item.Child);
+			var captions = Visuals(row).OfType<TextBlock>().ToArray();
+			Assert.Equal(labels[i], captions.Select(caption => caption.Text));
+			foreach (var caption in captions)
+			{
+				var text = new FormattedText(caption.Text, System.Globalization.CultureInfo.CurrentCulture, caption.FlowDirection,
+					new Typeface(caption.FontFamily, caption.FontStyle, caption.FontWeight, caption.FontStretch), caption.FontSize, caption.Foreground, 1);
+				Assert.True(text.Width <= caption.ActualWidth, $"{caption.Text} needs {text.Width:F1} DIP, has {caption.ActualWidth:F1} DIP");
+			}
+			Assert.StartsWith(i == 3 ? "USB Audio" : outputs[i].Full, AutomationProperties.GetName(item));
+			Assert.Equal(outputs[i].IsDefault ? 3 : 2, row.Children.Count);
+			Click(item);
+			Assert.Equal(outputs[i].Id, selected);
+		}
+	});
+
+	[Fact]
 	public void VolumeSyncKeepsSettingsIndependentOfTheMixerAndScrollableOutputs() => RunSta(() =>
 	{
 		bool mixer = false;

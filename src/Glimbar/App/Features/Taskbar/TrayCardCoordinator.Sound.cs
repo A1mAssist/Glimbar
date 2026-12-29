@@ -178,11 +178,14 @@ internal sealed partial class TrayCardView
 		if (outputs.Count == 0) List.Children.Add(Label(L("没有可用的输出设备", "No output devices")));
 		foreach (var output in outputs)
 		{
-			string name = output.Name;
+			string name = string.IsNullOrWhiteSpace(output.Full) ? output.Name : output.Full;
+			int suffix = name.IndexOf(" (", StringComparison.Ordinal);
+			string? device = suffix > 0 && name.EndsWith(')') && name.Length > suffix + 3
+				? name[(suffix + 2)..^1] : null;
 			var icon = name.Contains("耳机") || name.Contains("head", StringComparison.OrdinalIgnoreCase) || name.Contains("pods", StringComparison.OrdinalIgnoreCase)
 				? GlimbarIcon.Headphones : name.Contains("显示器") || name.Contains("monitor", StringComparison.OrdinalIgnoreCase) || name.Contains("HDMI", StringComparison.OrdinalIgnoreCase)
 					? GlimbarIcon.Monitor : GlimbarIcon.Volume;
-			Choice(icon, name, output.IsDefault, () => select(output), output.Full.Length > 0 ? output.Full : name);
+			Choice(icon, device == null ? name : name[..suffix], output.IsDefault, () => select(output), name, subtitle: device);
 		}
 	}
 }

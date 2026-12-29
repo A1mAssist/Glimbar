@@ -264,7 +264,7 @@ internal sealed partial class TrayCardView : Grid
 		return (button, caption);
 	}
 
-	private void Choice(GlimbarIcon icon, string name, bool selected, Action? select, string? tip = null, string? detail = null)
+	private void Choice(GlimbarIcon icon, string name, bool selected, Action? select, string? tip = null, string? detail = null, string? subtitle = null)
 	{
 		var row = new DockPanel { Margin = new Thickness(9, 0, 10, 0) };
 		row.Children.Add(Icon(icon, 17, selected ? Accent : Theme.SecondaryTextBrush));
@@ -279,13 +279,22 @@ internal sealed partial class TrayCardView : Grid
 		label.Margin = new Thickness(10, 0, 4, 0);
 		label.TextWrapping = TextWrapping.NoWrap;
 		label.TextTrimming = TextTrimming.CharacterEllipsis;
-		row.Children.Add(label);
+		if (subtitle == null) row.Children.Add(label);
+		else
+		{
+			var caption = Label(subtitle, 12);
+			caption.TextWrapping = TextWrapping.NoWrap;
+			caption.TextTrimming = TextTrimming.CharacterEllipsis;
+			label.Margin = caption.Margin = new Thickness(0);
+			row.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 4, 0), Children = { label, caption } });
+		}
 		var item = new Border
 		{
-			Child = row, Height = 36, Margin = new Thickness(0, 1, 0, 1), CornerRadius = new CornerRadius(_menu ? 14 : 10),
+			Child = row, Height = subtitle == null ? 36 : 48, Margin = new Thickness(0, 1, 0, 1), CornerRadius = new CornerRadius(_menu ? 14 : 10),
 			Background = selected ? Theme.RowSelectedBackgroundBrush : Brushes.Transparent, ToolTip = tip ?? name
 		};
-		if (select != null) BindAction(item, detail != null ? name + " · " + detail : selected ? name + L("，已选择", ", selected") : name, select);
+		string accessibleName = subtitle == null ? name : tip ?? name + " · " + subtitle;
+		if (select != null) BindAction(item, detail != null ? accessibleName + " · " + detail : selected ? accessibleName + L("，已选择", ", selected") : accessibleName, select);
 		else item.IsEnabled = false;
 		List.Children.Add(item);
 	}
