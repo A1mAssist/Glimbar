@@ -182,7 +182,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		int previousIconScale = AppSettings.NormalizeTaskbarIconScale(previous.TaskbarIconScale);
 		int iconScale = AppSettings.NormalizeTaskbarIconScale(settings.TaskbarIconScale);
 		bool orientationChanged = ResolveSide(previous.TaskbarPosition) != ResolveSide(settings.TaskbarPosition) ||
-			ResolveIslandStyle(previous.TaskbarStyle) != ResolveIslandStyle(settings.TaskbarStyle);
+			previous.TaskbarStyle != settings.TaskbarStyle;
 		bool scaleChanged = previousTaskbarScale != taskbarScale;
 		bool iconScaleChanged = previousIconScale != iconScale;
 		if (_dropdown == null && (orientationChanged || (scaleChanged && ResolveSide(settings.TaskbarPosition) != IslandSide.Bottom)))
@@ -318,6 +318,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		renderer.Theme = _theme;
 		renderer.IsIslandStyle = ResolveIslandStyle(_settings.TaskbarStyle);
 		renderer.MacMenuBarMode = _settings.MacMenuBar;
+		renderer.CompactDock = _settings.CompactTaskbar;
 		renderer.IconScale = TaskbarIconScale;
 		renderer.ShowAppProgress = _settings.TaskbarAppProgress;
 		renderer.Edge = side;

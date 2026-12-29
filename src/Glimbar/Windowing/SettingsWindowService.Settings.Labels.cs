@@ -198,7 +198,7 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText WheelSwitchWindows = new("Scroll to switch windows",
 			"Scroll over a taskbar app to cycle through its windows. With per-app volume on, hold Shift while scrolling.");
 		public static readonly SettingText TaskbarStyle = new("Style",
-			"Choose a bottom Notch or a floating Island taskbar.");
+			"Compact Dock keeps apps on the bar and folds every tray icon into one button. Select Glass in Appearance for a translucent bar.");
 		public static readonly SettingText SystemPanelStyle = new("System panel style",
 			"Choose which panels open from the taskbar’s status icons, clock and bell.");
 		public static readonly SettingText TaskbarScale = new("Taskbar scale",

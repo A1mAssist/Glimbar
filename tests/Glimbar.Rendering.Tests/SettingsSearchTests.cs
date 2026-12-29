@@ -67,6 +67,7 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 			Match("Island", "Smart scenes", "Island 通知静默");
 			Match("Advanced", "Import settings", "Advanced 导入配置");
 			Match("Taskbar", "Taskbar scale", "任务栏 scale");
+			Match("Taskbar", "Style", "精简 Dock");
 			Match("MenuBarClock", "Show weekday", "菜单栏 weekday");
 			Match("MenuBar", "With Windows taskbar", "精简共存");
 			Assert.Equal("Keys", service.FindSettings(index, "快捷键 Ctrl+Alt+P", default).Rows.First().Page);

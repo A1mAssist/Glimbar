@@ -501,6 +501,7 @@ internal sealed partial class SettingsWindowService
 			ReferenceEquals(indexed, current) || indexed != null
 			&& indexed.Language == current.Language && indexed.Hotkeys == current.Hotkeys
 			&& indexed.MacMenuBar == current.MacMenuBar
+			&& indexed.CompactTaskbar == current.CompactTaskbar
 			&& indexed.ReplaceVolumeFlyout == current.ReplaceVolumeFlyout && indexed.NotifyPort == current.NotifyPort
 			&& indexed.CustomAgents == current.CustomAgents
 			&& (indexed.TaskbarMonitorLayouts.Count == 0) == (current.TaskbarMonitorLayouts.Count == 0);

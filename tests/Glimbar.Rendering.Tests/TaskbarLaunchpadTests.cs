@@ -27,6 +27,37 @@ public sealed class TaskbarLaunchpadTests
 	}
 
 	[Fact]
+	public void CompactDockFoldsAllTrayIconsWithoutChangingTheirPins()
+	{
+		using var renderer = new TaskbarOverlayRenderer { CompactDock = true };
+		var scene = Scene() with
+		{
+			ShowLaunchpad = true,
+			Tray = [new("pinned", "Pinned", null, true), new("hidden", "Hidden", null, false)]
+		};
+		var layout = renderer.BuildArrangement(scene);
+		Assert.Equal([TaskbarSlotKind.Launchpad, TaskbarSlotKind.Start, TaskbarSlotKind.App, TaskbarSlotKind.TrayMore],
+			layout.Slots.Select(item => item.Slot.Kind));
+		var tray = layout.Slots[^1];
+		Assert.Equal(layout.Slots.Count - 1, TaskbarLayoutBuilder.HitTestSlot(layout, tray.X + tray.Slot.Width / 2f));
+		Assert.DoesNotContain(renderer.BuildArrangement(scene with { Tray = [] }).Slots,
+			item => item.Slot.Kind == TaskbarSlotKind.TrayMore);
+
+		renderer.BarLength = 220f;
+		var crowded = scene with { Apps = [.. Enumerable.Range(0, 12).Select(i => new TaskbarApp($"app{i}", "App", null, [], true))] };
+		layout = renderer.BuildArrangement(crowded);
+		Assert.Equal(TaskbarSlotKind.TrayMore, layout.Slots[^1].Slot.Kind);
+		Assert.Contains(layout.Slots, item => item.Slot.Kind == TaskbarSlotKind.AppsMore);
+
+		renderer.BarLength = 0f;
+		renderer.CompactDock = false;
+		layout = renderer.BuildArrangement(scene);
+		Assert.Equal("pinned", Assert.Single(layout.Slots, item => item.Slot.Kind == TaskbarSlotKind.Tray).Slot.Key);
+		Assert.Contains(layout.Slots, item => item.Slot.Kind == TaskbarSlotKind.Clock);
+		Assert.False(scene.Tray[1].Shown);
+	}
+
+	[Fact]
 	public void LaunchpadIsAnOptInButtonThatKeepsAppNumbersAndPreviewTargets()
 	{
 		using var renderer = new TaskbarOverlayRenderer();

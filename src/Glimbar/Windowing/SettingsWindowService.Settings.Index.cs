@@ -212,14 +212,14 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.TaskbarNumberKeys);
 		Add(Labels.AppVolume);
 		Add(Labels.WheelSwitchWindows);
-		Add(Labels.TaskbarStyle, Actions("Island", "Notch"));
+		Add(Labels.TaskbarStyle, Actions("Island", "Notch", "Compact Dock", "Tray", "托盘", "收起托盘"));
 		Add(Labels.TaskbarScale);
 		Add(Labels.TaskbarDisplay, Actions("Size and auto-hide", "Global"), fallback: Labels.TaskbarScale);
 		Add(Labels.CustomizeTaskbarDisplay, Actions("Follow global"), fallback: Labels.TaskbarDisplay);
 		Add(Labels.TaskbarAppProgress);
 		Add(Labels.TaskbarIconScale, Actions("Icon size", "Taskbar icon size", "图标大小", "任务栏图标大小"));
 		Add(Labels.TaskbarPosition, Actions("Bottom", "Left", "Right"));
-		if (!settings.MacMenuBar)
+		if (!settings.MacMenuBar && !settings.CompactTaskbar)
 		{
 			Add(Labels.SystemPanelStyle, Actions("Control Center", "Quick settings", "Glimbar", "Windows", "系统面板", "快捷设置", "控制中心"));
 			AddSharedStatus(null);

@@ -170,6 +170,13 @@ public sealed partial class TaskbarOverlayRenderer
 			case TaskbarSlotKind.Tray:
 				DrawTrayIcon(canvas, bounds, scene.Tray[slot.Index], scale);
 				break;
+			case TaskbarSlotKind.TrayMore when CompactDock && Edge != IslandSide.Top:
+			{
+				using var restore = new CanvasState(canvas);
+				canvas.Scale(1.2f * scale, 1.2f * scale, bounds.MidX, bounds.MidY);
+				DrawControlCenter(canvas, bounds.MidX, bounds.MidY);
+				break;
+			}
 			case TaskbarSlotKind.TrayMore:
 				bool top = Edge == IslandSide.Top;
 				IconPainter.DrawCenteredIconRotated(canvas, TrayChevron, bounds.MidX, bounds.MidY,

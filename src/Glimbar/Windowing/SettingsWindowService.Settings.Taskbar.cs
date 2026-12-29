@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using Glimbar.App;
 using Glimbar.Shell.Taskbar;
 
 namespace Glimbar.Windowing;
@@ -87,8 +88,13 @@ internal sealed partial class SettingsWindowService
 			var wheelSwitch = BuildToggleRow(Labels.WheelSwitchWindows,
 				Current.TaskbarWheelSwitchWindows, Toggle((state, enabled) => state with { TaskbarWheelSwitchWindows = enabled }));
 			var style = BuildOptionRow(Labels.TaskbarStyle,
-				[("notch", "Notch"), ("island", "Island")], Current.TaskbarStyle == "island" ? "island" : "notch",
-				choice => Update(current => current with { TaskbarStyle = choice }));
+				[("notch", "Notch"), ("island", "Island"), ("compact", "Compact Dock")],
+				AppSettings.IsFloatingTaskbar(Current.TaskbarStyle) ? Current.TaskbarStyle : "notch",
+				choice =>
+				{
+					Update(current => current with { TaskbarStyle = choice });
+					_refreshTaskbarRows?.Invoke();
+				});
 			var position = BuildOptionRow(Labels.TaskbarPosition,
 				[("bottom", "Bottom"), ("left", "Left"), ("right", "Right")],
 				Current.TaskbarPosition is "left" or "right" ? Current.TaskbarPosition : "bottom",
@@ -145,7 +151,8 @@ internal sealed partial class SettingsWindowService
 				SetToggleChecked(showEveryTrayIcon, Latest.TaskbarAllTrayIcons);
 				SetToggleChecked(taskbarMediaControls, Latest.TaskbarMediaControls);
 				SetToggleChecked(taskbarFocusTimer, Latest.TaskbarFocusTimer);
-				status.Visibility = Latest.MacMenuBar ? Visibility.Collapsed : Visibility.Visible;
+				status.Visibility = Latest.MacMenuBar || Latest.CompactTaskbar ? Visibility.Collapsed : Visibility.Visible;
+				statusTitle.Visibility = Latest.CompactTaskbar ? Visibility.Collapsed : Visibility.Visible;
 				const string customReason = "Turn on Glimbar taskbar to use this.";
 				const string windowsReason = "Turn off Glimbar taskbar to change Windows' taskbar.";
 				void Apply(FrameworkElement row, bool available, string? dependency = customReason)

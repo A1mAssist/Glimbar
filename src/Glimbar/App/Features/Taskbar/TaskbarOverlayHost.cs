@@ -112,23 +112,29 @@ internal sealed class TaskbarOverlayHost : IDisposable
 	internal void UpdateMacMenuBar(TaskbarScene? scene, TaskbarOverlayController primary, float dt, bool reduceMotion)
 	{
 		bool enabled = _settings.MacMenuBar;
-		if (enabled != primary.TaskbarRenderer.MacMenuBarMode)
+		bool compact = _settings.CompactTaskbar;
+		bool layoutChanged = enabled != primary.TaskbarRenderer.MacMenuBarMode || compact != primary.TaskbarRenderer.CompactDock;
+		if (layoutChanged)
 		{
 			_taskbarFlyouts.CloseTrayFlyout();
 			foreach (var bar in GetTaskbarOverlays())
 			{
 				bar.TaskbarRenderer.MacMenuBarMode = enabled;
+				bar.TaskbarRenderer.CompactDock = compact;
 				TaskbarScene? barScene = bar == primary ? scene : _taskbarScenes.ScenesByOverlay.GetValueOrDefault(bar);
 				if (barScene is not null) bar.ApplyArrangement(bar.TaskbarRenderer.BuildArrangement(barScene));
 			}
 		}
 		if (!enabled)
 		{
-			if (_macMenuBar == null) return;
-			if (Cards?.MenuBarCardOpen == true) Cards.Close();
-			_macMenuBar.Close();
-			_macMenuBar = null;
-			_taskbarShellHost?.SetTrayPlacement(primary.StripScreenBounds, primary.IslandSide);
+			if (_macMenuBar != null)
+			{
+				if (Cards?.MenuBarCardOpen == true) Cards.Close();
+				_macMenuBar.Close();
+				_macMenuBar = null;
+				_taskbarShellHost?.SetTrayPlacement(primary.StripScreenBounds, primary.IslandSide);
+			}
+			else if (!layoutChanged) return;
 			if (scene != null) _taskbarShellHost?.SetTrayIconPlacements(primary.GetTrayIconPlacements(scene));
 			return;
 		}
@@ -508,6 +514,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 		{
 			var layout = settings.TaskbarLayoutFor(overlay.MonitorDevice);
 			overlay.TaskbarRenderer.MacMenuBarMode = settings.MacMenuBar;
+			overlay.TaskbarRenderer.CompactDock = settings.CompactTaskbar;
 			if (!primary) overlay.TaskbarRenderer.SharedIconSizes = _primaryTaskbarOverlay!.TaskbarRenderer.IconSizes;
 			overlay.InitializeOverlay(monitor, settings.TaskbarAutoHideFor(overlay.MonitorDevice), _taskbarTopmost, _taskbarSide,
 				_taskbarLayout.GetSideReservedHeight(monitor, _taskbarSide), layout.Scale, layout.IconScale);

@@ -34,6 +34,7 @@ public sealed partial class TaskbarOverlayRenderer
 	public static QuickSlotGeometry GetQuickSlotGeometry() => QuickGeometry;
 	public float IconScale { get; set; } = 1f;
 	public bool MacMenuBarMode { get; set; }
+	public bool CompactDock { get; set; }
 	private float ScaledAppSlotWidth => AppSlotWidth * IconScale;
 
 	public static SKMatrix GetEdgeTransform(IslandSide side) => side switch
@@ -70,26 +71,32 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private IReadOnlyList<TaskbarSlot> BuildSlots(TaskbarScene scene)
 	{
-		// Six fixed slots, plus optional Launchpad, media, timer and input slots.
-		var slots = new List<TaskbarSlot>(scene.Apps.Count + scene.Tray.Count + 10) { new(TaskbarSlotKind.Start, ScaledAppSlotWidth) };
-		if (MacMenuBarMode)
+		var slots = new List<TaskbarSlot>(scene.Apps.Count + (MacMenuBarMode || CompactDock ? 3 : scene.Tray.Count + 10));
+		if (!MacMenuBarMode)
 		{
-			slots.Clear();
-			for (int index = 0; index < scene.Apps.Count; index++)
-				slots.Add(new TaskbarSlot(TaskbarSlotKind.App, ScaledAppSlotWidth, index, scene.Apps[index].AppKey));
-			return BarLength > 0f
-				? TaskbarLayoutBuilder.FitSlotsToWidth(slots, BarLength - 26f, TrayOverflowWidth, ScaledAppSlotWidth,
-					index => index >= 0 && index < scene.Apps.Count && scene.Apps[index].IsActive)
-				: slots;
-		}
-		if (scene.ShowLaunchpad)
-		{
-			slots.Add(new TaskbarSlot(TaskbarSlotKind.Launchpad, ScaledAppSlotWidth));
+			if (CompactDock && scene.ShowLaunchpad) slots.Add(new TaskbarSlot(TaskbarSlotKind.Launchpad, ScaledAppSlotWidth));
+			slots.Add(new TaskbarSlot(TaskbarSlotKind.Start, ScaledAppSlotWidth));
+			if (!CompactDock && scene.ShowLaunchpad) slots.Add(new TaskbarSlot(TaskbarSlotKind.Launchpad, ScaledAppSlotWidth));
 		}
 		for (int index = 0; index < scene.Apps.Count; index++)
 		{
 			slots.Add(new TaskbarSlot(TaskbarSlotKind.App, ScaledAppSlotWidth, index, scene.Apps[index].AppKey));
 		}
+		if (!MacMenuBarMode)
+		{
+			if (!CompactDock) AddStatusSlots(slots, scene);
+			else if (scene.Tray.Count > 0) slots.Add(new TaskbarSlot(TaskbarSlotKind.TrayMore, 34f));
+		}
+
+		const float reservedWidth = 26f;
+		return BarLength > 0f
+			? TaskbarLayoutBuilder.FitSlotsToWidth(slots, BarLength - reservedWidth, TrayOverflowWidth, ScaledAppSlotWidth,
+				index => index >= 0 && index < scene.Apps.Count && scene.Apps[index].IsActive)
+			: slots;
+	}
+
+	private void AddStatusSlots(List<TaskbarSlot> slots, TaskbarScene scene)
+	{
 		slots.Add(new TaskbarSlot(TaskbarSlotKind.Divider, 11f));
 		if (scene.Extras.HasMusic)
 		{
@@ -132,11 +139,5 @@ public sealed partial class TaskbarOverlayRenderer
 		slots.Add(new TaskbarSlot(TaskbarSlotKind.Clock, clockWidth));
 		slots.Add(new TaskbarSlot(TaskbarSlotKind.Bell, 34f));
 		slots.Add(new TaskbarSlot(TaskbarSlotKind.Desktop, 12f));
-
-		const float reservedWidth = 26f;
-		return BarLength > 0f
-			? TaskbarLayoutBuilder.FitSlotsToWidth(slots, BarLength - reservedWidth, TrayOverflowWidth, ScaledAppSlotWidth,
-				index => index >= 0 && index < scene.Apps.Count && scene.Apps[index].IsActive)
-			: slots;
 	}
 }

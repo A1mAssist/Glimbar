@@ -8,6 +8,9 @@ public sealed record TaskbarMonitorLayout(int? Scale = null, int? IconScale = nu
 
 public sealed partial record AppSettings
 {
+	internal static bool IsFloatingTaskbar(string? style) => style is "island" or "compact";
+	internal bool CompactTaskbar => !MacMenuBar && TaskbarStyle == "compact";
+
 	public string TaskbarPanelStyle { get; set; } = "glimbar";
 	public bool TaskbarAppProgress { get; set; } = true;
 	public IReadOnlyDictionary<string, TaskbarMonitorLayout> TaskbarMonitorLayouts { get; set; } =
@@ -27,7 +30,7 @@ public sealed partial record AppSettings
 	// The clock's calendar is a second way into the notification centre.
 	internal bool UsesTaskbarNotificationFeed => NotificationsPanel && (MacMenuBar
 		? !CompactMenuBar && (MenuBarShowNotifications || MenuBarShowClock)
-		: CustomTaskbar && TaskbarPanelStyle == "glimbar");
+		: CustomTaskbar && !CompactTaskbar && TaskbarPanelStyle == "glimbar");
 
 	internal AppSettings WithTaskbarLayout(string device, TaskbarMonitorLayout? layout) =>
 		this with { TaskbarMonitorLayouts = NormalizeTaskbarLayouts(device, layout) };

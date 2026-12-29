@@ -49,6 +49,7 @@ internal sealed class TaskbarTooltipCoordinator
 				? GlimbarLocalization.Translate("Focus timer") + " · " + GlimbarLocalization.Translate("paused")
 				: GlimbarLocalization.Translate("Focus timer"),
 			TaskbarSlotKind.Tray when slot.Index < scene.Tray.Count => scene.Tray[slot.Index].Title,
+			TaskbarSlotKind.TrayMore when bar.TaskbarRenderer.CompactDock => GlimbarLocalization.Translate("Open tray"),
 			TaskbarSlotKind.TrayMore => GlimbarLocalization.Translate("Show hidden icons"),
 			TaskbarSlotKind.AppsMore => GlimbarLocalization.Translate("More apps"),
 			TaskbarSlotKind.Quick => FormatQuickStatusTooltip(scene.Quick, _power.Snapshot.SecondsRemaining),

@@ -142,7 +142,7 @@ internal sealed class TaskbarLayoutCoordinator
 
 	internal bool UsesIslandTaskbarStyle()
 	{
-		return _settingsStore.Current.TaskbarStyle == "island";
+		return AppSettings.IsFloatingTaskbar(_settingsStore.Current.TaskbarStyle);
 	}
 
 	internal TaskbarOverlayList GetTaskbarOverlays() => new(_taskbarOverlays.PrimaryOverlay, _taskbarOverlays.SecondaryOverlays);
@@ -191,7 +191,7 @@ internal sealed class TaskbarLayoutCoordinator
 		_taskbarOverlays.MacMenuBar is { } menu
 			? MenuBarTrayDrop(menu.TrayHostBounds, menu.TrayMoreBounds, menu.TrayIconPlacements, id, point, fromFlyout,
 				menu.TrayCapacity, menu.FirstFolded)
-			: bar.FindTrayDrop(point, allowHide: true, excludeKey: id);
+			: bar.TaskbarRenderer.CompactDock ? TaskbarTrayDrop.None : bar.FindTrayDrop(point, allowHide: true, excludeKey: id);
 
 	internal static TaskbarTrayDrop MenuBarTrayDrop(SKRectI strip, SKRectI? more,
 		IReadOnlyList<(string Id, SKRectI Bounds)> visible, string id, PixelPoint point, bool fromFlyout = false,

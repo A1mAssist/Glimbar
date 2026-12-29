@@ -37,7 +37,7 @@ internal sealed partial class TaskbarSurfaceHost
 		_ => IslandSide.Bottom
 	};
 
-	internal static bool ResolveIslandStyle(string? style) => style == "island";
+	internal static bool ResolveIslandStyle(string? style) => AppSettings.IsFloatingTaskbar(style);
 
 	internal static float ResolvePreviewHeight(string? position, int taskbarScalePercent = AppSettings.DefaultTaskbarScale) =>
 		ResolveSide(position) == IslandSide.Bottom ? 176f : 352f * AppSettings.NormalizeTaskbarScale(taskbarScalePercent) / 100f;
