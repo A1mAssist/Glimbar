@@ -6,6 +6,23 @@ namespace Glimbar.Rendering.Tests;
 
 public sealed class TrayHighResolutionMatcherTests
 {
+	[Theory]
+	[InlineData(SKColorType.Bgra8888, 96)]
+	[InlineData(SKColorType.Bgra8888, 128)]
+	[InlineData(SKColorType.Rgba8888, 96)]
+	public void AlphaWeightedErrorAtTheLimitUsesTheSameCutoffForEveryStride(SKColorType type, int stride)
+	{
+		using var artwork = Draw(64, c => c.Clear(new SKColor(0, 0, 0, 128)));
+		using var bitmap = new SKBitmap(new SKImageInfo(24, 24, type, SKAlphaType.Premul), stride);
+		foreach (byte channel in new byte[] { 64, 66 })
+		{
+			bitmap.Erase(new SKColor(channel, 0, 0, 128));
+			using var pixels = bitmap.PeekPixels();
+			using var live = SKImage.FromPixels(pixels);
+			Assert.Equal(channel == 64, TrayHighResolutionMatcher.Matches(artwork, live));
+		}
+	}
+
 	[Fact]
 	public void SameArtworkAtHigherResolutionReplacesLowResolutionTrayIcon()
 	{
@@ -47,7 +64,7 @@ public sealed class TrayHighResolutionMatcherTests
 
 	private static SKImage Draw(int size, Action<SKCanvas> draw)
 	{
-		var bitmap = new SKBitmap(new SKImageInfo(size, size, SKColorType.Bgra8888, SKAlphaType.Premul));
+		using var bitmap = new SKBitmap(new SKImageInfo(size, size, SKColorType.Bgra8888, SKAlphaType.Premul));
 		using SKCanvas canvas = new(bitmap);
 		canvas.Clear(SKColors.Transparent);
 		canvas.Scale(size / 24f);
