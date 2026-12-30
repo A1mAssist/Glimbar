@@ -260,6 +260,22 @@ internal static class NightLightService
 		private static Timer? _idleTimer;
 
 		private static bool _helperFailureLogged;
+		private static int _readQueued;
+
+		public static bool? CachedState => _available ? _enabled : null;
+
+		public static void QueueRead()
+		{
+			if (Interlocked.Exchange(ref _readQueued, 1) != 0) return;
+			ThreadPool.QueueUserWorkItem(static _ =>
+			{
+				try
+				{
+					if (!_useInProcess) TrySend("read", true);
+				}
+				finally { Volatile.Write(ref _readQueued, 0); }
+			});
+		}
 
 		public static bool UseInProcessSettings()
 		{
@@ -319,13 +335,16 @@ internal static class NightLightService
 
 		public static bool? RequestToggle()
 		{
-			if (!_available || !TrySend("toggle", false))
+			lock (PipeLock)
 			{
-				PlatformLog.Log("Night light: pressed, but " + (_available ? "its helper is not there" : "Windows says it cannot be switched here"));
-				return null;
+				if (!_available || !TrySend("toggle", false))
+				{
+					PlatformLog.Log("Night light: pressed, but " + (_available ? "its helper is not there" : "Windows says it cannot be switched here"));
+					return null;
+				}
+				_enabled = !_enabled;
+				return _enabled;
 			}
-			_enabled = !_enabled;
-			return _enabled;
 		}
 
 		private static bool TrySend(string command, bool throttleRead)
@@ -556,6 +575,15 @@ internal static class NightLightService
 	private static bool UseHelper()
 	{
 		return !NightLightPipeServer.UseInProcessSettings();
+	}
+
+	// The in-process settings objects stay on the caller's UI thread; only pipe work is queued.
+	internal static bool? ReadCardState(bool? previous, bool refresh)
+	{
+		if (!UseHelper())
+			return refresh ? (NightLightSettings.IsSwitchAvailable() ? NightLightSettings.IsEnabled() : null) : previous;
+		if (refresh) NightLightPipeServer.QueueRead();
+		return NightLightPipeServer.CachedState;
 	}
 
 	public static bool IsAvailable()

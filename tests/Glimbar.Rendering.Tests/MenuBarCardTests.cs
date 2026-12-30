@@ -456,18 +456,36 @@ public sealed class MenuBarCardTests
 		var view = new TrayCardView(ThemePalette.Resolve("glass", "teal"), TrayCardKind.ControlCenter, new WindowIconService(), () => { });
 		var ui = view.ControlCenterControls(new TrayCardView.CenterActions(uri => settings = uri, () => { }, () => { }, () => { }, () => { }, () => { },
 			value => brightness = value, value => volume = value, target => network = target.Name, () => { }));
-		var state = new TrayCardView.CenterState(true, true, false, false, new BrightnessSnapshot(true, 90), new VolumeSnapshot(.68f, true));
+		var state = new TrayCardView.CenterState(true, true, null, false, new BrightnessSnapshot(true, 90), new VolumeSnapshot(.68f, true));
 		ui.Update(state, false);
 		ui.Networks(new WifiReading(WifiAccess.Ready, [new("Secured", 70, true, false), new("Active", 50, true, true)]));
 		Arrange(view);
-		var sliders = view.Body.Children.OfType<Border>().Select(b => b.Child).OfType<DockPanel>()
-			.SelectMany(p => p.Children.OfType<CompactSlider>()).ToArray();
+		var meters = view.Body.Children.OfType<Border>().Select(b => b.Child).OfType<DockPanel>()
+			.Where(p => p.Children.OfType<CompactSlider>().Any()).ToArray();
+		var sliders = meters.Select(p => p.Children.OfType<CompactSlider>().Single()).ToArray();
+		var amounts = meters.Select(p => p.Children.OfType<TextBlock>().Single()).ToArray();
+		var night = Assert.IsType<Border>(view.Body.Children.OfType<UniformGrid>().First().Children[2]);
+		var nightLabels = Assert.IsType<DockPanel>(night.Child).Children.OfType<StackPanel>().Single();
+		Assert.Equal(TrayCardView.L("前往设置", "Settings"), Assert.IsType<TextBlock>(nightLabels.Children[1]).Text);
+		Click(night);
+		Assert.Equal("ms-settings:nightlight", settings);
 		Assert.Equal([90, 68], sliders.Select(slider => slider.Value));
+		Assert.Equal(["90%", "68%"], amounts.Select(label => label.Text));
+		ui.Update(state, false);
+		Assert.True(view.IsMeasureValid);
+		Assert.All(amounts, label => Assert.True(label.IsMeasureValid));
 		Assert.Equal((-1, -1), (brightness, volume));
 		sliders[1].Value = 70;
 		Assert.Equal((-1, 70), (brightness, volume));
+		Assert.Equal("70%", amounts[1].Text);
+		ui.Update(state, false);
+		Assert.Equal((68, "68%"), (sliders[1].Value, amounts[1].Text));
 		ui.Update(state with { Brightness = new BrightnessSnapshot(false, 0) }, false);
 		Assert.False(sliders[0].IsEnabled);
+		Assert.Equal("—", amounts[0].Text);
+		ui.Update(state, false);
+		Assert.True(sliders[0].IsEnabled);
+		Assert.Equal((90, "90%"), (sliders[0].Value, amounts[0].Text));
 		Assert.Equal((-1, 70), (brightness, volume));
 		ui.Wifi();
 		Click(view.List.Children[0]);

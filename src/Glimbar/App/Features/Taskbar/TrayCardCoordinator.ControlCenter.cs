@@ -27,8 +27,8 @@ internal sealed partial class TrayCardView
 	internal void BuildControlCenter(DispatcherTimer timer, SKRectI slot, DeviceConnectivityCoordinator devices,
 		DisplayBrightnessController brightness, AudioCoordinator audioService, Func<bool> reduceMotion)
 	{
-		bool nightAvailable = NightLightService.IsAvailable(), focusAvailable = FocusAssistController.IsFocusAssistAvailable();
-		bool night = nightAvailable && NightLightService.IsEnabled(), focus = focusAvailable && FocusAssistController.IsFocusAssistEnabled();
+		static bool? ReadFocus() => FocusAssistController.ReadFocusAssistMode() is int mode ? mode > 0 : null;
+		bool? night = null, focus = ReadFocus();
 		void Night()
 		{
 			if (NightLightService.Toggle() is bool n) night = n;
@@ -51,17 +51,11 @@ internal sealed partial class TrayCardView
 		{
 			if (cycle % 5 == 0)
 				brightness.RefreshBrightnessIfDue();
-			if (cycle > 0 && cycle % 20 == 0)
-			{
-				if (focusAvailable)
-					focus = FocusAssistController.IsFocusAssistEnabled();
-				nightAvailable = NightLightService.IsAvailable();
-				night = nightAvailable && NightLightService.IsEnabled();
-			}
-
+			bool refresh = cycle > 0 && cycle % 20 == 0;
+			if (refresh) focus = ReadFocus();
+			night = NightLightService.ReadCardState(night, refresh || cycle == 0);
 			ui.Update(new CenterState(devices.WifiAvailable ? devices.WifiOn : null,
-				devices.BluetoothAvailable ? devices.BluetoothOn : null, nightAvailable ? night : null,
-				focusAvailable ? focus : null, brightness.Snapshot, audioService.VolumeSnapshot),
+				devices.BluetoothAvailable ? devices.BluetoothOn : null, night, focus, brightness.Snapshot, audioService.VolumeSnapshot),
 				!reduceMotion() && SystemParameters.ClientAreaAnimation);
 			refreshWifi();
 			cycle++;
@@ -186,6 +180,7 @@ internal sealed partial class TrayCardView
 			};
 			tiles.Children.Add(tile);
 			bool? current = null;
+			bool initialized = false;
 			BindAction(tile, title, () =>
 			{
 				if (current.HasValue) toggle?.Invoke();
@@ -193,6 +188,8 @@ internal sealed partial class TrayCardView
 			});
 			return value =>
 			{
+				if (initialized && current == value) return;
+				initialized = true;
 				current = value;
 				disc.Background = value == true ? Theme.HighlightBrush : Theme.RowHoverBackgroundBrush;
 				((System.Windows.Shapes.Shape)disc.Child).Fill = value == true ? _onAccent : Theme.PrimaryTextBrush;
@@ -219,23 +216,26 @@ internal sealed partial class TrayCardView
 			var slider = MeterSlider(label);
 			slider.Margin = new Thickness(2, 0, 2, 0);
 			line.Children.Add(slider);
-			bool updating = false;
 			slider.ValueChanged += value =>
 			{
-				if (updating) return;
 				amount.Text = value + "%";
 				change?.Invoke(value);
 			};
 			Body.Children.Add(new Border { Child = line, Background = Theme.RowSubtleBackgroundBrush, Padding = new Thickness(5, 5, 8, 5), Margin = new Thickness(0, 3, 0, 3), CornerRadius = new CornerRadius(14) });
+			bool? lastEnabled = null;
 			return (value, enabled) =>
 			{
 				if (slider.IsMouseCaptureWithin) return;
-				updating = true;
-				slider.IsEnabled = enabled;
-				slider.Value = value;
-				slider.Opacity = enabled ? 1 : .4;
-				amount.Text = enabled ? slider.Value + "%" : "—";
-				updating = false;
+				int previous = slider.Value;
+				if (previous != value) slider.SetSnapshotValue(value);
+				if (lastEnabled != enabled)
+				{
+					lastEnabled = enabled;
+					slider.IsEnabled = enabled;
+					slider.Opacity = enabled ? 1 : .4;
+					amount.Text = enabled ? slider.Value + "%" : "—";
+				}
+				else if (enabled && previous != slider.Value) amount.Text = slider.Value + "%";
 			};
 		}
 		var speaker = new TraySpeakerGlyph(_controls, 17, Theme.PrimaryTextBrush, Theme.SecondaryTextBrush);
