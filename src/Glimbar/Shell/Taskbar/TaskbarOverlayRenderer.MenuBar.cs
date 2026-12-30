@@ -76,6 +76,14 @@ public sealed partial class TaskbarOverlayRenderer
 	private const float MenuInputGlyphSpacing = TraySlotWidth;
 
 	internal bool MenuNotificationsEnabled { get; set; } = true;
+	internal string NotificationLabel
+	{
+		get
+		{
+			string label = GlimbarLocalization.Translate("Notifications");
+			return ToastCount > 0 ? $"{label} ({ToastCount})" : label;
+		}
+	}
 	internal bool MenuBluetoothOpen { get; set; }
 	internal bool MenuMaximized { get; set; }
 	internal bool MenuHighContrast { get; set; }
@@ -272,8 +280,7 @@ public sealed partial class TaskbarOverlayRenderer
 		// Keep the group breathing room inside the IME target so crossing it never drops hover.
 		if (inputWidth > 0) inputWidth += Reserve(8f);
 		Right(TaskbarSlotKind.Quick, centerWidth, T("Control Center"));
-		string notifications = T("Notifications");
-		Right(TaskbarSlotKind.Bell, bellWidth, ToastCount > 0 ? $"{notifications} ({ToastCount})" : notifications);
+		Right(TaskbarSlotKind.Bell, bellWidth, NotificationLabel);
 		Right(TaskbarSlotKind.Quick, batteryWidth, T("Battery"), (int)QuickPart.Battery);
 		Right(TaskbarSlotKind.Quick, volumeWidth, T("Sound"), (int)QuickPart.Volume);
 		Right(TaskbarSlotKind.Quick, bluetoothWidth, T("Bluetooth"), action: MenuAction.Bluetooth);

@@ -611,13 +611,15 @@ public sealed class TaskbarPreviewTests
 	}
 
 	[Theory]
-	[InlineData(true, true)]
-	[InlineData(false, false)]
-	public void NotificationCountUsesBellInkAndKeepsTheDigitsLegible(bool light, bool fresh)
+	[InlineData(false, false, true, 1)]
+	[InlineData(true, true, false, 23)]
+	[InlineData(true, true, true, 120)]
+	[InlineData(false, false, false, 120)]
+	public void NotificationCountSitsBesideTheBellOnTheSameCenterLine(bool light, bool fresh, bool quiet, int count)
 	{
 		using var renderer = new TaskbarOverlayRenderer
 		{
-			ToastCount = 120, FreshToast = fresh,
+			ToastCount = count, FreshToast = fresh,
 			Theme = ThemePalette.Resolve(light ? "purewhite" : "pureblack", "lilac")
 		};
 		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
@@ -626,17 +628,19 @@ public sealed class TaskbarPreviewTests
 		using var canvas = new SKCanvas(bitmap);
 		var layout = renderer.BuildArrangement(scene);
 		var slot = Assert.Single(layout.Slots, item => item.Slot.Kind == TaskbarSlotKind.Bell);
+		scene.Quiet = quiet;
 		var bell = SKRect.Create(TaskbarOverlayRenderer.GetSlotOriginX(bitmap.Width, layout, 1) + slot.X, 0, slot.Slot.Width, bitmap.Height);
 		renderer.DrawTaskbar(canvas, 1, bitmap.Width, bitmap.Height, scene, layout, layout.Width, TaskbarPointer.None);
 		var columns = Enumerable.Range((int)bell.Left, (int)bell.Width);
-		Assert.DoesNotContain(columns, x => bitmap.GetPixel(x, 0) != bitmap.GetPixel((int)bell.Left, 0) ||
-			bitmap.GetPixel(x, bitmap.Height - 1) != bitmap.GetPixel((int)bell.Left, bitmap.Height - 1));
-		int x = (int)bell.MidX, y = (int)bell.MidY - 10;
-		var digits = (from i in Enumerable.Range(x - 9, 18) from j in Enumerable.Range(y - 5, 10)
-			select bitmap.GetPixel(i, j)).ToArray();
-		Assert.All(digits, pixel => Assert.InRange(Math.Abs(pixel.Red - pixel.Blue), 0, 10));
-		Assert.Contains(digits, pixel => pixel.Red > 175);
-		Assert.Contains(digits, pixel => pixel.Red < 95);
+		var ink = (from x in columns from y in Enumerable.Range(2, bitmap.Height - 4)
+			let pixel = bitmap.GetPixel(x, y) where light ? pixel.Red < 175 : pixel.Red > 90
+			select (x, y, pixel)).ToArray();
+		Assert.All(ink, p => Assert.InRange(Math.Abs(p.pixel.Red - p.pixel.Blue), 0, 10));
+		Assert.InRange(ink.Min(p => p.y), bell.MidY - 9, bell.MidY - 5);
+		var digits = ink.Where(p => p.x >= bell.Right - 15).ToArray();
+		Assert.NotEmpty(digits);
+		Assert.InRange((digits.Min(p => p.y) + digits.Max(p => p.y) + 1) / 2f, bell.MidY - 1, bell.MidY + 1);
+		Assert.True(digits.Max(p => p.x) < bell.Right - 1);
 	}
 
 	[Fact]

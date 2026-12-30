@@ -509,6 +509,8 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 		{
 			return false;
 		}
+		bar.TaskbarRenderer.ToastCount = Cards?.ToastCount ?? 0;
+		bar.TaskbarRenderer.FreshToast = Cards?.FreshToast ?? false;
 		string? label = null;
 		if (bar.IsPullingPinOffBar()) label = GlimbarLocalization.Translate("Unpin from taskbar");
 		else if (bar.IsDraggingFiles()) label = GlimbarLocalization.Translate("Pin to taskbar");
@@ -519,8 +521,6 @@ internal sealed class TaskbarOverlayCoordinator : IDisposable
 				label = _taskbarTooltips.GetTaskbarSlotTooltip(bar, slot, scene);
 			}
 		}
-		bar.TaskbarRenderer.ToastCount = Cards?.ToastCount ?? 0;
-		bar.TaskbarRenderer.FreshToast = Cards?.FreshToast ?? false;
 		bar.RenderScene(scene, label);
 		if (bar.WasLastFrameSkipped())
 		{

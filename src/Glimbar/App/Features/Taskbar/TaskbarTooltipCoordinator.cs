@@ -54,7 +54,7 @@ internal sealed class TaskbarTooltipCoordinator
 			TaskbarSlotKind.AppsMore => GlimbarLocalization.Translate("More apps"),
 			TaskbarSlotKind.Quick => FormatQuickStatusTooltip(scene.Quick, _power.Snapshot.SecondsRemaining),
 			TaskbarSlotKind.Clock => scene.Now.ToString("D", CultureInfo.CurrentCulture),
-			TaskbarSlotKind.Bell => GlimbarLocalization.Translate("Notifications"),
+			TaskbarSlotKind.Bell => bar.TaskbarRenderer.NotificationLabel,
 			TaskbarSlotKind.Input => _quickSettings.KeyboardLayoutName,
 			TaskbarSlotKind.Desktop => GlimbarLocalization.Translate("Show desktop"),
 			_ => null

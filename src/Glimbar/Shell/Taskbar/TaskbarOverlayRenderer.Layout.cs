@@ -137,7 +137,8 @@ public sealed partial class TaskbarOverlayRenderer
 		slots.Add(new TaskbarSlot(TaskbarSlotKind.Quick, statusWidth));
 		float clockWidth = MeasureClockWidth(scene.Now, scene.ShowClockSeconds);
 		slots.Add(new TaskbarSlot(TaskbarSlotKind.Clock, clockWidth));
-		slots.Add(new TaskbarSlot(TaskbarSlotKind.Bell, 34f));
+		// Reserve room for the quiet-hours bell and 99+ without shifting the clock as the count changes.
+		slots.Add(new TaskbarSlot(TaskbarSlotKind.Bell, 42f));
 		slots.Add(new TaskbarSlot(TaskbarSlotKind.Desktop, 12f));
 	}
 }

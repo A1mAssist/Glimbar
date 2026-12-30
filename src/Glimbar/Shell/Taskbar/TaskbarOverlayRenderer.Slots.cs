@@ -195,29 +195,7 @@ public sealed partial class TaskbarOverlayRenderer
 				DrawInputLanguage(canvas, bounds, input, scale);
 				break;
 			case TaskbarSlotKind.Bell:
-				if (Edge == IslandSide.Top || ToastCount <= 0)
-				{
-					DrawNotificationBell(canvas, bounds, scene.Quiet, scale);
-					break;
-				}
-				string label = ToastCount > 99 ? "99+" : ToastCount.ToString();
-				float width = MathF.Max(14f, MeasureText(label, _badgeFont) + 6f);
-				// The taskbar's fixed-width slot only fits one digit beside the bell.
-				bool stacked = ToastCount > 9;
-				float x = stacked ? bounds.MidX : bounds.Right - width / 2;
-				float y = bounds.MidY - (10f + 8f * (scale - 1f));
-				bounds.Offset(stacked ? 0f : -4f, stacked ? 6f : 2f);
 				DrawNotificationBell(canvas, bounds, scene.Quiet, scale);
-				var box = SKRect.Create(x - width / 2, y - 7f, width, 14f);
-				var ink = PrimaryColor;
-				if (FreshToast) canvas.DrawRoundRect(box, 7f, 7f, Fill(ink));
-				else
-				{
-					PrepareStatusStroke(ink);
-					_strokePaint.StrokeWidth = 1f;
-					canvas.DrawRoundRect(SKRect.Inflate(box, -.5f, -.5f), 6.5f, 6.5f, _strokePaint);
-				}
-				DrawText(canvas, label, x, y + _badgeFont.Size * .36f, _badgeFont, FreshToast ? BadgeSurface : ink);
 				break;
 		}
 	}
@@ -227,6 +205,21 @@ public sealed partial class TaskbarOverlayRenderer
 	private void DrawNotificationBell(SKCanvas canvas, SKRect bounds, bool quiet, float magnification = 1f)
 	{
 		float zoom = MathF.Max(1f, magnification);
+		if (Edge != IslandSide.Top && ToastCount > 0)
+		{
+			// Keep the bell and count on one optical centre, including the wider quiet-hours glyph.
+			string label = ToastCount > 99 ? "99+" : ToastCount.ToString();
+			var font = ToastCount > 99 ? _badgeFont : _primaryFont;
+			font.MeasureText(label, out var ink);
+			const float gap = 3.5f;
+			float size = quiet ? 16f : 14f;
+			zoom = Math.Clamp((bounds.Width - ink.Width - gap - 2f) / size, 1f, zoom);
+			float icon = size * zoom;
+			float left = bounds.MidX + (icon + gap - ink.Width) / 2;
+			DrawText(canvas, label, left - ink.Left, SnapToPixel(bounds.MidY - ink.MidY, _renderScale), font,
+				FreshToast ? PrimaryColor : SecondaryColor, SKTextAlign.Left);
+			bounds.Offset(-(gap + ink.Width) / 2, 0);
+		}
 		if (quiet)
 		{
 			SKPath? quietHours = _quietGlyphPath ??= SegoeFluentGlyphPaths.TryGetQuietHours();
