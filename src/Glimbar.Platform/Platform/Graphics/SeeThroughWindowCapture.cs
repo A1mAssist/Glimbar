@@ -59,6 +59,26 @@ internal sealed class SeeThroughWindowCapture : IDisposable
 	}
 
 	private ulong _lastFingerprint;
+	private readonly WindowCaptureService.WindowCaptureSession?[] _sessions = new WindowCaptureService.WindowCaptureSession?[MaxWindowsPerCapture];
+	private FirstFrame _firstFrame;
+	public bool WaitingForFirstFrame { get; private set; }
+
+	internal struct FirstFrame
+	{
+		private const int MaxRetries = 4;
+		private int _attempts;
+		public bool Retry { get; private set; }
+
+		internal bool CanComposite(int active, int ready)
+		{
+			Retry = ready < active && _attempts < MaxRetries;
+			if (Retry) _attempts++;
+			// An empty buffer is not a black desktop. Never publish it, even after the retry budget.
+			if (Retry || ready == 0) return false;
+			_attempts = MaxRetries;
+			return true;
+		}
+	}
 
 	private readonly uint _currentProcessId = (uint)Environment.ProcessId;
 
@@ -73,6 +93,7 @@ internal sealed class SeeThroughWindowCapture : IDisposable
 	public GlassBackdrop? CaptureGlassBackdrop((int X, int Y, int W, int H) region, float blurSigma, float scale)
 	{
 		long timestamp = Stopwatch.GetTimestamp();
+		WaitingForFirstFrame = false;
 		try
 		{
 			return CaptureRegion(region, blurSigma, scale);
@@ -97,27 +118,46 @@ internal sealed class SeeThroughWindowCapture : IDisposable
 			AllocateCompositeBuffer(width, height, sampleStep);
 		}
 		CollectIntersectingWindows(region);
+		if (_intersectingWindows.Count == 0) return null;
 		uint* compositePixels = (uint*)_compositePixels;
-		new Span<uint>(compositePixels, width * height).Fill(0xFF000000u);
 		lock (WindowCaptureService.CaptureLock)
 		{
-			for (int index = _intersectingWindows.Count - 1; index >= 0; index--)
+			try
 			{
-				var (hwnd, bounds, layered) = _intersectingWindows[index];
-				if (WindowCaptureService.GetLatestWindowTexture(hwnd) is not { } windowFrame)
+				// Start all the producers before polling: the first window can render while the others open.
+				long now = WindowCaptureService.BeginWindowRead();
+				int count = _intersectingWindows.Count;
+				int active = 0, ready = 0;
+				for (int i = count - 1; i >= 0; i--)
 				{
-					continue;
+					_sessions[i] = WindowCaptureService.GetSession(_intersectingWindows[i].Window, now);
+					if (_sessions[i] != null) active++;
 				}
-				bool coversRegion = CompositeWindowAndCheckFullCoverage(windowFrame.Texture, windowFrame.Width,
-					windowFrame.Height, bounds, layered, region, compositePixels);
-				if (layered && coversRegion)
+				for (int i = 0; i < count; i++)
 				{
-					_opaqueLayeredWindows.Add(hwnd);
+					_sessions[i]?.Poll();
+					if (_sessions[i]?.CurrentFrame != null) ready++;
 				}
-				else
+				if (!_firstFrame.CanComposite(active, ready))
 				{
-					_opaqueLayeredWindows.Remove(hwnd);
+					WaitingForFirstFrame = _firstFrame.Retry;
+					return null;
 				}
+
+				new Span<uint>(compositePixels, width * height).Fill(0xFF000000u);
+				for (int index = count - 1; index >= 0; index--)
+				{
+					if (_sessions[index]?.CurrentFrame is not { } windowFrame) continue;
+					var (hwnd, bounds, layered) = _intersectingWindows[index];
+					bool coversRegion = CompositeWindowAndCheckFullCoverage(windowFrame.Texture, windowFrame.Width,
+						windowFrame.Height, bounds, layered, region, compositePixels);
+					if (layered && coversRegion) _opaqueLayeredWindows.Add(hwnd);
+					else _opaqueLayeredWindows.Remove(hwnd);
+				}
+			}
+			finally
+			{
+				Array.Clear(_sessions);
 			}
 		}
 		var frame = new BgraFrame(_compositePixels, width * 4, width, height);
@@ -288,6 +328,7 @@ internal sealed class SeeThroughWindowCapture : IDisposable
 
 	public void ReleaseBuffers()
 	{
+		_firstFrame = default;
 		FreeCompositeBuffer();
 		lock (WindowCaptureService.CaptureLock)
 		{

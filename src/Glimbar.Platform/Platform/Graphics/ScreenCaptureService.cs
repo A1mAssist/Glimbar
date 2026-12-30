@@ -620,6 +620,13 @@ internal sealed class ScreenCaptureService : IDisposable
 				{
 					Interlocked.Decrement(ref _capturesInProgress);
 				}
+				// WGC setup time is not a frame cost. Give its first textures a bounded head start.
+				if (windowCapture?.WaitingForFirstFrame == true)
+				{
+					lastCapture = 0;
+					WaitForCaptureSignalOrTimeoutTicks(SecondsToStopwatchTicks(0.008));
+					continue;
+				}
 				if (screenCopy is null) duplicationFailures = 0;
 				lastCapture = GetTimestamp();
 				if (captureSeconds > 0.0)

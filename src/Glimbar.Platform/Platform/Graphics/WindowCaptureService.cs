@@ -132,11 +132,14 @@ internal static class WindowCaptureService
 			}
 		}
 
-		public (ID3D11Texture2D Texture, int Width, int Height)? GetLatestTexture()
+		public (ID3D11Texture2D Texture, int Width, int Height)? CurrentFrame => _texture is null
+			? null : (_texture, _usableTextureSize.W, _usableTextureSize.H);
+
+		public void Poll()
 		{
 			if (_disposed || _framePool is not { } pool)
 			{
-				return null;
+				return;
 			}
 			Direct3D11CaptureFrame nextFrame = pool.TryGetNextFrame();
 			while (nextFrame is not null)
@@ -144,11 +147,6 @@ internal static class WindowCaptureService
 				OnFrameArrived(pool, nextFrame);
 				nextFrame = pool.TryGetNextFrame();
 			}
-			if (_texture is not null)
-			{
-				return (_texture, _usableTextureSize.W, _usableTextureSize.H);
-			}
-			return null;
 		}
 
 		private void OnFrameArrived(Direct3D11CaptureFramePool pool, Direct3D11CaptureFrame frame)
@@ -488,7 +486,8 @@ internal static class WindowCaptureService
 		_d3dDevice = null;
 	}
 
-	public static (ID3D11Texture2D Texture, int Width, int Height)? GetLatestWindowTexture(nint hwnd)
+	// Check the device and expire sessions once, before borrowing any textures under CaptureLock.
+	internal static long BeginWindowRead()
 	{
 		ID3D11Device? device = _d3dDevice;
 		if (device is not null && device.DeviceRemovedReason.Failure)
@@ -501,10 +500,11 @@ internal static class WindowCaptureService
 		{
 			ExpireSessions(nowTicks);
 		}
-		var session = _sessions.Get(hwnd, nowTicks);
 		_cleanupTimer ??= new Timer(_ => CleanupIdleSessions(), null, CleanupIntervalMs, CleanupIntervalMs);
-		return session?.GetLatestTexture();
+		return nowTicks;
 	}
+
+	internal static WindowCaptureSession? GetSession(nint hwnd, long nowTicks) => _sessions.Get(hwnd, nowTicks);
 
 	private static void CleanupIdleSessions()
 	{

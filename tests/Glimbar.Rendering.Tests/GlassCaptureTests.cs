@@ -12,6 +12,26 @@ namespace Glimbar.Rendering.Tests;
 public sealed class GlassCaptureTests
 {
 	[Fact]
+	public void EmptyWindowPoolsNeverProduceASyntheticBlackFrame()
+	{
+		var first = new SeeThroughWindowCapture.FirstFrame();
+		Assert.False(first.CanComposite(0, 0));
+		Assert.False(first.Retry);
+		Assert.False(first.CanComposite(2, 0));
+		Assert.True(first.Retry);
+		Assert.False(first.CanComposite(2, 1));
+		Assert.True(first.CanComposite(2, 2));
+		Assert.False(first.Retry);
+		Assert.True(first.CanComposite(2, 1));
+		Assert.False(first.Retry);
+
+		first = default;
+		for (int i = 0; i < 10; i++) Assert.False(first.CanComposite(2, 0));
+		Assert.False(first.Retry);
+		Assert.True(first.CanComposite(2, 1));
+	}
+
+	[Fact]
 	public void CaptureWaitsForTheOwnerToFinishConfiguration()
 	{
 		using var read = new ManualResetEventSlim();
