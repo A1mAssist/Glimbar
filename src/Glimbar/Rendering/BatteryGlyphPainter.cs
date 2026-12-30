@@ -11,6 +11,9 @@ internal static class BatteryGlyphPainter
 	private static readonly object GeometryLock = new();
 	internal static readonly SKColor ChargeFill = new(159, 216, 159);
 
+	internal static SKColor StatusInk(int percent, bool powered, bool light, SKColor normal) =>
+		percent is >= 0 and <= 15 && !powered ? light ? new SKColor(160, 57, 0) : new SKColor(255, 159, 10) : normal;
+
 	internal static int CachedGeometryCount
 	{
 		get

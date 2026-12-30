@@ -212,10 +212,12 @@ internal sealed partial class TrayCardView : Grid
 		Height = 1, Background = _menu ? Theme.RowSubtleBackgroundBrush : Theme.RowHoverBackgroundBrush, Margin = new Thickness(7, 6, 7, 5)
 	};
 
-	private DockPanel Heading(GlimbarIcon icon, string title, FrameworkElement? accessory = null)
+	private DockPanel Heading(GlimbarIcon icon, string title, FrameworkElement? accessory = null) =>
+		Heading(Icon(icon, 19, _menu ? Theme.PrimaryTextBrush : Accent), title, accessory);
+
+	private DockPanel Heading(FrameworkElement glyph, string title, FrameworkElement? accessory)
 	{
 		var row = new DockPanel { Margin = new Thickness(9, 2, 8, 6), MinHeight = 28 };
-		var glyph = Icon(icon, 19, _menu ? Theme.PrimaryTextBrush : Accent);
 		glyph.Margin = new Thickness(0, 0, 7, 0);
 		row.Children.Add(glyph);
 		if (accessory != null)

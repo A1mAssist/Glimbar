@@ -144,7 +144,7 @@ public sealed class PowerStatusMonitor : IDisposable
 				powerEvent = PowerEvent.LowBattery;
 				_lowNotified = true;
 			}
-			if (powerEvent == PowerEvent.None && current.Percent == previous.Percent)
+			if (powerEvent == PowerEvent.None && current == previous)
 				return;
 		}
 		try

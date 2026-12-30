@@ -573,6 +573,36 @@ public sealed class MenuBarCardTests
 	});
 
 	[Fact]
+	public void BatteryHeadingFollowsLivePowerWithoutRebuildingTheModeList() => RunSta(() =>
+	{
+		var card = new TrayCardView(ThemePalette.Resolve("black", "blue"), TrayCardKind.Battery, new WindowIconService(), () => { });
+		var update = card.BatteryControls(_ => { });
+		var glyph = Assert.Single(Visuals(card.Body).OfType<Image>());
+		Color Pixel(int x)
+		{
+			var image = Assert.IsAssignableFrom<BitmapSource>(glyph.Source);
+			var pixel = new byte[4];
+			image.CopyPixels(new Int32Rect(x, image.PixelHeight / 2, 1, 1), pixel, 4, 0);
+			return Color.FromArgb(pixel[3], pixel[2], pixel[1], pixel[0]);
+		}
+		update(new(true, 79, true, false), "", "Balanced");
+		var row = card.List.Children[0];
+		Assert.True(Pixel(16).G > Pixel(16).R);
+		Assert.Equal(0, Pixel(43).A);
+		var plugged = glyph.Source;
+		update(new(true, 79, true, true), "", "Balanced");
+		Assert.Same(plugged, glyph.Source);
+		Assert.Contains(Visuals(card.Body).OfType<TextBlock>(), t => t.Text == TrayCardView.L("正在充电", "Charging"));
+		update(new(true, 10, false, false), "", "Balanced");
+		Assert.True(Pixel(13).R > Pixel(13).G);
+		Assert.Equal(0, Pixel(16).A);
+		update(new(true, 0, false, false, PercentKnown: false), "", "Balanced");
+		Assert.Equal(0, Pixel(13).A);
+		Assert.Contains(Visuals(card.Body).OfType<TextBlock>(), t => t.Text == "—");
+		Assert.Same(row, card.List.Children[0]);
+	});
+
+	[Fact]
 	public void NetworkAndPowerHaveTheirOwnActionsAndDoNotWriteBackDuringRefresh() => RunSta(() =>
 	{
 		var palette = ThemePalette.Resolve("black", "lilac");

@@ -237,9 +237,7 @@ public sealed partial class TaskbarOverlayRenderer
 			? new SKPoint(bounds.MidX - (label ? (QuickGeometry.BatteryLabelGap + MeasureText(_batteryLabel, _secondaryFont)) / 2f : 0f), bounds.MidY)
 			: GetQuickIconCenter(bounds, 2);
 		bool powered = status.Charging || status.PluggedIn;
-		SKColor color = percent <= 15 && !powered
-			? Edge == IslandSide.Top && _lightSurface ? new SKColor(160, 57, 0) : new SKColor(255, 159, 10)
-			: StatusColor;
+		SKColor color = BatteryGlyphPainter.StatusInk(percent, powered, Edge == IslandSide.Top && _lightSurface, StatusColor);
 		SKColor backdrop = _lightSurface ? SKColors.White : new SKColor(Theme.Pill.Red, Theme.Pill.Green, Theme.Pill.Blue);
 		BatteryGlyphPainter.Draw(canvas, center, 1f, percent, powered, color, BatteryGlyphPainter.ChargeFill,
 			backdrop, _fillPaint, _strokePaint);
