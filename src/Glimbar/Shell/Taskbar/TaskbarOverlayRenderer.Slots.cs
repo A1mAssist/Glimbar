@@ -202,39 +202,31 @@ public sealed partial class TaskbarOverlayRenderer
 
 	// Windows 11's native ringer and quiet-hours glyphs, pre-extracted from Segoe Fluent
 	// Icons into SegoeFluentGlyphPaths so no DirectWrite call happens at runtime.
-	private void DrawNotificationBell(SKCanvas canvas, SKRect bounds, bool quiet, float magnification = 1f)
+	private void DrawNotificationBell(SKCanvas canvas, SKRect bounds, bool quiet, float magnification)
 	{
+		SKPath? glyph = quiet ? _quietGlyphPath ??= SegoeFluentGlyphPaths.TryGetQuietHours()
+			: _bellGlyphPath ??= SegoeFluentGlyphPaths.TryGetRinger();
+		if (glyph is null) return;
 		float zoom = MathF.Max(1f, magnification);
-		if (Edge != IslandSide.Top && ToastCount > 0)
+		if (Edge == IslandSide.Top || ToastCount <= 0)
 		{
-			// Keep the bell and count on one optical centre, including the wider quiet-hours glyph.
-			string label = ToastCount > 99 ? "99+" : ToastCount.ToString();
-			var font = ToastCount > 99 ? _badgeFont : _primaryFont;
-			font.MeasureText(label, out var ink);
-			const float gap = 3.5f;
-			float size = quiet ? 16f : 14f;
-			zoom = Math.Clamp((bounds.Width - ink.Width - gap - 2f) / size, 1f, zoom);
-			float icon = size * zoom;
-			float left = bounds.MidX + (icon + gap - ink.Width) / 2;
-			DrawText(canvas, label, left - ink.Left, SnapToPixel(bounds.MidY - ink.MidY, _renderScale), font,
-				FreshToast ? PrimaryColor : SecondaryColor, SKTextAlign.Left);
-			bounds.Offset(-(gap + ink.Width) / 2, 0);
-		}
-		if (quiet)
-		{
-			SKPath? quietHours = _quietGlyphPath ??= SegoeFluentGlyphPaths.TryGetQuietHours();
-			if (quietHours is null)
-			{
-				return;
-			}
-			DrawBellGlyph(canvas, quietHours, bounds, 16f * zoom);
+			DrawBellGlyph(canvas, glyph, bounds, (quiet ? 16f : 14f) * zoom, dot: !quiet && FreshToast && ToastCount > 0);
 			return;
 		}
-		SKPath? bell = _bellGlyphPath ??= SegoeFluentGlyphPaths.TryGetRinger();
-		if (bell is not null)
-		{
-			DrawBellGlyph(canvas, bell, bounds, 14f * zoom, dot: Edge == IslandSide.Top && FreshToast && ToastCount > 0);
-		}
+
+		// Centre the pair at rest, then grow upwards like an app icon. Keep the quiet-hours Z visible.
+		string text = new AppBadge(ToastCount, BadgeGlyph.None).Text;
+		float baseSize = quiet ? 16f : 18f;
+		float overlapX = quiet ? 4f : 8f, overlapY = quiet ? 0f : 7f;
+		float available = bounds.Width + overlapX - 2f;
+		float width = MathF.Min(CountBadgeWidth(text), available - baseSize);
+		float size = MathF.Min(baseSize * zoom, available - width);
+		float left = bounds.MidX - (size + width - overlapX) / 2f;
+		float bottom = bounds.MidY + (baseSize + BadgeSize - overlapY) / 2f;
+		var bell = SKRect.Create(left, bottom - size, size, size);
+		var badge = SKRect.Create(bell.Right - overlapX, bell.Top + overlapY - BadgeSize, width, BadgeSize);
+		DrawBellGlyph(canvas, glyph, bell, size);
+		DrawCountBadge(canvas, SnapIconBounds(badge), text, FreshToast ? BadgeForeground : SecondaryColor);
 	}
 
 	private void DrawBellGlyph(SKCanvas canvas, SKPath glyph, SKRect bounds, float size, bool dot = false)

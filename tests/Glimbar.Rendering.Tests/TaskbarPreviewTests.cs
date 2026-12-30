@@ -612,10 +612,11 @@ public sealed class TaskbarPreviewTests
 
 	[Theory]
 	[InlineData(false, false, true, 1)]
+	[InlineData(true, true, false, 8)]
 	[InlineData(true, true, false, 23)]
 	[InlineData(true, true, true, 120)]
 	[InlineData(false, false, false, 120)]
-	public void NotificationCountSitsBesideTheBellOnTheSameCenterLine(bool light, bool fresh, bool quiet, int count)
+	public void NotificationCountUsesASolidAppBadgeOnTheUpperRightOfTheBell(bool light, bool fresh, bool quiet, int count)
 	{
 		using var renderer = new TaskbarOverlayRenderer
 		{
@@ -632,15 +633,17 @@ public sealed class TaskbarPreviewTests
 		var bell = SKRect.Create(TaskbarOverlayRenderer.GetSlotOriginX(bitmap.Width, layout, 1) + slot.X, 0, slot.Slot.Width, bitmap.Height);
 		renderer.DrawTaskbar(canvas, 1, bitmap.Width, bitmap.Height, scene, layout, layout.Width, TaskbarPointer.None);
 		var columns = Enumerable.Range((int)bell.Left, (int)bell.Width);
-		var ink = (from x in columns from y in Enumerable.Range(2, bitmap.Height - 4)
-			let pixel = bitmap.GetPixel(x, y) where light ? pixel.Red < 175 : pixel.Red > 90
-			select (x, y, pixel)).ToArray();
-		Assert.All(ink, p => Assert.InRange(Math.Abs(p.pixel.Red - p.pixel.Blue), 0, 10));
-		Assert.InRange(ink.Min(p => p.y), bell.MidY - 9, bell.MidY - 5);
-		var digits = ink.Where(p => p.x >= bell.Right - 15).ToArray();
-		Assert.NotEmpty(digits);
-		Assert.InRange((digits.Min(p => p.y) + digits.Max(p => p.y) + 1) / 2f, bell.MidY - 1, bell.MidY + 1);
-		Assert.True(digits.Max(p => p.x) < bell.Right - 1);
+		var pixels = (from x in columns from y in Enumerable.Range(2, bitmap.Height - 4)
+			select (x, y, pixel: bitmap.GetPixel(x, y))).ToArray();
+		var surface = light ? new SKColor(249, 249, 249) : new SKColor(43, 42, 51);
+		var badge = pixels.Where(p => p.pixel == surface).ToArray();
+		Assert.NotEmpty(badge);
+		Assert.True(badge.Average(p => p.x) > bell.MidX);
+		Assert.True(badge.Average(p => p.y) < bell.MidY - 4);
+		Assert.True(badge.Max(p => p.x) < bell.Right - 1);
+		var ink = pixels.Where(p => light ? p.pixel.Red < 175 : p.pixel.Red > 90).ToArray();
+		Assert.Contains(ink, p => p.x > bell.MidX && p.y < bell.MidY - 3);
+		Assert.Contains(ink, p => p.x < bell.MidX && p.y > bell.MidY + 7);
 	}
 
 	[Fact]

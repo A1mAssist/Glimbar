@@ -130,22 +130,25 @@ public sealed partial class TaskbarOverlayRenderer
 
 	private void DrawAppBadge(SKCanvas canvas, SKRect icon, AppBadge badge)
 	{
-		SKColor surface = BadgeSurface;
-		SKColor foreground = BadgeForeground;
-		float centerX = icon.Right - BadgeSize / 2f + BadgeOverhang;
-		float centerY = icon.Top + BadgeSize / 2f - BadgeOverhang;
 		if (badge.Count <= 0)
 		{
+			float centerX = icon.Right - BadgeSize / 2f + BadgeOverhang;
+			float centerY = icon.Top + BadgeSize / 2f - BadgeOverhang;
 			const float dotSize = 8.5f;
 			var dot = SKRect.Create(centerX - dotSize / 2f, centerY - dotSize / 2f, dotSize, dotSize);
-			canvas.DrawOval(dot, Fill(surface));
+			canvas.DrawOval(dot, Fill(BadgeSurface));
 			DrawBadgeRing(canvas, dot, dotSize / 2f);
 			return;
 		}
 		string text = badge.Text;
-		float width = MathF.Max(BadgeSize, MeasureText(text, _badgeFont) + 9f);
-		SKRect bounds = GetBadgeBounds(icon, width);
-		canvas.DrawRoundRect(bounds, BadgeSize / 2f, BadgeSize / 2f, Fill(surface));
+		DrawCountBadge(canvas, GetBadgeBounds(icon, CountBadgeWidth(text)), text, BadgeForeground);
+	}
+
+	private float CountBadgeWidth(string text) => MathF.Max(BadgeSize, MeasureText(text, _badgeFont) + 9f);
+
+	private void DrawCountBadge(SKCanvas canvas, SKRect bounds, string text, SKColor foreground)
+	{
+		canvas.DrawRoundRect(bounds, BadgeSize / 2f, BadgeSize / 2f, Fill(BadgeSurface));
 		DrawBadgeRing(canvas, bounds, BadgeSize / 2f);
 		DrawText(canvas, text, bounds.MidX, bounds.MidY + _badgeFont.Size * 0.36f, _badgeFont, foreground);
 	}
