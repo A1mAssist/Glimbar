@@ -31,20 +31,23 @@ internal sealed partial class LaunchpadWindow
 	private void BuildBackdrop(string surface)
 	{
 		var theme = _controls.Theme;
-		var glass = new Border { Background = theme.WindowSurfaceBrush, IsHitTestVisible = false };
+		var glass = new Border { IsHitTestVisible = false };
 		_surface.Children.Add(glass);
 		if (_contrast)
 		{
 			glass.Background = theme.LightSurface ? Brushes.White : Brushes.Black;
 			return;
 		}
+		// Let DWM show the desktop through the tint until the first blurred picture is ready.
+		var tint = theme.GetSurfaceColor() with { A = 170 };
+		glass.Background = new SolidColorBrush(tint);
 		if (theme.LightSurface)
 		{
 			// The backdrop lets more of a dark desktop through. Keep dark labels on a light base.
 			_surface.Background = theme.WindowSurfaceBrush;
 			glass.Opacity = 0.4;
 		}
-		WindowBackdrop.Attach(this, glass, 0, theme.GetSurfaceColor(), isCompact: true);
+		WindowBackdrop.Attach(this, glass, 0, tint, isCompact: true);
 		if (BackdropGlow(theme, surface) is { } glow)
 			_surface.Children.Add(new Border { Background = glow, IsHitTestVisible = false });
 	}

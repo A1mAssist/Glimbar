@@ -433,8 +433,13 @@ public sealed class LaunchpadSurfaceTests
 		var ink = contrast ? (theme.LightSurface ? Brushes.Black : Brushes.White) : theme.PrimaryTextBrush;
 		var accent = contrast ? ink : theme.AccentTextBrush;
 		var background = ((Border)root.Children[0]).Background;
-		var tint = contrast ? (theme.LightSurface ? Colors.White : Colors.Black) : theme.GetSurfaceColor();
-		Assert.Equal(tint, Assert.IsType<SolidColorBrush>(background).Color);
+		var tint = Assert.IsType<SolidColorBrush>(background).Color;
+		if (contrast) Assert.Equal(theme.LightSurface ? Colors.White : Colors.Black, tint);
+		else
+		{
+			Assert.Equal(theme.GetSurfaceColor() with { A = tint.A }, tint);
+			Assert.InRange(tint.A, (byte)148, (byte)220);
+		}
 		var glows = root.Children.OfType<Border>().Select(b => b.Background).OfType<RadialGradientBrush>();
 		if (glow) Assert.Equal(Color.FromRgb(219, 105, 66), Assert.Single(glows).GradientStops[0].Color);
 		else Assert.Empty(glows);

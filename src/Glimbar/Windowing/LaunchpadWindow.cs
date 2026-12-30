@@ -172,6 +172,21 @@ internal sealed partial class LaunchpadWindow : Window
 			Close();
 			return;
 		}
+		var target = new PixelRect(bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+		if (!WindowBackdrop.RefreshRegion(this, target, Reveal)) Reveal();
+		_ = LoadAppsAsync();
+	}
+
+	private void Reveal()
+	{
+		if (_closed || Dismissing) return;
+		var foreground = Win32NativeApi.GetForegroundWindow();
+		if (_previousWindow != 0 && foreground != 0 && foreground != _previousWindow && Win32NativeApi.IsWindowVisible(_previousWindow))
+		{
+			Close();
+			return;
+		}
+		WindowBackdrop.ClearRegion(this);
 		if (_animate)
 		{
 			_surface.BeginAnimation(OpacityProperty, Tween(0, 1, 150));
@@ -188,7 +203,6 @@ internal sealed partial class LaunchpadWindow : Window
 			if (!IsActive) Activate();
 			_search.Focus();
 		}
-		_ = LoadAppsAsync();
 	}
 
 	private static DoubleAnimation Tween(double from, double to, int ms) => new(from, to, TimeSpan.FromMilliseconds(ms))
