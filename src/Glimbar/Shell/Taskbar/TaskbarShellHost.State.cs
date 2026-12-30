@@ -710,29 +710,9 @@ internal sealed partial class TaskbarShellHost
 		}
 		try
 		{
-			FormatConvertedBitmap converted = new FormatConvertedBitmap(source, PixelFormats.Pbgra32, null, 0.0);
-			int pixelWidth = converted.PixelWidth;
-			int pixelHeight = converted.PixelHeight;
-			if (pixelWidth <= 0 || pixelHeight <= 0)
-			{
-				return null;
-			}
-			byte[] pixels = new byte[pixelWidth * pixelHeight * 4];
-			converted.CopyPixels(pixels, pixelWidth * 4, 0);
-			GCHandle pinnedPixels = GCHandle.Alloc(pixels, GCHandleType.Pinned);
-			try
-			{
-				SKImage image = SKImage.FromPixelCopy(new SKImageInfo(pixelWidth, pixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul), pinnedPixels.AddrOfPinnedObject(), pixelWidth * 4);
-				if (image != null)
-				{
-					_bitmapCache.AddOrUpdate(imageSource, image);
-				}
-				return image;
-			}
-			finally
-			{
-				pinnedPixels.Free();
-			}
+			var image = CopyShellBitmap(source);
+			if (image != null) _bitmapCache.AddOrUpdate(imageSource, image);
+			return image;
 		}
 		catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or NotSupportedException
 			or COMException or OverflowException or OutOfMemoryException)
@@ -743,6 +723,18 @@ internal sealed partial class TaskbarShellHost
 			}
 			return null;
 		}
+	}
+
+	internal static SKImage? CopyShellBitmap(BitmapSource source)
+	{
+		if (source.PixelWidth <= 0 || source.PixelHeight <= 0) return null;
+		var converted = source.Format == PixelFormats.Pbgra32
+			? source : new FormatConvertedBitmap(source, PixelFormats.Pbgra32, null, 0.0);
+		using var bitmap = new SKBitmap(converted.PixelWidth, converted.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul);
+		converted.CopyPixels(System.Windows.Int32Rect.Empty, bitmap.GetPixels(), bitmap.ByteCount, bitmap.RowBytes);
+		// SKImage can retain the finished pixels without a second copy or a pinned managed array.
+		bitmap.SetImmutable();
+		return SKImage.FromBitmap(bitmap);
 	}
 
 	private void UpdateSubscriptions()

@@ -4,6 +4,8 @@ using Glimbar.Platform.Interop;
 using Glimbar.Shell.Taskbar;
 using ManagedShell.WindowsTasks;
 using SkiaSharp;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Xunit;
 
@@ -13,6 +15,22 @@ public sealed class TrayIconLiveUpdateTests
 {
 	private const uint IconFlag = 0x2u;
 	private const uint TipFlag = 0x4u;
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void ShellImageOwnsThePremultipliedIconAfterCopy(bool premultiplied)
+	{
+		var format = premultiplied ? PixelFormats.Pbgra32 : PixelFormats.Bgra32;
+		byte[] bytes = [0, 0, premultiplied ? (byte)128 : (byte)255, 128, 250, 3, 1, 255];
+		var source = BitmapSource.Create(1, 2, 96, 96, format, null, bytes, 4);
+		source.Freeze();
+		using var image = TaskbarShellHost.CopyShellBitmap(source);
+		Assert.NotNull(image);
+		using var pixels = image.PeekPixels();
+		Assert.Equal(new SKColor(255, 0, 0, 128), pixels.GetPixelColor(0, 0));
+		Assert.Equal(new SKColor(1, 3, 250), pixels.GetPixelColor(0, 1));
+	}
 
 	[Fact]
 	public async Task StandaloneMenuUsesOnlyTheSuppliedWindowAndNeverInstallsATaskband()
