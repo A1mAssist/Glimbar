@@ -12,6 +12,22 @@ namespace Glimbar.Rendering.Tests;
 
 public sealed class CompactAgentPillTests
 {
+	[Fact]
+	public void ElapsedLabelChangesOnlyOnVisibleBoundariesAndCanRestart()
+	{
+		using var renderer = new IslandRenderer(new IslandMetrics());
+		var painter = new AgentsPainter(renderer);
+		string At(double seconds) => painter.PillTime(TimeSpan.FromSeconds(seconds));
+		Assert.Equal("59s", At(59.99));
+		Assert.Equal("1m", At(60));
+		Assert.Same(At(60), At(119.99));
+		Assert.Equal("59m", At(3599));
+		Assert.Equal("1h 0m", At(3600));
+		Assert.Equal("1h 1m", At(3660));
+		Assert.Equal("0s", At(-1));
+		Assert.Equal("1s", At(1));
+	}
+
 	private static AgentSessionCollection Board(int count, string project = "claw-erp", string status = "Working")
 	{
 		var board = AgentSessionCollection.Empty;

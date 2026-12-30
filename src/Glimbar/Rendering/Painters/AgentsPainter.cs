@@ -92,6 +92,20 @@ internal sealed partial class AgentsPainter(IIslandPaintContext context) : Islan
 	private const float PillTitleLimit = 110f, PillTitleGap = 7f, PillAvatarGap = 8f, PillStatusMinimum = 25f;
 	private const float PillRightInset = 14f, PillTimeGap = 8f, PillDotStep = 9f, PillDotGap = 4f;
 	private const int PillDotLimit = 4;
+	private long _pillTimeBucket = -1;
+	private string _pillTime = "";
+
+	internal string PillTime(TimeSpan elapsed)
+	{
+		long seconds = Math.Max(0, elapsed.Ticks / TimeSpan.TicksPerSecond);
+		long bucket = seconds < 60 ? seconds : seconds / 60 * 60;
+		if (bucket != _pillTimeBucket)
+		{
+			_pillTime = FormatShortDuration(elapsed);
+			_pillTimeBucket = bucket;
+		}
+		return _pillTime;
+	}
 
 	private static string PillTitle(AgentSession lead) =>
 		lead.Project.Length == 0 || lead is { Agent: AgentKind.Codex, Project: "PROJECTLESS_CODEX_TASKS" }
@@ -132,13 +146,15 @@ internal sealed partial class AgentsPainter(IIslandPaintContext context) : Islan
 		SKRect avatar = SKRect.Create(rect.Left + _metrics.AgentPillArtInset, midY - avatarSize / 2f, avatarSize, avatarSize);
 		DrawAgentAvatar(canvas, avatar, lead, false, opacity, false);
 		float contentRight = rect.Right - PillRightInset;
-		string elapsed = FormatShortDuration(panel.Now - lead.Since);
+		string elapsed = PillTime(panel.Now - lead.Since);
 		_textPaint.Color = GetMutedTextColor(153, opacity);
 		DrawText(canvas, elapsed, contentRight, midY + 4f, SKTextAlign.Right, _monoCaptionFont, _textPaint);
 		contentRight -= MeasureTextWidth(_monoCaptionFont, elapsed) + PillTimeGap;
 		int otherActiveCount = 0;
-		foreach (AgentSession session in panel.Ordered)
+		var ordered = panel.Ordered;
+		for (int i = 0; i < ordered.Count; i++)
 		{
+			AgentSession session = ordered[i];
 			if (ShowsPillDot(session, lead) && ++otherActiveCount <= PillDotLimit)
 			{
 				_fillPaint.Color = GetAgentStateColor(session.State, opacity);
