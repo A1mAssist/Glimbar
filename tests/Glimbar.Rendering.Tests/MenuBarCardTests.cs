@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Glimbar.App;
@@ -129,7 +130,7 @@ public sealed class MenuBarCardTests
 			var sound = Assert.IsType<TrayCardView>(TrayCardCoordinator.CreateSoundPreview(theme, .68f, false, outputs));
 			Arrange(sound);
 			Assert.Equal(320, sound.ActualWidth);
-			Assert.Equal(28.8, sound.Plate.CornerRadius.TopLeft, 2);
+			Assert.Equal(28.8, sound.BackdropShape(0, 0, 1).Radius, 2);
 			Assert.Equal(3, sound.List.Children.Count);
 			var slider = Assert.Single(sound.Body.Children.OfType<CompactSlider>());
 			Assert.Equal(68, slider.Value);
@@ -142,7 +143,7 @@ public sealed class MenuBarCardTests
 			Assert.Equal(theme.LightSurface, pixel[0] > 127);
 			sound.SetFrame(100, 82, .4, -4);
 			Arrange(sound);
-			Assert.Equal(14, sound.Plate.CornerRadius.TopLeft);
+			Assert.Equal(14, sound.BackdropShape(0, 0, 1).Radius);
 			Assert.Equal(height, sound.ActualHeight);
 			var opening = Render(sound);
 			opening.CopyPixels(new Int32Rect(200, 64, 1, 1), pixel, 4, 0);
@@ -316,13 +317,35 @@ public sealed class MenuBarCardTests
 	});
 
 	[Fact]
+	public void SpringMovesTheClipAndHitAreaWithoutRearrangingTheHost() => RunSta(() =>
+	{
+		var view = new TrayCardView(ThemePalette.Resolve("black", "blue"), TrayCardKind.Battery, new WindowIconService(), () => { });
+		view.BatteryControls(_ => { })(new(true, 79, true, false), "", "Balanced");
+		var host = new Canvas { Width = 400, Height = 400, Children = { view } };
+		using var source = new HwndSource(new HwndSourceParameters("Card") { WindowStyle = 0, ParentWindow = new IntPtr(-3) });
+		source.RootVisual = host;
+		Arrange(host);
+		view.SetFrame(200, 100, .75, 0, 90, 175);
+		Assert.True(host.IsArrangeValid && view.IsMeasureValid && view.Body.IsArrangeValid);
+		host.UpdateLayout();
+		Assert.NotNull(host.InputHitTest(new Point(155, 200)));
+		Assert.Null(host.InputHitTest(new Point(155, 285)));
+		Assert.Null(host.InputHitTest(new Point(90, 175)));
+		view.SetFrame(140, 80, .5, 0, 195, 195);
+		Assert.True(host.IsArrangeValid && view.IsMeasureValid && view.Body.IsArrangeValid);
+		host.UpdateLayout();
+		Assert.Null(host.InputHitTest(new Point(155, 200)));
+		Assert.NotNull(host.InputHitTest(new Point(275, 210)));
+	});
+
+	[Fact]
 	public void IncomingPageCannotFlashAtFullSizeWhenLayoutRunsAfterTheSpring() => RunSta(() =>
 	{
 		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Network, new WindowIconService(), () => { });
 		view.NetworkControls(false, () => { }, _ => { }, _ => { }, () => { });
 		view.SetFrame(280, 110, 0, 22);
 		Arrange(view);
-		Assert.Equal(110, view.Plate.Height);
+		Assert.Equal(110, view.BackdropShape(0, 0, 1).Bounds.Height);
 		Assert.Equal(0, Assert.IsType<Grid>(view.Body.Parent).Opacity);
 	});
 

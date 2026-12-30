@@ -20,11 +20,12 @@ namespace Glimbar.App.Features.Taskbar;
 // rounded viewport, never stretching text or changing the layout of the controls.
 internal sealed partial class TrayCardView : Grid
 {
-	// A blur effect rasterizes the entire resizing card on every spring frame.
-	// Draw only the soft rim, leaving the native glass and its tint independent.
-	private sealed class MenuShadow : Border
+	// Only this drawing changes size. Resizing WPF borders would relayout the host every frame.
+	internal sealed class MenuPlate(RectangleGeometry clip, bool shadow, Brush background, Brush border) : FrameworkElement
 	{
 		private static readonly Pen[] Rim = [Stroke(18), Stroke(13), Stroke(9), Stroke(6), Stroke(3), Stroke(1)];
+		internal Brush Background { get; } = background;
+		internal Pen Outline { get; } = new(border, 1);
 
 		private static Pen Stroke(byte alpha)
 		{
@@ -35,29 +36,41 @@ internal sealed partial class TrayCardView : Grid
 
 		protected override void OnRender(DrawingContext context)
 		{
-			if (ActualWidth < 1 || ActualHeight < 1) return;
-			var bounds = new Rect(0, 1, ActualWidth, ActualHeight);
-			double radius = CornerRadius.TopLeft;
-			foreach (var pen in Rim)
+			var bounds = clip.Rect;
+			if (bounds.Width < 1 || bounds.Height < 1) return;
+			double radius = clip.RadiusX;
+			if (shadow)
 			{
-				context.DrawRoundedRectangle(null, pen, bounds, radius, radius);
-				bounds.Inflate(2, 2);
-				radius += 2;
+				var rim = bounds;
+				rim.Offset(0, 1);
+				double r = radius;
+				foreach (var pen in Rim)
+				{
+					context.DrawRoundedRectangle(null, pen, rim, r, r);
+					rim.Inflate(2, 2);
+					r += 2;
+				}
 			}
+			// Like Border, leave the translucent rim over the backdrop, not over the tint.
+			bounds.Inflate(-.5, -.5);
+			context.DrawRoundedRectangle(null, Outline, bounds, radius, radius);
+			if (bounds.Width <= 1 || bounds.Height <= 1) return;
+			bounds.Inflate(-.5, -.5);
+			context.DrawRoundedRectangle(Background, null, bounds, radius - .5, radius - .5);
 		}
 	}
 
 	private readonly WindowControlFactory _controls;
 	private readonly Brush _onAccent;
-	private readonly Grid _viewport = new();
+	private readonly Grid _viewport = new() { Background = Brushes.Transparent };
 	private readonly RectangleGeometry _clip = new();
+	private readonly TranslateTransform _position = new();
 	private readonly TranslateTransform _shift = new();
-	private readonly Border _shadow;
 	private bool _springOwnsFrame;
 	private ThemeService Theme => _controls.Theme;
 	private Brush Accent => Theme.AccentTextBrush;
 	private readonly bool _menu;
-	internal readonly Border Plate = new();
+	internal readonly MenuPlate Plate;
 	internal readonly StackPanel Body = new();
 	internal readonly StackPanel List = new();
 	internal readonly ScrollViewer Scroll;
@@ -85,17 +98,12 @@ internal sealed partial class TrayCardView : Grid
 			var rgb = ColorMath.Blend(ThemePalette.ToRgb(palette.Pill), ink, amount);
 			return Color.FromArgb(!menu && palette.Glass ? (byte)235 : (byte)255, rgb.R, rgb.G, rgb.B);
 		}
-		Plate.Background = menu
+		var background = menu
 			? new LinearGradientBrush(Lift(Theme.LightSurface ? 0 : .06), Lift(Theme.LightSurface ? .035 : .025), 90)
 			: new LinearGradientBrush(Lift(Theme.LightSurface ? .01 : .08), Lift(.035), 68);
-		Plate.BorderBrush = Theme.ControlBorderBrush;
-		Plate.BorderThickness = new Thickness(1);
-		_shadow = new MenuShadow
-		{
-			IsHitTestVisible = false,
-			Visibility = menu ? Visibility.Visible : Visibility.Collapsed
-		};
-		Children.Add(new Canvas { Children = { _shadow, Plate } });
+		RenderTransform = _position;
+		Plate = new MenuPlate(_clip, menu, background, Theme.ControlBorderBrush) { IsHitTestVisible = false };
+		Children.Add(Plate);
 		Body.Margin = menu ? new Thickness(15, 14, 15, 14)
 			: compact ? new Thickness(12, 12, 12, 10) : new Thickness(15, 13, 15, 14);
 		Body.RenderTransform = _shift;
@@ -123,30 +131,31 @@ internal sealed partial class TrayCardView : Grid
 		double opacity = enabled ? (Theme.LightSurface ? .68 : .70) + (LiquidGlassShader.NativeTintOpacity - .4f) / 3 : 1;
 		if (Plate.Background.Opacity == opacity) return;
 		Plate.Background.Opacity = opacity;
-		Plate.BorderBrush = enabled
+		Plate.Outline.Brush = enabled
 			? ThemeService.CreateArgbBrush(255, 255, 255, Theme.LightSurface ? (byte)115 : (byte)32)
 			: Theme.ControlBorderBrush;
 	}
 
 	internal GlassBackdropShape BackdropShape(double left, double top, double unit) =>
 		GlassBackdropShape.RoundedRect(SKRect.Create((float)(left * unit), (float)(top * unit),
-			(float)(Plate.Width * unit), (float)(Plate.Height * unit)), (float)(Plate.CornerRadius.TopLeft * unit));
+			(float)(_clip.Rect.Width * unit), (float)(_clip.Rect.Height * unit)), (float)(_clip.RadiusX * unit));
 
 	private void SizePlate(double width, double height)
 	{
-		Plate.Width = _shadow.Width = width;
-		Plate.Height = _shadow.Height = height;
+		if (_clip.Rect.Width == width && _clip.Rect.Height == height) return;
 		_clip.Rect = new Rect(0, 0, width, height);
 		// Keep the same curvature as the island at the spring's current width, even mid-switch.
 		var metrics = IslandMetrics.Default;
 		double radius = _menu ? Math.Min(height / 2, Math.Clamp(width * metrics.ExpandedRadius / metrics.ExpandedWidth, 14, metrics.ExpandedRadius)) : 20;
-		Plate.CornerRadius = _shadow.CornerRadius = new CornerRadius(radius);
 		_clip.RadiusX = _clip.RadiusY = radius;
+		if (Active) Plate.InvalidateVisual();
 	}
 
-	internal void SetFrame(double width, double height, double reveal, double shift)
+	internal void SetFrame(double width, double height, double reveal, double shift, double left = 0, double top = 0)
 	{
 		_springOwnsFrame = true;
+		_position.X = left;
+		_position.Y = top;
 		SizePlate(width, height);
 		_shift.X = shift;
 		_shift.Y = shift == 0 ? -8 * (1 - reveal) : 0;
@@ -158,7 +167,7 @@ internal sealed partial class TrayCardView : Grid
 		Active = false;
 		IsHitTestVisible = false;
 		IsEnabled = false;
-		Plate.Visibility = _shadow.Visibility = Visibility.Hidden;
+		Plate.Visibility = Visibility.Hidden;
 		Released?.Invoke();
 		Released = null;
 	}

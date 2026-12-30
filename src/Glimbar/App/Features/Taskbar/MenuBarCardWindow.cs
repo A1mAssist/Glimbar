@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using Glimbar.Core.Common;
 using Glimbar.Core.Taskbar;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Interop;
@@ -39,7 +40,8 @@ internal sealed class MenuBarCardWindow
 	private readonly nint _previousForeground = Win32NativeApi.GetForegroundWindow();
 	private nint _handle;
 	private float _speed;
-	private long _lastFrame;
+	private long _startedAt;
+	private TimeSpan? _lastRenderTime;
 	private double _lastChecked;
 	private int _buttons = Buttons();
 	private bool _escape = Win32NativeApi.GetAsyncKeyState(27) < 0;
@@ -114,6 +116,7 @@ internal sealed class MenuBarCardWindow
 			}
 			else ReleaseView();
 			View = view;
+			if (_handle == 0) view.SetFrame(0, 0, 0, 0);
 			_surface.Children.Insert(0, view);
 			view.Measure(new Size(view.Width, double.PositiveInfinity));
 			view.SizeChanged += SizeChanged;
@@ -133,9 +136,9 @@ internal sealed class MenuBarCardWindow
 
 	private void EnsureHost(int along, int drop, int width, int height)
 	{
-		// Reserve the depth once so switching pages doesn't resize the HWND each frame.
+		// Fit the destination plus room for the far shadow and spring overshoot, not every possible page.
 		if (Vertical) width = Math.Max(width, (int)Math.Ceiling(352 * _unit));
-		else height = Math.Max(height, (int)Math.Ceiling(580 * _unit));
+		else height += _inset;
 		var (x, y) = Position(_side, _edge, along, _inset + drop, width, height);
 		var target = new Rectangle((int)x, (int)y, width, height);
 		target.Inflate(_inset, _inset);
@@ -260,45 +263,41 @@ internal sealed class MenuBarCardWindow
 		var (x, y) = CurrentPosition();
 		double left = (x - _host.Left) / _unit, top = (y - _host.Top) / _unit;
 		view.IsHitTestVisible = Anchor.HasValue && _motion.Reveal > 0;
-		Canvas.SetLeft(view, left);
-		Canvas.SetTop(view, top);
-		view.SetFrame(_motion.Width, _motion.Height, _motion.Reveal, _motion.Shift);
+		view.SetFrame(_motion.Width, _motion.Height, _motion.Reveal, _motion.Shift, left, top);
 		UpdateBackdrop(view, left, top);
 		if (_outgoing != null)
 		{
 			if (_motion.OutgoingReveal == 0) RemoveOutgoing();
-			else
-			{
-				Canvas.SetLeft(_outgoing, left);
-				Canvas.SetTop(_outgoing, top);
-				_outgoing.SetFrame(_motion.Width, _motion.Height, _motion.OutgoingReveal, _motion.OutgoingShift);
-			}
+			else _outgoing.SetFrame(_motion.Width, _motion.Height, _motion.OutgoingReveal, _motion.OutgoingShift, left, top);
 		}
 		if (_motion.IsSettled)
 		{
 			StopAnimating();
 			if (Anchor == null) _window.Close();
 		}
-		else if (_lastFrame == 0)
+		else if (_startedAt == 0)
 		{
-			_lastFrame = Stopwatch.GetTimestamp();
+			_startedAt = Stopwatch.GetTimestamp();
 			CompositionTarget.Rendering += Render;
 		}
 	}
 
 	private void Render(object? sender, EventArgs args)
 	{
-		long now = Stopwatch.GetTimestamp();
-		_motion.Step((float)Stopwatch.GetElapsedTime(_lastFrame, now).TotalSeconds * _speed);
-		_lastFrame = now;
+		var time = ((RenderingEventArgs)args).RenderingTime;
+		if (_lastRenderTime == time) return;
+		var elapsed = _lastRenderTime is { } last ? time - last : Stopwatch.GetElapsedTime(_startedAt);
+		_lastRenderTime = time;
+		_motion.Step((float)Math.Clamp(elapsed.TotalSeconds, 0, BarReveal.MaxFrameDeltaSeconds) * _speed);
 		Apply();
 	}
 
 	private void StopAnimating()
 	{
-		if (_lastFrame == 0) return;
+		if (_startedAt == 0) return;
 		CompositionTarget.Rendering -= Render;
-		_lastFrame = 0;
+		_startedAt = 0;
+		_lastRenderTime = null;
 	}
 
 	private static int Buttons() => (Win32NativeApi.GetAsyncKeyState(1) < 0 ? 1 : 0) |
