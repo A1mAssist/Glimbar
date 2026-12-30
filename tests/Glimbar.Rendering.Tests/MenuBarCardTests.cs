@@ -260,9 +260,22 @@ public sealed class MenuBarCardTests
 		Assert.Equal([2u], removed);
 		notices.Enqueue(new NotificationItem(5, "New", "New", "Title", "Note", null));
 		var heading = Assert.IsType<DockPanel>(view.Body.Children[0]);
-		RevealAndClick(heading, Assert.Single(heading.Children.OfType<Border>()));
+		var clear = Assert.Single(heading.Children.OfType<Border>());
+		heading.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseLeaveEvent });
+		Assert.True(clear.IsEnabled && clear.IsHitTestVisible);
+		Assert.Equal(1, clear.Opacity);
+		Click(clear);
 		Assert.Equal([2u, 1u], removed);
 		Assert.Equal(5u, Assert.Single(notices.Queue.Snapshot).Item.Id);
+		notices.RemoveNotice(notices.Queue.Snapshot[0]);
+		notices.ApplyWindowsFeed([], 2, mirror: false);
+		view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+		Assert.Equal(Visibility.Visible, clear.Visibility);
+		Assert.False(clear.IsEnabled);
+		Assert.True(clear.Opacity > 0);
+		notices.Enqueue(new NotificationItem(6, "Next", "Next", "Title", "Note", null));
+		view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+		Assert.True(clear.IsEnabled);
 		view.Release();
 	});
 

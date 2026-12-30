@@ -320,7 +320,7 @@ internal sealed partial class TrayCardView : Grid
 		return slider;
 	}
 
-	private Border Tap(string text, Action act, bool selected = false)
+	private Border Tap(string text, Action act, bool selected = false, Brush? background = null)
 	{
 		var t = Label(text, 13, true);
 		t.HorizontalAlignment = HorizontalAlignment.Center;
@@ -331,7 +331,7 @@ internal sealed partial class TrayCardView : Grid
 			MinWidth = 30,
 			Padding = new Thickness(2),
 			Margin = new Thickness(1),
-			Background = selected ? Theme.RowSelectedBackgroundBrush : Brushes.Transparent
+			Background = selected ? Theme.RowSelectedBackgroundBrush : background ?? Brushes.Transparent
 		};
 		BindAction(b, text, act);
 		return b;

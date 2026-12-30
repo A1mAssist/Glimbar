@@ -184,10 +184,8 @@ internal sealed partial class TrayCardView
 		{
 			foreach (var entry in local) notices.RemoveNotice(entry);
 			Remove(windows);
-		});
-		var header = Heading(GlimbarIcon.Bell, L("通知中心", "Notifications"), clear);
-		header.Background = Brushes.Transparent;
-		RevealDismissal(header, clear);
+		}, background: Theme.RowSubtleBackgroundBrush);
+		Heading(GlimbarIcon.Bell, L("通知中心", "Notifications"), clear);
 		Body.Children.Add(error);
 		Body.Children.Add(list);
 
@@ -196,7 +194,8 @@ internal sealed partial class TrayCardView
 			// Clear only the displayed rows, not a later snapshot containing new arrivals.
 			windows = [.. notices.WindowsNotificationRecords.OrderByDescending(item => item.CreationTimeUtcTicks)];
 			local = [.. notices.Queue.Snapshot.Where(n => n.Item.Source != NotificationSourceKind.System).OrderByDescending(n => n.At)];
-			clear.Visibility = windows.Length + local.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+			clear.IsEnabled = windows.Length + local.Length > 0;
+			clear.Opacity = clear.IsEnabled ? 1 : .5;
 			if (windows.Length == 0) error.Visibility = Visibility.Collapsed;
 			var rows = new List<NotificationRow>(windows.Length + local.Length + 1);
 			bool hideBody = notices.WindowsNotificationHideBody;
