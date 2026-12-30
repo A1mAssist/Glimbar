@@ -273,7 +273,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 			_ => L("通知中心", "Notifications")
 		};
 		var view = new TrayCardView(theme, kind, _icons, CloseMenuBarCard);
-		var glide = AttachScrolling(view, kind switch { TrayCardKind.Calendar => 48, TrayCardKind.Notifications => 64, _ => 38 });
+		var stopScrolling = AttachScrolling(view, kind switch { TrayCardKind.Calendar => 48, TrayCardKind.Notifications => 64, _ => 38 }, reduceMotion);
 		var timer = new DispatcherTimer
 		{
 			Interval = TimeSpan.FromSeconds(kind switch { TrayCardKind.Calendar => 30, TrayCardKind.Sound => .2, _ => .25 })
@@ -289,7 +289,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 						if (NotificationsEnabled && _menu is { Anchor: { } clock } menu && menu.View == view)
 							ShowPage(menu, clock, TrayCardKind.Notifications, theme, animationSpeed);
 					}
-					view.BuildCalendar(DateTime.Today, day => Task.Run(() => ReadAgenda(day)), timer, glide,
+					view.BuildCalendar(DateTime.Today, day => Task.Run(() => ReadAgenda(day)), timer, stopScrolling,
 						NotificationsEnabled ? OpenNotifications : null);
 					break;
 				case TrayCardKind.Input: view.BuildInput(overlays); break;

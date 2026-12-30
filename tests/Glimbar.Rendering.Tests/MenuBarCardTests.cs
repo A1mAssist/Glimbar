@@ -378,6 +378,44 @@ public sealed class MenuBarCardTests
 	});
 
 	[Fact]
+	public void CardWheelAccumulatesDeltasAndStopsOnPageChangeAndRelease() => RunSta(() =>
+	{
+		var view = new TrayCardView(ThemePalette.Resolve("black", "blue"), TrayCardKind.Calendar, new WindowIconService(), () => { });
+		bool snap = false;
+		var stop = TrayCardCoordinator.AttachScrolling(view, 64, () => snap);
+		view.Body.Children.Add(view.Scroll);
+		view.List.Children.Add(new Border { Height = 1200 });
+		using var source = new HwndSource(new HwndSourceParameters("Card scroll") { WindowStyle = 0, ParentWindow = new IntPtr(-3) });
+		source.RootVisual = new Canvas { Width = 400, Height = 400, Children = { view } };
+		Arrange((Canvas)source.RootVisual);
+		void Wheel(int delta) => view.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, delta)
+			{ RoutedEvent = UIElement.PreviewMouseWheelEvent });
+		void Pump() => view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+		if (SystemParameters.ClientAreaAnimation)
+		{
+			Wheel(-120);
+			Wheel(-60);
+			Assert.True(SpinWait.SpinUntil(() => { Pump(); return Math.Abs(view.Scroll.VerticalOffset - 96) <= .5; }, TimeSpan.FromSeconds(3)));
+			Wheel(-120);
+			stop();
+			Pump();
+			Assert.InRange(view.Scroll.VerticalOffset, 95.5, 96.5);
+		}
+		snap = true;
+		Wheel(1200);
+		Pump();
+		Assert.Equal(0, view.Scroll.VerticalOffset);
+		Wheel(-120);
+		Pump();
+		Assert.InRange(view.Scroll.VerticalOffset, 63.5, 64.5);
+		snap = false;
+		if (SystemParameters.ClientAreaAnimation) Wheel(-120);
+		view.Release();
+		Pump();
+		Assert.InRange(view.Scroll.VerticalOffset, 63.5, 64.5);
+	});
+
+	[Fact]
 	public void SpringMovesTheClipAndHitAreaWithoutRearrangingTheHost() => RunSta(() =>
 	{
 		var view = new TrayCardView(ThemePalette.Resolve("black", "blue"), TrayCardKind.Battery, new WindowIconService(), () => { });

@@ -58,14 +58,14 @@ internal sealed partial class TrayCardCoordinator
 internal sealed partial class TrayCardView
 {
 	internal void BuildCalendar(DateTime today, Func<DateTime, Task<IReadOnlyList<string>>> read, DispatcherTimer? timer = null,
-		DispatcherTimer? glide = null, Action? notifications = null)
+		Action? stopScrolling = null, Action? notifications = null)
 	{
 		bool chinese = Chinese;
 		DateTime selected = today;
 		int generation = 0;
 		void Calendar(DateTime day)
 		{
-			glide?.Stop();
+			stopScrolling?.Invoke();
 			selected = day;
 			Body.Children.Clear();
 			List.Children.Clear();
