@@ -149,35 +149,41 @@ internal sealed partial class IslandWindow
 			_glassCapture?.SetPaused(true);
 			return;
 		}
+		if (_glassCapture == null && (Overlay.Handle == 0 || now < _glassCaptureRetryAtMs)) return;
+		double targetFps = PerformanceBudget.ClampFrameInterval(_glassCaptureTargetFps, crop,
+			_glassCaptureProfile, _glassCaptureOnBattery, PanelController.Mode == IslandMode.Slim);
+		(int, int, int, int)? bounds = crop ? GetBackdropCrop() : null;
 		if (_glassCapture == null)
 		{
-			if (Overlay.Handle == 0 || now < _glassCaptureRetryAtMs)
-				return;
 			try
 			{
 				_glassCapture = new ScreenCaptureService(_leftPx, _topPx, _widthPx, _heightPx)
 				{
 					UseVolumeBasedBlur = true,
-					FreezeBackdrop = _freezeBackdrop
+					FreezeBackdrop = _freezeBackdrop,
+					TargetFps = targetFps
 				};
 				_glassCapture.BackdropChanged += RequestFrame;
+				_glassCapture.SetCrop(bounds);
+				_glassCapture.EnsureStarted();
 				_glassCaptureFailures = 0;
 				NeedsRedraw = true;
 			}
 			catch (Exception error)
 			{
+				_glassCapture?.Dispose();
+				_glassCapture = null;
 				_glassCaptureFailures++;
 				int retryDelayMs = Math.Min(30_000, 1000 << Math.Min(_glassCaptureFailures - 1, 5));
 				_glassCaptureRetryAtMs = now + retryDelayMs;
 				if (_glassCaptureFailures == 1 || _glassCaptureFailures % 5 == 0)
 					AppLogger.Log($"Liquid Glass could not start ({_glassCaptureFailures} tries), trying again in {retryDelayMs / 1000} s: {error.Message}");
-				return;
 			}
+			return;
 		}
 
-		_glassCapture.TargetFps = PerformanceBudget.ClampFrameInterval(_glassCaptureTargetFps, crop,
-			_glassCaptureProfile, _glassCaptureOnBattery, PanelController.Mode == IslandMode.Slim);
-		_glassCapture.SetCrop(crop ? GetBackdropCrop() : null);
+		_glassCapture.TargetFps = targetFps;
+		_glassCapture.SetCrop(bounds);
 		_glassCapture.SetPaused(false);
 	}
 

@@ -691,6 +691,7 @@ internal sealed class TaskbarPreviewController : IDisposable
 		{
 			_screenCapture.UseVolumeBasedBlur = !CardRenderer.Theme.Acrylic;
 			_screenCapture.TargetFps = _captureIntervalSeconds;
+			_screenCapture.EnsureStarted();
 		}
 	}
 

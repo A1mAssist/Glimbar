@@ -12,6 +12,16 @@ namespace Glimbar.Rendering.Tests;
 public sealed class GlassCaptureTests
 {
 	[Fact]
+	public void CaptureWaitsForTheOwnerToFinishConfiguration()
+	{
+		using var read = new ManualResetEventSlim();
+		using var capture = new ScreenCaptureService(() => { read.Set(); return default; });
+		Assert.False(read.Wait(50));
+		capture.EnsureStarted();
+		Assert.True(read.Wait(TimeSpan.FromSeconds(2)));
+	}
+
+	[Fact]
 	public void EachIslandWidensBeforeExpansionAndCropsAfterItSettles()
 	{
 		long deadline = 0;

@@ -23,7 +23,7 @@ internal sealed class ScreenCaptureService : IDisposable
 {
 	public const float DefaultBlurSigma = 2.2f;
 
-	private readonly Thread _captureThread;
+	private Thread? _captureThread;
 
 	private volatile bool _running = true;
 
@@ -249,13 +249,20 @@ internal sealed class ScreenCaptureService : IDisposable
 	{
 		_captureBounds = bounds;
 		_regionSource = regionSource;
-		_captureThread = new Thread(RunCaptureLoop)
+	}
+
+	// Start on the owning thread, after the initial crop, blur and frame callback are ready.
+	public void EnsureStarted()
+	{
+		if (_captureThread != null || !_running) return;
+		var thread = new Thread(RunCaptureLoop)
 		{
 			IsBackground = true,
 			Name = "Glimbar glass backdrop",
 			Priority = ThreadPriority.BelowNormal
 		};
-		_captureThread.Start();
+		thread.Start();
+		_captureThread = thread;
 	}
 
 	public void SetBounds(int x, int y, int width, int height)
@@ -868,7 +875,7 @@ internal sealed class ScreenCaptureService : IDisposable
 	{
 		_running = false;
 		_captureSignal.Set();
-		if (_captureThread.Join(1500))
+		if (_captureThread == null || _captureThread.Join(1500))
 		{
 			_captureSignal.Dispose();
 		}

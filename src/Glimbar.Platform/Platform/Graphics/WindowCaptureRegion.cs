@@ -167,6 +167,7 @@ internal sealed class WindowCaptureRegion : IDisposable
 				CaptureExclusionState.SetWindowExclusion(targetHwnd, shouldExclude);
 				_excluded = shouldExclude;
 			}
+			activeCapture.EnsureStarted();
 		}
 	}
 

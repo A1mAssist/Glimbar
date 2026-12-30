@@ -171,6 +171,7 @@ internal sealed partial class TaskbarOverlayController
 			_backdropCapture.UseVolumeBasedBlur = !_taskbarRenderer.Theme.Acrylic;
 			_backdropCapture.SetCrop(GetBackdropCrop());
 			_backdropCapture.TargetFps = PerformanceBudget.ClampFrameInterval(targetFps, IsCaptureIdle(), motionProfile, onBattery);
+			_backdropCapture.EnsureStarted();
 		}
 	}
 
