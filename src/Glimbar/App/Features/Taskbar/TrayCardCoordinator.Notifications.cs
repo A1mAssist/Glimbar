@@ -39,7 +39,9 @@ internal sealed partial class TrayCardView
 		{
 			VirtualizingPanel.SetVirtualizationMode(this, VirtualizationMode.Recycling);
 			VirtualizingPanel.SetScrollUnit(this, ScrollUnit.Pixel);
-			VirtualizingPanel.SetCacheLength(this, new VirtualizationCacheLength(.5));
+			// A page-based cache keeps recycling the boundary row as variable-height notices scroll.
+			VirtualizingPanel.SetCacheLengthUnit(this, VirtualizationCacheLengthUnit.Pixel);
+			VirtualizingPanel.SetCacheLength(this, new VirtualizationCacheLength(150));
 			ItemsPanel = new ItemsPanelTemplate(new FrameworkElementFactory(typeof(VirtualizingStackPanel)));
 			var scroll = new FrameworkElementFactory(typeof(ScrollViewer), "PART_ScrollViewer");
 			scroll.AppendChild(new FrameworkElementFactory(typeof(ItemsPresenter)));

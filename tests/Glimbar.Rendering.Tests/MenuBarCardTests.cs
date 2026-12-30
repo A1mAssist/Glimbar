@@ -317,7 +317,8 @@ public sealed class MenuBarCardTests
 		using var hud = new HudCoordinator(store, clock, _ => { });
 		var feed = new SystemNotificationFeed(_ => Task.FromResult(new SystemNotificationRead(SystemNotificationAccessStatus.Allowed, [])));
 		using var notices = new NotificationCoordinator(store, clock, 1, 2, [], hud, feed);
-		var records = Enumerable.Range(1, 250).Select(i => new SystemNotificationRecord((uint)i, i, "test/History", $"App {i}", "Title", "Body")).ToArray();
+		var records = Enumerable.Range(1, 250).Select(i => new SystemNotificationRecord((uint)i, i, "test/History", $"App {i}", "Title",
+			i % 3 == 0 ? "🎄 First line\nSecond line" : "Body")).ToArray();
 		notices.ApplyWindowsFeed(records, 1, mirror: false);
 		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Notifications, new WindowIconService(), () => { });
 		view.BuildNotifications(notices);
@@ -331,8 +332,15 @@ public sealed class MenuBarCardTests
 		}
 		Assert.InRange(Rows().Length, 1, 30);
 		Assert.True(view.Scroll.ScrollableHeight > 1000);
-		view.Scroll.ScrollToVerticalOffset(600);
-		SettleLayout();
+		var seen = new HashSet<Border>();
+		for (int offset = 12; offset <= 600; offset += 12)
+		{
+			view.Scroll.ScrollToVerticalOffset(offset);
+			SettleLayout();
+			seen.UnionWith(Rows());
+		}
+		// Moving through a handful of rows should not recreate one on every frame.
+		Assert.InRange(seen.Count, 5, 20);
 		Assert.InRange(view.Scroll.VerticalOffset, 599, 601);
 		var before = Rows();
 		Assert.DoesNotContain(before, row => AutomationProperties.GetName(row).StartsWith("App 250 ", StringComparison.Ordinal));
