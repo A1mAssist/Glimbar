@@ -32,6 +32,7 @@ internal sealed partial class TrayCardView
 	private sealed class NotificationList : ItemsControl
 	{
 		private ObservableCollection<NotificationRow>? _rows;
+		private readonly Dictionary<NotificationRow, FrameworkElement> _detached = new(ReferenceEqualityComparer.Instance);
 		internal ScrollViewer Scroll { get; }
 		internal Func<NotificationRow, FrameworkElement>? CreateRow { get; set; }
 
@@ -39,7 +40,7 @@ internal sealed partial class TrayCardView
 		{
 			VirtualizingPanel.SetVirtualizationMode(this, VirtualizationMode.Recycling);
 			VirtualizingPanel.SetScrollUnit(this, ScrollUnit.Pixel);
-			// A page-based cache keeps recycling the boundary row as variable-height notices scroll.
+			// Preload about half a viewport on either side, independent of each row's height.
 			VirtualizingPanel.SetCacheLengthUnit(this, VirtualizationCacheLengthUnit.Pixel);
 			VirtualizingPanel.SetCacheLength(this, new VirtualizationCacheLength(150));
 			ItemsPanel = new ItemsPanelTemplate(new FrameworkElementFactory(typeof(VirtualizingStackPanel)));
@@ -52,11 +53,24 @@ internal sealed partial class TrayCardView
 			Scroll.Focusable = false;
 		}
 
-		protected override void PrepareContainerForItemOverride(DependencyObject element, object item) =>
-			((ContentPresenter)element).Content = CreateRow!((NotificationRow)item);
+		protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
+		{
+			var row = (NotificationRow)item;
+			((ContentPresenter)element).Content = _detached.Remove(row, out var content) && VisualTreeHelper.GetParent(content) == null
+				? content : CreateRow!(row);
+		}
 
-		protected override void ClearContainerForItemOverride(DependencyObject element, object item) =>
-			((ContentPresenter)element).Content = null;
+		protected override void ClearContainerForItemOverride(DependencyObject element, object item)
+		{
+			// WPF recycles the presenter, not its content. Keep a small window for reversals and cache-boundary churn.
+			var presenter = (ContentPresenter)element;
+			if (presenter.Content is FrameworkElement content && item is NotificationRow row)
+			{
+				if (_detached.Count >= 16) _detached.Clear();
+				_detached[row] = content;
+			}
+			presenter.Content = null;
+		}
 
 		internal void Update(List<NotificationRow> rows)
 		{
@@ -77,6 +91,7 @@ internal sealed partial class TrayCardView
 				else _rows.Insert(i, row);
 			}
 			while (_rows.Count > rows.Count) _rows.RemoveAt(_rows.Count - 1);
+			_detached.Clear();
 		}
 	}
 

@@ -332,6 +332,7 @@ public sealed class MenuBarCardTests
 		}
 		Assert.InRange(Rows().Length, 1, 30);
 		Assert.True(view.Scroll.ScrollableHeight > 1000);
+		var first = Assert.Single(Rows(), row => AutomationProperties.GetName(row).StartsWith("App 250 ", StringComparison.Ordinal));
 		var seen = new HashSet<Border>();
 		for (int offset = 12; offset <= 600; offset += 12)
 		{
@@ -344,8 +345,14 @@ public sealed class MenuBarCardTests
 		Assert.InRange(view.Scroll.VerticalOffset, 599, 601);
 		var before = Rows();
 		Assert.DoesNotContain(before, row => AutomationProperties.GetName(row).StartsWith("App 250 ", StringComparison.Ordinal));
+		view.Scroll.ScrollToTop();
+		SettleLayout();
+		Assert.Contains(first, Rows());
+		view.Scroll.ScrollToVerticalOffset(600);
+		SettleLayout();
+		before = Rows();
 		// Editing an offscreen toast must not rebuild visible rows or move the viewport.
-		records[0] = records[0] with { Body = "Edited" };
+		records[^1] = records[^1] with { Body = "Edited" };
 		notices.ApplyWindowsFeed(records, 2, mirror: false);
 		SettleLayout();
 		var after = Rows();
@@ -358,6 +365,8 @@ public sealed class MenuBarCardTests
 		Assert.Contains(Rows(), row => after.Contains(row));
 		view.Scroll.ScrollToTop();
 		SettleLayout();
+		Assert.DoesNotContain(first, Rows());
+		Assert.Contains(Visuals(view.Scroll).OfType<TextBlock>(), label => label.Text == "Title\nEdited");
 		var newest = Assert.Single(Rows(), row => AutomationProperties.GetName(row).StartsWith("App 251 ", StringComparison.Ordinal));
 		var icon = Assert.Single(Visuals(newest).OfType<Image>());
 		Assert.True(SpinWait.SpinUntil(() =>
