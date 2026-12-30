@@ -674,6 +674,13 @@ public sealed class TaskbarPreviewTests
 		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []),
 			new AppSettings { MacMenuBar = true }, DateTime.Now);
 		var bell = Assert.Single(renderer.BuildMenuBar(scene, 1440, 48, default).Items, i => i.Slot.Kind == TaskbarSlotKind.Bell);
+		renderer.MenuBellOpen = true;
+		renderer.ToastCount = 0;
+		Assert.Equal(bell.Bounds, renderer.BuildMenuBar(scene, 1440, 48, default).FindOpener(bell));
+		renderer.MenuBellOpen = false;
+		Assert.Null(renderer.BuildMenuBar(scene, 1440, 48, default).FindOpener(bell));
+		renderer.ToastCount = 3;
+		renderer.MenuBellOpen = true;
 		renderer.MenuNotificationsEnabled = false;
 		Assert.Null(renderer.BuildMenuBar(scene, 1440, 48, default).FindOpener(bell));
 	}

@@ -72,8 +72,6 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 			return;
 		}
 
-		if (_trayCard != null && _cardKind == TrayCardKind.Notifications)
-			return;
 		SetBell(notices.WindowsNotificationCount, notices.WindowsNotificationNewestTicks);
 	}
 

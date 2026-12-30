@@ -85,6 +85,7 @@ public sealed partial class TaskbarOverlayRenderer
 		}
 	}
 	internal bool MenuBluetoothOpen { get; set; }
+	internal bool MenuBellOpen { get; set; }
 	internal bool MenuMaximized { get; set; }
 	internal bool MenuHighContrast { get; set; }
 	internal bool MenuUsesWallpaper => Theme.Name is ThemePalette.DefaultSurfaceKey or "pureblack";
@@ -260,7 +261,7 @@ public sealed partial class TaskbarOverlayRenderer
 		}
 		float bluetoothWidth = MenuSettings?.MenuBarShowBluetooth != false && scene.Quick.BluetoothOn is bool on && (on || MenuBluetoothOpen)
 			? Reserve(24f) : 0f;
-		float bellWidth = MenuNotificationsEnabled && MenuSettings?.MenuBarShowNotifications != false && (ToastCount > 0 || scene.Quiet)
+		float bellWidth = MenuNotificationsEnabled && MenuSettings?.MenuBarShowNotifications != false && (ToastCount > 0 || scene.Quiet || MenuBellOpen)
 			? Reserve(TraySlotWidth) : 0f;
 		if (clockWidth > 0)
 		{

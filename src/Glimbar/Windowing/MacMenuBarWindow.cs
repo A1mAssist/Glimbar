@@ -182,18 +182,25 @@ internal sealed class MacMenuBarWindow : Window
 		SKRect exclusion = island is { } bounds ? new((bounds.Left - strip.Left) / _scale, (bounds.Top - strip.Top) / _scale,
 			(bounds.Right - strip.Left) / _scale, (bounds.Bottom - strip.Top) / _scale) : default;
 		bool trayChanged = false;
-		// Turning off Bluetooth shouldn't take away the switch underneath the pointer.
-		bool bluetoothOpen = false;
-		if (scene.Quick.BluetoothOn == false && cardAnchor is { } active && _layout != null)
+		// Keep the opener while switching off Bluetooth or clearing the last notification.
+		bool bluetoothOpen = false, bellOpen = false;
+		if (cardAnchor is { } active && _layout != null)
 			foreach (var item in _layout.Items)
-				if (item.Action == MenuAction.Bluetooth && ToScreen(item.Bounds) == active) bluetoothOpen = true;
+			{
+				if (ToScreen(item.Bounds) != active) continue;
+				bluetoothOpen = item.Action == MenuAction.Bluetooth;
+				bellOpen = item.Slot.Kind == TaskbarSlotKind.Bell;
+				break;
+			}
 		bool settingsChanged = !ReferenceEquals(_renderer.MenuSettings, settings);
 		if (_layout == null || !ReferenceEquals(scene, _scene) || settingsChanged ||
 			_island != exclusion || _renderer.ToastCount != source.ToastCount ||
-			_renderer.MenuNotificationsEnabled != source.MenuNotificationsEnabled || _renderer.MenuBluetoothOpen != bluetoothOpen)
+			_renderer.MenuNotificationsEnabled != source.MenuNotificationsEnabled || _renderer.MenuBluetoothOpen != bluetoothOpen ||
+			_renderer.MenuBellOpen != bellOpen)
 		{
 			_renderer.MenuSettings = settings;
 			_renderer.MenuBluetoothOpen = bluetoothOpen;
+			_renderer.MenuBellOpen = bellOpen;
 			_renderer.MenuNotificationsEnabled = source.MenuNotificationsEnabled;
 			_renderer.ToastCount = source.ToastCount;
 			var next = _renderer.BuildMenuBar(scene, strip.Width / _scale, strip.Height / _scale, exclusion, _drag != null);
