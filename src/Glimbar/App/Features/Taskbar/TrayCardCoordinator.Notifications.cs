@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -13,7 +14,9 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Glimbar.App.Features.Notifications;
 using Glimbar.Core.Notifications;
+using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
+using Glimbar.Rendering;
 using Glimbar.Scene;
 using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
@@ -161,8 +164,57 @@ internal sealed partial class TrayCardView
 		return icon;
 	}
 
-	internal void BuildNotifications(NotificationCoordinator notices)
+	private static string QuietTitle => ShellPanelLauncher.IsWindows11OrLater() ? L("请勿打扰", "Do not disturb") : L("专注助手", "Focus assist");
+	private static string QuietSettings => ShellPanelLauncher.IsWindows11OrLater() ? "ms-settings:notifications" : "ms-settings:quiethours";
+
+	internal Action<bool?, bool> QuietControls(Func<bool, bool> set, Action manage, Action<string> settings)
 	{
+		var toggle = new ToggleSwitch(false, Theme.ToggleTheme) { LayoutTransform = new ScaleTransform(.8, .8) };
+		AutomationProperties.SetName(toggle, QuietTitle);
+		var options = new StackPanel { Orientation = Orientation.Horizontal };
+		var rules = Tap(QuietTitle + L("设置", " settings"), () => settings(QuietSettings));
+		rules.Child = Icon(GlimbarIcon.Settings, 15, Theme.SecondaryTextBrush);
+		rules.ToolTip = L("Windows 通知设置、自动规则和优先级", "Windows notification settings, automatic rules and priority");
+		rules.Margin = new Thickness(0, 1, 7, 1);
+		var status = Label("", 12);
+		bool managed = false, failed = false;
+		var link = Tap("", () => { if (managed) manage(); else settings(QuietSettings); });
+		link.Child = status;
+		status.Foreground = Accent;
+		options.Children.Add(link);
+		options.Children.Add(rules);
+		options.Children.Add(toggle);
+		FooterRow(GlimbarIcon.BellOff, QuietTitle, options);
+		void Update(bool? enabled, bool takeover)
+		{
+			if (toggle.IsOn != (enabled == true) || managed != takeover || !enabled.HasValue) failed = false;
+			managed = takeover;
+			toggle.Visibility = enabled.HasValue ? Visibility.Visible : Visibility.Collapsed;
+			toggle.IsEnabled = !managed && enabled.HasValue;
+			toggle.Opacity = managed ? .55 : 1;
+			toggle.SetChecked(enabled == true, false);
+			string message = managed ? L("由 Glimbar 接管", "Glimbar takeover") :
+				!enabled.HasValue ? L("打开系统设置", "Open Settings") : failed ? L("切换失败，打开设置", "Failed · Settings") : "";
+			status.Text = message;
+			AutomationProperties.SetName(link, message);
+			link.Visibility = message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+		}
+		toggle.Toggled += enabled =>
+		{
+			failed = !set(enabled);
+			if (failed) toggle.SetChecked(!enabled, false);
+			Update(toggle.IsOn, managed);
+		};
+		return Update;
+	}
+
+	internal void BuildNotifications(NotificationCoordinator notices, Action openPreferences, DispatcherTimer? timer = null)
+	{
+		void Manage()
+		{
+			Dismiss();
+			openPreferences();
+		}
 		var list = _notificationList!;
 		SystemNotificationRecord[] windows = [];
 		NoticeEntry[] local = [];
@@ -195,14 +247,34 @@ internal sealed partial class TrayCardView
 					Dismiss();
 					NotificationCoordinator.ActivateNotice(entry);
 				}, () => notices.RemoveNotice(entry));
-			return Label(row.Title, row.IsStatus ? 12 : 13);
+			if (row.IsStatus)
+			{
+				var access = Tap(row.Title, Manage);
+				access.Child = Label(row.Title + "  ›", 12);
+				return access;
+			}
+			var empty = Label(row.Title);
+			empty.TextAlignment = TextAlignment.Center;
+			empty.Margin = new Thickness(0, 8, 0, 8);
+			return empty;
 		};
 		var clear = Tap(GlimbarLocalization.Translate("Clear all"), () =>
 		{
 			foreach (var entry in local) notices.RemoveNotice(entry);
 			Remove(windows);
 		}, background: Theme.RowSubtleBackgroundBrush);
-		Heading(GlimbarIcon.Bell, L("通知中心", "Notifications"), clear);
+		var heading = Heading(GlimbarIcon.Bell, L("通知中心", "Notifications"), clear);
+		string open = L("打开 Windows 通知中心", "Open Windows notification center");
+		var native = Tap(open, () => { Dismiss(); ShellPanelLauncher.OpenNotificationCenter(); });
+		native.Child = Icon(GlimbarIcon.ExternalLink, 15, Theme.SecondaryTextBrush);
+		native.ToolTip = open;
+		DockPanel.SetDock(native, Dock.Right);
+		heading.Children.Insert(heading.Children.Count - 1, native);
+		var quiet = QuietControls(notices.TrySetDoNotDisturb, Manage, Settings);
+		void SyncQuiet() => quiet(notices.WindowsDoNotDisturb, notices.ManagesDoNotDisturb);
+		SyncQuiet();
+		if (timer != null) timer.Tick += (_, _) => SyncQuiet();
+		Body.Children.Add(Separator());
 		Body.Children.Add(error);
 		Body.Children.Add(list);
 
@@ -228,10 +300,10 @@ internal sealed partial class TrayCardView
 			switch (notices.WindowsNotificationAccessStatus)
 			{
 				case SystemNotificationAccessStatus.Denied:
-					rows.Add(new(L("未获 Windows 通知读取权限", "Windows notification access is off"), IsStatus: true));
+					rows.Add(new(L("管理 Windows 通知读取权限", "Manage Windows notification access"), IsStatus: true));
 					break;
 				case SystemNotificationAccessStatus.Unspecified:
-					rows.Add(new(L("尚未允许读取 Windows 通知", "Windows notifications are not allowed yet"), IsStatus: true));
+					rows.Add(new(L("允许 Glimbar 读取 Windows 通知", "Allow Glimbar to read Windows notifications"), IsStatus: true));
 					break;
 				case SystemNotificationAccessStatus.Unavailable:
 					rows.Add(new(L("Windows 通知暂不可用", "Windows notifications unavailable"), IsStatus: true));

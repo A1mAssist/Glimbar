@@ -55,7 +55,7 @@ internal sealed partial class NotificationCoordinator
 	private bool _mirrorHideBody;
 	private string? _takeoverRestoreProfile;
 	private bool _takeoverDesired;
-	private bool _takeoverApplied;
+	private volatile bool _takeoverApplied;
 	private bool _summaryDirty = true;
 	private double _nextFlashWatcherAttemptAt;
 
@@ -71,6 +71,18 @@ internal sealed partial class NotificationCoordinator
 	internal IReadOnlyList<SystemNotificationRecord> WindowsNotificationRecords => Volatile.Read(ref _visibleWindowsRecords);
 
 	internal bool WindowsNotificationHideBody => _settingsStore.Current.WindowsNotificationHideBody || _settingsStore.Current.SceneHideNotificationBody;
+
+	internal bool ManagesDoNotDisturb => _takeoverApplied;
+
+	internal bool? WindowsDoNotDisturb => FocusAssistController.ReadFocusAssistMode() is int mode ? mode > 0 : null;
+
+	internal bool TrySetDoNotDisturb(bool enabled)
+	{
+		// Takeover owns the Windows profile until the original one has been restored.
+		if (_takeoverApplied || WindowsDoNotDisturb is not bool current) return false;
+		return current == enabled || FocusAssistController.TrySetFocusAssistProfile(enabled
+			? FocusAssistController.PriorityOnlyProfile : FocusAssistController.UnrestrictedProfile);
+	}
 
 	internal void AttachTaskbar(Func<IReadOnlyList<TaskWindow>?> windows, Action<TaskbarFlashApp, string?, TaskbarFlashSource?> activateChat)
 	{

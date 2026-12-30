@@ -16,6 +16,7 @@ using Glimbar.Core.Agents.Activity;
 using Glimbar.Core.Notifications;
 using Glimbar.Core.Protocol;
 using Glimbar.Platform.Graphics;
+using Glimbar.Platform.Interop;
 using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
 using Glimbar.Services;
@@ -222,6 +223,63 @@ public sealed class MenuBarCardTests
 	});
 
 	[Fact]
+	public void NotificationQuietSwitchMirrorsWindowsWithoutWritingOnRefreshOrDuringTakeover() => RunSta(() =>
+	{
+		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Notifications, new WindowIconService(), () => { });
+		var writes = new List<bool>();
+		string? uri = null;
+		bool managed = false;
+		var update = view.QuietControls(on => { writes.Add(on); return on; }, () => managed = true, value => uri = value);
+		update(true, false);
+		Arrange(view);
+		var toggle = Assert.Single(Visuals(view).OfType<ToggleSwitch>());
+		Assert.True(toggle.IsOn && toggle.IsEnabled);
+		update(false, false);
+		Assert.False(toggle.IsOn);
+		Assert.Empty(writes);
+		toggle.IsChecked = true;
+		Assert.True(toggle.IsOn);
+		toggle.IsChecked = false;
+		Assert.True(toggle.IsOn); // The profile write was refused.
+		var options = Assert.IsType<StackPanel>(toggle.Parent);
+		Click(Assert.Single(options.Children.OfType<Border>(), b => b.ToolTip != null));
+		Assert.Equal(ShellPanelLauncher.IsWindows11OrLater() ? "ms-settings:notifications" : "ms-settings:quiethours", uri);
+		uri = null;
+		var link = Assert.IsType<Border>(options.Children[0]);
+		Assert.Equal(Visibility.Visible, link.Visibility);
+		update(null, false);
+		Assert.Equal(Visibility.Collapsed, toggle.Visibility);
+		Click(link);
+		Assert.Equal(ShellPanelLauncher.IsWindows11OrLater() ? "ms-settings:notifications" : "ms-settings:quiethours", uri);
+		update(true, true);
+		Assert.True(toggle.IsOn && !toggle.IsEnabled);
+		Click(link);
+		Assert.True(managed);
+		update(false, false);
+		Assert.True(toggle.IsEnabled && !toggle.IsOn);
+		Assert.Equal(Visibility.Collapsed, link.Visibility);
+		Assert.Equal([true, false], writes);
+		view.Release();
+	});
+
+	[Fact]
+	public void NotificationPermissionActionOpensGlimbarPreferencesWithoutClearingAnything() => RunSta(() =>
+	{
+		var clock = new System.Diagnostics.Stopwatch();
+		using var store = new RuntimeSettingsStore(new AppSettings(), () => throw new InvalidOperationException());
+		using var hud = new HudCoordinator(store, clock, _ => { });
+		var feed = new SystemNotificationFeed(_ => Task.FromResult(new SystemNotificationRead(SystemNotificationAccessStatus.Unspecified)));
+		using var notices = new NotificationCoordinator(store, clock, 1, 2, [], hud, feed);
+		bool closed = false, opened = false;
+		var view = new TrayCardView(ThemePalette.Resolve("purewhite", "lilac"), TrayCardKind.Notifications, new WindowIconService(), () => closed = true);
+		view.BuildNotifications(notices, () => opened = closed);
+		Arrange(view);
+		Click(Assert.Single(Visuals(view.Scroll).OfType<Border>(), b => AutomationProperties.GetName(b).Contains("Glimbar")));
+		Assert.True(opened);
+		view.Release();
+	});
+
+	[Fact]
 	public void BellDismissesWindowsAndLocalRowsWithoutOpeningThemOrClearingNewArrivals() => RunSta(() =>
 	{
 		var clock = new System.Diagnostics.Stopwatch();
@@ -238,7 +296,7 @@ public sealed class MenuBarCardTests
 		notices.Enqueue(new NotificationItem(4, "Local", "Local", "Title", "Note", null));
 		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Notifications,
 			new WindowIconService(), () => throw new InvalidOperationException("Opened the row"));
-		view.BuildNotifications(notices);
+		view.BuildNotifications(notices, () => throw new InvalidOperationException());
 		Arrange(view);
 		var rows = Visuals(view.Scroll).OfType<Border>().Where(b => b.Child is StackPanel && AutomationProperties.GetName(b).Contains("  ·  ")).ToArray();
 		Assert.Equal(3, rows.Length);
@@ -260,7 +318,8 @@ public sealed class MenuBarCardTests
 		Assert.Equal([2u], removed);
 		notices.Enqueue(new NotificationItem(5, "New", "New", "Title", "Note", null));
 		var heading = Assert.IsType<DockPanel>(view.Body.Children[0]);
-		var clear = Assert.Single(heading.Children.OfType<Border>());
+		var clear = Assert.Single(heading.Children.OfType<Border>(), b => AutomationProperties.GetName(b) == GlimbarLocalization.Translate("Clear all"));
+		Assert.Contains(heading.Children.OfType<Border>(), b => b.ToolTip != null);
 		heading.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseLeaveEvent });
 		Assert.True(clear.IsEnabled && clear.IsHitTestVisible);
 		Assert.Equal(1, clear.Opacity);
@@ -291,7 +350,7 @@ public sealed class MenuBarCardTests
 		const string body = "👍🏽 👩‍💻 ❤️ ☀\uFE0E 普通文字";
 		notices.Enqueue(new NotificationItem(1, "🎄 Chat", "test", title, body, null));
 		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Notifications, new WindowIconService(), () => { });
-		view.BuildNotifications(notices);
+		view.BuildNotifications(notices, () => { });
 		Arrange(view);
 		Render(view);
 		var labels = Visuals(view.Scroll).OfType<TextBlock>().ToArray();
@@ -321,7 +380,7 @@ public sealed class MenuBarCardTests
 			i % 3 == 0 ? "🎄 First line\nSecond line" : "Body")).ToArray();
 		notices.ApplyWindowsFeed(records, 1, mirror: false);
 		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Notifications, new WindowIconService(), () => { });
-		view.BuildNotifications(notices);
+		view.BuildNotifications(notices, () => { });
 		Arrange(view);
 		Render(view);
 		Border[] Rows() => Visuals(view.Scroll).OfType<Border>().Where(row => row.Child is StackPanel && AutomationProperties.GetName(row).StartsWith("App ", StringComparison.Ordinal)).ToArray();

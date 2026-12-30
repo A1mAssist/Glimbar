@@ -102,10 +102,4 @@ internal static class FocusAssistController
 				Marshal.FinalReleaseComObject(instance);
 		}
 	}
-
-	public static bool? ToggleFocusAssist()
-	{
-		bool enable = !IsFocusAssistEnabled();
-		return TrySetFocusAssistProfile(enable ? PriorityOnlyProfile : UnrestrictedProfile) ? enable : null;
-	}
 }

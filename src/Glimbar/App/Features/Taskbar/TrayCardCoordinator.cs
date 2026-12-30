@@ -35,7 +35,7 @@ internal enum TrayCardKind
 	Desktop
 }
 
-internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator overlays, AudioCoordinator audioService, DeviceConnectivityCoordinator devices, PowerCoordinator power, DisplayBrightnessController brightness, CalendarSubscriptionService calendar, NotificationCoordinator notices, Func<bool> reduceMotion, Func<bool> notificationsEnabled)
+internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator overlays, AudioCoordinator audioService, DeviceConnectivityCoordinator devices, PowerCoordinator power, DisplayBrightnessController brightness, CalendarSubscriptionService calendar, NotificationCoordinator notices, Func<bool> reduceMotion, Func<bool> notificationsEnabled, Action openNotificationSettings)
 {
 	internal int ToastCount => _toastCount;
 	internal bool FreshToast => _freshToast;
@@ -274,7 +274,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 		var stopScrolling = AttachScrolling(view, kind switch { TrayCardKind.Calendar => 48, TrayCardKind.Notifications => 64, _ => 38 }, reduceMotion);
 		var timer = new DispatcherTimer
 		{
-			Interval = TimeSpan.FromSeconds(kind switch { TrayCardKind.Calendar => 30, TrayCardKind.Sound => .2, _ => .25 })
+			Interval = TimeSpan.FromSeconds(kind switch { TrayCardKind.Calendar => 30, TrayCardKind.Notifications => 1, TrayCardKind.Sound => .2, _ => .25 })
 		};
 		view.Released += timer.Stop;
 		try
@@ -295,10 +295,10 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 				case TrayCardKind.Battery: view.BuildBattery(power); break;
 				case TrayCardKind.Bluetooth: view.BuildBluetooth(devices); break;
 				case TrayCardKind.Network: view.BuildNetwork(timer, devices, overlays.NetworkStatusMonitor?.Snapshot.Kind == NetworkKind.Ethernet); break;
-				case TrayCardKind.ControlCenter: view.BuildControlCenter(timer, slot, devices, brightness, audioService, reduceMotion); break;
-				case TrayCardKind.Notifications: view.BuildNotifications(notices); break;
+				case TrayCardKind.ControlCenter: view.BuildControlCenter(timer, slot, devices, brightness, audioService, reduceMotion, notices); break;
+				case TrayCardKind.Notifications: view.BuildNotifications(notices, openNotificationSettings, timer); break;
 			}
-			if (kind is TrayCardKind.Calendar or TrayCardKind.Sound or TrayCardKind.Network or TrayCardKind.ControlCenter) timer.Start();
+			if (kind is TrayCardKind.Calendar or TrayCardKind.Sound or TrayCardKind.Network or TrayCardKind.ControlCenter or TrayCardKind.Notifications) timer.Start();
 			return view;
 		}
 		catch

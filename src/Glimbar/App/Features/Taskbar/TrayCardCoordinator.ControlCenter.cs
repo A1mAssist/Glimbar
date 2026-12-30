@@ -8,6 +8,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Glimbar.App.Features.Connectivity;
+using Glimbar.App.Features.Notifications;
 using Glimbar.Core.Protocol;
 using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
@@ -25,10 +26,9 @@ internal sealed partial class TrayCardView
 		Action Mute, Action<int> SetBrightness, Action<int> SetVolume, Action<WifiNetwork> Network, Action Scan);
 
 	internal void BuildControlCenter(DispatcherTimer timer, SKRectI slot, DeviceConnectivityCoordinator devices,
-		DisplayBrightnessController brightness, AudioCoordinator audioService, Func<bool> reduceMotion)
+		DisplayBrightnessController brightness, AudioCoordinator audioService, Func<bool> reduceMotion, NotificationCoordinator notices)
 	{
-		static bool? ReadFocus() => FocusAssistController.ReadFocusAssistMode() is int mode ? mode > 0 : null;
-		bool? night = null, focus = ReadFocus();
+		bool? night = null, focus = null;
 		void Night()
 		{
 			if (NightLightService.Toggle() is bool n) night = n;
@@ -36,8 +36,8 @@ internal sealed partial class TrayCardView
 		}
 		void FocusMode()
 		{
-			if (FocusAssistController.ToggleFocusAssist() is bool f) focus = f;
-			else Settings("ms-settings:quiethours");
+			if (focus is bool current && notices.TrySetDoNotDisturb(!current)) focus = !current;
+			else Settings(QuietSettings);
 		}
 		brightness.SetTargetMonitor(System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(slot.MidX, slot.MidY)).DeviceName);
 		var ui = ControlCenterControls(new CenterActions(Settings, devices.ToggleWifiPower, devices.ToggleBluetoothPower, Night, FocusMode,
@@ -52,7 +52,7 @@ internal sealed partial class TrayCardView
 			if (cycle % 5 == 0)
 				brightness.RefreshBrightnessIfDue();
 			bool refresh = cycle > 0 && cycle % 20 == 0;
-			if (refresh) focus = ReadFocus();
+			if (cycle % 4 == 0) focus = notices.ManagesDoNotDisturb ? null : notices.WindowsDoNotDisturb;
 			night = NightLightService.ReadCardState(night, refresh || cycle == 0);
 			ui.Update(new CenterState(devices.WifiAvailable ? devices.WifiOn : null,
 				devices.BluetoothAvailable ? devices.BluetoothOn : null, night, focus, brightness.Snapshot, audioService.VolumeSnapshot),
@@ -167,7 +167,9 @@ internal sealed partial class TrayCardView
 			box.Children.Add(chevron);
 			var labels = new StackPanel();
 			var desc = Label("", 11);
-			labels.Children.Add(Label(title, 12, true));
+			var caption = Label(title, 12, true);
+			caption.Margin = desc.Margin = new Thickness(0, 2, 0, 2);
+			labels.Children.Add(caption);
 			labels.Children.Add(desc);
 			box.Children.Add(labels);
 			var tile = new Border
@@ -200,7 +202,7 @@ internal sealed partial class TrayCardView
 		var wifi = Tile(GlimbarIcon.Wifi, "Wi-Fi", actions?.Wifi, "ms-settings:network-wifi");
 		var bluetooth = Tile(GlimbarIcon.Bluetooth, L("蓝牙", "Bluetooth"), actions?.Bluetooth, "ms-settings:bluetooth");
 		var night = Tile(GlimbarIcon.Moon, L("夜间模式", "Night light"), actions?.Night, "ms-settings:nightlight");
-		var focus = Tile(GlimbarIcon.BellOff, L("专注助手", "Focus"), actions?.Focus, "ms-settings:quiethours");
+		var focus = Tile(GlimbarIcon.BellOff, QuietTitle, actions?.Focus, QuietSettings);
 		Action<int, bool> Meter(string label, FrameworkElement icon, string actionName, Action click, Action<int>? change)
 		{
 			var line = new DockPanel();

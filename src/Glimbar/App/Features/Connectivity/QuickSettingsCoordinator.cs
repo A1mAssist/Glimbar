@@ -169,9 +169,10 @@ internal sealed class QuickSettingsCoordinator
 
 	internal void ToggleFocusAssist()
 	{
-		if (FocusAssistController.ToggleFocusAssist() is bool focusAssist)
+		if (_focusAssistAvailable && _notifications.TrySetDoNotDisturb(!_controlsFocusAssist))
 		{
-			_controlsFocusAssist = focusAssist;
+			_controlsFocusAssist = !_controlsFocusAssist;
+			_focusAssistCheckedAt = double.NegativeInfinity;
 			_display.InvalidateIsland();
 		}
 	}
@@ -502,8 +503,9 @@ internal sealed class QuickSettingsCoordinator
 		bool nightLightAvailable = NightLightService.IsAvailable();
 		bool nightLightEnabled = nightLightAvailable && NightLightService.IsEnabled();
 		int? strength = nightLightAvailable ? NightLightService.GetStrength() : null;
-		bool focusAvailable = FocusAssistController.IsFocusAssistAvailable();
-		bool focusEnabled = focusAvailable && FocusAssistController.IsFocusAssistEnabled();
+		bool? focus = _notifications.WindowsDoNotDisturb;
+		bool focusAvailable = focus.HasValue && !_notifications.ManagesDoNotDisturb;
+		bool focusEnabled = focus == true;
 		bool changed = powerModeChanged || strength != _nightLightStrength
 			|| nightLightAvailable != _nightLightAvailable || nightLightEnabled != _nightLightEnabled
 			|| focusAvailable != _focusAssistAvailable || focusEnabled != _controlsFocusAssist;
