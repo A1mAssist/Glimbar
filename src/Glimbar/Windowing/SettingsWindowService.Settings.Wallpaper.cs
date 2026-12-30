@@ -85,7 +85,7 @@ internal sealed partial class SettingsWindowService
 				settings = SelectVideo(settings);
 				updateSettings(SelectVideo);
 				refreshAdjustments?.Invoke(videoColor);
-				videoName.Text = GetWallpaperDisplayName(selectedFile);
+				ColorEmojiText.SetText(videoName, GetWallpaperDisplayName(selectedFile));
 				videoName.ToolTip = selectedFile;
 				_liveWallpaperToggle?.SetChecked(true, true);
 			}

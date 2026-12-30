@@ -119,7 +119,7 @@ internal sealed class WindowControlFactory
 
 	internal TextBlock CreateTextBlock(string text, Brush brush, double fontSize, FontWeight? fontWeight = null)
 	{
-		return new TextBlock
+		return ColorEmojiText.Apply(new TextBlock
 		{
 			Text = GlimbarLocalization.Translate(text),
 			Foreground = brush,
@@ -127,7 +127,7 @@ internal sealed class WindowControlFactory
 			FontWeight = (fontWeight ?? FontWeights.Normal),
 			FontFamily = _theme.BodyFontFamily,
 			TextWrapping = TextWrapping.Wrap
-		};
+		});
 	}
 
 	internal TextBox CreateTextBox(string text, double width = 200.0)

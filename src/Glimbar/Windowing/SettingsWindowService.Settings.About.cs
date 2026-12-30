@@ -110,16 +110,18 @@ internal sealed partial class SettingsWindowService
 			BuildAboutLinkRow(Labels.License, "Read license", AboutRepositoryUrl + "/blob/main/LICENSE"),
 			BuildAboutLinkRow(Labels.Privacy, "Read privacy note",
 				AboutRepositoryUrl + "/blob/main/" + (GlimbarLocalization.CurrentLanguage.Code == "zh-Hans" ? "PRIVACY.zh-CN.md" : "PRIVACY.md"))));
-		panel.Children.Add(new TextBlock
-		{
-			Text = "Made with ❤ in C# by A1mAssist.",
-			Foreground = _mutedTextBrush,
-			FontFamily = _bodyFontFamily,
-			FontSize = 11.0,
-			HorizontalAlignment = HorizontalAlignment.Center,
-			Margin = new Thickness(0.0, 24.0, 0.0, 6.0)
-		});
+		panel.Children.Add(BuildAboutSignature());
 	}
+
+	internal TextBlock BuildAboutSignature() => ColorEmojiText.Apply(new TextBlock
+	{
+		Text = "Made with ❤ in C# by A1mAssist.",
+		Foreground = _mutedTextBrush,
+		FontFamily = _bodyFontFamily,
+		FontSize = 11.0,
+		HorizontalAlignment = HorizontalAlignment.Center,
+		Margin = new Thickness(0.0, 24.0, 0.0, 6.0)
+	});
 
 	internal Border BuildAboutHero(string version, string installKey)
 	{

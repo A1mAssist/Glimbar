@@ -376,14 +376,14 @@ internal sealed partial class TrayCardView : Grid
 		{
 			header.Children.Add(icon);
 		}
-		var caption = NoticeLabel(title, 13, true);
+		var caption = ColorEmojiText.Apply(Label(title, 13, true));
 		caption.TextTrimming = TextTrimming.CharacterEllipsis;
 		caption.TextWrapping = TextWrapping.NoWrap;
 		header.Children.Add(caption);
 		content.Children.Add(header);
 		if (detail.Length > 0)
 		{
-			var note = NoticeLabel(detail, 12);
+			var note = ColorEmojiText.Apply(Label(detail, 12));
 			note.LineHeight = 18;
 			content.Children.Add(note);
 		}

@@ -26,7 +26,7 @@ internal sealed partial class SettingsWindowService
 		internal void SetSlotPath(string appPath)
 		{
 			OnPathChanged(appPath);
-			SlotCaption.Text = GetLauncherSlotCaption(appPath);
+			ColorEmojiText.SetText(SlotCaption, GetLauncherSlotCaption(appPath));
 			SlotCaption.Foreground = ((appPath.Length == 0) ? Owner._secondaryTextBrush : Owner._primaryTextBrush);
 			SlotCaption.ToolTip = appPath;
 			ClearButton.Visibility = ((appPath.Length == 0) ? Visibility.Collapsed : Visibility.Visible);

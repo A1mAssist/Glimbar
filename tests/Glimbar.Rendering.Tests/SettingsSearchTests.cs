@@ -125,6 +125,35 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 	});
 
 	[Fact]
+	public void AboutSignatureKeepsItsEnglishTextAndRendersARedHeart() => RunSta(() =>
+	{
+		using var services = new WindowServiceComposition();
+		var signature = services.Settings.BuildAboutSignature();
+		Assert.Equal("Made with ❤ in C# by A1mAssist.", AutomationProperties.GetName(signature));
+		signature.Measure(new Size(320, 64));
+		signature.Arrange(new Rect(signature.DesiredSize));
+		var target = new RenderTargetBitmap(320, 32, 96, 96, PixelFormats.Pbgra32);
+		target.Render(signature);
+		var pixels = new byte[320 * 32 * 4];
+		target.CopyPixels(pixels, 320 * 4, 0);
+		Assert.Contains(Enumerable.Range(0, pixels.Length / 4), i => pixels[4*i + 2] > pixels[4*i + 1] + 60);
+	});
+
+	[Fact]
+	public void SettingsLabelsReplaceEmojiWithoutLeavingStaleAccessibleText() => RunSta(() =>
+	{
+		using var services = new WindowServiceComposition();
+		services.Settings.PendingSettingsTarget = ("Wallpaper", "");
+		var settings = new AppSettings { LiveWallpaperFile = "👩‍💻.mp4" };
+		var root = services.Settings.BuildGeneralSettingsPage(settings, Context(), _ => Assert.Fail());
+		var file = Assert.Single(Descendants<TextBlock>(root), label => AutomationProperties.GetName(label) == settings.LiveWallpaperFile);
+		Assert.Single(file.Inlines.OfType<System.Windows.Documents.InlineUIContainer>());
+		ColorEmojiText.SetText(file, "✓ ✕ 普通文字");
+		Assert.Equal("✓ ✕ 普通文字", file.Text);
+		Assert.Empty(AutomationProperties.GetName(file));
+	});
+
+	[Fact]
 	public void AboutCardKeepsTheNameOnOneLineAndVersionActionsInsideTheCard() => RunSta(() =>
 	{
 		string previous = GlimbarLocalization.CurrentLanguage.Code;

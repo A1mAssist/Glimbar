@@ -185,7 +185,7 @@ internal sealed partial class SettingsWindowService
 			if (string.IsNullOrEmpty(AutomationProperties.GetName(control)) && AutomationProperties.GetLabeledBy(control) == null)
 			{
 				AutomationProperties.SetLabeledBy(control, label);
-				AutomationProperties.SetName(control, label.Text);
+				AutomationProperties.SetName(control, AutomationProperties.GetName(label) is { Length: > 0 } name ? name : label.Text);
 			}
 		}
 		else if (control is Panel panel)

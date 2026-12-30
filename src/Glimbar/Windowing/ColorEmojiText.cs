@@ -13,13 +13,22 @@ using Glimbar.Rendering;
 using SkiaSharp;
 using SkiaSharp.HarfBuzz;
 
-namespace Glimbar.App.Features.Taskbar;
+namespace Glimbar.Windowing;
 
-internal sealed partial class TrayCardView
+internal static class ColorEmojiText
 {
-	private TextBlock NoticeLabel(string text, int size, bool bold = false)
+	internal static void SetText(TextBlock label, string text)
 	{
-		var label = Label(text, size, bold);
+		label.ClearValue(AutomationProperties.NameProperty);
+		label.Text = text;
+		Apply(label);
+	}
+
+	internal static TextBlock Apply(TextBlock label)
+	{
+		string text = label.Text;
+		if (!text.AsSpan().ContainsAnyInRange('\u20E3', '\u2BFF') && !text.AsSpan().ContainsAnyInRange('\uD800', '\uFE0F')) return label;
+		double size = label.FontSize;
 		int start = 0;
 		for (int i = 0, length; i < text.Length; i += length)
 		{
@@ -28,7 +37,7 @@ internal sealed partial class TrayCardView
 			if (length > 32 || cluster.Contains('\uFE0E') || !Rune.TryGetRuneAt(text, i, out var rune)) continue;
 			if (rune.Value is not (>= 0x1F000 and <= 0x1FAFF or >= 0x2300 and <= 0x27BF or >= 0x2B00 and <= 0x2BFF)
 				&& !cluster.Contains('\uFE0F') && !cluster.Contains('\u20E3')) continue;
-			if (NoticeEmoji.Get(cluster.ToString()) is not { } bitmap) continue;
+			if (EmojiCache.Get(cluster.ToString()) is not { } bitmap) continue;
 			if (start == 0)
 			{
 				label.Inlines.Clear();
@@ -45,7 +54,7 @@ internal sealed partial class TrayCardView
 	}
 
 	// WPF draws monochrome glyphs. Shape the whole emoji (including skin tone and joiners) once.
-	private static class NoticeEmoji
+	private static class EmojiCache
 	{
 		private static readonly SKTypeface? Face = SKFontManager.Default.MatchFamily("Segoe UI Emoji");
 		private static readonly SKShaper? Shaper = Face == null ? null : new SKShaper(Face);
