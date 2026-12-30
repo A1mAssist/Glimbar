@@ -11,13 +11,27 @@ internal sealed class IslandTextLayout
 	private const int MaxWrappedTextCacheEntries = 64;
 	private const int MaxPreviewTextCacheEntries = 256;
 	private const int MaxSpacedTextLayoutCacheEntries = 128;
+	private const int EllipsisLimit = 240;
+
+	private readonly record struct Fit(float Minimum, float Maximum, string Text)
+	{
+		internal bool Contains(float width) => width >= Minimum && width < Maximum;
+	}
+
+	// A compact label can be measured at its target width and drawn at a moving width in the same frame.
+	private sealed class Label(float width)
+	{
+		internal readonly float Width = width;
+		internal float? Dots;
+		internal Fit Last, Previous;
+	}
 
 	private readonly Func<SKFont, string, float> _measureTextWidth;
-	private readonly Dictionary<(string Text, SKFont Font, float Width), string> _ellipsizedTextCache = new();
+	private readonly Dictionary<(string Text, SKFont Font), Label> _ellipsizedTextCache = new();
 	private readonly Dictionary<(string Text, SKFont Font, float Width, int MaxLines), string[]> _wrappedTextCache = new();
 	private readonly Dictionary<(string Text, float Width, int Lines, SKFont Font), string[]> _previewTextCache = new();
 	private readonly Dictionary<(string Text, SKFont Font), SpacedTextLayout> _spacedTextLayoutCache = new();
-	private readonly LruCacheIndex<(string Text, SKFont Font, float Width)> _ellipsizedTextLru = new();
+	private readonly LruCacheIndex<(string Text, SKFont Font)> _ellipsizedTextLru = new();
 	private readonly LruCacheIndex<(string Text, SKFont Font, float Width, int MaxLines)> _wrappedTextLru = new();
 	private readonly LruCacheIndex<(string Text, float Width, int Lines, SKFont Font)> _previewTextLru = new();
 	private readonly LruCacheIndex<(string Text, SKFont Font)> _spacedTextLayoutLru = new();
@@ -33,25 +47,41 @@ internal sealed class IslandTextLayout
 		_wrappedTextCache.Clear();
 		_previewTextCache.Clear();
 		_spacedTextLayoutCache.Clear();
+		_ellipsizedTextLru.Clear();
+		_wrappedTextLru.Clear();
+		_previewTextLru.Clear();
+		_spacedTextLayoutLru.Clear();
 	}
 
 	internal string EllipsizeText(string text, SKFont font, float maxWidth)
 	{
 		if (string.IsNullOrEmpty(text)) return text;
-		var key = (text, font, maxWidth);
-		if (_ellipsizedTextCache.TryGetValue(key, out var cached))
+		var key = (text, font);
+		if (_ellipsizedTextCache.TryGetValue(key, out var label))
 		{
 			_ellipsizedTextLru.Touch(key);
-			return cached;
 		}
-		string result = EllipsizeTextCore(text, font, maxWidth);
-		_ellipsizedTextLru.ResetIfStale(_ellipsizedTextCache.Count);
-		_ellipsizedTextCache[key] = result;
-		_ellipsizedTextLru.Add(key);
-		while (_ellipsizedTextLru.EvictOldestIfOver(MaxEllipsizedTextCacheEntries, out var evictedKey))
+		else
 		{
-			_ellipsizedTextCache.Remove(evictedKey);
+			label = new Label(text.Length <= EllipsisLimit ? _measureTextWidth(font, text) : float.PositiveInfinity);
+			_ellipsizedTextCache.Add(key, label);
+			_ellipsizedTextLru.Add(key);
+			if (_ellipsizedTextLru.EvictOldestIfOver(MaxEllipsizedTextCacheEntries, out var evictedKey))
+				_ellipsizedTextCache.Remove(evictedKey);
 		}
+		if (text.Length <= EllipsisLimit && label.Width <= maxWidth) return text;
+		float available = maxWidth - (label.Dots ??= _measureTextWidth(font, "…"));
+		if (available < 0) return "";
+		if (label.Last.Contains(available)) return label.Last.Text;
+		if (label.Previous.Contains(available))
+		{
+			(label.Last, label.Previous) = (label.Previous, label.Last);
+			return label.Last.Text;
+		}
+		int length = FitPrefix(text, font, available, EllipsisLimit, out float minimum, out float maximum);
+		string result = string.Concat(text.AsSpan(0, length).TrimEnd(), "…");
+		label.Previous = label.Last;
+		label.Last = new Fit(minimum, maximum, result);
 		return result;
 	}
 
@@ -64,7 +94,6 @@ internal sealed class IslandTextLayout
 			return cached;
 		}
 		string[] lines = WrapTextLinesCore(text, font, maxWidth, maxLines);
-		_wrappedTextLru.ResetIfStale(_wrappedTextCache.Count);
 		_wrappedTextCache[key] = lines;
 		_wrappedTextLru.Add(key);
 		while (_wrappedTextLru.EvictOldestIfOver(MaxWrappedTextCacheEntries, out var evictedKey))
@@ -101,7 +130,7 @@ internal sealed class IslandTextLayout
 				line = word;
 				while (lines.Count <= maxLines && line.Length > 0 && _measureTextWidth(font, line) > width)
 				{
-					int count = FitPrefix(line, font, width, line.Length);
+					int count = FitPrefix(line, font, width, line.Length, out _, out _);
 					if (count == 0) count = StringInfo.GetNextTextElementLength(line);
 					if (count == line.Length) break;
 					// Prefer a path component boundary, but never split a joined text element.
@@ -124,7 +153,6 @@ internal sealed class IslandTextLayout
 			lines[^1] = EllipsizeText(lines[^1] + " …", font, width);
 		}
 		string[] result = lines.ToArray();
-		_previewTextLru.ResetIfStale(_previewTextCache.Count);
 		_previewTextCache[key] = result;
 		_previewTextLru.Add(key);
 		while (_previewTextLru.EvictOldestIfOver(MaxPreviewTextCacheEntries, out var evictedKey))
@@ -166,29 +194,33 @@ internal sealed class IslandTextLayout
 		}
 	}
 
-	private string EllipsizeTextCore(string text, SKFont font, float width)
+	// Reuse the exact interval that would take the same search path, even with non-monotone shaped widths.
+	private int FitPrefix(string text, SKFont font, float width, int limit, out float minimum, out float maximum)
 	{
-		const int limit = 240;
-		if (text.Length <= limit && _measureTextWidth(font, text) <= width) return text;
-		float available = width - _measureTextWidth(font, "…");
-		if (available < 0) return "";
-		int length = FitPrefix(text, font, available, limit);
-		return text[..length].TrimEnd() + "…";
-	}
-
-	// Keep boundaries on complete text elements, including emoji and combining marks.
-	private int FitPrefix(string text, SKFont font, float width, int limit)
-	{
+		minimum = 0;
+		maximum = float.PositiveInfinity;
 		var starts = StringInfo.ParseCombiningCharacters(text);
 		int low = 0, high = Math.Min(limit, starts.Length);
 		while (low < high)
 		{
 			int middle = (low + high + 1) / 2;
 			int end = middle == starts.Length ? text.Length : starts[middle];
-			if (end <= limit && _measureTextWidth(font, text[..end]) <= width)
-				low = middle;
-			else
+			if (end > limit)
+			{
 				high = middle - 1;
+				continue;
+			}
+			float measured = _measureTextWidth(font, text[..end]);
+			if (measured <= width)
+			{
+				minimum = Math.Max(minimum, measured);
+				low = middle;
+			}
+			else
+			{
+				maximum = Math.Min(maximum, measured);
+				high = middle - 1;
+			}
 		}
 		return low == starts.Length ? text.Length : starts[low];
 	}
@@ -204,7 +236,7 @@ internal sealed class IslandTextLayout
 				lines.Add(EllipsizeText(remaining, font, maxWidth));
 				break;
 			}
-			int end = FitPrefix(remaining, font, maxWidth, remaining.Length);
+			int end = FitPrefix(remaining, font, maxWidth, remaining.Length, out _, out _);
 			if (end == 0) end = StringInfo.GetNextTextElementLength(remaining);
 			int space = remaining.LastIndexOf(' ', Math.Min(end, remaining.Length - 1));
 			if (space > end / 2) end = space;
@@ -236,7 +268,6 @@ internal sealed class IslandTextLayout
 			width += elementWidth;
 		}
 		var layout = new SpacedTextLayout(elements.ToArray(), widths.ToArray(), width);
-		_spacedTextLayoutLru.ResetIfStale(_spacedTextLayoutCache.Count);
 		_spacedTextLayoutCache[key] = layout;
 		_spacedTextLayoutLru.Add(key);
 		while (_spacedTextLayoutLru.EvictOldestIfOver(MaxSpacedTextLayoutCacheEntries, out var evictedKey))
