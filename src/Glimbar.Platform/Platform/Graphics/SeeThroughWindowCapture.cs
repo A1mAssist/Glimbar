@@ -59,6 +59,21 @@ internal sealed class SeeThroughWindowCapture : IDisposable
 	}
 
 	private ulong _lastFingerprint;
+	private readonly Layer[] _lastLayers = new Layer[MaxWindowsPerCapture];
+	private int _lastLayerCount;
+	private (int X, int Y, int W, int H) _lastRegion;
+	internal readonly record struct Layer(long Frame, int Left, int Top, int Right, int Bottom, bool Layered);
+
+	internal bool CanReuseReadback((int, int, int, int) region, ReadOnlySpan<Layer> layers) =>
+		_lastLayerCount > 0 && _lastRegion == region && layers.SequenceEqual(_lastLayers.AsSpan(0, _lastLayerCount));
+
+	internal void RememberReadback((int, int, int, int) region, ReadOnlySpan<Layer> layers)
+	{
+		layers.CopyTo(_lastLayers);
+		_lastLayerCount = layers.Length;
+		_lastRegion = region;
+	}
+
 	private readonly WindowCaptureService.WindowCaptureSession?[] _sessions = new WindowCaptureService.WindowCaptureSession?[MaxWindowsPerCapture];
 	private FirstFrame _firstFrame;
 	public bool WaitingForFirstFrame { get; private set; }
@@ -119,6 +134,7 @@ internal sealed class SeeThroughWindowCapture : IDisposable
 		}
 		CollectIntersectingWindows(region);
 		if (_intersectingWindows.Count == 0) return null;
+		Span<Layer> layers = stackalloc Layer[_intersectingWindows.Count];
 		uint* compositePixels = (uint*)_compositePixels;
 		lock (WindowCaptureService.CaptureLock)
 		{
@@ -135,14 +151,21 @@ internal sealed class SeeThroughWindowCapture : IDisposable
 				}
 				for (int i = 0; i < count; i++)
 				{
-					_sessions[i]?.Poll();
-					if (_sessions[i]?.CurrentFrame != null) ready++;
+					var session = _sessions[i];
+					session?.Poll();
+					if (session?.CurrentFrame == null) continue;
+					var (_, b, layered) = _intersectingWindows[i];
+					layers[ready++] = new Layer(session.FrameNumber, b.Left, b.Top, b.Right, b.Bottom, layered);
 				}
 				if (!_firstFrame.CanComposite(active, ready))
 				{
 					WaitingForFirstFrame = _firstFrame.Retry;
 					return null;
 				}
+				// A shared WGC session may have been polled by another window. Compare the actual
+				// frame numbers and stacking order before issuing any synchronous GPU readbacks.
+				layers = layers[..ready];
+				if (CanReuseReadback(region, layers)) return null;
 
 				new Span<uint>(compositePixels, width * height).Fill(0xFF000000u);
 				for (int index = count - 1; index >= 0; index--)
@@ -162,6 +185,7 @@ internal sealed class SeeThroughWindowCapture : IDisposable
 		}
 		var frame = new BgraFrame(_compositePixels, width * 4, width, height);
 		ulong fingerprint = frame.ComputeSampledFrameFingerprint() ^ (uint)region.X ^ ((ulong)(uint)region.Y << 32);
+		RememberReadback(region, layers);
 		if (fingerprint == _lastFingerprint)
 		{
 			return null;
@@ -308,7 +332,7 @@ internal sealed class SeeThroughWindowCapture : IDisposable
 		_compositePixels = (nint)NativeMemory.Alloc((nuint)(width * height * 4));
 		_compositeSize = (W: width, H: height);
 		_sampleStep = sampleStep;
-		_lastFingerprint = 0uL;
+		ResetFrameFingerprint();
 	}
 
 	private unsafe void FreeCompositeBuffer()
@@ -324,6 +348,7 @@ internal sealed class SeeThroughWindowCapture : IDisposable
 	public void ResetFrameFingerprint()
 	{
 		_lastFingerprint = 0uL;
+		_lastLayerCount = 0;
 	}
 
 	public void ReleaseBuffers()

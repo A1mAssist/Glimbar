@@ -12,6 +12,26 @@ namespace Glimbar.Rendering.Tests;
 public sealed class GlassCaptureTests
 {
 	[Fact]
+	public void ReuseNeedsTheSameCropAndOrderedWindowFramesEvenAcrossSharedSessions()
+	{
+		using var capture = new SeeThroughWindowCapture();
+		var region = (-200, 0, 200, 100);
+		var front = new SeeThroughWindowCapture.Layer(15, -100, 32, -20, 60, true);
+		var back = new SeeThroughWindowCapture.Layer(13, -200, 0, 0, 100, false);
+		Assert.False(capture.CanReuseReadback(region, [front, back]));
+		capture.RememberReadback(region, [front, back]);
+		Assert.True(capture.CanReuseReadback(region, [front, back]));
+		Assert.False(capture.CanReuseReadback(region, [front, back with { Frame = 16 }]));
+		Assert.False(capture.CanReuseReadback(region, [front with { Top = 33 }, back]));
+		Assert.False(capture.CanReuseReadback(region, [front with { Layered = false }, back]));
+		Assert.False(capture.CanReuseReadback(region, [back, front]));
+		Assert.False(capture.CanReuseReadback(region, [back]));
+		Assert.False(capture.CanReuseReadback((-199, 0, 200, 100), [front, back]));
+		capture.ResetFrameFingerprint();
+		Assert.False(capture.CanReuseReadback(region, [front, back]));
+	}
+
+	[Fact]
 	public void EmptyWindowPoolsNeverProduceASyntheticBlackFrame()
 	{
 		var first = new SeeThroughWindowCapture.FirstFrame();

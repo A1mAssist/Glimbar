@@ -134,6 +134,7 @@ internal static class WindowCaptureService
 
 		public (ID3D11Texture2D Texture, int Width, int Height)? CurrentFrame => _texture is null
 			? null : (_texture, _usableTextureSize.W, _usableTextureSize.H);
+		public long FrameNumber { get; private set; }
 
 		public void Poll()
 		{
@@ -151,7 +152,7 @@ internal static class WindowCaptureService
 
 		private void OnFrameArrived(Direct3D11CaptureFramePool pool, Direct3D11CaptureFrame frame)
 		{
-			Interlocked.Increment(ref FramesReceived);
+			FrameNumber = Interlocked.Increment(ref FramesReceived);
 			ReleaseFrame();
 			_frame = frame;
 			SizeInt32 contentSize = frame.ContentSize;
