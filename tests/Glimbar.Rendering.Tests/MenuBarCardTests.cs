@@ -280,6 +280,36 @@ public sealed class MenuBarCardTests
 	});
 
 	[Fact]
+	public void NotificationsKeepColorEmojiTogetherAndLeaveTextPresentationAlone() => RunSta(() =>
+	{
+		var clock = new System.Diagnostics.Stopwatch();
+		using var store = new RuntimeSettingsStore(new AppSettings(), () => throw new InvalidOperationException());
+		using var hud = new HudCoordinator(store, clock, _ => { });
+		var feed = new SystemNotificationFeed(_ => Task.FromResult(new SystemNotificationRead(SystemNotificationAccessStatus.Allowed, [])));
+		using var notices = new NotificationCoordinator(store, clock, 1, 2, [], hud, feed);
+		const string title = "🎄 OpenSynapse";
+		const string body = "👍🏽 👩‍💻 ❤️ ☀\uFE0E 普通文字";
+		notices.Enqueue(new NotificationItem(1, "🎄 Chat", "test", title, body, null));
+		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Notifications, new WindowIconService(), () => { });
+		view.BuildNotifications(notices);
+		Arrange(view);
+		Render(view);
+		var labels = Visuals(view.Scroll).OfType<TextBlock>().ToArray();
+		var caption = Assert.Single(labels, t => AutomationProperties.GetName(t).StartsWith("🎄 Chat", StringComparison.Ordinal));
+		var detail = Assert.Single(labels, t => AutomationProperties.GetName(t) == title + "\n" + body);
+		var images = Visuals(detail).OfType<Image>().ToArray();
+		Assert.Equal(4, images.Length);
+		Assert.Same(Assert.Single(Visuals(caption).OfType<Image>()).Source, images[0].Source);
+		Assert.EndsWith("☀\uFE0E 普通文字", detail.Text);
+		var tree = Assert.IsAssignableFrom<BitmapSource>(images[0].Source);
+		Assert.True(tree.IsFrozen);
+		var pixels = new byte[tree.PixelWidth * tree.PixelHeight * 4];
+		tree.CopyPixels(pixels, tree.PixelWidth * 4, 0);
+		Assert.Contains(Enumerable.Range(0, pixels.Length / 4), i => pixels[4*i + 1] > pixels[4*i + 2] + 30);
+		view.Release();
+	});
+
+	[Fact]
 	public void NotificationHistoryOnlyCreatesVisibleRowsAndKeepsThemOnRefresh() => RunSta(() =>
 	{
 		var clock = new System.Diagnostics.Stopwatch();
