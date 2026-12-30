@@ -45,17 +45,21 @@ internal sealed class CompactSlider : FrameworkElement
 	public int Value
 	{
 		get => _value;
-		set
-		{
-			int clamped = Snap(value);
-			if (_value == clamped) return;
-			int previous = _value;
-			_value = clamped;
-			InvalidateVisual();
-			ValueChanged?.Invoke(clamped);
-			UIElementAutomationPeer.FromElement(this)?.RaisePropertyChangedEvent(
-				RangeValuePatternIdentifiers.ValueProperty, (double)previous, (double)clamped);
-		}
+		set => SetValue(value, notify: true);
+	}
+
+	internal void SetSnapshotValue(int value) => SetValue(value, notify: false);
+
+	private void SetValue(int value, bool notify)
+	{
+		int clamped = Snap(value);
+		if (_value == clamped) return;
+		int previous = _value;
+		_value = clamped;
+		InvalidateVisual();
+		if (notify) ValueChanged?.Invoke(clamped);
+		UIElementAutomationPeer.FromElement(this)?.RaisePropertyChangedEvent(
+			RangeValuePatternIdentifiers.ValueProperty, (double)previous, (double)clamped);
 	}
 
 	protected override AutomationPeer OnCreateAutomationPeer() => new SliderPeer(this);

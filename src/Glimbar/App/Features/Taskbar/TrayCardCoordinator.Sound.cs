@@ -31,20 +31,29 @@ internal sealed partial class TrayCardView
 {
 	internal void BuildSound(AudioCoordinator audio, DispatcherTimer timer, Func<bool> reduceMotion)
 	{
-		bool selecting = false, mixer = false;
+		bool selecting = false;
+		Action<IReadOnlyList<AppVolume>>? mixer = null;
 		IReadOnlyList<AudioOutput>? last = null;
 		IReadOnlyList<AppVolume>? apps = null;
 		var update = SoundControls(audio.QueueMuteToggle, value => audio.QueueVolumeChange(value / 100f, true), () =>
 		{
-			if (!mixer && !audio.AppVolumeEnabled)
+			if (mixer == null && !audio.AppVolumeEnabled)
 			{
 				Settings(QuickPartLayout.GetContextMenuUri(QuickPart.Volume));
 				return false;
 			}
-			mixer = !mixer;
 			Scroll.ScrollToTop();
-			if (mixer) ShowApps();
-			else DrawOutputs();
+			if (mixer == null)
+			{
+				mixer = AppVolumeControls(id => audio.ToggleAppMute(id), (id, value) => audio.SetAppVolume(id, value / 100f));
+				mixer(apps = audio.AppVolumes);
+			}
+			else
+			{
+				mixer = null;
+				apps = null;
+				DrawOutputs();
+			}
 			return true;
 		}, () => Settings(QuickPartLayout.GetSettingsUri(QuickPart.Volume)));
 
@@ -62,7 +71,7 @@ internal sealed partial class TrayCardView
 		{
 			if (last != null && outputs.SequenceEqual(last)) return;
 			last = outputs;
-			if (!mixer) DrawOutputs();
+			if (mixer == null) DrawOutputs();
 		}
 
 		async void Select(AudioOutput output)
@@ -78,7 +87,7 @@ internal sealed partial class TrayCardView
 					audio.QueueDefaultDeviceRefresh();
 					audio.RequestOutputList();
 				}
-				else if (Active && !mixer)
+				else if (Active && mixer == null)
 				{
 					DrawOutputs();
 					List.Children.Add(Label(L("无法切换输出设备", "Could not change output")));
@@ -86,35 +95,11 @@ internal sealed partial class TrayCardView
 			}));
 		}
 
-		void ShowApps()
-		{
-			apps = audio.AppVolumes;
-			List.Children.Clear();
-			if (apps.Count == 0) List.Children.Add(Label(L("暂无播放声音的应用", "No active applications")));
-			foreach (var app in apps)
-			{
-				var line = new DockPanel { Height = 38 };
-				var mute = Tap(app.Name, () => audio.ToggleAppMute(app.Id));
-				mute.Child = Icon(app.Volume.Muted ? GlimbarIcon.VolumeX : GlimbarIcon.Volume, 16);
-				line.Children.Add(mute);
-				var name = Label(app.Name);
-				name.Width = 94;
-				name.TextWrapping = TextWrapping.NoWrap;
-				name.TextTrimming = TextTrimming.CharacterEllipsis;
-				name.ToolTip = app.Name;
-				line.Children.Add(name);
-				var volume = MeterSlider(app.Name);
-				volume.Value = (int)Math.Round(app.Volume.Level * 100);
-				volume.ValueChanged += value => audio.SetAppVolume(app.Id, value / 100f);
-				line.Children.Add(volume);
-				List.Children.Add(line);
-			}
-		}
-
 		void UpdateSound()
 		{
 			update(audio.VolumeSnapshot, !reduceMotion() && SystemParameters.ClientAreaAnimation);
-			if (mixer && apps != audio.AppVolumes && !List.IsMouseCaptureWithin) ShowApps();
+			if (mixer != null && apps != audio.AppVolumes && !List.IsMouseCaptureWithin)
+				mixer(apps = audio.AppVolumes);
 		}
 
 		audio.OutputsChanged += OutputsChanged;
@@ -124,6 +109,55 @@ internal sealed partial class TrayCardView
 		DrawOutputs();
 		UpdateSound();
 		timer.Tick += (_, _) => UpdateSound();
+	}
+
+	internal Action<IReadOnlyList<AppVolume>> AppVolumeControls(Action<int> toggleMute, Action<int, int> setVolume)
+	{
+		var rows = new List<(int Id, Border Button, CompactSlider Volume, bool Muted)>();
+		List.Children.Clear();
+		return apps =>
+		{
+			if (rows.Count == 0 && apps.Count > 0) List.Children.Clear();
+			// Mixer snapshots are ordered by stable lifetime ID; keep retained controls attached.
+			for (int i = 0; i < apps.Count; i++)
+			{
+				var app = apps[i];
+				while (i < rows.Count && rows[i].Id < app.Id)
+				{
+					rows.RemoveAt(i);
+					List.Children.RemoveAt(i);
+				}
+				if (i == rows.Count || rows[i].Id != app.Id)
+				{
+					int id = app.Id;
+					var mute = Tap(app.Name, () => toggleMute(id));
+					mute.Child = Icon(app.Volume.Muted ? GlimbarIcon.VolumeX : GlimbarIcon.Volume, 16);
+					var name = Label(app.Name);
+					name.Width = 94;
+					name.TextWrapping = TextWrapping.NoWrap;
+					name.TextTrimming = TextTrimming.CharacterEllipsis;
+					name.ToolTip = app.Name;
+					var volume = MeterSlider(app.Name);
+					volume.ValueChanged += value => setVolume(id, value);
+					List.Children.Insert(i, new DockPanel { Height = 38, Children = { mute, name, volume } });
+					rows.Insert(i, (id, mute, volume, app.Volume.Muted));
+				}
+				var row = rows[i];
+				if (row.Muted != app.Volume.Muted)
+				{
+					row.Button.Child = Icon(app.Volume.Muted ? GlimbarIcon.VolumeX : GlimbarIcon.Volume, 16);
+					row.Muted = app.Volume.Muted;
+					rows[i] = row;
+				}
+				row.Volume.SetSnapshotValue((int)Math.Round(app.Volume.Level * 100));
+			}
+			if (rows.Count > apps.Count)
+			{
+				List.Children.RemoveRange(apps.Count, rows.Count - apps.Count);
+				rows.RemoveRange(apps.Count, rows.Count - apps.Count);
+			}
+			if (List.Children.Count == 0) List.Children.Add(Label(L("暂无播放声音的应用", "No active applications")));
+		};
 	}
 
 	internal Action<VolumeSnapshot, bool> SoundControls(Action toggle, Action<int> setVolume, Func<bool> mixer, Action settings)
@@ -156,18 +190,22 @@ internal sealed partial class TrayCardView
 			if (mixer()) (section.Text, switcher!.Text) = (switcher!.Text, section.Text);
 		});
 		Footer(GlimbarIcon.Settings, L("声音设置", "Sound settings"), settings);
-		bool syncing = false;
+		int shown = -1;
+		void ShowPercent(int value)
+		{
+			if (shown == value) return;
+			shown = value;
+			percent.Text = value + "%";
+		}
 		level.ValueChanged += value =>
 		{
-			percent.Text = value + "%";
-			if (!syncing) setVolume(value);
+			ShowPercent(value);
+			setVolume(value);
 		};
 		return (snapshot, animate) =>
 		{
-			syncing = true;
-			if (!level.IsMouseCaptureWithin) level.Value = (int)Math.Round(snapshot.Level * 100);
-			syncing = false;
-			percent.Text = level.Value + "%";
+			if (!level.IsMouseCaptureWithin) level.SetSnapshotValue((int)Math.Round(snapshot.Level * 100));
+			ShowPercent(level.Value);
 			speaker.SetMuted(snapshot.Muted, animate);
 		};
 	}

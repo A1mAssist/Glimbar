@@ -416,6 +416,38 @@ public sealed class MenuBarCardTests
 	});
 
 	[Fact]
+	public void AppMixerRetainsControlsAndOnlyWritesBackUserInput() => RunSta(() =>
+	{
+		var card = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Sound, new WindowIconService(), () => { });
+		var changes = new List<(int, int)>();
+		var mutes = new List<int>();
+		var update = card.AppVolumeControls(mutes.Add, (id, value) => changes.Add((id, value)));
+		var a = new AppVolume(1, "a", "Application A", new(.42f, false));
+		var b = new AppVolume(2, "b", "Application B", new(.66f, false));
+		update([a, b]);
+		var row = Assert.IsType<DockPanel>(card.List.Children[1]);
+		var button = Assert.IsType<Border>(row.Children[0]);
+		var glyph = button.Child;
+		var slider = Assert.IsType<CompactSlider>(row.Children[2]);
+		update([a, b]);
+		Assert.Same(glyph, button.Child);
+		update([b with { Volume = new(.35f, true) }, new(3, "c", "Application C", new(.22f, false))]);
+		Assert.Same(row, card.List.Children[0]);
+		Assert.Same(slider, row.Children[2]);
+		Assert.NotSame(glyph, button.Child);
+		Assert.Equal(35, slider.Value);
+		Assert.Empty(changes);
+		Click(button);
+		slider.Value = 37;
+		Assert.Equal([2], mutes);
+		Assert.Equal([(2, 37)], changes);
+		update([]);
+		Assert.IsType<TextBlock>(Assert.Single(card.List.Children.Cast<UIElement>()));
+		update([b]);
+		Assert.IsType<DockPanel>(Assert.Single(card.List.Children.Cast<UIElement>()));
+	});
+
+	[Fact]
 	public void ControlCenterSyncDoesNotWriteBackAndActionsTargetTheChosenDevice() => RunSta(() =>
 	{
 		int brightness = -1, volume = -1;
