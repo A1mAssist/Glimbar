@@ -4,6 +4,18 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 
 ## [Unreleased]
 
+## [1.4.4] - 2026-12-30
+
+### Changed
+
+- The notification center keeps **Clear all** visible and disables it when the list is empty. Scrolling through long histories is smoother, especially when reversing direction.
+- Notification titles, messages and Settings labels now display emoji in colour. The heart on the About page is red.
+- Taskbar and menu bar panels animate more smoothly. Wi-Fi and mixer controls stay in place during background refreshes.
+
+### Fixed
+
+- The battery panel icon now shows the actual charge level and updates when you plug or unplug the device, even if the percentage stays the same.
+
 ## [1.4.3] - 2026-12-30
 
 ### Added
