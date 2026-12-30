@@ -14,6 +14,7 @@ using Glimbar.App.Features.Tray;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Agents.Activity;
 using Glimbar.Core.Notifications;
+using Glimbar.Core.Protocol;
 using Glimbar.Platform.Graphics;
 using Glimbar.Platform.Windows;
 using Glimbar.Rendering;
@@ -695,6 +696,62 @@ public sealed class MenuBarCardTests
 		wifi.Release();
 		ui.Networks(new WifiReading(WifiAccess.Ready, [new("Guest", 96, false, false), new("Active", 60, true, true)]));
 		Assert.Single(wifi.List.Children.Cast<UIElement>());
+	});
+
+	[Fact]
+	public void UnchangedWifiReadingsKeepRowsAndResetConnectionFeedback() => RunSta(() =>
+	{
+		var card = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Network, new WindowIconService(), () => { });
+		WifiNetwork chosen = default;
+		var ui = card.NetworkControls(false, () => { }, _ => { }, n => chosen = n, () => { });
+		string title = ui.Status.Text;
+		var network = new WifiNetwork("Studio", 85, true, false, "Original profile");
+		ui.Networks(new(WifiAccess.Ready, [network]));
+		var first = Assert.IsType<Border>(card.List.Children[0]);
+		var info = Assert.IsType<TextBlock>(Assert.IsType<DockPanel>(first.Child).Children[1]);
+		string saved = info.Text;
+		Click(first);
+		Assert.Equal(network, chosen);
+		Assert.NotEqual(saved, info.Text);
+		ui.Status.Text = "Connection failed";
+		ui.Networks(new(WifiAccess.Ready, [network]));
+		Assert.Same(first, card.List.Children[0]);
+		Assert.Equal(saved, info.Text);
+		Assert.Equal(title, ui.Status.Text);
+
+		network = network with { Profile = "New profile" };
+		ui.Networks(new(WifiAccess.Ready, [network]));
+		var replacement = card.List.Children[0];
+		Assert.NotSame(first, replacement);
+		Click(replacement);
+		Assert.Equal(network, chosen);
+		ui.Networks(null);
+		card.List.Children.Clear();
+		ui.Networks(new(WifiAccess.Ready, [network]));
+		Assert.NotSame(replacement, Assert.Single(card.List.Children.Cast<UIElement>()));
+	});
+
+	[Fact]
+	public void CenterWifiReusesItsRowsOnReopenButNotAfterPowerOff() => RunSta(() =>
+	{
+		var card = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.ControlCenter, new WindowIconService(), () => { });
+		var ui = card.ControlCenterControls(null);
+		var state = new TrayCardView.CenterState(true, true, false, false, default, default);
+		WifiReading Reading() => new(WifiAccess.Ready, [new("Studio", 95, true, true)]);
+		ui.Update(state, false);
+		ui.Networks(Reading());
+		ui.Wifi();
+		var first = Assert.Single(card.List.Children.Cast<UIElement>());
+		ui.Wifi();
+		ui.Networks(Reading());
+		ui.Wifi();
+		Assert.Same(first, Assert.Single(card.List.Children.Cast<UIElement>()));
+		Assert.Equal("Studio", ui.Status.Text);
+		ui.Update(state with { Wifi = false }, false);
+		card.List.Children.Clear();
+		ui.Update(state, false);
+		ui.Networks(Reading());
+		Assert.NotSame(first, Assert.Single(card.List.Children.Cast<UIElement>()));
 	});
 
 	private static void Click(UIElement target) => target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });

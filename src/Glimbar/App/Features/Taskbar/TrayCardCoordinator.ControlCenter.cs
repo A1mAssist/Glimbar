@@ -71,7 +71,7 @@ internal sealed partial class TrayCardView
 		timer.Tick += (_, _) => UpdateControls();
 	}
 
-	private Action WatchNetworks(DeviceConnectivityCoordinator devices, Action<WifiReading> networks, TextBlock status)
+	private Action WatchNetworks(DeviceConnectivityCoordinator devices, Action<WifiReading?> networks, TextBlock status)
 	{
 		Action? stopWifi = null;
 		Released += () => stopWifi?.Invoke();
@@ -82,6 +82,7 @@ internal sealed partial class TrayCardView
 			if (running != scan)
 			{
 				running = scan;
+				networks(null);
 				List.Children.Clear();
 				if (scan)
 				{
@@ -113,7 +114,7 @@ internal sealed partial class TrayCardView
 		timer.Tick += (_, _) => Update();
 	}
 
-	internal (ToggleSwitch Toggle, Action<WifiReading> Networks, TextBlock Status) NetworkControls(bool ethernet,
+	internal (ToggleSwitch Toggle, Action<WifiReading?> Networks, TextBlock Status) NetworkControls(bool ethernet,
 		Action toggle, Action<string> settings, Action<WifiNetwork> network, Action scan)
 	{
 		var button = RadioHeading(GlimbarIcon.Wifi, "Wi-Fi", toggle);
@@ -125,10 +126,17 @@ internal sealed partial class TrayCardView
 		Body.Children.Add(Scroll);
 		Body.Children.Add(Separator());
 		Footer(GlimbarIcon.Settings, L("网络设置", "Network settings"), () => settings("ms-settings:network"));
-		return (button, WifiList(status, settings, network, scan), status);
+		string title = status.Text;
+		var updateList = WifiList(settings, network, scan);
+		return (button, reading =>
+		{
+			if (!Active) return;
+			if (reading != null && status.Text != title) status.Text = title;
+			updateList(reading);
+		}, status);
 	}
 
-	internal (Action<CenterState, bool> Update, Action<WifiReading> Networks, TextBlock Status, Action More, Action Wifi)
+	internal (Action<CenterState, bool> Update, Action<WifiReading?> Networks, TextBlock Status, Action More, Action Wifi)
 		ControlCenterControls(CenterActions? actions, CenterSystemActions? system = null)
 	{
 		var header = new DockPanel();
@@ -244,7 +252,7 @@ internal sealed partial class TrayCardView
 			if (wifiOff != (state.Wifi == false))
 			{
 				wifiOff = state.Wifi == false;
-				deferredNetworks = null;
+				Networks(null);
 				status.Text = wifiOff ? L("已关闭", "Off") : "";
 			}
 			wifi(state.Wifi);
@@ -288,17 +296,32 @@ internal sealed partial class TrayCardView
 		}
 
 		// Keep the connected name live without building a row for every nearby AP on the opening spring.
-		var updateList = WifiList(status, actions?.Settings, actions?.Network, actions?.Scan);
-		void Networks(WifiReading reading)
+		var updateList = WifiList(actions?.Settings, actions?.Network, actions?.Scan);
+		void Networks(WifiReading? reading)
 		{
-			if (!Active || wifiOff) return;
+			if (!Active) return;
+			if (reading == null)
+			{
+				deferredNetworks = null;
+				updateList(null);
+				return;
+			}
+			if (wifiOff) return;
 			if (Scroll.Visibility == Visibility.Visible)
 			{
 				deferredNetworks = null;
 				updateList(reading);
 			}
 			else deferredNetworks = reading;
-			status.Text = reading.Networks.FirstOrDefault(n => n.Connected).Name ?? "";
+			string connected = "";
+			for (int i = 0; i < reading.Networks.Count; i++)
+			{
+				var candidate = reading.Networks[i];
+				if (!candidate.Connected) continue;
+				connected = candidate.Name;
+				break;
+			}
+			if (status.Text != connected) status.Text = connected;
 		}
 		var wifiList = Disclosure(GlimbarIcon.Wifi, L("Wi-Fi 网络", "Wi-Fi networks"), Scroll, status, () =>
 		{
@@ -314,15 +337,27 @@ internal sealed partial class TrayCardView
 		return (Update, Networks, status, more, wifiList);
 	}
 
-	private Action<WifiReading> WifiList(TextBlock status, Action<string>? settings, Action<WifiNetwork>? network, Action? scan)
+	private Action<WifiReading?> WifiList(Action<string>? settings, Action<WifiNetwork>? network, Action? scan)
 	{
-		string title = status.Text;
+		WifiReading? shown = null;
+		Action? resetFeedback = null;
 		return reading =>
 		{
-			if (!Active)
+			if (reading == null)
+			{
+				shown = null;
+				resetFeedback = null;
 				return;
+			}
+			if (shown?.Access == reading.Access && shown.Networks.SequenceEqual(reading.Networks))
+			{
+				resetFeedback?.Invoke();
+				resetFeedback = null;
+				return;
+			}
+			shown = reading;
+			resetFeedback = null;
 			List.Children.Clear();
-			status.Text = title;
 			foreach (var n in reading.Networks.OrderByDescending(x => x.Connected).ThenByDescending(x => x.Signal))
 			{
 				var name = n.Name;
@@ -331,7 +366,8 @@ internal sealed partial class TrayCardView
 				glyph.Margin = new Thickness(0, 0, 6, 0);
 				glyph.ToolTip = L("信号强度 ", "Signal ") + n.Signal + "%";
 				row.Children.Add(glyph);
-				var info = Label(n.Connected ? L("已连接  ", "Connected  ") + n.Signal + "%" : n.Saved ? L("已保存", "Saved") : n.Secured ? L("加密", "Secured") : L("开放", "Open"), 11);
+				string description = n.Connected ? L("已连接  ", "Connected  ") + n.Signal + "%" : n.Saved ? L("已保存", "Saved") : n.Secured ? L("加密", "Secured") : L("开放", "Open");
+				var info = Label(description, 11);
 				DockPanel.SetDock(info, Dock.Right);
 				row.Children.Add(info);
 				var label = Label(name, 13, true);
@@ -355,6 +391,7 @@ internal sealed partial class TrayCardView
 						return;
 					}
 					network?.Invoke(n);
+					if (info.Text == description) resetFeedback += () => info.Text = description;
 					info.Text = n.Connected ? L("正在断开", "Disconnecting") : L("正在连接", "Connecting");
 				});
 				List.Children.Add(card);
