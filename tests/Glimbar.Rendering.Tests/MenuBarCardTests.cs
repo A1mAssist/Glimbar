@@ -300,7 +300,8 @@ public sealed class MenuBarCardTests
 		Arrange(view);
 		var rows = Visuals(view.Scroll).OfType<Border>().Where(b => b.Child is StackPanel && AutomationProperties.GetName(b).Contains("  ·  ")).ToArray();
 		Assert.Equal(3, rows.Length);
-		var row = rows[0];
+		Assert.StartsWith("Local  ·  ", AutomationProperties.GetName(rows[0]));
+		var row = Assert.Single(rows, b => AutomationProperties.GetName(b).StartsWith("Chat  ·  ", StringComparison.Ordinal));
 		var header = Assert.IsType<DockPanel>(Assert.IsType<StackPanel>(row.Child).Children[0]);
 		void RevealAndClick(UIElement owner, UIElement button)
 		{
@@ -335,6 +336,44 @@ public sealed class MenuBarCardTests
 		notices.Enqueue(new NotificationItem(6, "Next", "Next", "Title", "Note", null));
 		view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
 		Assert.True(clear.IsEnabled);
+		view.Release();
+	});
+
+	[Fact]
+	public void NotificationGroupsRespectAppIdentityPrivacyAndTheDisplayedSnapshot() => RunSta(() =>
+	{
+		var clock = new System.Diagnostics.Stopwatch();
+		using var store = new RuntimeSettingsStore(new AppSettings { WindowsNotificationHideBody = true }, () => throw new InvalidOperationException());
+		using var hud = new HudCoordinator(store, clock, _ => { });
+		var removed = new List<uint>();
+		var feed = new SystemNotificationFeed(_ => Task.FromResult(new SystemNotificationRead(SystemNotificationAccessStatus.Allowed, [])),
+			remove: record => { removed.Add(record.Id); return Task.FromResult(true); });
+		using var notices = new NotificationCoordinator(store, clock, 1, 2, [], hud, feed);
+		SystemNotificationRecord[] records = [new(1, 100, "test/A", "Chat", "Private", "Private"),
+			new(2, 200, "test/B", "Chat", "Private", "Private"), new(3, 300, "test/a", "Chat", "Private", "Private")];
+		notices.ApplyWindowsFeed(records, 1, mirror: false);
+		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Notifications,
+			new WindowIconService(), () => throw new InvalidOperationException("Opened the row"));
+		view.BuildNotifications(notices, () => throw new InvalidOperationException());
+		IEnumerable<Border> Buttons(string prefix) => Visuals(view.Scroll).OfType<Border>()
+			.Where(b => AutomationProperties.GetName(b).StartsWith(prefix, StringComparison.Ordinal));
+		void Check(int count)
+		{
+			Arrange(view);
+			Assert.Equal(count, Buttons("Chat  ·  ").Count());
+			Assert.DoesNotContain(Visuals(view.Scroll).OfType<TextBlock>(), b => b.Text.Contains("Private"));
+		}
+		Check(2);
+		var expand = TrayCardView.L("展开", "Expand") + " · Chat";
+		Click(Assert.Single(Buttons(expand)));
+		Check(3);
+		Click(Assert.Single(Buttons(TrayCardView.L("收起", "Collapse") + " · Chat")));
+		Check(2);
+		Click(Assert.Single(Buttons(expand)));
+		Check(3);
+		notices.ApplyWindowsFeed([.. records, new(4, 400, "test/A", "Chat", "New", "New")], 2, mirror: false);
+		Click(Assert.Single(Buttons(TrayCardView.L("清除此组", "Clear group"))));
+		Assert.Equal([3u, 1u], removed);
 		view.Release();
 	});
 
@@ -376,7 +415,7 @@ public sealed class MenuBarCardTests
 		using var hud = new HudCoordinator(store, clock, _ => { });
 		var feed = new SystemNotificationFeed(_ => Task.FromResult(new SystemNotificationRead(SystemNotificationAccessStatus.Allowed, [])));
 		using var notices = new NotificationCoordinator(store, clock, 1, 2, [], hud, feed);
-		var records = Enumerable.Range(1, 250).Select(i => new SystemNotificationRecord((uint)i, i, "test/History", $"App {i}", "Title",
+		var records = Enumerable.Range(1, 250).Select(i => new SystemNotificationRecord((uint)i, i, $"test/History{i}", $"App {i}", "Title",
 			i % 3 == 0 ? "🎄 First line\nSecond line" : "Body")).ToArray();
 		notices.ApplyWindowsFeed(records, 1, mirror: false);
 		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Notifications, new WindowIconService(), () => { });

@@ -362,30 +362,71 @@ internal sealed partial class TrayCardView : Grid
 		};
 	}
 
-	private Border NoticeRow(string title, string detail, Action open, Action remove, Image? icon = null)
+	private Border NoticeGroupHeading(NotificationRow item, Action collapse, Action clear)
 	{
+		var panel = new DockPanel();
+		string text = L("清除此组", "Clear group");
+		var remove = Tap(text + " · " + item.Title, clear);
+		remove.Child = Label(text, 12);
+		remove.Margin = new Thickness(16, 1, 1, 1);
+		DockPanel.SetDock(remove, Dock.Right);
+		panel.Children.Add(remove);
+		var arrow = Icon(GlimbarIcon.ChevronUp, 14);
+		DockPanel.SetDock(arrow, Dock.Right);
+		panel.Children.Add(arrow);
+		if (item.Toast != null) panel.Children.Add(NotificationImage(item.Toast));
+		var title = ColorEmojiText.Apply(Label($"{item.Title} ({item.GroupCount})", 13, true));
+		title.TextTrimming = TextTrimming.CharacterEllipsis;
+		title.TextWrapping = TextWrapping.NoWrap;
+		panel.Children.Add(title);
+		var row = new Border { Child = panel, MinHeight = 32, Padding = new Thickness(7, 0, 4, 0), Background = Brushes.Transparent, CornerRadius = new CornerRadius(9) };
+		BindAction(row, L("收起", "Collapse") + " · " + item.Title, collapse);
+		return row;
+	}
+
+	private Border NoticeRow(NotificationRow item, Action expand, Action open, Action remove)
+	{
+		var time = new DateTimeOffset(item.UtcTicks, TimeSpan.Zero).LocalDateTime;
+		string stamp = time.ToString(time.Date == DateTime.Today ? "HH:mm" : "MM/dd HH:mm");
+		string title = item.Title + "  ·  " + stamp;
 		var content = new StackPanel();
 		var header = new DockPanel();
 		var x = Tap(GlimbarLocalization.Translate("Remove") + " · " + title, remove);
 		x.Child = Icon(GlimbarIcon.X, 14, Theme.SecondaryTextBrush);
 		x.ToolTip = GlimbarLocalization.Translate("Remove");
 		x.MinHeight = 28;
+		x.VerticalAlignment = VerticalAlignment.Center;
 		DockPanel.SetDock(x, Dock.Right);
 		header.Children.Add(x);
-		if (icon != null)
+		if (item.GroupCount > 0)
 		{
-			header.Children.Add(icon);
+			string text = L($"{item.GroupCount} 条", $"{item.GroupCount} total");
+			var more = Tap(L("展开", "Expand") + " · " + item.Title + " · " + text, expand, background: Theme.RowSubtleBackgroundBrush);
+			more.Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { Label(text, 11), Icon(GlimbarIcon.ChevronDown, 12, Theme.SecondaryTextBrush) } };
+			more.Padding = new Thickness(4, 1, 6, 1);
+			more.VerticalAlignment = VerticalAlignment.Center;
+			DockPanel.SetDock(more, Dock.Right);
+			header.Children.Add(more);
 		}
-		var caption = ColorEmojiText.Apply(Label(title, 13, true));
-		caption.TextTrimming = TextTrimming.CharacterEllipsis;
-		caption.TextWrapping = TextWrapping.NoWrap;
-		header.Children.Add(caption);
+		var timestamp = Label(stamp, 11);
+		timestamp.Margin = new Thickness(3, 2, 7, 2);
+		DockPanel.SetDock(timestamp, Dock.Right);
+		header.Children.Add(timestamp);
 		content.Children.Add(header);
-		if (detail.Length > 0)
+		if (!item.Expanded || item.Detail.Length == 0)
 		{
-			var note = ColorEmojiText.Apply(Label(detail, 12));
+			if (item.Toast != null && !item.Expanded) header.Children.Add(NotificationImage(item.Toast));
+			var caption = ColorEmojiText.Apply(Label(item.Title, 13, true));
+			caption.TextTrimming = TextTrimming.CharacterEllipsis;
+			caption.TextWrapping = TextWrapping.NoWrap;
+			header.Children.Add(caption);
+		}
+		if (item.Detail.Length > 0)
+		{
+			var note = ColorEmojiText.Apply(Label(item.Detail, 12));
 			note.LineHeight = 18;
-			content.Children.Add(note);
+			if (item.Expanded) header.Children.Add(note);
+			else content.Children.Add(note);
 		}
 		var row = new Border
 		{
