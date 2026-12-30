@@ -299,14 +299,29 @@ internal sealed class TaskbarThumbnailCache
 		using SKPixmap pixels = image.PeekPixels();
 		if (pixels == null)
 			return false;
-		long remaining = ((long)pixels.Width * pixels.Height * MinimumVisiblePercent + 99) / 100;
-		for (int y = 0; y < pixels.Height; y++)
+		int width = pixels.Width, height = pixels.Height, stride = pixels.RowBytes;
+		long remaining = ((long)width * height * MinimumVisiblePercent + 99) / 100;
+		// Captured thumbnails are 32-bit raster images. Only translucent premultiplied
+		// pixels need Skia to recover the original channel levels.
+		bool packed = pixels.ColorType is SKColorType.Bgra8888 or SKColorType.Rgba8888;
+		bool premul = pixels.AlphaType == SKAlphaType.Premul;
+		ReadOnlySpan<byte> data = packed ? pixels.GetPixelSpan() : default;
+		for (int y = 0; y < height; y++)
 		{
-			for (int x = 0; x < pixels.Width; x++)
+			for (int x = 0; x < width; x++)
 			{
-				SKColor color = pixels.GetPixelColor(x, y);
-				if (Math.Max(color.Red, Math.Max(color.Green, color.Blue)) >= VisibleChannelLevel && --remaining == 0)
-					return false;
+				int offset = y * stride + x * 4;
+				if (packed && (!premul || data[offset + 3] == 255))
+				{
+					if (data[offset] < VisibleChannelLevel && data[offset + 1] < VisibleChannelLevel
+						&& data[offset + 2] < VisibleChannelLevel) continue;
+				}
+				else
+				{
+					SKColor color = pixels.GetPixelColor(x, y);
+					if (Math.Max(color.Red, Math.Max(color.Green, color.Blue)) < VisibleChannelLevel) continue;
+				}
+				if (--remaining == 0) return false;
 			}
 		}
 		return true;

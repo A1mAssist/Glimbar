@@ -111,4 +111,19 @@ public sealed class TaskbarProgressAndResourceTests
 		using var above = SKImage.FromBitmap(bitmap);
 		Assert.False(TaskbarThumbnailCache.IsMostlyBlankImage(above));
 	}
+
+	[Theory]
+	[InlineData(SKColorType.Bgra8888)]
+	[InlineData(SKColorType.Rgba8888)]
+	public void ThumbnailCheckSkipsRowPaddingAndCountsTranslucentHighlights(SKColorType type)
+	{
+		using var bitmap = new SKBitmap(new SKImageInfo(25, 2, type, SKAlphaType.Premul), 128);
+		bitmap.GetPixelSpan().Fill(255);
+		bitmap.Erase(new SKColor(23, 23, 23));
+		using var dark = SKImage.FromBitmap(bitmap);
+		Assert.True(TaskbarThumbnailCache.IsMostlyBlankImage(dark));
+		bitmap.SetPixel(24, 1, new SKColor(32, 0, 0, 64));
+		using var highlighted = SKImage.FromBitmap(bitmap);
+		Assert.False(TaskbarThumbnailCache.IsMostlyBlankImage(highlighted));
+	}
 }
