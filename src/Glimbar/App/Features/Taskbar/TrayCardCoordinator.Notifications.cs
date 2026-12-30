@@ -41,6 +41,7 @@ internal sealed partial class TrayCardView
 	{
 		private ObservableCollection<NotificationRow>? _rows;
 		private readonly Dictionary<NotificationRow, FrameworkElement> _detached = new(ReferenceEqualityComparer.Instance);
+		internal readonly HashSet<NotificationRow> FullText = new(ReferenceEqualityComparer.Instance);
 		internal ScrollViewer Scroll { get; }
 		internal Func<NotificationRow, FrameworkElement>? CreateRow { get; set; }
 
@@ -89,7 +90,11 @@ internal sealed partial class TrayCardView
 			}
 			var keep = rows.ToHashSet();
 			for (int i = _rows.Count - 1; i >= 0; i--)
-				if (!keep.Contains(_rows[i])) _rows.RemoveAt(i);
+			{
+				if (keep.Contains(_rows[i])) continue;
+				FullText.Remove(_rows[i]);
+				_rows.RemoveAt(i);
+			}
 			for (int i = 0; i < rows.Count; i++)
 			{
 				var row = rows[i];

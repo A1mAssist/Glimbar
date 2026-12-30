@@ -421,13 +421,7 @@ internal sealed partial class TrayCardView : Grid
 			caption.TextWrapping = TextWrapping.NoWrap;
 			header.Children.Add(caption);
 		}
-		if (item.Detail.Length > 0)
-		{
-			var note = ColorEmojiText.Apply(Label(item.Detail, 12));
-			note.LineHeight = 18;
-			if (item.Expanded) header.Children.Add(note);
-			else content.Children.Add(note);
-		}
+		if (item.Detail.Length > 0) AddNoticeText(item, header, content);
 		var row = new Border
 		{
 			Child = content,
@@ -439,5 +433,46 @@ internal sealed partial class TrayCardView : Grid
 		BindAction(row, title, open);
 		RevealDismissal(row, x);
 		return row;
+	}
+
+	private void AddNoticeText(NotificationRow item, DockPanel header, StackPanel content)
+	{
+		var note = ColorEmojiText.Apply(Label(item.Detail, 12));
+		note.LineHeight = 18;
+		note.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+		var full = _notificationList!.FullText;
+		double preview = 3 * note.LineHeight + note.Margin.Top + note.Margin.Bottom;
+		// Measure wrapped text at the actual viewport width, including inline emoji.
+		var clip = new StackPanel { ClipToBounds = true, MaxHeight = full.Contains(item) ? double.PositiveInfinity : preview, Children = { note } };
+		(item.Expanded ? header.Children : content.Children).Add(clip);
+		Border? button = null;
+		void UpdateText()
+		{
+			bool show = full.Contains(item);
+			clip.MaxHeight = show ? double.PositiveInfinity : preview;
+			string label = show ? L("收起全文", "Show less") : L("展开全文", "Show more");
+			var text = Label(label, 11);
+			text.Foreground = Accent;
+			button!.Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { text, Icon(show ? GlimbarIcon.ChevronUp : GlimbarIcon.ChevronDown, 12, Accent) } };
+			AutomationProperties.SetName(button, label);
+		}
+		note.SizeChanged += (_, _) =>
+		{
+			bool overflows = note.ActualHeight > 3 * note.LineHeight + 1;
+			if (overflows && button == null)
+			{
+				button = Tap("", () =>
+				{
+					if (!full.Add(item)) full.Remove(item);
+					UpdateText();
+				});
+				button.HorizontalAlignment = HorizontalAlignment.Left;
+				button.Margin = new Thickness(0, 1, 0, 0);
+				button.Padding = new Thickness(0, 2, 5, 2);
+				content.Children.Add(button);
+				UpdateText();
+			}
+			if (button != null) button.Visibility = overflows ? Visibility.Visible : Visibility.Collapsed;
+		};
 	}
 }

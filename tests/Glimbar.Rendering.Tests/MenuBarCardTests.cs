@@ -378,6 +378,36 @@ public sealed class MenuBarCardTests
 	});
 
 	[Fact]
+	public void LongNotificationsExpandWithoutActivatingAndKeepTheirStateAcrossRefresh() => RunSta(() =>
+	{
+		var clock = new System.Diagnostics.Stopwatch();
+		using var store = new RuntimeSettingsStore(new AppSettings(), () => throw new InvalidOperationException());
+		using var hud = new HudCoordinator(store, clock, _ => { });
+		var feed = new SystemNotificationFeed(_ => Task.FromResult(new SystemNotificationRead(SystemNotificationAccessStatus.Allowed, [])));
+		using var notices = new NotificationCoordinator(store, clock, 1, 2, [], hud, feed);
+		var text = string.Concat(Enumerable.Repeat("This is a long body with emoji 📦. ", 12));
+		notices.Enqueue(new NotificationItem(1, "Chat", "chat", "Chat", text, null));
+		notices.Enqueue(new NotificationItem(2, "Mail", "mail", "Mail", "one\ntwo\nthree", null));
+		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Notifications,
+			new WindowIconService(), () => throw new InvalidOperationException("Activated the row"));
+		view.BuildNotifications(notices, () => { });
+		Arrange(view);
+		Border Button(string name) => Assert.Single(Visuals(view.Scroll).OfType<Border>(), b => AutomationProperties.GetName(b) == name);
+		var note = Assert.Single(Visuals(view.Scroll).OfType<TextBlock>(), label => AutomationProperties.GetName(label) == text);
+		var clip = Assert.IsType<StackPanel>(note.Parent);
+		Assert.Equal(58, LayoutInformation.GetLayoutSlot(clip).Height);
+		Click(Button(TrayCardView.L("展开全文", "Show more")));
+		notices.Queue.Refresh();
+		view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+		Arrange(view);
+		Assert.True(LayoutInformation.GetLayoutSlot(clip).Height >= note.ActualHeight && note.ActualHeight > 54);
+		Click(Button(TrayCardView.L("收起全文", "Show less")));
+		Arrange(view);
+		Assert.Equal(58, LayoutInformation.GetLayoutSlot(clip).Height);
+		view.Release();
+	});
+
+	[Fact]
 	public void NotificationsKeepColorEmojiTogetherAndLeaveTextPresentationAlone() => RunSta(() =>
 	{
 		var clock = new System.Diagnostics.Stopwatch();
