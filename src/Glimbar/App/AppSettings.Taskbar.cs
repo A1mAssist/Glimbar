@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using Glimbar.Core.Motion;
+using Glimbar.Core.Protocol;
+using Glimbar.Platform.Graphics;
+using Glimbar.Windowing;
 
 namespace Glimbar.App;
 
@@ -14,6 +17,25 @@ public sealed partial record AppSettings
 	internal bool ShowLaunchpadButton => LaunchpadEnabled && (MacMenuBar ? LaunchpadOnDock : LaunchpadOnTaskbar);
 
 	public string TaskbarPanelStyle { get; set; } = "glimbar";
+	public string TaskbarSurface { get; set; } = "inherit";
+	internal static string NormalizeTaskbarSurface(string? value) => value switch
+	{
+		"transparent" or "glass" => value,
+		"acrylic" when AcrylicWindowTarget.IsSupported() => value,
+		_ => "inherit"
+	};
+
+	internal string SafetySurface => CustomTaskbar && !SurfaceRollout.IsKnownSurface(Surface) && SurfaceRollout.IsKnownSurface(TaskbarSurface)
+		? TaskbarSurface : Surface;
+
+	internal ThemePalette ResolveTaskbarTheme(ThemePalette appearance, bool recording = false) => TaskbarSurface switch
+	{
+		"transparent" when HigherContrast == true || AccessibilitySettings.IsHighContrastEnabled() => ThemePalette.Resolve("pureblack", Accent, AccentCustom),
+		"transparent" => new("transparent", SkiaSharp.SKColors.Transparent, false, appearance.Accent),
+		"glass" or "acrylic" => ThemePalette.Resolve(recording ? ThemePalette.DefaultSurfaceKey : TaskbarSurface, Accent, AccentCustom),
+		_ => appearance
+	};
+
 	public bool TaskbarAppProgress { get; set; } = true;
 	public IReadOnlyDictionary<string, TaskbarMonitorLayout> TaskbarMonitorLayouts { get; set; } =
 		new Dictionary<string, TaskbarMonitorLayout>(StringComparer.OrdinalIgnoreCase);

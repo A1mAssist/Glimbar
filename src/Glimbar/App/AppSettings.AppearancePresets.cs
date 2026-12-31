@@ -24,13 +24,13 @@ public sealed record AppearancePreset(string Surface, string Accent, string Acce
 	IslandShape Shape, int Size, int OpenSize, int CornerRoundness, string Visualizer, string VisualizerColor,
 	string MusicBackground, string ProgressBar, string TaskbarStyle, int TaskbarScale, int TaskbarIconScale,
 	bool TaskbarDock, bool TaskbarTrayDock, int TaskbarDockSize, string WeatherLook, string ClockStyle,
-	string DayClockColor, string DayClockStyle, int DayClockSize, bool DesktopSnow)
+	string DayClockColor, string DayClockStyle, int DayClockSize, bool DesktopSnow, string TaskbarSurface = "inherit")
 {
 	internal static AppearancePreset Capture(AppSettings s) => new(s.Surface, s.Accent, s.AccentCustom,
 		s.GlassBlur, s.Shape, s.Size, s.OpenSize, s.CornerRoundness, s.Visualizer, s.VisualizerColor,
 		s.MusicBackground, s.ProgressBar, s.TaskbarStyle, s.TaskbarScale, s.TaskbarIconScale,
 		s.TaskbarDock, s.TaskbarTrayDock, s.TaskbarDockSize, s.WeatherLook, s.ClockStyle,
-		s.DayClockColor, s.DayClockStyle, s.DayClockSize, s.DesktopSnow);
+		s.DayClockColor, s.DayClockStyle, s.DayClockSize, s.DesktopSnow, s.TaskbarSurface);
 
 	internal bool Supported => ThemePalette.SurfaceOptions.Any(option => option.Key == Surface);
 
@@ -47,6 +47,7 @@ public sealed record AppearancePreset(string Surface, string Accent, string Acce
 		Visualizer = Visualizer ?? s.Visualizer, VisualizerColor = VisualizerColor ?? s.VisualizerColor,
 		MusicBackground = MusicBackground ?? s.MusicBackground, ProgressBar = ProgressBar ?? s.ProgressBar,
 		TaskbarStyle = TaskbarStyle ?? s.TaskbarStyle,
+		TaskbarSurface = AppSettings.NormalizeTaskbarSurface(TaskbarSurface),
 		TaskbarScale = AppSettings.NormalizeTaskbarScale(TaskbarScale),
 		TaskbarIconScale = AppSettings.NormalizeTaskbarIconScale(TaskbarIconScale),
 		TaskbarDock = TaskbarDock, TaskbarTrayDock = TaskbarTrayDock,

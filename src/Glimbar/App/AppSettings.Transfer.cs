@@ -54,6 +54,7 @@ public sealed partial record AppSettings
 			[nameof(TitleInPill)] = "Song title in the closed pill",
 			[nameof(TaskbarScale)] = "Taskbar scale",
 			[nameof(TaskbarPanelStyle)] = "System panel style",
+			[nameof(TaskbarSurface)] = "Taskbar background",
 			[nameof(TaskbarIconScale)] = "Icon proportion",
 			[nameof(TaskbarDockSize)] = "Dock size",
 			[nameof(TaskbarDock)] = "Dock effect",

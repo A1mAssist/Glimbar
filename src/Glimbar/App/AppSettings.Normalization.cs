@@ -54,6 +54,7 @@ public sealed partial record AppSettings
 			TaskbarTrayOrder = (TaskbarTrayOrder ?? []).Where(HasText).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
 			TaskbarScale = NormalizeTaskbarScale(TaskbarScale),
 			TaskbarPanelStyle = TaskbarPanelStyle == "windows" ? "windows" : defaults.TaskbarPanelStyle,
+			TaskbarSurface = NormalizeTaskbarSurface(TaskbarSurface),
 			TaskbarIconScale = NormalizeTaskbarIconScale(TaskbarIconScale),
 			TaskbarMonitorLayouts = NormalizeTaskbarLayouts(),
 			TaskbarTrayVisibility = TaskbarTrayVisibility == null ? new Dictionary<string, bool>()

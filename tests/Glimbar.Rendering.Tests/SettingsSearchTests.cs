@@ -207,6 +207,25 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 	});
 
 	[Fact]
+	public void ClearDockKeepsTheIslandAndMenuSettingsIndependent() => RunSta(() =>
+	{
+		using var services = new WindowServiceComposition();
+		var settings = new AppSettings { CustomTaskbar = true, MacMenuBar = true, Surface = "graphite", ReduceMotion = true };
+		services.Settings.PendingSettingsTarget = ("Taskbar", "");
+		var root = services.Settings.BuildGeneralSettingsPage(settings, Context(), edit => settings = edit(settings));
+		var clear = Assert.Single(Descendants<ToggleButton>(root), t => t.Tag as string == "transparent");
+		clear.IsChecked = true;
+		Assert.Equal("transparent", settings.TaskbarSurface);
+		Assert.Equal("graphite", settings.Surface);
+		Assert.False(settings.MenuBarTransparent);
+		var dock = Assert.Single(Descendants<ToggleSwitch>(root), t =>
+			AutomationProperties.GetName(t) == GlimbarLocalization.Translate("Show Launchpad in the Dock"));
+		dock.IsChecked = true;
+		Assert.True(settings.ShowLaunchpadButton);
+		Assert.False(settings.LaunchpadOnTaskbar);
+	});
+
+	[Fact]
 	public void ReopeningMenuBarDuringCollapseKeepsItsSettingsVisible() => RunSta(() =>
 	{
 		using var services = new WindowServiceComposition();

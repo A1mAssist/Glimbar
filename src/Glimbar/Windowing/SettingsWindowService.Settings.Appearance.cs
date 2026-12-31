@@ -18,7 +18,10 @@ internal sealed partial class SettingsWindowService
 			var panel = GetOrCreatePanel("Appearance");
 			var blur = BuildSliderRow(Labels.GlassBlur,
 				Current.GlassBlur, 0, 100, value => Update(current => current with { GlassBlur = value }), "%");
-			blur.Visibility = ThemePalette.UsesGlassBlur(Current.Surface) ? Visibility.Visible : Visibility.Collapsed;
+			void RefreshBlur() => blur.Visibility = ThemePalette.UsesGlassBlur(Latest.Surface) || Latest.CustomTaskbar && Latest.TaskbarSurface == "glass"
+				? Visibility.Visible : Visibility.Collapsed;
+			RefreshBlur();
+			panel.Loaded += (_, _) => RefreshBlur();
 
 			var accentRow = BuildColorOptionRow(Labels.Accent, ThemePalette.AccentOptions, Current.Accent,
 				choice => ResolveThemeColor(Current.Surface, choice, Current.AccentCustom), choice =>
@@ -64,7 +67,7 @@ internal sealed partial class SettingsWindowService
 			bool needsConfirmation = SurfaceRollout.IsKnownSurface(choice) && !SurfaceRollout.IsKnownSurface(Latest.Surface);
 			if (!needsConfirmation || ConfirmSeeThroughSurface())
 			{
-				SurfaceSafetyGuard.RecordFailure(choice);
+				SurfaceSafetyGuard.TrackChange(Latest, Latest with { Surface = choice });
 				Update(current => current with { Surface = choice, Accent = ThemePalette.GetMatchingAccentKey(choice) ?? current.Accent });
 			}
 			RefreshSettingsWindow();

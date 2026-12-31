@@ -42,7 +42,7 @@ public sealed class SceneAndAppearanceTests
 	public void ScheduleSurvivesRestartAndOnlyAppliesAppearance()
 	{
 		var settings = new AppSettings { SettingsSchema = AppSettings.CurrentSettingsSchema, DayStartHour = 8, NightStartHour = 21 };
-		var day = AppearancePreset.Capture(settings with { Surface = "glass", GlassBlur = 58, TaskbarScale = 110,
+		var day = AppearancePreset.Capture(settings with { Surface = "glass", TaskbarSurface = "transparent", GlassBlur = 58, TaskbarScale = 110,
 			DayClockSize = 250, WeatherLook = "colourful", NoteText = "private", ProxySecretProtected = "private" });
 		var night = AppearancePreset.Capture(settings with { Surface = "pureblack", Accent = "green" });
 		var stored = RoundTrip(settings with { DayAppearance = day, NightAppearance = night, ScheduleAppearance = true });

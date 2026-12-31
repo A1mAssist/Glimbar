@@ -420,7 +420,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 					MonitorDevice = Win32NativeApi.GetMonitorDeviceName(in primaryMonitor)
 				};
 				menu.ConfigureMenuContext(primaryMonitor, Win32NativeApi.GetMonitorDpi(in primaryMonitor, 96u) / 96f, _settings);
-				menu.TaskbarRenderer.Theme = ThemePalette.Resolve(_cardRecorder.ResolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom);
+				menu.ApplyTheme(_settings, ThemePalette.Resolve(_cardRecorder.ResolveEffectiveSurface(_settings), _settings.Accent, _settings.AccentCustom), _cardRecorder.Active);
 			}
 			else
 			{
@@ -518,7 +518,7 @@ internal sealed class TaskbarOverlayHost : IDisposable
 			if (!primary) overlay.TaskbarRenderer.SharedIconSizes = _primaryTaskbarOverlay!.TaskbarRenderer.IconSizes;
 			overlay.InitializeOverlay(monitor, settings.TaskbarAutoHideFor(overlay.MonitorDevice), _taskbarTopmost, _taskbarSide,
 				_taskbarLayout.GetSideReservedHeight(monitor, _taskbarSide), layout.Scale, layout.IconScale);
-			overlay.TaskbarRenderer.Theme = ThemePalette.Resolve(_cardRecorder.ResolveEffectiveSurface(settings), settings.Accent, settings.AccentCustom);
+			overlay.ApplyTheme(settings, ThemePalette.Resolve(_cardRecorder.ResolveEffectiveSurface(settings), settings.Accent, settings.AccentCustom), _cardRecorder.Active);
 			WireOverlay(overlay, primary);
 			if (!primary) overlay.RefreshAppBar();
 			return overlay;

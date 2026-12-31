@@ -2,6 +2,8 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using Glimbar.App;
+using Glimbar.Core.Protocol;
+using Glimbar.Platform.Graphics;
 using Glimbar.Shell.Taskbar;
 
 namespace Glimbar.Windowing;
@@ -95,6 +97,20 @@ internal sealed partial class SettingsWindowService
 					Update(current => current with { TaskbarStyle = choice });
 					_refreshTaskbarRows?.Invoke();
 				});
+			var background = BuildOptionRow(Labels.TaskbarBackground,
+				AcrylicWindowTarget.IsSupported()
+					? [("inherit", "Follow appearance"), ("transparent", "Transparent"), ("glass", "Glass"), ("acrylic", "Acrylic")]
+					: [("inherit", "Follow appearance"), ("transparent", "Transparent"), ("glass", "Glass")],
+				Current.TaskbarSurface, choice =>
+				{
+					if (SurfaceRollout.IsKnownSurface(choice) && !SurfaceRollout.IsKnownSurface(Latest.SafetySurface) && !ConfirmSeeThroughSurface())
+					{
+						RefreshSettingsWindow();
+						return;
+					}
+					SurfaceSafetyGuard.TrackChange(Latest, Latest with { TaskbarSurface = choice });
+					Update(current => current with { TaskbarSurface = choice });
+				});
 			var position = BuildOptionRow(Labels.TaskbarPosition,
 				[("bottom", "Bottom"), ("left", "Left"), ("right", "Right")],
 				Current.TaskbarPosition is "left" or "right" ? Current.TaskbarPosition : "bottom",
@@ -171,6 +187,7 @@ internal sealed partial class SettingsWindowService
 				Apply(ownStart, customTaskbarEnabled);
 				RefreshLaunchpadRows(launchpad, dockLaunchpad);
 				Apply(style, customTaskbarEnabled);
+				Apply(background, customTaskbarEnabled);
 				Apply(displayLayout, customTaskbarEnabled);
 				Apply(position, customTaskbarEnabled);
 				Apply(hideWindowsTaskbar, !customTaskbarEnabled, windowsReason);
@@ -201,6 +218,10 @@ internal sealed partial class SettingsWindowService
 			customTaskbar = BuildToggleRow(Labels.GlimbarTaskbar,
 				Current.CustomTaskbar, enabled =>
 				{
+					var next = Latest with { CustomTaskbar = enabled };
+					if (enabled && SurfaceRollout.IsKnownSurface(next.SafetySurface) && !SurfaceRollout.IsKnownSurface(Latest.SafetySurface)
+						&& !ConfirmSeeThroughSurface()) return false;
+					SurfaceSafetyGuard.TrackChange(Latest, next);
 					Update(current => current with { CustomTaskbar = enabled });
 					RefreshTaskbarRows();
 					refreshPlacement();
@@ -212,7 +233,7 @@ internal sealed partial class SettingsWindowService
 			_refreshTaskbarRows = RefreshTaskbarRows;
 
 			taskbar.Children.Add(CreateSectionHeading("Glimbar taskbar"));
-			taskbar.Children.Add(BuildSettingsSection(customTaskbar, style, position, everyScreen, appsOnOwnScreen, ownStart, launchpad, dockLaunchpad));
+			taskbar.Children.Add(BuildSettingsSection(customTaskbar, style, background, position, everyScreen, appsOnOwnScreen, ownStart, launchpad, dockLaunchpad));
 			taskbar.Children.Add(CreateSectionHeading("Size and auto-hide"));
 			taskbar.Children.Add(displayLayout);
 			taskbar.Children.Add(CreateSectionHeading("Dock and previews"));

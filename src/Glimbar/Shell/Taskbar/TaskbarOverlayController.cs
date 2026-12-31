@@ -52,6 +52,15 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 	public string FrameTimings => _renderer.DescribeFrameTimings();
 	public OverlayWindow Window => _overlayWindow;
 	public TaskbarOverlayRenderer TaskbarRenderer => _taskbarRenderer;
+	internal ThemePalette PanelTheme { get; private set; }
+
+	internal void ApplyTheme(AppSettings settings, ThemePalette appearance, bool recording)
+	{
+		// The menu bar, flyouts and thumbnail cards keep the app theme even on a clear Dock.
+		PanelTheme = appearance;
+		_taskbarRenderer.Theme = settings.CustomTaskbar ? settings.ResolveTaskbarTheme(appearance, recording) : appearance;
+		NeedsRedraw = true;
+	}
 
 	public bool WasLastFrameSkipped() => _lastRenderSkippedForReveal || _renderer.LastFrameSkipped;
 
@@ -70,6 +79,7 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 		_lastMaximizedAt = double.MinValue;
 		_overlayWindow = new OverlayWindow { QuitOnDestroy = false };
 		_taskbarRenderer = new TaskbarOverlayRenderer();
+		PanelTheme = _taskbarRenderer.Theme;
 		DpiScale = 1f;
 		NeedsRedraw = true;
 		_dockScalePercent = 140;

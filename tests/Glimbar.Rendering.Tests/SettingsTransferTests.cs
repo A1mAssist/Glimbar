@@ -18,7 +18,7 @@ public sealed class SettingsTransferTests
 		var source = new AppSettings
 		{
 			Language = "zh-Hans", Shape = IslandShape.Notch, ReduceMotion = true, ProgressBar = "hearts",
-			TaskbarPanelStyle = "windows",
+			TaskbarPanelStyle = "windows", TaskbarSurface = "transparent",
 			MacMenuBar = true, MenuBarTransparent = true, MenuBarGlassTone = "dark", MenuBarBatteryPercent = "always", MenuBarShowAppName = false,
 			MenuBarCoexistence = "custom", MenuBarShowTray = false, MenuBarShowClock = false, MenuBarShowNotifications = false,
 			MenuBarMonochromeTray = false, MenuBarTrayLimit = 0,
@@ -49,6 +49,7 @@ public sealed class SettingsTransferTests
 		var updated = preview.Updated;
 		Assert.Equal("windows", updated.TaskbarPanelStyle);
 		Assert.True(updated.MacMenuBar);
+		Assert.Equal("transparent", updated.TaskbarSurface);
 		Assert.True(updated.MenuBarTransparent);
 		Assert.Equal("custom", updated.MenuBarCoexistence);
 		Assert.False(updated.MenuBarShowTray);

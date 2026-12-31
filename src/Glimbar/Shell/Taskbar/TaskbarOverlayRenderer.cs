@@ -42,6 +42,8 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 	private readonly SKPaint _fillPaint = new() { IsAntialias = true };
 	private readonly SKPaint _strokePaint = new() { IsAntialias = true, Style = SKPaintStyle.Stroke };
 	private bool _lightSurface;
+	private (uint Image, SKRectI Bounds) _wallpaperSample;
+	private bool _lightWallpaper;
 	private bool _hasChroma;
 
 	private static readonly SKColor AttentionColor = new(255, 159, 10);
@@ -65,6 +67,20 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 		return _fillPaint;
 	}
 
+	private bool LightWallpaper(SKCanvas canvas, SKRect bar)
+	{
+		if (Backdrop is not { } wallpaper) return false;
+		var bounds = SKRectI.Round(canvas.TotalMatrix.MapRect(bar));
+		bounds.Offset(ScreenOrigin.X, ScreenOrigin.Y);
+		var key = (wallpaper.Image.UniqueId, bounds);
+		if (_wallpaperSample != key)
+		{
+			_lightWallpaper = WallpaperGlassService.WithRegionLuminance(wallpaper, bounds).Luminance >= .53f;
+			_wallpaperSample = key;
+		}
+		return _lightWallpaper;
+	}
+
 	public void DrawTaskbar(SKCanvas canvas, float dpiScale, float layoutWidth, float layoutHeight,
 		TaskbarScene scene, TaskbarArrangement layout, float barWidth, TaskbarPointer pointer, bool clear = true)
 	{
@@ -72,7 +88,7 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 		{
 			canvas.Clear(SKColors.Transparent);
 		}
-		_lightSurface = Theme.LightSurface;
+		bool transparent = Theme.Name == "transparent";
 		_hasChroma = Theme.Chroma is not null;
 		using var frame = new CanvasState(canvas);
 		canvas.Scale(dpiScale);
@@ -82,6 +98,9 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 		DockSwell? swell = pointer.Dragged < 0 ? pointer.Swell : null;
 		DockSwell? backgroundSwell = pointer.Dragged < 0 ? pointer.Swell : pointer.DragSwell;
 		SKRect bar = GetBarBounds(layoutWidth, layoutHeight, barWidth + (backgroundSwell?.Extra ?? 0f), dpiScale, IsIslandStyle ? IslandInset : 0f);
+		// Keep the contrast stable as the cursor magnifies individual icons.
+		_lightSurface = transparent ? LightWallpaper(canvas, GetBarBounds(layoutWidth, layoutHeight, layout.Width,
+			dpiScale, IsIslandStyle ? IslandInset : 0f)) : Theme.LightSurface;
 		float slotsLeft = GetSlotOriginX(layoutWidth, layout, dpiScale);
 		SKPath outline = GetTaskbarPath(bar, backgroundSwell, slotsLeft);
 		LastOutline = outline;
@@ -98,8 +117,11 @@ public sealed partial class TaskbarOverlayRenderer : IDisposable
 			}
 			return;
 		}
-		DrawBackdrop(canvas, outline, raisedBar, bar);
-		DrawOutline(canvas, outline, raisedBar, dpiScale);
+		if (!transparent)
+		{
+			DrawBackdrop(canvas, outline, raisedBar, bar);
+			DrawOutline(canvas, outline, raisedBar, dpiScale);
+		}
 
 		if (showGarland)
 		{

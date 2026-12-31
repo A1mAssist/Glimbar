@@ -213,6 +213,7 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.AppVolume);
 		Add(Labels.WheelSwitchWindows);
 		Add(Labels.TaskbarStyle, Actions("Island", "Notch", "Compact Dock", "Tray", "托盘", "收起托盘"));
+		Add(Labels.TaskbarBackground, Actions("Dock", "Follow appearance", "Transparent", "Glass", "Acrylic"));
 		Add(Labels.TaskbarScale);
 		Add(Labels.TaskbarDisplay, Actions("Size and auto-hide", "Global"), fallback: Labels.TaskbarScale);
 		Add(Labels.CustomizeTaskbarDisplay, Actions("Follow global"), fallback: Labels.TaskbarDisplay);

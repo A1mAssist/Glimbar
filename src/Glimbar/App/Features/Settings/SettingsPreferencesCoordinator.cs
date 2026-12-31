@@ -167,7 +167,7 @@ internal sealed class SettingsPreferencesCoordinator
 		if (next is null) return;
 		var updated = next.Apply(settings);
 		if (updated == settings) return;
-		if (updated.Surface != settings.Surface) SurfaceSafetyGuard.RecordFailure(updated.Surface);
+		SurfaceSafetyGuard.TrackChange(settings, updated);
 		ReplaceSettings(updated);
 		_settingsWindow.RefreshScheduledAppearance();
 	}
@@ -261,8 +261,7 @@ internal sealed class SettingsPreferencesCoordinator
 		ThemePalette palette = ResolveTheme(settings);
 		foreach (TaskbarOverlayController item in _taskbarLayout.GetRendererContexts())
 		{
-			item.TaskbarRenderer.Theme = palette;
-			item.NeedsRedraw = true;
+			item.ApplyTheme(settings, palette, _cardRecorder.Active);
 		}
 		_liquidMorph.FillColor = palette.Pill.WithAlpha((byte)(palette.Glass ? 217 : byte.MaxValue));
 		_phoneShare.ApplyTheme(palette, ComputeRevealWidth(settings, 0.6f));
@@ -291,8 +290,7 @@ internal sealed class SettingsPreferencesCoordinator
 		ThemePalette theme = ResolveTheme(settings);
 		foreach (TaskbarOverlayController bar in _taskbarLayout.GetRendererContexts())
 		{
-			bar.TaskbarRenderer.Theme = theme;
-			bar.NeedsRedraw = true;
+			bar.ApplyTheme(settings, theme, _cardRecorder.Active);
 		}
 		_liquidMorph.FillColor = theme.Pill.WithAlpha((byte)(theme.Glass ? 217 : byte.MaxValue));
 		DisplayColorFilter.SetGlassBlurPercent(settings.GlassBlur);

@@ -7,6 +7,7 @@ using Glimbar.App.Features.Settings;
 using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Runtime;
 using Glimbar.Core.Clipboard;
+using Glimbar.Core.Protocol;
 using Glimbar.Platform.Graphics;
 using Glimbar.Scene;
 using Glimbar.Windowing;
@@ -63,7 +64,7 @@ internal sealed class CardRecorderCoordinator : IDisposable
 
 	private bool ShouldEnableCaptureExclusion(AppSettings settings)
 	{
-		if ((ThemePalette.UsesGlassBlur(settings.Surface) || settings.Surface == "acrylic") && !settings.HideFromCaptures)
+		if (SurfaceRollout.IsKnownSurface(settings.SafetySurface) && !settings.HideFromCaptures)
 		{
 			return !WindowCaptureService.IsWindowCaptureEnabled();
 		}
@@ -177,7 +178,7 @@ internal sealed class CardRecorderCoordinator : IDisposable
 
 	internal void ResetInstantReplayPromptOnThemeChange(AppSettings settings, AppSettings? previous)
 	{
-		if (previous is null || !ThemePalette.UsesGlassBlur(settings.Surface) || ThemePalette.UsesGlassBlur(previous.Surface))
+		if (previous is null || !ThemePalette.UsesGlassBlur(settings.SafetySurface) || ThemePalette.UsesGlassBlur(previous.SafetySurface))
 		{
 			return;
 		}

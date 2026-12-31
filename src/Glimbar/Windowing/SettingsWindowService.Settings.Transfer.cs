@@ -95,7 +95,7 @@ internal sealed partial class SettingsWindowService
 		async void Apply(AppSettings.ImportPreview preview)
 		{
 			if (Context.CommitImport is not { } commit || viewer != _settingsScrollViewer) return;
-			if (SurfaceRollout.IsKnownSurface(preview.Updated.Surface) && !SurfaceRollout.IsKnownSurface(preview.Original.Surface)
+			if (SurfaceRollout.IsKnownSurface(preview.Updated.SafetySurface) && !SurfaceRollout.IsKnownSurface(preview.Original.SafetySurface)
 				&& !ConfirmSeeThroughSurface()) return;
 			Feedback("Saving…", busy: true);
 			SettingsStore.StagedImport stage;
@@ -111,7 +111,7 @@ internal sealed partial class SettingsWindowService
 				{
 					if (commit(current, stage) is not { } imported) return current;
 					saved = true;
-					if (imported.Surface != current.Surface) SurfaceSafetyGuard.RecordFailure(imported.Surface);
+					SurfaceSafetyGuard.TrackChange(current, imported);
 					return imported;
 				}
 			}));
@@ -196,6 +196,7 @@ internal sealed partial class SettingsWindowService
 			"date" when title == "Clock style" => "Date clock",
 			"12h" => "12-hour",
 			"24h" => "24-hour",
+			"inherit" when title == "Taskbar background" => "Follow appearance",
 			string key when title == "Surface style" => ThemePalette.SurfaceOptions.FirstOrDefault(option => option.Key == key).Label ?? "—",
 			string key when title == "Accent" => ThemePalette.AccentOptions.FirstOrDefault(option => option.Key == key).Label ?? "—",
 			string key => char.ToUpperInvariant(key[0]) + key[1..],

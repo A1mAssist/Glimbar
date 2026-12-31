@@ -17,6 +17,53 @@ namespace Glimbar.Tests;
 
 public sealed class TaskbarPreviewTests
 {
+	[Fact]
+	public void IndependentBarMaterialPreservesPanelThemeAndRecoversWithoutResettingTheIsland()
+	{
+		var appearance = ThemePalette.Resolve("purewhite", "blue");
+		var settings = new AppSettings { Surface = appearance.Name, CustomTaskbar = true, Accent = "blue" };
+		Assert.Same(appearance, settings.ResolveTaskbarTheme(appearance));
+		Assert.Equal("inherit", AppSettings.ParseStoredJson("""{"TaskbarSurface":"unknown"}""")!.TaskbarSurface);
+		using var bar = new TaskbarOverlayController();
+		settings.TaskbarSurface = "glass";
+		bar.ApplyTheme(settings, appearance, false);
+		Assert.Same(appearance, bar.PanelTheme);
+		Assert.True(bar.TaskbarRenderer.Theme.Glass);
+		Assert.Equal("glass", settings.SafetySurface);
+		Assert.Equal("purewhite", (settings with { CustomTaskbar = false }).SafetySurface);
+		bar.ApplyTheme(settings, appearance, true);
+		Assert.False(bar.TaskbarRenderer.Theme.Glass);
+		var recovered = SurfaceSafetyGuard.Recover(settings, "black");
+		Assert.Equal("purewhite", recovered.Surface);
+		Assert.Equal("inherit", recovered.TaskbarSurface);
+		var contrast = settings with { TaskbarSurface = "transparent", HigherContrast = true };
+		Assert.Equal("pureblack", contrast.ResolveTaskbarTheme(appearance).Name);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void TransparentDockHasNoFillOrRimAndContrastsWithWallpaper(bool light)
+	{
+		var settings = new AppSettings { TaskbarSurface = "transparent", MacMenuBar = true, LaunchpadOnDock = true };
+		var scene = TaskbarSurfaceHost.CreateScene(new TaskbarPreviewData([], new Dictionary<string, SKImage>(), [], null, []), settings, DateTime.Now);
+		using var renderer = new TaskbarOverlayRenderer { MacMenuBarMode = true,
+			Theme = settings.ResolveTaskbarTheme(ThemePalette.Resolve("black", "blue")) };
+		if (AccessibilitySettings.IsHighContrastEnabled()) { Assert.Equal("pureblack", renderer.Theme.Name); return; }
+		using var bitmap = new SKBitmap(200, 80);
+		using var canvas = new SKCanvas(bitmap);
+		using var background = new SKBitmap(200, 80);
+		background.Erase(light ? SKColors.White : SKColors.Black);
+		using var wallpaper = SKImage.FromBitmap(background);
+		renderer.Backdrop = new GlassBackdrop(wallpaper, default, light ? 1 : 0);
+		var layout = renderer.BuildArrangement(scene);
+		renderer.DrawTaskbar(canvas, 1, 200, 80, scene, layout, layout.Width, TaskbarPointer.None);
+		var dots = bitmap.Pixels.Where(p => p.Alpha > 0).ToArray();
+		Assert.InRange(dots.Length, 80, 250);
+		Assert.Contains(dots, pixel => pixel.Alpha > 200);
+		Assert.All(dots.Where(p => p.Alpha > 200), pixel => Assert.Equal(light, pixel.Red < 128));
+	}
+
 	[Theory]
 	[InlineData("bottom", IslandSide.Bottom)]
 	[InlineData("left", IslandSide.Left)]

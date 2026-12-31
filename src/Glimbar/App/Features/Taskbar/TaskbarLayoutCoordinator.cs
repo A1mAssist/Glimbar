@@ -162,16 +162,8 @@ internal sealed class TaskbarLayoutCoordinator
 		return false;
 	}
 
-	internal bool ShouldCaptureTaskbarGlass()
-	{
-		if (ThemePalette.UsesGlassBlur(_settingsStore.Current.Surface) || _settingsStore.Current.Surface == "acrylic")
-		{
-			if (GlassBackdropUnderlay.IsSupported)
-				return false;
-			return !_cardRecorder.Active;
-		}
-		return false;
-	}
+	// The bar and the preview each gate capture on their own resolved material.
+	internal bool ShouldCaptureTaskbarGlass() => !GlassBackdropUnderlay.IsSupported && !_cardRecorder.Active;
 
 	internal void BindTaskbarOrdering(TaskbarOverlayController overlay)
 	{

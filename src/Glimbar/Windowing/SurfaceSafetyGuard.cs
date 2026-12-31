@@ -24,7 +24,7 @@ internal static class SurfaceSafetyGuard
 		lock (_gate)
 		{
 			_state = LoadState();
-			var rollout = SurfaceRollout.Evaluate(_state, settings.Surface, DateTimeOffset.Now);
+			var rollout = SurfaceRollout.Evaluate(_state, settings.SafetySurface, DateTimeOffset.Now);
 			_state = rollout.State;
 			_recoveryPending = false;
 			_nextHeartbeatMs = 0L;
@@ -33,23 +33,31 @@ internal static class SurfaceSafetyGuard
 			{
 				return settings;
 			}
-			AppLogger.Log($"Surface: the app died on '{settings.Surface}'; back to '{rollout.Surface}'.");
-			string? previousAccent = ThemePalette.GetMatchingAccentKey(settings.Surface);
-			bool resetAccent = previousAccent != null && previousAccent == settings.Accent;
-			AppSettings appSettings = settings with { };
-			appSettings.Surface = rollout.Surface;
-			appSettings.ScheduleAppearance = false;
-			appSettings.Accent = resetAccent ? ThemePalette.DefaultAccentKey : settings.Accent;
+			AppLogger.Log($"Surface: the app died on '{settings.SafetySurface}'; disabling glass surfaces.");
+			AppSettings appSettings = Recover(settings, rollout.Surface);
 			appSettings.Save();
 			return appSettings;
 		}
 	}
 
-	public static void RecordFailure(string reason)
+	internal static AppSettings Recover(AppSettings settings, string fallback)
 	{
+		var result = settings with { ScheduleAppearance = false };
+		if (SurfaceRollout.IsKnownSurface(settings.TaskbarSurface)) result.TaskbarSurface = "inherit";
+		if (!SurfaceRollout.IsKnownSurface(settings.Surface)) return result;
+		result.Surface = fallback;
+		if (ThemePalette.GetMatchingAccentKey(settings.Surface) is { } accent && settings.Accent == accent)
+			result.Accent = ThemePalette.DefaultAccentKey;
+		return result;
+	}
+
+	internal static void TrackChange(AppSettings before, AppSettings after)
+	{
+		if (before.SafetySurface == after.SafetySurface && (before.TaskbarSurface == after.TaskbarSurface ||
+			!after.CustomTaskbar || !SurfaceRollout.IsKnownSurface(after.TaskbarSurface))) return;
 		lock (_gate)
 		{
-			_state = SurfaceRollout.ApplySurface(_state, reason, DateTimeOffset.Now);
+			_state = SurfaceRollout.ApplySurface(_state, after.SafetySurface, DateTimeOffset.Now);
 			_recoveryPending = _state.TrialSurface.Length > 0;
 			SaveState(_state);
 		}

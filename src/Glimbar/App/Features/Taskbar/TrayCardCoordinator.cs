@@ -95,7 +95,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 		if (!_taskbarOpener.HasValue) _menu?.Reanchor(slot, island);
 	}
 
-	private ThemePalette BarTheme => overlays.ActiveOverlay?.TaskbarRenderer.Theme ?? ThemePalette.Resolve(ThemePalette.DefaultSurfaceKey, ThemePalette.DefaultAccentKey);
+	private ThemePalette BarTheme => overlays.ActiveOverlay?.PanelTheme ?? ThemePalette.Resolve(ThemePalette.DefaultSurfaceKey, ThemePalette.DefaultAccentKey);
 
 	private MenuBarCardWindow NewMenu(SKRectI slot, IslandSide side = IslandSide.Top)
 	{
@@ -165,14 +165,14 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 		var slot = TaskbarAnchor(settings, bar, press.SlotOnScreen, opener);
 		var menu = _taskbarOpener.HasValue && _cardBar == bar && _menu?.OnSameDisplay(slot) == true ? _menu : NewMenu(slot, bar.IslandSide);
 		_taskbarOpener = opener;
-		ShowPage(menu, slot, kind, bar.TaskbarRenderer.Theme, Glimbar.Core.Media.Lyrics.AnimationSpeed.GetMultiplier(settings.AnimationSpeed));
+		ShowPage(menu, slot, kind, bar.PanelTheme, Glimbar.Core.Media.Lyrics.AnimationSpeed.GetMultiplier(settings.AnimationSpeed));
 		return true;
 	}
 
 	private void UpdateTaskbarAnchor(AppSettings settings)
 	{
 		if (_taskbarOpener is not { } opener || _cardBar is not { } bar || _menu?.Anchor == null) return;
-		if (TaskbarCard(settings, TaskbarButton.Left, opener.Slot, opener.Part) == null || _menu.Theme != bar.TaskbarRenderer.Theme ||
+		if (TaskbarCard(settings, TaskbarButton.Left, opener.Slot, opener.Part) == null || _menu.Theme != bar.PanelTheme ||
 			bar.FindSlotBounds(opener.Slot) is not { } bounds || opener.Part == QuickPart.Battery && overlays.Scene?.Quick.HasBattery != true)
 		{
 			Close();

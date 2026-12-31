@@ -67,7 +67,7 @@ internal sealed partial class SettingsWindowService
 			var apply = CreateTextButton("Apply look", () =>
 			{
 				if (!ConfirmPresetSurface(preset)) return;
-				if (Latest.Surface != preset.Surface) SurfaceSafetyGuard.RecordFailure(preset.Surface);
+				SurfaceSafetyGuard.TrackChange(Latest, preset.Apply(Latest));
 				Update(preset.Apply);
 				RefreshSettingsWindow();
 			});
@@ -79,7 +79,7 @@ internal sealed partial class SettingsWindowService
 	}
 
 	private bool ConfirmPresetSurface(params AppearancePreset[] looks) =>
-		SurfaceRollout.IsKnownSurface(Latest.Surface) || !looks.Any(look => SurfaceRollout.IsKnownSurface(look.Surface))
+		SurfaceRollout.IsKnownSurface(Latest.SafetySurface) || !looks.Any(look => SurfaceRollout.IsKnownSurface(look.Apply(Latest).SafetySurface))
 		|| ConfirmSeeThroughSurface();
 
 	private bool ConfirmSeeThroughSurface() => ShowBlockingMessageDialog("See-through surface",

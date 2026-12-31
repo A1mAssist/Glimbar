@@ -263,7 +263,7 @@ internal sealed partial class TaskbarOverlayController
 		NeedsRedraw = false;
 		int revealOffset = _compositionReveal ? 0 : _reveal.GetFadedHeight(GetRevealTravelPixels());
 		using CapturedFrame frame = _backdropCapture?.AcquireFrame() ?? default(CapturedFrame);
-		_taskbarRenderer.Backdrop = frame.Backdrop;
+		_taskbarRenderer.Backdrop = _taskbarRenderer.Theme.Name == "transparent" ? WallpaperGlassService.RequestBackdrop() : frame.Backdrop;
 		_taskbarRenderer.ScreenOrigin = new SKPointI(_windowLeft, _windowTop);
 		SaveGlassBackdrop(frame.Backdrop);
 		int hover = _hoveredSlotIndex >= 0 || _previewSlotIndex >= _layout.Slots.Count ? _hoveredSlotIndex : _previewSlotIndex;

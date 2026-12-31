@@ -146,20 +146,22 @@ internal sealed class MacMenuBarWindow : Window
 			_renderer.RefreshLanguageFonts();
 			_scene = null;
 		}
-		bool solid = source.MenuHighContrast || RequiresSolidSurface(source.MenuUsesWallpaper, settings.MenuBarTransparent);
+		var appearance = primary.PanelTheme;
+		bool useWallpaper = TaskbarOverlayRenderer.UsesMenuWallpaper(appearance);
+		bool solid = source.MenuHighContrast || RequiresSolidSurface(useWallpaper, settings.MenuBarTransparent);
 		bool transparent = settings.MenuBarTransparent && !solid;
-		var wallpaper = (source.MenuUsesWallpaper || transparent) && !solid
+		var wallpaper = (useWallpaper || transparent) && !solid
 			? WallpaperGlassService.RequestBackdrop() : null;
 		_dirty |= !ReferenceEquals(wallpaper, _renderer.Backdrop);
 		_renderer.Backdrop = wallpaper;
-		if (_layout == null || _renderer.Theme != source.Theme || _renderer.MenuMaximized != source.MenuMaximized ||
+		if (_layout == null || _renderer.Theme != appearance || _renderer.MenuMaximized != source.MenuMaximized ||
 			_renderer.MenuHighContrast != solid || _renderer.MenuTransparent != transparent)
 		{
-			_renderer.Theme = source.Theme;
+			_renderer.Theme = appearance;
 			_renderer.MenuMaximized = source.MenuMaximized;
 			_renderer.MenuHighContrast = solid;
 			_renderer.ScreenOrigin = new(strip.Left, strip.Top);
-			if (!transparent && (source.Theme.Glass || source.MenuUsesWallpaper && !solid)
+			if (!transparent && (appearance.Glass || useWallpaper && !solid)
 				&& GlassBackdropUnderlay.IsSupported)
 			{
 				var hwnd = new WindowInteropHelper(this).Handle;

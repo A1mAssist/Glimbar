@@ -44,6 +44,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 	private readonly DispatcherTimer _tickTimer;
 	private AppSettings _settings;
 	private ThemePalette _theme;
+	private ThemePalette _barTheme;
 	private Window? _owner;
 	private bool _active;
 	private bool _unloaded;
@@ -98,6 +99,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		if (menuOnly) settings = MenuSample(settings);
 		_settings = settings;
 		_theme = ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom);
+		_barTheme = settings.ResolveTaskbarTheme(_theme);
 		Height = menuOnly ? 156 : ResolvePreviewHeight(settings.TaskbarPosition, settings.TaskbarScale);
 		CornerRadius = new CornerRadius(14);
 		BorderThickness = new Thickness(1);
@@ -176,6 +178,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		AppSettings previous = _settings;
 		_settings = settings;
 		_theme = ThemePalette.Resolve(settings.Surface, settings.Accent, settings.AccentCustom);
+		_barTheme = settings.ResolveTaskbarTheme(_theme);
 		_disabledOverlay.Visibility = _dropdown != null || settings.CustomTaskbar ? Visibility.Collapsed : Visibility.Visible;
 		int previousTaskbarScale = AppSettings.NormalizeTaskbarScale(previous.TaskbarScale);
 		int taskbarScale = AppSettings.NormalizeTaskbarScale(settings.TaskbarScale);
@@ -315,7 +318,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		TaskbarOverlayRenderer renderer = _renderer!;
 		IslandSide side = ResolveSide(_settings.TaskbarPosition);
 		(float widthDip, float heightDip) = SurfaceSize();
-		renderer.Theme = _theme;
+		renderer.Theme = _barTheme;
 		renderer.IsIslandStyle = ResolveIslandStyle(_settings.TaskbarStyle);
 		renderer.MacMenuBarMode = _settings.MacMenuBar;
 		renderer.CompactDock = _settings.CompactTaskbar;
@@ -373,7 +376,7 @@ internal sealed partial class TaskbarSurfaceHost : Border
 		IslandSide side = ResolveSide(_settings.TaskbarPosition);
 		(float widthDip, float heightDip) = SurfaceSize();
 		(float layoutWidth, _, _) = LayoutMetrics(side, widthDip, heightDip);
-		_renderer.Theme = _theme;
+		_renderer.Theme = _barTheme;
 		_renderer.IsIslandStyle = ResolveIslandStyle(_settings.TaskbarStyle);
 		_renderer.IconScale = TaskbarIconScale;
 		_renderer.Edge = side;

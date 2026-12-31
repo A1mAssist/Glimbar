@@ -88,7 +88,8 @@ public sealed partial class TaskbarOverlayRenderer
 	internal bool MenuBellOpen { get; set; }
 	internal bool MenuMaximized { get; set; }
 	internal bool MenuHighContrast { get; set; }
-	internal bool MenuUsesWallpaper => Theme.Name is ThemePalette.DefaultSurfaceKey or "pureblack";
+	internal static bool UsesMenuWallpaper(ThemePalette theme) => theme.Name is ThemePalette.DefaultSurfaceKey or "pureblack";
+	internal bool MenuUsesWallpaper => UsesMenuWallpaper(Theme);
 	internal bool MenuTransparent => !MenuHighContrast && MenuSettings?.MenuBarTransparent == true;
 	internal AppSettings? MenuSettings { get; set; }
 	private (uint Image, SKPointI Origin, float Scale, SKRectI Strip, float RenderScale, bool Native, int Blur) _menuSample;

@@ -181,7 +181,7 @@ internal sealed partial class TourStageRenderer : IDisposable
 
 		_taskbar = new TaskbarOverlayRenderer
 		{
-			Theme = _theme,
+			Theme = settings.ResolveTaskbarTheme(_theme),
 			IsIslandStyle = true,
 			Edge = IslandSide.Bottom,
 			BarLength = _widthDip

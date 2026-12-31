@@ -276,9 +276,9 @@ internal sealed class TaskbarPreviewCoordinator
 
 	private void SyncPreviewBackdrop(TaskbarPreviewController preview, TaskbarOverlayController bar)
 	{
-		if (!ReferenceEquals(preview.CardRenderer.Theme, bar.TaskbarRenderer.Theme))
+		if (!ReferenceEquals(preview.CardRenderer.Theme, bar.PanelTheme))
 		{
-			preview.CardRenderer.Theme = bar.TaskbarRenderer.Theme;
+			preview.CardRenderer.Theme = bar.PanelTheme;
 			preview.RequestRedraw();
 		}
 		bool capture = preview.CardRenderer.Theme.Glass && _taskbarLayout.ShouldCaptureTaskbarGlass();
