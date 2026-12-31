@@ -233,7 +233,11 @@ internal sealed class TrayCoordinator
 			switch (command)
 			{
 				case DesktopStart: _start.OpenStartMenu(); break;
-				case DesktopLaunchpad: _start.ToggleLaunchpad(); break;
+				case DesktopLaunchpad:
+					// Finish dismissing the popup before Launchpad records its foreground owner.
+					_taskbarOverlays.Cards?.Close();
+					_start.ToggleLaunchpad();
+					break;
 				case DesktopTaskView: toggleTaskView(); break;
 				case DesktopShow: TaskbarDesktopMinimizer.ToggleDesktop(); break;
 				case TrayMenuSettings: _settingsCoordinator.OpenSettingsWindow(); break;

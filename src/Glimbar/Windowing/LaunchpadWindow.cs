@@ -190,14 +190,15 @@ internal sealed partial class LaunchpadWindow : Window
 
 	internal void OnBackdropReady() => CheckFocus(settled: false);
 
-	internal enum FocusAction { Wait, Reveal, Keep, Close }
+	internal enum FocusAction { Wait, Reveal, Activate, Keep, Close }
 
 	internal static bool CanActivate(nint previous, nint foreground, bool wasActive) =>
 		!wasActive && previous != 0 && foreground == previous;
 
-	internal static FocusAction DecideFocus(nint previous, nint hwnd, nint foreground, bool visible, bool settled)
+	internal static FocusAction DecideFocus(nint previous, nint hwnd, nint foreground, bool visible, bool settled, bool wasActive)
 	{
-		// Only the initial reveal may take focus from the opener. Switching back to it later is a real exit.
+		// Show can run a full layout while Windows briefly clears the foreground.
+		if (visible && settled && CanActivate(previous, foreground, wasActive)) return FocusAction.Activate;
 		if (foreground != 0 && (foreground == hwnd || (!visible && foreground == previous)))
 			return visible ? FocusAction.Keep : FocusAction.Reveal;
 		return settled ? FocusAction.Close : FocusAction.Wait;
@@ -208,13 +209,17 @@ internal sealed partial class LaunchpadWindow : Window
 		if (_closed || Dismissing || _picking) return;
 		var hwnd = new WindowInteropHelper(this).Handle;
 		var foreground = Win32NativeApi.GetForegroundWindow();
-		switch (DecideFocus(_previousWindow, hwnd, foreground, IsVisible, settled))
+		switch (DecideFocus(_previousWindow, hwnd, foreground, IsVisible, settled, _wasActive))
 		{
 			case FocusAction.Wait:
 				_focusGrace.Start();
 				break;
 			case FocusAction.Reveal:
 				Reveal();
+				break;
+			case FocusAction.Activate:
+				if (Activate()) FocusInputIfActive();
+				else Dismiss("activation-failed", restore: false);
 				break;
 			case FocusAction.Close:
 				if (!IsVisible) CloseNow("foreground-changed-before-show");

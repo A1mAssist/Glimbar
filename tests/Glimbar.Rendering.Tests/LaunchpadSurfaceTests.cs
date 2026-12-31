@@ -23,8 +23,8 @@ public sealed class LaunchpadSurfaceTests
 	public void OnlyRevealCanTakeFocusFromTheOpenerAndOnlyAfterTheForegroundSettles()
 	{
 		const int opener = 1, launchpad = 2, other = 3;
-		FocusAction Check(int foreground, bool visible, bool settled) =>
-			LaunchpadWindow.DecideFocus(opener, launchpad, foreground, visible, settled);
+		FocusAction Check(int foreground, bool visible, bool settled, bool wasActive = false) =>
+			LaunchpadWindow.DecideFocus(opener, launchpad, foreground, visible, settled, wasActive);
 
 		Assert.Equal(FocusAction.Reveal, Check(opener, visible: false, settled: false));
 		Assert.True(LaunchpadWindow.CanActivate(opener, opener, wasActive: false));
@@ -39,7 +39,8 @@ public sealed class LaunchpadSurfaceTests
 		}
 		Assert.Equal(FocusAction.Reveal, Check(opener, visible: false, settled: true));
 		Assert.Equal(FocusAction.Keep, Check(launchpad, visible: true, settled: true));
-		Assert.Equal(FocusAction.Close, Check(opener, visible: true, settled: true));
+		Assert.Equal(FocusAction.Activate, Check(opener, visible: true, settled: true));
+		Assert.Equal(FocusAction.Close, Check(opener, visible: true, settled: true, wasActive: true));
 		Assert.False(LaunchpadWindow.CanActivate(opener, opener, wasActive: true));
 	}
 
