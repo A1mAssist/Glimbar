@@ -227,6 +227,7 @@ internal sealed partial class SettingsWindowService
 		if (durationMs <= 0.0)
 		{
 			SettleSettingsWindowSurface(surface);
+			QueueReleaseNotes(surface.Window);
 			return;
 		}
 
@@ -246,6 +247,7 @@ internal sealed partial class SettingsWindowService
 				surface.Closing)
 				return;
 			SettleSettingsWindowSurface(surface);
+			QueueReleaseNotes(surface.Window);
 		};
 		surface.Root.BeginAnimation(UIElement.OpacityProperty, opacity);
 		surface.Scale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleX);

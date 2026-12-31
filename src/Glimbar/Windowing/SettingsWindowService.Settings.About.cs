@@ -1,7 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,8 +22,7 @@ internal sealed partial class SettingsWindowService
 {
 	private const string AboutRepositoryUrl = "https://github.com/A1mAssist/Glimbar";
 
-	private string GetAppVersion() =>
-		Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "0.1";
+	private static string GetAppVersion() => ReleaseNotes.Version;
 
 	private Grid BuildCrashReportRow()
 	{
@@ -100,13 +98,13 @@ internal sealed partial class SettingsWindowService
 				RefreshSettingsWindow();
 			},
 			optionHelp: Labels.UpdateSourceOptionHelp);
-		panel.Children.Add(BuildSettingsSection(autoCheck, autoUpdate, updateSource, BuildUpdateRow(currentSettings, context)));
+		panel.Children.Add(BuildSettingsSection(autoCheck, autoUpdate, updateSource, BuildUpdateRow(currentSettings, context),
+			BuildSettingRow(Labels.Changelog, CreateTextButton("View changelog", () => ShowReleaseNotes(automatic: false)))));
 		panel.Children.Add(CreateSectionHeading("System"));
 		panel.Children.Add(BuildSettingsSection(BuildAppDataRow()));
 		panel.Children.Add(CreateSectionHeading("Links"));
 		panel.Children.Add(BuildSettingsSection(
 			BuildAboutLinkRow(Labels.GitHub, "Open GitHub", AboutRepositoryUrl),
-			BuildAboutLinkRow(Labels.Changelog, "View changelog", AboutRepositoryUrl + "/blob/main/CHANGELOG.md"),
 			BuildAboutLinkRow(Labels.License, "Read license", AboutRepositoryUrl + "/blob/main/LICENSE"),
 			BuildAboutLinkRow(Labels.Privacy, "Read privacy note",
 				AboutRepositoryUrl + "/blob/main/" + (GlimbarLocalization.CurrentLanguage.Code == "zh-Hans" ? "PRIVACY.zh-CN.md" : "PRIVACY.md"))));

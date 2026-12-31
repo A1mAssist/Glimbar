@@ -101,6 +101,8 @@ internal sealed partial class SettingsWindowService
 		{
 			if (openSurface != null)
 				StartSettingsWindowOpen(window, openSurface);
+			else
+				QueueReleaseNotes(window);
 			TrackFirstDraw();
 		}
 	}

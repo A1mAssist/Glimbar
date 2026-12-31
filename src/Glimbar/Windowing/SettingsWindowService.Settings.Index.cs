@@ -418,9 +418,9 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.AutoUpdate);
 		Add(Labels.UpdateSource, aliases: OptionAliases(Labels.UpdateSourceOptionHelp, "auto", "github", "gitee"));
 		Add(Labels.Updates);
+		Add(Labels.Changelog);
 		Add(Labels.AppData);
 		Add(Labels.GitHub);
-		Add(Labels.Changelog);
 		Add(Labels.License);
 		Add(Labels.Privacy);
 		return entries.OrderBy(entry => Array.IndexOf(PageOrder, SidebarPage(entry.Page))).ToArray();

@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Glimbar.App;
+using Glimbar.Services.Updates;
 using Glimbar.Windowing;
 using Xunit;
 using Xunit.Abstractions;
@@ -151,6 +152,68 @@ public sealed class SettingsSearchTests(ITestOutputHelper output)
 		ColorEmojiText.SetText(file, "✓ ✕ 普通文字");
 		Assert.Equal("✓ ✕ 普通文字", file.Text);
 		Assert.Empty(AutomationProperties.GetName(file));
+	});
+
+	[Fact]
+	public void ReleaseNotesOnlyAnnounceUpgradesAndPreferTheInstalledVersion()
+	{
+		Assert.True(ReleaseNotes.NeedsBaseline(null, false));
+		Assert.True(ReleaseNotes.NeedsBaseline("invalid", true));
+		Assert.False(ReleaseNotes.NeedsBaseline(null, true));
+		Assert.False(ReleaseNotes.NeedsBaseline("1.4.3", true));
+		Assert.False(ReleaseNotes.ShouldShow("1.4.4", null, false));
+		Assert.True(ReleaseNotes.ShouldShow("1.4.4", null, true));
+		Assert.True(ReleaseNotes.ShouldShow("1.4.4", "1.4.3", true));
+		Assert.False(ReleaseNotes.ShouldShow("1.4.4", "1.4.4", true));
+		Assert.False(ReleaseNotes.ShouldShow("1.4.4", "1.4.10", true));
+		Assert.False(ReleaseNotes.ShouldShow("1.4.4", "invalid", true));
+		Assert.Equal("1.4.3", ReleaseNotes.History("1.4.4-beta.1")[0]);
+		Assert.Empty(ReleaseNotes.Read("0.0.0", true));
+		var history = ReleaseNotes.History(ReleaseNotes.Version);
+		if (!ReleaseNotes.Version.Contains('-')) Assert.Equal(ReleaseNotes.Version, history[0]);
+		foreach (string version in history)
+			foreach (bool chinese in new[] { true, false })
+			{
+				string[] notes = ReleaseNotes.Read(version, chinese);
+				Assert.NotEmpty(notes);
+				Assert.DoesNotContain(notes, line => line is "## 安装与升级" or "## Install or update" or "## Download and install" or "---");
+			}
+	}
+
+	[Theory]
+	[InlineData("zh-Hans", "通知中心与设置", "任务栏与菜单栏")]
+	[InlineData("en", "Notification center and Settings", "Taskbar and menu bar")]
+	public void ReleaseHistoryRendersAndSwitchesOffline(string language, string title, string older) => RunSta(() =>
+	{
+		string previous = GlimbarLocalization.CurrentLanguage.Code;
+		try
+		{
+			GlimbarLocalization.SetLanguage(language);
+			using var services = new WindowServiceComposition();
+			services.Settings.BuildGeneralSettingsPage(new AppSettings { Language = language }, Context(), _ => Assert.Fail());
+			bool closed = false;
+			var content = services.Settings.BuildReleaseNotes(ReleaseNotes.History("1.4.4"), () => closed = true);
+			var root = new Border { Child = content };
+			var size = new Size(536, 290);
+			root.Measure(size);
+			root.Arrange(new Rect(size));
+			root.UpdateLayout();
+			var viewer = Assert.Single(Descendants<ScrollViewer>(root));
+			viewer.ScrollToBottom();
+			root.UpdateLayout();
+			Assert.True(viewer.VerticalOffset > 0);
+			var versions = Assert.Single(Descendants<ComboBox>(root));
+			Assert.Equal(0, versions.SelectedIndex);
+			Assert.Contains(Descendants<TextBlock>(root), b => b.Text == title);
+			versions.SelectedIndex = 1;
+			root.UpdateLayout();
+			Assert.Equal(0, viewer.VerticalOffset);
+			Assert.DoesNotContain(Descendants<TextBlock>(root), b => b.Text == title);
+			Assert.Contains(Descendants<TextBlock>(root), b => b.Text == older);
+			Assert.Single(Descendants<Button>(root), b => b.IsDefault).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+			Assert.True(closed);
+		}
+		finally { GlimbarLocalization.SetLanguage(previous); }
 	});
 
 	[Fact]

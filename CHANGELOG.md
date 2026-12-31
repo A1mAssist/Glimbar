@@ -4,6 +4,10 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 
 ## [Unreleased]
 
+### Added
+
+- The first time you open Settings after an update, Glimbar shows what changed. Revisit this and earlier releases offline in **Settings → About → Updates → Changelog**.
+
 ## [1.4.4] - 2026-12-30
 
 ### Changed

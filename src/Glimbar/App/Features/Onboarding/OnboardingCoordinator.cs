@@ -7,6 +7,7 @@ using Glimbar.App.Features.Lifecycle;
 using Glimbar.App.Features.Settings;
 using Glimbar.App.Features.Taskbar;
 using Glimbar.App.Runtime;
+using Glimbar.Services.Updates;
 using Glimbar.Shell.Taskbar;
 using Glimbar.Windowing;
 
@@ -65,10 +66,13 @@ internal sealed class OnboardingCoordinator
 	internal void InitializeFirstRun()
 	{
 		AppSettings settings = _settingsStore.Current;
-		if (!ShouldOfferWelcome(settings.HasSeenWelcome, _lifecycle.OpenSettingsOnStartup, _demo.Mode))
-			return;
-		_settingsStore.Replace(settings with { HasSeenWelcome = true });
-		_hud.RunAfterDelay(1500, ShowWelcome);
+		// Capture a fresh install before the welcome flag changes, even if Settings opens much later.
+		bool welcome = ShouldOfferWelcome(settings.HasSeenWelcome, _lifecycle.OpenSettingsOnStartup, _demo.Mode);
+		if (_demo.Mode is null && ReleaseNotes.NeedsBaseline(settings.LastSeenRelease, settings.HasSeenWelcome) && GlimbarUpdateService.IsManagedCopy)
+			settings = settings with { LastSeenRelease = ReleaseNotes.Version };
+		if (welcome) settings = settings with { HasSeenWelcome = true };
+		if (!ReferenceEquals(settings, _settingsStore.Current)) _settingsStore.Replace(settings);
+		if (welcome) _hud.RunAfterDelay(1500, ShowWelcome);
 	}
 
 	private void ShowWelcome()

@@ -83,6 +83,7 @@ public sealed partial record AppSettings
 	public bool HasSeenExclusiveHint { get; set; }
 
 	// Updates
+	public string? LastSeenRelease { get; set; }
 	public bool AutoCheckForUpdates { get; set; } = true;
 	public bool AutoUpdate { get; set; }
 	public string UpdateSource { get; set; } = UpdateSourceRules.Auto;
