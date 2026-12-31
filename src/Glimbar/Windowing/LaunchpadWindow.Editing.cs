@@ -80,7 +80,7 @@ internal sealed partial class LaunchpadWindow
 		if (Dismissing || _closed || _picking || Searching || _rename != null || _addPanel != null ||
 			index < 0 || index >= _items.Count || StartFolder.ParseEntry(_items[index]) is not { } folder) return;
 		// Merge has already removed missing and duplicate targets. Use the same launch route as a single tile.
-		Dismiss(restore: false);
+		Dismiss("launch-folder", restore: false);
 		foreach (string app in folder.Apps)
 			if (_names.ContainsKey(app)) _launch(app);
 	}

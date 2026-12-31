@@ -81,6 +81,7 @@ internal sealed partial class LaunchpadWindow
 			Multiselect = true, CheckFileExists = true, DereferenceLinks = false
 		};
 		_picking = true;
+		_focusGrace.Stop();
 		try
 		{
 			if (picker.ShowDialog(this) == true) AddApps(picker.FileNames);
@@ -88,7 +89,7 @@ internal sealed partial class LaunchpadWindow
 		finally
 		{
 			_picking = false;
-			(_addPanel?.Input ?? _search).Focus();
+			FocusInputIfActive();
 		}
 	}
 

@@ -55,7 +55,7 @@ internal sealed class StartMenuService : IDisposable
 
 	internal void Toggle(AppSettings settings, StartAnchor anchor, StartActions actions, OpenTiming openTiming)
 	{
-		_launchpad?.Close();
+		_launchpad?.CloseNow("start-menu");
 		_launcher.Toggle(settings, anchor, actions, openTiming);
 	}
 
@@ -63,23 +63,24 @@ internal sealed class StartMenuService : IDisposable
 	{
 		if (_launchpad is { Dismissing: false } visible)
 		{
-			visible.Dismiss();
+			visible.Dismiss("toggle");
 			return;
 		}
-		_launchpad?.Close();
+		_launchpad?.CloseNow("reopen");
 		_launcher.Hide();
+		var previousWindow = Win32NativeApi.GetForegroundWindow();
 		_theme.ApplyThemeSettings(settings);
 		var window = new LaunchpadWindow(settings, _launchpadCatalog, _icons, _controls, _trayMenu, launch, save);
 		window.Closed += (_, _) => _launchpad = null;
 		_launchpad = window;
-		window.Present();
+		window.Present(previousWindow);
 	}
 
 	public void Dispose()
 	{
 		_launcher.Dispose();
 		if (_launchpad is { } window)
-			window.Dispatcher.InvokeAsync(window.Close, DispatcherPriority.Send);
+			window.Dispatcher.InvokeAsync(() => window.CloseNow("shutdown"), DispatcherPriority.Send);
 	}
 
 	private sealed class Services : IAppLauncherServices

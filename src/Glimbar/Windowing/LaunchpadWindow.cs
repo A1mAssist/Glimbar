@@ -55,7 +55,11 @@ internal sealed partial class LaunchpadWindow : Window
 	private (int Page, int Selection)? _beforeSearch;
 	private int _wheelCarry;
 	private bool _horizontalWheel;
+	private readonly DispatcherTimer _focusGrace = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(180) };
 	private nint _previousWindow;
+	private long _presentedAt;
+	private string? _closeReason;
+	private bool _wasActive;
 	private bool _picking;
 	private bool _loading = true;
 	private bool _closed;
@@ -147,20 +151,28 @@ internal sealed partial class LaunchpadWindow : Window
 		PreviewMouseMove += OnDrag;
 		PreviewMouseLeftButtonUp += OnRelease;
 		LostMouseCapture += (_, _) => { if (!IsMouseCaptured) EndDrag(); };
-		Deactivated += (_, _) => Dispatcher.InvokeAsync(() =>
+		_focusGrace.Tick += (_, _) =>
 		{
-			if (!_picking && !IsActive && IsVisible) Dismiss(restore: false);
-		}, DispatcherPriority.Input);
-		Closed += (_, _) => { _closed = true; CancelPanMotion(); EndDrag(); };
+			_focusGrace.Stop();
+			CheckFocus(settled: true);
+		};
+		Activated += (_, _) => { _wasActive = true; _focusGrace.Stop(); };
+		Deactivated += (_, _) =>
+		{
+			if (!_picking && !Dismissing && IsVisible) _focusGrace.Start();
+		};
+		Closing += (_, _) => LogClose();
+		Closed += (_, _) => { _closed = true; _focusGrace.Stop(); CancelPanMotion(); EndDrag(); };
 	}
 
-	internal void Present()
+	internal void Present(nint previousWindow)
 	{
-		_previousWindow = Win32NativeApi.GetForegroundWindow();
+		_previousWindow = previousWindow;
+		_presentedAt = Environment.TickCount64;
 		Win32NativeApi.GetCursorPos(out var cursor);
 		if (Win32NativeApi.GetMonitorAtPoint(cursor.X, cursor.Y) is not { Bounds: var bounds })
 		{
-			Close();
+			CloseNow("no-monitor");
 			return;
 		}
 		var hwnd = new WindowInteropHelper(this).EnsureHandle();
@@ -168,24 +180,51 @@ internal sealed partial class LaunchpadWindow : Window
 		WindowBackdrop.Reattach(this);
 		if (!Win32NativeApi.SetWindowPos(hwnd, Win32NativeApi.TopmostWindow, bounds.Left, bounds.Top, bounds.Width, bounds.Height, 16u))
 		{
-			AppLogger.Log("Launchpad: could not position the window on the current display.");
-			Close();
+			CloseNow("position-failed");
 			return;
 		}
 		var target = new PixelRect(bounds.Left, bounds.Top, bounds.Width, bounds.Height);
-		if (!WindowBackdrop.RefreshRegion(this, target, Reveal)) Reveal();
+		if (!WindowBackdrop.RefreshRegion(this, target, OnBackdropReady)) OnBackdropReady();
 		_ = LoadAppsAsync();
+	}
+
+	internal void OnBackdropReady() => CheckFocus(settled: false);
+
+	internal enum FocusAction { Wait, Reveal, Keep, Close }
+
+	internal static bool CanActivate(nint previous, nint foreground, bool wasActive) =>
+		!wasActive && previous != 0 && foreground == previous;
+
+	internal static FocusAction DecideFocus(nint previous, nint hwnd, nint foreground, bool visible, bool settled)
+	{
+		// Only the initial reveal may take focus from the opener. Switching back to it later is a real exit.
+		if (foreground != 0 && (foreground == hwnd || (!visible && foreground == previous)))
+			return visible ? FocusAction.Keep : FocusAction.Reveal;
+		return settled ? FocusAction.Close : FocusAction.Wait;
+	}
+
+	private void CheckFocus(bool settled)
+	{
+		if (_closed || Dismissing || _picking) return;
+		var hwnd = new WindowInteropHelper(this).Handle;
+		var foreground = Win32NativeApi.GetForegroundWindow();
+		switch (DecideFocus(_previousWindow, hwnd, foreground, IsVisible, settled))
+		{
+			case FocusAction.Wait:
+				_focusGrace.Start();
+				break;
+			case FocusAction.Reveal:
+				Reveal();
+				break;
+			case FocusAction.Close:
+				if (!IsVisible) CloseNow("foreground-changed-before-show");
+				else Dismiss(_wasActive ? "deactivated" : "activation-failed", restore: false);
+				break;
+		}
 	}
 
 	private void Reveal()
 	{
-		if (_closed || Dismissing) return;
-		var foreground = Win32NativeApi.GetForegroundWindow();
-		if (_previousWindow != 0 && foreground != 0 && foreground != _previousWindow && Win32NativeApi.IsWindowVisible(_previousWindow))
-		{
-			Close();
-			return;
-		}
 		WindowBackdrop.ClearRegion(this);
 		if (_animate)
 		{
@@ -197,12 +236,21 @@ internal sealed partial class LaunchpadWindow : Window
 			zoom.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
 			zoom.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
 		}
+		// Show can run a full layout. Check again afterwards rather than activating over a new foreground.
+		bool activate = ShowActivated;
+		ShowActivated = false;
 		Show();
-		if (ShowActivated)
-		{
-			if (!IsActive) Activate();
-			_search.Focus();
-		}
+		if (!activate || _closed || Dismissing) return;
+		if (CanActivate(_previousWindow, Win32NativeApi.GetForegroundWindow(), _wasActive)) Activate();
+		FocusInputIfActive();
+	}
+
+	private void FocusInputIfActive()
+	{
+		if (_closed || Dismissing) return;
+		if (IsActive && Win32NativeApi.GetForegroundWindow() == new WindowInteropHelper(this).Handle)
+			(_addPanel?.Input ?? _search).Focus();
+		else _focusGrace.Start();
 	}
 
 	private static DoubleAnimation Tween(double from, double to, int ms) => new(from, to, TimeSpan.FromMilliseconds(ms))
@@ -210,14 +258,34 @@ internal sealed partial class LaunchpadWindow : Window
 		EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
 	};
 
-	internal void Dismiss(bool restore = true)
+	private void LogClose()
+	{
+		if (_presentedAt == 0) return;
+		var foreground = Win32NativeApi.GetForegroundWindow();
+		var buffer = new char[256];
+		var name = new string(buffer, 0, Win32NativeApi.GetClassName(foreground, buffer, buffer.Length));
+		AppLogger.Log($"Launchpad: close reason={_closeReason ?? "external"}, elapsed={Environment.TickCount64 - _presentedAt}ms, " +
+			$"visible={IsVisible}, wasActive={_wasActive}, previous=0x{_previousWindow:X}, " +
+			$"foreground=0x{foreground:X} ({TaskbarActivator.GetProcessName(foreground)}, class={name})");
+	}
+
+	internal void CloseNow(string reason)
+	{
+		_closeReason ??= reason;
+		Close();
+	}
+
+	internal void Dismiss(string reason, bool restore = true)
 	{
 		if (Dismissing || _closed || _picking) return;
+		_closeReason = reason;
+		_focusGrace.Stop();
 		Dismissing = true;
 		WindowBackdrop.PauseForDismissal(this);
 		CancelPanMotion();
 		EndDrag();
-		if (restore && IsActive && _previousWindow != 0 && Win32NativeApi.IsWindowVisible(_previousWindow))
+		if (restore && IsActive && _previousWindow != 0 && Win32NativeApi.IsWindowVisible(_previousWindow) &&
+			Win32NativeApi.GetForegroundWindow() == new WindowInteropHelper(this).Handle)
 			Win32NativeApi.SetForegroundWindow(_previousWindow);
 		if (!_animate || !restore || !IsVisible)
 		{
@@ -294,7 +362,7 @@ internal sealed partial class LaunchpadWindow : Window
 			_search.Focus();
 			return;
 		}
-		Dismiss(restore: false);
+		Dismiss("launch", restore: false);
 		_launch(entry);
 	}
 
@@ -311,7 +379,7 @@ internal sealed partial class LaunchpadWindow : Window
 			_folder = -1;
 			Refresh(index);
 		}
-		else Dismiss();
+		else Dismiss(clearSearch ? "escape" : "background-click");
 	}
 
 	private void OnKey(object sender, KeyEventArgs e)

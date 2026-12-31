@@ -13,11 +13,73 @@ using Glimbar.Core.Taskbar.Model;
 using Glimbar.Platform.Interop;
 using Glimbar.Windowing;
 using Xunit;
+using FocusAction = Glimbar.Windowing.LaunchpadWindow.FocusAction;
 
 namespace Glimbar.Tests;
 
 public sealed class LaunchpadSurfaceTests
 {
+	[Fact]
+	public void OnlyRevealCanTakeFocusFromTheOpenerAndOnlyAfterTheForegroundSettles()
+	{
+		const int opener = 1, launchpad = 2, other = 3;
+		FocusAction Check(int foreground, bool visible, bool settled) =>
+			LaunchpadWindow.DecideFocus(opener, launchpad, foreground, visible, settled);
+
+		Assert.Equal(FocusAction.Reveal, Check(opener, visible: false, settled: false));
+		Assert.True(LaunchpadWindow.CanActivate(opener, opener, wasActive: false));
+		Assert.False(LaunchpadWindow.CanActivate(0, 0, wasActive: false));
+		foreach (var transient in new[] { 0, other })
+		{
+			Assert.Equal(FocusAction.Wait, Check(transient, visible: false, settled: false));
+			Assert.Equal(FocusAction.Close, Check(transient, visible: false, settled: true));
+			Assert.False(LaunchpadWindow.CanActivate(opener, transient, wasActive: false));
+			Assert.Equal(FocusAction.Wait, Check(transient, visible: true, settled: false));
+			Assert.Equal(FocusAction.Close, Check(transient, visible: true, settled: true));
+		}
+		Assert.Equal(FocusAction.Reveal, Check(opener, visible: false, settled: true));
+		Assert.Equal(FocusAction.Keep, Check(launchpad, visible: true, settled: true));
+		Assert.Equal(FocusAction.Close, Check(opener, visible: true, settled: true));
+		Assert.False(LaunchpadWindow.CanActivate(opener, opener, wasActive: true));
+	}
+
+	[Fact]
+	public Task LostOpenerWaitsOnceThenClosesWithoutShowingOrReactivating() => OnUiThread(async () =>
+	{
+		using var view = new PagedApps((_, _) => null);
+		var closed = new TaskCompletionSource();
+		view.Window.Closed += (_, _) => closed.TrySetResult();
+		view.Window.ShowActivated = false;
+		// A hidden HWND with no opener cannot match the desktop's foreground window.
+		view.Window.OnBackdropReady();
+		await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+		Assert.False(closed.Task.IsCompleted);
+		Assert.False(view.Window.IsVisible);
+		await closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+		view.Window.OnBackdropReady();
+		Assert.False(view.Window.IsVisible);
+	});
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public Task EscapeAndBackgroundClickDismissImmediatelyDuringFocusGrace(bool escape) => OnUiThread(() =>
+	{
+		using var view = new PagedApps((_, _) => null);
+		var window = view.Window;
+		window.ShowActivated = false;
+		window.OnBackdropReady();
+		if (escape)
+		{
+			var source = HwndSource.FromHwnd(new WindowInteropHelper(window).Handle);
+			window.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 1, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+		}
+		else
+			((Grid)window.Content).RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 1, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
+		Assert.True(window.Dismissing);
+		return Task.CompletedTask;
+	});
+
 	[Theory]
 	[InlineData(false, "rose", false, true)]
 	[InlineData(true, "chroma", false, true)]
