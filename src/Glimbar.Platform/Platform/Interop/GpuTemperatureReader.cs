@@ -188,6 +188,13 @@ internal sealed class GpuTemperatureReader : IDisposable
 		}
 	}
 
+	internal static long DecodeDedicatedMemoryBytes(in AdapterDescription1 description)
+	{
+		// Casting PointerUSize directly to long selects its uint conversion and overflows at 4 GiB.
+		ulong bytes = description.DedicatedVideoMemory;
+		return bytes <= long.MaxValue ? (long)bytes : 0;
+	}
+
 	private void OpenAdapters()
 	{
 		_initialized = true;
@@ -213,7 +220,7 @@ internal sealed class GpuTemperatureReader : IDisposable
 						long adapterLuid = (long)(((ulong)(uint)description.Luid.HighPart << 32) | description.Luid.LowPart);
 						if (D3DKMTOpenAdapterFromLuid(ref openRequest) == 0)
 						{
-							_adapters.Add(new AdapterState(openRequest.Handle, adapterLuid, (long)description.DedicatedVideoMemory));
+							_adapters.Add(new AdapterState(openRequest.Handle, adapterLuid, DecodeDedicatedMemoryBytes(description)));
 						}
 					}
 				}
