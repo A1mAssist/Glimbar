@@ -291,13 +291,9 @@ internal sealed class RemindersCoordinator : IDisposable
 		if (nowSeconds >= _reminderDismissAt)
 		{
 			_reminderHudReminders = Array.Empty<Reminder>();
-			_hud.ClearReminder();
+			_hud.ClearAlert(HudKind.Reminder);
 			AlarmSoundPlayer.StopPlayback();
 			_redraw.Request();
-		}
-		else if (_hud.CanShowReminder(nowSeconds))
-		{
-			ShowReminderHud(nowSeconds);
 		}
 	}
 
@@ -322,7 +318,7 @@ internal sealed class RemindersCoordinator : IDisposable
 		}
 		_reminderDismissAt = -1.0;
 		_reminderRevealUntil = -1.0;
-		_hud.ClearReminder();
+		_hud.ClearAlert(HudKind.Reminder);
 		_redraw.Request();
 		_display.InvalidateIsland();
 	}

@@ -85,6 +85,12 @@ public sealed class NotificationBannerTests : IDisposable
 		int clicks = 0;
 		_notices.Show("Chat", "Message", () => clicks++);
 		_notices.ProcessHudQueue(0);
+		if (alreadyOpen)
+		{
+			Assert.False(_hud.IsNotificationVisible(0));
+			_window.SetOpen(false);
+			_notices.ProcessHudQueue(0);
+		}
 		Draw(0);
 		Assert.NotEqual(overlay.Handle, Win32NativeApi.GetForegroundWindow());
 		Assert.True(PassesThrough());
@@ -164,7 +170,6 @@ public sealed class NotificationBannerTests : IDisposable
 		_window.IsGame = true;
 		_store.Current.NotificationsInFullscreen = true;
 		_hud.Show(HudKind.Volume, 1.4f);
-		_hud.CommitRequest();
 		_notices.Show("Chat", "Message");
 		_notices.ProcessHudQueue(0);
 		Assert.Equal(HudKind.Volume, _hud.Kind);
@@ -331,20 +336,154 @@ public sealed class NotificationBannerTests : IDisposable
 	}
 
 	[Theory]
-	[InlineData(HudKind.Volume, 1.4)]
-	[InlineData(HudKind.Brightness, 1.4)]
-	[InlineData(HudKind.InputSwitch, 2.8)]
-	public void OtherHudsKeepTheirOwnDeadlinesAndAreNotPaused(HudKind kind, double duration)
+	[InlineData(HudKind.Volume)]
+	[InlineData(HudKind.TimerDone)]
+	[InlineData(HudKind.InputSwitch)]
+	[InlineData(HudKind.LockKey)]
+	public void ReadingProtectsTheBannerEvenOnThePointerEntryFrame(HudKind kind)
 	{
-		_store.Current.LongerNotices = true;
 		_notices.Show("Chat", "Message");
 		_notices.ProcessHudQueue(0);
 		Draw(0);
-		Point(0.1);
 		_hud.Show(kind, 1.4f);
-		_hud.CommitRequest();
-		Point(0.2);
-		Assert.False(_hud.NotificationPaused);
+		Point(0.1);
+		Assert.True(_hud.NotificationPaused);
+		Assert.Equal(HudKind.Notification, _hud.Kind);
+		Point(5, 240);
+		Assert.Equal(kind == HudKind.TimerDone ? HudKind.TimerDone : HudKind.Notification, _hud.Kind);
+		Point(8, 240);
+		Assert.Equal(kind == HudKind.TimerDone, _hud.IsNotificationVisible(8));
+		Point(11, 240);
+		Assert.True(_hud.IsIdle(11));
+	}
+
+	[Theory]
+	[InlineData(HudKind.Volume, HudKind.LockKey, 1.4)]
+	[InlineData(HudKind.Brightness, HudKind.InputSwitch, 1.4)]
+	[InlineData(HudKind.InputSwitch, HudKind.Copied, 2.8)]
+	[InlineData(HudKind.LockKey, HudKind.DeviceConnected, 2.8)]
+	public void LowerPriorityFeedbackCannotReplacePendingOrVisibleFeedback(HudKind higher, HudKind lower, double duration)
+	{
+		_store.Current.LongerNotices = true;
+		_hud.Show(higher, 1.4f);
+		_hud.Show(lower, 1);
+		_notices.ProcessHudQueue(0);
+		_hud.Show(lower, 1);
+		_notices.ProcessHudQueue(0.5);
+		Assert.Equal(higher, _hud.Kind);
 		Assert.Equal(duration, _hud.VisibleUntil, 5);
+		_notices.ProcessHudQueue(3);
+		Assert.True(_hud.IsIdle(3));
+	}
+
+	[Fact]
+	public void RapidSwitchesKeepOnlyTheLatestModeAndSilencingDoesNotBlockControls()
+	{
+		_hud.Show(HudKind.InputSwitch, 1, "Pinyin", "En");
+		_hud.Show(HudKind.LockKey, 1);
+		_hud.Show(HudKind.InputSwitch, 1, "Pinyin", "中");
+		_notices.ProcessHudQueue(0);
+		Assert.Equal(HudKind.InputSwitch, _hud.Kind);
+		Assert.Equal("中", _hud.InputBadge);
+		_store.Set(_store.Current with { SceneMode = "presentation", ActiveScene = "presentation" });
+		_hud.Show(HudKind.Volume, 1);
+		_notices.ProcessHudQueue(0.2);
+		Assert.Equal(HudKind.Volume, _hud.Kind);
+	}
+
+	[Fact]
+	public void NoticeArrivingDuringVolumeWaitsAndCancelledLowBatteryDoesNotReappear()
+	{
+		_hud.Show(HudKind.Volume, 1);
+		_notices.ProcessHudQueue(0);
+		_notices.Show("Chat", "Message");
+		_hud.Show(HudKind.LowBattery, 3);
+		_notices.ProcessHudQueue(0.2);
+		Assert.Equal(HudKind.Volume, _hud.Kind);
+		_hud.ClearAlert(HudKind.LowBattery);
+		_hud.Show(HudKind.Charging, 2);
+		_notices.ProcessHudQueue(1);
+		Assert.True(_hud.IsNotificationVisible(1));
+		Assert.Equal(2.5, _hud.Remaining(1));
+	}
+
+	[Fact]
+	public void OpeningAndClosingTheCardDoesNotBringBackACopyHint()
+	{
+		_hud.Show(HudKind.Copied, 1);
+		_notices.ProcessHudQueue(0);
+		Draw(0);
+		_window.SetOpen(true);
+		_notices.ProcessHudQueue(0.1);
+		Assert.Equal(IslandMode.Expanded, _window.PanelController.Mode);
+		_window.SetOpen(false);
+		_notices.ProcessHudQueue(0.2);
+		Assert.True(_hud.IsIdle(0.2));
+	}
+
+	[Fact]
+	public void ExpandedCardDefersNoticesAndAlarmsButNeverReplaysKeyboardFeedback()
+	{
+		_window.SetOpen(true);
+		_notices.Show("Chat", "Message");
+		_hud.Show(HudKind.TimerDone, 2);
+		_hud.Show(HudKind.LockKey, 1);
+		_notices.ProcessHudQueue(0);
+		Draw(0);
+		Assert.Equal(IslandMode.Expanded, _window.PanelController.Mode);
+		Assert.False(_hud.HasPending(HudKind.LockKey));
+		_window.SetOpen(false);
+		_notices.ProcessHudQueue(3);
+		Assert.Equal(HudKind.TimerDone, _hud.Kind);
+		_notices.ProcessHudQueue(5);
+		Assert.True(_hud.IsNotificationVisible(5));
+		Assert.Equal("Message", _notices.CurrentHudNotification!.Body);
+	}
+
+	[Fact]
+	public void InterruptedBannerResumesWithItsClickAndBeatsPendingKeyboardFeedback()
+	{
+		int clicks = 0;
+		_notices.Show("Chat", "Message", () => clicks++);
+		_hud.Show(HudKind.InputSwitch, 1);
+		_notices.ProcessHudQueue(0);
+		Assert.True(_hud.IsNotificationVisible(0));
+		_hud.Show(HudKind.LockKey, 1);
+		_notices.ProcessHudQueue(0.1);
+		Assert.Equal(2.5, _hud.VisibleUntil);
+		_hud.Show(HudKind.Volume, 1);
+		_notices.ProcessHudQueue(0.5);
+		Assert.Equal(HudKind.Volume, _hud.Kind);
+		Draw(0.5);
+		_hud.Show(HudKind.InputSwitch, 1);
+		_notices.ProcessHudQueue(1.5);
+		Assert.True(_hud.IsNotificationVisible(1.5));
+		Assert.Equal(2, _hud.Remaining(1.5));
+		Draw(1.5);
+		_notices.ActivateHudNotice(_window);
+		Assert.Equal(1, clicks);
+		Assert.Single(_notices.Queue.Snapshot);
+	}
+
+	[Fact]
+	public void AlarmResumesAfterControlsAndDismissedReminderDoesNotResurface()
+	{
+		_hud.Show(HudKind.Reminder, 120, "Appointment");
+		_notices.ProcessHudQueue(0);
+		_hud.Show(HudKind.LowBattery, 3);
+		_notices.ProcessHudQueue(1);
+		Assert.Equal(HudKind.LowBattery, _hud.Kind);
+		_hud.Show(HudKind.TimerDone, 2);
+		_hud.Show(HudKind.MicMuted, 1);
+		_notices.ProcessHudQueue(2);
+		Assert.Equal(HudKind.MicMuted, _hud.Kind);
+		_hud.ClearAlert(HudKind.Reminder);
+		_notices.ProcessHudQueue(3);
+		Assert.Equal(HudKind.LowBattery, _hud.Kind);
+		Assert.Equal(5, _hud.VisibleUntil);
+		_notices.ProcessHudQueue(5);
+		Assert.Equal(HudKind.TimerDone, _hud.Kind);
+		_notices.ProcessHudQueue(7);
+		Assert.True(_hud.IsIdle(7));
 	}
 }

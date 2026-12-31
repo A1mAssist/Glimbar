@@ -436,37 +436,58 @@ internal sealed partial class NotificationCoordinator : IDisposable
 			_noticeQueue.Refresh();
 		}
 		CheckFullscreenSummary(now);
-		if (Silenced)
+		bool silenced = Silenced;
+		if (silenced)
 		{
 			_hud.DismissNotification();
 			if (!_pendingHudNotices.IsEmpty) _pendingHudNotices.Clear();
 			if (_visibleHudNotices.Count != 0) Volatile.Write(ref _visibleHudNotices, SelectableList<HudNotice>.Empty);
-			return;
 		}
-		UpdateHudNotices(now);
-	}
-
-	private void UpdateHudNotices(double now)
-	{
 		var notices = _visibleHudNotices;
 		bool visible = _hud.IsNotificationVisible(now);
 		bool wasReading = _hud.NotificationPaused;
 		if (visible) _hud.UpdateNotificationHover(now, PointerOnNotice());
+		double remaining = _hud.Remaining(now);
+		bool waiting = notices.Count > 0 && (notices.Items[0].Waiting || notices.Current is { Waiting: true });
+		bool canPresent = _hud.CommitRequest(now, HasExpandedCard(), waiting || !_pendingHudNotices.IsEmpty);
+		if (silenced) return;
+		if (visible && !_hud.IsNotificationVisible(now) && notices.Current is { } interrupted)
+		{
+			notices = notices.ReplaceItem(interrupted, interrupted with { Waiting = true, ResumeSeconds = (float)Math.Max(0.8, remaining) });
+			Volatile.Write(ref _visibleHudNotices, notices);
+			waiting = true;
+		}
+		UpdateHudNotices(now, notices, waiting, canPresent && !wasReading);
+	}
+
+	private bool HasExpandedCard()
+	{
+		for (int i = 0; i < _islandWindows.Count; i++)
+			if (_islandWindows[i] is { IsHidden: false, IsOpen: true, PanelController.Mode: IslandMode.Expanded })
+				return true;
+		return false;
+	}
+
+	private void UpdateHudNotices(double now, SelectableList<HudNotice> notices, bool waiting, bool canPresent)
+	{
+		bool visible = _hud.IsNotificationVisible(now);
 		double sinceLast = now - _lastHudNoticeArrivalAt;
-		bool waiting = notices.Count > 0 && notices.Items[0].Waiting;
 		if (_pendingHudNotices.IsEmpty)
 		{
-			if (waiting && _hud.IsIdle(now))
+			if (waiting && canPresent && !visible)
 			{
 				// Focus may have changed while the pointer held the previous banner open.
 				string foreground = ForegroundProcess;
-				int next = 0;
+				int first = notices.Items[0].Waiting ? 0 : notices.Index;
+				int next = first;
 				while (next < notices.Count && notices.Items[next].Waiting && IsFromForegroundChat(notices.Items[next].Item, foreground))
 					next++;
 				if (next == notices.Count || !notices.Items[next].Waiting)
 					Volatile.Write(ref _visibleHudNotices, SelectableList<HudNotice>.Empty);
+				else if (next == first)
+					PresentNotice(notices with { Index = next }, now);
 				else
-					PresentNotice(new(next == 0 ? notices.Items : notices.Items.Skip(next).ToArray(), 0), now);
+					PresentNotice(new(notices.Items.Skip(next).ToArray(), 0), now);
 			}
 			else if (!waiting && notices.Count > 0 && _hud.VisibleUntil <= now && sinceLast > 1 &&
 				_islandWindows.All(window => window.PanelController.HudProgress < 0.001f))
@@ -475,7 +496,7 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		}
 
 		// Keep the item under the pointer (including its click action) through the resumed countdown.
-		bool hold = wasReading || _hud.NotificationPaused || (waiting && !_hud.IsIdle(now));
+		bool hold = !canPresent || (waiting && visible);
 		bool continueStack = visible || waiting || sinceLast < 1;
 		while (_pendingHudNotices.TryDequeue(out var incoming))
 		{
@@ -576,13 +597,13 @@ internal sealed partial class NotificationCoordinator : IDisposable
 	private void PresentNotice(SelectableList<HudNotice> selected, double now)
 	{
 		if (selected.Current is not { } notice) return;
-		if (notice.Waiting) selected = selected.ReplaceItem(notice, notice with { Waiting = false });
+		if (notice.Waiting) selected = selected.ReplaceItem(notice, notice with { Waiting = false, ResumeSeconds = 0 });
 		Volatile.Write(ref _visibleHudNotices, selected);
 		_hudWheelRemainder = 0;
 		bool longer = _settingsStore.Current.LongerNotices;
 		float duration = notice.Seconds > 0 ? SettingValueCoercion.CoerceScale(notice.Seconds, longer)
 			: longer ? 4f : _notificationSeconds;
-		_hud.PresentNotification(now, duration, notice.Item.Source);
+		_hud.PresentNotification(now, notice.ResumeSeconds > 0 ? notice.ResumeSeconds : duration, notice.Item.Source);
 	}
 
 	private bool IsHudNoticeImage(SKImage image) =>
@@ -617,5 +638,6 @@ internal sealed partial class NotificationCoordinator : IDisposable
 			onClick();
 	}
 
-	private sealed record HudNotice(NotificationItem Item, Action? OnClick, float Seconds = 0, List<string>? SummaryKeys = null, bool Waiting = false);
+	private sealed record HudNotice(NotificationItem Item, Action? OnClick, float Seconds = 0, List<string>? SummaryKeys = null,
+		bool Waiting = false, float ResumeSeconds = 0);
 }

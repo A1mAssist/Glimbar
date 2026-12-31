@@ -190,6 +190,7 @@ internal sealed class PowerCoordinator : IDisposable
 		_post(() =>
 		{
 			Changed?.Invoke();
+			if (powerEvent == PowerEvent.PluggedIn) _hud.ClearAlert(HudKind.LowBattery);
 			if (_settingsStore.Current.ShowBatteryHud)
 			{
 				switch (powerEvent)

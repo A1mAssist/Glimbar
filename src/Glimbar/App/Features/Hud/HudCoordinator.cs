@@ -25,7 +25,20 @@ internal sealed class HudCoordinator : IDisposable
 	private NotificationSourceKind? _hudNotificationSource;
 	private double _hudVisibleUntil = -1.0;
 	private double? _pausedNoticeSeconds;
-	private HudRequest? _hudRequest;
+	private readonly List<HudRequest> _pending = new();
+
+	// Short alarms must not wait behind a reminder that can stay open for two minutes.
+	private enum Priority { Idle, Background, Keyboard, Notice, Reminder, Alarm, Control, Interaction }
+
+	private static Priority Rank(HudKind kind) => kind switch
+	{
+		HudKind.Volume or HudKind.Brightness or HudKind.MicMuted or HudKind.MicLive => Priority.Control,
+		HudKind.TimerDone or HudKind.LowBattery or HudKind.PeripheralLowBattery => Priority.Alarm,
+		HudKind.Reminder => Priority.Reminder,
+		HudKind.Notification => Priority.Notice,
+		HudKind.LockKey or HudKind.InputSwitch => Priority.Keyboard,
+		_ => Priority.Background
+	};
 
 	internal HudCoordinator(
 		RuntimeSettingsStore settingsStore,
@@ -54,7 +67,17 @@ internal sealed class HudCoordinator : IDisposable
 
 	internal NotificationSourceKind? NotificationSource => _hudNotificationSource;
 
-	internal bool HasPending(HudKind kind) => Volatile.Read(ref _hudRequest)?.Kind == kind;
+	internal bool HasPending(HudKind kind)
+	{
+		lock (_pending) return PendingIndex(kind) >= 0;
+	}
+
+	private int PendingIndex(HudKind kind)
+	{
+		for (int i = 0; i < _pending.Count; i++)
+			if (_pending[i].Kind == kind) return i;
+		return -1;
+	}
 
 	internal bool IsShowing(HudKind kind) => _hudKind == kind;
 
@@ -65,9 +88,10 @@ internal sealed class HudCoordinator : IDisposable
 
 	internal double Remaining(double nowSeconds) => _hudVisibleUntil - nowSeconds;
 
-	internal bool IsIdle(double nowSeconds) => _hudVisibleUntil <= nowSeconds && Volatile.Read(ref _hudRequest) is null;
-
-	internal bool CanShowReminder(double nowSeconds) => _hudKind != HudKind.Reminder && IsIdle(nowSeconds);
+	internal bool IsIdle(double nowSeconds)
+	{
+		lock (_pending) return _hudVisibleUntil <= nowSeconds && _pending.Count == 0;
+	}
 
 	internal void Show(HudKind kind, float scale, string text = "", string inputBadge = "") =>
 		Queue(kind, scale, text, inputBadge, null);
@@ -85,14 +109,50 @@ internal sealed class HudCoordinator : IDisposable
 		{
 			scale = SettingValueCoercion.CoerceScale(scale, _settingsStore.Current.LongerNotices);
 		}
-		Interlocked.Exchange(ref _hudRequest, new HudRequest(kind, scale, text, inputBadge, null, volumeApp));
+		var request = new HudRequest(kind, scale, text, inputBadge, null, volumeApp);
+		lock (_pending)
+		{
+			int previous = PendingIndex(kind);
+			if (previous >= 0) _pending.RemoveAt(previous);
+			_pending.Add(request);
+		}
 		_display.InvalidateIsland();
 	}
 
-	internal void CommitRequest()
+	// One decision per frame, after pointer sampling. Banners keep their own stack and click targets.
+	internal bool CommitRequest(double? frameTime, bool cardOpen, bool noticeWaiting)
 	{
-		if (Interlocked.Exchange(ref _hudRequest, null) is { } request)
-			Present(request, _uptimeStopwatch.Elapsed.TotalSeconds);
+		double now = frameTime ?? _uptimeStopwatch.Elapsed.TotalSeconds;
+		Priority active = Remaining(now) > 0 ? Rank(_hudKind) : Priority.Idle;
+		if (cardOpen && active is Priority.Background or Priority.Keyboard or Priority.Control)
+			_hudVisibleUntil = -1.0;
+		Priority best = cardOpen || NotificationPaused ? Priority.Interaction : active;
+		if (noticeWaiting && best < Priority.Notice) best = Priority.Notice;
+		HudRequest? winner = null;
+		lock (_pending)
+		{
+			if (_pending.Count == 0) return best <= Priority.Notice;
+			for (int i = 0; i < _pending.Count; i++)
+			{
+				var candidate = _pending[i];
+				Priority rank = Rank(candidate.Kind);
+				if (rank < best) continue;
+				// Finish different alarms in order; coalesce repeated controls to the latest value.
+				if (rank == Priority.Alarm && best == rank && candidate.Kind != (winner?.Kind ?? _hudKind)) continue;
+				winner = candidate;
+				best = rank;
+			}
+			// Only alarms and reminders are worth showing later. Never replay stale key presses.
+			_pending.RemoveAll(static item => Rank(item.Kind) is not (Priority.Alarm or Priority.Reminder));
+			if (winner != null)
+			{
+				if (best is Priority.Alarm or Priority.Reminder) _pending.Remove(winner);
+				if (active is Priority.Alarm or Priority.Reminder && best > active && PendingIndex(_hudKind) < 0)
+					_pending.Insert(0, new HudRequest(_hudKind, (float)Remaining(now), _hudMessage, "", null, null));
+			}
+		}
+		if (winner != null) Present(winner, now);
+		return best <= Priority.Notice;
 	}
 
 	private void Present(HudRequest request, double now)
@@ -135,14 +195,20 @@ internal sealed class HudCoordinator : IDisposable
 		_hudVisibleUntil = -1.0;
 	}
 
-	internal void ClearReminder()
+	internal void ClearAlert(HudKind kind)
 	{
-		if (_hudKind == HudKind.Reminder)
+		lock (_pending)
+		{
+			int index = PendingIndex(kind);
+			if (index >= 0) _pending.RemoveAt(index);
+		}
+		if (_hudKind == kind)
 			_hudVisibleUntil = -1.0;
 	}
 
 	internal void Hide()
 	{
+		lock (_pending) _pending.Clear();
 		_pausedNoticeSeconds = null;
 		_hudVisibleUntil = 0.0;
 	}

@@ -80,7 +80,6 @@ internal static class CardPanelModeRules
 		return hudKind is HudKind.Notification
 			or HudKind.Welcome
 			or HudKind.TimerDone
-			or HudKind.Copied
 			or HudKind.Reminder;
 	}
 

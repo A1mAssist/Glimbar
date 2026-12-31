@@ -262,9 +262,9 @@ internal sealed class FrameLoopCoordinator
 				double now = _uptimeStopwatch.Elapsed.TotalSeconds;
 				UpdateFrameServices(now, diagnostics);
 				diagnostics.WorkPhase(1);
-				var (nearby, open, refreshLayout) = UpdateWindowInteraction(now, diagnostics);
+				var (nearby, open, refreshLayout, windowDragged) = UpdateWindowInteraction(now, diagnostics);
 				if (afterFirstPass is null) _desktopWidgets.RefreshVisibility(now);
-				double hudRemaining = UpdateHudVisibility(now);
+				double hudRemaining = UpdateHudVisibility(now, windowDragged);
 				_idleFace.TickPets(now);
 				_display.TickAnimationClock(now);
 				TickAnimatedIslands(now);
@@ -456,7 +456,6 @@ internal sealed class FrameLoopCoordinator
 	{
 		StartupProfiler.RecordMilestoneOnce("the loop's first pass begins");
 		_settingsPreferences.ApplyPendingSettings();
-		_hud.CommitRequest();
 		_capture.ReleaseUnusedThumbnails();
 		_shelf.ReleaseRetiredImages();
 		_panelCoordinator.OpenPendingCardPanel();
@@ -486,7 +485,7 @@ internal sealed class FrameLoopCoordinator
 			_redraw.Request();
 	}
 
-	private (bool Nearby, bool Open, bool RefreshLayout) UpdateWindowInteraction(double now, LoopDiagnosticsTracker diagnostics)
+	private (bool Nearby, bool Open, bool RefreshLayout, bool WindowDragged) UpdateWindowInteraction(double now, LoopDiagnosticsTracker diagnostics)
 	{
 		SampleLoopInput();
 		_capture.RefreshScreenshotSession();
@@ -546,7 +545,7 @@ internal sealed class FrameLoopCoordinator
 		_phoneShare.SetSuspended(suppressDrawers);
 		_media.LyricsDrawer?.SetSuspended(suppressDrawers);
 		diagnostics.WorkPhase(4);
-		return (nearby, open, refreshLayout);
+		return (nearby, open, refreshLayout, windowDragged);
 	}
 
 	private void SampleLoopInput()
@@ -606,15 +605,20 @@ internal sealed class FrameLoopCoordinator
 		return _loopForeignForegroundWindow;
 	}
 
-	private double UpdateHudVisibility(double now)
+	private double UpdateHudVisibility(double now, bool windowDragged)
 	{
 		// Decide delivery after this frame's scene, foreground and all monitor placements are known.
+		var previous = (_hud.Kind, _hud.NotificationSource, _hud.Remaining(now) > 0);
 		_notifications.ProcessHudQueue(now);
 		_notifications.DisposeRetiredIcons();
 		double remaining = _hud.Remaining(now);
+		bool changed = remaining > 0 && previous != (_hud.Kind, _hud.NotificationSource, true);
 		var notification = remaining > 0 && _hud.Kind == HudKind.Notification ? _notifications.CurrentHudNotification : null;
 		foreach (var window in _islandWindows)
 		{
+			// A newly selected HUD can reveal a hidden game island before the loop goes dormant.
+			if (changed && window.IsBusyScreen && (window.IsHidden || window.IsFullscreenHudOnly))
+				_display.UpdateIslandPlacement(window, windowDragged, _onboarding.TourActive);
 			if (remaining > 0 && _hud.Kind == HudKind.InputSwitch)
 				window.PanelController.SetInputSwitchWidth(HudPainter.MeasureInputSwitchWidth(window.Renderer, _hud.Message, window.AvailableInputSwitchWidth));
 			window.UpdateHud(remaining > 0 && _notifications.CanPresentOn(window, _hud.Kind), _hud.Kind, notification);
