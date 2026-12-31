@@ -4,9 +4,25 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 
 ## [Unreleased]
 
+## [1.4.5] - 2027-01-01
+
 ### Added
 
 - The first time you open Settings after an update, Glimbar shows what changed. Revisit this and earlier releases offline in **Settings → About → Updates → Changelog**.
+- The notification center groups messages by app. Clear one group at a time or toggle Windows Do not disturb directly from the panel.
+- Choose a clear, glass or acrylic Dock background independently of the taskbar. In menu bar mode, you can also give Launchpad its own Dock button.
+
+### Changed
+
+- Long messages fold after three lines and stay expanded through refreshes. The bell badge updates while the panel is open. Hover to see the full count.
+- Volume and brightness controls take priority over keyboard hints. Interrupted notifications resume after you finish adjusting the controls.
+- The desktop menu asks for confirmation before restarting or shutting down Windows.
+- Glass backgrounds skip redundant GPU readbacks. Taskbar icons, window previews and animated island labels take less work to draw.
+
+### Fixed
+
+- Launchpad waits for the desktop background before showing the grid and no longer closes on a brief focus change when opened from the desktop menu.
+- Fixed a GPU sensor initialization failure on graphics adapters with 4 GiB or more of video memory.
 
 ## [1.4.4] - 2026-12-30
 
