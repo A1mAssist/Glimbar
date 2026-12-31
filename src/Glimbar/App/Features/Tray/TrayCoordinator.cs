@@ -204,6 +204,7 @@ internal sealed class TrayCoordinator
 	}
 
 	private const int DesktopStart = 1, DesktopLaunchpad = 2, DesktopTaskView = 3, DesktopShow = 4;
+	private const int DesktopRestart = 22, DesktopShutDown = 23;
 
 	internal static List<TrayMenuItem> DesktopMenuItems(bool showLaunchpad)
 	{
@@ -213,12 +214,20 @@ internal sealed class TrayCoordinator
 		items.Add(new(DesktopShow, GlimbarLocalization.Translate("Show desktop")));
 		items.Add(TrayMenuItem.Separator);
 		items.Add(new(TrayMenuSettings, GlimbarLocalization.Translate("Settings…")));
+		items.Add(TrayMenuItem.Separator);
+		items.Add(new(DesktopRestart, GlimbarLocalization.Translate("Restart"), hasSubmenu: true));
+		items.Add(new(DesktopShutDown, GlimbarLocalization.Translate("Shut down"), hasSubmenu: true));
 		return items;
 	}
 
 	internal void ShowDesktopMenu(SKRectI slot, Action toggleTaskView)
 	{
-		var items = DesktopMenuItems(_taskbarScenes.PrimaryScene?.ShowLaunchpad == true);
+		var settings = _settingsStore.Current;
+		void Show(List<TrayMenuItem> items, Action<int> select)
+		{
+			if (_taskbarOverlays.Cards is { } cards) cards.ShowDesktopMenu(slot, items, settings, select);
+			else _taskbarMenu.ShowTaskbarPopupMenu(items, select, new PixelPoint { X = slot.Left, Y = slot.MidY });
+		}
 		void Select(int command)
 		{
 			switch (command)
@@ -228,10 +237,34 @@ internal sealed class TrayCoordinator
 				case DesktopTaskView: toggleTaskView(); break;
 				case DesktopShow: TaskbarDesktopMinimizer.ToggleDesktop(); break;
 				case TrayMenuSettings: _settingsCoordinator.OpenSettingsWindow(); break;
+				case DesktopRestart: PowerActionService.Restart(); break;
+				case DesktopShutDown: PowerActionService.ShutDown(); break;
 			}
 		}
-		if (_taskbarOverlays.Cards is { } cards) cards.ShowDesktopMenu(slot, items, _settingsStore.Current, Select);
-		else _taskbarMenu.ShowTaskbarPopupMenu(items, Select, new PixelPoint { X = slot.Left, Y = slot.MidY });
+		ShowDesktopMenu(settings, Show, Select);
+	}
+
+	internal static void ShowDesktopMenu(AppSettings settings, Action<List<TrayMenuItem>, Action<int>> show, Action<int> select)
+	{
+		var items = DesktopMenuItems(settings.LaunchpadEnabled && settings.LaunchpadOnTaskbar);
+		show(items, command =>
+		{
+			if (command is not (DesktopRestart or DesktopShutDown))
+			{
+				select(command);
+				return;
+			}
+
+			string action = items.First(item => item.Id == command).Text;
+			string question = TrayCardView.L(GlimbarLocalization.Translate("Now") + action + "？", action + " Windows now?");
+			const int prompt = -1, cancel = -2, confirm = -3;
+			show([
+				new(prompt, question, enabled: false),
+				TrayMenuItem.Separator,
+				new(cancel, GlimbarLocalization.Translate("Cancel")),
+				new(confirm, action)
+			], answer => { if (answer == confirm) select(command); });
+		});
 	}
 
 	internal void ShowTrayMenu()

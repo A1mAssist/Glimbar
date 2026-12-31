@@ -210,6 +210,58 @@ public sealed class MenuBarCardTests
 		Assert.Equal(1, dismissed);
 	});
 
+	[Theory]
+	[InlineData("en", true, true, "Restart", "Restart Windows now?", false)]
+	[InlineData("en", true, false, "Shut down", "Shut down Windows now?", true)]
+	[InlineData("zh-Hans", false, true, "关机", "现在关机？", false)]
+	[InlineData("zh-Hans", true, true, "重启", "现在重启？", true)]
+	public void DesktopPowerRequiresAnExplicitSecondClick(string language, bool enabled, bool onTaskbar,
+		string action, string question, bool confirm) => RunSta(() =>
+	{
+		string previous = GlimbarLocalization.CurrentLanguage.Code;
+		try
+		{
+			GlimbarLocalization.SetLanguage(language);
+			var settings = new AppSettings { LaunchpadEnabled = enabled, LaunchpadOnTaskbar = onTaskbar };
+			List<int> selected = [];
+			List<TrayMenuItem> items = [];
+			TrayCardView card = null!;
+			int dismissed = 0;
+			void Show(List<TrayMenuItem> rows, Action<int> click)
+			{
+				items = rows;
+				card = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Desktop, new WindowIconService(), () => dismissed++);
+				card.DesktopMenu(rows, false, 1.25, click);
+				Arrange(card);
+				Assert.Equal(rows.Where(i => !i.IsSeparator).Select(i => i.Text), Visuals(card.Body).OfType<TextBlock>().Select(t => t.Text));
+			}
+
+			TrayCoordinator.ShowDesktopMenu(settings, Show, selected.Add);
+			Assert.Equal(enabled && onTaskbar, items.Any(i => i.Text == GlimbarLocalization.Translate("Launchpad")));
+			Assert.Equal(GlimbarLocalization.Translate("Settings…"), items[^4].Text);
+			Assert.True(items[^3].IsSeparator);
+			Assert.Equal([GlimbarLocalization.Translate("Restart"), GlimbarLocalization.Translate("Shut down")], items.TakeLast(2).Select(i => i.Text));
+			int index = items.FindIndex(i => i.Text == action);
+			int command = items[index].Id;
+			Assert.True(items[index].HasSubmenu);
+			double openerTop = card.Body.Children[index].TranslatePoint(default, card).Y;
+			Click(card.Body.Children[index]);
+			Assert.Empty(selected);
+			Assert.Equal(1, dismissed);
+			Assert.True(card.ActualHeight < openerTop); // A double-click must not land on confirmation.
+			Assert.Equal(question, items[0].Text);
+			Assert.False(items[0].Enabled);
+			Assert.True(items[1].IsSeparator);
+			Assert.Equal(GlimbarLocalization.Translate("Cancel"), items[2].Text);
+			Assert.Equal(action, items[3].Text);
+			Click(card.Body.Children[confirm ? 3 : 2]);
+			Assert.Equal(2, dismissed);
+			if (confirm) Assert.Equal(command, Assert.Single(selected));
+			else Assert.Empty(selected);
+		}
+		finally { GlimbarLocalization.SetLanguage(previous); }
+	});
+
 	[Fact]
 	public void CalendarCanOpenNotificationsWithoutAnUnreadBadge() => RunSta(() =>
 	{
