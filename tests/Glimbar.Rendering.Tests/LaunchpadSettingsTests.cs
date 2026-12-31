@@ -18,6 +18,7 @@ public sealed class LaunchpadSettingsTests
 	{
 		var settings = new AppSettings { LauncherPanel = false, CustomTaskbar = false };
 		Assert.False(settings.LaunchpadOnTaskbar);
+		Assert.False(settings.LaunchpadOnDock);
 		Assert.Equal("Ctrl+Alt+Space", Shortcut(settings));
 		Assert.Single(IslandActionCatalog.HotkeyActions, action => action.Key == IslandActionCatalog.Launchpad);
 	}
@@ -55,12 +56,15 @@ public sealed class LaunchpadSettingsTests
 		var settings = new AppSettings
 		{
 			LaunchpadOnTaskbar = true,
+			LaunchpadOnDock = true,
 			LaunchpadItems = [folder, .. Enumerable.Range(1, 150).Select(i => $"app{i}.lnk")],
 			LaunchApps = ["", "pinned.lnk", "", "", "", ""]
 		};
 		var loaded = AppSettings.ParseStoredJson(JsonSerializer.Serialize(settings, AppJsonSerializerContext.Default.AppSettings));
 		Assert.NotNull(loaded);
 		Assert.True(loaded.LaunchpadOnTaskbar);
+		Assert.True(loaded.LaunchpadOnDock);
+		Assert.False((loaded with { LaunchpadEnabled = false, MacMenuBar = true }).ShowLaunchpadButton);
 		Assert.Equal(settings.LaunchpadItems, loaded.LaunchpadItems);
 		Assert.Equal(settings.LaunchApps, loaded.LaunchApps);
 	}

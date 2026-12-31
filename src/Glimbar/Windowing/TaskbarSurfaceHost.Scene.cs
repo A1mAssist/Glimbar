@@ -71,7 +71,7 @@ internal sealed partial class TaskbarSurfaceHost
 		return new TaskbarScene(apps, data.AppIcons, tray, quick, extras, now, _ => false, input: input)
 		{
 			ShowClockSeconds = settings.TaskbarClockSeconds,
-			ShowLaunchpad = settings.LaunchpadEnabled && settings.LaunchpadOnTaskbar
+			ShowLaunchpad = settings.ShowLaunchpadButton
 		};
 	}
 

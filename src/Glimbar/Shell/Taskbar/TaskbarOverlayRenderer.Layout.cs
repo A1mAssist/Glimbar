@@ -72,12 +72,9 @@ public sealed partial class TaskbarOverlayRenderer
 	private IReadOnlyList<TaskbarSlot> BuildSlots(TaskbarScene scene)
 	{
 		var slots = new List<TaskbarSlot>(scene.Apps.Count + (MacMenuBarMode || CompactDock ? 3 : scene.Tray.Count + 10));
-		if (!MacMenuBarMode)
-		{
-			if (CompactDock && scene.ShowLaunchpad) slots.Add(new TaskbarSlot(TaskbarSlotKind.Launchpad, ScaledAppSlotWidth));
-			slots.Add(new TaskbarSlot(TaskbarSlotKind.Start, ScaledAppSlotWidth));
-			if (!CompactDock && scene.ShowLaunchpad) slots.Add(new TaskbarSlot(TaskbarSlotKind.Launchpad, ScaledAppSlotWidth));
-		}
+		if (CompactDock && scene.ShowLaunchpad) slots.Add(new TaskbarSlot(TaskbarSlotKind.Launchpad, ScaledAppSlotWidth));
+		if (!MacMenuBarMode) slots.Add(new TaskbarSlot(TaskbarSlotKind.Start, ScaledAppSlotWidth));
+		if (!CompactDock && scene.ShowLaunchpad) slots.Add(new TaskbarSlot(TaskbarSlotKind.Launchpad, ScaledAppSlotWidth));
 		for (int index = 0; index < scene.Apps.Count; index++)
 		{
 			slots.Add(new TaskbarSlot(TaskbarSlotKind.App, ScaledAppSlotWidth, index, scene.Apps[index].AppKey));

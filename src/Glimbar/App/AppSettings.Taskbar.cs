@@ -10,6 +10,8 @@ public sealed partial record AppSettings
 {
 	internal static bool IsFloatingTaskbar(string? style) => style is "island" or "compact";
 	internal bool CompactTaskbar => !MacMenuBar && TaskbarStyle == "compact";
+	public bool LaunchpadOnDock { get; set; }
+	internal bool ShowLaunchpadButton => LaunchpadEnabled && (MacMenuBar ? LaunchpadOnDock : LaunchpadOnTaskbar);
 
 	public string TaskbarPanelStyle { get; set; } = "glimbar";
 	public bool TaskbarAppProgress { get; set; } = true;

@@ -241,6 +241,7 @@ internal sealed partial class SettingsWindowService
 		Add(Labels.OrganizeApps, Actions("Open Launchpad"));
 		Add(Labels.LaunchpadShortcut, Actions("Change shortcut"));
 		Add(Labels.LaunchpadOnTaskbar);
+		if (settings.MacMenuBar && settings.CustomTaskbar) Add(Labels.LaunchpadOnDock);
 		Add(Labels.LaunchpadIconSize, Actions("Icon size", "Icons"));
 		Add(Labels.LaunchpadGestures, Actions("Set up gestures"));
 

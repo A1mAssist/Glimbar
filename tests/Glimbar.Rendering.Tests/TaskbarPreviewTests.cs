@@ -275,8 +275,10 @@ public sealed class TaskbarPreviewTests
 		tile.Erase(SKColors.Red);
 		using var icon = SKImage.FromBitmap(tile);
 		var data = new TaskbarPreviewData([], new Dictionary<string, SKImage> { ["app"] = icon }, [], null, []);
-		var scene = TaskbarSurfaceHost.CreateScene(data,
-			new AppSettings { MacMenuBar = true, LaunchpadEnabled = true, LaunchpadOnTaskbar = launchpad }, DateTime.Now);
+		var settings = new AppSettings { MacMenuBar = true, CustomTaskbar = true, LaunchpadEnabled = true,
+			LaunchpadOnTaskbar = launchpad, LaunchpadOnDock = !launchpad };
+		var scene = TaskbarSurfaceHost.CreateScene(data, settings, DateTime.Now);
+		Assert.Equal(!launchpad, scene.ShowLaunchpad);
 		var island = new SKRect(165.5f, 0, 680, 128);
 		MenuBarLayout Layout() => renderer.BuildMenuBar(scene, 1440, MenuBarLayout.Height, island);
 		var start = Assert.Single(Layout().Items, i => i.Bounds.Left < island.Left);
@@ -284,11 +286,11 @@ public sealed class TaskbarPreviewTests
 		Assert.Equal(GlimbarLocalization.Translate("Start"), start.Label);
 		Assert.Equal(TaskbarSlotKind.Start, start.Slot.Kind);
 		Assert.Equal(32f, start.Bounds.Width);
-		var menu = TrayCoordinator.DesktopMenuItems(scene.ShowLaunchpad);
+		var menu = TrayCoordinator.DesktopMenuItems(settings.LaunchpadOnTaskbar);
 		var actions = menu.TakeWhile(i => !i.IsSeparator).ToArray();
 		string[] names = launchpad ? ["Start", "Launchpad", "Task view", "Show desktop"] : ["Start", "Task view", "Show desktop"];
 		Assert.Equal(names.Select(name => GlimbarLocalization.Translate(name)), actions.Select(i => i.Text));
-		Assert.Equal(menu.Count, menu.Select(i => i.Id).Distinct().Count());
+		Assert.Distinct(menu.Where(i => !i.IsSeparator).Select(i => i.Id));
 		var app = new TaskbarApp("app", "A very long foreground application name", null,
 			[new TaskWindow(1, "app", "Document", true, false, false)], false);
 		scene.Apps = [app];

@@ -155,7 +155,7 @@ internal sealed class TaskbarSceneCoordinator
     var network = _taskbarOverlays.NetworkStatusMonitor?.Snapshot ?? default;
 		bool? bluetooth = settings.MacMenuBar ? _quickSettings.BluetoothOn : null;
 		bool allTray = settings.TaskbarAllTrayIcons;
-		bool showLaunchpad = settings.LaunchpadEnabled && settings.LaunchpadOnTaskbar;
+		bool showLaunchpad = settings.ShowLaunchpadButton;
     bool quiet = _quickSettings.IsFocusAssistEnabled(nowSeconds) || _taskbarOverlays.Cards?.Notifications.TemporarilyMuted == true;
 		if (Inputs is { } previous && previous.WindowScreens == windowScreens && previous.Shell == shell &&
 			ReferenceEquals(previous.AppOrder, settings.TaskbarAppOrder) &&

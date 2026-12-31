@@ -279,6 +279,7 @@ internal sealed partial class SettingsWindowService
 		public static readonly SettingText OrganizeApps = new("Organize apps",
 			"Drag apps to rearrange them, or drag one onto another to create a folder.");
 		public static readonly SettingText LaunchpadShortcut = new("Keyboard shortcut");
+		public static readonly SettingText LaunchpadOnDock = new("Show Launchpad in the Dock");
 		public static readonly SettingText LaunchpadOnTaskbar = new("Show Launchpad on the taskbar or menu bar",
 			"With the menu bar on, click Start at the top left to find Launchpad.");
 		public static readonly SettingText LaunchpadIconSize = new("Icon size",

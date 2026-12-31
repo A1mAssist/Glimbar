@@ -138,6 +138,7 @@ internal sealed partial class SettingsWindowService
 			};
 			var ownStart = BuildSettingRow(Labels.GlimbarStart, ownStartToggle, feedback: ownStartNote);
 			var launchpad = BuildLaunchpadTaskbarRow();
+			var dockLaunchpad = BuildLaunchpadDockRow();
 			TextBlock windowsTaskbarNote = AddRowNote(hideWindowsTaskbar,
 				"Turn off Glimbar taskbar to change Windows' taskbar.", Current.CustomTaskbar);
 			autoHideNote = AddRowNote(autoHideOnSide,
@@ -168,7 +169,7 @@ internal sealed partial class SettingsWindowService
 				Apply(taskbarFocusTimer, customTaskbarEnabled);
 				Apply(taskbarClockSeconds, customTaskbarEnabled);
 				Apply(ownStart, customTaskbarEnabled);
-				RefreshLaunchpadTaskbarRow(launchpad);
+				RefreshLaunchpadRows(launchpad, dockLaunchpad);
 				Apply(style, customTaskbarEnabled);
 				Apply(displayLayout, customTaskbarEnabled);
 				Apply(position, customTaskbarEnabled);
@@ -211,7 +212,7 @@ internal sealed partial class SettingsWindowService
 			_refreshTaskbarRows = RefreshTaskbarRows;
 
 			taskbar.Children.Add(CreateSectionHeading("Glimbar taskbar"));
-			taskbar.Children.Add(BuildSettingsSection(customTaskbar, style, position, everyScreen, appsOnOwnScreen, ownStart, launchpad));
+			taskbar.Children.Add(BuildSettingsSection(customTaskbar, style, position, everyScreen, appsOnOwnScreen, ownStart, launchpad, dockLaunchpad));
 			taskbar.Children.Add(CreateSectionHeading("Size and auto-hide"));
 			taskbar.Children.Add(displayLayout);
 			taskbar.Children.Add(CreateSectionHeading("Dock and previews"));

@@ -38,7 +38,7 @@ internal sealed partial class SettingsWindowService
 			_refreshMenuRows?.Invoke();
 			return value;
 		});
-		var dockNote = AddRowNote(enable, "Status items move to the menu bar, leaving only apps in the Dock.");
+		var dockNote = AddRowNote(enable, "Status items move to the menu bar. You can add Launchpad to the Dock in Launchpad settings.");
 		var coexistence = BuildOptionRow(Labels.MenuCoexistence,
 			[("smart", "Smart"), ("compact", "Compact"), ("custom", "Custom")], Current.MenuBarCoexistence,
 			value =>

@@ -15,15 +15,16 @@ public sealed class TaskbarLaunchpadTests
 		new Dictionary<string, SKImage>(), [], default, TaskbarExtras.Empty, DateTime.UnixEpoch, _ => false);
 
 	[Fact]
-	public void MacMenuBarModeKeepsOnlyTheApplicationDock()
+	public void MenuBarDockCanLeadWithLaunchpadWithoutMovingTheStartButtonBack()
 	{
 		using var renderer = new TaskbarOverlayRenderer { MacMenuBarMode = true };
+		Assert.Equal(TaskbarSlotKind.App, Assert.Single(renderer.BuildArrangement(Scene()).Slots).Slot.Kind);
 		var scene = Scene() with { ShowLaunchpad = true };
 		var layout = renderer.BuildArrangement(scene);
 
-		Assert.Single(layout.Slots);
-		Assert.Equal(TaskbarSlotKind.App, layout.Slots[0].Slot.Kind);
-		Assert.Equal("mail", layout.Slots[0].Slot.Key);
+		Assert.Equal([TaskbarSlotKind.Launchpad, TaskbarSlotKind.App], layout.Slots.Select(s => s.Slot.Kind));
+		Assert.Equal("mail", layout.Slots[1].Slot.Key);
+		Assert.Equal(0, layout.Slots[1].Slot.Index);
 	}
 
 	[Fact]

@@ -22,6 +22,7 @@ internal sealed partial class SettingsWindowService
 		}));
 		var binding = AddRowNote(shortcut, "", true);
 		var taskbar = BuildLaunchpadTaskbarRow();
+		var dock = BuildLaunchpadDockRow();
 		var taskbarNote = AddRowNote(taskbar, "Turn on the menu bar or Glimbar taskbar to use this.");
 		var iconSize = BuildSliderRow(Labels.LaunchpadIconSize, Current.LaunchpadIconSize,
 			AppSettings.MinLaunchpadIconSize, AppSettings.MaxLaunchpadIconSize,
@@ -35,7 +36,7 @@ internal sealed partial class SettingsWindowService
 			SetElementEnabled(iconSize, Latest.LaunchpadEnabled);
 			var gesture = Latest.Hotkeys.FirstOrDefault(key => key.Action == IslandActionCatalog.Launchpad)?.Gesture;
 			binding.Text = string.IsNullOrEmpty(gesture) ? GlimbarLocalization.Translate("Not set") : gesture;
-			RefreshLaunchpadTaskbarRow(taskbar);
+			RefreshLaunchpadRows(taskbar, dock);
 			taskbarNote.Visibility = Latest.CustomTaskbar || Latest.MacMenuBar ? Visibility.Collapsed : Visibility.Visible;
 		}
 
@@ -49,7 +50,7 @@ internal sealed partial class SettingsWindowService
 		page.Children.Add(CreateSectionHeading("Appearance"));
 		page.Children.Add(BuildSettingsSection(iconSize));
 		page.Children.Add(CreateSectionHeading("Ways to open"));
-		page.Children.Add(BuildSettingsSection(shortcut, taskbar, gestures));
+		page.Children.Add(BuildSettingsSection(shortcut, taskbar, dock, gestures));
 		page.Loaded += (_, _) => Refresh();
 		Refresh();
 	}
@@ -57,8 +58,15 @@ internal sealed partial class SettingsWindowService
 	private Grid BuildLaunchpadTaskbarRow() => BuildToggleRow(Labels.LaunchpadOnTaskbar,
 		Current.LaunchpadOnTaskbar, Toggle((state, enabled) => state with { LaunchpadOnTaskbar = enabled }));
 
-	private void RefreshLaunchpadTaskbarRow(Grid row)
+	private Grid BuildLaunchpadDockRow() => BuildToggleRow(Labels.LaunchpadOnDock,
+		Current.LaunchpadOnDock, Toggle((state, enabled) => state with { LaunchpadOnDock = enabled }));
+
+	private void RefreshLaunchpadRows(Grid row, Grid dock)
 	{
+		dock.Visibility = Latest.MacMenuBar && Latest.CustomTaskbar ? Visibility.Visible : Visibility.Collapsed;
+		SetToggleChecked(dock, Latest.LaunchpadOnDock);
+		SetElementEnabled(dock, Latest.LaunchpadEnabled);
+		SetSettingHelp(dock, Latest.LaunchpadEnabled ? null : "Turn on Launchpad to use this.");
 		SetToggleChecked(row, Latest.LaunchpadOnTaskbar);
 		bool hasBar = Latest.CustomTaskbar || Latest.MacMenuBar;
 		bool available = hasBar && Latest.LaunchpadEnabled;
