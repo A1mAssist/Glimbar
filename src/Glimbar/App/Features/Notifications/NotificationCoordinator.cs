@@ -61,7 +61,9 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		float notificationSeconds,
 		IReadOnlyList<IslandWindow> islandWindows,
 		HudCoordinator hud,
-		SystemNotificationFeed? windowsFeed = null)
+		SystemNotificationFeed? windowsFeed = null,
+		TakeoverNotificationHistoryStore? takeoverHistory = null,
+		NotificationTakeoverSession? takeoverSession = null)
 	{
 		_settingsStore = settingsStore;
 		_uptimeStopwatch = uptimeStopwatch;
@@ -70,6 +72,10 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		_islandWindows = islandWindows;
 		_hud = hud;
 		_windowsFeed = windowsFeed ?? new();
+		_takeoverHistory = takeoverHistory;
+		_takeoverSession = takeoverSession;
+		_takeoverHistory?.Load();
+		SyncTakeoverHistory();
 		_noticeQueue.NoticeEnqueued += OnNoticeInserted;
 	}
 
@@ -548,6 +554,7 @@ internal sealed partial class NotificationCoordinator : IDisposable
 		if (_display != null) _windowsFeed.Changed -= _display.RedrawPrimaryIsland;
 		_windowsFeed.Dispose();
 		DisposeWindowsNotifications();
+		_takeoverHistory?.FlushAsync().GetAwaiter().GetResult();
 		CurrentHudNotification?.Icon?.Dispose();
 	}
 

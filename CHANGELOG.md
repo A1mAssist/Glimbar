@@ -13,6 +13,9 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 - Panel tooltips follow the current theme and wrap long text instead of falling back to the stock WPF popup.
 - The notification center gear opens Glimbar notification settings. Windows do not disturb rules have a separate, labelled link, and takeover status no longer clips.
 - Local notifications display their supplied app icons in both grouped and individual rows.
+- The notification center and bell count the same Windows and local records. Read records remain in history, and clearing all includes older Windows records beyond the visible viewport.
+- Notification takeover saves a user-encrypted copy before removing the Windows original. History survives restart or disabling mirroring, stays within 100 records and 7 days, and cannot reappear after a successful clear. Failed saves leave the Windows original intact.
+- Do not disturb takeover journals the previous Windows profile, recovers after an interrupted session, and respects later manual profile changes instead of continuously forcing it back on.
 
 ## [1.4.6] - 2027-01-01
 

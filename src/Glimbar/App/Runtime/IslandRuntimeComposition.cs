@@ -194,7 +194,10 @@ internal sealed class IslandRuntimeComposition
 			islandMetrics.HudSeconds,
 			islandMetrics.NotificationSeconds,
 			_islandWindows,
-			hud);
+			hud,
+			takeoverHistory: TakeoverNotificationHistoryStore.CreateDefault(),
+			takeoverSession: new NotificationTakeoverSession(FocusAssistController.ReadFocusAssistProfile,
+				FocusAssistController.TrySetFocusAssistProfile, FocusAssistController.PriorityOnlyProfile));
 		connectivity = new DeviceConnectivityCoordinator(
 			_settingsStore,
 			uptimeStopwatch,

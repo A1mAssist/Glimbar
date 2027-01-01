@@ -308,10 +308,10 @@ internal sealed partial class SettingsWindowService
 			"Refresh as soon as Windows signals a change. Glimbar checks for missed notifications if events are unavailable or unreliable.");
 		public static readonly SettingText WindowsNotificationMirror = new("Show Windows notifications on the island",
 			"Show notifications from Windows apps on the island and in its notification list. Use the app list below to mute any app.",
-			"Only read after you allow notification access in Windows. Nothing is saved to disk or sent anywhere.");
+			"Only read after you allow notification access in Windows. Nothing is sent anywhere. Takeover mode keeps an encrypted local copy.");
 		public static readonly SettingText WindowsNotificationTakeover = new("Take over Windows notifications",
-			"Uses Windows' Do not disturb to hide its own banners while Glimbar shows notifications on the island, then removes each new one from Windows' notification center. The previous Do not disturb state is restored when turned off or Glimbar quits.",
-			"While Do not disturb is on, Windows also mutes notification sounds, and priority alerts such as alarms and calls can still come through.");
+			"Hide Windows banners and let the island notify you. Handled notifications stay in encrypted local history for up to 7 days (100 items).",
+			"Windows originals are removed only after a local save succeeds. Turning this off keeps saved history and restores Do not disturb; manual changes take priority. Windows mutes notification sounds, but priority alerts such as alarms and calls may still come through.");
 		public static readonly SettingText WindowsNotificationAccess = new("Allow Glimbar to read Windows notifications",
 			"Glimbar reads them only after you allow access in Windows.");
 		public static readonly SettingText WindowsNotificationHideBody = new("Hide notification text",

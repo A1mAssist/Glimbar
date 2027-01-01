@@ -53,8 +53,7 @@ internal sealed partial class NotificationCoordinator
 	private bool _mirrorActiveState;
 	private volatile bool _flashActiveState;
 	private bool _mirrorHideBody;
-	private string? _takeoverRestoreProfile;
-	private bool _takeoverDesired;
+	private readonly NotificationTakeoverSession? _takeoverSession;
 	private volatile bool _takeoverApplied;
 	private bool _summaryDirty = true;
 	private double _nextFlashWatcherAttemptAt;
@@ -145,7 +144,6 @@ internal sealed partial class NotificationCoordinator
 			_flashDedup.Reset();
 			_flashPollTarget = -1;
 			_mirroredRecords.Clear();
-			_takeoverRetained.Clear();
 			_mirrorAppliedVersion = -1;
 			_mirrorAppliedBlocked = CopyList(_settingsStore.Current.WindowsNotificationBlockedApps);
 			_mirrorHideBody = WindowsNotificationHideBody;
@@ -158,7 +156,6 @@ internal sealed partial class NotificationCoordinator
 			foreach (string key in _mirroredRecords.Keys.ToArray())
 				_noticeQueue.RemoveBySourceKey(key);
 			_mirroredRecords.Clear();
-			_takeoverRetained.Clear();
 			_summaryDirty = true;
 			_windowsMirror.Reset();
 			_mirrorAppliedVersion = -1;
@@ -227,52 +224,14 @@ internal sealed partial class NotificationCoordinator
 		DisposeFlashWatcher();
 		_flashDedup.Reset();
 		_flashPollTarget = -1;
-		_takeoverDesired = false;
-		RestoreTakeoverFocusAssist();
+		_takeoverSession?.Dispose();
+		_takeoverApplied = false;
 	}
 
 	private void UpdateTakeoverFocusAssist(bool wanted)
 	{
-		if (wanted == _takeoverDesired)
-			return;
-		_takeoverDesired = wanted;
-		if (!wanted)
-		{
-			RestoreTakeoverFocusAssist();
-			return;
-		}
-		if (_takeoverApplied)
-			return;
-		if (FocusAssistController.ReadFocusAssistMode() is null)
-		{
-			AppLogger.Log("Windows notifications: takeover skipped because Focus assist is unavailable");
-			return;
-		}
-		string original = FocusAssistController.ReadFocusAssistProfile()
-			?? (FocusAssistController.IsFocusAssistEnabled()
-				? FocusAssistController.PriorityOnlyProfile
-				: FocusAssistController.UnrestrictedProfile);
-		if (!FocusAssistController.TrySetFocusAssistProfile(FocusAssistController.PriorityOnlyProfile))
-		{
-			AppLogger.Log("Windows notifications: takeover could not turn on Focus assist");
-			return;
-		}
-		_takeoverRestoreProfile = original;
-		_takeoverApplied = true;
-		AppLogger.Log("Windows notifications: takeover is on and Focus assist is held on");
-	}
-
-	private void RestoreTakeoverFocusAssist()
-	{
-		if (!_takeoverApplied)
-			return;
-		_takeoverApplied = false;
-		string? original = _takeoverRestoreProfile;
-		_takeoverRestoreProfile = null;
-		if (original is null)
-			return;
-		bool restored = FocusAssistController.TrySetFocusAssistProfile(original);
-		AppLogger.Log("Windows notifications: " + (restored ? "restored the previous Focus assist profile" : "could not restore the previous Focus assist profile"));
+		_takeoverSession?.Update(wanted, _uptimeStopwatch.Elapsed.TotalSeconds);
+		_takeoverApplied = _takeoverSession?.IsApplied == true;
 	}
 
 	private void TickWindowsNotifications()
@@ -281,6 +240,7 @@ internal sealed partial class NotificationCoordinator
 		{
 			DrainMirrorDismissals();
 			double now = _uptimeStopwatch.Elapsed.TotalSeconds;
+			SyncTakeoverHistory();
 			var settings = _settingsStore.Current;
 			bool needsFeed = settings.WindowsNotificationMirror || settings.UsesTaskbarNotificationFeed;
 			if (_feedActive && !needsFeed)
@@ -316,6 +276,7 @@ internal sealed partial class NotificationCoordinator
 				ApplyWindowsFeed(snapshot, feed.Version, wanted && feed.SnapshotPoll >= _mirrorBaselinePoll);
 			}
 			else RemoveBlockedFlashAlerts(settings.WindowsNotificationBlockedApps);
+			DrainTakeoverHistory(now);
 			// Toasts are applied first so a pending flash coalesces with one that arrived in this tick.
 			if (flashWanted)
 				TickTaskbarFlashes(now, allowed && wanted, pollsSeen);
@@ -428,8 +389,8 @@ internal sealed partial class NotificationCoordinator
 			}
 			foreach (SystemNotificationRecord record in snapshot)
 				Consider(record);
-			foreach (var pair in _takeoverRetained)
-				Consider(pair.Value);
+			foreach (var record in DropConnectedAgentToasts(_takeoverRetained.Values.ToArray()))
+				Consider(record);
 		}
 		Volatile.Write(ref _visibleWindowsRecords, visible.ToArray());
 		Volatile.Write(ref _windowsSummaryCount, count);
@@ -438,15 +399,6 @@ internal sealed partial class NotificationCoordinator
 
 	private void ApplyWindowsSnapshot(IReadOnlyList<SystemNotificationRecord> snapshot, IReadOnlyList<string> blockedApps)
 	{
-		foreach (var pair in _takeoverRetained.ToArray())
-		{
-			if (!SystemNotificationApps.IsBlocked(blockedApps, pair.Value.AppUserModelId))
-				continue;
-			_takeoverRetained.Remove(pair.Key);
-			_mirroredRecords.Remove(pair.Key);
-			_noticeQueue.RemoveBySourceKey(pair.Key);
-			_summaryDirty = true;
-		}
 		IReadOnlyList<SystemNotificationChange> changes = _windowsMirror.Apply(snapshot, blockedApps);
 		if (changes.Count == 0)
 			return;
@@ -458,15 +410,14 @@ internal sealed partial class NotificationCoordinator
 			{
 			case SystemNotificationChangeKind.Removed:
 				_mirroredRecords.Remove(key);
-				_takeoverRetained.Remove(key);
+				ForgetTakeoverHistory(key);
 				_noticeQueue.RemoveBySourceKey(key);
 				_summaryDirty = true;
 				break;
 			case SystemNotificationChangeKind.Updated:
 				if (_takeoverRetained.ContainsKey(key))
 				{
-					_takeoverRetained[key] = change.Record;
-					_summaryDirty = true;
+					RetainAfterTakeoverRemoval(key, change.Record);
 				}
 				_noticeQueue.Upsert(BuildMirroredItem(change.Record), TrackWindowsToast(change));
 				break;
@@ -492,23 +443,22 @@ internal sealed partial class NotificationCoordinator
 		ScrubActiveHud();
 	}
 
-	private void RetainAfterTakeoverRemoval(string key, SystemNotificationRecord record)
-	{
-		_takeoverRetained[key] = record;
-		_windowsMirror.Dismiss(key);
-		_summaryDirty = true;
-		AppLogger.Log("Windows notifications: mirrored a toast and removing it from Windows' notification center");
-		_ = RemoveFromWindowsAsync(record);
-	}
-
 	internal async Task<bool> DismissWindowsNotificationsAsync(IReadOnlyList<SystemNotificationRecord> records)
 	{
 		bool success = true;
 		foreach (var record in records)
 		{
+			if (!_clearingWindowsKeys.TryAdd(record.SourceKey, 0)) continue;
 			if (!await RemoveFromWindowsAsync(record).ConfigureAwait(false))
 			{
 				success = false;
+				_clearingWindowsKeys.TryRemove(record.SourceKey, out _);
+				continue;
+			}
+			if (_takeoverHistory != null && !await _takeoverHistory.RemoveAsync([record.SourceKey]).ConfigureAwait(false))
+			{
+				success = false;
+				_clearingWindowsKeys.TryRemove(record.SourceKey, out _);
 				continue;
 			}
 			// Only the HUD tick owns the mirror and the copies retained after takeover.
@@ -683,19 +633,25 @@ internal sealed partial class NotificationCoordinator
 	{
 		while (_mirrorDismissals.TryDequeue(out MirrorDismissal dismissal))
 		{
-			if (!_mirroredRecords.TryGetValue(dismissal.SourceKey, out var mirrored))
+			_clearingWindowsKeys.TryRemove(dismissal.SourceKey, out _);
+			var record = _mirroredRecords.TryGetValue(dismissal.SourceKey, out var mirrored) ? mirrored.Record :
+				_takeoverRetained.GetValueOrDefault(dismissal.SourceKey);
+			if (record == null)
+			{
+				if (dismissal.RemovedFromWindows) _summaryDirty = true;
 				continue;
-			var record = mirrored.Record;
+			}
 			if (record.Id != dismissal.Id || !string.Equals(record.AppUserModelId, dismissal.AppUserModelId, StringComparison.OrdinalIgnoreCase))
 				continue;
+			if (!dismissal.RemovedFromWindows)
+			{
+				_ = DismissWindowsNotificationsAsync([record]);
+				continue;
+			}
 			_mirroredRecords.Remove(dismissal.SourceKey);
-			if (_takeoverRetained.Remove(dismissal.SourceKey))
-				_summaryDirty = true;
+			ForgetTakeoverHistory(dismissal.SourceKey);
 			_windowsMirror.Dismiss(dismissal.SourceKey);
-			if (dismissal.RemovedFromWindows)
-				_noticeQueue.RemoveBySourceKey(dismissal.SourceKey);
-			else
-				_ = RemoveFromWindowsAsync(record);
+			_noticeQueue.RemoveBySourceKey(dismissal.SourceKey);
 		}
 	}
 
