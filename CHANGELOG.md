@@ -4,6 +4,16 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 
 ## [Unreleased]
 
+### Changed
+
+- Taskbar and menu bar panels reuse their hidden native window and glass backdrop between openings instead of rebuilding them. Closed panels release their content, timers and subscriptions; animation frames use actual elapsed time without changing the spring or visual effects.
+
+### Fixed
+
+- Panel tooltips follow the current theme and wrap long text instead of falling back to the stock WPF popup.
+- The notification center gear opens Glimbar notification settings. Windows do not disturb rules have a separate, labelled link, and takeover status no longer clips.
+- Local notifications display their supplied app icons in both grouped and individual rows.
+
 ## [1.4.6] - 2027-01-01
 
 ### Fixed
