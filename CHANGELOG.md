@@ -4,6 +4,8 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 
 ## [Unreleased]
 
+## [1.4.7] - 2027-01-02
+
 ### Changed
 
 - Taskbar and menu bar panels reuse their hidden native window and glass backdrop between openings instead of rebuilding them. Closed panels release their content, timers and subscriptions; animation frames use actual elapsed time without changing the spring or visual effects.
@@ -14,6 +16,7 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 - The notification center gear opens Glimbar notification settings. The Do not disturb row keeps only its label and switch; takeover and unavailable-state explanations appear in tooltips instead of permanent links.
 - Local notifications display their supplied app icons in both grouped and individual rows.
 - PNG-backed notification icons are decoded before drawing instead of disappearing. Shared icon conversion also normalizes colour channels and transparency for notification cards and task view.
+- Monochrome tray icons preserve circular badge outlines instead of mistaking them for rectangular backgrounds.
 - The notification center and bell count the same Windows and local records. Read records remain in history, and clearing all includes older Windows records beyond the visible viewport.
 - Notification takeover saves a user-encrypted copy before removing the Windows original. History survives restart or disabling mirroring, stays within 100 records and 7 days, and cannot reappear after a successful clear. Failed saves leave the Windows original intact.
 - Do not disturb takeover journals the previous Windows profile, recovers after an interrupted session, and respects later manual profile changes instead of continuously forcing it back on.
