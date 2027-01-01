@@ -85,6 +85,7 @@ internal sealed partial class TrayCardView : Grid
 		_controls = new WindowControlFactory(new ThemeService(icons), icons);
 		if (menu) Theme.ApplyMenuPalette(palette);
 		else Theme.ApplyThemePalette(palette);
+		Resources[typeof(ToolTip)] = Theme.CreateToolTipStyle();
 		var on = palette.OnAccent;
 		_onAccent = ThemeService.CreateRgbBrush(on.Red, on.Green, on.Blue);
 		TextBlock.SetFontFamily(this, Theme.BodyFontFamily);
@@ -374,7 +375,7 @@ internal sealed partial class TrayCardView : Grid
 		var arrow = Icon(GlimbarIcon.ChevronUp, 14);
 		DockPanel.SetDock(arrow, Dock.Right);
 		panel.Children.Add(arrow);
-		if (item.Toast != null) panel.Children.Add(NotificationImage(item.Toast));
+		panel.Children.Add(NotificationImage(item));
 		var title = ColorEmojiText.Apply(Label($"{item.Title} ({item.GroupCount})", 13, true));
 		title.TextTrimming = TextTrimming.CharacterEllipsis;
 		title.TextWrapping = TextWrapping.NoWrap;
@@ -415,7 +416,7 @@ internal sealed partial class TrayCardView : Grid
 		content.Children.Add(header);
 		if (!item.Expanded || item.Detail.Length == 0)
 		{
-			if (item.Toast != null && !item.Expanded) header.Children.Add(NotificationImage(item.Toast));
+			if (!item.Expanded) header.Children.Add(NotificationImage(item));
 			var caption = ColorEmojiText.Apply(Label(item.Title, 13, true));
 			caption.TextTrimming = TextTrimming.CharacterEllipsis;
 			caption.TextWrapping = TextWrapping.NoWrap;

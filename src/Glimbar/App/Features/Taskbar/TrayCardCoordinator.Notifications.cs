@@ -21,6 +21,7 @@ using Glimbar.Rendering;
 using Glimbar.Scene;
 using Glimbar.Services.Integrations;
 using Glimbar.Windowing;
+using SkiaSharp;
 
 namespace Glimbar.App.Features.Taskbar;
 
@@ -29,6 +30,7 @@ internal sealed partial class TrayCardView
 	private readonly NotificationList? _notificationList;
 	private static readonly Dictionary<string, Task<ImageSource?>> _notificationIconCache = new(StringComparer.OrdinalIgnoreCase);
 	private static readonly UiThreadService _notificationIconWorker = new();
+	private readonly Dictionary<SKImage, ImageSource?> _localNotificationIconCache = new(ReferenceEqualityComparer.Instance);
 
 	private sealed record NotificationRow(string Title, string Detail = "", SystemNotificationRecord? Toast = null,
 		NoticeEntry? Local = null, bool IsStatus = false, int GroupCount = 0, bool Expanded = false)
@@ -156,9 +158,8 @@ internal sealed partial class TrayCardView
 		return null;
 	}
 
-	private Image NotificationImage(SystemNotificationRecord toast)
+	private Image NotificationImage(NotificationRow row)
 	{
-		var pending = NotificationIcon(toast);
 		var icon = new Image { Width = 22, Height = 22, Margin = new Thickness(0, 0, 8, 0), Visibility = Visibility.Hidden };
 		void Apply(ImageSource? source)
 		{
@@ -166,6 +167,19 @@ internal sealed partial class TrayCardView
 			icon.Source = source;
 			icon.Visibility = source == null ? Visibility.Collapsed : Visibility.Visible;
 		}
+		if (row.Toast == null)
+		{
+			ImageSource? source = null;
+			if (row.Local?.Item.Icon is { } image && !_localNotificationIconCache.TryGetValue(image, out source))
+			{
+				try { source = TaskViewTile.CopyIcon(image); }
+				catch (Exception) { } // Icon failure must not hide the notification.
+				_localNotificationIconCache[image] = source;
+			}
+			Apply(source);
+			return icon;
+		}
+		var pending = NotificationIcon(row.Toast);
 		if (pending.IsCompletedSuccessfully) Apply(pending.Result);
 		else _ = pending.ContinueWith(task =>
 		{
@@ -182,11 +196,12 @@ internal sealed partial class TrayCardView
 		var toggle = new ToggleSwitch(false, Theme.ToggleTheme) { LayoutTransform = new ScaleTransform(.8, .8) };
 		AutomationProperties.SetName(toggle, QuietTitle);
 		var options = new StackPanel { Orientation = Orientation.Horizontal };
-		var rules = Tap(QuietTitle + L("设置", " settings"), () => settings(QuietSettings));
-		rules.Child = Icon(GlimbarIcon.Settings, 15, Theme.SecondaryTextBrush);
+		var rules = Tap(L("Windows 勿扰自动规则", "Windows do not disturb automatic rules"), () => settings(QuietSettings));
+		rules.Child = Label(L("Windows 规则", "Windows rules"), 11);
 		rules.ToolTip = L("Windows 通知设置、自动规则和优先级", "Windows notification settings, automatic rules and priority");
 		rules.Margin = new Thickness(0, 1, 7, 1);
 		var status = Label("", 12);
+		status.MaxWidth = 90;
 		bool managed = false, failed = false;
 		var link = Tap("", () => { if (managed) manage(); else settings(QuietSettings); });
 		link.Child = status;
@@ -194,7 +209,9 @@ internal sealed partial class TrayCardView
 		options.Children.Add(link);
 		options.Children.Add(rules);
 		options.Children.Add(toggle);
-		FooterRow(GlimbarIcon.BellOff, QuietTitle, options);
+		var (footer, _) = FooterRow(GlimbarIcon.BellOff, QuietTitle, options);
+		footer.Height = double.NaN;
+		footer.MinHeight = 32;
 		void Update(bool? enabled, bool takeover)
 		{
 			if (toggle.IsOn != (enabled == true) || managed != takeover || !enabled.HasValue) failed = false;
@@ -203,7 +220,7 @@ internal sealed partial class TrayCardView
 			toggle.IsEnabled = !managed && enabled.HasValue;
 			toggle.Opacity = managed ? .55 : 1;
 			toggle.SetChecked(enabled == true, false);
-			string message = managed ? L("由 Glimbar 接管", "Glimbar takeover") :
+			string message = managed ? L("Glimbar 接管", "Glimbar takeover") :
 				!enabled.HasValue ? L("打开系统设置", "Open Settings") : failed ? L("切换失败，打开设置", "Failed · Settings") : "";
 			status.Text = message;
 			AutomationProperties.SetName(link, message);
@@ -285,6 +302,12 @@ internal sealed partial class TrayCardView
 		};
 		var clear = Tap(GlimbarLocalization.Translate("Clear all"), () => Clear(), background: Theme.RowSubtleBackgroundBrush);
 		var heading = Heading(GlimbarIcon.Bell, L("通知中心", "Notifications"), clear);
+		string preferences = L("Glimbar 通知设置", "Glimbar notification settings");
+		var gear = Tap(preferences, Manage);
+		gear.Child = Icon(GlimbarIcon.Settings, 15, Theme.SecondaryTextBrush);
+		gear.ToolTip = preferences;
+		DockPanel.SetDock(gear, Dock.Right);
+		heading.Children.Insert(heading.Children.Count - 1, gear);
 		string open = L("打开 Windows 通知中心", "Open Windows notification center");
 		var native = Tap(open, () => { Dismiss(); ShellPanelLauncher.OpenNotificationCenter(); });
 		native.Child = Icon(GlimbarIcon.ExternalLink, 15, Theme.SecondaryTextBrush);
