@@ -130,8 +130,9 @@ internal sealed class TaskViewTile : Grid, IDisposable
 
 	internal static BitmapSource? CopyIcon(SKImage image)
 	{
-		using var pixels = image.PeekPixels();
-		if (pixels == null) return null;
+		// Encoded images may be lazy; ReadPixels also normalizes their channels and alpha for WPF.
+		using var pixels = new SKBitmap(image.Width, image.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+		if (!image.ReadPixels(pixels.Info, pixels.GetPixels(), pixels.RowBytes)) return null;
 		var bitmap = BitmapSource.Create(pixels.Width, pixels.Height, 96, 96, PixelFormats.Pbgra32,
 			null, pixels.GetPixels(), pixels.RowBytes * pixels.Height, pixels.RowBytes);
 		bitmap.Freeze();

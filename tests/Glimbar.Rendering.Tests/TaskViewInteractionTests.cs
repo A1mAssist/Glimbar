@@ -268,14 +268,19 @@ public sealed class TaskViewInteractionTests
 		Assert.True(TaskViewCoordinator.UsesOverview(remapped.WithGestureAction(4, TouchpadDirection.Tap, TouchpadAction.Overview)));
 	}
 
-	[Fact]
-	public void IconCopyKeepsTheFullSizeAndPixelsAfterTheWorkerReleasesItsImage() => OnSta(() =>
+	[Theory]
+	[InlineData(SKColorType.Bgra8888, SKAlphaType.Premul, false)]
+	[InlineData(SKColorType.Rgba8888, SKAlphaType.Unpremul, false)]
+	[InlineData(SKColorType.Bgra8888, SKAlphaType.Premul, true)]
+	public void IconCopyKeepsTheFullSizeAndPixelsAfterTheWorkerReleasesItsImage(SKColorType color, SKAlphaType alpha, bool encoded) => OnSta(() =>
 	{
 		var copy = Task.Run(() =>
 		{
-			using var pixels = new SKBitmap(new SKImageInfo(40, 40, SKColorType.Bgra8888, SKAlphaType.Premul));
-			pixels.Erase(new SKColor(20, 40, 60, 255));
-			using var image = SKImage.FromBitmap(pixels);
+			using var pixels = new SKBitmap(new SKImageInfo(40, 40, color, alpha));
+			pixels.Erase(new SKColor(20, 40, 60, 128));
+			using var raster = SKImage.FromBitmap(pixels);
+			using var png = raster.Encode(SKEncodedImageFormat.Png, 100);
+			using var image = encoded ? SKImage.FromEncodedData(png) : SKImage.FromBitmap(pixels);
 			return TaskViewTile.CopyIcon(image);
 		}).GetAwaiter().GetResult();
 		Assert.NotNull(copy);
@@ -283,7 +288,7 @@ public sealed class TaskViewInteractionTests
 		Assert.Equal((40, 40), (copy.PixelWidth, copy.PixelHeight));
 		byte[] pixel = new byte[4];
 		copy.CopyPixels(new Int32Rect(39, 39, 1, 1), pixel, 4, 0);
-		Assert.Equal(new byte[] { 60, 40, 20, 255 }, pixel);
+		Assert.Equal(new byte[] { 30, 20, 10, 128 }, pixel);
 	});
 
 	[Fact]

@@ -103,12 +103,16 @@ public sealed class NotificationsCardBehaviorTests
 		finally { GlimbarLocalization.SetLanguage(previous); }
 	});
 
-	[Fact]
-	public void LocalIconsMatchToastSlotsAndReuseTheirConversionWhenGroupsChange() => RunSta(() => WithNotifications(notices =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void LocalIconsMatchToastSlotsAndReuseTheirConversionWhenGroupsChange(bool encoded) => RunSta(() => WithNotifications(notices =>
 	{
 		using var pixels = new SKBitmap(16, 16, SKColorType.Bgra8888, SKAlphaType.Premul);
 		pixels.Erase(new SKColor(30, 190, 70));
-		using var image = SKImage.FromBitmap(pixels);
+		using var raster = SKImage.FromBitmap(pixels);
+		using var png = raster.Encode(SKEncodedImageFormat.Png, 100);
+		using var image = encoded ? SKImage.FromEncodedData(png) : SKImage.FromBitmap(pixels);
 		notices.Enqueue(new NotificationItem(1, "WeChat", "chat", "WeChat", "First", image));
 		notices.Enqueue(new NotificationItem(2, "WeChat", "chat", "WeChat", "Second", image));
 		notices.Enqueue(new NotificationItem(3, "No icon", "none", "No icon", "Text only", null));
