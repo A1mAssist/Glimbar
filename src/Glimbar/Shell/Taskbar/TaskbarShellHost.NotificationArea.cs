@@ -27,6 +27,7 @@ namespace Glimbar.Shell.Taskbar;
 internal sealed partial class TaskbarShellHost
 {
 	private static int _trayIconCopyFailureLogged;
+	private static readonly TrayAppBarPositionRelay _trayAppBarPositionRelay = new();
 	private SystrayDelegate? _trayWindowTrayCallback;
 	private IconDataDelegate? _trayWindowIconCallback;
 	private WndProcDelegate? _trayWindowProc;
@@ -556,7 +557,23 @@ internal sealed partial class TaskbarShellHost
 
 	private nint HandleTrayAppBarMessage(COPYDATASTRUCT copy, nint senderWindow)
 	{
-		if (copy.lpData == 0 || copy.cbData != Marshal.SizeOf<APPBARMSGDATAV3>() || _trayService == null)
+		if (copy.lpData == 0 || copy.cbData != Marshal.SizeOf<APPBARMSGDATAV3>())
+		{
+			return 0;
+		}
+		APPBARMSGDATAV3 data = Marshal.PtrToStructure<APPBARMSGDATAV3>(copy.lpData);
+		if (data.abd.cbSize != Marshal.SizeOf<APPBARDATAV2>())
+		{
+			return 0;
+		}
+		// ManagedShell's position handler uses an unbounded SendMessage; never fall back to it.
+		if (data.dwMessage is (int)ABMsg.ABM_QUERYPOS or (int)ABMsg.ABM_SETPOS)
+		{
+			nint explorerTaskbar = FindExplorerTrayWindow();
+			GetWindowThreadProcessId(explorerTaskbar, out uint explorerProcessId);
+			return _trayAppBarPositionRelay.Forward(data, explorerTaskbar, explorerProcessId);
+		}
+		if (_trayService == null)
 		{
 			return ForwardTrayAppBarMessage(copy, senderWindow);
 		}
@@ -565,27 +582,26 @@ internal sealed partial class TaskbarShellHost
 		{
 			return ForwardTrayAppBarMessage(copy, senderWindow);
 		}
-		APPBARMSGDATAV3 data = Marshal.PtrToStructure<APPBARMSGDATAV3>(copy.lpData);
-		if (data.abd.cbSize != Marshal.SizeOf<APPBARDATAV2>())
-		{
-			return ForwardTrayAppBarMessage(copy, senderWindow);
-		}
 		bool handled = false;
 		nint result = handler(data, ref handled);
 		return handled ? result : ForwardTrayAppBarMessage(copy, senderWindow);
 	}
 
-	private nint ForwardTrayAppBarMessage(COPYDATASTRUCT copy, nint senderWindow)
+	private nint FindExplorerTrayWindow()
 	{
-		nint explorerTaskbar = 0;
 		for (nint window = Win32NativeApi.FindWindowEx(0, 0, "Shell_TrayWnd", null); window != 0; window = Win32NativeApi.FindWindowEx(0, window, "Shell_TrayWnd", null))
 		{
 			if (!IsOwnWindow(window))
 			{
-				explorerTaskbar = window;
-				break;
+				return window;
 			}
 		}
+		return 0;
+	}
+
+	private nint ForwardTrayAppBarMessage(COPYDATASTRUCT copy, nint senderWindow)
+	{
+		nint explorerTaskbar = FindExplorerTrayWindow();
 		if (explorerTaskbar == 0)
 		{
 			return 0;
