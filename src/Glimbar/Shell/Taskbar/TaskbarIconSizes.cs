@@ -38,7 +38,7 @@ internal sealed class TaskbarIconSizes : IDisposable
 		using var bitmap = SKBitmap.FromImage(scaled ?? source);
 		var colors = bitmap.Pixels;
 
-		// A backing (e.g. green behind a white chat bubble) has similar colors at all four edges.
+		// Sample the silhouette edges; matching colors alone do not make a removable tile.
 		SKColor Edge(int start, int step)
 		{
 			for (int i = 0; i < size; i++, start += step)
@@ -53,10 +53,20 @@ internal sealed class TaskbarIconSizes : IDisposable
 			&& Contrast(Edge(middle, size)) < 48 && Contrast(Edge((size - 1) * size + middle, -size)) < 48;
 		static int Tone(SKColor c) => (c.Red * 3 + c.Green * 6 + c.Blue) / 10;
 		int solid = 0, details = 0, peak = 0, low = 255, high = 0, inset = size / 8;
+		int left = size, top = size, right = 0, bottom = 0;
 		bool hasColor = false;
 		for (int i = 0; i < colors.Length; i++)
 		{
 			var c = colors[i];
+			int x = i % size, y = i / size;
+			// Small shell icons can have a translucent outermost row around an opaque disk.
+			if (c.Alpha >= 64)
+			{
+				left = Math.Min(left, x);
+				top = Math.Min(top, y);
+				right = Math.Max(right, x + 1);
+				bottom = Math.Max(bottom, y + 1);
+			}
 			if (c.Alpha < 160) continue;
 			solid++;
 			int contrast = Contrast(c);
@@ -64,15 +74,17 @@ internal sealed class TaskbarIconSizes : IDisposable
 			{
 				details++;
 				hasColor |= Math.Max(c.Red, Math.Max(c.Green, c.Blue)) - Math.Min(c.Red, Math.Min(c.Green, c.Blue)) > 64;
-				int x = i % size, y = i / size;
 				inset = Math.Min(inset, Math.Min(Math.Min(x, y), size - 1 - Math.Max(x, y)));
 			}
 			peak = Math.Max(peak, contrast);
 			low = Math.Min(low, Tone(c));
 			high = Math.Max(high, Tone(c));
 		}
-		// Strip only a backing surrounding a distinct central glyph. Reclaim its empty margins.
-		bool tile = uniform && inset > 0 && solid > colors.Length * .55f && details > solid * .08f && details < solid * .55f;
+		// A disk fills about 79% of its bounds. Its rim is part of the logo, unlike a rectangular backing.
+		int area = (right - left) * (bottom - top);
+		bool centralGlyph = uniform && inset > 0 && details > solid * .08f && details < solid * .55f;
+		bool tile = centralGlyph && solid > area * .85f;
+		bool badge = centralGlyph && !tile && solid > area * .65f;
 		if (!tile) inset = 0;
 		// White cutouts in a pictorial mark are highlights, not holes to invert against dark glass.
 		var outside = darkSurface && tile && hasColor && low < 96 && backing is { Red: >= 224, Green: >= 224, Blue: >= 224 }
@@ -94,9 +106,10 @@ internal sealed class TaskbarIconSizes : IDisposable
 					: (byte)MathF.Round(c.Alpha * (.08f + .92f * Tone(c) / 255f));
 				continue;
 			}
-			// Keep the silhouette of multicolor marks and the original antialiasing.
-			float opacity = tile ? (Contrast(c) - 24f) / (peak - 48f)
+			// Tiles expose the glyph; badges retain their rim and knock out the glyph.
+			float opacity = tile || badge ? (Contrast(c) - 24f) / (peak - 48f)
 				: high - low > 55 ? .38f + .62f * (Tone(c) - low) / (high - low) : 1f;
+			if (badge) opacity = 1f - opacity;
 			coverage[y * mask.RowBytes + x] = (byte)MathF.Round(c.Alpha * Math.Clamp(opacity, 0f, 1f));
 		}
 		if (width == pixels) return SKImage.FromBitmap(mask);
