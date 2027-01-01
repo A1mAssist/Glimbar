@@ -263,7 +263,7 @@ internal sealed partial class TrayCardView
 		void Clear(string? group = null)
 		{
 			// Only act on the displayed snapshot, not new arrivals queued for the next refresh.
-			var batch = history.Where(row => group == null || row.Key == group);
+			var batch = history.Where(row => group == null || row.Key == group).ToArray();
 			foreach (var row in batch)
 				if (row.Local != null) notices.RemoveNotice(row.Local);
 			Remove(batch.Select(row => row.Toast).OfType<SystemNotificationRecord>());
@@ -326,22 +326,21 @@ internal sealed partial class TrayCardView
 		{
 			history.Clear();
 			bool hideBody = notices.WindowsNotificationHideBody;
-			foreach (var toast in notices.WindowsNotificationRecords)
+			foreach (var entry in notices.CenterEntries)
 			{
-				string app = toast.AppName.Length > 0 ? toast.AppName : toast.AppUserModelId;
-				string content = hideBody
-					? ""
-					: (toast.Title.Length > 0 && !string.Equals(toast.Title, app, StringComparison.Ordinal) ? toast.Title + "\n" : "") + toast.Body;
-				history.Add(new(app, content, toast));
+				if (entry.Toast is { } toast)
+				{
+					string app = toast.AppName.Length > 0 ? toast.AppName : toast.AppUserModelId;
+					string content = hideBody ? "" : (toast.Title.Length > 0 && !string.Equals(toast.Title, app, StringComparison.Ordinal) ? toast.Title + "\n" : "") + toast.Body;
+					history.Add(new(app, content, toast));
+				}
+				else if (entry.Local is { } local)
+				{
+					var item = local.Item;
+					history.Add(new(item.AppName, (item.Title == item.AppName ? "" : item.Title + "\n") + item.Body, Local: local));
+				}
 			}
 			if (history.Count == 0) error.Visibility = Visibility.Collapsed;
-			foreach (var entry in notices.Queue.Snapshot)
-			{
-				var item = entry.Item;
-				if (item.Source != NotificationSourceKind.System)
-					history.Add(new(item.AppName, (item.Title == item.AppName ? "" : item.Title + "\n") + item.Body, Local: entry));
-			}
-			history.Sort((a, b) => b.UtcTicks.CompareTo(a.UtcTicks));
 			clear.IsEnabled = history.Count > 0;
 			clear.Opacity = clear.IsEnabled ? 1 : .5;
 			ShowGroups();
