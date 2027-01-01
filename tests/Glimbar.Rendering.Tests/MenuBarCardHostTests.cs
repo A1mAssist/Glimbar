@@ -146,6 +146,18 @@ public sealed class MenuBarCardHostTests
         Assert.NotEqual(dark.LightSurface, light.LightSurface);
     });
 
+    [Fact]
+    public void FontFamiliesStayLocalToTheirUiThread() => RunSta(() =>
+    {
+        var theme = new ThemeService(new WindowIconService());
+        RunSta(() =>
+        {
+            var other = new ThemeService(new WindowIconService());
+            Assert.NotSame(theme.BodyFontFamily, other.BodyFontFamily);
+            Assert.NotSame(theme.MonoFontFamily, other.MonoFontFamily);
+        });
+    });
+
     private static SKRectI Slot()
     {
         var area = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -38,10 +39,10 @@ internal sealed partial class ThemeService
 	private Brush _themeBackgroundBrush = CreateRgbBrush(12, 12, 14);
 	private Brush _mutedTextBrush = CreateRgbBrush(125, 123, 118);
 	private Brush _highlightBrush = CreateRgbBrush(10, 132, byte.MaxValue);
-	[ThreadStatic] private static FontFamily? _bodyFont;
-	[ThreadStatic] private static FontFamily? _monoFont;
-	private readonly FontFamily _bodyFontFamily = _bodyFont ??= CreateFontFamily("Sora", "Segoe UI Variable Text, Segoe UI");
-	private readonly FontFamily _monoFontFamily = _monoFont ??= CreateFontFamily("IBM Plex Mono", "Consolas");
+	private static readonly ThreadLocal<FontFamily> BodyFont = new(() => CreateFontFamily("Sora", "Segoe UI Variable Text, Segoe UI"));
+	private static readonly ThreadLocal<FontFamily> MonoFont = new(() => CreateFontFamily("IBM Plex Mono", "Consolas"));
+	private readonly FontFamily _bodyFontFamily = BodyFont.Value!;
+	private readonly FontFamily _monoFontFamily = MonoFont.Value!;
 	private bool _lightSurface;
 	private double _uiScale = 1.0;
 	private ChromaFinish? _chromaFinish;
