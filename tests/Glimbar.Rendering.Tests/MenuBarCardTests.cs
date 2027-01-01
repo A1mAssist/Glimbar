@@ -392,6 +392,33 @@ public sealed class MenuBarCardTests
 	});
 
 	[Fact]
+	public void ClearAllIncludesWindowsHistoryBeyondOneHundredRecords() => RunSta(() =>
+	{
+		var clock = new System.Diagnostics.Stopwatch();
+		using var store = new RuntimeSettingsStore(new AppSettings(), () => throw new InvalidOperationException());
+		using var hud = new HudCoordinator(store, clock, _ => { });
+		var removed = new List<uint>();
+		var feed = new SystemNotificationFeed(_ => Task.FromResult(new SystemNotificationRead(SystemNotificationAccessStatus.Allowed, [])),
+			remove: record => { removed.Add(record.Id); return Task.FromResult(true); });
+		using var notices = new NotificationCoordinator(store, clock, 1, 2, [], hud, feed);
+		var records = Enumerable.Range(1, 150).Select(i => new SystemNotificationRecord((uint)i, i, "test/Mail", "Mail", "Title", "Body")).ToArray();
+		notices.ApplyWindowsFeed(records, 1, mirror: false);
+		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Notifications, new WindowIconService(), () => { });
+		view.BuildNotifications(notices, () => { });
+		Arrange(view);
+		var heading = Assert.IsType<DockPanel>(view.Body.Children[0]);
+		var clear = Assert.Single(heading.Children.OfType<Border>(), b => AutomationProperties.GetName(b) == GlimbarLocalization.Translate("Clear all"));
+		Click(clear);
+		Assert.Equal(records.Length, removed.Count);
+		Assert.Equal(records.Select(record => record.Id).Order(), removed.Order());
+		notices.ApplyWindowsFeed(records.Where(record => !removed.Contains(record.Id)).ToArray(), 2, mirror: false);
+		view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+		Assert.Empty(notices.CenterEntries);
+		Assert.False(clear.IsEnabled);
+		view.Release();
+	});
+
+	[Fact]
 	public void NotificationGroupsRespectAppIdentityPrivacyAndTheDisplayedSnapshot() => RunSta(() =>
 	{
 		var clock = new System.Diagnostics.Stopwatch();

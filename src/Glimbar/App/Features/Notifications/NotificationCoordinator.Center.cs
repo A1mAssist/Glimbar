@@ -9,7 +9,6 @@ namespace Glimbar.App.Features.Notifications;
 
 internal sealed partial class NotificationCoordinator
 {
-	internal const int CenterCapacity = 100;
 	internal sealed record CenterEntry(SystemNotificationRecord? Toast = null, NoticeEntry? Local = null)
 	{
 		internal long UtcTicks => Toast?.CreationTimeUtcTicks ?? Local?.At.UtcTicks ?? 0;
@@ -34,7 +33,7 @@ internal sealed partial class NotificationCoordinator
 				_centerLocal = local;
 				return _centerEntries = windows.Select(record => new CenterEntry(Toast: record))
 					.Concat(local.Where(entry => entry.Item.Source != NotificationSourceKind.System).Select(entry => new CenterEntry(Local: entry)))
-					.OrderByDescending(entry => entry.UtcTicks).Take(CenterCapacity).ToArray();
+					.OrderByDescending(entry => entry.UtcTicks).ToArray();
 			}
 		}
 	}

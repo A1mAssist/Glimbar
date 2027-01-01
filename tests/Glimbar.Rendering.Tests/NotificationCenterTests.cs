@@ -33,7 +33,7 @@ public sealed class NotificationCenterTests
 	}
 
 	[Fact]
-	public void SharedHistoryIsBoundedSortedAndUnchangedReadsAllocateNothing()
+	public void SharedHistoryIncludesAllWindowsRecordsAndUnchangedReadsAllocateNothing()
 	{
 		using var fixture = new Fixture();
 		var notices = fixture.Notices;
@@ -42,9 +42,9 @@ public sealed class NotificationCenterTests
 		notices.ApplyWindowsFeed(records, 1, false);
 		notices.Enqueue(new(1, "Agent", "Agent", "Finished", "Done", null));
 		var entries = notices.CenterEntries;
-		Assert.Equal(NotificationCoordinator.CenterCapacity, entries.Count);
+		Assert.Equal(records.Length + 1, entries.Count);
 		Assert.NotNull(entries[0].Local);
-		Assert.Equal(99u, entries[^1].Toast!.Id);
+		Assert.Equal(150u, entries[^1].Toast!.Id);
 		long before = GC.GetAllocatedBytesForCurrentThread();
 		for (int i = 0; i < 128; i++) _ = notices.CenterEntries;
 		Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
