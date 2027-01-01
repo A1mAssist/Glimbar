@@ -37,7 +37,7 @@ internal sealed class MenuBarCardWindow
 	private readonly double _dpi, _unit;
 	private readonly int _edge, _inset;
 	private SKRectI _island;
-	private readonly nint _previousForeground = Win32NativeApi.GetForegroundWindow();
+	private nint _previousForeground;
 	private nint _handle;
 	private float _speed;
 	private long _startedAt;
@@ -48,6 +48,7 @@ internal sealed class MenuBarCardWindow
 	internal SKRectI? Anchor { get; private set; }
 	internal TrayCardView? View { get; private set; }
 	internal ThemePalette? Theme { get; private set; }
+	internal IslandSide Side => _side;
 	internal Func<int, int, bool>? IsSiblingOpener { get; init; }
 	private bool Snap => _reduceMotion() || !SystemParameters.ClientAreaAnimation;
 
@@ -88,14 +89,21 @@ internal sealed class MenuBarCardWindow
 		return Math.Min(dpi, Math.Min((width - 2 * gap) / 352.0, (height - 2 * gap) / 580.0));
 	}
 
-	internal bool OnSameDisplay(SKRectI slot) => Edge(slot) == _edge && _area.Contains(slot.MidX, slot.MidY);
+	internal bool OnSameDisplay(SKRectI slot)
+	{
+		if (Edge(slot) != _edge || !_area.Contains(slot.MidX, slot.MidY) ||
+			System.Windows.Forms.Screen.FromPoint(new(slot.MidX, slot.MidY)).Bounds != _area) return false;
+		var monitor = Win32NativeApi.MonitorFromPoint(new PixelPoint { X = slot.MidX, Y = slot.MidY }, 2u);
+		return Win32NativeApi.GetDpiForMonitor(monitor, 0, out uint dpi, out _) != 0 || dpi == 0 || dpi / 96.0 == _dpi;
+	}
 
 	internal void Reanchor(SKRectI? slot, NativeRect? island)
 	{
 		if (!Anchor.HasValue || View == null) return;
-		if (slot is not { } next || !OnSameDisplay(next)) { Dismiss(); return; }
+		if (slot is not { } next) { Dismiss(); return; }
 		var bounds = island is { } b && b.Bottom > _edge ? new SKRectI(b.Left, b.Top, b.Right, b.Bottom) : default;
 		if (next == Anchor && bounds == _island) return;
+		if (!OnSameDisplay(next)) { Dismiss(); return; }
 		Anchor = next;
 		_island = bounds;
 		Target(View.DesiredSize.Height);
@@ -103,6 +111,13 @@ internal sealed class MenuBarCardWindow
 
 	internal void Show(SKRectI slot, ThemePalette theme, TrayCardView view, float animationSpeed)
 	{
+		if (Anchor == null)
+		{
+			_previousForeground = Win32NativeApi.GetForegroundWindow();
+			_buttons = Buttons();
+			_escape = Win32NativeApi.GetAsyncKeyState(27) < 0;
+			_lastChecked = 0;
+		}
 		_speed = animationSpeed > 0 ? animationSpeed : 1;
 		var previous = Anchor;
 		Anchor = slot;
@@ -116,7 +131,7 @@ internal sealed class MenuBarCardWindow
 			}
 			else ReleaseView();
 			View = view;
-			if (_handle == 0) view.SetFrame(0, 0, 0, 0);
+			if (!_window.IsVisible) view.SetFrame(0, 0, 0, 0);
 			_surface.Children.Insert(0, view);
 			view.Measure(new Size(view.Width, double.PositiveInfinity));
 			view.SizeChanged += SizeChanged;
@@ -273,7 +288,15 @@ internal sealed class MenuBarCardWindow
 		if (_motion.IsSettled)
 		{
 			StopAnimating();
-			if (Anchor == null) _window.Close();
+			if (Anchor == null)
+			{
+				// Keep just the native host and backdrop warm; hidden cards own no timers or subscriptions.
+				_glass?.Hide();
+				_window.Hide();
+				ReleaseView();
+				_host = default;
+				_island = default;
+			}
 		}
 		else if (_startedAt == 0)
 		{
@@ -288,7 +311,7 @@ internal sealed class MenuBarCardWindow
 		if (_lastRenderTime == time) return;
 		var elapsed = _lastRenderTime is { } last ? time - last : Stopwatch.GetElapsedTime(_startedAt);
 		_lastRenderTime = time;
-		_motion.Step((float)Math.Clamp(elapsed.TotalSeconds, 0, BarReveal.MaxFrameDeltaSeconds) * _speed);
+		_motion.Step((float)Math.Max(elapsed.TotalSeconds, 0) * _speed);
 		Apply();
 	}
 

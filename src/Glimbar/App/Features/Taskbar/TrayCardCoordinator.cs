@@ -47,7 +47,7 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 	private bool _bellInitialized;
 	private void SetBell(int count, long newest)
 	{
-		bool fresh = TrayCardPolicy.Highlight(count, _bellInitialized, _freshToast, newest, _latestToast, _trayCard != null && _cardKind == TrayCardKind.Notifications);
+		bool fresh = TrayCardPolicy.Highlight(count, _bellInitialized, _freshToast, newest, _latestToast, _menu?.Anchor != null && _cardKind == TrayCardKind.Notifications);
 		_bellInitialized = true;
 		_latestToast = Math.Max(newest, _latestToast);
 		if (count == _toastCount && fresh == _freshToast)
@@ -99,6 +99,12 @@ internal sealed partial class TrayCardCoordinator(TaskbarOverlayCoordinator over
 
 	private MenuBarCardWindow NewMenu(SKRectI slot, IslandSide side = IslandSide.Top)
 	{
+		if (_menu is { Anchor: null, View: null } && _menu.Side == side && _menu.OnSameDisplay(slot))
+		{
+			_taskbarOpener = null;
+			_cardBar = overlays.ActiveOverlay;
+			return _menu;
+		}
 		Close();
 		return _menu = new MenuBarCardWindow(NewWindow(), slot, reduceMotion,
 			() => _taskbarOpener.HasValue ? overlays.TaskbarPanelHighContrast : _cardBar?.TaskbarRenderer.MenuHighContrast == true, side)
