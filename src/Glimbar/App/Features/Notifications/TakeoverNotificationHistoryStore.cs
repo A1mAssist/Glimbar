@@ -23,6 +23,7 @@ internal sealed class TakeoverNotificationHistoryStore(string path)
 	private volatile SystemNotificationRecord[] _records = [];
 	private bool _loaded;
 	private bool _writeBlocked;
+	private bool _needsPruneSave;
 	private Action<string> _log = static message => Trace.TraceWarning(message);
 
 	internal static TakeoverNotificationHistoryStore CreateDefault() => new(Path.Combine(
@@ -47,6 +48,7 @@ internal sealed class TakeoverNotificationHistoryStore(string path)
 				string json = DpapiStringProtector.Unprotect(reader.ReadToEnd());
 				var records = JsonSerializer.Deserialize<SystemNotificationRecord[]>(json) ?? throw new JsonException();
 				_records = KeepRecent(records, DateTimeOffset.UtcNow);
+				_needsPruneSave = !records.SequenceEqual(_records);
 			}
 			catch (FileNotFoundException) { }
 			catch (DirectoryNotFoundException) { }
@@ -70,7 +72,7 @@ internal sealed class TakeoverNotificationHistoryStore(string path)
 	internal Task<bool> RemoveAsync(IReadOnlyList<string> sourceKeys)
 	{
 		var keys = new HashSet<string>(sourceKeys, StringComparer.Ordinal);
-		return Enqueue(previous => previous.Where(record => !keys.Contains(record.SourceKey)), skipUnchanged: keys.Count == 0);
+		return Enqueue(previous => previous.Where(record => !keys.Contains(record.SourceKey)), skipUnchanged: true);
 	}
 
 	internal Task FlushAsync()
@@ -107,7 +109,7 @@ internal sealed class TakeoverNotificationHistoryStore(string path)
 			Load();
 			if (_writeBlocked) return false;
 			var next = KeepRecent(update(_records), DateTimeOffset.UtcNow);
-			if (skipUnchanged && next.SequenceEqual(_records)) return true;
+			if (skipUnchanged && !_needsPruneSave && next.SequenceEqual(_records)) return true;
 			byte[] encrypted = Encoding.UTF8.GetBytes(DpapiStringProtector.Protect(JsonSerializer.Serialize(next)));
 			if (encrypted.Length > MaximumFileBytes) throw new InvalidDataException();
 			Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
@@ -119,6 +121,7 @@ internal sealed class TakeoverNotificationHistoryStore(string path)
 			}
 			File.Move(temporaryPath, _path, overwrite: true);
 			_records = next;
+			_needsPruneSave = false;
 			return true;
 		}
 		catch (Exception error)

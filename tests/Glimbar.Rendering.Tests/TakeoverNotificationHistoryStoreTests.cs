@@ -236,6 +236,24 @@ public sealed class TakeoverNotificationHistoryStoreTests : IDisposable
 		Assert.Equal(original, File.ReadAllBytes(HistoryPath));
 	}
 
+	[Fact]
+	public async Task RemovingAnUnknownRecordDoesNotCreateAHistoryFile()
+	{
+		var store = new TakeoverNotificationHistoryStore(HistoryPath);
+		Assert.True(await store.RemoveAsync(["unknown"]));
+		Assert.False(File.Exists(HistoryPath));
+	}
+
+	[Fact]
+	public async Task StartupPruningAlsoRemovesExpiredContentFromDisk()
+	{
+		WriteEncrypted(JsonSerializer.Serialize(new[] { Toast(1, DateTimeOffset.UtcNow.AddDays(-8)) }));
+		var store = new TakeoverNotificationHistoryStore(HistoryPath);
+		Assert.Empty(store.Load());
+		Assert.True(await store.RemoveAsync([]));
+		Assert.Equal("[]", DpapiStringProtector.Unprotect(File.ReadAllText(HistoryPath)));
+	}
+
 	private void WriteEncrypted(string json)
 	{
 		Directory.CreateDirectory(Path.GetDirectoryName(HistoryPath)!);
