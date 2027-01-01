@@ -44,7 +44,11 @@ internal sealed class MenuBarWorkArea : IDisposable
 			source.AddHook(OnMessage);
 		}
 		var monitor = new NativeRect { Left = screen.Left, Top = screen.Top, Right = screen.Right, Bottom = screen.Bottom };
-		var strip = _bar.ReserveWorkArea(monitor, heightPx, IslandSide.Top);
+		if (!_bar.TryReserveWorkArea(monitor, heightPx, IslandSide.Top, out var strip))
+		{
+			_request = default;
+			return _granted = default;
+		}
 		_request = (screen, heightPx);
 		return _granted = new SKRectI(strip.Left, strip.Top, strip.Right, strip.Bottom);
 	}

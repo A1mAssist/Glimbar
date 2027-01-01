@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Glimbar.Scene;
 using Glimbar.Windowing;
 
@@ -7,6 +8,8 @@ namespace Glimbar.Platform.Graphics;
 
 internal sealed class TaskbarAppBar : IDisposable
 {
+	internal delegate nuint MessageHandler(uint message, ref TaskbarAppBarData data);
+
 	public struct TaskbarAppBarData
 	{
 		public uint Size;
@@ -35,33 +38,43 @@ internal sealed class TaskbarAppBar : IDisposable
 	public const int AppBarPositionChanged = 1;
 
 	private readonly nint _taskbarHwnd;
+	private readonly MessageHandler _sendMessage;
 
 	private bool _registered;
 	private volatile bool _enabled;
+	private int _generation;
 	private NativeRect _reservedTop;
 
 	public uint CallbackMessageId { get; } = Win32NativeApi.RegisterWindowMessage("Glimbar.TaskbarAppBar");
 
-	public TaskbarAppBar(nint taskbarHwnd)
+	public TaskbarAppBar(nint taskbarHwnd, MessageHandler? sendMessage = null)
 	{
 		_taskbarHwnd = taskbarHwnd;
+		_sendMessage = sendMessage ?? SHAppBarMessage;
 	}
 
 	public NativeRect ReserveWorkArea(NativeRect monitorBounds, int thickness, IslandSide side)
 	{
+		return TryReserveWorkArea(monitorBounds, thickness, side, out var bounds)
+			? bounds : GetAppBarBounds(monitorBounds, thickness, side);
+	}
+
+	internal bool TryReserveWorkArea(NativeRect monitorBounds, int thickness, IslandSide side, out NativeRect bounds)
+	{
 		TaskbarAppBarData data = BuildPositionData(monitorBounds, thickness, side);
+		int generation = Volatile.Read(ref _generation);
 		_enabled = true;
-
-		if (!ExplorerCallThrottle.TryInvoke(
+		bounds = default;
+		if (ExplorerCallThrottle.TryInvoke(
 				"the room for Glimbar's bar",
-				() => SetAppBarPosition(data, thickness, side),
-				out NativeRect result,
-				true))
+				() => SetAppBarPosition(data, thickness, side, generation),
+				out NativeRect? result,
+				true) && result is { } granted)
 		{
-			return data.Bounds;
+			bounds = granted;
+			return true;
 		}
-
-		return result;
+		return false;
 	}
 
 	public NativeRect ReserveBottomWorkArea(NativeRect monitorBounds, int thickness)
@@ -104,20 +117,22 @@ internal sealed class TaskbarAppBar : IDisposable
 		return data;
 	}
 
-	private NativeRect SetAppBarPosition(TaskbarAppBarData data, int thickness, IslandSide side)
+	private NativeRect? SetAppBarPosition(TaskbarAppBarData data, int thickness, IslandSide side, int generation)
 	{
+		if (generation != Volatile.Read(ref _generation)) return null;
 		if (!_registered)
 		{
 			TaskbarAppBarData registrationData = CreateAppBarData();
 			registrationData.CallbackMessage = CallbackMessageId;
-			_registered = SHAppBarMessage(AppBarNew, ref registrationData) != 0;
+			_registered = _sendMessage(AppBarNew, ref registrationData) != 0;
 			if (!_registered)
 			{
 				PlatformLog.Log("Taskbar: Windows refused the app bar");
+				return null;
 			}
 		}
 
-		SHAppBarMessage(AppBarQueryPosition, ref data);
+		if (generation != Volatile.Read(ref _generation) || _sendMessage(AppBarQueryPosition, ref data) == 0) return null;
 		data.Bounds = GetAppBarBounds(data.Bounds, thickness, side);
 		// A Dock resize also notifies the menu bar. Don't send SETPOS straight back to the Dock.
 		if (side == IslandSide.Top && _reservedTop.Equals(data.Bounds))
@@ -127,7 +142,7 @@ internal sealed class TaskbarAppBar : IDisposable
 				&& monitor.WorkArea.Top >= data.Bounds.Bottom)
 				return data.Bounds;
 		}
-		SHAppBarMessage(AppBarSetPosition, ref data);
+		if (generation != Volatile.Read(ref _generation) || _sendMessage(AppBarSetPosition, ref data) == 0) return null;
 		_reservedTop = side == IslandSide.Top && _registered ? data.Bounds : default;
 		return data.Bounds;
 	}
@@ -140,6 +155,7 @@ internal sealed class TaskbarAppBar : IDisposable
 		}
 
 		_enabled = false;
+		Interlocked.Increment(ref _generation);
 		ExplorerCallThrottle.TryInvokeAction("the room given back", () =>
 		{
 			if (!_registered)
@@ -148,7 +164,7 @@ internal sealed class TaskbarAppBar : IDisposable
 			}
 
 			TaskbarAppBarData registrationData = CreateAppBarData();
-			SHAppBarMessage(AppBarRemove, ref registrationData);
+			_sendMessage(AppBarRemove, ref registrationData);
 			_registered = false;
 			_reservedTop = default;
 		}, true, 500);

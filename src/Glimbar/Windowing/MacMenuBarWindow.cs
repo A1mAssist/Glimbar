@@ -51,6 +51,7 @@ internal sealed class MacMenuBarWindow : Window
 		WindowStartupLocation = WindowStartupLocation.Manual;
 		Left = Top = 0;
 		Width = Height = 1;
+		Opacity = 0;
 		Content = new Grid { Children = { _image, _targets } };
 		SourceInitialized += (_, _) =>
 		{
@@ -105,13 +106,20 @@ internal sealed class MacMenuBarWindow : Window
 		if (_height <= 0 || PresentationSource.FromVisual(this) == null ||
 			System.Windows.Forms.Screen.PrimaryScreen?.Bounds is not { } screen) return;
 		var bounds = _workArea.Reserve(new(screen.Left, screen.Top, screen.Right, screen.Bottom), (int)MathF.Ceiling(_height * _scale));
-		if (bounds.IsEmpty) return;
+		if (bounds.IsEmpty)
+		{
+			TrayHostBounds = default;
+			Opacity = 0;
+			_glass?.Hide();
+			return;
+		}
 		var dpi = VisualTreeHelper.GetDpi(this);
 		if (TrayHostBounds == bounds && Width == bounds.Width / dpi.DpiScaleX && Height == bounds.Height / dpi.DpiScaleY) return;
 		Width = bounds.Width / dpi.DpiScaleX;
 		Height = bounds.Height / dpi.DpiScaleY;
 		TrayHostBounds = bounds;
 		Win32NativeApi.SetWindowPos(new WindowInteropHelper(this).Handle, 0, bounds.Left, bounds.Top, bounds.Width, bounds.Height, 0x0014u);
+		Opacity = 1;
 		_layout = null;
 		_dirty = true;
 	}
