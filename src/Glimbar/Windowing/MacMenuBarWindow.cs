@@ -129,6 +129,7 @@ internal sealed class MacMenuBarWindow : Window
 	internal bool Update(TaskbarScene scene, TaskbarOverlayController primary, AppSettings settings, float height, NativeRect? island,
 		float dt, bool reduceMotion, bool trayOpen, ref SKRectI? cardAnchor)
 	{
+		_workArea.Refresh(Environment.TickCount64);
 		var source = primary.TaskbarRenderer;
 		if (_scale != primary.RenderScale || _height != height)
 		{

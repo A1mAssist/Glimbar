@@ -4,6 +4,10 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 
 ## [Unreleased]
 
+### Fixed
+
+- The menu bar restores its reserved screen space after work-area changes or an Explorer restart, preventing maximized windows and their close buttons from being covered.
+
 ## [1.4.5] - 2027-01-01
 
 ### Added
