@@ -84,6 +84,8 @@ AI 智能体设置页提供 Claude Code、Codex、Antigravity、Gemini CLI、Git
 
 正式版还会镜像到 [Gitee](https://gitee.com/A1mAssist/Glimbar/releases)。Gitee 不重新构建：它只在校验 SHA-256 后同步 `main`、发布标签、发布说明和 GitHub Release 的七个附件。本地镜像脚本与凭据助手只放在被忽略的 `scripts/` 目录中，并通过 AskKey 的 `Gitee` 凭据（`GITEE_ACCESS_TOKEN`）认证。
 
+Gitee 镜像上传默认滚动清理，正常发布不要传 `--no-rotate`。在 1 GiB 附件配额内，优先清理最旧的完整正式版镜像附件，且必须确认其校验清单与 GitHub 一致、原始下载仍可用。至少保留最近两版完整正式版镜像，保留所有 GitHub 原件以及 Gitee 标签和发布说明。空间允许时为下一版预留容量；除非上传前必须腾空间，否则等新版镜像验证通过后再清理。这是固定发布策略，无需逐版再次确认。
+
 发布输出包含：
 
 - `Glimbar-<版本>-win-Setup.exe`：每用户 Velopack 安装程序，创建桌面与开始菜单快捷方式；缺少 .NET 10 Desktop Runtime 时会先安装运行时。

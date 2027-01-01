@@ -84,6 +84,8 @@ Pushing a `vX.Y.Z` tag that matches `Directory.Build.props` runs [`.github/workf
 
 Stable releases are also mirrored to [Gitee](https://gitee.com/A1mAssist/Glimbar/releases). Gitee never rebuilds: it syncs `main`, the release tag, notes, and the seven GitHub Release assets after SHA-256 verification. The local mirror script and credential helper stay in the ignored `scripts/` directory and authenticate through AskKey's `Gitee` credential (`GITEE_ACCESS_TOKEN`).
 
+Gitee mirror uploads use rolling cleanup by default; do not pass `--no-rotate` for normal releases. Within the 1 GiB attachment quota, retire the oldest complete stable mirrors whose manifests match GitHub and whose original downloads remain available. Keep at least the two most recent complete stable mirrors, all GitHub originals, and Gitee tags and release notes. Reserve room for the next release when possible; defer cleanup until the new mirror passes verification unless space is required to upload it. This is the standing release policy and needs no per-release confirmation.
+
 The release output contains:
 
 - `Glimbar-<version>-win-Setup.exe`: per-user Velopack installer with Desktop and Start Menu shortcuts; it installs the .NET 10 Desktop Runtime first when missing.
