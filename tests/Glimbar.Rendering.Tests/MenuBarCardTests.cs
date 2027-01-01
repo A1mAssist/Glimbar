@@ -279,9 +279,7 @@ public sealed class MenuBarCardTests
 	{
 		var view = new TrayCardView(ThemePalette.Resolve("black", "lilac"), TrayCardKind.Notifications, new WindowIconService(), () => { });
 		var writes = new List<bool>();
-		string? uri = null;
-		bool managed = false;
-		var update = view.QuietControls(on => { writes.Add(on); return on; }, () => managed = true, value => uri = value);
+		var update = view.QuietControls(on => { writes.Add(on); return on; });
 		update(true, false);
 		Arrange(view);
 		var toggle = Assert.Single(Visuals(view).OfType<ToggleSwitch>());
@@ -293,23 +291,17 @@ public sealed class MenuBarCardTests
 		Assert.True(toggle.IsOn);
 		toggle.IsChecked = false;
 		Assert.True(toggle.IsOn); // The profile write was refused.
-		var options = Assert.IsType<StackPanel>(toggle.Parent);
-		Click(Assert.Single(options.Children.OfType<Border>(), b => b.ToolTip != null));
-		Assert.Equal(ShellPanelLauncher.IsWindows11OrLater() ? "ms-settings:notifications" : "ms-settings:quiethours", uri);
-		uri = null;
-		var link = Assert.IsType<Border>(options.Children[0]);
-		Assert.Equal(Visibility.Visible, link.Visibility);
+		Assert.False(string.IsNullOrEmpty(AutomationProperties.GetHelpText(toggle)));
 		update(null, false);
-		Assert.Equal(Visibility.Collapsed, toggle.Visibility);
-		Click(link);
-		Assert.Equal(ShellPanelLauncher.IsWindows11OrLater() ? "ms-settings:notifications" : "ms-settings:quiethours", uri);
+		Assert.Equal(Visibility.Visible, toggle.Visibility);
+		Assert.False(toggle.IsEnabled);
+		Assert.NotNull(toggle.ToolTip);
 		update(true, true);
 		Assert.True(toggle.IsOn && !toggle.IsEnabled);
-		Click(link);
-		Assert.True(managed);
+		Assert.True(ToolTipService.GetShowOnDisabled(toggle));
 		update(false, false);
 		Assert.True(toggle.IsEnabled && !toggle.IsOn);
-		Assert.Equal(Visibility.Collapsed, link.Visibility);
+		Assert.Null(toggle.ToolTip);
 		Assert.Equal([true, false], writes);
 		view.Release();
 	});

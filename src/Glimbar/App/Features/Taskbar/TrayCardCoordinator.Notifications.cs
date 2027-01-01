@@ -191,40 +191,25 @@ internal sealed partial class TrayCardView
 	private static string QuietTitle => ShellPanelLauncher.IsWindows11OrLater() ? L("请勿打扰", "Do not disturb") : L("专注助手", "Focus assist");
 	private static string QuietSettings => ShellPanelLauncher.IsWindows11OrLater() ? "ms-settings:notifications" : "ms-settings:quiethours";
 
-	internal Action<bool?, bool> QuietControls(Func<bool, bool> set, Action manage, Action<string> settings)
+	internal Action<bool?, bool> QuietControls(Func<bool, bool> set)
 	{
 		var toggle = new ToggleSwitch(false, Theme.ToggleTheme) { LayoutTransform = new ScaleTransform(.8, .8) };
 		AutomationProperties.SetName(toggle, QuietTitle);
-		var options = new StackPanel { Orientation = Orientation.Horizontal };
-		var rules = Tap(L("Windows 勿扰自动规则", "Windows do not disturb automatic rules"), () => settings(QuietSettings));
-		rules.Child = Label(L("Windows 规则", "Windows rules"), 11);
-		rules.ToolTip = L("Windows 通知设置、自动规则和优先级", "Windows notification settings, automatic rules and priority");
-		rules.Margin = new Thickness(0, 1, 7, 1);
-		var status = Label("", 12);
-		status.MaxWidth = 90;
 		bool managed = false, failed = false;
-		var link = Tap("", () => { if (managed) manage(); else settings(QuietSettings); });
-		link.Child = status;
-		status.Foreground = Accent;
-		options.Children.Add(link);
-		options.Children.Add(rules);
-		options.Children.Add(toggle);
-		var (footer, _) = FooterRow(GlimbarIcon.BellOff, QuietTitle, options);
-		footer.Height = double.NaN;
-		footer.MinHeight = 32;
+		var (footer, _) = FooterRow(GlimbarIcon.BellOff, QuietTitle, toggle);
+		ToolTipService.SetShowOnDisabled(toggle, true);
 		void Update(bool? enabled, bool takeover)
 		{
 			if (toggle.IsOn != (enabled == true) || managed != takeover || !enabled.HasValue) failed = false;
 			managed = takeover;
-			toggle.Visibility = enabled.HasValue ? Visibility.Visible : Visibility.Collapsed;
 			toggle.IsEnabled = !managed && enabled.HasValue;
-			toggle.Opacity = managed ? .55 : 1;
+			toggle.Opacity = toggle.IsEnabled ? 1 : .55;
 			toggle.SetChecked(enabled == true, false);
-			string message = managed ? L("Glimbar 接管", "Glimbar takeover") :
-				!enabled.HasValue ? L("打开系统设置", "Open Settings") : failed ? L("切换失败，打开设置", "Failed · Settings") : "";
-			status.Text = message;
-			AutomationProperties.SetName(link, message);
-			link.Visibility = message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+			string? message = managed ? L("通知接管已开启。要关闭请勿打扰，请先在通知设置中关闭接管。", "Notification takeover is enabled. Turn it off in notification settings before disabling Do not disturb.") :
+				!enabled.HasValue ? L("暂时无法读取请勿打扰状态，请从齿轮打开通知设置。", "Do not disturb is unavailable. Open notification settings using the gear.") :
+				failed ? L("切换失败，请重试或从齿轮打开通知设置。", "Could not change Do not disturb. Retry or open notification settings using the gear.") : null;
+			footer.ToolTip = toggle.ToolTip = message;
+			AutomationProperties.SetHelpText(toggle, message ?? "");
 		}
 		toggle.Toggled += enabled =>
 		{
@@ -314,7 +299,7 @@ internal sealed partial class TrayCardView
 		native.ToolTip = open;
 		DockPanel.SetDock(native, Dock.Right);
 		heading.Children.Insert(heading.Children.Count - 1, native);
-		var quiet = QuietControls(notices.TrySetDoNotDisturb, Manage, Settings);
+		var quiet = QuietControls(notices.TrySetDoNotDisturb);
 		void SyncQuiet() => quiet(notices.WindowsDoNotDisturb, notices.ManagesDoNotDisturb);
 		SyncQuiet();
 		if (timer != null) timer.Tick += (_, _) => SyncQuiet();

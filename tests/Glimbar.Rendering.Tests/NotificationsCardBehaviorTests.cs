@@ -65,7 +65,7 @@ public sealed class NotificationsCardBehaviorTests
 	[Theory]
 	[InlineData("en")]
 	[InlineData("zh-Hans")]
-	public void GearOpensGlimbarPreferencesAndWindowsRulesRemainAnExplicitSecondaryAction(string language) => RunSta(() =>
+	public void GearOpensGlimbarPreferencesAndQuietRowOnlyShowsItsLabelAndSwitch(string language) => RunSta(() =>
 	{
 		string previous = GlimbarLocalization.CurrentLanguage.Code;
 		try
@@ -83,27 +83,21 @@ public sealed class NotificationsCardBehaviorTests
 				Assert.Equal(1, opened);
 				card.Release();
 			});
-			string? uri = null;
-			int managed = 0;
 			var quiet = new TrayCardView(ThemePalette.Resolve("purewhite", "lilac"), TrayCardKind.Notifications, new WindowIconService(), () => { });
-			var update = quiet.QuietControls(_ => false, () => managed++, value => uri = value);
-			var rules = Assert.Single(Visuals(quiet).OfType<Border>(), b => b.ToolTip != null);
-			Assert.Equal(TrayCardView.L("Windows 规则", "Windows rules"), Assert.IsType<TextBlock>(rules.Child).Text);
-			Assert.Equal(TrayCardView.L("Windows 勿扰自动规则", "Windows do not disturb automatic rules"), AutomationProperties.GetName(rules));
+			var update = quiet.QuietControls(_ => false);
 			foreach (var state in new (bool? On, bool Managed)[] { (false, false), (null, false), (true, true) })
 			{
 				update(state.On, state.Managed);
 				Arrange(quiet);
-				Assert.Equal(Visibility.Visible, rules.Visibility);
-				Assert.InRange(rules.TranslatePoint(default, quiet).X + rules.ActualWidth, 0, quiet.Width);
 				var footer = Assert.Single(quiet.Body.Children.OfType<Border>());
-				foreach (var text in Visuals(footer).OfType<TextBlock>())
-					Assert.InRange(text.TranslatePoint(default, footer).Y + text.ActualHeight, 0, footer.ActualHeight);
+				var caption = Assert.Single(Visuals(footer).OfType<TextBlock>(), text => !string.IsNullOrEmpty(text.Text));
+				Assert.Equal(ShellPanelLauncher.IsWindows11OrLater() ? TrayCardView.L("请勿打扰", "Do not disturb") : TrayCardView.L("专注助手", "Focus assist"), caption.Text);
+				var toggle = Assert.Single(Visuals(footer).OfType<ToggleSwitch>());
+				Assert.Equal(!state.Managed && state.On.HasValue, toggle.IsEnabled);
+				Assert.Equal(state.Managed || !state.On.HasValue, toggle.ToolTip != null);
+				Assert.Equal(toggle.ToolTip as string ?? "", AutomationProperties.GetHelpText(toggle));
+				Assert.InRange(toggle.TranslatePoint(default, quiet).X + toggle.ActualWidth, 0, quiet.Width);
 			}
-			Assert.Null(uri);
-			Click(rules);
-			Assert.Equal(ShellPanelLauncher.IsWindows11OrLater() ? "ms-settings:notifications" : "ms-settings:quiethours", uri);
-			Assert.Equal(0, managed);
 			quiet.Release();
 		}
 		finally { GlimbarLocalization.SetLanguage(previous); }
