@@ -248,7 +248,7 @@ internal sealed partial class TaskbarOverlayController
 
 	private void HandleAppBarMessage(int message, nint appBarWindowHandle)
 	{
-		if (message == 1)
+		if (message == 1 && !_appBarReleased)
 		{
 			RefreshAppBar();
 		}

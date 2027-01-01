@@ -185,6 +185,7 @@ internal sealed partial class TaskbarOverlayController : IDisposable
 
 	public void Dispose()
 	{
+		_appBarReleased = true;
 		_appBar?.Dispose();
 		_workAreaOverride.RestoreWorkArea();
 		_fileDropTarget?.Dispose();

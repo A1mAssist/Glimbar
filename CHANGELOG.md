@@ -8,6 +8,7 @@ All notable changes to Glimbar are recorded here. Each published version also ha
 
 - The menu bar restores its reserved screen space after work-area changes or an Explorer restart, preventing maximized windows and their close buttons from being covered.
 - If Windows refuses or times out reserving the menu bar's space, the bar stays hidden until a retry succeeds. Closing or disabling a bar cancels its stale queued reservations.
+- Temporary Start-menu work areas preserve other bars' reserved edges, and late position callbacks cannot reclaim a taskbar's space after it has been released.
 
 ## [1.4.5] - 2027-01-01
 

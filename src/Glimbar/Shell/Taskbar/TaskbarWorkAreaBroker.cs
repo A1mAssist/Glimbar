@@ -9,6 +9,7 @@ using Glimbar.App;
 using Glimbar.Core.Taskbar.Model;
 using Glimbar.Windowing;
 using Glimbar.Platform.Interop;
+using Glimbar.Platform.Graphics;
 
 namespace Glimbar.Shell.Taskbar;
 
@@ -169,6 +170,7 @@ internal sealed class TaskbarWorkAreaBroker : IDisposable
 	private void ApplyRooms((NativeRect Screen, int Height)[] rooms, int generation)
 	{
 		using (_gate.EnterScope())
+		using (TaskbarAppBar.WorkAreaGate.EnterScope())
 		{
 			if (generation != Volatile.Read(in _requestGeneration))
 			{
@@ -212,9 +214,10 @@ internal sealed class TaskbarWorkAreaBroker : IDisposable
 			int changedDuringUpdate = 0;
 			foreach (var (screen, temporary, original) in changedAreas)
 			{
-				if (GetMonitorWorkArea(screen) is { } current && RectEquals(current, temporary))
+				if (GetMonitorWorkArea(screen) is { } current && TryRestoreBottom(current, temporary, original, out var restored))
 				{
-					SetWorkArea(original, false);
+					SetWorkArea(restored, false);
+					if (!RectEquals(restored, original)) changedDuringUpdate++;
 					continue;
 				}
 				changedDuringUpdate++;
@@ -247,6 +250,14 @@ internal sealed class TaskbarWorkAreaBroker : IDisposable
 	{
 		nint taskbarWindow = GetTaskbarWindow();
 		return taskbarWindow != 0 && SendMessageTimeout(taskbarWindow, _wmSettingChange, _spiSetWorkArea, 0, _sendMessageAbortIfHung, timeoutMs, out _) != 0;
+	}
+
+	internal static bool TryRestoreBottom(NativeRect current, NativeRect temporary, NativeRect original, out NativeRect restored)
+	{
+		restored = current;
+		if (current.Bottom != temporary.Bottom) return false;
+		restored.Bottom = original.Bottom;
+		return true;
 	}
 
 	private nint GetTaskbarWindow()

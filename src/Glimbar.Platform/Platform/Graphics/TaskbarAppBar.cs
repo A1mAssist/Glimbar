@@ -8,6 +8,9 @@ namespace Glimbar.Platform.Graphics;
 
 internal sealed class TaskbarAppBar : IDisposable
 {
+	// AppBar reservations and temporary SPI work areas must not overwrite each other's snapshots.
+	internal static readonly Lock WorkAreaGate = new();
+
 	internal delegate nuint MessageHandler(uint message, ref TaskbarAppBarData data);
 
 	public struct TaskbarAppBarData
@@ -119,6 +122,7 @@ internal sealed class TaskbarAppBar : IDisposable
 
 	private NativeRect? SetAppBarPosition(TaskbarAppBarData data, int thickness, IslandSide side, int generation)
 	{
+		using var scope = WorkAreaGate.EnterScope();
 		if (generation != Volatile.Read(ref _generation)) return null;
 		if (!_registered)
 		{
@@ -158,6 +162,7 @@ internal sealed class TaskbarAppBar : IDisposable
 		Interlocked.Increment(ref _generation);
 		ExplorerCallThrottle.TryInvokeAction("the room given back", () =>
 		{
+			using var scope = WorkAreaGate.EnterScope();
 			if (!_registered)
 			{
 				return;

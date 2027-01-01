@@ -52,6 +52,7 @@ internal sealed class WorkAreaOverride
 
 	private void ApplyWorkAreaOverride(nint hwnd, TaskbarEdgeGeometry.Edge edge, NativeRect strip)
 	{
+		using var scope = TaskbarAppBar.WorkAreaGate.EnterScope();
 		MonitorInfo monitorInfo = new MonitorInfo
 		{
 			Size = (uint)Marshal.SizeOf<MonitorInfo>()
@@ -93,6 +94,7 @@ internal sealed class WorkAreaOverride
 		}
 		ExplorerCallThrottle.TryInvokeAction("the work area set by hand given back", () =>
 		{
+			using var scope = TaskbarAppBar.WorkAreaGate.EnterScope();
 			MonitorInfo monitorInfo = new MonitorInfo
 			{
 				Size = (uint)Marshal.SizeOf<MonitorInfo>()
